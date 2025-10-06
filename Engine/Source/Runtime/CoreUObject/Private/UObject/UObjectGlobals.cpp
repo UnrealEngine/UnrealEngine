@@ -855,11 +855,11 @@ void StaticTick( float DeltaTime, bool bUseFullTimeLimit, float AsyncLoadingTime
 	int32 NameTableAnsiEntries = FName::GetNumAnsiNames();
 	int32 NameTableWideEntries = FName::GetNumWideNames();
 	int32 NameTableEntries = NameTableAnsiEntries + NameTableWideEntries;
-	int32 NameTableMemorySize = FName::GetNameTableMemorySize();
+	int64 NameTableMemorySize = FName::GetNameTableMemorySize();
 	SET_DWORD_STAT( STAT_NameTableEntries, NameTableEntries );
 	SET_DWORD_STAT( STAT_NameTableAnsiEntries, NameTableAnsiEntries );
 	SET_DWORD_STAT( STAT_NameTableWideEntries, NameTableWideEntries);
-	SET_DWORD_STAT( STAT_NameTableMemorySize, NameTableMemorySize );
+	SET_MEMORY_STAT( STAT_NameTableMemorySize, NameTableMemorySize );
 
 #if 0 // can't read stats with the new stats system
 	// Set async I/O bandwidth stats.
