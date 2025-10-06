@@ -85,6 +85,8 @@ private:
 	FScopedCVarOverrideInt RepGraphBandwidthThrottlingDisabled;
 	FScopedCVarOverrideInt RandomNetUpdateDelayDisabled;
 	FScopedCVarOverrideInt GameplayDebuggerDisabled;
+
+	FDelegateHandle NetDriverCreatedHandle;
 };
 
 /**
@@ -274,13 +276,6 @@ public:
 	/** Server and Client Worlds */
 	FTestWorldInstance Server;
 	TArray<FTestWorldInstance> Clients;
-
-private:
-
-	void InitDelegates();
-
-	void OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver);
-	FDelegateHandle NetDriverCreatedHandle;
 
 private:
 

@@ -334,16 +334,12 @@ void FTestWorldInstance::UnloadStreamingLevel(FName LevelName)
 FTestWorlds::FTestWorlds(const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
-	InitDelegates();
-
 	Server = FTestWorldInstance::CreateServer(TEXT("/Engine/Maps/Entry?listen?Game=/Script/Engine.GameMode"), ReplicationSystem);
 }
 
 FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName, const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
-	InitDelegates();
-
 	FString URL = FString::Printf(TEXT("%s?listen?Game=%s"), *MapName, *GameModeName);
 
 	Server = FTestWorldInstance::CreateServer(*URL, ReplicationSystem);
@@ -352,30 +348,16 @@ FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName, co
 FTestWorlds::FTestWorlds(const TCHAR* ServerURL, const EReplicationSystem ReplicationSystem)
 	: Server(true)
 {
-	InitDelegates();
-
 	Server = FTestWorldInstance::CreateServer(ServerURL, ReplicationSystem);
 }
 
 FTestWorlds::~FTestWorlds()
 {
-	FWorldDelegates::OnNetDriverCreated.Remove(NetDriverCreatedHandle);
 }
 
 void FTestWorlds::SetTickInSeconds(float TickInSeconds)
 {
 	TickDeltaSeconds = TickInSeconds;
-}
-
-void FTestWorlds::InitDelegates()
-{
-	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddRaw(this, &FTestWorlds::OnNetDriverCreated);
-}
-
-void FTestWorlds::OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver)
-{
-	// Make sure NetDriver will tick every engine frame
-	InNetDriver->MaxNetTickRate = 0;
 }
 
 bool FTestWorlds::CreateAndConnectClient()
@@ -667,10 +649,16 @@ FScopedTestSettings::FScopedTestSettings()
 	, RandomNetUpdateDelayDisabled(TEXT("net.DisableRandomNetUpdateDelay"), 1)
 	, GameplayDebuggerDisabled(TEXT("GameplayDebugger.AutoCreateGameplayDebuggerManager"), 0)
 {
+	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddLambda([](UWorld* InWorld, UNetDriver* InNetDriver)
+		{
+			// Make sure NetDriver will tick every engine frame
+			InNetDriver->MaxNetTickRate = 0;
+		});
 }
 
 FScopedTestSettings::~FScopedTestSettings()
 {
+	FWorldDelegates::OnNetDriverCreated.Remove(NetDriverCreatedHandle);
 }
 
 //------------------------------------------------------------------------
