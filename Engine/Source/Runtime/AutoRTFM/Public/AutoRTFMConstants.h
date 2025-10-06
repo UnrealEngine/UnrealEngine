@@ -30,6 +30,69 @@ typedef enum
 	autortfm_memory_validation_level_error,
 } autortfm_memory_validation_level;
 
+// An enumerator of mutually exclusive AutoRTFM modes applied to functions or classes.
+typedef enum
+{
+	// [[clang::autortfm(enable)]] / default
+	// Generate AutoRTFM instrumentation for the function.
+	autortfm_mode_enable = 0,
+
+	// [[clang::autortfm(disable)]]
+	// Do not generate AutoRTFM instrumentation for the function.
+	// Calls to the function from AutoRTFM-enabled functions is a compile-time error.
+	// WARNING: If you change this constant, then make sure to also update 
+	//          UEBuildModule.AddModuleToCompileEnvironment() in
+	//          Engine\Source\Programs\UnrealBuildTool\Configuration\UEBuildModule.cs
+	autortfm_mode_disable = 1,
+
+	// [[clang::autortfm(infer)]]
+	// AutoRTFM instrumentation mode is determined by the calls made by the function.
+	autortfm_mode_infer = 2,
+
+	// [[clang::autortfm(open)]] / [[clang::autortfm_always_open]]
+	// Generate AutoRTFM instrumentation for the function.
+	// Calling the function from the closed will call the uninstrumented variant.
+	autortfm_mode_open = 3,
+
+	// [[clang::autortfm(open_no_validation)]] / [[clang::autortfm_always_open_disable_memory_validation]]
+	// Open, but memory validation will not be performed.
+	autortfm_mode_open_no_validation = 4,
+
+	// [[clang::autortfm(autortfm_mode_internal)]]
+	// Do not generate AutoRTFM instrumentation for the function.
+	// Calls to the function from AutoRTFM-enabled functions will directly call
+	// the open function without any pre / post callbacks or trampolines.
+	autortfm_mode_internal = 5,
+
+	// [[clang::noautortfm]]
+	// DEPRECATED - similar to Disable but does not cause a compile-time error if
+	// called from an AutoRTFM-enabled function.
+	autortfm_mode_no_autortfm = 6,
+} autortfm_mode;
+
+// The last mode declared in autortfm_mode. Used for range checking.
+static const autortfm_mode autortfm_last_mode = autortfm_mode_no_autortfm;
+
+// Returns the AutoRTFM mode as a string
+inline const char* autortfm_mode_to_string(autortfm_mode Mode) {
+  switch (Mode) {
+    case autortfm_mode_enable:
+      return "autortfm_mode_enable";
+    case autortfm_mode_disable:
+      return "autortfm_mode_disable";
+    case autortfm_mode_infer:
+      return "autortfm_mode_infer";
+    case autortfm_mode_open:
+      return "autortfm_mode_open";
+    case autortfm_mode_open_no_validation:
+      return "autortfm_mode_open_no_validation";
+    case autortfm_mode_internal:
+      return "autortfm_mode_internal";
+    case autortfm_mode_no_autortfm:
+      return "autortfm_mode_no_autortfm";
+  }
+}
+
 #ifdef __cplusplus
 }
 #endif

@@ -452,6 +452,23 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unreachable(const char* Message) AUTOR
 namespace AutoRTFM
 {
 
+// Evaluates to the AutoRTFM mode of the function overload which would be called
+// when calling FuncType with the arguments of type ArgTypes.
+// Warning: This is an experimental API and may be removed in the future.
+template <typename FuncType, typename ... ArgTypes>
+static constexpr autortfm_mode CallMode = AUTORTFM_MODE_OF_CALL(std::declval<FuncType>()(std::declval<ArgTypes>()...));
+
+// Evaluates to the AutoRTFM mode of the destructor function of the type Type.
+// Warning: This is an experimental API and may be removed in the future.
+template <typename Type>
+static constexpr autortfm_mode DestructorMode = AUTORTFM_MODE_OF_CALL(std::declval<Type>().~Type());
+
+// Evaluates to the AutoRTFM mode of the constructor function of the type Type
+// when called with the arguments of type ArgTypes.
+// Warning: This is an experimental API and may be removed in the future.
+template <typename Type, typename ... ArgTypes>
+static constexpr autortfm_mode ConstructorMode = AUTORTFM_MODE_OF_CALL(::new Type(std::declval<ArgTypes>()...));
+
 // The transaction result provides information on how a transaction completed. This is either Committed,
 // or one of the various AbortedBy* variants to show why an abort occurred.
 enum class ETransactionResult
@@ -651,6 +668,10 @@ UE_AUTORTFM_CRITICAL_INLINE TransactionID CurrentTransactionID()
 template<typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE ETransactionResult Transact(const FunctorType& Functor)
 {
+#if UE_AUTORTFM_ENABLED
+	static constexpr autortfm_mode FunctorAutoRTFMMode = CallMode<FunctorType>;
+	static_assert(FunctorAutoRTFMMode == autortfm_mode_enable, "AutoRTFM mode of functor passed to AutoRTFM::Transact() is not autortfm_mode_enable");
+#endif
 	ETransactionResult Result =
 		static_cast<ETransactionResult>(
 			autortfm_transact(
@@ -684,7 +705,11 @@ UE_AUTORTFM_CRITICAL_INLINE ETransactionResult TransactThenOpen(const FunctorTyp
 template<typename FunctorType>
 UE_AUTORTFM_CRITICAL_INLINE void Commit(const FunctorType& Functor)
 {
-    autortfm_commit(
+#if UE_AUTORTFM_ENABLED
+	static constexpr autortfm_mode FunctorAutoRTFMMode = CallMode<FunctorType>;
+	static_assert(FunctorAutoRTFMMode == autortfm_mode_enable, "AutoRTFM mode of functor passed to AutoRTFM::Commit() is not autortfm_mode_enable");
+#endif
+	autortfm_commit(
 		&AutoRTFMFunctorInvoker<FunctorType>,
 		AutoRTFMLookupInstrumentedFunctorInvoker<FunctorType>(Functor),
 		const_cast<void*>(static_cast<const void*>(&Functor)));
@@ -903,7 +928,11 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 // transaction being used in its rolled-back state.
 template<typename FunctorType> [[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE EContextStatus Close(const FunctorType& Functor)
 {
-    return static_cast<EContextStatus>(
+#if UE_AUTORTFM_ENABLED
+	static constexpr autortfm_mode FunctorAutoRTFMMode = CallMode<FunctorType>;
+	static_assert(FunctorAutoRTFMMode == autortfm_mode_enable, "AutoRTFM mode of functor passed to AutoRTFM::Close() is not autortfm_mode_enable");
+#endif
+	return static_cast<EContextStatus>(
 		autortfm_close(
 			&AutoRTFMFunctorInvoker<FunctorType>,
 			AutoRTFMLookupInstrumentedFunctorInvoker<FunctorType>(Functor),
@@ -1193,22 +1222,6 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS void UnreachableIfClosed(const char* Message 
 		AutoRTFM::Unreachable(Message);
 	}
 }
-
-// Evaluates to true if a call to the function with type FuncType with arguments
-// of the given types resolves to a function overload that is AutoRTFM-disabled.
-// Warning: This is an experimental API and may be removed in the future.
-template <typename FuncType, typename ... ArgTypes>
-static constexpr bool CallIsDisabled = AUTORTFM_CALL_IS_DISABLED(std::declval<FuncType>()(std::declval<ArgTypes>()...));
-
-// Evaluates to true if the destructor of type Type is AutoRTFM-disabled.
-// Warning: This is an experimental API and may be removed in the future.
-template <typename Type>
-static constexpr bool DestructorIsDisabled = AUTORTFM_CALL_IS_DISABLED(std::declval<Type>().~Type());
-
-// Evaluates to true if the constructor of Type with the given arguments is AutoRTFM-disabled.
-// Warning: This is an experimental API and may be removed in the future.
-template <typename Type, typename ... ArgTypes>
-static constexpr bool ConstructorIsDisabled = AUTORTFM_CALL_IS_DISABLED(::new Type(std::declval<ArgTypes>()...));
 
 // A collection of power-user functions that are reserved for use by the AutoRTFM runtime only.
 namespace ForTheRuntime

@@ -25,7 +25,7 @@
 // Annotated functions are callable from both the open and closed, without
 // trampolines or validation, and the function is always uninstrumented.
 // Note: This annotation will prevent inlining of annotated functions.
-#define AUTORTFM_INTERNAL [[clang::autortfm(internal)]]
+#define AUTORTFM_INTERNAL [[clang::autortfm(autortfm_mode_internal)]]
 
 namespace AutoRTFM
 {

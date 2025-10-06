@@ -728,8 +728,9 @@ namespace UnrealBuildTool
 				// definition, like `[[my_attr]] void Foo();`, but these macros are used like `void FOO_API Foo();`, and if we used the C++ attribute name to
 				// disable AutoRTFM on this function the compiler would spit nails. But it'll happily consume the C-style attribute at that location and do
 				// the right thing, so we use that instead.
+				// Caution: Hard coded constant '1' in this string must be kept in sync with Engine\Source\Runtime\AutoRTFM\Public\AutoRTFMConstants.h.
 				String AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.bDisableAutoRTFMInstrumentation && Rules.bInjectAutoRTFMAttributeDisables) ?
-					"__attribute__((autortfm(disable)))" : String.Empty;
+					"__attribute__((autortfm(/*autortfm_mode_disable*/ 1)))" : String.Empty;
 
 				// Add a spacer if and only if we've actually used import/export above.
 				String Spacer = ApiDefinition.Length == 0 ? String.Empty : " ";

@@ -77,7 +77,7 @@ private:
 
 /** Invokes the task from the closed. */
 template <typename TFunctorTypeDecayed>
-struct AUTORTFM_INFER TTaskNativeHookClosed : VTaskNativeHook
+struct TTaskNativeHookClosed : VTaskNativeHook
 {
 	using FunctorTypeDecayed = TFunctorTypeDecayed;
 
