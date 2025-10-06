@@ -134,6 +134,7 @@ T FUnitConversion::Convert(T InValue, EUnit From, EUnit To)
 			}
 		}
 
+		case EUnitType::Loudness:
 		case EUnitType::Impulse:
 		case EUnitType::LuminousIntensity:
 		case EUnitType::Illuminance:

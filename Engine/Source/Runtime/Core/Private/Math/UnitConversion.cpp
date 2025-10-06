@@ -84,6 +84,8 @@ constexpr FParseCandidate ParseCandidates[] = {
 	{ TEXT("KilogramCentimeters"),	EUnit::KilogramCentimeters },	{ TEXT("kgcm"),		EUnit::KilogramCentimeters },
 	{ TEXT("KilogramMeters"),		EUnit::KilogramMeters },		{ TEXT("kgm"),		EUnit::KilogramMeters },
 
+	{TEXT("Decibels"),			EUnit::Decibels},					{TEXT("dB"),		EUnit::Decibels},
+	
 	{ TEXT("Hertz"),				EUnit::Hertz },					{ TEXT("Hz"),		EUnit::Hertz },
 	{ TEXT("Kilohertz"),			EUnit::Kilohertz },				{ TEXT("KHz"),		EUnit::Kilohertz },
 	{ TEXT("Megahertz"),			EUnit::Megahertz },				{ TEXT("MHz"),		EUnit::Megahertz },
@@ -152,6 +154,8 @@ constexpr const TCHAR* const DisplayStrings[] = {
 
 	TEXT("Ns"), TEXT("kgcm"), TEXT("kgm"),
 
+	TEXT("dB"),
+	
 	TEXT("Hz"), TEXT("KHz"), TEXT("MHz"), TEXT("GHz"), TEXT("rpm"),
 
 	TEXT("B"), TEXT("KiB"), TEXT("MiB"), TEXT("GiB"), TEXT("TiB"),
@@ -224,6 +228,8 @@ constexpr const TCHAR* const SupportedUnitsStrings[] = {
 	TEXT("NewtonSeconds"),
 	TEXT("KilogramCentimeters"),
 	TEXT("KilogramMeters"),
+	
+	TEXT("Decibels"),
 
 	TEXT("Hertz"),				
 	TEXT("Kilohertz"),			
@@ -295,6 +301,8 @@ constexpr EUnitType UnitTypes[] = {
 
 	EUnitType::Impulse,		EUnitType::PositionalImpulse, EUnitType::PositionalImpulse,
 
+	EUnitType::Loudness,
+	
 	EUnitType::Frequency,	EUnitType::Frequency,	EUnitType::Frequency,	EUnitType::Frequency,	EUnitType::Frequency,
 
 	EUnitType::DataSize,	EUnitType::DataSize,	EUnitType::DataSize,	EUnitType::DataSize,	EUnitType::DataSize,
