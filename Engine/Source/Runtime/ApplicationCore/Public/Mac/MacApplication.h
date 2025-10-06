@@ -6,6 +6,7 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "Mac/MacWindow.h"
 #include "Mac/MacTextInputMethodSystem.h"
+#include "Misc/CoreDelegates.h"
 #include "GenericPlatform/IInputInterface.h"
 
 class IModularFeature;
