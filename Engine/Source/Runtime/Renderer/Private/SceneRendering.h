@@ -1114,6 +1114,7 @@ struct FRayTracingCullingParameters
 	bool bCullUsingGroupIds;
 	bool bCullMinDrawDistance;
 	bool bUseInstanceCulling;
+	bool bUseDistanceToBox;
 
 	void Init(FViewInfo& View);
 };
