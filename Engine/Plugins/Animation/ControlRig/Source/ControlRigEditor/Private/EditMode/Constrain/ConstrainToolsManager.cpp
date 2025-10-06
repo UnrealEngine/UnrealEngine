@@ -79,7 +79,7 @@ void FConstrainToolsManager::RegisterTabSpawner(const TSharedRef<FTabManager>& I
 		)
 		.SetDisplayName(LOCTEXT("Tab.Title", "Constrain"))
 		.SetTooltipText(LOCTEXT("Tab.ToolTip", "Snap child objects to a parent object over a set of frames."))
-		.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SnapperTool")))
+		.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.ConstraintTools")))
 		.SetGroup(InWorkspaceMenuGroup);
 	InTabManager->RegisterDefaultTabWindowSize(FControlRigEditModeToolkit::ConstrainingTabName, FVector2D(380, 500));
 }
