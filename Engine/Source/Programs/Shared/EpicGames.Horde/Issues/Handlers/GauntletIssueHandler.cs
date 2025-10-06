@@ -161,13 +161,11 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <param name="keys">Receives a set of the keys</param>
 		/// <param name="metadata">Receives a set of metadata</param>
 		/// <param name="hasCallstack">Set true if a callstack property was found</param>
-		private void GetHash(IssueEvent issueEvent, HashSet<IssueKey> keys, HashSet<IssueMetadata> metadata, out bool hasCallstack)
+		private void GetHash(IssueEvent issueEvent, HashSet<IssueKey> keys, HashSet<IssueMetadata> metadata, bool hasCallstack)
 		{
-			hasCallstack = false;
 			if (TryGetHash(issueEvent, out Md5Hash hash))
 			{
-				string key = $"hash:{hash}";
-				hasCallstack = EventHasCallstackProperty(issueEvent);
+				string key = $"hash:{hash}";				
 				if (!hasCallstack)
 				{
 					// add job step salt if no Callstack property was found
@@ -285,9 +283,11 @@ namespace EpicGames.Horde.Issues.Handlers
 					return true;
 				}
 
-				if (issueEvent.Severity == LogLevel.Warning)
+				bool hasCallstack = EventHasCallstackProperty(issueEvent);
+
+				if (issueEvent.Severity == LogLevel.Warning && !hasCallstack)
 				{
-					// Do not generate a flood of Build Health issues for smallset of  known Gauntlet log event warnings
+					// Do not generate a flood of Build Health issues for smallset of known Gauntlet log event warnings
 					// If we identify cases where we want these warnings, they should be defined as new log events, and force their warning in the issue handler, here
 					// Though, we have been unable to come up with a single case in exploration					
 					return true;
@@ -303,11 +303,24 @@ namespace EpicGames.Horde.Issues.Handlers
 					return true;
 				}
 
+				bool isEnsure = false;
+				if (hasCallstack)
+				{
+					string rendered = issueEvent.Render();
+					if (issueEvent.Render().Contains("Ensure condition failed", StringComparison.OrdinalIgnoreCase))
+					{
+						isEnsure = true;
+					}
+				}
+
+				string callstack = isEnsure ? "ensure callstack" : "callstack";
+
+				string summaryTemplate = hasCallstack ? "Automation {Meta:GauntletType} " + callstack + " {Severity} in {Meta:Node}" : "Automation {Meta:GauntletType} {Severity} in {Meta:Node}";
+
 				string gauntletType = GetEventPrefix(issueEvent.EventId!.Value);
-				IssueEventGroup issue = new IssueEventGroup($"Gauntlet:{gauntletType}", "Automation {Meta:GauntletType} {Severity} in {Meta:Node}", IssueChangeFilter.All);
+				IssueEventGroup issue = new IssueEventGroup($"Gauntlet:{gauntletType}",summaryTemplate, IssueChangeFilter.All);
 				issue.Events.Add(issueEvent);
-				bool hasCallstack;
-				GetHash(issueEvent, issue.Keys, issue.Metadata, out hasCallstack);
+				GetHash(issueEvent, issue.Keys, issue.Metadata, hasCallstack);
 				issue.Metadata.Add("GauntletType", gauntletType);
 				if (hasCallstack)
 				{
