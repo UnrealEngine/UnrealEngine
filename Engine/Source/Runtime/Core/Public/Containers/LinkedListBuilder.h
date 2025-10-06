@@ -28,19 +28,21 @@ struct TLinkedListBuilderNextLinkMemberVar
 };
 
 /**
- * Single linked list builder
+ * Single linked list builder base
  */
-template<typename InElementType, typename InLinkAccessor = TLinkedListBuilderNextLink<InElementType>>
-struct TLinkedListBuilder
+template<typename InElementType, typename InPointerType, typename InLinkAccessor>
+struct TLinkedListBuilderBase
 {
 public:
 	using ElementType = InElementType;
+	using PointerType = InPointerType;
 	using LinkAccessor = InLinkAccessor;
 
-	UE_NONCOPYABLE(TLinkedListBuilder);
+	UE_NONCOPYABLE(TLinkedListBuilderBase);
 
 private:
-	inline void WriteEndPtr(InElementType* NewValue)
+
+	inline void WriteEndPtr(PointerType NewValue)
 	{
 		// Do not overwrite the same value to avoid dirtying the cache and
 		// also prevent TSAN from thinking we are messing around with existing data.
@@ -49,9 +51,10 @@ private:
 			*EndPtr = NewValue;
 		}
 	}
+
 public:
 
-	[[nodiscard]] explicit TLinkedListBuilder(ElementType** ListStartPtr) :
+	[[nodiscard]] explicit TLinkedListBuilderBase(PointerType* ListStartPtr) :
 		StartPtr(ListStartPtr),
 		EndPtr(ListStartPtr)
 	{
@@ -90,11 +93,11 @@ private:
 	// Helper method to remove the element pointed to by CurrentLinkPtr.
 	// CurrentLinkPtr is either a pointer to the list start pointer or the 
 	// next pointer in the previous element
-	inline void RemoveImpl(ElementType** CurrentLinkPtr)
+	inline void RemoveImpl(PointerType* CurrentLinkPtr)
 	{
 
 		// This gets the address of the next pointer of the element being removed
-		ElementType** NextLinkPtr = LinkAccessor::GetNextPtr(**CurrentLinkPtr);
+		PointerType* NextLinkPtr = LinkAccessor::GetNextPtr(**CurrentLinkPtr);
 
 		// If EndPtr points to the next pointer of the element being removed,
 		// then move the EndPtr back one element so it remains valid.
@@ -120,7 +123,7 @@ public:
 
 		// With the single link list, CurrentLinkPtr will always point to the address of the
 		// variable that points to the current element to be tested, not the element itself.
-		for (ElementType** CurrentLinkPtr = StartPtr; *CurrentLinkPtr;)
+		for (PointerType* CurrentLinkPtr = StartPtr; *CurrentLinkPtr;)
 		{
 			if (Predicate(*CurrentLinkPtr))
 			{
@@ -140,7 +143,7 @@ public:
 	{
 		// With the single link list, CurrentLinkPtr will always point to the address of the
 		// variable that points to the current element to be tested, not the element itself.
-		for (ElementType** CurrentLinkPtr = StartPtr; *CurrentLinkPtr; CurrentLinkPtr = LinkAccessor::GetNextPtr(**CurrentLinkPtr))
+		for (PointerType* CurrentLinkPtr = StartPtr; *CurrentLinkPtr; CurrentLinkPtr = LinkAccessor::GetNextPtr(**CurrentLinkPtr))
 		{
 			if (*CurrentLinkPtr == &Element)
 			{
@@ -158,7 +161,7 @@ public:
 
 	inline void MoveToEnd()
 	{
-		for (ElementType* It = *StartPtr; It; It = GetNext(*It))
+		for (PointerType It = *StartPtr; It; It = GetNext(*It))
 		{
 			EndPtr = LinkAccessor::GetNextPtr(*It);
 		}
@@ -175,27 +178,40 @@ public:
 		return false;
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetNext(ElementType& Element) const
+	[[nodiscard]] UE_FORCEINLINE_HINT PointerType GetNext(ElementType& Element) const
 	{
 		return GetNextRef(Element);
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetListStart() const
+	[[nodiscard]] UE_FORCEINLINE_HINT PointerType GetListStart() const
 	{
 		return *StartPtr;
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetListEnd() const
+	[[nodiscard]] UE_FORCEINLINE_HINT PointerType GetListEnd() const
 	{
 		return *EndPtr;
 	}
 
 private:
-	[[nodiscard]] UE_FORCEINLINE_HINT ElementType*& GetNextRef(ElementType& Element) const
+	[[nodiscard]] UE_FORCEINLINE_HINT PointerType& GetNextRef(ElementType& Element) const
 	{
 		return *LinkAccessor::GetNextPtr(Element);
 	}
 
-	ElementType** StartPtr;
-	ElementType** EndPtr;
+	PointerType* StartPtr;
+	PointerType* EndPtr;
+};
+
+/**
+ * Single linked list builder for raw pointers
+ */
+
+template<typename InElementType, typename InLinkAccessor = TLinkedListBuilderNextLink<InElementType>>
+struct TLinkedListBuilder : public TLinkedListBuilderBase<InElementType, InElementType*, InLinkAccessor>
+{
+	using Super = TLinkedListBuilderBase<InElementType, InElementType*, InLinkAccessor>;
+	using Super::Super;
+
+	UE_NONCOPYABLE(TLinkedListBuilder);
 };
