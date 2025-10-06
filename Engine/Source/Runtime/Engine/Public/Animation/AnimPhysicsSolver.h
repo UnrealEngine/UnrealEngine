@@ -481,6 +481,13 @@ public:
 	 */
 	static ENGINE_API void ScaleRigidBodyMass(FAnimPhysRigidBody* InOutRigidBody, float Scale);  // scales the mass and all relevant inertial properties by multiplier s
 
+	/** Update the inertial properties based on a scale change to the underlying shapes of the bodies independent of mass scaling
+	 *  @param InOutRigidBody Body to modify
+	 *  @param Scale Scale to use
+	 */
+	static ENGINE_API void RigidBodyShapeScaleUpdate(FAnimPhysRigidBody* InOutRigidBody, float Scale);
+
+
 	/** Apply an impulse to a body
 	 *  @param InOutRigidBody Body to apply the impulse to
 	 *  @param InWorldOrientedImpactPoint Location of the impulse

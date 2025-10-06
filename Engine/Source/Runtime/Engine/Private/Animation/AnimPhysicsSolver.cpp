@@ -490,6 +490,16 @@ void FAnimPhys::ScaleRigidBodyMass(FAnimPhysRigidBody* InOutRigidBody, float Sca
 	InOutRigidBody->InertiaTensor *= Scale;
 }
 
+void FAnimPhys::RigidBodyShapeScaleUpdate(FAnimPhysRigidBody* InOutRigidBody, float Scale)
+{
+	const float InertialScaleFactor = Scale * Scale;
+
+	InOutRigidBody->AngularMomentum *= InertialScaleFactor;
+	InOutRigidBody->InverseWorldSpaceTensor *= 1.0f / InertialScaleFactor;
+	InOutRigidBody->InertiaTensor *= InertialScaleFactor;
+	InOutRigidBody->InverseTensorWithoutMass *= 1.0f / InertialScaleFactor;
+}
+
 FQuat FAnimPhys::DiffQ(const FQuat& InOrientation, const FMatrix &InInverseTensor, const FVector& InAngularMomentum)
 {
 	FQuat NormalisedOrient = InOrientation.GetNormalized();
