@@ -98,9 +98,9 @@ private:
 	FDelegateHandle Handle_OnLevelBeginRemoveFromWorld;
 	FDelegateHandle Handle_OnForEachHLODObjectInCell;
 
-	struct FPendingRecreateComponent
+	struct FRegisteredComponent
 	{
-		FPendingRecreateComponent(FFastGeoComponent* InComponent)
+		FRegisteredComponent(FFastGeoComponent* InComponent)
 			: Component(InComponent)
 		{
 			check(InComponent);
@@ -108,16 +108,31 @@ private:
 			RegistrationEpoch = InComponent->GetOwnerContainer()->RegistrationEpoch;
 		}
 
-		FWeakFastGeoComponent Component;
-		int32 RegistrationEpoch = -1;
+		template <class T>
+		FORCEINLINE T* TryGetRegistered() const
+		{
+			if (T* ComponentPtr = Component.Get<T>())
+			{
+				if (ComponentPtr->GetOwnerContainer()->IsRegistered() &&
+					RegistrationEpoch == ComponentPtr->GetOwnerContainer()->RegistrationEpoch)
+				{
+					return ComponentPtr;
+				}
+			}
+			return nullptr;
+		}
 
-		FORCEINLINE bool operator==(const FPendingRecreateComponent& Other) const
+		FORCEINLINE bool operator==(const FRegisteredComponent& Other) const
 		{
 			return Component == Other.Component && RegistrationEpoch == Other.RegistrationEpoch;
 		}
+
+	private:
+		FWeakFastGeoComponent Component;
+		int32 RegistrationEpoch = -1;
 	};
 
-	TArray<FPendingRecreateComponent> ComponentsPendingRecreate;
+	TArray<FRegisteredComponent> ComponentsPendingRecreate;
 	static bool bEnableDebugView;
 
 	FRWLock Lock;

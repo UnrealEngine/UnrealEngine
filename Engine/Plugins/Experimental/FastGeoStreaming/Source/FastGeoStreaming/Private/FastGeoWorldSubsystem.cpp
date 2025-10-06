@@ -326,23 +326,19 @@ void UFastGeoWorldSubsystem::ProcessPendingRecreate()
 	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, ComponentsPendingRecreate.Num(), ECsvCustomStatOp::Set);
 
 	int32 NumPrimitiveDelayed = 0;
-	for (const FPendingRecreateComponent& PendingRecreateComponent : ComponentsPendingRecreate)
+	for (const FRegisteredComponent& PendingRecreateComponent : ComponentsPendingRecreate)
 	{
-		if (FFastGeoPrimitiveComponent* Component = PendingRecreateComponent.Component.Get<FFastGeoPrimitiveComponent>())
+		// Skip component if its container was unregistered or re-registered before we process it
+		if (FFastGeoPrimitiveComponent* Component = PendingRecreateComponent.TryGetRegistered<FFastGeoPrimitiveComponent>())
 		{
-			// Skip component if its container was unregistered or re-registered before we process it
-			if (Component->GetOwnerContainer()->IsRegistered() &&
-				(PendingRecreateComponent.RegistrationEpoch == Component->GetOwnerContainer()->RegistrationEpoch))
-			{
 #if CSV_PROFILER && !CSV_PROFILER_MINIMAL
-				if (Component->IsRenderStateDelayed())
-				{
-					++NumPrimitiveDelayed;
-				}
-#endif
-				Component->DestroyRenderState(nullptr);
-				Component->CreateRenderState(nullptr);
+			if (Component->IsRenderStateDelayed())
+			{
+				++NumPrimitiveDelayed;
 			}
+#endif
+			Component->DestroyRenderState(nullptr);
+			Component->CreateRenderState(nullptr);
 		}
 	}
 
