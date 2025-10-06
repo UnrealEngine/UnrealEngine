@@ -4172,6 +4172,8 @@ namespace UnrealGameSync
 			StatusLine? alert = null;
 			Color? tintColor = null;
 
+			List<StatusLine> infoLines = new List<StatusLine>();
+
 			ConfigFile projectConfigFile = _perforceMonitor.LatestProjectConfigFile;
 			if (projectConfigFile != null)
 			{
@@ -4185,6 +4187,36 @@ namespace UnrealGameSync
 				if (TryGetProjectSetting(projectConfigFile, "StatusPanelColor", out statusPanelColor))
 				{
 					tintColor = System.Drawing.ColorTranslator.FromHtml(statusPanelColor);
+				}
+
+				string[]? infoMessages;
+				if (TryGetProjectSetting(projectConfigFile, "InfoMessage", out infoMessages))
+				{
+					const int maxInfoMessages = 7;
+					if (infoMessages.Length > maxInfoMessages)
+					{
+						_logger.LogWarning("Maximum number of InfoMessage entries exceeded, found {MessageCount} messages but will only display {MaxMessages}", infoMessages.Length, maxInfoMessages);
+					}
+
+					foreach(string infoMessage in infoMessages.Take(Math.Min(infoMessages.Length, maxInfoMessages)))
+					{
+						ConfigObject infoMessageObj = new ConfigObject(infoMessage);
+
+						string? infoText = infoMessageObj.GetValue("Message");
+
+						if (String.IsNullOrEmpty(infoText) == false)
+						{						
+							StatusLine infoLine = CreateStatusLineFromMarkdown(infoText, applyDpiScalingToIcons: false);
+
+							string? infoTooltip = infoMessageObj.GetValue("Tooltip");
+							if (String.IsNullOrEmpty(infoTooltip) == false)
+							{
+								infoLine.ToolTip = infoTooltip;
+							}
+
+							infoLines.Add(infoLine);
+						}
+					}
 				}
 			}
 
@@ -4201,7 +4233,7 @@ namespace UnrealGameSync
 				}
 			}
 
-			StatusPanel.Set(lines, caption, alert, tintColor);
+			StatusPanel.Set(lines, infoLines, caption, alert, tintColor);
 		}
 
 		private void ConnectToHorde(IHordeClient hordeClient)
@@ -4360,7 +4392,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		private static StatusLine CreateStatusLineFromMarkdown(string text)
+		private static StatusLine CreateStatusLineFromMarkdown(string text, bool applyDpiScalingToIcons = true)
 		{
 			StatusLine line = new StatusLine();
 
@@ -4432,7 +4464,15 @@ namespace UnrealGameSync
 						if (String.Compare(":alert:", 0, text, idx, endIdx - idx, StringComparison.Ordinal) == 0)
 						{
 							FlushMarkdownText(line, elementText, style);
-							line.AddIcon(Properties.Resources.StatusIcons, new Size(16, 16), 4);
+							line.AddIcon(Properties.Resources.StatusIcons, new Size(16, 16), 4, applyDpiScalingToIcons);
+							idx = endIdx + 1;
+							continue;
+						}
+
+						if (String.Compare(":tick:", 0, text, idx, endIdx - idx, StringComparison.Ordinal) == 0)
+						{
+							FlushMarkdownText(line, elementText, style);
+							line.AddIcon(Properties.Resources.StatusIcons, new Size(16, 16), 0, applyDpiScalingToIcons);
 							idx = endIdx + 1;
 							continue;
 						}

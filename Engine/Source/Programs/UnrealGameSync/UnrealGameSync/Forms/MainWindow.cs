@@ -734,7 +734,7 @@ namespace UnrealGameSync
 			openLine.AddLink("Application settings...", FontStyle.Bold | FontStyle.Underline, () => { ModifyApplicationSettings(); });
 			lines.Add(openLine);
 
-			DefaultControl.Set(lines, null, null, null);
+			DefaultControl.Set(lines, Enumerable.Empty<StatusLine>(), null, null, null);
 		}
 
 		private void CreateErrorPanel(int replaceTabIdx, UserSelectedProjectSettings project, string message)
@@ -797,7 +797,7 @@ namespace UnrealGameSync
 			});
 			lines.Add(actionLine);
 
-			errorPanel.Set(lines, null, null, null);
+			errorPanel.Set(lines, Enumerable.Empty<StatusLine>(), null, null, null);
 
 			string newProjectName = "Unknown";
 			if (project.Type == UserSelectedProjectType.Client && project.ClientPath != null)
