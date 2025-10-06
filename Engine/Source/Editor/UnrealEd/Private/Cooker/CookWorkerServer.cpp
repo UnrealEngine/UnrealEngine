@@ -758,6 +758,8 @@ void FCookWorkerServer::SendPendingPackages()
 		FAssignPackageExtraData* ExtraData = PackagesToAssignExtraDatas.Find(PackageData);
 		if (ExtraData)
 		{
+			AssignData.bSkipSaveExistingGenerator = ExtraData->bSkipSaveExistingGenerator;
+			AssignData.bQueuedGeneratedPackagesFencePassed = ExtraData->bQueuedGeneratedPackagesFencePassed;
 			AssignData.GeneratorPerPlatformPreviousGeneratedPackages.Reserve(
 				ExtraData->GeneratorPerPlatformPreviousGeneratedPackages.Num());
 			for (TPair<const ITargetPlatform*, TMap<FName, FAssetPackageData>>& PlatformPair
@@ -1486,6 +1488,8 @@ void FAssignPackageData::Write(FCbWriter& Writer,
 	static_assert(sizeof(EUrgency) <= sizeof(uint8), "We are storing it in a uint8");
 	Writer << static_cast<uint8>(Reachability);
 	static_assert(sizeof(EReachability) <= sizeof(uint8), "We are storing it in a uint8");
+	Writer << bSkipSaveExistingGenerator;
+	Writer << bQueuedGeneratedPackagesFencePassed;
 	WriteToCompactBinary(Writer, NeedCommitPlatforms, OrderedSessionPlatforms);
 	{
 		Writer.BeginArray();
@@ -1538,6 +1542,8 @@ bool FAssignPackageData::TryRead(FCbFieldView Field, TConstArrayView<const ITarg
 	{
 		bOk = false;
 	}
+	bOk = LoadFromCompactBinary(*It++, bSkipSaveExistingGenerator) & bOk;
+	bOk = LoadFromCompactBinary(*It++, bQueuedGeneratedPackagesFencePassed) & bOk;
 	bOk = LoadFromCompactBinary(*It++, NeedCommitPlatforms, OrderedSessionPlatforms) & bOk;
 	{
 		FCbFieldView PlatformArrayFieldView = *It++;
