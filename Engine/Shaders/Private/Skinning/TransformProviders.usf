@@ -13,7 +13,7 @@ struct FTransformBlockHeader
 	uint BlockTransformOffset;
 };
 
-RWByteAddressBuffer TransformBuffer;
+FCompressedBoneTransformRWBuffer TransformBuffer;
 StructuredBuffer<FTransformBlockHeader> HeaderBuffer;
 
 [numthreads(TRANSFORMS_PER_GROUP, 1, 1)]

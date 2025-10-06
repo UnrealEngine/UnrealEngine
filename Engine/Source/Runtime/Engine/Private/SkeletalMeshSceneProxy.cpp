@@ -1616,9 +1616,5 @@ void FSkeletalMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList
 
 FSkinningSceneExtensionProxy* FSkeletalMeshSceneProxy::GetSkinningSceneExtensionProxy() const
 {
-#if GPUSKIN_USE_SCENE_EXTENSION
 	return SceneExtensionProxy.Get();
-#else
-	return nullptr;
-#endif
 }

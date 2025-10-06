@@ -32,13 +32,6 @@ struct FSkinnedAssetMapping
 {
 	// Bone transforms in global pose.
 	TArray<FTransform> MeshGlobalRefPose;
-	TArray<FTransform> AnimGlobalRefPose;
-
-	// A map to go from the mesh skeleton bone index to anim skeleton bone index.
-	TArray<int32> MeshToAnimIndexMap;
-
-	// Retargeting table to go from the anim skeleton to the mesh skeleton.
-	TArray<TTuple<FQuat, FQuat>> RetargetingTable;
 
 	// Inverse global space transforms
 	TArray<FVector3f> PositionKeys;
@@ -50,9 +43,6 @@ struct FSkinnedAssetMapping
 inline FArchive& operator<<(FArchive& Ar, FSkinnedAssetMapping& AssetMapping)
 {
 	Ar << AssetMapping.MeshGlobalRefPose;
-	Ar << AssetMapping.AnimGlobalRefPose;
-	Ar << AssetMapping.MeshToAnimIndexMap;
-	Ar << AssetMapping.RetargetingTable;
 	Ar << AssetMapping.PositionKeys;
 	Ar << AssetMapping.RotationKeys;
 	Ar << AssetMapping.BoneCount;

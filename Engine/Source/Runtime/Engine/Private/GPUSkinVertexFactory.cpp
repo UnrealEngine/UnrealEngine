@@ -194,6 +194,18 @@ FVertexBufferAndSRV FBoneBufferPoolPolicy::CreateResource(FRHICommandListBase& R
 	// see https://msdn.microsoft.com/en-us/library/ms364057.aspx#nrvo_cpp05_topic3
 	FVertexBufferAndSRV Buffer;
 
+#if USE_COMPRESSED_BONE_TRANSFORM
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateByteAddress(TEXT("FBoneBufferPoolPolicy"), BufferSize, sizeof(uint32))
+		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
+		.DetermineInitialState();
+
+	Buffer.VertexBufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+	Buffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+		Buffer.VertexBufferRHI,
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Raw));
+#else
 	const FRHIBufferCreateDesc CreateDesc =
 		FRHIBufferCreateDesc::CreateVertex(TEXT("FBoneBufferPoolPolicy"), BufferSize)
 		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
@@ -205,6 +217,7 @@ FVertexBufferAndSRV FBoneBufferPoolPolicy::CreateResource(FRHICommandListBase& R
 		FRHIViewDesc::CreateBufferSRV()
 			.SetType(FRHIViewDesc::EBufferType::Typed)
 			.SetFormat(PF_A32B32G32R32F));
+#endif
 	Buffer.Size = BufferSize;
 	return Buffer;
 }
@@ -315,58 +328,21 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::UpdateBoneData(
 	check(VertexBufferRHI);
 	VertexBufferRHI->SetOwnerName(AssetPathName);
 
-	const uint32 VectorArraySize = NumBones * sizeof(FVector4f) * 3;
+	const uint32 VectorArraySize = NumBones * sizeof(FCompressedBoneTransform);
 
 	// RLM_WriteOnly_NoOverwrite is safe here because the buffer pool waits N frames before allowing new allocations.
-	FMatrix3x4* ChunkMatrices = (FMatrix3x4*)RHICmdList.LockBuffer(VertexBufferRHI, 0, VectorArraySize, SupportsNoOverwriteBuffers() ? RLM_WriteOnly_NoOverwrite : RLM_WriteOnly);
+	FCompressedBoneTransform* ChunkMatrices = (FCompressedBoneTransform*)RHICmdList.LockBuffer(VertexBufferRHI, 0, VectorArraySize, SupportsNoOverwriteBuffers() ? RLM_WriteOnly_NoOverwrite : RLM_WriteOnly);
 
+	constexpr int32 PreFetchStride = 2; // FPlatformMisc::Prefetch stride
+	for (uint32 BoneIdx = 0; BoneIdx < NumBones; BoneIdx++)
 	{
-		//FMatrix3x4 is sizeof() == 48
-		// PLATFORM_CACHE_LINE_SIZE (128) / 48 = 2.6
-		//  sizeof(FMatrix) == 64
-		// PLATFORM_CACHE_LINE_SIZE (128) / 64 = 2
+		const FBoneIndexType RefToLocalIdx = BoneMap[BoneIdx];
+		FPlatformMisc::Prefetch(ReferenceToLocalMatrices.GetData() + RefToLocalIdx + PreFetchStride);
+		FPlatformMisc::Prefetch(ReferenceToLocalMatrices.GetData() + RefToLocalIdx + PreFetchStride, PLATFORM_CACHE_LINE_SIZE);
 
-#if INTEL_ISPC
-		if (bGPUSkin_CopyBones_ISPC_Enabled)
-		{
-			ispc::UpdateBoneData_CopyBones(
-				(ispc::FMatrix3x4*)&ChunkMatrices[0],
-				(ispc::FMatrix44f*)&ReferenceToLocalMatrices[0],
-				BoneMap.GetData(),
-				NumBones);
-		}
-		else
-#endif
-		{
-			constexpr int32 PreFetchStride = 2; // FPlatformMisc::Prefetch stride
-			for (uint32 BoneIdx = 0; BoneIdx < NumBones; BoneIdx++)
-			{
-				const FBoneIndexType RefToLocalIdx = BoneMap[BoneIdx];
-				FPlatformMisc::Prefetch(ReferenceToLocalMatrices.GetData() + RefToLocalIdx + PreFetchStride);
-				FPlatformMisc::Prefetch(ReferenceToLocalMatrices.GetData() + RefToLocalIdx + PreFetchStride, PLATFORM_CACHE_LINE_SIZE);
-
-				FMatrix3x4& BoneMat = ChunkMatrices[BoneIdx];
-				const FMatrix44f& RefToLocal = ReferenceToLocalMatrices[RefToLocalIdx];
-				// Explicit SIMD implementation seems to be faster than standard implementation
-			#if PLATFORM_ENABLE_VECTORINTRINSICS
-				VectorRegister4Float InRow0 = VectorLoadAligned(&(RefToLocal.M[0][0]));
-				VectorRegister4Float InRow1 = VectorLoadAligned(&(RefToLocal.M[1][0]));
-				VectorRegister4Float InRow2 = VectorLoadAligned(&(RefToLocal.M[2][0]));
-				VectorRegister4Float InRow3 = VectorLoadAligned(&(RefToLocal.M[3][0]));
-
-				VectorRegister4Float Temp0 = VectorShuffle(InRow0, InRow1, 0, 1, 0, 1);
-				VectorRegister4Float Temp1 = VectorShuffle(InRow2, InRow3, 0, 1, 0, 1);
-				VectorRegister4Float Temp2 = VectorShuffle(InRow0, InRow1, 2, 3, 2, 3);
-				VectorRegister4Float Temp3 = VectorShuffle(InRow2, InRow3, 2, 3, 2, 3);
-
-				VectorStoreAligned(VectorShuffle(Temp0, Temp1, 0, 2, 0, 2), &(BoneMat.M[0][0]));
-				VectorStoreAligned(VectorShuffle(Temp0, Temp1, 1, 3, 1, 3), &(BoneMat.M[1][0]));
-				VectorStoreAligned(VectorShuffle(Temp2, Temp3, 0, 2, 0, 2), &(BoneMat.M[2][0]));
-			#else
-				RefToLocal.To3x4MatrixTranspose((float*)BoneMat.M);
-			#endif
-			}
-		}
+		FCompressedBoneTransform& BoneMat = ChunkMatrices[BoneIdx];
+		const FMatrix44f& RefToLocal = ReferenceToLocalMatrices[RefToLocalIdx];
+		StoreCompressedBoneTransform(&BoneMat, RefToLocal);
 	}
 
 	RHICmdList.UnlockBuffer(VertexBufferRHI);
@@ -565,23 +541,21 @@ bool FGPUBaseSkinVertexFactory::GetAlwaysUseDeformerForUnlimitedBoneInfluences(E
 #endif
 }
 
-// These must match the defines in GpuSkinVertexFactory.ush
-#define GPUSKIN_TRANSFORM_VERTEX_FACTORY              0
-#define GPUSKIN_TRANSFORM_SCENE                       1
-#define GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP 2
-
 BEGIN_SHADER_PARAMETER_STRUCT(FGPUSkinVertexFactoryCommonShaderParameters, )
 	// Bits 0-7 => Size of the bone weight index in bytes / bits 8-15 => Size of the bone weight weights value in bytes
 	SHADER_PARAMETER(uint32, InputWeightIndexSize)
 	// number of influences for this draw call, 4 or 8
 	SHADER_PARAMETER(uint32, NumBoneInfluencesParam)
 	SHADER_PARAMETER(uint32, bIsMorphTarget)
-	SHADER_PARAMETER(uint32, BoneTransformAccess)
-	SHADER_PARAMETER(uint32, BoneOffset)
+	SHADER_PARAMETER(uint32, TransformStorageMode)
+	SHADER_PARAMETER(uint32, SectionBoneOffset)
+	SHADER_PARAMETER(uint32, TransformBufferOffset)
+	SHADER_PARAMETER(uint32, MaxTransformCount)
+	SHADER_PARAMETER(uint32, CurrentTransformSlot)
 	SHADER_PARAMETER(uint32, BoneUpdatedFrameNumber)
 	SHADER_PARAMETER(uint32, MorphUpdatedFrameNumber)
-	SHADER_PARAMETER_SRV(Buffer<float4>, BoneMatrices)
-	SHADER_PARAMETER_SRV(Buffer<float4>, PreviousBoneMatrices)
+	SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(BoneMatrices)
+	SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(PreviousBoneMatrices)
 	SHADER_PARAMETER_SRV(Buffer<uint>, InputWeightStream)
 	SHADER_PARAMETER_SRV(Buffer<uint>, SectionBoneMap)
 	SHADER_PARAMETER_SRV(Buffer<float>, PreviousMorphBuffer)
@@ -593,7 +567,11 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinVertexFactoryUniformShaderParameters, "GPUSkinVFBase")
 
-void GetGPUSkinVertexFactoryCommonShaderParameters(FGPUSkinVertexFactoryCommonShaderParameters& ShaderParameters, const FGPUBaseSkinVertexFactory* VertexFactory)
+void GetGPUSkinVertexFactoryCommonShaderParameters(
+	FGPUSkinVertexFactoryCommonShaderParameters& ShaderParameters,
+	const FGPUBaseSkinVertexFactory* VertexFactory,
+	const FSkinningHeader* SkinningHeader,
+	FRHIShaderResourceView* TransformDataBufferSRV)
 {
 	const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 	const FMorphVertexBuffer* PreviousMorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(true);
@@ -602,16 +580,33 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(FGPUSkinVertexFactoryCommonSh
 	{
 		ShaderParameters.BoneMatrices = ShaderData.GetBoneBufferForReading(false).VertexBufferSRV;
 		ShaderParameters.PreviousBoneMatrices = ShaderData.GetBoneBufferForReading(true).VertexBufferSRV;
-		ShaderParameters.BoneUpdatedFrameNumber = ShaderData.UpdatedFrameNumber;
-		ShaderParameters.BoneTransformAccess = GPUSKIN_TRANSFORM_VERTEX_FACTORY;
+		ShaderParameters.SectionBoneOffset = 0;
+		ShaderParameters.TransformBufferOffset = 0;
+		ShaderParameters.MaxTransformCount = 0;
+		ShaderParameters.CurrentTransformSlot = 0;
+		ShaderParameters.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
 	}
 	else
 	{
-		ShaderParameters.BoneMatrices = GNullVertexBuffer.VertexBufferSRV;
-		ShaderParameters.PreviousBoneMatrices = GNullVertexBuffer.VertexBufferSRV;
-		ShaderParameters.BoneUpdatedFrameNumber = 0;
-		ShaderParameters.BoneTransformAccess = ShaderData.SectionBoneMapBuffer.IsValid() ? GPUSKIN_TRANSFORM_SCENE_WITH_SECTION_BONE_MAP : GPUSKIN_TRANSFORM_SCENE;
+		check(SkinningHeader);
+
+		if (TransformDataBufferSRV)
+		{
+			ShaderParameters.BoneMatrices = TransformDataBufferSRV;
+			ShaderParameters.PreviousBoneMatrices = TransformDataBufferSRV;
+		}
+		else
+		{
+			ShaderParameters.BoneMatrices = GNullVertexBuffer.VertexBufferSRV;
+			ShaderParameters.PreviousBoneMatrices = GNullVertexBuffer.VertexBufferSRV;
+		}
+		ShaderParameters.TransformBufferOffset = SkinningHeader->TransformBufferOffset;
+		ShaderParameters.MaxTransformCount = SkinningHeader->MaxTransformCount;
+		ShaderParameters.CurrentTransformSlot = SkinningHeader->CurrentTransformSlot;
+		ShaderParameters.SectionBoneOffset = VertexFactory->GetBoneOffset();
+		ShaderParameters.TransformStorageMode = ShaderData.SectionBoneMapBuffer.IsValid() ? GPUSKIN_TRANSFORM_STORAGE_DIRECT : GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
 	}
+	ShaderParameters.BoneUpdatedFrameNumber = ShaderData.UpdatedFrameNumber;
 	ShaderParameters.SectionBoneMap = ShaderData.SectionBoneMapBuffer ? ShaderData.SectionBoneMapBuffer : GNullVertexBuffer.VertexBufferSRV;
 	ShaderParameters.bIsMorphTarget = VertexFactory->IsMorphTarget() ? 1 : 0;
 	ShaderParameters.PreviousMorphBuffer = PreviousMorphVertexBuffer ? PreviousMorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
@@ -619,7 +614,6 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(FGPUSkinVertexFactoryCommonSh
 	ShaderParameters.InputWeightIndexSize = ShaderData.InputWeightIndexSize;
 	ShaderParameters.InputWeightStream = ShaderData.InputWeightStream ? ShaderData.InputWeightStream : GNullVertexBuffer.VertexBufferSRV;
 	ShaderParameters.NumBoneInfluencesParam = VertexFactory->GetNumBoneInfluences();
-	ShaderParameters.BoneOffset = VertexFactory->GetBoneOffset();
 }
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinAPEXClothVertexFactoryUniformShaderParameters, )
@@ -645,7 +639,9 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinAPEXClothVertexFactoryUniformSh
 
 void GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(
 	FGPUSkinAPEXClothVertexFactoryUniformShaderParameters& UniformParameters,
-	const FGPUBaseSkinVertexFactory* VertexFactory)
+	const FGPUBaseSkinVertexFactory* VertexFactory,
+	const FSkinningHeader* SkinningHeader,
+	FRHIShaderResourceView* TransformDataBufferSRV)
 {
 	FGPUBaseSkinAPEXClothVertexFactory const* ClothVertexFactory = VertexFactory->GetClothVertexFactory();
 	check(ClothVertexFactory != nullptr);
@@ -655,7 +651,7 @@ void GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(
 
 	FRHIShaderResourceView* ClothBufferSRV = ClothVertexFactory->GetClothBuffer();
 
-	GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, VertexFactory);
+	GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, VertexFactory, SkinningHeader, TransformDataBufferSRV);
 	UniformParameters.ClothSimulVertsPositionsNormals = ClothShaderData.HasClothBufferForReading(false) ? ClothShaderData.GetClothBufferForReading(false).VertexBufferSRV : GNullVertexBuffer.VertexBufferSRV;
 	UniformParameters.GPUSkinApexCloth = ClothBufferSRV ? ClothBufferSRV : GNullVertexBuffer.VertexBufferSRV.GetReference();
 	UniformParameters.ClothToLocal = ClothShaderData.GetClothToLocalForReading(false);
@@ -710,9 +706,9 @@ void FGPUBaseSkinVertexFactory::ReleaseRHI()
 	UniformBuffer.SafeRelease();
 }
 
-void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdList)
+void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FSkinningHeader* SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV)
 {
-	if (!bUniformBufferDirty)
+	if (!bUniformBufferDirty && !SkinningHeader)
 	{
 		return;
 	}
@@ -720,7 +716,7 @@ void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdL
 	if (GetClothVertexFactory())
 	{
 		FGPUSkinAPEXClothVertexFactoryUniformShaderParameters UniformParameters;
-		GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(UniformParameters, this);
+		GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(UniformParameters, this, SkinningHeader, TransformDataBufferSRV);
 		if (UniformBuffer)
 		{
 			RHICmdList.UpdateUniformBuffer(UniformBuffer, &UniformParameters);
@@ -735,7 +731,7 @@ void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdL
 	else
 	{
 		FGPUSkinVertexFactoryUniformShaderParameters UniformParameters;
-		GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, this);
+		GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, this, SkinningHeader, TransformDataBufferSRV);
 		if (UniformBuffer)
 		{
 			RHICmdList.UpdateUniformBuffer(UniformBuffer, &UniformParameters);
@@ -850,10 +846,6 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::ModifyCompilationEnvironment(cons
 
 	// Whether the material supports morph targets
 	OutEnvironment.SetDefine(TEXT("GPUSKIN_MORPH_BLEND"), Parameters.MaterialParameters.bIsUsedWithMorphTargets || Parameters.MaterialParameters.bIsSpecialEngineMaterial);
-
-#if GPUSKIN_USE_SCENE_EXTENSION
-	OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
-#endif
 }
 
 /**

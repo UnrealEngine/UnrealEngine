@@ -18,6 +18,7 @@
 #include "ResourcePool.h"
 #include "Matrix3x4.h"
 #include "SkeletalMeshTypes.h"
+#include "SkinningDefinitions.h"
 
 template <class T> class TConsoleVariableData;
 
@@ -218,6 +219,7 @@ public:
 			// BoneDataOffset and BoneTextureSize are not set as they are only valid if IsValidRef(BoneTexture)
 			MaxGPUSkinBones = GetMaxGPUSkinBones();
 			check(MaxGPUSkinBones <= GHardwareMaxGPUSkinBones);
+			FMemory::Memset(&SkinningHeader, 0, sizeof(FSkinningHeader));
 		}
 
 		static void AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer);
@@ -286,8 +288,11 @@ public:
 		// References a bone map buffer to use as an indirection on the GPU.
 		FShaderResourceViewRHIRef SectionBoneMapBuffer;
 
+		// The current skinning header assigned by the scene extension.
+		FSkinningHeader SkinningHeader;
+
 		// Frame number of the bone data that is last updated
-		uint64 UpdatedFrameNumber = 0;
+		uint32 UpdatedFrameNumber = 0;
 
 	private:
 		TStaticArray<FVertexBufferAndSRV, 2> BoneBuffer;
@@ -435,7 +440,7 @@ public:
 		return GetPositionsSRV();
 	}
 
-	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList);
+	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FSkinningHeader* SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV);
 
 	FRHIUniformBuffer* GetUniformBuffer() const
 	{

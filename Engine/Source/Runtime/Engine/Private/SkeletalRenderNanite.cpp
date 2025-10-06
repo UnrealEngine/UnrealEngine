@@ -113,33 +113,23 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 	}
 #endif
 
-	if (bNeedsBoneTransformsPrevious && PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
+	if (bNeedsBoneTransformsPrevious)
 	{
-		UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
-		UpdateBonesRemovedByLOD(InMeshObject, PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
+		if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
+		{
+			UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
+			UpdateBonesRemovedByLOD(InMeshObject, PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
+		}
+		else if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+		{
+			PreviousReferenceToLocal = ReferenceToLocal;
+		}
 	}
 
 	BoneTransformFrameNumber = GFrameCounter;
 	RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
 	PreviousRevisionNumber = InDynamicData.GetPreviousBoneTransformRevisionNumber();
 	bRecreating = InDynamicData.IsRenderStateRecreating();
-}
-
-void FDynamicSkelMeshObjectDataNanite::BuildBoneTransforms(FDynamicSkelMeshObjectDataNanite* PreviousDynamicData)
-{
-	if (PreviousReferenceToLocal.IsEmpty())
-	{
-		if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious || PreviousDynamicData == nullptr)
-		{
-			PreviousReferenceToLocal = ReferenceToLocal;
-		}
-		// Pull previous bone transforms from previous dynamic data if available.
-		else
-		{
-			PreviousReferenceToLocal = MoveTemp(PreviousDynamicData->ReferenceToLocal);
-			PreviousRevisionNumber = PreviousDynamicData->RevisionNumber;
-		}
-	}
 }
 
 void FDynamicSkelMeshObjectDataNanite::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
@@ -284,7 +274,8 @@ void FSkeletalMeshUpdatePacketNanite::Init(const FInitializer& Initializer)
 
 void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData)
 {
-	DynamicDatas.Emplace(FDynamicDataEntry{ DynamicData, MeshObject->DynamicData });
+	DynamicDatas.Emplace(FDynamicDataEntry{ DynamicData, MeshObject->PreviousDynamicData });
+	MeshObject->PreviousDynamicData = MeshObject->DynamicData;
 	MeshObject->DynamicData = DynamicData;
 	check(DynamicData);
 
@@ -315,7 +306,6 @@ void FSkeletalMeshUpdatePacketNanite::ProcessStage_Inline(FRHICommandList& RHICm
 
 			for (FDynamicDataEntry Entry : DynamicDatas)
 			{
-				Entry.Current->BuildBoneTransforms(Entry.Previous);
 				FDynamicSkelMeshObjectDataNanite::Release(Entry.Previous);
 			}
 
@@ -449,6 +439,9 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 FSkeletalMeshObjectNanite::~FSkeletalMeshObjectNanite()
 {
 	FDynamicSkelMeshObjectDataNanite::Release(DynamicData);
+	FDynamicSkelMeshObjectDataNanite::Release(PreviousDynamicData);
+	DynamicData = nullptr;
+	PreviousDynamicData = nullptr;
 }
 
 void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
@@ -647,34 +640,37 @@ TConstArrayView<FMatrix44f> FSkeletalMeshObjectNanite::GetReferenceToLocalMatric
 
 TConstArrayView<FMatrix44f> FSkeletalMeshObjectNanite::GetPrevReferenceToLocalMatrices() const
 {
-	// Too many revisions between previous / current to be useful. Fall back to current.
-	if (DynamicData->RevisionNumber - DynamicData->PreviousRevisionNumber > 1)
-	{
-		return DynamicData->ReferenceToLocal;
-	}
-	else
-	{
-		return DynamicData->PreviousReferenceToLocal;
-	}
-}
-
-FSkeletalMeshObject::FBoneTransforms FSkeletalMeshObjectNanite::GetBoneTransforms(uint32 CurrentFrameNumber, bool bWorldIsPaused) const
-{
 	if (DynamicData->bNeedsBoneTransformsPrevious)
 	{
-		return FBoneTransforms(
-			DynamicData->ReferenceToLocal,
-			DynamicData->RevisionNumber,
-			DynamicData->PreviousReferenceToLocal,
-			DynamicData->PreviousRevisionNumber,
-			DynamicData->BoneTransformFrameNumber,
-			CurrentFrameNumber,
-			bWorldIsPaused);
+		// Too many revisions between previous / current to be useful. Fall back to current.
+		if (DynamicData->RevisionNumber - DynamicData->PreviousRevisionNumber > 1)
+		{
+			return DynamicData->ReferenceToLocal;
+		}
+
+		if (!DynamicData->PreviousReferenceToLocal.IsEmpty())
+		{
+			return DynamicData->PreviousReferenceToLocal;
+		}
+
+		if (PreviousDynamicData)
+		{
+			return PreviousDynamicData->ReferenceToLocal;
+		}
 	}
-	else
+	return {};
+}
+
+FSkeletalMeshObject::FBoneTransforms FSkeletalMeshObjectNanite::GetBoneTransforms() const
+{
+	return FBoneTransforms
 	{
-		return FBoneTransforms(DynamicData->ReferenceToLocal, DynamicData->RevisionNumber);
-	}
+		  .CurrentTransforms      = GetReferenceToLocalMatrices()
+		, .PreviousTransforms     = GetPrevReferenceToLocalMatrices()
+		, .CurrentRevisionNumber  = DynamicData->RevisionNumber
+		, .PreviousRevisionNumber = DynamicData->PreviousRevisionNumber
+		, .UpdateMode             = DynamicData->PreviousBoneTransformUpdateMode
+	};
 }
 
 int32 FSkeletalMeshObjectNanite::GetLOD() const

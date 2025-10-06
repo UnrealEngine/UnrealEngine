@@ -110,7 +110,7 @@ public:
 		int32 NumScatters;
 	};
 
-	RENDERER_API void UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer *DestBuffer, FRDGBuffer *ScatterOffsets, FRDGBuffer *Values, uint32 NumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter);
+	RENDERER_API void UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer *DestBuffer, FRDGBuffer *ScatterOffsets, FRDGBuffer *Values, uint32 NumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter, EPixelFormat ValuePixelFormat);
 	RENDERER_API void UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer* DestBuffer, FRDGBuffer* ScatterOffsets, FRDGBuffer* Values, TFunction<uint64()>&& GetNumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter);
 };
 
@@ -141,26 +141,68 @@ protected:
 	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 };
 
-struct FStructuredBufferTraits
+struct FFloat4BufferTraits
 {
 	template <typename ElementType, typename AllocatorType>
-	static FRDGBuffer *CreateUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType> &InitialData)
+	static FRDGBuffer *CreateValueUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType> &InitialData)
+	{
+		static_assert(sizeof(ElementType) % OverrideBytesPerElement == 0);
+		const int32 NumElements = (InitialData.Num() * sizeof(ElementType)) / OverrideBytesPerElement;
+		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredUploadDesc(OverrideBytesPerElement, NumElements), Name);
+		GraphBuilder.QueueBufferUpload(Buffer, TConstArrayView<ElementType>(InitialData), ERDGInitialDataFlags::NoCopy);
+		return Buffer;
+	}
+	
+	template <typename AllocatorType>
+	static FRDGBuffer *CreateOffsetUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<uint32, AllocatorType> &InitialData)
 	{
 		return CreateStructuredUploadBuffer(GraphBuilder, Name, InitialData, ERDGInitialDataFlags::NoCopy);
 	}
 
 	static FRDGBufferDesc CreateDesc(uint32 BytesPerElement, uint32 NumElements)
 	{
-		return FRDGBufferDesc::CreateStructuredDesc(BytesPerElement, NumElements);	
+		return FRDGBufferDesc::CreateBufferDesc(BytesPerElement, NumElements);
 	}
 
 	static constexpr bool bAutoValuesPerScatter = false;
+	static constexpr uint32 OverrideBytesPerElement = 16;
+	static constexpr EPixelFormat PixelFormat = PF_A32B32G32R32F;
+};
+
+struct FStructuredBufferTraits
+{
+	template <typename ElementType, typename AllocatorType>
+	static FRDGBuffer *CreateValueUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType> &InitialData)
+	{
+		return CreateStructuredUploadBuffer(GraphBuilder, Name, InitialData, ERDGInitialDataFlags::NoCopy);
+	}
+
+	template <typename AllocatorType>
+	static FRDGBuffer *CreateOffsetUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<uint32, AllocatorType> &InitialData)
+	{
+		return CreateStructuredUploadBuffer(GraphBuilder, Name, InitialData, ERDGInitialDataFlags::NoCopy);
+	}
+
+	static FRDGBufferDesc CreateDesc(uint32 BytesPerElement, uint32 NumElements)
+	{
+		return FRDGBufferDesc::CreateStructuredDesc(BytesPerElement, NumElements);
+	}
+
+	static constexpr bool bAutoValuesPerScatter = false;
+	static constexpr uint32 OverrideBytesPerElement = 0;
+	static constexpr EPixelFormat PixelFormat = PF_Unknown;
 };
 
 struct FByteAddressBufferTraits
 {
 	template <typename ElementType, typename AllocatorType>
-	static FRDGBuffer *CreateUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType> &InitialData)
+	static FRDGBuffer *CreateValueUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType> &InitialData)
+	{
+		return CreateByteAddressUploadBuffer(GraphBuilder, Name, InitialData, ERDGInitialDataFlags::NoCopy);
+	}
+
+	template <typename AllocatorType>
+	static FRDGBuffer *CreateOffsetUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<uint32, AllocatorType> &InitialData)
 	{
 		return CreateByteAddressUploadBuffer(GraphBuilder, Name, InitialData, ERDGInitialDataFlags::NoCopy);
 	}
@@ -180,8 +222,9 @@ struct FByteAddressBufferTraits
 	}
 
 	static constexpr bool bAutoValuesPerScatter = true;
+	static constexpr uint32 OverrideBytesPerElement = 0;
+	static constexpr EPixelFormat PixelFormat = PF_Unknown;
 };
-
 
 /**
  * Typed version of FPersistentStructuredBuffer 
@@ -193,7 +236,7 @@ public:
 	using ValueType = InValueType;
 	using BufferTraits = InBufferTraits;
 
-	static constexpr uint32 BytesPerElement = sizeof(ValueType);
+	static constexpr int32 BytesPerElement = BufferTraits::OverrideBytesPerElement != 0 ? BufferTraits::OverrideBytesPerElement : sizeof(ValueType);
 
 	TPersistentBuffer(int32 InMinimumNumElementsReserved, const TCHAR *InName, bool bInRoundUpToPOT = true)
 	: FPersistentBuffer(InMinimumNumElementsReserved, InName, bInRoundUpToPOT)
@@ -202,21 +245,23 @@ public:
 
 	FRDGBuffer* ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, int32 InNewMinNumElements)
 	{
-		int32 NewMinNumElements = FMath::Max(MinimumNumElementsReserved, bRoundUpToPOT ? int32(FMath::RoundUpToPowerOfTwo(InNewMinNumElements)) : InNewMinNumElements);
+		int32 NewMinNumElements = GetNumElements(FMath::Max(MinimumNumElementsReserved, bRoundUpToPOT ? int32(FMath::RoundUpToPowerOfTwo(InNewMinNumElements)) : InNewMinNumElements));
 		return FPersistentBuffer::ResizeBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, NewMinNumElements));
-	}	
+	}
 
 	FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, int32 InNewMinNumElements)
 	{
-		int32 NewMinNumElements = FMath::Max(MinimumNumElementsReserved, bRoundUpToPOT ? int32(FMath::RoundUpToPowerOfTwo(InNewMinNumElements)) : InNewMinNumElements);
+		int32 NewMinNumElements = GetNumElements(FMath::Max(MinimumNumElementsReserved, bRoundUpToPOT ? int32(FMath::RoundUpToPowerOfTwo(InNewMinNumElements)) : InNewMinNumElements));
 		return FPersistentBuffer::ResizeAndClearBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, NewMinNumElements));
-	}	
+	}
 
 	template <typename ValueCheckFuncType>
 	void ValidateGPUData(FRDGBuilder& GraphBuilder, TConstArrayView<ValueType> HostValues, ValueCheckFuncType &&ValueCheckFunc)
 	{
 #if DO_CHECK
-		check(HostValues.Num() == 0 || PooledBuffer.IsValid() && HostValues.Num() <= int32(PooledBuffer->Desc.NumElements));
+		const int32 NumValues = (PooledBuffer->Desc.NumElements * BytesPerElement) / sizeof(ValueType);
+
+		check(HostValues.Num() == 0 || PooledBuffer.IsValid() && HostValues.Num() <= NumValues);
 
 		if (!HostValues.IsEmpty())
 		{
@@ -235,6 +280,12 @@ public:
 
 	TRefCountPtr<FRDGPooledBuffer> &GetPooledBuffer() { return PooledBuffer; }
 	const TRefCountPtr<FRDGPooledBuffer> &GetPooledBuffer() const { return PooledBuffer; }
+
+private:
+	int32 GetNumElements(int32 InNumValues) const
+	{
+		return (InNumValues * sizeof(ValueType)) / BytesPerElement;
+	}
 };
 
 template <typename InValueType, typename InBufferTraits,  int32 InNumValuesPerScatter = 1>
@@ -243,10 +294,10 @@ class TBufferScatterUploader : public FBufferScatterUploader
 public:
 	using BufferTraits = InBufferTraits;
 	using ValueType = InValueType;
-	static constexpr int32 BytesPerElement = sizeof(ValueType);
+	static constexpr int32 NumBytesPerElement = BufferTraits::OverrideBytesPerElement != 0 ? BufferTraits::OverrideBytesPerElement : sizeof(ValueType);
 	static constexpr int32 NumValuesPerScatter = InNumValuesPerScatter;
 
-	static_assert((BytesPerElement % 4) == 0, "The struct used must be 4-byte aligned");
+	static_assert((NumBytesPerElement % 4) == 0, "The struct used must be 4-byte aligned");
 
 	/**
 	 * Optionally reserve space for NumScatters items.
@@ -349,10 +400,10 @@ public:
 			UploadDataProxy = GraphBuilder.AllocObject<FUploadData>(MoveTemp(UploadData));
 
 			// upload the values & offsets
-			OutScatterInfo.ScatterOffsetsRDG = BufferTraits::CreateUploadBuffer(GraphBuilder, TEXT("ScatterUploader.Offsets"), UploadDataProxy->ScatterOffsets);
-			FRDGBuffer *ValuesRDG = BufferTraits::CreateUploadBuffer(GraphBuilder, TEXT("ScatterUploader.Values"), UploadDataProxy->Values);
+			OutScatterInfo.ScatterOffsetsRDG = BufferTraits::CreateOffsetUploadBuffer(GraphBuilder, TEXT("ScatterUploader.Offsets"), UploadDataProxy->ScatterOffsets);
+			FRDGBuffer *ValuesRDG = BufferTraits::CreateValueUploadBuffer(GraphBuilder, TEXT("ScatterUploader.Values"), UploadDataProxy->Values);
 
-			uint32 ElementSize = sizeof(ValueType);
+			uint32 ElementSize = NumBytesPerElement;
 			uint32 ElementsPerScatter = NumValuesPerScatter;
 			if (BufferTraits::bAutoValuesPerScatter)
 			{
@@ -360,7 +411,7 @@ public:
 				ElementSize *= ElementsPerScatter;
 				ElementsPerScatter = INDEX_NONE;
 			}
-			FBufferScatterUploader::UploadTo(GraphBuilder, DestBufferRDG, OutScatterInfo.ScatterOffsetsRDG, ValuesRDG, OutScatterInfo.NumScatters, ElementSize, ElementsPerScatter);
+			FBufferScatterUploader::UploadTo(GraphBuilder, DestBufferRDG, OutScatterInfo.ScatterOffsetsRDG, ValuesRDG, OutScatterInfo.NumScatters, ElementSize, ElementsPerScatter, BufferTraits::PixelFormat);
 		}
 
 		return DestBufferRDG;
@@ -441,6 +492,12 @@ private:
 };
 
 }
+
+template <typename InValueType>
+using TPersistentFloat4Buffer = UE::RendererPrivateUtils::Implementation::TPersistentBuffer<InValueType, UE::RendererPrivateUtils::Implementation::FFloat4BufferTraits>;
+
+template <typename InValueType, int32 InNumValuesPerScatter = 1>
+using TFloat4BufferScatterUploader = UE::RendererPrivateUtils::Implementation::TBufferScatterUploader<InValueType, UE::RendererPrivateUtils::Implementation::FFloat4BufferTraits, InNumValuesPerScatter>;
 
 template <typename InValueType>
 using TPersistentStructuredBuffer = UE::RendererPrivateUtils::Implementation::TPersistentBuffer<InValueType, UE::RendererPrivateUtils::Implementation::FStructuredBufferTraits>;

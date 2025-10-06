@@ -966,7 +966,7 @@ public:
 
 		SHADER_PARAMETER_SRV(Buffer<uint>,             InputWeightStream)
 		SHADER_PARAMETER_SRV(Buffer<uint>,             InputWeightLookupStream)
-		SHADER_PARAMETER_SRV(Buffer<float4>,           BoneMatrices)
+		SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(BoneMatrices)
 		SHADER_PARAMETER_SRV(Buffer<float4>,           TangentInputBuffer)
 		SHADER_PARAMETER_SRV(Buffer<float>,            PositionInputBuffer)
 		SHADER_PARAMETER_SRV(Buffer<float>,            MorphBuffer)

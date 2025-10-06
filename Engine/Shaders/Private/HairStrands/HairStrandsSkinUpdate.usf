@@ -22,13 +22,13 @@ Buffer<float> RestPositions;
 Buffer<SNORM float4> RestTangents;
 
 // Current Position
-Buffer<float4> BoneMatrices;
+FCompressedBoneTransformBuffer BoneMatrices;
 RWBuffer<float> DeformedPositions;
 RWBuffer<TANGENT_RWBUFFER_FORMAT> DeformedTangents; // GL does not support SNORM images, so instead we write to SINT
 
 // Previous Position
 #if PERMUTATION_PREV
-Buffer<float4> PrevBoneMatrices;
+FCompressedBoneTransformBuffer PrevBoneMatrices;
 RWBuffer<float> PrevDeformedPositions;
 #endif
 
