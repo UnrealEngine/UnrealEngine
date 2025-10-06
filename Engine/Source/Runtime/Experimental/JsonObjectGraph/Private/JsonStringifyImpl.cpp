@@ -591,6 +591,12 @@ void FJsonStringifyImpl::WriteValueToJson(const void* Value, const void* Default
 
 void FJsonStringifyImpl::WriteIntrinsicToJson(const void* Value, const FProperty* Property)
 {
+	const FName ReferenceProperty{"ReferenceProperty"}; // this type just crashes if you try to export it
+	if(Property->GetClass()->GetFName() == ReferenceProperty)
+	{
+		return;
+	}
+
 	if (CurrentScope)
 	{
 		CurrentScope->Apply();

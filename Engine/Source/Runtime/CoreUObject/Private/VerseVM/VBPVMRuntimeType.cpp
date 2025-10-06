@@ -114,7 +114,20 @@ void FRuntimeTypeDynamic::ExportValueToText(FString& OutputString, const void* D
 	check(Engine);
 	Engine->ExportRuntimeTypeToText(OutputString, static_cast<FRuntimeType&>(Value.GetType()));
 	OutputString += TEXT('(');
-	static_cast<FRuntimeType&>(Value.GetType()).ExportValueToText(OutputString, Value.GetDataPointer(), DefaultValue && &DefaultValue->GetType() == &Value.GetType() ? DefaultValue->GetDataPointer() : nullptr, Parent, ExportRootScope);
+	const bool bValueIsUninitialized = &Value.GetType() == &FDynamicallyTypedValue::NullType();
+	if(!bValueIsUninitialized)
+	{
+		const void* const InnerDefaultValue = 
+			(DefaultValue && &DefaultValue->GetType() == &Value.GetType())
+				? DefaultValue->GetDataPointer() : 
+				nullptr;
+		static_cast<FRuntimeType&>(Value.GetType()).ExportValueToText(
+			OutputString, 
+			Value.GetDataPointer(), 
+			InnerDefaultValue, 
+			Parent, 
+			ExportRootScope);
+	}
 	OutputString += TEXT(')');
 }
 
