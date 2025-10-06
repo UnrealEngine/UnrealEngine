@@ -20,7 +20,6 @@ public class IasToolTarget : TargetRules
 		bCompileAgainstCoreUObject = false;
 		bCompileAgainstEngine = false;
 		bCompileICU = false;
-		bCompileICU = false;
 		bCompileNavmeshClusterLinks = false;
 		bCompileNavmeshSegmentLinks = false;
 		bCompileRecast = false;
@@ -30,5 +29,8 @@ public class IasToolTarget : TargetRules
 		bUsesSlate = false;
 		bWithLiveCoding = false;
 		bWithServerCode = false;
+
+		// Programs have the Insights trace system disabled by default. Uncomment the line below to enable it.
+		//bEnableTrace = true;
 	}
 }
