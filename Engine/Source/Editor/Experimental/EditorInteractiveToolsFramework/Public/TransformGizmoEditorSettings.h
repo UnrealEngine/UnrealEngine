@@ -9,7 +9,7 @@
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
-UCLASS(MinimalAPI, BlueprintType, Config = EditorPerProjectUserSettings, meta = (DisplayName = "Transform Gizmo"))
+UCLASS(MinimalAPI, BlueprintType, Config = EditorPerProjectUserSettings, meta = (DisplayName = "Gizmos"))
 class UTransformGizmoEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
