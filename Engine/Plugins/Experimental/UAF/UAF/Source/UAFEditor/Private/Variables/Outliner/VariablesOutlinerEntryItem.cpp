@@ -138,7 +138,6 @@ EAnimNextExportAccessSpecifier FVariablesOutlinerEntryItem::GetAccessSpecifier()
 		return EAnimNextExportAccessSpecifier::Private;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
 	return Export->GetExportAccessSpecifier();
 }
 

@@ -99,7 +99,7 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 			{
 				const FText EntryCategoryText = FText::FromStringView(ItemCategoryPath);
 				const FText DropCategoryText = FText::FromString(DropCategoryItem->ParentCategoryName);
-				const FString NewCategoryName = FString(ItemCategoryPath) + TEXT("") + DropCategoryItem->CategoryName;
+				const FString NewCategoryName = FString(ItemCategoryPath) + TEXT("|") + DropCategoryItem->CategoryName;
 
 				UAnimNextRigVMAsset* ThisAsset = DroppedOnItem->WeakOwner.Get();
 				UAnimNextRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
