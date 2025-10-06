@@ -132,20 +132,14 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 			PropertyOverrides.Emplace(MeshAttribute, SkinnedAssetPropertyString);
 		}
 
-		// Validate all the selectors are actual FPCGSoftSkinnedMeshComponentDescriptor properties
-		TArray<FPCGAttributePropertySelector> ValidSelectorOverrides;
+		static FPCGSoftSkinnedMeshComponentDescriptor DummyDescriptor{};
+		
+		// Dummy descriptor, to initialize the overrides and do some validation
+		FPCGObjectOverrides Overrides(&DummyDescriptor);
+		Overrides.Initialize(PropertyOverrides, &DummyDescriptor, InPointData, &Context);
 
-		for (const FPCGObjectPropertyOverrideDescription& PropertyOverride : PropertyOverrides)
-		{
-			if (FPCGSoftSkinnedMeshComponentDescriptor::StaticStruct()->FindPropertyByName(FName(PropertyOverride.PropertyTarget)))
-			{
-				ValidSelectorOverrides.Emplace_GetRef() = FPCGAttributePropertySelector::CreateFromOtherSelector<FPCGAttributePropertySelector>(PropertyOverride.InputSource);
-			}
-			else
-			{
-				PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("OverriddenPropertyNotFound", "Property '{0}' not a valid property with an ABM Descriptor. It will be ignored."), FText::FromString(PropertyOverride.PropertyTarget)));
-			}
-		}
+		// Validate all the selectors are actual FPCGSoftSkinnedMeshComponentDescriptor properties
+		TArray<FPCGAttributePropertySelector> ValidSelectorOverrides = Overrides.GetAllInputSelectors();
 
 		// If there are valid overrides, partition the points on those attributes so that an instance can be created for each
 		if (!ValidSelectorOverrides.IsEmpty())
@@ -166,8 +160,7 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 			}
 
 			// Use the Object Override to map the user's input selector and property to the descriptor
-			FPCGObjectOverrides Overrides(&Descriptor);
-			Overrides.Initialize(PropertyOverrides, &Descriptor, InPointData, &Context);
+			Overrides.UpdateTemplateObject(&Descriptor);
 
 			// Since they are already partitioned and identical, we can just use the value on the first point
 			check(!Context.AttributeOverridePartition[I].IsEmpty());

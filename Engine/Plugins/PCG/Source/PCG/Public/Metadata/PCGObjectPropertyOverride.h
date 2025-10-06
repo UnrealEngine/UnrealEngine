@@ -11,6 +11,8 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "Algo/Transform.h"
+
 #include "PCGObjectPropertyOverride.generated.h"
 
 class IPCGAttributeAccessor;
@@ -90,10 +92,13 @@ struct FPCGObjectSingleOverride
 	/** Gathers overrides into an array, if they need loading. */
 	PCG_API void GatherAllOverridesToLoad(TArray<FSoftObjectPath>& OutObjectsToLoad) const;
 
+	const FPCGAttributePropertySelector& GetInputSelector() const { return ObjectOverrideInputSelector; }
+
 private:
 	TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys;
 	TUniquePtr<const IPCGAttributeAccessor> ObjectOverrideInputAccessor;
 	TUniquePtr<IPCGAttributeAccessor> ObjectOverrideOutputAccessor;
+	FPCGAttributePropertySelector ObjectOverrideInputSelector;
 
 #if WITH_EDITOR
 	// To be propagated to the object if requested, allow the object to react to those overrides.
@@ -246,6 +251,15 @@ struct FPCGObjectOverrides
 		{
 			SingleOverride.GatherAllOverridesToLoad(OutObjectsToLoad);
 		}
+	}
+
+	/** Utility function to get all the valid input selectors. Useful to do some partitioning after the override is initialized (and validated all selectors are valid). */
+	TArray<FPCGAttributePropertySelector> GetAllInputSelectors() const
+	{
+		TArray<FPCGAttributePropertySelector> Selectors;
+		Selectors.Reserve(ObjectSingleOverrides.Num());
+		Algo::Transform(ObjectSingleOverrides, Selectors, [](const FPCGObjectSingleOverride& SingleOverride) { return SingleOverride.GetInputSelector(); });
+		return Selectors;
 	}
 
 private:

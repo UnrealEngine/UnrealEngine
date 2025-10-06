@@ -171,6 +171,8 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 	};
 
 	PCGMetadataAttribute::CallbackWithRightType(ObjectOverrideOutputAccessor->GetUnderlyingType(), CreateGetterSetter);
+
+	ObjectOverrideInputSelector = InputSelector;
 }
 
 bool FPCGObjectSingleOverride::IsValid() const
