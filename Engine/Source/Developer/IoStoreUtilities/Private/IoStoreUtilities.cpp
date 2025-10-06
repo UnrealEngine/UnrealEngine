@@ -7165,7 +7165,7 @@ namespace DescribeUtils
 	{
 		FPackageDesc* Package = nullptr;
 		FName Name;
-		FName FullName;
+		FSoftObjectPath FullName;
 		uint64 PublicExportHash;
 		FPackageObjectIndex OuterIndex;
 		FPackageObjectIndex ClassIndex;
@@ -7185,7 +7185,7 @@ namespace DescribeUtils
 
 	struct FImportDesc
 	{
-		FName Name;
+		FSoftObjectPath Name;
 		FPackageObjectIndex GlobalImportIndex;
 		FExportDesc* Export = nullptr;
 	};
@@ -7193,7 +7193,7 @@ namespace DescribeUtils
 	struct FScriptObjectDesc
 	{
 		FName Name;
-		FName FullName;
+		FSoftObjectPath FullName;
 		FPackageObjectIndex GlobalImportIndex;
 		FPackageObjectIndex OuterIndex;
 	};
@@ -7338,14 +7338,14 @@ namespace DescribeUtils
 		for (auto& KV : ScriptObjectByGlobalIdMap)
 		{
 			FScriptObjectDesc& ScriptObjectDesc = KV.Get<1>();
-			if (ScriptObjectDesc.FullName.IsNone())
+			if (ScriptObjectDesc.FullName.IsNull())
 			{
 				TArray<FScriptObjectDesc*> ScriptObjectStack;
 				FScriptObjectDesc* Current = &ScriptObjectDesc;
 				FString FullName;
 				while (Current)
 				{
-					if (!Current->FullName.IsNone())
+					if (!Current->FullName.IsNull())
 					{
 						FullName = Current->FullName.ToString();
 						break;
@@ -7357,7 +7357,7 @@ namespace DescribeUtils
 				{
 					Current = ScriptObjectStack.Pop();
 					FullName /= Current->Name.ToString();
-					Current->FullName = FName(FullName);
+					Current->FullName = FSoftObjectPath(FullName);
 				}
 			}
 		}
@@ -7634,7 +7634,7 @@ namespace DescribeUtils
 				FPackageDesc* PackageDesc = Packages[Index];
 				for (FExportDesc& ExportDesc : PackageDesc->Exports)
 				{
-					if (ExportDesc.FullName.IsNone())
+					if (ExportDesc.FullName.IsNull())
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(GenerateExportFullName);
 
@@ -7645,10 +7645,10 @@ namespace DescribeUtils
 						TCHAR NameBuffer[FName::StringBufferSize];
 						for (;;)
 						{
-							if (!Current->FullName.IsNone())
+							if (!Current->FullName.IsNull())
 							{
-								Current->FullName.ToString(NameBuffer);
-								FullNameBuilder.Append(NameBuffer);
+								// This can be optimized to avoid the temp string copy
+								FullNameBuilder.Append(Current->FullName.ToString());
 								break;
 							}
 							ExportStack.Push(Current);
@@ -7666,7 +7666,7 @@ namespace DescribeUtils
 							FullNameBuilder.Append(TEXT("."));
 							Current->Name.ToString(NameBuffer);
 							FullNameBuilder.Append(NameBuffer);
-							Current->FullName = FName(FullNameBuilder);
+							Current->FullName = FSoftObjectPath(FullNameBuilder);
 						}
 					}
 				}
@@ -8199,7 +8199,7 @@ int32 ValidateCrossContainerRefs(
 			FPackageDesc* ImportPackage = Import.Export ? Import.Export->Package : nullptr;
 			if (!ImportPackage) 
 			{
-				UE_CLOG(Import.Name != FName() && !FPackageName::IsScriptPackage(*Import.Name.ToString()),
+				UE_CLOG(Import.Name.IsValid() && !FPackageName::IsScriptPackage(*Import.Name.ToString()),
 					LogIoStore, Error, TEXT("Unresolved import of package %s by package %s"), *Import.Name.ToString(), *Package->PackageName.ToString());
 				continue;
 			}
