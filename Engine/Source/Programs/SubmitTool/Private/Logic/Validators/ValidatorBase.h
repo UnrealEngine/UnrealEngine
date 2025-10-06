@@ -257,16 +257,16 @@ protected:
 		ErrorListCache.Add(FormattedMsg);
 	}
 
-	virtual void Skip()
-	{
-		State = EValidationStates::Skipped; OnValidationFinished.Broadcast(*this);
-	}
+	virtual void Skip();
 
 	EValidationStates State = EValidationStates::Not_Run;
 
 
 	mutable TMap<uint32, bool> FileHashes;
 	mutable FCriticalSection ErrorLogsMutex;
+
+private:
+	void SetValidationFinished(EValidationStates NewState);
 };
 
 template<DerivedFromDefinition T>
