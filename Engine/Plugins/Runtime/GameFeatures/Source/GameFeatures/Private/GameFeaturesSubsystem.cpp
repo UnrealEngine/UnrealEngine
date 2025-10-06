@@ -38,6 +38,8 @@
 
 DEFINE_LOG_CATEGORY(LogGameFeatures);
 
+FSimpleMulticastDelegate UGameFeaturesSubsystem::OnGameFeaturePolicyPreInit;
+
 namespace UE::GameFeatures
 {
 	static const FString SubsystemErrorNamespace(TEXT("GameFeaturePlugin.Subsystem."));
@@ -691,6 +693,9 @@ void UGameFeaturesSubsystem::OnAssetManagerCreated()
 		const bool bHasProject = FApp::HasProjectName(); // Only error when we have a UE project loaded, as otherwise there won't be any GFPs to load
 		UE_CLOG(bHasProject, LogGameFeatures, Error, TEXT("Asset manager settings do not include a rule for assets of type %s, which is required for game feature plugins to function"), *UGameFeatureData::StaticClass()->GetName());
 	}
+
+	// Give system that want to add an observer before we start to mount plugins a chance to do so.
+	OnGameFeaturePolicyPreInit.Broadcast();
 
 	// Create the game-specific policy
 	UE_LOG(LogGameFeatures, Verbose, TEXT("Initializing game features policy (type %s)"), *GameSpecificPolicies->GetClass()->GetName());
