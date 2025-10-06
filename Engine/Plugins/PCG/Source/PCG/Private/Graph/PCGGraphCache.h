@@ -70,7 +70,7 @@ public:
 
 	static bool IsGatheringCacheSize();
 
-	bool IsEnabled() const;
+	virtual bool IsEnabled() const override;
 
 	int32 GetMemoryBudgetMB() const;
 

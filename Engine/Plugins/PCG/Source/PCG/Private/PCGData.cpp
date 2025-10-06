@@ -590,6 +590,16 @@ void FPCGDataCollection::ComputeCrcs(bool bFullDataCrc)
 	}
 }
 
+void FPCGDataCollection::SetZeroCrcs()
+{
+	DataCrcs.Empty(TaggedData.Num());
+
+	for (int Index = 0; Index < TaggedData.Num(); ++Index)
+	{
+		DataCrcs.Emplace(0);
+	}
+}
+
 void FPCGDataCollection::AddData(const FPCGTaggedData& InData, const FPCGCrc& InDataCrc)
 {
 	TaggedData.Add(InData);

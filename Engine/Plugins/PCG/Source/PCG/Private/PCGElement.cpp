@@ -383,6 +383,12 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 		Context->InputData.TaggedData[DataIndex].OriginalIndex = DataIndex;
 	}
 
+	// No need to split data if we're not using the cache.
+	if (!Context->IsCacheEnabled())
+	{
+		return;
+	}
+
 	TArray<FPCGDataCollection> PrimaryDataCollections;
 	FPCGDataCollection OtherData;
 	if (!PCGElementHelpers::SplitDataPerPrimaryPin(Settings, Context->InputData, ExecutionLoopMode(Settings), PrimaryDataCollections, OtherData))
@@ -413,7 +419,7 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&SubCollection, Settings, Context->ExecutionSource.Get()), CacheParams.Crc);
 
 		FPCGDataCollection SubCollectionOutput;
-		if(Context->GetFromCache(CacheParams, SubCollectionOutput))
+		if (Context->GetFromCache(CacheParams, SubCollectionOutput))
 		{
 			// Found a match in the cache, add it to the output, and remove the matching inputs.
 			// Note that in the input part we'll take only the data present in the PrimaryDataCollection here, as we will reintroduce only those then.
@@ -563,6 +569,7 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 	}
 
 	// Output data Crc
+	if (Context->IsCacheEnabled())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::CRC);
 
@@ -573,6 +580,12 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 
 		// Compute Crc from output data which will include output pin labels.
 		Context->OutputData.ComputeCrcs(bShouldComputeFullOutputDataCrc);
+	}
+	else
+	{
+		// We check if Crcs are valid in some parts of the code which can be useful for catching bugs, so add valid 0 Crcs here.
+		// Assumption is that these Crcs will be unused if caching is disabled.
+		Context->OutputData.SetZeroCrcs();
 	}
 
 #if WITH_EDITOR
@@ -664,7 +677,7 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 {
 	check(Context);
 
-	if (!Settings)
+	if (!Settings || !Context->IsCacheEnabled())
 	{
 		return;
 	}
@@ -1196,7 +1209,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc) const
 {
-	if (!Cache)
+	if (!Cache || !Cache->IsEnabled())
 	{
 		return EPCGCachingStatus::NotInCache;
 	}
@@ -1217,7 +1230,7 @@ EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, c
 		}
 	}
 
-	if(Params.Crc.IsValid() && Cache->GetFromCache(Params, Output))
+	if (Params.Crc.IsValid() && Cache->GetFromCache(Params, Output))
 	{
 		return EPCGCachingStatus::Cached;
 	}

@@ -645,6 +645,12 @@ void FPCGContext::InitializeGraphExecutor(FPCGContext* InContext)
 	InContext->GraphExecutor = GraphExecutor;
 }
 
+bool FPCGContext::IsCacheEnabled()
+{
+	TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin();
+	return Executor && Executor->GetCache().IsEnabled();
+}
+
 void FPCGContext::StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput)
 {
 	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())

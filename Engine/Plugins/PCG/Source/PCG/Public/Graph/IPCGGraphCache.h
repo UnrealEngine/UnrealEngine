@@ -32,6 +32,7 @@ struct FPCGStoreInCacheParams
 class IPCGGraphCache
 {
 public:
+	virtual bool IsEnabled() const = 0;
 	virtual bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutCollection) const = 0;
 	virtual void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InCollection) = 0;
 };
