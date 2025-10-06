@@ -2555,7 +2555,7 @@ private:
 
 public:
 	// Parallel evaluation wrappers
-	ENGINE_API void ParallelAnimationEvaluation();
+	virtual ENGINE_API void ParallelAnimationEvaluation();
 	ENGINE_API virtual void CompleteParallelAnimationEvaluation(bool bDoPostAnimEvaluation);
 
 

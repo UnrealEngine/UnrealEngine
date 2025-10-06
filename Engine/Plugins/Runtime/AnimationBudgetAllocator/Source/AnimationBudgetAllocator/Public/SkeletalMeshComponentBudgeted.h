@@ -57,15 +57,15 @@ public:
 
 protected:
 
+	// USkeletalMeshComponent interface
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void CompleteParallelAnimationEvaluation(bool bDoPostAnimEvaluation) override;
+
 	// UActorComponent interface
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-
-	// USkeletalMeshComponent interface
-	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
-	UE_API virtual void CompleteParallelAnimationEvaluation(bool bDoPostAnimEvaluation) override;
 
 	/** Get the handle used to identify this component to the allocator */
 	int32 GetAnimationBudgetHandle() const { return AnimationBudgetHandle; }
