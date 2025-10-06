@@ -212,7 +212,8 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			const EHttpServerResponseCodes ResponseCode = (EHttpServerResponseCodes)HttpResponse->GetResponseCode();
 			const FString ResponseStr = HttpResponse->GetContentAsString();
 
-			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail ||
+			if (ResponseCode == EHttpServerResponseCodes::NotFound || 
+				ResponseCode == EHttpServerResponseCodes::ServiceUnavail ||
 				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
 				// Service Unavailable

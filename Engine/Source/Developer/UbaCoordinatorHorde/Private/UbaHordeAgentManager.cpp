@@ -370,6 +370,11 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			ClusterInfo = Future.Get().Value;
 			UE_CLOG(!ClusterInfo.ClusterId.IsEmpty(), LogUbaHorde, Verbose, TEXT("Received resolved cluster ID from Horde: %s"), *ClusterInfo.ClusterId);
 		}
+		else
+		{
+			// Otherwise, just adopt specified cluster identifier
+			ClusterInfo.ClusterId = Config.HordeCluster;
+		}
 
 		// Request Horde machine for UBA agent
 		TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->RequestMachine(HordeRequestJsonBody, *ClusterInfo.ClusterId);
