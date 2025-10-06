@@ -79,8 +79,6 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 			continue;
 		}
 
-		ResetDefaultPropertyValues(InDetailLayoutBuilder, PinnedSettingsObject.Get());
-
 		const UClass* SettingsClass = SettingsObject->GetClass();
 		for (const FProperty* SettingsProperty = SettingsClass->PropertyLink; SettingsProperty; SettingsProperty = SettingsProperty->PropertyLinkNext)
 		{
