@@ -478,7 +478,7 @@ namespace MegaLights
 			return false;
 		}
 
-		if (!CVarMegaLightsSupported.GetValueOnRenderThread())
+		if (!CVarMegaLightsSupported.GetValueOnAnyThread())
 		{
 			return false;
 		}
