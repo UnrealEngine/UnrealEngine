@@ -540,7 +540,7 @@ struct FPakValidator
 			constexpr int MAX_PAK_ERRORS { 10 };
 			const FString TruncatedMessage = PakMountErrors.Num() > MAX_PAK_ERRORS ? FString::Format(TEXT("(showing first {0} errors)"), { MAX_PAK_ERRORS }) : TEXT("");
 			const TConstArrayView<FString> PakMountErrorsSubset = MakeArrayView(PakMountErrors).Slice(0, FMath::Min(MAX_PAK_ERRORS, PakMountErrors.Num()));
-			const FString Message = FString::Format(TEXT("Corrupt or missing files detected {0}:\n{1}\n\nWould you like to continue loading anyways?"),
+			const FString Message = FString::Format(TEXT("Corrupt or missing files detected {0}:\n{1}\n\nWould you like to continue loading anyway?"),
 				{ TruncatedMessage, FString::Join(PakMountErrorsSubset, TEXT("\n")) } );
 
 			bool bRequestExit = FMessageDialog::Open(
