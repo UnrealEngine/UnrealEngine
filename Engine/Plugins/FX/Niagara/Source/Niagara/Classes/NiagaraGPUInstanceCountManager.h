@@ -11,7 +11,7 @@ NiagaraGPUInstanceCountManager.h: GPU particle count handling
 #include "NiagaraDrawIndirect.h"
 #include "RHIGPUReadback.h"
 
-class FRHIGPUMemoryReadback;
+class FRHIGPUBufferReadback;
 class FNiagaraGpuComputeDispatchInterface;
 
 // The number of GPU renderers registered in the instance count manager.
@@ -154,7 +154,7 @@ protected:
 	FRWBuffer CountBuffer;
 	FRWBuffer CulledCountBuffer;
 	TArray<uint32> FreeEntries;
-	FRHIGPUMemoryReadback* CountReadback = nullptr;
+	FRHIGPUBufferReadback* CountReadback = nullptr;
 	int32 CountReadbackSize = 0;
 
 	/** Mirrored copy of CountBuffer for multi-view rendering. */

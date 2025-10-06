@@ -1558,9 +1558,9 @@ void FNiagaraDataBuffer::TransferGPUToCPUImmediate(FRHICommandListImmediate& RHI
 	// Read the count and allocato space for results
 	uint32 GPUNumInstances = 0;
 	{
-		const uint32* DataPtr = static_cast<const uint32*>(RHILockStagingBuffer(CountReadbackBuffer, 0, sizeof(int32)));
+		const uint32* DataPtr = static_cast<const uint32*>(RHICmdList.LockStagingBuffer(CountReadbackBuffer, 0, sizeof(int32)));
 		GPUNumInstances = *DataPtr;
-		RHIUnlockStagingBuffer(CountReadbackBuffer);
+		RHICmdList.UnlockStagingBuffer(CountReadbackBuffer);
 	}
 
 	CPUBuffer->Allocate(GPUNumInstances);
@@ -1574,7 +1574,7 @@ void FNiagaraDataBuffer::TransferGPUToCPUImmediate(FRHICommandListImmediate& RHI
 	if (FloatReadbackBuffer)
 	{
 		const uint32 GPUStride	= FloatStride;
-		const uint8* GPUData	= reinterpret_cast<uint8*>(RHILockStagingBuffer(FloatReadbackBuffer, 0, GPUBufferFloat.NumBytes));
+		const uint8* GPUData	= reinterpret_cast<uint8*>(RHICmdList.LockStagingBuffer(FloatReadbackBuffer, 0, GPUBufferFloat.NumBytes));
 
 		const uint32 CPUStride	= CPUBuffer->GetFloatStride();
 		uint8* CPUData			= CPUBuffer->GetComponentPtrFloat(0);
@@ -1585,13 +1585,13 @@ void FNiagaraDataBuffer::TransferGPUToCPUImmediate(FRHICommandListImmediate& RHI
 			FMemory::Memcpy(CPUData + (CPUStride * i), GPUData + (GPUStride * i), GPUNumInstances * sizeof(float));
 		}
 
-		RHIUnlockStagingBuffer(FloatReadbackBuffer);
+		RHICmdList.UnlockStagingBuffer(FloatReadbackBuffer);
 	}
 
 	if (HalfReadbackBuffer)
 	{
 		const uint32 GPUStride = HalfStride;
-		const uint8* GPUData = reinterpret_cast<uint8*>(RHILockStagingBuffer(HalfReadbackBuffer, 0, GPUBufferHalf.NumBytes));
+		const uint8* GPUData = reinterpret_cast<uint8*>(RHICmdList.LockStagingBuffer(HalfReadbackBuffer, 0, GPUBufferHalf.NumBytes));
 
 		const uint32 CPUStride = CPUBuffer->GetHalfStride();
 		uint8* CPUData = CPUBuffer->GetComponentPtrHalf(0);
@@ -1602,13 +1602,13 @@ void FNiagaraDataBuffer::TransferGPUToCPUImmediate(FRHICommandListImmediate& RHI
 			FMemory::Memcpy(CPUData + (CPUStride * i), GPUData + (GPUStride * i), GPUNumInstances * sizeof(FFloat16));
 		}
 
-		RHIUnlockStagingBuffer(HalfReadbackBuffer);
+		RHICmdList.UnlockStagingBuffer(HalfReadbackBuffer);
 	}
 
 	if (Int32ReadbackBuffer)
 	{
 		const uint32 GPUStride = Int32Stride;
-		const uint8* GPUData = reinterpret_cast<uint8*>(RHILockStagingBuffer(Int32ReadbackBuffer, 0, GPUBufferInt.NumBytes));
+		const uint8* GPUData = reinterpret_cast<uint8*>(RHICmdList.LockStagingBuffer(Int32ReadbackBuffer, 0, GPUBufferInt.NumBytes));
 
 		const uint32 CPUStride = CPUBuffer->GetInt32Stride();
 		uint8* CPUData = CPUBuffer->GetComponentPtrInt32(0);
@@ -1619,7 +1619,7 @@ void FNiagaraDataBuffer::TransferGPUToCPUImmediate(FRHICommandListImmediate& RHI
 			FMemory::Memcpy(CPUData + (CPUStride * i), GPUData + (GPUStride * i), GPUNumInstances * sizeof(int32));
 		}
 
-		RHIUnlockStagingBuffer(Int32ReadbackBuffer);
+		RHICmdList.UnlockStagingBuffer(Int32ReadbackBuffer);
 	}
 }
 

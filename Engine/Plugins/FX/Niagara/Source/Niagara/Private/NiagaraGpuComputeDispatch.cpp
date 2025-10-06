@@ -442,7 +442,7 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 			// Early out if we have no pending ticks to process
 			if (MaxPendingTicks == 0)
 			{
-				GpuReadbackManagerPtr->Tick();
+				GpuReadbackManagerPtr->Tick(RHICmdList);
 				return;
 			}
 
@@ -1955,7 +1955,7 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 	}
 
 	EmptyUAVPoolPtr->Tick();
-	GpuReadbackManagerPtr->Tick();
+	GpuReadbackManagerPtr->Tick(GraphBuilder.RHICmdList);
 #if NIAGARA_COMPUTEDEBUG_ENABLED
 	if ( FNiagaraGpuComputeDebug* GpuComputeDebug = GpuComputeDebugPtr.Get() )
 	{
