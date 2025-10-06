@@ -133,7 +133,7 @@ void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, T
 		return;
 	}
 
-	return Handler->ProcessAttribute(*Payload, VerseDefinition, OutErrors);
+	Handler->ProcessAttribute(*Payload, VerseDefinition, OutErrors);
 }
 
 } // namespace
