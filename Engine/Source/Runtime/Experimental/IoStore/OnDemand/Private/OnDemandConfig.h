@@ -23,4 +23,4 @@ FIasCacheConfig GetStreamingCacheConfig(const TCHAR* CommandLine);
 
 TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR* CommandLine);
 
-} // namespace UE::IoStore
+} // namespace UE::IoStore::Config
