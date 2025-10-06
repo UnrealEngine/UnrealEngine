@@ -1451,6 +1451,11 @@ namespace UnrealConversionUtils
 						const int32 SourceMorphNumBatches = Morph.BatchesPerMorph[MorphIndex];
 						const int32 SourceBatchOffset = Morph.BatchStartOffsetPerMorph[MorphIndex]; 
 
+						if (SourceMorphNumBatches == 0)
+						{
+							continue;
+						}
+
 						int32 BatchIndex = 0;
 						for ( ; BatchIndex < SourceMorphNumBatches; ++BatchIndex)
 						{
