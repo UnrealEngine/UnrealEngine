@@ -439,8 +439,17 @@ namespace UnrealBuildTool
 			{
 				public string Name;
 				public TargetType Type;
+				// For native projects only
+				public TargetRules? TargetRules;
 				public List<BuildProduct> BuildProducts = new List<BuildProduct>();
 
+				public Target(Project InParentProject, TargetRules InTargetRules)
+				{
+					Name = InTargetRules.Name;
+					Type = InTargetRules.Type;
+					TargetRules = InTargetRules;
+					InParentProject.Targets.Add(this);
+				}
 				public Target(Project InParentProject, string InName, TargetType InType)
 				{
 					Name = InName;
@@ -496,7 +505,7 @@ namespace UnrealBuildTool
 						UnrealTargetConfiguration[] Configs = (UnrealTargetConfiguration[])Enum.GetValues(typeof(UnrealTargetConfiguration));
 						List<UnrealTargetPlatform> Platforms = new List<UnrealTargetPlatform>(Target.TargetRules!.GetSupportedPlatforms());
 
-						ProjectData.Target NewTarget = new ProjectData.Target(NewProject, Target.TargetRules.Name, Target.TargetRules.Type);
+						ProjectData.Target NewTarget = new ProjectData.Target(NewProject, Target.TargetRules);
 
 						if (HostPlatform != UnrealTargetPlatform.Win64)
 						{
@@ -1397,19 +1406,22 @@ namespace UnrealBuildTool
 						OutFile.AddField("type", "lldb");
 					}
 
-					Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = GenerateSourceMap(BuildProduct.UProjectFile);
-					if (SourceFileMap.Any())
-					{
-						OutFile.BeginObject("sourceFileMap");
+					if (Target.TargetRules is not null)
+					{ 
+						Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = GenerateSourceMap(Target.TargetRules, BuildProduct.UProjectFile);
+						if (SourceFileMap.Any())
 						{
-							foreach (KeyValuePair<DirectoryReference, DirectoryReference> entry in SourceFileMap)
+							OutFile.BeginObject("sourceFileMap");
 							{
-								OutFile.AddField(
-									MakeUnquotedPathString(entry.Key, EPathType.Absolute),
-									MakeUnquotedPathString(entry.Value, EPathType.Absolute));
+								foreach (KeyValuePair<DirectoryReference, DirectoryReference> entry in SourceFileMap)
+								{
+									OutFile.AddField(
+										MakeUnquotedPathString(entry.Key, EPathType.Absolute),
+										MakeUnquotedPathString(entry.Value, EPathType.Absolute));
+								}
 							}
+							OutFile.EndObject();
 						}
-						OutFile.EndObject();
 					}
 				}
 				OutFile.EndObject();
