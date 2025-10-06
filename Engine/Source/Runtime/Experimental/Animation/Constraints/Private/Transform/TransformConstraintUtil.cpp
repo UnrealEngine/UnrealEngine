@@ -836,5 +836,11 @@ void GetChildrenConstraints( UWorld* World, const UTickableTransformConstraint* 
 	const TArray<ConstraintPtr> FilteredConstraints = Controller.GetConstraintsByPredicate(Predicate);
 	OutConstraints.Append(FilteredConstraints);
 }
+
+UTickableTransformConstraint* GetConfig(const UClass* InConstraintClass)
+{
+	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
+	return Subsystem && InConstraintClass ? Cast<UTickableTransformConstraint>(Subsystem->GetConfig(InConstraintClass)) : nullptr;
+}
 	
 }

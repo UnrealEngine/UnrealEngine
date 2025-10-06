@@ -124,6 +124,8 @@ namespace UE::TransformConstraintUtil
 	/** Adjust the transform on a scene component so it's effected by the constraint*/
 	CONSTRAINTS_API void UpdateTransformBasedOnConstraint(FTransform& InOutCurrentTransform, const USceneComponent* InSceneComponent);
 
+	/** Returns the configuration constraint instance for a specific constraint class if it exists */
+	CONSTRAINTS_API UTickableTransformConstraint* GetConfig(const UClass* InConstraintClass);
 }
 
 #undef UE_API

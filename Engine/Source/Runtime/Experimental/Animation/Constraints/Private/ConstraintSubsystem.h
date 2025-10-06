@@ -80,6 +80,31 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = Constraints, meta = (DisplayName = "OnConstraintRemoved"))
 	FOnConstraintRemovedFromSystem OnConstraintRemovedFromSystem_BP;
 
+	/** Returns a UTickableConstraint instance that can be used as a configuration constraints. */
+	UTickableConstraint* GetConfig(const UClass* InConstraintClass);
+
+	/** Register a new constraint class type and allocate a new configuration constraints for that class. */
+	template<typename ConstraintType>
+	void RegisterConfig()
+	{
+		static_assert(TIsDerivedFrom<ConstraintType, UTickableConstraint>::Value,
+		"The template class ConstraintType must be a subclass of UTickableConstraint.");
+
+		if (UConstraintSubsystem* SubSystem = Get())
+		{
+			UClass* ConstraintClass = ConstraintType::StaticClass();
+			if (ensureAlways(!ConstraintClass->HasAnyClassFlags(CLASS_Abstract)))
+			{
+				if (!ConstraintsConfig.Contains(ConstraintClass))
+				{
+					ConstraintsConfig.Emplace(
+					ConstraintClass,
+					NewObject<ConstraintType>(SubSystem, NAME_None, RF_Transactional));
+				}
+			}
+		}
+	}
+
 private:
 	UPROPERTY(transient)
 	TArray<FConstraintsInWorld> ConstraintsInWorld;
@@ -95,7 +120,7 @@ private:
 	static FDelegateHandle OnPostGarbageCollectHandle;
 	static void OnPostGarbageCollect();
 	
-	void RegisterWorldDelegates();
+	void InitializeInternal();
 
 	mutable bool bNeedsCleanup = false;
 
@@ -106,4 +131,8 @@ private:
 	int32 GetConstraintsInWorldIndex(const UWorld* InWorld) const;
 
 	void CleanupInvalidConstraints() const;
+
+	/** Per UClass constraint configuration instance. */
+	UPROPERTY(transient)
+	TMap<TObjectPtr<UClass>, TObjectPtr<UTickableConstraint>> ConstraintsConfig;
 };

@@ -63,25 +63,15 @@ const TMap< UClass*, ETransformConstraintType >& FConstraintInfo::GetConstraintT
 	return ConstraintToType;
 }
 
-const TArray< UTickableTransformConstraint* >& FConstraintInfo::GetMutableDefaults()
+const TArray< UTickableTransformConstraint* >& FConstraintInfo::GetConfigurableConstraints()
 {
-	static TArray< UTickableTransformConstraint* > MutableDefaults({
-		GetMutableDefault<UTickableTranslationConstraint>(),
-		GetMutableDefault<UTickableRotationConstraint>(),
-		GetMutableDefault<UTickableScaleConstraint>(),
-		GetMutableDefault<UTickableParentConstraint>(),
-		GetMutableDefault<UTickableLookAtConstraint>()});
-	return MutableDefaults;
-}
-
-const TArray< TFunction<UTickableTransformConstraint*()> >& FConstraintInfo::GetConfigurableConstraints()
-{
-	static TArray< TFunction<UTickableTransformConstraint*()> > ConfigurableConstraints({
-		[](){ return NewObject<UTickableTranslationConstraint>(GetTransientPackage(), NAME_None, RF_Transactional, GetMutableDefault<UTickableTranslationConstraint>(), true); },
-		[](){ return NewObject<UTickableRotationConstraint>(GetTransientPackage(), NAME_None, RF_Transactional, GetMutableDefault<UTickableRotationConstraint>(), true); },
-		[](){ return NewObject<UTickableScaleConstraint>(GetTransientPackage(), NAME_None, RF_Transactional, GetMutableDefault<UTickableScaleConstraint>(), true); },
-		[](){ return NewObject<UTickableParentConstraint>(GetTransientPackage(), NAME_None, RF_Transactional, GetMutableDefault<UTickableParentConstraint>(), true); },
-		[](){ return NewObject<UTickableLookAtConstraint>(GetTransientPackage(), NAME_None, RF_Transactional, GetMutableDefault<UTickableLookAtConstraint>(), true); },
+	using namespace UE::TransformConstraintUtil;
+	static TArray< UTickableTransformConstraint* > ConfigurableConstraints({
+		GetConfig(UTickableTranslationConstraint::StaticClass()),
+		GetConfig(UTickableRotationConstraint::StaticClass()),
+		GetConfig(UTickableScaleConstraint::StaticClass()),
+		GetConfig(UTickableParentConstraint::StaticClass()),
+		GetConfig(UTickableLookAtConstraint::StaticClass()),
 	});
 	return ConfigurableConstraints;
 }
@@ -106,24 +96,13 @@ int8 FConstraintInfo::GetType(UClass* InClass)
 	return -1;
 }
 
-UTickableTransformConstraint* FConstraintInfo::GetMutable(ETransformConstraintType InType)
-{
-	static const UEnum* ETransformConstraintTypeEnum = StaticEnum<ETransformConstraintType>();
-	const uint8 ConstraintType = static_cast<uint8>(InType);
-	if (ETransformConstraintTypeEnum->IsValidEnumValue(ConstraintType))
-	{
-		return GetMutableDefaults()[ConstraintType];
-	}
-	return nullptr;
-}
-
 UTickableTransformConstraint* FConstraintInfo::GetConfigurable(ETransformConstraintType InType)
 {
 	static const UEnum* ETransformConstraintTypeEnum = StaticEnum<ETransformConstraintType>();
 	const uint8 ConstraintType = static_cast<uint8>(InType);
 	if (ETransformConstraintTypeEnum->IsValidEnumValue(ConstraintType))
 	{
-		return GetConfigurableConstraints()[ConstraintType]();
+		return GetConfigurableConstraints()[ConstraintType];
 	}
 	return nullptr;
 }
@@ -448,13 +427,17 @@ TSharedRef<SWidget> SConstraintMenuEntry::GenerateConstraintDefaultWidget()
 		DetailsViewArgs.bShowOptions = false;
 		DetailsViewArgs.bShowModifiedPropertiesOption = false;
 		DetailsViewArgs.ColumnWidth = 0.45f;
-		DetailsViewArgs.NotifyHook = this;
 		DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
 	}
 	
 	TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 
 	ConfigurableConstraint = FConstraintInfo::GetConfigurable(ConstraintType);
+
+	if (!ensure(ConfigurableConstraint))
+	{
+		return SNullWidget::NullWidget;
+	}
 	
 	// manage properties visibility
 	const bool bIsLookAtConstraint = ConfigurableConstraint->GetClass() == UTickableLookAtConstraint::StaticClass();
@@ -462,7 +445,7 @@ TSharedRef<SWidget> SConstraintMenuEntry::GenerateConstraintDefaultWidget()
 		[bIsLookAtConstraint](const FPropertyAndParent& InPropertyAndParent)
 		{
 			const FName PropertyName = InPropertyAndParent.Property.GetFName();
-			
+		
 			// hide active property
 			static const FName ActivePropName = GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, Active);
 			if (PropertyName == ActivePropName)
@@ -487,11 +470,11 @@ TSharedRef<SWidget> SConstraintMenuEntry::GenerateConstraintDefaultWidget()
 				TWeakPtr<ISequencer> WeakSequencer = UE::Private::GetSequencerChecked();
 				return UE::Private::GetSequencerChecked().IsValid();
 			}
-				
+			
 			return true;
 		});
 	DetailsView->SetIsPropertyVisibleDelegate(PropertyVisibility);
-	
+
 	TArray<UObject*> Objects(
 	{
 		ConfigurableConstraint,
@@ -562,36 +545,6 @@ FReply SConstraintMenuEntry::OnDragDetected(const FGeometry& MyGeometry, const F
 {
 	bIsPressed = false;
 	return FReply::Handled();
-}
-
-void SConstraintMenuEntry::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
-{
-	if (!InPropertyThatChanged || InPropertyChangedEvent.ChangeType != EPropertyChangeType::ValueSet)
-	{
-		return;
-	}
-
-	UTickableTransformConstraint* MutableConstraint = FConstraintInfo::GetMutable(ConstraintType);
-	if (!IsValid(ConfigurableConstraint) || !IsValid(MutableConstraint))
-	{
-		return;
-	}
-
-	const UClass* ConstraintClass = MutableConstraint->GetClass();
-	
-	if (const FProperty* CDOProperty = ConstraintClass->FindPropertyByName(InPropertyChangedEvent.GetPropertyName()))
-	{
-		// copy the property
-		CDOProperty->CopyCompleteValue_InContainer(MutableConstraint, ConfigurableConstraint.Get());
-	}
-	else if (InPropertyChangedEvent.MemberProperty)
-	{
-		// copy the member property instead
-		if (const FProperty* CDOMemberProperty = ConstraintClass->FindPropertyByName(InPropertyChangedEvent.GetMemberPropertyName()))
-		{
-			CDOMemberProperty->CopyCompleteValue_InContainer(MutableConstraint, ConfigurableConstraint.Get());
-		}
-	}
 }
 
 FReply SConstraintMenuEntry::CreateFromSelectionOrPicker(const bool bUseDefault) const
