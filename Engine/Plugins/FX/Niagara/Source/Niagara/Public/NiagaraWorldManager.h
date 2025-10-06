@@ -159,6 +159,11 @@ public:
 	void OnWorldBeginTearDown();
 	void OnWorldCleanup(bool bSessionEnded, bool bCleanupResources);
 	void OnPostWorldCleanup(bool bSessionEnded, bool bCleanupResources);
+	
+	//TODO: Remove - UE-347574
+	void LegacyOnWorldBeginTearDown();
+	void LegacyOnWorldCleanup(bool bSessionEnded, bool bCleanupResources);
+	void LegacyOnPostWorldCleanup(bool bSessionEnded, bool bCleanupResources);
 
 	void PreGarbageCollect();
 	void PostReachabilityAnalysis();
@@ -240,6 +245,8 @@ private:
 	void InvalidateCachedSystemScalabilityData();
 
 	bool HasActiveWorld() const;
+
+	void CleanupTransientObjectsAndManagers();
 
 public:
 	void SetDebugPlaybackMode(ENiagaraDebugPlaybackMode Mode) { RequestedDebugPlaybackMode = Mode; }
