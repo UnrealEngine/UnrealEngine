@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/RigHierarchyTabSummoner.h"
-#include "Editor/SRigHierarchy.h"
+
 #include "ControlRigEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
-#include "Editor/SRigHierarchy.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchy.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "RigHierarchyTabSummoner"

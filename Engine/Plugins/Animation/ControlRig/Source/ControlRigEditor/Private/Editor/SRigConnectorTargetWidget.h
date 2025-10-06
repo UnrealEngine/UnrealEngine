@@ -10,7 +10,7 @@
 #include "PropertyEditorDelegates.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "IPropertyTypeCustomization.h"
-#include "SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Views/SRigHierarchySearchableTreeView.h"
 #include "SRigConnectorTargetWidget.generated.h"
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigConnectorTargetWidget_SetTarget, FRigElementKey);

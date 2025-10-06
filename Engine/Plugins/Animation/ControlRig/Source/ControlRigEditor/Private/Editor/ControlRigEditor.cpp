@@ -44,7 +44,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "Editor/SRigHierarchy.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchy.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Units/Hierarchy/RigUnit_BoneName.h"
@@ -128,6 +128,7 @@
 #include "Editor/SRigVMDetailsInspector.h"
 #include "Overrides/OverrideStatusDetailsObjectFilter.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"

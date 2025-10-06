@@ -7,7 +7,7 @@
 #include "IDetailKeyframeHandler.h"
 #include "EditMode/ControlRigEditModeUtil.h"
 #include "RigVMModel/RigVMGraph.h"
-#include "Editor/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
 #include "Editor/SRigSpacePickerWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 

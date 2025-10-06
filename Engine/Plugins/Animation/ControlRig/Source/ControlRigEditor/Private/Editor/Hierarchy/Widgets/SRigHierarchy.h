@@ -2,15 +2,13 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "ControlRigBlueprintLegacy.h"
+#include "Editor/ControlRigSchematicModel.h"
+#include "Editor/Hierarchy/RigHierarchyImportSettings.h"
+#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
 #include "EditorUndoClient.h"
 #include "Engine/SkeletalMesh.h"
-#include "Editor/SRigHierarchyTreeView.h"
 #include "Units/RigUnitContext.h"
-#include "ControlRigBlueprintLegacy.h"
-#include "ControlRigSchematicModel.h"
-#include "ControlRigDragOps.h"
-#include "SRigHierarchy.generated.h"
 
 class SRigHierarchy;
 class IControlRigBaseEditor;
@@ -22,19 +20,6 @@ struct FAssetData;
 class FMenuBuilder;
 class UToolMenu;
 struct FToolMenuContext;
-
-USTRUCT()
-struct FRigHierarchyImportSettings
-{
-	GENERATED_BODY()
-
-	FRigHierarchyImportSettings()
-	: Mesh(nullptr)
-	{}
-
-	UPROPERTY(EditAnywhere, Category = "Hierarchy Import")
-	TObjectPtr<USkeletalMesh> Mesh;
-};
 
 /** Widget allowing editing of a control rig's structure */
 class SRigHierarchy : public SCompoundWidget, public FEditorUndoClient

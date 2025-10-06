@@ -1,0 +1,188 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SRigHierarchyItem.h"
+
+#include "ControlRig.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTagWidget.h"
+#include "SRigHierarchyTreeView.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
+
+void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned)
+{
+	WeakRigTreeElement = InRigTreeElement;
+	Delegates = InTreeView->GetRigTreeDelegates();
+	FRigTreeDisplaySettings DisplaySettings = Delegates.GetDisplaySettings();
+
+	if (!InRigTreeElement->Key.IsValid())
+	{
+		STableRow<TSharedPtr<FRigTreeElement>>::Construct(
+			STableRow<TSharedPtr<FRigTreeElement>>::FArguments()
+			.ShowSelection(false)
+			.OnCanAcceptDrop(Delegates.OnCanAcceptDrop)
+			.OnAcceptDrop(Delegates.OnAcceptDrop)
+			.Content()
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.FillHeight(200.f)
+				[
+					SNew(SSpacer)
+				]
+			], OwnerTable);
+
+		return;
+	}
+
+	TSharedPtr< SInlineEditableTextBlock > InlineWidget;
+	TSharedPtr< SHorizontalBox > HorizontalBox;
+
+	STableRow<TSharedPtr<FRigTreeElement>>::Construct(
+		STableRow<TSharedPtr<FRigTreeElement>>::FArguments()
+		.Padding(FMargin(0, 1, 1, 1))
+		.OnDragDetected(Delegates.OnDragDetected)
+		.OnCanAcceptDrop(Delegates.OnCanAcceptDrop)
+		.OnAcceptDrop(Delegates.OnAcceptDrop)
+		.ShowWires(true)
+		.Content()
+		[
+			SAssignNew(HorizontalBox, SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.MaxWidth(18)
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.f, 0.f, 3.f, 0.f))
+			[
+				SNew(SImage)
+				.Image_Lambda([this]() -> const FSlateBrush*
+					{
+						if (WeakRigTreeElement.IsValid())
+						{
+							return WeakRigTreeElement.Pin()->IconBrush;
+						}
+						return nullptr;
+					})
+				.ColorAndOpacity_Lambda([this]()
+					{
+						if (WeakRigTreeElement.IsValid())
+						{
+							return WeakRigTreeElement.Pin()->GetIconColor();
+						}
+						return FSlateColor::UseForeground();
+					})
+				.DesiredSizeOverride(FVector2D(16, 16))
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(InlineWidget, SInlineEditableTextBlock)
+				.Text(this, &SRigHierarchyItem::GetNameForUI)
+				.ToolTipText(this, &SRigHierarchyItem::GetItemTooltip)
+				.OnVerifyTextChanged(this, &SRigHierarchyItem::OnVerifyNameChanged)
+				.OnTextCommitted(this, &SRigHierarchyItem::OnNameCommitted)
+				.MultiLine(false)
+				.ColorAndOpacity_Lambda([this]()
+					{
+						if (WeakRigTreeElement.IsValid())
+						{
+							return WeakRigTreeElement.Pin()->GetTextColor();
+						}
+						return FSlateColor::UseForeground();
+					})
+			]
+		], OwnerTable);
+
+	if (!InRigTreeElement->Tags.IsEmpty())
+	{
+		HorizontalBox->AddSlot()
+			.FillWidth(1.f)
+			[
+				SNew(SSpacer)
+			];
+
+		for (const SRigHierarchyTagWidget::FArguments& TagArguments : InRigTreeElement->Tags)
+		{
+			TSharedRef<SRigHierarchyTagWidget> TagWidget = SArgumentNew(TagArguments, SRigHierarchyTagWidget);
+			TagWidget->OnElementKeyDragDetected().BindSP(InTreeView.Get(), &SRigHierarchyTreeView::OnElementKeyTagDragDetected);
+
+			HorizontalBox->AddSlot()
+				.AutoWidth()
+				[
+					TagWidget
+				];
+		}
+	}
+
+	InRigTreeElement->OnRenameRequested.BindSP(InlineWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
+}
+
+FText SRigHierarchyItem::GetNameForUI() const
+{
+	return GetName(Delegates.GetDisplaySettings().NameDisplayMode);
+}
+
+FText SRigHierarchyItem::GetName(EElementNameDisplayMode InNameDisplayMode) const
+{
+	if (WeakRigTreeElement.Pin()->bIsTransient)
+	{
+		static const FText TemporaryControl = FText::FromString(TEXT("Temporary Control"));
+		return TemporaryControl;
+	}
+	if (WeakRigTreeElement.Pin()->bIsAnimationChannel)
+	{
+		return FText::FromName(WeakRigTreeElement.Pin()->ChannelName);
+	}
+
+	if (InNameDisplayMode == EElementNameDisplayMode::AssetDefault)
+	{
+		if (const URigHierarchy* Hierarchy = Delegates.GetHierarchy())
+		{
+			if (const UControlRig* ControlRig = Cast<UControlRig>(Hierarchy->GetOuter()))
+			{
+				InNameDisplayMode = ControlRig->HierarchySettings.ElementNameDisplayMode;
+			}
+		}
+	}
+
+	if (InNameDisplayMode == EElementNameDisplayMode::Auto)
+	{
+		if (const URigHierarchy* Hierarchy = Delegates.GetHierarchy())
+		{
+			const FRigElementKey& Key = WeakRigTreeElement.Pin()->Key.GetElement();
+			InNameDisplayMode = Hierarchy->HasUniqueShortName(Key.Type, Key.Name) ? EElementNameDisplayMode::ForceShort : EElementNameDisplayMode::ForceLong;
+		}
+	}
+
+	if (InNameDisplayMode == EElementNameDisplayMode::ForceShort)
+	{
+		return WeakRigTreeElement.Pin()->ShortName;
+	}
+
+	return WeakRigTreeElement.Pin()->LongName;
+}
+
+FText SRigHierarchyItem::GetItemTooltip() const
+{
+	if (Delegates.OnRigTreeGetItemToolTip.IsBound())
+	{
+		const TOptional<FText> ToolTip = Delegates.OnRigTreeGetItemToolTip.Execute(WeakRigTreeElement.Pin()->Key);
+		if (ToolTip.IsSet())
+		{
+			return ToolTip.GetValue();
+		}
+	}
+	
+	const FText FullName = GetName(EElementNameDisplayMode::ForceLong);
+	const FText ShortName = GetName(EElementNameDisplayMode::ForceShort);
+	if (FullName.EqualTo(ShortName))
+	{
+		return FText();
+	}
+
+	return FullName;
+}

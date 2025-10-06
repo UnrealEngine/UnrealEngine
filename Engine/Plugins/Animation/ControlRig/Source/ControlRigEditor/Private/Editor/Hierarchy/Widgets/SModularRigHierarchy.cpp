@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/SModularRigModel.h"
+#include "SModularRigHierarchy.h"
+
 #include "Widgets/Input/SComboButton.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -44,7 +45,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Styling/AppStyle.h"
-#include "ControlRigSkeletalMeshComponent.h"
+#include "Editor/ControlRigSkeletalMeshComponent.h"
 #include "Sequencer/ControlRigLayerInstance.h"
 #include "Algo/MinElement.h"
 #include "Algo/MaxElement.h"
@@ -56,6 +57,7 @@
 #include "Preferences/PersonaOptions.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
 #include "Widgets/SRigVMSwapAssetReferencesWidget.h"
+#include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"

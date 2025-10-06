@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/SRigHierarchyTagWidget.h"
+#include "SRigHierarchyTagWidget.h"
+
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "DetailLayoutBuilder.h"
-#include "ControlRigDragOps.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyTagDragDropOp.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SRigHierarchyTagWidget"

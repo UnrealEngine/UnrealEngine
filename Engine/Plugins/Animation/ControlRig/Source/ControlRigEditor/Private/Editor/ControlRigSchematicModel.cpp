@@ -12,9 +12,10 @@
 #include "Rigs/RigHierarchyController.h"
 #include "Async/TaskGraphInterfaces.h"
 #include <SchematicGraphPanel/SchematicGraphStyle.h>
-#include "Editor/SModularRigModel.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
-#include "ControlRigDragOps.h"
+#include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyTagDragDropOp.h"
 #include "SchematicGraphPanel/SSchematicGraphPanel.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"

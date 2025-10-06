@@ -4,6 +4,7 @@
 
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
+#include "Editor/Hierarchy/Views/SRigHierarchyItem.h"
 #include "IDetailChildrenBuilder.h"
 #include "ISinglePropertyView.h"
 #include "Modules/ModuleManager.h"

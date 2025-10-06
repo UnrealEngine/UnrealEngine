@@ -2,13 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "EditorUndoClient.h"
-#include "Editor/SModularRigTreeView.h"
+#include "Editor/Hierarchy/Views/SModularRigTreeView.h"
 #include "ControlRigBlueprintLegacy.h"
-#include "DragAndDrop/GraphNodeDragDropOp.h"
 #include "Editor/RigVMNewEditor.h"
-#include "ControlRigDragOps.h"
 
 class SModularRigModel;
 class IControlRigBaseEditor;

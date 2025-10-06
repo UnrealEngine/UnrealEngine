@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Rigs/RigHierarchy.h"
-#include "Editor/SRigHierarchy.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchy.h"
 #include "Widgets/Layout/SBox.h"
 #include "Rigs/RigSpaceHierarchy.h"
 #include "IStructureDetailsView.h"

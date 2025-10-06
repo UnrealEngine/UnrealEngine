@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/SRigHierarchy.h"
+#include "SRigHierarchy.h"
 
 #include "Widgets/Input/SComboButton.h"
 #include "Styling/AppStyle.h"
@@ -46,7 +46,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Styling/AppStyle.h"
-#include "ControlRigSkeletalMeshComponent.h"
+#include "Editor/ControlRigSkeletalMeshComponent.h"
 #include "ModularRigRuleManager.h"
 #include "Sequencer/ControlRigLayerInstance.h"
 #include "Algo/MinElement.h"
@@ -55,15 +55,15 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "Preferences/PersonaOptions.h"
-#include "Editor/SModularRigModel.h"
+#include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyTagDragDropOp.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
 #else
 #include "Editor/SRigVMDetailsInspector.h"
 #endif
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SRigHierarchy)
 
 #define LOCTEXT_NAMESPACE "SRigHierarchy"
 

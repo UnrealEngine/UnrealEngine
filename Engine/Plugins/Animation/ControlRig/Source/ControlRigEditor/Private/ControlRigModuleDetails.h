@@ -23,7 +23,7 @@
 #include "Styling/AppStyle.h"
 #include "Algo/Transform.h"
 #include "IPropertyUtilities.h"
-#include "Editor/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
 
 class IPropertyHandle;
 
