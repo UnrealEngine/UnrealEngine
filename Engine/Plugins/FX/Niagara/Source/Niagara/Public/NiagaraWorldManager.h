@@ -98,7 +98,7 @@ class FNiagaraWorldManager : public FGCObject
 
 public:
 	FNiagaraWorldManager();
-	~FNiagaraWorldManager();
+	virtual ~FNiagaraWorldManager() override;
 
 	void Init(UWorld* InWorld);
 
