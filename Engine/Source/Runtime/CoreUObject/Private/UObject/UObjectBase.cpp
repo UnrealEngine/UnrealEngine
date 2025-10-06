@@ -1128,12 +1128,15 @@ static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName>
 
 	for (const FName ModuleName : InModuleNames)
 	{
+		// Identify regular script packages. The expected package name is '/Script/ModuleName'.
 		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/Script/"), ModuleName).ToString()))
 		{
 			Packages.Add(Package);
 		}
 
-		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/_Verse/VNI/"), ModuleName).ToString()))
+		// Identify Verse packages. The expected package name is '/PluginName/_Verse/VNI/ModuleName'.
+		FName PluginName = IPluginManager::Get().PackageNameFromModuleName(ModuleName);
+		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/"), PluginName, TEXT("/_Verse/VNI/"), ModuleName).ToString()))
 		{
 			Packages.Add(Package);
 		}

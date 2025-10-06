@@ -3737,7 +3737,7 @@ FName FPluginManager::PackageNameFromModuleName(FName ModuleName)
 			const FModuleDescriptor& Descriptor = Modules[Idx];
 			if (Descriptor.Name == ModuleName)
 			{
-				UE_LOG(LogPluginManager, Log, TEXT("Module %s belongs to Plugin %s and we assume that is the name of the package with the UObjects is /Script/%s"), *ModuleName.ToString(), *Plugin->Name, *Plugin->Name);
+				UE_LOG(LogPluginManager, Verbose, TEXT("Module %s belongs to Plugin %s and we assume that is the name of the package with the UObjects is /Script/%s"), *ModuleName.ToString(), *Plugin->Name, *Plugin->Name);
 				return FName(*Plugin->Name);
 			}
 		}
