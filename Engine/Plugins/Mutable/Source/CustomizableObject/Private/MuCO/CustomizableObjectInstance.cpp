@@ -5635,7 +5635,7 @@ void UpdateTextureRegionsMutable(UTexture2D* Texture, int32 MipIndex, uint32 Num
 
 				if (RegionData->MipIndex >= CurrentFirstMip + MipDifference)
 				{
-					RHIUpdateTexture2D(
+					CmdList.UpdateTexture2D(
 						RegionData->Texture2DResource->GetTexture2DRHI(),
 						RegionData->MipIndex - CurrentFirstMip - MipDifference,
 						RegionData->Region,

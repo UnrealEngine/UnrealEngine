@@ -1465,7 +1465,7 @@ void UTexture2D::UpdateTextureRegions(int32 MipIndex, uint32 NumRegions, const F
 						RegionCopy.SrcX = 0;
 						RegionCopy.SrcY = 0;
 
-						RHIUpdateTexture2D(
+						RHICmdList.UpdateTexture2D(
 							RegionData->Texture2DResource->TextureRHI->GetTexture2D(),
 							RegionData->MipIndex - CurrentFirstMip,
 							RegionCopy,

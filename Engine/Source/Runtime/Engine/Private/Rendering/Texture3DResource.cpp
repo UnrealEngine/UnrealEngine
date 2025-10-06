@@ -162,7 +162,7 @@ void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 			{
 				FUpdateTextureRegion3D UpdateRegion(0, 0, 0, 0, 0, 0, Mip.SizeX, Mip.SizeY, Mip.SizeZ);
 
-				// RHIUpdateTexture3D crashes on some platforms at engine initialization time.
+				// RHICmdList.UpdateTexture3D crashes on some platforms at engine initialization time.
 				// The default volume texture end up being loaded at that point, which is a problem.
 				// We check if this is really the rendering thread to find out if the engine is initializing.
 				const uint32 NumBlockX = (uint32)FMath::DivideAndRoundUp<int32>(Mip.SizeX, BlockSizeX);
@@ -173,7 +173,7 @@ void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 				int64 UploadSize = NumBlockX * NumBlockY * BlockBytes * Mip.SizeZ;
 				check( MipBytes >= UploadSize );
 
-				UE_LOG(LogTexture,Verbose,TEXT("FTexture3DResource::CreateTexture:RHIUpdateTexture3D %d : %dx%dx%d : RowStride=%d, SliceStride=%d, MipBytes=%d"),
+				UE_LOG(LogTexture,Verbose,TEXT("FTexture3DResource::CreateTexture:UpdateTexture3D %d : %dx%dx%d : RowStride=%d, SliceStride=%d, MipBytes=%d"),
 					ResourceMipIdx,Mip.SizeX,Mip.SizeY,Mip.SizeZ,
 					NumBlockX * BlockBytes, NumBlockX * NumBlockY * BlockBytes,
 					(int)MipBytes);

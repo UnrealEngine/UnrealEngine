@@ -1500,7 +1500,7 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 					uint32 Stride = Sample->GetStride() >> MipLevel;
 
 					FUpdateTextureRegion2D Region(0, 0, 0, 0, Width, Height);
-					RHIUpdateTexture2D(RenderTargetTextureRHI, MipLevel, Region, Stride, Data);
+					RHICmdList.UpdateTexture2D(RenderTargetTextureRHI, MipLevel, Region, Stride, Data);
 
 					uint32 HeightUnit = (Height + FormatInfo.BlockSizeY - 1) / FormatInfo.BlockSizeY;
 					Data += Stride * HeightUnit;
