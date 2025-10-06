@@ -3,6 +3,7 @@
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"

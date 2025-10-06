@@ -13,6 +13,10 @@ class AActor;
 class UPrimitiveComponent;
 struct FBodyInstance;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+enum class EObjectMigrationSendType : uint8;
+#endif
+
 /**
  *	This is effectively a joint that allows you to connect 2 rigid bodies together. You can create different types of joints using the various parameters of this component.
  */
