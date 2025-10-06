@@ -562,6 +562,12 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	const bool bHasMeshShader = (CurrentPipeline->GetVulkanShader(SF_Mesh) != nullptr);
 	const bool bHasGeometryShader = (CurrentPipeline->GetVulkanShader(SF_Geometry) != nullptr);
 
+	// Set the unused graphic states at least once when we use a command buffer for graphics the first time
+	if (bForceUpdate)
+	{
+		CommandBuffer.SetUnusedGraphicsDynamicStates();
+	}
+
 	// Bunch of macros to make dynamic state comparions below easier to read
 #define VULKAN_DYNAMIC_STATE_COMPARE(Name) (LastDynamicStateUpdate->Name != NewDynamicState.Name)
 #define VULKAN_DYNAMIC_STATE_COMPARE1(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name)
@@ -653,15 +659,11 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	if (bHasEXTExtendedDynamicState2)
 	{
 		// VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE
-		const float OldDepthBiasConstantFactor = NewDynamicState.Rasterizer.DepthBiasConstantFactor;
-		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.DepthBiasConstantFactor);
+		// VK_DYNAMIC_STATE_DEPTH_BIAS
+		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.DepthBiasConstantFactor, Rasterizer.DepthBiasSlopeScale);
+		constexpr float depthBiasClamp = 0.0f;
 		VulkanRHI::vkCmdSetDepthBiasEnableEXT(CommandBuffer.GetHandle(), (NewDynamicState.Rasterizer.DepthBiasConstantFactor != 0.0f) ? VK_TRUE : VK_FALSE);
-		// Put back the old value if VK_DYNAMIC_STATE_DEPTH_BIAS is int use so that it gets updated
-		// Note: this does mean we call enable for each DepthBiasConstantFactor
-		if (bHasEXTExtendedDynamicState3)
-		{
-			LastDynamicStateUpdate->Rasterizer.DepthBiasConstantFactor = OldDepthBiasConstantFactor;
-		}
+		VulkanRHI::vkCmdSetDepthBias(CommandBuffer.GetHandle(), NewDynamicState.Rasterizer.DepthBiasConstantFactor, depthBiasClamp, NewDynamicState.Rasterizer.DepthBiasSlopeScale);
 		VULKAN_DYNAMIC_STATE_BLOCK_END();
 	}
 
@@ -789,6 +791,22 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 
 	if (Device.SupportsShaderObjects())
 	{
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.FrontCompareMask);
+		VulkanRHI::vkCmdSetStencilCompareMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_FRONT_BIT, NewDynamicState.DepthStencil.FrontCompareMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.BackCompareMask);
+		VulkanRHI::vkCmdSetStencilCompareMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_BACK_BIT, NewDynamicState.DepthStencil.BackCompareMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.FrontWriteMask);
+		VulkanRHI::vkCmdSetStencilWriteMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_FRONT_BIT, NewDynamicState.DepthStencil.FrontWriteMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.BackWriteMask);
+		VulkanRHI::vkCmdSetStencilWriteMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_BACK_BIT, NewDynamicState.DepthStencil.BackWriteMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
 		if (GRHISupportsPipelineVariableRateShading && (GRHIVariableRateShadingImageDataType == VRSImage_Palette))
 		{
 			VULKAN_DYNAMIC_STATE_BLOCK_START(ShadingRate, RenderTargets.bHasFragmentDensityAttachment, Combiner);

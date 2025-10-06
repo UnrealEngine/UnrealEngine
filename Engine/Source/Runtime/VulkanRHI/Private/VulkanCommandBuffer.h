@@ -175,9 +175,9 @@ public:
 	// Public immutable reference to be accessed directly
 	FVulkanDevice& Device;
 
-private:
-	void SetUnusedDynamicStates();
+	void SetUnusedGraphicsDynamicStates();
 
+private:
 	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
 	double SubmittedTime = 0.0f;
 

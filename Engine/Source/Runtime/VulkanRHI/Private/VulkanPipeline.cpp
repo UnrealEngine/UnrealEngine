@@ -1325,6 +1325,7 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 	if (bHasEXTExtendedDynamicState2)
 	{
 		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE);
+		DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_BIAS);  // from Vulkan 1.0
 
 		// VK_DYNAMIC_STATE_LOGIC_OP_EXT not used
 		// VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT not used
