@@ -117,7 +117,7 @@ namespace BuildPatchServices
 			for (FChunkDbDataAccess& ChunkDbDataAccess : ChunkDbDataAccesses)
 			{
 				if (!ChunkDbDataAccess.bIsRetired &&
-					ChunkDbDataAccess.RetireAt > RemainingChunkCount)
+					ChunkDbDataAccess.RetireAt >= RemainingChunkCount)
 				{
 					ChunkDbDataAccess.Retire(FileSystem, Configuration.bDeleteChunkDBAfterUse);
 				}
