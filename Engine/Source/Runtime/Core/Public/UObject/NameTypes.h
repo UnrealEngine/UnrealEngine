@@ -39,6 +39,18 @@
 	#define UE_FNAME_OUTLINE_NUMBER 0
 #endif // UE_FNAME_OUTLINE_NUMBER
 
+// Allows overriding the alignment of FNameEntry. This decreases the granularity of memory allocation for FNames and 
+// therefore allows more data to be stored as FNames with the potential of increased waste.
+// See the details of FNameEntryId encoding.
+// Setting this to a value less than the natural alignment of FNameEntry will cause a compiler error.
+#ifndef UE_FNAME_ENTRY_ALIGNMENT
+	#if WITH_EDITOR
+		#define UE_FNAME_ENTRY_ALIGNMENT 8
+	#else
+		#define UE_FNAME_ENTRY_ALIGNMENT 0
+	#endif
+#endif // UE_FNAME_ENTRY_ALIGNMENT
+
 class FText;
 
 /** Maximum size of name, including the null terminator. */
@@ -263,7 +275,7 @@ struct FNameEntryHeader
 /**
  * A global deduplicated name stored in the global name table.
  */
-struct FNameEntry
+struct alignas(UE_FNAME_ENTRY_ALIGNMENT) FNameEntry
 {
 private:
 #if WITH_CASE_PRESERVING_NAME
@@ -1126,17 +1138,17 @@ public:
 	/**
 	 * @return Size of all name entries.
 	 */
-	[[nodiscard]] CORE_API static int32 GetNameEntryMemorySize();
+	[[nodiscard]] CORE_API static int64 GetNameEntryMemorySize();
 
 	/**
 	 * @return Estimated remaining size the name entry table is willing to allocate.
 	 */
-	[[nodiscard]] CORE_API static int32 GetNameEntryMemoryEstimatedAvailable();
+	[[nodiscard]] CORE_API static int64 GetNameEntryMemoryEstimatedAvailable();
 
 	/**
 	* @return Size of Name Table object as a whole
 	*/
-	[[nodiscard]] CORE_API static int32 GetNameTableMemorySize();
+	[[nodiscard]] CORE_API static int64 GetNameTableMemorySize();
 
 	/**
 	 * @return number of ansi names in name table

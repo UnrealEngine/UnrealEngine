@@ -253,6 +253,7 @@ static constexpr uint32 FNameEntryIdMask = (1 << FNameEntryIdBits ) - 1;
 struct FDefaultNameStore
 {
 	// Decides if entry header + Name data fits in OutSize. Called inside allocator and shard lock.
+	// Implementatations should not consider alignment of FNameEntry, that's the responsibility of the caller
 	//
 	// @return Total entry aligned size if Name fits, 0 otherwise
 	static uint32 TryPlace(uint8* OutEntry, uint32 OutSize, FNameStringView Name)
@@ -297,7 +298,7 @@ private:
 	{
 		uint32 HeaderSize = FNameEntry::GetDataOffset();
 		uint32 FooterSize =  Len * (bIsWide ? sizeof(WIDECHAR) : sizeof(ANSICHAR));
-		return Align(HeaderSize + FooterSize, alignof(FNameEntry));
+		return HeaderSize + FooterSize;
 	}
 };
 
@@ -584,13 +585,15 @@ public:
 	// @param Bytes is aligned and fits within current block
 	inline FNameEntryHandle Allocate(uint32 Bytes)
 	{
-		checkSlow(Bytes % Stride == 0);
 		checkSlow(CurrentByteCursor % Stride == 0);
 		checkSlow(CurrentByteCursor + Bytes <= BlockSizeBytes);
  
 		// Use current cursor position for this allocation and increment cursor for next allocation
 		uint32 ByteOffset = CurrentByteCursor;
-		CurrentByteCursor += Bytes;
+		// Align up so byte offset can be encoded in FNameEntryId and store waste 
+		uint32 Step = Align(Bytes, alignof(FNameEntry));
+		Waste += Step - Bytes;
+		CurrentByteCursor += Step;
 		return FNameEntryHandle(CurrentBlock, ByteOffset / Stride);
 	}
  
@@ -617,7 +620,7 @@ public:
 	{
 		ScopeLock _(Lock);
  
-		uint32 Bytes = FNameStore::TryPlace(Blocks[CurrentBlock] + CurrentByteCursor, BlockSizeBytes - CurrentByteCursor, Name);
+		uint32 Bytes = BlockSizeBytes < CurrentByteCursor ? 0 : FNameStore::TryPlace(Blocks[CurrentBlock] + CurrentByteCursor, BlockSizeBytes - CurrentByteCursor, Name);
  
 		// Allocate a new block if current one is exhausted. We don't worry about a little bit
 		// of waste at the end given the relative size of block to average and max allocation.
@@ -693,6 +696,11 @@ public:
 	uint32 NumBlocks() const
 	{
 		return CurrentBlock + 1;
+	}
+
+	int64 GetWaste() const 
+	{
+		return Waste;
 	}
 
 	uint8** GetBlocksForDebugVisualizer() { return (uint8**)Blocks; }
@@ -849,6 +857,11 @@ private:
 		}
 #endif
 
+		if (CurrentByteCursor < BlockSizeBytes)
+		{
+			Waste += (BlockSizeBytes - CurrentByteCursor);
+		}
+
 		++CurrentBlock;
 		CurrentByteCursor = 0;
 
@@ -872,6 +885,7 @@ private:
 	TSAN_ATOMIC(uint32) CurrentBlock = 0;
 	uint32 CurrentByteCursor = 0;
 	TSAN_ATOMIC(uint8*) Blocks[FNameMaxBlocks] = {};
+	TSAN_ATOMIC(int64) Waste = 0; 
 #if USE_FNAME_MMAP
 	TArray<uint8*> MmappedAddresses;
 	int32 MmapFile = -1;
@@ -2135,7 +2149,14 @@ void FNamePool::RetraceAll() const
 
 void FNamePool::LogStats(FOutputDevice& Ar) const
 {
-	Ar.Logf(TEXT("%i FNames using in %ikB + %ikB"), NumEntries(), sizeof(FNamePool) / 1024, Entries.NumBlocks() * FNameEntryAllocator::BlockSizeBytes / 1024);
+	Ar.Logf(TEXT("%i FNames using in %iKB static memory, %.2fMB / %.2fMB in block storage, %.2fMB in lookup"), 
+		NumEntries(), 
+		sizeof(FNamePool) / 1024, 
+		Entries.NumBlocks() * (int64)FNameEntryAllocator::BlockSizeBytes / 1024.0 / 1024.0,
+		FNameMaxBlocks * (int64)FNameEntryAllocator::BlockSizeBytes / 1024.0 / 1024.0,
+		NumSlots() * sizeof(FNameSlot) / 1024.0 / 1024.0
+	);
+	Ar.Logf(TEXT("%.2fMB of waste from aligning entries"), Entries.GetWaste() / 1024.0 / 1024.0);
 	Ar.Logf(TEXT("%d ansi FNames"), NumAnsiEntries());
 	Ar.Logf(TEXT("%d wide FNames"), NumWideEntries());
 #if UE_FNAME_OUTLINE_NUMBER
@@ -2575,7 +2596,7 @@ int32 FNameEntry::GetSizeInBytes() const
 	else
 #endif
 	{
-		return FNameStore::GetSize(*this);
+		return Align(FNameStore::GetSize(*this), alignof(FNameEntry));
 	}
 }
 
@@ -2624,18 +2645,18 @@ void FName::Reserve(uint32 NumBytes, uint32 NumNames)
 	GetNamePoolPostInit().Reserve(NumBytes, NumNames);
 }
 
-int32 FName::GetNameEntryMemorySize()
+int64 FName::GetNameEntryMemorySize()
 {
-	return GetNamePool().NumBlocks() * FNameEntryAllocator::BlockSizeBytes;
+	return GetNamePool().NumBlocks() * (int64)FNameEntryAllocator::BlockSizeBytes;
 }
 
-int32 FName::GetNameEntryMemoryEstimatedAvailable()
+int64 FName::GetNameEntryMemoryEstimatedAvailable()
 {
 	FNamePool& Pool = GetNamePool();
-	return (FNameMaxBlocks - Pool.NumBlocks()) * FNameEntryAllocator::BlockSizeBytes;
+	return (FNameMaxBlocks - Pool.NumBlocks()) * (int64)FNameEntryAllocator::BlockSizeBytes;
 }
 
-int32 FName::GetNameTableMemorySize()
+int64 FName::GetNameTableMemorySize()
 {
 	return GetNameEntryMemorySize() + sizeof(FNamePool) + GetNamePool().NumSlots() * sizeof(FNameSlot);
 }
