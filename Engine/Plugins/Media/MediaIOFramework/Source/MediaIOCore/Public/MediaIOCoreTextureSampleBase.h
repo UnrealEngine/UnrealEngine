@@ -92,6 +92,7 @@ class FMediaIOCoreTextureSampleBase
 	: public IMediaTextureSample
 	, public IMediaPoolable
 	, public IMediaTextureSampleColorConverter
+	, public TSharedFromThis<FMediaIOCoreTextureSampleBase, ESPMode::ThreadSafe>
 {
 
 public:

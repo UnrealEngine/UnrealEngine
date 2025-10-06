@@ -161,9 +161,15 @@ void FMediaIOCoreTextureSampleBase::SetColorConversionSettings(TSharedPtr<struct
 	}
 	else
 	{
-		AsyncTask(ENamedThreads::GameThread, [this]() {
-			CacheColorCoversionSettings_GameThread();
-			});
+		AsyncTask(ENamedThreads::GameThread, [WeakThis = AsWeak()]()
+			{
+				TSharedPtr<FMediaIOCoreTextureSampleBase> This = WeakThis.Pin();
+				if (This.IsValid())
+				{
+					This->CacheColorCoversionSettings_GameThread();
+				}
+			}
+		);
 	}
 }
 
