@@ -1814,7 +1814,9 @@ void FSequencerTimeSliderController::SetPlaybackStatus(ETimeSliderPlaybackStatus
 		default:
 		case ETimeSliderPlaybackStatus::Stopped:
 		{
-			WeakSequencer.Pin()->SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
+			//Call Pause() instead of SetPlaybackStatus(EMovieScenePlayerStatus::Stopped)
+			//so the correct delegates/evals can happen so all systems like audio are probably stopped (Pause set's Stopped status).
+			WeakSequencer.Pin()->Pause();
 			break;
 		}
 	}

@@ -158,7 +158,16 @@ public:
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override
 	{
 		FSlateThrottleManager::Get().DisableThrottle(false);
-		Sequencer.SetPlaybackStatus(NextPlayerStatus);
+		if (NextPlayerStatus == EMovieScenePlayerStatus::Stopped)
+		{
+			//Call Pause() instead of SetPlaybackStatus(EMovieScenePlayerStatus::Stopped)
+			//so the correct delegates/evals can happen so all systems like audio are probably stopped (Pause set's Stopped status).
+			Sequencer.Pause();
+		}
+		else
+		{
+			Sequencer.SetPlaybackStatus(NextPlayerStatus);
+		}
 	}
 
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override

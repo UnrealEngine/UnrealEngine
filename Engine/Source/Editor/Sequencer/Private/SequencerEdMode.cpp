@@ -409,7 +409,22 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 {
 	const TSharedPtr<ISequencer> ActiveSequencer = GetFirstActiveSequencer();
 	const bool bTimeChange = IsPressingMoveTimeSlider(InViewport);
-
+	auto SetNextPlayerStatus = [&ActiveSequencer](EMovieScenePlayerStatus::Type InNextPlayerStatus)
+	{
+		if (ActiveSequencer.IsValid())
+		{
+			if (InNextPlayerStatus == EMovieScenePlayerStatus::Stopped)
+			{
+				//Call Pause() instead of SetPlaybackStatus(EMovieScenePlayerStatus::Stopped)
+				//so the correct delegates/evals can happen so all systems like audio are probably stopped (Pause set's Stopped status).
+				ActiveSequencer->Pause();
+			}
+			else
+			{
+				ActiveSequencer->SetPlaybackStatus(InNextPlayerStatus);
+			}
+		}
+	};
 	if (CapturedMouseMoves.Num() > 0)
 	{
 		if (ActiveSequencer.IsValid())
@@ -457,7 +472,7 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 			else if(bIsTracking)
 			{
 				bIsTracking = false;
-				ActiveSequencer->SetPlaybackStatus(NextPlayerStatus);
+				SetNextPlayerStatus(NextPlayerStatus);
 				ActiveSequencer->OnEndScrubbingEvent().Broadcast();
 				StartXValue.Reset();
 			}
@@ -474,7 +489,7 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 		if (ActiveSequencer.IsValid())
 		{
 			bIsTracking = false;
-			ActiveSequencer->SetPlaybackStatus(NextPlayerStatus);
+			SetNextPlayerStatus(NextPlayerStatus);
 			ActiveSequencer->OnEndScrubbingEvent().Broadcast();
 			StartXValue.Reset();
 		}
