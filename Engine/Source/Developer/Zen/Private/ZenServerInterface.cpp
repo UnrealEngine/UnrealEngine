@@ -2856,7 +2856,7 @@ static bool DetermineSystemServiceInfo(const FString UtilityPath, FString& OutEx
 		return false;
 	}
 
-	ArgsIndex = +CommandLineOptionsSubstring.Len();
+	ArgsIndex += CommandLineOptionsSubstring.Len();
 	int32 ArgsEnd = Output.Find("\n", ESearchCase::IgnoreCase, ESearchDir::FromStart, ArgsIndex);
 	if (ArgsEnd == INDEX_NONE)
 	{
