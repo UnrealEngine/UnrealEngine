@@ -913,6 +913,10 @@ TArray<FString> FRigVMRegistry_NoLock::GetPluginModulePrefixes(const IPlugin& In
 	{
 		static constexpr TCHAR Format[] = TEXT("/Script/%s.");
 		ModulePrefixes.Add(FString::Printf(Format, *Module.Name.ToString()));
+
+		FName PluginName = IPluginManager::Get().PackageNameFromModuleName(Module.Name);
+		static constexpr TCHAR PluginFormat[] = TEXT("/%s/");
+		ModulePrefixes.AddUnique(FString::Printf(PluginFormat, *PluginName.ToString()));
 	}
 
 	return ModulePrefixes;
