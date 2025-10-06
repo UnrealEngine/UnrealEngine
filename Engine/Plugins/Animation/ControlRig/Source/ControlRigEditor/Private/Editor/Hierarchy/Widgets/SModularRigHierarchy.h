@@ -7,7 +7,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "Editor/RigVMNewEditor.h"
 
-class SModularRigModel;
+class SModularRigHierarchy;
 class IControlRigBaseEditor;
 class SSearchBox;
 class FUICommandList;
@@ -19,13 +19,13 @@ class UToolMenu;
 struct FToolMenuContext;
 
 /** Widget allowing editing of a control rig's structure */
-class SModularRigModel : public SCompoundWidget, public FEditorUndoClient
+class SModularRigHierarchy : public SCompoundWidget, public FEditorUndoClient
 {
 public:
-	SLATE_BEGIN_ARGS(SModularRigModel) {}
+	SLATE_BEGIN_ARGS(SModularRigHierarchy) {}
 	SLATE_END_ARGS()
 
-	~SModularRigModel();
+	~SModularRigHierarchy();
 
 	void Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor);
 
@@ -53,7 +53,7 @@ private:
 	void RefreshTreeView(bool bRebuildContent = true);
 
 	/** Returns all selected items */
-	TArray<TSharedPtr<FModularRigTreeElement>> GetSelectedItems() const;
+	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> GetSelectedItems() const;
 
 	/** Return all selected keys */
 	TArray<FString> GetSelectedKeys() const;
@@ -101,14 +101,14 @@ private:
 	void HandleConnectorDisconnect(const FRigElementKey& InConnector);
 
 	/** Set Selection Changed */
-	void HandleSelectionChanged(TSharedPtr<FModularRigTreeElement> Selection, ESelectInfo::Type SelectInfo);
+	void HandleSelectionChanged(TSharedPtr<FModularRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
 	/** Returns true if a given connector should always be shown */
 	bool ShouldAlwaysShowConnector(const FName& InConnectorName) const;
 
 	TSharedPtr< SWidget > CreateContextMenuWidget();
-	void OnItemClicked(TSharedPtr<FModularRigTreeElement> InItem);
-	void OnItemDoubleClicked(TSharedPtr<FModularRigTreeElement> InItem);
+	void OnItemClicked(TSharedPtr<FModularRigHierarchyTreeElement> InItem);
+	void OnItemDoubleClicked(TSharedPtr<FModularRigHierarchyTreeElement> InItem);
 	
 	// FEditorUndoClient
 	virtual void PostUndo(bool bSuccess) override;
@@ -118,8 +118,8 @@ private:
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	// reply to a drop operation on item
-	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigTreeElement> TargetItem);
-	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigTreeElement> TargetItem);
+	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigHierarchyTreeElement> TargetItem);
+	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigHierarchyTreeElement> TargetItem);
 
 	// SWidget Overrides
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
@@ -171,8 +171,8 @@ private:
 
 public:
 
-	friend class FModularRigTreeElement;
-	friend class SModularRigModelItem;
+	friend class FModularRigHierarchyTreeElement;
+	friend class SModularRigHierarchyTreeItem;
 	friend class UControlRigBlueprintEditorLibrary;
 };
 

@@ -79,9 +79,9 @@ SRigHierarchy* UControlRigContextMenuContext::GetRigHierarchyPanel() const
 	return nullptr;
 }
 
-SModularRigModel* UControlRigContextMenuContext::GetModularRigModelPanel() const
+SModularRigHierarchy* UControlRigContextMenuContext::GetModularRigModelPanel() const
 {
-	if (const TSharedPtr<SModularRigModel> ModularRigModelPanel = MenuSpecificContext.ModularRigModelPanel.Pin())
+	if (const TSharedPtr<SModularRigHierarchy> ModularRigModelPanel = MenuSpecificContext.ModularRigModelPanel.Pin())
 	{
 		return ModularRigModelPanel.Get();
 	}

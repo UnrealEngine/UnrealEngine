@@ -7,12 +7,12 @@
 
 class SRigHierarchyTagWidget;
 
-class FRigElementHierarchyDragDropOp : public FGraphNodeDragDropOp
+class FRigHierarchyElementDragDropOp : public FGraphNodeDragDropOp
 {
 public:
-	DRAG_DROP_OPERATOR_TYPE(FRigElementHierarchyDragDropOp, FGraphNodeDragDropOp)
+	DRAG_DROP_OPERATOR_TYPE(FRigHierarchyElementDragDropOp, FGraphNodeDragDropOp)
 
-	static TSharedRef<FRigElementHierarchyDragDropOp> New(const TArray<FRigHierarchyKey>& InElements);
+	static TSharedRef<FRigHierarchyElementDragDropOp> New(const TArray<FRigHierarchyKey>& InElements);
 
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 

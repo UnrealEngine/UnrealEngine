@@ -37,7 +37,7 @@ FTabSpawnerEntry& FModularRigModelTabSummoner::RegisterTabSpawner(TSharedRef<FTa
 TSharedRef<SWidget> FModularRigModelTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	ControlRigEditor.Pin()->IncreaseModularRigHierarchyTabCount();
-	return SNew(SModularRigModel, ControlRigEditor.Pin().ToSharedRef());
+	return SNew(SModularRigHierarchy, ControlRigEditor.Pin().ToSharedRef());
 }
 
 TSharedRef<SDockTab> FModularRigModelTabSummoner::SpawnTab(const FWorkflowTabSpawnInfo& Info) const
@@ -51,7 +51,7 @@ TSharedRef<SDockTab> FModularRigModelTabSummoner::SpawnTab(const FWorkflowTabSpa
 		{
 			if(SWidget* Content = &SharedDocTab->GetContent().Get())
 			{
-				SModularRigModel* RigHierarchy = (SModularRigModel*)Content;
+				SModularRigHierarchy* RigHierarchy = (SModularRigHierarchy*)Content;
 				if(IControlRigBaseEditor* ControlRigEditorForTab = RigHierarchy->GetControlRigEditor())
 				{
 					HierarchyTabCount = ControlRigEditorForTab->GetModularRigHierarchyTabCount();
@@ -68,7 +68,7 @@ TSharedRef<SDockTab> FModularRigModelTabSummoner::SpawnTab(const FWorkflowTabSpa
 	{
 		if(SWidget* Content = &DockTab->GetContent().Get())
 		{
-			SModularRigModel* RigHierarchy = (SModularRigModel*)Content;
+			SModularRigHierarchy* RigHierarchy = (SModularRigHierarchy*)Content;
 			if(IControlRigBaseEditor* ControlRigEditorForTab = RigHierarchy->GetControlRigEditor())
 			{
 				ControlRigEditorForTab->DecreaseModularRigHierarchyTabCount();

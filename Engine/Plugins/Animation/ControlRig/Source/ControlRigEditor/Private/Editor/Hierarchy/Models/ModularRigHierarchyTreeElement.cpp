@@ -5,11 +5,11 @@
 #include "Editor/Hierarchy/Views/SModularRigTreeView.h"
 #include "ModularRig.h"
 
-TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> FModularRigTreeElement::IconPathToBrush;
+TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> FModularRigHierarchyTreeElement::IconPathToBrush;
 
-TArray<TStrongObjectPtr<UTexture2D>> FModularRigTreeElement::Icons;
+TArray<TStrongObjectPtr<UTexture2D>> FModularRigHierarchyTreeElement::Icons;
 
-FModularRigTreeElement::FModularRigTreeElement(const FString& InKey, TWeakPtr<SModularRigTreeView> InTreeView, bool bInIsPrimary)
+FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(const FString& InKey, TWeakPtr<SModularRigTreeView> InTreeView, bool bInIsPrimary)
 {
 	Key = InKey;
 	bIsPrimary = bInIsPrimary;
@@ -51,7 +51,7 @@ FModularRigTreeElement::FModularRigTreeElement(const FString& InKey, TWeakPtr<SM
 	}
 }
 
-void FModularRigTreeElement::RefreshDisplaySettings(const UModularRig* InModularRig)
+void FModularRigHierarchyTreeElement::RefreshDisplaySettings(const UModularRig* InModularRig)
 {
 	const TPair<const FSlateBrush*, FSlateColor> Result = GetBrushAndColor(InModularRig);
 
@@ -60,12 +60,12 @@ void FModularRigTreeElement::RefreshDisplaySettings(const UModularRig* InModular
 	TextColor = FSlateColor::UseForeground();
 }
 
-TSharedRef<ITableRow> FModularRigTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned)
+TSharedRef<ITableRow> FModularRigHierarchyTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned)
 {
-	return SNew(SModularRigModelItem, InOwnerTable, InRigTreeElement, InTreeView, bPinned);
+	return SNew(SModularRigHierarchyTreeItem, InOwnerTable, InRigTreeElement, InTreeView, bPinned);
 }
 
-void FModularRigTreeElement::RequestRename()
+void FModularRigHierarchyTreeElement::RequestRename()
 {
 	OnRenameRequested.ExecuteIfBound();
 }

@@ -86,7 +86,7 @@ public:
 		return nullptr;
 	}
 
-	const FRigTreeDisplaySettings& GetHierarchyDisplaySettings() const { return HierarchyDisplaySettings; }
+	const FRigHierarchyTreeDisplaySettings& GetHierarchyDisplaySettings() const { return HierarchyDisplaySettings; }
 	const URigHierarchy* GetHierarchyConst() const { return GetHierarchy(); }
 	
 	const TArray<FRigElementKey>& GetControls() const { return ControlKeys; }
@@ -152,7 +152,7 @@ private:
 	/** Handles the menu closing. Ensures the space picker widget is put on top of all UI if it is placed in the floating window.*/
 	void OnMenuOpenChanged(bool bIsOpen);
 	/** Assigns the clicked space to the current control rig selection */
-	void HandleClickTreeItemInAddMenu(TSharedPtr<FRigTreeElement> InItem);
+	void HandleClickTreeItemInAddMenu(TSharedPtr<FRigHierarchyTreeElement> InItem);
 	
 	/** @return Whether the button is enabled. Disabled e.g. when no control rig is selected. */
 	bool IsAddButtonEnabled() const { return IsAddButtonEnabledWithReason(); }
@@ -204,7 +204,7 @@ private:
 	TWeakPtr<SWindow> DialogWindow;
 	FDelegateHandle HierarchyModifiedHandle;
 	FDelegateHandle ActiveSpaceChangedWindowHandle;
-	FRigTreeDisplaySettings HierarchyDisplaySettings;
+	FRigHierarchyTreeDisplaySettings HierarchyDisplaySettings;
 
 	static UE_API FRigElementKey InValidKey;
 

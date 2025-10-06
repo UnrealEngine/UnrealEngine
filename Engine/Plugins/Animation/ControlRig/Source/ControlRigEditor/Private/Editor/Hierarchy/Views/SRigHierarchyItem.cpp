@@ -8,16 +8,16 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
-void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned)
+void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned)
 {
 	WeakRigTreeElement = InRigTreeElement;
 	Delegates = InTreeView->GetRigTreeDelegates();
-	FRigTreeDisplaySettings DisplaySettings = Delegates.GetDisplaySettings();
+	FRigHierarchyTreeDisplaySettings DisplaySettings = Delegates.GetDisplaySettings();
 
 	if (!InRigTreeElement->Key.IsValid())
 	{
-		STableRow<TSharedPtr<FRigTreeElement>>::Construct(
-			STableRow<TSharedPtr<FRigTreeElement>>::FArguments()
+		STableRow<TSharedPtr<FRigHierarchyTreeElement>>::Construct(
+			STableRow<TSharedPtr<FRigHierarchyTreeElement>>::FArguments()
 			.ShowSelection(false)
 			.OnCanAcceptDrop(Delegates.OnCanAcceptDrop)
 			.OnAcceptDrop(Delegates.OnAcceptDrop)
@@ -38,8 +38,8 @@ void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STa
 	TSharedPtr< SInlineEditableTextBlock > InlineWidget;
 	TSharedPtr< SHorizontalBox > HorizontalBox;
 
-	STableRow<TSharedPtr<FRigTreeElement>>::Construct(
-		STableRow<TSharedPtr<FRigTreeElement>>::FArguments()
+	STableRow<TSharedPtr<FRigHierarchyTreeElement>>::Construct(
+		STableRow<TSharedPtr<FRigHierarchyTreeElement>>::FArguments()
 		.Padding(FMargin(0, 1, 1, 1))
 		.OnDragDetected(Delegates.OnDragDetected)
 		.OnCanAcceptDrop(Delegates.OnCanAcceptDrop)

@@ -6,15 +6,15 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 
-TSharedRef<FRigElementHierarchyDragDropOp> FRigElementHierarchyDragDropOp::New(const TArray<FRigHierarchyKey>& InElements)
+TSharedRef<FRigHierarchyElementDragDropOp> FRigHierarchyElementDragDropOp::New(const TArray<FRigHierarchyKey>& InElements)
 {
-	TSharedRef<FRigElementHierarchyDragDropOp> Operation = MakeShared<FRigElementHierarchyDragDropOp>();
+	TSharedRef<FRigHierarchyElementDragDropOp> Operation = MakeShared<FRigHierarchyElementDragDropOp>();
 	Operation->Elements = InElements;
 	Operation->Construct();
 	return Operation;
 }
 
-TSharedPtr<SWidget> FRigElementHierarchyDragDropOp::GetDefaultDecorator() const
+TSharedPtr<SWidget> FRigHierarchyElementDragDropOp::GetDefaultDecorator() const
 {
 	return SNew(SBorder)
 		.Visibility(EVisibility::Visible)
@@ -26,7 +26,7 @@ TSharedPtr<SWidget> FRigElementHierarchyDragDropOp::GetDefaultDecorator() const
 		];
 }
 
-FString FRigElementHierarchyDragDropOp::GetJoinedElementNames() const
+FString FRigHierarchyElementDragDropOp::GetJoinedElementNames() const
 {
 	TArray<FString> ElementNameStrings;
 	for (const FRigHierarchyKey& Element: Elements)
@@ -36,7 +36,7 @@ FString FRigElementHierarchyDragDropOp::GetJoinedElementNames() const
 	return FString::Join(ElementNameStrings, TEXT(","));
 }
 
-bool FRigElementHierarchyDragDropOp::IsDraggingSingleConnector() const
+bool FRigHierarchyElementDragDropOp::IsDraggingSingleConnector() const
 {
 	if(Elements.Num() == 1)
 	{
@@ -48,7 +48,7 @@ bool FRigElementHierarchyDragDropOp::IsDraggingSingleConnector() const
 	return false;
 }
 
-bool FRigElementHierarchyDragDropOp::IsDraggingSingleSocket() const
+bool FRigHierarchyElementDragDropOp::IsDraggingSingleSocket() const
 {
 	if(Elements.Num() == 1)
 	{

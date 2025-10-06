@@ -373,7 +373,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				const FText Label = FText::FromString(Connector.Name);
 				bool bIsArrayConnector = IsArrayConnector[ConnectorIndex].Get(false);
 
-				FRigTreeDelegates RigTreeDelegates;
+				FRigHierarchyTreeDelegates RigTreeDelegates;
 				RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateLambda([WeakThisPtr]() -> const URigHierarchy*
 				{
 					if (TSharedPtr<FRigModuleInstanceDetails> StrongThis = WeakThisPtr.Pin())

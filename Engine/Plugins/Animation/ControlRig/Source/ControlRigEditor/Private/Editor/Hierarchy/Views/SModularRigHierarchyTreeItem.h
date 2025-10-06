@@ -8,13 +8,13 @@
 #include "Rigs/RigHierarchyDefines.h"
 #include "Widgets/Views/STableRow.h"
 
-class SSearchableRigHierarchyTreeView;
+class SRigHierarchySearchableTreeView;
 
-class SModularRigModelItem : public SMultiColumnTableRow<TSharedPtr<FModularRigTreeElement>>
+class SModularRigHierarchyTreeItem : public SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
 public:
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FModularRigTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned);
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned);
 	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, const FRigElementKey InConnectorKey);
 
 	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
@@ -23,9 +23,9 @@ public:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 private:
-	TWeakPtr<FModularRigTreeElement> WeakRigTreeElement;
-	FModularRigTreeDelegates Delegates;
-	TSharedPtr<SSearchableRigHierarchyTreeView> ConnectorComboBox;
+	TWeakPtr<FModularRigHierarchyTreeElement> WeakRigTreeElement;
+	FModularRigHierarchyTreeDelegates Delegates;
+	TSharedPtr<SRigHierarchySearchableTreeView> ConnectorComboBox;
 	TSharedPtr<SButton> ResetConnectorButton;
 	TSharedPtr<SButton> UseSelectedButton;
 	TSharedPtr<SButton> SelectElementButton;

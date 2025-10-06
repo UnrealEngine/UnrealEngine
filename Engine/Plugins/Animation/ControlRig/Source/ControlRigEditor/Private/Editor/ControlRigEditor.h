@@ -549,7 +549,7 @@ protected:
 	friend class FModularRigEditorMode;
 	friend class SControlRigStackView;
 	friend class SRigHierarchy;
-	friend class SModularRigModel;
+	friend class SModularRigHierarchy;
 	friend struct FRigHierarchyTabSummoner;
 	friend struct FModularRigModelTabSummoner;
 };

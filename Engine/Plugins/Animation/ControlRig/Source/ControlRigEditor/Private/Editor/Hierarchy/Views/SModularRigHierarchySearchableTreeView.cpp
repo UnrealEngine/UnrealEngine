@@ -5,9 +5,9 @@
 #include "SModularRigTreeView.h"
 #include "Widgets/Layout/SScrollBox.h"
 
-void SSearchableModularRigTreeView::Construct(const FArguments& InArgs)
+void SModularRigHierarchySearchableTreeView::Construct(const FArguments& InArgs)
 {
-	FModularRigTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
+	FModularRigHierarchyTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
 	
 	ChildSlot
 	[

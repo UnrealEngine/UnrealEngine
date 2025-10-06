@@ -33,10 +33,10 @@ enum class ERigTreeFilterResult : int32
 };
 
 /** An item in the tree */
-class FRigTreeElement : public TSharedFromThis<FRigTreeElement>
+class FRigHierarchyTreeElement : public TSharedFromThis<FRigHierarchyTreeElement>
 {
 public:
-	FRigTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult);
+	FRigHierarchyTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult);
 public:
 	/** Element Data to display */
 	FRigHierarchyKey Key;
@@ -47,13 +47,13 @@ public:
 	bool bIsAnimationChannel;
 	bool bIsProcedural;
 	bool bSupportsRename;
-	TArray<TSharedPtr<FRigTreeElement>> Children;
+	TArray<TSharedPtr<FRigHierarchyTreeElement>> Children;
 
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned);
+	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned);
 
 	void RequestRename();
 
-	void RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigTreeDisplaySettings& InSettings);
+	void RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigHierarchyTreeDisplaySettings& InSettings);
 
 	FSlateColor GetIconColor() const;
 	FSlateColor GetTextColor() const;

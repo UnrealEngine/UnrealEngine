@@ -5,15 +5,15 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 
-TSharedRef<FModularRigModuleDragDropOp> FModularRigModuleDragDropOp::New(const TArray<FName>& InModuleNames)
+TSharedRef<FModularRigHierarchyElementDragDropOp> FModularRigHierarchyElementDragDropOp::New(const TArray<FName>& InModuleNames)
 {
-	TSharedRef<FModularRigModuleDragDropOp> Operation = MakeShared<FModularRigModuleDragDropOp>();
+	TSharedRef<FModularRigHierarchyElementDragDropOp> Operation = MakeShared<FModularRigHierarchyElementDragDropOp>();
 	Operation->ModuleNames = InModuleNames;
 	Operation->Construct();
 	return Operation;
 }
 
-TSharedPtr<SWidget> FModularRigModuleDragDropOp::GetDefaultDecorator() const
+TSharedPtr<SWidget> FModularRigHierarchyElementDragDropOp::GetDefaultDecorator() const
 {
 	return SNew(SBorder)
 		.Visibility(EVisibility::Visible)
@@ -25,7 +25,7 @@ TSharedPtr<SWidget> FModularRigModuleDragDropOp::GetDefaultDecorator() const
 		];
 }
 
-FString FModularRigModuleDragDropOp::GetJoinedModuleNames() const
+FString FModularRigHierarchyElementDragDropOp::GetJoinedModuleNames() const
 {
 	TArray<FString> ElementNameStrings;
 	for (const FName& ModuleName: ModuleNames)

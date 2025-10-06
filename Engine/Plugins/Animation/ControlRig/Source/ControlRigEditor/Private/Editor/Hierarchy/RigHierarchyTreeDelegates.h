@@ -11,18 +11,18 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
 
-class FRigTreeElement;
+class FRigHierarchyTreeElement;
 class URigHierarchy;
 
-typedef STableRow<TSharedPtr<FRigTreeElement>>::FOnCanAcceptDrop FOnRigTreeCanAcceptDrop;
-typedef STableRow<TSharedPtr<FRigTreeElement>>::FOnAcceptDrop FOnRigTreeAcceptDrop;
-typedef STreeView<TSharedPtr<FRigTreeElement>>::FOnSelectionChanged FOnRigTreeSelectionChanged;
-typedef STreeView<TSharedPtr<FRigTreeElement>>::FOnMouseButtonClick FOnRigTreeMouseButtonClick;
-typedef STreeView<TSharedPtr<FRigTreeElement>>::FOnMouseButtonDoubleClick FOnRigTreeMouseButtonDoubleClick;
-typedef STreeView<TSharedPtr<FRigTreeElement>>::FOnSetExpansionRecursive FOnRigTreeSetExpansionRecursive;
+typedef STableRow<TSharedPtr<FRigHierarchyTreeElement>>::FOnCanAcceptDrop FOnRigTreeCanAcceptDrop;
+typedef STableRow<TSharedPtr<FRigHierarchyTreeElement>>::FOnAcceptDrop FOnRigTreeAcceptDrop;
+typedef STreeView<TSharedPtr<FRigHierarchyTreeElement>>::FOnSelectionChanged FOnRigTreeSelectionChanged;
+typedef STreeView<TSharedPtr<FRigHierarchyTreeElement>>::FOnMouseButtonClick FOnRigTreeMouseButtonClick;
+typedef STreeView<TSharedPtr<FRigHierarchyTreeElement>>::FOnMouseButtonDoubleClick FOnRigTreeMouseButtonDoubleClick;
+typedef STreeView<TSharedPtr<FRigHierarchyTreeElement>>::FOnSetExpansionRecursive FOnRigTreeSetExpansionRecursive;
 
 DECLARE_DELEGATE_RetVal(const URigHierarchy*, FOnGetRigTreeHierarchy);
-DECLARE_DELEGATE_RetVal(const FRigTreeDisplaySettings&, FOnGetRigTreeDisplaySettings);
+DECLARE_DELEGATE_RetVal(const FRigHierarchyTreeDisplaySettings&, FOnGetRigTreeDisplaySettings);
 DECLARE_DELEGATE_RetVal(const TArray<FRigHierarchyKey>, FOnRigTreeGetSelection);
 DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnRigTreeRenameElement, const FRigHierarchyKey& /*OldKey*/, const FString& /*NewName*/);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnRigTreeVerifyElementNameChanged, const FRigHierarchyKey& /*OldKey*/, const FString& /*NewName*/, FText& /*OutErrorMessage*/);
@@ -34,7 +34,7 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnRigTreeIsItemVisible, const FRigHierar
 
 #define UE_API CONTROLRIGEDITOR_API
 
-struct FRigTreeDelegates
+struct FRigHierarchyTreeDelegates
 {
 	FOnGetRigTreeHierarchy OnGetHierarchy;
 	FOnGetRigTreeDisplaySettings OnGetDisplaySettings;
@@ -58,15 +58,15 @@ struct FRigTreeDelegates
 
 	URigHierarchy* GetHierarchy();
 	const URigHierarchy* GetHierarchy() const;
-	const FRigTreeDisplaySettings& GetDisplaySettings() const;
+	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings() const;
 	TArray<FRigHierarchyKey> GetSelection() const;
 	FName HandleRenameElement(const FRigHierarchyKey& OldKey, const FString& NewName) const;
 	bool HandleVerifyElementNameChanged(const FRigHierarchyKey& OldKey, const FString& NewName, FText& OutErrorMessage) const;
-	void HandleSelectionChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo);
+	void HandleSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo);
 	FRigHierarchyKey GetResolvedKey(const FRigHierarchyKey& InKey);
 	void RequestDetailsInspection(const FRigHierarchyKey& InKey);
 
-	static UE_API FRigTreeDisplaySettings DefaultDisplaySettings;
+	static UE_API FRigHierarchyTreeDisplaySettings DefaultDisplaySettings;
 
 private:
 	bool bIsChangingRigHierarchy = false;

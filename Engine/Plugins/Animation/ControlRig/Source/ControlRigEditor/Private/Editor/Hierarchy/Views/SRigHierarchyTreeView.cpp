@@ -33,12 +33,12 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs)
 	Delegates = InArgs._RigTreeDelegates;
 	bAutoScrollEnabled = InArgs._AutoScrollEnabled;
 
-	STreeView<TSharedPtr<FRigTreeElement>>::FArguments SuperArgs;
+	STreeView<TSharedPtr<FRigHierarchyTreeElement>>::FArguments SuperArgs;
 	SuperArgs.TreeItemsSource(&RootElements);
 	SuperArgs.SelectionMode(ESelectionMode::Multi);
 	SuperArgs.OnGenerateRow(this, &SRigHierarchyTreeView::MakeTableRowWidget, false);
 	SuperArgs.OnGetChildren(this, &SRigHierarchyTreeView::HandleGetChildrenForTree);
-	SuperArgs.OnSelectionChanged(FOnRigTreeSelectionChanged::CreateRaw(&Delegates, &FRigTreeDelegates::HandleSelectionChanged));
+	SuperArgs.OnSelectionChanged(FOnRigTreeSelectionChanged::CreateRaw(&Delegates, &FRigHierarchyTreeDelegates::HandleSelectionChanged));
 	SuperArgs.OnContextMenuOpening(Delegates.OnContextMenuOpening);
 	SuperArgs.OnMouseButtonClick(Delegates.OnMouseButtonClick);
 	SuperArgs.OnMouseButtonDoubleClick(Delegates.OnMouseButtonDoubleClick);
@@ -55,7 +55,7 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs)
 		return FMath::Max<int32>(1, UControlRigEditorSettings::Get()->MaxStackSize);
 	});
 
-	STreeView<TSharedPtr<FRigTreeElement>>::Construct(SuperArgs);
+	STreeView<TSharedPtr<FRigHierarchyTreeElement>>::Construct(SuperArgs);
 
 	LastMousePosition = FVector2D::ZeroVector;
 	TimeAtMousePosition = 0.0;
@@ -68,7 +68,7 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs)
 
 void SRigHierarchyTreeView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	STreeView<TSharedPtr<FRigTreeElement, ESPMode::ThreadSafe>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	STreeView<TSharedPtr<FRigHierarchyTreeElement, ESPMode::ThreadSafe>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	const FGeometry PaintGeometry = GetPaintSpaceGeometry();
 	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
@@ -107,7 +107,7 @@ void SRigHierarchyTreeView::Tick(const FGeometry& AllottedGeometry, const double
 			}
 			else
 			{
-				const TSharedPtr<FRigTreeElement>* Item = FindItemAtPosition(MousePosition);
+				const TSharedPtr<FRigHierarchyTreeElement>* Item = FindItemAtPosition(MousePosition);
 				if(Item && Item->IsValid())
 				{
 					if(!IsItemExpanded(*Item))
@@ -120,20 +120,20 @@ void SRigHierarchyTreeView::Tick(const FGeometry& AllottedGeometry, const double
 	}
 }
 
-TSharedPtr<FRigTreeElement> SRigHierarchyTreeView::FindElement(const FRigHierarchyKey& InElementKey) const
+TSharedPtr<FRigHierarchyTreeElement> SRigHierarchyTreeView::FindElement(const FRigHierarchyKey& InElementKey) const
 {
 	for (int32 RootIndex = 0; RootIndex < RootElements.Num(); ++RootIndex)
 	{
-		TSharedPtr<FRigTreeElement> Found = FindElement(InElementKey, RootElements[RootIndex]);
+		TSharedPtr<FRigHierarchyTreeElement> Found = FindElement(InElementKey, RootElements[RootIndex]);
 		if (Found.IsValid())
 		{
 			return Found;
 		}
 	}
-	return TSharedPtr<FRigTreeElement>();
+	return TSharedPtr<FRigHierarchyTreeElement>();
 }
 
-TSharedPtr<FRigTreeElement> SRigHierarchyTreeView::FindElement(const FRigHierarchyKey& InElementKey, TSharedPtr<FRigTreeElement> CurrentItem)
+TSharedPtr<FRigHierarchyTreeElement> SRigHierarchyTreeView::FindElement(const FRigHierarchyKey& InElementKey, TSharedPtr<FRigHierarchyTreeElement> CurrentItem)
 {
 	if (CurrentItem->Key == InElementKey)
 	{
@@ -142,14 +142,14 @@ TSharedPtr<FRigTreeElement> SRigHierarchyTreeView::FindElement(const FRigHierarc
 
 	for (int32 ChildIndex = 0; ChildIndex < CurrentItem->Children.Num(); ++ChildIndex)
 	{
-		TSharedPtr<FRigTreeElement> Found = FindElement(InElementKey, CurrentItem->Children[ChildIndex]);
+		TSharedPtr<FRigHierarchyTreeElement> Found = FindElement(InElementKey, CurrentItem->Children[ChildIndex]);
 		if (Found.IsValid())
 		{
 			return Found;
 		}
 	}
 
-	return TSharedPtr<FRigTreeElement>();
+	return TSharedPtr<FRigHierarchyTreeElement>();
 }
 
 bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey InParentKey)
@@ -174,7 +174,7 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 		}
 	}
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 	const bool bSupportsRename = Delegates.OnRenameElement.IsBound();
 
 	const FString FilteredString = Settings.FilterText.ToString();
@@ -186,7 +186,7 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 
 	if (!bAnyFilteredOut)
 	{
-		TSharedPtr<FRigTreeElement> NewItem = MakeShared<FRigTreeElement>(InKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::Shown);
+		TSharedPtr<FRigHierarchyTreeElement> NewItem = MakeShared<FRigHierarchyTreeElement>(InKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::Shown);
 
 		if (InKey.IsValid())
 		{
@@ -198,7 +198,7 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 
 			if (InParentKey.IsValid())
 			{
-				TSharedPtr<FRigTreeElement>* FoundItem = ElementMap.Find(InParentKey);
+				TSharedPtr<FRigHierarchyTreeElement>* FoundItem = ElementMap.Find(InParentKey);
 				check(FoundItem);
 				FoundItem->Get()->Children.Add(NewItem);
 			}
@@ -237,7 +237,7 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 		FString FilteredStringUnderScores = FilteredString.Replace(TEXT(" "), TEXT("_"));
 		if (!bIsFilteredOut && (InKey.GetName().Contains(FilteredString) || InKey.GetName().Contains(FilteredStringUnderScores)))
 		{
-			TSharedPtr<FRigTreeElement> NewItem = MakeShared<FRigTreeElement>(InKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::Shown);
+			TSharedPtr<FRigHierarchyTreeElement> NewItem = MakeShared<FRigHierarchyTreeElement>(InKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::Shown);
 			ElementMap.Add(InKey, NewItem);
 			RootElements.Add(NewItem);
 
@@ -245,13 +245,13 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 			{
 				if(Hierarchy)
 				{
-					TSharedPtr<FRigTreeElement> ChildItem = NewItem;
+					TSharedPtr<FRigHierarchyTreeElement> ChildItem = NewItem;
 					FRigHierarchyKey ParentKey = GetFirstParent(InKey);
 					while (ParentKey.IsValid())
 					{
 						if (!ElementMap.Contains(ParentKey))
 						{
-							TSharedPtr<FRigTreeElement> ParentItem = MakeShared<FRigTreeElement>(ParentKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::ShownDescendant);							
+							TSharedPtr<FRigHierarchyTreeElement> ParentItem = MakeShared<FRigHierarchyTreeElement>(ParentKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::ShownDescendant);							
 							ElementMap.Add(ParentKey, ParentItem);
 							RootElements.Add(ParentItem);
 
@@ -283,7 +283,7 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 		return false;
 	}
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 	const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
 
 	switch(InElement->GetType())
@@ -345,14 +345,14 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 					if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(InElement->GetKey()))
 					{
 						bool bValid = true;
-						TArray<TSharedPtr<FRigTreeElement>> TargetElementPtrs;
+						TArray<TSharedPtr<FRigHierarchyTreeElement>> TargetElementPtrs;
 						for(const FCachedRigElement& CachedRigElement : *Cache)
 						{
 							if(!const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy))
 							{
 								bValid = false;
 							}
-							if(const TSharedPtr<FRigTreeElement>* TargetElementPtr = ElementMap.Find(CachedRigElement.GetKey()))
+							if(const TSharedPtr<FRigHierarchyTreeElement>* TargetElementPtr = ElementMap.Find(CachedRigElement.GetKey()))
 							{
 								if(TargetElementPtr->IsValid())
 								{
@@ -415,7 +415,7 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 								});
 							}
 
-							for(TSharedPtr<FRigTreeElement> TargetElementPtr : TargetElementPtrs)
+							for(TSharedPtr<FRigHierarchyTreeElement> TargetElementPtr : TargetElementPtrs)
 							{
 								TargetElementPtr->Tags.Add(TagArguments);
 							}
@@ -512,7 +512,7 @@ bool SRigHierarchyTreeView::AddComponent(const FRigBaseComponent* InComponent)
 		return false;
 	}
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 	if(!Settings.bShowComponents)
 	{
 		return false;
@@ -546,9 +546,9 @@ bool SRigHierarchyTreeView::ReparentElement(FRigHierarchyKey InKey, FRigHierarch
 		}
 	}
 
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 
-	TSharedPtr<FRigTreeElement>* FoundItem = ElementMap.Find(InKey);
+	TSharedPtr<FRigHierarchyTreeElement>* FoundItem = ElementMap.Find(InKey);
 	if (FoundItem == nullptr)
 	{
 		return false;
@@ -566,7 +566,7 @@ bool SRigHierarchyTreeView::ReparentElement(FRigHierarchyKey InKey, FRigHierarch
 			return false;
 		}
 
-		if (TSharedPtr<FRigTreeElement>* ExistingParent = ElementMap.Find(*ExistingParentKey))
+		if (TSharedPtr<FRigHierarchyTreeElement>* ExistingParent = ElementMap.Find(*ExistingParentKey))
 		{
 			(*ExistingParent)->Children.Remove(*FoundItem);
 		}
@@ -587,7 +587,7 @@ bool SRigHierarchyTreeView::ReparentElement(FRigHierarchyKey InKey, FRigHierarch
 	{
 		ParentMap.Add(InKey, InParentKey);
 
-		TSharedPtr<FRigTreeElement>* FoundParent = ElementMap.Find(InParentKey);
+		TSharedPtr<FRigHierarchyTreeElement>* FoundParent = ElementMap.Find(InParentKey);
 		if(FoundParent)
 		{
 			FoundParent->Get()->Children.Add(*FoundItem);
@@ -603,7 +603,7 @@ bool SRigHierarchyTreeView::ReparentElement(FRigHierarchyKey InKey, FRigHierarch
 
 bool SRigHierarchyTreeView::RemoveElement(FRigHierarchyKey InKey)
 {
-	TSharedPtr<FRigTreeElement>* FoundItem = ElementMap.Find(InKey);
+	TSharedPtr<FRigHierarchyTreeElement>* FoundItem = ElementMap.Find(InKey);
 	if (FoundItem == nullptr)
 	{
 		return false;
@@ -621,7 +621,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 
 	if(bRebuildContent)
 	{
-		for (TPair<FRigHierarchyKey, TSharedPtr<FRigTreeElement>> Pair : ElementMap)
+		for (TPair<FRigHierarchyKey, TSharedPtr<FRigHierarchyTreeElement>> Pair : ElementMap)
 		{
 			ExpansionState.FindOrAdd(Pair.Key) = IsItemExpanded(Pair.Value);
 		}
@@ -698,14 +698,14 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 			// expand all elements upon the initial construction of the tree
 			if (ExpansionState.Num() == 0)
 			{
-				for (TSharedPtr<FRigTreeElement> RootElement : RootElements)
+				for (TSharedPtr<FRigHierarchyTreeElement> RootElement : RootElements)
 				{
 					SetExpansionRecursive(RootElement, false, true);
 				}
 			}
 			else if (ExpansionState.Num() < ElementMap.Num())
 			{
-				for (const TPair<FRigHierarchyKey, TSharedPtr<FRigTreeElement>>& Element : ElementMap)
+				for (const TPair<FRigHierarchyKey, TSharedPtr<FRigHierarchyTreeElement>>& Element : ElementMap)
 				{
 					if (!ExpansionState.Contains(Element.Key))
 					{
@@ -721,7 +721,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 
 			if(Delegates.OnCompareKeys.IsBound())
 			{
-				Algo::Sort(RootElements, [&](const TSharedPtr<FRigTreeElement>& A, const TSharedPtr<FRigTreeElement>& B)
+				Algo::Sort(RootElements, [&](const TSharedPtr<FRigHierarchyTreeElement>& A, const TSharedPtr<FRigHierarchyTreeElement>& B)
 				{
 					return Delegates.OnCompareKeys.Execute(A->Key, B->Key);
 				});
@@ -739,7 +739,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 		{
 			// elements may be added at the end of the list after a spacer element
 			// we need to remove the spacer element and re-add it at the end
-			RootElements.RemoveAll([](TSharedPtr<FRigTreeElement> InElement)
+			RootElements.RemoveAll([](TSharedPtr<FRigHierarchyTreeElement> InElement)
 			{
 				return InElement.Get()->Key == FRigElementKey();
 			});
@@ -756,7 +756,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 		{
 			for (int32 RootIndex = 0; RootIndex < RootElements.Num(); ++RootIndex)
 			{
-				TSharedPtr<FRigTreeElement> Found = FindElement(Key, RootElements[RootIndex]);
+				TSharedPtr<FRigHierarchyTreeElement> Found = FindElement(Key, RootElements[RootIndex]);
 				if (Found.IsValid())
 				{
 					SetItemSelection(Found, true, ESelectInfo::OnNavigation);
@@ -766,7 +766,7 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 	}
 }
 
-void SRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FRigTreeElement> InElement, bool bTowardsParent,
+void SRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FRigHierarchyTreeElement> InElement, bool bTowardsParent,
 	bool bShouldBeExpanded)
 {
 	SetItemExpansion(InElement, bShouldBeExpanded);
@@ -775,7 +775,7 @@ void SRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FRigTreeElement> In
 	{
 		if (const FRigHierarchyKey* ParentKey = ParentMap.Find(InElement->Key))
 		{
-			if (TSharedPtr<FRigTreeElement>* ParentItem = ElementMap.Find(*ParentKey))
+			if (TSharedPtr<FRigHierarchyTreeElement>* ParentItem = ElementMap.Find(*ParentKey))
 			{
 				SetExpansionRecursive(*ParentItem, bTowardsParent, bShouldBeExpanded);
 			}
@@ -790,15 +790,15 @@ void SRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FRigTreeElement> In
 	}
 }
 
-TSharedRef<ITableRow> SRigHierarchyTreeView::MakeTableRowWidget(TSharedPtr<FRigTreeElement> InItem,
+TSharedRef<ITableRow> SRigHierarchyTreeView::MakeTableRowWidget(TSharedPtr<FRigHierarchyTreeElement> InItem,
 	const TSharedRef<STableViewBase>& OwnerTable, bool bPinned)
 {
-	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 	return InItem->MakeTreeRowWidget(OwnerTable, InItem.ToSharedRef(), SharedThis(this), Settings, bPinned);
 }
 
-void SRigHierarchyTreeView::HandleGetChildrenForTree(TSharedPtr<FRigTreeElement> InItem,
-	TArray<TSharedPtr<FRigTreeElement>>& OutChildren)
+void SRigHierarchyTreeView::HandleGetChildrenForTree(TSharedPtr<FRigHierarchyTreeElement> InItem,
+	TArray<TSharedPtr<FRigHierarchyTreeElement>>& OutChildren)
 {
 	OutChildren = InItem.Get()->Children;
 }
@@ -811,17 +811,17 @@ void SRigHierarchyTreeView::OnElementKeyTagDragDetected(const FRigElementKey& In
 TArray<FRigHierarchyKey> SRigHierarchyTreeView::GetSelectedKeys() const
 {
 	TArray<FRigHierarchyKey> Keys;
-	TArray<TSharedPtr<FRigTreeElement>> SelectedElements = GetSelectedItems();
-	for(const TSharedPtr<FRigTreeElement>& SelectedElement : SelectedElements)
+	TArray<TSharedPtr<FRigHierarchyTreeElement>> SelectedElements = GetSelectedItems();
+	for(const TSharedPtr<FRigHierarchyTreeElement>& SelectedElement : SelectedElements)
 	{
 		Keys.Add(SelectedElement->Key);
 	}
 	return Keys;
 }
 
-const TSharedPtr<FRigTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
+const TSharedPtr<FRigHierarchyTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
 {
-	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FRigTreeElement>>::HasValidItemsSource())
+	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FRigHierarchyTreeElement>>::HasValidItemsSource())
 	{
 		FArrangedChildren ArrangedChildren(EVisibility::Visible);
 		const int32 Index = FindChildUnderPosition(ArrangedChildren, InScreenSpacePosition);
@@ -831,7 +831,7 @@ const TSharedPtr<FRigTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVe
 			if (ItemWidget->WeakRigTreeElement.IsValid())
 			{
 				const FRigHierarchyKey Key = ItemWidget->WeakRigTreeElement.Pin()->Key;
-				const TSharedPtr<FRigTreeElement>* ResultPtr = SListView<TSharedPtr<FRigTreeElement>>::GetItems().FindByPredicate([Key](const TSharedPtr<FRigTreeElement>& Item) -> bool
+				const TSharedPtr<FRigHierarchyTreeElement>* ResultPtr = SListView<TSharedPtr<FRigHierarchyTreeElement>>::GetItems().FindByPredicate([Key](const TSharedPtr<FRigHierarchyTreeElement>& Item) -> bool
 					{
 						return Item->Key == Key;
 					});
@@ -846,7 +846,7 @@ const TSharedPtr<FRigTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVe
 	return nullptr;
 }
 
-void SRigHierarchyTreeView::AddConnectorResolveWarningTag(TSharedPtr<FRigTreeElement> InTreeElement,
+void SRigHierarchyTreeView::AddConnectorResolveWarningTag(TSharedPtr<FRigHierarchyTreeElement> InTreeElement,
 	const FRigBaseElement* InRigElement, const URigHierarchy* InHierarchy)
 {
 	check(InTreeElement.IsValid());
@@ -890,7 +890,7 @@ void SRigHierarchyTreeView::AddConnectorResolveWarningTag(TSharedPtr<FRigTreeEle
 	}
 }
 
-FText SRigHierarchyTreeView::GetConnectorWarningMessage(TSharedPtr<FRigTreeElement> InTreeElement,
+FText SRigHierarchyTreeView::GetConnectorWarningMessage(TSharedPtr<FRigHierarchyTreeElement> InTreeElement,
 	TWeakObjectPtr<UControlRig> InControlRigPtr, const FRigElementKey InConnectorKey) const
 {
 	if(UControlRig* ControlRig = InControlRigPtr.Get())

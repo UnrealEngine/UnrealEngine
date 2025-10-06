@@ -89,7 +89,7 @@ void UControlRigBlueprintEditorLibrary::SetupAllEditorMenus()
 {
 	SRigHierarchy::CreateContextMenu();
 	SRigHierarchy::CreateDragDropMenu();
-	SModularRigModel::CreateContextMenu();
+	SModularRigHierarchy::CreateContextMenu();
 }
 
 TArray<FRigModuleDescription> UControlRigBlueprintEditorLibrary::GetAvailableRigModules()

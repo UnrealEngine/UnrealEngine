@@ -5,9 +5,9 @@
 #include "Rigs/RigHierarchyDefines.h"
 #include "Settings/ControlRigSettings.h"
 
-struct FRigTreeDisplaySettings
+struct FRigHierarchyTreeDisplaySettings
 {
-	FRigTreeDisplaySettings()
+	FRigHierarchyTreeDisplaySettings()
 	{
 		FilterText = FText();
 

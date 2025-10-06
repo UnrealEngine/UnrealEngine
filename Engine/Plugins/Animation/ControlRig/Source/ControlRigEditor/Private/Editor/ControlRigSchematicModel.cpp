@@ -1203,9 +1203,9 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 {
 	TArray<FRigElementKey> DraggedKeys;
 
-	if(InDragDropOperation.IsOfType<FRigElementHierarchyDragDropOp>())
+	if(InDragDropOperation.IsOfType<FRigHierarchyElementDragDropOp>())
 	{
-		const FRigElementHierarchyDragDropOp* RigDragDropOp = StaticCast<const FRigElementHierarchyDragDropOp*>(&InDragDropOperation);
+		const FRigHierarchyElementDragDropOp* RigDragDropOp = StaticCast<const FRigHierarchyElementDragDropOp*>(&InDragDropOperation);
 		const TArray<FRigHierarchyKey>& HierarchyKeys = RigDragDropOp->GetElements();
 		TArray<FRigElementKey> Elements;
 		Elements.Reserve(HierarchyKeys.Num());
@@ -1227,9 +1227,9 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 		return {DraggedKey};
 	}
 	
-	if(InDragDropOperation.IsOfType<FModularRigModuleDragDropOp>())
+	if(InDragDropOperation.IsOfType<FModularRigHierarchyElementDragDropOp>())
 	{
-		const FModularRigModuleDragDropOp* ModuleDropOp = StaticCast<const FModularRigModuleDragDropOp*>(&InDragDropOperation);
+		const FModularRigHierarchyElementDragDropOp* ModuleDropOp = StaticCast<const FModularRigHierarchyElementDragDropOp*>(&InDragDropOperation);
 		const TArray<FName> ModuleNames = ModuleDropOp->GetModules();
 
 		URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
@@ -1523,7 +1523,7 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOp = InDragDropEvent.GetOperationAs<FAssetDragDropOp>();
 	TSharedPtr<FSchematicGraphNodeDragDropOp> SchematicDragDropOp = InDragDropEvent.GetOperationAs<FSchematicGraphNodeDragDropOp>();
-	TSharedPtr<FModularRigModuleDragDropOp> ModuleDragDropOperation = InDragDropEvent.GetOperationAs<FModularRigModuleDragDropOp>();
+	TSharedPtr<FModularRigHierarchyElementDragDropOp> ModuleDragDropOperation = InDragDropEvent.GetOperationAs<FModularRigHierarchyElementDragDropOp>();
 	if (AssetDragDropOp.IsValid())
 	{
 		for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())

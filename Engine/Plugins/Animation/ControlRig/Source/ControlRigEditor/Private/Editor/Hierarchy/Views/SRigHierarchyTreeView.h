@@ -9,11 +9,11 @@
 
 class SRigHierarchyTreeView;
 class SRigHierarchyItem;
-class FRigTreeElement;
+class FRigHierarchyTreeElement;
 
 #define UE_API CONTROLRIGEDITOR_API
 
-class SRigHierarchyTreeView : public STreeView<TSharedPtr<FRigTreeElement>>
+class SRigHierarchyTreeView : public STreeView<TSharedPtr<FRigHierarchyTreeElement>>
 {
 public:
 
@@ -21,7 +21,7 @@ public:
 		: _AutoScrollEnabled(false)
 		, _PopulateOnConstruct(false)
 	{}
-		SLATE_ARGUMENT(FRigTreeDelegates, RigTreeDelegates)
+		SLATE_ARGUMENT(FRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(bool, AutoScrollEnabled)
 		SLATE_ARGUMENT(bool, PopulateOnConstruct)
 	SLATE_END_ARGS()
@@ -34,7 +34,7 @@ public:
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{
-		FReply Reply = STreeView<TSharedPtr<FRigTreeElement>>::OnFocusReceived(MyGeometry, InFocusEvent);
+		FReply Reply = STreeView<TSharedPtr<FRigHierarchyTreeElement>>::OnFocusReceived(MyGeometry, InFocusEvent);
 
 		LastClickCycles = FPlatformTime::Cycles();
 
@@ -55,7 +55,7 @@ public:
 	}
 
 	/** Restore the expansion infos map from the saved snapshot after tree reconstruction */
-	void RestoreSparseItemInfos(TSharedPtr<FRigTreeElement> ItemPtr)
+	void RestoreSparseItemInfos(TSharedPtr<FRigHierarchyTreeElement> ItemPtr)
 	{
 		for (const auto& Pair : OldSparseItemInfos)
 		{
@@ -68,8 +68,8 @@ public:
 		}
 	}
 
-	TSharedPtr<FRigTreeElement> FindElement(const FRigHierarchyKey& InElementKey) const;
-	static TSharedPtr<FRigTreeElement> FindElement(const FRigHierarchyKey& InElementKey, TSharedPtr<FRigTreeElement> CurrentItem);
+	TSharedPtr<FRigHierarchyTreeElement> FindElement(const FRigHierarchyKey& InElementKey) const;
+	static TSharedPtr<FRigHierarchyTreeElement> FindElement(const FRigHierarchyKey& InElementKey, TSharedPtr<FRigHierarchyTreeElement> CurrentItem);
 	bool AddElement(FRigHierarchyKey InKey, FRigHierarchyKey InParentKey = FRigHierarchyKey());
 	bool AddElement(const FRigBaseElement* InElement);
 	bool AddComponent(const FRigBaseComponent* InComponent);
@@ -77,36 +77,36 @@ public:
 	bool ReparentElement(FRigHierarchyKey InKey, FRigHierarchyKey InParentKey);
 	bool RemoveElement(FRigHierarchyKey InKey);
 	void RefreshTreeView(bool bRebuildContent = true);
-	void SetExpansionRecursive(TSharedPtr<FRigTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
-	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
-	void HandleGetChildrenForTree(TSharedPtr<FRigTreeElement> InItem, TArray<TSharedPtr<FRigTreeElement>>& OutChildren);
+	void SetExpansionRecursive(TSharedPtr<FRigHierarchyTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
+	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigHierarchyTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
+	void HandleGetChildrenForTree(TSharedPtr<FRigHierarchyTreeElement> InItem, TArray<TSharedPtr<FRigHierarchyTreeElement>>& OutChildren);
 	void OnElementKeyTagDragDetected(const FRigElementKey& InDraggedTag);
 
 	TArray<FRigHierarchyKey> GetSelectedKeys() const;
-	const TArray<TSharedPtr<FRigTreeElement>>& GetRootElements() const { return RootElements; }
-	FRigTreeDelegates& GetRigTreeDelegates() { return Delegates; }
+	const TArray<TSharedPtr<FRigHierarchyTreeElement>>& GetRootElements() const { return RootElements; }
+	FRigHierarchyTreeDelegates& GetRigTreeDelegates() { return Delegates; }
 
 	/** Given a position, return the item under that position. If nothing is there, return null. */
-	const TSharedPtr<FRigTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
+	const TSharedPtr<FRigHierarchyTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
 
 private:
 
-	void AddConnectorResolveWarningTag(TSharedPtr<FRigTreeElement> InTreeElement, const FRigBaseElement* InRigElement, const URigHierarchy* InHierarchy);
-	FText GetConnectorWarningMessage(TSharedPtr<FRigTreeElement> InTreeElement, TWeakObjectPtr<UControlRig> InControlRigPtr, const FRigElementKey InConnectorKey) const;
+	void AddConnectorResolveWarningTag(TSharedPtr<FRigHierarchyTreeElement> InTreeElement, const FRigBaseElement* InRigElement, const URigHierarchy* InHierarchy);
+	FText GetConnectorWarningMessage(TSharedPtr<FRigHierarchyTreeElement> InTreeElement, TWeakObjectPtr<UControlRig> InControlRigPtr, const FRigElementKey InConnectorKey) const;
 
 	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
 	TSparseItemMap OldSparseItemInfos;
 
 	/** Backing array for tree view */
-	TArray<TSharedPtr<FRigTreeElement>> RootElements;
+	TArray<TSharedPtr<FRigHierarchyTreeElement>> RootElements;
 	
 	/** A map for looking up items based on their key */
-	TMap<FRigHierarchyKey, TSharedPtr<FRigTreeElement>> ElementMap;
+	TMap<FRigHierarchyKey, TSharedPtr<FRigHierarchyTreeElement>> ElementMap;
 
 	/** A map for looking up a parent based on their key */
 	TMap<FRigHierarchyKey, FRigHierarchyKey> ParentMap;
 
-	FRigTreeDelegates Delegates;
+	FRigHierarchyTreeDelegates Delegates;
 
 	bool bAutoScrollEnabled;
 	FVector2D LastMousePosition;

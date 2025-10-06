@@ -52,13 +52,13 @@ void SModularRigTreeView::Construct(const FArguments& InArgs)
 	ShowOptionalConnectors = InArgs._ShowOptionalConnectors;
 	ShowUnresolvedConnectors = InArgs._ShowUnresolvedConnectors;
 
-	STreeView<TSharedPtr<FModularRigTreeElement>>::FArguments SuperArgs;
+	STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>::FArguments SuperArgs;
 	SuperArgs.HeaderRow(InArgs._HeaderRow);
 	SuperArgs.TreeItemsSource(&RootElements);
 	SuperArgs.SelectionMode(ESelectionMode::Multi);
 	SuperArgs.OnGenerateRow(this, &SModularRigTreeView::MakeTableRowWidget, false);
 	SuperArgs.OnGetChildren(this, &SModularRigTreeView::HandleGetChildrenForTree);
-	SuperArgs.OnSelectionChanged(FOnModularRigTreeSelectionChanged::CreateRaw(&Delegates, &FModularRigTreeDelegates::HandleSelectionChanged));
+	SuperArgs.OnSelectionChanged(FOnModularRigTreeSelectionChanged::CreateRaw(&Delegates, &FModularRigHierarchyTreeDelegates::HandleSelectionChanged));
 	SuperArgs.OnContextMenuOpening(Delegates.OnContextMenuOpening);
 	SuperArgs.HighlightParentNodesForSelection(true);
 	SuperArgs.AllowInvisibleItemSelection(true);  //without this we deselect everything when we filter or we collapse
@@ -74,7 +74,7 @@ void SModularRigTreeView::Construct(const FArguments& InArgs)
 		return FMath::Max<int32>(1, UControlRigEditorSettings::Get()->MaxStackSize);
 	});
 
-	STreeView<TSharedPtr<FModularRigTreeElement>>::Construct(SuperArgs);
+	STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>::Construct(SuperArgs);
 
 	LastMousePosition = FVector2D::ZeroVector;
 	TimeAtMousePosition = 0.0;
@@ -82,7 +82,7 @@ void SModularRigTreeView::Construct(const FArguments& InArgs)
 
 void SModularRigTreeView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	STreeView<TSharedPtr<FModularRigTreeElement, ESPMode::ThreadSafe>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	STreeView<TSharedPtr<FModularRigHierarchyTreeElement, ESPMode::ThreadSafe>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	const FGeometry PaintGeometry = GetPaintSpaceGeometry();
 	const FVector2D MousePosition = FSlateApplication::Get().GetCursorPos();
@@ -121,7 +121,7 @@ void SModularRigTreeView::Tick(const FGeometry& AllottedGeometry, const double I
 			}
 			else
 			{
-				const TSharedPtr<FModularRigTreeElement>* Item = FindItemAtPosition(MousePosition);
+				const TSharedPtr<FModularRigHierarchyTreeElement>* Item = FindItemAtPosition(MousePosition);
 				if(Item && Item->IsValid())
 				{
 					if(!IsItemExpanded(*Item))
@@ -136,7 +136,7 @@ void SModularRigTreeView::Tick(const FGeometry& AllottedGeometry, const double I
 	if (bRequestRenameSelected)
 	{
 		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
-			TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+			TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 			if (SelectedItems.Num() == 1)
 			{
 				SelectedItems[0]->RequestRename();
@@ -147,20 +147,20 @@ void SModularRigTreeView::Tick(const FGeometry& AllottedGeometry, const double I
 	}
 }
 
-TSharedPtr<FModularRigTreeElement> SModularRigTreeView::FindElement(const FString& InElementKey)
+TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(const FString& InElementKey)
 {
-	for (TSharedPtr<FModularRigTreeElement> Root : RootElements)
+	for (TSharedPtr<FModularRigHierarchyTreeElement> Root : RootElements)
 	{
-		if (TSharedPtr<FModularRigTreeElement> Found = FindElement(InElementKey, Root))
+		if (TSharedPtr<FModularRigHierarchyTreeElement> Found = FindElement(InElementKey, Root))
 		{
 			return Found;
 		}
 	}
 
-	return TSharedPtr<FModularRigTreeElement>();
+	return TSharedPtr<FModularRigHierarchyTreeElement>();
 }
 
-TSharedPtr<FModularRigTreeElement> SModularRigTreeView::FindElement(const FString& InElementKey, TSharedPtr<FModularRigTreeElement> CurrentItem)
+TSharedPtr<FModularRigHierarchyTreeElement> SModularRigTreeView::FindElement(const FString& InElementKey, TSharedPtr<FModularRigHierarchyTreeElement> CurrentItem)
 {
 	if (CurrentItem->Key == InElementKey)
 	{
@@ -169,14 +169,14 @@ TSharedPtr<FModularRigTreeElement> SModularRigTreeView::FindElement(const FStrin
 
 	for (int32 ChildIndex = 0; ChildIndex < CurrentItem->Children.Num(); ++ChildIndex)
 	{
-		TSharedPtr<FModularRigTreeElement> Found = FindElement(InElementKey, CurrentItem->Children[ChildIndex]);
+		TSharedPtr<FModularRigHierarchyTreeElement> Found = FindElement(InElementKey, CurrentItem->Children[ChildIndex]);
 		if (Found.IsValid())
 		{
 			return Found;
 		}
 	}
 
-	return TSharedPtr<FModularRigTreeElement>();
+	return TSharedPtr<FModularRigHierarchyTreeElement>();
 }
 
 bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bApplyFilterText)
@@ -279,14 +279,14 @@ bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bA
 			return false;
 		}
 		
-		TSharedPtr<FModularRigTreeElement> NewItem = MakeShared<FModularRigTreeElement>(InKey, SharedThis(this), true);
+		TSharedPtr<FModularRigHierarchyTreeElement> NewItem = MakeShared<FModularRigHierarchyTreeElement>(InKey, SharedThis(this), true);
 
 		ElementMap.Add(InKey, NewItem);
 		if (!InParentKey.IsEmpty())
 		{
 			ParentMap.Add(InKey, InParentKey);
 
-			TSharedPtr<FModularRigTreeElement>* FoundItem = ElementMap.Find(InParentKey);
+			TSharedPtr<FModularRigHierarchyTreeElement>* FoundItem = ElementMap.Find(InParentKey);
 			check(FoundItem);
 			FoundItem->Get()->Children.Add(NewItem);
 		}
@@ -299,7 +299,7 @@ bool SModularRigTreeView::AddElement(FString InKey, FString InParentKey, bool bA
 
 		for (const FString& Key : FilteredConnectors)
 		{
-			TSharedPtr<FModularRigTreeElement> ConnectorItem = MakeShared<FModularRigTreeElement>(Key, SharedThis(this), false);
+			TSharedPtr<FModularRigHierarchyTreeElement> ConnectorItem = MakeShared<FModularRigHierarchyTreeElement>(Key, SharedThis(this), false);
 			NewItem.Get()->Children.Add(ConnectorItem);
 			ElementMap.Add(Key, ConnectorItem);
 			ParentMap.Add(Key, InKey);
@@ -360,7 +360,7 @@ bool SModularRigTreeView::ReparentElement(const FString InKey, const FString InP
 		return false;
 	}
 
-	TSharedPtr<FModularRigTreeElement>* FoundItem = ElementMap.Find(InKey);
+	TSharedPtr<FModularRigHierarchyTreeElement>* FoundItem = ElementMap.Find(InKey);
 	if (FoundItem == nullptr)
 	{
 		return false;
@@ -373,7 +373,7 @@ bool SModularRigTreeView::ReparentElement(const FString InKey, const FString InP
 			return false;
 		}
 
-		if (TSharedPtr<FModularRigTreeElement>* ExistingParent = ElementMap.Find(*ExistingParentKey))
+		if (TSharedPtr<FModularRigHierarchyTreeElement>* ExistingParent = ElementMap.Find(*ExistingParentKey))
 		{
 			(*ExistingParent)->Children.Remove(*FoundItem);
 		}
@@ -394,7 +394,7 @@ bool SModularRigTreeView::ReparentElement(const FString InKey, const FString InP
 	{
 		ParentMap.Add(InKey, InParentKey);
 
-		TSharedPtr<FModularRigTreeElement>* FoundParent = ElementMap.Find(InParentKey);
+		TSharedPtr<FModularRigHierarchyTreeElement>* FoundParent = ElementMap.Find(InParentKey);
 		if(FoundParent)
 		{
 			FoundParent->Get()->Children.Add(*FoundItem);
@@ -415,7 +415,7 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 
 	if(bRebuildContent)
 	{
-		for (TPair<FString, TSharedPtr<FModularRigTreeElement>> Pair : ElementMap)
+		for (TPair<FString, TSharedPtr<FModularRigHierarchyTreeElement>> Pair : ElementMap)
 		{
 			ExpansionState.FindOrAdd(Pair.Key) = IsItemExpanded(Pair.Value);
 		}
@@ -444,7 +444,7 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 			// expand all elements upon the initial construction of the tree
 			if (ExpansionState.Num() < ElementMap.Num())
 			{
-				for (const TPair<FString, TSharedPtr<FModularRigTreeElement>>& Element : ElementMap)
+				for (const TPair<FString, TSharedPtr<FModularRigHierarchyTreeElement>>& Element : ElementMap)
 				{
 					if (!ExpansionState.Contains(Element.Key))
 					{
@@ -470,7 +470,7 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 		{
 			// elements may be added at the end of the list after a spacer element
 			// we need to remove the spacer element and re-add it at the end
-			RootElements.RemoveAll([](TSharedPtr<FModularRigTreeElement> InElement)
+			RootElements.RemoveAll([](TSharedPtr<FModularRigHierarchyTreeElement> InElement)
 			{
 				return InElement.Get()->Key == FString();
 			});
@@ -485,10 +485,10 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 
 		if(!Selection.IsEmpty())
 		{
-			TArray<TSharedPtr<FModularRigTreeElement>> SelectedElements;
+			TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedElements;
 			for(const FName& SelectedModuleName : Selection)
 			{
-				if(const TSharedPtr<FModularRigTreeElement> ElementToSelect = FindElement(SelectedModuleName.ToString()))
+				if(const TSharedPtr<FModularRigHierarchyTreeElement> ElementToSelect = FindElement(SelectedModuleName.ToString()))
 				{
 					SelectedElements.Add(ElementToSelect);
 				}
@@ -501,14 +501,14 @@ void SModularRigTreeView::RefreshTreeView(bool bRebuildContent)
 	}
 }
 
-TSharedRef<ITableRow> SModularRigTreeView::MakeTableRowWidget(TSharedPtr<FModularRigTreeElement> InItem,
+TSharedRef<ITableRow> SModularRigTreeView::MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
 	const TSharedRef<STableViewBase>& OwnerTable, bool bPinned)
 {
 	return InItem->MakeTreeRowWidget(OwnerTable, InItem.ToSharedRef(), SharedThis(this), bPinned);
 }
 
-void SModularRigTreeView::HandleGetChildrenForTree(TSharedPtr<FModularRigTreeElement> InItem,
-	TArray<TSharedPtr<FModularRigTreeElement>>& OutChildren)
+void SModularRigTreeView::HandleGetChildrenForTree(TSharedPtr<FModularRigHierarchyTreeElement> InItem,
+	TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& OutChildren)
 {
 	OutChildren = InItem.Get()->Children;
 }
@@ -516,8 +516,8 @@ void SModularRigTreeView::HandleGetChildrenForTree(TSharedPtr<FModularRigTreeEle
 TArray<FName> SModularRigTreeView::GetSelectedModuleNames() const
 {
 	TArray<FName> ModuleNames;
-	TArray<TSharedPtr<FModularRigTreeElement>> SelectedElements = GetSelectedItems();
-	for(const TSharedPtr<FModularRigTreeElement>& SelectedElement : SelectedElements)
+	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedElements = GetSelectedItems();
+	for(const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedElement : SelectedElements)
 	{
 		if (SelectedElement.IsValid())
 		{
@@ -527,25 +527,25 @@ TArray<FName> SModularRigTreeView::GetSelectedModuleNames() const
 	return ModuleNames;
 }
 
-void SModularRigTreeView::SetSelection(const TArray<TSharedPtr<FModularRigTreeElement>>& InSelection) 
+void SModularRigTreeView::SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection) 
 {
 	ClearSelection();
 	SetItemSelection(InSelection, true, ESelectInfo::Direct);
 }
 
-const TSharedPtr<FModularRigTreeElement>* SModularRigTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
+const TSharedPtr<FModularRigHierarchyTreeElement>* SModularRigTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
 {
-	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FModularRigTreeElement>>::HasValidItemsSource())
+	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FModularRigHierarchyTreeElement>>::HasValidItemsSource())
 	{
 		FArrangedChildren ArrangedChildren(EVisibility::Visible);
 		const int32 Index = FindChildUnderPosition(ArrangedChildren, InScreenSpacePosition);
 		if (ArrangedChildren.IsValidIndex(Index))
 		{
-			TSharedRef<SModularRigModelItem> ItemWidget = StaticCastSharedRef<SModularRigModelItem>(ArrangedChildren[Index].Widget);
+			TSharedRef<SModularRigHierarchyTreeItem> ItemWidget = StaticCastSharedRef<SModularRigHierarchyTreeItem>(ArrangedChildren[Index].Widget);
 			if (ItemWidget->WeakRigTreeElement.IsValid())
 			{
 				const FString Key = ItemWidget->WeakRigTreeElement.Pin()->Key;
-				const TSharedPtr<FModularRigTreeElement>* ResultPtr = SListView<TSharedPtr<FModularRigTreeElement>>::GetItems().FindByPredicate([Key](const TSharedPtr<FModularRigTreeElement>& Item) -> bool
+				const TSharedPtr<FModularRigHierarchyTreeElement>* ResultPtr = SListView<TSharedPtr<FModularRigHierarchyTreeElement>>::GetItems().FindByPredicate([Key](const TSharedPtr<FModularRigHierarchyTreeElement>& Item) -> bool
 					{
 						return Item->Key == Key;
 					});
@@ -560,7 +560,7 @@ const TSharedPtr<FModularRigTreeElement>* SModularRigTreeView::FindItemAtPositio
 	return nullptr;
 }
 
-TPair<const FSlateBrush*, FSlateColor> FModularRigTreeElement::GetBrushAndColor(const UModularRig* InModularRig)
+TPair<const FSlateBrush*, FSlateColor> FModularRigHierarchyTreeElement::GetBrushAndColor(const UModularRig* InModularRig)
 {
 	const FSlateBrush* Brush = nullptr;
 	FLinearColor Color = FSlateColor(EStyleColor::Foreground).GetColor(FWidgetStyle());

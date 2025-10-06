@@ -9,17 +9,17 @@
 #include "ScopedTransaction.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
-#define LOCTEXT_NAMESPACE "SModularRigModelItem"
+#define LOCTEXT_NAMESPACE "SModularRigHierarchyTreeItem"
 
-void SModularRigModelItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FModularRigTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned)
+void SModularRigHierarchyTreeItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned)
 {
 	WeakRigTreeElement = InRigTreeElement;
 	Delegates = InTreeView->GetRigTreeDelegates();
 
 	if (InRigTreeElement->Key.IsEmpty())
 	{
-		SMultiColumnTableRow<TSharedPtr<FModularRigTreeElement>>::Construct(
-			SMultiColumnTableRow<TSharedPtr<FModularRigTreeElement>>::FArguments()
+		SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::Construct(
+			SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::FArguments()
 			.ShowSelection(false)
 			.OnCanAcceptDrop(Delegates.OnCanAcceptDrop)
 			.OnAcceptDrop(Delegates.OnAcceptDrop)
@@ -31,22 +31,22 @@ void SModularRigModelItem::Construct(const FArguments& InArgs, const TSharedRef<
 	const FRigHierarchyModulePath ConnectorModulePath(ModuleName, InRigTreeElement->ConnectorName);
 	ConnectorKey = FRigElementKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 
-	SMultiColumnTableRow<TSharedPtr<FModularRigTreeElement>>::Construct(
-		SMultiColumnTableRow<TSharedPtr<FModularRigTreeElement>>::FArguments()
+	SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::Construct(
+		SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::FArguments()
 		.OnDragDetected(Delegates.OnDragDetected)
 		.OnCanAcceptDrop(Delegates.OnCanAcceptDrop)
 		.OnAcceptDrop(Delegates.OnAcceptDrop)
 		.ShowWires(true), OwnerTable);
 }
 
-bool SModularRigModelItem::OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, const FRigElementKey InConnectorKey)
+bool SModularRigHierarchyTreeItem::OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, const FRigElementKey InConnectorKey)
 {
 	FScopedTransaction Transaction(LOCTEXT("ModuleHierarchyResolveConnector", "Resolve Connector"));
 	Delegates.HandleResolveConnector(InConnectorKey, InTargets);
 	return false;
 }
 
-void SModularRigModelItem::OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const
+void SModularRigHierarchyTreeItem::OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const
 {
 	// for now only allow enter
 	// because it is important to keep the unique names per pose
@@ -59,14 +59,14 @@ void SModularRigModelItem::OnNameCommitted(const FText& InText, ETextCommit::Typ
 	}
 }
 
-bool SModularRigModelItem::OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage)
+bool SModularRigHierarchyTreeItem::OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage)
 {
 	const FName NewName = *InText.ToString();
 	const FName OldModuleName = WeakRigTreeElement.Pin()->ModuleName;
 	return Delegates.HandleVerifyElementNameChanged(OldModuleName, NewName, OutErrorMessage);
 }
 
-TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& ColumnName)
+TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const FName& ColumnName)
 {
 	if(ColumnName == SModularRigTreeView::Column_Module)
 	{
@@ -122,11 +122,11 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 		.Padding(0, TopPadding, 0, 0)
 		[
 			SAssignNew(InlineWidget, SInlineEditableTextBlock)
-			.Text(this, &SModularRigModelItem::GetName, true)
+			.Text(this, &SModularRigHierarchyTreeItem::GetName, true)
 			.MaximumLength(NAME_SIZE-1)
-			.OnVerifyTextChanged(this, &SModularRigModelItem::OnVerifyNameChanged)
-			.OnTextCommitted(this, &SModularRigModelItem::OnNameCommitted)
-			.ToolTipText(this, &SModularRigModelItem::GetItemTooltip)
+			.OnVerifyTextChanged(this, &SModularRigHierarchyTreeItem::OnVerifyNameChanged)
+			.OnTextCommitted(this, &SModularRigHierarchyTreeItem::OnNameCommitted)
+			.ToolTipText(this, &SModularRigHierarchyTreeItem::GetItemTooltip)
 			.MultiLine(false)
 			//.Font(IDetailLayoutBuilder::GetDetailFont())
 			.ColorAndOpacity_Lambda([this]()
@@ -231,7 +231,7 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 
 		TSharedPtr<SVerticalBox> ComboButtonBox;
 		
-		FRigTreeDelegates RigTreeDelegates;
+		FRigHierarchyTreeDelegates RigTreeDelegates;
 		RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateLambda([this]()
 		{
 			return Delegates.GetModularRig()->GetHierarchy();
@@ -242,7 +242,7 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 			.ConnectorKey(ConnectorKey)
 			.IsArray(bIsArrayConnector)
 			.Targets(GetTargetKeys())
-			.OnSetTargetArray(FRigConnectorTargetWidget_SetTargetArray::CreateSP(this, &SModularRigModelItem::OnConnectorTargetChanged, ConnectorKey))
+			.OnSetTargetArray(FRigConnectorTargetWidget_SetTargetArray::CreateSP(this, &SModularRigHierarchyTreeItem::OnConnectorTargetChanged, ConnectorKey))
 			.RigTreeDelegates(RigTreeDelegates);
 	}
 	if(ColumnName == SModularRigTreeView::Column_Buttons)
@@ -367,7 +367,7 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 	return SNullWidget::NullWidget;
 }
 
-FText SModularRigModelItem::GetName(bool bUseShortName) const
+FText SModularRigHierarchyTreeItem::GetName(bool bUseShortName) const
 {
 	if(bUseShortName)
 	{
@@ -376,7 +376,7 @@ FText SModularRigModelItem::GetName(bool bUseShortName) const
 	return (FText::FromName(WeakRigTreeElement.Pin()->ModuleName));
 }
 
-FText SModularRigModelItem::GetItemTooltip() const
+FText SModularRigHierarchyTreeItem::GetItemTooltip() const
 {
 	const FText FullName = GetName(false);
 	const FText ShortName = GetName(true);
@@ -387,7 +387,7 @@ FText SModularRigModelItem::GetItemTooltip() const
 	return FullName;
 }
 
-TArray<FRigElementKey> SModularRigModelItem::GetTargetKeys() const
+TArray<FRigElementKey> SModularRigHierarchyTreeItem::GetTargetKeys() const
 {
 	TArray<FRigElementKey> Result;
 	if (const UModularRig* ModularRig = Delegates.GetModularRig())

@@ -748,13 +748,13 @@ TSharedRef<SWidget> SRigSpacePickerWidget::OnGetAddButtonContent()
 	HierarchyDisplaySettings.bShowSockets = false;
 	HierarchyDisplaySettings.bShowComponents = false;
 	
-	FRigTreeDelegates TreeDelegates;
+	FRigHierarchyTreeDelegates TreeDelegates;
 	TreeDelegates.OnGetDisplaySettings = FOnGetRigTreeDisplaySettings::CreateSP(this, &SRigSpacePickerWidget::GetHierarchyDisplaySettings); 
 	TreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateSP(this, &SRigSpacePickerWidget::GetHierarchyConst);
 	TreeDelegates.OnMouseButtonClick = FOnRigTreeMouseButtonClick::CreateSP(this, &SRigSpacePickerWidget::HandleClickTreeItemInAddMenu);
 	TreeDelegates.OnCompareKeys = FOnRigTreeCompareKeys::CreateStatic(&UE::ControlRigEditor::RigSpacePickerDetail::CompareKeys);
 
-	const TSharedRef<SSearchableRigHierarchyTreeView> SearchableTreeView = SNew(SSearchableRigHierarchyTreeView).RigTreeDelegates(TreeDelegates);
+	const TSharedRef<SRigHierarchySearchableTreeView> SearchableTreeView = SNew(SRigHierarchySearchableTreeView).RigTreeDelegates(TreeDelegates);
 	SearchableTreeView->GetTreeView()->RefreshTreeView(true);
 	AddComboButton->SetMenuContentWidgetToFocus(SearchableTreeView->GetSearchBox());
 	
@@ -776,7 +776,7 @@ void SRigSpacePickerWidget::OnMenuOpenChanged(bool bIsOpen)
 	}
 }
 
-void SRigSpacePickerWidget::HandleClickTreeItemInAddMenu(TSharedPtr<FRigTreeElement> InItem)
+void SRigSpacePickerWidget::HandleClickTreeItemInAddMenu(TSharedPtr<FRigHierarchyTreeElement> InItem)
 {
 	if (InItem.IsValid())
 	{

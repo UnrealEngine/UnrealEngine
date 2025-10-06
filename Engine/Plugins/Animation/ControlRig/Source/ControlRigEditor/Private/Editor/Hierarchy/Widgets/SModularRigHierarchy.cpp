@@ -65,32 +65,32 @@
 #include "Editor/SRigVMDetailsInspector.h"
 #endif
 
-#define LOCTEXT_NAMESPACE "SModularRigModel"
+#define LOCTEXT_NAMESPACE "SModularRigHierarchy"
 
 ///////////////////////////////////////////////////////////
 
-const FName SModularRigModel::ContextMenuName = TEXT("ControlRigEditor.ModularRigModel.ContextMenu");
+const FName SModularRigHierarchy::ContextMenuName = TEXT("ControlRigEditor.ModularRigModel.ContextMenu");
 
-SModularRigModel::~SModularRigModel()
+SModularRigHierarchy::~SModularRigHierarchy()
 {
 	IControlRigBaseEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
 	OnEditorClose(Editor, ControlRigBlueprint.GetObject());
 }
 
-void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
+void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
 {
 	ControlRigEditor = InControlRigEditor;
 
 	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
 
-	ControlRigBlueprint->GetRigVMAssetInterface()->OnRefreshEditor().AddRaw(this, &SModularRigModel::HandleRefreshEditorFromBlueprint);
-	ControlRigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddRaw(this, &SModularRigModel::HandleSetObjectBeingDebugged);
-	ControlRigBlueprint->OnModularRigPreCompiled().AddRaw(this, &SModularRigModel::HandlePreCompileModularRigs);
-	ControlRigBlueprint->OnModularRigCompiled().AddRaw(this, &SModularRigModel::HandlePostCompileModularRigs);
+	ControlRigBlueprint->GetRigVMAssetInterface()->OnRefreshEditor().AddRaw(this, &SModularRigHierarchy::HandleRefreshEditorFromBlueprint);
+	ControlRigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddRaw(this, &SModularRigHierarchy::HandleSetObjectBeingDebugged);
+	ControlRigBlueprint->OnModularRigPreCompiled().AddRaw(this, &SModularRigHierarchy::HandlePreCompileModularRigs);
+	ControlRigBlueprint->OnModularRigCompiled().AddRaw(this, &SModularRigHierarchy::HandlePostCompileModularRigs);
 
 	if(UModularRigController* ModularRigController = ControlRigBlueprint->GetModularRigController())
 	{
-		ModularRigController->OnModified().AddSP(this, &SModularRigModel::OnModularRigModified);
+		ModularRigController->OnModified().AddSP(this, &SModularRigHierarchy::OnModularRigModified);
 	}
 
 	// for deleting, renaming, dragging
@@ -111,21 +111,21 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 	bKeepCurrentEditedConnectors = false;
 
 	// setup all delegates for the modular rig model widget
-	FModularRigTreeDelegates Delegates;
-	Delegates.OnGetModularRig = FOnGetModularRigTreeRig::CreateSP(this, &SModularRigModel::GetModularRigForTreeView);
-	Delegates.OnContextMenuOpening = FOnContextMenuOpening::CreateSP(this, &SModularRigModel::CreateContextMenuWidget);
-	Delegates.OnDragDetected = FOnDragDetected::CreateSP(this, &SModularRigModel::OnDragDetected);
-	Delegates.OnCanAcceptDrop = FOnModularRigTreeCanAcceptDrop::CreateSP(this, &SModularRigModel::OnCanAcceptDrop);
-	Delegates.OnAcceptDrop = FOnModularRigTreeAcceptDrop::CreateSP(this, &SModularRigModel::OnAcceptDrop);
-	Delegates.OnMouseButtonClick = FOnModularRigTreeMouseButtonClick::CreateSP(this, &SModularRigModel::OnItemClicked);
-	Delegates.OnMouseButtonDoubleClick = FOnModularRigTreeMouseButtonClick::CreateSP(this, &SModularRigModel::OnItemDoubleClicked);
-	Delegates.OnRequestDetailsInspection = FOnModularRigTreeRequestDetailsInspection::CreateSP(this, &SModularRigModel::OnRequestDetailsInspection);
-	Delegates.OnRenameElement = FOnModularRigTreeRenameElement::CreateSP(this, &SModularRigModel::HandleRenameModule);
-	Delegates.OnVerifyModuleNameChanged = FOnModularRigTreeVerifyElementNameChanged::CreateSP(this, &SModularRigModel::HandleVerifyNameChanged);
-	Delegates.OnResolveConnector = FOnModularRigTreeResolveConnector::CreateSP(this, &SModularRigModel::HandleConnectorResolved);
-	Delegates.OnDisconnectConnector = FOnModularRigTreeDisconnectConnector::CreateSP(this, &SModularRigModel::HandleConnectorDisconnect);
-	Delegates.OnSelectionChanged = FOnModularRigTreeSelectionChanged::CreateSP(this, &SModularRigModel::HandleSelectionChanged);
-	Delegates.OnAlwaysShowConnector = FOnModularRigTreeAlwaysShowConnector::CreateSP(this, &SModularRigModel::ShouldAlwaysShowConnector);
+	FModularRigHierarchyTreeDelegates Delegates;
+	Delegates.OnGetModularRig = FOnGetModularRigTreeRig::CreateSP(this, &SModularRigHierarchy::GetModularRigForTreeView);
+	Delegates.OnContextMenuOpening = FOnContextMenuOpening::CreateSP(this, &SModularRigHierarchy::CreateContextMenuWidget);
+	Delegates.OnDragDetected = FOnDragDetected::CreateSP(this, &SModularRigHierarchy::OnDragDetected);
+	Delegates.OnCanAcceptDrop = FOnModularRigTreeCanAcceptDrop::CreateSP(this, &SModularRigHierarchy::OnCanAcceptDrop);
+	Delegates.OnAcceptDrop = FOnModularRigTreeAcceptDrop::CreateSP(this, &SModularRigHierarchy::OnAcceptDrop);
+	Delegates.OnMouseButtonClick = FOnModularRigTreeMouseButtonClick::CreateSP(this, &SModularRigHierarchy::OnItemClicked);
+	Delegates.OnMouseButtonDoubleClick = FOnModularRigTreeMouseButtonClick::CreateSP(this, &SModularRigHierarchy::OnItemDoubleClicked);
+	Delegates.OnRequestDetailsInspection = FOnModularRigTreeRequestDetailsInspection::CreateSP(this, &SModularRigHierarchy::OnRequestDetailsInspection);
+	Delegates.OnRenameElement = FOnModularRigTreeRenameElement::CreateSP(this, &SModularRigHierarchy::HandleRenameModule);
+	Delegates.OnVerifyModuleNameChanged = FOnModularRigTreeVerifyElementNameChanged::CreateSP(this, &SModularRigHierarchy::HandleVerifyNameChanged);
+	Delegates.OnResolveConnector = FOnModularRigTreeResolveConnector::CreateSP(this, &SModularRigHierarchy::HandleConnectorResolved);
+	Delegates.OnDisconnectConnector = FOnModularRigTreeDisconnectConnector::CreateSP(this, &SModularRigHierarchy::HandleConnectorDisconnect);
+	Delegates.OnSelectionChanged = FOnModularRigTreeSelectionChanged::CreateSP(this, &SModularRigHierarchy::HandleSelectionChanged);
+	Delegates.OnAlwaysShowConnector = FOnModularRigTreeAlwaysShowConnector::CreateSP(this, &SModularRigHierarchy::ShouldAlwaysShowConnector);
 
 	HeaderRowWidget = SNew(SHeaderRow)
 		.Visibility(EVisibility::Visible);
@@ -180,7 +180,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 			   .ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButtonWithIcon"))
 			   .ForegroundColor(FSlateColor::UseStyle())
 			   .ToolTipText(LOCTEXT("OptionsToolTip", "Open the Options Menu ."))
-			   .OnGetMenuContent(this, &SModularRigModel::OnGetOptionsMenu)
+			   .OnGetMenuContent(this, &SModularRigHierarchy::OnGetOptionsMenu)
 			   .ContentPadding(FMargin(1, 0))
 			   .ButtonContent()
 			   [
@@ -195,7 +195,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 			.HAlign(HAlign_Fill)
 			[
 				SAssignNew(FilterBox, SSearchBox)
-				.OnTextChanged(this, &SModularRigModel::OnFilterTextChanged)
+				.OnTextChanged(this, &SModularRigHierarchy::OnFilterTextChanged)
 			]
 		]
 		
@@ -230,9 +230,9 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 		ControlRigEditor.Pin()->GetKeyDownDelegate().BindLambda([&](const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)->FReply {
 			return OnKeyDown(MyGeometry, InKeyEvent);
 		});
-		ControlRigEditor.Pin()->OnGetViewportContextMenu().BindSP(this, &SModularRigModel::GetContextMenu);
-		ControlRigEditor.Pin()->OnViewportContextMenuCommands().BindSP(this, &SModularRigModel::GetContextMenuCommands);
-		ControlRigEditor.Pin()->OnEditorClosed().AddSP(this, &SModularRigModel::OnEditorClose);
+		ControlRigEditor.Pin()->OnGetViewportContextMenu().BindSP(this, &SModularRigHierarchy::GetContextMenu);
+		ControlRigEditor.Pin()->OnViewportContextMenuCommands().BindSP(this, &SModularRigHierarchy::GetContextMenuCommands);
+		ControlRigEditor.Pin()->OnEditorClosed().AddSP(this, &SModularRigHierarchy::OnEditorClose);
 	}
 	
 	CreateContextMenu();
@@ -241,12 +241,12 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRi
 	{
 		if(URigHierarchy* Hierarchy = Rig->GetHierarchy())
 		{
-			Hierarchy->OnModified().AddSP(this, &SModularRigModel::OnHierarchyModified);
+			Hierarchy->OnModified().AddSP(this, &SModularRigHierarchy::OnHierarchyModified);
 		}
 	}
 }
 
-void SModularRigModel::OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint)
+void SModularRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, FControlRigAssetInterfacePtr InBlueprint)
 {
 	if (InEditor)
 	{
@@ -280,45 +280,45 @@ void SModularRigModel::OnEditorClose(IControlRigBaseEditor* InEditor, FControlRi
 	ControlRigBlueprint.Reset();
 }
 
-void SModularRigModel::BindCommands()
+void SModularRigHierarchy::BindCommands()
 {
 	// create new command
 	const FControlRigModularRigCommands& Commands = FControlRigModularRigCommands::Get();
 
 	CommandList->MapAction(Commands.AddModuleItem,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandleNewItem),
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleNewItem),
 		FCanExecuteAction());
 
 	CommandList->MapAction(Commands.RenameModuleItem,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandleRenameModule),
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleRenameModule),
 		FCanExecuteAction());
 
 	CommandList->MapAction(Commands.DeleteModuleItem,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandleDeleteModules),
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleDeleteModules),
 		FCanExecuteAction());
 
 	CommandList->MapAction(Commands.MirrorModuleItem,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandleMirrorModules),
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleMirrorModules),
 		FCanExecuteAction());
 
 	CommandList->MapAction(Commands.ReresolveModuleItem,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandleReresolveModules),
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleReresolveModules),
 		FCanExecuteAction());
 
 	CommandList->MapAction(Commands.SwapModuleClassItem,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandleSwapClassForModules),
-		FCanExecuteAction::CreateSP(this, &SModularRigModel::CanSwapModules));
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleSwapClassForModules),
+		FCanExecuteAction::CreateSP(this, &SModularRigHierarchy::CanSwapModules));
 
 	CommandList->MapAction(Commands.CopyModuleSettings,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandleCopyModuleSettings),
-		FCanExecuteAction::CreateSP(this, &SModularRigModel::CanCopyModuleSettings));
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleCopyModuleSettings),
+		FCanExecuteAction::CreateSP(this, &SModularRigHierarchy::CanCopyModuleSettings));
 
 	CommandList->MapAction(Commands.PasteModuleSettings,
-		FExecuteAction::CreateSP(this, &SModularRigModel::HandlePasteModuleSettings),
-		FCanExecuteAction::CreateSP(this, &SModularRigModel::CanPasteModuleSettings));
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandlePasteModuleSettings),
+		FCanExecuteAction::CreateSP(this, &SModularRigHierarchy::CanPasteModuleSettings));
 }
 
-FReply SModularRigModel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+FReply SModularRigHierarchy::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
 	{
@@ -327,7 +327,7 @@ FReply SModularRigModel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 	return FReply::Unhandled();
 }
 
-FReply SModularRigModel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SModularRigHierarchy::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	const FReply Reply = SCompoundWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
 	if(Reply.IsEventHandled())
@@ -337,9 +337,9 @@ FReply SModularRigModel::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 
 	if(MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
-		if(const TSharedPtr<FModularRigTreeElement>* ItemPtr = TreeView->FindItemAtPosition(MouseEvent.GetScreenSpacePosition()))
+		if(const TSharedPtr<FModularRigHierarchyTreeElement>* ItemPtr = TreeView->FindItemAtPosition(MouseEvent.GetScreenSpacePosition()))
 		{
-			if(const TSharedPtr<FModularRigTreeElement>& Item = *ItemPtr)
+			if(const TSharedPtr<FModularRigHierarchyTreeElement>& Item = *ItemPtr)
 			{
 				if (ControlRigBlueprint.IsValid())
 				{
@@ -369,7 +369,7 @@ FReply SModularRigModel::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 	return FReply::Unhandled();
 }
 
-void SModularRigModel::RefreshTreeView(bool bRebuildContent)
+void SModularRigHierarchy::RefreshTreeView(bool bRebuildContent)
 {
 	bool bDummySuspensionFlag = false;
 	bool* SuspensionFlagPtr = &bDummySuspensionFlag;
@@ -382,19 +382,19 @@ void SModularRigModel::RefreshTreeView(bool bRebuildContent)
 	TreeView->RefreshTreeView(bRebuildContent);
 }
 
-TArray<TSharedPtr<FModularRigTreeElement>> SModularRigModel::GetSelectedItems() const
+TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SModularRigHierarchy::GetSelectedItems() const
 {
-	TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = TreeView->GetSelectedItems();
-	SelectedItems.Remove(TSharedPtr<FModularRigTreeElement>(nullptr));
+	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = TreeView->GetSelectedItems();
+	SelectedItems.Remove(TSharedPtr<FModularRigHierarchyTreeElement>(nullptr));
 	return SelectedItems;
 }
 
-TArray<FString> SModularRigModel::GetSelectedKeys() const
+TArray<FString> SModularRigHierarchy::GetSelectedKeys() const
 {
-	const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 	
 	TArray<FString> SelectedKeys;
-	for (const TSharedPtr<FModularRigTreeElement>& SelectedItem : SelectedItems)
+	for (const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedItem : SelectedItems)
 	{
 		if (SelectedItem.IsValid())
 		{
@@ -409,11 +409,11 @@ TArray<FString> SModularRigModel::GetSelectedKeys() const
 }
 
 
-void SModularRigModel::HandlePreCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint)
+void SModularRigHierarchy::HandlePreCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint)
 {
 }
 
-void SModularRigModel::HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint)
+void SModularRigHierarchy::HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint)
 {
 	if(!bKeepCurrentEditedConnectors)
 	{
@@ -423,7 +423,7 @@ void SModularRigModel::HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBl
 	RefreshTreeView();
 	if (ControlRigEditor.IsValid())
 	{
-		TArray<TSharedPtr<FModularRigTreeElement>> SelectedElements;
+		TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedElements;
 		Algo::Transform(ControlRigEditor.Pin()->GetSelectedModules(), SelectedElements, [this](const FName& ModuleName)
 		{
 			return TreeView->FindElement(ModuleName.ToString());
@@ -433,12 +433,12 @@ void SModularRigModel::HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBl
 	}
 }
 
-void SModularRigModel::HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint)
+void SModularRigHierarchy::HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint)
 {
 	RefreshTreeView();
 }
 
-void SModularRigModel::HandleSetObjectBeingDebugged(UObject* InObject)
+void SModularRigHierarchy::HandleSetObjectBeingDebugged(UObject* InObject)
 {
 	if(ControlRigBeingDebuggedPtr.Get() == InObject)
 	{
@@ -461,14 +461,14 @@ void SModularRigModel::HandleSetObjectBeingDebugged(UObject* InObject)
 
 		if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 		{
-			Hierarchy->OnModified().AddSP(this, &SModularRigModel::OnHierarchyModified);
+			Hierarchy->OnModified().AddSP(this, &SModularRigHierarchy::OnHierarchyModified);
 		}
 	}
 
 	RefreshTreeView();
 }
 
-TSharedRef<SWidget> SModularRigModel::OnGetOptionsMenu()
+TSharedRef<SWidget> SModularRigHierarchy::OnGetOptionsMenu()
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 
@@ -538,13 +538,13 @@ TSharedRef<SWidget> SModularRigModel::OnGetOptionsMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-void SModularRigModel::OnFilterTextChanged(const FText& SearchText)
+void SModularRigHierarchy::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
 	RefreshTreeView(true);
 }
 
-TSharedPtr< SWidget > SModularRigModel::CreateContextMenuWidget()
+TSharedPtr< SWidget > SModularRigHierarchy::CreateContextMenuWidget()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
@@ -556,16 +556,16 @@ TSharedPtr< SWidget > SModularRigModel::CreateContextMenuWidget()
 	return SNullWidget::NullWidget;
 }
 
-void SModularRigModel::OnItemClicked(TSharedPtr<FModularRigTreeElement> InItem)
+void SModularRigHierarchy::OnItemClicked(TSharedPtr<FModularRigHierarchyTreeElement> InItem)
 {
 }
 
-void SModularRigModel::OnItemDoubleClicked(TSharedPtr<FModularRigTreeElement> InItem)
+void SModularRigHierarchy::OnItemDoubleClicked(TSharedPtr<FModularRigHierarchyTreeElement> InItem)
 {
 
 }
 
-void SModularRigModel::CreateContextMenu()
+void SModularRigHierarchy::CreateContextMenu()
 {
 	static bool bCreatedMenu = false;
 	if(bCreatedMenu)
@@ -589,7 +589,7 @@ void SModularRigModel::CreateContextMenu()
 			{
 				UControlRigContextMenuContext* MainContext = InMenu->FindContext<UControlRigContextMenuContext>();
 				
-				if (SModularRigModel* ModelPanel = MainContext->GetModularRigModelPanel())
+				if (SModularRigHierarchy* ModelPanel = MainContext->GetModularRigModelPanel())
 				{
 					const FControlRigModularRigCommands& Commands = FControlRigModularRigCommands::Get(); 
 				
@@ -614,7 +614,7 @@ void SModularRigModel::CreateContextMenu()
 	}
 }
 
-UToolMenu* SModularRigModel::GetContextMenu()
+UToolMenu* SModularRigHierarchy::GetContextMenu()
 {
 	const FName MenuName = ContextMenuName;
 	UToolMenus* ToolMenus = UToolMenus::Get();
@@ -638,12 +638,12 @@ UToolMenu* SModularRigModel::GetContextMenu()
 	return Menu;
 }
 
-TSharedPtr<FUICommandList> SModularRigModel::GetContextMenuCommands() const
+TSharedPtr<FUICommandList> SModularRigHierarchy::GetContextMenuCommands() const
 {
 	return CommandList;
 }
 
-bool SModularRigModel::IsSingleSelected() const
+bool SModularRigHierarchy::IsSingleSelected() const
 {
 	if(GetSelectedKeys().Num() == 1)
 	{
@@ -716,7 +716,7 @@ private:
 };
 
 /** Create Item */
-void SModularRigModel::HandleNewItem()
+void SModularRigHierarchy::HandleNewItem()
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -726,7 +726,7 @@ void SModularRigModel::HandleNewItem()
 	FName ParentModuleName = NAME_None;
 	if (IsSingleSelected())
 	{
-		const TSharedPtr<FModularRigTreeElement> ParentElement = TreeView->FindElement(GetSelectedKeys()[0]);
+		const TSharedPtr<FModularRigHierarchyTreeElement> ParentElement = TreeView->FindElement(GetSelectedKeys()[0]);
 		if (ParentElement.IsValid())
 		{
 			ParentModuleName = ParentElement->ModuleName;
@@ -750,7 +750,7 @@ void SModularRigModel::HandleNewItem()
 	}
 }
 
-void SModularRigModel::HandleNewItem(UClass* InClass, const FName &InParentModuleName)
+void SModularRigHierarchy::HandleNewItem(UClass* InClass, const FName &InParentModuleName)
 {
 	UControlRig* ControlRig = InClass->GetDefaultObject<UControlRig>();
 	if (!ControlRig)
@@ -768,7 +768,7 @@ void SModularRigModel::HandleNewItem(UClass* InClass, const FName &InParentModul
 		ClassName.RemoveFromEnd(TEXT("_C"));
 		const FRigName Name = Controller->GetSafeNewName(FRigName(ClassName));
 		const FName NewModuleName = Controller->AddModule(Name, InClass, InParentModuleName);
-		TSharedPtr<FModularRigTreeElement> Element = TreeView->FindElement(NewModuleName.ToString());
+		TSharedPtr<FModularRigHierarchyTreeElement> Element = TreeView->FindElement(NewModuleName.ToString());
 		if (Element.IsValid())
 		{
 			TreeView->SetSelection({Element});
@@ -777,12 +777,12 @@ void SModularRigModel::HandleNewItem(UClass* InClass, const FName &InParentModul
 	}
 }
 
-bool SModularRigModel::CanRenameModule() const
+bool SModularRigHierarchy::CanRenameModule() const
 {
 	return IsSingleSelected() && TreeView->FindElement(GetSelectedKeys()[0])->bIsPrimary;
 }
 
-void SModularRigModel::HandleRenameModule()
+void SModularRigHierarchy::HandleRenameModule()
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -799,7 +799,7 @@ void SModularRigModel::HandleRenameModule()
 	{
 		FScopedTransaction Transaction(LOCTEXT("ModularRigModelRenameSelected", "Rename selected module"));
 
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		if (SelectedItems.Num() == 1)
 		{
 			SelectedItems[0]->RequestRename();
@@ -809,7 +809,7 @@ void SModularRigModel::HandleRenameModule()
 	return;
 }
 
-FName SModularRigModel::HandleRenameModule(const FName& InOldModuleName, const FName& InNewName)
+FName SModularRigHierarchy::HandleRenameModule(const FName& InOldModuleName, const FName& InNewName)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -828,7 +828,7 @@ FName SModularRigModel::HandleRenameModule(const FName& InOldModuleName, const F
 	return NAME_None;
 }
 
-bool SModularRigModel::HandleVerifyNameChanged(const FName& InOldModuleName, const FName& InNewName, FText& OutErrorMessage)
+bool SModularRigHierarchy::HandleVerifyNameChanged(const FName& InOldModuleName, const FName& InNewName, FText& OutErrorMessage)
 {
 	if (InNewName.IsNone())
 	{
@@ -846,7 +846,7 @@ bool SModularRigModel::HandleVerifyNameChanged(const FName& InOldModuleName, con
 	return false;
 }
 
-void SModularRigModel::HandleDeleteModules()
+void SModularRigHierarchy::HandleDeleteModules()
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -858,9 +858,9 @@ void SModularRigModel::HandleDeleteModules()
 	{
 		FScopedTransaction Transaction(LOCTEXT("ModularRigModelDeleteSelected", "Delete selected modules"));
 
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigTreeElement>& Element)
+		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
 		{
 			if (Element.IsValid())
 			{
@@ -874,7 +874,7 @@ void SModularRigModel::HandleDeleteModules()
 	return;
 }
 
-void SModularRigModel::HandleDeleteModules(const TArray<FName>& InModuleNames)
+void SModularRigHierarchy::HandleDeleteModules(const TArray<FName>& InModuleNames)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -893,7 +893,7 @@ void SModularRigModel::HandleDeleteModules(const TArray<FName>& InModuleNames)
 	}
 }
 
-void SModularRigModel::HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName, int32 NewModuleIndex)
+void SModularRigHierarchy::HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName, int32 NewModuleIndex)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -913,7 +913,7 @@ void SModularRigModel::HandleReparentModules(const TArray<FName>& InModuleNames,
 	}
 }
 
-void SModularRigModel::HandleMirrorModules()
+void SModularRigHierarchy::HandleMirrorModules()
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -923,9 +923,9 @@ void SModularRigModel::HandleMirrorModules()
 	UModularRig* Rig = GetDefaultModularRig();
 	if (Rig)
 	{
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigTreeElement>& Element)
+		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
 		{
 			if (Element.IsValid())
 			{
@@ -937,7 +937,7 @@ void SModularRigModel::HandleMirrorModules()
 	}
 }
 
-void SModularRigModel::HandleMirrorModules(const TArray<FName>& InModuleNames)
+void SModularRigHierarchy::HandleMirrorModules(const TArray<FName>& InModuleNames)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -979,7 +979,7 @@ void SModularRigModel::HandleMirrorModules(const TArray<FName>& InModuleNames)
 	}
 }
 
-void SModularRigModel::HandleReresolveModules()
+void SModularRigHierarchy::HandleReresolveModules()
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -989,9 +989,9 @@ void SModularRigModel::HandleReresolveModules()
 	UModularRig* Rig = GetDefaultModularRig();
 	if (Rig)
 	{
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigTreeElement>& Element)
+		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
 		{
 			if (Element.IsValid())
 			{
@@ -1007,7 +1007,7 @@ void SModularRigModel::HandleReresolveModules()
 	}
 }
 
-void SModularRigModel::HandleReresolveModules(const TArray<FName>& InModuleNames)
+void SModularRigHierarchy::HandleReresolveModules(const TArray<FName>& InModuleNames)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -1077,7 +1077,7 @@ void SModularRigModel::HandleReresolveModules(const TArray<FName>& InModuleNames
 	}
 }
 
-bool SModularRigModel::CanSwapModules() const
+bool SModularRigHierarchy::CanSwapModules() const
 {
 	// Only if all modules selected have the same module class
 	if(!ControlRigEditor.IsValid())
@@ -1089,8 +1089,8 @@ bool SModularRigModel::CanSwapModules() const
 	if (Rig)
 	{
 		TSoftClassPtr<UControlRig> CommonClass = nullptr;
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
-		for (const TSharedPtr<FModularRigTreeElement>& SelectedItem : SelectedItems)
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
+		for (const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedItem : SelectedItems)
 		{
 			if(!SelectedItem.IsValid())
 			{
@@ -1122,7 +1122,7 @@ bool SModularRigModel::CanSwapModules() const
 	return false;
 }
 
-void SModularRigModel::HandleSwapClassForModules()
+void SModularRigHierarchy::HandleSwapClassForModules()
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -1132,9 +1132,9 @@ void SModularRigModel::HandleSwapClassForModules()
 	UModularRig* Rig = GetDefaultModularRig();
 	if (Rig)
 	{
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigTreeElement>& Element)
+		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
 		{
 			if (Element.IsValid())
 			{
@@ -1152,7 +1152,7 @@ void SModularRigModel::HandleSwapClassForModules()
 	}
 }
 
-void SModularRigModel::HandleSwapClassForModules(const TArray<FName>& InModuleNames)
+void SModularRigHierarchy::HandleSwapClassForModules(const TArray<FName>& InModuleNames)
 {
 	TArray<FSoftObjectPath> ModulePaths;
 	Algo::Transform(InModuleNames, ModulePaths, [this](const FName& InModuleName)
@@ -1224,7 +1224,7 @@ void SModularRigModel::HandleSwapClassForModules(const TArray<FName>& InModuleNa
 	SwapModulesDialog->ShowNormal();
 }
 
-bool SModularRigModel::CanCopyModuleSettings() const
+bool SModularRigHierarchy::CanCopyModuleSettings() const
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -1233,13 +1233,13 @@ bool SModularRigModel::CanCopyModuleSettings() const
 	return !GetSelectedItems().IsEmpty();
 }
 
-void SModularRigModel::HandleCopyModuleSettings()
+void SModularRigHierarchy::HandleCopyModuleSettings()
 {
 	if (ControlRigBlueprint.IsValid())
 	{
 		TArray<FName> SelectedModuleNames;
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
-		for (const TSharedPtr<FModularRigTreeElement>& SelectedItem : SelectedItems)
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
+		for (const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedItem : SelectedItems)
 		{
 			if (SelectedItem.IsValid())
 			{
@@ -1258,7 +1258,7 @@ void SModularRigModel::HandleCopyModuleSettings()
 	}
 }
 
-bool SModularRigModel::CanPasteModuleSettings() const
+bool SModularRigHierarchy::CanPasteModuleSettings() const
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -1283,7 +1283,7 @@ bool SModularRigModel::CanPasteModuleSettings() const
 	return GetSelectedItems().Num() == Content.Settings.Num();
 }
 
-void SModularRigModel::HandlePasteModuleSettings()
+void SModularRigHierarchy::HandlePasteModuleSettings()
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -1295,8 +1295,8 @@ void SModularRigModel::HandlePasteModuleSettings()
 		}
 
 		TArray<FName> SelectedModuleNames;
-		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
-		for (const TSharedPtr<FModularRigTreeElement>& SelectedItem : SelectedItems)
+		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
+		for (const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedItem : SelectedItems)
 		{
 			if (SelectedItem.IsValid())
 			{
@@ -1314,7 +1314,7 @@ void SModularRigModel::HandlePasteModuleSettings()
 
 }
 
-void SModularRigModel::HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
+void SModularRigHierarchy::HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -1336,7 +1336,7 @@ void SModularRigModel::HandleConnectorResolved(const FRigElementKey& InConnector
 	}
 }
 
-void SModularRigModel::HandleConnectorDisconnect(const FRigElementKey& InConnector)
+void SModularRigHierarchy::HandleConnectorDisconnect(const FRigElementKey& InConnector)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -1355,7 +1355,7 @@ void SModularRigModel::HandleConnectorDisconnect(const FRigElementKey& InConnect
 	}
 }
 
-void SModularRigModel::HandleSelectionChanged(TSharedPtr<FModularRigTreeElement> Selection, ESelectInfo::Type SelectInfo)
+void SModularRigHierarchy::HandleSelectionChanged(TSharedPtr<FModularRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {
 	if(bIsPerformingSelection)
 	{
@@ -1375,12 +1375,12 @@ void SModularRigModel::HandleSelectionChanged(TSharedPtr<FModularRigTreeElement>
 	}
 }
 
-bool SModularRigModel::ShouldAlwaysShowConnector(const FName& InConnectorName) const
+bool SModularRigHierarchy::ShouldAlwaysShowConnector(const FName& InConnectorName) const
 {
 	return CurrentlyEditedConnectors.Contains(InConnectorName);
 }
 
-void SModularRigModel::OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule)
+void SModularRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule)
 {
 	if (!ControlRigBlueprint.IsValid())
 	{
@@ -1398,10 +1398,10 @@ void SModularRigModel::OnModularRigModified(EModularRigNotification InNotif, con
 				if(const UModularRigController* ModularRigController = ControlRigBlueprint->GetModularRigController())
 				{
 					const TArray<FName> SelectedModuleNames = ModularRigController->GetSelectedModules();
-					TArray<TSharedPtr<FModularRigTreeElement>> NewSelection;
+					TArray<TSharedPtr<FModularRigHierarchyTreeElement>> NewSelection;
 					for(const FName& SelectedModuleName : SelectedModuleNames)
 					{
-						if(const TSharedPtr<FModularRigTreeElement> Module = TreeView->FindElement(SelectedModuleName.ToString()))
+						if(const TSharedPtr<FModularRigHierarchyTreeElement> Module = TreeView->FindElement(SelectedModuleName.ToString()))
 						{
 							NewSelection.Add(Module);
 						}
@@ -1431,7 +1431,7 @@ void SModularRigModel::OnModularRigModified(EModularRigNotification InNotif, con
 	}
 }
 
-void SModularRigModel::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
+void SModularRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	if(!ControlRigBlueprint.IsValid())
 	{
@@ -1458,7 +1458,7 @@ void SModularRigModel::OnHierarchyModified(ERigHierarchyNotification InNotif, UR
 
 			if(!ModuleOrConnectorName.IsEmpty())
 			{
-				if(TSharedPtr<FModularRigTreeElement> Item = TreeView->FindElement(ModuleOrConnectorName))
+				if(TSharedPtr<FModularRigHierarchyTreeElement> Item = TreeView->FindElement(ModuleOrConnectorName))
 				{
 					const bool bSelected = InNotif == ERigHierarchyNotification::ElementSelected;
 					TreeView->SetItemHighlighted(Item, bSelected);
@@ -1492,7 +1492,7 @@ public:
 	}
 };
 
-UModularRig* SModularRigModel::GetModularRig() const
+UModularRig* SModularRigHierarchy::GetModularRig() const
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -1515,7 +1515,7 @@ UModularRig* SModularRigModel::GetModularRig() const
 	return nullptr;
 }
 
-UModularRig* SModularRigModel::GetDefaultModularRig() const
+UModularRig* SModularRigHierarchy::GetDefaultModularRig() const
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -1534,7 +1534,7 @@ UModularRig* SModularRigModel::GetDefaultModularRig() const
 }
 
 
-void SModularRigModel::OnRequestDetailsInspection(const FName& InModuleName)
+void SModularRigHierarchy::OnRequestDetailsInspection(const FName& InModuleName)
 {
 	if(!ControlRigEditor.IsValid())
 	{
@@ -1543,7 +1543,7 @@ void SModularRigModel::OnRequestDetailsInspection(const FName& InModuleName)
 	ControlRigEditor.Pin()->SetDetailViewForRigModules({InModuleName});
 }
 
-void SModularRigModel::PostRedo(bool bSuccess) 
+void SModularRigHierarchy::PostRedo(bool bSuccess) 
 {
 	if (bSuccess)
 	{
@@ -1551,7 +1551,7 @@ void SModularRigModel::PostRedo(bool bSuccess)
 	}
 }
 
-void SModularRigModel::PostUndo(bool bSuccess) 
+void SModularRigHierarchy::PostUndo(bool bSuccess) 
 {
 	if (bSuccess)
 	{
@@ -1559,7 +1559,7 @@ void SModularRigModel::PostUndo(bool bSuccess)
 	}
 }
 
-FReply SModularRigModel::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SModularRigHierarchy::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	TArray<FString> DraggedKeys = GetSelectedKeys();
 	TArray<FName> ModuleNames;
@@ -1572,7 +1572,7 @@ FReply SModularRigModel::OnDragDetected(const FGeometry& MyGeometry, const FPoin
 	{
 		if (ControlRigEditor.IsValid())
 		{
-			TSharedRef<FModularRigModuleDragDropOp> DragDropOp = FModularRigModuleDragDropOp::New(MoveTemp(ModuleNames));
+			TSharedRef<FModularRigHierarchyElementDragDropOp> DragDropOp = FModularRigHierarchyElementDragDropOp::New(MoveTemp(ModuleNames));
 			return FReply::Handled().BeginDragDrop(DragDropOp);
 		}
 	}
@@ -1580,7 +1580,7 @@ FReply SModularRigModel::OnDragDetected(const FGeometry& MyGeometry, const FPoin
 	return FReply::Unhandled();
 }
 
-TOptional<EItemDropZone> SModularRigModel::OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigTreeElement> TargetItem)
+TOptional<EItemDropZone> SModularRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigHierarchyTreeElement> TargetItem)
 {
 	const TOptional<EItemDropZone> InvalidDropZone;
 	TOptional<EItemDropZone> ReturnDropZone = DropZone;
@@ -1592,7 +1592,7 @@ TOptional<EItemDropZone> SModularRigModel::OnCanAcceptDrop(const FDragDropEvent&
 		
 		if(TargetItem.IsValid())
 		{
-			TSharedPtr<FModularRigTreeElement> ChildTargetItem;
+			TSharedPtr<FModularRigHierarchyTreeElement> ChildTargetItem;
 			Swap(TargetItem, ChildTargetItem);
 			
 			if(ControlRigBlueprint.IsValid())
@@ -1602,7 +1602,7 @@ TOptional<EItemDropZone> SModularRigModel::OnCanAcceptDrop(const FDragDropEvent&
 				{
 					if(const FRigModuleReference* ParentModule = ChildModule->GetParentModule())
 					{
-						if(const TSharedPtr<FModularRigTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
+						if(const TSharedPtr<FModularRigHierarchyTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
 						{
 							TargetItem = ParentItem;
 						}
@@ -1618,7 +1618,7 @@ TOptional<EItemDropZone> SModularRigModel::OnCanAcceptDrop(const FDragDropEvent&
 	}
 
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-	TSharedPtr<FModularRigModuleDragDropOp> ModuleDragDropOperation = DragDropEvent.GetOperationAs<FModularRigModuleDragDropOp>();
+	TSharedPtr<FModularRigHierarchyElementDragDropOp> ModuleDragDropOperation = DragDropEvent.GetOperationAs<FModularRigHierarchyElementDragDropOp>();
 	if (AssetDragDropOperation)
 	{
 		for (const FAssetData& AssetData : AssetDragDropOperation->GetAssets())
@@ -1658,7 +1658,7 @@ TOptional<EItemDropZone> SModularRigModel::OnCanAcceptDrop(const FDragDropEvent&
 	return ReturnDropZone;
 }
 
-FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigTreeElement> TargetItem)
+FReply SModularRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigHierarchyTreeElement> TargetItem)
 {
 	int32 NewModuleIndex = INDEX_NONE;
 	
@@ -1666,7 +1666,7 @@ FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 	{
 		if(TargetItem.IsValid())
 		{
-			TSharedPtr<FModularRigTreeElement> ChildTargetItem;
+			TSharedPtr<FModularRigHierarchyTreeElement> ChildTargetItem;
 			Swap(TargetItem, ChildTargetItem);
 			
 			if(ControlRigBlueprint.IsValid())
@@ -1679,7 +1679,7 @@ FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 					{
 						Children = ParentModule->CachedChildren;
 						
-						if(const TSharedPtr<FModularRigTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
+						if(const TSharedPtr<FModularRigHierarchyTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
 						{
 							TargetItem = ParentItem;
 						}
@@ -1711,7 +1711,7 @@ FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 	}
 
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-	TSharedPtr<FModularRigModuleDragDropOp> ModuleDragDropOperation = DragDropEvent.GetOperationAs<FModularRigModuleDragDropOp>();
+	TSharedPtr<FModularRigHierarchyElementDragDropOp> ModuleDragDropOperation = DragDropEvent.GetOperationAs<FModularRigHierarchyElementDragDropOp>();
 	if (AssetDragDropOperation)
 	{
 		for (const FAssetData& AssetData : AssetDragDropOperation->GetAssets())
@@ -1754,11 +1754,11 @@ FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 	return FReply::Unhandled();
 }
 
-FReply SModularRigModel::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+FReply SModularRigHierarchy::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	// only allow drops onto empty space of the widget (when there's no target item under the mouse)
-	// when dropped onto an item SModularRigModel::OnAcceptDrop will deal with the event
-	const TSharedPtr<FModularRigTreeElement>* ItemAtMouse = TreeView->FindItemAtPosition(DragDropEvent.GetScreenSpacePosition());
+	// when dropped onto an item SModularRigHierarchy::OnAcceptDrop will deal with the event
+	const TSharedPtr<FModularRigHierarchyTreeElement>* ItemAtMouse = TreeView->FindItemAtPosition(DragDropEvent.GetScreenSpacePosition());
 	FString ParentPath;
 	if (ItemAtMouse && ItemAtMouse->IsValid())
 	{

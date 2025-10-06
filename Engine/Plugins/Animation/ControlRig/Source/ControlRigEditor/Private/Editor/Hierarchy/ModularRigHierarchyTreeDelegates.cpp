@@ -2,7 +2,7 @@
 
 #include "ModularRigHierarchyTreeDelegates.h"
 
-const UModularRig* FModularRigTreeDelegates::GetModularRig() const
+const UModularRig* FModularRigHierarchyTreeDelegates::GetModularRig() const
 {
 	if (OnGetModularRig.IsBound())
 	{
@@ -11,7 +11,7 @@ const UModularRig* FModularRigTreeDelegates::GetModularRig() const
 	return nullptr;
 }
 
-FName FModularRigTreeDelegates::HandleRenameElement(const FName& OldModuleName, const FName& NewName) const
+FName FModularRigHierarchyTreeDelegates::HandleRenameElement(const FName& OldModuleName, const FName& NewName) const
 {
 	if (OnRenameElement.IsBound())
 	{
@@ -20,7 +20,7 @@ FName FModularRigTreeDelegates::HandleRenameElement(const FName& OldModuleName, 
 	return OldModuleName;
 }
 
-bool FModularRigTreeDelegates::HandleVerifyElementNameChanged(const FName& OldModuleName, const FName& NewName, FText& OutErrorMessage) const
+bool FModularRigHierarchyTreeDelegates::HandleVerifyElementNameChanged(const FName& OldModuleName, const FName& NewName, FText& OutErrorMessage) const
 {
 	if (OnVerifyModuleNameChanged.IsBound())
 	{
@@ -29,7 +29,7 @@ bool FModularRigTreeDelegates::HandleVerifyElementNameChanged(const FName& OldMo
 	return false;
 }
 
-bool FModularRigTreeDelegates::HandleResolveConnector(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
+bool FModularRigHierarchyTreeDelegates::HandleResolveConnector(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
 {
 	if (OnResolveConnector.IsBound())
 	{
@@ -39,7 +39,7 @@ bool FModularRigTreeDelegates::HandleResolveConnector(const FRigElementKey& InCo
 	return false;
 }
 
-bool FModularRigTreeDelegates::HandleDisconnectConnector(const FRigElementKey& InConnector)
+bool FModularRigHierarchyTreeDelegates::HandleDisconnectConnector(const FRigElementKey& InConnector)
 {
 	if (OnDisconnectConnector.IsBound())
 	{
@@ -49,7 +49,7 @@ bool FModularRigTreeDelegates::HandleDisconnectConnector(const FRigElementKey& I
 	return false;
 }
 
-void FModularRigTreeDelegates::HandleSelectionChanged(TSharedPtr<FModularRigTreeElement> Selection, ESelectInfo::Type SelectInfo)
+void FModularRigHierarchyTreeDelegates::HandleSelectionChanged(TSharedPtr<FModularRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {
 	if (bSuspendSelectionDelegate)
 	{
@@ -59,7 +59,7 @@ void FModularRigTreeDelegates::HandleSelectionChanged(TSharedPtr<FModularRigTree
 	(void)OnSelectionChanged.ExecuteIfBound(Selection, SelectInfo);
 }
 
-bool FModularRigTreeDelegates::ShouldAlwaysShowConnector(const FName& InConnectorName) const
+bool FModularRigHierarchyTreeDelegates::ShouldAlwaysShowConnector(const FName& InConnectorName) const
 {
 	if (OnAlwaysShowConnector.IsBound())
 	{

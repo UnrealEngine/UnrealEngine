@@ -4691,7 +4691,7 @@ TSharedRef<SWidget> FRigControlElementDetails::GetAddSpaceContent(const TSharedR
 		return SNullWidget::NullWidget;
 	}
 
-	FRigTreeDelegates RigTreeDelegates;
+	FRigHierarchyTreeDelegates RigTreeDelegates;
 	RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateLambda([this]()
 	{
 		return PerElementInfos[0].GetHierarchy();
@@ -4717,7 +4717,7 @@ FReply FRigControlElementDetails::OnAddSpaceMouseDown(const FGeometry& InGeometr
 	return FReply::Handled();
 }
 
-void FRigControlElementDetails::OnAddSpaceSelection(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const TSharedRef<IPropertyUtilities> PropertyUtilities)
+void FRigControlElementDetails::OnAddSpaceSelection(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo, const TSharedRef<IPropertyUtilities> PropertyUtilities)
 {
 	if(Selection)
 	{
@@ -6364,7 +6364,7 @@ void FRigConnectorElementDetails::CustomizeConnectorTargets(IDetailLayoutBuilder
 	URigHierarchy* Hierarchy = PerElementInfos[0].GetHierarchy();
 	check(Hierarchy);
 
-	FRigTreeDelegates RigTreeDelegates;
+	FRigHierarchyTreeDelegates RigTreeDelegates;
 	RigTreeDelegates.OnGetHierarchy.BindLambda([Hierarchy]()
 	{
 		return Hierarchy;

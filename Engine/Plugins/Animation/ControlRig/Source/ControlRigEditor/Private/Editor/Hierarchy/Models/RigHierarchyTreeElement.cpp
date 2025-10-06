@@ -10,7 +10,7 @@
 #include "Styling/SlateColor.h"
 #include "Widgets/Views/ITableRow.h"
 
-FRigTreeElement::FRigTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult)
+FRigHierarchyTreeElement::FRigHierarchyTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult)
 {
 	Key = InKey;
 	ShortName = LongName = FText::FromName(InKey.GetFName());
@@ -32,19 +32,19 @@ FRigTreeElement::FRigTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHie
 				ShortName = Hierarchy->GetDisplayNameForUI(InKey.GetElement(), EElementNameDisplayMode::ForceShort);
 			}
 
-			const FRigTreeDisplaySettings& Settings = InTreeView.Pin()->GetRigTreeDelegates().GetDisplaySettings();
+			const FRigHierarchyTreeDisplaySettings& Settings = InTreeView.Pin()->GetRigTreeDelegates().GetDisplaySettings();
 			RefreshDisplaySettings(Hierarchy, Settings);
 		}
 	}
 }
 
 
-TSharedRef<ITableRow> FRigTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned)
+TSharedRef<ITableRow> FRigHierarchyTreeElement::MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned)
 {
 	return SNew(SRigHierarchyItem, InOwnerTable, InRigTreeElement, InTreeView, InSettings, bPinned);
 }
 
-void FRigTreeElement::RequestRename()
+void FRigHierarchyTreeElement::RequestRename()
 {
 	if (bSupportsRename)
 	{
@@ -52,7 +52,7 @@ void FRigTreeElement::RequestRename()
 	}
 }
 
-void FRigTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigTreeDisplaySettings& InSettings)
+void FRigHierarchyTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigHierarchyTreeDisplaySettings& InSettings)
 {
 	const TPair<const FSlateBrush*, FSlateColor> Result = SRigHierarchyItem::GetBrushForElementType(InHierarchy, Key);
 
@@ -95,7 +95,7 @@ void FRigTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarchy, c
 		(bIsProcedural ? FSlateColor(FLinearColor(0.9f, 0.8f, 0.4f) * 0.5f) : FSlateColor(FLinearColor::Gray * 0.5f));
 }
 
-FSlateColor FRigTreeElement::GetIconColor() const
+FSlateColor FRigHierarchyTreeElement::GetIconColor() const
 {
 	if (bFadedOutDuringDragDrop)
 	{
@@ -107,7 +107,7 @@ FSlateColor FRigTreeElement::GetIconColor() const
 	return IconColor;
 }
 
-FSlateColor FRigTreeElement::GetTextColor() const
+FSlateColor FRigHierarchyTreeElement::GetTextColor() const
 {
 	if (bFadedOutDuringDragDrop)
 	{

@@ -5,12 +5,12 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 
-void SSearchableRigHierarchyTreeView::Construct(const FArguments& InArgs)
+void SRigHierarchySearchableTreeView::Construct(const FArguments& InArgs)
 {
-	FRigTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
+	FRigHierarchyTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
 	SuperGetRigTreeDisplaySettings = TreeDelegates.OnGetDisplaySettings;
 
-	TreeDelegates.OnGetDisplaySettings.BindSP(this, &SSearchableRigHierarchyTreeView::GetDisplaySettings);
+	TreeDelegates.OnGetDisplaySettings.BindSP(this, &SRigHierarchySearchableTreeView::GetDisplaySettings);
 
 	TSharedPtr<SVerticalBox> VerticalBox;
 	ChildSlot
@@ -24,7 +24,7 @@ void SSearchableRigHierarchyTreeView::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(SearchBox, SSearchBox)
 				.InitialText(InArgs._InitialFilterText)
-				.OnTextChanged(this, &SSearchableRigHierarchyTreeView::OnFilterTextChanged)
+				.OnTextChanged(this, &SRigHierarchySearchableTreeView::OnFilterTextChanged)
 			]
 
 			+SVerticalBox::Slot()
@@ -40,7 +40,7 @@ void SSearchableRigHierarchyTreeView::Construct(const FArguments& InArgs)
 	];
 }
 
-const FRigTreeDisplaySettings& SSearchableRigHierarchyTreeView::GetDisplaySettings()
+const FRigHierarchyTreeDisplaySettings& SRigHierarchySearchableTreeView::GetDisplaySettings()
 {
 	if(SuperGetRigTreeDisplaySettings.IsBound())
 	{
@@ -50,7 +50,7 @@ const FRigTreeDisplaySettings& SSearchableRigHierarchyTreeView::GetDisplaySettin
 	return Settings;
 }
 
-void SSearchableRigHierarchyTreeView::OnFilterTextChanged(const FText& SearchText)
+void SRigHierarchySearchableTreeView::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
 	GetTreeView()->RefreshTreeView();

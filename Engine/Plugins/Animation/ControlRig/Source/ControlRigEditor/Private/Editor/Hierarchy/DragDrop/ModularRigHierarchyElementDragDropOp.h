@@ -4,12 +4,12 @@
 
 #include "Input/DragAndDrop.h"
 
-class FModularRigModuleDragDropOp : public FDragDropOperation
+class FModularRigHierarchyElementDragDropOp : public FDragDropOperation
 {
 public:
-	DRAG_DROP_OPERATOR_TYPE(FModularRigModuleDragDropOp, FDragDropOperation)
+	DRAG_DROP_OPERATOR_TYPE(FModularRigHierarchyElementDragDropOp, FDragDropOperation)
 
-	static TSharedRef<FModularRigModuleDragDropOp> New(const TArray<FName>& InModuleNames);
+	static TSharedRef<FModularRigHierarchyElementDragDropOp> New(const TArray<FName>& InModuleNames);
 
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 

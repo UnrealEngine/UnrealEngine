@@ -11,14 +11,14 @@
 
 class SSearchBox;
 
-class SSearchableRigHierarchyTreeView : public SCompoundWidget
+class SRigHierarchySearchableTreeView : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SSearchableRigHierarchyTreeView)
+	SLATE_BEGIN_ARGS(SRigHierarchySearchableTreeView)
 		{
 		}
-		SLATE_ARGUMENT(FRigTreeDelegates, RigTreeDelegates)
+		SLATE_ARGUMENT(FRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(FText, InitialFilterText)
 	SLATE_END_ARGS()
 
@@ -26,7 +26,7 @@ public:
 
 	TSharedRef<SSearchBox> GetSearchBox() const { return SearchBox.ToSharedRef(); }
 	TSharedRef<SRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
-	const FRigTreeDisplaySettings& GetDisplaySettings();
+	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings();
 
 private:
 
@@ -34,7 +34,7 @@ private:
 
 	FOnGetRigTreeDisplaySettings SuperGetRigTreeDisplaySettings;
 	FText FilterText;
-	FRigTreeDisplaySettings Settings;
+	FRigHierarchyTreeDisplaySettings Settings;
 	TSharedPtr<SSearchBox> SearchBox;
 	TSharedPtr<SRigHierarchyTreeView> TreeView;
 };

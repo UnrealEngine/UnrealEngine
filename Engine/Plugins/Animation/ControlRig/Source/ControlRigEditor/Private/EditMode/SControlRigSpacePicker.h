@@ -14,7 +14,7 @@
 
 class ISequencer;
 class SExpandableArea;
-class SSearchableRigHierarchyTreeView;
+class SRigHierarchySearchableTreeView;
 class UControlRig;
 namespace UE::ControlRigEditor { class FRigSelectionViewModel; }
 

@@ -10,9 +10,9 @@
 
 class SSearchBox;
 class SModularRigTreeView;
-class FModularRigTreeElement;
+class FModularRigHierarchyTreeElement;
 
-class SModularRigTreeView : public STreeView<TSharedPtr<FModularRigTreeElement>>
+class SModularRigTreeView : public STreeView<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
 public:
 
@@ -29,7 +29,7 @@ public:
 		, _ShowUnresolvedConnectors(true)
 	{}
 		SLATE_ARGUMENT( TSharedPtr<SHeaderRow>, HeaderRow )
-		SLATE_ARGUMENT(FModularRigTreeDelegates, RigTreeDelegates)
+		SLATE_ARGUMENT(FModularRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(bool, AutoScrollEnabled)
 		SLATE_ATTRIBUTE(FText, FilterText)
 		SLATE_ATTRIBUTE(bool, ShowSecondaryConnectors)
@@ -57,7 +57,7 @@ public:
 	}
 
 	/** Restore the expansion infos map from the saved snapshot after tree reconstruction */
-	void RestoreSparseItemInfos(TSharedPtr<FModularRigTreeElement> ItemPtr)
+	void RestoreSparseItemInfos(TSharedPtr<FModularRigHierarchyTreeElement> ItemPtr)
 	{
 		for (const auto& Pair : OldSparseItemInfos)
 		{
@@ -71,23 +71,23 @@ public:
 	}
 
 
-	TSharedPtr<FModularRigTreeElement> FindElement(const FString& InElementKey);
-	static TSharedPtr<FModularRigTreeElement> FindElement(const FString& InElementKey, TSharedPtr<FModularRigTreeElement> CurrentItem);
+	TSharedPtr<FModularRigHierarchyTreeElement> FindElement(const FString& InElementKey);
+	static TSharedPtr<FModularRigHierarchyTreeElement> FindElement(const FString& InElementKey, TSharedPtr<FModularRigHierarchyTreeElement> CurrentItem);
 	bool AddElement(FString InKey, FString InParentKey = FString(), bool bApplyFilterText = true);
 	bool AddElement(const FRigModuleInstance* InElement, bool bApplyFilterText);
 	void AddSpacerElement();
 	bool ReparentElement(const FString InKey, const FString InParentKey);
 	void RefreshTreeView(bool bRebuildContent = true);
-	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FModularRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
-	void HandleGetChildrenForTree(TSharedPtr<FModularRigTreeElement> InItem, TArray<TSharedPtr<FModularRigTreeElement>>& OutChildren);
+	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FModularRigHierarchyTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
+	void HandleGetChildrenForTree(TSharedPtr<FModularRigHierarchyTreeElement> InItem, TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& OutChildren);
 
 	TArray<FName> GetSelectedModuleNames() const;
-	void SetSelection(const TArray<TSharedPtr<FModularRigTreeElement>>& InSelection);
-	const TArray<TSharedPtr<FModularRigTreeElement>>& GetRootElements() const { return RootElements; }
-	FModularRigTreeDelegates& GetRigTreeDelegates() { return Delegates; }
+	void SetSelection(const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& InSelection);
+	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>>& GetRootElements() const { return RootElements; }
+	FModularRigHierarchyTreeDelegates& GetRigTreeDelegates() { return Delegates; }
 
 	/** Given a position, return the item under that position. If nothing is there, return null. */
-	const TSharedPtr<FModularRigTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
+	const TSharedPtr<FModularRigHierarchyTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
 
 private:
 
@@ -95,15 +95,15 @@ private:
 	TSparseItemMap OldSparseItemInfos;
 
 	/** Backing array for tree view */
-	TArray<TSharedPtr<FModularRigTreeElement>> RootElements;
+	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> RootElements;
 	
 	/** A map for looking up items based on their key */
-	TMap<FString, TSharedPtr<FModularRigTreeElement>> ElementMap;
+	TMap<FString, TSharedPtr<FModularRigHierarchyTreeElement>> ElementMap;
 
 	/** A map for looking up a parent based on their key */
 	TMap<FString, FString> ParentMap;
 
-	FModularRigTreeDelegates Delegates;
+	FModularRigHierarchyTreeDelegates Delegates;
 
 	bool bAutoScrollEnabled;
 	FVector2D LastMousePosition;
@@ -114,6 +114,6 @@ private:
 	TAttribute<bool> ShowOptionalConnectors;
 	TAttribute<bool> ShowUnresolvedConnectors;
 
-	friend class SModularRigModel;
+	friend class SModularRigHierarchy;
 };
 

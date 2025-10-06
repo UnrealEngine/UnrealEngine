@@ -2,9 +2,9 @@
 
 #include "RigHierarchyTreeDelegates.h"
 
-FRigTreeDisplaySettings FRigTreeDelegates::DefaultDisplaySettings;
+FRigHierarchyTreeDisplaySettings FRigHierarchyTreeDelegates::DefaultDisplaySettings;
 
-URigHierarchy* FRigTreeDelegates::GetHierarchy()
+URigHierarchy* FRigHierarchyTreeDelegates::GetHierarchy()
 {
 	if (OnGetHierarchy.IsBound())
 	{
@@ -13,7 +13,7 @@ URigHierarchy* FRigTreeDelegates::GetHierarchy()
 	return nullptr;
 }
 
-const URigHierarchy* FRigTreeDelegates::GetHierarchy() const
+const URigHierarchy* FRigHierarchyTreeDelegates::GetHierarchy() const
 {
 	if (OnGetHierarchy.IsBound())
 	{
@@ -22,7 +22,7 @@ const URigHierarchy* FRigTreeDelegates::GetHierarchy() const
 	return nullptr;
 }
 
-const FRigTreeDisplaySettings& FRigTreeDelegates::GetDisplaySettings() const
+const FRigHierarchyTreeDisplaySettings& FRigHierarchyTreeDelegates::GetDisplaySettings() const
 {
 	if (OnGetDisplaySettings.IsBound())
 	{
@@ -31,7 +31,7 @@ const FRigTreeDisplaySettings& FRigTreeDelegates::GetDisplaySettings() const
 	return DefaultDisplaySettings;
 }
 
-TArray<FRigHierarchyKey> FRigTreeDelegates::GetSelection() const
+TArray<FRigHierarchyKey> FRigHierarchyTreeDelegates::GetSelection() const
 {
 	if (OnGetSelection.IsBound())
 	{
@@ -44,7 +44,7 @@ TArray<FRigHierarchyKey> FRigTreeDelegates::GetSelection() const
 	return {};
 }
 
-FName FRigTreeDelegates::HandleRenameElement(const FRigHierarchyKey& OldKey, const FString& NewName) const
+FName FRigHierarchyTreeDelegates::HandleRenameElement(const FRigHierarchyKey& OldKey, const FString& NewName) const
 {
 	if (OnRenameElement.IsBound())
 	{
@@ -53,7 +53,7 @@ FName FRigTreeDelegates::HandleRenameElement(const FRigHierarchyKey& OldKey, con
 	return OldKey.GetFName();
 }
 
-bool FRigTreeDelegates::HandleVerifyElementNameChanged(const FRigHierarchyKey& OldKey, const FString& NewName, FText& OutErrorMessage) const
+bool FRigHierarchyTreeDelegates::HandleVerifyElementNameChanged(const FRigHierarchyKey& OldKey, const FString& NewName, FText& OutErrorMessage) const
 {
 	if (OnVerifyElementNameChanged.IsBound())
 	{
@@ -62,7 +62,7 @@ bool FRigTreeDelegates::HandleVerifyElementNameChanged(const FRigHierarchyKey& O
 	return false;
 }
 
-void FRigTreeDelegates::HandleSelectionChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo)
+void FRigHierarchyTreeDelegates::HandleSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {
 	if (bIsChangingRigHierarchy)
 	{
@@ -72,7 +72,7 @@ void FRigTreeDelegates::HandleSelectionChanged(TSharedPtr<FRigTreeElement> Selec
 	(void)OnSelectionChanged.ExecuteIfBound(Selection, SelectInfo);
 }
 
-FRigHierarchyKey FRigTreeDelegates::GetResolvedKey(const FRigHierarchyKey& InKey)
+FRigHierarchyKey FRigHierarchyTreeDelegates::GetResolvedKey(const FRigHierarchyKey& InKey)
 {
 	if (OnGetResolvedKey.IsBound())
 	{
@@ -81,7 +81,7 @@ FRigHierarchyKey FRigTreeDelegates::GetResolvedKey(const FRigHierarchyKey& InKey
 	return InKey;
 }
 
-void FRigTreeDelegates::RequestDetailsInspection(const FRigHierarchyKey& InKey)
+void FRigHierarchyTreeDelegates::RequestDetailsInspection(const FRigHierarchyKey& InKey)
 {
 	if (OnRequestDetailsInspection.IsBound())
 	{

@@ -100,13 +100,13 @@ private:
 	void HandlePasteTransforms(ERigTransformType::Type InTransformType, bool bAffectChildren);
 
 	/** Set Selection Changed */
-	void OnSelectionChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo);
+	void OnSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
 	TSharedRef< SWidget > CreateFilterMenu();
 	TSharedPtr< SWidget > CreateContextMenuWidget();
-	void OnItemClicked(TSharedPtr<FRigTreeElement> InItem);
-	void OnItemDoubleClicked(TSharedPtr<FRigTreeElement> InItem);
-	void OnSetExpansionRecursive(TSharedPtr<FRigTreeElement> InItem, bool bShouldBeExpanded);
+	void OnItemClicked(TSharedPtr<FRigHierarchyTreeElement> InItem);
+	void OnItemDoubleClicked(TSharedPtr<FRigHierarchyTreeElement> InItem);
+	void OnSetExpansionRecursive(TSharedPtr<FRigHierarchyTreeElement> InItem, bool bShouldBeExpanded);
 	TOptional<FText> OnGetItemTooltip(const FRigHierarchyKey& InKey) const;
 
 	// FEditorUndoClient
@@ -115,8 +115,8 @@ private:
 
 	// reply to a drag operation
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigTreeElement> TargetItem);
-	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigTreeElement> TargetItem);
+	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigHierarchyTreeElement> TargetItem);
+	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigHierarchyTreeElement> TargetItem);
 	void OnElementKeyTagDragDetected(const FRigElementKey& InDraggedTag);
 	void UpdateConnectorMatchesOnDrag(const TArray<FRigHierarchyKey>& InDraggedKeys);
 
@@ -132,8 +132,8 @@ private:
 	/** Our owning control rig editor */
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 
-	FRigTreeDisplaySettings DisplaySettings;
-	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
+	FRigHierarchyTreeDisplaySettings DisplaySettings;
+	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
 
 	// struct for import hierarchy dialog (not on stack to allow non-modal dialog)
 	FRigHierarchyImportSettings ImportSettings;
@@ -239,7 +239,7 @@ public:
 	// SWidget Overrides
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
-	friend class FRigTreeElement;
+	friend class FRigHierarchyTreeElement;
 	friend class SRigHierarchyItem;
 	friend class UControlRigBlueprintEditorLibrary;
 };

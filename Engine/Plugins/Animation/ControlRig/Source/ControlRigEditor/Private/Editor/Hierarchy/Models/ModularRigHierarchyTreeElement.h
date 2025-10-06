@@ -9,10 +9,10 @@ class UModularRig;
 class UTexture2D;
 
 /** An item in the tree */
-class FModularRigTreeElement : public TSharedFromThis<FModularRigTreeElement>
+class FModularRigHierarchyTreeElement : public TSharedFromThis<FModularRigHierarchyTreeElement>
 {
 public:
-	FModularRigTreeElement(const FString& InKey, TWeakPtr<SModularRigTreeView> InTreeView, bool bInIsPrimary);
+	FModularRigHierarchyTreeElement(const FString& InKey, TWeakPtr<SModularRigTreeView> InTreeView, bool bInIsPrimary);
 
 public:
 	/** Element Data to display */
@@ -21,9 +21,9 @@ public:
 	FName ModuleName;
 	FString ConnectorName;
 	FName ShortName;
-	TArray<TSharedPtr<FModularRigTreeElement>> Children;
+	TArray<TSharedPtr<FModularRigHierarchyTreeElement>> Children;
 
-	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned);
+	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned);
 
 	void RequestRename();
 

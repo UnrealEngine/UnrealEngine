@@ -7,17 +7,17 @@
 
 class SModularRigTreeView;
 
-class SSearchableModularRigTreeView : public SCompoundWidget
+class SModularRigHierarchySearchableTreeView : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SSearchableModularRigTreeView) {}
-		SLATE_ARGUMENT(FModularRigTreeDelegates, RigTreeDelegates)
+	SLATE_BEGIN_ARGS(SModularRigHierarchySearchableTreeView) {}
+		SLATE_ARGUMENT(FModularRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(FText, InitialFilterText)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SSearchableModularRigTreeView() {}
+	virtual ~SModularRigHierarchySearchableTreeView() {}
 	TSharedRef<SModularRigTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
 
 private:

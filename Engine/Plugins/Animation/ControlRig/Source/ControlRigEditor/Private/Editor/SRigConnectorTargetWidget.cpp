@@ -39,7 +39,7 @@ void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 	});
 	RigTreeDelegates.OnSelectionChanged.BindSP(this, &SRigConnectorTargetComboButton::OnConnectorTargetPicked);
 
-	SearchableTreeView = SNew(SSearchableRigHierarchyTreeView)
+	SearchableTreeView = SNew(SRigHierarchySearchableTreeView)
 		.RigTreeDelegates(RigTreeDelegates);
 
 	SComboButton::FArguments ComboButtonArgs;
@@ -156,7 +156,7 @@ void SRigConnectorTargetComboButton::PopulateButtonBox()
 	];
 }
 
-void SRigConnectorTargetComboButton::OnConnectorTargetPicked(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo)
+void SRigConnectorTargetComboButton::OnConnectorTargetPicked(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {
 	if(SelectInfo == ESelectInfo::OnNavigation)
 	{

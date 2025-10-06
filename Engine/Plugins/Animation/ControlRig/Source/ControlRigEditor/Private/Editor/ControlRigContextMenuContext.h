@@ -17,7 +17,7 @@ class URigVMGraph;
 class URigVMNode;
 class URigVMPin;
 class SRigHierarchy;
-class SModularRigModel;
+class SModularRigHierarchy;
 
 USTRUCT(BlueprintType)
 struct FControlRigRigHierarchyDragAndDropContext
@@ -100,7 +100,7 @@ struct FControlRigMenuSpecificContext
 	
 	FControlRigRigHierarchyDragAndDropContext RigHierarchyDragAndDropContext;
 
-	TWeakPtr<SModularRigModel> ModularRigModelPanel;
+	TWeakPtr<SModularRigHierarchy> ModularRigModelPanel;
 	
 	FControlRigGraphNodeContextMenuContext GraphNodeContextMenuContext;
 
@@ -149,7 +149,7 @@ public:
 
 	SRigHierarchy* GetRigHierarchyPanel() const;
 
-	SModularRigModel* GetModularRigModelPanel() const;
+	SModularRigHierarchy* GetModularRigModelPanel() const;
 	
 	IControlRigBaseEditor* GetControlRigEditor() const;
 
