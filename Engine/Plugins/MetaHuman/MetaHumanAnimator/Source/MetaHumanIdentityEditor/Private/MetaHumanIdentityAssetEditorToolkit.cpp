@@ -16,7 +16,6 @@
 #include "MetaHumanIdentityAssetEditorContext.h"
 #include "MetaHumanTemplateMeshComponent.h"
 #include "MetaHumanPredictiveSolversTask.h"
-#include "MetaHumanIdentityStateValidator.h"
 #include "MetaHumanTrace.h"
 #include "MetaHumanSupportedRHI.h"
 
@@ -101,8 +100,6 @@ FMetaHumanIdentityAssetEditorToolkit::FMetaHumanIdentityAssetEditorToolkit(UAsse
 	FMetaHumanIdentityEditorCommands::Register();
 
 	LandmarkConfigHelper = MakeShared<FLandmarkConfigIdentityHelper>();
-
-	IdentityStateValidator = MakeShared<FMetaHumanIdentityStateValidator>();
 
 	const FString LayoutString = TEXT("Standalone_MetaHumanIdentityAssetEditorToolkit_Layout_v1");
 	StandaloneDefaultLayout = FTabManager::NewLayout(FName{ LayoutString })
@@ -379,8 +376,6 @@ void FMetaHumanIdentityAssetEditorToolkit::PostInitAssetEditor()
 		bDepthProcessingEnabled = true;
 	}
 	
-	IdentityStateValidator->PostAssetLoadHashInitialization(Identity);
-
 	GetMetaHumanIdentityViewportClient()->UpdateABVisibility();
 }
 
@@ -782,36 +777,6 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 							);
 						}
 
-						//NOTE: using Warning Triangle Widget directly here will crash, because Identity being edited could be closed and another one opened with the same widget meanwhile
-						//Instead, we use MetaHumanIdentityAssetEditor->WarningTriangleWidget, which we got a bit above from the Context
-						MetaHumanIdentityAssetEditor->WarningTriangleWidget = SNew(SScaleBox)
-							[
-								SNew(SImage)
-								.Image(FAppStyle::GetBrush("Icons.WarningWithColor"))
-								.ToolTipText(TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconTooltip))
-								.Visibility(TAttribute<EVisibility>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconVisibility))
-							];
-
-						FText IconName = FText::FromString(TEXT("Invalidated"));
-						//NOTE: the following method is obscuring the ToolTip type for the entry (TAttribute<FText>, which is exactly what we need to be able to change the tooltip text dynamically) - the optional argument
-						//for the tooltip in InitWidget is const FText; luckily, we can bypass this by directly accessing the ToolTip after creation
-						FToolMenuEntry Entry = FToolMenuEntry::InitWidget(
-							"Invalidation",
-							MetaHumanIdentityAssetEditor->WarningTriangleWidget.ToSharedRef(),
-							IconName,
-							false,
-							true,
-							false
-							//tooltip - doesn't work here, as the widget takes precedence, so the tooltip has to go into the SImage widget
-						);
-
-						FToolMenuSection& IdentityInvalidationSection = InMenu->AddSection(TEXT("IdentityInvalidation"));
-						{
-							IdentityInvalidationSection.AddEntry(
-								Entry
-							);
-						}
-
 						FToolMenuSection& AccountSection = InMenu->AddSection(TEXT("Authentication"));
 						{
 							AccountSection.AddEntry
@@ -830,20 +795,6 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 			);
 		}
 	}
-}
-
-// TODO: This feature is now disabled. Fix or extract any code related to warning triangle in future engine version
-EVisibility FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconVisibility() const
-{
-	return EVisibility::Hidden;
-	//FText InvalidatedText = IdentityStateValidator->GetInvalidationStateToolTip();
-	//EVisibility Visibility = InvalidatedText.IsEmpty () ? EVisibility::Hidden : EVisibility::Visible;
-	//return Visibility;
-}
-
-FText FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconTooltip() const
-{
-	return IdentityStateValidator->GetInvalidationStateToolTip();
 }
 
 bool FMetaHumanIdentityAssetEditorToolkit::CanCreateComponents() const
@@ -1392,8 +1343,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleConform()
 			// caching in the MetaHuman scene capture component they might not get redrawn in the new positions
 			GetMetaHumanIdentityViewportClient()->UpdateABVisibility();
 		}
-
-		IdentityStateValidator->MeshConformedStateUpdate();
 	}
 }
 
@@ -1507,8 +1456,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandlePredictiveSolverTraining()
 					{
 						ResultInfo.Text = LOCTEXT("PredictiveSolversTrainingCompleted", "Preparing for Performance completed.");
 						Status = SNotificationItem::CS_Success;
-						
-						IdentityStateValidator->MeshPreparedForPerformanceUpdate();
 					}
 					else
 					{
@@ -1683,8 +1630,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleFitTeeth()
 		{
 			UpdateContourDataAfterHeadAlignment(TeethPose);
 		}
-		
-		IdentityStateValidator->TeethFittedUpdate();
 	}
 }
 
@@ -3001,7 +2946,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleAutoriggingServiceFinished(bool
 {
 	if (UMetaHumanIdentityFace* Face = Identity->FindPartOfClass<UMetaHumanIdentityFace>())
 	{
-		IdentityStateValidator->MeshAutoriggedUpdate();
 		//if autorigging succeeded and there is the teeth pose present with at least one promoted frame, do FitTeeth automatically
 		UMetaHumanIdentityPose* TeethPose = Face->FindPoseByType(EIdentityPoseType::Teeth);
 		if (InSuccess && TeethPose != nullptr

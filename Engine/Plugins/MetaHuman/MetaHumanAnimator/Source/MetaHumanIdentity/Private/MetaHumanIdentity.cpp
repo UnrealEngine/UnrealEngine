@@ -6,7 +6,6 @@
 #include "MetaHumanIdentityLog.h"
 #include "MetaHumanIdentityViewportSettings.h"
 #include "MetaHumanIdentityPromotedFrames.h"
-#include "MetaHumanIdentityStateValidator.h"
 #include "ImgMediaSource.h"
 #include "PredictiveSolverInterface.h"
 

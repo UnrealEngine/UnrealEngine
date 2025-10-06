@@ -246,10 +246,6 @@ private:
 	/** The range of frames for each media track */
 	TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>> MediaFrameRanges;
 
-	TSharedPtr<SWidget> WarningTriangleWidget;
-
-	TSharedPtr<class FMetaHumanIdentityStateValidator> IdentityStateValidator;
-
 private:
 
 	/** Called to show/hide the TemplateToMetaHuman menu item in response to setting the mh.Identity.EnableTemplateToMetaHuman cvar */
@@ -299,9 +295,6 @@ private:
 
 	/** Returns a tooltip for Configure Components from Conformed command */
 	FText GetConfigureComponentsFromConformedTooltipText() const;
-
-	struct EVisibility GetIdentityInvalidationWarningIconVisibility() const;
-	FText GetIdentityInvalidationWarningIconTooltip() const;
 
 	void HandleAutoriggingServiceFinished(bool InSuccess);
 

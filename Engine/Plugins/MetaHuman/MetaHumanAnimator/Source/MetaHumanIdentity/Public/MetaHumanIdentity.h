@@ -170,8 +170,12 @@ public:
 	UPROPERTY(BlueprintReadWrite, Instanced, Category = "Viewport Settings")
 	TObjectPtr<class UMetaHumanIdentityViewportSettings> ViewportSettings;
 
+#if WITH_EDITORONLY_DATA
+
 	UPROPERTY()
-	EIdentityInvalidationState InvalidationState = EIdentityInvalidationState::None;
+	EIdentityInvalidationState InvalidationState_DEPRECATED = EIdentityInvalidationState::None;
+
+#endif
 
 public:
 
