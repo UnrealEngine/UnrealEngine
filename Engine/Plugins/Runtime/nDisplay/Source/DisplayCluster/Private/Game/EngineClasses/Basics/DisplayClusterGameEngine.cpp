@@ -203,25 +203,6 @@ bool UDisplayClusterGameEngine::InitializeInternals()
 		AudioDeviceManager = nullptr;
 	}
 
-	// Use PreSyncEnd delegate of EndFrame barrier for EndFrameSafe_AnyThread callback
-	const FName& ServiceName = UE::nDisplay::Network::Configuration::ClusterSyncServerName;
-	const TSharedPtr<FDisplayClusterService> ClusterSyncServiceBase = DCAPI->GetPrivateClusterMgr()->GetNodeController()->GetService(ServiceName).Pin();
-	const TSharedPtr<FDisplayClusterClusterSyncService> ClusterSyncService = StaticCastSharedPtr<FDisplayClusterClusterSyncService>(ClusterSyncServiceBase);
-	if (ClusterSyncService)
-	{
-		if (IDisplayClusterBarrier* FrameEndBarrier = ClusterSyncService->GetFrameEndBarrier())
-		{
-			// Trigger EndFrameSafe_AnyThread right from the barrier before any clients leave
-			FrameEndBarrier->GetPreSyncEndDelegate().BindLambda([](FDisplayClusterBarrierPreSyncEndDelegateData&)
-				{
-					if (GDisplayCluster)
-					{
-						GDisplayCluster->GetCallbacks().OnDisplayClusterEndFrameSafe_AnyThread().Broadcast(GFrameCounter);
-					}
-				});
-		}
-	}
-
 	return true;
 }
 

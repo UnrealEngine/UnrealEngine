@@ -55,9 +55,6 @@ public:
 	DECLARE_EVENT_OneParam(IDisplayClusterCallbacks, FDisplayClusterEndFrameEvent, uint64);
 	virtual FDisplayClusterEndFrameEvent& OnDisplayClusterEndFrame() = 0;
 
-	/** Called right after EndFrame barrier sync before any client leaves. Called from a server session thread. **/
-	virtual FDisplayClusterEndFrameEvent& OnDisplayClusterEndFrameSafe_AnyThread() = 0;
-
 	/** Called on DisplayCluster PreTick **/
 	DECLARE_EVENT(IDisplayClusterCallbacks, FDisplayClusterPreTickEvent);
 	virtual FDisplayClusterPreTickEvent& OnDisplayClusterPreTick() = 0;
