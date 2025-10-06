@@ -95,6 +95,15 @@ void SFunctionsView::OnRigVMModified(ERigVMGraphNotifType NotifType, URigVMGraph
 	case ERigVMGraphNotifType::FunctionVariantGuidChanged:
 		FunctionsOutliner->FullRefresh();
 		break;
+	case ERigVMGraphNotifType::NodeAdded:
+	case ERigVMGraphNotifType::NodeRemoved:
+		{
+			if (Cast<URigVMFunctionLibrary>(Graph))
+			{
+				FunctionsOutliner->FullRefresh();
+			}
+			break;
+		}
 	default:
 		break;
 	}
