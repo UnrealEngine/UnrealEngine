@@ -19,7 +19,7 @@ namespace UE::RivermaxMedia
 	/**
 	 * Implements a media texture sample for RivermaxMediaPlayer.  
 	 */
-	class FRivermaxMediaTextureSample : public FMediaIOCoreTextureSampleBase, public UE::RivermaxCore::IRivermaxVideoSample, public TSharedFromThis<FRivermaxMediaTextureSample>
+	class FRivermaxMediaTextureSample : public FMediaIOCoreTextureSampleBase, public UE::RivermaxCore::IRivermaxVideoSample
 	{
 	public:
 		FRivermaxMediaTextureSample();

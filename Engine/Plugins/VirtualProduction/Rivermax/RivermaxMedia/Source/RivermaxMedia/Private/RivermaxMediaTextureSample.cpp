@@ -64,7 +64,7 @@ void FRivermaxMediaTextureSample::InitializeGPUBuffer(const FIntPoint& InResolut
 
 	InputFormat = InSampleFormat;
 	ENQUEUE_RENDER_COMMAND(FRivermaxMediaTextureSample)(
-	[SharedThis = AsShared(), RDGBufferDesc](FRHICommandListImmediate& CommandList)
+	[SharedThis = StaticCastSharedRef<FRivermaxMediaTextureSample>(AsShared()), RDGBufferDesc](FRHICommandListImmediate& CommandList)
 	{
 		SharedThis->GPUBuffer = AllocatePooledBuffer(RDGBufferDesc, TEXT("RmaxInput Buffer"));
 
