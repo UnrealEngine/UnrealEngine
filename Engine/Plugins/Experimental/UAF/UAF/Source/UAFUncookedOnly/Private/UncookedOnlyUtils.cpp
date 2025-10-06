@@ -1899,9 +1899,14 @@ void FUtils::ReplaceVariableReferences(UAnimNextRigVMAssetEditorData* InEditorDa
 								{
 									if (bDifferentVariableSource)
 									{
-										check(FindOuterAsset == ThisOuterAsset && ReplaceOuterAsset != ThisOuterAsset);
+										if (FindOuterAsset == ThisOuterAsset && ReplaceOuterAsset != ThisOuterAsset)
 										{
 											Controller->ReplaceVariableNodeWithSharedVariableNode(VariableNode, ReferenceToReplaceWith.GetName(), ReferenceToReplaceWith.GetObject(), bSetupUndoRedo, bPrintPythonCommands);
+										}
+										else
+										{
+											UE_LOGFMT(LogAnimation, Error, "Found matching instance of Variable Type/Name ({0}/{1}) combination on {2} which differs from {3} from which the replace operation is being executed, this instance will be skipped.",
+											FindReferenceType.ToString(), SoftReferenceToFind.GetName().ToString(), FindOuterAsset->GetPathName(), ThisOuterAsset->GetPathName());
 										}
 									}
 									else
