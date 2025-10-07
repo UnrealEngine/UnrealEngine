@@ -20,7 +20,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FCoverageMapChanged);
 
 	/** Image scaling factor applied during grid detection for display purposes only. This does not affect the accuracy of grid detection during calibration generation */
-	UPROPERTY(config, EditAnywhere, Category = "Visualization")
+	UPROPERTY(config, EditAnywhere, Category = "Visualization", meta = (ClampMin = "0.1", UIMin = "0.1", ClampMax = "1.0", UIMax = "1.0", NoSpinbox = "true"))
 	float ScaleFactor = 0.5;
 
 	/** Maximum number of points for which the block from the grid is considered covered 100% */
