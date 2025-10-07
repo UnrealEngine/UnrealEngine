@@ -262,7 +262,8 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void RequestRefresh();
+	// Request a refresh of the widget. If bForce is true, will ask for refresh even if the widget is closed.
+	void RequestRefresh(bool bForce = false);
 
 	void SetNodeBeingInspected(const UPCGNode* InPCGNode);
 
@@ -273,6 +274,10 @@ public:
 	bool GetFirstStackFromSelection(const UPCGNode* InNode, const UPCGGraph* InGraph, FPCGStack& OutStack) const;
 
 private:
+	void OnTick(double InCurrentTime, bool bForceRefresh = false);
+	
+	bool IsOpen() const;
+	
 	FReply FocusOnDebugObject_OnClicked() const;
 	bool IsFocusOnDebugObjectButtonEnabled() const;
 
