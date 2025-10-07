@@ -96,12 +96,6 @@ TAutoConsoleVariable<int32> CVarNaniteBundleEmulation(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarNaniteBundlePredication(
-	TEXT("r.Nanite.Bundle.Predication"),
-	0,
-	TEXT("Whether to use shader bundle dispatch predication (if supported)")
-);
-
 static int32 GNaniteBundleShading = 0;
 static FAutoConsoleVariableRef CVarNaniteBundleShading(
 	TEXT("r.Nanite.Bundle.Shading"),
@@ -189,35 +183,14 @@ bool CanUseShaderBundleWorkGraph(EShaderPlatform Platform)
 	return bNaniteBundleSupportWorkGraphs && !!GRHISupportsShaderBundleWorkGraphDispatch && RHISupportsWorkGraphs(Platform);
 }
 
+static bool UseWorkGraphForShadingBundles(EShaderPlatform Platform)
+{
+	return  GNaniteBundleShading != 0 && CanUseShaderBundleWorkGraph(Platform) && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0;
+}
+
 static bool UseShadingShaderBundle(EShaderPlatform Platform)
 {
 	return  GNaniteBundleShading != 0 && (!!GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraph(Platform));
-}
-
-static ERHIShaderBundleMethod GetShadingShaderBundleMethod(EShaderPlatform Platform)
-{
-	// Enabling emulation always overrides the other cvars/methods.
-	ERHIShaderBundleMethod Method = ERHIShaderBundleMethod::Emulation;
-
-	if (UseShadingShaderBundle(Platform) && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0)
-	{
-		if (!!GRHISupportsPredication && CVarNaniteBundlePredication.GetValueOnRenderThread() != 0)
-		{
-			Method = ERHIShaderBundleMethod::Predication;
-		}
-		else
-		{
-			Method = ERHIShaderBundleMethod::Platform;
-		}
-	}
-
-	return Method;
-}
-
-static bool UseWorkGraphForNaniteShading(EShaderPlatform Platform)
-{
-	const ERHIShaderBundleMethod BundleMethod = GetShadingShaderBundleMethod(Platform);
-	return CanUseShaderBundleWorkGraph(Platform) && BundleMethod == ERHIShaderBundleMethod::Platform;
 }
 
 static uint32 GetShadingRateTileSizeBits()
@@ -704,7 +677,7 @@ bool LoadBasePassPipeline(
 
 	bool bRenderSkylight = false;
 
-	const bool bUseWorkGraphShaders = UseWorkGraphForNaniteShading(Scene.GetShaderPlatform());
+	const bool bUseWorkGraphShaders = UseWorkGraphForShadingBundles(Scene.GetShaderPlatform());
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>> BasePassShader;
 
 	auto LoadShadingMaterial = [&](const FMaterialRenderProxy* MaterialProxyPtr)
@@ -795,8 +768,8 @@ bool LoadBasePassPipeline(
 
 struct FShadingConfig
 {
-	ERHIShaderBundleMethod BundleMethod;
 	uint8 bBundleShading	: 1;
+	uint8 bBundleEmulation	: 1;
 	uint8 bHighPrecision	: 1;
 	uint8 bShowDrawEvents	: 1;
 };
@@ -972,13 +945,13 @@ static void DispatchComputeShaderBundle(
 	RHICmdList.DispatchComputeShaderBundle([&](FRHICommandDispatchComputeShaderBundle& Command)
 	{
 		Command.ShaderBundle		= ShaderBundle;
-		Command.Method				= ShadingConfig.BundleMethod;
+		Command.bEmulated			= ShadingConfig.bBundleEmulation;
 		Command.RecordArgBuffer		= Intermediates.IndirectArgsBuffer;
 		Command.Dispatches.SetNum(ShaderBundle->NumRecords);
 
 		std::atomic<uint32> PendingPSOs{ 0u };
 
-		TArray<FRHIBatchedShaderParametersAllocator*, SceneRenderingAllocator> Allocators;
+		TArray<FRHIBatchedShaderParametersAllocator*, SceneRenderingAllocator> Allocators; 
 
 		ParallelForWithTaskContext(TEXT("RecordShadingCommands"), Allocators, ShadingCommands.Commands.Num(), 1,
 			[&] (int32, int32)
@@ -1344,12 +1317,12 @@ void DispatchBasePass(
 		SubstrateAdaptativeGbufferEnabled
 	);
 
-	FShadingConfig ShadingConfig;
+	FShadingConfig ShadingConfig{ 0 };
 
 	ShadingConfig.bHighPrecision	= UsingHighPrecisionGBuffer();
 	ShadingConfig.bBundleShading	= ShaderBundle != nullptr && UseShadingShaderBundle(ShaderPlatform);
+	ShadingConfig.bBundleEmulation	= ShadingConfig.bBundleShading && CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 	ShadingConfig.bShowDrawEvents	= GShowMaterialDrawEvents != 0;
-	ShadingConfig.BundleMethod		= GetShadingShaderBundleMethod(ShaderPlatform);
 
 	const bool bParallelDispatch = GRHICommandList.UseParallelAlgorithms() && CVarParallelBasePassBuild.GetValueOnRenderThread() != 0 &&
 								   FParallelMeshDrawCommandPass::IsOnDemandShaderCreationEnabled();

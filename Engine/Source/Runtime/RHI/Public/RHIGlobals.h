@@ -606,11 +606,8 @@ struct FRHIGlobals
 	/** True if the pipeline file cache can be used with this RHI */
 	bool SupportsPipelineFileCache = false;
 
-	/** True if the RHI supports PSO precaching */
+	/** True if the RHI support PSO precaching */
 	bool SupportsPSOPrecaching = false;
-
-	/** True if the RHI supports predication */
-	bool SupportsPredication = false;
 
 	/** True if the RHI supports setting the stencil ref at pixel granularity from the pixel shader */
 	bool SupportsStencilRefFromPixelShader = false;
@@ -911,7 +908,6 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHISupportsArrayIndexFromAnyShader                    GRHIGlobals.SupportsArrayIndexFromAnyShader
 #define GRHISupportsPipelineFileCache                          GRHIGlobals.SupportsPipelineFileCache
 #define GRHISupportsPSOPrecaching                              GRHIGlobals.SupportsPSOPrecaching
-#define GRHISupportsPredication                                GRHIGlobals.SupportsPredication
 #define GRHISupportsStencilRefFromPixelShader                  GRHIGlobals.SupportsStencilRefFromPixelShader
 #define GRHISupportsRasterOrderViews                           GRHIGlobals.SupportsRasterOrderViews
 #define GRHISupportsConservativeRasterization                  GRHIGlobals.SupportsConservativeRasterization

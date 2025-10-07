@@ -175,7 +175,7 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		ERHIShaderBundleMethod Method) final override
+		bool bEmulated) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
@@ -198,7 +198,7 @@ public:
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, State.BoundUniformBuffers, Dispatch.Parameters->ResourceParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, State.BoundUniformBuffers, Dispatch.Parameters->BindlessParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 
-			if (Method == ERHIShaderBundleMethod::Emulation)
+			if (bEmulated)
 			{
 				const uint32 ArgumentOffset = (Dispatch.RecordIndex * ShaderBundleRHI->ArgStride) + ShaderBundleRHI->ArgOffset;
 				FValidationRHI::ValidateDispatchIndirectArgsBuffer(RecordArgBuffer, ArgumentOffset);
@@ -207,7 +207,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 
-		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
+		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
 	}
 	
 	virtual void RHIDispatchGraphicsShaderBundle(
@@ -216,7 +216,7 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		ERHIShaderBundleMethod Method) final override
+		bool bEmulated) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
@@ -249,7 +249,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 #endif
-		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
+		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
 	}
 
 	virtual void RHIBeginUAVOverlap() final override
@@ -559,7 +559,7 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		ERHIShaderBundleMethod Method) final override
+		bool bEmulated) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
@@ -584,7 +584,7 @@ public:
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, BoundUniformBuffers, Dispatch.Parameters->ResourceParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, BoundUniformBuffers, Dispatch.Parameters->BindlessParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 
-			if (Method == ERHIShaderBundleMethod::Emulation)
+			if (bEmulated)
 			{
 				const uint32 ArgumentOffset = (Dispatch.RecordIndex * ShaderBundleRHI->ArgStride) + ShaderBundleRHI->ArgOffset;
 				FValidationRHI::ValidateDispatchIndirectArgsBuffer(RecordArgBuffer, ArgumentOffset);
@@ -593,7 +593,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 
-		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
+		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
 	}
 
 	virtual void RHIDispatchGraphicsShaderBundle(
@@ -602,7 +602,7 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		ERHIShaderBundleMethod Method) final override
+		bool bEmulated) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
@@ -636,18 +636,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 #endif
-		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
-	}
-
-	virtual void RHISetPredication(FRHIBuffer* InPredicationBuffer, ERHIPredicationOp InPredicationOp, uint32 InOffset) final override
-	{
-		FValidationRHI::ValidateDispatchIndirectArgsBuffer(InPredicationBuffer, InOffset);
-		RHIContext->RHISetPredication(InPredicationBuffer, InPredicationOp, InOffset);
-	}
-
-	virtual void RHIUnsetPredication() final override
-	{
-		RHIContext->RHIUnsetPredication();
+		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
 	}
 
 	virtual void RHIBeginUAVOverlap() final override

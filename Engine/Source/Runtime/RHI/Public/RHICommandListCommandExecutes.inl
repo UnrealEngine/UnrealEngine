@@ -249,7 +249,7 @@ void FRHICommandDispatchComputeShaderBundle::Execute(FRHICommandListBase& CmdLis
 		}
 #endif
 	}
-	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
+	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
 }
 
 void FRHICommandDispatchGraphicsShaderBundle::Execute(FRHICommandListBase& CmdList)
@@ -266,19 +266,7 @@ void FRHICommandDispatchGraphicsShaderBundle::Execute(FRHICommandListBase& CmdLi
 		}
 #endif
 	}
-	INTERNAL_DECORATOR_COMPUTE(RHIDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
-}
-
-void FRHICommandSetPredication::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(SetPredication);
-	INTERNAL_DECORATOR(RHISetPredication)(PredicationBuffer, PredicationOp, Offset);
-}
-
-void FRHICommandUnsetPredication::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(UnsetPredication);
-	INTERNAL_DECORATOR(RHIUnsetPredication)();
+	INTERNAL_DECORATOR_COMPUTE(RHIDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
 }
 
 void FRHICommandSetShaderRootConstants::Execute(FRHICommandListBase& CmdList)
