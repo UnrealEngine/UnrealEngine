@@ -7,6 +7,7 @@
 #include "Catch2Includes.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 #include <map>
 #include <vector>
@@ -1366,14 +1367,11 @@ class FScopedErrorHintTest
 	public:
 		FScopedErrorHintTest(FOutputDevice& InDevice) : Device(InDevice)
 		{
-			OriginalVerbosity = LogAutoRTFM.GetVerbosity();
 			GLog->AddOutputDevice(&Device);
-			LogAutoRTFM.SetVerbosity(ELogVerbosity::Display);
 		}
 
 		~FScopedErrorHintTest()
 		{
-			LogAutoRTFM.SetVerbosity(OriginalVerbosity);
 			GLog->RemoveOutputDevice(&Device);
 		}
 
@@ -1381,7 +1379,7 @@ class FScopedErrorHintTest
 		AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1{AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort};
 		AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2{false};
 		AutoRTFMTestUtils::FScopedHazardLogSeverity Scoped3{autortfm_log_info};
-		ELogVerbosity::Type OriginalVerbosity;
+		FLogScopedVerbosityOverride Scoped4{&LogAutoRTFM, ELogVerbosity::Display};
 		FOutputDevice& Device;
 };
 
@@ -1421,4 +1419,40 @@ TEST_CASE("Abort.Language.ErrorHints.EnterCriticalSection")
 
 	// Did we print our message?
 	REQUIRE(StringLog.Contains("A critical section was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.AcquireSRWLockExclusive")
+{
+	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
+	FScopedErrorHintTest TestWith(StringLog);
+
+	FRWLock RW;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		RW.WriteLock();
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(StringLog.Contains("A read-write lock was accessed while inside an AutoRTFM transaction."));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.TryAcquireSRWLockShared")
+{
+	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
+	FScopedErrorHintTest TestWith(StringLog);
+
+	FRWLock RW;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		RW.TryReadLock();
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(StringLog.Contains("A read-write lock was accessed while inside an AutoRTFM transaction."));
 }

@@ -291,6 +291,21 @@ replace it with FTransactionallySafeCriticalSection. If FScopeLock is used, repl
 	AutoRTFM::LogWithCallstack(Severity, "Call stack:");
 }
 
+AUTORTFM_DISABLE static void ReportAutoRTFMRWLockHazard()
+{
+	const autortfm_log_severity Severity = AutoRTFM::ForTheRuntime::GetAutoRTFMHazardLogSeverity();
+	LogAutoRTFMHazard(Severity, R"(%s
+A read-write lock was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native
+read-write locks, but it does support transactionally-safe read-write locks that can be used instead.
+
+Use the call stack below to find the FRWLock accessed immediately before this error occurred, and
+replace it with FTransactionallySafeFRWLock. If FReadScopeLock, FWriteScopeLock or FRWScopeLock are
+used, replace them with UE::TReadScopeLock, UE::TWriteScopeLock or UE::TRWScopeLock.
+)",
+		GetAutoRTFMHazardBanner());
+	AutoRTFM::LogWithCallstack(Severity, "Call stack:");
+}
+
 AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Where)
 {
 #if AUTORTFM_PLATFORM_WINDOWS
@@ -304,6 +319,16 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 	{
 		ReportAutoRTFMCriticalSectionHazard();
 	}
+	else if (Open == &TryAcquireSRWLockExclusive ||
+		Open == &AcquireSRWLockExclusive ||
+		Open == &ReleaseSRWLockExclusive ||
+		Open == &TryAcquireSRWLockShared ||
+		Open == &AcquireSRWLockShared ||
+		Open == &ReleaseSRWLockShared ||
+		Open == &TryAcquireSRWLockExclusive)
+	{
+		ReportAutoRTFMRWLockHazard();
+	}
 #elif AUTORTFM_PLATFORM_LINUX
 	if (Open == &pthread_mutexattr_init ||
 		Open == &pthread_mutexattr_settype ||
@@ -315,6 +340,16 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &pthread_mutex_unlock)
 	{
 		ReportAutoRTFMCriticalSectionHazard();
+	}
+	else if (Open == &pthread_rwlock_init ||
+		Open == &pthread_rwlock_destroy ||
+		Open == &pthread_rwlock_trywrlock ||
+		Open == &pthread_rwlock_wrlock ||
+		Open == &pthread_rwlock_unlock ||
+		Open == &pthread_rwlock_tryrdlock ||
+		Open == &pthread_rwlock_rdlock)
+	{
+		ReportAutoRTFMRWLockHazard();
 	}
 #endif
 
