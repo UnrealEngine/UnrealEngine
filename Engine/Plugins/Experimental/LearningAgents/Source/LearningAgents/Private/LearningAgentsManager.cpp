@@ -341,7 +341,7 @@ UObject* ULearningAgentsManager::GetAgent(const int32 AgentId, const TSubclassOf
 {
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not be removed."), *GetName(), AgentId);
+		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not been removed."), *GetName(), AgentId);
 		return nullptr;
 	}
 	
@@ -368,7 +368,7 @@ void ULearningAgentsManager::GetAgents(TArray<UObject*>& OutAgents, const TArray
 	{
 		if (!HasAgent(AgentIds[AgentIdIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not be removed."), *GetName(), AgentIds[AgentIdIdx]);
+			UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not been removed."), *GetName(), AgentIds[AgentIdIdx]);
 			OutAgents[AgentIdIdx] = nullptr;
 			continue;
 		}
