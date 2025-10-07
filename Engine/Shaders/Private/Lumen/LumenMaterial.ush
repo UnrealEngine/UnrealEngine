@@ -639,6 +639,7 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	Out.bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
 	Out.bIsSimple = GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
 #if SUBSTRATE_ENABLED 
+	Out.bIsSimple = Out.bIsSimple && abs(GBufferData.Anisotropy) == 0;
 	Out.bIsComplex = abs(GBufferData.Anisotropy) > 0 || GBufferData.ShadingModelID == SHADINGMODELID_EYE || GBufferData.ShadingModelID == SHADINGMODELID_HAIR;
 	Out.bIsSingle = !Out.bIsSimple && !Out.bIsComplex;
 #else
