@@ -176,6 +176,9 @@ private:
 	/** Attempt to close any media profile sources being played for this plate */
 	void TryCloseMediaProfileSource();
 	
+	/** Returns true if the plate layer is actively rendering. */
+	bool IsRendering() const;
+	
 private:
 	/** Convenience function to find the last valid pass. */
 	int32 FindLastValidPassIndex(TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
