@@ -236,6 +236,7 @@ class UAnimLayer : public UObject
 	GENERATED_UCLASS_BODY()
 public:
 	UAnimLayer() {};
+	virtual void PostLoad() override;
 
 	void GetAnimLayerObjects(FAnimLayerObjects& InLayerObjects) const;
 	void GetSections(TArray<UMovieSceneSection*>& OutSections) const;
