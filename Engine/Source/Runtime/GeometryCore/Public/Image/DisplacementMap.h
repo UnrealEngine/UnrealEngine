@@ -2,10 +2,7 @@
 
 #pragma once
 
-#include "Engine/Texture.h"
-#include "Serialization/Archive.h"
-
-class FArchive;
+#include "Engine/TextureDefines.h"
 
 namespace UE {
 namespace Geometry {

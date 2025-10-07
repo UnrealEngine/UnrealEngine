@@ -2,13 +2,7 @@
 
 #include "Image/DisplacementMap.h"
 
-#include "ImageCore.h"
-#include "ImageCoreUtils.h"
 #include "MathUtil.h"
-
-#include "Containers/Array.h"
-#include "Containers/ContainerAllocationPolicies.h"
-#include "Serialization/Archive.h"
 
 namespace UE
 {
