@@ -801,12 +801,12 @@ protected:
 	void ProcessUnknownSegment(FInboundSegment& Segment, FNodeInfo& NodeInfo, uint8 SegmentType);
 
 	/**
-	 * Deliver a reassembled message
+	 * Try to deliver the message to the transport layer.
 	 *
 	 * @param ReassembledMessage The message to deliver.
 	 * @param NodeInfo Details of the node that sent the message.
 	 */
-	void DeliverMessage(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage, FNodeInfo& NodeInfo);
+	void TryDeliverMessage(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage, FNodeInfo& NodeInfo);
 
 	/**
 	 * Lookup the reassembled message type and try to determine the source struct type.
@@ -919,7 +919,7 @@ private:
 	void OnPluginLoadingPhaseComplete(ELoadingPhase::Type LoadingPhase, bool bPhaseSuccessful);
 
 	/** Handles a communication error to a particular endpoint.*/
-	void HandleSocketError(const FNodeInfo& NodeInfo) const;
+	void HandleSocketError(const TCHAR* ErrorReference, const FNodeInfo& NodeInfo) const;
 
 	/** Checks all known nodes to see if any segmenters have NeedSending set to true. */
 	bool MoreToSend();

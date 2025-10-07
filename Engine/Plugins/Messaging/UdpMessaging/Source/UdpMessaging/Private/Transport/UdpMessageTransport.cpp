@@ -474,8 +474,12 @@ void FUdpMessageTransport::HandleProcessorMessageReassembled(FUdpReassembledMess
 		}
 		else
 		{
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("Failed to deserialize message from %s"), *NodeId.ToString());
+			TWeakObjectPtr<UScriptStruct> TypeInfo = ReassembledMessagePtr->GetMessageTypeInfo();
+			FString TypeInfoStr = TypeInfo.IsValid() ? TypeInfo->GetName() : TEXT("UKNOWN TYPE");
+			UE_LOG(LogUdpMessaging, Verbose, TEXT("Failed to deserialize message of type %s from %s"), *TypeInfoStr, *NodeId.ToString());
 		}
+		// We always mark the message as delivered even if we can't deserialize it. There may be some messages that can't be deserialized because of missing type information.
+		ReassembledMessagePtr->MarkDelivered();
 	};
 
 	if (DeserializationTasks)

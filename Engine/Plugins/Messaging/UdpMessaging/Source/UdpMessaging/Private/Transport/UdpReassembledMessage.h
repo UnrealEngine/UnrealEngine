@@ -16,7 +16,13 @@ enum class EMessageFlags : uint32;
 class FUdpReassembledMessage
 {
 public:
-
+	enum class EDeliveryStatus : uint8
+	{
+		NotDelivered = 0,
+		PendingDelivery,
+		Delivered
+	};
+		
 	/** Default constructor. */
 	FUdpReassembledMessage() = default;
 
@@ -35,7 +41,7 @@ public:
 		, MessageFlags(InFlags)
 		, PendingSegmentsCount(SegmentCount)
 		, ReceivedBytes(0)
-		, bIsDelivered(false)
+		, DeliveryStatus(EDeliveryStatus::NotDelivered)
 		, RetransmitRequestsCount(0)
 		, Sender(InSender)
 		, Sequence(InSequence)
@@ -227,17 +233,32 @@ public:
 	 */
 	bool IsDelivered() const
 	{
-		return bIsDelivered;
+		return DeliveryStatus == EDeliveryStatus::Delivered;
 	}
 
+	/**
+	 * Get if the message is pending delivery through the transport layer.
+	 */
+	bool IsPendingDelivery() const
+	{
+		return DeliveryStatus == EDeliveryStatus::PendingDelivery;
+	}
+		
 	/**
 	 * Mark the reasembled message as delivered.
 	 */
 	void MarkDelivered()
 	{
-		bIsDelivered = true;
+		DeliveryStatus = EDeliveryStatus::Delivered;
 	}
 
+	/**
+	 * Mark the reasembled message as pending delivery.
+	 */
+	void MarkPendingDelivery()
+	{
+		DeliveryStatus = EDeliveryStatus::PendingDelivery;
+	}
 
 	/**
 	 * Indicates if the first segment of the data is ready.
@@ -261,7 +282,7 @@ public:
 	 */
 	void Reassemble(int32 SegmentNumber, int32 SegmentOffset, const TArray<uint8>& SegmentData, const FDateTime& CurrentTime)
 	{
-		if (IsMalformed() || !IsInitialized() || SegmentData.Num() == 0)
+		if (IsPendingDelivery() || IsMalformed() || !IsInitialized() || SegmentData.Num() == 0)
 		{
 			return;
 		}
@@ -360,8 +381,8 @@ private:
 	/** Holds the number of bytes received so far. */
 	int32 ReceivedBytes;
 
-	/** Holds if the reassembled message has been delivered */
-	bool bIsDelivered;
+	/** Holds if the reassembled message delivery status. This may get set from another thread which is why it is atomic. */
+	std::atomic<EDeliveryStatus> DeliveryStatus;
 
 	/** Holds the number of retransmit requests that were sent since the last segment was received. */
 	int32 RetransmitRequestsCount;

@@ -780,7 +780,7 @@ void FUdpMessageProcessor::ProcessDataSegment(FInboundSegment& Segment, FNodeInf
 	}
 
 	// Deliver or re-sequence message
-	if (!ReassembledMessage->IsComplete() || ReassembledMessage->IsDelivered())
+	if (!ReassembledMessage->IsComplete() || ReassembledMessage->IsPendingDelivery())
 	{
 		return;
 	}
@@ -793,7 +793,7 @@ void FUdpMessageProcessor::ProcessDataSegment(FInboundSegment& Segment, FNodeInf
 		*NodeInfo.Endpoint.ToString());
 
 	AcknowledgeReceipt(DataChunk.MessageId, NodeInfo);
-	DeliverMessage(ReassembledMessage, NodeInfo);
+	TryDeliverMessage(ReassembledMessage, NodeInfo);
 }
 
 
@@ -943,7 +943,7 @@ void FUdpMessageProcessor::LookupAndCacheMessageType(TSharedPtr<FUdpReassembledM
 	}
 }
 
-void FUdpMessageProcessor::DeliverMessage(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage, FNodeInfo& NodeInfo)
+void FUdpMessageProcessor::TryDeliverMessage(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage, FNodeInfo& NodeInfo)
 {
 	// Do not deliver message while saving or garbage collecting since those deliveries will fail anyway...
 	if (ReassembledMessage->GetMessageTypeInfo() == nullptr && (UE::IsSavingPackage() || IsGarbageCollecting()))
@@ -957,8 +957,8 @@ void FUdpMessageProcessor::DeliverMessage(const TSharedPtr<FUdpReassembledMessag
 		MessageReassembledDelegate.ExecuteIfBound(ReassembledMessage, nullptr, NodeInfo.NodeId);
 	}
 
-	// Mark the message delivered but do not remove it from the list yet, this is to prevent the double delivery of reliable message
-	ReassembledMessage->MarkDelivered();
+	// Mark the message pending delivery but do not remove it from the list yet, this is to prevent the double delivery of reliable message.
+	ReassembledMessage->MarkPendingDelivery();
 }
 
 
@@ -1017,9 +1017,9 @@ bool FUdpMessageProcessor::MoreToSend()
 	return false;
 }
 
-void FUdpMessageProcessor::HandleSocketError(const FNodeInfo& NodeInfo) const
+void FUdpMessageProcessor::HandleSocketError(const TCHAR* ErrorReference, const FNodeInfo& NodeInfo) const
 {
-	UE_LOG(LogUdpMessaging, Error,  TEXT("Socket error detected when communicating with %s. Banning communication to that endpoint."), *NodeInfo.Endpoint.ToString());
+	UE_LOG(LogUdpMessaging, Error, TEXT("%s, Socket error detected when communicating with %s, Banning communication to that endpoint."), ErrorReference, *NodeInfo.Endpoint.ToString());
 	ErrorSendingToEndpointDelegate.Execute(NodeInfo.NodeId, NodeInfo.Endpoint);
 }
 
@@ -1132,7 +1132,7 @@ void FUdpMessageProcessor::UpdateKnownNodes()
 		if (!bSuccess || UE::Private::MessageProcessor::ShouldErrorOnConnection(KnownNodePair.Value.Endpoint))
 		{
 			bSuccess = false; // To ensure we trigger the delegate on a forced error.
-			HandleSocketError(KnownNodePair.Value);
+			HandleSocketError(TEXT("UpdateSegmenters"), KnownNodePair.Value);
 			break;
 		}
 
@@ -1140,7 +1140,7 @@ void FUdpMessageProcessor::UpdateKnownNodes()
 		// if there is a socket error, continuing is useless
 		if (!bSuccess)
 		{
-			HandleSocketError(KnownNodePair.Value);
+			HandleSocketError(TEXT("UpdateReassemblers"), KnownNodePair.Value);
 			break;
 		}
 
@@ -1461,6 +1461,13 @@ bool FUdpMessageProcessor::UpdateReassemblers(FNodeInfo& NodeInfo)
 	{
 		TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage = It.Value();
 
+		if (ReassembledMessage->IsDelivered())
+		{
+			// If this is already delivered no need to do anything else. 
+			It.RemoveCurrent();
+			continue;
+		}
+
 		int BytesSent = 0;
 		while (ReassembledMessage->HasPendingAcknowledgements() && BytesSent < MaxNodeByteSend)
 		{
@@ -1492,9 +1499,9 @@ bool FUdpMessageProcessor::UpdateReassemblers(FNodeInfo& NodeInfo)
 		LookupAndCacheMessageType(ReassembledMessage);
 
 		// Try to deliver completed message that couldn't be delivered the first time around
-		if (ReassembledMessage->IsComplete() && !ReassembledMessage->IsDelivered())
+		if (ReassembledMessage->IsComplete() && !ReassembledMessage->IsPendingDelivery())
 		{
-			DeliverMessage(ReassembledMessage, NodeInfo);
+			TryDeliverMessage(ReassembledMessage, NodeInfo);
 		}
 
 		// Remove stale reassembled message if they aren't reliable or are marked delivered
