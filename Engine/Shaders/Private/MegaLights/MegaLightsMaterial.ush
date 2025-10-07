@@ -2,6 +2,10 @@
 
 #pragma once
 
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0 
+#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+#endif
+
 #include "../DeferredShadingCommon.ush"
 #include "../Lumen/LumenPosition.ush"
 
@@ -16,6 +20,7 @@
 #include "../Substrate/SubstrateDeferredLighting.ush"
 #include "../Substrate/SubstrateMaterialSampling.ush"
 #include "../Substrate/SubstrateTile.ush"
+#include "../Substrate/SubstrateRead.ush"
 
 // Types of FMegaLightsMaterial input
 #define INPUT_TYPE_GBUFFER 0
@@ -79,9 +84,14 @@ struct FMegaLightsMaterial
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	FGBufferData GBuffer;
 	uint MacroGroupId;
-	#elif SUBSTRATE_GBUFFER_FORMAT==1
+	#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 	uint ClosureIndex;
 	float PDF;
+	FSubstrateBSDF BSDF;
+	float3x3 BSDFTangentBasis;
+	float BSDFAO;
+	#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
+	FGBufferData GBuffer;
 	FSubstrateBSDF BSDF;
 	float3x3 BSDFTangentBasis;
 	float BSDFAO;
@@ -287,6 +297,21 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	{
 		Out.WorldNormalForPositionBias = ComputeHairNormalForPositionBias(ScreenUV, Out.Depth, Out.WorldNormal);
 	}
+
+	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
+
+	const bool bIsComplex = abs(GBuffer.Anisotropy) > 0 || GBuffer.ShadingModelID == SHADINGMODELID_EYE || GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
+	Out.bIsSimple = Out.bIsSimple && abs(GBuffer.Anisotropy) == 0;
+	Out.bIsSingle = !Out.bIsSimple && !bIsComplex;
+
+	FScreenSpaceData ScreenSpaceData;
+	ScreenSpaceData.GBuffer = GBuffer;
+	ScreenSpaceData.AmbientOcclusion = 1.f;
+	FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
+	Out.BSDF = GBufferBSDF.BSDF;
+	Out.BSDFTangentBasis = GBufferBSDF.BSDFTangentBasis;
+	Out.BSDFAO = GBufferBSDF.BSDFAO;
+	#endif
 
 	return Out;
 }

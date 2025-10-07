@@ -19,12 +19,12 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 	float Dither,
 	uint2 ScreenCoord,
 	inout float SurfaceShadow)
-#if SUBSTRATE_GBUFFER_FORMAT==1 && !INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+#if SUBSTRATE_ENABLED && !INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
 	const uint2 PixelCoord = ScreenCoord;
 
 	FDeferredLightingSplit Out = (FDeferredLightingSplit)0;
-	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
+	#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 	const bool bIsValid = SubstratePixelHeader.ClosureCount > 0;
@@ -83,7 +83,7 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 					ToLight,
 					LightMask,
 					SubstrateShadowTermInputParameters,
-					#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
+					#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 					Substrate.MaterialTextureArray,
 					SubstrateAddressing,
 					SubstratePixelHeader

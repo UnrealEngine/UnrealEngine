@@ -11,13 +11,7 @@ bool IsSimpleShadingTileType(uint TileType)
 {
 	return TileType == TILE_MODE_SIMPLE_SHADING
 		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT
-		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED
-		#if SUBSTRATE_ENABLED
-		|| TileType == TILE_MODE_SINGLE_SHADING
-		|| TileType == TILE_MODE_SINGLE_SHADING_RECT
-		|| TileType == TILE_MODE_SINGLE_SHADING_RECT_TEXTURED
-		#endif
-		;
+		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED;
 }
 
 bool IsRectLightTileType(uint TileType)
