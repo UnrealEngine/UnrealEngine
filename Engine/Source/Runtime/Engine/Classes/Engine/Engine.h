@@ -819,6 +819,10 @@ public:
 	/** Use to specify the navigation system config override class used in UEFN. */
 	UPROPERTY(globalconfig, meta = (MetaClass = "/Script/NavigationSystem.NavSystemConfigOverride", DisplayName = "SceneGraph Navigation System Override Class Name"))
 	FSoftClassPath SceneGraphNavigationSystemOverrideClassName;
+
+	/** Use to specify the navmesh bound volume class used in UEFN. */
+	UPROPERTY(globalconfig, meta = (MetaClass = "/Script/NavigationSystem.NavMesh_NavMeshBoundsVolume", DisplayName = "SceneGraph NavMesh Bounds Volume Class Name"))
+	FSoftClassPath SceneGraphNavMeshBoundsVolumeClassName;
 	
 	/** Sets the AvoidanceManager class, which can be overridden to change AI crowd behavior. */
 	UPROPERTY(globalconfig, noclear, meta=(MetaClass="/Script/Engine.AvoidanceManager", DisplayName="Avoidance Manager Class"))
