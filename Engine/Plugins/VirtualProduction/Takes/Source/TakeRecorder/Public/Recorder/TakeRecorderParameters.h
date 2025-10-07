@@ -39,6 +39,13 @@ struct FTakeRecorderUserParameters
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "User Settings")
 	bool bStopAtPlaybackEnd;
 
+	/**
+	 * Automatically stop recording when the current time code value loops over to before the start timecode value,
+	 * e.g. when a rollover happens (23:59:59 -> 00:00:00:01), or if you started recording at 18:39:12:01 and timecode later jumps to 18:35:00:01.
+	 */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "User Settings")
+	bool bStopOnRollover;
+
 	/** Recommended for use with recorded spawnables. Beware that changes to actor instances in the map after recording may alter the recording when played back */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category="User Settings")
 	bool bRemoveRedundantTracks;

@@ -805,10 +805,47 @@ FQualifiedFrameTime UTakeRecorder::GetRecordTime() const
 		Parameters.Project.bStartAtCurrentTimecode, TimeDilation);
 }
 
+namespace UE::TakeRecorder
+{
+static bool operator<(const FTimecode& InLeft, const FTimecode& InRight)
+{
+	return InLeft.Hours < InRight.Hours
+		|| (InLeft.Hours <= InRight.Hours && InLeft.Minutes < InRight.Minutes)
+		|| (InLeft.Hours <= InRight.Hours && InLeft.Minutes <= InRight.Minutes && InLeft.Seconds < InRight.Seconds)
+		|| (InLeft.Hours <= InRight.Hours && InLeft.Minutes <= InRight.Minutes && InLeft.Seconds <= InRight.Seconds
+			&& InLeft.Frames < InRight.Frames)
+		|| (InLeft.Hours <= InRight.Hours && InLeft.Minutes <= InRight.Minutes && InLeft.Seconds <= InRight.Seconds
+			&& InLeft.Frames <= InRight.Frames && InLeft.Subframe < InRight.Subframe);
+}
+
+static void ShowRolloverNotification()
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		FNotificationInfo Info(LOCTEXT("RolloverMessage.Title", "Timecode rolled over."));
+		Info.SubText = LOCTEXT("RolloverMessage.Subtext", "Recording was stopped because timecode rolled over.");
+		Info.bFireAndForget = true;
+		Info.ExpireDuration = 4.f;
+		
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+}
+}
+
 void UTakeRecorder::InternalTick(float DeltaTime)
 {
 	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_InternalTick);
 	using namespace UE::MovieScene;
+
+	using namespace UE::TakeRecorder;
+	// We assume timecode providers do not change after recording is started.
+	// If no timecode provider is set, then FApp::GetTimecode() == TimecodeAtStart == FTimecode(0,0,0,0).
+	if (Parameters.User.bStopOnRollover && FApp::GetTimecode() < TimecodeAtStart)
+	{
+		ShowRolloverNotification();
+		Stop();
+		return;
+	}
 
 	FScopedSignedObjectModifyDefer FlushOnTick(true);
 
