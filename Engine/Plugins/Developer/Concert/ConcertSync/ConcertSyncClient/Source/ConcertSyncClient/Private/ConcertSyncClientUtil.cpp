@@ -750,11 +750,20 @@ void PurgePackages(TArrayView<const FName> InPackageNames)
 			ExistingPackage->SetDirtyFlag(false);
 
 			CollectObjectToPurge(ExistingPackage);
-			ForEachObjectWithPackage(ExistingPackage, [&CollectObjectToPurge](UObject* InObject)
+
+			// It's unsafe to call CollectObjectToPurge in ForEachObjectWithPackage lambda.
+			// CollectObjectToPurge invokes global callbacks (e.g. closing asset editor), which may cause a NewObject call.
+			// NewObject calls are illegal while iterating through the global UObject hash map.
+			TArray<UObject*> ObjectsInPackage;
+			ForEachObjectWithPackage(ExistingPackage, [&ObjectsInPackage](UObject* InObject)
 			{
-				CollectObjectToPurge(InObject);
+				ObjectsInPackage.Add(InObject);
 				return true;
 			});
+			for (UObject* Subobject : ObjectsInPackage)
+			{
+				CollectObjectToPurge(Subobject);
+			}
 
 			bEditedMapPurged |= EditedMapPackage == ExistingPackage;
 		}
