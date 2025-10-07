@@ -491,7 +491,7 @@ namespace GameFeatureVersePathMapper
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("GameFeatureVersePathMapper::BuildLookup");
 		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR) : FindGFPChunks();
 		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
-
+		TSet<FString> PossibleGFPs;
 		IPluginManager& PluginMan = IPluginManager::Get();
 
 		FInstallBundleResolver InstallBundleResolver(TargetPlatform ? *TargetPlatform->IniPlatformName() : nullptr);
@@ -520,13 +520,17 @@ namespace GameFeatureVersePathMapper
 		};
 		TMap<FString, ChunkOrBundle> GFPToChunkOrBundle;
 		GFPToChunkOrBundle.Reserve(GFPChunks.Num());
+		PossibleGFPs.Reserve(GFPChunks.Num());
 		for (const TPair<FString, int32>& Pair : GFPChunks)
 		{
 			ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.Add(Pair.Key);
 			NewChunkOrBundle.Chunk = Pair.Value;
+			PossibleGFPs.Add(Pair.Key);
 		}
+		
 		for (const FDLCInfo& DLC : DLCInfos)
 		{
+			PossibleGFPs.Reserve(PossibleGFPs.Num() + DLC.Plugins.Num());
 			for (const FString& Plugin : DLC.Plugins)
 			{
 				ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.FindOrAdd(Plugin);
@@ -534,6 +538,7 @@ namespace GameFeatureVersePathMapper
 				{
 					NewChunkOrBundle.BundleName = DLC.InstallBundleName;
 				}
+				PossibleGFPs.Add(Plugin);
 			}
 		}
 
@@ -644,7 +649,7 @@ namespace GameFeatureVersePathMapper
 					continue;
 				}
 
-				if (!GFPChunks.Contains(Dependency.Name))
+				if (!PossibleGFPs.Contains(Dependency.Name))
 				{
 					// Dependency is not a GFP
 					continue;
