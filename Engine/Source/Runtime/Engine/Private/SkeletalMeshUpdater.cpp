@@ -518,7 +518,7 @@ const FSkeletalMeshUpdater::FSubmitData& FSkeletalMeshUpdater::Submit(FRDGBuilde
 			TUniquePtr<FSkeletalMeshUpdatePacket> Packet = Channel.CreatePacket();
 
 			Packet->Init(Scene, GPUSkinCache, TaskData.GPUSkinCachePipeline, Channel.GetPacketInitializer());
-			Channel.Replay(*TaskData.RHICmdList, *Packet, TaskData.LODChanges);
+			Channel.Replay(*TaskData.RHICmdList, *Packet, TaskData.UpdateEvents);
 			Packet->Finalize();
 
 			TaskData.Packets.Emplace(MoveTemp(Packet));

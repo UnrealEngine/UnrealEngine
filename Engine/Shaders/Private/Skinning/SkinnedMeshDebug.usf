@@ -5,9 +5,10 @@
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/BoneTransform.ush"
 #include "/Engine/Private/Visualization.ush"
-#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
+#include "/Engine/Private/Skinning/SkinningSceneDataDecode.ush"
 
 uint PersistentPrimitiveIndex;
+uint bPreviousTransform;
 
 float3 GetBoneColor(uint BoneIndex, uint BoneDepth, uint BoneCount)
 {
@@ -15,7 +16,14 @@ float3 GetBoneColor(uint BoneIndex, uint BoneDepth, uint BoneCount)
 	float Scale = 20.0f;
 	return ColorMapTurbo((float(BoneDepth) / float(BoneCount)) * Scale);
 #else
-	return IntToColor(BoneIndex);
+	if (!bPreviousTransform)
+	{
+		return IntToColor(BoneIndex);
+	}
+	else
+	{
+		return float3(0.5f, 0.5f, 0.5f);
+	}
 #endif
 }
 
@@ -69,7 +77,7 @@ void LineVS(
 		}
 	}
 
-	const float4x4 BoneTransform = MatrixFrom4x3(LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex));
+	const float4x4 BoneTransform = MatrixFrom4x3(LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, bPreviousTransform) + BoneIndex));
 
 	float4x4 BoneObjectSpace;
 

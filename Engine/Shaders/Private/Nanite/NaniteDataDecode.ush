@@ -7,7 +7,7 @@
 #include "../SceneData.ush"
 #include "../WaveOpUtil.ush"
 #include "../BoneTransform.ush"
-#include "../Skinning/SkinningDataDecode.ush"
+#include "../Skinning/SkinningSceneDataDecode.ush"
 #include "/Engine/Shared/NaniteDefinitions.h"
 #include "/Engine/Shared/SkinningDefinitions.h"
 #include "/Engine/Shared/HLSLStaticAssert.h"

@@ -8,6 +8,8 @@
 #include "Animation/AnimBank.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
 
+struct FSkinningHeader;
+
 class FInstancedSkeletalMeshObject : public FSkeletalMeshObject
 {
 public:
@@ -23,12 +25,15 @@ public:
 		ERHIFeatureLevel::Type InFeatureLevel,
 		EType Type);
 
+	~FInstancedSkeletalMeshObject();
+
 	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
 	virtual void ReleaseResources();
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override { return nullptr; }
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override { return {}; }
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override { return {}; }
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
+	virtual void UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
 	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override {}
 
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
@@ -86,7 +91,7 @@ protected:
 
 		FLOD(FSkeletalMeshRenderData* InRenderData, int32 InLOD, ERHIFeatureLevel::Type InFeatureLevel);
 
-		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EBoneTransformStorageMode InBoneTransformStorageMode);
+		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType Type, EBoneTransformStorageMode InBoneTransformStorageMode);
 		void ReleaseResources();
 
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

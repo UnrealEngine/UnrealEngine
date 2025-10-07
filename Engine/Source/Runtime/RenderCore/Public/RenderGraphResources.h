@@ -154,6 +154,11 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
+	FRHIResource* GetRHIUnchecked() const
+	{
+		return ResourceRHI;
+	}
+
 protected:
 	FRDGResource(const TCHAR* InName)
 		: Name(InName)
@@ -161,11 +166,6 @@ protected:
 		, bAllowRHIAccess(0)
 #endif
 	{}
-
-	FRHIResource* GetRHIUnchecked() const
-	{
-		return ResourceRHI;
-	}
 
 	bool HasRHI() const
 	{
@@ -221,6 +221,11 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
+	FRHIUniformBuffer* GetRHIUnchecked() const
+	{
+		return static_cast<FRHIUniformBuffer*>(FRDGResource::GetRHIUnchecked());
+	}
+
 protected:
 	template <typename TParameterStruct>
 	explicit FRDGUniformBuffer(const TParameterStruct* InParameters, const TCHAR* InName)
@@ -229,11 +234,6 @@ protected:
 	{}
 
 private:
-	FRHIUniformBuffer* GetRHIUnchecked() const
-	{
-		return static_cast<FRHIUniformBuffer*>(FRDGResource::GetRHIUnchecked());
-	}
-
 	RENDERCORE_API void InitRHI();
 
 	const FRDGParameterStruct ParameterStruct;
@@ -586,6 +586,12 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
+	/** Returns RHI texture without access checks. */
+	FRHITexture* GetRHIUnchecked() const
+	{
+		return static_cast<FRHITexture*>(FRDGResource::GetRHIUnchecked());
+	}
+
 	inline FRDGTextureHandle GetHandle() const
 	{
 		return Handle;
@@ -620,12 +626,6 @@ public:
 
 private:
 	RENDERCORE_API FRDGTexture(const TCHAR* InName, const FRDGTextureDesc& InDesc, ERDGTextureFlags InFlags);
-
-	/** Returns RHI texture without access checks. */
-	FRHITexture* GetRHIUnchecked() const
-	{
-		return static_cast<FRHITexture*>(FRDGResource::GetRHIUnchecked());
-	}
 
 	/** The handle registered with the builder. */
 	FRDGTextureHandle Handle;
@@ -1343,6 +1343,11 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
+	FRHIBuffer* GetRHIUnchecked() const
+	{
+		return static_cast<FRHIBuffer*>(FRDGResource::GetRHIUnchecked());
+	}
+
 	FRDGBufferHandle GetHandle() const
 	{
 		return Handle;
@@ -1369,11 +1374,6 @@ private:
 
 	/** Finalizes any pending field of the buffer descriptor. */
 	RENDERCORE_API void FinalizeDesc();
-
-	FRHIBuffer* GetRHIUnchecked() const
-	{
-		return static_cast<FRHIBuffer*>(FRDGResource::GetRHIUnchecked());
-	}
 
 	/** Registered handle set by the builder. */
 	FRDGBufferHandle Handle;

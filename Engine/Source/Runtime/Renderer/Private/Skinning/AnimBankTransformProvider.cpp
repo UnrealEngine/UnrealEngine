@@ -65,11 +65,7 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-#if GPUSKIN_USE_SCENE_EXTENSION
 		return true;
-#else
-		return DoesPlatformSupportNanite(Parameters.Platform);
-#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -85,7 +81,7 @@ private:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BankBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, TransformBuffer)
+		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -102,11 +98,7 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-#if GPUSKIN_USE_SCENE_EXTENSION
 		return true;
-#else
-		return DoesPlatformSupportNanite(Parameters.Platform);
-#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -117,13 +109,14 @@ private:
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HeaderBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SrcTransformBuffer)
+		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(SrcTransformBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SrcBoneMapBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, TransformBuffer)
+		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -273,6 +266,12 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 
 	BankData.IdToOffsetMapping.SetNumZeroed(MaxOffsetIndex + 1);
 
+	for (auto& RecordPair : BankRecordMap)
+	{
+		const FAnimBankRecord& BankRecord = RecordPair.Value;
+		BankData.IdToOffsetMapping[BankRecord.RecordId] = ~uint32(0);
+	}
+
 	BankData.bValid = BankData.BlockCount > 0;
 	if (BankData.bValid)
 	{
@@ -280,8 +279,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 
 		// Transform Buffer
 		{
-			const uint32 TransformSize = sizeof(FCompressedBoneTransform) * BankData.TransformCount;
-			BankData.TransformBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(TransformSize), TEXT("AnimBank.Transforms"));
+			BankData.TransformBuffer = GraphBuilder.CreateBuffer(GetCompressedBoneTransformBufferDesc(BankData.TransformCount), TEXT("AnimBank.Transforms"));
 		}
 
 		// Bank Record Data
@@ -472,7 +470,7 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 	{
 		const bool bInterpolating = CVarAnimBankInterp.GetValueOnRenderThread();
 
-		FCompressedBoneTransform* Transforms = GraphBuilder.AllocPODArray<FCompressedBoneTransform>(BankData.TransformCount);
+		TArrayView<FCompressedBoneTransform> Transforms = GraphBuilder.AllocPODArrayView<FCompressedBoneTransform>(BankData.TransformCount);
 
 		uint32 TransformOffset = 0;
 
@@ -491,7 +489,7 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 			const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
 			const float TrackLength = float(BankRecord.FrameCount - 1) * SampleInterval;
 
-			double Time = (double)FMath::Fmod(BankRecord.CurrentTime, TrackLength);
+			double Time = TrackLength == 0.0f ? 0.0 : (double)FMath::Fmod(BankRecord.CurrentTime, TrackLength);
 			if (Time < 0.0)
 			{
 				Time += TrackLength;
@@ -550,16 +548,8 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 
 		// Transform Buffer
 		{
-			const uint32 TransformSize = sizeof(FCompressedBoneTransform) * BankData.TransformCount;
-			BankData.TransformBuffer = CreateByteAddressBuffer(
-				GraphBuilder,
-				TEXT("AnimBank.Transforms"),
-				TransformSize,
-				Transforms,
-				TransformSize,
-				// The buffer data is allocated above on the RDG timeline
-				ERDGInitialDataFlags::NoCopy
-			);
+			BankData.TransformBuffer = GraphBuilder.CreateBuffer(GetCompressedBoneTransformBufferDesc(BankData.TransformCount), TEXT("AnimBank.Transforms"));
+			GraphBuilder.QueueBufferUpload(BankData.TransformBuffer, Transforms.GetData(), Transforms.Num() * sizeof(FCompressedBoneTransform), ERDGInitialDataFlags::NoCopy);
 		}
 	}
 
@@ -621,9 +611,9 @@ void FAnimBankTransformProvider::ScatterAnimation(
 		const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);
 
 		// The proxy may need bones laid out with the bone map indirection built-in.
-		const bool bUseBoneMapBuffer = Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::IndirectBoneMap;
+		const bool bUseBoneMapBuffer = Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap;
 
-		uint32 DstTransformOffset = Indirection.TransformOffset;
+		uint32 DstTransformOffset = Indirection.CurrentTransformOffset;
 
 		for (const uint64 BankId : BankIds)
 		{
@@ -706,11 +696,11 @@ void FAnimBankTransformProvider::ScatterAnimation(
 
 	// Can be null if there are banks, but all are pending (so evaluation is skipped)
 	// None of the blocks will be sourcing from this buffer, ref pose will be written
-	FRDGBufferRef SrcTransformBuffer = TransformBuffer ? TransformBuffer : GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 8u);
+	FRDGBufferRef SrcTransformBuffer = TransformBuffer ? TransformBuffer : GetDefaultCompressedBoneTransformBuffer(GraphBuilder);
 
 	FAnimBankScatterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankScatterCS::FParameters>();
-	PassParameters->TransformBuffer = GraphBuilder.CreateUAV(Context.TransformBuffer);
-	PassParameters->SrcTransformBuffer = GraphBuilder.CreateSRV(SrcTransformBuffer);
+	PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
+	PassParameters->SrcTransformBuffer = GetCompressedBoneTransformSRV(GraphBuilder, SrcTransformBuffer);
 	PassParameters->SrcBoneMapBuffer = Context.HierarchyBufferSRV;
 	PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(ScatterBlockHeaders);
 
@@ -738,7 +728,7 @@ void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProv
 	// Evaluate animation banks
 	{
 		FAnimBankEvaluateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankEvaluateCS::FParameters>();
-		PassParameters->TransformBuffer = GraphBuilder.CreateUAV(BankData.TransformBuffer);
+		PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, BankData.TransformBuffer);
 		PassParameters->BankBuffer = GraphBuilder.CreateSRV(BankData.BankDataBuffer);
 		PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BankData.BoneBlockBuffer);
 

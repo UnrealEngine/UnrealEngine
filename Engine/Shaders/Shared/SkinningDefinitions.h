@@ -2,6 +2,14 @@
 
 #pragma once
 
+#define USE_COMPRESSED_BONE_TRANSFORM 0
+
+#define GPUSKIN_TRANSFORM_STORAGE_BONE_MAP 0
+#define GPUSKIN_TRANSFORM_STORAGE_DIRECT   1
+
+// This path is experimental and currently adds cost to the shader.
+#define GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED 0
+
 #if defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021
 
 #ifdef __cplusplus
@@ -61,8 +69,31 @@ struct FBankScatterHeader
 #define UINT_TYPE uint
 #endif
 
-#define USE_COMPRESSED_BONE_TRANSFORM 0
-#define GPUSKIN_USE_SCENE_EXTENSION 0
+#define SKINNING_BUFFER_HIERARCHY_OFFSET_BITS 22
+#define SKINNING_BUFFER_HIERARCHY_OFFSET_MAX (1 << SKINNING_BUFFER_HIERARCHY_OFFSET_BITS) - 1
+
+#define SKINNING_BUFFER_TRANSFORM_OFFSET_BITS 22
+#define SKINNING_BUFFER_TRANSFORM_OFFSET_MAX (1 << SKINNING_BUFFER_TRANSFORM_OFFSET_BITS) - 1
+
+#define SKINNING_BUFFER_OBJECT_SPACE_OFFSET_BITS 22
+#define SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX (1 << SKINNING_BUFFER_OBJECT_SPACE_OFFSET_BITS) - 1
+
+#define SKINNING_BUFFER_INFLUENCE_BITS 5
+#define SKINNING_BUFFER_INFLUENCE_MAX (1 << SKINNING_BUFFER_INFLUENCE_BITS)
+
+struct FSkinningHeader
+{
+	UINT_TYPE HierarchyBufferOffset   : SKINNING_BUFFER_HIERARCHY_OFFSET_BITS;
+	UINT_TYPE TransformBufferOffset   : SKINNING_BUFFER_TRANSFORM_OFFSET_BITS;
+	UINT_TYPE ObjectSpaceBufferOffset : SKINNING_BUFFER_OBJECT_SPACE_OFFSET_BITS;
+	UINT_TYPE MaxTransformCount       : 16;
+	UINT_TYPE CurrentTransformSlot    : 1;
+	UINT_TYPE MaxInfluenceCount       : SKINNING_BUFFER_INFLUENCE_BITS;
+	UINT_TYPE UniqueAnimationCount    : 7;
+	UINT_TYPE bHasScale               : 1;
+};
+
+#endif // defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021
 
 #if USE_COMPRESSED_BONE_TRANSFORM
 struct FCompressedBoneTransform
@@ -77,28 +108,31 @@ struct FCompressedBoneTransform
 #endif
 #endif
 
-#define SKINNING_BUFFER_HIERARCHY_OFFSET_BITS 22
-#define SKINNING_BUFFER_HIERARCHY_OFFSET_MAX (1 << SKINNING_BUFFER_HIERARCHY_OFFSET_BITS) - 1
+#if USE_COMPRESSED_BONE_TRANSFORM
 
-#define SKINNING_BUFFER_TRANSFORM_OFFSET_BITS 22
-#define SKINNING_BUFFER_TRANSFORM_OFFSET_MAX (1 << SKINNING_BUFFER_TRANSFORM_OFFSET_BITS) - 1
+#define COMPRESSED_BONE_TRANSFORM_PIXEL_FORMAT PF_Unknown 
+#define FPersistentCompressedBoneTransformBuffer TPersistentByteAddressBuffer<FCompressedBoneTransform>
+#define FCompressedBoneTransformBufferScatterUploader TByteAddressBufferScatterUploader<FCompressedBoneTransform>
+#define FCompressedBoneTransformBuffer ByteAddressBuffer
+#define FCompressedBoneTransformRWBuffer RWByteAddressBuffer
 
-#define SKINNING_BUFFER_OBJECT_SPACE_OFFSET_BITS 22
-#define SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX (1 << SKINNING_BUFFER_OBJECT_SPACE_OFFSET_BITS) - 1
+#define SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(Name) SHADER_PARAMETER_SRV(ByteAddressBuffer, Name)
+#define SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(Name) SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, Name)
+#define SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(Name) SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Name)
 
-#define SKINNING_BUFFER_INFLUENCE_BITS 6
-#define SKINNING_BUFFER_INFLUENCE_MAX (1 << SKINNING_BUFFER_INFLUENCE_BITS)
+#else
 
-struct FSkinningHeader
-{
-	UINT_TYPE HierarchyBufferOffset   : SKINNING_BUFFER_HIERARCHY_OFFSET_BITS;
-	UINT_TYPE TransformBufferOffset   : SKINNING_BUFFER_TRANSFORM_OFFSET_BITS;
-	UINT_TYPE ObjectSpaceBufferOffset : SKINNING_BUFFER_OBJECT_SPACE_OFFSET_BITS;
-	UINT_TYPE MaxTransformCount       : 16;
-	UINT_TYPE MaxInfluenceCount       : SKINNING_BUFFER_INFLUENCE_BITS;
-	UINT_TYPE UniqueAnimationCount    : 7;
-	UINT_TYPE bHasScale               : 1;
-};
+#define COMPRESSED_BONE_TRANSFORM_PIXEL_FORMAT PF_A32B32G32R32F
+#define FPersistentCompressedBoneTransformBuffer TPersistentFloat4Buffer<FCompressedBoneTransform>
+#define FCompressedBoneTransformBufferScatterUploader TFloat4BufferScatterUploader<FCompressedBoneTransform>
+#define FCompressedBoneTransformBuffer Buffer<float4>
+#define FCompressedBoneTransformRWBuffer RWBuffer<float4>
+
+#define SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(Name) SHADER_PARAMETER_SRV(Buffer<float4>, Name)
+#define SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(Name) SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, Name)
+#define SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(Name) SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, Name)
+
+#endif
 
 #ifdef __cplusplus
 
@@ -165,5 +199,3 @@ inline void SetCompressedBoneTransformIdentity(FCompressedBoneTransform& Transfo
 }
 
 #endif
-
-#endif // defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021

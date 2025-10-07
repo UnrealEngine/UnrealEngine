@@ -48,6 +48,15 @@ struct FSkeletonBatchKey
 	}
 };
 
+enum class EDirtyBoneTransforms : uint8
+{
+	None     = 0,
+	Current  = 1 << 0,
+	Previous = 1 << 1,
+	All      = Current | Previous
+};
+ENUM_CLASS_FLAGS(EDirtyBoneTransforms);
+
 class FSkinningSceneExtensionProxy;
 
 class FSkinningTransformProvider : public ISceneExtension
@@ -66,15 +75,19 @@ public:
 
 	struct FProviderIndirection
 	{
-		FProviderIndirection(uint32 InIndex, uint32 InTransformOffset, uint32 InHierarchyOffset)
+		FProviderIndirection(uint32 InIndex, uint32 InCurrentTransformOffset, uint32 InPreviousTransformOffset, uint32 InHierarchyOffset, EDirtyBoneTransforms InDirtyBoneTransforms)
 			: Index(InIndex)
-			, TransformOffset(InTransformOffset)
+			, CurrentTransformOffset(InCurrentTransformOffset)
+			, PreviousTransformOffset(InPreviousTransformOffset)
 			, HierarchyOffset(InHierarchyOffset)
+			, DirtyBoneTransforms(InDirtyBoneTransforms)
 		{}
 
 		uint32 Index = 0;
-		uint32 TransformOffset = 0;
+		uint32 CurrentTransformOffset = 0;
+		uint32 PreviousTransformOffset = 0;
 		uint32 HierarchyOffset = 0;
+		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::None;
 	};
 
 	struct FProviderContext
@@ -181,3 +194,8 @@ private:
 
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId();
+
+RENDERER_API FRDGBufferDesc GetCompressedBoneTransformBufferDesc(int32 NumTransforms);
+RENDERER_API FRDGBufferRef GetDefaultCompressedBoneTransformBuffer(FRDGBuilder& GraphBuilder);
+RENDERER_API FRDGBufferSRVRef GetCompressedBoneTransformSRV(FRDGBuilder& GraphBuilder, FRDGBuffer* Buffer);
+RENDERER_API FRDGBufferUAVRef GetCompressedBoneTransformUAV(FRDGBuilder& GraphBuilder, FRDGBuffer* Buffer);

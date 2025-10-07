@@ -306,7 +306,7 @@ public:
 	void InvalidatePathTracedOutput()
 	{
 #if RHI_RAYTRACING
-		bInvalidatePathTracedOutput |= bInvalidatePathTracedOutput;
+		bInvalidatePathTracedOutput = true;
 #endif
 	}
 
@@ -317,11 +317,6 @@ public:
 #else
 		return false;
 #endif
-	}
-
-	bool ShouldRecordLODChanges(FSkeletalMeshObject* MeshObject) const
-	{
-		return false;
 	}
 
 protected:
@@ -405,7 +400,7 @@ public:
 	void Release();
 
 private:
-	FSkeletalMeshUpdateChannel* Channel;
+	FSkeletalMeshUpdateChannel* Channel = nullptr;
 	uint32 Index = INDEX_NONE;
 
 	friend FSkeletalMeshUpdateChannel;
@@ -413,10 +408,10 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////
 
-struct FSkeletalMeshLODChange
+struct FSkeletalMeshUpdateEvent
 {
 	const FSkeletalMeshObject* MeshObject;
-	uint16 LODIndex;
+	int32 LODIndex;
 };
 
 class FSkeletalMeshUpdater
@@ -463,11 +458,11 @@ public:
 		FSubmitData() = default;
 		FSubmitData(const FSubmitData&) = delete;
 
-		// Returns set of LOD changes this update. Must wait on the Filter task before calling.
-		TConstArrayView<FSkeletalMeshLODChange> GetLODChanges() const
+		// Returns set of events that occurred during this update. Must wait on the Filter task before calling.
+		TConstArrayView<FSkeletalMeshUpdateEvent> GetUpdateEvents() const
 		{
 			check(Tasks.Filter.IsCompleted());
-			return LODChanges;
+			return UpdateEvents;
 		}
 
 		const UE::Tasks::FTask& GetFilterTask() const
@@ -491,7 +486,7 @@ public:
 		}
 
 	protected:
-		TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator> LODChanges;
+		TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator> UpdateEvents;
 
 		struct
 		{
@@ -608,8 +603,7 @@ class FSkeletalMeshUpdateChannel
 	{
 		FSkeletalMeshObject* MeshObject = nullptr;
 		FSkeletalMeshDynamicData* DynamicData = nullptr;
-		int16 PendingLODIndex = INDEX_NONE;
-		int16 CurrentLODIndex = INDEX_NONE;
+		int32 LODIndex = INDEX_NONE;
 	};
 
 	struct FSlotRegistry
@@ -632,7 +626,7 @@ class FSkeletalMeshUpdateChannel
 		ENGINE_API virtual ~FBackend();
 
 		virtual TUniquePtr<FSkeletalMeshUpdatePacket> CreatePacket() const = 0;
-		virtual void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges) const = 0;
+		virtual void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator>& UpdateEvents) const = 0;
 
 		int32 GlobalListIndex = INDEX_NONE;
 		TArray<FSkeletalMeshUpdateChannel*> Channels;
@@ -674,9 +668,9 @@ public:
 			return TUniquePtr<FSkeletalMeshUpdatePacket>(new SkeletalMeshUpdatePacketType());
 		}
 
-		void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges) const override
+		void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator>& UpdateEvents) const override
 		{
-			Channel.Replay(RHICmdList, static_cast<SkeletalMeshUpdatePacketType&>(Packet), LODChanges);
+			Channel.Replay(RHICmdList, static_cast<SkeletalMeshUpdatePacketType&>(Packet), UpdateEvents);
 		}
 
 		friend FSkeletalMeshUpdateChannel;
@@ -709,10 +703,10 @@ private:
 		return Backend->CreatePacket();
 	}
 
-	void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges)
+	void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator>& UpdateEvents)
 	{
 		checkf(Backend, TEXT("Backend was released but the channel is still being used."));
-		Backend->Replay(RHICmdList, *this, Packet, LODChanges);
+		Backend->Replay(RHICmdList, *this, Packet, UpdateEvents);
 	}
 
 	void Shutdown();
@@ -722,7 +716,7 @@ private:
 	void PushToStream(TUniquePtr<FOpQueue>&& Ops);
 
 	template <typename SkeletalMeshUpdatePacketType>
-	void Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& Packet, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges);
+	void Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& Packet, TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator>& UpdateEvents);
 
 	FSkeletalMeshUpdatePacket::FInitializer GetPacketInitializer() const
 	{
