@@ -3,6 +3,7 @@
 #include "AnimDataController.h"
 #include "Animation/Skeleton.h"
 #include "AnimDataControllerActions.h"
+#include "ChangeTransactor.h"
 #include "MovieSceneTimeHelpers.h"
 
 #include "Animation/AnimData/IAnimationDataModel.h"

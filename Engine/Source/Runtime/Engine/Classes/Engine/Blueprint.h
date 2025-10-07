@@ -17,12 +17,12 @@
 
 #if WITH_EDITOR
 #include "EngineLogs.h"
-#include "Kismet2/CompilerResultsLog.h"
 #endif
 
 #include "Blueprint.generated.h"
 
 enum class EBlueprintCompileOptions;
+class FCompilerResultsLog;
 class ITargetPlatform;
 class UActorComponent;
 class UEdGraph;
@@ -1146,45 +1146,16 @@ public:
 	/** 
 	 * Sends a message to the CurrentMessageLog, if there is one available.  Otherwise, defaults to logging to the normal channels.
 	 * Should use this for node and blueprint actions that happen during compilation!
+	 * Note, needs to include BlueprintImpl.h in UnrealEd since code is using UnrealEd and this class is in Engine
 	 */
 	template<typename... ArgTypes>
-	void Message_Note(const FString& MessageToLog, ArgTypes... Args)
-	{
-		if (CurrentMessageLog)
-		{
-			CurrentMessageLog->Note(*MessageToLog, Forward<ArgTypes>(Args)...);
-		}
-		else
-		{
-			UE_LOG(LogBlueprint, Log, TEXT("[%s] %s"), *GetName(), *MessageToLog);
-		}
-	}
+	void Message_Note(const FString& MessageToLog, ArgTypes... Args);
 
 	template<typename... ArgTypes>
-	void Message_Warn(const FString& MessageToLog, ArgTypes... Args)
-	{
-		if (CurrentMessageLog)
-		{
-			CurrentMessageLog->Warning(*MessageToLog, Forward<ArgTypes>(Args)...);
-		}
-		else
-		{
-			UE_LOG(LogBlueprint, Warning, TEXT("[%s] %s"), *GetName(), *MessageToLog);
-		}
-	}
+	void Message_Warn(const FString& MessageToLog, ArgTypes... Args);
 
 	template<typename... ArgTypes>
-	void Message_Error(const FString& MessageToLog, ArgTypes... Args)
-	{
-		if (CurrentMessageLog)
-		{
-			CurrentMessageLog->Error(*MessageToLog, Forward<ArgTypes>(Args)...);
-		}
-		else
-		{
-			UE_LOG(LogBlueprint, Error, TEXT("[%s] %s"), *GetName(), *MessageToLog);
-		}
-	}
+	void Message_Error(const FString& MessageToLog, ArgTypes... Args);
 #endif
 	
 #if WITH_EDITORONLY_DATA

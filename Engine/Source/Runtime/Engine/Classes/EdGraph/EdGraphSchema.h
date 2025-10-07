@@ -10,9 +10,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "UObject/ObjectKey.h"
 #include "Input/Reply.h"
-#if WITH_EDITOR
-#include "Kismet2/Kismet2NameValidators.h"
-#endif
 #include "EdGraphSchema.generated.h"
 
 class FSlateRect;

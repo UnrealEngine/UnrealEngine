@@ -118,4 +118,6 @@ private:
 	friend class FAnimDataControllerTestBase;
 	friend UE::Anim::FOpenBracketAction;
 	friend UE::Anim::FCloseBracketAction;
+
+	DECLARE_TRANSACTION_CONTROLLER
 };

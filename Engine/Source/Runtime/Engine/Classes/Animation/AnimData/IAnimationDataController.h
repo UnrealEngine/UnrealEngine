@@ -12,10 +12,6 @@
 #include "Algo/Transform.h"
 #include "Animation/AnimCurveTypes.h"
 
-#if WITH_EDITOR
-#include "ChangeTransactor.h"
-#endif // WITH_EDITOR
-
 #include "IAnimationDataController.generated.h"
 
 #define LOCTEXT_NAMESPACE "IAnimationDataController"
@@ -809,36 +805,6 @@ protected:
 	
 	static constexpr int32 DefaultCurveFlags = EAnimAssetCurveFlags::AACF_Editable;
 
-#if WITH_EDITOR
-	typedef TUniquePtr<UE::FScopedCompoundTransaction> FTransaction;
-	FTransaction ConditionalTransaction(const FText& Description, bool bCondition)
-	{
-		if (UE::FChangeTransactor::CanTransactChanges() && bCondition)
-		{ 
-			return MakeUnique<UE::FScopedCompoundTransaction>(ChangeTransactor, Description);
-		}
-
-		return nullptr;
-	}
-
-	typedef TUniquePtr<IAnimationDataController::FScopedBracket> FBracket; 
-	FBracket ConditionalBracket(const FText& Description, bool bCondition)
-	{	
-		return MakeUnique<IAnimationDataController::FScopedBracket>(this, Description, UE::FChangeTransactor::CanTransactChanges() && bCondition);	
-	}
-
-	template<typename ActionClass, class... ActionArguments>
-	void ConditionalAction(bool bCondition, ActionArguments&&... Arguments)
-	{
-		if (UE::FChangeTransactor::CanTransactChanges() && bCondition) \
-		{ 
-			ChangeTransactor.AddTransactionChange<ActionClass>(Forward<ActionArguments>(Arguments)...); \
-		}
-	}
-protected:
-	UE::FChangeTransactor ChangeTransactor;
-#endif // WITH_EDITOR
-
 public:
 	template <typename FmtType, typename... Types>
 	static void ReportObjectWarningf(const UObject* ErrorObject, const FmtType& Fmt, Types... Args)
@@ -865,8 +831,38 @@ private:
 	friend UE::Anim::FCloseBracketAction;
 };
 
+// Add this to subclasses for change transactor. Note, this code uses UnrealEd types and this file is in Engine
+// Needs to include "ChangeTransactor.h"
+#define DECLARE_TRANSACTION_CONTROLLER \
+		typedef TUniquePtr<UE::FScopedCompoundTransaction> FTransaction; \
+		FTransaction ConditionalTransaction(const FText& Description, bool bCondition) \
+		{ \
+			if (UE::FChangeTransactor::CanTransactChanges() && bCondition) \
+			{  \
+				return MakeUnique<UE::FScopedCompoundTransaction>(ChangeTransactor, Description); \
+			} \
+			return nullptr; \
+		} \
+		typedef TUniquePtr<IAnimationDataController::FScopedBracket> FBracket;  \
+		FBracket ConditionalBracket(const FText& Description, bool bCondition) \
+		{	 \
+			return MakeUnique<IAnimationDataController::FScopedBracket>(this, Description, UE::FChangeTransactor::CanTransactChanges() && bCondition);	 \
+		} \
+		template<typename ActionClass, class... ActionArguments> \
+		void ConditionalAction(bool bCondition, ActionArguments&&... Arguments) \
+		{ \
+			if (UE::FChangeTransactor::CanTransactChanges() && bCondition) \
+			{  \
+				ChangeTransactor.AddTransactionChange<ActionClass>(Forward<ActionArguments>(Arguments)...); \
+			} \
+		} \
+	protected: \
+		UE::FChangeTransactor ChangeTransactor; \
+
+
 #define CONDITIONAL_TRANSACTION(Text) FTransaction Transaction = ConditionalTransaction(Test, bShouldTransact);
 #define CONDITIONAL_BRACKET(Text) FBracket Bracket = ConditionalBracket(Text, bShouldTransact);
 #define CONDITIONAL_ACTION(ActionClass, ...) ConditionalAction<ActionClass>(bShouldTransact, __VA_ARGS__);
 
 #undef LOCTEXT_NAMESPACE // "IAnimationDataController"
+
