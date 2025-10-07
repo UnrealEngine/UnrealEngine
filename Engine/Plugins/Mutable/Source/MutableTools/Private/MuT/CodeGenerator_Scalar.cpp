@@ -55,7 +55,7 @@ namespace UE::Mutable::Private
 		Key.Node = Untyped;
 		Key.Options = Options;
 		{
-			UE::TUniqueLock Lock(GeneratedStrings.Mutex);
+			UE::TUniqueLock Lock(GeneratedScalars.Mutex);
 			FGeneratedScalarsMap::ValueType* Found = GeneratedScalars.Map.Find(Key);
 			if (Found)
 			{
