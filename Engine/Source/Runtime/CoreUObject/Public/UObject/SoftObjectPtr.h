@@ -79,12 +79,12 @@ public:
 	}
 
 	/** Synchronously load (if necessary) and return the asset object represented by this asset ptr */
-	UObject* LoadSynchronous() const
+	UObject* LoadSynchronous(ELoadFlags LoadFlags = LOAD_None) const
 	{
 		UObject* Asset = Get();
 		if (Asset == nullptr && !IsNull())
 		{
-			ToSoftObjectPath().TryLoad();
+			ToSoftObjectPath().TryLoad(nullptr, LoadFlags);
 			
 			// TryLoad will have loaded this pointer if it is valid
 			Asset = Get();
@@ -972,9 +972,9 @@ public:
 	}
 
 	/** Synchronously load (if necessary) and return the asset object represented by this asset ptr */
-	UClass* LoadSynchronous() const
+	UClass* LoadSynchronous(ELoadFlags LoadFlags = LOAD_None) const
 	{
-		UObject* Asset = SoftObjectPtr.LoadSynchronous();
+		UObject* Asset = SoftObjectPtr.LoadSynchronous(LoadFlags);
 		UClass* Class = dynamic_cast<UClass*>(Asset);
 		if (!Class || !Class->IsChildOf(TClass::StaticClass()))
 		{

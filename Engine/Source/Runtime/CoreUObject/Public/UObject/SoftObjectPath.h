@@ -310,9 +310,10 @@ public:
 	/**
 	 * Attempts to load the asset, this will call LoadObject which can be very slow
 	 * @param InLoadContext Optional load context when called from nested load callstack
+	 * @params LoadFlags Flags to forward to LoadObject e.g. LOAD_Quiet
 	 * @return Loaded UObject, or nullptr if the reference is null or the asset fails to load
 	 */
-	COREUOBJECT_API UObject* TryLoad(FUObjectSerializeContext* InLoadContext = nullptr) const;
+	COREUOBJECT_API UObject* TryLoad(FUObjectSerializeContext* InLoadContext = nullptr, ELoadFlags LoadFlags = LOAD_None) const;
 
 	/**
 	 * Attempts to asynchronously load the object referenced by this path.

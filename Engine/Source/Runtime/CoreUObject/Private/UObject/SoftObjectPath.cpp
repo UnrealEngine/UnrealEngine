@@ -778,7 +778,7 @@ bool FSoftObjectPath::RemapPackage(FName OldPackageName, FName NewPackageName)
 	return AssetPath.RemapPackage(OldPackageName, NewPackageName);
 }
 
-UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
+UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext, ELoadFlags LoadFlags /* = LOAD_None */) const
 {
 	UObject* LoadedObject = nullptr;
 
@@ -815,7 +815,7 @@ UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 			}
 #endif
 
-			LoadedObject = StaticLoadObject(UObject::StaticClass(), nullptr, *PathString, nullptr, LOAD_None, nullptr, true);
+			LoadedObject = StaticLoadObject(UObject::StaticClass(), nullptr, *PathString, nullptr, LoadFlags, nullptr, true);
 
 			// Look at core redirects if we didn't find the object
 			if (!LoadedObject && SoftObjectPath::bResolveCoreRedirects)
@@ -823,7 +823,7 @@ UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 				FSoftObjectPath FixupObjectPath = *this;
 				if (FixupObjectPath.FixupCoreRedirects())
 				{
-					LoadedObject = LoadObject<UObject>(nullptr, *FixupObjectPath.ToString());
+					LoadedObject = LoadObject<UObject>(nullptr, *FixupObjectPath.ToString(), {}, LoadFlags);
 				}
 			}
 
