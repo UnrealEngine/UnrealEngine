@@ -148,6 +148,9 @@ COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogScriptSerialization, Log, All);
 	typedef FRWLock FUClassFuncLock;
 #endif
 
+#ifndef UE_WITH_IMMUTABLE_CDO
+	#define UE_WITH_IMMUTABLE_CDO (UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM)
+#endif
 
 /*-----------------------------------------------------------------------------
 	FRepRecord.
@@ -3924,7 +3927,7 @@ public:
 	TObjectPtr<UObject> ClassDefaultObject;
 
 protected:
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 	TObjectPtr<UObject> ImmutableDefaultObject;
 #endif
 
@@ -4383,7 +4386,7 @@ public:
 	 * @param bCreateIfNeeded if true (default) then the CDO is created if it is null
 	 * @return the immutable CDO for this class
 	 */
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 	const UObject* GetImmutableDefaultObject(bool bCreateIfNeeded = true) const
 	{
 		if (ImmutableDefaultObject == nullptr && bCreateIfNeeded)
@@ -4734,7 +4737,7 @@ private:
 	 */
 	COREUOBJECT_API void AssembleReferenceTokenStreamInternal(bool bForce = false);
 	COREUOBJECT_API void InternalCreateDefaultObjectWrapper() const;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 	COREUOBJECT_API void InternalCreateImmutableDefaultObject() const;
 #endif
 protected:

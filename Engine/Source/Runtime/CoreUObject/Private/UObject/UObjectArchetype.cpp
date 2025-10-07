@@ -171,7 +171,7 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 		if (!Result)
 		{
 			// nothing found, I am not a CDO, so this is just the class CDO
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 			if (bUseImmutableArchetype)
 			{
 				Result = const_cast<UObject*>(Class->GetImmutableDefaultObject());

@@ -4949,7 +4949,7 @@ void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 		This->CallAddReferencedObjects(This->ClassDefaultObject, Collector);
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 	Collector.AddStableReference(&This->ImmutableDefaultObject);
 #endif
 
@@ -5697,7 +5697,7 @@ void UClass::InternalCreateDefaultObjectWrapper() const
 	const_cast<UClass*>(this)->CreateDefaultObject();
 }
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 void UClass::InternalCreateImmutableDefaultObject() const
 {
 	UObject* DefaultObject = GetDefaultObject();
@@ -5738,7 +5738,7 @@ void UClass::InternalCreateImmutableDefaultObject() const
 void UClass::SetDefaultObject(UObject* InClassDefaultObject)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 	if (InClassDefaultObject != ClassDefaultObject && ImmutableDefaultObject)
 	{
 		ImmutableDefaultObject->ClearFlags(RF_ClassDefaultObject | RF_ImmutableDefaultObject | RF_ArchetypeObject);
@@ -5754,7 +5754,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UClass::PostLoadDefaultObject(UObject* Object)
 {
 	Object->PostLoad();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 	// Construct the immutable version of the CDO immediately after the CDO has been loaded
 	GetImmutableDefaultObject();
 #endif
