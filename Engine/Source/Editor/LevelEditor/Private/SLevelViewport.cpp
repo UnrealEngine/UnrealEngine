@@ -2598,6 +2598,10 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 				switch (ViewMode)
 				{
 				case VMI_Lit_Wireframe:
+				case VMI_Clay:
+				case VMI_Zebra:
+				case VMI_FrontBackFace:
+				case VMI_RandomColor:
 					return false;
 				default:
 					return true;

@@ -581,11 +581,6 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_FrontBackFace ||
 			ViewModeIndex == VMI_RandomColor)
 		{
-			static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.GeometryInspection.DrawWireframe"));
-			const bool bDrawWireframe = (ICVar && ICVar->GetValueOnGameThread());
-
-			EngineShowFlags.SetMeshEdges(bDrawWireframe);
-
 			EngineShowFlags.SetLighting(false);
 			EngineShowFlags.SetCapsuleShadows(false);
 			EngineShowFlags.SetContactShadows(false);

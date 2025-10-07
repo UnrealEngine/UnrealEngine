@@ -741,16 +741,11 @@ void SEditorViewport::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsZebraViewModeEnabled, false ) );
 	
-	IConsoleVariable* ShowWireframeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GeometryInspection.DrawWireframe"));
-	check(ShowWireframeCVar);
 	CommandListRef.MapAction(
 		Commands.GeometryInspectionShowWireframe,
-		FExecuteAction::CreateLambda([=]()
-		{
-			ShowWireframeCVar->Set(!ShowWireframeCVar->GetBool());
-		}),
-		FCanExecuteAction::CreateLambda([]() { return true; }),
-		FIsActionChecked::CreateLambda([=]() { return ShowWireframeCVar->GetBool(); })
+		FExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::ToggleGeometryInspectionShowWireframe ),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP( ClientRef, &FEditorViewportClient::IsSetGeometryInspectionShowWireframe )
 	);
 
 	BindShowCommands( CommandListRef );

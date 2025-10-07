@@ -2157,7 +2157,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 				);
 			}
 		}
-		
+
 		{
 			struct Local
 			{
@@ -2249,7 +2249,8 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 								.Style(&FAppStyle::Get(), "Menu.SpinBox")
 								.Font( FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ) )
 								.MinValue(1.f)
-								.MaxValue(32.f)
+								.MaxValue(64.f)
+								.MaxSliderValue(32.f)
 								.SupportDynamicSliderMaxValue(false)
 								.Value_Static ( &FEditorViewportClient::GetZebraViewModeStripeCount )
 								.OnValueChanged_Lambda( [EditorViewportWeakPtr](uint16 NewValue)

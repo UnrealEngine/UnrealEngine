@@ -4829,9 +4829,15 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	const bool bRayTracingDebugEnabled = CurrentViewMode == VMI_RayTracingDebug && CurrentRayTracingDebugVisualizationMode != NAME_None;
 	const bool bVisualizeGPUSkinCache = CurrentViewMode == VMI_VisualizeGPUSkinCache && CurrentGPUSkinCacheVisualizationMode != NAME_None;
 	const bool bCanDisableTonemapper = bVisualizeBufferEnabled || bVisualizeGPUSkinCache || (bRayTracingDebugEnabled && !GetRayTracingVisualizationData().GetModeTonemapped(CurrentRayTracingDebugVisualizationMode));
-	
+	const bool bIsGeometryInspectionMode = CurrentViewMode == VMI_Clay || CurrentViewMode == VMI_Zebra || CurrentViewMode == VMI_FrontBackFace || CurrentViewMode == VMI_RandomColor;
+
 	EngineShowFlagOverride(ESFIM_Editor, ViewFamily.ViewMode, ViewFamily.EngineShowFlags, bCanDisableTonemapper);
 	EngineShowFlagOrthographicOverride(IsPerspective(), ViewFamily.EngineShowFlags);
+
+	if (bIsGeometryInspectionMode && bIsGeometryInspectionWireframeOn)
+	{
+		ViewFamily.EngineShowFlags.SetMeshEdges(true);
+	}
 
 	UpdateLightingShowFlags( ViewFamily.EngineShowFlags );
 
@@ -6353,6 +6359,16 @@ bool FEditorViewportClient::IsSetShowCollisionChecked() const
 	return EngineShowFlags.Collision;
 }
 
+void FEditorViewportClient::ToggleGeometryInspectionShowWireframe()
+{
+	bIsGeometryInspectionWireframeOn = !bIsGeometryInspectionWireframeOn;
+	Invalidate();
+}
+
+bool FEditorViewportClient::IsSetGeometryInspectionShowWireframe() const
+{
+	return bIsGeometryInspectionWireframeOn;
+}
 
 void FEditorViewportClient::SetViewMode(EViewModeIndex InViewModeIndex)
 {
@@ -6422,7 +6438,7 @@ bool FEditorViewportClient::IsZebraViewModeEnabled(bool bHorizontal) const
 
 void FEditorViewportClient::SetZebraViewModeStripeCount(uint8 InStripeCount)
 {
-	if (InStripeCount>0 && InStripeCount<32)
+	if (InStripeCount>0 && InStripeCount<64)
 	{
 		if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
 		{

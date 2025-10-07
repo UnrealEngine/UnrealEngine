@@ -485,6 +485,12 @@ public:
 
 	/** Callback for checking the collision geometry show flag. */
 	UNREALED_API bool IsSetShowCollisionChecked() const;
+	
+	/** Callback for toggling the geometry inspection show wireframe flag. */
+	UNREALED_API void ToggleGeometryInspectionShowWireframe();
+
+	/** Callback for checking the geometry inspection show wireframe flag. */
+	UNREALED_API bool IsSetGeometryInspectionShowWireframe() const;
 
 	/** Gets ViewportCameraTransform object for the current viewport type */
 	FViewportCameraTransform& GetViewTransform()
@@ -2300,6 +2306,9 @@ private:
 	 * true during FEditorViewportClient::StopTracking. Used to guard against reentry.
 	 */
 	bool bIsTrackingBeingStopped;
+
+	/** true if Geometry Inspection Mode Wireframe option is on. */
+	bool bIsGeometryInspectionWireframeOn = true;
 };
 
 
