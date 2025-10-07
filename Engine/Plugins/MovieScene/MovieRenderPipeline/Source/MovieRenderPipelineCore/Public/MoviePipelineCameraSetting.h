@@ -47,12 +47,15 @@ public:
 	bool bOverrideCameraOverscan;
 	
 	/**
-	* Overscan percent allows to render additional pixels beyond the set resolution and can be used in conjunction 
-	* with EXR file output to add post-processing effects such as lens distortion.
-	* Please note that using this feature might affect the results due to auto-exposure and other camera settings.
-	* On EXR this will produce a 1080p image with extra pixel data hidden around the outside edges for use 
-	* in post production. For all other formats this will increase the final resolution and no pixels will be hidden 
-	* (ie: 1080p /w 0.1 overscan will make a 2112x1188 jpg, but a 1080p exr /w 96/54 pixels hidden on each side)
+	* Overscan percent enables rendering additional pixels beyond the current target resolution, and can be used in conjunction 
+	* with the EXR output format to add post-processing effects such as lens distortion. Please note that using this feature may cause
+	* the render to appear different in some scenarios (for example, auto-exposure may be impacted due to the increased FoV picking
+	* up additional lighting).
+	* 
+	* With EXR outputs, the non-overscanned pixel data is contained in the EXR "display window", and the overscanned pixel data is
+	* contained in the "data window". For example, a 1920x1080 render with 0.1 overscan will result in a 2112x1188 render; the display
+	* window will be 1920x1080, and the data window will be 2112x1188. For all other formats, the pixels are cropped to the
+	* original target resolution (ie, no extra pixel data is included).
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (DisplayName = "Overscan Percentage Override", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bOverrideCameraOverscan"), Category = "Camera Settings")
 	float OverscanPercentage;
