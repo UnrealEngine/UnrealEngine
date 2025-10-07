@@ -48,15 +48,25 @@ namespace UE::Mass
 
 			TypeDataMap.Add(FTypeHandle(TypeHandle.TypeKey), MoveTemp(TypeInfo));
 		}
-		else if (testableEnsureMsgf(bBuiltInTypesRegistered == false, TEXT("Registered type overriding is supported only as part of built-in types registration.")))
+		else
 		{
-			// we're overriding the existing data with the new data in assumption it's more up-to-date.
-			// The most common occurence of this will be with already registered subsystems' subclasses.
-			// The subclasses can change the data registered on their behalf by the super class,
-			// but most of the time that won't be necessary.
+			// We're registering the same type multiple times. There are multiple cases where this can happen:
+			//
+			// * The most common occurrence of this will be with already registered subsystems' subclasses. The
+			//   subclasses can change the data registered on their behalf by the super class, but most of the time that
+			//   won't be necessary. We assume the new data is is more up-to-date and overwrite the existing data with
+			//   the new data.
+			//
+			// * A GameFeaturePlugin is activating for a second time (e.g. activate > deactivate > activate). In this
+			//   case we allow the duplicate registration as long as the type info is identical.
+			//
+			// In theory we should ensure that the new type info matches the old type info (for the second case only),
+			// but FRelationTypeTraits contains a TFunction and does not support operator==.
+
+			UE_LOG(LogMass, Verbose, TEXT("Re-registering type: %s"), *InType->GetName());
 			*ExistingData = MoveTemp(TypeInfo);
 		}
-		
+
 		return TypeHandle;
 	}
 
