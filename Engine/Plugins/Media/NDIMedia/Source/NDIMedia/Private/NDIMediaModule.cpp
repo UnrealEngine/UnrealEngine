@@ -40,7 +40,7 @@ FNDIMediaRuntimeLibrary::FNDIMediaRuntimeLibrary(const FString& InLibraryPath)
 	if (LibHandle)
 	{
 		typedef const NDIlib_v5* (*NDIlib_v5_load_ptr)(void);
-		if (const NDIlib_v5_load_ptr NDILib_v5_load = static_cast<NDIlib_v5_load_ptr>(FPlatformProcess::GetDllExport(LibHandle, TEXT("NDIlib_v5_load"))))
+		if (const NDIlib_v5_load_ptr NDILib_v5_load = reinterpret_cast<NDIlib_v5_load_ptr>(FPlatformProcess::GetDllExport(LibHandle, TEXT("NDIlib_v5_load"))))
 		{
 			Lib = NDILib_v5_load();
 			if (Lib != nullptr)
@@ -97,6 +97,8 @@ void FNDIMediaModule::StartupModule()
 {
 	// supported platforms
 	SupportedPlatforms.Add(TEXT("Windows"));
+	SupportedPlatforms.Add(TEXT("Mac"));
+	SupportedPlatforms.Add(TEXT("Linux"));
 
 	// supported schemes
 	SupportedUriSchemes.Add(TEXT("ndi")); // Also in NdiDeviceProvider.cpp
@@ -246,7 +248,14 @@ namespace UE::NDIMedia::Private
 	
 		if (bInUseBundled)
 		{
-			LibraryPath = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("NDIMedia"))->GetBaseDir(), TEXT("/Binaries/ThirdParty/Win64"));
+			LibraryPath = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("NDIMedia"))->GetBaseDir(), TEXT("Binaries"), TEXT("ThirdParty"));
+#if PLATFORM_WINDOWS
+			LibraryPath = FPaths::Combine(LibraryPath, TEXT("Win64"));
+#elif PLATFORM_MAC 
+			LibraryPath = FPaths::Combine(LibraryPath, TEXT("Mac"));
+#elif PLATFORM_LINUX
+			LibraryPath = FPaths::Combine(LibraryPath, TEXT("Linux"));
+#endif
 		}
 		else
 		{
