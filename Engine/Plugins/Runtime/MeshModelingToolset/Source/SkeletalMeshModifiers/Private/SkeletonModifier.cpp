@@ -8,6 +8,7 @@
 #include "FileHelpers.h"
 #include "MeshDescription.h"
 #include "Animation/Skeleton.h"
+#include "Misc/ITransaction.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMeshAttributes.h"
 #include "Animation/AnimSequence.h"

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "RigVMAsset.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "RigVMModel/RigVMGraph.h"

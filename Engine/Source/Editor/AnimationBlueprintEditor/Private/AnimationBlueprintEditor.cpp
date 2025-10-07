@@ -86,6 +86,7 @@
 #include "Input/Reply.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/DebuggerCommands.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "Layout/Visibility.h"
 #include "Logging/TokenizedMessage.h"
 #include "Math/UnrealMathSSE.h"

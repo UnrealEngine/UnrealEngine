@@ -10,6 +10,7 @@
 #include "PhysicsControlAssetEditorAnimInstance.generated.h"
 
 class UAnimSequence;
+struct FBodyInstance;
 
 UCLASS(transient, NotBlueprintable)
 class UPhysicsControlAssetEditorAnimInstance : public UAnimPreviewInstance
@@ -25,6 +26,3 @@ class UPhysicsControlAssetEditorAnimInstance : public UAnimPreviewInstance
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 };
-
-
-

@@ -9,6 +9,7 @@
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeSpawner.h"
 #include "K2Node_CallFunction.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "KismetCompiler.h"
 
 #define LOCTEXT_NAMESPACE "DataprepActionK2Node"

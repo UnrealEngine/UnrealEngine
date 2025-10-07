@@ -51,6 +51,7 @@
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanWardrobeItem.h"
+#include "Misc/ITransaction.h"
 #include "Verification/MetaHumanCharacterValidation.h"
 #include "Misc/FileHelper.h"
 #include "PackageTools.h"

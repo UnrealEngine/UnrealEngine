@@ -3,6 +3,7 @@
 #include "Animation/AssetDefinition_AnimBlueprint.h"
 
 #include "ContentBrowserMenuContexts.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "Misc/PackageName.h"
 #include "ToolMenus.h"
 #include "Misc/MessageDialog.h"

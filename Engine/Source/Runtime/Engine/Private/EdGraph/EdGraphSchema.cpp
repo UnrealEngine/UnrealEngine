@@ -6,6 +6,7 @@
 #include "UObject/TextProperty.h"
 #include "EdGraph/EdGraph.h"
 #if WITH_EDITOR
+#include "Kismet2/Kismet2NameValidators.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/UObjectIterator.h"
 #include "ScopedTransaction.h"

@@ -4,6 +4,7 @@
 
 #include "Algo/ForEach.h"
 #include "AssetRegistry/ARFilter.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "Tags/ScriptableToolGroupTag.h"
 #include "Tags/EditableScriptableToolGroupSet.h"
 #include "Framework/Commands/UIAction.h"

@@ -8,6 +8,7 @@
 #include "Animation/AnimPoseSearchProvider.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "ChooserPropertyAccess.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ChooserPlayer)

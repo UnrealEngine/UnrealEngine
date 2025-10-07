@@ -5,6 +5,7 @@
 #include "ControlRig.h"
 #include "ControlRigEditModeSettings.h"
 #include "ControlRigGizmoActor.h"
+#include "Engine/World.h"
 #include "ModularRig.h"
 #include "Rigs/RigHierarchyElements.h"
 

@@ -11,6 +11,7 @@
 #include "HAL/PlatformTime.h"
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
+#include "Engine/World.h"
 #include "Kismet/KismetSystemLibrary.h"
 #endif
 

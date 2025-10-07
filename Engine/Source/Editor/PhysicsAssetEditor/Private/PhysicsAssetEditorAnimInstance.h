@@ -10,6 +10,7 @@
 #include "PhysicsAssetEditorAnimInstance.generated.h"
 
 class UAnimSequence;
+struct FBodyInstance;
 
 UCLASS(transient, NotBlueprintable)
 class UPhysicsAssetEditorAnimInstance : public UAnimPreviewInstance

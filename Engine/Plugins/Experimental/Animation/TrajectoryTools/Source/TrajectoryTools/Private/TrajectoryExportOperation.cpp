@@ -5,6 +5,7 @@
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
+#include "Misc/ITransaction.h"
 #include "ObjectTools.h"
 #include "TrajectoryLibrary.h"
 #include "AssetRegistry/AssetRegistryModule.h"

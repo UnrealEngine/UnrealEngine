@@ -14,6 +14,7 @@
 #include "AnimPreviewInstance.h"
 #include "PrimitiveDrawingUtils.h"
 #include "BonePose.h"
+#include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "CanvasTypes.h"
 #include "Animation/AnimSequenceHelpers.h"

@@ -11,6 +11,7 @@
 #include "Animation/AnimCompress.h"
 #include "DerivedDataCache.h"
 #include "Animation/Skeleton.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 
 namespace UE::Anim

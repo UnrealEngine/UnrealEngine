@@ -13,6 +13,7 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"

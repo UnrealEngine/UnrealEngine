@@ -11,6 +11,7 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_K2.h"
+#include "EdGraphToken.h"
 #include "EdGraphUtilities.h"
 #include "Engine/Blueprint.h"
 #include "HAL/Platform.h"

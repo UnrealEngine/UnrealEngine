@@ -31,6 +31,7 @@
 #include "MetaHumanDefaultPipelineBase.h"
 #include "MetaHumanGeometryRemoval.h"
 #include "MetaHumanCommonDataUtils.h"
+#include "Misc/ITransaction.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "DCC/MetaHumanCharacterDCCExport.h"
 #include "Verification/MetaHumanCharacterValidation.h"

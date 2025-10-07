@@ -27,6 +27,7 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "Misc/AssertionMacros.h"
 #include "Serialization/Archive.h"
 #include "Templates/Casts.h"
