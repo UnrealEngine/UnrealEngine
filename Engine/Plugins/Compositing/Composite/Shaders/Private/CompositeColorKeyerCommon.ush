@@ -20,6 +20,16 @@ float SafeRcp(float x)
 	return x > 0.0 ? rcp(x) : 0.0;
 }
 
+float4 Unpremultiply(float4 InColor)
+{
+	return float4(InColor.xyz * SafeRcp(InColor.w), InColor.w);
+}
+
+float4 Premultiply(float4 InColor)
+{
+	return float4(InColor.xyz * InColor.w, InColor.w);
+}
+
 float LuminanceSRGB(float3 InColor)
 {
 	return dot(InColor, float3(0.2126390059, 0.7151686788, 0.0721923154));
@@ -213,7 +223,9 @@ float4 GreenScreenKeyer(
 	// Clamp alpha
 	Alpha = saturate(Alpha);
 
-	// Note: Output is already considered pre-multiplied
+	// Fill is already considered premultiplied, so we un-premultiply it for subsequent color operations.
+	Fill *= SafeRcp(Alpha);
+
 	return float4(Fill, Alpha);
 }
 

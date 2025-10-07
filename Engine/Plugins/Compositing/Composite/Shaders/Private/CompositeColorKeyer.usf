@@ -36,8 +36,8 @@ float2 UVToScreenPos(float2 UV, float2 Extent)
 // Output color function with debug convenience
 float4 Output(float4 Color)
 {
-	// Optionally invert alpha
-	Color.a = select(bInvertAlpha > 0, 1.0f - Color.a, Color.a);
+	// Saturate and optionally invert alpha
+	Color.a = saturate(select(bInvertAlpha > 0, 1.0f - Color.a, Color.a));
 
 	if(Visualization == 1)
 	{
@@ -51,7 +51,8 @@ float4 Output(float4 Color)
 		Color.a = 1.0f;
 	}
 
-	return Color;
+	// Keyed output colors should always be premultiplied
+	return Premultiply(Color);
 }
 
 [numthreads(TILE_SIZE, TILE_SIZE, 1)]
