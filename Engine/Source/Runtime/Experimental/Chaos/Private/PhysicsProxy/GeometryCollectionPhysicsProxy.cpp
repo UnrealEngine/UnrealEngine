@@ -966,8 +966,8 @@ void FGeometryCollectionPhysicsProxy::CreateGTParticles(TManagedArray<Chaos::FIm
 			for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ++ShapeIndex)
 			{
 				Chaos::FPerShapeData* Shape = Shapes[ShapeIndex].Get();
-				Shape->SetSimData(SimFilter);
-				Shape->SetQueryData(QueryFilter);
+				const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryFilter, SimFilter);
+				Shape->SetCombinedShapeFilterData(CombinedShapeFilter);
 				Shape->SetProxy(this);
 				Shape->SetMaterial(Parameters.PhysicalMaterialHandle);
 			}

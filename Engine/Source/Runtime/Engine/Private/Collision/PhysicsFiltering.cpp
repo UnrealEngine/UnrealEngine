@@ -172,3 +172,29 @@ ECollisionChannel GetCollisionChannel(const Chaos::Filter::FQueryFilterData& Que
 {
 	return (ECollisionChannel)QueryFilterData.GetCollisionChannelIndex();
 }
+
+FCollisionResponseContainer ExtractCollisionResponseContainer(const Chaos::Filter::FShapeFilterData& ShapeFilterData)
+{
+	FCollisionResponseContainer CollisionResponseContainer;
+	const uint64 BlockChannels = ShapeFilterData.GetQueryBlockChannels();
+	const uint64 OverlapChannels = ShapeFilterData.GetQueryOverlapChannels();
+
+	for (int32 ChannelIndex = 0; ChannelIndex < UE_ARRAY_COUNT(CollisionResponseContainer.EnumArray); ++ChannelIndex)
+	{
+		const uint64 ChannelMask = ((uint64)1 << ChannelIndex);
+		if (BlockChannels & ChannelMask)
+		{
+			CollisionResponseContainer.EnumArray[ChannelIndex] = ECR_Block;
+		}
+		else if (OverlapChannels & ChannelMask)
+		{
+			CollisionResponseContainer.EnumArray[ChannelIndex] = ECR_Overlap;
+		}
+		else
+		{
+			CollisionResponseContainer.EnumArray[ChannelIndex] = ECR_Ignore;
+		}
+	}
+
+	return CollisionResponseContainer;
+}

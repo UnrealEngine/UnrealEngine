@@ -2907,13 +2907,16 @@ public:
 		}
 	}
 
+	UE_DEPRECATED(5.8, "Use SetShapeFilterData instead")
 	void SetShapeSimData(int32 InShapeIndex,const FCollisionFilterData& SimData)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FCollisionFilterData& Current = MShapesArray[InShapeIndex]->GetSimData();
 		if(Current != SimData)
 		{
 			MShapesArray[InShapeIndex]->SetSimData(SimData);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void SetShapeFilterData(int32 InShapeIndex, const Chaos::Filter::FShapeFilterData& FilterData)
@@ -3979,7 +3982,9 @@ template <typename TParticle>
 		// For queries we can ignore any shapes that are not query-enabled (e.g., sim- and probe-only)
 		if (Shape->GetQueryEnabled())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const FCollisionFilterData& ShapeQueryData = Shape->GetQueryData();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			OutQueryFilterData.Word0 |= ShapeQueryData.Word0;
 			OutQueryFilterData.Word1 |= ShapeQueryData.Word1;
 			OutQueryFilterData.Word2 |= ShapeQueryData.Word2;
@@ -3998,7 +4003,9 @@ template <typename TParticle>
 		// In the simulation we can ignore query-only shapes, but need to know about sim- and probe-enabled shapes
 		if (Shape->GetSimEnabled() || Shape->GetIsProbe())
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const FCollisionFilterData& ShapeSimData = Shape->GetSimData();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// Word3 contains the channel index, this cannot be or'd together. Instead, expand the index to the bitmask and or that. 
 			// No one currently uses word2 (the component ID) which would also be invalid to or, so re-use that memory.

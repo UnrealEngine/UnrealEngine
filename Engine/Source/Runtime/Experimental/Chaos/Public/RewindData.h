@@ -1002,9 +1002,9 @@ struct FPerShapeDataStateBase
 	template <typename TParticle>
 	static const FCollisionFilterData& GetQueryData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx)
 	{
-		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return State && State->CollisionData.IsSet() ? State->CollisionData.Read().GetQueryData() : Particle.ShapesArray()[ShapeIdx]->GetQueryData();
-		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 

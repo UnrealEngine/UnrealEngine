@@ -64,8 +64,10 @@ namespace Chaos
 			for (const TUniquePtr<Chaos::FPerShapeData>& ShapeData : ShapeArray)
 			{
 				BufferData.CollisionData.Add(ShapeData->GetCollisionData());
-				BufferData.QueryData.Add(ShapeData->GetQueryData());
-				BufferData.SimData.Add(ShapeData->GetSimData());
+				FCollisionFilterData QueryData, SimData;
+				Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(ShapeData->GetCombinedShapeFilterData(), QueryData, SimData);
+				BufferData.QueryData.Add(QueryData);
+				BufferData.SimData.Add(SimData);
 			}
 
 			if constexpr (std::is_base_of_v<FClusterUnionPhysicsProxy::FInternalParticle, TParticle>)
@@ -569,7 +571,7 @@ namespace Chaos
 				{
 					ShapeData->SetCollisionData(CurrentPullData.CollisionData[ShapeIndex]);
 				}
-
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (CurrentPullData.QueryData.IsValidIndex(ShapeIndex))
 				{
 					ShapeData->SetQueryData(CurrentPullData.QueryData[ShapeIndex]);
@@ -579,6 +581,7 @@ namespace Chaos
 				{
 					ShapeData->SetSimData(CurrentPullData.SimData[ShapeIndex]);
 				}
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 

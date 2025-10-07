@@ -108,7 +108,9 @@ namespace Chaos
 	*/
 	inline bool FilterHasSimEnabled(const FPerShapeData* Shape)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return (!Shape || (Shape->GetSimEnabled() && IsFilterValid(Shape->GetSimData())));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	inline bool DoCollide(EImplicitObjectType ImplicitType, const FPerShapeData* Shape)
@@ -154,7 +156,7 @@ namespace Chaos
 		//
 		if (Shape0 && Shape1)
 		{
-
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (IsFilterValid(Shape0->GetSimData()) && IsFilterValid(Shape1->GetSimData()))
 			{
 				FMaskFilter Filter0Mask, Filter1Mask;
@@ -165,6 +167,7 @@ namespace Chaos
 				uint32 const Filter0Bit = 1 << (Filter0Channel); // SIMDATA_TO_BITFIELD
 				return (Filter0Bit & Shape1->GetSimData().Word1) && (Filter1Bit & Shape0->GetSimData().Word1);
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return true;

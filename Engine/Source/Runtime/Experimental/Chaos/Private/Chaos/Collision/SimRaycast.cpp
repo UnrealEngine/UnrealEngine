@@ -108,7 +108,9 @@ namespace Chaos::Private
 
 		// Run the channel filter
 		// NOTE: PrePreSimFilterImp return true if we want to skip
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return !PrePreSimFilterImp(FilterData, Shape->GetSimData());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	bool SimRaycastBatchFirstHits(

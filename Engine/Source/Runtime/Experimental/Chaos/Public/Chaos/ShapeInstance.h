@@ -88,11 +88,11 @@ namespace Chaos
 		void* GetUserData() const;
 		void SetUserData(void* InUserData);
 
-		const FCollisionFilterData& GetQueryData() const;
-		void SetQueryData(const FCollisionFilterData& InQueryData);
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead")  const FCollisionFilterData& GetQueryData() const;
+		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead")  void SetQueryData(const FCollisionFilterData& InQueryData);
 
-		const FCollisionFilterData& GetSimData() const;
-		void SetSimData(const FCollisionFilterData& InSimData);
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetSimData() const;
+		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetSimData(const FCollisionFilterData& InSimData);
 
 		CHAOS_API const Filter::FShapeFilterData GetShapeFilterData() const;
 		CHAOS_API void SetShapeFilterData(const Filter::FShapeFilterData& InShapeFilter);
@@ -173,7 +173,9 @@ namespace Chaos
 		int32 GetShapeIndex() const;
 		void ModifyShapeIndex(int32 NewShapeIndex);
 
-		template <typename Lambda> void ModifySimData(const Lambda& LambdaFunc);
+		template <typename Lambda>
+		UE_DEPRECATED(5.8, "Get/SetCombinedShapeFilterData instead")
+		void ModifySimData(const Lambda& LambdaFunc);
 		template <typename Lambda> void ModifyMaterials(const Lambda& LambdaFunc);
 		template <typename Lambda> void ModifyMaterialMasks(const Lambda& LambdaFunc);
 		template <typename Lambda> void ModifyMaterialMaskMaps(const Lambda& LambdaFunc);
@@ -286,19 +288,19 @@ namespace Chaos
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InUserData](FCollisionData& Data) { Data.UserData = InUserData; });
 		}
 
-		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		const FCollisionFilterData& GetQueryData() const { return CollisionData.Read().GetQueryData(); }
-		void SetQueryData(const FCollisionFilterData& InQueryData)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetQueryData() const { return CollisionData.Read().GetQueryData(); }
+		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetQueryData(const FCollisionFilterData& InQueryData)
 		{
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InQueryData](FCollisionData& Data) { Data.SetQueryData(InQueryData); });
 		}
 
-		const FCollisionFilterData& GetSimData() const { return CollisionData.Read().GetSimData(); }
-		void SetSimData(const FCollisionFilterData& InSimData)
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetSimData() const { return CollisionData.Read().GetSimData(); }
+		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetSimData(const FCollisionFilterData& InSimData)
 		{
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InSimData](FCollisionData& Data) { Data.SetSimData(InSimData); });
 		}
-		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		CHAOS_API const Filter::FShapeFilterData GetShapeFilterData() const;
 		CHAOS_API void SetShapeFilterData(const Filter::FShapeFilterData& InShapeFilter);
@@ -573,13 +575,13 @@ namespace Chaos
 		void* GetUserData() const { return CollisionData.UserData; }
 		void SetUserData(void* InUserData) { CollisionData.UserData = InUserData; }
 
-		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		const FCollisionFilterData& GetQueryData() const { return CollisionData.GetQueryData(); }
-		void SetQueryData(const FCollisionFilterData& InQueryData) { CollisionData.SetQueryData(InQueryData); }
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetQueryData() const { return CollisionData.GetQueryData(); }
+		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetQueryData(const FCollisionFilterData& InQueryData) { CollisionData.SetQueryData(InQueryData); }
 
-		const FCollisionFilterData& GetSimData() const { return CollisionData.GetSimData(); }
-		void SetSimData(const FCollisionFilterData& InSimData) { CollisionData.SetSimData(InSimData); }
-		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetSimData() const { return CollisionData.GetSimData(); }
+		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetSimData(const FCollisionFilterData& InSimData) { CollisionData.SetSimData(InSimData); }
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		CHAOS_API const Filter::FShapeFilterData GetShapeFilterData() const;
 		CHAOS_API void SetShapeFilterData(const Filter::FShapeFilterData& InShapeFilter);
@@ -1024,22 +1026,30 @@ namespace Chaos
 
 	inline const FCollisionFilterData& FPerShapeData::GetQueryData() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return DownCast([](const auto& ShapeInstance) -> const auto& { return ShapeInstance.GetQueryData(); });
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	inline void FPerShapeData::SetQueryData(const FCollisionFilterData& InQueryData)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		DownCast([&InQueryData](auto& ShapeInstance) { ShapeInstance.SetQueryData(InQueryData); });
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	inline const FCollisionFilterData& FPerShapeData::GetSimData() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return DownCast([](const auto& ShapeInstance) -> const auto& { return ShapeInstance.GetSimData(); });
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	inline void FPerShapeData::SetSimData(const FCollisionFilterData& InSimData)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return DownCast([&InSimData](auto& ShapeInstance) { ShapeInstance.SetSimData(InSimData); });
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	inline FImplicitObjectRef FPerShapeData::GetGeometry() const
@@ -1240,7 +1250,9 @@ namespace Chaos
 	template <typename Lambda> 
 	void FPerShapeData::ModifySimData(const Lambda& LambdaFunc)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		DownCast([&LambdaFunc](auto& ShapeInstance) { ShapeInstance.ModifySimData(LambdaFunc); });
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	template <typename Lambda> 

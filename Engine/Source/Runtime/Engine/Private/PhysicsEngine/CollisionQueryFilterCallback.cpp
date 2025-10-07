@@ -12,10 +12,12 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::CalcQueryHitType(const FCo
 {
 	ECollisionQuery QueryType = (ECollisionQuery)QueryFilter.Word0;
 	FMaskFilter QuerierMaskFilter;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const ECollisionChannel QuerierChannel = GetCollisionChannelAndExtraFilter(QueryFilter.Word3, QuerierMaskFilter);
 
 	FMaskFilter ShapeMaskFilter;
 	const ECollisionChannel ShapeChannel = GetCollisionChannelAndExtraFilter(ShapeFilter.Word3, ShapeMaskFilter);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if ((QuerierMaskFilter & ShapeMaskFilter) != 0)	//If ignore mask hit something, ignore it
 	{

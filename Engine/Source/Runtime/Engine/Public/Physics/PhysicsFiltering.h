@@ -209,6 +209,7 @@ inline ECollisionChannel GetCollisionChannel(uint32 Word3)
 	return (ECollisionChannel)ChannelMask;
 }
 
+UE_DEPRECATED(5.8, "Use the methods on Chaos::Filter::FShapeFilterData instead")
 inline ECollisionChannel GetCollisionChannelAndExtraFilter(uint32 Word3, FMaskFilter& OutMaskFilter)
 {
 	uint32 ChannelMask = GetCollisionChannel(Word3);
@@ -216,12 +217,14 @@ inline ECollisionChannel GetCollisionChannelAndExtraFilter(uint32 Word3, FMaskFi
 	return (ECollisionChannel)ChannelMask;
 }
 
+UE_DEPRECATED(5.8, "Use FPhysicsFilterBuilder directly instead")
 inline uint32 CreateChannelAndFilter(ECollisionChannel CollisionChannel, FMaskFilter MaskFilter)
 {
 	uint32 ResultMask = (uint32(MaskFilter) << NumCollisionChannelBits) | (uint32)CollisionChannel;
 	return ResultMask << NumFilterDataFlagBits;
 }
 
+UE_DEPRECATED(5.8, "Use FPhysicsFilterBuilder directly instead")
 inline void UpdateMaskFilter(uint32& Word3, FMaskFilter NewMaskFilter)
 {
 	static_assert(NumExtraFilterBits <= 8, "Only up to 8 extra filter bits are supported.");
@@ -229,6 +232,7 @@ inline void UpdateMaskFilter(uint32& Word3, FMaskFilter NewMaskFilter)
 	Word3 |= uint32(NewMaskFilter) << (32 - NumExtraFilterBits);
 }
 
+UE_DEPRECATED(5.8, "Use ExtractCollisionResponseContainer instead")
 inline FCollisionResponseContainer ExtractSimCollisionResponseContainer(const FCollisionFilterData& InSimFilterData)
 {
 	FCollisionResponseContainer CollisionResponseContainer;
@@ -248,6 +252,7 @@ inline FCollisionResponseContainer ExtractSimCollisionResponseContainer(const FC
 	return CollisionResponseContainer;
 }
 
+UE_DEPRECATED(5.8, "Use ExtractCollisionResponseContainer instead")
 inline FCollisionResponseContainer ExtractQueryCollisionResponseContainer(const FCollisionFilterData& InQueryFilterData)
 {
 	FCollisionResponseContainer CollisionResponseContainer;
@@ -270,3 +275,5 @@ inline FCollisionResponseContainer ExtractQueryCollisionResponseContainer(const 
 
 	return CollisionResponseContainer;
 }
+
+UE_INTERNAL ENGINE_API FCollisionResponseContainer ExtractCollisionResponseContainer(const Chaos::Filter::FShapeFilterData& ShapeFilterData);

@@ -251,7 +251,9 @@ FText FChaosVDShapeDataCustomization::GetCurrentCollisionChannelAsText(ECollisio
 	{
 		FChaosVDCollisionFilterData& FilterDataRef = FilterDataType == ECollisionFilterDataType::Query ? Data->QueryData : Data->SimData;
 		uint8 QueryExtraFilter = 0;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return UEnum::GetDisplayValueAsText(GetCollisionChannelAndExtraFilter(FilterDataRef.Word3, QueryExtraFilter));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return FText::GetEmpty();
@@ -263,7 +265,9 @@ uint8 FChaosVDShapeDataCustomization::GetCurrentExtraFilter(ECollisionFilterData
 	{
 		FChaosVDCollisionFilterData& FilterDataRef = FilterDataType== ECollisionFilterDataType::Query ? Data->QueryData : Data->SimData;
 		uint8 QueryExtraFilter = 0;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GetCollisionChannelAndExtraFilter(FilterDataRef.Word3, QueryExtraFilter);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 		return QueryExtraFilter;
 	}
@@ -337,11 +341,13 @@ void FChaosVDShapeDataCustomization::CacheCurrentCollisionChannelData()
 {
 	if (FChaosVDShapeCollisionData* Data = CurrentShapeDataHandle ? CurrentShapeDataHandle->GetDataInstance() : nullptr)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FCollisionFilterData QueryFilterData = FChaosVDDetailsCustomizationUtils::ConvertToEngineFilteringData(Data->QueryData);
 		CachedQueryCollisionResponsesFlagsPerChannel = ExtractQueryCollisionResponseContainer(QueryFilterData);
 
 		FCollisionFilterData SimFilterData = FChaosVDDetailsCustomizationUtils::ConvertToEngineFilteringData(Data->SimData);
 		CachedSimCollisionResponsesFlagsPerChannel = ExtractSimCollisionResponseContainer(SimFilterData);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
