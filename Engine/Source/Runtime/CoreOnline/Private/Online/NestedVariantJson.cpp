@@ -48,7 +48,7 @@ void NestedVariantFromJson(const char* InJson, FNestedVariantJson::FMapRef& Map)
 
 	if (MapPtr.IsValid())
 	{
-		Map->Append(*MapPtr);
+		Map->Append(MoveTemp(*MapPtr));
 	}
 }
 
