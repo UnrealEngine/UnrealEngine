@@ -38,7 +38,7 @@ public:
 	 * Subdivision level to use for all subdivision meshes on the opened stage. 0 means "don't subdivide".
 	 * The maximum level of subdivision allowed can be configured via the 'USD.Subdiv.MaxSubdivLevel' cvar.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD", meta = (ClampMin = "0", ClampMax = "6", UIMin = "0", UIMax = "6"))
 	int32 SubdivisionLevel;
 
 	/**
@@ -61,6 +61,8 @@ public:
 public:
 
 	virtual void ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport) override;
+
+	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 protected:
 	virtual void ExecutePipeline(
