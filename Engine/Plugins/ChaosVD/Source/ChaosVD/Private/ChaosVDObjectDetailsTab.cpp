@@ -46,17 +46,45 @@ TSharedRef<SDockTab> FChaosVDStandAloneObjectDetailsTab::HandleTabSpawnRequest(c
 	AddUnsupportedStruct(FChaosVDQueryDataWrapper::StaticStruct());
 	AddUnsupportedStruct(FChaosVDParticlePairMidPhase::StaticStruct());
 
+	float CurrentSlotSize = 0;
+
 	if (const TSharedPtr<SChaosVDMainTab> MainTabPtr = OwningTabWidget.Pin())
 	{
 		DetailsPanelTab->SetContent
 		(
-			SAssignNew(DetailsPanelView, SChaosVDDetailsView, MainTabPtr.ToSharedRef())
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			[
+				SAssignNew(DetailsSplitter, SSplitter)
+					.MinimumSlotHeight(60.0f)
+					.Orientation(Orient_Vertical)
+					.Style(FAppStyle::Get(), "SplitterDark")
+					.PhysicalSplitterHandleSize(2.0f)
+					+ SSplitter::Slot()
+					[
+						SAssignNew(DetailsPanelView, SChaosVDDetailsView, MainTabPtr.ToSharedRef())
+					]
+			]
 		);
+
+		DetailsSplitter->AddSlot(0)
+			.Value(.2f)
+			[
+				SAssignNew(GeometryTreeWidget, SChaosVDGeometryTree, GetChaosVDScene())
+			];
+		CurrentSlotSize = DetailsSplitter->SlotAt(0).GetSizeValue();
 	}
 	else
 	{
 		DetailsPanelTab->SetContent(GenerateErrorWidget());
 	}
+
+	if (CurrentSlotSize != 0)
+	{
+		SavedSplitSize = CurrentSlotSize;
+	}
+
+	UpdateTreeDetailsSplit(nullptr);
 
 	DetailsPanelTab->SetTabIcon(FChaosVDStyle::Get().GetBrush("TabIconDetailsPanel"));
 	
@@ -69,7 +97,45 @@ void FChaosVDStandAloneObjectDetailsTab::HandleTabClosed(TSharedRef<SDockTab> In
 {
 	FChaosVDTabSpawnerBase::HandleTabClosed(InTabClosed);
 	
+	GeometryTreeWidget.Reset();
+	DetailsSplitter.Reset();
 	DetailsPanelView.Reset();
+}
+
+void FChaosVDStandAloneObjectDetailsTab::UpdateTreeDetailsSplit(const FChaosVDSceneParticle* Particle)
+{
+	if (!GeometryTreeWidget || !DetailsSplitter || DetailsSplitter->GetChildren()->NumSlot() < 2)
+	{
+		return;
+	}
+	GeometryTreeWidget->SetDataToInspect(Particle);
+	if (Particle == nullptr)
+	{
+		float CurrentSize = DetailsSplitter->SlotAt(0).GetSizeValue();
+		if (CurrentSize != 0)
+		{
+			SavedSplitSize = CurrentSize;
+		}
+		DetailsSplitter->SlotAt(0).SetSizeValue(0);
+		DetailsSplitter->SlotAt(0).SetResizable(false);
+		DetailsSplitter->SlotAt(1).SetResizable(false);
+		GeometryTreeWidget->SetVisibility(EVisibility::Hidden);
+	}
+	else
+	{
+		GeometryTreeWidget->SetVisibility(EVisibility::All);
+		DetailsSplitter->SlotAt(0).SetResizable(true);
+		DetailsSplitter->SlotAt(1).SetResizable(true);
+		float CurrentSize = DetailsSplitter->SlotAt(0).GetSizeValue();
+		if (CurrentSize != 0)
+		{
+			SavedSplitSize = CurrentSize;
+		}
+		if (SavedSplitSize != 0)
+		{
+			DetailsSplitter->SlotAt(0).SetSizeValue(SavedSplitSize);
+		}
+	}
 }
 
 void FChaosVDObjectDetailsTab::HandleActorsSelection(TArrayView<AActor*> SelectedActors)
@@ -90,6 +156,7 @@ void FChaosVDObjectDetailsTab::HandleActorsSelection(TArrayView<AActor*> Selecte
 	{
 		CurrentSelectedObject = nullptr;
 	}
+	UpdateTreeDetailsSplit(nullptr);
 }
 
 TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpawnTabArgs& Args)
@@ -149,9 +216,15 @@ void FChaosVDObjectDetailsTab::HandlePostSelectionChange(const UTypedElementSele
 		using namespace Chaos::VD::TypedElementDataUtil;
 	
 		DetailsPanelView->SetSelectedStruct(GetStructOnScopeDataFromTypedElementHandle(SelectedParticlesHandles[0]));
+		
+		const FStructTypedElementData* StructElement = SelectedParticlesHandles[0].GetData<FStructTypedElementData>(true);
+		const FChaosVDSceneParticle* PartPtr = StructElement ? StructElement->GetData<FChaosVDSceneParticle>() : nullptr;
+		UpdateTreeDetailsSplit(PartPtr);
+		
 		return;
 	}
 
+	UpdateTreeDetailsSplit(nullptr);
 	DetailsPanelView->SetSelectedObject(nullptr);
 	DetailsPanelView->SetSelectedStruct(nullptr);
 }
@@ -162,6 +235,7 @@ void FChaosVDObjectDetailsTab::HandleSolverDataSelectionChange(const TSharedPtr<
 	if (!StructOnScope || !IsSupportedStruct(StructOnScope->GetStructPtr()))
 	{
 		DetailsPanelView->SetSelectedStruct(nullptr);
+		UpdateTreeDetailsSplit(nullptr);
 		return;
 	}
 

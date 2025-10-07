@@ -364,7 +364,7 @@ bool FChaosVDSceneParticle::IsSelected()
 	return false;
 }
 
-void FChaosVDSceneParticle::ProcessUpdatedAndRemovedHandles(TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutExtractedGeometryDataHandles)
+void FChaosVDSceneParticle::ProcessUpdatedAndRemovedHandles(TArray<TPair<TSharedPtr<FChaosVDExtractedGeometryDataHandle>, TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>>>& OutExtractedGeometryDataHandles)
 {
 	for (TArray<TSharedRef<FChaosVDInstancedMeshData>>::TIterator MeshDataHandleRemoveIterator = MeshDataHandles.CreateIterator(); MeshDataHandleRemoveIterator; ++MeshDataHandleRemoveIterator)
 	{
@@ -374,9 +374,9 @@ void FChaosVDSceneParticle::ProcessUpdatedAndRemovedHandles(TArray<TSharedPtr<FC
 
 		// TODO: This search is n2, but I didn't see this as bottleneck. We should check if it is worth adding this to a TSet, or implementing the < operator so we can sort the array and do a binary search
 		// (avoiding the need to allocate a new container) 
-		for (TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>::TIterator HandleRemoveIterator = OutExtractedGeometryDataHandles.CreateIterator(); HandleRemoveIterator; ++HandleRemoveIterator)
+		for (TArray<TPair<TSharedPtr<FChaosVDExtractedGeometryDataHandle>, TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>>>::TIterator HandleRemoveIterator = OutExtractedGeometryDataHandles.CreateIterator(); HandleRemoveIterator; ++HandleRemoveIterator)
 		{
-			const TSharedPtr<FChaosVDExtractedGeometryDataHandle> GeometryDataHandle = *HandleRemoveIterator;
+			const TSharedPtr<FChaosVDExtractedGeometryDataHandle> GeometryDataHandle = HandleRemoveIterator->Key;
 			const TSharedRef<FChaosVDExtractedGeometryDataHandle> ExistingComponentGeometryDataHandle = ExistingMeshDataHandle->GetGeometryHandle();
 
 			if (GeometryDataHandle && *GeometryDataHandle == *ExistingMeshDataHandle->GetGeometryHandle())
@@ -386,6 +386,7 @@ void FChaosVDSceneParticle::ProcessUpdatedAndRemovedHandles(TArray<TSharedPtr<FC
 				// Although the geometry is the same, we need to copy over all the new data on the updated handle
 				// Otherwise the ptr to the root implicit object or the Shape Instance Index will be outdated 
 				*ExistingMeshDataHandle->GetGeometryHandle() = *GeometryDataHandle;
+				HandleRemoveIterator->Value->SetMeshData(ExistingMeshDataHandle);
 
 				// If we have a CVD Geometry Component for this handle, just remove it from the list as it means we don't need to re-create it
 				HandleRemoveIterator.RemoveCurrent();
@@ -459,7 +460,7 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 		return;
 	}
 	
-	TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>> OutExtractedGeometryDataHandles;
+	TArray<TPair<TSharedPtr<FChaosVDExtractedGeometryDataHandle>, TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>>> OutExtractedGeometryDataHandles;
 	OutExtractedGeometryDataHandles.Reserve(ObjectsToGenerateNum);
 
 	bool bHasToUseStaticMeshComponent = Chaos::VisualDebugger::Cvars::bForceStaticMeshComponentUse;
@@ -473,7 +474,12 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 	constexpr int32 LODsToGenerateNum = 3;
 	constexpr int32 LODsToGenerateNumForInstancedStaticMesh = 0;
 
-	GeometryGenerator->CreateMeshesFromImplicitObject(InImplicitObject, OutExtractedGeometryDataHandles, ParticleDataPtr->CollisionDataPerShape.Num(), bHasToUseStaticMeshComponent ? LODsToGenerateNum : LODsToGenerateNumForInstancedStaticMesh);
+	RootImplicitView = TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>();
+	
+	TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView> ImplicitRoot = MakeShared<Chaos::VD::FChaosVDImplicitObjectView>();
+	ImplicitRoot->ImplicitObjectType = InImplicitObject->GetType();
+
+	GeometryGenerator->CreateMeshesFromImplicitObject(InImplicitObject, OutExtractedGeometryDataHandles, ImplicitRoot.Get(), ParticleDataPtr->CollisionDataPerShape.Num(), bHasToUseStaticMeshComponent ? LODsToGenerateNum : LODsToGenerateNumForInstancedStaticMesh);
 
 	// This should not happen in theory, but there might be some valid situations where it does. Adding an ensure to catch them and then evaluate if it is really an issue (if it is not I will remove the ensure later on). 
 	if (!ensure(ObjectsToGenerateNum == OutExtractedGeometryDataHandles.Num()))
@@ -486,8 +492,9 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 
 	if (OutExtractedGeometryDataHandles.Num() > 0)
 	{
-		for (const TSharedPtr<FChaosVDExtractedGeometryDataHandle>& ExtractedGeometryDataHandle : OutExtractedGeometryDataHandles)
+		for (const TPair<TSharedPtr<FChaosVDExtractedGeometryDataHandle>, TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>>& ExtractedPair : OutExtractedGeometryDataHandles)
 		{
+			TSharedPtr<FChaosVDExtractedGeometryDataHandle> ExtractedGeometryDataHandle = ExtractedPair.Key;
 			//TODO: Time Slice component creation
 			TSharedPtr<FChaosVDInstancedMeshData> MeshDataInstance;
 
@@ -532,6 +539,8 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 				MeshDataInstance->SetWorldTransform(ParticleTransform);
 			}
 
+			ExtractedPair.Value->SetMeshData(MeshDataInstance.ToSharedRef());
+
 			MeshDataHandles.Add(MeshDataInstance.ToSharedRef());
 		}
 
@@ -539,9 +548,11 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Visibility);
 		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Coloring);
 		EnumRemoveFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Geometry);
-
+		
 		bIsGeometryDataGenerationStarted = true;
 	}
+
+	RootImplicitView = ImplicitRoot;
 }
 
 void FChaosVDSceneParticle::CalculateAndCacheBounds() const

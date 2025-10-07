@@ -7,6 +7,7 @@
 #include "ChaosVDTabSpawnerBase.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Widgets/SChaosVDDetailsView.h"
+#include "ChaosVD/Private/Widgets/SChaosVDGeometryTree.h"
 
 struct FChaosVDSolverDataSelectionHandle;
 struct FChaosVDParticleDebugData;
@@ -45,7 +46,12 @@ protected:
 
 	CHAOSVD_API bool IsSupportedStruct(const TWeakObjectPtr<const UStruct>& InWeakStructPtr);
 
+	void UpdateTreeDetailsSplit(const FChaosVDSceneParticle* Particle);
+
 	TSharedPtr<SChaosVDDetailsView> DetailsPanelView;
+	TSharedPtr<SChaosVDGeometryTree> GeometryTreeWidget;
+	TSharedPtr<SSplitter> DetailsSplitter;
+	float SavedSplitSize = 0.2f;
 
 	TSet<TWeakObjectPtr<const UStruct>> UnsupportedStructs;
 };

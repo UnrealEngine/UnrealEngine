@@ -148,6 +148,11 @@ public:
 		return ParentParticleInstance;
 	}
 
+	TWeakPtr<Chaos::VD::FChaosVDImplicitObjectView> GetRootImplicitView() const
+	{
+		return RootImplicitView.ToWeakPtr();
+	}
+
 	EChaosVDSceneParticleDirtyFlags GetDirtyFlags() const
 	{
 		return DirtyFlags;
@@ -169,7 +174,7 @@ protected:
 
 	void UpdateParent(const TSharedPtr<FChaosVDParticleDataWrapper>& InRecordedData);
 
-	void ProcessUpdatedAndRemovedHandles(TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutExtractedGeometryDataHandles);
+	void ProcessUpdatedAndRemovedHandles(TArray<TPair<TSharedPtr<FChaosVDExtractedGeometryDataHandle>, TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>>>& OutExtractedGeometryDataHandles);
 
 	const TArray<TSharedPtr<FChaosVDParticlePairMidPhase>>* GetCollisionMidPhasesArray() const;
 
@@ -199,6 +204,9 @@ protected:
 	TArray<TSharedRef<FChaosVDInstancedMeshData>> MeshDataHandles;
 
 	TWeakPtr<FChaosVDInstancedMeshData> CurrentSelectedGeometryInstance;
+
+	TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView> RootImplicitView;
+
 
 	TWeakPtr<FChaosVDScene> SceneWeakPtr;
 
