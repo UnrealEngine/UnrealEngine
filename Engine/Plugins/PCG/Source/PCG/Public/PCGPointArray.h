@@ -115,7 +115,7 @@ public:
 	{
 		for (int32 i = 0; i < Values.Num(); ++i)
 		{
-			Values[i] = Value;
+			Values[i] = InValue;
 		}
 		Value = InValue;
 	}
