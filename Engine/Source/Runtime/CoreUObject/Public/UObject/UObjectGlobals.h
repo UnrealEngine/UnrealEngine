@@ -755,7 +755,7 @@ public:
 	using DelegateType = TTSDelegate<void(FLoadPackageAsyncProgressParams& Params)>;
 
 	FLoadPackageAsyncProgressDelegate(DelegateType&& InDelegate, uint32 InMask = MAX_uint32)
-		: Delegate(InDelegate)
+		: Delegate(Forward<DelegateType>(InDelegate))
 		, Mask(InMask)
 	{}
 
