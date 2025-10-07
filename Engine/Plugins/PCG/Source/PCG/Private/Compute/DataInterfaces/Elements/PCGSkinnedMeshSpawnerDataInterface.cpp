@@ -81,7 +81,7 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunct
 		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveIndexFromStringKey"))
+		.SetName(TEXT("SMSpawner_GetPrimitiveIndexFromPrimitiveId"))
 		.AddReturnType(EShaderFundamentalType::Uint) // Primitive index
 		.AddParam(EShaderFundamentalType::Int); // InMeshPathStringKey
 
@@ -172,7 +172,7 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString cons
 		"	return {DataInterfaceName}_PrimitiveStringKeys[InPrimitiveIndex];\n"
 		"}\n"
 		"\n"
-		"uint SMSpawner_GetPrimitiveIndexFromStringKey_{DataInterfaceName}(int InMeshPathStringKey)\n"
+		"uint SMSpawner_GetPrimitiveIndexFromPrimitiveId_{DataInterfaceName}(int InMeshPathStringKey)\n"
 		"{\n"
 		"	for (uint Index = 0; Index < {DataInterfaceName}_NumPrimitives; ++Index)\n"
 		"	{\n"

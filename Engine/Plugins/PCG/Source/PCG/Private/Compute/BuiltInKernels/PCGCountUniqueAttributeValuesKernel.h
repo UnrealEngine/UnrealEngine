@@ -13,7 +13,7 @@ namespace PCGCountUniqueAttributeValuesConstants
 }
 
 /**
-* Counts how many unique values of a string key attribute are present in an input data collection. Output attribute set is a table of unique string key
+* Counts how many unique values of a string key or int attribute are present in an input data collection. Output attribute set is a table of unique
 * values and corresponding counts. Can output an attribute set per input data, or a single attribute set that counts across all data.
 */
 UCLASS()
@@ -26,6 +26,9 @@ public:
 
 	/** Whether to produce one set of element counts that count across all input data, rather than producing counters per input data. */
 	void SetEmitPerDataCounts(bool bInEmitPerDataCounts) { bEmitPerDataCounts = bInEmitPerDataCounts; }
+
+	/** Set largest value that attribute can have. Required when counting values of int attributes (but not string key attributes). */
+	void SetMaxIntValue(int32 InMaxIntValue) { MaxIntValue = InMaxIntValue; }
 
 	/** Whether to output a raw array of (string key value, instance count) values from analysis instead of constructing an attribute set. */
 	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
@@ -50,6 +53,10 @@ public:
 protected:
 	UPROPERTY()
 	FName AttributeName;
+
+	/** Set largest value that attribute can have. Required when counting values of int attributes (but not string key attributes). */
+	UPROPERTY()
+	int32 MaxIntValue = INDEX_NONE;
 
 	/** Produce one set of element counts that count across all input data, rather than producing counters per input data. */
 	UPROPERTY()

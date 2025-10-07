@@ -41,6 +41,7 @@ protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	UE_API virtual FPCGElementPtr CreateElement() const override;
+	UE_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 	// ~End UPCGSettings interface
 
 public:

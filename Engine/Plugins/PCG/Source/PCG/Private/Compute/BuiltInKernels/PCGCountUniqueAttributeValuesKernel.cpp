@@ -73,11 +73,12 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 				return false;
 			}
 
-			if (AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::StringKey)
+			if (AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::Int
+				&& AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::StringKey)
 			{
-				// Attribute value counting only currently supported for attributes of type StringKey.
+				// Attribute value counting only currently supported for attributes of type Int or StringKey.
 				PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
-					LOCTEXT("AttributeTypeInvalid", "Cannot count values for attribute '{0}', only attributes of type String Key are currently supported."),
+					LOCTEXT("AttributeTypeInvalid", "Cannot count values for attribute '{0}', only attributes of type Int or String Key are currently supported."),
 					FText::FromName(AttributeName)));
 
 				return false;
@@ -109,17 +110,35 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::C
 	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 	TArray<FPCGDataDesc>& OutDataDescs = OutDataDesc->GetDataDescriptionsMutable();
 
-	const int32 AttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
+	const int32 StringKeyAttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
+	const bool bAttributePresent = StringKeyAttributeId != INDEX_NONE || InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::Int) != INDEX_NONE;
 
-	if (AttributeId != INDEX_NONE)
+	if (bAttributePresent)
 	{
-		// Compute a set of (value, count) pairs across all data.
-		TArray<int32> UniqueStringKeyValues;
-		InputDesc->GetUniqueStringKeyValues(AttributeId, UniqueStringKeyValues);
+		int32 ElementCount = INDEX_NONE;
 
-		// If the highest string key value is 3, we'll allocate 4 counters. String key value 0 is reserved for empty/null string.
-		const int32* MaxStringKeyValue = Algo::MaxElement(UniqueStringKeyValues);
-		const int32 ElementCount = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
+		// If counted attribute is a stringkey, use max string key value as num elements.
+		if (StringKeyAttributeId != INDEX_NONE)
+		{
+			TArray<int32> UniqueStringKeyValues;
+			InputDesc->GetUniqueStringKeyValues(StringKeyAttributeId, UniqueStringKeyValues);
+
+			// If the highest string key value is 3, we'll allocate 4 counters. String key value 0 is reserved for empty/null string.
+			const int32* MaxStringKeyValue = Algo::MaxElement(UniqueStringKeyValues);
+			ElementCount = (MaxStringKeyValue ? *MaxStringKeyValue : 0) + 1;
+		}
+		else
+		{
+			if (MaxIntValue < 0)
+			{
+				UE_LOG(LogPCG, Warning, TEXT("PCGCountUniqueAttributeValuesKernel: number of unique values (%d) not set."), MaxIntValue);
+				return OutDataDesc;
+			}
+
+			ElementCount = MaxIntValue + 1;
+		}
+
+		check(ElementCount > 0);
 
 		// Base data description object, copied N times below to populate the final description.
 		FPCGDataDesc CountDataDesc;

@@ -122,43 +122,10 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 		check(OutputCountAttributeId != -1);
 	}
 
-	const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
-
-	if (!ensure(InputDataDesc))
-	{
-		return true;
-	}
-
 	AttributeToCountId = InBinding->GetAttributeId(AttributeToCountName, EPCGKernelAttributeType::StringKey);
-
-	TArray<TArray<int32>> UniqueStringKeyValuesPerOutputData;
-
-	if (AttributeToCountId != INDEX_NONE)
+	if (AttributeToCountId == INDEX_NONE)
 	{
-		if (bEmitPerDataCounts)
-		{
-			// Gather unique string key values for each data.
-			for (const FPCGDataDesc& DataDesc : InputDataDesc->GetDataDescriptions())
-			{
-				TArray<int32> UniqueStringKeyValues;
-
-				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
-				{
-					if (AttributeDesc.GetAttributeId() == AttributeToCountId)
-					{
-						UniqueStringKeyValues = AttributeDesc.GetUniqueStringKeys();
-						break;
-					}
-				}
-
-				UniqueStringKeyValuesPerOutputData.Emplace_GetRef() = MoveTemp(UniqueStringKeyValues);
-			}
-		}
-		else
-		{
-			// Gather unique string key values across all data.
-			InputDataDesc->GetUniqueStringKeyValues(AttributeToCountId, UniqueStringKeyValuesPerOutputData.Emplace_GetRef());
-		}
+		AttributeToCountId = InBinding->GetAttributeId(AttributeToCountName, EPCGKernelAttributeType::Int);
 	}
 
 	return true;

@@ -38,6 +38,7 @@ class UPCGStaticMeshSpawnerDataProvider : public UPCGComputeDataProvider
 
 public:
 	//~ Begin UComputeDataProvider Interface
+	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) override;
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
@@ -50,34 +51,39 @@ public:
 	virtual bool SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding);
 
 public:
+	bool bSpawningByAttribute = false;
+	bool bSpawningByPrimitiveData = false;
+
 	/** Attributes to use for writing per-instance custom floats. */
-	UPROPERTY()
 	TArray<FUintVector4> AttributeIdOffsetStrides;
 
-	UPROPERTY()
+	/** Array of primitive IDs used by the spawner kernel to look up a spawned primitive index from a selector attribute value.
+	* When using direct by-attribute selection, each primitive ID is the string key value of the mesh path, otherwise it is an
+	* index into a primitive data table.
+	*/
+	TArray<int32> PrimitiveIds;
+
+	/** Mesh path string keys of each primitive. */
 	TArray<int32> PrimitiveStringKeys;
 
-	UPROPERTY()
 	TArray<FBox> PrimitiveMeshBounds;
 
-	UPROPERTY()
 	TArray<float> PrimitiveSelectionCDF;
 
 	/** Attribute Id for mesh selector. */
-	UPROPERTY()
 	int32 SelectorAttributeId = INDEX_NONE;
 
-	UPROPERTY()
 	int32 NumInputPoints = 0;
 
 	/** Output attribute Id for the output selected mesh. */
-	UPROPERTY()
 	int32 SelectedMeshAttributeId = INDEX_NONE;
 
-	/** The number of instances per string key value, used for by-attribute spawning. */
-	TMap<int32, uint32> StringKeyToInstanceCount;
+	/** The number of instances per primitive ID, used for by-attribute spawning. */
+	TMap<int32, uint32> PrimitiveIdToInstanceCount;
 
 	int32 AnalysisDataIndex = INDEX_NONE;
+
+	int32 PrimitiveDataIndex = INDEX_NONE;
 
 	bool bPrimitiveDescriptorsCreated = false;
 
@@ -104,6 +110,7 @@ public:
 	FPCGStaticMeshSpawnerDataProviderProxy(
 		const TArray<FUintVector4>& InAttributeIdOffsetStrides,
 		int32 InSelectorAttributeId,
+		const TArray<int32>& InPrimitiveIds,
 		const TArray<int32>& InPrimitiveStringKeys,
 		TArray<float> InSelectionCDF,
 		int32 InSelectedMeshAttributeId,
@@ -122,6 +129,9 @@ protected:
 	TArray<float> SelectionCDF;
 
 	int32 SelectorAttributeId = INDEX_NONE;
+
+	TArray<int32> PrimitiveIds;
+	FRDGBufferSRVRef PrimitiveIdsBufferSRV = nullptr;
 
 	TArray<int32> PrimitiveStringKeys;
 	FRDGBufferSRVRef PrimitiveStringKeysBufferSRV = nullptr;

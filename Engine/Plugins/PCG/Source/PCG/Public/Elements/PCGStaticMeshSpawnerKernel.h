@@ -11,6 +11,7 @@ class UPCGStaticMeshSpawnerSettings;
 namespace PCGStaticMeshSpawnerKernelConstants
 {
 	const FName InstanceCountsPinLabel = TEXT("InstanceCounts");
+	const FName PrimitiveTablePinLabel = TEXT("PrimitiveTable");
 }
 
 UCLASS()

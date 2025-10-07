@@ -69,7 +69,8 @@ void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex
 
 		const int AttributeToCountId = CountUniqueValues_GetAttributeToCountId();
 
-		const int AttributeValue = In_GetStringKey(In_DataIndex, In_ElementIndex, AttributeToCountId);
+		// Get the value of the attribute. Assumes int type currently (StringKeys are stored as ints).
+		const int AttributeValue = In_GetInt(In_DataIndex, In_ElementIndex, AttributeToCountId);
 
 		if (AttributeValue < 0)
 		{
