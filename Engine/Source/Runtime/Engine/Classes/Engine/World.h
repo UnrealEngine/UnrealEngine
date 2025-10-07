@@ -3545,6 +3545,9 @@ public:
 	UE_API bool Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar=*GLog );
 
 private:
+	/** Internal helper to release the Scene and clear the pointer. */
+	void ReleaseScene();
+
 	/** Internal version of CleanupWorld. */
 	UE_API void CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bool bWorldChanged);
 
