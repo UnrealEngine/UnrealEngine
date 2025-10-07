@@ -654,7 +654,18 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 			}
 		}
 	}
-	if(Object == this && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ActorClassToSpawn))
+	else if (Object == this && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, DataInstance))
+	{
+		if (InitializeWorkingData(DataInstance))
+		{
+			// We generate again to make sure the initialized working data has a chance to register its tracking keys.
+			if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+			{
+				PCGComponent->GenerateLocal(/*bForce=*/true);
+			}
+		}
+	}
+	else if(Object == this && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ActorClassToSpawn))
 	{
 		// @todo_pcg
 		// Delete previously spawned actor and set up the new one. Ideally recycling the existing PCG Component.
