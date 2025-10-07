@@ -41,6 +41,7 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	OnAssetsActivatedDelegate = InArgs._OnAssetsActivated;
 	OnGetExtraFrontendFiltersDelegate = InArgs._OnGetExtraFrontendFilters;
 	OnExtendAddFilterMenuDelegate = InArgs._OnExtendAddFilterMenu;
+	OnOverrideAssetPickerConfigDelegate = InArgs._OnOverrideAssetPickerConfig;
 	InterfaceOverrideProfiles = InArgs._InterfaceOverrideProfiles;
 	OnGenerateAssetTooltipWidgetDelegate = InArgs._OnGenerateAssetTooltipWidget;
 	OnIsAssetValidForCustomToolTipDelegate = InArgs._OnIsAssetValidForCustomToolTip;
@@ -50,7 +51,7 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	CheckValidSetup();
 	
 	InitializeValues();
-	
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -64,21 +65,7 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().Expose(SectionsSlot)
 				.AutoWidth()
-				+ SHorizontalBox::Slot()
-				[
-					SNew(SSplitter)
-					.Orientation(Orient_Horizontal)
-					.PhysicalSplitterHandleSize(2.f)
-					+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
-						.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
-						.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
-						.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
-					+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
-						.Value(0.6f)
-					+ SSplitter::Slot().Expose(CustomTabsSlot)
-						.Value(0.25f)
-						.MinSize(100.f)
-				]
+				+ SHorizontalBox::Slot().Expose(AssetBrowserAreaSplitterSlot)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -94,10 +81,15 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	];
 
 	bSuppressSaveAndLoad = true;
+	PopulateAssetBrowserSplitterSlot();
 	PopulateAssetBrowserContentSlot();
 	PopulateSectionsSlot();
 	PopulatePrimaryFiltersSlot();
-	PopulateCustomTabsSlot();
+
+	if (NeedsCustomTabArea())
+	{
+		PopulateCustomTabsSlot();
+	}
 
 	if(InArgs._AdditionalBottomWidget.IsValid())
 	{
@@ -274,8 +266,6 @@ void STaggedAssetBrowser::InitAssetContextMenu()
 
 void STaggedAssetBrowser::CheckValidSetup() const
 {
-	ensureMsgf(AvailableClasses.Num() >= 1, TEXT("The Tagged Asset Browser has to be supplied at least one available class."));
-
 	if(OnIsAssetValidForCustomToolTipDelegate.IsBound())
 	{
 		ensureMsgf(OnGenerateAssetTooltipWidgetDelegate.IsBound(), TEXT("If IsAssetValidForCustomToolTip is bound, you also have to bind OnGenerateAssetTooltipWidget."));
@@ -395,6 +385,11 @@ bool STaggedAssetBrowser::ShouldFilterAsset(const FAssetData& AssetData) const
 	return false;
 }
 
+bool STaggedAssetBrowser::NeedsCustomTabArea() const
+{
+	return DefaultDetailsTabConfiguration.bUseDefaultDetailsTab || !CustomTabInfos.IsEmpty();
+}
+
 void STaggedAssetBrowser::RefreshBackendFilter() const
 {
 	AssetBrowserContent->SetARFilter(CreateCurrentBackendFilter());
@@ -475,6 +470,40 @@ void STaggedAssetBrowser::PopulatePrimaryFiltersSlot()
 	PrimaryFiltersSlot->AttachWidget(PrimaryFiltersSlotWidget.ToSharedRef());
 }
 
+void STaggedAssetBrowser::PopulateAssetBrowserSplitterSlot()
+{
+	// @TODO: The splitter logic here is duplicated since SSplitter currently doesn't support 
+	// after creation slot modification like horizontal / vertical box do.
+
+	if (NeedsCustomTabArea())
+	{
+		AssetBrowserAreaSplitterSlot->AttachWidget(SNew(SSplitter)
+			.Orientation(Orient_Horizontal)
+			.PhysicalSplitterHandleSize(2.f)
+			+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
+			.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
+			.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
+			.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
+			+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
+			.Value(0.6f)
+			+ SSplitter::Slot().Expose(CustomTabsSlot)
+			.Value(0.25f)
+			.MinSize(100.f));
+	}
+	else
+	{
+		AssetBrowserAreaSplitterSlot->AttachWidget(SNew(SSplitter)
+			.Orientation(Orient_Horizontal)
+			.PhysicalSplitterHandleSize(2.f)
+			+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
+			.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
+			.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
+			.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
+			+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
+			.Value(0.85f));
+	}
+}
+
 void STaggedAssetBrowser::PopulateAssetBrowserContentSlot()
 {
 	FAssetPickerConfig Config;
@@ -506,7 +535,9 @@ void STaggedAssetBrowser::PopulateAssetBrowserContentSlot()
 	}
 
 	Config.FilterBarSaveSettingsNameOverride = InterfaceOverrideProfiles.FilterBarSaveName.IsSet() ? InterfaceOverrideProfiles.FilterBarSaveName.GetValue().ToString() : TOptional<FString>();
-	
+
+	OnOverrideAssetPickerConfigDelegate.ExecuteIfBound(Config);
+
 	SAssignNew(AssetBrowserContent, STaggedAssetBrowserContent)
 	.InitialConfig(Config);
 	
@@ -614,7 +645,10 @@ void STaggedAssetBrowser::PopulateCustomTabsSlot()
 			TabSwitcher
 		];
 	
-	CustomTabsSlot->AttachWidget(Widget);
+	if (!CustomTabInfos.IsEmpty())
+	{
+		CustomTabsSlot->AttachWidget(Widget);
+	}
 }
 
 void STaggedAssetBrowser::OnPrimaryFiltersSlotResized(float InSize)

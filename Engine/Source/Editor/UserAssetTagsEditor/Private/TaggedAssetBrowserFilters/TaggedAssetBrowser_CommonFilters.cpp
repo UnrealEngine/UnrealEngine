@@ -6,6 +6,7 @@
 #include "UserAssetTagEditorUtilities.h"
 #include "UserAssetTagsEditorModule.h"
 #include "Logging/StructuredLog.h"
+#include "Styling/SlateIconFinder.h"
 #include "Widgets/STaggedAssetBrowser.h"
 #include "Engine/Texture2D.h"
 
@@ -222,6 +223,30 @@ bool UTaggedAssetBrowserFilter_Recent::IsAssetRecent(const FAssetData& AssetCand
 	return false;
 }
 
+FString UTaggedAssetBrowserFilter_Directories::ToString() const
+{
+	if (!FilterName.IsNone())
+	{
+		return FilterName.ToString();
+	}
+
+	if (!DirectoryPaths.IsEmpty())
+	{
+		const FDirectoryPath& FirstDirectoryPath = DirectoryPaths[0];
+
+		int32 LeafIndex = INDEX_NONE;
+		if (FirstDirectoryPath.Path.FindLastChar(TEXT('/'), LeafIndex))
+		{
+			if (LeafIndex != INDEX_NONE)
+			{
+				return FirstDirectoryPath.Path.RightChop(LeafIndex + 1);
+			}
+		}
+	}
+
+	return UTaggedAssetBrowserFilterBase::ToString();
+}
+
 void UTaggedAssetBrowserFilter_Directories::ModifyARFilterInternal(FARFilter& Filter) const
 {
 	// The AR would use regular package paths, but in the context of the Content Browser/Asset Picker, which uses content sources and virtual paths
@@ -239,6 +264,24 @@ void UTaggedAssetBrowserFilter_Directories::ModifyARFilterInternal(FARFilter& Fi
 	Filter.PackagePaths.Append(VirtualPackagePaths);
 }
 
+FText UTaggedAssetBrowserFilter_Directories::GetTooltip() const
+{
+	if (!DirectoryPaths.IsEmpty())
+	{
+		FText BaseTooltip = LOCTEXT("UTaggedAssetBrowserFilter_DirectoriesTooltip", "Directories: \n {0}.");
+		FTextBuilder TooltipListBuilder;
+
+		for (const FDirectoryPath& DirectoryPath : DirectoryPaths)
+		{
+			TooltipListBuilder.AppendLine(DirectoryPath.Path);
+		}
+
+		return FText::FormatOrdered(BaseTooltip, TooltipListBuilder.ToText());
+	}
+
+	return UTaggedAssetBrowserFilterBase::GetTooltip();
+}
+
 FSlateIcon UTaggedAssetBrowserFilter_Directories::GetIcon() const
 {
 	if(ActiveContext.IsSet())
@@ -250,6 +293,60 @@ FSlateIcon UTaggedAssetBrowserFilter_Directories::GetIcon() const
 	}
 
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderClosed");
+}
+
+FString UTaggedAssetBrowserFilter_Class::ToString() const
+{
+	if (!FilterName.IsNone())
+	{
+		return FilterName.ToString();
+	}
+
+	if (!Classes.IsEmpty())
+	{
+		const UClass* FirstClass = Classes[0];
+		if (FirstClass)
+		{
+			return FirstClass->GetDisplayNameText().ToString();
+		}
+	}
+
+	return UTaggedAssetBrowserFilterBase::ToString();
+}
+
+FText UTaggedAssetBrowserFilter_Class::GetTooltip() const
+{
+	if (!Classes.IsEmpty())
+	{
+		FText BaseTooltip = LOCTEXT("UTaggedAssetBrowserFilter_ClassTooltip", "Classes: \n {0}.");
+		FTextBuilder TooltipListBuilder;
+
+		for (const UClass* Class : Classes)
+		{
+			if (Class)
+			{
+				TooltipListBuilder.AppendLine(Class->GetDisplayNameText().ToString());
+			}
+		}
+
+		return FText::FormatOrdered(BaseTooltip, TooltipListBuilder.ToText());
+	}
+
+	return UTaggedAssetBrowserFilterBase::GetTooltip();
+}
+
+FSlateIcon UTaggedAssetBrowserFilter_Class::GetIcon() const
+{
+	if (!Classes.IsEmpty())
+	{
+		const UClass* FirstClass = Classes[0];
+		if (FirstClass)
+		{
+			return FSlateIconFinder::FindIconForClass(FirstClass);
+		}
+	}
+
+	return UTaggedAssetBrowserFilterBase::GetIcon();
 }
 
 void UTaggedAssetBrowserFilter_Class::ModifyARFilterInternal(FARFilter& Filter) const

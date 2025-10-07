@@ -142,24 +142,40 @@ class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_Directories : public UTa
 	GENERATED_BODY()
 public:
 	UTaggedAssetBrowserFilter_Directories() = default;
-	
+
+	virtual FString ToString() const override;
+	virtual TOptional<FString> GetInstanceIdentifier() const override { return ToString(); }
 	virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
+	virtual FText GetTooltip() const override;
 	virtual FSlateIcon GetIcon() const override;
 
 	UPROPERTY(EditAnywhere, Category="Filter", meta=(ContentDir))
 	TArray<FDirectoryPath> DirectoryPaths;
+
+	/** Name for this directory filter, by default will use first directory name if not set */
+	UPROPERTY(EditAnywhere, Category = "Filter")
+	FName FilterName;
 };
 
-/** Filter for assets based on class. */
+/** Filter for assets based on class. By default will use first class as an icon. */
 UCLASS(DisplayName="Classes")
 class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_Class : public UTaggedAssetBrowserFilterBase
 {
 	GENERATED_BODY()
 public:
 	UTaggedAssetBrowserFilter_Class() = default;
+
+	virtual FString ToString() const override;
+	virtual TOptional<FString> GetInstanceIdentifier() const override { return ToString(); }
+	virtual FText GetTooltip() const override;
+	virtual FSlateIcon GetIcon() const override;
 	
 	virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
 
 	UPROPERTY(EditAnywhere, Category="Filter")
 	TArray<TObjectPtr<UClass>> Classes;
+
+	/** Name for this class filter, by default will use first class in list as name if not set */
+	UPROPERTY(EditAnywhere, Category = "Filter")
+	FName FilterName;
 };

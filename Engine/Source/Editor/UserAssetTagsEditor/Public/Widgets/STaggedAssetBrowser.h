@@ -17,6 +17,8 @@
 
 #define UE_API USERASSETTAGSEDITOR_API
 
+struct FAssetPickerConfig;
+
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateAssetWidget, const FAssetData& Asset)
 
 /** You can provide custom tabs to be displayed in the right column. Useful if you want to add custom content. */
@@ -50,6 +52,7 @@ class STaggedAssetBrowser : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal(TArray<TSharedRef<FFrontendFilter>>, FOnGetExtraFrontendFilters)
+	DECLARE_DELEGATE_OneParam(FOnOverrideAssetPickerConfig, FAssetPickerConfig&)
 
 	/** Contains override names for specific menu names. By default, the ProfileName is used as suffix for all menus. */
 	struct FInterfaceOverrideProfiles
@@ -87,6 +90,13 @@ public:
 		SLATE_EVENT(FOnExtendAddFilterMenu, OnExtendAddFilterMenu)
 		/** An additional, always active filter */
 		SLATE_EVENT(FOnShouldFilterAsset, OnAdditionalShouldFilterAsset)
+
+		/**
+		 * Generic Callback for editors to customize our asset picker config before we create it. So that we don't have to update our API every time the asset picker changes.
+		 * Use with care, as we do not guarantee STaggedAssetBrowser functionality will work depending on customizations done. 
+		 * Consider capturing existing values if previous functionality may be important to you.
+		 */
+		SLATE_EVENT(FOnOverrideAssetPickerConfig, OnOverrideAssetPickerConfig)
 		
 		/** If supplied, will generate a custom tooltip when hovering over an asset. */
 		SLATE_EVENT(FOnGenerateAssetWidget, OnGenerateAssetTooltipWidget)
@@ -130,9 +140,11 @@ private:
 	FARFilter CreateCurrentBackendFilter() const;
 	
 	bool ShouldFilterAsset(const FAssetData& AssetData) const;
+	bool NeedsCustomTabArea() const;
 
 	void PopulateSectionsSlot();
 	void PopulatePrimaryFiltersSlot();
+	void PopulateAssetBrowserSplitterSlot();
 	void PopulateAssetBrowserContentSlot();
 	void PopulateCustomTabsSlot();
 
@@ -224,6 +236,7 @@ private:
 	FOnGetExtraFrontendFilters OnGetExtraFrontendFiltersDelegate;
 	FOnExtendAddFilterMenu OnExtendAddFilterMenuDelegate;
 	FOnShouldFilterAsset OnAdditionalShouldFilterAssetDelegate;
+	FOnOverrideAssetPickerConfig OnOverrideAssetPickerConfigDelegate;
 	ESelectionMode::Type AssetSelectionMode = ESelectionMode::Single;
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TArray<FAssetData> AdditionalReferencingAssets;
@@ -235,8 +248,9 @@ private:
 	TSharedPtr<STreeView<TObjectPtr<UHierarchyElement>>> PrimaryFilterSelector;
 	TSharedPtr<STaggedAssetBrowserContent> AssetBrowserContent;
 
-	SHorizontalBox::FSlot* SectionsSlot = nullptr;
 	SSplitter::FSlot* PrimaryFiltersSlot = nullptr;
+	SHorizontalBox::FSlot* SectionsSlot = nullptr;
+	SHorizontalBox::FSlot* AssetBrowserAreaSplitterSlot = nullptr;
 	SSplitter::FSlot* AssetBrowserContentSlot = nullptr;
 	SSplitter::FSlot* CustomTabsSlot = nullptr;
 	SVerticalBox::FSlot* AdditionalWidgetSlot = nullptr;
