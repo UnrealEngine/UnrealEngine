@@ -392,6 +392,12 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 	{
 		// We schedule a cleanup and deletion
 		FPCGTaskId CleanupTaskId = GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleCleanup(GeneratedResources.GeneratedPCGComponent.Get(), true, {});
+		TArray<FPCGTaskId> DestroyTaskDependencies;
+		if (CleanupTaskId != InvalidPCGTaskId)
+		{
+			DestroyTaskDependencies.Add(CleanupTaskId);
+		}
+
 		GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleGeneric([PCGComponent = GeneratedResources.GeneratedPCGComponent]() -> bool
 		{
 			if (PCGComponent.IsValid())
@@ -402,7 +408,7 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 			return true;
 		},
 		GeneratedResources.GeneratedPCGComponent.Get(),
-		{CleanupTaskId});
+		DestroyTaskDependencies);
 		
 		GeneratedResources.GeneratedPCGComponent.Reset();
 	}
@@ -509,6 +515,7 @@ void UPCGInteractiveToolSettings::RestoreGraphInstanceInitialState(UPCGGraphInst
 		if (ensure(OutGraphInstance->ParametersOverrides.Parameters.HasSameLayout(GraphInstanceCache->ParametersOverrides.Parameters)))
 		{
 			OutGraphInstance->ParametersOverrides = GraphInstanceCache->ParametersOverrides;
+			OutGraphInstance->OnGraphParametersChanged(EPCGGraphParameterEvent::UndoRedo, NAME_None);
 		}
 	}
 	else // Otherwise, initial instance state was null, or the final state became null, or the graph was changed. In those cases, revert it all.
@@ -518,11 +525,13 @@ void UPCGInteractiveToolSettings::RestoreGraphInstanceInitialState(UPCGGraphInst
 			if (GraphInstanceCache)
 			{
 				PCGComponent->SetGraph(GraphInstanceCache->GetGraph());
-				SetToolGraph(PCGComponent->GetGraph());
 				if (UPCGGraphInstance* Instance = PCGComponent->GetGraphInstance())
 				{
 					Instance->ParametersOverrides = GraphInstanceCache->ParametersOverrides;
+					Instance->OnGraphParametersChanged(EPCGGraphParameterEvent::UndoRedo, NAME_None);
 				}
+
+				SetToolGraph(PCGComponent->GetGraph());
 			}
 			else // If the original graph was null, reset back to null.
 			{

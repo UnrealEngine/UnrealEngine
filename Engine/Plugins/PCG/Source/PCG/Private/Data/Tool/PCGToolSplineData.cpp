@@ -27,7 +27,7 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolStart(const FPCGInteractiveToo
 {
 	Super::OnToolStart(Context);
 
-	if (SplineComponent.IsValid())
+	if (SplineComponent.IsValid() && !OnToolStartSplineComponent)
 	{
 		OnToolStartSplineComponent = Cast<USplineComponent>(StaticDuplicateObject(SplineComponent.Get(), GetTransientPackage()));
 	}
@@ -45,8 +45,8 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveTo
 
 			SplineComponent->UpdateSpline();
 
-			OnToolStartSplineComponent->MarkAsGarbage();
-			OnToolStartSplineComponent = nullptr;
+			FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent.Get(), EmptyPropertyChangedEvent);
 		}
 	}
 
@@ -54,11 +54,22 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveTo
 	Super::OnToolCancel(Context);
 }
 
+void FPCGInteractiveToolWorkingData_Spline::OnToolShutdown(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	if (OnToolStartSplineComponent)
+	{
+		OnToolStartSplineComponent->MarkAsGarbage();
+		OnToolStartSplineComponent = nullptr;
+	}
+
+	Super::OnToolShutdown(Context);
+}
+
 void FPCGInteractiveToolWorkingData_Spline::OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	if (SplineComponent.IsValid())
 	{
-		SplineComponent->ClearSplinePoints();
+		SplineComponent->ClearSplinePoints(/*bUpdateSpline=*/true);
 
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent.Get(), EmptyPropertyChangedEvent);
@@ -117,8 +128,8 @@ USplineComponent* FPCGInteractiveToolWorkingData_Spline::GenerateMatchingSplineC
 	// Make sure we do not inherit from the actor rotation and scale
 	MatchingSplineComponent->AttachToComponent(Context.OwningActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
 
-	// Transient until Applied. 
-	MatchingSplineComponent->SetFlags(RF_Transient);
+	// Transient until Applied, but always transactional
+	MatchingSplineComponent->SetFlags(RF_Transient | RF_Transactional);
 
 	if (Context.DataInstanceIdentifier.IsNone() == false)
 	{
@@ -215,8 +226,8 @@ USplineComponent* FPCGInteractiveToolWorkingData_SplineSurface::GenerateMatching
 	USplineComponent* MatchingSplineComponent = NewObject<USplineComponent>(Context.OwningActor.Get());
 	MatchingSplineComponent->SetMobility(Context.OwningActor->GetRootComponent()->GetMobility());
 	MatchingSplineComponent->SetupAttachment(Context.OwningActor->GetRootComponent());
-	// Transient until Applied. 
-	MatchingSplineComponent->SetFlags(RF_Transient);
+	// Transient until Applied, but always transactional
+	MatchingSplineComponent->SetFlags(RF_Transient | RF_Transactional);
 
 	if (Context.DataInstanceIdentifier.IsNone() == false)
 	{

@@ -62,7 +62,7 @@ void UPCGInteractiveToolSettings_PaintTool::RegisterPropertyWatchers()
 
 	WatchProperty(MinPointSpacing, [this](double InValue)
 	{
-		CachedMinPointSpacingSquared = InValue * InValue;		
+		CachedMinPointSpacingSquared = InValue * InValue;
 	});
 }
 
@@ -299,6 +299,24 @@ double UPCGPaintTool::EstimateMaximumTargetDimension()
 	return 400.f;
 }
 
+void UPCGPaintTool::NotifyDataChanged(UPCGData* InData)
+{
+	if (!InData)
+	{
+		return;
+	}
+
+	FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+	if (UE::PCG::EditorMode::Tool::CVarCommitPropertyChangedEventOnTimer.GetValueOnAnyThread())
+	{
+		ToolSettings->PropertyChangedEventQueue.Add(InData, EmptyPropertyChangedEvent);
+	}
+	else
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(InData, EmptyPropertyChangedEvent);
+	}
+}
+
 void UPCGPaintTool::AddSinglePointFromBrush()
 {
 	UPCGPointArrayData* PointData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(ToolSettings->DataInstance)->GetPointArrayData();
@@ -340,16 +358,7 @@ void UPCGPaintTool::AddSinglePointFromBrush()
 
 	// GetToolData dynamically tracks the pointdata object and will rerun the graph when it changes
 	// To avoid doing this on tick, we queue up the changes
-	
-	FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
-	if(UE::PCG::EditorMode::Tool::CVarCommitPropertyChangedEventOnTimer.GetValueOnAnyThread())
-	{
-		ToolSettings->PropertyChangedEventQueue.Add(PointData, EmptyPropertyChangedEvent);
-	}
-	else
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(PointData, EmptyPropertyChangedEvent);
-	}
+	NotifyDataChanged(PointData);
 
 	ToolSettings->LastPointTransform = PointTransform;
 }
@@ -358,7 +367,16 @@ void UPCGPaintTool::TryDeletePointsFromBrush()
 {
 	auto DeletePointsFromDataInstance = [this](FName DataInstanceName)
 	{
-		UPCGPointArrayData* PointData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(DataInstanceName)->GetPointArrayData();
+		check(ToolSettings);
+		const FPCGInteractiveToolWorkingData_PointArrayData* WorkingData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(DataInstanceName);
+		UPCGPointArrayData* PointData = WorkingData ? WorkingData->GetPointArrayData() : nullptr;
+
+		if (!PointData)
+		{
+			return;
+		}
+
+		// @todo_pcg - replace this by an octree search when we have proper iterative change for this kind of thing
 		FSphere Sphere(LastBrushStamp.WorldPosition, CurrentBrushRadius);
 
 		TArray<FTransform> Transforms = PointData->GetTransformsCopy();
@@ -370,15 +388,7 @@ void UPCGPaintTool::TryDeletePointsFromBrush()
 			}
 		}
 
-		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
-		if(UE::PCG::EditorMode::Tool::CVarCommitPropertyChangedEventOnTimer.GetValueOnAnyThread())
-		{
-			ToolSettings->PropertyChangedEventQueue.Add(PointData, EmptyPropertyChangedEvent);
-		}
-		else
-		{
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(PointData, EmptyPropertyChangedEvent);
-		}
+		NotifyDataChanged(PointData);
 	};
 	
 	if(ToolSettings->bErasePointsOfSelectedDataInstance)
@@ -392,7 +402,6 @@ void UPCGPaintTool::TryDeletePointsFromBrush()
 			DeletePointsFromDataInstance(DataInstanceName);
 		}
 	}
-	
 }
 
 bool UPCGPaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
