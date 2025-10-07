@@ -208,6 +208,12 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetEnabledForSubduedState(bool bInEnabledForSubduedState);
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetEnabledForSubduedState();
 
+	// Sets the custom visibility function. Note that this is called in addition to built-in logic rather than as a replacement.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetIsVisibleFunction(
+		TUniqueFunction<bool(
+			const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
+			const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsVisibleFunction);
+
 	// For an element hierarchy representing multiple parts of a single gizmo, the part identifier establishes 
 	// a correspondence between a gizmo part and the elements that represent that part. The recognized
 	// part identifier values should be defined in the gizmo. Gizmo part identifiers must be greater than or 
@@ -520,6 +526,11 @@ protected:
 	UPROPERTY()
 	bool bEnabledForSubduedState = true;
 
+	// An optional custom function to determine visibility of the element. Note that this is called in addition to the built-in checks, not in place of it.
+	TUniqueFunction<bool(
+		const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
+		const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)> IsVisibleFunction = nullptr;
+
 	// Part identifier
 	UPROPERTY()
 	uint32 PartIdentifier = DefaultPartIdentifier;
@@ -624,6 +635,11 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API bool GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementBase>>& OutElements, const uint32 InPartId) const;
 
 	// Return whether element is currently visible.
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsVisible(const FSceneView* View, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, 
+		const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const;
+
+	// Return whether element is currently visible.
+	UE_DEPRECATED(5.8, "Use IsVisible that accepts a ViewInteractionState instead.")
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsVisible(const FSceneView* View, EGizmoElementInteractionState InCurrentInteractionState, 
 		const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const;
 

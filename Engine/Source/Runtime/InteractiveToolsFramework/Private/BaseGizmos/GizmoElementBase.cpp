@@ -382,13 +382,25 @@ bool UGizmoElementBase::GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementB
 	return !OutElements.IsEmpty();
 }
 
+bool UGizmoElementBase::IsVisible(
+	const FSceneView* View,
+	EViewInteractionState InCurrentViewInteractionState,
+	EGizmoElementInteractionState InCurrentInteractionState,
+	const FTransform& InLocalToWorldTransform,
+	const FVector& InLocalCenter) const
+{
+	return (GetVisibleState() &&
+		(!IsVisibleFunction.IsSet() || IsVisibleFunction(View, InCurrentViewInteractionState, InCurrentInteractionState, InLocalToWorldTransform, InLocalCenter)) &&
+		GetEnabledForInteractionState(InCurrentInteractionState) &&
+		GetEnabledForViewProjection(View->IsPerspectiveProjection()) &&
+		GetViewDependentVisibility(View, InLocalToWorldTransform, InLocalCenter));
+}
+
 bool UGizmoElementBase::IsVisible(const FSceneView* View, EGizmoElementInteractionState InCurrentInteractionState,
 	const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
 {
-	return (GetVisibleState() &&
-		GetEnabledForInteractionState(InCurrentInteractionState) && 
-		GetEnabledForViewProjection(View->IsPerspectiveProjection()) &&
-		GetViewDependentVisibility(View, InLocalToWorldTransform, InLocalCenter));
+	// Call with "All" view interaction state, as this (deprecated) call path is unaware of the actual state
+	return IsVisible(View, EViewInteractionState::All, InCurrentInteractionState, InLocalToWorldTransform, InLocalCenter);
 }
 
 bool UGizmoElementBase::IsHittable(const UGizmoViewContext* ViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
@@ -422,7 +434,7 @@ bool UGizmoElementBase::UpdateRenderState(IToolsContextRenderAPI* RenderAPI, con
 
 	InOutRenderState.MeshRenderState.Update(MeshRenderAttributes);
 
-	if (IsVisible(View, InOutRenderState.InteractionState, InOutRenderState.LocalToWorldTransform, InLocalCenter))
+	if (IsVisible(View, RenderAPI->GetViewInteractionState(), InOutRenderState.InteractionState, InOutRenderState.LocalToWorldTransform, InLocalCenter))
 	{
 		bool bIsPerspectiveView;
 		FVector ViewLocation, ViewDirection, ViewUp;
@@ -606,6 +618,13 @@ void UGizmoElementBase::SetEnabledForSubduedState(bool bInEnabledForSubduedState
 bool UGizmoElementBase::GetEnabledForSubduedState()
 {
 	return bEnabledForSubduedState;
+}
+
+void UGizmoElementBase::SetIsVisibleFunction(
+	TUniqueFunction<bool(const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, const FTransform&
+	InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsVisibleFunction)
+{
+	IsVisibleFunction = MoveTemp(InIsVisibleFunction);
 }
 
 void UGizmoElementBase::SetPartIdentifier(uint32 InPartIdentifier)

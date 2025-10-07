@@ -423,7 +423,9 @@ UENUM()
 enum class EViewInteractionState {
 	None = 0,
 	Hovered = 1,
-	Focused = 2
+	Focused = 2,
+
+	All = Hovered | Focused
 };
 ENUM_CLASS_FLAGS(EViewInteractionState);
 
