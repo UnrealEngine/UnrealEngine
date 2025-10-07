@@ -52,7 +52,7 @@ void FFragmentType::ToString(const void* Payload, FStringBuilderBase& OutStringB
 	};
 
 	FStringView StringRepresentation(OutStringBuilder.GetData() + StartPos, OutStringBuilder.Len());
-	checkf(!FAsciiSet::HasAny(StringRepresentation, InvalidChars),
+	ensureMsgf(!FAsciiSet::HasAny(StringRepresentation, InvalidChars),
 		TEXT("F%s::ToString resulted in an invalid character usage:\n\t%s\n\t%s"),
 		*PayloadType->GetName(),
 		*FString(StringRepresentation.Len(), StringRepresentation.GetData()),
