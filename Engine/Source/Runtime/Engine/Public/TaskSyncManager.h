@@ -5,6 +5,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Engine/DeveloperSettings.h"
+#include "Engine/World.h"
 #include "Async/TaskGraphFwd.h"
 #include "Delegates/Delegate.h"
 
@@ -965,6 +966,10 @@ private:
 	void RegisterSyncPointInternal(const FSyncPointDescription& InDescription);
 	void OnWorldContextRemove(FWorldContext& InWorldContext);
 	void InitializeBatchForFrame(FBatchData& BatchData, ULevel* PersistentLevel);
+	void InitializeForWorld(FWorldContextId WorldContext);
+	void OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
+	void InitializeBatchForNewWorld(FBatchData& BatchData);
+
 	FActiveSyncPoint* GetOrCreateSyncPoint(FBatchData& BatchData, FRegisteredSyncPointData& SyncData);
 	FActiveSyncPoint* GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup);
 

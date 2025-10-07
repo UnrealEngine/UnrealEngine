@@ -968,6 +968,7 @@ FTaskSyncManager::FTaskSyncManager()
 	{
 		GEngine->OnWorldContextDestroyed().AddRaw(this, &FTaskSyncManager::OnWorldContextRemove);
 	}
+	FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FTaskSyncManager::OnPostWorldInitialization);
 }
 
 FTaskSyncManager::~FTaskSyncManager()
@@ -976,6 +977,7 @@ FTaskSyncManager::~FTaskSyncManager()
 	{
 		GEngine->OnWorldContextDestroyed().RemoveAll(this);
 	}
+	FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
 }
 
 void FTaskSyncManager::RegisterSyncPointInternal(const FSyncPointDescription& InDescription)
@@ -1391,6 +1393,35 @@ void FTaskSyncManager::EndFrame(const UWorld* InWorld)
 		{
 			BatchData.TemporaryWorkRequests.Reset();
 		}
+	}
+}
+
+void FTaskSyncManager::InitializeForWorld(FWorldContextId WorldContext)
+{
+	check(IsInGameThread() && WorldContext.IsValid());
+
+	FBatchContextId BatchContext = CreateNewBatch(WorldContext);
+	check(BatchList.IsValidIndex(BatchContext.BatchId));
+	InitializeBatchForNewWorld(BatchList[BatchContext.BatchId]);
+}
+
+void FTaskSyncManager::InitializeBatchForNewWorld(FBatchData& BatchData)
+{
+	// Make sure all registered sync points are created.
+	for (TPair<FSyncPointId::FInternalId, FRegisteredSyncPointData>& DataPair : RegisteredDataMap)
+	{
+		GetOrCreateSyncPoint(BatchData, DataPair.Value);
+	}
+}
+
+void FTaskSyncManager::OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS)
+{
+	check(World != nullptr);
+
+	FWorldContextId WorldContext(World);
+	if (WorldContext.IsValid())
+	{
+		InitializeForWorld(World);
 	}
 }
 
