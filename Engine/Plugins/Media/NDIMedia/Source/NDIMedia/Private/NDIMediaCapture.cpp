@@ -23,10 +23,13 @@ public:
 		
 		if (NDILib != nullptr)
 		{
-			NDIlib_send_create_t SendDesc;
-
-			SendDesc.p_ndi_name = TCHAR_TO_UTF8(*InMediaOutput.SourceName);
-			SendDesc.p_groups = (!InMediaOutput.GroupName.IsEmpty()) ? TCHAR_TO_UTF8(*InMediaOutput.GroupName) : nullptr;
+			NDIlib_send_create_t SendDesc{};
+			
+			FTCHARToUTF8 InNDIName(*InMediaOutput.SourceName);
+			FTCHARToUTF8 InGroup(*InMediaOutput.GroupName);
+			
+			SendDesc.p_ndi_name = InNDIName.Get();
+			SendDesc.p_groups = (!InMediaOutput.GroupName.IsEmpty()) ? InGroup.Get() : nullptr;
 
 			// Don't clock audio, normally, if audio and video is
 			SendDesc.clock_audio = false;
