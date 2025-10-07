@@ -45,8 +45,6 @@ public:
 	virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
 	virtual void ToggleBoneManipulation(bool bEnable);
 
-	void RequestRefreshSculptMesh();
-
 
 	// UMeshVertexSculptTool overrides
 	virtual void Setup() override;
@@ -83,7 +81,7 @@ protected:
 	
 	SkeletalMeshToolsHelper::FPoseChangeDetector PoseChangeDetector;
 
-	TSharedPtr<FDynamicMesh3> MeshBeforePosing;
+	
 
 	FDelegateHandle OnToolMeshChangedDelegate;
 
@@ -94,14 +92,14 @@ protected:
 	
 	FName ToolMorphTargetName;
 
-	bool bPosingSculptMesh = false;
 
 	TArray<FTransform> DefaultComponentSpaceBoneTransforms;
 	
 	TArray<FTransform> ComponentSpaceTransformsForPosedMesh;
 	TMap<FName, float> MorphTargetWeightsForPosedMesh;
 
-	bool bSculptMeshOutdated = false;
+	bool bFastDeformSculptMesh = false;
+	bool bFullRefreshSculptMesh = false;
 };
 
 
