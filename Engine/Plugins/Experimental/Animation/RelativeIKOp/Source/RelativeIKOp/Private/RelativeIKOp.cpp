@@ -31,7 +31,7 @@ const UClass* FIKRetargetRelativeIKOpSettings::GetControllerType() const
 
 void FIKRetargetRelativeIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	static TArray<FName> PropertiesToIgnore = {"SourcePhysicsAssetOverride", "TargetPhysicsAssetOverride", "BodyMapping"};
+	static TArray<FName> PropertiesToIgnore = {};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetRelativeIKOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
