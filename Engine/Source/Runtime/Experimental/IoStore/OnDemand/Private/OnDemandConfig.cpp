@@ -366,10 +366,17 @@ static FString GetInstallCacheDirectory(const TCHAR* CommandLine)
 			bool bUsePathFromCommandLine = FParse::Value(CommandLine, TEXT("ServerIOInstallCacheDir="), CommandLineDir);
 			if (bUsePathFromCommandLine)
 			{
+				FPaths::NormalizeDirectoryName(CommandLineDir);
+
 				if (!FPaths::ValidatePath(CommandLineDir))
 				{
 					bUsePathFromCommandLine = false;
 					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid ServerIOInstallCacheDir from command line: %s"), *CommandLineDir);
+				}
+				else if (!FPaths::CollapseRelativeDirectories(CommandLineDir))
+				{
+					bUsePathFromCommandLine = false;
+					UE_LOG(LogIoStoreOnDemand, Error, TEXT("ServerIOInstallCacheDir from command line would end up outside of the PersistentDownloadDirectory: %s"), *CommandLineDir);
 				}
 				else if (!FPaths::IsRelative(CommandLineDir))
 				{
