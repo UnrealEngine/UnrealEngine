@@ -2307,6 +2307,8 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 			}
 		}
 	}
+
+	GetPropertyNode()->RebuildChildren();
 }
 
 void FPropertyValueImpl::DuplicateChild( int32 Index )
