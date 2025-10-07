@@ -35,6 +35,9 @@ public:
 	virtual bool CanSelectPartitionActors() const = 0;
 	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) = 0;
 	virtual EPCGEditorPermissionMode GetPermissionMode() const = 0;
+
+	DECLARE_EVENT_OneParam(IPCGEditorModule, FPermissionModeChanged, EPCGEditorPermissionMode);
+	virtual FPermissionModeChanged& OnPermissionModeChanged() = 0;
 #endif
 
 protected:

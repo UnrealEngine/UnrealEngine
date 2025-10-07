@@ -28,6 +28,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Hash/PCGSettingsHashContext.h"
 #endif
 
@@ -315,6 +316,11 @@ void UPCGSettings::PostLoad()
 		bEnabled = ExecutionMode_DEPRECATED != EPCGSettingsExecutionMode::Disabled;
 		bDebug = ExecutionMode_DEPRECATED == EPCGSettingsExecutionMode::Debug;
 		ExecutionMode_DEPRECATED = EPCGSettingsExecutionMode::Enabled;
+	}
+
+	if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get(); EditorModule && EditorModule->GetPermissionMode() != EPCGEditorPermissionMode::All)
+	{
+		bExecuteOnGPU = false;
 	}
 #endif
 
@@ -1011,7 +1017,30 @@ TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() con
 
 	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
 }
+
+bool UPCGSettings::DisplayExecuteOnGPUSettingCondition() const
+{
+	if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get(); EditorModule && EditorModule->GetPermissionMode() != EPCGEditorPermissionMode::All)
+	{
+		return false;
+	}
+
+	return DisplayExecuteOnGPUSetting();
+}
 #endif // WITH_EDITOR
+
+bool UPCGSettings::ShouldExecuteOnGPU() const
+{
+#if WITH_EDITOR
+	// In case property was changed and then permissions were lowered
+	if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get(); EditorModule && EditorModule->GetPermissionMode() != EPCGEditorPermissionMode::All)
+	{
+		return false;
+	}
+#endif
+
+	return bExecuteOnGPU;
+}
 
 void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 {

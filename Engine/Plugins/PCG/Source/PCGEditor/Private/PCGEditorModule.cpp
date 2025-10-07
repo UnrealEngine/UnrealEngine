@@ -298,6 +298,17 @@ bool FPCGEditorModule::CanSelectPartitionActors() const
 	return GetDefault<UPCGEditorSettings>()->bCanSelectPartitionActors;
 }
 
+void FPCGEditorModule::SetPermissionMode(EPCGEditorPermissionMode InPermissionMode)
+{
+	if (InPermissionMode == PermissionMode)
+	{
+		return;
+	}
+
+	PermissionMode = InPermissionMode;
+	PermissionModeChangedEvent.Broadcast(PermissionMode);
+}
+
 void FPCGEditorModule::RegisterOnEditorModeChange()
 {
 	// Have a callback that catches changes in the Editor modes, to catch when we exit the landscape edit mode.

@@ -132,6 +132,11 @@ namespace FPCGEditor_private
 		ViewportID[2],
 		ViewportID[3]
 	};
+
+	const FName AllRestrictedPanels[] =
+	{
+		HLSLSourceID,
+	};
 }
 
 UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph(UPCGGraph* InGraph)
@@ -156,6 +161,11 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	InObjectToEdit = InObjectToEdit != nullptr ? InObjectToEdit : InPCGGraph;
 
 	InspectionDataManager.OnInspectedStackChangedDelegate.AddSP(SharedThis(this), &FPCGEditor::UpdateAfterInspectedStackChanged);
+
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		PCGEditorModule->OnPermissionModeChanged().AddSP(SharedThis(this), &FPCGEditor::OnPermissionChanged);
+	}
 
 	PCGGraphBeingEdited = InPCGGraph;
 
@@ -292,6 +302,12 @@ bool FPCGEditor::OnValidateNodeTitle(const FText& NewName, UEdGraphNode* GraphNo
 	}
 
 	return false;
+}
+
+void FPCGEditor::OnPermissionChanged(EPCGEditorPermissionMode InPermissionMode)
+{
+	// Menus and tabs can change based on permissions so we close the editor instead of dealing with refreshing the UX
+	CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
 }
 
 void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
@@ -572,7 +588,16 @@ bool FPCGEditor::IsPanelCurrentlyForeground(FName PanelID) const
 
 bool FPCGEditor::IsPanelAvailable(const FName PanelID) const
 {
-	return Algo::AnyOf(FPCGEditor_private::AllDefaultPanels, [PanelID](const FName& It) { return It == PanelID; });
+	bool bIsPanelAvailable = Algo::AnyOf(FPCGEditor_private::AllDefaultPanels, [PanelID](const FName& It) { return It == PanelID; });
+
+	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
+	EPCGEditorPermissionMode PermissionMode = PCGEditorModule ? PCGEditorModule->GetPermissionMode() : EPCGEditorPermissionMode::None;
+	if (bIsPanelAvailable && PermissionMode != EPCGEditorPermissionMode::All)
+	{
+		bIsPanelAvailable = Algo::NoneOf(FPCGEditor_private::AllRestrictedPanels, [PanelID](const FName& It) { return It == PanelID; });
+	}
+
+	return bIsPanelAvailable;
 }
 
 void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)

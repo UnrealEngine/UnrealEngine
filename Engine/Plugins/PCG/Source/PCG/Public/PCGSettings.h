@@ -573,14 +573,13 @@ public:
 public:
 
 	/** Whether this node should be executed on the GPU. */
-	virtual bool ShouldExecuteOnGPU() const { return bExecuteOnGPU; }
+	UE_API virtual bool ShouldExecuteOnGPU() const;
 
 #if WITH_EDITOR
 	/** Create the GPU kernels and kernel edges that should execute for this node. */
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
 
 	/** Whether to display GPU execution option in node settings UI. */
-	UFUNCTION()
 	virtual bool DisplayExecuteOnGPUSetting() const { return false; }
 #endif
 
@@ -590,12 +589,17 @@ protected:
 	virtual bool HasExecutionDependencyPin() const { return true; }
 
 private:
+#if WITH_EDITOR
+	UFUNCTION()
+	UE_API bool DisplayExecuteOnGPUSettingCondition() const;
+#endif
+
 	/** Adds the universal Execution Dependency pin to the node's pin properties. */
 	UE_API void AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const;
 
 protected:
 	/** Whether this node should be executed on the GPU. */
-	UPROPERTY(EditAnywhere, Category = "GPU", meta = (EditCondition = "DisplayExecuteOnGPUSetting()", EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "GPU", meta = (EditCondition = "DisplayExecuteOnGPUSettingCondition()", EditConditionHides, HideEditConditionToggle))
 	bool bExecuteOnGPU = false;
 
 public:

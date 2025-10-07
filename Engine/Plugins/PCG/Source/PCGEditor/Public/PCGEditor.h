@@ -15,6 +15,7 @@ class FPCGEditorInspectionDataManager;
 enum class ECheckBoxState : uint8;
 namespace ETextCommit { enum Type : int; }
 
+enum class EPCGEditorPermissionMode : uint8;
 class IPCGBaseSubsystem;
 class FUICommandList;
 class SGraphEditor;
@@ -280,6 +281,9 @@ private:
 
 	/** Whether selected nodes are inspected or not */
 	ECheckBoxState GetInspectedCheckState() const;
+
+	/** Called when editor module permission mode changes */
+	void OnPermissionChanged(EPCGEditorPermissionMode InPermissionMode);
 
 	void UpdateAfterInspectedStackChanged(const FPCGStack& FullStack);
 	
