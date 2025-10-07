@@ -90,7 +90,10 @@ namespace UE::MovieScene
 			// Fall back to using the skeletal mesh component
 			if (!ContextObject)
 			{
-				ContextObject = TryFindComponent.template operator()<USkeletalMeshComponent>(BoundObject);
+				if (const USkeletalMeshComponent* MeshComponent = TryFindComponent.template operator()<USkeletalMeshComponent>(BoundObject))
+				{
+					ContextObject = MeshComponent->GetAnimInstance();
+				}
 			}
 
 			return ContextObject;

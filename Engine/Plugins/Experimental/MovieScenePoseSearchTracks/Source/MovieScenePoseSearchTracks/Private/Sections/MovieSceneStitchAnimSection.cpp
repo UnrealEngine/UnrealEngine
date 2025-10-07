@@ -26,6 +26,7 @@
 #include "Variants/MovieSceneTimeWarpVariantPayloads.h"
 #include "VisualLogger/VisualLogger.h"
 #include "PoseHistoryEvaluation.h"
+#include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneStitchAnimSection)
 
@@ -67,6 +68,16 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	if (const TUniquePtr<FPoseHistoryEvaluationHelper>* PoseHistoryEvalHelper = VM.PeekValue<TUniquePtr<FPoseHistoryEvaluationHelper>>(POSEHISTORY_STACK_NAME, 0))
 	{
 		PoseHistory = (*PoseHistoryEvalHelper)->PoseHistoryPtr.Get();
+	}
+
+	const UObject* AnimContext = ContextObject.Get();
+	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext);
+	if (PoseHistory == nullptr && AnimInstance != nullptr && !StitchData.OverridePoseHistoryTag.IsNone())
+	{
+		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = UPoseSearchLibrary::FindPoseHistoryNode(StitchData.OverridePoseHistoryTag, AnimInstance))
+		{
+			PoseHistory = &PoseHistoryNode->GetPoseHistory();
+		}
 	}
 
 	// If we haven't yet run a search and found an animation, do that
@@ -119,7 +130,6 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 			ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAsset.AccumulatedTime;*/
 
 			const UObject* StitchDatabaseObj = StitchData.StitchDatabase.Get();
-			const UObject* AnimContext = ContextObject.Get();
 			FSearchResults_Single SearchResults;
 			UPoseSearchLibrary::MotionMatch(MakeArrayView(&AnimContext, 1), MakeArrayView(&DefaultRole, 1), MakeArrayView(&PoseHistory, 1),
 				MakeArrayView(&StitchDatabaseObj, 1), ContinuingProperties, TimeToTarget, FPoseSearchEvent(), SearchResults);
@@ -360,6 +370,7 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 	StitchData.EndFrame = GetExclusiveEndFrame();
 	StitchData.TargetTransformSpace = TargetTransformSpace;
 	StitchData.bAuthoritativeRootMotion = bAuthoritativeRootMotion;
+	StitchData.OverridePoseHistoryTag = OverridePoseHistoryTag;
 	
 	// Make a default eval task. This will be filled out more by the stitch system
 	TSharedPtr<FMovieSceneStitchAnimEvaluationTask> EvalTask = MakeShared<FMovieSceneStitchAnimEvaluationTask>();

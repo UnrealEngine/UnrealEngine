@@ -43,6 +43,9 @@ struct FMovieSceneStitchAnimComponentData
 
 	UPROPERTY()
 	bool bAuthoritativeRootMotion = true;
+	
+	UPROPERTY()
+	FName OverridePoseHistoryTag;
 
 	double MapTimeToSectionSeconds(FFrameTime InPosition, FFrameRate InFrameRate) const;
 };
@@ -143,6 +146,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Stitch")
 	bool bAuthoritativeRootMotion = true;
+
+	// When using animation blueprints, can be used to search for a specific pose history node by tag.
+	// This allow you to have a pose history node pre-sequencer for blending into sequences,
+	// but still capture a separate pose history afterwards for blending out.
+	UPROPERTY(EditAnywhere, category = "Stitch")
+	FName OverridePoseHistoryTag;
 
 	//~ UMovieSceneSection interface
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
