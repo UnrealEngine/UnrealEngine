@@ -45,7 +45,7 @@ public:
 	int32 MaxConnectionRetries = 14;
 
 	/** [DEBUG Setting] Data Transport Override - Used to change the transport mode for the trace data for testing. This is not saved by design */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Connection)
 	EChaosVDTransportMode DataTransportModeOverride = EChaosVDTransportMode::Direct;
 
 	/** If True, any traces done to memory will also be saved to disk at the same time in the user's document folder (or a user specified folder). This is not saved by design */
