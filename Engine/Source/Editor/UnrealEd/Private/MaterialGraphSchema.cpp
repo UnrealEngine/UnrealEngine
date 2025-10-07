@@ -891,6 +891,33 @@ void UMaterialGraphSchema::DroppedAssetsOnGraph(const TArray<struct FAssetData>&
 	}
 }
 
+void UMaterialGraphSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const
+{
+	const UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Node);
+	if (!MaterialGraphNode || !MaterialGraphNode->MaterialExpression)
+	{
+		return;
+	}
+	UMaterialExpression* Expression = MaterialGraphNode->MaterialExpression;
+
+	// Drop a texture onto a TextureSample node -> replace texture
+	if (UMaterialExpressionTextureSample* TextureSampleNode = Cast<UMaterialExpressionTextureSample>(Expression))
+	{
+		if (Assets.Num() < 1)
+		{
+			return;
+		}
+
+		if (UTexture* Tex = Cast<UTexture>(Assets[0].GetAsset()))
+		{
+			TextureSampleNode->Texture = Tex;
+			TextureSampleNode->AutoSetSampleType();
+
+			FMaterialEditorUtilities::ForceRefreshExpressionPreviews(Node->GetGraph());
+		}
+	}
+}
+
 void UMaterialGraphSchema::UpdateMaterialOnDefaultValueChanged(const UEdGraph* Graph) const
 {
 	FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(Graph);
@@ -1219,6 +1246,32 @@ void UMaterialGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& 
 	if (OutOkIcon)
 	{
 		OutTooltipText.Reset();
+	}
+}
+
+void UMaterialGraphSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const
+{
+	OutTooltipText = FString();
+	OutOkIcon = false;
+
+	const UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(HoverNode);
+	if (!MaterialGraphNode || !MaterialGraphNode->MaterialExpression)
+	{
+		return;
+	}
+	UMaterialExpression* Expression = MaterialGraphNode->MaterialExpression;
+
+	if (UMaterialExpressionTextureSample* TextureSampleNode = Cast<UMaterialExpressionTextureSample>(Expression))
+	{
+		if (Assets.Num() < 1)
+		{
+			return;
+		}
+
+		if (UTexture* Tex = Cast<UTexture>(Assets[0].GetAsset()))
+		{
+			OutOkIcon = true;
+		}
 	}
 }
 
