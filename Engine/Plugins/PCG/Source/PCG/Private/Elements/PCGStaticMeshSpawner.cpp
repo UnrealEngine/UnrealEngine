@@ -124,6 +124,19 @@ void UPCGStaticMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 
 	Super::ApplyDeprecation(InOutNode);
 }
+
+EPCGChangeType UPCGStaticMeshSpawnerSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGStaticMeshSpawnerSettings, MeshSelectorType))
+	{
+		// Mesh selectors can drive node pins.
+		ChangeType |= EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
+}
 #endif
 
 TArray<FPCGPinProperties> UPCGStaticMeshSpawnerSettings::InputPinProperties() const
@@ -151,19 +164,6 @@ TArray<FPCGPinProperties> UPCGStaticMeshSpawnerSettings::InputPinProperties() co
 FPCGElementPtr UPCGStaticMeshSpawnerSettings::CreateElement() const
 {
 	return MakeShared<FPCGStaticMeshSpawnerElement>();
-}
-
-EPCGChangeType UPCGStaticMeshSpawnerSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
-
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGStaticMeshSpawnerSettings, MeshSelectorType))
-	{
-		// Mesh selectors can drive node pins.
-		ChangeType |= EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
-	}
-
-	return ChangeType;
 }
 
 FPCGContext* FPCGStaticMeshSpawnerElement::CreateContext()
