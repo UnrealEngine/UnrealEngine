@@ -136,5 +136,8 @@ private:
 
 	/** Associated FMaterialInstance utilities */
 	TWeakPtr<class IPropertyUtilities> PropertyUtilities;
+
+	/** Storage for validation context. */
+	TSharedPtr<struct FMaterialEditorValidatorContext> ValidationContext;
 };
 

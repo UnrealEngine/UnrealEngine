@@ -42,6 +42,9 @@
 #include "Engine/Texture.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "RenderUtils.h"
+#include "Editor.h"
+#include "MaterialEditorValidation.h"
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
@@ -56,6 +59,7 @@ FMaterialInstanceParameterDetails::FMaterialInstanceParameterDetails(UMaterialEd
 	: MaterialEditorInstance(MaterialInstance)
 	, MaterialLayersFunctionsInstance(InMaterialLayersFunctionsInstance) 
 	, ShowHiddenDelegate(InShowHiddenDelegate)
+	, ValidationContext(new FMaterialEditorValidatorContext)
 {
 }
 
@@ -76,6 +80,27 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 	// Create a new category for a custom layout for the MIC parameters at the very top
 	FName GroupsCategoryName = TEXT("ParameterGroups");
 	IDetailCategoryBuilder& GroupsCategory = DetailLayout.EditCategory(GroupsCategoryName, LOCTEXT("MICParamGroupsTitle", "Parameter Groups"));
+	
+	// Insert optional validation warning row at the top of the category.
+	GroupsCategory.AddCustomRow(LOCTEXT("ValidationWarningRow", "Validation Warning"))
+	.WholeRowContent()
+	[
+		SNew(SWarningOrErrorBox)
+		.Visibility_Lambda([this]() -> EVisibility
+		{
+			bool bWarn = false;
+			if (UMaterialEditorValidationSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>())
+			{
+				bWarn = !Subsystem->Validate(MaterialEditorInstance->GetMaterialInterface(), *ValidationContext.Get());
+			}
+			return bWarn ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		.Message_Lambda([this]() -> FText
+		{
+			return ValidationContext->Message;
+		})
+	];
+	
 	TSharedRef<IPropertyHandle> ParameterGroupsProperty = DetailLayout.GetProperty("ParameterGroups");
 
 	// check if tree has any selection, we show parameter properties for selected layer only

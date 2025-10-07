@@ -42,10 +42,12 @@ public class MaterialEditor : ModuleRules
                 "Projects",
                 "AssetRegistry",
 				"ToolMenus",
+				"ToolWidgets",
 				"MainFrame",
 				"Landscape",
 				"Kismet", // for rich diffing machinery which was mostly implemented in the kismet module
-				"SourceControl"
+				"SourceControl",
+				"EditorSubsystem"
 			}
 		);
 

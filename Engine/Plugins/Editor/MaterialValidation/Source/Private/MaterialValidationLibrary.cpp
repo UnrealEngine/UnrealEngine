@@ -1,0 +1,401 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MaterialValidationLibrary.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "MaterialValidationConfig.h"
+#include "MaterialValidationGroup.h"
+#include "MaterialValidationModule.h"
+#include "Misc/ScopedSlowTask.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialValidationLibrary)
+
+#define LOCTEXT_NAMESPACE "MaterialValidation"
+
+namespace MaterialValidationLibrary {
+
+/** 
+ * Build hash for material instance that should be shared by instances that generate the same shader permutations. 
+ * todo: Add non-static switch contributors.
+ */
+static uint32 BuildHash(UMaterialInstanceConstant const& InMaterialInstance, UMaterial const& InBaseMaterial, TConstArrayView<FMaterialParameterInfo> InStaticSwitchParameterInfo)
+{
+	FString KeyString;
+	for (int ParameterIndex = 0; ParameterIndex < InStaticSwitchParameterInfo.Num(); ++ParameterIndex)
+	{
+		FMaterialParameterMetadata InstanceMeta;
+		const bool bInstanceValid = InMaterialInstance.GetParameterValue(EMaterialParameterType::StaticSwitch, InStaticSwitchParameterInfo[ParameterIndex], InstanceMeta);
+		const bool Value = bInstanceValid && InstanceMeta.Value.AsStaticSwitch();
+		
+		FMaterialParameterMetadata BaseMeta;
+		const bool bBaseValid = InBaseMaterial.GetParameterValue(EMaterialParameterType::StaticSwitch, InStaticSwitchParameterInfo[ParameterIndex], BaseMeta);
+		const bool BaseValue = bBaseValid && BaseMeta.Value.AsStaticSwitch();
+
+		if (Value != BaseValue)
+		{
+			InStaticSwitchParameterInfo[ParameterIndex].AppendString(KeyString);
+		}
+	}
+	return GetTypeHash(KeyString);
+}
+
+/** Build hash for material instance that should be shared by instances that generate the same shader permutations. */
+static uint32 BuildHash(UMaterialInstanceConstant const& InMaterialInstance, UMaterial const& InBaseMaterial)
+{
+	TArray<FMaterialParameterInfo> StaticSwitchParameterInfo;
+	TArray<FGuid> StaticSwitchGuids;
+	InBaseMaterial.GetAllStaticSwitchParameterInfo(StaticSwitchParameterInfo, StaticSwitchGuids);
+	return BuildHash(InMaterialInstance, InBaseMaterial, StaticSwitchParameterInfo);
+}
+
+/** 
+ * Load the instance hierachy for a material and add all permutations to the FMaterialValidationDesc. 
+ * This is potentially very slow for a material with many references that may also load/compile textures etc.
+ */
+static void LoadMaterialInstanceConstants(UMaterial const& InMaterial, TArray<UMaterialInstanceConstant*>& OutMaterialInstances)
+{
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	const FAssetData MaterialAssetData = AssetRegistry.GetAssetByObjectPath(InMaterial.GetPathName());
+	if (!MaterialAssetData.IsValid())
+	{
+		return;
+	}
+
+	TQueue<FName> ToVisit;
+	ToVisit.Enqueue(MaterialAssetData.PackageName);
+	TSet<FName> VisitedPackages;
+
+	while (!ToVisit.IsEmpty())
+	{
+		FName CurrentPackageName;
+		ToVisit.Dequeue(CurrentPackageName);
+
+		TArray<FName> ReferencerPackageNames;
+		AssetRegistry.GetReferencers(CurrentPackageName, ReferencerPackageNames);
+
+		for (const FName& PackageName : ReferencerPackageNames)
+		{
+			TArray<FAssetData> AssetDatas;
+			AssetRegistry.GetAssetsByPackageName(PackageName, AssetDatas, true);
+
+			for (FAssetData const& AssetData : AssetDatas)
+			{
+				if (!AssetData.IsValid())
+				{
+					continue;
+				}
+				if (!AssetData.IsInstanceOf(UMaterialInstanceConstant::StaticClass()))
+				{
+					continue;
+				}
+				if (VisitedPackages.Contains(PackageName))
+				{
+					continue;
+				}
+
+				VisitedPackages.Add(PackageName);
+				ToVisit.Enqueue(PackageName);
+				break;
+			}
+		}
+	}
+
+	UE_LOG(LogMaterialValidation, Log, TEXT("Found %d material instances for %s."), VisitedPackages.Num(), *InMaterial.GetName());
+
+	FScopedSlowTask SlowTask(static_cast<float>(VisitedPackages.Num()), LOCTEXT("LoadingMaterialInstances", "Loading Material Instances..."));
+
+	for (FName PackageName : VisitedPackages)
+	{
+		SlowTask.EnterProgressFrame();
+
+		TArray<FAssetData> AssetDatas;
+		AssetRegistry.GetAssetsByPackageName(PackageName, AssetDatas, true);
+		for (FAssetData const& AssetData : AssetDatas)
+		{
+			if (!AssetData.IsValid())
+			{
+				continue;
+			}
+			if (!AssetData.IsInstanceOf(UMaterialInstanceConstant::StaticClass()))
+			{
+				continue;
+			}
+			if (UMaterialInstanceConstant* MaterialInstance = Cast<UMaterialInstanceConstant>(AssetData.GetAsset()))
+			{
+				if (MaterialInstance->GetMaterial() == &InMaterial)
+				{
+					OutMaterialInstances.Add(MaterialInstance);
+				}
+			}
+		}
+	}
+}
+
+/** Load the instance hierachy for a material and add all permutations to the FMaterialValidationDesc. */
+static void UpdateValidMaterialInstances(UMaterial const& InMaterial, FMaterialValidationDesc& OutDesc)
+{
+	TArray<UMaterialInstanceConstant*> MaterialInstances;
+	LoadMaterialInstanceConstants(InMaterial, MaterialInstances);
+
+	TArray<FMaterialParameterInfo> StaticSwitchParameterInfo;
+	TArray<FGuid> StaticSwitchGuids;
+	InMaterial.GetAllStaticSwitchParameterInfo(StaticSwitchParameterInfo, StaticSwitchGuids);
+
+	OutDesc.ApprovedPermutationHashes.Reset();
+	for (UMaterialInstanceConstant* MaterialInstance : MaterialInstances)
+ 	{
+ 		const uint32 Hash = BuildHash(*MaterialInstance, InMaterial, StaticSwitchParameterInfo);
+		if (Hash != 0 && !OutDesc.ApprovedPermutationHashes.Contains(Hash))
+		{
+			UE_LOG(LogMaterialValidation, Log, TEXT("Add material instance '%s' to approved list."), *MaterialInstance->GetName());
+			OutDesc.ApprovedPermutationHashes.Add(Hash);
+		}
+ 	}
+}
+
+/** Load the instance hierachy for a material and find permutations that are not in the FMaterialValidationDesc. */
+static void GetNonValidMaterialInstances(UMaterial const& InMaterial, FMaterialValidationDesc const& InDesc, TArray<UMaterialInstance*>& OutMaterialInstances)
+{
+	TArray<UMaterialInstanceConstant*> MaterialInstances;
+	LoadMaterialInstanceConstants(InMaterial, MaterialInstances);
+
+	TArray<FMaterialParameterInfo> StaticSwitchParameterInfo;
+	TArray<FGuid> StaticSwitchGuids;
+	InMaterial.GetAllStaticSwitchParameterInfo(StaticSwitchParameterInfo, StaticSwitchGuids);
+
+	for (UMaterialInstanceConstant* MaterialInstance : MaterialInstances)
+	{
+		const uint32 Hash = BuildHash(*MaterialInstance, InMaterial, StaticSwitchParameterInfo);
+		if (Hash != 0 && !InDesc.ApprovedPermutationHashes.Contains(Hash))
+		{
+			OutMaterialInstances.Add(MaterialInstance);
+		}
+	}
+}
+
+/** Returns false if the material instance's parent material is in the validation group, but the material instance isn't in the approved list. */
+static bool IsValidationSuccess(UMaterialValidationGroup const& InGroup, UMaterialInstanceConstant const& InMaterialInstance)
+{
+	UMaterial const* Material = InMaterialInstance.GetMaterial();
+	FMaterialValidationDesc const* Settings = InGroup.Materials.Find(Material);
+	if (Settings == nullptr)
+	{
+		return true;
+	}
+
+	uint32 Hash = BuildHash(InMaterialInstance, *Material);
+	return Hash == 0 || Settings->ApprovedPermutationHashes.Contains(Hash);
+}
+
+} //namespace MaterialValidationLibrary
+
+
+UMaterialValidationLibrary::UMaterialValidationLibrary(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+void UMaterialValidationLibrary::GetAllGroups(TArray<UMaterialValidationGroup*>& OutGroups, bool bInSyncLoad)
+{
+	UMaterialValidationConfig const* Config = GetDefault<UMaterialValidationConfig>();
+	if (!Config->bEnable)
+	{
+		return;
+	}
+
+	for (TSoftObjectPtr<UMaterialValidationGroup> GroupSoftPtr : Config->Groups)
+	{
+		if (bInSyncLoad)
+		{
+			if (UMaterialValidationGroup* Group = GroupSoftPtr.LoadSynchronous())
+			{
+				OutGroups.Add(Group);
+			}
+		}
+		else
+		{
+			if (GroupSoftPtr.IsValid())
+			{
+				if (UMaterialValidationGroup* Group = GroupSoftPtr.Get())
+				{
+					OutGroups.Add(Group);
+				}
+			}
+			else if (!GroupSoftPtr.IsNull())
+			{
+				// Trigger async load in anticipation of being called again.
+				GroupSoftPtr.LoadAsync({});
+			}
+		}
+	}
+}
+
+void UMaterialValidationLibrary::ResetGroup(UMaterialValidationGroup* InGroup)
+{
+	if (InGroup != nullptr)
+	{
+		InGroup->Materials.Reset();
+		InGroup->Approvers.Reset();
+	}
+}
+
+void UMaterialValidationLibrary::AddMaterialsToGroup(UMaterialValidationGroup* InGroup, TArray<UMaterial*> const& InMaterials, bool bInUpdatePermutations)
+{
+	if (InGroup == nullptr)
+	{
+		return;
+	}
+	
+	UE_LOG(LogMaterialValidation, Log, TEXT("Adding %d materials."), InMaterials.Num());
+
+	FScopedSlowTask SlowTask(static_cast<float>(InMaterials.Num()), LOCTEXT("AddingMaterials", "Adding Materials..."), bInUpdatePermutations);
+
+	for (UMaterial* Material : InMaterials)
+	{
+		SlowTask.EnterProgressFrame();
+
+		if (Material != nullptr)
+		{
+			FMaterialValidationDesc& Desc = InGroup->Materials.FindOrAdd(Material);
+			if (bInUpdatePermutations)
+			{
+				MaterialValidationLibrary::UpdateValidMaterialInstances(*Material, Desc);
+			}
+		}
+	}
+
+	InGroup->Modify();
+}
+
+void UMaterialValidationLibrary::AddMaterialsDirectoriesToGroup(UMaterialValidationGroup* InGroup, TArray<FString> const& InDirectoryPaths, bool bInUpdatePermutations)
+{
+	if (InGroup == nullptr)
+	{
+		return;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	TArray<FAssetData> AssetDatas;
+
+	for (FString const& DirectoryPath : InDirectoryPaths)
+	{
+		FARFilter Filter;
+		Filter.PackagePaths.Add(*DirectoryPath);
+		Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
+		Filter.bRecursivePaths = true;
+
+		AssetRegistryModule.Get().GetAssets(Filter, AssetDatas);
+	}
+		
+	UE_LOG(LogMaterialValidation, Log, TEXT("Found %d materials in %d directories."), AssetDatas.Num(), InDirectoryPaths.Num());
+
+	FScopedSlowTask SlowTask(static_cast<float>(AssetDatas.Num()), LOCTEXT("LoadingMaterials", "Loading Materials..."), bInUpdatePermutations);
+
+	for (FAssetData const& AssetData : AssetDatas)
+	{
+		SlowTask.EnterProgressFrame();
+
+		if (UMaterial* Material = Cast<UMaterial>(AssetData.GetAsset()))
+		{
+			UE_LOG(LogMaterialValidation, Log, TEXT("Adding material '%s' to '%s'."), *Material->GetName(), *InGroup->GetName());
+
+			FMaterialValidationDesc& Desc = InGroup->Materials.FindOrAdd(Material);
+			if (bInUpdatePermutations)
+			{
+				MaterialValidationLibrary::UpdateValidMaterialInstances(*Material, Desc);
+			}
+		}
+	}
+
+	InGroup->Modify();
+}
+
+void UMaterialValidationLibrary::UpdateAllMaterialsInGroup(UMaterialValidationGroup* InGroup)
+{
+	if (InGroup == nullptr)
+	{
+		return;
+	}
+	
+	UE_LOG(LogMaterialValidation, Log, TEXT("Updating %d materials."), InGroup->Materials.Num());
+
+	FScopedSlowTask SlowTask(static_cast<float>(InGroup->Materials.Num()), LOCTEXT("UpdatingMaterials", "Updating Materials..."));
+	
+	for (TPair<TSoftObjectPtr<UMaterial>, FMaterialValidationDesc>& It : InGroup->Materials)
+	{
+		SlowTask.EnterProgressFrame();
+
+		if (UMaterial const* Material = It.Key.LoadSynchronous())
+		{
+			MaterialValidationLibrary::UpdateValidMaterialInstances(*Material, It.Value);
+		}
+	}
+
+	InGroup->Modify();
+}
+
+void UMaterialValidationLibrary::ValidateAllMaterialsInGroup(UMaterialValidationGroup* InGroup, TArray<UMaterialInstance*>& OutMaterialInstances)
+{
+	if (InGroup == nullptr)
+	{
+		return;
+	}
+
+	UE_LOG(LogMaterialValidation, Log, TEXT("Validating %d materials."), InGroup->Materials.Num());
+
+	FScopedSlowTask SlowTask(static_cast<float>(InGroup->Materials.Num()), LOCTEXT("ValidatingMaterials", "Validating Materials..."));
+	
+	for (TPair<TSoftObjectPtr<UMaterial>, FMaterialValidationDesc>& It : InGroup->Materials)
+	{
+		SlowTask.EnterProgressFrame();
+
+		if (UMaterial const* Material = It.Key.LoadSynchronous())
+		{
+			MaterialValidationLibrary::GetNonValidMaterialInstances(*Material, It.Value, OutMaterialInstances);
+		}
+	}
+}
+
+void UMaterialValidationLibrary::AddMaterialInstanceToGroup(UMaterialValidationGroup* InGroup, UMaterialInstance* InMaterialInstance)
+{
+	if (InGroup != nullptr)
+	{
+		if (UMaterialInstanceConstant* MaterialInstance = Cast<UMaterialInstanceConstant>(InMaterialInstance))
+		{
+			UMaterial* BaseMaterial = MaterialInstance->GetMaterial();
+
+			if (FMaterialValidationDesc* Settings = InGroup->Materials.Find(BaseMaterial))
+			{
+				const uint32 Hash = MaterialValidationLibrary::BuildHash(*MaterialInstance, *BaseMaterial);
+				if (Hash != 0 && !Settings->ApprovedPermutationHashes.Contains(Hash))
+				{
+					UE_LOG(LogMaterialValidation, Log, TEXT("Add material instance '%s' to approved list."), *MaterialInstance->GetName());
+
+					Settings->ApprovedPermutationHashes.Add(Hash);
+					InGroup->Modify();
+				}
+			}
+		}
+	}
+}
+
+bool UMaterialValidationLibrary::ValidateMaterialInstanceInGroup(UMaterialValidationGroup const* InGroup, UMaterialInstance* InMaterialInstance)
+{
+	if (InGroup != nullptr)
+	{
+		if (UMaterialInstanceConstant* MaterialInstance = Cast<UMaterialInstanceConstant>(InMaterialInstance))
+		{
+			return MaterialValidationLibrary::IsValidationSuccess(*InGroup, *MaterialInstance);
+		}
+	}
+	
+	return true;
+}
+
+#undef LOCTEXT_NAMESPACE
