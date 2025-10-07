@@ -45,6 +45,13 @@ class FMoveBrushOp : public FMeshSculptBrushOp
 {
 public:
 
+	FSculptBrushStamp FirstStamp;
+	
+	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices) override
+	{
+		FirstStamp = Stamp;
+	};
+
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
 		const FVector3d& StampPos = Stamp.LocalFrame.Origin;
@@ -71,7 +78,7 @@ public:
 			int32 VertIdx = Vertices[k];
 			FVector3d OrigPos = Mesh->GetVertex(VertIdx);
 
-			double Falloff = GetFalloff().Evaluate(Stamp, OrigPos);
+			double Falloff = GetFalloff().Evaluate(FirstStamp, OrigPos);
 
 			FVector3d NewPos = OrigPos + Falloff * MoveVec;
 			NewPositionsOut[k] = NewPos;
@@ -87,5 +94,10 @@ public:
 	virtual bool IgnoreZeroMovements() const override
 	{
 		return true;
+	}
+
+	virtual EDragBehavior GetDragBehavior() const override
+	{
+		return EDragBehavior::UpdateSingleStamp;
 	}
 };

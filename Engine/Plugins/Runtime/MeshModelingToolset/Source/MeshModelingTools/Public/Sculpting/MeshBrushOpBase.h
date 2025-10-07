@@ -166,6 +166,12 @@ public:
 		WorkPlane,
 	};
 
+	enum class EDragBehavior
+	{
+		CreateNewStamps,
+		UpdateSingleStamp
+	};
+
 	virtual ~FMeshSculptBrushOp() {}
 
 	TWeakObjectPtr<UMeshSculptBrushOpProps> PropertySet;
@@ -289,7 +295,12 @@ public:
 		default:
 			return false;
 		}
-	} 
+	}
+
+	virtual EDragBehavior GetDragBehavior() const
+	{
+		return EDragBehavior::CreateNewStamps;
+	}
 };
 
 

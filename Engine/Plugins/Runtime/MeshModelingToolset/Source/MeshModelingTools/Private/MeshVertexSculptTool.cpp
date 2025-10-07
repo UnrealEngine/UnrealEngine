@@ -591,11 +591,13 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 
 	UpdateBrushPosition(WorldRay);
 
+	bool bUpdatedROI = false;
 	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 	FMeshSculptBrushOp::EReferencePlaneType ReferencePlaneType = UseBrushOp->GetReferencePlaneType();
 	if (ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI ||
 		ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI_ViewAligned)
 	{
+		bUpdatedROI = true;
 		UpdateROI(GetBrushFrameLocal());
 		UpdateStrokeReferencePlaneForROI(GetBrushFrameLocal(), TriangleROIArray,
 			ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI_ViewAligned);
@@ -603,6 +605,15 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 	else if (ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::WorkPlane)
 	{
 		UpdateStrokeReferencePlaneFromWorkPlane();
+	}
+
+	if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::UpdateSingleStamp)
+	{
+		if (!bUpdatedROI)
+		{
+			bUpdatedROI = true;
+			UpdateROI(GetBrushFrameLocal());
+		}
 	}
 
 	// initialize first "Last Stamp", so that we can assume all stamps in stroke have a valid previous stamp
@@ -624,6 +635,9 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 		LastStamp.WorldFrame = LastStamp.LocalFrame;
 		LastStamp.WorldFrame.Transform(CurTargetTransform);
 	}
+
+	LastStamp.PrevLocalFrame = LastStamp.LocalFrame;
+	LastStamp.PrevWorldFrame = LastStamp.WorldFrame;
 
 	InitialStrokeTriangleID = -1;
 	InitialStrokeTriangleID = GetBrushTriangleID();
@@ -1062,8 +1076,16 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 		CurrentStamp.WorldFrame.Transform(CurTargetTransform);
 	}
 
-	CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
-	CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;
+	if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::CreateNewStamps)
+	{
+		CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
+		CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;
+	}
+	else if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::UpdateSingleStamp)
+	{
+		CurrentStamp.PrevLocalFrame = LastStamp.PrevLocalFrame;
+		CurrentStamp.PrevWorldFrame = LastStamp.PrevWorldFrame;
+	}
 
 	bMouseMoved = (PreviousRayDirection - WorldRay.Direction).SquaredLength() > FMathd::ZeroTolerance;
 	if (bMouseMoved)
@@ -1148,7 +1170,14 @@ TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 	FDynamicMesh3* Mesh = GetSculptMesh();
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_ApplyStamp_Apply);
-		UseBrushOp->ApplyStamp(Mesh, *StampToUse, VertexROI, ROIPositionBuffer);
+
+		FDynamicMesh3* MeshForBrush = Mesh;
+		if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::UpdateSingleStamp)
+		{
+			MeshForBrush = GetBaseMesh();
+		}
+		
+		UseBrushOp->ApplyStamp(MeshForBrush, *StampToUse, VertexROI, ROIPositionBuffer);
 	}
 
 	// can discard alpha now
@@ -1481,9 +1510,12 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_StrokeUpdate);
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_UpdateROI);
-			// update sculpt ROI
-			UpdateROI(CurrentStamp.LocalFrame);
+			if (GetActiveBrushOp()->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::CreateNewStamps)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_UpdateROI);
+				// update sculpt ROI
+				UpdateROI(CurrentStamp.LocalFrame);
+			}
 		}
 
 		// Instead of figuring out which triangles are unique here, we're going to simply accumulate the stamp ROIs in place
