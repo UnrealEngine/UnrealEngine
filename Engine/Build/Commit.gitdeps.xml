@@ -120482,6 +120482,7 @@
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/ui/resources.qrc" Hash="8c20fc0ce7c2a2919b1db3b31665f8635223165a" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/ui/switchboard.qss" Hash="bc1179abfe17101d5ec6c9b8f2e9431c8704615e" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/ui/switchboard.ui" Hash="02e95c2884214cc860fdee5f586f10468445b068" />
+    <File Name="Engine/Plugins/VirtualProduction/Takes/Content/AlertTriangleSolid.svg" Hash="ac0e36db43b11464c0a20a293c941ab678a7c0c8" />
     <File Name="Engine/Plugins/VirtualProduction/Takes/Content/AssetIcons/TakePreset_64.svg" Hash="dc2d765f48c87a2fccbaadf953adce5276420d53" />
     <File Name="Engine/Plugins/VirtualProduction/Takes/Content/AssetIcons/TakeRecorderActorSource_64.svg" Hash="17678296eb04c0be9ac6f3264f4da561bd327c31" />
     <File Name="Engine/Plugins/VirtualProduction/Takes/Content/AssetIcons/TakeRecorderLevelSequenceSource_16.svg" Hash="cb080b9a36e321130e24db2732ef635ed4042855" />
