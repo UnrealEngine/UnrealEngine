@@ -940,40 +940,42 @@ static bool IsInEditor(const FWidgetPath& WidgetPath, FAIAssistantSlateQueryCont
 			SlateQueryContext.FormattedWindowName = FText::Format(LOCTEXT("EditorName_LevelEditorAndMode", " the Level Editor {WithModeActive}"), Args);
 		}
 
-		// Get selected actors, if any.
-		bool bActorIsSelected = false;
-		UEditorActorSubsystem* EditorActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
-		// Get selected actors
-		TArray<AActor*> SelectedActors = EditorActorSubsystem->GetSelectedLevelActors();
-		for (AActor* Actor : SelectedActors)
+		if (!GEditor->IsPlaySessionInProgress())
 		{
-			if (Actor)
+			// Get selected actors, if any.
+			bool bActorIsSelected = false;
+			UEditorActorSubsystem* EditorActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
+			// Get selected actors
+			TArray<AActor*> SelectedActors = EditorActorSubsystem->GetSelectedLevelActors();
+			for (AActor* Actor : SelectedActors)
 			{
-				SlateQueryContext.SelectedActorName = Actor->GetName();
-				SlateQueryContext.SelectedActorClass = Actor->GetClass()->GetName();
-				bActorIsSelected = true;
-				break;
-			}
-		}
-		if (!bActorIsSelected)
-		{
-			FViewport* ActiveViewport = GEditor->GetActiveViewport();
-			if (ActiveViewport)
-			{
-				FIntPoint MousePos;
-				ActiveViewport->GetMousePos(MousePos);
-				HHitProxy* HitProxy = ActiveViewport->GetHitProxy(MousePos.X, MousePos.Y);
-				if (HitProxy)
+				if (Actor)
 				{
-					if (HitProxy->IsA(HActor::StaticGetType()))
+					SlateQueryContext.SelectedActorName = Actor->GetName();
+					SlateQueryContext.SelectedActorClass = Actor->GetClass()->GetName();
+					bActorIsSelected = true;
+					break;
+				}
+			}
+
+			// If there is no selection and mouse is in viewport, see what actor is under mouse cursor.
+			if (!bActorIsSelected && FindClosestWidgetPtrOfType(WidgetPath, "SViewport"))
+			{
+				FViewport* ActiveViewport = GEditor->GetActiveViewport();
+				if (ActiveViewport)
+				{
+					FIntPoint MousePos;
+					ActiveViewport->GetMousePos(MousePos);
+					HHitProxy* HitProxy = ActiveViewport->GetHitProxy(MousePos.X, MousePos.Y);
+					if (HitProxy && HitProxy->IsA(HActor::StaticGetType()))
 					{
 						HActor* TargetProxy = static_cast<HActor*>(HitProxy);
 						AActor* TargetActor = TargetProxy->Actor;
-						// Double check for not null
 						if (TargetActor)
 						{
 							SlateQueryContext.SelectedActorName = TargetActor->GetName();
 							SlateQueryContext.SelectedActorClass = TargetActor->GetClass()->GetName();
+							bActorIsSelected = true;
 						}
 					}
 				}
