@@ -2682,7 +2682,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			{
 				auto* SLWPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 				*SLWPassParameters = *PassParameters;
-				// Only SceneColor and Depth
+				SLWPassParameters->RenderTargets = BasePassRenderTargets;
 				SLWPassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(BasePassRenderTargets.DepthStencil.GetTexture(), ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
 				if (Scene->GPUScene.IsEnabled())
