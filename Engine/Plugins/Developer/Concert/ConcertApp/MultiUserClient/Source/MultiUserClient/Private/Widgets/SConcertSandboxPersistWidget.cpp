@@ -70,8 +70,8 @@ public:
 				.VAlign(VAlign_Center)
 				[
 					SNew(SImage)
-					.Image(FAppStyle::GetBrush(Item->GetIconName()))
-				.ToolTipText(Item->GetIconTooltip())
+					.Image(Item->GetIcon().GetIcon())
+					.ToolTipText(Item->GetIconTooltip())
 				];
 		}
 		else if (ColumnID == SConcertSandboxPersistWidgetDefs::ColumnID_FileLabel)
