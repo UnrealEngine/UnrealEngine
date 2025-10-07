@@ -1693,6 +1693,11 @@ FGameplayTagNativeAdder::FGameplayTagNativeAdder()
 	UGameplayTagsManager::OnLastChanceToAddNativeTags().AddRaw(this, &FGameplayTagNativeAdder::AddTags);
 }
 
+FGameplayTagNativeAdder::~FGameplayTagNativeAdder()
+{
+	UGameplayTagsManager::OnLastChanceToAddNativeTags().RemoveAll(this);
+}
+
 FGameplayTagQuery::FGameplayTagQuery()
 	: TokenStreamVersion(EGameplayTagQueryStreamVersion::LatestVersion)
 {

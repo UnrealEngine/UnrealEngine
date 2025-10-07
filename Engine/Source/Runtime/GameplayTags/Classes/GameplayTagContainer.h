@@ -676,6 +676,8 @@ struct FGameplayTagNativeAdder
 {
 	GAMEPLAYTAGS_API FGameplayTagNativeAdder();
 
+	virtual GAMEPLAYTAGS_API ~FGameplayTagNativeAdder();
+
 	virtual void AddTags() = 0;
 };
 
