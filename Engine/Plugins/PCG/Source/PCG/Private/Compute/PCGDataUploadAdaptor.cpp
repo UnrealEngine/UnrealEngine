@@ -26,6 +26,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 	DataBinding = InDataBinding;
 
 	int NumDataForThisPin = 0;
+	int FirstDataForThisPin = INDEX_NONE;
 
 	// Are all our data items coming direct from GPU - and importantly are a complete, single data collection?
 	bool bMultipleBuffersEncountered = false;
@@ -40,6 +41,11 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 		}
 
 		++NumDataForThisPin;
+
+		if (FirstDataForThisPin == INDEX_NONE)
+		{
+			FirstDataForThisPin = InputDataIndex;
+		}
 
 		const UPCGProxyForGPUData* DataGPU = Cast<UPCGProxyForGPUData>(DataBinding->GetInputDataCollection().TaggedData[InputDataIndex].Data);
 		if (!DataGPU)
@@ -63,7 +69,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 		{
 			UniqueDataCollection = InputDataCollection;
 		}
-		else if (UniqueDataCollection != InputDataCollection || DataGPU->GetDataIndexInCollection() != InputDataIndex)
+		else if (UniqueDataCollection != InputDataCollection || DataGPU->GetDataIndexInCollection() != (InputDataIndex - FirstDataForThisPin))
 		{
 			// Multiple input buffers or out of order data items, no reuse for now.
 			// TODO: support indirection of data items.
