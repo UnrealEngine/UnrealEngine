@@ -172,7 +172,7 @@ bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile(const TSet<FSt
 		}
 	}
 
-	return bValid;
+	return bAllValid;
 }
 
 static constexpr const TCHAR* VERSION_NAME = TEXT("version");

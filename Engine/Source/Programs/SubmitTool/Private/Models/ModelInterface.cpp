@@ -804,7 +804,7 @@ void FModelInterface::RefreshStateBasedOnFiles()
 		{
 			if (!HasSubmitToolTag())
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("This CL hasn't been validated and there are no local files. You need to unshelve and run validations."), *ChangelistService->GetCLID());
+				UE_LOG(LogSubmitTool, Warning, TEXT("This CL hasn't been validated and there are no local files. You need to unshelve and run validations."));
 				ChangeState(ESubmitToolAppState::Errored);
 			}
 			else
@@ -1064,7 +1064,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 				{
 					if (!JiraValue.Equals(TEXT("none"), ESearchCase::IgnoreCase) && !JiraValue.Equals(TEXT("nojira"), ESearchCase::IgnoreCase))
 					{
-						FString Url = FString::Printf(TEXT("https://%s/browse/%s}"), *Parameters.JiraParameters.ServerAddress, *JiraValue);
+						FString Url = FString::Printf(TEXT("https://%s/browse/%s"), *Parameters.JiraParameters.ServerAddress, *JiraValue);
 						FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 					}
 				}
