@@ -118,7 +118,7 @@ private:
 	void OpenConfig();
 	void SaveConfig();
 	void RunCalibration();
-	void ShowCalibrationRMS();
+	void ShowCalibrationRMS(bool bInSuccess);
 	void RunAutomaticFrameSelection();
 	void OpenSettings();
 

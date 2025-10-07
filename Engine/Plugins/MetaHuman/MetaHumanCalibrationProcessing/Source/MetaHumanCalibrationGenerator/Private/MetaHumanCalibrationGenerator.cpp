@@ -174,7 +174,9 @@ bool UMetaHumanCalibrationGenerator::Init(const UMetaHumanCalibrationGeneratorCo
 
 	if (ConfigValidity.HasError())
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid config for stereo calibration process: %s"), *ConfigValidity.GetError());
+		ErrorMessage = FString::Printf(TEXT("Invalid config for stereo calibration process: %s"), *ConfigValidity.GetError());
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
@@ -188,7 +190,9 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 
 	if (InCaptureData->ImageSequences.Num() < 2)
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
+		ErrorMessage = FString::Printf(TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
@@ -197,7 +201,9 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 
 	if (!IsValid(FirstCameraImageSource) || !IsValid(SecondCameraImageSource))
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("No valid cameras found"));
+		ErrorMessage = TEXT("No valid cameras found");
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
@@ -243,19 +249,27 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	TValueOrError<void, FString> OptionsValidity = InOptions->CheckOptionsValidity();
 	if (OptionsValidity.HasError())
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid options for stereo calibration process: %s"), *OptionsValidity.GetError());
+		ErrorMessage = FString::Printf(TEXT("Invalid options for stereo calibration process: %s"), *OptionsValidity.GetError());
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
 	if (!bCamerasConfigured)
 	{
-		ConfigureCameras(InCaptureData);
+		bool bConfigured = ConfigureCameras(InCaptureData);
+		if (!bConfigured)
+		{
+			return false;
+		}
 	}
 
 	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(InCaptureData);
 	if (!ResolverOpt.IsSet())
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Frame Resolver is NOT valid."));
+		ErrorMessage = TEXT("Frame Resolver is NOT valid.");
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
@@ -263,7 +277,9 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	if (!Resolver.HasFrames())
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("No matching frames found."));
+		ErrorMessage = TEXT("No matching frames found.");
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
@@ -371,7 +387,9 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	if (!bDetectionSuccess)
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Not enough valid frames detected to run calibration (Minimum is %d)"), MinimumRequiredFrames);
+		ErrorMessage = FString::Printf(TEXT("Not enough valid frames detected to run calibration (Minimum is %d)"), MinimumRequiredFrames);
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
@@ -385,7 +403,9 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	if (!bResult)
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Failed to calibrate the footage"));
+		ErrorMessage = TEXT("Failed to calibrate the footage");
+
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
 		return false;
 	}
 
@@ -405,6 +425,14 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 double UMetaHumanCalibrationGenerator::GetLastRMSError() const
 {
 	return LastRMSError;
+}
+
+FString UMetaHumanCalibrationGenerator::GetLastError()
+{
+	FString CurrentErrorMessage = ErrorMessage;
+	ErrorMessage.Reset();
+
+	return CurrentErrorMessage;
 }
 
 bool UMetaHumanCalibrationGenerator::Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData)

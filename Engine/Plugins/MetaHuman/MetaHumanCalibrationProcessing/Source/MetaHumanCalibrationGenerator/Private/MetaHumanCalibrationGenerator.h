@@ -33,12 +33,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
 	double GetLastRMSError() const;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
+	FString GetLastError();
+
 	bool Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData);
 
 private:
 
 	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;
 	double LastRMSError = 0.0f;
+	FString ErrorMessage;
+
 	bool bInitialized = false;
 	bool bCamerasConfigured = false;
 };

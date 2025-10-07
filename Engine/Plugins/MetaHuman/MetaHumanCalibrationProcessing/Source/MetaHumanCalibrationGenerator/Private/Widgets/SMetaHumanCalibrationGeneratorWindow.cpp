@@ -482,23 +482,31 @@ void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
 				  Settings->LastConfigUsed = UE::MetaHuman::Private::ConfigToString(State->Config.Get());
 				  Settings->SaveConfig();
 
-				  if (bSuccess)
-				  {
-					  ShowCalibrationRMS();
-				  }
+				  ShowCalibrationRMS(bSuccess);
 			  });
 }
 
-void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS()
+void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS(bool bInSuccess)
 {
 	ExecuteOnGameThread(TEXT("CalibrationSuccessDialog"),
-			  [this]()
+			  [this, bInSuccess]()
 			  {
-				  FTextBuilder TextBuilder;
-				  TextBuilder.AppendLineFormat(
-					  LOCTEXT("SuccessfullCalibration", "Calibration has completed with the RMS (Root Mean Squared) reprojection error of {0}."), Engine->GetLastRMSError());
+					if (bInSuccess)
+					{
+						FTextBuilder TextBuilder;
+						TextBuilder.AppendLineFormat(
+							LOCTEXT("SuccessfullCalibration", "Calibration process has completed with the RMS (Root Mean Squared) reprojection error of {0}."), Engine->GetLastRMSError());
 
-				  FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
+						FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
+					}
+					else
+					{
+						FTextBuilder TextBuilder;
+						TextBuilder.AppendLineFormat(
+							LOCTEXT("FailedCalibration", "Calibration process has failed to complete.\n\nReason: {0}."), FText::FromString(Engine->GetLastError()));
+
+						FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, TextBuilder.ToText());
+					}
 			  });
 }
 
