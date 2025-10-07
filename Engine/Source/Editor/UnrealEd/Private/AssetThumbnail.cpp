@@ -56,6 +56,8 @@
 #include "ContentBrowserUtils.h"
 #include "Widgets/Colors/SColorBlock.h"
 
+#include "Misc/ObjectThumbnail.inl"
+
 namespace AssetThumbnailPool
 {
 	const FObjectThumbnail* LoadThumbnailsFromPackage(const FAssetData& AssetData, FThumbnailMap& OutThumbnailMap)

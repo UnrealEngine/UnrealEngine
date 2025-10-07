@@ -33,33 +33,28 @@ public class Core : ModuleRules
 
 		PublicDefinitions.Add(string.Format("USE_ANDROID_JNI={0}", System.Convert.ToInt32(Target.bUseAndroidJni)));
 
-		PrivateDependencyModuleNames.Add("AtomicQueue");
-		PrivateDependencyModuleNames.Add("AutoRTFM");
-		PrivateDependencyModuleNames.Add("BLAKE3");
-		PrivateDependencyModuleNames.Add("OodleDataCompression");
-		PrivateDependencyModuleNames.Add("xxhash");
+		PrivateDependencyModuleNames.AddRange([
+			"AtomicQueue",
+			"AutoRTFM",
+			"BLAKE3",
+			"OodleDataCompression",
+			"xxhash",
+		]);
 
 		PublicDependencyModuleNames.Add("GuidelinesSupportLibrary");
 		PublicDependencyModuleNames.Add("TraceLog");
 		PublicDependencyModuleNames.Add("AtomicQueue");
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
+		PrivateIncludePathModuleNames.AddRange([
 				"DerivedDataCache",
 				"TargetPlatform",
-
 				"Json",
 				"RSA"
+			]);
 
-			}
-			);
-
-		PublicIncludePathModuleNames.AddRange(
-			new string[] {
+		PublicIncludePathModuleNames.AddRange([
 				"AutoRTFM",
-				"ImageCore"
-			}
-			);
+			]);
 
 		if (Target.bBuildEditor == true)
 		{

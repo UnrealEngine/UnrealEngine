@@ -13,6 +13,8 @@
 #include "Slate/SlateTextures.h"
 #include "Tiles/WorldTileModel.h"
 
+#include "Misc/ObjectThumbnail.inl"
+
 static const double TileThumbnailUpdateCooldown = 0.005f;
 static const FSlateColorBrush ThumbnailDefaultBrush(FLinearColor::White);
 

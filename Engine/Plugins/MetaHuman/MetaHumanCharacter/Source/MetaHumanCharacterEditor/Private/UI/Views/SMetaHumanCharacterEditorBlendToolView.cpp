@@ -24,6 +24,8 @@
 #include "SWarningOrErrorBox.h"
 #include "ObjectTools.h"
 
+#include "Misc/ObjectThumbnail.inl"
+
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
 namespace UE::MetaHuman::Private

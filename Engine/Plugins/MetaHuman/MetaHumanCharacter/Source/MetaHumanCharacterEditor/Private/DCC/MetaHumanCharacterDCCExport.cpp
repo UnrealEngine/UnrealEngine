@@ -43,6 +43,7 @@
 #include "IMessageLogListing.h"
 #include "MessageLogModule.h"
 
+#include "Misc/ObjectThumbnail.inl"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 

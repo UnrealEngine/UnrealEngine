@@ -16,6 +16,8 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 
+#include "Misc/ObjectThumbnail.inl"
+
 #define LOCTEXT_NAMESPACE "ThumbnailExternalCache"
 
 DEFINE_LOG_CATEGORY_STATIC(LogThumbnailExternalCache, Log, All);
