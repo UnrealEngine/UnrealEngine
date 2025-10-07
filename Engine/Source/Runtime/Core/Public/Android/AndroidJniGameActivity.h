@@ -41,6 +41,7 @@ namespace UE::Jni
 		static void JNICALL nativeVirtualKeyboardVisible(JNIEnv* env, jobject thiz, jboolean bShown);
 		static void JNICALL nativeVirtualKeyboardShown(JNIEnv* env, jobject thiz, jint left, jint top, jint right, jint bottom);
 		static void JNICALL nativeVirtualKeyboardResult(JNIEnv* env, jobject thiz, jboolean update, jstring contents);
+		static void JNICALL nativeVirtualKeyboardDismissed(JNIEnv* env, jobject thiz, jboolean update, jstring contents);
 		static void JNICALL nativeVirtualKeyboardChanged(JNIEnv* env, jobject thiz, jstring contents);
 		static void JNICALL nativeVirtualKeyboardSendKey(JNIEnv* env, jobject thiz, jint keyCode);
 		static void JNICALL nativeVirtualKeyboardSendSelection(JNIEnv* jenv, jobject thiz, jint selStart, jint selEnd);
@@ -88,6 +89,7 @@ namespace UE::Jni
 			UE_JNI_NATIVE_METHOD(nativeVirtualKeyboardVisible),
 			UE_JNI_NATIVE_METHOD(nativeVirtualKeyboardShown),
 			UE_JNI_NATIVE_METHOD(nativeVirtualKeyboardResult),
+			UE_JNI_NATIVE_METHOD(nativeVirtualKeyboardDismissed),
 			UE_JNI_NATIVE_METHOD(nativeVirtualKeyboardChanged),
 			UE_JNI_NATIVE_METHOD(nativeVirtualKeyboardSendKey),
 			UE_JNI_NATIVE_METHOD(nativeVirtualKeyboardSendSelection),

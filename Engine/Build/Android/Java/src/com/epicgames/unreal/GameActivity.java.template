@@ -454,7 +454,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	// Keep a reference to the main content view so we can bring up the virtual keyboard without an editbox
 	private View mainView;
 	private boolean bKeyboardShowing;
-
+	private boolean bKeyboardInputCommittedByEnterKey = false;
+	
 	private View mainDecorView;
 	private Rect mainDecorViewRect;
 
@@ -5836,6 +5837,13 @@ Trace.endSection();
 		}, lastVirtualKeyboardCommandDelay);
 	}
 	
+	private void CommitVirtualKeyboardInputWithEnterKey()
+	{
+		bKeyboardInputCommittedByEnterKey = true;
+		AndroidThunkJava_HideVirtualKeyboardInput();
+		nativeVirtualKeyboardSendKey(KeyEvent.KEYCODE_ENTER);
+	}
+	
 	//jira UE-49141 Virtual keyboard is unresponsive with repeated tapping in control (some devices)
 	//#jira UE-49139 Tapping in the same text box doesn't make the virtual keyboard disappear
 	public synchronized void processLastVirtualKeyboardCommand()
@@ -5925,7 +5933,8 @@ Trace.endSection();
 
 					nativeVirtualKeyboardVisible(true);
 					bKeyboardShowing = true;
-
+					bKeyboardInputCommittedByEnterKey = false;
+					
 					CheckKeyboardDisplayed();
 				}
 			}
@@ -5955,7 +5964,8 @@ Trace.endSection();
 					imm.hideSoftInputFromWindow(newVirtualKeyboardInput.getWindowToken(), 0);
 
 					String finalMessage = newVirtualKeyboardInput.getText().toString();
-					nativeVirtualKeyboardResult(true, finalMessage);
+					nativeVirtualKeyboardDismissed(!bKeyboardInputCommittedByEnterKey, finalMessage);
+					bKeyboardInputCommittedByEnterKey = false;
 					
 					nativeVirtualKeyboardVisible(false);
 					bKeyboardShowing = false;
@@ -8070,8 +8080,7 @@ Trace.endSection();
 						}
 						else
 						{
-							AndroidThunkJava_HideVirtualKeyboardInput();
-							nativeVirtualKeyboardSendKey(KeyEvent.KEYCODE_ENTER);
+							CommitVirtualKeyboardInputWithEnterKey();
 						}
 					}
 				}
@@ -8136,8 +8145,7 @@ Trace.endSection();
 						virtualKeyboardTextChangeRunnable.run();
 						virtualKeyboardTextChangeRunnable = null;
 					}
-					AndroidThunkJava_HideVirtualKeyboardInput();
-					nativeVirtualKeyboardSendKey(KeyEvent.KEYCODE_ENTER);
+					CommitVirtualKeyboardInputWithEnterKey();
 	                return true;
 				}
 	            return false;
@@ -8684,6 +8692,7 @@ Trace.endSection();
 	public native void nativeConsoleCommand(String commandString);
 	public native void nativeVirtualKeyboardChanged(String contents);
 	public native void nativeVirtualKeyboardResult(boolean update, String contents);
+	public native void nativeVirtualKeyboardDismissed(boolean update, String contents);
 	public native void nativeVirtualKeyboardSendKey(int keyCode);
 	public native void nativeVirtualKeyboardSendTextSelection(String contents, int selStart, int selEnd);
 	public native void nativeVirtualKeyboardSendSelection(int selStart, int selEnd);
