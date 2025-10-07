@@ -164,7 +164,7 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		PCGEditorModule->OnPermissionModeChanged().AddSP(SharedThis(this), &FPCGEditor::OnPermissionChanged);
+		PCGEditorModule->OnPermissionModeChanged().AddRaw(this, &FPCGEditor::OnPermissionChanged);
 	}
 
 	PCGGraphBeingEdited = InPCGGraph;
@@ -2956,6 +2956,11 @@ void FPCGEditor::OnClose()
 	{
 		UnregisterDelegatesForWorld(GEditor->GetEditorWorldContext().World());
 		UnregisterDelegatesForWorld(GEditor->PlayWorld.Get());
+	}
+
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		PCGEditorModule->OnPermissionModeChanged().RemoveAll(this);
 	}
 }
 
