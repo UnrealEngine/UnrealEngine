@@ -141,7 +141,7 @@ static constexpr const std::string_view kMemoryModifiedInAbortHandlerDtorWarning
 
 static constexpr const std::string_view kMemoryModifiedInCommitHandlerDtorWarning =
 	"Memory modified in a transaction was also modified in the destructor of the on-commit handler:";
-	
+
 class FScopedEnsureOnInternalAbort final
 {
 public:
@@ -182,6 +182,27 @@ private:
 	FScopedInternalAbortAction& operator = (const FScopedInternalAbortAction&) = delete;
 
 	const AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState Original;
+};
+
+class FScopedHazardLogSeverity final
+{
+public:
+	FScopedHazardLogSeverity(autortfm_log_severity Severity)
+		: Original(AutoRTFM::ForTheRuntime::GetAutoRTFMHazardLogSeverity())
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMHazardLogSeverity(Severity);
+	}
+
+	~FScopedHazardLogSeverity()
+	{
+		AutoRTFM::ForTheRuntime::SetAutoRTFMHazardLogSeverity(Original);
+	}
+
+private:
+	FScopedHazardLogSeverity(const FScopedHazardLogSeverity&) = delete;
+	FScopedHazardLogSeverity& operator=(const FScopedHazardLogSeverity&) = delete;
+
+	const autortfm_log_severity Original;
 };
 
 }

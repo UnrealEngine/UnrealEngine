@@ -3,7 +3,10 @@
 #include "AutoRTFM.h"
 #include "AutoRTFMTesting.h"
 #include "AutoRTFMTestUtils.h"
+#include "AutoRTFM/AutoRTFMUE.h"
 #include "Catch2Includes.h"
+#include "Misc/StringOutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
 
 #include <map>
 #include <vector>
@@ -199,7 +202,7 @@ TEST_CASE("Abort.TransactionInCommittedOnComplete")
 				bDidSomething = true;
 			});
 
-			// The test harness will abort this transaction and retry it when `ShouldRetryNonNestedTransactions` 
+			// The test harness will abort this transaction and retry it when `ShouldRetryNonNestedTransactions`
 			// is set, which unfortunately muddles the test result here since we'd normally expect "transact during
 			// commit" here, not "transact during abort."
 			REQUIRE((InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit ||
@@ -487,7 +490,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 				});
 			});
 		}
-		
+
 		bool bTouched = false;
 		bool bOnCompleteCallbackWasExecuted = false;
 	};
@@ -868,7 +871,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 				{
 					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value]()
 					{
-						// Only if we are retrying on 
+						// Only if we are retrying on
 						REQUIRE(AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo());
 					});
 				});
@@ -1353,4 +1356,69 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInCommitHandlerDtorWarning));
 		}
 	}
+}
+
+namespace
+{
+
+class FScopedErrorHintTest
+{
+	public:
+		FScopedErrorHintTest(FOutputDevice& InDevice) : Device(InDevice)
+		{
+			OriginalVerbosity = LogAutoRTFM.GetVerbosity();
+			GLog->AddOutputDevice(&Device);
+			LogAutoRTFM.SetVerbosity(ELogVerbosity::Display);
+		}
+
+		~FScopedErrorHintTest()
+		{
+			LogAutoRTFM.SetVerbosity(OriginalVerbosity);
+			GLog->RemoveOutputDevice(&Device);
+		}
+
+	private:
+		AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1{AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort};
+		AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2{false};
+		AutoRTFMTestUtils::FScopedHazardLogSeverity Scoped3{autortfm_log_info};
+		ELogVerbosity::Type OriginalVerbosity;
+		FOutputDevice& Device;
+};
+
+}
+
+TEST_CASE("Abort.Language.ErrorHints.InitializeCriticalSection")
+{
+	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
+	FScopedErrorHintTest TestWith(StringLog);
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		FCriticalSection CS;
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our detailed error message?
+	REQUIRE(StringLog.Contains("A critical section was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(StringLog.Contains("AutoRTFM/Documentation/README.md"));
+	REQUIRE(StringLog.Contains("Use the call stack below to find the FCriticalSection"));
+}
+
+TEST_CASE("Abort.Language.ErrorHints.EnterCriticalSection")
+{
+	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
+	FScopedErrorHintTest TestWith(StringLog);
+
+	FCriticalSection CS;
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		CS.Lock();
+	});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
+
+	// Did we print our message?
+	REQUIRE(StringLog.Contains("A critical section was accessed while inside an AutoRTFM transaction."));
 }

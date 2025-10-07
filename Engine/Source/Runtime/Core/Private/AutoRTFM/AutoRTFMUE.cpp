@@ -11,15 +11,12 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/UnrealMemory.h"
-#include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
 
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
-
-DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
 
 DEFINE_LOG_CATEGORY(LogAutoRTFM)
 

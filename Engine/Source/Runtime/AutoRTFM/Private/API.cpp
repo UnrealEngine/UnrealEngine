@@ -26,7 +26,7 @@ namespace
 
 	int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
 	int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
-	
+
 	// Set the percentage chance [0..100] that AutoRTFM will be enabled.
 	// 100.0 means that AutoRTFM will always be enabled; 1.0 means that AutoRTFM has a 1% chance of being enabled.
 	// See `AutoRTFM::ForTheRuntime::CoinTossDisable` for implementation details.
@@ -36,10 +36,11 @@ namespace
 	// EMemoryValidationLevel::Default is a special enumerator that can be used
 	// in the public API to map to GDefaultMemoryValidationLevel.
 	AutoRTFM::EMemoryValidationLevel GMemoryValidationLevel = GDefaultMemoryValidationLevel;
-	
+
 	bool GMemoryValidationThrottlingEnabled = true;
 	bool GMemoryValidationStatisticsEnabled = true;
 	bool GAutoRTFMEnsureOnInternalAbort = true;
+	autortfm_log_severity GAutoRTFMHazardLogSeverity = autortfm_log_error;
 
 	// A linked-list of open->closed function tables populated by
 	// autortfm_register_open_to_closed_functions(). This is consumed by
@@ -119,7 +120,7 @@ namespace AutoRTFM
 				DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
 				return false;
 			}
-			
+
 			switch (GAutoRTFMRuntimeEnabled)
 			{
 			default:
@@ -259,6 +260,24 @@ namespace AutoRTFM
 			GAutoRTFMEnsureOnInternalAbort = bEnabled;
 #else
 			UE_AUTORTFM_UNUSED(bEnabled);
+#endif
+		}
+
+		autortfm_log_severity GetAutoRTFMHazardLogSeverity()
+		{
+#if UE_AUTORTFM
+			return GAutoRTFMHazardLogSeverity;
+#else
+			return autortfm_log_error;
+#endif
+		}
+
+		void SetAutoRTFMHazardLogSeverity(autortfm_log_severity Severity)
+		{
+#if UE_AUTORTFM
+			GAutoRTFMHazardLogSeverity = Severity;
+#else
+			UE_AUTORTFM_UNUSED(Severity);
 #endif
 		}
 

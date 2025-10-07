@@ -6,6 +6,9 @@
 #include "HAL/Platform.h"
 
 #include "AutoRTFM.h"
+#include "Logging/LogMacros.h"
+
+UE_AUTORTFM_API DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
 
 namespace AutoRTFM
 {

@@ -3,10 +3,10 @@
 #pragma once
 
 /**
- *  AutoRTFM is designed to make it easy to take existing C++ code--even if it was never designed 
+ *  AutoRTFM is designed to make it easy to take existing C++ code--even if it was never designed
  *  to have any transactional semantics--and make it transactional just by using an alternate compiler.
  *  For details, see `Engine/Source/Runtime/AutoRTFM/Documentation/README.md`.
- */ 
+ */
 
 // HEADER_UNIT_SKIP - unused warnings
 
@@ -113,7 +113,7 @@ typedef struct
 	// Strings use UTF-8 encoding.
 	// Must not be null.
 	void (*LogWithCallstack)(void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args);
-	
+
 	// Function used to report an ensure failure using a printf-style format string and va_list arguments.
 	// Strings use UTF-8 encoding.
 	// Must not be null.
@@ -483,11 +483,11 @@ enum class ETransactionResult
 	// cannot be undone later if the parent transaction is aborted for any reason.
     Committed = autortfm_committed,
 
-	// The transaction aborted because a new transaction nest was attempted (via OnCommit or OnComplete) while the 
+	// The transaction aborted because a new transaction nest was attempted (via OnCommit or OnComplete) while the
 	// current transaction was being committed.
 	AbortedByTransactDuringCommit = autortfm_aborted_by_transact_during_commit,
 
-	// The transaction aborted because a new transaction nest was attempted (via OnAbort or OnComplete) while the 
+	// The transaction aborted because a new transaction nest was attempted (via OnAbort or OnComplete) while the
 	// current transaction was being aborted.
 	AbortedByTransactDuringAbort = autortfm_aborted_by_transact_during_abort,
 
@@ -640,7 +640,7 @@ UE_AUTORTFM_CRITICAL_INLINE bool IsCommitting() { return autortfm_is_committing(
 UE_AUTORTFM_CRITICAL_INLINE bool IsCommittingOrAborting() { return autortfm_is_committing_or_aborting(); }
 
 // Tells us if we are currently retrying a transaction. This will return true when inside an
-// on-abort or on-complete handler that was triggered by CascadingRetryTransaction. 
+// on-abort or on-complete handler that was triggered by CascadingRetryTransaction.
 UE_AUTORTFM_CRITICAL_INLINE bool IsRetrying() { return autortfm_is_retrying(); }
 
 // Returns true if the passed-in pointer is on the stack of the currently-executing transaction.
@@ -715,17 +715,17 @@ UE_AUTORTFM_CRITICAL_INLINE void Commit(const FunctorType& Functor)
 		const_cast<void*>(static_cast<const void*>(&Functor)));
 }
 
-// Ends a transaction while in the closed, discarding all effects. 
+// Ends a transaction while in the closed, discarding all effects.
 // Sends control to the end of the transaction immediately.
 UE_AUTORTFM_CRITICAL_INLINE void AbortTransaction()
 {
 	autortfm_abort_transaction();
 }
 
-// End a transaction nest in the closed, discarding all effects. This cascades, 
+// End a transaction nest in the closed, discarding all effects. This cascades,
 // meaning an abort of a nested transaction will cause all transactions in the
 // nest to abort. Once the transaction has aborted, on-complete callbacks will
-// be invoked. Finally, control will be returned to the end of the outermost 
+// be invoked. Finally, control will be returned to the end of the outermost
 // Transact.
 #if UE_AUTORTFM
 UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction()
@@ -940,7 +940,7 @@ template<typename FunctorType> [[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE EContex
 }
 
 // Force a transaction nest to be retried. Once the transaction has aborted,
-// all on-complete handlers will be called before retrying the transaction. 
+// all on-complete handlers will be called before retrying the transaction.
 // This is an expensive operation and should thus be used with extreme caution.
 // If this is called outside of a transaction, the call is ignored.
 #if UE_AUTORTFM
@@ -958,7 +958,7 @@ UE_AUTORTFM_CRITICAL_INLINE void CascadingRetryTransaction()
 #endif
 
 #if UE_AUTORTFM
-// Have some work happen when this transaction commits. 
+// Have some work happen when this transaction commits.
 // In a nested transaction, the work is deferred until the outermost nest is committed;
 // at that point, the worklist is run in FIFO order.
 // If this is called outside a transaction or from an open nest, then the work
@@ -1229,7 +1229,7 @@ namespace ForTheRuntime
 	// An enum to represent the various ways we want to enable/disable the AutoRTFM runtime.
 	// This enum has effective groups of functionality such that if a higher priority group
 	// has enabled or disabled the runtime, a lower priority group cannot then override that.
-	// 
+	//
 	// We have from higher to lower priority:
 	// - Forced Enabled/Disabled - used by CVars when force enabling/disabling AutoRTFM.
 	// - Override Enabled/Disabled - override any setting of enabled/disabled as was set by a CVar.
@@ -1326,9 +1326,12 @@ namespace ForTheRuntime
 	UE_AUTORTFM_API void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State);
 
 	UE_AUTORTFM_API EAutoRTFMInternalAbortActionState GetInternalAbortAction();
-	
+
 	UE_AUTORTFM_API bool GetEnsureOnInternalAbort();
 	UE_AUTORTFM_API void SetEnsureOnInternalAbort(bool bEnabled);
+
+	UE_AUTORTFM_API autortfm_log_severity GetAutoRTFMHazardLogSeverity();
+	UE_AUTORTFM_API void SetAutoRTFMHazardLogSeverity(autortfm_log_severity Severity);
 
 	// Set whether we should trigger an ensure on an abort-by-language.
 	[[deprecated("Use `SetEnsureOnInternalAbort` instead!")]]
@@ -1391,7 +1394,7 @@ namespace ForTheRuntime
 	// Can only be called within an already active parent transaction (EG. this cannot start
 	// a transaction nest itself).
 	AUTORTFM_DISABLE UE_AUTORTFM_API void StartTransaction();
-	
+
 	// Manually commit the top transaction nest, popping it from the execution scope.
 	// Can only be called within an already active parent transaction (EG. this cannot end
 	// a transaction nest itself).
@@ -1411,7 +1414,7 @@ namespace ForTheRuntime
 	// RollbackTransaction() sets the transaction status to AbortedByRequest.
 	AUTORTFM_DISABLE UE_AUTORTFM_API void RollbackTransaction();
 
-	// CascadingAbortRollbackTransaction() rolls back the current scoped 
+	// CascadingAbortRollbackTransaction() rolls back the current scoped
 	// transaction, which must be a scoped transaction (i.e. created by
 	// AutoRTFM::Transact() and not by StartTransaction()).
 	// CascadingAbortRollbackTransaction() sets the transaction status to
@@ -1421,7 +1424,7 @@ namespace ForTheRuntime
 	// undefined behaviour.
 	AUTORTFM_DISABLE UE_AUTORTFM_API void CascadingAbortRollbackTransaction();
 
-	// CascadingRetryRollbackTransaction() rolls back the current scoped 
+	// CascadingRetryRollbackTransaction() rolls back the current scoped
 	// transaction, which must be a scoped transaction (i.e. created by
 	// AutoRTFM::Transact() and not by StartTransaction()).
 	// CascadingRetryRollbackTransaction() sets the transaction status to
@@ -1540,8 +1543,8 @@ namespace AutoRTFM::Private
 #endif
 
 // Declares an AutoRTFM-aware thread local variable. `thread_local` variables are not yet natively supported (#jira SOL-7684)
-// Calls should be written like this: 
-//     UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, MyThreadLocalString); 
+// Calls should be written like this:
+//     UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, MyThreadLocalString);
 //     MyThreadLocalString = "Hello";
 #define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(Type, Name) UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name)
 
