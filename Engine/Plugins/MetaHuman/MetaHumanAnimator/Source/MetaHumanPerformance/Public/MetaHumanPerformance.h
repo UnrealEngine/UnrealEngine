@@ -536,6 +536,8 @@ private:
 	METAHUMANPERFORMANCE_API void EstimateFocalLengthFrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 	METAHUMANPERFORMANCE_API void EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
+	METAHUMANPERFORMANCE_API bool HasFrameRateNominatorEqualZero();
+
 	// Rotation and push back needed so things appear correctly in the viewport
 	const FTransform AudioDrivenAnimationViewportTransform = FTransform(FRotator(0, 90, 0), FVector(40.0, 0.0, 0.0));
 };

@@ -47,7 +47,6 @@
 #include "DNAReader.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "Sound/SoundWave.h"
-#include "HAL/IConsoleManager.h"
 #include "EngineAnalytics.h"
 #include "Engine/AssetManager.h"
 #include "Dialogs/Dialogs.h"
@@ -59,6 +58,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "SoundWaveTimecodeUtils.h"
 #include "Features/IModularFeatures.h"
+#include "Misc/MessageDialog.h"
 
 #include "FramePathResolver.h"
 #include "MetaHumanCommonDataUtils.h"
@@ -147,6 +147,45 @@ void UMetaHumanPerformance::PreEditChange(FEditPropertyChain& InPropertyAboutToC
 	PreviousTimecodeAlignment = TimecodeAlignment;
 }
 
+bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
+{
+	if (!FootageCaptureData)
+	{
+		return false;
+	}
+
+	bool bNumeratorIsZero = false;
+
+	
+	if (FMath::IsNearlyZero(FootageCaptureData->Metadata.FrameRate))
+	{
+		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Capture data frame rate is zero. Please set a valid value before using this capture data."));
+		bNumeratorIsZero = true;
+	}
+
+	for (int32 Index = 0; Index < FootageCaptureData->ImageSequences.Num(); ++Index)
+	{
+		const TObjectPtr<UImgMediaSource>& ImageSequence = FootageCaptureData->ImageSequences[Index];
+		if (IsValid(ImageSequence) && ImageSequence->FrameRateOverride.Numerator == 0)
+		{	
+			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Image sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence."), Index);
+			bNumeratorIsZero |= true;
+		}
+	}
+
+	for (int32 Index = 0; Index < FootageCaptureData->DepthSequences.Num(); ++Index)
+	{
+		const TObjectPtr<UImgMediaSource>& DepthSequence = FootageCaptureData->DepthSequences[Index];
+		if (IsValid(DepthSequence) && DepthSequence->FrameRateOverride.Numerator == 0)
+		{
+			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Depth sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence."), Index);
+			bNumeratorIsZero |= true;
+		}
+	}
+
+	return bNumeratorIsZero;
+}
+
 void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
@@ -211,6 +250,18 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 
 		if (bDataInputTypeChanged|| bFootageCaptureDataChanged || bAudioChanged || (bTimecodeAlignmentChanged && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None)))
 		{
+			if (HasFrameRateNominatorEqualZero())
+			{
+				FootageCaptureData = nullptr;
+				Camera.Reset();
+
+				FText MessageText = LOCTEXT("MetaHumanPerformance_InvalidFrameRateMessage", "Selected capture data frame rate or image/depth sequence has invalid frame rate. Can't proceed. See log for more info.");
+				FText TitleText = LOCTEXT("MetaHumanPerformance_InvalidFrameRateTitle", "Invalid Frame Rate Error");
+
+				FMessageDialog::Open(EAppMsgType::Ok, MessageText, TitleText);
+				return;
+			}
+
 			UpdateFrameRanges();
 
 			StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
