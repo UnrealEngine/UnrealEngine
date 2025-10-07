@@ -39,6 +39,7 @@ class FPeer
 public:
 				FPeer() = default;
 				FPeer(FSocket InSocket);
+	uint64		GetRecvSize() const					{ return Socket.GetRecvSize(); }
 	FWaitable	GetWaitable() const					{ return Socket.GetWaitable(); }
 	FOutcome	Send(const char* Data, int32 Size)	{ return Socket.Send(Data, Size); }
 	FOutcome	Recv(char* Out, int32 MaxSize)		{ return Socket.Recv(Out, MaxSize); }

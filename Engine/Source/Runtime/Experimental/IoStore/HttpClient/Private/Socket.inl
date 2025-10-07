@@ -372,6 +372,7 @@ public:
 	FSocket&	operator = (FSocket&& Rhs)	{ Move(MoveTemp(Rhs)); return *this; }
 	bool		IsValid() const				{ return Socket != InvalidSocket; }
 	FWaitable	GetWaitable() const			{ return { Socket }; }
+	uint64		GetRecvSize() const;
 	bool		Create();
 	void		Destroy();
 	FOutcome	Connect(uint32 Ip, uint32 Port);
@@ -384,6 +385,7 @@ public:
 
 private:
 	void		Move(FSocket&& Rhs);
+	uint64		RecvSize = 0;
 	SocketType	Socket = InvalidSocket;
 
 				FSocket(const FSocket&) = delete;
@@ -395,6 +397,12 @@ void FSocket::Move(FSocket&& Rhs)
 {
 	check(!IsValid() || !Rhs.IsValid()); // currently we only want to pass one around
 	Swap(Socket, Rhs.Socket);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint64 FSocket::GetRecvSize() const
+{
+	return RecvSize;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -512,6 +520,11 @@ FOutcome FSocket::Recv(char* Dest, uint32 Size)
 		Trace(Socket, ETrace::Recv, &Outcome);
 		return Outcome;
 	};
+
+	if (Result > 0)
+	{
+		RecvSize += Result;
+	}
 
 	if (Result > 0)						return Return(FOutcome::Ok(Result));
 	if (Result == 0)					return Return(FOutcome::Error("Recv ATH0"));
