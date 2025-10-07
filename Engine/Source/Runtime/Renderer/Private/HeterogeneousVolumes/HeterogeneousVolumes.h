@@ -121,13 +121,7 @@ namespace HeterogeneousVolumes
 	EIndirectLightingMode GetIndirectLightingMode();
 
 	// Translucency compositing
-	enum class ETranslucencyCompositingMode
-	{
-		Disabled,
-		VolumetricShadowMap,
-		BeerShadowMap
-	};
-	ETranslucencyCompositingMode GetTranslucencyCompositingMode();
+	EShadowType GetTranslucencyCompositingMode();
 
 	int32 GetMipLevel();
 	int32 GetDebugMode();

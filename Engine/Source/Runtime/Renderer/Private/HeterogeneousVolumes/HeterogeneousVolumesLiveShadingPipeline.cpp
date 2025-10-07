@@ -159,7 +159,8 @@ namespace HeterogeneousVolumes
 
 	bool SupportsOverlappingVolumes()
 	{
-		return (GetTranslucencyCompositingMode() == ETranslucencyCompositingMode::VolumetricShadowMap) &&
+		return ShouldCompositeHeterogeneousVolumesWithTranslucency() &&
+			(GetTranslucencyCompositingMode() == EShadowType::AdaptiveVolumetricShadowMap) &&
 			(CVarHeterogeneousVolumesSupportOverlappingVolumes.GetValueOnRenderThread() != 0);
 	}
 
@@ -1320,7 +1321,7 @@ void RenderSingleScatteringWithLiveShading(
 		PassParameters->FogStruct = FogBuffer;
 		PassParameters->bApplyHeightFog = HeterogeneousVolumes::ShouldApplyHeightFog();
 		PassParameters->bApplyVolumetricFog = HeterogeneousVolumes::ShouldApplyVolumetricFog();
-		bool bCreateBeerShadowMap = HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::BeerShadowMap;
+		bool bCreateBeerShadowMap = ShouldCompositeHeterogeneousVolumesWithTranslucency() && HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::EShadowType::BeerShadowMap;
 		PassParameters->bCreateBeerShadowMap = bCreateBeerShadowMap;
 
 		// Indirect lighting data
@@ -3239,7 +3240,7 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 		LODInfo.DownsampleFactor = HeterogeneousVolumes::GetCameraDownsampleFactor();
 		LODInfo.bIsPerspective = true;
 
-		HeterogeneousVolumes::EShadowType ShadowType = HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::VolumetricShadowMap ? HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap : HeterogeneousVolumes::EShadowType::BeerShadowMap;
+		HeterogeneousVolumes::EShadowType ShadowType = HeterogeneousVolumes::GetTranslucencyCompositingMode();
 		// Build a camera shadow for one volume
 		int32 LightType = 0;
 		FLightSceneInfo* LightSceneInfo = nullptr;

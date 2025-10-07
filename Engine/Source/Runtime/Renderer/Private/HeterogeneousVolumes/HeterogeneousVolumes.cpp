@@ -29,11 +29,17 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadows(
 static TAutoConsoleVariable<int32> CVarTranslucencyHeterogeneousVolumes(
 	TEXT("r.Translucency.HeterogeneousVolumes"),
 	0,
-	TEXT("Enables composting with heterogeneous volumes when rendering translucency (Default = 0)\n")
-	TEXT("0: Off\n")
-	TEXT("1: Camera-based Adaptive Volumetric Shadow Map\n")
-	TEXT("2: Camera-based Beer-Law Shadow Map\n"),
+	TEXT("Enables composting with heterogeneous volumes when rendering translucency (default = 0)"),
 	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarTranslucencyHeterogeneousVolumesType(
+	TEXT("r.Translucency.HeterogeneousVolumes.Type"),
+	1,
+	TEXT("Determines the type of shadow map used for compositing with translucency\n")
+	TEXT("0: Adaptive Volumetric Shadow Map\n")
+	TEXT("1: Beer Shadow Map (Default)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<float> CVarHeterogeneousVolumesDownsampleFactor(
@@ -363,10 +369,10 @@ namespace HeterogeneousVolumes
 		return static_cast<EShadowType>(ShadowValue);
 	}
 
-	ETranslucencyCompositingMode GetTranslucencyCompositingMode()
+	EShadowType GetTranslucencyCompositingMode()
 	{
-		int32 ClampedValue = FMath::Clamp(CVarTranslucencyHeterogeneousVolumes.GetValueOnRenderThread(), 0, 2);
-		return static_cast<ETranslucencyCompositingMode>(ClampedValue);
+		int32 ShadowValue = FMath::Clamp(CVarTranslucencyHeterogeneousVolumesType.GetValueOnAnyThread(), 0, 1);
+		return static_cast<EShadowType>(ShadowValue);
 	}
 }
 
@@ -996,7 +1002,8 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumeShadows(
 	{
 		FViewInfo& View = Views[ViewIndex];
 
-		if (HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::VolumetricShadowMap)
+		if (ShouldCompositeHeterogeneousVolumesWithTranslucency() &&
+			HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap)
 		{
 			if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::LiveShading)
 			{
@@ -1098,7 +1105,8 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeHoldout), FLinearColor::Black);
 		}
 
-		if (HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::BeerShadowMap)
+		if (ShouldCompositeHeterogeneousVolumesWithTranslucency() &&
+			HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::EShadowType::BeerShadowMap)
 		{
 			Desc.Format = PF_FloatRGBA;
 			HeterogeneousVolumeBeerShadowMap = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolume.BeerShadowMap"));
@@ -1283,7 +1291,8 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 						if (View.ViewState)
 						{
 							// Stash the temporary beer-law shadow map as a camera shadow if we aren't already creating one
-							if (HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::BeerShadowMap)
+							if (ShouldCompositeHeterogeneousVolumesWithTranslucency() &&
+								HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::EShadowType::BeerShadowMap)
 							{
 								// Resolution
 								FIntPoint ShadowMapResolution = HeterogeneousVolumes::GetDownsampledResolution(View.ViewRect.Size(), HeterogeneousVolumes::GetDownsampleFactor());
