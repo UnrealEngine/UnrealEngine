@@ -7,7 +7,7 @@
 namespace UE::UAF
 {
 
-// The Commands for the variable overrides menu
+// Shared commands valid for any UAF RigVM Asset.
 class FAnimNextRigVMAssetCommands : public TCommands<FAnimNextRigVMAssetCommands>
 {
 public:
@@ -18,6 +18,8 @@ public:
 	TSharedPtr<FUICommandInfo> FindInAnimNextRigVMAsset;
 
 	TSharedPtr<FUICommandInfo> FindAndReplaceInAnimNextRigVMAsset;
+
+	TSharedPtr<FUICommandInfo> OpenUAFBrowser;
 };
 
 }

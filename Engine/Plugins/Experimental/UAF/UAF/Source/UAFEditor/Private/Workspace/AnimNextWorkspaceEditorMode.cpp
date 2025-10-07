@@ -7,8 +7,10 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextScopedCompileJob.h"
 #include "Component/AnimNextComponent.h"
+#include "Common/UAFBrowserTabSummoner.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetCompilationHandler.h"
 #include "InteractiveToolManager.h"
 #include "IWorkspaceEditor.h"
@@ -25,6 +27,8 @@
 #include "UAF/Workspace/SDebugObjectSelector.h"
 #include "UObject/UObjectIterator.h"
 #include "UncookedOnlyUtils.h"
+#include "WidgetDrawerConfig.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceEditorMode)
 
@@ -65,6 +69,59 @@ void UAnimNextWorkspaceEditorMode::Enter()
 		EditorData->RigVMGraphModifiedEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent);
 
 		WeakAssets.Add(Asset);
+	}
+
+	// Add UAF Browser Drawer
+	IConsoleVariable* CVarEnableUAFBrowser = IConsoleManager::Get().FindConsoleVariable(TEXT("a.UAF.EnableUAFBrowser"));
+	if (CVarEnableUAFBrowser && CVarEnableUAFBrowser->GetBool())
+	{
+		using namespace UE::UAF::Editor;
+
+		FWidgetDrawerConfig UAFDrawer(FUAFBrowserTabSummoner::StatusBarSystemDrawerID);
+		TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakEditor = WorkspaceEditor;
+
+		if (!UAFBrowserStatusbarWidget)
+		{
+			FUAFBrowserTabSummoner UAFBrowserTabSummoner(WorkspaceEditor, ETabState::StatusbarTab, FUAFBrowserTabSummoner::DrawerTabID, LOCTEXT("UAFBrowserDrawerLabel", "UAF Browser (Drawer)"));
+			FWorkflowTabSpawnInfo SpawnInfo;
+			UAFBrowserStatusbarWidget = UAFBrowserTabSummoner.CreateTabBody(SpawnInfo);
+		}
+
+		TWeakPtr<SWidget> WeakUAFBrowserStatusbarWidget = UAFBrowserStatusbarWidget;
+		UAFDrawer.GetDrawerContentDelegate.BindLambda([WeakEditor, WeakUAFBrowserStatusbarWidget]()
+		{
+			if (TSharedPtr<UE::Workspace::IWorkspaceEditor> EditorPtr = WeakEditor.Pin())
+			{
+				if (TSharedPtr<SWidget> UAFBrowserStatusbarWidgetPinned = WeakUAFBrowserStatusbarWidget.Pin())
+				{
+					return UAFBrowserStatusbarWidgetPinned.ToSharedRef();
+				}
+			}
+
+			return SNullWidget::NullWidget;
+		});
+		UAFDrawer.OnDrawerOpenedDelegate.BindLambda([WeakEditor](FName StatusBarWithDrawerName)
+		{
+			// @TODO: DarenC - Find best focus targets, these have issues dismissing via hotkey, but without these we have issues dismissing via click
+			//if (TSharedPtr<UE::Workspace::IWorkspaceEditor> EditorPtr = WeakEditor.Pin())
+			//{
+			//	FSlateApplication::Get().SetUserFocus(FSlateApplication::Get().GetUserIndexForKeyboard(), EditorPtr->GetExternalEditorWidget(FUAFBrowserTabSummoner::StatusBarSystemDrawerID));
+			//}
+		});
+		UAFDrawer.OnDrawerDismissedDelegate.BindLambda([WeakEditor](const TSharedPtr<SWidget>& NewlyFocusedWidget)
+		{
+			// @TODO: DarenC - Find best focus targets, these have issues dismissing via hotkey, but without these we have issues dismissing via click
+			//if (TSharedPtr<UE::Workspace::IWorkspaceEditor> EditorPtr = WeakEditor.Pin())
+			//{
+			//	FSlateApplication::Get().SetUserFocus(FSlateApplication::Get().GetUserIndexForKeyboard(), EditorPtr->GetDetailsView());
+			//}
+		});
+		UAFDrawer.ButtonText = LOCTEXT("StatusBar_UAFBrowser", "UAF Browser");
+		UAFDrawer.ToolTipText = LOCTEXT("StatusBar_UAFBrowserToolTip", "Opens UAF Browser (Ctrl+Shift+Space).");
+				
+		// @TODO: DarenC - temp, see if we have real icon
+		UAFDrawer.Icon = FAppStyle::Get().GetBrush("ContentBrowser.TabIcon");
+		WorkspaceEditor->RegisterDrawer(MoveTemp(UAFDrawer), 1);
 	}
 
 	UpdateCompileStatus();

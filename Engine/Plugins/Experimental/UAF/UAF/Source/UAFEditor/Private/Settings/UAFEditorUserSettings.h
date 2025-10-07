@@ -1,0 +1,23 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/DeveloperSettings.h"
+#include "UAFEditorUserSettings.generated.h"
+
+/**
+ * UAF Editor Settings that are unique per user.
+ */
+UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings)
+class UUAFEditorUserSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+	UUAFEditorUserSettings();
+
+public:
+
+	/** True if the UAF Browser hotkey opens the sidebar (Right), false will open status bar (Bottom) */
+	UPROPERTY(EditAnywhere, Category="UAF", Config)
+	bool bSummonUAFBrowserHotkeyOpensSidebar = true;
+};

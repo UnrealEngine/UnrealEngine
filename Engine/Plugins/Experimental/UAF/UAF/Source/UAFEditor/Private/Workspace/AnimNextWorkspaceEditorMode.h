@@ -106,4 +106,7 @@ private:
 	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> RewindDebuggerExtension;
 
 	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> DebugObjectSelector;
+
+	// UAF browser status bar widget, used to store a custom drawer next to the content browser
+	TSharedPtr<SWidget> UAFBrowserStatusbarWidget = nullptr;
 };

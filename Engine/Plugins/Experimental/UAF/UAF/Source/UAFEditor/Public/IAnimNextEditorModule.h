@@ -26,6 +26,7 @@ const FLazyName CompilerResultsTabName("CompilerResultsTab");
 const FLazyName LogListingName("AnimNextCompilerResults");
 const FLazyName FindTabName("FindTab");
 const FLazyName FindAndReplaceTabName("FindAndReplaceTab");
+const FLazyName UAFBrowserTabName("UAFBrowserTab");
 
 struct FVariablePickerArgs;
 struct FActionMenuContextData;

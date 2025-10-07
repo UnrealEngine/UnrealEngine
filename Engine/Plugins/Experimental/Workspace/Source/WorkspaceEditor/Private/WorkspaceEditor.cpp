@@ -72,6 +72,7 @@ namespace WorkspaceTabs
 	const FName BottomMiddleDocumentArea("BottomMiddleDocumentArea");
 	const FName TopRightDocumentArea("TopRightDocumentArea");
 	const FName BottomRightDocumentArea("BottomRightDocumentArea");
+	const FName RightSidebarDocumentArea("RightSidebarDocumentArea");
 }
 
 const FName WorkspaceAppIdentifier("WorkspaceEditor");
@@ -117,10 +118,14 @@ void FWorkspaceEditor::CreateWidgets()
 	BottomRightAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomRightDocumentArea));
 	DocumentManager->RegisterDocumentFactory(BottomRightAssetDocumentSummoner);
 
+	const TSharedRef<FAssetDocumentSummoner> RightSidebarAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::RightSidebarDocumentArea, SharedThis(this));
+	RightSidebarAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::RightSidebarDocumentArea));
+	DocumentManager->RegisterDocumentFactory(RightSidebarAssetDocumentSummoner);
+
 	check(DetailsView.IsValid());
 	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
 
-	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v3")
+	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v4")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -197,6 +202,11 @@ void FWorkspaceEditor::CreateWidgets()
 					->AddTab(FBaseAssetToolkit::DetailsTabID, ETabState::OpenedTab)
 					->SetExtensionId(WorkspaceTabs::BottomRightDocumentArea)
 				)
+			)
+			->Split
+			(
+				FTabManager::NewStack()
+				->AddTab(WorkspaceTabs::RightSidebarDocumentArea, ETabState::SidebarTab, ESidebarLocation::Right, /*SidebarSizeCoefficient*/ 0.2f)
 			)
 		)
 	);
@@ -1086,6 +1096,6 @@ UWorkspaceViewportSceneDescription* FWorkspaceEditor::GetSceneDescription() cons
 	return SceneDescription;
 }
 	
-}
+} // namespace UE::Workspace
 
 #undef LOCTEXT_NAMESPACE

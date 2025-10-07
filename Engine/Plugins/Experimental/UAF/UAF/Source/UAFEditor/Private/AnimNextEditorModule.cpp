@@ -17,6 +17,7 @@
 #include "AnimNextEdGraphNode.h"
 #include "Common/AnimNextCompilerResultsTabSummoner.h"
 #include "Common/AnimNextFindTabSummoner.h"
+#include "Common/UAFBrowserTabSummoner.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Variables/VariableCustomization.h"
 #include "Variables/VariableBindingPropertyCustomization.h"
@@ -69,6 +70,7 @@
 #include "RewindDebugger/RewindDebuggerAnimNext.h"
 #include "RewindDebugger/AnimNextModuleTrack.h"
 #include "RewindDebugger/AnimNextTraceModule.h"
+#include "Settings/UAFEditorUserSettings.h"
 #include "Variables/VariableReferencePropertyCustomization.h"
 #include "AnimNextSharedVariableNode.h"
 #include "UAFStyle.h"
@@ -78,6 +80,8 @@
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "UAF/Viewport/SystemViewportController.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
+#include "WidgetDrawerConfig.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Wizard/AssetWizard.h"
 #include "Interfaces/IPluginManager.h"
 #include "AssetToolsModule.h"
@@ -123,7 +127,13 @@ static FAutoConsoleCommand ToggleHiddenUAFContent(
     TEXT("UAF.ToggleHiddenContent"),
     TEXT("Toggles whether internal UAF content is shown in the editor"),
     ToggleUAFContentHidden);
-	
+
+static bool bEnableUAFBrowser = false;
+static FAutoConsoleVariableRef CVarEnableUAFBrowser(
+	TEXT("a.UAF.EnableUAFBrowser"),
+	bEnableUAFBrowser,
+	TEXT("Experimental. If true enables the UAF Browser."));
+
 void FAnimNextEditorModule::StartupModule()
 {
 	FVariableOverrideCommands::Register();
@@ -197,31 +207,49 @@ void FAnimNextEditorModule::StartupModule()
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 
 	WorkspaceEditorModule.OnRegisterTabsForEditor().AddLambda([](FWorkflowAllowedTabSet& TabFactories, const TSharedRef<FTabManager>& InTabManager, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
+	{
+		TSharedRef<FAnimNextCompilerResultsTabSummoner> CompilerResultsTabSummoner = MakeShared<FAnimNextCompilerResultsTabSummoner>(InEditorPtr);
+		TabFactories.RegisterFactory(CompilerResultsTabSummoner);
+		CompilerResultsTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+		TSharedRef<FAnimNextFindTabSummoner> FindTabSummoner = MakeShared<FAnimNextFindTabSummoner>(InEditorPtr);
+		TabFactories.RegisterFactory(FindTabSummoner);
+		FindTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+		TSharedRef<FAnimNextVariablesTabSummoner> VariablesTabSummoner = MakeShared<FAnimNextVariablesTabSummoner>(InEditorPtr);
+		TabFactories.RegisterFactory(VariablesTabSummoner);
+		VariablesTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+		TSharedRef<FAnimNextFunctionsTabSummoner> FunctionsTabSummoner = MakeShared<FAnimNextFunctionsTabSummoner>(InEditorPtr);
+		TabFactories.RegisterFactory(FunctionsTabSummoner);
+		FunctionsTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+		TSharedRef<FAnimNextFindAndReplaceTabSummoner> FindAndReplaceTabSummoner = MakeShared<FAnimNextFindAndReplaceTabSummoner>(InEditorPtr);
+		TabFactories.RegisterFactory(FindAndReplaceTabSummoner);
+		FindAndReplaceTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+		TSharedRef<FVariableWatchTabSummoner> VariableWatchTabSummoner = MakeShared<FVariableWatchTabSummoner>(InEditorPtr);
+		TabFactories.RegisterFactory(VariableWatchTabSummoner);
+		VariableWatchTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+		if (bEnableUAFBrowser)
 		{
-			TSharedRef<FAnimNextCompilerResultsTabSummoner> CompilerResultsTabSummoner = MakeShared<FAnimNextCompilerResultsTabSummoner>(InEditorPtr);
-			TabFactories.RegisterFactory(CompilerResultsTabSummoner);
-			CompilerResultsTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+			TSharedRef<FUAFBrowserTabSummoner> DockedBrowserTabSummoner = MakeShared<FUAFBrowserTabSummoner>(InEditorPtr
+				, ETabState::ClosedTab
+				, FUAFBrowserTabSummoner::DockedTabID
+				, LOCTEXT("UAFBrowserDockedLabel", "UAF Browser (Docked)"));
+			TabFactories.RegisterFactory(DockedBrowserTabSummoner);
+			DockedBrowserTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
 
-			TSharedRef<FAnimNextFindTabSummoner> FindTabSummoner = MakeShared<FAnimNextFindTabSummoner>(InEditorPtr);
-			TabFactories.RegisterFactory(FindTabSummoner);
-			FindTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+			TSharedRef<FUAFBrowserTabSummoner> SideBarBrowserTabSummoner = MakeShared<FUAFBrowserTabSummoner>(InEditorPtr
+				, ETabState::SidebarTab
+				, FUAFBrowserTabSummoner::SidebarTabID
+				, LOCTEXT("UAFBrowserSidebarLabel", "UAF Browser (Sidebar)"));
+			TabFactories.RegisterFactory(SideBarBrowserTabSummoner);
+			SideBarBrowserTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+		}
+	});
 
-			TSharedRef<FAnimNextVariablesTabSummoner> VariablesTabSummoner = MakeShared<FAnimNextVariablesTabSummoner>(InEditorPtr);
-			TabFactories.RegisterFactory(VariablesTabSummoner);
-			VariablesTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
-
-			TSharedRef<FAnimNextFunctionsTabSummoner> FunctionsTabSummoner = MakeShared<FAnimNextFunctionsTabSummoner>(InEditorPtr);
-			TabFactories.RegisterFactory(FunctionsTabSummoner);
-			FunctionsTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
-
-			TSharedRef<FAnimNextFindAndReplaceTabSummoner> FindAndReplaceTabSummoner = MakeShared<FAnimNextFindAndReplaceTabSummoner>(InEditorPtr);
-			TabFactories.RegisterFactory(FindAndReplaceTabSummoner);
-			FindAndReplaceTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
-
-			TSharedRef<FVariableWatchTabSummoner> VariableWatchTabSummoner = MakeShared<FVariableWatchTabSummoner>(InEditorPtr);
-			TabFactories.RegisterFactory(VariableWatchTabSummoner);
-			VariableWatchTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
-		});
 
 	WorkspaceEditorModule.OnExtendTabs().AddLambda([](FLayoutExtender& InLayoutExtender, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
 	{
@@ -235,10 +263,25 @@ void FAnimNextEditorModule::StartupModule()
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, FindAndReplaceTab);
 
 		FTabManager::FTab VariablesTab(FTabId(VariablesTabName), ETabState::OpenedTab);
-		InLayoutExtender.ExtendStack(Workspace::WorkspaceTabs::BottomLeftDocumentArea, ELayoutExtensionPosition::After, VariablesTab, true);
+		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomLeftDocumentArea), ELayoutExtensionPosition::After, VariablesTab);
 
 		FTabManager::FTab FunctionsTab(FTabId(FunctionsTabName), ETabState::OpenedTab);
 		InLayoutExtender.ExtendStack(Workspace::WorkspaceTabs::BottomLeftDocumentArea, ELayoutExtensionPosition::After, FunctionsTab);
+
+		if (bEnableUAFBrowser)
+		{
+			FTabManager::FTab UAFBrowserDockedTab(FTabId(FUAFBrowserTabSummoner::DockedTabID), ETabState::ClosedTab);
+			InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, UAFBrowserDockedTab);
+
+			const float SidebarSizeCoefficient = 0.2f;
+			const bool bPinnedInSidebar = false;
+			FTabManager::FTab UAFBrowserSidebarTab(FTabId(FUAFBrowserTabSummoner::SidebarTabID)
+				, ETabState::SidebarTab
+				, ESidebarLocation::Right
+				, SidebarSizeCoefficient
+				, bPinnedInSidebar);
+			InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::RightSidebarDocumentArea), ELayoutExtensionPosition::After, UAFBrowserSidebarTab);
+		}
 	});
 
 	UToolMenu* AnimNextEdGraphContextMenu = UToolMenus::Get()->ExtendMenu( "GraphEditor.GraphNodeContextMenu.AnimNextEdGraphNode");
@@ -1478,6 +1521,31 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 						CommandList->MapAction(Commands.FindAndReplaceInAnimNextRigVMAsset,
 							FExecuteAction::CreateLambda(TryFindAndReplaceAnimNextRigVMAsset));
+
+						if (bEnableUAFBrowser)
+						{
+							auto OpenUAFBrowser = [WeakWorkspaceEditor]()
+							{
+								if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditorPinned = WeakWorkspaceEditor.Pin())
+								{
+									if (const UUAFEditorUserSettings* UAFEditorUserSettings = GetDefault<UUAFEditorUserSettings>())
+									{
+										if (UAFEditorUserSettings->bSummonUAFBrowserHotkeyOpensSidebar)
+										{
+											WorkspaceEditorPinned->GetTabManager()->TryToggleSidebarTab(FUAFBrowserTabSummoner::SidebarTabID);
+										}
+										else
+										{
+											FUAFBrowserTabSummoner::ToggleDrawer();
+										}
+									}
+								}
+							};
+
+							CommandList->MapAction(Commands.OpenUAFBrowser,
+								FExecuteAction::CreateLambda(OpenUAFBrowser));
+						}
+
 					}
 				}
 			}

@@ -46,6 +46,7 @@ namespace WorkspaceTabs
 	WORKSPACEEDITOR_API extern const FName BottomMiddleDocumentArea;
 	WORKSPACEEDITOR_API extern const FName TopRightDocumentArea;
 	WORKSPACEEDITOR_API extern const FName BottomRightDocumentArea;
+	WORKSPACEEDITOR_API extern const FName RightSidebarDocumentArea;
 }
 
 struct FWorkspaceDocument
