@@ -172,7 +172,7 @@ UPackage* FAnimNextCollapseNodeItemDetails::GetPackage(const FWorkspaceOutlinerI
 
 const FSlateBrush* FAnimNextCollapseNodeItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const
 {
-	return FAppStyle::GetBrush(TEXT("GraphEditor.EventGraph_24x"));
+	return FAppStyle::GetBrush(TEXT("GraphEditor.SubGraph_24x"));
 }
 
 void FAnimNextCollapseNodeItemDetails::RegisterToolMenuExtensions()
