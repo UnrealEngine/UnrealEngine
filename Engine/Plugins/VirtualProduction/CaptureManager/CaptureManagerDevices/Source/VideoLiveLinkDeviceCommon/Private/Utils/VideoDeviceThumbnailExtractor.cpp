@@ -228,7 +228,7 @@ TOptional<FIntPoint> FVideoDeviceThumbnailExtractor::ObtainImageDimensionsFromTh
 		return {};
 	}
 
-	FString CommandLine = FString::Format(TEXT("-v error -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1 {0}"), { InCurrentFile });
+	FString CommandLine = FString::Format(TEXT("-v error -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1 \"{0}\""), { InCurrentFile });
 	FString EncoderPath = Private::GetFFprobePath(InEncoderPath);
 
 	TArray<uint8> WidthAndHeight = RunProcess(EncoderPath, CommandLine);
