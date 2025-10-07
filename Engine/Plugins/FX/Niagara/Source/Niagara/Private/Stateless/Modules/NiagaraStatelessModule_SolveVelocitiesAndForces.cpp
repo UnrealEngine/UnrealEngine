@@ -197,21 +197,21 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 	SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.MassRange, Parameters->SolveVelocitiesAndForces_MassScale, Parameters->SolveVelocitiesAndForces_MassBias);
 	SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.DragRange, Parameters->SolveVelocitiesAndForces_DragScale, Parameters->SolveVelocitiesAndForces_DragBias);
 
-	SetShaderParameterContext.TransformVectorRangeToScaleBias(PhysicsData.VelocityRange, PhysicsData.VelocityCoordinateSpace, Parameters->SolveVelocitiesAndForces_VelocityScale, Parameters->SolveVelocitiesAndForces_VelocityBias);
+	SetShaderParameterContext.TransformVectorNoScaleRangeToScaleBias(PhysicsData.VelocityRange, PhysicsData.VelocityCoordinateSpace, Parameters->SolveVelocitiesAndForces_VelocityScale, Parameters->SolveVelocitiesAndForces_VelocityBias);
 	const float VelocityScale = SetShaderParameterContext.ConvertRangeToValue(PhysicsData.LinearVelocityScale);
 	Parameters->SolveVelocitiesAndForces_VelocityScale *= VelocityScale;
 	Parameters->SolveVelocitiesAndForces_VelocityBias  *= VelocityScale;
 
-	SetShaderParameterContext.TransformVectorRangeToScaleBias(PhysicsData.WindRange, PhysicsData.WindCoordinateSpace, Parameters->SolveVelocitiesAndForces_WindScale, Parameters->SolveVelocitiesAndForces_WindBias);
+	SetShaderParameterContext.TransformVectorNoScaleRangeToScaleBias(PhysicsData.WindRange, PhysicsData.WindCoordinateSpace, Parameters->SolveVelocitiesAndForces_WindScale, Parameters->SolveVelocitiesAndForces_WindBias);
 	{
 		FVector3f AccelerationScale, AccelerationBias;
 		FVector3f GravityScale, GravityBias;
 		SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.AccelerationRange, AccelerationScale, AccelerationBias);
 		SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.GravityRange, GravityScale, GravityBias);
-		Parameters->SolveVelocitiesAndForces_AccelerationScale	= SpaceTransforms.TransformVector(PhysicsData.AccelerationCoordinateSpace, AccelerationScale);
-		Parameters->SolveVelocitiesAndForces_AccelerationBias	= SpaceTransforms.TransformVector(PhysicsData.AccelerationCoordinateSpace, AccelerationBias);
-		Parameters->SolveVelocitiesAndForces_GravityScale	= SpaceTransforms.TransformVector(ENiagaraCoordinateSpace::World, GravityScale);
-		Parameters->SolveVelocitiesAndForces_GravityBias	= SpaceTransforms.TransformVector(ENiagaraCoordinateSpace::World, GravityBias);
+		Parameters->SolveVelocitiesAndForces_AccelerationScale	= SpaceTransforms.TransformVectorNoScale(PhysicsData.AccelerationCoordinateSpace, AccelerationScale);
+		Parameters->SolveVelocitiesAndForces_AccelerationBias	= SpaceTransforms.TransformVectorNoScale(PhysicsData.AccelerationCoordinateSpace, AccelerationBias);
+		Parameters->SolveVelocitiesAndForces_GravityScale	= SpaceTransforms.TransformVectorNoScale(ENiagaraCoordinateSpace::World, GravityScale);
+		Parameters->SolveVelocitiesAndForces_GravityBias	= SpaceTransforms.TransformVectorNoScale(ENiagaraCoordinateSpace::World, GravityBias);
 	}
 
 	Parameters->SolveVelocitiesAndForces_ConeVelocityEnabled = PhysicsData.bConeVelocity ? 1 : 0;
