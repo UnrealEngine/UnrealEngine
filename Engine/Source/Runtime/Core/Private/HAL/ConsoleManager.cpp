@@ -250,10 +250,16 @@ public:
 	}
 	
 	/** Legacy function to add old single delegates to the new multicast delegate. */
-	virtual void SetOnChangedCallback(const FConsoleVariableDelegate& Callback) 
+	virtual void SetOnChangedCallback(const FConsoleVariableDelegate& Callback) override
 	{
 		OnChangedCallback.Remove(LegacyDelegateHandle);
-		LegacyDelegateHandle = OnChangedCallback.Add(Callback); 
+		LegacyDelegateHandle = OnChangedCallback.Add(Callback);
+	}
+	
+	/** Remove a single delegate to the new multicast delegate. */
+	virtual void ClearOnChangedCallback() override
+	{
+		OnChangedCallback.Remove(LegacyDelegateHandle);
 	}
 
 	/** Returns a multicast delegate with which to register. Called when this CVar changes. */
@@ -4989,6 +4995,14 @@ public:
 		}
 	}
 
+	virtual void ClearOnChangedCallback() override
+	{
+		if (Bind())
+		{
+			RealVariable->ClearOnChangedCallback();
+		}
+	}
+
 	virtual FConsoleVariableMulticastDelegate& OnChangedDelegate() override
 	{
 		if (Bind())
@@ -5245,11 +5259,6 @@ namespace ConsoleVariablePlatformMapping
 		// this will return NAME_None if it's not present
 		return PlatformToDeviceProfileMap.FindRef(PlatformName);
 	}
-}
-
-FAutoConsoleObject::~FAutoConsoleObject()
-{
-	IConsoleManager::Get().UnregisterConsoleObject(Target);
 }
 
 #if !NO_CVARS
