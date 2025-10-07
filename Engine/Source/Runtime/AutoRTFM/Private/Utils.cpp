@@ -69,55 +69,44 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 
 	const ForTheRuntime::EAutoRTFMInternalAbortActionState InternalAbortAction = ForTheRuntime::GetInternalAbortAction();
 
-	if (Format)
-	{
-		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
-		{
-			va_list Args;
-			va_start(Args, Format);
-			::AutoRTFM::LogV(File, Line, ProgramCounter, autortfm_log_fatal, Format, Args);
-			va_end(Args);
-		}
-		else if (ForTheRuntime::GetEnsureOnInternalAbort())
-		{
-			va_list Args;
-			va_start(Args, Format);
-			[[maybe_unused]] static bool bCalled = [&]
-			{
-				::AutoRTFM::EnsureFailureV(File, Line, ProgramCounter, "!GetEnsureOnInternalAbort()", Format, Args);
-				return true;
-			}();
-			va_end(Args);
-		}
-	}
-	else
-	{
-		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
-		{
-			::AutoRTFM::Log(File, Line, ProgramCounter, autortfm_log_fatal, "Transaction failing because of internal issue");
-		}
-		else if (ForTheRuntime::GetEnsureOnInternalAbort())
-		{
-			[[maybe_unused]] static bool bCalled = [&]
-			{
-				::AutoRTFM::EnsureFailure(File, Line, ProgramCounter, "!GetEnsureOnInternalAbort()", "Transaction failing because of internal issue");
-				return true;
-			}();
-		}
-	}
-
 	switch (InternalAbortAction)
 	{
+		case ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash:
+			if (Format)
+			{
+				va_list Args;
+				va_start(Args, Format);
+				::AutoRTFM::LogV(File, Line, ProgramCounter, autortfm_log_fatal, Format, Args);
+				va_end(Args);
+			}
+			else
+			{
+				::AutoRTFM::Log(File, Line, ProgramCounter, autortfm_log_fatal, "Transaction failing because of internal issue");
+			}
+			// The `autortfm_log_fatal` lines above probably triggered a crash already, but if we made it this far, force the crash.
+			__builtin_trap();
+			break;
+
 		case ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort:
+			if (ForTheRuntime::GetEnsureOnInternalAbort())
+			{
+				if (Format == nullptr)
+				{
+					Format = "Transaction failing because of internal issue";
+				}
+				va_list Args;
+				va_start(Args, Format);
+				[[maybe_unused]] static bool bCalled = [&]
+				{
+					::AutoRTFM::EnsureFailureV(File, Line, ProgramCounter, "!GetEnsureOnInternalAbort()", Format, Args);
+					return true;
+				}();
+				va_end(Args);
+			}
 			if (FContext* const Context = FContext::Get())
 			{
 				Context->AbortByLanguageAndThrow();
 			}
-			break;
-
-		case ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash:
-			// The `autortfm_log_fatal` lines above probably triggered a crash already, but if we made it this far, force the crash.
-			__builtin_trap();
 			break;
 
 		default:
