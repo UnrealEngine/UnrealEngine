@@ -87,6 +87,8 @@ void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSte
 		return;
 	}
 
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_InjectInputs_External);
+
 	// Clear invalid data before we attempt to use it.
 	Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackendComponent> Backend) {
 		return !Backend.IsValid();
@@ -157,6 +159,8 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 		return;
 	}
 
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_OnPostPhysicsTick);
+
 	const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedGT;
 
 	// Pop each async output
@@ -169,6 +173,7 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 			}
 		};
 
+		// AsyncOutput->Backends is reset and filled each physics frame in FAsyncCallback::OnPreSimulate_Internal
 		Chaos::PhysicsParallelFor(AsyncOutput->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
 	}
 

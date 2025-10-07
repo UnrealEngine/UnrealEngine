@@ -9,6 +9,7 @@
 #include "Chaos/KinematicTargets.h"
 #include "Chaos/PBDJointConstraintData.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/ResimConsoleVariables.h"
 #include "ChaosMover/ChaosMovementMode.h"
 #include "ChaosMover/ChaosMovementModeTransition.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
@@ -33,6 +34,7 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
 #include "UObject/UObjectGlobals.h"
+#include "Chaos/GeometryParticles.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
@@ -192,6 +194,8 @@ void UChaosMoverSimulation::OnDeinit()
 
 void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_ProcessInputs);
+
 	Chaos::EnsureIsInPhysicsThreadContext();
 
 	// Ensure that we're using the correct inputs. On the server or during resim the inputs will
@@ -225,9 +229,14 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeSte
 
 void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_SimulationTick);
+
 	Chaos::EnsureIsInPhysicsThreadContext();
 
-	if (bInitialized)
+	const bool bIsBubbleResim = Chaos::ResimConsoleVars::bIsBubbleResimEnabled && TimeStep.bIsResimulating;
+	const bool bShouldTick = bInitialized && (!bIsBubbleResim || ShouldResim());
+
+	if (bShouldTick)
 	{
 		RollbackBlackboard->BeginSimulationFrame(TimeStep);
 
@@ -239,8 +248,16 @@ void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const
 	}
 }
 
+bool UChaosMoverSimulation::ShouldResim() const
+{
+	const Chaos::FPBDRigidParticleHandle* ControlledParticle = GetControlledParticle();
+	return ControlledParticle ? (ControlledParticle->ResimType() != Chaos::EResimType::FrozenDuringResim) : true;
+}
+
 void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_ModifyContacts);
+
 	Chaos::EnsureIsInPhysicsThreadContext();
 
 	if (!bInitialized)
@@ -312,6 +329,8 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 
 void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_PreSimulationTickCharacter);
+
 	// Add inputs if we don't have them and make sure we have a valid input
 	FCharacterDefaultInputs& CharacterDefaultInputs = InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
 	if (CharacterDefaultInputs.GetMoveInputType() == EMoveInputType::Invalid)
@@ -387,6 +406,8 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 
 void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnSimulationRollback);
+
 	// Rollback blackboard on the first frame of resimulation
 	Blackboard->Invalidate(EInvalidationReason::Rollback);
 	RollbackBlackboard->BeginRollback(NewTimeStep);
@@ -407,6 +428,8 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 
 void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnPreSimulationTick);
+
 	InternalServerFrame = TimeStep.ServerFrame;
 
 	// Update the sync state from the current physics state
@@ -429,6 +452,8 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 
 void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnSimulationTick);
+
 	check(Blackboard.Get());
 
 	FMoverTickStartData TickStartData(InputData.InputCmd, CurrentSyncState, InputData.AuxInputState);
@@ -443,6 +468,8 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, con
 
 void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_PostSimulationTickCharacter);
+
 	FChaosMoverCharacterSimState& CharacterSimState = InternalSimData.FindOrAddMutableDataByType<FChaosMoverCharacterSimState>();
 	FMoverDefaultSyncState* PostSimDefaultSyncState = OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
@@ -502,6 +529,8 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 
 void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_PostSimulationTickCharacterConstraint);
+
 	if (!CharacterConstraintHandle)
 	{
 		return;
@@ -589,6 +618,8 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 
 void UChaosMoverSimulation::PostSimulationTickMovementActuation(const IChaosMovementActuationInterface& MovementActuationMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_PostSimulationTickMovementActuation);
+
 	if (!ActuationConstraintHandle)
 	{
 		return;
@@ -775,6 +806,8 @@ void UChaosMoverSimulation::Teleport(const FTransform& TargetTransform, const FM
 
 void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnPostSimulationTick);
+
 	// TODO - make this more extensible
 	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
 	{
@@ -814,6 +847,8 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 
 void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_TraceMoverData);
+
 	// Send the latest physics thread data to CVD
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	if (FChaosVisualDebuggerTrace::IsTracing())

@@ -51,5 +51,13 @@ namespace UE::ChaosMover
 		virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override;
 
 		void GetCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const;
+
+		// With bubble resim enabled, determines which backends should resimulate and returns a pointer to ResimulatedBackendIndices
+		// Only call this function during resim frames
+		const TArray<int32, TInlineAllocator<64>>* DetermineResimulatedBackendIndices(const TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& InBackends);
+
+		// Array of resimulated backend indices. This array is used only in the resim case.
+		// During a resim frame, it is reset and filled in ProcessInputs_Internal and reused in subsequent callbacks on that same frame, such as OnPreSimulate_Internal
+		TArray<int32, TInlineAllocator<64>> ResimulatedBackendIndices;
 	};
 }

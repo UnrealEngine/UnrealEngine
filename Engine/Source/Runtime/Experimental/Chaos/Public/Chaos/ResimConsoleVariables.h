@@ -8,5 +8,6 @@ namespace Chaos
 	namespace ResimConsoleVars
 	{
 		extern CHAOS_API bool bIsBubbleResimEnabled;
+		extern CHAOS_API bool bCanFrozenParticlesModifyContacts;
 	}
 }

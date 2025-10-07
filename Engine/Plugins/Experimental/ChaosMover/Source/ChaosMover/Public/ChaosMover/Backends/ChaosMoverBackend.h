@@ -39,6 +39,7 @@ public:
 
 	// IMoverBackendLiaisonInterface
 	CHAOSMOVER_API virtual bool IsAsync() const override;
+	CHAOSMOVER_API virtual bool ShouldResim() const override;
 	CHAOSMOVER_API virtual float GetEventSchedulingMinDelaySeconds() const override;
 	CHAOSMOVER_API virtual double GetCurrentSimTimeMs();
 	CHAOSMOVER_API virtual int32 GetCurrentSimFrame();

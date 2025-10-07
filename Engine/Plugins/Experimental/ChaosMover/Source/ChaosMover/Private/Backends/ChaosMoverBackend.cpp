@@ -275,6 +275,8 @@ Chaos::FPhysicsObject* UChaosMoverBackendComponent::GetPhysicsObject() const
 
 Chaos::FPBDRigidParticle* UChaosMoverBackendComponent::GetControlledParticle() const
 {
+	Chaos::EnsureIsInGameThreadContext();
+
 	if (Chaos::FPhysicsObject* PhysicsObject = GetPhysicsObject())
 	{
 		return FPhysicsObjectExternalInterface::LockRead(PhysicsObject)->GetRigidParticle(PhysicsObject);
@@ -450,6 +452,11 @@ bool UChaosMoverBackendComponent::IsAsync() const
 	return true;
 }
 
+bool UChaosMoverBackendComponent::ShouldResim() const
+{
+	return Simulation ? Simulation->ShouldResim() : IMoverBackendLiaisonInterface::ShouldResim();
+}
+
 UChaosMoverSimulation* UChaosMoverBackendComponent::GetSimulation()
 {
 	return Simulation;
@@ -484,21 +491,32 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	if (bIsGeneratingInputsLocally)
 	{
 		GenerateInput(TimeStep, InputData);
-		// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection
-		// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
-		// and will also be networked via NetInputCmd
-		InjectInstantMovementEffectsIntoInput(TimeStep, InputData);
 	}
-	else
+
+	UMoverComponent& MoverComp = GetMoverComponent();
+	// Add all queued instant effects to the input so it can be networked
+	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
+	if (!ScheduledInstantMovementEffects.IsEmpty())
 	{
-		// Transfer queued instant movement effects to the simulation
-		// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
-		InjectInstantMovementEffectsIntoSim(TimeStep);
+		if (bIsGeneratingInputsLocally)
+		{
+			// Input generating simulations inject instant movement effects from the Game Thread into the simulation input collection
+			// It will be used directly by the state machine (same as when it is received from the network or overwritten during resim),
+			// and will also be networked via NetInputCmd
+			InjectInstantMovementEffectsIntoInput(TimeStep, InputData);
+		}
+		else
+		{
+			// Transfer queued instant movement effects to the simulation
+			// Instant effects should still be consumed by a non input generating actor on a server if it is not controlled remotely (this is an approximation of "no other instance is input producing")
+			InjectInstantMovementEffectsIntoSim(TimeStep);
+		}
+		// We clear queued instant movement effects systematically to avoid accumulation, even if they ended up being discarded
+		MoverComp.ClearQueuedInstantMovementEffects();
 	}
 
 	// Add default simulation input data
 	FChaosMoverSimulationDefaultInputs& SimInputs = Simulation->GetLocalSimInput_Mutable().FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
-	UMoverComponent& MoverComp = GetMoverComponent();
 
 	SimInputs.Gravity = MoverComp.GetGravityAcceleration();
 	SimInputs.UpDir = MoverComp.GetUpDirection();
@@ -548,30 +566,27 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(const FM
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 	// Add all queued instant effects to the input so it can be networked
-	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffect = MoverComp.GetQueuedInstantMovementEffects();
+	const TArray<FScheduledInstantMovementEffect>& ScheduledInstantMovementEffects = MoverComp.GetQueuedInstantMovementEffects();
 	FChaosNetInstantMovementEffectsQueue& InstantMovementEffectsQueue = InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
 	InstantMovementEffectsQueue.Effects.Empty();
-	if (!ScheduledInstantMovementEffect.IsEmpty())
+	for (const FScheduledInstantMovementEffect& ScheduledEffect : MoverComp.GetQueuedInstantMovementEffects())
 	{
-		for (const FScheduledInstantMovementEffect& ScheduledEffect : MoverComp.GetQueuedInstantMovementEffects())
+		uint8 UniqueID = NextInstantMovementEffectUniqueID++;
+		if (UniqueID == 0xFF)
 		{
-			uint8 UniqueID = NextInstantMovementEffectUniqueID++;
-			if (UniqueID == 0xFF)
-			{
-				UniqueID = 0;
-				NextInstantMovementEffectUniqueID = 1;
-			}
+			UniqueID = 0;
+			NextInstantMovementEffectUniqueID = 1;
+		}
 
-			InstantMovementEffectsQueue.Add(ScheduledEffect, TimeStep.ServerFrame, UniqueID);
+		InstantMovementEffectsQueue.Add(ScheduledEffect, TimeStep.ServerFrame, UniqueID);
 
 #if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
-			ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
-			UE_LOG(LogChaosMover, Verbose, TEXT("(%s) UChaosMoverBackendComponent::InjectInstantMovementEffects: Transferring Instant Effect Scheduled for frame %d at frame %d (Assigning Net ID %d) from the mover component to the async simulation: %s."),
-				*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, UniqueID, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
+		ENetMode NetMode = GetWorld() ? GetWorld()->GetNetMode() : NM_MAX;
+		UE_LOG(LogChaosMover, Verbose, TEXT("(%s) UChaosMoverBackendComponent::InjectInstantMovementEffects: Transferring Instant Effect Scheduled for frame %d at frame %d (Assigning Net ID %d) from the mover component to the async simulation: %s."),
+			*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, UniqueID, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 #endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
-		}
-		MoverComp.ClearQueuedInstantMovementEffects();
 	}
+	// The effects queue is cleared in ProduceInputData
 }
 
 void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(const FMoverTimeStep& TimeStep)
@@ -588,8 +603,8 @@ void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoSim(const FMov
 			UE_LOG(LogChaosMover, Verbose, TEXT("(%s) ProduceInputData: Async simulation received an Instant Movement Effect from the Mover Component, scheduled for frame %d at frame %d: %s"),
 				*ToString(NetMode), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 		}
-		MoverComp.ClearQueuedInstantMovementEffects();
 	}
+	// The effects queue is cleared in ProduceInputData
 }
 
 void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)

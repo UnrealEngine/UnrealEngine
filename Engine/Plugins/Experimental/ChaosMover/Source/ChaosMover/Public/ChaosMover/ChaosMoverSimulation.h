@@ -80,6 +80,8 @@ public:
 
 	ENetRole GetLocalRole() const { return OwnerLocalRole; }
 
+	CHAOSMOVER_API bool ShouldResim() const;
+
 	struct FInitParams
 	{
 		TMap<FName, TWeakObjectPtr<UBaseMovementMode>> ModesToRegister;
