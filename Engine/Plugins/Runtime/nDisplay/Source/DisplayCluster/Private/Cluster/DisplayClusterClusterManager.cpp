@@ -218,6 +218,15 @@ void FDisplayClusterClusterManager::StartFrame(uint64 FrameNum)
 	// synchronization. As a result, we're 100% sure the clients will always get
 	// actual time data.
 	TimeDataCacheReadySignal->Reset();
+
+	// The following code is a fix/workaround for exactly the same problem described
+	// above. With new failover code, there is one more data item (TimeData cache)
+	// that must be safely reset before any other nodes call GetTimeData().
+	// 
+	// Consider this fix temporary. In the future, a more robust solution should be
+	// implemented. The game thread simulation pipeline should use a single barrier
+	// that synchronizes frame start and time data in one call.
+	GetDataCache()->TempWorkaround_ResetTimeDataCache();
 }
 
 void FDisplayClusterClusterManager::EndFrame(uint64 FrameNum)
