@@ -255,7 +255,7 @@ struct FDefaultNameStore
 	// Decides if entry header + Name data fits in OutSize. Called inside allocator and shard lock.
 	// Implementatations should not consider alignment of FNameEntry, that's the responsibility of the caller
 	//
-	// @return Total entry aligned size if Name fits, 0 otherwise
+	// @return Entry size desired by this name store if Name fits, 0 otherwise. Allocator will align up if necessary.
 	static uint32 TryPlace(uint8* OutEntry, uint32 OutSize, FNameStringView Name)
 	{
 		uint32 Bytes = GetDefaultSize(Name.Len, Name.bIsWide);
@@ -582,7 +582,7 @@ public:
 		}
 	}
  
-	// @param Bytes is aligned and fits within current block
+	// @param Bytes fits within current block
 	inline FNameEntryHandle Allocate(uint32 Bytes)
 	{
 		checkSlow(CurrentByteCursor % Stride == 0);
