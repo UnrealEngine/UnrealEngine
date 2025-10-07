@@ -772,6 +772,8 @@ void SSceneOutliner::Populate()
 	}
 	PendingFoldersSelect.Empty();
 
+	bool bFullRefreshDone = false;
+
 	// Check if we need to sort because we are finished with the populating operations
 	bool bFinalSort = false;
 	if (PendingOperations.Num() == 0)
@@ -789,6 +791,8 @@ void SSceneOutliner::Populate()
 					ScrollItemIntoView(ItemToScroll);
 				}
 			}
+
+			bFullRefreshDone = true;
 		}
 
 		bProcessingFullRefresh = false;
@@ -806,6 +810,11 @@ void SSceneOutliner::Populate()
 	if ((bMadeAnySignificantChanges && !bDisableIntermediateSorting) || bFinalSort)
 	{
 		RequestSort();
+	}
+
+	if (bFullRefreshDone)
+	{
+		OnFullRefreshDone.Broadcast();
 	}
 }
 

@@ -431,6 +431,9 @@ public:
 		*/
 	SceneOutliner::FOnItemSelectionChanged& GetOnItemSelectionChanged() { return OnItemSelectionChanged; }
 
+	/** Event that's broadcast after the scene outliner has been re-populated. */
+	UE_API FSimpleMulticastDelegate& GetOnFullRefreshDone() { return OnFullRefreshDone; }
+
 	/** Set the item selection of the outliner based on a selector function. Any items which return true will be added */
 	UE_API virtual void SetSelection(const TFunctionRef<bool(ISceneOutlinerTreeItem&)> Selector) override;
 
@@ -1007,6 +1010,8 @@ private:
 	SceneOutliner::FTreeItemPtrEvent OnDoubleClickOnTreeEvent;
 
 	SceneOutliner::FOnItemSelectionChanged OnItemSelectionChanged;
+
+	FSimpleMulticastDelegate OnFullRefreshDone;
 	
 	/** The primary column for this outliner, used to determine initial sorting and where the hierarchy arrows appear */
 	FName PrimaryColumnName;
