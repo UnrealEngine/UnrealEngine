@@ -42,7 +42,7 @@
 // Allows overriding the alignment of FNameEntry. This decreases the granularity of memory allocation for FNames and 
 // therefore allows more data to be stored as FNames with the potential of increased waste.
 // See the details of FNameEntryId encoding.
-// Setting this to a value less than the natural alignment of FNameEntry will cause a compiler error.
+// Setting this to a nonzero value less than the natural alignment of FNameEntry will cause a compiler error.
 #ifndef UE_FNAME_ENTRY_ALIGNMENT
 	#if WITH_EDITOR
 		#define UE_FNAME_ENTRY_ALIGNMENT 8
