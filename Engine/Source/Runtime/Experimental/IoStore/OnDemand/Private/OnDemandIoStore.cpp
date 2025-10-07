@@ -53,7 +53,7 @@
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////
-bool GHttpIoDispatcherEnabled = true;
+bool GHttpIoDispatcherEnabled = false;
 static FAutoConsoleVariableRef CVar_HttpIoDispatcherEnabled(
 	TEXT("iax.HttpIoDispatcherEnabled"),
 	GHttpIoDispatcherEnabled,
