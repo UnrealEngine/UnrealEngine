@@ -336,13 +336,23 @@ void FDisplayClusterCommDataCache::OnPostFailureBarrierSync(FDisplayClusterBarri
 	BuildClusterSyncState(SyncData.RequestData, SyncData.ResponseData);
 }
 
+void FDisplayClusterCommDataCache::TempWorkaround_ResetTimeDataCache()
+{
+	// Manually reset TimeData slot only
+	FScopeLock Lock(&LocalDataCache.GameThreadDataCacheCS);
+	if (FDisplayClusterCommDataCache::FCyclicDataCacheBase* const TimeDataCache = LocalDataCache.GetGTSlotData(UE::nDisplay::Failover::Private::Name_SlotTime))
+	{
+		TimeDataCache->Reset();
+	}
+}
+
 void FDisplayClusterCommDataCache::GenerateNodeSyncState(TArray<uint8>& OutNodeSyncState)
 {
 	OutNodeSyncState.Empty(4096);
 
 	FScopeLock Lock(&LocalDataCache.GameThreadDataCacheCS);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Local sync state:\n%s"), *LocalDataCache.ToLogString())
+	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Local sync state:\n%s"), *LocalDataCache.ToLogString());
 
 	// Serialize local state
 	FMemoryWriter MemoryWriter(OutNodeSyncState);
@@ -355,7 +365,7 @@ void FDisplayClusterCommDataCache::UpdateClusterSyncState(const TArray<uint8>& I
 	FMemoryReader MemoryReader(InClusterSyncState);
 	ClusterDataCache.Serialize(MemoryReader);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Got cluster sync state:\n%s"), *ClusterDataCache.ToLogString())
+	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Got cluster sync state:\n%s"), *ClusterDataCache.ToLogString());
 }
 
 void FDisplayClusterCommDataCache::BuildClusterSyncState(const TMap<FString, TArray<uint8>>& RequestData, TMap<FString, TArray<uint8>>& ResponseData)

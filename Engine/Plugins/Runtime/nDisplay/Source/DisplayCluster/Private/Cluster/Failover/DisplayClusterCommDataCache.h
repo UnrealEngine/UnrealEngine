@@ -87,6 +87,15 @@ public:
 	/** Incrmements barrier sync counter */
 	TFunction<void(const FName& BarrierName, const FName& SyncCallerName)> OpAdvanceBarrierCounter;
 
+public:
+
+	/**
+	 * [Temporary Workaround]
+	 * 
+	 * Reset time data cache manually
+	 */
+	void TempWorkaround_ResetTimeDataCache();
+
 protected:
 
 	/** Generates and exports the state of synchronization of this node */
