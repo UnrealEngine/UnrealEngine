@@ -311,7 +311,7 @@ private:
 
 	// Transient data to cache filter actors
 	mutable TSet<TObjectKey<AActor>> CachedFilterActors;
-	mutable FCriticalSection CachedFilterActorsLock;
+	mutable PCG::FLock CachedFilterActorsLock;
 	mutable bool CachedFilterActorsDirty = false;
 };
 

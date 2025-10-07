@@ -447,7 +447,7 @@ private:
 
 protected:
 
-	mutable FCriticalSection CachedDataLock;
+	mutable PCG::FRecursiveLock CachedDataLock;
 	mutable PCGPointOctree::FPointOctree PCGPointOctree;
 	mutable FBox Bounds;
 

@@ -85,7 +85,7 @@ private:
 
 	FTSTicker::FDelegateHandle	TickDelegateHandle;
 
-	FCriticalSection ExecuteNextTickLock;
+	PCG::FLock ExecuteNextTickLock;
 	TArray<TFunction<void()>> ExecuteNextTicks;
 
 #if WITH_EDITOR

@@ -1413,7 +1413,7 @@ void UPCGGraph::PostNodeUndo(UPCGNode* InPCGNode)
 
 void UPCGGraph::GetGridSizes(PCGHiGenGrid::FSizeArray& OutGridSizes, bool& bOutHasUnbounded) const
 {
-	FScopeLock Lock(&CachedGridInfoLock);
+	PCG::TScopeLock Lock(CachedGridInfoLock);
 
 	if (!CachedGridInfo)
 	{
@@ -1483,7 +1483,7 @@ void UPCGGraph::GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::F
 		return;
 	}
 
-	FScopeLock Lock(&CachedGridInfoLock);
+	PCG::TScopeLock Lock(CachedGridInfoLock);
 	
 	if (const PCGHiGenGrid::FSizeArray* FoundGridSizeInfo = ChildGridSizeToParentGridSizes.Find(InChildGridSize))
 	{
@@ -1765,7 +1765,7 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		}
 
 		{
-			FScopeLock Lock(&CachedGridInfoLock);
+			PCG::TScopeLock Lock(CachedGridInfoLock);
 			CachedGridInfo.Reset();
 			ChildGridSizeToParentGridSizes.Reset();
 		}

@@ -13,7 +13,6 @@
 #include "Graph/PCGGraphTask.h"
 #include "Graph/PCGStackContext.h"
 
-#include "Misc/SpinLock.h"
 #include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/GCObject.h"
@@ -294,20 +293,19 @@ private:
 	 * Define a Lock level for future reference. Rule is when we have a lock, we can't lock a lower or equal level lock to prevent deadlocks.
 	 * Example: When locking LiveTasksLock we can't lock ScheduleLock or CollectGCReferenceTasksLock 
 	 */
-	using FPCGLock = UE::FSpinLock;
 
 	/** Lock level - 1 (top most lock) */
-	FPCGLock ScheduleLock;
+	PCG::FLock ScheduleLock;
 	TArray<FPCGGraphScheduleTask> ScheduledTasks;
 	std::atomic<bool> SchedulingDisabled = false;
 
 	/** Lock level 2 */
-	mutable FPCGLock TasksLock;
+	mutable PCG::FLock TasksLock;
 	TMap<FPCGTaskId, FPCGGraphTask> Tasks;
 	TMap<FPCGTaskId, TSet<FPCGTaskId>> TaskSuccessors;
 
 	/** Lock level 3 */
-	FPCGLock LiveTasksLock;
+	PCG::FLock LiveTasksLock;
 	TArray<FPCGGraphTask> ReadyTasks;
 	TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTasks;
 	TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTasksGameThreadOnly;
@@ -315,7 +313,7 @@ private:
 	bool bNeedToCheckPausedTasks = false;
 
 	/** Lock level leaf */
-	FPCGLock CollectGCReferenceTasksLock;
+	PCG::FLock CollectGCReferenceTasksLock;
 	TSet<TSharedPtr<FPCGGraphActiveTask>> CollectGCReferenceTasks;
 			
 	/** Map of node instances to their output, could be cleared once execution is done */
@@ -332,20 +330,20 @@ private:
 	};
 
 	/** Lock level 4 */
-	UE::FSpinLock PausedTaskSuccessorsLock;
+	PCG::FLock PausedTaskSuccessorsLock;
 	TMap<FPCGTaskId, TArray<TSharedPtr<FPCGGraphActiveTask>>> PausedTaskSuccessors;
 	
 	/** Lock level leaf */
-	FPCGLock CachingResultsLock;
+	PCG::FLock CachingResultsLock;
 	// Used to keep GC references to in flight caching results (not yet stored to output and might not be in cache anymore)
 	TMap<FPCGTaskId, TUniquePtr<FCachedResult>> CachingResultsForGC;
 
 	/** Lock level leaf */
-	FPCGLock ReleasedContextLock;
+	PCG::FLock ReleasedContextLock;
 	TSet<FPCGContext*> ReleasedContextsForGC;
 
 	/** Lock level leaf */
-	FPCGLock TaskOutputsLock;
+	PCG::FLock TaskOutputsLock;
 	TMap<FPCGTaskId, FOutputDataInfo> TaskOutputs;
 	
 	/** Monotonically increasing id. Should be reset once all tasks are executed, should be protected by the ScheduleLock */

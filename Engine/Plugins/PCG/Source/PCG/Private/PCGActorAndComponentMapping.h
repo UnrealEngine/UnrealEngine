@@ -258,7 +258,7 @@ private:
 
 #if WITH_EDITOR
 	/** Components to be registered/unregistered on the next frame. see RegisterOrUpdatePCGComponent/UnregisterPCGComponent for a better understanding on why it is needed. */
-	mutable FCriticalSection DelayedComponentsRegistrationLock;
+	mutable PCG::FLock DelayedComponentsRegistrationLock;
 	TSet<UPCGComponent*> DelayedComponentsToUnregister;
 	TSet<UPCGComponent*> DelayedComponentsToRegister;
 	

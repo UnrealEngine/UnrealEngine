@@ -4,6 +4,8 @@
 
 #include "PCGPointPropertiesTraits.h"
 
+#include "Async/Mutex.h"
+#include "Async/RecursiveMutex.h"
 #include "HAL/IConsoleManager.h"
 
 #include "PCGCommon.generated.h"
@@ -22,6 +24,55 @@ class UPCGGraph;
 struct FPCGContext;
 struct FPCGStack;
 struct FPCGStackContext;
+
+namespace PCG
+{
+	using FLock = UE::FMutex;
+	using FRecursiveLock = UE::FRecursiveMutex;
+
+	// Similar to existing UE::TScopeLock but allows optional TryLock in which case caller is responsible to 
+	// check if Lock succeeded or not with IsLocked(). This allows execution code to be skipped if non main thread
+	// tasks fail to get the lock instead of waiting.
+	template<typename MutexType>
+	class TScopeLock
+	{
+	public:
+		UE_NONCOPYABLE(TScopeLock);
+
+		UE_NODISCARD_CTOR TScopeLock(MutexType& InMutex, bool bTryLock = false)
+			: Mutex(&InMutex), bLocked(false)
+		{
+			check(Mutex);
+			if (bTryLock)
+			{
+				bLocked = Mutex->TryLock();
+			}
+			else
+			{
+				Mutex->Lock();
+				bLocked = true;
+			}
+		}
+
+		~TScopeLock()
+		{
+			if (bLocked && Mutex)
+			{
+				Mutex->Unlock();
+				Mutex = nullptr;
+			}
+		}
+
+		bool IsLocked() const
+		{
+			return bLocked;
+		}
+
+	private:
+		MutexType* Mutex;
+		bool bLocked;
+	};
+}
 
 namespace PCGLog
 {

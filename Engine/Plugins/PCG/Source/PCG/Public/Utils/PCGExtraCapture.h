@@ -104,7 +104,7 @@ namespace PCGUtils
 
 	private:
 		TCapturedMessageMap CapturedMessages;
-		mutable FCriticalSection Lock;
+		mutable PCG::FLock Lock;
 	};
 #else
 	struct FScopedCallOutputDevice

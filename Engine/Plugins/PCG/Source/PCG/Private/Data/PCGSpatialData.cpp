@@ -158,29 +158,30 @@ void UPCGSpatialDataWithPointCache::GetResourceSizeEx(FResourceSizeEx& Cumulativ
 	PointArrayDataCache.GetResourceSizeEx(CumulativeResourceSize);
 }
 
-const UPCGBasePointData* FPCGPointDataCache::ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, FCriticalSection& InCacheLock, TFunctionRef<const UPCGBasePointData*(FPCGContext*, const FBox&)> CreatePointDataFunc)
+const UPCGBasePointData* FPCGPointDataCache::ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, PCG::FLock& InCacheLock, TFunctionRef<const UPCGBasePointData*(FPCGContext*, const FBox&)> CreatePointDataFunc)
 {
 	if (InBounds.IsValid && bSupportsBoundedPointData)
 	{
 		const UPCGBasePointData* BoundedPointData = nullptr;
-		InCacheLock.Lock();
-		check(CachedBoundedPointDataBoxes.Num() == CachedBoundedPointData.Num());
-		for (int CachedDataIndex = 0; CachedDataIndex < CachedBoundedPointDataBoxes.Num(); ++CachedDataIndex)
 		{
-			if (InBounds.Equals(CachedBoundedPointDataBoxes[CachedDataIndex]))
+			PCG::TScopeLock ScopeLock(InCacheLock);
+			check(CachedBoundedPointDataBoxes.Num() == CachedBoundedPointData.Num());
+			for (int CachedDataIndex = 0; CachedDataIndex < CachedBoundedPointDataBoxes.Num(); ++CachedDataIndex)
 			{
-				BoundedPointData = CachedBoundedPointData[CachedDataIndex];
-				break;
+				if (InBounds.Equals(CachedBoundedPointDataBoxes[CachedDataIndex]))
+				{
+					BoundedPointData = CachedBoundedPointData[CachedDataIndex];
+					break;
+				}
+			}
+
+			if (!BoundedPointData)
+			{
+				BoundedPointData = CreatePointDataFunc(Context, InBounds);
+				CachedBoundedPointDataBoxes.Add(InBounds);
+				CachedBoundedPointData.Add(BoundedPointData);
 			}
 		}
-
-		if (!BoundedPointData)
-		{
-			BoundedPointData = CreatePointDataFunc(Context, InBounds);
-			CachedBoundedPointDataBoxes.Add(InBounds);
-			CachedBoundedPointData.Add(BoundedPointData);
-		}
-		InCacheLock.Unlock();
 
 		return BoundedPointData;
 	}
@@ -188,14 +189,11 @@ const UPCGBasePointData* FPCGPointDataCache::ToBasePointDataInternal(FPCGContext
 	{
 		if (!CachedPointData)
 		{
-			InCacheLock.Lock();
-
+			PCG::TScopeLock ScopeLock(InCacheLock);
 			if (!CachedPointData)
 			{
 				CachedPointData = CreatePointDataFunc(Context, InBounds);
 			}
-
-			InCacheLock.Unlock();
 		}
 
 		return CachedPointData;

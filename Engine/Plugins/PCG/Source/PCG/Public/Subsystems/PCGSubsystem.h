@@ -410,7 +410,7 @@ private:
 	/** Functions will be executed at the beginning of the tick and then removed from this array. */
 	TArray<FTickAction> BeginTickActions;
 
-	FCriticalSection PCGWorldActorLock;
+	PCG::FLock PCGWorldActorLock;
 
 #if WITH_EDITOR
 	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;

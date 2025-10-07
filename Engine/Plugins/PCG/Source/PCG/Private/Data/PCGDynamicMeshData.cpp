@@ -67,12 +67,11 @@ FBox UPCGDynamicMeshData::GetBounds() const
 {
 	if (bDynamicMeshBoundsAreDirty)
 	{
-		DynamicMeshBoundsLock.Lock();
+		PCG::TScopeLock Lock(DynamicMeshBoundsLock);
 		if (bDynamicMeshBoundsAreDirty)
 		{
 			ResetBounds();
 		}
-		DynamicMeshBoundsLock.Unlock();
 	}
 
 	return CachedBounds;
@@ -145,7 +144,7 @@ const UE::Geometry::FDynamicMeshOctree3& UPCGDynamicMeshData::GetDynamicMeshOctr
 {
 	if (DynamicMesh && bDynamicMeshOctreeIsDirty)
 	{
-		FScopeLock Lock(&DynamicMeshOctreeLock);
+		PCG::TScopeLock Lock(DynamicMeshOctreeLock);
 
 		if (bDynamicMeshOctreeIsDirty)
 		{

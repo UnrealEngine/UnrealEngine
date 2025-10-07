@@ -328,7 +328,7 @@ bool FPCGLandscapeCacheEntry::TouchAndLoad(int32 InTouch) const
 
 	if (!bDataLoaded)
 	{
-		FScopeLock ScopeDataLock(&DataLock);
+		PCG::TScopeLock ScopeDataLock(DataLock);
 		if (!bDataLoaded)
 		{
 			return SerializeFromBulkData();

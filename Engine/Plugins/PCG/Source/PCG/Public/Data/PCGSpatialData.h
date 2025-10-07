@@ -302,7 +302,7 @@ struct FPCGPointDataCache
 {
 	GENERATED_BODY()
 
-	const UPCGBasePointData* ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, FCriticalSection& CacheLock, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const FBox&)> CreatePointDataFunc);
+	const UPCGBasePointData* ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, PCG::FLock& CacheLock, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const FBox&)> CreatePointDataFunc);
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
 	UPROPERTY(Transient)
@@ -343,7 +343,7 @@ private:
 	UPROPERTY(Transient)
 	mutable FPCGPointDataCache PointArrayDataCache;
 
-	mutable FCriticalSection CacheLock;
+	mutable PCG::FLock CacheLock;
 };
 
 #undef UE_API

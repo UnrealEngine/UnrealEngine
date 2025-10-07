@@ -182,7 +182,7 @@ void FPCGActorAndComponentMapping::Tick()
 	TSet<UPCGComponent*> ComponentsToUnregister;
 	TSet<UPCGComponent*> ComponentsToRegister;
 	{
-		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 		ComponentsToUnregister = MoveTemp(DelayedComponentsToUnregister);
 		ComponentsToRegister = MoveTemp(DelayedComponentsToRegister);
 	}
@@ -334,7 +334,7 @@ bool FPCGActorAndComponentMapping::RegisterOrUpdatePCGComponent(UPCGComponent* I
 
 #if WITH_EDITOR
 	{
-		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 
 		DelayedComponentsToUnregister.Remove(InComponent);
 		DelayedComponentsToRegister.Remove(InComponent);
@@ -466,7 +466,7 @@ bool FPCGActorAndComponentMapping::RemapPCGComponent(const UPCGComponent* OldCom
 #if WITH_EDITOR
 	// Remove it from the delayed
 	{
-		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 		DelayedComponentsToUnregister.Remove(OldComponent);
 		DelayedComponentsToRegister.Remove(NewComponent);
 	}
@@ -515,7 +515,7 @@ void FPCGActorAndComponentMapping::UnregisterPCGComponent(UPCGComponent* InCompo
 
 #if WITH_EDITOR
 	{
-		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+		PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 		DelayedComponentsToRegister.Remove(InComponent);
 		DelayedComponentsToUnregister.Remove(InComponent);
 	}
@@ -529,7 +529,7 @@ void FPCGActorAndComponentMapping::UnregisterPCGComponent(UPCGComponent* InCompo
 		// Ignore this if we force (aka when we actually unregister the delayed one)		
 		if (!bForce && InComponent->IsCreatedByConstructionScript())
 		{
-			FScopeLock Lock(&DelayedComponentsRegistrationLock);
+			PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 			DelayedComponentsToUnregister.Add(InComponent);
 			return;
 		}

@@ -804,7 +804,7 @@ void UPCGBasePointData::SetPoints(const UPCGBasePointData* From, UPCGBasePointDa
 
 void UPCGBasePointData::RecomputeBounds() const
 {
-	FScopeLock Lock(&CachedDataLock);
+	PCG::TScopeLock Lock(CachedDataLock);
 	if (!bBoundsAreDirty)
 	{
 		return;
@@ -835,7 +835,7 @@ const PCGPointOctree::FPointOctree& UPCGBasePointData::GetPointOctree() const
 
 void UPCGBasePointData::RebuildOctree() const
 {
-	FScopeLock Lock(&CachedDataLock);
+	PCG::TScopeLock Lock(CachedDataLock);
 	if (!bOctreeIsDirty)
 	{
 		return;

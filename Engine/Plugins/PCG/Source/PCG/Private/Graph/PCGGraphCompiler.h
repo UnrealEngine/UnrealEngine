@@ -43,7 +43,7 @@ private:
 	TMap<UPCGGraph*, TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>> TopGraphToComputeGraphMap;
 
 #if WITH_EDITOR
-	FCriticalSection GraphDependenciesLock;
+	PCG::FLock GraphDependenciesLock;
 	TMultiMap<UPCGGraph*, UPCGGraph*> GraphDependencies;
 #endif // WITH_EDITOR
 };

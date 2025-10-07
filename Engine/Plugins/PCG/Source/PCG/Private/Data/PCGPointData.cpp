@@ -363,7 +363,7 @@ FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 void UPCGPointData::RebuildOctreeOld() const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FScopeLock Lock(&CachedDataLock);
+	PCG::TScopeLock Lock(CachedDataLock);
 
 	if (!bOctreeOldIsDirty)
 	{

@@ -148,7 +148,7 @@ const TSet<TObjectKey<AActor>>& FPCGWorldQueryActorFilterCache::GetCachedFilterA
 {
 	if (!FilterActors.IsEmpty() && CachedFilterActorsDirty)
 	{
-		FScopeLock Lock(&CachedFilterActorsLock);
+		PCG::TScopeLock Lock(CachedFilterActorsLock);
 		if (CachedFilterActorsDirty)
 		{
 			CachedFilterActors.Empty(FilterActors.Num());

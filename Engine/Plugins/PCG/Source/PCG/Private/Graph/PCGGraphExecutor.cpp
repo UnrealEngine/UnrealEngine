@@ -164,49 +164,6 @@ namespace PCGGraphExecutor
 			}
 		}
 	}
-		
-	// Similar to existing UE::TScopeLock but allows optional TryLock in which case caller is responsible to 
-	// check if Lock succeeded or not with IsLocked(). This allows execution code to be skipped if non main thread
-	// tasks fail to get the lock instead of spinning for nothing
-	template<typename MutexType>
-	class TScopeLock
-	{
-	public:
-		UE_NONCOPYABLE(TScopeLock);
-
-		UE_NODISCARD_CTOR TScopeLock(MutexType& InMutex, bool bTryLock=false)
-			: Mutex(&InMutex), bLocked(false)
-		{
-			check(Mutex);
-			if (bTryLock)
-			{
-				bLocked = Mutex->TryLock();
-			}
-			else
-			{
-				Mutex->Lock();
-				bLocked = true;
-			}
-		}
-
-		~TScopeLock()
-		{
-			if (bLocked && Mutex)
-			{
-				Mutex->Unlock();
-				Mutex = nullptr;
-			}
-		}
-			
-		bool IsLocked() const
-		{
-			return bLocked;
-		}
-
-	private:
-		MutexType* Mutex;
-		bool bLocked;
-	};
 }
 
 FPCGGraphExecutor::FPCGGraphExecutor()
@@ -328,7 +285,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 		// Setup fetch task on input node
 		CompiledTasks[0].Element = InParams.InputElement;
 
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 
 		FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks.Emplace_GetRef();
 		ScheduledTask.Tasks = MoveTemp(CompiledTasks);
@@ -409,7 +366,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 
 	// Visit scheduled tasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 		for (const FPCGGraphScheduleTask& ScheduledTask : ScheduledTasks)
 		{
 			if (CancelFilter(ScheduledTask.ExecutionSource))
@@ -421,7 +378,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 		
 	{
 		// Visit ready tasks
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		for (const FPCGGraphTask& Task : ReadyTasks)
 		{
 			if (CancelFilter(Task.ExecutionSource))
@@ -483,7 +440,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 
 		// Remove from scheduled tasks
 		{
-			PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+			PCG::TScopeLock ScopeLock(ScheduleLock);
 			for (int32 ScheduledTaskIndex = ScheduledTasks.Num() - 1; ScheduledTaskIndex >= 0; --ScheduledTaskIndex)
 			{
 				FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks[ScheduledTaskIndex];
@@ -550,7 +507,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 					}
 				};
 				
-				PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+				PCG::TScopeLock ScopeLock(LiveTasksLock);
 				CancelActiveTasks(ActiveTasks);
 				CancelActiveTasks(ActiveTasksGameThreadOnly);
 			}
@@ -573,7 +530,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 		{
 			TArray<FPCGGraphTask> CancelledReadyTasks;
 			{
-				PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+				PCG::TScopeLock ScopeLock(LiveTasksLock);
 				for (int32 ReadyTaskIndex = ReadyTasks.Num() - 1; ReadyTaskIndex >= 0; --ReadyTaskIndex)
 				{
 					FPCGGraphTask& Task = ReadyTasks[ReadyTaskIndex];
@@ -605,8 +562,8 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 		{
 			TArray<TSharedPtr<FPCGGraphActiveTask>> CancelledPausedTasks;
 			{
-				PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
-				PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
+				PCG::TScopeLock ScopeLock(LiveTasksLock);
+				PCG::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
 				for (int32 PausedTaskIndex = PausedTasks.Num() - 1; PausedTaskIndex >= 0; --PausedTaskIndex)
 				{
 					TSharedPtr<FPCGGraphActiveTask> Task = PausedTasks[PausedTaskIndex];
@@ -783,7 +740,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Elem
 	Task.Element = Element;
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 
 		// Assign task id
 		Task.NodeId = NextTaskId++;
@@ -808,7 +765,7 @@ void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputRes
 
 	if (InInputResults.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+		PCG::TScopeLock ScopeLock(TaskOutputsLock);
 		for (FPCGTaskId TaskId : InInputResults)
 		{
 			FOutputDataInfo& OutputDataInfo = TaskOutputs[TaskId];
@@ -825,7 +782,7 @@ void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputRes
 bool FPCGGraphExecutor::GetOutputData(FPCGTaskId TaskId, FPCGDataCollection& OutData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::GetOutputData);
-	PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+	PCG::TScopeLock ScopeLock(TaskOutputsLock);
 	if (FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(TaskId))
 	{
 		ensure(!OutputDataInfo->bCulled);
@@ -841,7 +798,7 @@ bool FPCGGraphExecutor::GetOutputData(FPCGTaskId TaskId, FPCGDataCollection& Out
 void FPCGGraphExecutor::ClearOutputData(FPCGTaskId TaskId)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ClearOutputData);
-	PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+	PCG::TScopeLock ScopeLock(TaskOutputsLock);
 	if (FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(TaskId); OutputDataInfo && ensure(OutputDataInfo->bNeedsManualClear))
 	{
 		TaskOutputs.Remove(TaskId);
@@ -871,7 +828,7 @@ void FPCGGraphExecutor::CheckState(bool bIsInGameThread)
 	}
 
 	// Since this is for an error case avoid locking if lock is already taken, we can comeback later but if we haven't checked in more than 3 seconds actually lock
-	PCGGraphExecutor::TScopeLock ScheduleScopeLock(ScheduleLock, /*bTryLock=*/ ElapsedTimeSinceLastCheck < 3.0);
+	PCG::TScopeLock ScheduleScopeLock(ScheduleLock, /*bTryLock=*/ ElapsedTimeSinceLastCheck < 3.0);
 	if (!ScheduleScopeLock.IsLocked())
 	{
 		return;
@@ -885,10 +842,10 @@ void FPCGGraphExecutor::CheckState(bool bIsInGameThread)
 		return;
 	}
 		
-	PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
-	PCGGraphExecutor::TScopeLock ChildScopeLock(LiveTasksLock);
-	PCGGraphExecutor::TScopeLock PausedLock(PausedTaskSuccessorsLock);
-	PCGGraphExecutor::TScopeLock CachingResultsScopeLock(CachingResultsLock);
+	PCG::TScopeLock ScopeLock(TasksLock);
+	PCG::TScopeLock ChildScopeLock(LiveTasksLock);
+	PCG::TScopeLock PausedLock(PausedTaskSuccessorsLock);
+	PCG::TScopeLock CachingResultsScopeLock(CachingResultsLock);
 
 	// This is a safeguard to check if we're in a stuck state
 	if (CachingResultsForGC.Num() == 0 && ReadyTasks.Num() == 0 && ActiveTasks.Num() == 0 && ActiveTasksGameThreadOnly.Num() == 0 && PausedTasks.Num() == 0 && Tasks.Num() > 0)
@@ -907,7 +864,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 
 	{
 		// Process any newly scheduled graphs to execute
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock, !bIsInGameThread);
+		PCG::TScopeLock ScopeLock(ScheduleLock, !bIsInGameThread);
 		if (ScopeLock.IsLocked())
 		{
 			if (ScheduledTasks.Num() > 0)
@@ -917,8 +874,8 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 				{
 					TArray<FPCGGraphTask, TInlineAllocator<16>> NewReadyTasks;
 					{
-						PCGGraphExecutor::TScopeLock ChildScopeLock(TasksLock);
-						PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+						PCG::TScopeLock ChildScopeLock(TasksLock);
+						PCG::TScopeLock OutputLock(TaskOutputsLock);
 
 						// Every X ScheduledTasks, we want to check the frame budget and early out if we consumed it.
 						const int32 MaxScheduledTasksPerBudgetCheck = 32;
@@ -1015,11 +972,11 @@ void FPCGGraphExecutor::ExecuteTasksEnded()
 	if (GetNonScheduledRemainingTaskCount() == 0)
 	{
 		// Make sure no scheduling can happen here (and check condition again)
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 		if (GetNonScheduledRemainingTaskCount() == 0)
 		{
 			{
-				PCGGraphExecutor::TScopeLock ScopeChildLock(TasksLock);
+				PCG::TScopeLock ScopeChildLock(TasksLock);
 				if (!ensure(TaskSuccessors.IsEmpty()))
 				{
 					TaskSuccessors.Reset();
@@ -1076,7 +1033,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 	// If input data collection was modified (for example replacing proxies with full data), add any new references.
 	if (ActiveTask.Context->bInputDataModified)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 
 		for (const FPCGTaggedData& Data : ActiveTask.Context->InputData.TaggedData)
 		{
@@ -1092,7 +1049,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 	if (!bIsDone || !ActiveTask.Context->DynamicDependencies.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::PostTaskExecute::NotDone);
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		
 		// Once we get the lock check for cancellation again in case task was cancelled while executing
 		if (!ActiveTaskPtr->bWasCancelled)
@@ -1122,8 +1079,8 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 				// This could be supported but for now we have no use for this added complexity.
 				if (bHasPausedDependencies)
 				{
-					PCGGraphExecutor::TScopeLock PauseLock(PausedTaskSuccessorsLock);
-					PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+					PCG::TScopeLock PauseLock(PausedTaskSuccessorsLock);
+					PCG::TScopeLock OutputLock(TaskOutputsLock);
 					for (TSet<FPCGTaskId>::TIterator It = ActiveTask.Context->DynamicDependencies.CreateIterator(); It; ++It)
 					{
 						FPCGTaskId DependencyId = *It;
@@ -1204,7 +1161,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 			// Debug display can span multiple frames so hold onto reference to task.
 			// TODO: Investigate scheduling an additional task to perform the debug display rather than manually holding onto references here.
 			{
-				PCGGraphExecutor::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
+				PCG::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
 				CollectGCReferenceTasks.Add(ActiveTaskPtr);
 			}
 
@@ -1253,7 +1210,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 
 	// Erase from ActiveTasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		TArray<TSharedPtr<FPCGGraphActiveTask>>& ActiveTaskArray = ActiveTask.bIsGameThreadOnly ? ActiveTasksGameThreadOnly : ActiveTasks;
 		const int32 TaskIndex = ActiveTask.TaskIndex >= 0 ? ActiveTask.TaskIndex : ActiveTaskArray.Find(ActiveTaskPtr);
 		if (ActiveTaskArray.IsValidIndex(TaskIndex))
@@ -1288,7 +1245,7 @@ void FPCGGraphExecutor::OnTaskInputsReady(FPCGGraphTask& Task, TArray<FCachedRes
 			PrepareForExecute(Task, CachedResult, /*bLiveTasksLockAlreadyLocked=*/false);
 		}
 
-		PCGGraphExecutor::TScopeLock ChildScopeLock(LiveTasksLock);
+		PCG::TScopeLock ChildScopeLock(LiveTasksLock);
 		if (CachedResult)
 		{
 			check(CachedResult->TaskId != InvalidPCGTaskId);
@@ -1389,7 +1346,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 
 	// This section requires the lock on the caching results to prevent interaction between different tasks and the GC.
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
+		PCG::TScopeLock ScopeLock(CachingResultsLock);
 		FCachedResult LocalCachedResult;
 		CacheStatus = Task.Element->RetrieveResultsFromCache(&GraphCache, Task.Node, Task.TaskInput, Task.ExecutionSource.Get(), LocalCachedResult.Output, &DependenciesCrc);
 
@@ -1478,7 +1435,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		Task.bIsBypassed = true;
 
 		// Directly transfer Cache result for debugged tasks to Context output
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
+		PCG::TScopeLock ScopeLock(CachingResultsLock);
 		Task.Context->OutputData = MoveTemp(OutCachedResult->Output);
 		OutCachedResult = nullptr;
 		CachingResultsForGC.Remove(Task.NodeId);
@@ -1507,7 +1464,7 @@ void FPCGGraphExecutor::DebugDisplayTask(TWeakPtr<FPCGGraphExecutor::FGameThread
 	}
 
 	// If we fall through to here, debug display completed. Cleanup.
-	PCGGraphExecutor::TScopeLock ScopeLock(Handler->GetExecutor()->CollectGCReferenceTasksLock);
+	PCG::TScopeLock ScopeLock(Handler->GetExecutor()->CollectGCReferenceTasksLock);
 	Handler->GetExecutor()->CollectGCReferenceTasks.Remove(ActiveTaskPtr);
 }
 #endif // WITH_EDITOR
@@ -1557,7 +1514,7 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ExecuteScheduling::ReadyTasks);
 		const bool bTryLock = (OutMainThreadTask == nullptr);
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock, bTryLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock, bTryLock);
 		if (ScopeLock.IsLocked())
 		{
 			if (bNeedToCheckPausedTasks || bForceCheckPausedTasks)
@@ -1662,7 +1619,7 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 
 	// Dispatch Tasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock, !bIsInGameThread);
+		PCG::TScopeLock ScopeLock(LiveTasksLock, !bIsInGameThread);
 		if (ScopeLock.IsLocked())
 		{
 			if (bIsInGameThread && OutMainThreadTask)
@@ -1961,8 +1918,8 @@ TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInter
 	TSet<FPCGTaskId> Successors;
 	TArray<FPCGGraphTask, TInlineAllocator<16>> NewReadyTasks;
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
-		PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+		PCG::TScopeLock ScopeLock(TasksLock);
+		PCG::TScopeLock OutputLock(TaskOutputsLock);
 
 		if (TaskSuccessors.RemoveAndCopyValue(FinishedTask, Successors))
 		{
@@ -2001,7 +1958,7 @@ TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInter
 	}
 
 	{
-		PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
+		PCG::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
 
 		TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTaskSuccessors;
 
@@ -2065,7 +2022,7 @@ TArray<FPCGTaskId> FPCGGraphExecutor::ProcessCachedResultsInternal(TArray<FCache
 
 	if (CachedResults.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
+		PCG::TScopeLock ScopeLock(CachingResultsLock);
 		for (const FCachedResult* CachedResult : CachedResults)
 		{
 			check(CachingResultsForGC.Contains(CachedResult->TaskId));
@@ -2087,7 +2044,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 
 	TSet<FPCGTaskId> LocalSuccessors;
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
+		PCG::TScopeLock ScopeLock(TasksLock);
 		if (TSet<FPCGTaskId>* Successors = TaskSuccessors.Find(CancelledTask))
 		{
 			LocalSuccessors = MoveTemp(*Successors);
@@ -2121,7 +2078,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 	}
 
 	{
-		PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
+		PCG::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
 
 		TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTaskSuccessors;
 
@@ -2142,7 +2099,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 
 	// Tasks cancelled might have an impact on scheduled-but-not-processed tasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 		for (FPCGGraphScheduleTask& ScheduledTask : ScheduledTasks)
 		{
 			if (!OutCancelledExecutionSources.Contains(ScheduledTask.ExecutionSource.Get()) &&
@@ -2158,7 +2115,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 
 void FPCGGraphExecutor::RemoveTaskFromInputSuccessors(FPCGTaskId CancelledTask, const TArray<FPCGGraphTaskInput>& CancelledTaskInputs)
 {
-	PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
+	PCG::TScopeLock ScopeLock(TasksLock);
 	RemoveTaskFromInputSuccessorsNoLock(CancelledTask, CancelledTaskInputs);
 }
 
@@ -2219,7 +2176,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& 
 	
 	if(Task.Inputs.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+		PCG::TScopeLock OutputLock(TaskOutputsLock);
 		for (const FPCGGraphTaskInput& Input : Task.Inputs)
 		{
 			const FOutputDataInfo& TaskOutput = TaskOutputs.FindChecked(Input.TaskId);
@@ -2395,7 +2352,7 @@ void FPCGGraphExecutor::StoreResults(FPCGTaskId InTaskId, const FPCGDataCollecti
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::StoreResults::Successors);
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
+		PCG::TScopeLock ScopeLock(TasksLock);
 		if (TSet<FPCGTaskId>* Successors = TaskSuccessors.Find(InTaskId))
 		{
 			OutputDataInfo.RemainingSuccessorCount = Successors->Num();
@@ -2403,7 +2360,7 @@ void FPCGGraphExecutor::StoreResults(FPCGTaskId InTaskId, const FPCGDataCollecti
 	}
 
 	// Store output in map
-	PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+	PCG::TScopeLock OutputLock(TaskOutputsLock);
 	TaskOutputs.Add(InTaskId, MoveTemp(OutputDataInfo));
 }
 
@@ -2426,7 +2383,7 @@ void FPCGGraphExecutor::ClearResults()
 		}
 	}
 
-	PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+	PCG::TScopeLock OutputLock(TaskOutputsLock);
 
 	for (const TPair<FPCGTaskId, FOutputDataInfo>& TaskOutput : TaskOutputs)
 	{
@@ -2471,7 +2428,7 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 
 	if (PinIdsToDeactivate.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
+		PCG::TScopeLock ScopeLock(TasksLock);
 		while (!PinIdsToDeactivate.IsEmpty())
 		{
 			const FPCGPinId PinId = PinIdsToDeactivate.Pop(EAllowShrinking::No);
@@ -2568,7 +2525,7 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 	{
 		{
 			// Store culled output
-			PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+			PCG::TScopeLock OutputLock(TaskOutputsLock);
 			for (const FPCGTaskId TaskId : AllRemovedTasks)
 			{
 				FOutputDataInfo CullDataInfo;
@@ -2601,13 +2558,13 @@ void FPCGGraphExecutor::SendInactivePinNotification(const UPCGNode* InNode, cons
 
 void FPCGGraphExecutor::AddReleasedContextForGC(FPCGContext* InContext)
 {
-	PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+	PCG::TScopeLock ScopeLock(ReleasedContextLock);
 	ReleasedContextsForGC.Add(InContext);
 }
 
 void FPCGGraphExecutor::RemoveReleasedContextForGC(FPCGContext* InContext)
 {
-	PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+	PCG::TScopeLock ScopeLock(ReleasedContextLock);
 	ensure(ReleasedContextsForGC.Remove(InContext) > 0);
 }
 
@@ -2617,7 +2574,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 
 	// Go through all data in the cached output map
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+		PCG::TScopeLock ScopeLock(TaskOutputsLock);
 		for (auto& OutputDataEntry : TaskOutputs)
 		{
 			OutputDataEntry.Value.DataCollection.AddReferences(Collector);
@@ -2625,7 +2582,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		Algo::ForEach(ReadyTasks, [&Collector](auto& Task)
 		{
 			if (!Task.bHasDonePrepareForExecute)
@@ -2662,7 +2619,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
+		PCG::TScopeLock ScopeLock(CachingResultsLock);
 		Algo::ForEach(CachingResultsForGC, [&Collector](auto& CachingResult)
 		{
 			CachingResult.Value->Output.AddReferences(Collector);
@@ -2672,7 +2629,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	// Some task might have been delayed to the game thread and we are no longer referencing them through (Ready/Paused/Active)
 	// but we still want their UObject references to stay valid
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
+		PCG::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
 		Algo::ForEach(CollectGCReferenceTasks, [&Collector](auto& Task)
 		{
 			if (Task->Context)
@@ -2685,7 +2642,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	PerExecutionCache.AddStructReferencedObjects(Collector);
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+		PCG::TScopeLock ScopeLock(ReleasedContextLock);
 		Algo::ForEach(ReleasedContextsForGC, [&Collector](FPCGContext* InContext)
 		{
 			if(ensure(InContext))

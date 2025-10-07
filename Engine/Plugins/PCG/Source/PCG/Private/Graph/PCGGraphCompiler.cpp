@@ -133,7 +133,7 @@ void FPCGGraphCompilerCache::RemoveFromCacheRecursive(UPCGGraph* InGraph)
 	TArray<UPCGGraph*> ParentGraphs;
 
 	{
-		FScopeLock Lock(&GraphDependenciesLock);
+		PCG::TScopeLock Lock(GraphDependenciesLock);
 		GraphDependencies.MultiFind(InGraph, ParentGraphs);
 		GraphDependencies.Remove(InGraph);
 	}

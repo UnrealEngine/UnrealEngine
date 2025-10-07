@@ -100,7 +100,7 @@ void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 		break;
 	}
 
-	FScopeLock ScopedLock(&Lock);
+	PCG::TScopeLock ScopedLock(Lock);
 	if (!InScopedCall.CapturedMessages.IsEmpty())
 	{
 		TArray<FCapturedMessage>& InstanceMessages = CapturedMessages.FindOrAdd(InScopedCall.Context->Node);

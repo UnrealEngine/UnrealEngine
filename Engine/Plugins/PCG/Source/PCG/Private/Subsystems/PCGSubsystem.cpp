@@ -368,7 +368,7 @@ APCGWorldActor* UPCGSubsystem::GetPCGWorldActor()
 #if WITH_EDITOR
 	if (!PCGWorldActor && !PCGHelpers::IsRuntimeOrPIE())
 	{
-		FScopeLock Lock(&PCGWorldActorLock);
+		PCG::TScopeLock Lock(PCGWorldActorLock);
 
 		if (!PCGWorldActor)
 		{
@@ -394,7 +394,7 @@ APCGWorldActor* UPCGSubsystem::GetPCGWorldActorForPartitionActor(APCGPartitionAc
 	{
 		UPCGActorHelpers::ForEachActorInLevel<APCGWorldActor>(InActor->GetLevel(), [this](AActor* InActor)
 		{
-			FScopeLock Lock(&PCGWorldActorLock);
+			PCG::TScopeLock Lock(PCGWorldActorLock);
 			if (!PCGWorldActor)
 			{
 				PCGWorldActor = Cast<APCGWorldActor>(InActor);
@@ -442,10 +442,9 @@ void UPCGSubsystem::DestroyCurrentPCGWorldActor()
 {
 	if (PCGWorldActor)
 	{
-		PCGWorldActorLock.Lock();
+		PCG::TScopeLock Lock(PCGWorldActorLock);
 		PCGWorldActor->Destroy();
 		PCGWorldActor = nullptr;
-		PCGWorldActorLock.Unlock();
 	}
 }
 

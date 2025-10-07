@@ -510,7 +510,7 @@ public:
 
 private:
 	mutable FPCGElementPtr CachedElement;
-	mutable FCriticalSection CacheLock;
+	mutable PCG::FLock CacheLock;
 
 	// Overridable param section
 public:

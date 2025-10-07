@@ -592,7 +592,7 @@ protected:
 	/** Cached information about higen grids present in graph. */
 	mutable TOptional<FGridInfo> CachedGridInfo;
 	mutable TMap<uint32, PCGHiGenGrid::FSizeArray> ChildGridSizeToParentGridSizes;
-	mutable FCriticalSection CachedGridInfoLock;
+	mutable PCG::FLock CachedGridInfoLock;
 
 	/** Sets whether this graph is marked as editor-only; note that the IsEditorOnly call depends on the local graph value and the value in all subgraphs, recursively. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Cooking, meta=(EditCondition="!bIsStandaloneGraph", EditConditionHides))

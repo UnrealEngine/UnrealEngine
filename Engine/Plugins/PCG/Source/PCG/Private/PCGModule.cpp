@@ -146,7 +146,7 @@ void FPCGModule::OnPostInitEngine()
 
 void FPCGModule::ExecuteNextTick(TFunction<void()> TickFunction)
 {
-	FScopeLock Lock(&ExecuteNextTickLock);
+	PCG::TScopeLock Lock(ExecuteNextTickLock);
 	ExecuteNextTicks.Add(TickFunction);
 }
 
@@ -157,7 +157,7 @@ bool FPCGModule::Tick(float DeltaTime)
 	TArray<TFunction<void()>> LocalExecuteNextTicks;
 
 	{
-		FScopeLock Lock(&ExecuteNextTickLock);
+		PCG::TScopeLock Lock(ExecuteNextTickLock);
 		LocalExecuteNextTicks = MoveTemp(ExecuteNextTicks);
 	}
 

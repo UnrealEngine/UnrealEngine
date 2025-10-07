@@ -618,14 +618,12 @@ FPCGElementPtr UPCGSettings::GetElement() const
 {
 	if (!CachedElement)
 	{
-		CacheLock.Lock();
+		PCG::TScopeLock ScopeLock(CacheLock);
 
 		if (!CachedElement)
 		{
 			CachedElement = CreateElement();
 		}
-
-		CacheLock.Unlock();
 	}
 
 	return CachedElement;
