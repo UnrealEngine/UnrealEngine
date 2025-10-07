@@ -54,14 +54,17 @@ namespace UE::Mass
 			//
 			// * The most common occurrence of this will be with already registered subsystems' subclasses. The
 			//   subclasses can change the data registered on their behalf by the super class, but most of the time that
-			//   won't be necessary. We assume the new data is is more up-to-date and overwrite the existing data with
-			//   the new data.
+			//   won't be necessary. We assume the new data is more up-to-date and overwrite the existing data.
 			//
 			// * A GameFeaturePlugin is activating for a second time (e.g. activate > deactivate > activate). In this
-			//   case we allow the duplicate registration as long as the type info is identical.
+			//   case we always allow the duplicate registration and overwrite the existing data.
 			//
 			// In theory we should ensure that the new type info matches the old type info (for the second case only),
 			// but FRelationTypeTraits contains a TFunction and does not support operator==.
+
+			bool bWasSubsystem = ExistingData->Traits.IsType<FSubsystemTypeTraits>();
+			bool bIsSubsystem = TypeInfo.Traits.IsType<FSubsystemTypeTraits>();
+			ensureAlways(bWasSubsystem == bIsSubsystem);
 
 			UE_LOG(LogMass, Verbose, TEXT("Re-registering type: %s"), *InType->GetName());
 			*ExistingData = MoveTemp(TypeInfo);
