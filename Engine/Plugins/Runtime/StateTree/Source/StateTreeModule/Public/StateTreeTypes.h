@@ -1226,3 +1226,44 @@ struct TStructOpsTypeTraits<FStateTreeStateLink> : public TStructOpsTypeTraitsBa
 		WithPostSerialize = true,
 	};
 };
+
+/**
+ * Helper macro to define instance data as a trivial type.
+ * The type can be safely copied using memcpy and don't require special copy construction or destruction. It requires a default constructor.
+ * The type defined default values.
+ * ex: struct { int32 A = 3; };
+ * This is not appropriate for element types that require non-trivial copy constructor/assignment  or non-trivial move constructor/assignment.
+ * ex: struct { TObjectPtr<UObject> A; }; // No. TObjectPtr has a non-trivial copy constructor when UE_OBJECT_PTR_GC_BARRIER is enabled.
+ */
+#define UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type) \
+template <> struct TIsPODType<Type> { enum { Value = true }; }; \
+template<> \
+struct TStructOpsTypeTraits<Type> : public TStructOpsTypeTraitsBase2<Type> \
+{ \
+	enum \
+	{ \
+		WithNoDestructor = true, \
+	}; \
+};
+
+/**
+ * Helper macro to define instance data as a trivial type.
+ * The type can be safely copied using memcpy and don't require special construction or destruction.
+ * The memory will be memset to 0.
+ * ex: struct { int32 A = 0; };
+ * This is not appropriate for element types that require construction.
+ * ex: struct { FFrameRate A; }; // No. FFrameRate has a constructor.
+ */
+#define UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type) \
+template <> struct TIsPODType<Type> { enum { Value = true }; }; \
+template<> \
+struct TStructOpsTypeTraits<Type> : public TStructOpsTypeTraitsBase2<Type> \
+{ \
+	enum \
+	{ \
+		WithZeroConstructor = true, \
+		WithNoDestructor = true, \
+	}; \
+};
+
+#define STATETREE_POD_INSTANCEDATA(Type) UE_DEPRECATED_MACRO(5.8, "Use UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA or UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA."); UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type)
