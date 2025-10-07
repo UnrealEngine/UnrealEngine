@@ -8,6 +8,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "PhysicsEngine/BodySetupObjectTextFactory.h"
 #include "Styling/AppStyle.h"
 #include "EditorReimportHandler.h"
 #include "Editor/UnrealEdEngine.h"

@@ -2,6 +2,7 @@
 
 #include "Collision/CollisionConversions.h"
 #include "BodySetupCore.h"
+#include "Chaos/ChaosUserEntity.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Chaos/Capsule.h"

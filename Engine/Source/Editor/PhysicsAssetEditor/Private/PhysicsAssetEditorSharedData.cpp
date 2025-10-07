@@ -9,6 +9,7 @@
 #include "PhysicsAssetEditorPhysicsHandleComponent.h"
 #include "PhysicsAssetRenderUtils.h"
 #include "PhysicsAssetEditorSelection.h"
+#include "PhysicsEngine/BodySetupObjectTextFactory.h"
 #include "PhysicsEngine/RigidBodyIndexPair.h"
 #include "Math/Axis.h"
 #include "Misc/MessageDialog.h"

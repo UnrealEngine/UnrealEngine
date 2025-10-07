@@ -2,7 +2,6 @@
 #pragma once
 
 #include "Math/NumericLimits.h"
-#include "Chaos/ChaosUserEntity.h"
 #include "Chaos/ISpatialAcceleration.h"
 #include "Chaos/PBDRigidClusteredParticles.h"
 #include "Chaos/PBDGeometryCollectionParticles.h"
@@ -14,7 +13,6 @@
 #include "Chaos/ChaosDebugDrawDeclares.h"
 #include "Chaos/AsyncInitBodyHelper.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
-#include "PhysicsInterfaceTypesCore.h"
 #if CHAOS_DEBUG_DRAW
 #include "Chaos/ChaosDebugDraw.h"
 #endif

@@ -2,6 +2,7 @@
 #include "Chaos/PhysicsObjectInterface.h"
 
 #include "Chaos/CastingUtilities.h"
+#include "Chaos/ChaosUserEntity.h"
 #include "Chaos/CollisionFilterData.h"
 #include "Chaos/PhysicsObjectCollisionInterface.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"

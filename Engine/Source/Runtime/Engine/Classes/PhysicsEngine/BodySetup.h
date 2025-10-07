@@ -15,9 +15,6 @@
 #include "HAL/ThreadSafeBool.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "BodySetupCore.h"
-#if WITH_EDITOR
-#include "Factories.h"
-#endif
 #include "BodySetup.generated.h"
 
 class ITargetPlatform;
@@ -473,18 +470,3 @@ public:
 	friend struct FIterateBodySetupHelper;
 
 };
-
-#if WITH_EDITOR
-
-class FBodySetupObjectTextFactory : public FCustomizableTextObjectFactory
-{
-public:
-	FBodySetupObjectTextFactory() : FCustomizableTextObjectFactory(GWarn) { }
-	ENGINE_API virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override;
-	ENGINE_API virtual void ProcessConstructedObject(UObject* NewObject) override;
-
-public:
-	TArray<UBodySetup*> NewBodySetups;
-};
-
-#endif // WITH_EDITOR
