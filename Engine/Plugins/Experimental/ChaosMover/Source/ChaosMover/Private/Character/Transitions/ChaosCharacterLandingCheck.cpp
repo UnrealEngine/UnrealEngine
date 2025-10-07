@@ -94,8 +94,25 @@ void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickPa
 			FFloorCheckResult FloorResult;
 			if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
 			{
-				Sim->AddEvent(MakeShared<FLandedEventData>(Params.TimeStep.BaseSimTimeMs, FloorResult.HitResult, TransitionToGroundMode));
+				const TSharedPtr<FLandedEventData> LandedEventData = AllocLandedEventData();
+				if (LandedEventData.IsValid())
+				{
+					PopulateLandedEventData(Params, FloorResult, *LandedEventData);
+					Sim->AddEvent(LandedEventData);
+				}
 			}
 		}
 	}
+}
+
+TSharedPtr<FLandedEventData> UChaosCharacterLandingCheck::AllocLandedEventData()
+{
+	return MakeShared<FLandedEventData>();
+}
+
+void UChaosCharacterLandingCheck::PopulateLandedEventData(const FSimulationTickParams& Params, const FFloorCheckResult& FloorResult, FLandedEventData& OutLandedEvent)
+{
+	OutLandedEvent.EventTimeMs = Params.TimeStep.BaseSimTimeMs;
+	OutLandedEvent.HitResult = FloorResult.HitResult;
+	OutLandedEvent.NewModeName = TransitionToGroundMode;
 }

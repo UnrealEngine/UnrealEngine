@@ -4,12 +4,13 @@
 
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
+#include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 
 #include "ChaosCharacterMoverComponent.generated.h"
 
-// Fired after the actor lands on a valid surface. First param is the name of the mode this actor is in after landing. Second param is the hit result from hitting the floor.
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FChaosMover_OnLanded, const FName&, NextMovementModeName, const FHitResult&, HitResult);
+// Fired after the actor lands on a valid surface.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FChaosMover_OnLanded, class UChaosCharacterMoverComponent*, ChaosMoverComponent, FLandedEventData, LandedEventData);
 
 
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
@@ -28,8 +29,8 @@ public:
 	CHAOSMOVER_API virtual void UnCrouch() override;
 
 	// Broadcast when this actor lands on a valid surface.
-	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover")
-	FChaosMover_OnLanded OnLanded;
+	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover", DisplayName = "On Landed")
+	FChaosMover_OnLanded OnLandedDelegate;
 
 	// Launch the character using either impulse or velocity
 	// Note: This will only trigger a launch if a launch transition is implemented on the current movement mode
@@ -53,6 +54,9 @@ protected:
 
 	CHAOSMOVER_API void ClearQueuedMode();
 	CHAOSMOVER_API virtual void OnStanceModified(const FStanceModifiedEventData& EventData);
+
+	CHAOSMOVER_API void NotifyOnLanded(const FLandedEventData& LandedEvent);
+	CHAOSMOVER_API virtual void OnLanded(const FLandedEventData& LandedEvent);
 
 	FName ModeToOverrideSettings = NAME_None;
 	float MaxSpeedOverride = 0.0f;

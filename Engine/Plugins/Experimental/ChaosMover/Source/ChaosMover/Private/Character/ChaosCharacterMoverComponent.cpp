@@ -40,7 +40,7 @@ void UChaosCharacterMoverComponent::ProcessSimulationEvent(const FMoverSimulatio
 
 	if (const FLandedEventData* LandedData = EventData.CastTo<FLandedEventData>())
 	{
-		OnLanded.Broadcast(LandedData->NewModeName, LandedData->HitResult);
+		NotifyOnLanded(*LandedData);
 	}
 	if (const FStanceModifiedEventData* StanceModifiedEvent = EventData.CastTo<FStanceModifiedEventData>())
 	{
@@ -163,6 +163,17 @@ void UChaosCharacterMoverComponent::UnCrouch()
 void UChaosCharacterMoverComponent::OnStanceModified(const FStanceModifiedEventData& EventData)
 {
 	OnStanceChanged.Broadcast(EventData.OldStance, EventData.NewStance);
+}
+
+void UChaosCharacterMoverComponent::NotifyOnLanded(const FLandedEventData& LandedEvent)
+{
+	OnLanded(LandedEvent);
+	OnLandedDelegate.Broadcast(this, LandedEvent);
+}
+
+void UChaosCharacterMoverComponent::OnLanded(const FLandedEventData& LandedEvent)
+{
+	
 }
 
 void UChaosCharacterMoverComponent::OverrideMovementSettings(const FChaosMovementSettingsOverrides Overrides)
