@@ -26,19 +26,21 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToo
 {
 	Super::OnToolStart(Context);
 
-	if (BrushComponent.IsValid())
+	bool bUpdateTransform = (!OnToolStartBrushComponent || !OnToolStartBrushBuilder);
+
+	if (BrushComponent.IsValid() && !OnToolStartBrushComponent)
 	{
 		OnToolStartBrushComponent = Cast<UBrushComponent>(StaticDuplicateObject(BrushComponent.Get(), GetTransientPackage()));
 	}
 
-	if (Volume.IsValid())
+	if (Volume.IsValid() && Volume->BrushBuilder && !OnToolStartBrushBuilder)
+	{
+		OnToolStartBrushBuilder = DuplicateObject<UBrushBuilder>(Volume->BrushBuilder, GetTransientPackage());
+	}
+
+	if (Volume.IsValid() && bUpdateTransform)
 	{
 		OnToolStartVolumeTransform = Volume->GetActorTransform();
-
-		if (Volume->BrushBuilder)
-		{
-			OnToolStartBrushBuilder = DuplicateObject<UBrushBuilder>(Volume->BrushBuilder, GetTransientPackage());
-		}
 	}
 }
 
@@ -52,17 +54,35 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveTo
 		{
 			// Recreate the brush from the original actor
 			UActorFactory::CreateBrushForVolumeActor(Volume.Get(), OnToolStartBrushBuilder);
-			OnToolStartBrushBuilder->MarkAsGarbage();
-			OnToolStartBrushBuilder = nullptr;
 		}
 
 		// Restore the brush component to its previous state
 		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBrushComponent, BrushComponent.Get());
+
+		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(BrushComponent.Get(), EmptyPropertyChangedEvent);
+	}
+
+	Super::OnToolCancel(Context);
+}
+
+void FPCGInteractiveToolWorkingData_Volume::OnToolShutdown(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	if (OnToolStartBrushBuilder)
+	{
+		OnToolStartBrushBuilder->MarkAsGarbage();
+		OnToolStartBrushBuilder = nullptr;
+	}
+
+	if (OnToolStartBrushComponent)
+	{
 		OnToolStartBrushComponent->MarkAsGarbage();
 		OnToolStartBrushComponent = nullptr;
 	}
 
-	Super::OnToolCancel(Context);
+	OnToolStartVolumeTransform = FTransform::Identity;
+
+	Super::OnToolShutdown(Context);
 }
 
 UBrushComponent* FPCGInteractiveToolWorkingData_Volume::FindOrCreateBrushComponent(const FPCGInteractiveToolWorkingDataContext& Context)
@@ -126,8 +146,8 @@ UBrushComponent* FPCGInteractiveToolWorkingData_Volume::GenerateMatchingBrushCom
 	MatchingBrushComponent->SetCollisionObjectType(ECC_WorldStatic);
 	MatchingBrushComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
 	MatchingBrushComponent->SetGenerateOverlapEvents(false);
-	// Transient until applied
-	MatchingBrushComponent->SetFlags(RF_Transient);
+	// Transient until applied, but always transactional.
+	MatchingBrushComponent->SetFlags(RF_Transient | RF_Transactional);
 
 	if (!Context.DataInstanceIdentifier.IsNone())
 	{

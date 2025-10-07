@@ -111,7 +111,11 @@ public:
 private:
 	/** Implement your initialization logic here. Called by Initialize. */
 	virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context);
+
 protected:
+	/** Cleanup call that will be done at the end of the OnToolApply and OnToolCancel calls. */
+	PCG_API virtual void OnToolShutdown(const FPCGInteractiveToolWorkingDataContext& Context) {}
+
 	/** Each working data struct keeps track of its generated resources. They have to be reverted during OnToolCancel. */
 	UPROPERTY(Transient)
 	FPCGInteractiveToolWorkingDataGeneratedResources GeneratedResources;

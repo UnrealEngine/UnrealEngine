@@ -98,7 +98,7 @@ namespace UE::PCG::EditorMode
 				return nullptr;
 			}
 
-			UPCGComponent* PCGComponent = NewObject<UPCGComponent>(Owner, ComponentName);
+			UPCGComponent* PCGComponent = NewObject<UPCGComponent>(Owner, MakeUniqueObjectName(Owner, UPCGComponent::StaticClass(), ComponentName));
 			PCGComponent->ComponentTags.Add(Tags::ToolGeneratedTag);
 			PCGComponent->RegisterComponent();
 			Owner->AddInstanceComponent(PCGComponent);

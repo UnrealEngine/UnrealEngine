@@ -92,6 +92,8 @@ protected:
 private:
 	void AddSinglePointFromBrush();
 	void TryDeletePointsFromBrush();
+
+	void NotifyDataChanged(UPCGData* InData);
 	
 private:
 	UPROPERTY(Transient)

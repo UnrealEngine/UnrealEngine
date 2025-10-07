@@ -19,7 +19,10 @@ void FPCGInteractiveToolWorkingData_PointArrayData::InitializeInternal(const FPC
 
 void FPCGInteractiveToolWorkingData_PointArrayData::OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	OnToolStartPointArray = Cast<UPCGPointArrayData>(StaticDuplicateObject(GeneratedPointData, GetTransientPackage()));
+	if (!OnToolStartPointArray)
+	{
+		OnToolStartPointArray = Cast<UPCGPointArrayData>(StaticDuplicateObject(GeneratedPointData, GetTransientPackage()));
+	}
 
 	Super::OnToolStart(Context);
 }
@@ -30,9 +33,23 @@ void FPCGInteractiveToolWorkingData_PointArrayData::OnToolCancel(const FPCGInter
 	{
 		// We'd expect no relationship between the generated point data on tool cancel, but we'll make sure this is correct here.
 		GeneratedPointData = Cast<UPCGPointArrayData>(StaticDuplicateObject(OnToolStartPointArray, Context.OwningPCGComponent.Get()));
+
+		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(GeneratedPointData, EmptyPropertyChangedEvent);
 	}
 
 	Super::OnToolCancel(Context);
+}
+
+void FPCGInteractiveToolWorkingData_PointArrayData::OnToolShutdown(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	if (OnToolStartPointArray)
+	{
+		OnToolStartPointArray->MarkAsGarbage();
+		OnToolStartPointArray = nullptr;
+	}
+
+	Super::OnToolShutdown(Context);
 }
 
 void FPCGInteractiveToolWorkingData_PointArrayData::OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context)

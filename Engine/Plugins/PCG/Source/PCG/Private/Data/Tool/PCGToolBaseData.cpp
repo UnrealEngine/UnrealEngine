@@ -47,11 +47,13 @@ void FPCGInteractiveToolWorkingData::OnToolStart(const FPCGInteractiveToolWorkin
 void FPCGInteractiveToolWorkingData::OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	GeneratedResources.Finalize();
+	OnToolShutdown(Context);
 }
 
 void FPCGInteractiveToolWorkingData::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	GeneratedResources.Cleanup();
+	OnToolShutdown(Context);
 }
 
 void FPCGInteractiveToolWorkingDataGeneratedResources::Finalize()
