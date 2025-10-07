@@ -745,6 +745,7 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 		bNegotiating = true;
 		bWillBlock = Outcome.IsWaiting();
 		InflightNum = 0;
+		LastRecvSizeKiB = 0;
 
 		FHttpPeer::FParams Params = {
 			.Socket = MoveTemp(Socket),

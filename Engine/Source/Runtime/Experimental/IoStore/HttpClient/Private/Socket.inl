@@ -552,7 +552,7 @@ bool FSocket::SetBlocking(bool bBlocking)
 	int32 NewFlags = bBlocking
 		? (Flags & ~int32(O_NONBLOCK))
 		: (Flags |	int32(O_NONBLOCK));
-	return (Flags == NewFlags) || (fcntl(Socket, F_SETFL, Flags) >= 0);
+	return (Flags == NewFlags) || (fcntl(Socket, F_SETFL, NewFlags) >= 0);
 #endif
 }
 
