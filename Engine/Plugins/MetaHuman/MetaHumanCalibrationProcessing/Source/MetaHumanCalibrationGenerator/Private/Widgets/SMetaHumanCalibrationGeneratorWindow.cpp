@@ -320,16 +320,19 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterToolbar(UToolMenu* InToolbarM
 		ProcessSection.AddSeparator(NAME_None);
 	}
 
-	FToolMenuSection& SettingsSection = InToolbarMenu->AddSection(TEXT("Settings"));
+	if (FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter("ProjectSettings"))
 	{
-		SettingsSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-			Commands.OpenSettings,
-			Commands.OpenSettings->GetLabel(),
-			Commands.OpenSettings->GetDescription(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon")
-		));
+		FToolMenuSection& SettingsSection = InToolbarMenu->AddSection(TEXT("Settings"));
+		{
+			SettingsSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+				Commands.OpenSettings,
+				Commands.OpenSettings->GetLabel(),
+				Commands.OpenSettings->GetDescription(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon")
+			));
 
-		SettingsSection.Alignment = EToolMenuSectionAlign::Last;
+			SettingsSection.Alignment = EToolMenuSectionAlign::Last;
+		}
 	}
 }
 
