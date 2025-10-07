@@ -442,7 +442,7 @@ FRemoteObjectPathName* FindAssetPath(FRemoteObjectId RemoteId)
 
 UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId)
 {
-	return ObjectMaps->FindRemoteObjectStub(ObjectId);
+	return ObjectMaps ? ObjectMaps->FindRemoteObjectStub(ObjectId) : nullptr;
 }
 
 FName GetServerBaseNameForUniqueName(const UClass* Class)
@@ -672,8 +672,9 @@ FPhysicsIslandId GetPhysicsIslandId(const UObject* Object)
 	using namespace UE::RemoteObject::Private;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	return GetPhysicsIslandId(FObjectHandleUtils::GetRemoteId(Object));
-#endif
+#else
 	return FPhysicsIslandId();
+#endif
 }
 
 void ChangePhysicsIslandId(const UObject* Object, FPhysicsIslandId NewPhysicsIslandId)
@@ -809,6 +810,11 @@ bool CanResolveObject(FRemoteObjectId ObjectId, ECanResolveObjectBehavior CanRes
 
 		// Object memory is local and even if it's already been migrated we can resolve it
 		return true;
+	}
+
+	if (!ObjectMaps)
+	{
+		return false;
 	}
 
 	if (FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(ObjectId))
