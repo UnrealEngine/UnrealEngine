@@ -250,16 +250,10 @@ public:
 	}
 	
 	/** Legacy function to add old single delegates to the new multicast delegate. */
-	virtual void SetOnChangedCallback(const FConsoleVariableDelegate& Callback) override
+	virtual void SetOnChangedCallback(const FConsoleVariableDelegate& Callback) 
 	{
 		OnChangedCallback.Remove(LegacyDelegateHandle);
-		LegacyDelegateHandle = OnChangedCallback.Add(Callback);
-	}
-	
-	/** Remove a single delegate to the new multicast delegate. */
-	virtual void ClearOnChangedCallback() override
-	{
-		OnChangedCallback.Remove(LegacyDelegateHandle);
+		LegacyDelegateHandle = OnChangedCallback.Add(Callback); 
 	}
 
 	/** Returns a multicast delegate with which to register. Called when this CVar changes. */
@@ -4992,14 +4986,6 @@ public:
 		if (Bind())
 		{
 			RealVariable->SetOnChangedCallback(Callback);
-		}
-	}
-
-	virtual void ClearOnChangedCallback() override
-	{
-		if (Bind())
-		{
-			RealVariable->ClearOnChangedCallback();
 		}
 	}
 

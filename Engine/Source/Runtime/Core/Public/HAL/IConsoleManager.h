@@ -666,11 +666,6 @@ public:
 	 **/
 	virtual void SetOnChangedCallback(const FConsoleVariableDelegate& Callback) = 0;
 
-	/**
-	 * Remove the callback function set to this console variable.
-	 */
-	virtual void ClearOnChangedCallback() = 0;
-
 	virtual FConsoleVariableMulticastDelegate& OnChangedDelegate() = 0;
 
 	/**
@@ -1659,9 +1654,7 @@ public:
 
 	virtual ~FAutoConsoleVariableRef()
 	{
-		AsVariable()->ClearOnChangedCallback();
 	}
-
 	/** Dereference back to a variable**/
 	UE_FORCEINLINE_HINT IConsoleVariable& operator*()
 	{
@@ -1846,11 +1839,6 @@ public:
 		: TAutoConsoleVariable(Name, DefaultValue, Help, Flags)
 	{
 		AsVariable()->SetOnChangedCallback(Callback);
-	}
-
-	virtual ~TAutoConsoleVariable()
-	{
-		AsVariable()->ClearOnChangedCallback();
 	}
 
 	T GetValueOnGameThread() const
