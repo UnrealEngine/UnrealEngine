@@ -523,7 +523,7 @@ void MainPS(
 
 	float Alpha = 0.0f;
 	float3 EmissiveColor = 0.0f;
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && TEMPLATE_USES_SUBSTRATE
 
 	// Unlit forces a single BSDF
 	FSubstrateBSDF UnlitBSDF = PixelMaterialInputs.FrontMaterial.InlinedBSDF;
