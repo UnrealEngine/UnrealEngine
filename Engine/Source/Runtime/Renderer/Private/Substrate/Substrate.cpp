@@ -247,6 +247,7 @@ bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
 	return 
 		Substrate::IsSubstrateEnabled() && 
 		Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && 
+		Substrate::UsesSubstrateMaterialBuffer(InPlatform) && // Only needed for deferred lighting
 		(DoesPlatformSupportLumenGI(InPlatform) || MegaLights::ShouldCompileShaders(InPlatform)) &&
 		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
 }
