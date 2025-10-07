@@ -346,15 +346,17 @@ namespace UE::RHI::GPUProfiler
 
 	class FRHIBreadcrumbAllocator : public TSharedFromThis<FRHIBreadcrumbAllocator>
 	{
+		static thread_local FRHIBreadcrumbAllocatorArray PendingDestruction;
+		static thread_local int32 DestructionDepth;
+
 		friend FRHIBreadcrumbNode;
 
 		FMemStackBase Inner;
 		FRHIBreadcrumbAllocatorArray Parents;
 
 	public:
-#if USING_INSTRUMENTATION
 		RHI_API ~FRHIBreadcrumbAllocator();
-#endif
+
 		FRHIBreadcrumbAllocatorArray const& GetParents() const { return Parents; }
 
 		template <typename TType, typename... TArgs>
