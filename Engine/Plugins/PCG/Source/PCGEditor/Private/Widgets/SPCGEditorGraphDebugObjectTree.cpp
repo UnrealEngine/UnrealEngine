@@ -571,8 +571,13 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
+	OnTick(InCurrentTime);
+}
+
+void SPCGEditorGraphDebugObjectTree::OnTick(double InCurrentTime, bool bForceRefresh)
+{
 	bool bRefreshDone = false;
-	if (bNeedsRefresh && InCurrentTime >= NextRefreshTime)
+	if (bNeedsRefresh && (bForceRefresh || InCurrentTime >= NextRefreshTime))
 	{
 		// Updating the tree while the inspected component is generating can be bad as the selection can
 		// be lost. Don't change the tree if we're inspecting something that is generating.
@@ -619,9 +624,15 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 	}
 }
 
-void SPCGEditorGraphDebugObjectTree::RequestRefresh()
+void SPCGEditorGraphDebugObjectTree::RequestRefresh(bool bForce)
 {
 	bNeedsRefresh = true;
+
+	if (!IsOpen() && bForce)
+	{
+		// Force a refresh with a current time equal to next refresh time
+		OnTick(NextRefreshTime, /*bForceRefresh=*/true);
+	}
 }
 
 void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCGNode)
@@ -633,7 +644,7 @@ void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCG
 		bShouldSelectStackOnNextRefresh = true;
 	}
 
-	RequestRefresh();
+	RequestRefresh(/*bForce=*/true);
 }
 
 FReply SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked() const
@@ -789,6 +800,11 @@ bool SPCGEditorGraphDebugObjectTree::GetFirstStackFromSelection(const UPCGNode* 
 	}
 
 	return false;
+}
+
+bool SPCGEditorGraphDebugObjectTree::IsOpen() const
+{
+	return PCGEditor.IsValid() && PCGEditor.Pin()->IsPanelCurrentlyForeground(EPCGEditorPanel::DebugObjectTree);
 }
 
 FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugObjectFromSelection() const
