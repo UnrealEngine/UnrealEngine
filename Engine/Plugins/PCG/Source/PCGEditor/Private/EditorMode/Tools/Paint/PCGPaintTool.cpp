@@ -319,7 +319,9 @@ void UPCGPaintTool::NotifyDataChanged(UPCGData* InData)
 
 void UPCGPaintTool::AddSinglePointFromBrush()
 {
-	UPCGPointArrayData* PointData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(ToolSettings->DataInstance)->GetPointArrayData();
+	check(ToolSettings);
+	const FPCGInteractiveToolWorkingData_PointArrayData* WorkingData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(ToolSettings->DataInstance);
+	UPCGPointArrayData* PointData = WorkingData ? WorkingData->GetPointArrayData() : nullptr;
 
 	// If the current layer doesn't exist anymore (from the graph), it's possible the working data has been changed/removed.
 	// @todo_pcg: Preferably this should get caught when the graph changes.

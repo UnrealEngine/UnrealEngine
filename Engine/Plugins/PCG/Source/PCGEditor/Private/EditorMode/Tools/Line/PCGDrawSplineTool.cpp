@@ -393,9 +393,8 @@ FVector UPCGDrawSplineToolBase::GetNewPointNormal(const FVector& HitNormal) cons
 			{
 				return WorkingSpline->GetUpVectorAtSplinePoint(NumSplinePoints - 1, ESplineCoordinateSpace::World);
 			}
-			else // NumSplinePoints is zero or negative, which should never happen.
+			else // NumSplinePoints is zero or negative, which can happen, if there are no previous points.
 			{
-				ensure(false);
 				return HitNormal;
 			}
 		}
