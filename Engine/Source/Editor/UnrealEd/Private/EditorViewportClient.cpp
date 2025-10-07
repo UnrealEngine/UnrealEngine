@@ -6438,7 +6438,7 @@ bool FEditorViewportClient::IsZebraViewModeEnabled(bool bHorizontal) const
 
 void FEditorViewportClient::SetZebraViewModeStripeCount(uint8 InStripeCount)
 {
-	if (InStripeCount>0 && InStripeCount<64)
+	if (InStripeCount>0 && InStripeCount<=64)
 	{
 		if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
 		{
