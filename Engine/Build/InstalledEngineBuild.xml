@@ -16,6 +16,10 @@
 	<Property Name="DefaultWithWin64" Value="true"/>
 	<Property Name="DefaultWithWin64" Value="false" If="$(HostPlatformEditorOnly) Or ($(HostPlatformOnly) And '$(HostPlatform)' != 'Win64')"/>
 
+	<Property Name="DefaultWithWinArm64" Value="false"/>
+
+	<Property Name="DefaultWithWinArm64ec" Value="false"/>
+
 	<Property Name="DefaultWithMac" Value="true"/>
 	<Property Name="DefaultWithMac" Value="false" If="$(HostPlatformEditorOnly) Or ($(HostPlatformOnly) And '$(HostPlatform)' != 'Mac')"/>
 
@@ -53,7 +57,9 @@
 	<Option Name="WithInstalledLinux" Restrict="true|false" DefaultValue="true" Description="Whether to include the Linux editor as part of a binary release"/>
 
 	<!-- Setup default target platforms for Installed build if they haven't been specified on the commandline -->
-	<Option Name="WithWin64" Restrict="true|false" DefaultValue="$(DefaultWithWin64)" Description="Include the Win64 target platform"/>
+	<Option Name="WithWin64" Restrict="true|false" DefaultValue="$(DefaultWithWin64)" Description="Include the Win64 target platform (aka x64)"/>
+	<Option Name="WithWinArm64" Restrict="true|false" DefaultValue="$(DefaultWithWinArm64)" Description="Include the WinArm64 target platform"/>
+	<Option Name="WithWinArm64ec" Restrict="true|false" DefaultValue="$(DefaultWithWinArm64ec)" Description="Include the WinArm64ec target platform"/>
 	<Option Name="WithMac" Restrict="true|false" DefaultValue="$(DefaultWithMac)" Description="Include the Mac target platform"/>
 	<Option Name="WithAndroid" Restrict="true|false" DefaultValue="$(DefaultWithPlatform)" Description="Include the Android target platform"/>
 	<Option Name="WithIOS" Restrict="true|false" DefaultValue="$(DefaultWithIOS)" Description="Include the iOS target platform"/>
@@ -122,8 +128,11 @@
 
 	<!-- Architectures that we build for Android. NOTE: This should match the architectures specified in BuildPluginCommand. -->
 	<Property Name="AndroidArchitectures" Value="arm64+x64"/>
-	
-	<Property Name="DefaultArchitectureCommandsWin64" Value=""/>
+
+	<!-- Architectures that we build for Windows.  We always build x64, we may build others. NOTE: This should match the architectures specified in BuildPluginCommand. -->
+	<Property Name="Win64Architectures" Value="x64"/>
+	<Property Name="Win64Architectures" Value="$(Win64Architectures)+arm64" If="'$(WithWinArm64)' == true"/>
+	<Property Name="Win64Architectures" Value="$(Win64Architectures)+arm64ec" If="'$(WithWinArm64ec)' == true"/>	
 	
 	<!-- Compile flags for Windows Game binaries -->
 	<Property Name="TargetDebugInfoArg" Value="-nodebuginfo"/>
@@ -1153,7 +1162,8 @@
 			<Property Name="ContentOnlyPlatforms" Value=""/>
 
 			<!-- Create command line arguments for any platforms that were built with additional architectures -->
-			<Property Name="ArchitectureCommands" Value="$(DefaultArchitectureCommandsWin64)"/>
+			<Property Name="ArchitectureCommands" Value=""/>			
+			<Property Name="ArchitectureCommands" Value="$(ArchitectureCommands) -Win64Architectures=$(Win64Architectures)" If="'$(WithWin64)' == true"/>
 			<Property Name="ArchitectureCommands" Value="$(ArchitectureCommands) -AndroidArchitectures=$(AndroidArchitectures)" If="'$(WithAndroid)' == true"/>
 
 			<!-- Finalize the build and then tag the text file that this process creates -->
@@ -1300,6 +1310,7 @@
 
 			<!-- Create command line arguments for any platforms that were built with additional architectures -->
 			<Property Name="ArchitectureCommands" Value=""/>
+			<Property Name="ArchitectureCommands" Value="$(ArchitectureCommands) -Win64Architectures=$(Win64Architectures)" If="'$(WithWin64)' == true"/>
 			<Property Name="ArchitectureCommands" Value="$(ArchitectureCommands) -AndroidArchitectures=$(AndroidArchitectures)" If="'$(WithAndroid)' == true"/>
 			<!-- Finalize the build and then tag the text file that this process creates -->
 			<Command Name="FinalizeInstalledBuild" Arguments="-OutputDir=$(LocalInstalledDirMac) -Platforms=$(Platforms) $(ArchitectureCommands) -AnalyticsTypeOverride=$(AnalyticsTypeOverride)"/>
