@@ -19,4 +19,4 @@ AUTORTFM_DISABLE void ReportAutoRTFMHazard(EHazardType HazardType);
 
 } // namespace AutoRTFM::ForTheRuntime
 
-#endif // UE_AUTORTFMS
+#endif // UE_AUTORTFM
