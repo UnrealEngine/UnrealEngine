@@ -1060,7 +1060,7 @@ FUserPlatform USocialUser::GetCurrentPlatform() const
 		bool bIsPrimariPresenceUserPlayingThisGame = false;
 		FString PrimaryPresencePlatformStr;
 
-		if (ShouldReadUserInfoFromOnlineServices())
+		if (USocialManager::ShouldReadPresenceFromOnlineServices() || ShouldReadUserInfoFromOnlineServices())
 		{
 			using namespace UE::Online;
 
@@ -1218,7 +1218,7 @@ void USocialUser::GetRichPresenceText(FText& OutRichPresence) const
 	else if (IsFriend() || IsLocalUser())
 	{
 		bool bIsPrimaryPresenceStatusStrValid = false;
-		if (ShouldReadUserInfoFromOnlineServices())
+		if (USocialManager::ShouldReadPresenceFromOnlineServices() || ShouldReadUserInfoFromOnlineServices())
 		{
 			using namespace UE::Online;
 
@@ -1248,7 +1248,7 @@ void USocialUser::GetRichPresenceText(FText& OutRichPresence) const
 			}
 			else
 			{
-				if (ShouldReadUserInfoFromOnlineServices())
+				if (USocialManager::ShouldReadPresenceFromOnlineServices() || ShouldReadUserInfoFromOnlineServices())
 				{
 					OutRichPresence = ToLocText(GetOnlineStatusV2());
 				}
@@ -1308,7 +1308,7 @@ bool USocialUser::IsOnline() const
 	// If any presence says we're online, count it (note also that only friends have presence info, so non-friends will always count as offline)
 	for (const TPair<ESocialSubsystem, FSubsystemUserInfo>& SubsystemInfoPair : SubsystemInfoByType)
 	{
-		if (ShouldReadUserInfoFromOnlineServices())
+		if (USocialManager::ShouldReadPresenceFromOnlineServices() || ShouldReadUserInfoFromOnlineServices())
 		{
 			using namespace UE::Online;
 			using namespace UE::OnlineFramework;
@@ -1369,7 +1369,7 @@ bool USocialUser::IsPlayingThisGame() const
 {
 	for (const TPair<ESocialSubsystem, FSubsystemUserInfo>& SubsystemInfoPair : SubsystemInfoByType)
 	{
-		if (ShouldReadUserInfoFromOnlineServices())
+		if (USocialManager::ShouldReadPresenceFromOnlineServices() || ShouldReadUserInfoFromOnlineServices())
 		{
 			using namespace UE::Online;
 			using namespace UE::OnlineFramework;
