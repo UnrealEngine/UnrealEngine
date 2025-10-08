@@ -121,11 +121,13 @@ void SRenameWindow::Construct(const FArguments& InArgs)
 	InArgs._OnBeginTextEdit.ExecuteIfBound(InArgs._InitialText);
 
 	SetWidgetToFocusOnActivate(RenameEditableTextBox);
-	OnWindowDeactivated.BindSP(this, &SRenameWindow::DeactivateWindow);
+	GetOnWindowDeactivatedEvent().AddSP(this, &SRenameWindow::DeactivateWindow);
 }
 
 void SRenameWindow::DeactivateWindow()
 {
+	GetOnWindowDeactivatedEvent().RemoveAll(this);
+
 	if (RenameEditableTextBox.IsValid())
 	{
 		// Always force it when deactivating the window
