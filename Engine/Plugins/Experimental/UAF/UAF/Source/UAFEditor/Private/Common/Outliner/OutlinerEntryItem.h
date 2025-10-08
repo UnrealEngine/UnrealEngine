@@ -19,12 +19,11 @@ struct FOutlinerEntryItem : FOutlinerItem
 	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 
 	virtual bool IsReadOnly() const = 0;
-
 	virtual void SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const = 0;
 	virtual EAnimNextExportAccessSpecifier GetAccessSpecifier() const = 0;
 	virtual bool CanSetAccessSpecifier() const = 0;
-
 	virtual FStringView GetCategoryPath() const = 0;
+	virtual void GetItemIconAndColor(const FSlateBrush*& OutIcon, FSlateColor& OutColor) const {}
 };
 
 }

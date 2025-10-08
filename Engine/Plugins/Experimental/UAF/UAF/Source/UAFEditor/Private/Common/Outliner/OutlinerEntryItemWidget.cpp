@@ -2,6 +2,8 @@
 
 #include "OutlinerEntryItemWidget.h"
 
+#include "SPinTypeSelector.h"
+
 #define LOCTEXT_NAMESPACE "SOutlinerEntryLabel"
 
 namespace UE::UAF::Editor
@@ -12,10 +14,53 @@ void SOutlinerEntryLabel::Construct(const FArguments& InArgs, FOutlinerEntryItem
 {
 	WeakSceneOutliner = StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared());
 	TreeItem = StaticCastSharedRef<FOutlinerEntryItem>(InTreeItem.AsShared());
+	
+	TSharedRef<SWidget> IconWidget = SNew(SImage)
+	.Image_Lambda([this]() -> const FSlateBrush*
+	{
+		const FSlateBrush* Brush = nullptr;
+		if (TreeItem.IsValid())
+		{
+			FSlateColor Color;
+			TreeItem.Pin()->GetItemIconAndColor(Brush, Color);
+		}
 
+		return Brush;
+	})
+	.ColorAndOpacity_Lambda([this]()
+	{
+		FSlateColor Color = GetForegroundColor();
+		if (TreeItem.IsValid())
+		{
+			const FSlateBrush* Brush = nullptr;
+			TreeItem.Pin()->GetItemIconAndColor(Brush, Color);
+		}
+
+		return Color;
+	})
+	.Visibility_Lambda([this]()
+	{
+		
+		const FSlateBrush* Brush = nullptr;
+		if (TreeItem.IsValid())
+		{
+			FSlateColor Color;
+			TreeItem.Pin()->GetItemIconAndColor(Brush, Color);
+		}
+
+		return Brush != nullptr ? EVisibility::Visible : EVisibility::Collapsed;
+	});
+	
 	ChildSlot
 	[
 		SNew(SHorizontalBox)
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.0f, 2.0f)
+		[
+			IconWidget
+		]
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
