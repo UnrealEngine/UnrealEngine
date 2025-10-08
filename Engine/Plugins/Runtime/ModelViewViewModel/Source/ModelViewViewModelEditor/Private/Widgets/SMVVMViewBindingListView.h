@@ -59,8 +59,9 @@ public:
 
 	enum class EFilterMode : uint8
 	{
-		Viewmodel = 0, // Display only bindings associated to a viewmodel
-		Verse = 1	// Display only bindings associated to a verse field
+		All = 0, // Display all bindings, no filtering
+		Viewmodel = 1, // Display only bindings associated to a viewmodel
+		Verse = 2	// Display only bindings associated to a verse field
 	};
 
 	EFilterMode GetActiveFilterMode() const;
@@ -88,7 +89,7 @@ private:
 	TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor;
 	mutable bool bSelectionChangedGuard = false;
 	FText FilterText;
-	EFilterMode FilterMode = EFilterMode::Verse;
+	EFilterMode FilterMode = EFilterMode::All;
 };
 
 } // namespace UE::MVVM
