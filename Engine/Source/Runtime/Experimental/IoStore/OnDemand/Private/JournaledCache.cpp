@@ -1787,6 +1787,7 @@ void FServiceThread::UnregisterCache(FCache* Cache)
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////
 void FServiceThread::SetGovernor(FDiskCacheGovernor* Gov)
 {
 	FWork Work;
