@@ -35,6 +35,8 @@ StructuredBuffer<FSkyLightVisibilityRays> SkyLightVisibilityRays;
 // bGBufferSampleOrigin - Indicates that the sample coordinate and world position were acquired from a g-buffer sample and that camera relative depth biasing should be used instead of just normal biased.
 // DeviceZ - The DeviceZ value from the g-buffer's depth buffer if bGBufferSampleOrigin is set to true, otherwise ignored.
 // bDecoupleSampleGeneration - Indicates weather or not to use decoupled sample generation for generating visibility rays, requires that the visibility ray buffer has been populated by the GenerateSkyLightVisibilityRaysCS pass.
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 void SkyLightEvaluate(
 	in const uint2 SampleCoord,
 	in const uint2 PixelCoord,
@@ -288,7 +290,7 @@ void SkyLightEvaluate(
 	}
 }
 
-
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 // special case of pixel coord == sample coord
 void SkyLightEvaluate(
 	in const uint2 SampleCoord,
