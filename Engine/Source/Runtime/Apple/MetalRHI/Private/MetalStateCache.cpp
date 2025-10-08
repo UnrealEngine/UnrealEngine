@@ -116,7 +116,7 @@ FORCEINLINE MTL::StoreAction GetConditionalMetalRTStoreAction(FMetalDevice& Devi
 	}	
 }
 
-FMetalStateCache::FMetalStateCache(FMetalDevice& MetalDevice, bool const bInImmediate)
+FMetalStateCache::FMetalStateCache(FMetalDevice& MetalDevice)
 : Device(MetalDevice)
 , DepthStore(MTL::StoreActionUnknown)
 , StencilStore(MTL::StoreActionUnknown)
@@ -136,7 +136,6 @@ FMetalStateCache::FMetalStateCache(FMetalDevice& MetalDevice, bool const bInImme
 , bIsRenderTargetActive(false)
 , bHasValidRenderTarget(false)
 , bHasValidColorTarget(false)
-, bImmediate(bInImmediate)
 {
 	FMemory::Memzero(Viewport);
 	FMemory::Memzero(Scissor);
@@ -664,8 +663,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 					ColorAttachment->setSlice(ArraySliceIndex);
 				}
 				
-				ColorAttachment->setLoadAction((Surface.Written || !bImmediate) ? GetMetalRTLoadAction(HighLevelLoadAction) : MTL::LoadActionClear);
-				FPlatformAtomics::InterlockedExchange(&Surface.Written, 1);
+				ColorAttachment->setLoadAction(GetMetalRTLoadAction(HighLevelLoadAction));
 				
 				bNeedsClear |= (ColorAttachment->loadAction() == MTL::LoadActionClear);
 				
@@ -1592,12 +1590,6 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
             checkNoEntry();
             break;
     }
-	
-	if (UAV->IsTexture())
-	{
-		// @TODO: this needs refactoring.
-		FPlatformAtomics::InterlockedExchange(&ResourceCast(UAV->GetTexture())->Written, 1);
-	}
 }
 
 void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency, MTL::Texture* Texture)
@@ -1784,12 +1776,6 @@ void FMetalStateCache::SetShaderUnorderedAccessView(EMetalShaderStages ShaderSta
 				break;
 			}
 	#endif
-		}
-
-		if (UAV->IsTexture())
-		{
-			// @todo this needs refactoring.
-			FPlatformAtomics::InterlockedExchange(&ResourceCast(UAV->GetTexture())->Written, 1);
 		}
 	}
 }

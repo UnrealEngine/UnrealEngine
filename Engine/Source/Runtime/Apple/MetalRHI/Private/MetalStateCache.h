@@ -44,7 +44,7 @@ struct FMetalDescriptorHeap;
 class FMetalStateCache
 {
 public:
-	FMetalStateCache(FMetalDevice& Device, bool const bInImmediate);
+	FMetalStateCache(FMetalDevice& Device);
 	~FMetalStateCache();
 	
 	/** Reset cached state for reuse */
@@ -202,9 +202,8 @@ public:
 		OverriddenDescriptorHeap = InHeap;
 	}
 	
-private:
 	void ConditionalUpdateBackBuffer(FMetalSurface& Surface);
-	
+private:
 	void SetDepthStencilState(FMetalDepthStencilState* InDepthStencilState);
 	void SetRasterizerState(FMetalRasterizerState* InRasterizerState);
 	
@@ -354,7 +353,6 @@ private:
 	bool bIsRenderTargetActive;
 	bool bHasValidRenderTarget;
 	bool bHasValidColorTarget;
-    bool bImmediate;
 	bool bIsParallelContext = false;
 };
 

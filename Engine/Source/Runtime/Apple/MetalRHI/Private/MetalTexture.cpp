@@ -546,7 +546,6 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	, Viewport          (nullptr)
 	, TotalTextureSize  (0)
 {
-	FPlatformAtomics::InterlockedExchange(&Written, 0);
 	check(CreateDesc.Extent.X > 0 && CreateDesc.Extent.Y > 0 && CreateDesc.NumMips > 0);
     
 	// the special back buffer surface will be updated in BeginDrawingViewport - no need to set the texture here
@@ -1032,8 +1031,6 @@ void FMetalSurface::UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext*
 	}
 	
 	FMetalDynamicRHI::Get().DeferredDelete(Source);
-	
-	FPlatformAtomics::InterlockedExchange(&Written, 1);
 	
 #if STATS
 	GMetalTexturePageOnTime += (FPlatformTime::Cycles64() - Start);
@@ -1788,8 +1785,6 @@ static void InternalUpdateTexture2D(FMetalRHICommandContext& Context, FRHITextur
 	{
         Tex->replaceRegion(Region, MipIndex, 0, Buffer->Contents(), SourcePitch, 0);
 	}
-
-	FPlatformAtomics::InterlockedExchange(&Texture->Written, 1);
 }
 
 void FMetalDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, const struct FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
@@ -1894,8 +1889,6 @@ static void InternalUpdateTexture3D(FMetalRHICommandContext& Context, FRHITextur
 	{
         Tex->replaceRegion(Region, MipIndex, 0, (uint8*)Buffer->Contents(), SourceRowPitch, SourceDepthPitch);
 	}
-
-	FPlatformAtomics::InterlockedExchange(&Texture->Written, 1);
 }
 
 FUpdateTexture3DData FMetalDynamicRHI::RHIBeginUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion3D& UpdateRegion)
@@ -1981,6 +1974,10 @@ void FMetalRHICommandContext::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHI
     FMetalSurface* MetalSrcTexture = GetMetalSurfaceFromRHITexture(SourceTextureRHI);
     FMetalSurface* MetalDestTexture = GetMetalSurfaceFromRHITexture(DestTextureRHI);
     
+	// Need to ensure that the src/dest texture are available if they are presentable
+	StateCache.ConditionalUpdateBackBuffer(*MetalSrcTexture);
+	StateCache.ConditionalUpdateBackBuffer(*MetalDestTexture);
+	
     const bool TextureFormatExactMatch = (SourceTextureRHI->GetFormat() == DestTextureRHI->GetFormat());
     const bool TextureFormatCompatible = MetalRHICopyTexutre_IsTextureFormatCompatible(SourceTextureRHI->GetFormat(), DestTextureRHI->GetFormat());
     
