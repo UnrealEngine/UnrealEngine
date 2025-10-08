@@ -233,10 +233,26 @@ namespace Chaos::LowLevelTest
 		TransformToLocalSpace(MassProps);
 
 		// Set up particle mass
-		ParticleGT.SetM(MassProps.Mass);
-		ParticleGT.SetInvM(1.0f / MassProps.Mass);
-		ParticleGT.SetI(MassProps.InertiaTensor.GetDiagonal());
-		ParticleGT.SetInvI(FVec3(1.0f) / MassProps.InertiaTensor.GetDiagonal());
+		if (MassProps.Mass > 0)
+		{
+			ParticleGT.SetM(MassProps.Mass);
+			ParticleGT.SetInvM(1.0f / MassProps.Mass);
+		}
+		else
+		{
+			ParticleGT.SetM(0);
+			ParticleGT.SetInvM(0);
+		}
+		if (MassProps.InertiaTensor.GetDiagonal().GetAbsMin() > 0)
+		{
+			ParticleGT.SetI(MassProps.InertiaTensor.GetDiagonal());
+			ParticleGT.SetInvI(FVec3(1.0f) / MassProps.InertiaTensor.GetDiagonal());
+		}
+		else
+		{
+			ParticleGT.SetI(FVec3(0));
+			ParticleGT.SetInvI(FVec3(0));
+		}
 		ParticleGT.SetCenterOfMass(MassProps.CenterOfMass);
 		ParticleGT.SetRotationOfMass(MassProps.RotationOfMass);
 	}

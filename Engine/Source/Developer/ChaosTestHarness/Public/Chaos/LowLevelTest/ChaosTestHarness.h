@@ -2,7 +2,7 @@
 
 #pragma once
 
-// From LowLevelTests Module
+// From LowLevelTest Module
 #include "TestHarness.h"
 
 #include "Chaos/LowLevelTest/ChaosTestCatch2.h"
