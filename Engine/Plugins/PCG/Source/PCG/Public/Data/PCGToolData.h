@@ -48,6 +48,9 @@ struct FPCGGraphToolData
 
 	UPROPERTY(EditAnywhere, Category = Tool)
 	TSubclassOf<AActor> InitialActorClassToSpawn;
+
+	UPROPERTY(EditAnywhere, Category = Tool)
+	FName NewActorLabel;
 };
 
 USTRUCT(BlueprintType)
@@ -72,7 +75,7 @@ struct FPCGInteractiveToolDataContainer
 
 		if (const TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* Data = FindToolDataStruct(WorkingDataIdentifier))
 		{
-			if (Data->GetScriptStruct()->IsChildOf(T::StaticStruct()) && Data->IsValid())
+			if (Data->IsValid() && Data->GetScriptStruct()->IsChildOf(T::StaticStruct()))
 			{
 				return Data->GetPtr<T>();
 			}
@@ -88,7 +91,7 @@ struct FPCGInteractiveToolDataContainer
 
 		if (TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* Data = FindMutableToolDataStruct(WorkingDataIdentifier))
 		{
-			if (Data->GetScriptStruct()->IsChildOf(T::StaticStruct()) && Data->IsValid())
+			if (Data->IsValid() && Data->GetScriptStruct()->IsChildOf(T::StaticStruct()))
 			{
 				return Data->GetMutablePtr<T>();
 			}

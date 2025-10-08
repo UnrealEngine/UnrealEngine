@@ -74,6 +74,8 @@ public:
 
 	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class);
 
+	void SetActorLabel(FName InLabel);
+
 	/** Tools can have a requirement on the working actor */
 	virtual bool IsWorkingActorCompatible(const AActor* InActor) const { return InActor != nullptr; }
 
@@ -179,6 +181,8 @@ public:
 protected:
 	/** Try to load the defaults (graph, actor class, ...) into the tool settings (ToolGraph, etc.). */
 	virtual TValueOrError<bool, FText> TryLoadDefaults();
+	virtual TValueOrError<bool, FText> InitActorAndComponent();
+	virtual bool InitializeWorkingDataForGraph();
 	
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
@@ -224,7 +228,7 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName="Component Name", Category = "PCG", meta = (TransientToolProperty, EditCondition="HasGeneratedPCGComponent()", EditConditionHides))
 	FName NewPCGComponentName;
 
-	UPROPERTY(EditAnywhere, Category = "PCG", meta=(TransientToolProperty, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "PCG", meta=(TransientToolProperty, EditCondition="HasSpawnedActor()", EditConditionHides))
 	TSubclassOf<AActor> ActorClassToSpawn;
 
 	/** The current time left before a graph refresh (in seconds). */
@@ -257,4 +261,6 @@ private:
 
 	UPROPERTY(meta = (TransientToolProperty))
 	TObjectPtr<UPCGGraphInstance> GraphInstanceCache;
+
+	TWeakObjectPtr<UInteractiveTool> Tool = nullptr;
 };
