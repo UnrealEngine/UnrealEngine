@@ -80,7 +80,7 @@ void SConnectionStatusBar::Construct(const FArguments& InArgs)
 
 const FSlateBrush* SConnectionStatusBar::GetStateBackgroundIcon() const
 {
-	return State == EState::WaitingForData ? FAppStyle::Get().GetBrush("DerivedData.RemoteCache.IdleBG") : FAppStyle::Get().GetBrush("DerivedData.RemoteCache.IdleBG");
+	return State == EState::WaitingForData ? FAppStyle::Get().GetBrush("DerivedData.RemoteCache.BusyBG") : FAppStyle::Get().GetBrush("DerivedData.RemoteCache.IdleBG");
 }
 
 FText SConnectionStatusBar::GetTitleText() const
