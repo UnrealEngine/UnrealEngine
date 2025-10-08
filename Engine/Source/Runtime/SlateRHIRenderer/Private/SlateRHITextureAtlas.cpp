@@ -41,13 +41,13 @@ void FSlateTextureAtlasRHI::ReleaseResources()
 	BeginReleaseResource(AtlasTexture);
 }
 
-void FSlateTextureAtlasRHI::UpdateTexture_RenderThread( FSlateTextureData* RenderThreadData )
+void FSlateTextureAtlasRHI::UpdateTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FSlateTextureData* RenderThreadData)
 {
 	check(IsInRenderingThread());
 
 	if (!AtlasTexture->IsInitialized())
 	{
-		AtlasTexture->InitResource(FRHICommandListImmediate::Get());
+		AtlasTexture->InitResource(RHICmdList);
 	}
 
 	check(AtlasTexture->IsInitialized());
@@ -58,14 +58,14 @@ void FSlateTextureAtlasRHI::UpdateTexture_RenderThread( FSlateTextureData* Rende
 	if ( RawBytesPtr != nullptr )
 	{
 		uint32 DestStride;
-		uint8* TempData = (uint8*)RHILockTexture2D(AtlasTexture->GetTypedResource(), 0, RLM_WriteOnly, /*out*/ DestStride, false);
+		uint8* TempData = (uint8*)RHICmdList.LockTexture2D(AtlasTexture->GetTypedResource(), 0, RLM_WriteOnly, /*out*/ DestStride, false);
 		// check(DestStride == (RenderThreadData->GetBytesPerPixel() * RenderThreadData->GetWidth())); // Temporarily disable check
 
 		if ( TempData != nullptr )
 		{
 			FMemory::Memcpy(TempData, RawBytesPtr, RenderThreadData->GetBytesPerPixel() * RenderThreadData->GetWidth() * RenderThreadData->GetHeight());
 
-			RHIUnlockTexture2D(AtlasTexture->GetTypedResource(), 0, false);
+			RHICmdList.UnlockTexture2D(AtlasTexture->GetTypedResource(), 0, false);
 		}
 	}
 
@@ -88,7 +88,7 @@ void FSlateTextureAtlasRHI::ConditionalUpdateTexture( )
 		ENQUEUE_RENDER_COMMAND(SlateUpdateAtlasTextureCommand)(
 			[Atlas, RenderThreadData](FRHICommandListImmediate& RHICmdList)
 			{
-				Atlas->UpdateTexture_RenderThread( RenderThreadData );
+				Atlas->UpdateTexture_RenderThread(RHICmdList, RenderThreadData);
 			});
 
 		bNeedsUpdate = false;

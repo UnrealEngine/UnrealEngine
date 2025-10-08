@@ -1136,7 +1136,7 @@ void FScene::GetReflectionCaptureData(UReflectionCaptureComponent* Component, FR
 	FlushRenderingCommands();
 }
 
-void UploadReflectionCapture_RenderingThread(FScene* Scene, const FReflectionCaptureData* CaptureData, const UReflectionCaptureComponent* CaptureComponent)
+void UploadReflectionCapture_RenderingThread(FRHICommandListImmediate& RHICmdList, FScene* Scene, const FReflectionCaptureData* CaptureData, const UReflectionCaptureComponent* CaptureComponent)
 {
 	// Due to memory limitations, it's possible for the in-memory size to be smaller than the originally captured size.
 	const int32 EffectiveTopMipSize = Scene->ReflectionSceneData.CubemapArray.GetCubemapSize();
@@ -1168,7 +1168,7 @@ void UploadReflectionCapture_RenderingThread(FScene* Scene, const FReflectionCap
 		for (int32 CubeFace = 0; CubeFace < CubeFace_MAX; CubeFace++)
 		{
 			uint32 DestStride = 0;
-			uint8* DestBuffer = (uint8*)RHILockTextureCubeFace(CubeMapArray, CubeFace, CaptureIndex, MipIndex, RLM_WriteOnly, DestStride, false);
+			uint8* DestBuffer = (uint8*)RHICmdList.LockTextureCubeFace(CubeMapArray, CubeFace, CaptureIndex, MipIndex, RLM_WriteOnly, DestStride, false);
 
 			// Handle DestStride by copying each row
 			for (int32 Y = 0; Y < MipSize; Y++)
@@ -1179,7 +1179,7 @@ void UploadReflectionCapture_RenderingThread(FScene* Scene, const FReflectionCap
 				FMemory::Memcpy(DestPtr, SourcePtr, MipSize * sizeof(FFloat16Color));
 			}
 
-			RHIUnlockTextureCubeFace(CubeMapArray, CubeFace, CaptureIndex, MipIndex, false);
+			RHICmdList.UnlockTextureCubeFace(CubeMapArray, CubeFace, CaptureIndex, MipIndex, false);
 		}
 
 		MipBaseIndex += CubeFaceBytes * CubeFace_MAX;
@@ -1463,7 +1463,7 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 				// This means switching between LightingScenarios only works if the scenario level is reloaded (not simply made hidden / visible again)
 				if (!CaptureData->HasBeenUploadedFinal())
 				{
-					UploadReflectionCapture_RenderingThread(Scene, CaptureData, CaptureComponent);
+					UploadReflectionCapture_RenderingThread(RHICmdList, Scene, CaptureData, CaptureComponent);
 
 					CaptureData->OnDataUploadedToGPUFinal();
 				}

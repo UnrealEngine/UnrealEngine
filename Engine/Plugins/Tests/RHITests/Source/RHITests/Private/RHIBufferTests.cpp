@@ -29,9 +29,9 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 		FRHIStagingBuffer* StagingBuffer = StagingBuffers[Index];
 		uint32 NumBytes = Buffer->GetSize();
 
-		void* Memory = RHILockStagingBuffer(StagingBuffer, 0, NumBytes);
+		void* Memory = RHICmdList.LockStagingBuffer(StagingBuffer, 0, NumBytes);
 		bool Result = VerifyCallback(Index, Memory, NumBytes);
-		RHIUnlockStagingBuffer(StagingBuffer);
+		RHICmdList.UnlockStagingBuffer(StagingBuffer);
 
 		if (!Result)
 		{
@@ -78,7 +78,7 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 		RHICmdList.BlockUntilGPUIdle();
 		RHICmdList.FlushResources();
 
-		void* Memory = RHILockStagingBuffer(StagingBuffer, 0, NumBytes);
+		void* Memory = RHICmdList.LockStagingBuffer(StagingBuffer, 0, NumBytes);
 
 		check(ExpectedData.Num() == NumBytes);
 		Result = FMemory::Memcmp(ExpectedData.GetData(), Memory, NumBytes) == 0;
@@ -95,7 +95,7 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
 		}
 
-		RHIUnlockStagingBuffer(StagingBuffer);
+		RHICmdList.UnlockStagingBuffer(StagingBuffer);
 	}
 
 	// Immediate flush to clean up the staging buffer / other resources

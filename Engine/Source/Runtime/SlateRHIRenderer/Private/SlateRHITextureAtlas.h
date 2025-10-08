@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Textures/TextureAtlas.h"
 
+class FRHICommandListImmediate;
 class FSlateTexture2DRHIRef;
 struct FSlateTextureData;
 
@@ -44,9 +45,10 @@ public:
 	/**
 	 * Updates the texture on the render thread.
 	 *
+	 * @param RHICmdList
 	 * @param RenderThreadData
 	 */
-	void UpdateTexture_RenderThread( FSlateTextureData* RenderThreadData );
+	void UpdateTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FSlateTextureData* RenderThreadData);
 
 public:
 

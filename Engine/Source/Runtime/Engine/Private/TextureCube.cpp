@@ -483,9 +483,9 @@ public:
 				if( MipData[FaceIndex][MipIndex] != NULL )
 				{
 					uint32 DestStride;
-					void* TheMipData = RHILockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, RLM_WriteOnly, DestStride, false );
+					void* TheMipData = RHICmdList.GetAsImmediate().LockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, RLM_WriteOnly, DestStride, false );
 					GetData( FaceIndex, MipIndex, TheMipData, DestStride );
-					RHIUnlockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, false );
+					RHICmdList.GetAsImmediate().UnlockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, false );
 				}
 			}
 		}

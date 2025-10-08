@@ -204,7 +204,7 @@ TFuture<void> FImagePlateSourceFrame::CopyTo(UTexture* DestinationTexture)
 			}
 
 			uint32 DestPitch = 0;
-			uint8* DestinationBuffer = (uint8*)RHILockTexture2D(Texture2DRHI, 0, RLM_WriteOnly, DestPitch, false);
+			uint8* DestinationBuffer = (uint8*)RHICmdList.LockTexture2D(Texture2DRHI, 0, RLM_WriteOnly, DestPitch, false);
 			if (!DestinationBuffer)
 			{
 				UE_LOG(LogImagePlateFileSequence, Warning, TEXT("Unable to lock texture for write"));
@@ -233,7 +233,7 @@ TFuture<void> FImagePlateSourceFrame::CopyTo(UTexture* DestinationTexture)
 				}
 			}
 
-			RHIUnlockTexture2D(Texture2DRHI, 0, false);
+			RHICmdList.UnlockTexture2D(Texture2DRHI, 0, false);
 
 			CommandData->Promise.SetValue();
 		}

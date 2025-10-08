@@ -159,9 +159,9 @@ public:
 				for (uint32 FaceIndex = 0u; FaceIndex < 6u; ++FaceIndex)
 				{
 					uint32 DestStride;
-					void* TheMipData = RHILockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, false);
+					void* TheMipData = RHICmdList.GetAsImmediate().LockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, false);
 					GetData(ArrayIndex, FaceIndex, MipIndex, TheMipData, DestStride);
-					RHIUnlockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, false);
+					RHICmdList.GetAsImmediate().UnlockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, false);
 				}
 			}
 		}

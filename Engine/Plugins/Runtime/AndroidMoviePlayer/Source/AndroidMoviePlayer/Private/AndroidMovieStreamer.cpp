@@ -105,8 +105,6 @@ bool FAndroidMediaPlayerStreamer::Tick(FRHICommandListBase& RHICmdList, float De
 
 	if (IsInRenderingThread())
 	{
-		FRHICommandListImmediate& RHICommandList = GetImmediateCommandList_ForRenderCommand();
-
 		int32 NextPosition = JavaMediaPlayer->GetCurrentPosition();
 		if (CurrentPosition != NextPosition)
 		{
@@ -115,14 +113,14 @@ bool FAndroidMediaPlayerStreamer::Tick(FRHICommandListBase& RHICmdList, float De
 
 			if (!CurrentTexture->IsInitialized())
 			{
-				CurrentTexture->InitResource(RHICommandList);
+				CurrentTexture->InitResource(RHICmdList);
 			}
 
 			if (!FAndroidMisc::ShouldUseVulkan())
 			{
 				if (IsRunningRHIInSeparateThread())
 				{
-					new (RHICommandList.AllocCommand<FRHICommandUpdateTextureMovieSample>()) FRHICommandUpdateTextureMovieSample(JavaMediaPlayer, CurrentTexture);
+					new (RHICmdList.AllocCommand<FRHICommandUpdateTextureMovieSample>()) FRHICommandUpdateTextureMovieSample(JavaMediaPlayer, CurrentTexture);
 				}
 				else
 				{
@@ -137,9 +135,9 @@ bool FAndroidMediaPlayerStreamer::Tick(FRHICommandListBase& RHICmdList, float De
 				void* LastFrameData = nullptr;
 				if(JavaMediaPlayer->GetVideoLastFrameData(LastFrameData, SampleCount))
 				{
-					void* DestTextureData = RHILockTexture2D(CurrentTexture->GetTypedResource(), 0, RLM_WriteOnly, Stride, false);
+					void* DestTextureData = RHICmdList.GetAsImmediate().LockTexture2D(CurrentTexture->GetTypedResource(), 0, RLM_WriteOnly, Stride, false);
 					FMemory::Memcpy(DestTextureData, LastFrameData, SampleCount);
-					RHIUnlockTexture2D(CurrentTexture->GetTypedResource(), 0, false);
+					RHICmdList.GetAsImmediate().UnlockTexture2D(CurrentTexture->GetTypedResource(), 0, false);
 				}
 			}
 
@@ -293,9 +291,9 @@ bool FAndroidMediaPlayerStreamer::StartNextMovie()
 	
 				// clear texture to black
 				uint32 Stride = 0;
-				void* TextureBuffer = RHILockTexture2D(TextureRHIRef->GetTypedResource(), 0, RLM_WriteOnly, Stride, false);
+				void* TextureBuffer = RHICmdList.LockTexture2D(TextureRHIRef->GetTypedResource(), 0, RLM_WriteOnly, Stride, false);
 				FMemory::Memset(TextureBuffer, 0, FrameBytes);
-				RHIUnlockTexture2D(TextureRHIRef->GetTypedResource(), 0, false);
+				RHICmdList.UnlockTexture2D(TextureRHIRef->GetTypedResource(), 0, false);
 
 				RHICmdList.Transition(FRHITransitionInfo(TextureRHIRef->GetTypedResource(), ERHIAccess::Unknown, ERHIAccess::SRVMask));
 			});
