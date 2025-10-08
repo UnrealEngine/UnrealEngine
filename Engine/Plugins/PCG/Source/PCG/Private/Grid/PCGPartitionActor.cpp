@@ -416,10 +416,26 @@ UPCGComponent* APCGPartitionActor::GetLocalComponent(const UPCGComponent* Origin
 	{
 		return *LocalComponent;
 	}
-	else if (bRebuildMappingOnNullEntries && (OriginalToLocal.Contains(nullptr) || (OriginalToLocal.Num() != LocalToOriginal.Num())))
+	else if (bRebuildMappingOnNullEntries)
 	{
-		const_cast<APCGPartitionActor*>(this)->RebuildOriginalToLocal();
-		return GetLocalComponent(OriginalComponent, /*bRebuildMappingOnNullEntries=*/false);
+		bool bNeedsRebuild = OriginalToLocal.Num() != LocalToOriginal.Num();
+		if (!bNeedsRebuild)
+		{
+			for (const auto& OriginalToLocalItem : OriginalToLocal)
+			{
+				if (!OriginalToLocalItem.Key.ResolveObjectPtr())
+				{
+					bNeedsRebuild = true;
+					break;
+				}
+			}
+		}
+		
+		if(bNeedsRebuild)
+		{
+			const_cast<APCGPartitionActor*>(this)->RebuildOriginalToLocal();
+			return GetLocalComponent(OriginalComponent, /*bRebuildMappingOnNullEntries=*/false);
+		}
 	}
 
 	return nullptr;
@@ -506,7 +522,13 @@ bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TA
 		}
 
 		// Remove all dead entries
-		OriginalToLocal.Remove(nullptr);
+		for (auto It = OriginalToLocal.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtr())
+			{
+				It.RemoveCurrent();
+			}
+		}
 	}
 
 	return bModified;
