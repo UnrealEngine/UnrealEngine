@@ -272,6 +272,12 @@ public:
 		const FString& OldNodeUID,
 		const FString& ParentNodeUID = TEXT(""));
 
+	template<typename PREDICATE_CLASS>
+	inline void SortNodes(const PREDICATE_CLASS& Predicate)
+	{
+		Nodes.ValueSort(Predicate);
+	}
+
 private:
 
 	void InternalReorderChildren(TArray<FString>& Children) const;

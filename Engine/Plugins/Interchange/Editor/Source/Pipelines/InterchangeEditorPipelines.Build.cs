@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"InputCore",
 					"InterchangePipelines",
+					"InterchangeNodes",
 					"MainFrame",
 					"Projects",
 					"PropertyEditor",

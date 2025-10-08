@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "SInterchangeGraphInspectorWindow.h"
 
-#include "DetailsViewArgs.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Framework/Commands/UICommandList.h"
-#include "GameFramework/Actor.h"
-#include "Framework/Views/TableViewMetadata.h"
-#include "IDetailsView.h"
-#include "IDocumentation.h"
+#include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
+
+#include "DetailsViewArgs.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Views/TableViewMetadata.h"
+#include "GameFramework/Actor.h"
+#include "IDetailsView.h"
+#include "IDocumentation.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "Styling/SlateIconFinder.h"
@@ -500,6 +503,35 @@ void SInterchangeGraphInspectorWindow::Construct(const FArguments& InArgs)
 
 	check(InterchangeBaseNodeContainer != nullptr);
 	check(OwnerWindow.IsValid());
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SInterchangeGraphInspectorWindow::SortingNodes)
+
+		InterchangeBaseNodeContainer->SortNodes(
+			[](const UInterchangeBaseNode& LHS, const UInterchangeBaseNode& RHS)
+			{
+				const bool bLeftIsFactory = LHS.IsA<UInterchangeFactoryBaseNode>();
+				const bool bRightIsFactory = RHS.IsA<UInterchangeFactoryBaseNode>();
+				const bool bLeftIsScene = LHS.IsA<UInterchangeSceneNode>();
+				const bool bRightIsScene = RHS.IsA<UInterchangeSceneNode>();
+
+				// Always put scene nodes above other nodes
+				if (bLeftIsScene != bRightIsScene)
+				{
+					return bLeftIsScene > bRightIsScene;
+				}
+				// Then prefer other nodes above factory nodes
+				else if (bLeftIsFactory != bRightIsFactory)
+				{
+					return bLeftIsFactory < bRightIsFactory;
+				}
+				else
+				{
+					return LHS.GetDisplayLabel() < RHS.GetDisplayLabel();
+				}
+			}
+		);
+	}
 
 	this->ChildSlot
 	[
