@@ -4,6 +4,7 @@
 #include "BaseGizmos/GizmoElementBase.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "BaseGizmos/TransformProxy.h"
+#include "BaseGizmos/ViewBasedTransformAdjusters.h"
 #include "Engine/EngineTypes.h"    // FHitResult
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementHitTargets)
@@ -42,8 +43,14 @@ FInputRayHit UGizmoElementHitTarget::IsHit(const FInputDeviceRay& ClickPos) cons
 {
 	if (GizmoElement && GizmoViewContext && GizmoTransformProxy && (!Condition || Condition(ClickPos)))
 	{
+		FTransform Transform = GizmoTransformProxy->GetTransform();
+		if (TransformAdjuster.IsValid())
+		{
+			Transform = TransformAdjuster->GetAdjustedComponentToWorld(*GizmoViewContext, Transform);
+		}
+
 		UGizmoElementBase::FLineTraceTraversalState LineTraceState;
-		LineTraceState.Initialize(GizmoViewContext, GizmoTransformProxy->GetTransform());
+		LineTraceState.Initialize(GizmoViewContext, Transform);
 
 		UGizmoElementBase::FLineTraceOutput LineTraceOutput;		
 		return GizmoElement->LineTrace(GizmoViewContext, LineTraceState, ClickPos.WorldRay.Origin, ClickPos.WorldRay.Direction, LineTraceOutput);
@@ -91,6 +98,16 @@ void UGizmoElementHitTarget::UpdateSubdueState(bool bSubdued)
 	ToggleElementInteractionState(GizmoElement, EGizmoElementInteractionState::Subdued, bSubdued);
 }
 
+void UGizmoElementHitTarget::SetTransformAdjuster(const TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster>& InAdjuster)
+{
+	TransformAdjuster = InAdjuster;
+}
+
+TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> UGizmoElementHitTarget::GetTransformAdjuster() const
+{
+	return TransformAdjuster;
+}
+
 UGizmoElementHitTarget* UGizmoElementHitTarget::Construct(UGizmoElementBase* InGizmoElement, UGizmoViewContext* InGizmoViewContext, UObject* Outer)
 {
 	UGizmoElementHitTarget* NewHitTarget = NewObject<UGizmoElementHitTarget>(Outer);
@@ -103,8 +120,14 @@ FInputRayHit UGizmoElementHitMultiTarget::IsHit(const FInputDeviceRay& ClickPos)
 {
 	if (GizmoElement && GizmoViewContext && GizmoTransformProxy && (!Condition || Condition(ClickPos)))
 	{
+		FTransform Transform = GizmoTransformProxy->GetTransform();
+		if (TransformAdjuster.IsValid())
+		{
+			Transform = TransformAdjuster->GetAdjustedComponentToWorld(*GizmoViewContext, Transform);
+		}
+
 		UGizmoElementBase::FLineTraceTraversalState LineTraceState;
-		LineTraceState.Initialize(GizmoViewContext, GizmoTransformProxy->GetTransform());
+		LineTraceState.Initialize(GizmoViewContext, Transform);
 
 		UGizmoElementBase::FLineTraceOutput LineTraceOutput;
 		return GizmoElement->LineTrace(GizmoViewContext, LineTraceState, ClickPos.WorldRay.Origin, ClickPos.WorldRay.Direction, LineTraceOutput);
@@ -201,6 +224,16 @@ void UGizmoElementHitMultiTarget::UpdateHittableState(bool bHittable, uint32 Par
 	}
 
 	GizmoElement->UpdatePartHittableState(bHittable, PartIdentifier, bInAllowMultipleElements);
+}
+
+void UGizmoElementHitMultiTarget::SetTransformAdjuster(const TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster>& InAdjuster)
+{
+	TransformAdjuster = InAdjuster;
+}
+
+TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> UGizmoElementHitMultiTarget::GetTransformAdjuster() const
+{
+	return TransformAdjuster;
 }
 
 UGizmoElementHitMultiTarget* UGizmoElementHitMultiTarget::Construct(UGizmoElementBase* InGizmoElement, UGizmoViewContext* InGizmoViewContext, UObject* Outer)
