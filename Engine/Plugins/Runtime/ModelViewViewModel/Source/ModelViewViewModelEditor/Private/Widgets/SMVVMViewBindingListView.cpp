@@ -128,11 +128,14 @@ namespace Private
 
 	void FilterEntryList(FString FilterString, TOptional<SBindingsList::EFilterMode> FilterMode, const TArray<TSharedPtr<FBindingEntry>>& RootGroups, TArray<TSharedPtr<FBindingEntry>>& FilteredRootGroups, UMVVMBlueprintView* BlueprintView, UMVVMWidgetBlueprintExtension_View* MVVMExtensionPtr)
 	{
+		TArray<TSharedPtr<FBindingEntry>> FirstFilterRootGroups;
+
 		// First filtering pass: filter based on the filter mode.
-		if (FilterMode.IsSet())
+		if (FilterMode.IsSet() && FilterMode.GetValue() != SBindingsList::EFilterMode::All)
 		{
 			for (const TSharedPtr<FBindingEntry>& GroupEntry : RootGroups)
 			{
+				bool bNeedGroupEntry = false;
 				for (TSharedPtr<FBindingEntry> Entry : GroupEntry->GetAllChildren())
 				{
 					FBindingEntry* EntryPtr = Entry.Get();
@@ -157,14 +160,22 @@ namespace Private
 					if (!bHasLink || bEntryHasMatchingLink || bChildHasMatchingLink)
 					{
 						GroupEntry->AddFilteredChild(Entry);
+						bNeedGroupEntry = true;
 					}
 					else
 					{
 						GroupEntry->SetUseFilteredChildList();
 					}
 				}
+				if (bNeedGroupEntry)
+				{
+					FirstFilterRootGroups.Add(GroupEntry);
+				}
 			}
-
+		}
+		else
+		{
+			FirstFilterRootGroups = RootGroups;
 		}
 
 		// Second filtering pass: filter based on the filter string.
@@ -224,7 +235,7 @@ namespace Private
 			};
 			FAddFilteredEntry AddFilteredEntry = FAddFilteredEntry(IsAllKeywordsInString, SearchKeywords, BlueprintView, MVVMExtensionPtr->GetWidgetBlueprint());
 
-			for (const TSharedPtr<FBindingEntry>& GroupEntry : RootGroups)
+			for (const TSharedPtr<FBindingEntry>& GroupEntry : FirstFilterRootGroups)
 			{
 				FString EntryString = GroupEntry->GetSearchNameString(BlueprintView, MVVMExtensionPtr->GetWidgetBlueprint());
 
@@ -244,7 +255,7 @@ namespace Private
 		}
 		else
 		{
-			FilteredRootGroups = RootGroups;
+			FilteredRootGroups = FirstFilterRootGroups;
 		}
 	}
 
