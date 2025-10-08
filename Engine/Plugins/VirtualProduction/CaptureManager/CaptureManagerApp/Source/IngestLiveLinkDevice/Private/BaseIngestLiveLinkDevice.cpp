@@ -63,6 +63,24 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 	}
 }
 
+/** Convenience RAII object to clean up the working area when the scope ends - it just saves us forgetting to do it */
+class FScopedWorkingArea
+{
+public:
+	FScopedWorkingArea(FString InDirectoryPath) :
+		DirectoryPath(MoveTemp(InDirectoryPath))
+	{
+	}
+
+	~FScopedWorkingArea()
+	{
+		TryCleanUpWorkingDirectory(DirectoryPath);
+	}
+
+private:
+	const FString DirectoryPath;
+};
+
 } // namespace UE::CaptureManager::Private
 
 class UBaseIngestLiveLinkDevice::FImpl : public TSharedFromThis<UBaseIngestLiveLinkDevice::FImpl>
@@ -134,8 +152,11 @@ void UBaseIngestLiveLinkDevice::FImpl::OnDeviceRemoved(TArray<int32> TakeIdentif
 
 void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBaseIngestLiveLinkDevice_IngestTake);
+
 	if (!TaskWaiter.CreateTask())
 	{
+		Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::InternalError, TEXT("Failed to create task waiter")));
 		return;
 	}
 
@@ -190,12 +211,13 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 		Converters.Remove(TakeId);
 	}
 
+	// Shared just so we can pass it into the  completion callback without invoking the destructor (can't use unique due to branch structure below)
+	TSharedRef<FScopedWorkingArea> ScopedWorkingArea = MakeShared<FScopedWorkingArea>(Params.TakeOutputDirectory);
+
 	if (Result.HasValue())
 	{
 		if (IngestOptions->UploadHostName.IsEmpty())
 		{
-			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
-
 			FString Message = TEXT("The upload endpoint was not specified (it was an empty string), try setting a default in the hub settings");
 			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
 			return;
@@ -213,9 +235,10 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 		// The endpoint was not found at all
 		if (!WeakUnrealEndpoint)
 		{
-			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
-
-			FString Message = FString::Printf(TEXT("Upload failed because the requested endpoint was not found: %s"), *IngestOptions->UploadHostName);
+			FString Message = FString::Printf(
+				TEXT("Upload failed because the requested endpoint was not found (check the ingest server is running in UE): %s"),
+				*IngestOptions->UploadHostName
+			);
 			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
 			return;
 		}
@@ -225,8 +248,6 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 		// The endpoint was found but has since expired
 		if (!UnrealEndpoint)
 		{
-			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
-
 			FString Message = FString::Printf(TEXT("Upload failed because the requested endpoint has expired: %s"), *IngestOptions->UploadHostName);
 			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
 			return;
@@ -244,8 +265,6 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 
 		if (!bIsConnected)
 		{
-			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
-
 			FString EndpointInfoString = UnrealEndpointInfoToString(UnrealEndpoint->GetInfo());
 			FString Message = FString::Printf(TEXT("Upload failed because we timed out connecting to the endpoint: %s"), *EndpointInfoString);
 			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::UnrealEndpointConnectionTimedOut, MoveTemp(Message)));
@@ -270,10 +289,8 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 
 		TakeUploadTask->Complete().BindLambda(
 			// We need to keep the Impl alive until the task is complete, as we need to use it
-			[Impl = SharedThis(this), ProcessHandle = InProcessHandle, TakeOutputDirectory = Params.TakeOutputDirectory](const FString& InMessage, const int32 InStatusCode)
+			[Impl = SharedThis(this), ProcessHandle = InProcessHandle, TakeOutputDirectory = Params.TakeOutputDirectory, ScopedWorkingArea = ScopedWorkingArea](const FString& InMessage, const int32 InStatusCode)
 			{
-				TryCleanUpWorkingDirectory(TakeOutputDirectory);
-
 				FScopeLock TakeUploadsRemoveLock(&Impl->Mutex);
 				Impl->TakeUploads.Remove(ProcessHandle->GetTakeId());
 				TakeUploadsRemoveLock.Unlock();
@@ -289,8 +306,8 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 			}
 		);
 
-		FGuid TaskID;
-		const bool bAddOk = UnrealEndpoint->AddTakeUploadTask(MoveTemp(TakeUploadTask), TaskID);
+		FGuid TaskID = TakeUploadTask->GetTaskID();
+		const bool bAddOk = UnrealEndpoint->AddTakeUploadTask(MoveTemp(TakeUploadTask));
 
 		if (bAddOk)
 		{
@@ -304,13 +321,12 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 		}
 		else
 		{
-			ensureMsgf(false, TEXT("Failed to lookup take directory for take id %d"), TakeId);
+			FString Message = FString::Printf(TEXT("Failed to add upload task: %s"), *TaskID.ToString());
+			Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::InternalError, MoveTemp(Message)));
 		}
 	}
 	else
 	{
-		TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
-
 		FCaptureDataConverterError Error = Result.StealError();
 
 		FText Message = FText::Join(FText::FromString(TEXT("\n\r")), Error.GetErrors());
@@ -320,6 +336,8 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 
 void UBaseIngestLiveLinkDevice::FImpl::CancelIngest(int32 InTakeId)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBaseIngestLiveLinkDevice_CancelIngest);
+
 	using namespace UE::CaptureManager;
 
 	FScopeLock ScopeLock(&Mutex);
@@ -359,6 +377,8 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 																				  FCaptureDataConverterParams& InParams)
 {
 	using namespace UE::CaptureManager;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBaseIngestLiveLinkDevice_RunConversion);
 
 	FTaskProgress::FTask ConvertTask = InTaskProgress->StartTask();
 

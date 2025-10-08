@@ -53,24 +53,33 @@ void FConnectStarter::Connect(FConnectHandler InConnectHandler)
 
 	AddContext(Request->Guid, MoveTemp(InConnectHandler));
 
-	Endpoint->Send(Request, Address);
+	SendMessage(Request);
 }
 
 void FConnectStarter::Disconnect()
 {
+	using namespace UE::CaptureManager;
+
 	bConnected = false;
 
-	{
-		FScopeLock Lock(&Mutex);
-		Contexts.Empty();
-	}
+	FScopeLock Lock(&Mutex);
+
+	// Take a copy, so we can execute the handler without holding the lock
+	FDisconnectHandler LocalDisconnectHandler = Handler;
+	Contexts.Empty();
+	Lock.Unlock();
+
+	// Send a hangup message so that UE can drop its side of the connection
+	FCaptureManagerHangUp* HangUp = FMessageEndpoint::MakeMessage<FCaptureManagerHangUp>();
+	SendMessage(HangUp);
 
 	TimerManager->RemoveTimer(KeepAlive);
-	Handler.ExecuteIfBound();
+	LocalDisconnectHandler.ExecuteIfBound();
 }
 
 void FConnectStarter::SetDisconnectHandler(FDisconnectHandler InHandler)
 {
+	FScopeLock ScopeLock(&Mutex);
 	Handler = MoveTemp(InHandler);
 }
 
@@ -102,7 +111,7 @@ FGuid FConnectStarter::SendPingRequest(FPingCallback InResponseCb)
 		PingContexts.Add(MoveTemp(RequestGuid), MoveTemp(InResponseCb));
 	}
 
-	Endpoint->Send(Request, Address);
+	SendMessage(Request);
 
 	return RequestGuid;
 }
@@ -172,12 +181,12 @@ void FConnectStarter::OnKeepAliveInterval()
 		{
 			This->bConnected = false;
 
-			{
-				FScopeLock Lock(&This->Mutex);
-				This->Contexts.Remove(RequestGuid);
-			}
+			FScopeLock Lock(&This->Mutex);
+			This->Contexts.Remove(RequestGuid);
+			FDisconnectHandler LocalDisconnectHandler = This->Handler;
+			Lock.Unlock();
 
-			This->Handler.ExecuteIfBound();
+			LocalDisconnectHandler.ExecuteIfBound();
 		}
 
 		This->TimerManager->RemoveTimer(This->KeepAlive);

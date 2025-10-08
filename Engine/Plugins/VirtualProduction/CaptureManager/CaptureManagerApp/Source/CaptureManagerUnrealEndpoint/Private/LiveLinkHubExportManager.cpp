@@ -30,6 +30,8 @@ int32 FLiveLinkHubExportManager::ExportTake(const FLiveLinkHubExportClient::FTak
 											const FString& InTakeDirectory,
 											const FTakeMetadata& InTakeMetadata)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubExportManager_ExportTake);
+
 	FScopeLock Lock(&Mutex);
 
 	if (Workers.IsEmpty())
@@ -43,14 +45,19 @@ int32 FLiveLinkHubExportManager::ExportTake(const FLiveLinkHubExportClient::FTak
 	return PreferredWorkerIndex;
 }
 
-void FLiveLinkHubExportManager::AbortExport(int32 InWorkerIndex)
+bool FLiveLinkHubExportManager::AbortExport(int32 InWorkerIndex)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubExportManager_AbortExport);
+
 	FScopeLock Lock(&Mutex);
 
 	if (Workers.IsValidIndex(InWorkerIndex))
 	{
 		Workers[InWorkerIndex]->AbortCurrentTakeUpload();
+		return true;
 	}
+
+	return false;
 }
 
 FGuid FLiveLinkHubExportManager::GetClientId() const

@@ -21,7 +21,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnProcess, T InElem)
 
 	TQueueRunner(FOnProcess InProcess)
-		: bRunning(true)
+		: bRunning(false)
 		, OnProcess(MoveTemp(InProcess))
 	{
 		Thread.Reset(FRunnableThread::Create(this, TEXT("Queue Runner"), 128 * 1024, TPri_Normal, FPlatformAffinity::GetPoolThreadMask()));
@@ -29,7 +29,10 @@ public:
 
 	virtual ~TQueueRunner() override
 	{
-		Thread->Kill(true);
+		if (Thread)
+		{
+			Thread->Kill(true);
+		}
 	}
 
 	void Add(T InElement)
@@ -57,6 +60,8 @@ protected:
 
 	virtual uint32 Run() override
 	{
+		bRunning = true;
+
 		T Elem;
 	
 		while (bRunning.load())

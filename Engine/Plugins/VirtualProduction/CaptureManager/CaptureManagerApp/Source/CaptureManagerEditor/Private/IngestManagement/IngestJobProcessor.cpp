@@ -119,7 +119,7 @@ void FIngestJobProcessor::StartProcessing()
 		{
 			FScopeLock Lock(&CriticalSection);
 			Executors.Emplace(
-				MakeUnique<FIngestJobExecutor>(
+				FIngestJobExecutor::Create(
 					FString::Printf(TEXT("Ingest Executor %d"), NumExecutor + 1),
 					ProcessingQueue,
 					MoveTemp(OnComplete),
@@ -141,12 +141,12 @@ void FIngestJobProcessor::StopProcessing()
 
 	FScopeLock Lock(&CriticalSection);
 
-	for (const TUniquePtr<FIngestJobExecutor>& Executor : Executors)
+	for (const TSharedRef<FIngestJobExecutor>& Executor : Executors)
 	{
 		Executor->Stop();
 	}
 
-	// IsProcessing will return true until all the processors have terminated
+	// IsProcessing will return true until all the executors have terminated
 }
 
 bool FIngestJobProcessor::IsProcessing() const
@@ -199,7 +199,7 @@ void FIngestJobProcessor::StopProcessingForDevice(const FGuid& InDeviceId)
 
 	FScopeLock Lock(&CriticalSection);
 
-	for (const TUniquePtr<FIngestJobExecutor>& Executor : Executors)
+	for (const TSharedRef<FIngestJobExecutor>& Executor : Executors)
 	{
 		Executor->CancelForDevice(InDeviceId);
 	}

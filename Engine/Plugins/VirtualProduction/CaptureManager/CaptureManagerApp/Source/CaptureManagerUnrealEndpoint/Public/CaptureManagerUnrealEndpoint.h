@@ -73,7 +73,7 @@ public:
 		Connected
 	};
 
-	FUnrealEndpoint(FUnrealEndpointInfo InEndpointInfo);
+	explicit FUnrealEndpoint(FUnrealEndpointInfo InEndpointInfo);
 	~FUnrealEndpoint();
 
 	/**
@@ -91,6 +91,11 @@ public:
 	void StopConnection();
 
 	/**
+	* @brief Permanently retires the endpoint and stops the connection. This prevents further API calls from functioning.
+	*/
+	void Retire();
+
+	/**
 	* @brief Blocks until either the connection is made or the timeout is exceeded.
 	*
 	* @returns true if the connection is ready, false if the timeout was exceeded.
@@ -102,7 +107,7 @@ public:
 	*
 	* @returns true if successful, false if errors occurred.
 	*/
-	bool AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTakeUploadTask, FGuid& OutTaskID);
+	bool AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTakeUploadTask);
 
 	/**
 	* @brief Cancels the upload task with the supplied task ID.
@@ -112,7 +117,7 @@ public:
 	/**
 	* @returns Information about the unreal endpoint.
 	*/
-	const FUnrealEndpointInfo& GetInfo() const;
+	FUnrealEndpointInfo GetInfo() const;
 
 private:
 	struct FImpl;

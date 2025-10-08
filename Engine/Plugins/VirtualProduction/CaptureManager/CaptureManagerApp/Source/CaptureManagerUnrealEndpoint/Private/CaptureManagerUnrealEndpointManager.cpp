@@ -145,15 +145,20 @@ void FUnrealEndpointManager::FImpl::Start()
 		{
 			std::unique_lock<std::mutex> LockGuard(Mutex);
 
-			const int32 IndexToRemove = Endpoints.IndexOfByPredicate(
+			const TSharedRef<FUnrealEndpoint>* FoundEndpoint = Endpoints.FindByPredicate(
 				[&InEndpointId](const TSharedRef<FUnrealEndpoint>& InEndpoint)
 				{
 					return InEndpoint->GetInfo().EndpointID == InEndpointId;
 				}
 			);
 
-			if (IndexToRemove != INDEX_NONE)
+			if (FoundEndpoint)
 			{
+				const int32 IndexToRemove = static_cast<int32>(FoundEndpoint - Endpoints.GetData());
+
+				// Retire the endpoint and prevent others from using/restarting it. The manager is no longer tracking 
+				// this endpoint so we don't want the user to hold onto it or to start it back up.
+				(*FoundEndpoint)->Retire();
 				Endpoints.RemoveAt(IndexToRemove);
 			}
 
@@ -175,6 +180,11 @@ void FUnrealEndpointManager::FImpl::Stop()
 		DiscoveryRequester->ClientFound().Remove(EndpointFoundDelegateHandle);
 		DiscoveryRequester->ClientLost().Remove(EndpointLostDelegateHandle);
 		DiscoveryRequester.Reset();
+	}
+
+	for (const TSharedRef<FUnrealEndpoint>& Endpoint : Endpoints)
+	{
+		Endpoint->StopConnection();
 	}
 
 	Endpoints.Empty();

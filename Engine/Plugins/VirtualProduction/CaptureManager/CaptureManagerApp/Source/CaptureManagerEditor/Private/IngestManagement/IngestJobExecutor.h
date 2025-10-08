@@ -10,14 +10,37 @@ namespace UE::CaptureManager
 {
 class FIngestJobQueue;
 
-class FIngestJobExecutor : public FRunnable
+class FIngestJobExecutor : public FRunnable, public TSharedFromThis<FIngestJobExecutor>
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	DECLARE_DELEGATE(FOnComplete);
 	DECLARE_DELEGATE_TwoParams(FJobProcessingStateChanged, FGuid, FIngestJob::EProcessingState);
 
-	FIngestJobExecutor(FString InExecutorName, TSharedRef<FIngestJobQueue> InProcessingQueue, FOnComplete InOnComplete, FJobProcessingStateChanged InJobProcessingStateChanged);
+	static TSharedRef<FIngestJobExecutor> Create(
+		FString InExecutorName,
+		TSharedRef<FIngestJobQueue> InProcessingQueue,
+		FOnComplete InOnComplete,
+		FJobProcessingStateChanged InJobProcessingStateChanged
+	);
+
+	FIngestJobExecutor(
+		FPrivateToken InPrivateToken,
+		FString InExecutorName,
+		TSharedRef<FIngestJobQueue> InProcessingQueue,
+		FOnComplete InOnComplete,
+		FJobProcessingStateChanged InJobProcessingStateChanged
+	);
+
 	~FIngestJobExecutor();
+
+	FIngestJobExecutor(const FIngestJobExecutor&) = delete;
+	FIngestJobExecutor& operator=(const FIngestJobExecutor&) = delete;
+
+	FIngestJobExecutor(FIngestJobExecutor&&) = delete;
+	FIngestJobExecutor operator=(FIngestJobExecutor&&) = delete;
 
 	virtual bool Init() override;
 	virtual uint32 Run() override;
@@ -33,7 +56,7 @@ private:
 		TStrongObjectPtr<UIngestCapability_ProcessHandle> ProcessHandle;
 	};
 
-	TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngest(FIngestJob& InJob, TPromise<void>& InPromise);
+	TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngest(TSharedRef<FIngestJob> InJob, TSharedRef<TPromise<void>> InPromise);
 
 	FCriticalSection CriticalSection;
 	FString ExecutorName;

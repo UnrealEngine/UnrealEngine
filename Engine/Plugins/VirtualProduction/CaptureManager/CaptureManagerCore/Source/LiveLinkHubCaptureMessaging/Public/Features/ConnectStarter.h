@@ -49,9 +49,6 @@ private:
 
 	UE_API void OnKeepAliveInterval();
 
-	using FFeatureBase::Endpoint;
-	using FFeatureBase::Address;
-
 	FCriticalSection Mutex;
 	TMap<FGuid, FConnectHandler> Contexts;
 

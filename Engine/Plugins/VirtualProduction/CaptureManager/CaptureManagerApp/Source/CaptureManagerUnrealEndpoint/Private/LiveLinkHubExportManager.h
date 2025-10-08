@@ -18,7 +18,7 @@ public:
 								   const FString& InTakeDirectory,
 								   const FTakeMetadata& InTakeMetadata);
 
-	void AbortExport(int32 InWorkerId);
+	bool AbortExport(int32 InWorkerId);
 
 	FGuid GetClientId() const;
 

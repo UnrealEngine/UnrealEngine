@@ -7,6 +7,7 @@ FUploadStateHandler::FUploadStateHandler() = default;
 void FUploadStateHandler::SetUploadCallbacks(FUploadStateCallback InStateCallback,
 											 FUploadFinishedCallback InFinishedCallback)
 {
+	FScopeLock ScopeLock(&CriticalSection);
 	StateCallback = MoveTemp(InStateCallback);
 	FinishedCallback = MoveTemp(InFinishedCallback);
 }
@@ -20,10 +21,20 @@ void FUploadStateHandler::Initialize(FMessageEndpointBuilder& InBuilder)
 
 void FUploadStateHandler::HandleUploadStateMessage(const FUploadState& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
 {
-	StateCallback.ExecuteIfBound(InMessage.CaptureSourceId, InMessage.TakeUploadId, InMessage.Progress);
+	FScopeLock ScopeLock(&CriticalSection);
+	// Take a copy, so we can execute the callback without holding the lock
+	FUploadStateCallback LocalCallback = StateCallback;
+	ScopeLock.Unlock();
+
+	LocalCallback.ExecuteIfBound(InMessage.CaptureSourceId, InMessage.TakeUploadId, InMessage.Progress);
 }
 
 void FUploadStateHandler::HandleUploadFinishedMessage(const FUploadFinished& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
 {
-	FinishedCallback.ExecuteIfBound(InMessage.CaptureSourceId, InMessage.TakeUploadId, InMessage.Message, static_cast<int32>(InMessage.Status));
+	FScopeLock ScopeLock(&CriticalSection);
+	// Take a copy, so we can execute the callback without holding the lock
+	FUploadFinishedCallback LocalCallback = FinishedCallback;
+	ScopeLock.Unlock();
+
+	LocalCallback.ExecuteIfBound(InMessage.CaptureSourceId, InMessage.TakeUploadId, InMessage.Message, static_cast<int32>(InMessage.Status));
 }

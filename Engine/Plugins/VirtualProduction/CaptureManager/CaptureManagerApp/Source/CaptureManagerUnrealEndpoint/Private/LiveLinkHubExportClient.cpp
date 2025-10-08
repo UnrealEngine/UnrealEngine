@@ -184,6 +184,8 @@ uint64 FLiveLinkHubExportClient::GetTotalSizeBytes(const FString& InTakeStorage)
 
 void FLiveLinkHubExportClient::OnUploadTake(TUniquePtr<FTransferContext> InTransferContext)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubExportClient_OnUploadTake);
+
 	if (!InTransferContext)
 	{
 		return;
@@ -192,12 +194,23 @@ void FLiveLinkHubExportClient::OnUploadTake(TUniquePtr<FTransferContext> InTrans
 	FTransferContext& Context = *InTransferContext;
 	const FTakeUploadParams& TakeUploadParams = Context.TakeUploadParams;
 
-	UE::CaptureManager::FStopToken Token = StopRequester.CreateToken();
-
 	ON_SCOPE_EXIT
 	{
 		--TaskCounter;
 	};
+
+	// Currently this will stop all tasks currently listening to the stop token, we may want to revisit this in future
+	// to allow selectively stopping tasks.
+	const bool bIsStopRequested = StopRequester.IsStopRequested();
+
+	if (bIsStopRequested)
+	{
+		OnDataUploaded.ExecuteIfBound(TakeUploadParams.TakeUploadId, MakeError(LOCTEXT("UploadTcpClient_TakeHeaderAborted", "Aborted by the user")));
+		Disconnect();
+		return;
+	}
+
+	UE::CaptureManager::FStopToken Token = StopRequester.CreateToken();
 
 	FPaths::NormalizeDirectoryName(Context.TakeStorage);
 
