@@ -1229,8 +1229,6 @@ void FUtils::GetAssetWorkspaceExports(const UAnimNextRigVMAssetEditorData* Edito
 		}
 		return true;
 	});	
-	
-	GetFunctionLibraryWorkspaceExportsRecursive(EditorData, OutExports, AssetIdentifier, INDEX_NONE, EditorData->GetRigVMGraphFunctionStore()->PublicFunctions, EditorData->GetRigVMGraphFunctionStore()->PrivateFunctions);
 }
 
 void FUtils::ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex)
@@ -1431,38 +1429,6 @@ void FUtils::GetSubGraphWorkspaceExportsRecursive(const UAnimNextRigVMAssetEdito
 					int32 ExportIndex = OutExports.Exports.Num() - 1;
 					GetSubGraphWorkspaceExportsRecursive(EditorData, OutExports, RootExport, ExportIndex, EditorObject, Context);
 				}
-			}
-		}
-	}
-}
-
-void FUtils::GetFunctionLibraryWorkspaceExportsRecursive(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex, const TArray<FRigVMGraphFunctionData>& PublicFunctions, const TArray<FRigVMGraphFunctionData>& PrivateFunctions)
-{
-	if (PrivateFunctions.Num() > 0 || PublicFunctions.Num() > 0)
-	{
-		const FWorkspaceOutlinerItemExport& ParentExport = ParentExportIndex != INDEX_NONE ? OutExports.Exports[ParentExportIndex] : RootExport;
-		FWorkspaceOutlinerItemExport& GroupExport = OutExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName("FunctionsGroup"), ParentExport));
-		GroupExport.GetData().InitializeAs<FWorkspaceOutlinerGroupItemData>();
-		GroupExport.GetData().GetMutable<FWorkspaceOutlinerGroupItemData>().GroupName = TEXT("Functions");
-		GroupExport.GetData().GetMutable<FWorkspaceOutlinerGroupItemData>().GroupIcon = *FAppStyle::GetBrush(TEXT("GraphEditor.Function_24x"));
-		const int32 GroupExportIndex = OutExports.Exports.Num() - 1;
-
-		GetFunctionsWorkspaceExportsRecursive(EditorData, OutExports, GroupExport, GroupExportIndex, PrivateFunctions, false);
-		GetFunctionsWorkspaceExportsRecursive(EditorData, OutExports, GroupExport, GroupExportIndex, PublicFunctions, true);
-	}
-}
-
-void FUtils::GetFunctionsWorkspaceExportsRecursive(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex, const TArray<FRigVMGraphFunctionData>& Functions, bool bPublicFunctions)
-{
-	for (const FRigVMGraphFunctionData& FunctionData : Functions)
-	{
-		const FWorkspaceOutlinerItemExport& ParentExport = ParentExportIndex == INDEX_NONE ? RootExport : OutExports.Exports[ParentExportIndex];
-		if (const URigVMLibraryNode* FunctionNode = EditorData->RigVMClient.GetFunctionLibrary()->FindFunction(FunctionData.Header.LibraryPointer.GetFunctionFName()))
-		{
-			const FWorkspaceOutlinerItemExport Export = MakeFunctionExport(FunctionNode, ParentExport);
-			if (Export.GetIdentifier() != NAME_None)
-			{
-				OutExports.Exports.Add(Export);
 			}
 		}
 	}
