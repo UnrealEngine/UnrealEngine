@@ -684,7 +684,7 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 		{
 			NewVariable.bExposeToCinematics = true;
 		}
-		if (BPVariable.PropertyFlags & CPF_DisableEditOnInstance)
+		if (!(BPVariable.PropertyFlags & CPF_DisableEditOnInstance))
 		{
 			NewVariable.bPublic = true;
 		}
