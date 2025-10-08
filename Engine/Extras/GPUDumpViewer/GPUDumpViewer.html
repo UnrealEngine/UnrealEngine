@@ -2323,7 +2323,7 @@ class TextureView extends ResourceView
 			}
 			else
 			{
-				texture_view.error(`Error: Resources/${subresource_version_name}.bin couldn't be loaded.`);
+				texture_view.error(`Error: Resources/${subresource_version_name}.bin couldn't be loaded. This might be caused by OS path limitation. Try moving the dump folder closer to root.`);
 			}
 		});
 
@@ -5138,7 +5138,7 @@ void main(void) {
 			}
 			else
 			{
-				raytracing_view.error(`Error: Resources/${subresource_version_name}.bin couldn't be loaded.`);
+				raytracing_view.error(`Error: Resources/${subresource_version_name}.bin couldn't be loaded. This might be caused by OS path limitation. Try moving the dump folder closer to root.`);
 			}
 		});
 

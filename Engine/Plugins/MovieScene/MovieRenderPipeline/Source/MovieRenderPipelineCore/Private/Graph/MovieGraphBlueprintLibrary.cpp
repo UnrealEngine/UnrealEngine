@@ -364,8 +364,8 @@ namespace
 		// If the extension is not resolved, ThisTry will be a path
 		const FString ExtToken = TEXT(".{ext}");
 		const FString Extension = FString::Format(*ExtToken, NamedArgs);
-		const FString ResolvedExtension = (Extension == ExtToken) ? FString() : Extension;
-		FString ThisTry = FormattedString + Extension;
+		const FString ResolvedExtension = (Extension == ExtToken || Extension == TEXT(".")) ? FString() : Extension;
+		FString ThisTry = FormattedString + ResolvedExtension;
 		
 		// Check that it's a valid path that we can write to.
 		if (UE::MoviePipeline::CanWriteToFile(*ThisTry, bOverwriteExisting))

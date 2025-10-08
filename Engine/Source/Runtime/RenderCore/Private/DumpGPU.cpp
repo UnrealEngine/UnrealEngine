@@ -1284,7 +1284,12 @@ public:
 
 				RHICmdList.UnmapStagingSurface(StagingTexture, GPUIndex);
 
-				DumpResourceBinaryToFile(Array.GetData(), Array.Num(), DumpFilePath);
+				bool bDumpSucceeded = DumpResourceBinaryToFile(Array.GetData(), Array.Num(), DumpFilePath);
+
+				if (!bDumpSucceeded)
+				{
+					UE_LOG(LogDumpGPU, Warning, TEXT("DumpResourceBinaryToFile() to dump texture %s failed."), TextureDebugName);
+				}
 			}
 			else
 			{
