@@ -56,6 +56,7 @@ enum class EStatusCodeClass
 using	FCertRootsRef	= UPTRINT;
 using	FTicket			= uint64;
 struct	FActivityNode;
+class	FRecvStats;
 
 ////////////////////////////////////////////////////////////////////////////////
 class FCertRoots
@@ -223,6 +224,24 @@ private:
 using FTicketSink = TFunction<void (const FTicketStatus&)>;
 
 ////////////////////////////////////////////////////////////////////////////////
+class FLoopPerf
+{
+public:
+	enum { RecvBucketCount = 8 };
+
+	UE_API	uint32	GetTotalRecvMiB() const;
+	UE_API	uint32	GetRecvKiBpsCount() const;
+	UE_API	uint32	GetRecvKiBps(uint32 Index) const;
+	UE_API	void	GetRecvKiBps(uint32 (&Out)[RecvBucketCount]) const;
+	UE_API	uint32	GetRecvKiBps() const;
+
+private:
+	friend			class FRecvStats;
+	uint32			RecvMiB;
+	uint16			RecvKiBps[RecvBucketCount];
+};
+
+////////////////////////////////////////////////////////////////////////////////
 class FEventLoop
 {
 	class FImpl;
@@ -245,6 +264,7 @@ public:
 
 	UE_API 							FEventLoop();
 	UE_API 							~FEventLoop();
+	UE_API void						SamplePerf(FLoopPerf& Perf) const;
 	UE_API uint32					Tick(int32 PollTimeoutMs=0);
 	UE_API void						Throttle(uint32 KiBPerSec);
 	UE_API void						SetFailTimeout(int32 TimeoutMs);
