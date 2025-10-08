@@ -8,6 +8,7 @@ using UnrealBuildTool;
 using System.Threading;
 using System.Text.RegularExpressions;
 using System.Linq;
+using Gauntlet.Utils;
 
 namespace Gauntlet
 {
@@ -128,18 +129,20 @@ namespace Gauntlet
 		{
 			public InstallStatus Status;
 			public string Path;
+			public UnrealTargetConfiguration Configuration;
 
-			public Install(InstallStatus InStatus, string InPath)
+			public Install(InstallStatus InStatus, string InPath, UnrealTargetConfiguration InConfiguration = UnrealTargetConfiguration.Unknown)
 			{
 				Status = InStatus;
 				Path = InPath;
+				Configuration = InConfiguration;
 			}
 		}
 
 		static Dictionary<StagedBuild, Install> LocalInstalls = new Dictionary<StagedBuild, Install>();
 
 		/// <summary>
-		/// When running parallel tests using staged builds, local desktop devices only need one copy of client/server 
+		/// When running parallel tests using staged builds, local desktop devices only need one copy of client/server
 		/// this method is used to coordinate the copy across multiple local devices
 		/// </summary>
 		public static string InstallBuildParallel(UnrealAppConfig AppConfig, StagedBuild InBuild, string BuildPath, string DestPath, string Desc)
@@ -154,7 +157,7 @@ namespace Gauntlet
 				{
 					Install = true;
 					Status = InstallStatus.Installing;
-					LocalInstalls[InBuild] = new Install(Status, DestPath);
+					LocalInstalls[InBuild] = new Install(Status, DestPath, AppConfig.Configuration);
 				}
 				else
 				{
@@ -174,8 +177,24 @@ namespace Gauntlet
 				try
 				{
 					Log.Info("Installing {0} to {1}", AppConfig.Name, Desc);
-					Log.Verbose("\tCopying {0} to {1}", BuildPath, DestPath);
-					Utils.SystemHelpers.CopyDirectory(BuildPath, DestPath, Utils.SystemHelpers.CopyOptions.Mirror);
+
+					IStagedBuildFilter Filter = IStagedBuildFilter.GetFilterForPlatform(AppConfig.Platform.Value);
+					if (Filter != null)
+					{
+						foreach (FileInfo File in Filter.GetFilteredFiles(AppConfig, InBuild))
+						{
+							string Source = File.FullName;
+							string Destination = Source.Replace(BuildPath, DestPath);
+
+							Log.Verbose("\tCopying {0} to {1}", Source, Destination);
+							CommandUtils.CopyFile(Source, Destination);
+						}
+					}
+					else
+					{
+						Log.Verbose("\tCopying {0} to {1}", BuildPath, DestPath);
+						SystemHelpers.CopyDirectory(BuildPath, DestPath, SystemHelpers.CopyOptions.Mirror);
+					}
 				}
 				catch
 				{
@@ -250,15 +269,15 @@ namespace Gauntlet
 					ShortName + "*" + InExecutableExtension,
 					"UnrealGame*" + InExecutableExtension,
 				};
-				foreach (KeyValuePair<string, UnrealTargetRole> ModuleAndRole in UnrealHelpers.CustomModuleToRoles)
+				foreach (KeyValuePair<string, UnrealHelpers.ModuleConfig> Module in UnrealHelpers.CustomModules)
 				{
-					ExecutableMatches.Add(string.Format("{0}*{1}", ModuleAndRole.Key, InExecutableExtension));
+					ExecutableMatches.Add(string.Format("{0}*{1}", Module.Key, InExecutableExtension));
 				}
-				
-				// check 
+
+				// check
 				// 1) Path/Project/Binaries/Platform
 				// 2) Path (content only builds on some platforms write out a stub exe here)
-				// 3) path/Engine/Binaries/Platform 
+				// 3) path/Engine/Binaries/Platform
 
 				string[] ExecutablePaths = new string[]
 				{
@@ -420,4 +439,15 @@ namespace Gauntlet
 		}
 	}
 
+	public interface IStagedBuildFilter
+	{
+		public UnrealTargetPlatform Platform { get; }
+
+		public List<FileInfo> GetFilteredFiles(UnrealAppConfig AppConfig, StagedBuild Build);
+
+		public static IStagedBuildFilter GetFilterForPlatform(UnrealTargetPlatform Platform)
+		{
+			return InterfaceHelpers.FindImplementations<IStagedBuildFilter>().FirstOrDefault(FilterType => FilterType.Platform.Equals(Platform));
+		}
+	}
 }
