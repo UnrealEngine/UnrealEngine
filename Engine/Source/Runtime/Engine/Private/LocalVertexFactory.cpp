@@ -553,7 +553,7 @@ void FLocalVertexFactory::GetVertexElements(
 		if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
 		{
 			// Fill PreSkinPosition slot for GPUSkinPassThrough vertex factory, or else use a dummy buffer.
-			FVertexStreamComponent NullComponent(&GNullVertexBuffer, 0, 12, VET_Float3);
+			FVertexStreamComponent NullComponent(&GNullVertexBuffer, 0, 0, VET_Float3);
 			Elements.Add(AccessStreamComponent(Data.PreSkinPositionComponent.VertexBuffer ? Data.PreSkinPositionComponent : NullComponent, 14, InOutStreams));
 		}
 
