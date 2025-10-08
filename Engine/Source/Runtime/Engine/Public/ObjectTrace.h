@@ -162,7 +162,7 @@ struct FObjectTrace
 #define TRACE_PAWN_POSSESS(Controller, Pawn)\
 	if (CAN_TRACE_OBJECT(Controller) && (Pawn==nullptr || (CAN_TRACE_OBJECT(Pawn)))) { FObjectTrace::OutputPawnPossess(Controller, Pawn); }
 
-#else
+#else // TRACE_FILTERING_ENABLED
 
 #define TRACE_OBJECT_EVENT(Object, Event) \
 	UNCONDITIONAL_TRACE_OBJECT_EVENT(Object, Event);
@@ -176,10 +176,13 @@ struct FObjectTrace
 #define TRACE_OBJECT_LIFETIME_END(Object) \
 	FObjectTrace::OutputObjectLifetimeEnd(Object);
 
+#define TRACE_INSTANCE_LIFETIME_END(OuterObject, InstanceId) \
+	FObjectTrace::OutputInstanceLifetimeEnd(OuterObject, InstanceId);
+
 #define TRACE_PAWN_POSSESS(Controller, Pawn)\
 	FObjectTrace::OutputPawnPossess(Controller, Pawn);
 
-#endif
+#endif // TRACE_FILTERING_ENABLED
 	
 #define UNCONDITIONAL_TRACE_OBJECT_EVENT(Object, Event) \
 	FObjectTrace::OutputObjectEvent(Object, TEXT(#Event));
@@ -188,12 +191,15 @@ struct FObjectTrace
 	FObjectTrace::OutputWorld(World);
 
 
-#else
+#else // OBJECT_TRACE_ENABLED
 
 struct FObjectTrace
 {
 	/** Helper function to get the UObject from an ObjectId, if the UObject still exists */
-	static UObject* GetObjectFromId(uint64 id) { return nullptr; }
+	static UObject* GetObjectFromId(uint64 id)
+	{
+		return nullptr;
+	}
 };
 
 #define TRACE_CLASS(...)
@@ -215,4 +221,4 @@ struct FObjectTrace
 #define TRACE_CHILD_ELEMENT_LIFETIME_END(...)
 #define TRACE_CHILD_ELEMENT_EVENT(...)
 
-#endif
+#endif // OBJECT_TRACE_ENABLED

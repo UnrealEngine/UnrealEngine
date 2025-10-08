@@ -12,74 +12,75 @@
 #else
 #include "UObject/Package.h"
 #include "UObject/UObjectAnnotation.h"
-#endif
+#endif // WITH_EDITOR
 
-UE_TRACE_CHANNEL(ObjectChannel)
+UE_TRACE_MINIMAL_CHANNEL(ObjectChannel)
 
-UE_TRACE_EVENT_BEGIN(Object, Type)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(uint64, SuperId)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Path)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Type)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, SuperId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Path)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, Object)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(uint64, ClassId)
-	UE_TRACE_EVENT_FIELD(uint64, OuterId)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Path)
-	UE_TRACE_EVENT_FIELD(uint8, Flags)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Object)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, ClassId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, OuterId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Path)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, Flags)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, ObjectLifetimeBegin2)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(double, RecordingTime)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, ObjectLifetimeBegin2)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, ObjectTransform)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(double, RecordingTime)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(uint8, TeleportType)
-	UE_TRACE_EVENT_FIELD(double[], Transform)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, ObjectTransform)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, TeleportType)
+	UE_TRACE_MINIMAL_EVENT_FIELD(double[], Transform)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, ObjectLifetimeEnd2)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(double, RecordingTime)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, ObjectLifetimeEnd2)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, ObjectEvent)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Event)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, ObjectEvent)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Event)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, PawnPossess)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint64, ControllerId)
-	UE_TRACE_EVENT_FIELD(uint64, PawnId)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, PawnPossess)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, ControllerId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, PawnId)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, World)
-	UE_TRACE_EVENT_FIELD(uint64, Id)
-	UE_TRACE_EVENT_FIELD(int32, PIEInstanceId)
-	UE_TRACE_EVENT_FIELD(uint8, Type)
-	UE_TRACE_EVENT_FIELD(uint8, NetMode)
-	UE_TRACE_EVENT_FIELD(bool, IsSimulating)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, World)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(int32, PIEInstanceId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, Type)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint8, NetMode)
+	UE_TRACE_MINIMAL_EVENT_FIELD(bool, IsSimulating)
+UE_TRACE_MINIMAL_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Object, RecordingInfo)
-	UE_TRACE_EVENT_FIELD(uint64, WorldId)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint32, RecordingIndex)
-	UE_TRACE_EVENT_FIELD(uint32, FrameIndex)
-	UE_TRACE_EVENT_FIELD(double, ElapsedTime)
-UE_TRACE_EVENT_END()
+UE_TRACE_MINIMAL_EVENT_BEGIN(Object, RecordingInfo)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, WorldId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, RecordingIndex)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, FrameIndex)
+	UE_TRACE_MINIMAL_EVENT_FIELD(double, ElapsedTime)
+UE_TRACE_MINIMAL_EVENT_END()
 
+// Not in the minimal trace set of events since not required on shipping servers
 UE_TRACE_EVENT_BEGIN(Object, View)
 	UE_TRACE_EVENT_FIELD(uint64, PlayerId)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
@@ -98,12 +99,11 @@ UE_TRACE_EVENT_END()
 
 namespace UE::ObjectTrace
 {
-	
+
 // duplicate ObjectInfoFlags must match FObjectInfo::Flag_
 constexpr uint8 ObjectInfoFlag_Transient = 0x1;
 constexpr uint8 ObjectInfoFlag_StructInstance = 0x2;
 
-	
 bool IsTracingDisabledForObject(const UObject* InObject)
 {
 	if (InObject == nullptr)
@@ -111,7 +111,7 @@ bool IsTracingDisabledForObject(const UObject* InObject)
 		return true;
 	}
 
-	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel))
+	if (!UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(ObjectChannel))
 	{
 		return true;
 	}
@@ -195,7 +195,7 @@ static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType
 				Subsystem->FrameIndex++;
 				Subsystem->ElapsedTime += InDeltaSeconds;
 
-				UE_TRACE_LOG(Object, RecordingInfo, ObjectChannel)
+				UE_TRACE_MINIMAL_LOG(Object, RecordingInfo, ObjectChannel)
 					<< RecordingInfo.WorldId(FObjectTrace::GetObjectId(InWorld))
 					<< RecordingInfo.Cycle(FPlatformTime::Cycles64())
 					<< RecordingInfo.ElapsedTime(Subsystem->ElapsedTime)
@@ -390,7 +390,7 @@ uint16 FObjectTrace::GetObjectWorldTickCounter(const UObject* InObject)
 
 void FObjectTrace::OutputType(const UStruct* InType)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InType == nullptr)
 	{
 		return;
@@ -407,7 +407,7 @@ void FObjectTrace::OutputType(const UStruct* InType)
 	TCHAR TypeName[FName::StringBufferSize];
 	const uint32 TypeNameLength = InType->GetFName().ToString(TypeName);
 
-	UE_TRACE_LOG(Object, Type, ObjectChannel)
+	UE_TRACE_MINIMAL_LOG(Object, Type, ObjectChannel)
 		<< Type.Id(ObjectId)
 		<< Type.SuperId(GetObjectId(InType->GetSuperStruct()))
 		<< Type.Name(TypeName, TypeNameLength)
@@ -445,7 +445,7 @@ void OutputInstanceInternal(const UObject* InOuterObject, uint64 InInstanceId, u
 	// Trace the object's class first
 	TRACE_TYPE(InType);
 
-	UE_TRACE_LOG(Object, Object, ObjectChannel)
+	UE_TRACE_MINIMAL_LOG(Object, Object, ObjectChannel)
 		<< Object.Id(InInstanceId)
 		<< Object.ClassId(FObjectTrace::GetObjectId(InType))
 		<< Object.OuterId(InOuterId)
@@ -453,7 +453,7 @@ void OutputInstanceInternal(const UObject* InOuterObject, uint64 InInstanceId, u
 		<< Object.Path(*InPathName, InPathName.Len())
 		<< Object.Flags(InFlags);
 		
-	UE_TRACE_LOG(Object, ObjectLifetimeBegin2, ObjectChannel)
+	UE_TRACE_MINIMAL_LOG(Object, ObjectLifetimeBegin2, ObjectChannel)
 		<< ObjectLifetimeBegin2.Cycle(FPlatformTime::Cycles64())
 		<< ObjectLifetimeBegin2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InOuterObject->GetWorld()))
 		<< ObjectLifetimeBegin2.Id(InInstanceId);
@@ -465,38 +465,35 @@ void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanc
 	{
 		return;
 	}
-	
+
 	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{InInstanceId}))
 	{
 		return;
 	}
 
-	uint8 Flags = UE::ObjectTrace::ObjectInfoFlag_StructInstance; 
-	
+	constexpr uint8 Flags = UE::ObjectTrace::ObjectInfoFlag_StructInstance;
 	OutputInstanceInternal(InOuterObject, InInstanceId, InOuterId, InType, InName, InPathName, Flags);
 }
-
 
 bool FObjectTrace::OutputObject(const UObject* InObject)
 {
 	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
- 	{
- 		return false;
- 	}
-
-	uint64 InstanceId = GetObjectId(InObject);
-	
-	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{InstanceId}))
 	{
 		return false;
 	}
-	
+
+	const uint64 InstanceId = GetObjectId(InObject);
+	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{ InstanceId }))
+	{
+		return false;
+	}
+
 	uint8 Flags = 0;
 	if (InObject->HasAnyFlags(RF_Transient))
 	{
-		Flags |=  UE::ObjectTrace::ObjectInfoFlag_Transient;
+		Flags |= UE::ObjectTrace::ObjectInfoFlag_Transient;
 	}
- 	
+
 	OutputObject(InObject->GetOuter());
 	OutputInstanceInternal(InObject, InstanceId, GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName(), Flags);
 	return true;
@@ -511,7 +508,7 @@ void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransfo
 
 	TRACE_OBJECT(InObject);
 
-	UE_TRACE_LOG(Object, ObjectTransform, ObjectChannel)
+	UE_TRACE_MINIMAL_LOG(Object, ObjectTransform, ObjectChannel)
 		<< ObjectTransform.Cycle(FPlatformTime::Cycles64())
 		<< ObjectTransform.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
 		<< ObjectTransform.Id(GetObjectId(InObject))
@@ -528,7 +525,7 @@ void FObjectTrace::OutputObjectEvent(const UObject* InObject, const TCHAR* InEve
 
 	TRACE_OBJECT(InObject);
 
-	UE_TRACE_LOG(Object, ObjectEvent, ObjectChannel)
+	UE_TRACE_MINIMAL_LOG(Object, ObjectEvent, ObjectChannel)
 		<< ObjectEvent.Cycle(FPlatformTime::Cycles64())
 		<< ObjectEvent.Id(GetObjectId(InObject))
 		<< ObjectEvent.Event(InEvent);
@@ -547,7 +544,7 @@ void FObjectTrace::OutputInstanceLifetimeEnd(const UObject* InOuterObject, uint6
 	}
 	if (UWorld* World = InOuterObject->GetWorld())
 	{
-		UE_TRACE_LOG(Object, ObjectLifetimeEnd2, ObjectChannel)
+		UE_TRACE_MINIMAL_LOG(Object, ObjectLifetimeEnd2, ObjectChannel)
 			<< ObjectLifetimeEnd2.Cycle(FPlatformTime::Cycles64())
 			<< ObjectLifetimeEnd2.RecordingTime(FObjectTrace::GetWorldElapsedTime(World))
 			<< ObjectLifetimeEnd2.Id(InInstanceId);
@@ -573,7 +570,7 @@ void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject*
 		TRACE_OBJECT(InPawn);
 	}
 
-	UE_TRACE_LOG(Object, PawnPossess, ObjectChannel)
+	UE_TRACE_MINIMAL_LOG(Object, PawnPossess, ObjectChannel)
 		<< PawnPossess.Cycle(FPlatformTime::Cycles64())
 		<< PawnPossess.ControllerId(GetObjectId(InController))
 		<< PawnPossess.PawnId(GetObjectId(InPawn));
@@ -581,7 +578,7 @@ void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject*
 
 void FObjectTrace::OutputWorld(const UWorld* InWorld)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_MINIMAL_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InWorld == nullptr)
 	{
 		return;
@@ -598,7 +595,7 @@ void FObjectTrace::OutputWorld(const UWorld* InWorld)
 	bool bIsSimulating = false;
 #endif
 
-	UE_TRACE_LOG(Object, World, ObjectChannel)
+	UE_TRACE_MINIMAL_LOG(Object, World, ObjectChannel)
 		<< World.Id(GetObjectId(InWorld))
 		<< World.PIEInstanceId(InWorld->GetOutermost()->GetPIEInstanceID())
 		<< World.Type(static_cast<uint8>(InWorld->WorldType))
@@ -609,4 +606,4 @@ void FObjectTrace::OutputWorld(const UWorld* InWorld)
 	TRACE_OBJECT(InWorld);
 }
 
-#endif
+#endif // OBJECT_TRACE_ENABLED
