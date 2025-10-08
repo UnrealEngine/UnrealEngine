@@ -128,6 +128,8 @@ FBxDFSample SampleDefaultLitBxDF(uint TermMask, float3 WorldNormal, float3x3 Tan
 
 	return BxDFSample;
 }
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FBxDFSample SampleDefaultLitBxDF(uint TermMask, FGBufferData GBuffer, float3 V, float4 E) 
 { 
 	float3x3 TangentBasis;
@@ -145,6 +147,7 @@ FBxDFSample SampleDefaultLitBxDF(uint TermMask, FGBufferData GBuffer, float3 V, 
 	return SampleDefaultLitBxDF(TermMask, GBuffer.WorldNormal, TangentBasis, GBuffer.Anisotropy, GBuffer.Roughness, V, E); 
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FBxDFSample SampleHairBxDF(uint TermMask, FGBufferData GBuffer, float3 V, float4 E)
 #if 1
 {
@@ -201,7 +204,7 @@ FBxDFSample SampleHairBxDF(uint TermMask, FGBufferData GBuffer, float3 V, float4
 }
 #endif
 
-// TODO: Oh god this feels duplicated with path tracer that is using ray tracing specific data structures :'(
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FBxDFSample SampleBxDF(const uint TermMask, FGBufferData GBuffer, float3 V, float4 E)
 {
 	switch( GBuffer.ShadingModelID )

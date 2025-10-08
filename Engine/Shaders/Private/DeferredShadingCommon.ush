@@ -874,6 +874,7 @@ FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true, bool bF
 
 #endif //SHADING_PATH_MOBILE
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 /** Populates OutGBufferA, B and C */
 void EncodeGBuffer(
 	FGBufferData GBuffer,
@@ -980,6 +981,7 @@ void AdjustBaseColorAndSpecularColorForSubsurfaceProfileLighting(inout float3 Ba
 #endif
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 /** Populates FGBufferData */
 // @param bChecker High frequency Checkerboard pattern computed with one of the CheckerFrom.. functions, todo: profile if float 0/1 would be better (need to make sure it's 100% the same)
 FGBufferData DecodeGBufferData(
@@ -1117,6 +1119,7 @@ float ConvertSubsurfaceProfileToFloat(uint InProfileIdUint)
 #if SHADING_PATH_DEFERRED
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
+	// UE_DEPRECATED 5.7 - Deprecated by Substrate
 	// @param PixelPos relative to left top of the rendertarget (not viewport)
 	FGBufferData GetGBufferDataUint(uint2 PixelPos, bool bGetNormalizedNormal = true)
 	{
@@ -1150,6 +1153,7 @@ float ConvertSubsurfaceProfileToFloat(uint InProfileIdUint)
 	#endif
 	}
 
+	// UE_DEPRECATED 5.7 - Deprecated by Substrate
 	// @param PixelPos relative to left top of the rendertarget (not viewport)
 	FScreenSpaceData GetScreenSpaceDataUint(uint2 PixelPos, bool bGetNormalizedNormal = true)
 	{
@@ -1164,6 +1168,7 @@ float ConvertSubsurfaceProfileToFloat(uint InProfileIdUint)
 	}
 #endif
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 // @param UV - UV space in the GBuffer textures (BufferSize resolution)
 // TOOD: need to find a way to make this more convenient.
 FGBufferData GetGBufferDataFromSceneTextures(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
@@ -1201,6 +1206,7 @@ uint GetSceneLightingChannel(uint2 PixelCoord)
 	return ~0;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 // @param UV - UV space in the GBuffer textures (BufferSize resolution)
 FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
 {
@@ -1238,12 +1244,14 @@ FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true, bool bF
 #endif
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 // Minimal path for just the lighting model, used to branch around unlit pixels (skybox)
 uint GetShadingModelId(float2 UV)
 {
 	return DecodeShadingModelId(Texture2DSampleLevel(SceneTexturesStruct.GBufferBTexture, SceneTexturesStruct_GBufferBTextureSampler, UV, 0).a);
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 // @param UV - UV space in the GBuffer textures (BufferSize resolution)
 FScreenSpaceData GetScreenSpaceData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
 {

@@ -97,6 +97,8 @@ struct FShadowTerms
 	half	TransmissionThickness;
 	FHairTransmittanceData HairTransmittance;
 };
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting HairBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow)
 {
 	const float3 BsdfValue = HairShading(GBuffer, AreaLight.DiffuseL, V, N, Shadow.TransmissionShadow, Shadow.HairTransmittance, HAIR_BSDF_BACKLIT, 0, uint2(0, 0));
@@ -149,6 +151,7 @@ float EnergyNormalization( inout float a2, float VoH, FAreaLight AreaLight )
 	return Energy;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 float3 SpecularGGX(float Roughness, float Anisotropy, float3 SpecularColor, BxDFContext Context, FAreaLight AreaLight)
 {
 	float Alpha = Roughness * Roughness;
@@ -164,6 +167,7 @@ float3 SpecularGGX(float Roughness, float Anisotropy, float3 SpecularColor, BxDF
 	return (D * Vis) * F;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 float3 SpecularGGX( float Roughness, float3 SpecularColor, BxDFContext Context, FAreaLight AreaLight )
 {
 	float a2 = Pow4( Roughness );
@@ -177,6 +181,7 @@ float3 SpecularGGX( float Roughness, float3 SpecularColor, BxDFContext Context, 
 	return (D * Vis) * F;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 half3 DualSpecularGGX(half AverageRoughness, half Lobe0Roughness, half Lobe1Roughness, half LobeMix, half3 SpecularColor, BxDFContext Context, FAreaLight AreaLight)
 {
 	float AverageAlpha2 = Pow4(AverageRoughness);
@@ -194,6 +199,7 @@ half3 DualSpecularGGX(half AverageRoughness, half Lobe0Roughness, half Lobe1Roug
 	return (D * Vis) * F;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	BxDFContext Context;
@@ -281,6 +287,7 @@ FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLig
 	return Lighting;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 // Simple default lit model used by Lumen
 float3 SimpleShading( float3 DiffuseColor, float3 SpecularColor, float Roughness, float3 L, float3 V, half3 N )
 {
@@ -342,6 +349,7 @@ BxDFContext RefractClearCoatContext(BxDFContext Context)
 	return RefractedContext;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting ClearCoatBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	const float ClearCoat			= GBuffer.CustomData.x;
@@ -575,6 +583,7 @@ void GetProfileDualSpecular(uint SubsurfaceProfileInt, half Roughness, half Opac
 #endif
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	BxDFContext Context;
@@ -662,6 +671,7 @@ FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	return Lighting;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting ClothBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	const float3 FuzzColor	= ExtractSubsurfaceColor(GBuffer);
@@ -707,6 +717,7 @@ FDirectLighting ClothBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight Ar
 	return Lighting;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting SubsurfaceBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	FDirectLighting Lighting = DefaultLitBxDF( GBuffer, N, V, AreaLight, Shadow);
@@ -834,6 +845,7 @@ FDirectLighting ShadeSGGX( FGBufferData GBuffer, float Geo_a2, half3 V, half3 L 
 }
 #endif
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting TwoSidedBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	half3 SubsurfaceColor = ExtractSubsurfaceColor(GBuffer);
@@ -947,6 +959,7 @@ FDirectLighting TwoSidedBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight
 	return Lighting;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
 FDirectLighting EyeBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 #if IRIS_NORMAL
@@ -1056,6 +1069,7 @@ FDirectLighting PreintegratedSkinBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	return Lighting;
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate - Substrate uses SubstrateEvaluateBSDFCommon() instead
 FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	switch( GBuffer.ShadingModelID )
@@ -1085,6 +1099,7 @@ FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLigh
 	}
 }
 
+// UE_DEPRECATED 5.7 - Deprecated by Substrate - Substrate uses SubstrateEvaluateBSDFCommon() instead
 FDirectLighting EvaluateBxDF( FGBufferData GBuffer, half3 N, half3 V, half3 L, float NoL, FShadowTerms Shadow )
 {
 	FAreaLight AreaLight = InitAreaLight();
