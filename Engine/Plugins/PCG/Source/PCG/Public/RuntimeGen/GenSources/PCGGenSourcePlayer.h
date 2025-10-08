@@ -42,6 +42,9 @@ public:
 protected:
 	TWeakObjectPtr<const APlayerController> PlayerController;
 	TOptional<FConvexVolume> ViewFrustum;
+
+	TOptional<FVector> CachedPosition;
+	TOptional<FVector> CachedDirection;
 };
 
 #undef UE_API

@@ -16,44 +16,37 @@ void UPCGGenSourcePlayer::Tick()
 
 	const ULocalPlayer* LocalPlayer = PlayerController.IsValid() ? PlayerController->GetLocalPlayer() : nullptr;
 
-	if (LocalPlayer && LocalPlayer->ViewportClient)
+	if (LocalPlayer)
 	{
-		FSceneViewProjectionData ProjectionData;
-
-		if (LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, ProjectionData))
+		if (LocalPlayer->ViewportClient)
 		{
-			FConvexVolume ConvexVolume;
-			GetViewFrustumBounds(ConvexVolume, ProjectionData.ComputeViewProjectionMatrix(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
+			FSceneViewProjectionData ProjectionData;
 
-			ViewFrustum = ConvexVolume;
+			if (LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, ProjectionData))
+			{
+				FConvexVolume ConvexVolume;
+				GetViewFrustumBounds(ConvexVolume, ProjectionData.ComputeViewProjectionMatrix(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
+
+				ViewFrustum = ConvexVolume;
+			}
 		}
+
+		FVector CameraLocation;
+		FRotator CameraRotation;
+		PlayerController->GetPlayerViewPoint(CameraLocation, CameraRotation);
+		CachedPosition = CameraLocation;
+		CachedDirection = CameraRotation.Vector();
 	}
 }
 
 TOptional<FVector> UPCGGenSourcePlayer::GetPosition() const
 {
-	if (PlayerController.IsValid())
-	{
-		FVector CameraLocation;
-		FRotator CameraRotation;
-		PlayerController->GetPlayerViewPoint(CameraLocation, CameraRotation);
-		return CameraLocation;
-	}
-
-	return TOptional<FVector>();
+	return CachedPosition;
 }
 
 TOptional<FVector> UPCGGenSourcePlayer::GetDirection() const
 {
-	if (PlayerController.IsValid())
-	{
-		FVector CameraLocation;
-		FRotator CameraRotation;
-		PlayerController->GetPlayerViewPoint(CameraLocation, CameraRotation);
-		return CameraRotation.Vector();
-	}
-
-	return TOptional<FVector>();
+	return CachedDirection;
 }
 
 void UPCGGenSourcePlayer::SetPlayerController(const APlayerController* InPlayerController)
