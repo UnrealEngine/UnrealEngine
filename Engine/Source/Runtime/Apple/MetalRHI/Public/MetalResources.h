@@ -299,7 +299,6 @@ public:
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
 	FMetalDevice& Device;
-	int16 volatile Written;
 	uint8 FormatKey;
 
 	//texture used for store actions and binding to shader params

@@ -59,7 +59,7 @@ FMetalRHICommandContext::FMetalRHICommandContext(FMetalDevice& MetalDevice, clas
 	, CommandQueue(Device.GetCommandQueue(EMetalQueueType::Direct))
 	, CommandList(Device.GetCommandQueue(EMetalQueueType::Direct))
 	, CurrentEncoder(MetalDevice, CommandList)
-	, StateCache(MetalDevice, true)
+	, StateCache(MetalDevice)
 	, QueryBuffer(new FMetalQueryBufferPool(MetalDevice))
 	, RenderPassDesc(nullptr)
 	, Profiler(InProfiler)
