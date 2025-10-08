@@ -5,6 +5,7 @@
 #include "ISceneOutlinerMode.h"
 #include "Workspace.h"
 #include "WorkspaceAssetRegistryInfo.h"
+#include "WorkspaceEditorModule.h"
 #include "WorkspaceOutlinerTreeItem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -33,9 +34,13 @@ namespace UE::Workspace
 			{
 				auto AddItem = [this, &OutItems](const FWorkspaceOutlinerItemExport& Export)
 				{
-					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FWorkspaceOutlinerTreeItem>(FWorkspaceOutlinerTreeItem::FItemData{Export}))
+					// Only add item types with valid item details
+					if (FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(Export)))
 					{
-						OutItems.Add(Item);
+						if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FWorkspaceOutlinerTreeItem>(FWorkspaceOutlinerTreeItem::FItemData{Export}))
+						{
+							OutItems.Add(Item);
+						}
 					}
 				};
 
