@@ -384,9 +384,6 @@ namespace HordeServer.VersionControl.Perforce
 
 		async Task UpdateClusterAsync(ClusterTicker ticker, CancellationToken cancellationToken)
 		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterAsync)}");
-			span.SetAttribute("ClusterName", ticker.ClusterName);
-
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				// Update the cluster state
@@ -394,6 +391,8 @@ namespace HordeServer.VersionControl.Perforce
 				{
 					try
 					{
+						using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterAsync)}");
+						span.SetAttribute("ClusterName", ticker.ClusterName);
 						await UpdateClusterInternalAsync(ticker.ClusterName, ticker.Streams, span.Context, cancellationToken);
 					}
 					catch (OperationCanceledException)
