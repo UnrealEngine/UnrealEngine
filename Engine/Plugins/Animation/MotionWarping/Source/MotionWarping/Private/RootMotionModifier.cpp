@@ -670,3 +670,21 @@ URootMotionModifier_Scale* URootMotionModifier_Scale::AddRootMotionModifierScale
 
 	return nullptr;
 }
+
+
+// URootMotionModifier_Blueprintable
+///////////////////////////////////////////////////////////////
+
+FTransform URootMotionModifier_Blueprintable::ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds)
+{
+	check(IsInGameThread()); // checking since BP_ProcessRootMotion is not threadsafe
+	if (const UMotionWarpingBaseAdapter* Adapter = GetOwnerAdapter())
+	{
+		if (const ACharacter* CharacterOwner = Cast<ACharacter>(Adapter->GetActor()))
+		{
+			return BP_ProcessRootMotion(CharacterOwner, InRootMotion, DeltaSeconds);
+		}
+	}
+
+	return InRootMotion;
+}

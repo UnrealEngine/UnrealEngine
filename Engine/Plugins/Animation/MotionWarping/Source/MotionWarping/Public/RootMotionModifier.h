@@ -475,4 +475,22 @@ public:
 		UPARAM(DisplayName = "Scale") FVector InScale = FVector(1.f));
 };
 
+// URootMotionModifier_Blueprintable
+///////////////////////////////////////////////////////////////
+
+UCLASS(Experimental, MinimalAPI, Blueprintable, meta = (DisplayName = "Blueprintable"))
+class URootMotionModifier_Blueprintable : public URootMotionModifier
+{
+	GENERATED_BODY()
+
+public:
+
+	URootMotionModifier_Blueprintable(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
+
+	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
+
+	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(DisplayName = "Process Root Motion"), Category = "Settings")
+	UE_API FTransform BP_ProcessRootMotion(const ACharacter* CharacterOwner, const FTransform& InRootMotion, float DeltaSeconds) const;
+};
+
 #undef UE_API
