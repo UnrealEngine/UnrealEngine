@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDebugShaders.h"
+#include "NiagaraCommon.h"
 
 #include "FXRenderingUtils.h"
 #include "RHI.h"
@@ -41,6 +42,17 @@ static FAutoConsoleVariableRef CVarNiagaraGpuComputeDebug_OccludedLineColorScale
 
 //////////////////////////////////////////////////////////////////////////
 
+namespace NiagaraDebugShaders
+{
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const bool bTargetIsEditor = EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
+		return (bTargetIsEditor && NIAGARA_COMPUTEDEBUG_ENABLED_IN_EDITOR) || (!bTargetIsEditor && NIAGARA_COMPUTEDEBUG_ENABLED_IN_COOKED);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 class FNiagaraVisualizeTexturePS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FNiagaraVisualizeTexturePS);
@@ -53,7 +65,7 @@ class FNiagaraVisualizeTexturePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return true;
+		return NiagaraDebugShaders::ShouldCompilePermutation(Parameters);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -113,7 +125,7 @@ class FNiagaraDebugDrawLineVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return true;
+		return NiagaraDebugShaders::ShouldCompilePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -135,7 +147,7 @@ class FNiagaraDebugDrawLinePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return true;
+		return NiagaraDebugShaders::ShouldCompilePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
