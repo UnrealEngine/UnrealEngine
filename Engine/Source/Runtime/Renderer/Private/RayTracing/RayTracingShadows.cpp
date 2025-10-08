@@ -292,7 +292,7 @@ class FOcclusionCS : public FGlobalShader
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		// Disable precaching for occlusion CS - should use project setting if it's used?
-		return EShaderPermutationPrecacheRequest::Precached;
+		return EShaderPermutationPrecacheRequest::NotPrecached;
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
