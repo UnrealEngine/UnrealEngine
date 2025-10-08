@@ -181,7 +181,7 @@ namespace UnrealBuildTool
 				// Parse all the target descriptors
 				using (GlobalTracer.Instance.BuildSpan("TargetDescriptor.ParseCommandLine()").StartActive())
 				{
-					using var _ = Timeline.ScopeEvent("ParseCommandLine");
+					using ITimelineEvent _ = Timeline.ScopeEvent("ParseCommandLine");
 
 					TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
 
@@ -447,38 +447,6 @@ namespace UnrealBuildTool
 				{
 					cppDependencyCache.Mount(Targets[TargetIdx].Descriptor, Makefiles[TargetIdx].TargetType, Logger);
 				}
-
-#if false // Doesn't seem to make things faster. Revisit since it feels like this should be faster
-				// Prepopulate directories
-				for (int Idx = 0; Idx < Makefiles.Length; Idx++)
-				{
-					TargetDescriptor TargetDescriptor = TargetDescriptors[Idx];
-					TargetMakefile Makefile = Makefiles[Idx];
-					//HashSet<DirectoryItem> handledDir = new();
-					//ParallelQueue queue = new();
-
-					Task throwaway = FileMetadataPrefetch.QueueDirectoryTrees(Makefile.UObjectModules.Select(m => m.GeneratedCodeDirectory));
-					throwaway.Wait();
-					/*
-					foreach (var module in Makefile.UObjectModules)
-					{
-						module.GeneratedCodeDirectory
-					foreach (IExternalAction action in Makefile.Actions)
-					{
-						foreach (FileItem prereq in action.PrerequisiteItems)
-						{
-							DirectoryItem dir = prereq.Directory;
-							if (handledDir.Add(dir))
-								queue.Enqueue(() =>
-								{
-									dir.CacheDirectories();
-								});
-						}
-					}
-					queue.Drain();
-					*/
-				}
-#endif
 
 				using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"Preparing ActionGraph");
 				// Make sure that none of the actions conflict with any other (producing output files differently, etc...)

@@ -1100,7 +1100,7 @@ namespace UnrealBuildTool
 		/// <param name="bOnlyDirectDependencies">True to return only this module's direct dependencies</param>
 		public void GetAllDependencyModules(List<UEBuildModule> ReferencedModules, HashSet<UEBuildModule> IgnoreReferencedModules, bool bIncludeDynamicallyLoaded, bool bForceCircular, bool bOnlyDirectDependencies)
 		{
-			var stack = new Stack<UEBuildModule>();
+			Stack<UEBuildModule> stack = new();
 			stack.Push(this);
 
 			void QueueReferencedModules(List<UEBuildModule> Modules)
@@ -1143,7 +1143,7 @@ namespace UnrealBuildTool
 		/// <param name="bIncludePrivateModules">Whether to include private modules.</param>
 		public void GetAllDependencyModulesForPCH(HashSet<UEBuildModule> outReferenced, bool bIncludePrivateModules)
 		{
-			using var rented = HashSetPool<UEBuildModule>.Rent();
+			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> IgnoreReferencedModules = rented.Value;
 			IgnoreReferencedModules.Add(this);
 			InternalGetAllDependencyModulesForPCH(outReferenced, IgnoreReferencedModules, bIncludePrivateModules);
@@ -1163,7 +1163,7 @@ namespace UnrealBuildTool
 			//	(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0)
 			//	);
 
-			using var rented = HashSetPool<UEBuildModule>.Rent(((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
+			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent(((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
 				(PublicDependencyModules != null ? PublicDependencyModules.Count : 0) +
 				(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0));
 			HashSet<UEBuildModule> AllDependencyModules = rented.Value;
@@ -1350,7 +1350,7 @@ namespace UnrealBuildTool
 		{
 			List<CircularReference> circularReferences = [];
 
-			using var rented = HashSetPool<UEBuildModule>.Rent();
+			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> processed = rented.Value;
 			CheckForCircularReferences(this, processed, [], circularReferences);
 
@@ -1658,12 +1658,12 @@ namespace UnrealBuildTool
 
 			int words = (nodeCount + 63) >> 6;
 			long bytesNeeded = (long)nodeCount * words * sizeof(ulong);
-			var depBits = new ulong[(long)nodeCount * words];
+			ulong[] depBits = new ulong[(long)nodeCount * words];
 
 			for (int i = 0; i < nodeCount; i++)
 			{
 				int rowBase = i * words;
-				foreach (var d in NodeList[i].DependenciesForStableTopologicalSort!)
+				foreach (UEBuildModule d in NodeList[i].DependenciesForStableTopologicalSort!)
 				{
 					if (indexOf.TryGetValue(d, out int j) && j != i)
 					{

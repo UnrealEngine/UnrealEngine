@@ -1371,12 +1371,12 @@ namespace UnrealBuildTool
 			HashSet<UEBuildModule> AllModuleDeps = ModuleToIncludePathsOnlyFlag.Keys.ToHashSet();
 			HashSet<UEBuildModule> ModuleDeps = new HashSet<UEBuildModule>(AllModuleDeps) { this };
 
-			using var rented = HashSetPool<string>.Rent();
+			using Pooled<HashSet<string>> rented = HashSetPool<string>.Rent();
 			HashSet<string> VisitedIncludes = rented.Value;
 
 			HashSet<FileItem> FoundIncludeFileItems = new();
 
-			using var rented3 = HashSetPool<string>.Rent();
+			using Pooled<HashSet<string>> rented3 = HashSetPool<string>.Rent();
 			HashSet<string> IncludesNotFound = rented3.Value;
 
 
@@ -1717,7 +1717,7 @@ namespace UnrealBuildTool
 					if (Rules.Target.bChainPCHs)
 					{
 						// Find all the dependencies of this module
-						using var rented = HashSetPool<UEBuildModule>.Rent();
+						using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 						HashSet<UEBuildModule> ReferencedModules = rented.Value;
 						Template.Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: false);
 
@@ -2164,7 +2164,7 @@ namespace UnrealBuildTool
 				if (CompileEnvironment.bHasPrecompiledHeader == false && CompileEnvironment.SharedPCHs.Count > 0 && !CompileEnvironment.bIsBuildingLibrary && Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
 				{
 					// Find the first shared PCH module we can use that doesn't reference this module
-					using var rented = HashSetPool<UEBuildModule>.Rent();
+					using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 					HashSet<UEBuildModule> AllDependencies = rented.Value;
 					GetAllDependencyModulesForPCH(AllDependencies, true);
 
@@ -2317,7 +2317,7 @@ namespace UnrealBuildTool
 				Writer.Append("#undef ").Append(Undefinition).AppendLine();
 			}
 
-			using var rented = HashSetPool<string>.Rent();
+			using Pooled<HashSet<string>> rented = HashSetPool<string>.Rent();
 			HashSet<string> Processed = rented.Value;
 			foreach (string Definition in Definitions.Where(x => Processed.Add(x)))
 			{
@@ -2745,7 +2745,7 @@ namespace UnrealBuildTool
 				Result.Definitions.Add(String.Format("UE_WITH_DEBUG_INFO={0}", BaseCompileEnvironment.bCreateDebugInfo ? "1" : "0"));
 
 				StringBuilder sb = new();
-				foreach (var (id, vfs, local) in BaseCompileEnvironment.RootPaths)
+				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in BaseCompileEnvironment.RootPaths)
 				{
 					sb.Append(vfs.FullName.Replace("\\", "\\\\")).Append(';');
 					sb.Append(local.FullName.Replace("\\", "\\\\")).Append(';');

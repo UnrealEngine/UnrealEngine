@@ -415,7 +415,7 @@ namespace UnrealBuildTool
 
 			List<UEBuildModule> ReferencedModules = new List<UEBuildModule>();
 
-			using var rented = HashSetPool<UEBuildModule>.Rent();
+			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> IgnoreReferencedModules = rented.Value;
 
 			foreach (UEBuildModule Module in Modules)
@@ -447,7 +447,7 @@ namespace UnrealBuildTool
 
 			List<UEBuildModule> DirectlyReferencedModules = new List<UEBuildModule>();
 
-			using var rented = HashSetPool<UEBuildModule>.Rent();
+			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> VisitedModules = rented.Value;
 
 			for (int Idx = 0; Idx < ReferencedModules.Count; Idx++)
@@ -728,7 +728,7 @@ namespace UnrealBuildTool
 			LinkEnvironment BinaryLinkEnvironment = new LinkEnvironment(LinkEnvironment);
 			List<UEBuildBinary> BinaryDependencies = new List<UEBuildBinary>();
 
-			using var rented = HashSetPool<UEBuildModule>.Rent();
+			using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> LinkEnvironmentVisitedModules = rented.Value;
 
 			CppCompileEnvironment BinaryCompileEnvironment = CreateBinaryCompileEnvironment(CompileEnvironment);
@@ -738,7 +738,7 @@ namespace UnrealBuildTool
 				BinaryCompileEnvironment.bUseSharedBuildEnvironment = false;
 			}
 
-			using var rented2 = HashSetPool<FileItem>.Rent();
+			using Pooled<HashSet<FileItem>> rented2 = HashSetPool<FileItem>.Rent();
 			HashSet<FileItem> InputFilesLookup = rented2.Value;
 
 			foreach (UEBuildModule Module in UEBuildModule.StableTopologicalSort(Modules))

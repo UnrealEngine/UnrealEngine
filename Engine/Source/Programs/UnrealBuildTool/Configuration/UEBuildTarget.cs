@@ -1256,7 +1256,7 @@ namespace UnrealBuildTool
 		/// <returns>The build target object for the specified build rules source file</returns>
 		public static UEBuildTarget Create(TargetDescriptor Descriptor, bool bSkipRulesCompile, bool bForceRulesCompile, bool bUsePrecompiled, UnrealIntermediateEnvironment IntermediateEnvironment, ILogger Logger)
 		{
-			var (RulesObject, RulesAssembly) = CreateRulesObject(Descriptor, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, IntermediateEnvironment, Logger);
+			(TargetRules RulesObject, RulesAssembly RulesAssembly) = CreateRulesObject(Descriptor, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, IntermediateEnvironment, Logger);
 
 			// Generate a build target from this rules module
 			UEBuildTarget Target;
@@ -1289,7 +1289,7 @@ namespace UnrealBuildTool
 			TargetRules RulesObject;
 			using (GlobalTracer.Instance.BuildSpan("RulesAssembly.CreateTargetRules()").StartActive())
 			{
-				using var _ = Timeline.ScopeEvent("CreateTargetRules");
+				using ITimelineEvent _ = Timeline.ScopeEvent("CreateTargetRules");
 				RulesObject = RulesAssembly.CreateTargetRules(Descriptor.Name, Descriptor.Platform, Descriptor.Configuration, Descriptor.Architectures, Descriptor.ProjectFile, Descriptor.AdditionalArguments, Logger, Descriptor.IsTestsTarget, IntermediateEnvironment: IntermediateEnvironment);
 			}
 			if ((ProjectFileGenerator.bGenerateProjectFiles == false) && !RulesObject.GetSupportedPlatforms().Contains(Descriptor.Platform))
@@ -2713,7 +2713,7 @@ namespace UnrealBuildTool
 			// Prepare cached data for UHT header generation
 			using (GlobalTracer.Instance.BuildSpan("UHTExecution.SetupUObjectModules()").StartActive())
 			{
-				using var _ = Timeline.ScopeEvent("UHTModules");
+				using ITimelineEvent _ = Timeline.ScopeEvent("UHTModules");
 
 				UHTExecution.SetupUObjectModules(
 					ModulesToGenerateHeadersFor,
@@ -2745,7 +2745,7 @@ namespace UnrealBuildTool
 
 #if __VPROJECT_AVAILABLE__
 			{
-				using var _ = Timeline.ScopeEvent("VNIModules");
+				using ITimelineEvent _ = Timeline.ScopeEvent("VNIModules");
 				VNIExecution.SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
 
 				// Copy Verse BPVM usage flag
@@ -2806,7 +2806,7 @@ namespace UnrealBuildTool
 			{
 				TargetMakefile makefile = context.Makefile;
 
-				foreach (var entry in context.GenerateHeaderFuncs)
+				foreach (GenerateHeaderFunc entry in context.GenerateHeaderFuncs)
 				{
 					DirectoryReference.CreateDirectory(entry.Dir);
 					entry.Func(Logger, entry.Dir);
@@ -2824,7 +2824,7 @@ namespace UnrealBuildTool
 						lastRunUObjectModules = lastRunContext.Makefile.UObjectModules.ToDictionary(k => k.ModuleName, k => k);
 					}
 
-					foreach (var module in makefile.UObjectModules)
+					foreach (UHTModuleInfo module in makefile.UObjectModules)
 					{
 						if (lastRunUObjectModules.TryGetValue(module.ModuleName, out UHTModuleInfo? lastModule))
 						{
@@ -2848,7 +2848,7 @@ namespace UnrealBuildTool
 						lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));
 					}
 
-					foreach (var module in makefile.VNIModules)
+					foreach (VNIModuleInfo module in makefile.VNIModules)
 					{
 						if (!lastRunVNIModules.Contains(module.ModuleName))
 						{
@@ -2892,7 +2892,7 @@ namespace UnrealBuildTool
 
 		internal static void WaitCodeGen(List<CodeGenContext> contexts, bool prefetchAfterReset)
 		{
-			foreach (var context in contexts)
+			foreach (CodeGenContext context in contexts)
 			{
 				if (context.uhtRun != null)
 				{
@@ -2915,7 +2915,7 @@ namespace UnrealBuildTool
 		internal static List<Task> GetTimestampTasks(List<CodeGenContext> contexts)
 		{
 			List<Task> timestampTasks = [];
-			foreach (var codeGenContext in contexts)
+			foreach (CodeGenContext codeGenContext in contexts)
 			{
 				if (codeGenContext.uhtTimestamp != null)
 				{
@@ -3352,7 +3352,7 @@ namespace UnrealBuildTool
 
 			// Wait for makefile tasks to finish (tasks writing files to disk etc)
 			{
-				using var _ = Timeline.ScopeEvent("WaitOnWrites");
+				using ITimelineEvent _ = Timeline.ScopeEvent("WaitOnWrites");
 				MakefileBuilder.WaitOnWriteTasks();
 			}
 
@@ -3841,12 +3841,12 @@ namespace UnrealBuildTool
 			{
 				binary.PrimaryModule.bCreatePerModuleFile = false;
 
-				var queue = new Queue<(UEBuildModule Module, UEBuildModule Source)>();
-				var visited = new HashSet<UEBuildModule>();
+				Queue<(UEBuildModule Module, UEBuildModule Source)> queue = new();
+				HashSet<UEBuildModule> visited = new();
 
 				// Queue up primary module and all direct dependencies
 				queue.Enqueue((binary.PrimaryModule, binary.PrimaryModule));
-				foreach (var m in binary.Modules)
+				foreach (UEBuildModule m in binary.Modules)
 				{
 					if (visited.Add(m))
 					{
@@ -3857,7 +3857,7 @@ namespace UnrealBuildTool
 				// Search for non-engine PerModuleInlineFile.. 
 				while (queue.Count > 0)
 				{
-					var current = queue.Dequeue();
+					(UEBuildModule Module, UEBuildModule Source) current = queue.Dequeue();
 					if (current.Module.RulesFile.IsUnderDirectory(Unreal.EngineDirectory))
 					{
 						continue;
@@ -3868,7 +3868,7 @@ namespace UnrealBuildTool
 						return;
 					}
 
-					foreach (var dep in current.Module.PublicDependencyModules!.Union(current.Module.PrivateDependencyModules!))
+					foreach (UEBuildModule? dep in current.Module.PublicDependencyModules!.Union(current.Module.PrivateDependencyModules!))
 					{
 						if (visited.Add(dep))
 						{
@@ -4671,7 +4671,7 @@ namespace UnrealBuildTool
 			SortedDictionary<string, (int, PrecompiledHeaderTemplate)> SharedPCHModuleToPriority = new ();
 			Parallel2.ForEach(SharedPCHModules, SharedPCHModule =>
 			{
-				using var rented = HashSetPool<UEBuildModule>.Rent();
+				using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 				HashSet<UEBuildModule> Dependencies = rented.Value;
 				SharedPCHModule.GetAllDependencyModulesForPCH(Dependencies, false);
 				Dependencies.IntersectWith(SharedPCHModules);
@@ -4758,7 +4758,7 @@ namespace UnrealBuildTool
 					if (!ModuleCompileEnvironment.bIsBuildingLibrary && Module.Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
 					{
 						// Find all the dependencies of this module
-						using var rented = HashSetPool<UEBuildModule>.Rent();
+						using Pooled<HashSet<UEBuildModule>> rented = HashSetPool<UEBuildModule>.Rent();
 						HashSet<UEBuildModule> ReferencedModules = rented.Value;
 						Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: true);
 
@@ -4864,7 +4864,7 @@ namespace UnrealBuildTool
 		protected void AddAllValidModulesToTarget(ILogger Logger)
 		{
 			// Find all the modules that are part of the target
-			using var rented = HashSetPool<string>.Rent();
+			using Pooled<HashSet<string>> rented = HashSetPool<string>.Rent();
 			HashSet<string> ValidModuleNames = rented.Value;
 
 			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
@@ -4879,7 +4879,7 @@ namespace UnrealBuildTool
 			IReadOnlySet<string> ExcludeFolders = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 
 			// Set of module names to build
-			using var rented2 = HashSetPool<string>.Rent();
+			using Pooled<HashSet<string>> rented2 = HashSetPool<string>.Rent();
 			HashSet<string> FilteredModuleNames = rented2.Value;
 
 			// Only add engine modules for non-program targets. Programs only compile allowed modules through plugins.
@@ -5046,7 +5046,7 @@ namespace UnrealBuildTool
 			// Now create all the precompiled modules, making sure they don't reference anything that's not in the precompiled set
 
 			// Gather the set of all modules traversed while processing ValidModuleNames, to ensure we have any extra modules found during RecursivelyCreateModules()
-			using var rented3 = HashSetPool<UEBuildModule>.Rent();
+			using Pooled<HashSet<UEBuildModule>> rented3 = HashSetPool<UEBuildModule>.Rent();
 			HashSet<UEBuildModule> AllModules = rented3.Value;
 
 			foreach (string ModuleName in ValidModuleNames)
