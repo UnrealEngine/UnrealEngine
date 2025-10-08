@@ -109,7 +109,7 @@ void FOpenGLDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
+void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
 {
 	VERIFY_GL_SCOPE();
 
@@ -131,8 +131,8 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPr
 			*Viewport, 
 			BackBuffer->GetSizeX(),
 			BackBuffer->GetSizeY(),
-			bPresent,
-			bLockToVsync
+			InPresentArgs.bPresent,
+			InPresentArgs.bLockToVsync
 		);
 
 		// Always consider the Framebuffer in the rendering context dirty after the blit
@@ -141,17 +141,23 @@ void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPr
 		if (bNeedFinishFrame)
 		{
 			static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-			if (!CFinishFrameVar->GetValueOnRenderThread())
+			int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+			if (FinishCurrentFrame == 0)
 			{
 				// Wait for the GPU to finish rendering the previous frame before finishing this frame.
 				Viewport->WaitForFrameEventCompletion();
 				Viewport->IssueFrameEvent();
 			}
-			else
+			else if (FinishCurrentFrame > 0)
 			{
 				// Finish current frame immediately to reduce latency
 				Viewport->IssueFrameEvent();
 				Viewport->WaitForFrameEventCompletion();
+			}
+			else if (FinishCurrentFrame < 0)
+			{
+				//No frame wait
 			}
 		}
 		

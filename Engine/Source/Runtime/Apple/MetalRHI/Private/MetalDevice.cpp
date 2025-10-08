@@ -566,7 +566,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 #endif
 }
 
-void FMetalDevice::EndDrawingViewport(bool bPresent)
+void FMetalDevice::EndDrawingViewport(const FRHIPresentArgs& InPresentArgs)
 {
 	// We may be limiting our framerate to the display link
 	if( FrameReadyEvent != nullptr && !GMetalSeparatePresentThread )
@@ -575,7 +575,7 @@ void FMetalDevice::EndDrawingViewport(bool bPresent)
 		FrameReadyEvent->Wait(MAX_uint32, bIgnoreThreadIdleStats);
 	}
 	
-	if(bPresent)
+	if(InPresentArgs.bPresent)
 	{
 		CaptureManager->PresentFrame(FrameCounter++);
 	}

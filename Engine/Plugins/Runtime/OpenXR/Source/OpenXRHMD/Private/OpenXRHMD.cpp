@@ -4263,10 +4263,8 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 	}
 }
 
-void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
+void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 {
-	check(IsInRenderingThread() || IsInRHIThread());
-
 	SCOPED_NAMED_EVENT(EndFrame, FColor::Red);
 
 	if (!bIsRendering || !RenderBridge)
@@ -4274,12 +4272,12 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 		return;
 	}
 	
-	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i FOpenXRHMD::OnFinishRendering_RHIThread releasing swapchain images now."), HMDThreadString(), PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.BeginCount);
+	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i FOpenXRHMD::OnFinishRendering releasing swapchain images now."), HMDThreadString(), PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.BeginCount);
 
 	// We need to ensure we release the swap chain images even if the session is not running.
 	if (PipelinedLayerStateRHI.ColorSwapchain)
 	{
-		IRHICommandContext* const RHICommandContextIfRequired = RuntimeRequiresRHIContext() ? &RHICmdContext : nullptr;
+		IRHICommandContext* const RHICommandContextIfRequired = RuntimeRequiresRHIContext() ? RHICmdContext : nullptr;
 		PipelinedLayerStateRHI.ColorSwapchain->ReleaseCurrentImage_RHIThread(RHICommandContextIfRequired);
 
 		if (PipelinedLayerStateRHI.DepthSwapchain)
@@ -4384,7 +4382,7 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 		XrRHIContextEPIC RHIContextEPIC = { (XrStructureType)XR_TYPE_RHI_CONTEXT_EPIC };
 		if (RuntimeRequiresRHIContext())
 		{
-			RHIContextEPIC.RHIContext = &RHICmdContext;
+			RHIContextEPIC.RHIContext = RHICmdContext;
 			RHIContextEPIC.next = Next;
 			Next = &RHIContextEPIC;
 		}

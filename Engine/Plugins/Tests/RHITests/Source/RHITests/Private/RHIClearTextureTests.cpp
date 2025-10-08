@@ -47,7 +47,7 @@ static void Test_ClearTextureBeginCapture(FRHICommandListImmediate& RHICmdList)
 {
 	if (GBeginEndCaptureHack)
 	{
-		RHICmdList.EndDrawingViewport(nullptr, true, false);
+		RHICmdList.EndDrawingViewport(nullptr, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ false));
 		GDynamicRHI->RHIWaitForFlip(100000);
 		IRenderCaptureProvider::Get().CaptureFrame();
  		GDynamicRHI->RHISignalFlipEvent();
@@ -64,7 +64,7 @@ static void Test_ClearTextureEndCapture(FRHICommandListImmediate& RHICmdList)
 {
 	if (GBeginEndCaptureHack)
 	{
-		RHICmdList.EndDrawingViewport(nullptr, true, false);
+		RHICmdList.EndDrawingViewport(nullptr, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ false));
 		GDynamicRHI->RHIWaitForFlip(100000);
 	}
 	else

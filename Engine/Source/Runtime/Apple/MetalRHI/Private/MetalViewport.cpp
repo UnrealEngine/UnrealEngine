@@ -888,7 +888,7 @@ void FMetalDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
+void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
@@ -896,7 +896,7 @@ void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bo
 
 	// enqueue a present if desired
 	static bool const bOffscreenOnly = FParse::Param(FCommandLine::Get(), TEXT("MetalOffscreenOnly"));
-	if (bPresent && !bOffscreenOnly)
+	if (InPresentArgs.bPresent && !bOffscreenOnly)
 	{
 		bool bNeedNativePresent = true;
 #if PLATFORM_MAC || PLATFORM_VISIONOS
@@ -929,11 +929,11 @@ void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bo
 		
 		if (bNeedNativePresent)
 		{
-			Viewport->Present(CommandQueue, bLockToVsync);
+			Viewport->Present(CommandQueue, InPresentArgs.bLockToVsync);
 		}
 	}
 	
-	Device.EndDrawingViewport(bPresent);
+	Device.EndDrawingViewport(InPresentArgs);
 	
 	Viewport->ReleaseDrawable();
 }

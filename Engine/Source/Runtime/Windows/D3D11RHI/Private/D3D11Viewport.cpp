@@ -639,6 +639,8 @@ void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
 
 bool FD3D11Viewport::Present(IRHICommandContext& RHICmdContext, bool bLockToVsync)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D11Viewport::Present);
+
 	bool bNativelyPresented = true;
 #if	D3D11_WITH_DWMAPI
 	// We can't call Present if !bIsValid, as it waits a window message to be processed, but the main thread may not be pumping the message handler.
@@ -753,7 +755,7 @@ void FD3D11DynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
+void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
 {
 	++PresentCounter;
 	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
@@ -794,25 +796,31 @@ void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPre
 	// Compute Shader is set to NULL after each Dispatch call, so no need to clear it here
 
 	bool bNativelyPresented = true;
-	if (bPresent)
+	if (InPresentArgs.bPresent)
 	{
-		bNativelyPresented = Viewport->Present(*this, bLockToVsync);
+		bNativelyPresented = Viewport->Present(*this, InPresentArgs.bLockToVsync);
 	}
 
 	if (bNativelyPresented)
 	{ 
 		static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-		if (!CFinishFrameVar->GetValueOnRenderThread())
+		int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+		if (FinishCurrentFrame == 0)
 		{
 			// Wait for the GPU to finish rendering the previous frame before finishing this frame.
 			Viewport->WaitForFrameEventCompletion();
 			Viewport->IssueFrameEvent();
 		}
-		else
+		else if (FinishCurrentFrame > 0)
 		{
 			// Finish current frame immediately to reduce latency
 			Viewport->IssueFrameEvent();
 			Viewport->WaitForFrameEventCompletion();
+		}
+		else if (FinishCurrentFrame < 0)
+		{
+			//No frame wait
 		}
 	}
 

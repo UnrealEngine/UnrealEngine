@@ -43,6 +43,16 @@ void FDisplayClusterPresentationBase::OnBackBufferResize()
 
 bool FDisplayClusterPresentationBase::Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
 {
+	return PresentInternal(InOutSyncInterval);
+}
+
+bool FDisplayClusterPresentationBase::PresentOnSubmissionThread(int32& InOutSyncInterval)
+{
+	return PresentInternal(InOutSyncInterval);
+}
+
+bool FDisplayClusterPresentationBase::PresentInternal(int32& InOutSyncInterval)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay PresentationBase);
 
 	bool bNeedPresent = true;
@@ -52,7 +62,7 @@ bool FDisplayClusterPresentationBase::Present(IRHICommandContext& RHICmdContext,
 	{
 		// Update sync value with nDisplay value
 		InOutSyncInterval = GetSwapInt();
-		
+
 		GDisplayCluster->GetCallbacks().OnDisplayClusterPresentationPreSynchronization_RHIThread().Broadcast();
 
 		// False results means we don't need to present current frame, the sync object already presented it

@@ -363,6 +363,9 @@ public:
 		}
 	}
 
+	// Set the Present Params in the context for the Submission Thread to call the native Present
+	void SetPresent(FD3D12PresentArgs& PresentArgs);
+
 	// Flushes any pending commands in this context to the GPU.
 	void FlushCommands(ED3D12FlushFlags FlushFlags = ED3D12FlushFlags::None);
 
@@ -480,7 +483,7 @@ class FD3D12CommandContextBase : public IRHICommandContext, public FD3D12Adapter
 public:
 	FD3D12CommandContextBase(FD3D12Adapter* InParent, FRHIGPUMask InGPUMask);
 
-	void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
+	void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) final override;
 
 	FRHIGPUMask GetGPUMask() const { return GPUMask; }
 	FRHIGPUMask GetPhysicalGPUMask() const { return PhysicalGPUMask; }

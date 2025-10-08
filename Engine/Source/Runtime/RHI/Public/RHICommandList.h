@@ -2514,13 +2514,11 @@ FRHICOMMAND_MACRO(FRHICommandPostExternalCommandsReset)
 FRHICOMMAND_MACRO(FRHICommandEndDrawingViewport)
 {
 	FRHIViewport* Viewport;
-	bool bPresent;
-	bool bLockToVsync;
+	FRHIPresentArgs PresentArgs;
 
-	inline FRHICommandEndDrawingViewport(FRHIViewport* InViewport, bool InbPresent, bool InbLockToVsync)
+	inline FRHICommandEndDrawingViewport(FRHIViewport* InViewport, const FRHIPresentArgs& InPresentArgs)
 		: Viewport(InViewport)
-		, bPresent(InbPresent)
-		, bLockToVsync(InbLockToVsync)
+		, PresentArgs(InPresentArgs)
 	{
 	}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -4657,7 +4655,13 @@ public:
 
 	UE_DEPRECATED(5.7, "FRHICommandListImmediate::BeginDrawingViewport is deprecated. Calls to this function are unnecessary and can be removed. There is no replacement.")
 	inline void BeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI) {}
-	RHI_API void EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync);
+
+	UE_DEPRECATED(5.7, "FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) is deprecated. Use FRHIPresentArgs to pass the parameters needed.")
+	inline void EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync)
+	{
+		EndDrawingViewport(Viewport, FRHIPresentArgs(0, bPresent, bLockToVsync));
+	}
+	RHI_API void EndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs);
 
 	RHI_API void EndFrame();
 

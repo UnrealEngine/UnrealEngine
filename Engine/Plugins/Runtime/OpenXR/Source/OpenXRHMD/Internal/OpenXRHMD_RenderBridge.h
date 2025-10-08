@@ -63,6 +63,7 @@ public:
 
 	/** FRHICustomPresent */
 	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
+	virtual bool PresentOnSubmissionThread(int32& InOutSyncInterval) override;
 
 	virtual bool Support10BitSwapchain() const { return false; }
 
@@ -71,6 +72,7 @@ public:
 	virtual void SetSkipRate(uint32 SkipRate) {}
 
 	virtual void HMDOnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext);
+	virtual void HMDOnFinishRendering_SubmissionThread();
 
 protected:
 	XrInstance Instance;

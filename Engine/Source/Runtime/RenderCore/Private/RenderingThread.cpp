@@ -2477,6 +2477,7 @@ namespace FFrameEndSync
 
 	void Sync(EFlushMode FlushMode)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Sync_RenderingThread);
 		static bool bRecursive = false;
 		TGuardValue<bool> RecursionGuard(bRecursive, true);
 

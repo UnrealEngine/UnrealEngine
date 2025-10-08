@@ -2511,6 +2511,25 @@ inline FRHIPooledRenderQuery::~FRHIPooledRenderQuery()
 	ReleaseQuery();
 }
 
+struct FRHIPresentArgs
+{
+	FRHIPresentArgs(uint64 InFrameCounter, bool bInPresent, bool bInLockToVsync):
+		FrameCounter(InFrameCounter),
+		bPresent((uint8)bInPresent),
+		bLockToVsync((uint8)bInLockToVsync)
+	{ }
+
+
+	/** Frame index that is going to Presented. */
+	uint64 FrameCounter;
+
+	/** true if the Engine should call Present the frame to the display */
+	uint8 bPresent:1;
+
+	/** true if the Engine should sync the frame presentation to the display vsync*/
+	uint8 bLockToVsync:1;
+};
+
 class FRHIViewport : public FRHIResource 
 {
 public:
@@ -4321,7 +4340,14 @@ public:
 	// Present.  Must match value previously returned by NeedsNativePresent for this frame.
 	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) { check(false); return true; };
 
-	// Called from RHI thread after native Present has been called
+	// Called from Submission thread to perform custom present.
+	// @param InOutSyncInterval - in out param, indicates if vsync is on (>0) or off (==0).
+	// @return	true if native Present should be also be performed; false otherwise. If it returns
+	// true, then InOutSyncInterval could be modified to switch between VSync/NoVSync for the normal 
+	// Present.  Must match value previously returned by NeedsNativePresent for this frame.
+	virtual bool PresentOnSubmissionThread(int32& InOutSyncInterval) { check(false); return true; };
+
+	// Called after native Present has been called
 	virtual void PostPresent() {};
 
 	// Called when rendering thread is acquired

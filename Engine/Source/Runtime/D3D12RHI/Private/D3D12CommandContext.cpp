@@ -600,6 +600,19 @@ void FD3D12ContextCommon::NewPayload()
 	Payloads.Add(new FD3D12Payload(Device->GetQueue(QueueType)));
 }
 
+// Set the Present Params in the context for the Submission Thread to call the native Present
+void FD3D12ContextCommon::SetPresent(FD3D12PresentArgs& PresentArgs)
+{
+	if (IsPendingCommands())
+	{
+		CloseCommandList();
+	}
+
+	FD3D12Payload* PresentPayload = GetPayload(EPhase::Signal);
+	check(PresentPayload->PresentArgs.IsValid() == false);
+	PresentPayload->PresentArgs = PresentArgs;
+}
+
 void FD3D12ContextCommon::FlushCommands(ED3D12FlushFlags FlushFlags)
 {
 #if D3D12RHI_IDLE_AFTER_EVERY_GPU_EVENT

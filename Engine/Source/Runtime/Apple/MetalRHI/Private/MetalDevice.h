@@ -109,7 +109,7 @@ public:
 	
 	inline FMetalResourceHeap& GetResourceHeap(void) { return Heap; }
 	
-	void EndDrawingViewport(bool bPresent);
+	void EndDrawingViewport(const FRHIPresentArgs& InPresentArgs);
 	
 	MTLTexturePtr CreateTexture(FMetalSurface* Surface, MTL::TextureDescriptor* Descriptor);
 	FMetalBufferPtr CreatePooledBuffer(FMetalPooledBufferArgs const& Args);

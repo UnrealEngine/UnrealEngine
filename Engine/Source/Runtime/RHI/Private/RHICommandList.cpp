@@ -1900,7 +1900,7 @@ void FRHICommandListImmediate::UnStallRHIThread()
 	}
 }
 
-void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync)
+void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs)
 {
 	// Make sure all prior graphics and async compute work has been submitted.
 	// This is necessary because platform RHIs often submit additional work on the graphics queue during present, and we need to ensure we won't deadlock on async work that wasn't yet submitted by the renderer.
@@ -1910,11 +1910,11 @@ void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool b
 	check(IsImmediate() && IsInRenderingThread());
 	if (Bypass())
 	{
-		GetContext().RHIEndDrawingViewport(Viewport, bPresent, bLockToVsync);
+		GetContext().RHIEndDrawingViewport(Viewport, InPresentArgs);
 	}
 	else
 	{
-		ALLOC_COMMAND(FRHICommandEndDrawingViewport)(Viewport, bPresent, bLockToVsync);
+		ALLOC_COMMAND(FRHICommandEndDrawingViewport)(Viewport, InPresentArgs);
 
 		// if we aren't running an RHIThread, there is no good reason to buffer this frame advance stuff and that complicates state management, so flush everything out now
 		{
@@ -1923,7 +1923,7 @@ void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool b
 		}
 	}
 
-	GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, bPresent);
+	GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, InPresentArgs.bPresent);
 }
 
 void FRHICommandListImmediate::EndFrame()

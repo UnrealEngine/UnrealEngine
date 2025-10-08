@@ -410,7 +410,7 @@ public:
 	UE_API virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	UE_API virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 
-	UE_API virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
+	UE_API virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) final override;
 	UE_API virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 	UE_API virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 	UE_API virtual void RHISetRasterizerState(FRHIRasterizerState* NewState) final override;

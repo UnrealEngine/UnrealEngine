@@ -4192,7 +4192,9 @@ static TAutoConsoleVariable<int32> CVarSetVSyncEditorEnabled(
 static TAutoConsoleVariable<int32> CVarFinishCurrentFrame(
 	TEXT("r.FinishCurrentFrame"),
 	0,
-	TEXT("If on, the current frame will be forced to finish and render to the screen instead of being buffered.  This will improve latency, but slow down overall performance."),
+	TEXT(" 0: Wait for previous frame to be Finished on the GPU.(default)\n"
+		"-1: Do no wait for GPU.\n"
+		" 1: Wait for current frame to be Finished on the GPU."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarMaxAnistropy(

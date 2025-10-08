@@ -1667,7 +1667,7 @@ void FViewport::EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPrese
 		UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
 	});
 
-	RHICmdList.EndDrawingViewport(GetViewportRHI(), bPresent, bLockToVsync);
+	RHICmdList.EndDrawingViewport(GetViewportRHI(), FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ bPresent, /*.bLockToVsync*/ bLockToVsync));
 
 	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
 	{

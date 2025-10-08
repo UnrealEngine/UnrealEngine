@@ -469,7 +469,7 @@ public:
 
 	void OnBeginSimulation_GameThread();
 	void OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr MotionVectorSwapchain, FXRSwapChainPtr MotionVectorDepthSwapchain, FXRSwapChainPtr EmulationSwapchain);
-	void OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext);
+	void OnFinishRendering(IRHICommandContext* RHICmdContext);
 
 	/** IOpenXRHMD */
 	void SetInputModule(IOpenXRInputModule* InInputModule) override

@@ -879,6 +879,11 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 		}
 	#endif
 
+		if (Payload->PresentArgs.IsValid())
+		{
+			Payload->PresentArgs.DrawingViewport->PresentOnSubmissionThread(Payload->PresentArgs);
+		}
+
 		// Submission of this payload is completed. Signal the submission event if one was provided.
 		if (Payload->SubmissionEvent)
 		{
