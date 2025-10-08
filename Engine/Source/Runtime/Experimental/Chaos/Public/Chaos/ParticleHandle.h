@@ -17,6 +17,11 @@
 #include "Chaos/ChaosDebugDraw.h"
 #endif
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Chaos/ChaosUserEntity.h"
+#include "PhysicsInterfaceTypesCore.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #ifndef UE_DEBUG_DANGLING_HANDLES
 #define UE_DEBUG_DANGLING_HANDLES 0 // Will deliberately cause a memory leak
 #endif

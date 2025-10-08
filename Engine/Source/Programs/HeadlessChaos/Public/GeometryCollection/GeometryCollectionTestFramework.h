@@ -9,6 +9,7 @@
 #include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Chaos/Defines.h"
 #include "PhysicsInterfaceDeclaresCore.h"
+#include "PhysicsInterfaceTypesCore.h"
 
 namespace GeometryCollectionTest
 {

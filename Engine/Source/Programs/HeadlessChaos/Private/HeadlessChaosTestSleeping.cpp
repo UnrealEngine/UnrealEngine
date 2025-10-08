@@ -7,6 +7,7 @@
 #include "PhysicsProxy/JointConstraintProxy.h"
 #include "Chaos/PBDJointConstraintData.h"
 #include "HAL/ConsoleManager.h"
+#include "PhysicsInterfaceDeclaresCore.h"
 
 namespace ChaosTest
 {
