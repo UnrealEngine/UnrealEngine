@@ -33,7 +33,7 @@ void MergeMaterials(const TArray<FTrunkGenerationMaterialSetup>& InMaterialSetup
 
 		if (!MaterialPathIDMap.Contains(MaterialPathName))
 		{
-			MaterialPathIDMap.Add(MaterialPathName);
+			MaterialPathIDMap.Add(MaterialPathName , MeshData.MaterialID);
 		}
 		else
 		{

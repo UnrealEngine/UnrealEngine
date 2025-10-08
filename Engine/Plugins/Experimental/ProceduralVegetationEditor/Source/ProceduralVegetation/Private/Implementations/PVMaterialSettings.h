@@ -81,9 +81,6 @@ struct FPVMaterialSettings
 	UPROPERTY(EditAnywhere, Category="Materials", meta=(ClampMin = "0", Tooltip="Shifts which branch generation the material targets.\n\nAdjusts the generation index used for material assignment. For example, an offset of 1 targets branches one level above the default (trunk → gen0, first branches → gen1, etc.)."))
 	int32 GenerationOffset = 0;
 
-	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="How generation offset is interpreted.\n\nDefines handling of GenerationOffset: Clamped keeps values within valid generations; Refit rescales offsets across available generations for smoother distribution."))
-	EGenerationOffsetMethod OffsetMethod = EGenerationOffsetMethod::Clamped;
-
 	UPROPERTY(EditAnywhere, Category="Materials", meta=(Tooltip="How materials are selected based on number of materials available vs generations\n\nIf number of generations exceed the number of materials, Fit will fit all generations between available materials. Repeat will apply the last material entry to all generations exceeding number of materials"))
 	EMaterialDistributionMethod DistributionMethod = EMaterialDistributionMethod::Repeat;
 

@@ -77,7 +77,7 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 		MaxAge = FMath::Max(MaxAge, BudDevelopment[2]);
 		MaxPScale = FMath::Max(MaxPScale, PScale);
 	}
-
+	
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 	{
 		const auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
@@ -103,19 +103,16 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 			BranchMaterialVal = GetMaterialValue(PScale, MinPScale, MaxPScale, MaxGeneration, MinGeneration);
 		}
 
-		if (DistributionMethod == EMaterialDistributionMethod::Fit)
+		const int MinValue = FMath::Min( MinGeneration + GenerationOffset , MaterialSetups.Num());
+		
+		if (DistributionMethod == EMaterialDistributionMethod::Repeat)
 		{
-			MaxGeneration = MaterialSetups.Num() + GenerationOffset;
+			BranchMaterialVal = FMath::Clamp(BranchMaterialVal + GenerationOffset,MinValue,MaterialSetups.Num());
 		}
-
-		if (OffsetMethod == EGenerationOffsetMethod::Clamped)
-		{
-			BranchMaterialVal = FMath::Clamp(BranchMaterialVal + GenerationOffset,MinGeneration + GenerationOffset,MaterialSetups.Num());
-		}
-		else if (OffsetMethod == EGenerationOffsetMethod::Refit)
+		else if (DistributionMethod == EMaterialDistributionMethod::Fit)
 		{
 			FVector2f OldRange = FVector2f(MinGeneration, MaxGeneration);
-			FVector2f NewRange = FVector2f(MinGeneration + GenerationOffset, MaterialSetups.Num());
+			FVector2f NewRange = FVector2f(MinValue, MaterialSetups.Num());
 			BranchMaterialVal = FMath::GetMappedRangeValueClamped(OldRange, NewRange, BranchMaterialVal);
 		}
 
