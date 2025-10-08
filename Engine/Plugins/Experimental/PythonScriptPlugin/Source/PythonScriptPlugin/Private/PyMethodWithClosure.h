@@ -17,7 +17,7 @@ extern PyTypeObject PyMethodWithClosureDescrType;
 extern PyTypeObject PyClassMethodWithClosureDescrType;
 
 /** Initialize the PyMethodWithClosure types */
-void InitializePyMethodWithClosure();
+bool InitializePyMethodWithClosure();
 
 /** Shutdown the PyMethodWithClosure types */
 void ShutdownPyMethodWithClosure();

@@ -163,7 +163,7 @@ private:
 
 	void ConfigureAndInitializePython();
 
-	void InitializePython();
+	bool InitializePython();
 
 	void ShutdownPython();
 
