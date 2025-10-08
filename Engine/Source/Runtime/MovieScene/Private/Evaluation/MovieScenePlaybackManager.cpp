@@ -356,6 +356,12 @@ FFrameNumber FMovieScenePlaybackManager::GetLastValidTick() const
 	return SequenceEndTick - EndOffsetTicks - 1;  // minus one tick for exclusive end frame.
 }
 
+FMovieSceneContext FMovieScenePlaybackManager::UpdateToNextTick()
+{
+	const FFrameTime CurrentTick = PlaybackPosition.GetCurrentPosition();
+	return FMovieSceneContext(PlaybackPosition.PlayTo(CurrentTick, PlayDirection), PlaybackStatus);
+}
+
 FMovieSceneContext FMovieScenePlaybackManager::UpdateAtCurrentTime() const
 {
 	return FMovieSceneContext(PlaybackPosition.GetCurrentPositionAsRange(), PlaybackStatus);

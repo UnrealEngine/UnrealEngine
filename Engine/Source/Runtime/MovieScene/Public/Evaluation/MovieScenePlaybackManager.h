@@ -86,6 +86,14 @@ public:
 	MOVIESCENE_API void UpdateTo(const FFrameTime NextTime, FContexts& OutContexts);
 
 	/**
+	 * Updates the playback state over only the current tick. This generally does not advance the
+	 * current time by one tick, but by one *tick bound*. That is, if the current time is tick 0,
+	 * this will evaluate the [0, 0] range, advancing to an exclusive lower bound, so that the
+	 * next update will be (0, XYZ).
+	 */
+	MOVIESCENE_API FMovieSceneContext UpdateToNextTick();
+
+	/**
 	 * Returns an evaluation context for the current time, i.e. using a zero-width evaluation
 	 * range set around the current time.
 	 */
