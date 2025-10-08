@@ -11,6 +11,21 @@ import { BuildHealthOptionsController, IBuildHealthOptionWriter } from "./BuildH
 // #region -- Options Utilities & Data Types --
 
 /**
+ * Perfoms a deep copy of a provided build health query params.
+ * @param params The params to perform a deep clone on.
+ * @returns The deep clone.
+ */
+export function cloneBuildHealthQueryParams(params: BuildHealthQueryParams): BuildHealthQueryParams {
+    return {
+        ...params,
+        projectIds: [...params.projectIds],
+        streamIds: [...params.streamIds],
+        templateIds: [...params.templateIds],
+        stepNames: [...params.stepNames],
+    };
+}
+
+/**
  * Data structure used to pass state from location query, to Build Health Options.
  */
 type BuildHealthQueryParams = {
@@ -196,8 +211,7 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     if (querySchemaVersion === 1) {
         templateIds = getList(TEMPLATES_URL_PARAM_NAME);
         stepNames = getList(STEPS_URL_PARAM_NAME);
-    }
-    else if (querySchemaVersion === 2) {
+    } else if (querySchemaVersion === 2) {
         const rawTemplates = searchParams.get(TEMPLATES_URL_PARAM_NAME);
         if (!rawTemplates) {
             templateIds = [];
@@ -236,6 +250,45 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     const includePreflight = (searchParams.get(INCLUDE_PREFLIGHT_PARAM) ? LZString.decompressFromEncodedURIComponent(searchParams.get(INCLUDE_PREFLIGHT_PARAM)!) : "false") === "true";
 
     return { projectIds, streamIds, templateIds: templateIds, stepNames, timeSpanKey, includePreflight, querySchemaVersion };
+}
+
+/**
+ * Performs an upgrade on a provided build healthy query params object. 
+ * @param params The params object to attempt to upgrade.
+ * @param currentSchemaVersion The target schema version to attempt an upgrade for.
+ * @returns If applicable, a cloned params object that has been upgraded. Otherwise returns the original object.
+ */
+export function upgradeBuildHealthQueryParams(params: BuildHealthQueryParams, currentSchemaVersion: number): BuildHealthQueryParams {
+    if (params.querySchemaVersion === currentSchemaVersion) {
+        return params;
+    }
+
+    let clonedParams = cloneBuildHealthQueryParams(params);
+    if (clonedParams.querySchemaVersion === 1 && currentSchemaVersion >= 2) {
+        // Upgrades from query structure to 1 -> 2+ we adopted explciit select-all instead of inferred step all
+        // - template ids in the query param used to be enough to signify "use all"; we have since moved away from this to a more explicit standard
+        // - if there is a template id in the query params, and it has no matching entry in the step filters, infer that it is the STEPS_URL_PARAM_ALL_STEPS case.
+        let upgradedSteps: string[] = [];
+
+        for (let idx: number = 0; idx < clonedParams.templateIds.length; idx++) {
+
+            const templateIdKey = clonedParams.templateIds[idx];
+            let { streamId, templateId } = decodeTemplateKey(templateIdKey);
+
+            // Create an encoded step key with no step name so we can prefix match against the query param's encoded step keys to see if the template is represented.
+            let encodedStepKeyWithNoName = encodeStepNameFromStringsPreserveCase(streamId, templateId, "");
+
+            const hasPrefix = clonedParams.stepNames.some((encodedStep: string) => encodedStep.startsWith(encodedStepKeyWithNoName));
+
+            if (!hasPrefix) {
+                upgradedSteps.push(encodeStepNameFromStringsPreserveCase(streamId, templateId, STEPS_URL_PARAM_ALL_STEPS));
+            }
+        }
+
+        clonedParams.stepNames.push(...upgradedSteps);
+    }
+
+    return clonedParams;
 }
 
 /**
