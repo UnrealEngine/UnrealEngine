@@ -2,6 +2,8 @@
 
 #if defined(IMAGECORE_API)
 
+#pragma once
+
 #include "Misc/ObjectThumbnail.h"
 #include "ImageCore.h"
 
