@@ -2709,6 +2709,15 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 		}
 		else
 		{
+			// Pre gather all the replacement map so that while doing reintanciation, we have all the information needed
+			for (TPair<UClass*, UClass*> OldToNewClass : InOldToNewClassMap)
+			{
+				if (TMap<UObject*, UObject*>* ReplaceTemplateMapping = Params.OldToNewTemplates ? Params.OldToNewTemplates->Find(OldToNewClass.Key) : nullptr)
+				{
+					OldToNewInstanceMap.Append(*ReplaceTemplateMapping);
+				}
+			}
+
 		// WARNING: for (TPair<UClass*, UClass*> OldToNewClass : InOldToNewClassMap) duplicated below 
 		// to handle reconstructing actors which need to be reinstanced after their owned components 
 		// have been updated:
@@ -2725,11 +2734,6 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 				if (bIsComponent && !bFixupSCS)
 				{
 					bFixupSCS = (NewClass->IsChildOf<USceneComponent>() != OldClass->IsChildOf<USceneComponent>());
-				}
-
-				if (TMap<UObject*, UObject*>* ReplaceTemplateMapping = Params.OldToNewTemplates ? Params.OldToNewTemplates->Find(OldClass) : nullptr)
-				{
-					OldToNewInstanceMap.Append(*ReplaceTemplateMapping);
 				}
 
 				const bool bIncludeDerivedClasses = false;
@@ -3309,12 +3313,6 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjec
 {
 	checkf(!InstancingGraph.HasDestinationRoot(), TEXT("Can only pre-populate an empty InstancingGraph"));
 
-	// Check if we are re-instancing from an archetype, otherwise nothing to do
-	if (!InArchetype || InArchetype->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		return false;
-	}
-
 	// Only needed for objects that are using OS for now
 	if (!FOverridableManager::Get().IsEnabled(OldInstance))
 	{
@@ -3426,8 +3424,15 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 			if (UObject* const* AlreadyCreatedSubObject = OldToNewInstanceMap ? OldToNewInstanceMap->Find(OldSubObject) : nullptr)
 			{
 				int32 AlreadyCreatedSubObjectIndex = ContainedOldSubObjects.Find(*AlreadyCreatedSubObject);
-				checkf(AlreadyCreatedSubObjectIndex > i, TEXT("Expecting the already created subobject to be in the old subobject list after this sub object"));
-				ContainedOldSubObjects.RemoveAt(AlreadyCreatedSubObjectIndex);
+				if (AlreadyCreatedSubObjectIndex > i)
+				{
+					ContainedOldSubObjects.RemoveAt(AlreadyCreatedSubObjectIndex);
+				}
+				else
+				{
+					// This happens on object that were reinstantiated and were not yet outered to the right object because it was not yet created
+					checkf(OldInstancedSubObjects && !OldInstancedSubObjects->Contains(*AlreadyCreatedSubObject), TEXT("The object must have already been created but should have been skipped by the fact that the old object was not referencing it"));
+				}
 				(*AlreadyCreatedSubObject)->Rename(nullptr, NewUObject, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 			}
 			else
@@ -3472,7 +3477,14 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 					}
 					else
 					{
-						NewSubObject = NewObject<UObject>(NewUObject, SubObjectClass, SubObjectName, SubObjectFlags);
+						// Making sure the template we are about to use had all its references patched up
+						UObject* Template = SubObjectClass->GetDefaultObject();
+						if (OldToNewInstanceMap)
+						{
+							FArchiveReplaceObjectRef<UObject> ReplaceInCDOAr(Template, *OldToNewInstanceMap);
+						}
+
+						NewSubObject = NewObject<UObject>(NewUObject, SubObjectClass, SubObjectName, SubObjectFlags, Template);
 					}
 					CreatedInstanceMap.Add(OldSubObject, NewSubObject);
 					PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjects, OldToNewClassMap, OldSubObject, NewSubObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy);
