@@ -57,18 +57,54 @@ TArray<UE::PCG::EditorMode::Utility::FPCGGraphToolEditorData> UE::PCG::EditorMod
 
 bool UE::PCG::EditorMode::Utility::DoesPCGGraphHaveToolTag(FName ToolTag, const FAssetData& AssetData)
 {
-	FPCGGraphToolData ToolData;
-
-	FString ToolDataText;
-	if(AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, ToolData), ToolDataText))
+	if (AssetData.GetClass()->IsChildOf(UPCGGraph::StaticClass()))
 	{
-		FOutputDeviceNull NullOut;
-		StaticStruct<FPCGGraphToolData>()->ImportText(*ToolDataText, &ToolData, nullptr, PPF_None, &NullOut,
-			FPCGGraphToolData::StaticStruct()->GetName(), true);
-
-		if(ToolData.CompatibleToolTags.Contains(ToolTag))
+		FPCGGraphToolData ToolData;
+		FString ToolDataText;
+		if (AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, ToolData), ToolDataText))
 		{
-			return true;
+			FOutputDeviceNull NullOut;
+			StaticStruct<FPCGGraphToolData>()->ImportText(*ToolDataText, &ToolData, nullptr, PPF_None, &NullOut,
+				FPCGGraphToolData::StaticStruct()->GetName(), true);
+
+			if (ToolData.CompatibleToolTags.Contains(ToolTag))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool UE::PCG::EditorMode::Utility::DoesPCGGraphInterfaceHaveToolTag(FName ToolTag, const FAssetData& AssetData)
+{	
+	if (!AssetData.IsValid() || !AssetData.GetClass()->IsChildOf(UPCGGraphInterface::StaticClass()))
+	{
+		return false;
+	}
+	
+	if (AssetData.GetClass()->IsChildOf(UPCGGraph::StaticClass()))
+	{
+		return DoesPCGGraphHaveToolTag(ToolTag, AssetData);
+	}
+	else if (AssetData.GetClass()->IsChildOf(UPCGGraphInstance::StaticClass()))
+	{
+		FString PCGGraphText;
+		if (AssetData.GetTagValue("Graph", PCGGraphText))
+		{
+			FSoftObjectPath PCGGraphPath(PCGGraphText);
+
+			if(PCGGraphPath.IsAsset())
+			{
+				FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+				FAssetData LinkedPCGGraphAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(PCGGraphPath);
+
+				if (LinkedPCGGraphAssetData.IsValid() && LinkedPCGGraphAssetData.GetClass()->IsChildOf(UPCGGraph::StaticClass()))
+				{
+					return DoesPCGGraphHaveToolTag(ToolTag, LinkedPCGGraphAssetData);
+				}
+			}
 		}
 	}
 
@@ -77,23 +113,59 @@ bool UE::PCG::EditorMode::Utility::DoesPCGGraphHaveToolTag(FName ToolTag, const 
 
 bool UE::PCG::EditorMode::Utility::IsPCGGraphCompatibleWithActor(AActor* Actor, const FAssetData& AssetData)
 {
+	if (AssetData.GetClass()->IsChildOf(UPCGGraph::StaticClass()))
+	{
+		FPCGGraphToolData ToolData;
+		FString ToolDataText;
+		if (AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, ToolData), ToolDataText))
+		{
+			FOutputDeviceNull NullOut;
+			StaticStruct<FPCGGraphToolData>()->ImportText(*ToolDataText, &ToolData, nullptr, PPF_None, &NullOut,
+				FPCGGraphToolData::StaticStruct()->GetName(), true);
+
+			return Actor->IsA(ToolData.InitialActorClassToSpawn);
+		}
+	}
+
+	return false;
+}
+
+bool UE::PCG::EditorMode::Utility::IsPCGGraphInterfaceCompatibleWithActor(AActor* Actor, const FAssetData& AssetData)
+{
 	if (!ensure(Actor))
 	{
 		return false;
 	}
 
-	FPCGGraphToolData ToolData;
-
-	FString ToolDataText;
-	if (AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, ToolData), ToolDataText))
+	if (!AssetData.IsValid() || !AssetData.GetClass()->IsChildOf(UPCGGraphInterface::StaticClass()))
 	{
-		FOutputDeviceNull NullOut;
-		StaticStruct<FPCGGraphToolData>()->ImportText(*ToolDataText, &ToolData, nullptr, PPF_None, &NullOut,
-			FPCGGraphToolData::StaticStruct()->GetName(), true);
-
-		return Actor->IsA(ToolData.InitialActorClassToSpawn);
+		return false;
 	}
+	
+	if (AssetData.GetClass()->IsChildOf(UPCGGraph::StaticClass()))
+	{
+		return IsPCGGraphCompatibleWithActor(Actor, AssetData);
+	}
+	else if (AssetData.GetClass()->IsChildOf(UPCGGraphInstance::StaticClass()))
+    {
+    	FString PCGGraphText;
+    	if (AssetData.GetTagValue("Graph", PCGGraphText))
+    	{
+    		FSoftObjectPath PCGGraphPath(PCGGraphText);
 
+    		if(PCGGraphPath.IsAsset())
+    		{
+    			FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+    			FAssetData LinkedPCGGraphAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(PCGGraphPath);
+
+    			if (LinkedPCGGraphAssetData.IsValid() && LinkedPCGGraphAssetData.GetClass()->IsChildOf(UPCGGraph::StaticClass()))
+    			{
+    				return IsPCGGraphCompatibleWithActor(Actor, LinkedPCGGraphAssetData);
+    			}
+    		}
+    	}
+    }
+	
 	return false;
 }
 
