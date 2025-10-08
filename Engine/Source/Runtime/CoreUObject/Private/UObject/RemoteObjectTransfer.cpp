@@ -488,7 +488,10 @@ public:
 			check(!Handle::IsRemote(UsedObjectId));
 
 			UObject* UsedObject = StaticFindObjectFastInternal(UsedObjectId);
-			check(UsedObject);
+			if (!ensure(UsedObject))
+			{
+				continue;
+			}
 			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(UsedObject);
 
 			UObject* RootObject = FindCanonicalRootObjectForSerialization(UsedObject);
