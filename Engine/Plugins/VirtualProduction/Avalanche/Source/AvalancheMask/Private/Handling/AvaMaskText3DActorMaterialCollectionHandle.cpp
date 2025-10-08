@@ -98,16 +98,6 @@ TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollection
 			UMaterial* DefaultMaterial = nullptr;
 			MaterialExtension->ForEachMaterial([this, HandleSubsystem, &Index, &DefaultMaterial](const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)->bool
 			{
-				if (!InMaterial)
-				{
-					if (!DefaultMaterial)
-					{
-						DefaultMaterial = LoadObject<UMaterial>(nullptr, TEXT("/Script/Engine.Material'/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial'"));
-					}
-
-					InMaterial = DefaultMaterial;		
-				}
-
 				if (!MaterialHandles[Index] || MaterialHandles[Index]->GetMaterial() != InMaterial)
 				{
 					MaterialHandles[Index] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(InMaterial, UE::AvaMask::Internal::HandleTag);

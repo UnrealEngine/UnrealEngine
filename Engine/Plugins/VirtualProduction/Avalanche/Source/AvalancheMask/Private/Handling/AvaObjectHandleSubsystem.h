@@ -28,11 +28,6 @@ public:
 				&&	!std::is_const_v<ObjectType> && TModels_V<CStaticClassProvider, std::decay_t<ObjectType>>)>
     TSharedPtr<HandleType> MakeHandle(ObjectType* InInstance, FName InTag = NAME_None)
     {
-		if (!InInstance)
-		{
-			UE_LOG(LogAvaMask, Warning, TEXT("Invalid or null object provided to MakeHandle"));
-			return nullptr;
-		}
     	return StaticCastSharedPtr<HandleType>(MakeHandleDirect(FAvaMaskMaterialReference(InInstance), InTag));
     }
 

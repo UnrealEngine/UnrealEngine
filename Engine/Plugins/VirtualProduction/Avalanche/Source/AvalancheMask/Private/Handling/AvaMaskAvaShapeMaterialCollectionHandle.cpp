@@ -393,13 +393,6 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 						OccupiedMaterialSlots[InMeshIdx] = true;
 					}
 				}
-				else if (!Material)
-				{
-					// Use default material to avoid invalid handle
-					UMaterial* DefaultMaterial = LoadObject<UMaterial>(nullptr, TEXT("/Script/Engine.Material'/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial'"));
-					MaterialHandle = MaterialHandles.Emplace(InMeshIdx, HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(DefaultMaterial, UE::AvaMask::Internal::HandleTag));
-					OccupiedMaterialSlots[InMeshIdx] = true;
-				}
 				else
 				{
 					MaterialHandle = MaterialHandles.Emplace(InMeshIdx, HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(Material, UE::AvaMask::Internal::HandleTag));

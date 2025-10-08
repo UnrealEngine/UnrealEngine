@@ -5,6 +5,7 @@
 #include "AvaHandleUtilities.h"
 #include "AvaMaskActorMaterialCollectionHandle.h"
 #include "AvaMaskAvaShapeMaterialCollectionHandle.h"
+#include "AvaMaskEmptyMaterialHandle.h"
 #include "AvaMaskLog.h"
 #include "AvaMaskMaterialReference.h"
 #include "AvaMaskMediaPlateMaterialHandle.h"
@@ -107,6 +108,13 @@ void UAvaObjectHandleSubsystem::FindObjectHandleFactories()
 			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
 			{
 				return MakeShared<FAvaMaskMaterialInstanceHandle>(InMaterial.GetTypedObject<UMaterialInterface>());
+			}});
+
+		ObjectHandleFactories.Add({
+			FAvaMaskEmptyMaterialHandle::IsSupported
+			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
+			{
+				return MakeShared<FAvaMaskEmptyMaterialHandle>();
 			}});
 	}
 }
