@@ -428,6 +428,11 @@ void URigVM::RefreshArgumentNameCaches()
 			const FRigVMExecuteOp& Op = ByteCodeStorage.GetOpAt<FRigVMExecuteOp>(Instruction);
 			if (Functions.IsValidIndex(Op.FunctionIndex))
 			{
+				if (!Functions[Op.FunctionIndex])
+				{
+					continue;
+				}
+				
 				if (const FRigVMDispatchFactory* Factory = Functions[Op.FunctionIndex]->Factory)
 				{
 					if(Factories.IsEmpty())
