@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSubobjectEditor.h"
-
 #include "Editor.h"
 #include "ClassIconFinder.h"
 #include "ScopedTransaction.h"
@@ -61,8 +60,6 @@
 #include "K2Node_Variable.h"		// Nodes for FSubobjectRowDragDropOp
 #include "K2Node_VariableGet.h"
 #include "AssetSelection.h"
-#include "DataStorage/Features.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Settings/BlueprintEditorProjectSettings.h"
 #include "Misc/FeedbackContext.h"
 
@@ -2341,20 +2338,6 @@ FSubobjectEditorTreeNodePtrType SSubobjectEditor::GetSceneRootNode() const
 	return nullptr;
 }
 
-EVisibility SSubobjectEditor::GetDesiredVisibility() const
-{
-	EVisibility CustomizationVisibility = EVisibility::Collapsed;
-	UE::Editor::FSubobjectEditorContext Context;
-	Context.ObjectContext = GetObjectContext();
-	Context.SelectionSetName = SelectionSetName;
-	if (UICustomization && UICustomization->OverrideDesiredVisibility(Context, CustomizationVisibility))
-	{
-		return CustomizationVisibility;
-	}
-
-	return Context.ObjectContext ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
 void SSubobjectEditor::UpdateSelectionFromNodes(const TArray<FSubobjectEditorTreeNodePtrType>& SelectedNodes)
 {
 	bUpdatingSelection = true;
@@ -2541,7 +2524,7 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 		}
 		RootNodes.Empty();
 
-		if (GetDesiredVisibility() == EVisibility::Visible)
+		if (UObject* Context = GetObjectContext())
 		{
 			ensureMsgf(FModuleManager::Get().LoadModule("SubobjectDataInterface"), TEXT("The Subobject Data Interface module is required."));
 
@@ -2550,10 +2533,7 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 
 			TArray<FSubobjectDataHandle> SubobjectData;
 
-			UE::Editor::FSubobjectEditorContext Params;
-			Params.ObjectContext = GetObjectContext();
-			Params.SelectionSetName = SelectionSetName;
-			DataSubsystem->GatherSubobjectData(Params, SubobjectData);
+			DataSubsystem->GatherSubobjectData(Context, SubobjectData);
 
 			if (UICustomization)
 			{
@@ -2714,11 +2694,6 @@ FReply SSubobjectEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
-}
-
-void SSubobjectEditor::SetSelectionSetName(FName SelectionSetNameIn)
-{
-	SelectionSetName = SelectionSetNameIn;
 }
 
 FReply SSubobjectEditor::TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent)
@@ -3372,7 +3347,7 @@ void SSubobjectEditor::GetSelectedItemsForContextMenu(TArray<FComponentEventCons
 		NewItem.VariableName = Data->GetVariableName();
 		const UObject* ContextObject = GetObjectContext();
 		const AActor* ContextAsActor = Cast<AActor>(ContextObject);
-		if (ContextObject && !ContextObject->HasAnyFlags(RF_ClassDefaultObject) && ContextAsActor)
+		if (!ContextObject->HasAnyFlags(RF_ClassDefaultObject) && ContextAsActor)
 		{
 			NewItem.Component = const_cast<UActorComponent*>(Data->FindComponentInstanceInActor(ContextAsActor));
 		}
@@ -3382,36 +3357,13 @@ void SSubobjectEditor::GetSelectedItemsForContextMenu(TArray<FComponentEventCons
 		}
 		else if (Data->GetContextData().IsValid())
 		{
-			const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData = Data->GetContextData();
-			const auto* AsTedsRow = ContextData.GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
-			const auto* AsSingleUObject = ContextData.GetPtr<FSubobjectDataSubsystemContextData_SingleUObjectContextObject>();
+			TArray<const UObject*> ContextDataObjects;
+			UE::SubobjectData::QueryContextDataForObjects(Data->GetContextData(), ContextDataObjects);
 
-			if (AsTedsRow)
+			for (const UObject* ContextDataObject : ContextDataObjects)
 			{
-				using namespace UE::Editor::DataStorage;
-				ICoreProvider* CoreProvider = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-				check(CoreProvider);
-				
-				FHierarchyHandle ReferenceObjectHierarchyName = FSubobjectDataSubsystemContextData_TedsRow::GetReferencedDataHierarchy(*CoreProvider);
-				RowHandle ComponentRowHandle = AsTedsRow->GetRow();
-				CoreProvider->WalkDepthFirst(ReferenceObjectHierarchyName, ComponentRowHandle, [&OutSelectedItems](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
-				{
-					const FTypedElementUObjectColumn* UObjectColumn = Context.GetColumn<FTypedElementUObjectColumn>(Target);
-					if (UObjectColumn)
-					{
-						UObject* Object = UObjectColumn->Object.Get();
-						FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
-						ContextItem.Component = Object;
-					}
-				});
-			}
-			else if (AsSingleUObject)
-			{
-				if (TStrongObjectPtr<UObject> Object = AsSingleUObject->Object.Pin())
-				{
-					FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
-					ContextItem.Component = Object.Get();
-				}
+				FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
+				ContextItem.Component = const_cast<UObject*>(ContextDataObject);
 			}
 
 			// Skip adding the partially constructed NewItem since we handled that in our loop above

@@ -23,7 +23,6 @@ public:
 
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const override;
 	virtual TSharedPtr<SWidget> GetControlsWidget(const FSubobjectData&) const override;
-	virtual bool OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const;
 
 	virtual EChildActorComponentTreeViewVisualizationMode GetChildActorVisualizationMode() const override;
 

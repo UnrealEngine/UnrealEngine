@@ -1,10 +1,10 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
+// #include "SubobjectDataHandle.h"
 #include "DataStorage/Handles.h"
-#include "DataStorage/ScopedRowHandle.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "SubobjectDataAdapterBase.generated.h"
@@ -15,12 +15,8 @@ class UBlueprint;
 class UObject;
 struct FSubobjectData;
 struct FSubobjectDataHandle;
-struct FTedsRowHandle;
 
-namespace UE::Editor
-{
-	struct FSubobjectEditorContext;
-}
+struct FTedsRowHandle;
 
 #define UE_API SUBOBJECTDATAINTERFACE_API
 
@@ -43,12 +39,6 @@ private:
 USTRUCT()
 struct
 FSubobjectDataSubsystemContextDataBase
-{
-	GENERATED_BODY()
-};
-
-USTRUCT()
-struct FSubobjectDataTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
@@ -76,24 +66,16 @@ FSubobjectDataSubsystemContextData_TedsRow : public FSubobjectDataSubsystemConte
 
 	UE_API FSubobjectDataSubsystemContextData_TedsRow();
 	UE_API explicit FSubobjectDataSubsystemContextData_TedsRow(UE::Editor::DataStorage::RowHandle InRowHandle);
+	UE_API explicit FSubobjectDataSubsystemContextData_TedsRow(const FTedsRowHandle& InRowHandle);
 
-	UE_API UE::Editor::DataStorage::RowHandle GetRow() const;
-
-	UE_API static UE::Editor::DataStorage::TableHandle GetSubobjectItemTable(const UE::Editor::DataStorage::ICoreProvider& DataStorage);
-	
-	// Can be used along with TEDS API to walk any data rows that are referenced by this SubobjectData
-	// For example, a SubobjectData could represent multiple UActorComponent instances, they would be represented
-	// as children in the ReferencedDataHierarchy
-	UE_API static UE::Editor::DataStorage::FHierarchyHandle GetReferencedDataHierarchy(const UE::Editor::DataStorage::ICoreProvider& DataStorage);
-private:
-
-	TSharedPtr<UE::Editor::DataStorage::FScopedRow> Row;
+	UPROPERTY()
+	FTedsRowHandle RowHandle;
 };
 
-inline UE::Editor::DataStorage::RowHandle FSubobjectDataSubsystemContextData_TedsRow::GetRow() const
+namespace UE::SubobjectData
 {
-	return Row ? Row->GetRow() : UE::Editor::DataStorage::InvalidRowHandle;
-}
+	UE_API void QueryContextDataForObjects(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<const UObject*>& OutObjects, bool bEvenIfPendingKill = false);
+} // namespace UE::SubobjectData
 
 /**
  * The base of an adapter/plugin that extends the SubobjectDataSubsystem by intercepting
@@ -107,8 +89,8 @@ class FSubobjectDataSubsystemAdapterBase
 {
 public:
 	UE_API virtual ~FSubobjectDataSubsystemAdapterBase();
-	UE_API virtual bool CanIntercept_GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context) const;
-	UE_API virtual void GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const;
+	UE_API virtual bool CanIntercept_GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData) const;
+	UE_API virtual void GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const;
 
 	// Call this implementation of FindSceneRootForSubobject if returning true
 	UE_API virtual bool CanIntercept_FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const;

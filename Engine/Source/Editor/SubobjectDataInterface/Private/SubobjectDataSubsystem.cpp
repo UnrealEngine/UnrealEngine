@@ -271,41 +271,38 @@ FSubobjectDataHandle USubobjectDataSubsystem::FindAttachParentForInheritedCompon
 	return OutHandle;
 }
 
-void USubobjectDataSubsystem::GatherSubobjectData(UObject* ObjectContext, TArray<FSubobjectDataHandle>& OutArray)
+void USubobjectDataSubsystem::GatherSubobjectData(UObject* Context, TArray<FSubobjectDataHandle>& OutArray)
 {
-	UE::Editor::FSubobjectEditorContext Context;
-	Context.ObjectContext = ObjectContext;
-	GatherSubobjectData(Context, OutArray);
-}
-
-void USubobjectDataSubsystem::GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutArray)
-{
-	OutArray.Reset();	
+	OutArray.Reset();
+	
+	FSubobjectDataSubsystemContextData_SingleUObjectContextObject ContextDataAdapter_OnStack(Context);
+	TConstStructView<FSubobjectDataSubsystemContextDataBase> StructView(ContextDataAdapter_OnStack);
+	TInstancedStruct<FSubobjectDataSubsystemContextDataBase> ContextDataAdapter(StructView);
 
 	for (const auto& Entry : SubsystemAdapters)
 	{
-		if (Entry.Adapter->CanIntercept_GatherSubobjectData(Context))
+		if (Entry.Adapter->CanIntercept_GatherSubobjectData(ContextDataAdapter))
 		{
 			return Entry.Adapter->GatherSubobjectData(
-				Context,
+				ContextDataAdapter,
 				OutArray,
 				[this]() { return this->CreateSubobjectData(); });
 		}
 	}
 	
-	if (!Context.ObjectContext)
+	if (!Context)
 	{
 		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Could not gather subobject data, there was no context given!"));
 		return;
 	}
 
-	const AActor* ActorContext = Cast<AActor>(Context.ObjectContext);
+	const AActor* ActorContext = Cast<AActor>(Context);
 	if(!ActorContext)
 	{
 		return;
 	}
 
-	FSubobjectDataHandle RootActorHandle = CreateSubobjectData(Context.ObjectContext);
+	FSubobjectDataHandle RootActorHandle = CreateSubobjectData(Context);
 	OutArray.Add(RootActorHandle);
 	const FSubobjectData* RootActorDataPtr = RootActorHandle.GetData();
 	check(RootActorDataPtr);

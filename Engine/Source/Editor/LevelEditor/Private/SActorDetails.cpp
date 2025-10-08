@@ -575,16 +575,12 @@ void SActorDetails::RefreshSubobjectTreeElements(TArrayView<const FSubobjectEdit
 						const FSubobjectDataSubsystemContextData_TedsRow* TedsRowAdapter = Data->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
 						if (TedsRowAdapter)
 						{
-							RowHandle ComponentRowHandle = TedsRowAdapter->GetRow();
-
-							FHierarchyHandle ReferenceObjectHierarchyName = FSubobjectDataSubsystemContextData_TedsRow::GetReferencedDataHierarchy(*CoreProvider);
-							CoreProvider->WalkDepthFirst(ReferenceObjectHierarchyName, ComponentRowHandle, [&Components](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+							UE::Editor::DataStorage::RowHandle ComponentRowHandle = TedsRowAdapter->RowHandle;
+							if (const FTedsTypedElementColumn* TypedElementHandleColumn = CoreProvider->GetColumn<FTedsTypedElementColumn>(ComponentRowHandle))
 							{
-								if (const Compatibility::FTypedElementColumn* TypedElementColumn = Context.GetColumn<UE::Editor::DataStorage::Compatibility::FTypedElementColumn>(Target))
-								{
-									Components.Add(TypedElementColumn->Handle);
-								}
-							});
+								FTypedElementHandle ComponentElementHandle = TypedElementHandleColumn->Handle;
+								Components.Add(TypedElementHandleColumn->Handle);
+							}
 						}
 					}
 				}
@@ -795,7 +791,7 @@ void SActorDetails::OnSubobjectEditorTreeViewSelectionChanged(const TArray<FSubo
 		// Update the underlying details view
 		RefreshSubobjectTreeElements(SelectedNodes, /*bForceRefresh*/false, DetailsView->IsLocked());
 	}
-	else if (!TopLevelElements.IsEmpty())
+	else if (UObject* ObjectContext = GetObjectContext())
 	{
 		RefreshSubobjectTreeElements(SelectedNodes, /*bForceRefresh*/false, DetailsView->IsLocked());
 	}
@@ -932,12 +928,8 @@ EVisibility SActorDetails::GetComponentEditorVisibility() const
 	// see if we need to hide the editor due to the current object display 
 	const bool bHideEditorFromDetailsView = (DisplayManager.IsValid() &&
 							                 DisplayManager->ShouldHideComponentEditor() );
-	if (bHideEditorFromDetailsView)
-	{
-		return EVisibility::Collapsed;
-	}
 
-	return SubobjectEditor.IsValid() ? SubobjectEditor->GetDesiredVisibility() : EVisibility::Collapsed;
+	return GetObjectContext() && !bHideEditorFromDetailsView  ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SActorDetails::GetComponentEditorButtonsVisibility() const

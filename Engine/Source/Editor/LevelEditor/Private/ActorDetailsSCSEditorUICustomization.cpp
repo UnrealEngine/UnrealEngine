@@ -88,18 +88,6 @@ TSharedPtr<SWidget> FActorDetailsSCSEditorUICustomization::GetControlsWidget(con
 	return ISCSEditorUICustomization::GetControlsWidget(SubobjectData);
 }
 
-bool FActorDetailsSCSEditorUICustomization::OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const
-{
-	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
-	{
-		if (Customization->OverrideDesiredVisibility(Context, VisibilityOut))
-		{
-			return true;
-		}
-	}
-	return ISCSEditorUICustomization::OverrideDesiredVisibility(Context, VisibilityOut);
-}
-
 EChildActorComponentTreeViewVisualizationMode FActorDetailsSCSEditorUICustomization::GetChildActorVisualizationMode() const
 {
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
@@ -132,7 +120,7 @@ bool FActorDetailsSCSEditorUICustomization::FilterSubobjectData(TArray<FSubobjec
 	bool bChanged = false;
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
 	{
-		bChanged = Customization->FilterSubobjectData(SubobjectData) || bChanged;
+		bChanged = bChanged || Customization->FilterSubobjectData(SubobjectData);
 	}
 	return bChanged;
 }
