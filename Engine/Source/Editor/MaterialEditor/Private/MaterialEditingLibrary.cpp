@@ -1543,6 +1543,28 @@ bool UMaterialEditingLibrary::GetStaticSwitchParameterSource(UMaterialInterface*
 	return false;
 }
 
+int32 UMaterialEditingLibrary::GetNumShaderTypes(UMaterialInterface* Material)
+{
+	int NumShaders = 0;
+
+	if (Material != nullptr)
+	{
+		TArray<FDebugShaderTypeInfo> ShaderInfos;
+		Material->GetShaderTypes(GMaxRHIShaderPlatform, nullptr, ShaderInfos);
+
+		for (FDebugShaderTypeInfo const& ShaderInfo : ShaderInfos)
+		{
+			NumShaders += ShaderInfo.ShaderTypes.Num();
+			for (FDebugShaderPipelineInfo const& PipelineInfo : ShaderInfo.Pipelines)
+			{
+				NumShaders += PipelineInfo.ShaderTypes.Num();
+			}
+		}
+	}
+
+	return NumShaders;
+}
+
 FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterface* Material)
 {
 	FMaterialStatistics Result;

@@ -451,6 +451,10 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool GetStaticSwitchParameterSource(UMaterialInterface* Material, const FName ParameterName, FSoftObjectPath& ParameterSource);
+
+	/** Returns the number of shader types (including pipeline shader types) for the given material. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API int32 GetNumShaderTypes(UMaterialInterface* Material);
 	
 	/** Returns statistics about the given material */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
