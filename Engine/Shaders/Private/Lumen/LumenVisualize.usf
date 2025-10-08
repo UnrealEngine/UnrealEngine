@@ -131,9 +131,7 @@ void VisualizeQuadsCS(
 
 	if (SampleHeightFog > 0)
 	{
-		float CoverageForFog = 1.0f;
-		float3 OriginToCollider = CameraVector * TraceResult.OpaqueHitDistance;
-		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TraceInput.ConeTranslatedOrigin, CameraVector, TraceResult.OpaqueHitDistance);
+		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TraceInput.ConeTranslatedOrigin, CameraVector, TraceResult.OpaqueHitDistance);
 	}
 
 	float4 FinalColor = 0.0f;

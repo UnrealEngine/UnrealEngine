@@ -35,14 +35,6 @@ static TAutoConsoleVariable<int32> CVarRadianceCacheNumFramesToKeepCachedProbes(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GRadianceCacheOverrideCacheOcclusionLighting = 0;
-FAutoConsoleVariableRef CVarRadianceCacheShowOnlyRadianceCacheLighting(
-	TEXT("r.Lumen.RadianceCache.OverrideCacheOcclusionLighting"),
-	GRadianceCacheOverrideCacheOcclusionLighting,
-	TEXT(""),
-	ECVF_RenderThreadSafe
-);
-
 int32 GRadianceCacheShowBlackRadianceCacheLighting = 0;
 FAutoConsoleVariableRef CVarRadianceCacheShowBlackRadianceCacheLighting(
 	TEXT("r.Lumen.RadianceCache.ShowBlackRadianceCacheLighting"),
@@ -139,7 +131,6 @@ namespace LumenRadianceCache
 		OutParameters.RadianceCacheDepthAtlas = nullptr;
 		OutParameters.ProbeWorldOffset = nullptr;
 		OutParameters.RadianceCacheOneOverCachedLightingPreExposure = 1.0f / Lumen::GetCachedLightingPreExposure();
-		OutParameters.OverrideCacheOcclusionLighting = GRadianceCacheOverrideCacheOcclusionLighting;
 		OutParameters.ShowBlackRadianceCacheLighting = GRadianceCacheShowBlackRadianceCacheLighting;
 		OutParameters.ProbeAtlasResolutionModuloMask = (1u << FMath::FloorLog2(RadianceCacheInputs.ProbeAtlasResolutionInProbes.X)) - 1;
 		OutParameters.ProbeAtlasResolutionDivideShift = FMath::FloorLog2(RadianceCacheInputs.ProbeAtlasResolutionInProbes.X);

@@ -210,19 +210,18 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 			float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Result.TraceHitDistance;
 			float3 HitWorldVelocity = HitTranslatedWorldPosition - CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(HitTranslatedWorldPosition, Result.SceneInstanceIndex);
 			bMoving = IsTraceMoving(TranslatedWorldPosition, SceneDepth, ScreenProbeAtlasCoord, HitTranslatedWorldPosition, HitWorldVelocity);
+
+			Result.Radiance += GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance);
+			Result.Radiance *= View.PreExposure;
+
+			if (SampleHeightFogOnGI > 0)
+			{
+				Result.Radiance.rgb = GetFogOnLuminance(Result.Radiance.rgb, Ray.Origin, Ray.Direction, Result.TraceHitDistance);
+			}
+
+			RWTraceRadiance[ScreenProbeTraceCoord] = QuantizeForFloatRenderTarget(Result.Radiance, Noise);
 		}
 
-		Result.Radiance += GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance);
-		Result.Radiance *= View.PreExposure;
-
-		if (SampleHeightFog > 0)
-		{
-			float3 OriginToCollider = Ray.Direction * Result.TraceHitDistance;
-			float CoverageForFog = 1.0; // There is always something or the sky fallback.
-			Result.Radiance.rgb = GetFogOnLuminance(Result.Radiance.rgb, CoverageForFog, Ray.Origin, Ray.Direction, Result.TraceHitDistance);
-		}
-
-		RWTraceRadiance[ScreenProbeTraceCoord] = QuantizeForFloatRenderTarget(Result.Radiance, Noise);
 		RWTraceHit[ScreenProbeTraceCoord] = EncodeProbeRayDistance(min(Result.TraceHitDistance, MaxTraceDistance), Result.bIsHit, bMoving, bReachedRadianceCache);
 	}
 }

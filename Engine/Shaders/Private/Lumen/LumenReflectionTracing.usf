@@ -20,7 +20,6 @@
 #define THREADGROUP_SIZE 1
 #endif	
 
-#define DEBUG_VISUALIZE_TRACE_TYPES 0
 
 
 RWTexture2DArray<float>  RWTraceHit;
@@ -674,11 +673,9 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 	float DistanceFade = saturate(4 * DistanceFromViewpoint / CardTraceEndDistanceFromCamera - 3);
 	DistanceFade = max(DistanceFade, saturate((OpaqueHitDistance - MaxMeshSDFTraceDistance * .7f) / (MaxMeshSDFTraceDistance * .3f)));
 
-	if(SampleHeightFog > 0)
+	if (SampleHeightFog > 0)
 	{
-		float CoverageForFog = saturate(1.0 - Transparency);	// LUMEN_TODO single evaluation for now even if we can hit translucent hair above.
-		float3 OriginToCollider = RayData.Direction * TraceResult.OpaqueHitDistance;
-		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, CoverageForFog, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance);
+		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance);
 	}
 
 	Transparency = lerp(Transparency, 1, DistanceFade);
@@ -820,15 +817,15 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 		TraceHitDistance = GetMaxHitDistance();
 	}
 
+	bool bNeedsFog = true;
 #if SAMPLE_SCENE_COLOR
 	if (bHit)
 	{
 		float3 HitTranslatedWorldPosition = SampleTranslatedPosition + RayData.Direction * TraceResult.OpaqueHitDistance;
-		SampleSceneColorAtHit(HitTranslatedWorldPosition, TraceResult.GeometryWorldNormal, ReflectionTracingCoord.Coord, RelativeDepthThickness, TraceResult.Lighting);
+		const bool bSampledSceneColor = SampleSceneColorAtHit(HitTranslatedWorldPosition, TraceResult.GeometryWorldNormal, ReflectionTracingCoord.Coord, RelativeDepthThickness, TraceResult.Lighting);
+		bNeedsFog = !bSampledSceneColor;
 	}
 #endif
-
-	float CoverageForFog = saturate(1.0 - TraceResult.Transparency);
 
 #if DISTANT_SCREEN_TRACES
 	if (!bHit)
@@ -860,6 +857,8 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 					DistantTracingSceneDepth,
 					bHit,
 					TraceResult.Lighting);
+
+				bNeedsFog = !bHit;
 			}
 		}
 	}
@@ -879,7 +878,6 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 		{
 			TraceHitDistance = MaxTraceDistance;
 			ApplySkylightToTraceResult(RayData.Direction, TraceResult);
-			CoverageForFog = 1.0f;
 		}
 	}
 
@@ -887,10 +885,9 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 
 	TraceResult.Lighting *= View.PreExposure;
 
-	if (SampleHeightFog > 0)
+	if (bNeedsFog && SampleHeightFog > 0)
 	{
-		float3 OriginToCollider = RayData.Direction * TraceHitDistance;
-		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TranslatedWorldPosition, RayData.Direction, TraceHitDistance);
+		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceHitDistance);
 	}
 
 	float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);

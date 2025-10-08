@@ -282,6 +282,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		#endif
 
 		bool bNeedsHitLightingPass = false;
+		bool bNeedsFog = true;
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_DEFAULT || RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
 		{
 			if (Result.bIsHit && (HitLightingForceEnabled != 0 || !Result.bIsRadianceCompleted))
@@ -295,6 +296,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 				if (SampleSceneColorAtHit(HitTranslatedWorldPosition, TraceResult.GeometryWorldNormal, ReflectionTracingCoord.Coord, RelativeDepthThickness, TraceResult.Lighting))
 				{
 					bNeedsHitLightingPass = false;
+					bNeedsFog = false;
 				}
 			}
 		}
@@ -340,6 +342,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 							DistantTracingSceneDepth,
 							Result.bIsHit,
 							TraceResult.Lighting);
+
+							bNeedsFog = !Result.bIsHit;
 					}
 				}
 			}
@@ -373,17 +377,19 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 		float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);
 
-		if (SampleHeightFog > 0)
+		if (bNeedsFog && SampleHeightFog > 0)
 		{
-			float CoverageForFog = 1.0; // There is always something of the sky fallback.
-			float3 OriginToCollider = Ray.Direction * TraceResult.OpaqueHitDistance;
-			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance);
+			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance);
 		}
 
 		if (MaxLighting > MaxRayIntensity)
 		{
 			TraceResult.Lighting *= MaxRayIntensity / MaxLighting;
 		}
+
+		#if DEBUG_VISUALIZE_TRACE_TYPES
+			TraceResult.Lighting = float3(0, 0, .5f) * View.PreExposure;
+		#endif
 
 		RWTraceRadiance[ReflectionTracingCoord.CoordFlatten] = MakeFinite(TraceResult.Lighting);
 		RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(TraceResult.OpaqueHitDistance, Result.bIsHit);

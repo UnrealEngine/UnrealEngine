@@ -43,7 +43,6 @@
 	#define OcclusionProbeResolution  RadianceCacheInterpolation.OcclusionProbeResolution
 	#define FinalRadianceAtlasMaxMip  RadianceCacheInterpolation.FinalRadianceAtlasMaxMip
 	#define RadianceCacheOneOverCachedLightingPreExposure RadianceCacheInterpolation.RadianceCacheOneOverCachedLightingPreExposure
-	#define OverrideCacheOcclusionLighting  RadianceCacheInterpolation.OverrideCacheOcclusionLighting
 	#define ShowBlackRadianceCacheLighting  RadianceCacheInterpolation.ShowBlackRadianceCacheLighting
 	#define ProbeWorldOffset  RadianceCacheInterpolation.ProbeWorldOffset
 	#define RadianceCacheDepthAtlas  RadianceCacheInterpolation.RadianceCacheDepthAtlas
@@ -85,7 +84,6 @@
 
 	uint FinalRadianceAtlasMaxMip;
 	float RadianceCacheOneOverCachedLightingPreExposure;
-	uint OverrideCacheOcclusionLighting;
 	uint ShowBlackRadianceCacheLighting;
 
 	uint ProbeAtlasResolutionModuloMask;
@@ -441,19 +439,18 @@ FRadianceCacheSample SampleRadianceCacheInterpolated(FRadianceCacheCoverage Cove
 
 void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, float RandomScalarForStochasticInterpolation, inout float3 Lighting, inout float Transparency, out float TraceHitDistance)
 {
-	FRadianceCacheSample RadianceCacheSample = SampleRadianceCacheInterpolated(Coverage, WorldSpacePosition, WorldSpaceDirection, ConeHalfAngle, RandomScalarForStochasticInterpolation);
+	if (Transparency > 0.0f)
+	{
+		FRadianceCacheSample RadianceCacheSample = SampleRadianceCacheInterpolated(Coverage, WorldSpacePosition, WorldSpaceDirection, ConeHalfAngle, RandomScalarForStochasticInterpolation);
 
-	if (OverrideCacheOcclusionLighting > 0)
-	{
-		Lighting = RadianceCacheSample.Radiance;
-	}
-	else if (ShowBlackRadianceCacheLighting == 0)
-	{
-		Lighting += RadianceCacheSample.Radiance * Transparency;
-	}
+		if (ShowBlackRadianceCacheLighting == 0)
+		{
+			Lighting += RadianceCacheSample.Radiance * Transparency;
+		}
 	
-	TraceHitDistance = RadianceCacheSample.TraceHitDistance;
-	Transparency = 0.0f;
+		TraceHitDistance = RadianceCacheSample.TraceHitDistance;
+		Transparency = 0.0f;
+	}
 }
 
 void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, float RandomScalarForStochasticInterpolation, inout float3 Lighting, inout float Transparency)

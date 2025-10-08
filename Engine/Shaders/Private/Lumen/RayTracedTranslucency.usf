@@ -608,13 +608,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 
 		if (SampleHeightFog > 0)
 		{
-			float CoverageForFog = 1.0; // There is always something of the sky fallback.
-			float ReceiverSceneDepth = DownsampledDepth.Load(int4(ReflectionTracingCoord.CoordFlatten, 0)).x;
 			float3 ReceiverTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, FrontLayerSceneDepth);
 			float DistanceToReceiver = length(ReceiverTranslatedWorldPosition);
 			float3 CameraToReceiver = ReceiverTranslatedWorldPosition / DistanceToReceiver;
 
-			Result.Radiance = GetFogOnLuminance(Result.Radiance, CoverageForFog, View.TranslatedWorldCameraOrigin, CameraToReceiver, DistanceToReceiver);
+			Result.Radiance = GetFogOnLuminance(Result.Radiance, View.TranslatedWorldCameraOrigin, CameraToReceiver, DistanceToReceiver);
 		}
 
 		if (MaxLighting > MaxRayIntensity)

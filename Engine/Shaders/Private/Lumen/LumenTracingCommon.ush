@@ -66,6 +66,7 @@ float ReflectionSkylightLeakingAverageAlbedo;
 float SkylightLeakingRoughness;
 float InvFullSkylightLeakingDistance;
 uint  SampleHeightFog;
+uint  SampleHeightFogOnGI;
 
 float CalculateSkylightLeakingDistanceFactor(float HitDistance)
 {
@@ -110,7 +111,7 @@ float3 ClampMaxRayIntensity(float3 Radiance, float MaxRayIntensity)
 	return Radiance;
 }
 
-float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float SurfaceCoverage, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance)
+float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance)
 {
 	const float ExcludeDistance = 0.0f;
 
@@ -120,5 +121,5 @@ float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float SurfaceCoverage, i
 
 	HeightFogInscatteringAndTransmittance.rgb *= View.PreExposure;
 
-	return SurfaceLuminance * HeightFogInscatteringAndTransmittance.a + HeightFogInscatteringAndTransmittance.rgb * SurfaceCoverage;
+	return SurfaceLuminance * HeightFogInscatteringAndTransmittance.a + HeightFogInscatteringAndTransmittance.rgb;
 }

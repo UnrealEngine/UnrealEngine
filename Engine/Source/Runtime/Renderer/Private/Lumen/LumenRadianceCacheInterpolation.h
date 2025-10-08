@@ -53,7 +53,6 @@ namespace LumenRadianceCache
 		SHADER_PARAMETER(FVector2f, InvProbeFinalIrradianceAtlasResolution)
 		SHADER_PARAMETER(FVector2f, InvProbeDepthAtlasResolution)
 		SHADER_PARAMETER(float, RadianceCacheOneOverCachedLightingPreExposure)
-		SHADER_PARAMETER(uint32, OverrideCacheOcclusionLighting)
 		SHADER_PARAMETER(uint32, ShowBlackRadianceCacheLighting)
 		SHADER_PARAMETER(uint32, ProbeAtlasResolutionModuloMask)
 		SHADER_PARAMETER(uint32, ProbeAtlasResolutionDivideShift)
