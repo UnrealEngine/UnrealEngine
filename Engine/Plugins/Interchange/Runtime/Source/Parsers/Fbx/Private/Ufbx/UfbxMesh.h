@@ -31,17 +31,19 @@ namespace UE::Interchange::Private
 		static bool FetchSkinnedMesh(FUfbxParser& Parser, FMeshDescription& MeshDescription, ufbx_element* Element, const FTransform& MeshGlobalTransform, TArray<FString>& OutJointUniqueNames);
 		static bool FetchBlendShape(FUfbxParser& Parser, FMeshDescription& MeshDescription, const ufbx_mesh& Mesh, const ufbx_blend_shape& BlendShape, const FTransform& MeshGlobalTransform);
 
-		const TMap<ufbx_blend_shape*, ufbx_mesh*>& GetBlendShapes()
+		const TMap<const ufbx_blend_shape*, const ufbx_mesh*>& GetBlendShapes() const
 		{
 			return SkeletonRootPerBlendShape;
 		}
+
+		TMap<const ufbx_mesh*, UInterchangeMeshNode*> MeshToMeshNode;
 
 	private:
 		UInterchangeMeshNode* CreateMeshNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeDisplayLabel, const FString& NodeUniqueID);
 
 		FUfbxParser& Parser;
 
-		TMap<ufbx_blend_shape*, ufbx_mesh*> SkeletonRootPerBlendShape;
+		TMap<const ufbx_blend_shape*, const ufbx_mesh*> SkeletonRootPerBlendShape;
 	};
 
 }

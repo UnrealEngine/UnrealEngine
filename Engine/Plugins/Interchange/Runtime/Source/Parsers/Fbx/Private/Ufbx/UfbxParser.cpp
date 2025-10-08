@@ -307,7 +307,7 @@ void FUfbxParser::FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeC
 	Meshes.AddAllMeshes(NodeContainer);
 
 	SceneConverter.ProcessNodes(NodeContainer);
-	FUfbxAnimation::AddAnimation(*this, SceneConverter, NodeContainer, Meshes.GetBlendShapes());
+	FUfbxAnimation::AddAnimation(*this, SceneConverter, Meshes, NodeContainer);
 }
 
 bool FUfbxParser::FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath)

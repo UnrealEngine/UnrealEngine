@@ -192,6 +192,8 @@ namespace UE::Interchange::Private
 
 			UInterchangeMeshNode* MeshNode = CreateMeshNode(NodeContainer, MeshNameAndUid.Label, MeshNameAndUid.UniqueID);
 
+			MeshToMeshNode.Add(Mesh, MeshNode);
+
 			if (Mesh->skin_deformers.count > 0)
 			{
 				TArray<FString> JointNodeUniqueIDs;
@@ -272,79 +274,72 @@ namespace UE::Interchange::Private
 
 			MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinnedMesh() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
 
-			// WIP: morphs
 			for (ufbx_blend_deformer* Deformer : Mesh->blend_deformers)
 			{
-				for (ufbx_blend_channel* Channel : Deformer->channels)
+				const FString MorphTargetName = Parser.GetElementNameDeduplicated(Deformer->element);
+				for (int32 ChannelIndex = 0; ChannelIndex < Deformer->channels.count; ++ChannelIndex)
 				{
-					FString ChannelName = Convert::ToUnrealString(Channel->name);
-					ufbx_blend_shape* Shape = Channel->target_shape;
-					// #ufbx_todo: FBX SDK has multiple targets per channel via FbxBlendShapeChannel::GetTargetShapeCount(see comment on FbxBlendShapeChannel)
-					// check how uFBX handles this
-					
-					FString ShapeName = Parser.GetElementName(Shape->element);
+					const ufbx_blend_channel* Channel = Deformer->channels[ChannelIndex];
 
-					// #ufbx_todo: 
-					// FString ShapeName;
-					// if (CurrentChannelMorphTargetCount > 1)
-					// {
-					// 	ShapeName = Parser.GetFbxHelper()->GetFbxObjectName(Shape);
-					// }
-					// else
-					// {
-					// 	if (bMightBeBadMAXFile)
-					// 	{
-					// 		ShapeName = Parser.GetFbxHelper()->GetFbxObjectName(Shape);
-					// 	}
-					// 	else
-					// 	{
-					// 		// Maya concatenates the number of the shape to the end of its name, so instead use the name of the channel
-					// 		ShapeName = ChannelName;
-					// 	}
-					// }
+					const int32 CurrentChannelMorphTargetCount = Channel->keyframes.count;
 
-					if (ShapeName.IsEmpty())
+					FString ChannelName = Parser.GetElementNameDeduplicated(Channel->element);
+					// Maya adds the name of the MorphTarget and an underscore to the front of the channel name, so remove it
+					if (ChannelName.StartsWith(MorphTargetName) && (ChannelName.Compare(MorphTargetName, ESearchCase::IgnoreCase) != 0))
 					{
-						// #ufbx_todo:
-						ensure(false);
-						// ShapeName = TEXT("MorphTarget_") + FString::FromInt(ChannelIndex) + TEXT("_") + FString::FromInt(ChannelMorphTargetIndex);
+						ChannelName.RightInline(ChannelName.Len() - (MorphTargetName.Len() + 1), EAllowShrinking::No);
 					}
 
-					Convert::FMeshNameAndUid MorphTargetNameId(Parser, *Shape);
-					const UInterchangeMeshNode* ExistingMorphTargetNode = Cast<const UInterchangeMeshNode>(NodeContainer.GetNode(MorphTargetNameId.UniqueID));
-					if (ExistingMorphTargetNode)
+					for (int32 ChannelMorphTargetIndex = 0; ChannelMorphTargetIndex < Channel->keyframes.count; ++ChannelMorphTargetIndex)
 					{
-						int32 UniqueId = 1;
-						FString NameClash = "_ncl_";
-						FString UniqueIDBase = MorphTargetNameId.UniqueID;
-						while (ExistingMorphTargetNode)
+						const ufbx_blend_keyframe& Keyframe = Channel->keyframes[ChannelMorphTargetIndex];
+						const ufbx_blend_shape* Shape = Keyframe.shape;
+
+						FString ShapeName = CurrentChannelMorphTargetCount > 1
+							? Parser.GetElementNameDeduplicated(Shape->element)
+							// Maya concatenates the number of the shape to the end of its name, so instead use the name of the channel
+							: ChannelName;
+
+						if (ShapeName.IsEmpty())
 						{
-							MorphTargetNameId.UniqueID = UniqueIDBase + NameClash + FString::FromInt(UniqueId++);
-							ExistingMorphTargetNode = Cast<const UInterchangeMeshNode>(NodeContainer.GetNode(MorphTargetNameId.UniqueID));
+							ShapeName = TEXT("MorphTarget_") + FString::FromInt(ChannelIndex) + TEXT("_") + FString::FromInt(ChannelMorphTargetIndex);
+						}
+
+						Convert::FMeshNameAndUid MorphTargetNameId(Parser, *Shape);
+						const UInterchangeMeshNode* ExistingMorphTargetNode = Cast<const UInterchangeMeshNode>(NodeContainer.GetNode(MorphTargetNameId.UniqueID));
+						if (ExistingMorphTargetNode)
+						{
+							int32 UniqueId = 1;
+							const FString NameClash = "_ncl_";
+							const FString UniqueIDBase = MorphTargetNameId.UniqueID;
+							while (ExistingMorphTargetNode)
+							{
+								MorphTargetNameId.UniqueID = UniqueIDBase + NameClash + FString::FromInt(UniqueId++);
+								ExistingMorphTargetNode = Cast<const UInterchangeMeshNode>(NodeContainer.GetNode(MorphTargetNameId.UniqueID));
+							}
+						}
+
+						if (!ExistingMorphTargetNode)
+						{
+							UInterchangeMeshNode* MorphTargetNode = CreateMeshNode(NodeContainer, MorphTargetNameId.Label, MorphTargetNameId.UniqueID);
+							const bool bIsMorphTarget = true;
+							MorphTargetNode->SetMorphTarget(bIsMorphTarget);
+							MorphTargetNode->SetMorphTargetName(ShapeName);
+
+							//Create a Mesh node dependency, so the mesh node can retrieve is associate morph target
+							MeshNode->SetMorphTargetDependencyUid(MorphTargetNameId.UniqueID);
+							const FString MorphTargetPayLoadKey = MorphTargetNameId.UniqueID;
+							if (ensure(!Parser.PayloadContexts.Contains(MorphTargetPayLoadKey)))
+							{
+								Parser.PayloadContexts.Add(MorphTargetPayLoadKey, FMorph{Mesh->typed_id, Shape->typed_id});
+							}
+							MorphTargetNode->SetPayLoadKey(MorphTargetPayLoadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
+						}
+						if (ensure(!SkeletonRootPerBlendShape.Contains(Shape)))
+						{
+							SkeletonRootPerBlendShape.Add(Shape, Mesh);	
 						}
 					}
-					if (!ExistingMorphTargetNode)
-					{
-						UInterchangeMeshNode* MorphTargetNode = CreateMeshNode(NodeContainer, MorphTargetNameId.Label, MorphTargetNameId.UniqueID);
-						const bool bIsMorphTarget = true;
-						MorphTargetNode->SetMorphTarget(bIsMorphTarget);
-						MorphTargetNode->SetMorphTargetName(ShapeName);
-
-						//Create a Mesh node dependency, so the mesh node can retrieve is associate morph target
-						MeshNode->SetMorphTargetDependencyUid(MorphTargetNameId.UniqueID);
-						FString MorphTargetPayLoadKey = MorphTargetNameId.UniqueID;
-						if (ensure(!Parser.PayloadContexts.Contains(MorphTargetPayLoadKey)))
-						{
-							Parser.PayloadContexts.Add(MorphTargetPayLoadKey, FMorph{Mesh->typed_id, Shape->typed_id});
-						}
-						MorphTargetNode->SetPayLoadKey(MorphTargetPayLoadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
-					}
-
-					if (ensure(!SkeletonRootPerBlendShape.Contains(Shape)))
-					{
-						SkeletonRootPerBlendShape.Add(Shape, Mesh);	
-					}
-					
 				}
 			}
 		}

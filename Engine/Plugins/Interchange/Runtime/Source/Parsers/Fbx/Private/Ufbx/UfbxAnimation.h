@@ -18,6 +18,7 @@ namespace UE::Interchange::Private
 {
 	struct FSkeletalAnimationPayloadContext;
 	class FUfbxScene;
+	class FUfbxMesh;
 
 	class FUfbxAnimation
 	{
@@ -29,7 +30,7 @@ namespace UE::Interchange::Private
 		static bool FetchPropertyAnimationCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeCurve>& OutCurves);
 		static bool FetchPropertyAnimationStepCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeStepCurve>& OutCurves);
 
-		static void AddAnimation(FUfbxParser& Parser, FUfbxScene& Scene, UInterchangeBaseNodeContainer& NodeContainer, const TMap<ufbx_blend_shape*, ufbx_mesh*> MeshPerBlendShape);
+		static void AddAnimation(FUfbxParser& Parser, FUfbxScene& Scene, const FUfbxMesh& Meshes, UInterchangeBaseNodeContainer& NodeContainer);
 
 		static bool AddNodeAttributeCurvesAnimation(FUfbxParser& Parser
 			, const FString NodeUid

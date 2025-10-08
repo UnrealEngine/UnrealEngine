@@ -6,6 +6,8 @@
 #include "UfbxConvert.h"
 
 #include "InterchangeCommonAnimationPayload.h"
+#include "InterchangeMeshNode.h"
+#include "UfbxMesh.h"
 #include "Algo/AnyOf.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
@@ -446,9 +448,9 @@ namespace UE::Interchange::Private
 		return true;
 	}
 
-	void FUfbxAnimation::AddAnimation(FUfbxParser& Parser, FUfbxScene& Scene, UInterchangeBaseNodeContainer& NodeContainer,
-	                                  const TMap<ufbx_blend_shape*, ufbx_mesh*> MeshPerBlendShape)
+	void FUfbxAnimation::AddAnimation(FUfbxParser& Parser, FUfbxScene& Scene, const FUfbxMesh& Meshes, UInterchangeBaseNodeContainer& NodeContainer)
 	{
+		const TMap<const ufbx_blend_shape*, const ufbx_mesh*> MeshPerBlendShape = Meshes.GetBlendShapes();
 		double FrameRate = Parser.Scene->settings.frames_per_second;
 
 		TArray<FString> TransformAnimTrackNodeUids;
@@ -482,19 +484,13 @@ namespace UE::Interchange::Private
 			}
 
 			TConstArrayView<ufbx_baked_node> BakedNodes(BakedAnim->nodes.data, BakedAnim->nodes.count);
-			if (BakedNodes.IsEmpty())
-			{
-				continue;
-			}
 
 			TConstArrayView<ufbx_node*> FbxNodes(Parser.Scene->nodes.data, Parser.Scene->nodes.count);
 
 			FString DisplayString = Convert::ToUnrealString(Stack->name);
 
-			auto GetTrackNode = [&](ufbx_node* Node)
+			auto GetTrackNode = [&](FString SkeletonRootNodeUid)
 			{
-				FString SkeletonRootNodeUid = Scene.GetSkeletonRoot(Node); 
-
 				UInterchangeSkeletalAnimationTrackNode*& SkeletalAnimationTrackNode = TrackNodePerSkeletonRoot.FindOrAdd(SkeletonRootNodeUid);
 				if (!SkeletalAnimationTrackNode)
 				{
@@ -517,9 +513,9 @@ namespace UE::Interchange::Private
 				return SkeletalAnimationTrackNode;
 			};
 
-			for (int32 BakedNodeIndex = 0; BakedNodeIndex < BakedAnim->nodes.count; ++BakedNodeIndex)
+			for (int32 BakedNodeIndex = 0; BakedNodeIndex < BakedNodes.Num(); ++BakedNodeIndex)
 			{
-				const ufbx_baked_node& BakedNode = BakedAnim->nodes[BakedNodeIndex];
+				const ufbx_baked_node& BakedNode = BakedNodes[BakedNodeIndex];
 
 				if (!ensureMsgf(FbxNodes.IsValidIndex(BakedNode.typed_id), TEXT("Unexpected type_id encountered in ufbx baked anim nodes")))
 				{
@@ -531,7 +527,7 @@ namespace UE::Interchange::Private
 				{
 					FString NodeUid = Parser.GetNodeUid(*Node);
 
-					UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Node);
+					UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Scene.GetSkeletonRoot(Node));
 
 					// #ufbx_todo: Need check animated parents - whole subtree has to be animated too?
 					// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
@@ -557,6 +553,7 @@ namespace UE::Interchange::Private
 				{
 					const ufbx_anim_prop& Prop = Layer->anim_props[AnimPropIndex];
 
+					// Morph animation is DeformPercent
 					if (FCStringAnsi::Strcmp(UFBX_DeformPercent, Prop.prop_name.data)==0)
 					{
 						if (ufbx_blend_channel* Channel = ufbx_as_blend_channel(Prop.element))
@@ -582,11 +579,42 @@ namespace UE::Interchange::Private
 
 							const ufbx_mesh* Mesh = *MeshFound;
 							TSet<UInterchangeSkeletalAnimationTrackNode*> Tracks;
-							for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
+
+							const UInterchangeMeshNode*const* MeshNodeFound = Meshes.MeshToMeshNode.Find(Mesh);
+							if (MeshNodeFound)
 							{
-								for (ufbx_skin_cluster* Cluster : Deformer->clusters)
+								const UInterchangeMeshNode* MeshNode = *MeshNodeFound;
+
+								if (MeshNode->IsSkinnedMesh())
 								{
-									Tracks.Add(GetTrackNode(Cluster->bone_node));
+									for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
+									{
+										for (ufbx_skin_cluster* Cluster : Deformer->clusters)
+										{
+											Tracks.Add(GetTrackNode(Scene.GetSkeletonRoot(Cluster->bone_node)));
+										}
+									}
+								}
+								else
+								{
+									//Find MeshInstances: where CustomAssetInstanceUid == MeshNode->GetUniqueID
+									// For every occurence create a Track node MeshNode->GetUniqueID
+									// #ufbx_todo: maybe better to keep map of instances per mesh, instead of iterating...
+									TSet<UInterchangeSceneNode*> SkeletonNodes;
+									NodeContainer.IterateNodesOfType<UInterchangeSceneNode>([&](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
+										{
+											FString AssetInstanceUid;
+											if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid) && AssetInstanceUid == MeshNode->GetUniqueID())
+											{
+												
+												SkeletonNodes.Add(SceneNode);
+											}
+										});
+									// Make track nodes separately to prevent modifying NodeContainer while iterating it
+									for (UInterchangeSceneNode* SceneNode : SkeletonNodes)
+									{
+										Tracks.Add(GetTrackNode(SceneNode->GetUniqueID()));
+									}
 								}
 							}
 
@@ -597,8 +625,14 @@ namespace UE::Interchange::Private
 
 							FMorphAnimationPayloadContext MorphPayloadContext;
 							MorphPayloadContext.Curve = MorphCurve;
-							Parser.PayloadContexts.Add(PayloadKey, MorphPayloadContext);
 
+							for (const ufbx_blend_keyframe& Keyframe : Channel->keyframes)
+							{
+								MorphPayloadContext.InbetweenFullWeights.Add(Keyframe.target_weight);
+								MorphPayloadContext.InbetweenCurveNames.Add(Parser.GetElementNameDeduplicated(Keyframe.shape->element));
+							}
+
+							Parser.PayloadContexts.Add(PayloadKey, MorphPayloadContext);
 						}
 					}
 
