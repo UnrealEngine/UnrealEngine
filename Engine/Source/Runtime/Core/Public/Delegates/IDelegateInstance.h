@@ -54,7 +54,7 @@ public:
 		return ID != Rhs.ID;
 	}
 
-	friend UE_REWRITE uint32 GetTypeHash(const FDelegateHandle& Key)
+	UE_REWRITE friend uint32 GetTypeHash(const FDelegateHandle& Key)
 	{
 		return GetTypeHash(Key.ID);
 	}
