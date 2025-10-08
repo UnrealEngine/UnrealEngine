@@ -124,6 +124,19 @@ FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters()
 		}
 		else
 		{
+			for(const TPair<FString,FString>& Pair : Output.PathOverrides)
+			{				
+				FConfiguration::AddOrUpdateEntry(Pair.Key, Pair.Value);
+			}
+
+			if (!FPaths::IsStaged())
+			{
+				for (const TPair<FString, FString>& Pair : Output.PathOverridesInSourceBuild)
+				{
+					FConfiguration::AddOrUpdateEntry(Pair.Key, Pair.Value);
+				}
+			}
+
 			Output.CacheFile = FConfiguration::SubstituteAndNormalizeFilename(Output.CacheFile);
 		}
 	}

@@ -54,6 +54,12 @@ struct FGeneralParameters
 
 	UPROPERTY()
 	TArray<FString> GroupsToExclude;
+	
+	UPROPERTY()
+	TMap<FString, FString> PathOverrides;
+
+	UPROPERTY()
+	TMap<FString, FString> PathOverridesInSourceBuild;
 };
 
 USTRUCT()
