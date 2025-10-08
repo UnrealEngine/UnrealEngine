@@ -468,6 +468,12 @@ protected:
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
 public:
+	/** 
+	 * Sets the identifier representing this subobject editor's selection in TEDS.
+	 *  If not specified, will use the level editor selection. 
+	 */
+	UE_API void SetSelectionSetName(FName SelectionSetNameIn);
+
 	/** Select the given tree node */
 	UE_API void SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown);
 
@@ -502,6 +508,14 @@ public:
 	UE_API TArray<FSubobjectDataHandle> GetSelectedHandles() const;
 
 	UE_API virtual FSubobjectEditorTreeNodePtrType GetSceneRootNode() const;
+
+	/** 
+	 * Returns whether the editor wants to be visible, which can be optionally used by the containing
+	 *  widget. If not overriden by a customization, this will be Collapsed or Visible depending on 
+	 *  whether ObjectContext was null or not, respectively, but a customization can drive this by
+	 *  some other state.
+	 */
+	UE_API EVisibility GetDesiredVisibility() const;
 	
 	/** Try to handle a drag-drop operation */
 	UE_API FReply TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent);
@@ -769,6 +783,9 @@ protected:
 		/** Populate an array of subobject handles based on an array of the slate node ptr */
 		static void PopulateHandlesArray(const TArray<FSubobjectEditorTreeNodePtrType>& SlateNodePtrs, TArray<FSubobjectDataHandle>& OutHandles);
 	};
+
+private:
+	FName SelectionSetName;
 };
 
 #undef UE_API

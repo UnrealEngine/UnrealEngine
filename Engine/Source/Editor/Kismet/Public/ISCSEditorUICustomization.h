@@ -6,11 +6,16 @@
 #include "CoreMinimal.h"
 #include "Templates/SubclassOf.h"
 #include "Containers/ArrayView.h"
+#include "Layout/Visibility.h"
 #include "Widgets/SNullWidget.h"
 
 class UActorComponent;
 struct FSubobjectData;
 struct FSubobjectDataHandle;
+namespace UE::Editor
+{
+	struct FSubobjectEditorContext;
+}
 
 /** SCSEditor UI customization */
 class ISCSEditorUICustomization
@@ -61,6 +66,15 @@ public:
 	 * UI element. To override existing behaviour and actually show nothing, return a single null widget
 	 */
 	virtual TSharedPtr<SWidget> GetControlsWidget(const FSubobjectData&) const { return {}; }
+
+	/**
+	 * When it returns true, overrides the value returned by SSubobjectEditor::GetDesiredVisibility().
+	 *  Otherwise, it is ignored.
+	 * @param VisibilityOut The visibility to return
+	 * @return true if the customization wants VisibilityOut to be used. 
+	 */
+	UE_EXPERIMENTAL(5.8, "Signature may change in the future")
+	virtual bool OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const { return false; }
 
 	/** 
 	 * @return An override for the default ChildActorComponentTreeViewVisualizationMode from the project settings, if different from UseDefault.
