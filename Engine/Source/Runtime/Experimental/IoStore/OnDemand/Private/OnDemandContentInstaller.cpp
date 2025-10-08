@@ -900,17 +900,25 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	if (CVars::EnableConcurentInstallRequests() == false)
 	{
 		// Make sure we have enough space in the cache
-
-		TSet<FIoHash> ChunksToInstall;
-		for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+		uint64 BytesToInstall = 0;
 		{
-			FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
-			const FOnDemandChunkEntry& ChunkEntry	= Container->ChunkEntries[HttpRequest.EntryIndex];
+			TSet<FIoHash> ChunksToInstall;
+			ChunksToInstall.Reserve(InstallRequest.HttpRequestHandles.Num());
+			for (FChunkHttpRequestHandle& HttpRequest : InstallRequest.HttpRequestHandles)
+			{
+				FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
+				const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[HttpRequest.EntryIndex];
 
-			ChunksToInstall.Add(ChunkEntry.Hash);
+				bool bAlreadyInSet = false;
+				ChunksToInstall.Add(ChunkEntry.Hash, &bAlreadyInSet);
+				if (!bAlreadyInSet)
+				{
+					BytesToInstall += ChunkEntry.GetDiskSize();
+				}
+			}
 		}
 
-		if (Request.Result = IoStore.InstallCache->Purge(MoveTemp(ChunksToInstall)); Request.Result.HasError())
+		if (Request.Result = IoStore.InstallCache->Purge(BytesToInstall); Request.Result.HasError())
 		{
 			return CompleteInstallRequest(Request);
 		}

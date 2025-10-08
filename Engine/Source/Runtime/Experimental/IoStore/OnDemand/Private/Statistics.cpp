@@ -1587,7 +1587,16 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, bool bFro
 {
 	const FDateTime Now = FDateTime::UtcNow();
 	const FDateTime BlockAccess(LastAccessTicks);
-	const FTimespan BlockAge = ensure(Now >= BlockAccess) ? (Now - BlockAccess) : FTimespan::MaxValue();
+
+	// Theoretically all of the following checks shouldn't be necessary, as they should be 
+	// impossible. Emperical data is not fun :(
+	FTimespan BlockAge = FTimespan::MaxValue();
+	if (ensure(BlockAccess.GetTicks() >= 0) &&
+		ensure(Now.GetTicks() >= 0) &&
+		ensure(Now >= BlockAccess))
+	{
+		BlockAge = Now - BlockAccess;
+	}
 
 	SendImmediateAnalytic(FOnDemandImmediateAnalytic
 	{
