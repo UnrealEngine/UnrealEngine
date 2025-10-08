@@ -42,6 +42,15 @@ namespace EGameplayTargetingConfirmation
 	};
 }
 
+/** 
+ * This type should be provided as the Deleter when creating a TSharedPtr<FGameplayAbilityTargetData> so that
+ * the Object's ScriptStruct data will be destructed correctly.
+ */
+struct FGameplayAbilityTargetDataDeleter
+{
+	UE_API void operator()(FGameplayAbilityTargetData* Object) const;
+};
+
 /**
  *	A generic structure for targeting data. We want generic functions to produce this data and other generic
  *	functions to consume this data.

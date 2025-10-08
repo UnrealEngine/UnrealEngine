@@ -182,17 +182,15 @@ FGameplayAbilityTargetDataHandle FGameplayAbilityTargetingLocationInfo::MakeTarg
 #define TARGETDATAHANDLE_SAFE_NET_SERIALIZE 1
 #endif
 
-struct FGameplayAbilityTargetDataDeleter
+
+void FGameplayAbilityTargetDataDeleter::operator()(FGameplayAbilityTargetData* Object) const
 {
-	FORCEINLINE void operator()(FGameplayAbilityTargetData* Object) const
-	{
-		check(Object);
-		UScriptStruct* ScriptStruct = Object->GetScriptStruct();
-		check(ScriptStruct);
-		ScriptStruct->DestroyStruct(Object);
-		FMemory::Free(Object);
-	}
-};
+	check(Object);
+	UScriptStruct* ScriptStruct = Object->GetScriptStruct();
+	check(ScriptStruct);
+	ScriptStruct->DestroyStruct(Object);
+	FMemory::Free(Object);
+}
 
 bool FGameplayAbilityTargetDataHandle::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
