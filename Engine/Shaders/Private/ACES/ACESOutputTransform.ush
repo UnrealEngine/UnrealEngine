@@ -183,7 +183,7 @@ float3 XYZ_to_Hellwig2022_JMh(  float3 XYZ,
 
     // Computing the hue angle math h
     // Unclear why this isn't matching the python version
-    float hr = atan2(b, a);
+    float hr = satan2(b, a);
     float h = wrap_to_360(radians_to_degrees(hr));
 
     // Step 6 - Computing achromatic responses for the stimulus
