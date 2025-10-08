@@ -66,7 +66,7 @@ public:
 
 	// Called early in AInstancedActorsManager::EndPlay to reconstruct cooked data state from runtime Mass entities as best we can,
 	// then despawn all Mass entities and reset any other runtime instance data
-	UE_API void DespawnEntities();
+	UE_API void DespawnEntities(bool bIsSwitchingSubsystems = false);
 
 	// Called from the parent's AInstancedActorsManager::EndPlay. Can release the entity template and exemplar Actor from memory 
 	UE_API void Deinitialize();

@@ -441,7 +441,7 @@ void UInstancedActorsData::SpawnEntities()
 	OnSpawnEntities();
 }
 
-void UInstancedActorsData::DespawnEntities()
+void UInstancedActorsData::DespawnEntities(bool bIsSwitchingSubsystems /*= false*/)
 {
 	UWorld* World = GetWorld();
 	check(World);
@@ -539,13 +539,16 @@ void UInstancedActorsData::DespawnEntities()
 		// decrement the stats before resetting
 		Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
 
-		if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
+		if (!bIsSwitchingSubsystems)
 		{
-			AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
-		}
-		else
-		{
-			AsSharedManagerFragment->InstanceData = nullptr;
+			if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
+			{
+				AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
+			}
+			else
+			{
+				AsSharedManagerFragment->InstanceData = nullptr;
+			}
 		}
 		AsSharedManagerFragment->BulkLOD = EInstancedActorsBulkLOD::MAX;
 	}

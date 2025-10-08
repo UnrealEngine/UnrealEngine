@@ -292,7 +292,7 @@ protected:
 	UE_API void SerializeInstancePersistenceData(FStructuredArchive::FRecord Record, UInstancedActorsData* InstanceData, int64 TimeDelta) const;
 
 	/** Despawns all entities spawned by individual UInstancedActorsData instances. */
-	UE_API virtual void DespawnAllEntities();
+	UE_API virtual void DespawnAllEntities(bool bIsSwitchingSubsystems = false);
 
 	/** Attempts to run any 'pending' modifiers in ModifierVolumes where are appropriate to run given HasSpawnedEntities
 	 * Called in BeginPlay prior to, and then again after SpawnEntities. Also called in AddModifierVolume.
