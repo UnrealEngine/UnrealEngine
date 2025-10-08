@@ -7,6 +7,7 @@
 #include "AutoRTFM.h"
 #include "BuildMacros.h"
 #include "FunctionMapInlines.h"
+#include "ReportAutoRTFMHazard.h"
 #include "Utils.h"
 
 #include <cinttypes>
@@ -257,54 +258,6 @@ inline void* FollowRelocation(void* Function)
 	return nullptr;
 }
 
-template <typename... ArgList>
-AUTORTFM_DISABLE
-static void LogAutoRTFMHazard(autortfm_log_severity Severity, const char* Message, ArgList&&... Args)
-{
-	AutoRTFM::Log(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Severity, Message, Args...);
-}
-
-AUTORTFM_DISABLE static const char* GetAutoRTFMHazardBanner()
-{
-	return R"(
-             _         _        ____ _____ _____ __  __   _   _                        _
-            / \  _   _| |_ ___ |  _ \_   _|  ___|  \/  | | | | | __ _ ______ _ _ __ __| |
-  _____    / _ \| | | | __/ _ \| |_) || | | |_  | |\/| | | |_| |/ _` |_  / _` | '__/ _` |  _____
- |_____|  / ___ \ |_| | || (_) |  _ < | | |  _| | |  | | |  _  | (_| |/ / (_| | | | (_| | |_____|
-         /_/   \_\__,_|\__\___/|_| \_\|_| |_|   |_|  |_| |_| |_|\__,_/___\__,_|_|  \__,_|
-
-New to AutoRTFM? See Engine/Source/Runtime/AutoRTFM/Documentation/README.md for more info.
-)";
-}
-
-AUTORTFM_DISABLE static void ReportAutoRTFMCriticalSectionHazard()
-{
-	const autortfm_log_severity Severity = AutoRTFM::ForTheRuntime::GetAutoRTFMHazardLogSeverity();
-	LogAutoRTFMHazard(Severity, R"(%s
-A critical section was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native
-critical sections, but it does support transactionally-safe critical sections that can be used instead.
-
-Use the call stack below to find the FCriticalSection accessed immediately before this error occurred, and
-replace it with FTransactionallySafeCriticalSection. If FScopeLock is used, replace it with UE::TScopeLock.
-)",
-		GetAutoRTFMHazardBanner());
-	AutoRTFM::LogWithCallstack(Severity, "Call stack:");
-}
-
-AUTORTFM_DISABLE static void ReportAutoRTFMRWLockHazard()
-{
-	const autortfm_log_severity Severity = AutoRTFM::ForTheRuntime::GetAutoRTFMHazardLogSeverity();
-	LogAutoRTFMHazard(Severity, R"(%s
-A read-write lock was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native
-read-write locks, but it does support transactionally-safe read-write locks that can be used instead.
-
-Use the call stack below to find the FRWLock accessed immediately before this error occurred, and
-replace it with FTransactionallySafeFRWLock. If FReadScopeLock, FWriteScopeLock or FRWScopeLock are
-used, replace them with UE::TReadScopeLock, UE::TWriteScopeLock or UE::TRWScopeLock.
-)",
-		GetAutoRTFMHazardBanner());
-	AutoRTFM::LogWithCallstack(Severity, "Call stack:");
-}
 
 AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Where)
 {
@@ -317,7 +270,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &LeaveCriticalSection ||
 		Open == &DeleteCriticalSection)
 	{
-		ReportAutoRTFMCriticalSectionHazard();
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
 	}
 	else if (Open == &TryAcquireSRWLockExclusive ||
 		Open == &AcquireSRWLockExclusive ||
@@ -327,7 +280,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &ReleaseSRWLockShared ||
 		Open == &TryAcquireSRWLockExclusive)
 	{
-		ReportAutoRTFMRWLockHazard();
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
 	}
 #elif AUTORTFM_PLATFORM_LINUX
 	if (Open == &pthread_mutexattr_init ||
@@ -339,7 +292,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &pthread_mutex_lock ||
 		Open == &pthread_mutex_unlock)
 	{
-		ReportAutoRTFMCriticalSectionHazard();
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
 	}
 	else if (Open == &pthread_rwlock_init ||
 		Open == &pthread_rwlock_destroy ||
@@ -349,7 +302,7 @@ AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Whe
 		Open == &pthread_rwlock_tryrdlock ||
 		Open == &pthread_rwlock_rdlock)
 	{
-		ReportAutoRTFMRWLockHazard();
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
 	}
 #endif
 

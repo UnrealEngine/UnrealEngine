@@ -1364,31 +1364,17 @@ namespace
 
 class FScopedErrorHintTest
 {
-	public:
-		FScopedErrorHintTest(FOutputDevice& InDevice) : Device(InDevice)
-		{
-			GLog->AddOutputDevice(&Device);
-		}
-
-		~FScopedErrorHintTest()
-		{
-			GLog->RemoveOutputDevice(&Device);
-		}
-
 	private:
 		AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1{AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort};
 		AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2{false};
-		AutoRTFMTestUtils::FScopedHazardLogSeverity Scoped3{autortfm_log_info};
-		FLogScopedVerbosityOverride Scoped4{&LogAutoRTFM, ELogVerbosity::Display};
-		FOutputDevice& Device;
 };
 
 }
 
 TEST_CASE("Abort.Language.ErrorHints.InitializeCriticalSection")
 {
-	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
-	FScopedErrorHintTest TestWith(StringLog);
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
@@ -1398,15 +1384,15 @@ TEST_CASE("Abort.Language.ErrorHints.InitializeCriticalSection")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our detailed error message?
-	REQUIRE(StringLog.Contains("A critical section was accessed while inside an AutoRTFM transaction."));
-	REQUIRE(StringLog.Contains("AutoRTFM/Documentation/README.md"));
-	REQUIRE(StringLog.Contains("Use the call stack below to find the FCriticalSection"));
+	REQUIRE(WarningContext.HasWarningSubstring("A critical section was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring("AutoRTFM/Documentation/README.md"));
+	REQUIRE(WarningContext.HasWarningSubstring("Use the call stack below to find the FCriticalSection"));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.EnterCriticalSection")
 {
-	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
-	FScopedErrorHintTest TestWith(StringLog);
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	FCriticalSection CS;
 
@@ -1418,13 +1404,13 @@ TEST_CASE("Abort.Language.ErrorHints.EnterCriticalSection")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(StringLog.Contains("A critical section was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring("A critical section was accessed while inside an AutoRTFM transaction."));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.AcquireSRWLockExclusive")
 {
-	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
-	FScopedErrorHintTest TestWith(StringLog);
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	FRWLock RW;
 
@@ -1436,13 +1422,13 @@ TEST_CASE("Abort.Language.ErrorHints.AcquireSRWLockExclusive")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(StringLog.Contains("A read-write lock was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring("A read-write lock was accessed while inside an AutoRTFM transaction."));
 }
 
 TEST_CASE("Abort.Language.ErrorHints.TryAcquireSRWLockShared")
 {
-	TLogCategoryOutputDevice StringLog(LogAutoRTFM);
-	FScopedErrorHintTest TestWith(StringLog);
+	FScopedErrorHintTest ScopedTest;
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	FRWLock RW;
 
@@ -1454,5 +1440,5 @@ TEST_CASE("Abort.Language.ErrorHints.TryAcquireSRWLockShared")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(StringLog.Contains("A read-write lock was accessed while inside an AutoRTFM transaction."));
+	REQUIRE(WarningContext.HasWarningSubstring("A read-write lock was accessed while inside an AutoRTFM transaction."));
 }

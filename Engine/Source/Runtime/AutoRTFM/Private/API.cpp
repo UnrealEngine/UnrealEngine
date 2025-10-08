@@ -40,7 +40,6 @@ namespace
 	bool GMemoryValidationThrottlingEnabled = true;
 	bool GMemoryValidationStatisticsEnabled = true;
 	bool GAutoRTFMEnsureOnInternalAbort = true;
-	autortfm_log_severity GAutoRTFMHazardLogSeverity = autortfm_log_error;
 
 	// A linked-list of open->closed function tables populated by
 	// autortfm_register_open_to_closed_functions(). This is consumed by
@@ -260,24 +259,6 @@ namespace AutoRTFM
 			GAutoRTFMEnsureOnInternalAbort = bEnabled;
 #else
 			UE_AUTORTFM_UNUSED(bEnabled);
-#endif
-		}
-
-		autortfm_log_severity GetAutoRTFMHazardLogSeverity()
-		{
-#if UE_AUTORTFM
-			return GAutoRTFMHazardLogSeverity;
-#else
-			return autortfm_log_error;
-#endif
-		}
-
-		void SetAutoRTFMHazardLogSeverity(autortfm_log_severity Severity)
-		{
-#if UE_AUTORTFM
-			GAutoRTFMHazardLogSeverity = Severity;
-#else
-			UE_AUTORTFM_UNUSED(Severity);
 #endif
 		}
 

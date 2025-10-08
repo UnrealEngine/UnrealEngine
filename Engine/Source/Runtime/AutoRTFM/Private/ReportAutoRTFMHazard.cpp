@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
+#include "ReportAutoRTFMHazard.h"
+#include "Utils.h"
+
+void AutoRTFM::ForTheRuntime::ReportAutoRTFMHazard(EHazardType HazardType)
+{
+	static constexpr const char Banner[] = R"(
+             _         _        ____ _____ _____ __  __   _   _                        _
+            / \  _   _| |_ ___ |  _ \_   _|  ___|  \/  | | | | | __ _ ______ _ _ __ __| |
+  _____    / _ \| | | | __/ _ \| |_) || | | |_  | |\/| | | |_| |/ _` |_  / _` | '__/ _` |  _____
+ |_____|  / ___ \ |_| | || (_) |  _ < | | |  _| | |  | | |  _  | (_| |/ / (_| | | | (_| | |_____|
+         /_/   \_\__,_|\__\___/|_| \_\|_| |_|   |_|  |_| |_| |_|\__,_/___\__,_|_|  \__,_|
+
+New to AutoRTFM? See Engine/Source/Runtime/AutoRTFM/Documentation/README.md for more info.
+)";
+
+	const char* Message = "An unknown error occurred.";
+
+	switch (HazardType)
+	{
+		case EHazardType::CriticalSection:
+			Message = R"(
+A critical section was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native
+critical sections, but it does support transactionally-safe critical sections that can be used instead.
+
+Use the call stack below to find the FCriticalSection accessed immediately before this error occurred, and
+replace it with FTransactionallySafeCriticalSection. If FScopeLock is used, replace it with UE::TScopeLock.
+)";
+			break;
+
+		case EHazardType::RWLock:
+			Message = R"(
+A read-write lock was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native
+read-write locks, but it does support transactionally-safe read-write locks that can be used instead.
+
+Use the call stack below to find the FRWLock accessed immediately before this error occurred, and
+replace it with FTransactionallySafeFRWLock. If FReadScopeLock, FWriteScopeLock or FRWScopeLock are
+used, replace them with UE::TReadScopeLock, UE::TWriteScopeLock or UE::TRWScopeLock.
+)";
+			break;
+
+		default:
+			AUTORTFM_ENSURE_MSG(false, "Unrecognized hazard type %d", (int)HazardType);
+			break;
+	}
+
+	AUTORTFM_WARN("%s%s", Banner, Message);
+	::AutoRTFM::LogWithCallstack(autortfm_log_warn, "Call stack:");
+}
+
+#endif // defined(__AUTORTFM) && __AUTORTFM
