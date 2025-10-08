@@ -96,6 +96,7 @@ struct FEngineNetworkCustomVersion
 		ClientHandshakeId = 41,					// Bump version to support serialization of APlayerController::ClientHandeshakeId.
 		PawnRemoteViewPitchTo16Bit = 42,		// Bump version to support higher precision PawnRemoteViewPitch
 		CloseChildConnection = 43,				// Bump version to support closing child connections with NMT_CloseChildConnection.
+		ExplicitAckHistorySeq = 44,				// Bump version to add explicit sequence for ack history.
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

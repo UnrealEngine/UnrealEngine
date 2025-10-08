@@ -46,10 +46,18 @@ public:
 
 	struct FNotificationHeader
 	{
+		// Bitfield with acknowledged packets.
 		SequenceHistoryT History;
-		SIZE_T HistoryWordCount;
+		// Size of history in words
+		SIZE_T HistoryWordCount = 0;
+		// Incoming sequence number
 		SequenceNumberT Seq;
+		// Latest sequence that the remote has received. Note: It does not mean that the packet was accepted.
 		SequenceNumberT AckedSeq;
+		// Sequence number of the first entry in the sequence history, normally the same as AckedSeq
+		SequenceNumberT AckedHistorySeq;
+		// True if remote is flushing history due to sequence history overflow.
+		bool bRemoteIsWaitingForHistoryReset = false;
 	};
 
 	/** Constructor */
@@ -145,7 +153,7 @@ private:
 
 	// Track incoming sequence data
 	SequenceHistoryT InSeqHistory;		// BitBuffer containing a bitfield describing the history of received packets
-	SequenceNumberT InSeq;				// Last sequence number received and accepted from remote
+	SequenceNumberT InSeq;				// Last sequence number received from remote
 	SequenceNumberT InAckSeq;			// Last sequence number received from remote that we have acknowledged, this is needed since we support accepting a packet but explicitly not acknowledge it as received.
 	SequenceNumberT InAckSeqAck;		// Last sequence number received from remote that we have acknowledged and also knows that the remote has received the ack, used to calculate how big our history must be
 	SequenceNumberT WaitingForFlushSeqAck;
@@ -207,18 +215,21 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 {
 	if (NotificationData.AckedSeq > OutAckSeq)
 	{
+		// Total ack count including implicit naks
 		SequenceNumberT::DifferenceT AckCount = SequenceNumberT::Diff(NotificationData.AckedSeq, OutAckSeq);
-
-		UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks - AckedSeq: %u, OutAckSeq: %u AckCount: %u"), NotificationData.AckedSeq.Get(), OutAckSeq.Get(), AckCount);
+		UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks - AckedSeq: %u, OutAckSeq: %u AckCount: %u RemoteWaitingForFlush: %u"), NotificationData.AckedSeq.Get(), OutAckSeq.Get(), AckCount, NotificationData.bRemoteIsWaitingForHistoryReset ? 1U : 0U);
 
 		// Update InAckSeqAck used to track the needed number of bits to transmit our ack history
 		// Note: As we might reset sequence history we need to check if we already have advanced the InAckSeqAck
-		const SequenceNumberT NewInAckSeqAck = UpdateInAckSeqAck(AckCount, NotificationData.AckedSeq);
-		if (NewInAckSeqAck > InAckSeqAck)
 		{
-			InAckSeqAck = NewInAckSeqAck;
+			const SequenceNumberT NewInAckSeqAck = UpdateInAckSeqAck(AckCount, NotificationData.AckedSeq);
+			if (NewInAckSeqAck > InAckSeqAck)
+			{
+				UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ProcessReceivedAcks - Advance InAckSeqAck: %u"), NewInAckSeqAck.Get());
+				InAckSeqAck = NewInAckSeqAck;
+			}
 		}
-		
+
 		// ExpectedAck = OutAckSeq + 1
 		SequenceNumberT CurrentAck(OutAckSeq);
 		++CurrentAck;
@@ -228,37 +239,90 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 		const SequenceNumberT::DifferenceT HistoryBits = static_cast<SequenceNumberT::DifferenceT>(NotificationData.HistoryWordCount * SequenceHistoryT::BitsPerWord);
 
 		// Warn if the received sequence number is greater than our history buffer, since if that is the case we have to treat the data as lost
-		// Note: This should normally not be a problem since we try to flush the sequence history before allowing an overshoot of the sequence history window on the sending side.
+		// Note: This should not be a problem as we have a mechanism to re-sync history
 		// If this occurs with no hitches on server or client, there might be reason to investigate if too much data is being sent in which case the the size sequence history might have to be increased.
-		if (AckCount > (SequenceNumberT::DifferenceT)(SequenceHistoryT::Size))
+		SequenceNumberT::DifferenceT MissingAckCount = 0U;
+		if (AckCount > HistoryBits)
 		{
-			UE_LOG_PACKET_NOTIFY_WARNING(TEXT("FNetPacketNotify::ProcessReceivedAcks - Missed Acks: AckedSeq: %u, OutAckSeq: %u, FirstMissingSeq: %u Count: %u"), NotificationData.AckedSeq.Get(), OutAckSeq.Get(), CurrentAck.Get(), AckCount - (SequenceNumberT::DifferenceT)(SequenceHistoryT::Size));
+			MissingAckCount = AckCount - HistoryBits;
+			UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ProcessReceivedAcks - Missed Acks: AckedSeq: %u, OutAckSeq: %u, FirstMissingSeq: %u Count: %u"), NotificationData.AckedSeq.Get(), OutAckSeq.Get(), CurrentAck.Get(), MissingAckCount);
 		}
 
-		// Everything not found in the history buffer is treated as lost
-		while (AckCount > HistoryBits)
+		if (NotificationData.bRemoteIsWaitingForHistoryReset)
 		{
-			--AckCount;
-			InFunc(CurrentAck, false);
-			++CurrentAck;
+			// Re-sync sequence history
+			// Extra care has to be taken, we might have to synthesize naks both before and after the acks carried in the sequence history.
+			if (NotificationData.AckedHistorySeq > OutAckSeq)
+			{
+				SequenceNumberT::DifferenceT AckCountInHistory = SequenceNumberT::Diff(NotificationData.AckedHistorySeq, OutAckSeq);
+
+				// Synthesize missing naks before start of sequence history, this can occur if we get burst packet drops and then overflow history
+				while (AckCountInHistory > HistoryBits)
+				{
+					--AckCountInHistory;
+					--AckCount;
+					InFunc(CurrentAck, false);
+					++CurrentAck;
+				}
+
+				// Acknowledge packets based on information from sequence history
+				while (AckCountInHistory > 0)
+				{
+					--AckCountInHistory;
+					--AckCount;
+
+					const uint32 AckIndex = AckCountInHistory;
+
+					UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks Seq: %u - IsAck: %u HistoryIndex: %u"), CurrentAck.Get(), NotificationData.History.IsDelivered(AckIndex) ? 1u : 0u, AckIndex);
+					InFunc(CurrentAck, NotificationData.History.IsDelivered(AckIndex));
+					++CurrentAck;
+				}
+			}
+
+			// Synthesize missing naks after history window as the packets are discarded during re-sync
+			while (AckCount > 0)
+			{
+				--AckCount;
+				InFunc(CurrentAck, false);
+				++CurrentAck;
+			}
+		}
+		else
+		{
+			// Normal path, missing naks are at the beginning
+
+			// Synthesize missing naks before start of history window, this can occur if we get burst packet drops with no pending acks
+			while (AckCount > HistoryBits)
+			{
+				--AckCount;
+				InFunc(CurrentAck, false);
+				++CurrentAck;
+			}
+
+			// For sequence numbers contained in the history we lookup the delivery status from the history
+			while (AckCount > 0)
+			{
+				--AckCount;
+				UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks Seq: %u - IsAck: %u HistoryIndex: %u"), CurrentAck.Get(), NotificationData.History.IsDelivered(AckCount) ? 1u : 0u, AckCount);
+				InFunc(CurrentAck, NotificationData.History.IsDelivered(AckCount));
+				++CurrentAck;
+			}
+		}
+			
+		// Reset history if we are done with reset of sequence history.
+		if (IsWaitingForSequenceHistoryFlush() && NotificationData.AckedSeq >= WaitingForFlushSeqAck)
+		{
+			UE_LOG_PACKET_NOTIFY(TEXT("ClearIsWaitingForSequenceHistoryFlush %u"), NotificationData.AckedSeq.Get());
+			InSeqHistory.Reset();
+			WaitingForFlushSeqAck = NotificationData.AckedSeq;
 		}
 
-		// For sequence numbers contained in the history we lookup the delivery status from the history
-		while (AckCount > 0)
-		{
-			--AckCount;
-			UE_LOG_PACKET_NOTIFY(TEXT("Notification::ProcessReceivedAcks Seq: %u - IsAck: %u HistoryIndex: %u"), CurrentAck.Get(), NotificationData.History.IsDelivered(AckCount) ? 1u : 0u, AckCount);
-			InFunc(CurrentAck, NotificationData.History.IsDelivered(AckCount));
-			++CurrentAck;
-		}
 		OutAckSeq = NotificationData.AckedSeq;
 
-		// Are we done waiting for an reset of the ack history?
+		// Deal with sequence wraparound.
 		if (OutAckSeq > WaitingForFlushSeqAck)
 		{
 			WaitingForFlushSeqAck = OutAckSeq;
 		}
 	}
 }
-
-
