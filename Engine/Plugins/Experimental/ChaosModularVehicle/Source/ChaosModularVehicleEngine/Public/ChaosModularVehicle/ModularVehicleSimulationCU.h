@@ -79,12 +79,12 @@ public:
 		StateNameMap = InNameMap;
 	}
 
-	void SetTestInputBuffer(TArray<FModuleInputContainer>& InTestInputBuffer, bool bInIsLoopBuffer)
+	void SetTestInputBuffer(TArray<FModuleInputContainer>& InTestInputBuffer, bool bInIsLoopBuffer, int32 InTestInputBufferStartFrame)
 	{
 		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
 		bIsLoopingTestInputBuffer = bInIsLoopBuffer;
 		TestInputBuffer = InTestInputBuffer;
-		TestInputBufferStartFrame = -1;
+		TestInputBufferStartFrame = InTestInputBufferStartFrame;
 	}
 
 	UE_API void AppendTreeUpdates(Chaos::FSimTreeUpdates* InNextTreeUpdatesInternal);

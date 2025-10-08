@@ -661,7 +661,7 @@ void UModularVehicleBaseComponent::SetupInputConfiguration()
 		if (InputProducer->GetTestInputBuffer())
 		{
 			// deliberate deep copy rather than copy pointer
-			VehicleSimulationPT->SetTestInputBuffer(*InputProducer->GetTestInputBuffer(), InputProducer->IsLoopingTestInputBuffer());
+			VehicleSimulationPT->SetTestInputBuffer(*InputProducer->GetTestInputBuffer(), InputProducer->IsLoopingTestInputBuffer(), InputProducer->GetTestInputStartFrame());
 		}
 	}
 

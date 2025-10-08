@@ -110,21 +110,25 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 			check(RigidsSolver);
 			const int32 CurrentPhysicsFrame = RigidsSolver->GetCurrentFrame();
 
-			if (TestInputBufferStartFrame < 0 || TestInputBufferStartFrame > CurrentPhysicsFrame)
+			if (TestInputBufferStartFrame < 0)
 			{
 				TestInputBufferStartFrame = CurrentPhysicsFrame;
 			}
-			int32 InputFrame = (CurrentPhysicsFrame - TestInputBufferStartFrame);
 
-			if (ImplementsLoopingTestBuffer() && !TestInputBuffer.IsValidIndex(InputFrame))
+			if (TestInputBufferStartFrame <= CurrentPhysicsFrame)
 			{
-				TestInputBufferStartFrame = CurrentPhysicsFrame;
-				InputFrame = 0;
-			}
+				int32 InputFrame = (CurrentPhysicsFrame - TestInputBufferStartFrame);
 
-			if (TestInputBuffer.IsValidIndex(InputFrame))
-			{
-				Container = TestInputBuffer[InputFrame];
+				if (ImplementsLoopingTestBuffer() && !TestInputBuffer.IsValidIndex(InputFrame))
+				{
+					TestInputBufferStartFrame = CurrentPhysicsFrame;
+					InputFrame = 0;
+				}
+
+				if (TestInputBuffer.IsValidIndex(InputFrame))
+				{
+					Container = TestInputBuffer[InputFrame];
+				}
 			}
 		}
 

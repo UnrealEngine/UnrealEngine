@@ -776,6 +776,9 @@ public:
 	/** Special case override for providing test input straight onto the physics thread */
 	virtual bool IsLoopingTestInputBuffer() { return false; }
 
+	/** Special case override for providing test input straight onto the physics thread */
+	virtual int32 GetTestInputStartFrame() { return -1; }
+
 	EModuleInputQuantizationType InputQuantizationType;
 };
 
