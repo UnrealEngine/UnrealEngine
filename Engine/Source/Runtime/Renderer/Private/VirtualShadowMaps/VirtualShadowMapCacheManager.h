@@ -136,7 +136,6 @@ public:
 		const float NewLightRadius,
 		bool bNewIsDistantLight,
 		bool bForceInvalidate,
-		bool bAllowInvalidation,
 		bool bInUseReceiverMask);
 
 	bool AffectsBounds(const FBoxSphereBounds& Bounds) const

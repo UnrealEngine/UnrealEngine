@@ -61,8 +61,6 @@ static FAutoConsoleVariableRef CVarMinScreenRadiusForShadowCaster(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
-extern int GEnableNonNaniteVSM;
-
 int32 GCacheWholeSceneShadows = 1;
 FAutoConsoleVariableRef CVarCacheWholeSceneShadows(
 	TEXT("r.Shadow.CacheWholeSceneShadows"),
@@ -340,28 +338,6 @@ static TAutoConsoleVariable<int32> CVarClipmapUseConservativeCulling(
 	TEXT("Useful to diagnose if there are culling artifacts in virtual shadow map clip maps due to errors in the tracking code."),
 	ECVF_RenderThreadSafe
 );
-
-static TAutoConsoleVariable<int32> CVarForceOnlyVirtualShadowMaps(
-	TEXT("r.Shadow.Virtual.ForceOnlyVirtualShadowMaps"),
-	1,
-	TEXT("If enabled, disallow creation of conventional non-virtual shadow maps for any lights that get a virtual shadow map.\n")
-	TEXT("This variable should be enabled for optimal performance and memory usage, but geometric primitives that cannot be rendered into the virtual shadow map will not cast shadows.\n")
-	TEXT("Disabling may reduce performance. This variable is deprecated and may be removed in a future version."),
-	FConsoleVariableDelegate::CreateLambda(
-		[](IConsoleVariable* CVar)
-		{
-			bool bForceOnlyVirtualShadowMaps = CVar->GetInt() != 0;
-			if (!bForceOnlyVirtualShadowMaps)
-			{
-				UE_LOG(LogRenderer, Warning, 
-					   TEXT("Disabling r.Shadow.Virtual.ForceOnlyVirtualShadowMaps may reduce performance. ")
-					   TEXT("This variable is deprecated and may be removed in a future version."));
-			}
-		}
-	),
-	ECVF_RenderThreadSafe
-);
-
 
 CSV_DECLARE_CATEGORY_EXTERN(LightCount);
 
@@ -2139,20 +2115,15 @@ bool FProjectedShadowInfo::TestPrimitiveFarCascadeConditions(bool bPrimitiveCast
 		return bPrimitiveCastsFarShadow;
 	}
 
-	if (GEnableNonNaniteVSM != 0 && bVSM)
+	if (bVSM && IsWholeSceneDirectionalShadow() && MaxNonFarCascadeDistance > 0.0f)
 	{
-		const bool bWholeSceneDirectionalShadow = IsWholeSceneDirectionalShadow();
+		check(DependentView);
 
-		if (bWholeSceneDirectionalShadow && MaxNonFarCascadeDistance > 0.0f)
+		FVector ViewOrigin = DependentView->GetShadowViewMatrices().GetViewOrigin();
+		float ViewDistance = (Bounds.Origin - ViewOrigin) | DependentView->GetViewDirection();
+		if (ViewDistance - Bounds.SphereRadius > MaxNonFarCascadeDistance)
 		{
-			check(DependentView);
-
-			FVector ViewOrigin = DependentView->GetShadowViewMatrices().GetViewOrigin();
-			float ViewDistance = (Bounds.Origin - ViewOrigin) | DependentView->GetViewDirection();
-			if (ViewDistance - Bounds.SphereRadius > MaxNonFarCascadeDistance)
-			{
-				return bPrimitiveCastsFarShadow;
-			}
+			return bPrimitiveCastsFarShadow;
 		}
 	}
 	return true;
@@ -3235,6 +3206,8 @@ void FSceneRenderer::SetupInteractionShadows(
 	const TArray<FProjectedShadowInfo*,SceneRenderingAllocator>& ViewDependentWholeSceneShadows,
 	TArray<FProjectedShadowInfo*,SceneRenderingAllocator>& PreShadows)
 {
+	check(!UseVirtualShadowMaps(ShaderPlatform));
+
 	// too high on hit count to leave on
 	// SCOPE_CYCLE_COUNTER(STAT_SetupInteractionShadows);
 
@@ -3254,7 +3227,7 @@ void FSceneRenderer::SetupInteractionShadows(
 	if (!bShadowHandledByParent)
 	{
 		const bool bCreateTranslucentObjectShadow = GUseTranslucencyShadowDepths && Interaction->HasTranslucentObjectShadow();
-		const bool bCreateInsetObjectShadow = Interaction->HasInsetObjectShadow() && !UseNonNaniteVirtualShadowMaps(ShaderPlatform, FeatureLevel);
+		const bool bCreateInsetObjectShadow = Interaction->HasInsetObjectShadow();
 		const bool bCreateObjectShadowForStationaryLight = ShouldCreateObjectShadowForStationaryLight(Interaction->GetLight(), PrimitiveSceneInfo->Proxy, Interaction->IsShadowMapped());
 
 		if (Interaction->HasShadow() 
@@ -3715,7 +3688,6 @@ void ComputeWholeSceneShadowCacheModes(
 	float ActualDesiredResolution,
 	const FIntPoint& MaxShadowResolution,
 	FScene* Scene,
-	bool bNeedsVirtualShadowMap,
 	FWholeSceneProjectedShadowInitializer& InOutProjectedShadowInitializer,
 	const int64 CachedShadowMapsSize,
 	FIntPoint& InOutShadowMapSize,
@@ -3757,7 +3729,7 @@ void ComputeWholeSceneShadowCacheModes(
 			FCachedShadowMapData* CachedShadowMapData = &(*CachedShadowMapDatas)[0];
 
 			if (InOutProjectedShadowInitializer.IsCachedShadowValid(CachedShadowMapData->Initializer) 
-				&& CachedShadowMapData->bCachedShadowMapHasNaniteGeometry == !bNeedsVirtualShadowMap)
+				&& CachedShadowMapData->bCachedShadowMapHasNaniteGeometry)
 			{
 				if (CachedShadowMapData->ShadowMap.IsValid() && CachedShadowMapData->ShadowMap.GetSize() == InOutShadowMapSize)
 				{
@@ -4220,12 +4192,7 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 			for (int32 ShadowIndex = 0, ShadowCount = ProjectedShadowInitializers.Num(); ShadowIndex < ShadowCount; ShadowIndex++)
 			{
 				FWholeSceneProjectedShadowInitializer& ProjectedShadowInitializer = ProjectedShadowInitializers[ShadowIndex];
-
-				const bool bNeedsVirtualShadowMap =
-					LightSceneInfo->Proxy->UseVirtualShadowMaps() &&
-					VirtualShadowMapArray.IsEnabled() &&
-					!ProjectedShadowInitializer.bRayTracedDistanceField;
-
+				
 				// Consolidate repeated operation into a single site.
 				auto AddInteractingPrimitives = [bStaticSceneOnly, &Views = this->Views, FeatureLevel = this->FeatureLevel, &TaskData]
 				(FLightPrimitiveInteraction* InteractionList, 
@@ -4266,51 +4233,53 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						}
 					}
 				};
-
-				if (bNeedsVirtualShadowMap)
+		
+				if (LightSceneInfo->Proxy->UseVirtualShadowMaps())
 				{
-					// Create the projected shadow info.
-					FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
-
-					int32 VirtualSizeX = FVirtualShadowMap::VirtualMaxResolutionXY;
-					int32 VirtualSizeY = FVirtualShadowMap::VirtualMaxResolutionXY;						
-					
-					ProjectedShadowInfo->SetupWholeSceneProjection(
-						LightSceneInfo,
-						NULL,
-						ProjectedShadowInitializer,
-						VirtualSizeX,
-						VirtualSizeY,
-						VirtualSizeX,
-						VirtualSizeY,
-						0 // no border
-					);
-					FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
-
-					TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualSmPerLightCacheEntry = ShadowSceneRenderer.AddLocalLightShadow(ProjectedShadowInitializer, ProjectedShadowInfo, LightSceneInfo, MaxScreenRadius);
-
-					ProjectedShadowInfo->bVSM = true;
-					ProjectedShadowInfo->MeshSelectionMask = EShadowMeshSelection::VSM;
-
-					// Initialize to true if we are not creating LPIs for Nanite.
-					bool bContainsNaniteSubjects = ShouldSkipNaniteLPIs(TaskData.Scene->GetShaderPlatform());
-
-					// Skip mesh setup if it won't be rendered anyway
-					if (ProjectedShadowInfo->bShouldRenderVSM)
+					// VSMs should be enabled globally and proxy should never ask for more than one
+					if (ensure(VirtualShadowMapArray.IsEnabled() &&	ProjectedShadowInitializers.Num() == 1))
 					{
-						// Skip convex hull tests for VSM since this causes artifacts due to caching (potentially check if caching is enabled but may lead to race condition).
-						// The interaction setup has already tested the light bounds (by calling FLightSceneProxy::AffectsBounds)
-						FLightViewFrustumConvexHulls EmptyHull{};
-						AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
-						AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionStaticPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
-						ProjectedShadowInfo->bContainsNaniteSubjects = bContainsNaniteSubjects;
-					}
+						// Create the projected shadow info.
+						FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
 
-					VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);
+						int32 VirtualSizeX = FVirtualShadowMap::VirtualMaxResolutionXY;
+						int32 VirtualSizeY = FVirtualShadowMap::VirtualMaxResolutionXY;						
+					
+						ProjectedShadowInfo->SetupWholeSceneProjection(
+							LightSceneInfo,
+							NULL,
+							ProjectedShadowInitializer,
+							VirtualSizeX,
+							VirtualSizeY,
+							VirtualSizeX,
+							VirtualSizeY,
+							0 // no border
+						);
+						FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+
+						TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualSmPerLightCacheEntry = ShadowSceneRenderer.AddLocalLightShadow(ProjectedShadowInitializer, ProjectedShadowInfo, LightSceneInfo, MaxScreenRadius);
+
+						ProjectedShadowInfo->bVSM = true;
+						ProjectedShadowInfo->MeshSelectionMask = EShadowMeshSelection::VSM;
+
+						// Initialize to true if we are not creating LPIs for Nanite.
+						bool bContainsNaniteSubjects = ShouldSkipNaniteLPIs(TaskData.Scene->GetShaderPlatform());
+
+						// Skip mesh setup if it won't be rendered anyway
+						if (ProjectedShadowInfo->bShouldRenderVSM)
+						{
+							// Skip convex hull tests for VSM since this causes artifacts due to caching (potentially check if caching is enabled but may lead to race condition).
+							// The interaction setup has already tested the light bounds (by calling FLightSceneProxy::AffectsBounds)
+							FLightViewFrustumConvexHulls EmptyHull{};
+							AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
+							AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionStaticPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
+							ProjectedShadowInfo->bContainsNaniteSubjects = bContainsNaniteSubjects;
+						}
+
+						VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);
+					}
 				}
-				
-				// If using *only* virtual shadow maps via forced CVar, skip creation of the non-virtual shadow map
-				if (!bNeedsVirtualShadowMap || CVarForceOnlyVirtualShadowMaps.GetValueOnRenderThread() == 0)
+				else // No VSM, fall back to classic shadow map path
 				{
 					// Round down to the nearest power of two so that resolution changes are always doubling or halving the resolution, which increases filtering stability
 					// Use the max resolution if the desired resolution is larger than that
@@ -4341,7 +4310,6 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 							MaxDesiredResolution,
 							FIntPoint(MaxShadowResolution, MaxShadowResolutionY),
 							Scene,
-							bNeedsVirtualShadowMap,
 							// Below are in-out or out parameters. They can change
 							ProjectedShadowInitializer,
 							CachedShadowMapsSize,
@@ -4373,15 +4341,6 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 
 						ProjectedShadowInfo->CacheMode = CacheMode[CacheModeIndex];
 						ProjectedShadowInfo->FadeAlphas = FadeAlphas;
-
-						// If we have a virtual shadow map, disable nanite rendering into the regular shadow map or else we'd get double-shadowing
-						// and also filter out any VSM-supporting meshes
-						if (bNeedsVirtualShadowMap)
-						{
-							ProjectedShadowInfo->bNaniteGeometry = false;
-							// Note: the default is all types
-							ProjectedShadowInfo->MeshSelectionMask = EShadowMeshSelection::SM;
-						}
 
 						bool bContainsNaniteSubjects = ShouldSkipNaniteLPIs(TaskData.Scene->GetShaderPlatform());
 
@@ -4916,7 +4875,7 @@ struct FGatherShadowPrimitivesPacket
 
 	bool DoesPrimitiveCastInsetShadow(FDynamicShadowsTaskData& TaskData, const FPrimitiveSceneInfo* PrimitiveSceneInfo, const FPrimitiveSceneProxy* PrimitiveProxy) const
 	{
-		if (UseNonNaniteVirtualShadowMaps(TaskData.ShaderPlatform, TaskData.FeatureLevel))
+		if (UseVirtualShadowMaps(TaskData.ShaderPlatform, TaskData.FeatureLevel))
 		{
 			return false;
 		}
@@ -5478,13 +5437,7 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 {
 	SCOPE_CYCLE_COUNTER(STAT_AddViewDependentWholeSceneShadowsForView);
 
-	// Note: it is possible for a non-directional light to set up a proxy that requests a view-dependent SM (or several)
-	// Unmodified UE does not use this, so the virtual SM ignores this path for the time being (more likely to be removed).
-	const bool bDirectionalLight = LightSceneInfo.Proxy->GetLightType() == LightType_Directional;
-	const bool bNeedsVirtualShadowMap =
-		LightSceneInfo.Proxy->UseVirtualShadowMaps() &&
-		VirtualShadowMapArray.IsEnabled() &&
-		bDirectionalLight;
+	const bool bNeedsVirtualShadowMap = LightSceneInfo.Proxy->UseVirtualShadowMaps();
 
 	// Allow each view to create a whole scene view dependent shadow
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -5524,10 +5477,8 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 
 			float MaxNonFarCascadeDistance = 0.0f;
 
-
-			bool bForceOnlyVirtualShadowMaps = CVarForceOnlyVirtualShadowMaps.GetValueOnRenderThread() != 0;
 			bool bVsmUseFarShadowRules = CVarVsmUseFarShadowRules.GetValueOnRenderThread() != 0;
-			if (!bNeedsVirtualShadowMap || !bForceOnlyVirtualShadowMaps || bVsmUseFarShadowRules)
+			if (!bNeedsVirtualShadowMap || bVsmUseFarShadowRules)
 			{
 				for (int32 Index = 0; Index < ProjectionCount; Index++)
 				{
@@ -5549,9 +5500,9 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 							MaxNonFarCascadeDistance = FMath::Max(MaxNonFarCascadeDistance, ProjectedShadowInitializer.CascadeSettings.SplitFar);
 						}
 
-						if (bNeedsVirtualShadowMap && bForceOnlyVirtualShadowMaps)
+						if (bNeedsVirtualShadowMap)
 						{
-							// ForceOnlyVirtualShadowMaps disables CSM, but DF shadows can still be enabled
+							// VSM disables CSM, but DF shadows can still be enabled
 							if (!ProjectedShadowInitializer.bRayTracedDistanceField)
 							{
 								continue;
@@ -5602,14 +5553,6 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 
 							VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);
 							ShadowInfos.Add(ProjectedShadowInfo);
-
-							if (bNeedsVirtualShadowMap && !ProjectedShadowInitializer.bRayTracedDistanceField)
-							{
-								// If we have a virtual shadow map, disable nanite rendering into the regular shadow map or else we'd get double-shadowing
-								ProjectedShadowInfo->bNaniteGeometry = false;
-								// Note: the default is all types
-								ProjectedShadowInfo->MeshSelectionMask = EShadowMeshSelection::SM;
-							}
 
 							// Ray traced shadows use the GPU managed distance field object buffers, no CPU culling needed
 							if (!ProjectedShadowInfo->bRayTracedDistanceField)
@@ -5704,10 +5647,16 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 				}
 			}
 
-			if (bNeedsVirtualShadowMap)
+			// Note: it is possible for a non-directional light to set up a proxy that requests a view-dependent SM (or several)
+			// Unmodified UE does not use this, so the virtual SM ignores this path for the time being (more likely to be removed).
+			const bool bDirectionalLight = LightSceneInfo.Proxy->GetLightType() == LightType_Directional;
+			if (bNeedsVirtualShadowMap && bDirectionalLight)
 			{
-				FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
-				ShadowSceneRenderer.AddDirectionalLightShadow(LightSceneInfo, View, MaxNonFarCascadeDistance, ShadowInfosThatNeedCulling);
+				if (ensure(VirtualShadowMapArray.IsEnabled()))
+				{
+					FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+					ShadowSceneRenderer.AddDirectionalLightShadow(LightSceneInfo, View, MaxNonFarCascadeDistance, ShadowInfosThatNeedCulling);
+				}
 			}
 		}
 	}
@@ -6294,11 +6243,7 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 							&& (!bMobile || bDirectionalLightShadow);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-						const bool bPointLightWholeSceneShadow = (bShouldCreateShadowForMovableLight || bShouldCreateShadowForOverflowStaticShadowing || bShouldCreateShadowToPreviewStaticLight) && bPointLightShadow;
-						if (bPointLightWholeSceneShadow)
-						{
-							UsedWholeScenePointLightNames.Add(LightSceneInfoCompact.LightSceneInfo->Proxy->GetOwnerNameOrLabel());
-						}
+						bUsedPointLightWholeSceneShadow = bUsedPointLightWholeSceneShadow || ((bShouldCreateShadowForMovableLight || bShouldCreateShadowForOverflowStaticShadowing || bShouldCreateShadowToPreviewStaticLight) && bPointLightShadow);
 #endif
 
 						if (bCreateShadowForMovableLight || bCreateShadowToPreviewStaticLight || bCreateShadowForOverflowStaticShadowing)
@@ -6327,33 +6272,36 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 							
 							if (!bMobile || bMobileInsetShadows || IsMobileCapsuleShadowsEnabled(ShaderPlatform) || (LightSceneInfo->Proxy->CastsModulatedShadows() && !LightSceneInfo->Proxy->UseCSMForDynamicObjects() && LightSceneInfo->Proxy->HasStaticShadowing()))
 							{
-								const TArray<FLightPrimitiveInteraction*>* InteractionShadowPrimitives = LightSceneInfo->GetInteractionShadowPrimitives();
-
-								if (InteractionShadowPrimitives)
+								if (!LightSceneInfo->Proxy->UseVirtualShadowMaps())
 								{
-									const int32 NumPrims = InteractionShadowPrimitives->Num();
-									for (int32 Idx = 0; Idx < NumPrims; ++Idx)
-									{
-										SetupInteractionShadows(TaskData, (*InteractionShadowPrimitives)[Idx], VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
-									}
-								}
-								else
-								{
-									// Look for individual primitives with a dynamic shadow.
-									for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList();
-										Interaction;
-										Interaction = Interaction->GetNextPrimitive()
-										)
-									{
-										SetupInteractionShadows(TaskData, Interaction, VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
-									}
+									const TArray<FLightPrimitiveInteraction*>* InteractionShadowPrimitives = LightSceneInfo->GetInteractionShadowPrimitives();
 
-									for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionStaticPrimitiveList();
-										Interaction;
-										Interaction = Interaction->GetNextPrimitive()
-										)
+									if (InteractionShadowPrimitives)
 									{
-										SetupInteractionShadows(TaskData, Interaction, VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
+										const int32 NumPrims = InteractionShadowPrimitives->Num();
+										for (int32 Idx = 0; Idx < NumPrims; ++Idx)
+										{
+											SetupInteractionShadows(TaskData, (*InteractionShadowPrimitives)[Idx], VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
+										}
+									}
+									else
+									{
+										// Look for individual primitives with a dynamic shadow.
+										for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList();
+											Interaction;
+											Interaction = Interaction->GetNextPrimitive()
+											)
+										{
+											SetupInteractionShadows(TaskData, Interaction, VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
+										}
+
+										for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionStaticPrimitiveList();
+											Interaction;
+											Interaction = Interaction->GetNextPrimitive()
+											)
+										{
+											SetupInteractionShadows(TaskData, Interaction, VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
+										}
 									}
 								}
 							}

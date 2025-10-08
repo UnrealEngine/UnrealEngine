@@ -356,7 +356,6 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 	const float NewLightRadius,
 	bool bNewIsDistantLight,
 	bool bForceInvalidate,
-	bool bAllowInvalidation,
 	bool bInUseReceiverMask)
 {
 	// TODO: The logic in this function is needlessly convoluted... clean up
@@ -369,7 +368,7 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 
 	// Check cache validity based of shadow setup
 	// If it is a distant light, we want to let the time-share perform the invalidation.
-	if (bForceInvalidate || (bAllowInvalidation && bLightMoved))
+	if (bForceInvalidate || bLightMoved)
 	{
 		RenderedFrameNumber = -1;
 	}

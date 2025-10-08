@@ -2179,8 +2179,9 @@ public:
 	bool bUsedPrecomputedVisibility;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	/** Lights added if wholescenepointlight shadow would have been rendered (ignoring r.SupportPointLightWholeSceneShadows). Used for warning about unsupported features. */
-	TArray<FString, SceneRenderingAllocator> UsedWholeScenePointLightNames;
+	// Set to true if a whole scene point light shadow is present
+	// Used for warnings about unsupported features
+	bool bUsedPointLightWholeSceneShadow = false;
 #endif
 	/** Feature level being rendered */
 	ERHIFeatureLevel::Type FeatureLevel;

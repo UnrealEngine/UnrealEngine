@@ -145,7 +145,6 @@ TAutoConsoleVariable<int32> CVarNaniteShadowsUpdateStreaming(
 	ECVF_RenderThreadSafe);
 
 extern int32 GNaniteShowStats;
-extern int32 GEnableNonNaniteVSM;
 
 namespace Nanite
 {
@@ -2384,7 +2383,6 @@ FMeshPassProcessor* CreateVSMShadowDepthPassProcessor(ERHIFeatureLevel::Type Fea
 {
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 
-	// Only create the mesh pass processor if VSMs are not enabled as this prevents wasting time caching the SM draw commands
 	if (UseNonNaniteVirtualShadowMaps(ShaderPlatform, FeatureLevel))
 	{
 		return new FShadowDepthPassMeshProcessor(

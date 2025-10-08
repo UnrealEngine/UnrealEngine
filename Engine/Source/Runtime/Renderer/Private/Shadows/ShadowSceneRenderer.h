@@ -285,9 +285,7 @@ private:
 
 	// One pass projection stuff. Set up in RenderVitualShadowMapProjectionMaskBits
 	bool bShouldUseVirtualShadowMapOnePassProjection = false;
-
-	// Base the distant light cutoff on the minimum mip level instead of the shadow resolution calculated through the old path.
-	bool bUseConservativeDistantLightThreshold = false;
+		
 	int32 DistantLightMode = 0;
 
 	// Tracking for a given frame/render of which passes we need - clear in BeginRender

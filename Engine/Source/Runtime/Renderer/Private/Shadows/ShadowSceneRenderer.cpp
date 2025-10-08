@@ -43,24 +43,6 @@ static TAutoConsoleVariable<int32> CVarDistantLightMode(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarDistantLightForceCacheFootprintFraction(
-	TEXT("r.Shadow.Virtual.DistantLightForceCacheFootprintFraction_WillBeRemoved"),
-	0.0f,
-	TEXT("Will be removed."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-static FAutoConsoleVariableDeprecated CVarDistantLightForceCacheFootprintFraction_Deprecated(TEXT("r.Shadow.Virtual.DistantLightForceCacheFootprintFraction"), TEXT("r.Shadow.Virtual.DistantLightForceCacheFootprintFraction_WillBeRemoved"), TEXT("5.7"));
-
-static TAutoConsoleVariable<bool> CVarUseConservativeDistantLightThreshold(
-	TEXT("r.Shadow.Virtual.UseConservativeDistantLightThreshold_WillBeRemoved"),
-	true,
-	TEXT("Note: Will be removed in a future release!\n")
-	TEXT("  Base the distant light cutoff on the minimum mip level instead of the shadow resolution calculated through the old path.\n")
-	TEXT("  Disabling this causes problems with long narrow spot lights, due to the use of an inscribed sphere in the original heuristic, but also typically leads to somewhat more lights being classified as \"distant\" which reduces cost."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-static FAutoConsoleVariableDeprecated CVarUseConservativeDistantLightThreshold_Deprecated(TEXT("r.Shadow.Virtual.UseConservativeDistantLightThreshold"), TEXT("r.Shadow.Virtual.UseConservativeDistantLightThreshold_WillBeRemoved"), TEXT("5.7"));
-
 static TAutoConsoleVariable<float> CVarNaniteShadowsLODBias(
 	TEXT("r.Shadow.NaniteLODBias"),
 	1.0f,
@@ -151,7 +133,6 @@ FShadowSceneRenderer::FShadowSceneRenderer(FDeferredShadingSceneRenderer& InScen
 	, Scene(InShadowScene.Scene)
 	, ShadowScene(InShadowScene)
 	, VirtualShadowMapArray(InSceneRenderer.VirtualShadowMapArray)
-	, bUseConservativeDistantLightThreshold(CVarUseConservativeDistantLightThreshold.GetValueOnAnyThread())
 	, DistantLightMode(CVarDistantLightMode.GetValueOnAnyThread())
 {
 }
@@ -413,25 +394,11 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	}
 	
 	bool bIsDistantLight = DistantLightMode == 2;
-	bool bShouldForceTimeSliceDistantUpdate = false;
 
 	if (DistantLightMode == 1)
 	{
-		if (bUseConservativeDistantLightThreshold)
-		{
-			// use distant light only if we are sure that there's only one mip level.
-			bIsDistantLight = MinMipLevel == (FVirtualShadowMap::MaxMipLevels - 1);
-			bShouldForceTimeSliceDistantUpdate = false;// TODO: (bIsDistantLight && MaxScreenRadius <= BiasedFootprintThreshold * DistantLightForceCacheFootprintFraction); ??
-		}
-		else
-		{
-			// Single page res, at this point we force the VSM to be single page
-			const float BiasedFootprintThreshold = float(FVirtualShadowMap::PageSize) * FMath::Exp2(ResolutionLODBiasLocal - LightSceneProxy->GetVSMResolutionLodBias());
-			bIsDistantLight = MaxScreenRadius <= BiasedFootprintThreshold;
-			
-			const float DistantLightForceCacheFootprintFraction = FMath::Clamp(CVarDistantLightForceCacheFootprintFraction.GetValueOnRenderThread(), 0.0f, 1.0f);
-			bShouldForceTimeSliceDistantUpdate = (bIsDistantLight && MaxScreenRadius <= BiasedFootprintThreshold * DistantLightForceCacheFootprintFraction);
-		}
+		// use distant light only if we are sure that there's only one mip level.
+		bIsDistantLight = MinMipLevel == (FVirtualShadowMap::MaxMipLevels - 1);
 	}
 	
 	const int32 NumMaps = ProjectedShadowInitializer.bOnePassPointLightShadow ? 6 : 1;
@@ -442,7 +409,6 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	const int32 ForceInvalidateLocalMode = CVarForceInvalidateLocalVSM.GetValueOnRenderThread();
 	// In mode 1 we force invalidate all non-distant lights
 	// In mode 2 we force invalidate all lights, even distant ones
-	const bool bAllowInvalidation = !bShouldForceTimeSliceDistantUpdate;
 	bool bForceInvalidate = !CacheManager->IsCacheEnabled();
 	if (ForceInvalidateLocalMode > 1)
 	{
@@ -459,7 +425,6 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 		LightSceneProxy->GetRadius(),
 		bIsDistantLight,
 		bForceInvalidate,
-		bAllowInvalidation,
 		IsVirtualShadowMapLocalReceiverMaskEnabled());
 
 	if (bIsDistantLight && PerLightCacheEntry->GetLastScheduledFrameNumber() == Scene.GetFrameNumber())

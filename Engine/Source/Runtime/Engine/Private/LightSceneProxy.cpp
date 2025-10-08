@@ -81,10 +81,8 @@ FLightSceneProxy::FLightSceneProxy(const ULightComponent* InLightComponent)
 
 	// Currently we use virtual shadows maps for all lights when the global setting is enabled
 	bUseVirtualShadowMaps = ::UseVirtualShadowMaps(SceneInterface->GetShaderPlatform(), SceneInterface->GetFeatureLevel());
-
-	// Treat stationary lights as movable when non-nanite VSMs are enabled
-	const bool bNonNaniteVirtualShadowMaps = UseNonNaniteVirtualShadowMaps(SceneInterface->GetShaderPlatform(), SceneInterface->GetFeatureLevel());
-	if (bNonNaniteVirtualShadowMaps)
+	// Treat stationary lights as movable when VSMs are enabled
+	if (bUseVirtualShadowMaps)
 	{
 		bStaticShadowing = bStaticLighting;
 	}
