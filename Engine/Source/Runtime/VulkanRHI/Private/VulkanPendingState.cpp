@@ -11,6 +11,8 @@
 #include "VulkanPipeline.h"
 #include "VulkanContext.h"
 
+extern int32 GVulkanNumFramesToWaitForResourceDelete;
+
 FVulkanDescriptorPool::FVulkanDescriptorPool(FVulkanDevice* InDevice, const FVulkanDescriptorSetsLayout& InLayout, uint32 MaxSetsAllocations)
 	: Device(InDevice)
 	, MaxDescriptorSets(0)
@@ -292,7 +294,7 @@ void FVulkanDescriptorPoolsManager::GC()
 	for (int32 Index = PoolSets.Num() - 1; Index >= 0; Index--)
 	{
 		auto* PoolSet = PoolSets[Index];
-		if (PoolSet->IsUnused() && GFrameNumberRenderThread - PoolSet->GetLastFrameUsed() > VulkanRHI::NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS)
+		if (PoolSet->IsUnused() && ((int32)(GFrameNumberRenderThread - PoolSet->GetLastFrameUsed()) > GVulkanNumFramesToWaitForResourceDelete))
 		{
 			PoolSets.RemoveAtSwap(Index, EAllowShrinking::Yes);
 
@@ -1168,8 +1170,7 @@ void FVulkanDescriptorSetCache::FCachedPool::Reset()
 
 bool FVulkanDescriptorSetCache::FCachedPool::CanGC() const
 {
-	constexpr uint32 FramesBeforeGC = VulkanRHI::NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS;
-	return ((GFrameNumberRenderThread - RecentFrame) > FramesBeforeGC);
+	return ((int32)(GFrameNumberRenderThread - RecentFrame) > GVulkanNumFramesToWaitForResourceDelete);
 }
 
 float FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() const

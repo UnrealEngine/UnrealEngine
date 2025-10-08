@@ -28,7 +28,7 @@ THIRD_PARTY_INCLUDES_END
 uint32 GVulkanRHIDeletionFrameNumber = 0;
 
 
-static int32 GVulkanNumFramesToWaitForResourceDelete = 2;
+int32 GVulkanNumFramesToWaitForResourceDelete = 2;
 static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForResourceDelete(
 	TEXT("r.Vulkan.NumFramesToWaitForResourceDelete"),
 	GVulkanNumFramesToWaitForResourceDelete,
@@ -2245,7 +2245,7 @@ namespace VulkanRHI
 				for (int32 Index = 0; Index < FreeAllocations.Num(); ++Index)
 				{
 					FVulkanSubresourceAllocator* BufferAllocation = FreeAllocations[Index];
-					if (bImmediately || BufferAllocation->FrameFreed + NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS < GFrameNumberRenderThread)
+					if (bImmediately || BufferAllocation->FrameFreed + GVulkanNumFramesToWaitForResourceDelete < GFrameNumberRenderThread)
 					{
 						BufferAllocationsToRelease.Add(BufferAllocation);
 						FreeAllocations.RemoveAtSwap(Index, EAllowShrinking::No);
@@ -3703,7 +3703,7 @@ namespace VulkanRHI
 			}
 
 			// making use of the fact that we always add to the end of the array, so allocations are sorted by frame ascending
-			int32 OldestFrameToKeep = GFrameNumberRenderThread - VulkanRHI::NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS;
+			int32 OldestFrameToKeep = GFrameNumberRenderThread - GVulkanNumFramesToWaitForResourceDelete;
 			int32 NumAlloc = UBAllocations.PendingFree.Num();
 			int32 Index = 0;
 			for (; Index < NumAlloc; ++Index)
@@ -3716,7 +3716,7 @@ namespace VulkanRHI
 				else
 				{
 					// calculate when we will be able to delete the oldest allocation
-					GFrameNumberRenderThread_WhenWeCanDelete = Alloc.Frame + VulkanRHI::NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS + 1;
+					GFrameNumberRenderThread_WhenWeCanDelete = Alloc.Frame + GVulkanNumFramesToWaitForResourceDelete + 1;
 					break;
 				}
 			}
@@ -4503,7 +4503,7 @@ namespace VulkanRHI
 			for (int32 Index = NumFreeBuffers - 1; Index >= 0; --Index)
 			{
 				FFreeEntry& Entry = FreeStagingBuffers[Index];
-				if (bImmediately || Entry.FrameNumber + NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS < GFrameNumberRenderThread)
+				if (bImmediately || Entry.FrameNumber + GVulkanNumFramesToWaitForResourceDelete < GFrameNumberRenderThread)
 				{
 					UsedMemory -= Entry.StagingBuffer->GetSize();
 					Entry.StagingBuffer->Destroy();

@@ -130,11 +130,6 @@ extern int32 GVulkanUseBufferBinning;
 
 namespace VulkanRHI
 {
-	enum
-	{
-		NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS = 3,
-	};
-
 	enum EVulkanAllocationType : uint8 {
 		EVulkanAllocationEmpty,
 		EVulkanAllocationPooledBuffer,
