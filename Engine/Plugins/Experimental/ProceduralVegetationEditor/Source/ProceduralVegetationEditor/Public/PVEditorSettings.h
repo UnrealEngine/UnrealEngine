@@ -40,7 +40,7 @@ public:
 	bool bShowScaleVisualization = false;
 
 	UPROPERTY(EditAnywhere, config, Category = Export)
-	bool bAutoFocusViewport = true;
+	bool bAutoFocusViewport = false;
 
 	UPROPERTY(EditAnywhere, config, Category = Settings)
 	EPVExportType ExportType = EPVExportType::Selection;
