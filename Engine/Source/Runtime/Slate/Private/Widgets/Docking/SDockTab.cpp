@@ -371,16 +371,7 @@ TSharedPtr<SDockingTabStack> SDockTab::GetParentDockTabStack() const
 void SDockTab::RemoveTabFromParent()
 {
 	OnTabClosed.ExecuteIfBound(SharedThis(this));
-	if (ParentPtr.IsValid())
-	{
-		ParentPtr.Pin()->RemoveAndDestroyTab(SharedThis(this), SDockingNode::TabRemoval_Closed);
-	}
-	else if (TSharedPtr<SDockingArea> DockingArea = ParentDockingAreaPtr.Pin())
-	{
-		// Tab is hosted in a panel drawer
-		DockingArea->ClosePanelDrawerForTransfer();
-		DockingArea->RemoveHiddenInactivePanelDrawerTab(SharedThis(this));
-	}
+	RemoveTabFromParent_Internal();
 }
 
 TSharedPtr<SDockingArea> SDockTab::GetDockArea() const
@@ -815,6 +806,23 @@ void SDockTab::CheckTabAllowed()
 			}
 		}
 	}
+}
+
+void SDockTab::RemoveTabFromParent_Internal()
+{
+	if (ParentPtr.IsValid())
+	{
+		ParentPtr.Pin()->RemoveAndDestroyTab(SharedThis(this), SDockingNode::TabRemoval_Closed);
+	}
+	else if (TSharedPtr<SDockingArea> DockingArea = ParentDockingAreaPtr.Pin())
+	{
+		// Tab is hosted in a panel drawer
+		DockingArea->ClosePanelDrawerForTransfer();
+		DockingArea->RemoveHiddenInactivePanelDrawerTab(SharedThis(this));
+	}
+
+	ParentPtr.Reset();
+	ParentDockingAreaPtr.Reset();
 }
 
 const FDockTabStyle& SDockTab::GetCurrentStyle() const
