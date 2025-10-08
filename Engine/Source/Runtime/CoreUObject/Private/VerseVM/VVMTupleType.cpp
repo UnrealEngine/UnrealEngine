@@ -117,6 +117,10 @@ TSharedPtr<FJsonValue> VTupleType::ToJSONImpl(FRunningContext Context, EValueJSO
 		return nullptr;
 	}
 	VisitedObjects.Add(this, Verse::EVisitState::Visiting);
+	ON_SCOPE_EXIT
+	{
+		VisitedObjects.Add(this, EVisitState::Visited);
+	};
 
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 	Object->SetStringField(PERSONA_FIELD(Type), Persona::ObjectString);
@@ -139,7 +143,6 @@ TSharedPtr<FJsonValue> VTupleType::ToJSONImpl(FRunningContext Context, EValueJSO
 	Object->SetObjectField(PERSONA_FIELD(Properties), ::MoveTemp(Properties));
 	Object->SetArrayField(PERSONA_FIELD(Required), ::MoveTemp(RequiredProperties));
 
-	VisitedObjects.Add(this, EVisitState::Visited);
 	return MakeShared<FJsonValueObject>(Object);
 }
 

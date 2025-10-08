@@ -16,15 +16,18 @@ DEFINE_DERIVED_VCPPCLASSINFO(VFloatType);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VFloatType);
 TGlobalTrivialEmergentTypePtr<&VFloatType::StaticCppClassInfo> VFloatType::GlobalTrivialEmergentType;
 
+static bool Subsumes(VFloatType& Type, VFloat Value)
+{
+	return Type.GetMin() <= Value && (Type.GetMax().IsNaN() || Type.GetMax() >= Value);
+}
+
 bool VFloatType::SubsumesImpl(FAllocationContext Context, VValue Value)
 {
 	if (!Value.IsFloat())
 	{
 		return false;
 	}
-
-	VFloat Float = Value.AsFloat();
-	return GetMin() <= Float && (GetMax().IsNaN() || GetMax() >= Float);
+	return Verse::Subsumes(*this, Value.AsFloat());
 }
 
 void VFloatType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
@@ -87,12 +90,12 @@ VValue VFloatType::FromJSONImpl(FRunningContext, const FJsonValue& JsonValue, EV
 	double DoubleValue;
 	if (!JsonValue.TryGetNumber(DoubleValue))
 	{
-		return VValue();
+		return {};
 	}
-	VFloat Result = VFloat(DoubleValue);
-	if (Result < GetMin() || Result > GetMax())
+	VFloat Result{DoubleValue};
+	if (!Verse::Subsumes(*this, Result))
 	{
-		return VValue();
+		return {};
 	}
 	return Result;
 }
