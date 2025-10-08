@@ -249,7 +249,7 @@ void FRHICommandDispatchComputeShaderBundle::Execute(FRHICommandListBase& CmdLis
 		}
 #endif
 	}
-	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
+	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 }
 
 void FRHICommandDispatchGraphicsShaderBundle::Execute(FRHICommandListBase& CmdList)
@@ -266,7 +266,7 @@ void FRHICommandDispatchGraphicsShaderBundle::Execute(FRHICommandListBase& CmdLi
 		}
 #endif
 	}
-	INTERNAL_DECORATOR_COMPUTE(RHIDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
+	INTERNAL_DECORATOR_COMPUTE(RHIDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
 }
 
 void FRHICommandSetShaderRootConstants::Execute(FRHICommandListBase& CmdList)

@@ -687,7 +687,7 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		bool bEmulated) override;
+		ERHIShaderBundleMethod Method) override;
 
 	virtual void RHIDispatchGraphicsShaderBundle(
 		FRHIShaderBundle* ShaderBundle,
@@ -695,7 +695,7 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		bool bEmulated) override;
+		ERHIShaderBundleMethod Method) override;
 
 	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;

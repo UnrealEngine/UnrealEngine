@@ -2057,11 +2057,11 @@ FRHICOMMAND_MACRO(FRHICommandDispatchComputeShaderBundle)
 	FRHIBuffer* RecordArgBuffer;
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters;
 	TArray<FRHIShaderBundleComputeDispatch> Dispatches;
-	bool bEmulated;
+	ERHIShaderBundleMethod Method;
 	inline FRHICommandDispatchComputeShaderBundle()
 		: ShaderBundle(nullptr)
 		, RecordArgBuffer(nullptr)
-		, bEmulated(true)
+		, Method(ERHIShaderBundleMethod::Emulation)
 	{
 	}
 	inline FRHICommandDispatchComputeShaderBundle(
@@ -2069,13 +2069,13 @@ FRHICOMMAND_MACRO(FRHICommandDispatchComputeShaderBundle)
 		FRHIBuffer* InRecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> InSharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> InDispatches,
-		bool bInEmulated
+		ERHIShaderBundleMethod InMethod
 	)
 		: ShaderBundle(InShaderBundle)
 		, RecordArgBuffer(InRecordArgBuffer)
 		, SharedBindlessParameters(InSharedBindlessParameters)
 		, Dispatches(InDispatches)
-		, bEmulated(bInEmulated)
+		, Method(InMethod)
 	{
 	}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -2088,11 +2088,11 @@ FRHICOMMAND_MACRO(FRHICommandDispatchGraphicsShaderBundle)
 	FRHIShaderBundleGraphicsState BundleState;
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters;
 	TArray<FRHIShaderBundleGraphicsDispatch> Dispatches;
-	bool bEmulated;
+	ERHIShaderBundleMethod Method;
 	inline FRHICommandDispatchGraphicsShaderBundle()
 		: ShaderBundle(nullptr)
 		, RecordArgBuffer(nullptr)
-		, bEmulated(true)
+		, Method(ERHIShaderBundleMethod::Emulation)
 	{
 	}
 	inline FRHICommandDispatchGraphicsShaderBundle(
@@ -2101,14 +2101,14 @@ FRHICOMMAND_MACRO(FRHICommandDispatchGraphicsShaderBundle)
 		const FRHIShaderBundleGraphicsState& InBundleState,
 		TConstArrayView<FRHIShaderParameterResource> InSharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> InDispatches,
-		bool bInEmulated
+		ERHIShaderBundleMethod InMethod
 	)
 		: ShaderBundle(InShaderBundle)
 		, RecordArgBuffer(InRecordArgBuffer)
 		, BundleState(InBundleState)
 		, SharedBindlessParameters(InSharedBindlessParameters)
 		, Dispatches(InDispatches)
-		, bEmulated(bInEmulated)
+		, Method(InMethod)
 	{
 	}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -3102,18 +3102,18 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		bool bEmulated
+		ERHIShaderBundleMethod Method
 	)
 	{
 		bUsesShaderBundles = true;
 
 		if (Bypass())
 		{
-			GetContext().RHIDispatchComputeShaderBundle(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
+			GetContext().RHIDispatchComputeShaderBundle(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 			return;
 		}
 		ValidateShaderBundleComputeDispatch(Dispatches);
-		ALLOC_COMMAND(FRHICommandDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
+		ALLOC_COMMAND(FRHICommandDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 	}
 
 	inline void DispatchComputeShaderBundle(
@@ -3143,17 +3143,17 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		bool bEmulated
+		ERHIShaderBundleMethod Method
 	)
 	{
 		bUsesShaderBundles = true;
 
 		if (Bypass())
 		{
-			GetContext().RHIDispatchGraphicsShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
+			GetContext().RHIDispatchGraphicsShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
 			return;
 		}
-		ALLOC_COMMAND(FRHICommandDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
+		ALLOC_COMMAND(FRHICommandDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
 	}
 
 	inline void DispatchGraphicsShaderBundle(

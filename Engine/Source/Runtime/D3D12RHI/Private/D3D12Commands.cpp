@@ -1113,7 +1113,7 @@ void FD3D12CommandContext::RHIDispatchComputeShaderBundle(
 	FRHIBuffer* RecordArgBuffer,
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 	TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-	bool bEmulated
+	ERHIShaderBundleMethod Method
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHIDispatchShaderBundle);
@@ -1121,13 +1121,14 @@ void FD3D12CommandContext::RHIDispatchComputeShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (bEmulated)
+	if (Method == ERHIShaderBundleMethod::Emulation)
 	{
 		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
 		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
 	}
 	else
 	{
+		check(Method == ERHIShaderBundleMethod::Native);
 		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
 	}
 }
@@ -1138,7 +1139,7 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 	const FRHIShaderBundleGraphicsState& BundleState,
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 	TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-	bool bEmulated
+	ERHIShaderBundleMethod Method
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHIDispatchShaderBundle);
@@ -1146,13 +1147,14 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (bEmulated)
+	if (Method == ERHIShaderBundleMethod::Emulation)
 	{
 		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
 		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 	}
 	else
 	{
+		check(Method == ERHIShaderBundleMethod::Native);
 		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 	}
 }
