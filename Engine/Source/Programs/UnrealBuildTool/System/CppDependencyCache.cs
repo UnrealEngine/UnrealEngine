@@ -288,14 +288,14 @@ namespace UnrealBuildTool
 
 			CachePartition? partition = null;
 
-			foreach (var root in GlobalPartitions)
+			foreach ((DirectoryReference Root, List<(string Filter, CachePartition Partition)>) root in GlobalPartitions)
 			{
 				if (!InputFile.Location.IsUnderDirectory(root.Root))
 				{
 					continue;
 				}
 
-				foreach (var entry in root.Item2)
+				foreach ((string Filter, CachePartition Partition) entry in root.Item2)
 				{
 					if (filterPath.StartsWith(entry.Filter, FileReference.Comparison))
 					{
@@ -435,14 +435,14 @@ namespace UnrealBuildTool
 				CachePartition? partition = null;
 				lock (GlobalPartitions)
 				{
-					var root = GlobalPartitions.FirstOrDefault(e => e.Root == rootPath);
+					(DirectoryReference Root, List<(string Filter, CachePartition Partition)>) root = GlobalPartitions.FirstOrDefault(e => e.Root == rootPath);
 					if (root.Root == null)
 					{
 						root = new(rootPath, new());
 						GlobalPartitions.Add(root);
 					}
-					var filters = root.Item2;
-					var filter = filters.FirstOrDefault(f => f.Filter == filterPath);
+					List<(string Filter, CachePartition Partition)> filters = root.Item2;
+					(string Filter, CachePartition Partition) filter = filters.FirstOrDefault(f => f.Filter == filterPath);
 					partition = filter.Partition;
 					if (partition == null)
 					{

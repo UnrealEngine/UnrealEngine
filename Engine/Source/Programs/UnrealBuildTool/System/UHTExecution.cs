@@ -1224,7 +1224,7 @@ namespace UnrealBuildTool
 
 			internal bool GetModuleInfo(string module, out UInt128 hash, out long lastUpdateUtc)
 			{
-				if (_modules.TryGetValue(module, out var entry))
+				if (_modules.TryGetValue(module, out (UInt128 hash, long lastUpdateUtc) entry))
 				{
 					hash = entry.hash;
 					lastUpdateUtc = entry.lastUpdateUtc;
@@ -1250,7 +1250,7 @@ namespace UnrealBuildTool
 				using BinaryWriter writer = new(stream);
 				writer.Write(CurrentVersion);
 				writer.Write(_modules.Count);
-				foreach (var kv in _modules)
+				foreach (KeyValuePair<string, (UInt128 hash, long lastUpdateUtc)> kv in _modules)
 				{
 					writer.Write(kv.Key);
 					writer.Write((ulong)kv.Value.hash);
@@ -1281,7 +1281,7 @@ namespace UnrealBuildTool
 				}
 				using (ProgressWriter Progress = new("Generating code...", false, Logger))
 				{
-					using var uhtManifestScope = Timeline.ScopeEvent("UHTManifest");
+					using ITimelineEvent uhtManifestScope = Timeline.ScopeEvent("UHTManifest");
 
 					string RootLocalPath = Unreal.RootDirectory.FullName;
 
@@ -1404,7 +1404,7 @@ namespace UnrealBuildTool
 
 						Logger.LogDebug("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
 
-						using var uhtExecute = Timeline.ScopeEvent("UHT");
+						using ITimelineEvent uhtExecute = Timeline.ScopeEvent("UHT");
 
 						// Run UHT
 						IScope Timer = GlobalTracer.Instance.BuildSpan("Executing UnrealHeaderTool").StartActive();
@@ -1480,7 +1480,7 @@ namespace UnrealBuildTool
 				{
 					using (GlobalTracer.Instance.BuildSpan("UHTExecution.UpdateTimestamps()").StartActive())
 					{
-						using var uhtExecute = Timeline.ScopeEvent("UHTTimestamps");
+						using ITimelineEvent uhtExecute = Timeline.ScopeEvent("UHTTimestamps");
 						timestampsFile.Update(Makefile.UObjectModules);
 						timestampsFile.Save(Logger);
 					}
@@ -1499,7 +1499,7 @@ namespace UnrealBuildTool
 		/// <param name="Makefile"></param>
 		public static void WaitForExecution(Task executionTask, TargetMakefile Makefile)
 		{
-			using var uhtManifestScope = Timeline.ScopeEvent("UHTWait");
+			using ITimelineEvent uhtManifestScope = Timeline.ScopeEvent("UHTWait");
 			executionTask.Wait();
 			ResetCachedHeaderInfo(Makefile.UObjectModules);
 		}

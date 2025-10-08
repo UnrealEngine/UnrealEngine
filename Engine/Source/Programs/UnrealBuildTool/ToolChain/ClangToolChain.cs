@@ -785,7 +785,7 @@ namespace UnrealBuildTool
 			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchX64 != MinimumCpuArchitectureX64.None)
 			{
 				// The binary created will be targeting AVX instructions. Machines without AVX support will crash on any AVX instructions if they run this compilation unit.
-				var MinCpuArchX64 = CompileEnvironment.MinCpuArchX64;
+				MinimumCpuArchitectureX64 MinCpuArchX64 = CompileEnvironment.MinCpuArchX64;
 				VersionNumber ClangVersion = new(Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
 				// Downgrade AVX if unsupported by Clang version
 				if (ClangVersion < new VersionNumber(20, 1) && MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2)

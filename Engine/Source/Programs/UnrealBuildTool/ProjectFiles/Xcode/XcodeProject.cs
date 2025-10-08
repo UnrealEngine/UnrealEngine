@@ -1413,7 +1413,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							if (File.Exists(UExtPath))
 							{
 								string JsonText = File.ReadAllText(UExtPath);
-								var Options = new JsonSerializerOptions{ PropertyNameCaseInsensitive = true };
+								JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
 								ExtConfig = JsonSerializer.Deserialize<ExtensionConfig>(JsonText, Options);
 								if (ExtConfig == null)
 								{

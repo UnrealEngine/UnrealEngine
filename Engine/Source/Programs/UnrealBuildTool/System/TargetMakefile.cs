@@ -752,7 +752,7 @@ namespace UnrealBuildTool
 			TargetMakefile Makefile;
 			using (GlobalTracer.Instance.BuildSpan("Loading makefile").StartActive())
 			{
-				using var _ = Timeline.ScopeEvent("LoadMakefile");
+				using ITimelineEvent _ = Timeline.ScopeEvent("LoadMakefile");
 				try
 				{
 					using (BinaryArchiveReader Reader = new BinaryArchiveReader(MakefilePath))
@@ -833,7 +833,7 @@ namespace UnrealBuildTool
 
 				// Check to see if the number of plugins changed
 				{
-					using var _ = Timeline.ScopeEvent("FindPlugins");
+					using ITimelineEvent _ = Timeline.ScopeEvent("FindPlugins");
 
 					FileReference[] Plugins = EnumPluginsTask.Result;
 
@@ -882,7 +882,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the makefile is valid, false otherwise</returns>
 		public static bool IsValidForSourceFiles(TargetMakefile Makefile, FileReference? ProjectFile, UnrealTargetPlatform Platform, ISourceFileWorkingSet WorkingSet, ILogger Logger, out string? ReasonNotLoaded)
 		{
-			using var _ = Timeline.ScopeEvent("MakefileValid");
+			using ITimelineEvent _ = Timeline.ScopeEvent("MakefileValid");
 
 			using (GlobalTracer.Instance.BuildSpan("TargetMakefile.IsValidForSourceFiles()").StartActive())
 			{

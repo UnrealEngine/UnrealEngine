@@ -694,9 +694,13 @@ namespace UnrealBuildTool
 		public static IEnumerable<UnrealPlatformGroup> GetPlatformGroups(UnrealTargetPlatform Platform)
 		{
 			// Avoid allocations by using yield (one allocation for enumerable still created)
-			foreach (var kvp in PlatformGroupDictionary)
+			foreach (KeyValuePair<UnrealPlatformGroup, List<UnrealTargetPlatform>> kvp in PlatformGroupDictionary)
+			{
 				if (kvp.Value.Contains(Platform))
+				{
 					yield return kvp.Key;
+				}
+			}
 		}
 
 		/// <summary>

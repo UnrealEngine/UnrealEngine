@@ -227,7 +227,7 @@ namespace UnrealBuildTool
 			
 			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
 
-			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out var bUseSwiftUIMain, out _);
+			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bool bUseSwiftUIMain, out _);
 			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));
 
 			CompileEnvironment.Definitions.Add("WITH_TTS=0");

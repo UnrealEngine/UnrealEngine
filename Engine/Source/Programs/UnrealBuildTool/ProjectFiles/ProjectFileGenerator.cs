@@ -556,7 +556,7 @@ namespace UnrealBuildTool
 			{
 				if (FileReference.Exists(ProjectFile))
 				{
-					using var _ = Timeline.ScopeEvent(ProjectFile.GetFileName());
+					using ITimelineEvent _ = Timeline.ScopeEvent(ProjectFile.GetFileName());
 					VCSharpProjectFile Project = new VCSharpProjectFile(ProjectFile, Logger);
 					lock (projectFiles)
 					{
@@ -1540,7 +1540,7 @@ namespace UnrealBuildTool
 				int TasksFinished = 0;
 				Parallel2.ForEach(ProjectFileToRules, Item =>
 				{
-					using var t = Timeline.ScopeEvent(Item.Key?.GetFileName()??"Unknown");
+					using ITimelineEvent t = Timeline.ScopeEvent(Item.Key?.GetFileName() ?? "Unknown");
 					QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger);
 					Progress.Write(Interlocked.Increment(ref TasksFinished), ProjectFileToRules.Count);
 				});
@@ -2384,7 +2384,7 @@ namespace UnrealBuildTool
 
 					void CreateBuildTarget(ProjectFile TargetProjectFile, ProjectTarget CurTarget)
 					{
-						using var _ = Timeline.ScopeEvent(CurTarget.Name);
+						using ITimelineEvent _ = Timeline.ScopeEvent(CurTarget.Name);
 
 						List<string> NewArguments = new List<string>(Arguments.Length + 4);
 						if (CurTarget.TargetRules!.Type != TargetType.Program)
@@ -2441,7 +2441,7 @@ namespace UnrealBuildTool
 
 					void Gen(UEBuildTarget Target)
 					{
-						using var _ = Timeline.ScopeEvent(Target.TargetName);
+						using ITimelineEvent _ = Timeline.ScopeEvent(Target.TargetName);
 						AddTargetForIntellisense(Target, Logger);
 
 						// If the project generator just cares about the result of UEBuildTarget.Create, skip generating the compile environments.
@@ -2471,7 +2471,7 @@ namespace UnrealBuildTool
 										}
 										CppCompileEnvironment ModuleCompileEnvironment = Module.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger, builder);
 
-										var list = toAdd.GetOrAdd(ProjectFileForIDE, _ => new());
+										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(ProjectFileForIDE, _ => new());
 										list.Add((Module, ModuleCompileEnvironment));
 									}
 									Progress.Write(Interlocked.Increment(ref TasksFinished), TotalTasks);
@@ -2488,14 +2488,14 @@ namespace UnrealBuildTool
 						Gen(Target);
 					});
 
-					using var _ = Timeline.ScopeEvent("AddModules");
+					using ITimelineEvent _ = Timeline.ScopeEvent("AddModules");
 					Parallel2.ForEach(toAdd, kv =>
 					{
 						// We have to sort this array because there are multiple .build.cs that shares same Source folder (WireInterface among others)
 						// And the source files end up under different module if this list is not sorted.
-						var moduleAndEnv = kv.Value.ToArray();
+						(UEBuildModuleCPP, CppCompileEnvironment)[] moduleAndEnv = kv.Value.ToArray();
 						Array.Sort(moduleAndEnv, static (a, b) => a.Item1.IntermediateDirectory.CompareTo(b.Item1.IntermediateDirectory));
-						foreach (var (module, compileEnv) in moduleAndEnv)
+						foreach ((UEBuildModuleCPP module, CppCompileEnvironment compileEnv) in moduleAndEnv)
 						{
 							kv.Key.AddModuleForIntelliSense(module, compileEnv);
 						}
@@ -2691,7 +2691,7 @@ namespace UnrealBuildTool
 
 			Parallel2.ForEach(AllModuleFiles, (CurModuleFile) =>
 			{
-				using var _ = Timeline.ScopeEvent(CurModuleFile.GetFileName());
+				using ITimelineEvent _ = Timeline.ScopeEvent(CurModuleFile.GetFileName());
 
 				// The module's "base directory" is simply the directory where its xxx.Build.cs file is stored.  We'll always
 				// harvest source files for this module in this base directory directory and all of its sub-directories.
@@ -2808,7 +2808,7 @@ namespace UnrealBuildTool
 			});
 
 			{
-				using var _ = Timeline.ScopeEvent("AddPlugins");
+				using ITimelineEvent _ = Timeline.ScopeEvent("AddPlugins");
 				Parallel2.ForEach(PluginsToAdd, (Rec) =>
 				{
 					AddPluginFilesToProject(Rec.Item1, Rec.Item2, Rec.Item3);
@@ -3079,7 +3079,7 @@ namespace UnrealBuildTool
 			// First step
 			Parallel2.ForEach(AllTargetsExceptSubTargets, (TargetFilePath) =>
 			{
-				using var _ = Timeline.ScopeEvent(TargetFilePath.GetFileNameWithoutAnyExtensions());
+				using ITimelineEvent _ = Timeline.ScopeEvent(TargetFilePath.GetFileNameWithoutAnyExtensions());
 
 				TargetRules TargetRulesObject;
 				string ProjectFileNameBase;
@@ -3662,7 +3662,7 @@ namespace UnrealBuildTool
 						return;
 					}
 
-					using var _ = Timeline.ScopeEvent(CurProject.ProjectFilePath.GetFileName());
+					using ITimelineEvent _ = Timeline.ScopeEvent(CurProject.ProjectFilePath.GetFileName());
 
 					if (!CurProject.WriteProjectFile(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger))
 					{

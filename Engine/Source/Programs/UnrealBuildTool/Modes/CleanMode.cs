@@ -60,7 +60,7 @@ namespace UnrealBuildTool
 			using ScopedTimer CleanTimer = new ScopedTimer("CleanMode.Clean()", Logger);
 			using IScope Scope = GlobalTracer.Instance.BuildSpan("CleanMode.Clean()").StartActive();
 
-			using var _ = Timeline.ScopeEvent("Cleaning");
+			using ITimelineEvent _ = Timeline.ScopeEvent("Cleaning");
 
 			if (TargetDescriptors.Count == 0)
 			{

@@ -1452,7 +1452,7 @@ namespace UnrealBuildTool
 			{
 				IEnumerable<string> SOFiles = Directory.EnumerateFiles(FolderPath, "*.so", SearchOption.AllDirectories);
 
-				foreach (var SOFile in SOFiles)
+				foreach (string SOFile in SOFiles)
 				{
 					if (!IsSO16KbCompatible(SOFile, UnrealArch))
 					{

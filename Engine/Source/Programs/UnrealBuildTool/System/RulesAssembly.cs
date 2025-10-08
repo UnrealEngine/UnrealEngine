@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 			{
 				Task.Run(() =>
 				{
-					//using var timelineScope = Timeline.ScopeEvent("PrejitRules");
+					//using ITimelineEvent timelineScope = Timeline.ScopeEvent("PrejitRules");
 					ParallelQueue queue = new();
 					foreach (Type CompiledType in CompiledAssembly.GetTypes())
 					{
@@ -808,14 +808,14 @@ namespace UnrealBuildTool
 					bool mightContain = false;
 					if (info.File.IsUnderDirectory(Unreal.EngineDirectory))
 					{
-						var span = info.File.FullName.AsSpan(Unreal.EngineDirectory.FullName.Length + 1);
+						ReadOnlySpan<char> span = info.File.FullName.AsSpan(Unreal.EngineDirectory.FullName.Length + 1);
 						if (bloomFilter.MightContainSubString(span, Path.DirectorySeparatorChar))
 							mightContain = true;
 					}
 
 					if (!mightContain && ProjectDir != null && info.File.IsUnderDirectory(ProjectDir))
 					{
-						var span = info.File.FullName.AsSpan(ProjectDir.FullName.Length + 1);
+						ReadOnlySpan<char> span = info.File.FullName.AsSpan(ProjectDir.FullName.Length + 1);
 						if (bloomFilter.MightContainSubString(span, Path.DirectorySeparatorChar))
 							mightContain = true;
 					}

@@ -123,14 +123,14 @@ namespace UnrealBuildTool
 
 					try
 					{
-						foreach (var Architecture in TargetDesc.Architectures.Architectures)
+						foreach (UnrealArch Architecture in TargetDesc.Architectures.Architectures)
 						{
 							UEBuildTarget BuildTarget = UEBuildTarget.Create(TargetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, Logger);
 							BuildTarget.PreBuildSetup(Logger);
 
 							ExportedTargetInfo TargetInfo = ExportTarget(BuildTarget, Architecture, bBuildByDefault, PlatformProjectGenerators, Logger, VCFormat);
 
-							var sb = new StringBuilder();
+							StringBuilder sb = new();
 							sb.Append(ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions());
 							sb.Append("_");
 							sb.Append(TargetInfo.Configuration);
@@ -468,7 +468,7 @@ namespace UnrealBuildTool
 
 				if (Architecture != null)
 				{
-					var result = Architecture.ToString();
+					string? result = Architecture.ToString();
 					return result != null ? result : string.Empty;
 				}
 			}

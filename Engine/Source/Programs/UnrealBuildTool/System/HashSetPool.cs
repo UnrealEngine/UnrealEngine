@@ -28,7 +28,7 @@ static class HashSetPool<T>
 
 	public static Pooled<HashSet<T>> Rent(int ensureCapacity = 0)
 	{
-		var set = Shared.Get();
+		HashSet<T> set = Shared.Get();
 		if (ensureCapacity > 0)
 		{
 			set.EnsureCapacity(ensureCapacity);

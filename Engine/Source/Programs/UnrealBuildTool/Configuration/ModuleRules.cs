@@ -2125,7 +2125,7 @@ namespace UnrealBuildTool
 		/// <param name="items"></param>
 		public static void AddRange<T>(this HashSet<T> set, params T[] items)
 		{
-			foreach (var item in items) set.Add(item);
+			foreach (T? item in items) set.Add(item);
 		}
 	}
 }

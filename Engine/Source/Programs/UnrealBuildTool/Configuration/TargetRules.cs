@@ -3688,14 +3688,14 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		internal static List<PropertyInfo> GetSubObjectProperties(Type t) => s_subPropsCache.GetOrAdd(t, static type => new Lazy<List<PropertyInfo>>(() =>
 		{
-			var list = new List<PropertyInfo>();
+			List<PropertyInfo> list = new();
 
 			if (type.BaseType != null)
 			{
 				list.AddRange(GetSubObjectProperties(type.BaseType));
 			}
 
-			var props = type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+			PropertyInfo[] props = type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
 			foreach (PropertyInfo pi in props)
 			{
 				if (pi.IsDefined(typeof(ConfigSubObjectAttribute), inherit: false))

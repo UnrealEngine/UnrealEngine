@@ -172,21 +172,21 @@ namespace UnrealBuildTool
 
 		private static SyntaxTree ParseSyntaxTree(FileReference sourceFileName, CSharpParseOptions parseOptions, CancellationToken cancellationToken)
 		{
-			using var fs = File.OpenRead(sourceFileName.FullName);
-			var text = SourceText.From(fs, encoding: Encoding.UTF8, canBeEmbedded: true);
+			using FileStream fs = File.OpenRead(sourceFileName.FullName);
+			SourceText text = SourceText.From(fs, encoding: Encoding.UTF8, canBeEmbedded: true);
 			return CSharpSyntaxTree.ParseText(text, parseOptions, path: sourceFileName.FullName, cancellationToken: cancellationToken);
 		}
 
 		private static async Task<IEnumerable<SyntaxTree>> ParseSyntaxTreesAsync(IEnumerable<FileReference> sourceFileNames, IEnumerable<string>? preprocessorDefines, CancellationToken cancellationToken)
 		{
-			var parseOptions = new CSharpParseOptions(
+			CSharpParseOptions parseOptions = new(
 				 languageVersion: LanguageVersion.CSharp12, // Prefer specific version, faster than using Latest due to version probing
 				 kind: SourceCodeKind.Regular,
 				 preprocessorSymbols: preprocessorDefines,
 				 documentationMode: DocumentationMode.None);
 
-			var trees = new ConcurrentBag<SyntaxTree>();
-			var dop = Math.Max(1, Environment.ProcessorCount - 1);
+			ConcurrentBag<SyntaxTree> trees = new();
+			int dop = Math.Max(1, Environment.ProcessorCount - 1);
 
 			await Parallel.ForEachAsync(sourceFileNames, new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = cancellationToken },
 				(f, token) =>

@@ -21,11 +21,11 @@ namespace UnrealBuildBase
 		/// <param name="baseClass">Base class to use</param>
 		public static IEnumerable<Type> EnumerateSubclasses(this AppDomain domain, Type baseClass)
 		{
-			var baseAsm = baseClass.Assembly;
-			var baseAsmName = baseAsm.GetName();
+			Assembly baseAsm = baseClass.Assembly;
+			AssemblyName baseAsmName = baseAsm.GetName();
 
 			// Only search in assemblies that are either baseClass's assembly or assemblies depending on it
-			foreach (var asm in domain.GetAssemblies())
+			foreach (Assembly asm in domain.GetAssemblies())
 			{
 				if (asm.IsDynamic)
 				{
@@ -62,7 +62,7 @@ namespace UnrealBuildBase
 
 				for (int i = 0; i < types.Length; i++)
 				{
-					var t = types[i];
+					Type t = types[i];
 					if (t != null && t.IsClass && !t.IsAbstract && t.IsSubclassOf(baseClass))
 					{
 						yield return t;

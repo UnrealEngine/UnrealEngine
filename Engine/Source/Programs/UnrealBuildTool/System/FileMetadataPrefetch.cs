@@ -43,7 +43,7 @@ namespace UnrealBuildTool
 			{
 				return Task.Run(() =>
 				{
-					//using var _ = Timeline.ScopeEvent("PrefetchEngineDir");
+					//using ITimelineEvent _ = Timeline.ScopeEvent("PrefetchEngineDir");
 					ParallelQueue queue = new();
 					queue.Enqueue(() => ScanEngineDirectory(queue));
 					queue.Drain();
@@ -65,7 +65,7 @@ namespace UnrealBuildTool
 			{
 				return Task.Run(() =>
 				{
-					//using var _ = Timeline.ScopeEvent("PrefetchProjectDir");
+					//using ITimelineEvent _ = Timeline.ScopeEvent("PrefetchProjectDir");
 					ParallelQueue queue = new();
 					queue.Enqueue(() => ScanProjectDirectory(queue, DirectoryItem.GetItemByDirectoryReference(ProjectDirectory)));
 					queue.Drain();
@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 #if UBT_PREFETCH_ENABLED
 			return Task.Run(() =>
 			{
-				//using var _ = Timeline.ScopeEvent("PrefetchDir");
+				//using ITimelineEvent _ = Timeline.ScopeEvent("PrefetchDir");
 				ParallelQueue queue = new();
 				foreach (DirectoryItem? dir in Directories)
 				{
@@ -105,7 +105,7 @@ namespace UnrealBuildTool
 		public static void Stop()
 		{
 #if UBT_PREFETCH_ENABLED
-			foreach (var  directory in QueuedDirectories.Values)
+			foreach (Lazy<Task> directory in QueuedDirectories.Values)
 			{
 				directory.Value.Wait();
 			}

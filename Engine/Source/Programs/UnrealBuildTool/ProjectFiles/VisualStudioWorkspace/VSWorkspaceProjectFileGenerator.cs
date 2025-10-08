@@ -105,7 +105,7 @@ namespace UnrealBuildTool
 
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			var ProjectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
+			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
 			using ProgressWriter Progress = new("Writing project files...", true, Logger);
 			List<ProjectFile> ProjectsToGenerate = new(GeneratedProjectFiles);
 			if (ProjectNames.Any())
@@ -136,7 +136,7 @@ namespace UnrealBuildTool
 
 			List<UnrealTargetConfiguration> Configurations = ConfigurationsToGenerate.ToList();
 			VCProjectFileFormat VCFormat = GetVCProjectFileFormat(Logger);
-			var wroteVCProjectFiles = false;
+			bool wroteVCProjectFiles = false;
 
 			for (int ProjectFileIndex = 0; ProjectFileIndex < ProjectsToGenerate.Count; ++ProjectFileIndex)
 			{
@@ -150,7 +150,7 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				foreach (var Target in CurrentProject.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget Target in CurrentProject.ProjectTargets.OfType<ProjectTarget>())
 				{
 					if (!TargetTypes.Any() || (Target.TargetRules != null && TargetTypes.Contains(Target.TargetRules.Type)))
 					{
@@ -512,12 +512,12 @@ namespace UnrealBuildTool
 					FilteredPlatforms = new List<UnrealTargetPlatform>();
 					FilteredConfigurations = new List<UnrealTargetConfiguration>();
 
-					foreach (var Platform in Platforms)
+					foreach (UnrealTargetPlatform Platform in Platforms)
 					{
 						IncludePlatform(AvailableConfiguration, Platform, FilteredPlatforms);
 					}
 
-					foreach (var Configuration in Configurations)
+					foreach (UnrealTargetConfiguration Configuration in Configurations)
 					{
 						IncludeConfiguration(AvailableConfiguration, Configuration, FilteredConfigurations);
 					}
@@ -528,10 +528,10 @@ namespace UnrealBuildTool
 					return true;
 				}
 
-				var Settings = new VCProjectFileSettings();
+				VCProjectFileSettings Settings = new();
 				Settings.MaxSharedIncludePaths = 0;
 
-				var VCProject = new VCProjectFile(Output, RootPath, Format, false, true, null, Settings, true);
+				VCProjectFile VCProject = new(Output, RootPath, Format, false, true, null, Settings, true);
 				VCProject.ProjectTargets.Add(Target);
 				if (VCProject.WriteProjectFile(FilteredPlatforms, FilteredConfigurations, PlatformProjectGenerators, Logger))
 				{
@@ -546,7 +546,7 @@ namespace UnrealBuildTool
 					while (Nodes.Count != 0)
 					{
 						XmlNode Node = Nodes.Dequeue();
-						using (var NodeList = Node.ChildNodes)
+						using (XmlNodeList NodeList = Node.ChildNodes)
 						{
 							if (NodeList != null)
 							{
@@ -566,7 +566,7 @@ namespace UnrealBuildTool
 										}
 										else
 										{
-											foreach (var RegEx in BlockedNodesListRegEx)
+											foreach (Regex RegEx in BlockedNodesListRegEx)
 											{
 												if (RegEx.Match(ChildNode.Name).Success)
 												{
@@ -590,7 +590,7 @@ namespace UnrealBuildTool
 							}
 						}
 
-						foreach (var ChildNode in RemovedChildNodes)
+						foreach (XmlNode ChildNode in RemovedChildNodes)
 						{
 							Node.RemoveChild(ChildNode);
 						}

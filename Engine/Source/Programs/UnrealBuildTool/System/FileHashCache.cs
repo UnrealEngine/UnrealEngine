@@ -140,7 +140,7 @@ namespace UnrealBuildTool
 		/// <exception cref="Exception"></exception>
 		public static UInt128 GetFileHash(MemoryStream stream)
 		{
-			var xx = new XxHash128();
+			XxHash128 xx = new();
 
 			stream.Position = 0;
 			xx.Append(stream);
@@ -166,7 +166,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public Task? WriteFileIfChanged(FileItem fileItem, IEnumerable<string> content, ILogger logger, bool allowAsync)
 		{
-			var xx = new XxHash128();
+			XxHash128 xx = new();
 			foreach (string str in content)
 			{
 				xx.Append(MemoryMarshal.AsBytes(str.AsSpan()));
@@ -315,10 +315,10 @@ namespace UnrealBuildTool
 						{
 							const int BufferSize = 1024 * 1024; // 1 MB
 							byte[] buffer = new byte[BufferSize];
-							using var fs = new FileStream(fileItem.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
+							using FileStream fs = new(fileItem.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
 							int read;
 
-							var xx = new XxHash128();
+							XxHash128 xx = new();
 							while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
 								xx.Append(buffer.AsSpan(0, read));
 							isEqual = newHash == ToUInt128LittleEndian(xx.GetHashAndReset());
@@ -411,20 +411,20 @@ namespace UnrealBuildTool
 					if (data is MemoryStream stream)
 					{
 						stream.Position = 0;
-						using var file = new FileStream(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.None);
+						using FileStream file = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.None);
 						stream.CopyTo(file);
 					}
 					else if (data is string content)
 					{
-						using var fs = new FileStream(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
-						using var writer = new StreamWriter(fs, new UTF8Encoding(false), 1 << 20, false);
+						using FileStream fs = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+						using StreamWriter writer = new(fs, new UTF8Encoding(false), 1 << 20, false);
 						writer.Write(content);
 					}
 					else if (data is IEnumerable<string> contentLines)
 					{
 						string contents = String.Join(Environment.NewLine, contentLines);
-						using var fs = new FileStream(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
-						using var writer = new StreamWriter(fs, new UTF8Encoding(false), 1 << 20, false);
+						using FileStream fs = new(fileItem.FullName, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+						using StreamWriter writer = new(fs, new UTF8Encoding(false), 1 << 20, false);
 						writer.Write(contents);
 					}
 					if (isLocked)
@@ -470,14 +470,14 @@ namespace UnrealBuildTool
 			Partition? partition = null;
 			lock (_roots)
 			{
-				var root = _roots.FirstOrDefault(e => e.root == rootPath);
+				(DirectoryReference root, List<(string filter, Partition partition)>) root = _roots.FirstOrDefault(e => e.root == rootPath);
 				if (root.root == null)
 				{
 					root = new(rootPath, new());
 					_roots.Add(root);
 				}
-				var filters = root.Item2;
-				var filter = filters.FirstOrDefault(f => f.filter == filterPath);
+				List<(string filter, Partition partition)> filters = root.Item2;
+				(string filter, Partition partition) filter = filters.FirstOrDefault(f => f.filter == filterPath);
 				partition = filter.partition;
 				if (partition == null)
 				{
@@ -545,14 +545,14 @@ namespace UnrealBuildTool
 
 			Partition? partition = null;
 
-			foreach (var root in _roots)
+			foreach ((DirectoryReference root, List<(string filter, Partition partition)>) root in _roots)
 			{
 				if (root.root.FullName.Length != 0 && !fileRef.IsUnderDirectory(root.root))
 				{
 					continue;
 				}
 
-				foreach (var entry in root.Item2)
+				foreach ((string filter, Partition partition) entry in root.Item2)
 				{
 					if (filterPath.StartsWith(entry.filter, FileReference.Comparison))
 					{

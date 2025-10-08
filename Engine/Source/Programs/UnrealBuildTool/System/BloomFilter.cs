@@ -80,7 +80,7 @@ namespace UnrealBuildTool
 
 				if (separatorIndex != 0)
 				{
-					var dir = span.Slice(0, separatorIndex);
+					ReadOnlySpan<char> dir = span.Slice(0, separatorIndex);
 
 					if (MightContain(dir))
 					{
