@@ -155,7 +155,7 @@ protected:
 	//~End UPCGSettings interface
 
 public:
-	virtual FPCGAttributePropertyInputSelector GetInputSource(uint32 Index) const { return FPCGAttributePropertyInputSelector(); }
+	virtual FPCGAttributePropertyInputSelector GetInputSource(uint32 Index) const PURE_VIRTUAL(UPCGMetadataSettingsBase::GetInputSource, return FPCGAttributePropertyInputSelector(); )
 
 	virtual FName GetInputPinLabel(uint32 Index) const { return PCGPinConstants::DefaultInputLabel; }
 	virtual uint32 GetOperandNum() const { return 1; }
