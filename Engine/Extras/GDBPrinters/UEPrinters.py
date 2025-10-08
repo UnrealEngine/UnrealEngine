@@ -37,10 +37,46 @@ else:
 		def next(self):
 			return type(self).__next__(self)
 
+# ------------------------------------------------------------------------------
+# Helper functions
+#
+
 def default_iterator(val):
 	for field in val.type.fields():
 		yield field.name, val[field.name]
 
+def container_iterator(Array):
+	for i in range(Array.ArrayNum):
+		if Array.is_valid(i):
+			yield ('[%d]' % i, Array.get_value(i))
+
+def get_allocation_data(Allocator, ElementType):
+	Data = None
+	try:
+		Data = Allocator['Data']
+	except:
+		pass
+
+	if (Data == None):
+		try:
+			SecondaryData = Allocator['SecondaryData']
+			if SecondaryData != None:
+				SecondaryDataData = SecondaryData['Data']
+				if (SecondaryDataData > 0):
+					Data = SecondaryDataData
+		except:
+			pass
+
+	if (Data == None):
+		try:
+			Data = Allocator['InlineData']
+		except:
+			pass
+
+	if (Data == None):
+		return 0
+
+	return Data.cast(ElementType.pointer())
 
 # ------------------------------------------------------------------------------
 #
@@ -67,60 +103,31 @@ class FBitReferencePrinter:
 class TBitArrayPrinter:
 	"Print TBitArray"
 
-	class _iterator(Iterator):
-		def __init__(self, val):
-			self.Value = val
-			self.Counter = -1
-
-			try:
-				self.NumBits = self.Value['NumBits']
-				if self.NumBits.is_optimized_out:
-					self.NumBits = 0
-				else:
-					self.AllocatorInstance = self.Value['AllocatorInstance']
-					self.InlineData = self.AllocatorInstance['InlineData']
-					self.SecondaryData = self.AllocatorInstance['SecondaryData']
-					self.SecondaryDataData = None
-					if self.SecondaryData != None:
-						self.SecondaryDataData = self.SecondaryData['Data']
-			except:
-				raise
-
-		def __iter__(self):
-			return self
-
-		def __next__(self):
-			if self.NumBits == 0:
-				raise StopIteration
-
-			self.Counter = self.Counter + 1
-
-			if self.Counter >= self.NumBits:
-				raise StopIteration
-
-			if self.SecondaryDataData > 0:
-				data = self.SecondaryDataData.cast(gdb.lookup_type("uint32").pointer())
-			else:
-				data = self.InlineData.cast(gdb.lookup_type("uint32").pointer())
-
-			return ('[%d]' % self.Counter, (data[self.Counter/32] >> self.Counter) & 1)
-
 	def __init__(self, val):
 		self.Value = val
-		self.NumBits = self.Value['NumBits']
+		self.ArrayNum = self.Value['NumBits']
+		self.ArrayMax = self.Value['MaxBits']
+		self.Data = get_allocation_data(self.Value['AllocatorInstance'], gdb.lookup_type("uint32"))
 
 	def to_string(self):
-		if self.NumBits.is_optimized_out:
+		if self.ArrayNum.is_optimized_out:
 			pass
-		if self.NumBits == 0:
+		if self.ArrayNum == 0:
 			return 'empty'
-		pass
+		return 'Num='+str(self.ArrayNum)+' Max='+str(self.ArrayMax)
 
 	def children(self):
-		return self._iterator(self.Value)
+		return container_iterator(self)
 
 	def display_hint(self):
 		return 'array'
+	
+	def get_value(self, index):
+		return ((self.Data[index/32] >> index) & 1) != 0
+		
+	def is_valid(self, index):
+		return index < self.ArrayMax
+
 # ------------------------------------------------------------------------------
 # TIndirectArray
 #
@@ -189,233 +196,99 @@ class TChunkedArrayPrinter:
 	def display_hint(self):
 		return 'array'
 
+
+# ------------------------------------------------------------------------------
+# TArray
+#
+class TArrayPrinter:
+	"Print TArray"
+
+	def __init__(self, val):
+		self.Value = val
+		self.ArrayNum = self.Value['ArrayNum']
+		self.ArrayMax = self.Value['ArrayMax']
+		self.Data = get_allocation_data(self.Value['AllocatorInstance'], self.Value.type.template_argument(0))
+
+	def to_string(self):
+		if self.ArrayNum.is_optimized_out:
+			pass
+		if self.ArrayNum == 0:
+			return 'empty'
+		return 'Num='+str(self.ArrayNum)+' Max='+str(self.ArrayMax)
+
+	def children(self):
+		return container_iterator(self)
+
+	def display_hint(self):
+		return 'array'
+
+	def get_value(self, index):
+		return self.Data[index]
+		
+	def is_valid(self, index):
+		return index < self.ArrayMax
+
 # ------------------------------------------------------------------------------
 # TSparseArray
 #
 class TSparseArrayPrinter:
 	"Print TSparseArray"
 
-	class _iterator(Iterator):
-		def __init__(self, val):
-
-			self.Value = val
-			self.Counter = -1
-			self.ElementType = self.Value.type.template_argument(0)
-
-			try:
-				self.NumFreeIndices = self.Value['NumFreeIndices']
-				self.Data = self.Value['Data']
-				self.InternalElementType = self.Data.type.template_argument(0)
-				self.ArrayNum = self.Data['ArrayNum']
-				if self.ArrayNum.is_optimized_out:
-					self.ArrayNum = 0
-				else:
-					self.AllocatorInstance = self.Data['AllocatorInstance']
-					self.AllocatorData = self.AllocatorInstance['Data']
-					self.AllocationFlags = self.Value['AllocationFlags']
-					self.AllocationFlagsInstance = self.AllocationFlags['AllocatorInstance']
-					self.InlineData = self.AllocationFlagsInstance['InlineData']
-					self.SecondaryData = self.AllocationFlagsInstance['SecondaryData']
-					self.SecondaryDataData = None
-					if self.SecondaryData != None:
-						self.SecondaryData['Data']
-			except:
-				raise
-
-		def __iter__(self):
-			return self
-
-		def __next__(self):
-			return self.next()
-
-		def __next__(self):
-			if self.ArrayNum == 0:
-				raise StopIteration
-
-			self.Counter = self.Counter + 1
-
-			if self.Counter >= self.ArrayNum:
-				raise StopIteration
-			else:
-				Data = None
-				if self.SecondaryDataData > 0:
-					Data = (self.SecondaryDataData.address.cast(gdb.lookup_type("int").pointer())[self.Counter/32] >> self.Counter) & 1
-				else:
-					Data = (self.InlineData.address.cast(gdb.lookup_type("int").pointer())[self.Counter/32] >> self.Counter) & 1
-
-				if Data != 0:
-					ElementOrFreeListValue = (self.AllocatorData.cast(self.InternalElementType.pointer()) + self.Counter).dereference()
-					Value = ElementOrFreeListValue['ElementData'].reinterpret_cast(self.ElementType.reference())
-					return ('[%d]' % self.Counter, Value)
-				else:
-					return self.__next__()
-
 	def __init__(self, val):
 		self.Value = val
-		self.ArrayNum = self.Value['Data']['ArrayNum']
+		self.Array = TArrayPrinter(self.Value['Data'])
+		self.AllocationFlags = TBitArrayPrinter(self.Value['AllocationFlags'])
+
+		self.NumFreeIndices = self.Value['NumFreeIndices']
+		self.ArrayNum = self.Array.ArrayNum
+		self.ArrayMax = self.Array.ArrayMax
+		self.Data = self.Array.Data.cast(self.Value.type.template_argument(0).pointer())
 
 	def to_string(self):
 		if self.ArrayNum.is_optimized_out:
 			pass
 		if self.ArrayNum == 0:
 			return 'empty'
-		pass
+		return 'Num='+str(self.ArrayNum - self.NumFreeIndices)+' Max='+str(self.ArrayMax)
 
 	def children(self):
-		return self._iterator(self.Value)
-
-	def display_hint(self):
-		return 'string'
-
-# ------------------------------------------------------------------------------
-# TSet
-#
-class TSetPrinter:
-	"Print TSet"
-
-	class _iterator(Iterator):
-		def __init__(self, val):
-			self.Value = val
-			self.Counter = -1
-			self.ElementType = self.Value.type.template_argument(0)
-			self.TSetElementType = gdb.lookup_type("TSetElement<" + self.ElementType.name + ">")
-			self.ElementsArrayNum = 0
-
-			try:
-				self.Elements = self.Value["Elements"]
-				self.ElementsData = self.Elements["Data"]
-				self.ElementsArrayNum = self.ElementsData['ArrayNum']
-				self.NumFreeIndices = self.Elements['NumFreeIndices']
-				self.AllocatorInstance = self.ElementsData['AllocatorInstance']
-				self.AllocationFlags = self.Elements['AllocationFlags']
-				self.AllocatorInstanceData = None
-				self.InlineData = None
-				self.SecondaryDataData = None
-				try:
-					self.AllocatorInstanceData = self.AllocatorInstance['Data']
-				except:
-					pass
-				try:
-					self.InlineData = self.AllocationFlags['AllocatorInstance']['InlineData']
-				except:
-					pass
-				try:
-					SecondaryData = self.AllocationFlags['AllocatorInstance']['SecondaryData']
-					if SecondaryData != None:
-						self.SecondaryDataData = SecondaryData['Data']
-				except:
-					pass
-			except:
-				self.ElementsArrayNum = 0
-
-		def __iter__(self):
-			return self
-
-		def __next__(self):
-			self.Counter = self.Counter + 1
-
-			if self.Counter >= self.ElementsArrayNum:
-				raise StopIteration()
-			else:
-				IsUsed = 0
-				if self.SecondaryDataData > 0:
-					IsUsed = (self.SecondaryDataData.address.cast(gdb.lookup_type("uint32").pointer())[self.Counter/32] >> self.Counter) & 1
-				else:
-					IsUsed = (self.InlineData.address.cast(gdb.lookup_type("uint32").pointer())[self.Counter/32] >> self.Counter) & 1
-
-				if IsUsed == 1:
-					Value = self.AllocatorInstanceData.cast(self.TSetElementType.pointer())[self.Counter]
-					return ('[%d]' % self.Counter, Value)
-				else:
-					return self.__next__()
-
-	def __init__(self, val):
-		self.Value = val
-		self.ArrayNum = self.Value["Elements"]["Data"]['ArrayNum']
-
-	def to_string(self):
-		if self.ArrayNum.is_optimized_out:
-			pass
-		if self.ArrayNum == 0:
-			return 'empty'
-		pass
-
-	def children(self):
-		return self._iterator(self.Value)
+		return container_iterator(self)
 
 	def display_hint(self):
 		return 'array'
 
-# ------------------------------------------------------------------------------
-# TSetElementPrinter
-#
+	def get_value(self, index):
+		return self.Data[index]
 
-class TSetElementPrinter:
-	"Print TSetElement"
-
-	def __init__(self, val):
-		self.Value = val
-
-	def to_string(self):
-		if self.Value.is_optimized_out:
-			return '<optimized out>'
-
-		return self.Value["Value"]
-
-	def display_hint(self):
-		return "string"
+	def is_valid(self, index):
+		return self.AllocationFlags.get_value(index)
 
 # ------------------------------------------------------------------------------
-# TMap
+# TSet
 #
-class TMapPrinter:
-	"Print TMap"
-
-	class _iterator(Iterator):
-		def __init__(self, val):
-			self.Value = val
-			self.Counter = -1
-			try:
-				self.Pairs = self.Value['Pairs']
-				if self.Pairs.is_optimized_out:
-					self.ArrayNum = 0
-				else:
-					self.Elements = self.Pairs['Elements']
-					self.ElementsData = self.Elements['Data']
-					self.ArrayNum = self.ElementsData['ArrayNum']
-			except:
-				raise
-
-		def __iter__(self):
-			return self
-
-		def __next__(self):
-			if self.ArrayNum == 0:
-				raise StopIteration
-
-			self.Counter = self.Counter + 1
-
-			if self.Counter > 0:
-				raise StopIteration
-
-			return ('Pairs', self.Pairs)
+class TSparseSetPrinter(TSparseArrayPrinter):
+	"Print TSparseSet"
 
 	def __init__(self, val):
-		self.Value = val
-		self.ArrayNum = self.Value['Pairs']['Elements']['Data']['ArrayNum']
+		super().__init__(val['Elements'])
 
 	def children(self):
-		return self._iterator(self.Value)
+		for Str, Element in super().children():
+			yield (Str, Element['Value'])
 
-	def to_string(self):
-		if self.ArrayNum.is_optimized_out:
-			pass
-		if self.ArrayNum == 0:
-			return 'empty'
-		pass
+# ------------------------------------------------------------------------------
+# TSparseMap
+#
 
-	def display_hint(self):
-		return 'map'
+class TSparseMapPrinter(TSparseSetPrinter):
+	"Print TSparseMap"
+
+	def __init__(self, val):
+		super().__init__(val['Pairs'])
+
+	def children(self):
+		for Str, Pair in super().children():
+			yield (f'[{Pair['Key']}] = {Pair['Value'].type}', Pair['Value'])
 
 # ------------------------------------------------------------------------------
 # TWeakObjectPtr
@@ -607,103 +480,32 @@ def make_fminimalname_printer(val):
 		return FNameEntryIdPrinter(val['Index'])
 
 # ------------------------------------------------------------------------------
-# TTuple
+# FPrimaryAssetId
 #
-class TTuplePrinter:
-	"Print TTuple"
+def remove_quotes(name):
+	return str(name).strip("'").strip('"')
 
+class FPrimaryAssetIdPrinter:
+	"Print FPrimaryAssetId"
+	
 	def __init__(self, val):
 		self.Value = val
 
-		try:
-			self.TKey = self.Value["Key"];
-			self.TValue = self.Value["Value"];
-		except:
-			pass
-
 	def to_string(self):
-		return '(%s, %s)' % (self.TKey, self.TValue)
-
+		return remove_quotes(self.Value["PrimaryAssetType"]["Name"]) + ':' + remove_quotes(self.Value["PrimaryAssetName"])
 
 # ------------------------------------------------------------------------------
-# TArray
+# TPair (TTuple<Key,Value>)
 #
-class TArrayPrinter:
-	"Print TArray"
-
-	class _iterator(Iterator):
-		def __init__(self, val):
-			self.Value = val
-			self.Counter = -1
-			self.TType = self.Value.type.template_argument(0)
-
-			try:
-				self.ArrayNum = self.Value['ArrayNum']
-				if self.ArrayNum.is_optimized_out:
-					self.ArrayNum = 0
-
-				if self.ArrayNum > 0:
-					self.AllocatorInstance = self.Value['AllocatorInstance']
-					self.AllocatorInstanceData = None
-					self.InlineData = None
-					self.SecondaryDataData = None
-					try:
-						self.AllocatorInstanceData = self.AllocatorInstance['Data']
-					except:
-						pass
-					try:
-						self.InlineData = self.AllocatorInstance['InlineData']
-					except:
-						pass
-					try:
-						SecondaryData = self.AllocatorInstance['SecondaryData']
-						if SecondaryData != None:
-							self.SecondaryDataData = SecondaryData['Data']
-					except:
-						pass
-			except:
-				raise
-
-		def __iter__(self):
-			return self
-
-		def __next__(self):
-			if self.ArrayNum == 0:
-				raise StopIteration
-
-			self.Counter = self.Counter + 1
-
-			if self.Counter >= self.ArrayNum:
-				raise StopIteration
-
-			try:
-			    if self.AllocatorInstanceData != None:
-				    data = self.AllocatorInstanceData.cast(self.TType.pointer())
-			    elif self.SecondaryDataData != None:
-				    data = self.SecondaryDataData.cast(self.TType.pointer())
-			    else:
-				    data = self.InlineData.cast(self.TType.pointer())
-			except:
-				return ('[%d]' % self.Counter, "optimized")
-
-			return ('[%d]' % self.Counter, data[self.Counter])
-
+class TPairPrinter:
+	"Print TPair"
+	
 	def __init__(self, val):
-		self.Value = val;
-		self.ArrayNum = self.Value['ArrayNum']
-
-	def to_string(self):
-		if self.ArrayNum.is_optimized_out:
-			pass
-		if self.ArrayNum == 0:
-			return 'empty'
-		pass
+		self.Value = val
 
 	def children(self):
-		return self._iterator(self.Value)
-
-	def display_hint(self):
-		return 'array'
+		yield ("Key", self.Value["Key"])
+		yield ("Value", self.Value["Value"])
 
 #
 # Register our lookup function. If no objfile is passed use all globally.
@@ -725,13 +527,19 @@ def build_ue_pretty_printer():
 	pp.add_printer("TBitArray", '^TBitArray<.+>$', TBitArrayPrinter)
 	pp.add_printer("TChunkedArray", '^TChunkedArray<.+>$', TChunkedArrayPrinter)
 	pp.add_printer("TSparseArray", '^TSparseArray<.+>$', TSparseArrayPrinter)
-	pp.add_printer("TSetElement", '^TSetElement<.+>$', TSetElementPrinter)
-	pp.add_printer("TSet", '^TSet<.+>$', TSetPrinter)
+	pp.add_printer("TSet", '^TSet<.+>$', TSparseSetPrinter)
+	pp.add_printer("TSparseSet", '^TSparseSet<.+>$', TSparseSetPrinter)
 	pp.add_printer("FBitReference", '^FBitReference$', FBitReferencePrinter)
-#	pp.add_printer("TMap", '^TMap<.+,.+,.+>$', TMapPrinter)
-	pp.add_printer("TPair", '^TPair<.+,.+>$', TTuplePrinter)
-	pp.add_printer("TTuple", '^TTuple<.+,.+>$', TTuplePrinter)
+	pp.add_printer("TMapBase", '^TMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
+	pp.add_printer("TSortableMapBase", '^TSortableMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
+	pp.add_printer("TMap", '^TMap<.+,.+,.+,.+>$', TSparseMapPrinter)
+	pp.add_printer("TSparseMapBase", '^TSparseMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
+	pp.add_printer("TSortableSparseMapBase", '^TSortableSparseMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
+	pp.add_printer("TSparseMap", '^TSparseMap<.+,.+,.+,.+>$', TSparseMapPrinter)
+	pp.add_printer("TPair", '^TPair<.+,.+>$', TPairPrinter)
+	pp.add_printer("TTuple", '^TTuple<.+,.+>$', TPairPrinter)
 	pp.add_printer("TWeakObjectPtr", '^TWeakObjectPtr<.+>$', TWeakObjectPtrPrinter)
+	pp.add_printer("FPrimaryAssetId", '^FPrimaryAssetId$', FPrimaryAssetIdPrinter)
 	return pp
 
 register_ue_printers(None)
