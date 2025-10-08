@@ -650,7 +650,7 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 		}
 	}
 	// Add a new instance
-	else if (!ensureMsgf(InstanceTransforms.Num() < FInstancedActorsInstanceIndex::INSTANCED_INDEX_MAX, TEXT("Instance Actors do not support more than 65534 instances per cell. Make the cells smaller or lower the density of actors.")))
+	else if (!ensureMsgf(InstanceTransforms.Num() < (MAX_uint16 - 1), TEXT("Instance Actors do not support more than 65534 instances per cell. Make the cells smaller or lower the density of actors."))) // TODO: make this a constant in InstancedActorsIndex
 	{
 		return FInstancedActorsInstanceHandle();
 	}
