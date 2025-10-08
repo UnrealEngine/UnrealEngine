@@ -900,7 +900,10 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 					}
 				}
 
-				ValidationService->QueueByArea(ValidateArea);
+				if (!UpdateService->CheckForNewVersion())
+				{
+					ValidationService->QueueByArea(ValidateArea);
+				}
 			}
 
 			FileRefreshedCallback.Broadcast();
