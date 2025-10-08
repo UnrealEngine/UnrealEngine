@@ -403,7 +403,7 @@ void STabPanelDrawer::OpenTabInNewWindow() const
 		return;
 	}
 
-	DisplayedTab->RemoveTabFromParent();
+	DisplayedTab->RemoveTabFromParent_Internal();
 
 	TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
 

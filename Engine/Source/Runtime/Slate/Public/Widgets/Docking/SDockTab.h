@@ -431,6 +431,9 @@ private:
 	/* Closes tab if permissions filter no longer allows this tab to be open. */
 	SLATE_API void CheckTabAllowed();
 
+	/** Do the removal of the tab but doesn't emit tab close events */
+	void RemoveTabFromParent_Internal();
+
 	/** The handle to the active tab activation tick */
 	TWeakPtr<FActiveTimerHandle> DragDropTimerHandle;
 	TWeakPtr<FActiveTimerHandle> UpdateStyleTimerHandle;
