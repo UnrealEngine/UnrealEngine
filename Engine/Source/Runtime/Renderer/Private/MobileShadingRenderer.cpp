@@ -724,7 +724,7 @@ void FMobileSceneRenderer::InitViews(
 		// if we kicked off ILC update via task, wait and finalize.
 		if (ILCTaskData)
 		{
-			Scene->IndirectLightingCache.FinalizeCacheUpdates(Scene, *this, *ILCTaskData);
+			Scene->IndirectLightingCache.FinalizeCacheUpdates(RHICmdList, Scene, *this, *ILCTaskData);
 		}
 	}
 

@@ -6020,13 +6020,13 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
 		check(!TaskDatas.ILCUpdatePrim);
-		Scene->IndirectLightingCache.UpdateCache(Scene, *this, true);
+		Scene->IndirectLightingCache.UpdateCache(RHICmdList, Scene, *this, true);
 	}
 
 	// If we kicked off ILC update via task, wait and finalize.
 	if (TaskDatas.ILCUpdatePrim)
 	{
-		Scene->IndirectLightingCache.FinalizeCacheUpdates(Scene, *this, *TaskDatas.ILCUpdatePrim);
+		Scene->IndirectLightingCache.FinalizeCacheUpdates(RHICmdList, Scene, *this, *TaskDatas.ILCUpdatePrim);
 	}
 
 	{
