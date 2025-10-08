@@ -700,6 +700,10 @@ FText UNiagaraStackFunctionInput::GetCollapsedStateText() const
 				}
 				CollapsedTextCache = FText::Format(InputValues.DynamicNode->GetScriptData()->CollapsedViewFormat, Arguments);
 			}
+			else
+			{
+				CollapsedTextCache = FText();
+			}
 			break;
 		case EValueMode::Linked:
 		case EValueMode::LinkedShared:
