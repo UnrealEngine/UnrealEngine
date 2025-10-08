@@ -52,7 +52,8 @@ protected:
 	UE_API virtual void OnDuplicateComponent() override;
 	UE_API virtual bool CanPasteNodes() const override;
 	UE_API virtual void PasteNodes() override;
-	
+	UE_API virtual void UpdateTree(bool bRegenerateTreeNodes = true) override;
+
 	UE_API virtual void OnAttachToDropAction(FSubobjectEditorTreeNodePtrType DroppedOn, const TArray<FSubobjectEditorTreeNodePtrType>& DroppedNodePtrs);
     UE_API virtual void OnDetachFromDropAction(const TArray<FSubobjectEditorTreeNodePtrType>& DroppedNodePtrs);
     UE_API virtual void OnMakeNewRootDropAction(FSubobjectEditorTreeNodePtrType DroppedNodePtr);
@@ -121,6 +122,8 @@ protected:
 
 	/** Get the current preview actor for this blueprint editor. */
 	AActor* GetActorPreview() const { return PreviewActor.Get(nullptr); }
+
+	TSharedPtr<class SBox> TreeViewOverlay;
 };
 
 #undef UE_API
