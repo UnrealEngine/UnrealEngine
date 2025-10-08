@@ -792,7 +792,7 @@ namespace Gauntlet
 		{
 			return Path.Join(
 				"Engine", "Binaries", platform.ToString(),
-				UnrealHelpers.CustomModuleToRoles.FirstOrDefault(module => module.Value == role).Key
+				UnrealHelpers.CustomModules.FirstOrDefault(Module => Module.Value.Role == role).Key
 			);
 		}
 
@@ -809,8 +809,8 @@ namespace Gauntlet
 
 			if (TargetRole.UsesEditor() || TargetRole.IsEditor())
 			{
-				bool HasCustomTarget = UnrealHelpers.CustomModuleToRoles.ContainsValue(UnrealTargetRole.Editor);
-				string EditorTarget = HasCustomTarget ? UnrealHelpers.CustomModuleToRoles.FirstOrDefault(M => M.Value == UnrealTargetRole.Editor).Key : string.Empty;
+				bool HasCustomTarget = UnrealHelpers.CustomModules.Any(Module => Module.Value.Role == UnrealTargetRole.Editor);
+				string EditorTarget = HasCustomTarget ? UnrealHelpers.CustomModules.FirstOrDefault(Module => Module.Value.Role == UnrealTargetRole.Editor).Key : string.Empty;
 				FileSystemReference EditorExe = null;
 
 				if (!HasCustomTarget)

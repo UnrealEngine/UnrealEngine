@@ -317,19 +317,39 @@ namespace Gauntlet
 			}
 		}
 
-		public static Dictionary<string, UnrealTargetRole> CustomModuleToRoles = new Dictionary<string, UnrealTargetRole>();
+		public class ModuleConfig
+		{
+			public string ModuleName;
+			public UnrealTargetRole Role;
+			public string Flavor;
+
+			public ModuleConfig(string InModuleName, UnrealTargetRole InRole, string InFlavor = "")
+			{
+				ModuleName = InModuleName;
+				Role = InRole;
+				Flavor = InFlavor;
+			}
+		}
+
+		public static Dictionary<string, ModuleConfig> CustomModules = new();
+
 
 		/// <summary>
 		/// Adds an additional module name to search for when determining if an application path has a guantlet usable role.
 		/// Traditionally all application paths must be in the form ProjectName(Game|Server).exe
 		/// This method allows for applications with nontraditional names to have the role of Game, Server, Editor etc.
-		/// 
 		/// </summary>
 		/// <param name="InModuleName"> The ModuleName to look for in the application path</param>
-		/// <param name="InRole"> When applications are discovered applications with matching module name will have this role</param>
-		public static void AddCustomModuleName(string InModuleName, UnrealTargetRole InRole)
+		/// <param name="InRole">When applications are discovered applications with matching module name will have this role</param>
+		/// <param name="InRole">Flavor of the role</param>
+		public static void AddCustomModuleName(string InModuleName, UnrealTargetRole InRole, string InFlavor = "")
 		{
-			CustomModuleToRoles.Add(InModuleName, InRole);
+			AddCustomModuleName(new ModuleConfig(InModuleName, InRole, InFlavor));
+		}
+
+		public static void AddCustomModuleName(ModuleConfig Config)
+		{
+			CustomModules.Add(Config.ModuleName, Config);
 		}
 
 		static public ConfigInfo GetUnrealConfigFromFileName(string InProjectName, string InName)
@@ -354,9 +374,9 @@ namespace Gauntlet
 			// FortniteClient and EngineTest should match
 			// FortniteCustomName should not match.
 			string ProjectNameRegEx = string.Format("|{0}", InProjectName);
-			foreach (KeyValuePair<string, UnrealTargetRole> ModuleAndRole in CustomModuleToRoles)
+			foreach (string ModuleName in CustomModules.Keys)
 			{
-				ProjectNameRegEx += string.Format("|{0}", ModuleAndRole.Key);
+				ProjectNameRegEx += string.Format("|{0}", ModuleName);
 			}
 			string RegExMatch = string.Format(@"^(?:.+[_-])?(({0}(Game|Client|Server|CookedEditor)){1})(?:[-_](.+?)[-_](Debug|DebugGame|Test|Shipping))?(?:[_-](.+))?$", ShortName, ProjectNameRegEx);
 
@@ -372,10 +392,11 @@ namespace Gauntlet
 				string ModuleType = NameMatch.Groups[3].ToString().ToLower();
 				string PlatformName = NameMatch.Groups[4].ToString();
 				string ConfigType = NameMatch.Groups[5].ToString();
-				string BuildFlavor= NameMatch.Groups[6].ToString().ToLower();
-				if (CustomModuleToRoles.ContainsKey(ModuleName))
+				Config.Flavor = NameMatch.Groups[6].ToString().ToLower();
+				if (CustomModules.TryGetValue(ModuleName, out ModuleConfig ModuleConfig))
 				{
-					Config.RoleType = CustomModuleToRoles[ModuleName];
+					Config.RoleType = ModuleConfig.Role;
+					Config.Flavor = ModuleConfig.Flavor;
 				}
 				else if (ModuleType == "cookededitor" || (ModuleType.Length == 0 && Globals.Params.ParseParam("cookededitor")))
 				{
@@ -404,7 +425,6 @@ namespace Gauntlet
 				{
 					Config.Configuration = UnrealTargetConfiguration.Development;   // Development has no string
 				}
-				Config.Flavor = BuildFlavor;
 
 				UnrealTargetPlatform Platform;
 				if (PlatformName.Length > 0 && UnrealTargetPlatform.TryParse(PlatformName, out Platform))
