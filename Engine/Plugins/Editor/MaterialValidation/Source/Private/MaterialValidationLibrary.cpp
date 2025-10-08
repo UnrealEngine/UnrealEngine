@@ -427,4 +427,21 @@ bool UMaterialValidationLibrary::ValidateMaterialInstanceInGroup(UMaterialValida
 	return true;
 }
 
+int32 UMaterialValidationLibrary::GetApprovedPermutationCount(TSoftObjectPtr<UMaterial> InMaterial)
+{
+	TArray<UMaterialValidationGroup*> Groups;
+	GetAllGroups(Groups, true);
+
+	for (UMaterialValidationGroup* Group : Groups)
+	{
+		if (FMaterialValidationDesc* Settings = Group->Materials.Find(InMaterial))
+		{
+			return Settings->ApprovedPermutationHashes.Num();
+		}
+	}
+
+	// The Material was not found.
+	return 0;
+}
+
 #undef LOCTEXT_NAMESPACE

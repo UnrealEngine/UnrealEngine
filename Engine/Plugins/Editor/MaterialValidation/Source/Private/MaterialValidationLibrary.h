@@ -89,4 +89,16 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static bool ValidateMaterialInstanceInGroup(UMaterialValidationGroup const* InGroup, UMaterialInstance* InMaterialInstance);
+
+	/**
+	 * Get the number of approved permutations for a given UMaterial.
+	 * This gets the result directly from the available Material Validation Group data and
+	 * doesn't load or interrogate any material instances.
+	 * 
+	 * @param	InMaterial	The material to get the result for.
+	 * 
+	 * @returns	The number of approved permutations found. This may be less than the number of actual permutations.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
+	static int32 GetApprovedPermutationCount(TSoftObjectPtr<UMaterial> InMaterial);
 };

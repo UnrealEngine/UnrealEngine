@@ -46,7 +46,7 @@ public:
 	TMap<TSoftObjectPtr<UMaterial>, FMaterialValidationDesc> Materials;
 
 	/** 
-	 * Add all Material assets found under the MaterialPaths.
+	 * Add all Material assets found under the material search paths.
 	 * The new material assets will have empty approved permutation lists.
 	 */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Update From Material Paths"))
