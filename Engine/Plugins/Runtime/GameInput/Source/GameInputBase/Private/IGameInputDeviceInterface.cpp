@@ -307,6 +307,13 @@ GameInputKind IGameInputDeviceInterface::GetCurrentGameInputKindSupport() const
 		RegisterInputKindMask |= GameInputKindGamepad;
 	}
 
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+	if (PlatformSettings->bProcessSensors)
+	{
+		RegisterInputKindMask |= GameInputKindSensors;
+	}
+#endif
+	
 	if (PlatformSettings->bProcessKeyboard)
 	{
 		RegisterInputKindMask |= GameInputKindKeyboard;

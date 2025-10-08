@@ -357,6 +357,15 @@ public:
 	bool bProcessMouse = true;
 
 	/**
+	 * If true, then we will process the GameInputKindSensors type such as Gyrometer, Orientation, and Accelerometer.
+	 *
+	 * Experimental.
+	 */
+	UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options")
+	bool bProcessSensors = true;
+
+	/**
 	 * If true, then we will process the GameInputKindRacingWheel type.
 	 * 
 	 * Racing Wheels often times need to be used in conjunction with the "Controller" or "Gamepad" processors as well

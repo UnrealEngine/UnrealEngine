@@ -98,6 +98,9 @@ namespace UE::GameInput
 		INPUT_KIND_STRING(GameInputKindController, TEXT("Controller"));
 		INPUT_KIND_STRING(GameInputKindKeyboard, TEXT("Keyboard"));
 		INPUT_KIND_STRING(GameInputKindMouse, TEXT("Mouse"));
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+		INPUT_KIND_STRING(GameInputKindSensors, TEXT("Sensors"));
+#endif
 #if UE_GAMEINPUT_SUPPORTS_TOUCH
 		INPUT_KIND_STRING(GameInputKindTouch, TEXT("Touch"));
 		INPUT_KIND_STRING(GameInputKindMotion, TEXT("Motion"));
@@ -135,6 +138,45 @@ namespace UE::GameInput
 	{
 		return BytesToHex(DeviceId.value, APP_LOCAL_DEVICE_ID_SIZE);
 	}
+
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+	FString LexToString(GameInputSensorsKind InputKind)
+	{
+		if (InputKind == GameInputSensorsNone)
+		{
+			return TEXT("None");
+		}
+
+		FString Result = TEXT("");
+#define INPUT_KIND_STRING(StatusFlag, DisplayName) if( InputKind & StatusFlag ) Result += (FString(DisplayName) + TEXT("|"));
+		INPUT_KIND_STRING(GameInputSensorsAccelerometer, TEXT("Accelerometer"));
+		INPUT_KIND_STRING(GameInputSensorsGyrometer, TEXT("Gyrometer"));
+		INPUT_KIND_STRING(GameInputSensorsCompass, TEXT("Compass"));
+		INPUT_KIND_STRING(GameInputSensorsOrientation, TEXT("Orientation"));
+#undef INPUT_KIND_STRING
+
+		Result.RemoveFromEnd(TEXT("|"));
+		return Result;
+	}
+
+	FString LexToString(GameInputSensorAccuracy InputKind)
+	{
+		if (InputKind == GameInputSensorAccuracyUnknown)
+		{
+			return TEXT("Unknown");
+		}
+
+		FString Result = TEXT("");
+#define INPUT_KIND_STRING(StatusFlag, DisplayName) if( InputKind & StatusFlag ) Result += (FString(DisplayName) + TEXT("|"));
+		INPUT_KIND_STRING(GameInputSensorAccuracyUnreliable, TEXT("Unreliable"));
+		INPUT_KIND_STRING(GameInputSensorAccuracyApproximate, TEXT("Approximate"));
+		INPUT_KIND_STRING(GameInputSensorAccuracyHigh, TEXT("High"));
+#undef INPUT_KIND_STRING
+
+		Result.RemoveFromEnd(TEXT("|"));
+		return Result;
+	}
+#endif	// #if UE_GAMEINPUT_SUPPORTS_SENSORS
 	
 	EInputDeviceConnectionState DeviceStateToConnectionState(GameInputDeviceStatus InCurrentStatus, GameInputDeviceStatus InPreviousStatus)
 	{

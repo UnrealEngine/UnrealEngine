@@ -177,6 +177,14 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 	{
 		Processors.Emplace(MakeShared<FGameInputFlightStickProcessor>());
 	}
+
+	// If this gamepad device has any "Sensor" support, then add that as well.
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+	if (DeviceKind & AllowedGameInputKinds & GameInputKindSensors)
+	{
+		Processors.Emplace(MakeShared<FGameInputGamepadSensorDeviceProcessor>());
+	}
+#endif
 }
 
 const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInput, const GameInputKind CurrentSupportedKind, const GameInputKind ProcessedKindsForPlatformUserThisFrame)

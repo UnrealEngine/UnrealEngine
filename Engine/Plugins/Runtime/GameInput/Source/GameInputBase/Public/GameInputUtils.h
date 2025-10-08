@@ -19,6 +19,12 @@ namespace UE::GameInput
 
 	GAMEINPUTBASE_API FString LexToString(GameInputSwitchPosition SwitchPos);
 
+#if UE_GAMEINPUT_SUPPORTS_SENSORS
+	GAMEINPUTBASE_API FString LexToString(GameInputSensorsKind SensorKind);
+
+	GAMEINPUTBASE_API FString LexToString(GameInputSensorAccuracy SensorKind);
+#endif	// #if UE_GAMEINPUT_SUPPORTS_SENSORS
+
 	GAMEINPUTBASE_API FString LexToString(const APP_LOCAL_DEVICE_ID& DeviceId);
 
 	GAMEINPUTBASE_API const TCHAR* GetMouseButtonName(EMouseButtons::Type MouseButton);
@@ -67,6 +73,7 @@ namespace UE::GameInput
 	static constexpr float GamepadLeftStickDeadzone = (7849.0f / 32768.0f);
 	static constexpr float GamepadRightStickDeadzone = (8689.0f / 32768.0f);
 	static constexpr float GamepadTriggerDeadzone = (30.0f / 255.0f);
+	static constexpr float SensorMagneticNorthDeadzone = (30.0f / 255.0f);
 
 	static constexpr float InitialRepeatDelay = (0.2f);
 	static constexpr float SubsequentRepeatDelay = (0.1f);
