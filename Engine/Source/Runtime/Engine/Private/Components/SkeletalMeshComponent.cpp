@@ -3210,7 +3210,7 @@ void USkeletalMeshComponent::ApplyAnimationCurvesToComponent(const TMap<FName, f
 	}
 
 	/** Push through curves to follower components */
-	if (bPropagateCurvesToFollowers && bContainsMorphCurves && bContainsMaterialCurves && FollowerPoseComponents.Num() > 0)
+	if (bPropagateCurvesToFollowers && (bContainsMorphCurves || bContainsMaterialCurves) && FollowerPoseComponents.Num() > 0)
 	{
 		for (TWeakObjectPtr<USkinnedMeshComponent> MeshComponent : FollowerPoseComponents)
 		{
