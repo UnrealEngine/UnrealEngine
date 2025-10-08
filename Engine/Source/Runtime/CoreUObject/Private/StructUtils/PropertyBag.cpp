@@ -1922,19 +1922,33 @@ void FInstancedPropertyBag::InitializeFromBagStruct(const UPropertyBag* NewBagSt
 	Value.InitializeAs(NewBagStruct);
 }
 
-void FInstancedPropertyBag::CopyMatchingValuesByID(const FInstancedPropertyBag& Other)
+void FInstancedPropertyBag::CopyMatchingValuesByID(const FInstancedPropertyBag& Other, TOptional<TConstArrayView<FGuid>> OptionalPropertyIdsSubset)
 {
-	UE::StructUtils::Private::CopyMatchingValuesByID(Other.Value, Value);
+	if (OptionalPropertyIdsSubset.IsSet())
+	{
+		UE::StructUtils::Private::CopyMatchingValuesByIDWithOverrides(Other.Value, Value, OptionalPropertyIdsSubset.GetValue());
+	}
+	else
+	{
+		UE::StructUtils::Private::CopyMatchingValuesByID(Other.Value, Value);
+	}
 }
 
-void FInstancedPropertyBag::CopyMatchingValuesByName(const FInstancedPropertyBag& Other)
+void FInstancedPropertyBag::CopyMatchingValuesByName(const FInstancedPropertyBag& Other, TOptional<TConstArrayView<FName>> OptionalPropertyNamesSubset)
 {
 	UE::StructUtils::Private::CopyMatchingValues(
 		Other.Value,
 		Value,
-		[](TNotNull<const UPropertyBag*> TargetBagStruct, const FPropertyBagPropertyDesc& SourceDesc)
+		[&OptionalPropertyNamesSubset](TNotNull<const UPropertyBag*> TargetBagStruct, const FPropertyBagPropertyDesc& SourceDesc) -> const FPropertyBagPropertyDesc*
 		{
-			return TargetBagStruct->FindPropertyDescByName(SourceDesc.Name);
+			if (OptionalPropertyNamesSubset.IsSet() && !OptionalPropertyNamesSubset->Contains(SourceDesc.Name))
+			{
+				return nullptr;
+			}
+			else
+			{
+				return TargetBagStruct->FindPropertyDescByName(SourceDesc.Name);
+			}
 		});
 }
 
@@ -2254,6 +2268,11 @@ void* FInstancedPropertyBag::GetMutableValueAddress(const FPropertyBagPropertyDe
 		return nullptr;
 	}
 	return Value.GetMutableMemory() + Desc->CachedProperty->GetOffset_ForInternal();
+}
+
+FInstancedStruct FInstancedPropertyBag::Detach()
+{
+	return FInstancedStruct(MoveTemp(Value));
 }
 
 TValueOrError<bool, EPropertyBagResult> FInstancedPropertyBag::GetValueBool(const FName Name) const

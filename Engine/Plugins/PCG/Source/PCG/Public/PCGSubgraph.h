@@ -24,6 +24,10 @@ class UPCGBaseSubgraphSettings : public UPCGSettings
 public:
 	UE_API UPCGGraph* GetSubgraph() const;
 	virtual UPCGGraphInterface* GetSubgraphInterface() const { return nullptr; }
+	
+	// When we have nodes that supports subgraph overrides, we need to check if some parameters are overriden there.
+	// By default, it should be the same as SubgraphInterface
+	virtual UPCGGraphInterface* GetOriginalSubgraphInterface() const { return GetSubgraphInterface(); }
 
 	/** Returns true if the subgraphs nodes were not inlined into the parent graphs tasks during compilation. */
 	virtual bool IsDynamicGraph() const { return false; }
@@ -125,6 +129,7 @@ protected:
 public:
 	UE_API virtual UPCGGraphInterface* GetSubgraphInterface() const override;
 	UE_API virtual bool IsDynamicGraph() const override;
+	virtual UPCGGraphInterface* GetOriginalSubgraphInterface() const { return SubgraphInstance; }
 
 	/** Used to filter the subgraph list based on the graph configuration. */
 	UFUNCTION()
