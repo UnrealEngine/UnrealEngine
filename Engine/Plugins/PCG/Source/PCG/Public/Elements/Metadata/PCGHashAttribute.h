@@ -15,6 +15,8 @@ class UPCGHashAttributeSettings : public UPCGMetadataSettingsBase
 
 public:
 	//~Begin UPCGMetadataSettingsBase
+	PCG_API virtual FPCGAttributePropertyInputSelector GetInputSource(uint32 Index) const override;
+
 	virtual FName GetInputPinLabel(uint32 Index) const override { return PCGPinConstants::DefaultInputLabel; }
 	virtual bool IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const override { return true; }
 	virtual uint32 GetOperandNum() const override { return 1; }
@@ -34,7 +36,7 @@ public:
 	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override { return EPCGMetadataTypes::String; }
 	//~End IPCGSettingsDefaultValueProvider interface
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, DisplayName="Input Source"))
 	FPCGAttributePropertyInputSelector InputSource1;
 };
 

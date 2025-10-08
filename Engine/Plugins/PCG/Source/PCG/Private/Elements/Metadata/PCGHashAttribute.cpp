@@ -8,6 +8,12 @@
 
 #define LOCTEXT_NAMESPACE "PCGHashAttributeElement"
 
+FPCGAttributePropertyInputSelector UPCGHashAttributeSettings::GetInputSource(uint32 Index) const
+{
+	ensure(Index == 0);
+	return InputSource1;
+}
+
 FPCGElementPtr UPCGHashAttributeSettings::CreateElement() const
 {
 	return MakeShared<FPCGHashAttributeElement>();
