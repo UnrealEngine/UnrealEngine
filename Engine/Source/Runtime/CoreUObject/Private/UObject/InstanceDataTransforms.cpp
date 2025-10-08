@@ -102,6 +102,12 @@ namespace UE::Private
 
 		const TArray<TSharedPtr<FInstanceDataTransform>>* FindTransforms(const TNotNull<UStruct*> Struct)
 		{
+			if(Struct->GetOuter() != Struct->GetPackage())
+			{
+				// can't support transforms for nested structs like 
+				// anim blueprint's nested 'sparse class data':
+				return nullptr;
+			}
 			return FindTransforms(Struct->GetStructPathName());
 		}
 	private:
