@@ -1,11 +1,13 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SubobjectDataAdapterBase.h"
 
 #include "DataStorage/Features.h"
+#include "DataStorage/ScopedRowHandle.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "SubobjectDataHandle.h"
+#include "SubobjectDataTedsFactory.h"
 
 #define LOCTEXT_NAMESPACE "FSubobjectDataBehaviorBase"
 
@@ -18,54 +20,46 @@ FSubobjectDataSubsystemContextData_SingleUObjectContextObject::FSubobjectDataSub
 {
 }
 
-void UE::SubobjectData::QueryContextDataForObjects(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<const UObject*>& OutObjects, const bool bEvenIfPendingKill)
-{
-	if (const FSubobjectDataSubsystemContextData_SingleUObjectContextObject* SingleObjectData = ContextData.GetPtr<FSubobjectDataSubsystemContextData_SingleUObjectContextObject>())
-	{
-		if (const UObject* PinnedObject = SingleObjectData->Object.Get(bEvenIfPendingKill))
-		{
-			OutObjects.Add(PinnedObject);
-		}
-	}
-	else if (const FSubobjectDataSubsystemContextData_TedsRow* TedsRowData = ContextData.GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
-	{
-		using namespace UE::Editor::DataStorage;
-
-		if (ICoreProvider* EditorDataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-		{
-			if (FTypedElementUObjectColumn* ObjectColumn = EditorDataStorage->GetColumn<FTypedElementUObjectColumn>(TedsRowData->RowHandle))
-			{
-				if (const UObject* ObjectValue = ObjectColumn->Object.Get(bEvenIfPendingKill))
-				{
-					OutObjects.Add(ObjectValue);
-				}
-			}
-		}
-	}
-}
-
 FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_TedsRow()
 {
 }
 
 FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_TedsRow(UE::Editor::DataStorage::RowHandle InRowHandle)
 {
-	RowHandle = InRowHandle;
+	using namespace UE::Editor::DataStorage;
+	if (InRowHandle == InvalidRowHandle)
+	{
+		return;
+	}
+	ICoreProvider* EditorDataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!ensure(EditorDataStorage))
+	{
+		return;
+	}
+	Row = MakeShared<FScopedRow>(EditorDataStorage, InRowHandle);
 }
 
-FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_TedsRow(const FTedsRowHandle& InRowHandle)
-	: RowHandle(InRowHandle)
+UE::Editor::DataStorage::TableHandle FSubobjectDataSubsystemContextData_TedsRow::GetSubobjectItemTable(
+	const UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	const USubobjectDataTedsFactory* Factory = DataStorage.FindFactory<USubobjectDataTedsFactory>();
+	return Factory->GetSubobjectDataTableHandle();
+}
+
+UE::Editor::DataStorage::FHierarchyHandle FSubobjectDataSubsystemContextData_TedsRow::GetReferencedDataHierarchy(
+	const UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	return DataStorage.FindHierarchyByName(USubobjectDataTedsFactory::GetReferencedDataHierarchy());
 }
 
 FSubobjectDataSubsystemAdapterBase::~FSubobjectDataSubsystemAdapterBase() = default;
 
-bool FSubobjectDataSubsystemAdapterBase::CanIntercept_GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData) const
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context) const
 {
 	return false;
 }
 
-void FSubobjectDataSubsystemAdapterBase::GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const
+void FSubobjectDataSubsystemAdapterBase::GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const
 {
 }
 
