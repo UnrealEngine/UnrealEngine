@@ -612,7 +612,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 							.SetFlags(IntermediateTextureDesc.Flags);
 
 						OutputTarget = RHICmdList.CreateTexture(Desc);
-						OutputTarget->SetName(TEXT("MediaTextureResourceOutput"));
+						OutputTarget->SetName(TEXT("MediaTextureColorConversionOutput"));
 						OutputTarget->SetOwnerName(GetOwnerName());
 
 						bRecreateOutputTarget = false;
