@@ -79,7 +79,7 @@ UPCGComputeGraph* FPCGGraphCompilerCache::GetCompiledComputeGraph(const UPCGGrap
 {
 #if WITH_EDITOR
 	{
-		FReadScopeLock Lock(GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(GraphToTaskMapLock);
 
 		if (TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>* GridSizeToComputeGraphs = TopGraphToComputeGraphMap.Find(InGraph))
 		{
@@ -122,7 +122,7 @@ void FPCGGraphCompilerCache::RemoveFromCache(UPCGGraph* InGraph)
 void FPCGGraphCompilerCache::RemoveFromCacheRecursive(UPCGGraph* InGraph)
 {
 	{
-		FWriteScopeLock Lock(GraphToTaskMapLock);
+		PCG::TUniqueScopeLock WriteLock(GraphToTaskMapLock);
 		GraphToTaskMap.Remove(InGraph);
 		GraphToStackContextMap.Remove(InGraph);
 		TopGraphToTaskMap.Remove(InGraph);
@@ -404,7 +404,7 @@ void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 	bool bAlreadyCached = false;
 
 	{
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		bAlreadyCached = Cache.GraphToTaskMap.Contains(InGraph);
 	}
 
@@ -434,7 +434,7 @@ void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 	// Store back the results in the cache if it's valid
 	if (!CompiledTasks.IsEmpty())
 	{
-		FWriteScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TUniqueScopeLock WriteLock(Cache.GraphToTaskMapLock);
 		if (!Cache.GraphToTaskMap.Contains(InGraph))
 		{
 			Cache.GraphToTaskMap.Add(InGraph, MoveTemp(CompiledTasks));
@@ -446,7 +446,7 @@ void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 TArray<FPCGGraphTask> FPCGGraphCompiler::GetPrecompiledTasks(const UPCGGraph* InGraph, uint32 GenerationGridSize, FPCGStackContext& OutStackContext, bool bIsTopGraph) const
 {
 	// Get compiled tasks in a threadsafe way
-	FReadScopeLock ReadLock(Cache.GraphToTaskMapLock);
+	PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 
 	const TArray<FPCGGraphTask>* ExistingTasks = nullptr;
 	if (bIsTopGraph)
@@ -980,7 +980,7 @@ void FPCGGraphCompiler::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCPGGraphCompiler::AddReferencedObjects);
 
-	FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+	PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 
 	for (TPair<UPCGGraph*, TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>>& GraphToGridSizes : Cache.TopGraphToComputeGraphMap)
 	{
@@ -1264,7 +1264,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, ui
 		CompileTopGraph(InGraph, GenerationGridSize);
 
 		// Get compiled tasks in a threadsafe way
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		const TMap<uint32, TArray<FPCGGraphTask>>* GridSizeToCompiledGraph = Cache.TopGraphToTaskMap.Find(InGraph);
 		const TArray<FPCGGraphTask>* Tasks = GridSizeToCompiledGraph ? GridSizeToCompiledGraph->Find(GenerationGridSize) : nullptr;
 
@@ -1286,7 +1286,7 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::GetCompiledTasks(UPCGGraph* InGraph, ui
 		Compile(InGraph);
 
 		// Get compiled tasks in a threadsafe way
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		if (TArray<FPCGGraphTask>* Tasks = Cache.GraphToTaskMap.Find(InGraph))
 		{
 			CompiledTasks = *Tasks;
@@ -1326,7 +1326,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 	bool bAlreadyCached = false;
 
 	{
-		FReadScopeLock Lock(Cache.GraphToTaskMapLock);
+		PCG::TSharedScopeLock ReadLock(Cache.GraphToTaskMapLock);
 		const TMap<uint32, TArray<FPCGGraphTask>>* GridSizeToCompiledGraph = Cache.TopGraphToTaskMap.Find(InGraph);
 		bAlreadyCached = GridSizeToCompiledGraph && GridSizeToCompiledGraph->Contains(GenerationGridSize);
 	}
@@ -1510,7 +1510,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 	}
 
 	// Store back the results in the cache
-	Cache.GraphToTaskMapLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(Cache.GraphToTaskMapLock);
 	TMap<uint32, TArray<FPCGGraphTask>>& TasksPerGenerationGrid = Cache.TopGraphToTaskMap.FindOrAdd(InGraph);
 	if (!TasksPerGenerationGrid.Contains(GenerationGridSize))
 	{
@@ -1522,13 +1522,12 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 	{
 		StackContextPerGenerationGrid.Add(GenerationGridSize, MoveTemp(StackContext));
 	}
-	Cache.GraphToTaskMapLock.WriteUnlock();
 }
 
 FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialElement()
 {
 	{
-		FReadScopeLock Lock(SharedTrivialElementLock);
+		PCG::TSharedScopeLock ReadLock(SharedTrivialElementLock);
 
 		if (SharedTrivialElement)
 		{
@@ -1536,7 +1535,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialElement()
 		}
 	}
 
-	FWriteScopeLock Lock(SharedTrivialElementLock);
+	PCG::TUniqueScopeLock WriteLock(SharedTrivialElementLock);
 
 	if (!SharedTrivialElement)
 	{
@@ -1549,7 +1548,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialElement()
 FPCGElementPtr FPCGGraphCompiler::GetSharedGatherElement()
 {
 	{
-		FReadScopeLock Lock(SharedGatherElementLock);
+		PCG::TSharedScopeLock ReadLock(SharedGatherElementLock);
 
 		if (SharedGatherElement)
 		{
@@ -1557,7 +1556,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedGatherElement()
 		}
 	}
 
-	FWriteScopeLock Lock(SharedGatherElementLock);
+	PCG::TUniqueScopeLock WriteLock(SharedGatherElementLock);
 
 	if (!SharedGatherElement)
 	{
@@ -1570,16 +1569,16 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedGatherElement()
 FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialPostGraphElement()
 {
 	{
-		FReadScopeLock Lock(SharedTrivialPostGraphElementLock);
-
+		PCG::TSharedScopeLock ReadLock(SharedTrivialPostGraphElementLock);
+		
 		if (SharedTrivialPostGraphElement)
 		{
 			return SharedTrivialPostGraphElement;
 		}
 	}
 
-	FWriteScopeLock Lock(SharedTrivialPostGraphElementLock);
-
+	PCG::TUniqueScopeLock WriteLock(SharedTrivialPostGraphElementLock);
+	
 	if (!SharedTrivialPostGraphElement)
 	{
 		SharedTrivialPostGraphElement = MakeShared<FPCGTrivialElement>();
@@ -1590,7 +1589,7 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialPostGraphElement()
 
 void FPCGGraphCompiler::ClearCache()
 {
-	FWriteScopeLock Lock(Cache.GraphToTaskMapLock);
+	PCG::TUniqueScopeLock WriteLock(Cache.GraphToTaskMapLock);
 	Cache.GraphToTaskMap.Reset();
 	Cache.GraphToStackContextMap.Reset();
 	Cache.TopGraphToTaskMap.Reset();

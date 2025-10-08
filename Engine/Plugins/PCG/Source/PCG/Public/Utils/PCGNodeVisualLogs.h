@@ -82,7 +82,7 @@ public:
 	static UE_API FText GetSummaryTextWithSources(const FPCGPerNodeVisualLogs& InLogs, const TArray<const IPCGGraphExecutionSource*>* InSources, ELogVerbosity::Type* OutMinimumVerbosity = nullptr);
 private:
 	TMap<FPCGStack, FPCGPerNodeVisualLogs> StackToLogs;
-	mutable FRWLock LogsLock;
+	mutable PCG::FSharedLock LogsLock;
 };
 
 #endif // WITH_EDITOR

@@ -70,7 +70,7 @@ public:
 		// Flatten values, from root to current attribute
 		if (Parent)
 		{
-			FWriteScopeLock ScopeLock(ValueLock);
+			PCG::TUniqueScopeLock WriteLock(ValueLock);
 
 			TArray<const TArray<T>*> OriginalValues;
 			int32 ValueCount = 0;
@@ -149,9 +149,10 @@ public:
 		}
 
 		// Move the new values in place of the old values.
-		ValueLock.WriteLock();
-		Values = std::move(NewValues);
-		ValueLock.WriteUnlock();
+		{
+			PCG::TUniqueScopeLock WriteLock(ValueLock);
+			Values = std::move(NewValues);
+		}
 
 		// And finally, create a new entry to value mapping.
 		// Logic is that each entry to keep will have their "index" as new entry key
@@ -169,9 +170,10 @@ public:
 		}
 
 		// And move the map.
-		EntryMapLock.WriteLock();
-		EntryToValueKeyMap = std::move(NewMap);
-		EntryMapLock.WriteUnlock();
+		{
+			PCG::TUniqueScopeLock WriteLock(EntryMapLock);
+			EntryToValueKeyMap = std::move(NewMap);
+		}
 
 		// At the end, reset value offset, and lose parent.
 		ValueKeyOffset = 0;
@@ -183,13 +185,15 @@ public:
 		ValueKeyOffset = 0;
 		Parent = nullptr;
 
-		EntryMapLock.WriteLock();
-		EntryToValueKeyMap.Empty();
-		EntryMapLock.WriteUnlock();
+		{
+			PCG::TUniqueScopeLock WriteLock(EntryMapLock);
+			EntryToValueKeyMap.Empty();
+		}
 
-		ValueLock.WriteLock();
-		Values.Empty();
-		ValueLock.WriteUnlock();
+		{
+			PCG::TUniqueScopeLock WriteLock(ValueLock);
+			Values.Empty();
+		}
 	}
 
 	const FPCGMetadataAttribute* GetParent() const { return static_cast<const FPCGMetadataAttribute*>(Parent); }
@@ -277,9 +281,8 @@ protected:
 			{
 				const FPCGMetadataAttribute<T>* Current = Parents[i];
 				
-				Current->EntryMapLock.ReadLock();
+				PCG::TSharedScopeLock ReadLock(EntryMapLock);
 				AttributeCopy->EntryToValueKeyMap.Append(Current->EntryToValueKeyMap);
-				Current->EntryMapLock.ReadUnlock();
 			}
 		}
 
@@ -291,7 +294,7 @@ protected:
 			{
 				const FPCGMetadataAttribute<T>* Current = Parents[i];
 				
-				Current->ValueLock.ReadLock();
+				PCG::TSharedScopeLock ReadLock(Current->ValueLock);
 
 				if constexpr (std::is_same_v<T, U>)
 				{
@@ -314,7 +317,6 @@ protected:
 				{
 					AttributeCopy->ValueKeyOffset = Current->ValueKeyOffset;
 				}
-				Current->ValueLock.ReadUnlock();
 			}
 		}
 
@@ -493,7 +495,7 @@ public:
 
 	PCGMetadataValueKey GetValueKeyOffsetForChild() const
 	{
-		FReadScopeLock ScopeLock(ValueLock);
+		PCG::TSharedScopeLock ReadLock(ValueLock);
 		return Values.Num() + ValueKeyOffset;
 	}
 
@@ -504,7 +506,7 @@ public:
 
 		if (FoundValueKey == PCGNotFoundValueKey)
 		{
-			FWriteScopeLock ScopeLock(ValueLock);
+			PCG::TUniqueScopeLock WriteLock(ValueLock);
 			return Values.Add(InValue) + ValueKeyOffset;
 		}
 		else
@@ -539,7 +541,7 @@ public:
 
 		if (bAtLeastOneValueNotFound)
 		{
-			FWriteScopeLock ScopeLock(ValueLock);
+			PCG::TUniqueScopeLock WriteLock(ValueLock);
 			for (int ValueIndex = 0; ValueIndex < UniqueValues.Num(); ++ValueIndex)
 			{
 				if (FoundKeys[ValueIndex] == PCGNotFoundValueKey)
@@ -568,10 +570,11 @@ public:
 
 		int FirstValueIndex = 0;
 
-		ValueLock.WriteLock();
-		FirstValueIndex = Values.Num() + ValueKeyOffset;
-		Values.Append(InValues);
-		ValueLock.WriteUnlock();
+		{
+			PCG::TUniqueScopeLock WriteLock(ValueLock);
+			FirstValueIndex = Values.Num() + ValueKeyOffset;
+			Values.Append(InValues);
+		}
 
 		ValueKeys.SetNum(InValues.Num());
 		for (int ValueIndex = 0; ValueIndex < InValues.Num(); ++ValueIndex)
@@ -619,7 +622,7 @@ public:
 		else if (ValueKey >= ValueKeyOffset)
 		{
 			int32 Index = ValueKey - ValueKeyOffset;
-			FReadScopeLock ScopeLock(ValueLock);
+			PCG::TSharedScopeLock ReadLock(ValueLock);
 			return Index < Values.Num() ? Values[Index] : DefaultValue;
 		}
 		else if (GetParent())
@@ -646,39 +649,39 @@ protected:
 
 		const FPCGMetadataAttribute* ThisParent = GetParent();
 
-		ValueLock.ReadLock();
-
-		for (; It; ++It)
 		{
-			const int32 Index = It.GetIndex();
-			const PCGMetadataValueKey ValueKey = ValueKeys[Index];
+			PCG::TSharedScopeLock ReadLock(ValueLock);
 
-			auto RetrieveValue = [Index, &OutValues, &UnretrievedValues](T Value)
+			for (; It; ++It)
 			{
-				OutValues[Index] = std::move(Value);
-				UnretrievedValues[Index] = false;
-			};
+				const int32 Index = It.GetIndex();
+				const PCGMetadataValueKey ValueKey = ValueKeys[Index];
 
-			if (ValueKey == PCGDefaultValueKey)
-			{
-				RetrieveValue(DefaultValue);
-			}
-			else if (ValueKey >= ValueKeyOffset)
-			{
-				int32 ValueIndex = ValueKey - ValueKeyOffset;
-				RetrieveValue(ValueIndex < Values.Num() ? Values[ValueIndex] : DefaultValue);
-			}
-			else if (!ThisParent)
-			{
-				RetrieveValue(DefaultValue);
-			}
-			else
-			{
-				bFoundAllKeys = false;
+				auto RetrieveValue = [Index, &OutValues, &UnretrievedValues](T Value)
+					{
+						OutValues[Index] = std::move(Value);
+						UnretrievedValues[Index] = false;
+					};
+
+				if (ValueKey == PCGDefaultValueKey)
+				{
+					RetrieveValue(DefaultValue);
+				}
+				else if (ValueKey >= ValueKeyOffset)
+				{
+					int32 ValueIndex = ValueKey - ValueKeyOffset;
+					RetrieveValue(ValueIndex < Values.Num() ? Values[ValueIndex] : DefaultValue);
+				}
+				else if (!ThisParent)
+				{
+					RetrieveValue(DefaultValue);
+				}
+				else
+				{
+					bFoundAllKeys = false;
+				}
 			}
 		}
-
-		ValueLock.ReadUnlock();
 
 		ensure(ThisParent || bFoundAllKeys);
 
@@ -755,9 +758,11 @@ public:
 		}
 		else
 		{
-			ValueLock.ReadLock();
-			const int32 ValueIndex = Values.FindLast(InValue);
-			ValueLock.ReadUnlock();
+			int32 ValueIndex = INDEX_NONE;
+			{
+				PCG::TSharedScopeLock ReadLock(ValueLock);
+				ValueIndex = Values.FindLast(InValue);
+			}
 
 			if (ValueIndex != INDEX_NONE)
 			{
@@ -805,7 +810,7 @@ public:
 
 		if (ValueKeysSet != InValues.Num())
 		{
-			ValueLock.ReadLock();
+			PCG::TSharedScopeLock ReadLock(ValueLock);
 			for (int ValueIndex = 0; ValueIndex < InValues.Num(); ++ValueIndex)
 			{
 				if (ValueKeys[ValueIndex] != PCGNotFoundValueKey)
@@ -820,7 +825,6 @@ public:
 					++ValueKeysSet;
 				}
 			}
-			ValueLock.ReadUnlock();
 		}
 	}
 
@@ -859,7 +863,7 @@ public:
 		{
 			if (!bLockless)
 			{
-				ValueLock.WriteLock();
+				ValueLock.Lock();
 			}
 
 			StartIndex = Values.Num();
@@ -875,13 +879,13 @@ public:
 
 			if (!bLockless)
 			{
-				ValueLock.WriteUnlock();
+				ValueLock.Unlock();
 			}
 		}
 
 		if (!bLockless)
 		{
-			EntryMapLock.WriteLock();
+			EntryMapLock.Lock();
 		}
 
 		EntryToValueKeyMap.Reserve(EntryToValueKeyMap.Num() + EntryKeys.Num());
@@ -897,7 +901,7 @@ public:
 
 		if (!bLockless)
 		{
-			EntryMapLock.WriteUnlock();
+			EntryMapLock.Unlock();
 		}
 
 		return StartIndex;
@@ -1099,7 +1103,7 @@ protected:
 	}
 
 protected:
-	mutable FRWLock ValueLock;
+	mutable PCG::FSharedLock ValueLock;
 	TArray<T> Values;
 	T DefaultValue = T{};
 	PCGMetadataValueKey ValueKeyOffset = 0;

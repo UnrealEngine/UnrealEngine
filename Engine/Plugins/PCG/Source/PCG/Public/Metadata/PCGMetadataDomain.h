@@ -269,8 +269,8 @@ protected:
 	TArray<PCGMetadataEntryKey> ParentKeys;
 	int64 ItemKeyOffset = 0;
 
-	mutable FRWLock AttributeLock;
-	mutable FRWLock ItemLock;
+	mutable PCG::FSharedLock AttributeLock;
+	mutable PCG::FSharedLock ItemLock;
 
 	TAtomic<int64> DelayedEntriesIndex = 0;
 };
@@ -301,7 +301,7 @@ FPCGMetadataAttribute<T>* FPCGMetadataDomain::CreateAttribute(FName AttributeNam
 	FPCGMetadataAttribute<T>* NewAttribute = new FPCGMetadataAttribute<T>(this, AttributeName, ParentAttribute, DefaultValue, bAllowsInterpolation);
 
 	{
-		FWriteScopeLock WriteLock(AttributeLock);
+		PCG::TUniqueScopeLock WriteLock(AttributeLock);
 
 		if (FPCGMetadataAttributeBase** ExistingAttribute = Attributes.Find(AttributeName))
 		{
@@ -351,14 +351,14 @@ template<typename T>
 FPCGMetadataAttribute<T>* FPCGMetadataDomain::FindOrCreateAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent, bool bOverwriteIfTypeMismatch)
 {
 	{
-		FReadScopeLock ScopeLock(AttributeLock);
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
 		if (FPCGMetadataAttribute<T>* Attribute = GetMutableTypedAttribute_Unsafe<T>(AttributeName))
 		{
 			return Attribute;
 		}
 	}
 
-	FWriteScopeLock ScopeLock(AttributeLock);
+	PCG::TUniqueScopeLock WriteLock(AttributeLock);
 	if (FPCGMetadataAttribute<T>* Attribute = GetMutableTypedAttribute_Unsafe<T>(AttributeName))
 	{
 		return Attribute;

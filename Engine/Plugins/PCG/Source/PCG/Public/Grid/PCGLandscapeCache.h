@@ -243,6 +243,6 @@ private:
 #endif
 
 #if WITH_EDITOR
-	FRWLock CacheLock;
+	PCG::FSharedLock CacheLock;
 #endif
 };

@@ -581,7 +581,7 @@ protected:
 	/** All execution grid sizes for nodes (node grid size and all parent grid sizes that it depends on). */
 	mutable TMap<const UPCGNode*, PCGHiGenGrid::FSizeArray> NodeToAllGridSizes;
 
-	mutable FRWLock NodeToGridSizeLock;
+	mutable PCG::FSharedLock NodeToGridSizeLock;
 
 	struct FGridInfo
 	{

@@ -51,19 +51,19 @@ void FPCGGraphExecutionInspection::NotifyNodeExecuted(const UPCGNode* InNode, co
 		Timer = *InTimer;
 	}
 
-	FWriteScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
 	NodeToStacksInWhichNodeExecuted.FindOrAdd(InNode).Add(FPCGGraphExecutionInspection::FNodeExecutedNotificationData(*InStack, MoveTemp(Timer)));
 }
 
 TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> FPCGGraphExecutionInspection::GetExecutedNodeStacks() const
 {
-	FReadScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
 	return NodeToStacksInWhichNodeExecuted;
 }
 
 uint64 FPCGGraphExecutionInspection::GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStackToInactivePinMaskLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStackToInactivePinMaskLock);
 
 	if (const TMap<const FPCGStack, uint64>* StackToMask = NodeToStackToInactivePinMask.Find(InNode))
 	{
@@ -83,14 +83,14 @@ void FPCGGraphExecutionInspection::NotifyNodeDynamicInactivePins(const UPCGNode*
 		return;
 	}
 
-	FWriteScopeLock Lock(NodeToStackToInactivePinMaskLock);
+	PCG::TUniqueScopeLock WriteLock(NodeToStackToInactivePinMaskLock);
 	TMap<const FPCGStack, uint64>& StackToInactivePinMask = NodeToStackToInactivePinMask.FindOrAdd(InNode);
 	StackToInactivePinMask.FindOrAdd(*InStack) = InactivePinBitmask;
 }
 
 bool FPCGGraphExecutionInspection::WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
 	const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* FoundNotifications = NodeToStacksInWhichNodeExecuted.Find(InNode);
 
 	// Since the operator== & hash functions don't rely on the timer, we can just build a stub from the stack.
@@ -110,13 +110,13 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 
 	if (!InOutputData.TaggedData.IsEmpty())
 	{
-		FWriteScopeLock Lock(NodeToStacksThatProducedDataLock);
+		PCG::TUniqueScopeLock WriteLock(NodeToStacksThatProducedDataLock);
 
 		NodeToStacksThatProducedData.FindOrAdd(InNode).Add(*InStack);
 	}
 	else
 	{
-		FWriteScopeLock Lock(NodeToStacksThatProducedDataLock);
+		PCG::TUniqueScopeLock WriteLock(NodeToStacksThatProducedDataLock);
 
 		if (TSet<FPCGStack>* Stacks = NodeToStacksThatProducedData.Find(InNode))
 		{
@@ -169,7 +169,7 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 			StorePinInspectionDataFromNode(&Stack, InPins, InData, InOutInspectionCache);
 		};
 
-		FWriteScopeLock Lock(InspectionCacheLock);
+		PCG::TUniqueScopeLock WriteLock(InspectionCacheLock);
 
 		// Special case: if we have a static (embedded) subgraph, then the actual data inputs (not params) of the subgraph will be on the input node.
 		// Considering we don't allow inspection on input pins of the input node, then we can move that data up the chain.
@@ -195,14 +195,14 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 
 const FPCGDataCollection* FPCGGraphExecutionInspection::GetInspectionData(const FPCGStack& InStack) const
 {
-	FReadScopeLock Lock(InspectionCacheLock);
+	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
 	return InspectionCache.Find(InStack);
 }
 
 void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecutionData)
 {
 	{
-		FWriteScopeLock Lock(InspectionCacheLock);
+		PCG::TUniqueScopeLock WriteLock(InspectionCacheLock);
 
 		for (TPair<FPCGStack, FPCGDataCollection>& Entry : InspectionCache)
 		{
@@ -215,22 +215,22 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 	if (bClearPerNodeExecutionData)
 	{
 		{
-			FWriteScopeLock Lock(NodeToStacksThatProducedDataLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToStacksThatProducedDataLock);
 			NodeToStacksThatProducedData.Reset();
 		}
 
 		{
-			FWriteScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
 			NodeToStacksInWhichNodeExecuted.Reset();
 		}
 
 		{
-			FWriteScopeLock Lock(NodeToStackToInactivePinMaskLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToStackToInactivePinMaskLock);
 			NodeToStackToInactivePinMask.Reset();
 		}
 
 		{
-			FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToStacksTriggeringGPUTransfersLock);
 			NodeToStacksTriggeringGPUUploads.Reset();
 			NodeToStacksTriggeringGPUReadbacks.Reset();
 		}
@@ -239,7 +239,7 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 
 bool FPCGGraphExecutionInspection::HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksThatProducedDataLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksThatProducedDataLock);
 
 	const TSet<FPCGStack>* StacksThatProducedData = NodeToStacksThatProducedData.Find(InNode);
 
@@ -253,7 +253,7 @@ void FPCGGraphExecutionInspection::NotifyGPUToCPUReadback(const UPCGNode* InNode
 		return;
 	}
 
-	FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksTriggeringGPUTransfersLock);
 	NodeToStacksTriggeringGPUReadbacks.FindOrAdd(InNode).Add(*InStack);
 }
 
@@ -264,20 +264,20 @@ void FPCGGraphExecutionInspection::NotifyCPUToGPUUpload(const UPCGNode* InNode, 
 		return;
 	}
 
-	FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksTriggeringGPUTransfersLock);
 	NodeToStacksTriggeringGPUUploads.FindOrAdd(InNode).Add(*InStack);
 }
 
 bool FPCGGraphExecutionInspection::DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksTriggeringGPUTransfersLock);
 	const TSet<FPCGStack>* FoundStacks = NodeToStacksTriggeringGPUReadbacks.Find(InNode);
 	return FoundStacks && FoundStacks->Contains(Stack);
 }
 
 bool FPCGGraphExecutionInspection::DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksTriggeringGPUTransfersLock);
 	const TSet<FPCGStack>* FoundStacks = NodeToStacksTriggeringGPUUploads.Find(InNode);
 	return FoundStacks && FoundStacks->Contains(Stack);
 }

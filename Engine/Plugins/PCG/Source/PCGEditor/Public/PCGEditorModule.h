@@ -96,7 +96,7 @@ protected:
 	/** A record of stacks that were executed. Used to populate debugging tool UIs. */
 	TSet<FPCGStackSharedPtr> ExecutedStacks;
 	TMap<FPCGSoftGraphExecutionSource, TSet<FPCGStackSharedPtr>> ExecutedStacksPerSource;
-	mutable FRWLock ExecutedStacksLock;
+	mutable PCG::FSharedLock ExecutedStacksLock;
 
 	EPCGEditorPermissionMode PermissionMode = EPCGEditorPermissionMode::All;
 	FPermissionModeChanged PermissionModeChangedEvent;

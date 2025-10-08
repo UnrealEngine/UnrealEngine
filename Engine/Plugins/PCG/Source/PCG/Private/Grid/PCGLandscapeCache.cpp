@@ -899,7 +899,7 @@ TSharedPtr<const FPCGLandscapeCacheEntry> UPCGLandscapeCache::GetOrCreateCacheEn
 		return CacheEntry;
 	}
 		
-	FWriteScopeLock ScopeLock(CacheLock);
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 	CacheMapKey ComponentKey(LandscapeGuid, InComponentKey, LandscapeComponent->GetOwner());
 	if (const TSharedPtr<FPCGLandscapeCacheEntry>* FoundEntry = CachedData.Find(ComponentKey))
 	{
@@ -940,7 +940,7 @@ TSharedPtr<const FPCGLandscapeCacheEntry> UPCGLandscapeCache::GetCacheEntryInter
 
 	{
 #if WITH_EDITOR
-		FReadScopeLock ScopeLock(CacheLock);
+		PCG::TSharedScopeLock ReadLock(CacheLock);
 #else
 		if (!bLoggedNoCacheError && CachedData.IsEmpty())
 		{
@@ -972,7 +972,7 @@ TSharedPtr<const FPCGLandscapeCacheEntry> UPCGLandscapeCache::GetCacheEntryInter
 TArray<FName> UPCGLandscapeCache::GetLayerNames(ALandscapeProxy* Landscape)
 {
 #if WITH_EDITOR
-	FReadScopeLock ScopeLock(CacheLock);
+	PCG::TSharedScopeLock ReadLock(CacheLock);
 #endif
 	return CachedLayerNames.Array();
 }
@@ -1079,7 +1079,7 @@ void UPCGLandscapeCache::OnLandscapeChanged(ALandscapeProxy* InLandscape, const 
 		return;
 	}
 
-	CacheLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 
 	// Just remove these from the cache, they'll be added back on demand
 	InChangeParams.ForEachComponent([this, InLandscape](const ULandscapeComponent* LandscapeComponent)
@@ -1096,8 +1096,6 @@ void UPCGLandscapeCache::OnLandscapeChanged(ALandscapeProxy* InLandscape, const 
 	});
 
 	CacheLayerNames(InLandscape);
-
-	CacheLock.WriteUnlock();
 }
 
 void UPCGLandscapeCache::OnLandscapeMoved(AActor* InActor)
@@ -1108,14 +1106,12 @@ void UPCGLandscapeCache::OnLandscapeMoved(AActor* InActor)
 		return;
 	}
 
-	CacheLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 
 	// Just remove these from the cache, they'll be added back on demand
 	RemoveComponentFromCache_Unsafe(Landscape);
 
 	CacheLayerNames(Landscape);
-
-	CacheLock.WriteUnlock();
 }
 
 void UPCGLandscapeCache::OnLandscapeDeleted(AActor* Actor)
@@ -1126,13 +1122,11 @@ void UPCGLandscapeCache::OnLandscapeDeleted(AActor* Actor)
 		return;
 	}
 
-	CacheLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 
 	RemoveComponentFromCache_Unsafe(LandscapeProxy);
 
 	Landscapes.Remove(LandscapeProxy);
-
-	CacheLock.WriteUnlock();
 }
 
 void UPCGLandscapeCache::OnLandscapeLoaded(AActor& Actor)

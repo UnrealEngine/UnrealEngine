@@ -84,7 +84,7 @@ void FPCGMetadataAttributeBase::Serialize(FPCGMetadataDomain* InMetadata, FArchi
 
 void FPCGMetadataAttributeBase::SetValueFromValueKey(PCGMetadataEntryKey EntryKey, PCGMetadataValueKey ValueKey, bool bResetValueOnDefaultValueKey)
 {
-	FWriteScopeLock ScopeLock(EntryMapLock);
+	PCG::TUniqueScopeLock WriteLock(EntryMapLock);
 	SetValueFromValueKey_Unsafe(EntryKey, ValueKey, bResetValueOnDefaultValueKey);
 }
 
@@ -113,7 +113,7 @@ void FPCGMetadataAttributeBase::SetValuesFromValueKeys(const TArrayView<const TT
 		return;
 	}
 
-	FWriteScopeLock ScopeLock(EntryMapLock);
+	PCG::TUniqueScopeLock WriteLock(EntryMapLock);
 	for (const TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>& EntryValuePair : EntryValuePairs)
 	{
 		SetValueFromValueKey_Unsafe(EntryValuePair.Key, EntryValuePair.Value, bResetValueOnDefaultValueKey, /*bAllowInvalidEntries=*/true);
@@ -127,7 +127,7 @@ void FPCGMetadataAttributeBase::SetValuesFromValueKeys(const TArrayView<const PC
 		return;
 	}
 
-	FWriteScopeLock ScopeLock(EntryMapLock);
+	PCG::TUniqueScopeLock WriteLock(EntryMapLock);
 	for (int32 i = 0; i < EntryKeys.Num(); ++i)
 	{
 		SetValueFromValueKey_Unsafe(EntryKeys[i], ValueKeys[i], bResetValueOnDefaultValueKey, /*bAllowInvalidEntries=*/true);
@@ -141,7 +141,7 @@ void FPCGMetadataAttributeBase::SetValuesFromValueKeys(const TArrayView<const PC
 		return;
 	}
 
-	FWriteScopeLock ScopeLock(EntryMapLock);
+	PCG::TUniqueScopeLock WriteLock(EntryMapLock);
 	for (int32 i = 0; i < EntryKeys.Num(); ++i)
 	{
 		SetValueFromValueKey_Unsafe(*EntryKeys[i], ValueKeys[i], bResetValueOnDefaultValueKey, /*bAllowInvalidEntries=*/true);
@@ -158,13 +158,14 @@ PCGMetadataValueKey FPCGMetadataAttributeBase::GetValueKey(PCGMetadataEntryKey E
 	PCGMetadataValueKey ValueKey = PCGDefaultValueKey;
 	bool bFoundKey = false;
 
-	EntryMapLock.ReadLock();
-	if (const PCGMetadataValueKey* FoundLocalKey = EntryToValueKeyMap.Find(EntryKey))
 	{
-		ValueKey = *FoundLocalKey;
-		bFoundKey = true;
+		PCG::TSharedScopeLock ReadLock(EntryMapLock);
+		if (const PCGMetadataValueKey* FoundLocalKey = EntryToValueKeyMap.Find(EntryKey))
+		{
+			ValueKey = *FoundLocalKey;
+			bFoundKey = true;
+		}
 	}
-	EntryMapLock.ReadUnlock();
 
 	if (!bFoundKey && Parent)
 	{
@@ -225,38 +226,38 @@ void FPCGMetadataAttributeBase::GetValueKeys_Internal(TConstPCGValueRange<PCGMet
 		return;
 	}
 
-	EntryMapLock.ReadLock();
-
-	for (; It; ++It)
 	{
-		const int32 Index = It.GetIndex();
-		const PCGMetadataEntryKey EntryKey = EntryKeys[Index];
+		PCG::TSharedScopeLock ReadLock(EntryMapLock);
 
-		auto SetValueKey = [Index, &OutValueKeys, &UnsetValues](PCGMetadataValueKey ValueKey)
+		for (; It; ++It)
 		{
-			OutValueKeys[Index] = ValueKey;
-			UnsetValues[Index] = false;
-		};
-		
-		if (EntryKey == PCGInvalidEntryKey)
-		{
-			SetValueKey(PCGDefaultValueKey);
-		}
-		else if (const PCGMetadataValueKey* FoundLocalKey = EntryToValueKeyMap.Find(EntryKey))
-		{
-			SetValueKey(*FoundLocalKey);
-		}
-		else if (!Parent)
-		{
-			SetValueKey(PCGDefaultValueKey);
-		}
-		else
-		{
-			bFoundAllKeys = false;
+			const int32 Index = It.GetIndex();
+			const PCGMetadataEntryKey EntryKey = EntryKeys[Index];
+
+			auto SetValueKey = [Index, &OutValueKeys, &UnsetValues](PCGMetadataValueKey ValueKey)
+				{
+					OutValueKeys[Index] = ValueKey;
+					UnsetValues[Index] = false;
+				};
+
+			if (EntryKey == PCGInvalidEntryKey)
+			{
+				SetValueKey(PCGDefaultValueKey);
+			}
+			else if (const PCGMetadataValueKey* FoundLocalKey = EntryToValueKeyMap.Find(EntryKey))
+			{
+				SetValueKey(*FoundLocalKey);
+			}
+			else if (!Parent)
+			{
+				SetValueKey(PCGDefaultValueKey);
+			}
+			else
+			{
+				bFoundAllKeys = false;
+			}
 		}
 	}
-
-	EntryMapLock.ReadUnlock();
 
 	ensure(Parent || bFoundAllKeys);
 

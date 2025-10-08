@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGCommon.h"
 #include "PCGMetadataCommon.h"
 
 #include "Utils/PCGValueRange.h"
@@ -122,7 +123,7 @@ private:
 
 protected:
 	TMap<PCGMetadataEntryKey, PCGMetadataValueKey> EntryToValueKeyMap;
-	mutable FRWLock EntryMapLock;
+	mutable PCG::FSharedLock EntryMapLock;
 
 	FPCGMetadataDomain* Metadata = nullptr;
 	const FPCGMetadataAttributeBase* Parent = nullptr;

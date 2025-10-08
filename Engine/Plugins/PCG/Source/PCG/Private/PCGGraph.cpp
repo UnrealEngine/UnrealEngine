@@ -1759,7 +1759,7 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 	{
 		// Graph settings, nodes, graph structure can all change the higen grid sizes.
 		{
-			FWriteScopeLock GridSizeLock(NodeToGridSizeLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToGridSizeLock);
 			NodeToGridSize.Reset();
 			NodeToAllGridSizes.Reset();
 		}
@@ -1840,7 +1840,7 @@ void UPCGGraph::OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType)
 		{
 			ChangeType |= EPCGChangeType::GenerationGrid;
 
-			FWriteScopeLock Lock(NodeToGridSizeLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToGridSizeLock);
 			NodeToGridSize.Reset();
 			NodeToAllGridSizes.Reset();
 			ChildGridSizeToParentGridSizes.Reset();
@@ -2144,7 +2144,7 @@ FInstancedPropertyBag* UPCGGraph::GetMutableUserParametersStruct()
 uint32 UPCGGraph::GetNodeGenerationGridSize(const UPCGNode* InNode, uint32 InDefaultGridSize) const
 {
 	{
-		FReadScopeLock ScopedReadLock(NodeToGridSizeLock);
+		PCG::TSharedScopeLock ReadLock(NodeToGridSizeLock);
 		if (const uint32* CachedGridSize = NodeToGridSize.Find(InNode))
 		{
 			return *CachedGridSize;
@@ -2152,7 +2152,7 @@ uint32 UPCGGraph::GetNodeGenerationGridSize(const UPCGNode* InNode, uint32 InDef
 	}
 
 	{
-		FWriteScopeLock ScopedWriteLock(NodeToGridSizeLock);
+		PCG::TUniqueScopeLock WriteLock(NodeToGridSizeLock);
 		return CalculateNodeGridSizeRecursive_Unsafe(InNode, InDefaultGridSize);
 	}
 }

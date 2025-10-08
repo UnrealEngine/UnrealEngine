@@ -1016,7 +1016,7 @@ void FPCGEditorModule::OnScheduleGraph(const FPCGStackContext& StackContext)
 	// Record executed stacks.
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::OnScheduleGraph::RecordExecutedStacks);
-		FWriteScopeLock Lock(ExecutedStacksLock);
+		PCG::TUniqueScopeLock WriteLock(ExecutedStacksLock);
 
 		for (const FPCGStack& ExecutedStack : StackContext.GetStacks())
 		{
@@ -1065,7 +1065,7 @@ void FPCGEditorModule::ClearExecutedStacks(const IPCGGraphExecutionSource* InRoo
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::ClearExecutedStacksWithComponent);
 	if (InRootSource)
 	{
-		FWriteScopeLock Lock(ExecutedStacksLock);
+		PCG::TUniqueScopeLock WriteLock(ExecutedStacksLock);
 
 		if (TSet<FPCGStackSharedPtr>* AllStackForComponent = ExecutedStacksPerSource.Find(InRootSource))
 		{
@@ -1088,7 +1088,7 @@ void FPCGEditorModule::ClearExecutedStacks(const UPCGGraph* InContainingGraph)
 		return;
 	}
 
-	FWriteScopeLock Lock(ExecutedStacksLock);
+	PCG::TUniqueScopeLock WriteLock(ExecutedStacksLock);
 	for (auto Iterator = ExecutedStacks.CreateIterator(); Iterator; ++Iterator)
 	{
 		FPCGStackSharedPtr StackPtr = *Iterator;
@@ -1110,7 +1110,7 @@ TArray<FPCGStackSharedPtr> FPCGEditorModule::GetExecutedStacksPtrs(const FPCGSta
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::GetExecutedStacksPtrsWithBeginning);
 	TArray<FPCGStackSharedPtr> MatchingStacks;
 
-	FReadScopeLock Lock(ExecutedStacksLock);
+	PCG::TSharedScopeLock ReadLock(ExecutedStacksLock);
 	TSet<FPCGStackSharedPtr>* StacksToTest = ExecutedStacksPerSource.Find(BeginningWithStack.GetRootSource());
 
 	// Stack doesn't have a root component (unlikely), we'll check everything then
@@ -1134,7 +1134,7 @@ TArray<FPCGStackSharedPtr> FPCGEditorModule::GetExecutedStacksPtrs(const IPCGGra
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::GetExecutedStacksPtrs);
 	TArray<FPCGStackSharedPtr> MatchingStacks;
-	FReadScopeLock Lock(ExecutedStacksLock);
+	PCG::TSharedScopeLock ReadLock(ExecutedStacksLock);
 
 	TSet<FPCGStackSharedPtr>* ComponentSet = nullptr;
 	TSet<FPCGStackSharedPtr>* GraphSet = nullptr;

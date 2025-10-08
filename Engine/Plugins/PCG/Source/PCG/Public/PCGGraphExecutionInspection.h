@@ -67,24 +67,24 @@ private:
 
 	TMap<FPCGStack, FPCGDataCollection> InspectionCache;
 
-	mutable FRWLock InspectionCacheLock;
+	mutable PCG::FSharedLock InspectionCacheLock;
 
 	/** Map from nodes to all stacks for which the node produced at least one data item. */
 	TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksThatProducedData;
-	mutable FRWLock NodeToStacksThatProducedDataLock;
+	mutable PCG::FSharedLock NodeToStacksThatProducedDataLock;
 
 	/** Map from nodes to all stacks for which a task for the node was executed. */
 	TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> NodeToStacksInWhichNodeExecuted;
-	mutable FRWLock NodeToStacksInWhichNodeExecutedLock;
+	mutable PCG::FSharedLock NodeToStacksInWhichNodeExecutedLock;
 
 	/** Map from nodes to stacks to mask of output pins that were deactivated during execution. */
 	mutable TMap<TObjectKey<const UPCGNode>, TMap<const FPCGStack, uint64>> NodeToStackToInactivePinMask;
-	mutable FRWLock NodeToStackToInactivePinMaskLock;
+	mutable PCG::FSharedLock NodeToStackToInactivePinMaskLock;
 
 	/** Map from nodes to all stacks for which GPU data transfers occurred. */
 	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksTriggeringGPUUploads;
 	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksTriggeringGPUReadbacks;
-	mutable FRWLock NodeToStacksTriggeringGPUTransfersLock;
+	mutable PCG::FSharedLock NodeToStacksTriggeringGPUTransfersLock;
 };
 #endif
 

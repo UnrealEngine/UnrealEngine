@@ -6,6 +6,7 @@
 
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
+#include "Async/SharedMutex.h"
 #include "HAL/IConsoleManager.h"
 
 #include "PCGCommon.generated.h"
@@ -29,37 +30,45 @@ namespace PCG
 {
 	using FLock = UE::FMutex;
 	using FRecursiveLock = UE::FRecursiveMutex;
+	using FSharedLock = UE::FSharedMutex;
+
+	template<typename LockType>
+	concept IsSharedLock = requires(LockType Lock)
+	{
+		{ Lock.LockShared() };
+		{ Lock.UnlockShared() };
+	};
 
 	// Similar to existing UE::TScopeLock but allows optional TryLock in which case caller is responsible to 
 	// check if Lock succeeded or not with IsLocked(). This allows execution code to be skipped if non main thread
 	// tasks fail to get the lock instead of waiting.
-	template<typename MutexType>
-	class TScopeLock
+	template<typename LockType> requires (!IsSharedLock<LockType>)
+	class TScopeLock final
 	{
 	public:
 		UE_NONCOPYABLE(TScopeLock);
 
-		UE_NODISCARD_CTOR TScopeLock(MutexType& InMutex, bool bTryLock = false)
-			: Mutex(&InMutex), bLocked(false)
+		UE_NODISCARD_CTOR inline explicit TScopeLock(LockType& InLock, bool bTryLock = false)
+			: Lock(&InLock), bLocked(false)
 		{
-			check(Mutex);
+			check(Lock);
 			if (bTryLock)
 			{
-				bLocked = Mutex->TryLock();
+				bLocked = Lock->TryLock();
 			}
 			else
 			{
-				Mutex->Lock();
+				Lock->Lock();
 				bLocked = true;
 			}
 		}
 
-		~TScopeLock()
+		inline ~TScopeLock()
 		{
-			if (bLocked && Mutex)
+			if (bLocked && Lock)
 			{
-				Mutex->Unlock();
-				Mutex = nullptr;
+				Lock->Unlock();
+				Lock = nullptr;
 			}
 		}
 
@@ -69,8 +78,50 @@ namespace PCG
 		}
 
 	private:
-		MutexType* Mutex;
+		LockType* Lock;
 		bool bLocked;
+	};
+
+	template <typename SharedLockType> requires (IsSharedLock<SharedLockType>)
+	class TSharedScopeLock final
+	{
+	public:
+		UE_NONCOPYABLE(TSharedScopeLock);
+
+		UE_NODISCARD_CTOR inline explicit TSharedScopeLock(SharedLockType& InSharedLock)
+			: SharedLock(InSharedLock)
+		{
+			SharedLock.LockShared();
+		}
+
+		inline ~TSharedScopeLock()
+		{
+			SharedLock.UnlockShared();
+		}
+
+	private:
+		SharedLockType& SharedLock;
+	};
+
+	template <typename SharedLockType> requires (IsSharedLock<SharedLockType>)
+	class TUniqueScopeLock final
+	{
+	public:
+		UE_NONCOPYABLE(TUniqueScopeLock);
+
+		UE_NODISCARD_CTOR inline explicit TUniqueScopeLock(SharedLockType& InSharedLock)
+			: SharedLock(InSharedLock)
+		{
+			SharedLock.Lock();
+		}
+
+		inline ~TUniqueScopeLock()
+		{
+			SharedLock.Unlock();
+		}
+
+	private:
+		SharedLockType& SharedLock;
 	};
 }
 

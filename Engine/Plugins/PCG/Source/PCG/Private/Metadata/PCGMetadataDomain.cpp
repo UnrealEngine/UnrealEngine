@@ -208,7 +208,7 @@ void FPCGMetadataDomain::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool 
 	TArray<const FPCGMetadataAttributeBase*> AllAttributes;
 
 	{
-		FReadScopeLock Lock(AttributeLock);
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
 		AllAttributes.Reserve(Attributes.Num());
 
 		for (const TPair<FName, FPCGMetadataAttributeBase*>& Attribute : Attributes)
@@ -288,7 +288,7 @@ FPCGMetadataDomain::FPCGMetadataDomain(UPCGMetadata* InTopMetadata, FPCGMetadata
 
 FPCGMetadataDomain::~FPCGMetadataDomain()
 {
-	FWriteScopeLock ScopeLock(AttributeLock);
+	PCG::TUniqueScopeLock WriteLock(AttributeLock);
 	for (TPair<FName, FPCGMetadataAttributeBase*>& AttributeEntry : Attributes)
 	{
 		delete AttributeEntry.Value;
@@ -550,31 +550,32 @@ void FPCGMetadataDomain::FlattenImpl()
 
 	const int32 NumEntries = GetItemCountForChild();
 
-	AttributeLock.WriteLock();
-	for (auto& AttributePair : Attributes)
 	{
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-		check(Attribute);
-
-		// For all stored entries (from the root), we need to make sure that entries that should have a concrete value have it
-		// Optimization notes:
-		// - we could skip entries that existed prior to attribute existence, etc.
-		// - we could skip entries that have no parent, but that would require checking against the parent entries in the parent hierarchy
-		for (int64 EntryKey = 0; EntryKey < NumEntries; ++EntryKey)
+		PCG::TUniqueScopeLock WriteLock(AttributeLock);
+		for (auto& AttributePair : Attributes)
 		{
-			// Get value using value inheritance as expected
-			PCGMetadataValueKey ValueKey = Attribute->GetValueKey(EntryKey);
-			if (ValueKey != PCGDefaultValueKey)
-			{
-				// Set concrete non-default value
-				Attribute->SetValueFromValueKey(EntryKey, ValueKey);
-			}
-		}
+			FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
+			check(Attribute);
 
-		// Finally, flatten values
-		Attribute->Flatten();
+			// For all stored entries (from the root), we need to make sure that entries that should have a concrete value have it
+			// Optimization notes:
+			// - we could skip entries that existed prior to attribute existence, etc.
+			// - we could skip entries that have no parent, but that would require checking against the parent entries in the parent hierarchy
+			for (int64 EntryKey = 0; EntryKey < NumEntries; ++EntryKey)
+			{
+				// Get value using value inheritance as expected
+				PCGMetadataValueKey ValueKey = Attribute->GetValueKey(EntryKey);
+				if (ValueKey != PCGDefaultValueKey)
+				{
+					// Set concrete non-default value
+					Attribute->SetValueFromValueKey(EntryKey, ValueKey);
+				}
+			}
+
+			// Finally, flatten values
+			Attribute->Flatten();
+		}
 	}
-	AttributeLock.WriteUnlock();
 
 	Parent = nullptr;
 	ParentKeys.Reset();
@@ -600,15 +601,16 @@ bool FPCGMetadataDomain::FlattenAndCompress(const TArrayView<const PCGMetadataEn
 		UE_LOG(LogPCG, Warning, TEXT("Tried to flatten and compress a domain '%ls', which doesn't support multiple entries, with %d entries to keep. Will only keep the first one."), *DomainID.DebugName.ToString(), InEntryKeysToKeep.Num());
 	}
 
-	AttributeLock.WriteLock();
-	for (auto& AttributePair : Attributes)
 	{
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-		check(Attribute);
+		PCG::TUniqueScopeLock WriteLock(AttributeLock);
+		for (auto& AttributePair : Attributes)
+		{
+			FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
+			check(Attribute);
 
-		Attribute->FlattenAndCompress(EntryKeysToKeep);
+			Attribute->FlattenAndCompress(EntryKeysToKeep);
+		}
 	}
-	AttributeLock.WriteUnlock();
 
 	Parent = nullptr;
 	ParentKeys.Reset();
@@ -638,15 +640,16 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::GetMutableAttribute(FName Attribu
 {
 	FPCGMetadataAttributeBase* Attribute = nullptr;
 
-	AttributeLock.ReadLock();
-	if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
 	{
-		Attribute = *FoundAttribute;
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
+		{
+			Attribute = *FoundAttribute;
 
-		// Also when accessing an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-		SetLastCachedSelectorOnOwner(AttributeName);
+			// Also when accessing an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
+			SetLastCachedSelectorOnOwner(AttributeName);
+		}
 	}
-	AttributeLock.ReadUnlock();
 
 	return Attribute;
 }
@@ -655,12 +658,13 @@ const FPCGMetadataAttributeBase* FPCGMetadataDomain::GetConstAttribute(FName Att
 {
 	const FPCGMetadataAttributeBase* Attribute = nullptr;
 
-	AttributeLock.ReadLock();
-	if (const FPCGMetadataAttributeBase* const* FoundAttribute = Attributes.Find(AttributeName))
 	{
-		Attribute = *FoundAttribute;
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		if (const FPCGMetadataAttributeBase* const* FoundAttribute = Attributes.Find(AttributeName))
+		{
+			Attribute = *FoundAttribute;
+		}
 	}
-	AttributeLock.ReadUnlock();
 
 	return Attribute;
 }
@@ -669,23 +673,24 @@ const FPCGMetadataAttributeBase* FPCGMetadataDomain::GetConstAttributeById(int32
 {
 	const FPCGMetadataAttributeBase* Attribute = nullptr;
 
-	AttributeLock.ReadLock();
-	for (const auto& AttributePair : Attributes)
 	{
-		if (AttributePair.Value && AttributePair.Value->AttributeId == InAttributeId)
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		for (const auto& AttributePair : Attributes)
 		{
-			Attribute = AttributePair.Value;
-			break;
+			if (AttributePair.Value && AttributePair.Value->AttributeId == InAttributeId)
+			{
+				Attribute = AttributePair.Value;
+				break;
+			}
 		}
 	}
-	AttributeLock.ReadUnlock();
 
 	return Attribute;
 }
 
 bool FPCGMetadataDomain::HasAttribute(FName AttributeName) const
 {
-	FReadScopeLock ScopeLock(AttributeLock);
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	return Attributes.Contains(AttributeName);
 }
 
@@ -698,29 +703,30 @@ bool FPCGMetadataDomain::HasCommonAttributes(const FPCGMetadataDomain* InMetadat
 
 	bool bHasCommonAttribute = false;
 
-	AttributeLock.ReadLock();
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
 	{
-		if (InMetadata->HasAttribute(AttributePair.Key))
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		for (const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
 		{
-			bHasCommonAttribute = true;
-			break;
+			if (InMetadata->HasAttribute(AttributePair.Key))
+			{
+				bHasCommonAttribute = true;
+				break;
+			}
 		}
 	}
-	AttributeLock.ReadUnlock();
 
 	return bHasCommonAttribute;
 }
 
 int32 FPCGMetadataDomain::GetAttributeCount() const
 {
-	FReadScopeLock ScopeLock(AttributeLock);
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	return Attributes.Num();
 }
 
 void FPCGMetadataDomain::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const
 {
-	AttributeLock.ReadLock();
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	AttributeNames.Reserve(AttributeNames.Num() + Attributes.Num());
 	AttributeTypes.Reserve(AttributeTypes.Num() + Attributes.Num());
 	for (const TPair<FName, FPCGMetadataAttributeBase*>& Attribute : Attributes)
@@ -737,7 +743,6 @@ void FPCGMetadataDomain::GetAttributes(TArray<FName>& AttributeNames, TArray<EPC
 			AttributeTypes.Add(EPCGMetadataTypes::Unknown);
 		}
 	}
-	AttributeLock.ReadUnlock();
 }
 
 FName FPCGMetadataDomain::GetLatestAttributeNameOrNone() const
@@ -745,16 +750,17 @@ FName FPCGMetadataDomain::GetLatestAttributeNameOrNone() const
 	FName LatestAttributeName = NAME_None;
 	int64 MaxAttributeId = -1;
 	
-	AttributeLock.ReadLock();
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& It : Attributes)
 	{
-		if (It.Value && (It.Value->AttributeId > MaxAttributeId))
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		for (const TPair<FName, FPCGMetadataAttributeBase*>& It : Attributes)
 		{
-			MaxAttributeId = It.Value->AttributeId;
-			LatestAttributeName = It.Key;
+			if (It.Value && (It.Value->AttributeId > MaxAttributeId))
+			{
+				MaxAttributeId = It.Value->AttributeId;
+				LatestAttributeName = It.Key;
+			}
 		}
 	}
-	AttributeLock.ReadUnlock();
 
 	return LatestAttributeName;
 }
@@ -793,12 +799,13 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::CopyAttribute(FName AttributeToCo
 {
 	const FPCGMetadataAttributeBase* OriginalAttribute = nullptr;
 
-	AttributeLock.ReadLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToCopy))
 	{
-		OriginalAttribute = *AttributeFound;
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToCopy))
+		{
+			OriginalAttribute = *AttributeFound;
+		}
 	}
-	AttributeLock.ReadUnlock();
 
 	if (!OriginalAttribute && Parent)
 	{
@@ -822,14 +829,12 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::CopyAttribute(const FPCGMetadataA
 
 	if (NewAttribute)
 	{
-		AttributeLock.WriteLock();
+		PCG::TUniqueScopeLock WriteLock(AttributeLock);
 		NewAttribute->AttributeId = NextAttributeId++;
 		AddAttributeInternal(NewAttributeName, NewAttribute);
 
 		// Also when creating an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
 		SetLastCachedSelectorOnOwner(NewAttributeName);
-
-		AttributeLock.WriteUnlock();
 	}
 
 	return NewAttribute;
@@ -844,20 +849,21 @@ bool FPCGMetadataDomain::RenameAttribute(FName AttributeToRename, FName NewAttri
 	}
 
 	bool bRenamed = false;
-	AttributeLock.WriteLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToRename))
 	{
-		FPCGMetadataAttributeBase* Attribute = *AttributeFound;
-		RemoveAttributeInternal(AttributeToRename);
-		Attribute->Name = NewAttributeName;
-		AddAttributeInternal(NewAttributeName, Attribute);
+		PCG::TUniqueScopeLock WriteLock(AttributeLock);
+		if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToRename))
+		{
+			FPCGMetadataAttributeBase* Attribute = *AttributeFound;
+			RemoveAttributeInternal(AttributeToRename);
+			Attribute->Name = NewAttributeName;
+			AddAttributeInternal(NewAttributeName, Attribute);
 
-		// Also when renaming an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-		SetLastCachedSelectorOnOwner(NewAttributeName);
-		
-		bRenamed = true;
+			// Also when renaming an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
+			SetLastCachedSelectorOnOwner(NewAttributeName);
+
+			bRenamed = true;
+		}
 	}
-	AttributeLock.WriteUnlock();
 
 	if (!bRenamed)
 	{
@@ -871,12 +877,13 @@ void FPCGMetadataDomain::ClearAttribute(FName AttributeToClear)
 {
 	FPCGMetadataAttributeBase* Attribute = nullptr;
 
-	AttributeLock.ReadLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToClear))
 	{
-		Attribute = *AttributeFound;
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToClear))
+		{
+			Attribute = *AttributeFound;
+		}
 	}
-	AttributeLock.ReadUnlock();
 
 	// If the attribute exists, then we can lose all the entries
 	// If it doesn't but it exists in the parent hierarchy, then we must create a new attribute.
@@ -891,13 +898,14 @@ void FPCGMetadataDomain::DeleteAttribute(FName AttributeToDelete)
 	FPCGMetadataAttributeBase* Attribute = nullptr;
 
 	// If it's a local attribute, then just delete it
-	AttributeLock.WriteLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToDelete))
 	{
-		Attribute = *AttributeFound;
-		RemoveAttributeInternal(AttributeToDelete);
+		PCG::TUniqueScopeLock WriteLock(AttributeLock);
+		if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToDelete))
+		{
+			Attribute = *AttributeFound;
+			RemoveAttributeInternal(AttributeToDelete);
+		}
 	}
-	AttributeLock.WriteUnlock();
 
 	if (Attribute)
 	{
@@ -929,10 +937,11 @@ bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, int16 Attribut
 	{
 		NewAttribute->AttributeId = Attribute->AttributeId;
 
-		AttributeLock.WriteLock();
-		RemoveAttributeInternal(AttributeName);
-		AddAttributeInternal(AttributeName, NewAttribute);
-		AttributeLock.WriteUnlock();
+		{
+			PCG::TUniqueScopeLock WriteLock(AttributeLock);
+			RemoveAttributeInternal(AttributeName);
+			AddAttributeInternal(AttributeName, NewAttribute);
+		}
 
 		delete Attribute;
 		Attribute = nullptr;
@@ -943,19 +952,19 @@ bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, int16 Attribut
 
 int64 FPCGMetadataDomain::GetItemCountForChild() const
 {
-	FReadScopeLock ScopeLock(ItemLock);
+	PCG::TSharedScopeLock ReadLock(ItemLock);
 	return ParentKeys.Num() + ItemKeyOffset;
 }
 
 int64 FPCGMetadataDomain::GetLocalItemCount() const
 {
-	FReadScopeLock ScopeLock(ItemLock);
+	PCG::TSharedScopeLock ReadLock(ItemLock);
 	return ParentKeys.Num();
 }
 
 int64 FPCGMetadataDomain::AddEntry(int64 ParentEntry)
 {
-	FWriteScopeLock ScopeLock(ItemLock);
+	PCG::TUniqueScopeLock WriteLock(ItemLock);
 	if (bSupportMultiEntries)
 	{
 		return ParentKeys.Add(ParentEntry) + ItemKeyOffset;
@@ -985,7 +994,7 @@ TArray<int64> FPCGMetadataDomain::AddEntries(TArrayView<const int64> ParentEntry
 	TArray<int64> Result;
 	Result.Reserve(ParentEntryKeys.Num());
 
-	FWriteScopeLock ScopeLock(ItemLock);
+	PCG::TUniqueScopeLock WriteLock(ItemLock);
 	if (bSupportMultiEntries)
 	{
 		ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
@@ -1020,7 +1029,7 @@ void FPCGMetadataDomain::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 		return;
 	}
 	
-	FWriteScopeLock ScopeLock(ItemLock);
+	PCG::TUniqueScopeLock WriteLock(ItemLock);
 	if (bSupportMultiEntries)
 	{
 		ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
@@ -1051,7 +1060,7 @@ void FPCGMetadataDomain::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 
 int64 FPCGMetadataDomain::AddEntryPlaceholder()
 {
-	FReadScopeLock ScopeLock(ItemLock);
+	PCG::TSharedScopeLock ReadLock(ItemLock);
 	if (bSupportMultiEntries)
 	{
 		return ParentKeys.Num() + DelayedEntriesIndex.IncrementExchange() + ItemKeyOffset;
@@ -1075,7 +1084,7 @@ void FPCGMetadataDomain::AddDelayedEntries(const TArray<TTuple<int64, int64>>& A
 		return;
 	}
 	
-	FWriteScopeLock ScopeLock(ItemLock);
+	PCG::TUniqueScopeLock WriteLock(ItemLock);
 		
 	if (bSupportMultiEntries)
 	{
@@ -1143,7 +1152,7 @@ PCGMetadataEntryKey FPCGMetadataDomain::GetParentKey(PCGMetadataEntryKey LocalIt
 	}
 	else
 	{
-		FReadScopeLock ScopeLock(ItemLock);
+		PCG::TSharedScopeLock ReadLock(ItemLock);
 		if (LocalItemKey - ItemKeyOffset < ParentKeys.Num())
 		{
 			return ParentKeys[LocalItemKey - ItemKeyOffset];
@@ -1181,7 +1190,7 @@ void FPCGMetadataDomain::GetParentKeysWithRange(TPCGValueRange<PCGMetadataEntryK
 		}
 	};
 
-	FReadScopeLock ScopeLock(ItemLock);
+	PCG::TSharedScopeLock ReadLock(ItemLock);
 	if (Mask && ensure(LocalItemKeys.Num() == Mask->Num()))
 	{
 		for (TConstSetBitIterator<> It(*Mask); It; ++It)
@@ -1215,7 +1224,7 @@ void FPCGMetadataDomain::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const
 	// For each attribute in the current metadata, query the values from point A & B, apply operation on the result and finally store in the out point.
 	InitializeOnSet(OutKey, InKeyA, InMetadataA, InKeyB, InMetadataB);
 
-	AttributeLock.ReadLock();
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
 	{
 		const FName& AttributeName = AttributePair.Key;
@@ -1252,14 +1261,13 @@ void FPCGMetadataDomain::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const
 			Attribute->SetValue(OutKey, AttributeA, InKeyA, AttributeB, InKeyB, Op);
 		}
 	}
-	AttributeLock.ReadUnlock();
 }
 
 void FPCGMetadataDomain::ResetWeightedAttributes(PCGMetadataEntryKey& OutKey)
 {
 	InitializeOnSet(OutKey);
 
-	AttributeLock.ReadLock();
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
 	{
 		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
@@ -1269,7 +1277,6 @@ void FPCGMetadataDomain::ResetWeightedAttributes(PCGMetadataEntryKey& OutKey)
 			Attribute->SetZeroValue(OutKey);
 		}
 	}
-	AttributeLock.ReadUnlock();
 }
 
 void FPCGMetadataDomain::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataDomain* InMetadata, float Weight, bool bSetNonInterpolableAttributes, PCGMetadataEntryKey& OutKey)
@@ -1283,7 +1290,7 @@ void FPCGMetadataDomain::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey,
 
 	const bool bShouldSetNonInterpolableAttributes = bSetNonInterpolableAttributes && !bHasSetParent;
 
-	AttributeLock.ReadLock();
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
 	{
 		const FName& AttributeName = AttributePair.Key;
@@ -1307,7 +1314,6 @@ void FPCGMetadataDomain::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey,
 			}
 		}
 	}
-	AttributeLock.ReadUnlock();
 }
 
 void FPCGMetadataDomain::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const FPCGMetadataDomain* InMetadata)
@@ -1318,7 +1324,7 @@ void FPCGMetadataDomain::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, c
 	}
 
 	// Could ensure that InitializeOnSet returns false...
-	AttributeLock.ReadLock();
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	for (const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
 	{
 		const FName& AttributeName = AttributePair.Key;
@@ -1340,7 +1346,6 @@ void FPCGMetadataDomain::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, c
 			Attribute->SetWeightedValue(OutKey, OtherAttribute, InWeightedKeys);
 		}
 	}
-	AttributeLock.ReadUnlock();
 }
 
 int64 FPCGMetadataDomain::GetItemKeyCountForParent() const
@@ -1361,7 +1366,7 @@ void FPCGMetadataDomain::SetAttributes(PCGMetadataEntryKey InKey, const FPCGMeta
 		return;
 	}
 
-	AttributeLock.ReadLock();
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
 	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
 	{
 		const FName& AttributeName = AttributePair.Key;
@@ -1378,7 +1383,6 @@ void FPCGMetadataDomain::SetAttributes(PCGMetadataEntryKey InKey, const FPCGMeta
 			Attribute->SetValue(OutKey, OtherAttribute, InKey);
 		}
 	}
-	AttributeLock.ReadUnlock();
 }
 
 void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys, FPCGContext* OptionalContext)
@@ -1436,77 +1440,78 @@ void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKe
 		}
 	}
 
-	AttributeLock.ReadLock();
-	int32 AttributeOffset = 0;
-	const int32 DefaultAttributesPerDispatch = 64;
-	int32 AttributesPerDispatch = OptionalContext ? DefaultAttributesPerDispatch : 1;
-	if (OptionalContext && OptionalContext->AsyncState.NumAvailableTasks > 0)
 	{
-		AttributesPerDispatch = FMath::Min(OptionalContext->AsyncState.NumAvailableTasks, AttributesPerDispatch);
-	}
-
-	while (AttributeOffset < Attributes.Num())
-	{
-		TArray<FName> AttributeNames;
-		TArray<EPCGMetadataTypes> AttributeTypes;
-		GetAttributes(AttributeNames, AttributeTypes);
-
-		const int32 AttributeCountInCurrentDispatch = FMath::Min(AttributesPerDispatch, Attributes.Num() - AttributeOffset);
-		ParallelFor(AttributeCountInCurrentDispatch, [this, OptionalContext, AttributeOffset, InMetadata, &AttributeNames, &InKeys, &OutKeys](int32 WorkerIndex)
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		int32 AttributeOffset = 0;
+		const int32 DefaultAttributesPerDispatch = 64;
+		int32 AttributesPerDispatch = OptionalContext ? DefaultAttributesPerDispatch : 1;
+		if (OptionalContext && OptionalContext->AsyncState.NumAvailableTasks > 0)
 		{
-			LLM_SCOPE_BYTAG(PCG);
+			AttributesPerDispatch = FMath::Min(OptionalContext->AsyncState.NumAvailableTasks, AttributesPerDispatch);
+		}
 
-			const FName AttributeName = AttributeNames[AttributeOffset + WorkerIndex];
-			FPCGMetadataAttributeBase* Attribute = Attributes[AttributeName];
+		while (AttributeOffset < Attributes.Num())
+		{
+			TArray<FName> AttributeNames;
+			TArray<EPCGMetadataTypes> AttributeTypes;
+			GetAttributes(AttributeNames, AttributeTypes);
 
-			if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
+			const int32 AttributeCountInCurrentDispatch = FMath::Min(AttributesPerDispatch, Attributes.Num() - AttributeOffset);
+			ParallelFor(AttributeCountInCurrentDispatch, [this, OptionalContext, AttributeOffset, InMetadata, &AttributeNames, &InKeys, &OutKeys](int32 WorkerIndex)
 			{
-				if (!PCG::Private::IsBroadcastableOrConstructible(OtherAttribute->GetTypeId(), Attribute->GetTypeId()))
-				{
-					PCGE_LOG_C(Error, GraphAndLog, OptionalContext, FText::Format(NSLOCTEXT("PCGMetadata", "TypeMismatch", "Metadata type mismatch with attribute '{0}'"), FText::FromName(AttributeName)));
-					return;
-				}
+				LLM_SCOPE_BYTAG(PCG);
 
-				if (Attribute == OtherAttribute)
-				{
-					TArray<PCGMetadataValueKey> ValueKeys;
-					Attribute->GetValueKeys(TArrayView<const PCGMetadataEntryKey>(InKeys), ValueKeys);
-					Attribute->SetValuesFromValueKeys(OutKeys, ValueKeys);
-				}
-				else
-				{
-					// Create accessor for the other attribute
-					TUniquePtr<const IPCGAttributeAccessor> OtherAttributeAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(OtherAttribute, InMetadata);
+				const FName AttributeName = AttributeNames[AttributeOffset + WorkerIndex];
+				FPCGMetadataAttributeBase* Attribute = Attributes[AttributeName];
 
-					TArrayView<PCGMetadataEntryKey> InKeysView(InKeys);
-					FPCGAttributeAccessorKeysEntries OtherAttributeKeys(InKeysView);
-
-					if (!OtherAttributeAccessor)
+				if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
+				{
+					if (!PCG::Private::IsBroadcastableOrConstructible(OtherAttribute->GetTypeId(), Attribute->GetTypeId()))
 					{
+						PCGE_LOG_C(Error, GraphAndLog, OptionalContext, FText::Format(NSLOCTEXT("PCGMetadata", "TypeMismatch", "Metadata type mismatch with attribute '{0}'"), FText::FromName(AttributeName)));
 						return;
 					}
 
-					auto GetAndSetValues = [Attribute, &OutKeys, &OtherAttributeAccessor, &OtherAttributeKeys](auto Dummy) -> bool
+					if (Attribute == OtherAttribute)
 					{
-						using Type = decltype(Dummy);
+						TArray<PCGMetadataValueKey> ValueKeys;
+						Attribute->GetValueKeys(TArrayView<const PCGMetadataEntryKey>(InKeys), ValueKeys);
+						Attribute->SetValuesFromValueKeys(OutKeys, ValueKeys);
+					}
+					else
+					{
+						// Create accessor for the other attribute
+						TUniquePtr<const IPCGAttributeAccessor> OtherAttributeAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(OtherAttribute, InMetadata);
 
-						auto SetValues = [Attribute, &OutKeys](const TArrayView<Type>& View, const int32 Start, const int32 Range)
+						TArrayView<PCGMetadataEntryKey> InKeysView(InKeys);
+						FPCGAttributeAccessorKeysEntries OtherAttributeKeys(InKeysView);
+
+						if (!OtherAttributeAccessor)
 						{
-							TArrayView<PCGMetadataEntryKey> Keys(OutKeys.GetData() + Start, Range);
-							static_cast<FPCGMetadataAttribute<Type>*>(Attribute)->SetValues(Keys, View);
-						};
+							return;
+						}
 
-						return PCGMetadataElementCommon::ApplyOnAccessorRange<Type>(OtherAttributeKeys, *OtherAttributeAccessor, SetValues, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
-					};
+						auto GetAndSetValues = [Attribute, &OutKeys, &OtherAttributeAccessor, &OtherAttributeKeys](auto Dummy) -> bool
+							{
+								using Type = decltype(Dummy);
 
-					PCGMetadataAttribute::CallbackWithRightType(Attribute->GetTypeId(), GetAndSetValues);
+								auto SetValues = [Attribute, &OutKeys](const TArrayView<Type>& View, const int32 Start, const int32 Range)
+									{
+										TArrayView<PCGMetadataEntryKey> Keys(OutKeys.GetData() + Start, Range);
+										static_cast<FPCGMetadataAttribute<Type>*>(Attribute)->SetValues(Keys, View);
+									};
+
+								return PCGMetadataElementCommon::ApplyOnAccessorRange<Type>(OtherAttributeKeys, *OtherAttributeAccessor, SetValues, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
+							};
+
+						PCGMetadataAttribute::CallbackWithRightType(Attribute->GetTypeId(), GetAndSetValues);
+					}
 				}
-			}
-		});
+			});
 
-		AttributeOffset += AttributeCountInCurrentDispatch;
+			AttributeOffset += AttributeCountInCurrentDispatch;
+		}
 	}
-	AttributeLock.ReadUnlock();
 
 	if (InOutOptionalKeys)
 	{

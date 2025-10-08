@@ -31,7 +31,7 @@ private:
 	void RemoveFromCacheRecursive(UPCGGraph* InGraph);
 #endif // WITH_EDITOR
 
-	mutable FRWLock GraphToTaskMapLock;
+	mutable PCG::FSharedLock GraphToTaskMapLock;
 	TMap<UPCGGraph*, TArray<FPCGGraphTask>> GraphToTaskMap;
 	TMap<UPCGGraph*, FPCGStackContext> GraphToStackContextMap;
 
@@ -148,11 +148,11 @@ private:
 	bool bIsCooking = false;
 
 	FPCGElementPtr SharedTrivialElement;
-	FRWLock SharedTrivialElementLock;
+	PCG::FSharedLock SharedTrivialElementLock;
 
 	FPCGElementPtr SharedTrivialPostGraphElement;
-	FRWLock SharedTrivialPostGraphElementLock;
+	PCG::FSharedLock SharedTrivialPostGraphElementLock;
 
 	FPCGElementPtr SharedGatherElement;
-	FRWLock SharedGatherElementLock;
+	PCG::FSharedLock SharedGatherElementLock;
 };

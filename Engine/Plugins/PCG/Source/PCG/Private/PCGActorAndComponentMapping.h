@@ -247,11 +247,11 @@ private:
 
 	/** Mapping from grid size and grid coords to partition actor. We can only have 1 partition actor per grid cell. */
 	TMap<FPCGGridDescriptor, TMap<FIntVector, TObjectPtr<APCGPartitionActor>>> PartitionActorsMap;
-	mutable FRWLock PartitionActorsMapLock;
+	mutable PCG::FSharedLock PartitionActorsMapLock;
 
 	/** Mapping between original components and its overlapping partition actors. */
 	TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>> ComponentToPartitionActorsMap;
-	mutable FRWLock ComponentToPartitionActorsMapLock;
+	mutable PCG::FSharedLock ComponentToPartitionActorsMapLock;
 
 	/** Will hold all the components that are not partitioned (and not local) and are tracking something. Will be use to dispatch actor tracking updates. */
 	FPCGComponentOctreeAndMap NonPartitionedOctree;
@@ -269,7 +269,7 @@ private:
 	/** Same mapping but for always tracked keys */
 	TMap<FPCGSelectionKey, TSet<UPCGComponent*>> AlwaysTrackedKeysToComponentsMap;
 
-	mutable FRWLock TrackedComponentsLock;
+	mutable PCG::FSharedLock TrackedComponentsLock;
 
 	// Keep track of actors that aren't yet ready (or if the subsystem is not yet ready), whether we should dirty them in next tick.
 	TMap<TObjectKey<AActor>, TTuple<TObjectKey<UObject>, EChangedObjectReason>> DelayedChangedActors;

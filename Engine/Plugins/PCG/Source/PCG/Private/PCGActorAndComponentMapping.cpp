@@ -245,7 +245,7 @@ TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToRegisteredLocalCompon
 	const bool bIsRuntimeGenerated = OriginalComponent->IsManagedByRuntimeGenSystem();
 
 	// TODO: Might be more interesting to copy the set and release the lock.
-	FReadScopeLock ReadLock(ComponentToPartitionActorsMapLock);
+	PCG::TSharedScopeLock ReadLock(ComponentToPartitionActorsMapLock);
 	const TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = ComponentToPartitionActorsMap.Find(OriginalComponent);
 
 	if (!PartitionActorsPtr)
@@ -473,9 +473,9 @@ bool FPCGActorAndComponentMapping::RemapPCGComponent(const UPCGComponent* OldCom
 #endif
 
 	// Remap all previous instances
-	auto RemapPreviousInstances = [OldComponent, NewComponent](TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, FRWLock& Lock)
+	auto RemapPreviousInstances = [OldComponent, NewComponent](TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, PCG::FSharedLock& Lock)
 	{
-		FWriteScopeLock WriteLock(Lock);
+		PCG::TUniqueScopeLock WriteLock(Lock);
 
 		if (TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = Map.Find(OldComponent))
 		{
@@ -555,7 +555,7 @@ void FPCGActorAndComponentMapping::UnregisterPartitionedPCGComponent(UPCGCompone
 	// inside a lock. So copy the actors to clean up and release the lock before doing RemoveGraphInstance.
 	TSet<TObjectPtr<APCGPartitionActor>> PartitionActorsToCleanUp;
 	{
-		FWriteScopeLock WriteLock(ComponentToPartitionActorsMapLock);
+		PCG::TUniqueScopeLock WriteLock(ComponentToPartitionActorsMapLock);
 		TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = ComponentToPartitionActorsMap.Find(InComponent);
 
 		if (PartitionActorsPtr)
@@ -650,7 +650,7 @@ void FPCGActorAndComponentMapping::RegisterPartitionActor(APCGPartitionActor* In
 	check(PartitionActorDescriptor.GetGridSize() > 0);
 
 	{
-		FWriteScopeLock WriteLock(PartitionActorsMapLock);
+		PCG::TUniqueScopeLock WriteLock(PartitionActorsMapLock);
 
 		TMap<FIntVector, TObjectPtr<APCGPartitionActor>>& PartitionActorsMapGrid = PartitionActorsMap.FindOrAdd(PartitionActorDescriptor);
 		if (PartitionActorsMapGrid.Contains(GridCoord))
@@ -679,7 +679,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Register to all the components that intersect with the PA. Ignore for runtime generated, it is handled manually
 	if (!PartitionActorDescriptor.IsRuntime())
 	{
-		FWriteScopeLock WriteLock(ComponentToPartitionActorsMapLock);
+		PCG::TUniqueScopeLock WriteLock(ComponentToPartitionActorsMapLock);
 		ForAllIntersectingPartitionedComponents(FBoxCenterAndExtent(InActor->GetFixedBounds()), [this, InActor, WorldActor, PartitionActorDescriptor](UPCGComponent* Component)
 		{
 			// For each component, do the mapping if the component is generated or if the Partition Actor already has a local component
@@ -740,14 +740,14 @@ void FPCGActorAndComponentMapping::UnregisterPartitionActor(APCGPartitionActor* 
 
 	if (TMap<FIntVector, TObjectPtr<APCGPartitionActor>>* PartitionActorsMapGrid = PartitionActorsMap.Find(GridDescriptor))
 	{
-		FWriteScopeLock WriteLock(PartitionActorsMapLock);
+		PCG::TUniqueScopeLock WriteLock(PartitionActorsMapLock);
 		PartitionActorsMapGrid->Remove(GridCoord);
 	}
 
 	// Unregister from all intersecting components. Ignore for runtime generated, it is handled manually
 	if (!GridDescriptor.IsRuntime())
 	{
-		FWriteScopeLock WriteLock(ComponentToPartitionActorsMapLock);
+		PCG::TUniqueScopeLock WriteLock(ComponentToPartitionActorsMapLock);
 		ForAllIntersectingPartitionedComponents(FBoxCenterAndExtent(Actor->GetFixedBounds()), [this, Actor](UPCGComponent* Component)
 		{
 			TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = ComponentToPartitionActorsMap.Find(Component);
@@ -770,7 +770,7 @@ void FPCGActorAndComponentMapping::ForAllIntersectingPartitionActors(const FBox&
 
 	auto ForAllIntersectingPartitionActorsOfGridSize = [InFunc, &InBounds, this, bInBoundsAreEmpty](const FPCGGridDescriptor& GridDescriptor)
 	{
-		FReadScopeLock ReadLock(PartitionActorsMapLock);
+		PCG::TSharedScopeLock ReadLock(PartitionActorsMapLock);
 
 		const TMap<FIntVector, TObjectPtr<APCGPartitionActor>>* PartitionActorsMapGrid = PartitionActorsMap.Find(GridDescriptor);
 		if (!PartitionActorsMapGrid || PartitionActorsMapGrid->IsEmpty())
@@ -813,7 +813,7 @@ void FPCGActorAndComponentMapping::ForAllIntersectingPartitionActors(const FBox&
 
 	TArray<FPCGGridDescriptor> GridDescriptors;
 	{
-		FReadScopeLock ReadLock(PartitionActorsMapLock);
+		PCG::TSharedScopeLock ReadLock(PartitionActorsMapLock);
 
 		PartitionActorsMap.GenerateKeyArray(GridDescriptors);
 	}
@@ -866,7 +866,7 @@ void FPCGActorAndComponentMapping::UpdateMappingPCGComponentPartitionActor(UPCGC
 			TSet<TObjectPtr<APCGPartitionActor>> RemovedActors;
 
 			{
-				FWriteScopeLock WriteLock(ComponentToPartitionActorsMapLock);
+				PCG::TUniqueScopeLock WriteLock(ComponentToPartitionActorsMapLock);
 				TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors = ComponentToPartitionActorsMap.FindOrAdd(InComponent);
 
 				TSet<TObjectPtr<APCGPartitionActor>> NewMapping;
@@ -938,9 +938,9 @@ void FPCGActorAndComponentMapping::DeleteMappingPCGComponentPartitionActor(UPCGC
 		return;
 	}
 
-	auto DeleteMapping = [this, InComponent](TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, FRWLock& Lock)
+	auto DeleteMapping = [this, InComponent](TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, PCG::FSharedLock& Lock)
 	{
-		FWriteScopeLock WriteLock(Lock);
+		PCG::TUniqueScopeLock WriteLock(Lock);
 
 		if (TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = Map.Find(InComponent))
 		{
@@ -1001,7 +1001,7 @@ TSet<UPCGComponent*> FPCGActorAndComponentMapping::GetAllRegisteredComponents() 
 
 UPCGComponent* FPCGActorAndComponentMapping::GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent) const
 {	
-	FReadScopeLock ReadLock(PartitionActorsMapLock);
+	PCG::TSharedScopeLock ReadLock(PartitionActorsMapLock);
 
 	if (const TMap<FIntVector, TObjectPtr<APCGPartitionActor>>* PartitionActorsOnGrid = PartitionActorsMap.Find(GridDescriptor))
 	{
@@ -1017,7 +1017,7 @@ UPCGComponent* FPCGActorAndComponentMapping::GetLocalComponent(const FPCGGridDes
 
 APCGPartitionActor* FPCGActorAndComponentMapping::GetPartitionActor(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const
 {
-	FReadScopeLock ReadLock(PartitionActorsMapLock);
+	PCG::TSharedScopeLock ReadLock(PartitionActorsMapLock);
 
 	if (const TMap<FIntVector, TObjectPtr<APCGPartitionActor>>* PartitionActorsOnGrid = PartitionActorsMap.Find(GridDescriptor))
 	{
@@ -1245,9 +1245,8 @@ bool FPCGActorAndComponentMapping::IsActorTracked(const AActor* InActor) const
 
 void FPCGActorAndComponentMapping::ResetPartitionActorsMap()
 {
-	PartitionActorsMapLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(PartitionActorsMapLock);
 	PartitionActorsMap.Empty();
-	PartitionActorsMapLock.WriteUnlock();
 }
 
 void FPCGActorAndComponentMapping::RegisterDelegates()
