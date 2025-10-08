@@ -54,7 +54,29 @@ static EIngestCapability_ImageRotation ConvertImageRotation(::EImageRotation InI
 	}
 }
 
-FIngestJobExecutor::FIngestJobExecutor(FString InExecutorName, TSharedRef<FIngestJobQueue> InProcessingQueue, FOnComplete InOnComplete, FJobProcessingStateChanged InJobProcessingStateChanged) :
+TSharedRef<FIngestJobExecutor> FIngestJobExecutor::Create(
+	FString InExecutorName,
+	TSharedRef<FIngestJobQueue> InProcessingQueue,
+	FOnComplete InOnComplete,
+	FJobProcessingStateChanged InJobProcessingStateChanged
+)
+{
+	return MakeShared<FIngestJobExecutor>(
+		FPrivateToken(),
+		MoveTemp(InExecutorName),
+		MoveTemp(InProcessingQueue),
+		MoveTemp(InOnComplete),
+		MoveTemp(InJobProcessingStateChanged)
+	);
+}
+
+FIngestJobExecutor::FIngestJobExecutor(
+	FPrivateToken InPrivateToken,
+	FString InExecutorName,
+	TSharedRef<FIngestJobQueue> InProcessingQueue,
+	FOnComplete InOnComplete,
+	FJobProcessingStateChanged InJobProcessingStateChanged
+) :
 	ExecutorName(MoveTemp(InExecutorName)),
 	ProcessingQueue(MoveTemp(InProcessingQueue)),
 	Complete(MoveTemp(InOnComplete)),
@@ -83,8 +105,8 @@ uint32 FIngestJobExecutor::Run()
 {
 	while (!bStopRequested)
 	{
-		TPromise<void> Promise;
-		TFuture<void> Future = Promise.GetFuture();
+		TSharedRef<TPromise<void>> Promise = MakeShared<TPromise<void>>();
+		TFuture<void> Future = Promise->GetFuture();
 
 		TSharedPtr<FIngestJob> Job = ProcessingQueue->ClaimFirstPending(FIngestJob::EProcessingState::Running);
 
@@ -96,9 +118,15 @@ uint32 FIngestJobExecutor::Run()
 
 			FScopeLock Lock(&CriticalSection);
 
+			// RunIngest MUST set the promise for us to terminate cleanly, so we pass shared references to keep things alive in
+			// the various callbacks inside RunIngest, just to help ensure this. Weak ptrs or references etc. would open up
+			// possibilities (every time you try to .Pin()) for that not to be the case. Since these callbacks are a part of
+			// the process handle inside the context object (which is set as a member of this class), everything should be well
+			// within our control.
+
 			// Note: This may be a blocking call depending on how the capture device has been implemented. If so, this 
 			// may take a while to stop (no way to cancel in that case).
-			TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngestContext = RunIngest(*Job, Promise);
+			TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngestContext = RunIngest(Job.ToSharedRef(), Promise);
 			
 			// Check the context in case the device has been removed during the RunIngest call
 			if (RunIngestContext)
@@ -116,7 +144,7 @@ uint32 FIngestJobExecutor::Run()
 		else
 		{
 			// Job queue depleted, stop the executor
-			Promise.SetValue();
+			Promise->SetValue();
 			bStopRequested = true;
 		}
 
@@ -168,8 +196,10 @@ void FIngestJobExecutor::Exit()
 	Complete.ExecuteIfBound();
 }
 
-TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(FIngestJob& InJob, TPromise<void>& InPromise)
+TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(TSharedRef<FIngestJob> InJob, TSharedRef<TPromise<void>> InPromise)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FIngestJobExecutor_RunIngest);
+
 	if (!GEditor)
 	{
 		FText Message = LOCTEXT("IngestProcessStateMessage_GeditorUnavailable", "Ingest failed, GEditor unavailble");
@@ -180,15 +210,15 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
-		InJob.SetProcessingState(FIngestJob::FProcessingState{ FIngestJob::EProcessingState::Aborted, MoveTemp(Message) });
-		InPromise.SetValue();
+		InJob->SetProcessingState(FIngestJob::FProcessingState{ FIngestJob::EProcessingState::Aborted, MoveTemp(Message) });
+		InPromise->SetValue();
 		return nullptr;
 	}
 
 	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	check(DeviceSubsystem);
 
-	const TObjectPtr<ULiveLinkDevice>* DevicePtr = DeviceSubsystem->GetDeviceMap().Find(InJob.GetCaptureDeviceId());
+	const TObjectPtr<ULiveLinkDevice>* DevicePtr = DeviceSubsystem->GetDeviceMap().Find(InJob->GetCaptureDeviceId());
 
 	if (!DevicePtr)
 	{
@@ -200,8 +230,8 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
-		InJob.SetProcessingState(FIngestJob::FProcessingState{ FIngestJob::EProcessingState::Aborted, MoveTemp(Message) });
-		InPromise.SetValue();
+		InJob->SetProcessingState(FIngestJob::FProcessingState{ FIngestJob::EProcessingState::Aborted, MoveTemp(Message) });
+		InPromise->SetValue();
 		return nullptr;
 	}
 
@@ -224,17 +254,17 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 	GeneralNamingTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 	GeneralNamingTokenArgs.bNativeOnly = true;
 
-	const FIngestJob::FSettings Settings = InJob.GetSettings();
+	const FIngestJob::FSettings Settings = InJob->GetSettings();
 	// If everything is working correctly the upload host name should never be empty.
 	check(!Settings.UploadHostName.IsEmpty());
 
 	FStringFormatNamedArguments GeneralArgs;
 	{
 		using namespace UE::CaptureManager;
-		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::IdKey)).Name, InJob.GetTakeMetadata().UniqueId);
+		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::IdKey)).Name, InJob->GetTakeMetadata().UniqueId);
 		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::DeviceKey)).Name, DeviceName.ToString());
-		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::SlateKey)).Name, InJob.GetTakeMetadata().Slate);
-		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::TakeKey)).Name, InJob.GetTakeMetadata().TakeNumber);
+		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::SlateKey)).Name, InJob->GetTakeMetadata().Slate);
+		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::TakeKey)).Name, InJob->GetTakeMetadata().TakeNumber);
 	}
 
 	FString WorkingDirectory = FString::Format(*Settings.WorkingDirectory, GeneralArgs);
@@ -273,13 +303,13 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
-		InJob.SetProcessingState(FIngestJob::FProcessingState{FIngestJob::EProcessingState::Aborted, MoveTemp(Message)});
-		InPromise.SetValue();
+		InJob->SetProcessingState(FIngestJob::FProcessingState{FIngestJob::EProcessingState::Aborted, MoveTemp(Message)});
+		InPromise->SetValue();
 		return nullptr;
 	}
 
 	FIngestProcessFinishReporter ProcessFinished = FIngestProcessFinishReporter::Type::CreateLambda(
-		[this, &InPromise, &InJob](const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> IngestError)
+		[This = AsShared(), Promise = InPromise, Job = InJob](const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> IngestError) mutable
 		{
 			FIngestJob::EProcessingState ProcessingState;
 			FText Message;
@@ -290,13 +320,13 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 			{
 				ProcessingState = FIngestJob::EProcessingState::Aborted;
 				Message = FText::Format(LOCTEXT("IngestProcessStateMessage_Aborted", "Ingest failed : {0} (Error code : {1})"), FText::FromString(IngestError.GetError().GetMessage()), FText::AsNumber(IngestError.GetError().GetCode()));
-				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] %s"), *ExecutorName, *Message.ToString());
+				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] %s"), *This->ExecutorName, *Message.ToString());
 				bIsDone = true;
 			}
 			else if (bIsDone)
 			{
 				ProcessingState = FIngestJob::EProcessingState::Complete;
-				InJob.SetProgress(1.0);
+				Job->SetProgress(1.0);
 				Message = LOCTEXT("IngestProcessStateMessage_Complete", "Success");
 			}
 			else
@@ -305,29 +335,29 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 				Message = LOCTEXT("IngestProcessStateMessage_Running", "Running...");
 			}
 
-			InJob.SetProcessingState(FIngestJob::FProcessingState{ ProcessingState, MoveTemp(Message) });
-			JobProcessingStateChanged.ExecuteIfBound(InJob.GetGuid(), ProcessingState);
+			Job->SetProcessingState(FIngestJob::FProcessingState{ ProcessingState, MoveTemp(Message) });
+			This->JobProcessingStateChanged.ExecuteIfBound(Job->GetGuid(), ProcessingState);
 			
 			if (bIsDone)
 			{
-				InPromise.SetValue();
+				Promise->SetValue();
 			}
 		}
 	);
 
 	FIngestProcessProgressReporter ProgressReporter = FIngestProcessProgressReporter::Type::CreateLambda(
-		[&InJob, LastProgress = 0.0](const UIngestCapability_ProcessHandle* InProcessHandle, const double Progress) mutable
+		[Job = InJob, LastProgress = 0.0](const UIngestCapability_ProcessHandle* InProcessHandle, const double Progress) mutable
 		{
 			// A little sanity check that we're receiving updates in the expected order.
 			check(Progress >= LastProgress);
 			LastProgress = Progress;
 
-			InJob.SetProgress(Progress);
+			Job->SetProgress(Progress);
 		}
 	);
 
 	TStrongObjectPtr<UIngestCapability_ProcessHandle> ProcessHandle(
-		ILiveLinkDeviceCapability_Ingest::Execute_CreateIngestProcess(Device, InJob.GetTakeId(), InJob.GetPipelineConfig()));
+		ILiveLinkDeviceCapability_Ingest::Execute_CreateIngestProcess(Device, InJob->GetTakeId(), InJob->GetPipelineConfig()));
 
 	ProcessHandle->OnProcessFinishReporter() = MoveTemp(ProcessFinished);
 	ProcessHandle->OnProcessProgressReporter() = MoveTemp(ProgressReporter);

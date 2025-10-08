@@ -28,13 +28,10 @@ protected:
 	UE_API void Initialize(FMessageEndpointBuilder& InBuilder);
 
 private:
-
-	using FFeatureBase::Endpoint;
-	using FFeatureBase::Address;
-
 	UE_API void HandleUploadStateMessage(const FUploadState& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 	UE_API void HandleUploadFinishedMessage(const FUploadFinished& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 
+	FCriticalSection CriticalSection;
 	FUploadStateCallback StateCallback;
 	FUploadFinishedCallback FinishedCallback;
 };

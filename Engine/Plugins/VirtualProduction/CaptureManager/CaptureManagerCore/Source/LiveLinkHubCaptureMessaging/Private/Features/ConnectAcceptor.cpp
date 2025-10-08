@@ -41,7 +41,7 @@ void FConnectAcceptor::Disconnect()
 
 		LastPingRequest = 0.0f;
 
-		ConnectionLostHandler.ExecuteIfBound(Address);
+		ConnectionLostHandler.ExecuteIfBound(GetAddress());
 	}
 }
 
@@ -52,7 +52,9 @@ bool FConnectAcceptor::IsConnected() const
 
 void FConnectAcceptor::Initialize(FMessageEndpointBuilder& InBuilder)
 {
-	InBuilder.Handling<FConnectRequest>(this, &FConnectAcceptor::ConnectRequestHandler)
+	InBuilder
+		.Handling<FConnectRequest>(this, &FConnectAcceptor::ConnectRequestHandler)
+		.Handling<FCaptureManagerHangUp>(this, &FConnectAcceptor::OnHangUpReceived)
 		.Handling<FPingMessage>(this, &FConnectAcceptor::HandleKeepAlive);
 }
 
@@ -85,12 +87,22 @@ void FConnectAcceptor::ConnectRequestHandler(const FConnectRequest& InRequest, c
 	Response->Guid = FGuid::NewGuid();
 	Response->RequestGuid = InRequest.Guid;
 
-	Endpoint->Send(Response, Address);
+	SendMessage(Response);
 
 	if (Response->Status == EStatus::Ok)
 	{
 		bConnected = true;
 	}
+}
+
+void FConnectAcceptor::OnHangUpReceived(
+	const FCaptureManagerHangUp& InRequest,
+	const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext
+)
+{
+	// The connection we currently have has been dropped from the other side.
+	// Disconnect so we're ready to accept new connections.
+	Disconnect();
 }
 
 void FConnectAcceptor::HandleKeepAlive(const FPingMessage& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
@@ -105,7 +117,7 @@ void FConnectAcceptor::HandleKeepAlive(const FPingMessage& InRequest, const TSha
 	Response->Guid = FGuid::NewGuid();
 	Response->RequestGuid = InRequest.Guid;
 
-	Endpoint->Send(Response, Address);
+	SendMessage(Response);
 
 	LastPingRequest = FPlatformTime::Seconds();
 }

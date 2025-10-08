@@ -27,9 +27,6 @@ protected:
 private:
 
 	UE_API EStatus ConvertStatus(int32 InCode);
-
-	using FFeatureBase::Endpoint;
-	using FFeatureBase::Address;
 };
 
 #undef UE_API

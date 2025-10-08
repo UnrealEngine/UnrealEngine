@@ -55,7 +55,7 @@ private:
 
 	const int32 NumExecutors;
 	std::atomic<int32> NumExecutorsRunning = 0;
-	TArray<TUniquePtr<FIngestJobExecutor>> Executors;
+	TArray<TSharedRef<FIngestJobExecutor>> Executors;
 	TSharedRef<FIngestJobQueue> ProcessingQueue;
 	std::atomic<bool> bStopRequested = false;
 

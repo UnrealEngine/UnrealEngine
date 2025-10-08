@@ -12,7 +12,7 @@ void FUploadStateSender::SendUploadStateMessage(const FGuid& InCaptureSourceId, 
 	Message->TakeUploadId = InTakeUploadId;
 	Message->Progress = InProgress;
 
-	Endpoint->Send(Message, Address);
+	SendMessage(Message);
 }
 
 void FUploadStateSender::SendUploadDoneMessage(const FGuid& InCaptureSourceId, const FGuid& InTakeUploadId, FString InMessage, int32 InCode)
@@ -24,12 +24,11 @@ void FUploadStateSender::SendUploadDoneMessage(const FGuid& InCaptureSourceId, c
 	Message->Message = MoveTemp(InMessage);
 	Message->Status = ConvertStatus(InCode);
 
-	Endpoint->Send(Message, Address);
+	SendMessage(Message);
 }
 
 void FUploadStateSender::Initialize(FMessageEndpointBuilder& InBuilder)
 {
-	// Empty
 }
 
 EStatus FUploadStateSender::ConvertStatus(const int32 InCode)

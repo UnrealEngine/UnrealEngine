@@ -64,6 +64,12 @@ struct FConnectResponse : public FBaseResponse
 };
 
 USTRUCT()
+struct FCaptureManagerHangUp : public FBaseMessage
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
 struct FDiscoveryRequest
 {
 	GENERATED_BODY()

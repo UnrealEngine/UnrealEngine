@@ -35,6 +35,7 @@ protected:
 private:
 
 	UE_API void ConnectRequestHandler(const FConnectRequest& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
+	UE_API void OnHangUpReceived(const FCaptureManagerHangUp& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 	UE_API void HandleKeepAlive(const FPingMessage& InRequest, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 
 	UE_API void CheckConnectionActivity();
@@ -42,16 +43,14 @@ private:
 	double LastPingRequest = 0.0f;
 	double InactivityTimeout = 20.0f; // seconds
 
-	FConnectAccepted ConnectHandler;
-	FConnectionLostHandler ConnectionLostHandler;
-
-	using FFeatureBase::Endpoint;
-	using FFeatureBase::Address;
-
 	TSharedRef<UE::CaptureManager::FCaptureTimerManager> TimerManager;
 	UE::CaptureManager::FCaptureTimerManager::FTimerHandle ClientActivity;
 
 	std::atomic_bool bConnected = false;
+
+	FCriticalSection CriticalSection;
+	FConnectAccepted ConnectHandler;
+	FConnectionLostHandler ConnectionLostHandler;
 };
 
 #undef UE_API
