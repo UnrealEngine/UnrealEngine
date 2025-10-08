@@ -38,19 +38,27 @@ void SMetaHumanCalibrationSingleImageViewer::ShowImage(int32 InImageIndex)
 		return;
 	}
 
-	if (CameraImageTexture)
-	{
-		CameraImageTexture->MarkAsGarbage();
-		CameraImageTexture = nullptr;
-	}
-
 	TOptional<FImage> MaybeImage = UE::MetaHuman::Image::GetImage(Images[InImageIndex]);
 	if (!MaybeImage.IsSet())
 	{
 		return;
 	}
 
-	CameraImageTexture.Reset(FImageUtils::CreateTexture2DFromImage(MaybeImage.GetValue()));
+	if (CameraImageTexture)
+	{
+		CameraImageTexture->MarkAsGarbage();
+		CameraImageTexture = nullptr;
+		CameraImageViewerBrush.SetResourceObject(nullptr);
+	}
+
+	UTexture2D* Texture = FImageUtils::CreateTexture2DFromImage(MaybeImage.GetValue());
+
+	if (!Texture)
+	{
+		return;
+	}
+
+	CameraImageTexture.Reset(Texture);
 
 	CameraImageViewerBrush.SetResourceObject(CameraImageTexture.Get());
 	CameraImageViewerBrush.SetImageSize(FVector2D(CameraImageTexture->GetSizeX(), CameraImageTexture->GetSizeY()));
