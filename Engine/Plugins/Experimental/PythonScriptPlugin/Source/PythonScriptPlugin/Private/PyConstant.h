@@ -11,7 +11,7 @@
 extern PyTypeObject PyConstantDescrType;
 
 /** Initialize the PyConstant types */
-void InitializePyConstant();
+bool InitializePyConstant();
 
 /** Function pointer used to convert a constant value pointer into a Python object */
 typedef PyObject*(*PyConstantGetter)(PyTypeObject*, const void*);

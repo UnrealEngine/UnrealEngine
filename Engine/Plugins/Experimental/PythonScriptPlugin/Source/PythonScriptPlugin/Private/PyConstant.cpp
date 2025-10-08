@@ -6,9 +6,15 @@
 
 #if WITH_PYTHON
 
-void InitializePyConstant()
+bool InitializePyConstant()
 {
-	PyType_Ready(&PyConstantDescrType);
+	if (!ensure(PyType_Ready(&PyConstantDescrType) == 0))
+	{
+		PyUtil::LogPythonError();
+		UE_LOG(LogPython, Error, TEXT("PyType_Ready(&PyConstantDescrType) failed! Python will be disabled."))
+		return false;
+	}
+	return true;
 }
 
 bool FPyConstantDef::AddConstantToType(FPyConstantDef* InConstant, PyTypeObject* InType)

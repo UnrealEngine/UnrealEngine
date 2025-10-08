@@ -61,13 +61,31 @@ private:
 
 FPyCFunctionWithClosureObjectFreeList* PyCFunctionWithClosureObjectFreeList = nullptr;
 
-void InitializePyMethodWithClosure()
+bool InitializePyMethodWithClosure()
 {
-	PyType_Ready(&PyCFunctionWithClosureType);
-	PyType_Ready(&PyMethodWithClosureDescrType);
-	PyType_Ready(&PyClassMethodWithClosureDescrType);
+	if (!ensure(PyType_Ready(&PyCFunctionWithClosureType) == 0))
+	{
+		PyUtil::LogPythonError();
+		UE_LOG(LogPython, Error, TEXT("PyType_Ready(&PyCFunctionWithClosureType) failed! Python will be disabled."))
+		return false;
+	}
+
+	if (!ensure(PyType_Ready(&PyMethodWithClosureDescrType) == 0))
+	{
+		PyUtil::LogPythonError();
+		UE_LOG(LogPython, Error, TEXT("PyType_Ready(&PyMethodWithClosureDescrType) failed! Python will be disabled."))
+		return false;
+	}
+	
+	if (!ensure(PyType_Ready(&PyClassMethodWithClosureDescrType) == 0))
+	{
+		PyUtil::LogPythonError();
+		UE_LOG(LogPython, Error, TEXT("PyType_Ready(&PyClassMethodWithClosureDescrType) failed! Python will be disabled."))
+		return false;
+	}
 
 	PyCFunctionWithClosureObjectFreeList = new FPyCFunctionWithClosureObjectFreeList();
+	return true;
 }
 
 void ShutdownPyMethodWithClosure()
