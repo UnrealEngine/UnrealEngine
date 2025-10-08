@@ -1794,7 +1794,7 @@ void MegaLights::RayTraceLightSamples(
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FEnableFarFieldTracing>(bUseFarField);
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FHairVoxelTraces>(bHairVoxelTraces);
-				PermutationVector.Set<FHardwareRayTraceLightSamples::FDistantScreenTraces>(false);
+				PermutationVector.Set<FHardwareRayTraceLightSamples::FDistantScreenTraces>(MegaLights::UseDistantScreenTraces(View, bUseFarField));
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FDebugMode>(bDebug);
 				PermutationVector = FHardwareRayTraceLightSamples::RemapPermutation(PermutationVector);
 
