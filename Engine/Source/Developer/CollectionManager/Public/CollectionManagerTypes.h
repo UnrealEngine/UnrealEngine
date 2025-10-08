@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/EnumRange.h"
 #include "UObject/SoftObjectPath.h"
 #include "ISourceControlState.h"
 
@@ -189,6 +190,8 @@ struct ECollectionShareType
 		return false;
 	}
 };
+
+ENUM_RANGE_BY_COUNT(ECollectionShareType::Type, ECollectionShareType::CST_All);
 
 /** Controls how the collections manager will recurse when performing work against a given collection */
 struct ECollectionRecursionFlags
