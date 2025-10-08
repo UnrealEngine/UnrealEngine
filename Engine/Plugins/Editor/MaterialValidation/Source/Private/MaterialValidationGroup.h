@@ -29,9 +29,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = Material)
 	TArray<FString> Approvers;
 
-	/** Array of directory paths where UMaterial creation requires approval. */
+	/** Array of explicit directory paths that we use when searching for UMaterial packages that need validating. */
 	UPROPERTY(EditAnywhere, Category = Material)
 	TArray<FDirectoryPath> MaterialPaths;
+
+	/** Use the project content path in addition to MaterialPaths when searching for UMaterials. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Include All Project Content"))
+	bool bAddProjectPath;
+
+	/** Use all project plugin content paths in addition to MaterialPaths when searching for UMaterials. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Include All Project Plugin Content"))
+	bool bAddProjectPluginPaths;
 
 	/** Map of UMaterial assets to validation descriptions. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayThumbnail = False, HidePinAssetPicker = True))

@@ -96,7 +96,7 @@ bool UMaterialValidationCommandlet::ShouldSkipPackage(const FString& Filename)
 void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object, bool& bSavePackage)
 {
 	UMaterialValidationGroup* Group = Cast<UMaterialValidationGroup>(Object);
-	if (Group == nullptr || !bSavePackage)
+	if (Group == nullptr)
 	{
 		return;
 	}
@@ -107,17 +107,7 @@ void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object,
 	{
 		UE_LOG(LogMaterialValidation, Log, TEXT("Adding Materials."));
 
-		TArray<FString> Paths;
-		Paths.Reserve(Group->MaterialPaths.Num());
-		for (FDirectoryPath Path : Group->MaterialPaths)
-		{
-			Paths.Add(Path.Path);
-		}
-
-		for (FString const& Path : Paths)
-		{
-			UMaterialValidationLibrary::AddMaterialsDirectoriesToGroup(Group, Paths, /*bInUpdatePermuatations*/false);
-		}
+		UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(Group);
 	}
 
 	if (bDumpNonApprovedMaterialInstances)
@@ -139,6 +129,8 @@ void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object,
 
 		UMaterialValidationLibrary::UpdateAllMaterialsInGroup(Group);
 	}
+
+	bSavePackage = bSavePackage || bAddMaterialsFromDirectories || bUpdateApprovedMaterialsInstances;
 
 	UE_LOG(LogMaterialValidation, Log, TEXT("Commandlet End '%s'"), *Group->GetName());
 }

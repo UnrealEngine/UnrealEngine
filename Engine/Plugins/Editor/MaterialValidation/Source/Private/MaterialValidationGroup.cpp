@@ -4,7 +4,6 @@
 
 #include "MaterialValidationLibrary.h"
 #include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialValidationGroup)
 
@@ -31,17 +30,7 @@ void UMaterialValidationGroup::PostEditChangeProperty(FPropertyChangedEvent& Pro
 
 void UMaterialValidationGroup::UpdateFromPaths()
 {
-	if (MaterialPaths.Num())
-	{
-		TArray<FString> Paths;
-		Paths.Reserve(MaterialPaths.Num());
-		for (FDirectoryPath Path : MaterialPaths)
-		{
-			Paths.Add(Path.Path);
-		}
-	
-		UMaterialValidationLibrary::AddMaterialsDirectoriesToGroup(this, Paths, /*bInUpdatePermuatations*/false);
-	}
+	UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(this);
 }
 
 void UMaterialValidationGroup::Update()

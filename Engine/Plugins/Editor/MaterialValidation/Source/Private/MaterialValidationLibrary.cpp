@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Interfaces/IPluginManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialValidationConfig.h"
@@ -273,45 +274,75 @@ void UMaterialValidationLibrary::AddMaterialsToGroup(UMaterialValidationGroup* I
 	InGroup->Modify();
 }
 
-void UMaterialValidationLibrary::AddMaterialsDirectoriesToGroup(UMaterialValidationGroup* InGroup, TArray<FString> const& InDirectoryPaths, bool bInUpdatePermutations)
+void UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(UMaterialValidationGroup* InGroup)
 {
 	if (InGroup == nullptr)
 	{
 		return;
 	}
 
+	// Gather all directory search paths.
+	TArray<FString> SearchPaths;
+	for (FDirectoryPath Path : InGroup->MaterialPaths)
+	{
+		SearchPaths.Add(Path.Path);
+	}
+
+	if (InGroup->bAddProjectPath)
+	{
+		SearchPaths.Add(TEXT("/Game/"));
+	}
+
+	if (InGroup->bAddProjectPluginPaths)
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+		TArray<TSharedRef<IPlugin>> Plugins = PluginManager.GetDiscoveredPlugins();
+		for (TSharedRef<IPlugin> const& Plugin : Plugins)
+		{
+			if (Plugin->CanContainContent())
+			{
+				if (FPaths::IsUnderDirectory(Plugin->GetContentDir(), FPaths::ProjectDir()))
+				{
+					SearchPaths.Add(FString::Printf(TEXT("/%s/"), *Plugin->GetName()));
+				}
+			}
+		}
+	}
+
+	// Iterate over search paths and gather all UMaterials found in the asset registry.
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	TArray<FAssetData> AssetDatas;
 
-	for (FString const& DirectoryPath : InDirectoryPaths)
+	for (FString const& SearchPath : SearchPaths)
 	{
 		FARFilter Filter;
-		Filter.PackagePaths.Add(*DirectoryPath);
+		Filter.PackagePaths.Add(*SearchPath);
 		Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
 		Filter.bRecursivePaths = true;
 
 		AssetRegistryModule.Get().GetAssets(Filter, AssetDatas);
 	}
 		
-	UE_LOG(LogMaterialValidation, Log, TEXT("Found %d materials in %d directories."), AssetDatas.Num(), InDirectoryPaths.Num());
+	UE_LOG(LogMaterialValidation, Log, TEXT("Found %d materials in %d directories."), AssetDatas.Num(), SearchPaths.Num());
 
+	// Iterate over UMaterial assets and add them if not found.
+	int32 bNumAdded = 0;
 	for (FAssetData const& AssetData : AssetDatas)
 	{
-		UE_LOG(LogMaterialValidation, Log, TEXT("Adding material '%s' to '%s'."), *AssetData.AssetName.ToString(), *InGroup->GetName());
-
 		TSoftObjectPtr<UMaterial> MaterialSoftPtr(AssetData.ToSoftObjectPath());
-		FMaterialValidationDesc& Desc = InGroup->Materials.FindOrAdd(MaterialSoftPtr);
 
-		if (bInUpdatePermutations)
+		if (!InGroup->Materials.Contains(MaterialSoftPtr))
 		{
-			if (UMaterial* Material = Cast<UMaterial>(AssetData.GetAsset()))
-			{
-				MaterialValidationLibrary::UpdateValidMaterialInstances(*Material, Desc);
-			}
+			UE_LOG(LogMaterialValidation, Log, TEXT("Adding material '%s' to '%s'."), *AssetData.AssetName.ToString(), *InGroup->GetName());
+			InGroup->Materials.Add(MaterialSoftPtr);
+			bNumAdded++;
 		}
 	}
 
-	InGroup->Modify();
+	if (bNumAdded)
+	{
+		InGroup->Modify();
+	}
 }
 
 void UMaterialValidationLibrary::UpdateAllMaterialsInGroup(UMaterialValidationGroup* InGroup)

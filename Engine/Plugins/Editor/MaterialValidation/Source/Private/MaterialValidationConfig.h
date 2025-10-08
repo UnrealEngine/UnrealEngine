@@ -31,7 +31,7 @@ public:
 	/** Set true to enable validation. */
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (DisplayName = "Enable Validation"))
 	bool bEnable = false;
-	/** Set true to enable validation. */
+	/** Set levels where validation occurs. */
 	UPROPERTY(config, EditAnywhere, Category = MaterialPermutationBudget, meta = (EditCondition = "bEnable"))
 	EMaterialValidationLevel ValidationLevel = EMaterialValidationLevel::DisplayOnly;
 	/** An array of Material Validation Groups to use during validation. */

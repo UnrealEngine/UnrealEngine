@@ -13,6 +13,7 @@ namespace UnrealBuildTool.Rules
 				"DataValidation",
 				"DeveloperSettings",
 				"Engine",
+				"Projects",
 				"MaterialEditor",
 				"RHI",
 				"UnrealEd",

@@ -43,14 +43,14 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	static void AddMaterialsToGroup(UMaterialValidationGroup* InGroup, TArray<UMaterial*> const& InMaterials, bool bInUpdatePermutations);
 
 	/**
-	 * Add UMaterials found in directories to a Material Validation Group.
+	 * Add all UMaterials to the Material Validation Group which are found in its material search directories.
+	 * This will only add materials, and not remove existing ones.
+	 * Materials are not updated with their permutations, so that newly found materials will have no approved permutations.
 	 *
 	 * @param InGroup				The group to add materials to.
-	 * @param InDirectoryPaths		The array of directories in which to find materials to add.
-	 * @param bInUpdatePermutations	true to calculate and register all existing permutations for the materials (can be slow to load and analyze the tree of material instances).
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
-	static void AddMaterialsDirectoriesToGroup(UMaterialValidationGroup* InGroup, TArray<FString> const& InDirectoryPaths, bool bInUpdatePermutations);
+	static void AddMaterialsFromGroupDirectoryPaths(UMaterialValidationGroup* InGroup);
 
 	/**
 	 * Recalculate and reregister all existing permutations for all the existing materials in a Material Validation Group (can be slow to load and analyze the tree of material instances).
