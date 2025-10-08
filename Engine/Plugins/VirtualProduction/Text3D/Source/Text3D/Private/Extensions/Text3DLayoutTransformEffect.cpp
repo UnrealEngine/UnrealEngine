@@ -63,6 +63,17 @@ void UText3DLayoutTransformEffect::SetLocationEaseCurve(UCurveFloat* InEaseCurve
 	OnTransformOptionsChanged();
 }
 
+void UText3DLayoutTransformEffect::SetLocationStagger(bool bInStagger)
+{
+	if (bLocationStagger == bInStagger)
+	{
+		return;
+	}
+
+	bLocationStagger = bInStagger;
+	OnTransformOptionsChanged();
+}
+
 void UText3DLayoutTransformEffect::SetScaleEnabled(bool bEnabled)
 {
 	if (bScaleEnabled != bEnabled)
@@ -120,6 +131,17 @@ void UText3DLayoutTransformEffect::SetScaleEaseCurve(UCurveFloat* InEaseCurve)
 	OnTransformOptionsChanged();
 }
 
+void UText3DLayoutTransformEffect::SetScaleStagger(bool bInStagger)
+{
+	if (bScaleStagger == bInStagger)
+	{
+		return;
+	}
+
+	bScaleStagger = bInStagger;
+	OnTransformOptionsChanged();
+}
+
 void UText3DLayoutTransformEffect::SetRotationEnabled(bool bEnabled)
 {
 	if (bRotationEnabled != bEnabled)
@@ -174,6 +196,17 @@ void UText3DLayoutTransformEffect::SetRotationEaseCurve(UCurveFloat* InEaseCurve
 	}
 
 	RotationEaseCurve = InEaseCurve;
+	OnTransformOptionsChanged();
+}
+
+void UText3DLayoutTransformEffect::SetRotationStagger(bool bInStagger)
+{
+	if (bRotationStagger == bInStagger)
+	{
+		return;
+	}
+
+	bRotationStagger = bInStagger;
 	OnTransformOptionsChanged();
 }
 
@@ -248,21 +281,21 @@ void UText3DLayoutTransformEffect::ApplyEffect(uint32 InGlyphIndex, uint32 InGly
 
 	if (bLocationEnabled)
 	{
-		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, LocationOrder, LocationProgress, LocationEaseCurve);
+		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, LocationOrder, LocationProgress, LocationEaseCurve, bLocationStagger);
 		const FVector Location = LocationBegin + (LocationEnd - LocationBegin) * Effect;
 		CharacterTransform.AddToTranslation(Location);
 	}
 
 	if (bScaleEnabled)
 	{
-		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, ScaleOrder, ScaleProgress, ScaleEaseCurve);
+		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, ScaleOrder, ScaleProgress, ScaleEaseCurve, bScaleStagger);
 		const FVector Scale = ScaleBegin + (ScaleEnd - ScaleBegin) * Effect;
 		CharacterTransform.MultiplyScale3D(Scale.ComponentMax(FVector(UE_KINDA_SMALL_NUMBER)));
 	}
 
 	if (bRotationEnabled)
 	{
-		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, RotationOrder, RotationProgress, RotationEaseCurve);
+		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, RotationOrder, RotationProgress, RotationEaseCurve, bRotationStagger);
 		const FRotator Rotator = RotationBegin + (RotationEnd - RotationBegin) * Effect;
 		CharacterTransform.ConcatenateRotation(Rotator.Quaternion());
 	}
@@ -303,13 +336,14 @@ int32 UText3DLayoutTransformEffect::GetEffectPosition(int32 Index, int32 Total, 
 	return Index;
 }
 
-float UText3DLayoutTransformEffect::CalculateEffect(int32 InIndex, int32 InTotal, EText3DCharacterEffectOrder InOrder, float InProgress, const UCurveFloat* InEaseCurve) const
+float UText3DLayoutTransformEffect::CalculateEffect(int32 InIndex, int32 InTotal, EText3DCharacterEffectOrder InOrder, float InProgress, const UCurveFloat* InEaseCurve, bool bInStagger) const
 {
 	const int32 Position = GetEffectPosition(InIndex, InTotal, InOrder);
 	const float NormalizedProgress = FMath::Clamp(InProgress * 0.01f, 0.0f, 1.0f);
 	const float StaggerAmount = 1.0f / FMath::Max(1, InTotal);
 	const float CharacterStart = Position * StaggerAmount;
-	const float CharacterProgress = FMath::Clamp((NormalizedProgress - CharacterStart) / (1.0f - CharacterStart), 0.0f, 1.0f);
+	const float StaggerProgress = bInStagger ? StaggerAmount : 1.0f - CharacterStart;
+	const float CharacterProgress = FMath::Clamp((NormalizedProgress - CharacterStart) / StaggerProgress, 0.0f, 1.0f);
 	float CharacterEased = CharacterProgress;
 
 	if (InEaseCurve)
