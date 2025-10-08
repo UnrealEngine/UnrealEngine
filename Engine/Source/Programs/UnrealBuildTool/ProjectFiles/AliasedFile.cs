@@ -1,13 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using System;
 
 namespace UnrealBuildTool
 {
 	/// <summary>
 	/// Class that stores info about aliased file.
 	/// </summary>
-	struct AliasedFile
+	struct AliasedFile : IComparable<AliasedFile>
 	{
 		public AliasedFile(FileReference Location, string FileSystemPath, string ProjectPath)
 		{
@@ -15,6 +16,9 @@ namespace UnrealBuildTool
 			this.FileSystemPath = FileSystemPath;
 			this.ProjectPath = ProjectPath;
 		}
+
+		public int CompareTo(AliasedFile other) => string.CompareOrdinal(Location.FullName, other.Location.FullName);
+
 
 		// Full location on disk.
 		public readonly FileReference Location;

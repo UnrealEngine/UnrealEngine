@@ -9,7 +9,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -516,7 +515,7 @@ namespace UnrealBuildTool
 					IncludePaths.Add(GeneratedCodeDirectoryUHT!);
 				}
 
-				if (bHasVerse || bForceAddIncludePath)
+				if (bHasVerse || bForceAddGeneratedCodeIncludePath) // bHasVerse should be up-to-date already from ctor.. so does not need to always be added when generating project files
 				{
 					IncludePaths.Add(GeneratedCodeDirectoryVNI!);
 				}
@@ -1326,6 +1325,8 @@ namespace UnrealBuildTool
 			return HeaderFileItems;
 		}
 
+		static ConcurrentDictionary<string, Lazy<HashSet<string>>> s_sharedPchModuleDependenciesCache = [];
+
 		/// <summary>
 		/// Gets the list of module dependencies that this module declares and then tries to optimize the list to what is actually used by the header.
 		/// </summary>
@@ -1335,15 +1336,48 @@ namespace UnrealBuildTool
 		/// <returns>Returns an optimized list of modules this module's shared PCH uses</returns>
 		private HashSet<UEBuildModule> GetSharedPCHModuleDependencies(CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger)
 		{
-			Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag = new Dictionary<UEBuildModule, bool>();
+			Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag = new();
 			FindModulesInPublicCompileEnvironment(ModuleToIncludePathsOnlyFlag);
 
+			string key = PCHHeaderFile.FullName + CompileEnvironment.Platform;
+			HashSet<string> moduleNames = s_sharedPchModuleDependenciesCache.GetOrAdd(key, (k) => new Lazy<HashSet<string>>(() =>
+			{
+				HashSet<UEBuildModule> modules = GetSharedPCHModuleDependenciesUncached(CompileEnvironment, PCHHeaderFile, Logger, ModuleToIncludePathsOnlyFlag);
+				return modules.Select(m => m.Name).ToHashSet();
+			})).Value;
+
+			HashSet<UEBuildModule> modules = [];
+			foreach (UEBuildModule module in ModuleToIncludePathsOnlyFlag.Keys)
+			{
+				if (moduleNames.Contains(module.Name))
+				{
+					modules.Add(module);
+				}
+			}
+
+			// This can actually diff because Engine Shared Pch in editor builds can reach UnrealEd includes which is bad
+			if (modules.Count != moduleNames.Count)
+			{
+				throw new Exception($"This should never happen. {PCHHeaderFile} is found with different number of module dependencies");
+			}
+
+			return modules;
+
+			//return GetSharedPCHModuleDependenciesUncached(CompileEnvironment, PCHHeaderFile, Logger, ModuleToIncludePathsOnlyFlag);
+		}
+
+		private HashSet<UEBuildModule> GetSharedPCHModuleDependenciesUncached(CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger, Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag)
+		{
 			HashSet<UEBuildModule> AllModuleDeps = ModuleToIncludePathsOnlyFlag.Keys.ToHashSet();
 			HashSet<UEBuildModule> ModuleDeps = new HashSet<UEBuildModule>(AllModuleDeps) { this };
 
-			HashSet<string> VisitedIncludes = new();
+			using var rented = HashSetPool<string>.Rent();
+			HashSet<string> VisitedIncludes = rented.Value;
+
 			HashSet<FileItem> FoundIncludeFileItems = new();
-			HashSet<string> IncludesNotFound = new();
+
+			using var rented3 = HashSetPool<string>.Rent();
+			HashSet<string> IncludesNotFound = rented3.Value;
 
 
 			// Go through user directories and create bloom filter for files and dirs so we can early out quickly
@@ -1360,7 +1394,11 @@ namespace UnrealBuildTool
 				UserIncludePaths.Add((dirItem, dirFilter, fileFilter));
 			}
 
-			Stack<(FileItem, List<string>)> stack = new ();
+			// First, traverse _all_ includes we can reach from the pch header file and store them in FoundIncludeFileItems
+			// This can be cached per-platform since we ignore things like ifdef DEBUG, SHIPPING etc.
+			// Reason we want to cache this is because
+
+			Stack<(FileItem, List<string>)> stack = new();
 
 			stack.Push((PCHHeaderFile, CompileEnvironment.MetadataCache.GetHeaderIncludes(PCHHeaderFile)));
 
@@ -1437,19 +1475,19 @@ namespace UnrealBuildTool
 							if (!TransformedHeaderInclude.Contains('.'))
 							{
 #if DEBUG
-							Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it doesn't appear to be a module header.", Name, TransformedHeaderInclude, FileToSearch.Location);
+								Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it doesn't appear to be a module header.", Name, TransformedHeaderInclude, FileToSearch.Location);
 #endif
 							}
 							else if (TransformedHeaderInclude.EndsWith(".generated.h"))
 							{
 #if DEBUG
-							Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it appears to be a generated UHT header.", Name, TransformedHeaderInclude, FileToSearch.Location);
+								Logger.LogDebug("{0} SharedPCH - Skipping '{1}' found in '{2}' because it appears to be a generated UHT header.", Name, TransformedHeaderInclude, FileToSearch.Location);
 #endif
 							}
 							else
 							{
 #if DEBUG
-							Logger.LogDebug("{0} SharedPCH - Could not find include directory for '{1}' found in '{2}'.", Name, TransformedHeaderInclude, FileToSearch.Location);
+								Logger.LogDebug("{0} SharedPCH - Could not find include directory for '{1}' found in '{2}'.", Name, TransformedHeaderInclude, FileToSearch.Location);
 #endif
 								IncludesNotFound.Add(TransformedHeaderInclude);
 							}
@@ -1679,7 +1717,8 @@ namespace UnrealBuildTool
 					if (Rules.Target.bChainPCHs)
 					{
 						// Find all the dependencies of this module
-						HashSet<UEBuildModule> ReferencedModules = new HashSet<UEBuildModule>();
+						using var rented = HashSetPool<UEBuildModule>.Rent();
+						HashSet<UEBuildModule> ReferencedModules = rented.Value;
 						Template.Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: false);
 
 						PrecompiledHeaderTemplate? ParentTemplate = CompileEnvironment.SharedPCHs
@@ -2125,7 +2164,10 @@ namespace UnrealBuildTool
 				if (CompileEnvironment.bHasPrecompiledHeader == false && CompileEnvironment.SharedPCHs.Count > 0 && !CompileEnvironment.bIsBuildingLibrary && Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
 				{
 					// Find the first shared PCH module we can use that doesn't reference this module
-					HashSet<UEBuildModule> AllDependencies = GetAllDependencyModulesForPCH(true);
+					using var rented = HashSetPool<UEBuildModule>.Rent();
+					HashSet<UEBuildModule> AllDependencies = rented.Value;
+					GetAllDependencyModulesForPCH(AllDependencies, true);
+
 					PrecompiledHeaderTemplate? Template = CompileEnvironment.SharedPCHs.FirstOrDefault(x => !x.ModuleDependencies.Contains(this) && AllDependencies.Contains(x.Module) && x.IsValidFor(CompileEnvironment));
 
 					if (Template != null)
@@ -2275,7 +2317,8 @@ namespace UnrealBuildTool
 				Writer.Append("#undef ").Append(Undefinition).AppendLine();
 			}
 
-			HashSet<string> Processed = new();
+			using var rented = HashSetPool<string>.Rent();
+			HashSet<string> Processed = rented.Value;
 			foreach (string Definition in Definitions.Where(x => Processed.Add(x)))
 			{
 				int EqualsIdx = Definition.IndexOf('=', StringComparison.Ordinal);
@@ -2516,11 +2559,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public CppCompileEnvironment CreateCompileEnvironmentForIntellisense(ReadOnlyTargetRules Target, CppCompileEnvironment BaseCompileEnvironment, ILogger Logger)
+		public CppCompileEnvironment CreateCompileEnvironmentForIntellisense(ReadOnlyTargetRules Target, CppCompileEnvironment BaseCompileEnvironment, ILogger Logger, NullActionGraphBuilder? builder = null)
 		{
+			builder ??= new NullActionGraphBuilder(Logger);
 			CppCompileEnvironment CompileEnvironment = CreateModuleCompileEnvironment(Target, BaseCompileEnvironment, Logger);
-			CompileEnvironment = SetupPrecompiledHeaders(Target, null, CompileEnvironment, new List<FileItem>(), new NullActionGraphBuilder(Logger), Logger);
-			CreateHeaderForDefinitions(CompileEnvironment, IntermediateDirectory, null, new NullActionGraphBuilder(Logger));
+			CompileEnvironment = SetupPrecompiledHeaders(Target, null, CompileEnvironment, new List<FileItem>(), builder, Logger);
+			CreateHeaderForDefinitions(CompileEnvironment, IntermediateDirectory, null, builder);
 			return CompileEnvironment;
 		}
 
@@ -2680,11 +2724,13 @@ namespace UnrealBuildTool
 
 			Result.Definitions.AddRange(EngineIncludeOrderHelper.GetDeprecationDefines(Rules.IncludeOrderVersion));
 
+			DirectoryReference? ProjectDirectory = Target.ProjectFile?.Directory;
+
 			// If module intermediate files are under the project folder we can set UE_PROJECT_NAME and friends.
 			// This makes it possible to create modular builds where you don't have to provide the project name on cmd line
-			if (Target.ProjectFile != null && IntermediateDirectory.IsUnderDirectory(Target.ProjectFile.Directory))
+			if (ProjectDirectory != null && IntermediateDirectory.IsUnderDirectory(ProjectDirectory))
 			{
-				string ProjectName = Target.ProjectFile.GetFileNameWithoutExtension();
+				string ProjectName = Target.ProjectFile!.GetFileNameWithoutExtension();
 				Result.Definitions.Add(String.Format("UE_PROJECT_NAME={0}", ProjectName));
 				Result.Definitions.Add(String.Format("UE_TARGET_NAME={0}", Target.OriginalName));
 			}
@@ -2762,9 +2808,9 @@ namespace UnrealBuildTool
 			}
 
 			// Project root path should only be added if the module needs it, to prevent violating shared environment actions
-			if (Target.ProjectFile != null && (!Result.bUseSharedBuildEnvironment || Result.AllIncludePath.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
+			if (ProjectDirectory != null && (!Result.bUseSharedBuildEnvironment || Result.AllIncludePath.Any(x => x.IsUnderDirectory(ProjectDirectory))))
 			{
-				Result.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
+				Result.RootPaths[CppRootPathFolder.Project] = ProjectDirectory;
 			}
 
 			return Result;

@@ -858,15 +858,19 @@ namespace UnrealBuildTool
 				FilteredList = CleanPaths.ToArray();
 			}
 
-			// The user might have specified Foo, \Foo, Foo\, or \Foo\ as excludes.
-			// Directory paths don't contain a trailing slash so add one to the string
-			// we'll compare to our list so we can Contains and EndsWith to catch:
-			// <Path>\Foo\Dir
-			// <Path>\Foo
-			string PathWithSeparator = InPath.FullName + Path.DirectorySeparatorChar;
-
 			if (FilteredList.Length > 0)
 			{
+				// The user might have specified Foo, \Foo, Foo\, or \Foo\ as excludes.
+				// Directory paths don't contain a trailing slash so add one to the string
+				// we'll compare to our list so we can Contains and EndsWith to catch:
+				// <Path>\Foo\Dir
+				// <Path>\Foo
+				Span<char> initial = stackalloc char[512];
+				using StackStringBuilder sb = new(initial);
+				sb.Append(InPath.FullName);
+				sb.Append(Path.DirectorySeparatorChar);
+				ReadOnlySpan<char> PathWithSeparator = sb.AsSpan();
+
 				foreach (string Entry in FilteredList)
 				{
 					if (PathWithSeparator.Contains(Entry, StringComparison.OrdinalIgnoreCase)
@@ -912,13 +916,13 @@ namespace UnrealBuildTool
 		/// <param name="Builder">String builder for the property value</param>
 		/// <param name="Collection">Collection of include paths</param>
 		/// <param name="IgnorePaths">Set of paths to ignore</param>
-		void AppendIncludePaths(StringBuilder Builder, IncludePathsCollection Collection, HashSet<DirectoryReference> IgnorePaths)
+		void AppendIncludePaths(ref StackStringBuilder Builder, IncludePathsCollection Collection, HashSet<DirectoryReference> IgnorePaths)
 		{
 			foreach (DirectoryReference IncludePath in Collection.AbsolutePaths)
 			{
 				if (!IgnorePaths.Contains(IncludePath) && !IncludePathIsFilteredOut(IncludePath))
 				{
-					Builder.Append(NormalizeProjectPath(IncludePath));
+					NormalizeProjectPath(ref Builder, IncludePath);
 					Builder.Append(';');
 				}
 			}
@@ -1233,13 +1237,31 @@ namespace UnrealBuildTool
 			}
 
 			// Gather source folder and file info
-			List<AliasedFile> LocalAliasedFiles = new(AliasedFiles);
+			ConcurrentBag<AliasedFile> LocalAliasedFiles = new(AliasedFiles);
 			ConcurrentDictionary<DirectoryReference, string?> DirectoryToPchFile = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToForceIncludePaths = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToIncludeSearchPaths = new();
 			{
-				foreach (SourceFile CurFile in SourceFiles)
+				Parallel2.ForEach(SourceFiles, CurFile =>
 				{
+					// get the filetype as represented to Visual Studio
+					VCFileType FileType = GetVCFileType(CurFile.Reference.FullName);
+
+					DirectoryReference FileSystemPathDir = CurFile.Reference.Directory;
+
+					// if the filetype is an include and its path is filtered out, skip it entirely (should we do this for any type of
+					// file? Possibly, but not today due to potential fallout)
+					if (CanVCFileTypeBeIncluded(FileType) && IncludePathIsFilteredOut(FileSystemPathDir))
+					{
+						return;
+					}
+
+					// Allow filtering of any type of file
+					if (FilePathIsFilteredOut(FileSystemPathDir))
+					{
+						return;
+					}
+
 					// We want all source file and directory paths in the project files to be relative to the project file's
 					// location on the disk.  Convert the path to be relative to the project file directory
 					string ProjectRelativeSourceFile = CurFile.Reference.MakeRelativeTo(ProjectFilePath.Directory);
@@ -1268,32 +1290,8 @@ namespace UnrealBuildTool
 						FilterRelativeSourceDirectory = FilterRelativeSourceDirectory.Substring(0, LastSeparatorIdx);
 					}
 
-					LocalAliasedFiles.Add(new AliasedFile(CurFile.Reference, ProjectRelativeSourceFile, FilterRelativeSourceDirectory));
-				}
-
-				LocalAliasedFiles.Sort((a, b) =>
-				{
-					return a.Location.CompareTo(b.Location);
-				});
-
-				Parallel2.ForEach(LocalAliasedFiles, LocalAliasedFile =>
-				{
-					// get the filetype as represented to Visual Studio
-					VCFileType FileType = GetVCFileType(LocalAliasedFile.FileSystemPath);
-					DirectoryReference FileSystemPathDir = new DirectoryReference(LocalAliasedFile.FileSystemPath);
-
-					// if the filetype is an include and its path is filtered out, skip it entirely (should we do this for any type of
-					// file? Possibly, but not today due to potential fallout)
-					if (CanVCFileTypeBeIncluded(FileType) && IncludePathIsFilteredOut(FileSystemPathDir))
-					{
-						return;
-					}
-
-					// Allow filtering of any type of file
-					if (FilePathIsFilteredOut(FileSystemPathDir))
-					{
-						return;
-					}
+					AliasedFile LocalAliasedFile = new(CurFile.Reference, ProjectRelativeSourceFile, FilterRelativeSourceDirectory);
+					LocalAliasedFiles.Add(LocalAliasedFile);
 
 					if (!CanVCFileTypeBeCompiled(FileType))
 					{
@@ -1345,10 +1343,13 @@ namespace UnrealBuildTool
 					{
 						DirectoryToIncludeSearchPaths.GetOrAdd(Directory, _ =>
 						{
-							StringBuilder Builder = new StringBuilder();
-							AppendIncludePaths(Builder, BuildEnvironment.UserIncludePaths, SharedIncludeSearchPathsSet);
-							AppendIncludePaths(Builder, BuildEnvironment.SystemIncludePaths, SharedIncludeSearchPathsSet);
-							return Builder.ToString();
+							Span<char> initial = stackalloc char[32*1024];
+							StackStringBuilder Builder = new(initial);
+							AppendIncludePaths(ref Builder, BuildEnvironment.UserIncludePaths, SharedIncludeSearchPathsSet);
+							AppendIncludePaths(ref Builder, BuildEnvironment.SystemIncludePaths, SharedIncludeSearchPathsSet);
+							string res = Builder.ToString();
+							Builder.Dispose();
+							return res;
 						});
 					}
 				});
@@ -1475,35 +1476,43 @@ namespace UnrealBuildTool
 
 					void AddProperties(IDictionary<DirectoryReference, string> DirectoryToStringDict, string CommonPropertyPrefix, string PropertyNamePrefix, string PropertyValuePrefix)
 					{
-						Dictionary<string, string> UpdatedValues = new();
+						Dictionary<string, string> UpdatedValues = new(StringComparer.Ordinal);
 						List<KeyValuePair<DirectoryReference, string>> KVPList = DirectoryToStringDict.ToList();
 						KVPList.SortBy(kvp => kvp.Key);
 
 						// Map each directory to a property
 						{
 							int PropertyIndex = 0;
+
+							StringBuilder PropertyNameBuilder = new(PropertyNamePrefix);
+							int PropertyNameBuilderLength = PropertyNameBuilder.Length;
+							string NextPropertyName = PropertyNameBuilder.ToString();
+
 							foreach (KeyValuePair<DirectoryReference, string> DirectoryKVP in KVPList)
 							{
 								string? Value = DirectoryKVP.Value;
-								if (!String.IsNullOrEmpty(Value))
+								if (String.IsNullOrEmpty(Value))
 								{
-									if (!UpdatedValues.ContainsKey(Value))
-									{
-										string PropertyName = PropertyNamePrefix;
-										if (PropertyIndex > 0)
-										{
-											PropertyName += "_" + PropertyIndex;
-										}
-										PropertyIndex++;
-										UpdatedValues.Add(Value, PropertyName);
-									}
+									continue;
+								}
+
+								if (UpdatedValues.TryAdd(Value, NextPropertyName))
+								{
+									string PropertyName = NextPropertyName;
+									PropertyNameBuilder.Append("_").Append(++PropertyIndex);
+									NextPropertyName = PropertyNameBuilder.ToString();
+									PropertyNameBuilder.Length = PropertyNameBuilderLength;
+									DirectoryToStringDict[DirectoryKVP.Key] = PropertyName;
+								}
+								else
+								{
 									DirectoryToStringDict[DirectoryKVP.Key] = UpdatedValues[Value];
 								}
 							}
 						}
 
 						// Find the common property values
-						Dictionary<string, string> ValueToCommonPropertyDict = new();
+						Dictionary<string, string> ValueToCommonPropertyDict = new(StringComparer.Ordinal);
 						{
 							Dictionary<string, int> ValueAndCount = new();
 							foreach (string PropertyValue in UpdatedValues.Keys)
@@ -1526,7 +1535,7 @@ namespace UnrealBuildTool
 							}
 
 							List<string> CommonProperties = ValueAndCount.Where(kvp => kvp.Value > 1).Select(kvp => kvp.Key).ToList();
-							CommonProperties.Sort();
+							CommonProperties.Sort(StringComparer.Ordinal);
 
 							// Write out the common property values
 							int CommonPropertyValueIndex = 0;
@@ -1554,16 +1563,19 @@ namespace UnrealBuildTool
 									PathArray[Index] = PropertyValue;
 								}
 							}
+							Array.Sort(PathArray, String.CompareOrdinal);
 							string NewValue = String.Join(";", PathArray);
 							CommonProjectFileContent.AppendLine($"    <{kvp.Value}>{PropertyValuePrefix}{NewValue}</{kvp.Value}>");
 						}
 					};
 
+					// Use short names on these because there are _a ton_ of them in the big projects. the vcxproj of our biggest project went from 70mb to 31mb
+
 					//AdditionalIncludeDirectories
-					AddProperties(DirectoryToIncludeSearchPaths, "ProjectAdditionalIncludeDirectories", "ClCompile_AdditionalIncludeDirectories", "$(NMakeIncludeSearchPath);");
+					AddProperties(DirectoryToIncludeSearchPaths, "AID", "ClCompile_AdditionalIncludeDirectories", "$(NMakeIncludeSearchPath);");
 
 					//ForcedIncludeFiles
-					AddProperties(DirectoryToForceIncludePaths, "ProjectForcedIncludeFiles", "ClCompile_ForcedIncludeFiles", String.Empty);
+					AddProperties(DirectoryToForceIncludePaths, "FIF", "ClCompile_ForcedIncludeFiles", String.Empty);
 
 					// AdditionalOptions
 					{
@@ -1571,22 +1583,30 @@ namespace UnrealBuildTool
 						Dictionary<string, string> UpdatedValues = new();
 						List<KeyValuePair<DirectoryReference, string?>> KVPList = DirectoryToPchFile.ToList();
 						KVPList.SortBy(kvp => kvp.Key);
+
+						StringBuilder PropertyNameBuilder = new("ClCompile_AdditionalOptions");
+						int PropertyNameBuilderLength = PropertyNameBuilder.Length;
+						string NextPropertyName = PropertyNameBuilder.ToString();
+
 						foreach (KeyValuePair<DirectoryReference, string?> DirectoryKVP in KVPList)
 						{
 							string? Value = DirectoryKVP.Value;
-							if (!String.IsNullOrEmpty(Value))
+							if (String.IsNullOrEmpty(Value))
 							{
-								if (!UpdatedValues.ContainsKey(Value))
-								{
-									string PropertyName = "ClCompile_AdditionalOptions";
-									if (ValueIndex > 0)
-									{
-										PropertyName += "_" + ValueIndex;
-									}
-									ValueIndex++;
-									UpdatedValues.Add(Value, PropertyName);
-									CommonProjectFileContent.AppendLine($"    <{PropertyName}>$(AdditionalOptions) /Yu\"{Value}\"</{PropertyName}>");
-								}
+								continue;
+							}
+							if (UpdatedValues.TryAdd(Value, NextPropertyName))
+							{
+								string PropertyName = NextPropertyName;
+								PropertyNameBuilder.Append("_").Append(++ValueIndex);
+								NextPropertyName = PropertyNameBuilder.ToString();
+								PropertyNameBuilder.Length = PropertyNameBuilderLength;
+
+								CommonProjectFileContent.AppendLine($"    <{PropertyName}>$(AdditionalOptions) /Yu\"{Value}\"</{PropertyName}>");
+								DirectoryToPchFile[DirectoryKVP.Key] = PropertyName;
+							}
+							else
+							{
 								DirectoryToPchFile[DirectoryKVP.Key] = UpdatedValues[Value];
 							}
 						}
@@ -1607,7 +1627,10 @@ namespace UnrealBuildTool
 				// Add all file directories to the filters file as solution filters
 				HashSet<string> FilterDirectories = new HashSet<string>();
 
-				foreach (AliasedFile AliasedFile in LocalAliasedFiles)
+				AliasedFile[] LocalAliasedFilesArray = LocalAliasedFiles.ToArray();
+				Array.Sort(LocalAliasedFilesArray);
+
+				foreach (AliasedFile AliasedFile in LocalAliasedFilesArray)
 				{
 					// No need to add the root directory relative to the project (it would just be an empty string!)
 					if (!String.IsNullOrWhiteSpace(AliasedFile.ProjectPath))
@@ -1615,23 +1638,8 @@ namespace UnrealBuildTool
 						FiltersFileIsNeeded = EnsureFilterPathExists(AliasedFile.ProjectPath, VCFiltersFileContent, FilterDirectories);
 					}
 
-					// get the filetype as represented to Visual Studio
+					// Get the filetype as represented to Visual Studio
 					VCFileType FileType = GetVCFileType(AliasedFile.FileSystemPath);
-					DirectoryReference FileSystemPathDir = new DirectoryReference(AliasedFile.FileSystemPath);
-
-					// if the filetype is an include and its path is filtered out, skip it entirely (should we do this for any type of
-					// file? Possibly, but not today due to potential fallout)
-					if (CanVCFileTypeBeIncluded(FileType) && IncludePathIsFilteredOut(FileSystemPathDir))
-					{
-						continue;
-					}
-
-					// Allow filtering of any type of file
-					if (FilePathIsFilteredOut(FileSystemPathDir))
-					{
-						continue;
-					}
-
 					string VCFileType = GetVCFileTypeString(FileType);
 
 					if (!CanVCFileTypeBeCompiled(FileType))

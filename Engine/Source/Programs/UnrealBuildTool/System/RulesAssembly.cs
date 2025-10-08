@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -428,6 +429,8 @@ namespace UnrealBuildTool
 			}
 		}
 
+		private ConcurrentDictionary<string, Type?> _moduleNameToType = [];
+
 		/// <summary>
 		/// Gets the type defining rules for the given module within this assembly
 		/// </summary>
@@ -435,15 +438,18 @@ namespace UnrealBuildTool
 		/// <returns>The rules type for this module, or null if not found</returns>
 		private Type? GetModuleRulesTypeInternal(string ModuleName)
 		{
-			// The build module must define a type named 'Rules' that derives from our 'ModuleRules' type.  
-			Type? RulesObjectType = CompiledAssembly?.GetType(ModuleName);
-			if (RulesObjectType == null)
+			return _moduleNameToType.GetOrAdd(ModuleName, ModuleName =>
 			{
-				// Temporary hack to avoid System namespace collisions
-				// @todo projectfiles: Make rules assemblies require namespaces.
-				RulesObjectType = CompiledAssembly?.GetType("UnrealBuildTool.Rules." + ModuleName);
-			}
-			return RulesObjectType;
+				// The build module must define a type named 'Rules' that derives from our 'ModuleRules' type.  
+				Type? RulesObjectType = CompiledAssembly?.GetType(ModuleName);
+				if (RulesObjectType == null)
+				{
+					// Temporary hack to avoid System namespace collisions
+					// @todo projectfiles: Make rules assemblies require namespaces.
+					RulesObjectType = CompiledAssembly?.GetType("UnrealBuildTool.Rules." + ModuleName);
+				}
+				return RulesObjectType;
+			});
 		}
 
 		/// <summary>

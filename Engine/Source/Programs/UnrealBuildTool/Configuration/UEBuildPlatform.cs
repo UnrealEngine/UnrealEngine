@@ -693,7 +693,10 @@ namespace UnrealBuildTool
 		/// <returns>List of platform groups that this platform is a member of</returns>
 		public static IEnumerable<UnrealPlatformGroup> GetPlatformGroups(UnrealTargetPlatform Platform)
 		{
-			return PlatformGroupDictionary.Where(x => x.Value.Contains(Platform)).Select(x => x.Key);
+			// Avoid allocations by using yield (one allocation for enumerable still created)
+			foreach (var kvp in PlatformGroupDictionary)
+				if (kvp.Value.Contains(Platform))
+					yield return kvp.Key;
 		}
 
 		/// <summary>

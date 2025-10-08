@@ -34,12 +34,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Instances of this PCH
 		/// </summary>
-		public List<PrecompiledHeaderInstance> Instances = new List<PrecompiledHeaderInstance>();
+		public List<PrecompiledHeaderInstance> Instances = [];
 
 		/// <summary>
 		/// All the module dependencies this template has
 		/// </summary>
-		public HashSet<UEBuildModule> ModuleDependencies = new HashSet<UEBuildModule>();
+		public HashSet<UEBuildModule> ModuleDependencies;
 
 		/// <summary>
 		/// Constructor

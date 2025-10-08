@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -193,17 +192,6 @@ namespace UnrealBuildTool
 				}
 				return libs;
 			});
-		}
-
-		/// <summary>
-		/// Creates all the modules referenced by this target.
-		/// </summary>
-		public void CreateAllDependentModules(UEBuildModule.CreateModuleDelegate CreateModule, ILogger Logger)
-		{
-			foreach (UEBuildModule Module in Modules)
-			{
-				Module.RecursivelyCreateModules(CreateModule, "Target", Logger);
-			}
 		}
 
 		/// <summary>
@@ -426,7 +414,9 @@ namespace UnrealBuildTool
 			}
 
 			List<UEBuildModule> ReferencedModules = new List<UEBuildModule>();
-			HashSet<UEBuildModule> IgnoreReferencedModules = new HashSet<UEBuildModule>();
+
+			using var rented = HashSetPool<UEBuildModule>.Rent();
+			HashSet<UEBuildModule> IgnoreReferencedModules = rented.Value;
 
 			foreach (UEBuildModule Module in Modules)
 			{
@@ -456,7 +446,10 @@ namespace UnrealBuildTool
 			}
 
 			List<UEBuildModule> DirectlyReferencedModules = new List<UEBuildModule>();
-			HashSet<UEBuildModule> VisitedModules = new HashSet<UEBuildModule>();
+
+			using var rented = HashSetPool<UEBuildModule>.Rent();
+			HashSet<UEBuildModule> VisitedModules = rented.Value;
+
 			for (int Idx = 0; Idx < ReferencedModules.Count; Idx++)
 			{
 				UEBuildModule SourceModule = ReferencedModules[Idx];
@@ -733,8 +726,10 @@ namespace UnrealBuildTool
 		private LinkEnvironment SetupBinaryLinkEnvironment(ReadOnlyTargetRules Target, UEToolChain ToolChain, LinkEnvironment LinkEnvironment, CppCompileEnvironment CompileEnvironment, ISourceFileWorkingSet WorkingSet, DirectoryReference ExeDir, IActionGraphBuilder Graph, ILogger Logger)
 		{
 			LinkEnvironment BinaryLinkEnvironment = new LinkEnvironment(LinkEnvironment);
-			HashSet<UEBuildModule> LinkEnvironmentVisitedModules = new HashSet<UEBuildModule>();
 			List<UEBuildBinary> BinaryDependencies = new List<UEBuildBinary>();
+
+			using var rented = HashSetPool<UEBuildModule>.Rent();
+			HashSet<UEBuildModule> LinkEnvironmentVisitedModules = rented.Value;
 
 			CppCompileEnvironment BinaryCompileEnvironment = CreateBinaryCompileEnvironment(CompileEnvironment);
 
@@ -743,7 +738,8 @@ namespace UnrealBuildTool
 				BinaryCompileEnvironment.bUseSharedBuildEnvironment = false;
 			}
 
-			HashSet<FileItem> InputFilesLookup = new();
+			using var rented2 = HashSetPool<FileItem>.Rent();
+			HashSet<FileItem> InputFilesLookup = rented2.Value;
 
 			foreach (UEBuildModule Module in UEBuildModule.StableTopologicalSort(Modules))
 			{

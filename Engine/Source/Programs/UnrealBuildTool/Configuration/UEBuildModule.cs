@@ -2,12 +2,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.Configuration;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
-using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
@@ -218,6 +216,11 @@ namespace UnrealBuildTool
 
 		public HashSet<UEBuildModule>? DependenciesForStableTopologicalSort { get; private set; }
 
+		static readonly string[] ApiDefinitions = ["", "DLLEXPORT", "DLLIMPORT"];
+
+		private string[] ModuleApiDefinitionStrings;
+		private string[] ModuleNonAttributedApiDefinitionStrings;
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -343,6 +346,30 @@ namespace UnrealBuildTool
 			{
 				NatvisFiles.UnionWith(directory.EnumerateFiles().Where(x => x.HasExtension(".natvis") || x.HasExtension(".natstepfilter") || x.HasExtension(".natjmc")));
 			}
+
+			ModuleApiDefinitionStrings = new string[3];
+			ModuleNonAttributedApiDefinitionStrings = new string[3];
+
+
+			// We use a C-style attribute here because of where these macros are defined in UE. C++ attributes must come at the beginning of the function
+			// definition, like `[[my_attr]] void Foo();`, but these macros are used like `void FOO_API Foo();`, and if we used the C++ attribute name to
+			// disable AutoRTFM on this function the compiler would spit nails. But it'll happily consume the C-style attribute at that location and do
+			// the right thing, so we use that instead.
+			// Caution: Hard coded constant '1' in this string must be kept in sync with Engine\Source\Runtime\AutoRTFM\Public\AutoRTFMConstants.h.
+			String AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.bDisableAutoRTFMInstrumentation && Rules.bInjectAutoRTFMAttributeDisables) ?
+				"__attribute__((autortfm(/*autortfm_mode_disable*/ 1)))" : String.Empty;
+
+			// We precalculate these because they are reused over and over again and causing tons of allocations
+			for (int i=0; i!=3; ++i)
+			{
+				string ApiDefinition = ApiDefinitions[i]; 
+
+				// Add a spacer if and only if we've actually used import/export above.
+				String Spacer = ApiDefinition.Length == 0 ? String.Empty : " ";
+				// Add the import or export declaration for the module
+				ModuleApiDefinitionStrings[i] = $"{ModuleApiDefine}={ApiDefinition}{Spacer}{AutoRTFMDisable}";
+				ModuleNonAttributedApiDefinitionStrings[i] = $"{ModuleNonAttributedDefine}={ApiDefinition}";
+			}
 		}
 
 		/// <summary>
@@ -439,7 +466,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected HashSet<string> HashSetFromOptionalEnumerableStringParameter(IEnumerable<string> InEnumerableStrings)
 		{
-			return InEnumerableStrings == null ? [] : [.. InEnumerableStrings.Select(x => ExpandPathVariables(x, null, null))];
+			InEnumerableStrings.TryGetNonEnumeratedCount(out int estimatedCount);
+			HashSet<string> hashSet = new(estimatedCount);
+			foreach (string s in InEnumerableStrings)
+			{
+				hashSet.Add(ExpandPathVariables(s, null, null));
+			}
+			return hashSet;
 		}
 
 		/// <summary>
@@ -610,11 +643,9 @@ namespace UnrealBuildTool
 		/// <param name="ModuleToIncludePathsOnlyFlag"></param>
 		protected void FindIncludePathModulesInPublicCompileEnvironment(Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag)
 		{
-			if (!ModuleToIncludePathsOnlyFlag.ContainsKey(this))
+			// Add this module to the list
+			if (ModuleToIncludePathsOnlyFlag.TryAdd(this, true))
 			{
-				// Add this module to the list
-				ModuleToIncludePathsOnlyFlag.Add(this, true);
-
 				// Include any of its public include path modules in the compile environment too
 				foreach (UEBuildModule IncludePathModule in PublicIncludePathModules!)
 				{
@@ -706,41 +737,27 @@ namespace UnrealBuildTool
 
 			if (Rules.Type == ModuleRules.ModuleType.CPlusPlus)
 			{
-				String ApiDefinition = String.Empty;
+				int ApiDefinitionIndex = 0;
 
 				if (Rules.Target.LinkType == TargetLinkType.Monolithic)
 				{
 					if (Rules.Target.bShouldCompileAsDLL && (Rules.Target.bHasExports || Rules.ModuleSymbolVisibility == ModuleRules.SymbolVisibility.VisibileForDll))
 					{
-						ApiDefinition = "DLLEXPORT";
+						ApiDefinitionIndex = 1;
 					}
 				}
 				else if (Binary == null || (Rules.Target.bMergeModules ? (SourceBinary == null || SourceModule != this) : SourceBinary != Binary))
 				{
-					ApiDefinition = "DLLIMPORT";
+					ApiDefinitionIndex = 2;
 				}
 				else if (!(!Binary.bAllowExports || Rules.Target.bMergeModules))
 				{
-					ApiDefinition = "DLLEXPORT";
+					ApiDefinitionIndex = 1;
 				}
 
-				// We use a C-style attribute here because of where these macros are defined in UE. C++ attributes must come at the beginning of the function
-				// definition, like `[[my_attr]] void Foo();`, but these macros are used like `void FOO_API Foo();`, and if we used the C++ attribute name to
-				// disable AutoRTFM on this function the compiler would spit nails. But it'll happily consume the C-style attribute at that location and do
-				// the right thing, so we use that instead.
-				// Caution: Hard coded constant '1' in this string must be kept in sync with Engine\Source\Runtime\AutoRTFM\Public\AutoRTFMConstants.h.
-				String AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.bDisableAutoRTFMInstrumentation && Rules.bInjectAutoRTFMAttributeDisables) ?
-					"__attribute__((autortfm(/*autortfm_mode_disable*/ 1)))" : String.Empty;
-
-				// Add a spacer if and only if we've actually used import/export above.
-				String Spacer = ApiDefinition.Length == 0 ? String.Empty : " ";
-
 				// Add the import or export declaration for the module
-				String ModuleApiDefinitionString = $"{ModuleApiDefine}={ApiDefinition}{Spacer}{AutoRTFMDisable}";
-				Definitions.Add(ModuleApiDefinitionString);
-
-				String ModuleNonAttributedApiDefinitionString = $"{ModuleNonAttributedDefine}={ApiDefinition}";
-				Definitions.Add(ModuleNonAttributedApiDefinitionString);
+				Definitions.Add(ModuleApiDefinitionStrings[ApiDefinitionIndex]);
+				Definitions.Add(ModuleNonAttributedApiDefinitionStrings[ApiDefinitionIndex]);
 			}
 
 			// Add the additional frameworks so that the compiler can know about their #include paths
@@ -1122,13 +1139,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gathers all the module dependencies a PCH would have
 		/// </summary>
+		/// <param name="outReferenced">The collected modules</param>
 		/// <param name="bIncludePrivateModules">Whether to include private modules.</param>
-		public HashSet<UEBuildModule> GetAllDependencyModulesForPCH(bool bIncludePrivateModules)
+		public void GetAllDependencyModulesForPCH(HashSet<UEBuildModule> outReferenced, bool bIncludePrivateModules)
 		{
-			HashSet<UEBuildModule> ReferencedModules = new HashSet<UEBuildModule>();
-			HashSet<UEBuildModule> IgnoreReferencedModules = new HashSet<UEBuildModule> { this };
-			InternalGetAllDependencyModulesForPCH(ReferencedModules, IgnoreReferencedModules, bIncludePrivateModules);
-			return ReferencedModules;
+			using var rented = HashSetPool<UEBuildModule>.Rent();
+			HashSet<UEBuildModule> IgnoreReferencedModules = rented.Value;
+			IgnoreReferencedModules.Add(this);
+			InternalGetAllDependencyModulesForPCH(outReferenced, IgnoreReferencedModules, bIncludePrivateModules);
 		}
 
 		/// <summary>
@@ -1139,11 +1157,17 @@ namespace UnrealBuildTool
 		/// <param name="bIncludePrivateModules">Whether to include private modules.</param>
 		private void InternalGetAllDependencyModulesForPCH(HashSet<UEBuildModule> ReferencedModules, HashSet<UEBuildModule> IgnoreReferencedModules, bool bIncludePrivateModules)
 		{
-			HashSet<UEBuildModule> AllDependencyModules = new(
-				((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
+			//HashSet<UEBuildModule> AllDependencyModules = new(
+			//	((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
+			//	(PublicDependencyModules != null ? PublicDependencyModules.Count : 0) +
+			//	(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0)
+			//	);
+
+			using var rented = HashSetPool<UEBuildModule>.Rent(((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
 				(PublicDependencyModules != null ? PublicDependencyModules.Count : 0) +
-				(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0)
-				);
+				(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0));
+			HashSet<UEBuildModule> AllDependencyModules = rented.Value;
+
 			if (bIncludePrivateModules && PrivateDependencyModules != null)
 			{
 				AllDependencyModules.UnionWith(PrivateDependencyModules);
@@ -1181,13 +1205,15 @@ namespace UnrealBuildTool
 		/// <param name="CreateModule">Delegate to create a module with a given name</param>
 		/// <param name="ReferenceChain">Chain of references before reaching this module</param>
 		/// <param name="Logger">Logger for output</param>
-		public void RecursivelyCreateModules(CreateModuleDelegate CreateModule, string ReferenceChain, ILogger Logger)
+		public void RecursivelyCreateModules(CreateModuleDelegate CreateModule, StringBuilder ReferenceChain, ILogger Logger)
 		{
 			// Name of this reference
 			string ThisRefName = (RulesFile == null) ? Name : RulesFile.GetFileName();
 
 			// Set the reference chain for anything referenced by this module
-			string NextReferenceChain = String.Format("{0} -> {1}", ReferenceChain, ThisRefName);
+			//string NextReferenceChain = String.Format("{0} -> {1}", ReferenceChain, ThisRefName);
+			int OriginalReferenceChainLength = ReferenceChain.Length;
+			ReferenceChain.Append(" -> ").Append(ThisRefName);
 
 			// Check if this module is invalid for the current target, based on Module attributes
 			if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel != WarningLevel.Off)
@@ -1196,11 +1222,11 @@ namespace UnrealBuildTool
 				{
 					if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Warning)
 					{
-						Logger.LogWarning("Warning: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, NextReferenceChain);
+						Logger.LogWarning("Warning: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, ReferenceChain);
 					}
 					else if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Error)
 					{
-						Logger.LogError("Error: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, NextReferenceChain);
+						Logger.LogError("Error: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", ThisRefName, InvalidReason, ReferenceChain);
 					}
 				}
 			}
@@ -1212,11 +1238,11 @@ namespace UnrealBuildTool
 				{
 					if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Warning)
 					{
-						Logger.LogWarning("Warning: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin?.File.GetFileName(), ThisRefName, InvalidReason, NextReferenceChain);
+						Logger.LogWarning("Warning: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin?.File.GetFileName(), ThisRefName, InvalidReason, ReferenceChain);
 					}
 					else if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error)
 					{
-						Logger.LogError("Error: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin?.File.GetFileName(), ThisRefName, InvalidReason, NextReferenceChain);
+						Logger.LogError("Error: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules.Plugin?.File.GetFileName(), ThisRefName, InvalidReason, ReferenceChain);
 					}
 				}
 			}
@@ -1239,7 +1265,7 @@ namespace UnrealBuildTool
 				ReferenceStackParentModules ??= new(Comparer<UEBuildModule>.Create(static (a, b) => a.Name.CompareTo(b.Name)));
 
 				// Create all the dependency modules - pass through the reference stack so we can check for cycles
-				RecursivelyCreateModulesByName(Rules.PublicDependencyModuleNames, ref PublicDependencyModules, ref bDependsOnVerse, CreateModule, NextReferenceChain, Logger);
+				RecursivelyCreateModulesByName(Rules.PublicDependencyModuleNames, ref PublicDependencyModules, ref bDependsOnVerse, CreateModule, ReferenceChain, Logger);
 				if (Rules.Target.IsTestTarget)
 				{
 					// Move the test runner dependency to last position to give it the opportunity to build its special dependencies such as CoreUObject, ApplicationCore etc.
@@ -1249,23 +1275,26 @@ namespace UnrealBuildTool
 						Rules.PrivateDependencyModuleNames.Add("LowLevelTestsRunner");
 					}
 				}
-				RecursivelyCreateModulesByName(Rules.PrivateDependencyModuleNames, ref PrivateDependencyModules, ref bDependsOnVerse, CreateModule, NextReferenceChain, Logger);
+				RecursivelyCreateModulesByName(Rules.PrivateDependencyModuleNames, ref PrivateDependencyModules, ref bDependsOnVerse, CreateModule, ReferenceChain, Logger);
 
 				// Recursively create all the public include path modules
 				HashSet<string> PublicIncludePathModuleNames = new();
 				PublicIncludePathModuleNames.UnionWith(Rules.PublicIncludePathModuleNames!);
 				PublicIncludePathModuleNames.UnionWith(Rules.PublicDependencyModuleNames!);
-				RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref PublicIncludePathModules, ref bDependsOnVerse, CreateModule, NextReferenceChain);
+				RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref PublicIncludePathModules, ref bDependsOnVerse, CreateModule, ReferenceChain);
 
 				// Create the private include path modules
-				RecursivelyCreateIncludePathModulesByName(Rules.PrivateIncludePathModuleNames, ref PrivateIncludePathModules, ref bDependsOnVerse, CreateModule, NextReferenceChain);
+				RecursivelyCreateIncludePathModulesByName(Rules.PrivateIncludePathModuleNames, ref PrivateIncludePathModules, ref bDependsOnVerse, CreateModule, ReferenceChain);
 
 				// Dynamic loads aren't considered a reference chain so start with an empty stack
-				RecursivelyCreateModulesByName(Rules.DynamicallyLoadedModuleNames, ref DynamicallyLoadedModules, ref bDependsOnVerse, CreateModule, NextReferenceChain, Logger);
+				RecursivelyCreateModulesByName(Rules.DynamicallyLoadedModuleNames, ref DynamicallyLoadedModules, ref bDependsOnVerse, CreateModule, ReferenceChain, Logger);
 
 				PublicDependencyModules?.ForEach(x => x.ReferenceStackParentModules?.Add(this));
 				PrivateDependencyModules?.ForEach(x => x.ReferenceStackParentModules?.Add(this));
 			}
+
+			// Reset reference chain
+			ReferenceChain.Length = OriginalReferenceChainLength;
 		}
 
 		record CircularReference
@@ -1320,7 +1349,10 @@ namespace UnrealBuildTool
 		bool ValidateCircularReferences(ILogger logger)
 		{
 			List<CircularReference> circularReferences = [];
-			CheckForCircularReferences(this, [], [], circularReferences);
+
+			using var rented = HashSetPool<UEBuildModule>.Rent();
+			HashSet<UEBuildModule> processed = rented.Value;
+			CheckForCircularReferences(this, processed, [], circularReferences);
 
 			IEnumerable<CircularReference> allowed = circularReferences.Where(x => !x.IsError).OrderBy(x => x.ReferenceStack.Count);
 			IEnumerable<CircularReference> errors = circularReferences.Where(x => x.IsError).OrderBy(x => x.ReferenceStack.Count);
@@ -1416,7 +1448,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void RecursivelyCreateModulesByName(List<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, string ReferenceChain, ILogger Logger)
+		private static void RecursivelyCreateModulesByName(List<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, StringBuilder ReferenceChain, ILogger Logger)
 		{
 			// Check whether the module list is already set. We set this immediately (via the ref) to avoid infinite recursion.
 			if (Modules == null)
@@ -1425,7 +1457,7 @@ namespace UnrealBuildTool
 				for (int i = 0; i < ModuleNames.Count; i++)
 				{
 					string ModuleName = ModuleNames[i];
-					UEBuildModule Module = CreateModule(ModuleName, ReferenceChain);
+					UEBuildModule Module = CreateModule(ModuleName, ReferenceChain.ToString());
 					if (!Modules.Contains(Module))
 					{
 						Module.RecursivelyCreateModules(CreateModule, ReferenceChain, Logger);
@@ -1436,28 +1468,32 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void RecursivelyCreateIncludePathModulesByName(IEnumerable<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, string ReferenceChain)
+		private static void RecursivelyCreateIncludePathModulesByName(IEnumerable<string> ModuleNames, ref List<UEBuildModule>? Modules, ref bool bDependsOnVerse, CreateModuleDelegate CreateModule, StringBuilder ReferenceChain)
 		{
 			// Check whether the module list is already set. We set this immediately (via the ref) to avoid infinite recursion.
 			if (Modules == null)
 			{
+				string ReferenceChainString = ReferenceChain.ToString();
 				Modules = new List<UEBuildModule>();
 				foreach (string ModuleName in ModuleNames)
 				{
-					UEBuildModule Module = CreateModule(ModuleName, ReferenceChain);
+					UEBuildModule Module = CreateModule(ModuleName, ReferenceChainString);
 					if (!Modules.Contains(Module))
 					{
 						// Name of this reference
 						string ModuleRefName = (Module.RulesFile == null) ? Module.Name : Module.RulesFile.GetFileName();
 						// Set the reference chain for anything referenced by this module
-						string NextReferenceChain = String.Format("{0} -> {1} (public include)", ReferenceChain, ModuleRefName);
+						int OriginalReferenceChainLength = ReferenceChain.Length;
+						ReferenceChain.Append(" -> ").Append(ModuleRefName).Append(" (public include)");
 
 						HashSet<string> PublicIncludePathModuleNames = new();
 						PublicIncludePathModuleNames.UnionWith(Module.Rules.PublicIncludePathModuleNames);
 						PublicIncludePathModuleNames.UnionWith(Module.Rules.PublicDependencyModuleNames);
-						RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref Module.PublicIncludePathModules, ref Module.bDependsOnVerse, CreateModule, NextReferenceChain);
+						RecursivelyCreateIncludePathModulesByName(PublicIncludePathModuleNames, ref Module.PublicIncludePathModules, ref Module.bDependsOnVerse, CreateModule, ReferenceChain);
 						Modules.Add(Module);
 						bDependsOnVerse |= Module.bDependsOnVerse;
+
+						ReferenceChain.Length = OriginalReferenceChainLength;
 					}
 				}
 			}

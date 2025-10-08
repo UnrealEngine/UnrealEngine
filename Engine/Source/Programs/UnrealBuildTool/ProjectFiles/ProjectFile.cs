@@ -467,6 +467,22 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Takes the given path and tries to rebase it relative to the project.
+		/// </summary>
+		public static void NormalizeProjectPath(ref StackStringBuilder outBuilder, FileSystemReference InputPath)
+		{
+			// Try to make it relative to the solution directory.
+			if (InputPath.IsUnderDirectory(ProjectFileGenerator.PrimaryProjectPath))
+			{
+				InputPath.MakeRelativeTo(ref outBuilder, ProjectFileGenerator.IntermediateProjectFilesPath);
+			}
+			else
+			{
+				outBuilder.Append(InputPath.FullName);
+			}
+		}
+
+		/// <summary>
 		/// Takes the given path, normalizes it, and quotes it if necessary.
 		/// </summary>
 		public static string EscapePath(string InputPath)

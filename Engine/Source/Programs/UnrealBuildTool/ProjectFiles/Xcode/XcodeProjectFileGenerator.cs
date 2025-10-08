@@ -524,7 +524,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<Tuple<ProjectFile, ProjectTarget>> Targets, ILogger Logger)
+		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
 		{
 			using ITimelineEvent Timer = Timeline.ScopeEvent("Adding additional Xcode project info", Logger);
 			DateTime MainStart = DateTime.UtcNow;
@@ -577,7 +577,8 @@ namespace UnrealBuildTool
 						List<ModuleRules.RuntimeDependency> Dylibs = new();
 						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
 						CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
-						GlobalCompileEnvironmentCache.TryAdd(MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development, new UnrealArchitectures(Arch)), GlobalCompileEnvironment);
+						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development, new UnrealArchitectures(Arch));
+						GlobalCompileEnvironmentCache.TryAdd(cacheKey, GlobalCompileEnvironment);
 
 						foreach (UEBuildBinary Binary in Target.Binaries)
 						{

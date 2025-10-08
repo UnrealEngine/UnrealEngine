@@ -1012,7 +1012,9 @@ namespace UnrealBuildTool
 		///    'clang -Xclang -analyzer-checker-help-alpha' 
 		/// for the list of experimental checkers.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerDisabledCheckers { get; } = [
+		public HashSet<string> StaticAnalyzerDisabledCheckers { get; } = []; // This is set to DefaultStaticAnalyzerDisabledCheckers if static analyzer is set on target
+
+		private static HashSet<string> DefaultStaticAnalyzerDisabledCheckers = [
 			// Work in progress, remove disabled checkers as all warnings are fixed
 			"core.BitwiseShift",
 			"core.CallAndMessage",
@@ -1505,6 +1507,11 @@ namespace UnrealBuildTool
 		/// <param name="target">Rules for building this target</param>
 		public ModuleRules(ReadOnlyTargetRules target)
 		{
+			if (target.StaticAnalyzer != StaticAnalyzer.None)
+			{
+				StaticAnalyzerDisabledCheckers = new(DefaultStaticAnalyzerDisabledCheckers);
+			}
+
 			Target = target;
 			CppCompileWarningSettings = new CppCompileWarnings(this, Logger);
 		}

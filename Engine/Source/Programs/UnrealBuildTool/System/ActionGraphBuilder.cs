@@ -89,14 +89,15 @@ namespace UnrealBuildTool
 	sealed class NullActionGraphBuilder : IActionGraphBuilder
 	{
 		private readonly ILogger Logger;
+		private readonly FileHashCache? _fileHashCache;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InLogger"></param>
-		public NullActionGraphBuilder(ILogger InLogger)
+		public NullActionGraphBuilder(ILogger InLogger, FileHashCache? fileHashCache = null)
 		{
 			Logger = InLogger;
+			_fileHashCache = fileHashCache;
 		}
 
 		/// <inheritdoc/>
@@ -107,13 +108,27 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
 		{
-			Utils.WriteFileIfChanged(FileItem, Contents, Logger);
+			if (_fileHashCache != null)
+			{
+				_fileHashCache.WriteFileIfChanged(FileItem, Contents, Logger, false);
+			}
+			else
+			{
+				Utils.WriteFileIfChanged(FileItem, Contents, Logger);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
 		{
-			Utils.WriteFileIfChanged(FileItem, ContentLines, Logger);
+			if (_fileHashCache != null)
+			{
+				_fileHashCache.WriteFileIfChanged(FileItem, ContentLines, Logger, false);
+			}
+			else
+			{
+				Utils.WriteFileIfChanged(FileItem, ContentLines, Logger);
+			}
 		}
 
 		/// <inheritdoc/>

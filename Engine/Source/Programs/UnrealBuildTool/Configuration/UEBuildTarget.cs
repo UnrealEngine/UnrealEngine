@@ -2551,7 +2551,7 @@ namespace UnrealBuildTool
 		/// Creates a global compile environment suitable for generating project files.
 		/// </summary>
 		/// <returns>New compile environment</returns>
-		public CppCompileEnvironment CreateCompileEnvironmentForProjectFiles(ILogger Logger)
+		public CppCompileEnvironment CreateCompileEnvironmentForProjectFiles(ILogger Logger, NullActionGraphBuilder? builder = null)
 		{
 			CppConfiguration CppConfiguration = GetCppConfiguration(Configuration);
 
@@ -2565,15 +2565,8 @@ namespace UnrealBuildTool
 
 			FindSharedPCHs(Binaries, GlobalCompileEnvironment, Logger);
 
-			GlobalSingleInstanceMutex? mutex = null;
-			if (Rules.BuildEnvironment == TargetBuildEnvironment.Shared)
-			{
-				string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateCompileEnvironmentForProjectFiles", Unreal.EngineDirectory);
-				mutex = new GlobalSingleInstanceMutex(MutexName, true);
-			}
-
-			CreateSharedPCHInstances(Rules, TargetToolChain, Binaries, GlobalCompileEnvironment, new NullActionGraphBuilder(Logger), Logger);
-			mutex?.Dispose();
+			builder ??= new NullActionGraphBuilder(Logger);
+			CreateSharedPCHInstances(Rules, TargetToolChain, Binaries, GlobalCompileEnvironment, builder, Logger);
 
 			return GlobalCompileEnvironment;
 		}
@@ -4350,8 +4343,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void PreBuildSetup(ILogger Logger)
 		{
-			using var _ = Timeline.ScopeEvent("PreBuildSetup");
-
 			// Describe what's being built.
 			Logger.LogDebug("Building {AppName} - {TargetName} - {Platform} - {Configuration}", AppName, TargetName, Platform, Configuration);
 
@@ -4380,11 +4371,12 @@ namespace UnrealBuildTool
 
 			// Create all the modules referenced by the existing binaries
 			UEBuildModule CreateModuleDelegate(string Name, string RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger);
+			StringBuilder ReferenceChain = new("Target");
 			foreach (UEBuildBinary Binary in Binaries)
 			{
 				foreach (UEBuildModule Module in Binary.Modules)
 				{
-					Module.RecursivelyCreateModules(CreateModuleDelegate, "Target", Logger);
+					Module.RecursivelyCreateModules(CreateModuleDelegate, ReferenceChain, Logger);
 				}
 			}
 
@@ -4679,7 +4671,9 @@ namespace UnrealBuildTool
 			SortedDictionary<string, (int, PrecompiledHeaderTemplate)> SharedPCHModuleToPriority = new ();
 			Parallel2.ForEach(SharedPCHModules, SharedPCHModule =>
 			{
-				HashSet<UEBuildModule> Dependencies = SharedPCHModule.GetAllDependencyModulesForPCH(false);
+				using var rented = HashSetPool<UEBuildModule>.Rent();
+				HashSet<UEBuildModule> Dependencies = rented.Value;
+				SharedPCHModule.GetAllDependencyModulesForPCH(Dependencies, false);
 				Dependencies.IntersectWith(SharedPCHModules);
 
 				// TODO This is bad.. unfortunately does circular dependency logic not working when getting dependency modules
@@ -4740,38 +4734,42 @@ namespace UnrealBuildTool
 				ModuleInfos[SharedPCHIndex] = new ConcurrentBag<Tuple<UEBuildModuleCPP, CppCompileEnvironment>>();
 			}
 
+			// Sometimes it is one binary with lots of modules, sometimes it is lots of binaries with one module each
 			Parallel2.ForEach(OriginalBinaries, Binary =>
 			{
 				CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
 
-				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>())
+				Parallel2.ForEach(Binary.Modules.OfType<UEBuildModuleCPP>(), Module =>
 				{
 					CppCompileEnvironment ModuleCompileEnvironment = Module.CreateModuleCompileEnvironment(Target, BinaryCompileEnvironment, Logger);
 
 					// Is it using a private PCH?
 					if (Module.Rules.PrivatePCHHeaderFile != null && (Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.NoSharedPCHs || Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs))
 					{
-						continue;
+						return;
 					}
 
-					// Is it using a shared PCH?
-					if (Module.Rules.PCHUsage != ModuleRules.PCHUsageMode.NoPCHs)
+					// Is it using no PCH?
+					if (Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.NoPCHs)
 					{
-						if (!ModuleCompileEnvironment.bIsBuildingLibrary && Module.Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
-						{
-							// Find all the dependencies of this module
-							HashSet<UEBuildModule> ReferencedModules = new HashSet<UEBuildModule>();
-							Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: true);
+						return;
+					}
 
-							// Find the first shared PCH module we can use
-							int SharedPCHIndex = ModuleCompileEnvironment.SharedPCHs.FindIndex(x => ReferencedModules.Contains(x.Module));
-							if (SharedPCHIndex != -1 && GlobalCompileEnvironment.SharedPCHs[SharedPCHIndex].IsValidFor(ModuleCompileEnvironment))
-							{
-								ModuleInfos[SharedPCHIndex].Add(new Tuple<UEBuildModuleCPP, CppCompileEnvironment>(Module, ModuleCompileEnvironment));
-							}
+					if (!ModuleCompileEnvironment.bIsBuildingLibrary && Module.Rules.PCHUsage != ModuleRules.PCHUsageMode.NoSharedPCHs)
+					{
+						// Find all the dependencies of this module
+						using var rented = HashSetPool<UEBuildModule>.Rent();
+						HashSet<UEBuildModule> ReferencedModules = rented.Value;
+						Module.GetAllDependencyModules(new List<UEBuildModule>(), ReferencedModules, bIncludeDynamicallyLoaded: false, bForceCircular: false, bOnlyDirectDependencies: true);
+
+						// Find the first shared PCH module we can use
+						int SharedPCHIndex = ModuleCompileEnvironment.SharedPCHs.FindIndex(x => ReferencedModules.Contains(x.Module));
+						if (SharedPCHIndex != -1 && GlobalCompileEnvironment.SharedPCHs[SharedPCHIndex].IsValidFor(ModuleCompileEnvironment))
+						{
+							ModuleInfos[SharedPCHIndex].Add(new Tuple<UEBuildModuleCPP, CppCompileEnvironment>(Module, ModuleCompileEnvironment));
 						}
 					}
-				}
+				});
 			});
 
 			// Create the PCH instances
@@ -4866,7 +4864,9 @@ namespace UnrealBuildTool
 		protected void AddAllValidModulesToTarget(ILogger Logger)
 		{
 			// Find all the modules that are part of the target
-			HashSet<string> ValidModuleNames = new HashSet<string>();
+			using var rented = HashSetPool<string>.Rent();
+			HashSet<string> ValidModuleNames = rented.Value;
+
 			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
 			{
 				if (Module.Binary != null)
@@ -4879,7 +4879,8 @@ namespace UnrealBuildTool
 			IReadOnlySet<string> ExcludeFolders = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 
 			// Set of module names to build
-			HashSet<string> FilteredModuleNames = new HashSet<string>();
+			using var rented2 = HashSetPool<string>.Rent();
+			HashSet<string> FilteredModuleNames = rented2.Value;
 
 			// Only add engine modules for non-program targets. Programs only compile allowed modules through plugins.
 			if (TargetType != TargetType.Program)
@@ -5045,16 +5046,17 @@ namespace UnrealBuildTool
 			// Now create all the precompiled modules, making sure they don't reference anything that's not in the precompiled set
 
 			// Gather the set of all modules traversed while processing ValidModuleNames, to ensure we have any extra modules found during RecursivelyCreateModules()
-			HashSet<UEBuildModule> AllModules = new HashSet<UEBuildModule>();
+			using var rented3 = HashSetPool<UEBuildModule>.Rent();
+			HashSet<UEBuildModule> AllModules = rented3.Value;
 
 			foreach (string ModuleName in ValidModuleNames)
 			{
-				string PrecompileReferenceChain = "allmodules option";
+				StringBuilder PrecompileReferenceChain = new("allmodules option");
 				if (ModulePluginSource.TryGetValue(ModuleName, out PluginInfo? value))
 				{
-					PrecompileReferenceChain = $"{PrecompileReferenceChain} -> {value.File.GetFileName()}";
+					PrecompileReferenceChain.Append(" -> ").Append(value.File.GetFileName());
 				}
-				UEBuildModule Module = FindOrCreateModuleByName(ModuleName, PrecompileReferenceChain, Logger);
+				UEBuildModule Module = FindOrCreateModuleByName(ModuleName, PrecompileReferenceChain.ToString(), Logger);
 				AllModules.Add(Module);
 				Module.RecursivelyCreateModules(
 					(string ModuleName, string ReferenceChain) =>
@@ -5766,9 +5768,10 @@ namespace UnrealBuildTool
 				}
 
 				// Create the dependencies set
-				HashSet<UEBuildPlugin> Dependencies = new HashSet<UEBuildPlugin>();
+				HashSet<UEBuildPlugin> Dependencies;
 				if (Info.Descriptor.Plugins != null)
 				{
+					Dependencies = new(Info.Descriptor.Plugins.Count + 1);
 					foreach (PluginReferenceDescriptor NextReference in Info.Descriptor.Plugins)
 					{
 						// Ignore any plugin dependency which is programmatically filtered out by the target
@@ -5792,6 +5795,11 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+				else
+				{
+					Dependencies = [];
+				}
+					
 				Instance.Dependencies = Dependencies;
 
 				// Stage the descriptor if the plugin contains content or Verse code
