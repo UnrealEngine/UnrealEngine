@@ -41,7 +41,7 @@ void VEnumerator::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuil
 	Builder << GetName()->AsStringView();
 }
 
-TSharedPtr<FJsonValue> VEnumerator::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VEnumerator::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	FUtf8String String{GetEnumeration()->GetFullName()};
 	String += "::";

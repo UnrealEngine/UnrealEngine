@@ -148,9 +148,13 @@ void VObject::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderB
 	}
 }
 
-TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	VisitedObjects.Add(this, Verse::EVisitState::Visiting);
+	ON_SCOPE_EXIT
+	{
+		VisitedObjects.Add(this, EVisitState::Visited);
+	};
 
 	TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 	if (Format == EValueJSONFormat::Persistence && !IsStruct())
@@ -184,8 +188,6 @@ TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFo
 		FUtf8StringView UnqualifiedName = Verse::Names::RemoveQualifier(I->Key->AsStringView());
 		JsonObject->SetField(Format == EValueJSONFormat::Persistence ? ShortNameToFieldName(UnqualifiedName) : FString(UnqualifiedName), ::MoveTemp(FieldJsonValue));
 	}
-
-	VisitedObjects.Add(this, EVisitState::Visited);
 	return MakeShared<FJsonValueObject>(::MoveTemp(JsonObject));
 }
 #endif

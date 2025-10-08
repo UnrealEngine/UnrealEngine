@@ -1160,15 +1160,19 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 	return false;
 }
 
-TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
+	VisitedObjects.Add(this, Verse::EVisitState::Visiting);
+	ON_SCOPE_EXIT
+	{
+		VisitedObjects.Add(this, EVisitState::Visited);
+	};
+
 	if (IsInterface())
 	{
 		// Persona does not support interfaces
 		return nullptr;
 	}
-
-	VisitedObjects.Add(this, Verse::EVisitState::Visiting);
 
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 	TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
@@ -1220,7 +1224,6 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 	Object->SetObjectField(PERSONA_FIELD(Properties), ::MoveTemp(Properties));
 	Object->SetArrayField(PERSONA_FIELD(Required), ::MoveTemp(RequiredProperties));
 
-	VisitedObjects.Add(this, EVisitState::Visited);
 	return MakeShared<FJsonValueObject>(Object);
 }
 
@@ -1409,8 +1412,13 @@ static bool SetFieldsAndConstruct(
 	return true;
 }
 
-VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
+
 	if (IsInterface() || EnumHasAllFlags(Flags, EFlags::Parametric))
 	{
 		return VValue();
@@ -1470,7 +1478,7 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 				bFail = true;
 				return;
 			}
-			VValue FieldValue = FieldType->FromJSON(Context, **FieldJsonValue, Format);
+			VValue FieldValue = FieldType->FromJSON(Context, **FieldJsonValue, Format, Callback);
 			if (!FieldValue)
 			{
 				bFail = true;

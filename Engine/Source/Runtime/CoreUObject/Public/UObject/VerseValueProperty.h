@@ -222,6 +222,6 @@ inline bool IsVerseProperty(const FProperty* Property)
 	return Property->IsA<FVRestValueProperty>() || Property->IsA<FVValueProperty>() || Property->IsA<FVCellProperty>();
 }
 
-COREUOBJECT_API TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext Context, const FProperty* Property, const void* InValue, TMap<const void*, Verse::EVisitState>& VisitedObjects, const Verse::VerseVMToJsonCallback& Callback, const uint32 RecursionDepth = 0);
+COREUOBJECT_API TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext, const FProperty*, const void* Value, TMap<const void*, Verse::EVisitState>& VisitedObjects, Verse::FToJsonCallback, const uint32 RecursionDepth = 0);
 
 #endif // WITH_VERSE_VM

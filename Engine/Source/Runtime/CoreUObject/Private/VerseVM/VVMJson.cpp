@@ -105,29 +105,29 @@ TSharedPtr<FJsonValue> VInt::ToJSON(FAllocationContext Context) const
 	return MakeShared<FJsonValueNumberString>(Builder.ToString());
 }
 
-TSharedPtr<FJsonValue> VCell::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VCell::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	return nullptr;
 }
 
-TSharedPtr<FJsonValue> VRestValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs) const
+TSharedPtr<FJsonValue> VRestValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs) const
 {
 	return Value.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }
 
-VValue VCell::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VCell::FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback)
 {
 	UE_LOG(LogVerseVM, Warning, TEXT("Unsupported VCell type (%s) calling FromJSON"), *GetEmergentType()->CppClassInfo->DebugName());
 	return VValue();
 }
 
-TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, VValue Value, EValueJSONFormat Format, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, VValue Value, EValueJSONFormat Format, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TMap<const void*, EVisitState> VisitedObjects;
 	return Value.ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }
 
-TSharedPtr<FJsonValue> VCell::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VCell::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	V_DIE_IF(IsA<VPlaceholder>());
 	if (this == &GlobalFalse())
@@ -146,9 +146,9 @@ TSharedPtr<FJsonValue> VCell::ToJSON(FRunningContext Context, EValueJSONFormat F
 	return GetEmergentType()->CppClassInfo->ToJSON(Context, this, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }
 
-VValue VCell::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VCell::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
-	return GetEmergentType()->CppClassInfo->FromJSON(Context, this, JsonValue, Format);
+	return GetEmergentType()->CppClassInfo->FromJSON(Context, this, JsonValue, Format, Callback);
 }
 
 bool IsVisiting(VValue Value, TMap<const void*, ::Verse::EVisitState>& VisitedObjects)
@@ -165,14 +165,11 @@ bool IsVisiting(VValue Value, TMap<const void*, ::Verse::EVisitState>& VisitedOb
 	return VisitState && *VisitState == EVisitState::Visiting;
 }
 
-TSharedPtr<FJsonValue> VValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
-	if (Callback.IsSet())
+	if (TSharedPtr<FJsonValue> Result = Callback(Context, *this, Format, VisitedObjects, RecursionDepth, Defs))
 	{
-		if (TSharedPtr<FJsonValue> Result = Callback(Context, *this, Format, VisitedObjects, RecursionDepth, Defs))
-		{
-			return Result;
-		}
+		return Result;
 	}
 
 	if (IsVisiting(*this, VisitedObjects))
@@ -224,11 +221,11 @@ TSharedPtr<FJsonValue> VValue::ToJSON(FRunningContext Context, EValueJSONFormat 
 	return nullptr;
 }
 
-VValue VValue::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VValue::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
 	if (IsCell())
 	{
-		return AsCell().FromJSON(Context, JsonValue, Format);
+		return AsCell().FromJSON(Context, JsonValue, Format, Callback);
 	}
 	return VValue();
 }

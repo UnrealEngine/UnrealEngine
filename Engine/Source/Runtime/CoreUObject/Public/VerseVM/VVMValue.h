@@ -10,6 +10,8 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "VVMMarkStack.h"
 #include "VerseVM/VVMFloat.h"
+#include "VerseVM/VVMFromJsonCallback.h"
+#include "VerseVM/VVMToJsonCallback.h"
 
 #include <cinttypes>
 
@@ -36,7 +38,6 @@ struct VPlaceholder;
 struct VSuspension;
 struct VTask;
 struct VRef;
-using VerseVMToJsonCallback = TFunction<TSharedPtr<FJsonValue>(FRunningContext Context, VValue Value, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, uint32 RecursionDepth, FJsonObject* Defs)>;
 
 enum class ECompares : uint8
 {
@@ -252,8 +253,8 @@ struct VValue
 
 	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	COREUOBJECT_API VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
+	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 	static VValue Char(uint8 V)
 	{

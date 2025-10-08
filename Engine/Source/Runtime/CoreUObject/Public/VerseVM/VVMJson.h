@@ -4,6 +4,8 @@
 
 #include "Dom/JsonObject.h"
 
+#include "VerseVM/VVMToJsonCallback.h"
+
 namespace Verse
 {
 struct VCell;
@@ -62,12 +64,7 @@ enum class EVisitState
 #if WITH_VERSE_VM
 struct FRunningContext;
 
-// This callback is used by `VValue::ToJSON` and is called before any other evaluation is done to allow callers to add custom handling
-// If it returs nullptr, default handling is used
-// Note: be careful of calling `VCell::ToJson` directly as that bypasses this callback
-using VerseVMToJsonCallback = TFunction<TSharedPtr<FJsonValue>(FRunningContext Context, VValue Value, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, uint32 RecursionDepth, FJsonObject* Defs)>;
-
-COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, VValue Value, EValueJSONFormat Format, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, VValue, EValueJSONFormat, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
 #endif
 
 COREUOBJECT_API TSharedRef<FJsonValue> Int64ToJson(int64 Arg);

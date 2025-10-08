@@ -42,20 +42,24 @@ VTrivialType::VTrivialType(FAllocationContext Context)
 {
 }
 
-#define DEFAULT_JSON(Name)                                                                                                                                                                                                              \
-	TSharedPtr<FJsonValue> V##Name##Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs) \
-	{                                                                                                                                                                                                                                   \
-		if (Format == EValueJSONFormat::Persona)                                                                                                                                                                                        \
-		{                                                                                                                                                                                                                               \
-			return nullptr;                                                                                                                                                                                                             \
-		}                                                                                                                                                                                                                               \
-		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();                                                                                                                                                                     \
-		Object->SetStringField("Type", #Name);                                                                                                                                                                                          \
-		return MakeShared<FJsonValueObject>(Object);                                                                                                                                                                                    \
-	}                                                                                                                                                                                                                                   \
-	VValue V##Name##Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)                                                                                                                   \
-	{                                                                                                                                                                                                                                   \
-		return VValue();                                                                                                                                                                                                                \
+#define DEFAULT_JSON(Name)                                                                                                                                                                                                 \
+	TSharedPtr<FJsonValue> V##Name##Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs) \
+	{                                                                                                                                                                                                                      \
+		if (Format == EValueJSONFormat::Persona)                                                                                                                                                                           \
+		{                                                                                                                                                                                                                  \
+			return nullptr;                                                                                                                                                                                                \
+		}                                                                                                                                                                                                                  \
+		TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();                                                                                                                                                        \
+		Object->SetStringField("Type", #Name);                                                                                                                                                                             \
+		return MakeShared<FJsonValueObject>(Object);                                                                                                                                                                       \
+	}                                                                                                                                                                                                                      \
+	VValue V##Name##Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback Callback)                                                                                 \
+	{                                                                                                                                                                                                                      \
+		if (VValue Result = Callback(Context, JsonValue, *this))                                                                                                                                                           \
+		{                                                                                                                                                                                                                  \
+			return Result;                                                                                                                                                                                                 \
+		}                                                                                                                                                                                                                  \
+		return VValue();                                                                                                                                                                                                   \
 	}
 
 #define DEFINE_PRIMITIVE_TYPE(Name)                                                                                           \
@@ -96,7 +100,7 @@ DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Persistable)
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Void)
 
 DEFINE_PRIMITIVE_TYPE(Char8)
-TSharedPtr<FJsonValue> VChar8Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VChar8Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 	Object->SetStringField(PERSONA_FIELD(Type), Persona::IntegerString);
@@ -105,8 +109,12 @@ TSharedPtr<FJsonValue> VChar8Type::ToJSONImpl(FRunningContext Context, EValueJSO
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VChar8Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VChar8Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback Callback)
 {
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
 	uint8 Char8Value;
 	if (!JsonValue.TryGetNumber(Char8Value))
 	{
@@ -116,7 +124,7 @@ VValue VChar8Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonV
 }
 
 DEFINE_PRIMITIVE_TYPE(Char32)
-TSharedPtr<FJsonValue> VChar32Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VChar32Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	if (Format == EValueJSONFormat::Persona)
 	{
@@ -127,8 +135,12 @@ TSharedPtr<FJsonValue> VChar32Type::ToJSONImpl(FRunningContext Context, EValueJS
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VChar32Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VChar32Type::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback Callback)
 {
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
 	uint32 Int32Value;
 	if (!JsonValue.TryGetNumber(Int32Value))
 	{
@@ -138,15 +150,19 @@ VValue VChar32Type::FromJSONImpl(FRunningContext Context, const FJsonValue& Json
 }
 
 DEFINE_PRIMITIVE_TYPE(Logic)
-TSharedPtr<FJsonValue> VLogicType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VLogicType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 	Object->SetStringField(PERSONA_FIELD(Type), Persona::BooleanString);
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VLogicType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VLogicType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback Callback)
 {
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
 	bool BoolValue;
 	if (!JsonValue.TryGetBool(BoolValue))
 	{
@@ -205,11 +221,15 @@ DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Castable, TYPE_FIELDS)
 #define TYPE_FIELDS(Field) Field(ElementType)
 DEFINE_STRUCTURAL_TYPE(Array, TYPE_FIELDS)
 #undef TYPE_FIELDS
-TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 	if (ElementType.Get().DynamicCast<VChar8Type>())
 	{
+		if (Format == EValueJSONFormat::Persona)
+		{
+			return nullptr;
+		}
 		Object->SetStringField(PERSONA_FIELD(Type), Persona::StringString);
 		return MakeShared<FJsonValueObject>(Object);
 	}
@@ -228,7 +248,8 @@ static VArray* ArrayFromJson(
 	FRunningContext Context,
 	const FJsonObject& JsonObject,
 	VArrayType& ArrayType,
-	EValueJSONFormat Format)
+	EValueJSONFormat Format,
+	FFromJsonCallback Callback)
 {
 	VType* ElementType = ArrayType.ElementType.Get().Follow().DynamicCast<VType>();
 	if (!ElementType)
@@ -248,7 +269,7 @@ static VArray* ArrayFromJson(
 			V_DIE_UNLESS(NumElements == 1);
 			return &VArray::New(Context, 0, EArrayType::None);
 		}
-		VValue Value = ElementType->FromJSON(Context, *FieldJsonValue, Format);
+		VValue Value = ElementType->FromJSON(Context, *FieldJsonValue, Format, Callback);
 		if (!Value)
 		{
 			return nullptr;
@@ -263,7 +284,8 @@ static VArray* ArrayFromJson(
 	FRunningContext Context,
 	const TArray<TSharedPtr<FJsonValue>>& JsonArray,
 	VArrayType& ArrayType,
-	EValueJSONFormat Format)
+	EValueJSONFormat Format,
+	FFromJsonCallback Callback)
 {
 	VType* ElementType = ArrayType.ElementType.Get().Follow().DynamicCast<VType>();
 	if (!ElementType)
@@ -275,7 +297,7 @@ static VArray* ArrayFromJson(
 	VValue* ElementValues = Result.GetData<VValue>();
 	for (auto&& ElementJsonValue : JsonArray)
 	{
-		VValue Value = ElementType->FromJSON(Context, *ElementJsonValue, Format);
+		VValue Value = ElementType->FromJSON(Context, *ElementJsonValue, Format, Callback);
 		if (!Value)
 		{
 			return nullptr;
@@ -290,7 +312,8 @@ static VArray* ArrayFromJson(
 	FRunningContext Context,
 	const FJsonValue& JsonValue,
 	VArrayType& ArrayType,
-	EValueJSONFormat Format)
+	EValueJSONFormat Format,
+	FFromJsonCallback Callback)
 {
 	FUtf8String String;
 	if (JsonValue.TryGetUtf8String(String))
@@ -300,22 +323,30 @@ static VArray* ArrayFromJson(
 	const TSharedPtr<FJsonObject>* JsonObject;
 	if (JsonValue.TryGetObject(JsonObject))
 	{
-		return ArrayFromJson(Context, **JsonObject, ArrayType, Format);
+		return ArrayFromJson(Context, **JsonObject, ArrayType, Format, Callback);
 	}
 	const TArray<TSharedPtr<FJsonValue>>* JsonArray;
 	if (JsonValue.TryGetArray(JsonArray))
 	{
-		return ArrayFromJson(Context, *JsonArray, ArrayType, Format);
+		return ArrayFromJson(Context, *JsonArray, ArrayType, Format, Callback);
 	}
 	return nullptr;
 }
 
-VValue VArrayType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VArrayType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
-	VArray* Array = ArrayFromJson(Context, JsonValue, *this, Format);
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
+	if (Format == EValueJSONFormat::Persona && ElementType.Get().DynamicCast<VChar8Type>())
+	{
+		return {};
+	}
+	VArray* Array = ArrayFromJson(Context, JsonValue, *this, Format, Callback);
 	if (!Array)
 	{
-		return VValue();
+		return {};
 	}
 	return *Array;
 }
@@ -323,11 +354,11 @@ VValue VArrayType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonV
 #define TYPE_FIELDS(Field) Field(KeyType), Field(ValueType)
 DEFINE_STRUCTURAL_TYPE(WeakMap, TYPE_FIELDS)
 #undef TYPE_FIELDS
-TSharedPtr<FJsonValue> VWeakMapType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VWeakMapType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	return nullptr; // TODO?
 }
-VValue VWeakMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VWeakMapType::FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback)
 {
 	return VValue(); // TODO?
 }
@@ -349,7 +380,7 @@ void VMapType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 	VWeakMapType::SerializeImpl(Context, Visitor);
 }
 
-TSharedPtr<FJsonValue> VMapType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VMapType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedPtr<FJsonValue> Key = KeyType.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	if (!Key)
@@ -374,8 +405,12 @@ TSharedPtr<FJsonValue> VMapType::ToJSONImpl(FRunningContext Context, EValueJSONF
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
 	const TArray<TSharedPtr<FJsonValue>>* JsonArray;
 	if (!JsonValue.TryGetArray(JsonArray))
 	{
@@ -423,12 +458,12 @@ VValue VMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonVal
 		{
 			return VValue();
 		}
-		VValue KeyVal = Key->FromJSON(Context, *KeyJsonValue, Format);
+		VValue KeyVal = Key->FromJSON(Context, *KeyJsonValue, Format, Callback);
 		if (!KeyVal)
 		{
 			return VValue();
 		}
-		VValue ValueVal = Value->FromJSON(Context, *ValueJsonValue, Format);
+		VValue ValueVal = Value->FromJSON(Context, *ValueJsonValue, Format, Callback);
 		if (!ValueVal)
 		{
 			return VValue();
@@ -441,7 +476,7 @@ VValue VMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonVal
 #define TYPE_FIELDS(Field) Field(ValueType)
 DEFINE_STRUCTURAL_TYPE(Option, TYPE_FIELDS)
 #undef TYPE_FIELDS
-TSharedPtr<FJsonValue> VOptionType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VOptionType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedPtr<FJsonValue> Value = ValueType.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	if (!Value)
@@ -464,8 +499,12 @@ TSharedPtr<FJsonValue> VOptionType::ToJSONImpl(FRunningContext Context, EValueJS
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VOptionType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VOptionType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
+	if (VValue Result = Callback(Context, JsonValue, *this))
+	{
+		return Result;
+	}
 	bool BoolValue;
 	if (JsonValue.TryGetBool(BoolValue))
 	{
@@ -475,12 +514,12 @@ VValue VOptionType::FromJSONImpl(FRunningContext Context, const FJsonValue& Json
 		}
 		return GlobalFalse();
 	}
-	TSharedPtr<FJsonValue> ValueJSON = Unwrap(JsonValue);
-	if (!ValueJSON)
+	TSharedPtr<FJsonValue> UnwrappedJsonValue = Unwrap(JsonValue);
+	if (!UnwrappedJsonValue)
 	{
 		return VValue();
 	}
-	VValue Value = ValueType.Get().FromJSON(Context, *ValueJSON, Format);
+	VValue Value = ValueType.Get().FromJSON(Context, *UnwrappedJsonValue, Format, Callback);
 	if (!Value)
 	{
 		return VValue();

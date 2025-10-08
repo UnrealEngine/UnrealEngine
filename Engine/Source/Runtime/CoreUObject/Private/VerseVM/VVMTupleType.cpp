@@ -109,7 +109,7 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, UPackage* Pa
 	return UeStruct;
 }
 
-TSharedPtr<FJsonValue> VTupleType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VTupleType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	if (EVisitState* VisitState = VisitedObjects.Find(this); VisitState && *VisitState == EVisitState::Visiting)
 	{
@@ -147,7 +147,8 @@ static VArray* TupleFromJSON(
 	FRunningContext Context,
 	const FJsonObject& JsonObject,
 	VTupleType& TupleType,
-	EValueJSONFormat Format)
+	EValueJSONFormat Format,
+	FFromJsonCallback Callback)
 {
 	TArrayView<TWriteBarrier<VValue>> Elements = TupleType.GetElements();
 	if (Elements.Num() == 0)
@@ -170,7 +171,7 @@ static VArray* TupleFromJSON(
 		{
 			return nullptr;
 		}
-		VValue Value = ElementType->FromJSON(Context, *FieldJsonValue, Format);
+		VValue Value = ElementType->FromJSON(Context, *FieldJsonValue, Format, Callback);
 		if (!Value)
 		{
 			return nullptr;
@@ -186,7 +187,8 @@ static VArray* TupleFromJSON(
 	FRunningContext Context,
 	const TArray<TSharedPtr<FJsonValue>>& JsonArray,
 	VTupleType& TupleType,
-	EValueJSONFormat Format)
+	EValueJSONFormat Format,
+	FFromJsonCallback Callback)
 {
 	TArrayView<TWriteBarrier<VValue>> Elements = TupleType.GetElements();
 	if (Elements.Num() != JsonArray.Num())
@@ -203,7 +205,7 @@ static VArray* TupleFromJSON(
 		{
 			return nullptr;
 		}
-		VValue Value = ElementType->FromJSON(Context, *ElementJsonValue, Format);
+		VValue Value = ElementType->FromJSON(Context, *ElementJsonValue, Format, Callback);
 		if (!Value)
 		{
 			return nullptr;
@@ -219,7 +221,8 @@ static VArray* TupleFromJSON(
 	FRunningContext Context,
 	const FJsonValue& JsonValue,
 	VTupleType& TupleType,
-	EValueJSONFormat Format)
+	EValueJSONFormat Format,
+	FFromJsonCallback Callback)
 {
 	FUtf8String String;
 	if (JsonValue.TryGetUtf8String(String))
@@ -229,19 +232,19 @@ static VArray* TupleFromJSON(
 	const TSharedPtr<FJsonObject>* JsonObject;
 	if (JsonValue.TryGetObject(JsonObject))
 	{
-		return TupleFromJSON(Context, **JsonObject, TupleType, Format);
+		return TupleFromJSON(Context, **JsonObject, TupleType, Format, Callback);
 	}
 	const TArray<TSharedPtr<FJsonValue>>* JsonArray;
 	if (JsonValue.TryGetArray(JsonArray))
 	{
-		return TupleFromJSON(Context, *JsonArray, TupleType, Format);
+		return TupleFromJSON(Context, *JsonArray, TupleType, Format, Callback);
 	}
 	return nullptr;
 }
 
-VValue VTupleType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VTupleType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
-	VArray* Array = TupleFromJSON(Context, JsonValue, *this, Format);
+	VArray* Array = TupleFromJSON(Context, JsonValue, *this, Format, Callback);
 	if (!Array)
 	{
 		return VValue();

@@ -52,7 +52,7 @@ void VEnumeration::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 	Visitor.Visit(Enumerators, NumEnumerators, TEXT("Enumerators"));
 }
 
-TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TArray<TSharedPtr<FJsonValue>> Values;
 	Values.Reserve(NumEnumerators);
@@ -66,7 +66,7 @@ TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJ
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VEnumeration::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VEnumeration::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback)
 {
 	FUtf8String Name;
 	if (!JsonValue.TryGetUtf8String(Name))

@@ -84,7 +84,7 @@ void VIntType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 	}
 }
 
-TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 	Object->SetStringField(PERSONA_FIELD(Type), Persona::IntegerString);
@@ -99,7 +99,7 @@ TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONF
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VIntType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VIntType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback)
 {
 	int64 IntValue;
 	if (!TryGetInt64(JsonValue, IntValue))

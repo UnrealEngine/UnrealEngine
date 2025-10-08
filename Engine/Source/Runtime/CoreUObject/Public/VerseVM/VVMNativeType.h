@@ -143,13 +143,23 @@ public:
 		return Type->Subsumes(Context, Object);
 	}
 
-	TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs) const
+	TSharedPtr<FJsonValue> ToJSON(
+		FRunningContext Context,
+		EValueJSONFormat Format,
+		TMap<const void*, EVisitState>& VisitedObjects,
+		FToJsonCallback Callback,
+		uint32 RecursionDepth,
+		FJsonObject* Defs) const
 	{
+		if (TSharedPtr<FJsonValue> Result = Callback(Context, *Type, Format, VisitedObjects, RecursionDepth, Defs))
+		{
+			return Result;
+		}
 		return Type->ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	}
-	VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format) const
+	VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback) const
 	{
-		return Type->FromJSON(Context, JsonValue, Format);
+		return Type->FromJSON(Context, JsonValue, Format, Callback);
 	}
 	bool IsSubtype(const Verse::VType& InType)
 	{

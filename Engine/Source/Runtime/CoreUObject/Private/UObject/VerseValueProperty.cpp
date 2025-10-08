@@ -680,7 +680,7 @@ void TFVersePropertyBase<T>::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, i
 	}
 }
 
-TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext Context, const FProperty* Property, const void* InValue, TMap<const void*, Verse::EVisitState>& VisitedObjects, const Verse::VerseVMToJsonCallback& Callback, const uint32 RecursionDepth)
+TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext Context, const FProperty* Property, const void* InValue, TMap<const void*, Verse::EVisitState>& VisitedObjects, Verse::FToJsonCallback Callback, const uint32 RecursionDepth)
 {
 	if (const FVRestValueProperty* VRestValueProp = CastField<FVRestValueProperty>(Property))
 	{

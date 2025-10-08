@@ -122,7 +122,7 @@ void VRef::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase
 	Get(Context).AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 }
 
-TSharedPtr<FJsonValue> VRef::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VRef::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	return Get(Context).ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }

@@ -112,7 +112,7 @@ void VMapBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 	}
 }
 
-TSharedPtr<FJsonValue> VMapBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VMapBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TArray<TSharedPtr<FJsonValue>> Array;
 	Array.Reserve(Num());

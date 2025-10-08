@@ -172,7 +172,7 @@ void VArrayBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuild
 	Builder << Terminator;
 }
 
-TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	if (Num() == 0)
 	{

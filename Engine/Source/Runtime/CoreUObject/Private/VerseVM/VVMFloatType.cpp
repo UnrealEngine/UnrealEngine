@@ -64,7 +64,7 @@ void VFloatType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuild
 	}
 }
 
-TSharedPtr<FJsonValue> VFloatType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VFloatType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	const bool bUnconstrainedMin = GetMin() == -VFloat::Infinity();
 	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.
@@ -82,7 +82,7 @@ TSharedPtr<FJsonValue> VFloatType::ToJSONImpl(FRunningContext Context, EValueJSO
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VFloatType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VFloatType::FromJSONImpl(FRunningContext, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback)
 {
 	double DoubleValue;
 	if (!JsonValue.TryGetNumber(DoubleValue))
@@ -95,7 +95,6 @@ VValue VFloatType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonV
 		return VValue();
 	}
 	return Result;
-	return VValue();
 }
 
 void VFloatType::SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor)

@@ -63,7 +63,7 @@ void VOption::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderB
 	}
 }
 
-TSharedPtr<FJsonValue> VOption::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VOption::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	if (this == &GlobalTrue())
 	{
