@@ -597,17 +597,17 @@ void FNiagaraRenderer::ProcessMaterialParameterBindings(const FNiagaraRendererMa
 	}
 }
 
-bool FNiagaraRenderer::IsViewRenderingOpaqueOnly(const FSceneView* View, bool bCastsVolumetricTranslucentShadow)
+bool FNiagaraRenderer::IsViewRenderingOpaqueOnly(const FSceneView* View, bool bCanCastTranslucentShadows)
 {
 	const bool bShadowView = View->GetDynamicMeshElementsShadowCullFrustum() != nullptr;
-	return View->CustomRenderPass || (bShadowView && !bCastsVolumetricTranslucentShadow);
+	return View->CustomRenderPass || (bShadowView && !bCanCastTranslucentShadows);
 }
 
-bool FNiagaraRenderer::AreViewsRenderingOpaqueOnly(const TArray<const FSceneView*>& Views, int32 ViewVisibilityMask, bool bCastsVolumetricTranslucentShadow)
+bool FNiagaraRenderer::AreViewsRenderingOpaqueOnly(const TArray<const FSceneView*>& Views, int32 ViewVisibilityMask, bool bCanCastTranslucentShadows)
 {
 	for ( int32 i=0; i < Views.Num(); ++i )
 	{
-		if (((ViewVisibilityMask & (1 << i)) != 0) && !IsViewRenderingOpaqueOnly(Views[i], bCastsVolumetricTranslucentShadow))
+		if (((ViewVisibilityMask & (1 << i)) != 0) && !IsViewRenderingOpaqueOnly(Views[i], bCanCastTranslucentShadows))
 		{
 			return false;
 		}

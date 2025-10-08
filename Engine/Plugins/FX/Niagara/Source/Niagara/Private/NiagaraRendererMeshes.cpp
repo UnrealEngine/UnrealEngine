@@ -337,8 +337,8 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 	// If these conditions change please update the DebugHUD display also to reflect it
 	// Note: SceneCaptures will use latent data as GpuReadyTickStage < CurrentParticleData->GetGPUDataReadyStage()
 	//       For main pass scene captures we exclude the batches if they are translucent
-	const bool bIsExcludedViewMode = AllowDebugViewmodes() &&
-		(ViewFamily.EngineShowFlags.Wireframe || ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.ShaderComplexityWithQuadOverdraw);
+	const bool bIsExcludedViewMode = AllowDebugViewmodes() && (ViewFamily.EngineShowFlags.Wireframe || ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.ShaderComplexityWithQuadOverdraw);
+
 	ParticleMeshRenderData.bIsGpuLowLatencyTranslucency =
 		bGpuLowLatencyTranslucency &&
 		GpuReadyTickStage >= CurrentParticleData->GetGPUDataReadyStage() &&
@@ -350,6 +350,8 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 
 	ParticleMeshRenderData.bHasTranslucentMaterials = false;
 	ParticleMeshRenderData.bAllTranslucentMaterials = ParticleMeshRenderData.DynamicDataMesh->Materials.Num() > 0;
+	ParticleMeshRenderData.bCanCastTranslucentShadows = false;
+
 	for (FMaterialRenderProxy* MaterialProxy : ParticleMeshRenderData.DynamicDataMesh->Materials)
 	{
 		check(MaterialProxy);
@@ -358,13 +360,15 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 
 		ParticleMeshRenderData.bHasTranslucentMaterials |= bTranslucent;
 		ParticleMeshRenderData.bAllTranslucentMaterials &= bTranslucent;
+		ParticleMeshRenderData.bCanCastTranslucentShadows |= SceneProxy->CastsVolumetricTranslucentShadow() || Material.GetCastDynamicShadowAsMasked();
 
 		// If even one material can cause the mesh to render before FFXSystemInterface::PostRenderOpaque, we cannot use low latency data
 		ParticleMeshRenderData.bIsGpuLowLatencyTranslucency =
 			ParticleMeshRenderData.bIsGpuLowLatencyTranslucency &&
 			!UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(ViewFamily, *SceneProxy, Material);
 	}
-	
+	ParticleMeshRenderData.bIsGpuLowLatencyTranslucency = ParticleMeshRenderData.bIsGpuLowLatencyTranslucency && !ParticleMeshRenderData.bCanCastTranslucentShadows;
+
 	ParticleMeshRenderData.SourceParticleData = ParticleMeshRenderData.DynamicDataMesh->GetParticleDataToRender(RHICmdList, ParticleMeshRenderData.bIsGpuLowLatencyTranslucency);
 	
 	// Anything to render?
@@ -1395,7 +1399,7 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 		return;
 	}
 
-	if (ParticleMeshRenderData.bAllTranslucentMaterials && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, SceneProxy->CastsVolumetricTranslucentShadow()))
+	if (ParticleMeshRenderData.bAllTranslucentMaterials && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, ParticleMeshRenderData.bCanCastTranslucentShadows))
 	{
 		return;
 	}
@@ -1554,9 +1558,11 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 						const bool bNeedsPrevTransform = !bTranslucent || Material.IsTranslucencyWritingVelocity();
 						if (bTranslucent)
 						{
+							const bool bCanCastTranslucentShadows = SceneProxy->CastsVolumetricTranslucentShadow() || Material.GetCastDynamicShadowAsMasked();
+
 							// If we are rendering opaque only we can skip this batch
 							//-OPT: If we only have opaque materials we can skip earlier however due to RemappedMaterialIndex potentially being invalid this is tricky
-							if (IsViewRenderingOpaqueOnly(View, SceneProxy->CastsVolumetricTranslucentShadow()))
+							if (IsViewRenderingOpaqueOnly(View, bCanCastTranslucentShadows))
 							{
 								continue;
 							}
@@ -1715,7 +1721,7 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 				continue;
 			}
 
-			const uint32 RemappedMaterialIndex = MeshData.MaterialRemapTable[Section.MaterialIndex];
+			const uint32 RemappedMaterialIndex = MeshData.MaterialRemapTable.IsValidIndex(Section.MaterialIndex) ? MeshData.MaterialRemapTable[Section.MaterialIndex] : INDEX_NONE;
 			if (!ParticleMeshRenderData.DynamicDataMesh->Materials.IsValidIndex(RemappedMaterialIndex))
 			{
 				// This should never occur. Otherwise, the section data changed since initialization

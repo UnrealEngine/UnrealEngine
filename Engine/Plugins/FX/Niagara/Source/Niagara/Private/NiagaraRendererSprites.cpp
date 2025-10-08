@@ -251,6 +251,7 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 	const FMaterial& Material = MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 	ParticleSpriteRenderData.BlendMode = Material.GetBlendMode();
 	ParticleSpriteRenderData.bHasTranslucentMaterials = IsTranslucentBlendMode(Material);
+	ParticleSpriteRenderData.bCanCastTranslucentShadows = SceneProxy->CastsVolumetricTranslucentShadow() || Material.GetCastDynamicShadowAsMasked();
 
 	// If these conditions change please update the DebugHUD display also to reflect it
 	bool bLowLatencyTranslucencyEnabled =
@@ -258,7 +259,7 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 		bGpuLowLatencyTranslucency &&
 		Material.GetMaterialDomain() == MD_Surface &&
 		GpuReadyTickStage >= CurrentParticleData->GetGPUDataReadyStage() &&
-		!SceneProxy->CastsVolumetricTranslucentShadow() &&
+		!ParticleSpriteRenderData.bCanCastTranslucentShadows &&
 		ViewFamilySupportLowLatencyTranslucency(ViewFamily);
 
 	if (bLowLatencyTranslucencyEnabled && SceneProxy->ShouldRenderCustomDepth())
@@ -978,7 +979,7 @@ void FNiagaraRendererSprites::GetDynamicMeshElements(const TArray<const FSceneVi
 		return;
 	}
 
-	if (ParticleSpriteRenderData.bHasTranslucentMaterials && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, SceneProxy->CastsVolumetricTranslucentShadow()))
+	if (ParticleSpriteRenderData.bHasTranslucentMaterials && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, ParticleSpriteRenderData.bCanCastTranslucentShadows))
 	{
 		return;
 	}
@@ -1001,7 +1002,7 @@ void FNiagaraRendererSprites::GetDynamicMeshElements(const TArray<const FSceneVi
 			}
 
 			// Scene captures that are rendered in with the regular views will run depth only so we can skip building the batches
-			if (ParticleSpriteRenderData.bHasTranslucentMaterials && IsViewRenderingOpaqueOnly(View, SceneProxy->CastsVolumetricTranslucentShadow()))
+			if (ParticleSpriteRenderData.bHasTranslucentMaterials && IsViewRenderingOpaqueOnly(View, ParticleSpriteRenderData.bCanCastTranslucentShadows))
 			{
 				continue;
 			}

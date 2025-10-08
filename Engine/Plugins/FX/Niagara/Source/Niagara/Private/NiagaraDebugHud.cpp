@@ -830,7 +830,7 @@ namespace NiagaraDebugLocal
 							RenderProperties->GetUsedMaterials(&EmitterInstance.Get(), UsedMaterials);
 							for (UMaterialInterface* Material : UsedMaterials)
 							{
-								if (Material && !IsTranslucentBlendMode(*Material))
+								if (Material && (!IsTranslucentBlendMode(*Material) || Material->GetCastDynamicShadowAsMasked()))
 								{
 									bSupportsThisFrameData = false;
 									break;

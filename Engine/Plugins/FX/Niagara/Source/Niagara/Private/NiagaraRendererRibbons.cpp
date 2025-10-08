@@ -882,8 +882,13 @@ void FNiagaraRendererRibbons::GetDynamicMeshElements(const TArray<const FSceneVi
 		}
 	}
 
-	const bool bTranslucentMaterial = DynamicData->Material && IsTranslucentBlendMode(DynamicData->Material->GetIncompleteMaterialWithFallback(FeatureLevel));
-	if (bTranslucentMaterial && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, SceneProxy->CastsVolumetricTranslucentShadow()))
+	// Material should never be nullptr, it will point to the Default Material if it was null from the game thread
+	check(DynamicData->Material);
+	const FMaterial& Material = DynamicData->Material->GetIncompleteMaterialWithFallback(FeatureLevel);
+
+	const bool bTranslucentMaterial = IsTranslucentBlendMode(Material);
+	const bool bCanCastTranslucentShadows = SceneProxy->CastsVolumetricTranslucentShadow() || Material.GetCastDynamicShadowAsMasked();
+	if (bTranslucentMaterial && AreViewsRenderingOpaqueOnly(Views, VisibilityMap, bCanCastTranslucentShadows))
 	{
 		return;
 	}
@@ -933,7 +938,7 @@ void FNiagaraRendererRibbons::GetDynamicMeshElements(const TArray<const FSceneVi
 
 			// If we are rendering opaque only we can skip this batch
 			//-OPT: If we only have opaque materials we can skip earlier however due to RemappedMaterialIndex potentially being invalid this is tricky
-			if (bTranslucentMaterial && IsViewRenderingOpaqueOnly(View, SceneProxy->CastsVolumetricTranslucentShadow()))
+			if (bTranslucentMaterial && IsViewRenderingOpaqueOnly(View, bCanCastTranslucentShadows))
 			{
 				continue;
 			}
