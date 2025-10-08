@@ -122,6 +122,7 @@ export class StepOutcomeTableEntry {
     streamId: string;
     jobCreateTime: string;
     issuesData: IssueData[] = [];
+    duplicateEntries: StepOutcomeTableEntry[] = [];
 
     // #endregion -- Public Members --
 
@@ -180,7 +181,7 @@ export class StepOutcomeTableEntry {
      * @returns CSV representation of the table entry.
      */
     toCSVRepresntation(relatedJobContext: JobResponseData | undefined): string {
-        let baseUrl =  window.location.origin;
+        let baseUrl = window.location.origin;
         let jobUrl = `${baseUrl}/job/${this.jobId}`;
         let stepUrl = `${baseUrl}/job/${this.jobId}?step=${this.stepResponse.id}`;
         return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.stepResponse.name},${this.stepResponse.id},${this.stepResponse.state},${this.stepResponse.outcome},${this.stepResponse.stepDurationMs / 1000},${this.jobCreateTime},${this.stepResponse.startTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${jobUrl},${stepUrl}\n`;
@@ -432,11 +433,33 @@ export class StepOutcomeTable {
         }
 
         const existingEntry = this.tableEntries[insertionRow][insertionCol];
+
+        // If we have an existing entry, replace the existing entry with the newly added one if it is more recent.
         if (existingEntry !== null) {
-            console.warn(`Duplicate entry for step new (${tableEntry.streamId}::${tableEntry.jobName}::${tableEntry.jobId}::${tableEntry.stepResponse.name} (pre-existing: ${existingEntry.streamId}::${existingEntry.jobName}::${existingEntry.jobId}::${existingEntry.stepResponse.name})) and change ("${tableEntry.change}" (${existingEntry.change})). Ambiguous selector needed.`, {
-                existingEntry,
-                newEntry: tableEntry
-            });
+            // Attempt to sort by step sort time first. This fails under two scenarios:
+            // 1. The step has Not Started (so the startTime will be null and thus, a delay in this taking top position)
+            // 2. The step has been skipped (and we must fall back to job creation time as a sorting mechanism - startTime will never be !null).
+            let startA: number = tableEntry.stepResponse.startTime ? new Date(tableEntry.stepResponse.startTime).getTime() : 0;
+            let startB: number = existingEntry.stepResponse.startTime ? new Date(existingEntry.stepResponse.startTime).getTime() : 0;
+
+            // If either is invalid (most likely due to the Not Started case, but secondarily if it's skipped/aborted), fall back to considering the job created time.
+            // Note: this will not be captured on the edge case of step-retry only. The best recommendation for this edge case is for users is to review the job details which they will have access
+            // to from the modal.
+            if (startA === 0 || startB === 0) {
+                startA = new Date(tableEntry.jobCreateTime).getTime();
+                startB = new Date(existingEntry.jobCreateTime).getTime();
+            }
+
+            const isNewer = startA > startB;
+
+            if (isNewer) {
+                tableEntry.duplicateEntries.push(existingEntry, ...existingEntry.duplicateEntries);
+                existingEntry.duplicateEntries = []; // we can zero this out; we've swapped to the table entry being the primary one.
+                this.tableEntries[insertionRow][insertionCol] = tableEntry;
+            } else {
+                existingEntry.duplicateEntries.push(tableEntry);
+            }
+
             return;
         }
 

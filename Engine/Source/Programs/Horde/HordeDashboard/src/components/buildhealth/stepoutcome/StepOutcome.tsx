@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Dialog, DialogType, Label, mergeStyleSets, ScrollablePane, Spinner, SpinnerSize, Stack } from "@fluentui/react";
+import { Dialog, DialogType, Label, mergeStyleSets, Spinner, SpinnerSize, Stack } from "@fluentui/react";
 import { Text } from '@fluentui/react/lib/Text';
 import { observer } from "mobx-react-lite";
 import React, { useEffect, useState } from 'react';
@@ -54,7 +54,8 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
     }, []);
 
     const details: (string | JSX.Element)[][] = [
-        ['Date', startDate ? startDate.toDateString() : "N/A"],
+        ['Date (Job)', item.jobCreateTime ? new Date(item.jobCreateTime).toLocaleString() : "N/A"],
+        ['Date (Step)', startDate ? startDate.toLocaleString() : "N/A"],
         ['Stream', item.streamId],
         ['Code Change', item.change],
         ['Job', item.jobName],
@@ -66,6 +67,8 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
         ['Job Link', <a href={`/job/${item.jobId}`} target="_blank" rel="noopen er noreferrer">View Job</a>],
         ['Step Link', <a href={`/job/${item.jobId}?step=${item.stepResponse.id}`} target="_blank" rel="noopener noreferrer">View Step</a>],
     ].filter((d): d is (string | JSX.Element)[] => Boolean(d));
+
+    let shouldRenderDuplicateColumn = item.duplicateEntries && item.duplicateEntries.length > 0;
 
     return (
         <Dialog
@@ -85,7 +88,7 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
             }}
             onDismiss={onDismiss}
             hidden={false}
-            minWidth={1200}
+            minWidth={1400}
             dialogContentProps={{
                 type: DialogType.close,
                 onDismiss: onDismiss,
@@ -94,24 +97,27 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
             <Stack>
                 <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { width: '100%', flexGrow: 0 } }}>
                     {/* Left Column - Step Details */}
-                    <Stack styles={{ root: { width: '35%' } }} tokens={{ childrenGap: 4 }}>
+                    <Stack styles={{ root: { width: '25%' } }} tokens={{ childrenGap: 4 }}>
+                        <Stack horizontal tokens={{ childrenGap: 12 }} className={stepOutcomeModalClasses.bottomBorder}>
+                            <Label styles={{ root: { padding: 0 } }}>Step Details:</Label>
+                        </Stack>
                         {details.map(([label, value], index) => (
-                            <Stack key={`modal_step_item_${index}`} horizontal tokens={{ childrenGap: 12 }}>
+                            <Stack key={`modal_step_item_${index}`} styles={{ root: { paddingLeft: 16 } }} horizontal tokens={{ childrenGap: 12 }}>
                                 <Label styles={{ root: { minWidth: 100, padding: 0 } }}>{label}:</Label>
                                 <Text>{value}</Text>
                             </Stack>
                         ))}
                     </Stack>
 
-                    {/* Right Column - Issues*/}
-                    <div style={{ width: '65%', maxHeight: 400, overflow: 'auto', position: 'relative' }}>
-                        <ScrollablePane styles={{ root: { height: '100%' } }}>
-                            <Stack tokens={{ childrenGap: 8 }}>
-                                <Stack horizontal tokens={{ childrenGap: 4 }} className={stepOutcomeModalClasses.bottomBorder}>
-                                    <Label styles={{ root: { padding: 0 } }}>Issue Count:</Label>
-                                    <Text>{item.issuesData.length}</Text>
-                                    <Text>[{item.issuesData.filter((issue) => !issue.resolvedAt).length} unresolved, {item.issuesData.filter((issue) => issue.resolvedAt).length} resolved]</Text>
-                                </Stack>
+                    {/* Center Column - Issues*/}
+                    <Stack style={{ width: shouldRenderDuplicateColumn ? '50%' : '75%', maxHeight: 400, display: 'flex', flexDirection: 'column' }}>
+                        <Stack horizontal tokens={{ childrenGap: 12 }} className={stepOutcomeModalClasses.bottomBorder}>
+                            <Label styles={{ root: { padding: 0 } }}>Issue Count:</Label>
+                            <Text>{item.issuesData.length}</Text>
+                            <Text>[{item.issuesData.filter((issue) => !issue.resolvedAt).length} unresolved, {item.issuesData.filter((issue) => issue.resolvedAt).length} resolved]</Text>
+                        </Stack>
+                        <Stack style={{ flex: 1, overflowY: 'auto' }}>
+                            <Stack>
                                 {item.issuesData.length > 0 ?
                                     <Stack tokens={{ childrenGap: 10 }} styles={{ root: { paddingLeft: 16 } }}>
                                         {item.issuesData.map((issue, index) => (
@@ -132,13 +138,48 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
                                             </Stack>
                                         ))}
                                     </Stack> : null
+
                                 }
                             </Stack>
-                        </ScrollablePane>
-                    </div>
+                        </Stack>
+                    </Stack>
+
+                    {/* Right Column - Related Steps*/}
+                    {shouldRenderDuplicateColumn && (
+                        <Stack style={{ width: '25%', maxHeight: 400, display: 'flex', flexDirection: 'column' }}>
+                            <Stack horizontal tokens={{ childrenGap: 12 }} className={stepOutcomeModalClasses.bottomBorder}>
+                                <Label styles={{ root: { padding: 0 } }}>Duplicate Steps:</Label>
+                            </Stack>
+                            <Stack style={{ flex: 1, overflowY: 'auto' }}>
+                                <Stack tokens={{ childrenGap: 10 }} styles={{ root: { paddingLeft: 16 } }}>
+                                    {item.duplicateEntries.map((relatedEntry, index) => (
+                                        <Stack
+                                            key={`related_job_item${index}`}
+                                            tokens={{ childrenGap: 4 }}
+                                            className={stepOutcomeModalClasses.bottomBorder}
+                                        >
+                                            {[
+                                                ['Date (Job)', relatedEntry.jobCreateTime ? new Date(relatedEntry.jobCreateTime).toLocaleString() : 'N/A'],
+                                                ['Date (Step)', relatedEntry.stepResponse.startTime ? new Date(relatedEntry.stepResponse.startTime).toLocaleString() : 'N/A'],
+                                                ['Job', relatedEntry.jobName],
+                                                ['Job Link', <a href={`/job/${relatedEntry.jobId}`} target="_blank" rel="noopener noreferrer">View Related Job</a>],
+                                                ['Step Link', <a href={`/job/${relatedEntry.jobId}?step=${relatedEntry.stepResponse.id}`} target="_blank" rel="noopener noreferrer">View Related Step</a>],
+                                                ['State', relatedEntry.stepResponse.state],
+                                            ].map(([label, value], j) => (
+                                                <Stack key={j} horizontal tokens={{ childrenGap: 4 }}>
+                                                    <Label styles={{ root: { minWidth: 80, padding: 0 } }}>{label}:</Label>
+                                                    <Text>{value}</Text>
+                                                </Stack>
+                                            ))}
+                                        </Stack>
+                                    ))}
+                                </Stack>
+                            </Stack>
+                        </Stack>
+                    )}
                 </Stack>
-            </Stack>
-        </Dialog>
+            </Stack >
+        </Dialog >
     );
 };
 

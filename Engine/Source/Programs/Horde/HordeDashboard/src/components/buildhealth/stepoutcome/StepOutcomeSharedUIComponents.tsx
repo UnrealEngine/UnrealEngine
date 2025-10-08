@@ -3,8 +3,8 @@
 import { mergeStyleSets, Spinner, SpinnerSize } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { observer } from "mobx-react-lite";
-import { StepOutcomeDataHandler, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
-import { AbortedStr, FailureStr, JobResponseData, RunningStr, SkippedStr, StepOutcomeTableEntry, SuccessStr, WarningStr } from "./StepOutcomeDataTypes";
+import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
+import { AbortedStr, FailureStr, JobResponseData, SkippedStr, StepOutcomeTableEntry, SuccessStr, WarningStr } from "./StepOutcomeDataTypes";
 import { isTerminalState } from "./StepOutcomeUtilities";
 
 // #region -- Constants --
@@ -46,6 +46,23 @@ const baseX = {
 export const stepOutcomeTableClasses = mergeStyleSets({
     root: {
         maxWidth: "min(85vw, 2400px)",
+    },
+    multiValue: {
+        position: "relative",
+        selectors: {
+            "&::after": {
+                content: "'*'",
+                position: "absolute",
+                top: 4,
+                right: -4,
+                color: dashboard.darktheme ? "#ffffff" : "#000000",
+                fontWeight: "bold",
+                fontSize: 25,
+                lineHeight: 1,
+                pointerEvents: "none",
+                userSelect: "none",
+            },
+        },
     },
     ...Object.fromEntries(
         Object.entries(colors).map(([className, color]) => [
@@ -101,7 +118,7 @@ export function resetCellClasses(): string[] {
  * @param jobState The job response data which will be used to style applicable table entries.
  * @returns The classes to apply to the cell.
  */
-export function getCellClasses(entry: StepOutcomeTableEntry | null,  jobState: JobResponseData | undefined): string[] {
+export function getCellClasses(entry: StepOutcomeTableEntry | null, jobState: JobResponseData | undefined): string[] {
     const classes: string[] = [];
 
     if (!entry || jobState?.summarizedOutcome === undefined) {
@@ -110,6 +127,10 @@ export function getCellClasses(entry: StepOutcomeTableEntry | null,  jobState: J
 
     if (entry.stepResponse.state === AbortedStr) {
         classes.push(stepOutcomeTableClasses[jobState?.summarizedOutcome]);
+    }
+
+    if (entry.duplicateEntries !== undefined && entry.duplicateEntries.length > 0) {
+        classes.push(stepOutcomeTableClasses.multiValue);
     }
 
     return classes;
