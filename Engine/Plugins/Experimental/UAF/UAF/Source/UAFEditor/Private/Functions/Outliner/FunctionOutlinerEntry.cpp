@@ -105,7 +105,8 @@ bool FFunctionsOutlinerEntryItem::ValidateName(const FText& InNewName, FText& Ou
 		{
 			if (IRigVMClientHost* RigVMHost = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
 			{
-				if (RigVMHost->GetLocalFunctionLibrary()->FindFunction(*InNewName.ToString()))
+				const URigVMLibraryNode* ExistingFunction = RigVMHost->GetLocalFunctionLibrary()->FindFunction(*InNewName.ToString());
+				if (ExistingFunction && ExistingFunction != FunctionNode)
 				{
 					OutErrorMessage = LOCTEXT("NameExistsError", "Function name already exists in this asset");
 					return false;
