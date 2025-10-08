@@ -790,11 +790,29 @@ void FMediaThumbnailSection::UpdateCachedMediaInfo(const UMediaPlayer* InMediaPl
 			PlayerInfo.Appendf(TEXT("%s%dx%d"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "), Resolution.X, Resolution.Y);
 		}
 
-		float FrameRate = InMediaPlayer->GetVideoTrackFrameRate(SelectedTrackIndex, SelectedFormatIndex);
-		if (FrameRate > 0.0f)
+		FText FrameRateInfo;
+		const float FrameRate = InMediaPlayer->GetVideoTrackFrameRate(SelectedTrackIndex, SelectedFormatIndex);
+
+		UMovieSceneMediaSection* MediaSection = CastChecked<UMovieSceneMediaSection>(Section);
+		if (MediaSection && MediaSection->bManualFrameRateAlignment)
 		{
-			PlayerInfo.Appendf(TEXT("%s%s"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "),
-				*FText::Format(LOCTEXT("FrameRateUnits", "{0} fps"), FrameRate).ToString());
+			if (FrameRate > 0.0f)
+			{
+				FrameRateInfo = FText::Format(LOCTEXT("FrameRateUnits_WithManual", "{0} ({1}) fps"), FrameRate, MediaSection->FrameRateAlignment.AsDecimal());
+			}
+			else
+			{
+				FrameRateInfo = FText::Format(LOCTEXT("FrameRateUnits_ManualOnly", "({0}) fps"), MediaSection->FrameRateAlignment.AsDecimal());
+			}
+		}
+		else if (FrameRate > 0.0f)
+		{
+			FrameRateInfo = FText::Format(LOCTEXT("FrameRateUnits", "{0} fps"), FrameRate);
+		}
+
+		if (!FrameRateInfo.IsEmpty())
+		{
+			PlayerInfo.Appendf(TEXT("%s%s"), PlayerInfo.IsEmpty() ? TEXT("") : TEXT(", "), *FrameRateInfo.ToString());
 		}
 	}
 
