@@ -47,6 +47,7 @@
 #include "ToolMenus.h"
 #include "Widgets/SRigVMSwapFunctionsWidget.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
+#include "Trace/RigVMTraceTrack.h"
 
 DEFINE_LOG_CATEGORY(LogRigVMEditor);
 
@@ -58,6 +59,10 @@ TAutoConsoleVariable<bool> CVarRigVMUseNewEditor(TEXT("RigVM.UseNewEditor"), 0, 
 TAutoConsoleVariable<bool> CVarRigVMUseDualEditor(TEXT("RigVM.UseDualEditor"), 0, TEXT("Use both legacy and new editor for A/B comparison."));
 
 UE::RigVMEditor::FRigVMEditorOnRequestFindNodeReferencesDelegate FRigVMEditorModule::OnRequestFindNodeReferences;
+
+#if RIGVM_TRACE_ENABLED
+FRewindDebuggerRigVMTrackCreator GRewindDebuggerRigVMTrackCreator;
+#endif
 
 FRigVMEditorModule& FRigVMEditorModule::Get()
 {
@@ -148,6 +153,12 @@ void FRigVMEditorModule::StartupModule()
 				}));
 			}
 		}
+
+#if RIGVM_TRACE_ENABLED
+		IModularFeatures::Get().RegisterModularFeature( IRewindDebuggerExtension::ModularFeatureName, &RewindDebuggerForRigVM);
+		IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &RigVMTraceModule);
+		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GRewindDebuggerRigVMTrackCreator);
+#endif
 	}
 
 	StartupModuleCommon();
@@ -194,6 +205,12 @@ void FRigVMEditorModule::ShutdownModule()
 #if WITH_RIGVMLEGACYEDITOR
 			FBlueprintEditorModule& BlueprintEditorModule = FModuleManager::LoadModuleChecked<FBlueprintEditorModule>("Kismet");
 			BlueprintEditorModule.UnregisterVariableCustomization(FProperty::StaticClass(), BlueprintVariableCustomizationHandle);
+#endif
+
+#if RIGVM_TRACE_ENABLED
+			IModularFeatures::Get().UnregisterModularFeature( IRewindDebuggerExtension::ModularFeatureName, &RewindDebuggerForRigVM);
+			IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &RigVMTraceModule);
+			IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GRewindDebuggerRigVMTrackCreator);
 #endif
 		}
 	}

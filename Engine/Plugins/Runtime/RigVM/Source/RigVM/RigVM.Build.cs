@@ -20,6 +20,8 @@ public class RigVM : ModuleRules
 				"DeveloperSettings",
 				"Engine",
 				"Projects",
+				"TraceLog",
+				"RewindDebuggerRuntimeInterface",
 			}
 		);
 

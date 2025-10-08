@@ -7,11 +7,15 @@
 #include "RigVMCore/RigVM.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
+#include "RigVMTrace.h"
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #if WITH_EDITOR
 #include "RigVMCore/RigVMDebugInfo.h"
+#endif
+#if RIGVM_TRACE_ENABLED
+#include "RigVMCore/RigVMObjectArchive.h"
 #endif
 #include "RigVMHost.generated.h"
 
@@ -193,6 +197,13 @@ protected:
 	UE_API virtual bool Execute_Internal(const FName& InEventName);
 
 	static UE_API bool DisableExecution();
+
+#if RIGVM_TRACE_ENABLED
+	UE_API virtual void TraceConstantData(FRigVMTraceArchiveWriter& InArchive) const;
+	UE_API virtual bool MatchesTracedConstantData(FRigVMTraceArchiveReader& InArchive) const;
+	UE_API virtual void TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const;
+	UE_API virtual void LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive);
+#endif
 
 public:
 
@@ -415,6 +426,7 @@ public:
 	FRigVMDrawContainer DrawContainer;
 
 	/** The draw interface for the units to use */
+	UPROPERTY(transient)
 	FRigVMDrawInterface DrawInterface;
 
 	/** The event name used during an update */
@@ -539,6 +551,7 @@ protected:
 	friend class IRigVMAssetInterface;
 	friend class URigVMBlueprintGeneratedClass;
 	friend class FRigVMCompileSettingsDetails;
+	friend class FRigVMTrace;
 };
 
 class FRigVMBracketScope

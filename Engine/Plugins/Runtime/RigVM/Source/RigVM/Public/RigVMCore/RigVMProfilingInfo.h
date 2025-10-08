@@ -149,6 +149,8 @@ private:
 	uint64 OverallCycles = 0;
 
 	double LastExecutionMicroSeconds = 0.0;
+
+	friend class FRigVMTrace;
 };
 
 #undef UE_API

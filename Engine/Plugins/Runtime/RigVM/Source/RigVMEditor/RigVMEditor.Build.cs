@@ -39,6 +39,11 @@ public class RigVMEditor : ModuleRules
                 "EditorFramework",
                 "AnimationEditorWidgets",
                 "WidgetRegistration",
+                "TraceAnalysis",
+                "TraceLog",
+                "TraceServices",
+                "RewindDebuggerInterface",
+                "GameplayInsights",
             }
 		);
         

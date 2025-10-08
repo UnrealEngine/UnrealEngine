@@ -589,6 +589,52 @@ bool URigVMHost::DisableExecution()
 	return CVarRigVMDisableExecutionAll->GetInt() == 1;
 }
 
+#if RIGVM_TRACE_ENABLED
+
+void URigVMHost::TraceConstantData(FRigVMTraceArchiveWriter& InArchive) const
+{
+	InArchive.UsingCustomVersion(FRigVMObjectVersion::GUID);
+
+	uint32 VMHash = VM ? VM->GetVMHash() : 0;
+	InArchive << VMHash;
+	uint32 ByteCodeHash = VM ? VM->GetByteCode().GetByteCodeHash() : 0;
+	InArchive << ByteCodeHash;
+}
+
+bool URigVMHost::MatchesTracedConstantData(FRigVMTraceArchiveReader& InArchive) const
+{
+	const uint32 ExpectedVMHash = VM ? VM->GetVMHash() : 0;
+	uint32 VMHash = 0;
+	InArchive << VMHash;
+	const uint32 ExpectedByteCodeHash = VM ? VM->GetByteCode().GetByteCodeHash() : 0;
+	uint32 ByteCodeHash = 0;
+	InArchive << ByteCodeHash;
+
+	return VMHash == ExpectedVMHash && ByteCodeHash == ExpectedByteCodeHash;
+}
+
+void URigVMHost::TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const
+{
+	InArchive.UsingCustomVersion(FRigVMObjectVersion::GUID);
+	
+	const FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
+
+	TArray<FName> CurrentEventQueue = EventQueue;
+	InArchive << CurrentEventQueue;
+}
+
+void URigVMHost::LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive)
+{
+	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
+
+	TArray<FName> CurrentEventQueue;
+	InArchive << CurrentEventQueue;
+
+	// todo: load the data onto the host.
+}
+
+#endif
+
 bool URigVMHost::InitializeCDOVM()
 {
 	check(VM != nullptr);

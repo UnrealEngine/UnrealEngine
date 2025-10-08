@@ -37,6 +37,7 @@
 #define UE_API RIGVM_API
 
 class URigVM;
+class URigVMHost;
 struct FRigVMDispatchFactory;
 struct FRigVMExecuteContext;
 struct FRigVMExtendedExecuteContext;
@@ -842,6 +843,7 @@ struct FRigVMExtendedExecuteContext
 #endif
 
 	FStructOnScope PublicDataScope;
+	URigVMHost* Host = nullptr;
 	URigVM* VM = nullptr;
 	TArray<FRigVMSlice> Slices;
 	TArray<uint16> SliceOffsets;

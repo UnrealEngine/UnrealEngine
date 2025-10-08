@@ -34,5 +34,9 @@
 	],
 	"Plugins" :
 	[
+		{
+			"Name": "GameplayInsights",
+			"Enabled": true
+		}
 	]
 }

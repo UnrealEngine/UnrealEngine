@@ -21,6 +21,7 @@
 #include "RigVMCore/RigVMTrait.h"
 #include "RigVMStringUtils.h"
 #include "Misc/MTAccessDetector.h"
+#include "RigVMTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVM)
 
@@ -3154,6 +3155,7 @@ void URigVM::StopProfiling(FRigVMExtendedExecuteContext& Context)
 		RigVMProfilingInfo->StopProfiling();
 	}
 #endif
+	TRACE_RIGVM_EVALUATION(Context);
 }
 
 #undef UE_RIGVM_GET_READ_REGISTRY_CONTEXT

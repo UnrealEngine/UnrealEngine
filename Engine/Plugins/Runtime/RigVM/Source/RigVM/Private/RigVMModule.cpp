@@ -14,6 +14,9 @@
 #include "PropertyEditorModule.h"
 #endif
 
+#if RIGVM_TRACE_ENABLED
+#include "Features/IModularFeatures.h"
+#endif
 
 IMPLEMENT_MODULE(FRigVMModule, RigVM)
 
@@ -40,6 +43,10 @@ void FRigVMModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout("RigVMMemoryStorageStruct", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPropertyBagDetails::MakeInstance));
 	PropertyModule.NotifyCustomizationModuleChanged();
 #endif
+
+#if RIGVM_TRACE_ENABLED
+	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &RewindDebuggerRigVMExtension);
+#endif
 }
 
 void FRigVMModule::ShutdownModule()
@@ -51,6 +58,10 @@ void FRigVMModule::ShutdownModule()
 		PropertyModule->UnregisterCustomPropertyTypeLayout("RigVMMemoryStorageStruct");
 		PropertyModule->NotifyCustomizationModuleChanged();
 	}
+#endif
+
+#if RIGVM_TRACE_ENABLED
+	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &RewindDebuggerRigVMExtension);
 #endif
 }
 

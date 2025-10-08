@@ -16,6 +16,10 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Kismet2/StructureEditorUtils.h"
 #include "Modules/ModuleManager.h"
+#if RIGVM_TRACE_ENABLED
+#include "RigVMTrace.h"
+#include "Trace/RigVMTraceModule.h"
+#endif
 
 #define UE_API RIGVMEDITOR_API
 
@@ -188,6 +192,11 @@ protected:
 	FDelegateHandle ReconstructAllNodesDelegateHandle;
 	FDelegateHandle BlueprintVariableCustomizationHandle;
 
+#if RIGVM_TRACE_ENABLED
+	FRewindDebuggerForRigVM RewindDebuggerForRigVM;
+	FRigVMTraceModule RigVMTraceModule;
+#endif
+	
 private:
 
 	/** StaticStruct is not safe on shutdown, so we cache the name, and use this to unregister on shut down */

@@ -564,6 +564,11 @@ protected:
 	
 	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
 
+#if RIGVM_TRACE_ENABLED
+	CONTROLRIG_API virtual void TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const override;
+	CONTROLRIG_API virtual void LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive) override;
+#endif
+
 private:
 #if WITH_EDITOR
 	/** Add a transient / temporary control used to interact with a node */

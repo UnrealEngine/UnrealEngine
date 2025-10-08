@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleInterface.h"
+#include "RigVMTrace.h"
 #include "RigVMDefines.h"
 
 #define UE_API RIGVM_API
@@ -24,6 +25,11 @@ public:
 	// Begin IModuleInterface
 	UE_API virtual void StartupModule() override;
 	UE_API virtual void ShutdownModule() override;
+private:
+
+#if RIGVM_TRACE_ENABLED
+	FRigVMTrace RewindDebuggerRigVMExtension;
+#endif
 };
 
 namespace RigVMCore

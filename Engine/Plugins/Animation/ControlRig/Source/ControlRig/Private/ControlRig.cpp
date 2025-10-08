@@ -942,6 +942,8 @@ bool UControlRig::Execute(const FName& InEventName)
 	PublicContext.bDebugExecution = bDebugExecutionEnabled;
 #endif
 
+	ExtendedExecuteContext.Host = this;
+	
 #if WITH_EDITOR
 	ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
 
@@ -2609,6 +2611,56 @@ void UControlRig::EmitPostConstructionEventFinished()
 	}
 }
 
+#if RIGVM_TRACE_ENABLED
+
+void UControlRig::TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const
+{
+	InArchive.UsingCustomVersion(FControlRigObjectVersion::GUID);
+	
+	Super::TraceExecuteData(InArchive);
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+	bool bHasHierarchy = Hierarchy != nullptr;
+	InArchive << bHasHierarchy;
+	if (bHasHierarchy)
+	{
+		int64 PosBeforeHierarchy = InArchive.Tell();
+		int64 PosAfterHierarchy = 0;
+		InArchive << PosAfterHierarchy;
+		
+		Hierarchy->Serialize(InArchive);
+
+		PosAfterHierarchy = InArchive.Tell();
+		InArchive.Seek(PosBeforeHierarchy);
+		InArchive << PosAfterHierarchy;
+		InArchive.Seek(PosAfterHierarchy);
+	}
+}
+
+void UControlRig::LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive)
+{
+	Super::LoadTracedExecuteData(InArchive);
+
+	bool bHasHierarchy = false;
+	InArchive << bHasHierarchy;
+	if (bHasHierarchy)
+	{
+		int64 PosAfterHierarchy = 0;
+		InArchive << PosAfterHierarchy;
+		
+		if (URigHierarchy* Hierarchy = GetHierarchy())
+		{
+			Hierarchy->Serialize(InArchive);
+		}
+		else
+		{
+			InArchive.Seek(PosAfterHierarchy);
+		}
+	}
+}
+
+#endif
+
 void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy,
                                           const FRigNotificationSubject& InSubject)
 {
@@ -3753,7 +3805,10 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 
 	if(UControlRig* CDOControlRig = Cast<UControlRig>(InCDO))
 	{
-		ElementKeyRedirector = FRigElementKeyRedirector(CDOControlRig->ElementKeyRedirector, DynamicHierarchy);
+		if (DynamicHierarchy)
+		{
+			ElementKeyRedirector = FRigElementKeyRedirector(CDOControlRig->ElementKeyRedirector, DynamicHierarchy);
+		}
 	}
 
 	RequestInit();
