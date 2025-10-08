@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Dereferenceable.h"
+#include "Concepts/Pointer.h"
 #include "Templates/TypeHash.h" 
 #include "UObject/NameTypes.h"
 #include "Delegates/DelegateSettings.h"
@@ -84,6 +86,12 @@ public:
 		UE_STATIC_ASSERT_COMPLETE_TYPE(UserObjectType, "FDelegateUserObject(UserObject) UserObject must not be an incomplete type");
 		UserObject = (const void*)InUserObject;
 		bIsUObject = std::is_convertible_v<UserObjectType*, UObject*>;
+	}
+	template<UE::CDereferenceable PtrWrapperType>
+		requires !UE::CPointer<PtrWrapperType>
+	UE_REWRITE FDelegateUserObject(const PtrWrapperType& InPtrWrapper)
+		: FDelegateUserObject(&*InPtrWrapper)
+	{
 	}
 	UE_FORCEINLINE_HINT bool IsUObject() const
 	{
