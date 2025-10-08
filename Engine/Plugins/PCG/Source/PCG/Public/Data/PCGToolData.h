@@ -100,6 +100,6 @@ struct FPCGInteractiveToolDataContainer
 		return nullptr;
 	}
 	
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Tool Data")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Tool Data")
 	TArray<TInstancedStruct<FPCGInteractiveToolWorkingBaseData>> ToolData;
 };

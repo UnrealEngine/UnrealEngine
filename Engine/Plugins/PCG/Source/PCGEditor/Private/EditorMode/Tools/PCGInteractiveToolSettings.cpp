@@ -472,16 +472,17 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::TryLoadDefaults()
 	check(!HasAnyFlags(RF_ClassDefaultObject));
 	if (UPCGGraphInterface* DefaultGraphInterface = CastChecked<UPCGGraphInterface>(GetDefaultGraph().TryLoad(), ECastCheckedType::NullAllowed))
 	{
-		if (DefaultGraphInterface->ToolData.CompatibleToolTags.Contains(GetToolTag()) == false)
+		TOptional<FPCGGraphToolData> GraphToolData = DefaultGraphInterface->GetGraphToolData();
+		if (GraphToolData.IsSet() == false || GraphToolData.GetValue().CompatibleToolTags.Contains(GetToolTag()) == false)
 		{
 			return MakeError(FText::FormatOrdered(LOCTEXT("DefaultGraph_IncompatibleToolTag", "Graph {0} does not have compatible tool tag {1}"), FText::FromString(GetPathNameSafe(DefaultGraphInterface)), FText::FromName(GetToolTag())));
 		}
 		
 		// At this point, the delegates (OnPropertyModified) aren't setup, so we need to set things up manually.
 		SetToolGraph(DefaultGraphInterface);
-		SetActorClassToSpawn(DefaultGraphInterface->ToolData.InitialActorClassToSpawn);
+		SetActorClassToSpawn(GraphToolData.GetValue().InitialActorClassToSpawn);
 		SetDataInstance(GetDefaultDataInstanceName());
-		SetActorLabel(DefaultGraphInterface->ToolData.NewActorLabel);
+		SetActorLabel(GraphToolData.GetValue().NewActorLabel);
 
 		return MakeValue(true);
 	}
@@ -677,9 +678,14 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 
 		if(ToolGraph)
 		{
-			// If the graph changes, we also set the default data instance and the other graph-led values
-			SetActorClassToSpawn(ToolGraph->ToolData.InitialActorClassToSpawn);
-			SetActorLabel(ToolGraph->ToolData.NewActorLabel);
+			TOptional<FPCGGraphToolData> GraphToolData = ToolGraph->GetGraphToolData();
+
+			if(GraphToolData.IsSet())
+			{
+				// If the graph changes, we also set the actor class to spawn
+				SetActorClassToSpawn(GraphToolData.GetValue().InitialActorClassToSpawn);
+				SetActorLabel(GraphToolData.GetValue().NewActorLabel);
+			}
 		}
 
 		// We set the data instance to the first one provided by the graph. Uses the default as fallback.
@@ -781,7 +787,7 @@ bool UPCGInteractiveToolSettings::GraphAssetFilter(const FAssetData& AssetData) 
 	}
 
 	// Asset has the compatible tool tag.
-	if (!Utility::DoesPCGGraphHaveToolTag(GetToolTag(), AssetData))
+	if (!Utility::DoesPCGGraphInterfaceHaveToolTag(GetToolTag(), AssetData))
 	{
 		return true;
 	}
@@ -793,7 +799,7 @@ bool UPCGInteractiveToolSettings::GraphAssetFilter(const FAssetData& AssetData) 
 	}
 	
 	// Otherwise, the edit actor class must be compatible with the actor class prescribed by the asset.
-	return !Utility::IsPCGGraphCompatibleWithActor(EditActor.Get(), AssetData);
+	return !Utility::IsPCGGraphInterfaceCompatibleWithActor(EditActor.Get(), AssetData);
 }
 
 UPCGComponent* UPCGInteractiveToolSettings::GetWorkingPCGComponent() const

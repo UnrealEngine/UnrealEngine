@@ -138,6 +138,8 @@ public:
 
 	virtual TOptional<FText> GetTitleOverride() const { return bOverrideTitle ? Title : TOptional<FText>(); }
 	virtual TOptional<FLinearColor> GetColorOverride() const { return bOverrideColor ? Color : TOptional<FLinearColor>(); }
+	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const { return {}; }
+
 protected:
 	/** By default export to library is visible only for graph that are assets, but can be enabled/disabled if needed. */
 	UFUNCTION()
@@ -178,10 +180,6 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "IsExportToLibraryEnabled", EditConditionHides, PCGNoHash))
 	bool bExposeToLibrary = false;
-
-	/** Contains the data relevant for PCG Editor Mode usage. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(EditConditionHides, PCGNoHash))
-	FPCGGraphToolData ToolData;
 
 	/** When enabled, this graph can be executed outside of the world using an editor execution source. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash, EditCondition = "CanToggleStandaloneGraph()", EditConditionHides))
@@ -296,6 +294,8 @@ public:
 	UE_API virtual void PreEditChange(FProperty* InProperty) override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent);
 	UE_API virtual void PostEditUndo() override;
+	
+	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override { return ToolData; }
 #endif
 	/** ~End UObject interface */
 
@@ -333,6 +333,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Customization, meta=(PCGNoHash, EditCondition="ShowGraphCustomization()", EditConditionHides))
 	FPCGGraphEditorCustomization GraphCustomization;
+
+	/** Contains the data relevant for PCG Editor Mode usage. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(PCGNoHash))
+	FPCGGraphToolData ToolData;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Settings|Advanced", meta=(EditCondition="!bIsStandaloneGraph", EditConditionHides))
@@ -693,6 +697,8 @@ public:
 
 	UE_API void SetupCallbacks();
 	UE_API void TeardownCallbacks();
+
+	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override { return GetGraph() ? GetGraph()->GetGraphToolData() : TOptional<FPCGGraphToolData>(); }
 #endif
 
 	UE_API virtual void OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName) override;

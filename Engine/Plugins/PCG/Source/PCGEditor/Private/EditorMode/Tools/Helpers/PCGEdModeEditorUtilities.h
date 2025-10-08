@@ -21,6 +21,8 @@ namespace UE::PCG::EditorMode::Utility
 	
 	TArray<FPCGGraphToolEditorData> GetGraphToolsWithToolTag(FName ToolTag);
 	bool DoesPCGGraphHaveToolTag(FName ToolTag, const FAssetData& AssetData);
+	bool DoesPCGGraphInterfaceHaveToolTag(FName ToolTag, const FAssetData& AssetData);
 	bool IsPCGGraphCompatibleWithActor(AActor* Actor, const FAssetData& AssetData);
+	bool IsPCGGraphInterfaceCompatibleWithActor(AActor* Actor, const FAssetData& AssetData);
 	TArray<TSharedPtr<FUICommandInfo>> GetOrCreateUICommandsWithToolTag(TSharedRef<FBindingContext> BindingContext, FName ToolTag);
 }
