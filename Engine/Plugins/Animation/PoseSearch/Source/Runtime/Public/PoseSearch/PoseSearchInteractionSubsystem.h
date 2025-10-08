@@ -57,6 +57,13 @@ struct FTagToDatabases;
 // 						Tick SkeletalMeshComponent[k][i] (or AnimNextComponent(s) that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
 //					}
 //				}
+// 
+//				Tick Island[k].ClosingTickFunction (that calculates all the necessary constraints)
+// 
+//				for each PostClosingTickActorComponent (stored in FInteractionIsland::PostClosingTickActorComponents) with tick dependencies to SkeletalMeshComponent[k][i] (or AnimNextComponent(s))
+//				{
+//					Tick PostClosingTickActorComponent
+//				}
 //			}
 // - next frame UPoseSearchInteractionLibrary::MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance), with the context of all the published 
 //   availabilities and created islands, will find the associated FInteractionIsland to the AnimInstance and call FInteractionIsland::DoSearch_AnyThread 
@@ -90,12 +97,20 @@ public:
 	UE_API void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
 		FPoseSearchBlueprintResult& Result,	FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
 
+	// use bCompareOwningActors = true in case you're querying the UPoseSearchInteractionSubsystem from a different AnimContext, 
+	// for example when using this API from a different ABP from a different skeletal mesh component
 	UE_API void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
 	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetInteractionIslands() const { return Islands; }
 
 	// garbage collection handling
 	static UE_API void AddReferencedObjects(UObject* This, FReferenceCollector& Collector);
+
+	const UE::PoseSearch::FConstraints* GetConstraints(const UE::PoseSearch::FInteractionSearchContext& SearchContext) const;
+
+	// use bCompareOwningActors = true in case you're querying the UPoseSearchInteractionSubsystem from a different AnimContext, 
+	// for example when using this API from a different ABP from a different skeletal mesh component
+	bool GetConstraint(const UObject* AnimContext, FName BoneName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors = false);
 
 private:
 #if ENABLE_ANIM_DEBUG
@@ -114,7 +129,6 @@ private:
 	bool ValidateAllIslands() const;
 #endif // DO_CHECK
 
-	void PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const;
 	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext, bool bCompareOwningActors = false);
 	
 #if ENABLE_ANIM_DEBUG
@@ -126,11 +140,6 @@ private:
 	void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
 	void GenerateSearchContexts(float DeltaSeconds, UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
 
-	void UpdateValidInteractionSearches();
-	static void OnInteractionStart(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-
 	// it could contain duplicated availabilities
 	TArray<UE::PoseSearch::FInteractionAnimContextAvailabilities> AnimContextsAvailabilitiesBuffer;
 	FThreadSafeCounter AnimContextsAvailabilitiesIndex = 0;
@@ -139,7 +148,7 @@ private:
 	// array of groups of characters that needs to be anaylzed together for possible interactions
 	TArray<UE::PoseSearch::FInteractionIsland*> Islands;
 
-	TMap<uint32, UE::PoseSearch::FValidInteractionSearch> ValidInteractionSearches;
+	UE::PoseSearch::FValidInteractionSearches ValidInteractionSearches;
 };
 
 #undef UE_API

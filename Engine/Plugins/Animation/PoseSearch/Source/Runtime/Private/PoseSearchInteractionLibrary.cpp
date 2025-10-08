@@ -128,16 +128,6 @@ void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSea
 	}
 }
 
-FPoseSearchBlueprintResult UPoseSearchInteractionLibrary::GetCachedInteraction(const UObject* AnimContext, bool bCompareOwningActors)
-{
-	FPoseSearchBlueprintResult Result;
-	if (UPoseSearchInteractionSubsystem* InteractionSubsystem = UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(AnimContext))
-	{
-		InteractionSubsystem->GetResult_AnyThread(AnimContext, Result, bCompareOwningActors);
-	}
-	return Result;
-}
-
 FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinuingProperties(UAnimInstance* AnimInstance)
 {
 	FPoseSearchContinuingProperties ContinuingProperties;
@@ -147,4 +137,18 @@ FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinu
 		ContinuingProperties.PlayingAssetAccumulatedTime = AnimMontageInstance->DeltaTimeRecord.GetPrevious();
 	}
 	return ContinuingProperties;
+}
+
+void UPoseSearchInteractionLibrary::GetMotionMatchInteractionConstraint(const UObject* AnimContext, FName BoneName, float& OutDesiredReach, FTransform& OutTransform, bool& OutIsValid, bool bCompareOwningActors)
+{
+	if (UPoseSearchInteractionSubsystem* InteractionSubsystem = UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(AnimContext))
+	{
+		OutIsValid = InteractionSubsystem->GetConstraint(AnimContext, BoneName, OutDesiredReach, OutTransform, bCompareOwningActors);
+	}
+	else
+	{
+		OutDesiredReach = 0.f;
+		OutTransform = FTransform::Identity;
+		OutIsValid = false;
+	}
 }

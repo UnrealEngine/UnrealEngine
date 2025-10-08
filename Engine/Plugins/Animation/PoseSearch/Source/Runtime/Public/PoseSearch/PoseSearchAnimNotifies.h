@@ -122,45 +122,43 @@ public:
 	UE_API uint32 GetBranchInId() const;
 };
 
-// multi character interaction notifies
-USTRUCT(Experimental, Blueprintable)
-struct FPoseSearchIKWindowConstraint
-{
-	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName FromGoalName;
-
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName FromGoalRole;
-	
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName ToGoalName;
-	
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName ToGoalRole;
-
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
-	float TranslationWeight = 0.f;
-	
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
-	float RotationWeight = 0.f;
-	
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
-	float ActivationTime = 0.f;
-	
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
-	float DeactivationTime = 0.f;
-};
-
-UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: IKWindow"))
-class UAnimNotifyState_PoseSearchIKWindow : public UAnimNotifyState_PoseSearchBase
+// multi character interaction constraint notify state: used to calculate relative bone positions in UPoseSearchInteractionAsset items
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Constraint"))
+class UAnimNotifyState_PoseSearchConstraint : public UAnimNotifyState_PoseSearchBase
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY(EditAnywhere, Category = Config)
-	TArray<FPoseSearchIKWindowConstraint> Constraints;
+	FName FromBoneName;
+
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName FromBoneRole;
+	
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName ToBoneName;
+	
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName ToBoneRole;
+
+	// who should translate to reach full aligment? FromBone or ToBone? If TranslationWeight is 0 FromBone will move 100% and ToBone 0%, if TranslationWeight is 1 FromBone will move 0% and ToBone 100%,
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float TranslationWeight = 0.f;
+	
+	// who should rotate to reach full aligment? FromBone or ToBone? If RotationWeight is 0 FromBone will move 100% and ToBone 0%, if RotationWeight is 1 FromBone will move 0% and ToBone 100%,
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float RotationWeight = 0.f;
+
+	// rump up time used to calculate the desired reach for this constraint 
+	// (it doesn't start at the beginning of this notify state, BUT when this notify state is first seen, since MM can jump into a random frame of the animation containing the notify state)
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
+	float RampUpTime = 0.2f;
+
+	// cool down time used to calculate the desired reach for this constraint
+	// (it doesn't start at the end of this notify state, BUT when this notify state gets out of scope
+	// (ultimately getting out of scope when reaching the notify state end time minus CoolDownTime, since MM can jump into a random frame of the animation containing the notify state)
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
+	float CoolDownTime = 0.2f;
 };
 
 // Base class for ALL pose search anim notifies

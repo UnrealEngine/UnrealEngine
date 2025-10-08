@@ -679,7 +679,7 @@ FPoseHistory& FPoseHistory::operator=(const FPoseHistory& Other)
 	if (this != &Other)
 	{
 #if ENABLE_ANIM_DEBUG
-		UE_MT_SCOPED_WRITE_ACCESS(Other.PoseDataThreadSafeCounter);
+		UE_MT_SCOPED_READ_ACCESS(Other.PoseDataThreadSafeCounter);
 		UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
 

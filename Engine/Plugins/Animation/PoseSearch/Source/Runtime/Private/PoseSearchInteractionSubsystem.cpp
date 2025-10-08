@@ -521,48 +521,6 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 }
 #endif // DO_CHECK
 
-void UPoseSearchInteractionSubsystem::PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_PopulateContinuingProperties);
-
-	using namespace UE::PoseSearch;
-
-	check(IsInGameThread());
-
-	for (FInteractionSearchContext& SearchContext : SearchContexts)
-	{
-		// searching this SearchContext in all the islands to initialize its continuing pose
-		for (const FInteractionIsland* Island : Islands)
-		{
-			if (const FSearchResult* SearchResult = Island->FindSearchResult(SearchContext))
-			{
-				// is still valid...
-				if (SearchResult->IsValid())
-				{
-					if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = SearchResult->GetSearchIndexAsset())
-					{
-						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = SearchResult->Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
-						{
-							check(SearchIndexAsset->GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
-							// in case DatabaseAsset->GetAnimationAsset() is a blendspace, SearchResult->AssetTime is a normalized time in the interval [0,1] 
-							// so we need to convert the delta time in seconds to the asset normalized time before integrating SearchResult->AssetTime
-
-							const float NormalizedDeltaTime = DeltaSeconds / SearchIndexAsset->GetToRealTimeFactor();
-							const float PlayingAssetAccumulatedTime = SearchResult->GetAssetTime() + NormalizedDeltaTime;
-
-							// @todo: populate SearchContext.InterruptMode
-							EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
-							SearchContext.SetContinuingProperties(PlayingAssetAccumulatedTime, DatabaseAsset->GetAnimationAsset(),
-								SearchIndexAsset->IsMirrored(), SearchIndexAsset->GetBlendParameters(), InterruptMode);
-						}
-					}
-				}
-				break;
-			}
-		}
-	}
-}
-
 UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(const UObject* AnimContext, bool bCompareOwningActors)
 {
 	using namespace UE::PoseSearch;
@@ -623,7 +581,7 @@ void UPoseSearchInteractionSubsystem::Initialize(FSubsystemCollectionBase& Colle
 
 void UPoseSearchInteractionSubsystem::Deinitialize()
 {
-	UpdateValidInteractionSearches();
+	ValidInteractionSearches.Update(Islands);
 	DestroyAllIslands();
 	Super::Deinitialize();
 }
@@ -1131,7 +1089,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 			}
 		},
 		// OnDoneGroupingAnimContexts: called when the FAnimContextInfoVisitor reaches the end of a group of possibly interacting AnimContext(s)
-		[this, &DatabaseToRoledAnimContextInfos, &SearchContexts]()
+		[this, &DatabaseToRoledAnimContextInfos, &SearchContexts, DeltaSeconds]()
 		{
 			// for each database now we try to create all the possible combinations of the roled anim instances
 			// for example, given a database set up with assets for 2 characters interactions with roles RoleA and RoleB
@@ -1167,7 +1125,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 
 					GenerateCombinations(RoledAnimContextInfos.Num(), CombinationCardinality,
 						// Combination is an array of indexes in RoledAnimContextInfos: 0 <= Combination[i] < RoledAnimContextInfos.Num()
-						[this, Database, &RoledSkeletons, &RoledAnimContextInfos, &SearchContexts](const TConstArrayView<int32> Combination)
+						[this, Database, &RoledSkeletons, &RoledAnimContextInfos, &SearchContexts, DeltaSeconds](const TConstArrayView<int32> Combination)
 						{
 							// CombinationCardinality represents the number of roles as well as the number interacting AnimContext(s) (ultimately number of Characters involved in the interaction)
 							const int32 CombinationCardinality = Combination.Num();
@@ -1221,8 +1179,14 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 							}
 
 							// looking for a preexisting valid interaction resembling SearchContext
-							const uint32 SearchContextHash = SearchContext.GetHashForEquivalence();
-							SearchContext.SetContinuingInteraction(ValidInteractionSearches.Contains(SearchContextHash));
+							SearchContext.CacheHashForEquivalence();
+
+							// looking for a previous valid interaction with the SearchContext properties in ValidInteractionSearches 
+							// (it's using SearchContext.CacheHashForEquivalence to speed up the search)
+							const FValidInteractionSearch* ValidInteractionSearch = ValidInteractionSearches.Get(SearchContext);
+							bool bInIsContinuingInteraction = ValidInteractionSearch != nullptr;
+
+							SearchContext.SetContinuingInteraction(bInIsContinuingInteraction);
 
 							// checking if this combination is valid for the Database:
 							for (int32 CombinationIndex = 0; CombinationIndex < CombinationCardinality; ++CombinationIndex)
@@ -1240,7 +1204,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 									const float DistanceSquared = DeltaLocation.SquaredLength();
 
 									float MaxDistanceSquared;
-									if (SearchContext.IsContinuingInteraction())
+									if (bInIsContinuingInteraction)
 									{
 										MaxDistanceSquared = FMath::Min(RoledAnimContextInfo.IncrementedBroadPhaseRadiusSquared, OtherRoledAnimContextInfo.IncrementedBroadPhaseRadiusSquared);
 									}
@@ -1257,6 +1221,29 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 								}
 							}
 
+							// Populating Continuing properties by using the ValidInteractionSearch->SearchResult
+							if (ValidInteractionSearch)
+							{
+								const FInteractionSearchResult& PreviousSearchResult = ValidInteractionSearch->GetSearchResult();
+								if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = PreviousSearchResult.GetSearchIndexAsset())
+								{
+									if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = PreviousSearchResult.Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
+									{
+										check(SearchIndexAsset->GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
+										// in case DatabaseAsset->GetAnimationAsset() is a blendspace, PreviousSearchResult.AssetTime is a normalized time in the interval [0,1] 
+										// so we need to convert the delta time in seconds to the asset normalized time before integrating PreviousSearchResult.AssetTime
+
+										const float NormalizedDeltaTime = DeltaSeconds / SearchIndexAsset->GetToRealTimeFactor();
+										const float PlayingAssetAccumulatedTime = PreviousSearchResult.GetAssetTime() + NormalizedDeltaTime;
+
+										// @todo: populate SearchContext.InterruptMode
+										EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+										SearchContext.SetContinuingProperties(PlayingAssetAccumulatedTime, DatabaseAsset->GetAnimationAsset(),
+											SearchIndexAsset->IsMirrored(), SearchIndexAsset->GetBlendParameters(), InterruptMode);
+									}
+								}
+							}
+
 							SearchContexts.Emplace(SearchContext);
 							return true;
 						});
@@ -1266,91 +1253,6 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 			// done using DatabaseToRoledAnimContextInfos. clearing up for the next group of AnimContext(s)
 			DatabaseToRoledAnimContextInfos.Reset();
 		});
-
-	// populating the continuing pose properties for the SearchContexts from the current Islands
-	PopulateContinuingProperties(DeltaSeconds, SearchContexts);
-}
-
-void UPoseSearchInteractionSubsystem::OnInteractionStart(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch)
-{
-	using namespace UE::PoseSearch;
-
-#if ENABLE_VISUAL_LOG
-	ValidInteractionSearch.VLogContext(FColor::Blue);
-#endif
-
-	ValidInteractionSearch.DoDisableCollisions();
-}
-
-void UPoseSearchInteractionSubsystem::OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch)
-{
-#if ENABLE_VISUAL_LOG
-	ValidInteractionSearch.VLogContext(FColor::Green);
-#endif
-}
-
-void UPoseSearchInteractionSubsystem::OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch)
-{
-	using namespace UE::PoseSearch;
-
-#if ENABLE_VISUAL_LOG
-	ValidInteractionSearch.VLogContext(FColor::Black);
-#endif
-
-	ValidInteractionSearch.UndoDisableCollisions();
-}
-
-void UPoseSearchInteractionSubsystem::UpdateValidInteractionSearches()
-{
-	using namespace UE::PoseSearch;
-
-	FMemMark Mark(FMemStack::Get());
-	TMap<uint32, bool, TInlineSetAllocator<32, TMemStackSetAllocator<>>> ContinuingOrNewValidSearchContexts;
-	for (FInteractionIsland* Island : Islands)
-	{
-		if (Island->IsInitialized())
-		{
-			// analyzing ALL current tick interaction results
-			for (const FInteractionSearchResult& SearchResult : Island->GetSearchResults())
-			{
-				const FInteractionSearchContext& SearchContext = Island->GetSearchContexts()[SearchResult.SearchIndex];
-				const uint32 ValidSearchContextHash = SearchContext.GetHashForEquivalence();
-				if (FValidInteractionSearch* ContinuingValidInteractionSearch = ValidInteractionSearches.Find(ValidSearchContextHash))
-				{
-					ContinuingOrNewValidSearchContexts.Add(ValidSearchContextHash) = true;
-				}
-				else
-				{
-					ContinuingOrNewValidSearchContexts.Add(ValidSearchContextHash) = false;
-					ValidInteractionSearches.Add(ValidSearchContextHash).Init(SearchContext);
-				}
-			}
-		}
-	}
-
-	// calling all the OnInteractionEnd first
-	for (TMap<uint32, UE::PoseSearch::FValidInteractionSearch>::TIterator It = ValidInteractionSearches.CreateIterator(); It; ++It)
-	{
-		if (!ContinuingOrNewValidSearchContexts.Find(It->Key))
-		{
-			OnInteractionEnd(It->Value);
-			It.RemoveCurrent();
-		}
-	}
-
-	// calling all the OnInteractionContinuing and OnInteractionStart after
-	for (TMap<uint32, UE::PoseSearch::FValidInteractionSearch>::TIterator It = ValidInteractionSearches.CreateIterator(); It; ++It)
-	{
-		const bool bIsContinuingValidSearchContexts = ContinuingOrNewValidSearchContexts.FindChecked(It->Key);
-		if (bIsContinuingValidSearchContexts)
-		{
-			OnInteractionContinuing(It->Value);
-		}
-		else
-		{
-			OnInteractionStart(It->Value);
-		}
-	}
 }
 
 bool UPoseSearchInteractionSubsystem::ShouldRegenerateAllIslands()
@@ -1399,7 +1301,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	FMemMark Mark(FMemStack::Get());
-	UpdateValidInteractionSearches();
+	ValidInteractionSearches.Update(Islands);
 
 	if (ShouldRegenerateAllIslands())
 	{
@@ -1478,6 +1380,31 @@ void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimCon
 	}
 }
 
+const UE::PoseSearch::FConstraints* UPoseSearchInteractionSubsystem::GetConstraints(const UE::PoseSearch::FInteractionSearchContext& SearchContext) const
+{
+	using namespace UE::PoseSearch;
+
+	if (const FValidInteractionSearch* ValidInteractionSearch = ValidInteractionSearches.Get(SearchContext))
+	{
+		return &ValidInteractionSearch->GetSearchResult().Constraints;
+	}
+	return nullptr;
+}
+
+bool UPoseSearchInteractionSubsystem::GetConstraint(const UObject* AnimContext, FName BoneName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors)
+{
+	using namespace UE::PoseSearch;
+
+	if (const FInteractionIsland* Island = FindIsland(AnimContext, bCompareOwningActors))
+	{
+		return Island->GetConstraint(AnimContext, BoneName, OutDesiredReach, OutTransform, bCompareOwningActors);
+	}
+	
+	OutDesiredReach = 0.f;
+	OutTransform = FTransform::Identity;
+	return false;
+}
+
 void UPoseSearchInteractionSubsystem::AddReferencedObjects(UObject* This, FReferenceCollector& Collector)
 {
 	using namespace UE::PoseSearch;
@@ -1500,10 +1427,7 @@ void UPoseSearchInteractionSubsystem::AddReferencedObjects(UObject* This, FRefer
 		Island->AddReferencedObjects(Collector);
 	}
 
-	for (TPair<uint32, FValidInteractionSearch>& ValidInteractionSearchPair : Subsystem->ValidInteractionSearches)
-	{
-		ValidInteractionSearchPair.Value.AddReferencedObjects(Collector);
-	}
+	Subsystem->ValidInteractionSearches.AddReferencedObjects(Collector);
 }
 
 #if ENABLE_ANIM_DEBUG
