@@ -166,10 +166,22 @@ public:
 		WorkPlane,
 	};
 
-	enum class EDragBehavior
+	// Determines which vertices should be moved by the stroke
+	enum class EROIUpdateType
 	{
-		CreateNewStamps,
-		UpdateSingleStamp
+		// ROI is initialized from the first stamp and remains constant
+		UseInitial,
+		// ROI grows as new stamps overlap with more vertices
+		UpdatePerStamp
+	};
+
+	// Determines which mesh should be used by ApplyStamp
+	enum class EStampInputMeshType
+	{
+		// The "live" mesh that is updated by each stamp
+		SculptMesh,
+		// The "base" mesh that is typically updated after every stroke
+		BaseMesh
 	};
 
 	virtual ~FMeshSculptBrushOp() {}
@@ -297,9 +309,14 @@ public:
 		}
 	}
 
-	virtual EDragBehavior GetDragBehavior() const
+	virtual EROIUpdateType GetROIUpdateType() const
 	{
-		return EDragBehavior::CreateNewStamps;
+		return EROIUpdateType::UpdatePerStamp;
+	}
+
+	virtual EStampInputMeshType GetStampInputMeshType() const
+	{
+		return EStampInputMeshType::SculptMesh;
 	}
 };
 

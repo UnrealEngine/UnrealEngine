@@ -607,7 +607,7 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 		UpdateStrokeReferencePlaneFromWorkPlane();
 	}
 
-	if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::UpdateSingleStamp)
+	if (UseBrushOp->GetROIUpdateType() == FMeshSculptBrushOp::EROIUpdateType::UseInitial)
 	{
 		if (!bUpdatedROI)
 		{
@@ -1076,16 +1076,8 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 		CurrentStamp.WorldFrame.Transform(CurTargetTransform);
 	}
 
-	if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::CreateNewStamps)
-	{
-		CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
-		CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;
-	}
-	else if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::UpdateSingleStamp)
-	{
-		CurrentStamp.PrevLocalFrame = LastStamp.PrevLocalFrame;
-		CurrentStamp.PrevWorldFrame = LastStamp.PrevWorldFrame;
-	}
+	CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
+	CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;
 
 	bMouseMoved = (PreviousRayDirection - WorldRay.Direction).SquaredLength() > FMathd::ZeroTolerance;
 	if (bMouseMoved)
@@ -1172,7 +1164,7 @@ TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_ApplyStamp_Apply);
 
 		FDynamicMesh3* MeshForBrush = Mesh;
-		if (UseBrushOp->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::UpdateSingleStamp)
+		if (UseBrushOp->GetStampInputMeshType() == FMeshSculptBrushOp::EStampInputMeshType::BaseMesh)
 		{
 			MeshForBrush = GetBaseMesh();
 		}
@@ -1510,7 +1502,7 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_StrokeUpdate);
 		{
-			if (GetActiveBrushOp()->GetDragBehavior() == FMeshSculptBrushOp::EDragBehavior::CreateNewStamps)
+			if (GetActiveBrushOp()->GetROIUpdateType() == FMeshSculptBrushOp::EROIUpdateType::UpdatePerStamp)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_UpdateROI);
 				// update sculpt ROI

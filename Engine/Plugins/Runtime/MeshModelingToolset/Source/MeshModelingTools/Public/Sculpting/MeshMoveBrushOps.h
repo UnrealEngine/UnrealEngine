@@ -43,9 +43,10 @@ public:
 
 class FMoveBrushOp : public FMeshSculptBrushOp
 {
-public:
-
+private:	
 	FSculptBrushStamp FirstStamp;
+	
+public:
 	
 	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices) override
 	{
@@ -54,10 +55,7 @@ public:
 
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
-		const FVector3d& StampPos = Stamp.LocalFrame.Origin;
-
-		double UsePower = Stamp.Power;
-		FVector3d MoveVec = Stamp.LocalFrame.Origin - Stamp.PrevLocalFrame.Origin;
+		FVector3d MoveVec = Stamp.LocalFrame.Origin - FirstStamp.LocalFrame.Origin;
 		
 		UMoveBrushOpProps* Props = GetPropertySetAs<UMoveBrushOpProps>();
 
@@ -65,12 +63,12 @@ public:
 		// that world vector to local space
 		if (Props->AxisFilters.AnyAxisFiltered())
 		{
-			FVector3d WorldMoveVec = Stamp.WorldFrame.Origin - Stamp.PrevWorldFrame.Origin;
+			FVector3d WorldMoveVec = Stamp.WorldFrame.Origin - FirstStamp.WorldFrame.Origin;
 			WorldMoveVec = MoveVec.Length() * UE::Geometry::Normalized(WorldMoveVec);		// apply local space scaling
 			WorldMoveVec.X = (Props->AxisFilters.bAxisX) ? WorldMoveVec.X : 0;
 			WorldMoveVec.Y = (Props->AxisFilters.bAxisY) ? WorldMoveVec.Y : 0;
 			WorldMoveVec.Z = (Props->AxisFilters.bAxisZ) ? WorldMoveVec.Z : 0;
-			MoveVec = Stamp.LocalFrame.FromFrameVector(Stamp.WorldFrame.ToFrameVector(WorldMoveVec));
+			MoveVec = FirstStamp.LocalFrame.FromFrameVector(FirstStamp.WorldFrame.ToFrameVector(WorldMoveVec));
 		}
 
 		ParallelFor(Vertices.Num(), [&](int32 k)
@@ -96,8 +94,13 @@ public:
 		return true;
 	}
 
-	virtual EDragBehavior GetDragBehavior() const override
+	virtual EROIUpdateType GetROIUpdateType() const override
 	{
-		return EDragBehavior::UpdateSingleStamp;
+		return EROIUpdateType::UseInitial;
+	}
+
+	virtual EStampInputMeshType GetStampInputMeshType() const override
+	{
+		return EStampInputMeshType::BaseMesh;
 	}
 };
