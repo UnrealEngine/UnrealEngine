@@ -56,7 +56,9 @@ namespace UE::Interchange::Private
 
 		FString FindTextureFile(const ufbx_texture& Texture)
 		{
-			FString TextureFilepath = Convert::ToUnrealString((&Texture)->absolute_filename);
+			// #ufbx_todo: maybe just for each of "filename" always check absolute/relative? Just need to decide on the order...
+
+			FString TextureFilepath = Convert::ToUnrealString(Texture.absolute_filename);
 			FPaths::NormalizeFilename(TextureFilepath);
 			if(FPaths::FileExists(TextureFilepath))
 			{
