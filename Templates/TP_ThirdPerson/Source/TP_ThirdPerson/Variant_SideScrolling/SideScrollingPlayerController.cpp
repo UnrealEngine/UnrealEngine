@@ -39,6 +39,8 @@ void ASideScrollingPlayerController::BeginPlay()
 
 void ASideScrollingPlayerController::SetupInputComponent()
 {
+	Super::SetupInputComponent();
+
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
 	{
