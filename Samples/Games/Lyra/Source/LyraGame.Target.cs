@@ -17,8 +17,6 @@ public class LyraGameTarget : TargetRules
 		ExtraModuleNames.AddRange(new string[] { "LyraGame" });
 
 		LyraGameTarget.ApplySharedLyraTargetSettings(this);
-
-		GlobalDefinitions.Add("UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING=1");
 	}
 
 	private static bool bHasWarnedAboutShared = false;

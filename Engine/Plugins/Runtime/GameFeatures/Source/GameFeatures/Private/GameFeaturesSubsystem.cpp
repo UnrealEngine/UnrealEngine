@@ -1206,7 +1206,9 @@ void UGameFeaturesSubsystem::OnGameFeatureCheckingStatus(const FGameFeaturePlugi
 
 void UGameFeaturesSubsystem::OnGameFeatureStatusKnown(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPluginString Name = TO_PLUGIN_STRING(PluginName);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Map plugin name to plugin URL
 	if (ensure(!GameFeaturePluginNameToPathMap.Contains(Name)))
 	{
@@ -2686,8 +2688,10 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(FBuiltInPlugi
 
 bool UGameFeaturesSubsystem::GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (const FPluginString* PluginURL = GameFeaturePluginNameToPathMap.FindByHash(GetTypeHash(PluginName), TO_PLUGIN_STRING(PluginName)))	//TODO: GetTypeHash for utf8 strings only that doesn't match Tchar strings
 	{
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OutPluginURL = FString(*PluginURL);
 		return true;
 	}
@@ -2697,8 +2701,10 @@ bool UGameFeaturesSubsystem::GetPluginURLByName(FStringView PluginName, FString&
 
 bool UGameFeaturesSubsystem::GetPluginURLByName(FUtf8StringView PluginName, FString& OutPluginURL) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (const FPluginString* PluginURL = GameFeaturePluginNameToPathMap.FindByHash(GetTypeHash(PluginName), FPluginString(PluginName)))
 	{
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		OutPluginURL = FString(*PluginURL);
 		return true;
 	}

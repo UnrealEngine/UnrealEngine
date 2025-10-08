@@ -252,7 +252,7 @@ void GAMEFEATURES_API LexFromString(EGameFeatureTargetState& Value, const TCHAR*
 //	Do not trigger deprecated warning for Editor builds, only for clients
 #	if !WITH_EDITOR
 	UE_DEPRECATED(5.8, "Please set UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING to 1 in your project settings and migrate to UTF8 implementation")
-#endif
+#	endif
 	typedef FString FPluginString;
 #	define UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING 0
 #endif
@@ -268,14 +268,18 @@ void GAMEFEATURES_API LexFromString(EGameFeatureTargetState& Value, const TCHAR*
 
 struct FGameFeaturePluginReferenceDetails
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPluginString PluginName;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bShouldActivate = false;
 };
 
 struct FGameFeaturePluginDetails
 {
 	TArray<FGameFeaturePluginReferenceDetails> PluginDependencies;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FPluginString, TSharedPtr<class FJsonValue>> AdditionalMetadata;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bHotfixable = false;
 	EBuiltInAutoState BuiltInAutoState = EBuiltInAutoState::Invalid;
 };
@@ -955,7 +959,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UGameFeaturePluginStateMachine>> TerminalGameFeaturePluginStateMachines;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FPluginString, FPluginString> GameFeaturePluginNameToPathMap;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FCachedGameFeaturePluginDetails
 	{
