@@ -366,6 +366,25 @@ void UVerseClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #endif
 }
 
+#if WITH_EDITOR
+void UVerseClass::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Emplace(NativeParentClassTagName, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UVerseClass", "NativeParentClass", "Native Parent Class"))
+		.SetTooltip(NSLOCTEXT("UVerseClass", "NativeParentClassTooltip", "The native parent class of this type.")));
+
+	OutMetadata.Emplace(PackageVersePathTagName, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UVerseClass", "PackageVersePath", "Package Verse Path"))
+		.SetTooltip(NSLOCTEXT("UVerseClass", "PackageVersePathTooltip", "The verse path of the package of this type.")));
+
+	OutMetadata.Emplace(PackageRelativeVersePathTagName, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UVerseClass", "PackageRelativeVersePath", "Relative Package Verse Path"))
+		.SetTooltip(NSLOCTEXT("UVerseClass", "PackageRelativeVersePathTooltip", "The relative verse path of the package of this type.")));
+}
+#endif
+
 static bool NeedsPostLoad(UObject* InObj)
 {
 	return InObj->HasAnyFlags(RF_NeedPostLoad);

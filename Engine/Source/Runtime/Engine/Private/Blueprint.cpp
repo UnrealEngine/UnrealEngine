@@ -1213,6 +1213,37 @@ void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #endif
 }
 
+#if WITH_EDITOR
+void UBlueprint::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Emplace(FBlueprintTags::ParentClassPath, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "ParentClass", "Parent Class"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "ParentClassTooltip", "The parent class of this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NativeParentClassPath, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NativeParentClass", "Native Parent Class"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NativeParentClassTooltip", "The native parent class of this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NumReplicatedProperties, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NumReplicatedProperties", "Replicated Properties"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NumReplicatedPropertiesTooltip", "The number of replicated properties in this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::IsDataOnly, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "IsDataOnly", "Is Data Only"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "IsDataOnlyTooltip", "Whether this is a data-only blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NumNativeComponents, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NumNativeComponents", "Native Components"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NumNativeComponentsTooltip", "The number of native components in this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NumBlueprintComponents, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NumBlueprintComponents", "Blueprint Components"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NumBlueprintComponentsTooltip", "The number of blueprint components in this blueprint.")));
+}
+#endif
+
 void UBlueprint::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
 {
 	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);

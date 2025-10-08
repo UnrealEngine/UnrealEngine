@@ -5387,26 +5387,57 @@ void UClass::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
+namespace UE::CoreUObject::Private::AssetRegistryTags
+{
+#if WITH_EDITOR
+	static const FName ParentClassName        = "ParentClass";
+	static const FName ModuleNameName         = "ModuleName";
+	static const FName ModuleRelativePathName = "ModuleRelativePath";
+#endif
+}
+
 void UClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
+	using namespace UE::CoreUObject::Private;
+	
 	Super::GetAssetRegistryTags(Context);
 
 #if WITH_EDITOR
-	static const FName ParentClassFName = "ParentClass";
 	const UClass* const ParentClass = GetSuperClass();
-	Context.AddTag( FAssetRegistryTag(ParentClassFName, ((ParentClass) ? ParentClass->GetPathName() : FString()), FAssetRegistryTag::TT_Alphabetical) );
+	Context.AddTag( FAssetRegistryTag(AssetRegistryTags::ParentClassName, ((ParentClass) ? ParentClass->GetPathName() : FString()), FAssetRegistryTag::TT_Alphabetical) );
 
-	static const FName ModuleNameFName = "ModuleName";
 	const UPackage* const ClassPackage = GetOuterUPackage();
-	Context.AddTag( FAssetRegistryTag(ModuleNameFName, ((ClassPackage) ? FPackageName::GetShortFName(ClassPackage->GetFName()) : NAME_None).ToString(), FAssetRegistryTag::TT_Alphabetical) );
+	Context.AddTag( FAssetRegistryTag(AssetRegistryTags::ModuleNameName, ((ClassPackage) ? FPackageName::GetShortFName(ClassPackage->GetFName()) : NAME_None).ToString(), FAssetRegistryTag::TT_Alphabetical) );
 
-	static const FName ModuleRelativePathFName = "ModuleRelativePath";
-	const FString& ClassModuleRelativeIncludePath = GetMetaData(ModuleRelativePathFName);
-	Context.AddTag( FAssetRegistryTag(ModuleRelativePathFName, ClassModuleRelativeIncludePath, FAssetRegistryTag::TT_Alphabetical) );
+	const FString& ClassModuleRelativeIncludePath = GetMetaData(AssetRegistryTags::ModuleRelativePathName);
+	Context.AddTag( FAssetRegistryTag(AssetRegistryTags::ModuleRelativePathName, ClassModuleRelativeIncludePath, FAssetRegistryTag::TT_Alphabetical) );
 #endif
 }
 
 #if WITH_EDITOR
+
+void UClass::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	using namespace UE::CoreUObject::Private;
+	
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Emplace(AssetRegistryTags::ParentClassName, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UClass", "ParentClass", "Parent Class"))
+		.SetTooltip(NSLOCTEXT("UClass", "ParentClassTooltip", "The parent class of this type."))
+	);
+
+	OutMetadata.Emplace(AssetRegistryTags::ModuleNameName, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UClass", "ModuleName", "Module Name"))
+		.SetTooltip(NSLOCTEXT("UClass", "ModuleNameTooltip", "The module name of this type."))
+	);
+
+	OutMetadata.Emplace(AssetRegistryTags::ModuleRelativePathName, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UClass", "ModuleRelativePath", "Relative Module Path"))
+		.SetTooltip(NSLOCTEXT("UClass", "ModuleRelativePathTooltip", "The relative module path of this type."))
+	);
+}
+
 void UClass::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
 {
 	//@TODO this is not actually thread safe and should be guarded to avoid execution in parallel with BP compilation
