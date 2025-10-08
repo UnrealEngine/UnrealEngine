@@ -11,6 +11,16 @@
 void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, UClass& InCreatedClass)
 {
 	CreatedClass = &InCreatedClass;
+	
+	if(InArgs._bUseAssetDefinition)
+	{
+		AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(CreatedClass.Get());
+		if(!ensureMsgf(AssetDefinition.IsValid(), TEXT("AssetDefinition should be valid if bUseAssetDefinition is true.")))
+		{
+			return;
+		}
+	}
+	
 	AdditionalFactorySettingsClass = InArgs._AdditionalFactorySettingsClass;
 	bAllowEmptyAssetCreation = InArgs._bAllowEmptyAssetCreation;
 
@@ -41,7 +51,7 @@ void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, c
 					.AutoWidth()
 					.Padding(2.f)
 					[
-						SNew(STextBlock).Text(FText::FormatOrdered(LOCTEXT("CreateEmptyAssetButtonLabel", "Create Empty {0}"), CreatedClass->GetDisplayNameText()))
+						SNew(STextBlock).Text(FText::FormatOrdered(LOCTEXT("CreateEmptyAssetButtonLabel", "Create Empty {0}"), GetAssetTypeName()))
 					]
 				]
 			]
@@ -125,10 +135,15 @@ FReply STaggedAssetBrowserCreateAssetWindow::Cancel()
 	return FReply::Handled();
 }
 
+FText STaggedAssetBrowserCreateAssetWindow::GetAssetTypeName() const
+{
+	return AssetDefinition.IsValid() ? AssetDefinition->GetAssetDisplayName() : CreatedClass->GetDisplayNameText();
+}
+
 FText STaggedAssetBrowserCreateAssetWindow::GetCreateButtonTooltip() const
 {
 	return HasSelectedAssets()
-	? FText::FormatOrdered(LOCTEXT("CreateAssetButtonTooltip_Enabled", "Create a new {0} with selected asset {1}"), CreatedClass->GetDisplayNameText(), FText::FromName(GetSelectedAssets()[0].AssetName))
+	? FText::FormatOrdered(LOCTEXT("CreateAssetButtonTooltip_Enabled", "Create a new {0} with selected asset {1}"), GetAssetTypeName(), FText::FromName(GetSelectedAssets()[0].AssetName))
 	: FText::FormatOrdered(LOCTEXT("CreateAssetButtonTooltip_Disabled", "Please select an asset as a base for your new effect.{0}"), bAllowEmptyAssetCreation ? LOCTEXT("CreateAssetButtonTooltip_Disabled_AllowsEmptyCreation", " Alternatively, create an empty asset.") : FText::GetEmpty());
 }
 

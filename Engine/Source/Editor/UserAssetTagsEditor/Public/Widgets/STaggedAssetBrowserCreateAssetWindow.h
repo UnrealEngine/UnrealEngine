@@ -17,12 +17,16 @@ class STaggedAssetBrowserCreateAssetWindow : public STaggedAssetBrowserWindow
 public:
 	SLATE_BEGIN_ARGS(STaggedAssetBrowserCreateAssetWindow)
 		: _AdditionalFactorySettingsClass(nullptr)
+		, _bUseAssetDefinition(true)
 		, _bAllowEmptyAssetCreation(true)
 		{
 		}
 		SLATE_ARGUMENT(STaggedAssetBrowserWindow::FArguments, AssetBrowserWindowArgs)
 		/** An additional factory settings class can be specified for additional factory information. */
 		SLATE_ARGUMENT(UClass*, AdditionalFactorySettingsClass)
+		/** If the asset definition is used, data such as its AssetDisplayName will be used. If not, the class display name is used. */
+		SLATE_ARGUMENT(bool, bUseAssetDefinition)
+		/** If empty asset creation is allowed, a "Create Empty" button will show up on the bottom left that will terminate the window without a selection. */
 		SLATE_ARGUMENT(bool, bAllowEmptyAssetCreation)
 	SLATE_END_ARGS()
 
@@ -42,6 +46,8 @@ private:
 	FReply Proceed();
 	FReply Cancel();
 
+	FText GetAssetTypeName() const;
+	
 	FText GetCreateButtonTooltip() const;
 	
 	TSharedRef<SWidget> CreateFactorySettingsTab();
@@ -51,6 +57,7 @@ private:
 private:
 	TWeakObjectPtr<UClass> CreatedClass;
 	TWeakObjectPtr<UClass> AdditionalFactorySettingsClass;
+	TWeakObjectPtr<const UAssetDefinition> AssetDefinition;
 
 	TObjectPtr<UObject> FactorySettingsObject;
 	TSharedPtr<class IDetailsView> FactorySettingsWidget;

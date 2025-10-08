@@ -235,9 +235,14 @@ void STaggedAssetBrowser::InitAssetContextMenu()
 			}
 		});
 
-		FToolMenuCanExecuteAction CanBrowseToAssetAction = FToolMenuCanExecuteAction::CreateLambda([this](const FToolMenuContext& Context)
+		FToolMenuCanExecuteAction CanBrowseToAssetAction = FToolMenuCanExecuteAction::CreateLambda([WeakPtr = AsShared().ToWeakPtr()](const FToolMenuContext& Context)
 		{
-			TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
+			if (WeakPtr.IsValid() == false)
+			{
+				return false;
+			}
+				
+			TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(WeakPtr.Pin().ToSharedRef());
 			if(Window && Window->IsModalWindow())
 			{
 				return false;
