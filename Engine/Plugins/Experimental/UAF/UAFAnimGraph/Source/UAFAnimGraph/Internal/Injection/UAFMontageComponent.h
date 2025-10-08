@@ -1,0 +1,104 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Graph/UAFGraphInstanceComponent.h"
+#include "Module/UAFModuleInstanceComponent.h"
+#include "Engine/EngineBaseTypes.h"
+#include "AlphaBlend.h"
+#include "Animation/AnimNotifyQueue.h"
+#include "Animation/AnimMontage.h"
+#include "MontageTrait.h"
+#include "UAFMontageComponent.generated.h"
+
+struct FUAFUpdateMontageTickFunction : public FTickFunction
+{
+public:
+	// Begin FTickFunction overrides
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+	// End FTickFunction overrides
+
+private:
+	TWeakObjectPtr<class UAnimNextComponent> Target = nullptr;
+	TWeakObjectPtr<class UAnimInstance> WeakAnimInstance = nullptr;
+	FUAFMontageComponent* MontageComponent = nullptr;
+
+	friend struct FUAFMontageComponent;
+};
+
+USTRUCT()
+struct FUAFMontageEvalData
+{
+	GENERATED_BODY()
+
+public:
+	FUAFMontageEvalData() = default;
+	FUAFMontageEvalData(UAnimMontage* InMontage, float InPosition, const FAlphaBlend& InBlendInfo)
+		: Montage(InMontage)
+		, BlendInfo(InBlendInfo)
+		, MontagePosition(InPosition)
+	{
+	}
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> Montage = nullptr;
+
+	UPROPERTY(Transient)
+	FAlphaBlend BlendInfo = FAlphaBlend();
+
+	float MontagePosition = 0.0f;
+
+	friend struct UE::UAF::FMontageTrait;
+};
+
+// This module instance component is responsible for supporting montages within UAF. 
+// It handles required setup, update logic and provides relevant information to montage traits.
+USTRUCT()
+struct FUAFMontageComponent : public FUAFModuleInstanceComponent
+{
+	GENERATED_BODY()
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
+
+public:
+	FUAFMontageComponent() = default;
+	virtual ~FUAFMontageComponent() override;
+
+private:
+	virtual void OnBindToInstance() override;
+
+	// Retrieves all active montage animation notifies for a specific slot name
+	// returns true if any notifies for the given slot name exist
+	bool GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const;
+
+private:
+	// All active and weighted montages, copied from the Anim Instance
+	UPROPERTY(Transient)
+	TArray<FUAFMontageEvalData> MontageEvalData;
+
+	// Active animation notifies per slot, used to have them easily accessible in montage traits 
+	UPROPERTY(Transient)
+	TMap<FName, FAnimNotifyArray> ActiveSlotNotifies;
+
+	// The tick function that is used to update montages on the game thread
+	FUAFUpdateMontageTickFunction MontageTickFunction;
+
+	// The event name for the tick function that the montage tick function will be enqueued as prerequisite for
+	// @Todo: Expose this to be able to be set by the user
+	static inline const FLazyName TickDependecyEventName = FLazyName("PrePhysics");
+
+	friend struct UE::UAF::FMontageTrait;
+	friend struct FUAFUpdateMontageTickFunction;
+};
+
+template<>
+struct TStructOpsTypeTraits<FUAFMontageComponent> : public TStructOpsTypeTraitsBase2<FUAFMontageComponent>
+{
+	enum
+	{
+		WithCopy = false,
+	};
+};

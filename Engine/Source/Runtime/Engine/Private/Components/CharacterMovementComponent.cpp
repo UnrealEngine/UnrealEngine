@@ -11832,7 +11832,14 @@ void UCharacterMovementComponent::TickCharacterPose(float DeltaTime)
 		const bool bWasPlayingRootMotion = CharacterOwner->IsPlayingRootMotion();
 		const float RootMotionTranslationScale = CharacterOwner->GetAnimRootMotionTranslationScale();
 
-		CharacterMesh->TickPose(DeltaTime, true);
+		if (CharacterMesh->bEnableAnimation)
+		{
+			CharacterMesh->TickPose(DeltaTime, true);
+		}
+		else
+		{
+			CharacterMesh->TickMontagesOnly(DeltaTime, true);
+		}
 
 		// Grab root motion now that we have ticked the pose
 		if (CharacterOwner->IsPlayingRootMotion() || bWasPlayingRootMotion)

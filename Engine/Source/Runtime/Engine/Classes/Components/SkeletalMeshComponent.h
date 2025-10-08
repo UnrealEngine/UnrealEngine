@@ -1081,7 +1081,7 @@ public:
 	/**
 	 * Returns all tagged linked instance nodes that match the tag.
 	 */
-	UE_DEPRECATED(5.0, "Tags are unique so this funciton is no longer supported. Please use GetLinkedAnimGraphInstanceByTag instead")
+	UE_DEPRECATED(5.0, "Tags are unique so this function is no longer supported. Please use GetLinkedAnimGraphInstanceByTag instead")
 	UFUNCTION(BlueprintPure, Category = "Components|SkeletalMesh|Animation Blueprint Linking", meta = (Keywords = "AnimBlueprint", DeprecatedFunction, DeprecationMessage="Tags are unique so this function is no longer supported. Please use GetLinkedAnimGraphInstanceByTag instead"))
 	ENGINE_API void GetLinkedAnimGraphInstancesByTag(FName InTag, TArray<UAnimInstance*>& OutLinkedInstances) const;
 
@@ -1690,6 +1690,9 @@ public:
 
 	/** Tick Clothing Animation , basically this is called inside TickComponent */
 	ENGINE_API void TickClothing(float DeltaTime, FTickFunction& ThisTickFunction);
+
+	/** Tick only montages on the main anim instance to support legacy montages in UAF */
+	ENGINE_API void TickMontagesOnly(float DeltaTime, bool bNeedsValidRootMotion);
 
 	/** Store cloth simulation data into OutClothSimulData. Override USkinnedMeshComponent. */
 	ENGINE_API virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight) const override;

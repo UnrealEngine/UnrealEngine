@@ -1340,6 +1340,8 @@ public:
 	// @param	bInDeferRootNodeInitialization	When set to true, defer init of the blend tree until the first Update() call
 	ENGINE_API void InitializeAnimation(bool bInDeferRootNodeInitialization = false);
 
+	ENGINE_API void InitializeMontageOnly();
+
 	/** Called on the game thread before UpdateAnimation is called on linked instances */
 	virtual void PreUpdateLinkedInstances(float DeltaSeconds) {}
 
@@ -1638,6 +1640,9 @@ private:
 	// update montage
 	ENGINE_API void UpdateMontage(float DeltaSeconds);
 	ENGINE_API void UpdateMontageSyncGroup();
+
+public:
+	ENGINE_API void TickMontageOnly(float DeltaSeconds);
 
 protected:
 	// Updates the montage data used for evaluation based on the current playing montages

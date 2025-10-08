@@ -1247,7 +1247,7 @@ bool USkeletalMeshComponent::InitializeAnimScriptInstance(bool bForceReinit, boo
 						InputNode->CachedInputPose.SetBoneContainer(&BoneContainer);
 					}
 
-					// SetBoneContainer allocates space for bone data but leaves it uninitalized.
+					// SetBoneContainer allocates space for bone data but leaves it uninitialized.
 					InputNode->bIsCachedInputPoseInitialized = false;
 				}
 
@@ -1646,6 +1646,33 @@ void USkeletalMeshComponent::TickAnimInstances(float DeltaTime, bool bNeedsValid
 	if(ShouldUpdatePostProcessInstance())
 	{
 		PostProcessAnimInstance->UpdateAnimation(DeltaTime * GlobalAnimRateScale, false);
+	}
+}
+
+void USkeletalMeshComponent::TickMontagesOnly(float DeltaTime, bool bNeedsValidRootMotion)
+{
+	if (!bEnableAnimation)
+	{
+		if (AnimScriptInstance)
+		{
+			if (!ShouldTickPose())
+			{
+				return;
+			}
+
+			// Update the pose tick frame counter to avoid double ticking the montages. 
+			LastPoseTickFrame = static_cast<uint32>(GFrameCounter);
+
+			AnimScriptInstance->TickMontageOnly(DeltaTime);
+		}
+		else
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("SkeletalMeshComponent in '%s' tried to TickMontagesOnly but there is no valid AnimInstance"), *GetNameSafe(GetOwner()));
+		}
+	}
+	else
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("SkeletalMeshComponent in '%s' tried to call TickMontagesOnly when animations are enabled. This is likely an error and will be skipped."), *GetNameSafe(GetOwner()));
 	}
 }
 
@@ -5057,7 +5084,7 @@ bool USkeletalMeshComponent::MoveComponentImpl(const FVector& Delta, const FQuat
 	bool bSuccess = Super::MoveComponentImpl(Delta, NewRotation, bSweep, OutHit, MoveFlags, Teleport);
 	if(bSuccess && Teleport != ETeleportType::None)
 	{
-		// If a skeletal mesh component recieves a teleport we should reset any other dynamic simulations
+		// If a skeletal mesh component receives a teleport we should reset any other dynamic simulations
 		ResetAnimInstanceDynamics(Teleport);
 
 		OnSkelMeshPhysicsTeleported.Broadcast();

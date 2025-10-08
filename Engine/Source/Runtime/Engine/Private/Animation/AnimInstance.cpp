@@ -264,6 +264,22 @@ UWorld* UAnimInstance::GetWorld() const
 	return (HasAnyFlags(RF_ClassDefaultObject) ? nullptr : GetSkelMeshComponent()->GetWorld());
 }
 
+void UAnimInstance::InitializeMontageOnly()
+{
+	bUninitialized = false;
+	USkeletalMeshComponent* OwnerComponent = GetSkelMeshComponent();
+	if (OwnerComponent->GetSkeletalMeshAsset() != NULL)
+	{
+		CurrentSkeleton = OwnerComponent->GetSkeletalMeshAsset()->GetSkeleton();
+	}
+	else
+	{
+		CurrentSkeleton = NULL;
+	}
+
+	RecalcRequiredBones();
+}
+
 void UAnimInstance::InitializeAnimation(bool bInDeferRootNodeInitialization)
 {
 	FScopeCycleCounterUObject ContextScope(this);
@@ -509,6 +525,47 @@ void UAnimInstance::UpdateMontageSyncGroup()
 			MontageInstance->MarkerTickRecord.Reset();
 		}
 	}
+}
+
+void UAnimInstance::TickMontageOnly(float DeltaSeconds)
+{
+	ClearQueuedAnimEvents(true);
+
+	// Clear out any invalid montage instances 
+	for (int32 InstanceIndex = 0; InstanceIndex < MontageInstances.Num(); InstanceIndex++)
+	{
+		// Should never be null
+		FAnimMontageInstance* MontageInstance = MontageInstances[InstanceIndex];
+		ensure(MontageInstance);
+		if (MontageInstance && !MontageInstance->IsValid())
+		{
+			// Make sure we've cleared our references before deleting memory
+			ClearMontageInstanceReferences(*MontageInstance);
+
+			delete MontageInstance;
+			MontageInstances.RemoveAt(InstanceIndex);
+			--InstanceIndex;
+
+			if (MontageInstances.Num() == 0)
+			{
+				OnAllMontageInstancesEnded.Broadcast();
+			}
+		}
+	}
+
+	UpdateMontage(DeltaSeconds);
+	TriggerQueuedMontageEvents();
+	for (FAnimMontageInstance* MontageInstance : MontageInstances)
+	{
+		if (!MontageInstance)
+		{
+			continue;
+		}
+
+		MontageInstance->bDidUseMarkerSyncThisTick = false;
+		MontageInstance->MarkerTickRecord.Reset();
+		MontageInstance->MarkersPassedThisTick.Reset();
+	};
 }
 
 void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMotion, EUpdateAnimationFlag UpdateFlag)
