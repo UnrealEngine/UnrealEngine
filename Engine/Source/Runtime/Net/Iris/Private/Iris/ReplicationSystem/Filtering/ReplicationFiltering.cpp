@@ -62,18 +62,6 @@ FName GetStaticFilterName(FNetObjectFilterHandle Filter)
 	return NAME_None;
 }
 
-inline static ENetFilterStatus GetDependentObjectFilterStatus(const FNetRefHandleManager* NetRefHandleManager, const FNetBitArray& ObjectsInScope, FInternalNetRefIndex ObjectIndex)
-{
-	for (const FInternalNetRefIndex ParentObjectIndex : NetRefHandleManager->GetDependentObjectParents(ObjectIndex))
-	{
-		if (GetDependentObjectFilterStatus(NetRefHandleManager, ObjectsInScope, ParentObjectIndex) == ENetFilterStatus::Allow)
-		{
-			return ENetFilterStatus::Allow;
-		}
-	}
-	return ObjectsInScope.GetBit(ObjectIndex) ? ENetFilterStatus::Allow : ENetFilterStatus::Disallow;
-}
-
 class FNetObjectFilterHandleUtil
 {
 public:
@@ -1349,6 +1337,10 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 	TArray<uint32> FilteredOutByHysteresisObjects;
 	FilteredOutByHysteresisObjects.Reserve(256);
 
+	// For circular dependency detection/avoidance when retrieving dependent object filter status.
+	TSet<FInternalNetRefIndex> VisitedDependentObjects;
+	VisitedDependentObjects.Reserve(32);
+
 	uint32* AllowedObjectsData = static_cast<uint32*>(FMemory_Alloca(WordCountForObjectBitArrays * sizeof(uint32)));
 	FNetBitArrayView AllowedObjects(AllowedObjectsData, MaxInternalNetRefIndex, FNetBitArrayView::NoResetNoValidate);
 
@@ -1625,7 +1617,8 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			const uint32 AdjustHysteresisForUpdateThrottling = (HysteresisState.ConnectionStartId + HysteresisState.ConnectionIdStride - ConnIdMod) % HysteresisState.ConnectionIdStride;
 			for (const uint32 DependentObjectIndex : FilteredOutDependentObjects)
 			{
-				const bool bAllowReplication = GetDependentObjectFilterStatus(NetRefHandleManager, ConnectionInfo.ObjectsInScope, DependentObjectIndex) == ENetFilterStatus::Allow;
+				VisitedDependentObjects.Reset();
+				const bool bAllowReplication = GetDependentObjectFilterStatus(ConnId, DependentObjectIndex, VisitedDependentObjects) == ENetFilterStatus::Allow;
 				if (bAllowReplication)
 				{
 					ConnectionInfo.HysteresisUpdater.RemoveHysteresis(DependentObjectIndex);
@@ -1691,7 +1684,8 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			// We didn't filter out any dependent objects yet so we enable/disable as needed.
 			for (const uint32 DependentObjectIndex : FilteredOutDependentObjects)
 			{
-				const bool bAllowReplication = GetDependentObjectFilterStatus(NetRefHandleManager, ConnectionInfo.ObjectsInScope, DependentObjectIndex) == ENetFilterStatus::Allow;
+				VisitedDependentObjects.Reset();
+				const bool bAllowReplication = GetDependentObjectFilterStatus(ConnId, DependentObjectIndex, VisitedDependentObjects) == ENetFilterStatus::Allow;
 				ConnectionInfo.ObjectsInScope.SetBitValue(DependentObjectIndex, bAllowReplication);
 				for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(DependentObjectIndex))
 				{
@@ -2558,6 +2552,59 @@ void FReplicationFiltering::NotifyAddedDependentObject(FInternalNetRefIndex Obje
 void FReplicationFiltering::NotifyRemovedDependentObject(FInternalNetRefIndex ObjectIndex)
 {
 	ObjectsRequiringDynamicFilterUpdate.SetBit(ObjectIndex);
+}
+
+// Determine whether a dynamically filtered out dependent object should be in scope or not. Note that this function is expected to only be called for dependent objects NOT in scope. The Visited set is expected to be empty when calling this function.
+ENetFilterStatus FReplicationFiltering::GetDependentObjectFilterStatus(uint32 ConnectionId, FInternalNetRefIndex ObjectIndex, TSet<FInternalNetRefIndex>& Visited)
+{
+	const FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
+
+	// If the dependent object is filtered out prior to dynamic filtering we shouldn't replicate it.
+	if (!ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetBit(ObjectIndex))
+	{
+		return ENetFilterStatus::Disallow;
+	}
+
+	// Setup the initial objects to check whether they're in scope or not.
+	TArray<FInternalNetRefIndex, TInlineAllocator<64>> DependentObjects;
+	DependentObjects.Append(NetRefHandleManager->GetDependentObjectParents(ObjectIndex));
+	
+	// Iteratively visit parents until we find one in scope.
+	bool bIsAlreadyVisited = false;
+	while (!DependentObjects.IsEmpty()) 
+	{
+		if (const FInternalNetRefIndex ParentObjectIndex = DependentObjects.Pop(EAllowShrinking::No))
+		{
+			// If we have a cyclic dependency chain or already visited the object we continue to the next parent as we already know this one nor any of its parents are in scope.
+			Visited.Add(ParentObjectIndex, &bIsAlreadyVisited);
+			if (bIsAlreadyVisited)
+			{
+				constexpr uint32 ArbitraryMaxLogCount = 3U;
+				UE_CLOG((ParentObjectIndex == ObjectIndex) && (LoggedCyclicDependencyCount++ < ArbitraryMaxLogCount), LogIrisFiltering, Error, TEXT("Found circular reference while retrieving dependent object filter status for %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(ObjectIndex)));
+				ensureMsgf(ParentObjectIndex != ObjectIndex, TEXT("Found circular reference while retrieving dependent object filter status for %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(ObjectIndex)));
+				continue;
+			}
+
+			// If the parent is filtered out prior to dynamic filtering we should continue looking for other parents which may allow replication.
+			if (!ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetBit(ParentObjectIndex))
+			{
+				// There may be other parents in scope so we should continue processing those.
+				continue;
+			}
+
+			// If the parent is in scope so should the dependent object be.
+			if (ConnectionInfo.ObjectsInScope.GetBit(ParentObjectIndex))
+			{
+				return ENetFilterStatus::Allow;
+			}
+
+			// If it's filtered out dynamically and not a dependent object this parent can't allow replication. In that case it won't have any parents anyway so it's safe to call GetDependentObjectParents.
+			DependentObjects.Append(NetRefHandleManager->GetDependentObjectParents(ParentObjectIndex));
+		}
+	}
+	
+	// If no parent is in scope this object shouldn't be either. 
+	return ENetFilterStatus::Disallow;
 }
 
 ENetFilterStatus FReplicationFiltering::GetConnectionFilterStatus(const FPerObjectInfo& ObjectInfo, uint32 ConnectionId) const

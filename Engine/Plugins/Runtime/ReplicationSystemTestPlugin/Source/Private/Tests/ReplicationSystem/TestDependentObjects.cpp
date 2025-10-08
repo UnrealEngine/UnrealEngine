@@ -10,6 +10,7 @@
 namespace UE::Net::Private
 {
 	
+// Use this fixture for all tests in this file regardless of whether the test requires it or not. That makes it easy to only run or never run these tests.
 class FTestFilteredDependentObjectFixture : public FReplicationSystemServerClientTestFixture
 {
 protected:
@@ -93,7 +94,7 @@ private:
 	TArray<FNetObjectFilterDefinition> OriginalFilterDefinitions;
 };
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectDroppedDataIsRetransmitted)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectDroppedDataIsRetransmitted)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -152,7 +153,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 }
 
 // Dependent objects
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectWithZeroPrioOnlyReplicatesWithParent)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectWithZeroPrioOnlyReplicatesWithParent)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -200,7 +201,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 }
 
 // Chained dependent objects
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestChainedDependentObjectWithZeroPrio)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestChainedDependentObjectWithZeroPrio)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -258,7 +259,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestChainedDepend
 	UE_NET_ASSERT_NE(ClientDependentObject1, nullptr);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectPollFrequency)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectPollFrequency)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -329,7 +330,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 	UE_NET_ASSERT_EQ(ClientDependentObject->IntA, ServerDependentObject->IntA);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectPollWithDirtyParent)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectPollWithDirtyParent)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -408,7 +409,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 	UE_NET_ASSERT_GE(RepCountDependent, RepCount1);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectIsPolledIfParentIsMarkedDirty)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectIsPolledIfParentIsMarkedDirty)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -485,7 +486,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 	UE_NET_ASSERT_EQ(ClientDependentObject->IntA, ServerDependentObject->IntA);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectScheduledAfterParent)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectScheduledAfterParent)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -534,7 +535,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 	UE_NET_ASSERT_GT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectScheduledBeforeParent)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectScheduledBeforeParent)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -583,7 +584,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 	UE_NET_ASSERT_LT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectScheduledBeforeParentIfInitialState)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectScheduledBeforeParentIfInitialState)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -632,7 +633,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 	UE_NET_ASSERT_GT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedDependentObjectScheduledBeforeParent)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestNestedDependentObjectScheduledBeforeParent)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -689,7 +690,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedDepende
 	UE_NET_ASSERT_LT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedDependentObjectScheduledBeforeParents)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestNestedDependentObjectScheduledBeforeParents)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -746,7 +747,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedDepende
 	UE_NET_ASSERT_LT(ClientObject->LastRepOrderCounter, ClientDependentObject->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLateAddedNestedDependentObjectScheduledBeforeParents)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestLateAddedNestedDependentObjectScheduledBeforeParents)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -803,7 +804,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLateAddedNest
 	UE_NET_ASSERT_LT(ClientNestedDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestLateAddedNestedDependentObjectPendingWaitOnCreateConfirmation)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestLateAddedNestedDependentObjectPendingWaitOnCreateConfirmation)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -893,7 +894,7 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectIsFi
 	UE_NET_ASSERT_NE(ClientDependentObject, nullptr);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObjectScheduledBeforeParentWithHighPriority)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectScheduledBeforeParentWithHighPriority)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
@@ -946,7 +947,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDependentObje
 	UE_NET_ASSERT_LT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCircularDependencyIsDenied)
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCircularDependencyIsDenied)
 {
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
 
@@ -970,6 +971,206 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCircularDepen
 		FTestEnsureScope SuppressEnsureScope;
 		Bridge->AddDependentObject(ServerObjects[ObjectCount - 1]->NetRefHandle, ServerObjects[0]->NetRefHandle);
 		UE_NET_ASSERT_EQ(SuppressEnsureScope.GetCount(), 1);
+	}
+}
+
+// Create a dependency chain with three objects. Mark dependent objects as not routed. All three objects should replicate.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, DependentObjectIsInScopeIfParentChainIsInScope)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Objects are created in arbitrary order
+	{
+		UTestReplicatedIrisObject* ServerRootObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerParentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerDependentObject = Server->CreateObject();
+
+		ReplicationSystem->SetFilter(ServerParentObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle);
+
+		Bridge->AddDependentObject(ServerRootObject->NetRefHandle, ServerParentObject->NetRefHandle);
+		Bridge->AddDependentObject(ServerParentObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerRootObject->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerParentObject->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+
+		// Cleanup a bit
+		Server->DestroyObject(ServerDependentObject);
+		Server->DestroyObject(ServerParentObject);
+		Server->DestroyObject(ServerRootObject);
+
+		Server->UpdateAndSend({ Client });
+	}
+
+	// Objects are created in reverse order to the previous test
+	{
+		UTestReplicatedIrisObject* ServerDependentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerParentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerRootObject = Server->CreateObject();
+
+		ReplicationSystem->SetFilter(ServerParentObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle);
+
+		Bridge->AddDependentObject(ServerRootObject->NetRefHandle, ServerParentObject->NetRefHandle);
+		Bridge->AddDependentObject(ServerParentObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerRootObject->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerParentObject->NetRefHandle));
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+
+		// Cleanup a bit
+		Server->DestroyObject(ServerDependentObject);
+		Server->DestroyObject(ServerParentObject);
+		Server->DestroyObject(ServerRootObject);
+
+		Server->UpdateAndSend({ Client });
+	}
+}
+
+// Create a dependency chain with three objects. Mark dependent objects as not routed. Exclusion filter out middle object. Only the root object should replicate.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, DependentObjectIsNotInScopeIfParentIsNotInScope)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Objects are created in arbitrary order
+	{
+		UTestReplicatedIrisObject* ServerRootObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerParentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerDependentObject = Server->CreateObject();
+
+		ReplicationSystem->SetFilter(ServerParentObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle);
+
+		Bridge->AddDependentObject(ServerRootObject->NetRefHandle, ServerParentObject->NetRefHandle);
+		Bridge->AddDependentObject(ServerParentObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+		FNetObjectGroupHandle ExclusionGroup = ReplicationSystem->CreateGroup(NAME_None);
+		ReplicationSystem->AddToGroup(ExclusionGroup, ServerParentObject->NetRefHandle);
+		ReplicationSystem->AddExclusionFilterGroup(ExclusionGroup);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerRootObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerParentObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+
+		// Cleanup a bit
+		ReplicationSystem->DestroyGroup(ExclusionGroup);
+
+		Server->DestroyObject(ServerDependentObject);
+		Server->DestroyObject(ServerParentObject);
+		Server->DestroyObject(ServerRootObject);
+
+		Server->UpdateAndSend({ Client });
+	}
+
+	// Objects are created in reverse order to the previous test
+	{
+		UTestReplicatedIrisObject* ServerDependentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerParentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerRootObject = Server->CreateObject();
+
+		ReplicationSystem->SetFilter(ServerParentObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle);
+
+		Bridge->AddDependentObject(ServerRootObject->NetRefHandle, ServerParentObject->NetRefHandle);
+		Bridge->AddDependentObject(ServerParentObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+		FNetObjectGroupHandle ExclusionGroup = ReplicationSystem->CreateGroup(NAME_None);
+		ReplicationSystem->AddToGroup(ExclusionGroup, ServerParentObject->NetRefHandle);
+		ReplicationSystem->AddExclusionFilterGroup(ExclusionGroup);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerRootObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerParentObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+
+		// Cleanup a bit
+		ReplicationSystem->DestroyGroup(ExclusionGroup);
+
+		Server->DestroyObject(ServerDependentObject);
+		Server->DestroyObject(ServerParentObject);
+		Server->DestroyObject(ServerRootObject);
+
+		Server->UpdateAndSend({ Client });
+	}
+}
+
+// Create a dependency chain with three objects. Mark all objects as not routed. No objects should replicate.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, DependentObjectIsNotInScopeIfRootIsDynamicallyFilteredOut)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Objects are created in arbitrary order
+	{
+		UTestReplicatedIrisObject* ServerRootObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerParentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerDependentObject = Server->CreateObject();
+
+		ReplicationSystem->SetFilter(ServerRootObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerParentObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle);
+
+		Bridge->AddDependentObject(ServerRootObject->NetRefHandle, ServerParentObject->NetRefHandle);
+		Bridge->AddDependentObject(ServerParentObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerRootObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerParentObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+
+		// Cleanup a bit
+		Server->DestroyObject(ServerDependentObject);
+		Server->DestroyObject(ServerParentObject);
+		Server->DestroyObject(ServerRootObject);
+
+		Server->UpdateAndSend({ Client });
+	}
+
+	// Objects are created in reverse order to the previous test
+	{
+		UTestReplicatedIrisObject* ServerDependentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerParentObject = Server->CreateObject();
+		UTestReplicatedIrisObject* ServerRootObject = Server->CreateObject();
+
+		ReplicationSystem->SetFilter(ServerRootObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerParentObject->NetRefHandle, NotRoutedFilterHandle);
+		ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle);
+
+		Bridge->AddDependentObject(ServerRootObject->NetRefHandle, ServerParentObject->NetRefHandle);
+		Bridge->AddDependentObject(ServerParentObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerRootObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerParentObject->NetRefHandle));
+		UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+
+		// Cleanup a bit
+		Server->DestroyObject(ServerDependentObject);
+		Server->DestroyObject(ServerParentObject);
+		Server->DestroyObject(ServerRootObject);
+
+		Server->UpdateAndSend({ Client });
 	}
 }
 

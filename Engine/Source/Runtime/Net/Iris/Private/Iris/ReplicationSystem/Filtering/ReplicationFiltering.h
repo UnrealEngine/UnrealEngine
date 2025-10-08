@@ -263,6 +263,7 @@ private:
 	FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex);
 	const FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex) const;
 
+	ENetFilterStatus GetDependentObjectFilterStatus(uint32 ConnectionId, FInternalNetRefIndex ObjectIndex, TSet<FInternalNetRefIndex>& Visited);
 	ENetFilterStatus GetConnectionFilterStatus(const FPerObjectInfo& ObjectInfo, uint32 ConnectionId) const;
 	bool IsAnyConnectionFilterStatusAllowed(const FPerObjectInfo& ObjectInfo) const;
 	bool IsAnyConnectionFilterStatusDisallowed(const FPerObjectInfo& ObjectInfo) const;
@@ -415,6 +416,8 @@ private:
 	uint32 bHasDirtyInclusionFilterGroup : 1;
 	// Is true if any initialized DynamicFilter has the NeedsUpdate trait
 	uint32 bHasDynamicFiltersWithUpdateTrait : 1;
+
+	uint32 LoggedCyclicDependencyCount = 0U;
 };
 
 inline bool FReplicationFiltering::HasDynamicFilters() const
