@@ -54,16 +54,12 @@ namespace EpicGames.Core
 		public void Append(char c)
 		{
 			int pos = _pos;
-			if ((uint)pos < (uint)_chars.Length)
-			{
-				_chars[pos] = c;
-				_pos = pos + 1;
-			}
-			else
+			if ((uint)pos >= (uint)_chars.Length)
 			{
 				Grow(1);
-				Append(c);
 			}
+			_chars[pos] = c;
+			_pos = pos + 1;
 		}
 
 		/// <summary>
@@ -99,6 +95,12 @@ namespace EpicGames.Core
 		{
 			return new string(_chars.Slice(0, _pos));
 		}
+
+		/// <summary>
+		/// As span
+		/// </summary>
+		/// <returns></returns>
+		public ReadOnlySpan<char> AsSpan() => _chars.Slice(0, _pos);
 
 		/// <summary>
 		/// Dispose buffer
