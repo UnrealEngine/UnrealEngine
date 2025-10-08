@@ -612,6 +612,9 @@ namespace UnrealBuildTool
 					partition.Files.TryAdd(FileItem.GetItemByPath(path), new() { hash = hash, lastWriteTimeUtc = lastWriteTimeUtc });
 				}
 			}
+			catch (FileNotFoundException)
+			{
+			}
 			catch (Exception Ex)
 			{
 				logger.LogWarning("Unable to read {Location}. See log for additional information.", partition.Location);
