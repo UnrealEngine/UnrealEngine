@@ -97,6 +97,7 @@ void SFunctionsView::OnRigVMModified(ERigVMGraphNotifType NotifType, URigVMGraph
 		break;
 	case ERigVMGraphNotifType::NodeAdded:
 	case ERigVMGraphNotifType::NodeRemoved:
+	case ERigVMGraphNotifType::NodeCategoryChanged:
 		{
 			if (Cast<URigVMFunctionLibrary>(Graph))
 			{
