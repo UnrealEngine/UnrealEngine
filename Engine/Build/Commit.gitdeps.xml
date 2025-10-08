@@ -102396,6 +102396,7 @@
     <File Name="Engine/Plugins/Editor/LandscapePatch/Content/Icons/LandscapePatchPlugin_x256.png" Hash="f72d546d146e75d68aa00e139e900f6e38d65a41" />
     <File Name="Engine/Plugins/Editor/LandscapePatch/Resources/Icon128.png" Hash="16501e257b46f816485835e0e5d10f7bc389e149" />
     <File Name="Engine/Plugins/Editor/Localization/PortableObjectFileDataSource/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
+    <File Name="Engine/Plugins/Editor/MaterialAssetWizard/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Editor/MobileLauncherProfileWizard/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Editor/ModelViewViewModelPreview/Content/Editor/Slate/ViewModel.svg" Hash="067d0d5e5c8ba90aa07890110bf70965dfd9c07c" />
     <File Name="Engine/Plugins/Editor/ModelingToolsEditorMode/Content/Icons/AttributeEditor_40x.png" Hash="ed9251224f379a590e2947bba76fac9e4825e925" />
