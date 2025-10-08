@@ -21,6 +21,7 @@ class UMaterialInstanceConstantFactoryNew : public UFactory
 
 	//~ Begin UFactory Interface
 	UNREALED_API virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
+	UNREALED_API virtual bool ShouldShowInNewMenu() const override;
 	//~ Begin UFactory Interface	
 };
 

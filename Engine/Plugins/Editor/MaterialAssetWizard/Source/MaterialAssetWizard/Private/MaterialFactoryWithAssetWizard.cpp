@@ -1,0 +1,167 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MaterialFactoryWithAssetWizard.h"
+
+#include "EditorDirectories.h"
+#include "MaterialEditingLibrary.h"
+#include "MaterialEditorSettings.h"
+#include "Assets/TaggedAssetBrowserConfiguration.h"
+#include "Interfaces/IMainFrameModule.h"
+#include "Widgets/STaggedAssetBrowser.h"
+#include "Widgets/STaggedAssetBrowserCreateAssetWindow.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
+
+#define LOCTEXT_NAMESPACE "MaterialFactoryWithAssetWizard"
+
+bool UMaterialFactoryWithAssetWizardBase::ConfigureProperties()
+{
+	if (SupportedClass == nullptr)
+	{
+		return false;
+	}
+	
+	TArray<FAssetData> SelectedAssetData;
+	
+	FSoftObjectPath Path = GetDefault<UMaterialEditorSettings>()->MaterialWizardConfiguration;
+	UObject* ConfigUObject = Path.TryLoad();
+	if(UTaggedAssetBrowserConfiguration* ConfigurationAsset = Cast<UTaggedAssetBrowserConfiguration>(ConfigUObject))
+	{ 
+		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
+		TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
+
+		SWindow::FArguments WindowArgs = CreateWindowArguments();
+		STaggedAssetBrowser::FArguments AssetBrowserArgs = CreateTaggedAssetBrowserArguments();
+		
+		STaggedAssetBrowserWindow::FArguments AssetBrowserWindowArgs;
+		AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs);
+		AssetBrowserWindowArgs.WindowArgs(WindowArgs);
+		
+		TSharedRef<STaggedAssetBrowserCreateAssetWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserCreateAssetWindow, *ConfigurationAsset, *SupportedClass.Get())
+			.AssetBrowserWindowArgs(AssetBrowserWindowArgs);
+		
+		FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);
+
+		if(CreateAssetBrowserWindow->ShouldProceedWithAction() == false)
+		{
+			return false;	
+		}
+
+		SelectedAssetData = CreateAssetBrowserWindow->GetSelectedAssets();
+	}
+
+	if(SelectedAssetData.Num() == 1)
+	{
+		FAssetData SelectedAsset = SelectedAssetData[0];
+		ensure(SelectedAsset.GetClass() == UMaterial::StaticClass());
+		
+		UMaterial* MaterialAsset = Cast<UMaterial>(SelectedAsset.GetAsset());
+			
+		BaseMaterial = MaterialAsset;
+	}
+	
+	return true;
+}
+
+SWindow::FArguments UMaterialFactoryWithAssetWizardBase::CreateWindowArguments() const
+{
+	SWindow::FArguments Result;
+	Result.SupportsMaximize(false);
+	Result.SupportsMinimize(false);
+	Result.ClientSize(FVector2D(1400, 750));
+	Result.SizingRule(ESizingRule::UserSized);
+	Result.Title(WindowTitle);
+		
+	return Result;
+}
+
+STaggedAssetBrowser::FArguments UMaterialFactoryWithAssetWizardBase::CreateTaggedAssetBrowserArguments() const
+{
+	FDefaultDetailsTabConfiguration DefaultDetailsTabConfiguration;
+	DefaultDetailsTabConfiguration.bUseDefaultDetailsTab = true;
+	DefaultDetailsTabConfiguration.EmptySelectionMessage = EmptySelectionMessage;
+		
+	STaggedAssetBrowser::FInterfaceOverrideProfiles OverrideProfiles;
+	OverrideProfiles.AssetViewOptionsProfileName = FName("TaggedAssetBrowser");
+	OverrideProfiles.DefaultFilterMenuExpansion = EAssetTypeCategories::Materials;
+	OverrideProfiles.FilterBarSaveName = FName("TaggedAssetBrowser.MaterialFactory");
+		
+	STaggedAssetBrowser::FArguments Result;
+	Result.AvailableClasses({ UMaterial::StaticClass() });
+	Result.DefaultDetailsTabConfiguration(DefaultDetailsTabConfiguration);
+	Result.InterfaceOverrideProfiles(OverrideProfiles);
+	// @TODO (ME): This is not ideal. Ideally the factory would have access to creation path and/or property handle (if created from property asset picker -> create menu)
+	// then we wouldn't need to use GetLastDirectory which is relatively unsafe
+	Result.AdditionalReferencingAssets({ FAssetData("TmpAsset", FName(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET)), "TmpAsset", UObject::StaticClass()->GetClassPathName())});
+
+	return Result;
+}
+
+UMaterialFactoryWithAssetWizard::UMaterialFactoryWithAssetWizard()
+{
+	SupportedClass = UMaterial::StaticClass();
+	bCreateNew = true;
+	bEditAfterNew = true;
+
+	WindowTitle = LOCTEXT("MaterialAssetBrowserWindowTitle", "Create Material - Select another material as a base");
+	EmptySelectionMessage = LOCTEXT("EmptyMaterialFactorySelectionMessage", "Select a material as a starting point for your new material.\n");
+}
+
+UObject* UMaterialFactoryWithAssetWizard::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	check(Class->IsChildOf(UMaterial::StaticClass()));
+
+	const UMaterialEditorSettings* Settings = GetDefault<UMaterialEditorSettings>();
+	check(Settings);
+
+	UMaterial* NewMaterial;
+
+	// Duplicate the selected material
+	if (BaseMaterial.IsValid())
+	{
+		NewMaterial = Cast<UMaterial>(StaticDuplicateObject(BaseMaterial.Get(), InParent, Name, Flags, Class));
+	}
+	// Or create an empty material as a fallback
+	else
+	{
+		NewMaterial = NewObject<UMaterial>(InParent, Class, Name, Flags | RF_Transactional);
+	}
+
+	return NewMaterial;
+}
+
+bool UMaterialFactoryWithAssetWizard::ShouldShowInNewMenu() const
+{
+	return UFactory::ShouldShowInNewMenu() && GetDefault<UMaterialEditorSettings>()->MaterialWizardConfiguration != nullptr;
+}
+
+UMaterialInstanceConstantFactoryWithAssetWizard::UMaterialInstanceConstantFactoryWithAssetWizard()
+{
+	SupportedClass = UMaterialInstanceConstant::StaticClass();
+	bCreateNew = true;
+	bEditAfterNew = true;
+
+	WindowTitle = LOCTEXT("MaterialInstanceAssetBrowserWindowTitle", "Create Material Instance - Select another Material as a base");
+	EmptySelectionMessage = LOCTEXT("EmptyMaterialInstanceFactorySelectionMessage", "Select a material as a starting point for your new material instance.\n");
+}
+
+UObject* UMaterialInstanceConstantFactoryWithAssetWizard::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags,	UObject* Context, FFeedbackContext* Warn)
+{
+	check(Class->IsChildOf(UMaterialInstanceConstant::StaticClass()));
+
+	UMaterialInstanceConstant* NewMaterialInstance = NewObject<UMaterialInstanceConstant>(InParent, Class, Name, Flags | RF_Transactional);
+	
+	if (BaseMaterial.IsValid())
+	{
+		UMaterialEditingLibrary::SetMaterialInstanceParent(NewMaterialInstance, BaseMaterial.Get());
+	}
+
+	return NewMaterialInstance;
+}
+
+bool UMaterialInstanceConstantFactoryWithAssetWizard::ShouldShowInNewMenu() const
+{
+	return UFactory::ShouldShowInNewMenu() && GetDefault<UMaterialEditorSettings>()->MaterialInstanceWizardConfiguration != nullptr;
+}
+
+#undef LOCTEXT_NAMESPACE
