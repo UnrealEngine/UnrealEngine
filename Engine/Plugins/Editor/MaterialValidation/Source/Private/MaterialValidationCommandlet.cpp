@@ -101,36 +101,36 @@ void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object,
 		return;
 	}
 
-	UE_LOG(LogMaterialValidation, Log, TEXT("Commandlet Begin '%s'"), *Group->GetName());
+	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet Begin '%s'"), *Group->GetName());
 
 	if (bAddMaterialsFromDirectories)
 	{
-		UE_LOG(LogMaterialValidation, Log, TEXT("Adding Materials."));
+		UE_LOG(LogMaterialValidation, Display, TEXT("Adding Materials."));
 
 		UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(Group);
 	}
 
 	if (bDumpNonApprovedMaterialInstances)
 	{
-		UE_LOG(LogMaterialValidation, Log, TEXT("Finding Non Approved Material Instances."));
+		UE_LOG(LogMaterialValidation, Display, TEXT("Finding Non Approved Material Instances."));
 
 		TArray<UMaterialInstance*> MaterialInstances;
 		UMaterialValidationLibrary::ValidateAllMaterialsInGroup(Group, MaterialInstances);
 
 		for (UMaterialInstance* MaterialInstance : MaterialInstances)
 		{
-			UE_LOG(LogMaterialValidation, Log, TEXT("Found new material instance '%s' in group '%s'"), *MaterialInstance->GetName(), *Group->GetName());
+			UE_LOG(LogMaterialValidation, Display, TEXT("Found new material instance '%s' in group '%s'"), *MaterialInstance->GetName(), *Group->GetName());
 		}
 	}
 
 	if (bUpdateApprovedMaterialsInstances)
 	{
-		UE_LOG(LogMaterialValidation, Log, TEXT("Updatting Approved Material Instances."));
+		UE_LOG(LogMaterialValidation, Display, TEXT("Updating Approved Material Instances."));
 
 		UMaterialValidationLibrary::UpdateAllMaterialsInGroup(Group);
 	}
 
 	bSavePackage = bSavePackage || bAddMaterialsFromDirectories || bUpdateApprovedMaterialsInstances;
 
-	UE_LOG(LogMaterialValidation, Log, TEXT("Commandlet End '%s'"), *Group->GetName());
+	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet End '%s'"), *Group->GetName());
 }
