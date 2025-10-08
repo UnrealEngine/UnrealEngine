@@ -50,7 +50,7 @@ static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedP
 //
 // There is an additional issue we've had to address, dealing with trashing packages and
 // then issuing sync-loads for them in the same transaction. The problem is:
-// 
+//
 // - `FindObject` returns `A`.
 // - We call `TrashPackage` on `A`.
 // - We do `LoadPackage` which does abort.
@@ -59,9 +59,9 @@ static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedP
 //   is already an object with the name.
 // - We retry.
 // - Repeat forever.
-// 
+//
 // What we actually need to happen is:
-// 
+//
 // - `FindObject` returns `A`.
 // - We call `TrashPackage` on `A`.
 // - We do `LoadPackage` which does abort.
@@ -164,7 +164,7 @@ public:
 					// we copy the required state into the open, and cache that so we can process it
 					// later when the transaction has completed, or if we call `FlushLoading`, during
 					// transaction retry.
-				
+
 					FPackagePath PackagePathClone = PackagePath;
 					FName CustomPackageNameClone = FName(CustomPackageName.ToString());
 					TOptional<FLinkerInstancingContext> LinkerInstancingContextClone;
@@ -211,9 +211,9 @@ public:
 					(void)AutoRTFM::Close([&]
 					{
 						ensure(MapPayload->IsStillValid());
-						
+
 						UPackage* const Package = MapPayload->GetPackage().Get();
-					
+
 						if (LIKELY(!CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
 						{
 							// Now that the package has come into actual use we rename it to the actual
@@ -269,7 +269,7 @@ public:
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 		return WrappedPackageLoader->ProcessLoading(bUseTimeLimit, bUseFullTimeLimit, TimeLimit);
 	}
-	
+
 	EAsyncPackageState::Type ProcessLoadingUntilComplete(TFunctionRef<bool()> CompletionPredicate, double TimeLimit) override
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
@@ -378,7 +378,7 @@ public:
 		{
 			AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 			UpdateMaxFlushedRequestId(RequestIds);
-			
+
 			if (INDEX_NONE != RequestIds.Find(PackageCacheMiss))
 			{
 				// If any request id was a package cache miss, it means we kicked
@@ -490,8 +490,8 @@ private:
 
 	static const char* const UnreachableMessage;
 	IAsyncPackageLoader* const WrappedPackageLoader;
-	
-	struct FTransactionallyDeferredLoadPackagePayload final 
+
+	struct FTransactionallyDeferredLoadPackagePayload final
 	{
 		FPackagePath PackagePath;
 		FName CustomPackageName;
@@ -579,7 +579,7 @@ private:
 
 		for (const int32 RequestId : RequestIds)
 		{
-			MaxFlushedRequestId = std::max(MaxFlushedRequestId, RequestId);
+			MaxFlushedRequestId = FMath::Max(MaxFlushedRequestId, RequestId);
 		}
 	}
 

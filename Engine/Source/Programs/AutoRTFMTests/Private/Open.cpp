@@ -91,7 +91,7 @@ TEST_CASE("Open.Large")
                 bRanOpen = true;
             });
         }));
-    
+
     REQUIRE(bRanOpen);
     REQUIRE(x == 5);
     REQUIRE(v.size() == 11);
@@ -172,9 +172,7 @@ TEST_CASE("Open.ReturnValue")
     static_assert(AutoRTFM::IsSafeToReturnFromOpen<float>);
     static_assert(AutoRTFM::IsSafeToReturnFromOpen<int*>);
     static_assert(AutoRTFM::IsSafeToReturnFromOpen<void>);
-    static_assert(AutoRTFM::IsSafeToReturnFromOpen<std::tuple<int, float>>);
     static_assert(!AutoRTFM::IsSafeToReturnFromOpen<std::string>);
-    static_assert(!AutoRTFM::IsSafeToReturnFromOpen<std::tuple<int, std::string>>);
 
     SECTION("int")
     {
@@ -204,27 +202,6 @@ TEST_CASE("Open.ReturnValue")
         REQUIRE("meow" == Value);
     }
 #endif //!UE_BUILD_DEBUG
-    
-    SECTION("tuple")
-    {
-        int Int = 0;
-        std::string String = "<unassigned>";
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-            {
-                auto [I, S] = AutoRTFM::Open([] 
-                    { 
-                        return std::make_tuple(42, "woof"); 
-                    });
-                AutoRTFM::Open([&]
-                    { 
-                        Int = I; 
-                        String = S; 
-                    });
-            });
-        REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-        REQUIRE(42 == Int);
-        REQUIRE("woof" == String);
-    }
 
     SECTION("Custom type")
     {
@@ -349,7 +326,7 @@ TEST_CASE("Open.Collision")
                         AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
                     });
                 });
-                
+
                 AutoRTFM::Open([&]
                 {
                     I = 42;
@@ -602,7 +579,7 @@ TEST_CASE("Open.Collision")
 
         REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
-    
+
     SECTION("Transact(Assign, Open(Assign, Close(OpenNoValidation())))")
     {
         AutoRTFM::Transact([&]

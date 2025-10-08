@@ -16,9 +16,8 @@
 #ifdef __cplusplus
 #include "AutoRTFMTask.h"
 
-#include <algorithm>
 #include <cstdarg>
-#include <tuple>
+#include <new>
 #include <type_traits>
 #include <utility>
 #endif // __cplusplus
@@ -789,28 +788,6 @@ template<typename T>
 struct TAssignFromOpenToClosed<T*, void>
 {
 	UE_AUTORTFM_FORCEINLINE static void Assign(T*& Closed, T* Open) { Closed = Open; }
-};
-
-// Specialization of TAssignFromOpenToClosed for std::tuple.
-template<typename ... TYPES>
-struct TAssignFromOpenToClosed<std::tuple<TYPES...>, std::enable_if_t<(HasAssignFromOpenToClosedTrait<TYPES> && ...)>>
-{
-	template<size_t I = 0, typename SRC = void>
-	UE_AUTORTFM_FORCEINLINE static void AssignElements(std::tuple<TYPES...>& Closed, SRC&& Open)
-	{
-		if constexpr(I < sizeof...(TYPES))
-		{
-			using E = std::tuple_element_t<I, std::tuple<TYPES...>>;
-			TAssignFromOpenToClosed<E>::Assign(std::get<I>(Closed), std::get<I>(std::forward<SRC>(Open)));
-			AssignElements<I+1>(Closed, std::forward<SRC>(Open));
-		}
-	}
-
-	template<typename SRC>
-	UE_AUTORTFM_FORCEINLINE static void Assign(std::tuple<TYPES...>& Closed, SRC&& Open)
-	{
-		AssignElements(Closed, std::forward<SRC>(Open));
-	}
 };
 
 // Specialization of TAssignFromOpenToClosed for types that have a static method

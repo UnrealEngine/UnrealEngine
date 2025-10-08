@@ -32,6 +32,7 @@
 #include "SkyAtmosphereRendering.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "VT/VirtualTextureFeedbackResource.h"
+#include <algorithm>
 
 int32 GLumenFastCameraMode = 0;
 FAutoConsoleVariableRef CVarLumenFastCameraMode(
@@ -85,7 +86,7 @@ int32 GLumenSceneSurfaceCacheReset = 0;
 FAutoConsoleVariableRef CVarLumenSceneSurfaceCacheReset(
 	TEXT("r.LumenScene.SurfaceCache.Reset"),
 	GLumenSceneSurfaceCacheReset,
-	TEXT("Reset all atlases and captured cards.\n"),	
+	TEXT("Reset all atlases and captured cards.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -473,7 +474,7 @@ public:
 				}
 
 				const float CardMaxDistanceSq = CullingInfo.bFarField ? FarFieldCardMaxDistanceSq : MaxDistanceFromCameraSq;
-				
+
 				if (CullingInfo.NumInstances > 0)
 				{
 					const bool bWasVisible = CullingInfo.bVisible;
@@ -636,7 +637,7 @@ public:
 
 			--NumCullingInfos;
 			++CullingInfoIndex;
-			
+
 			if (NumCullingInfos > 0 && CullingInfoIndex >= InstanceRanges[InstanceRangeIndex].Offset + InstanceRanges[InstanceRangeIndex].Num)
 			{
 				++InstanceRangeIndex;
@@ -1361,7 +1362,7 @@ void UpdateSurfaceCachePrimitives(
 
 		const int32 NumInstanceTasks = ParallelForImpl::GetNumberOfThreadTasks(NumInstances, GLumenScenePrimitivesPerTask, EParallelForFlags::None);
 		const int32 NumInstancesPerTask = FMath::DivideAndRoundUp(NumInstances, NumInstanceTasks);
-		
+
 		TArray<FLumenSurfaceCacheCullInstancesTask, SceneRenderingAllocator> InstanceTasks;
 		InstanceTasks.Reserve(NumInstanceTasks);
 
@@ -1802,7 +1803,7 @@ void ResampleLumenCards(
 		sizeof(FUintVector4), FMath::RoundUpToPowerOfTwo(NumRects),
 		CardCaptureRectArray);
 	OutCardCaptureRectBufferSRV = GraphBuilder.CreateSRV(CardCaptureRectBuffer, PF_R32G32B32A32_UINT);
-	
+
 	if (!bNeedsResample)
 	{
 		return;
@@ -2075,7 +2076,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		if (ReadbackBuffers.RemoveOps)
 		{
 			SceneRemoveOpsReadbackData = (const FLumenSceneReadback::FRemoveOp*)FrameTemporaries.SceneRemoveOpsReadbackBuffer->Lock(LumenSceneData.SceneReadback.GetRemoveOpsBufferSizeInBytes());
-		}			
+		}
 	}
 
 	FrameTemporaries.UpdateSceneTask = GraphBuilder.AddSetupTask([this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, SceneAddOpsReadbackData, SceneRemoveOpsReadbackData, bHasOrthographicView]
@@ -2181,7 +2182,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 				UE_LOG(LogRenderer, Log, TEXT("Surface Cache Updates: %d"), CardPagesToRender.Num());
 
 				if (GLumenSceneSurfaceCacheLogUpdates > 1)
-				{ 
+				{
 					for (const FCardPageRenderData& CardPageRenderData : CardPagesToRender)
 					{
 						const FLumenPrimitiveGroup& LumenPrimitiveGroup = LumenSceneData.PrimitiveGroups[CardPageRenderData.PrimitiveGroupIndex];
@@ -2266,7 +2267,7 @@ void UpdateLumenCardSceneUniformBuffer(
 		FRDGBufferSRVRef DefaultSRV = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
 
 		UniformParameters->CardData = DefaultSRV;
-		UniformParameters->MeshCardsData = DefaultSRV; 
+		UniformParameters->MeshCardsData = DefaultSRV;
 		UniformParameters->HeightfieldData = DefaultSRV;
 		UniformParameters->CardPageData = DefaultSRV;
 		UniformParameters->PrimitiveGroupData = DefaultSRV;
@@ -2385,7 +2386,7 @@ FIntPoint FLumenSceneData::GetCardCaptureAtlasSizeInPages() const
 	return CaptureAtlasSizeInPages;
 }
 
-FIntPoint FLumenSceneData::GetCardCaptureAtlasSize() const 
+FIntPoint FLumenSceneData::GetCardCaptureAtlasSize() const
 {
 	return GetCardCaptureAtlasSizeInPages() * Lumen::PhysicalPageSize;
 }
@@ -2518,7 +2519,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		bool bLumenActive =
 			(ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
 				// Don't update scene lighting for secondary views
-				&& !View.bIsPlanarReflection 
+				&& !View.bIsPlanarReflection
 				&& !View.bIsReflectionCapture
 				&& View.ViewState);
 
@@ -2612,11 +2613,11 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			if (Scene->GPUScene.IsEnabled())
 			{
 				InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(TEXT("LumenCardCapture"), Views[0].GetShaderPlatform(), nullptr, TArrayView<const int32>(&Views[0].SceneRendererPrimaryViewId, 1), nullptr);
-				
+
 				int32 MaxInstances = 0;
 				int32 VisibleMeshDrawCommandsNum = 0;
 				int32 NewPassVisibleMeshDrawCommandsNum = 0;
-				
+
 				InstanceCullingContext->SetupDrawCommands(LumenCardRenderer.MeshDrawCommands, false, Scene, MaxInstances, VisibleMeshDrawCommandsNum, NewPassVisibleMeshDrawCommandsNum);
 				// Not supposed to do any compaction here.
 				ensure(VisibleMeshDrawCommandsNum == LumenCardRenderer.MeshDrawCommands.Num());
@@ -2710,7 +2711,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 						SharedView->CachedViewUniformShaderParameters->DistantSkyLightLutBufferSRV = SkyInfo->GetDistantSkyLightLutBufferSRV();
 						SharedView->CachedViewUniformShaderParameters->MobileDistantSkyLightLutBufferSRV = SkyInfo->GetMobileDistantSkyLightLutBufferSRV();
 
-						// SkyViewLutTexture and CameraAerialPerspectiveVolume textures are not available at this stage. 
+						// SkyViewLutTexture and CameraAerialPerspectiveVolume textures are not available at this stage.
 						// Those are also view dependent so there is no reason to make them available for Lumen card.
 					}
 				}
@@ -2834,7 +2835,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 							{
 								FMeshDrawCommandSceneArgs SceneArgs;
 								SceneArgs.PrimitiveIdsBuffer = PrimitiveIdVertexBuffer;
-								
+
 								SubmitMeshDrawCommandsRange(
 									LumenCardRenderer.MeshDrawCommands,
 									GraphicsMinimalPipelineStateSet,
@@ -2946,7 +2947,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 							[CardPagesToCreatePackedView = MoveTemp(CardPagesToCreatePackedView), &CardPagesToRender, NumCardPagesToRender, DepthStencilAtlasSize] (Nanite::FPackedViewArray::ArrayType& OutViews)
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(CreateLumenPackedViews);
-		
+
 							for (const int32 CardPageToRenderIndex : CardPagesToCreatePackedView)
 							{
 								const FCardPageRenderData& CardPageRenderData = CardPagesToRender[CardPageToRenderIndex];
@@ -3040,7 +3041,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 	}
 
  	UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, *Scene->GetLumenSceneData(Views[0]), FrameTemporaries);
- 
+
  	// Reset arrays, but keep allocated memory for 1024 elements
 	int32 LumenSlack = bAnyLumenActive ? 1024 : 0;
 	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
