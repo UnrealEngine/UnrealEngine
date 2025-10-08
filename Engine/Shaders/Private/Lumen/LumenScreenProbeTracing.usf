@@ -664,7 +664,7 @@ void TraceMeshSDFs(
 				Lighting += GetSkylightLeaking(RayWorldDirection, OpaqueHitDistance);
 				Lighting *= View.PreExposure;
 
-				if (SampleHeightFogOnGI > 0)
+				if (SampleHeightFog > 0)
 				{
 					Lighting.rgb = GetFogOnLuminance(Lighting.rgb, SamplePosition, RayWorldDirection, OpaqueHitDistance);
 				}
@@ -830,10 +830,10 @@ void TraceVoxels(
 			{
 				float TransparencyBeforeRadianceCache = TraceResult.Transparency;
 				// Extra AO, Skylight Leaking and fogging need hit distances further than what screen probes trace
-				float RadianceCacheHitDistance;
+				float RadianceCacheHitDistance = TraceHitDistance;
 				SampleRadianceCacheAndApply(Coverage, WorldPosition, RayWorldDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, RadianceCacheHitDistance);
 
-				if (TransparencyBeforeRadianceCache > .5f)
+				if (TransparencyBeforeRadianceCache > 0.0f)
 				{
 					TraceHitDistance = TraceHitDistanceForSpatialFiltering = RadianceCacheHitDistance;
 				}
@@ -853,7 +853,7 @@ void TraceVoxels(
 
 			TraceResult.Lighting *= View.PreExposure;
 
-			if (SampleHeightFogOnGI > 0)
+			if (SampleHeightFog > 0)
 			{
 				TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayWorldDirection, TraceHitDistance);
 			}

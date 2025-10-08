@@ -26,13 +26,6 @@ static TAutoConsoleVariable<int32> CVarLumenSampleHeightFog(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenSampleHeightFogOnGI(
-	TEXT("r.Lumen.HeightFogOnGI"),
-	0,
-	TEXT("Whether to apply height fog to the lighting from Lumen's GI traces. This is usually less noticeable than fog on reflections."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 void GetLumenCardTracingParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View, 
@@ -57,7 +50,6 @@ void GetLumenCardTracingParameters(
 	TracingParameters.OneOverCachedLightingPreExposure = 1.0f / Lumen::GetCachedLightingPreExposure();
 
 	TracingParameters.SampleHeightFog = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 ? 1u : 0u;
-	TracingParameters.SampleHeightFogOnGI = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 && CVarLumenSampleHeightFogOnGI.GetValueOnRenderThread() > 0 ? 1u : 0u;
 	TracingParameters.FogUniformParameters = CreateFogUniformBuffer(GraphBuilder, View);
 
 	const FScene* Scene = ((const FScene*)View.Family->Scene);

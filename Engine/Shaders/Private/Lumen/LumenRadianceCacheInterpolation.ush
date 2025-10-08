@@ -437,7 +437,7 @@ FRadianceCacheSample SampleRadianceCacheInterpolated(FRadianceCacheCoverage Cove
 	return InterpolatedSample;
 }
 
-void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, float RandomScalarForStochasticInterpolation, inout float3 Lighting, inout float Transparency, out float TraceHitDistance)
+void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, float RandomScalarForStochasticInterpolation, inout float3 Lighting, inout float Transparency, inout float TraceHitDistance)
 {
 	if (Transparency > 0.0f)
 	{
@@ -455,7 +455,7 @@ void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSp
 
 void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, float RandomScalarForStochasticInterpolation, inout float3 Lighting, inout float Transparency)
 {
-	float UnusedTraceHitDistance;
+	float UnusedTraceHitDistance = 0;
 	SampleRadianceCacheAndApply(Coverage, WorldSpacePosition, WorldSpaceDirection, ConeHalfAngle, RandomScalarForStochasticInterpolation, Lighting, Transparency, UnusedTraceHitDistance);
 }
 
