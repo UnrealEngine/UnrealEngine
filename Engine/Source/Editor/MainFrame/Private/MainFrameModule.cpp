@@ -712,6 +712,7 @@ void FMainFrameModule::ShutdownModule( )
 	WebObject.Reset();
 	WebBrowserWindow.Reset();
 	WebBrowser.Reset();
+	HomeScreenTabManager.Reset();
 
 	// Unregister HomeScreen tab on shutdown
 	FGlobalTabmanager::Get()->UnregisterTabSpawner(TEXT("HomeScreen"));
