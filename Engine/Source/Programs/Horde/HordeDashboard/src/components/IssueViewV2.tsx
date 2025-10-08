@@ -2320,6 +2320,7 @@ const rcaCategoryOptions: IDropdownOption[] = [
    { key: 'rca_monitoring', text: 'Monitoring/No Code Change' },
    { key: 'rca_use', text: 'Unintended Side Effect' },
    { key: 'rca_buildagent', text: 'Build Agent' },
+   { key: 'rca_changebackout', text: 'Change Backout' },
    { key: 'rca_other', text: 'Other' },
    { key: 'rca_clear', text: 'Clear Selection' }
 ];

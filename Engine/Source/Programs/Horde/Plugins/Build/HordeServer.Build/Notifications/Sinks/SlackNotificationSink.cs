@@ -3521,6 +3521,7 @@ namespace HordeServer.Notifications.Sinks
 				   new SlackOption( "Monitoring/No Code Change", "Monitoring/No Code Change"),
 				   new SlackOption( "Unintended Side Effect", "Unintended Side Effect"),
 				   new SlackOption( "Build Agent", "Build Agent"),
+				   new SlackOption( "Change Backout", "Change Backout"),
 				   new SlackOption( "Other", "Other"),				   
 				};						
 
