@@ -91,6 +91,9 @@ namespace HordeServer.VersionControl.Perforce
 
 			/// <inheritdoc/>
 			public ILogger Logger => _inner.Perforce.Logger;
+			
+			/// <inheritdoc/>
+			public Tracer Tracer => _inner.Perforce.Tracer;
 
 			/// <inheritdoc/>
 			public IPerforceOutput Command(string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments, byte[]? inputData, string? promptResponse, bool interceptIo)

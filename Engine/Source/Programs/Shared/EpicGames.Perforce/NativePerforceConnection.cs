@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenTelemetry.Trace;
 
 namespace EpicGames.Perforce
 {
@@ -303,15 +304,19 @@ namespace EpicGames.Perforce
 		public IPerforceSettings Settings { get; }
 
 		/// <inheritdoc/>
-		public ILogger Logger { get; }
+		public ILogger Logger { get; set; }
+		
+		/// <inheritdoc/>
+		public Tracer Tracer { get; set; }
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="settings">Settings for the connection</param>
 		/// <param name="logger">Logger for messages</param>
-		public NativePerforceConnection(IPerforceSettings settings, ILogger logger)
-			: this(settings, 2, 128 * 1024, logger)
+		/// <param name="tracer">Tracer</param>
+		public NativePerforceConnection(IPerforceSettings settings, ILogger logger, Tracer? tracer = null)
+			: this(settings, 2, 128 * 1024, logger, tracer)
 		{
 		}
 
@@ -322,10 +327,12 @@ namespace EpicGames.Perforce
 		/// <param name="bufferCount">Number of buffers to create for streaming response data</param>
 		/// <param name="bufferSize">Size of each buffer</param>
 		/// <param name="logger">Logger for messages</param>
-		public NativePerforceConnection(IPerforceSettings settings, int bufferCount, int bufferSize, ILogger logger)
+		/// <param name="tracer">Tracer</param> 
+		public NativePerforceConnection(IPerforceSettings settings, int bufferCount, int bufferSize, ILogger logger, Tracer? tracer = null)
 		{
 			Settings = settings;
 			Logger = logger;
+			Tracer = tracer ?? PerforceConnection.DefaultTracer;
 
 			_uniqueId = Interlocked.Increment(ref s_nextUniqueId);
 
@@ -354,15 +361,12 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Create an instance of the native client
 		/// </summary>
-		/// <param name="settings"></param>
-		/// <param name="logger"></param>
-		/// <returns></returns>
-		public static async Task<NativePerforceConnection> CreateAsync(IPerforceSettings settings, ILogger logger)
+		public static async Task<NativePerforceConnection> CreateAsync(IPerforceSettings settings, ILogger logger, Tracer? tracer = null)
 		{
 			NativePerforceConnection? connection = null;
 			try
 			{
-				connection = new NativePerforceConnection(settings, logger);
+				connection = new NativePerforceConnection(settings, logger, tracer);
 				await connection.ConnectAsync();
 				return connection;
 			}

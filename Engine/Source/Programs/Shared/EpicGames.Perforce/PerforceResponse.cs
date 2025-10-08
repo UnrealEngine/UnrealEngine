@@ -38,7 +38,7 @@ namespace EpicGames.Perforce
 		public bool Failed => InternalData is PerforceError;
 
 		/// <summary>
-		/// Accessor for the succcessful response data. Throws an exception if the response is an error.
+		/// Accessor for the successful response data. Throws an exception if the response is an error.
 		/// </summary>
 		public object Data
 		{

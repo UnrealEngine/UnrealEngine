@@ -24,12 +24,18 @@ namespace HordeServer.Utilities
 		/// Name of MongoDB tracer (aka activity source)
 		/// </summary>
 		public const string MongoDbName = "MongoDB";
+		
+		/// <summary>
+		/// Name of Perforce client tracer (aka activity source)
+		/// By default, tracer is declared inside EpicGames.Perforce.
+		/// </summary>
+		public const string PerforceName = "Perforce";
 
 		/// <summary>
 		/// List of all source names configured in this class.
 		/// They are needed at startup when initializing OpenTelemetry
 		/// </summary>
-		public static string[] SourceNames => new[] { HordeName, MongoDbName };
+		public static string[] SourceNames => [HordeName, MongoDbName, PerforceName];
 
 		/// <summary>
 		/// Default tracer used in Horde
