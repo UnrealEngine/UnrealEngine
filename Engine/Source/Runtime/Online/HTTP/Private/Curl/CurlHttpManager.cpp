@@ -21,6 +21,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/IConsoleManager.h"
 #include "HttpModule.h"
+#include "ThirdParty/UECurl.h"
 
 #if WITH_SSL
 #include "Modules/ModuleManager.h"
@@ -147,6 +148,7 @@ void FCurlHttpManager::InitCurl()
 	// Do this before libcurl/libopenssl/libcrypto has been inited.
 	LibCryptoMemHooks::SetMemoryHooks();
 
+	InitializeUECurl();
 	CURLcode InitResult = curl_global_init_mem(CurlInitFlags, CurlMalloc, CurlFree, CurlRealloc, CurlStrdup, CurlCalloc);
 	if (InitResult == 0)
 	{

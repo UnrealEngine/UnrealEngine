@@ -22,6 +22,7 @@
 #if PLATFORM_MICROSOFT
 #	include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
+#include "ThirdParty/UECurl.h"
 
 #include "Logging/LogMacros.h"
 #include "Compression/CompressedBuffer.h"
@@ -60,11 +61,14 @@ namespace UE::Zen {
 #endif //PLATFORM_WINDOWS
 	};
 
+	static bool GbCurlInitialized = false;
+
 	FZenHttpRequest::FZenHttpRequest(const FZenServiceEndpoint& InEndpoint, bool bInLogErrors, uint32 ConnectTimeoutMS)
 		: bLogErrors(bInLogErrors)
 		, Domain(InEndpoint.GetURL())
 		, Endpoint(InEndpoint)
 	{
+		ConditionalInitializeCurl(GbCurlInitialized);
 		Curl = curl_easy_init();
 		Reset();
 		if (ConnectTimeoutMS != 0)

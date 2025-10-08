@@ -40,6 +40,7 @@
 #if PLATFORM_MICROSOFT
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
+#include "ThirdParty/UECurl.h"
 
 #include <atomic>
 
@@ -403,15 +404,19 @@ void FCurlHttpManager::SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers)
 	Headers.AddHeader("Expect:");
 }
 
+static bool GbCurlInitialized = false;
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCurlHttpConnectionPool::FCurlHttpConnectionPool(FCurlHttpManager& InManager, const FHttpConnectionPoolParams& Params)
 	: Manager(InManager)
-	, CurlShare(curl_share_init())
-	, CurlMulti(curl_multi_init())
+	, CurlShare()
+	, CurlMulti()
 	, bThreadStarting(false)
 	, bThreadStopping(!Params.bAllowAsync || !FPlatformProcess::SupportsMultithreading())
 {
+	ConditionalInitializeCurl(GbCurlInitialized);
+	CurlShare = curl_share_init();
+	CurlMulti = curl_multi_init();
 	curl_share_setopt(CurlShare, CURLSHOPT_USERDATA, this);
 	curl_share_setopt(CurlShare, CURLSHOPT_LOCKFUNC, CurlLock);
 	curl_share_setopt(CurlShare, CURLSHOPT_UNLOCKFUNC, CurlUnlock);
@@ -703,8 +708,9 @@ inline void FCurlHttpClient::CancelAsyncRequest(FCurlHttpResponse* Response)
 
 FCurlHttpRequest::FCurlHttpRequest(FCurlHttpClient& InClient)
 	: Client(InClient)
-	, Curl(curl_easy_init())
 {
+	ConditionalInitializeCurl(GbCurlInitialized);
+	Curl = curl_easy_init();
 	SetDefaultOptions();
 }
 

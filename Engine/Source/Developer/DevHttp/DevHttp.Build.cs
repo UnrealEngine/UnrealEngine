@@ -18,5 +18,7 @@ public class DevHttp : ModuleRules
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
 		}
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
+
+		PrivateDefinitions.Add("WITH_CURL=1");
 	}
 }

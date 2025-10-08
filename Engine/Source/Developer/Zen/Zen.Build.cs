@@ -21,5 +21,7 @@ public class Zen : ModuleRules
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
+		PrivateDefinitions.Add("WITH_CURL=1");
 	}
 }
