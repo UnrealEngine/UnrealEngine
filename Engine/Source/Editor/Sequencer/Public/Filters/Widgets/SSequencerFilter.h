@@ -7,7 +7,7 @@
 class SSequencerFilterCheckBox;
 
 /**
- * Generic Sequencer filter class used by Sequencer and Navigation Tool filter bars.
+ * Generic Sequencer filter class used by Sequencer and Sequence Navigator filter bars.
  */
 class SSequencerFilter : public SCompoundWidget
 {

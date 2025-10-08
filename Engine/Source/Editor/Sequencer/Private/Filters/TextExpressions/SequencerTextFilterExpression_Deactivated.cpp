@@ -17,7 +17,7 @@ FSequencerTextFilterExpression_Deactivated::FSequencerTextFilterExpression_Deact
 
 TSet<FName> FSequencerTextFilterExpression_Deactivated::GetKeys() const
 {
-	return { TEXT("Deactive"), TEXT("Deactived"), TEXT("Deactivate"), TEXT("Deactivated"), "Mute" };
+	return { TEXT("Deactive"), TEXT("Deactived"), TEXT("Deactivate"), TEXT("Deactivated") };
 }
 
 ESequencerTextFilterValueType FSequencerTextFilterExpression_Deactivated::GetValueType() const

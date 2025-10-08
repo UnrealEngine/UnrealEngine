@@ -69,8 +69,6 @@ FSequencerTrackFilter_Text::FSequencerTrackFilter_Text(ISequencerTrackFilters& I
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_CustomBinding>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_EmptyBinding>(InFilterInterface));
 
-	TSet<FName> SeenKeys;
-
 	// Add global user-defined text expressions
 	for (TObjectIterator<USequencerTrackFilterTextExpressionExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
 	{
@@ -82,20 +80,11 @@ FSequencerTrackFilter_Text::FSequencerTrackFilter_Text(ISequencerTrackFilters& I
 			TArray<TSharedRef<FSequencerTextFilterExpressionContext>> ExtendedTextExpressions;
 			PotentialExtension->AddTrackFilterTextExpressionExtensions(static_cast<ISequencerTrackFilters&>(FilterInterface), ExtendedTextExpressions);
 
-			for (const TSharedRef<FSequencerTextFilterExpressionContext>& TextExpression : ExtendedTextExpressions)
-			{
-				TextFilterExpressionContexts.Add(TextExpression);
-
-				// Make sure there are no duplicate keys
-				const TSet<FName> TextExpressionKeys = TextExpression->GetKeys();
-				for (const FName Key : TextExpressionKeys)
-				{
-					ensureMsgf(!SeenKeys.Contains(Key), TEXT("Sequencer text expression filter key already exists: %s"), *Key.ToString());
-				}
-				SeenKeys.Append(TextExpressionKeys);
-			}
+			TextFilterExpressionContexts.Append(ExtendedTextExpressions);
 		}
 	}
+
+	VerifyNoDuplicateKeys();
 }
 
 FText FSequencerTrackFilter_Text::GetDisplayName() const
@@ -252,6 +241,22 @@ bool FSequencerTrackFilter_Text::IsTokenValueValid(const FExpressionToken& InTok
 	// @TODO: better value checking?
 
 	return true;
+}
+
+void FSequencerTrackFilter_Text::VerifyNoDuplicateKeys() const
+{
+	TSet<FName> SeenKeys;
+
+	for (const TSharedRef<FSequencerTextFilterExpressionContext>& TextExpression : TextFilterExpressionContexts)
+	{
+		const TSet<FName> TextExpressionKeys = TextExpression->GetKeys();
+		for (const FName Key : TextExpressionKeys)
+		{
+			ensureMsgf(!SeenKeys.Contains(Key), TEXT("Sequencer text expression filter key already exists: %s"), *Key.ToString());
+		}
+
+		SeenKeys.Append(TextExpressionKeys);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
