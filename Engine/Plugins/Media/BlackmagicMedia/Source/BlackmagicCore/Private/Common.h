@@ -13,6 +13,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <chrono>
 
 #if PLATFORM_WINDOWS
 
