@@ -184,14 +184,39 @@ namespace HordeServer.Jobs
 		public string?[] SuccessfulLabels { get; init; }
 
 		/// <summary>
+		/// Array representing all labels that were warnings in the job.
+		/// </summary>
+		public string?[] WarningLabels { get; init; }
+
+		/// <summary>
 		/// Array representing all labels that were failures in the job.
 		/// </summary>
 		public string?[] FailedLabels { get; init; }
 
 		/// <summary>
+		/// Array representing all categories that were successful in the job.
+		/// </summary>
+		public string?[] SuccessfulCategories { get; init; }
+
+		/// <summary>
+		/// Array representing all categories that were warnings in the job.
+		/// </summary>
+		public string?[] WarningCategories { get; init; }
+
+		/// <summary>
+		/// Array representing all categories that were failures in the job.
+		/// </summary>
+		public string?[] FailedCategories { get; init; }
+
+		/// <summary>
 		/// Default event name for the JobLabelSummaryTelemetry.
 		/// </summary>
 		public const string DefaultEventName = "State.JobLabelSummary";
+
+		/// <summary>
+		/// Current schema version.
+		/// </summary>
+		public static readonly int CurrentSchemaVersion = 1;
 
 		/// <summary>
 		/// Constructor.
@@ -202,6 +227,7 @@ namespace HordeServer.Jobs
 		{
 			EventName = DefaultEventName;
 			SuccessfulLabels = [];
+			WarningLabels = [];
 			FailedLabels = [];
 			EventName = DefaultEventName;
 			JobId = job.Id;
@@ -213,8 +239,66 @@ namespace HordeServer.Jobs
 			List<GetLabelStateResponse> responses = [];
 			job.GetLabelStateResponses(graph, responses);
 
-			SuccessfulLabels = responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Success).Select(r => r.DashboardName).ToArray();
-			FailedLabels = responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Failure).Select(r => r.DashboardName).ToArray();
+			SuccessfulLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Success && r.DashboardName != null).Select(r => CreateFullyQualifiedLabel(r))];
+			WarningLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Warnings && r.DashboardName != null).Select(r => CreateFullyQualifiedLabel(r))];
+			FailedLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Failure && r.DashboardName != null).Select(r => CreateFullyQualifiedLabel(r))];
+
+			Dictionary<string, LabelOutcome> categoryToOutcome = [];
+
+			for (int i = 0; i < responses.Count; ++i)
+			{
+				GetLabelStateResponse response = responses[i];
+				if (response.DashboardCategory == null || response.Outcome == null || response.State != LabelState.Complete)
+				{
+					continue;
+				}
+
+				if (!categoryToOutcome.ContainsKey(response.DashboardCategory))
+				{
+					categoryToOutcome.Add(response.DashboardCategory, response.Outcome.Value);
+				}
+				else
+				{
+					if (categoryToOutcome[response.DashboardCategory] > response.Outcome.Value)
+					{
+						categoryToOutcome[response.DashboardCategory] = response.Outcome.Value;
+					}
+				}
+			}
+
+			List<KeyValuePair<string, LabelOutcome>> flattenedCategoryList = categoryToOutcome.ToList();
+
+			SuccessfulCategories = [.. flattenedCategoryList.Where(r => r.Value == LabelOutcome.Success).Select(r => r.Key)];
+			WarningCategories = [.. flattenedCategoryList.Where(r => r.Value == LabelOutcome.Warnings).Select(r => r.Key)];
+			FailedCategories = [.. flattenedCategoryList.Where(r => r.Value == LabelOutcome.Failure).Select(r => r.Key)];
+		}
+
+		/// <summary>
+		/// Delimiter used in separating the Label Category and the Label Name.
+		/// </summary>
+		public const string FullyQualifiedLabelDelimiter = "-";
+
+		/// <summary>
+		/// Creates a fully qualified label name.
+		/// </summary>
+		/// <param name="response">The label response to convert to a fully qualified label name.</param>
+		/// <returns>The fully qualified label name.</returns>
+		/// <remarks>If there is no valid category, the label name will simply be the <see cref="GetLabelStateResponse.DashboardName"/>. If no valid dashboard name, the function will return <see cref="String.Empty"/>.</remarks>
+		public static string CreateFullyQualifiedLabel(GetLabelStateResponse response)
+		{
+			return CreateFullyQualifiedLabel(response.DashboardCategory, response.DashboardName);
+		}
+
+		/// <summary>
+		/// Creates a fully qualified label name.
+		/// </summary>
+		/// <param name="dashboardCategory">The category of the label.</param>
+		/// <param name="dashboardName">The name of the label.</param>
+		/// <returns>The fully qualified label name.</returns>
+		/// <remarks>If there is no valid category, the label name will simply be the <see cref="GetLabelStateResponse.DashboardName"/>. If no valid dashboard name, the function will return <see cref="String.Empty"/>.</remarks>
+		public static string CreateFullyQualifiedLabel(string? dashboardCategory, string? dashboardName)
+		{
+			return (dashboardCategory != null && dashboardName != null) ? $"{dashboardCategory}{FullyQualifiedLabelDelimiter}{dashboardName}" : (dashboardName != null ? dashboardName : String.Empty);
 		}
 	}
 }
