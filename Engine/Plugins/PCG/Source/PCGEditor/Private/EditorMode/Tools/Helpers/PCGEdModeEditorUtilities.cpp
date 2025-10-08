@@ -1,9 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"
 
 #include "PCGGraph.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "GameFramework/Actor.h"
 #include "Misc/OutputDeviceNull.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Commands/InputBindingManager.h"
@@ -69,6 +70,28 @@ bool UE::PCG::EditorMode::Utility::DoesPCGGraphHaveToolTag(FName ToolTag, const 
 		{
 			return true;
 		}
+	}
+
+	return false;
+}
+
+bool UE::PCG::EditorMode::Utility::IsPCGGraphCompatibleWithActor(AActor* Actor, const FAssetData& AssetData)
+{
+	if (!ensure(Actor))
+	{
+		return false;
+	}
+
+	FPCGGraphToolData ToolData;
+
+	FString ToolDataText;
+	if (AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, ToolData), ToolDataText))
+	{
+		FOutputDeviceNull NullOut;
+		StaticStruct<FPCGGraphToolData>()->ImportText(*ToolDataText, &ToolData, nullptr, PPF_None, &NullOut,
+			FPCGGraphToolData::StaticStruct()->GetName(), true);
+
+		return Actor->IsA(ToolData.InitialActorClassToSpawn);
 	}
 
 	return false;
