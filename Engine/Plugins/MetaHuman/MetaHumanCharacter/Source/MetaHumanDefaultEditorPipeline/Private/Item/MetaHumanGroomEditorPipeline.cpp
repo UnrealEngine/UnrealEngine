@@ -304,7 +304,7 @@ static void ProcessSkeletalMeshes(
 
 					// Bake the RBF transformation within the groom asset
 					FGroomRBFDeformer().GetRBFDeformedGroomAsset(
-						GroomBinding->GetGroom(),
+						CharacterBinding->GetGroom(),
 						CharacterBinding,
 						MaskSource,
 						MaskScale,
