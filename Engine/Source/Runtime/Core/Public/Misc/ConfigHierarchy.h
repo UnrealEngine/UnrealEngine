@@ -54,10 +54,14 @@ inline FConfigLayer GPluginLayers[] =
 	// Engine/Base.ini
 	{ TEXT("AbsoluteBase"),				TEXT("{ENGINE}/Config/PluginBase.ini"), EConfigLayerFlags::NoExpand},
 
-	// Plugin/Base*.ini
-	{ TEXT("PluginBase"),				TEXT("{PLUGIN}/Config/Base{TYPE}.ini"), EConfigLayerFlags::UsePluginConfigCache },
-	// Plugin/Default*.ini (we use Base and Default as we can have both depending on Engine or Project plugin, but going forward we should stick with Default)
+	// Plugin/Base*.ini (DEPRECATED - Use DefaultPluginName.ini instead!)
+	// UE_DEPRECATED(5.8, "Use DefaultPluginName instead")
+	{ TEXT("PluginBase"),				TEXT("{PLUGIN}/Config/Base{TYPE}.ini"), EConfigLayerFlags::UsePluginConfigCache | EConfigLayerFlags::Deprecated},
+	// Plugin/Default*.ini
 	{ TEXT("PluginDefault"),			TEXT("{PLUGIN}/Config/Default{TYPE}.ini"), EConfigLayerFlags::UsePluginConfigCache },
+	// Plugin/*.ini (DEPRECATED - Use DefaultPluginName.ini instead!)
+	// UE_DEPRECATED(5.8, "Use DefaultPluginName instead")
+	{ TEXT("Plugin"),					TEXT("{PLUGIN}/Config/{TYPE}.ini"), EConfigLayerFlags::UsePluginConfigCache | EConfigLayerFlags::Deprecated },
 	// Plugin/Platform/Platform*.ini
 	{ TEXT("PluginPlatform"),			TEXT("{PLUGIN}/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini"), EConfigLayerFlags::UsePluginConfigCache },
 	// Project/Default.ini
