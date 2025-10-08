@@ -330,9 +330,12 @@ public:
 			bCanSetRange = TryModify();
 		}
 
-		if (bCanSetRange)
+		const bool bInvariants = ensure(
+			NewRange.GetLowerBound().IsOpen() || NewRange.GetUpperBound().IsOpen()
+			|| NewRange.GetLowerBoundValue() <= NewRange.GetUpperBoundValue()
+			);
+		if (bCanSetRange && bInvariants)
 		{
-			check(NewRange.GetLowerBound().IsOpen() || NewRange.GetUpperBound().IsOpen() || NewRange.GetLowerBoundValue() <= NewRange.GetUpperBoundValue());
 			SectionRange.Value = NewRange;
 		}
 	}
