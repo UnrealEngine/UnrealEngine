@@ -51,6 +51,7 @@ enum class EConfigLayerFlags : int32
 	RequiresCustomConfig = (1 << 5), // disabled if no custom config specified
 	UseGlobalConfigCache = (1 << 6),
 	UsePluginConfigCache = (1 << 7),
+	Deprecated = (1 << 8), // allowed but will ensure or show some other deprecated message
 };
 ENUM_CLASS_FLAGS(EConfigLayerFlags);
 
@@ -65,6 +66,8 @@ struct FConfigLayer
 	const TCHAR* Path;
 	// Special flag
 	EConfigLayerFlags Flag;
+	// Message to display if a deprecated file is found
+	const FString DeprecatedMessage;
 
 	// Will be cached early on to avoid threading issues
 	uint8 bHasCheckedExist = false;
