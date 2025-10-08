@@ -418,6 +418,9 @@ public:
 	/** LOD render data from the static mesh. */
 	FStaticMeshLODResourcesArray& LODModels;
 
+	TIndirectArray<FInstancedStaticMeshVertexFactory> RayTracingProxyVertexFactories;
+	const FStaticMeshRayTracingProxyLODArray* RayTracingProxyLODs = nullptr;
+
 	/** Feature level used when creating instance data */
 	ERHIFeatureLevel::Type FeatureLevel;
 
@@ -499,6 +502,9 @@ public:
 	/** Sets up a wireframe FMeshBatch for a specific LOD. */
 	ENGINE_API virtual bool GetWireframeMeshElement(int32 LODIndex, int32 BatchIndex, const FMaterialRenderProxy* WireframeRenderProxy, uint8 InDepthPriorityGroup, bool bAllowPreCulledIndices, FMeshBatch& OutMeshBatch) const override;
 
+	/** Sets up a ray tracing FMeshBatch for a specific LOD. */
+	ENGINE_API virtual bool GetRayTracingMeshElement(int32 LODIndex, int32 BatchIndex, int32 SectionIndex, uint8 InDepthPriorityGroup, FMeshBatch& OutMeshBatch) const;
+
 	ENGINE_API virtual void GetDistanceFieldAtlasData(const FDistanceFieldVolumeData*& OutDistanceFieldData, float& SelfShadowBias) const override;
 
 	/**
@@ -565,6 +571,7 @@ protected:
 
 	/** Common path for the Get*MeshElement functions */
 	ENGINE_API void SetupInstancedMeshBatch(int32 LODIndex, int32 BatchIndex, FMeshBatch& OutMeshBatch) const;
+	ENGINE_API void SetupRayTracingInstancedMeshBatch(int32 LODIndex, int32 BatchIndex, FMeshBatch& OutMeshBatch) const;
 
 	/** Untransformed bounds of the static mesh */
 	FBoxSphereBounds StaticMeshBounds;
@@ -572,9 +579,13 @@ private:
 
 	void SetupProxy(const FInstancedStaticMeshSceneProxyDesc& InProxyDesc);
 	bool CanSetupInstancedMeshBatch(int32 LODIndex) const;
+	bool CanSetupRayTracingInstancedMeshBatch(int32 LODIndex) const;
 
 	/** Stores a loose uniform buffer per LOD, used for static view relevance. */
 	TMap<uint32, FInstancedStaticMeshVFLooseUniformShaderParametersRef> LODLooseUniformBuffers;
+
+	/** Stores a loose uniform buffer used for ray tracing. */
+	FInstancedStaticMeshVFLooseUniformShaderParametersRef RayTracingLooseUniformBuffer;
 
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 
 };
