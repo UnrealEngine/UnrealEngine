@@ -104,6 +104,9 @@ struct FStructVariableDescription
 
 	UNREALED_API FEdGraphPinType ToPinType() const;
 
+	/** Return true if it generates the same property. */
+	UNREALED_API bool HasSameType(const FStructVariableDescription& Other) const;
+
 	// UE_DEPRECATED(4.17)
 	void PostSerialize(const FArchive& Ar);
 

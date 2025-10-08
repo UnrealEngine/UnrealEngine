@@ -8,7 +8,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
-#include "StructUtilsEditorUtils.h"
+#include "StructUtilsEditorUtilsPrivate.h"
 #include "StructUtilsMetadata.h"
 #include "Modules/ModuleManager.h"
 #include "StructUtils/InstancedStruct.h"

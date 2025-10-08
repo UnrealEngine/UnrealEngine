@@ -8,9 +8,7 @@
 class UFunction;
 class UObject;
 
-namespace UE::StructUtils
-{
-namespace Private
+namespace UE::StructUtils::Private
 {
 	
 struct FFindUserFunctionResult
@@ -18,7 +16,8 @@ struct FFindUserFunctionResult
 	UFunction* Function = nullptr;
 	UObject* Target = nullptr;
 };
-	
+
+/** @return the member and the member function that exist on the property handle object. */
 TOptional<FFindUserFunctionResult> FindUserFunction(const TSharedPtr<IPropertyHandle>& InStructProperty, FName InFuncMetadataName);
 
 /** @return true property handle holds struct property of type T.  */
@@ -30,9 +29,9 @@ bool IsScriptStruct(const TSharedPtr<IPropertyHandle>& PropertyHandle)
 		return false;
 	}
 
+	//@TODO we want IsChild and not IsA
 	const FStructProperty* StructProperty = CastField<const FStructProperty>(PropertyHandle->GetProperty());
 	return StructProperty && StructProperty->Struct->IsA(TBaseStructure<T>::Get()->GetClass());
 }
-	
+
 } // UE::StructUtils::Private
-} // UE::StructUtils

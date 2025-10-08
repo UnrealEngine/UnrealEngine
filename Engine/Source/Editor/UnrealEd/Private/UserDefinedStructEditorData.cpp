@@ -78,6 +78,15 @@ FEdGraphPinType FStructVariableDescription::ToPinType() const
 	return FEdGraphPinType(Category, SubCategory, SubCategoryObject.LoadSynchronous(), ContainerType, false, PinValueType);
 }
 
+bool FStructVariableDescription::HasSameType(const FStructVariableDescription& Other) const
+{
+	return Category == Other.Category
+		&& SubCategory == Other.SubCategory
+		&& SubCategoryObject == Other.SubCategoryObject
+		&& PinValueType == Other.PinValueType
+		&& ContainerType == Other.ContainerType;
+}
+
 UUserDefinedStructEditorData::UUserDefinedStructEditorData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer), UniqueNameId(0), CachedStructureChange()
 {

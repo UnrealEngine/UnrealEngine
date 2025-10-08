@@ -2,7 +2,7 @@
 
 #include "PropertyBagDetails.h"
 
-#include "StructUtilsEditorUtils.h"
+#include "StructUtilsEditorUtilsPrivate.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -1086,7 +1086,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 			}
 		});
 
-		ChildRow.EditCondition(std::move(EditConditionValue), std::move(OnEditConditionChanged));
+		ChildRow.EditCondition(MoveTemp(EditConditionValue), MoveTemp(OnEditConditionChanged));
 
 		FIsResetToDefaultVisible IsResetVisible = FIsResetToDefaultVisible::CreateLambda([WeakSelf](TSharedPtr<IPropertyHandle> PropertyHandle)
 		{

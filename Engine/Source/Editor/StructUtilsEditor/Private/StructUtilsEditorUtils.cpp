@@ -2,61 +2,197 @@
 
 #include "StructUtilsEditorUtils.h"
 
+#include "StructUtilsEditorUtilsPrivate.h"
+#include "StructUtils/PropertyBag.h"
+#include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "PropertyBagDetails.h"
+
+namespace UE::StructUtils::Private
+{
+	TNotNull<UUserDefinedStruct*> CreateUserDefinedStruct(TNotNull<UObject*> InOuter, FName Name)
+	{
+		UUserDefinedStruct* Struct = NewObject<UUserDefinedStruct>(InOuter, Name, RF_Transactional | RF_Public);
+		check(Struct);
+
+		Struct->EditorData = NewObject<UUserDefinedStructEditorData>(Struct, FName(), RF_Transactional);
+		check(Struct->EditorData);
+
+		Struct->Guid = FGuid::NewGuid();
+		Struct->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
+		Struct->Bind();
+		constexpr bool bRelinkExistingProperties = true;
+		Struct->StaticLink(bRelinkExistingProperties);
+
+		Struct->Status = UDSS_Error;
+		return Struct;
+	}
+
+	UUserDefinedStruct* FindUserDefinedStruct(TNotNull<UObject*> InOuter, FName Name)
+	{
+		return Cast<UUserDefinedStruct>(StaticFindObject(UUserDefinedStruct::StaticClass(), InOuter, Name.ToString()));
+	}
+
+	bool Equal(const FStructVariableDescription& A, const FStructVariableDescription& B)
+	{
+		return A.HasSameType(B)
+			&& A.VarName == B.VarName
+			&& A.VarGuid == B.VarGuid
+			&& A.DefaultValue == B.DefaultValue;
+	}
+
+	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FPropertyBagPropertyDesc& PropertyDesc)
+	{
+		const FEdGraphPinType GraphPin = UE::StructUtils::GetPropertyDescAsPin(PropertyDesc);
+
+		FStructVariableDescription Result;
+		Result.SetPinType(GraphPin);
+		Result.FriendlyName = PropertyDesc.Name.ToString();
+		// FMemberVariableNameHelper adds the ID to the name.
+		Result.VarName = *FString::Printf(TEXT("%s_%s"), *Result.FriendlyName, *PropertyDesc.ID.ToString(EGuidFormats::Digits));
+		Result.VarGuid = PropertyDesc.ID;
+
+		return Result;
+	}
+
+	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FInstancedPropertyBag& PropertyBag, const FPropertyBagPropertyDesc& PropertyDesc)
+	{
+		FStructVariableDescription Result = CreateUserDefinedVariableFromDesc(PropertyDesc);
+		if (const FProperty* Property = PropertyBag.GetValue().GetScriptStruct()->FindPropertyByName(PropertyDesc.Name))
+		{
+			UObject* OwningObject = const_cast<UScriptStruct*>(PropertyBag.GetValue().GetScriptStruct());
+			const bool bValueAsString = FBlueprintEditorUtils::PropertyValueToString(Property, PropertyBag.GetValue().GetMemory(), Result.DefaultValue, OwningObject, PPF_DuplicateVerbatim);
+			ensure(bValueAsString);
+		}
+		return Result;
+	}
+
+	TArray<FStructVariableDescription> GetPropertyDescs(const FInstancedPropertyBag& PropertyBag, const TArrayView<const FPropertyBagPropertyDesc>  PropertyDescs)
+	{
+		TArray<FStructVariableDescription> VariablesDescriptions;
+		VariablesDescriptions.Reserve(PropertyDescs.Num());
+		TArray<FPropertyBagPropertyDesc> SanitizedPropertyDescs = UPropertyBag::SanitizePropertyDescs(PropertyDescs);
+		for (const FPropertyBagPropertyDesc& Desc : SanitizedPropertyDescs)
+		{
+			VariablesDescriptions.Add(CreateUserDefinedVariableFromDesc(PropertyBag, Desc));
+		}
+		return VariablesDescriptions;
+	}
+}
+
 namespace UE::StructUtils
 {
-
-namespace Private
-{
-
-TOptional<FFindUserFunctionResult> FindUserFunction(const TSharedPtr<IPropertyHandle>& InStructProperty, FName InFuncMetadataName)
-{
-	FProperty* MetadataProperty = InStructProperty->GetMetaDataProperty();
-
-	FFindUserFunctionResult Result{};
-
-	if (!MetadataProperty || !MetadataProperty->HasMetaData(InFuncMetadataName))
+	TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> PropertyBagPackage, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName)
 	{
-		return {};
-	}
-
-	FString FunctionName = MetadataProperty->GetMetaData(InFuncMetadataName);
-	if (FunctionName.IsEmpty())
-	{
-		return {};
-	}
-
-	TArray<UObject*> OutObjects;
-	InStructProperty->GetOuterObjects(OutObjects);
-
-	// Check for external function references, taken from GetOptions
-	if (FunctionName.Contains(TEXT(".")))
-	{
-		Result.Function = FindObject<UFunction>(nullptr, *FunctionName, EFindObjectFlags::ExactClass);
-
-		if (ensureMsgf(Result.Function && Result.Function->HasAnyFunctionFlags(EFunctionFlags::FUNC_Static), TEXT("[%s] Didn't find function %s or expected it to be static"), *InFuncMetadataName.ToString(), *FunctionName))
+		if (!PropertyBag.IsValid())
 		{
-			UObject* GetOptionsCDO = Result.Function->GetOuterUClass()->GetDefaultObject();
-			Result.Target = GetOptionsCDO;
+			return MakeValue(nullptr);
 		}
-		else
+
+		if (Private::FindUserDefinedStruct(PropertyBagPackage, UserDefinedStructName))
+		{
+			return MakeError();
+		}
+
+		TArrayView<const FPropertyBagPropertyDesc> PropertyDescs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
+		if (PropertyDescs.IsEmpty())
+		{
+			return MakeValue(nullptr);
+		}
+
+		TNotNull<UUserDefinedStruct*> UserDefinedStruct = Private::CreateUserDefinedStruct(PropertyBagPackage, UserDefinedStructName);
+		TNotNull<UUserDefinedStructEditorData*> EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
+		EditorData->VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
+		FStructureEditorUtils::CompileStructure(UserDefinedStruct);
+
+		return MakeValue(UserDefinedStruct);
+	}
+
+	bool UpdateUserDefinedStructFromDescs(TNotNull<UUserDefinedStruct*> UserDefinedStruct, const FInstancedPropertyBag& PropertyBag)
+	{
+		const UUserDefinedStructEditorData* EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
+
+		TArrayView<const FPropertyBagPropertyDesc> PropertyDescs;
+		if (PropertyBag.IsValid())
+		{
+			PropertyDescs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
+		}
+
+		TArray<FStructVariableDescription> VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
+		bool bEqual = EditorData->VariablesDescriptions.Num() == VariablesDescriptions.Num();
+		if (bEqual)
+		{
+			for (int32 Index = 0; Index < VariablesDescriptions.Num(); ++Index)
+			{
+				if (!Private::Equal(VariablesDescriptions[Index], EditorData->VariablesDescriptions[Index]))
+				{
+					bEqual = false;
+					break;
+				}
+			}
+		}
+
+		if (!bEqual)
+		{
+			CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData)->VariablesDescriptions = MoveTemp(VariablesDescriptions);
+			FStructureEditorUtils::CompileStructure(UserDefinedStruct);
+		}
+
+		return !bEqual;
+	}
+}
+
+namespace UE::StructUtils::Private
+{
+	TOptional<FFindUserFunctionResult> FindUserFunction(const TSharedPtr<IPropertyHandle>& InStructProperty, FName InFuncMetadataName)
+	{
+		FProperty* MetadataProperty = InStructProperty->GetMetaDataProperty();
+
+		FFindUserFunctionResult Result{};
+
+		if (!MetadataProperty || !MetadataProperty->HasMetaData(InFuncMetadataName))
 		{
 			return {};
 		}
-	}
-	else if (OutObjects.Num() > 0)
-	{
-		Result.Target = OutObjects[0];
-		Result.Function = Result.Target->GetClass() ? Result.Target->GetClass()->FindFunctionByName(*FunctionName) : nullptr;
-	}
 
-	// Only support native functions
-	if (!ensureMsgf(Result.Function && Result.Function->IsNative(), TEXT("[%s] Didn't find function %s or expected it to be native"), *InFuncMetadataName.ToString(), *FunctionName))
-	{
-		return {};
-	}
+		FString FunctionName = MetadataProperty->GetMetaData(InFuncMetadataName);
+		if (FunctionName.IsEmpty())
+		{
+			return {};
+		}
 
-	return (Result.Target != nullptr && Result.Function != nullptr) ? Result : TOptional<FFindUserFunctionResult>{};
-}
+		TArray<UObject*> OutObjects;
+		InStructProperty->GetOuterObjects(OutObjects);
+
+		// Check for external function references, taken from GetOptions
+		if (FunctionName.Contains(TEXT(".")))
+		{
+			Result.Function = FindObject<UFunction>(nullptr, *FunctionName, EFindObjectFlags::ExactClass);
+
+			if (ensureMsgf(Result.Function && Result.Function->HasAnyFunctionFlags(EFunctionFlags::FUNC_Static), TEXT("[%s] Didn't find function %s or expected it to be static"), *InFuncMetadataName.ToString(), *FunctionName))
+			{
+				UObject* FunctionCDO = Result.Function->GetOuterUClass()->GetDefaultObject();
+				Result.Target = FunctionCDO;
+			}
+			else
+			{
+				return {};
+			}
+		}
+		else if (OutObjects.Num() > 0)
+		{
+			Result.Target = OutObjects[0];
+			Result.Function = Result.Target->GetClass() ? Result.Target->GetClass()->FindFunctionByName(*FunctionName) : nullptr;
+		}
+
+		// Only support native functions
+		if (!ensureMsgf(Result.Function && Result.Function->IsNative(), TEXT("[%s] Didn't find function %s or expected it to be native"), *InFuncMetadataName.ToString(), *FunctionName))
+		{
+			return {};
+		}
+
+		return (Result.Target != nullptr && Result.Function != nullptr) ? Result : TOptional<FFindUserFunctionResult>{};
+	}
 } // UE::StructUtils::Private
-
-} // UE::StructUtils

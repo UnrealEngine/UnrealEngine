@@ -3956,35 +3956,13 @@ namespace UE::StructUtils::Private
 	static FTransactionallySafeCriticalSection GPropertyBagLock;
 }
 
-const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs, const TCHAR* PrefixName)
+TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArrayView<const FPropertyBagPropertyDesc> PropertyDescs)
 {
-	const uint64 BagHash = UE::StructUtils::Private::CalcPropertyDescArrayHash(PropertyDescs);
-	const FString ScriptStructName = PrefixName == nullptr
-		? FString::Printf(TEXT("PropertyBag_%llx"), BagHash)
-		: FString::Printf(TEXT("%s_%llx"), PrefixName, BagHash);
+	TArray<FPropertyBagPropertyDesc> Result = TArray<FPropertyBagPropertyDesc>(PropertyDescs.GetData(), PropertyDescs.Num());
 
-	// We need to linearize this entire function otherwise threads that create bags of identical layouts can view
-	// partially-constructed objects 
-	UE::TScopeLock ScopeLock(UE::StructUtils::Private::GPropertyBagLock);
-
-	// we need to use StaticFindObjectFastInternal with ExclusiveInternalFlags = EInternalObjectFlags::None
-	// here because objects with RF_NeedPostLoad cannot be found by regular FindObject calls as they will have
-	// ExclusiveInternalFlags = EInternalObjectFlags::AsyncLoading when called from game thread.
-	if (UObject* ExistingObject = StaticFindObjectFastInternal(UPropertyBag::StaticClass(), GetTransientPackage(), *ScriptStructName, EFindObjectFlags::ExactClass, RF_NoFlags, EInternalObjectFlags::None))
+	for (FPropertyBagPropertyDesc& Desc : Result)
 	{
-		if (const UPropertyBag* ExistingBag = Cast<UPropertyBag>(ExistingObject))
-		{
-			return ExistingBag;
-		}
-	}
-
-	UPropertyBag* NewBag = NewObject<UPropertyBag>(GetTransientPackage(), *ScriptStructName, RF_Standalone | RF_Transient);
-
-	NewBag->PropertyDescs = PropertyDescs;
-
-	// Fix missing structs, enums, and objects.
-	for (FPropertyBagPropertyDesc& Desc : NewBag->PropertyDescs)
-	{
+		// Fix missing structs, enums, and objects.
 		if (Desc.ValueType == EPropertyBagPropertyType::Struct)
 		{
 			if (Desc.ValueTypeObject == nullptr || Desc.ValueTypeObject->GetClass()->IsChildOf(UScriptStruct::StaticClass()) == false)
@@ -4017,28 +3995,56 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 				Desc.ValueTypeObject = UPropertyBagMissingObject::StaticClass();
 			}
 		}
-	}
-	
-	// Remove properties with same name
-	for (int32 Index = 0; Index < NewBag->PropertyDescs.Num() - 1; Index++)
-	{
-		UE::StructUtils::Private::RemovePropertyByName(NewBag->PropertyDescs, NewBag->PropertyDescs[Index].Name, Index + 1);
-	}
 
-	// Remove unsupported types
-	NewBag->PropertyDescs.RemoveAll([](const FPropertyBagPropertyDesc& Desc){ return Desc.ValueType == EPropertyBagPropertyType::None; });
-	
-	// Add properties (AddCppProperty() adds them backwards in the linked list)
-	for (int32 DescIndex = NewBag->PropertyDescs.Num() - 1; DescIndex >= 0; DescIndex--)
-	{
-		FPropertyBagPropertyDesc& Desc = NewBag->PropertyDescs[DescIndex];
-
+		// Fix ID
 		if (!Desc.ID.IsValid())
 		{
 			Desc.ID = FGuid::NewGuid();
 		}
+	}
 
+	// Remove properties with same name
+	for (int32 Index = 0; Index < Result.Num() - 1; Index++)
+	{
+		UE::StructUtils::Private::RemovePropertyByName(Result, Result[Index].Name, Index + 1);
+	}
 
+	// Remove unsupported types
+	Result.RemoveAll([](const FPropertyBagPropertyDesc& Desc) { return Desc.ValueType == EPropertyBagPropertyType::None; });
+
+	return Result;
+}
+
+const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs, const TCHAR* PrefixName)
+{
+	const uint64 BagHash = UE::StructUtils::Private::CalcPropertyDescArrayHash(PropertyDescs);
+	const FString ScriptStructName = PrefixName == nullptr
+		? FString::Printf(TEXT("PropertyBag_%llx"), BagHash)
+		: FString::Printf(TEXT("%s_%llx"), PrefixName, BagHash);
+
+	// We need to linearize this entire function otherwise threads that create bags of identical layouts can view
+	// partially-constructed objects 
+	UE::TScopeLock ScopeLock(UE::StructUtils::Private::GPropertyBagLock);
+
+	// we need to use StaticFindObjectFastInternal with ExclusiveInternalFlags = EInternalObjectFlags::None
+	// here because objects with RF_NeedPostLoad cannot be found by regular FindObject calls as they will have
+	// ExclusiveInternalFlags = EInternalObjectFlags::AsyncLoading when called from game thread.
+	if (UObject* ExistingObject = StaticFindObjectFastInternal(UPropertyBag::StaticClass(), GetTransientPackage(), *ScriptStructName, EFindObjectFlags::ExactClass, RF_NoFlags, EInternalObjectFlags::None))
+	{
+		if (const UPropertyBag* ExistingBag = Cast<UPropertyBag>(ExistingObject))
+		{
+			return ExistingBag;
+		}
+	}
+
+	UPropertyBag* NewBag = NewObject<UPropertyBag>(GetTransientPackage(), *ScriptStructName, RF_Standalone | RF_Transient);
+
+	NewBag->PropertyDescs = SanitizePropertyDescs(PropertyDescs);
+
+	// Add properties (AddCppProperty() adds them backwards in the linked list)
+	for (int32 DescIndex = NewBag->PropertyDescs.Num() - 1; DescIndex >= 0; DescIndex--)
+	{
+		FPropertyBagPropertyDesc& Desc = NewBag->PropertyDescs[DescIndex];
 		if (FProperty* NewProperty = UE::StructUtils::Private::CreatePropertyFromDesc(Desc, NewBag))
 		{
 #if WITH_EDITORONLY_DATA

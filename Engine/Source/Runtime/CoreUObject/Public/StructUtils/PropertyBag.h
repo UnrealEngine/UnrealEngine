@@ -1320,6 +1320,13 @@ public:
 	 */
 	static UE_API const UPropertyBag* GetOrCreateFromDescs(const TConstArrayView<FPropertyBagPropertyDesc> InPropertyDescs, const TCHAR* PrefixName = nullptr);
 
+	/**
+	 * Fix property descriptions that are not properly formed.
+	 * Remove duplicated property descriptions.
+	 * Remove unsupported types.
+	 */
+	static UE_API TArray<FPropertyBagPropertyDesc> SanitizePropertyDescs(const TArrayView<const FPropertyBagPropertyDesc> PropertyDescs);
+
 	/** Returns property descriptions that specify this struct. */
 	TConstArrayView<FPropertyBagPropertyDesc> GetPropertyDescs() const { return PropertyDescs; }
 
