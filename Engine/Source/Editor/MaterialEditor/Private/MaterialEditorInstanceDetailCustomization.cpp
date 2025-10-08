@@ -1031,6 +1031,9 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 	const FText ParameterDisabledToolTipString = FText::FromString(TEXT("This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations."));
 	const bool bStaticParametersOverrideDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
 
+	// Override blend mode appearance based on Substrate being enabled or not.
+	GetBlendModeEnum();
+
 	auto CreateBaseOverrideRow = [&] (
 		const char* PropertyName,
 		auto&& OverrideBoolEnabledMemberFn,
