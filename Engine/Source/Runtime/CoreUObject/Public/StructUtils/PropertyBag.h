@@ -440,9 +440,10 @@ struct FInstancedPropertyBag
 	/**
 	 * Copies matching property values from another bag of potentially mismatching layout.
 	 * The properties are matched between the bags based on the property ID.
-	 * @param NewDescs Reference to the bag to copy the values from
+	 * @param Other Reference to the bag to copy the values from
+	 * @param OptionalPropertyIdsSubset Optional array of property ids subset to copy from NewDescs
 	 */
-	UE_API void CopyMatchingValuesByID(const FInstancedPropertyBag& NewDescs);
+	UE_API void CopyMatchingValuesByID(const FInstancedPropertyBag& Other, TOptional<TConstArrayView<FGuid>> OptionalPropertyIdsSubset = {});
 
 	/**
 	 * Copies matching property values from another bag of potentially mismatching layout.
@@ -456,8 +457,9 @@ struct FInstancedPropertyBag
 	 * Copies matching property values from another bag of potentially mismatching layout.
 	 * The properties are matched between the bags based on the property name.
 	 * @param Other Reference to the bag to copy the values from
+	 * @param OptionalPropertyNamesSubset Optional array of property names subset to copy from Other 
 	 */
-	UE_API void CopyMatchingValuesByName(const FInstancedPropertyBag& Other);
+	UE_API void CopyMatchingValuesByName(const FInstancedPropertyBag& Other, TOptional<TConstArrayView<FName>> OptionalPropertyNamesSubset = {});
 
 	/** Returns number of the Properties in this Property Bag */
 	UE_API int32 GetNumPropertiesInBag() const;
@@ -613,7 +615,10 @@ struct FInstancedPropertyBag
 
 	/** @return const view to the struct that holds the values. NOTE: The returned value/view cannot be serialized, use this to access the struct only temporarily. */
 	FStructView GetMutableValue() { return Value; };
-	
+
+	/** Return Internal instanced struct to be able to take ownership on the internal memory of this instanced property bag. Internal value will be reset to invalid state. */
+	UE_API FInstancedStruct Detach();
+
 	/**
 	 * Getters
 	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
