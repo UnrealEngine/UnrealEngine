@@ -181,7 +181,7 @@ namespace LumenShortRangeAO
 
 	bool UseBentNormal()
 	{
-		return CVarLumenShortRangeAOBentNormal.GetValueOnRenderThread() != 0;
+		return CVarLumenShortRangeAOBentNormal.GetValueOnAnyThread() != 0;
 	}
 
 	EPixelFormat GetTextureFormat()
@@ -213,7 +213,7 @@ namespace LumenShortRangeAO
 
 	bool UseTemporal()
 	{
-		return CVarLumenShortRangeAOTemporal.GetValueOnRenderThread() != 0;
+		return CVarLumenShortRangeAOTemporal.GetValueOnAnyThread() != 0;
 	}
 
 	float GetTemporalNeighborhoodClampScale()
@@ -309,6 +309,63 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		}
 
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+	
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+				
+		const bool bHorizonSearchHZB = GLumenShortRangeAOScreenSpaceHorizonSearchHZB != 0;
+		const bool bVisibilityBitmask = GLumenShortRangeAOScreenSpaceHorizonSearchVisibilityBitmask != 0;
+		const bool bShortRangeGI = GLumenShortRangeGlobalIllumination != 0;
+		const bool bHorizonSearch = GLumenShortRangeAOScreenSpaceHorizonSearch == 1 || bShortRangeGI;
+		const bool bUseBentNormal = LumenShortRangeAO::UseBentNormal() ? 1 : 0;
+		const int32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
+
+		const bool bCanUseTraceHairVoxel = GLumenShortRangeAOHairStrandsVoxelTrace > 0;
+		const bool bCanUseTraceHairScreen = GLumenShortRangeAOHairStrandsScreenTrace > 0;
+		
+		if (PermutationVector.Get<FHorizonSearch>() != bHorizonSearch)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FShortRangeGI>() != bShortRangeGI)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FHorizonSearchHZB>() != bHorizonSearchHZB)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FHorizonSearchVisibilityBitmask>() != bVisibilityBitmask)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FOutputBentNormal>() != bUseBentNormal)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FDownsampleFactor>() != DownsampleFactor)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+				
+		if (PermutationVector.Get<FHairStrandsVoxel>() && !bCanUseTraceHairVoxel)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		if (PermutationVector.Get<FHairStrandsScreen>() && !bCanUseTraceHairScreen)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return EShaderPermutationPrecacheRequest::Precached;
 	}
 
 	static int32 GetGroupSize() 

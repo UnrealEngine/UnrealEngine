@@ -670,7 +670,7 @@ bool LumenScreenProbeGather::UseRadianceCache()
 
 bool LumenScreenProbeGather::UseRadianceCacheSkyVisibility()
 {
-	return UseRadianceCache() && CVarScreenProbeGatherRadianceCacheSkyVisibility.GetValueOnRenderThread() != 0;
+	return UseRadianceCache() && CVarScreenProbeGatherRadianceCacheSkyVisibility.GetValueOnAnyThread() != 0;
 }
 
 namespace LumenScreenProbeGatherRadianceCache

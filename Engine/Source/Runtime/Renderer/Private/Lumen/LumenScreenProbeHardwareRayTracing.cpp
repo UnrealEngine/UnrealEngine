@@ -189,6 +189,38 @@ class FLumenScreenProbeGatherHardwareRayTracing : public FLumenHardwareRayTracin
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
+	
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		
+		if (PermutationVector.Get<FAvoidSelfIntersectionsMode>() != LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+		
+		if (PermutationVector.Get<FRadianceCache>() && !LumenScreenProbeGather::UseRadianceCache())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+				
+		if (PermutationVector.Get<FSurfaceCacheAlphaMasking>() && !LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+				
+		if (PermutationVector.Get<FFarFieldOcclusionOnly>())
+		{
+			LumenScreenProbeGather::ERayTracingPass RayTracingPass = PermutationVector.Get<FRayTracingPass>();
+			if (RayTracingPass != LumenScreenProbeGather::ERayTracingPass::FarField || !Lumen::UseFarFieldOcclusionOnly())
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+		}
+
+		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
+	}
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);

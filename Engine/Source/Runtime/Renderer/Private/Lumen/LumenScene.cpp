@@ -83,7 +83,7 @@ namespace Lumen
 
 	bool UseFarFieldOcclusionOnly()
 	{
-		return CVarLumenFarFieldOcclusionOnly.GetValueOnRenderThread() != 0;
+		return CVarLumenFarFieldOcclusionOnly.GetValueOnAnyThread() != 0;
 	}
 
 	float GetFarFieldMaxTraceDistance()

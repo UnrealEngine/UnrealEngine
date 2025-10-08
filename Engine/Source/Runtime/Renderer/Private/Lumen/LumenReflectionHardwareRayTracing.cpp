@@ -245,6 +245,73 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		return DoesPlatformSupportLumenGI(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
+		
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FSurfaceCacheAlphaMasking>() != LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}	
+
+		if (PermutationVector.Get<FWriteDataForHitLightingPass>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		LumenReflections::ERayTracingPass TracingPass = PermutationVector.Get<FRayTracingPass>();
+		if (TracingPass == LumenReflections::ERayTracingPass::Default)
+		{			
+			if (PermutationVector.Get<FRadianceCache>() && !LumenReflections::UseRadianceCache())
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+
+			if (PermutationVector.Get<FRadianceCacheSkyVisibility>() != LumenReflections::UseRadianceCacheSkyVisibility())
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+
+			if (PermutationVector.Get<FRadianceCacheStochasticInterpolation>() != LumenReflections::UseRadianceCacheStochasticInterpolation())
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+			
+			bool AllowUseHitLighting = CVarLumenReflectionsHardwareRayTracingHitLighting.GetValueOnAnyThread() != 0;
+			if (PermutationVector.Get<FRecursiveRefractionTraces>() && !AllowUseHitLighting)
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+
+			// Validate compilation
+			check(!PermutationVector.Get<FRecursiveReflectionTraces>());
+			check(!PermutationVector.Get<FFarFieldOcclusionOnly>());
+		}
+		else if (TracingPass == LumenReflections::ERayTracingPass::FarField)
+		{		
+			if (PermutationVector.Get<FFarFieldOcclusionOnly>() != Lumen::UseFarFieldOcclusionOnly())
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+
+			// Validate compilation
+			check(!PermutationVector.Get<FRecursiveReflectionTraces>());
+			check(!PermutationVector.Get<FRadianceCache>());
+			check(!PermutationVector.Get<FHairStrandsOcclusionDim>());
+			check(!PermutationVector.Get<FRecursiveRefractionTraces>());
+			check(!PermutationVector.Get<FSurfaceCacheAlphaMasking>());
+			check(!PermutationVector.Get<FDistantScreenTraces>());
+			check(!PermutationVector.Get<FRadianceCacheSkyVisibility>());
+			check(!PermutationVector.Get<FRadianceCacheStochasticInterpolation>());
+		}
+		else
+		{
+			// hit lighting code
+		}
+		      
+		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
