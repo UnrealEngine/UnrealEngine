@@ -835,7 +835,7 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, F
 						{ 
 							return InTargetLayerGroup.GetWeightmapTargetLayerBitIndices()[TargetLayerIndex];
 						});
-					checkf(TargetLayerGroupIndex != INDEX_NONE, TEXT("Couldn't find a target layer group for layer %s. All premultiplied alpha blending must belong to a group (and one only)"), *InLayerInfo->LayerName.ToString());
+					checkf(TargetLayerGroupIndex != INDEX_NONE, TEXT("Couldn't find a target layer group for layer %s. All premultiplied alpha blending must belong to a group (and one only)"), *InLayerInfo->GetLayerName().ToString());
 					WeightmapTargetLayerInfo.BlendGroupIndex = TargetLayerGroupIndex;
 				}
 				if (InLayerInfo == ALandscapeProxy::VisibilityLayer)

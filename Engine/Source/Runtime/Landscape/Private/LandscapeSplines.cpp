@@ -946,7 +946,7 @@ bool ULandscapeSplinesComponent::IsUsingLayerInfo(const ULandscapeLayerInfoObjec
 {
 	for (ULandscapeSplineControlPoint* ControlPoint : ControlPoints)
 	{
-		if (ControlPoint->LayerName == LayerInfo->LayerName)
+		if (ControlPoint->LayerName == LayerInfo->GetLayerName())
 		{
 			return true;
 		}
@@ -954,7 +954,7 @@ bool ULandscapeSplinesComponent::IsUsingLayerInfo(const ULandscapeLayerInfoObjec
 
 	for (ULandscapeSplineSegment* Segment : Segments)
 	{
-		if (Segment->LayerName == LayerInfo->LayerName)
+		if (Segment->LayerName == LayerInfo->GetLayerName())
 		{
 			return true;
 		}

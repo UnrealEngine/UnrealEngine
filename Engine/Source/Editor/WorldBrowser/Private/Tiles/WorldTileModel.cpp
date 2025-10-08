@@ -1051,7 +1051,10 @@ ALandscapeProxy* FWorldTileModel::ImportLandscapeTile(const FLandscapeImportSett
 
 	for (const FLandscapeImportLayerInfo& ImportLayerInfo : Settings.ImportLayers)
 	{
-		LandscapeProxy->AddTargetLayer(ImportLayerInfo.LayerInfo->LayerName, FLandscapeTargetLayerSettings(ImportLayerInfo.LayerInfo, ImportLayerInfo.SourceFilePath));
+		if (ImportLayerInfo.LayerInfo != nullptr)
+		{
+			LandscapeProxy->AddTargetLayer(ImportLayerInfo.LayerInfo->GetLayerName(), FLandscapeTargetLayerSettings(ImportLayerInfo.LayerInfo, ImportLayerInfo.SourceFilePath));
+		}
 	}
 
 	return LandscapeProxy;

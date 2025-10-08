@@ -540,12 +540,12 @@ bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant*
 		// Each weightmap allocation must have its equivalent in the material's TerrainLayerWeightParameters : 
 		if (!TerrainLayerWeightParameters.ContainsByPredicate(([&Allocation](const FStaticTerrainLayerWeightParameter& TerrainLayerWeightParameter)
 			{
-				return ((TerrainLayerWeightParameter.LayerName == Allocation.LayerInfo->LayerName)
+				return ((TerrainLayerWeightParameter.LayerName == Allocation.LayerInfo->GetLayerName())
 					&& (TerrainLayerWeightParameter.WeightmapIndex == Allocation.WeightmapTextureIndex));
 			})))
 		{
 			UE_LOG(LogLandscape, Display, TEXT("Material instance %s in landscape component %s doesn't match the expected shader combination: missing layer %s"),
-				*InCombinationMaterial->GetName(), *GetPathName(), *Allocation.LayerInfo->LayerName.ToString());
+				*InCombinationMaterial->GetName(), *GetPathName(), *Allocation.LayerInfo->GetLayerName().ToString());
 
 			return false;
 		}
@@ -1243,9 +1243,9 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 				}
 				else if(Allocation.LayerInfo != ALandscapeProxy::VisibilityLayer && Landscape && !Landscape->HasTargetLayer(Allocation.LayerInfo))
 				{
-					if (Landscape->HasTargetLayer(Allocation.LayerInfo->LayerName))
+					if (Landscape->HasTargetLayer(Allocation.LayerInfo->GetLayerName()))
 					{
-						if (ULandscapeLayerInfoObject* NewLayerInfo = Landscape->GetTargetLayers()[Allocation.LayerInfo->LayerName].LayerInfoObj)
+						if (ULandscapeLayerInfoObject* NewLayerInfo = Landscape->GetTargetLayers()[Allocation.LayerInfo->GetLayerName()].LayerInfoObj)
 						{
 							// Point the old layer info to the new one : 
 							LayersToRemap.Add(Allocation.LayerInfo, NewLayerInfo);
@@ -1270,7 +1270,7 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 			if (!LayersToDelete.IsEmpty())
 			{
 				TArray<FString> LayerStrings;
-				Algo::Transform(LayersToDelete, LayerStrings, [](ULandscapeLayerInfoObject* LayerInfo) { return LayerInfo ? LayerInfo->LayerName.ToString() : FString("null"); });
+				Algo::Transform(LayersToDelete, LayerStrings, [](ULandscapeLayerInfoObject* LayerInfo) { return LayerInfo ? LayerInfo->GetLayerName().ToString() : FString("null"); });
 				FString LayersToDeleteString = *FString::Join(LayerStrings, TEXT(", "));
 
 				// Report the deletion info to MapCheck (no need for a warning as the fix is automatic and trivial) :
@@ -1316,7 +1316,7 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 					{ 
 						ULandscapeLayerInfoObject* OldLayerInfo = LayerToRemap.Key;
 						ULandscapeLayerInfoObject* NewLayerInfo = LayerToRemap.Value;
-						return FString::Format(TEXT("{0} ({1} -> {2})"), {OldLayerInfo->LayerName.ToString(), OldLayerInfo->GetFullName(), NewLayerInfo->GetFullName()});
+						return FString::Format(TEXT("{0} ({1} -> {2})"), {OldLayerInfo->GetLayerName().ToString(), OldLayerInfo->GetFullName(), NewLayerInfo->GetFullName()});
 					});
 				FString LayersToRemapString = *FString::Join(LayerStrings, TEXT(", "));
 
@@ -1337,7 +1337,7 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 				{
 					if (ULandscapeLayerInfoObject** NewLayerInfo = LayersToRemap.Find(Allocation.LayerInfo))
 					{
-						check(Allocation.GetLayerName() == (*NewLayerInfo)->LayerName);
+						check(Allocation.GetLayerName() == (*NewLayerInfo)->GetLayerName());
 						Allocation.LayerInfo = *NewLayerInfo;
 					}
 				}
@@ -1873,7 +1873,7 @@ void ULandscapeComponent::UpdateDominantLayerBuffer(int32 InComponentX1, int32 I
 					for (uint8 LayerIdx = 0; LayerIdx < NumLayers; LayerIdx++)
 					{
 						const uint8 LayerWeight = InCollisionDataPtrs[LayerIdx][DataOffset];
-						const uint8 LayerMinimumWeight = InLayerInfos[LayerIdx] ? (uint8)(InLayerInfos[LayerIdx]->MinimumCollisionRelevanceWeight * 255) :  0;
+						const uint8 LayerMinimumWeight = InLayerInfos[LayerIdx] ? (uint8)(InLayerInfos[LayerIdx]->GetMinimumCollisionRelevanceWeight() * 255) :  0;
 
 						if (LayerIdx == InVisibilityLayerIdx) // Override value for visibility layer holes
 						{
@@ -3856,9 +3856,9 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 					LandscapeEdit.SetAlphaData(MaterialLayerInfo.LayerInfo, InMinX, InMinY, InMaxX, InMaxY, MaterialLayerInfo.LayerData.GetData(), /*Stride = */0, ELandscapeLayerPaintingRestriction::None);
 
 					// Add to TargetLayers if needed.
-					if (!HasTargetLayer(MaterialLayerInfo.LayerInfo->LayerName))
+					if (!HasTargetLayer(MaterialLayerInfo.LayerInfo->GetLayerName()))
 					{
-						AddTargetLayer(MaterialLayerInfo.LayerInfo->LayerName, FLandscapeTargetLayerSettings(MaterialLayerInfo.LayerInfo));
+						AddTargetLayer(MaterialLayerInfo.LayerInfo->GetLayerName(), FLandscapeTargetLayerSettings(MaterialLayerInfo.LayerInfo));
 					}
 				}
 			}
@@ -5005,7 +5005,7 @@ void ULandscapeInfo::ExportLayer(ULandscapeLayerInfoObject* LayerInfo, const FSt
 	const ILandscapeWeightmapFileFormat* WeightmapFormat = LandscapeEditorModule.GetWeightmapFormatByExtension(*FPaths::GetExtension(Filename, true));
 	if (WeightmapFormat)
 	{
-		WeightmapFormat->Export(*Filename, LayerInfo->LayerName, WeightData, { (uint32)ExportWidth, (uint32)ExportHeight }, DrawScale * FVector(1, 1, LANDSCAPE_ZSCALE));
+		WeightmapFormat->Export(*Filename, LayerInfo->GetLayerName(), WeightData, {(uint32)ExportWidth, (uint32)ExportHeight}, DrawScale * FVector(1, 1, LANDSCAPE_ZSCALE));
 	}
 }
 
@@ -5056,11 +5056,11 @@ void ULandscapeInfo::ReplaceLayer(ULandscapeLayerInfoObject* FromLayerInfo, ULan
 			}
 		}
 
-		LandscapeActor->RemoveTargetLayer(FromLayerInfo->LayerName);
+		LandscapeActor->RemoveTargetLayer(FromLayerInfo->GetLayerName());
 
 		// When a layer is cleared ToLayerInfo will be invalid
 		const FLandscapeTargetLayerSettings NewSettings = ToLayerInfo != nullptr ? FLandscapeTargetLayerSettings(ToLayerInfo) : FLandscapeTargetLayerSettings();
-		const FName NewName = ToLayerInfo != nullptr ? ToLayerInfo->LayerName : FromLayerInfo->LayerName;
+		const FName NewName = ToLayerInfo != nullptr ? ToLayerInfo->GetLayerName() : FromLayerInfo->GetLayerName();
 		LandscapeActor->AddTargetLayer(NewName, NewSettings);
 		UpdateLayerInfoMap();
 

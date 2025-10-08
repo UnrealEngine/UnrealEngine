@@ -1635,7 +1635,9 @@ void FLandscapeEditDataInterface::FillLayer(ULandscapeLayerInfoObject* LayerInfo
 		return;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	LayerInfo->IsReferencedFromLoadedData = true;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (auto& XYComponentPair : LandscapeInfo->XYtoComponentMap)
 	{

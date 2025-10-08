@@ -348,7 +348,7 @@ bool FLandscapeEditorStructCustomization_FLandscapeImportLayer::ShouldFilterLaye
 	}
 
 	ULandscapeLayerInfoObject* LayerInfo = CastChecked<ULandscapeLayerInfoObject>(AssetData.GetAsset());
-	return LayerInfo->LayerName != LayerName;
+	return LayerInfo->GetLayerName() != LayerName;
 }
 
 EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerSelectionVisibility()

@@ -130,14 +130,14 @@ public:
 	{
 		if (CVarLandscapeSplineFalloffModulation.GetValueOnAnyThread() == 0 
 			|| (InLayerInfo == nullptr) 
-			|| (InLayerInfo->SplineFalloffModulationTexture == nullptr))
+			|| (InLayerInfo->GetSplineFalloffModulationTexture() == nullptr))
 		{
 			return nullptr;
 		}
 
-		if (!InLayerInfo->SplineFalloffModulationTexture->Source.IsValid())
+		if (!InLayerInfo->GetSplineFalloffModulationTexture()->Source.IsValid())
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid source data for spline falloff modulation texture (%s). Alpha modulation will be disabled."), *InLayerInfo->SplineFalloffModulationTexture->GetPathName());
+			UE_LOG(LogLandscape, Error, TEXT("Invalid source data for spline falloff modulation texture (%s). Alpha modulation will be disabled."), *InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName());
 			return nullptr;
 		}
 
@@ -172,20 +172,20 @@ public:
 private:
 	FModulateAlpha(ULandscapeLayerInfoObject* InLayerInfo, int32 InLandscapeMinX, int32 InLandscapeMinY)
 	{
-		check(InLayerInfo && InLayerInfo->SplineFalloffModulationTexture);
+		check(InLayerInfo && InLayerInfo->GetSplineFalloffModulationTexture());
 
-		verify(InLayerInfo->SplineFalloffModulationTexture->Source.GetMipData(MipData, 0));
-		TextureWidth = InLayerInfo->SplineFalloffModulationTexture->Source.GetSizeX();
-		TextureHeight = InLayerInfo->SplineFalloffModulationTexture->Source.GetSizeY();
+		verify(InLayerInfo->GetSplineFalloffModulationTexture()->Source.GetMipData(MipData, 0));
+		TextureWidth = InLayerInfo->GetSplineFalloffModulationTexture()->Source.GetSizeX();
+		TextureHeight = InLayerInfo->GetSplineFalloffModulationTexture()->Source.GetSizeY();
 
-		Tiling = 1.0f / InLayerInfo->SplineFalloffModulationTiling;
-		Bias = InLayerInfo->SplineFalloffModulationBias;
-		Scale = InLayerInfo->SplineFalloffModulationScale;
+		Tiling = 1.0f / InLayerInfo->GetSplineFalloffModulationTiling();
+		Bias = InLayerInfo->GetSplineFalloffModulationBias();
+		Scale = InLayerInfo->GetSplineFalloffModulationScale();
 
 		LandscapeMinX = InLandscapeMinX;
 		LandscapeMinY = InLandscapeMinY;
 
-		ChannelOffset = ChannelOffsets[(int32)InLayerInfo->SplineFalloffModulationColorMask];
+		ChannelOffset = ChannelOffsets[(int32)InLayerInfo->GetSplineFalloffModulationColorMask()];
 	}
 
 private:

@@ -299,8 +299,8 @@ ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const
 	}
 
 	check(LayerInfo != nullptr);
-	LayerInfo->LayerName = InLayerName;
-	LayerInfo->LayerUsageDebugColor = LayerInfo->GenerateLayerUsageDebugColor();
+	LayerInfo->SetLayerName(InLayerName, /*bInModify =*/false);
+	LayerInfo->SetLayerUsageDebugColor(LayerInfo->GenerateLayerUsageDebugColor(), /*bInModify =*/false, /*InChangeType =*/ EPropertyChangeType::ValueSet);
 
 	// Notify the asset registry
 	FAssetRegistryModule::AssetCreated(LayerInfo);

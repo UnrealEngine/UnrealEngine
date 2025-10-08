@@ -184,7 +184,7 @@ public:
 									if (LayerInfo)
 									{
 										uint8 Weight = WeightDatas[Center*LayerNum + Idx];
-										Softness -= (float)(Weight) / 255.0f * LayerInfo->Hardness;
+										Softness -= (float)(Weight) / 255.0f * LayerInfo->GetHardness();
 									}
 								}
 							}

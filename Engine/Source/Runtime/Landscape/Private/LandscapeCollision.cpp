@@ -1271,7 +1271,7 @@ bool ULandscapeHeightfieldCollisionComponent::GenerateCollisionData(const FWrite
 							}
 							else
 							{
-								UPhysicalMaterial* DominantMaterial = Layer && Layer->PhysMaterial ? ToRawPtr(Layer->PhysMaterial) : DefMaterial;
+								UPhysicalMaterial* DominantMaterial = Layer && Layer->GetPhysicalMaterial() ? ToRawPtr(Layer->GetPhysicalMaterial()) : DefMaterial;
 								MaterialIndex = InOutMaterials.AddUnique(DominantMaterial);
 							}
 							MaterialIndices.Add(IntCastChecked<uint8>(MaterialIndex));

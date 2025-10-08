@@ -578,7 +578,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoExportButtonClicked
 						continue;
 					}
 
-					FName LayerName = Gizmo->LayerInfos[i]->LayerName;
+					FName LayerName = Gizmo->LayerInfos[i]->GetLayerName();
 					SaveDialogTitle = FText::Format(NSLOCTEXT("UnrealEd", "LandscapeExport_LayerFilename", "Choose filename for Layer {0} Export"), FText::FromString(LayerName.ToString())).ToString();
 					DefaultFilename = FString::Printf(TEXT("%s.raw"), *LayerName.ToString());
 					FileTypes = TEXT("Layer .raw files|*.raw|Layer .r8 files|*.r8|All files|*.*");

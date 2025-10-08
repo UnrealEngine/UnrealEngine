@@ -1310,7 +1310,7 @@ public:
 				int32 LayerInfoIndex = LandscapeInfo->GetLayerInfoIndex(LayerInfo);
 				if (LayerInfoIndex == INDEX_NONE)
 				{
-					LayerInfoIndex = LandscapeInfo->GetLayerInfoIndex(LayerInfo->LayerName);
+					LayerInfoIndex = LandscapeInfo->GetLayerInfoIndex(LayerInfo->GetLayerName());
 					if (LayerInfoIndex != INDEX_NONE)
 					{
 						FLandscapeInfoLayerSettings& LayerSettings = LandscapeInfo->Layers[LayerInfoIndex];

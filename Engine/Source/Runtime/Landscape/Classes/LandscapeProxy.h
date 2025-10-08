@@ -46,6 +46,7 @@ class FMaterialUpdateContext;
 struct FAsyncGrassBuilder;
 struct FLandscapeInfoLayerSettings;
 struct FLandscapePerLODMaterialOverride;
+struct FOnLandscapeLayerInfoDataChangedParams;
 class FLandscapeProxyComponentDataChangedParams;
 struct FMeshDescription;
 
@@ -1316,6 +1317,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditImport() override;
+	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;
 	//~ End UObject Interface
 
@@ -1613,6 +1615,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// All the Target layers 
 	LANDSCAPE_API const TMap<FName, FLandscapeTargetLayerSettings>& GetTargetLayers() const;
+	LANDSCAPE_API TSet<ULandscapeLayerInfoObject*> GetValidTargetLayerObjects() const;
 
 	// TargetLayer API End
 	// -------------------
@@ -1690,6 +1693,8 @@ private:
 	* @param bSetEmptyComponentsOnly When true, only update nanite components with no source landscape components
 	*/
 	void SetSourceComponentsForNaniteComponents(bool bSetEmptyComponentsOnly = false) const;
+
+	void OnLayerInfoObjectDataChanged(const FOnLandscapeLayerInfoDataChangedParams& InParams);
 #endif
 
 	void PostLoadFixupLandscapeGuidsIfInstanced();
