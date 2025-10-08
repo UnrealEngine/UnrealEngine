@@ -30,7 +30,7 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDependencyModuleNames.Add("UnrealEd");
 			}
-			if (TestTargetRules.bTestsRequireEngine)
+			if (TestTargetRules.bTestsRequireEngine == true)
 			{
 				PrivateDependencyModuleNames.Add("Engine");
 			}

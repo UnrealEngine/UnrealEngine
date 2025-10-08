@@ -28,7 +28,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the Engine.
 		/// </summary>
-		public static bool bTestsRequireEngine { get; set; }
+		public static bool? bTestsRequireEngine { get; set; }
 
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the ApplicationCore.
@@ -81,8 +81,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override bool bCompileAgainstEngine
 		{
-			get => bTestsRequireEngine;
-			set => bTestsRequireEngine = value;
+			get => bTestsRequireEngine??bCompileAgainstEnginePrivate;
+			set => bCompileAgainstEnginePrivate = value;
 		}
 
 		/// <summary>
@@ -295,7 +295,7 @@ namespace UnrealBuildTool
 			bForceBuildShaderFormats = false;
 
 			// Do not compile against the engine, editor etc
-			bCompileAgainstEngine = bTestsRequireEngine;
+			bCompileAgainstEnginePrivate = false;
 			bCompileAgainstEditor = bTestsRequireEditor;
 			bCompileAgainstCoreUObject = bTestsRequireCoreUObject;
 			bCompileAgainstApplicationCore = bTestsRequireApplicationCore;

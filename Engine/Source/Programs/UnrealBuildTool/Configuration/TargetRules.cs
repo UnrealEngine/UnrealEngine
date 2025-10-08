@@ -1213,7 +1213,11 @@ namespace UnrealBuildTool
 			get => bCompileAgainstEnginePrivate;
 			set => bCompileAgainstEnginePrivate = value;
 		}
-		private bool bCompileAgainstEnginePrivate = true;
+
+		/// <summary>
+		/// variable backing bCompileAgainstEngine
+		/// </summary>
+		protected bool bCompileAgainstEnginePrivate = true;
 
 		/// <summary>
 		/// Enabled for all builds that include the CoreUObject project.  Disabled only when building standalone apps that only link with Core.
