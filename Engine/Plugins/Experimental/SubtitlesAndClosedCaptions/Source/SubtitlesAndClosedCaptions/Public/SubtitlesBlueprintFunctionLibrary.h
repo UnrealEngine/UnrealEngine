@@ -42,7 +42,7 @@ public:
 	static UE_API void StopAllSubtitles();
 
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
-	static UE_API void ReplaceSubtitleWidget(const TSubclassOf<USubtitleWidget>& NewWidgetAsset);
+	static UE_API void ReplaceSubtitleWidget(const TSoftClassPtr<USubtitleWidget>& NewWidgetAsset);
 };
 
 #undef UE_API

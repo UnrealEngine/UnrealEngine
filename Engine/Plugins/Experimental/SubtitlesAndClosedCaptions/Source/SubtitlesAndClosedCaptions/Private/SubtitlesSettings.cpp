@@ -7,6 +7,8 @@
 
 USubtitlesSettings::USubtitlesSettings()
 {
+	WidgetToUseAsSubclass = SubtitleWidgetToUse.Get();
+	DefaultWidgetToUseAsSubclass = SubtitleWidgetToUseDefault.Get();
 }
 
 #undef LOCTEXT_NAMESPACE

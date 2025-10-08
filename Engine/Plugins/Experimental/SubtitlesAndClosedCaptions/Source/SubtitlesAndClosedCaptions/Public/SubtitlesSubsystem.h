@@ -57,7 +57,8 @@ public:
 	// Stops all queued subtitles from being displayed.  This includes subtitles not yet being displayed due to their StartOffset.
 	UE_API virtual void StopAllSubtitles();
 
-	UE_API virtual void ReplaceWidget(const TSubclassOf<USubtitleWidget>& NewWidgetAsset);
+	// Replaces the Subtitle Widget with a new asset subclassed from the base USubtitleWidget. Used by the Replace Subtitle Widget BP function.
+	UE_API virtual void ReplaceWidget(const TSoftClassPtr<USubtitleWidget>& NewWidgetAsset);
 
 protected:
 
@@ -106,7 +107,7 @@ private:
 	TObjectPtr<USubtitleWidget> SubtitleWidget = nullptr;
 
 	bool bInitializedWidget = false;
-	UE_API bool TryCreateUMGWidgetFromAsset(const TSubclassOf<USubtitleWidget>& WidgetToUse);
+	UE_API bool TryCreateUMGWidgetFromAsset(const TSoftClassPtr<USubtitleWidget>& WidgetToUse);
 	UE_API bool TryCreateUMGWidget();
 	UE_API void UpdateWidgetData();
 };

@@ -59,7 +59,7 @@ void USubtitlesBlueprintFunctionLibrary::StopAllSubtitles()
 	FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.ExecuteIfBound();
 }
 
-void USubtitlesBlueprintFunctionLibrary::ReplaceSubtitleWidget(const TSubclassOf<USubtitleWidget>& NewWidgetAsset)
+void USubtitlesBlueprintFunctionLibrary::ReplaceSubtitleWidget(const TSoftClassPtr<USubtitleWidget>& NewWidgetAsset)
 {
 	// ReplaceSubtitleWidget doesn't have a corresponding delegate call (no need to expose it to the engine), so we need to get the subsystem manually as a result.
 	if (GEngine == nullptr)

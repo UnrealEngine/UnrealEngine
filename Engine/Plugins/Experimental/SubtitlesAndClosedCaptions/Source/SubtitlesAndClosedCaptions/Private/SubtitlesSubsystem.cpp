@@ -224,7 +224,7 @@ void USubtitlesSubsystem::StopAllSubtitles()
 	}
 }
 
-void USubtitlesSubsystem::ReplaceWidget(const TSubclassOf<USubtitleWidget>& NewWidgetAsset)
+void USubtitlesSubsystem::ReplaceWidget(const TSoftClassPtr<USubtitleWidget>& NewWidgetAsset)
 {
 	if (!ActiveSubtitles.IsEmpty() || !DelayedSubtitles.IsEmpty())
 	{
@@ -278,11 +278,13 @@ void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitl
 	DelayedSubtitles.SetNum(FirstRemovedIndex);
 }
 
-bool USubtitlesSubsystem::TryCreateUMGWidgetFromAsset(const TSubclassOf<USubtitleWidget>& WidgetToUse)
+bool USubtitlesSubsystem::TryCreateUMGWidgetFromAsset(const TSoftClassPtr<USubtitleWidget>& WidgetToUse)
 {
-	if (IsValid(WidgetToUse))
+	// Synchronous load: called directly from ::Initialize when the World (and this subsystem) is created.
+	WidgetToUse.LoadSynchronous();
+	if (WidgetToUse.IsValid())
 	{
-		SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUse);
+		SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUse.Get());
 		bInitializedWidget = false;	// The new widget will need to be added to the viewport.
 	}
 
@@ -294,15 +296,15 @@ bool USubtitlesSubsystem::TryCreateUMGWidget()
 	// Set up the UMG widget
 	const USubtitlesSettings* Settings = GetDefault<USubtitlesSettings>();
 	check(Settings != nullptr);
-	const TSubclassOf<USubtitleWidget>& WidgetToUse = Settings->GetWidget();
+	const TSoftClassPtr<USubtitleWidget>& WidgetToUse = Settings->GetWidgetSoftClassPtr();
 	
 	if (!TryCreateUMGWidgetFromAsset(WidgetToUse))
 	{
 		// Fallback to default widget (not set by user):
-		const TSubclassOf<USubtitleWidget>& WidgetToUseDefault = Settings->GetWidgetDefault();
-		if (IsValid(WidgetToUseDefault))
+		const TSoftClassPtr<USubtitleWidget>& WidgetToUseDefault = Settings->GetWidgetDefaultSoftClassPtr();
+		if (WidgetToUseDefault.IsValid())
 		{
-			SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUseDefault);
+			SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUseDefault.Get());
 		}
 		else
 		{
