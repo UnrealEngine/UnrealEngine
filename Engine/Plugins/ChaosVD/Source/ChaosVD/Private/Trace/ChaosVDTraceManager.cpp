@@ -86,10 +86,72 @@ namespace Chaos::VD
 		return true;
 	}
 
+	FSessionStreamStatsUpdater::~FSessionStreamStatsUpdater()
+	{
+	}
+
+	bool FSessionStreamStatsUpdater::Tick(float DeltaTime)
+	{
+		ElapsedTimeSinceLastUpdate += DeltaTime;
+
+		constexpr double IntervalBetweenUpdatesSeconds = 1.0;
+		if (ElapsedTimeSinceLastUpdate < IntervalBetweenUpdatesSeconds)
+		{
+			return true;
+		}
+
+		if (!ensure(DataStreamInstance))
+		{
+			return false;
+		}
+
+		ElapsedTimeSinceLastUpdate = 0.0;
+
+		TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
+		TSharedPtr<FChaosVDSessionInfo> SessionInfo = RemoteSessionManager ? RemoteSessionManager->GetSessionInfo(DataStreamInstance->GetOwningRemoteSessionID()).Pin() : nullptr;
+		if (!SessionInfo)
+		{
+			return false;
+		}
+
+		SessionInfo->SetReceivedBytesPerSecond(DataStreamInstance->UpdateAndGetBytesReadSinceLastMeasurement());
+	
+		return true;
+	}
+
+	int32 FDirectSocketStream::Read(void* Data, uint32 Size)
+	{
+		int32 BytesRead =  UE::Trace::FDirectSocketStream::Read(Data, Size);
+
+		if (BytesRead > 0)
+		{
+			BytesReadSinceLastMeasurement += BytesRead;
+		}
+	
+		return BytesRead;
+	}
+
+	FGuid FDirectSocketStream::GetOwningRemoteSessionID() const
+	{
+		return RemoteSessionID;
+	}
+
+	uint64 FDirectSocketStream::UpdateAndGetBytesReadSinceLastMeasurement()
+	{
+		uint64 BytesRead = BytesReadSinceLastMeasurement;
+
+		BytesReadSinceLastMeasurement = 0;
+	
+		return BytesRead;
+	}
+
 	FRelayDataStream::FRelayDataStream(FGuid InRemoteSessionID)
 		: CancelEvent(FPlatformProcess::GetSynchEventFromPool(false)),
 		WaitForDataEvent(FPlatformProcess::GetSynchEventFromPool(false)),
-		RemoteSessionID(InRemoteSessionID)
+		RemoteSessionID(InRemoteSessionID),
+		FileWriter(nullptr),
+		BytesReadSinceLastMeasurement(0),
+		StatsUpdater(this)
 	{
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
@@ -100,12 +162,13 @@ namespace Chaos::VD
 #endif
 	}
 
-
 	FRelayDataStream::FRelayDataStream(FGuid InRemoteSessionID, TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter)
 		: CancelEvent(FPlatformProcess::GetSynchEventFromPool(false)),
 		WaitForDataEvent(FPlatformProcess::GetSynchEventFromPool(false)),
 		RemoteSessionID(InRemoteSessionID),
-		FileWriter(MoveTemp(InFileWriter))
+		FileWriter(MoveTemp(InFileWriter)),
+		BytesReadSinceLastMeasurement(0),
+		StatsUpdater(this)
 	{
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
@@ -158,6 +221,18 @@ namespace Chaos::VD
 	
 		FSerializedDataBuffer DataBuffer(MoveTemp(InTraceDataBuffer));
 		DataQueue.Enqueue(MoveTemp(DataBuffer));
+	}
+
+	FGuid FRelayDataStream::GetOwningRemoteSessionID() const
+	{
+		return RemoteSessionID;
+	}
+
+	uint64 FRelayDataStream::UpdateAndGetBytesReadSinceLastMeasurement()
+	{
+		uint64 BytesRead = BytesReadSinceLastMeasurement;
+		BytesReadSinceLastMeasurement = 0;
+		return BytesRead;
 	}
 
 	int32 FRelayDataStream::Read(void* Dest, uint32 DestSize)
@@ -224,6 +299,8 @@ namespace Chaos::VD
 			// we'll wait for some data to arrive.
 			if (BytesCopied > 0)
 			{
+				BytesReadSinceLastMeasurement += BytesCopied;
+
 				if (FileWriter.IsValid() && !FileWriter->IsError())
 				{
 					FileWriter->Serialize(Dest, BytesCopied);
@@ -605,7 +682,7 @@ TUniquePtr<FArchiveFileWriterGeneric> FChaosVDTraceManager::OpenTraceFileForWrit
 	return MoveTemp(FileWriter);
 }
 
-FString FChaosVDTraceManager::ConnectToLiveSession_Direct(uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
+FString FChaosVDTraceManager::ConnectToLiveSession_Direct(FGuid RemoteSessionID, uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr)
 {
 	TUniquePtr<FArchiveFileWriterGeneric> TraceFileWriter = nullptr;
 
@@ -622,7 +699,7 @@ FString FChaosVDTraceManager::ConnectToLiveSession_Direct(uint16& OutSessionPort
 		}
 	}
 
-	TUniquePtr<UE::Trace::FDirectSocketStream> DirectSocketStream = MakeUnique<UE::Trace::FDirectSocketStream>(MoveTemp(TraceFileWriter));
+	TUniquePtr<Chaos::VD::FDirectSocketStream> DirectSocketStream = MakeUnique<Chaos::VD::FDirectSocketStream>(RemoteSessionID, MoveTemp(TraceFileWriter));
 	OutSessionPort = DirectSocketStream->StartListening(CurrentDirectModeStartingPort);
 
 	if (OutSessionPort == 0)

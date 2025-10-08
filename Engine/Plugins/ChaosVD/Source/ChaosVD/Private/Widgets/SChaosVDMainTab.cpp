@@ -31,6 +31,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDesktopPlatform.h"
 #include "PropertyEditorModule.h"
+#include "SConnectionStatusBar.h"
 #include "Misc/MessageDialog.h"
 #include "StatusBarSubsystem.h"
 #include "ToolMenu.h"
@@ -133,11 +134,12 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 	
 	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 	{
-		 StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarID, TabManager->GetOwnerTab().ToSharedRef());
+		using namespace UE::Editor::Toolbars;
+		ECreateStatusBarOptions StatusBarOptions = ECreateStatusBarOptions::HideContentBrowser | ECreateStatusBarOptions::HideOutputLog| ECreateStatusBarOptions::HideSourceControl;
 
-		// Status bars come with the output log and content browser drawers by default, therefore we need to remove them otherwise they will be on the tool's window
-		StatusBarSubsystem->UnregisterDrawer(StatusBarID, "ContentBrowser");
-		StatusBarSubsystem->UnregisterDrawer(StatusBarID, "OutputLog");
+		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarID, TabManager->GetOwnerTab().ToSharedRef(), StatusBarOptions);
+
+		ExtendStatusToolbar();
 	}
 	else
 	{
@@ -213,6 +215,17 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 	}
 }
 
+SChaosVDMainTab::~SChaosVDMainTab()
+{
+	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
+	{
+		RemoteSessionManager->StopSessionDiscovery();
+	}
+
+	FChaosVDExtensionsManager::Get().OnExtensionRegistered().RemoveAll(this);
+	CleanUpDisableCPUThrottlingDelegate();
+}
+
 void SChaosVDMainTab::ExtendMainToolbar()
 {
 	if (!RecordingControls)
@@ -224,15 +237,19 @@ void SChaosVDMainTab::ExtendMainToolbar()
 	RecordingControls->AddToMenu(MainToolBarName);
 	AddSettingsMenu();
 }
-SChaosVDMainTab::~SChaosVDMainTab()
-{
-	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
-	{
-		RemoteSessionManager->StopSessionDiscovery();
-	}
 
-	FChaosVDExtensionsManager::Get().OnExtensionRegistered().RemoveAll(this);
-	CleanUpDisableCPUThrottlingDelegate();
+void SChaosVDMainTab::ExtendStatusToolbar()
+{
+	FName StatusBarToolbarID = FName(StatusBarID.ToString() + TEXT(".Toolbar"));
+
+	if (UToolMenu* StatusToolBarMenu = UToolMenus::Get()->ExtendMenu(StatusBarToolbarID))
+	{
+		FToolMenuSection& ConnectionStatusSection = StatusToolBarMenu->AddSection("ConnectionStatus");
+
+		constexpr bool bNoIndent = true;
+		constexpr bool bSearchable = false;
+		ConnectionStatusSection.AddEntry(FToolMenuEntry::InitWidget("ConnectionStatusBar", SNew(Chaos::VD::SConnectionStatusBar), FText::GetEmpty(), bNoIndent, bSearchable));
+	}
 }
 
 void SChaosVDMainTab::BindUICommands(const TSharedRef<FUICommandList>& InGlobalUICommandsRef)

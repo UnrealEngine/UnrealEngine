@@ -175,6 +175,7 @@ public:
 private:
 
 	void ExtendMainToolbar();
+	void ExtendStatusToolbar();
 
 	TSharedPtr<SNotificationItem> CreateProcessingTraceDataNotification();
 

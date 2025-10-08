@@ -136,6 +136,8 @@ public:
 		return AccumulatedRecordingTime;
 	}
 
+	UE_API int64 GetBufferedDataBytesSize() const;
+
 	/** [Deprecated] Returns the full path of the active recording file*/
 	UE_DEPRECATED(5.7, "This method is no longer used. Use GetCurrentTraceSessionDetails")
 	UE_API FString GetLastRecordingFileNamePath() const;

@@ -153,6 +153,16 @@ int32 FChaosVDRuntimeModule::GenerateUniqueID()
 	return NewID;
 }
 
+int64 FChaosVDRuntimeModule::GetBufferedDataBytesSize() const
+{
+	if (RelayWriter)
+	{
+		return RelayWriter->GetQueuedBytesNum();
+	}
+
+	return 0;
+}
+
 FString FChaosVDRuntimeModule::GetLastRecordingFileNamePath() const
 {
 	return FString();

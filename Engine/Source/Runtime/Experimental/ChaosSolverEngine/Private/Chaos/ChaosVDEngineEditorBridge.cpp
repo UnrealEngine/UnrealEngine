@@ -176,6 +176,7 @@ bool FChaosVDEngineEditorBridge::BroadcastSessionStatus(float DeltaTime)
 	StatusMessage.InstanceId = FApp::GetInstanceId();
 	StatusMessage.bIsRecording = RuntimeModule.IsRecording();
 	StatusMessage.ElapsedTime = RuntimeModule.GetAccumulatedRecordingTime();
+	StatusMessage.BufferedDataBytesSize = RuntimeModule.GetBufferedDataBytesSize();
 
 	RemoteSessionsManager->PublishRecordingStatusUpdate(StatusMessage);
 

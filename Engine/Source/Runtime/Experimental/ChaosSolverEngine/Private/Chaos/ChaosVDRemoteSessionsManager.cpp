@@ -42,6 +42,11 @@ bool FChaosVDSessionInfo::IsRecording() const
 	return LastKnownRecordingState.bIsRecording;
 }
 
+uint64 FChaosVDSessionInfo::GetBufferedBytesNum() const
+{
+	return LastKnownRecordingState.BufferedDataBytesSize;
+}
+
 EChaosVDRecordingMode FChaosVDSessionInfo::GetRecordingMode() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -68,6 +73,16 @@ bool FChaosVDSessionInfo::IsConnected() const
 	return false;
 }
 
+void FChaosVDSessionInfo::SetReceivedBytesPerSecond(uint64 InNewBytesPerSecond)
+{
+	ReceivedBytesPerSecond = InNewBytesPerSecond;
+}
+
+uint64 FChaosVDSessionInfo::GetReceivedBytesPerSecond() const
+{
+	return ReceivedBytesPerSecond;
+}
+
 bool FChaosVDMultiSessionInfo::IsRecording() const
 {
 	bool bIsRecording = false;
@@ -82,6 +97,18 @@ bool FChaosVDMultiSessionInfo::IsRecording() const
 	});
 
 	return bIsRecording;
+}
+
+uint64 FChaosVDMultiSessionInfo::GetBufferedBytesNum() const
+{
+	uint64 BufferedBytesNum = 0;
+	EnumerateInnerSessions([&BufferedBytesNum](const TSharedRef<FChaosVDSessionInfo>& InSessionRef)
+	{
+		BufferedBytesNum += InSessionRef->GetBufferedBytesNum();
+		return true;
+	});
+
+	return BufferedBytesNum;
 }
 
 EChaosVDRecordingMode FChaosVDMultiSessionInfo::GetRecordingMode() const

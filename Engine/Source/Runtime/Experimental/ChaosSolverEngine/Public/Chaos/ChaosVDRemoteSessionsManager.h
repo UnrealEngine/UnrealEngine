@@ -75,6 +75,9 @@ struct FChaosVDRecordingStatusMessage
 	UPROPERTY()
 	float ElapsedTime = false;
 
+	UPROPERTY()
+	int64 BufferedDataBytesSize = 0;
+
 	UE_DEPRECATED(5.7, "Please get the trace details directly from the session info object")
 	FChaosVDTraceDetails TraceDetails;
 };
@@ -249,6 +252,7 @@ public:
 	CHAOSSOLVERENGINE_API const FChaosVDTraceDetails& GetConnectionDetails();
 
 	CHAOSSOLVERENGINE_API virtual bool IsRecording() const;
+	CHAOSSOLVERENGINE_API virtual uint64 GetBufferedBytesNum() const;
 
 	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetRecordingMode() const;
@@ -266,10 +270,16 @@ public:
 		return SessionTypeAttributes;
 	}
 
+	CHAOSSOLVERENGINE_API void SetReceivedBytesPerSecond(uint64 InNewBytesPerSecond);
+	CHAOSSOLVERENGINE_API uint64 GetReceivedBytesPerSecond() const;
+
 protected:
 	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	EChaosVDRecordingMode LastRequestedRecordingMode = EChaosVDRecordingMode::Invalid;
 	FChaosVDTraceDetails LastKnownConnectionDetails;
+
+	uint64 ReceivedBytesPerSecond = 0;
+	
 	const EChaosVDRemoteSessionAttributes SessionTypeAttributes;
 
 	friend class FChaosVDRemoteSessionsManager;
@@ -288,6 +298,7 @@ struct FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
 	virtual ~FChaosVDMultiSessionInfo() override = default;
 
 	CHAOSSOLVERENGINE_API virtual bool IsRecording() const override;
+	CHAOSSOLVERENGINE_API virtual uint64 GetBufferedBytesNum() const override;
 
 	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetRecordingMode() const override;

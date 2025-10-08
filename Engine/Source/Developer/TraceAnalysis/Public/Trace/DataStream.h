@@ -100,6 +100,8 @@ public:
 	 */
 	UE_API bool BindToExistingConnection(FSocket&& ExistingConnectedSocket);
 
+	UE_API virtual int32 Read(void* Data, uint32 Size) override;
+
 private:
 	enum
 	{
@@ -110,7 +112,6 @@ private:
 
 	// IInStream interface
 	UE_API virtual bool WaitUntilReady() override;
-	UE_API virtual int32 Read(void* Data, uint32 Size) override;
 	UE_API virtual void Close() override;
 
 	// FRunnable interface

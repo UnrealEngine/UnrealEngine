@@ -27,7 +27,6 @@ namespace Chaos::VD
 		{
 		}
 
-
 		virtual ~FAsyncProgressNotification() override;
 
 		/** Updates the current progress
@@ -45,9 +44,65 @@ namespace Chaos::VD
 		FText NotificationTitle;
 	};
 
+	class IRemoteSessionDataStream
+	{
+	public:
+		virtual ~IRemoteSessionDataStream() = default;
+		virtual FGuid GetOwningRemoteSessionID() const = 0;
+		virtual uint64 UpdateAndGetBytesReadSinceLastMeasurement() = 0;
+	};
+
+	class FSessionStreamStatsUpdater : FTSTickerObjectBase
+	{
+	public:
+		virtual ~FSessionStreamStatsUpdater() override;
+
+		explicit FSessionStreamStatsUpdater(IRemoteSessionDataStream* const DataStreamInstance)
+			: DataStreamInstance(DataStreamInstance)
+		{
+		}
+
+	private:
+		virtual bool Tick(float DeltaTime) override;
+	
+		IRemoteSessionDataStream* DataStreamInstance;
+
+		double ElapsedTimeSinceLastUpdate = 0.0;
+	};
+
+	class FDirectSocketStream : public UE::Trace::FDirectSocketStream, public IRemoteSessionDataStream
+	{
+	public:
+
+		FDirectSocketStream() = delete;
+
+		explicit FDirectSocketStream(FGuid InRemoteSessionID) : BytesReadSinceLastMeasurement(0), RemoteSessionID(InRemoteSessionID), StatsUpdater(this)
+		{
+		}
+
+		explicit FDirectSocketStream(FGuid InRemoteSessionID, TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter)
+			: UE::Trace::FDirectSocketStream(MoveTemp(InFileWriter)),
+			BytesReadSinceLastMeasurement(0),
+			RemoteSessionID(InRemoteSessionID),
+			StatsUpdater(this)
+		{
+		}
+
+		virtual int32 Read(void* Data, uint32 Size) override;
+
+		virtual FGuid GetOwningRemoteSessionID() const override;
+		virtual uint64 UpdateAndGetBytesReadSinceLastMeasurement() override;
+	
+	private:
+		std::atomic<uint64> BytesReadSinceLastMeasurement;
+		FGuid RemoteSessionID;
+
+		FSessionStreamStatsUpdater StatsUpdater;
+	};
+
 	/** A trace data stream object that listens for data coming from a relay stream
 	 * via CVD's Engine Editor Bridge object */
-	class FRelayDataStream : public UE::Trace::IInDataStream
+	class FRelayDataStream : public UE::Trace::IInDataStream,  public IRemoteSessionDataStream
 	{
 	public:
 		explicit FRelayDataStream(FGuid InRemoteSessionID);
@@ -58,9 +113,11 @@ namespace Chaos::VD
 		void EnqueueRelayedData(const TConstArrayView<uint8> InTraceDataBuffer);
 		void EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer);
 
+		virtual FGuid GetOwningRemoteSessionID() const override;
+		virtual uint64 UpdateAndGetBytesReadSinceLastMeasurement() override;
+
 	private:
 		virtual int32 Read(void* Dest, uint32 DestSize) override;
-
 		virtual void Close() override;
 		virtual bool WaitUntilReady() override;
 
@@ -74,6 +131,9 @@ namespace Chaos::VD
 		FGuid RemoteSessionID = FGuid();
 
 		TUniquePtr<FArchiveFileWriterGeneric> FileWriter;
+
+		std::atomic<uint64> BytesReadSinceLastMeasurement;
+		FSessionStreamStatsUpdater StatsUpdater;
 	};
 }
 
@@ -145,13 +205,21 @@ public:
 	 */
 	FString ConnectToLiveSession(FStringView InSessionHost, uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
 
+
+	UE_DEPRECATED(5.8, "Please use the version that takes a Remote Session ID")
+	FString ConnectToLiveSession_Direct( uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr)
+	{
+		return FString();
+	};
+
 	/**
 	 * Opens up a direct trace stream and waits for data
+	 * @param RemoteSessionID Session ID to which we want to connect to
 	 * @param OutSessionPort Number of the port we open for this session
 	 * @param ExistingRecordingPtr Ptr to an existing recording instance to append the new CVD data to, if any
 	 * @return Session Name
 	 */
-	FString ConnectToLiveSession_Direct(uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
+	FString ConnectToLiveSession_Direct(FGuid RemoteSessionID, uint16& OutSessionPort, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr);
 
 	/**
 	 * Opens up a relay trace stream and waits for data
