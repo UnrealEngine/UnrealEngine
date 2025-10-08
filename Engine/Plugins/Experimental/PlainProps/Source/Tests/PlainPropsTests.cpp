@@ -19,6 +19,7 @@
 #include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalRead.h"
 #include "PlainPropsRead.h"
+#include "PlainPropsSpecify.h"
 #include "PlainPropsVisualize.h"
 #include "PlainPropsWrite.h"
 #include "Templates/UnrealTemplate.h"
