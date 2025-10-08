@@ -395,23 +395,6 @@ void UE::Interchange::FTaskParsing::Execute()
 	TMap<FString, FTaskParsingRenameInfo> RenameAssets;
 	TSet<FString> CreatedTasksAssetNames; // Tracks for which asset name we have created a task so that we don't have 2 tasks for the same asset name
 
-	//If we find nothing to import, we notify the user
-	if (TaskDatas.Num() == 0)
-	{
-		for(TObjectPtr<UInterchangeTranslatorBase> Translator : AsyncHelper->Translators)
-		{
-			//We need a valid translator to add a result message
-			if (!Translator || AsyncHelper->bCancel)
-			{
-				continue;
-			}
-			UInterchangeResultError_Generic* ErrorResult = NewObject<UInterchangeResultError_Generic>(GetTransientPackage(), UInterchangeResultError_Generic::StaticClass());
-			ErrorResult->Text = NSLOCTEXT("InterchangeTaskParsing", "TranslatorNoAssetImported", "There was no data to import in the provided source data.");
-			ErrorResult->SourceAssetName = Translator->GetSourceData()->GetFilename();
-			Translator->AddMessage(ErrorResult);
-		}
-	}
-
 	TArray<uint64> CompletionPrerequistes;
 	const int32 PoolWorkerThreadCount = FTaskGraphInterface::Get().GetNumWorkerThreads() / 2;
 	const int32 MaxNumWorker = FMath::Max(PoolWorkerThreadCount, 1);

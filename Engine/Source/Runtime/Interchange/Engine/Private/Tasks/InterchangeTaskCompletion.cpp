@@ -210,10 +210,12 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 	//No need anymore of the translators sources
 	AsyncHelper->ReleaseTranslatorsSource();
 
+	bool bImportedSomething = false;
+
 	if (!AsyncHelper->bCancel)
 	{
 		//Broadcast OnAssetPostImport/OnAssetPostReimport for each imported asset
-		AsyncHelper->IterateImportedAssetsPerSourceIndex([AsyncHelper](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
+		AsyncHelper->IterateImportedAssetsPerSourceIndex([AsyncHelper, &bImportedSomething](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
 			{
 				for (const FImportAsyncHelper::FImportedObjectInfo& AssetInfo : AssetInfos)
 				{
@@ -229,10 +231,12 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 						{
 							//Notify the asset registry, only when we have created the asset
 							FAssetRegistryModule::AssetCreated(Asset);
+							bImportedSomething = true;
 						}
 						else if (AsyncHelper->TaskData.ReimportObject && AsyncHelper->TaskData.ReimportObject == Asset)
 						{
 							UInterchangeManager::GetInterchangeManager().OnAssetPostReimport.Broadcast(Asset);
+							bImportedSomething = true;
 						}
 						//We broadcast this event for both import and reimport.
 						UInterchangeManager::GetInterchangeManager().OnAssetPostImport.Broadcast(Asset);
@@ -258,12 +262,13 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 			});
 
 		//Iterate the Scene Actors
-		AsyncHelper->IterateImportedSceneObjectsPerSourceIndex([AsyncHelper](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
+		AsyncHelper->IterateImportedSceneObjectsPerSourceIndex([AsyncHelper, &bImportedSomething](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
 			{
 				for (const FImportAsyncHelper::FImportedObjectInfo& SceneObjectInfo : AssetInfos)
 				{
 					if (AActor* Actor = Cast<AActor>(SceneObjectInfo.ImportedObject.TryLoad()))
 					{
+						bImportedSomething = true;
 						for (UInterchangePipelineBase* PipelineBase : AsyncHelper->Pipelines)
 						{
 							PipelineBase->ScriptedExecutePostBroadcastPipeline(AsyncHelper->BaseNodeContainers[SourceIndex].Get()
@@ -310,6 +315,23 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 
 				UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange import cancelled [%s]"), *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
 			});
+	}
+
+	if (!bImportedSomething && !AsyncHelper->bCancel)
+	{
+		for (TObjectPtr<UInterchangeTranslatorBase> Translator : AsyncHelper->Translators)
+		{
+			// We need a valid translator to add a result message
+			if (!Translator)
+			{
+				continue;
+			}
+
+			UInterchangeResultError_Generic* ErrorResult = NewObject<UInterchangeResultError_Generic>(GetTransientPackage(), UInterchangeResultError_Generic::StaticClass());
+			ErrorResult->Text = NSLOCTEXT("InterchangeTaskCompletion", "NothingImported", "There was nothing to import from the provided source data using the chosen pipeline options.");
+			ErrorResult->SourceAssetName = Translator->GetSourceData()->GetFilename();
+			Translator->AddMessage(ErrorResult);
+		}
 	}
 
 	AsyncHelper->AssetImportResult->SetDone();
