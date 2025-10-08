@@ -794,7 +794,6 @@ namespace UnrealBuildTool
 						OutFile.AddUnnamedField("-utf8output");
 						OutFile.AddUnnamedField(String.Format("-Platform={0}", BuildProduct.Platform.ToString()));
 						OutFile.AddUnnamedField(String.Format("-TargetPlatform={0}", BuildProduct.Platform.ToString()));
-						OutFile.AddUnnamedField("-ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:BlueprintNativizationMethod=Disabled");
 						OutFile.AddUnnamedField("-Compressed");
 						OutFile.AddUnnamedField("-IterativeCooking");
 						OutFile.AddUnnamedField("-IterativeDeploy");
