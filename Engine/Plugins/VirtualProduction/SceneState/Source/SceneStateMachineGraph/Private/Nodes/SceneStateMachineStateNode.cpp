@@ -2,6 +2,7 @@
 
 #include "Nodes/SceneStateMachineStateNode.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineGraphSchema.h"

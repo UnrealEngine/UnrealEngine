@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Nodes/SceneStateMachineTaskNode.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "SceneStateBindingDelegates.h"
 #include "SceneStateBindingUtils.h"
 #include "SceneStateMachineGraphSchema.h"
