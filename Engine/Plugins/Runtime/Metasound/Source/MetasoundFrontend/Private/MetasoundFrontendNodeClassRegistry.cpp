@@ -701,7 +701,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				*FNodeClassRegistryTransaction::LexToString(TransactionType),
 				*InKey.ToString()))
 			{
-				UE_LOG(LogMetaSound, Warning,
+				UE_LOG(LogMetaSound, Verbose,
 					TEXT("Failed to find active %s tasks for the graph '%s'."),
 					*FNodeClassRegistryTransaction::LexToString(TransactionType),
 					*InKey.ToString());
