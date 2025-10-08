@@ -180,6 +180,17 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 		ListViewItems.Add(MakeShared<FFileTreeItem>(Item));
 	}
 
+	if (CanCheckOut())
+	{
+		for (const auto& Item : InArgs._Items.Get())
+		{
+			if (Item->IsCheckedOutOther() && !Item->CanCheckout()) // Is it an exclusive checkout?
+			{
+				CheckedOutByOther.Add(Item);
+			}
+		}
+	}
+
 	TSharedRef<SHeaderRow> HeaderRowWidget = SNew(SHeaderRow);
 
 	if (bAllowUncheckFiles)
@@ -320,7 +331,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 					{
 						if (IsWarningPanelVisible() == EVisibility::Visible)
 						{
-							return ChangeListDescriptionTextCtrl->GetText().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+							return IsDescriptionWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 						}
 						else
 						{
@@ -343,7 +354,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 					{
 						if (IsWarningPanelVisible() == EVisibility::Visible)
 						{
-							return !ChangeListDescriptionTextCtrl->GetText().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+							return IsValidationWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 						}
 						else
 						{
@@ -354,7 +365,30 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 				.Padding(5)
 				[
 					SNew(SErrorText)
-					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListErrorWarning", "Errors need to be fixed to submit")) // Other errors exist and a better mechanism should be built in to display the right error. 
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListErrorWarning", "Errors need to be fixed to submit"))
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.Visibility_Lambda(
+					[this]()
+					{
+						if (IsWarningPanelVisible() == EVisibility::Visible)
+						{
+							return IsCheckoutWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						else
+						{
+							return EVisibility::Collapsed;
+						}
+					}
+				)
+				.Padding(5)
+				[
+					SNew(SErrorText)
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListCheckedOutWarning", "Checkouts by other users need to be cleared to submit"))
 				]
 			]
 		];
@@ -767,6 +801,23 @@ void SSourceControlSubmitWidget::Tick(const FGeometry& AllottedGeometry, const d
 	ISourceControlModule::Get().Tick();
 
 	FTSTicker::GetCoreTicker().Tick(InDeltaTime);
+
+	// The user can release locks in-widget, so need to check for lock status changes.
+	if (CheckedOutByOther.Num() > 0)
+	{
+		for (int32 Index = 0; Index < CheckedOutByOther.Num(); /* */)
+		{
+			const FSourceControlStateRef& State = CheckedOutByOther[Index];
+			if (State->IsCheckedOutOther() && !State->CanCheckout())
+			{
+				++Index;
+			}
+			else
+			{
+				CheckedOutByOther.RemoveAtSwap(Index);
+			}
+		}
+	}
 }
 
 ECheckBoxState SSourceControlSubmitWidget::GetToggleSelectedState() const
@@ -870,7 +921,7 @@ FReply SSourceControlSubmitWidget::SaveAndCloseClicked()
 
 bool SSourceControlSubmitWidget::IsSubmitEnabled() const
 {
-	return bAllowSubmit && !ChangeListDescriptionTextCtrl->GetText().IsEmpty() && ListViewItems.Num() > 0;
+	return bAllowSubmit && !ChangeListDescriptionTextCtrl->GetText().IsEmpty() && ListViewItems.Num() > 0 && CheckedOutByOther.Num() == 0;
 }
 
 
@@ -878,6 +929,29 @@ EVisibility SSourceControlSubmitWidget::IsWarningPanelVisible() const
 {
 	return IsSubmitEnabled() ? EVisibility::Collapsed : EVisibility::Visible;
 }
+
+bool SSourceControlSubmitWidget::IsValidationWarningVisible() const
+{
+	const bool bValidationWarningVisible = !bAllowSubmit;
+	return bValidationWarningVisible;
+}
+
+bool SSourceControlSubmitWidget::IsCheckoutWarningVisible() const
+{
+	const bool bValidationWarningVisible = IsValidationWarningVisible();
+	const bool bCheckoutWarningVisible = CheckedOutByOther.Num() > 0;
+	return bCheckoutWarningVisible && !bValidationWarningVisible;
+}
+
+bool SSourceControlSubmitWidget::IsDescriptionWarningVisible() const
+{
+	const bool bValidationWarningVisible = IsValidationWarningVisible();
+	const bool bCheckoutWarningVisible = IsCheckoutWarningVisible();
+	const bool bDescriptionWarningVisible = ChangeListDescriptionTextCtrl->GetText().IsEmpty();
+	return bDescriptionWarningVisible && !bValidationWarningVisible && !bCheckoutWarningVisible;
+}
+
+
 
 
 void SSourceControlSubmitWidget::OnCheckStateChanged_KeepCheckedOut(ECheckBoxState InState)

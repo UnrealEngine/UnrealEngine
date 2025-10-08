@@ -130,6 +130,11 @@ private:
 	/** Check if the warning panel should be visible. */
 	EVisibility IsWarningPanelVisible() const;
 
+	/** Check if the warning should be visible in the warning panel. */
+	bool IsValidationWarningVisible() const;
+	bool IsCheckoutWarningVisible() const;
+	bool IsDescriptionWarningVisible() const;
+
 	/** Called when the Keep checked out Checkbox is changed */
 	void OnCheckStateChanged_KeepCheckedOut(ECheckBoxState InState);
 
@@ -197,6 +202,9 @@ private:
 	/** Collection of objects (Widgets) to display in the List View. */
 	TArray<FChangelistTreeItemPtr> ListViewItems;
 
+	/** Collection of states that are checked out by other users. */
+	TArray<FSourceControlStateRef> CheckedOutByOther;
+
 	/** Pointer to the parent modal window */
 	TWeakPtr<SWindow> ParentFrame;
 
@@ -212,6 +220,7 @@ private:
 	/** Whether a diff against the depot may be performed from within the submit dialog */
 	bool bAllowDiffAgainstDepot;
 
+	/** Whether the content verse path should be shown or not */
 	bool bShowingContentVersePath;
 
 	/** Specify which column to sort with */
