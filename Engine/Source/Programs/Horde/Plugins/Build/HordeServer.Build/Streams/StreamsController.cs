@@ -269,8 +269,10 @@ namespace HordeServer.Streams
 		/// <param name="filter">The filter to apply to the results</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// Returns 200 OK with list of filtered commits. Partial failures for batch retrieval are indicated via the <see cref="MissingCommitsHeader"/> header.
-		/// <remarks>This endpoint is a workaround to retrieve large sets of changes which would result in 414 reponses from <see cref=GetChangesAsync"/>.
-		/// <remarks>Any commits that were not found or that threw exceptions are stored in the <see cref="MissingCommitsHeader"/> response header.</remarks>
+		/// <remarks>
+		/// This endpoint is a workaround to retrieve large sets of changes which would result in 414 reponses from <see cref="GetChangesAsync"/>.
+		/// Any commits that were not found or that threw exceptions are stored in the <see cref="MissingCommitsHeader"/> response header.
+		/// </remarks>
 		[HttpPost]
 		[Route("/api/v1/streams/{streamId}/changes")]
 		[ProducesResponseType(typeof(List<GetCommitResponse>), 200)]
