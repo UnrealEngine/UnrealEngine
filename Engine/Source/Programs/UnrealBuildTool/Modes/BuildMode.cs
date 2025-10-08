@@ -164,8 +164,13 @@ namespace UnrealBuildTool
 				}
 			}
 
+			bool warnOnNoPartition = false;
+#if DEBUG
+			warnOnNoPartition = true; // Pvs target writes three files that is not covered by partition
+#endif
+
 			CppDependencyCache cppDependencyCache = new();
-			FileHashCache fileHashCache = new(true, true);
+			FileHashCache fileHashCache = new(warnOnNoPartition, true);
 			List<Task> tasks = [];
 
 			// Parse and build the targets
