@@ -102,14 +102,14 @@ namespace PCGComponent
 		FPCGManagedActorLoadingScope()
 		{
 #if WITH_EDITOR
-			bShouldLoadActors = CVarLoadManagedActorsForCleanup.GetValueOnAnyThread();
+			bShouldLoadActors = ensure(!IsGarbageCollecting()) && CVarLoadManagedActorsForCleanup.GetValueOnAnyThread();
 #endif
 		}
 
 		FPCGManagedActorLoadingScope(bool bInShouldLoadActors)
 		{
 #if WITH_EDITOR
-			bShouldLoadActors = bInShouldLoadActors;
+			bShouldLoadActors = ensure(!IsGarbageCollecting()) && bInShouldLoadActors;
 #endif
 		}
 
@@ -1946,6 +1946,9 @@ void UPCGComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UPCGComponent::OnUnregister()
 {
 #if WITH_EDITOR
+	// Track that we were unregistered through loading to avoid clean up
+	bUnregisteredThroughLoading = UE::GetIsEditorLoadingPackage();
+
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
 		if (!PCGHelpers::IsRuntimeOrPIE())
@@ -2319,6 +2322,8 @@ void UPCGComponent::OnRegister()
 	Super::OnRegister();
 
 #if WITH_EDITOR
+	bUnregisteredThroughLoading = false;
+
 	// Disable auto-refreshing on preview actors until we have something more robust on the execution side.
 	if (GetOwner() && GetOwner()->bIsEditorPreviewActor)
 	{

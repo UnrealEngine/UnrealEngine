@@ -662,6 +662,9 @@ protected:
 private:
 	/** Track if component should disable 'bIsComponentPartitioned'. Used to deprecate partitioned components in non-WP levels before support for partitioning in non-WP levels. */
 	bool bDisableIsComponentPartitionedOnLoad = false;
+
+	/** Track if component was unregistered while in a loading scope. */
+	bool bUnregisteredThroughLoading = false;
 #endif // WITH_EDITORONLY_DATA
 	
 	UPROPERTY()

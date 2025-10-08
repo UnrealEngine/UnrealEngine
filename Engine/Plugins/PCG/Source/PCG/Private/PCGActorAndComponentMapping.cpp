@@ -565,9 +565,15 @@ void FPCGActorAndComponentMapping::UnregisterPartitionedPCGComponent(UPCGCompone
 		}
 	}
 
-	for (APCGPartitionActor* Actor : PartitionActorsToCleanUp)
+#if WITH_EDITOR
+	// Avoid removing graph instances when we are being unloaded (non-destructive)
+	if(!InComponent->bUnregisteredThroughLoading)
+#endif
 	{
-		Actor->RemoveGraphInstance(InComponent);
+		for (APCGPartitionActor* Actor : PartitionActorsToCleanUp)
+		{
+			Actor->RemoveGraphInstance(InComponent);
+		}
 	}
 }
 
