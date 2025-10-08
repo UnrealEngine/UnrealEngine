@@ -8,6 +8,8 @@
 #include "IImageWrapperModule.h"
 #include "Modules/ModuleManager.h"
 
+#include "ImageUtils.h"
+
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
 
@@ -157,6 +159,34 @@ TArray64<uint8> GetGrayscaleImageData(const FString& InFullImagePath)
 	}
 
 	return ImageData;
+}
+
+TOptional<FImage> GetImage(const FString& InFullImagePath)
+{
+	FImage Image;
+	bool bSuccess = FImageUtils::LoadImage(*InFullImagePath, Image);
+	if (!bSuccess)
+	{
+		return {};
+	}
+
+	if (Image.Format != ERawImageFormat::BGRA8)
+	{
+		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+	}
+
+	return Image;
+}
+
+TArray64<uint8> GetImageData(const FString& InFullImagePath)
+{
+	TOptional<FImage> MaybeImage = GetImage(InFullImagePath);
+	if (MaybeImage.IsSet())
+	{
+		return MaybeImage.GetValue().RawData;
+	}
+
+	return TArray64<uint8>();
 }
 
 TPair<TArray<FString>, TArray<FString>> FilterFramePaths(const UFootageCaptureData* InCaptureData, FFilteringPredicate InPredicate)

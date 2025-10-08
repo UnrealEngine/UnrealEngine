@@ -22,6 +22,8 @@ UE_API TArray<FString> GetImagePaths(TObjectPtr<UImgMediaSource> InImgMediaSourc
 UE_API FString GetStringFromTimespan(const FTimespan& InTimespan);
 UE_API TOptional<FImage> GetGrayscaleImage(const FString& InFullImagePath);
 UE_API TArray64<uint8> GetGrayscaleImageData(const FString& InFullImagePath);
+UE_API TOptional<FImage> GetImage(const FString& InFullImagePath);
+UE_API TArray64<uint8> GetImageData(const FString& InFullImagePath);
 
 UE_API TPair<TArray<FString>, TArray<FString>> FilterFramePaths(const UFootageCaptureData* InCaptureData, FFilteringPredicate InPredicate);
 UE_API TPair<TArray<FString>, TArray<FString>> FilterFramePaths(const TPair<TArray<FString>, TArray<FString>>& InImagePaths,

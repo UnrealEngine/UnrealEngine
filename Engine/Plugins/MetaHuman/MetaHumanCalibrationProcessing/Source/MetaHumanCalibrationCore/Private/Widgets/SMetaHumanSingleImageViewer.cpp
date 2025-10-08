@@ -2,6 +2,7 @@
 
 #include "Widgets/SMetaHumanSingleImageViewer.h"
 
+#include "Utils/MetaHumanCalibrationUtils.h"
 #include "ImageUtils.h"
 
 void SMetaHumanCalibrationSingleImageViewer::Construct(const FArguments& InArgs)
@@ -43,7 +44,13 @@ void SMetaHumanCalibrationSingleImageViewer::ShowImage(int32 InImageIndex)
 		CameraImageTexture = nullptr;
 	}
 
-	CameraImageTexture.Reset(FImageUtils::ImportFileAsTexture2D(Images[InImageIndex]));
+	TOptional<FImage> MaybeImage = UE::MetaHuman::Image::GetImage(Images[InImageIndex]);
+	if (!MaybeImage.IsSet())
+	{
+		return;
+	}
+
+	CameraImageTexture.Reset(FImageUtils::CreateTexture2DFromImage(MaybeImage.GetValue()));
 
 	CameraImageViewerBrush.SetResourceObject(CameraImageTexture.Get());
 	CameraImageViewerBrush.SetImageSize(FVector2D(CameraImageTexture->GetSizeX(), CameraImageTexture->GetSizeY()));
