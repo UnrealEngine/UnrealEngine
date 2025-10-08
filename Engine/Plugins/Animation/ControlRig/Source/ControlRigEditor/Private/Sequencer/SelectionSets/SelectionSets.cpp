@@ -1657,6 +1657,7 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 		const FScopedTransaction Transaction(LOCTEXT("KeySelectionSet_transaction", "Key Selection Set"), !GIsTransacting);
 
 		TArray<FGuid> AllGuids;
+		TMap<UControlRig*, TArray<FRigElementKey>> SelectedControls;
 		if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 		{
 			SetItem->GetAllChildren(this, AllGuids);
@@ -1678,23 +1679,22 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 										{
 											if (UMovieSceneControlRigParameterTrack* CRTrack = GetControlRigTrack(InSequencer, ControlRig))
 											{
+												TArray<FRigElementKey> ControlKeys;
 												for (const FAIESelectionSetItemName& Name : CurrentSetItem->Names)
 												{
 													FName ControlName(*Name.Name);
 													if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(CRTrack->GetSectionToKey(ControlName)))
 													{
 														CRSection->Modify();
-														TArrayView<FMovieSceneFloatChannel*> BaseFloatChannels = CRSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 														if (FRigControlElement* Control = ControlRig->FindControl(ControlName))
 														{
-															int32 StartIndex = 0, EndIndex = 0;
-															if (FControlRigKeys::GetStartEndIndicesForControl(CRSection, Control, StartIndex, EndIndex))
-															{
-																SetCurrentKeys<FMovieSceneFloatChannel, float>(BaseFloatChannels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
-
-															}
+															ControlKeys.Add(Control->GetKey());
 														}
 													}
+												}
+												if (ControlKeys.Num() > 0)
+												{
+													SelectedControls.Add(ControlRig, ControlKeys);
 												}
 											}
 										}
@@ -1710,11 +1710,7 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 													if (Section)
 													{
 														Section->Modify();
-														TArrayView<FMovieSceneDoubleChannel*> BaseDoubleChannels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-														const int32 NumChannels = BaseDoubleChannels.Num();
-														const int32 StartIndex = 0;
-														const int32 EndIndex = NumChannels - 1;
-														SetCurrentKeys<FMovieSceneDoubleChannel, double>(BaseDoubleChannels, StartIndex, EndIndex, DefaultInterpolation, FrameNumber);
+														MovieSceneToolHelpers::AddTransformKeysForObject(Object.Get(), EMovieSceneTransformChannel::AllTransform);
 													}
 												}
 											}
@@ -1725,6 +1721,11 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 						}
 					}
 				}
+			}
+			if (FControlRigParameterTrackEditor::CurrentEditor && SelectedControls.Num() > 0)
+			{
+				EMovieSceneTransformChannel Channel = EMovieSceneTransformChannel::AllTransform;
+				FControlRigParameterTrackEditor::CurrentEditor->SetKeysOnControls(SelectedControls, Channel);
 			}
 			InSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 

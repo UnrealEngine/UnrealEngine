@@ -56,6 +56,7 @@
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "IMovieScenePlayer.h"
+#include "TrackEditors/TransformTrackEditor.h"
 #include "Tracks/MovieSceneCinematicShotTrack.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "Tracks/MovieScene3DConstraintTrack.h"
@@ -6066,6 +6067,15 @@ bool MovieSceneToolHelpers::AddTransformKeys(
 
 	return true;
 }
+
+void MovieSceneToolHelpers::AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel ChannelToKey)
+{
+	if (F3DTransformTrackEditor::CurrentEditor)
+	{
+		F3DTransformTrackEditor::CurrentEditor->AddTransformKeysForObject(Object, ChannelToKey, ESequencerKeyMode::ManualKeyForced);
+	}
+}
+
 
 void AddUnwoundKey(FMovieSceneDoubleChannel& Channel, FFrameNumber Time, double Value)
 {

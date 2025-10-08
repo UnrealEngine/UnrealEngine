@@ -118,6 +118,7 @@
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Editor/Constraints/ConstraintCreationOptions.h"
 
+
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
 
 bool FControlRigParameterTrackEditor::bControlRigEditModeWasOpen = false;
@@ -125,7 +126,8 @@ TArray <TPair<UClass*, TArray<FName>>> FControlRigParameterTrackEditor::Previous
 
 TAutoConsoleVariable<bool> CVarAutoGenerateControlRigTrack(TEXT("ControlRig.Sequencer.AutoGenerateTrack"), true, TEXT("When true automatically create control rig tracks in Sequencer when a control rig is added to a level."));
 
-TAutoConsoleVariable<bool> CVarSelectedKeysSelectControls(TEXT("ControlRig.Sequencer.SelectedKeysSelectControls"), false, TEXT("When true when we select a key in Sequencer it will select the Control, by default false."));
+TAutoConsoleVariable<bool>	
+CVarSelectedKeysSelectControls(TEXT("ControlRig.Sequencer.SelectedKeysSelectControls"), false, TEXT("When true when we select a key in Sequencer it will select the Control, by default false."));
 
 TAutoConsoleVariable<bool> CVarSelectedSectionSetsSectionToKey(TEXT("ControlRig.Sequencer.SelectedSectionSetsSectionToKey"), true, TEXT("When true when we select a channel in a section, if it's the only section selected we set it as the Section To Key, by default false."));
 
@@ -263,6 +265,7 @@ static bool DoesControlRigAllowMultipleInstances(const FTopLevelAssetPath& InGen
 
 bool FControlRigParameterTrackEditor::bAutoGenerateControlRigTrack = true;
 FCriticalSection FControlRigParameterTrackEditor::ControlUndoTransactionMutex;
+FControlRigParameterTrackEditor* FControlRigParameterTrackEditor::CurrentEditor = nullptr;
 
 FControlRigParameterTrackEditor::FControlRigParameterTrackEditor(TSharedRef<ISequencer> InSequencer)
 	: FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>(InSequencer)
@@ -295,7 +298,8 @@ void FControlRigParameterTrackEditor::OnInitialize()
 	{
 		return;
 	}
-	
+	FControlRigParameterTrackEditor::CurrentEditor = this;
+
 	UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
 	UMovieScene* MovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr;
 	
@@ -535,6 +539,7 @@ FControlRigParameterTrackEditor::~FControlRigParameterTrackEditor()
 	{
 		GEditor->UnregisterForUndo(this);
 	}
+	FControlRigParameterTrackEditor::CurrentEditor = nullptr;
 
 	FMovieSceneToolsModule::Get().UnregisterAnimationBakeHelper(this);
 }
@@ -644,6 +649,8 @@ void FControlRigParameterTrackEditor::ObjectImplicitlyRemoved(UObject* InObject)
 
 void FControlRigParameterTrackEditor::OnRelease()
 {
+	FControlRigParameterTrackEditor::CurrentEditor = nullptr;
+
 	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
 	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
 	for (FDelegateHandle& Handle : ConstraintHandlesToClear)
@@ -729,7 +736,7 @@ void FControlRigParameterTrackEditor::OnRelease()
 
 		if (OnMovieSceneBindingsChangeHandle.IsValid())
 		{
-			Sequencer->OnChannelChanged().Remove(OnMovieSceneBindingsChangeHandle);
+			Sequencer->OnMovieSceneBindingsChanged().Remove(OnMovieSceneBindingsChangeHandle);
 			OnMovieSceneBindingsChangeHandle.Reset();
 		}
 
@@ -2438,6 +2445,36 @@ bool FControlRigParameterTrackEditor::CanAddTransformKeysForSelectedObjects() co
 	return false;
 }
 
+void FControlRigParameterTrackEditor::SetKeysOnControls(const TMap<UControlRig*, TArray<FRigElementKey>>& SelectedControls, EMovieSceneTransformChannel Channel)
+{
+	const EControlRigContextChannelToKey ChannelsToKey = static_cast<EControlRigContextChannelToKey>(Channel);
+
+	static constexpr bool bInConstraintSpace = true;
+	FRigControlModifiedContext NotifyDrivenContext;
+	NotifyDrivenContext.SetKey = EControlRigSetKey::Always;
+	for (const TPair<UControlRig*, TArray<FRigElementKey>>& Selection : SelectedControls)
+	{
+		UControlRig* ControlRig = Selection.Key;
+		if (const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
+		{
+			if (UObject* Object = ObjectBinding->GetBoundObject())
+			{
+				const FName Name(*ControlRig->GetName());
+
+				for (const FRigElementKey& ControlKey : Selection.Value)
+				{
+					if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+					{
+						AddControlKeys(Object, ControlRig, Name, ControlKey.Name, ChannelsToKey,
+							ESequencerKeyMode::ManualKeyForced, FLT_MAX, bInConstraintSpace);
+						FControlRigEditMode::NotifyDrivenControls(ControlRig, ControlElement->GetKey(), NotifyDrivenContext);
+					}
+				}
+			}
+		}
+	}
+}
+
 void FControlRigParameterTrackEditor::OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
 {
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
@@ -2458,34 +2495,9 @@ void FControlRigParameterTrackEditor::OnAddTransformKeysForSelectedObjects(EMovi
 	{
 		return;
 	}
-	const EControlRigContextChannelToKey ChannelsToKey = static_cast<EControlRigContextChannelToKey>(Channel); 
 	FScopedTransaction KeyTransaction(LOCTEXT("SetKeysOnControls", "Set Keys On Controls"), !GIsTransacting);
-
-	static constexpr bool bInConstraintSpace = true;
-	FRigControlModifiedContext NotifyDrivenContext;
-	NotifyDrivenContext.SetKey = EControlRigSetKey::Always;
-	for (const TPair<UControlRig*, TArray<FRigElementKey>>& Selection : SelectedControls)
-	{
-		UControlRig* ControlRig = Selection.Key;
-		if (const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
-		{
-			if (UObject* Object = ObjectBinding->GetBoundObject())
-			{
-				const FName Name(*ControlRig->GetName());
-			
-				const TArray<FName> ControlNames = ControlRig->CurrentControlSelection();
-				for (const FName& ControlName : ControlNames)
-				{
-					if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
-					{
-						AddControlKeys(Object, ControlRig, Name, ControlName, ChannelsToKey,
-							ESequencerKeyMode::ManualKeyForced, FLT_MAX, bInConstraintSpace);
-						FControlRigEditMode::NotifyDrivenControls(ControlRig, ControlElement->GetKey(), NotifyDrivenContext);
-					}
-				}
-			}
-		}
-	}
+	SetKeysOnControls(SelectedControls, Channel);
+	
 }
 
 //function to evaluate a Control and Set it on the ControlRig
@@ -4363,7 +4375,10 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 
 			bool bMaskKeyOut = (SectionToKey->GetControlNameMask(ControlElement->GetFName()) == false);
 			bool bSetKey = ParameterName.IsNone() || (ControlElement->GetFName() == ParameterName && !bMaskKeyOut);
-
+			if (bSetKey == false)
+			{
+				continue;
+			}
 			FRigControlValue ControlValue = InControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
 
 			switch (ControlElement->Settings.ControlType)
@@ -4704,7 +4719,7 @@ FKeyPropertyResult FControlRigParameterTrackEditor::AddKeysToControlRig(
 	FKeyPropertyResult KeyPropertyResult;
 	
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
-	if (!Sequencer)
+	if (!Sequencer || GeneratedKeys.Num() <= 0)
 	{
 		return KeyPropertyResult;
 	}
@@ -4781,7 +4796,10 @@ void FControlRigParameterTrackEditor::AddControlKeys(
 
 	TSharedRef<FGeneratedTrackKeys> GeneratedKeys = MakeShared<FGeneratedTrackKeys>();
 	GetControlRigKeys(InControlRig, RigControlName, ChannelsToKey, KeyMode, ParamSection, *GeneratedKeys, bInConstraintSpace);
-	
+	if (GeneratedKeys->Num() <= 0)
+	{
+		return;
+	}
 	TGuardValue<bool> Guard(bIsDoingSelection, true);
 
 	auto OnKeyProperty = [=, this](FFrameNumber Time) -> FKeyPropertyResult
@@ -4902,7 +4920,7 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 
 		FName ControlName = ControlElement->GetFName();
 		const FChannelMapInfo* pChannelIndex = Section->ControlChannelMap.Find(ControlName);
-		if (!pChannelIndex || pChannelIndex->GeneratedKeyIndex == INDEX_NONE)
+		if (!pChannelIndex || pChannelIndex->GeneratedKeyIndex == INDEX_NONE || RigControlName != ControlName)
 		{
 			continue;
 		}
@@ -6785,3 +6803,5 @@ FControlRigEditMode* FControlRigParameterTrackEditor::GetEditMode(bool bForceAct
 }
 
 #undef LOCTEXT_NAMESPACE
+
+

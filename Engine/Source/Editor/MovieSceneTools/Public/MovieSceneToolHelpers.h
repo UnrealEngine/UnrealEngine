@@ -1216,6 +1216,14 @@ public:
 		const TArray<FTransform>& InLocalTransforms,
 		const EMovieSceneTransformChannel& InChannels);
 
+	/**
+	* Adds transform keys to a specific object, using it's current transform
+
+	* @param Object The object to add keys to.
+	* @param ChannelToKey The channels to add keys to.
+*	*/
+	static UE_API void AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel ChannelToKey);
+
 	/** Import an animation sequence's root transforms into a transform section */
 	static UE_API void ImportAnimSequenceTransforms(const TSharedRef<ISequencer>& Sequencer, const FAssetData& Asset, UMovieScene3DTransformTrack* TransformTrack);
 

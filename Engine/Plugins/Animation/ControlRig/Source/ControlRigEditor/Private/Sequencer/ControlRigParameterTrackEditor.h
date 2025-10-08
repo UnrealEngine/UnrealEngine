@@ -107,6 +107,14 @@ public:
 	 */
 	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
 
+
+	/**
+	*
+	* Cached version of the current track editor, that lets other animaiton tools call specific functions. in particularly setting keys on
+	* current values
+	* 
+	**/
+	static FControlRigParameterTrackEditor* CurrentEditor;
 public:
 
 	// ISequencerTrackEditor interface
@@ -136,6 +144,8 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
+	//function to set keys on controls
+	void SetKeysOnControls(const TMap<UControlRig*, TArray<FRigElementKey>>& Controls, EMovieSceneTransformChannel Channel);
 private:
 
 	void ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults);

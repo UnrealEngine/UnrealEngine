@@ -76,7 +76,7 @@ void GetActorAndSceneComponentFromObject( UObject* Object, AActor*& OutActor, US
 	}
 }
 
-
+F3DTransformTrackEditor* F3DTransformTrackEditor::CurrentEditor = nullptr;
 FName F3DTransformTrackEditor::TransformPropertyName("Transform");
 
 F3DTransformTrackEditor::F3DTransformTrackEditor( TSharedRef<ISequencer> InSequencer )
@@ -116,10 +116,14 @@ F3DTransformTrackEditor::F3DTransformTrackEditor( TSharedRef<ISequencer> InSeque
 		AddTransformProperty(RotationProperty, EMovieSceneTransformChannel::Rotation);
 		AddTransformProperty(Scale3DProperty, EMovieSceneTransformChannel::Scale);
 	}
+	F3DTransformTrackEditor::CurrentEditor = this;
+
 }
 
 F3DTransformTrackEditor::~F3DTransformTrackEditor()
 {
+	F3DTransformTrackEditor::CurrentEditor = nullptr;
+
 	if (GEditor != nullptr)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -160,6 +164,8 @@ void F3DTransformTrackEditor::OnRelease()
 			LevelVC->ViewFOV = LevelVC->FOVAngle;
 		}
 	}
+	F3DTransformTrackEditor::CurrentEditor = nullptr;
+
 }
 
 TSharedRef<ISequencerTrackEditor> F3DTransformTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> InSequencer )
