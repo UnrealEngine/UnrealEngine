@@ -13,16 +13,10 @@
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
-#include "HAL/FileManager.h"
 #include "HAL/LowLevelMemStats.h"
-#include "Logging/MessageLog.h"
-#include "Async/Async.h"
-#include "Async/TaskGraphInterfaces.h"
 
 extern double GPrepareForLoadTime;
 extern double GPerformLoadTime;
-
-#define LOCTEXT_NAMESPACE "ConfigSystem"
 
 namespace
 {
@@ -38,30 +32,11 @@ namespace
 	constexpr int32 KeyFlag_UseGlobalCache = 1;
 	constexpr int32 KeyFlag_UsePluginCache = 2;
 	constexpr int32 KeyFlag_AssumeExists = 4;
-	constexpr int32 KeyFlag_Deprecated_Plugin = 8;
-	constexpr int32 KeyFlag_Deprecated_Other = 16;
-	// if you add a KeyFlag, increase NumFlagsBits below!
 
-	constexpr int32 NumStaticLayerBits = 6; // needs to hold the length of GConfigLayers (or any custom layers, which is highly unlikely to ever be longer than GConfigLayers)
-	constexpr int32 NumExpansionBits = 4; // needs to hold the length of GConfigExpansions
-	constexpr int32 NumPlatformBits = 4; // needs to hold the length of the longest IniPlatformParent chains (which are generally going always be < 4)
-	constexpr int32 NumFlagsBits = 5; // needs to hold KeyFlags above
-	constexpr int32 NumDynamicLayerBits = 32 - (NumStaticLayerBits + NumExpansionBits + NumPlatformBits + NumFlagsBits); // needs to hold all the dynamic layers
-
-	constexpr int32 DynamicKeyOffset = NumStaticLayerBits + NumExpansionBits + NumPlatformBits + NumFlagsBits;
-	constexpr int32 LayerOffset = NumExpansionBits + NumPlatformBits + NumFlagsBits;
-	constexpr int32 ExpansionOffset = NumPlatformBits + NumFlagsBits;
-	constexpr int32 PlatformOffset = NumFlagsBits;
-	constexpr int32 FlagsOffset = 0;
-
-	static_assert(UE_ARRAY_COUNT(GConfigLayers) < (1 << NumStaticLayerBits), "Need more NumStaticLayerBits");
-	static_assert(UE_ARRAY_COUNT(GConfigExpansions) < (1 << NumExpansionBits), "Need more NumExpansionBits");
-	static_assert(NumDynamicLayerBits > 4, "NumDynamicLayerBits is very small. Dynamic layers could overflow!");
-
-	constexpr int32 GetStaticKey(int32 LayerIndex, int32 ExpansionIndex, int32 PlatformIndex, int32 Flags)
-	{
-		return (LayerIndex << LayerOffset) + (ExpansionIndex << ExpansionOffset) + (PlatformIndex << PlatformOffset) + (Flags << FlagsOffset);
-	}
+	constexpr int32 NumLayerBits = 6;
+	constexpr int32 NumExpansionBits = 6;
+	constexpr int32 NumPlatformBits = 6;
+	constexpr int32 NumFlagsBits = 3;
 }
 
 
@@ -901,17 +876,6 @@ void FConfigContext::AddStaticLayersToHierarchy(TArray<FString>* GatheredLayerFi
 			}
 			FlagPartOfKey |= KeyFlag_AssumeExists;
 		}
-		if (EnumHasAnyFlags(Layer.Flag, EConfigLayerFlags::Deprecated))
-		{
-			if (Layers == GPluginLayers)
-			{
-				FlagPartOfKey |= KeyFlag_Deprecated_Plugin;
-			}
-			else
-			{
-				FlagPartOfKey |= KeyFlag_Deprecated_Other;
-			}
-		}
 
 		// start replacing basic variables
 		FString LayerPath = PerformBasicReplacements(Layer.Path, *BaseIniName);
@@ -1046,41 +1010,6 @@ void FConfigContext::AddStaticLayersToHierarchy(TArray<FString>* GatheredLayerFi
 }
 
 
-// either show an editor warning, or just write to log for non-editor
-// NOTE: For tirst checkin, it will just log a warning, then once we have settled, we can checkin
-// more in-your-face behavior
-static void ProcessDeprecation(const FString& File, const FText& MessageText)
-{
-	if (!IsInGameThread())
-	{
-		AsyncTask(ENamedThreads::GameThread, [File, MessageText]() { ProcessDeprecation(File, MessageText); });
-		return;
-	}
-
-	FFormatNamedArguments Arguments;
-	Arguments.Add(TEXT("File"), FText::FromString(File));
-	Arguments.Add(TEXT("Message"), MessageText);
-	FText Msg = FText::Format(LOCTEXT("DeprecatedConfigFile", "Found a deprecated '{File}' - {Message}"), Arguments);
-
-	//if (GIsEditor)
-	//{
-	//	static TSet<FString> AlreadyWarnedKeys;
-
-	//	FString AbsPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*File);
-
-	//	FMessageLog EditorErrors("EditorErrors");
-	//	TSharedRef<FTokenizedMessage> Message = EditorErrors.Message(EMessageSeverity::Warning);
-	//	if (File.EndsWith(TEXT(".ini")))
-	//	{
-	//		Message->AddToken(FURLToken::Create(FString::Printf(TEXT("file://%s"), *AbsPath), LOCTEXT("DeprecatedGFPConfig_URLCLick", "Click to open file")));
-	//	}
-	//	Message->AddToken(FTextToken::Create(Msg));
-	//	EditorErrors.Notify();
-	//}
-
-	UE_LOG(LogConfig, Warning, TEXT("%s"), *Msg.ToString());
-	//ensureAlwaysMsgf(false, TEXT("%s"), *Msg.ToString());
-}
 
 /**
  * This will completely load .ini file hierarchy into the passed in FConfigFile. The passed in FConfigFile will then
@@ -1141,15 +1070,6 @@ bool FConfigContext::LoadIniFileHierarchy()
 		}
 
 		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found %s!"), *IniFileName);
-
-		if (HierarchyIt.Key & KeyFlag_Deprecated_Plugin)
-		{
-			ProcessDeprecation(IniFileName, LOCTEXT("RenameToDefault", "Rename to Default<PluginName>.ini'"));
-		}
-		if (HierarchyIt.Key & KeyFlag_Deprecated_Other)
-		{
-			ProcessDeprecation(IniFileName, LOCTEXT("RenameToDefault", "Unknown reason, check ConfigHierarchy.h for EConfigLayerFlags::Deprecated that might trigger this."));
-		}
 
 		bool bDoEmptyConfig = false;
 		//UE_LOG(LogConfig, Log,  TEXT( "Combining configFile: %s" ), *IniList(IniIndex) );
@@ -1360,6 +1280,20 @@ bool FConfigContext::GenerateDestIniFile()
 	FConfigFileHierarchy
 -----------------------------------------------------------------------------*/
 
+constexpr int32 DynamicKeyOffset = NumLayerBits + NumExpansionBits + NumPlatformBits + NumFlagsBits;
+constexpr int32 LayerOffset = NumExpansionBits + NumPlatformBits + NumFlagsBits;
+constexpr int32 ExpansionOffset = NumPlatformBits + NumFlagsBits;
+constexpr int32 PlatformOffset = NumFlagsBits;
+constexpr int32 FlagsOffset = 0;
+
+
+constexpr int32 GetStaticKey(int32 LayerIndex, int32 ExpansionIndex, int32 PlatformIndex, int32 Flags)
+{
+	return (LayerIndex << LayerOffset) + (ExpansionIndex << ExpansionOffset) + (PlatformIndex << PlatformOffset) + (Flags << FlagsOffset);
+}
+
+static_assert(UE_ARRAY_COUNT(GConfigLayers) < (1 << NumLayerBits), "Need more NumLayerBits");
+static_assert(UE_ARRAY_COUNT(GConfigExpansions) < (1 << NumExpansionBits), "Need more NumExpansionBits");
 
 FConfigFileHierarchy::FConfigFileHierarchy()
 	: KeyGen(1 << DynamicKeyOffset)
@@ -1369,7 +1303,6 @@ FConfigFileHierarchy::FConfigFileHierarchy()
 
 int32 FConfigFileHierarchy::GenerateDynamicKey()
 {
-	checkf((KeyGen + 1) < (1 << NumDynamicLayerBits), TEXT("The dynamic layer's index overflowed in FConfigFileHierarchy::GenerateDynamicKey(). We will need to fiddle with the number of assigned bits in the key, or extend to int64"));;
 	return ++KeyGen;
 }
 
@@ -1462,5 +1395,3 @@ void FConfigContext::VisualizeHierarchy(FOutputDevice& Ar, const TCHAR* IniName)
 
 	Ar.Logf(TEXT("======================================================="));
 }
-
-#undef LOCTEXT_NAMESPACE

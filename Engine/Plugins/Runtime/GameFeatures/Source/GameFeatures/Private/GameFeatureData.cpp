@@ -5,7 +5,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "Engine/AssetManager.h"
 #include "GameFeaturesSubsystem.h"
-#include "HAL/FileManager.h"
 #include "InstallBundleUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
@@ -16,7 +15,6 @@
 #include "DeviceProfiles/DeviceProfileFragment.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Interfaces/IPluginManager.h"
-#include "Logging/MessageLog.h"
 
 #if WITH_EDITOR
 #include "Settings/EditorExperimentalSettings.h"
@@ -132,41 +130,6 @@ namespace GameFeatureData
 #endif // #if WITH_EDITOR
 }
 
-// either show an editor warning, or just write to log for non-editor
-// NOTE: For tirst checkin, it will just log a warning, then once we have settled, we can checkin
-// more in-your-face behavior
-static void ProcessDeprecation(const FString& File)
-{
-	if (!IsInGameThread())
-	{
-		AsyncTask(ENamedThreads::GameThread, [File]() { ProcessDeprecation(File); });
-		return;
-	}
-
-	FFormatNamedArguments Arguments;
-	Arguments.Add(TEXT("File"), FText::FromString(File));
-	FText Msg = FText::Format(LOCTEXT("DeprecatedGFPConfig", "Found a deprecated, old-style, GFP config file '{File}'. Rename if to the new Default<PluginName>.ini style, and MAKE SURE to add + tokens before array properties (like other ini files would have). In the future, this file will not be loaded."), Arguments);
-
-	//if (GIsEditor)
-	//{
-	//	static TSet<FString> AlreadyWarnedKeys;
-
-	//	FString AbsPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*File);
-
-	//	FMessageLog EditorErrors("EditorErrors");
-	//	TSharedRef<FTokenizedMessage> Message = EditorErrors.Message(EMessageSeverity::Warning);
-	//	if (File.EndsWith(TEXT(".ini")))
-	//	{
-	//		Message->AddToken(FURLToken::Create(FString::Printf(TEXT("file://%s"), *AbsPath), LOCTEXT("DeprecatedGFPConfig_URLCLick", "Click to open file")));
-	//	}
-	//	Message->AddToken(FTextToken::Create(Msg));
-	//	EditorErrors.Notify();
-	//}
-
-	UE_LOG(LogConfig, Warning, TEXT("%s"), *Msg.ToString());
-	//	ensureAlwaysMsgf(false, TEXT("%s"), *Msg.ToString());
-}
-
 void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalledFilename)
 {
 	const FString PluginName = FPaths::GetBaseFilename(PluginInstalledFilename);
@@ -174,9 +137,8 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 	static bool bUseNewDynamicLayers = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewDynamicLayers"))->GetInt() != 0;
 	bool bIncludePluginNameInBranchName = true;
 
-	// UE_DEPRECATED(5.8, "Handle old-style named GFP .ini files - keeping for a bit to tell licensees, as well as any straggling merges of streams into Main")
-	// (Using the UE_DEPRECATED tag above just so we can find this later to delete the whole block)
-	// This old path will be removed. See ProcessDeprecation() has the error messaging
+	// DEPRECATED NAMING PATH - must keep because these files are read in as a single file, not in a hierarchical way, so 
+	// they don't have the + syntax for arrays
 	{
 		const FString PluginConfigDir = FPaths::GetPath(PluginInstalledFilename) / TEXT("Config/");
 		const FString EngineConfigDir = FPaths::EngineConfigDir();
@@ -192,7 +154,8 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 		FConfigFile& PluginConfig = GConfig->Add(PluginConfigFilename, FConfigFile());
 		if (FConfigCacheIni::LoadExternalIniFile(PluginConfig, *PluginName, *EngineConfigDir, *PluginConfigDir, bIsBaseIniName, nullptr, bForceReloadFromDisk, bWriteDestIni))
 		{
-			ProcessDeprecation(PluginConfigFilename);
+			// This is the deprecated loading path that doesn't handle cases like + in arrays
+			UE_LOG(LogGameFeatures, Log, TEXT("Loaded deprecated config %s, rename to start with Default for normal parsing"), *PluginConfigFilename);
 
 			// register this plugin, so the ConfigContext.Load, and future loads, know about it
 			if (bUseNewDynamicLayers)
