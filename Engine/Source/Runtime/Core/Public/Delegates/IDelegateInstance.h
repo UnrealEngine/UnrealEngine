@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Concepts/Dereferenceable.h"
 #include "Concepts/Pointer.h"
+#include "Concepts/PointerLike.h"
 #include "Templates/TypeHash.h" 
 #include "UObject/NameTypes.h"
 #include "Delegates/DelegateSettings.h"
@@ -87,10 +87,10 @@ public:
 		UserObject = (const void*)InUserObject;
 		bIsUObject = std::is_convertible_v<UserObjectType*, UObject*>;
 	}
-	template<UE::CDereferenceable PtrWrapperType>
+	template<UE::CPointerLike PtrWrapperType>
 		requires !UE::CPointer<PtrWrapperType>
 	UE_REWRITE FDelegateUserObject(const PtrWrapperType& InPtrWrapper)
-		: FDelegateUserObject(&*InPtrWrapper)
+		: FDelegateUserObject(InPtrWrapper ? &*InPtrWrapper : nullptr)
 	{
 	}
 	UE_FORCEINLINE_HINT bool IsUObject() const
