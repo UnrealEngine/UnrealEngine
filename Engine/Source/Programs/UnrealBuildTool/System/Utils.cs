@@ -1537,7 +1537,7 @@ namespace UnrealBuildTool
 			// look for -project=<path>, if it does not exist check arguments for anything that has .uproject in it
 			if (!Arguments.TryGetValue("-Project=", out CandidateProjectPath) )
 			{
-				Logger.LogDebug("No project arugment provided while trying to parse Project File. Attempting fallback parsing to attempt to find a Project File.");
+				Logger.LogDebug("No project argument provided while trying to parse Project File. Attempting fallback parsing to attempt to find a Project File.");
 
 				// Go through the argument list and try to match poorly (or well..) formed arguments like 
 				// EngineTest, EngineTest.uproject

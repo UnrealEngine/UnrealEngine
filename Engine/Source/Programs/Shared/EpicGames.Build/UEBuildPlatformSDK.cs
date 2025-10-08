@@ -2233,7 +2233,7 @@ namespace EpicGames.Core
 
 					if (!RunAutoSDKHooks(AutoSDKRoot, GetAutoSDKDirectoryForMainVersion(), DesiredSDKLevel, SDKHookType.Install, false))
 					{
-						Logger.LogDebug("Failed to install required SDK {SdkVersion}.  Attemping to uninstall", GetAutoSDKDirectoryForMainVersion());
+						Logger.LogDebug("Failed to install required SDK {SdkVersion}.  Attempting to uninstall", GetAutoSDKDirectoryForMainVersion());
 						RunAutoSDKHooks(AutoSDKRoot, GetAutoSDKDirectoryForMainVersion(), DesiredSDKLevel, SDKHookType.Uninstall, false);
 						return;
 					}

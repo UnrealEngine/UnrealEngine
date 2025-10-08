@@ -4950,7 +4950,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			if (BypassGradlePackaging && !bEnableBundle && !bSkipGradleBuild && !bOnlyGradleGeneration && !bCreateFromScratch)
 			{
-				Logger.LogInformation("Attemping BypassGradlePackaging");
+				Logger.LogInformation("Attempting BypassGradlePackaging");
 				int BuildListComboRemaining = BuildListComboTotal;
 
 				foreach (Tuple<UnrealArch, string> build in BuildList)
@@ -4969,7 +4969,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 					string ApkFilename = Path.GetFileNameWithoutExtension(OutputPath).Replace("UnrealGame", ProjectName);
 					string DestApkName = Path.Combine(DestApkDirectory, ApkFilename + ".apk");
 
-					// As we are always making seperate APKs we need to put the architecture into the name
+					// As we are always making separate APKs we need to put the architecture into the name
 					DestApkName = AndroidToolChain.InlineArchName(DestApkName, Arch);
 
 					if (!File.Exists(SourceSOName))
@@ -5343,7 +5343,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 					string ApkFilename = Path.GetFileNameWithoutExtension(OutputPath).Replace("UnrealGame", ProjectName);
 					DestApkName = Path.Combine(DestApkDirectory, ApkFilename + ".apk");
 
-					// As we are always making seperate APKs we need to put the architecture into the name
+					// As we are always making separate APKs we need to put the architecture into the name
 					DestApkName = AndroidToolChain.InlineArchName(DestApkName, Arch);
 
 					bool bUseAFS = true;
@@ -5415,7 +5415,7 @@ popd
 					string ApkFilename = Path.GetFileNameWithoutExtension(OutputPath).Replace("UnrealGame", ProjectName);
 					DestApkName = Path.Combine(DestApkDirectory, ApkFilename + ".apk");
 
-					// As we are always making seperate APKs we need to put the architecture into the name
+					// As we are always making separate APKs we need to put the architecture into the name
 					DestApkName = AndroidToolChain.InlineArchName(DestApkName, Arch);
 
 					if (!bOnlyGradleGeneration && !File.Exists(SourceSOName))
