@@ -235,15 +235,92 @@ namespace HordeServer.Streams
 			}
 
 			List<ICommit>? commits = null;
+			IReadOnlyCollection<string> failedCommits = [];
 
 			if (changeNumbers != null) // Batch commit request path.
 			{
-				commits = new List<ICommit>(changeNumbers.Length);
-				ConcurrentBag<string> failedCommits = [];
+				(commits, failedCommits) = await GetBatchedCommitsAsync(streamConfig, changeNumbers, cancellationToken);
+			}
+			else // Change range & tag request path.
+			{
+				commits = await _commitService.GetCollection(streamConfig).FindAsync(min, max, results, commitTags, cancellationToken).ToListAsync(cancellationToken);
+			}
 
-				// This is a pre-emptive measure as to not inundate our SCM with too many concurrent requests.
-				using SemaphoreSlim maxSCMActiveRequests = new SemaphoreSlim(MaxConcurrentSCMChangeRequests);
-				Task<ICommit?>[] commitServiceTasks = [.. changeNumbers.Select(async id =>
+			// Store any failed commits (only populated through batch commit request path) into the response header.
+			if (failedCommits.Count > 0)
+			{
+				Response.Headers.Append(MissingCommitsHeader, String.Join(",", failedCommits));
+			}
+
+			List<GetCommitResponse> responses = new List<GetCommitResponse>(commits.Count);
+			foreach (ICommit commit in commits)
+			{
+				IUser? author = await _userCollection.GetCachedUserAsync(commit.AuthorId, cancellationToken);
+				responses.Add(CreateGetCommitResponse(commit, author!, null, null));
+			}
+			return responses.ConvertAll(x => PropertyFilter.Apply(x, filter));
+		}
+
+		/// <summary>
+		/// Gets a list of changes for a stream
+		/// </summary>
+		/// <param name="streamId">The stream id</param>
+		/// <param name="changeNumbers">Array of specific changelist IDs to retrieve for the stream.</param>
+		/// <param name="filter">The filter to apply to the results</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// Returns 200 OK with list of filtered commits. Partial failures for batch retrieval are indicated via the <see cref="MissingCommitsHeader"/> header.
+		/// <remarks>This endpoint is a workaround to retrieve large sets of changes which would result in 414 reponses from <see cref=GetChangesAsync"/>.
+		/// <remarks>Any commits that were not found or that threw exceptions are stored in the <see cref="MissingCommitsHeader"/> response header.</remarks>
+		[HttpPost]
+		[Route("/api/v1/streams/{streamId}/changes")]
+		[ProducesResponseType(typeof(List<GetCommitResponse>), 200)]
+		public async Task<ActionResult<List<object>>> GetBatchedChangesAsync(StreamId streamId, [FromBody] CommitId[]? changeNumbers = null,  PropertyFilter? filter = null, CancellationToken cancellationToken = default)
+		{
+			StreamConfig? streamConfig;
+			if (!_buildConfig.Value.TryGetStream(streamId, out streamConfig))
+			{
+				return NotFound(streamId);
+			}
+			if (!streamConfig.Authorize(StreamAclAction.ViewChanges, User))
+			{
+				return Forbid(StreamAclAction.ViewChanges, streamId);
+			}
+
+			List<ICommit>? commits;
+			IReadOnlyCollection<string> failedCommits = [];
+
+			if (changeNumbers != null)
+			{
+				(commits, failedCommits) = await GetBatchedCommitsAsync(streamConfig, changeNumbers, cancellationToken);
+			}
+			else
+			{
+				commits = new List<ICommit>();
+			}
+
+			// Store any failed commits into the response header.
+			if (failedCommits.Count > 0)
+			{
+				Response.Headers.Append(MissingCommitsHeader, String.Join(",", failedCommits));
+			}
+
+			List<GetCommitResponse> responses = new List<GetCommitResponse>(commits.Count);
+			foreach (ICommit commit in commits)
+			{
+				IUser? author = await _userCollection.GetCachedUserAsync(commit.AuthorId, cancellationToken);
+				responses.Add(CreateGetCommitResponse(commit, author!, null, null));
+			}
+			return responses.ConvertAll(x => PropertyFilter.Apply(x, filter));
+		}
+
+		async Task<(List<ICommit>, IReadOnlyCollection<string>)> GetBatchedCommitsAsync(StreamConfig streamConfig, CommitId[] changeNumbers, CancellationToken cancellationToken)
+		{
+			List<ICommit> commits = new List<ICommit>(changeNumbers.Length);
+			ConcurrentBag<string> failedCommits = [];
+
+			// This is a pre-emptive measure as to not inundate our SCM with too many concurrent requests.
+			using SemaphoreSlim maxSCMActiveRequests = new SemaphoreSlim(MaxConcurrentSCMChangeRequests);
+			Task<ICommit?>[] commitServiceTasks = [.. changeNumbers.Select(async id =>
 				{
 					await maxSCMActiveRequests.WaitAsync(cancellationToken);
 					try
@@ -262,29 +339,10 @@ namespace HordeServer.Streams
 					}
 				})];
 
-				ICommit?[] commitServiceResults = await Task.WhenAll(commitServiceTasks);
-				commits = [.. commitServiceResults.Where(c => c != null).Select(c => c!)];
+			ICommit?[] commitServiceResults = await Task.WhenAll(commitServiceTasks);
+			commits = [.. commitServiceResults.Where(c => c != null).Select(c => c!)];
 
-				// Store any failed commits into the response header.
-				if (!failedCommits.IsEmpty)
-				{
-					Response.Headers.Append(MissingCommitsHeader, String.Join(",", failedCommits));
-				}
-
-				commits = [.. commits.OrderByDescending(x => x.Id)];
-			}
-			else // Change range & tag request path.
-			{
-				commits = await _commitService.GetCollection(streamConfig).FindAsync(min, max, results, commitTags, cancellationToken).ToListAsync(cancellationToken);
-			}
-
-			List<GetCommitResponse> responses = new List<GetCommitResponse>();
-			foreach (ICommit commit in commits)
-			{
-				IUser? author = await _userCollection.GetCachedUserAsync(commit.AuthorId, cancellationToken);
-				responses.Add(CreateGetCommitResponse(commit, author!, null, null));
-			}
-			return responses.ConvertAll(x => PropertyFilter.Apply(x, filter));
+			return ([.. commits.OrderByDescending(x => x.Id)], failedCommits.ToList());
 		}
 
 		static GetCommitResponse CreateGetCommitResponse(ICommit commit, IUser author, IReadOnlyList<CommitTag>? tags, IReadOnlyList<string>? files)
