@@ -136,17 +136,17 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::StartContextualAnim(const F
 	}
 
 	const FName PrimaryRole = SceneAsset->GetPrimaryRole();
-	FContextualAnimSceneBindings Bindings = FContextualAnimSceneBindings(*SceneAsset, SectionIdx, AnimSetIdx);
+	FContextualAnimSceneBindings Bindings = FContextualAnimSceneBindings(*SceneAsset);
 
 	// Add primary actor to the contextual anim scene bindings
-	if (Bindings.BindActorToRole(*PrimaryActor, PrimaryRole) == false)
+	if (Bindings.BindActorToRole(*PrimaryActor, PrimaryRole, SectionIdx, AnimSetIdx) == false)
 	{
 		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Failed to bind PrimaryActor"), __FUNCTION__);
 		return false;
 	}
 
 	// Add secondary actor to the contextual anim scene bindings
-	if (Bindings.BindActorToRole(*SecondaryActor, SecondaryRole) == false)
+	if (Bindings.BindActorToRole(*SecondaryActor, SecondaryRole, SectionIdx, AnimSetIdx) == false)
 	{
 		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Failed to bind SecondaryActor"), __FUNCTION__);
 		return false;
@@ -156,7 +156,7 @@ bool UStateTreeTask_PlayContextualAnim_InstanceData::StartContextualAnim(const F
 	// @TODO: This will be replaced by a loop over a dynamic array once we have that
 	if (TertiaryActor && TertiaryRole != NAME_None)
 	{
-		if (Bindings.BindActorToRole(*TertiaryActor, TertiaryRole) == false)
+		if (Bindings.BindActorToRole(*TertiaryActor, TertiaryRole, SectionIdx, AnimSetIdx) == false)
 		{
 			UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Warning, TEXT("%hs Failed. Reason: Invalid TertiaryActor (%s) or Role (%s)"),
 				__FUNCTION__, *GetNameSafe(TertiaryActor), *TertiaryRole.ToString());

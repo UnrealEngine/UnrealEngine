@@ -321,11 +321,13 @@ UMotionWarpingComponent* FContextualAnimSceneBindingContext::GetMotionWarpingCom
 FContextualAnimSceneBinding::FContextualAnimSceneBinding(const FContextualAnimSceneBindingContext& InContext, const FContextualAnimTrack& InAnimTrack)
 {
 	Context = InContext;
-	AnimTrackIdx = InAnimTrack.AnimTrackIdx;
+	SetAnimTrack(InAnimTrack);
 }
 
 void FContextualAnimSceneBinding::SetAnimTrack(const FContextualAnimTrack& InAnimTrack) 
 {
+	SectionIdx = InAnimTrack.SectionIdx;
+	AnimSetIdx = InAnimTrack.AnimSetIdx;
 	AnimTrackIdx = InAnimTrack.AnimTrackIdx;
 }
 
@@ -370,8 +372,17 @@ FContextualAnimSceneBindings::FContextualAnimSceneBindings(const UContextualAnim
 	if (ensureAlways(InSceneAsset.HasValidData()))
 	{
 		SceneAsset = &InSceneAsset;
-		SectionIdx = InSectionIdx;
-		AnimSetIdx = InAnimSetIdx;
+		SectionIdx_DEPRECATED = InSectionIdx;
+		AnimSetIdx_DEPRECATED = InAnimSetIdx;
+		GenerateUniqueId();
+	}
+}
+
+FContextualAnimSceneBindings::FContextualAnimSceneBindings(const UContextualAnimSceneAsset& InSceneAsset)
+{
+	if (ensureAlways(InSceneAsset.HasValidData()))
+	{
+		SceneAsset = &InSceneAsset;
 		GenerateUniqueId();
 	}
 }
@@ -404,8 +415,8 @@ void FContextualAnimSceneBindings::Reset()
 {
 	Id = 0;
 	SceneAsset = nullptr;
-	SectionIdx = INDEX_NONE;
-	AnimSetIdx = INDEX_NONE;
+	SectionIdx_DEPRECATED = INDEX_NONE;
+	AnimSetIdx_DEPRECATED = INDEX_NONE;
 	Data.Reset();
 }
 
@@ -416,8 +427,49 @@ void FContextualAnimSceneBindings::Clear()
 
 bool FContextualAnimSceneBindings::ShouldSyncAnimation() const
 {
-	const FContextualAnimSceneSection* Section = IsValid() ? SceneAsset->GetSection(SectionIdx) : nullptr;
-	return Section ? Section->ShouldSyncAnimations() : false;
+	const FContextualAnimSceneBinding* SyncLeader = GetSyncLeader();
+	const FContextualAnimSceneSection* Section = SyncLeader ? SceneAsset->GetSection(SyncLeader->GetSectionIdx()) : nullptr;
+	if (Section == nullptr || Section->ShouldSyncAnimations() == false)
+	{
+		return false;
+	}
+
+	for (int32 Idx = 0; Idx < Data.Num(); Idx++)
+	{
+		if (Data[Idx].GetActor() != SyncLeader->GetActor() && Data[Idx].GetSectionIdx() != SyncLeader->GetSectionIdx())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FContextualAnimSceneBindings::ShouldBindingSyncAnimation(const FContextualAnimSceneBinding& Binding) const
+{
+	// Return true if the supplied Binding is not the SyncLeader, is in the same section as the SyncLeader 
+	// and SyncAnimation is set to true in the Scene Asset for that section
+
+	const FContextualAnimSceneBinding* SyncLeader = GetSyncLeader();
+	const FContextualAnimSceneSection* Section = SyncLeader ? SceneAsset->GetSection(SyncLeader->GetSectionIdx()) : nullptr;
+	return Section && Section->ShouldSyncAnimations() && SyncLeader->GetActor() != Binding.GetActor() && SyncLeader->GetSectionIdx() == Binding.GetSectionIdx();
+}
+
+bool FContextualAnimSceneBindings::AreAllBindingsInTheSameSection() const
+{
+	if (Data.Num() > 1)
+	{
+		const int8 SectionIdx = Data[0].GetSectionIdx();
+		for (int32 Idx = 1; Idx < Data.Num(); Idx++)
+		{
+			if (Data[Idx].GetSectionIdx() != SectionIdx)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
 }
 
 const FContextualAnimSceneBinding* FContextualAnimSceneBindings::GetSyncLeader() const
@@ -431,7 +483,7 @@ const FContextualAnimSceneBinding* FContextualAnimSceneBindings::GetPrimaryBindi
 	return IsValid() ? Data.FindByPredicate([this](const FContextualAnimSceneBinding& Item) { return GetRoleFromBinding(Item) == SceneAsset->GetPrimaryRole(); }) : nullptr;
 }
 
-bool FContextualAnimSceneBindings::BindActorToRole(AActor& ActorRef, FName Role)
+bool FContextualAnimSceneBindings::BindActorToRole(AActor& ActorRef, FName Role, int32 SectionIdx, int32 AnimSetIdx)
 {
 	const UContextualAnimSceneActorComponent* Comp = ActorRef.FindComponentByClass<UContextualAnimSceneActorComponent>();
 	if (Comp == nullptr)
@@ -471,7 +523,7 @@ const FContextualAnimTrack& FContextualAnimSceneBindings::GetAnimTrackFromBindin
 		return FContextualAnimTrack::EmptyTrack;
 	}
 
-	if (const FContextualAnimTrack* AnimTrack = GetSceneAsset()->GetAnimTrack(SectionIdx, AnimSetIdx, Binding.AnimTrackIdx))
+	if (const FContextualAnimTrack* AnimTrack = GetSceneAsset()->GetAnimTrack(Binding.SectionIdx, Binding.AnimSetIdx, Binding.AnimTrackIdx))
 	{
 		return *AnimTrack;
 	}
@@ -504,7 +556,7 @@ FTransform FContextualAnimSceneBindings::GetIKTargetTransformFromBinding(const F
 		return FTransform::Identity;
 	}
 
-	return GetSceneAsset()->GetIKTargetTransform(SectionIdx, AnimSetIdx, Binding.AnimTrackIdx, TrackName, Time);
+	return GetSceneAsset()->GetIKTargetTransform(Binding.SectionIdx, Binding.AnimSetIdx, Binding.AnimTrackIdx, TrackName, Time);
 }
 
 FTransform FContextualAnimSceneBindings::GetAlignmentTransformFromBinding(const FContextualAnimSceneBinding& Binding, const FName& TrackName, float Time) const
@@ -517,7 +569,7 @@ FTransform FContextualAnimSceneBindings::GetAlignmentTransformFromBinding(const 
 		return FTransform::Identity;
 	}
 
-	return GetSceneAsset()->GetAlignmentTransform(SectionIdx, AnimSetIdx, Binding.AnimTrackIdx, TrackName, Time);
+	return GetSceneAsset()->GetAlignmentTransform(Binding.SectionIdx, Binding.AnimSetIdx, Binding.AnimTrackIdx, TrackName, Time);
 }
 
 const FName& FContextualAnimSceneBindings::GetRoleFromBinding(const FContextualAnimSceneBinding& Binding) const
@@ -618,7 +670,7 @@ bool FContextualAnimSceneBindings::TryCreateBindings(const UContextualAnimSceneA
 
 	if (FContextualAnimSceneBindings::CheckConditions(SceneAsset, SectionIdx, AnimSetIdx, Params))
 	{
-		OutBindings = FContextualAnimSceneBindings(SceneAsset, SectionIdx, AnimSetIdx);
+		OutBindings = FContextualAnimSceneBindings(SceneAsset);
 		for (const auto& Pair : Params)
 		{
 			const FContextualAnimTrack* AnimTrackPtr = SceneAsset.GetAnimTrack(SectionIdx, AnimSetIdx, Pair.Key);
@@ -756,7 +808,7 @@ bool FContextualAnimSceneBindings::TryCreateBindings(const UContextualAnimSceneA
 	const int32 AnimSetIdxSelected = FindAnimSet(SceneAsset, SectionIdx, Params);
 	if (AnimSetIdxSelected != INDEX_NONE)
 	{
-		OutBindings = FContextualAnimSceneBindings(SceneAsset, SectionIdx, AnimSetIdxSelected);
+		OutBindings = FContextualAnimSceneBindings(SceneAsset);
 		for (const auto& Pair : Params)
 		{
 			const FContextualAnimTrack* AnimTrackPtr = SceneAsset.GetAnimTrack(SectionIdx, AnimSetIdxSelected, Pair.Key);
@@ -823,11 +875,23 @@ bool FContextualAnimSceneBindings::TryCreateBindings(const UContextualAnimSceneA
 	return TryCreateBindings(SceneAsset, SectionIdx, Params, OutBindings);
 }
 
+
 void FContextualAnimSceneBindings::CalculateWarpPoints(TArray<FContextualAnimWarpPoint>& OutWarpPoints) const
+{
+	// DEPRECATED: Use Section Index from Primary Binding until removed
+
+	const FContextualAnimSceneBinding* Binding = IsValid() ? GetPrimaryBinding() : nullptr;
+	if (Binding)
+	{
+		CalculateWarpPoints(OutWarpPoints, Binding->GetSectionIdx());
+	}
+}
+
+void FContextualAnimSceneBindings::CalculateWarpPoints(TArray<FContextualAnimWarpPoint>& OutWarpPoints, int32 SectionIdx) const
 {
 	if (IsValid())
 	{
-		if (const FContextualAnimSceneSection* Section = GetSceneAsset()->GetSection(GetSectionIdx()))
+		if (const FContextualAnimSceneSection* Section = GetSceneAsset()->GetSection(SectionIdx))
 		{
 			for (const FContextualAnimWarpPointDefinition& Def : Section->GetWarpPointDefinitions())
 			{
@@ -844,7 +908,7 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 	{
 		const UContextualAnimSceneAsset* Asset = SceneAsset.Get();
 		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Invalid Bindings. Id: %d Asset: %s HasValidData: %d Num: %d"), 
-			GetID(), *GetNameSafe(Asset), Asset ? Asset->HasValidData() : 0, Num());
+			GetID(), *GetNameSafe(Asset), Asset ? Asset->HasValidData() : 0, Num());  
 
 		return false;
 	}
@@ -940,13 +1004,12 @@ void FContextualAnimSceneBindings::TransitionTo(int32 NewSectionIdx, int32 NewAn
 
 	if (const FContextualAnimSet* AnimSet = SceneAsset->GetAnimSet(NewSectionIdx, NewAnimSetIdx))
 	{
-		SectionIdx = NewSectionIdx;
-		AnimSetIdx = NewAnimSetIdx;
-
 		for (FContextualAnimSceneBinding& Binding : Data)
 		{
-			if (const FContextualAnimTrack* AnimTrack = SceneAsset->GetAnimTrack(SectionIdx, AnimSetIdx, GetRoleFromBinding(Binding)))
+			if (const FContextualAnimTrack* AnimTrack = SceneAsset->GetAnimTrack(NewSectionIdx, NewAnimSetIdx, GetRoleFromBinding(Binding)))
 			{
+				Binding.SectionIdx = AnimTrack->SectionIdx;
+				Binding.AnimSetIdx = AnimTrack->AnimSetIdx;
 				Binding.AnimTrackIdx = AnimTrack->AnimTrackIdx;
 			}
 		}
