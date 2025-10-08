@@ -180,7 +180,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 		ListViewItems.Add(MakeShared<FFileTreeItem>(Item));
 	}
 
-	if (CanCheckOut())
+	if (CanCheckOut() && !bAllowUncheckFiles)
 	{
 		for (const auto& Item : InArgs._Items.Get())
 		{
