@@ -2232,6 +2232,7 @@ void IControlRigAssetInterface::CreateMemberVariablesOnLoad()
 			const FName VarName = FindHostMemberVariableUniqueName(NameValidator, Description.Name.ToString());
 			FRigVMExternalVariable ExternalVariable = Description.ToExternalVariable();
 			ExternalVariable.Name = VarName;
+			ExternalVariable.bIsPublic = true; // parameters get this set by default
 			const FName ResultName = GetRigVMAssetInterface()->AddHostMemberVariableFromExternal(ExternalVariable, FString());
 			if (!ResultName.IsNone())
 			{
