@@ -982,8 +982,6 @@ TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 
 	AutoRTFM::TransactThenOpen([&]
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8290");
-		
 		uint64 NestingCount = static_cast<uint64>(std::numeric_limits<uint16>::max()) + 42;
 		for (uint64 I = 0; I < NestingCount; ++I)
 		{

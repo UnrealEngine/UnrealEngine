@@ -473,7 +473,7 @@ UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*Uninstrument
 		}));
 }
 
-AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
+AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
 {
 	return TransactThenOpenImpl(UninstrumentedWork, Arg, ReturnAddress);
 }
@@ -847,11 +847,11 @@ extern "C" autortfm_result autortfm_transact(void (*UninstrumentedWork)(void*), 
 	return autortfm_committed;
 }
 
-extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg)
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_autortfm_transact_then_open(UninstrumentedWork, InstrumentedWork, Arg, __builtin_return_address(0));
+		return RTFM_autortfm_transact_then_open(UninstrumentedWork, Arg, __builtin_return_address(0));
 	}
 
 	return TransactThenOpenImpl(UninstrumentedWork, Arg, __builtin_return_address(0));

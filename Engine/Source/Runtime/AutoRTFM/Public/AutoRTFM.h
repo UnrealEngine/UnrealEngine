@@ -222,11 +222,10 @@ UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_transact(void (*Uninstrumen
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg);
+UE_AUTORTFM_API autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg) AUTORTFM_EXCEPT
 {
-	UE_AUTORTFM_UNUSED(InstrumentedWork);
 	UninstrumentedWork(Arg);
     return autortfm_committed;
 }
@@ -693,7 +692,6 @@ UE_AUTORTFM_CRITICAL_INLINE ETransactionResult TransactThenOpen(const FunctorTyp
 		static_cast<ETransactionResult>(
 			autortfm_transact_then_open(
 				&AutoRTFMFunctorInvoker<FunctorType>,
-				AutoRTFMLookupInstrumentedFunctorInvoker<FunctorType>(Functor),
 				const_cast<void*>(static_cast<const void*>(&Functor))));
 
 	return Result;
