@@ -210,7 +210,7 @@ void GenerateRibbonUVParams(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 #if HAS_RIBBON_ID
 	const int RibbonIndex = DispatchThreadId.x;
-	const int TotalNumRibbons = CommandBuffer[CommandBufferOffset * VERTEX_GEN_OUTPUT_DATA_STRIDE + VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_RIBBONS_OFFSET];
+	const int TotalNumRibbons = CommandBuffer[CommandBufferOffset * GetVertexGenOutputDataStride() + VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_RIBBONS_OFFSET];
 	
 	if (RibbonIndex < TotalNumRibbons)
 	{

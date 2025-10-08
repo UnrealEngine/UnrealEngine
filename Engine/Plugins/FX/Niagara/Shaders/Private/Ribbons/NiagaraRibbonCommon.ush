@@ -13,17 +13,11 @@
 #define PACKED_PER_RIBBON_STARTPARTICLEOFFSET 6
 #define PACKED_PER_RIBBON_ENDPARTICLEOFFSET 7
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-#define VERTEX_GEN_OUTPUT_DATA_STRIDE 15
-#else
-#define VERTEX_GEN_OUTPUT_DATA_STRIDE 5
-#endif
-
 #define VERTEX_GEN_OUTPUT_DATA_FINALIZATION_INDIRECT_ARGS_OFFSET 0
 #define VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_SEGMENTS_OFFSET 3
 #define VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_RIBBONS_OFFSET 4
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
+// VERTEX_GEN_OUTPUT_DATA_TESSELLATION is only valid when RibbonTessellationMode is none zero
 #define VERTEX_GEN_OUTPUT_DATA_TESSELLATION_ANGLE 5
 #define VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURVATURE 6
 #define VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_ANGLE 7
@@ -35,7 +29,6 @@
 #define VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_ANGLE 12
 #define VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_TWIST_ANGLE 13
 #define VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_WIDTH 14
-#endif
 
 // This layout must match FNiagaraRibbonIndirectDrawBufferLayout
 #define INDEX_GEN_EXECUTE_INDIRECT_OFFSET			0
@@ -90,10 +83,11 @@ int U1OverrideDataOffset;
 int V1RangeOverrideDataOffset;
 int U0DistributionMode;
 int U1DistributionMode;
+
+int RibbonLinkOrderIsFloat;
 int RibbonLinkOrderDataOffset;
 
-
-
+int RibbonTessellationMode;
 
 // Gets the num particles from the indirect buffer if available, or if not from the fallback direct input
 int GetTotalNumParticles()
@@ -131,8 +125,6 @@ int GetInt(int RegisterIdx, uint InstanceID) { return NiagaraGetInt(RegisterIdx,
 int2 GetInt2(int RegisterIdx, uint InstanceID) { return NiagaraGetInt2(RegisterIdx, InstanceID); }
 int SafeGetInt(int RegisterIdx, uint InstanceID, int Default) { return NiagaraSafeGetInt(RegisterIdx, InstanceID, Default); }
 int2 SafeGetInt2(int RegisterIdx, uint InstanceID, int2 Default) { return NiagaraSafeGetInt2(RegisterIdx, InstanceID, Default); }
-
-
 
 #define HAS_RIBBON_ID (RIBBONID_IS_NIAGARAID || RIBBONID_IS_INT)
 
@@ -229,17 +221,43 @@ static const FNiagaraID InvalidID = { INT_MIN, INT_MIN };
 
 #endif
 
-#if RIBBONLINK_IS_FLOAT
-	float GetRibbonLinkID(int InstanceID)
+float GetRibbonLinkID(int InstanceID)
+{
+	if ( RibbonLinkOrderIsFloat != 0 )
 	{
 		return GetFloat(RibbonLinkOrderDataOffset, InstanceID);
 	}
-#else
-	int GetRibbonLinkID(int InstanceID)
+	else
 	{
 		return GetInt(RibbonLinkOrderDataOffset, InstanceID);
 	}
-#endif
+}
+
+bool RibbonHasTwist()
+{
+	return TwistDataOffset != -1;
+}
+
+bool RibbonWantsAutomaticTessellation()
+{
+	return RibbonTessellationMode == ENiagaraGpuTessellationMode::Automatic;	
+}
+
+bool RibbonWantsConstantTessellation()
+{
+	return RibbonTessellationMode == ENiagaraGpuTessellationMode::Constant;
+}
+
+uint GetTessellationDataStride()
+{
+	return RibbonHasTwist() ? NIAGARA_RIBBON_TESSELLATION_FULL_STATS_NUM_ELEMENTS : NIAGARA_RIBBON_TESSELLATION_NO_TWIST_STATS_NUM_ELEMENTS;
+}
+
+uint GetVertexGenOutputDataStride()
+{
+	// See FNiagaraRibbonCommandBufferLayout
+	return RibbonTessellationMode == ENiagaraGpuTessellationMode::Automatic ? VERTEX_GEN_OUTPUT_DATA_AUTO_TESSELLATION_NUM_ELEMENTS : VERTEX_GEN_OUTPUT_DATA_NUM_ELEMENTS;
+}
 
 // max absolute error 9.0x10^-3
 // Eberly's polynomial degree 1 - respect bounds

@@ -90,11 +90,6 @@ void GenerateIndices(uint3 DispatchThreadId : SV_DispatchThreadID)
 	    
 			uint TriangleId = 0;
 
-#if RIBBON_HAS_HIGH_SLICE_COMPLEXITY
-			LOOP
-#else
-			UNROLL_N(LOOP_UNROLL_SIZE)
-#endif
 			for (; TriangleId < FlipGeometryIndex; TriangleId += 2)
 			{
 				const uint FirstIndex = TriangleToVertexIds[TriangleId];
@@ -110,11 +105,6 @@ void GenerateIndices(uint3 DispatchThreadId : SV_DispatchThreadID)
 				IndicesOffset += 6;
 			}
 			
-#if RIBBON_HAS_HIGH_SLICE_COMPLEXITY
-			LOOP
-#else
-			UNROLL_N(LOOP_UNROLL_SIZE)
-#endif
 			for (; TriangleId < TriangleToVertexIdsCount; TriangleId += 2)
 			{
 				const uint FirstIndex = TriangleToVertexIds[TriangleId];

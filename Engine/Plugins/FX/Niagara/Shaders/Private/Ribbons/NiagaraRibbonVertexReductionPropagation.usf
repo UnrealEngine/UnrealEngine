@@ -21,11 +21,9 @@ RWBuffer<uint> OutputMultiRibbonIndices;
 Buffer<uint> InputSegments;
 RWBuffer<uint> OutputSegments;
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
 // Tessellation reduction stats if we're computing them
 Buffer<float> InputTessellationStats;
 RWBuffer<float> OutputTessellationStats;
-#endif
 
 int PrefixScanStride;
 
@@ -75,28 +73,26 @@ void VertexGenPrefixSumPropagation(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 #endif
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-#if RIBBON_HAS_TWIST
-			const uint TessellationBaseOffset = RawParticleID * 5;
-			const uint TessellationSourceBaseOffset = RawSourceParticleID * 5;
-#else
-			const uint TessellationBaseOffset = RawParticleID * 3;
-			const uint TessellationSourceBaseOffset = RawSourceParticleID * 3;
-#endif
-			// TotalLength
-			OutputTessellationStats[TessellationBaseOffset + 0] = InputTessellationStats[TessellationBaseOffset + 0] + InputTessellationStats[TessellationSourceBaseOffset + 0];
-			// AverageSegmentLength
-			OutputTessellationStats[TessellationBaseOffset + 1] = InputTessellationStats[TessellationBaseOffset + 1] + InputTessellationStats[TessellationSourceBaseOffset + 1];
-			// AverageSegmentAngle
-			OutputTessellationStats[TessellationBaseOffset + 2] = InputTessellationStats[TessellationBaseOffset + 2] + InputTessellationStats[TessellationSourceBaseOffset + 2];
-#if RIBBON_HAS_TWIST
-			// AverageTwistAngle
-			OutputTessellationStats[TessellationBaseOffset + 3] = InputTessellationStats[TessellationBaseOffset + 3] + InputTessellationStats[TessellationSourceBaseOffset + 3];
-			// AverageWidth
-			OutputTessellationStats[TessellationBaseOffset + 4] = InputTessellationStats[TessellationBaseOffset + 4] + InputTessellationStats[TessellationSourceBaseOffset + 4];
-#endif
-#endif
-			
+			if (RibbonWantsAutomaticTessellation())
+			{
+				const uint TessellationDataStride = GetTessellationDataStride();
+				const uint TessellationBaseOffset = RawParticleID * TessellationDataStride;
+				const uint TessellationSourceBaseOffset = RawSourceParticleID * TessellationDataStride;
+				// TotalLength
+				OutputTessellationStats[TessellationBaseOffset + 0] = InputTessellationStats[TessellationBaseOffset + 0] + InputTessellationStats[TessellationSourceBaseOffset + 0];
+				// AverageSegmentLength
+				OutputTessellationStats[TessellationBaseOffset + 1] = InputTessellationStats[TessellationBaseOffset + 1] + InputTessellationStats[TessellationSourceBaseOffset + 1];
+				// AverageSegmentAngle
+				OutputTessellationStats[TessellationBaseOffset + 2] = InputTessellationStats[TessellationBaseOffset + 2] + InputTessellationStats[TessellationSourceBaseOffset + 2];
+
+				if (RibbonHasTwist())
+				{
+					// AverageTwistAngle
+					OutputTessellationStats[TessellationBaseOffset + 3] = InputTessellationStats[TessellationBaseOffset + 3] + InputTessellationStats[TessellationSourceBaseOffset + 3];
+					// AverageWidth
+					OutputTessellationStats[TessellationBaseOffset + 4] = InputTessellationStats[TessellationBaseOffset + 4] + InputTessellationStats[TessellationSourceBaseOffset + 4];
+				}
+			}
 		}
 		else
 		{			
@@ -112,26 +108,26 @@ void VertexGenPrefixSumPropagation(uint3 DispatchThreadId : SV_DispatchThreadID)
 			OutputTangentsAndDistances[RawParticleID * 4 + 3] = InputTangentsAndDistances[RawParticleID * 4 + 3];
 
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-#if RIBBON_HAS_TWIST
-			const uint TessellationBaseOffset = RawParticleID * 5;
-#else
-			const uint TessellationBaseOffset = RawParticleID * 3;
-#endif
-			// TotalLength
-			OutputTessellationStats[TessellationBaseOffset + 0] = InputTessellationStats[TessellationBaseOffset + 0];
-			// AverageSegmentLength
-			OutputTessellationStats[TessellationBaseOffset + 1] = InputTessellationStats[TessellationBaseOffset + 1];
-			// AverageSegmentAngle
-			OutputTessellationStats[TessellationBaseOffset + 2] = InputTessellationStats[TessellationBaseOffset + 2];
+			if (RibbonWantsAutomaticTessellation())
+			{
+				const uint TessellationDataStride = GetTessellationDataStride();
+				const uint TessellationBaseOffset = RawParticleID * TessellationDataStride;
+
+				// TotalLength
+				OutputTessellationStats[TessellationBaseOffset + 0] = InputTessellationStats[TessellationBaseOffset + 0];
+				// AverageSegmentLength
+				OutputTessellationStats[TessellationBaseOffset + 1] = InputTessellationStats[TessellationBaseOffset + 1];
+				// AverageSegmentAngle
+				OutputTessellationStats[TessellationBaseOffset + 2] = InputTessellationStats[TessellationBaseOffset + 2];
 			
-#if RIBBON_HAS_TWIST
-			// AverageTwistAngle
-			OutputTessellationStats[TessellationBaseOffset + 3] = InputTessellationStats[TessellationBaseOffset + 3];
-			// AverageWidth
-			OutputTessellationStats[TessellationBaseOffset + 4] = InputTessellationStats[TessellationBaseOffset + 4];
-#endif
-#endif
+				if (RibbonHasTwist())
+				{
+					// AverageTwistAngle
+					OutputTessellationStats[TessellationBaseOffset + 3] = InputTessellationStats[TessellationBaseOffset + 3];
+					// AverageWidth
+					OutputTessellationStats[TessellationBaseOffset + 4] = InputTessellationStats[TessellationBaseOffset + 4];
+				}
+			}
 		}
 	}
 }

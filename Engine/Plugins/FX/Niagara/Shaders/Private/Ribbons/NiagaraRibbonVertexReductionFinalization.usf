@@ -14,10 +14,8 @@ Buffer<uint> MultiRibbonIndices;
 // Index of the final segment this particle starts
 Buffer<uint> Segments;
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
 // Tessellation reduction stats if we're computing them
 Buffer<float> TessellationStats;
-#endif
 
 StructuredBuffer<FRibbonAccumulationValues> AccumulationBuffer;
 
@@ -45,7 +43,7 @@ int FinalizationThreadBlockSize;
 void OutputRibbonStats(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	const uint TotalNumParticles = GetTotalNumParticles();
-	const uint OutputCommandBufferOffset = OutputCommandBufferIndex * VERTEX_GEN_OUTPUT_DATA_STRIDE;
+	const uint OutputCommandBufferOffset = OutputCommandBufferIndex * GetVertexGenOutputDataStride();
 
 	// Early out if we have no particles
 	if ( TotalNumParticles == 0 )
@@ -57,18 +55,19 @@ void OutputRibbonStats(uint3 DispatchThreadId : SV_DispatchThreadID)
 		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_RIBBONS_OFFSET] = 0;
 		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_SEGMENTS_OFFSET] = 0;
 		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_RIBBONS_OFFSET] = 0;
-	#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_ANGLE] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURVATURE] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_ANGLE] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_CURVATURE] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TOTAL_SEGMENT_LENGTH] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_TOTAL_SEGMENT_LENGTH] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_LENGTH] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_ANGLE] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_TWIST_ANGLE] = asuint(0.0f);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_WIDTH] = asuint(0.0f);
-	#endif
+		if (RibbonWantsAutomaticTessellation())
+		{
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_ANGLE] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURVATURE] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_ANGLE] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_CURVATURE] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TOTAL_SEGMENT_LENGTH] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_TOTAL_SEGMENT_LENGTH] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_LENGTH] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_ANGLE] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_TWIST_ANGLE] = asuint(0.0f);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_WIDTH] = asuint(0.0f);
+		}
 		return;
 	}
 
@@ -130,74 +129,73 @@ void OutputRibbonStats(uint3 DispatchThreadId : SV_DispatchThreadID)
 		// Total num ribbons
 		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_RIBBONS_OFFSET] = TotalNumRibbons;
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-#if RIBBON_HAS_TWIST
-		const uint TessellationBaseOffset = LastParticleIndex * 5;
-#else
-		const uint TessellationBaseOffset = LastParticleIndex * 3;
-#endif
-		float TotalSegmentLength = TessellationStats[TessellationBaseOffset + 0];
-		float AverageSegmentLength = TessellationStats[TessellationBaseOffset + 1];
-		float AverageSegmentAngle = TessellationStats[TessellationBaseOffset + 2];
-#if RIBBON_HAS_TWIST
-		float AverageTwistAngle = TessellationStats[TessellationBaseOffset + 3];
-		float AverageWidth = TessellationStats[TessellationBaseOffset + 4];
-#else
-		float AverageTwistAngle = 0;
-		float AverageWidth = 0;
-#endif
+		if (RibbonWantsAutomaticTessellation())
+		{
+			const uint TessellationDataStride = GetTessellationDataStride();
+			const uint TessellationBaseOffset = LastParticleIndex * TessellationDataStride;
+			float TotalSegmentLength = TessellationStats[TessellationBaseOffset + 0];
+			float AverageSegmentLength = TessellationStats[TessellationBaseOffset + 1];
+			float AverageSegmentAngle = TessellationStats[TessellationBaseOffset + 2];
+			float AverageTwistAngle = 0;
+			float AverageWidth = 0;
+			if (RibbonHasTwist())
+			{
+				AverageTwistAngle = TessellationStats[TessellationBaseOffset + 3];
+				AverageWidth = TessellationStats[TessellationBaseOffset + 4];
+			}
 		
-		// Generate smoothed tessellation information
-		float TessellationAngle = 0.0f;
-		float TessellationCurvature = 0.0f;
-		float TessellationTwistAngle = 0.0f;
-		float TessellationTwistCurvature = 0.0f;
-		float TessellationTotalSegmentLength = 0.0f;
+			// Generate smoothed tessellation information
+			float TessellationAngle = 0.0f;
+			float TessellationCurvature = 0.0f;
+			float TessellationTwistAngle = 0.0f;
+			float TessellationTwistCurvature = 0.0f;
+			float TessellationTotalSegmentLength = 0.0f;
 		
-		if (TotalSegmentLength > 0.0)
-		{				
-			// Read Tessellation Smmothing Data (accumulated between frames)
-			TessellationAngle = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_ANGLE]);
-			TessellationCurvature = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURVATURE]);
-			TessellationTwistAngle = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_ANGLE]);
-			TessellationTwistCurvature = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_CURVATURE]);
-			TessellationTotalSegmentLength = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TOTAL_SEGMENT_LENGTH]);		
+			if (TotalSegmentLength > 0.0)
+			{
+				// Read Tessellation Smmothing Data (accumulated between frames)
+				TessellationAngle = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_ANGLE]);
+				TessellationCurvature = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURVATURE]);
+				TessellationTwistAngle = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_ANGLE]);
+				TessellationTwistCurvature = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_CURVATURE]);
+				TessellationTotalSegmentLength = asfloat(OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TOTAL_SEGMENT_LENGTH]);
 
-			// Blend the result between the last frame tessellation factors and the current frame base on the total length of all segments.
-			// This is only used to increase the tessellation value of the current frame data to prevent glitches where tessellation is significantly changin between frames.
-			const float OneOverTotalSegmentLength = 1.f / max(1.0f, TotalSegmentLength);
-			const float AveragingFactor = TessellationTotalSegmentLength / (TotalSegmentLength + TessellationTotalSegmentLength);
-			TessellationTotalSegmentLength = TotalSegmentLength;
+				// Blend the result between the last frame tessellation factors and the current frame base on the total length of all segments.
+				// This is only used to increase the tessellation value of the current frame data to prevent glitches where tessellation is significantly changin between frames.
+				const float OneOverTotalSegmentLength = 1.f / max(1.0f, TotalSegmentLength);
+				const float AveragingFactor = TessellationTotalSegmentLength / (TotalSegmentLength + TessellationTotalSegmentLength);
+				TessellationTotalSegmentLength = TotalSegmentLength;
 			
-			AverageSegmentAngle *= OneOverTotalSegmentLength;
-			AverageSegmentLength *= OneOverTotalSegmentLength;
-			const float AverageSegmentCurvature = AverageSegmentLength / max(UE_SMALL_NUMBER, abs(sin(AverageSegmentAngle)));
+				AverageSegmentAngle *= OneOverTotalSegmentLength;
+				AverageSegmentLength *= OneOverTotalSegmentLength;
+				const float AverageSegmentCurvature = AverageSegmentLength / max(UE_SMALL_NUMBER, abs(sin(AverageSegmentAngle)));
 
-			TessellationAngle = lerp(AverageSegmentAngle, max(TessellationAngle, AverageSegmentAngle), AveragingFactor);
-			TessellationCurvature = lerp(AverageSegmentCurvature, max(TessellationCurvature, AverageSegmentCurvature), AveragingFactor);
+				TessellationAngle = lerp(AverageSegmentAngle, max(TessellationAngle, AverageSegmentAngle), AveragingFactor);
+				TessellationCurvature = lerp(AverageSegmentCurvature, max(TessellationCurvature, AverageSegmentCurvature), AveragingFactor);
 			
-#if RIBBON_HAS_TWIST				
-			AverageTwistAngle *= OneOverTotalSegmentLength;
-			AverageWidth *= OneOverTotalSegmentLength;
+				if (RibbonHasTwist())
+				{
+					AverageTwistAngle *= OneOverTotalSegmentLength;
+					AverageWidth *= OneOverTotalSegmentLength;
 
-			TessellationTwistAngle = lerp(AverageTwistAngle, max(TessellationTwistAngle, AverageTwistAngle), AveragingFactor);
-			TessellationTwistCurvature = lerp(AverageWidth, max(TessellationTwistCurvature, AverageWidth), AveragingFactor);		
-#endif
+					TessellationTwistAngle = lerp(AverageTwistAngle, max(TessellationTwistAngle, AverageTwistAngle), AveragingFactor);
+					TessellationTwistCurvature = lerp(AverageWidth, max(TessellationTwistCurvature, AverageWidth), AveragingFactor);
+				}
+			}
+
+			// Output Tessellation Smmothing Data (accumulated between frames)
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_ANGLE] = asuint(TessellationAngle);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURVATURE] = asuint(TessellationCurvature);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_ANGLE] = asuint(TessellationTwistAngle);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_CURVATURE] = asuint(TessellationTwistCurvature);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TOTAL_SEGMENT_LENGTH] = asuint(TessellationTotalSegmentLength);
+
+			// Write out current frame tessellation stats
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_TOTAL_SEGMENT_LENGTH] = asuint(TotalSegmentLength);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_LENGTH] = asuint(AverageSegmentLength);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_ANGLE] = asuint(AverageSegmentAngle);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_TWIST_ANGLE] = asuint(AverageTwistAngle);
+			OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_WIDTH] = asuint(AverageWidth);
 		}
-
-		// Output Tessellation Smmothing Data (accumulated between frames)
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_ANGLE] = asuint(TessellationAngle);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURVATURE] = asuint(TessellationCurvature);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_ANGLE] = asuint(TessellationTwistAngle);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TWIST_CURVATURE] = asuint(TessellationTwistCurvature);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_TOTAL_SEGMENT_LENGTH] = asuint(TessellationTotalSegmentLength);
-
-		// Write out current frame tessellation stats
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_TOTAL_SEGMENT_LENGTH] = asuint(TotalSegmentLength);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_LENGTH] = asuint(AverageSegmentLength);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_SEGMENT_ANGLE] = asuint(AverageSegmentAngle);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_TWIST_ANGLE] = asuint(AverageTwistAngle);
-		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TESSELLATION_CURRENT_FRAME_AVERAGE_WIDTH] = asuint(AverageWidth);
-#endif //RIBBONS_WANTS_AUTOMATIC_TESSELLATION
 	}
 }

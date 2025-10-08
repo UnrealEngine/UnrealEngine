@@ -116,26 +116,28 @@ void VertexGenInitialize(uint3 DispatchThreadId : SV_DispatchThreadID)
 				TangentAndDistance = float4(0,0,0,0);
 			}
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-			// TotalLength
-			OutputAccumulationBuffer[RawParticleID].TessTotalLength = CurrToNextSize;
-			// AverageSegmentLength
-			OutputAccumulationBuffer[RawParticleID].TessAvgSegmentLength = CurrToNextSize * CurrToNextSize;
-			// AverageSegmentAngle
-			OutputAccumulationBuffer[RawParticleID].TessAvgSegmentAngle = CurrToNextSize * AcosFast(dot(LastToCurrVec, CurrToNextVec));
+			if (RibbonWantsAutomaticTessellation())
+			{
+				// TotalLength
+				OutputAccumulationBuffer[RawParticleID].TessTotalLength = CurrToNextSize;
+				// AverageSegmentLength
+				OutputAccumulationBuffer[RawParticleID].TessAvgSegmentLength = CurrToNextSize * CurrToNextSize;
+				// AverageSegmentAngle
+				OutputAccumulationBuffer[RawParticleID].TessAvgSegmentAngle = CurrToNextSize * AcosFast(dot(LastToCurrVec, CurrToNextVec));
 
-#if RIBBON_HAS_TWIST
-			const float LastTwist = SafeGetFloat(TwistDataOffset, PrevParticleID, 0);
-			const float ThisTwist = SafeGetFloat(TwistDataOffset, ParticleID, 0);
+				if (RibbonHasTwist())
+				{
+					const float LastTwist = SafeGetFloat(TwistDataOffset, PrevParticleID, 0);
+					const float ThisTwist = SafeGetFloat(TwistDataOffset, ParticleID, 0);
 
-			//const float LastWidth = SafeGetFloat(WidthDataOffset, PrevParticleID, 1);
-			const float ThisWidth = SafeGetFloat(WidthDataOffset, ParticleID, 1);
-			// AverageTwistAngle
-			OutputAccumulationBuffer[RawParticleID].TessTwistAvgAngle = CurrToNextSize * abs(ThisTwist - LastTwist);
-			// AverageWidth
-			OutputAccumulationBuffer[RawParticleID].TessTwistAvgWidth = CurrToNextSize * ThisWidth;
-#endif // RIBBON_HAS_TWIST
-#endif // RIBBONS_WANTS_AUTOMATIC_TESSELLATION
+					//const float LastWidth = SafeGetFloat(WidthDataOffset, PrevParticleID, 1);
+					const float ThisWidth = SafeGetFloat(WidthDataOffset, ParticleID, 1);
+					// AverageTwistAngle
+					OutputAccumulationBuffer[RawParticleID].TessTwistAvgAngle = CurrToNextSize * abs(ThisTwist - LastTwist);
+					// AverageWidth
+					OutputAccumulationBuffer[RawParticleID].TessTwistAvgWidth = CurrToNextSize * ThisWidth;
+				}
+			}
 		}
 		else if (bHasNextParticle)
 		{

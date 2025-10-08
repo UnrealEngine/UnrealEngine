@@ -13,9 +13,7 @@ RWBuffer<float> OutputTangentsAndDistances;
 RWBuffer<uint> OutputMultiRibbonIndices;
 #endif
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
 RWBuffer<float> OutputTessellationStats;
-#endif
 
 RWBuffer<uint> OutputSegments;
 
@@ -39,20 +37,18 @@ void RibbonAggregationApply(uint3 DispatchThreadId : SV_DispatchThreadID)
 		OutputMultiRibbonIndices[RawParticleID] = InputAccumulation[RawParticleID].MultiRibbonCount - 1;
 #endif
 
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-#if RIBBON_HAS_TWIST
-		const uint TessellationBaseOffset = RawParticleID * 5;
-#else
-		const uint TessellationBaseOffset = RawParticleID * 3;
-#endif // RIBBON_HAS_TWIST
+		if (RibbonWantsAutomaticTessellation())
+		{
+			const uint TessellationBaseOffset = RawParticleID * GetTessellationDataStride();
 
-		OutputTessellationStats[TessellationBaseOffset + 0] = InputAccumulation[RawParticleID].TessTotalLength;
-		OutputTessellationStats[TessellationBaseOffset + 1] = InputAccumulation[RawParticleID].TessAvgSegmentLength;
-		OutputTessellationStats[TessellationBaseOffset + 2] = InputAccumulation[RawParticleID].TessAvgSegmentAngle;
-#if RIBBON_HAS_TWIST
-		OutputTessellationStats[TessellationBaseOffset + 3] = InputAccumulation[RawParticleID].TessTwistAvgAngle;
-		OutputTessellationStats[TessellationBaseOffset + 4] = InputAccumulation[RawParticleID].TessTwistAvgWidth;
-#endif // RIBBON_HAS_TWIST
-#endif // RIBBONS_WANTS_AUTOMATIC_TESSELLATION
+			OutputTessellationStats[TessellationBaseOffset + 0] = InputAccumulation[RawParticleID].TessTotalLength;
+			OutputTessellationStats[TessellationBaseOffset + 1] = InputAccumulation[RawParticleID].TessAvgSegmentLength;
+			OutputTessellationStats[TessellationBaseOffset + 2] = InputAccumulation[RawParticleID].TessAvgSegmentAngle;
+			if (RibbonHasTwist())
+			{
+				OutputTessellationStats[TessellationBaseOffset + 3] = InputAccumulation[RawParticleID].TessTwistAvgAngle;
+				OutputTessellationStats[TessellationBaseOffset + 4] = InputAccumulation[RawParticleID].TessTwistAvgWidth;
+			}
+		}
 	}
 }
