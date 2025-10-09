@@ -51,6 +51,12 @@ FName UPCGInteractiveToolSettings_PaintTool::GetToolTag() const
 	return StaticGetToolTag();
 }
 
+bool UPCGInteractiveToolSettings_PaintTool::IsWorkingActorCompatible(const AActor* InActor) const
+{
+	// Working actor should have a root component, we'll create one only for new actors.
+	return Super::IsWorkingActorCompatible(InActor) && InActor && InActor->GetRootComponent();
+}
+
 const UScriptStruct* UPCGInteractiveToolSettings_PaintTool::GetWorkingDataType() const
 {
 	return FPCGInteractiveToolWorkingData_PointArrayData::StaticStruct();
@@ -80,13 +86,14 @@ void UPCGPaintTool::Setup()
 	
 	AddToolPropertySource(ToolSettings);
 
-	AActor* TargetActor = Cast<UPrimitiveComponentToolTarget>(GetTarget())->GetOwnerActor();
+	UPrimitiveComponentToolTarget* PrimitiveTarget = Cast<UPrimitiveComponentToolTarget>(GetTarget());
+	AActor* TargetActor = PrimitiveTarget ? PrimitiveTarget->GetOwnerActor() : nullptr;
 
-	if(ToolSettings->GeneratedResources.SpawnedActor.IsValid())
+	if(TargetActor && ToolSettings->GeneratedResources.SpawnedActor.IsValid())
 	{
 		ToolSettings->GeneratedResources.SpawnedActor->SetActorLocation(TargetActor->GetActorLocation());
 	}
-	
+
 	CachedRayParams =
 	{
 		.World = GetWorld(),
@@ -408,7 +415,11 @@ void UPCGPaintTool::TryDeletePointsFromBrush()
 
 bool UPCGPaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	return SceneState.TargetManager->CountSelectedAndTargetable(SceneState, GetTargetRequirements()) > 0;
+	const UPCGInteractiveToolSettings_PaintTool* SettingsCDO = GetDefault<UPCGInteractiveToolSettings_PaintTool>();
+	check(SettingsCDO);
+
+	return SceneState.SelectedActors.IsEmpty()
+		|| SceneState.SelectedActors.ContainsByPredicate([SettingsCDO](const AActor* InActor) { return SettingsCDO->IsWorkingActorCompatible(InActor); });
 }
 
 UInteractiveTool* UPCGPaintToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
@@ -422,7 +433,7 @@ UInteractiveTool* UPCGPaintToolBuilder::BuildTool(const FToolBuilderState& Scene
 		.ToolIcon = FPCGEditorModeStyle::Get().GetBrush("PCGEditorMode.Tools.Paint")
 	});
 
-	UToolTarget* const Target = SceneState.TargetManager->BuildFirstSelectedTargetable(SceneState, GetTargetRequirements());
+	UToolTarget* const Target = SceneState.TargetManager->BuildFirstSelectedTargetable(SceneState, FToolTargetTypeRequirements{});
 	NewTool->SetTarget(Target);
 	NewTool->SetWorld(SceneState.World);
 
@@ -432,12 +443,6 @@ UInteractiveTool* UPCGPaintToolBuilder::BuildTool(const FToolBuilderState& Scene
 	}
 	
 	return NewTool;
-}
-
-const FToolTargetTypeRequirements& UPCGPaintToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(UPrimitiveComponentBackedTarget::StaticClass());
-	return TypeRequirements;
 }
 
 #undef LOCTEXT_NAMESPACE

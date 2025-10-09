@@ -26,6 +26,7 @@ public:
 	virtual FName GetToolTag() const override;
 	virtual const UScriptStruct* GetWorkingDataType() const override;
 	virtual void RegisterPropertyWatchers() override;
+	virtual bool IsWorkingActorCompatible(const AActor* InActor) const override final;
 	// ~End UPCGInteractiveToolSettings interface
 
 	/** The brush shape to use. */
@@ -109,12 +110,11 @@ private:
 };
 
 UCLASS(Transient)
-class UPCGPaintToolBuilder : public UPCGInteractiveToolWithToolTargetsBuilder
+class UPCGPaintToolBuilder : public UPCGInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
 public:
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };

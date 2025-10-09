@@ -4,6 +4,8 @@
 
 #include "Data/Tool/PCGToolBaseData.h"
 
+#include "Components/BoxComponent.h"
+
 #include "PCGToolPointData.generated.h"
 
 /** [EXPERIMENTAL]
@@ -25,6 +27,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	PCG_API virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	PCG_API virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
+	PCG_API virtual void OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	PCG_API virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	PCG_API virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) override;
 protected:
@@ -39,4 +42,8 @@ protected:
 	/** A transient copy of the point array data, created on tool start/data access. We revert back to these points on Cancel. */
 	UPROPERTY(Transient)
 	TObjectPtr<UPCGPointArrayData> OnToolStartPointArray;
+
+	/** Box component optionally created when the actor doesn't have valid bounds. */
+	UPROPERTY(VisibleAnywhere, Category = "Working Data")
+	TWeakObjectPtr<UBoxComponent> BoxComponent;
 };
