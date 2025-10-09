@@ -4681,7 +4681,7 @@ public:
 		, ComponentResolution(SectionComponentResolution)
 		, CenterWorldSpace(LocalToWorld.TransformPosition(InComponentCenterLocalSpace))
 		, XVectorWorldSpace(LocalToWorld.TransformVector(InComponentXVectorLocalSpace))
-		, YVectorWorldSpace(LocalToWorld.TransformVector(InComponentXVectorLocalSpace))
+		, YVectorWorldSpace(LocalToWorld.TransformVector(InComponentYVectorLocalSpace))
 	{
 	}
 
