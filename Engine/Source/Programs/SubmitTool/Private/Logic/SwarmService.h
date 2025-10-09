@@ -59,7 +59,7 @@ public:
 	const TArray<FString> GetUsersInSwarmTag() const;
 
 private:
-	const FString& GetSwarmURL();
+	void LaunchGetSwarmURLTask();
 	FString ReviewsURL() const;
 
 
@@ -68,6 +68,7 @@ private:
 	TSharedPtr<IHttpRequest> UpdateSwarmRequest;
 
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
+	UE::Tasks::FTask GetSwarmURLTask;
 	FString SwarmURL;
 	TUniquePtr<FSwarmReview> Review = nullptr;
 
