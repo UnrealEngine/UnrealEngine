@@ -14,21 +14,22 @@ namespace UE::Shader
 struct FPreshaderDataContext;
 }
 
-#define PRESHADER2_UNARY_OP(OP_NAME)	\
-	OP_NAME,									\
-	OP_NAME ## _InPlace,						\
+#define PRESHADER2_UNARY_OP(OP_NAME, ALLOW_INTEGER)		\
+	OP_NAME,											\
+	OP_NAME ## _InPlace,								\
 	OP_NAME ## _Reuse,
 
-#define PRESHADER2_BINARY_OP(OP_NAME)	\
-	OP_NAME,									\
-	OP_NAME ## _InPlace,						\
-	OP_NAME ## _Reuse,							\
-	OP_NAME ## _Const,							\
-	OP_NAME ## _ConstInPlace,					\
-	OP_NAME ## _ConstReuse,						\
+#define PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER)	\
+	OP_NAME,											\
+	OP_NAME ## _InPlace,								\
+	OP_NAME ## _Reuse,									\
+	OP_NAME ## _Const,									\
+	OP_NAME ## _ConstInPlace,							\
+	OP_NAME ## _ConstReuse,								\
 	OP_NAME ## _ConstReuseScalar,
 
 #define PRESHADER2_UNARY_OP_CAST_REUSE(OP_NAME) OP_NAME,
+#define PRESHADER2_UNARY_OP_CAST_REUSE_LAST(OP_NAME) OP_NAME,
 #define PRESHADER2_UNARY_OP_CUSTOM(OP_NAME) OP_NAME,
 #define PRESHADER2_BINARY_OP_CUSTOM(OP_NAME) OP_NAME,
 #define PRESHADER2_OP(OP_NAME) OP_NAME,
@@ -59,6 +60,7 @@ enum class EPreshader2Opcode : uint8
 #undef PRESHADER2_UNARY_OP
 #undef PRESHADER2_BINARY_OP
 #undef PRESHADER2_UNARY_OP_CAST_REUSE
+#undef PRESHADER2_UNARY_OP_CAST_REUSE_LAST
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP

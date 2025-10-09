@@ -12,21 +12,22 @@
 namespace UE::Preshader2
 {
 
-#define PRESHADER2_UNARY_OP(OP_NAME)	\
-	TEXT(#OP_NAME),						\
-	TEXT(#OP_NAME "_InPlace"),			\
+#define PRESHADER2_UNARY_OP(OP_NAME, ALLOW_INTEGER)	\
+	TEXT(#OP_NAME),									\
+	TEXT(#OP_NAME "_InPlace"),						\
 	TEXT(#OP_NAME "_Reuse"),
 
-#define PRESHADER2_BINARY_OP(OP_NAME)	\
-	TEXT(#OP_NAME),						\
-	TEXT(#OP_NAME "_InPlace"),			\
-	TEXT(#OP_NAME "_Reuse"),			\
-	TEXT(#OP_NAME "_Const"),			\
-	TEXT(#OP_NAME "_ConstInPlace"),		\
-	TEXT(#OP_NAME "_ConstReuse"),		\
+#define PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER)	\
+	TEXT(#OP_NAME),										\
+	TEXT(#OP_NAME "_InPlace"),							\
+	TEXT(#OP_NAME "_Reuse"),							\
+	TEXT(#OP_NAME "_Const"),							\
+	TEXT(#OP_NAME "_ConstInPlace"),						\
+	TEXT(#OP_NAME "_ConstReuse"),						\
 	TEXT(#OP_NAME "_ConstReuseScalar"),
 
 #define PRESHADER2_UNARY_OP_CAST_REUSE(OP_NAME) TEXT(#OP_NAME),
+#define PRESHADER2_UNARY_OP_CAST_REUSE_LAST(OP_NAME) TEXT(#OP_NAME),
 #define PRESHADER2_UNARY_OP_CUSTOM(OP_NAME) TEXT(#OP_NAME),
 #define PRESHADER2_BINARY_OP_CUSTOM(OP_NAME) TEXT(#OP_NAME),
 #define PRESHADER2_OP(OP_NAME) TEXT(#OP_NAME),
@@ -40,6 +41,7 @@ static const TCHAR* GPreshader2OpcodeNames[] =
 #undef PRESHADER2_UNARY_OP
 #undef PRESHADER2_BINARY_OP
 #undef PRESHADER2_UNARY_OP_CAST_REUSE
+#undef PRESHADER2_UNARY_OP_CAST_REUSE_LAST
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP
@@ -851,7 +853,7 @@ void OpEvaluate(const FOpSparseVolumeTextureUniform&, const FMaterialRenderConte
 // InPlace:				Opcode(1)  ResultOffset(2)  Dimension+Type(1)				AOffset same as ResultOffset
 // Default:				Opcode(1)  ResultOffset(2)  AOffset(2)  Dimension+Type(1)
 // Does not sanitize Dimension in case custom implementation stores extra data in that byte!  Client evaluate function should remove junk high bits from Dimension.
-#define PRESHADER2_UNARY_OP(OP_NAME) \
+#define PRESHADER2_UNARY_OP(OP_NAME, ALLOW_INTEGER) \
 	case EPreshader2Opcode::OP_NAME:																																	\
 		OpcodePtr += 2;									/* Skip to AOffset */																							\
 	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */												\
@@ -861,21 +863,21 @@ void OpEvaluate(const FOpSparseVolumeTextureUniform&, const FMaterialRenderConte
 		Type = (EPreshader2Type)(Dimension >> 6);																														\
 		OpcodePtr += 3;																																					\
 	case EPreshader2Opcode::OP_NAME ## _Reuse:																															\
-		UnaryEvaluate<FOp ## OP_NAME,EPreshader2Opcode::OP_NAME < EPreshader2Opcode::UnaryNoInt>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset);	\
+		UnaryEvaluate<FOp ## OP_NAME, ALLOW_INTEGER>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset);												\
 		Dimension = Dimension & 7;						/* Dimension that's preserved across loop iterations, with payload removed */									\
 		break;
 
 // The Cast op is the only unary op that includes a separate destination type, which the source type is converted to, but there's no payload to store the type for
 // "Reuse" variations, so it's pulled from the opcode.  We subtract the opcode from the first "Cast_Reuse" opcode to extract the type and add it to the Dimension,
 // where it is stored in the other versions of the opcode.  To reduce code size bloat, we technically only need a case for the last version of the opcode, so we
-// fall through in the prior cases (i.e., actual code is only generated for Cast_ReuseLWC, and the other two opcodes only produce the "case" statement).
+// fall through in the prior cases, and the other two opcodes only produce the "case" statement.
 #define PRESHADER2_UNARY_OP_CAST_REUSE(OP_NAME) \
-	case EPreshader2Opcode::OP_NAME:																																			\
-		if constexpr (EPreshader2Opcode::OP_NAME == EPreshader2Opcode::Cast_ReuseLWC)																							\
-		{																																										\
-			UnaryEvaluate<FOpCast, true>(DataContext.ResultsBuffer, Type, Dimension | (((uint8)Opcode - (uint8)EPreshader2Opcode::Cast_Reuse) << 4), ResultOffset, AOffset);		\
-			break;																																								\
-		}
+	case EPreshader2Opcode::OP_NAME: [[fallthrough]];
+
+#define PRESHADER2_UNARY_OP_CAST_REUSE_LAST(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME:																																		\
+		UnaryEvaluate<FOpCast, true>(DataContext.ResultsBuffer, Type, Dimension | (((uint8)Opcode - (uint8)EPreshader2Opcode::Cast_Reuse) << 4), ResultOffset, AOffset);	\
+		break;
 
 // Opcode(1)  ResultOffset(2)  AOffset(2)  Dimension+Type(1).
 // Does not sanitize Dimension in case custom implementation stores extra data in that byte!  Client evaluate function should remove junk high bits from Dimension.
@@ -897,7 +899,7 @@ void OpEvaluate(const FOpSparseVolumeTextureUniform&, const FMaterialRenderConte
 // ConstReuseScalar:	Opcode(1)  BData(N)																ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, BInc 0, AInc 1
 // ConstInPlace:		Opcode(1)  ResultOffset(2)  Dimension+Type+AInc+BInc(1)  BData(N)				AOffset same as ResultOffset
 // ConstDefault:		Opcode(1)  ResultOffset(2)  AOffset(2)  Dimension+Type+AInc+BInc(1)  BData(N)
-#define PRESHADER2_BINARY_OP(OP_NAME) \
+#define PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER) \
 	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
 		BOffset = FetchOffset(OpcodePtr);																					\
 		OpcodePtr += 2;									/* Skip over BOffset */												\
@@ -917,7 +919,7 @@ void OpEvaluate(const FOpSparseVolumeTextureUniform&, const FMaterialRenderConte
 	OP_NAME ## _Evaluate:																									\
 		BInc = (BOffset >> 15) & 1;																							\
 		BOffset &= 0x7fff;																									\
-		BinaryEvaluate<FOp ## OP_NAME, EPreshader2Opcode::OP_NAME < EPreshader2Opcode::BinaryNoInt>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, BOffset, AInc, BInc);	\
+		BinaryEvaluate<FOp ## OP_NAME, ALLOW_INTEGER>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, BOffset, AInc, BInc);	\
 		break;																												\
 	case EPreshader2Opcode::OP_NAME ## _ConstReuse:																			\
 		AInc = 1;																											\
@@ -939,7 +941,7 @@ void OpEvaluate(const FOpSparseVolumeTextureUniform&, const FMaterialRenderConte
 		Dimension = Dimension & 7;																							\
 		OpcodePtr += 3;																										\
 	OP_NAME ## _ConstEvaluate:																								\
-		BinaryEvaluateConst<FOp ## OP_NAME, EPreshader2Opcode::OP_NAME < EPreshader2Opcode::BinaryNoInt>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc);	\
+		BinaryEvaluateConst<FOp ## OP_NAME, ALLOW_INTEGER>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc);	\
 		break;
 
 // Opcode(1)  ResultOffset(2)  AOffset(2)  BOffset(2)  Dimension+Type(1)
@@ -1002,6 +1004,7 @@ void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRen
 #undef PRESHADER2_UNARY_OP
 #undef PRESHADER2_BINARY_OP
 #undef PRESHADER2_UNARY_OP_CAST_REUSE
+#undef PRESHADER2_UNARY_OP_CAST_REUSE_LAST
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP

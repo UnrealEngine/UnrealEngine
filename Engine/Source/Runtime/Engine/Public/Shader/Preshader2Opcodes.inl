@@ -1,55 +1,52 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-//-V501
-//-V521
-
 // Unary ops with integer support -- each has 3 opcode variants, with Cast having 3 extra custom "Reuse" opcode variants for different destination types.
 // The three extra opcodes conveniently maintain the 3-element stride for surrounding standard unary opcode variants.
-PRESHADER2_UNARY_OP(Abs)
-PRESHADER2_UNARY_OP(Cast)
+PRESHADER2_UNARY_OP(Abs, true)
+PRESHADER2_UNARY_OP(Cast, true)
 PRESHADER2_UNARY_OP_CAST_REUSE(Cast_ReuseDouble)
 PRESHADER2_UNARY_OP_CAST_REUSE(Cast_ReuseInteger)
-PRESHADER2_UNARY_OP_CAST_REUSE(Cast_ReuseLWC)
-PRESHADER2_UNARY_OP(Negate)
-PRESHADER2_UNARY_OP(Saturate)
-PRESHADER2_UNARY_OP(Sign)
+PRESHADER2_UNARY_OP_CAST_REUSE_LAST(Cast_ReuseLWC)
+PRESHADER2_UNARY_OP(Negate, true)
+PRESHADER2_UNARY_OP(Saturate, true)
+PRESHADER2_UNARY_OP(Sign, true)
 
 // Unary ops without integer support
-PRESHADER2_UNARY_OP(ACos)
-PRESHADER2_UNARY_OP(ASin)
-PRESHADER2_UNARY_OP(ATan)
-PRESHADER2_UNARY_OP(Ceil)
-PRESHADER2_UNARY_OP(Cos)
-PRESHADER2_UNARY_OP(Exponential)
-PRESHADER2_UNARY_OP(Exponential2)
-PRESHADER2_UNARY_OP(Floor)
-PRESHADER2_UNARY_OP(Frac)
-PRESHADER2_UNARY_OP(Fractional)
-PRESHADER2_UNARY_OP(Logarithm)
-PRESHADER2_UNARY_OP(Logarithm10)
-PRESHADER2_UNARY_OP(Logarithm2)
-PRESHADER2_UNARY_OP(Normalize)
-PRESHADER2_UNARY_OP(Reciprocal)
-PRESHADER2_UNARY_OP(Round)
-PRESHADER2_UNARY_OP(Sin)
-PRESHADER2_UNARY_OP(Sqrt)
-PRESHADER2_UNARY_OP(Tan)
-PRESHADER2_UNARY_OP(Truncate)
+PRESHADER2_UNARY_OP(ACos, false)
+PRESHADER2_UNARY_OP(ASin, false)
+PRESHADER2_UNARY_OP(ATan, false)
+PRESHADER2_UNARY_OP(Ceil, false)
+PRESHADER2_UNARY_OP(Cos, false)
+PRESHADER2_UNARY_OP(Exponential, false)
+PRESHADER2_UNARY_OP(Exponential2, false)
+PRESHADER2_UNARY_OP(Floor, false)
+PRESHADER2_UNARY_OP(Frac, false)
+PRESHADER2_UNARY_OP(Fractional, false)
+PRESHADER2_UNARY_OP(Logarithm, false)
+PRESHADER2_UNARY_OP(Logarithm10, false)
+PRESHADER2_UNARY_OP(Logarithm2, false)
+PRESHADER2_UNARY_OP(Normalize, false)
+PRESHADER2_UNARY_OP(Reciprocal, false)
+PRESHADER2_UNARY_OP(Round, false)
+PRESHADER2_UNARY_OP(Sin, false)
+PRESHADER2_UNARY_OP(Sqrt, false)
+PRESHADER2_UNARY_OP(Tan, false)
+PRESHADER2_UNARY_OP(Truncate, false)
 
 // Non-standard unary ops -- single opcode variant
 PRESHADER2_UNARY_OP_CUSTOM(Length)
 
 // Binary ops with integer support -- each has 7 opcode variants
-PRESHADER2_BINARY_OP(Add)
-PRESHADER2_BINARY_OP(Divide)
-PRESHADER2_BINARY_OP(Fmod)
-PRESHADER2_BINARY_OP(Max)
-PRESHADER2_BINARY_OP(Min)
-PRESHADER2_BINARY_OP(Multiply)
-PRESHADER2_BINARY_OP(Subtract)
+PRESHADER2_BINARY_OP(Add, true)
+PRESHADER2_BINARY_OP(Divide, true)
+PRESHADER2_BINARY_OP(Fmod, true)
+PRESHADER2_BINARY_OP(Max, true)
+PRESHADER2_BINARY_OP(Min, true)
+PRESHADER2_BINARY_OP(Multiply, true)
+PRESHADER2_BINARY_OP(Subtract, true)
 
 // Binary ops without integer support
-PRESHADER2_BINARY_OP(ATan2)
+PRESHADER2_BINARY_OP(ATan2, false)
 
 // Non-standard binary ops -- single opcode variant
 PRESHADER2_BINARY_OP_CUSTOM(Cross)
