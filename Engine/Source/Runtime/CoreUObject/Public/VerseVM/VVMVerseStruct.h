@@ -137,6 +137,7 @@ public:
 	bool IsUHTNative() const { return (VerseClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 	bool IsTuple() const { return (VerseClassFlags & VCLASS_Tuple) != VCLASS_None; }
 	bool IsParametric() const { return (VerseClassFlags & VCLASS_Parametric) != VCLASS_None; }
+	bool IsPersonaConstructible() const { return (VerseClassFlags & VCLASS_PersonaConstructible) != VCLASS_None; }
 
 	void SetNativeBound() { VerseClassFlags |= VCLASS_NativeBound; }
 

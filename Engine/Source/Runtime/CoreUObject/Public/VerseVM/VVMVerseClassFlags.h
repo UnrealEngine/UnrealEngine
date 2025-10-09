@@ -19,6 +19,7 @@ enum EVerseClassFlags
 	VCLASS_EpicInternalConstructor = 0x00000400u, // This class's constructor is epic_internal
 	VCLASS_Persistable = 0x00000800u,             // This class has a <persistable> attribute
 	VCLASS_Parametric = 0x00001000u,              // This class definition is local to a function, i.e. is parametric
+	VCLASS_PersonaConstructible = 0x00004000u,    // This class may be constructed by Persona
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode

@@ -196,11 +196,15 @@ public:
 
     UE_API void AddAttribute(SAttribute) const;
     TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    
     bool HasCyclesBroken() const;
+    
     bool IsParametric() const
     {
         return !!(_OwnedNegativeClass ? _TypeVariableSubstitutions : _NegativeClass->_TypeVariableSubstitutions).Num();
     }
+
+    UE_API bool IsPersonaConstructible() const;
 };  // CClass
 
 class CClassDefinition : public CDefinition, public CClass

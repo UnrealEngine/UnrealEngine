@@ -167,6 +167,7 @@ struct VClass : VNamedType
 		UniversallyAccessible = 1 << 6,
 		EpicInternal = 1 << 7,
 		Predicts = 1 << 8,
+		PersonaConstructible = 1 << 9
 	};
 
 	EKind GetKind() const { return Kind; }
@@ -177,6 +178,7 @@ struct VClass : VNamedType
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
 	bool IsPredicts() const { return EnumHasAllFlags(Flags, EFlags::Predicts); }
+	bool IsPersonaConstructible() const { return EnumHasAllFlags(Flags, EFlags::PersonaConstructible); }
 
 	TArrayView<TWriteBarrier<VClass>> GetInherited() { return {Inherited, NumInherited}; }
 	VArchetype& GetArchetype() const { return *Archetype.Get(); }

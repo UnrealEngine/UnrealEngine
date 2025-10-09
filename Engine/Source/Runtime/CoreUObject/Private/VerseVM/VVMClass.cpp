@@ -1168,9 +1168,8 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 		VisitedObjects.Add(this, EVisitState::Visited);
 	};
 
-	if (IsInterface())
+	if (Format == EValueJSONFormat::Persona && !EnumHasAllFlags(Flags, EFlags::PersonaConstructible))
 	{
-		// Persona does not support interfaces
 		return nullptr;
 	}
 
@@ -1419,9 +1418,9 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 		return Result;
 	}
 
-	if (IsInterface() || EnumHasAllFlags(Flags, EFlags::Parametric))
+	if (Format == EValueJSONFormat::Persona && !EnumHasAllFlags(Flags, EFlags::PersonaConstructible))
 	{
-		return VValue();
+		return {};
 	}
 
 	bool bPersistence = Format == EValueJSONFormat::Persistence;

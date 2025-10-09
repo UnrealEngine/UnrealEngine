@@ -379,6 +379,34 @@ bool CClass::IsPersistable() const
     return _Definition->_EffectAttributable.HasAttributeClassHack(GetProgram()._persistableClass, GetProgram());
 }
 
+bool CClass::IsPersonaConstructible() const
+{
+    if (IsAbstract())
+    {
+        return false;
+    }
+    if (_Definition->DerivedConstructorAccessLevel() != uLang::SAccessLevel::EKind::Public)
+    {
+        return false;
+    }
+    if (IsParametric())
+    {
+        return false;
+    }
+    if (!IsStruct() && !IsExplicitlyConcrete())
+    {
+        return false;
+    }
+    for (auto&& DataDefinition : GetDefinitionsOfKind<uLang::CDataDefinition>())
+    {
+        if (DataDefinition->DerivedAccessLevel() != uLang::SAccessLevel::EKind::Public)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool CClass::ImplementsInterface(const CInterface& Interface) const
 {
     for (const CInterface* SuperInterface : _SuperInterfaces)
