@@ -9539,7 +9539,6 @@ bool UMaterialExpressionTextureCollectionParameter::GetParameterValue(FMaterialP
 	OutMeta.ExpressionGuid = ExpressionGUID;
 	OutMeta.Group = Group;
 	OutMeta.SortPriority = SortPriority;
-	OutMeta.AssetPath = GetAssetPathName();
 	return true;
 }
 
@@ -17034,7 +17033,6 @@ bool UMaterialExpressionCollectionParameter::GetParameterValue(FMaterialParamete
 	OutMeta.ExpressionGuid = ExpressionGUID;
 	OutMeta.Group = Group;
 	OutMeta.SortPriority = SortPriority;
-	OutMeta.AssetPath = GetAssetPathName();
 	return true;
 }
 
@@ -20597,7 +20595,6 @@ bool UMaterialExpressionCurveAtlasRowParameter::GetParameterValue(FMaterialParam
 	OutMeta.ExpressionGuid = ExpressionGUID;
 	OutMeta.Group = Group;
 	OutMeta.SortPriority = SortPriority;
-	OutMeta.AssetPath = GetAssetPathName();
 	return true;
 }
 
@@ -21954,7 +21951,6 @@ bool UMaterialExpressionSparseVolumeTextureSampleParameter::GetParameterValue(FM
 	OutMeta.ExpressionGuid = ExpressionGUID;
 	OutMeta.Group = Group;
 	OutMeta.SortPriority = SortPriority;
-	OutMeta.AssetPath = GetAssetPathName();
 	return true;
 }
 

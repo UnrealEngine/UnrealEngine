@@ -62,6 +62,27 @@ const FMaterialCachedExpressionEditorOnlyData FMaterialCachedExpressionEditorOnl
 
 static_assert((uint64)(EMaterialProperty::MP_MaterialAttributes)-1 < (8 * sizeof(FMaterialCachedExpressionData::PropertyConnectedMask)), "PropertyConnectedMask cannot contain entire EMaterialProperty enumeration.");
 
+FString FParameterAssetPathsEntry::ToString() const
+{
+	FString Result;
+	for (const auto& Element : AssetPaths)
+	{
+		const FString& AssetPath = Element.Key;
+		const int32 PathCounter = Element.Value;
+
+		if (PathCounter > 1)
+		{
+			Result += FString::Printf(TEXT("\n %dx %s"), PathCounter, *AssetPath);
+		}
+		else
+		{
+			Result += FString::Printf(TEXT("\n %s"), *AssetPath);
+		}
+	}
+
+	return Result;
+}
+
 FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	: FunctionInfosStateCRC(0xffffffff)
 	, bHasMaterialLayers(false)
@@ -192,16 +213,20 @@ static bool TryAddParameter(FMaterialCachedExpressionData& CachedData,
 	return false;
 }
 
-bool FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, FText& OutErrorMessage)
+bool FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, FText& OutErrorMessage)
 {
 	check(EditorOnlyData);
-	int32 AssetIndex = INDEX_NONE;
-	if (!ParameterMeta.AssetPath.IsEmpty())
+
+	if (!InAssetPath.IsEmpty())
 	{
-		AssetIndex = EditorOnlyData->AssetPaths.AddUnique(ParameterMeta.AssetPath);
+		FParameterAssetPathsEntry& Entry = EditorOnlyData->AssetPathsMap.FindOrAdd(ParameterInfo.Name);
+		TMap<FString, int32>& AssetPaths = Entry.AssetPaths;
+
+		int32& PathsCounter = AssetPaths.FindOrAdd(InAssetPath);
+		++PathsCounter;
 	}
 
-	const FMaterialCachedParameterEditorInfo EditorInfo(ParameterMeta.ExpressionGuid, ParameterMeta.Description, ParameterMeta.Group, ParameterMeta.SortPriority, AssetIndex);
+	const FMaterialCachedParameterEditorInfo EditorInfo(ParameterMeta.ExpressionGuid, ParameterMeta.Description, ParameterMeta.Group, ParameterMeta.SortPriority);
 	int32 Index = INDEX_NONE;
 	TOptional<FMaterialCachedParameterEditorInfo> PreviousEditorInfo;
 	if (TryAddParameter(*this, ParameterMeta.Value.Type, ParameterInfo, EditorInfo, Index, PreviousEditorInfo))
@@ -288,18 +313,16 @@ bool FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& P
 	}
 	else
 	{
-		auto GetEditorInfoAsText = [EditorOnlyData = EditorOnlyData](const FMaterialCachedParameterEditorInfo& InEditorInfo) -> FText
+		auto GetEditorInfoAsText = [AssetPath = InAssetPath](const FMaterialCachedParameterEditorInfo& InEditorInfo) -> FText
 			{
-				if (EditorOnlyData->AssetPaths.IsValidIndex(InEditorInfo.AssetIndex))
+				if(!AssetPath.IsEmpty())
 				{
-					FString AssetPath = EditorOnlyData->AssetPaths[InEditorInfo.AssetIndex];
 					return FText::Format(LOCTEXT("ReportParameterMetaData", "group:'{0}', asset:'{1}'"), FText::FromName(InEditorInfo.Group), FText::FromString(AssetPath));
 				}
 				else
 				{
 					return FText::Format(LOCTEXT("ReportInvalidatedParameterMetaData", "group:'{0}', description:'{1}'"), FText::FromName(InEditorInfo.Group), FText::FromString(InEditorInfo.Description));
 				}
-
 			};
 
 		auto ReportError = [&GetEditorInfoAsText](const FString& InCachedValue, const FString& InValue, const FMaterialCachedParameterEditorInfo& InCachedEditorInfo, const FMaterialCachedParameterEditorInfo& InEditorInfo) -> FText
@@ -519,8 +542,10 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 
 			const FMaterialParameterInfo ParameterInfo(ParameterName, Association, ParameterIndex);
 
+			const FString AssetPath = Expression->GetAssetPathName();
+
 			// Try add the parameter. If this fails, the parameter is being added twice with different values. Report it as error.
-			if (!AddParameter(ParameterInfo, ParameterMeta, ReferencedTexture, ReferencedTextureCollection, ErrorContext))
+			if (!AddParameter(ParameterInfo, ParameterMeta, AssetPath, ReferencedTexture, ReferencedTextureCollection, ErrorContext))
 			{
 				FText ErrorMessage = FText::Format(LOCTEXT("DuplicateParameterError", "Parameter '{0}' is set multiple times to different values : {1}. Make sure each parameter is set once or always to the same value."),
 					 FText::FromName(ParameterName), ErrorContext);
@@ -891,10 +916,6 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 			OutResult.Description = EditorInfo.Description;
 			OutResult.Group = EditorInfo.Group;
 			OutResult.SortPriority = EditorInfo.SortPriority;
-			if (EditorInfo.AssetIndex != INDEX_NONE)
-			{
-				OutResult.AssetPath = EditorOnlyData->AssetPaths[EditorInfo.AssetIndex];
-			}
 		}
 	}
 #endif // WITH_EDITORONLY_DATA

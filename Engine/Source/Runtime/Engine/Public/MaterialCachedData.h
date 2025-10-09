@@ -79,11 +79,10 @@ struct FMaterialCachedParameterEditorInfo
 
 	FMaterialCachedParameterEditorInfo() = default;
 	FMaterialCachedParameterEditorInfo(const FGuid& InGuid) : ExpressionGuid(InGuid) {}
-	FMaterialCachedParameterEditorInfo(const FGuid& InGuid, const FString& InDescription, const FName& InGroup, int32 InSortPriority, int32 InAssetIndex)
+	FMaterialCachedParameterEditorInfo(const FGuid& InGuid, const FString& InDescription, const FName& InGroup, int32 InSortPriority)
 		: Description(InDescription)
 		, Group(InGroup)
 		, SortPriority(InSortPriority)
-		, AssetIndex(InAssetIndex)
 		, ExpressionGuid(InGuid)
 	{}
 
@@ -95,9 +94,6 @@ struct FMaterialCachedParameterEditorInfo
 
 	UPROPERTY()
 	int32 SortPriority = 0;
-
-	UPROPERTY()
-	int32 AssetIndex = INDEX_NONE;
 
 	UPROPERTY()
 	FGuid ExpressionGuid;
@@ -130,6 +126,17 @@ struct FMaterialCachedExpressionContext
 	const UMaterialFunctionInterface* CurrentFunction = nullptr;
 	const FMaterialLayersFunctions* LayerOverrides = nullptr;
 	bool bUpdateFunctionExpressions = true;
+};
+
+USTRUCT()
+struct FParameterAssetPathsEntry
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	TMap<FString, int32> AssetPaths;
+
+	ENGINE_API FString ToString() const;
 };
 
 USTRUCT()
@@ -179,7 +186,7 @@ struct FMaterialCachedExpressionEditorOnlyData
 	FMaterialLayersFunctionsEditorOnlyData MaterialLayers;
 
 	UPROPERTY()
-	TArray<FString> AssetPaths;
+	TMap<FName, FParameterAssetPathsEntry> AssetPathsMap;
 
 	UPROPERTY()
 	TArray<FName> LandscapeLayerNames;
@@ -212,12 +219,12 @@ struct FMaterialCachedExpressionData
 	void Validate(const UMaterialInterface& Material);
 
 	/** Adds a parameter. If this returns false, a parameter with identical name has already been added but it was set to a different value. */
-	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, FText& OutErrorMessage);
+	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath ,UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, FText& OutErrorMessage);
 
-	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, UObject*& OutReferencedTexture, FText& OutErrorMessage)
+	bool AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath, UObject*& OutReferencedTexture, FText& OutErrorMessage)
 	{
 		UTextureCollection* UnusedReferencedTextureCollection = nullptr;
-		return AddParameter(ParameterInfo, ParameterMeta, OutReferencedTexture, UnusedReferencedTextureCollection, OutErrorMessage);
+		return AddParameter(ParameterInfo, ParameterMeta, InAssetPath, OutReferencedTexture, UnusedReferencedTextureCollection, OutErrorMessage);
 	}
 #endif // WITH_EDITOR
 

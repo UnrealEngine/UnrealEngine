@@ -57,6 +57,7 @@
 #include "Factories/MaterialFunctionMaterialLayerBlendFactory.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Curves/CurveLinearColor.h"
+#include "MaterialCachedData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialPropertyHelpers)
 
@@ -1153,11 +1154,29 @@ FText FMaterialPropertyHelpers::GetParameterExpressionDescription(UDEditorParame
 
 FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Parameter, UObject* MaterialEditorInstance)
 {
-	const FText AssetPath = FText::FromString(Parameter->AssetPath);
-	FText TooltipText;
+	return GetParameterTooltip(Parameter, static_cast<UMaterialEditorInstanceConstant*>(MaterialEditorInstance));
+}
 
+FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance)
+{
+	const FMaterialCachedExpressionData* CachedExpressionData = MaterialEditorInstance->Parent ? &MaterialEditorInstance->Parent->GetCachedExpressionData() : nullptr;
+
+	FText AssetPath;
+	if (CachedExpressionData)
+	{
+		const TSharedPtr<FMaterialCachedExpressionEditorOnlyData>& EditorOnlyData = CachedExpressionData->EditorOnlyData;
+		if (EditorOnlyData)
+		{
+			if (const FParameterAssetPathsEntry* Entry = EditorOnlyData->AssetPathsMap.Find(Parameter->ParameterInfo.Name))
+			{
+				AssetPath = FText::FromString(Entry->ToString());
+			}
+		}
+	}
+
+	FText TooltipText;
 	// If the material instance disallows the creation of new shader permutations, prevent overriding the static parameter.
-	if (Parameter->IsStaticParameter() && static_cast<UMaterialEditorInstanceConstant*>(MaterialEditorInstance)->SourceInstance->bDisallowStaticParameterPermutations)
+	if (Parameter->IsStaticParameter() && MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations)
 	{
 		return FText::FromString(TEXT("This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations."));
 	}
@@ -1169,6 +1188,7 @@ FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Para
 	{
 		TooltipText = FText::Format(LOCTEXT("ParameterInfoLocationOnly", "Found in: {0}"), AssetPath);
 	}
+
 	return TooltipText;
 }
 

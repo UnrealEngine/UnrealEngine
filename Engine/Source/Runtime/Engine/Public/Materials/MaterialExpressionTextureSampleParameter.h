@@ -53,7 +53,6 @@ class UMaterialExpressionTextureSampleParameter : public UMaterialExpressionText
 		OutMeta.ExpressionGuid = ExpressionGUID;
 		OutMeta.Group = Group;
 		OutMeta.SortPriority = SortPriority;
-		OutMeta.AssetPath = GetAssetPathName();
 		OutMeta.ChannelNames = GetTextureChannelNames();
 		return true;
 	}

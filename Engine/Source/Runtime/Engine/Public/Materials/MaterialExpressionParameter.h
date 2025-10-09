@@ -55,7 +55,6 @@ class UMaterialExpressionParameter : public UMaterialExpression
 		OutMeta.ExpressionGuid = ExpressionGUID;
 		OutMeta.Group = Group;
 		OutMeta.SortPriority = SortPriority;
-		OutMeta.AssetPath = GetAssetPathName();
 		return true;
 	}
 
