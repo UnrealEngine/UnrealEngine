@@ -25,6 +25,8 @@
 
 // AnimNext Parameters Tests
 
+#include "Factory/UAFSystemFactoryParams.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariablesTest)
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -441,6 +443,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
 	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), EAnimNextModuleInitMethod::None);
+	Instance.Initialize(FUAFSystemFactoryParams());
 	FUAFRigVMComponent& RigVMComponent = Instance.GetComponent<FUAFRigVMComponent>();
 
 	// Execute bindings to fetch data
@@ -515,6 +518,7 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_Shared -> Could not add shared variables struct.");
 
 	FAnimNextModuleInstance Instance(Asset, EAnimNextModuleInitMethod::None);
+	Instance.Initialize(FUAFSystemFactoryParams());
 
 	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBool"), true);
 	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBitfield0"), true);

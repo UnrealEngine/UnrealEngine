@@ -45,6 +45,7 @@ namespace UE::UAF
 namespace UE::UAF::Tests
 {
 	class FVariables_Shared;
+	class FVariables_UOLBindings;
 }
 
 // Root memory owner of a parameterized schedule 
@@ -181,6 +182,7 @@ private:
 	friend FAnimNextNotifyDispatcherComponent;
 	friend FAnimNextGraphInstance;
 	friend UE::UAF::Tests::FVariables_Shared;
+	friend UE::UAF::Tests::FVariables_UOLBindings;
 
 	// Object this entry is bound to
 	UPROPERTY(Transient)
