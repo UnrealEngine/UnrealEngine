@@ -7,7 +7,7 @@
 
 struct FHitResult;
 
-class FCollisionStructure
+class UE_DEPRECATED(5.8, "This was unused and will be removed") FCollisionStructure
 {
 	TArray<bool>					ValidFlag;
 	TArray<FBox>					Bounds;
