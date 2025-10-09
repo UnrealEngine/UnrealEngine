@@ -22,8 +22,8 @@
 	#define QUAD_MESSAGE_PASSING_BLUR 2
 #elif SHADER_QUALITY == 2
 	// medium
-	#define USE_SAMPLESET 2
-	#define SAMPLE_STEPS 1
+	#define USE_SAMPLESET 1
+	#define SAMPLE_STEPS 2
 	#define QUAD_MESSAGE_PASSING_BLUR 2
 #elif SHADER_QUALITY == 3
 	// high
