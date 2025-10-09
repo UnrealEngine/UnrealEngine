@@ -84,7 +84,7 @@ bool FFunctionsOutlinerCollapsedGraphItem::CanSetAccessSpecifier() const
 
 FStringView FFunctionsOutlinerCollapsedGraphItem::GetCategoryPath() const
 {
-	return FStringView(nullptr, 0);
+	return FStringView();
 }
 
 void FFunctionsOutlinerCollapsedGraphItem::GetItemIconAndColor(const FSlateBrush*& OutBrush, FSlateColor& OutColor) const
