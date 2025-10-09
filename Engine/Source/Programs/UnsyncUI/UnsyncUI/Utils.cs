@@ -163,7 +163,7 @@ namespace UnsyncUI
 						enumOptions.IgnoreInaccessible = true;
 						enumOptions.AttributesToSkip = 0; // include all files (hidden and system files are skipped by default)
 
-						var dirs = dirInfo.EnumerateDirectories("*", enumOptions);
+						var dirs = dirInfo.EnumerateFiles("*", enumOptions);
 						var dirEntries = dirs.Select(d => new DirectoryEntry { Path = d.FullName, MTime = d.LastWriteTime });
 
 						timer.Stop();
@@ -394,7 +394,7 @@ namespace UnsyncUI
 		{
 			var result = "";
 			var cancellationToken = new CancellationToken();
-			await foreach (var str in RunAsync(cancellationToken, false /*ReadStdErr*/))
+			await foreach (var str in RunAsync(cancellationToken, ReadStdErr))
 			{
 				result += str;
 			}

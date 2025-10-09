@@ -406,7 +406,12 @@ namespace UnsyncUI
 							&& entry.FullPath.StartsWith(requiredPrefix))
 						{
 							//String relativePath = Path.GetRelativePath(path, entry.FullPath);
-							DirectoryEntry dirEntry = new DirectoryEntry { Path = entry.FullPath, MTime = DateTime.FromFileTime((long)entry.MTime) };
+							DateTime mtime = DateTime.FromFileTime((long)Math.Min(entry.MTime, (UInt64)DateTime.MaxValue.ToFileTime()));
+							DirectoryEntry dirEntry = new DirectoryEntry 
+							{ 
+								Path = entry.FullPath,
+								MTime = mtime,
+							};
 							dirs.Add(dirEntry);
 						}
 					}
