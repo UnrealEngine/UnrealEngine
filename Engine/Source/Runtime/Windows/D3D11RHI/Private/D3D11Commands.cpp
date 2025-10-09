@@ -1146,32 +1146,6 @@ void FD3D11DynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, u
 	EnableUAVOverlap();
 }
 
-void FD3D11DynamicRHI::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances)
-{
-	FD3D11Buffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	FD3D11Buffer* ArgumentsBuffer = ResourceCast(ArgumentsBufferRHI);
-
-	RHI_DRAW_CALL_INC();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(1);
-#endif
-
-	CommitGraphicsResourceTables();
-	CommitNonComputeShaderConstants();
-
-	// determine 16bit vs 32bit indices
-	const DXGI_FORMAT Format = (IndexBuffer->GetStride() == sizeof(uint16) ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT);
-
-	TrackResourceBoundAsIB(IndexBuffer);
-	StateCache.SetIndexBuffer(IndexBuffer->Resource, Format, 0);
-	StateCache.SetPrimitiveTopology(GetD3D11PrimitiveType(PrimitiveType));
-
-	Direct3DDeviceIMContext->DrawIndexedInstancedIndirect(ArgumentsBuffer->Resource, DrawArgumentsIndex * 5 * sizeof(uint32));
-
-	EnableUAVOverlap();
-}
-
 void FD3D11DynamicRHI::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances)
 {
 	RHI_DRAW_CALL_STATS(PrimitiveType, NumVertices, NumPrimitives, NumInstances);

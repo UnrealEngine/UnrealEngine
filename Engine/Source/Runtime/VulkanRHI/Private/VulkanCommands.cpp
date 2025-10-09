@@ -715,34 +715,6 @@ void FVulkanCommandListContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferR
 #endif
 }
 
-void FVulkanCommandListContext::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 /*NumInstances*/)
-{
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	SCOPE_CYCLE_COUNTER(STAT_VulkanDrawCallTime);
-#endif
-	RHI_DRAW_CALL_INC();
-
-	CommitGraphicsResourceTables();
-
-	PendingGfxState->PrepareForDraw(*this);
-
-	FVulkanBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	const VkCommandBuffer CommandBufferHandle = GetCommandBuffer().GetHandle();
-	VulkanRHI::vkCmdBindIndexBuffer(CommandBufferHandle, IndexBuffer->GetHandle(), IndexBuffer->GetOffset(), IndexBuffer->GetIndexType());
-
-	FVulkanBuffer* ArgumentBuffer = ResourceCast(ArgumentsBufferRHI);
-	VkDeviceSize ArgumentOffset = DrawArgumentsIndex * sizeof(VkDrawIndexedIndirectCommand);
-
-	VulkanRHI::vkCmdDrawIndexedIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
-	{
-		RegisterGPUWork(1);
-	}
-#endif
-}
-
 void FVulkanCommandListContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS

@@ -1249,26 +1249,6 @@ void FD3D12CommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRH
 	PostGpuEvent();
 }
 
-void FD3D12CommandContext::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentBufferRHI, int32 DrawArgumentsIndex, uint32 /*NumInstances*/)
-{
-	RHI_DRAW_CALL_INC();
-
-	SetupDraw(IndexBufferRHI, 1);
-
-	FD3D12ResourceLocation& ArgumentBufferLocation = SetupIndirectArgument(ArgumentBufferRHI);
-
-	GraphicsCommandList()->ExecuteIndirect(
-		GetParentDevice()->GetParentAdapter()->GetDrawIndexedIndirectCommandSignature(),
-		1,
-		ArgumentBufferLocation.GetResource()->GetResource(),
-		ArgumentBufferLocation.GetOffsetFromBaseOfResource() + DrawArgumentsIndex * ArgumentBufferRHI->GetStride(),
-		NULL,
-		0
-	);
-
-	PostGpuEvent();
-}
-
 void FD3D12CommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances)
 {
 	FD3D12Buffer* IndexBuffer = RetrieveObject<FD3D12Buffer>(IndexBufferRHI);

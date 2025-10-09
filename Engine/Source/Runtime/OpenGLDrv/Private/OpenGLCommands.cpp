@@ -2279,44 +2279,6 @@ void FOpenGLDynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, 
 	KickHint.OnDrawCall();
 }
 
-void FOpenGLDynamicRHI::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 /*NumInstances*/)
-{
-	if (!FOpenGL::SupportsDrawIndirect())
-	{
-		UE_LOG(LogRHI, Fatal, TEXT("OpenGL RHI does not yet support indirect draw calls."));
-		return;
-	}
-
-	VERIFY_GL_SCOPE();
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(1);
-#endif
-
-	FOpenGLBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	SetupDraw(IndexBuffer, 0, 1);
-
-	GLenum DrawMode = GL_TRIANGLES;
-	GLsizei NumElements = 0;
-	FindPrimitiveType(PrimitiveType, 0, DrawMode, NumElements);
-
-	GLenum IndexType = IndexBuffer->GetStride() == sizeof(uint32) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
-
-	check(ArgumentsBufferRHI);
-	FOpenGLBuffer* ArgumentsBuffer = ResourceCast(ArgumentsBufferRHI);
-	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, ArgumentsBuffer->Resource);
-
-	{
-		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_OpenGLShaderFirstDrawTime, PendingState.BoundShaderState->RequiresDriverInstantiation());
-	
-		// Offset is based on an index into the list of structures
-		FOpenGL::DrawElementsIndirect(DrawMode, IndexType, INDEX_TO_VOID(DrawArgumentsIndex * 5 * sizeof(uint32)));
-	}
-
-	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
-
-	KickHint.OnDrawCall();
-}
-
 void FOpenGLDynamicRHI::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances)
 {
 	SCOPE_CYCLE_COUNTER_DETAILED(STAT_OpenGLDrawPrimitiveTime);

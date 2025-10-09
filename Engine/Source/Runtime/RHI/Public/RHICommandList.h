@@ -2166,23 +2166,6 @@ FRHICOMMAND_MACRO(FRHICommandDrawPrimitiveIndirect)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
-FRHICOMMAND_MACRO(FRHICommandDrawIndexedIndirect)
-{
-	FRHIBuffer* IndexBufferRHI;
-	FRHIBuffer* ArgumentsBufferRHI;
-	uint32 DrawArgumentsIndex;
-	uint32 NumInstances;
-
-	inline FRHICommandDrawIndexedIndirect(FRHIBuffer* InIndexBufferRHI, FRHIBuffer* InArgumentsBufferRHI, uint32 InDrawArgumentsIndex, uint32 InNumInstances)
-		: IndexBufferRHI(InIndexBufferRHI)
-		, ArgumentsBufferRHI(InArgumentsBufferRHI)
-		, DrawArgumentsIndex(InDrawArgumentsIndex)
-		, NumInstances(InNumInstances)
-	{
-	}
-	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
-};
-
 FRHICOMMAND_MACRO(FRHICommandDrawIndexedPrimitiveIndirect)
 {
 	FRHIBuffer* IndexBuffer;
