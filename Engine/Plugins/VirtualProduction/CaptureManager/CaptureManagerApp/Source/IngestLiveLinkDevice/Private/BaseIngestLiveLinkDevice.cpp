@@ -185,7 +185,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 	if (!MaybeTakeMetadata.IsSet())
 	{
 		FString Message = FString::Printf(TEXT("Failed to lookup take metadata for take id %d (TakePath=%s)"), TakeId, *TakeFullPath);
-		ensureMsgf(false, TEXT("%s"), *Message);
+		UE_LOG(LogIngestLiveLinkDevice, Error, TEXT("%s"), *Message);
 		Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
 		return;
 	}
