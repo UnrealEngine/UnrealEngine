@@ -99,7 +99,17 @@ namespace UE::Private::WorldPartition
 
 		ENGINE_API void DumpStateLog(FHierarchicalLogArchive& Ar);
 		ENGINE_API static bool GenerateStreamingDescriptor(UWorld* InWorld, FStreamingDescriptor& OutStreamingDescriptor, const FStreamingDescriptorParams& Params = FStreamingDescriptorParams());
-		ENGINE_API static TMap<FName, TArray<FName>> GenerateWorldPluginPackagesList(UWorld* InWorld);
+
+		struct FGeneratedPackage
+		{
+			FName PackagePathName;
+			bool bIsLevelPackage = false;
+
+			bool operator==(const FGeneratedPackage&) const = default;
+			FString ToString() { return PackagePathName.ToString(); }
+		};
+
+		ENGINE_API static TMap<FName, TArray<FGeneratedPackage>> GenerateWorldPluginPackagesList(UWorld* InWorld);
 	};
 };
 
