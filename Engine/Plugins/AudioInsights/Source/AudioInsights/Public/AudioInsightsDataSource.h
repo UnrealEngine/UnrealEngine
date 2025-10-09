@@ -15,6 +15,12 @@ namespace UE::Audio::Insights
 
 		virtual bool IsValid() const = 0;
 	};
+	
+	template <typename T>
+	const T& CastEntry(const IDashboardDataViewEntry& InData)
+	{
+		return static_cast<const T&>(InData);
+	}
 
 	class IDashboardDataTreeViewEntry : public TSharedFromThis<IDashboardDataTreeViewEntry>
 	{
