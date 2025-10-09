@@ -19,13 +19,15 @@
 
 #include "GameplayTagsManager.generated.h"
 
+class FCbFieldViewIterator;
+class FNativeGameplayTag;
 class UGameplayTagsList;
 struct FStreamableHandle;
-class FNativeGameplayTag;
 
 #if WITH_EDITOR
 namespace UE::Cook { class FCookDependency; }
 namespace UE::Cook { class ICookInfo; }
+namespace UE::Cook { struct FCookDependencyContext; }
 #endif
 
 /** Simple struct for a table row in the gameplay tag table and element in the ini list */
@@ -773,12 +775,12 @@ public:
 	GAMEPLAYTAGS_API bool ShowGameplayTagAsHyperLinkEditor(FString TagName);
 
 	/**
-	 * Used for incremental cooking. Create an FCookDependency that reports tags that have been read from ini.
+	 * Used for incremental cooking. Create an FCookDependency for a gameplay tag.
 	 * Packages that pass this dependency to AddCookLoadDependency or AddCookSaveDependency in their OnCookEvent or
 	 * (if Ar.IsCooking()) Serialize function will be invalidated and recooked by the incremental cook whenever those
 	 * tags change.
 	 */
-	GAMEPLAYTAGS_API UE::Cook::FCookDependency CreateCookDependency();
+	GAMEPLAYTAGS_API UE::Cook::FCookDependency CreateCookDependency(const FGameplayTag& Tag) const;
 
 	/** Implementation of console command GameplayTags.DumpSources */
 	void DumpSources(FOutputDevice& Out) const;
@@ -919,8 +921,8 @@ private:
 	GAMEPLAYTAGS_API void HandleGameplayTagTreeChanged(bool bRecreateTree);
 
 #if WITH_EDITOR
-	void UpdateIncrementalCookHash(UE::Cook::ICookInfo& CookInfo);
-#endif
+	void ValidateGameplayTagCookDependencies(const FCbFieldViewIterator& Args, UE::Cook::FCookDependencyContext& Context) const;
+#endif //#if WITH_EDITOR
 
 	// Tag Sources
 	///////////////////////////////////////////////////////

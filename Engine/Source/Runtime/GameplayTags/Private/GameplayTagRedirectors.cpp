@@ -183,4 +183,17 @@ void FGameplayTagRedirectors::Hash(FBlake3& Hasher)
 		Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
 	}
 }
+
+bool FGameplayTagRedirectors::FindRedirectorsFromTargetTagName(const FName& TargetTagName, TArray<FName>& SourceTagNames) const
+{
+	for (const TPair<FName, FGameplayTag>& It : TagRedirects) // we should have a reverse map instead of looping
+	{
+		if (It.Value.GetTagName() == TargetTagName)
+		{
+			SourceTagNames.Add(It.Key);
+		}
+	}
+
+	return !SourceTagNames.IsEmpty();
+}
 #endif

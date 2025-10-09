@@ -59,6 +59,13 @@ public:
 #if WITH_EDITOR
 	/** Update the hasher with a deterministic hash of the existing redirects. Used for e.g. IncrementalCook keys. */
 	void Hash(FBlake3& Hasher);
+
+	/** 
+	 * Find all source tag names from a target tag name. Only used in the cook so far. 
+	 * The reverse lookup is done with a loop, there is nothing to make it fast so used only if you have to. Or better, 
+	 * make a reverse lookup structure! 
+	 */
+	bool FindRedirectorsFromTargetTagName(const FName& TargetTagName, TArray<FName>& SourceTagNames) const;
 #endif
 
 private:

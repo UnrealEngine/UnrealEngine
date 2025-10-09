@@ -934,23 +934,36 @@ bool FGameplayTagContainer::Serialize(FStructuredArchive::FSlot Slot)
 
 	if (UnderlyingArchive.IsSaving())
 	{
+
+#if WITH_EDITOR
+		FObjectSavePackageSerializeContext* SaveContext = nullptr;
+		bool bCreateDependencies = false;
+		if (UnderlyingArchive.IsCooking())
+		{
+			FArchiveSavePackageData* SavePackageData = const_cast<FArchive&>(UnderlyingArchive).GetSavePackageData();
+			check(SavePackageData);
+			SaveContext = &SavePackageData->SavePackageContext;
+
+			if (SaveContext->IsHarvestingCookDependencies())
+			{
+				bCreateDependencies = true;
+			}
+		}
+#endif //#if WITH_EDITOR
+
 		// This marks the saved name for later searching
 		for (const FGameplayTag& Tag : GameplayTags)
 		{
 			UnderlyingArchive.MarkSearchableName(FGameplayTag::StaticStruct(), Tag.TagName);
-		}
 
 #if WITH_EDITOR
-		if (UnderlyingArchive.IsCooking())
-		{
-			check(UnderlyingArchive.GetSavePackageData());
-			FObjectSavePackageSerializeContext& SaveContext = UnderlyingArchive.GetSavePackageData()->SavePackageContext;
-			if (SaveContext.IsHarvestingCookDependencies())
+			if (bCreateDependencies)
 			{
-				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency());
+				SaveContext->AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency(Tag));
 			}
+#endif //#if WITH_EDITOR
+
 		}
-#endif
 	}
 
 	return true;
@@ -1636,15 +1649,16 @@ void FGameplayTag::PostSerialize(const FArchive& Ar)
 #if WITH_EDITOR
 		if (Ar.IsCooking())
 		{
-			check(const_cast<FArchive&>(Ar).GetSavePackageData());
-			FObjectSavePackageSerializeContext& SaveContext =
-				const_cast<FArchive&>(Ar).GetSavePackageData()->SavePackageContext;
+			FArchiveSavePackageData* SavePackageData = const_cast<FArchive&>(Ar).GetSavePackageData();
+			check(SavePackageData);
+			FObjectSavePackageSerializeContext& SaveContext = SavePackageData->SavePackageContext;
+
 			if (SaveContext.IsHarvestingCookDependencies())
 			{
-				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency());
+				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency(*this));
 			}
 		}
-#endif
+#endif //#if WITH_EDITOR
 	}
 }
 

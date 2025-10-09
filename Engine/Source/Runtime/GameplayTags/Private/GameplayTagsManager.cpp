@@ -35,6 +35,8 @@
 #include "UObject/ICookInfo.h"
 #include "Editor.h"
 #include "PropertyHandle.h"
+#include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/CompactBinarySerialization.h"
 FSimpleMulticastDelegate UGameplayTagsManager::OnEditorRefreshGameplayTagTree;
 #endif
 
@@ -194,6 +196,48 @@ namespace GameplayTagUtil
 		}
 	}
 #endif
+
+#if WITH_EDITOR
+	struct FGameplayTagCookDependency
+	{
+	public:
+		FGameplayTagCookDependency()
+			: TagName()
+			, SourceTagNames()
+			, bTagExists(false)
+		{ }
+
+		void Save(FCbWriter& Writer)
+		{
+			Writer << TagName;
+
+			SourceTagNames.Sort(FNameLexicalLess());
+			Writer << SourceTagNames;
+			
+			Writer << bTagExists;
+		}
+
+		bool Load(FCbFieldViewIterator& Args)
+		{
+			FUtf8StringView TagNameAsString = Args.AsString();
+			TagName = FName(TagNameAsString);
+
+			bool bSuccess = LoadFromCompactBinary((++Args), SourceTagNames);
+			if (!bSuccess)
+			{
+				return false;
+			}
+
+			bTagExists = (++Args).AsBool();
+
+			return true;
+		}
+
+		FName TagName;
+		TArray<FName> SourceTagNames; //if the tag was redirected, contains all the source tag names.
+		bool bTagExists;
+	};
+#endif //#if WITH_EDITOR
 }
 
 
@@ -1083,13 +1127,6 @@ UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
 
 	// Bind to end of engine init to be done adding native tags
 	FCoreDelegates::OnPostEngineInit.AddUObject(SingletonManager, &UGameplayTagsManager::DoneAddingNativeTags);
-
-#if WITH_EDITOR
-	if (IsRunningCookCommandlet())
-	{
-		UE::Cook::FDelegates::CookStarted.AddUObject(SingletonManager, &UGameplayTagsManager::UpdateIncrementalCookHash);
-	}
-#endif
 }
 
 void UGameplayTagsManager::PopulateTreeFromDataTable(class UDataTable* InTable)
@@ -1941,60 +1978,107 @@ bool UGameplayTagsManager::ShowGameplayTagAsHyperLinkEditor(FString TagName)
 class UGameplayTagsManagerIncrementalCookFunctions
 {
 public:
-	static void GetIncrementalCookHash(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+	static void Validate(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
 	{
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
-
-		// IncrementalCookHash is set only once at cook start; if it changes after that in a way that impacts
-		// cooked packages, we will not capture that dependency. We need to ensure instead that all data is
-		// up to date during the call to UpdateIncrementalCookHash at start of cook. This will be true only if
-		// all GameplayFeaturePlugins are properly Registered before CookStarted event. We currently rely on
-		// that for other uses during the cook as well.
-		Context.Update(&Manager.IncrementalCookHash, sizeof(Manager.IncrementalCookHash));
+		Manager.ValidateGameplayTagCookDependencies(Args, Context);
 	}
 };
 
-UE_COOK_DEPENDENCY_FUNCTION(GameplayTagsManager, UGameplayTagsManagerIncrementalCookFunctions::GetIncrementalCookHash);
+UE_COOK_DEPENDENCY_FUNCTION(GameplayTagDependency, UGameplayTagsManagerIncrementalCookFunctions::Validate);
 
-UE::Cook::FCookDependency UGameplayTagsManager::CreateCookDependency()
+UE::Cook::FCookDependency UGameplayTagsManager::CreateCookDependency(const FGameplayTag& Tag) const
 {
-	return UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(GameplayTagsManager), FCbFieldIterator());
+	GameplayTagUtil::FGameplayTagCookDependency Dependencies;
+	{
+		UE::TScopeLock Lock(GameplayTagMapCritical);
+
+		// Redirectors
+		bool bRedirectorFound = FGameplayTagRedirectors::Get().FindRedirectorsFromTargetTagName(Tag.GetTagName(), Dependencies.SourceTagNames);
+
+		// Does the tag exist
+		const TSharedPtr<FGameplayTagNode>* Node = GameplayTagNodeMap.Find(Tag);
+		Dependencies.bTagExists = (Node && Node->IsValid()) ? true : false;
+
+		Dependencies.TagName = Tag.GetTagName();
+	}
+
+	FCbWriter Writer;
+	Dependencies.Save(Writer);
+	FCbFieldIterator Fields = Writer.Save();
+
+	return UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(GameplayTagDependency), MoveTemp(Fields));
 }
 
-void UGameplayTagsManager::UpdateIncrementalCookHash(UE::Cook::ICookInfo& CookInfo)
+void UGameplayTagsManager::ValidateGameplayTagCookDependencies(const FCbFieldViewIterator& Args, UE::Cook::FCookDependencyContext& Context) const
 {
 	UE::TScopeLock Lock(GameplayTagMapCritical);
 
-	// Hash all the data that can effect the bytes or cook errors for a package using GameplayTags
-	FBlake3 Hasher;
-
-	// Redirectors
-	FGameplayTagRedirectors::Get().Hash(Hasher);
-
-	// GameplayTagNodeMap
-	TArray<FGameplayTag> SortedKeys;
-	GameplayTagNodeMap.GenerateKeyArray(SortedKeys);
-	SortedKeys.Sort([](const FGameplayTag& A, const FGameplayTag& B)
-		{
-			return A.GetTagName().LexicalLess(B.GetTagName());
-		});
-	for (FGameplayTag& Key : SortedKeys)
+	FCbFieldViewIterator ArgsField(Args);
+	GameplayTagUtil::FGameplayTagCookDependency Dependency;
+	bool bSuccess = Dependency.Load(ArgsField);
+	if (!bSuccess)
 	{
-		TSharedPtr<FGameplayTagNode>* Value = GameplayTagNodeMap.Find(Key);
-		check(Value);
-		{
-			FNameBuilder Builder;
-			Builder << Key.GetTagName();
-			for (TCHAR& C : Builder)
-			{
-				C = FChar::ToLower(C);
-			}
-			Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
-		}
-		(*Value)->Hash(Hasher);
+		Context.LogInvalidated(FString::Printf(TEXT("Failed to load the parameters.")));
+		return;
 	}
 
-	IncrementalCookHash = Hasher.Finalize();
+	const FGameplayTag Tag(Dependency.TagName);
+	const TSharedPtr<FGameplayTagNode>* Node = GameplayTagNodeMap.Find(Tag);
+	bool bTagExists = (Node && Node->IsValid()) ? true : false;
+	if (bTagExists != Dependency.bTagExists)
+	{
+		if (bTagExists)
+		{
+			Context.LogInvalidated(FString::Printf(TEXT("Tag %s was missing but does exist now."), *Dependency.TagName.ToString()));
+		}
+		else
+		{
+			Context.LogInvalidated(FString::Printf(TEXT("Tag %s used to exist but is now missing."), *Dependency.TagName.ToString()));
+		}
+
+		return;
+	}
+
+	if (Dependency.SourceTagNames.IsEmpty())
+	{
+		// TagName was not redirected in the past. Let's check if it has a redirection now
+		FGameplayTag TargetTag;
+		bool bRedirectorFound = FGameplayTagRedirectors::Get().RedirectTag(Dependency.TagName, TargetTag);
+		if (bRedirectorFound)
+		{
+			Context.LogInvalidated(FString::Printf(TEXT("New redirection for tag %s. Target tag is %s."),
+				*Dependency.TagName.ToString(), *TargetTag.GetTagName().ToString()));
+
+			return;
+		}
+	}
+	else
+	{
+		// TagName was the target of redirectors. SourceTagNames used to be the sources. Let's check if the sources have changed.
+		// I don't use FGameplayTagRedirectors::FindRedirectorsFromTargetTagName here because RedirectTag is faster and because I don't care
+		// about any new redirectors.
+		for (const FName& SourceTagName : Dependency.SourceTagNames)
+		{
+			FGameplayTag TargetTag;
+			bool bRedirectorFound = FGameplayTagRedirectors::Get().RedirectTag(SourceTagName, TargetTag);
+			if (!bRedirectorFound)
+			{
+				Context.LogInvalidated(FString::Printf(TEXT("Tag %s used to be redirected to %s but the redirection can't be found anymore."),
+					*SourceTagName.ToString(), *Dependency.TagName.ToString()));
+				return;
+			}
+
+			FName TargetTagName = TargetTag.GetTagName();
+			if (TargetTagName != Dependency.TagName)
+			{
+				Context.LogInvalidated(FString::Printf(TEXT("Tag %s redirection was modified. It used to be redirected to %s and is now redirected to %s."),
+					*SourceTagName.ToString(), *Dependency.TagName.ToString(), *TargetTagName.ToString()));
+
+				return;
+			}
+		}
+	}
 }
 
 void FGameplayTagNode::Hash(FBlake3& Hasher)
