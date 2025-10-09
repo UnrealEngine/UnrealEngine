@@ -6211,6 +6211,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	}
 	const int32 Template2MHLODIndex = 0;
 	const int32 DNAArchetypeMeshIndex = 0;
+	const int32 NumHeadMeshVertices = HeadDnaReader->GetVertexPositionCount(0);
 	const int32 NumBodyMeshVertices = BodyDnaReader->GetVertexPositionCount(0); 
 	const int32 NumCombinedBodyMeshVertices = CombinedDnaReader->GetVertexPositionCount(0);
 
@@ -6277,7 +6278,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		return EImportErrorCode::InvalidInputData;
 	}
 
-	GetOrCreateCharacterIdentity(EMetaHumanCharacterTemplateType::MetaHuman);	
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InHeadTemplateMesh))
 	{
 		if (FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(HeadDnaReader.Get(), TemplateSkeletalMesh))
@@ -6312,6 +6312,37 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
 			return EImportErrorCode::GeneralError;
 		}
+	} else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InHeadTemplateMesh))
+	{
+		TArray<FVector3f> CurVertices;
+		if (bInMatchVerticesByUVs)
+		{
+			if (!FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, HeadDnaReader, DNAArchetypeMeshIndex, CurVertices))
+			{
+				return EImportErrorCode::InvalidInputData;
+			}
+		}
+		else
+		{
+			int32 NumMeshVertices = GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex);
+			if (NumMeshVertices != NumHeadMeshVertices)
+			{
+				return EImportErrorCode::InvalidInputData;
+			}
+
+			if (!FMetaHumanCharacterSkelMeshUtils::GetStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, CurVertices))
+			{
+				return EImportErrorCode::InvalidInputData;
+			}
+		}
+		//We want to combine head and mesh into one mesh, OutVertices already contains body
+		TArray<int32> Mapping = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType).Body->GetBodyToCombinedMapping();
+		CurVertices.SetNumUninitialized(CombinedDnaReader->GetVertexPositionCount(0));
+		for (int32 i = 0; i < Mapping.Num(); ++i)
+		{
+			CurVertices[Mapping[i]] = OutVertices[i];	
+		}
+		OutVertices = CurVertices;
 	}
 
 #endif
