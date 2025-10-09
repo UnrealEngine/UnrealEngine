@@ -145,30 +145,6 @@ namespace UE::Audio::Insights
 			return false;
 		}
 
-		template <typename TDataViewEntry>
-		void SortByPredicate(TFunctionRef<bool(const TDataViewEntry&, const TDataViewEntry&)> Predicate)
-		{
-			auto SortDashboardEntries = [this](const TSharedPtr<IDashboardDataViewEntry>& First, const TSharedPtr<IDashboardDataViewEntry>& Second, TFunctionRef<bool(const TDataViewEntry&, const TDataViewEntry&)> Predicate_Internal)
-				{
-					return Predicate_Internal(CastEntry<TDataViewEntry>(*First), CastEntry<TDataViewEntry>(*Second));
-				};
-
-			if (SortMode == EColumnSortMode::Ascending)
-			{
-				DataViewEntries.Sort([&SortDashboardEntries, &Predicate](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
-				{
-					return SortDashboardEntries(A, B, Predicate);
-				});
-			}
-			else if (SortMode == EColumnSortMode::Descending)
-			{
-				DataViewEntries.Sort([&SortDashboardEntries, &Predicate](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
-				{
-					return SortDashboardEntries(B, A, Predicate);
-				});
-			}
-		}
-
 #if WITH_EDITOR
 		virtual bool IsDebugDrawEnabled() const { return false; }
 		virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const { };

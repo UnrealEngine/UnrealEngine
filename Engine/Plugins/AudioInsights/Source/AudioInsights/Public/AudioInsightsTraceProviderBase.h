@@ -102,7 +102,7 @@ namespace UE::Audio::Insights
 			AUDIOINSIGHTS_API virtual bool OnEventFailure(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
 
 			// Override in derived to handle incoming trace messages
-			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) = 0;
+			AUDIOINSIGHTS_API virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) = 0;
 
 			AUDIOINSIGHTS_API bool ShouldIgnoreNewEvents() const;
 			AUDIOINSIGHTS_API virtual bool ShouldProcessNewEvents() const;
@@ -335,7 +335,6 @@ namespace UE::Audio::Insights
 
 		void UpdateDeviceEntry(::Audio::FDeviceId InDeviceId, const EntryKey& InKey, TFunctionRef<void(EntryType&)> InEntryMutator)
 		{
-			ensure(InDeviceId != INDEX_NONE);
 			FDeviceData& DeviceData = DeviceDataMap.FindOrAdd(InDeviceId);
 			EntryType& Entry = DeviceData.FindOrAdd(InKey);
 			InEntryMutator(Entry);
@@ -364,7 +363,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		void RegisterDelegates()
 		{
-			FTraceAuxiliary::OnTraceStarted.AddRaw(this, &TDeviceDataMapTraceProvider::OnTraceStarted);
+			FTraceAuxiliary::OnTraceStarted.AddRaw(this, &TDeviceDataMapTraceProvider::OnTraceStarted);			
 			FTraceAuxiliary::OnTraceStopped.AddRaw(this, &TDeviceDataMapTraceProvider::OnTraceStopped);
 			FAudioDeviceManagerDelegates::OnAudioDeviceCreated.AddRaw(this, &TDeviceDataMapTraceProvider::OnAudioDeviceCreated);
 		}
