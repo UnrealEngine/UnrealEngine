@@ -16,6 +16,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
+#include "DetailNameAreaObjectFilterRegistry.h"
 
 #define LOCTEXT_NAMESPACE "SDetailsView"
 
@@ -62,6 +63,9 @@ void SDetailNameArea::Refresh( const TArray< TWeakObjectPtr<UObject> >& Selected
 	{
 		FinalSelectedObjects = SelectedObjects;
 	}
+
+	const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+	EditorWidgetsModule.GetDetailNameAreaObjectFilterRegistry()->ApplyAllFiltersToSelectedObjects(FinalSelectedObjects);
 
 	ChildSlot
 	[

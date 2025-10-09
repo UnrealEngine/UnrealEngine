@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectNameEditSinkRegistry.h"
+#include "DetailNameAreaObjectFilterRegistry.h"
 #include "SAssetDiscoveryIndicator.h"
 #include "SObjectNameEditableTextBox.h"
 #include "STransportControl.h"
@@ -24,11 +25,13 @@ void FEditorWidgetsModule::StartupModule()
 	FEditorWidgetsStyle::Initialize();
 	
 	ObjectNameEditSinkRegistry = MakeShared<UE::EditorWidgets::FObjectNameEditSinkRegistry>();
+	DetailNameAreaObjectFilterRegistry = MakeShared<UE::EditorWidgets::FDetailNameAreaObjectFilterRegistry>();
 }
 
 void FEditorWidgetsModule::ShutdownModule()
 {
 	ObjectNameEditSinkRegistry.Reset();
+	DetailNameAreaObjectFilterRegistry.Reset();
 
 	FEditorWidgetsStyle::Shutdown();
 }
@@ -56,4 +59,9 @@ TSharedRef<ITransportControl> FEditorWidgetsModule::CreateTransportControl(const
 TSharedRef<UE::EditorWidgets::FObjectNameEditSinkRegistry> FEditorWidgetsModule::GetObjectNameEditSinkRegistry() const
 {
 	return ObjectNameEditSinkRegistry.ToSharedRef();
+}
+
+TSharedRef<UE::EditorWidgets::FDetailNameAreaObjectFilterRegistry> FEditorWidgetsModule::GetDetailNameAreaObjectFilterRegistry() const
+{
+	return DetailNameAreaObjectFilterRegistry.ToSharedRef();
 }
