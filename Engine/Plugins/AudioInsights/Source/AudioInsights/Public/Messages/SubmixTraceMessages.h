@@ -49,6 +49,19 @@ namespace UE::Audio::Insights
 		bool bIsMainSubmix = false;
 	};
 
+	struct FSubmixAlivePingMessage : public FSubmixMessageBase
+	{
+		FSubmixAlivePingMessage() = default;
+		FSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return SubmixMessageNames::IsAlivePing; }
+
+		FString Name;
+		int32 NumChannels = 0;
+		bool bIsMainSubmix = false;
+	};
+
 	struct FSubmixHasActivityMessage : public FSubmixMessageBase
 	{
 		FSubmixHasActivityMessage() = default;
@@ -95,6 +108,7 @@ namespace UE::Audio::Insights
 	class FSubmixMessages
 	{
 		TAnalyzerMessageQueue<FSubmixLoadedMessage> LoadedMessages;
+		TAnalyzerMessageQueue<FSubmixAlivePingMessage> AlivePingMessages;
 		TAnalyzerMessageQueue<FSubmixHasActivityMessage> HasActivityMessages;
 		TAnalyzerMessageQueue<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages;
 		TAnalyzerMessageQueue<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessages;
@@ -108,6 +122,7 @@ namespace UE::Audio::Insights
 	{
 		FSubmixSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 			: LoadedCachedMessages(InSession.GetLinearAllocator(), 4096)
+			, AlivePingCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, EnvelopeFollowerEnabledCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
@@ -117,6 +132,7 @@ namespace UE::Audio::Insights
 		}
 
 		TraceServices::TPagedArray<FSubmixLoadedMessage> LoadedCachedMessages;
+		TraceServices::TPagedArray<FSubmixAlivePingMessage> AlivePingCachedMessages;
 		TraceServices::TPagedArray<FSubmixHasActivityMessage> HasActivityCachedMessages;
 		TraceServices::TPagedArray<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledCachedMessages;
 		TraceServices::TPagedArray<FSubmixEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
