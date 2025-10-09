@@ -11,12 +11,14 @@ FLatticeDragOp_MoveControlPoints::FLatticeDragOp_MoveControlPoints(
 	TWeakPtr<FCurveEditor> InCurveEditor,
 	FControlPointArray InInitialControlPoints,
 	const FLatticeBounds& InBounds,
+	FOnBeginDragOperation InOnBeginDragControlPointsDelegate,
 	FOnControlPointsMoved InInteractiveDragControlPointsDelegate,
 	FOnControlPointsMoved InFinishDragControlPointsDelegate
 	)
 	: FLatticeDragOp(MoveTemp(InCurveEditor))
 	, InitialControlPoints(MoveTemp(InInitialControlPoints))
 	, Bounds(InBounds)
+	, OnBeginDragControlPointsDelegate(MoveTemp(InOnBeginDragControlPointsDelegate))
 	, OnInteractiveDragControlPointsDelegate(MoveTemp(InInteractiveDragControlPointsDelegate))
 	, OnFinishDragControlPointsDelegate(MoveTemp(InFinishDragControlPointsDelegate))
 	, UpdatedControlPointPositions(InitialControlPoints)
@@ -24,7 +26,12 @@ FLatticeDragOp_MoveControlPoints::FLatticeDragOp_MoveControlPoints(
 	UE_LOG(LogTemp, Warning, TEXT("SlateMin: %s \t SlateMax:%s"), *Bounds.MinSlatePosition.ToString(), *Bounds.MaxSlatePosition.ToString());
 	UE_LOG(LogTemp, Warning, TEXT("Min: %s \t Max:%s"), *Bounds.MinValues.ToString(), *Bounds.MaxValues.ToString());
 }
-	
+
+void FLatticeDragOp_MoveControlPoints::OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition)
+{
+	OnBeginDragControlPointsDelegate.ExecuteIfBound();
+}
+
 void FLatticeDragOp_MoveControlPoints::OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition)
 {
 	UpdateControlPoints(InGeometry, InScreenPosition);

@@ -21,12 +21,14 @@ class FLatticeDragOp_MoveControlPoints : public FLatticeDragOp
 {
 public:
 
+	using FOnBeginDragOperation = FSimpleDelegate;
 	DECLARE_DELEGATE_OneParam(FOnControlPointsMoved, const TConstArrayView<FVector2D>& InNewControlPointPositions);
 
 	explicit FLatticeDragOp_MoveControlPoints(
 		TWeakPtr<FCurveEditor> InCurveEditor,
 		FControlPointArray InInitialControlPoints,
 		const FLatticeBounds& InBounds,
+		FOnBeginDragOperation InOnBeginDragControlPointsDelegate,
 		FOnControlPointsMoved InInteractiveDragControlPointsDelegate,
 		FOnControlPointsMoved InFinishDragControlPointsDelegate
 		);
@@ -34,6 +36,7 @@ public:
 protected:
 	
 	//~ Begin FLatticeDragOp Interface
+	virtual void OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition) override;
 	virtual void OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition) override;
 	virtual void OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition) override;
 	//~ End FLatticeDragOp Interface
@@ -44,7 +47,9 @@ private:
 	const FControlPointArray InitialControlPoints;
 	/** Used to transform points */
 	const FLatticeBounds Bounds;
-	
+
+	/** Invoked when the drag operation begins. A call to OnFinishDragControlPointsDelegate will follow some time in the future. */
+	const FOnBeginDragOperation OnBeginDragControlPointsDelegate;
 	/** Invoked while the mouse button is down. */
 	const FOnControlPointsMoved OnInteractiveDragControlPointsDelegate;
 	/** Invoked one last time when the mouse button is lifted. */
