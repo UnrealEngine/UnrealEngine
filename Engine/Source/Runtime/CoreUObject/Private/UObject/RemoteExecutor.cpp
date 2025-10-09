@@ -18,6 +18,12 @@ static FAutoConsoleVariableRef CVarRemoteExecutorNewNetPumpBehavior(
 	GRemoteExecutorNewNetPumpBehavior,
 	TEXT("Enable the 'new' net pump behavior"));
 
+bool GRemoteExecutorAllowSpeculationMode = true;
+static FAutoConsoleVariableRef CVarRemoteExecutorAllowSpeculationMode(
+	TEXT("remoteexecutor.AllowSpeculationMode"),
+	GRemoteExecutorAllowSpeculationMode,
+	TEXT("Allow speculation mode (late abort) when transacting"));
+
 namespace UE::RemoteExecutor
 {
 TDelegate<void()> TickNetworkDelegate;
@@ -38,13 +44,6 @@ TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionReleasedDelegate;
 TDelegate<void(FName /*Text*/)> OnRegionBeginDelegate;
 TDelegate<void(const FString& /*Text*/)> OnRegionEndDelegate;
 }
-
-enum class ERemoteExecutorAbortReason : uint8
-{
-	Unspecified,
-	RequiresDependencies,
-	AbandonWork
-};
 
 FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id)
 {
@@ -86,6 +85,9 @@ struct FRemoteExecutorWork
 	bool bRequestCreated = false;
 	
 	uint32 ExecutionAttempts = 0;
+
+	// If non-zero, then the current work will abort rather than commit
+	uint32 NumAbortsRequested = 0;
 	
 	bool bRequiresMultiServerCommit = false;
 	FString RequiresMultiServerCommitReason;
@@ -114,7 +116,10 @@ class FRemoteExecutor
 public:
 	FRemoteExecutorWork* ExecutingWork = nullptr;
 
-	ERemoteExecutorAbortReason AbortReason = ERemoteExecutorAbortReason::Unspecified;
+	// Pump the network next chance we get
+	bool bShouldPumpNetwork = false;
+
+	UE::RemoteExecutor::ERemoteExecutorAbortReason AbortReason = UE::RemoteExecutor::ERemoteExecutorAbortReason::Unspecified;
 	FString AbortReasonDescription;
 
 	// tracking data for servicing a remote multi-server commit
@@ -210,6 +215,30 @@ public:
 				}
 			};
 
+		auto ConditionallyPumpNetwork = [this](bool bForcePumpNetwork)->void
+			{
+				if (GRemoteExecutorNewNetPumpBehavior)
+				{
+					// Always pump if we're trying this transaction multiple times
+					bool bUnconditionallyPumpNetwork = bForcePumpNetwork || bShouldPumpNetwork;
+			
+					// if GRemoteExecutorForcedNetPumpIterationCount is nonzero, we may need to unconditionally pump the network
+					if (GRemoteExecutorForcedNetPumpIterationCount && !bUnconditionallyPumpNetwork)
+					{
+						IterationsSinceNetworkPump++;
+						bUnconditionallyPumpNetwork = (IterationsSinceNetworkPump % GRemoteExecutorForcedNetPumpIterationCount) == 0;
+					}
+
+					if (bUnconditionallyPumpNetwork)
+					{
+						// pump the network, reset our state variables
+						IterationsSinceNetworkPump = 0;
+						bShouldPumpNetwork = false;
+						UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
+					}
+				}
+			};
+
 		double LastStallPrintTime = FPlatformTime::Seconds();
 
 		for (int32 LocalIterationNumber = 0; ; LocalIterationNumber++)
@@ -292,24 +321,10 @@ public:
 				break;
 			}
 
-			if (GRemoteExecutorNewNetPumpBehavior)
+			// Maybe pump the network
 			{
-				IterationsSinceNetworkPump++;
-
-				// if GRemoteExecutorForcedNetPumpIterationCount is nonzero, we may need to unconditionally pump the network
-				bool bUnconditionallyPumpNetwork = false;
-			
-				if (GRemoteExecutorForcedNetPumpIterationCount)
-				{
-					bUnconditionallyPumpNetwork = (IterationsSinceNetworkPump % GRemoteExecutorForcedNetPumpIterationCount) == 0;
-				}
-
-				if ((LocalIterationNumber > 0) || bUnconditionallyPumpNetwork)
-				{
-					// pump the network
-					IterationsSinceNetworkPump = 0;
-					UE::RemoteExecutor::TickNetworkDelegate.ExecuteIfBound();
-				}
+				const bool bForcePumpNetwork = (LocalIterationNumber > 0);
+				ConditionallyPumpNetwork(bForcePumpNetwork);
 			}
 			
 			for (int32 PendingWorkIndex = 0; PendingWorkIndex < PendingWorks.Num(); PendingWorkIndex++)
@@ -416,7 +431,7 @@ public:
 					}
 
 					// all of the subsystems are ready, try to perform the work
-					AbortReason = ERemoteExecutorAbortReason::Unspecified;
+					AbortReason = UE::RemoteExecutor::ERemoteExecutorAbortReason::Unspecified;
 					AbortReasonDescription = TEXT("");
 
 					ExecutingWork->ExecutionAttempts++;
@@ -443,7 +458,15 @@ public:
 									}
 								};
 
+								ExecutingWork->NumAbortsRequested = 0;
 								ExecutingWork->Work();
+
+								// Did we do something that should late-abort this transaction?
+								if (ExecutingWork->NumAbortsRequested > 0)
+								{
+									UE_LOG(LogRemoteExec, Warning, TEXT("We ended a transaction marked for abort. We expected to abort before this point (%d abort requests)."), ExecutingWork->NumAbortsRequested);
+									AutoRTFM::AbortTransaction();
+								}
 
 								if (ExecutingWork->bRequiresMultiServerCommit)
 								{
@@ -581,8 +604,10 @@ public:
 													MultiServerCommitReadyServers.Reset();
 													bMultiServerCommitRequiresAbort = false;
 												};
+												
+												using namespace UE::RemoteExecutor;
+												AbortCurrentTransaction(EAbortTransactionBehavior::Immediately, ERemoteExecutorAbortReason::RequiresDependencies, TEXT("bMultiServerCommitRequiresAbort"));
 
-												UE::RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("bMultiServerCommitRequiresAbort"));
 												return;
 											}
 											else
@@ -632,9 +657,11 @@ public:
 
 					if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
 					{
+						using namespace UE::RemoteExecutor;
+
 						bWorkTransactionAborted = true;
 
-						UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast(RequestId, ExecutingWork->ExecutionAttempts, AbortReasonDescription);
+						OnTransactionAbortedDelegate.Broadcast(RequestId, ExecutingWork->ExecutionAttempts, AbortReasonDescription);
 
 						if (AbortReason == ERemoteExecutorAbortReason::RequiresDependencies) // -V547
 						{
@@ -670,7 +697,7 @@ public:
 					}
 					else
 					{
-						check(AbortReason == ERemoteExecutorAbortReason::Unspecified);
+						check(AbortReason == UE::RemoteExecutor::ERemoteExecutorAbortReason::Unspecified);
 
 						UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork[%d,%s] : Work COMPLETED after %u attempts"),
 							LocalIterationNumber,
@@ -714,12 +741,16 @@ public:
 				}
 				else
 				{
+					UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(ExecutingWork->Name);
+
 					// execute non-transactional work
 					ExecutingWork->Work();
 
 					// remove this work from the list and do not increment PendingWorkIndex
 					EnqueueNextWorkFromList(ExecutingWork->WorkListIndex);
 					PendingWorks.RemoveAt(PendingWorkIndex, EAllowShrinking::No);
+
+					UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
 				}
 
 				// it's possible this work ended with trying to perform a multi-server
@@ -730,6 +761,9 @@ public:
 				{
 					break;
 				}
+
+				// Finally, see if we have any requests waiting that need servicing
+				ConditionallyPumpNetwork(false);
 			}
 		}
 
@@ -753,22 +787,88 @@ void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPrio
 
 namespace UE::RemoteExecutor
 {
+int32 SpeculationModeScopeCount = 0;
+
+FSpeculationExecutionScope::FSpeculationExecutionScope()
+{
+	if (GRemoteExecutorAllowSpeculationMode)
+	{
+		++SpeculationModeScopeCount;
+	}
+}
+
+FSpeculationExecutionScope::~FSpeculationExecutionScope()
+{
+	if (GRemoteExecutorAllowSpeculationMode)
+	{
+		--SpeculationModeScopeCount;
+		check(SpeculationModeScopeCount >= 0);
+	}
+	else
+	{
+		SpeculationModeScopeCount = 0;
+	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (SpeculationModeScopeCount == 0)
+	{
+		if (GRemoteExecutor.ExecutingWork && GRemoteExecutor.ExecutingWork->NumAbortsRequested)
+		{
+			AutoRTFM::AbortTransaction();
+		}
+	}
+#endif
+}
+
+bool IsSpeculationMode()
+{
+	check(SpeculationModeScopeCount >= 0);
+	return GRemoteExecutorAllowSpeculationMode && (SpeculationModeScopeCount > 0);
+}
+
 void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem)
 {
 	GRemoteExecutor.RegisterSubsystem(Subsystem);
 }
 
-void AbortTransactionRequiresDependencies(FStringView Description)
+void NotifyNetworkIsWaiting()
 {
-	check(AutoRTFM::IsClosed());
+	GRemoteExecutor.bShouldPumpNetwork = true;
+}
+
+void AbortCurrentTransaction(EAbortTransactionBehavior AbortBehavior, ERemoteExecutorAbortReason AbortReason, FStringView AbortDescription)
+{
+	check(AutoRTFM::IsTransactional());
 
 	UE_AUTORTFM_OPEN
 	{
-		GRemoteExecutor.AbortReason = ERemoteExecutorAbortReason::RequiresDependencies;
-		GRemoteExecutor.AbortReasonDescription = Description;
+		GRemoteExecutor.AbortReason = AbortReason;
+		GRemoteExecutor.AbortReasonDescription = AbortDescription;
+
+		if (FRemoteExecutorWork* CurrentWorkItem = GRemoteExecutor.ExecutingWork)
+		{
+			CurrentWorkItem->NumAbortsRequested++;
+		}
 	};
 
-	AutoRTFM::AbortTransaction();
+	if (AutoRTFM::IsClosed())
+	{
+		if (AbortBehavior == EAbortTransactionBehavior::Immediately)
+		{
+			AutoRTFM::AbortTransaction();
+		}
+	}
+}
+
+void AbortTransactionRequiresDependencies(FStringView Description)
+{
+	EAbortTransactionBehavior AbortBehavior = IsSpeculationMode() ? EAbortTransactionBehavior::BeforeCommit : EAbortTransactionBehavior::Immediately;
+	AbortCurrentTransaction(AbortBehavior, ERemoteExecutorAbortReason::RequiresDependencies, Description);
+}
+
+void AbortTransactionAndAbandonWork(FStringView Description)
+{
+	AbortCurrentTransaction(EAbortTransactionBehavior::Immediately, ERemoteExecutorAbortReason::AbandonWork, Description);
 }
 
 void RollbackTransactionRequiresDependencies(FStringView Description)
@@ -781,19 +881,6 @@ void RollbackTransactionRequiresDependencies(FStringView Description)
 #if UE_AUTORTFM
 	AutoRTFM::ForTheRuntime::RollbackTransaction();
 #endif
-}
-
-void AbortTransactionAndAbandonWork(FStringView Description)
-{
-	check(AutoRTFM::IsClosed());
-
-	UE_AUTORTFM_OPEN
-	{
-		GRemoteExecutor.AbortReason = ERemoteExecutorAbortReason::AbandonWork;
-		GRemoteExecutor.AbortReasonDescription = Description;
-	};
-
-	AutoRTFM::AbortTransaction();
 }
 
 void TransactionRequiresMultiServerCommit(FStringView Description)

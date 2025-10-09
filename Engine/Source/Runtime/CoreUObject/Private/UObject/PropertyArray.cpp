@@ -11,6 +11,10 @@
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteExecutor.h"
+#endif
+
 /*-----------------------------------------------------------------------------
 	FArrayProperty.
 -----------------------------------------------------------------------------*/
@@ -1166,6 +1170,13 @@ void FArrayProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count
 			// as that would all catch classes that inherited from `FObjectProperty`!
 			if (AutoRTFM::IsClosed() && (Inner->GetClass() == FObjectProperty::StaticClass()))
 			{
+				#if UE_WITH_REMOTE_OBJECT_HANDLE
+				// CopyCompleteValue will resolve handles in the RawPtr <- TObjectPtr case.
+				// Since we can't abort while in an open scope, use a speculation scope to defer any
+				// migrations until this scope ends.
+				UE::RemoteExecutor::FSpeculationExecutionScope AvoidMigrationsInTheOpen;
+				#endif
+
 				// Since we've already written to each location that we are going to be copying over below, we know that
 				// all of the record-writes that the transactional system would have inserted are no-ops. Also, each copy
 				// of a `TObjectPtr` will go into the open to do mark the object as reachable, so by doing a single open

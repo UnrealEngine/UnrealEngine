@@ -730,6 +730,7 @@ void UpdateAllPhysicsLocalIslandId(const TMap<uint32, uint32>& PhysicsLocalIslan
 
 UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
 {
+	using namespace UE::RemoteExecutor;
 	using namespace UE::RemoteObject::Transfer;
 	using namespace UE::RemoteObject::Private;
 
@@ -759,16 +760,15 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 	{
 		checkf(!GIsGarbageCollecting, TEXT("Resolving remote objects while collecting garbage is not allowed (trying to resolve object %s (%s)"), *Stub->Id.ToString(), *Stub->Name.ToString());
 
-		UObject* Outer = Object ? Object->GetOuter() : StaticFindObjectFastInternal(Stub->OuterId);
+		MigrateObjectFromRemoteServer(Stub->Id, Stub->ResidentServerId);
 
-		MigrateObjectFromRemoteServer(Stub->Id, Stub->ResidentServerId, Outer);
-
-		// if running transactionally, we will have aborted and not reached here
+		// if running transactionally (and not speculating), we will have aborted and not reached here
+		// if running transactionally (and speculating), we will use a stale object to speculate and abort later.
 
 		// if running non-transactionally, object migrated immediately, so we just re-resolve
 		Object = StaticFindObjectFastInternal(Stub->Id);
 		bRemoteObject = !Object || IsRemote(Object);
-		checkf(!bRemoteObject, TEXT("Failed to resolve remote object %s, either this code is not running in a transaction and should be, or the transaction failed to abort"), *Stub->Id.ToString());
+		checkf(IsSpeculationMode() || !bRemoteObject, TEXT("Failed to resolve remote object %s, either this code is not running in a transaction and should be, or the transaction failed to abort"), *Stub->Id.ToString());
 	}
 
 	return Object;
@@ -830,8 +830,18 @@ bool CanResolveObject(FRemoteObjectId ObjectId, ECanResolveObjectBehavior CanRes
 			return false;
 		}
 
-		// 2. We're not explicitly saying it's unsafe to migrate objects (FUnsafeToMigrateScope)
-		// 3. During Garbage Collection. Note: GIsGarbageCollecting checks are not thread safe
+		// 2. We're not speculating (in that case Get() can return nullptr, so make sure this is false)
+		if (UE::RemoteExecutor::IsSpeculationMode())
+		{
+			// We also need to request the object here, or code that branches on IsValid would be wrong.
+			using namespace UE::RemoteObject::Transfer;
+			MigrateObjectFromRemoteServer(Stub->Id, Stub->ResidentServerId);
+
+			return false;
+		}
+
+		// 3. We're not explicitly saying it's unsafe to migrate objects (FUnsafeToMigrateScope)
+		// 4. During Garbage Collection. Note: GIsGarbageCollecting checks are not thread safe
 		return IsSafeToMigrateObjects();
 	}
 

@@ -89,10 +89,9 @@ namespace UE::RemoteObject::Transfer
 	* Migrates an object from a remote server (temp function)
 	* @param ObjectId Remote object id
 	* @param CurrentOwnerServerId Id of a remote server that currently owns the object
-	* @param DestinationOuter Optional outer the migrated object should be reparented to
 	* @return Migrated object
 	*/
-	COREUOBJECT_API void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, UObject* DestinationOuter = nullptr);
+	COREUOBJECT_API void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId);
 
 	/**
 	* Reports code that touches a resident object
@@ -170,7 +169,7 @@ namespace UE::RemoteObject::Transfer
 	/** Delegate that restores object data from a database. */
 	extern COREUOBJECT_API TDelegate<void(const FUObjectMigrationContext&)> RestoreRemoteObjectDataDelegate;
 
-} // namespace UE::RemoveObject::Transfer
+} // namespace UE::RemoteObject::Transfer
 
 struct FRemoteObjectReference
 {

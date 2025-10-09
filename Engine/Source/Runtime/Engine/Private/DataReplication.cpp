@@ -89,6 +89,10 @@ static TAutoConsoleVariable<int32> CVarQueueRpcsForTransactions(
 	1,
 	TEXT("When set to 1, any transactional connection will queue RPCs and execute them in transactions allowing for rescheduling"));
 
+static TAutoConsoleVariable<bool> CVarEnqueueTransactionalRpcs(
+	TEXT("net.EnqueueTransactionalRpcs"),
+	true,
+	TEXT("When set to true (and net.QueueRpcsForTransactions to 1), each individual RPC will be enqueued rather than immediately executed (allows further unblocking of transactions)"));
 
 extern int32 GNumSkippedObjectEmptyUpdates;
 
@@ -2678,15 +2682,18 @@ void FObjectReplicator::EnqueuePendingTransactionalRPCs()
 						UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
 					});
 
-					FNetBitReader Reader(Connection->PackageMap, Pending.Buffer.GetData(), Pending.NumBits);
-					Connection->SetNetVersionsOnArchive(Reader);
+					{
+						UE::RemoteExecutor::FSpeculationExecutionScope OptimizationScope;
+						FNetBitReader Reader(Connection->PackageMap, Pending.Buffer.GetData(), Pending.NumBits);
+						Connection->SetNetVersionsOnArchive(Reader);
 
-					TSet<FNetworkGUID> UnmappedGuids;
-					bool bSkipped = false;
-					bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkipped, Pending.RepFlags, FieldCache, ESkipRpcBehavior::NeverSkip);
+						TSet<FNetworkGUID> UnmappedGuids;
+						bool bSkipped = false;
+						bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkipped, Pending.RepFlags, FieldCache, ESkipRpcBehavior::NeverSkip);
 
-					ensureMsgf(UnmappedGuids.IsEmpty(), TEXT("%hs: Servers are expected to never have UnmappedGuids"), __func__);
-					ensureMsgf(!bSkipped, TEXT("%hs: We should never skip an RPC when requesting NeverSkip"), __func__);
+						ensureMsgf(UnmappedGuids.IsEmpty(), TEXT("%hs: Servers are expected to never have UnmappedGuids"), __func__);
+						ensureMsgf(!bSkipped, TEXT("%hs: We should never skip an RPC when requesting NeverSkip"), __func__);
+					}
 
 					UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
 					AutoRTFM::PopOnAbortHandler(&Pending);
@@ -2713,7 +2720,17 @@ void FObjectReplicator::EnqueuePendingTransactionalRPCs()
 			});
 	}
 
-	UE::RemoteExecutor::EnqueueWorkList(Object->GetFName(), true, TransactionsToEnqueue);
+	if (CVarEnqueueTransactionalRpcs.GetValueOnAnyThread(true))
+	{
+		UE::RemoteExecutor::EnqueueWorkList(Object->GetFName(), true, TransactionsToEnqueue);
+	}
+	else
+	{
+		for (const TFunction<void(void)>& RpcFunc : TransactionsToEnqueue)
+		{
+			RpcFunc();
+		}
+	}
 }
 
 void FObjectReplicator::QueuePropertyRepNotify(

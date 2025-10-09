@@ -736,6 +736,9 @@ public:
 				MigrateObjectToRemoteServer(ObjectId, DestinationServerId);
 			}
 		}
+
+		// Tell the executor that we have RPCs waiting to send
+		UE::RemoteExecutor::NotifyNetworkIsWaiting();
 	}
 
 	/**
@@ -961,7 +964,7 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	return ReceivedObjects[RequestedObjectIndex];
 } 
 
-void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, UObject* DestinationOuter)
+void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId)
 {
 	UE_LOG(LogRemoteObject, Verbose, TEXT("Aborting transaction, server %s needs obj id %s from server %s"),
 		*FRemoteServerId::GetLocalServerId().ToString(),

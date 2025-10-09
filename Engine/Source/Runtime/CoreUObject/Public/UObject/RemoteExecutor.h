@@ -192,6 +192,38 @@ public:
 
 namespace UE::RemoteExecutor
 {
+	enum class EAbortTransactionBehavior : uint8
+	{
+		// We abort the transaction immediately (we do not finish the current callstack)
+		Immediately,
+
+		// We abort the transaction instead of committing it (we continue to execute speculatively)
+		BeforeCommit
+	};
+
+	enum class ERemoteExecutorAbortReason : uint8
+	{
+		Unspecified,
+		RequiresDependencies,
+		AbandonWork
+	};
+
+	/**
+	 * Denote that this scope runs in speculation mode.
+	 * Speculation mode allows us to return stale objects, or null when in a transaction & dereferencing a remote object.
+	 * Execution will continue (rather than aborting), but cannot commit in this mode (an attempt to commit will instead abort).
+	 * This allows us to continue to speculate about what a transaction might do, request those results, and abort only once.
+	 * 
+	 * Note: Due to the possibility of returning null, a scope must protect against null even if the object
+	 * actually exists on another server.
+	 */
+	struct FSpeculationExecutionScope
+	{
+		COREUOBJECT_API FSpeculationExecutionScope();
+		COREUOBJECT_API ~FSpeculationExecutionScope();
+	};
+
+
 	/** Delegate that pumps the network and executes RPC handlers */
 	extern COREUOBJECT_API TDelegate<void()> TickNetworkDelegate;
 	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, FRemoteWorkPriority, const TArray<FRemoteServerId>&)> BeginMultiServerCommitDelegate;
@@ -222,7 +254,11 @@ namespace UE::RemoteExecutor
 	extern COREUOBJECT_API TDelegate<void(FName /*Text*/)> OnRegionBeginDelegate;
 	extern COREUOBJECT_API TDelegate<void(const FString& /*Text*/)> OnRegionEndDelegate;
 
+	COREUOBJECT_API bool IsSpeculationMode();
 	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem);
+
+	/** Notify the executor that the network is waiting (we should tick it next chance we get) */
+	COREUOBJECT_API void NotifyNetworkIsWaiting();
 
 	COREUOBJECT_API void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work);
 	COREUOBJECT_API void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work);
@@ -231,6 +267,8 @@ namespace UE::RemoteExecutor
 	COREUOBJECT_API void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, const TArray<TFunction<void(void)>>& WorkList);
 	COREUOBJECT_API void EnqueueWorkList(FName WorkName, bool bIsTransactional, const TArray<TFunction<void(void)>>& WorkList);
 	COREUOBJECT_API void ExecutePendingWork();
+
+	COREUOBJECT_API void AbortCurrentTransaction(EAbortTransactionBehavior AbortBehavior, ERemoteExecutorAbortReason AbortReason, FStringView AbortDescription);
 
 	COREUOBJECT_API void AbortTransactionRequiresDependencies(FStringView Description);
 	COREUOBJECT_API void RollbackTransactionRequiresDependencies(FStringView Description);
