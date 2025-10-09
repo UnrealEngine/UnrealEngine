@@ -3323,7 +3323,7 @@ void FPCGEditor::RefreshViews()
 
 void FPCGEditor::UpdateDefaultExecutionSource()
 {
-	if (PCGGraphBeingEdited->bIsStandaloneGraph && !PCGDefaultExecutionSource)
+	if (PCGGraphBeingEdited->IsStandaloneGraph() && !PCGDefaultExecutionSource)
 	{
 		if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
 		{
@@ -3331,7 +3331,7 @@ void FPCGEditor::UpdateDefaultExecutionSource()
 			RefreshViews();
 		}
 	}
-	else if (!PCGGraphBeingEdited->bIsStandaloneGraph && PCGDefaultExecutionSource)
+	else if (!PCGGraphBeingEdited->IsStandaloneGraph() && PCGDefaultExecutionSource)
 	{
 		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{

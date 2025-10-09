@@ -87,13 +87,7 @@ namespace MenuExtension_PCGGraphInterface
 
 				const bool bStandaloneGraphSelected = CBContext->SelectedAssets.ContainsByPredicate([](const FAssetData& InAsset)
 				{
-					if (!InAsset.IsInstanceOf<UPCGGraphInterface>())
-					{
-						return false;
-					}
-
-					bool bTagValue = false;
-					return InAsset.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bIsStandaloneGraph), bTagValue) && bTagValue;
+					return UPCGGraphInterface::IsStandaloneGraphAsset(InAsset);
 				});
 
 				if (bStandaloneGraphSelected)
@@ -112,7 +106,7 @@ namespace MenuExtension_PCGGraphInterface
 							for (const FAssetData& AssetData : CBContext->SelectedAssets)
 							{
 								bool bTagValue = false;
-								const bool bIsStandaloneGraph = AssetData.IsInstanceOf<UPCGGraphInterface>() && AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bIsStandaloneGraph), bTagValue) && bTagValue;
+								const bool bIsStandaloneGraph = UPCGGraphInterface::IsStandaloneGraphAsset(AssetData);
 								const bool bExportAssetActionAvailable = AssetData.IsInstanceOf<UPCGGraphInterface>() && AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bExposeGenerationInAssetExplorer), bTagValue) && bTagValue;
 								if (!bIsStandaloneGraph || !bExportAssetActionAvailable)
 								{
