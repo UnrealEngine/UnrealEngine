@@ -7,6 +7,7 @@
 #include "Misc/NotNull.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include "StructUtils/PropertyBagMapRef.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
@@ -44,6 +45,7 @@ namespace FPropertyBagCustomVersion
 		NestedContainerTypes = 2,
 		MetaClass = 3,
 		PropertyFlags = 4,
+		KeyTypes = 5,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -117,6 +119,7 @@ namespace UE::StructUtils::Private
 		HashBuilder.Update(&Desc.ValueType, sizeof(Desc.ValueType));
 		HashBuilder.Update(&Desc.ContainerTypes, sizeof(Desc.ContainerTypes));
 		HashBuilder.Update(&Desc.PropertyFlags, sizeof(Desc.PropertyFlags));
+		HashBuilder.Update(&Desc.KeyType, sizeof(Desc.KeyType));
 #if WITH_EDITORONLY_DATA
 		for (const FPropertyBagPropertyDescMetaData& MetaData : Desc.MetaData)
 		{
@@ -125,6 +128,7 @@ namespace UE::StructUtils::Private
 		}
 #endif
 		AppendValueObjectHash(HashBuilder, StringBuilder, Desc.ValueTypeObject);
+		AppendValueObjectHash(HashBuilder, StringBuilder, Desc.KeyTypeObject);
 		HashBuilder.Update(StringBuilder.ToString(), StringBuilder.Len() * sizeof(TStringBuilder<256>::ElementType));
 	}
 
@@ -136,6 +140,28 @@ namespace UE::StructUtils::Private
 			AppendPropertyDescs(HashBuilder, Desc);
 		}
 		return HashBuilder.Finalize().Hash;
+	}
+
+	bool IsTypeHashable(const EPropertyBagPropertyType InType, const UObject* InTypeObject)
+	{
+		switch (InType)
+		{
+		case EPropertyBagPropertyType::Bool:
+		case EPropertyBagPropertyType::Text:
+			return false;
+		case EPropertyBagPropertyType::Struct:
+		{
+			const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InTypeObject);
+			if (!ScriptStruct)
+			{
+				return false;
+			}
+
+			return ScriptStruct->GetCppStructOps() && ScriptStruct->GetCppStructOps()->HasGetTypeHash();
+		}
+		default:
+			return true;
+		}
 	}
 
 	FPropertyBagContainerTypes GetContainerTypesFromProperty(const FProperty* InSourceProperty)
@@ -161,6 +187,18 @@ namespace UE::StructUtils::Private
 				if (ContainerTypes.Add(EPropertyBagContainerType::Set))
 				{
 					InSourceProperty = SetProperty->ElementProp;
+					continue;
+				}
+				else // we reached the nested containers limit
+				{
+					ContainerTypes.Reset();
+				}
+			}
+			if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+			{
+				if (ContainerTypes.Add(EPropertyBagContainerType::Map))
+				{
+					InSourceProperty = MapProperty->ValueProp;
 					continue;
 				}
 				else // we reached the nested containers limit
@@ -259,6 +297,11 @@ namespace UE::StructUtils::Private
 			return GetValueTypeFromProperty(SetProperty->ElementProp);
 		}
 
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeFromProperty(MapProperty->ValueProp);
+		}
+
 		return EPropertyBagPropertyType::None;
 	}
 
@@ -309,6 +352,31 @@ namespace UE::StructUtils::Private
 			return GetValueTypeObjectFromProperty(SetProperty->ElementProp);
 		}
 
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeObjectFromProperty(MapProperty->ValueProp);
+		}
+
+		return nullptr;
+	}
+
+	EPropertyBagPropertyType GetKeyTypeFromProperty(const FProperty* InSourceProperty)
+	{
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeFromProperty(MapProperty->KeyProp);
+		}
+
+		return EPropertyBagPropertyType::None;
+	}
+
+	const UObject* GetKeyTypeObjectFromProperty(const FProperty* InSourceProperty)
+	{
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeObjectFromProperty(MapProperty->KeyProp);
+		}
+
 		return nullptr;
 	}
 
@@ -344,6 +412,22 @@ namespace UE::StructUtils::Private
 						*ValuePropertyPtr = SetProperty;
 						ValuePropertyPtr = &SetProperty->ElementProp;
 						PropertyOwner = SetProperty;
+						break;
+					}
+				case EPropertyBagContainerType::Map:
+					{
+						// create a map property as a container for the tail
+						FMapProperty* MapProperty = new FMapProperty(PropertyOwner, Desc.Name, RF_Public);
+						*ValuePropertyPtr = MapProperty;
+						ValuePropertyPtr = &MapProperty->ValueProp;
+						PropertyOwner = MapProperty;
+
+						// create the key property (container types are not supported for keys)
+						FPropertyBagPropertyDesc KeyDesc;
+						KeyDesc.ValueType = Desc.KeyType;
+						KeyDesc.ValueTypeObject = Desc.KeyTypeObject;
+						KeyDesc.Name = Desc.Name;
+						MapProperty->KeyProp = CreatePropertyFromDesc(KeyDesc, PropertyOwner);
 						break;
 					}
 				default:
@@ -1682,6 +1766,10 @@ FPropertyBagPropertyDesc::FPropertyBagPropertyDesc(const FName InName, const FPr
 {
 	ValueType = UE::StructUtils::Private::GetValueTypeFromProperty(InSourceProperty);
 	ValueTypeObject = UE::StructUtils::Private::GetValueTypeObjectFromProperty(InSourceProperty);
+
+	KeyType = UE::StructUtils::Private::GetKeyTypeFromProperty(InSourceProperty);
+	KeyTypeObject = UE::StructUtils::Private::GetKeyTypeObjectFromProperty(InSourceProperty);
+
 	// @todo : improve error handling - if we reach the nested containers limit, the Desc will be invalid (empty container types)
 	ContainerTypes = UE::StructUtils::Private::GetContainerTypesFromProperty(InSourceProperty);
 
@@ -1763,6 +1851,12 @@ FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Bag)
 	if (Ar.CustomVer(FPropertyBagCustomVersion::GUID) >= FPropertyBagCustomVersion::PropertyFlags)
 	{
 		Ar << Bag.PropertyFlags;
+	}
+
+	if (Ar.CustomVer(FPropertyBagCustomVersion::GUID) >= FPropertyBagCustomVersion::KeyTypes)
+	{
+		Ar << Bag.KeyType;
+		Ar << Bag.KeyTypeObject;
 	}
 	
 	return Ar;
@@ -1869,7 +1963,10 @@ bool FPropertyBagPropertyDesc::CompatibleType(const FPropertyBagPropertyDesc& Ot
 	// Struct and enum must have same value type class
 	if (ValueType == EPropertyBagPropertyType::Enum || ValueType == EPropertyBagPropertyType::Struct)
 	{
-		return ValueTypeObject == Other.ValueTypeObject; 
+		if (ValueTypeObject != Other.ValueTypeObject)
+		{
+			return false;
+		}
 	}
 
 	// Objects should be castable.
@@ -1877,6 +1974,29 @@ bool FPropertyBagPropertyDesc::CompatibleType(const FPropertyBagPropertyDesc& Ot
 	{
 		const UClass* ObjectClass = Cast<const UClass>(ValueTypeObject);
 		const UClass* OtherObjectClass = Cast<const UClass>(Other.ValueTypeObject);
+		if (!UE::StructUtils::Private::CanCastTo(OtherObjectClass, ObjectClass))
+		{
+			return false;
+		}
+	}
+
+	// Keys must match.
+	if (KeyType != Other.KeyType)
+	{
+		return false;
+	}
+
+	// Struct and enum keys must have same key type class
+	if (KeyType == EPropertyBagPropertyType::Enum || KeyType == EPropertyBagPropertyType::Struct)
+	{
+		return KeyTypeObject == Other.KeyTypeObject;
+	}
+
+	// Object keys should be castable.
+	if (KeyType == EPropertyBagPropertyType::Object)
+	{
+		const UClass* ObjectClass = Cast<const UClass>(KeyTypeObject);
+		const UClass* OtherObjectClass = Cast<const UClass>(Other.KeyTypeObject);
 		return UE::StructUtils::Private::CanCastTo(OtherObjectClass, ObjectClass);
 	}
 
@@ -1995,6 +2115,11 @@ EPropertyBagAlterationResult FInstancedPropertyBag::AddProperties(const TConstAr
 			}
 		}
 
+		if (!UE::StructUtils::Private::IsTypeHashable(NewDesc.KeyType, NewDesc.KeyTypeObject))
+		{
+			return EPropertyBagAlterationResult::PropertyKeyTypeNotHashable;
+		}
+
 		FPropertyBagPropertyDesc* ExistingProperty = Descs.FindByPredicate([&NewDesc](const FPropertyBagPropertyDesc& Desc) { return Desc.Name == NewDesc.Name; });
 		if (ExistingProperty != nullptr)
 		{
@@ -2027,14 +2152,19 @@ EPropertyBagAlterationResult FInstancedPropertyBag::AddProperty(const FName InNa
 	return AddProperties({ FPropertyBagPropertyDesc(InName, InValueType, InValueTypeObject) }, bOverwrite);
 }
 
-EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite, const EPropertyBagPropertyType InKeyType, const UObject* InKeyTypeObject)
 {
-	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerType, InValueType, InValueTypeObject) }, bOverwrite);
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerType, InValueType, InValueTypeObject, CPF_Edit, InKeyType, InKeyTypeObject) }, bOverwrite);
 }
 
-EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject, const bool bOverwrite)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite, const EPropertyBagPropertyType InKeyType, const UObject* InKeyTypeObject)
 {
-	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerTypes, InValueType, InValueTypeObject) }, bOverwrite);
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerTypes, InValueType, InValueTypeObject, CPF_Edit, InKeyType, InKeyTypeObject) }, bOverwrite);
+}
+
+EPropertyBagAlterationResult FInstancedPropertyBag::AddMapProperty(const FName InName, const EPropertyBagPropertyType InKeyType, const EPropertyBagPropertyType InValueType, const UObject* InKeyTypeObject, const UObject* InValueTypeObject, const EPropertyBagContainerType InNestedContainerType, bool bOverwrite)
+{
+	return AddProperties({ FPropertyBagPropertyDesc(InName, { EPropertyBagContainerType::Map, InNestedContainerType }, InValueType, InValueTypeObject, CPF_Edit, InKeyType, InKeyTypeObject)}, bOverwrite);
 }
 
 EPropertyBagAlterationResult FInstancedPropertyBag::AddProperty(const FName InName, const FProperty* InSourceProperty, const bool bOverwrite)
@@ -2856,6 +2986,50 @@ TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> FInstancedPropertyBa
 	return MakeValue(FPropertyBagSetRef(Desc, Address));
 }
 
+TValueOrError<FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMutableMapRef(const FPropertyBagPropertyDesc& Desc)
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc.CachedProperty);
+
+	if (Desc.ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(&Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(Desc, Address));
+}
+
+TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMapRef(const FPropertyBagPropertyDesc& Desc) const
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc.CachedProperty);
+
+	if (Desc.ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(&Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(Desc, Address));
+}
+
 EPropertyBagResult FInstancedPropertyBag::SetValueBool(const FName Name, const bool bInValue)
 {
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
@@ -3248,6 +3422,52 @@ TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> FInstancedPropertyBa
 	return MakeValue(FPropertyBagSetRef(*Desc, Address));
 }
 
+TValueOrError<FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMutableMapRef(const FName Name)
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	if (Desc == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc->CachedProperty);
+
+	if (Desc->ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(*Desc, Address));
+}
+
+TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMapRef(const FName Name) const
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	if (Desc == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc->CachedProperty);
+
+	if (Desc->ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(*Desc, Address));
+}
+
 bool FInstancedPropertyBag::Identical(const FInstancedPropertyBag* Other, const uint32 PortFlags) const
 {
 	return Other && Value.Identical(&Other->Value, PortFlags);
@@ -3292,6 +3512,10 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 				{
 					Ar.Preload(const_cast<UObject*>(PropDesc.ValueTypeObject.Get()));
 				}
+				if (PropDesc.KeyTypeObject)
+				{
+					Ar.Preload(const_cast<UObject*>(PropDesc.KeyTypeObject.Get()));
+				}
 			}
 			
 			BagStruct = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs(PropertyDescs));
@@ -3333,6 +3557,16 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 						&& UserDefinedStruct->PrimaryStruct.IsValid())
 					{
 						Desc.ValueTypeObject = UserDefinedStruct->PrimaryStruct.Get();
+					}
+				}
+				if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+				{
+					const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.KeyTypeObject);
+					if (UserDefinedStruct
+						&& UserDefinedStruct->Status == EUserDefinedStructureStatus::UDSS_Duplicate
+						&& UserDefinedStruct->PrimaryStruct.IsValid())
+					{
+						Desc.KeyTypeObject = UserDefinedStruct->PrimaryStruct.Get();
 					}
 				}
 			}
@@ -3398,6 +3632,16 @@ void FInstancedPropertyBag::AddStructReferencedObjects(FReferenceCollector& Coll
 							}
 						}					
 					}
+					if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+					{
+						if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.KeyTypeObject))
+						{
+							if (UserDefinedStruct == StructureToReinstance->PrimaryStruct)
+							{
+								Desc.KeyTypeObject = StructureToReinstance;
+							}
+						}
+					}
 				}
 
 				const UPropertyBag* NewBag = UPropertyBag::GetOrCreateFromDescs(PropertyDescs);
@@ -3445,6 +3689,10 @@ void FInstancedPropertyBag::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 			if (Desc.ValueTypeObject)
 			{
 				OutDeps.Add(const_cast<UObject*>(Desc.ValueTypeObject.Get()));
+			}
+			if (Desc.KeyTypeObject)
+			{
+				OutDeps.Add(const_cast<UObject*>(Desc.KeyTypeObject.Get()));
 			}
 		}
 
@@ -3979,40 +4227,50 @@ TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArra
 {
 	TArray<FPropertyBagPropertyDesc> Result = TArray<FPropertyBagPropertyDesc>(PropertyDescs.GetData(), PropertyDescs.Num());
 
+	// Fix missing structs, enums, and objects.
+	auto CheckType = [](const FName PropertyName, EPropertyBagPropertyType InType, TObjectPtr<const UObject>& InOutTypeObject)
+	{
+		if (InType == EPropertyBagPropertyType::Struct)
+		{
+			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UScriptStruct::StaticClass()) == false)
+			{
+				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Struct property '%s' is missing type."), *PropertyName.ToString());
+				InOutTypeObject = FPropertyBagMissingStruct::StaticStruct();
+			}
+		}
+		else if (InType == EPropertyBagPropertyType::Enum)
+		{
+			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UEnum::StaticClass()) == false)
+			{
+				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Enum property '%s' is missing type."), *PropertyName.ToString());
+				InOutTypeObject = StaticEnum<EPropertyBagMissingEnum>();
+			}
+		}
+		else if (InType == EPropertyBagPropertyType::Object || InType == EPropertyBagPropertyType::SoftObject)
+		{
+			if (InOutTypeObject == nullptr)
+			{
+				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Object property '%s' is missing type."), *PropertyName.ToString());
+				InOutTypeObject = UPropertyBagMissingObject::StaticClass();
+			}
+		}
+		else if (InType == EPropertyBagPropertyType::Class || InType == EPropertyBagPropertyType::SoftClass)
+		{
+			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UClass::StaticClass()) == false)
+			{
+				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Class property '%s' is missing type."), *PropertyName.ToString());
+				InOutTypeObject = UPropertyBagMissingObject::StaticClass();
+			}
+		}
+	};
+
 	for (FPropertyBagPropertyDesc& Desc : Result)
 	{
-		// Fix missing structs, enums, and objects.
-		if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+		CheckType(Desc.Name, Desc.ValueType, Desc.ValueTypeObject);
+
+		if (Desc.KeyType != EPropertyBagPropertyType::None)
 		{
-			if (Desc.ValueTypeObject == nullptr || Desc.ValueTypeObject->GetClass()->IsChildOf(UScriptStruct::StaticClass()) == false)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Struct property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = FPropertyBagMissingStruct::StaticStruct();
-			}
-		}
-		else if (Desc.ValueType == EPropertyBagPropertyType::Enum)
-		{
-			if (Desc.ValueTypeObject == nullptr || Desc.ValueTypeObject->GetClass()->IsChildOf(UEnum::StaticClass()) == false)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Enum property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = StaticEnum<EPropertyBagMissingEnum>();
-			}
-		}
-		else if (Desc.ValueType == EPropertyBagPropertyType::Object || Desc.ValueType == EPropertyBagPropertyType::SoftObject)
-		{
-			if (Desc.ValueTypeObject == nullptr)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Object property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = UPropertyBagMissingObject::StaticClass();
-			}
-		}
-		else if (Desc.ValueType == EPropertyBagPropertyType::Class || Desc.ValueType == EPropertyBagPropertyType::SoftClass)
-		{
-			if (Desc.ValueTypeObject == nullptr || Desc.ValueTypeObject->GetClass()->IsChildOf(UClass::StaticClass()) == false)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Class property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = UPropertyBagMissingObject::StaticClass();
-			}
+			CheckType(Desc.Name, Desc.KeyType, Desc.KeyTypeObject);
 		}
 
 		// Fix ID
@@ -4106,6 +4364,21 @@ bool UPropertyBag::ContainsUserDefinedStruct(const UUserDefinedStruct* UserDefin
 		if (Desc.ValueType == EPropertyBagPropertyType::Struct)
 		{
 			if (const UUserDefinedStruct* OwnedUserDefinedStruct = Cast<UUserDefinedStruct>(Desc.ValueTypeObject))
+			{
+				if (OwnedUserDefinedStruct == UserDefinedStruct
+					|| OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct
+					|| OwnedUserDefinedStruct == UserDefinedStruct->PrimaryStruct
+					|| (OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct->PrimaryStruct
+						&& OwnedUserDefinedStruct->PrimaryStruct != nullptr)
+					)
+				{
+					return true;
+				}
+			}
+		}
+		if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+		{
+			if (const UUserDefinedStruct* OwnedUserDefinedStruct = Cast<UUserDefinedStruct>(Desc.KeyTypeObject))
 			{
 				if (OwnedUserDefinedStruct == UserDefinedStruct
 					|| OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct

@@ -54,102 +54,127 @@ void SetPropertyDescFromPin(FPropertyBagPropertyDesc& Desc, const FEdGraphPinTyp
 		Desc.ContainerTypes.Add(EPropertyBagContainerType::Set);
 		break;
 	case EPinContainerType::Map:
-		ensureMsgf(false, TEXT("Unsuported container type [Map] "));
+		Desc.ContainerTypes.Add(EPropertyBagContainerType::Map);
 		break;
 	default:
 		break;
 	}
-
-	// Value type
-	if (PinType.PinCategory == UEdGraphSchema_K2::PC_Boolean)
+	
+	auto SetDescTypeFromPinType = [](
+		const FName& Category,
+		const FName& SubCategory,
+		const TWeakObjectPtr<UObject>& SubCategoryObject,
+		EPropertyBagPropertyType& OutType,
+		TObjectPtr<const UObject>& OutTypeObject)
 	{
-		Desc.ValueType = EPropertyBagPropertyType::Bool;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Byte)
-	{
-		if (UEnum* Enum = Cast<UEnum>(PinType.PinSubCategoryObject))
+		if (Category == UEdGraphSchema_K2::PC_Boolean)
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Enum;
-			Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
+			OutType = EPropertyBagPropertyType::Bool;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Byte)
+		{
+			if (UEnum* Enum = Cast<UEnum>(SubCategoryObject))
+			{
+				OutType = EPropertyBagPropertyType::Enum;
+				OutTypeObject = SubCategoryObject.Get();
+			}
+			else
+			{
+				OutType = EPropertyBagPropertyType::Byte;
+				OutTypeObject = nullptr;
+			}
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Int)
+		{
+			OutType = EPropertyBagPropertyType::Int32;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Int64)
+		{
+			OutType = EPropertyBagPropertyType::Int64;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Real)
+		{
+			if (SubCategory == UEdGraphSchema_K2::PC_Float)
+			{
+				OutType = EPropertyBagPropertyType::Float;
+				OutTypeObject = nullptr;
+			}
+			else if (SubCategory == UEdGraphSchema_K2::PC_Double)
+			{
+				OutType = EPropertyBagPropertyType::Double;
+				OutTypeObject = nullptr;
+			}
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Name)
+		{
+			OutType = EPropertyBagPropertyType::Name;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_String)
+		{
+			OutType = EPropertyBagPropertyType::String;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Text)
+		{
+			OutType = EPropertyBagPropertyType::Text;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Enum)
+		{
+			OutType = EPropertyBagPropertyType::Enum;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Struct)
+		{
+			OutType = EPropertyBagPropertyType::Struct;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Object)
+		{
+			OutType = EPropertyBagPropertyType::Object;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_SoftObject)
+		{
+			OutType = EPropertyBagPropertyType::SoftObject;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Class)
+		{
+			OutType = EPropertyBagPropertyType::Class;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_SoftClass)
+		{
+			OutType = EPropertyBagPropertyType::SoftClass;
+			OutTypeObject = SubCategoryObject.Get();
 		}
 		else
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Byte;
-			Desc.ValueTypeObject = nullptr;
+			ensureMsgf(false, TEXT("Unhandled pin category %s"), *Category.ToString());
 		}
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Int)
+	};
+
+	if (PinType.ContainerType == EPinContainerType::Map)
 	{
-		Desc.ValueType = EPropertyBagPropertyType::Int32;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Int64)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Int64;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Real)
-	{
-		if (PinType.PinSubCategory == UEdGraphSchema_K2::PC_Float)
+		SetDescTypeFromPinType(PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject, Desc.KeyType, Desc.KeyTypeObject);
+		
+		if (PinType.PinValueType.TerminalCategory == NAME_None)
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Float;
-			Desc.ValueTypeObject = nullptr;
+			SetDescTypeFromPinType(PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject, Desc.ValueType, Desc.ValueTypeObject);
 		}
-		else if (PinType.PinSubCategory == UEdGraphSchema_K2::PC_Double)
+		else
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Double;
-			Desc.ValueTypeObject = nullptr;
+			SetDescTypeFromPinType(PinType.PinValueType.TerminalCategory, PinType.PinValueType.TerminalSubCategory, PinType.PinValueType.TerminalSubCategoryObject, Desc.ValueType, Desc.ValueTypeObject);
 		}
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Name)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Name;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_String)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::String;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Text)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Text;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Enum)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Enum;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Struct;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Object)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Object;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::SoftObject;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Class)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Class;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::SoftClass;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
 	}
 	else
 	{
-		ensureMsgf(false, TEXT("Unhandled pin category %s"), *PinType.PinCategory.ToString());
+		SetDescTypeFromPinType(PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject, Desc.ValueType, Desc.ValueTypeObject);
 	}
 }
 
@@ -175,76 +200,96 @@ FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc)
 	case EPropertyBagContainerType::Set:
 		PinType.ContainerType = EPinContainerType::Set;
 		break;
+	case EPropertyBagContainerType::Map:
+		PinType.ContainerType = EPinContainerType::Map;
+		break;
 	default:
 		PinType.ContainerType = EPinContainerType::None;
 	}
 
-	// Value type
-	switch (Desc.ValueType)
+	auto SetPinTypeFromDescType = [](
+		const EPropertyBagPropertyType& Type,
+		const TObjectPtr<const UObject>& TypeObject,
+		FName& OutCategory,
+		FName& OutSubCategory,
+		TWeakObjectPtr<UObject>& OutSubCategoryObject)
 	{
-	case EPropertyBagPropertyType::Bool:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
-		break;
-	case EPropertyBagPropertyType::Byte:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
-		break;
-	case EPropertyBagPropertyType::Int32:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
-		break;
-	case EPropertyBagPropertyType::Int64:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
-		break;
-	case EPropertyBagPropertyType::Float:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
-		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Float;
-		break;
-	case EPropertyBagPropertyType::Double:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
-		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
-		break;
-	case EPropertyBagPropertyType::Name:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
-		break;
-	case EPropertyBagPropertyType::String:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_String;
-		break;
-	case EPropertyBagPropertyType::Text:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
-		break;
-	case EPropertyBagPropertyType::Enum:
-		// @todo: some pin coloring is not correct due to this (byte-as-enum vs enum). 
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::Struct:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::Object:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::SoftObject:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_SoftObject;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::Class:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Class;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::SoftClass:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_SoftClass;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::UInt32:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
-		break;
-	case EPropertyBagPropertyType::UInt64:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
-		break;
-	default:
-		ensureMsgf(false, TEXT("Unhandled value type %s"), *UEnum::GetValueAsString(Desc.ValueType));
-		break;
+		switch (Type)
+		{
+		case EPropertyBagPropertyType::Bool:
+			OutCategory = UEdGraphSchema_K2::PC_Boolean;
+			break;
+		case EPropertyBagPropertyType::Byte:
+			OutCategory = UEdGraphSchema_K2::PC_Byte;
+			break;
+		case EPropertyBagPropertyType::Int32:
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::Int64:
+			OutCategory = UEdGraphSchema_K2::PC_Int64;
+			break;
+		case EPropertyBagPropertyType::Float:
+			OutCategory = UEdGraphSchema_K2::PC_Real;
+			OutSubCategory = UEdGraphSchema_K2::PC_Float;
+			break;
+		case EPropertyBagPropertyType::Double:
+			OutCategory = UEdGraphSchema_K2::PC_Real;
+			OutSubCategory = UEdGraphSchema_K2::PC_Double;
+			break;
+		case EPropertyBagPropertyType::Name:
+			OutCategory = UEdGraphSchema_K2::PC_Name;
+			break;
+		case EPropertyBagPropertyType::String:
+			OutCategory = UEdGraphSchema_K2::PC_String;
+			break;
+		case EPropertyBagPropertyType::Text:
+			OutCategory = UEdGraphSchema_K2::PC_Text;
+			break;
+		case EPropertyBagPropertyType::Enum:
+			// @todo: some pin coloring is not correct due to this (byte-as-enum vs enum). 
+			OutCategory = UEdGraphSchema_K2::PC_Enum;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::Struct:
+			OutCategory = UEdGraphSchema_K2::PC_Struct;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::Object:
+			OutCategory = UEdGraphSchema_K2::PC_Object;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::SoftObject:
+			OutCategory = UEdGraphSchema_K2::PC_SoftObject;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::Class:
+			OutCategory = UEdGraphSchema_K2::PC_Class;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::SoftClass:
+			OutCategory = UEdGraphSchema_K2::PC_SoftClass;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::UInt32:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::UInt64:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
+			OutCategory = UEdGraphSchema_K2::PC_Int64;
+			break;
+		default:
+			ensureMsgf(false, TEXT("Unhandled value type %s"), *UEnum::GetValueAsString(Type));
+			break;
+		}
+	};
+
+	if (PinType.ContainerType == EPinContainerType::Map)
+	{
+		SetPinTypeFromDescType(Desc.KeyType, Desc.KeyTypeObject, PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject);
+		SetPinTypeFromDescType(Desc.ValueType, Desc.ValueTypeObject, PinType.PinValueType.TerminalCategory, PinType.PinValueType.TerminalSubCategory, PinType.PinValueType.TerminalSubCategoryObject);
+	}
+	else
+	{
+		SetPinTypeFromDescType(Desc.ValueType, Desc.ValueTypeObject, PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject);
 	}
 
 	return PinType;
@@ -2195,7 +2240,7 @@ TSharedPtr<SWidget> FPropertyBagDetails::MakeAddPropertyWidget(TSharedPtr<IPrope
 bool UPropertyBagSchema::SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction,
 		const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const
 {
-	return ContainerType == EPinContainerType::None || ContainerType == EPinContainerType::Array || ContainerType == EPinContainerType::Set;
+	return ContainerType == EPinContainerType::None || ContainerType == EPinContainerType::Array || ContainerType == EPinContainerType::Set || ContainerType == EPinContainerType::Map;
 }
 
 #undef LOCTEXT_NAMESPACE

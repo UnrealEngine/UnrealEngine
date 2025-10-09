@@ -46,6 +46,7 @@ enum class EPropertyBagContainerType : uint8
 	None,
 	Array,
 	Set,
+	Map,
 
 	Count UMETA(Hidden)
 };
@@ -188,7 +189,8 @@ enum class EPropertyBagAlterationResult : uint8
 	PropertyNameInvalidCharacters,       // The property name contains illegal characters. Consider using FInstancedPropertyBag::SanitizePropertyName.
 	SourcePropertyNotFound,              // The source property or property name was not found.
 	TargetPropertyNotFound,              // The target property or property name was not found.
-	TargetPropertyAlreadyExists          // The target property or property name already exists.
+	TargetPropertyAlreadyExists,         // The target property or property name already exists.
+	PropertyKeyTypeNotHashable,          // The property has Map container type and the given key type is not hashable.
 };
 
 USTRUCT()
@@ -259,21 +261,25 @@ struct FPropertyBagPropertyDesc
 		, ValueType(InValueType)
 	{
 	}
-	FPropertyBagPropertyDesc(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit)
+	FPropertyBagPropertyDesc(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr)
 		: ValueTypeObject(InValueTypeObject)
 		, Name(InName)
 		, ValueType(InValueType)
 		, ContainerTypes(InContainerType)
 		, PropertyFlags((uint64)InPropertyFlags)
+		, KeyType(InKeyType)
+		, KeyTypeObject(InKeyTypeObject)
 	{
 	}
 
-	FPropertyBagPropertyDesc(const FName InName, const FPropertyBagContainerTypes& InNestedContainers, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit)
+	FPropertyBagPropertyDesc(const FName InName, const FPropertyBagContainerTypes& InNestedContainers, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, EPropertyFlags InPropertyFlags = CPF_Edit, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr)
 		: ValueTypeObject(InValueTypeObject)
 		, Name(InName)
 		, ValueType(InValueType)
 		, ContainerTypes(InNestedContainers)
 		, PropertyFlags((uint64)InPropertyFlags)
+		, KeyType(InKeyType)
+		, KeyTypeObject(InKeyTypeObject)
 	{
 	}
 
@@ -344,6 +350,14 @@ struct FPropertyBagPropertyDesc
 	UPROPERTY(EditAnywhere, Category = "Default")
 	uint64 PropertyFlags = (uint64)CPF_Edit;
 
+	/** Type of this property's key (for map containers only) */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	EPropertyBagPropertyType KeyType = EPropertyBagPropertyType::None;
+
+	/** Pointer to object that defines the Enum, Struct, or Class of this property's key (for map containers only) */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TObjectPtr<const UObject> KeyTypeObject = nullptr;
+
 #if WITH_EDITORONLY_DATA
 	/** Editor-only metadata for CachedProperty */
 	UPROPERTY(EditAnywhere, Category="Default")
@@ -409,6 +423,7 @@ private:
 class UPropertyBag;
 class FPropertyBagArrayRef;
 class FPropertyBagSetRef;
+class FPropertyBagMapRef;
 
 USTRUCT()
 struct FInstancedPropertyBag
@@ -491,9 +506,11 @@ struct FInstancedPropertyBag
 	 * @param InValueType Type of the new property
 	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
 	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @param InKeyType Type of the new property's key
+	 * @param InKeyTypeObject Type object (for struct, class, enum) of the new property's key
 	 * @return The result of the alteration.
 	 */
-	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, bool bOverwrite = true);
+	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, bool bOverwrite = true, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr);
 
 	/**
 	 * Adds a new container property to the bag. If property of same name already exists, it will be replaced with the new type.
@@ -502,9 +519,24 @@ struct FInstancedPropertyBag
 	 * @param InValueType Type of the new property
 	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
 	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @param InKeyType Type of the new property's key
+	 * @param InKeyTypeObject Type object (for struct, class, enum) of the new property's key
 	 * @return The result of the alteration.
 	 */
-	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject, bool bOverwrite = true);
+	UE_API EPropertyBagAlterationResult AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, bool bOverwrite = true, const EPropertyBagPropertyType InKeyType = EPropertyBagPropertyType::None, const UObject* InKeyTypeObject = nullptr);
+
+	/**
+	 * Adds a new map property to the bag. If property of same name already exists, it will be replaced with the new type.
+	 * @param InName Name of the new property
+	 * @param InKeyType Type of the new property's key
+	 * @param InValueType Type of the new property
+	 * @param InKeyTypeObject Type object (for struct, class, enum) of the new property's key
+	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
+	 * @param InNestedContainerType Type of (optional) nested container to create
+	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @return The result of the alteration.
+	 */
+	UE_API EPropertyBagAlterationResult AddMapProperty(const FName InName, const EPropertyBagPropertyType InKeyType, const EPropertyBagPropertyType InValueType, const UObject* InKeyTypeObject = nullptr, const UObject* InValueTypeObject = nullptr, const EPropertyBagContainerType InNestedContainerType = EPropertyBagContainerType::None, bool bOverwrite = true);
 
 	/**
 	 * Adds a new property to the bag. Property type duplicated from source property to. If property of same name already exists, it will be replaced with the new type.
@@ -716,6 +748,8 @@ struct FInstancedPropertyBag
 	UE_API TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> GetArrayRef(const FPropertyBagPropertyDesc& Desc) const;
 	UE_API TValueOrError<FPropertyBagSetRef, EPropertyBagResult> GetMutableSetRef(const FPropertyBagPropertyDesc& Desc);
 	UE_API TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> GetSetRef(const FPropertyBagPropertyDesc& Desc) const;
+	UE_API TValueOrError<FPropertyBagMapRef, EPropertyBagResult> GetMutableMapRef(const FPropertyBagPropertyDesc& Desc);
+	UE_API TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapRef(const FPropertyBagPropertyDesc& Desc) const;
 
 	/** @return enum value of specified type. */
 	template <typename T>
@@ -894,6 +928,20 @@ struct FInstancedPropertyBag
 	 * @returns helper class to modify and access sets
 	*/
 	UE_API TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> GetSetRef(const FName Name) const;
+
+	/**
+	 * Returns helper class to modify and access a map property.
+	 * Note: The map reference is not valid after the layout of the referenced property bag has changed!
+	 * @returns helper class to modify and access maps
+	*/
+	UE_API TValueOrError<FPropertyBagMapRef, EPropertyBagResult> GetMutableMapRef(const FName Name);
+
+	/**
+	 * Returns helper class to access a map property.
+	 * Note: The map reference is not valid after the layout of the referenced property bag has changed!
+	 * @returns helper class to modify and access maps
+	*/
+	UE_API TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> GetMapRef(const FName Name) const;
 
 	UE_API bool Identical(const FInstancedPropertyBag* Other, uint32 PortFlags) const;
 	UE_API bool Serialize(FArchive& Ar);

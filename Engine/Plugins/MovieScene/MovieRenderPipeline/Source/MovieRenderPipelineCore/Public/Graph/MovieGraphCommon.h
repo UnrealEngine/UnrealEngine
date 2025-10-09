@@ -45,6 +45,7 @@ enum class EMovieGraphContainerType : uint8
 	None UMETA(Hidden),
 	Array,
 	Set,
+	Map,
 
 	Count UMETA(Hidden)
 };
