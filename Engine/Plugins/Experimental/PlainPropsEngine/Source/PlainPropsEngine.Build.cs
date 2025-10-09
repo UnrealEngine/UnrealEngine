@@ -16,6 +16,7 @@ public class PlainPropsEngine : ModuleRules
 				"CoreUObject",
 				"CorePreciseFP",
 				"Engine",
+				"Niagara",
 				"PlainProps",
 				"PlainPropsUObject"
 		});

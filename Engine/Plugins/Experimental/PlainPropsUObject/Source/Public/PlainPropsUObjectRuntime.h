@@ -144,12 +144,16 @@ PLAINPROPSUOBJECT_API extern FGlobals GUE;
 
 struct FRuntimeIds
 {
-	static FNameId				IndexName(FAnsiStringView Name)			{ return GUE.Names.MakeName(FName(Name)); }
-	static FMemberId			IndexMember(FAnsiStringView Name)		{ return GUE.Names.NameMember(FName(Name)); }
-	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)		{ return GUE.Names.NameType(FName(Name)); }
-	static FFlatScopeId			IndexScope(FAnsiStringView Name)		{ return GUE.Names.NameScope(FName(Name)); }
-	static FEnumId				IndexEnum(FType Type)					{ return GUE.Names.IndexEnum(Type); }
-	static FStructId			IndexStruct(FType Type)					{ return GUE.Names.IndexStruct(Type); }
+	static FNameId				IndexName(FAnsiStringView Name)						{ return GUE.Names.MakeName(FName(Name)); }
+	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GUE.Names.NameMember(FName(Name)); }
+	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)					{ return GUE.Names.NameType(FName(Name)); }
+	static FFlatScopeId			IndexScope(FAnsiStringView Name)					{ return GUE.Names.NameScope(FName(Name)); }
+	static FEnumId				IndexEnum(FScopeId Scope, FAnsiStringView Name)		{ return GUE.Names.IndexEnum({Scope, GUE.Names.MakeTypename(Name)}); }
+	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUE.Names.IndexStruct({Scope, GUE.Names.MakeTypename(Name)}); }
+	static FEnumId				IndexEnum(FType Type)								{ return GUE.Names.IndexEnum(Type); }
+	static FStructId			IndexStruct(FType Type)								{ return GUE.Names.IndexStruct(Type); }
+
+
 	static FIdIndexerBase&		GetIndexer()							{ return GUE.Names; }
 };
 
@@ -268,13 +272,13 @@ template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FRefer
 template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 
 // Temporary way to tie certain types to /Script/CoreUObject scope
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FIntPoint>>()		{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FQuat>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FVector4>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FLinearColor>>()		{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FIntPoint>>()		{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FQuat>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FVector>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FVector4>>()		{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.CoreUObject; }
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FLinearColor>>()	{ return UE::GUE.Scopes.CoreUObject; }
 
 }

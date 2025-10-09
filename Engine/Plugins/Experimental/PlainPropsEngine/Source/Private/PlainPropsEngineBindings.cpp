@@ -6,6 +6,7 @@
 #include "PlainPropsBind.h"
 #include "PlainPropsLoad.h"
 #include "PlainPropsSave.h"
+#include "PlainPropsVisualize.h"
 #include "Algo/Compare.h"
 #include "Engine/Texture2D.h"
 #include "Logging/StructuredLog.h"
@@ -141,6 +142,8 @@ struct FTexture2DCook : ICustomBinding
 
 void CustomBindEngineTypes(EBindMode Mode)
 {
+	{ DbgVis::FLoadStructPlan _; DbgVis::FIdVisualizer{}.KeepDebugInfo(&_); }
+
 	if (Mode == EBindMode::Runtime)
 	{
 		// Todo: Ownership / memory leak

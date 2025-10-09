@@ -7,15 +7,15 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPlainPropsUObject, Log, All);
 
-class UField;
 class UStruct;
 
 namespace PlainProps::UE
 {
 
-FType			IndexType(const UField* Field);
+FType			IndexStruct(const UStruct* Struct);
+void			BindStruct(FBindId Id, const UStruct* Struct); // to bind dynamic structs as they are being loaded
 bool			ShouldBind(const UStruct* Struct);
-const UStruct*	SkipEmptyBases(const UStruct* In);
+const UStruct*	SkipEmptyBases(const UStruct* Struct);
 
 } // namespace PlainProps::UE
 

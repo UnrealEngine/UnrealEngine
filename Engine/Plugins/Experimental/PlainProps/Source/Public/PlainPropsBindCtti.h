@@ -49,17 +49,25 @@ struct FRequireAll
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<class Ids, class Typename>
-FScopeId IndexNamespaceId() requires (Typename::Namespace.size() > 0)
+FScopeId GetOuterScope()
 {
-	// Opt: Make cached GetNamespaceId(), either via new namespace CTTI types (maybe PP_REFLECT_NAMESPACE)
-	//		or some compile time string template parameters, perhaps a variadic template taking any number of chars
-	return Ids::IndexScope(ToAnsiView(Typename::Namespace));
+	return NoId;
 }
 
 template<class Ids, class Typename>
-FScopeId IndexNamespaceId()
+FScopeId IndexScope()
 {
-	return NoId;
+	// Opt: Make cached GetScopeId(), either via new namespace CTTI types (maybe PP_REFLECT_NAMESPACE)
+	//		or some compile time string template parameters, perhaps a variadic template taking any number of chars
+	return GetOuterScope<Ids, Typename>();
+}
+
+template<class Ids, class Typename>
+FScopeId IndexScope() requires (Typename::Namespace.size() > 0)
+{
+	FScopeId Outer = GetOuterScope<Ids, Typename>();
+	FFlatScopeId Namespace = Ids::IndexScope(ToAnsiView(Typename::Namespace));
+	return Outer ? Ids::GetIndexer().NestFlatScope(Outer, Namespace) : FScopeId(Namespace);
 }
 
 template<ETypename Kind, class Typename>
@@ -78,8 +86,8 @@ constexpr std::string_view SelectStructName()
 template<class Ids, ETypename Kind, class Typename>
 FType IndexStructName()
 {
-	FType BaseName = { IndexNamespaceId<Ids, Typename>(), 
-						 FTypenameId(Ids::IndexTypename(ToAnsiView(SelectStructName<Kind, Typename>()))) };
+	FType BaseName = { IndexScope<Ids, Typename>(), 
+					   FTypenameId(Ids::IndexTypename(ToAnsiView(SelectStructName<Kind, Typename>()))) };
 	
 	if constexpr (ParametricName<Typename>)
 	{
@@ -145,23 +153,18 @@ FDualStructId GetStructDualId()
 	return Id;
 }
 
-template<class Ids, typename Ctti>
-FType IndexCttiName()
+template<class Ids, Enumeration Enum>
+FType IndexEnumName()
 {
-	FTypenameId Name{Ids::IndexTypename(Ctti::Name)};
-	FScopeId Namespace = NoId;
-	if constexpr (Ctti::Namespace[0] != '\0')
-	{
-		Namespace = Ids::IndexScope(ToAnsiView(Ctti::Namespace));
-	}
-	return { Namespace, Name };
+	using Typename = TTypename<Enum>;
+	return { IndexScope<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(Typename::DeclName))) };
 }
 
 // Cached by function static
 template<class Ids, Enumeration Enum>
 FEnumId GetEnumId()
 {
-	static FEnumId Id = Ids::IndexEnum(IndexCttiName<Ids, CttiOf<Enum>>());
+	static FEnumId Id = Ids::IndexEnum(IndexEnumName<Ids, Enum>());
 	return Id;
 }
 
@@ -205,7 +208,7 @@ FType IndexParameterName()
 		else
 		{
 			using Typename = TTypename<T>;
-			FType RangeBindName = { IndexNamespaceId<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::BindName))) };
+			FType RangeBindName = { IndexScope<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::BindName))) };
 			return Ids::GetIndexer().MakeParametricType(RangeBindName, {ItemParam, SizeParam});
 		}
 	}
@@ -376,6 +379,16 @@ struct TScopedStructBinding<T, Runtime, void> : FBothStructId
 	}
 };
 
+template<Enumeration Enum, EEnumMode Mode, class Runtime>
+struct TScopedEnumDeclaration
+{
+	using Ids = typename Runtime::Ids;
+
+	FEnumId Id;
+	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Enum, Ids>(Runtime::GetEnums(), Mode)) {}
+	~TScopedEnumDeclaration() { Runtime::GetEnums().Drop(Id); }
+};
+
 template<class Struct, typename CustomBinding, class Runtime>
 FBothStructId BindCustomStructOnce()
 {
@@ -535,12 +548,13 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<class Ctti, class Ids>
+template<Enumeration Enum, class Ids>
 FEnumId DeclareNativeEnum(FEnumDeclarations& Out, EEnumMode Mode)
 {
+	using Ctti = CttiOf<Enum>;
 	using UnderlyingType = std::underlying_type_t<typename Ctti::Type>;
 
-	FType Type = IndexCttiName<Ids, Ctti>();
+	FType Type = IndexEnumName<Ids, Enum>();
 	FEnumId Id = Ids::IndexEnum(Type);
 	FEnumerator Enumerators[Ctti::NumEnumerators];
 	for (FEnumerator& Enumerator : Enumerators)

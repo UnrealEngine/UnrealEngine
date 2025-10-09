@@ -372,7 +372,7 @@ static bool HasAny(uint64 Flags)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FType IndexType(const UField* Field)
+static FType IndexType(const UField* Field)
 {
 	check(Field);
 	FTypenameId Name = GUE.Names.MakeTypename(Field->GetFName());
@@ -385,6 +385,11 @@ FType IndexType(const UField* Field)
 	}
 	
 	return { GUE.Names.NestReversedScopes(ReversedOuters), Name };
+}
+
+FType IndexStruct(const UStruct* Struct)
+{
+	return IndexType(Struct);
 }
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)
@@ -2650,8 +2655,9 @@ class FMapBindings
 			checkf(!Members.Value.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
 
 			FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
-			TConstArrayView<FType> Params = GUE.Names.Resolve(PairTypename).GetParameters();
-			FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, Params)) };
+			TConstArrayView<FType> PairParams = GUE.Names.Resolve(PairTypename).GetParameters();
+			FType MapParams[2] = { PairParams[0], PairParams[1] };
+			FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, MapParams)) };
 			FDualStructId Dual{GUE.Names.IndexStruct(Type)};
 			BothPair = { Dual, Dual };
 		}
@@ -3479,7 +3485,7 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 	return nullptr;
 }
 
-static void BindStruct(FBindId Id, const UStruct* Struct)
+void BindStruct(FBindId Id, const UStruct* Struct)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{

@@ -47,7 +47,7 @@ struct FRuntimeIds
 	static FNameId				IndexName(FAnsiStringView Name)		{ return GNames.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GNames.NameType(FName(Name)); }
-	static FScopeId				IndexScope(FAnsiStringView Name)	{ return GNames.MakeScope(FName(Name)); }
+	static FFlatScopeId			IndexScope(FAnsiStringView Name)	{ return GNames.NameScope(FName(Name)); }
 	static FEnumId				IndexEnum(FType Type)				{ return GNames.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)				{ return GNames.IndexStruct(Type); }
 	static FIdIndexerBase&		GetIndexer()						{ return GNames; }
@@ -76,16 +76,8 @@ struct FDeltaRuntime : FDefaultRuntime
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<typename Enum, EEnumMode Mode, class Runtime = FDefaultRuntime>
-struct TScopedEnumDeclaration
-{
-	using Ids = typename Runtime::Ids;
-	using Ctti = CttiOf<Enum>;
-
-	FEnumId Id;
-	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Ctti, Ids>(Runtime::GetEnums(), Mode)) {}
-	~TScopedEnumDeclaration() { Runtime::GetEnums().Drop(Id); }
-};
+template<typename Enum, EEnumMode Mode>
+using TScopedDefaultEnumDeclaration = TScopedEnumDeclaration<Enum, Mode, FDefaultRuntime>;
 
 template<class T>
 using TScopedDefaultStructBinding = TScopedStructBinding<T, FDefaultRuntime>;
@@ -995,10 +987,10 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 	
 	SECTION("Enum")
 	{
-		TScopedEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
-		TScopedEnumDeclaration<EFlat2, EEnumMode::Flat> Flat2;
-		TScopedEnumDeclaration<EFlag1, EEnumMode::Flag> Flag1;
-		TScopedEnumDeclaration<EFlag2, EEnumMode::Flag> Flag2;
+		TScopedDefaultEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
+		TScopedDefaultEnumDeclaration<EFlat2, EEnumMode::Flat> Flat2;
+		TScopedDefaultEnumDeclaration<EFlag1, EEnumMode::Flag> Flag1;
+		TScopedDefaultEnumDeclaration<EFlag2, EEnumMode::Flag> Flag2;
 		TScopedDefaultStructBinding<FEnums> Int;
 		Run([](FBatchSaver& Batch)
 			{
@@ -1039,7 +1031,7 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 
 	SECTION("Nesting")
 	{
-		TScopedEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
+		TScopedDefaultEnumDeclaration<EFlat1, EEnumMode::Flat> Flat1;
 		TScopedDefaultStructBinding<FLeafArrays> LeafArrays;
 		TScopedDefaultStructBinding<FComplexArrays> ComplexArrays;
 		Run([](FBatchSaver& Batch)
