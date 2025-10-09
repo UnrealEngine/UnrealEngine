@@ -82,7 +82,7 @@ namespace LumenSceneDirectLighting
 
 	bool IsForceTwoSided()
 	{
-		return CVarLumenSceneDirectLightingHardwareRayTracingForceTwoSided.GetValueOnRenderThread() != 0;
+		return CVarLumenSceneDirectLightingHardwareRayTracingForceTwoSided.GetValueOnAnyThread() != 0;
 	}
 };
 
@@ -194,6 +194,35 @@ class FLumenDirectLightingHardwareRayTracing : public FLumenHardwareRayTracingSh
 
 		return DoesPlatformSupportLumenGI(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+				
+		if (PermutationVector.Get<FForceTwoSided>() != LumenSceneDirectLighting::IsForceTwoSided())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}		
+		
+		bool bEnableFarField = CVarLumenSceneDirectLightingHardwareRayTracingFarField.GetValueOnAnyThread() != 0;
+		if (PermutationVector.Get<FEnableFarFieldTracing>() && !bEnableFarField)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		bool bEnableHeightfieldProjectionBias = CVarLumenSceneDirectLightingHardwareRayTracingHeightfieldProjectionBias.GetValueOnAnyThread() != 0;
+		if (PermutationVector.Get<FEnableHeightfieldProjectionBias>() != bEnableHeightfieldProjectionBias)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}			
+		
+		if (PermutationVector.Get<FSurfaceCacheAlphaMasking>() != LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}	
+		    
+		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)

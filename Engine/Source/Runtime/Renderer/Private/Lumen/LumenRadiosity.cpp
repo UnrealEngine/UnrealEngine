@@ -454,6 +454,23 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 	{
 		return ERayTracingPayloadType::LumenMinimal;
 	}
+		
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+				
+		if (PermutationVector.Get<FAvoidSelfIntersectionsMode>() != LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FSurfaceCacheAlphaMasking>() != LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
+	}
 
 	static int32 GetGroupSize()
 	{

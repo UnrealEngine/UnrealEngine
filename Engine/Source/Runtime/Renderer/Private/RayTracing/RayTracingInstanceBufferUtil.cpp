@@ -643,6 +643,23 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 
 		return IsRayTracingEnabledForProject(Parameters.Platform);
 	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FUseWaveOpsDim>() != GRHISupportsWaveOperations)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FUseSeparateHitContributionBuffer>() != GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
+	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FRayTracingBuildInstanceBufferCS, "/Engine/Private/Raytracing/RayTracingInstanceBufferUtil.usf", "RayTracingBuildInstanceBufferCS", SF_Compute);

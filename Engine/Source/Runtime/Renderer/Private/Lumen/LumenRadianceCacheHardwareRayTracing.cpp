@@ -177,6 +177,18 @@ class FLumenRadianceCacheHardwareRayTracing : public FLumenHardwareRayTracingSha
 		return DoesPlatformSupportLumenGI(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
+		
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+							
+		if (PermutationVector.Get<FSurfaceCacheAlphaMasking>() != LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{

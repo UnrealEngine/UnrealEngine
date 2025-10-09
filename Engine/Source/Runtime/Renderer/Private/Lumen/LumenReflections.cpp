@@ -370,7 +370,7 @@ namespace LumenReflections
 
 bool LumenReflections::UseRadianceCache()
 {
-	return CVarLumenReflectionsRadianceCache.GetValueOnRenderThread() != 0 && LumenScreenProbeGather::UseRadianceCache();
+	return CVarLumenReflectionsRadianceCache.GetValueOnAnyThread() != 0 && LumenScreenProbeGather::UseRadianceCache();
 }
 
 bool LumenReflections::UseRadianceCacheSkyVisibility()
@@ -380,7 +380,7 @@ bool LumenReflections::UseRadianceCacheSkyVisibility()
 
 bool LumenReflections::UseRadianceCacheStochasticInterpolation()
 {
-	return CVarLumenReflectionsRadianceCacheStochasticInterapolation.GetValueOnRenderThread() != 0;
+	return CVarLumenReflectionsRadianceCacheStochasticInterapolation.GetValueOnAnyThread() != 0;
 }
 
 bool LumenReflections::UseSurfaceCacheFeedback()

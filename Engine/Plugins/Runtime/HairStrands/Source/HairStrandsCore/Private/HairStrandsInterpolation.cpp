@@ -573,10 +573,13 @@ public:
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FWaveOps>())
+		
+		// single guide can't be disabled when GetHairStrandsForceSingleGuideInterpolation() is set
+		if (!PermutationVector.Get<FSingleGuide>() && GetHairStrandsForceSingleGuideInterpolation())
 		{
-			return DoesSupportsWaveOps(Parameters.Platform, PermutationVector.Get<FPointPerCurve>()) ? EShaderPermutationPrecacheRequest::Precached : EShaderPermutationPrecacheRequest::NotPrecached;
-		}		
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		return EShaderPermutationPrecacheRequest::Precached; 
 	}
 

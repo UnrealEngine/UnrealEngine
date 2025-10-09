@@ -153,6 +153,14 @@ class FShadeLightSamplesCS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
+		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
+		int NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
+		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
+		if (NumSamplesPerPixel1d != (NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		if (PermutationVector.Get<FDebugMode>())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;

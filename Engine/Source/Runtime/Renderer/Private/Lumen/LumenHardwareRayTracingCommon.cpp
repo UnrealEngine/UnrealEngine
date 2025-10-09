@@ -197,7 +197,7 @@ bool LumenHardwareRayTracing::IsRayGenSupported()
 
 LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode()
 {
-	int32 Mode = CVarLumenRadiosityHardwareRayTracingAvoidSelfIntersections.GetValueOnRenderThread();
+	int32 Mode = CVarLumenRadiosityHardwareRayTracingAvoidSelfIntersections.GetValueOnAnyThread();
 
 	if (Mode == 3)
 	{
@@ -211,7 +211,7 @@ LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::Ge
 
 bool LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking()
 {
-	return CVarLumenHardwareRayTracingSurfaceCacheAlphaMasking.GetValueOnRenderThread() != 0;
+	return CVarLumenHardwareRayTracingSurfaceCacheAlphaMasking.GetValueOnAnyThread() != 0;
 }
 
 bool Lumen::IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
@@ -336,7 +336,7 @@ bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
 bool LumenHardwareRayTracing::UseShaderExecutionReordering()
 {
 	// If current hardware suports it and user asked for it to be enabled
-	return GRHIGlobals.SupportsShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnRenderThread();
+	return GRHIGlobals.SupportsShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnAnyThread();
 }
 
 float LumenHardwareRayTracing::GetFarFieldBias()

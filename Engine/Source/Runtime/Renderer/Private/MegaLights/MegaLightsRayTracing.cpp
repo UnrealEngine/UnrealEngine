@@ -317,7 +317,7 @@ namespace MegaLights
 
 	bool ShouldForceTwoSided()
 	{
-		return CVarMegaLightsHardwareRayTracingForceTwoSided.GetValueOnRenderThread() != 0;
+		return CVarMegaLightsHardwareRayTracingForceTwoSided.GetValueOnAnyThread() != 0;
 	}
 
 	bool UseDistantScreenTraces(const FViewInfo& View, bool bUseFarField)
@@ -376,7 +376,7 @@ namespace MegaLights
 
 	EMaterialMode GetMaterialMode()
 	{
-		EMaterialMode MaterialMode = (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread(), 0, 2);
+		EMaterialMode MaterialMode = (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnAnyThread(), 0, 2);
 
 		if (!GRHISupportsRayTracingShaders)
 		{
@@ -645,6 +645,38 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FDebugMode>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (PermutationVector.Get<FForceTwoSided>() != MegaLights::ShouldForceTwoSided())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		bool bMegaLightFarField = CVarMegaLightsHardwareRayTracingFarField.GetValueOnAnyThread() != 0;
+		if (PermutationVector.Get<FEnableFarFieldTracing>() != bMegaLightFarField)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		// inline code path (no materials)
+		if (!PermutationVector.Get<FEvaluateMaterials>())
+		{
+			if (PermutationVector.Get<FSupportContinuation>())
+			{
+				return EShaderPermutationPrecacheRequest::NotPrecached;
+			}
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
+	}
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
@@ -731,6 +763,24 @@ class FVolumeHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShade
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+				
+		if (PermutationVector.Get<FDebugMode>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}		
+		
+		bool bEnableFarField = CVarMegaLightsHardwareRayTracingFarField.GetValueOnAnyThread() != 0;
+		if (PermutationVector.Get<FEnableFarFieldTracing>() && !bEnableFarField)
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return CVarMegaLightsVolumeWorldSpaceTraces.GetValueOnAnyThread() != 0 ? FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters) : EShaderPermutationPrecacheRequest::NotPrecached;;
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
