@@ -416,7 +416,8 @@ namespace PV::Facades
 			(NormalVectorN - FVector::DotProduct(NormalVectorN, UpVectorN) * UpVectorN).GetSafeNormal();
 		if (OrthogonalizedNormalVectorN.IsNearlyZero())
 		{
-			OrthogonalizedNormalVectorN = FVector::CrossProduct(UpVectorN, FVector::ForwardVector).GetSafeNormal();
+			FVector TempVector;
+			UpVectorN.FindBestAxisVectors(TempVector, OrthogonalizedNormalVectorN);
 		}
 
 		const FQuat RotationQuat = FQuat(FRotationMatrix::MakeFromYZ(OrthogonalizedNormalVectorN, UpVectorN));
