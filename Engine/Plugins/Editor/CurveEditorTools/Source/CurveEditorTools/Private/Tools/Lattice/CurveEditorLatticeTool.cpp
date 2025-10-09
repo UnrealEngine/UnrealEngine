@@ -184,9 +184,6 @@ FReply FCurveEditorLatticeTool::OnMouseButtonUp(
 {
 	if (DelayedDragData.IsSet())
 	{
-		// Resetting DelayedDragData may cause FScopedCurveChange to invoke the curves' modified events... which would cause us to recompute our lattice grid.
-		const TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
-		
 		FReply Reply = FReply::Handled();
 		if (DelayedDragData->DelayedDrag.IsDragging() && ensure(DelayedDragData->ActiveOperation))
 		{
@@ -195,6 +192,9 @@ FReply FCurveEditorLatticeTool::OnMouseButtonUp(
 			Reply.ReleaseMouseCapture();
 		}
 		
+		// Resetting DelayedDragData may cause FScopedCurveChange to invoke the curves' modified events... which would cause us to recompute our lattice grid.
+		// It's important to do this after EndDrag is (potentially) called, as that sets LatticeDeformerState->bIsModifyingCurves to false.
+		const TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 		DelayedDragData.Reset();
 		return Reply;
 	}
@@ -534,15 +534,17 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 				const bool bIsDragFinished = ChangeType == EPropertyChangeType::ValueSet; 
 				if (bIsDragFinished)
 				{
+					LatticeDeformerState->bIsModifyingCurves = false;
 					SaveUndoState(*WeakCurveEditor.Pin());
 				}
 			});
 	};
+	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateLambda([this](){ LatticeDeformerState->bIsModifyingCurves = true; });
 	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
 	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
 	
 	TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
-		WeakCurveEditor, FControlPointArray{ ControlPoints[InControlPointIndex] }, InBounds, HandleDrag, HandleFinishDrag
+		WeakCurveEditor, FControlPointArray{ ControlPoints[InControlPointIndex] }, InBounds, HandleBeginDrag, HandleDrag, HandleFinishDrag
 	);
 	FDragOpData DragDrop(
 		WeakCurveEditor, MoveTemp(Op),
@@ -584,16 +586,18 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 				const bool bIsDragFinished = ChangeType == EPropertyChangeType::ValueSet; 
 				if (bIsDragFinished)
 				{
+					LatticeDeformerState->bIsModifyingCurves = false;
 					SaveUndoState(*WeakCurveEditor.Pin());
 				}
 			});
 	};
+	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateLambda([this](){ LatticeDeformerState->bIsModifyingCurves = true; });
 	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
 	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
 		
 	FControlPointArray EdgePoints{ ControlPoints[EdgeIndices.Start], ControlPoints[EdgeIndices.End] };
 	TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
-		WeakCurveEditor, MoveTemp(EdgePoints), InBounds, HandleDrag, HandleFinishDrag
+		WeakCurveEditor, MoveTemp(EdgePoints), InBounds, HandleBeginDrag, HandleDrag, HandleFinishDrag
 	);
 	FDragOpData DragDrop(
 		WeakCurveEditor, MoveTemp(Op),
@@ -636,17 +640,19 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 				const bool bIsDragFinished = ChangeType == EPropertyChangeType::ValueSet; 
 				if (bIsDragFinished)
 				{
+					LatticeDeformerState->bIsModifyingCurves = false;
 					SaveUndoState(*WeakCurveEditor.Pin());
 				}
 			});
 	};
+	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateLambda([this](){ LatticeDeformerState->bIsModifyingCurves = true; });
 	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
 	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
 		
 	const auto[TopLeft, TopRight, BottomRight, BottomLeft] = CellIndices;
 	FControlPointArray CellPoints{ ControlPoints[TopLeft], ControlPoints[TopRight], ControlPoints[BottomRight], ControlPoints[BottomLeft] };
 	TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
-		WeakCurveEditor, MoveTemp(CellPoints), InBounds, HandleDrag, HandleFinishDrag
+		WeakCurveEditor, MoveTemp(CellPoints), InBounds, HandleBeginDrag, HandleDrag, HandleFinishDrag
 	);
 	return FDragOpData(
 		WeakCurveEditor, MoveTemp(Op),
@@ -742,7 +748,7 @@ void FCurveEditorLatticeTool::OnMoveControlPoint(
 	)
 {
 	check(InVertexIndices.Num() == 1 && InNewControlPointPositions.Num() == 1);
-	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
+	ensure(LatticeDeformerState->bIsModifyingCurves);
 	
 	const FCurveModelID& CurveId = *InCurveModel.GetId();
 	if (FLatticePointTangentsMirrorOp* MirrorOp = DelayedDragData->ActiveOperation->PointTangentMirroringOps.Find(CurveId))
@@ -760,7 +766,7 @@ void FCurveEditorLatticeTool::OnMoveEdge(
 	)
 {
 	check(InVertexIndices.Num() == 2 && InNewControlPointPositions.Num() == 2);
-	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
+	ensure(LatticeDeformerState->bIsModifyingCurves);
 
 	const FCurveModelID& CurveId = *InCurveModel.GetId();
 	if (FLatticeEdgeTangentsMirrorOp* MirrorOp = DelayedDragData->ActiveOperation->EdgeTangentMirroringOps.Find(CurveId))
@@ -777,14 +783,14 @@ void FCurveEditorLatticeTool::OnSetControlPoints(
 	EPropertyChangeType::Type InChangeType
 	)
 {
+	ensure(LatticeDeformerState->bIsModifyingCurves);
+	
 	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	const TOptional<FCurvePointSnapper> Snapper = CurveEditor ? FCurvePointSnapper::MakeSnapper(*CurveEditor) : TOptional<FCurvePointSnapper>{};
 	if (!CurveEditor || !Snapper)
 	{
 		return;
 	}
-	
-	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 	
 	// Combining Handles & Keys into large arrays like this is significantly faster than feeding each key into SetKeyPositions separately.
 	// For 9000 keys it goes from 2136 ms to 238 ms.
@@ -821,6 +827,8 @@ void FCurveEditorLatticeTool::MoveEdgeToOpposite(FPerCurveDeformer2D& InDeformer
 	{
 		return;
 	}
+	
+	const TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 	
 	// Flatten tangents if moving top or bottom edge...
 	const FCurveEditor& CurveEditor = *WeakCurveEditor.Pin();
