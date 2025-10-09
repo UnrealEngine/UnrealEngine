@@ -344,7 +344,7 @@ void FTimerUnifiedDelegate::Execute() const
 		{
 			const FTimerDelegate& FuncDelegate = VariantDelegate.Get<FTimerDelegate>();
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 			const FName WorkName{ TEXT("TimerManager::Execute FTimerDelegate") };
 			UE::RemoteExecutor::ExecuteTransactional(WorkName, [&FuncDelegate]()
 			{
@@ -354,7 +354,7 @@ void FTimerUnifiedDelegate::Execute() const
 					FScopeCycleCounterUObject Context(FuncDelegate.GetUObject());
 					FuncDelegate.Execute();
 				}
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 			});
 #endif
 			break;
@@ -362,7 +362,7 @@ void FTimerUnifiedDelegate::Execute() const
 	case FTimerDelegateVariant::IndexOfType<FTimerDynamicDelegate>():
 		{
 			const FTimerDynamicDelegate& FuncDynDelegate = VariantDelegate.Get<FTimerDynamicDelegate>();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 			const FName WorkName { TEXT("TimerManager::Execute FTimerDynamicDelegate") };
 			UE::RemoteExecutor::ExecuteTransactional(WorkName, [&FuncDynDelegate]()
 			{
@@ -372,7 +372,7 @@ void FTimerUnifiedDelegate::Execute() const
 					// stat scope is handled by UObject::ProcessEvent for the UFunction.
 					FuncDynDelegate.ProcessDelegate<UObject>(nullptr);
 				}
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 			});
 #endif
 			break;

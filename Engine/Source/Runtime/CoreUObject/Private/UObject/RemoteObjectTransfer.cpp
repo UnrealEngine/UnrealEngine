@@ -968,6 +968,16 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 		*ObjectId.ToString(),
 		*CurrentOwnerServerId.ToString());
 
+#if !UE_AUTORTFM
+	{
+		FRemoteServerId LastKnownResidentServerId;
+		if (UE::RemoteObject::Handle::FRemoteObjectStub* Stub = UE::RemoteObject::Private::FindRemoteObjectStub(ObjectId))
+		{
+			LastKnownResidentServerId = Stub->ResidentServerId;
+		}
+		GTransferQueue.SendRemoteObjectRequest(FRemoteWorkPriority(), ObjectId, LastKnownResidentServerId, FRemoteServerId::GetLocalServerId());
+	}
+#else
 	checkf(GTransferQueue.ActiveRequest, TEXT("Attempting to access remote object %s but we are outside of a transaction"), *ObjectId.ToString());
 
 	// ensure the request is added in the Open so after we abort it is preserved
@@ -1024,6 +1034,7 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 		FString::Format(TEXT("object {0} required from server {1}"),
 			{*ObjectId.ToString(),
 			*CurrentOwnerServerId.ToString()}));
+#endif // UE_AUTORTFM
 }
 
 void TouchResidentObject(UObject* Object)

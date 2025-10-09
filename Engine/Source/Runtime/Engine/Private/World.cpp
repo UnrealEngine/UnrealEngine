@@ -4812,7 +4812,7 @@ void UWorld::InternalUpdateStreamingState()
 	// Update streaming levels state using streaming volumes.
 	// Issues level streaming load/unload requests based on local players being inside/outside level streaming volumes.
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 	// Only process transactionally if the world has begun play. This allows time for the transactional infrastructure to be set up.
 	if (HasBegunPlay())
 	{

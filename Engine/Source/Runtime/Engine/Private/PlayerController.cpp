@@ -538,7 +538,7 @@ FString APlayerController::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 	if (Player != nullptr)
 	{
 		FString Result;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 		if (!AutoRTFM::IsTransactional())
 		{
 			static FName TransactionalWorkName("APlayerController::ConsoleComand");

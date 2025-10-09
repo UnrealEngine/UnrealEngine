@@ -1139,7 +1139,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		}
 		else if (ClientConnections.Num() > 0)
 		{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 			if (bReplicateTransactionally && !UE::Net::Private::bServerReplicateActorsGranularTransactions)
 			{
 				static FName TransactionalWorkName("ServerReplicateActors");
@@ -6125,8 +6125,8 @@ int32 UNetDriver::ServerReplicateActors(float DeltaSeconds)
 
 	int32 Updated = 0;
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	const bool bUseGranularTransactions = (bReplicateTransactionally && UE::Net::Private::bServerReplicateActorsGranularTransactions);
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	const bool bUseGranularTransactions = (ShouldReplicateTransactionally() && UE::Net::Private::bServerReplicateActorsGranularTransactions);
 #else
 	constexpr bool bUseGranularTransactions = false;
 #endif
