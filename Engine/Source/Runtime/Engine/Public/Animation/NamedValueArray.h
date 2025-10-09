@@ -770,7 +770,7 @@ struct FNamedValueArrayUtils
 	}
 
 	/**
-	 * Removes elements in InOutValueArray0 that match InValueArray1 if predicate returns false
+	 * Removes elements in InOutValueArray0 that match InValueArray1 if predicate returns true
 	 **/
 	template<typename AllocatorType0, typename ElementType0, typename AllocatorType1, typename ElementType1, typename PredicateType>
 	static void RemoveByPredicate(TNamedValueArray<AllocatorType0, ElementType0>& InOutValueArray0, const TNamedValueArray<AllocatorType1, ElementType1>& InValueArray1, PredicateType InPredicate)

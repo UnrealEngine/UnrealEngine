@@ -66,9 +66,6 @@ public:
 	UPROPERTY(transient)
 	TArray<FName> MaterialCurveNames;
 
-	UPROPERTY(transient)
-	int32 NumCurvesOnSkeleton;
-
 	ANIMGRAPHRUNTIME_API FAnimNode_RemoveCurve();
 
 	// FAnimNode_Base interface
