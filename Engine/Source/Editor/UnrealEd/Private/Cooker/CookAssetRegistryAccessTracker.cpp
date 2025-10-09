@@ -144,6 +144,7 @@ namespace UE::CookAssetRegistryAccessTracker
 
 	void FCookAssetRegistryAccessTracker::OnEnumerateAssets(const FARCompiledFilter& CompiledFilter, UE::AssetRegistry::EEnumerateAssetsFlags Flag)
 	{
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
 		if (!bEnabled)
 		{
 			return;
@@ -185,5 +186,6 @@ namespace UE::CookAssetRegistryAccessTracker
 
 			Records.Add(NewRecord);
 		}
+#endif // UE_WITH_PACKAGE_ACCESS_TRACKING
 	}
 }

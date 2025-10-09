@@ -525,6 +525,7 @@ void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, FStringView Form
 void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& LogData,
 	ELogVerbosity::Type LogVerbosity)
 {
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
 	// Note that this function can be called from any thread. Only threadsafe data only can be accessed.
 	if (LogVerbosity > ELogVerbosity::Warning)
 	{
@@ -553,6 +554,7 @@ void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& Log
 	{
 		RecordLogForIncrementalCookGameThreadPortion(ActivePackage, MoveTemp(LogData));
 	}
+#endif // UE_WITH_PACKAGE_ACCESS_TRACKING
 }
 
 void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePackage, FReplicatedLogData&& LogData)
