@@ -248,6 +248,12 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FStri
 
 		Impl->HostUrls.Emplace(MoveTemp(AnsiUrl));
 	}
+
+	if (Impl->HostUrls.IsEmpty())
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Alls URLs were filtered out"));
+	}
+
 	Impl->PrimaryIndex = 0;
 
 	return FOnDemandHostGroup(MoveTemp(Impl));
