@@ -127,11 +127,18 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 
 	// Returns the memory for a property given its index
 	template<typename T>
-	T* GetData(int32 InPropertyIndex)
+	T* GetData(int32 InPropertyIndex) 
 	{
 		const TArray<const FProperty*>& Properties = GetProperties();
 		check(Properties.IsValidIndex(InPropertyIndex));
 		return Properties[InPropertyIndex]->ContainerPtrToValuePtr<T>(GetMutableValue().GetMemory());
+	}
+	template<typename T>
+	const T* GetData(int32 InPropertyIndex) const
+	{
+		const TArray<const FProperty*>& Properties = GetProperties();
+		check(Properties.IsValidIndex(InPropertyIndex));
+		return Properties[InPropertyIndex]->ContainerPtrToValuePtr<T>(GetValue().GetMemory());
 	}
 
 	// Returns the memory for a property given its name (or nullptr)
@@ -149,6 +156,16 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	// Returns the mutable memory for a given property (or nullptr if does not belong to this storage)
 	template<typename T>
 	T* GetData(const FProperty* Property)
+	{
+		if (const int32 PropertyIndex = GetPropertyIndex(Property); PropertyIndex != INDEX_NONE)
+		{
+			return GetData<T>(PropertyIndex);
+		}
+
+		return nullptr;
+	}
+	template<typename T>
+	const T* GetData(const FProperty* Property) const
 	{
 		if (const int32 PropertyIndex = GetPropertyIndex(Property); PropertyIndex != INDEX_NONE)
 		{
