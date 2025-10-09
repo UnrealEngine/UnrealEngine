@@ -321,7 +321,7 @@ void UMorphTargetVertexSculptTool::OnEndStroke()
 	float EditingMorphTargetWeight = MorphTargetWeights[ToolMorphTargetName];
 	
 	// Don't update the cache if the morph cannot be extracted from the mesh
-	if (!FMath::IsNearlyZero(EditingMorphTargetWeight))
+	if (!FMath::IsNearlyZero(EditingMorphTargetWeight) && !ActiveVertexChange->Change->Vertices.IsEmpty())
 	{
 		FMeshMorphTargetChange* MorphTargetChange = new FMeshMorphTargetChange(); 
 		MorphTargetChange->MorphTargetName = ToolMorphTargetName;
