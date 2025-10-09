@@ -166,6 +166,11 @@ namespace Audio
 		// Returns read-only array of environment variables
 		AUDIOEXTENSIONS_API const TArray<FEnvironmentVariable>& GetEnvironment() const;
 
+#if WITH_EDITORONLY_DATA
+		// Description to be displayed in editor or tools
+		AUDIOEXTENSIONS_API const FText& GetDescription() const;
+#endif
+
 	private:
 		FName NamePrivate;
 		FVersion VersionPrivate;
@@ -175,6 +180,10 @@ namespace Audio
 		TArray<FOutput> Outputs;
 		TArray<FEnvironmentVariable> Environment;
 		TArray<FClassOptions> UClassOptions;
+		
+#if WITH_EDITOR
+		FText Description;
+#endif
 	};
 	using FParameterInterfacePtr = TSharedPtr<FParameterInterface, ESPMode::ThreadSafe>;
 

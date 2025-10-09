@@ -709,7 +709,10 @@ FMetasoundFrontendInterface::FMetasoundFrontendInterface(Audio::FParameterInterf
 	using namespace Metasound::Frontend;
 
 	Metadata.Version = { InInterface->GetName(), FMetasoundFrontendVersionNumber { InInterface->GetVersion().Major, InInterface->GetVersion().Minor } };
-
+#if WITH_EDITORONLY_DATA
+	Metadata.Description = InInterface->GetDescription();
+#endif
+	
 	// Transfer all input data from AudioExtension interface struct to FrontendInterface
 	Algo::Transform(InInterface->GetInputs(), Inputs, [this](const Audio::FParameterInterface::FInput& Input)
 	{

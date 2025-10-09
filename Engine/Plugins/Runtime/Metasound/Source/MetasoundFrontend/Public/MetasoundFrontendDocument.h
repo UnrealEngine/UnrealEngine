@@ -1366,7 +1366,7 @@ struct FMetasoundFrontendInterfaceUClassOptions
 	UE_API FMetasoundFrontendInterfaceUClassOptions(const FTopLevelAssetPath& InClassPath, bool bInIsModifiable = true, bool bInIsDefault = false);
 
 	// Path to MetaSound class interface can be added to (ex. UMetaSoundSource or UMetaSound)
-	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	UPROPERTY(BlueprintReadOnly, Category = Interface)
 	FTopLevelAssetPath ClassPath;
 
 	// True if user can add or remove the given class directly to or from the inherited interface UI, false if not.
@@ -1385,13 +1385,19 @@ struct FMetasoundFrontendInterfaceMetadata
 	GENERATED_BODY()
 
 	// Name and version number of the interface
-	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	UPROPERTY(BlueprintReadOnly, Category = Interface)
 	FMetasoundFrontendVersion Version;
 
 	// If specified, options used to restrict a corresponding UClass that interface may be
 	// applied to.  If unspecified, interface is assumed to be applicable to any arbitrary UClass.
-	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	UPROPERTY(BlueprintReadOnly, Category = Interface)
 	TArray<FMetasoundFrontendInterfaceUClassOptions> UClassOptions;
+
+#if WITH_EDITORONLY_DATA
+	// Developer-supplied description of the interface
+	UPROPERTY(VisibleAnywhere, Category = Interface)
+	FText Description;
+#endif
 };
 
 

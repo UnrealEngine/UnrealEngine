@@ -87,7 +87,14 @@ namespace Audio
 		return Environment;
 	}
 
-	TArray<const UClass*> FParameterInterface::FindSupportedUClasses() const
+#if WITH_EDITORONLY_DATA
+	const FText& FParameterInterface::GetDescription() const
+	{
+		return Description;
+	}
+#endif
+
+TArray<const UClass*> FParameterInterface::FindSupportedUClasses() const
 	{
 		TArray<const UClass*> SupportedUClasses;
 		for (const FClassOptions& Options : UClassOptions)

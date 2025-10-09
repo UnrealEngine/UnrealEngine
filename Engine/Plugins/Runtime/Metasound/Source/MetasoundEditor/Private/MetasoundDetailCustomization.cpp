@@ -803,12 +803,73 @@ namespace Metasound::Editor
 
 		UpdateInterfaceNames();
 
+		const UMetasoundEditorSettings* MetasoundEditorSettings = GetDefault<UMetasoundEditorSettings>();
 		SAssignNew(InterfaceComboBox, SSearchableComboBox)
 			.OptionsSource(&AddableInterfaceNames)
-			.OnGenerateWidget_Lambda([](TSharedPtr<FString> InItem)
+			.OnGenerateWidget_Lambda([&InputColor = MetasoundEditorSettings->InputNodeTitleColor, &OutputColor = MetasoundEditorSettings->OutputNodeTitleColor](TSharedPtr<FString> InItem)
 			{
-				return SNew(STextBlock)
-					.Text(FText::FromString(*InItem));
+				using namespace Metasound::Frontend;
+
+				FText* InterfaceDescription = nullptr;
+				FMetasoundFrontendVersion InterfaceVersion;
+				FMetasoundFrontendInterface InterfaceToAdd;
+				if (ensure(ISearchEngine::Get().FindHighestInterfaceVersion(FName{ *InItem.Get() }, InterfaceVersion)))
+				{
+					if (ensure(IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd)))
+					{
+						InterfaceDescription = InterfaceToAdd.Metadata.Description.IsEmpty() ? nullptr : &InterfaceToAdd.Metadata.Description;
+					}
+				}
+
+				return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.FillWidth(1.f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(*InItem))
+						.ToolTipText(InterfaceDescription ? *InterfaceDescription : FText::FromStringView(*InItem))
+					]
+				+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SSpacer)
+						.Size(FVector2D(8.f, 0.f))
+					]
+				+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SBorder)
+						.BorderImage(&Style::GetSlateBrushSafe("MetasoundEditor.InterfacesInOut.Background"))
+						.ToolTipText(FText::Format(LOCTEXT("InterfaceInputsOutputsTooltip", "{0} {0}|plural(one=input,other=inputs), {1} {1}|plural(one=output,other=outputs)"), TArray<FFormatArgumentValue>{ {InterfaceToAdd.Inputs.Num()}, {InterfaceToAdd.Outputs.Num()} }))
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock)
+									.ColorAndOpacity(InputColor)
+									.Font(FCoreStyle::GetDefaultFontStyle(FName("Bold"), 10))
+									.Text(FText::AsNumber(InterfaceToAdd.Inputs.Num()))
+								]
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock)
+									.Font(FCoreStyle::GetDefaultFontStyle(FName("Bold"), 10))
+									.Text(FText::AsCultureInvariant(" | "))
+								]
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock)
+									.ColorAndOpacity(OutputColor)
+									.Font(FCoreStyle::GetDefaultFontStyle(FName("Bold"), 10))
+									.Text(FText::AsNumber(InterfaceToAdd.Outputs.Num()))
+								]
+						] // SBorder
+					]; // SHorizontalBox
 			})
 			.OnSelectionChanged_Lambda([this](TSharedPtr<FString> NameToAdd, ESelectInfo::Type InSelectInfo)
 			{
@@ -932,7 +993,10 @@ namespace Metasound::Editor
 				return SNullWidget::NullWidget;
 			}
 
-			TSharedRef<SWidget> RemoveButtonWidget = PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this, InInterfaceName, InterfaceVersion]()
+			FMetasoundFrontendInterface InterfaceToAdd;
+			const bool bFoundInterface = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd);
+
+			TSharedRef<SWidget> RemoveButtonWidget = PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this, InInterfaceName, InterfaceVersion, bFoundInterface, InterfaceToAdd]()
 			{
 				using namespace Frontend;
 
@@ -949,12 +1013,11 @@ namespace Metasound::Editor
 
 				UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 				{
-					FMetasoundFrontendInterface InterfaceToAdd;
-					if (ensure(IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd)))
+					if (ensure(bFoundInterface))
 					{
 						const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveInterfaceTransactionFormat", "Remove MetaSound Interface '{0}'"), FText::FromString(InterfaceVersion.ToString())));
 						MetaSound.Modify();
-						FModifyInterfaceOptions Options({ MoveTemp(InterfaceToAdd) }, { });
+						FModifyInterfaceOptions Options({ InterfaceToAdd }, { });
 						Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
 						DocBuilder.ModifyInterfaces(MoveTemp(Options));
 					}
@@ -975,6 +1038,7 @@ namespace Metasound::Editor
 				[
 					SNew(STextBlock)
 					.Text(FText::FromName(InterfaceVersion.Name))
+					.ToolTipText(bFoundInterface && !InterfaceToAdd.Metadata.Description.IsEmpty() ? InterfaceToAdd.Metadata.Description : FText::FromName(InterfaceVersion.Name))
 				]
 			+ SHorizontalBox::Slot()
 				.Padding(2.0f)
