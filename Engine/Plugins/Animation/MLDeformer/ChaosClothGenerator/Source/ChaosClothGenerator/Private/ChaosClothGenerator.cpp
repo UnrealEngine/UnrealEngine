@@ -938,7 +938,7 @@ namespace UE::Chaos::ClothGenerator
 		USkeleton* const Skeleton = ClothAsset ? ClothAsset->GetSkeleton() : nullptr;
 		const int32 NumBones = ReferenceSkeleton ? ReferenceSkeleton->GetNum() : 0;
 
-		if (!ReferenceSkeleton || NumBones == 0)
+		if (!ReferenceSkeleton || !Skeleton || NumBones == 0)
 		{
 			return TArray<FTransform>();
 		}
