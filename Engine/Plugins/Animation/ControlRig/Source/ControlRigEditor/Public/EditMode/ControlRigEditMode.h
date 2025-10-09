@@ -785,8 +785,13 @@ private:
 
 	// whether there are other objects selected in the world that are not shape actors or components bound to the rigs
 	bool bOtherSelectedObjects = false;
-	
-	bool HasAnyOtherSelectedObjects() const;
+	TSet<TWeakObjectPtr<UObject>> SelectedObjects;
+	void CacheAnyOtherSelectedObjects();
+
+	void HandleActorMoving(AActor* InMovedActor);
+	bool bUpdateNonInteractingRigs = false;
+	void CacheNonInteractingRigsToUpdate();
+	TArray<TWeakObjectPtr<UControlRig>> NonInteractingRigs;
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigBaseEditor;
