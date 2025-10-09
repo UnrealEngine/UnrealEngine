@@ -377,16 +377,16 @@ namespace UnsyncUI
 			}
 		}
 
-		private Task<IEnumerable<string>> EnumerateEntries(string path, CancellationToken token, EntryFilter filter)
+		private Task<IEnumerable<DirectoryEntry>> EnumerateEntries(string path, CancellationToken token, EntryFilter filter)
 		{
-			var tcs = new TaskCompletionSource<IEnumerable<string>>();
+			var tcs = new TaskCompletionSource<IEnumerable<DirectoryEntry>>();
 			Task.Run(async () =>
 			{
 				using var cancel = token.Register(() => tcs.TrySetCanceled());
 				try
 				{
 					await LazyInit(token);
-					var dirs = new List<string>();
+					var dirs = new List<DirectoryEntry>();
 
 					int pathDepth = GetDirectoryDepth(path);
 
@@ -406,7 +406,8 @@ namespace UnsyncUI
 							&& entry.FullPath.StartsWith(requiredPrefix))
 						{
 							//String relativePath = Path.GetRelativePath(path, entry.FullPath);
-							dirs.Add(entry.FullPath);
+							DirectoryEntry dirEntry = new DirectoryEntry { Path = entry.FullPath, MTime = DateTime.FromFileTime((long)entry.MTime) };
+							dirs.Add(dirEntry);
 						}
 					}
 
@@ -420,14 +421,14 @@ namespace UnsyncUI
 			return tcs.Task;
 		}
 
-		public Task<IEnumerable<string>> EnumerateDirectories(string path, CancellationToken token)
+		public Task<IEnumerable<DirectoryEntry>> EnumerateDirectories(string path, CancellationToken token)
 		{
 			EntryFilter filter;
 			filter.IncludeDirectories = true;
 			filter.IncludeFiles = false;
 			return EnumerateEntries(path, token, filter);
 		}
-		public Task<IEnumerable<string>> EnumerateFiles(string path, CancellationToken token)
+		public Task<IEnumerable<DirectoryEntry>> EnumerateFiles(string path, CancellationToken token)
 		{
 			EntryFilter filter;
 			filter.IncludeDirectories = false;

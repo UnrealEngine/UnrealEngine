@@ -164,21 +164,21 @@ namespace UnsyncUI
 			public List<string> Exclusions { get; set; }
 			public List<Directory> Children { get; set; }
 
-			private Task EnumerateBuilds(IDirectoryEnumerator dirEnum, ITargetBlock<BuildModel> pipe, Directory d, string path, BuildTemplate template, CancellationToken cancelToken)
+			private Task EnumerateBuilds(IDirectoryEnumerator dirEnum, ITargetBlock<BuildModel> pipe, Directory d, DirectoryEntry dirEntry, BuildTemplate template, CancellationToken cancelToken)
 			{
 				return Task.Run(async () =>
 				{
-					if (!d.Parse(path, ref template))
+					if (!d.Parse(dirEntry.Path, ref template))
 						return;
 
 					if (template.IsStreamClFound)
 					{
-						pipe.Post(new BuildModel(path, d, template, AppConfig));
+						pipe.Post(new BuildModel(dirEntry, d, template, AppConfig));
 					}
 					else
 					{
 						var jobs = new List<Task>();
-						foreach (var childDir in await dirEnum.EnumerateDirectories(path, cancelToken))
+						foreach (var childDir in await dirEnum.EnumerateDirectories(dirEntry.Path, cancelToken))
 						{
 							jobs.AddRange(d.SubDirectories.Select(s => EnumerateBuilds(dirEnum, pipe, s, childDir, template, cancelToken)));
 						}
@@ -425,9 +425,15 @@ namespace UnsyncUI
 			}
 		}
 
+		public BuildModel CreateBuildModel(string path, DateTime timestamp, Config.Directory rootDir)
+		{
+			var dirEntry = new DirectoryEntry { Path = path, MTime = timestamp };
+			return new BuildModel(dirEntry, rootDir, default(BuildTemplate), this);
+		}
+
 		public BuildModel CreateBuildModel(string path, Config.Directory rootDir)
 		{
-			return new BuildModel(path, rootDir, default(BuildTemplate), this);
+			return CreateBuildModel(path, DateTime.MinValue, rootDir);
 		}
 
 	} // class Config

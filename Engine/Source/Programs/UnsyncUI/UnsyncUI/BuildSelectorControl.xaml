@@ -66,6 +66,7 @@
 							<GridViewColumn x:Name="colStream" Width="200" Header="Stream" DisplayMemberBinding="{Binding Stream}" />
 							<GridViewColumn x:Name="colCL" Width="100" Header="CL" DisplayMemberBinding="{Binding CL}" />
 							<GridViewColumn x:Name="colSuffix" Width="100" Header="Suffix" DisplayMemberBinding="{Binding Suffix}" />
+							<GridViewColumn x:Name="colTimestamp" Width="125" Header="Timestamp" DisplayMemberBinding="{Binding Timestamp}" />
 						</GridView>
 					</ListView.View>
 				</ListView>

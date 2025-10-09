@@ -118,8 +118,10 @@ namespace UnsyncUI
 		public UInt64 CL => Template.CL == null ? 0 : (UInt64)Template.CL;
 		public string Suffix => Template.Suffix == null ? "" : Template.Suffix;
 
+		public string Timestamp => DirEntry.MTime == DateTime.MinValue ? "" : DirEntry.MTime.ToString("yyyy-MM-dd HH:mm:ss");
+
 		public Config.Directory RootDir { get; }
-		public string Path { get; }
+		public string Path => DirEntry.Path;
 
 		internal Config.BuildTemplate Template { get; }
 
@@ -130,10 +132,12 @@ namespace UnsyncUI
 
 		private Config AppConfig;
 
-		internal BuildModel(string path, Config.Directory rootDir, Config.BuildTemplate template, Config config)
+		private DirectoryEntry DirEntry;
+
+		internal BuildModel(DirectoryEntry dirEntry, Config.Directory rootDir, Config.BuildTemplate template, Config config)
 		{
 			AppConfig = config;
-			Path = path;
+			DirEntry = dirEntry;
 			RootDir = rootDir;
 			Template = template;
 
@@ -155,12 +159,13 @@ namespace UnsyncUI
 			{
 				foreach (var childDir in await dirEnum.EnumerateDirectories(path, cancellationToken.Token))
 				{
-					if (System.IO.Path.GetFileName(childDir) == ".unsync")
+					if (System.IO.Path.GetFileName(childDir.Path) == ".unsync")
 					{
 						List<Config.BuildTemplate> fileGroups = null;
 						if (currentDir.FileGroups?.Any() == true)
 						{
-							var files = await dirEnum.EnumerateFiles(path, cancellationToken.Token);
+							var dirEntries = await dirEnum.EnumerateFiles(path, cancellationToken.Token);
+							var files = DirectoryEntry.ToPaths(dirEntries);
 							currentDir.ParseFileGroups(files.ToList(), template, out fileGroups);
 						}
 
@@ -184,7 +189,7 @@ namespace UnsyncUI
 					{
 						foreach (var subDir in currentDir.SubDirectories)
 						{
-							await EnumeratePlatforms(dirEnum, subDir, childDir, template, cancellationToken);
+							await EnumeratePlatforms(dirEnum, subDir, childDir.Path, template, cancellationToken);
 						}
 					}
 				}
@@ -565,11 +570,11 @@ namespace UnsyncUI
 
 		private void OpenDestinationLocation()
 		{
-			if (!Directory.Exists(FinalDstPath))
+			if (!System.IO.Directory.Exists(FinalDstPath))
 			{
 				try
 				{
-					Directory.CreateDirectory(FinalDstPath);
+					System.IO.Directory.CreateDirectory(FinalDstPath);
 				}
 				catch (Exception)
 				{

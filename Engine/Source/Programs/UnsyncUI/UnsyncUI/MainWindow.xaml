@@ -73,7 +73,7 @@
 	</Window.Resources>
 	<Grid Margin="4">
 		<Grid.ColumnDefinitions>
-			<ColumnDefinition Width="476"/>
+			<ColumnDefinition Width="588"/>
 			<ColumnDefinition Width="8"/>
 			<ColumnDefinition Width="*"/>
 		</Grid.ColumnDefinitions>
