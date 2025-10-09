@@ -225,6 +225,7 @@ bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View);
 bool GetSubstrateUsesAnisotropy(const FViewInfo& View);
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
 bool UsesStochasticLightingClassification(EShaderPlatform InPlatform);
+bool UsesStandaloneClassificationStencilPass();
 bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType);
 
 void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer);
@@ -300,5 +301,8 @@ void AddSubstrateDBufferBasePass(
 
 class FSubstrateTileType : SHADER_PERMUTATION_INT("SUBSTRATE_TILETYPE", 4);
 bool ShouldCompileSubstrateTileTypePermutations(const int32 SubstrateTileType, const EShaderPlatform Platform);
+
+void GetSubstrateTiledDepthStencilStateRead(ESubstrateTileType InTileType, ECompareFunction InCompareFunction, FGraphicsPipelineStateInitializer& OutGraphicsPSOInit, uint32& OutStencilRef);
+void GetSubstrateTiledDepthStencilStateWrite(ESubstrateTileType InTileType, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32& OutStencilRef);
 
 }; // namespace Substrate

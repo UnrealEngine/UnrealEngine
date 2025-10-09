@@ -89,6 +89,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateUseStochasticLightingClassificat
 	TEXT("Run Substrate tile classification within the Stochastic lighting classification. Only available when using Substrate Blendable GBuffer."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateWriteStencilDuringIndirectLightingPass(
+	TEXT("r.Substrate.UseStandaloneClassificationStencilPass"),
+	1,
+	TEXT("Run Substrate tile stencil marking within a standalone pass prior to the lighting passes."),
+	ECVF_RenderThreadSafe);
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstrateGlobalUniformParameters, "Substrate");
 
 void FSubstrateViewData::Reset()
@@ -116,6 +122,11 @@ namespace MegaLights
 
 namespace Substrate
 {
+
+bool UsesStandaloneClassificationStencilPass()
+{
+	return CVarSubstrateWriteStencilDuringIndirectLightingPass.GetValueOnRenderThread() > 0;
+}
 
 uint32 GetMaxDownsampleFactor()
 {
@@ -1441,6 +1452,11 @@ void AddSubstrateStencilPass(
 	const TArray<FViewInfo>& Views,
 	const FMinimalSceneTextures& SceneTextures)
 {
+	if (!UsesStandaloneClassificationStencilPass())
+	{
+		return;
+	}
+
 	for (int32 i = 0; i < Views.Num(); ++i)
 	{
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", i);
@@ -1997,6 +2013,45 @@ bool ShouldCompileSubstrateTileTypePermutations(const int32 SubstrateTileType, c
 	}
 
 	return true;
+}
+
+template<ECompareFunction CompareFunction>
+void InternalGetSubstrateTiledDepthStencilStateRead(ESubstrateTileType InTileType, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32& OutStencilRef)
+{
+	OutStencilRef = 0;
+	check(Substrate::IsSubstrateEnabled());
+	switch (InTileType)
+	{
+		case ESubstrateTileType::ESimple:			OutStencilRef = Substrate::StencilBit_Fast;				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_Fast, 0x0>::GetRHI(); break;
+		case ESubstrateTileType::ESingle:			OutStencilRef = Substrate::StencilBit_Single;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_Single, 0x0>::GetRHI(); break;
+		case ESubstrateTileType::EComplex:			OutStencilRef = Substrate::StencilBit_Complex;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_Complex, 0x0>::GetRHI(); break;
+		case ESubstrateTileType::EComplexSpecial:	OutStencilRef = Substrate::StencilBit_ComplexSpecial; 	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_ComplexSpecial, 0x0>::GetRHI(); break;
+		default: check(false);
+	}
+}
+
+void GetSubstrateTiledDepthStencilStateWrite(ESubstrateTileType InTileType, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32& OutStencilRef)
+{
+	OutStencilRef = 0;
+	check(Substrate::IsSubstrateEnabled());
+	switch (InTileType)
+	{
+		case ESubstrateTileType::ESimple:			OutStencilRef = Substrate::StencilBit_Fast;				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_Fast>::GetRHI(); break;
+		case ESubstrateTileType::ESingle:			OutStencilRef = Substrate::StencilBit_Single;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_Single>::GetRHI(); break;
+		case ESubstrateTileType::EComplex:			OutStencilRef = Substrate::StencilBit_Complex;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_Complex>::GetRHI(); break;
+		case ESubstrateTileType::EComplexSpecial:	OutStencilRef = Substrate::StencilBit_ComplexSpecial; 	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_ComplexSpecial>::GetRHI(); break;
+		default: check(false);
+	}
+}
+
+void GetSubstrateTiledDepthStencilStateRead(ESubstrateTileType InTileType, ECompareFunction InCompareFunction, FGraphicsPipelineStateInitializer& OutGraphicsPSOInit, uint32& OutStencilRef)
+{
+	switch (InCompareFunction)
+	{
+		case CF_DepthNearOrEqual: 	InternalGetSubstrateTiledDepthStencilStateRead<CF_DepthNearOrEqual>(InTileType, OutGraphicsPSOInit, OutStencilRef); break;
+		case CF_Always: 			InternalGetSubstrateTiledDepthStencilStateRead<CF_Always>(InTileType, OutGraphicsPSOInit, OutStencilRef); break;
+		default: check(false); // Not implemented
+	}
 }
 
 } // namespace Substrate
