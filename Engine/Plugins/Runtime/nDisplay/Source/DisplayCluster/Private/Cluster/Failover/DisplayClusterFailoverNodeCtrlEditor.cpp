@@ -3,7 +3,6 @@
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlEditor.h"
 
 #include "Cluster/Controller/IDisplayClusterClusterNodeController.h"
-#include "Cluster/Failover/DisplayClusterCommDataCache.h"
 
 #include "Misc/DisplayClusterAppExit.h"
 #include "Misc/DisplayClusterLog.h"
@@ -22,8 +21,7 @@ bool FDisplayClusterFailoverNodeCtrlEditor::Initialize(const UDisplayClusterConf
 
 TSharedRef<FDisplayClusterCommDataCache> FDisplayClusterFailoverNodeCtrlEditor::GetDataCache()
 {
-	static TSharedRef<FDisplayClusterCommDataCache> DataBroker = MakeShared<FDisplayClusterCommDataCache>();
-	return DataBroker;
+	return DataCache;
 }
 
 bool FDisplayClusterFailoverNodeCtrlEditor::HandleFailure(const FString& FailedNodeId)
