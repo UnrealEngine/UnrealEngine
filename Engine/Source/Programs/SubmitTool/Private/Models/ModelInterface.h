@@ -126,8 +126,9 @@ public:
 	bool IsBlockingOperationRunning() const											{ return SubmitToolState == ESubmitToolAppState::P4BlockingOperation || SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
 	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(OperationName); SwarmService->CancelOperations(); }
 
-	void ValidateChangelist() const													{ ValidationService->QueueAll(); }
-	void ValidateSingle(const FName& ValidatorId, bool bForce = true)				{ ValidationService->QueueSingle(ValidatorId, bForce); }
+	void ValidateChangelist() const;
+	void ValidateSingle(const FName& ValidatorId, bool bForce = true) const;
+	void ValidateByArea(const ETaskArea InValidateArea) const;
 	void ToggleValidator(const FName& ValidatorId);
 	void ValidateCLDescription() const												{ ValidationService->StopTasksByArea(ETaskArea::Changelist); ValidationService->QueueByArea(ETaskArea::Changelist); }
 	bool IsCLValid() const															{ return ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()); }
@@ -264,6 +265,7 @@ private:
 
 		ValidationService->InvalidateForChanges(InChangeType);
 	}
+	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators, TFunction<void(void)> ValidationFunc) const;
 	void RefreshStateBasedOnFiles();
 	void OnChangelistReady(bool bIsValid);
 	void RevertUnchangedAndSubmit();

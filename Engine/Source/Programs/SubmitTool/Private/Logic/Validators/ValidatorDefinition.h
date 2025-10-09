@@ -248,6 +248,12 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	bool bRegisterFailureInCLDescription = false;
+
+	///
+	/// If true, this validator will have submit tool perform a shelve operation before running if it's required.
+	/// 
+	UPROPERTY()
+	bool bRequireShelveOperation = false;
 };
 
 USTRUCT()
