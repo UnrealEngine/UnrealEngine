@@ -639,7 +639,7 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 					float BreakWidth = 0.0f;
 					for (int32 BreakRunIndex = CurrentRunIndex; BreakRunIndex < LineModel.Runs.Num(); ++BreakRunIndex)
 					{
-						const FRunModel& RunModel = LineModel.Runs[CurrentRunIndex];
+						const FRunModel& RunModel = LineModel.Runs[BreakRunIndex];
 						const FTextRange RunRange = RunModel.GetTextRange();
 
 						const int32 StartIndex = FMath::Max(RunRange.BeginIndex - NonBreakingStringIndexOffset, PreviousBreak);
