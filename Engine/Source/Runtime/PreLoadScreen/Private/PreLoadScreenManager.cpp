@@ -270,7 +270,7 @@ void FPreLoadScreenManager::HandleEarlyStartupPlay()
 				SCOPED_BOOT_TIMING("FPreLoadScreenManager::EarlyPlayFrameTick()");
 
 				//We run this PreLoadScreen until its finished or we lose the MainWindow as EarlyPreLoadPlay is synchronous
-				while (!PreLoadScreen->IsDone())
+				while (!PreLoadScreen->IsDone() && !IsEngineExitRequested())
 				{
 					EarlyPlayFrameTick();
 				}
