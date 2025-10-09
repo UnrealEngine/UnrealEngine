@@ -26,6 +26,7 @@ namespace UE::IoStore
 class FMultiEndpointHttpClient;
 struct FHttpRequest;
 struct FOnDemandChunkInfo;
+class FOnDemandHttpStats;
 
 extern int32 GIasHttpHealthCheckWaitTime;
 extern int32 GOnDemandBackendThreadPriorityIndex;
@@ -72,6 +73,8 @@ public:
 	virtual ~FOnDemandHttpThread();
 
 	static FOnDemandHttpThread& Get();
+
+	void GetHttpStats(FOnDemandHttpStats& Out) const;
 	
 	/**
 	 * Issue a http request to read from a chunk.

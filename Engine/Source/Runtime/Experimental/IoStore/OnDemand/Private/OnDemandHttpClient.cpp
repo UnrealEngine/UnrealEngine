@@ -8,7 +8,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
-#include "IO/IoStoreOnDemand.h"
+#include "IO/IoStoreOnDemandInternals.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Statistics.h"
@@ -355,6 +355,29 @@ void FMultiEndpointHttpClient::UpdateConnections()
 			}
 		}
 	}
+}
+
+void FMultiEndpointHttpClient::GetHttpStats(FOnDemandHttpStats& Out) const
+{
+	using namespace HTTP;
+
+	struct FLoopHttpStats
+		: public IOnDemandInternalHttpStats
+	{
+		static_assert(SAMPLE_COUNT == FLoopPerf::RecvBucketCount);
+		virtual uint32 GetRecvKiBps() const { return Perf.GetRecvKiBps(); }
+		virtual void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const { return Perf.GetRecvKiBps(Out); }
+		virtual uint32 GetTotalRecvKiB() const { return Perf.GetTotalRecvKiB(); }
+		FLoopPerf Perf;
+	};
+
+	if (!Out.Internal.IsValid())
+	{
+		Out.Internal = MakeUnique<FLoopHttpStats>();
+	}
+
+	auto* HttpStats = static_cast<FLoopHttpStats*>(Out.Internal.Get());
+	EventLoop.SamplePerf(HttpStats->Perf);
 }
 
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)

@@ -321,6 +321,11 @@ FOnDemandHttpThread::~FOnDemandHttpThread()
 	DrainHttpRequests();
 }
 
+void FOnDemandHttpThread::GetHttpStats(FOnDemandHttpStats& Out) const
+{
+	return HttpClient->GetHttpStats(Out);
+}
+
 FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback, EHttpRequestType Type)
 {
 	return IssueRequest(FOnDemandChunkInfo(ChunkInfo), ReadRange, Priority, MoveTemp(CompletionCallback), Type);

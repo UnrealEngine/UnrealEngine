@@ -527,6 +527,22 @@ struct FOnDemandVerifyCacheResult
 /** Verify cache completion callback. */
 using FOnDemandVerifyCacheCompleted = TUniqueFunction<void(FOnDemandVerifyCacheResult)>;
 
+/** Container for http stats */
+class FOnDemandHttpStats
+{
+public:
+	enum { SAMPLE_COUNT = 8 };
+	UE_API FOnDemandHttpStats();
+	UE_API ~FOnDemandHttpStats();
+	UE_API uint32 GetRecvKiBps() const;
+	UE_API void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const;
+	UE_API uint32 GetTotalRecvKiB() const;
+
+private:
+	friend class FMultiEndpointHttpClient;
+	TUniquePtr<class IOnDemandInternalHttpStats> Internal;
+};
+
 /** Interface for recording analytics over a given time period */
 class IAnalyticsRecording
 {
@@ -634,6 +650,8 @@ public:
 	virtual bool IsOnDemandStreamingEnabled() const = 0;
 	/** Set streaming options.*/
 	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
+	/** Returns statistics about the network */
+	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;
 	/**
 	 * Reports the statistics for the current OnDemandBackend. It will record any events that have occurred from the last time that this was called.
 	 * This is a legacy method, prefer using StartAnalyticsRecording instead.

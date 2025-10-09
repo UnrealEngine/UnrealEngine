@@ -658,6 +658,7 @@ private:
 	virtual void					Tick() override;
 	// IHttpIoDispatcher
 	virtual void					Shutdown() override;
+	virtual void					GetHttpStats(FOnDemandHttpStats& Out) const override;
 	virtual FIoStatus				RegisterHostGroup(const FName& HostGroupName, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl) override;
 	virtual bool					IsHostGroupRegistered(const FName& HostGroup) override;
 	virtual bool					IsHostGroupOk(const FName& HostGroup) override;
@@ -721,8 +722,6 @@ private:
 	FConsoleCommandPtr						DropCacheCommand;
 #endif // UE_ALLOW_DROP_CACHE
 };
-
-static TUniquePtr<FHttpDispatcher> HttpDispatcher;
 
 ////////////////////////////////////////////////////////////////////////////////
 FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
@@ -849,6 +848,11 @@ void FHttpDispatcher::Shutdown()
 	{
 		WakeUp->Trigger();
 	}
+}
+
+void FHttpDispatcher::GetHttpStats(FOnDemandHttpStats& Out) const
+{
+	return HttpClient->GetHttpStats(Out);
 }
 
 FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl)

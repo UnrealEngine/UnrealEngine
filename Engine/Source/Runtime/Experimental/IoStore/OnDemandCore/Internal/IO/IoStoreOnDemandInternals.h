@@ -71,6 +71,17 @@ public:
 	std::atomic<EStatus>	Status{EStatus::Pending};
 };
 
+////////////////////////////////////////////////////////////////////////////////
+class IOnDemandInternalHttpStats
+{
+public:
+	enum { SAMPLE_COUNT = FOnDemandHttpStats::SAMPLE_COUNT };
+	virtual ~IOnDemandInternalHttpStats() {}
+	virtual uint32 GetRecvKiBps() const = 0;
+	virtual void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const = 0;
+	virtual uint32 GetTotalRecvKiB() const = 0;
+};
+
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

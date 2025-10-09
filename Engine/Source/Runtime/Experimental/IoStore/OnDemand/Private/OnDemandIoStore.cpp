@@ -2241,6 +2241,18 @@ void FOnDemandIoStore::SetStreamingOptions(EOnDemandStreamingOptions Options)
 	}
 }
 
+void FOnDemandIoStore::GetHttpStats(FOnDemandHttpStats& Out) const
+{
+	if (FHttpIoDispatcher::IsInitialized())
+	{
+		FHttpIoDispatcher::GetHttpStats(Out);
+	}
+	else
+	{
+		HttpClient->GetHttpStats(Out);
+	}
+}
+
 void FOnDemandIoStore::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
 	if (Installer.IsValid())

@@ -20,6 +20,9 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogHttpIoDispatcher, Log, All);
 namespace UE
 {
 
+namespace IoStore { class FOnDemandHttpStats; }
+using FOnDemandHttpStats = IoStore::FOnDemandHttpStats;
+
 /** Internal request handle type. */
 using FIoHttpRequestHandle = UPTRINT;
 
@@ -357,6 +360,7 @@ public:
 	UE_API static FIoStatus			Initialize(TSharedPtr<class IHttpIoDispatcher> Dispatcher);
 	UE_API static FIoStatus			Shutdown();
 
+	UE_API static void				GetHttpStats(FOnDemandHttpStats& Out);
 	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl);
 	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName, FAnsiStringView TestUrl);
 	UE_API static bool				IsHostGroupRegistered(const FName& HostGroup);
@@ -393,6 +397,7 @@ public:
 	virtual							~IHttpIoDispatcher() = default;
 	virtual void					Shutdown() = 0;
 	
+	virtual void					GetHttpStats(FOnDemandHttpStats& Out) const = 0;
 	virtual FIoStatus				RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl) = 0;
 	virtual bool					IsHostGroupRegistered(const FName& HostGroup) = 0;
 	virtual bool					IsHostGroupOk(const FName& HostGroup) = 0;

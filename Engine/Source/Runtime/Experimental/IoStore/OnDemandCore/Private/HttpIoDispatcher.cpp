@@ -251,6 +251,11 @@ FIoStatus FHttpIoDispatcher::Shutdown()
 	return FIoStatus::Ok;
 }
 
+void FHttpIoDispatcher::GetHttpStats(FOnDemandHttpStats& Out)
+{
+	return GHttpIoDispatcher->GetHttpStats(Out);
+}
+
 FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl)
 {
 	if (GHttpIoDispatcher.IsValid())

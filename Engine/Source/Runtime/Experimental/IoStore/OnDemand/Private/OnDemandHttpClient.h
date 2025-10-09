@@ -27,7 +27,7 @@
 namespace UE::IoStore
 {
 
-namespace HTTP { class FTicketStatus; }
+class FOnDemandHttpStats;
 
 /** Utility function to join two FIoBuffers together and return the combined result as a new FIoBuffer */
 FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS);
@@ -151,6 +151,7 @@ public:
 	void CancelRequest(FHttpTicketId TicketId);
 
 	void UpdateConnections();
+	void GetHttpStats(FOnDemandHttpStats& Out) const;
 
 private:
 	using FHttpConnectionPools = TArray<TUniquePtr<HTTP::FConnectionPool>, TInlineAllocator<4>>;
