@@ -1169,7 +1169,8 @@ namespace UnrealBuildTool
 
 		public override bool RequiresArchitectureFilenames(UnrealArchitectures Architectures)
 		{
-			return Architectures.SingleArchitecture != UnrealArch.X64;
+			// for now x64 only uses architecture-less filenames.
+			return Architectures.bIsMultiArch || !Architectures.Contains(UnrealArch.X64);
 		}
 
 		public override UnrealArch GetHostArchitecture()
