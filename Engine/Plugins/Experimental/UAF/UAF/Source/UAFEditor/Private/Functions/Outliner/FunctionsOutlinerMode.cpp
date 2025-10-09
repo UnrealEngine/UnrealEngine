@@ -5,6 +5,7 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "FunctionOutlinerEntry.h"
+#include "FunctionsOutlinerCollapsedGraphItem.h"
 #include "FunctionsOutlinerView.h"
 #include "FunctionsOutlinerHierarchy.h"
 #include "IWorkspaceEditor.h"
@@ -493,10 +494,10 @@ void FFunctionsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 {
 	if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
 	{		
+		const Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
+		FWorkspaceOutlinerItemExport DocumentExport = Document.Export;
 		if (FFunctionsOutlinerEntryItem* FunctionItem = Item->CastTo<FFunctionsOutlinerEntryItem>())
 		{
-			const Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
-			FWorkspaceOutlinerItemExport DocumentExport = Document.Export;
 			if (FunctionItem->WeakLibraryNode.IsValid())
 			{			
 				const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
@@ -518,10 +519,40 @@ void FFunctionsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 					{
 						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
 						{							
-							WorkspaceEditor->OpenObjects({ContainedEdGraph});							
+							WorkspaceEditor->OpenObjects({ContainedEdGraph});
 							return;
 						}
-					}	
+					}
+				}
+			}
+		}
+		else if (FFunctionsOutlinerCollapsedGraphItem* CollapsedGraphItem = Item->CastTo<FFunctionsOutlinerCollapsedGraphItem>())
+		{
+			if (CollapsedGraphItem->WeakOwningNode.IsValid() && CollapsedGraphItem->WeakCollapseNode.IsValid())
+			{
+				const URigVMLibraryNode* FunctionNode = CollapsedGraphItem->WeakOwningNode.Get();
+				UAnimNextRigVMAsset* Asset = FunctionNode->GetTypedOuter<UAnimNextRigVMAsset>();
+
+				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
+				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
+				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
+				{
+					const FWorkspaceOutlinerItemExport FunctionsExport = UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport);
+					const FWorkspaceOutlinerItemExport CollapsedGraphExport = UncookedOnly::FUtils::MakeCollapsedGraphExport(CollapsedGraphItem->WeakCollapseNode.Get(), FunctionsExport);
+					WorkspaceEditor->OpenExports({CollapsedGraphExport});
+					return;
+				}
+
+				if (URigVMGraph* ContainedGraph = CollapsedGraphItem->WeakCollapseNode->GetContainedGraph())
+				{
+					if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
+					{
+						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
+						{
+							WorkspaceEditor->OpenObjects({ContainedEdGraph});
+							return;
+						}
+					}
 				}
 			}
 		}
@@ -532,16 +563,7 @@ void FFunctionsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 
 bool FFunctionsOutlinerMode::CanRenameItem(const ISceneOutlinerTreeItem& Item) const
 {
-	if (const FFunctionsOutlinerEntryItem* EntryItem = Item.CastTo<FFunctionsOutlinerEntryItem>())
-	{
-		return EntryItem->IsValid();
-	}
-	else if (Item.IsA<FFunctionsOutlinerCategoryItem>())
-	{
-		return true;
-	}
-	
-	return false;
+	return Item.IsA<FFunctionsOutlinerEntryItem>() || Item.IsA<FFunctionsOutlinerCategoryItem>() || Item.IsA<FFunctionsOutlinerCollapsedGraphItem>();
 }
 
 bool FFunctionsOutlinerMode::UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const
@@ -552,8 +574,8 @@ bool FFunctionsOutlinerMode::UpdateOperationDecorator(const FDragDropEvent& Even
 		if (ValidationInfo)
 		{
 			const FSlateBrush* ValidHoverIcon = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
-			const FSlateBrush* InvalidSymbol = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));			
-			GraphDropOp->SetSimpleFeedbackMessage(ValidationInfo->IsValid() ? ValidHoverIcon : InvalidSymbol, FLinearColor::White, ValidationInfo->ValidationText);		
+			const FSlateBrush* InvalidSymbol = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));	
+			GraphDropOp->SetSimpleFeedbackMessage(ValidationInfo->IsValid() ? ValidHoverIcon : InvalidSymbol, FLinearColor::White, ValidationInfo->ValidationText);
 		}
 		else
 		{

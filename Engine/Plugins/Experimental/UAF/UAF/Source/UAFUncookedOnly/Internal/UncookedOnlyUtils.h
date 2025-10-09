@@ -41,6 +41,7 @@ class UAnimNextRigVMAssetEditorData;
 class UAnimNextRigVMAssetEntry;
 class URigVMUnitNode;
 class UAnimNextControllerBase;
+class URigVMCollapseNode;
 
 namespace UE::UAF
 {
@@ -228,6 +229,9 @@ struct FUtils
 	
 	// Generate a (function) workspace export for the provided URigVMLibraryNode
 	static UE_API FWorkspaceOutlinerItemExport MakeFunctionExport(const URigVMLibraryNode* FunctionNode, const FWorkspaceOutlinerItemExport& ParentExport);
+	
+	// Generate a (collapse graph) workspace export for the provided URigVMCollapseNode
+	static UE_API FWorkspaceOutlinerItemExport MakeCollapsedGraphExport(const URigVMCollapseNode* CollapseNode, const FWorkspaceOutlinerItemExport& ParentExport);
 
 	// Generate a (asset reference) workspace export for the provided asset path
 	static UE_API FWorkspaceOutlinerItemExport MakeAssetReferenceExport(const FSoftObjectPath& ReferencedAssetPath, const FWorkspaceOutlinerItemExport& ParentExport, bool bShouldExpand = true);

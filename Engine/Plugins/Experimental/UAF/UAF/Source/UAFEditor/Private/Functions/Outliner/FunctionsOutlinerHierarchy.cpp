@@ -5,6 +5,7 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "FunctionOutlinerEntry.h"
 #include "FunctionsOutlinerCategoryItem.h"
+#include "FunctionsOutlinerCollapsedGraphItem.h"
 #include "ISceneOutlinerMode.h"
 #include "Common/Outliner/OutlinerAssetItem.h"
 
@@ -37,6 +38,14 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 			
 			check(OwnerPath.IsValid());
 			ParentHash = CategoryHash != INDEX_NONE ? HashCombine(GetTypeHash(OwnerPath), CategoryHash) : GetTypeHash(OwnerPath);				
+		}
+	}
+	
+	if (const FFunctionsOutlinerCollapsedGraphItem* CollapsedGraphItem = Item.CastTo<FFunctionsOutlinerCollapsedGraphItem>())
+	{
+		if (URigVMLibraryNode* LibraryNode = CollapsedGraphItem->WeakOwningNode.Get())
+		{
+			ParentHash = GetTypeHash(LibraryNode);
 		}
 	}
 
@@ -153,14 +162,28 @@ void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetE
 				if (FFunctionsOutlinerEntryItem* EntryItem = Item->CastTo<FFunctionsOutlinerEntryItem>())
 				{
 					EntryItem->SortValue = Index++;	
-					
+
 					UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("\t- FFunctionsOutlinerEntryItem: %s %i %s"), *EntryItem->WeakLibraryNode.Get()->GetName(), Index, *LibraryNode->GetNodeCategory());
 				}
 
 				const FString CategoryPath = LibraryNode->GetNodeCategory();
 				RecursivelyAddCategories(CategoryPath);
-			
 				OutItems.Add(Item);
+
+				if (LibraryNode->GetContainedGraph())
+				{
+					int32 SubIndex = 0;
+					for (URigVMNode* Node : LibraryNode->GetContainedGraph()->GetNodes())
+					{
+						if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+						{
+							if (FSceneOutlinerTreeItemPtr CollapsedItem = Mode->CreateItemFor<FFunctionsOutlinerCollapsedGraphItem>(FFunctionsOutlinerCollapsedGraphItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), ++SubIndex, CollapseNode, LibraryNode}))
+							{
+								OutItems.Add(CollapsedItem);
+							}
+						}
+					}
+				}
 			}
 		}
 	}

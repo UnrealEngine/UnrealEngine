@@ -67,6 +67,7 @@ namespace UE::UAF::Editor
 	struct FFunctionsOutlinerEntryItem;
 	struct FVariablesOutlinerCategoryItem;
 	struct FFunctionsOutlinerCategoryItem;
+	struct FFunctionsOutlinerCollapsedGraphItem;
 	class FFunctionsOutlinerMode;
 	class SCommonOutliner;
 }
@@ -268,6 +269,7 @@ protected:
 	friend struct FAnimNextAnimationGraphTests;
 	friend FAnimNextRigVMAssetCompileContext;
 	friend UE::UAF::Editor::FFunctionsOutlinerEntryItem;
+	friend UE::UAF::Editor::FFunctionsOutlinerCollapsedGraphItem;
 	friend UE::UAF::Editor::SFunctionsView;
 	friend UE::UAF::Editor::SCommonOutliner;
 	friend UE::UAF::Editor::SVariablesView;
