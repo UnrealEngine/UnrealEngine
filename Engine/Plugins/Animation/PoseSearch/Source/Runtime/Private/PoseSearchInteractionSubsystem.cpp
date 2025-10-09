@@ -886,7 +886,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 					++PrevIndex;
 
 					if (PrevIndex != Index)
-	{
+					{
 						InternalData[PrevIndex] = MoveTemp(InternalData[Index]);
 					}
 				}
@@ -950,6 +950,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 		void Reset()
 		{
 			InternalData.Reset();
+			PresentRoleIndexes.Reset();
 		}
 	};
 

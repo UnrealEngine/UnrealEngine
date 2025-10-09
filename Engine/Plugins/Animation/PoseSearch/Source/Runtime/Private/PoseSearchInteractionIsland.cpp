@@ -786,11 +786,11 @@ void FConstraints::ProcessAll(float DeltaTime, const FSearchResult& SearchResult
 						const FTransform WantedCurrentFromTransform = AnimFromTransform.GetRelativeTransform(AnimToTransform) * CurrentToTransform;
 
 						Constraint.FromBoneTransform.SetTranslation(FMath::Lerp(WantedCurrentFromTransform.GetTranslation(), CurrentFromTransform.GetTranslation(), Constraint.TranslationWeight));
-						Constraint.FromBoneTransform.SetRotation(FMath::Lerp(WantedCurrentFromTransform.GetRotation(), CurrentFromTransform.GetRotation(), Constraint.RotationWeight));
+						Constraint.FromBoneTransform.SetRotation(FQuat::Slerp(WantedCurrentFromTransform.GetRotation(), CurrentFromTransform.GetRotation(), Constraint.RotationWeight));
 						Constraint.FromBoneTransform.SetScale3D(CurrentFromTransform.GetScale3D());
 
 						Constraint.ToBoneTransform.SetTranslation(FMath::Lerp(WantedCurrentToTransform.GetTranslation(), CurrentToTransform.GetTranslation(), 1.f - Constraint.TranslationWeight));
-						Constraint.ToBoneTransform.SetRotation(FMath::Lerp(WantedCurrentToTransform.GetRotation(), CurrentToTransform.GetRotation(), 1.f - Constraint.RotationWeight));
+						Constraint.ToBoneTransform.SetRotation(FQuat::Slerp(WantedCurrentToTransform.GetRotation(), CurrentToTransform.GetRotation(), 1.f - Constraint.RotationWeight));
 						Constraint.ToBoneTransform.SetScale3D(CurrentToTransform.GetScale3D());
 
 #if WITH_EDITORONLY_DATA && ENABLE_ANIM_DEBUG && ENABLE_VISUAL_LOG
@@ -1617,15 +1617,33 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 		}
 
 		// [undo] adding prerequisite to the ClosingTickFunction to components having a tick dependency on TickActorComponent, so they can run AFTER the ClosingTickFunction
-		for (TObjectPtr<UActorComponent>& PostClosingTickActorComponentPtr : PostClosingTickActorComponents)
+		for (TObjectPtr<UActorComponent>& PostClosingTickActorComponent : PostClosingTickActorComponents)
 		{
-			PostClosingTickActorComponentPtr->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, ClosingTickFunction);
+			if (PostClosingTickActorComponent)
+			{
+				PostClosingTickActorComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, ClosingTickFunction);
+			}
 		}
 
-		check(PreTickFunction.GetPrerequisites().IsEmpty());
-		check(PostTickFunction.GetPrerequisites().IsEmpty());
-		check(ClosingTickFunction.GetPrerequisites().IsEmpty());
+		if (!PreTickFunction.GetPrerequisites().IsEmpty())
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the PreTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)"));
+			PreTickFunction.GetPrerequisites().Reset();
+		}
 
+		if (!PostTickFunction.GetPrerequisites().IsEmpty())
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the PostTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)"));
+			PostTickFunction.GetPrerequisites().Reset();
+		}
+
+		if (!ClosingTickFunction.GetPrerequisites().IsEmpty())
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::RemoveTickDependencies, unable to cleanly remove all the ClosingTickFunction prerequisites! (This could have happened if an actor got garbage collected or a BP got recompiled while PIE was paused)"));
+			ClosingTickFunction.GetPrerequisites().Reset();
+		}
+
+		PostClosingTickActorComponents.Reset();
 		bHasTickDependencies = false;
 	}
 
@@ -1726,8 +1744,9 @@ void FInteractionIsland::Uninitialize(bool bValidateTickDependencies)
 
 	if (IsInitialized())
 	{
+		check(PostClosingTickActorComponents.IsEmpty());
+
 		TickActorComponents.Reset();
-		PostClosingTickActorComponents.Reset();
 		IslandAnimContexts.Reset();
 
 		SearchContexts.Reset();
@@ -1823,19 +1842,48 @@ void FInteractionIsland::LogTickDependencies() const
 
 void FInteractionIsland::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	TSet<TObjectPtr<AActor>, DefaultKeyFuncs<AActor*>, TInlineSetAllocator<32>> OwningTickActors;
+
 	for (TObjectPtr<UActorComponent>& TickActorComponent : TickActorComponents)
 	{
-		Collector.AddReferencedObject(TickActorComponent);
+		if (TickActorComponent)
+		{
+			Collector.AddReferencedObject(TickActorComponent);
+			// since AddReferencedObject may kill PostClosingTickActorComponent when recompiling blue prints
+			if (TickActorComponent)
+			{
+				OwningTickActors.Add(TickActorComponent->GetOwner());
+			}
+		}
 	}
 
 	for (TObjectPtr<UActorComponent>& PostClosingTickActorComponent : PostClosingTickActorComponents)
 	{
-		Collector.AddReferencedObject(PostClosingTickActorComponent);
+		if (PostClosingTickActorComponent)
+		{
+			Collector.AddReferencedObject(PostClosingTickActorComponent);
+			// since AddReferencedObject may kill PostClosingTickActorComponent when recompiling blue prints
+			if (PostClosingTickActorComponent)
+			{
+				OwningTickActors.Add(PostClosingTickActorComponent->GetOwner());
+			}
+		}
 	}
 	
+	for (TObjectPtr<AActor>& OwningTickActor : OwningTickActors)
+	{
+		if (OwningTickActor)
+		{
+			Collector.AddReferencedObject(OwningTickActor);
+		}
+	}
+
 	for (TObjectPtr<const UObject>& IslandAnimContext : IslandAnimContexts)
 	{
-		Collector.AddReferencedObject(IslandAnimContext);
+		if (IslandAnimContext)
+		{
+			Collector.AddReferencedObject(IslandAnimContext);
+		}
 	}
 
 	for (FInteractionSearchContext& SearchContext : SearchContexts)

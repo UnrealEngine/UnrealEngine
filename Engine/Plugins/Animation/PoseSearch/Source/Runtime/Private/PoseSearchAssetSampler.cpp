@@ -672,7 +672,7 @@ void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyCon
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FAnimationAssetSampler::ExtractAnimNotifyStates: Unsupported BlendSpace NotifyTriggerMode for '%s'"), *BlendSpace->GetName());
+			UE_LOG(LogPoseSearch, Error, TEXT("FAnimationAssetSampler::ExtractAnimNotifyContext: Unsupported BlendSpace NotifyTriggerMode for '%s'"), *BlendSpace->GetName());
 		}
 	}
 	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
@@ -742,7 +742,7 @@ TConstArrayView<FAnimNotifyEvent> FAnimationAssetSampler::GetAllAnimNotifyEvents
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FAnimationAssetSampler::ExtractPoseSearchNotifyStates: Unsupported BlendSpace NotifyTriggerMode for '%s'"), *BlendSpace->GetName());
+			UE_LOG(LogPoseSearch, Error, TEXT("FAnimationAssetSampler::GetAllAnimNotifyEvents: Unsupported BlendSpace NotifyTriggerMode for '%s'"), *BlendSpace->GetName());
 		}
 	}
 	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
