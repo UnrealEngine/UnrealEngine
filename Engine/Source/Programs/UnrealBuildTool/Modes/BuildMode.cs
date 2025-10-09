@@ -281,7 +281,7 @@ namespace UnrealBuildTool
 				// Save all the caches
 				using (Timeline.ScopeEvent("Saving caches"))
 				{
-					fileHashCache.SaveAll();
+					fileHashCache.SaveAll(Logger);
 					SourceFileMetadataCache.SaveAll();
 					cppDependencyCache.SaveAll();
 				}

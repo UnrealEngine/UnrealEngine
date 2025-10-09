@@ -1496,7 +1496,7 @@ namespace UnrealBuildTool
 					WriteProjectFiles(PlatformProjectGenerators, Logger);
 				}
 
-				_fileHashCache.SaveAll();
+				_fileHashCache.SaveAll(Logger);
 				_fileHashCache = null;
 
 				Logger.LogDebug("Project generation complete ({GeneratedProjectFilesCount} generated, {OtherProjectFilesCount} imported)", GeneratedProjectFiles.Count, OtherProjectFiles.Count);
