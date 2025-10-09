@@ -34,6 +34,14 @@ namespace UnrealBuildTool.Rules
             {
                 PublicIncludePathModuleNames.Add("GeometryCollectionSequencer");
                 DynamicallyLoadedModuleNames.Add("GeometryCollectionSequencer");
+                
+                PrivateDependencyModuleNames.AddRange(
+	                new string[]
+	                {
+		                "SlateCore",
+		                "Slate",
+	                }
+                );
             }
         }
     }

@@ -24,6 +24,7 @@ public class MovieRenderPipelineRenderPasses : ModuleRules
 				"CinematicCamera", // For metadata
 				"MovieRenderPipelineSettings", // For settings
 				"MovieScene",
+				"Slate",
 				"SlateCore",
 				"ImageCore",
 				"OpenColorIOWrapper",

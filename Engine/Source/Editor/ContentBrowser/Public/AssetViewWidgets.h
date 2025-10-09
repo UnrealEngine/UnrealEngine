@@ -80,12 +80,26 @@ private:
 	static TSharedRef<SWidget> CreateListTileItemContents(T* const InTileOrListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding, bool bShowAssetAccessSpecifier);
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SAssetTileView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** The tile view mode of the asset view */
 class SAssetTileView : public STileView<TSharedPtr<FAssetViewItem>>
 {
 public:
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+};
+
+
+template <>
+struct TWidgetTypeTraits<class SAssetListView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** The list view mode of the asset view */
@@ -96,12 +110,26 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SAssetColumnView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** The columns view mode of the asset view */
 class SAssetColumnView : public SListView<TSharedPtr<FAssetViewItem>>
 {
 public:
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+};
+
+
+template <>
+struct TWidgetTypeTraits<class SAssetViewItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** A base class for all asset view items */
@@ -391,6 +419,12 @@ protected:
 };
 
 
+template <>
+struct TWidgetTypeTraits<class SAssetListItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** An item in the asset list view */
 class SAssetListItem : public SAssetViewItem
 {
@@ -568,6 +602,13 @@ private:
 	TSharedPtr<STextBlock> PathTextWidget;
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SAssetListViewRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SAssetListViewRow : public SMultiColumnTableRow< TSharedPtr<FAssetViewItem> >
 {
 public:
@@ -665,6 +706,12 @@ public:
 	}
 
 	TSharedPtr<SAssetListItem> AssetListItem;
+};
+
+template <>
+struct TWidgetTypeTraits<class SAssetTileItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** An item in the asset tile view */
@@ -875,6 +922,12 @@ private:
 	TAttribute<EThumbnailSize> CurrentThumbnailSize;
 };
 
+template <>
+struct TWidgetTypeTraits<class SAssetColumnItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** An item in the asset column view */
 class SAssetColumnItem : public SAssetViewItem
 {
@@ -942,6 +995,13 @@ private:
 
 	TSharedPtr<STextBlock> ClassText;
 	TSharedPtr<STextBlock> PathText;
+};
+
+
+template <>
+struct TWidgetTypeTraits<class SAssetColumnViewRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 class SAssetColumnViewRow : public SMultiColumnTableRow< TSharedPtr<FAssetViewItem> >

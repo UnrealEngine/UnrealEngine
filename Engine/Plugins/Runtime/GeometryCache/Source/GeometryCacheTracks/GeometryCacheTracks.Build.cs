@@ -34,6 +34,14 @@ namespace UnrealBuildTool.Rules
             {
                 PublicIncludePathModuleNames.Add("GeometryCacheSequencer");
                 DynamicallyLoadedModuleNames.Add("GeometryCacheSequencer");
+                
+                PrivateDependencyModuleNames.AddRange(
+	                new string[]
+	                {
+		                "SlateCore",
+		                "Slate",
+	                }
+                );
             }
 
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

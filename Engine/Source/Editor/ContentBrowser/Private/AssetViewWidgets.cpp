@@ -3284,6 +3284,12 @@ float SAssetTileItem::SmallFontHeight(0);
 // SAssetColumnItem
 ///////////////////////////////
 
+template <>
+struct TWidgetTypeTraits<class SAssetColumnItemNameBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Custom box for the Name column of an asset */
 class SAssetColumnItemNameBox : public SCompoundWidget
 {

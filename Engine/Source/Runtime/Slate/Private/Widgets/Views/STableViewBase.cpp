@@ -67,6 +67,20 @@ FTableViewDimensions::FTableViewDimensions(EOrientation InOrientation, const UE:
 	}
 }
 
+SLATE_IMPLEMENT_WIDGET(STableViewBase)
+void STableViewBase::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, SelectionModeAttribute, EInvalidateWidgetReason::None)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateLambda([](SWidget& Widget)
+		{
+			STableViewBase* TableView = static_cast<STableViewBase*>(&Widget);
+			const ESelectionMode::Type OldSelectionMode = TableView->PreviousSelectionMode;
+			TableView->PreviousSelectionMode = TableView->GetSelectionMode();
+			TableView->OnSelectionModeChanged(OldSelectionMode, TableView->GetSelectionMode());
+		}));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BackgroundBrushAttribute, EInvalidateWidgetReason::Layout);
+}
+
 TSharedRef<SWidget> STableViewBase::ConstructVerticalShadowBox(TSharedRef<SWidget> Content)
 {
 	return SNew(SOverlay)
@@ -80,20 +94,20 @@ TSharedRef<SWidget> STableViewBase::ConstructVerticalShadowBox(TSharedRef<SWidge
 		.VAlign(VAlign_Top)
 		[
 			// Shadow: Hint to scroll up
-			SNew(SImage)
-			.Visibility(EVisibility::HitTestInvisible)
+			SAssignNew(TopLeftShadowImage, SImage)
+			.Visibility(ShadowBoxStyle ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
 			.ColorAndOpacity(this, &STableViewBase::GetStartShadowOpacity)
-			.Image(&ShadowBoxStyle->TopShadowBrush)
+			.Image(ShadowBoxStyle ? &ShadowBoxStyle->TopShadowBrush : nullptr)
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Bottom)
 		[
 			// Shadow: a hint to scroll down
-			SNew(SImage)
-			.Visibility(EVisibility::HitTestInvisible)
+			SAssignNew(BottomRightShadowImage, SImage)
+			.Visibility(ShadowBoxStyle ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
 			.ColorAndOpacity(this, &STableViewBase::GetEndShadowOpacity)
-			.Image(&ShadowBoxStyle->BottomShadowBrush)
+			.Image(ShadowBoxStyle ? &ShadowBoxStyle->BottomShadowBrush : nullptr)
 		];
 }
 
@@ -110,20 +124,20 @@ TSharedRef<SWidget> STableViewBase::ConstructHorizontalShadowBox(TSharedRef<SWid
 		.VAlign(VAlign_Fill)
 		[
 			// Shadow: Hint to left
-			SNew(SImage)
-			.Visibility(EVisibility::HitTestInvisible)
+			SAssignNew(TopLeftShadowImage, SImage)
+			.Visibility(ShadowBoxStyle ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
 			.ColorAndOpacity(this, &STableViewBase::GetStartShadowOpacity)
-			.Image(&ShadowBoxStyle->LeftShadowBrush)
+			.Image(ShadowBoxStyle ? &ShadowBoxStyle->LeftShadowBrush : nullptr)
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Fill)
 		[
 			// Shadow: a hint to scroll right
-			SNew(SImage)
-			.Visibility(EVisibility::HitTestInvisible)
+			SAssignNew(BottomRightShadowImage, SImage)
+			.Visibility(ShadowBoxStyle ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
 			.ColorAndOpacity(this, &STableViewBase::GetEndShadowOpacity)
-			.Image(&ShadowBoxStyle->RightShadowBrush)
+			.Image(ShadowBoxStyle ? &ShadowBoxStyle->RightShadowBrush : nullptr)
 		];
 }
 
@@ -188,7 +202,7 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 			];		
 
 		// If we use Shadow Box Style, wrap the Container in a Shadow Box.
-		if (bShouldUseShadowBoxStyle && ShadowBoxStyle)
+		if (bShouldUseShadowBoxStyle)
 		{
 			if (Orientation == Orient_Vertical)
 			{
@@ -844,16 +858,11 @@ bool STableViewBase::IsPendingRefresh() const
 	return bItemsNeedRefresh || ItemsPanel->IsRefreshPending();
 }
 
-bool STableViewBase::ComputeVolatility() const
-{
-	return BackgroundBrush.IsBound();
-}
-
 int32 STableViewBase::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
 	int32 NewLayerId = LayerId;
 
-	const FSlateBrush* BackgroundBrushResource = BackgroundBrush.Get();
+	const FSlateBrush* BackgroundBrushResource = GetBackgroundBrush();
 	if ( BackgroundBrushResource && BackgroundBrushResource->DrawAs != ESlateBrushDrawType::NoDrawType )
 	{
 
@@ -897,18 +906,19 @@ STableViewBase::STableViewBase( ETableViewMode::Type InTableViewMode )
 	, TickScrollDelta( 0 )
 	, LastGenerateResults( 0,0,0,false )
 	, bWasAtEndOfList(false)
-	, SelectionMode( ESelectionMode::Multi )
 	, SoftwareCursorPosition( ForceInitToZero )
 	, bShowSoftwareCursor( false )
 	, WheelScrollMultiplier(GetGlobalScrollAmount())
 	, bShouldUseShadowBoxStyle(false)
-	, ShadowBoxStyle( &FAppStyle::Get().GetWidgetStyle<FScrollBoxStyle>("ScrollBox"))
-	, BackgroundBrush(FStyleDefaults::GetNoBrush())
 	, bIsScrollingActiveTimerRegistered( false )
 	, Overscroll()
 	, AllowOverscroll(EAllowOverscroll::Yes)
 	, ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
 	, bItemsNeedRefresh( false )	
+	, ShadowBoxStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBoxStyle>("ScrollBox"))
+	, SelectionModeAttribute(*this, ESelectionMode::Multi)
+	, PreviousSelectionMode(ESelectionMode::Multi)
+	, BackgroundBrushAttribute(*this, FStyleDefaults::GetNoBrush())
 {
 	FixedLineScrollOffset = 0.25f;
 }
@@ -1157,9 +1167,13 @@ void STableViewBase::SetIsGamepadScrollingEnabled(bool bInIsGamepadScrollingEnab
 	bIsGamepadScrollingEnabled = bInIsGamepadScrollingEnabled;
 }
 
-void STableViewBase::SetBackgroundBrush(const TAttribute<const FSlateBrush*>& InBackgroundBrush)
+void STableViewBase::SetBackgroundBrush(TAttribute<const FSlateBrush*> InBackgroundBrush)
 {
-	BackgroundBrush.SetImage(*this, InBackgroundBrush);
+	BackgroundBrushAttribute.Assign(*this, TAttribute<FSlateBrushCached>::CreateLambda(
+		[BackgroundBrush = MoveTemp(InBackgroundBrush)]()
+		{
+			return FSlateBrushCached(BackgroundBrush.Get(nullptr));
+		}));
 }
 
 void STableViewBase::InsertWidget( const TSharedRef<ITableRow> & WidgetToInset )
@@ -1350,6 +1364,34 @@ FVector2D STableViewBase::GetScrollDistance()
 FVector2D STableViewBase::GetScrollDistanceRemaining()
 {
 	return FVector2D( 0, ScrollBar->DistanceFromBottom() );
+}
+
+void STableViewBase::SetShadowBoxStyle(const FScrollBoxStyle* InShadowBoxStyle)
+{
+	if (ShadowBoxStyle != InShadowBoxStyle)
+	{
+		ShadowBoxStyle = InShadowBoxStyle;
+		if (TopLeftShadowImage)
+		{
+			const FSlateBrush* Image = nullptr;
+			if (ShadowBoxStyle)
+			{
+				Image = Orientation == Orient_Vertical ? &ShadowBoxStyle->TopShadowBrush : &ShadowBoxStyle->LeftShadowBrush;
+			}
+			TopLeftShadowImage->SetImage(Image);
+			TopLeftShadowImage->SetVisibility(ShadowBoxStyle ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		}
+		if (BottomRightShadowImage)
+		{
+			const FSlateBrush* Image = nullptr;
+			if (ShadowBoxStyle)
+			{
+				Image = Orientation == Orient_Vertical ? &ShadowBoxStyle->BottomShadowBrush : &ShadowBoxStyle->RightShadowBrush;
+			}
+			BottomRightShadowImage->SetImage(Image);
+			BottomRightShadowImage->SetVisibility(ShadowBoxStyle ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		}
+	}
 }
 
 TSharedRef<class SWidget> STableViewBase::GetScrollWidget()

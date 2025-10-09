@@ -90,7 +90,7 @@ public:
 
 	virtual void Private_SelectRangeFromCurrentTo( ItemType InRangeSelectionEnd ) override
 	{
-		if ( this->SelectionMode.Get() == ESelectionMode::None )
+		if ( this->GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}

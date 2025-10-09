@@ -375,7 +375,7 @@ void SInterchangeGraphInspectorTreeView::SetSelectionImportState(bool MarkForImp
 
 void SInterchangeGraphInspectorTreeView::OnTreeViewSelectionChanged(UInterchangeBaseNode* Item, ESelectInfo::Type SelectionType)
 {
-	if (SelectionMode.Get() == ESelectionMode::None)
+	if (GetSelectionMode() == ESelectionMode::None)
 	{
 		return;
 	}

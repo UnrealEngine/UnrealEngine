@@ -32,6 +32,172 @@
 #include "Widgets/Accessibility/SlateAccessibleMessageHandler.h"
 #endif
 
+template <typename ItemType>
+class SListView;
+
+template <typename ItemType>
+struct TWidgetTypeTraits<SListView<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::Slate::Private
+{
+	template <typename ItemType>
+	class SListViewPinnedRowWidget;
+}
+
+template <typename ItemType>
+struct TWidgetTypeTraits<class UE::Slate::Private::SListViewPinnedRowWidget<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+
+namespace UE::Slate::Private
+{
+	// Private class that acts as a wrapper around PinnedRows, to allow for customized styling
+	template <typename ItemType>
+	class SListViewPinnedRowWidget : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SListViewPinnedRowWidget) {}
+
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, TSharedPtr<ITableRow> InPinnedItemRow, TSharedRef<SListView<ItemType>> InOwnerListView, const int32 ItemIndex, const int32 NumPinnedItems)
+		{
+			PinnedItemRow = InPinnedItemRow;
+			OwnerListView = InOwnerListView;
+
+			TSharedPtr<STableRow<ItemType>> PinnedRow = StaticCastSharedPtr<STableRow<ItemType>>(InPinnedItemRow);
+
+			// If the PinnedRow inherits from STableRow (i.e has a custom border already), remove it since we will be adding our own border
+			// Also set the expander arrow to Hidden so it is not available for pinned rows, but still occupies the same space
+			if (PinnedRow.IsValid())
+			{
+				PinnedRow->SetBorderImage(FAppStyle::Get().GetBrush("NoBrush"));
+				PinnedRow->SetExpanderArrowVisibility(EVisibility::Hidden);
+			}
+
+			TSharedRef<SWidget> InPinnedItemRowWidget = InPinnedItemRow->AsWidget();
+			InPinnedItemRowWidget->SetVisibility(EVisibility::HitTestInvisible);
+
+			ChildSlot
+				[
+					SNew(SOverlay)
+					.Visibility(TAttribute<EVisibility>::CreateSP(this, &SListViewPinnedRowWidget::SetPinnedItemVisibility, ItemIndex, NumPinnedItems))
+
+					+ SOverlay::Slot()
+					.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+					[
+						SNew(SBorder)
+						.BorderImage_Lambda([this]()
+							{
+								return this->IsHovered() ? FAppStyle::Get().GetBrush("Brushes.Hover") : FAppStyle::Get().GetBrush("Brushes.Header");
+							})
+						.Padding(0.f)
+						.Content()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								InPinnedItemRowWidget
+							]
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.Padding(2.0f, 2.0f, 0.0f, 0.0f)
+							[
+								// Text Block for ellipses, shows up when some items in the pinned list are collapsed when the number of items > MaxPinnedItems
+								SNew(STextBlock).Text(NSLOCTEXT("SListView", "Ellipses", "..."))
+								.Visibility(this, &SListViewPinnedRowWidget::SetPinnedItemEllipsesVisibility, ItemIndex)
+							]
+						]
+					]
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Top)
+					[
+						// A shadow to indicate parent/child relationship
+						SNew(SImage)
+						.Visibility(EVisibility::HitTestInvisible)
+						.Image(FAppStyle::Get().GetBrush("ListView.PinnedItemShadow"))
+					]
+					
+				];
+
+		}
+
+	protected:
+
+		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				const TObjectPtrWrapTypeOf<ItemType>* PinnedItem = OwnerListView->ItemFromWidget(PinnedItemRow.Get());
+
+				if (PinnedItem)
+				{
+					// Select the pinned item on click 
+					OwnerListView->NavigationSelect(*PinnedItem, MouseEvent);
+					return FReply::Handled();
+				}
+			}
+
+			return FReply::Unhandled();
+		}
+
+	private:
+
+		EVisibility SetPinnedItemVisibility(const int32 IndexInList, const int32 NumPinnedItems) const
+		{
+			// If the hierarchy is not collapsed (i.e all items are visible)
+			if (!OwnerListView->bIsHierarchyCollapsed)
+			{
+				return EVisibility::Visible;
+			}
+
+			int32 CurrentMaxPinnedItems = OwnerListView->GetMaxPinnedItems();
+
+			// If this is the last item, it is visible
+			if (IndexInList == NumPinnedItems - 1)
+			{
+				return EVisibility::Visible;
+			}
+			// Only show a limited number of items depending on MaxPinnedItems
+			else if (IndexInList < CurrentMaxPinnedItems - 1)
+			{
+				return EVisibility::Visible;
+			}
+
+			return EVisibility::Collapsed;
+		}
+
+		EVisibility SetPinnedItemEllipsesVisibility(const int32 IndexInList) const
+		{
+			// If all items are visible, the ...'s are never visible
+			if (!OwnerListView->bIsHierarchyCollapsed)
+			{
+				return EVisibility::Collapsed;
+			}
+
+			int32 CurrentMaxPinnedItems = OwnerListView->GetMaxPinnedItems();
+
+			// If the hierarchy is collapsed, the last item before the collapsed items gets the ellipses
+			return IndexInList == CurrentMaxPinnedItems - 2 ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+
+	private:
+		// A pointer to the ListView that owns this widget
+		TSharedPtr<SListView<ItemType>> OwnerListView;
+
+		// A pointer to the row contained by this widget
+ 		TSharedPtr<ITableRow> PinnedItemRow;
+	};
+}
+
+
 /**
  * A ListView widget observes an array of data items and creates visual representations of these items.
  * ListView relies on the property that holding a reference to a value ensures its existence. In other words,
@@ -64,6 +230,8 @@
 template <typename ItemType>
 class SListView : public STableViewBase, TListTypeTraits<ItemType>::SerializerType, public ITypedTableView< ItemType >
 {
+	SLATE_DECLARE_WIDGET(SListView, STableViewBase)
+	static inline SLATE_IMPLEMENT_WIDGET(SListView)
 public:
 	using NullableItemType  = typename TListTypeTraits< ItemType >::NullableType;
 	using MapKeyFuncs       = typename TListTypeTraits<ItemType>::MapKeyFuncs;
@@ -246,7 +414,7 @@ public:
 		this->OnDoubleClick = InArgs._OnMouseButtonDoubleClick;
 		this->OnSelectionChanged = InArgs._OnSelectionChanged;
 		this->OnIsSelectableOrNavigable = InArgs._OnIsSelectableOrNavigable;
-		this->SelectionMode = InArgs._SelectionMode;
+		this->SetSelectionMode(InArgs._SelectionMode);
 
 		this->bClearSelectionOnClick = InArgs._ClearSelectionOnClick;
 
@@ -281,7 +449,7 @@ public:
 
 		this->SetShadowBoxStyle(InArgs._ShadowBoxStyle);
 			
-		this->MaxPinnedItems = InArgs._MaxPinnedItems;
+		this->SetMaxPinnedItems(InArgs._MaxPinnedItems);
 		this->DefaultMaxPinnedItems = InArgs._MaxPinnedItems;
 		this->ScrollBarSlotPadding = InArgs._ScrollBarPadding;
 
@@ -336,7 +504,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, ItemToNotifyWhenInView(TListTypeTraits<ItemType>::MakeNullPtr())
 		, ScrollIntoViewAlignment(EScrollIntoViewAlignment::CenterAligned)
 		, IsFocusable(true)
-	{ 
+		, MaxPinnedItemsAttribute(*this, 6)
+	{
 #if WITH_ACCESSIBILITY
 		AccessibleBehavior = EAccessibleBehavior::Auto;
 		bCanChildrenBeAccessible = true;
@@ -452,7 +621,7 @@ protected:
 					ItemType SelectorItemDereference(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem));
 
 					// Deselect.
-					if (InKeyEvent.IsControlDown() || SelectionMode.Get() == ESelectionMode::SingleToggle)
+					if (InKeyEvent.IsControlDown() || GetSelectionMode() == ESelectionMode::SingleToggle)
 					{
 						this->Private_SetItemSelection(SelectorItemDereference, !(this->Private_IsItemSelected(SelectorItemDereference)), true);
 						this->Private_SignalSelectionChanged(ESelectInfo::OnKeyPress);
@@ -484,7 +653,7 @@ protected:
 					}
 				}
 				// Select all items
-				else if ( (!InKeyEvent.IsShiftDown() && !InKeyEvent.IsAltDown() && InKeyEvent.IsControlDown() && InKeyEvent.GetKey() == EKeys::A) && SelectionMode.Get() == ESelectionMode::Multi )
+				else if ( (!InKeyEvent.IsShiftDown() && !InKeyEvent.IsAltDown() && InKeyEvent.IsControlDown() && InKeyEvent.GetKey() == EKeys::A) && GetSelectionMode() == ESelectionMode::Multi )
 				{
 					this->Private_ClearSelection();
 
@@ -573,7 +742,7 @@ public:
 	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
 		if ( bClearSelectionOnClick
-			&& SelectionMode.Get() != ESelectionMode::None
+			&& GetSelectionMode() != ESelectionMode::None
 			&& MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
 			&& !MouseEvent.IsControlDown()
 			&& !MouseEvent.IsShiftDown()
@@ -596,7 +765,7 @@ public:
 	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
 		if ( bClearSelectionOnClick
-			&& SelectionMode.Get() != ESelectionMode::None
+			&& GetSelectionMode() != ESelectionMode::None
 			&& MouseEvent.GetEffectingButton() == EKeys::RightMouseButton
 			&& !MouseEvent.IsControlDown()
 			&& !MouseEvent.IsShiftDown()
@@ -675,7 +844,7 @@ protected:
 			if (Widget.IsValid())
 			{
 				TSharedPtr<SListView<ItemType>> ListView = StaticCastSharedPtr<SListView<ItemType>>(Widget.Pin());
-				return ListView->SelectionMode.Get() == ESelectionMode::Multi;
+				return ListView->GetSelectionMode() == ESelectionMode::Multi;
 			}
 			return false; 
 		}
@@ -925,7 +1094,7 @@ public:
 
 	virtual void Private_SetItemSelection( ItemType TheItem, bool bShouldBeSelected, bool bWasUserDirected = false ) override
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -940,7 +1109,7 @@ public:
 		}
 
 		// Move the selector item and range selection start if the user directed this change in selection or if the list view is single selection
-		if( bWasUserDirected || SelectionMode.Get() == ESelectionMode::Single || SelectionMode.Get() == ESelectionMode::SingleToggle )
+		if( bWasUserDirected || GetSelectionMode() == ESelectionMode::Single || GetSelectionMode() == ESelectionMode::SingleToggle )
 		{
 			SelectorItem = TheItem;
 			RangeSelectionStart = TheItem;
@@ -983,7 +1152,7 @@ public:
 
 	virtual void Private_SelectRangeFromCurrentTo( ItemType InRangeSelectionEnd ) override
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1024,7 +1193,7 @@ public:
 
 	virtual void Private_SignalSelectionChanged(ESelectInfo::Type SelectInfo) override
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1132,7 +1301,7 @@ public:
 
 	virtual ESelectionMode::Type Private_GetSelectionMode() const override
 	{
-		return SelectionMode.Get();
+		return GetSelectionMode();
 	}
 
 	virtual EOrientation Private_GetOrientation() const override
@@ -1181,147 +1350,8 @@ public:
 	}
 
 private:
-
-	friend class SListViewPinnedRowWidget;
-
-	// Private class that acts as a wrapper around PinnedRows, to allow for customized styling
-	class SListViewPinnedRowWidget : public SCompoundWidget
-	{
-	public:
-		SLATE_BEGIN_ARGS(SListViewPinnedRowWidget) {}
-
-		SLATE_END_ARGS()
-
-		void Construct(const FArguments& InArgs, TSharedPtr<ITableRow> InPinnedItemRow, TSharedRef<SListView> InOwnerListView, const int32 ItemIndex, const int32 NumPinnedItems)
-		{
-			PinnedItemRow = InPinnedItemRow;
-			OwnerListView = InOwnerListView;
-
-			TSharedPtr<STableRow<ItemType>> PinnedRow = StaticCastSharedPtr<STableRow<ItemType>>(InPinnedItemRow);
-
-			// If the PinnedRow inherits from STableRow (i.e has a custom border already), remove it since we will be adding our own border
-			// Also set the expander arrow to Hidden so it is not available for pinned rows, but still occupies the same space
-			if (PinnedRow.IsValid())
-			{
-				PinnedRow->SetBorderImage(FAppStyle::Get().GetBrush("NoBrush"));
-				PinnedRow->SetExpanderArrowVisibility(EVisibility::Hidden);
-			}
-
-			TSharedRef<SWidget> InPinnedItemRowWidget = InPinnedItemRow->AsWidget();
-			InPinnedItemRowWidget->SetVisibility(EVisibility::HitTestInvisible);
-
-			ChildSlot
-				[
-					SNew(SOverlay)
-					.Visibility(TAttribute<EVisibility>::CreateSP(this, &SListViewPinnedRowWidget::SetPinnedItemVisibility, ItemIndex, NumPinnedItems))
-
-					+ SOverlay::Slot()
-					.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-					[
-						SNew(SBorder)
-						.BorderImage_Lambda([this]()
-							{
-								return this->IsHovered() ? FAppStyle::Get().GetBrush("Brushes.Hover") : FAppStyle::Get().GetBrush("Brushes.Header");
-							})
-						.Padding(0.f)
-						.Content()
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							[
-								InPinnedItemRowWidget
-							]
-							+ SHorizontalBox::Slot()
-							.FillWidth(1.0f)
-							.Padding(2.0f, 2.0f, 0.0f, 0.0f)
-							[
-								// Text Block for ellipses, shows up when some items in the pinned list are collapsed when the number of items > MaxPinnedItems
-								SNew(STextBlock).Text(NSLOCTEXT("SListView", "Ellipses", "..."))
-								.Visibility(this, &SListViewPinnedRowWidget::SetPinnedItemEllipsesVisibility, ItemIndex)
-							]
-						]
-					]
-					+ SOverlay::Slot()
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Top)
-					[
-						// A shadow to indicate parent/child relationship
-						SNew(SImage)
-						.Visibility(EVisibility::HitTestInvisible)
-						.Image(FAppStyle::Get().GetBrush("ListView.PinnedItemShadow"))
-					]
-					
-				];
-
-		}
-
-	protected:
-
-		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
-		{
-			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
-			{
-				const TObjectPtrWrapTypeOf<ItemType>* PinnedItem = OwnerListView->ItemFromWidget(PinnedItemRow.Get());
-
-				if (PinnedItem)
-				{
-					// Select the pinned item on click 
-					OwnerListView->NavigationSelect(*PinnedItem, MouseEvent);
-					return FReply::Handled();
-				}
-			}
-
-			return FReply::Unhandled();
-		}
-
-	private:
-
-		EVisibility SetPinnedItemVisibility(const int32 IndexInList, const int32 NumPinnedItems) const
-		{
-			// If the hierarchy is not collapsed (i.e all items are visible)
-			if (!OwnerListView->bIsHierarchyCollapsed)
-			{
-				return EVisibility::Visible;
-			}
-
-			int32 CurrentMaxPinnedItems = OwnerListView->MaxPinnedItems.Get();
-
-			// If this is the last item, it is visible
-			if (IndexInList == NumPinnedItems - 1)
-			{
-				return EVisibility::Visible;
-			}
-			// Only show a limited number of items depending on MaxPinnedItems
-			else if (IndexInList < CurrentMaxPinnedItems - 1)
-			{
-				return EVisibility::Visible;
-			}
-
-			return EVisibility::Collapsed;
-		}
-
-		EVisibility SetPinnedItemEllipsesVisibility(const int32 IndexInList) const
-		{
-			// If all items are visible, the ...'s are never visible
-			if (!OwnerListView->bIsHierarchyCollapsed)
-			{
-				return EVisibility::Collapsed;
-			}
-
-			int32 CurrentMaxPinnedItems = OwnerListView->MaxPinnedItems.Get();
-
-			// If the hierarchy is collapsed, the last item before the collapsed items gets the ellipses
-			return IndexInList == CurrentMaxPinnedItems - 2 ? EVisibility::Visible : EVisibility::Collapsed;
-		}
-
-	private:
-		// A pointer to the ListView that owns this widget
-		TSharedPtr<SListView> OwnerListView;
-
-		// A pointer to the row contained by this widget
- 		TSharedPtr<ITableRow> PinnedItemRow;
-	};
+	typedef UE::Slate::Private::SListViewPinnedRowWidget<ItemType> SListViewPinnedRowWidget;
+	friend SListViewPinnedRowWidget;
 
 public:	
 
@@ -1329,11 +1359,6 @@ public:
 	{
 		Style = InStyle;
 		SetBackgroundBrush( Style != nullptr ? &Style->BackgroundBrush : FStyleDefaults::GetNoBrush() );
-	}
-
-	void SetShadowBoxStyle(const FScrollBoxStyle* InScrollBoxStyle)
-	{
-		ShadowBoxStyle = InScrollBoxStyle;
 	}
 
 	/** Sets the OnEntryInitializer delegate. This delegate is invoked after initializing an entry being generated, before it may be added to the actual widget hierarchy. */
@@ -1592,15 +1617,15 @@ public:
 		// Check if the User provided an override for MaxPinnedItems, valid until the next time ReGeneratePinnedItems is called
 		if (MaxPinnedItemsOverride != -1)
 		{
-			MaxPinnedItems.Set(MaxPinnedItemsOverride);
+			SetMaxPinnedItems(MaxPinnedItemsOverride);
 		}
 		else
 		{
 			// Reset it back to the default value if there is no override
-			MaxPinnedItems = DefaultMaxPinnedItems;
+			SetMaxPinnedItems(DefaultMaxPinnedItems);
 		}
 
-		int32 CurrentMaxPinnedItems = MaxPinnedItems.Get();
+		int32 CurrentMaxPinnedItems = MaxPinnedItemsAttribute.Get();
 		// There are more items than what we allow to show
 		if (InItems.Num() > CurrentMaxPinnedItems)
 		{
@@ -1818,7 +1843,7 @@ public:
 	 */
 	bool IsItemSelected( const ItemType& InItem ) const
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return false;
 		}
@@ -1835,7 +1860,7 @@ public:
 	 */
 	void SetItemSelection( const ItemType& InItem, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct )
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1853,7 +1878,7 @@ public:
 	 */
 	void SetItemSelection(TConstArrayView<ItemType> InItems, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct)
 	{
-		if ( InItems.Num() == 0 || SelectionMode.Get() == ESelectionMode::None )
+		if ( InItems.Num() == 0 || GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1873,11 +1898,6 @@ public:
 	 */
 	void ClearSelection()
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
-		{
-			return;
-		}
-
 		if ( SelectedItems.Num() == 0 )
 		{
 			return;
@@ -2050,32 +2070,9 @@ public:
 	 * If going from multi-select to a type of single-select and one item is selected, it will be maintained (otherwise all will be cleared).
 	 * If disabling selection, any current selections will be cleared.
 	 */
-	void SetSelectionMode(const TAttribute<ESelectionMode::Type>& NewSelectionMode)
+	void SetSelectionMode(TAttribute<ESelectionMode::Type> NewSelectionMode)
 	{
-		const ESelectionMode::Type PreviousMode = SelectionMode.Get();
-		SelectionMode = NewSelectionMode;
-		const ESelectionMode::Type NewMode = NewSelectionMode.Get();
-		if (PreviousMode != NewMode)
-		{
-			if (NewMode == ESelectionMode::None)
-			{
-				ClearSelection();
-			}
-			else if (PreviousMode == ESelectionMode::Multi)
-			{
-				// We've gone to a single-selection mode, so if we already had a single item selected, preserve it
-				if (SelectedItems.Num() == 1)
-				{
-					SetSelection(*SelectedItems.CreateIterator());
-				}
-				else
-				{
-					// Otherwise, there's no way to know accurately which item was selected most recently, so just wipe it all
-					// The caller responsible for changing the mode can decide themselves which item they want to be selected
-					ClearSelection();
-				}
-			}
-		}
+		Private_SetSelectionMode(MoveTemp(NewSelectionMode));
 	}
 
 	/* Sets ScrollIntoViewAlignment which allows to stick the selected item to either side or center */
@@ -2141,6 +2138,30 @@ public:
 	}
 
 protected:
+	virtual void OnSelectionModeChanged(ESelectionMode::Type OldSelectionMode, ESelectionMode::Type NewSelectionMode) override
+	{
+		if (OldSelectionMode != NewSelectionMode)
+		{
+			if (NewSelectionMode == ESelectionMode::None)
+			{
+				ClearSelection();
+			}
+			else if (OldSelectionMode == ESelectionMode::Multi)
+			{
+				// We've gone to a single-selection mode, so if we already had a single item selected, preserve it
+				if (SelectedItems.Num() == 1)
+				{
+					SetSelection(*SelectedItems.CreateIterator());
+				}
+				else
+				{
+					// Otherwise, there's no way to know accurately which item was selected most recently, so just wipe it all
+					// The caller responsible for changing the mode can decide themselves which item they want to be selected
+					ClearSelection();
+				}
+			}
+		}
+	}
 
 	static FOnItemToString_Debug GetDefaultDebugDelegate()
 	{
@@ -2571,7 +2592,7 @@ protected:
 			return;
 		}
 
-		const ESelectionMode::Type CurrentSelectionMode = SelectionMode.Get();
+		const ESelectionMode::Type CurrentSelectionMode = GetSelectionMode();
 
 		if (CurrentSelectionMode != ESelectionMode::None)
 		{
@@ -2624,6 +2645,21 @@ protected:
 		NavigationTypeOnScrollIntoView = bNavigateOnScrollIntoView ? InNavigationEvent.GetNavigationType() : EUINavigation::Invalid;
 	}
 
+protected:
+	int32 GetMaxPinnedItems() const
+	{
+		return MaxPinnedItemsAttribute.Get();
+	}
+	void SetMaxPinnedItems(TAttribute<int32> InMaxPinnedItems)
+	{
+		MaxPinnedItemsAttribute.Assign(*this, MoveTemp(InMaxPinnedItems));
+	}
+	TSlateAttributeRef<int32> GetMaxPinnedItemsAttribute() const
+	{
+		return TSlateAttributeRef<int32>{SharedThis(this), MaxPinnedItemsAttribute};
+	}
+
+	const FTableViewStyle* GetStyle() const { return Style;}
 
 protected:
 	/** A widget generator component */
@@ -2732,11 +2768,11 @@ protected:
 	/** Cached navigation direction to forward to navigate widget call */
 	EUINavigation NavigationTypeOnScrollIntoView = EUINavigation::Invalid;
 
-	/** Style resource for the list */
-	const FTableViewStyle* Style;
-
+#if WITH_EDITORONLY_DATA
 	/** The maximum number of pinned items allowed */
-	TAttribute<int32> MaxPinnedItems;
+	UE_DEPRECATED(5.8, "Use SetMaxPinnedItems / GetMaxPinnedItems / GetMaxPinnedItemsAttribute")
+	TSlateDeprecatedTAttribute<int32> MaxPinnedItems;
+#endif
 
 	/** The initial value of MaxPinnedItems (used to restore it back if overriden) */
 	TAttribute<int32> DefaultMaxPinnedItems;
@@ -2745,8 +2781,14 @@ protected:
 	bool bIsHierarchyCollapsed = false;
 
 private:
+	/** Style resource for the list */
+	const FTableViewStyle* Style;
+
 	/** Pointer to the source data that we are observing */
 	TUniquePtr<UE::Slate::ItemsSource::IItemsSource<ItemType>> ViewSource;
+
+	/** The maximum number of pinned items allowed */
+	TSlateAttribute<int32> MaxPinnedItemsAttribute;
 
 private:
 	struct FGenerationPassGuard
@@ -2766,3 +2808,17 @@ private:
 		}
 	};
 };
+
+template<typename ItemType>
+inline void SListView<ItemType>::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void RequestLayoutRefresh(SWidget& OwningWidget)
+		{
+			static_cast<SListView<ItemType>&>(OwningWidget).RequestLayoutRefresh();
+		}
+	};
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MaxPinnedItemsAttribute, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::RequestLayoutRefresh));
+}

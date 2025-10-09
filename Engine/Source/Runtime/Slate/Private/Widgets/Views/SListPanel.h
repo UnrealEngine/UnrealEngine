@@ -13,6 +13,12 @@
 
 class FArrangedChildren;
 
+template <>
+struct TWidgetTypeTraits<class SListPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A really simple panel that arranges its children in a vertical list with no spacing.
  * Items in this panel have a uniform height.
@@ -24,11 +30,11 @@ class SListPanel : public SPanel
 
 public:
 	/** A ListPanel slot is very simple - it just stores a widget. */
-	class FSlot : public TSlotBase<FSlot>
+	class FSlot : public TWidgetSlotWithAttributeSupport<FSlot>
 	{
 	public:
 		FSlot()
-		: TSlotBase<FSlot>()
+		: TWidgetSlotWithAttributeSupport<FSlot>()
 		{}
 	};
 	
