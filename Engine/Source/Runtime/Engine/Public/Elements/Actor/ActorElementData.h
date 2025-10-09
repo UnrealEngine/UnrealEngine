@@ -4,6 +4,7 @@
 
 #include "Elements/Framework/TypedElementData.h"
 #include "UObject/Object.h"
+#include "UObject/WeakObjectPtr.h"
 
 class AActor;
 struct FTypedElementHandle;
@@ -15,17 +16,20 @@ struct FActorElementData
 {
 	UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(FActorElementData);
 
+	ENGINE_API FActorElementData();
+	ENGINE_API ~FActorElementData();
+	ENGINE_API FActorElementData(const FActorElementData& Other);
+	ENGINE_API FActorElementData(FActorElementData&& Other);
+	ENGINE_API FActorElementData& operator=(const FActorElementData& Other);
+	ENGINE_API FActorElementData& operator=(FActorElementData&& Other);
+
+	UE_DEPRECATED(5.7, "Use ActorWeak")
 	AActor* Actor = nullptr;
+
+	TWeakObjectPtr<AActor> ActorWeak;
 };
 
-template <>
-inline FString GetTypedElementDebugId<FActorElementData>(const FActorElementData& InElementData)
-{
-	UObject* Object = (UObject*)InElementData.Actor;
-	return IsValid(Object)
-		? Object->GetFullName()
-		: TEXT("null");
-}
+template<> ENGINE_API FString GetTypedElementDebugId<FActorElementData>(const FActorElementData& InElementData);
 
 namespace ActorElementDataUtil
 {

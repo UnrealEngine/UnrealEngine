@@ -246,7 +246,10 @@ void UEngineElementsLibrary::ReplaceEditorActorElementHandlesImpl(const TMap<con
 {
 	EngineElementsLibraryUtil::ReplaceEditorTypedElementHandles<FActorElementData, const AActor*>(OutUpdatedElements, ReplacementActors, GActorElementOwnerStore, [](const AActor* InActor, TTypedElementOwner<FActorElementData>& InOutActorElement)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InOutActorElement.GetDataChecked().Actor = const_cast<AActor*>(InActor);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		InOutActorElement.GetDataChecked().ActorWeak = const_cast<AActor*>(InActor);
 	}, &UEngineElementsLibrary::DestroyActorElement);
 }
 
@@ -254,7 +257,10 @@ void UEngineElementsLibrary::ReplaceEditorComponentElementHandlesImpl(const TMap
 {
 	EngineElementsLibraryUtil::ReplaceEditorTypedElementHandles<FComponentElementData, const UActorComponent*>(OutUpdatedElements, ReplacementComponents, GComponentElementOwnerStore, [](const UActorComponent* InComponent, TTypedElementOwner<FComponentElementData>& InOutComponentElement)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InOutComponentElement.GetDataChecked().Component = const_cast<UActorComponent*>(InComponent);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		InOutComponentElement.GetDataChecked().ComponentWeak = const_cast<UActorComponent*>(InComponent);
 	}, &UEngineElementsLibrary::DestroyComponentElement);
 }
 
@@ -359,7 +365,10 @@ TTypedElementOwner<FActorElementData> UEngineElementsLibrary::CreateActorElement
 	TTypedElementOwner<FActorElementData> ActorElement = EngineElementsLibraryUtil::CreateTypedElement<AActor, FActorElementData>(InActor, NAME_Actor);
 	if (ActorElement)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ActorElement.GetDataChecked().Actor = const_cast<AActor*>(InActor);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		ActorElement.GetDataChecked().ActorWeak = const_cast<AActor*>(InActor);
 	}
 	
 	RegisterActorElement(InActor);
@@ -374,7 +383,7 @@ void UEngineElementsLibrary::DestroyActorElement(const AActor* InActor, TTypedEl
 
 	if (InOutActorElement)
 	{
-		checkf(InOutActorElement.GetDataChecked().Actor == InActor, TEXT("Actor element was not for this actor instance! %s"), *InActor->GetPathName());
+		checkf(InOutActorElement.GetDataChecked().ActorWeak.GetEvenIfUnreachable() == InActor, TEXT("Actor element was not for this actor instance! %s"), *InActor->GetPathName());
 		UTypedElementRegistry::GetInstance()->DestroyElement(InOutActorElement);
 	}
 }
@@ -447,10 +456,19 @@ void UEngineElementsLibrary::ReplaceEditorActorElementHandles(const TMap<const A
 
 TTypedElementOwner<FComponentElementData> UEngineElementsLibrary::CreateComponentElement(const UActorComponent* InComponent)
 {
+	TWeakObjectPtr<UActorComponent> ComponentWeak = const_cast<UActorComponent*>(InComponent);
+	if (!ComponentWeak.IsValid())
+	{
+		return TTypedElementOwner<FComponentElementData>();
+	}
 	TTypedElementOwner<FComponentElementData> ComponentElement = EngineElementsLibraryUtil::CreateTypedElement<UActorComponent, FComponentElementData>(InComponent, NAME_Components);
 	if (ComponentElement)
 	{
-		ComponentElement.GetDataChecked().Component = const_cast<UActorComponent*>(InComponent);
+		FComponentElementData& ElementData = ComponentElement.GetDataChecked();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ElementData.Component = const_cast<UActorComponent*>(InComponent);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		ElementData.ComponentWeak = const_cast<UActorComponent*>(InComponent);
 	}
 	return ComponentElement;
 }
@@ -459,7 +477,7 @@ void UEngineElementsLibrary::DestroyComponentElement(const UActorComponent* InCo
 {
 	if (InOutComponentElement)
 	{
-		checkf(InOutComponentElement.GetDataChecked().Component == InComponent, TEXT("Component element was not for this component instance! %s"), *InComponent->GetPathName());
+		checkf(InOutComponentElement.GetDataChecked().ComponentWeak.GetEvenIfUnreachable() == InComponent, TEXT("Component element was not for this component instance! %s"), *InComponent->GetPathName());
 		UTypedElementRegistry::GetInstance()->DestroyElement(InOutComponentElement);
 	}
 }

@@ -4,6 +4,7 @@
 
 #include "Elements/Framework/TypedElementData.h"
 #include "UObject/Object.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UActorComponent;
 struct FTypedElementHandle;
@@ -15,17 +16,24 @@ struct FComponentElementData
 {
 	UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(FComponentElementData);
 
+	ENGINE_API FComponentElementData();
+	ENGINE_API ~FComponentElementData();
+	ENGINE_API FComponentElementData(const FComponentElementData& Other);
+	ENGINE_API FComponentElementData(FComponentElementData&& Other);
+	ENGINE_API FComponentElementData& operator=(const FComponentElementData& Other);
+	ENGINE_API FComponentElementData& operator=(FComponentElementData&& Other);
+
+	// TypedElementHandles are defer destroyed and can outlive their UObjects, leaving a stale
+	// handle to the Component.
+	// Use ComponentWeak instead to check for validity before use, especially in code that runs during
+	// deferred element handle destruction
+	UE_DEPRECATED(5.7, "Use ComponentWeak")
 	UActorComponent* Component = nullptr;
+	
+	TWeakObjectPtr<UActorComponent> ComponentWeak = nullptr;
 };
 
-template <>
-inline FString GetTypedElementDebugId<FComponentElementData>(const FComponentElementData& InElementData)
-{
-	UObject* Object = (UObject*)InElementData.Component;
-	return Object
-		? Object->GetFullName()
-		: TEXT("null");
-}
+template<> ENGINE_API FString GetTypedElementDebugId<FComponentElementData>(const FComponentElementData& InElementData);
 
 namespace ComponentElementDataUtil
 {
