@@ -102,8 +102,6 @@ bool operator==(const FNiagaraShaderScriptParametersMetadata& Lhs, const FNiagar
 {
 	return Lhs.DataInterfaceParamInfo == Rhs.DataInterfaceParamInfo
 		&& Lhs.LooseMetadataNames == Rhs.LooseMetadataNames
-		&& Lhs.bExternalConstantsInterpolated == Rhs.bExternalConstantsInterpolated
-		&& Lhs.ExternalConstants == Rhs.ExternalConstants
 		&& Lhs.StructIncludeInfos == Rhs.StructIncludeInfos
 		&& Lhs.ShaderParametersMetadata == Rhs.ShaderParametersMetadata;
 }

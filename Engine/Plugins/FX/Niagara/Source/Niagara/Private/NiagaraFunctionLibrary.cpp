@@ -309,27 +309,6 @@ UNiagaraComponent* UNiagaraFunctionLibrary::SpawnSystemAttachedWithParams(const 
 	return PSC;
 }
 
-/**
-* Set a constant in an emitter of a Niagara System
-void UNiagaraFunctionLibrary::SetUpdateScriptConstant(UNiagaraComponent* Component, FName EmitterName, FName ConstantName, FVector Value)
-{
-	TArray<TSharedPtr<FNiagaraEmitterInstance>> &Emitters = Component->GetSystemInstance()->GetEmitters();
-
-	for (TSharedPtr<FNiagaraEmitterInstance> &Emitter : Emitters)
-	{		
-		if(UNiagaraEmitter* PinnedProps = Emitter->GetProperties().Get())
-		{
-			FName CurName = *PinnedProps->EmitterName;
-			if (CurName == EmitterName)
-			{
-				Emitter->GetProperties()->UpdateScriptProps.ExternalConstants.SetOrAdd(FNiagaraTypeDefinition::GetVec4Def(), ConstantName, Value);
-				break;
-			}
-		}
-	}
-}
-*/
-
 void UNiagaraFunctionLibrary::OverrideSystemUserVariableStaticMeshComponent(UNiagaraComponent* NiagaraSystem, const FString& OverrideName, UStaticMeshComponent* StaticMeshComponent)
 {
 	if (!NiagaraSystem)

@@ -285,12 +285,6 @@ struct FNiagaraShaderScriptParametersMetadata
 	UPROPERTY()
 	TArray<FString> LooseMetadataNames;
 
-	UPROPERTY()
-	bool bExternalConstantsInterpolated = false;
-
-	UPROPERTY()
-	TArray<FNiagaraShaderScriptExternalConstant> ExternalConstants;
-
 	// Runtime generated bindings, not serialized
 	TArray<FNiagaraDataInterfaceStructIncludeInfo> StructIncludeInfos;
 	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
