@@ -53,6 +53,14 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	static void AddMaterialsFromGroupDirectoryPaths(UMaterialValidationGroup* InGroup);
 
 	/**
+	 * Remove all UMaterials that no longer exist on disk from the Material Validation Group.
+	 *
+	 * @param InGroup	The group to update
+	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
+	static void RemoveMissingMaterialsFromGroup(UMaterialValidationGroup* InGroup);
+
+	/**
 	 * Recalculate and reregister all existing permutations for all the existing materials in a Material Validation Group (can be slow to load and analyze the tree of material instances).
 	 *
 	 * @param InGroup	The group to update 

@@ -45,6 +45,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayThumbnail = False, HidePinAssetPicker = True))
 	TMap<TSoftObjectPtr<UMaterial>, FMaterialValidationDesc> Materials;
 
+	/** Remove all Material assets that cannot be found on disk. */
+	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Remove Missing Materials"))
+	void RemoveMissing();
+
 	/** 
 	 * Add all Material assets found under the material search paths.
 	 * The new material assets will have empty approved permutation lists.

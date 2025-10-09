@@ -18,8 +18,10 @@ class UMaterialValidationCommandlet : public UBaseIteratePackagesCommandlet
 	//~ End UBaseIteratePackagesCommandlet Interface
 
 private:
-	/** true to add any new materials found in the material directories. Enabled with AddFromDirectories=1 on commandline. */
-	bool bAddMaterialsFromDirectories = false;
+	/** true to remove any materials that are not found on disk. Disabled with RemoveMissing=0 on commandline. */
+	bool bRemoveMissingMaterials = true;
+	/** true to add any new materials found in the material directories. Disabled with AddFromDirectories=0 on commandline. */
+	bool bAddMaterialsFromDirectories = true;
 	/** true to search for non-approved material instances and dump them to the output. Enabled with DumpNonApproved=1 on commandline. */
 	bool bDumpNonApprovedMaterialInstances = false;
 	/** true to search for all material instances and add them to the approved list. Disabled with UpdateApproved=0 on commandline. */

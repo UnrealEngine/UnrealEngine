@@ -329,6 +329,12 @@ void UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(UMaterialVa
 	int32 bNumAdded = 0;
 	for (FAssetData const& AssetData : AssetDatas)
 	{
+		//todo: Expose UEditorValidatorSubsystem::ExcludedDirectories and skip them all.
+		if (AssetData.PackagePath.ToString().StartsWith(TEXT("/Game/Developers/")))
+		{
+			continue;
+		}
+
 		TSoftObjectPtr<UMaterial> MaterialSoftPtr(AssetData.ToSoftObjectPath());
 
 		if (!InGroup->Materials.Contains(MaterialSoftPtr))
@@ -340,6 +346,37 @@ void UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(UMaterialVa
 	}
 
 	if (bNumAdded)
+	{
+		InGroup->Modify();
+	}
+}
+
+void UMaterialValidationLibrary::RemoveMissingMaterialsFromGroup(UMaterialValidationGroup* InGroup)
+{
+	if (InGroup == nullptr)
+	{
+		return;
+	}
+
+	TArray<TSoftObjectPtr<UMaterial>> ToRemove;
+	for (TPair<TSoftObjectPtr<UMaterial>, FMaterialValidationDesc>& It : InGroup->Materials)
+	{
+		FString PackageName = It.Key.ToSoftObjectPath().GetLongPackageName();
+		if (!FPackageName::DoesPackageExist(PackageName))
+		{
+			ToRemove.Add(It.Key);
+		}
+	}
+
+	UE_LOG(LogMaterialValidation, Display, TEXT("Removing %d materials."), ToRemove.Num());
+
+	for (TSoftObjectPtr<UMaterial> const& Material : ToRemove)
+	{
+		UE_LOG(LogMaterialValidation, Log, TEXT("Removing material '%s' from '%s'."), *Material.GetAssetName(), *InGroup->GetName());
+		InGroup->Materials.Remove(Material);
+	}
+
+	if (ToRemove.Num() > 0)
 	{
 		InGroup->Modify();
 	}

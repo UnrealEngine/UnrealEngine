@@ -23,6 +23,11 @@ void UMaterialValidationCommandlet::InitializePackageNames(const TArray<FString>
 	for (FString const& Switch : Switches)
 	{
 		int32 Value;
+		if (FParse::Value(*Switch, TEXT("RemoveMissing="), Value))
+		{
+			bRemoveMissingMaterials = Value != 0;
+			UE_LOG(LogMaterialValidation, Log, TEXT("RemoveMissing: %d."), Value);
+		}
 		if (FParse::Value(*Switch, TEXT("AddFromDirectories="), Value))
 		{
 			bAddMaterialsFromDirectories = Value != 0;
@@ -103,6 +108,13 @@ void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object,
 
 	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet Begin '%s'"), *Group->GetName());
 
+	if (bRemoveMissingMaterials)
+	{
+		UE_LOG(LogMaterialValidation, Display, TEXT("Removing Materials."));
+
+		UMaterialValidationLibrary::RemoveMissingMaterialsFromGroup(Group);
+	}
+
 	if (bAddMaterialsFromDirectories)
 	{
 		UE_LOG(LogMaterialValidation, Display, TEXT("Adding Materials."));
@@ -130,7 +142,7 @@ void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object,
 		UMaterialValidationLibrary::UpdateAllMaterialsInGroup(Group);
 	}
 
-	bSavePackage = bSavePackage || bAddMaterialsFromDirectories || bUpdateApprovedMaterialsInstances;
+	bSavePackage = bSavePackage || bRemoveMissingMaterials || bAddMaterialsFromDirectories || bUpdateApprovedMaterialsInstances;
 
 	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet End '%s'"), *Group->GetName());
 }

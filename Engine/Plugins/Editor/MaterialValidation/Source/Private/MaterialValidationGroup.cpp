@@ -28,6 +28,11 @@ void UMaterialValidationGroup::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	}
 }
 
+void UMaterialValidationGroup::RemoveMissing()
+{
+	UMaterialValidationLibrary::RemoveMissingMaterialsFromGroup(this);
+}
+
 void UMaterialValidationGroup::UpdateFromPaths()
 {
 	UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(this);
