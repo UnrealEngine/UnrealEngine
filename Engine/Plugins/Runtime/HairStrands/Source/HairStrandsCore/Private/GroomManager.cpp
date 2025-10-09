@@ -2040,7 +2040,7 @@ static void RunHairStrandsInterpolation_Cards(
 	ERHIPipeline CardPositionExternalAccessPipeline = ERHIPipeline::Graphics;
 #if RHI_RAYTRACING
 	// Also add async compute as queue which can access these external hair resources
-	if (GSupportsEfficientAsyncCompute && GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch)
+	if (GSupportsEfficientAsyncCompute && GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && IsHairRayTracingEnabled())
 	{
 		EnumAddFlags(CardPositionExternalAccessPipeline, ERHIPipeline::AsyncCompute);
 	}
