@@ -111,7 +111,7 @@ void UOptimusNode_ResourceAccessorBase::ExportCustomProperties(FOutputDevice& Ou
 {
 	if (const UOptimusResourceDescription* Res = ResourceDesc.Get())
 	{
-		Out.Logf(TEXT("%sCustomProperties ResourceDefinition Name=\"%s\" Type=%s DataDomain=\"%s\"\n"),
+		Out.Logf(TEXT("%sCustomProperties ResourceDefinition Name=\"%s\" Type=\"%s\" DataDomain=\"%s\"\n"),
 			FCString::Spc(Indent), *Res->ResourceName.ToString(), *Res->DataType->TypeName.ToString(),
 			*Res->DataDomain.ToString());
 	}
