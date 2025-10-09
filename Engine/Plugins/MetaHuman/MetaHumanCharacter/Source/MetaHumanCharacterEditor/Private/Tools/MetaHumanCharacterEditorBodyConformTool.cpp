@@ -220,7 +220,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::Conform()
 		OwnerTool->GetToolManager());
 		// update original state in tool so undo works as expected
 		OwnerTool->UpdateOriginalState();
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolTemplateCommandChangeUndo", "Body conform"));
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolConformDNACommandChangeUndo", "Body conform"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
@@ -269,7 +269,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportMesh()
 			OwnerTool->GetToolManager());
 		// update original state in tool so undo works as expected
 		OwnerTool->UpdateOriginalState();
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolTemplateCommandChangeUndo", "Body mesh import"));
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportMeshDNACommandChangeUndo", "Body mesh import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
@@ -324,7 +324,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportJoints()
 			OwnerTool->GetToolManager());
 		// update original state in tool so undo works as expected
 		OwnerTool->UpdateOriginalState();
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolTemplateCommandChangeUndo", "Body Conform bones import"));
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportJointsDNACommandChangeUndo", "Body Conform bones import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
@@ -459,7 +459,7 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Conform()
 		OwnerTool->GetToolManager());
 		// update original state in tool so undo works as expected
 		OwnerTool->UpdateOriginalState();
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolTemplateCommandChangeUndo", "Body bones import"));
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolConformTemplateCommandChangeUndo", "Body bones import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
@@ -490,7 +490,7 @@ void UMetaHumanCharacterImportBodyTemplateProperties::ImportMesh()
 			OwnerTool->GetToolManager());
 		// update original state in tool so undo works as expected
 		OwnerTool->UpdateOriginalState();
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolTemplateCommandChangeUndo", "Body mesh import"));
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportMeshTemplateCommandChangeUndo", "Body mesh import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
@@ -543,7 +543,7 @@ void UMetaHumanCharacterImportBodyTemplateProperties::ImportJoints()
 			OwnerTool->GetToolManager());
 		// update original state in tool so undo works as expected
 		OwnerTool->UpdateOriginalState();
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolTemplateCommandChangeUndo", "Body bones import"));
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolImportJointsTemplateCommandChangeUndo", "Body bones import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
