@@ -292,7 +292,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			Root = _workspaceDir.FullName,
 			Options = ClientOptions.Clobber,
 		};
-		newClient.View.AddRange(view);
+		newClient.View.AddRange(streamView.View); // Ignore Horde-based view for now
 		Directory.CreateDirectory(newClient.Root);
 		
 		using ILoggerProgress status = _logger.BeginProgressScope(forceCreate ? "Force creating client ..." : "Updating client ...");

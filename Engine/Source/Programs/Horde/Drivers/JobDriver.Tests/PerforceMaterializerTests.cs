@@ -72,6 +72,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	[DataRow("/Engine/Build/...", "//Foo/Main/Engine/Build/... //MyComputer/Engine/Build/...")]
 	[DataRow("-/Engine/Docs/...", "-//Foo/Main/Engine/Docs/... //MyComputer/Engine/Docs/...")]
 	[DataRow("   -/Engine/Docs/...", "-//Foo/Main/Engine/Docs/... //MyComputer/Engine/Docs/...")]
+	[DataRow("/Engine/Build/...", "//Foo/Main/Engine/Build/... //MyComputer/Engine/Build/...")]
 	public void ConvertHordeViews(string hordeView, string expected)
 	{
 		string actual = PerforceMaterializer.ConvertHordeViewToClientView(hordeView, Stream, ClientName);
