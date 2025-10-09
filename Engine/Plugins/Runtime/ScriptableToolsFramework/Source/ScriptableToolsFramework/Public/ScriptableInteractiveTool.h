@@ -289,6 +289,9 @@ class UScriptableInteractiveToolPropertySet : public UInteractiveToolPropertySet
 	UFUNCTION(BlueprintCallable, Category = "ScriptableTool")
 	UE_API UPARAM(DisplayName = "Property Set") UScriptableInteractiveToolPropertySet* SetPropertyAsHidden(FString PropertyName, bool bHidden);
 
+	UFUNCTION(BlueprintCallable, Category = "ScriptableTool")
+	UE_API UPARAM(DisplayName = "Property Set") UScriptableInteractiveToolPropertySet* MakeTransactional(); 
+
 	UE_API virtual UWorld* GetWorld() const override;	// must implement this for WorldContextObject dependent BP functions to show.
 
 protected:

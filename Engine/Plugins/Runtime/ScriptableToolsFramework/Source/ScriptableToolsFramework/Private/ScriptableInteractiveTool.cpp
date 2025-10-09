@@ -132,6 +132,12 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::Se
 	return this;
 }
 
+UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::MakeTransactional()
+{
+	SetFlags(RF_Transactional);
+	return this;
+}
+
 UScriptableInteractiveTool* UScriptableInteractiveToolPropertySet::GetOwningTool(EToolsFrameworkOutcomePins& Outcome)
 {
 	if (UScriptableInteractiveTool* OwningTool = ParentTool.Get())
