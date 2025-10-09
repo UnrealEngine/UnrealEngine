@@ -7,6 +7,8 @@
 #include "Engine/Level.h"
 #include "Engine/WorldComposition.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Modules/ModuleManager.h"
+#include "FoliageModule.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -124,7 +126,15 @@ FArchive& operator << (FArchive& Ar, FFoliageInstanceBaseCache& InstanceBaseCach
 FFoliageInstanceBaseId FFoliageInstanceBaseCache::AddInstanceBaseId(UActorComponent* InComponent)
 {
 	FFoliageInstanceBaseId BaseId = FFoliageInstanceBaseCache::InvalidBaseId;
-	if (InComponent && !InComponent->IsCreatedByConstructionScript())
+	bool bIgnoreComponentClass = false; 
+#if WITH_EDITOR
+	if (IFoliageEditModuleBase* FoliageModule = IFoliageEditModuleBase::Get(); ensure(FoliageModule))
+	{
+		bIgnoreComponentClass = FoliageModule->ShouldIgnoreComponentForBaseID(InComponent);
+	}
+#endif // WITH_EDITOR
+
+	if (InComponent && !InComponent->IsCreatedByConstructionScript() && !bIgnoreComponentClass)
 	{
 		BaseId = GetInstanceBaseId(InComponent);
 		FFoliageInstanceBaseInfo BaseInfo(InComponent);
