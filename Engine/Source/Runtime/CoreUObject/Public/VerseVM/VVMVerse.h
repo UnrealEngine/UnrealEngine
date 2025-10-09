@@ -36,4 +36,10 @@ public:
 #define V_AUTORTFM_OPEN
 #endif
 
+#if defined(__INTELLISENSE__)
+#define V_PRESERVE_NONE
+#else
+#define V_PRESERVE_NONE __attribute__((preserve_none))
+#endif
+
 } // namespace Verse
