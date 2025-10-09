@@ -1109,7 +1109,8 @@ FReply SStatusBar::ToggleTabInPanelDrawer(FName TabId)
 	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
 	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTabPtr))
 	{
-		TabManager->TryToggleTabInPanelDrawer(TabId, ParentTabPtr->GetParentWindow());
+		constexpr bool bForceInPanelDrawer = true;
+		TabManager->TryToggleTabInPanelDrawer(TabId, ParentTabPtr->GetParentWindow(), bForceInPanelDrawer);
 	}
 
 	return FReply::Handled();

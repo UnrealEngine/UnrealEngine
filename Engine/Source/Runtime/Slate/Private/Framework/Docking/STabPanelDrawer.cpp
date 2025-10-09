@@ -371,6 +371,7 @@ TSharedRef<SWidget> STabPanelDrawer::MakeContextMenu() const
 				)
 			);
 
+			/* Remove for the 5.7 we need to do a bit more work here for it to be usefull/
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DockInLayout", "Dock in layout"),
 				LOCTEXT("DockInLayoutTooltip", "Open Tab outside of the Panel Drawer in its current docked layout."),
@@ -378,7 +379,7 @@ TSharedRef<SWidget> STabPanelDrawer::MakeContextMenu() const
 				FUIAction(
 					FExecuteAction::CreateSP(this, &STabPanelDrawer::InvokeTabOutsidePanelDrawer)
 				)
-			);
+			);*/
 		}
 		MenuBuilder.EndSection();
 

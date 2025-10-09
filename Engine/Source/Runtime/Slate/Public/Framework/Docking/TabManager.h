@@ -1080,7 +1080,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		 * If no PanelDrawer is available in the manager we will just open a new standard tab
 		 */
 		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
-		SLATE_API TSharedPtr<SDockTab> TryOpenTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow);
+		SLATE_API TSharedPtr<SDockTab> TryOpenTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow, bool bForceInDrawerPanel = false);
 
 		/**
 		 * Try to open tab in the PanelDrawer. If it already exists elsewhere, it will draw attention to the tab.
@@ -1089,7 +1089,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		 * If no PanelDrawer is available in the manager we will just open a new standard tab
 		 */
 		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
-		SLATE_API TSharedPtr<SDockTab> TryToggleTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow);
+		SLATE_API TSharedPtr<SDockTab> TryToggleTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow, bool bForceInDrawerPanel = false);
 
 		SLATE_API virtual ~FTabManager();
 
@@ -1359,10 +1359,10 @@ protected:
 	TSharedPtr<SDockTab> InvokeTab_FindOrReuseExistingTab(const FTabId& TabId) const;
 	void InvokeTab_DrawAttentionToTab(const TSharedPtr<SDockTab>& InvokedTab);
 
-	TSharedPtr<SDockTab> InvokeTabInPanelDrawer(const FTabId& TabId, bool bToggleIfActiveInDrawer, const TSharedPtr<SWindow>& ParentWindow);
+	TSharedPtr<SDockTab> InvokeTabInPanelDrawer(const FTabId& TabId, bool bToggleIfActiveInDrawer, const TSharedPtr<SWindow>& ParentWindow, bool bForceInDrawerPanel);
 
 	/** Check if the tab can be invoked in a PanelDrawer, also return the tab since we need it to do some test */
-	bool CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<SDockingArea>& DockingArea, TSharedPtr<SDockTab>& OutTab);
+	bool CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<SDockingArea>& DockingArea, TSharedPtr<SDockTab>& OutTab, bool bForceInDrawerPanel);
 
 	/** Find the right area to host the tab and setup its PanelDrawer to host the tab */
 	void SetTabInPanelDrawer(const TSharedPtr<SDockTab>& InTab, const TSharedPtr<SDockingArea>& TargetDockingArea, const TSharedPtr<SWindow>& InWindow);
