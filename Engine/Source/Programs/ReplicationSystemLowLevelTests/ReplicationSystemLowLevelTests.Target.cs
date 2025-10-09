@@ -7,12 +7,13 @@ public class ReplicationSystemLowLevelTestsTarget : TestTargetRules
 {
 	public ReplicationSystemLowLevelTestsTarget(TargetInfo Target) : base(Target)
 	{
-		bCompileAgainstEngine = true;
-		bCompileAgainstApplicationCore = true;
-		bUsesSlate = false;
-
+		bTestsRequireEngine = true;
+		bTestsRequireApplicationCore = true;
+		bTestsRequireCoreUObject = true;
 		bUsePlatformFileStub = true;
 		bMockEngineDefaults = true;
+
+		bUsesSlate = false;
 
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 

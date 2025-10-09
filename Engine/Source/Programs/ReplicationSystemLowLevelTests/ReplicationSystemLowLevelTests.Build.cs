@@ -32,11 +32,7 @@ public class ReplicationSystemLowLevelTests : TestModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[]
 			{
-				"Engine",
-				"RHI",
 				"SlateCore",
-				"InputCore",
-				"ApplicationCore"
 			}
 		);
 	}
