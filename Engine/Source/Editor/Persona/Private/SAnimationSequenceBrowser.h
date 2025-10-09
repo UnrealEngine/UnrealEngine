@@ -18,6 +18,8 @@
 #include "IAnimationSequenceBrowser.h"
 #include "AssetRegistry/ARFilter.h"
 
+#include "SAnimationSequenceBrowser.generated.h"
+
 class FSceneViewport;
 class FUICommandList;
 class IPersonaToolkit;
@@ -28,6 +30,15 @@ class UDebugSkelMeshComponent;
 class USoundWave;
 class FFrontendFilter_Folder;
 class FFrontendFilter_SkeletonNotify;
+
+UENUM()
+enum class EAdditiveTypeFilterMode : uint8
+{
+	NonAdditive UMETA(DisplayName = "Non-Additive"),
+	AnyAdditive UMETA(DisplayName = "Any Additive"),
+	LocalSpaceBase UMETA(DisplayName = "Local Space"),
+	RotationOffsetMeshSpace UMETA(DisplayName = "Mesh Space"),
+};
 
 //////////////////////////////////////////////////////////////////////////
 // FAnimationAssetViewportClient
