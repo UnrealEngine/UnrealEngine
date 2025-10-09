@@ -53,6 +53,82 @@ static uint32 BuildHash(UMaterialInstanceConstant const& InMaterialInstance, UMa
 	return BuildHash(InMaterialInstance, InBaseMaterial, StaticSwitchParameterInfo);
 }
 
+/** Gather all search and exclude directory paths for a group. */
+static void GetSearchPaths(UMaterialValidationGroup const& InGroup, TArray<FString>& OutPaths, TArray<FString>& OutExcludePaths)
+{
+	for (FDirectoryPath Path : InGroup.MaterialPaths)
+	{
+		OutPaths.Add(Path.Path);
+	}
+
+	if (InGroup.bAddProjectPath)
+	{
+		OutPaths.Add(TEXT("/Game/"));
+
+		//todo: Expose UEditorValidatorSubsystem::ExcludedDirectories and skip them all.
+		OutExcludePaths.Add(TEXT("/Game/Developers/"));
+	}
+
+	if (InGroup.bAddProjectPluginPaths)
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+		TArray<TSharedRef<IPlugin>> Plugins = PluginManager.GetDiscoveredPlugins();
+		for (TSharedRef<IPlugin> const& Plugin : Plugins)
+		{
+			if (Plugin->CanContainContent())
+			{
+				if (FPaths::IsUnderDirectory(Plugin->GetContentDir(), FPaths::ProjectDir()))
+				{
+					OutPaths.Add(FString::Printf(TEXT("/%s/"), *Plugin->GetName()));
+				}
+			}
+		}
+	}
+}
+
+/** Gather all assets of a given class using the given search and exclued paths. */
+static void GetAssetsFromSearchPaths(UClass* InClass, TConstArrayView<FString> InSearchPaths, TConstArrayView<FString> InExcludePaths, TArray<FAssetData>& OutAssetDatas)
+{
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+	for (FString const& SearchPath : InSearchPaths)
+	{
+		FARFilter Filter;
+		Filter.PackagePaths.Add(*SearchPath);
+		Filter.ClassPaths.Add(InClass->GetClassPathName());
+		Filter.bRecursivePaths = true;
+
+		const int32 BaseAddedIndex = OutAssetDatas.Num();
+		AssetRegistryModule.Get().GetAssets(Filter, OutAssetDatas);
+
+		// FARFilter doesn't support exclude paths. So we have to manually prune :(
+		TArray<FString> RelevantExcludePaths;
+		for (FString const& ExcludePath : InExcludePaths)
+		{
+			if (ExcludePath.StartsWith(SearchPath))
+			{
+				RelevantExcludePaths.Add(ExcludePath);
+			}
+		}
+		if (RelevantExcludePaths.Num() > 0)
+		{
+			for (int32 Index = OutAssetDatas.Num() - 1; Index >= BaseAddedIndex; --Index)
+			{
+				FAssetData const& AssetData = OutAssetDatas[Index];
+				FString PackagePath = AssetData.PackagePath.ToString();
+				for (FString const& ExcludePath : RelevantExcludePaths)
+				{
+					if (PackagePath.StartsWith(ExcludePath))
+					{
+						OutAssetDatas.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+						break;
+					}
+				}
+			}
+		}
+	}
+}
+
 /** 
  * Load the instance hierachy for a material and add all permutations to the FMaterialValidationDesc. 
  * This is potentially very slow for a material with many references that may also load/compile textures etc.
@@ -281,47 +357,13 @@ void UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(UMaterialVa
 		return;
 	}
 
-	// Gather all directory search paths.
-	TArray<FString> SearchPaths;
-	for (FDirectoryPath Path : InGroup->MaterialPaths)
-	{
-		SearchPaths.Add(Path.Path);
-	}
-
-	if (InGroup->bAddProjectPath)
-	{
-		SearchPaths.Add(TEXT("/Game/"));
-	}
-
-	if (InGroup->bAddProjectPluginPaths)
-	{
-		IPluginManager& PluginManager = IPluginManager::Get();
-		TArray<TSharedRef<IPlugin>> Plugins = PluginManager.GetDiscoveredPlugins();
-		for (TSharedRef<IPlugin> const& Plugin : Plugins)
-		{
-			if (Plugin->CanContainContent())
-			{
-				if (FPaths::IsUnderDirectory(Plugin->GetContentDir(), FPaths::ProjectDir()))
-				{
-					SearchPaths.Add(FString::Printf(TEXT("/%s/"), *Plugin->GetName()));
-				}
-			}
-		}
-	}
-
 	// Iterate over search paths and gather all UMaterials found in the asset registry.
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	TArray<FString> SearchPaths;
+	TArray<FString> ExcludePaths;
+	MaterialValidationLibrary::GetSearchPaths(*InGroup, SearchPaths, ExcludePaths);
+
 	TArray<FAssetData> AssetDatas;
-
-	for (FString const& SearchPath : SearchPaths)
-	{
-		FARFilter Filter;
-		Filter.PackagePaths.Add(*SearchPath);
-		Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
-		Filter.bRecursivePaths = true;
-
-		AssetRegistryModule.Get().GetAssets(Filter, AssetDatas);
-	}
+	MaterialValidationLibrary::GetAssetsFromSearchPaths(UMaterial::StaticClass(), SearchPaths, ExcludePaths, AssetDatas);
 		
 	UE_LOG(LogMaterialValidation, Display, TEXT("Found %d materials in %d directories."), AssetDatas.Num(), SearchPaths.Num());
 
@@ -329,12 +371,6 @@ void UMaterialValidationLibrary::AddMaterialsFromGroupDirectoryPaths(UMaterialVa
 	int32 bNumAdded = 0;
 	for (FAssetData const& AssetData : AssetDatas)
 	{
-		//todo: Expose UEditorValidatorSubsystem::ExcludedDirectories and skip them all.
-		if (AssetData.PackagePath.ToString().StartsWith(TEXT("/Game/Developers/")))
-		{
-			continue;
-		}
-
 		TSoftObjectPtr<UMaterial> MaterialSoftPtr(AssetData.ToSoftObjectPath());
 
 		if (!InGroup->Materials.Contains(MaterialSoftPtr))
@@ -461,6 +497,43 @@ bool UMaterialValidationLibrary::ValidateMaterialInstanceInGroup(UMaterialValida
 		}
 	}
 	
+	return true;
+}
+
+bool UMaterialValidationLibrary::ValidateMaterialInGroup(UMaterialValidationGroup const* InGroup, UMaterial* InMaterial)
+{
+	if (InGroup == nullptr || InMaterial == nullptr)
+	{
+		return true;
+	}
+
+	if (InGroup->Materials.Contains(InMaterial))
+	{
+		return true;
+	}
+
+	FString PackagePath = InMaterial->GetPathName();
+
+	TArray<FString> SearchPaths;
+	TArray<FString> ExcludePaths;
+	MaterialValidationLibrary::GetSearchPaths(*InGroup, SearchPaths, ExcludePaths);
+
+	for (FString const& Path : ExcludePaths)
+	{
+		if (PackagePath.StartsWith(Path))
+		{
+			return true;
+		}
+	}
+
+	for (FString const& Path : SearchPaths)
+	{
+		if (PackagePath.StartsWith(Path))
+		{
+			return false;
+		}
+	}
+
 	return true;
 }
 

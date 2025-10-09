@@ -17,6 +17,6 @@ private:
 	void OnEditorInitialized(double Duration);
 	void OnEditorPreExit();
 
-	TWeakObjectPtr<class UMaterialEditorValidator_Permutation> MaterialEditorValidator;
-	TWeakObjectPtr<class UEditorValidator_MaterialPermutation> EditorValidator;
+	TArray<TWeakObjectPtr<class UMaterialEditorValidatorBase>> MaterialEditorValidators;
+	TArray<TWeakObjectPtr<class UEditorValidatorBase>> EditorValidators;
 };

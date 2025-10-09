@@ -63,7 +63,7 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	/**
 	 * Recalculate and reregister all existing permutations for all the existing materials in a Material Validation Group (can be slow to load and analyze the tree of material instances).
 	 *
-	 * @param InGroup	The group to update 
+	 * @param InGroup	The group to update.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static void UpdateAllMaterialsInGroup(UMaterialValidationGroup* InGroup);
@@ -71,7 +71,7 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	/**
 	 * Find Material Instance assets with permutations that aren't registered with their materials in a Material Validation Group (can be slow to load and analyze the tree of material instances).
 	 *
-	 * @param InGroup				The group to update 
+	 * @param InGroup				The group to update.
 	 * @param OutMaterialInstances	Returned array of material instances that weren't marked as approved in the group.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
@@ -81,7 +81,7 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	 * Add a material instance to a Material Validation Group.
 	 * It will only be added if it's base material is already in the group.
 	 *
-	 * @param InGroup				The group to update 
+	 * @param InGroup				The group to update.
 	 * @param	InMaterialInstance	The material instance to add.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
@@ -90,13 +90,24 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	/**
 	 * Validate whether a material instance is approved.
 	 * 
-	 * @param	InGroup				The group to update 
+	 * @param	InGroup				The group to use.
 	 * @param	InMaterialInstance	The material instance to validate.
 	 * 
 	 * @returns	false if the material instance belongs to the validation group, but is not in the approved list.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static bool ValidateMaterialInstanceInGroup(UMaterialValidationGroup const* InGroup, UMaterialInstance* InMaterialInstance);
+
+	/**
+	 * Validate whether a material is approved.
+	 * 
+	 * @param	InGroup		The group to use.
+	 * @param	InMaterial	The material to validate.
+	 * 
+	 * @returns	false if the material is in the validation group search path, but is not in the material list.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
+	static bool ValidateMaterialInGroup(UMaterialValidationGroup const* InGroup, UMaterial* InMaterial);
 
 	/**
 	 * Get the number of approved permutations for a given UMaterial.

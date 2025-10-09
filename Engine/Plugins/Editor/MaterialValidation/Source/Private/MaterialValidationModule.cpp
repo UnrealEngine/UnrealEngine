@@ -34,16 +34,20 @@ void FMaterialValidationModule::OnEditorInitialized(double Duration)
 	{
 		if (UMaterialEditorValidationSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>())
 		{
-			UMaterialEditorValidator_Permutation* Obj = NewObject<UMaterialEditorValidator_Permutation>();
-			Subsystem->AddValidator(Obj);
-			MaterialEditorValidator = Obj;
+			UMaterialEditorValidatorBase* Validator = NewObject<UMaterialEditorValidator_Permutation>();
+			Subsystem->AddValidator(Validator);
+			MaterialEditorValidators.Add(Validator);
 		}
 
 		if (UEditorValidatorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
 		{
-			UEditorValidator_MaterialPermutation* Obj = NewObject<UEditorValidator_MaterialPermutation>();
-			Subsystem->AddValidator(Obj);
-			EditorValidator = Obj;
+			UEditorValidatorBase* ValidatorMaterialInstance = NewObject<UEditorValidator_MaterialInstancePermutation>();
+			Subsystem->AddValidator(ValidatorMaterialInstance);
+			EditorValidators.Add(ValidatorMaterialInstance);
+
+			UEditorValidatorBase* ValidatorMaterial = NewObject<UEditorValidator_MaterialPermutation>();
+			Subsystem->AddValidator(ValidatorMaterial);
+			EditorValidators.Add(ValidatorMaterial);
 		}
 	}
 }
@@ -54,17 +58,23 @@ void FMaterialValidationModule::OnEditorPreExit()
 	{
 		if (UMaterialEditorValidationSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>())
 		{
-			if (MaterialEditorValidator.IsValid())
+			for (TWeakObjectPtr<UMaterialEditorValidatorBase>& Validator : MaterialEditorValidators)
 			{
-				Subsystem->RemoveValidator(MaterialEditorValidator.Get());
+				if (Validator.IsValid())
+				{
+					Subsystem->RemoveValidator(Validator.Get());
+				}
 			}
 		}
 
 		if (UEditorValidatorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
 		{
-			if (EditorValidator.IsValid())
+			for (TWeakObjectPtr<UEditorValidatorBase>& Validator : EditorValidators)
 			{
-				Subsystem->RemoveValidator(EditorValidator.Get());
+				if (Validator.IsValid())
+				{
+					Subsystem->RemoveValidator(Validator.Get());
+				}
 			}
 		}
 	}

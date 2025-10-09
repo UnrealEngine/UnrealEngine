@@ -17,10 +17,47 @@
 
 bool UEditorValidator_MaterialPermutation::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const
 {
-	return Cast<UMaterialInstanceConstant>(InAsset) != nullptr;
+	return Cast<UMaterial>(InAsset) != nullptr;
 }
 
 EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext)
+{
+	if (UMaterial* Material = Cast<UMaterial>(InAsset))
+	{
+		TArray<UMaterialValidationGroup*> Groups;
+		UMaterialValidationLibrary::GetAllGroups(Groups, /*bInSyncLoad*/true);
+
+		for (UMaterialValidationGroup* Group : Groups)
+		{
+			if (!UMaterialValidationLibrary::ValidateMaterialInGroup(Group, Material))
+			{
+				UMaterialValidationConfig const* Config = GetDefault<UMaterialValidationConfig>();
+				const EMessageSeverity::Type MessageSeverity = Config->ValidationLevel == EMaterialValidationLevel::DisplayOnly ? EMessageSeverity::Info : EMessageSeverity::Error;
+
+				TWeakObjectPtr<UMaterial> WeakMaterialPtr = MakeWeakObjectPtr(Material);
+				TWeakObjectPtr<UMaterialValidationGroup> WeakGroupPtr = MakeWeakObjectPtr(Group);
+
+				TSharedRef<FTokenizedMessage> Message = AssetMessage(MessageSeverity);
+				Message->AddText(LOCTEXT("EditorValidation_Fail", "This is an unapproved new material in:"));
+				Message->AddToken(FAssetDataToken::Create(Group));
+			}
+		}
+	}
+
+	if (GetValidationResult() != EDataValidationResult::Invalid)
+	{
+		AssetPasses(InAsset);
+	}
+
+	return GetValidationResult();
+}
+
+bool UEditorValidator_MaterialInstancePermutation::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext) const
+{
+	return Cast<UMaterialInstanceConstant>(InAsset) != nullptr;
+}
+
+EDataValidationResult UEditorValidator_MaterialInstancePermutation::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& InContext)
 {
 	if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(InAsset))
 	{
@@ -38,22 +75,8 @@ EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_
 				TWeakObjectPtr<UMaterialValidationGroup> WeakGroupPtr = MakeWeakObjectPtr(Group);
 
 				TSharedRef<FTokenizedMessage> Message = AssetMessage(MessageSeverity);
-				Message->AddText(LOCTEXT("EditorValidation_Fail", "The material instance creates an unapproved new material permutation in:"));
+				Message->AddText(LOCTEXT("EditorValidation_Fail", "The material instance creates a new material permutation in:"));
 				Message->AddToken(FAssetDataToken::Create(Group));
-
-				if (MessageSeverity == EMessageSeverity::Error)
-				{
-					Message->AddText(FText::FromString(TEXT("\n")));
-					Message->AddToken(FActionToken::Create(
-						LOCTEXT("EditorValidation_Fix", "Add to approved list"), FText(),
-						FOnActionTokenExecuted::CreateLambda([WeakMaterialInstancePtr, WeakGroupPtr]()
-						{
-							if (WeakMaterialInstancePtr.IsValid() && WeakGroupPtr.IsValid())
-							{
-								UMaterialValidationLibrary::AddMaterialInstanceToGroup(WeakGroupPtr.Get(), WeakMaterialInstancePtr.Get());
-							}
-						})));
-				}
 			}
 		}
 	}
@@ -105,9 +128,8 @@ bool UMaterialEditorValidator_Permutation::Validate(UMaterialInterface* InMateri
 				const int32 NumShaders = GetShaderCount(MaterialInstance);
 
 				InContext.Message = FText::Format(
-					LOCTEXT("MaterialEditorValidation_Fail", "This material instance creates an unapproved material permutation of Material '{0}'.\nThis is missing in Material Validation Group '{1}'.\nThis one material permutation is likely to generate {2} unique shaders."),
+					LOCTEXT("MaterialEditorValidation_Warn", "This material instance creates a new permutation of Base Material '{0}'.\nA permutation of this material is likely to generate {1} unique shaders.\nCan you use an existing permutation instead?"),
 					FText::FromString(BaseMaterial->GetName()),
-					FText::FromString(Group->GetName()),
 					FText::AsNumber(NumShaders));
 
 				return false;
