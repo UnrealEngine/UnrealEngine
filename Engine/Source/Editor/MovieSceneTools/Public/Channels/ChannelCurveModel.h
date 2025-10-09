@@ -93,7 +93,6 @@ public:
 			if (SignedOwner->GetSignature() != LastSignature)
 			{
 				LastSignature = SignedOwner->GetSignature();
-				CurveModifiedDelegate.Broadcast();
 				return true;
 			}
 			return false;

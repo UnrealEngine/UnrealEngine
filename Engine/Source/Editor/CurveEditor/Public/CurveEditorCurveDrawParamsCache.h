@@ -4,6 +4,7 @@
 
 #include "CurveDrawInfo.h"
 #include "CurveEditorSettings.h"
+#include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API CURVEEDITOR_API
@@ -19,6 +20,9 @@ struct FCurveModelID;
 namespace UE::CurveEditor
 {		
 	struct FCurveDrawParamsHandle;
+	
+	/** Invoked when FCurveModel::HasChangedAndResetTest returns true. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCurveHasChangedExternally, const FCurveModelID&);
 
 	/** Caches curve draw params for curves of a curve editor. */
 	class FCurveDrawParamsCache
@@ -113,6 +117,12 @@ namespace UE::CurveEditor
 
 		/** The curve editor that owns this cache */
 		TWeakPtr<FCurveEditor> WeakCurveEditor;
+
+		/**
+		 * Invoked when FCurveModel::HasChangedAndResetTest returns true.
+		 * Only used by SCurveEditorView at the moment thus not public API. 
+		 */
+		FOnCurveHasChangedExternally OnCurveHasChangedExternallyDelegate;
 	};
 }
 

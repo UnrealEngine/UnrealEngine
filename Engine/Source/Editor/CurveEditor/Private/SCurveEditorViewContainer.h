@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CurveEditorCurveDrawParamsCache.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
@@ -58,6 +59,9 @@ class SCurveEditorViewContainer : public SVerticalBox
 
 	UE_API void Clear();
 
+	/** Invoked when any of the views has invoked FCurveModel::HasChangedAndResetTest, and it returned true. */
+	UE::CurveEditor::FOnCurveHasChangedExternally& OnCurveHasChangedExternally() { return OnCurveHasChangedExternallyDelegate; }
+
 private:
 
 	// SWidget Interface
@@ -92,6 +96,8 @@ private:
 
 	UE_API bool IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent);
 
+	void BroadcastOnCurveHasChangedExternally(const FCurveModelID& InCurveModelId) const;
+
 private:
 
 	/** The curve editor pointer */
@@ -110,6 +116,9 @@ private:
 
 	/** Possible pointer to a retainer widget that we may need to force update*/
 	TSharedPtr<SRetainerWidget> RetainerWidget;
+
+	/** Invoked when any of the views has invoked FCurveModel::HasChangedAndResetTest, and it returned true. */
+	UE::CurveEditor::FOnCurveHasChangedExternally OnCurveHasChangedExternallyDelegate;
 
 	/** 
 	 * Whether or not this widget caught an OnMouseDown notification 

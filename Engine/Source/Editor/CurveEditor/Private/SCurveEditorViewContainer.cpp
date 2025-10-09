@@ -189,6 +189,11 @@ bool SCurveEditorViewContainer::IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent)
 	return false;
 }
 
+void SCurveEditorViewContainer::BroadcastOnCurveHasChangedExternally(const FCurveModelID& InCurveModelId) const
+{
+	OnCurveHasChangedExternallyDelegate.Broadcast(InCurveModelId);
+}
+
 FReply SCurveEditorViewContainer::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	FReply ToolReply = FReply::Unhandled();
@@ -517,10 +522,17 @@ void SCurveEditorViewContainer::AddView(TSharedRef<SCurveEditorView> ViewToAdd)
 	}
 
 	ViewToAdd->SetRetainerWidget(RetainerWidget);
+
+	ViewToAdd->OnCurveHasChangedExternally().AddRaw(this, &SCurveEditorViewContainer::BroadcastOnCurveHasChangedExternally);
 }
 
 void SCurveEditorViewContainer::Clear()
 {
+	for (const TSharedPtr<SCurveEditorView>& View : Views)
+	{
+		View->OnCurveHasChangedExternally().RemoveAll(this);
+	}
+	
 	Views.Reset();
 	ClearChildren();
 }

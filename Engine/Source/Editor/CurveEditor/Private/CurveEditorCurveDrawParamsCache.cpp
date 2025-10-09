@@ -348,6 +348,8 @@ namespace UE::CurveEditor
 						CurveEditorView->bUpdateModelViewTransforms = true;
 						CurveEditorView->UpdateCustomAxes();
 					}
+					
+					OnCurveHasChangedExternallyDelegate.Broadcast(CurveModelID);
 				}
 			}
 

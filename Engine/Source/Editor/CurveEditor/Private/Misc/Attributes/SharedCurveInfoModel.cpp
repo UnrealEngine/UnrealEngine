@@ -4,17 +4,20 @@
 
 #include "AttributeAccumulationUtils.h"
 #include "CurveEditor.h"
+#include "SCurveEditorViewContainer.h"
 #include "Misc/CoreDelegates.h"
 
 namespace  UE::CurveEditor
 {
-FSharedCurveInfoModel::FSharedCurveInfoModel(const TSharedRef<FCurveEditor>& InCurveEditor)
+FSharedCurveInfoModel::FSharedCurveInfoModel(const TSharedRef<FCurveEditor>& InCurveEditor, const TSharedRef<SCurveEditorViewContainer>& InViewContainer)
 	: WeakCurveEditor(InCurveEditor.ToWeakPtr())
+	, ViewContainer(InViewContainer.ToWeakPtr())
 	, CurveModifiedListener(FCurveChangeListener::MakeForAllCurves(InCurveEditor))
 {
 	InCurveEditor->Selection.OnSelectionChanged().AddRaw(this, &FSharedCurveInfoModel::DeferToRefreshToEndOfFrame);
 	InCurveEditor->OnCurveArrayChanged.AddRaw(this, &FSharedCurveInfoModel::OnCurveArrayChanged);
 	CurveModifiedListener.OnCurveModified().AddRaw(this, &FSharedCurveInfoModel::DeferToRefreshToEndOfFrame);
+	InViewContainer->OnCurveHasChangedExternally().AddRaw(this, &FSharedCurveInfoModel::OnCurveHasChanged);
 
 	DeferToRefreshToEndOfFrame();
 }
@@ -27,6 +30,11 @@ FSharedCurveInfoModel::~FSharedCurveInfoModel()
 		CurveEditorPin->OnCurveArrayChanged.RemoveAll(this);
 	}
 	
+	if (const TSharedPtr<SCurveEditorViewContainer> ViewContainerPin = ViewContainer.Pin())
+	{
+		ViewContainerPin->OnCurveHasChangedExternally().RemoveAll(this);
+	}
+		
 	ClearPendingRefresh();
 }
 
