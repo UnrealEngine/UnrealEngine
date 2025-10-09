@@ -119,7 +119,7 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 		AddButtonRow(
 			Category,
 			LOCTEXT("ButtonImportJoints", "Import Joints"),
-			LOCTEXT("ButtonDNAImportJointsTooltip", "Import Core joints and (optionally) helper joints from the source body skeletal mesh asset. The mesh will remain unchanged."),
+			LOCTEXT("ButtonImportJointsTooltip", "Import Core joints and (optionally) helper joints from the source body skeletal mesh asset. The mesh will remain unchanged."),
 			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyTemplateProperties, &UMetaHumanCharacterImportBodyTemplateProperties::CanImportJoints)),
 			[ImportBodyTemplateProperties]()
 			{
