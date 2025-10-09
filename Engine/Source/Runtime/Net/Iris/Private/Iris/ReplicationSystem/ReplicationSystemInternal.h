@@ -20,6 +20,7 @@
 #include "Iris/ReplicationSystem/ReplicationProtocolManager.h"
 #include "Iris/ReplicationSystem/NetBlob/NetBlobManager.h"
 #include "Net/Core/NetToken/NetToken.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/StringTokenStore.h"
 #include "Iris/ReplicationSystem/NameTokenStore.h"
 #include "Iris/ReplicationSystem/WorldLocations.h"
@@ -40,6 +41,7 @@ struct FReplicationSystemInternalInitParams
 	bool bUseRemoteObjectReferences;
 	bool bAllowParallelTasks;
 	bool bAllowMinimalUpdateIfNoConnections;
+	bool bUseSharedObjectReferenceCache;
 };
 
 class FReplicationSystemInternal
@@ -53,7 +55,17 @@ public:
 	, IrisObjectReferencePackageMap(nullptr)
 	, Id(Params.ReplicationSystemId)
 	, bAllowParallelTasks(Params.bAllowParallelTasks)
-	{}
+	{
+		if (Params.bUseSharedObjectReferenceCache)
+		{
+			ObjectReferenceCache = FReplicationSystemFactory::GetSharedObjectReferenceCache();
+		}
+		
+		if (!ObjectReferenceCache)
+		{
+			ObjectReferenceCache = MakeShared<FObjectReferenceCache>();
+		}
+	}
 
 	FReplicationProtocolManager& GetReplicationProtocolManager() { return ReplicationProtocolManager; }
 
@@ -68,7 +80,7 @@ public:
 
 	FReplicationStateStorage& GetReplicationStateStorage() { return ReplicationStateStorage; }
 
-	FObjectReferenceCache& GetObjectReferenceCache() { return ObjectReferenceCache; }
+	FObjectReferenceCache& GetObjectReferenceCache() { return *ObjectReferenceCache; }
 
 	void SetReplicationBridge(UObjectReplicationBridge* InReplicationBridge) { ReplicationBridge = InReplicationBridge; }
 	UObjectReplicationBridge* GetReplicationBridge() const { return ReplicationBridge; }
@@ -187,7 +199,7 @@ private:
 	FNetObjectGroups Groups;
 	FReplicationConditionals Conditionals;
 	FReplicationPrioritization Prioritization;
-	FObjectReferenceCache ObjectReferenceCache;
+	TSharedPtr<FObjectReferenceCache> ObjectReferenceCache;
 	FNetBlobManager NetBlobManager;
 	FWorldLocations WorldLocations;
 	FDeltaCompressionBaselineManager DeltaCompressionBaselineManager;

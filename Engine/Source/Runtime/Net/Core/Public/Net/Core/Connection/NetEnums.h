@@ -123,6 +123,15 @@ namespace ESecurityEvent
 namespace UE::Net
 {
 
+enum class EProxyType : uint8
+{
+	None = 0,
+	/** Replicate objects from different game servers into the world. */
+	Backend,
+	/** Replicate objects to clients that were replicated into the world by another replication system. */
+	Frontend,
+};
+
 /**
  * Error types used when reporting an error on a specific Iris handle
  */

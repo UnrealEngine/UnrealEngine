@@ -40,7 +40,7 @@ public:
 
 	FObjectReferenceCache();
 
-	void Init(UReplicationSystem* ReplicationSystem);
+	void Init(bool bAuthority);
 
 	// Determine if the object is dynamic
 	bool IsDynamicObject(const UObject* Object) const;
@@ -49,10 +49,10 @@ public:
 	bool IsAuthority() const;
 
 	// Create and assign a new NetHandle to the object
-	FNetRefHandle CreateObjectReferenceHandle(const UObject* Object);
+	FNetRefHandle CreateObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem);
 
 	// Create and assign a new pre-registered NetHandle to the object
-	FNetRefHandle PreRegisterObjectReferenceHandle(const UObject* Object);
+	FNetRefHandle PreRegisterObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem);
 
 	// Get existing handle for object
 	FNetRefHandle GetObjectReferenceHandleFromObject(const UObject* Object, EGetRefHandleFlags GetRefHandleFlags = EGetRefHandleFlags::None) const;
@@ -79,19 +79,19 @@ public:
 	bool IsNetRefHandlePreRegistered(FNetRefHandle NetRefHandle) const;
 
 	// Find replicated outer
-	FNetObjectReference GetReplicatedOuter(const FNetObjectReference& Reference) const;
+	FNetObjectReference GetReplicatedOuter(const FNetObjectReference& Reference, UReplicationSystem* ReplicationSystem) const;
 
 	// Get or create a NetObjectReference from the object
-	FNetObjectReference GetOrCreateObjectReference(const UObject* Instance);
+	FNetObjectReference GetOrCreateObjectReference(const UObject* Instance, UReplicationSystem* ReplicationSystem);
 
 	// Get or create a NetObjectReference from the object identifed by path relative to outer
-	FNetObjectReference GetOrCreateObjectReference(const FString& ObjectPath, const UObject* Outer);
+	FNetObjectReference GetOrCreateObjectReference(const FString& ObjectPath, const UObject* Outer, UReplicationSystem* ReplicationSystem);
 
 	// Bind a nethandle and the object reference cache on the client
 	void BindRemoteReference(FNetRefHandle RefHandle, const UObject* Object);
 	
 	// Add reference for pre-registered object (client)
-	void AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object);
+	void AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object, UReplicationSystem* ReplicationSystem);
 
 	// Remove references to dynamic objects
 	void RemoveReference(FNetRefHandle RefHandle, const UObject* Object);
@@ -150,7 +150,7 @@ public:
 
 
 	// While async loading of pending must be mapped references we need to maintain references to already resolved objects as there will be no instance referencing them
-	void AddReferencedObjects(FReferenceCollector& ReferenceCollector);
+	void AddReferencedObjects(FReferenceCollector& ReferenceCollector, UReplicationSystem* ReplicationSystem);
 	void AddTrackedQueuedBatchObjectReference(const FNetRefHandle InHandle, const UObject* InObject);
 	void UpdateTrackedQueuedBatchObjectReference(const FNetRefHandle InHandle, const UObject* NewObject);
 	void RemoveTrackedQueuedBatchObjectReference(const FNetRefHandle InHandle);
@@ -158,7 +158,7 @@ public:
 	FString DescribeObjectReference(const FNetObjectReference Ref, const FNetObjectResolveContext& ResolveContext);
 
 	/** Return the stored relative path of a replicated object if it's in the cache. */
-	const TCHAR* GetObjectRelativePath(FNetRefHandle NetRefHandle) const;
+	const TCHAR* GetObjectRelativePath(FNetRefHandle NetRefHandle, UReplicationSystem* ReplicationSystem) const;
 
 private:
 	void AsyncPackageCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
@@ -204,7 +204,7 @@ private:
 		double RequestStartTime;
 	};
 
-	bool CreateObjectReferenceInternal(const UObject* Object, FNetObjectReference& OutReference);
+	bool CreateObjectReferenceInternal(const UObject* Object, FNetObjectReference& OutReference, UReplicationSystem* ReplicationSystem);
 
 
 	void ReadFullReferenceInternal(FNetSerializationContext& Context, FNetObjectReference& OutRef, uint32 RecursionCount);
@@ -215,7 +215,7 @@ private:
 	bool SupportsObjectInternal(const UObject* Object) const;
 	bool CanClientLoadObjectInternal(const UObject* Object, bool bIsDynamic) const;
 	bool ShouldIgnoreWhenMissing(FNetRefHandle RefHandle) const;
-	bool RenamePathForPie(uint32 ConnectionId, FString& Str, bool bReading);
+	bool RenamePathForPie(uint32 ConnectionId, FString& Str, bool bReading, UReplicationSystem* ReplicationSystem);
 
 	// Get the string path of RefHandle
 	FString FullPath(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext) const;
@@ -232,7 +232,7 @@ private:
 	bool WriteMustBeMappedExports(FNetSerializationContext& Context, FInternalNetRefIndex ObjectIndex, TArrayView<const FNetObjectReference> ExportsView) const;
 	void ReadMustBeMappedExports(const FNetRefHandle& NetObjectHandle, FNetSerializationContext& Context, TArray<FNetRefHandle>* MustBeMappedExports, EIrisAsyncLoadingPriority& OutIrisAsyncLoadingPriority);
 
-	void StartAsyncLoadingPackage(FCachedNetObjectReference& Object, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading);
+	void StartAsyncLoadingPackage(FCachedNetObjectReference& Object, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading, UReplicationSystem* ReplicationSystem);
 	void ValidateAsyncLoadingPackage(FCachedNetObjectReference& Object, FName PackagePath, const FNetRefHandle RefHandle);
 
 private:
@@ -246,12 +246,6 @@ private:
 
 	// To properly clean up stale references referencing dynamic objects we need to track them
 	TMultiMap<FNetRefHandle, FNetRefHandle> HandleToDynamicOuter;
-	
-	UReplicationSystem* ReplicationSystem;
-	UObjectReplicationBridge* ReplicationBridge;
-	FNetTokenStore* NetTokenStore;
-	FStringTokenStore* StringTokenStore;
-	FNetRefHandleManager* NetRefHandleManager;
 	
 	// Do we have authority to create references?
 	uint32 bIsAuthority : 1;

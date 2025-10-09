@@ -436,6 +436,13 @@ namespace UE::Net
 #endif
 
 // CVars
+int32 GInitialNetworkId = -1;
+static FAutoConsoleVariableRef CVarInitialNetworkId(
+	TEXT("net.InitialNetworkId"),
+	GInitialNetworkId,
+	TEXT("The initial value to use when assigning network ids (FNetRefHandle or FNetGUID). If -1 then not explicitly set and the default for the replication system is used."),
+	ECVF_Default);
+
 int32 GSetNetDormancyEnabled = 1;
 static FAutoConsoleVariableRef CVarSetNetDormancyEnabled(
 	TEXT("net.DormancyEnable"),
@@ -770,7 +777,14 @@ void UNetDriver::PostInitProperties()
 		RemoteRoleProperty	= FindFieldChecked<FProperty>( AActor::StaticClass(), TEXT("RemoteRole") );
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GuidCache			= TSharedPtr< FNetGUIDCache >( new FNetGUIDCache( this ) );
+		if (GInitialNetworkId >= 0)
+		{
+			GuidCache = TSharedPtr<FNetGUIDCache>(new FNetGUIDCache(this, GInitialNetworkId));
+		}
+		else
+		{
+			GuidCache = TSharedPtr<FNetGUIDCache>(new FNetGUIDCache(this));
+		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		NetCache			= TSharedPtr< FClassNetCacheMgr >( new FClassNetCacheMgr() );
@@ -2318,6 +2332,11 @@ void UNetDriver::EnableReplicationOfActorsWithAnyRole(bool bEnable)
 bool UNetDriver::IsReplicationOfActorsWithAnyRoleEnabled() const
 {
 	return bReplicationOfActorsWithAnyRole;
+}
+
+void UNetDriver::SetProxyType(UE::Net::EProxyType InProxyType)
+{
+	ProxyType = InProxyType;
 }
 
 ENetMode UNetDriver::GetNetMode() const
@@ -7476,6 +7495,12 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 		Params.bAllowExecuteRepNotifies = !ShouldSkipRepNotifies();
 		Params.bAlwaysSwapRolesOnReplication = IsRoleSwappingOnAllActorsEnabled();
 		Params.NetTokenStore = NetTokenStore.Get();
+		Params.ProxyType = ProxyType;
+
+		if (GInitialNetworkId > 0)
+		{
+			Params.InitialNetRefHandleIndex = GInitialNetworkId;
+		}
 
 		SetReplicationSystem(UE::Net::FReplicationSystemFactory::CreateReplicationSystem(Params));
 	}

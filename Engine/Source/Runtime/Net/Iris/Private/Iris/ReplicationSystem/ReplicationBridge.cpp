@@ -414,6 +414,11 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("Ignoring EndReplication called on object already PendingEndReplication %s."), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
 			return;
 		}
+		
+		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::Migrated))
+		{
+			ObjectData.CloseReason = ECloseReplicationReason::Migrated;
+		}
 
 		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::TearOff))
 		{

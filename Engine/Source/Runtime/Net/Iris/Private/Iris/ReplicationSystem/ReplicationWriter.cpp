@@ -2082,6 +2082,14 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		const bool bShouldDestroyInstance = ObjectData.RefHandle.IsDynamic() || NetRefHandleManager->GetIsDestroyedStartupObject(InternalIndex);
 		Writer.WriteBool(bShouldDestroyInstance);
 
+		const bool bHasDestroyReason = ObjectData.CloseReason != ECloseReplicationReason::None;
+		Writer.WriteBool(bHasDestroyReason);
+		if (bHasDestroyReason)
+		{
+			const uint32 MaxBits = static_cast<uint32>(ECloseReplicationReason::MaxBits);
+			Writer.WriteBits(static_cast<uint32>(ObjectData.CloseReason), MaxBits);
+		}
+
 		if (!Writer.IsOverflown())
 		{
 			// Must update state before pushing record

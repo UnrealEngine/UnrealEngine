@@ -1325,7 +1325,9 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			if (World)
 			{
 				// Notify replication systems that this actor has been destroyed.
-				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, FStopReplicatingActorParams(EEndPlayReason::Destroyed));
+				FStopReplicatingActorParams StopRepParams(EEndPlayReason::Destroyed);
+				StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::Migrated;
+				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, StopRepParams);
 
 				UE::Net::Private::FNetPropertyConditionManager::Get().NotifyObjectDestroyed(this);
 
@@ -4725,6 +4727,12 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 		{
 			BeginPlay();
 		}
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+		else
+		{
+			ActorHasBegunPlay = EActorBeginPlayState::HasBegunPlay;
+		}
+#endif
 
 		ensure(BeginPlayCallDepth - 1 == CurrentCallDepth);
 		BeginPlayCallDepth = CurrentCallDepth;

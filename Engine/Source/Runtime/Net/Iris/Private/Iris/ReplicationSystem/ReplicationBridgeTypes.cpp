@@ -42,7 +42,12 @@ FString LexToString(EEndReplicationFlags EndReplicationFlags)
 		if (!Flags.IsEmpty()) { Flags += TEXT(','); };
 		Flags += TEXT("SkipPendingEndReplicationValidation");
 	}
-	
+	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::Migrated))
+	{
+		if (!Flags.IsEmpty()) { Flags += TEXT(','); };
+		Flags += TEXT("Migrated");
+	}
+
 	return Flags;
 }
 
@@ -61,6 +66,10 @@ const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason)
 	case EReplicationBridgeDestroyInstanceReason::Destroy:
 	{
 		return TEXT("Destroy");
+	}
+	case EReplicationBridgeDestroyInstanceReason::Migrated:
+	{
+		return TEXT("Migrated");
 	}
 	default:
 	{

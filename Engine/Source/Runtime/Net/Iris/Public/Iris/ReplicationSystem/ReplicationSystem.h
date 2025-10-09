@@ -10,6 +10,7 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+#include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/NetHandle/NetHandle.h"
 
@@ -62,6 +63,7 @@ namespace UE::Net
 	{
 		class FReplicationSystemImpl;
 		class FReplicationSystemInternal;
+		class FObjectReferenceCache;
 	}
 }
 
@@ -159,6 +161,15 @@ public:
 
 		/** NetTokenStore */
 		UE::Net::FNetTokenStore* NetTokenStore = nullptr;
+		
+		/** 
+		 * The initial index to use when assigning new NetRefHandle.
+		 * Must be greater than 0, because 0 is reserved for an invalid handle.
+		 */
+		uint32 InitialNetRefHandleIndex = 1;
+
+		/** Configure the replication system as a proxy. */
+		UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
 	};
 
 	/** @return The unique ID of the ReplicationSystem. */
@@ -173,6 +184,8 @@ public:
 	bool AllowExecuteRPC() const { return bAllowExecuteRPC; }
 	bool AllowExecuteRepNotify() const { return bAllowExecuteRepNotify; };
 	bool AlwaysSwapRolesOnReplication() const { return bAlwaysSwapRolesOnReplication; };
+
+	UE::Net::EProxyType GetProxyType() const { return ProxyType; };
 
 	/** @return Is this system configured to replicate object properties. */
 	bool AllowObjectReplication() { return bAllowObjectReplication; }
@@ -799,6 +812,8 @@ private:
 	uint32 bAllowExecuteRepNotify : 1;
 	uint32 bAlwaysSwapRolesOnReplication : 1;
 	uint32 bDoCollectGarbage : 1;
+
+	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
 };
 
 namespace UE::Net
@@ -834,9 +849,13 @@ public:
 	/** Static delegate that is triggered before we destroy a replication system. */
 	IRISCORE_API static FReplicationSystemDestroyedDelegate& GetReplicationSystemDestroyedDelegate();
 
+	static TSharedPtr<UE::Net::Private::FObjectReferenceCache> GetSharedObjectReferenceCache();
+
 private:
 
 	friend UReplicationSystem* GetReplicationSystem(uint32 Id);
+
+	static TSharedPtr<UE::Net::Private::FObjectReferenceCache> SharedObjectReferenceCache;
 
 	using FReplicationSystemArray = TArray<UReplicationSystem*, TInlineAllocator<UE_NUM_INLINE_REPLICATIONSYSTEMS>>;
 	IRISCORE_API static FReplicationSystemArray ReplicationSystems;

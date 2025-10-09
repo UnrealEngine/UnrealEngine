@@ -20,6 +20,7 @@
 #include "UObject/CoreNet.h"
 #include "Channel.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
+#include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Misc/DDoSDetection.h"
 #include "IPAddress.h"
 #include "Net/NetAnalyticsTypes.h"
@@ -1492,6 +1493,9 @@ public:
 	ENGINE_API void EnableReplicationOfActorsWithAnyRole(bool bEnable);
 	ENGINE_API bool IsReplicationOfActorsWithAnyRoleEnabled() const;
 
+	/** (Iris replication only) Set the proxy type of the replication system. */
+	ENGINE_API void SetProxyType(UE::Net::EProxyType InProxyType);
+
 	/** (Generic Replicaton Only) Return true if an actor's role can be downgraded during replication to a given connection.  */
 	virtual bool CanDowngradeActorRole(UNetConnection* Connection, AActor* Actor) const { return true; };
 
@@ -1501,6 +1505,8 @@ private:
 	bool bCallPreReplication = true;
 	bool bSwapRolesOfAllActors = false;
 	bool bReplicationOfActorsWithAnyRole = false;
+
+	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
 
 	/** A set of replicators that have queued RPCs for transactions (server only) */
 	TSet< FObjectReplicator* > ReplicatorsWithPendingTransactions;

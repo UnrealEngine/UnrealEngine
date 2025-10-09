@@ -23,6 +23,8 @@ enum class EEndReplicationFlags : uint32
 	ClearNetPushId						= DestroyNetHandle << 1U,
 	/** Skip bPendingEndReplication Validation, In some cases we want to allow detaching instance from replicated object on clients, such as when shutting down */
 	SkipPendingEndReplicationValidation = ClearNetPushId << 1U,
+	/** An actor is migrated between servers. Only supported by clients with replication systems configured to use UE::Net::EProxyType::Backend. */
+	Migrated							= SkipPendingEndReplicationValidation << 1U,
 };
 ENUM_CLASS_FLAGS(EEndReplicationFlags);
 
@@ -57,6 +59,7 @@ enum class EReplicationBridgeDestroyInstanceReason : uint32
 	DoNotDestroy,
 	TearOff,
 	Destroy,
+	Migrated,
 };
 IRISCORE_API const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason);
 

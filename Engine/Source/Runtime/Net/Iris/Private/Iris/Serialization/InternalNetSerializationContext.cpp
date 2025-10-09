@@ -40,6 +40,7 @@ void FInternalNetSerializationContext::Init(const FInitParameters& InitParams)
 	*this = FInternalNetSerializationContext(InitParams.ReplicationSystem);
 	PackageMap = InitParams.PackageMap;
 	ResolveContext = InitParams.ObjectResolveContext;
+	ResolveContext.ReplicationSystem = InitParams.ReplicationSystem;
 }
 
 }

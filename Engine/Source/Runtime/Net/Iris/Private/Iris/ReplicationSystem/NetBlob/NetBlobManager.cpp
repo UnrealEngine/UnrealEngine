@@ -86,7 +86,7 @@ bool FNetBlobManager::QueueNetObjectAttachment(uint32 ConnectionId, const FNetOb
 		//This probably happens when the outer list looks like this: Actor->ActorComponent->SubObject1->SubObject2. 
 
 		// If the TargetRef is a valid reference but not replicated, then the outer must be used instead
-		OwnerInfo.CallerRef = ObjectReferenceCache->GetReplicatedOuter(TargetRef);
+		OwnerInfo.CallerRef = ObjectReferenceCache->GetReplicatedOuter(TargetRef, ReplicationSystem);
 
 		// Can that outer send RPCs
 		bCanSendRpc = GetRootObjectAndSubObjectIndicesFromAnyHandle(OwnerInfo.CallerRef.GetRefHandle(), OwnerInfo.RootObjectIndex, OwnerInfo.SubObjectIndex);
@@ -251,7 +251,7 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 	// If a root object is sending an RPC
 	if (Context.SubObject == nullptr)
 	{
-		OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject);
+		OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject, ReplicationSystem);
 		OutOwnerInfo.CallerRef = OutOwnerInfo.TargetRef;
 
 		bCanSendRpc = GetRootObjectIndicesFromHandle(OutOwnerInfo.TargetRef.GetRefHandle(), OutOwnerInfo.RootObjectIndex);
@@ -277,7 +277,7 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 		// If the subobject can be referenced
 		if (SubObjectNetRef.IsValid())
 		{
-			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject);
+			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject, ReplicationSystem);
 			OutOwnerInfo.CallerRef = OutOwnerInfo.TargetRef;
 
 			check(OutOwnerInfo.TargetRef.GetRefHandle() == SubObjectNetRef);
@@ -288,8 +288,8 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 		// Send the RPC via the Root object if the subobject is not capable
 		if (!bCanSendRpc)
 		{
-			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject);
-			OutOwnerInfo.CallerRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject);
+			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject, ReplicationSystem);
+			OutOwnerInfo.CallerRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject, ReplicationSystem);
 
 			bCanSendRpc = GetRootObjectIndicesFromHandle(OutOwnerInfo.CallerRef.GetRefHandle(), OutOwnerInfo.RootObjectIndex);
 		}

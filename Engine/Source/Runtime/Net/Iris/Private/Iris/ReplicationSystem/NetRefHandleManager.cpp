@@ -44,6 +44,16 @@ FNetRefHandleManager::FNetRefHandleManager(FReplicationProtocolManager& InReplic
 
 void FNetRefHandleManager::Init(const FInitParams& InitParams)
 {
+	if (InitParams.InitialNetRefHandleIndex > 0)
+	{
+		NextStaticHandleIndex = InitParams.InitialNetRefHandleIndex;
+	}
+
+	if (InitParams.InitialNetRefHandleIndex > 0)
+	{
+		NextDynamicHandleIndex = InitParams.InitialNetRefHandleIndex;
+	}
+
 	MaxActiveObjectCount = FNetBitArray::RoundUpToMaxWordBitCount(InitParams.MaxActiveObjectCount);
 	InternalNetRefIndexGrowSize = InitParams.InternalNetRefIndexGrowSize > 0 ? FNetBitArray::RoundUpToMaxWordBitCount(InitParams.InternalNetRefIndexGrowSize) : MaxActiveObjectCount;
 

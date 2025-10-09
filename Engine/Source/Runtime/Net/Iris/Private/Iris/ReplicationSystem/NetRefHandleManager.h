@@ -67,6 +67,16 @@ enum class ERemoveDependentObjectFlags : uint32
 };
 ENUM_CLASS_FLAGS(ERemoveDependentObjectFlags);
 
+/** The reason that is replicated to clients when an on object is removed from the replication system. */
+enum class ECloseReplicationReason : uint8
+{
+	None = 0,
+	/** When an actor is migrated from one game server to another. */
+	Migrated = 1U,
+	/** The number of bits required to hold the largest value above. */
+	MaxBits = 1U
+};
+
 // Internal class to manage NetHandles and their internal data
 class FNetRefHandleManager
 {
@@ -119,6 +129,8 @@ public:
 				uint16 bHasCachedCreationInfo : 1U;
 			};
 		};
+
+		ECloseReplicationReason CloseReason = ECloseReplicationReason::None;
 	
 		/** Returns true if this is a SubObject that gets destroyed when his RootObject is destroyed too. */
 		bool IsOwnedSubObject() const { return SubObjectRootIndex != InvalidInternalIndex && !!bDestroySubObjectWithOwner; }
@@ -146,6 +158,7 @@ public:
 		uint32 InternalNetRefIndexInitSize = 0;
 		uint32 NetChunkedArrayCount = 0;
 		uint32 InternalNetRefIndexGrowSize = 0;
+		uint32 InitialNetRefHandleIndex = 1;
 	};
 
 	FNetRefHandleManager(FReplicationProtocolManager& InReplicationProtocolManager);

@@ -38,6 +38,8 @@ enum class EStopReplicatingReason : uint32
 	RemovedFromWorld,
 	/** When the application is being exited. */
 	Quit,
+	/** When an actor is moved from one game server to another. */
+	Migrated,
 };
 
 ENGINE_API const TCHAR* LexToString(EStopReplicatingReason Reason);

@@ -31,6 +31,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"
 
+#include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/NetTrace.h"
 
@@ -112,26 +113,16 @@ void FObjectReferenceCache::FPendingAsyncLoadRequest::Merge(FNetRefHandle InNetR
 static const int INTERNAL_READ_REF_RECURSION_LIMIT = 16;
 
 FObjectReferenceCache::FObjectReferenceCache()
-: ReplicationSystem(nullptr)
-, ReplicationBridge(nullptr)
-, NetTokenStore(nullptr)
-, StringTokenStore(nullptr)
-, NetRefHandleManager(nullptr)
-, bIsAuthority(false)
+: bIsAuthority(false)
 , AsyncLoadMode(EAsyncLoadMode::UseCVar)
 , bCachedCVarAllowAsyncLoading(false)
 {
 	SetAsyncLoadMode(EAsyncLoadMode::UseCVar);
 }
 
-void FObjectReferenceCache::Init(UReplicationSystem* InReplicationSystem)
+void FObjectReferenceCache::Init(bool bAuthority)
 {
-	ReplicationSystem = InReplicationSystem;
-	ReplicationBridge = InReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
-	NetTokenStore =  InReplicationSystem->GetNetTokenStore();
-	StringTokenStore = NetTokenStore->GetDataStore<FStringTokenStore>();
-	NetRefHandleManager = &InReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
-	bIsAuthority = InReplicationSystem->IsServer();
+	bIsAuthority = bAuthority;
 }
 
 bool FObjectReferenceCache::SupportsObjectInternal(const UObject* Object) const
@@ -244,25 +235,26 @@ bool FObjectReferenceCache::ShouldIgnoreWhenMissing(FNetRefHandle RefHandle) con
 	return CacheObject->bIgnoreWhenMissing;
 }
 
-bool FObjectReferenceCache::RenamePathForPie(uint32 ConnectionId, FString& Str, bool bReading)
+bool FObjectReferenceCache::RenamePathForPie(uint32 ConnectionId, FString& Str, bool bReading, UReplicationSystem* ReplicationSystem)
 {
+	UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
 	return UE::GetPlayInEditorID() != -1 ? ReplicationBridge->RemapPathForPIE(ConnectionId, Str, bReading) : false;
 }
 
-FNetRefHandle FObjectReferenceCache::CreateObjectReferenceHandle(const UObject* Object)
+FNetRefHandle FObjectReferenceCache::CreateObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem)
 {
 	FNetObjectReference Ref;
-	CreateObjectReferenceInternal(Object, Ref);
+	CreateObjectReferenceInternal(Object, Ref, ReplicationSystem);
 
 	return Ref.GetRefHandle();
 }
 
-FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObject* Object)
+FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem)
 {
 	if (IsAuthority())
 	{
 		FNetObjectReference Ref;
-		CreateObjectReferenceInternal(Object, Ref);
+		CreateObjectReferenceInternal(Object, Ref, ReplicationSystem);
 		FCachedNetObjectReference* CachedRef = ReferenceHandleToCachedReference.Find(Ref.GetRefHandle());
 		if (CachedRef)
 		{
@@ -280,12 +272,14 @@ FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObj
 	return FNetRefHandle::GetInvalid();
 }
 
-bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object, FNetObjectReference& OutReference)
+bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object, FNetObjectReference& OutReference, UReplicationSystem* ReplicationSystem)
 {
 	if (!IsValid(Object))
 	{
 		return false;
 	}
+	
+	FStringTokenStore* LocalStringTokenStore = ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
 
 	CA_ASSUME(Object != nullptr);
 
@@ -381,8 +375,8 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 				FString RelativeObjectPath = Object->GetPathName(Outer);
 				constexpr bool bReading = false;
 				// The connection ID isn't used unless reading.
-				RenamePathForPie(UE::Net::InvalidConnectionId, RelativeObjectPath, bReading);
-				OutReference = MakeNetObjectReference(*ReplicatedOuter, StringTokenStore->GetOrCreateToken(RelativeObjectPath));
+				RenamePathForPie(UE::Net::InvalidConnectionId, RelativeObjectPath, bReading, ReplicationSystem);
+				OutReference = MakeNetObjectReference(*ReplicatedOuter, LocalStringTokenStore->GetOrCreateToken(RelativeObjectPath));
 
 				return true;
 			}
@@ -394,8 +388,8 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 			FString ObjectPath = Object->GetPathName();
 			constexpr bool bReading = false;
 			// The connection ID isn't used unless reading.
-			RenamePathForPie(UE::Net::InvalidConnectionId, ObjectPath, bReading);
-			OutReference = MakeNetObjectReference(FNetRefHandle::GetInvalid(), StringTokenStore->GetOrCreateToken(ObjectPath));	
+			RenamePathForPie(UE::Net::InvalidConnectionId, ObjectPath, bReading, ReplicationSystem);
+			OutReference = MakeNetObjectReference(FNetRefHandle::GetInvalid(), LocalStringTokenStore->GetOrCreateToken(ObjectPath));	
 			
 			return true;
 		}
@@ -405,7 +399,35 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	}
 
 	// Generate a new RefHandle
-	FNetRefHandle NetRefHandle = NetRefHandleManager->AllocateNetRefHandle(bIsStatic);
+	FNetRefHandle NetRefHandle; 
+
+	FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+	
+	if (ReplicationSystem->GetProxyType() == UE::Net::EProxyType::Frontend)
+	{
+		TSharedPtr<FObjectReferenceCache> SharedObjectReferenceCache = FReplicationSystemFactory::GetSharedObjectReferenceCache();
+		if (!ensureMsgf(SharedObjectReferenceCache, TEXT("Failed initializing and retrieving the shared obejct reference cache.")))
+		{
+			return false;
+		}
+
+		FNetRefHandle SharedNetRefHandle = SharedObjectReferenceCache->GetObjectReferenceHandleFromObject(Object); 
+		if (SharedNetRefHandle.IsValid())
+		{
+			UE_LOG(LogIris, Verbose, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle Found a valid NetRefHandle %s in the shared object reference cache for object %s"), *SharedNetRefHandle.ToString(), *Object->GetName());
+			NetRefHandle = NetRefHandleManager.MakeNetRefHandle(SharedNetRefHandle.GetId(), ReplicationSystem->GetId());
+		}
+		else
+		{
+			UE_LOG(LogIris, Warning, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle Unable to find a NetRefHandle for object %s in the shared object reference cache."), *Object->GetName());			
+			return false;
+		}
+	}
+	else
+	{
+		NetRefHandle = NetRefHandleManager.AllocateNetRefHandle(bIsStatic);
+	}
+
 	check(NetRefHandle.IsValid());
 
 	FNetToken PathToken;	
@@ -416,13 +438,13 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 		FString ObjectPath = Object->GetName();
 		constexpr bool bReading = false;
 		// The connection ID isn't used unless reading.
-		RenamePathForPie(UE::Net::InvalidConnectionId, ObjectPath, bReading);
+		RenamePathForPie(UE::Net::InvalidConnectionId, ObjectPath, bReading, ReplicationSystem);
 
 #if WITH_EDITOR
 		ensureMsgf(!ObjectPath.IsEmpty(), TEXT("NetworkRemapPath found %s to be an invalid name for %s. This object will not replicate!"), *Object->GetName(), *GetPathNameSafe(Object));
 #endif
 
-		PathToken = StringTokenStore->GetOrCreateToken(ObjectPath);
+		PathToken = LocalStringTokenStore->GetOrCreateToken(ObjectPath);
 	}
 
 	// Register cached ref
@@ -432,7 +454,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	CachedObject.ObjectKey = Object;
 	CachedObject.NetRefHandle = NetRefHandle;
 	CachedObject.RelativePath = PathToken;
-	CachedObject.OuterNetRefHandle = CreateObjectReferenceHandle(Object->GetOuter());
+	CachedObject.OuterNetRefHandle = CreateObjectReferenceHandle(Object->GetOuter(), ReplicationSystem);
 	CachedObject.bIsPackage = bIsStatic && !Object->GetOuter();
 	CachedObject.bNoLoad = !CanClientLoadObjectInternal(Object, bIsDynamic); // We are probably going to deal with this as a dependency
 	CachedObject.bIgnoreWhenMissing = !CachedObject.bNoLoad;
@@ -449,7 +471,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	if (NetRefHandle.IsValid())
 	{
 		TStringBuilder<512> Builder;
-		Builder.Appendf(TEXT("Ref_%s"), PathToken.IsValid() ? StringTokenStore->ResolveToken(PathToken) : ToCStr(Object->GetName()));
+		Builder.Appendf(TEXT("Ref_%s"), PathToken.IsValid() ? LocalStringTokenStore->ResolveToken(PathToken) : ToCStr(Object->GetName()));
 		UE_NET_TRACE_NETHANDLE_CREATED(NetRefHandle, CreatePersistentNetDebugName(Builder.ToString()), 0, IsAuthority() ? 1U : 0U);
 	}
 #endif
@@ -569,7 +591,7 @@ void FObjectReferenceCache::BindRemoteReference(FNetRefHandle RefHandle, const U
 	ObjectToNetReferenceHandle.Add(Object, RefHandle);
 }
 
-void FObjectReferenceCache::AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object)
+void FObjectReferenceCache::AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object, UReplicationSystem* ReplicationSystem)
 {
 	if (!IsAuthority())
 	{
@@ -785,7 +807,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		{			
 			FString ObjectPath(StringTokenStore->ResolveRemoteToken(CacheObjectPtr->RelativePath, *ResolveContext.RemoteNetTokenStoreState));
 			constexpr bool bReading = true;
-			RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading);
+			RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading, ResolveContext.ReplicationSystem);
 			check(ObjectPath == Object->GetFName().ToString() || RefHandle.IsDynamic() || IsAuthority());
 
 			FNetRefHandle* ExistingRefHandle = ObjectToNetReferenceHandle.Find(Object);
@@ -872,7 +894,8 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		UE_LOG(LogIris, Error, TEXT("GetObjectFromRefHandle: Outer is null or package is not fully loaded. FullPath: %s Outer: %s"), ToCStr(FullPath(RefHandle, ResolveContext)), *GetFullNameSafe(ObjOuter));
 	}
 
-	const TCHAR* ResolvedToken = StringTokenStore->ResolveRemoteToken(CacheObjectPtr->RelativePath, *ResolveContext.RemoteNetTokenStoreState);
+	FStringTokenStore* LocalStringTokenStore = ResolveContext.ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+	const TCHAR* ResolvedToken = LocalStringTokenStore->ResolveRemoteToken(CacheObjectPtr->RelativePath, *ResolveContext.RemoteNetTokenStoreState);
 	if (ResolvedToken == nullptr)
 	{
 		return nullptr;
@@ -880,7 +903,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 
 	FString ObjectPath(ResolvedToken);
 	constexpr bool bReading = true;
-	RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading);
+	RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading, ResolveContext.ReplicationSystem);
 
 #if WITH_EDITOR
 	ensureMsgf(!ObjectPath.IsEmpty(), TEXT("NetworkRemapPath found %s to be an invalid name. This object will not be binded and replicated!"), ResolvedToken);
@@ -923,7 +946,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 				{
 					CacheObjectPtr->bIsPending = true;
 
-					StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, false);
+					StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, false, ResolveContext.ReplicationSystem);
 					UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("GetObjectFromRefHandle: Async loading package. Path: %s, %s"), *ObjectPath, *RefHandle.ToString());
 				}
 				else
@@ -985,7 +1008,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			if (ShouldAsyncLoad() && !ResolveContext.bForceSyncLoad && Package->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
 			{
 				// Something else is already async loading this package, calling load again will add our callback to the existing load request
-				StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, true);
+				StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, true, ResolveContext.ReplicationSystem);
 				UE_LOG(LogIrisReferences, Verbose, TEXT("GetObjectFromRefHandle: Listening to existing async load. Path: %s, NetRefHandle: %s"), *ObjectPath, *RefHandle.ToString());
 			}
 			else if (/*!GbNetCheckNoLoadPackages ||*/ !CacheObjectPtr->bNoLoad)
@@ -1025,6 +1048,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 	//	}
 	//}
 
+	UObjectReplicationBridge* ReplicationBridge = ResolveContext.ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
 	if (Object && !ReplicationBridge->ObjectLevelHasFinishedLoading(Object))
 	{
 		UE_LOG_REFERENCECACHE(Verbose, TEXT("GetObjectFromRefHandle: Forcing object to NULL since level is not loaded yet. Object: %s" ), *Object->GetFullName());
@@ -1073,7 +1097,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 	//}
 
 	// Promote to full handle
-	FNetRefHandle CompleteRefHandle = FNetRefHandleManager::MakeNetRefHandle(RefHandle.GetId(), ReplicationSystem->GetId());
+	FNetRefHandle CompleteRefHandle = FNetRefHandleManager::MakeNetRefHandle(RefHandle.GetId(), ResolveContext.ReplicationSystem->GetId());
 
 	// If we already have an existing handle associated with this object, we need do do a few additional checks.
 	// Due to level streaming (streaming in and out the same level) we might have multiple path based references 
@@ -1136,13 +1160,15 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 	
 	if (Reference.PathToken.IsValid())
 	{
+		FStringTokenStore* LocalStringTokenStore = ResolveContext.ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
 		// This path is only used by Client to Server references
-		const TCHAR* ResolvedToken = StringTokenStore->ResolveRemoteToken(Reference.PathToken, *ResolveContext.RemoteNetTokenStoreState);
+		const TCHAR* ResolvedToken = LocalStringTokenStore->ResolveRemoteToken(Reference.PathToken, *ResolveContext.RemoteNetTokenStoreState);
 		if (ResolvedToken)
 		{
 			FString ObjectPath(ResolvedToken);
 			constexpr bool bReading = true;
-			RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading);
+			RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading, ResolveContext.ReplicationSystem);
 
 			// If both path and handle is valid this is a reference to an object with a relative path.
 			if (Reference.GetRefHandle().IsValid())
@@ -1199,7 +1225,7 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 }
 
 // Find replicated outer
-FNetObjectReference FObjectReferenceCache::GetReplicatedOuter(const FNetObjectReference& Reference) const
+FNetObjectReference FObjectReferenceCache::GetReplicatedOuter(const FNetObjectReference& Reference, UReplicationSystem* ReplicationSystem) const
 {
 	if (!Reference.IsValid())
 	{
@@ -1211,7 +1237,8 @@ FNetObjectReference FObjectReferenceCache::GetReplicatedOuter(const FNetObjectRe
 
 	while (OuterNetRefHandle.IsValid())
 	{
-		if (NetRefHandleManager->GetInternalIndex(OuterNetRefHandle))
+		FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+		if (NetRefHandleManager.GetInternalIndex(OuterNetRefHandle))
 		{
 			return FNetObjectReference(OuterNetRefHandle);
 		}
@@ -1241,15 +1268,15 @@ FNetRefHandle FObjectReferenceCache::GetDynamicRoot(const FNetRefHandle Handle) 
 	}
 }
 
-FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReference(const UObject* Instance)
+FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReference(const UObject* Instance, UReplicationSystem* ReplicationSystem)
 {
 	FNetObjectReference ObjectReference;
-	CreateObjectReferenceInternal(Instance, ObjectReference);
+	CreateObjectReferenceInternal(Instance, ObjectReference, ReplicationSystem);
 
 	return ObjectReference;
 }
 
-FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReference(const FString& ObjectPath, const UObject* Outer)
+FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReference(const FString& ObjectPath, const UObject* Outer, UReplicationSystem* ReplicationSystem)
 {
 	// Only allow creation of path based references on server
 	if (!IsAuthority())
@@ -1261,19 +1288,22 @@ FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReference(const FStr
 	FNetObjectReference OutReference;
 
 	const bool bIsStatic = true;
-	FNetRefHandle RefHandle = NetRefHandleManager->AllocateNetRefHandle(bIsStatic);
+	FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+	FNetRefHandle RefHandle = NetRefHandleManager.AllocateNetRefHandle(bIsStatic);
 
 	if (RefHandle.IsValid())
 	{
 		LLM_SCOPE_BYTAG(Iris);
+
+		FStringTokenStore* LocalStringTokenStore = ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
 
 		// Register cached ref
 		FCachedNetObjectReference CachedObject;
 
 		CachedObject.ObjectKey = nullptr;
 		CachedObject.NetRefHandle = RefHandle;
-		CachedObject.RelativePath = StringTokenStore->GetOrCreateToken(ObjectPath);
-		CachedObject.OuterNetRefHandle = CreateObjectReferenceHandle(Outer);
+		CachedObject.RelativePath = LocalStringTokenStore->GetOrCreateToken(ObjectPath);
+		CachedObject.OuterNetRefHandle = CreateObjectReferenceHandle(Outer, ReplicationSystem);
 		CachedObject.bIsPackage = 0U;
 		CachedObject.bNoLoad = 1U;
 		CachedObject.bIgnoreWhenMissing = 1U;
@@ -1328,9 +1358,12 @@ void FObjectReferenceCache::WriteFullReferenceInternal(FNetSerializationContext&
 
 		if (Writer->WriteBool(bHasPath))
 		{
+			FNetTokenStore* LocalNetTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore();
+			FStringTokenStore* LocalStringTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
 			// Note: As we use the StringTokenStore to write the token we also need to read it using the stringtokenstore.
-			StringTokenStore->WriteNetToken(Context, CachedObject->RelativePath);
-			NetTokenStore->ConditionalWriteNetTokenData(Context, ExportContext, CachedObject->RelativePath);
+			LocalStringTokenStore->WriteNetToken(Context, CachedObject->RelativePath);
+			LocalNetTokenStore->ConditionalWriteNetTokenData(Context, ExportContext, CachedObject->RelativePath);
 			WriteFullReferenceInternal(Context, FNetObjectReference(CachedObject->OuterNetRefHandle));
 		}
 	
@@ -1397,8 +1430,10 @@ void FObjectReferenceCache::ReadFullReferenceInternal(FNetSerializationContext& 
 
 		if (Reader->ReadBool())
 		{
-			RelativePath = StringTokenStore->ReadNetToken(Context);
-			NetTokenStore->ConditionalReadNetTokenData(Context, RelativePath);
+			FStringTokenStore* LocalStringTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+			RelativePath = LocalStringTokenStore->ReadNetToken(Context);
+			FNetTokenStore* LocalNetTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore();
+			LocalNetTokenStore->ConditionalReadNetTokenData(Context, RelativePath);
 			ReadFullReferenceInternal(Context, OuterRef, RecursionCount + 1U);
 		}
 	}
@@ -1483,9 +1518,12 @@ void FObjectReferenceCache::ReadFullReference(FNetSerializationContext& Context,
 	{
 		UE_NET_TRACE_SCOPE(ClientAssigned, *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
 
+		FNetTokenStore* LocalNetTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore();
+		FStringTokenStore* LocalStringTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
 		const FNetRefHandle NetRefHandle = ReadNetRefHandle(Context);
-		FNetToken RelativePath = StringTokenStore->ReadNetToken(Context);
-		NetTokenStore->ConditionalReadNetTokenData(Context, RelativePath);
+		FNetToken RelativePath = LocalStringTokenStore->ReadNetToken(Context);
+		LocalNetTokenStore->ConditionalReadNetTokenData(Context, RelativePath);
 
 		// We expect a valid RelativePath
 		if (!RelativePath.IsValid())
@@ -1536,10 +1574,13 @@ void FObjectReferenceCache::WriteFullReference(FNetSerializationContext& Context
 	{
 		UE_NET_TRACE_SCOPE(ClientAssigned, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
 
+		FNetTokenStore* LocalNetTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore();
+		FStringTokenStore* LocalStringTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
 		WriteNetRefHandle(Context, Ref.GetRefHandle());
 		// Note: As we use the StringTokenStore to write the token we also need to read it using the stringtokenstore.
-		StringTokenStore->WriteNetToken(Context, Ref.PathToken);
-		NetTokenStore->ConditionalWriteNetTokenData(Context, Context.GetExportContext(), Ref.PathToken);
+		LocalStringTokenStore->WriteNetToken(Context, Ref.PathToken);
+		LocalNetTokenStore->ConditionalWriteNetTokenData(Context, Context.GetExportContext(), Ref.PathToken);
 		return;
 	}
 
@@ -1569,9 +1610,11 @@ void FObjectReferenceCache::WriteReference(FNetSerializationContext& Context, FN
 	const bool bIsClientAssignedReference = Ref.PathToken.IsValid();
 	if (Writer->WriteBool(bIsClientAssignedReference))
 	{
+		FStringTokenStore* LocalStringTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
 		WriteNetRefHandle(Context, Ref.GetRefHandle());
 		// Note: As we use the StringTokenStore to write the token we also need to read it using the stringtokenstore.
-		StringTokenStore->WriteNetToken(Context, Ref.PathToken);
+		LocalStringTokenStore->WriteNetToken(Context, Ref.PathToken);
 
 		return;
 	}
@@ -1606,8 +1649,10 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 
 	if (const bool bIsClientAssignedReference = Reader->ReadBool())
 	{
+		FStringTokenStore* LocalStringTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
 		const FNetRefHandle NetRefHandle = ReadNetRefHandle(Context);
-		FNetToken RelativePath = StringTokenStore->ReadNetToken(Context);
+		FNetToken RelativePath = LocalStringTokenStore->ReadNetToken(Context);
 
 		// We expect a valid RelativePath
 		if (!RelativePath.IsValid())
@@ -1727,7 +1772,8 @@ FObjectReferenceCache::EWriteExportsResult FObjectReferenceCache::WritePendingEx
 		TArrayView<const FNetToken> NetTokenExportsView = MakeArrayView(ExportContext->GetBatchExports().NetTokensPendingExportInCurrentBatch);
 		{
 			UE_NET_TRACE_SCOPE(NetTokenExports, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
-			const bool bIsNetTokenAuthority = NetTokenStore->IsAuthority();
+			FNetTokenStore* LocalNetTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore();
+			const bool bIsNetTokenAuthority = LocalNetTokenStore->IsAuthority();
 
 			for (const FNetToken& NetToken : NetTokenExportsView)
 			{
@@ -1736,8 +1782,8 @@ FObjectReferenceCache::EWriteExportsResult FObjectReferenceCache::WritePendingEx
 				{
 					Writer.WriteBool(true);
 
-					NetTokenStore->WriteNetToken(Context, NetToken);
-					NetTokenStore->WriteTokenData(Context, NetToken);
+					LocalNetTokenStore->WriteNetToken(Context, NetToken);
+					LocalNetTokenStore->WriteTokenData(Context, NetToken);
 
 					ExportContext->AddExported(NetToken);
 				}
@@ -1813,8 +1859,10 @@ bool FObjectReferenceCache::ReadExports(const FNetRefHandle& NetObjectHandle, FN
 			FForceInlineExportScope ForceInlineExportScope(Context.GetInternalContext());
 			while (bHasExportsToRead && !Context.HasErrorOrOverflow())
 			{
-				FNetToken ImportedNetToken = NetTokenStore->ReadNetToken(Context);
-				NetTokenStore->ReadTokenData(Context, ImportedNetToken, *ResolveContext.RemoteNetTokenStoreState);
+				FNetTokenStore* LocalNetTokenStore = Context.GetInternalContext()->ReplicationSystem->GetNetTokenStore();
+
+				FNetToken ImportedNetToken = LocalNetTokenStore->ReadNetToken(Context);
+				LocalNetTokenStore->ReadTokenData(Context, ImportedNetToken, *ResolveContext.RemoteNetTokenStoreState);
 				bHasExportsToRead = Reader.ReadBool();
 			}
 		}
@@ -1858,7 +1906,9 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 		uint32 CountExports = 0;
 #endif
 
-		const EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = NetRefHandleManager->GetIrisAsyncLoadingPriority(ObjectIndex);
+		UReplicationSystem* ReplicationSystem = Context.GetInternalContext()->ReplicationSystem;
+		FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+		const EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = NetRefHandleManager.GetIrisAsyncLoadingPriority(ObjectIndex);
 
 		// Only write the loading priority before the first reference
 		bool bHasWrittenPriority = false;
@@ -1881,7 +1931,7 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 				WriteNetRefHandle(Context, Handle);
 
 #if UE_NET_IRIS_CSV_STATS
-				UE_LOG(LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. MustBeMapped[%d] %s (%s)"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CountExports, *GetNameSafe(CachedObject->Object.Get()), *Handle.ToString());
+				UE_LOG(LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. MustBeMapped[%d] %s (%s)"), *NetRefHandleManager.PrintObjectFromIndex(ObjectIndex), CountExports, *GetNameSafe(CachedObject->Object.Get()), *Handle.ToString());
 #endif
 
 #if UE_NET_IRIS_CSV_STATS
@@ -1891,7 +1941,7 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 		}
 
 #if UE_NET_IRIS_CSV_STATS
-		UE_CLOG(CountExports>0, LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. Wrote %d exports with priority: %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CountExports, LexToString(IrisAsyncLoadingPriority));
+		UE_CLOG(CountExports>0, LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. Wrote %d exports with priority: %s"), *NetRefHandleManager.PrintObjectFromIndex(ObjectIndex), CountExports, LexToString(IrisAsyncLoadingPriority));
 #endif
 
 		// $TODO: This should be a separate state, as MustBeMapped is not really an export, just a list of important exports
@@ -1949,8 +1999,10 @@ FString FObjectReferenceCache::DescribeObjectReference(const FNetObjectReference
 	// Only client assigned FNetObjectReferences has a path stored directly
 	if (Ref.PathToken.IsValid())
 	{
+		FStringTokenStore* LocalStringTokenStore = ResolveContext.ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
 		// This path is only used by Client to Server references
-		const TCHAR* ResolvedToken = StringTokenStore->ResolveRemoteToken(Ref.PathToken, *ResolveContext.RemoteNetTokenStoreState);
+		const TCHAR* ResolvedToken = LocalStringTokenStore->ResolveRemoteToken(Ref.PathToken, *ResolveContext.RemoteNetTokenStoreState);
 		if (ResolvedToken)
 		{
 			if (!FullPath.IsEmpty())
@@ -1960,7 +2012,7 @@ FString FObjectReferenceCache::DescribeObjectReference(const FNetObjectReference
 
 			FString ObjectPath(ResolvedToken);
 			constexpr bool bReading = true;
-			RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading);
+			RenamePathForPie(ResolveContext.ConnectionId, ObjectPath, bReading, ResolveContext.ReplicationSystem);
 			FullPath += FString::Printf(TEXT("%s"), ResolvedToken);
 		}
 	}
@@ -2024,7 +2076,9 @@ void FObjectReferenceCache::GenerateFullPath_r(FNetRefHandle RefHandle, const FN
 		}
 		else
 		{
-			const TCHAR* ResolvedPath = StringTokenStore->ResolveRemoteToken(CacheObject->RelativePath, *ResolveContext.RemoteNetTokenStoreState);
+			FStringTokenStore* LocalStringTokenStore = ResolveContext.ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
+			const TCHAR* ResolvedPath = LocalStringTokenStore->ResolveRemoteToken(CacheObject->RelativePath, *ResolveContext.RemoteNetTokenStoreState);
 			FullPath += FString::Printf(TEXT("[%s](%s)"), *RefHandle.ToString(), ResolvedPath);
 		}
 	}
@@ -2060,7 +2114,7 @@ void FObjectReferenceCache::ValidateAsyncLoadingPackage(FCachedNetObjectReferenc
 //#endif
 }
 
-void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& CacheObject, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading)
+void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& CacheObject, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading, UReplicationSystem* ReplicationSystem)
 {
 	LLM_SCOPE_BYTAG(Iris);
 
@@ -2071,7 +2125,9 @@ void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& 
 		AsyncLoadingPriority = ConvertAsyncLoadingPriority(EIrisAsyncLoadingPriority::Default);
 	}
 
-	UE_LOG(LogIrisReferences, Verbose, TEXT("StartAsyncLoadingPackage for %s: Package: %s (Async loading priority: %d)"), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), *PackagePath.ToString(), AsyncLoadingPriority);
+	FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+	UE_LOG(LogIrisReferences, Verbose, TEXT("StartAsyncLoadingPackage for %s: Package: %s (Async loading priority: %d)"), *NetRefHandleManager.PrintObjectFromNetRefHandle(RefHandle), *PackagePath.ToString(), AsyncLoadingPriority);
 
 	// Need timer?
 	FPendingAsyncLoadRequest LoadRequest(RefHandle, ReplicationSystem->GetElapsedTime());
@@ -2256,7 +2312,7 @@ bool FObjectReferenceCache::ShouldAsyncLoad() const
 		default: ensureMsgf( false, TEXT( "Invalid AsyncLoadMode: %i" ), (int32)AsyncLoadMode ); return false;
 	}
 }
-void FObjectReferenceCache::AddReferencedObjects(FReferenceCollector& ReferenceCollector)
+void FObjectReferenceCache::AddReferencedObjects(FReferenceCollector& ReferenceCollector, UReplicationSystem* ReplicationSystem)
 {
 	for (auto& It : QueuedBatchObjectReferences)
 	{
@@ -2303,11 +2359,12 @@ void FObjectReferenceCache::RemoveTrackedQueuedBatchObjectReference(const FNetRe
 	}
 }
 
-const TCHAR* FObjectReferenceCache::GetObjectRelativePath(FNetRefHandle NetRefHandle) const
+const TCHAR* FObjectReferenceCache::GetObjectRelativePath(FNetRefHandle NetRefHandle, UReplicationSystem* ReplicationSystem) const
 {
 	if (const FCachedNetObjectReference* CacheObject = ReferenceHandleToCachedReference.Find(NetRefHandle))
 	{
-		const TCHAR* ResolvedToken = StringTokenStore->ResolveToken(CacheObject->RelativePath);
+		FStringTokenStore* LocalStringTokenStore = ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+		const TCHAR* ResolvedToken = LocalStringTokenStore->ResolveToken(CacheObject->RelativePath);
 		return ResolvedToken;
 	}
 

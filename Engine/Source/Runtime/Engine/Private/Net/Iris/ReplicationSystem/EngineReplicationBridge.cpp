@@ -439,7 +439,16 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 
 	if (!ActorRefHandle.IsValid())
 	{
-		ensureMsgf(false, TEXT("Failed to create NetRefHandle for Actor Named %s"), ToCStr(Actor->GetName()));
+		const bool bIsFrontendProxy = (GetReplicationSystem()->GetProxyType() == EProxyType::Frontend);
+
+		// If the replication system is a frontend proxy this condition can be encountered if attempting to start replicating
+		// an actor that isn't found in the shared object reference cache (i.e. it wasn't replicated to a corresponding backend
+		// proxy cache).
+		UE_CLOG(bIsFrontendProxy, LogIris, Warning, TEXT("Failed to create NetRefHandle for Actor Named %s"), ToCStr(Actor->GetName()));
+
+		// If the replication system isn't a frontend proxy then this condition is unexpected and will ensure.
+		ensureMsgf(bIsFrontendProxy, TEXT("Failed to create NetRefHandle for Actor Named %s"), ToCStr(Actor->GetName()));
+
 		return FNetRefHandle::GetInvalid();
 	}
 
@@ -636,9 +645,14 @@ EEndReplicationFlags UEngineReplicationBridge::ConvertToEndReplicationFlags(UE::
 	using namespace UE::Net;
 
 	EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::None;
-	if (StopReplicatingReason == EStopReplicatingReason::Destroyed)
+	if (StopReplicatingReason == EStopReplicatingReason::Destroyed || StopReplicatingReason == EStopReplicatingReason::Migrated)
 	{
 		EndReplicationFlags |= EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
+	}
+	
+	if (StopReplicatingReason == EStopReplicatingReason::Migrated)
+	{
+		EndReplicationFlags |= EEndReplicationFlags::Migrated;
 	}
 
 	// If we are shutting down we do not need to validate that we are not detaching remote instances by accident.

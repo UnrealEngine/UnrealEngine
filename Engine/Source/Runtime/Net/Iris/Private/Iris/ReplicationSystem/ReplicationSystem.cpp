@@ -24,6 +24,7 @@
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/ReplicationTypes.h"
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
+#include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
 #include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
@@ -104,8 +105,12 @@ public:
 			.bUseRemoteObjectReferences = Params.bUseRemoteObjectReferences,
 			.bAllowParallelTasks = Params.bAllowParallelTasks,
 			.bAllowMinimalUpdateIfNoConnections = Params.bAllowMinimalUpdateIfNoConnections,
+			.bUseSharedObjectReferenceCache = (Params.ProxyType == UE::Net::EProxyType::Backend)
 		}))
 	{
+		const bool bIsProxyBackend = (Params.ProxyType == UE::Net::EProxyType::Backend);
+		ensureMsgf(!bIsProxyBackend || (bIsProxyBackend && !InReplicationSystem->IsServer()), TEXT("A replication system configured as a proxy backend is expected to be a client connecting to a remote server."));
+
 		MetricNameTotalRootObjects = TEXT("TotalSubObjects");
 		MetricNameTotalSubObjects = TEXT("TotalRootObjects");
 		MetricNameAvgPendingObjectCount = TEXT("AvgPendingObjectCount");
@@ -160,6 +165,7 @@ public:
 			NetRefHandleManagerInitParams.InternalNetRefIndexInitSize = Params.InitialNetObjectListCount;
 			NetRefHandleManagerInitParams.InternalNetRefIndexGrowSize = Params.NetObjectListGrowCount;
 			NetRefHandleManagerInitParams.NetChunkedArrayCount = Params.PreAllocatedMemoryBuffersObjectCount;
+			NetRefHandleManagerInitParams.InitialNetRefHandleIndex = Params.InitialNetRefHandleIndex;
 			NetRefHandleManager.Init(NetRefHandleManagerInitParams);
 
 			NetRefHandleManager.GetOnMaxInternalNetRefIndexIncreasedDelegate().AddRaw(this, &FReplicationSystemImpl::OnMaxInternalNetRefIndexIncreased);
@@ -286,7 +292,7 @@ public:
 		// Init replication bridge
 		ReplicationSystemInternal.GetReplicationBridge()->Initialize(ReplicationSystem);
 
-		ReplicationSystemInternal.GetObjectReferenceCache().Init(ReplicationSystem);
+		ReplicationSystemInternal.GetObjectReferenceCache().Init(ReplicationSystem->IsServer());
 
 		// Init custom packagemap we use for capturing references for backwards compatible NetSerializers
 		{
@@ -834,6 +840,7 @@ void UReplicationSystem::Init(uint32 InId, const FReplicationSystemParams& Param
 	bAllowExecuteRPC = Params.bAllowExecuteRPC;
 	bAllowExecuteRepNotify = Params.bAllowExecuteRepNotifies;
 	bAlwaysSwapRolesOnReplication = Params.bAlwaysSwapRolesOnReplication;
+	ProxyType = Params.ProxyType;
 
 	ReplicationBridge = Params.ReplicationBridge;
 
@@ -2024,7 +2031,7 @@ void UReplicationSystem::AddReferencedObjects(UObject* InThis, FReferenceCollect
 	if (This->Impl.IsValid())
 	{
 		This->Impl->ReplicationSystemInternal.GetNetRefHandleManager().AddReferencedObjects(Collector);
-		This->Impl->ReplicationSystemInternal.GetObjectReferenceCache().AddReferencedObjects(Collector);
+		This->Impl->ReplicationSystemInternal.GetObjectReferenceCache().AddReferencedObjects(Collector, This);
 	}
 	Super::AddReferencedObjects(InThis, Collector);
 }
@@ -2131,6 +2138,10 @@ bool UReplicationSystem::IsUsingRemoteObjectReferences() const
 
 namespace UE::Net
 {
+	
+// FReplicationSystemFactory
+FReplicationSystemFactory::FReplicationSystemArray FReplicationSystemFactory::ReplicationSystems;
+TSharedPtr<UE::Net::Private::FObjectReferenceCache> FReplicationSystemFactory::SharedObjectReferenceCache;
 
 FReplicationSystemCreatedDelegate& FReplicationSystemFactory::GetReplicationSystemCreatedDelegate()
 {
@@ -2144,8 +2155,18 @@ FReplicationSystemDestroyedDelegate& FReplicationSystemFactory::GetReplicationSy
 	return Delegate;
 }
 
-// FReplicationSystemFactory
-FReplicationSystemFactory::FReplicationSystemArray FReplicationSystemFactory::ReplicationSystems;
+TSharedPtr<UE::Net::Private::FObjectReferenceCache> FReplicationSystemFactory::GetSharedObjectReferenceCache()
+{
+	if (!SharedObjectReferenceCache)
+	{
+		SharedObjectReferenceCache = MakeShared<UE::Net::Private::FObjectReferenceCache>();
+
+		// It's assumed that the shared object reference cache will be used by client replication systems.
+		SharedObjectReferenceCache->Init(false);
+	}
+
+	return SharedObjectReferenceCache;
+}
 
 UReplicationSystem* FReplicationSystemFactory::CreateReplicationSystem(const UReplicationSystem::FReplicationSystemParams& Params)
 {
@@ -2220,6 +2241,12 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 	System->Shutdown();
 	System->RemoveFromRoot();
 	System->MarkAsGarbage();
+
+	// If this is the last replication system, reset the shared object reference cache.
+	if (ReplicationSystems.IsEmpty())
+	{
+		SharedObjectReferenceCache.Reset();
+	}
 }
 
 TArrayView<UReplicationSystem*> FReplicationSystemFactory::GetAllReplicationSystems()

@@ -335,7 +335,8 @@ void FObjectNetSerializerBase<T>::Quantize(FNetSerializationContext& Context, co
 	else
 	{
 		UObject* SourceObject = GetRawPtrValue(Source);
-		Target.SetNetReference(Context, Args, Context.IsInitializingDefaultState() ? FNetObjectReference() : InternalContext->ObjectReferenceCache->GetOrCreateObjectReference(SourceObject));
+		UReplicationSystem* ReplicationSystem = InternalContext->ReplicationSystem;
+		Target.SetNetReference(Context, Args, Context.IsInitializingDefaultState() ? FNetObjectReference() : InternalContext->ObjectReferenceCache->GetOrCreateObjectReference(SourceObject, ReplicationSystem));
 	}
 }
 

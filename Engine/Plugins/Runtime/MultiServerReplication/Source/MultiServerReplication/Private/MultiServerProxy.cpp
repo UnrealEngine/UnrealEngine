@@ -502,6 +502,7 @@ bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 {
 	// Called before InitBase() because the values can be used during driver initialization.
 	EnableExecuteRPCFunctions(false);
+	SetProxyType(UE::Net::EProxyType::Backend);
 
 	bool bSuccess = Super::InitBase(bInitAsClient, InNotify, URL, bReuseAddressAndPort, Error);
 
@@ -734,6 +735,7 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	DisableActorLogicAndGameCode();
 	EnableRoleSwappingOfAllActors(true);
 	EnableReplicationOfActorsWithAnyRole(true);
+	SetProxyType(UE::Net::EProxyType::Frontend);
 
 	const bool bSuccess = Super::InitBase(bInitAsClient, ProxyListenerNotify, URL, bReuseAddressAndPort, Error);
 

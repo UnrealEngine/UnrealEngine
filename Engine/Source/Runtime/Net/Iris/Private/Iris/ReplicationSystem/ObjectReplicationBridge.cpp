@@ -333,12 +333,12 @@ FString UObjectReplicationBridge::DescribeObjectReference(const UE::Net::FNetObj
 
 UE::Net::FNetObjectReference UObjectReplicationBridge::GetOrCreateObjectReference(const UObject* Instance) const
 {
-	return GetObjectReferenceCache()->GetOrCreateObjectReference(Instance);
+	return GetObjectReferenceCache()->GetOrCreateObjectReference(Instance, GetReplicationSystem());
 }
 
 UE::Net::FNetObjectReference UObjectReplicationBridge::GetOrCreateObjectReference(const FString& Path, const UObject* Outer) const
 {
-	return GetObjectReferenceCache()->GetOrCreateObjectReference(Path, Outer);
+	return GetObjectReferenceCache()->GetOrCreateObjectReference(Path, Outer, GetReplicationSystem());
 }
 
 void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const UE::Net::FDestructionParameters& Parameters)
@@ -559,12 +559,12 @@ bool UObjectReplicationBridge::IsNetRefHandlePreRegistered(FNetRefHandle Handle)
 
 UE::Net::FNetRefHandle UObjectReplicationBridge::PreRegisterNewObjectReferenceHandle(UObject* Instance)
 {
-	return ObjectReferenceCache->PreRegisterObjectReferenceHandle(Instance);
+	return ObjectReferenceCache->PreRegisterObjectReferenceHandle(Instance, GetReplicationSystem());
 }
 
 void UObjectReplicationBridge::PreRegisterObjectWithReferenceHandle(const UObject* Instance, FNetRefHandle Handle)
 {
-	ObjectReferenceCache->AddPreRegisteredReference(Handle, Instance);
+	ObjectReferenceCache->AddPreRegisteredReference(Handle, Instance, ReplicationSystem);
 }
 
 UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId)
@@ -572,7 +572,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	FNetRefHandle AllocatedRefHandle = ObjectReferenceCache->CreateObjectReferenceHandle(Instance);
+	FNetRefHandle AllocatedRefHandle = ObjectReferenceCache->CreateObjectReferenceHandle(Instance, GetReplicationSystem());
 
 	// If we failed to assign a handle, or if the Handle already is replicating, just return the handle
 	if (!AllocatedRefHandle.IsValid())
@@ -1201,22 +1201,28 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 		// Now ask the object's factory to handle the destruction
 		if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyContext.DestroyedInstance)))
 		{
-			if (UNetObjectFactory* Factory = GetNetFactory(NetFactoryId))
+			if (DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
 			{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				// Call the deprecated function
-				if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+				if (UNetObjectFactory* Factory = GetNetFactory(NetFactoryId))
 				{
-					Factory->DestroyReplicatedObject(DestroyContext);
-				}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// Call the deprecated function
+					if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+					{
+						Factory->DestroyReplicatedObject(DestroyContext);
+					}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-				Factory->DetachedFromReplication(DestroyContext);
+					Factory->DetachedFromReplication(DestroyContext);
+				}
 			}
 		}
 	}
-	
-	UnregisterInstance(Handle);	
+
+	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
+	{
+		UnregisterInstance(Handle);
+	}
 }
 
 void UObjectReplicationBridge::DetachSubObjectInstancesFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
@@ -1335,7 +1341,23 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	// Instantiate the replicated object
 	const UNetObjectFactory::FInstantiateContext InstantiateContext(WantedNetHandle, Context.SerializationContext.GetInternalContext()->ResolveContext, RootObjectOfSubObject);
 	
-	const UNetObjectFactory::FInstantiateResult Result = Factory->InstantiateReplicatedObjectFromHeader(InstantiateContext, Header.Get());
+	UNetObjectFactory::FInstantiateResult Result;
+
+	if (GetReplicationSystem()->GetProxyType() == UE::Net::EProxyType::Backend)
+	{
+		const FNetRefHandle CompleteLookupNetHandle = NetRefHandleManager->MakeNetRefHandle(WantedNetHandle.GetId(), GetReplicationSystem()->GetId());
+		if (UObject* ExistingObject = GetObjectReferenceCache()->GetObjectFromReferenceHandle(CompleteLookupNetHandle))
+		{
+			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("CreateNetRefHandleFromRemote: Reusing existing object found in the object reference cache: Object: %s NetHandle: %s"), *GetNameSafe(ExistingObject), *CompleteLookupNetHandle.ToString());
+
+			Result = { .Instance = ExistingObject };
+		}
+	}
+	
+	if (!Result.Instance)
+	{
+		Result = Factory->InstantiateReplicatedObjectFromHeader(InstantiateContext, Header.Get());
+	}
 
 	// Failed ?
 	if (!Result.Instance)
@@ -3099,7 +3121,7 @@ void UObjectReplicationBridge::OnErrorBlockedByAsyncLoading(FNetRefHandle RefHan
 	
 	for (FNetRefHandle MustBeMappedRef : MustBeMappedRefs)
 	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("AsyncLoading reference: %s | PathName: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(MustBeMappedRef), GetObjectReferenceCache()->GetObjectRelativePath(MustBeMappedRef));
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("AsyncLoading reference: %s | PathName: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(MustBeMappedRef), GetObjectReferenceCache()->GetObjectRelativePath(MustBeMappedRef, ReplicationSystem));
 	}
 		
 	ensureMsgf(false, TEXT("Blocked by AsyncLoading error: Replication blocked for %s due to %d unmapped references."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), MustBeMappedRefs.Num());
