@@ -14505,7 +14505,23 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 	const bool bConfigCanUseIris = IrisConfig && IrisConfig->bCanUseIris;
 	const bool bIsEngineDefaultIris = UE::Net::ShouldUseIrisReplication();
 
+	// Default preference: use Iris if the config can & the engine cvar is enabled.
 	bool bUseIrisRepSystem = bConfigCanUseIris && bIsEngineDefaultIris;
+
+	if (IrisConfig)
+	{
+		if (IrisConfig->PreferredReplicationSystem == EReplicationSystem::Iris)
+		{
+			// If Iris is preferred and can be used, use it (unless overridden below)
+			UE_CLOG(!bConfigCanUseIris, LogNet, Log, TEXT("NetDriver %s (NetDefinition %s) is configured to prefer the Iris replication system, but bCanUseIris is false."), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+			bUseIrisRepSystem = bConfigCanUseIris;
+		}
+		else if (IrisConfig->PreferredReplicationSystem == EReplicationSystem::Generic)
+		{
+			// If Generic is preferred, use it (unless overridden below)
+			bUseIrisRepSystem = false;
+		}
+	}
 
 	if (UGameInstance* ContextGameInstance = Context.OwningGameInstance)
 	{

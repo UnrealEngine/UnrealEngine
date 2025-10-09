@@ -274,6 +274,13 @@ struct FIrisNetDriverConfig
 	 */
 	UPROPERTY()
 	bool bCanUseIris = false;
+
+	/**
+	 * Sets the preferred replication system for this NetDriver. This is the one that will be used unless it's overridden
+	 * by bCanUseIris, UGameInstance::GetDesiredReplicationSystem, or AGameModeBase::GameNetDriverReplicationSystem.
+	 */
+	UPROPERTY()
+	EReplicationSystem PreferredReplicationSystem = EReplicationSystem::Default;
 };
 
 
