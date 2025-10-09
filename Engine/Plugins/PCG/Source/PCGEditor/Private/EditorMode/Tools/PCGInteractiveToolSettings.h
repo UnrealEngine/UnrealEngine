@@ -259,8 +259,11 @@ private:
 	UFUNCTION()
 	bool HasGeneratedPCGComponent() const;
 
-	UPROPERTY(meta = (TransientToolProperty))
+	UPROPERTY(Transient, meta = (TransientToolProperty))
 	TObjectPtr<UPCGGraphInstance> GraphInstanceCache;
+
+	UPROPERTY(Transient, meta = (TransientToolProperty))
+	TSet<FName> WorkingDataToolStartSet;
 
 	TWeakObjectPtr<UInteractiveTool> Tool = nullptr;
 };
