@@ -4700,7 +4700,6 @@ Trace.beginSection("UI Building");
 			// Need to create our surface view here regardless of if we are going to end up using it
 			getWindow().takeSurface(null);
 			MySurfaceView = new SurfaceView(getThisActivity());
-			MySurfaceView.setBackgroundColor(Color.TRANSPARENT);
 			MySurfaceView.getHolder().addCallback(this);
 			containerFrameLayout.addView(MySurfaceView);
 			containerFrameLayout.addView(virtualKeyboardLayout);
