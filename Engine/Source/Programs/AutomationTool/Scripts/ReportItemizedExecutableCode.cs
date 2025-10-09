@@ -34,10 +34,72 @@ namespace ReportItemizedExecutableCode.Automation
 		}
 	};
 
+	/// <summary>
+	/// Generates itemized reports of executable and module sizes in a CSV format suitable for PerfReportServer.
+	/// This tool has two main functions:
+	/// 1. Itemize a single, primary executable using Bloaty (`-ExeToItemize`).
+	/// 2. Scan a directory for Merged Modules (`-DllRoot`), creating a summary rollup and optional per-module Bloaty reports.
+	/// </summary>
+	/// <remarks>
+	/// The tool is platform-aware and can be configured with various filters to target specific builds
+	/// </remarks>
+	/// <example>
+	/// <code>
+	/// // EXAMPLE 1: Legacy analysis of a single, monolithic Windows executable.
+	/// // This shows the original functionality of the tool, without Merged Modules support.
+	/// RunUAT.bat ReportItemizedExecutableCode ^
+	///   -ExeToItemize={PathToStagedBinaries}/Win64/FortniteClient-Win64-Shipping.exe ^
+	///   -SymbolsExe={PathToStagedBinaries}/Win64/FortniteClient-Win64-Shipping.pdb ^
+	///   -ReportPath={PathToBuildArtifacts}/Reports
+	/// </code>
+	/// </example>
+	/// <example>
+	/// <code>
+	/// // EXAMPLE 2: Typical usage for analyzing Merged Modules on Switch (packaged NROs only):
+	/// RunUAT.bat ReportItemizedExecutableCode ^
+	///   -ExeToItemize={PathToStagedBinaries}/Switch/FortniteClient-Switch-Shipping.nro ^
+	///   -ReportPath={PathToBuildArtifacts}/Reports ^
+	///   -DllRoot={PathToStagedBinaries}/Switch ^
+	///   -Platform=Switch ^
+	///   -PackagedOnly=true ^
+	///   -ConfigFilter=Switch-Shipping ^
+	///   -PerDllReports=true ^
+	///   -DllReportsSubdir=DLL ^
+	///   -SkipExeItemization=true
+	/// </code>
+	/// </example>
+	/// <example>
+	/// <code>
+	/// // EXAMPLE 3: Typical usage for analyzing Merged Modules on Android (where per-DLL itemization works well):
+	/// RunUAT.bat ReportItemizedExecutableCode ^
+	///   -ExeToItemize={PathToStagedBinaries}\Android\libUnreal.so ^
+	///   -ReportPath={PathToBuildArtifacts}/Reports ^
+	///   -DllRoot={PathToStagedBinaries}/Android ^
+	///   -Platform=Android ^
+	///   -PerDllReports=true ^
+	///   -DllReportsSubdir=DLL ^
+	///   -SkipExeItemization=true
+	/// </code>
+	/// </example>
+
 	[Help("Reports itemized binary size in a format consumed by PerfReportServer")]
 	[ParamHelp("ExeToItemize", "Absolute path to the binary to itemize", ParamType = typeof(FileReference))]
 	[ParamHelp("SymbolsExe", "Absolute path to the symbolicated binary", ParamType = typeof(FileReference))]
 	[ParamHelp("ReportPath", "Absolute path to the directory to write the reports to.", ParamType = typeof(DirectoryReference))]
+
+	// Merged Modules (optional flags)
+	[ParamHelp("DllRoot", "Root folder to scan for merged modules (staged outputs). If omitted, merged-modules logic is skipped.", ParamType = typeof(DirectoryReference))]
+	[ParamHelp("Platform", "Target platform for module scan: Auto|Switch|Win64|PS4|PS5|Android|iOS|Xbox (default: Auto)", ParamType = typeof(string))]
+	[ParamHelp("ModuleExts", "Override module extensions (comma-separated, e.g. .nro,.dll). Default chosen by Platform.", ParamType = typeof(string))]
+	[ParamHelp("EagerPrefixes", "Override 'eager' name prefixes (semicolon-separated, e.g. EOS;KITT).", ParamType = typeof(string))]
+	[ParamHelp("PackageMarkerSuffixes", "Override package marker suffixes (semicolon-separated, e.g. .nspd).", ParamType = typeof(string))]
+	[ParamHelp("MergedModulesCsvName", "Output filename for merged-modules rollup CSV (default: MergedModules.csv).", ParamType = typeof(string))]
+	[ParamHelp("PackagedOnly", "If true, only include modules contained in a package folder that matches 'PackageMarkerSuffixes' (e.g. .nspd).", ParamType = typeof(bool))]
+	[ParamHelp("ConfigFilter", "If set, only include packages whose name contains this token (e.g. Switch-Shipping or Switch-Test).", ParamType = typeof(string))]
+	[ParamHelp("PerDllReports", "If true, also run the existing bloaty 'Sections' and 'Itemized' reports per DLL, writing separate CSVs. (Note: bloaty must support the module format.)", ParamType = typeof(bool))]
+	[ParamHelp("DllReportsSubdir", "Subdirectory under ReportPath for per-DLL CSVs (default: DLL).", ParamType = typeof(string))]
+	[ParamHelp("DllReportsDOP", "Max degree of parallelism for per-DLL reports (default: Environment.ProcessorCount/2).", ParamType = typeof(int))]
+	[ParamHelp("SkipExeItemization", "If true, do not run bloaty on the main executable; only run merged-modules logic (if DllRoot is set).", ParamType = typeof(bool))]
 	class ReportItemizedExecutableCode : BuildCommand
 	{
 		private string[] GetReportDestDirectories()
@@ -134,7 +196,7 @@ namespace ReportItemizedExecutableCode.Automation
 			for (int IdxElem = PathElements.Length - 2; IdxElem >= 0; --IdxElem)
 			{
 				string ModuleCandidate = PathElements[IdxElem];
-				
+
 				bool SkipThisDirectory = false;
 				foreach (string UndesirableModuleName in NamesThatCannotBeModuleNames)
 				{
@@ -265,16 +327,46 @@ namespace ReportItemizedExecutableCode.Automation
 
 		public override void ExecuteBuild()
 		{
-			FileReference ExecutableFileToItemize = ParseRequiredFileReferenceParam("ExeToItemize");
-
+			FileReference Exe = ParseRequiredFileReferenceParam("ExeToItemize");
 			string[] DestDirs = GetReportDestDirectories();
 
-			string ItemizedReportName = ExecutableFileToItemize.GetFileNameWithoutExtension() + "_ItemizedModules.csv";
-			WriteItemizedReport(ExecutableFileToItemize, DestDirs.Select(DirPath => Path.Combine(DirPath, ItemizedReportName)).ToArray());
+			bool SkipExe = ParseParamBool("SkipExeItemization");
 
-			string SectionsReportName = ExecutableFileToItemize.GetFileNameWithoutExtension() + "_Sections.csv";
-			WriteSectionsReport(ExecutableFileToItemize, DestDirs.Select(DirPath => Path.Combine(DirPath, SectionsReportName)).ToArray());
+			// --- SECTION 1: Original functionality for itemizing a single executable ---
+			// Can be skipped with -SkipExeItemization=true if only Merged Module analysis is needed.
+
+			if (!SkipExe)
+			{
+				try
+				{
+					string ItemizedName = Exe.GetFileNameWithoutExtension() + "_ItemizedModules.csv";
+					WriteItemizedReport(Exe, DestDirs.Select(d => Path.Combine(d, ItemizedName)).ToArray());
+				}
+				catch (Exception ex)
+				{
+					Console.WriteLine($"Skipping ItemizedModules (EXE): {ex.Message}");
+				}
+
+				try
+				{
+					string SectionsName = Exe.GetFileNameWithoutExtension() + "_Sections.csv";
+					WriteSectionsReport(Exe, DestDirs.Select(d => Path.Combine(d, SectionsName)).ToArray());
+				}
+				catch (Exception ex)
+				{
+					Console.WriteLine($"Skipping Sections (EXE): {ex.Message}");
+				}
+			}
+
+			// --- SECTION 2: New functionality for Merged Modules analysis ---
+			// This logic only runs if -DllRoot is provided on the command line.
+			DirectoryReference DllRoot = ParseOptionalDirectoryReferenceParam("DllRoot");
+			if (DllRoot != null)
+			{
+				ExecuteMergedModulesAnalysis(DllRoot, DestDirs);
+			}
 		}
+
 
 		private void WriteItemizedReport(FileReference ExecutableFileToItemize, string[] DestPaths)
 		{
@@ -282,7 +374,7 @@ namespace ReportItemizedExecutableCode.Automation
 
 			// Hack for quick iteration on formatting (run bloaty manually and just point this at the csv file)
 			//HardCodedResults = FileReference.ReadAllText(ExecutableFileToItemize);
-			
+
 			System.Console.WriteLine("\n\n\n\nExecuting itemization of executable: {0}", ExecutableFileToItemize);
 			if (ExecutableFileWithSymbols != null)
 			{
@@ -307,7 +399,7 @@ namespace ReportItemizedExecutableCode.Automation
 				}
 			}
 
-			System.Console.WriteLine("\n\n\n\nAdditionally, {0} source files of {1} bytes ({2:F2} MB in total) failed to be categorized:", 
+			System.Console.WriteLine("\n\n\n\nAdditionally, {0} source files of {1} bytes ({2:F2} MB in total) failed to be categorized:",
 				Info.SourcesWithoutModule.Count, Info.TotalSizeForSourcesWithoutModule, Info.TotalSizeForSourcesWithoutModule / (1024.0 * 1024.0));
 			if (Info.SourcesWithoutModule.Count > 0)
 			{
@@ -333,7 +425,7 @@ namespace ReportItemizedExecutableCode.Automation
 
 			// Create a new string builder for CSV output
 			StringBuilder Builder = new StringBuilder("Module,Megabytes,Bytes\n");
-			
+
 			foreach (KeyValuePair<string, uint> ModInfo in ModInfos)
 			{
 				System.Console.WriteLine("{0}, {1:F2}, {2}", ModInfo.Key, ModInfo.Value / (1024.0 * 1024.0), ModInfo.Value);
@@ -442,5 +534,354 @@ namespace ReportItemizedExecutableCode.Automation
 				throw new AutomationException("bloaty.exe is not found at '{0}'", BloatyExePath);
 			}
 		}
+
+		private void ExecuteMergedModulesAnalysis(DirectoryReference DllRoot, string[] DestDirs)
+		{
+			string PlatformArg = ParseParamValue("Platform") ?? "Auto";
+			string ExtsArg = ParseParamValue("ModuleExts");
+			string EagerArg = ParseParamValue("EagerPrefixes");
+			string PkgArg = ParseParamValue("PackageMarkerSuffixes");
+			string MmCsv = ParseParamValue("MergedModulesCsvName") ?? "MergedModules.csv";
+
+			bool PackagedOnly = ParseParamBool("PackagedOnly");
+			string ConfigFilter = ParseParamValue("ConfigFilter");
+
+			bool PerDll = ParseParamBool("PerDllReports");
+			string DllSubdir = ParseParamValue("DllReportsSubdir") ?? "DLL";
+			int Dop = 0;
+			int.TryParse(ParseParamValue("DllReportsDOP") ?? "", out Dop);
+
+			// Create a configuration object based on the specified platform and any CLI overrides.
+			// This determines which file extensions to look for, what defines an "eager" module, etc.
+			var Cfg = MergedModulePlatformConfig.Create(PlatformArg, ExtsArg, EagerArg, PkgArg);
+			Console.WriteLine($"Platform={Cfg.Platform}, Exts=[{string.Join(",", Cfg.ModuleExtensions)}], Eager=[{string.Join(";", Cfg.EagerPrefixes)}], PackageMarkers=[{string.Join(";", Cfg.PackageMarkerSuffixes)}], PackagedOnly={PackagedOnly}, ConfigFilter='{ConfigFilter}'");
+
+			// 1) Scan the DllRoot directory to find all relevant module files.
+			var Modules = MergedModuleScanner.EnumerateModules(DllRoot, Cfg, PackagedOnly, ConfigFilter);
+
+			// 2) Write the main Merged Modules summary report to each destination directory.
+			foreach (string DestDir in DestDirs)
+			{
+				string OutPath = Path.Combine(DestDir, MmCsv);
+				try
+				{
+					MergedModuleScanner.WriteMergedModulesRollupCsv(OutPath, Modules);
+					Console.WriteLine($"Wrote Merged Modules rollup report: {OutPath}");
+				}
+				catch (Exception ex)
+				{
+					Console.WriteLine($"Failed to write Merged Modules rollup report: {OutPath}: {ex.Message}");
+				}
+			}
+
+			// 3) Optional: If requested, run detailed Bloaty reports on each individual module.
+			// This is performed in parallel to improve performance.
+			if (PerDll && Modules.Count > 0)
+			{
+				if (Dop <= 0)
+				{
+					Dop = Math.Max(1, Environment.ProcessorCount / 2);
+				}
+				Console.WriteLine($"Per-DLL reports enabled. Modules={Modules.Count}, MaxDOP={Dop}");
+
+				var Options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Dop };
+
+
+				// This process is "best-effort". If Bloaty fails for one module (e.g., unsupported format),
+				// it creates placeholder files and continues, ensuring the entire automation job does not fail.
+				System.Threading.Tasks.Parallel.ForEach(Modules, Options, Mod =>
+				{
+					foreach (string Root in DestDirs)
+					{
+						string DllDir = Path.Combine(Root, DllSubdir, Mod.Name); // mod.Name is the module's filename without the extension (e.g., "EOSSDK-Switch-Shipping")
+						Directory.CreateDirectory(DllDir); // ensure dir exists even if bloaty fails
+
+						string Itemized = Path.Combine(DllDir, $"{Mod.Name}_ItemizedModules.csv");
+						string Sections = Path.Combine(DllDir, $"{Mod.Name}_Sections.csv");
+
+						try
+						{
+							// Attempt to generate both itemized and sections reports for this module.
+							WriteItemizedReport(new FileReference(Mod.Path), new[] { Itemized });
+							WriteSectionsReport(new FileReference(Mod.Path), new[] { Sections });
+							Console.WriteLine($"Wrote per-DLL bloaty for {Mod.Name}");
+						}
+						catch (Exception ex)
+						{
+							// If Bloaty fails, create a marker file with the error message.
+							string Marker = Path.Combine(DllDir, $"{Mod.Name}_BloatySkipped.txt");
+							File.WriteAllText(Marker, ex.Message);
+
+							// Also create header-only CSVs so downstream tools like PRS find a consistent file layout.
+							if (!File.Exists(Itemized))
+							{
+								File.WriteAllText(Itemized, "Module,Megabytes,Bytes\n");
+							}
+							if (!File.Exists(Sections))
+							{
+								File.WriteAllText(Sections, "Section,Megabytes,Bytes\n");
+							}
+							Console.WriteLine($"Per-DLL bloaty skipped for {Mod.Name}: {ex.Message}");
+						}
+					}
+				});
+			}
+		}
 	}
+
+	// ===== Platform config for merged-modules scan =====
+	// Represents the target platform for a Merged Modules scan.
+	internal enum MergedModulePlatform
+	{
+		Auto, Switch, Win64, PS4, PS5, Android, iOS, Xbox
+	}
+
+	// Holds all configuration for a Merged Modules scan, including platform-specific defaults
+	// that can be overridden by command-line arguments.
+	internal sealed class MergedModulePlatformConfig
+	{
+		public MergedModulePlatform Platform { get; private set; }
+		public string[] ModuleExtensions { get; private set; }      // e.g. .nro, .dll, .so
+		public string[] EagerPrefixes { get; private set; }         // e.g. EOS, KITT
+		public string[] PackageMarkerSuffixes { get; private set; } // e.g. .nspd (Switch)
+
+		private MergedModulePlatformConfig() { }
+
+		// Creates a new configuration instance, establishing defaults based on the platform and then applying any command-line overrides.
+		public static MergedModulePlatformConfig Create(string PlatformArg, string ExtsArg, string EagerArg, string PkgArg)
+		{
+			var Cfg = new MergedModulePlatformConfig();
+			Cfg.Platform = ParsePlatform(PlatformArg);
+
+			// Defaults per platform
+			switch (Cfg.Platform)
+			{
+				case MergedModulePlatform.Switch:
+					Cfg.ModuleExtensions = new[] { ".nro" };
+					Cfg.EagerPrefixes = new[] { "EOS", "KITT" };
+					Cfg.PackageMarkerSuffixes = new[] { ".nspd" };
+					break;
+
+				case MergedModulePlatform.Win64:
+					Cfg.ModuleExtensions = new[] { ".dll" };
+					Cfg.EagerPrefixes = new[] { "EOS", "KITT" };
+					Cfg.PackageMarkerSuffixes = Array.Empty<string>();
+					break;
+
+				case MergedModulePlatform.Xbox:
+					Cfg.ModuleExtensions = new[] { ".dll" }; // treat like Win64 by default
+					Cfg.EagerPrefixes = new[] { "EOS", "KITT" };
+					Cfg.PackageMarkerSuffixes = Array.Empty<string>();
+					break;
+
+				case MergedModulePlatform.PS4:
+				case MergedModulePlatform.PS5:
+					Cfg.ModuleExtensions = new[] { ".sprx", ".prx" };
+					Cfg.EagerPrefixes = new[] { "EOS", "KITT" };
+					Cfg.PackageMarkerSuffixes = Array.Empty<string>();
+					break;
+
+				case MergedModulePlatform.Android:
+					Cfg.ModuleExtensions = new[] { ".so" };
+					Cfg.EagerPrefixes = new[] { "EOS", "KITT" };
+					Cfg.PackageMarkerSuffixes = Array.Empty<string>();
+					break;
+
+				case MergedModulePlatform.iOS:
+					Cfg.ModuleExtensions = new[] { ".dylib" };
+					Cfg.EagerPrefixes = new[] { "EOS", "KITT" };
+					Cfg.PackageMarkerSuffixes = Array.Empty<string>();
+					break;
+
+				case MergedModulePlatform.Auto:
+				default:
+					Cfg.ModuleExtensions = Array.Empty<string>(); // auto-detect later
+					Cfg.EagerPrefixes = new[] { "EOS", "KITT" };
+					Cfg.PackageMarkerSuffixes = new[] { ".nspd" }; // helpful for Switch
+					break;
+			}
+
+			// Overrides from CLI
+			if (!string.IsNullOrWhiteSpace(ExtsArg))
+			{
+				Cfg.ModuleExtensions = ExtsArg.Split(',').Select(s => s.Trim()).Where(s => s.StartsWith(".")).ToArray();
+			}
+
+			if (!string.IsNullOrWhiteSpace(EagerArg))
+			{
+				Cfg.EagerPrefixes = EagerArg.Split(';').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+			}
+
+			if (!string.IsNullOrWhiteSpace(PkgArg))
+			{
+				Cfg.PackageMarkerSuffixes = PkgArg.Split(';').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+			}
+
+			return Cfg;
+		}
+
+		public static MergedModulePlatform ParsePlatform(string S)
+		{
+			if (string.IsNullOrWhiteSpace(S))
+			{
+				return MergedModulePlatform.Auto;
+			}
+			S = S.Trim().ToLowerInvariant();
+			return S switch
+			{
+				"switch" => MergedModulePlatform.Switch,
+				"win64" or "windows" => MergedModulePlatform.Win64,
+				"ps4" => MergedModulePlatform.PS4,
+				"ps5" => MergedModulePlatform.PS5,
+				"android" => MergedModulePlatform.Android,
+				"ios" => MergedModulePlatform.iOS,
+				"xbox" or "xsx" or "xboxone" or "xboxseries" => MergedModulePlatform.Xbox,
+				_ => MergedModulePlatform.Auto,
+			};
+		}
+	}
+
+	// ===== Scanner/writer for merged-modules rollup  =====
+	// Provides functionality to scan a directory for platform-specific modules (e.g., .dll, .nro),
+	// gather metadata about them, and write a summary "rollup" CSV report.
+	internal static class MergedModuleScanner
+	{
+		internal sealed class Row
+		{
+			public string Name = "";
+			public long Bytes;
+			public double MB;
+			public string Package = "";
+			public string Bucket = "demand"; // or "eager"
+			public string Path = "";
+		}
+
+		// Scans the given root directory for module files based on the platform configuration.
+		// <param name="root">The directory to scan recursively.</param>
+		// <param name="cfg">The platform configuration determining which files to find.</param>
+		// <param name="packagedOnly">If true, only includes modules found within a recognized package folder.</param>
+		// <param name="configFilter">If set, only includes modules from packages whose names contain this string.</param>
+		// <returns>A list of Row objects, one for each module found.</returns>
+		public static List<Row> EnumerateModules(DirectoryReference Root, MergedModulePlatformConfig Cfg, bool PackagedOnly, string ConfigFilter)
+		{
+			var Exts = (Cfg.ModuleExtensions.Length > 0) ? Cfg.ModuleExtensions : AutoDetectExtensions(Root);
+			if (Exts.Length == 0)
+			{
+				throw new InvalidOperationException($"Could not auto-detect module extensions under: {Root.FullName}. Provide -ModuleExts or -Platform.");
+			}
+
+			var Rows = new List<Row>();
+			var EagerSet = new HashSet<string>(Cfg.EagerPrefixes.Select(p => p.ToUpperInvariant()));
+
+			foreach (string Ext in Exts)
+			{
+				foreach (string File in Directory.EnumerateFiles(Root.FullName, "*" + Ext, SearchOption.AllDirectories))
+				{
+					var Fi = new FileInfo(File);
+					string Package = TryFindPackage(Fi.Directory, Cfg.PackageMarkerSuffixes);
+
+					// PackagedOnly: require a package match if markers are defined
+					if (PackagedOnly && Cfg.PackageMarkerSuffixes.Length > 0 && string.IsNullOrEmpty(Package))
+					{
+						continue;
+					}
+
+					// ConfigFilter: include only packages whose name contains the token
+					if (!string.IsNullOrEmpty(ConfigFilter) &&
+						(string.IsNullOrEmpty(Package) || !Package.Contains(ConfigFilter, StringComparison.InvariantCultureIgnoreCase)))
+					{
+						continue;
+					}
+					string Name = Path.GetFileNameWithoutExtension(Fi.Name);
+					long Bytes = Fi.Length;
+					string Bucket = IsEager(Name, EagerSet) ? "eager" : "demand";
+
+					Rows.Add(new Row
+					{
+						Name = Name,
+						Bytes = Bytes,
+						MB = Bytes / (1024.0 * 1024.0),
+						Package = Package,
+						Bucket = Bucket,
+						Path = Fi.FullName
+					});
+				}
+			}
+
+			return Rows.OrderByDescending(R => R.Bytes).ToList();
+		}
+
+		// Writes the provided list of module rows to a CSV file.
+		public static void WriteMergedModulesRollupCsv(string OutCsvPath, List<Row> Rows)
+		{
+			long Total = Rows.Sum(R => R.Bytes);
+
+			var Sb = new StringBuilder("Name,Bytes,Megabytes,Package,Bucket,Path\n");
+			foreach (var R in Rows)
+			{
+				Sb.AppendLine($"{R.Name},{R.Bytes},{R.MB:F2},{R.Package},{R.Bucket},{R.Path}");
+			}
+			Sb.AppendLine($"_MM_Total,{Total},{(Total / (1024.0 * 1024.0)):F2},,,");
+
+			var Dir = Path.GetDirectoryName(OutCsvPath);
+			if (!string.IsNullOrEmpty(Dir))
+			{
+				Directory.CreateDirectory(Dir);
+			}
+			File.WriteAllText(OutCsvPath, Sb.ToString());
+		}
+
+		// Writer calls Enumerate+Write to preserve API if you call it elsewhere
+		public static void WriteMergedModulesRollupCsv(DirectoryReference Root, string OutCsvPath, MergedModulePlatformConfig Cfg)
+		{
+			var Rows = EnumerateModules(Root, Cfg, PackagedOnly: false, ConfigFilter: null);
+			WriteMergedModulesRollupCsv(OutCsvPath, Rows);
+		}
+
+		// Attempts to automatically detect the correct module extension by searching for known types.
+		private static string[] AutoDetectExtensions(DirectoryReference Root)
+		{
+			var Candidates = new[] { ".nro", ".dll", ".sprx", ".prx", ".so", ".dylib" };
+			foreach (var Ext in Candidates)
+			{
+				if (Directory.EnumerateFiles(Root.FullName, "*" + Ext, SearchOption.AllDirectories).Any())
+				{
+					return new[] { Ext };
+				}
+			}
+			return Array.Empty<string>();
+		}
+
+		// Checks if a module name matches any of the "eager-loaded" prefixes.
+		private static bool IsEager(string Name, HashSet<string> EagerPrefixesUpper)
+		{
+			string Upper = Name.ToUpperInvariant();
+			foreach (string P in EagerPrefixesUpper)
+			{
+				if (Upper.StartsWith(P)) { return true; }
+			}
+
+			return false;
+			
+		}
+
+		// Walks up the directory tree to find a parent folder whose name indicates it is a package.
+		private static string TryFindPackage(DirectoryInfo Start, string[] Suffixes)
+		{
+			if (Start == null || Suffixes.Length == 0) { return ""; }
+			for (DirectoryInfo D = Start; D != null; D = D.Parent)
+			{
+				foreach (string Sfx in Suffixes)
+				{
+					if (D.Name.EndsWith(Sfx, StringComparison.InvariantCultureIgnoreCase))
+					{
+						return D.Name;
+					}
+				}
+			}
+			return "";
+		}
+	}
+
+
 }
