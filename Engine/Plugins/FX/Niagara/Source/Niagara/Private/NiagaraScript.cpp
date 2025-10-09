@@ -1483,9 +1483,9 @@ void UNiagaraScript::ComputeVMCompilationId_EmitterShared(FNiagaraVMExecutableDa
 
 void UNiagaraScript::InvalidateAndEmptyDefaultDataInterfaces(int32 SlackCount, EDataInterfaceInvalidationMode InvalidationMode)
 {
-	DataInterfacesPendingInvalidation.Reserve(DataInterfacesPendingInvalidation.Num() + CachedDefaultDataInterfaces.Num());
+	DataInterfacesPendingInvalidation.Reserve(DataInterfacesPendingInvalidation.Num() + CachedGraphDefaultDataInterfaces.Num());
 
-	for (FNiagaraScriptDataInterfaceInfo& DefaultDataInterface : CachedDefaultDataInterfaces)
+	for (FNiagaraScriptDataInterfaceDefaultInfo& DefaultDataInterface : CachedGraphDefaultDataInterfaces)
 	{
 		if (DefaultDataInterface.DataInterface)
 		{
@@ -1496,7 +1496,7 @@ void UNiagaraScript::InvalidateAndEmptyDefaultDataInterfaces(int32 SlackCount, E
 		}
 	}
 
-	CachedDefaultDataInterfaces.Empty(SlackCount);
+	CachedGraphDefaultDataInterfaces.Empty(SlackCount);
 
 	if (InvalidationMode == EDataInterfaceInvalidationMode::ProcessInvaliation)
 	{
@@ -1945,7 +1945,7 @@ void UNiagaraScript::PostLoad()
 
 #if WITH_EDITORONLY_DATA
 	// Because we might be using these cached data interfaces, we need to make sure that they are properly postloaded.
-	for (FNiagaraScriptDataInterfaceInfo& Info : CachedDefaultDataInterfaces)
+	for (FNiagaraScriptDataInterfaceDefaultInfo& Info : CachedGraphDefaultDataInterfaces)
 	{
 		if (Info.DataInterface)
 		{
@@ -2650,24 +2650,6 @@ FVersionedNiagaraScriptData* FVersionedNiagaraScript::GetScriptData() const
 }
 #endif
 
-UNiagaraDataInterface* ResolveDataInterface(const TMap<FName, UNiagaraDataInterface*>& ObjectNameMap, FName VariableName)
-{
-	UNiagaraDataInterface* const* FoundDI = ObjectNameMap.Find(VariableName);
-	if (FoundDI && *(FoundDI))
-	{
-		return *FoundDI;
-	}
-	return nullptr;
-}
-
-void DumpNameMap(const TMap<FName, UNiagaraDataInterface*>& ObjectNameMap)
-{
-	for (const TPair<FName, UNiagaraDataInterface*>& Pair : ObjectNameMap)
-	{
-		UE_LOG(LogNiagara, Log, TEXT("%s -> %s"), *Pair.Key.ToString(), *GetPathNameSafe(Pair.Value));
-	}
-}
-
 FName ResolveEmitterAlias(const FName& InName, const FString& InAlias)
 {
 	// If the alias is empty than the name can't be resolved.
@@ -2683,7 +2665,7 @@ FName ResolveEmitterAlias(const FName& InName, const FString& InAlias)
 	return Var.GetName();
 }
 
-void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& InCompileId, FNiagaraVMExecutableData& InScriptVM, const FString& EmitterUniqueName, const TMap<FName, UNiagaraDataInterface*>& ObjectNameMap, bool bApplyRapidIterationParameters)
+void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& InCompileId, FNiagaraVMExecutableData& InScriptVM, const TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>& GraphInputDataInterfaces, bool bApplyRapidIterationParameters)
 {
 	CachedScriptVMId = InCompileId;
 	CachedScriptVM = InScriptVM;
@@ -2706,37 +2688,24 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 	InvalidateAndEmptyDefaultDataInterfaces(CachedScriptVM.DataInterfaceInfo.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
 	for (const FNiagaraScriptDataInterfaceCompileInfo& Info : CachedScriptVM.DataInterfaceInfo)
 	{
-		int32 Idx = CachedDefaultDataInterfaces.AddDefaulted();
-		CachedDefaultDataInterfaces[Idx].UserPtrIdx = Info.UserPtrIdx;
-		CachedDefaultDataInterfaces[Idx].Name = ResolveEmitterAlias(Info.Name, EmitterUniqueName);
-		CachedDefaultDataInterfaces[Idx].CompileName = Info.Name;
-		CachedDefaultDataInterfaces[Idx].Type = Info.Type;
-		CachedDefaultDataInterfaces[Idx].SourceEmitterName = Info.SourceEmitterName;
-		CachedDefaultDataInterfaces[Idx].RegisteredParameterMapRead = ResolveEmitterAlias(Info.RegisteredParameterMapRead, EmitterUniqueName);
-		CachedDefaultDataInterfaces[Idx].RegisteredParameterMapWrite = ResolveEmitterAlias(Info.RegisteredParameterMapWrite, EmitterUniqueName);
-
-		// We compiled it just a bit ago, so we should be able to resolve it from the table that we passed in.
-		UNiagaraDataInterface* FindDIById = ResolveDataInterface(ObjectNameMap, CachedDefaultDataInterfaces[Idx].Name);
-		if (FindDIById != nullptr )
+		if (Info.SourceGraphInputDataInterfaceKey.IsValid())
 		{
-			CachedDefaultDataInterfaces[Idx].DataInterface = CopyDataInterface(FindDIById, this);
-			check(CachedDefaultDataInterfaces[Idx].DataInterface != nullptr);
-		}
-
-		if (CachedDefaultDataInterfaces[Idx].DataInterface == nullptr)
-		{
-			// Use the CDO since we didn't have a default..
-			UObject* Obj = Info.Type.GetClass()->GetDefaultObject(true);
-			CachedDefaultDataInterfaces[Idx].DataInterface = Cast<UNiagaraDataInterface>(CopyDataInterface(CastChecked<UNiagaraDataInterface>(Obj), this));
-
-			if (Info.bIsPlaceholder == false)
+			int32 Idx = CachedGraphDefaultDataInterfaces.AddDefaulted();
+			CachedGraphDefaultDataInterfaces[Idx].Id = Info.Id;
+			UNiagaraDataInterface*const* GraphInputDataInterfacePtr = GraphInputDataInterfaces.Find(Info.SourceGraphInputDataInterfaceKey);
+			if (GraphInputDataInterfacePtr != nullptr)
 			{
-				UE_LOG(LogNiagara, Display, TEXT("We somehow ended up with a data interface that we couldn't match post compile. This shouldn't happen. Creating a dummy to prevent crashes. DataInterfaceInfoName:%s Object:%s"), *Info.Name.ToString(), *GetPathNameSafe(this));
-				UE_LOG(LogNiagara, Log, TEXT("Object to Name map contents:"));
-				DumpNameMap(ObjectNameMap);
+				CachedGraphDefaultDataInterfaces[Idx].DataInterface = CopyDataInterface(*GraphInputDataInterfacePtr, this);
+			}
+			else
+			{
+				// Use the CDO since we didn't have a default..
+				UObject* Obj = Info.Type.GetClass()->GetDefaultObject(true);
+				CachedGraphDefaultDataInterfaces[Idx].DataInterface = Cast<UNiagaraDataInterface>(CopyDataInterface(CastChecked<UNiagaraDataInterface>(Obj), this));
+
+				UE_LOG(LogNiagara, Display, TEXT("We somehow ended up with an input data interface that we couldn't match post compile. This shouldn't happen. Creating a dummy to prevent crashes. DataInterfaceInfoName:%s Object:%s"), *Info.Name.ToString(), *GetPathNameSafe(this));
 			}
 		}
-		check(CachedDefaultDataInterfaces[Idx].DataInterface != nullptr);
 	}
 
 	CachedDefaultUObjects = CachedScriptVM.UObjectInfos;
@@ -3040,7 +3009,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 			if (BinaryToExecData(this, OutData, ExeData))
 			{
 				COOK_STAT(Timer.AddHit(OutData.Num()));
-				SetVMCompilationResults(LastGeneratedVMId, ExeData, FString(), RequestDuplicateData->GetObjectNameMap(), false);
+				SetVMCompilationResults(LastGeneratedVMId, ExeData, RequestDuplicateData->GetGraphInputDataInterfaces(), false);
 				return;
 			}
 		}
@@ -3054,7 +3023,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		TSharedPtr<FNiagaraVMExecutableData> ExeData = NiagaraModule.GetCompileJobResult(JobHandle, true, ScriptMetrics);
 		if (ExeData)
 		{
-			SetVMCompilationResults(LastGeneratedVMId, *ExeData, FString(), RequestDuplicateData->GetObjectNameMap(), false);
+			SetVMCompilationResults(LastGeneratedVMId, *ExeData, RequestDuplicateData->GetGraphInputDataInterfaces(), false);
 			// save result to the ddc
 			if (ExecToBinaryData(this, OutData, *ExeData))
 			{
@@ -3294,11 +3263,11 @@ bool UNiagaraScript::ShouldCompile(EShaderPlatform Platform) const
 
 	// Add all data interfaces
 	TSet<UClass*> DIUniqueClasses;
-	for (const FNiagaraScriptDataInterfaceInfo& DataInterfaceInfo : CachedDefaultDataInterfaces)
+	for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceInfo : CachedScriptVM.DataInterfaceInfo)
 	{
-		if (UNiagaraDataInterface* DataInterface = DataInterfaceInfo.DataInterface)
+		if (UClass* DataInterfaceClass = DataInterfaceInfo.Type.GetClass())
 		{
-			DIUniqueClasses.Add(DataInterface->GetClass());
+			DIUniqueClasses.Add(DataInterfaceClass);
 		}
 	}
 
@@ -3324,11 +3293,11 @@ void UNiagaraScript::ModifyCompilationEnvironment(EShaderPlatform Platform, stru
 #if WITH_EDITOR
 	// Add all data interfaces
 	TSet<UClass*> DIUniqueClasses;
-	for ( const FNiagaraScriptDataInterfaceInfo& DataInterfaceInfo : CachedDefaultDataInterfaces )
+	for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceInfo : CachedScriptVM.DataInterfaceInfo)
 	{
-		if ( UNiagaraDataInterface* DataInterface = DataInterfaceInfo.DataInterface )
+		if (UClass* DataInterfaceClass = DataInterfaceInfo.Type.GetClass())
 		{
-			DIUniqueClasses.Add(DataInterface->GetClass());
+			DIUniqueClasses.Add(DataInterfaceClass);
 		}
 	}
 
@@ -3684,12 +3653,6 @@ void UNiagaraScript::SyncAliases(const FNiagaraAliasContext& ResolveAliasesConte
 	// Sync up any simulation stage name references.
 	for (FSimulationStageMetaData& SimStageMetaData : GetVMExecutableData().SimulationStageMetaData)
 	{
-		if ( !SimStageMetaData.IterationDataInterface.IsNone() )
-		{
-			FNiagaraVariable Var(FNiagaraTypeDefinition(UNiagaraDataInterface::StaticClass()), SimStageMetaData.IterationDataInterface);
-			SimStageMetaData.IterationDataInterface = FNiagaraUtilities::ResolveAliases(Var, ResolveAliasesContext).GetName();
-		}
-
 		if (!SimStageMetaData.EnabledBinding.IsNone())
 		{
 			FNiagaraVariable Var(FNiagaraTypeDefinition::GetIntDef(), SimStageMetaData.EnabledBinding);
@@ -3809,13 +3772,13 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 		CachedScriptVMId = Script->CachedScriptVMId;
 		CachedParameterCollectionReferences = Script->CachedParameterCollectionReferences;
 		CachedDefaultUObjects = Script->CachedDefaultUObjects;
-		InvalidateAndEmptyDefaultDataInterfaces(Script->CachedDefaultDataInterfaces.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
-		for (const FNiagaraScriptDataInterfaceInfo& Info : Script->CachedDefaultDataInterfaces)
+		InvalidateAndEmptyDefaultDataInterfaces(Script->CachedGraphDefaultDataInterfaces.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
+		for (const FNiagaraScriptDataInterfaceDefaultInfo& Info : Script->CachedGraphDefaultDataInterfaces)
 		{
-			FNiagaraScriptDataInterfaceInfo AddInfo;
+			FNiagaraScriptDataInterfaceDefaultInfo AddInfo;
 			AddInfo = Info;
 			AddInfo.DataInterface = CopyDataInterface(Info.DataInterface, this);
-			CachedDefaultDataInterfaces.Add(AddInfo);
+			CachedGraphDefaultDataInterfaces.Add(AddInfo);
 		}
 
 		GenerateStatIDs();

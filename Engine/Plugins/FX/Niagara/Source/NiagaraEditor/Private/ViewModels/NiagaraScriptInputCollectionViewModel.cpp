@@ -280,22 +280,6 @@ void FNiagaraScriptInputCollectionViewModel::RefreshParameterViewModels()
 			else if (InputNode->Input.IsDataInterface())
 			{
 				UNiagaraDataInterface* EmitterDataInterface = InputNode->GetDataInterface();
-				for (FVersionedNiagaraScriptWeakPtr& ScriptWeakPtr : Scripts)
-				{
-					if (EmitterDataInterface != nullptr)
-					{
-						break;
-					}
-
-					for (FNiagaraScriptDataInterfaceInfo& DataInterfaceInfoItem : ScriptWeakPtr.Script->GetCachedDefaultDataInterfaces())
-					{
-						if (DataInterfaceInfoItem.Name == InputNode->Input.GetName())
-						{
-							EmitterDataInterface = DataInterfaceInfoItem.DataInterface;
-							break;
-						}
-					}
-				}
 				ParameterViewModel = MakeShareable(new FNiagaraScriptParameterViewModel(GraphVariable, *InputNode, EmitterDataInterface, ParameterEditMode));
 			}
 			else if (InputNode->Input.IsUObject())
@@ -526,23 +510,6 @@ void FNiagaraScriptInputCollectionViewModel::OnParameterValueChangedInternal(TSh
 					{
 						DataInterfaceToUpdate->Modify();
 						DataInterface->CopyTo(DataInterfaceToUpdate);
-					}
-				}
-
-				// Synchronize script variables...
-				for (FVersionedNiagaraScriptWeakPtr& VersionedScript : Scripts)
-				{
-					if (!VersionedScript.Script.IsValid() || !VersionedScript.Script->GetVMExecutableData().IsValid())
-					{
-						continue;
-					}
-					for (FNiagaraScriptDataInterfaceInfo& Info : VersionedScript.Script->GetCachedDefaultDataInterfaces())
-					{
-						if (Info.Name == ChangedParameter->GetName() && DataInterface != Info.DataInterface)
-						{
-							DataInterface->CopyTo(Info.DataInterface);
-							break;
-						}
 					}
 				}
 			}

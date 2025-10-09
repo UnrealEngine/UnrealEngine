@@ -156,6 +156,11 @@ ENiagaraScriptUsage FNiagaraCompilationDigestBridge::GetEmitterUsage(const FEmit
 	return EmitterNode->Usage;
 }
 
+FGuid FNiagaraCompilationDigestBridge::GetEmitterHandleId(const FEmitterNode* EmitterNode)
+{
+	return EmitterNode->EmitterHandleID;
+}
+
 FString FNiagaraCompilationDigestBridge::GetEmitterHandleIdString(const FEmitterNode* EmitterNode)
 {
 	return EmitterNode->EmitterHandleIdString;
@@ -291,6 +296,11 @@ FNiagaraVariable FNiagaraCompilationDigestBridge::GetPinVariable(const FPin* Pin
 FNiagaraVariable FNiagaraCompilationDigestBridge::GetInputVariable(const FInputNode* InputNode)
 {
 	return InputNode->InputVariable;
+}
+
+FNiagaraGraphInputDataInterfaceKey FNiagaraCompilationDigestBridge::GetGraphInputDataInterfaceKey(const FNiagaraCompilationNodeInput* InputNode, const FCompilationCopy* CompilationCopy)
+{
+	return FNiagaraGraphInputDataInterfaceKey(InputNode->GraphPathFName, InputNode->InputVariable);
 }
 
 const TArray<FNiagaraVariable>& FNiagaraCompilationDigestBridge::GetOutputVariables(const FOutputNode* OutputNode)

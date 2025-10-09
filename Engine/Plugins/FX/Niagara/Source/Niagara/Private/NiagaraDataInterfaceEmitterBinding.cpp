@@ -5,6 +5,7 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemImpl.h"
 #include "NiagaraSystemInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceEmitterBinding)
@@ -27,7 +28,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 		// If we came from an emitter script we need to look over the default data interfaces to find ourself
 		else
 		{
-			FString SourceEmitterName;
+			FGuid SourceEmitterHandleId;
 			UNiagaraSystem* NiagaraSystem = SystemInstance->GetSystem();
 			for (UNiagaraScript* NiagaraScript : { NiagaraSystem->GetSystemUpdateScript(), NiagaraSystem->GetSystemSpawnScript() })
 			{
@@ -38,26 +39,23 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 					{
 						continue;
 					}
-					const FNiagaraScriptResolvedDataInterfaceInfo* MatchingResolvedDataInterface = ScriptRuntimeData->GetResolvedDataInterfaces().FindByPredicate(
-						[&DataInterface](const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface) { return ResolvedDataInterface.ResolvedDataInterface == DataInterface; });
-					if (MatchingResolvedDataInterface != nullptr)
+					const FNiagaraScriptResolvedDataInterfaceInfo* MatchingResolvedDataInterfaceInfo = ScriptRuntimeData->GetResolvedDataInterfaces().FindByPredicate([&DataInterface]
+						(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceInfo) { return ResolvedDataInterfaceInfo.ResolvedDataInterface == DataInterface; });
+					if (MatchingResolvedDataInterfaceInfo != nullptr)
 					{
-						SourceEmitterName = MatchingResolvedDataInterface->ResolvedSourceEmitterName;
+						SourceEmitterHandleId = MatchingResolvedDataInterfaceInfo->OwningEmitterHandleId;
 						break;
 					}
 				}
 			}
 
-			if (SourceEmitterName.IsEmpty() == false)
+			if (SourceEmitterHandleId.IsValid())
 			{
 				for (const FNiagaraEmitterInstanceRef& EmitterInstance : SystemInstance->GetEmitters())
 				{
-					if (const UNiagaraEmitter* CachedEmitter = EmitterInstance->GetEmitter())
+					if (EmitterInstance->GetEmitterHandle().GetId() == SourceEmitterHandleId)
 					{
-						if (CachedEmitter->GetUniqueEmitterName() == SourceEmitterName)
-						{
-							return &EmitterInstance.Get();
-						}
+						return &EmitterInstance.Get();
 					}
 				}
 			}
@@ -125,83 +123,51 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 		}
 		else
 		{
-			// Try to find this data interface in one of the emitter's particle scripts.
-			for (const FNiagaraEmitterHandle& EmitterHandle : OwnerSystem->GetEmitterHandles())
+			// Try to find this data interface in one of the scripts resolved data interfaces.
+			const FNiagaraEmitterHandle* FoundEmitterHandle = nullptr;
+			OwnerSystem->ForEachScriptWithOwningContext([DataInterface, &FoundEmitterHandle](const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
 			{
-				FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
-				if (EmitterHandle.GetIsEnabled() && EmitterData)
+				if (FoundEmitterHandle != nullptr)
 				{
-					bool bFoundDI = false;
-					bool bIsEmitterNamespace = false;
-					EmitterData->ForEachScript(
-						[OwnerSystem, &EmitterHandle, DataInterface, &bFoundDI, &bIsEmitterNamespace](const UNiagaraScript* Script)
-						{
-							const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(&EmitterHandle, *Script).Get();
-							if (ScriptRuntimeData == nullptr)
-							{
-								return;
-							}
-							for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
-							{
-								if (ResolvedDI.ResolvedDataInterface == DataInterface)
-								{
-									bFoundDI = true;
-									bIsEmitterNamespace = FNiagaraVariableBase::IsInNameSpace(FNiagaraConstants::EmitterNamespaceString, ResolvedDI.CompileName);
-									return;
-								}
-							}
-						}
-					);
-
-					if (bFoundDI)
-					{
-						return bIsEmitterNamespace ? &EmitterHandle : nullptr;
-					}
+					return;
 				}
-			}
-			// Check the system scripts since they contain the compiled emitter data.
-			TArray<UNiagaraScript*> SystemScripts = { OwnerSystem->GetSystemSpawnScript(), OwnerSystem->GetSystemUpdateScript() };
-			for (UNiagaraScript* SystemScript : SystemScripts)
-			{
-				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(nullptr, *SystemScript).Get();
+
+				FGuid EmitterHandleId = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetId() : FGuid();
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem->GetScriptRuntimeData(EmitterHandleId, Script->GetUsage(), Script->GetUsageId()).Get();
 				if (ScriptRuntimeData == nullptr)
 				{
-					continue;
+					return;
 				}
+
 				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
 				{
 					if (ResolvedDI.ResolvedDataInterface == DataInterface)
 					{
-						if (ResolvedDI.ResolvedSourceEmitterName.IsEmpty() == false)
+						if (OwningEmitterHandle != nullptr)
 						{
-							return OwnerSystem->GetEmitterHandles().FindByPredicate([&ResolvedDI](const FNiagaraEmitterHandle& EmitterHandle)
-								{ return EmitterHandle.GetUniqueInstanceName() == ResolvedDI.ResolvedSourceEmitterName; });
+							FoundEmitterHandle = OwningEmitterHandle;
+						}
+						else if (ResolvedDI.OwningEmitterHandleId.IsValid())
+						{
+							FoundEmitterHandle = OwningSystem->GetEmitterHandles().FindByPredicate([&ResolvedDI](const FNiagaraEmitterHandle& EmitterHandle)
+								{ return EmitterHandle.GetId() == ResolvedDI.OwningEmitterHandleId; });
+						}
+						if (FoundEmitterHandle != nullptr)
+						{
+							break;
 						}
 					}
 				}
+			});
+			if (FoundEmitterHandle != nullptr)
+			{
+				return FoundEmitterHandle;
 			}
 		}
 	}
 	else if (BindingMode == ENiagaraDataInterfaceEmitterBindingMode::Other)
 	{
-		if (!EmitterName.IsNone())
-		{
-			FNameBuilder EmitterNameString;
-			EmitterName.ToString(EmitterNameString);
-			FStringView EmitterNameStringView = EmitterNameString.ToView();
-
-			for (const FNiagaraEmitterHandle& EmitterHandle : OwnerSystem->GetEmitterHandles())
-			{
-				if (UNiagaraEmitter* NiagaraEmitter = EmitterHandle.GetInstance().Emitter)
-				{
-					//-TODO: UniqueEmitterName should probably be a FName?
-					if (EmitterNameStringView.Equals(NiagaraEmitter->GetUniqueEmitterName(), ESearchCase::IgnoreCase))
-					{
-						return &EmitterHandle;
-					}
-				}
-			}
-		}
+		return ResolveHandleOtherBinding(OwnerSystem);
 	}
 	return nullptr;
 }
@@ -216,24 +182,7 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 	}
 	else if (BindingMode == ENiagaraDataInterfaceEmitterBindingMode::Other)
 	{
-		if (!EmitterName.IsNone())
-		{
-			FNameBuilder EmitterNameString;
-			EmitterName.ToString(EmitterNameString);
-			FStringView EmitterNameStringView = EmitterNameString.ToView();
-
-			for (const FNiagaraEmitterHandle& EmitterHandle : OwnerSystem->GetEmitterHandles())
-			{
-				if (UNiagaraEmitter* NiagaraEmitter = EmitterHandle.GetInstance().Emitter)
-				{
-					//-TODO: UniqueEmitterName should probably be a FName?
-					if (EmitterNameStringView.Equals(NiagaraEmitter->GetUniqueEmitterName(), ESearchCase::IgnoreCase))
-					{
-						return &EmitterHandle;
-					}
-				}
-			}
-		}
+		return ResolveHandleOtherBinding(OwnerSystem);
 	}
 	return nullptr;
 }
@@ -243,6 +192,30 @@ UNiagaraEmitter* FNiagaraDataInterfaceEmitterBinding::Resolve(const UNiagaraData
 	const FNiagaraEmitterHandle* EmitterHandle = ResolveHandle(DataInterface);
 	return EmitterHandle ? EmitterHandle->GetInstance().Emitter : nullptr;
 }
+
+const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandleOtherBinding(const UNiagaraSystem* OwnerSystem) const
+{
+	if (!EmitterName.IsNone())
+	{
+		FNameBuilder EmitterNameString;
+		EmitterName.ToString(EmitterNameString);
+		FStringView EmitterNameStringView = EmitterNameString.ToView();
+
+		for (const FNiagaraEmitterHandle& EmitterHandle : OwnerSystem->GetEmitterHandles())
+		{
+			if (UNiagaraEmitter* NiagaraEmitter = EmitterHandle.GetInstance().Emitter)
+			{
+				//-TODO: UniqueEmitterName should probably be a FName?
+				if (EmitterNameStringView.Equals(NiagaraEmitter->GetUniqueEmitterName(), ESearchCase::IgnoreCase))
+				{
+					return &EmitterHandle;
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
 
 FString FNiagaraDataInterfaceEmitterBinding::ResolveUniqueName(const UNiagaraDataInterface* DataInterface) const
 {

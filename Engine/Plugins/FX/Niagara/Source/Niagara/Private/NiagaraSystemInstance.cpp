@@ -977,6 +977,16 @@ UNiagaraParameterCollectionInstance* FNiagaraSystemInstance::GetParameterCollect
 	return SystemSimulation->GetParameterCollectionInstance(Collection);
 }
 
+void FNiagaraSystemInstance::BindScriptParameterCollections(UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraParameterStore& DestStore)
+{
+	SystemSimulation->BindScriptParameterCollections(Script, ScriptRuntimeData, DestStore);
+}
+
+void FNiagaraSystemInstance::UnbindScriptParameterCollections(UNiagaraScript* Script, FNiagaraParameterStore& DestStore)
+{
+	SystemSimulation->UnbindScriptParameterCollections(Script, DestStore);
+}
+
 void FNiagaraSystemInstance::AdvanceSimulation(int32 TickCountToSimulate, float TickDeltaSeconds)
 {
 	if (TickCountToSimulate > 0 && !IsPaused())

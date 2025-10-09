@@ -325,6 +325,10 @@ public:
 
 	const FNiagaraTickInfo& GetTickInfo() { return TickInfo; }
 
+	void BindScriptParameterCollections(UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraParameterStore& DestStore);
+
+	void UnbindScriptParameterCollections(UNiagaraScript* Script, FNiagaraParameterStore& DestStore);
+
 protected:
 	void DumpStalledInfo();
 
@@ -351,6 +355,12 @@ protected:
 	void Tick_GameThread_Internal(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
 
 	TArray<FNiagaraSystemInstance*>& GetSystemInstances(ENiagaraSystemInstanceState State) { check(State != ENiagaraSystemInstanceState::None); return SystemInstancesPerState[int32(State)]; }
+
+	void ResolveNpcDataInterfaceBindingsForScript(
+		const UNiagaraScript* Script,
+		const FNiagaraScriptRuntimeData* ScriptRuntimeData,
+		UNiagaraParameterCollectionInstance* CollectionInstance,
+		FNiagaraParameterStore& DestStore) const;
 
 	/** System of instances being simulated.  We use a weak object ptr here because once the last referencing object goes away this system may be come invalid at runtime. */
 	UNiagaraSystem* System;

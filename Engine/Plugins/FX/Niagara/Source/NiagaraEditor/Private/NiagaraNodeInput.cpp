@@ -415,11 +415,8 @@ void UNiagaraNodeInput::Compile(FTranslator* Translator, TArray<int32>& Outputs)
 				{
 					if ( IsDataInterface() )
 					{
-						if (ensure(DataInterface != nullptr))
-						{
-							Outputs.Add(Translator->RegisterDataInterface(Input, DataInterface, false, false));
-							return;
-						}
+						Outputs.Add(Translator->RegisterDataInterfaceForInput(Input, Translator->GetGraphInputDataInterfaceKey(this), DataInterface));
+						return;
 					}
 					else if ( IsObjectAsset() )
 					{
@@ -439,7 +436,7 @@ void UNiagaraNodeInput::Compile(FTranslator* Translator, TArray<int32>& Outputs)
 	case ENiagaraInputNodeUsage::Parameter:
 		if (IsDataInterface())
 		{
-			Outputs.Add(Translator->RegisterDataInterface(Input, DataInterface, false, false));
+			Outputs.Add(Translator->RegisterDataInterfaceForInput(Input, Translator->GetGraphInputDataInterfaceKey(this), DataInterface));
 			break;
 		}
 		else if ( IsObjectAsset() )

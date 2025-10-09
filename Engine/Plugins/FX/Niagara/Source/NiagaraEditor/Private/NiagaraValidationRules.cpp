@@ -1452,11 +1452,11 @@ void UNiagaraValidationRule_TickDependencyCheck::CheckValidity(const FNiagaraVal
 
 				// Generate issue
 				UObject* StackObject = nullptr;
-				if (ResolvedDI.ResolvedSourceEmitterName.Len() > 0)
+				if (ResolvedDI.ResolvedParameterReference.EmitterHandleId.IsValid())
 				{
 					for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterViewModel : Context.ViewModel->GetEmitterHandleViewModels())
 					{
-						if (EmitterViewModel->GetName() == FName(ResolvedDI.ResolvedSourceEmitterName))
+						if (EmitterViewModel->GetId() == ResolvedDI.ResolvedParameterReference.EmitterHandleId)
 						{
 							StackObject = NiagaraValidation::GetStackEntry<UNiagaraStackEmitterPropertiesItem>(EmitterViewModel->GetEmitterStackViewModel());
 							break;
@@ -1474,7 +1474,7 @@ void UNiagaraValidationRule_TickDependencyCheck::CheckValidity(const FNiagaraVal
 				}
 
 				const FText DIClassText = FText::FromName(RuntimeDI->GetClass()->GetFName());
-				const FText DIVariableText = FText::FromName(ResolvedDI.Name);
+				const FText DIVariableText = FText::FromName(ResolvedDI.ParameterStoreVariable.GetName());
 				FNiagaraValidationResult& ValiationResult = OutResults.Emplace_GetRef(
 					Severity,
 					LOCTEXT("TickDependencyCheckFormat", "Performance issue due to late ticking which may cause waits on the game thread."),

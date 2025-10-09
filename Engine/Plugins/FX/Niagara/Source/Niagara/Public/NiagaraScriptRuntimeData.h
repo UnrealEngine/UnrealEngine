@@ -22,6 +22,8 @@ public:
 
 	TConstArrayView<FNiagaraResolvedUserDataInterfaceBinding> GetResolvedUserDataInterfaceBindings() const { return MakeConstArrayView(CompiledDataHandle->Instance->ResolvedUserDataInterfaceBindings); }
 
+	TConstArrayView<FNiagaraResolvedNpcDataInterfaceBinding> GetResolvedNpcDataInterfaceBindings() const { return MakeConstArrayView(CompiledDataHandle->Instance->ResolvedNpcDataInterfaceBindings); }
+
 	TConstArrayView<FNiagaraResolvedUObjectInfo> GetResolvedUObjects() const { return MakeConstArrayView(CompiledDataHandle->Instance->ResolvedUObjects); }
 
 	const FNiagaraScriptExecutionParameterStore* GetExecutionReadyParameterStore() const { return TransientData->GetExecutionReadyParameterStore(); } 
@@ -31,14 +33,4 @@ public:
 private:
 	TSharedPtr<const FNiagaraScriptRuntimeCompiledDataHandle> CompiledDataHandle;
 	TSharedPtr<const FNiagaraScriptRuntimeTransientData> TransientData;
-};
-
-class FNiagaraScriptComputeRuntimeData : public FNiagaraScriptRuntimeData
-{
-
-};
-
-class FNiagaraScriptEventRuntimeData : public FNiagaraScriptRuntimeData
-{
-
 };

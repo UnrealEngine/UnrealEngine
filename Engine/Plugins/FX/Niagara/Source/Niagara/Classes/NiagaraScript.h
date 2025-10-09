@@ -1248,7 +1248,7 @@ public:
 	NIAGARA_API FOnPropertyChanged& OnPropertyChanged();
 
 	/** External call used to identify the values for a successful VM script compilation. OnVMScriptCompiled will be issued in this case.*/
-	void SetVMCompilationResults(const FNiagaraVMExecutableDataId& InCompileId, FNiagaraVMExecutableData& InScriptVM, const FString& EmitterUniqueName, const TMap<FName, UNiagaraDataInterface*>& ObjectNameMap, bool ApplyRapidIterationParameters);
+	void SetVMCompilationResults(const FNiagaraVMExecutableDataId& InCompileId, FNiagaraVMExecutableData& InScriptVM, const TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>& GraphInputDataInterfaces, bool ApplyRapidIterationParameters);
 
 	void SetComputeCompilationResults(
 		const ITargetPlatform* TargetPlatform,
@@ -1289,8 +1289,8 @@ public:
 	NIAGARA_API TArray<TObjectPtr<UNiagaraParameterCollection>>& GetCachedParameterCollectionReferences();
 
 #if WITH_EDITORONLY_DATA
-	TArray<FNiagaraScriptDataInterfaceInfo>& GetCachedDefaultDataInterfaces() { return CachedDefaultDataInterfaces; }
-	TConstArrayView<FNiagaraScriptDataInterfaceInfo> GetCachedDefaultDataInterfaces() const { return MakeArrayView(CachedDefaultDataInterfaces); }
+	TArray<FNiagaraScriptDataInterfaceDefaultInfo>& GetCachedGraphDefaultDataInterfaces() { return CachedGraphDefaultDataInterfaces; }
+	TConstArrayView<FNiagaraScriptDataInterfaceDefaultInfo> GetCachedGraphDefaultDataInterfaces() const { return MakeArrayView(CachedGraphDefaultDataInterfaces); }
 
 	TArrayView<FNiagaraScriptUObjectCompileInfo> GetCachedDefaultUObjects() { return CachedDefaultUObjects; }
 	TConstArrayView<FNiagaraScriptUObjectCompileInfo> GetCachedDefaultUObjects() const { return CachedDefaultUObjects; }
@@ -1396,7 +1396,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
-	TArray<FNiagaraScriptDataInterfaceInfo> CachedDefaultDataInterfaces;
+	TArray<FNiagaraScriptDataInterfaceDefaultInfo> CachedGraphDefaultDataInterfaces;
 #endif
 
 #if WITH_EDITORONLY_DATA

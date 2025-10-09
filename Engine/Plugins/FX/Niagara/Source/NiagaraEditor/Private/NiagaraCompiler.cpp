@@ -154,6 +154,29 @@ void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphs(UNiagaraGrap
 	DuplicateReferencedGraphsRecursive(InDupeGraph, ConstantResolver, FunctionsWithUsage);
 }
 
+void FNiagaraCompileRequestDuplicateData::CollectDuplicatedDataInterfaces(UNiagaraGraph* DuplicateGraph, FName SourceGraphPath)
+{
+	TArray<UNiagaraNodeInput*> InputNodes;
+	DuplicateGraph->GetNodesOfClass(InputNodes);
+	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
+
+	for (UNiagaraNodeInput* InputNode : InputNodes)
+	{
+		if (InputNode)
+		{
+			if (InputNode->Input.IsDataInterface())
+			{
+				UNiagaraDataInterface* DataInterface = InputNode->GetDataInterface();
+				if (DataInterface != nullptr)
+				{
+					FNiagaraGraphInputDataInterfaceKey GraphInputDataInterfaceKey(SourceGraphPath, InputNode->Input);
+					SharedDuplicatedGraphInputDataInterfaces->Add(GraphInputDataInterfaceKey, DataInterface);
+				}
+			}
+		}
+	}
+}
+
 void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphsRecursive(UNiagaraGraph* InGraph, const FCompileConstantResolver& ConstantResolver, TMap<UNiagaraNodeFunctionCall*, ENiagaraScriptUsage> FunctionsWithUsage)
 {
 	if (!InGraph)
@@ -169,20 +192,6 @@ void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphsRecursive(UNi
 	{
 		if (UNiagaraNode* InNode = Cast<UNiagaraNode>(Node))
 		{
-			UNiagaraNodeInput* InputNode = Cast<UNiagaraNodeInput>(InNode);
-			if (InputNode)
-			{
-				if (InputNode->Input.IsDataInterface())
-				{
-					UNiagaraDataInterface* DataInterface = InputNode->GetDataInterface();
-					bool bIsParameterMapDataInterface = false;
-					FName DIName = FNiagaraHlslTranslator::GetDataInterfaceName(InputNode->Input.GetName(), EmitterUniqueName, bIsParameterMapDataInterface);
-					UNiagaraDataInterface* Dupe = PrecompileDuplicateObject<UNiagaraDataInterface>(DataInterface, GetTransientPackage());
-					SharedNameToDuplicatedDataInterfaceMap->Add(DIName, Dupe);
-				}
-				continue;
-			}
-
 			UNiagaraNodeFunctionCall* FunctionCallNode = Cast<UNiagaraNodeFunctionCall>(InNode);
 			if (FunctionCallNode)
 			{
@@ -232,6 +241,7 @@ void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphsRecursive(UNi
 
 						// Assign the copied script and process any child scripts.
 						FunctionCallNode->FunctionScript = DupeScript;
+						CollectDuplicatedDataInterfaces(DupeGraph, *FunctionGraph->GetPathName());
 						DuplicateReferencedGraphsRecursive(DupeGraph, FunctionConstantResolver, FunctionsWithUsage);
 					}
 					else
@@ -261,9 +271,9 @@ void FNiagaraCompileRequestDuplicateData::DuplicateReferencedGraphsRecursive(UNi
 	}
 }
 
-const TMap<FName, UNiagaraDataInterface*>& FNiagaraCompileRequestDuplicateData::GetObjectNameMap()
+const TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>& FNiagaraCompileRequestDuplicateData::GetGraphInputDataInterfaces()
 {
-	return *SharedNameToDuplicatedDataInterfaceMap.Get();
+	return *SharedDuplicatedGraphInputDataInterfaces.Get();
 }
 
 const UNiagaraScriptSourceBase* FNiagaraCompileRequestDuplicateData::GetScriptSource() const
@@ -282,6 +292,18 @@ UNiagaraDataInterface* FNiagaraCompileRequestDuplicateData::GetDuplicatedDataInt
 		}
 	}
 	return nullptr;
+}
+
+FNiagaraGraphInputDataInterfaceKey FNiagaraCompileRequestDuplicateData::GetGraphInputDataInterfaceKey(const UNiagaraDataInterface& DataInterface) const
+{
+	for (const TPair<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>& GraphInputDataInterfacePair : *SharedDuplicatedGraphInputDataInterfaces)
+	{
+		if (GraphInputDataInterfacePair.Value == &DataInterface)
+		{
+			return GraphInputDataInterfacePair.Key;
+		}
+	}
+	return FNiagaraGraphInputDataInterfaceKey();
 }
 
 void FNiagaraCompileRequestData::SortOutputNodesByDependencies(TArray<class UNiagaraNodeOutput*>& NodesToSort, const TArray<class UNiagaraSimulationStageBase*>* SimStages)
@@ -355,10 +377,10 @@ void FNiagaraCompileRequestDuplicateData::GetDuplicatedObjects(TArray<UObject*>&
 	Objects.Add(SourceDeepCopy.Get());
 	Objects.Add(NodeGraphDeepCopy.Get());
 
-	if (SharedNameToDuplicatedDataInterfaceMap.IsValid())
+	if (SharedDuplicatedGraphInputDataInterfaces.IsValid())
 	{
 		TArray<UNiagaraDataInterface*> DIs;
-		SharedNameToDuplicatedDataInterfaceMap->GenerateValueArray(DIs);
+		SharedDuplicatedGraphInputDataInterfaces->GenerateValueArray(DIs);
 		for (UNiagaraDataInterface* DI : DIs)
 		{
 			Objects.Add(DI);
@@ -419,6 +441,7 @@ void FNiagaraCompileRequestDuplicateData::DeepCopyGraphs(UNiagaraScriptSource* S
 	SourceDeepCopy = ScriptSource->CreateCompilationCopy(ValidUsages);
 	NodeGraphDeepCopy = SourceDeepCopy->NodeGraph;
 	FEdGraphUtilities::MergeChildrenGraphsIn(NodeGraphDeepCopy.Get(), NodeGraphDeepCopy.Get(), /*bRequireSchemaMatch=*/ true);
+	CollectDuplicatedDataInterfaces(NodeGraphDeepCopy.Get(), *ScriptSource->NodeGraph.GetPathName());
 	DuplicateReferencedGraphs(ScriptSource->NodeGraph, NodeGraphDeepCopy.Get(), InUsage, ConstantResolver);
 }
 
@@ -448,6 +471,7 @@ void FNiagaraCompileRequestDuplicateData::DeepCopyGraphs(const FVersionedNiagara
 	}
 
 	FCompileConstantResolver ConstantResolver(Emitter, ENiagaraScriptUsage::EmitterSpawnScript);
+	CollectDuplicatedDataInterfaces(NodeGraphDeepCopy.Get(), *ScriptSource->NodeGraph.GetPathName());
 	DuplicateReferencedGraphs(ScriptSource->NodeGraph, NodeGraphDeepCopy.Get(), ENiagaraScriptUsage::EmitterSpawnScript, ConstantResolver, FunctionsWithUsage);
 }
 
@@ -1310,7 +1334,7 @@ TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> FNiagar
 	FCompileConstantResolver EmptyResolver;
 
 	BasePtr->SharedSourceGraphToDuplicatedGraphsMap = MakeShared<TMap<const UNiagaraGraph*, TArray<FNiagaraCompileRequestDuplicateData::FDuplicatedGraphData>>>();
-	BasePtr->SharedNameToDuplicatedDataInterfaceMap = MakeShared<TMap<FName, UNiagaraDataInterface*>>();
+	BasePtr->SharedDuplicatedGraphInputDataInterfaces = MakeShared<TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>>();
 	BasePtr->SharedDataInterfaceClassToDuplicatedCDOMap = MakeShared<TMap<UClass*, UNiagaraDataInterface*>>();
 	BasePtr->OwningSystem = OwningSystem;
 	BasePtr->OwningEmitter = OwningEmitter;
@@ -1356,7 +1380,7 @@ TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> FNiagar
 			EmitterPtr->EmitterID = FNiagaraEmitterID(i);
 			EmitterPtr->ValidUsages = BasePtr->ValidUsages;
 			EmitterPtr->SharedSourceGraphToDuplicatedGraphsMap = BasePtr->SharedSourceGraphToDuplicatedGraphsMap;
-			EmitterPtr->SharedNameToDuplicatedDataInterfaceMap = BasePtr->SharedNameToDuplicatedDataInterfaceMap;
+			EmitterPtr->SharedDuplicatedGraphInputDataInterfaces = BasePtr->SharedDuplicatedGraphInputDataInterfaces;
 			EmitterPtr->SharedDataInterfaceClassToDuplicatedCDOMap = BasePtr->SharedDataInterfaceClassToDuplicatedCDOMap;
 			//EmitterPtr->bSimulationStagesEnabled = Handle.GetInstance()->bSimulationStagesEnabled;
 			if (Handle.GetIsEnabled() && Handle.GetInstance().Emitter && (OwningEmitter == nullptr || OwningEmitter == Handle.GetInstance().Emitter)) // Don't need to copy the graph if we aren't going to use it.

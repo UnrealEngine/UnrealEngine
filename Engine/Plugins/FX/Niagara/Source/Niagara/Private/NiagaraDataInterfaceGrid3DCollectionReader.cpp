@@ -80,21 +80,24 @@ bool UNiagaraDataInterfaceGrid3DCollectionReader::InitPerInstanceData(void* PerI
 		{
 			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> DataInterfaceInfo = ExecContext->GetScriptRuntimeData()->GetResolvedDataInterfaces();
 			const TArray<UNiagaraDataInterface*>& DataInterfaces = ExecContext->CombinedParamStore.GetDataInterfaces();
+			if (DataInterfaceInfo.Num() != DataInterfaces.Num())
+			{
+				UE_LOG(LogNiagara, Error, TEXT("Grid3DCollectionReader failed to bind to collection for Emitter: %s and DataInterface: %s.  Resolved data interface count didn't match exec context data interface count."), *this->EmitterName, *this->DIName);
+				return false;
+			}
 
 			FString FullName = FString("Emitter.") + DIName;
-			int Index = 0;
-
-			// #todo(dmp): we are looking at the UObjects that define the DIs here 
-			
-			for (UNiagaraDataInterface* Interface : DataInterfaces)
+			for (int32 Index = 0; Index < DataInterfaces.Num(); ++Index)
 			{
-				if (DataInterfaceInfo[Index].CompileName.GetPlainNameString() == FullName)
+				UNiagaraDataInterface* Interface = DataInterfaces[Index];
+				const FNiagaraScriptResolvedDataInterfaceInfo& Info = DataInterfaceInfo[Index];
+				if (Info.TargetParameterReference.ParameterFullName.GetPlainNameString() == FullName ||
+					Info.ResolvedParameterReference.ParameterFullName.GetPlainNameString() == FullName)
 				{
-					GridInterface = static_cast<UNiagaraDataInterfaceGrid3DCollection*>(Interface);
+					GridInterface = Cast<UNiagaraDataInterfaceGrid3DCollection>(Interface);
 					ProxyToUse = Interface->GetProxy();
 					break;
 				}
-				++Index;
 			}
 		}
 

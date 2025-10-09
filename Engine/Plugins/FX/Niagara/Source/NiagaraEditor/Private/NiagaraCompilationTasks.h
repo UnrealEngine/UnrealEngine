@@ -204,7 +204,6 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 		TUniquePtr<UE::Tasks::FTaskEvent> CompileResultsReadyEvent;
 		TUniquePtr<UE::Tasks::FTaskEvent> CompileResultsProcessedEvent;
-		TMap<FName, UNiagaraDataInterface*> NamedDataInterfaces;
 		TArray<FNiagaraVariable> BakedRapidIterationParameters; // todo - remove and have the data pulled directly from the precompile data
 		double TaskStartTime = 0;
 		float TranslationTime = 0.0f;
@@ -215,7 +214,6 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		EScriptCompileType ScriptCompileType = EScriptCompileType::Invalid;
 
 		bool IsOutstanding(const FNiagaraSystemCompilationTask& ParentTask) const;
-		void CollectNamedDataInterfaces(FNiagaraSystemCompilationTask* SystemCompileTask, const FCompileGroupInfo& GroupInfo);
 		void Translate(FNiagaraSystemCompilationTask* SystemCompileTask, const FCompileGroupInfo& GroupInfo);
 		void IssueCompileVm(FNiagaraSystemCompilationTask* SystemCompileTask, const FCompileGroupInfo& GroupInfo);
 		void IssueTranslateGpu(FNiagaraSystemCompilationTask* SystemCompileTask, const FCompileGroupInfo& GroupInfo);

@@ -1956,7 +1956,7 @@ void UNiagaraSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 			{
 				for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
 				{
-					UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
+					const UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
 					DataInterfaces.AddUnique(DefaultDataInterface);
 				}
 			}
@@ -2596,7 +2596,7 @@ void UNiagaraSystem::CacheFromCompiledData()
 				FStaticBuffersCachingFlags& CachingFlagsForDataInterface = DataInterfaceToStaticCachingFlagsMap.FindOrAdd(DataInterface);
 				CachingFlagsForDataInterface.bIsUsedByCpu |= bUsedByCPU;
 				CachingFlagsForDataInterface.bIsUsedByGpu |= bUsedByGPU;
-				CachingFlagsForDataInterface.bIsExternalDataInterface |= DataInterfaceData.ResolvedVariable.IsInExternalNamespace();
+				CachingFlagsForDataInterface.bIsExternalDataInterface |= DataInterfaceData.ResolvedParameterReference.HasAnyFlags(ENiagaraCompileParameterReferenceFlags::User | ENiagaraCompileParameterReferenceFlags::NPC);
 			}
 		}
 	});
@@ -2648,7 +2648,7 @@ void UNiagaraSystem::InitScriptCompiledData()
 	ScriptRuntimeCompiledDataForEditor = NewObject<UNiagaraScriptRuntimeCompiledDataEditorReference>(this);
 
 	TArray<FText> ErrorMessages;
-	FNiagaraResolveDIHelpers::ResolveDIs(this, ScriptRuntimeCompiledDataForEditor->ScriptRuntimeCompiledDataMap, ErrorMessages);
+	FNiagaraResolveDIHelpers::ResolveDIs(*this, ScriptRuntimeCompiledDataForEditor->ScriptRuntimeCompiledDataMap, ErrorMessages);
 	if (ErrorMessages.Num() > 0)
 	{
 		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");

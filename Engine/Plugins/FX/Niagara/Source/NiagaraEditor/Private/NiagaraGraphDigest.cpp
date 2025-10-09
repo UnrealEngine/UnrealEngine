@@ -3291,6 +3291,7 @@ FNiagaraCompilationNodeInput::FNiagaraCompilationNodeInput(const UNiagaraNodeInp
 	bExposed = InNode->IsExposed();
 	bRequired = InNode->ExposureOptions.bRequired;
 	bCanAutoBind = InNode->ExposureOptions.bCanAutoBind;
+	GraphPathFName = *InNode->GetGraph()->GetPathName();
 }
 
 
@@ -3305,6 +3306,7 @@ FNiagaraCompilationNodeInput::FNiagaraCompilationNodeInput(const FNiagaraCompila
 	, bRequired(InNode.bRequired)
 	, bExposed(InNode.bExposed)
 	, bCanAutoBind(InNode.bCanAutoBind)
+	, GraphPathFName(InNode.GraphPathFName)
 	, DuplicatedDataInterface(InNode.DuplicatedDataInterface)
 	, ObjectAssetPath(InNode.ObjectAssetPath)
 {
@@ -3381,7 +3383,7 @@ void FNiagaraCompilationNodeInput::Compile(FTranslator* Translator, TArray<int32
 					{
 						check(DuplicatedDataInterface);
 						check(InputVariable.IsDataInterface());
-						Outputs.Add(Translator->RegisterDataInterface(InputVariable, DuplicatedDataInterface, false, false));
+						Outputs.Add(Translator->RegisterDataInterfaceForInput(InputVariable, Translator->GetGraphInputDataInterfaceKey(this), DuplicatedDataInterface.Get()));
 						return;
 					}
 					else if (!ObjectAssetName.IsNone())
@@ -3406,7 +3408,7 @@ void FNiagaraCompilationNodeInput::Compile(FTranslator* Translator, TArray<int32
 		{
 			check(DuplicatedDataInterface);
 			check(InputVariable.IsDataInterface());
-			Outputs.Add(Translator->RegisterDataInterface(InputVariable, DuplicatedDataInterface, false, false));
+			Outputs.Add(Translator->RegisterDataInterfaceForInput(InputVariable, Translator->GetGraphInputDataInterfaceKey(this), DuplicatedDataInterface.Get()));
 			break;
 		}
 		else if (!ObjectAssetName.IsNone())

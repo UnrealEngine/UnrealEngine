@@ -23,6 +23,9 @@ struct FNiagaraScriptRuntimeCompiledData
 	TArray<FNiagaraResolvedUserDataInterfaceBinding> ResolvedUserDataInterfaceBindings;
 
 	UPROPERTY()
+	TArray<FNiagaraResolvedNpcDataInterfaceBinding> ResolvedNpcDataInterfaceBindings;
+
+	UPROPERTY()
 	TArray<FNiagaraResolvedUObjectInfo> ResolvedUObjects;
 
 	UPROPERTY()

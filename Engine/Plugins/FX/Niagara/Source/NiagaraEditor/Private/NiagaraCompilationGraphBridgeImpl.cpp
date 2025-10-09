@@ -276,6 +276,11 @@ FString FNiagaraCompilationGraphBridge::GetEmitterPathName(const FEmitterNode* E
 	return EmitterNode->GetFullName();
 }
 
+FGuid FNiagaraCompilationGraphBridge::GetEmitterHandleId(const FEmitterNode* EmitterNode)
+{
+	return EmitterNode->GetEmitterHandleId();
+}
+
 FString FNiagaraCompilationGraphBridge::GetEmitterHandleIdString(const FEmitterNode* EmitterNode)
 {
 	return EmitterNode->GetEmitterHandleId().ToString(EGuidFormats::Digits);
@@ -381,6 +386,12 @@ const UEdGraphPin* FNiagaraCompilationGraphBridge::GetPinAsInput(const FPin* Pin
 FNiagaraVariable FNiagaraCompilationGraphBridge::GetInputVariable(const FInputNode* InputNode)
 {
 	return InputNode->Input;
+}
+
+FNiagaraGraphInputDataInterfaceKey FNiagaraCompilationGraphBridge::GetGraphInputDataInterfaceKey(const UNiagaraNodeInput* InputNode, const FCompilationCopy* CompilationCopy)
+{
+	const UNiagaraDataInterface* InputDataInterface = InputNode->GetDataInterface();
+	return InputDataInterface != nullptr ? CompilationCopy->GetGraphInputDataInterfaceKey(*InputDataInterface) : FNiagaraGraphInputDataInterfaceKey();
 }
 
 const TArray<FNiagaraVariable>& FNiagaraCompilationGraphBridge::GetOutputVariables(const FOutputNode* OutputNode)

@@ -203,6 +203,7 @@ public:
 	FString CustomReadFunction;
 	FString CustomWriteFunction;
 	int32 ParamMapHistoryIndex = INDEX_NONE;
+	FName DIOwnerName = NAME_None;
 
 	bool ShouldDoSpawnOnlyLogic() const;
 	template<typename GraphBridge>
@@ -406,7 +407,6 @@ public:
 
 	static NIAGARAEDITOR_API FString GetFunctionSignatureSymbol(const FNiagaraFunctionSignature& Sig);
 
-	static NIAGARAEDITOR_API FName GetDataInterfaceName(FName BaseName, const FString& UniqueEmitterName, bool bIsParameterMapDataInterface);
 	static NIAGARAEDITOR_API FString GenerateFunctionHlslPrototype(FStringView InVariableName, const FNiagaraFunctionSignature& FunctionSignature);
 	static NIAGARAEDITOR_API FString GenerateFunctionParametersHlsl(const FNiagaraFunctionSignature& FunctionSignature);
 
@@ -414,6 +414,10 @@ public:
 	NIAGARAEDITOR_API void SetConstantByStaticVariable(FNiagaraVariable& OutValue, const FNiagaraVariable& Var, FString* DebugString = nullptr);
 
 	NIAGARAEDITOR_API bool IsEventSpawnScript()const;
+
+	/** Registers an input node reference to a data interface and returns the data interface info index.  The info for this data interfaces may be newly created for this usage, or may be an existing
+		entry if this inputs input variable has been encountered before. */
+	int32 RegisterDataInterfaceForInput(const FNiagaraVariableBase& InputVariable, const FNiagaraGraphInputDataInterfaceKey& GraphInputDataInterfaceKey, const UNiagaraDataInterface* InputDataInterface);
 
 	// collection of functions that rely on the graph implementation and so must be relegated to the TNiagaraHlslTranslator
 	virtual void DefineDataSetVariableWrites(FString& HlslOutput, const FNiagaraDataSetID& Id, int32 DataSetIndex, const TArray<FNiagaraVariable>& WriteVars) = 0;
@@ -480,6 +484,23 @@ protected:
 
 	void AppendFunctionHlslPrototypeString(FStringView InVariableName, const FNiagaraFunctionSignature& FunctionSignature, FStringBuilderBase& Builder) const;
 	FString BuildFunctionHlslPrototypeString(FStringView InVariableName, const FNiagaraFunctionSignature& FunctionSignature) const;
+
+	/** Extracts parameter reference flags from a parameter's full name. */
+	static ENiagaraCompileParameterReferenceFlags ExtractFlagsFromParameterName(FName ParameterFullName);
+
+	/** Registers a parameter read reference to a data interface and returns the data interface info index.  The info for this data interface may be newly created
+		for this usage, or may be an existing entry if the parameter was read from or written to previously in this translation. */
+	int32 RegisterDataInterfaceForParameterRead(const FNiagaraVariableBase& ReadParameter, int32 BoundIndex);
+
+	/** Registers a target parameter write reference for a data interface. */
+	void RegisterDataInterfaceForParameterWrite(const FNiagaraVariableBase& WriteParameter, int32 BoundIndex);
+
+	/** Creates a unique data interface compile id using the current context and the base name. */
+	FNiagaraScriptDataInterfaceCompileId MakeUniqueDataInterfaceCompileId(FName BaseName) const;
+
+	FName MakeUniqueDIName(FName OwnerName, FName BaseName) const;
+	int32 AddDataInterfaceInfo(const FNiagaraTypeDefinition& Type, FName BaseName, const UNiagaraDataInterface& DataInterface);
+	int32 AddPlaceholderDuplicateDataInterface(int32 IndexToDuplicate);
 
 	template<typename T>
 	void BuildConstantBuffer(ENiagaraCodeChunkMode ChunkMode);
@@ -590,6 +611,26 @@ protected:
 
 	// local copy of UNiagaraEditorSettings::GetHLSLKeywordReplacmentsMap() for the duration of the translation process
 	TMap<FString, FString> KeywordReplacementMap;
+
+	struct FDIOwnerContext
+	{
+		FDIOwnerContext() { }
+
+		FDIOwnerContext(const FGuid& InEmitterHandleId, ENiagaraScriptUsage InScriptUsage, const FGuid& InScriptUsageId, FName InOwnerName)
+			: EmitterHandleId(InEmitterHandleId)
+		    , ScriptUsage(InScriptUsage)
+			, ScriptUsageId(InScriptUsageId)
+			, OwnerName(InOwnerName)
+		{
+		}
+
+		FGuid EmitterHandleId;
+		ENiagaraScriptUsage ScriptUsage;
+		FGuid ScriptUsageId;
+		FName OwnerName;
+	};
+
+	FDIOwnerContext CurrentDIOwnerContext;
 };
 
 // all data and function implementations that rely on specifics of the graph implementation
@@ -661,7 +702,6 @@ public:
 
 	int32 RegisterUObject(const FNiagaraVariable& Variable, UObject* Object, bool bAddParameterMapRead);
 	int32 RegisterUObjectPath(const FNiagaraVariable& Variable, const FSoftObjectPath& ObjectPath, bool bAddParmeterMapRead);
-	int32 RegisterDataInterface(const FNiagaraVariable& Var, const UNiagaraDataInterface* DataInterface, bool bPlaceholder, bool bAddParameterMapRead);
 
 	void Operation(const FOpNode* Operation, TArray<int32>& Inputs, TArray<int32>& Outputs);
 	void Output(const FOutputNode* OutputNode, const TArray<int32>& ComputedInputs);
@@ -717,6 +757,8 @@ public:
 
 	void TrimAttributes(const FNiagaraCompileOptions& InCompileOptions, TArray<FNiagaraVariable>& Attributes);
 
+	FNiagaraGraphInputDataInterfaceKey GetGraphInputDataInterfaceKey(const FInputNode* InputNode) const;
+
 protected:
 	void InitializeParameterMapDefaults(int32 ParamMapHistoryIdx);
 	void HandleParameterRead(int32 ParamMapHistoryIdx, const FNiagaraVariable& Var, const FInputPin* DefaultPin, const FNode* ErrorNode, int32& OutputChunkId, TOptional<ENiagaraDefaultMode> DefaultMode = TOptional<ENiagaraDefaultMode>(), TOptional<FNiagaraScriptVariableBinding> DefaultBinding = TOptional<FNiagaraScriptVariableBinding>(), bool bTreatAsUnknownParameterMap = false, bool bIgnoreDefaultSetFirst = false);
@@ -731,7 +773,7 @@ protected:
 	void ProcessCustomHlsl(const FString& InCustomHlsl, ENiagaraScriptUsage InUsage, const FNiagaraFunctionSignature& InSignature, const TArray<int32>& Inputs, const FNode* NodeForErrorReporting, FString& OutCustomHlsl, FNiagaraFunctionSignature& OutSignature);
 	void HandleSimStageSetupAndTeardown(int32 InWhichStage, FString& OutHlsl);
 	// Register a System/Engine/read-only variable in its namespaced form
-	bool ParameterMapRegisterExternalConstantNamespaceVariable(FNiagaraVariable InVariable, const FNode* InNode, int32 InParamMapHistoryIdx, int32& Output, const FPin* InDefaultPin);
+	bool ParameterMapRegisterExternalConstantNamespaceVariable(FNiagaraVariable InVariable, const FNiagaraVariableBase& InUnresolvedVariable, const FNode* InNode, int32 InParamMapHistoryIdx, int32& Output, const FPin* InDefaultPin);
 
 	// Register an attribute in its non namespaced form
 	bool ParameterMapRegisterNamespaceAttributeVariable(const FNiagaraVariable& InVariable, const FNode* InNode, int32 InParamMapHistoryIdx, int32& Output);

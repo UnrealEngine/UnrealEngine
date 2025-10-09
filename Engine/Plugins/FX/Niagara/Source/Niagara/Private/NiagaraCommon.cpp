@@ -1188,31 +1188,10 @@ FNiagaraVariable FNiagaraUtilities::ConvertVariableToRapidIterationConstantName(
 	return Var;
 }
 
-bool FNiagaraScriptDataInterfaceInfo::IsUserDataInterface() const
-{
-	TStringBuilder<128> NameBuilder;
-	Name.ToString(NameBuilder);
-	return FCString::Strnicmp(NameBuilder.ToString(), PARAM_MAP_USER_STR, 5) == 0;
-}
-
 bool FNiagaraScriptResolvedDataInterfaceInfo::NeedsPerInstanceBinding() const
 {
-	FNameBuilder NameBuilder;
-	Name.ToString(NameBuilder);
-	return NameBuilder.ToView().StartsWith(PARAM_MAP_USER_STR) 
-		|| (ResolvedDataInterface != nullptr && ResolvedDataInterface->PerInstanceDataSize() > 0);
-}
-
-bool FNiagaraScriptDataInterfaceCompileInfo::CanExecuteOnTarget(ENiagaraSimTarget SimTarget) const
-{
-	// Note that this can be called on non-game threads. We ensure that the data interface CDO object is already in existence at application init time.
-	UNiagaraDataInterface* Obj = GetDefaultDataInterface();
-	if (Obj)
-	{
-		return Obj->CanExecuteOnTarget(SimTarget);
-	}
-	UE_LOG(LogNiagara, Error, TEXT("Failed to call CanExecuteOnTarget for DataInterface \"%s\". Perhaps missing a plugin for your project?"), *Name.ToString());
-	return false;
+	return ResolvedParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::User) ||
+		(ResolvedDataInterface != nullptr && ResolvedDataInterface->PerInstanceDataSize() > 0);
 }
 
 UNiagaraDataInterface* FNiagaraScriptDataInterfaceCompileInfo::GetDefaultDataInterface() const
@@ -1234,23 +1213,6 @@ UNiagaraDataInterface* FNiagaraScriptDataInterfaceCompileInfo::GetDefaultDataInt
 	}
 	UE_LOG(LogNiagara, Error, TEXT("Failed to create default object for compiled variable \"%s\". Perhaps missing a plugin for your project?"), *this->Name.ToString());
 	return nullptr;
-}
-
-bool FNiagaraScriptDataInterfaceCompileInfo::NeedsPerInstanceBinding()const
-{
-	FNameBuilder NameBuilder;
-	Name.ToString(NameBuilder);
-	if (NameBuilder.ToView().StartsWith(TEXT("User.")))
-	{
-		return true;
-	}
-
-	UNiagaraDataInterface* Obj = GetDefaultDataInterface();
-	if (Obj && Obj->PerInstanceDataSize() > 0)
-	{
-		return true;
-	}
-	return false;
 }
 
 bool FNiagaraScriptDataInterfaceCompileInfo::MatchesClass(const UClass* InClass) const
