@@ -462,7 +462,7 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 					FExecuteAction::CreateSP(this, &SFilterList::ToggleFilterPathsRecursively),
 					FCanExecuteAction(),
 					FIsActionChecked::CreateSP(this, &SFilterList::IsFilteringPathsRecursively)),
-				EUserInterfaceActionType::Check
+				EUserInterfaceActionType::ToggleButton
 			);
 		}
 
