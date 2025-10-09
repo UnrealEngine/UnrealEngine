@@ -53,7 +53,7 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([OnComplete, this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully)
 		{
-			if (!bConnectedSuccessfully)
+			if (!bConnectedSuccessfully || !Response.IsValid())
 			{
 				OnComplete.ExecuteIfBound(Review, TEXT("Connection Failed"));
 				return;
