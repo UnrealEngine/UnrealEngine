@@ -430,7 +430,7 @@ bool UAnimLayer::GetActive() const
 							Track->SetRowEvalDisabled(!CurrentVal.GetValue(), SectionItem.Section->GetRowIndex());
 						}
 						//make sure section is active
-						if (bActive)
+						if (bActive  && SectionItem.Section->IsActive() == false)
 						{
 							SectionItem.Section->SetIsActive(bActive);
 						}
