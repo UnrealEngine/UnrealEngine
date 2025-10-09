@@ -137,6 +137,7 @@ public:
 	virtual bool ShouldCreatePhysicsState() const override { return true; }
 	UE_API virtual void OnCreatePhysicsState() override;
 	UE_API virtual void OnDestroyPhysicsState() override;
+	UE_API virtual void UninitializeComponent() override;
 	UE_API virtual void SetClusterComponent(UClusterUnionComponent* InPhysicalComponent);
 
 	UE_API virtual void BeginPlay() override;
