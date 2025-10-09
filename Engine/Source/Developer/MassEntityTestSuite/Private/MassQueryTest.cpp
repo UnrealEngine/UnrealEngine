@@ -8,6 +8,7 @@
 #include "MassExecutor.h"
 #include "MassExecutionContext.h"
 #include "MassTypeManager.h"
+#include "MassEntityLinkFragments.h"
 #include "Algo/Compare.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
@@ -1033,6 +1034,140 @@ struct FQueryTest_ExecutionLimiter : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ExecutionLimiter, "System.Mass.Query.ExecutionLimiter");
+
+
+struct FQueryTest_LinkedFragmentAccess : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+		const int32 DirectIntValue = 1234;
+		const int32 LinkedIntValue = 9898;
+		const float DirectFloatValue = 10.0f;
+		const float InirectFloatValue = -10.0f;
+
+		TArray<const UScriptStruct*> Fragments = { FTestFragment_Float::StaticStruct(), FTestFragment_Int::StaticStruct() };
+		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(Fragments);
+		FMassEntityHandle LinkedEntity = EntityManager->CreateEntity(Archetype);
+		FTestFragment_Float& LinkedFloatFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Float>(LinkedEntity);
+		FTestFragment_Int& LinkedIntFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Int>(LinkedEntity);
+		LinkedFloatFragment.Value = InirectFloatValue;
+		LinkedIntFragment.Value = LinkedIntValue;
+
+		FMassEntityLinkFragment LinkedEntityFragment;
+		LinkedEntityFragment.LinkedEntityHandle = LinkedEntity;
+		FConstSharedStruct SharedLinkedEntityFragment = FSharedStruct::Make(LinkedEntityFragment);
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, 10, Entities);
+		for (FMassEntityHandle& Entity : Entities)
+		{
+			EntityManager->AddConstSharedFragmentToEntity(Entity, SharedLinkedEntityFragment);
+			FTestFragment_Int& DirectIntFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Int>(Entity);
+			DirectIntFragment.Value = DirectIntValue;
+		}
+
+		Entities.Reset();
+		EntityManager->BatchCreateEntities(FloatsArchetype, 10, Entities);
+		for (FMassEntityHandle& Entity : Entities)
+		{
+			EntityManager->AddConstSharedFragmentToEntity(Entity, SharedLinkedEntityFragment);
+			FTestFragment_Float& DirectFloatFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entity);
+			DirectFloatFragment.Value = DirectFloatValue;
+		}
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		Query.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadOnly);
+		Query.CacheArchetypes();
+
+		bool bAnyMatch = false;
+		bool bFoundShared = true;
+		FMassExecutionContext ExecContext(*EntityManager.Get());
+		Query.ForEachEntityChunk(ExecContext, [this, &bAnyMatch, &bFoundShared](FMassExecutionContext& Context)
+			{
+				const FTestFragment_Int* SharedInt = Context.GetLinkedEntityFragmentPtr<FTestFragment_Int>();
+				if (!SharedInt)
+				{
+					bFoundShared = false;
+					return;
+				}
+				const TConstArrayView<FTestFragment_Int> IntFragments = Context.GetFragmentView<FTestFragment_Int>();
+
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+				{
+					const FTestFragment_Int& IntFragment = IntFragments[EntityIt];
+					bAnyMatch |= IntFragment.Value == SharedInt->Value;
+				}
+			});
+		AITEST_TRUE("linked fragment should be discoverable", bFoundShared);
+		AITEST_FALSE("owned fragment should be independent from linked fragment", bAnyMatch);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_LinkedFragmentAccess, "System.Mass.Query.LinkedFragmentAccess");
+
+struct FQueryTest_IndirectFragmentAccess : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+		const int32 IntValue = 1234;
+		const float FloatValue = 10.0f;
+		const int32 EntityCount = 100;
+
+		TArray<FMassEntityHandle> IntEntities;
+		EntityManager->BatchCreateEntities(IntsArchetype, EntityCount, IntEntities);
+		for (FMassEntityHandle& Entity : IntEntities)
+		{
+			FTestFragment_Int& IntFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Int>(Entity);
+			IntFragment.Value = IntValue;
+		}
+
+		TArray<FMassEntityHandle> FloatEntities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, EntityCount, FloatEntities);
+		int HandleIndex = 0;
+		for (FMassEntityHandle& Entity : FloatEntities)
+		{
+			EntityManager->AddFragmentToEntity(Entity, FTestFragment_EntityHandle::StaticStruct());
+			FTestFragment_Float& FloatFragment = EntityManager->GetFragmentDataChecked<FTestFragment_Float>(Entity);
+			FTestFragment_EntityHandle& EntityhandleFragment = EntityManager->GetFragmentDataChecked<FTestFragment_EntityHandle>(Entity);
+			FloatFragment.Value = FloatValue;
+			EntityhandleFragment.Value = IntEntities[HandleIndex++];
+		}
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_EntityHandle>(EMassFragmentAccess::ReadOnly);
+		Query.AddIndirectFragmentRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+		Query.CacheArchetypes();
+
+		bool bAllMatch = true;
+		bool bFoundIndirect = true;
+		FMassExecutionContext ExecContext(*EntityManager.Get());
+		Query.ForEachEntityChunk(ExecContext, [this, &bAllMatch, &bFoundIndirect](FMassExecutionContext& Context)
+			{
+				const TConstArrayView<FTestFragment_EntityHandle> HandleFragments = Context.GetFragmentView<FTestFragment_EntityHandle>();
+
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+				{
+					const FTestFragment_EntityHandle& HandleFragment = HandleFragments[EntityIt];
+					const FTestFragment_Int* IntFragmentPtr = Context.GetIndirectConstFragmentPtr<FTestFragment_Int>(HandleFragment.Value);
+					if (IntFragmentPtr)
+					{
+						bAllMatch |= IntFragmentPtr->Value == IntValue;
+					}
+					else
+					{
+						bFoundIndirect = false;
+					}
+				}
+			});
+		AITEST_TRUE("Indirect fragment should be discoverable", bFoundIndirect);
+		AITEST_TRUE("Indirect fragment should have correct value", bAllMatch);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_IndirectFragmentAccess, "System.Mass.Query.IndirectFragmentAccess");
 
 } // FMassQueryTest
 

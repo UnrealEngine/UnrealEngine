@@ -307,9 +307,13 @@ void FMassFragmentRequirements::ExportRequirements(FMassExecutionRequirements& O
 	ExportRequirements<FMassSharedFragmentBitSet>(SharedFragmentRequirements, OutRequirements.SharedFragments);
 	ExportRequirements<FMassConstSharedFragmentBitSet>(ConstSharedFragmentRequirements, OutRequirements.ConstSharedFragments);
 
-	OutRequirements.RequiredAllTags = RequiredAllTags;
-	OutRequirements.RequiredAnyTags = RequiredAnyTags;
-	OutRequirements.RequiredNoneTags = RequiredNoneTags;
+	//indirect fragment access doesn't support EMassFragmentPresence::None so we can just add them directly
+	OutRequirements.IndirectFragments.Read += IndirectReadOnlyFragments;
+	OutRequirements.IndirectFragments.Write += IndirectReadWriteFragments;
+
+	OutRequirements.RequiredAllTags += RequiredAllTags;
+	OutRequirements.RequiredAnyTags += RequiredAnyTags;
+	OutRequirements.RequiredNoneTags += RequiredNoneTags;
 	// not exporting optional tags by design
 }
 

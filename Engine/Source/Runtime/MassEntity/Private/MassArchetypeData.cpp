@@ -525,6 +525,7 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 
 			RunContext.SetCurrentChunkSerialModificationNumber(Chunk.GetSerialModificationNumber());
 			BindChunkFragmentRequirements(RunContext, RequirementMapping.ChunkFragments, Chunk);
+			RunContext.BindLinkedEntity();
 
 			if (!ChunkCondition || ChunkCondition(RunContext))
 			{
@@ -576,6 +577,7 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 
 			RunContext.SetCurrentChunkSerialModificationNumber(Chunk.GetSerialModificationNumber());
 			BindChunkFragmentRequirements(RunContext, RequirementMapping.ChunkFragments, Chunk);
+			RunContext.BindLinkedEntity();
 
 			if (!ChunkCondition || ChunkCondition(RunContext))
 			{
@@ -612,6 +614,7 @@ void FMassArchetypeData::ExecutionFunctionForChunk(FMassExecutionContext& RunCon
 #endif // WITH_MASSENTITY_DEBUG
 
 		BindChunkFragmentRequirements(RunContext, RequirementMapping.ChunkFragments, Chunk);
+		RunContext.BindLinkedEntity();
 
 		if (!ChunkCondition || ChunkCondition(RunContext))
 		{

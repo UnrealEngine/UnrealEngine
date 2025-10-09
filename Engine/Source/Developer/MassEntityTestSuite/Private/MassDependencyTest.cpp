@@ -238,6 +238,111 @@ struct FComplexScenario : FDependencySolverBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FComplexScenario, "System.Mass.Dependencies.Complex");
 
+struct FThreadUnsafeWriteLinkedEntityFragment : FDependencySolverBase
+{
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
+			// This creates the indirect fragment requirement but an indirect requirement alone is not valid
+			// The query requirements are valid because it also adds a requirement for the link type (const shared fragment)
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_E>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_C>(EntityManager));
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_D>(EntityManager));
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_F>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		Solve();
+
+		int32 EmptyCount = 0;
+		for (const FMassProcessorOrderInfo& OrderInfo : Result)
+		{
+			if (OrderInfo.Dependencies.IsEmpty())
+			{
+				EmptyCount++;
+			}
+		}
+
+		AITEST_TRUE("Dependent processor chain should have exactly one independent processor", EmptyCount == 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FThreadUnsafeWriteLinkedEntityFragment, "System.Mass.Dependencies.ThreadUnsafeWriteLinkedEntityFragment");
+
+struct FThreadUnsafeWriteIndirectFragment : FDependencySolverBase
+{
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_E>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
+			// This creates ONLY the indirect fragment requirement but an indirect requirement alone is not valid
+			Proc->EntityQuery.AddIndirectFragmentRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+			// we must have another requirement of some sort, in practice we would want to access something with the entity handle for indirect access
+			// making this read-only ensures that the solver is only resolving indirect contention on FTestFragment_Int
+			Proc->EntityQuery.AddRequirement<FTestFragment_EntityHandle>(EMassFragmentAccess::ReadOnly);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
+			Proc->EntityQuery.AddIndirectFragmentRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+			Proc->EntityQuery.AddRequirement<FTestFragment_EntityHandle>(EMassFragmentAccess::ReadOnly);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_C>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		Solve();
+
+		int32 EmptyCount = 0;
+		for (const FMassProcessorOrderInfo& OrderInfo : Result)
+		{
+			if (OrderInfo.Dependencies.IsEmpty())
+			{
+				EmptyCount++;
+			}
+		}
+
+		AITEST_TRUE("Dependent processor chain should have exactly one independent processor", EmptyCount == 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FThreadUnsafeWriteIndirectFragment, "System.Mass.Dependencies.ThreadUnsafeWriteIndirectFragment");
+
 struct FThreadUnsafeWriteSubsystem : FDependencySolverBase
 {
 	virtual bool SetUp() override

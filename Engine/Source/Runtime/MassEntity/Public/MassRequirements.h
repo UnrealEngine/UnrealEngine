@@ -4,6 +4,7 @@
 
 #include "MassEntityTypes.h"
 #include "MassExternalSubsystemTraits.h"
+#include "MassEntityLinkFragments.h"
 #include "Templates/SubclassOf.h"
 #include "MassRequirements.generated.h"
 
@@ -39,7 +40,7 @@ enum class EMassFragmentAccess : uint8
 	/** no binding required */
 	None, 
 
-	/** We want to read the data for the fragment */
+	/** We want to read the data from the fragment */
 	ReadOnly,
 
 	/** We want to read and write the data for the fragment */
@@ -199,9 +200,9 @@ struct FMassFragmentRequirements
 	FMassFragmentRequirements& AddRequirement(const UScriptStruct* FragmentType, const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
 		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
-		checkf(FragmentRequirements.FindByPredicate([FragmentType](const FMassFragmentRequirementDescription& Item){ return Item.StructType == FragmentType; }) == nullptr
+		checkf(FragmentRequirements.FindByPredicate([FragmentType](const FMassFragmentRequirementDescription& Item) { return Item.StructType == FragmentType; }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *GetNameSafe(FragmentType));
-		
+
 		if (Presence != EMassFragmentPresence::None)
 		{
 			FragmentRequirements.Emplace(FragmentType, AccessMode, Presence);
@@ -236,12 +237,12 @@ struct FMassFragmentRequirements
 			, TEXT("Duplicated requirements are not supported. %s already present"), *T::StaticStruct()->GetName());
 
 		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
-		
+
 		if (Presence != EMassFragmentPresence::None)
 		{
 			FragmentRequirements.Emplace(T::StaticStruct(), AccessMode, Presence);
 		}
-		
+
 		switch (Presence)
 		{
 		case EMassFragmentPresence::All:
@@ -298,25 +299,25 @@ struct FMassFragmentRequirements
 		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid tag type. Make sure to inherit from FMassFragment or one of its child-types.");
 		switch (Presence)
 		{
-			case EMassFragmentPresence::All:
-				RequiredAllTags.Add<T>();
-				break;
-			case EMassFragmentPresence::Any:
-				RequiredAnyTags.Add<T>();
-				break;
-			case EMassFragmentPresence::None:
-				RequiredNoneTags.Add<T>();
-				break;
-			case EMassFragmentPresence::Optional:
-				RequiredOptionalTags.Add<T>();
-				break;
+		case EMassFragmentPresence::All:
+			RequiredAllTags.Add<T>();
+			break;
+		case EMassFragmentPresence::Any:
+			RequiredAnyTags.Add<T>();
+			break;
+		case EMassFragmentPresence::None:
+			RequiredNoneTags.Add<T>();
+			break;
+		case EMassFragmentPresence::Optional:
+			RequiredOptionalTags.Add<T>();
+			break;
 		}
 		IncrementChangeCounter();
 		return *this;
 	}
 
 	/** actual implementation in specializations */
-	template<EMassFragmentPresence Presence> 
+	template<EMassFragmentPresence Presence>
 	FMassFragmentRequirements& AddTagRequirements(const FMassTagBitSet& TagBitSet)
 	{
 		static_assert(Presence == EMassFragmentPresence::None || Presence == EMassFragmentPresence::All || Presence == EMassFragmentPresence::Any
@@ -338,17 +339,17 @@ struct FMassFragmentRequirements
 
 		switch (Presence)
 		{
-			case EMassFragmentPresence::All:
-				RequiredAllChunkFragments.Add<T>();
-				ChunkFragmentRequirements.Emplace(T::StaticStruct(), AccessMode, Presence);
-				break;
-			case EMassFragmentPresence::Optional:
-				RequiredOptionalChunkFragments.Add<T>();
-				ChunkFragmentRequirements.Emplace(T::StaticStruct(), AccessMode, Presence);
-				break;
-			case EMassFragmentPresence::None:
-				RequiredNoneChunkFragments.Add<T>();
-				break;
+		case EMassFragmentPresence::All:
+			RequiredAllChunkFragments.Add<T>();
+			ChunkFragmentRequirements.Emplace(T::StaticStruct(), AccessMode, Presence);
+			break;
+		case EMassFragmentPresence::Optional:
+			RequiredOptionalChunkFragments.Add<T>();
+			ChunkFragmentRequirements.Emplace(T::StaticStruct(), AccessMode, Presence);
+			break;
+		case EMassFragmentPresence::None:
+			RequiredNoneChunkFragments.Add<T>();
+			break;
 		}
 		IncrementChangeCounter();
 		return *this;
@@ -363,17 +364,17 @@ struct FMassFragmentRequirements
 
 		switch (Presence)
 		{
-			case EMassFragmentPresence::All:
-				RequiredAllChunkFragments.Add(*ChunkFragmentType);
-				ChunkFragmentRequirements.Emplace(ChunkFragmentType, AccessMode, Presence);
-				break;
-			case EMassFragmentPresence::Optional:
-				RequiredOptionalChunkFragments.Add(*ChunkFragmentType);
-				ChunkFragmentRequirements.Emplace(ChunkFragmentType, AccessMode, Presence);
-				break;
-			case EMassFragmentPresence::None:
-				RequiredNoneChunkFragments.Add(*ChunkFragmentType);
-				break;
+		case EMassFragmentPresence::All:
+			RequiredAllChunkFragments.Add(*ChunkFragmentType);
+			ChunkFragmentRequirements.Emplace(ChunkFragmentType, AccessMode, Presence);
+			break;
+		case EMassFragmentPresence::Optional:
+			RequiredOptionalChunkFragments.Add(*ChunkFragmentType);
+			ChunkFragmentRequirements.Emplace(ChunkFragmentType, AccessMode, Presence);
+			break;
+		case EMassFragmentPresence::None:
+			RequiredNoneChunkFragments.Add(*ChunkFragmentType);
+			break;
 		}
 		IncrementChangeCounter();
 		return *this;
@@ -474,7 +475,7 @@ struct FMassFragmentRequirements
 
 	FMassFragmentRequirements& AddSharedRequirement(TNotNull<const UScriptStruct*> SharedFragmentType, const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
-		checkf(UE::Mass::IsA<FMassSharedFragment>(SharedFragmentType), TEXT("Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.")); 
+		checkf(UE::Mass::IsA<FMassSharedFragment>(SharedFragmentType), TEXT("Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types."));
 		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
 		checkf(SharedFragmentRequirements.FindByPredicate([&SharedFragmentType](const FMassFragmentRequirementDescription& Item) { return Item.StructType == SharedFragmentType; }) == nullptr
 			, TEXT("Duplicated requirements are not supported. %s already present"), *SharedFragmentType->GetName());
@@ -504,6 +505,119 @@ struct FMassFragmentRequirements
 		}
 		IncrementChangeCounter();
 		return *this;
+	}
+
+	/**
+	 * Adds an access requirement for a fragment on a linked entity.
+	 * This is a specialization of Indirect fragment access that requires the target entity be "Linked"
+	 * To link an entity, add a FMassEntityLinkFragment to the entities you want to link from and set the LinkedEntityHandle to the target entity.
+	 * FMassEntityLinkFragment can be inherited to support specific link types and multiple linked entities.
+	 * Linking entities this way will group all entities that link to the target entity in memory for better cache behavior when iterating through query results.
+	 */
+	FMassFragmentRequirements& AddLinkedEntityRequirement(TNotNull<const UScriptStruct*> FragmentType, const EMassFragmentAccess AccessMode, TNotNull<const UScriptStruct*> LinkType = FMassEntityLinkFragment::StaticStruct())
+	{
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
+		checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("Fragment must inherit FMassFragment."));
+		checkfSlow(LinkedEntityFragmentRequirements.FindByPredicate([FragmentType](const FMassFragmentRequirementDescription& Item) { return Item.StructType == FragmentType; }) == nullptr
+			, TEXT("Duplicated linked entity requirements are not supported. %s already present"), *GetNameSafe(FragmentType));
+
+		const bool bHasLinkType = 
+			ConstSharedFragmentRequirements.ContainsByPredicate([LinkType](const FMassFragmentRequirementDescription& Item)
+			{
+				return Item.StructType == LinkType;
+			});
+
+			if (bHasLinkType)
+		{
+			checkfSlow(ConstSharedFragmentRequirements.ContainsByPredicate([](const FMassFragmentRequirementDescription& Item)
+				{
+					return Item.StructType->IsChildOf(FMassEntityLinkFragment::StaticStruct());
+				}) == false
+				, TEXT("A query can not use more than one Entity Link type. Use Indirect Fragment access instead, or separate queries."));
+
+			AddConstSharedRequirement(LinkType);
+		}
+
+
+		LinkedEntityFragmentRequirements.Emplace(FragmentType, AccessMode, EMassFragmentPresence::Any);
+
+		switch (AccessMode)
+		{
+		case EMassFragmentAccess::ReadOnly:
+			IndirectReadOnlyFragments.Add(*FragmentType);
+			break;
+		case EMassFragmentAccess::ReadWrite:
+			IndirectReadWriteFragments.Add(*FragmentType);
+			break;
+		}
+
+		// force recaching the next time this query is used or the following CacheArchetypes call.
+		IncrementChangeCounter();
+		return *this;
+	}
+
+	/**
+	 * Adds an access requirement for a fragment on a linked entity.
+	 * This is a specialization of Indirect fragment access that requires the target entity be "Linked"
+	 * To link an entity, add a FMassEntityLinkFragment to the entities you want to link from and set the LinkedEntityHandle to the target entity.
+	 * FMassEntityLinkFragment can be inherited to support specific link types and multiple linked entities.
+	 * Linking entities this way will group all entities that link to the target entity in memory for better cache behavior when iterating through query results.
+	 */
+	template<UE::Mass::CFragment T, typename TLinkFragment = FMassEntityLinkFragment>
+	FMassFragmentRequirements& AddLinkedEntityRequirement(const EMassFragmentAccess AccessMode)
+	{
+		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		return AddLinkedEntityRequirement(T::StaticStruct(), AccessMode, TLinkFragment::StaticStruct());
+	}
+
+	template<UE::Mass::CFragment T>
+	bool HasConstIndirectEntityRequirement()
+	{
+		const int32 TypeIndex = FMassFragmentBitSet::GetTypeIndex<T>();
+		return IndirectReadOnlyFragments.IsBitSet(TypeIndex) || IndirectReadWriteFragments.IsBitSet(TypeIndex);
+	}
+
+	template<UE::Mass::CFragment T>
+	bool HasMutableIndirectEntityRequirement()
+	{
+		return IndirectReadWriteFragments.IsBitSet(FMassFragmentBitSet::GetTypeIndex<T>());
+	}
+
+	/**
+	 * Adds an access requirement for a fragment on another entity.
+	 * This is used to enforce access requirements in the dependency solver, not to discover entities/archetypes.
+	 * Use FMassExecutionContext::GetIndirectFragmentPtr to access fragments indirectly in your processor.
+	 */
+	FMassFragmentRequirements& AddIndirectFragmentRequirement(TNotNull<const UScriptStruct*> FragmentType, const EMassFragmentAccess AccessMode)
+	{
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
+		checkfSlow(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT("Fragment must inherit FMassFragment."));
+
+		switch (AccessMode)
+		{
+		case EMassFragmentAccess::ReadOnly:
+			IndirectReadOnlyFragments.Add(*FragmentType);
+			break;
+		case EMassFragmentAccess::ReadWrite:
+			IndirectReadWriteFragments.Add(*FragmentType);
+			break;
+		}
+
+		// force recaching the next time this query is used or the following CacheArchetypes call.
+		IncrementChangeCounter();
+		return *this;
+	}
+
+	/**
+	 * Adds an access requirement for a fragment on another entity.
+	 * This is used to enforce access requirements in the dependency solver, not to discover entities/archetypes.
+	 * Use FMassExecutionContext::GetIndirectFragmentPtr to access fragments indirectly in your processor.
+	 */
+	template<UE::Mass::CFragment T>
+	FMassFragmentRequirements& AddIndirectFragmentRequirement(const EMassFragmentAccess AccessMode)
+	{
+		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		return AddIndirectFragmentRequirement(T::StaticStruct(), AccessMode);
 	}
 
 	MASSENTITY_API void Reset();
@@ -543,6 +657,7 @@ struct FMassFragmentRequirements
 	bool HasPositiveRequirements() const;
 	bool HasNegativeRequirements() const;
 	bool HasOptionalRequirements() const;
+	bool HasLinkedEntityRequirements() const;
 
 	MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const;
 	MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const;
@@ -595,6 +710,21 @@ protected:
 	FMassConstSharedFragmentBitSet RequiredOptionalConstSharedFragments;
 	FMassConstSharedFragmentBitSet RequiredNoneConstSharedFragments;
 
+	/**
+	 * Fragments that will be accessed on other entities along with this query.
+	 * These do not affect which entities are discovered by this query, but 
+	 * inform the dependency solver to avoid write contention on these fragments.
+	 * Used by Linked entity access and Indirect entity access.
+	 */
+	FMassFragmentBitSet IndirectReadOnlyFragments;
+	FMassFragmentBitSet IndirectReadWriteFragments;
+
+	/**
+	 * Requirements for fragments on Linked entities.
+	 * Queries will only discover entities with a linked entity that meets these requirements.
+	 */
+	TArray<FMassFragmentRequirementDescription> LinkedEntityFragmentRequirements;
+
 	TSharedPtr<FMassEntityManager> CachedEntityManager;
 
 private:
@@ -608,7 +738,7 @@ private:
 	 * still need to be satisfied.
 	 */
 	mutable uint16 bHasOptionalRequirements : 1 = false;
-
+	
 	uint16 bInitialized : 1 = false;
 	uint16 IncrementalChangesCount = 0;
 
@@ -837,6 +967,11 @@ inline bool FMassFragmentRequirements::HasNegativeRequirements() const
 inline bool FMassFragmentRequirements::HasOptionalRequirements() const 
 { 
 	return bHasOptionalRequirements; 
+}
+
+inline bool FMassFragmentRequirements::HasLinkedEntityRequirements() const
+{ 
+	return !LinkedEntityFragmentRequirements.IsEmpty(); 
 }
 
 inline bool FMassFragmentRequirements::DoesRequireGameThreadExecution() const

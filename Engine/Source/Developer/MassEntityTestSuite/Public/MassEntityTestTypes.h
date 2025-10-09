@@ -29,6 +29,17 @@ namespace UE::Mass::Testing
 }
 
 USTRUCT()
+struct FTestFragment_EntityHandle : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FMassEntityHandle Value;
+
+	FTestFragment_EntityHandle(const FMassEntityHandle InValue = FMassEntityHandle()) : Value(InValue) {}
+};
+
+USTRUCT()
 struct FTestFragment_Float : public FMassFragment
 {
 	GENERATED_BODY()
@@ -41,6 +52,8 @@ USTRUCT()
 struct FTestFragment_Int : public FMassFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	int32 Value = 0;
 
 	FTestFragment_Int(const int32 InValue = 0) : Value(InValue) {}
@@ -61,6 +74,8 @@ USTRUCT()
 struct FTestFragment_Large : public FMassFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	uint8 Value[64];
 
 	FTestFragment_Large(uint8 Fill = 0)
@@ -73,6 +88,8 @@ USTRUCT()
 struct FTestFragment_Array : public FMassFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	TArray<int32> Value;
 
 	FTestFragment_Array(uint8 Num = 0)
@@ -94,6 +111,7 @@ USTRUCT()
 struct FFragmentWithSharedPtr : public FMassFragment
 {
 	GENERATED_BODY()
+
 	TSharedPtr<int32> Data;
 
 	FFragmentWithSharedPtr() = default;
@@ -115,6 +133,8 @@ USTRUCT()
 struct FTestChunkFragment_Int : public FMassChunkFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	int32 Value = 0;
 
 	FTestChunkFragment_Int(const int32 InValue = 0) : Value(InValue) {}
@@ -124,6 +144,8 @@ USTRUCT()
 struct FTestChunkFragment_Float : public FMassChunkFragment
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
 	float Value = 0.f;
 
 	FTestChunkFragment_Float(const float InValue = 0.f) : Value(InValue) {}

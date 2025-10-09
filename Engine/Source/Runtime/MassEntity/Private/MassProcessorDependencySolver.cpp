@@ -137,6 +137,7 @@ void FMassExecutionRequirements::Append(const FMassExecutionRequirements& Other)
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
 		Fragments[i] += Other.Fragments[i];
+		IndirectFragments[i] += Other.IndirectFragments[i];
 		ChunkFragments[i] += Other.ChunkFragments[i];
 		SharedFragments[i] += Other.SharedFragments[i];
 		RequiredSubsystems[i] += Other.RequiredSubsystems[i];
@@ -159,6 +160,7 @@ void FMassExecutionRequirements::CountResourcesUsed()
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
 		ResourcesUsedCount += Fragments[i].CountStoredTypes();
+		ResourcesUsedCount += IndirectFragments[i].CountStoredTypes();
 		ResourcesUsedCount += ChunkFragments[i].CountStoredTypes();
 		ResourcesUsedCount += SharedFragments[i].CountStoredTypes();
 		ResourcesUsedCount += RequiredSubsystems[i].CountStoredTypes();
@@ -175,14 +177,14 @@ int32 FMassExecutionRequirements::GetTotalBitsUsedCount()
 
 bool FMassExecutionRequirements::IsEmpty() const
 {
-	return Fragments.IsEmpty() && ChunkFragments.IsEmpty() 
+	return Fragments.IsEmpty() && IndirectFragments.IsEmpty() && ChunkFragments.IsEmpty()
 		&& SharedFragments.IsEmpty() && ConstSharedFragments.IsEmpty() && RequiredSubsystems.IsEmpty()
 		&& RequiredAllTags.IsEmpty() && RequiredAnyTags.IsEmpty() && RequiredNoneTags.IsEmpty();
 }
 
 FMassArchetypeCompositionDescriptor FMassExecutionRequirements::AsCompositionDescriptor() const
 {
-	return FMassArchetypeCompositionDescriptor(Fragments.Read + Fragments.Write
+	return FMassArchetypeCompositionDescriptor(Fragments.Read + Fragments.Write + IndirectFragments.Read + IndirectFragments.Write
 		, RequiredAllTags + RequiredAnyTags
 		, ChunkFragments.Read + ChunkFragments.Write
 		, SharedFragments.Read + SharedFragments.Write
@@ -198,6 +200,7 @@ FMassProcessorDependencySolver::FResourceUsage::FResourceUsage(const TArray<FNod
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
 		FragmentsAccess[i].Access.AddZeroed(FMassFragmentBitSet::GetMaxNum());
+		IndirectFragmentsAccess[i].Access.AddZeroed(FMassFragmentBitSet::GetMaxNum());
 		ChunkFragmentsAccess[i].Access.AddZeroed(FMassChunkFragmentBitSet::GetMaxNum());
 		SharedFragmentsAccess[i].Access.AddZeroed(FMassSharedFragmentBitSet::GetMaxNum());
 		RequiredSubsystemsAccess[i].Access.AddZeroed(FMassExternalSubsystemBitSet::GetMaxNum());
@@ -206,13 +209,14 @@ FMassProcessorDependencySolver::FResourceUsage::FResourceUsage(const TArray<FNod
 
 template<typename TBitSet>
 void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExecutionAccess<FResourceAccess>& ElementAccess
-	, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex)
+	, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex, bool bSkipArchetypeOverlapTest)
 {
 	using UE::Mass::Private::DoArchetypeContainersOverlap;
 
 	// when considering subsystem access we don't care about archetypes, so we cache the information whether
 	// we're dealing with subsystems and use that to potentially short-circuit the checks below.
 	constexpr bool bSubsystems = std::is_same_v<TBitSet, FMassExternalSubsystemBitSet>;
+	bSkipArchetypeOverlapTest = bSkipArchetypeOverlapTest || bSubsystems;
 
 	// for every bit set in TestedRequirements we do the following:
 	// 1. For every read-only requirement we make InOutNode depend on the currently stored Writer of this resource
@@ -238,7 +242,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 	{
 		for (int32 UserIndex : ElementAccess.Write.Access[*It].Users)
 		{
-			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 			}
@@ -251,7 +255,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Read.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Read.Access[*It].Users[i];
-			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{	
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				ElementAccess.Read.Access[*It].Users.RemoveAtSwap(i);
@@ -261,7 +265,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Write.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Write.Access[*It].Users[i];
-			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				ElementAccess.Write.Access[*It].Users.RemoveAtSwap(i);
@@ -325,23 +329,63 @@ bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(TMassE
 	return false;
 }
 
-bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(const FMassExecutionRequirements& TestedRequirements, const TArray<FMassArchetypeHandle>& InArchetypes) const
+bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(
+	const FMassExecutionRequirements& Tested, const TArray<FMassArchetypeHandle>& InArchetypes) const
 {
-	// note that on purpose we're not checking ConstSharedFragments - those are always only read, no danger of conflicting access
-	bool bCanAccess = (CanAccess<FMassFragmentBitSet>(Requirements.Fragments, TestedRequirements.Fragments) || !HasArchetypeConflict(FragmentsAccess, InArchetypes))
-		&& (CanAccess<FMassChunkFragmentBitSet>(Requirements.ChunkFragments, TestedRequirements.ChunkFragments) || !HasArchetypeConflict(ChunkFragmentsAccess, InArchetypes))
-		&& (CanAccess<FMassSharedFragmentBitSet>(Requirements.SharedFragments, TestedRequirements.SharedFragments) || !HasArchetypeConflict(SharedFragmentsAccess, InArchetypes))
-		&& CanAccess<FMassExternalSubsystemBitSet>(Requirements.RequiredSubsystems, TestedRequirements.RequiredSubsystems);
+	// Direct fragments: allow archetype fallback.
+	const bool bDirectOK =
+		(CanAccess<FMassFragmentBitSet>(Requirements.Fragments, Tested.Fragments) ||
+			!HasArchetypeConflict(FragmentsAccess, InArchetypes));
 
-	return bCanAccess;
+	// Indirect fragments: archetype-agnostic -> no fallback permitted.
+	const bool bIndirectOK =
+		CanAccess<FMassFragmentBitSet>(Requirements.IndirectFragments, Tested.IndirectFragments);
+
+	// Cross-type contention: whenever either side is indirect, treat as global (no archetype fallback).
+	const bool bIndirectVsDirectOK =
+		!(Tested.IndirectFragments.Write.HasAny(Requirements.Fragments.Write)
+			|| Tested.IndirectFragments.Write.HasAny(Requirements.Fragments.Read)
+			|| Tested.IndirectFragments.Read.HasAny(Requirements.Fragments.Write));
+
+	const bool bDirectVsIndirectOK =
+		!(Tested.Fragments.Write.HasAny(Requirements.IndirectFragments.Write)
+			|| Tested.Fragments.Write.HasAny(Requirements.IndirectFragments.Read)
+			|| Tested.Fragments.Read.HasAny(Requirements.IndirectFragments.Write));
+
+	const bool bChunkOK =
+		(CanAccess<FMassChunkFragmentBitSet>(Requirements.ChunkFragments, Tested.ChunkFragments) ||
+			!HasArchetypeConflict(ChunkFragmentsAccess, InArchetypes));
+
+	const bool bSharedOK =
+		(CanAccess<FMassSharedFragmentBitSet>(Requirements.SharedFragments, Tested.SharedFragments) ||
+			!HasArchetypeConflict(SharedFragmentsAccess, InArchetypes));
+
+	const bool bSubsystemsOK =
+		CanAccess<FMassExternalSubsystemBitSet>(Requirements.RequiredSubsystems, Tested.RequiredSubsystems);
+
+	return bDirectOK && bIndirectOK && bIndirectVsDirectOK && bDirectVsIndirectOK
+		&& bChunkOK && bSharedOK && bSubsystemsOK;
 }
+
 
 void FMassProcessorDependencySolver::FResourceUsage::SubmitNode(const int32 NodeIndex, FNode& InOutNode)
 {
+	// Populate Node data access dependencies:
+	// Fragments Direct-Direct:
 	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex);
+	// Fragments Indirect-Indirect:
+	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	// Fragments Indirect-Direct:
+	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	// Fragments Direct-Indirect:
+	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	// Chunk Fragments:
 	HandleElementType<FMassChunkFragmentBitSet>(ChunkFragmentsAccess, InOutNode.Requirements.ChunkFragments, InOutNode, NodeIndex);
+	// (Mutable) Shared Fragments:
 	HandleElementType<FMassSharedFragmentBitSet>(SharedFragmentsAccess, InOutNode.Requirements.SharedFragments, InOutNode, NodeIndex);
+	// Subsystems:
 	HandleElementType<FMassExternalSubsystemBitSet>(RequiredSubsystemsAccess, InOutNode.Requirements.RequiredSubsystems, InOutNode, NodeIndex);
+
 	// note that on purpose we're not pushing ConstSharedFragments - those are always only read, no danger of conflicting access
 	// so there's no point in tracking them
 
@@ -401,6 +445,7 @@ bool FMassProcessorDependencySolver::FNode::IncreaseWaitingNodesCountAndPriority
 
 	return true;
 }
+
 //----------------------------------------------------------------------//
 //  FProcessorDependencySolver
 //----------------------------------------------------------------------//

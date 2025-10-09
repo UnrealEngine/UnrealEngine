@@ -3,6 +3,7 @@
 #include "MassExecutionContext.h"
 #include "MassArchetypeData.h"
 #include "MassEntityManager.h"
+#include "MassEntityLinkFragments.h"
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugger.h"
 #endif // WITH_MASSENTITY_DEBUG
@@ -123,6 +124,43 @@ void FMassExecutionContext::SetFragmentRequirements(const FMassFragmentRequireme
 UWorld* FMassExecutionContext::GetWorld() 
 { 
 	return EntityManager->GetWorld(); 
+}
+
+void FMassExecutionContext::BindLinkedEntity()
+{
+	check(QueriesStack.Num());
+	if (QueriesStack.Last().Query->HasLinkedEntityRequirements())
+	{
+		// find an indirect entity handle to bind to the query
+		for (FConstSharedFragmentView& SharedFragmentView : ConstSharedFragmentViews)
+		{
+			const UScriptStruct* ScriptStruct = SharedFragmentView.FragmentView.GetScriptStruct();
+			if (ScriptStruct && ScriptStruct->IsChildOf(FMassEntityLinkFragment::StaticStruct()))
+			{
+				const FMassEntityLinkFragment& IndirectEntityFragment =
+					UE::StructUtils::GetStructRef<FMassEntityLinkFragment>(ScriptStruct, SharedFragmentView.FragmentView.GetMemory());
+
+				BindLinkedEntity(IndirectEntityFragment);
+				break;
+			}
+		}
+		checkf(LinkedEntityView.IsSet(), TEXT("Linked Entity access requirement specified but no const shared LinkedEntityFragment required"));
+	}
+}
+
+void FMassExecutionContext::BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment)
+{
+	check(QueriesStack.Num());
+	checkfSlow(
+		SharedFragmentViews.ContainsByPredicate(
+			[&EntityLinkFragment](const FSharedFragmentView& Element)
+			{
+				const void* ElemMem = Element.FragmentView.GetMemory();
+				return ElemMem == static_cast<const void*>(&EntityLinkFragment);
+			})
+		, TEXT("EntityLinkFragment must be included in the const shared fragments of the current query"));
+
+	LinkedEntityView = FMassEntityView(EntityManager.Get(), EntityLinkFragment.LinkedEntityHandle);
 }
 
 void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)

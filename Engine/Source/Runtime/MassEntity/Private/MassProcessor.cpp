@@ -337,6 +337,8 @@ void UMassProcessor::SetProcessingPhase(EMassProcessingPhase Phase)
 
 void UMassProcessor::ExportRequirements(FMassExecutionRequirements& OutRequirements) const
 {
+	ProcessorRequirements.ExportRequirements(OutRequirements);
+
 	for (FMassEntityQuery* Query : OwnedQueries)
 	{
 		CA_ASSUME(Query);

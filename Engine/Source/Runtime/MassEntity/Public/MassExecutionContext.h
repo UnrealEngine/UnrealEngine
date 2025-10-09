@@ -12,6 +12,7 @@
 #include "MassArchetypeTypes.h"
 #include "MassSubsystemAccess.h"
 #include "MassProcessor.h"
+#include "MassEntityView.h"
 
 
 #define CHECK_IF_VALID(View, Type) \
@@ -24,6 +25,7 @@
 		, View ? *GetNameSafe(View->Requirement.StructType) : TEXT("[Not found]"))
 
 struct FMassEntityQuery;
+struct FMassEntityLinkFragment;
 
 struct FMassExecutionContext
 {
@@ -52,6 +54,12 @@ private:
 	using FSharedFragmentView = TFragmentView<FStructView>;
 	TArray<FSharedFragmentView, TInlineAllocator<4>> SharedFragmentViews;
 
+	/** linked entity to allow access to fragments on an entity not in the query, must be bound before access */
+	FMassEntityView LinkedEntityView;
+
+	/** Used for indirect fragment access */
+	FMassEntityView CachedIndirectEntityView;
+
 	FMassSubsystemAccess SubsystemAccess;
 	
 	// mz@todo make this shared ptr thread-safe and never auto-flush in MT environment. 
@@ -78,6 +86,7 @@ private:
 		TNotNull<FMassEntityQuery*> Query;
 		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
+
 #if WITH_MASSENTITY_DEBUG
 		/** MaxBreakFragmentCount needs to be bigger than the greatest number of fragments a query has a write requirement for to that can have a breakpoint set */
 		static constexpr uint32 MaxFragmentBreakpointCount = 8;
@@ -271,6 +280,11 @@ public:
 
 	void SetExecutionType(EMassExecutionContextType InExecutionType);
 	EMassExecutionContextType GetExecutionType() const;
+
+	/** Binds a linked entity with a specific link type, use this if you already have the link fragment you wish to bind */
+	MASSENTITY_API void BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment);
+	/** Binds a linked entity with the link type specified in the current query */
+	MASSENTITY_API void BindLinkedEntity();
 
 	float GetDeltaTimeSeconds() const;
 
@@ -475,6 +489,58 @@ public:
 		check(FragmentType->IsChildOf(TFragmentBase::StaticStruct()));
 		TArrayView<FMassFragment> View = GetMutableFragmentView(FragmentType);
 		return TArrayView<TFragmentBase>(reinterpret_cast<TFragmentBase*>(View.GetData()), View.Num());;
+	}
+
+	template<typename T>
+	T* GetLinkedEntityFragmentPtr()
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access fragments on the linked entity"));
+		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassLinkedEntityFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
+		checkfSlow(QueriesStack.Last().Query->HasMutableIndirectEntityRequirement<T>()
+			, TEXT("Attempting to access a fragment from a linked entity without first adding the LinkedEntityFragment requirement to the query"));
+
+		return LinkedEntityView.GetFragmentDataPtr<T>();
+	}
+
+	template<typename T>
+	const T* GetLinkedEntityConstFragmentPtr()
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access fragments on the linked entity"));
+		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassLinkedEntityFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
+		checkfSlow(QueriesStack.Last().Query->HasConstIndirectEntityRequirement<T>()
+			, TEXT("Attempting to access a fragment from a linked entity without first adding the LinkedEntityFragment requirement to the query"));
+
+		return LinkedEntityView.GetFragmentDataPtr<T>();
+	}
+
+	template<typename T>
+	T* GetIndirectFragmentPtr(const FMassEntityHandle& FragmentOwner)
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access indirect fragments, otherwise just use direct access with a query"));
+		checkfSlow(QueriesStack.Last().Query->HasMutableIndirectEntityRequirement<T>()
+			, TEXT("Attempting indirect fragment access without first adding and IndirectFragment requirement to the query"));
+
+		if (CachedIndirectEntityView.GetEntity() != FragmentOwner)
+		{
+			CachedIndirectEntityView = FMassEntityView(EntityManager.Get(), FragmentOwner);
+		}
+
+		return CachedIndirectEntityView.GetFragmentDataPtr<T>();
+	}
+
+	template<typename T>
+	const T* GetIndirectConstFragmentPtr(const FMassEntityHandle& FragmentOwner)
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access indirect fragments, otherwise just use direct access with a query"));
+		checkfSlow(QueriesStack.Last().Query->HasMutableIndirectEntityRequirement<T>()
+			, TEXT("Attempting indirect fragment access without first adding and IndirectFragment requirement to the query"));
+
+		if (CachedIndirectEntityView.GetEntity() != FragmentOwner)
+		{
+			CachedIndirectEntityView = FMassEntityView(EntityManager.Get(), FragmentOwner);
+		}
+
+		return CachedIndirectEntityView.GetFragmentDataPtr<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
