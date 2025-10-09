@@ -757,20 +757,23 @@ void UFootageCaptureData::PostLoad()
 	// Add the CameraId metadata tag to LensFiles if not already set
 	for (TObjectPtr<UCameraCalibration> CalibrationAsset : CameraCalibrations)
 	{
-		for (FExtendedLensFile& Calibration : CalibrationAsset->CameraCalibrations)
+		if (IsValid(CalibrationAsset))
 		{
-			ULensFile* LensFile = Calibration.LensFile;
-			if (LensFile)
+			for (FExtendedLensFile& Calibration : CalibrationAsset->CameraCalibrations)
 			{
-				if (UPackage* AssetPackage = LensFile->GetPackage())
+				ULensFile* LensFile = Calibration.LensFile;
+				if (IsValid(LensFile))
 				{
-#if WITH_METADATA
-					if (!AssetPackage->GetMetaData().HasValue(LensFile, TEXT("CameraId")))
+					if (UPackage* AssetPackage = LensFile->GetPackage())
 					{
-						AssetPackage->GetMetaData().SetValue(LensFile, TEXT("CameraId"), *Calibration.Name);
-						ObjectsToMarkDirty.Enqueue(LensFile);
-					}
+#if WITH_METADATA
+						if (AssetPackage && !AssetPackage->GetMetaData().HasValue(LensFile, TEXT("CameraId")))
+						{
+							AssetPackage->GetMetaData().SetValue(LensFile, TEXT("CameraId"), *Calibration.Name);
+							ObjectsToMarkDirty.Enqueue(LensFile);
+						}
 #endif
+					}
 				}
 			}
 		}

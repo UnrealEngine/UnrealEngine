@@ -440,7 +440,9 @@ bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const
 	// Add MetaData
 	if (UPackage* AssetPackage = CameraCalibration.LensFile->GetPackage())
 	{
+#if WITH_METADATA
 		AssetPackage->GetMetaData().SetValue(CameraCalibration.LensFile, TEXT("CameraId"), *InCameraCalibration.CameraId);
+#endif
 	}
 
 	CameraCalibration.LensFile->MarkPackageDirty();
@@ -641,7 +643,9 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	// Add MetaData
 	if (UPackage* AssetPackage = DepthImageSequence->GetPackage())
 	{
+#if WITH_METADATA
 		AssetPackage->GetMetaData().SetValue(DepthImageSequence, TEXT("CameraId"), *DepthCalibration.CameraId);
+#endif
 	}
 
 	InFootageCaptureData->MarkPackageDirty();
