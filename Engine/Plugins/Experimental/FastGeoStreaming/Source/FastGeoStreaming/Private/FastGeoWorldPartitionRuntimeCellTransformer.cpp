@@ -354,6 +354,7 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 				// Replace removed root component with a SceneComponent and remap attachment of other components
 				USceneComponent* NewRootComponent = NewObject<USceneComponent>(Actor);
 				NewRootComponent->SetRelativeTransform(OldRootComponent->GetRelativeTransform());
+				NewRootComponent->SetMobility(OldRootComponent->GetMobility());
 				Actor->SetRootComponent(NewRootComponent);
 
 				Actor->ForEachComponent<USceneComponent>(false, [OldRootComponent, NewRootComponent](USceneComponent* Component)
