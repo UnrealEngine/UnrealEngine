@@ -1424,20 +1424,16 @@ void UModularVehicleBaseComponent::DestroyVehicleSim()
 				});
 
 		}
+
+		if (bUsingNetworkPhysicsPrediction && NetworkPhysicsComponent)
+		{
+			NetworkPhysicsComponent->RemoveDataHistory();
+		}
+
 	}
 
 }
 
-void UModularVehicleBaseComponent::UninitializeComponent()
-{
-	if (bUsingNetworkPhysicsPrediction && NetworkPhysicsComponent)
-	{
-		NetworkPhysicsComponent->DestroyComponent();
-		NetworkPhysicsComponent = nullptr;
-	}
-
-	Super::UninitializeComponent();
-}
 
 void UModularVehicleBaseComponent::AddComponentToCluster(USceneComponent* Component)
 {
