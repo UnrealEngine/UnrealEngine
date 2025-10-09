@@ -19,6 +19,8 @@ class SMenuAnchor;
 
 struct FNamingTokenDataTreeItem;
 
+DECLARE_DELEGATE_OneParam(FOnTokenizedTextEvaluated, const FText&);
+
 /**
  * An editable text box for displaying tokenized strings in either their unevaluated or resolved form.
  */
@@ -28,6 +30,8 @@ public:
 	SLATE_BEGIN_ARGS(SNamingTokensEditableTextBox)
 		: _Style(nullptr)
 		, _ArgumentStyle(nullptr)
+		, _ShouldEvaluateTokens(true)
+		, _EvaluationFrequency(0.0f)
 		, _AllowMultiLine(false)
 		, _IsReadOnly(false)
 		, _CanDisplayResolvedText(true)
@@ -54,6 +58,12 @@ public:
 
 		/** The marshaller used to get/set the raw text to/from the text layout. */
 		SLATE_ARGUMENT(TSharedPtr<ITextLayoutMarshaller>, Marshaller)
+
+		/** Whether this widget should evaluate the tokenized string */
+		SLATE_ATTRIBUTE(bool, ShouldEvaluateTokens)
+
+		/** If set, specifies how frequently the tokenized text should be re-evaluated */
+		SLATE_ATTRIBUTE(float, EvaluationFrequency)
 
 		/** Whether to allow multi-line text. */
 		SLATE_ATTRIBUTE(bool, AllowMultiLine)
@@ -84,6 +94,9 @@ public:
 
 		/** Called prior to Naming Token evaluation. Only fires if this widget is handling evaluations. */
 		SLATE_EVENT(FSimpleDelegate, OnPreEvaluateNamingTokens)
+
+		/** Called after the tokenized text is evaluated to provide the resulting resolved text. */
+		SLATE_EVENT(FOnTokenizedTextEvaluated, OnTokenizedTextEvaluated)
 
 		/** Filter args to apply during evaluation. */
 		SLATE_ARGUMENT(FNamingTokenFilterArgs, FilterArgs)
@@ -252,6 +265,12 @@ private:
 	TAttribute<FText> TokenizedText;
 	TAttribute<FText> ResolvedText;
 
+	/** If true, this widget will evaluate the tokenized text to produce the resolved text */
+	TAttribute<bool> ShouldEvaluateTokens;
+
+	/** If set, specifies how frequently the tokenized text should be re-evaluated */
+	TAttribute<float> EvaluationFrequency;
+
 	/** If we are displaying the token icon. */
 	TAttribute<bool> DisplayTokenIcon;
 
@@ -277,8 +296,8 @@ private:
 	/** Callback before we evaluate tokens. */
 	FSimpleDelegate OnPreEvaluateTokens;
 
-	/** If this widget is handling all token evaluation. */
-	bool bHandlingEvaluation = false;
+	/** Callback after the tokenized text has been evaluated */
+	FOnTokenizedTextEvaluated OnTokenizedTextEvaluated;
 
 	/** If global tokens should have their namespace inserted too from suggestions. */
 	bool bFullyQualifyGlobalTokenSuggestions = false;

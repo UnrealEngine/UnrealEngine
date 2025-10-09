@@ -57,6 +57,10 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	OnTokenizedTextChanged = InArgs._OnTextChanged;
 	OnTokenizedTextCommitted = InArgs._OnTextCommitted;
 	OnPreEvaluateTokens = InArgs._OnPreEvaluateNamingTokens;
+	OnTokenizedTextEvaluated = InArgs._OnTokenizedTextEvaluated;
+
+	ShouldEvaluateTokens = InArgs._ShouldEvaluateTokens;
+	EvaluationFrequency = InArgs._EvaluationFrequency;
 	CanDisplayResolvedText = InArgs._CanDisplayResolvedText;
 
 	DisplayTokenIcon = InArgs._DisplayTokenIcon;
@@ -72,10 +76,20 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	ErrorReporting = SNew(SPopupErrorText);
 	ErrorReporting->SetError(FText::GetEmpty());
 
-	bHandlingEvaluation = !ResolvedText.IsSet();
-	
+	// Create a Slate timer that will re-evaluate the token text at the specified evaluation frequency
+	if (EvaluationFrequency.Get() > 0.0f)
+	{
+		RegisterActiveTimer(EvaluationFrequency.Get(), FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
+			{
+				EvaluateNamingTokens();
+				return EActiveTimerReturnType::Continue;
+			}));
+	}
+
 	BoundText = MakeAttributeSP(this, &SNamingTokensEditableTextBox::GetText);
 	
+	const FMargin BorderPadding = InArgs._IsReadOnly.Get() ? FMargin(8.0f, 0.0f) : TextBoxStyle->Padding;
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -83,7 +97,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 		.BorderBackgroundColor(this, &SNamingTokensEditableTextBox::GetBorderBackgroundColor)
 		.ForegroundColor(this, &SMultiLineEditableTextBox::GetForegroundColor)
 		.VAlign(VAlign_Center)
-		.Padding(TextBoxStyle->Padding)
+		.Padding(BorderPadding)
 		[
 			SAssignNew(Box, SHorizontalBox)
 
@@ -91,7 +105,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
 			.AutoWidth()
-			.Padding(4, 0)
+			.Padding(0, 0, 4, 0)
 			[
 				SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.TokenTextBox"))
@@ -183,10 +197,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 		]
 	];
 	
-	if (bHandlingEvaluation)
-	{
-		OnEditableTextCommitted(TokenizedText.Get(), ETextCommit::Default);
-	}
+	OnEditableTextCommitted(TokenizedText.Get(), ETextCommit::Default);
 }
 
 void SNamingTokensEditableTextBox::SetTokenizedText(const FText& InText)
@@ -259,15 +270,18 @@ void SNamingTokensEditableTextBox::SetContexts(const TArray<UObject*>& InContext
 
 void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 {
-	check(bHandlingEvaluation);
+	if (ShouldEvaluateTokens.Get() && !ResolvedText.IsBound())
+	{
+		OnPreEvaluateTokens.ExecuteIfBound();
 
-	OnPreEvaluateTokens.ExecuteIfBound();
-	
-	UNamingTokensEngineSubsystem* TokenSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	const FNamingTokenResultData EvaluationData = TokenSubsystem->EvaluateTokenText(TokenizedText.Get(),
-		NamingTokenFilterArgs, NamingTokenContexts);
+		UNamingTokensEngineSubsystem* TokenSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+		const FNamingTokenResultData EvaluationData = TokenSubsystem->EvaluateTokenText(TokenizedText.Get(),
+			NamingTokenFilterArgs, NamingTokenContexts);
 
-	ResolvedText.Set(EvaluationData.EvaluatedText);
+		ResolvedText.Set(EvaluationData.EvaluatedText);
+
+		OnTokenizedTextEvaluated.ExecuteIfBound(ResolvedText.Get());
+	}
 }
 
 FText SNamingTokensEditableTextBox::GetText() const
@@ -522,10 +536,7 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 
 	OnTokenizedTextCommitted.ExecuteIfBound(InTokenizedText, InCommitType);
 
-	if (bHandlingEvaluation)
-	{
-		EvaluateNamingTokens();
-	}
+	EvaluateNamingTokens();
 }
 
 void SNamingTokensEditableTextBox::UpdateFilters() const
