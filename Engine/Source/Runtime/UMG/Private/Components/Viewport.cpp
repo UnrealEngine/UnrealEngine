@@ -107,6 +107,10 @@ FUMGViewportClient::FUMGViewportClient(FPreviewScene* InPreviewScene)
 
 FUMGViewportClient::~FUMGViewportClient()
 {
+	if (PreviewScene->GetWorld())
+	{
+		PreviewScene->GetWorld()->EndPlay(EEndPlayReason::RemovedFromWorld);
+	}
 }
 
 void FUMGViewportClient::Tick(float InDeltaTime)
@@ -346,12 +350,12 @@ class SAutoRefreshViewport : public SViewport
 	}
 
 public:
+	/** preview scene */
+	FPreviewScene PreviewScene;
+
 	TSharedPtr<FUMGViewportClient> ViewportClient;
 	
 	TSharedPtr<FSceneViewport> Viewport;
-
-	/** preview scene */
-	FPreviewScene PreviewScene;
 };
 
 /////////////////////////////////////////////////////
