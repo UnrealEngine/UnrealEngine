@@ -719,7 +719,7 @@ void FDataflowEditorToolkit::OnClose()
 	// duplication for each opening event.
 	GetEditorModeManager().ActivateDefaultMode();
 
-	FAssetEditorToolkit::OnClose();
+	FBaseCharacterFXEditorToolkit::OnClose();
 }
 
 void FDataflowEditorToolkit::PostInitAssetEditor()
