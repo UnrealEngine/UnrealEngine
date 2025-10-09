@@ -92,7 +92,7 @@ namespace PV::Facades
 
 		virtual void RemoveEntries(const int32 NumEntries, const int32 StartIndex) override;
 		
-		FTransform GetFoliageTransform(int32 Id) const;
+		FTransform GetFoliageTransform(const int32 Id) const;
 
 		const TManagedArray<FVector3f>& GetPivotPositions() const;
 
