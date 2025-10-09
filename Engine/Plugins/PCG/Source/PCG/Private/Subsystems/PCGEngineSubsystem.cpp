@@ -111,7 +111,7 @@ void UPCGEngineSubsystem::GenerateGraph(const FPCGGenerateGraphParams& InParams)
 		return;
 	}
 
-	if (!InParams.Graph->bIsStandaloneGraph)
+	if (!InParams.Graph->IsStandaloneGraph())
 	{
 		UE_LOG(LogPCG, Error, TEXT("GenerateGraph called with non standalone graph"));
 		InParams.GenerationCallback.ExecuteIfBound(nullptr, EPCGGenerationStatus::Aborted);

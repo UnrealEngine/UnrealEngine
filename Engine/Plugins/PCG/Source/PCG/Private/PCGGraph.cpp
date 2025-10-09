@@ -26,6 +26,7 @@
 #if WITH_EDITOR
 #include "CoreGlobals.h"
 #include "Editor.h"
+#include "Engine/AssetManager.h"
 #include "Dialogs/Dialogs.h"
 #include "EdGraph/EdGraphPin.h"
 #include "GameFramework/Actor.h"
@@ -145,6 +146,38 @@ namespace PCGGraphUtils
 /****************************
 * UPCGGraphInterface
 ****************************/
+
+#if WITH_EDITOR
+bool UPCGGraphInterface::IsStandaloneGraph() const
+{
+	return GetGraph() && GetGraph()->bIsStandaloneGraph;
+}
+
+bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
+{
+	if (UPCGGraphInterface* GraphInterface = Cast<UPCGGraphInterface>(InAssetData.FastGetAsset(/*bLoad=*/false)))
+	{
+		return GraphInterface->IsStandaloneGraph();
+	}
+	else if (InAssetData.IsInstanceOf<UPCGGraph>())
+	{
+		bool bTagValue = false;
+		return InAssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph), bTagValue) && bTagValue;
+	}
+	else if (InAssetData.IsInstanceOf<UPCGGraphInstance>())
+	{
+		FSoftObjectPath GraphPath = FSoftObjectPath(InAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Graph)));
+		UAssetManager& AssetManager = UAssetManager::Get();
+		FAssetData GraphAssetData;
+		if (AssetManager.GetAssetDataForPath(GraphPath, GraphAssetData))
+		{
+			return IsStandaloneGraphAsset(GraphAssetData);
+		}
+	}
+
+	return false;
+}
+#endif
 
 EPropertyBagResult UPCGGraphInterface::SetGraphParameter(const FName PropertyName, const uint64 Value, const UEnum* Enum)
 {
@@ -1965,7 +1998,7 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bIsStandaloneGraph))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph))
 	{
 		NotifyGraphChanged(EPCGChangeType::Cosmetic);
 	}
@@ -2519,8 +2552,6 @@ void UPCGGraphInstance::SetGraph(UPCGGraphInterface* InGraph)
 	Graph = InGraph;
 
 #if WITH_EDITOR
-	bIsStandaloneGraph = InGraph && InGraph->bIsStandaloneGraph;
-
 	SetupCallbacks();
 #endif // WITH_EDITOR
 
