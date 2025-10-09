@@ -16,7 +16,7 @@ namespace AudioWidgets
 	class FLoudnessMeterWidgetView
 	{
 	public:
-		static const FLinearColor DefaultMeterColor;
+		static FLinearColor GetDefaultMeterColor();
 
 		struct FLoudnessMetric
 		{
@@ -27,7 +27,7 @@ namespace AudioWidgets
 			TAttribute<bool> bShowMeter = false;
 			FSimpleDelegate OnShowValueToggleRequested;
 			FSimpleDelegate OnShowMeterToggleRequested;
-			TAttribute<FLinearColor> Color = DefaultMeterColor;
+			TAttribute<FLinearColor> Color = GetDefaultMeterColor();
 			FOnLinearColorValueChanged OnColorChanged;
 			FOnWindowClosed OnColorPickerWindowClosed;
 			FSimpleDelegate OnResetColorRequested;

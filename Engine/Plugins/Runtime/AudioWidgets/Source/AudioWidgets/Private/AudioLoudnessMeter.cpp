@@ -255,7 +255,7 @@ namespace AudioWidgets
 						LoudnessMetric.OnResetColorRequested.BindLambda([=]()
 							{
 								FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
-								DisplayOptions->Color = FLoudnessMeterWidgetView::DefaultMeterColor;
+								DisplayOptions->Color = FLoudnessMeterWidgetView::GetDefaultMeterColor();
 								SettingsHelper.SaveConfig();
 							});
 					}

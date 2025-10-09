@@ -161,7 +161,10 @@ namespace AudioWidgets
 		}
 	} // namespace LoudnessMeterWidgetView_Private
 
-	const FLinearColor FLoudnessMeterWidgetView::DefaultMeterColor = FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.5f);
+	FLinearColor FLoudnessMeterWidgetView::GetDefaultMeterColor()
+	{
+		return FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.5f);
+	}
 
 	FLoudnessMeterWidgetView::FLoudnessMeterWidgetView()
 		: LoudnessMetrics(MakeShared<FLoudnessMetricRefArray>())
