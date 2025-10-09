@@ -3,6 +3,7 @@
 #include "PerforceSourceControlState.h"
 #include "PerforceSourceControlRevision.h"
 #include "Misc/EngineVersion.h"
+#include "HAL/IConsoleManager.h"
 
 #if SOURCE_CONTROL_WITH_SLATE
 #include "Textures/SlateIcon.h"
