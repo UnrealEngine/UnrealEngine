@@ -21,6 +21,8 @@ namespace UE::LevelSnapshots::Private
 
 		//~ Begin FSnapshotArchive Interface
 		virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
+		virtual void MarkScriptSerializationStart(const UObject* Obj) override { bIsSerializingScriptProperties = true; }
+		virtual void MarkScriptSerializationEnd(const UObject* Obj) override { bIsSerializingScriptProperties = false; }
 		//~ End FSnapshotArchive Interface
 
 	protected:
@@ -34,5 +36,11 @@ namespace UE::LevelSnapshots::Private
 		FTakeWorldObjectSnapshotArchive(FObjectSnapshotData& InObjectData, FWorldSnapshotData& InSharedData, UObject* InOriginalObject);
 
 		UObject* Archetype;
+
+		/**
+		 * Whether currently serializing UPROPERTY()s on the SerializedObject.
+		 * This is used to detect whether some custom properties are being serialized.
+		 */
+		bool bIsSerializingScriptProperties = false;
 	};
 }
