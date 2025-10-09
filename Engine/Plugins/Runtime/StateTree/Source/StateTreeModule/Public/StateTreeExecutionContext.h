@@ -1102,6 +1102,15 @@ private:
 	template<bool bOnActiveInstances>
 	bool TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase);
 
+	enum class EConditionFunction
+	{
+		EnterState,
+		ExitState,
+		StateCompleted,
+	};
+	template<bool bOnActiveInstances, EConditionFunction ConditionFunction>
+	void RunAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FCompactStateTreeState& CurrentState, const FStateTreeTransitionResult& CurrentTransition);
+
 protected:
 	/**
 	 * Checks all conditions at given range.
