@@ -332,6 +332,8 @@ public:
 	virtual bool HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const = 0;
 	template<TColumnType... ColumnTypes>
 	bool HasColumns(RowHandle Row) const;
+	template<Queries::TColumnDescType... ColumnTypes>
+	bool HasColumns(RowHandle Row, const ColumnTypes&... Columns) const;
 
 	/** 
 	 * Lists the columns on a row. This includes data and tag columns.
@@ -846,6 +848,39 @@ template<TColumnType... ColumnType>
 bool ICoreProvider::HasColumns(RowHandle Row) const
 {
 	return HasColumns(Row, TConstArrayView<const UScriptStruct*>({ ColumnType::StaticStruct()... }));
+}
+
+template<Queries::TColumnDescType... ColumnTypes>
+bool ICoreProvider::HasColumns(RowHandle Row, const ColumnTypes&... Columns) const
+{
+	TArray<const UScriptStruct*, TInlineAllocator<sizeof...(ColumnTypes)>> TypeInfo;
+	TypeInfo.Reserve(sizeof...(ColumnTypes));
+
+	auto GetType = [this, &TypeInfo]<Queries::TColumnDescType ColumnType>(const ColumnType & Column) -> bool
+		{
+			const UScriptStruct* Result = Column.Identifier.IsNone()
+				? Column.TypeInfo.Get()
+				: FindDynamicColumn(FDynamicColumnDescription
+					{
+						.TemplateType = Column.TypeInfo.Get(),
+						.Identifier = Column.Identifier
+					});
+			if (Result)
+			{
+				TypeInfo.Add(Result);
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		};
+
+	if (!(GetType(Columns) && ...))
+	{
+		return false;
+	}
+	return HasColumns(Row, TConstArrayView<const UScriptStruct*>(TypeInfo));
 }
 
 template<typename SystemType>

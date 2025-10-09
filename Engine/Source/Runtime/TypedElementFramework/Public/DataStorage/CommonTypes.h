@@ -4,6 +4,7 @@
 
 #include "DataStorage/Handles.h"
 
+#include <algorithm>
 #include "CommonTypes.generated.h"
 
 /**
@@ -102,5 +103,25 @@ namespace UE
 
 		template<typename T>
 		concept TEnumType = std::is_enum_v<T>;
+
+		/** Capture for variant names, e.g. for dynamic columns or hierarchies, so the name can be passed in as a template argument. */
+		template <int N>
+		struct TVariantName
+		{
+			static constexpr int Size = N;
+			char Name[N > 1 ? (N - 1) : 1];
+
+			constexpr TVariantName() requires (N == 0) = default;
+			constexpr TVariantName(const char (&InName)[N]) requires (N > 0)
+			{
+				std::copy_n(InName, N - 1, Name);
+			}
+
+			FName GetStaticName() const
+			{
+				static FName Result = N > 1 ? FName(N - 1, Name) : NAME_None;
+				return Result;
+			}
+		};
 	} // namespace Editor::DataStorage
 } // namespace UE
