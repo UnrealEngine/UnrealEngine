@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "AssetTypeActions_Base.h"
+#include "AssetTypeActions/AssetTypeActions_AudioDiffable.h"
 
 class UAudioSynesthesiaSettings;
 
 /** FAssetTypeActions_AudioSynesthesiaSettings */
-class FAssetTypeActions_AudioSynesthesiaSettings : public FAssetTypeActions_Base
+class FAssetTypeActions_AudioSynesthesiaSettings : public FAssetTypeActions_AudioDiffable
 {
 public:
 	FAssetTypeActions_AudioSynesthesiaSettings(UAudioSynesthesiaSettings* InSynesthesiaSettings);

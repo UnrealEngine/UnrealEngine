@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/DialogueVoice.h"
-#include "AssetDefinitionDefault.h"
 
 #include "AssetDefinition_DialogueVoice.generated.h"
 
 UCLASS()
-class UAssetDefinition_DialogueVoice : public UAssetDefinitionDefault
+class UAssetDefinition_DialogueVoice : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 

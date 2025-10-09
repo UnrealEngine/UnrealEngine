@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AssetTypeActions_Base.h"
+#include "AssetTypeActions/AssetTypeActions_AudioDiffable.h"
 #include "AudioModulationStyle.h"
 #include "CoreMinimal.h"
 
-class FAssetTypeActions_SoundModulationGenerator : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundModulationGenerator : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation

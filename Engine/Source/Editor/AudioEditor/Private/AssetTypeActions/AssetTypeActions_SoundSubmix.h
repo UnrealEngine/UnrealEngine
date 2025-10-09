@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AssetTypeActions_Base.h"
+#include "AssetTypeActions/AssetTypeActions_AudioDiffable.h"
 #include "AssetTypeCategories.h"
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
@@ -19,7 +19,7 @@ class UObject;
 
 /** Submix Types: */
 
-class FAssetTypeActions_SoundSubmix : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundSubmix : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -65,7 +65,7 @@ public:
 
 /** Base Settings factories */
 
-class FAssetTypeActions_SoundfieldEncodingSettings : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundfieldEncodingSettings : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -76,7 +76,7 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Sounds; }
 };
 
-class FAssetTypeActions_SoundfieldEffectSettings : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundfieldEffectSettings : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -87,7 +87,7 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Sounds; }
 };
 
-class FAssetTypeActions_SoundfieldEffect : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundfieldEffect : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -98,7 +98,7 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Sounds; }
 };
 
-class FAssetTypeActions_AudioEndpointSettings : public FAssetTypeActions_Base
+class FAssetTypeActions_AudioEndpointSettings : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -109,7 +109,7 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Sounds; }
 };
 
-class FAssetTypeActions_SoundfieldEndpointSettings : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundfieldEndpointSettings : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation

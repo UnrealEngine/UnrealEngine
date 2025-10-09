@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AssetTypeActions_Base.h"
+#include "AssetTypeActions/AssetTypeActions_AudioDiffable.h"
 #include "AssetTypeCategories.h"
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
@@ -18,7 +18,7 @@ class UClass;
 class UObject;
 class USoundClass;
 
-class FAssetTypeActions_SoundClass : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundClass : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation

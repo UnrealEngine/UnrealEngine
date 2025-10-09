@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/AudioBus.h"
-#include "AssetDefinitionDefault.h"
 
 #include "AssetDefinition_AudioBus.generated.h"
 
 UCLASS()
-class UAssetDefinition_AudioBus : public UAssetDefinitionDefault
+class UAssetDefinition_AudioBus : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 

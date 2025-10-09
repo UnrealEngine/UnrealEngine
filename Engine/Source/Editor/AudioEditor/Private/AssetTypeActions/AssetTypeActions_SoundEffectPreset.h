@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AssetTypeActions_Base.h"
+#include "AssetTypeActions/AssetTypeActions_AudioDiffable.h"
 #include "AssetTypeCategories.h"
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
@@ -21,7 +21,7 @@ class UClass;
 class UObject;
 
 
-class FAssetTypeActions_SoundEffectSubmixPreset : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundEffectSubmixPreset : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -32,7 +32,7 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Sounds; }
 };
 
-class FAssetTypeActions_SoundEffectSourcePreset : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundEffectSourcePreset : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -43,7 +43,7 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Sounds; }
 };
 
-class FAssetTypeActions_SoundEffectSourcePresetChain : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundEffectSourcePresetChain : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation
@@ -54,7 +54,7 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Sounds; }
 };
 
-class FAssetTypeActions_SoundEffectPreset : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundEffectPreset : public FAssetTypeActions_AudioDiffable
 {
 public:
 	FAssetTypeActions_SoundEffectPreset(USoundEffectPreset* InEffectPreset);

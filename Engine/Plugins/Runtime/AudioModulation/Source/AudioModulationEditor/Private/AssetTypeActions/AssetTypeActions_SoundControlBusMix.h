@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "AssetTypeActions_Base.h"
+#include "AssetTypeActions/AssetTypeActions_AudioDiffable.h"
 #include "AudioModulationStyle.h"
+#include "CoreMinimal.h"
 
-class FAssetTypeActions_SoundControlBusMix : public FAssetTypeActions_Base
+class FAssetTypeActions_SoundControlBusMix : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation

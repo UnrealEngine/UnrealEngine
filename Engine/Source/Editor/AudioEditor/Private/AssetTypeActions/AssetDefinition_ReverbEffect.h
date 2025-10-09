@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/ReverbEffect.h"
-#include "AssetDefinitionDefault.h"
 
 #include "AssetDefinition_ReverbEffect.generated.h"
 
 UCLASS()
-class UAssetDefinition_ReverbEffect : public UAssetDefinitionDefault
+class UAssetDefinition_ReverbEffect : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 

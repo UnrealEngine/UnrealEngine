@@ -2,15 +2,15 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/SoundConcurrency.h"
-#include "AssetDefinitionDefault.h"
 #include "AudioEditorSettings.h"
 
 #include "AssetDefinition_SoundConcurrency.generated.h"
 
 UCLASS()
-class UAssetDefinition_SoundConcurrency : public UAssetDefinitionDefault
+class UAssetDefinition_SoundConcurrency : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 

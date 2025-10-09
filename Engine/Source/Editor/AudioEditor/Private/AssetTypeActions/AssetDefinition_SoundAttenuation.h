@@ -2,15 +2,15 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/SoundAttenuation.h"
-#include "AssetDefinitionDefault.h"
 #include "AudioEditorSettings.h"
 
 #include "AssetDefinition_SoundAttenuation.generated.h"
 
 UCLASS()
-class UAssetDefinition_SoundAttenuation : public UAssetDefinitionDefault
+class UAssetDefinition_SoundAttenuation : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 
