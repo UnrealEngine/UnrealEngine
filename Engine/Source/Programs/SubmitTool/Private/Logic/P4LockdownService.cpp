@@ -13,52 +13,41 @@
 #include "Configuration/Configuration.h"
 
 FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider)
-: 	ServiceProvider(InServiceProvider), Parameters(InParameters)
+	: ConfigFilesTaskEvent(TEXT("ConfigFilesTaskEvent"))
+	, ServiceProvider(InServiceProvider)
+	, Parameters(InParameters)
 {
 	using namespace UE::Tasks;
-	ConfigFilesTask = Launch(UE_SOURCE_LOCATION, [this]
+	for (const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
+	{
+		ConfigFilesTaskEvent.AddPrerequisites(Launch(UE_SOURCE_LOCATION, [this, &Pair]
 		{
-			TArray<TTask<bool>> DownloadFileTasks;
-			for(const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
-			{
-				DownloadFileTasks.Add(Launch(UE_SOURCE_LOCATION, [this, &Pair]
-					{
-						return GetConfigFile(Pair.Key, Pair.Value);
-					}));
-			}
-
-			Wait(DownloadFileTasks);
-
-			bool bResult = true;
-			for(TTask<bool>& Task : DownloadFileTasks)
-			{
-				bResult |= Task.GetResult();
-			}
-
-			return bResult;
-		});
+			return GetConfigFile(Pair.Key, Pair.Value);
+		}));
+	}
+	ConfigFilesTaskEvent.Trigger();
 }
 
 bool FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths, bool& bOutAllowlisted)
 {	
-	if(!ConfigFilesTask.IsValid())
+	if(!ConfigFilesTaskEvent.IsValid())
 	{
 		UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading task wasn't setup correctly, hardlock status is not known."));
 		return false;
 	}
 
-	if(!ConfigFilesTask.IsCompleted())
+	if(!ConfigFilesTaskEvent.IsCompleted())
 	{		
 		UE_LOG(LogSubmitToolP4, Log, TEXT("Waiting for download of Stream Hardlock data..."));
-		ConfigFilesTask.Wait(FTimespan::FromSeconds(5));
+		ConfigFilesTaskEvent.Wait(FTimespan::FromSeconds(5));
 
-		if(!ConfigFilesTask.IsCompleted())
+		if(!ConfigFilesTaskEvent.IsCompleted())
 		{
 			UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading config files from P4 timed out, hardlock status is not latest, will revert to use cache."));
 		}
 	}
 
-	if(ConfigFilesTask.IsCompleted())
+	if(ConfigFilesTaskEvent.IsCompleted())
 	{
 		for(const TPair<FString, FSharedBuffer>& Pair : DownloadedFiles)
 		{
@@ -76,11 +65,6 @@ bool FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths, bool
 				UE_LOG(LogSubmitTool, Warning, TEXT("Couldn't create lockdown file %s"), *Path)
 			}
 		}
-	}
-
-	if(!ConfigFilesTask.GetResult())
-	{
-		UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading config files from P4 failed. Lockdown data won't be available"));
 	}
 
 	ParseAllowListData();

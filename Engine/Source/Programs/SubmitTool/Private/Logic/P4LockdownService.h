@@ -21,7 +21,7 @@ public:
 	bool ArePathsInLockdown(const TArray<FString>& InPaths, bool& bOutAllowlisted);
 	bool IsBlockingOperationRunning() const
 	{
-		return ConfigFilesTask.IsValid() && !ConfigFilesTask.IsCompleted();
+		return ConfigFilesTaskEvent.IsValid() && !ConfigFilesTaskEvent.IsCompleted();
 	}
 
 private:
@@ -51,7 +51,7 @@ private:
 	FString GetFilePath(const FString& InConfigId);
 
 	TMap<FString, FSharedBuffer> DownloadedFiles;
-	UE::Tasks::TTask<bool> ConfigFilesTask;
+	UE::Tasks::FTaskEvent ConfigFilesTaskEvent;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const FP4LockdownParameters& Parameters;
 	TArray<FAllowListData> AllowListData;
