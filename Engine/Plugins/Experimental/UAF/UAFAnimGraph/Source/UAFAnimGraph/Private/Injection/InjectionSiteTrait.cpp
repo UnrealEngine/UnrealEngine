@@ -63,7 +63,7 @@ namespace UE::UAF
 
 		if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
-			ModuleInstance->GetComponent<FAnimNextModuleInjectionComponent>();
+			(void)ModuleInstance->GetComponent<FAnimNextModuleInjectionComponent>();
 		}
 
 		IGarbageCollection::RegisterWithGC(Context, Binding);

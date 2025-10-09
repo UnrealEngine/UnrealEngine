@@ -146,7 +146,7 @@ struct FUAFAssetInstance
 	// Returns a typed instance component, creating it lazily the first time it is queried.
 	// When querying for structs of a base type, existing derived types will be returned, rather than a new base struct created.
 	template<typename ComponentType>
-	ComponentType& GetComponent()
+	[[nodiscard]] ComponentType& GetComponent()
 	{
 		static_assert(std::is_base_of<FUAFAssetInstanceComponent, ComponentType>::value, "ComponentType type must derive from FUAFAssetInstanceComponent");
 

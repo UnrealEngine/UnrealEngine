@@ -38,7 +38,7 @@ namespace UE::UAF
 		if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
 			// Ensure the montage component is created at this point
-			ModuleInstance->GetComponent<FUAFMontageComponent>();
+			(void)ModuleInstance->GetComponent<FUAFMontageComponent>();
 		}
 
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
@@ -130,7 +130,7 @@ namespace UE::UAF
 			if (MontageComponent.GetActiveNotifiesForSlot(CurrentSlotName, NotifiesForSlot))
 			{
 				// Ensure we have a handler component on the module
-				ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
+				(void)ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
 
 				TSharedPtr<FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
 				NotifyDispatchEvent->Notifies = MoveTemp(NotifiesForSlot);
