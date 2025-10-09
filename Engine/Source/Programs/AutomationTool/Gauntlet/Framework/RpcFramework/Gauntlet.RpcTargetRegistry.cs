@@ -11,6 +11,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using UnrealBuildTool;
+using static Gauntlet.RpcExecutor;
 
 namespace Gauntlet
 {
@@ -30,7 +31,7 @@ namespace Gauntlet
 		public bool HasSentMessage = false;
 		public bool IsDeferStart = false;
 		protected bool bIsInvalidated = false;
-
+		public ConcurrentQueue<GauntletIncomingRpcMessage> IncomingMessageQueue = new ();
 
 		public RpcTarget(string InIpAddress, int InPort, string InName, UnrealTargetRole InType = UnrealTargetRole.Client)
 		{
