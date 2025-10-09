@@ -204,7 +204,7 @@ public:
         //! alignment when fitting meshes or a dna file
         AlignmentOptions alignmentOptions { AlignmentOptions::ScalingRotationTranslation };
         //! adapt the neck region to blend to the body shape
-        bool adaptNeck { false};
+        bool adaptNeck { true };
     };
 
 
