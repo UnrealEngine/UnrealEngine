@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+//-V501
+//-V521
+
 // Unary ops with integer support -- each has 3 opcode variants, with Cast having 3 extra custom "Reuse" opcode variants for different destination types.
 // The three extra opcodes conveniently maintain the 3-element stride for surrounding standard unary opcode variants.
 PRESHADER2_UNARY_OP(Abs)
