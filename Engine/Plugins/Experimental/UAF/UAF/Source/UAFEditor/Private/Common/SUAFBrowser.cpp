@@ -5,6 +5,9 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Assets/TaggedAssetBrowserConfiguration.h"
+#include "Common/AssetPreview/AnimSequenceAssetPreview.h"
+#include "Common/AssetPreview/IUAFAssetPreview.h"
+#include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Common/UAFBrowserTabSummoner.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
@@ -32,170 +35,6 @@ void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Works
 	WeakHostingApp = InHostingApp;
 	TabState = InTabState;
 
-	// Note: The layout & implementation of this widget may change drastically in future revisions.
-	// Please consider widget implementation details as placeholder for now.
-
-	// @TODO: Configure filter / content browser, will require updating content browser to add new extension points for UAF Browser view
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-
-	bool bIsOrientedHorizontally = TabState != ETabState::SidebarTab;
-
-	EOrientation Orientation = bIsOrientedHorizontally ? EOrientation::Orient_Horizontal : EOrientation::Orient_Vertical;
-
-	TWeakPtr<SWidget> ThisWeak = AsShared();
-	auto CreateToggleSwapHotkeyButton = [ThisWeak]() -> TSharedRef<SWidget>
-	{
-		if (TSharedPtr<SUAFBrowser> ThisPinned = StaticCastSharedPtr<SUAFBrowser>(ThisWeak.Pin()))
-		{	
-			if (ThisPinned->TabState == ETabState::SidebarTab || ThisPinned->TabState == ETabState::StatusbarTab)
-			{
-				auto GetSwapBrowserIcon = []() -> const FSlateBrush*
-				{
-					if (UUAFEditorUserSettings* UAFEditorUserSettings = GetMutableDefault<UUAFEditorUserSettings>())
-					{
-						return FAppStyle::Get().GetBrush(UAFEditorUserSettings->bSummonUAFBrowserHotkeyOpensSidebar
-							? "EditorViewport.Right"
-							: "EditorViewport.Bottom");
-					}
-
-					return nullptr;
-				};
-
-				return
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.ToolTipText(LOCTEXT("SwapHotkey_Tooltip", "Swaps UAF Browser Hotkey Between Sidebar & StatusBar."))
-					.ContentPadding(FMargin(2.f, 4.0f, 2.0f, 4.0f))
-					.OnClicked(ThisPinned.Get(), &SUAFBrowser::SwapHotkeyButtonClicked)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image(TAttribute<const FSlateBrush*>::CreateLambda(GetSwapBrowserIcon))
-					];
-			}
-		}
-		return SNullWidget::NullWidget;
-	};
-	auto CreateDrawerDockButton = [ThisWeak]() -> TSharedRef<SWidget>
-	{
-		if (TSharedPtr<SUAFBrowser> ThisPinned = StaticCastSharedPtr<SUAFBrowser>(ThisWeak.Pin()))
-		{
-			if (ThisPinned->TabState == ETabState::SidebarTab || ThisPinned->TabState == ETabState::StatusbarTab)
-			{
-				return
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.ToolTipText(LOCTEXT("DockInLayout_Tooltip", "Docks UAF Browser in Tab."))
-					.ContentPadding(FMargin(2.f, 4.0f, 2.0f, 4.0f))
-					.OnClicked(ThisPinned.Get(), &SUAFBrowser::DockDrawerButtonClicked)
-					[
-						SNew(SImage)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image(FAppStyle::Get().GetBrush("Icons.Layout"))
-					];
-			}
-		}
-		return SNullWidget::NullWidget;
-	};
-	auto ExtendAssetPickerTopBar = [ThisWeak, CreateToggleSwapHotkeyButton, CreateDrawerDockButton](TSharedRef<SHorizontalBox> InAssetPickerTopBar)
-	{
-		if (TSharedPtr<SUAFBrowser> ThisPinned = StaticCastSharedPtr<SUAFBrowser>(ThisWeak.Pin()))
-		{
-			if (ThisPinned->TabState == ETabState::SidebarTab || ThisPinned->TabState == ETabState::StatusbarTab)
-			{
-				// Note: Value from `FAssetPickerConfig::OnExtendAssetPickerTopBar`. 
-				// We could make it expose those indicies, but given expected usage that feels over-engineered for now.
-				const int ShowDeveloperContentIndex = 2;
-
-				InAssetPickerTopBar->InsertSlot(ShowDeveloperContentIndex + 1)
-				.AutoWidth()
-				[
-					CreateDrawerDockButton()
-				];
-
-				InAssetPickerTopBar->InsertSlot(ShowDeveloperContentIndex + 2)
-				.AutoWidth()
-				[
-					CreateToggleSwapHotkeyButton()
-				];
-			}
-		}
-	};
-
-	auto CustomizeAssetPicker = [&](FAssetPickerConfig& Config)
-	{
-		Config.OnExtendAssetPickerTopBar.BindLambda(ExtendAssetPickerTopBar);
-		Config.InitialAssetViewType = EAssetViewType::Column;
-		Config.bAddFilterUI = true;
-		//Config.bShowPathInColumnView = true;
-		//Config.bSortByPathInColumnView = true;
-		Config.bAllowDragging = true;
-
-		Config.OnGetAssetContextMenu.Unbind();
-		Config.OnAssetSelected.Unbind();
-		Config.OnAssetsActivated.Unbind();
-		Config.OnGetCustomAssetToolTip.Unbind();
-	};
-		
-	STaggedAssetBrowser::FInterfaceOverrideProfiles OverrideProfiles;
-	OverrideProfiles.AssetViewOptionsProfileName = FName("TaggedAssetBrowser");
-	OverrideProfiles.DefaultFilterMenuExpansion = EAssetTypeCategories::Animation;
-	OverrideProfiles.FilterBarSaveName = FName("TaggedAssetBrowser.UAFBrowser");
-
-	FDefaultDetailsTabConfiguration DefaultDetailsTabConfiguration;
-	DefaultDetailsTabConfiguration.bUseDefaultDetailsTab = false;
-
-	auto GetAssetPreviewWidget = [&]()
-	{
-		return SNew(SVerticalBox)
-			+SVerticalBox::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.FillHeight(1.0f)
-			[
-				SNew(STextBlock)
-				.Justification(ETextJustify::Center)
-				.AutoWrapText(true)
-				.Text(LOCTEXT("TempAssetPreviewText", "Asset Preview Here"))
-			];
-	};
-	auto GetAssetBrowser = [&]() -> TSharedRef<SWidget>
-	{
-		FSoftObjectPath CategoryConfigurationPath = GetDefault<UUAFEditorProjectSettings>()->UAFBrowserCategoryConfiguration;
-		UObject* CategoryConfigurationObject = CategoryConfigurationPath.TryLoad();
-		if (UTaggedAssetBrowserConfiguration* CategoryConfiguration = Cast<UTaggedAssetBrowserConfiguration>(CategoryConfigurationObject))
-		{
-			// We intentionally do not restrict AvailableClasses as this will filter types we may not know about from beind displayed
-			// Ex: Even in contexts such as filtering by tag
-			return SNew(STaggedAssetBrowser, *CategoryConfiguration)
-				.AvailableClasses({})
-				.DefaultDetailsTabConfiguration(DefaultDetailsTabConfiguration)
-				.InterfaceOverrideProfiles(OverrideProfiles)
-				.OnOverrideAssetPickerConfig(STaggedAssetBrowser::FOnOverrideAssetPickerConfig::CreateLambda(CustomizeAssetPicker));
-		}
-
-		return SNullWidget::NullWidget;
-	};
-	auto GetMainBrowserContents = [&]()
-	{
-		return SNew(SSplitter)
-			.Orientation(Orientation)
-			+SSplitter::Slot()
-			.Value(bIsOrientedHorizontally ? 0.85f : 0.15f)
-			[
-				bIsOrientedHorizontally
-					? GetAssetBrowser()
-					: GetAssetPreviewWidget()
-			]
-			+SSplitter::Slot()
-			.Value(bIsOrientedHorizontally ? 0.15f : 0.85f)
-			[
-				bIsOrientedHorizontally
-					? GetAssetPreviewWidget()
-					: GetAssetBrowser()
-			];
-	};
-	
 	FMargin DrawerPadding = TabState == ETabState::SidebarTab || TabState == ETabState::StatusbarTab
 		? 4.0f
 		: 0.0f;
@@ -212,13 +51,176 @@ void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Works
 			.VAlign(VAlign_Fill)
 			.Padding(DrawerPadding)
 			[
-				GetMainBrowserContents()
+				Construct_GetMainBrowserContents()
 			]
 		]
 	];
 }
 
-FReply SUAFBrowser::SwapHotkeyButtonClicked()
+TSharedRef<SWidget> SUAFBrowser::Construct_GetMainBrowserContents()
+{
+	bool bIsOrientedHorizontally = TabState != ETabState::SidebarTab;
+	EOrientation Orientation = bIsOrientedHorizontally ? EOrientation::Orient_Horizontal : EOrientation::Orient_Vertical;
+
+	return SNew(SSplitter)
+		.Orientation(Orientation)
+		+SSplitter::Slot()
+		.Value(bIsOrientedHorizontally ? 0.85f : 0.15f)
+		[
+			bIsOrientedHorizontally
+				? Construct_GetTaggedAssetBrowser()
+				: Construct_GetAssetPreviewWidget()
+		]
+		+SSplitter::Slot()
+		.Value(bIsOrientedHorizontally ? 0.15f : 0.85f)
+		[
+			bIsOrientedHorizontally
+				? Construct_GetAssetPreviewWidget()
+				: Construct_GetTaggedAssetBrowser()
+		];
+}
+
+TSharedRef<SWidget> SUAFBrowser::Construct_GetTaggedAssetBrowser()
+{
+	// Setup tagged asset browser config
+	STaggedAssetBrowser::FInterfaceOverrideProfiles OverrideProfiles;
+	OverrideProfiles.AssetViewOptionsProfileName = FName("TaggedAssetBrowser");
+	OverrideProfiles.DefaultFilterMenuExpansion = EAssetTypeCategories::Animation;
+	OverrideProfiles.FilterBarSaveName = FName("TaggedAssetBrowser.UAFBrowser");
+
+	FDefaultDetailsTabConfiguration DefaultDetailsTabConfiguration;
+	DefaultDetailsTabConfiguration.bUseDefaultDetailsTab = false;
+
+	FSoftObjectPath CategoryConfigurationPath = GetDefault<UUAFEditorProjectSettings>()->UAFBrowserCategoryConfiguration;
+	UObject* CategoryConfigurationObject = CategoryConfigurationPath.TryLoad();
+
+	if (UTaggedAssetBrowserConfiguration* CategoryConfiguration = Cast<UTaggedAssetBrowserConfiguration>(CategoryConfigurationObject))
+	{
+		// We intentionally do not restrict AvailableClasses as this will filter types we may not know about from beind displayed
+		// Ex: Even in contexts such as filtering by tag
+		return SNew(STaggedAssetBrowser, *CategoryConfiguration)
+			.AvailableClasses({})
+			.DefaultDetailsTabConfiguration(DefaultDetailsTabConfiguration)
+			.InterfaceOverrideProfiles(OverrideProfiles)
+			.OnOverrideAssetPickerConfig(STaggedAssetBrowser::FOnOverrideAssetPickerConfig::CreateSP(this, &SUAFBrowser::OnOverrideAssetPickerConfig));
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> SUAFBrowser::Construct_GetAssetPreviewWidget()
+{
+	// This is typically customized via the exposed AssetPreviewSlot. See: OnAssetSelected.
+	return SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.Expose(AssetPreviewSlot)
+		[
+			Construct_GetAssetPreviewNotSupportedWidget()
+		];
+}
+
+TSharedRef<SWidget> SUAFBrowser::Construct_GetAssetPreviewNotSupportedWidget()
+{
+	return SNew(STextBlock)
+		.Justification(ETextJustify::Center)
+		.AutoWrapText(true)
+		.Text(LOCTEXT("AssetPreviewNotSetup", "Asset Preview Not Setup for Type"));
+}
+
+void SUAFBrowser::OnOverrideAssetPickerConfig(FAssetPickerConfig& Config)
+{
+	// @TODO: Meet with product design & choose defaults
+	Config.OnExtendAssetPickerTopBar.BindSP(this, &SUAFBrowser::OnExtendAssetPickerTopBar);
+	Config.InitialAssetViewType = EAssetViewType::Column;
+	Config.bAddFilterUI = true;
+	Config.bAllowDragging = true;
+	//Config.bShowPathInColumnView = true;
+	//Config.bSortByPathInColumnView = true;
+
+	Config.OnGetAssetContextMenu.Unbind();
+	Config.OnAssetSelected.BindSP(this, &SUAFBrowser::OnAssetSelected);
+	Config.OnAssetsActivated.Unbind();
+	Config.OnGetCustomAssetToolTip.Unbind();
+}
+
+void SUAFBrowser::OnExtendAssetPickerTopBar(TSharedRef<SHorizontalBox> InAssetPickerTopBar)
+{
+	if (TabState == ETabState::SidebarTab || TabState == ETabState::StatusbarTab)
+	{
+		// Note: Value from `FAssetPickerConfig::OnExtendAssetPickerTopBar`. 
+		// We could make it expose those indicies, but given expected usage that feels over-engineered for now.
+
+		const int ShowDeveloperContentIndex = 2;
+
+		InAssetPickerTopBar->InsertSlot(ShowDeveloperContentIndex + 1)
+		.AutoWidth()
+		[
+			OnExtendAssetPickerTopBar_GetDrawerDockButton()
+		];
+
+		InAssetPickerTopBar->InsertSlot(ShowDeveloperContentIndex + 2)
+		.AutoWidth()
+		[
+			OnExtendAssetPickerTopBar_GetToggleSwapHotkeyButton()
+		];
+	}
+}
+
+TSharedRef<SWidget> SUAFBrowser::OnExtendAssetPickerTopBar_GetDrawerDockButton()
+{
+	if (TabState == ETabState::SidebarTab || TabState == ETabState::StatusbarTab)
+	{
+		return
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ToolTipText(LOCTEXT("DockInLayout_Tooltip", "Docks UAF Browser in Tab."))
+			.ContentPadding(FMargin(2.f, 4.0f, 2.0f, 4.0f))
+			.OnClicked(this, &SUAFBrowser::OnDockDrawerButtonClicked)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(FAppStyle::Get().GetBrush("Icons.Layout"))
+			];
+	}
+	
+	return SNullWidget::NullWidget; 
+}
+
+TSharedRef<SWidget> SUAFBrowser::OnExtendAssetPickerTopBar_GetToggleSwapHotkeyButton()
+{
+	if (TabState == ETabState::SidebarTab || TabState == ETabState::StatusbarTab)
+	{
+		auto GetSwapBrowserIcon = []() -> const FSlateBrush*
+		{
+			if (UUAFEditorUserSettings* UAFEditorUserSettings = GetMutableDefault<UUAFEditorUserSettings>())
+			{
+				return FAppStyle::Get().GetBrush(UAFEditorUserSettings->bSummonUAFBrowserHotkeyOpensSidebar
+					? "EditorViewport.Right"
+					: "EditorViewport.Bottom");
+			}
+
+			return nullptr;
+		};
+
+		return
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ToolTipText(LOCTEXT("SwapHotkey_Tooltip", "Swaps UAF Browser Hotkey Between Sidebar & StatusBar."))
+			.ContentPadding(FMargin(2.f, 4.0f, 2.0f, 4.0f))
+			.OnClicked(this, &SUAFBrowser::OnSwapHotkeyButtonClicked)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(TAttribute<const FSlateBrush*>::CreateLambda(GetSwapBrowserIcon))
+			];
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+FReply SUAFBrowser::OnSwapHotkeyButtonClicked()
 {
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> HostingApp = WeakHostingApp.Pin())
 	{
@@ -233,7 +235,7 @@ FReply SUAFBrowser::SwapHotkeyButtonClicked()
 	return FReply::Handled();
 }
 
-FReply SUAFBrowser::DockDrawerButtonClicked()
+FReply SUAFBrowser::OnDockDrawerButtonClicked()
 {
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> HostingApp = WeakHostingApp.Pin())
 	{
@@ -246,6 +248,47 @@ FReply SUAFBrowser::DockDrawerButtonClicked()
 		}
 	}
 	return FReply::Handled();
+}
+
+void SUAFBrowser::OnAssetSelected(const FAssetData& InAssetData)
+{
+	if (UClass* AssetClass = InAssetData.GetClass())
+	{
+		// Handle selection of same types
+		if (TSharedPtr<IUAFAssetPreview> AssetPreviewWidget = AssetPreviewWidgetWeak.Pin())
+		{
+			if (AssetClass == AssetPreviewWidget->GetAssetPreviewType())
+			{
+				AssetPreviewWidget->OnSameTypeAssetSelectedAsync(InAssetData);
+				return;
+			}
+		}
+
+		// Handle selection of different or unsupported types
+		if (TSharedPtr<FUAFAssetPreviewFactory> AssetPreviewFactory = GEditor->GetEditorSubsystem<UUAFAssetPreviewFactorySubsystem>()->GetAssetPreviewFactory(AssetClass))
+		{
+			TSharedPtr<IUAFAssetPreview> AssetPreview = AssetPreviewFactory->CreateAssetPreviewWidget(WeakHostingApp.Pin(), InAssetData);
+			AssetPreviewSlot->AttachWidget(
+				AssetPreview.ToSharedRef()
+			);
+			AssetPreviewSlot->SetHorizontalAlignment(HAlign_Fill);
+			AssetPreviewSlot->SetVerticalAlignment(VAlign_Fill);
+
+			// We don't attempt to persist the preview between different asset type clicks. Doing so would save perf if clicking:
+			// type -> unsupported preview type -> previous type. But that is an edge case w/ overall low cost.
+			AssetPreviewWidgetWeak = AssetPreview;
+		}
+		else
+		{
+			AssetPreviewSlot->AttachWidget(
+				Construct_GetAssetPreviewNotSupportedWidget()
+			);
+			AssetPreviewSlot->SetHorizontalAlignment(HAlign_Center);
+			AssetPreviewSlot->SetVerticalAlignment(VAlign_Center);
+
+			AssetPreviewWidgetWeak = nullptr;
+		}
+	}
 }
 
 } // namespace UE::UAF::Editor

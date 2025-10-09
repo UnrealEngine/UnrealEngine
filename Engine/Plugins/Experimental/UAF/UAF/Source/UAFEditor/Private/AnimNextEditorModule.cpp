@@ -47,6 +47,9 @@
 #include "Framework/Docking/LayoutExtender.h"
 #include "Common/AnimNextAssetItemDetails.h"
 #include "Common/AnimNextRigVMAssetEditorDataCustomization.h"
+#include "Common/AssetPreview/AnimSequenceAssetPreview.h"
+#include "Common/AssetPreview/IUAFAssetPreview.h"
+#include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
@@ -202,6 +205,15 @@ void FAnimNextEditorModule::StartupModule()
 
 	GraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactoryEditor>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
+
+	// Temp register asset previews while we still use the UUAFAssetPreviewFactorySubsystem
+	FCoreDelegates::OnPostEngineInit.AddLambda([]()
+	{
+		if (GEditor)
+		{
+			GEditor->GetEditorSubsystem<UUAFAssetPreviewFactorySubsystem>()->AddAssetPreviewFactory(MakeShared<FAnimSequenceAssetPreviewFactory>());
+		}
+	});
 
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 

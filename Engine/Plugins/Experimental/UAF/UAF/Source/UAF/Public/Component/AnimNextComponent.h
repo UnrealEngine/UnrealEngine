@@ -34,6 +34,7 @@ namespace UE::UAF::Editor
 	class FAssetWizard;
 	class FSystemViewportController;
 	class FAnimGraphViewportController;
+	class SUAFGraphAssetPreview;
 }
 
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
@@ -224,6 +225,7 @@ private:
 	friend struct FAnimMixerUtils;
 	friend class UE::UAF::Editor::FSystemViewportController;
 	friend class UE::UAF::Editor::FAnimGraphViewportController;
+	friend class UE::UAF::Editor::SUAFGraphAssetPreview;
 
 	// The asset that this component will run
 	UPROPERTY(EditAnywhere, Category="Asset", DisplayName="Asset", meta=(GetAllowedClasses="/Script/UAF.AnimNextConfig:GetAllowedAssetClasses"))

@@ -99,7 +99,11 @@ void SAssetEditorViewport::Construct(const FArguments& InArgs, const FAssetEdito
 {
 	ConfigKey = InViewportConstructionArgs.ConfigKey;
 	Client = InArgs._EditorViewportClient;
-	ParentTabContent = InViewportConstructionArgs.ParentLayout->GetParentTabContent();
+	
+	if (InViewportConstructionArgs.ParentLayout)
+	{
+		ParentTabContent = InViewportConstructionArgs.ParentLayout->GetParentTabContent();
+	}
 
 	SEditorViewport::FArguments ViewportArgs;
 	if (InArgs._ViewportSize.IsSet())

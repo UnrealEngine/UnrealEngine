@@ -2,6 +2,7 @@
 
 #include "AdvancedPreviewScene.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
+#include "AssetPreview/UAFGraphAssetPreview.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "ISettingsModule.h"
@@ -30,6 +31,8 @@
 #include "Graph/AnimGraphEditorSchemaActions.h"
 #include "Graph/AnimNextAnimationGraphSchema.h"
 #include "Common/SActionMenu.h"
+#include "Common/AssetPreview/IUAFAssetPreview.h"
+#include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "AnimNextTraitStackUnitNode.h"
 #include "RigVMCore/RigVMFunction.h"
@@ -99,6 +102,15 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextAnimGraphTraceModule);
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GSequenceInfoTrackCreator);
+
+		// Temp register asset previews while we still use the UUAFAssetPreviewFactorySubsystem
+		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		{
+			if (GEditor)
+			{
+				GEditor->GetEditorSubsystem<UUAFAssetPreviewFactorySubsystem>()->AddAssetPreviewFactory(MakeShared<FUAFGraphAssetPreviewFactory>());
+			}
+		});
 
 		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 

@@ -5,6 +5,8 @@
 #include "SAssetEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 
+#define UE_API WORKSPACEEDITOR_API
+
 class UWorkspaceViewportSceneDescription;
 
 namespace UE::Workspace
@@ -23,19 +25,19 @@ namespace UE::Workspace
 		
 		TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit = nullptr;
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 		
 		// SEditorViewport interface
-		virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
-		virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
+		UE_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+		UE_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 		
 		// ICommonEditorViewportToolbarInfoProvider interface
-		virtual TSharedRef<SEditorViewport> GetViewportWidget() override;
-		virtual TSharedPtr<FExtender> GetExtenders() const override;
-		virtual void OnFloatingButtonClicked() override;
+		UE_API virtual TSharedRef<SEditorViewport> GetViewportWidget() override;
+		UE_API virtual TSharedPtr<FExtender> GetExtenders() const override;
+		UE_API virtual void OnFloatingButtonClicked() override;
 
-		virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
-		virtual FString GetReferencerName() const override
+		UE_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+		UE_API virtual FString GetReferencerName() const override
 		{
 			return TEXT("UE::Workspace::SWorkspaceViewport");
 		}
@@ -48,3 +50,5 @@ namespace UE::Workspace
 		TObjectPtr<UWorkspaceViewportSceneDescription> SceneDescription;
 	};
 }
+
+#undef UE_API
