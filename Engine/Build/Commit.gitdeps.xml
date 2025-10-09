@@ -114344,6 +114344,7 @@
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/AudioMeter/MeterBarImage.uasset" Hash="e9df54d1d366abea3e3465d904c6afb7d9145b48" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/AudioTextBox/AudioTextBox.uasset" Hash="86ab6e99a1993d49e55da96da45b982401558145" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/Resources/ScrubHandleDown_Clamped.uasset" Hash="d1d27b89c55530b920eefe7cf22ad06b985ee232" />
+    <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/Slate/Icons/ColorMixing.svg" Hash="1dba43b65f7c6f3dbff59aa28fcfeb737ebfbc18" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/Slate/Icons/FadeInExponential_16.svg" Hash="7c79d7281d524d3ced909d514f9b7ec511130527" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/Slate/Icons/FadeInLinear_16.svg" Hash="d32f830938ee4e54d155b909ed6105015dceed3e" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/Slate/Icons/FadeInLogarithmic_16.svg" Hash="0c51755d49a99fbed7e1fa02d3dcac857e9e9e6a" />

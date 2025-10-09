@@ -2,14 +2,17 @@
 
 #include "LoudnessMeterWidgetView.h"
 
+#include "AudioDefines.h"
 #include "AudioWidgetsStyle.h"
 #include "AudioMeterWidgetStyle.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SAudioMeterWidget.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -62,7 +65,7 @@ namespace AudioWidgets
 							SNew(STextBlock)
 								.Text_Lambda([InItem]() { return FormatNumericValueText(InItem->Value.Get()); })
 								.Font(FStyleDefaults::GetFontInfo(14))
-								.ColorAndOpacity(FStyleColors::AccentGreen)
+								.ColorAndOpacity_Lambda([InItem]() { return InItem->Color.Get().CopyWithNewOpacity(1.0f); })
 								.SimpleTextMode(true)
 						]
 						+ SVerticalBox::Slot()
@@ -117,7 +120,7 @@ namespace AudioWidgets
 											SNew(STextBlock)
 												.Text_Lambda([InItem]() { return FormatNumericValueText(InItem->Value.Get()); })
 												.Font(FStyleDefaults::GetFontInfo(14))
-												.ColorAndOpacity(FStyleColors::AccentGreen)
+												.ColorAndOpacity_Lambda([InItem]() { return InItem->Color.Get().CopyWithNewOpacity(1.0f); })
 												.SimpleTextMode(true)
 										]
 										+ SVerticalBox::Slot()
@@ -127,7 +130,7 @@ namespace AudioWidgets
 												.Orientation(EOrientation::Orient_Vertical)
 												.BackgroundColor(FLinearColor::Transparent)
 												.MeterBackgroundColor(DefaultColorStyle.MeterBackgroundColor)
-												.MeterValueColor(DefaultColorStyle.MeterValueColor)
+												.MeterValueColor_Lambda([InItem]() { return InItem->Color.Get(); })
 												.MeterPeakColor(FLinearColor::Transparent)
 												.MeterClippingColor(FLinearColor::Transparent)
 												.MeterScaleColor(FLinearColor::White.CopyWithNewOpacity(0.25f))
@@ -135,7 +138,7 @@ namespace AudioWidgets
 												.Style(&AudioMeterWidgetStyle)
 												.MeterChannelInfo_Lambda([InItem]() -> TArray<FAudioMeterChannelInfo>
 													{
-														constexpr float DefaultInvalidValue = -160.0f;
+														constexpr float DefaultInvalidValue = MIN_VOLUME_DECIBELS;
 														const TOptional<float> LoudnessMetricValue = InItem->Value.Get();
 														return { { LoudnessMetricValue.Get(DefaultInvalidValue), DefaultInvalidValue, DefaultInvalidValue } };
 													})
@@ -157,6 +160,8 @@ namespace AudioWidgets
 				];
 		}
 	} // namespace LoudnessMeterWidgetView_Private
+
+	const FLinearColor FLoudnessMeterWidgetView::DefaultMeterColor = FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.5f);
 
 	FLoudnessMeterWidgetView::FLoudnessMeterWidgetView()
 		: LoudnessMetrics(MakeShared<FLoudnessMetricRefArray>())
@@ -240,6 +245,39 @@ namespace AudioWidgets
 											FIsActionChecked::CreateLambda([bShowMeter = LoudnessMetric.bShowMeter]() { return bShowMeter.Get(); })),
 										NAME_None,
 										EUserInterfaceActionType::ToggleButton);
+
+									if (LoudnessMetric.OnColorChanged.IsBound())
+									{
+										SubMenu.AddMenuEntry(
+											LOCTEXT("LayoutOptions_LoudnessMetric_ValueColor", "Value Color"),
+											FText(),
+											FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.ColorMixing"),
+											FExecuteAction::CreateLambda([
+												ParentWidget = FSlateApplication::Get().GetMenuHostWidget().ToWeakPtr(),
+												Color = LoudnessMetric.Color,
+												OnColorChanged = LoudnessMetric.OnColorChanged,
+												OnColorPickerWindowClosed = LoudnessMetric.OnColorPickerWindowClosed]()
+												{
+													FColorPickerArgs PickerArgs(Color.Get(), OnColorChanged);
+													PickerArgs.ParentWidget = ParentWidget.Pin();
+													PickerArgs.bUseAlpha = true;
+													PickerArgs.OnColorPickerWindowClosed = OnColorPickerWindowClosed;
+													OpenColorPicker(PickerArgs);
+												}),
+											NAME_None,
+											EUserInterfaceActionType::Button);
+									}
+
+									if (LoudnessMetric.OnResetColorRequested.IsBound())
+									{
+										SubMenu.AddMenuEntry(
+											LOCTEXT("LayoutOptions_LoudnessMetric_ResetColor", "Reset Color"),
+											FText(),
+											FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.Reset"),
+											LoudnessMetric.OnResetColorRequested,
+											NAME_None,
+											EUserInterfaceActionType::Button);
+									}
 
 									SubMenu.EndSection();
 								}));

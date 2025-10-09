@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Styling/StyleColors.h"
 #include "LoudnessMeterRackUnitSettings.generated.h"
 
 USTRUCT()
@@ -13,6 +14,9 @@ struct FLoudnessMetricDisplayOptions
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	bool bShowMeter = false;
+
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
+	FLinearColor Color = FStyleColors::AccentGreen.GetSpecifiedColor().CopyWithNewOpacity(0.5f);
 };
 
 USTRUCT()

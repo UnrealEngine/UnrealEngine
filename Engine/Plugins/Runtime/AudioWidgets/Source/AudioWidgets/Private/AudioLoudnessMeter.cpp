@@ -207,29 +207,55 @@ namespace AudioWidgets
 				{
 					if (const FProperty* DisplayOptionsProperty = FLoudnessMeterRackUnitSettings::StaticStruct()->FindPropertyByName(LoudnessMetric.Name))
 					{
+						const auto GetLoudnessMetricDisplayOptions = [DisplayOptionsProperty](FLoudnessMeterRackUnitSettings& RackUnitSettings)
+							{
+								return DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&RackUnitSettings);
+							};
+
 						LoudnessMetric.bShowValue.BindLambda([=]()
 							{
-								const FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								const FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
 								return DisplayOptions->bShowValue;
 							});
 
 						LoudnessMetric.bShowMeter.BindLambda([=]()
 							{
-								const FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								const FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
 								return DisplayOptions->bShowMeter;
 							});
 
 						LoudnessMetric.OnShowValueToggleRequested.BindLambda([=]()
 							{
-								FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
 								DisplayOptions->bShowValue = !DisplayOptions->bShowValue;
 								SettingsHelper.SaveConfig();
 							});
 
 						LoudnessMetric.OnShowMeterToggleRequested.BindLambda([=]()
 							{
-								FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
 								DisplayOptions->bShowMeter = !DisplayOptions->bShowMeter;
+								SettingsHelper.SaveConfig();
+							});
+
+						LoudnessMetric.Color.BindLambda([=]()
+							{
+								const FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
+								return DisplayOptions->Color;
+							});
+
+						LoudnessMetric.OnColorChanged.BindLambda([=](FLinearColor NewColor)
+							{
+								FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
+								DisplayOptions->Color = NewColor;
+							});
+
+						LoudnessMetric.OnColorPickerWindowClosed.BindLambda([=](const TSharedRef<SWindow>& Window) { SettingsHelper.SaveConfig(); });
+
+						LoudnessMetric.OnResetColorRequested.BindLambda([=]()
+							{
+								FLoudnessMetricDisplayOptions* DisplayOptions = GetLoudnessMetricDisplayOptions(SettingsHelper.GetRackUnitSettings());
+								DisplayOptions->Color = FLoudnessMeterWidgetView::DefaultMeterColor;
 								SettingsHelper.SaveConfig();
 							});
 					}

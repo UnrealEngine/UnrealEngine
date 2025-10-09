@@ -195,6 +195,8 @@ void FAudioWidgetsStyle::SetupStyles()
 	const FVector2f Icon16x16 = FVector2f(16.0f, 16.0f);
 	const FVector2f Icon20x20 = FVector2f(20.0f, 20.0f);
 
+	Set("AudioWidgetsStyle.ColorMixing", new IMAGE_BRUSH_SVG(TEXT("Slate/Icons/ColorMixing"), Icon16x16));
+
 	Set("AudioWidgetsStyle.FadeIn", new IMAGE_BRUSH_SVG(TEXT("Slate/Icons/FadeIn_20"), Icon20x20));
 	Set("AudioWidgetsStyle.FadeInLinear", new IMAGE_BRUSH_SVG(TEXT("Slate/Icons/FadeInLinear_16"), Icon16x16));
 	Set("AudioWidgetsStyle.FadeInLogarithmic", new IMAGE_BRUSH_SVG(TEXT("Slate/Icons/FadeInLogarithmic_16"), Icon16x16));

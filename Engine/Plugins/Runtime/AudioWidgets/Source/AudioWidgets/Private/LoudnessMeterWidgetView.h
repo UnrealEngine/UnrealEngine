@@ -5,6 +5,7 @@
 #include "Containers/ObservableArray.h"
 #include "Framework/SlateDelegates.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/SWindow.h"
 
 namespace AudioWidgets
 {
@@ -15,6 +16,8 @@ namespace AudioWidgets
 	class FLoudnessMeterWidgetView
 	{
 	public:
+		static const FLinearColor DefaultMeterColor;
+
 		struct FLoudnessMetric
 		{
 			FName Name;
@@ -24,6 +27,10 @@ namespace AudioWidgets
 			TAttribute<bool> bShowMeter = false;
 			FSimpleDelegate OnShowValueToggleRequested;
 			FSimpleDelegate OnShowMeterToggleRequested;
+			TAttribute<FLinearColor> Color = DefaultMeterColor;
+			FOnLinearColorValueChanged OnColorChanged;
+			FOnWindowClosed OnColorPickerWindowClosed;
+			FSimpleDelegate OnResetColorRequested;
 		};
 
 		struct FTimerPanelParams
