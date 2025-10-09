@@ -1706,7 +1706,6 @@ ALandscape::ALandscape(const FObjectInitializer& ObjectInitializer)
 	LayerContentUpdateModes = 0;
 	bSplineLayerUpdateRequested = false;
 	bLandscapeLayersAreInitialized = false;
-	bLandscapeLayersForceResourceReset = true;
 	LandscapeEdMode = nullptr;
 	bGrassUpdateEnabled = true;
 	bIsSpatiallyLoaded = false;
@@ -2777,6 +2776,11 @@ void ULandscapeComponent::AddLayerData(const FGuid& InLayerGuid, const FLandscap
 	Data = InData;
 }
 
+// TODO [jonathan.bard] : When removing texture sharing, this can be simplified : 
+//  - InComponentsUsingHeightmap is only ever used in 1 case : ALandscapeProxy::InitializeLayerWithEmptyContent. This is the only place where texture sharing should actually occur. 
+//   In all other places, we pass a single component to this array : the component itself
+//  - InOutCreatedHeightmapTextures isn't being used anywhere and can be removed safely as well
+//  - We should also assert or early-out in the cases where !LandscapeEditLayer->NeedsPersistentTextures() : in this case, we don't need any texture at all for this component on this edit layer
 void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TArray<ULandscapeComponent*>& InComponentsUsingHeightmap, TMap<UTexture2D*, UTexture2D*>& InOutCreatedHeightmapTextures)
 {
 	Modify();

@@ -6747,7 +6747,6 @@ void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate, bool 
 	}
 
 	bLandscapeLayersAreInitialized = false;
-	bLandscapeLayersForceResourceReset |= bInForceLayerResourceReset;
 	LandscapeSplinesAffectedComponents.Empty();
 
 	if (bInRequestContentUpdate)

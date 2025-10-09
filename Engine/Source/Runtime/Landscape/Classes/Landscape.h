@@ -742,14 +742,9 @@ private:
 
 	FLandscapeEdModeInfo LandscapeEdModeInfo;
 
+	// TODO [jonathan.bard] : remove : this isn't really used anymore
 	UPROPERTY(Transient)
-	bool bLandscapeLayersAreInitialized;
-
-	UPROPERTY(Transient)
-	bool bLandscapeLayersForceResourceReset;
-
-	UPROPERTY(Transient)
-	bool bLandscapeLayersAreUsingLocalMerge;
+	bool bLandscapeLayersAreInitialized; 
 
 	UPROPERTY(Transient)
 	bool WasCompilingShaders;
