@@ -236,7 +236,8 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 			{
 				if (IndexArray[i] != RangeEndIndex + 1)
 				{
-					FilteredIndices.AddRange(RangeStartIndex, RangeEndIndex);
+					// Ranges are exclusive on max, so +1
+					FilteredIndices.AddRange(RangeStartIndex, RangeEndIndex + 1);
 					RangeStartIndex = IndexArray[i];
 					RangeEndIndex = RangeStartIndex;
 				}
