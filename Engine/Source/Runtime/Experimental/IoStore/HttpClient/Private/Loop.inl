@@ -154,15 +154,15 @@ void FRecvStats::Sample(uint32 NowMs, FLoopPerf& Out) const
 		Index = (Index - 1) % UE_ARRAY_COUNT(Buckets);
 	}
 
-	Out.RecvMiB = TotalRecvKiB.load(std::memory_order_relaxed) >> 10;
+	Out.RecvKiB = TotalRecvKiB.load(std::memory_order_relaxed);
 }
 
 
 
 ////////////////////////////////////////////////////////////////////////////////
-uint32 FLoopPerf::GetTotalRecvMiB() const
+uint32 FLoopPerf::GetTotalRecvKiB() const
 {
-	return RecvMiB;
+	return RecvKiB;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

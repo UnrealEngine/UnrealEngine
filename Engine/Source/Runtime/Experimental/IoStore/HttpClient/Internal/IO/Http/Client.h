@@ -229,7 +229,7 @@ class FLoopPerf
 public:
 	enum { RecvBucketCount = 8 };
 
-	UE_API	uint32	GetTotalRecvMiB() const;
+	UE_API	uint32	GetTotalRecvKiB() const;
 	UE_API	uint32	GetRecvKiBpsCount() const;
 	UE_API	uint32	GetRecvKiBps(uint32 Index) const;
 	UE_API	void	GetRecvKiBps(uint32 (&Out)[RecvBucketCount]) const;
@@ -237,7 +237,7 @@ public:
 
 private:
 	friend			class FRecvStats;
-	uint32			RecvMiB;
+	uint32			RecvKiB;
 	uint16			RecvKiBps[RecvBucketCount];
 };
 
