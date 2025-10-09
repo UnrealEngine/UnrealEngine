@@ -58,6 +58,19 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					}
 				}
 
+				FileReference lldbInitFile = FileReference.Combine(SchemeFilePath.Directory, "LLDBInit");
+
+				List<string> sourceMappings = [];
+				if (UnrealData.RootPaths != null)
+				{
+					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in UnrealData.RootPaths)
+					{
+						sourceMappings.Add($"settings append target.source-map \"{vfs}\" \"{local}\"");
+					}
+
+					FileReference.WriteAllLines(lldbInitFile, sourceMappings);
+				}
+
 				IEnumerable<string> ScriptLines = new string[]
 				{
 					"# if a UBTGenerated plist doesn&apos;t exist, create it now for Xcode&apos;s dependency needs",
@@ -160,6 +173,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine("   </TestAction>");
 				Content.WriteLine("   <LaunchAction");
 				Content.WriteLine("      buildConfiguration = \"" + DefaultConfiguration + "\"");
+				if (sourceMappings.Count > 0)
+				{
+					Content.WriteLine("      customLLDBInitFile = \"" + lldbInitFile + "\"");
+				}
 				Content.WriteLine("      selectedDebuggerIdentifier = \"Xcode.DebuggerFoundation.Debugger.LLDB\"");
 				Content.WriteLine("      selectedLauncherIdentifier = \"Xcode.DebuggerFoundation.Launcher.LLDB\"");
 				Content.WriteLine("      launchStyle = \"0\"");

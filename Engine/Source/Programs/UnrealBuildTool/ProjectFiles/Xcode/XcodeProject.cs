@@ -360,6 +360,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public IOSProjectSettings? TVOSProjectSettings;
 		public IOSProjectSettings? VisionOSProjectSettings;
 
+		// Root paths for creating lldbinit file with source mappings vfs
+		public CppRootPaths? RootPaths = null;
+
 		// Name of the product (usually the project name, but UE5.xcodeproj is actually UnrealGame product)
 		public string ProductName;
 
@@ -670,6 +673,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			FileBatch.bEnableRTTI = CompileEnvironment.bUseRTTI;
 			FileBatch.SystemIncludePaths.UnionWith(CompileEnvironment.SystemIncludePaths);
 			FileBatch.UserIncludePaths.UnionWith(CompileEnvironment.UserIncludePaths);
+
+			RootPaths = CompileEnvironment.RootPaths;
 		}
 
 		private List<UnrealBuildConfig> GetSupportedBuildConfigs(List<UnrealTargetPlatform> Platforms, List<UnrealTargetConfiguration> Configurations, ILogger Logger)
