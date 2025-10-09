@@ -72,6 +72,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(2303, Warning, WarnSemantic_RedundantAttribute,               "") \
     v(2304, Warning, WarnSemantic_UseOfExperimentalDefinition,      "") \
     v(2305, Warning, WarnSemantic_MissingProductDefinition,         "") \
+    v(2306, Warning, WarnSemantic_CaseInsensitiveNames,             "") \
     /* Errors (3000+) */ \
     v(3000, Error,   ErrSystem_CannotReadText,                      "Error reading text file") \
     v(3001, Error,   ErrSystem_CannotReadVst,                       "Error reading text file") \
