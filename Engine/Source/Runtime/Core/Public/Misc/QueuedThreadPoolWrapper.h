@@ -49,7 +49,7 @@ public:
 	 * InPriorityMapper           Thread-safe function used to map any priority from this Queue to the priority that should be used when scheduling the task on the underlying thread pool.
 	 */
 	CORE_API FQueuedThreadPoolWrapper(FQueuedThreadPool* InWrappedQueuedThreadPool, int32 InMaxConcurrency = -1, TFunction<EQueuedWorkPriority(EQueuedWorkPriority)> InPriorityMapper = DefaultQueuedWorkPriorityWrapper);
-	CORE_API ~FQueuedThreadPoolWrapper();
+	CORE_API ~FQueuedThreadPoolWrapper() override;
 
 	/**
 	 *  Queued task are not scheduled against the wrapped thread-pool until resumed
@@ -204,9 +204,11 @@ protected:
 
 	// Can be overriden to allocate a more specialized version if needed.
 	virtual FScheduledWork* AllocateScheduledWork() { return new FScheduledWork(); }
+
+	// Can be overridden to ignore specific priority levels if required.
+	CORE_API virtual bool CanSchedule(EQueuedWorkPriority Priority) const;
 private:
 	CORE_API FScheduledWork* AllocateWork(IQueuedWork* InnerWork, EQueuedWorkPriority Priority);
-	CORE_API bool CanSchedule(EQueuedWorkPriority Priority) const;
 	CORE_API bool Create(uint32 InNumQueuedThreads, uint32 StackSize, EThreadPriority ThreadPriority, const TCHAR* Name) override;
 	CORE_API void Destroy() override;
 	CORE_API void Schedule(FScheduledWork* Work = nullptr);

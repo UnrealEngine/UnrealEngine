@@ -20,6 +20,7 @@ PipelineStateCache.cpp: Pipeline state cache implementation.
 #include "RHIBreadcrumbs.h"
 #include "Stats/StatsTrace.h"
 #include "Templates/TypeHash.h"
+#include "Misc/QueuedThreadPoolWrapper.h"
 
 // 5.4.2 local change to avoid modifying public headers
 namespace PipelineStateCache
@@ -222,6 +223,20 @@ static FAutoConsoleCommand DumpPipelineCmd(
 	TEXT("Dump current cache stats."),
 	FConsoleCommandDelegate::CreateStatic(DumpPipelineCacheStats)
 );
+
+int32 GPSOPrecacheProcessPriorityThreshold = 0;
+static FAutoConsoleVariableRef CVarPSOOnlyPrecacheMaxPriority(
+	TEXT("r.PSOPrecaching.TaskPriorityThreshold"),
+	GPSOPrecacheProcessPriorityThreshold,
+	TEXT("The precache task priority threshold below which tasks are not processed.\n")
+	TEXT("0: All compile tasks are processed. (default)\n")
+	TEXT("1: Minimum priority compile tasks and above are processed.\n")
+	TEXT("2: Normal priority compile tasks and above are processed.\n")
+	TEXT("3: Only maximum priority compile tasks are processed.")
+	,
+	ECVF_Default
+);
+static_assert((int)FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NumTypes == 4, "EPSOPrecacheCompileType has changed, 'r.PSOPrecaching.TaskPriorityThreshold' must be updated.");
 
 int32 GPSOPrecacheUnhealthyCacheHitchThresholdMs = 80;
 static FAutoConsoleVariableRef CVarPSOPrecacheUnhealthyCacheHitchThresholdMs(
@@ -427,6 +442,45 @@ const TCHAR* LexToString(EPSOPrecacheResult Result)
 	}
 }
 
+static FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType GetPSOCompileTypeFromQueuePri(EQueuedWorkPriority QueuePri)
+{
+	switch (QueuePri)
+	{
+	case EQueuedWorkPriority::Blocking:
+	case EQueuedWorkPriority::Highest:
+		return FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::MaxPri;
+	case EQueuedWorkPriority::High:
+	case EQueuedWorkPriority::Normal:
+		return FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NormalPri;
+	default: checkNoEntry(); [[fallthrough]];
+	case EQueuedWorkPriority::Low:
+	case EQueuedWorkPriority::Lowest:
+		return FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::MinPri;
+	}
+}
+
+// PSO thread pool wrapper allows us to control scheduling based on the priority of tasks.
+// when r.PSOPrecaching.PrecacheMaximumPriorityRequestsOnly is true only EQueuedWorkPriority::Highest will be processed.
+// note, the remaining tasks are required to stick around as they are found and boosted when called for.
+class FPSOQueuedThreadPoolWrapper : public FQueuedThreadPoolWrapper
+{
+public:
+	FPSOQueuedThreadPoolWrapper(FQueuedThreadPool* InWrappedQueuedThreadPool)
+		: FQueuedThreadPoolWrapper(InWrappedQueuedThreadPool)
+	{}
+protected:
+
+	virtual bool CanSchedule(EQueuedWorkPriority Priority) const override
+	{
+		if( FQueuedThreadPoolWrapper::CanSchedule(Priority) )
+		{
+			const FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType TaskPri = GetPSOCompileTypeFromQueuePri(Priority);
+			return ((int32)TaskPri >= GPSOPrecacheProcessPriorityThreshold);
+		}
+		return false;
+	}
+};
+
 class FPSOPrecacheThreadPool
 {
 public:
@@ -445,9 +499,9 @@ public:
 			{
 				check(UsePool());
 
-				FQueuedThreadPool* PSOPrecompileCompileThreadPoolLocal = FQueuedThreadPool::Allocate();
+				FQueuedThreadPool* PSOPrecompileCompileThreadPoolLocal = FPSOQueuedThreadPoolWrapper::Allocate();
 				PSOPrecompileCompileThreadPoolLocal->Create(GetDesiredPoolSize(), 512 * 1024, (EThreadPriority)GPSOPrecompileThreadPoolThreadPriority, TEXT("PSOPrecompilePool"));
-				PSOPrecompileCompileThreadPool = PSOPrecompileCompileThreadPoolLocal;
+				PSOPrecompileCompileThreadPool = new FPSOQueuedThreadPoolWrapper(PSOPrecompileCompileThreadPoolLocal);
 			}
 		}
 		return *PSOPrecompileCompileThreadPool;
@@ -458,8 +512,6 @@ public:
 		FQueuedThreadPool* LocalPool = PSOPrecompileCompileThreadPool.exchange(nullptr);
 		if (LocalPool != nullptr)
 		{
-
-			LocalPool->Destroy();
 			delete LocalPool;
 		}
 	}
@@ -771,23 +823,6 @@ namespace PipelineStateCache
 	int32 GetCacheIndexForCurrentThread()
 	{
 		return IsInParallelRHIThread() || !GEnablePSOAsyncCacheConsolidation;
-	}
-}
-
-static FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType GetPSOCompileTypeFromQueuePri(EQueuedWorkPriority QueuePri)
-{
-	switch (QueuePri)
-	{
-		case EQueuedWorkPriority::Blocking:
-		case EQueuedWorkPriority::Highest:
-			return FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::MaxPri;
-		case EQueuedWorkPriority::High:
-		case EQueuedWorkPriority::Normal:
-			return FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NormalPri;
-		default: checkNoEntry(); [[fallthrough]];
-		case EQueuedWorkPriority::Low:
-		case EQueuedWorkPriority::Lowest:
-			return FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::MinPri;
 	}
 }
 
@@ -3491,7 +3526,9 @@ public:
 
 		uint64 StartTime = FPlatformTime::Cycles64();
 		using EPSOPrecacheCompileType = FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType;
-		EPSOPrecacheCompileType PSOCompileType = EPSOPrecacheCompileType::NormalPri;
+
+		// when r.PSOPrecaching.PrecacheMaximumPriorityRequestsOnly is active use pri threshold for precache compute PSOs to ensure they are processed.
+		EPSOPrecacheCompileType PSOCompileType = GPSOPrecacheProcessPriorityThreshold ? (EPSOPrecacheCompileType)GPSOPrecacheProcessPriorityThreshold : EPSOPrecacheCompileType::NormalPri;
 		if (OptionalPriorityOverride)
 		{
 			PSOCompileType = (EPSOPrecacheCompileType)FMath::Clamp((uint32)*OptionalPriorityOverride, (uint32)EPSOPrecacheCompileType::MinPri, (uint32)EPSOPrecacheCompileType::MaxPri);
