@@ -157,7 +157,7 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(FAnsiStringView Url)
 	FString Reason;
 	if (Private::ValidateUrl(Url, Reason) == false)
 	{
-		FIoStatus(EIoErrorCode::InvalidParameter, Reason);
+		return FIoStatus(EIoErrorCode::InvalidParameter, Reason);
 	}
 
 	FSharedImpl Impl = MakeShared<FImpl>();
