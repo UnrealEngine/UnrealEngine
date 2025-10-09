@@ -1114,6 +1114,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 		// Initialize right away, in packaged builds we initialize during PostLoad
 		Asset->VM->Initialize(Asset->ExtendedExecuteContext);
 		Asset->GenerateUserDefinedDependenciesData(Asset->ExtendedExecuteContext);
+		Asset->GenerateRequiredPluginsData(Asset->ExtendedExecuteContext);
 
 		// Notable difference with vanilla RigVM host behavior - we init the VM here at the moment as we only have one 'instance'
 		Asset->InitializeVM(FRigUnit_AnimNextBeginExecution::EventName);

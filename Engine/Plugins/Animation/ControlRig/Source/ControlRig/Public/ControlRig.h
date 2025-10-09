@@ -742,6 +742,8 @@ protected:
 
 	FControlRigOverrideAssetsChanged OverrideAssetsChangedDelegate;
 
+ 	CONTROLRIG_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context) override;
+	
 private:
 
 #if WITH_EDITORONLY_DATA

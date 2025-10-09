@@ -939,6 +939,26 @@ TArray<FName> UModularRig::GetModuleNames() const
 	return Names;
 }
 
+void UModularRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
+{
+	Super::GenerateRequiredPluginsData(Context);
+
+	ForEachModule([this](const FRigModuleInstance* Module) -> bool
+	{
+		if(UControlRig* ModuleRig = Module->GetRig())
+		{
+			ModuleRig->GenerateRequiredPluginsData(ModuleRig->GetRigVMExtendedExecuteContext());
+
+			const TArray<FString>& RequiredPluginsForModule = ModuleRig->GetRequiredPlugins();
+			for (const FString& RequiredPluginForModule : RequiredPluginsForModule)
+			{
+				RequiredPlugins.AddUnique(RequiredPluginForModule);
+			}
+		}
+		return true;
+	});
+}
+
 FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TSubclassOf<UControlRig> InModuleClass, const FRigModuleInstance* InParent,
                                                    const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const FControlRigOverrideContainer& InConfigValues) 
 {

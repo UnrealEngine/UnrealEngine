@@ -16,6 +16,7 @@ public class RigVMDeveloper : ModuleRules
                 "RigVM",
                 "VisualGraphUtils",
                 "KismetCompiler",
+                "Projects",
             }
         );
 

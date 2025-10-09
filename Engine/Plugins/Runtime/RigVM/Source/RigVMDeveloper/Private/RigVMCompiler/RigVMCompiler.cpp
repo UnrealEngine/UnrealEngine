@@ -661,6 +661,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	VisitedGraphs.Append(InGraphs);
 
 	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
+	bool bSendMissingPluginNotification = false;
 
 	TSet<FName> FoundEvents;
 	for(int32 GraphIndex=0; GraphIndex<VisitedGraphs.Num(); GraphIndex++)
@@ -690,6 +691,28 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				{
 					static const FString InvalidPinEncountered = TEXT("Pin @@ is not valid - potentially using an invalid type?");
 					Settings.ASTSettings.Report(EMessageSeverity::Error, Pin, InvalidPinEncountered);
+
+					if (!bSendMissingPluginNotification)
+					{
+						bSendMissingPluginNotification = true;
+
+						const FString Message = FString::Printf(TEXT("%s seems to require a missing a plugin."), *Pin->GetPackage()->GetPathName());
+						UE_LOG(LogRigVMDeveloper, Error, TEXT("%s"), *Message);
+
+						FNotificationInfo Info(FText::FromString(Message));
+						Info.bUseSuccessFailIcons = true;
+						Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Error"));
+						Info.bFireAndForget = true;
+						Info.bUseThrobber = true;
+						Info.FadeOutDuration = 1.f;
+						Info.ExpireDuration = 5.f;
+	
+						TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
+						if (NotificationPtr)
+						{
+							NotificationPtr->SetCompletionState(SNotificationItem::CS_Fail);
+						}
+					}
 					return false;
 				}
 			}

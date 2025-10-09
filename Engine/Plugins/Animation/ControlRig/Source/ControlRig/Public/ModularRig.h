@@ -337,6 +337,10 @@ public:
 		}
 		return FModuleInstanceHandle();
 	}
+	
+protected:
+
+	CONTROLRIG_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context) override;
 
 private:
 

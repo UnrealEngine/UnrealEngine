@@ -16,6 +16,7 @@
 #define UE_API RIGVM_API
 
 struct FRigVMTemplateArgumentType;
+class IPlugin;
 
 struct FRigVMUserDefinedTypeResolver
 {
@@ -273,6 +274,9 @@ namespace RigVMTypeUtils
 	}
 
 	RIGVM_API bool AreCompatible(const FProperty* InSourceProperty, const FProperty* InTargetProperty);
+
+	RIGVM_API FString GetPluginName(const UObject* InObject, TMap<FString,FString>& InOutPluginPrefixes);
+	RIGVM_API TArray<FString> GetPluginModulePrefixes(const IPlugin& InPlugin);
 }
 
 #undef UE_API

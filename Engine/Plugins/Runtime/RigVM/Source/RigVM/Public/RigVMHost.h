@@ -351,6 +351,8 @@ public:
 
 	UE_API UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
 
+	UE_API const TArray<FString>& GetRequiredPlugins() const;
+	
 protected:
 
 	UE_API virtual void PostInitInstance(URigVMHost* InCDO);
@@ -382,11 +384,14 @@ protected:
 
 	UE_API void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
 	UE_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
+	UE_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context);
 
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedStructGuidToPathName;
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedEnumToPathName;
+	UPROPERTY()
+	TArray<FString> RequiredPlugins;
 
 private:
 	UPROPERTY(transient)

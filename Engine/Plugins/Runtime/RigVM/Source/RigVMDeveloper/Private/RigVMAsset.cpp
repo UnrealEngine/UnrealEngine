@@ -28,6 +28,7 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Stats/StatsHierarchical.h"
 #include "UObject/UObjectIterator.h"
+#include "Interfaces/IPluginManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMAsset)
 
@@ -44,6 +45,9 @@
 #if !WITH_RIGVMLEGACYEDITOR
 #include "RigVMEditor/Private/Editor/Kismet/RigVMBlueprintCompilationManager.h"
 #endif
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Styling/AppStyle.h"
 #endif//WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "RigVMAsset"
@@ -1514,6 +1518,30 @@ void IRigVMAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 void IRigVMAssetInterface::PostLoad()
 {
+	const TArray<FString>& RequiredPlugins = GetRequiredPlugins(false);
+	for (const FString& RequiredPlugin : RequiredPlugins)
+	{
+		if (IPluginManager::Get().FindEnabledPlugin(*RequiredPlugin) == nullptr)
+		{
+			const FString Message = FString::Printf(TEXT("%s requires the '%s' plugin to be enabled."), *GetPackage()->GetPathName(), *RequiredPlugin);
+			UE_LOG(LogRigVMDeveloper, Error, TEXT("%s"), *Message);
+
+			FNotificationInfo Info(FText::FromString(Message));
+			Info.bUseSuccessFailIcons = true;
+			Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Error"));
+			Info.bFireAndForget = true;
+			Info.bUseThrobber = true;
+			Info.FadeOutDuration = 1.f;
+			Info.ExpireDuration = 10.f;
+	
+			TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
+			if (NotificationPtr)
+			{
+				NotificationPtr->SetCompletionState(SNotificationItem::CS_Fail);
+			}
+		}
+	}
+	
 	FRigVMRegistry::Get().RefreshEngineTypesIfRequired();
 
 	bVMRecompilationRequired = true;

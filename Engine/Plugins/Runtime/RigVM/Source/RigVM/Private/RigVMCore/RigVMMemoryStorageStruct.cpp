@@ -69,6 +69,32 @@ void FRigVMMemoryStorageStruct::AddStructReferencedObjects(FReferenceCollector& 
 
 void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const
 {
+	ForEachObjectDependency([&OutDependencies](const UObject* Dependency)
+	{
+		OutDependencies.AddUnique(Dependency);
+	});
+}
+
+void FRigVMMemoryStorageStruct::GetRequiredPlugins(TArray<FString>& OutPlugins, TMap<FString,FString>& OutPluginPrefixes) const
+{
+	TMap<FString,FString> PluginPrefixes;
+	ForEachObjectDependency([&OutPlugins, &PluginPrefixes](const UObject* Dependency)
+	{
+		const FString PluginName = RigVMTypeUtils::GetPluginName(Dependency, PluginPrefixes);
+		if (!PluginName.IsEmpty())
+		{
+			OutPlugins.AddUnique(PluginName);
+		}
+	});
+}
+
+void FRigVMMemoryStorageStruct::ForEachObjectDependency(const TFunction<void(const UObject*)>& InCallBack) const
+{
+	if (!InCallBack)
+	{
+		return;
+	}
+	
 	const TArray<const FProperty*>& Properties = GetProperties();
 	for (const FProperty* Property : Properties)
 	{
@@ -81,21 +107,21 @@ void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*
 		{
 			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(StructProperty->Struct))
 			{
-				OutDependencies.AddUnique(UserDefinedStruct);
+				InCallBack(UserDefinedStruct);
 			}
 		}
 		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(PropertyToVisit))
 		{
 			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(EnumProperty->GetEnum()))
 			{
-				OutDependencies.AddUnique(UserDefinedEnum);
+				InCallBack(UserDefinedEnum);
 			}
 		}
 		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(PropertyToVisit))
 		{
 			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(ByteProperty->Enum))
 			{
-				OutDependencies.AddUnique(UserDefinedEnum);
+				InCallBack(UserDefinedEnum);
 			}
 		}
 		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyToVisit))
@@ -106,7 +132,7 @@ void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*
 				const UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Value.GetMemory());
 				if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
 				{
-					OutDependencies.AddUnique(Dependency);
+					InCallBack(Dependency);
 				}
 			}
 			else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property)) // if we are within an array property
@@ -119,7 +145,7 @@ void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*
 						UObject* Dependency = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(ElementIndex));
 						if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
 						{
-							OutDependencies.AddUnique(Dependency);
+							InCallBack(Dependency);
 						}
 					}
 				}

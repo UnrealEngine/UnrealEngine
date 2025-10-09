@@ -3132,6 +3132,44 @@ TArray<const UObject*> URigVM::GetUserDefinedDependencies(const TArray<const FRi
 	return Dependencies;
 }
 
+void URigVM::GetRequiredPlugins(TArray<FString>& OutPlugins, TMap<FString, FString>& OutPluginPrefixes)
+{
+	GetDefaultMemoryByType(ERigVMMemoryType::Literal)->GetRequiredPlugins(OutPlugins, OutPluginPrefixes);
+	GetDefaultMemoryByType(ERigVMMemoryType::Work)->GetRequiredPlugins(OutPlugins, OutPluginPrefixes);
+
+	ResolveFunctionsIfRequired();
+
+#if WITH_EDITOR
+	TUniquePtr<UE::TScopeLock<FTransactionallySafeCriticalSection>> ResolveFunctionsScopeLock;
+	if(!LocalizedRegistry.IsValid())
+	{
+		ResolveFunctionsScopeLock = MakeUnique<UE::TScopeLock<FTransactionallySafeCriticalSection>>(ResolveFunctionsMutex);
+	}
+#endif
+
+	for(const FRigVMFunction* Function : FunctionsStorage)
+	{
+		if (!Function)
+		{
+			continue;
+		}
+		
+		FString PluginName;
+		if (Function->Struct)
+		{
+			PluginName = RigVMTypeUtils::GetPluginName(Function->Struct, OutPluginPrefixes);
+		}
+		else if (Function->Factory && Function->Factory->GetScriptStruct())
+		{
+			PluginName = RigVMTypeUtils::GetPluginName(Function->Factory->GetScriptStruct(), OutPluginPrefixes);
+		}
+		if (!PluginName.IsEmpty())
+		{
+			OutPlugins.AddUnique(PluginName);
+		}
+	}
+}
+
 void URigVM::SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount)
 {
 #if WITH_EDITOR

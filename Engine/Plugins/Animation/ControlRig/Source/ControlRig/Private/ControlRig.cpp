@@ -3894,6 +3894,28 @@ void UControlRig::OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const
 	}
 }
 
+void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
+{
+	Super::GenerateRequiredPluginsData(Context);
+
+	if (const URigHierarchy* Hierarchy = GetHierarchy())
+	{
+		TMap<FString,FString> AllPluginPrefixes;
+		for (int32 Index = 0; Index < Hierarchy->ElementComponents.Num(); Index++)
+		{
+			if(Hierarchy->ElementComponents[Index].IsValid())
+			{
+				const FRigBaseComponent* Component = Hierarchy->ElementComponents[Index].GetPtr<FRigBaseComponent>();
+				const FString PluginName = RigVMTypeUtils::GetPluginName(Component->GetScriptStruct(), AllPluginPrefixes);
+				if (!PluginName.IsEmpty())
+				{
+					RequiredPlugins.AddUnique(PluginName);
+				}
+			}
+		}
+	}
+}
+
 FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigComponentKey& InComponentKey)
 {
 	TSharedPtr<FRigPhysicsSimulationBase>* PhysicsSimulation = PhysicsSimulations.Find(InComponentKey);

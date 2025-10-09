@@ -425,6 +425,25 @@ TSet<TObjectPtr<UObject>>& URigVMBlueprint::GetUserDefinedTypesInUse(bool bFromC
 	return UserDefinedTypesInUse;
 }
 
+const TArray<FString>& URigVMBlueprint::GetRequiredPlugins(bool bRefresh) const
+{
+	if (!bRefresh)
+	{
+		return RequiredPlugins;
+	}
+	
+	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
+	{
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
+		{
+			CDO->GenerateRequiredPluginsData(CDO->GetRigVMExtendedExecuteContext());
+			return CDO->GetRequiredPlugins();
+		}
+	}
+	// fall back to the serialized data if we don't have a CDO yet
+	return RequiredPlugins;
+}
+
 void URigVMBlueprint::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	UBlueprint::PostEditChangeChainProperty(PropertyChangedEvent);
@@ -467,6 +486,8 @@ void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		}
 		RigClass->AssetVariant = AssetVariant;
 	}
+
+	RequiredPlugins = GetRequiredPlugins();
 }
 
 void URigVMBlueprint::PostLoad()

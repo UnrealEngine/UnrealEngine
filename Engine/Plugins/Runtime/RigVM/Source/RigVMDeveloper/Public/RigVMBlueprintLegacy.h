@@ -108,6 +108,7 @@ public:
 	virtual bool IsRegeneratingOnLoad() const override { return bIsRegeneratingOnLoad;}
 	virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
 	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments;}
+	virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const override;
 
 protected:
 	virtual UClass* GetRigVMGeneratedClass() override { return GeneratedClass; }
@@ -379,6 +380,9 @@ protected:
 	FRigVMVariant AssetVariant;
 
 #endif
+	
+	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Dependencies")
+	TArray<FString> RequiredPlugins;
 
 public:
 

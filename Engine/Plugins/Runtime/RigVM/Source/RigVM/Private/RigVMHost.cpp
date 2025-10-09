@@ -185,6 +185,7 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 	Super::PreSave(SaveContext);
 
 	GenerateUserDefinedDependenciesData(GetRigVMExtendedExecuteContext());
+	GenerateRequiredPluginsData(GetRigVMExtendedExecuteContext());
 }
 
 void URigVMHost::BeginDestroy()
@@ -1072,7 +1073,7 @@ void URigVMHost::PostInitInstance(URigVMHost* InCDO)
 	RequestInit();
 }
 
-void URigVMHost::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context)
+void URigVMHost::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& InContext)
 {
 	if (VM)
 	{
@@ -1136,6 +1137,35 @@ TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const
 	}
 
 	return Dependencies;
+}
+
+const TArray<FString>& URigVMHost::GetRequiredPlugins() const
+{
+	return RequiredPlugins;
+}
+
+void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+{
+	TMap<FString,FString> AllPluginPrefixes;
+	RequiredPlugins.Reset();
+	if (VM)
+	{
+		VM->GetRequiredPlugins(RequiredPlugins, AllPluginPrefixes);
+	}
+
+	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
+	for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+	{
+		if (!ExternalVariable.TypeObject)
+		{
+			continue;
+		}
+		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.TypeObject, AllPluginPrefixes);
+		if (!PluginName.IsEmpty())
+		{
+			RequiredPlugins.AddUnique(PluginName);
+		}
+	}
 }
 
 void URigVMHost::HandleExecutionReachedExit(const FName& InEventName)

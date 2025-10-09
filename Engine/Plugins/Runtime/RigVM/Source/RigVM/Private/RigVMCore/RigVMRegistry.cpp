@@ -904,21 +904,7 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 
 TArray<FString> FRigVMRegistry_NoLock::GetPluginModulePrefixes(const IPlugin& InPlugin)
 {
-	const FPluginDescriptor Descriptor = InPlugin.GetDescriptor();
-	
-	TArray<FString> ModulePrefixes;
-	ModulePrefixes.Reserve(Descriptor.Modules.Num());
-
-	for (const FModuleDescriptor& Module : Descriptor.Modules)
-	{
-		static constexpr TCHAR Format[] = TEXT("/Script/%s.");
-		ModulePrefixes.Add(FString::Printf(Format, *Module.Name.ToString()));
-	}
-
-	static constexpr TCHAR PluginFormat[] = TEXT("/%s/");
-	ModulePrefixes.AddUnique(FString::Printf(PluginFormat, *InPlugin.GetName()));
-
-	return ModulePrefixes;
+	return RigVMTypeUtils::GetPluginModulePrefixes(InPlugin);
 }
 
 bool FRigVMRegistry_NoLock::IsWithinPlugin(const IPlugin& InPlugin, const UObject* InObject)

@@ -10,6 +10,7 @@
 #include "Engine/UserDefinedEnum.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/LinkerLoad.h"
+#include "Interfaces/IPluginManager.h"
 
 namespace RigVMTypeUtils
 {
@@ -557,4 +558,75 @@ bool RigVMTypeUtils::AreCompatible(const FProperty* InSourceProperty, const FPro
 		}
 	}
 	return bCompatible;
+}
+
+FString RigVMTypeUtils::GetPluginName(const UObject* InObject, TMap<FString,FString>& InOutPluginPrefixes)
+{
+	if(!InObject)
+	{
+		return FString();
+	}
+	
+	if (InOutPluginPrefixes.IsEmpty())
+	{
+		TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
+		for (const TSharedRef<IPlugin>& Plugin : Plugins)
+		{
+			const TArray<FString> Prefixes = GetPluginModulePrefixes(Plugin.Get());
+			for (const FString& Prefix : Prefixes)
+			{
+				InOutPluginPrefixes.Add(Prefix, Plugin->GetName());
+			}
+		}
+	}
+
+	const FString Path = FSoftObjectPath(InObject).ToString();
+	if (Path.IsEmpty())
+	{
+		return FString();
+	}
+	
+	static const FString ScriptPrefix = TEXT("/Script/");
+	if (Path.StartsWith(ScriptPrefix))
+	{
+		int32 PeriodPos = INDEX_NONE;
+		if (Path.FindChar(TEXT('.'), PeriodPos))
+		{
+			if (const FString* PluginName = InOutPluginPrefixes.Find(Path.Left(PeriodPos + 1)))
+			{
+				return *PluginName;
+			}
+		}
+	}
+	else
+	{
+		const int32 SecondSlashPos = Path.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, 1);
+		if (SecondSlashPos != INDEX_NONE)
+		{
+			if (const FString* PluginName = InOutPluginPrefixes.Find(Path.Left(SecondSlashPos + 1)))
+			{
+				return *PluginName;
+			}
+		}
+	}
+	return FString();
+}
+
+TArray<FString> RigVMTypeUtils::GetPluginModulePrefixes(const IPlugin& InPlugin)
+{
+	const FPluginDescriptor Descriptor = InPlugin.GetDescriptor();
+	
+	TArray<FString> ModulePrefixes;
+	ModulePrefixes.Reserve(Descriptor.Modules.Num());
+
+	for (const FModuleDescriptor& Module : Descriptor.Modules)
+	{
+		static constexpr TCHAR Format[] = TEXT("/Script/%s.");
+		ModulePrefixes.Add(FString::Printf(Format, *Module.Name.ToString()));
+	}
+
+	static constexpr TCHAR PluginFormat[] = TEXT("/%s/");
+	ModulePrefixes.AddUnique(FString::Printf(PluginFormat, *InPlugin.GetName()));
+
+	return ModulePrefixes;
 }

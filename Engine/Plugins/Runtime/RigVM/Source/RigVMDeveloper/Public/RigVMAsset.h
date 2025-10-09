@@ -375,6 +375,9 @@ public:
 	/** Enables or disables profiling for this asset */
 	void SetProfilingEnabled(const bool bEnabled);
 
+	/** Returns the names of the plugins required to be loaded for this asset to work */
+	virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const = 0;
+	
 protected:
 	IRigVMAssetInterface() {}
 	IRigVMAssetInterface(const FObjectInitializer& ObjectInitializer);
