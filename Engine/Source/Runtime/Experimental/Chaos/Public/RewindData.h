@@ -4,9 +4,11 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Serialization/BufferArchive.h"
+#include "Containers/Set.h"
 #include "Containers/CircularBuffer.h"
 #include "Chaos/ResimCacheBase.h"
 #include "Chaos/PBDJointConstraints.h"
+#include "Chaos/AABB.h"
 
 #ifndef VALIDATE_REWIND_DATA
 #define VALIDATE_REWIND_DATA 0
@@ -19,6 +21,9 @@
 #ifndef DEBUG_NETWORK_PHYSICS
 #define DEBUG_NETWORK_PHYSICS 0
 #endif
+
+class IPhysicsProxyBase;
+struct FProxyTimestampBase;
 
 namespace Chaos
 {
@@ -1893,6 +1898,9 @@ public:
 	const int32 GetResimFrame() const { return ResimFrame; }
 	void SetResimFrame(int32 Frame) { ResimFrame = Frame; }
 
+	/** Called at the end of resim */
+	void EndResim();
+
 	/** Check if a frame number is within the current rewind history */
 	bool IsFrameWithinRewindHistory(int32 Frame) { return Frame < CurrentFrame() && Frame >= GetEarliestFrame_Internal(); }
 
@@ -2105,13 +2113,16 @@ private:
 		return TObjState(State, Handle, PropertiesPool, { Frame, Phase });
 	}
 
+	/** Returns whether rewinding to RewindFrame is allowed and possible */
+	bool CanRewindToFrame(int32 RewindFrame) const;
+
 	/** Apply the cached history state for the given frame cached particles and joints */
-	bool RewindToFrame(int32 RewindFrame);
+	void RewindToFrame(int32 RewindFrame);
 
 	/** Apply targets positions and velocities while resimulating */
 	void ApplyTargets(const int32 Frame, const bool bResetSimulation);
 
-	/** Apply resim data for objects not simulating during resimlation */
+	/** Apply resim data for objects not simulating during resimulation */
 	void StepNonResimParticles(const int32 Frame);
 
 	template <typename TDirtyInfo>
@@ -2151,6 +2162,26 @@ private:
 	// Properties for EResimFrameValidation::IslandValidation logic
 	TArray<const Private::FPBDIsland*> IslandValidationIslands;
 	TArray<const FGeometryParticleHandle*> IslandValidationIslandParticles;
+
+	// Bubble resim
+	// Freeze particles outside resim bubbles before rewind/resim
+	void FreezeParticlesOutsideResimBubbles();
+	// Unfreeze particles that were frozen, this happens at the end of a resim (after all the resim frames have occurred)
+	void UnfreezeParticlesOutsideResimBubbles();
+	// Util function to get a particle's swept AABB at a given frame and phase of the history
+	FAABB3 GetParticleSweptAABB(const FGeometryParticleHandle* ParticleHandle, FDirtyParticleInfo* DirtyParticleInfo, const FFrameAndPhase& AtFrameAndPhase, float HorizonDuration, float ExtraSweptDistance, float ExtraThickness) const;
+	// Adds all particles needing resim and particle likely to interact with them during resim to OutParticlesOverlappingResimBubbles
+	// This is accomplished by creating resim "bubbles" around particles needing resim and growing them as they overlap other particles
+	void FindParticlesOverlappingResimBubbles(const FFrameAndPhase& RewindFrameAndPhase, float TotalResimDuration, TSet<FGeometryParticleHandle*>& OutParticlesOverlappingResimBubbles);
+	// This structure references a particle in a way that is safe to use several frames after having been established
+	struct FParticleSafeRef
+	{
+		IPhysicsProxyBase* Proxy;
+		TSharedPtr<FProxyTimestampBase, ESPMode::ThreadSafe> Timestamp;
+	};
+	// Used to keep track of objects we "freeze" during resim (by making them kinematic and marking them FrozenDuringResim)
+	// and their object state prior to the freezing so it can be set back to its original value
+	TArray<TPair<FParticleSafeRef, EObjectStateType>> FrozenParticles;
 
 	template <typename TObj>
 	bool IsResimAndInSync(const TObj& Handle) const { return IsResim() && Handle.SyncState() == ESyncState::InSync; }
