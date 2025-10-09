@@ -32,6 +32,13 @@ public:
 	 */
 	CHAOSVDRUNTIME_API void SetMaxBytesPerBunch(uint32 MaxBytes);
 
+	
+	/**
+	 * Sets max number of bytes this writer can buffer before overflowing, triggering a close
+	 * @param MaxBytes number of bytes to set as limit
+	 */
+	CHAOSVDRUNTIME_API void SetMaxAllowedPendingBytes(uint64 MaxBytes);
+
 	static bool WriteHelper(UPTRINT WriterHandle, const void* Data, uint32 Size)
 	{
 		if (!WriterHandle)
@@ -94,13 +101,21 @@ public:
 		return NewDataAvailableDelegate;
 	}
 
+	FSimpleDelegate& OnDataOverflow()
+	{
+		return DataOverflowDelegate;
+	}
+
 	private:
 
 	FNewDataAvailableDelegate NewDataAvailableDelegate;
+	FNewDataAvailableDelegate DataOverflowDelegate;
 
 	TUniquePtr<FBufferArchive> CreateBunch();
 
 	bool Write_Internal(const void* Data, uint32 Size);
+
+	bool CanWriteData(uint32 NewDataSize) const;
 
 	TSpscQueue<TUniquePtr<FBufferArchive>> PendingBunchesToRelay;
 	TUniquePtr<FBufferArchive> CurrentPendingBunch;
@@ -108,7 +123,9 @@ public:
 	std::atomic<bool> bClosed = false;
 	uint32 MaxPendingBytesPerBunch = 0;
 	std::atomic<int64> QueuedBytesNum = 0;
+	uint64 MaxAllowedPendingBytes = 1073741824;
 };
+
 }
 #endif // WITH_CHAOS_VISUAL_DEBUGGER
 

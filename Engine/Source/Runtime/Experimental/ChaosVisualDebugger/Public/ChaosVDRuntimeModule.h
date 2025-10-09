@@ -35,6 +35,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDCaptureRequestDelegate, EChaosVDFull
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStartFailedDelegate, const FText&)
 DECLARE_DELEGATE_OneParam(FChaosVDRelayTraceDataDelegate, Chaos::VD::FRelayTraceWriter&)
 DECLARE_DELEGATE_RetVal(FChaosVDTraceDetails, FChaosVDExternalTraceStatusDelegate)
+DECLARE_DELEGATE_RetVal(uint64, FChaosVDExternalRelayBufferQueueSizeDelegate)
 
 DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDRuntime, Log, All)
 
@@ -136,6 +137,7 @@ public:
 		return AccumulatedRecordingTime;
 	}
 
+	/** Returns the accumulated current send buffer size used by the relay transport system - This should be used for logging or UI feedback only */
 	UE_API int64 GetBufferedDataBytesSize() const;
 
 	/** [Deprecated] Returns the full path of the active recording file*/
@@ -161,6 +163,17 @@ public:
 	UE_API void RegisterExternalRelayExecutor(const FChaosVDRelayTraceDataDelegate& InExternalRelayExecutor);
 
 	/**
+	 * Registers an external handler that will be in charge handling what happens when the Relay writer overflows
+	 * @param InExternalRelayOverflowHandler Delegate that will be executed when the Relay writer overflows
+	 */
+	UE_API void RegisterExternalRelayOverflowHandler(const FSimpleDelegate& InExternalRelayOverflowHandler);
+
+	/**
+	 * Unbinds the delegate to an external relay overflow handler
+	 */
+	UE_API void UnregisterExternalRelayOverflowHandler();
+
+	/**
 	 * Unbinds the delegate to an external relay executor
 	 */
 	UE_API void UnregisterCurrentExternalRelayExecutor();
@@ -176,12 +189,31 @@ public:
 	 */
 	UE_API void UnregisterExternalTraceStatusProvider();
 
+	/**
+	 *  Registers an external handler that will provide information about any external send buffer the current relay transport implementation might be using, if any.
+	 *  This is used for UI metrics. To handle buffer overflows, use RegisterExternalRelayOverflowHandler 
+	 * @param InExternalRelayBufferSizeCallback 
+	 */
+	UE_API void RegisterExternalRelayBufferSizeProvider(const FChaosVDExternalRelayBufferQueueSizeDelegate& InExternalRelayBufferSizeCallback);
+
+	/**
+	 * Unbinds the delegate to the current external Relay buffer size provider
+	 */
+	UE_API void UnregisterExternalRelayBufferSizeProvider();
+
 	FSimpleMulticastDelegate& OnTraceConnectionDetailsUpdated()
 	{
 		return TraceConnectionDetailsUpdatedDelegate;
 	}
 
+	Chaos::VD::FRelayTraceWriter* GetRelayWriterInstance() const
+	{
+		return RelayWriter.Get();
+	}
+
 private:
+
+	void HandleRelayOverflow();
 
 	void RelayTraceData();
 
@@ -236,6 +268,8 @@ private:
 
 	TUniquePtr<Chaos::VD::FRelayTraceWriter> RelayWriter;
 	FChaosVDRelayTraceDataDelegate ExternalRelayExecutorDelegate;
+	FSimpleDelegate ExternalRelayOverflowHandlerDelegate;
+	FChaosVDExternalRelayBufferQueueSizeDelegate ExternalRelayBufferSizeProviderDelegate;
 
 	static UE_API FTransactionallySafeRWLock DelegatesRWLock;
 

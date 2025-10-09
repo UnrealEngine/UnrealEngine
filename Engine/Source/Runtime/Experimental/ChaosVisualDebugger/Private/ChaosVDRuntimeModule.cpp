@@ -20,6 +20,7 @@
 #endif
 
 #include "ChaosVDRecordingDetails.h"
+#include "Math/GuardedInt.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
@@ -69,6 +70,11 @@ static FAutoConsoleVariable CVarChaosVDMaxBytesPerRelayChunk(
 	TEXT("p.Chaos.VD.MaxBytesPerRelayChunk"),
 	65536,
 	TEXT("How many bytes per relay data message we should send"));
+
+static FAutoConsoleVariable CVarChaosVDMaxPendingBytesInRelayWriter(
+	TEXT("p.Chaos.VD.MaxPendingBytesInRelayWriter"),
+	536870912,
+	TEXT("How many bytes the relay writer can hold before overflowing, triggering a close. Defaults to ~512MB"));
 
 FChaosVDRecordingStateChangedDelegate FChaosVDRuntimeModule::RecordingStartedDelegate = FChaosVDRecordingStateChangedDelegate();
 FChaosVDRecordingStateChangedDelegate FChaosVDRuntimeModule::PostRecordingStartedDelegate = FChaosVDRecordingStateChangedDelegate();
@@ -155,12 +161,20 @@ int32 FChaosVDRuntimeModule::GenerateUniqueID()
 
 int64 FChaosVDRuntimeModule::GetBufferedDataBytesSize() const
 {
+	FGuardedInt64 RelaySendBufferSize;
+
 	if (RelayWriter)
 	{
-		return RelayWriter->GetQueuedBytesNum();
+		RelaySendBufferSize += RelayWriter->GetQueuedBytesNum();
 	}
 
-	return 0;
+	if (ExternalRelayBufferSizeProviderDelegate.IsBound())
+	{
+		RelaySendBufferSize += ExternalRelayBufferSizeProviderDelegate.Execute();
+	}
+
+	constexpr int64 DefaultValue = std::numeric_limits<int64>::max();
+	return RelaySendBufferSize.Get(DefaultValue); 
 }
 
 FString FChaosVDRuntimeModule::GetLastRecordingFileNamePath() const
@@ -210,6 +224,21 @@ void FChaosVDRuntimeModule::RegisterExternalRelayExecutor(const FChaosVDRelayTra
 	ExternalRelayExecutorDelegate = InExternalRelayExecutor;
 }
 
+void FChaosVDRuntimeModule::RegisterExternalRelayOverflowHandler(const FSimpleDelegate& InExternalRelayOverflowHandler)
+{
+	if (!ensureMsgf(!ExternalRelayOverflowHandlerDelegate.IsBound(), TEXT("An external relay overflow handler is already registered!")))
+	{
+		return;
+	}
+
+	ExternalRelayOverflowHandlerDelegate = InExternalRelayOverflowHandler;
+}
+
+void FChaosVDRuntimeModule::UnregisterExternalRelayOverflowHandler()
+{
+	ExternalRelayOverflowHandlerDelegate.Unbind();
+}
+
 void FChaosVDRuntimeModule::UnregisterCurrentExternalRelayExecutor()
 {
 	ExternalRelayExecutorDelegate.Unbind();
@@ -223,6 +252,34 @@ void FChaosVDRuntimeModule::RegisterExternalTraceStatusProvider(const FChaosVDEx
 void FChaosVDRuntimeModule::UnregisterExternalTraceStatusProvider()
 {
 	ExternalTraceStatusDelegate.Unbind();
+}
+
+void FChaosVDRuntimeModule::RegisterExternalRelayBufferSizeProvider(const FChaosVDExternalRelayBufferQueueSizeDelegate& InExternalRelayBufferSizeCallback)
+{
+	if (!ensureMsgf(!ExternalRelayBufferSizeProviderDelegate.IsBound(), TEXT("An external relay InExternalRelayBufferSizeCallback is already registered!")))
+	{
+		return;
+	}
+
+	ExternalRelayBufferSizeProviderDelegate = InExternalRelayBufferSizeCallback;
+}
+
+void FChaosVDRuntimeModule::UnregisterExternalRelayBufferSizeProvider()
+{
+	ExternalRelayBufferSizeProviderDelegate.Unbind();
+}
+
+void FChaosVDRuntimeModule::HandleRelayOverflow()
+{
+	if (ExternalRelayOverflowHandlerDelegate.IsBound())
+	{
+		UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Relay writer has overflowed. Executing external overflow handler... "), __func__);
+		ExternalRelayOverflowHandlerDelegate.Execute();
+		return;
+	}
+
+	UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Relay writer has overflowed. Stopping Recording... "), __func__);
+	StopRecording();
 }
 
 void FChaosVDRuntimeModule::RelayTraceData()
@@ -241,6 +298,7 @@ void FChaosVDRuntimeModule::SetupRelayDataPumpDelegates()
 	}
 
 	RelayWriter->OnNewDataAvailable().BindRaw(this, &FChaosVDRuntimeModule::RelayTraceData);
+	RelayWriter->OnDataOverflow().BindRaw(this, &FChaosVDRuntimeModule::HandleRelayOverflow);
 }
 
 void FChaosVDRuntimeModule::ClearRelayDataPumpDelegates()
@@ -248,6 +306,7 @@ void FChaosVDRuntimeModule::ClearRelayDataPumpDelegates()
 	if (RelayWriter)
 	{
 		RelayWriter->OnNewDataAvailable().Unbind();
+		RelayWriter->OnDataOverflow().Unbind();
 	}
 }
 
@@ -386,7 +445,12 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 				}
 
 				RelayWriter = MakeUnique<Chaos::VD::FRelayTraceWriter>();
-				RelayWriter->SetMaxBytesPerBunch(CVarChaosVDMaxBytesPerRelayChunk->GetInt());
+
+				constexpr int32 MinBunchSize = 4096;
+				RelayWriter->SetMaxBytesPerBunch(FMath::Clamp(CVarChaosVDMaxBytesPerRelayChunk->GetInt(), MinBunchSize, std::numeric_limits<int32>::max()));
+
+				constexpr int32 MinBufferSizeLimit = 2097152;
+				RelayWriter->SetMaxAllowedPendingBytes(FMath::Clamp(CVarChaosVDMaxPendingBytesInRelayWriter->GetInt(), MinBufferSizeLimit, std::numeric_limits<int32>::max()));
 				
 				bIsRecording = FTraceAuxiliary::Relay(reinterpret_cast<UPTRINT>(RelayWriter.Get()), Chaos::VD::FRelayTraceWriter::WriteHelper, Chaos::VD::FRelayTraceWriter::CloseHelper, nullptr, &TracingOptions);
 

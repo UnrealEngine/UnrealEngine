@@ -4,6 +4,7 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "ChaosVDRuntimeModule.h"
+#include "Math/GuardedInt.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 
@@ -37,6 +38,16 @@ namespace Chaos::VD
 		MaxPendingBytesPerBunch = MaxBytes;
 	}
 
+	void FRelayTraceWriter::SetMaxAllowedPendingBytes(uint64 MaxBytes)
+	{
+		if (MaxBytes == 0)
+		{
+			UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Only values greater than 0 are supported"), __func__);
+			return;
+		}
+	
+		MaxAllowedPendingBytes = MaxBytes;
+	}
 
 	TOptional<TUniquePtr<FBufferArchive>> FRelayTraceWriter::DequeuePendingBunch()
 	{
@@ -87,6 +98,13 @@ namespace Chaos::VD
 			return false;
 		}
 
+		if (!CanWriteData(Size))
+		{
+			DataOverflowDelegate.ExecuteIfBound();
+			Close();
+			return false;
+		}
+
 		if (!CurrentPendingBunch)
 		{
 			CurrentPendingBunch = CreateBunch();
@@ -131,6 +149,23 @@ namespace Chaos::VD
 		}
 
 		return !CurrentPendingBunch->IsError();
+	}
+
+	bool FRelayTraceWriter::CanWriteData(uint32 NewDataSize) const
+	{
+		TGuardedInt<uint64> ExpectedQueuedBytes;
+
+		ExpectedQueuedBytes+= QueuedBytesNum;
+
+		ExpectedQueuedBytes += NewDataSize;
+
+		if (CurrentPendingBunch)
+		{
+			ExpectedQueuedBytes+= CurrentPendingBunch->Num();
+		}
+	
+		constexpr uint64 DefaultValue = std::numeric_limits<uint64>::max();
+		return ExpectedQueuedBytes.Get(DefaultValue) <= MaxAllowedPendingBytes;
 	}
 
 	int64 FRelayTraceWriter::GetQueuedBytesNum() const
