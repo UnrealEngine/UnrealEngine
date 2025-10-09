@@ -316,6 +316,7 @@ namespace UnrealBuildTool
 				Arguments.Add($"/translateInclude");
 				Arguments.Add($"/dxifcInlineFunctions");
 				Arguments.Add($"/ifcOutput {CreatePchFilePath}");
+				Arguments.Add($"/dxifcSuppressDllImportTransform");
 			}
 			else
 			{
@@ -333,6 +334,7 @@ namespace UnrealBuildTool
 				Arguments.Add("/wd4127"); // with header units pragma warning disable is not propagated and this warning is very spammy so explicitly turned off here. Hoping ms will change so warning disable is propgated from HU
 				Arguments.Add($"/translateInclude");
 				Arguments.Add($"/headerUnit:quote {PchThroughHeaderFilePath}={UsingPchFilePath}");
+				Arguments.Add($"/dxifcSuppressDllImportTransform");
 			}
 			else
 			{
