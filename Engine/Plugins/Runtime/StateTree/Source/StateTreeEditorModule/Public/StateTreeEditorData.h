@@ -218,7 +218,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
 	UE_API UStateTreeEditorDataExtension* K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> ExtensionType);
 
+	/** Make sure the child and parent states are pointing to each other. */
 	UE_API void ReparentStates();
+	/** Fix any nodes or bindings with duplicated ID. */
+	UE_API void FixDuplicateIDs();
+	/** Update the binding segments. */
+	UE_API void UpdateBindingsInstanceStructs();
 	
 	// StateTree Builder API
 
@@ -359,9 +364,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 	UE_API void FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
 	UE_API void FixObjectNodes();
-	UE_API void FixDuplicateIDs();
 	UE_API void DuplicateIDs();
-	UE_API void UpdateBindingsInstanceStructs();
 	UE_API void CallPostLoadOnNodes();
 
 #if WITH_EDITORONLY_DATA

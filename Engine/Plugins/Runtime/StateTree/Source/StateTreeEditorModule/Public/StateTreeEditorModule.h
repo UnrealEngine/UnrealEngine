@@ -72,6 +72,12 @@ public:
 		return RegisterLayoutExtensions;
 	}
 
+	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FValidateStateTree, TNotNull<UStateTree*> StateTree);
+	FValidateStateTree& OnValidateStateTree()
+	{
+		return ValidateStateTree;
+	}
+
 	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FPostInternalCompile, const UE::StateTree::Compiler::FPostInternalContext&);
 	/**
 	 * Handle post internal compilation for all state tree assets.
@@ -121,6 +127,8 @@ protected:
 	UE_DEPRECATED(5.7, "OnUserDefinedStructReinstancedHandle is not used.")
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;
+
+	FValidateStateTree ValidateStateTree;
 	FPostInternalCompile PostInternalCompile;
 };
 

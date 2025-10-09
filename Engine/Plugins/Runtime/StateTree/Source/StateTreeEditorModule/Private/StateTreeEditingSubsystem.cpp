@@ -10,6 +10,7 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorSchema.h"
+#include "StateTreeEditorDataExtension.h"
 #include "StateTreeObjectHash.h"
 #include "StateTreeTaskBase.h"
 #include "UObject/UObjectGlobals.h"
@@ -270,6 +271,11 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			}
 		};
 
+	auto RemoveEmptyExtension = [](TNotNull<UStateTreeEditorData*> EditorData)
+		{
+			EditorData->Extensions.Remove(TObjectPtr<UStateTreeEditorDataExtension>());
+		};
+
 	FixEditorData(InStateTree);
 	if (InStateTree->EditorData)
 	{
@@ -280,15 +286,33 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		FixEditorSchema(EditorData);
 
 		EditorData->ReparentStates();
-		if (EditorData->EditorSchema)
-		{
-			EditorData->EditorSchema->Validate(InStateTree);
-		}
+		EditorData->FixDuplicateIDs();
+		EditorData->UpdateBindingsInstanceStructs();
 
 		RemoveUnusedBindings(EditorData);
 		ValidateLinkedStates(EditorData);
 		UpdateLinkedStateParameters(EditorData);
 		UpdateTransactionalFlags(EditorData);
+		RemoveEmptyExtension(EditorData);
+
+		// Notify the module, schema, and extension. Use that order to go from the less specific to the more specific.
+		FStateTreeEditorModule::GetModule().OnValidateStateTree().Broadcast(InStateTree);
+
+		// Schema validation
+		if (EditorData->EditorSchema)
+		{
+			EditorData->EditorSchema->Validate(InStateTree);
+		}
+
+		TArray<UStateTreeEditorDataExtension*> LocalExtensions = EditorData->Extensions;
+		for (UStateTreeEditorDataExtension* Extension : LocalExtensions)
+		{
+			if (Extension)
+			{
+				Extension->Validate();
+			}
+		}
+		RemoveEmptyExtension(EditorData);
 	}
 }
 
