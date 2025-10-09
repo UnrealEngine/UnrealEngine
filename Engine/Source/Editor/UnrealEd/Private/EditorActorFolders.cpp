@@ -48,10 +48,8 @@ FActorFolders::FActorFolders()
 {
 	check(GEngine);
 	GEngine->OnLevelActorFolderChanged().AddRaw(this, &FActorFolders::OnActorFolderChanged);
-	GEngine->OnLevelActorListChanged().AddRaw(this, &FActorFolders::OnLevelActorListChanged);
 	GEngine->OnActorFolderAdded().AddRaw(this, &FActorFolders::OnActorFolderAdded);
 
-	FEditorDelegates::MapChange.AddRaw(this, &FActorFolders::OnMapChange);
 	FEditorDelegates::PostSaveWorldWithContext.AddRaw(this, &FActorFolders::OnWorldSaved);
 	FEditorDelegates::PostSaveExternalActors.AddRaw(this, &FActorFolders::SaveWorldFoldersState);
 
@@ -65,11 +63,9 @@ FActorFolders::~FActorFolders()
 	if (GEngine)
 	{
 		GEngine->OnLevelActorFolderChanged().RemoveAll(this);
-		GEngine->OnLevelActorListChanged().RemoveAll(this);
 		GEngine->OnActorFolderAdded().RemoveAll(this);
 	}
 
-	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 	FEditorDelegates::PostSaveExternalActors.RemoveAll(this);
 
@@ -142,36 +138,6 @@ static bool IsRunningGameOrPIE()
 	return (GIsEditor && GEditor && GEditor->GetPIEWorldContext()) || IsRunningGame();
 }
 
-void FActorFolders::OnLevelActorListChanged()
-{
-	if (!IsRunningGameOrPIE())
-	{
-		bAnyLevelsChanged = true;
-	}
-}
-
-void FActorFolders::OnAllLevelsChanged()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FActorFolders::OnAllLevelsChanged);
-
-	if (bAnyLevelsChanged && !IsRunningGameOrPIE())
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(FActorFolders_OnAllLevelsChanged);
-		bAnyLevelsChanged = false;
-		Housekeeping();
-
-		if (UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
-		{
-			RebuildFolderListForWorld(*World);
-		}
-	}
-}
-
-void FActorFolders::OnMapChange(uint32 MapChangeFlags)
-{
-	OnLevelActorListChanged();
-}
-
 void FActorFolders::OnWorldSaved(UWorld* World, FObjectPostSaveContext ObjectSaveContext)
 {
 	SaveWorldFoldersState(World);
@@ -215,24 +181,6 @@ void FActorFolders::OnActorFolderChanged(const AActor* InActor, FName OldPath)
 	}
 }
 
-void FActorFolders::RebuildFolderListForWorld(UWorld& InWorld)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FActorFolders::RebuildFolderListForWorld);
-
-	if (auto* Folders = WorldFolders.Find(&InWorld))
-	{
-		// For world folders, we don't empty the existing folders so that we keep empty ones.
-		// Explicitly deleted folders will already be removed from the list.
-		
-		(*Folders)->RebuildList();
-	}
-	else
-	{
-		// No folders exist for this world yet - creating them will ensure they're up to date
-		CreateWorldFolders(InWorld);
-	}
-}
-
 FActorFolderProps* FActorFolders::GetFolderProperties(UWorld& InWorld, const FFolder& InFolder)
 {
 	return GetOrCreateWorldFolders(InWorld).GetFolderProperties(InFolder);
@@ -242,9 +190,6 @@ UWorldFolders& FActorFolders::CreateWorldFolders(UWorld& InWorld)
 {
 	// Clean up any stale worlds
 	Housekeeping();
-
-	InWorld.OnLevelsChanged().AddRaw(this, &FActorFolders::OnLevelActorListChanged);
-	InWorld.OnAllLevelsChanged().AddRaw(this, &FActorFolders::OnAllLevelsChanged);
 
 	// We intentionally don't pass RF_Transactional to ConstructObject so that we don't record the creation of the object into the undo buffer
 	// (to stop it getting deleted on undo as we manage its lifetime), but we still want it to be RF_Transactional so we can record any changes later

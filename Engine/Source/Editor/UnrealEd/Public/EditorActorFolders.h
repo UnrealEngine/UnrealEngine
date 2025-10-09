@@ -205,24 +205,11 @@ private:
 	/** Create and update a folder container for the specified world */
 	UNREALED_API UWorldFolders& CreateWorldFolders(UWorld& InWorld);
 
-	/** Rebuild the folder list for the specified world. This can be very slow as it
-		iterates all actors in memory to rebuild the array of actors for this world */
-	UNREALED_API void RebuildFolderListForWorld(UWorld& InWorld);
-
 	/** Called when an actor's folder has changed */
 	UNREALED_API void OnActorFolderChanged(const AActor* InActor, FName OldPath);
 
-	/** Called when the actor list of the current world has changed */
-	UNREALED_API void OnLevelActorListChanged();
-
-	/** Called when all the levels have been changed */
-	UNREALED_API void OnAllLevelsChanged();
-
 	/** Called when an actor folder is added */
 	UNREALED_API void OnActorFolderAdded(UActorFolder* InActorFolder);
-
-	/** Called when the global map in the editor has changed */
-	UNREALED_API void OnMapChange(uint32 MapChangeFlags);
 
 	/** Called after a world has been saved */
 	UNREALED_API void OnWorldSaved(UWorld* World, FObjectPostSaveContext ObjectSaveContext);
