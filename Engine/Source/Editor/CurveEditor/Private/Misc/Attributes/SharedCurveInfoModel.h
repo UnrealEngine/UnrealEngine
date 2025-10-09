@@ -9,6 +9,7 @@
 #include "TickableEditorObject.h"
 
 class FCurveEditor;
+class SCurveEditorViewContainer;
 
 namespace  UE::CurveEditor
 {
@@ -22,7 +23,7 @@ class FSharedCurveInfoModel : public FNoncopyable, public FTickableEditorObject
 {
 public:
 	
-	explicit FSharedCurveInfoModel(const TSharedRef<FCurveEditor>& InCurveEditor);
+	explicit FSharedCurveInfoModel(const TSharedRef<FCurveEditor>& InCurveEditor, const TSharedRef<SCurveEditorViewContainer>& InViewContainer);
 	~FSharedCurveInfoModel();
 
 	bool DoesSelectionSupportWeightedTangents() const { return bSelectionSupportsWeightedTangents; }
@@ -36,6 +37,14 @@ private:
 
 	/** Owning curve editor. Needed to (un)subscribe from relevant change events. */
 	const TWeakPtr<FCurveEditor> WeakCurveEditor;
+
+	/**
+	 * This is used to detect any external changes made to curves.
+	 * Specifically, this UI calls FCurveModel::HasChangedAndResetTest and broadcasts a delegate when a change is detected.
+	 *
+	 * Ideally, we would not reference UI here but another model. 
+	 */
+	const TWeakPtr<SCurveEditorViewContainer> ViewContainer;
 
 	/** Subscribed to FCurveModel::OnCurveModified of all curves. */
 	FCurveChangeListener CurveModifiedListener;
@@ -60,6 +69,8 @@ private:
 
 	/** On next Refresh, we'll resubscribe to all FCurveModel::OnCurveModified delegates. */
 	void OnCurveArrayChanged(FCurveModel*, bool, const FCurveEditor*) { DeferToRefreshToEndOfFrame(); }
+	/** Invoked when some FCurveModel::HasChangedAndRestTest returned true. */
+	void OnCurveHasChanged(const FCurveModelID&) { DeferToRefreshToEndOfFrame(); }
 };
 }
 

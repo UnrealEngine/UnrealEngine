@@ -151,7 +151,6 @@ void SCurveEditorPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 	GridLineTintAttribute = InArgs._GridLineTint;
 	DisabledTimeSnapTooltipAttribute = InArgs._DisabledTimeSnapTooltip;
 	WeakTabManager = InArgs._TabManager;
-	SharedCurveInfo = MakePimpl<UE::CurveEditor::FSharedCurveInfoModel>(InCurveEditor);
 
 	CachedSelectionSerialNumber = 0;
 
@@ -287,7 +286,8 @@ void SCurveEditorPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 			]
 		];
 	
-
+	SharedCurveInfo = MakePimpl<UE::CurveEditor::FSharedCurveInfoModel>(InCurveEditor, CurveViewsContainer.ToSharedRef());
+	
 	if (InArgs._TreeContent.Widget != SNullWidget::NullWidget)
 	{
 		ChildSlot

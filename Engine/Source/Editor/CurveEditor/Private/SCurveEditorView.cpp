@@ -470,6 +470,11 @@ TSharedPtr<FCurveEditor> SCurveEditorView::GetCurveEditor() const
 	return WeakCurveEditor.IsValid() ? WeakCurveEditor.Pin() : nullptr;
 }
 
+UE::CurveEditor::FOnCurveHasChangedExternally& SCurveEditorView::OnCurveHasChangedExternally()
+{
+	return CurveDrawParamsCache->OnCurveHasChangedExternallyDelegate;
+}
+
 void SCurveEditorView::SetOutputBounds(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID)
 {
 	if (!bFixedOutputBounds && InOutputMin < InOutputMax)

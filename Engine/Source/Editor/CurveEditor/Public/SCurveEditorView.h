@@ -19,6 +19,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "CurveEditorSettings.h"
 #include "CurveDrawInfo.h"
+#include "CurveEditorCurveDrawParamsCache.h"
 
 #define UE_API CURVEEDITOR_API
 
@@ -261,6 +262,9 @@ public:
 
 	/** Returns the cure editor associated with this view, or nullptr if the view is not specific to a curve editor */
 	UE_API TSharedPtr<FCurveEditor> GetCurveEditor() const;
+
+	/** Invoked when we detect that a curve needs to be redrawn, i.e. when FCurveModel::HasChangedAndResetTest returns true. */
+	UE::CurveEditor::FOnCurveHasChangedExternally& OnCurveHasChangedExternally();
 
 public:
 
