@@ -1476,8 +1476,11 @@ void SWindow::HideWindow()
 
 void SWindow::EnableWindow( bool bEnable )
 {
-	NativeWindow->Enable( bEnable );
-
+	if (NativeWindow.IsValid())
+	{
+		NativeWindow->Enable( bEnable );
+	}
+	
 	for( int32 ChildIndex = 0; ChildIndex < ChildWindows.Num(); ++ChildIndex )
 	{
 		ChildWindows[ChildIndex]->EnableWindow( bEnable );
