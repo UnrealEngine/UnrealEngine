@@ -53,9 +53,9 @@ struct VReturnSlot
 
 	void SetTransactionally(FAllocationContext Context, VRestValue* InRestValue)
 	{
-		AutoRTFM::RecordOpenWrite(&RestValue);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&RestValue);
 		RestValue = InRestValue;
-		AutoRTFM::RecordOpenWrite(&Kind);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Kind);
 		Kind = EReturnKind::RestValue;
 	}
 
@@ -68,7 +68,7 @@ struct VReturnSlot
 	void SetTransactionally(FAllocationContext Context, VValue InValue)
 	{
 		Value.SetTransactionally(Context, InValue);
-		AutoRTFM::RecordOpenWrite(&Kind);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Kind);
 		Kind = EReturnKind::Value;
 	}
 

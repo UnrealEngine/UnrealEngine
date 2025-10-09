@@ -127,19 +127,19 @@ struct VTask : VValueObject
 
 	void SetPhaseTransactionally(EPhase NewPhase)
 	{
-		AutoRTFM::RecordOpenWrite(&Phase);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Phase);
 		Phase = NewPhase;
 	}
 
 	void SetResumePCTransactionally(FOp* NewResumePC)
 	{
-		AutoRTFM::RecordOpenWrite(&ResumePC);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&ResumePC);
 		ResumePC = NewResumePC;
 	}
 
 	void SetYieldPCTransactionally(FOp* NewYieldPC)
 	{
-		AutoRTFM::RecordOpenWrite(&YieldPC);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&YieldPC);
 		YieldPC = NewYieldPC;
 	}
 
@@ -148,13 +148,13 @@ struct VTask : VValueObject
 
 	void Suspend(FAccessContext Context)
 	{
-		AutoRTFM::RecordOpenWrite(&bRunning);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&bRunning);
 		bRunning = false;
 	}
 
 	void Resume(FAccessContext Context)
 	{
-		AutoRTFM::RecordOpenWrite(&bRunning);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&bRunning);
 		bRunning = true;
 	}
 
@@ -284,14 +284,14 @@ struct VSemaphore : VCell
 
 	int32 IncrementCount(int32 Arg)
 	{
-		AutoRTFM::RecordOpenWrite(&Count);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Count);
 		Count += Arg;
 		return Count;
 	}
 
 	int32 DecrementCount(int32 Arg)
 	{
-		AutoRTFM::RecordOpenWrite(&Count);
+		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Count);
 		Count -= Arg;
 		return Count;
 	}
