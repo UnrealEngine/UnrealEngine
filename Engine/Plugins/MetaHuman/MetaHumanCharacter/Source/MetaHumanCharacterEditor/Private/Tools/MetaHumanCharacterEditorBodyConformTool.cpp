@@ -380,7 +380,24 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportWholeRig()
 		ErrorCode = EImportErrorCode::InvalidInputData;
 	}
 
-	if (ErrorCode != EImportErrorCode::Success )
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		// Add command change to undo stack
+		TUniquePtr<FBodyConformToolDNACommandChange> CommandChange = MakeUnique<FBodyConformToolDNACommandChange>(
+							OwnerTool->GetOriginalDNABuffer(),
+							OwnerTool->GetOriginalState(),
+							Character,
+							OwnerTool->GetToolManager());
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolDNAWholeRigCommandChangeUndo", "Body DNA Import Whole Rig"));
+			
+		// update original state and DNA in tool so undo works as expected
+		OwnerTool->UpdateOriginalState();
+		OwnerTool->UpdateOriginalDNABuffer();
+
+		// make sure we clear any errors
+		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
+	}
+	else
 	{
 		FText ErrorMessageText;
 		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
