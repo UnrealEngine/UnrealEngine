@@ -7328,6 +7328,24 @@ void UGeometryCollectionComponent::SetPhysMaterialOverride(UPhysicalMaterial* Ne
 	}
 }
 
+void UGeometryCollectionComponent::SetLinearDamping(float InDamping)
+{
+	Super::SetLinearDamping(InDamping);
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetLinearDamping_External(InDamping);
+	}
+}
+
+void UGeometryCollectionComponent::SetAngularDamping(float InDamping)
+{
+	Super::SetAngularDamping(InDamping);
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetAngularDamping_External(InDamping);
+	}
+}
+
 void UGeometryCollectionComponent::FlushNetDormancyIfNeeded() const
 {
 	if (GetDesiredNetAwakeningMode() != ENetAwakeningMode::FlushNetDormancy)

@@ -487,6 +487,8 @@ public:
 	CHAOS_API void ApplyBreakingAngularVelocity_External(FGeometryCollectionItemIndex ItemIndex, const FVector& AngularVelocity);
 	CHAOS_API void ApplyLinearVelocity_External(FGeometryCollectionItemIndex ItemIndex, const FVector& LinearVelocity);
 	CHAOS_API void ApplyAngularVelocity_External(FGeometryCollectionItemIndex ItemIndex, const FVector& AngularVelocity);
+	CHAOS_API void SetLinearDamping_External(float InDamping);
+	CHAOS_API void SetAngularDamping_External(float InDamping);
 
 	CHAOS_API void SetProxyDirty_External();
 
@@ -651,6 +653,8 @@ protected:
 	CHAOS_API void SetGravityGroupIndex_Internal(int32 GravityGroupIndex);
 	CHAOS_API void SetOneWayInteractionLevel_Internal(int32 InOneWayInteractionLevel);
 	CHAOS_API void SetPhysicsMaterial_Internal(const Chaos::FMaterialHandle& MaterialHandle);
+	CHAOS_API void SetLinearDamping_Internal(float InDamping);
+	CHAOS_API void SetAngularDamping_Internal(float InDamping);
 
 private:
 

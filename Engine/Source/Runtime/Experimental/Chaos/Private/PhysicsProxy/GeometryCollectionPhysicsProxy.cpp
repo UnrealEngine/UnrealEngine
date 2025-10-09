@@ -3770,6 +3770,50 @@ void FGeometryCollectionPhysicsProxy::SetPhysicsMaterial_Internal(const Chaos::F
 	}
 }
 
+void FGeometryCollectionPhysicsProxy::SetLinearDamping_External(float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping]()
+		{
+			SetLinearDamping_Internal(InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetLinearDamping_Internal(float InDamping)
+{
+	Parameters.LinearDamping = InDamping;
+
+	for (Chaos::FPBDRigidClusteredParticleHandle* Handle : SolverParticleHandles)
+	{
+		if (Handle)
+		{
+			Handle->SetLinearEtherDrag(Parameters.LinearDamping);
+		}
+	}
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDamping_External(float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping]()
+		{
+			SetAngularDamping_Internal(InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDamping_Internal(float InDamping)
+{
+	Parameters.AngularDamping = InDamping;
+
+	for (Chaos::FPBDRigidClusteredParticleHandle* Handle : SolverParticleHandles)
+	{
+		if (Handle)
+		{
+			Handle->SetAngularEtherDrag(Parameters.AngularDamping);
+		}
+	}
+}
+
 void FGeometryCollectionPhysicsProxy::PushStateOnGameThread(Chaos::FPBDRigidsSolver* InSolver)
 {
 	// CONTEXT: ANYTHREAD but spawned form GAMETHREAD in a parallelFor
