@@ -151,6 +151,8 @@ void UBlendProfileStandalone::UpdateHierarchy()
 			}
 		}
 	}
+
+	Table->RegenerateEntriesGuid();
 }
 
 void UBlendProfileStandalone::UpdateCachedData()
