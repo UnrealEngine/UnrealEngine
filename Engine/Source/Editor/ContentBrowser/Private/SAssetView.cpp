@@ -3649,6 +3649,15 @@ bool SAssetView::IsFilteringRecursively() const
 		return false;
 	}
 
+	// New CB Style has setting among asset filter options
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		if (TSharedPtr<SFilterList> FilterBarPinned = FilterBar.Pin())
+		{
+			return FilterBarPinned->IsFilteringPathsRecursively();
+		}
+	}
+
 	// In some cases we want to not filter recursively even if we have a backend filter (e.g. the open level window)
 	// Most of the time, bFilterRecursivelyWithBackendFilter is true
 	if (const FContentBrowserInstanceConfig* EditorConfig = GetContentBrowserConfig())
