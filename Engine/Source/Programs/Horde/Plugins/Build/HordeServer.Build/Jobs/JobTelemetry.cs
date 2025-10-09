@@ -18,6 +18,11 @@ namespace HordeServer.Jobs
 		public string EventName { get; init; }
 
 		/// <summary>
+		/// The schema version of the telemetry.
+		/// </summary>
+		public int SchemaVersion { get; init; }
+
+		/// <summary>
 		/// The job Id.
 		/// </summary>
 		public JobId JobId { get; init; }
@@ -120,6 +125,7 @@ namespace HordeServer.Jobs
 		public JobSummaryTelemetry(IJob job, DateTime finishTimeUtc)
 		{
 			EventName = DefaultEventName;
+			SchemaVersion = CurrentSchemaVersion;
 			JobId = job.Id;
 			TemplateId = job.TemplateId;
 			StreamId = job.StreamId;
@@ -152,6 +158,11 @@ namespace HordeServer.Jobs
 		/// The telemetry event name.
 		/// </summary>
 		public string EventName { get; init; }
+
+		/// <summary>
+		/// The schema version of the telemetry.
+		/// </summary>
+		public int SchemaVersion { get; init; }
 
 		/// <summary>
 		/// The job Id.
@@ -226,6 +237,7 @@ namespace HordeServer.Jobs
 		public JobLabelSummaryTelemetry(IJob job, IGraph graph)
 		{
 			EventName = DefaultEventName;
+			SchemaVersion = CurrentSchemaVersion;
 			SuccessfulLabels = [];
 			WarningLabels = [];
 			FailedLabels = [];
