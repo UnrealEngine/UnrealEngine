@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "Helpers/PCGHelpers.h"
 #include "Data/PCGPointArrayData.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 
@@ -15,6 +16,42 @@
 void FPCGInteractiveToolWorkingData_PointArrayData::InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	GeneratedPointData = NewObject<UPCGPointArrayData>(Context.OwningPCGComponent.Get());
+
+	if (Context.OwningActor.IsValid() && !PCGHelpers::GetActorBounds(Context.OwningActor.Get()).IsValid)
+	{
+		// Create a dummy box component so we can have proper bounds on the actor (otherwise PCG will fail it).
+		BoxComponent = NewObject<UBoxComponent>(Context.OwningActor.Get());
+
+		// Transient until Applied, but always transactional
+		BoxComponent->SetFlags(RF_Transient | RF_Transactional);
+
+		if (!Context.DataInstanceIdentifier.IsNone())
+		{
+			BoxComponent->ComponentTags.Add(Context.DataInstanceIdentifier);
+		}
+
+		BoxComponent->SetCollisionObjectType(ECC_WorldStatic);
+		BoxComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
+		BoxComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BoxComponent->SetGenerateOverlapEvents(false);
+		BoxComponent->SetBoxExtent(FVector::OneVector);
+		BoxComponent->SetSimulatePhysics(false);
+		BoxComponent->SetMobility(Context.OwningActor->GetRootComponent()->GetMobility());
+
+		if (!Context.OwningActor->GetRootComponent())
+		{
+			Context.OwningActor->SetRootComponent(BoxComponent.Get());
+		}
+		else
+		{
+			BoxComponent->AttachToComponent(Context.OwningActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
+		}
+
+		BoxComponent->RegisterComponent();
+		Context.OwningActor->AddInstanceComponent(BoxComponent.Get());
+
+		GeneratedResources.GeneratedComponents.Add(BoxComponent);
+	}
 }
 
 void FPCGInteractiveToolWorkingData_PointArrayData::OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context)
@@ -25,6 +62,24 @@ void FPCGInteractiveToolWorkingData_PointArrayData::OnToolStart(const FPCGIntera
 	}
 
 	Super::OnToolStart(Context);
+}
+
+void FPCGInteractiveToolWorkingData_PointArrayData::OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	// Update bounds if needed
+	if (BoxComponent.IsValid() && GeneratedPointData)
+	{
+		FBox PointBounds = GeneratedPointData->GetBounds();
+		if (PointBounds.IsValid)
+		{
+			BoxComponent->SetRelativeLocation(PointBounds.GetCenter());
+
+			FVector NewExtent = BoxComponent->GetUnscaledBoxExtent().ComponentMax(PointBounds.GetExtent());
+			BoxComponent->SetBoxExtent(NewExtent);
+		}
+	}
+
+	Super::OnToolApply(Context);
 }
 
 void FPCGInteractiveToolWorkingData_PointArrayData::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)

@@ -427,6 +427,12 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 {
 	if(GeneratedResources.SpawnedActor.IsValid())
 	{
+		// Unselect the actor if it was previously selected
+		FSelectedObjectsChangeList ChangeList;
+		ChangeList.ModificationType = ESelectedObjectsModificationType::Remove;
+		ChangeList.Actors.Add(GeneratedResources.SpawnedActor.Get());
+		Tool->GetToolManager()->RequestSelectionChange(ChangeList);
+
 		GeneratedResources.SpawnedActor->Destroy();
 		GeneratedResources.SpawnedActor.Reset();
 	}
