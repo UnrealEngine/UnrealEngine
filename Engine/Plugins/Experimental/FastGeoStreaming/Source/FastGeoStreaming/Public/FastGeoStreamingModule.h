@@ -5,7 +5,6 @@
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
-class FFastGeoPrimitiveComponent;
 class UWorld;
 
 class FFastGeoStreamingModule : public IModuleInterface
