@@ -10,6 +10,8 @@ namespace Geometry
 namespace Spline
 {
 
+template<typename T> class UE_EXPERIMENTAL(5.7, "") TLinearSpline;
+	
 template<typename T>
 class TLinearSpline : public TBSpline<T, 1>
 {

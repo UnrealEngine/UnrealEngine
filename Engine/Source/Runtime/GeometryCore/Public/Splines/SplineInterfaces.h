@@ -14,13 +14,13 @@ namespace Spline
 {
 
 // Forward declarations
-class ISplineInterface;
-template<typename T> class TSplineInterface;
+class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") ISplineInterface;
+template <typename VALUETYPE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TSplineInterface;
 
 /**
  * Enumeration for out-of-bounds handling modes
  */
-enum class EOutOfBoundsHandlingMode
+enum class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") EOutOfBoundsHandlingMode
 {
     Zero,       // Null out the values outside of the bounds
     Constant,   // Choose the nearest of the first/last value

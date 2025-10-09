@@ -4,7 +4,6 @@
 
 #include "BSpline.h"
 #include "Misc/ScopeExit.h"
-#include "HAL/IConsoleManager.h"
 
 namespace UE
 {
@@ -13,6 +12,8 @@ namespace Geometry
 namespace Spline
 {
 
+template<typename VALUETYPE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TPolyBezierSpline;
+	
 /* Augments B-Spline interface */
 template<typename VALUETYPE>
 class TPolyBezierSpline :

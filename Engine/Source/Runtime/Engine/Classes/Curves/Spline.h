@@ -13,6 +13,8 @@ struct FSplineCurves;
 class FLegacySpline;
 class FNewSpline;
 
+struct UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") FSpline;
+
 /**
  * A general purpose, reflected spline.
  * The implementation can be configured at runtime.

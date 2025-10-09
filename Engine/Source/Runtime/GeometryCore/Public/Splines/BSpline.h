@@ -14,7 +14,11 @@ namespace Geometry
 {
 namespace Spline
 {
-enum class EParameterizationPolicy
+
+struct UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") FKnot;
+template <typename VALUETYPE, int32 DEGREE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TBSpline;
+	
+enum class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") EParameterizationPolicy
 {
 	/** Equal spacing between knots regardless of control point positions */
 	Uniform,
