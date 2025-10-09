@@ -1559,7 +1559,7 @@ TSharedRef<SWidget>	FChooserTableEditor::MakeCreateRowMenu()
 					FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 					{
 						UChooserTable* Chooser = GetChooser();
-						MakeCreateResultMenu(MenuBuilder, Chooser->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+						MakeCreateResultMenu(MenuBuilder, Chooser->GetContextOwner()->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
 						{
 							UChooserTable* Chooser = GetChooser();
 							const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
@@ -1598,7 +1598,7 @@ TSharedRef<SWidget>	FChooserTableEditor::MakeCreateRowMenu()
 	}
 	else
 	{
-		MakeCreateResultMenu(MenuBuilder, Chooser->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+		MakeCreateResultMenu(MenuBuilder, Chooser->GetContextOwner()->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
 		{
 			UChooserTable* Chooser = GetChooser();
 			const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
