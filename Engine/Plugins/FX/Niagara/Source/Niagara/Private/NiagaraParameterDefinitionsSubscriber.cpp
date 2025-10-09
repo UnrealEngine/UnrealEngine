@@ -287,7 +287,10 @@ void INiagaraParameterDefinitionsSubscriber::SynchronizeWithParameterDefinitions
 	// Synchronize source scripts.
 	for (UNiagaraScriptSourceBase* SourceScript : GetAllSourceScripts())
 	{
-		SourceScript->SynchronizeGraphParametersWithParameterDefinitions(TargetDefinitions, AllDefinitions, DefinitionParameterIds, this, Args);
+		if (ensure(SourceScript))
+		{
+			SourceScript->SynchronizeGraphParametersWithParameterDefinitions(TargetDefinitions, AllDefinitions, DefinitionParameterIds, this, Args);
+		}
 	}
 
 	// Synchronize editor only script variables.

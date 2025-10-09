@@ -813,9 +813,8 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (SystemSpawnScript && SystemUpdateScript && !GetOutermost()->bIsCookedForEditor)
+	if (SystemSpawnScript && SystemUpdateScript && !GetOutermost()->bIsCookedForEditor && ensure(SystemSpawnScript->GetLatestSource() != nullptr))
 	{
-		ensure(SystemSpawnScript->GetLatestSource() != nullptr);
 		ensure(SystemSpawnScript->GetLatestSource() == SystemUpdateScript->GetLatestSource());
 		SystemSpawnScript->GetLatestSource()->OnChanged().AddUObject(this, &UNiagaraSystem::GraphSourceChanged);
 	}
