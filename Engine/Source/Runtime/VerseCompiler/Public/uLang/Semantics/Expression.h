@@ -3513,11 +3513,8 @@ public:
     /// version being used in all instances of the codebase, this can then be removed.
     uint32_t _UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest;
 
-    // Track the number of persistent values found per-package.
+    // Track the number of persistent values found on a per-package basis instead of across all packages.
     int32_t _NumPersistentVars = 0;
-
-    // Track the number of concrete product subclasses found per-package.
-    int32_t _NumConcreteProductSubclasses = 0;
 
     bool _bAllowNative; // If the native attribute is allowed
     bool _bTreatModulesAsImplicit; // If true, module macros in this package's source and digest will be treated as implicit
