@@ -42,11 +42,15 @@ public:
 
 	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(UObject* InTarget, UWorld* InWorld = nullptr);
 	UE_API bool HasAnyActiveConstraint(UObject* InTarget, UWorld* InWorld = nullptr);
+
+	UE_API bool HasAnyDependency(UObject* InChild, UObject* InParent, UWorld* InWorld);
 	
 	UE_API void RegisterNotifications(UWorld* InWorld);
 	UE_API void UnregisterNotifications(UWorld* InWorld);
 
 private:
+
+	bool HasAnyDependencyInternal(UObject* InChild, UObject* InParent, UWorld* InWorld, TSet< UObject* >& Visited);
 	
 	TMap<uint32, TArray< TWeakObjectPtr<UTickableConstraint> >> PerHandleConstraints;
 	TMap<TObjectKey<UObject>, TArray< TWeakObjectPtr<UTickableConstraint> >> PerTargetConstraints;

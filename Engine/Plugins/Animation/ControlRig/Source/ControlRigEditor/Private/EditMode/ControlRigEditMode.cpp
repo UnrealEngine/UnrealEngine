@@ -509,6 +509,10 @@ void FControlRigEditMode::Enter()
 	{
 		UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
 		UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu("LevelEditor.ViewportToolbar.Show");
+		if (GEngine)
+		{
+			GEngine->OnActorMoving().AddRaw(this, &FControlRigEditMode::HandleActorMoving);
+		}
 	}
 	
 	RegisterPendingFocusMode();
@@ -555,6 +559,11 @@ void FControlRigEditMode::Exit()
 	if (IsInLevelEditor())
 	{
 		UE::ControlRig::RemoveControlRigViewportToolbarExtensions();
+	}
+
+	if (GEngine)
+	{
+		GEngine->OnActorMoving().RemoveAll(this);
 	}
 
 	UnregisterPendingFocusMode();
@@ -765,6 +774,28 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 	DetailKeyFrameCache->UpdateIfDirty();
 	
 	UpdateRotationContext();
+
+	if (bUpdateNonInteractingRigs && InteractionScopes.IsEmpty())
+	{
+		// mark non-interacting constraints for evaluation
+		for (const TWeakObjectPtr<UControlRig>& NonInteractingRig: NonInteractingRigs)
+		{
+			UControlRig* Rig = NonInteractingRig.Get();
+			if (USceneComponent* BoundComponent = Rig ? GetHostingSceneComponent(Rig) : nullptr)
+			{
+				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(BoundComponent, WorldPtr))
+				{
+					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint->Active)
+					{
+						FConstraintsManagerController::Get(WorldPtr).MarkConstraintForEvaluation(Constraint);
+					}
+				}
+			}
+		}
+		FConstraintsManagerController::Get(WorldPtr).FlushEvaluationGraph();
+		TickManipulatableObjects(NonInteractingRigs);
+		bUpdateNonInteractingRigs = false;
+	}
 }
 
 //Hit proxy for FK Rigs and bones.
@@ -1285,7 +1316,10 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	
 	// do not stop if there are other selected objects that are not related to the control rig mode
 	// note that we are only interested in this value if controls are also being manipulated
-	bOtherSelectedObjects = bInteractingWithControls ? HasAnyOtherSelectedObjects() : false;
+	CacheAnyOtherSelectedObjects();
+	CacheNonInteractingRigsToUpdate();
+	
+	bOtherSelectedObjects = bInteractingWithControls ? !SelectedObjects.IsEmpty() : false;
 	
 	return bOtherSelectedObjects ? false : bInteractingWithControls;
 }
@@ -1305,6 +1339,9 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 	bIsTracking = false;
 	InteractionDependencies.Reset();
 	bOtherSelectedObjects = false;
+	SelectedObjects.Reset();
+	bUpdateNonInteractingRigs = false;
+	NonInteractingRigs.Reset();
 	
 	if (InteractionScopes.Num() > 0)
 	{		
@@ -2334,6 +2371,24 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		{
 			return InteractionData.Key;
 		});
+		
+		RigsToTick.Append(NonInteractingRigs);
+
+		// mark non-interacting constraints for evaluation
+		for (const TWeakObjectPtr<UControlRig>& NonInteractingRig: NonInteractingRigs)
+		{
+			UControlRig* Rig = NonInteractingRig.Get();
+			if (USceneComponent* BoundComponent = Rig ? GetHostingSceneComponent(Rig) : nullptr)
+			{
+				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(BoundComponent, WorldPtr))
+				{
+					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint->Active)
+					{
+						FConstraintsManagerController::Get(WorldPtr).MarkConstraintForEvaluation(Constraint);
+					}
+				}
+			}
+		}
 		
 		TickManipulatableObjects(RigsToTick);
 	}
@@ -6183,42 +6238,44 @@ void FControlRigEditMode::DestroyShapesActors(UControlRig* InControlRig)
 
 USceneComponent* FControlRigEditMode::GetHostingSceneComponent(const UControlRig* ControlRig) const
 {
-	if (ControlRig == nullptr && GetControlRigs().Num() > 0)
+	const TArrayView<const TWeakObjectPtr<UControlRig>> Rigs = GetControlRigs();
+	if (!ControlRig && !Rigs.IsEmpty())
 	{
-		ControlRig = GetControlRigs()[0].Get();
+		ControlRig = Rigs[0].Get();
 	}
-	if (ControlRig)
+
+	const TSharedPtr<IControlRigObjectBinding>& ObjectBinding = ControlRig ? ControlRig->GetObjectBinding() : nullptr;
+	UObject* BoundObject = ObjectBinding ? ObjectBinding->GetBoundObject() : nullptr;
+	if (!BoundObject)
 	{
-		TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
-		if (ObjectBinding.IsValid())
+		return nullptr;
+	}
+
+	if (USceneComponent* BoundSceneComponent = Cast<USceneComponent>(BoundObject))
+	{
+		return BoundSceneComponent;
+	}
+
+	if (const USkeleton* BoundSkeleton = Cast<USkeleton>(BoundObject))
+	{
+		// Bound to a Skeleton means we are previewing an Animation Sequence
+		if (ULevel* Level = WorldPtr ? WorldPtr->PersistentLevel : nullptr)
 		{
-			if (USceneComponent* BoundSceneComponent = Cast<USceneComponent>(ObjectBinding->GetBoundObject()))
+			const TObjectPtr<AActor>* PreviewActor = Level->Actors.FindByPredicate([](const TObjectPtr<AActor>& Actor)
 			{
-				return BoundSceneComponent;
-			}
-			else if (USkeleton* BoundSkeleton = Cast<USkeleton>(ObjectBinding->GetBoundObject()))
+				return Actor && Actor->GetClass() == AAnimationEditorPreviewActor::StaticClass();
+			});
+
+			if (PreviewActor)
 			{
-				// Bound to a Skeleton means we are previewing an Animation Sequence
-				if (WorldPtr)
+				if (UDebugSkelMeshComponent* DebugComponent = (*PreviewActor)->FindComponentByClass<UDebugSkelMeshComponent>())
 				{
-					TObjectPtr<AActor>* PreviewActor = WorldPtr->PersistentLevel->Actors.FindByPredicate([](TObjectPtr<AActor> Actor)
-					{
-						return Actor && Actor->GetClass() == AAnimationEditorPreviewActor::StaticClass();
-					});
-
-					if(PreviewActor)
-					{
-						if (UDebugSkelMeshComponent* DebugComponent = (*PreviewActor)->FindComponentByClass<UDebugSkelMeshComponent>())
-						{
-							return DebugComponent;
-						}
-					}
+					return DebugComponent;
 				}
-			}			
+			}
 		}
-		
-	}	
-
+	}
+	
 	return nullptr;
 }
 
@@ -7050,40 +7107,165 @@ TOptional<FTransform> FControlRigEditMode::GetConstraintParentTransform(const UC
 	return Dummy;
 }
 
-bool FControlRigEditMode::HasAnyOtherSelectedObjects() const
+void FControlRigEditMode::HandleActorMoving(AActor* InMovedActor)
 {
-	if (IsInLevelEditor())
+	if (!bUpdateNonInteractingRigs && InMovedActor)
 	{
-		// check actor selection (minus control shapes)
-		TArray< TWeakObjectPtr<UObject> > Selection;
-		GetModeManager()->GetSelectedActors()->GetSelectedObjects(Selection);
-		Selection.RemoveAll([](const TWeakObjectPtr<UObject>& WeakActor)
-		{
-			return !WeakActor.IsValid() || WeakActor->IsA<AControlRigShapeActor>();
-		});
+		bUpdateNonInteractingRigs = SelectedObjects.Contains(InMovedActor->GetRootComponent());
 
-		if (!Selection.IsEmpty())
+		if (!bUpdateNonInteractingRigs)
 		{
-			return true;
-		}
-		
-		// check component selection (minus bound components)
-		GetModeManager()->GetSelectedComponents()->GetSelectedObjects(Selection);
-		for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : RuntimeControlRigs)
-		{
-			if (const TSharedPtr<IControlRigObjectBinding>& Binding = ControlRigPtr.IsValid() ? ControlRigPtr->GetObjectBinding() : nullptr)
-			{
-				if (UObject* BoundObject = Binding->GetBoundObject())
+			constexpr bool bFromChildActors = true;
+			InMovedActor->ForEachComponent<USceneComponent>(
+				bFromChildActors,
+				[&Objects = SelectedObjects, &Found = bUpdateNonInteractingRigs](USceneComponent* Component) 
 				{
-					Selection.Remove(BoundObject);
+					if (!Found)
+					{
+						Found = Objects.Contains(Component);
+					}
+				});
+		}
+	}
+}
+
+void FControlRigEditMode::CacheAnyOtherSelectedObjects()
+{
+	if (!IsInLevelEditor())
+	{
+		return;
+	}
+
+	SelectedObjects.Reset();
+	
+	// check actor selection (minus control shapes)
+	TArray< TWeakObjectPtr<UObject> > Selection;
+	GetModeManager()->GetSelectedActors()->GetSelectedObjects(Selection);
+	Selection.RemoveAll([](const TWeakObjectPtr<UObject>& WeakActor)
+	{
+		return !WeakActor.IsValid() || WeakActor->IsA<AControlRigShapeActor>();
+	});
+
+	if (!Selection.IsEmpty())
+	{
+		SelectedObjects.Reserve(Selection.Num());
+		for (TWeakObjectPtr<UObject> WeakActor: Selection)
+		{
+			if (AActor* Actor = Cast<AActor>(WeakActor))
+			{
+				if (USceneComponent* SceneComponent = Actor->GetRootComponent())
+				{
+					SelectedObjects.Add(SceneComponent);
 				}
 			}
 		}
-		
-		return !Selection.IsEmpty();		
+		return;
 	}
 	
-	return false;
+	// check component selection (minus bound components)
+	GetModeManager()->GetSelectedComponents()->GetSelectedObjects(Selection);
+	for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : RuntimeControlRigs)
+	{
+		if (const TSharedPtr<IControlRigObjectBinding>& Binding = ControlRigPtr.IsValid() ? ControlRigPtr->GetObjectBinding() : nullptr)
+		{
+			if (UObject* BoundObject = Binding->GetBoundObject())
+			{
+				Selection.Remove(BoundObject);
+			}
+		}
+	}
+	SelectedObjects.Append(Selection);
+}
+
+void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
+{
+	if (!IsInLevelEditor())
+	{
+		return;
+	}
+
+	bUpdateNonInteractingRigs = false;
+	NonInteractingRigs.Reset();
+
+	// cache any other rig which is not currently interacting
+	if (!InteractionScopes.IsEmpty())
+	{
+		TSet<TWeakObjectPtr<UControlRig>> InteractingRigs;
+		TSet<USceneComponent*> InteractingComponents;
+
+		for (const auto& [InteractingRig, InteractionScope] : InteractionScopes)
+		{
+			if (InteractingRig)
+			{
+				InteractingRigs.Add(InteractingRig);
+				if (USceneComponent* BoundComponent = GetHostingSceneComponent(InteractingRig))
+				{
+					InteractingComponents.Add(BoundComponent);
+				}
+			}
+		}
+
+		const TArrayView<const TWeakObjectPtr<UControlRig>> Rigs = GetControlRigs();
+		if (InteractingRigs.Num() == Rigs.Num())
+		{
+			return;
+		}
+		
+		for (const TWeakObjectPtr<UControlRig>& Rig: Rigs)
+		{
+			if (UControlRig* NonInteractingRig = Rig.Get(); !InteractingRigs.Contains(NonInteractingRig))
+			{
+				if (USceneComponent* BoundComponent = GetHostingSceneComponent(NonInteractingRig))
+				{
+					for (USceneComponent* ComponentToTick: InteractingComponents)
+					{
+						if (ConstraintsCache.HasAnyDependency(BoundComponent, ComponentToTick, WorldPtr))
+						{
+							NonInteractingRigs.Add(NonInteractingRig);
+							break;
+						}
+					}
+				}
+			}
+		}
+		return;
+	}
+
+	// cache all the rigs that are related to the external objects that might be interacted with
+	if (!SelectedObjects.IsEmpty())
+	{
+		for (const TWeakObjectPtr<UControlRig>& Rig: GetControlRigs())
+		{
+			if (UControlRig* NonInteractingRig = Rig.Get())
+			{
+				if (USceneComponent* BoundComponent = GetHostingSceneComponent(NonInteractingRig))
+				{
+					for (const TWeakObjectPtr<UObject>& SelectedObject: SelectedObjects)
+					{
+						if (UObject* Object = SelectedObject.Get())
+						{
+							if (AActor* Actor = Cast<AActor>(Object))
+							{
+								Object = Actor->GetRootComponent();
+							}
+							
+							if (BoundComponent == Object)
+							{
+								NonInteractingRigs.Add(NonInteractingRig);
+								break;
+							}
+
+							if (ConstraintsCache.HasAnyDependency(BoundComponent, Object, WorldPtr))
+							{
+								NonInteractingRigs.Add(NonInteractingRig);
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
