@@ -22,13 +22,12 @@ struct FStateTreeCharacterGroundedConditionInstanceData
 	
 	/** Character to check grounded status on */
 	UPROPERTY(EditAnywhere, Category = "Context")
-	ACharacter* Character;
+	TObjectPtr<ACharacter> Character;
 
 	/** If true, the condition passes if the character is not grounded instead */
 	UPROPERTY(EditAnywhere, Category = "Condition")
 	bool bMustBeOnAir = false;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeCharacterGroundedConditionInstanceData);
 
 /**
  *  StateTree condition to check if the character is grounded
