@@ -295,7 +295,7 @@ void UMetaHumanCharacterParametricBodyProperties::ResetConstraints()
 	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
 
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
-	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 
 	if (PreviousBodyState.IsValid())
 	{
@@ -513,7 +513,7 @@ void UMetaHumanCharacterEditorBodyParameterProperties::ResetBody()
 	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
 
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
-	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 
 	if (PreviousBodyState.IsValid())
 	{
