@@ -28,7 +28,7 @@ void FNiagaraDistanceFieldHelper::SetGlobalDistanceFieldParameters(const FGlobal
 		ShaderParameters.GlobalDistanceFieldInvPageAtlasSize = (FVector3f)OptionalParameterData->InvPageAtlasSize;
 		ShaderParameters.GlobalDistanceFieldInvCoverageAtlasSize = (FVector3f)OptionalParameterData->InvCoverageAtlasSize;
 		ShaderParameters.GlobalVolumeDimension = OptionalParameterData->GlobalDFResolution;
-		ShaderParameters.GlobalVolumeTexelSize = 1.0f / OptionalParameterData->GlobalDFResolution;
+		ShaderParameters.GlobalVolumeTexelSize = FMath::IsNearlyZero(OptionalParameterData->GlobalDFResolution) ? 0.0f : 1.0f / OptionalParameterData->GlobalDFResolution;
 		ShaderParameters.MaxGlobalDFAOConeDistance = OptionalParameterData->MaxDFAOConeDistance;
 		ShaderParameters.NumGlobalSDFClipmaps = OptionalParameterData->NumGlobalSDFClipmaps;
 	}

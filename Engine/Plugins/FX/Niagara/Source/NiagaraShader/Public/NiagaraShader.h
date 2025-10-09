@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	MaterialShader.h: Shader base classes
-=============================================================================*/
-
 #pragma once
 
 #include "ShaderParameters.h"
@@ -23,7 +19,7 @@ struct FAppendToClassSchemaContext;
 
 template<typename TBufferStruct> class TUniformBufferRef;
 
-/** Base class of all shaders that need material parameters. */
+/** Base class for all generated Niagara compute shaders. */
 class FNiagaraShader : public FShader
 {
 public:
@@ -79,9 +75,9 @@ public:
 		SHADER_PARAMETER(int32,		PREV_Engine_System_NumEmittersAlive)
 		SHADER_PARAMETER(int32,		PREV_Engine_System_SignificanceIndex)
 		SHADER_PARAMETER(int32,		PREV_Engine_System_RandomSeed)
-		SHADER_PARAMETER(int32,		PREV_CurrentTimeStep)
-		SHADER_PARAMETER(int32,		PREV_NumTimeSteps)
-		SHADER_PARAMETER(float,		PREV_TimeStepFraction)
+		SHADER_PARAMETER(int32,		PREV_Engine_System_CurrentTimeStep)
+		SHADER_PARAMETER(int32,		PREV_Engine_System_NumTimeSteps)
+		SHADER_PARAMETER(float,		PREV_Engine_System_TimeStepFraction)
 		SHADER_PARAMETER(int32,		PREV_Engine_System_NumParticles)
 		SHADER_PARAMETER(int32,		PREV_System_Pad0)
 		SHADER_PARAMETER(int32,		PREV_System_Pad1)

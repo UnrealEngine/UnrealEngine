@@ -33,7 +33,7 @@ public:
 		Singleton = nullptr;
 	}
 
-	// If you know that you wnat the shader module and have access to the header you don't have to find the module.
+	// If you know that you want the shader module and have access to the header you don't have to find the module.
 	static INiagaraShaderModule* Get()
 	{
 		return Singleton;
