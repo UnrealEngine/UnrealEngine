@@ -296,9 +296,9 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 	return false;
 }
 
-TMap<FName, TArray<FName>> FStreamingDescriptor::GenerateWorldPluginPackagesList(UWorld* InWorld)
+TMap<FName, TArray<FStreamingDescriptor::FGeneratedPackage>> FStreamingDescriptor::GenerateWorldPluginPackagesList(UWorld* InWorld)
 {
-	TMap<FName, TArray<FName>> PluginPackages;
+	TMap<FName, TArray<FGeneratedPackage>> PluginPackages;
 
 	FStreamingDescriptor Descriptor;
 	FStreamingDescriptor::GenerateStreamingDescriptor(InWorld, Descriptor);
@@ -310,7 +310,7 @@ TMap<FName, TArray<FName>> FStreamingDescriptor::GenerateWorldPluginPackagesList
 			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(Cell.CellPackage.ToString()));			
 			FName PackageName = Cell.CellPackage;
 
-			PluginPackages.FindOrAdd(PluginName).Add(PackageName);
+			PluginPackages.FindOrAdd(PluginName).Add({PackageName, true});
 		}
 
 		for (FString& ExternalStreamingObject : Grid.ExternalStreamingObjects)
@@ -318,10 +318,7 @@ TMap<FName, TArray<FName>> FStreamingDescriptor::GenerateWorldPluginPackagesList
 			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(ExternalStreamingObject));			
 			FName PackageName = FName(ExternalStreamingObject);
 
-			// Temporary Workaround to avoid cooker crash: Remove the addition of these packages since it affects
-			// package contents and causes the two cook sessions to disagree about the .umap or .uasset extension
-			// and triggers a cooker assertion in the second cook that finds the discrepency
-			// PluginPackages.FindOrAdd(PluginName).Add(PackageName);
+			PluginPackages.FindOrAdd(PluginName).Add({PackageName, false});
 		}
 	}
 
@@ -344,17 +341,17 @@ static FAutoConsoleCommand GenerateWorldPluginPackagesList(
 				{
 					if (FArchive* LogFile = IFileManager::Get().CreateFileWriter(*Args[0]))
 					{
-						TMap<FName, TArray<FName>> PluginsPackageList = UE::Private::WorldPartition::FStreamingDescriptor::GenerateWorldPluginPackagesList(World);
+						TMap<FName, TArray<UE::Private::WorldPartition::FStreamingDescriptor::FGeneratedPackage>> PluginsPackageList = UE::Private::WorldPartition::FStreamingDescriptor::GenerateWorldPluginPackagesList(World);
 						{
 							FHierarchicalLogArchive Ar(*LogFile);
 
-							for (TPair<FName, TArray<FName>> PluginPackageList : PluginsPackageList)
+							for (TPair<FName, TArray<UE::Private::WorldPartition::FStreamingDescriptor::FGeneratedPackage>> PluginPackageList : PluginsPackageList)
 							{
 								UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Plugin: %s"), *PluginPackageList.Key.ToString()));
 
-								for (FName Package : PluginPackageList.Value)
+								for (UE::Private::WorldPartition::FStreamingDescriptor::FGeneratedPackage& GeneratedPackage : PluginPackageList.Value)
 								{
-									Ar.Printf(TEXT("Package: %s"), *Package.ToString());
+									Ar.Printf(TEXT("Package: %s, IsLevelPackage: %i"), *GeneratedPackage.PackagePathName.ToString(), GeneratedPackage.bIsLevelPackage);
 								}
 							}
 						}
