@@ -518,9 +518,9 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 					}
 
 					FString AssetNames;
-					for (UPackage* PackageToSave : ReferencingPackagesToSave)
+					for (const FString& AssetName : IAssetTools::Get().GetUserFacingLongPackageNames(ReferencingPackagesToSave))
 					{
-						AssetNames += FString("\n") + PackageToSave->GetName();
+						AssetNames += FString("\n") + AssetName;
 					}
 
 					// Warn user before saving referencing packages
