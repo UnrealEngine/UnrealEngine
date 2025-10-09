@@ -36,15 +36,17 @@ static bool ShouldSkipUrl(const FString& Url)
 	{
 		FDevCDNCheck()
 		{
-			if (FParse::Param(FCommandLine::Get(), TEXT("Ias.SkipDevCDNs")))
+			if (FParse::Param(FCommandLine::Get(), TEXT("Iax.EnableDevCDNs")))
 			{
-				FString ConfigRegex;
-				GConfig->GetString(TEXT("Ias"), TEXT("DevelopmentCDNPattern"), ConfigRegex, GEngineIni);
+				return;
+			}
 
-				if (!ConfigRegex.IsEmpty())
-				{
-					Pattern = MakeUnique<FRegexPattern>(MoveTemp(ConfigRegex));
-				}
+			FString ConfigRegex;
+			GConfig->GetString(TEXT("Ias"), TEXT("DevelopmentCDNPattern"), ConfigRegex, GEngineIni);
+
+			if (!ConfigRegex.IsEmpty())
+			{
+				Pattern = MakeUnique<FRegexPattern>(MoveTemp(ConfigRegex));
 			}
 		}
 
