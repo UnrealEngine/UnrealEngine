@@ -229,8 +229,11 @@ uint32 FRigVMMemoryStorageStruct::GetMemoryHash() const
 	{
 		for (const FProperty* Property : LinkedProperties)
 		{
+			// Note that it is using Export Direct and also passing Data as the default value forces the text exporter to generate all the elements
+			// If we pass nullptr as default, values that are default initialized to a value that is different from the type default value will not be correctly exported
 			FString DefaultValue;
-			Property->ExportTextItem_InContainer(DefaultValue, GetContainerPtr(), nullptr, nullptr, PPF_None, nullptr);
+			const uint8* Data = GetData<uint8>(Property);
+			Property->ExportTextItem_Direct(DefaultValue, Data, Data, nullptr, PPF_None, nullptr);
 			CachedMemoryHash = HashCombine(CachedMemoryHash, GetTypeHash(DefaultValue));
 		}
 	}
@@ -246,10 +249,11 @@ const TArray<FRigVMPropertyPath> FRigVMMemoryStorageStruct::EmptyPropertyPaths;
 FString FRigVMMemoryStorageStruct::GetDataAsString(int32 InPropertyIndex, int32 PortFlags)
 {
 	check(IsValidIndex(InPropertyIndex));
-	const uint8* Data = GetData<uint8>(InPropertyIndex);
-
+	// Note that it is using Export Direct and also passing Data as the default value, so it forces the text exporter to generate all the elements
+	// If we pass nullptr, values that are default initialized to a value that is different from the type default value will not be correctly exported
 	FString RetValue;
-	GetProperty(InPropertyIndex)->ExportTextItem_Direct(RetValue, Data, nullptr, nullptr, PortFlags);
+	const uint8* Data = GetData<uint8>(InPropertyIndex);
+	GetProperty(InPropertyIndex)->ExportTextItem_Direct(RetValue, Data, Data, nullptr, PortFlags);
 	return RetValue;
 }
 
