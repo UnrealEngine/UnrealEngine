@@ -1214,6 +1214,7 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	{
 		InSkelMesh->SetLODSettings(GetBodyArchetypeLODSettings(TemplateType));
 		InSkelMesh->SetDefaultAnimatingRig(GetBodyArchetypeDefaultAnimatingRig(TemplateType));
+		InSkelMesh->PostEditChange();
 	}
 }
 
