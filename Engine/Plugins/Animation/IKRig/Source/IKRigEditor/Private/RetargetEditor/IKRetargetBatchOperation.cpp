@@ -646,9 +646,9 @@ void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(USkeleton* InTarget
 					OutTargetSeqController.SetCurveKey(CurveId, FRichCurveKey(static_cast<float>(Time), Value.GetValue()), bInShouldTransact);
 				}
 			}
+			
+			OutTargetSeqController.SetCurveColor(CurveId, InCurveMetaData.Colors[CurveIndex], bInShouldTransact);
 		}
-
-		OutTargetSeqController.SetCurveColor(CurveId, InCurveMetaData.Colors[CurveIndex], bInShouldTransact);
 	}
 }
 
