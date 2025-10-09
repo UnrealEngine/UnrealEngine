@@ -138,15 +138,8 @@ public sealed class DefaultSystemMetrics : ISystemMetrics
 /// Windows specific implementation for gathering system metrics
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
+public sealed class WindowsSystemMetrics : ISystemMetrics
 {
-	private const string ProcessorInfo = "Processor Information"; // Prefer this over "Processor" as it's more modern
-	private const string Total = "_Total";
-
-	private readonly PerformanceCounter _procIdleTime = new(ProcessorInfo, "% Idle Time", Total);
-	private readonly PerformanceCounter _procUserTime = new(ProcessorInfo, "% User Time", Total);
-	private readonly PerformanceCounter _procPrivilegedTime = new(ProcessorInfo, "% Privileged Time", Total);
-
 	private readonly DirectoryReference _workingDir;
 	private readonly Stopwatch _driveInfoUpdateTimer = Stopwatch.StartNew();
 	private DriveInfo? _driveInfo;
@@ -162,27 +155,20 @@ public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
 		GetCpu(); // Trigger this to ensure performance counter has a fetched value. Avoids an initial zero result when called later.
 	}
 
-	/// <inheritdoc/>
-	public void Dispose()
-	{
-		_procIdleTime.Dispose();
-		_procUserTime.Dispose();
-		_procPrivilegedTime.Dispose();
-	}
+    /// <inheritdoc />
+    public CpuMetrics GetCpu()
+    {
+        (float idle, float system, float user) = WindowsCapabilities.GetCpuMetrics();
+        return new CpuMetrics
+        {
+            User = user,
+            System = system,
+            Idle = idle
+        };
+    }
 
-	/// <inheritdoc />
-	public CpuMetrics GetCpu()
-	{
-		return new CpuMetrics
-		{
-			User = _procUserTime.NextValue(),
-			System = _procPrivilegedTime.NextValue(),
-			Idle = _procIdleTime.NextValue()
-		};
-	}
-
-	/// <inheritdoc />
-	public MemoryMetrics GetMemory()
+    /// <inheritdoc />
+    public MemoryMetrics GetMemory()
 	{
 		(ulong totalBytes, ulong availableBytes) = WindowsCapabilities.GetPhysicalMemory();
 		ulong usedBytes = totalBytes - availableBytes;
