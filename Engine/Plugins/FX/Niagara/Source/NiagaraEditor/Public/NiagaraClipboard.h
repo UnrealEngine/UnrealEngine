@@ -292,6 +292,10 @@ public:
 	NIAGARAEDITOR_API void SetClipboardContent(UNiagaraClipboardContent* ClipboardContent);
 
 	NIAGARAEDITOR_API const UNiagaraClipboardContent* GetClipboardContent() const;
+
+	NIAGARAEDITOR_API static FString ClipboardContentToString(UNiagaraClipboardContent* ClipboardContent);
+
+	NIAGARAEDITOR_API static UNiagaraClipboardContent* ClipboardContentFromString(const FString& ClipboardText);
 };
 
 UCLASS(MinimalAPI)
