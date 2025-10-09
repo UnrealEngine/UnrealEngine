@@ -856,7 +856,7 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 		if (Chunk.GetSize() > 0)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::DecodeBlocks);
-			const uint64 RawSize = FMath::Min<uint64>(Request->Options.GetSize(), ChunkRequest->Params.ChunkInfo.RawSize());
+			const uint64 RawSize = FMath::Min<uint64>(Request->Options.GetSize(), ChunkRequest->Params.ChunkInfo.RawSize() - Request->Options.GetOffset());
 			Request->CreateBuffer(RawSize);
 			DecodingParams.RawOffset = Request->Options.GetOffset();
 
@@ -974,6 +974,17 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 	if (!ChunkInfo.IsValid())
 	{
 		return false;
+	}
+
+	if (Request->Options.GetOffset() > ChunkInfo.RawSize())
+	{
+		// Mark the request as failed (FIoRequestImpl::SetFailed) but with a specific error code.
+		Request->SetLastBackendError(EIoErrorCode::InvalidParameter);
+		CompletedRequests.Enqueue(Request);
+
+		BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+
+		return true;
 	}
 
 	FChunkRequestParams RequestParams = FChunkRequestParams::Create(Request, ChunkInfo);
@@ -1147,6 +1158,11 @@ FIoRequestImpl* FOnDemandIoBackend::GetCompletedIoRequests()
 
 	for (FIoRequestImpl* It = Requests; It != nullptr; It = It->NextRequest)
 	{
+		if (It->BackendData == nullptr)
+		{
+			continue;
+		}
+
 		TUniquePtr<FBackendData> BackendData = FBackendData::Detach(It);
 		check(It->BackendData == nullptr);
 	}

@@ -92,7 +92,7 @@ private:
 	FOnDemandIoBackendStats	Stats;
 	FOnDemandIoStore&		IoStore;
 	FIoRequestList			CompletedRequests;
-	FMutex					Mutex;
+	FMutex					CompletedRequestMutex;
 	FSharedBackendCtx		BackendContext;
 };
 
@@ -154,6 +154,21 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 			continue;
 		}
 
+		if (Request->Options.GetOffset() > ChunkInfo.RawSize())
+		{
+			// Mark the request as failed (FIoRequestImpl::SetFailed) but with a specific error code.
+			Request->SetLastBackendError(EIoErrorCode::InvalidParameter);
+			Stats.OnIoRequestError();
+
+			{
+				TUniqueLock _(CompletedRequestMutex);
+				CompletedRequests.AddTail(Request);
+			}
+
+			BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+			continue;
+		}
+
 		const uint64 ResolvedSize = FMath::Min<uint64>(Request->Options.GetSize(), ChunkInfo.RawSize() - Request->Options.GetOffset());
 		Request->Options.SetRange(Request->Options.GetOffset(), ResolvedSize);
 		
@@ -195,13 +210,18 @@ FIoRequestImpl* FHttpIoDispatcherBackend::GetCompletedIoRequests()
 {
 	FIoRequestList Out;
 	{
-		TUniqueLock Lock(Mutex);
+		TUniqueLock Lock(CompletedRequestMutex);
 		Out = MoveTemp(CompletedRequests);
 		CompletedRequests = FIoRequestList();
 	}
 
 	for (FIoRequestImpl& R : Out)
 	{
+		if (R.BackendData == nullptr)
+		{
+			continue;
+		}
+
 		FResolvedRequest::Destroy(reinterpret_cast<FResolvedRequest*>(R.BackendData));
 		check(R.BackendData == nullptr);
 	}
@@ -320,7 +340,7 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 	LogRequest(ResolvedRequest, DispatcherRequest, bDecoded, HttpResponse.IsCached(), bCancelled, DurationMs);
 
 	{
-		TUniqueLock Lock(Mutex);
+		TUniqueLock Lock(CompletedRequestMutex);
 		CompletedRequests.AddTail(&DispatcherRequest);
 	}
 
