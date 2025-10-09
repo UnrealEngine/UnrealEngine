@@ -479,9 +479,6 @@ private:
 	/** Cache if the package is relocated or not */
 	bool bIsPackageRelocated : 1;
 
-	/** Set when the loader is serializing to a property bag placeholder object.											*/
-	bool bIsLoadingToPropertyBagObject : 1;
-
 	/** TRUE when the loader is actively serializing an object's script properties data.									*/
 	bool bIsSerializingScriptProperties : 1;
 #endif // WITH_EDITOR
@@ -1082,7 +1079,7 @@ private:
 #if WITH_EDITOR
 		// This handles the case where we're only serializing to a property bag and we don't immediately know where the script
 		// property data starts/ends in the object's data stream. Allows for loading from packages saved with an older version.
-		if (UNLIKELY(bIsLoadingToPropertyBagObject && !bIsSerializingScriptProperties))
+		if (UNLIKELY(IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties))
 		{
 			Loader->Seek(Tell() + Length);
 		}
@@ -1404,6 +1401,9 @@ private:
 	* @return True if the import error should be suppressed
 	*/
 	bool IsSuppressableBlueprintImportError(int32 ImportIndex) const;
+
+	/** @return True when the loader is serializing to a property bag placeholder object. */
+	bool IsLoadingToPropertyBagObject() const;
 #endif // WITH_EDITOR
 
 	/**

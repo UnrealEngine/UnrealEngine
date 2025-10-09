@@ -1181,7 +1181,6 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 #if WITH_EDITOR
 , bExportsDuplicatesFixed(false)
 , bIsPackageRelocated(false)
-, bIsLoadingToPropertyBagObject(false)
 , bIsSerializingScriptProperties(false)
 #endif // WITH_EDITOR
 , IsTimeLimitExceededCallCount(0)
@@ -4789,7 +4788,8 @@ void FLinkerLoad::Preload( UObject* Object )
 				// for placeholder objects that have no explicit type, we only want to serialize the TPS stream
 				bool bSerializeOnlyScriptProperties = false;
 				const bool bDoesSavedClassMatchActualClass = DoesSavedClassMatchActualClass(ExportIndex);
-				FGuardValue_Bitfield(bIsLoadingToPropertyBagObject, UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object));
+				bool& bIsLoadingToPropertyBagObject = FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToPropertyBagObject;
+				TGuardValue<bool> ScopeGuard(bIsLoadingToPropertyBagObject, UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object));
 				if (UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 				{
 					if (bIsLoadingToPropertyBagObject || !bDoesSavedClassMatchActualClass)
@@ -7290,6 +7290,11 @@ void FLinkerLoad::SetPreloadingEnabled(bool bEnabled)
 bool FLinkerLoad::TryGetPreloadedLoader(const FPackagePath& InPackagePath, FOpenPackageResult& OutResult)
 {
 	return IPackageResourceManager::TryTakePreloadableArchive(InPackagePath, OutResult);
+}
+
+bool FLinkerLoad::IsLoadingToPropertyBagObject() const
+{
+	return FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToPropertyBagObject;
 }
 
 #endif

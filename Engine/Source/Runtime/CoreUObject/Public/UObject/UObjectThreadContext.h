@@ -195,6 +195,8 @@ public:
 	UE_INTERNAL bool bTrackUnknownEnumNames;
 	/** True when the SerializedObject properties are being impersonated. */
 	UE_INTERNAL bool bImpersonateProperties;
+	/** True when serializing to a property bag placeholder object while loading. */
+	UE_INTERNAL bool bIsLoadingToPropertyBagObject;
 #endif
 
 	/** Adds a new loaded object */
