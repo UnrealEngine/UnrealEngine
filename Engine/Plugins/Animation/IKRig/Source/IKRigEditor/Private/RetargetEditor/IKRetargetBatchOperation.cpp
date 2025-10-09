@@ -832,6 +832,8 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	const FString& Replace,
 	const FString& Prefix,
 	const FString& Suffix,
+	const FString& TargetPath,
+	const bool bUseSourcePath,
 	const bool bIncludeReferencedAssets,
 	const bool bOverwriteExistingFiles)
 {
@@ -851,6 +853,11 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	Context.NameRule.Suffix = Suffix;
 	Context.NameRule.ReplaceFrom = Search;
 	Context.NameRule.ReplaceTo = Replace;
+	if (!TargetPath.IsEmpty())
+	{
+		Context.NameRule.FolderPath = TargetPath;
+	}
+	Context.bUseSourcePath = bUseSourcePath;
 	Context.bIncludeReferencedAssets = bIncludeReferencedAssets;
 	Context.bOverwriteExistingFiles = bOverwriteExistingFiles;
 
