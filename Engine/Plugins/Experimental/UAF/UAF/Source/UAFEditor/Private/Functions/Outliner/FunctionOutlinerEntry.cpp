@@ -3,6 +3,7 @@
 #include "FunctionOutlinerEntry.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
+#include "GraphEditorSettings.h"
 #include "IAnimNextRigVMExportInterface.h"
 #include "ISceneOutliner.h"
 #include "ScopedTransaction.h"
@@ -23,6 +24,7 @@ FFunctionsOutlinerEntryItem::FFunctionsOutlinerEntryItem(const FItemData& ItemDa
 	: FOutlinerEntryItem(FFunctionsOutlinerEntryItem::Type, {ItemData.Asset, ItemData.SortValue}),
 		WeakLibraryNode(ItemData.LibraryNode)
 {
+	Flags.bIsExpanded = false;
 }
 
 bool FFunctionsOutlinerEntryItem::IsValid() const
@@ -169,6 +171,25 @@ bool FFunctionsOutlinerEntryItem::IsReadOnly() const
 {
 	return !WeakLibraryNode.IsValid();
 }
-}
+
+void FFunctionsOutlinerEntryItem::GetItemIconAndColor(const FSlateBrush*& OutBrush, FSlateColor& OutColor) const
+{
+	if (const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>())
+    {    
+	    if (URigVMLibraryNode* Node = WeakLibraryNode.Get())
+	    {
+		    if (Node->IsPure())
+		    {
+			    OutColor = Settings->PureFunctionCallNodeTitleColor;
+			    OutBrush = FAppStyle::GetBrush(TEXT("GraphEditor.PureFunction_16x"));
+
+			    return;
+		    }
+	    }
+	    
+	    OutColor = Settings->FunctionCallNodeTitleColor;
+	    OutBrush = FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
+	}
+}}
 
 #undef LOCTEXT_NAMESPACE // "FFunctionsOutlinerEntryItem"
