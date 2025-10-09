@@ -854,7 +854,7 @@ export class Backend {
         });
     }
 
-    getChangeSummaries(streamId: string, minChange?: number, maxChange?: number, changeNumbers? :number[], filter?: string, maxResults = 100): Promise<ChangeSummaryData[]> {
+    getChangeSummaries(streamId: string, minChange?: number, maxChange?: number, changeNumbers?: number[], filter?: string, maxResults = 100): Promise<ChangeSummaryData[]> {
 
         return new Promise<ChangeSummaryData[]>((resolve, reject) => {
 
@@ -874,8 +874,7 @@ export class Backend {
                 params.filter = filter;
             }
 
-            if(changeNumbers)
-            {
+            if (changeNumbers) {
                 params.changeNumbers = changeNumbers;
             }
 
@@ -889,6 +888,25 @@ export class Backend {
 
         });
 
+    }
+
+    getBatchChangeSummaries(streamId: string, changeNumbers?: number[], filter?: string): Promise<ChangeSummaryData[]> {
+        return new Promise<ChangeSummaryData[]>((resolve, reject) => {
+            const body = changeNumbers ?? [];
+            const params: any = {
+            };
+
+            if (filter) {
+                params.filter = filter;
+            }
+
+            this._fetch.post(`/api/v1/streams/${streamId}/changes`, body, { params }
+            ).then((value) => {
+                resolve(value.data as ChangeSummaryData[]);
+            }).catch(reason => {
+                reject(reason);
+            });
+        });
     }
 
     getAdminToken(): Promise<string> {

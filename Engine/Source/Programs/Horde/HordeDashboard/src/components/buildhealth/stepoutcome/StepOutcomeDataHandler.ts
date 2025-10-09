@@ -251,7 +251,7 @@ export class StepOutcomeDataHandler extends PollBase {
         if (jobHistoryCount.size > 0) {
             // Parallelize backend calls for change summaries
             const changeResults = await Promise.all(
-                changeQueries.map(({ streamId, query }) => backend.getChangeSummaries(streamId, undefined, undefined, [...new Set(jobHistoryCount.get(streamId))], query.filter))
+                changeQueries.map(({ streamId, query }) => backend.getBatchChangeSummaries(streamId, [...new Set(jobHistoryCount.get(streamId))], query.filter))
             );
 
             let flattenedResults = changeResults.flat();
