@@ -18,6 +18,7 @@ import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUICompon
 import { runInAction } from "mobx";
 import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 import { BuildHealthOptionsController } from "./BuildHealthOptionsController";
+import { StepOutcomeDataHandler } from "./stepoutcome/StepOutcomeDataHandler";
 
 // #region -- Dropdown Components --
 
@@ -798,7 +799,6 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     // #endregion -- Property Use Effects --
 
     let timeComboWidth = 150;
-
     return (
         <Stack style={{ minWidth: 375, maxWidth: 500, paddingRight: 18 }}>
             <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
@@ -845,7 +845,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                                 });
                             }} />
                         </TooltipHost>
-                        <TooltipHost content="Adjust the historical job history time span."
+                        <TooltipHost content={`Adjust the historical job history time span. Note: This is a best effort due to load limitations (we constrain a max job result count: ${StepOutcomeDataHandler.MAX_JOB_COUNT_DEFAULT}).`}
                             calloutProps={{
                                 directionalHint: DirectionalHint.rightCenter
                             }}

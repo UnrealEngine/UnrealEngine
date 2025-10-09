@@ -109,7 +109,7 @@ export class StepOutcomeDataHandler extends PollBase {
     private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,preflightCommitId,preflightDescription,cancellationReason,labels,defaultLabel";
     private readonly STREAM_JOBS_BATCH_STEP_FILTER = "batches.steps.id,batches.steps.name,batches.steps.state,batches.steps.outcome,batches.steps.startTime,batches.steps.finishTime,batches.steps.error"
     private readonly STREAM_CHANGES_FILTER = "id,dateUtc";
-    private readonly MAX_JOB_COUNT_DEFAULT = 150;
+    static readonly MAX_JOB_COUNT_DEFAULT = 400;
 
     // #region -- Private Members -- 
 
@@ -182,7 +182,7 @@ export class StepOutcomeDataHandler extends PollBase {
 
         const streamList = this.activeFilter.streams ?? [];
         const modifiedAfter = this.activeFilter.jobHistorySpan.start.toISOString();
-        const jobCount = this.activeFilter.maxJobCount ?? this.MAX_JOB_COUNT_DEFAULT;
+        const jobCount = this.activeFilter.maxJobCount ?? StepOutcomeDataHandler.MAX_JOB_COUNT_DEFAULT;
 
         // Group jobs by streamId
         const jobsByStream: Record<string, string[]> = {};
