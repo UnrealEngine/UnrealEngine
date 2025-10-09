@@ -1020,7 +1020,7 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 	}
 }
 
-UEnum* GetBlendModeEnum();
+void UpdateBlendModeEnum();
 
 void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetailLayoutBuilder& DetailLayout, IDetailGroup& MaterialPropertyOverrideGroup)
 {
@@ -1032,7 +1032,7 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 	const bool bStaticParametersOverrideDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
 
 	// Override blend mode appearance based on Substrate being enabled or not.
-	GetBlendModeEnum();
+	UpdateBlendModeEnum();
 
 	auto CreateBaseOverrideRow = [&] (
 		const char* PropertyName,
