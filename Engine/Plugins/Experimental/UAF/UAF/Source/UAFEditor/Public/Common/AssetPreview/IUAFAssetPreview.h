@@ -46,6 +46,8 @@ public:
 
 	/** Get the preview type this factory is used for. */
 	UE_API virtual const UStruct* GetPreviewType() const = 0;
+
+	UE_API virtual ~FUAFAssetPreviewFactory() = default;
 };
 
 
