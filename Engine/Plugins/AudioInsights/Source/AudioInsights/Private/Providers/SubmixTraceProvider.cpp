@@ -102,8 +102,8 @@ namespace UE::Audio::Insights
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 
-				Builder.RouteEvent(RouteId_Loaded,                  "Audio", "SubmixAlivePing");
 				Builder.RouteEvent(RouteId_Loaded,                  "Audio", "SubmixLoaded");
+				Builder.RouteEvent(RouteId_AlivePing,               "Audio", "SubmixAlivePing");
 				Builder.RouteEvent(RouteId_HasActivity,             "Audio", "SubmixHasActivity");
 				Builder.RouteEvent(RouteId_EnvelopeFollowerEnabled, "Audio", "SubmixEnvelopeFollowerEnabled");
 				Builder.RouteEvent(RouteId_EnvelopeValues,          "Audio", "SubmixEnvelopeValues");
@@ -124,6 +124,16 @@ namespace UE::Audio::Insights
 						CacheMessage<FSubmixLoadedMessage>(Context, Messages.LoadedMessages);
 #else
 						Messages.LoadedMessages.Enqueue(FSubmixLoadedMessage{ Context });
+#endif // WITH_EDITOR
+						break;
+					}
+
+					case RouteId_AlivePing:
+					{
+#if WITH_EDITOR
+						CacheMessage<FSubmixAlivePingMessage>(Context, Messages.AlivePingMessages);
+#else
+						Messages.AlivePingMessages.Enqueue(FSubmixAlivePingMessage{ Context });
 #endif // WITH_EDITOR
 						break;
 					}
@@ -188,6 +198,7 @@ namespace UE::Audio::Insights
 			enum : uint16
 			{
 				RouteId_Loaded,
+				RouteId_AlivePing,
 				RouteId_HasActivity,
 				RouteId_EnvelopeFollowerEnabled,
 				RouteId_EnvelopeValues,
@@ -258,6 +269,25 @@ namespace UE::Audio::Insights
 				EntryRef.bIsMainSubmix = Msg.bIsMainSubmix;
 
 				OnSubmixLoaded.ExecuteIfBound(Msg.SubmixId);
+			}
+		});
+
+		ProcessMessageQueue<FSubmixAlivePingMessage>(TraceMessages.AlivePingMessages, CreateEntry,
+		[this](const FSubmixAlivePingMessage& Msg, TSharedPtr<FSubmixDashboardEntry>* OutEntry)
+		{
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->AlivePingCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			if (OutEntry)
+			{
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+				EntryRef.Name = Msg.Name;
+				EntryRef.AudioMeterInfo->NumChannels = Msg.NumChannels;
+				EntryRef.bIsMainSubmix = Msg.bIsMainSubmix;
 			}
 		});
 
@@ -516,6 +546,42 @@ namespace UE::Audio::Insights
 			}
 
 			ProcessSubmixLoadedMessage(SubmixLoadedCachedMessage);
+		}
+#endif // WITH_EDITOR
+
+		// Collect all the submix alive ping messages registered until this point in time 
+		auto ProcessSubmixAlivePingMessage = [this](const FSubmixAlivePingMessage& Msg)
+		{
+			UpdateDeviceEntry(Msg.DeviceId, Msg.SubmixId, [&Msg](TSharedPtr<FSubmixDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FSubmixDashboardEntry>();
+					Entry->SubmixId = Msg.SubmixId;
+				}
+
+				Entry->Timestamp = Msg.Timestamp;
+
+				Entry->Name = *Msg.Name;
+				Entry->AudioMeterInfo->NumChannels = Msg.NumChannels;
+				Entry->bIsMainSubmix = Msg.bIsMainSubmix;
+			});
+		};
+
+#if WITH_EDITOR
+		CacheManager.IterateTo<FSubmixAlivePingMessage>(SubmixMessageNames::IsAlivePing, TimeMarker, [&ProcessSubmixAlivePingMessage](const FSubmixAlivePingMessage& SubmixAlivePingCachedMessage)
+		{
+			ProcessSubmixAlivePingMessage(SubmixAlivePingCachedMessage);
+		});
+#else
+		for (const FSubmixAlivePingMessage& SubmixAlivePingCachedMessage : SessionCachedMessages->AlivePingCachedMessages)
+		{
+			if (SubmixAlivePingCachedMessage.Timestamp > TimeMarker)
+			{
+				break;
+			}
+
+			ProcessSubmixAlivePingMessage(SubmixAlivePingCachedMessage);
 		}
 #endif // WITH_EDITOR
 
