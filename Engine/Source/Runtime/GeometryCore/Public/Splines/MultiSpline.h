@@ -15,6 +15,8 @@ namespace Geometry
 namespace Spline
 {
 
+template <typename SPLINETYPE> class UE_EXPERIMENTAL(5.7, "") TMultiSpline;
+	
 /**
  * Multi-spline implementation that can contain other splines
  * Provides attribute functionality while allowing direct access to implementation-specific methods

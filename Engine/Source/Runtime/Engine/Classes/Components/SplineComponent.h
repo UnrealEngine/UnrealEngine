@@ -5,10 +5,16 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Components/PrimitiveComponent.h"
-#include "Curves/Spline.h"
 #include "Math/InterpCurve.h"
 #include "BoxTypes.h"
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+#include "Curves/Spline.h"
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 #include "SplineComponent.generated.h"
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 class FPrimitiveSceneProxy;
 class FPrimitiveDrawInterface;
@@ -211,7 +217,6 @@ class USplineComponent : public UPrimitiveComponent
 
 protected:
 
-	// todo: replicate, but I believe we need to make the struct able to replicate in the first place.
 	UPROPERTY(EditAnywhere, Category=Points)
 	FSpline Spline;
 	
@@ -1175,3 +1180,5 @@ inline FRotator USplineComponent::GetWorldRotationAtDistanceAlongSpline(float Di
 inline FVector USplineComponent::GetWorldLocationAtTime(float Time, bool bUseConstantVelocity) const { return GetLocationAtTime(Time, ESplineCoordinateSpace::World, bUseConstantVelocity); }
 inline FVector USplineComponent::GetWorldDirectionAtTime(float Time, bool bUseConstantVelocity) const { return GetDirectionAtTime(Time, ESplineCoordinateSpace::World, bUseConstantVelocity); }
 inline FRotator USplineComponent::GetWorldRotationAtTime(float Time, bool bUseConstantVelocity) const { return GetRotationAtTime(Time, ESplineCoordinateSpace::World, bUseConstantVelocity); }
+
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS

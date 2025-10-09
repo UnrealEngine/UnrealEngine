@@ -13,6 +13,8 @@ namespace Geometry
 {
 namespace Spline
 {
+
+template <typename SPLINETYPE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TSplineWrapper;
 	
 /* 
  * A spline which wraps another fully implemented spline (SplineType must derive from TSplineInterface) 

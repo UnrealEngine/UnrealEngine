@@ -29,6 +29,7 @@ void FGeometryCoreModule::RegisterSplineTypes() const
 {
 	using namespace UE::Geometry::Spline;
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	/**
 	 * TMultiSpline<FTangentBezierSpline3d> once had an incorrect type ID which failed to take into account the wrapped spline type (FTangentBezierSpline3d).
 	 * Now, the implementation name of a multi-spline is in the form of "MultiSpline.[WrappedSplineName]".
@@ -42,6 +43,7 @@ void FGeometryCoreModule::RegisterSplineTypes() const
 	{
 		return MakeUnique<TMultiSpline<FTangentBezierSpline3d>>();
 	});
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -10,10 +10,13 @@ namespace Geometry
 namespace Spline
 {
 	
+template<typename VALUETYPE> struct UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TTangentBezierControlPoint;
+template<typename VALUETYPE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TTangentBezierSpline;
+	
 /**
  * Enum defining how tangents are computed for a spline control point.
  */
-enum class ETangentMode : uint8
+enum class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") ETangentMode : uint8
 {
 	/** Automatically compute unclamped tangents based on surrounding points */
 	Auto,

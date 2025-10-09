@@ -170,8 +170,10 @@ protected:
 	TArray<int64> ControlPointsEntryKeys; // Needs to be int64 for UHT, but it is a PCGMetadataEntryKey
 
 private:
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UPROPERTY()
 	FSpline Spline;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	mutable UE::FSpinLock SpinLock;
 	mutable TArray<FName> CachedSortedAttributeChannelNames;

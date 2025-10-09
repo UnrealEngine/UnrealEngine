@@ -8,11 +8,16 @@
 #include "Misc/Base64.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Splines/TangentBezierSpline.h"
-#include "Splines/MultiSpline.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+#include "Splines/TangentBezierSpline.h"
+#include "Splines/MultiSpline.h"
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Spline)
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 using UE::Geometry::FInterval1f;
 
@@ -3171,3 +3176,5 @@ void FLegacySpline::UpdateSpline(const FSpline::FUpdateSplineParams& InParams)
 	}
 	ReparamTable.Points.Emplace(AccumulatedLength, static_cast<float>(NumSegments), 0.0f, 0.0f, CIM_Linear);
 }
+
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
