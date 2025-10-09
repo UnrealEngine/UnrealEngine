@@ -1641,13 +1641,21 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 	TSharedPtr<SDockTab> Tab = InvokeTab_FindOrReuseExistingTab(TabId);
 	if (Tab.IsValid())
 	{
-		if (!RemoveFromHiddenPanelDrawerTabs(Tab))
+		bool bCanReuseTab = false;
+		if (!Tab->ParentPtr.IsValid())
 		{
-			if (!bInvokeAsInactive)
+			if (TSharedPtr<SDockingArea> TabDockingArea = Tab->ParentDockingAreaPtr.Pin())
 			{
-				InvokeTab_DrawAttentionToTab(Tab);
+				if (TabDockingArea->GetPanelDrawerHostedTab() == Tab || TabDockingArea->RemoveHiddenInactivePanelDrawerTab(Tab))
+				{
+					bCanReuseTab = true;
+				}
 			}
+		}
 
+		if (!bCanReuseTab)
+		{
+			InvokeTab_DrawAttentionToTab(Tab);
 			return Tab;
 		}
 	}
@@ -1659,6 +1667,11 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 		if (!Tab)
 		{
 			Tab = SpawnTab(TabId, GetPrivateApi().GetParentWindow());
+		}
+		else
+		{
+			// Remove the tab from the panel drawer (post 5.7 make this code less spread more owned by the tab)
+			Tab->RemoveTabFromParent_Internal();
 		}
 
 		if (Tab.IsValid())
@@ -1675,11 +1688,82 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 		// This tab could have been spawned in the global tab manager since it has a nomad tab spawner
 		return FGlobalTabmanager::Get()->InvokeTab_Internal(TabId, bInvokeAsInactive, bForceOpenWindowIfNeeded);
 	}
+	else if (Tab)
+	{
+		// Remove the tab from the panel drawer (post 5.7 make this code less spread more owned by the tab)
+		Tab->RemoveTabFromParent_Internal();
+
+		// Todo post 5.7 rework this code to remove logic duplication in the docking system (Open a window for the tab)
+		TSharedPtr<SWindow> NewWindowParent = GetPrivateApi().GetParentWindow();
+
+		TSharedRef<SWindow> NewWindow = SNew(SWindow)
+			.Title(FGlobalTabmanager::Get()->GetApplicationTitle())
+			.AutoCenter(EAutoCenter::None)
+			// Divide out scale, it is already factored into position
+			.ScreenPosition(Tab->GetContent()->GetTickSpaceGeometry().LocalToAbsolute(FVector2D(0, 0)))
+			// Make room for the title bar; otherwise windows will get progressive smaller whenver you float them.
+			.ClientSize(SWindow::ComputeWindowSizeForContent(Tab->GetContent()->GetTickSpaceGeometry().GetLocalSize()))
+			.CreateTitleBar(false);
+
+		TSharedPtr<SDockingTabStack> NewDockNode;
+		TSharedPtr<FTabManager> TabManagerToUse;
+		if (Tab->GetTabRole() == ETabRole::NomadTab)
+		{
+			TabManagerToUse = FGlobalTabmanager::Get();
+			Tab->SetTabManager(FGlobalTabmanager::Get());
+		}
+		else
+		{
+			TabManagerToUse = AsShared();
+		}
+
+		// Create a new dockarea
+		TSharedRef<SDockingArea> NewDockArea =
+			SNew(SDockingArea, TabManagerToUse.ToSharedRef(), FTabManager::NewPrimaryArea())
+			.ParentWindow(NewWindow)
+			.InitialContent
+			(
+				SAssignNew(NewDockNode, SDockingTabStack, FTabManager::NewStack())
+			);
+
+		if (Tab->GetTabRole() == ETabRole::MajorTab || Tab->GetTabRole() == ETabRole::NomadTab)
+		{
+			TSharedPtr<SWindow> RootWindow = FGlobalTabmanager::Get()->GetRootWindow();
+			if (RootWindow.IsValid())
+			{
+				// We have a root window, so all MajorTabs are nested under it.
+				FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, RootWindow.ToSharedRef())->SetContent(NewDockArea);
+			}
+			else
+			{
+				// App tabs get put in top-level windows. They show up on the taskbar.
+				FSlateApplication::Get().AddWindow(NewWindow)->SetContent(NewDockArea);
+			}
+		}
+		else
+		{
+			// Other tab types are placed in child windows. Their life is controlled by the top-level windows.
+			// They do not show up on the taskbar.
+			if (NewWindowParent.IsValid())
+			{
+				FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, NewWindowParent.ToSharedRef())->SetContent(NewDockArea);
+			}
+			else
+			{
+				FSlateApplication::Get().AddWindow(NewWindow)->SetContent(NewDockArea);
+			}
+		}
+
+		// Do this after the window parenting so that the window title is set correctly
+		NewDockNode->OpenTab(Tab.ToSharedRef());
+
+		// Let every widget under this tab manager know that this tab has found a new home.
+		OnTabRelocated(Tab.ToSharedRef(), NewWindow);
+
+		return Tab;
+	}
 	else
 	{
-		// Not yet able to reuse inactive but hidden tab in this scenario
-		Tab.Reset();
-
 		const TSharedRef<FArea> NewAreaForTab = GetAreaForTabId(TabId);
 		NewAreaForTab
 			->Split
@@ -2087,7 +2171,7 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 		if (NewDockAreaWidget && !NodeAsArea->ActivePanelDrawerTab.TabId.TabType.IsNone())
 		{
 			TSharedPtr<SDockTab> InvokedTab;
-			if (CanInvokeInPanelDrawer(NodeAsArea->ActivePanelDrawerTab.TabId, NewDockAreaWidget, InvokedTab))
+			if (CanInvokeInPanelDrawer(NodeAsArea->ActivePanelDrawerTab.TabId, NewDockAreaWidget, InvokedTab, false))
 			{
 				TSharedPtr<SDockingArea> OtherDockingArea = InvokedTab->GetDockArea();
 
@@ -2433,23 +2517,23 @@ TSharedPtr<SDockTab> FTabManager::FindExistingLiveTab( const FTabId& TabId ) con
 	return TSharedPtr<SDockTab>();
 }
 
-TSharedPtr<SDockTab> FTabManager::TryOpenTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow)
+TSharedPtr<SDockTab> FTabManager::TryOpenTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow, bool bForceInDrawerPanel)
 {
-	return InvokeTabInPanelDrawer(TabId, false, ParentWindow);
+	return InvokeTabInPanelDrawer(TabId, false, ParentWindow, bForceInDrawerPanel);
 }
 
-TSharedPtr<SDockTab> FTabManager::TryToggleTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow)
+TSharedPtr<SDockTab> FTabManager::TryToggleTabInPanelDrawer(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow, bool bForceInDrawerPanel)
 {
-	return InvokeTabInPanelDrawer(TabId, true, ParentWindow);
+	return InvokeTabInPanelDrawer(TabId, true, ParentWindow, bForceInDrawerPanel);
 }
 
-TSharedPtr<SDockTab> FTabManager::InvokeTabInPanelDrawer(const FTabId& TabId, bool bToggleIfActiveInDrawer, const TSharedPtr<SWindow>& ParentWindow)
+TSharedPtr<SDockTab> FTabManager::InvokeTabInPanelDrawer(const FTabId& TabId, bool bToggleIfActiveInDrawer, const TSharedPtr<SWindow>& ParentWindow, bool bForceInDrawerPanel)
 {
 	TSharedPtr<SDockingArea> DockingArea = GetDockingAreaForPanelDrawer(ParentWindow);
 	if ( DockingArea && DockingArea->HasPanelDrawer())
 	{
 		TSharedPtr<SDockTab> InvokedTab;
-		if (CanInvokeInPanelDrawer(TabId, DockingArea, InvokedTab))
+		if (CanInvokeInPanelDrawer(TabId, DockingArea, InvokedTab, bForceInDrawerPanel))
 		{
 			if (DockingArea->IsPanelDrawerOpen() && DockingArea->GetPanelDrawerHostedTab() == InvokedTab)
 			{
@@ -2482,6 +2566,11 @@ TSharedPtr<SDockTab> FTabManager::InvokeTabInPanelDrawer(const FTabId& TabId, bo
 				}
 			}
 
+			if (bForceInDrawerPanel)
+			{
+				InvokedTab->RemoveTabFromParent_Internal();
+			}
+
 			SetTabInPanelDrawer(InvokedTab, DockingArea, ParentWindow);
 			return InvokedTab;
 		}
@@ -2491,7 +2580,7 @@ TSharedPtr<SDockTab> FTabManager::InvokeTabInPanelDrawer(const FTabId& TabId, bo
 	return TryInvokeTab(TabId);
 }
 
-bool FTabManager::CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<SDockingArea>& DockingArea, TSharedPtr<SDockTab>& OutTab)
+bool FTabManager::CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<SDockingArea>& DockingArea, TSharedPtr<SDockTab>& OutTab, bool bForceInPanelDrawer)
 {
 	if (!CVarPanelDrawerToggle.GetValueOnGameThread())
 	{
@@ -2522,7 +2611,13 @@ bool FTabManager::CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<S
 				}
 			}
 
+			bShouldOpenDrawer |= bForceInPanelDrawer;
+
 			return bShouldOpenDrawer;
+		}
+		else
+		{
+			return false;
 		}
 	}
 
