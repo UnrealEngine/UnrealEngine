@@ -62,7 +62,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 
 	KnownBuildTypePatterns = {
 		// These should be made more constinent and perhaps specified in INI
-		MakeKnownBuildTypePattern(TEXT(".*oplog-?(.*)"), EBuildType::Oplog, LOCTEXT("BuildSelection_BuildType_Oplog", "Cooked Data") ),
+		MakeKnownBuildTypePattern(TEXT(".*oplog-?(.*)"), EBuildType::Oplog, LOCTEXT("BuildSelection_BuildType_Oplog", "Cook Snapshot") ),
 		MakeKnownBuildTypePattern(TEXT(".*packaged-?build-?(.*)"), EBuildType::PackagedBuild, LOCTEXT("BuildSelection_BuildType_PackagedBuild", "Packaged Build"), 1),
 		MakeKnownBuildTypePattern(TEXT(".*staged-?(.*?)-?build.*"), EBuildType::StagedBuild, LOCTEXT("BuildSelection_BuildType_StagedBuild", "Staged Build"), 2),
 		MakeKnownBuildTypePattern(TEXT(".*ugs-?pcb-?(.*)"), EBuildType::EditorPreCompiledBinary, LOCTEXT("BuildSelection_BuildType_PreCompiledBinary", "Editor Pre-compiled Binary")),
@@ -112,17 +112,13 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	for (int32 BuildTypeIndex = 0; BuildTypeIndex < (int32)EBuildType::Count; ++BuildTypeIndex)
 	{
 		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedDestination"), UserSelectedDestinations[BuildTypeIndex]);
-	}
-
-	for (int32 BuildTypeIndex = 0; BuildTypeIndex < (int32)EBuildType::Count; ++BuildTypeIndex)
-	{
 		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedIncludeFilter"), UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter);
 		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedExcludeFilter"), UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter);
 	}
 
 	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
 	{
-		FallbackProjectDictionary = MakeUnique<FUProjectDictionary>(EngineInstallation.Value);
+		SetFallbackProjectDictionaryRoot(EngineInstallation.Value);
 		break;
 	}
 
@@ -1168,11 +1164,17 @@ FString SBuildSelection::GetDefaultDestination() const
 	EBuildType BuildType = GetSelectedBuildType();
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
+	FString FallbackPath = FPaths::EngineSavedDir();
 	FString ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
 
 	if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
 	{
 		ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+	}
+
+	if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
+	{
+		ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
 	}
 
 	if (ProjectFilename.IsEmpty())
@@ -1182,14 +1184,23 @@ FString SBuildSelection::GetDefaultDestination() const
 			return *SelectedProject;
 		}
 
-		return PlatformFile.ConvertToAbsolutePathForExternalAppForRead(
-				*FPaths::Combine(FPaths::EngineSavedDir(), TEXT("DownloadedBuilds"))
-			);
-	}
+		FString DownloadBase;
+		if (!UserSelectedProjectDictionaryRootDir.IsEmpty())
+		{
+			DownloadBase = UserSelectedProjectDictionaryRootDir;
+		}
+		else if (!FallbackProjectDictionaryRootDir.IsEmpty())
+		{
+			DownloadBase = FallbackProjectDictionaryRootDir;
+		}
+		else
+		{
+			DownloadBase = FPaths::EngineSavedDir();
+		}
 
-	if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
-	{
-		ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
+		return PlatformFile.ConvertToAbsolutePathForExternalAppForRead(
+				*FPaths::Combine(DownloadBase, TEXT("DownloadedBuilds"))
+			);
 	}
 
 	switch (BuildType)
@@ -1282,6 +1293,22 @@ void SBuildSelection::SetUserSelectedProjectDictionaryRoot(const FStringView InR
 	{
 		UserSelectedProjectDictionaryRootDir = FullRoot;
 		UserSelectedProjectDictionary = MakeUnique<FUProjectDictionary>(UserSelectedProjectDictionaryRootDir);
+	}
+}
+
+void SBuildSelection::SetFallbackProjectDictionaryRoot(const FStringView InRoot)
+{
+	if (InRoot.IsEmpty())
+	{
+		FallbackProjectDictionaryRootDir.Empty();
+		FallbackProjectDictionary.Reset();
+	}
+	FString Root(InRoot);
+	FString FullRoot = FPaths::ConvertRelativePathToFull(Root);
+	if (!FPaths::IsSamePath(FullRoot, FallbackProjectDictionaryRootDir))
+	{
+		FallbackProjectDictionaryRootDir = FullRoot;
+		FallbackProjectDictionary = MakeUnique<FUProjectDictionary>(FallbackProjectDictionaryRootDir);
 	}
 }
 

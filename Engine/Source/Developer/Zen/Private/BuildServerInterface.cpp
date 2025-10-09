@@ -76,6 +76,8 @@ struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode
 	TUniquePtr<FArchive> OutputLogFile;
 	UE::Zen::Build::FBuildServiceInstance::EBuildTransferStatus Status = UE::Zen::Build::FBuildServiceInstance::EBuildTransferStatus::Queued;
 	int ReturnCode;
+	FMonotonicTimePoint TransferStartTime;
+	FMonotonicTimePoint TransferEndTime;
 
 	FString GetRecentOutput() const;
 	FString GetLogFilename() const;
@@ -614,6 +616,28 @@ FBuildServiceInstance::FBuildTransfer::GetLogFilename() const
 	return State->GetLogFilename();
 }
 
+FMonotonicTimeSpan
+FBuildServiceInstance::FBuildTransfer::GetTransferDuration() const
+{
+	if (!State)
+	{
+		return FMonotonicTimeSpan::Zero();
+	}
+
+	FReadScopeLock _(State->Lock);
+	if (State->Status == EBuildTransferStatus::Canceled ||
+		State->Status == EBuildTransferStatus::Failed ||
+		State->Status == EBuildTransferStatus::Succeeded)
+	{
+		return State->TransferEndTime - State->TransferStartTime;
+	}
+	else if (State->Status == EBuildTransferStatus::Active)
+	{
+		return FMonotonicTimePoint::Now() - State->TransferStartTime;
+	}
+	return FMonotonicTimeSpan::Zero();
+}
+
 bool
 FBuildServiceInstance::FBuildTransfer::GetCurrentProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const
 {
@@ -681,6 +705,7 @@ FBuildServiceInstance::FBuildTransfer::RequestCancel()
 	}
 	State->bCancelRequested.store(true);
 	FWriteScopeLock _(State->Lock);
+	State->TransferEndTime = FMonotonicTimePoint::Now();
 	State->Status = EBuildTransferStatus::Canceled;
 }
 
@@ -723,6 +748,8 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 	// Avoid spamming this if the service is down.
 	if (FailedLoginAttempts > UE_BUILDSERVERINSTANCE_MAX_FAILED_LOGIN_ATTEMPTS)
 	{
+		UE_LOG(LogBuildServiceInstance, Display,
+			TEXT("OidcToken: Skipping token refresh due to failed login attempts (%d)."), FailedLoginAttempts);
 		return false;
 	}
 
@@ -737,6 +764,8 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 	// If the token was updated while we waited to take the lock, then it should now be valid.
 	if (Access && Access->GetSerial() > WantsToUpdateTokenSerial)
 	{
+		UE_LOG(LogBuildServiceInstance, Display,
+			TEXT("OidcToken: Skipping token refresh due to token serial change."));
 		return true;
 	}
 
@@ -754,7 +783,7 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 
 		const double ExpiryTimeSeconds = (TokenExpiresAt - FDateTime::UtcNow()).GetTotalSeconds();
 		UE_LOG(LogBuildServiceInstance, Display,
-			TEXT("OidcToken: Logged in to HTTP DDC services. Expires at %s which is in %.0f seconds."),
+			TEXT("OidcToken: Logged in to HTTP Build services. Expires at %s which is in %.0f seconds."),
 			*TokenExpiresAt.ToString(), ExpiryTimeSeconds);
 		SetAccessTokenAndUnlock(Lock, AccessTokenString, ExpiryTimeSeconds);
 		return true;
@@ -793,9 +822,15 @@ FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Tok
 		// Schedule a refresh of the token ahead of expiry time (this will not work in commandlets)
 		if (!IsRunningCommandlet())
 		{
+			UE_LOG(LogBuildServiceInstance, Display,
+				TEXT("OidcToken: Scheduling token refresh in %.0f seconds."),
+				float(FMath::Min(RefreshDelay - RefreshGracePeriod, MAX_flt)));
+
 			RefreshAccessTokenHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 				[this](float DeltaTime)
 				{
+					UE_LOG(LogBuildServiceInstance, Display,
+						TEXT("OidcToken: Executing token refresh (no interaction)."));
 					AcquireAccessToken(EDesktopLoginInteractionLevel::None);
 					return false;
 				}
@@ -950,6 +985,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		if (State->bCancelRequested.load(std::memory_order_relaxed))
 		{
 			FWriteScopeLock _(State->Lock);
+			State->TransferEndTime = FMonotonicTimePoint::Now();
 			State->Status = EBuildTransferStatus::Canceled;
 			continue;
 		}
@@ -1037,6 +1073,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			break;
 		}
 
+		UE_LOG(LogBuildServiceInstance, Display, TEXT("Running: \"%s\" %s."), *ZenUtilityPath, *CommandLineArgs);
 		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineArgs, FPaths::GetPath(ZenUtilityPath), true);
 		MonitoredUtilityProcess.OnOutput().BindSPLambda(State, [State](FString Output)
 		{
@@ -1096,14 +1133,19 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			FString LogFilename = State->GetLogFilename();
 			FOutputDeviceFile::CreateBackupCopy(*LogFilename);
 			State->OutputLogFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*LogFilename, FILEWRITE_Silent | FILEWRITE_AllowRead));
+			State->OutputLogFile->Logf(TEXT("Running: \"%s\" %s"), *ZenUtilityPath, *CommandLineArgs);
+			State->OutputLogFile->Flush();
 			State->Status = EBuildTransferStatus::Active;
+			State->TransferStartTime = FMonotonicTimePoint::Now();
 		}
 
 		if (!MonitoredUtilityProcess.Launch())
 		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to download build: '%s'."), *ZenUtilityPath);
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to download build."));
 			FWriteScopeLock _(State->Lock);
+			State->TransferEndTime = FMonotonicTimePoint::Now();
 			State->Status = EBuildTransferStatus::Failed;
+			State->OutputLogFile->Logf(TEXT("Failed to launch."));
 			State->OutputLogFile.Reset();
 			continue;
 		}
@@ -1137,9 +1179,12 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					FPlatformProcess::Sleep(0.2f);
 				}
 
-				UE_LOG(LogBuildServiceInstance, Display, TEXT("Launch of zen utility for downloading build data: '%s' canceled."), *ZenUtilityPath);
 				FWriteScopeLock _(State->Lock);
+				State->TransferEndTime = FMonotonicTimePoint::Now();
 				State->Status = EBuildTransferStatus::Canceled;
+				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
+				UE_LOG(LogBuildServiceInstance, Display, TEXT("Transfer canceled after 0.1f minutes."), DurationSeconds/60.0f);
+				State->OutputLogFile->Logf(TEXT("Transfer canceled after %.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
 				break;
 			}
@@ -1152,7 +1197,11 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			{
 				FWriteScopeLock _(State->Lock);
 				State->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+				State->TransferEndTime = FMonotonicTimePoint::Now();
 				State->Status = EBuildTransferStatus::Succeeded;
+				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
+				UE_LOG(LogBuildServiceInstance, Display, TEXT("Transfer completed successfully after 0.1f minutes."), DurationSeconds/60.0f);
+				State->OutputLogFile->Logf(TEXT("Transfer completed successfully after %.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
 			}
 			else
@@ -1160,7 +1209,10 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				FWriteScopeLock _(State->Lock);
 				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for downloading build data: '%s' (%d). Output: '%s'"), *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *State->GetRecentOutput());
 				State->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+				State->TransferEndTime = FMonotonicTimePoint::Now();
 				State->Status = EBuildTransferStatus::Failed;
+				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
+				State->OutputLogFile->Logf(TEXT("Unexpected return code (%d) from transfer after %.1f minutes"), State->ReturnCode, DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
 			}
 		}

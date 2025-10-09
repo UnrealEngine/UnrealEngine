@@ -12,6 +12,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
+#include "Misc/MonotonicTime.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
@@ -103,6 +104,8 @@ public:
 		UE_API FString GetRecentOutput() const;
 		UE_API EBuildTransferStatus GetStatus() const;
 		UE_API FString GetLogFilename() const;
+
+		UE_API FMonotonicTimeSpan GetTransferDuration() const;
 
 		UE_API bool GetCurrentProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const;
 		UE_API bool GetOverallProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const;

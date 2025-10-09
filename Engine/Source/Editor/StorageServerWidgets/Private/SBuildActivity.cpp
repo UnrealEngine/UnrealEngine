@@ -26,6 +26,7 @@ namespace UE::BuildActivity::Internal
 		const FName ColStatus = TEXT("Status");
 		const FName ColName = TEXT("Name");
 		const FName ColPlatform = TEXT("Platform");
+		const FName ColDuration = TEXT("Duration");
 		const FName ColDescription = TEXT("Description");
 		const FName ColActions = TEXT("Actions");
 	}
@@ -99,8 +100,10 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 					.FillWidth(0.2f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
 				+ SHeaderRow::Column(FBuildActivityIds::ColPlatform).DefaultLabel(LOCTEXT("BuildActivity_ActivityPlatform", "Platform"))
 					.FillWidth(0.1f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
+				+ SHeaderRow::Column(FBuildActivityIds::ColDuration).DefaultLabel(LOCTEXT("BuildActivity_ActivityDuration", "Duration"))
+					.FillWidth(0.05f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
 				+ SHeaderRow::Column(FBuildActivityIds::ColDescription).DefaultLabel(LOCTEXT("BuildActivity_ActivityDescription", "Description"))
-					.FillWidth(0.54f).HAlignCell(HAlign_Fill).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
+					.FillWidth(0.49f).HAlignCell(HAlign_Fill).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 				+ SHeaderRow::Column(FBuildActivityIds::ColActions).DefaultLabel(LOCTEXT("BuildActivity_ActivityActions", "Actions"))
 					.FillWidth(0.06f).HAlignCell(HAlign_Fill).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 			)
@@ -472,6 +475,28 @@ SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
 					.Text(FText::FromString(BuildActivity->Platform))
 				];
+	}
+	else if (ColumnName == FBuildActivityIds::ColDuration)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(1.f, 1.f)
+			[
+				SNew(STextBlock)
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
+					.Text_Lambda([this]()
+						{
+							UE::FMonotonicTimeSpan Span(BuildActivity->Transfer.GetTransferDuration());
+							if (Span.IsZero())
+							{
+								return FText::FromString(FString());
+							}
+							else
+							{
+								return FText::AsTimespan(FTimespan::FromSeconds(Span.ToSeconds()));
+							}
+						})
+			];
 	}
 	else if (ColumnName == FBuildActivityIds::ColDescription)
 	{

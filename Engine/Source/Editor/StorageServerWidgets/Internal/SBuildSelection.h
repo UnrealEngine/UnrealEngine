@@ -119,6 +119,7 @@ private:
 	bool ReadSetting(FStringView InKeyName, FString& OutValue);
 
 	void SetUserSelectedProjectDictionaryRoot(FStringView InRoot);
+	void SetFallbackProjectDictionaryRoot(FStringView InRoot);
 
 	static FString SanitizeForPath(const FString& InString);
 	static FString SanitizeForZenId(const FString& InString);
@@ -134,6 +135,7 @@ private:
 
 	TMap<FString, FString> EngineInstallations;
 
+	FString FallbackProjectDictionaryRootDir;
 	TUniquePtr<FUProjectDictionary> FallbackProjectDictionary;
 
 	FString UserSelectedProjectDictionaryRootDir;
