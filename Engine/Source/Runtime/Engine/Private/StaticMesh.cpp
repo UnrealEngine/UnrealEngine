@@ -5336,6 +5336,12 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 	if (PropertyName == UStaticMesh::GetNaniteSettingsMemberName())
 	{
 		CheckForMissingShaderModels();
+
+		if (GetNaniteSettings().bEnabled)
+		{
+			// If Nanite was enabled we can no longer do fast build
+			bDoFastBuild = false;
+		}
 	}
 
 	UStaticMesh::FBuildParameters BuildParameters;
