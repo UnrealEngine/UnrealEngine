@@ -1319,6 +1319,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void PostEditImport() override;
 	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;
+	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	//~ End UObject Interface
 
 	LANDSCAPE_API void InitializeProxyLayersWeightmapUsage();
