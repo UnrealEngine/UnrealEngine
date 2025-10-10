@@ -258,7 +258,7 @@ UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDequantizeSeri
 	UE_NET_ASSERT_EQ(InstancedStruct0, InstancedStruct1);
 }
 
-UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestSerializeDeltaEqualStates)
+UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestSerializeDeltaEqualUnsetInstances)
 {
 	QuantizeTwoStates();
 	SerializeDelta();
@@ -266,12 +266,31 @@ UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestSerializeDelta
 
 UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestSerializeDeltaNonEqualStates)
 {
-	SetNonDefaultInstanceState();
+	// Equal types but different states
+	InstancedStruct0.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct0.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 4711U;
+
+	InstancedStruct1.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct1.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 711U;
+
 	QuantizeTwoStates();
 	SerializeDelta();
 }
 
-UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDeserializeDeltaEqualStates)
+UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestSerializeDeltaNonEqualTypes)
+{
+	// Different types
+	InstancedStruct0.InitializeAs<FStructForInstancedStructTestWithArray>();
+	InstancedStruct0.GetMutable<FStructForInstancedStructTestWithArray>().ArrayOfTestB.SetNum(17);
+
+	InstancedStruct1.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct1.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 711U;
+
+	QuantizeTwoStates();
+	SerializeDelta();
+}
+
+UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDeserializeDeltaEqualUnsetInstances)
 {
 	QuantizeTwoStates();
 	SerializeDelta();
@@ -280,15 +299,68 @@ UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDeserializeDel
 
 UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDeserializeDeltaNonEqualStates)
 {
-	SetNonDefaultInstanceState();
+	// Equal types but different states
+	InstancedStruct0.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct0.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 4711U;
+
+	InstancedStruct1.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct1.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 711U;
+
 	QuantizeTwoStates();
 	SerializeDelta();
 	DeserializeDelta();
 }
 
-UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDequantizeDeltaSerializedState)
+UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDeserializeDeltaNonEqualTypes)
 {
-	SetNonDefaultInstanceState();
+	// Different types
+	InstancedStruct0.InitializeAs<FStructForInstancedStructTestWithArray>();
+	InstancedStruct0.GetMutable<FStructForInstancedStructTestWithArray>().ArrayOfTestB.SetNum(17);
+
+	InstancedStruct1.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct1.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 711U;
+
+	QuantizeTwoStates();
+	SerializeDelta();
+	DeserializeDelta();
+}
+
+UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDequantizeDeltaSerializedUnsetInstances)
+{
+	QuantizeTwoStates();
+	SerializeDelta();
+	DeserializeDelta();
+	Dequantize();
+
+	UE_NET_ASSERT_EQ(InstancedStruct0, InstancedStruct1);
+}
+
+UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDequantizeDeltaSerializedNonEqualStates)
+{
+	// Equal types but different states
+	InstancedStruct0.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct0.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 4711U;
+
+	InstancedStruct1.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct1.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 711U;
+
+	QuantizeTwoStates();
+	SerializeDelta();
+	DeserializeDelta();
+	Dequantize();
+
+	UE_NET_ASSERT_EQ(InstancedStruct0, InstancedStruct1);
+}
+
+UE_NET_TEST_FIXTURE(FTestInstancedStructNetSerializerFixture, TestDequantizeDeltaSerializedNonEqualTypes)
+{
+	// Different types
+	InstancedStruct0.InitializeAs<FStructForInstancedStructTestWithArray>();
+	InstancedStruct0.GetMutable<FStructForInstancedStructTestWithArray>().ArrayOfTestB.SetNum(17);
+
+	InstancedStruct1.InitializeAs<FStructForInstancedStructTestA>();
+	InstancedStruct1.GetMutable<FStructForInstancedStructTestA>().SomeUint16 += 711U;
+
 	QuantizeTwoStates();
 	SerializeDelta();
 	DeserializeDelta();
