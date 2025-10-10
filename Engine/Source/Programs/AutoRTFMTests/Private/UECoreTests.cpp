@@ -9,6 +9,7 @@
 #include "AutoRTFMTesting.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/MallocLeakDetection.h"
 #include "HAL/ThreadHeartBeat.h"
@@ -2326,6 +2327,26 @@ TEST_CASE("UECore.FInlineLogTemplate")
 		{
 			UE::FInlineLogTemplate LogTempl(FText::FromString("Dog"));
 			AutoRTFM::AbortTransaction();
+		});
+	}
+}
+
+TEST_CASE("UECore.UnifiedError")
+{
+	SECTION("Commit")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::UnifiedError::FError Err = UE::UnifiedError::Core::CancellationError::MakeError();
+			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
+		});
+	}
+	SECTION("Abort")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE::UnifiedError::FError Err = UE::UnifiedError::Core::CancellationError::MakeError();
+			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
 		});
 	}
 }
