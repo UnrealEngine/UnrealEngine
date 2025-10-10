@@ -58,6 +58,10 @@ namespace Metasound::Frontend
 							LOCTEXT("OnFinishedWarning", "\"On Finished\" should be connected for OneShot MetaSound sources. For sources with undefined duration (e.g. looping), remove the OneShot interface and use an audio component to avoid leaking the source."),
 						}
 					};
+#if WITH_EDITOR
+					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description",
+						"For MetaSounds that are not looping nor infinite. Provides an output trigger to tell when the MetaSound is finished.");
+#endif
 				}
 			};
 
@@ -99,11 +103,17 @@ namespace Metasound::Frontend
 					{
 						{
 							LOCTEXT("StartTime", "Start Time"),
-							LOCTEXT("StartTime Description", "The StartTime of the source passed into the MetaSound from the Gameplay API."),
+							LOCTEXT("StartTime Description", "[0, Duration] The StartTime of the source passed into the MetaSound from the Gameplay API."),
 							GetMetasoundDataTypeName<FTime>(),
 							Inputs::StartTime
 						}
 					};
+#if WITH_EDITOR
+					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description",
+						"Provides the start time (from 0) to seek into the sound as its played. Works from Gameplay API and Sequencer.\n"
+						"The MetaSound itself will need to determine what to do with this input.\n"
+						"In the simplest case, a MetaSound with a single Wave Player can route StartTime into the Wave Player's StartTime.");
+#endif
 				}
 			};
 
