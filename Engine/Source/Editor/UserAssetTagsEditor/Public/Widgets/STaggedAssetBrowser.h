@@ -17,6 +17,7 @@
 
 #define UE_API USERASSETTAGSEDITOR_API
 
+class UTaggedAssetBrowserMenuContext;
 struct FAssetPickerConfig;
 
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateAssetWidget, const FAssetData& Asset)
@@ -257,6 +258,8 @@ private:
 
 	TSharedPtr<class STaggedAssetBrowserSections> SectionsSlotWidget;
 	TSharedPtr<SWidget> PrimaryFiltersSlotWidget;
+
+	TStrongObjectPtr<UTaggedAssetBrowserMenuContext> ThisContext;
 
 	struct FDefaultDetailsTabMembers : public TSharedFromThis<FDefaultDetailsTabMembers>
 	{
