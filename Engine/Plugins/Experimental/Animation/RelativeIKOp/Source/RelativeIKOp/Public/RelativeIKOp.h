@@ -270,7 +270,7 @@ private:
 
 	void UpdatePropPinTransform(
 		FName SourceBoneName,
-		const FTransform& SourceBonePose,
+		const FTransform& TargetBonePose,
 		const TArray<int32>& EffectIndices,
 		FDebugRelativeIKDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
