@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -141,13 +142,13 @@ namespace UnrealBuildBase
 		/// <param name="bNoCompile"></param>
 		/// <param name="bUseBuildRecords"></param>
 		/// <param name="bBuildSuccess"></param>
-		/// <param name="OnBuildingProjects">Action to invoke when projects get built</param>
 		/// <param name="Logger"></param>
 		/// <returns>Collection of all the projects.  They will have been compiled.</returns>
 		public static HashSet<FileReference> InitializeScriptModules(Rules.RulesFileType RulesFileType,
 			string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders, bool bForceCompile, bool bNoCompile, bool bUseBuildRecords,
-			out bool bBuildSuccess, Action<int> OnBuildingProjects, ILogger Logger)
+			out bool bBuildSuccess, ILogger Logger)
 		{
+			Stopwatch Timer = Stopwatch.StartNew();
 			List<DirectoryReference> GameDirectories = GetGameDirectories(ScriptsForProjectFileName, Logger);
 			List<DirectoryReference> AdditionalDirectories = GetAdditionalDirectories(AdditionalScriptsFolders);
 			List<DirectoryReference> GameBuildDirectories = GetAdditionalBuildDirectories(GameDirectories);
@@ -160,12 +161,15 @@ namespace UnrealBuildBase
 				.. AdditionalDirectories,
 			];
 			BaseDirectories = BaseDirectories.Distinct().ToList();
+			Logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", BaseDirectories.Count, Timer.Elapsed.TotalSeconds);
 
+			Timer.Restart();
 			HashSet<FileReference> FoundProjects =
 				[.. Rules.FindAllRulesSourceFiles(RulesFileType,
 				// Project scripts require source engine builds
 				GameFolders: Unreal.IsEngineInstalled() ? GameDirectories : [],
 				ForeignPlugins: null, AdditionalSearchPaths: [.. AdditionalDirectories, .. GameBuildDirectories])];
+			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count(), Timer.Elapsed.TotalSeconds);
 
 			BuildFlags BuildFlags = BuildFlags.None;
 			if (bForceCompile)
@@ -203,7 +207,6 @@ namespace UnrealBuildBase
 					null,
 					EngineBuildFlags,
 					out bEngineBuildSuccess,
-					OnBuildingProjects,
 					Logger);
 
 				bool bProjectBuildSuccess = false;
@@ -220,7 +223,6 @@ namespace UnrealBuildBase
 					null,
 					ProjectBuildFlags,
 					out bProjectBuildSuccess,
-					OnBuildingProjects,
 					Logger);
 
 				bBuildSuccess = bEngineBuildSuccess && bProjectBuildSuccess;
@@ -235,7 +237,7 @@ namespace UnrealBuildBase
 			}
 			else
 			{
-				BuildResults = Build(RulesFileType, FoundProjects, BaseDirectories, null, BuildFlags, out bBuildSuccess, OnBuildingProjects, Logger);
+				BuildResults = Build(RulesFileType, FoundProjects, BaseDirectories, null, BuildFlags, out bBuildSuccess, Logger);
 			}
 
 			return GetTargetPaths(BuildResults);
@@ -274,12 +276,11 @@ namespace UnrealBuildBase
 		/// <param name="DefineConstants">Collection of constants to be added to the project</param>
 		/// <param name="BuildFlags">Collection of flags to customize compilation</param>
 		/// <param name="bBuildSuccess"></param>
-		/// <param name="OnBuildingProjects">Action to invoke when projects get built</param>
 		/// <param name="Logger"></param>
 		/// <returns>Collection of all the projects.  They will have been compiled.</returns>
 		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(Rules.RulesFileType RulesFileType,
 			HashSet<FileReference> FoundProjects, IEnumerable<DirectoryReference> BaseDirectories, IEnumerable<string>? DefineConstants,
-			BuildFlags BuildFlags, out bool bBuildSuccess, Action<int> OnBuildingProjects, ILogger Logger)
+			BuildFlags BuildFlags, out bool bBuildSuccess, ILogger Logger)
 		{
 			CsProjBuildHook Hook = new Hook(Logger, RulesFileType);
 
@@ -383,7 +384,7 @@ namespace UnrealBuildBase
 			}
 
 			// Fall back to the slower approach: use msbuild to load csproj files & build as necessary
-			return Build(FoundProjects, BuildFlags.HasFlag(BuildFlags.ForceCompile), out bBuildSuccess, Hook, BaseDirectories, DefineConstants, OnBuildingProjects, Logger);
+			return Build(FoundProjects, BuildFlags.HasFlag(BuildFlags.ForceCompile), out bBuildSuccess, Hook, BaseDirectories, DefineConstants, Logger);
 		}
 
 		/// <summary>
@@ -394,9 +395,9 @@ namespace UnrealBuildBase
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> FoundProjects,
 			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook Hook, IEnumerable<DirectoryReference> BaseDirectories,
-			IEnumerable<string>? DefineConstants, Action<int> OnBuildingProjects, ILogger Logger)
+			IEnumerable<string>? DefineConstants, ILogger Logger)
 		{
-			return CsProjBuilder.Build(FoundProjects, bForceCompile, out bBuildSuccess, Hook, BaseDirectories, DefineConstants ?? ([]), OnBuildingProjects, Logger);
+			return CsProjBuilder.Build(FoundProjects, bForceCompile, out bBuildSuccess, Hook, BaseDirectories, DefineConstants ?? ([]), Logger);
 		}
 
 		/// <summary>

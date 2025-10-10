@@ -57,18 +57,17 @@ namespace EpicGames.MsBuild
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <param name="baseDirectories">Base directories of the engine and project</param>
 		/// <param name="defineConstants">Collection of constants to be defined while building projects</param>
-		/// <param name="onBuildingProjects">Action invoked to notify caller regarding the number of projects being built</param>
 		/// <param name="logger">Destination logger</param>
 		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> foundProjects,
 			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
-			IEnumerable<string> defineConstants, Action<int> onBuildingProjects, ILogger logger)
+			IEnumerable<string> defineConstants, ILogger logger)
 		{
 
 			// Register the MS build path prior to invoking the internal routine.  By not having the internal routine
 			// inline, we avoid having the issue of the Microsoft.Build libraries being resolved prior to the build path
 			// being set.
 			RegisterMsBuildPath(hook);
-			return BuildInternal(foundProjects, bForceCompile, out bBuildSuccess, hook, baseDirectories, defineConstants, onBuildingProjects, logger);
+			return BuildInternal(foundProjects, bForceCompile, out bBuildSuccess, hook, baseDirectories, defineConstants, logger);
 		}
 
 		/// <summary>
@@ -80,13 +79,12 @@ namespace EpicGames.MsBuild
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <param name="baseDirectories">Base directories of the engine and project</param>
 		/// <param name="defineConstants">Collection of constants to be defined while building projects</param>
-		/// <param name="onBuildingProjects">Action invoked to notify caller regarding the number of projects being built</param>
 		/// <param name="logger">Destination logger</param>
 		private static Dictionary<FileReference, CsProjBuildRecordEntry> BuildInternal(HashSet<FileReference> foundProjects,
-			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories, IEnumerable<string> defineConstants,
-			Action<int> onBuildingProjects, ILogger logger)
+			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			IEnumerable<string> defineConstants, ILogger logger)
 		{
-			Stopwatch stopwatch = new();
+			Stopwatch stopwatch = Stopwatch.StartNew();
 			FileReference csharpTargetsFile = FileReference.Combine(hook.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.CSharp.targets");
 			Dictionary<string, string> globalProperties = new Dictionary<string, string>
 			{
@@ -113,6 +111,7 @@ namespace EpicGames.MsBuild
 			using ProjectCollection projectCollection = new ProjectCollection(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
 			ConcurrentBag<FileReference> platformSpecificProjects = new();
+			logger.LogDebug("Setup {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, stopwatch.Elapsed.TotalSeconds);
 
 			stopwatch.Restart();
 			// Load all found projects
@@ -255,7 +254,7 @@ namespace EpicGames.MsBuild
 				buildRecords.AddOrUpdate(entry.ProjectFile, entry, (key, oldValue) => entry);
 			});
 
-			logger.LogDebug("Generate build records {Count} projects time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
+			logger.LogDebug("Generate {Count} projects build records time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
 
 			// Ensure no projects are set to the same OutputPath, as this will cause build issues with multiprocess compiling
 			{
@@ -296,7 +295,7 @@ namespace EpicGames.MsBuild
 
 			if (outOfDateProjects.Any())
 			{
-				onBuildingProjects(outOfDateProjects.Count());
+				logger.LogInformation("Building {Count} projects...", outOfDateProjects.Count());
 
 				IEnumerable<FileReference> singleBuildProjects = outOfDateProjects.Intersect(platformSpecificProjects);
 				bBuildSuccess = RunDotnetBuildAsync(outOfDateProjects.Except(singleBuildProjects), globalProperties, hook, logger, default).Result;
@@ -478,8 +477,7 @@ namespace EpicGames.MsBuild
 
 			using IDisposable mutex = await mutexTask;
 
-			Stopwatch stopwatch = new();
-			stopwatch.Start();
+			Stopwatch stopwatch = Stopwatch.StartNew();
 
 			FileReference buildProject;
 			if (projects.Count() > 1)
