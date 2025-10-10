@@ -1349,6 +1349,11 @@ void UPCGComponent::SetSchedulingPolicyClass(TSubclassOf<UPCGSchedulingPolicyBas
 	RefreshSchedulingPolicy();
 }
 
+const FPCGRuntimeGenerationRadii& UPCGComponent::GetGenerationRadii() const
+{
+	return (bOverrideGenerationRadii || !GetGraph()) ? GenerationRadii : GetGraph()->GenerationRadii;
+}
+
 double UPCGComponent::GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
 	const double Multiplier = FMath::Max(PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnAnyThread(), 0.0f);
@@ -2521,7 +2526,7 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 	const FName MemberName = PropertyChangedEvent.MemberProperty->GetFName();
 
-	if (MemberName == GET_MEMBER_NAME_CHECKED(UPCGComponent, GenerationRadii))
+	if (MemberName == GET_MEMBER_NAME_CHECKED(UPCGComponent, GenerationRadii) || MemberName == GET_MEMBER_NAME_CHECKED(UPCGComponent, bOverrideGenerationRadii))
 	{
 		// RuntimeGen will automatically pick up any changes to generation radii, we don't need to do any work here.
 		return;
