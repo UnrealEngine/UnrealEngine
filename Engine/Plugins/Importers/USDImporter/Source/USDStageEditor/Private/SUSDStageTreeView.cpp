@@ -849,7 +849,7 @@ TSharedPtr<SWidget> SUsdStageTreeView::ConstructPrimContextMenu()
 				FCanExecuteAction::CreateLambda(
 					[this]()
 					{
-						return SUsdStageTreeView::DoesPrimExistOnEditTarget() && GetSelectedItems().Num() == 1;
+						return GetSelectedItems().Num() == 1;
 					}
 				)
 			),
@@ -885,7 +885,7 @@ TSharedPtr<SWidget> SUsdStageTreeView::ConstructPrimContextMenu()
 				FCanExecuteAction::CreateLambda(
 					[this]()
 					{
-						return SUsdStageTreeView::DoesPrimExistOnEditTarget() && GetSelectedItems().Num() == 1;
+						return GetSelectedItems().Num() == 1;
 					}
 				)
 			),
