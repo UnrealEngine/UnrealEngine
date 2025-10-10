@@ -1230,7 +1230,7 @@ public:
 
 	/** Returns the name of a currently active state in a state machine. */
 	UFUNCTION(BlueprintPure, Category="Animation|State Machines", meta=(BlueprintInternalUseOnly = "true", AnimGetter = "true", BlueprintThreadSafe))
-	ENGINE_API FName GetCurrentStateName(int32 MachineIndex);
+	ENGINE_API FName GetCurrentStateName(int32 MachineIndex) const;
 
 	/** Sets a morph target to a certain weight. */
 	UFUNCTION(BlueprintCallable, Category="Animation|Morph Targets")
