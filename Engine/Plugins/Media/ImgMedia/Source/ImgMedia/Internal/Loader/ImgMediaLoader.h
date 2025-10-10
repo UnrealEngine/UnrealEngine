@@ -658,6 +658,9 @@ private:
 private:
 	bool RequestFrame(int32 FrameNumber, float PlayRate, bool Loop);
 
+	/** When using a global cache, handles the case when the last requested frame might have been evicted. */
+	void HandleGlobalCacheFrameEviction();
+	
 	/** Index of the previously requested frame. */
 	int32 LastRequestedFrame;
 	/** Counter used to retry loading frames again. */
