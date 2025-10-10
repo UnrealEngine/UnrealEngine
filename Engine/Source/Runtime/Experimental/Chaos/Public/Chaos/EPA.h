@@ -8,6 +8,7 @@
 #include "ChaosCheck.h"
 #include "ChaosLog.h"
 #include "Templates/Function.h"
+#include <algorithm>
 
 namespace Chaos
 {
