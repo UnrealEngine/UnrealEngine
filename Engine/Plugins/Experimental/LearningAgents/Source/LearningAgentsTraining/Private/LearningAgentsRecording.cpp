@@ -24,6 +24,16 @@ namespace UE::Learning::Agents::Recording::Private
 	static constexpr int32 VersionNumber = 1;
 }
 
+int32 UE::Learning::Agents::Recording::GetMagicNumber() 
+{ 
+	return UE::Learning::Agents::Recording::Private::MagicNumber; 
+}
+
+int32 UE::Learning::Agents::Recording::GetVersionNumber() 
+{ 
+	return UE::Learning::Agents::Recording::Private::VersionNumber; 
+}
+
 void ULearningAgentsRecording::ResetRecording()
 {
 	Schemas.Empty();

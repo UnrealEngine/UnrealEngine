@@ -13,6 +13,12 @@
 
 #define UE_API LEARNINGAGENTSTRAINING_API
 
+namespace UE::Learning::Agents::Recording
+{
+	UE_API int32 GetMagicNumber();
+	UE_API int32 GetVersionNumber();
+}
+
 /** A schema entry. */
 USTRUCT(BlueprintType)
 struct FLearningAgentsSchema
@@ -95,7 +101,7 @@ public:
 
 	/** Resets this recording asset to be empty. */
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
-	UE_API void ResetRecording();
+	UE_API virtual void ResetRecording();
 
 	/** Appends the recording from "RecordingFile" to this recording.  */
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
@@ -115,7 +121,7 @@ public:
 
 	/** Load this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	UE_API void LoadRecordingFromFile(const FFilePath& File, const FName& SchemaName, const FGameplayTag& Tag, TArray<FLearningAgentsRecord>& OutRecords);
+	UE_API virtual void LoadRecordingFromFile(const FFilePath& File, const FName& SchemaName, const FGameplayTag& Tag, TArray<FLearningAgentsRecord>& OutRecords);
 
 	/** Save this recording to a file. */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LearningAgents", meta = (RelativePath))
