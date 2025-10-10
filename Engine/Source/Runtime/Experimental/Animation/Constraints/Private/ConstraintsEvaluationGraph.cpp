@@ -5,6 +5,7 @@
 #include "ConstraintsManager.h"
 #include "ConstraintSubsystem.h"
 #include "Algo/TopologicalSort.h"
+#include "Transform/TransformableHandleUtils.h"
 
 namespace ConstraintsEvaluationGraph
 {
@@ -201,7 +202,7 @@ void FConstraintsEvaluationGraph::Evaluate(FConstraintNode* InNode)
 	
 	if (Constraint->IsFullyActive() && InNode->ConstraintTick->IsTickFunctionRegistered() && InNode->ConstraintTick->IsTickFunctionEnabled())
 	{
-		Constraint->Evaluate();
+		Constraint->Evaluate(TransformableHandleUtils::SkipTicking());
 	}
 	InNode->bMarkedForEvaluation = false;
 
