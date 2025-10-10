@@ -10,6 +10,7 @@
 
 #define UE_API STATETREEEDITORMODULE_API
 
+class FAssetRegistryTagsContext;
 class UStateTree;
 class UStateTreeEditorData;
 class UStateTreeEditorSchema;
@@ -72,6 +73,13 @@ public:
 		return RegisterLayoutExtensions;
 	}
 
+	DECLARE_EVENT_TwoParams(FStateTreeEditorModule, FOnAssetRegistryTags, TNotNull<const UStateTree*> /*StateTree*/, FAssetRegistryTagsContext& /*Context*/);
+	/** Handle GetAssetRegistryTags for a state tree asset. */
+	FOnAssetRegistryTags& OnAssetRegistryTags()
+	{
+		return AssetRegistryTags;
+	}
+
 	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FValidateStateTree, TNotNull<UStateTree*> StateTree);
 	/**
 	 * Handle the validation a state tree asset.
@@ -99,7 +107,7 @@ public:
 
 	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FPostInternalCompile, const UE::StateTree::Compiler::FPostInternalContext&);
 	/**
-	 * Handle post internal compilation for all state tree assets.
+	 * Handle post internal compilation for a state tree asset.
 	 * The state tree asset compiled successfully.
 	 * @note Use the UStateTreeEditorDataExtension::HandlePostInternalCompile for controlling a single asset.
 	 * @note Use the UStateTreeEditorSchema::HandlePostInternalCompile for controlling a type of state tree asset.
@@ -120,8 +128,11 @@ public:
 	void RegisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorSchema> EditorSchema);
 	/** Unregister the editor schema type for a specific schema. */
 	void UnregisterEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema);
-	/** Get the editor data type for a specific schema. */
+	/** Get the editor schema type for a specific schema. */
 	TNonNullSubclassOf<UStateTreeEditorSchema> GetEditorSchemaClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const;
+
+private:
+	void HandleRequestAssetRegistryTags(TNotNull<const UStateTree*> InStateTree, FAssetRegistryTagsContext& Context);
 
 protected:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
@@ -147,6 +158,7 @@ protected:
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;
 
+	FOnAssetRegistryTags AssetRegistryTags;
 	FValidateStateTree PreValidateStateTree;
 	FValidateStateTree ValidateStateTree;
 	FPostInternalCompile PostInternalCompile;

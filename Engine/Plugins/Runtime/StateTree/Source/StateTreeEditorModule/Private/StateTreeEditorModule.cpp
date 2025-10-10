@@ -29,14 +29,17 @@
 #include "StateTreeCompilerLog.h"
 #include "StateTreeCompilerManager.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeDelegatesInternal.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorCommands.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
+#include "UObject/AssetRegistryTagsContext.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -83,7 +86,11 @@ FStateTreeEditorModule* FStateTreeEditorModule::GetModulePtr()
 
 void FStateTreeEditorModule::StartupModule()
 {
-	UE::StateTree::Delegates::OnRequestEditorHash.BindLambda([](const UStateTree& InStateTree) -> uint32 { return UStateTreeEditingSubsystem::CalculateStateTreeHash(&InStateTree); });
+	UE::StateTree::Delegates::OnRequestEditorHash.BindLambda([](const UStateTree& InStateTree) -> uint32
+		{
+			return UStateTreeEditingSubsystem::CalculateStateTreeHash(&InStateTree);
+		});
+	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.BindRaw(this, &FStateTreeEditorModule::HandleRequestAssetRegistryTags);
 	UE::StateTree::Compiler::FCompilerManager::Startup();
 
 	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
@@ -165,6 +172,7 @@ void FStateTreeEditorModule::ShutdownModule()
 	NodeClassCache.Reset();
 
 	UE::StateTree::Compiler::FCompilerManager::Shutdown();
+	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.Unbind();
 	UE::StateTree::Delegates::OnRequestEditorHash.Unbind();
 }
 
@@ -185,6 +193,31 @@ TSharedPtr<FStateTreeNodeClassCache> FStateTreeEditorModule::GetNodeClassCache()
 {
 	check(NodeClassCache.IsValid());
 	return NodeClassCache;
+}
+
+void FStateTreeEditorModule::HandleRequestAssetRegistryTags(TNotNull<const UStateTree*> InStateTree, FAssetRegistryTagsContext& Context)
+{
+	// Notify the module, schema, and extension. Use that order to go from the less specific to the more specific.
+	OnAssetRegistryTags().Broadcast(InStateTree, Context);
+
+	if (UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(InStateTree->EditorData))
+	{
+		if (EditorData->Schema)
+		{
+			EditorData->Schema->GetAssetRegistryTags(Context);
+		}
+		for (const UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
+		{
+			if (Extension)
+			{
+				Extension->GetAssetRegistryTags(Context);
+			}
+		}
+
+		// Add the schema tag (override previously set value).
+		const FString SchemaClassName = EditorData->Schema ? EditorData->Schema->GetClass()->GetPathName() : TEXT("");
+		Context.AddTag(UObject::FAssetRegistryTag(UE::StateTree::SchemaTag, SchemaClassName, UObject::FAssetRegistryTag::TT_Alphabetical));
+	}
 }
 
 bool FStateTreeEditorModule::FEditorTypes::HasData() const

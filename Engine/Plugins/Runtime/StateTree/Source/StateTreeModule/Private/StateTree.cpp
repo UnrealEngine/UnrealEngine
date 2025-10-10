@@ -12,6 +12,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Misc/ScopeRWLock.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeDelegatesInternal.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/DataValidation.h"
 #include "Misc/EnumerateRange.h"
@@ -299,14 +300,7 @@ void UStateTree::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 void UStateTree::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	const FString SchemaClassName = Schema ? Schema->GetClass()->GetPathName() : TEXT("");
-	Context.AddTag(FAssetRegistryTag(UE::StateTree::SchemaTag, SchemaClassName, FAssetRegistryTag::TT_Alphabetical));
-
-	if (Schema)
-	{
-		Schema->GetAssetRegistryTags(Context);
-	}
-
+	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.ExecuteIfBound(this, Context);
 	Super::GetAssetRegistryTags(Context);
 }
 
