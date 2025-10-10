@@ -336,9 +336,6 @@ uint32 FShaderCompileThreadRunnableBase::Run()
 	}
 	Manager->OnShaderCompilingThreadStopped(Thread);
 
-	// Shader compiling threads own their own memory
-	//delete this;
-
 	return 0;
 }
 
