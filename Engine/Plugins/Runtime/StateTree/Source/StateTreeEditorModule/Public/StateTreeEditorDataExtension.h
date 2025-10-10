@@ -25,6 +25,15 @@ class UStateTreeEditorDataExtension : public UObject
 public:
 	/**
 	 * Validates and applies the editor data extension restrictions on the state tree owned by the extension.
+	 * This is before the engine validation. The Schema and EditorData will be correctly set.
+	 * You are allowed to modify the editor data.
+	 */
+	virtual void PreValidate()
+	{
+	}
+
+	/**
+	 * Validates and applies the editor data extension restrictions on the state tree owned by the extension.
 	 * Also serves as the "safety net" of fixing up editor data following an editor operation.
 	 * You are allowed to modify the editor data.
 	 */

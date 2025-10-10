@@ -73,6 +73,25 @@ public:
 	}
 
 	DECLARE_EVENT_OneParam(FStateTreeEditorModule, FValidateStateTree, TNotNull<UStateTree*> StateTree);
+	/**
+	 * Handle the validation a state tree asset.
+	 * This is before the engine validation. The Schema and EditorData will be correctly set.
+	 * You are allowed to modify the editor data.
+	 * @note Use the UStateTreeEditorDataExtension::PreValidate for controlling a single asset.
+	 * @note Use the UStateTreeEditorSchema::PreValidate for controlling a type of state tree asset.
+	 */
+	FValidateStateTree& OnPreValidateStateTree()
+	{
+		return PreValidateStateTree;
+	}
+
+	/**
+	 * Handle the validation a state tree asset.
+	 * Also serves as the "safety net" of fixing up editor data following an editor operation.
+	 * You are allowed to modify the editor data.
+	 * @note Use the UStateTreeEditorDataExtension::Validate for controlling a single asset.
+	 * @note Use the UStateTreeEditorSchema::Validate for controlling a type of state tree asset.
+	 */
 	FValidateStateTree& OnValidateStateTree()
 	{
 		return ValidateStateTree;
@@ -82,7 +101,7 @@ public:
 	/**
 	 * Handle post internal compilation for all state tree assets.
 	 * The state tree asset compiled successfully.
-	 * @note Use the UStateTreeEditorExtension::HandlePostInternalCompile for controlling a single asset.
+	 * @note Use the UStateTreeEditorDataExtension::HandlePostInternalCompile for controlling a single asset.
 	 * @note Use the UStateTreeEditorSchema::HandlePostInternalCompile for controlling a type of state tree asset.
 	 */
 	FPostInternalCompile& OnPostInternalCompile()
@@ -128,6 +147,7 @@ protected:
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;
 
+	FValidateStateTree PreValidateStateTree;
 	FValidateStateTree ValidateStateTree;
 	FPostInternalCompile PostInternalCompile;
 };

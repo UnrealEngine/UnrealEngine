@@ -285,31 +285,53 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		UStateTreeEditorData* EditorData = CastChecked<UStateTreeEditorData>(InStateTree->EditorData);
 		FixEditorSchema(EditorData);
 
+		// Notify the module, schema, and extension. Use that order to go from the less specific to the more specific.
+		{
+			FStateTreeEditorModule::GetModule().OnPreValidateStateTree().Broadcast(InStateTree);
+
+			// Schema validation
+			if (EditorData->EditorSchema)
+			{
+				EditorData->EditorSchema->PreValidate(InStateTree);
+			}
+
+			TArray<UStateTreeEditorDataExtension*> LocalExtensions = EditorData->Extensions;
+			for (UStateTreeEditorDataExtension* Extension : LocalExtensions)
+			{
+				if (Extension)
+				{
+					Extension->PreValidate();
+				}
+			}
+		}
+
 		EditorData->ReparentStates();
 		EditorData->FixDuplicateIDs();
-		EditorData->UpdateBindingsInstanceStructs();
 
 		RemoveUnusedBindings(EditorData);
+		EditorData->UpdateBindingsInstanceStructs();
 		ValidateLinkedStates(EditorData);
 		UpdateLinkedStateParameters(EditorData);
 		UpdateTransactionalFlags(EditorData);
 		RemoveEmptyExtension(EditorData);
 
-		// Notify the module, schema, and extension. Use that order to go from the less specific to the more specific.
-		FStateTreeEditorModule::GetModule().OnValidateStateTree().Broadcast(InStateTree);
-
-		// Schema validation
-		if (EditorData->EditorSchema)
+		// Notify the module, schema, and extension.
 		{
-			EditorData->EditorSchema->Validate(InStateTree);
-		}
+			FStateTreeEditorModule::GetModule().OnValidateStateTree().Broadcast(InStateTree);
 
-		TArray<UStateTreeEditorDataExtension*> LocalExtensions = EditorData->Extensions;
-		for (UStateTreeEditorDataExtension* Extension : LocalExtensions)
-		{
-			if (Extension)
+			// Schema validation
+			if (EditorData->EditorSchema)
 			{
-				Extension->Validate();
+				EditorData->EditorSchema->Validate(InStateTree);
+			}
+
+			TArray<UStateTreeEditorDataExtension*> LocalExtensions = EditorData->Extensions;
+			for (UStateTreeEditorDataExtension* Extension : LocalExtensions)
+			{
+				if (Extension)
+				{
+					Extension->Validate();
+				}
 			}
 		}
 		RemoveEmptyExtension(EditorData);
