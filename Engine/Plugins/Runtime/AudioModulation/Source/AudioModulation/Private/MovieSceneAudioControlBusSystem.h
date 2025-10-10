@@ -44,7 +44,6 @@ public:
 	const AudioControlBusSectionData* GetAudioControlBusComponentEvaluationData(const FObjectKey SectionKey) const;
 	AudioControlBusSectionData* AddAudioControlBusComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey SectionKey, USoundModulatorBase* SectionData, FName ID);
 
-	IAudioModulationManager* ModulationManager = nullptr;
 	TArray<USoundModulatorBase*> Modulators;
 
 	/** Pre-animated state */
