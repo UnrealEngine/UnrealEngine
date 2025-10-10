@@ -2871,7 +2871,7 @@ public:
 
 	static FORCEINLINE uint64 PipelineStateInitializerHash(const FComputePipelineStateInitializer& Key)
 	{
-		return (uint64)Key.ComputeShader;
+		return GetTypeHash(Key.ComputeShader->GetHash());
 	}
 };
 
