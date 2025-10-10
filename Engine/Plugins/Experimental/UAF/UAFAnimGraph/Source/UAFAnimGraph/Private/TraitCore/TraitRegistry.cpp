@@ -222,7 +222,7 @@ namespace UE::UAF
 					}
 				}
 
-				TraitUIDToEntryMap.Remove(It.Key());
+				It.RemoveCurrent();
 
 				break;
 			}

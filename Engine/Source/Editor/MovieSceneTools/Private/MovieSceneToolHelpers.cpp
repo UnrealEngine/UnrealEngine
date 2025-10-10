@@ -3871,13 +3871,13 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 		}
 
 		bool bFoundMatch = false;
-		for (auto It = ObjectBindingMap.CreateConstIterator(); It; ++It)
+		for (auto It = ObjectBindingMap.CreateIterator(); It; ++It)
 		{
 			if (FCString::Strcmp(*It.Value().ToUpper(), *NodeName.ToUpper()) == 0)
 			{
 				MovieSceneToolHelpers::ImportFBXNode(NodeName, CurveAPI, Sequence, Player, TemplateID, It.Key(), Sequencer);
 
-				ObjectBindingMap.Remove(It.Key());
+				It.RemoveCurrent();
 				AllNodeNames.RemoveAt(NodeIndex);
 
 				bFoundMatch = true;

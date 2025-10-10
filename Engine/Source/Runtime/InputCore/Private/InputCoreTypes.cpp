@@ -1032,12 +1032,12 @@ void EKeys::GetAllKeys(TArray<FKey>& OutKeys)
 
 void EKeys::RemoveKeysWithCategory(const FName InCategory)
 {
-	for (TMap<FKey, TSharedPtr<FKeyDetails> >::TConstIterator It(InputKeys); It; ++It)
+	for (TMap<FKey, TSharedPtr<FKeyDetails> >::TIterator It(InputKeys); It; ++It)
 	{
 		FName KeyCategory = It.Key().GetMenuCategory();
 		if (KeyCategory.IsEqual(InCategory))
 		{
-			InputKeys.Remove(It.Key());
+			It.RemoveCurrent();
 		}
 	}
 }

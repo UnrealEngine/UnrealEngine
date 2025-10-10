@@ -207,7 +207,7 @@ bool FRemoteConfigAsyncTaskManager::AreAllTasksFinished(bool bDoRemoval)
 			if (AsyncTask->IsDone() && bDoRemoval)
 			{
 				// Remove completed tasks from the queue if so desired
-				PendingTasks.Remove(It.Key());
+				It.RemoveCurrent();
 			}
 			else
 			{

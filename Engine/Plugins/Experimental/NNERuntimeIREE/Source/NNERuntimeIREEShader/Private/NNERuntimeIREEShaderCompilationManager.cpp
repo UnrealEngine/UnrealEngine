@@ -96,7 +96,7 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessAsyncResults()
 		if (Results.FinishedJobs.Num() == Results.NumJobsQueued)
 		{
 			PendingFinalizeNNERuntimeIREEShaderMaps.Add(It.Key(), FNNERuntimeIREEShaderMapCompileResults(Results));
-			NNERuntimeIREEShaderMapJobs.Remove(It.Key());
+			It.RemoveCurrent();
 		}
 	}
 

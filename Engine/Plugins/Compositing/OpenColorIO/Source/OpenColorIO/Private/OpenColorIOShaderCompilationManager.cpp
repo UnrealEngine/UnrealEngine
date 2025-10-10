@@ -128,7 +128,7 @@ void FOpenColorIOShaderCompilationManager::ProcessAsyncResults()
 		if (Results.FinishedJobs.Num() == Results.NumJobsQueued)
 		{
 			PendingFinalizeOpenColorIOShaderMaps.Add(It.Key(), FOpenColorIOShaderMapCompileResults(Results));
-			OpenColorIOShaderMapJobs.Remove(It.Key());
+			It.RemoveCurrent();
 		}
 	}
 
