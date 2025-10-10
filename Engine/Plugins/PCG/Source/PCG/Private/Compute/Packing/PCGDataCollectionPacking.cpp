@@ -488,11 +488,18 @@ namespace PCGDataCollectionPackingHelpers
 
 	uint64 ComputePackedSizeBytes(const FPCGDataDesc& InDataDesc)
 	{
-		ensure(InDataDesc.GetElementDimension() == EPCGElementDimension::One);
+		if (!ensure(InDataDesc.GetElementDimension() == EPCGElementDimension::One))
+		{
+			return 0u;
+		}
 
 		const FPCGDataTypeIdentifier& Type = InDataDesc.GetType();
 
-		check(PCGComputeHelpers::IsTypeAllowedInDataCollection(Type));
+		if (!ensure(PCGComputeHelpers::IsTypeAllowedInDataCollection(Type)))
+		{
+			return 0u;
+		}
+
 		uint64 DataSizeBytes = PCGDataCollectionPackingConstants::DATA_HEADER_SIZE_BYTES;
 
 		for (const FPCGKernelAttributeDesc& AttributeDesc : InDataDesc.GetAttributeDescriptions())
