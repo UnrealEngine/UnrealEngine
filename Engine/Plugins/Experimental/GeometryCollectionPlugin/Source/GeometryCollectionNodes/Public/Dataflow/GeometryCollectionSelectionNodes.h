@@ -1740,6 +1740,36 @@ public:
 	FCollectionSetTransformStringValueDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+
+/**
+ *
+ * Returns number of elements in a Selection
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FGetNumElementsInSelectionDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetNumElementsInSelectionDataflowNode, "GetNumElementsInSelection", "GeometryCollection|Utilities", "")
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Selection", DataflowIntrinsic))
+	FDataflowSelectionTypes Selection;
+
+	/** Number of all (selected and non-selected) elements in the Selection */
+	UPROPERTY(meta = (DataflowOutput));
+	int32 NumElements = 0;
+
+	/** Number of selected elements in the Selection */
+	UPROPERTY(meta = (DataflowOutput));
+	int32 NumSelectedElements = 0;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FGetNumElementsInSelectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionSelectionNodes();

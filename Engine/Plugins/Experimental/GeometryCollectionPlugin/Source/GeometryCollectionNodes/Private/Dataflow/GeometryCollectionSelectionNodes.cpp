@@ -79,7 +79,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectInternalFacesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectTransformStringDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSetTransformStringValueDataflowNode);
-			;
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetNumElementsInSelectionDataflowNode);
+		
 
 		// generic input nodes
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionSetOperationDataflowNode);
@@ -1972,3 +1973,66 @@ void FCollectionSetTransformStringValueDataflowNode::Evaluate(UE::Dataflow::FCon
 		SetValue(Context, MoveTemp(CollectionToUpdate), &Collection);
 	}
 }
+
+/* ----------------------------------------------------------------------------------------------------------------------- */
+
+FGetNumElementsInSelectionDataflowNode::FGetNumElementsInSelectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	static const FName MainTypeGroup("Main");
+
+	// Inputs
+	RegisterInputConnection(&Selection)
+		.SetTypeDependencyGroup(MainTypeGroup);
+
+	// Outputs
+	RegisterOutputConnection(&Selection, &Selection)
+		.SetTypeDependencyGroup(MainTypeGroup);
+
+	RegisterOutputConnection(&NumElements);
+	RegisterOutputConnection(&NumSelectedElements);
+}
+
+void FGetNumElementsInSelectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Selection))
+	{
+		SafeForwardInput(Context, &Selection, &Selection);
+	}
+	else if (Out->IsA(&NumElements))
+	{
+		if (IsConnected(&Selection))
+		{
+			const FDataflowInput* SelectionInput = FindInput(&Selection);
+			if (SelectionInput)
+			{
+				const FDataflowSelection& InSelection = GetValue(Context, &Selection);
+
+				SetValue(Context, InSelection.Num(), &NumElements);
+
+				return;
+			}
+		}
+
+		SetValue(Context, 0, &NumElements);
+	}
+	else if (Out->IsA(&NumSelectedElements))
+	{
+		if (IsConnected(&Selection))
+		{
+			const FDataflowInput* SelectionInput = FindInput(&Selection);
+			if (SelectionInput)
+			{
+				const FDataflowSelection& InSelection = GetValue(Context, &Selection);
+
+				SetValue(Context, InSelection.NumSelected(), &NumSelectedElements);
+
+				return;
+			}
+		}
+
+		SetValue(Context, 0, &NumSelectedElements);
+	}
+}
+
+/* ----------------------------------------------------------------------------------------------------------------------- */
