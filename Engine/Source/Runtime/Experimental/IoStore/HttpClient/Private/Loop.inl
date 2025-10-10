@@ -1292,7 +1292,7 @@ void FEventLoop::FImpl::Cancel(FTicket Ticket)
 void FEventLoop::FImpl::ReceiveWork()
 {
 	uint64 FreeSlotsLoad = FreeSlots.load(std::memory_order_relaxed);
-	if (FreeSlots == PrevFreeSlots)
+	if (FreeSlotsLoad == PrevFreeSlots)
 	{
 		return;
 	}
