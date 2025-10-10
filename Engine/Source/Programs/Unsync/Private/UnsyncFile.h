@@ -201,18 +201,14 @@ public:
 	virtual int64 WriteFrom(FIOReader& Reader, const FCopyCommand& CopyCommand, FBufferView FileData, uint64* NumBytesClonedPtr) override
 	{
 		FileType* FileReader = dynamic_cast<FileType*>(&Reader.ActualReader());
-		if (FileReader)
+		if (FileReader && FileReader->IsValid())
 		{
 			// Attempt block cloning
 			FileType* FileWriter = dynamic_cast<FileType*>(this);
 			UNSYNC_ASSERT(FileWriter);
 
-			if (CloneFileRange(*FileReader, *FileWriter, CopyCommand, FileData))
+			if (CloneFileRange(*FileReader, *FileWriter, CopyCommand, FileData, NumBytesClonedPtr))
 			{
-				if (NumBytesClonedPtr)
-				{
-					*NumBytesClonedPtr += CopyCommand.Size;
-				}
 				return CopyCommand.Size;
 			}
 		}
@@ -273,7 +269,7 @@ private:
 
 // Clone file blocks via ref counting if possible.
 // FileData optionally supplies an in-memory view of the file contents that's used for writing unaligned bytes at the beginning and end of the cloned range.
-bool CloneFileRange(FWindowsFile& SourceFile, FWindowsFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData = FBufferView());
+bool CloneFileRange(FWindowsFile& SourceFile, FWindowsFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData = FBufferView(), uint64* NumBytesClonedPtr = nullptr);
 
 using FNativeFile = FWindowsFile;
 #endif	// UNSYNC_PLATFORM_WINDOWS
@@ -283,7 +279,7 @@ struct FUnixFile;
 
 // Copy file data using in-kernel copy, which also provides block cloning (reflinking) on filesystems that support it.
 // The `FileData` parameter is not used; it's only for API compatiblity with the Windows CloneFileRange() function.
-bool CloneFileRange(FUnixFile& SourceFile, FUnixFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData = FBufferView());
+bool CloneFileRange(FUnixFile& SourceFile, FUnixFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData = FBufferView(), uint64* NumReflinkedBytesPtr = nullptr);
 
 struct FUnixFile : FFileReaderWriter<FUnixFile>
 {
@@ -292,7 +288,7 @@ struct FUnixFile : FFileReaderWriter<FUnixFile>
 
 	// IOBase
 	virtual uint64 GetSize() override { return FileSize; }
-	virtual bool   IsValid() override { return FileHandle != nullptr; }
+	virtual bool   IsValid() override { return FileDescriptor != -1 && LastError == 0; }
 	virtual void   Close() override;
 	virtual int32  GetError() override { return LastError; }
 
@@ -309,14 +305,10 @@ struct FUnixFile : FFileReaderWriter<FUnixFile>
 
 	static constexpr uint32 UNBUFFERED_READ_ALIGNMENT = 4096;
 
-	friend bool CloneFileRange(FUnixFile& SourceFile, FUnixFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData);
-
-private:
-	bool OpenFileHandle(EFileMode InMode);
+	friend bool CloneFileRange(FUnixFile& SourceFile, FUnixFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData, uint64* NumReflinkedBytesPtr);
 
 private:
 	EFileMode Mode			 = EFileMode::None;
-	FILE*	  FileHandle	 = nullptr;
 	int		  FileDescriptor = -1;
 };
 using FNativeFile = FUnixFile;

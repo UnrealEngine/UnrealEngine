@@ -2,7 +2,7 @@
 
 #include "UnsyncVersion.h"
 
-#define UNSYNC_VERSION_STR "1.1.1"
+#define UNSYNC_VERSION_STR "1.1.2"
 
 namespace unsync {
 

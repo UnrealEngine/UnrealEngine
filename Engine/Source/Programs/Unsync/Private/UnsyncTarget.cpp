@@ -359,6 +359,13 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 																												   uint64	  CmdReadSize,
 																												   uint64	  CmdUserData)
 			{
+				if (CmdReadSize == uint64(-1))
+				{
+					UNSYNC_ERROR(L"Read failed: %hs", FormatSystemErrorMessage(DataProvider.GetError()).c_str());
+					Error.Set(AppError(L"Failed to read blocks"));
+					return;
+				}
+
 				WriteTasks.run(
 					[Buffer = MakeShared(std::move(CmdBuffer)), CmdReadSize, Block, &DataProvider, &Output, &Error, &Stats, ListType]()
 					{
