@@ -184,6 +184,8 @@ enum class EPCGChangeType : uint32
 	ShaderSource = 1 << 7,
 	/** Changes in the graph customization that will impact the editor. */
 	GraphCustomization = 1 << 8,
+	/** Changes in the graph caused by external tools, editor graph should be reconstructed. */
+	ExternalModification = 1 << 9,
 };
 ENUM_CLASS_FLAGS(EPCGChangeType);
 

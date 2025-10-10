@@ -3288,6 +3288,13 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 			}
 		}
 	}
+
+	if (!!(ChangeType & EPCGChangeType::ExternalModification))
+	{
+	    //Changes caused by external tools: Editor graph should be reconstructed.
+		PCGEditorGraph->ReconstructGraph();
+	}
+
 }
 
 void FPCGEditor::OnNodeSourceCompiled(const UPCGNode* InNode, const FPCGCompilerDiagnostics& InDiagnostics)
