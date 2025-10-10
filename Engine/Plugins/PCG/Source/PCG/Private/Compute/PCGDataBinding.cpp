@@ -33,14 +33,27 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 	InputDataCollection.TaggedData.Reserve(InContext->InputData.TaggedData.Num());
 	for (const FPCGTaggedData& InputData : InContext->InputData.TaggedData)
 	{
-		if (InputData.Data && PCGComputeHelpers::IsTypeAllowedAsInput(FPCGDataTypeIdentifier{InputData.Data->GetDataTypeId()}))
+		if (!InputData.Data)
 		{
-			InputDataCollection.TaggedData.Add(InputData);
+			continue;
 		}
-		else if (InputData.Data)
+		
+		if (!PCGComputeHelpers::IsTypeAllowedAsInput(FPCGDataTypeIdentifier{InputData.Data->GetDataTypeId()}))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Stripped input data that is not currently supported by GPU execution: %s"), *InputData.Data->GetName());
+			UE_LOG(LogPCG, Warning, TEXT("Stripped input data '%s' that is not currently supported by GPU execution."), *InputData.Data->GetName());
+			continue;
 		}
+
+		const FPCGDataTypeIdentifier* VirtualInputPinType = Graph->GetVirtualInputPinType(InputData.Pin);
+		const FPCGDataTypeIdentifier InputDataType = InputData.Data->GetUnderlyingDataTypeId();
+
+		if (!VirtualInputPinType || !InputDataType.IsChildOf(*VirtualInputPinType))
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Stripped input data '%s' that is not the correct type for pin '%s'."), *InputData.Data->GetName(), *InputData.Pin.ToString());
+			continue;
+		}
+
+		InputDataCollection.TaggedData.Add(InputData);
 	}
 }
 

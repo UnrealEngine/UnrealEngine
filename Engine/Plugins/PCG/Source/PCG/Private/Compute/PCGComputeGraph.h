@@ -54,6 +54,9 @@ public:
 	/** Get the virtual label associated with a binding index/kernel pin. This only exists if the kernel pin is an input pin on the border of the compute graph. */
 	const FName* GetVirtualPinLabelFromBindingIndex(int32 InBindingIndex) const { return CPUDataBindingToVirtualPinLabel.Find(InBindingIndex); }
 
+	/** Get the PCG data type associated with the virtual input pin label. */
+	const FPCGDataTypeIdentifier* GetVirtualInputPinType(FName InVirtualInputPinLabel) const { return VirtualInputPinToType.Find(InVirtualInputPinLabel); }
+
 	/** Populates an array with all of the kernel pins in the compute graph. */
 	void GetKernelPins(TArray<FPCGKernelPin>& OutKernelPins) const;
 
@@ -128,6 +131,10 @@ protected:
 	/** Binding index to virtual label for bindings that are that receive data from external nodes (executing on the CPU or in separate compute graphs). */
 	UPROPERTY()
 	TMap</*BindingIndex*/int32, /*VirtualPinLabel*/FName> CPUDataBindingToVirtualPinLabel;
+
+	/** Maps virtual input pins to their PCG data type. */
+	UPROPERTY()
+	TMap</*VirtualPinLabel*/FName, FPCGDataTypeIdentifier> VirtualInputPinToType;
 
 	friend class FPCGGraphCompilerGPU;
 };
