@@ -377,7 +377,7 @@ const StreamViewInner: React.FC = observer(() => {
       }
    ];
 
-   const crumbTitle = `Horde: //${stream.project?.name}/${stream.name}`;
+   const crumbTitle = `Horde: ${stream.fullname ?? `//${stream.project?.name}/${stream.name}`}`;
 
    const onRenderPlainCard = (tab: GetStreamTabResponse) => {
       return <Stack>
