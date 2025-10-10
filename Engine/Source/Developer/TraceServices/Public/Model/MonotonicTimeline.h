@@ -861,7 +861,7 @@ public:
 
 			if (EventInfo.EndTime < 0.0)
 			{
-				//The end of the event has not been reached by analysis
+				// The end of the event has not been reached by analysis.
 				EventInfo.EndTime = DetailLevel.InsertionState.LastTime;
 			}
 
@@ -1035,8 +1035,7 @@ public:
 			ScopeEntry = ScopeEntryIterator.GetCurrentItem();
 		}
 
-		while (ScopeEntry &&
-			   Depth < CurrentStackDepth)
+		while (ScopeEntry && Depth < CurrentStackDepth)
 		{
 			if (ScopeEntry->Time < 0.0) // "begin" event
 			{
@@ -1097,11 +1096,12 @@ public:
 			--FirstScopePageIndex;
 		}
 
-		const FEventScopeEntryPage* ScopePage = DetailLevel.ScopeEntries.GetPage(FirstScopePageIndex);
-		if (ScopePage->BeginTime > Time)
+		else
 		{
 			return 0;
 		}
+		const FEventScopeEntryPage* ScopePage = DetailLevel.ScopeEntries.GetPage(FirstScopePageIndex);
+		check(ScopePage->BeginTime <= Time);
 
 		int32 CurrentStackDepth = ScopePage->InitialStackCount;
 
@@ -1190,20 +1190,20 @@ private:
 			// At the very first call, CurrentScopeEntryPage will be -1
 			if (DetailLevel.InsertionState.CurrentScopeEntryPageIndex != (uint64) -1)
 			{
-				FEventScopeEntryPage* CurrentScopeEntryPage = DetailLevel.ScopeEntries.GetPage(DetailLevel.InsertionState.CurrentScopeEntryPageIndex);
-				int32 PreviousPageInitialStackCount = CurrentScopeEntryPage->InitialStackCount;
 				check(DetailLevel.InsertionState.CurrentDepth <= SettingsType::MaxDepth);
-				int32 CurrentDepth = DetailLevel.InsertionState.CurrentDepth;
+
+				FEventScopeEntryPage* CurrentScopeEntryPage = DetailLevel.ScopeEntries.GetPage(DetailLevel.InsertionState.CurrentScopeEntryPageIndex);
+				const int32 MaxEntryIndex = FMath::Min(CurrentScopeEntryPage->InitialStackCount, DetailLevel.InsertionState.CurrentDepth);
+
 				// Update the open scopes that were also open at the beginning of the last page so the values
 				// represent stats up to and including the current page
-				int ii = 0;
-				for (; ii < PreviousPageInitialStackCount && ii < CurrentDepth; ++ii)
+				for (int32 EntryIndex = 0; EntryIndex < MaxEntryIndex; ++EntryIndex)
 				{
-					FEventStackEntry& InsertionStateStackEntry = DetailLevel.InsertionState.EventStack[ii];
-					FEventStackEntry& PreviousPageStackEntry = CurrentScopeEntryPage->InitialStack[ii];
+					FEventStackEntry& InsertionStateStackEntry = DetailLevel.InsertionState.EventStack[EntryIndex];
+					FEventStackEntry& PreviousPageStackEntry = CurrentScopeEntryPage->InitialStack[EntryIndex];
 
-					if (InsertionStateStackEntry.EnterScopeIndex == PreviousPageStackEntry.EnterScopeIndex
-						&& InsertionStateStackEntry.EventIndex == PreviousPageStackEntry.EventIndex)
+					if (InsertionStateStackEntry.EnterScopeIndex == PreviousPageStackEntry.EnterScopeIndex &&
+						InsertionStateStackEntry.EventIndex == PreviousPageStackEntry.EventIndex)
 					{
 						PreviousPageStackEntry.ExclTime = InsertionStateStackEntry.ExclTime;
 					}
@@ -1258,8 +1258,8 @@ private:
 			{
 				FEventStackEntry& PreviousPageStackEntry = CurrentScopeEntryPage->InitialStack[DetailLevel.InsertionState.CurrentDepth];
 
-				if (StackEntry.EnterScopeIndex == PreviousPageStackEntry.EnterScopeIndex
-					&& StackEntry.EventIndex == PreviousPageStackEntry.EventIndex)
+				if (StackEntry.EnterScopeIndex == PreviousPageStackEntry.EnterScopeIndex &&
+					StackEntry.EventIndex == PreviousPageStackEntry.EventIndex)
 				{
 					PreviousPageStackEntry.ExclTime = StackEntry.ExclTime;
 					PreviousPageStackEntry.EndTime = Time;
