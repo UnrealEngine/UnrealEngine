@@ -3104,6 +3104,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		PreInitHMDDevice();
 	}
 
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreRHIInit);
 	{
 		SCOPED_BOOT_TIMING("RHIInit");
 		// Initialize the RHI.

@@ -14,6 +14,7 @@ enum class EDelayedRegisterRunPhase : uint8
 	StatSystemReady,
 	IniSystemReady,
 	EarliestPossiblePluginsLoaded,
+	PreRHIInit,
 	ShaderTypesReady,
 	PreObjectSystemReady,
 	ObjectSystemReady,
