@@ -522,7 +522,7 @@ public:
 
 	/** Register an Actor with this Animation Sharing manager, according to the SharingSkeleton */
 	UFUNCTION(BlueprintCallable, Category = AnimationSharing, meta = (DisplayName = "Register Actor"))
-	UE_API void RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton);
+	UE_API bool RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton);
 
 	/** Returns whether or not the animation sharing is enabled */
 	UFUNCTION(BlueprintPure, Category = AnimationSharing)
@@ -532,13 +532,13 @@ public:
 	static UE_API UAnimationSharingManager* GetManagerForWorld(UWorld* InWorld);
 
 	/** Registers actor with the animation sharing system */
-	UE_API void RegisterActor(AActor* InActor, FUpdateActorHandle Delegate);
+	UE_API bool RegisterActor(AActor* InActor, FUpdateActorHandle Delegate);
 
 	/** Registers actor with the animation sharing system according to the SharingSkeleton's sharing setup (if available) */
-	UE_API void RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle Delegate);
+	UE_API bool RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle Delegate);
 
 	/** Unregisters actor with the animation sharing system */
-	UE_API void UnregisterActor(AActor* InActor);
+	UE_API bool UnregisterActor(AActor* InActor);
 
 	/** Update cached significance for registered actor */
 	UE_API void UpdateSignificanceForActorHandle(uint32 InHandle, float InValue);
