@@ -221,17 +221,18 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
 {
 	const FString& FormattedMessage = FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
-	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors))
+	bool bIsWarning = false;
+	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors))
 	{
 		LogFailure(FormattedMessage);
 		ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
 	}
 	else
 	{
-		if (GetTypedDefinition<FValidatorRunExecutableDefinition>()->bIncludeWarningsInErrorSummary)
+		if (bIsWarning && GetTypedDefinition<FValidatorRunExecutableDefinition>()->bIncludeWarningsInErrorSummary)
 		{
 			FScopeLock Lock(&ErrorLogsMutex);
-			ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
+			ProcessesData[ProcessId].WarningList.Add(FormattedMessage);
 			ErrorListCache.Add(FormattedMessage);
 		}
 		
@@ -239,7 +240,7 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, cons
 	}
 }
 
-bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors)
+bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& OutbIsWarning, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 
@@ -297,10 +298,12 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbI
 		}
 	}
 
-	if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
+	FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
+	if (Regex.FindNext())
 	{
-		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
-		if (Regex.FindNext())
+		OutbIsWarning = true;
+
+		if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
 		{
 			return true;
 		}

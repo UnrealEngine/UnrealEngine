@@ -65,6 +65,7 @@ void FValidatorBase::StartValidation()
 	Start = FDateTime::UtcNow();
 	State = EValidationStates::Running;
 	ErrorListCache.Empty();
+	WarningListCache.Empty();
 
 	const TSharedPtr<FChangelistService>& ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 	const TSharedPtr<FTagService>& TagService = ServiceProvider.Pin()->GetService<FTagService>();
@@ -433,8 +434,15 @@ void FValidatorBase::PrintErrorSummary() const
 				UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *ErrorStr);
 			}
 		}
+
+		for (const FString& WarningStr : WarningListCache)
+		{
+			UE_LOG(LogValidators, Warning, TEXT("%s"), *WarningStr);
+			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *WarningStr);
+		}
 	}
 }
+
 const FString FValidatorBase::GetValidationConfigId() const
 {
 	TStringBuilder<512> StringBuilder;

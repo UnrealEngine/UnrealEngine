@@ -11,6 +11,7 @@ struct FProcessTrackingData
 	bool bIgnoringOutputError;
 	bool bIgnoringWarningsAsErrors;
 	TArray<FString> ErrorList;
+	TArray<FString> WarningList;
 };
 
 /**
@@ -33,7 +34,7 @@ public:
 protected:
 	virtual bool QueueProcess(const FString& ProcessId, const FString& LocalPath, const FString& Args);
 	virtual void OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType);
-	virtual bool IsLineAnError(const FString& InLine, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors);
+	virtual bool IsLineAnError(const FString& InLine, bool& OutbIsWarning, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors);
 	virtual void OnProcessComplete(const FString& ProcessId, int32 ReturnCode);
 	
 	virtual void Tick(float DeltaTime) override;

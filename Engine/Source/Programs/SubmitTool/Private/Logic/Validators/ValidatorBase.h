@@ -220,6 +220,7 @@ protected:
 	TArray<FSourceControlStateRef> FilteredFiles;
 	TArray<FString> ActivationErrors;
 	mutable TArray<FString> ErrorListCache;
+	mutable TArray<FString> WarningListCache;
 	bool bIsValidSetup = false;
 	bool bForceRun = false;
 	const FSubmitToolParameters& SubmitToolParameters;
