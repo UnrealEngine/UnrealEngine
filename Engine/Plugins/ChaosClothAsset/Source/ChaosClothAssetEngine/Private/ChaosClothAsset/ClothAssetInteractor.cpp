@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothAssetInteractor.h"
+#include "ChaosClothAsset/ClothAssetInteractorDataAsset.h"
 #include "Chaos/CollectionPropertyFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetInteractor)
@@ -386,6 +387,53 @@ FString UChaosClothAssetInteractor::GetStringPropertyValue(const FName PropertyN
 		}
 	}
 	return DefaultValue;
+}
+
+void UChaosClothAssetInteractor::SetPropertySet(const FClothAssetInteractorPropertyBag& PropertySet, int32 LODIndex)
+{
+	if (const UPropertyBag* const CurrentBagStruct = PropertySet.GetPropertyBagStruct())
+	{
+		for (const FPropertyBagPropertyDesc& Desc : CurrentBagStruct->GetPropertyDescs())
+		{
+			if (Desc.IsNumericFloatType())
+			{
+				if (TValueOrError<float, EPropertyBagResult> Value = PropertySet.GetValueFloat(Desc); Value.IsValid())
+				{
+					SetFloatPropertyValue(Desc.Name, LODIndex, Value.GetValue());
+				}
+			}
+			else if (Desc.IsNumericType())
+			{
+				if (TValueOrError<int32, EPropertyBagResult> Value = PropertySet.GetValueInt32(Desc); Value.IsValid())
+				{
+					SetIntPropertyValue(Desc.Name, LODIndex, Value.GetValue());
+				}
+			}
+			else if (Desc.ValueType == EPropertyBagPropertyType::String)
+			{
+				if (TValueOrError<FString, EPropertyBagResult> Value = PropertySet.GetValueString(Desc); Value.IsValid())
+				{
+					SetStringPropertyValue(Desc.Name, LODIndex, Value.GetValue());
+				}
+			}
+			else if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+			{
+				if (TValueOrError<FStructView, EPropertyBagResult> VectorValue = PropertySet.GetValueStruct(Desc, TBaseStructure<FVector>::Get()); VectorValue.IsValid())
+				{
+					// FVector
+					const FVector& Vector = VectorValue.GetValue().Get<FVector>();
+					SetVectorPropertyValue(Desc.Name, LODIndex, Vector);
+				}
+				else if (TValueOrError<FStructView, EPropertyBagResult> Vector2DValue = PropertySet.GetValueStruct(Desc, TBaseStructure<FVector2D>::Get()); Vector2DValue.IsValid())
+				{
+					// FVector2D (WeightedFloat)
+					const FVector2D& Vector = Vector2DValue.GetValue().Get<FVector2D>();
+					SetWeightedFloatPropertyValue(Desc.Name, LODIndex, Vector);
+				}
+			}
+		}
+	}
+
 }
 
 void UChaosClothAssetInteractor::SetFloatPropertyValue(const FName PropertyName, int32 LODIndex, float Value)
