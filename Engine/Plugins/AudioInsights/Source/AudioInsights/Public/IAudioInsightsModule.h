@@ -36,6 +36,8 @@ public:
 
 	virtual TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) = 0;
 
+	UE_API static bool IsModuleLoaded();
+
 	static UE_API IAudioInsightsModule& GetChecked();
 
 #ifdef WITH_EDITOR

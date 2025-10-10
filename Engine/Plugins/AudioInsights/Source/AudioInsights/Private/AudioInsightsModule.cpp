@@ -132,6 +132,11 @@ namespace UE::Audio::Insights
 		return DashboardFactory->GetDeviceId();
 	}
 
+	bool FAudioInsightsModule::IsModuleLoaded()
+	{
+		return FModuleManager::Get().IsModuleLoaded("AudioInsights");
+	}
+
 	FAudioInsightsModule& FAudioInsightsModule::GetChecked()
 	{
 		return static_cast<FAudioInsightsModule&>(FModuleManager::LoadModuleChecked<IAudioInsightsModule>("AudioInsights"));

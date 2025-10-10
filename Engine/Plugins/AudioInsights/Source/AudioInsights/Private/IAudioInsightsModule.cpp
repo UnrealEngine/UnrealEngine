@@ -17,6 +17,11 @@ UE::Audio::Insights::FAudioInsightsCacheManager& IAudioInsightsModule::GetCacheM
 }
 #endif // WITH_EDITOR
 
+bool IAudioInsightsModule::IsModuleLoaded()
+{
+	return UE::Audio::Insights::FAudioInsightsModule::IsModuleLoaded();
+}
+
 IAudioInsightsModule& IAudioInsightsModule::GetChecked()
 {
 	return static_cast<IAudioInsightsModule&>(UE::Audio::Insights::FAudioInsightsModule::GetChecked());
