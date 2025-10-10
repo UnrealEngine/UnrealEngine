@@ -146,6 +146,8 @@ namespace Jupiter.Implementation
 			}
 			else if (!inlineBlob)
 			{
+				// if we are never inlining the blob then remove the payload bytes from the ref entry and just put them in the blob store
+				blobPayloadBytes = Array.Empty<byte>();
 				putIntoBlobStore = true;
 			}
 
