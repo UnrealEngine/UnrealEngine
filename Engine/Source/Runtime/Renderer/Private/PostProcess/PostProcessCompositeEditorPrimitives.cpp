@@ -156,7 +156,8 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 
 	// Draw a second time the foreground primitive with depth test to have proper depth test between foreground primitives.
 	{
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, 0, 0xFF>::GetRHI());
+		DrawRenderState.SetStencilRef(FCompositePostProcessPrimitivesPS::EditorStencilFlagForeground);
 
 		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
 
@@ -442,7 +443,8 @@ FScreenPassTexture AddEditorPrimitivePass(
 			PassParameters->DepthTexture = GSystemTextures.GetDepthDummy(GraphBuilder);
 		}
 		PassParameters->DepthSampler = PointClampSampler;
-		PassParameters->EditorPrimitivesDepth = EditorPrimitiveDepth;
+		PassParameters->EditorPrimitivesDepth = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(EditorPrimitiveDepth, PF_DepthStencil));
+		PassParameters->EditorPrimitivesStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(EditorPrimitiveDepth, PF_X24_G8));
 		PassParameters->EditorPrimitivesColor = EditorPrimitiveColor;
 		
 		PassParameters->PassSvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(Output.ViewRect);

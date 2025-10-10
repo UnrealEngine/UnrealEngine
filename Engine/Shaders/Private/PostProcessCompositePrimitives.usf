@@ -75,9 +75,11 @@ SamplerState UndistortingDisplacementSampler;
 #if MSAA_SAMPLE_COUNT > 1
 Texture2DMS<float4, MSAA_SAMPLE_COUNT> EditorPrimitivesColor;
 Texture2DMS<float, MSAA_SAMPLE_COUNT> EditorPrimitivesDepth;
+Texture2DMS<uint2, MSAA_SAMPLE_COUNT> EditorPrimitivesStencil;
 #else
 Texture2D EditorPrimitivesColor;
 Texture2D<float> EditorPrimitivesDepth;
+Texture2D<uint2> EditorPrimitivesStencil;
 #endif
 
 Texture2D ColorTexture;
@@ -351,7 +353,14 @@ void MainCompositePostProcessPrimitivesPS(
 
 		EditorPrimitiveColor = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, TargetSampleIndex);
 		float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, TargetSampleIndex).r;
+		uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, TargetSampleIndex).g;
 		float SampleSceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
+
+		bool bIsForegroundSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND;
+		if (bIsForegroundSample)
+		{
+			SampleEditorDeviceZ = NearDepthValue;
+		}
 
 		if (SampleEditorDeviceZ > 0.0 && bCompositeAnyNonNullDepth)
 		{
@@ -380,6 +389,13 @@ void MainCompositePostProcessPrimitivesPS(
 
 			float4 Sample = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, SampleIndex);
 			float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, SampleIndex).r;
+			uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, SampleIndex).g;
+
+			bool bIsForegroundSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND;
+			if (bIsForegroundSample)
+			{
+				SampleEditorDeviceZ = NearDepthValue;
+			}
 
 			// Check if any color was applied to this pixel. Note: This prevents actual black pixels from being visible.
 			float Weight = Sample.a;
@@ -420,6 +436,13 @@ void MainCompositePostProcessPrimitivesPS(
 
 		float SceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
 		float EditorDeviceZ = EditorPrimitivesDepth.Load(int3(EditorPrimitivesPixelPos, 0)).r;
+		uint EditorStencil = EditorPrimitivesStencil.Load(int3(EditorPrimitivesPixelPos, 0)).g;
+
+		bool bIsForegroundSample = EditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND;
+		if (bIsForegroundSample)
+		{
+			EditorDeviceZ = NearDepthValue;
+		}
 		
 		EditorPrimitiveColor = EditorPrimitivesColor.Load(int3(EditorPrimitivesPixelPos, 0));
 		DepthMask = ComputeDepthMask(SceneDeviceZ, EditorDeviceZ);

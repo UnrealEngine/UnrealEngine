@@ -130,7 +130,8 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,  UndistortingDisplacementSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, EditorPrimitivesDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint2>, EditorPrimitivesStencil)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesColor)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,  ColorSampler)
@@ -150,6 +151,8 @@ public:
 		SHADER_PARAMETER(float, OccludedBrightness)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static constexpr uint32 EditorStencilFlagForeground = 0x1;
 
 	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
 	{
@@ -178,6 +181,8 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FCompositePrimitiveShaderBase::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("EDITOR_STENCIL_FLAG_FOREGROUND"), EditorStencilFlagForeground);
 	}
 };
 

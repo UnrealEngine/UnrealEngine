@@ -211,7 +211,8 @@ static void ComposeDebugPrimitives(
 	PassParameters->ColorSampler = PointClampSampler;
 	PassParameters->DepthTexture = SceneDepth.Texture;
 	PassParameters->DepthSampler = PointClampSampler;
-	PassParameters->EditorPrimitivesDepth = Context.DebugPrimitiveDepth;
+	PassParameters->EditorPrimitivesDepth = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Context.DebugPrimitiveDepth, PF_DepthStencil));
+	PassParameters->EditorPrimitivesStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Context.DebugPrimitiveDepth, PF_X24_G8));
 	PassParameters->EditorPrimitivesColor = Context.DebugPrimitiveColor;
 		
 	PassParameters->PassSvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(Context.OutputRT.ViewRect);
