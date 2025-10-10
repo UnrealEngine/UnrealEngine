@@ -392,6 +392,12 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 {
 	if (const FEntryHandle* Entry = PackageEntries.Find(PackageId); Entry != nullptr)
 	{
+		if (IsEmpty(*Entry))
+		{
+			OutPackageIds = TConstArrayView<FPackageId>();
+			return TConstArrayView<uint32>();
+		}
+
 		if (Entry->HasSoftRefs)
 		{
 			FMountedContainer* Container = Algo::FindByPredicate(
