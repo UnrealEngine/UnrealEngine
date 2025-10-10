@@ -236,13 +236,32 @@ namespace uba
 #endif
 	}
 
-	u8* MapViewOfFile(Logger& logger, FileMappingHandle fileMappingObject, u32 desiredAccess, u64 offset, u64 bytesToMap)
+	static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from, const tchar* hint)
+	{
+#if PLATFORM_WINDOWS
+		u64 stepSize = 16ull*1024*1024*1024; // Extremely large.. here to test if it is faster to do multiple calls
+		u64 left = size;
+		while (left)
+		{
+			u64 toDiscard = Min(left, stepSize);
+			DWORD res = DiscardVirtualMemory(mem, AlignUp(toDiscard, 4*1024));
+			if (res != ERROR_SUCCESS)
+				logger.Warning(TC("%s - Failed to discard memory (%s) (%u)"), from, hint, res);
+			mem += toDiscard;
+			left -= toDiscard;
+		}
+#endif
+	}
+
+	u8* MapViewOfFile(Logger& logger, FileMappingHandle fileMappingObject, u32 desiredAccess, u64 offset, u64 bytesToMap, bool allowDiscard)
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().mapViewOfFile);
 #if PLATFORM_WINDOWS
 		u8* res = (u8*)::MapViewOfFile(fileMappingObject.mh, desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
 		if (!res)
 			return nullptr;
+		if (allowDiscard)
+			InternalDiscard(logger, res, bytesToMap, TC("MapViewOfFile"), TC(""));
 #else
 		int prot = 0;
 		if (desiredAccess & FILE_MAP_READ)
@@ -275,19 +294,23 @@ namespace uba
 		return res;
 	}
 
-	bool MapViewCommit(void* address, u64 size)
+	bool MapViewCommit(Logger& logger, void* address, u64 size, bool allowDiscard)
 	{
 #if PLATFORM_WINDOWS
 		ExtendedTimerScope ts(KernelStats::GetCurrent().virtualAlloc);
-		return ::VirtualAlloc(address, size, MEM_COMMIT, PAGE_READWRITE);
+		if (!::VirtualAlloc(address, size, MEM_COMMIT, PAGE_READWRITE))
+			return false;
+		if (allowDiscard)
+			InternalDiscard(logger, (u8*)address, size, TC("MapViewCommit"), TC(""));
+		return true;
 #else
 		return true;
 #endif
 	}
 
-	bool UnmapViewOfFile(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint)
+	bool UnmapViewOfFile(Logger& logger, const void* address, u64 bytesToUnmap, const tchar* hint, bool allowDiscard)
 	{
-		if (!lpBaseAddress)
+		if (!address)
 			return true;
 
 		ExtendedTimerScope ts(KernelStats::GetCurrent().unmapViewOfFile);
@@ -295,7 +318,7 @@ namespace uba
 		#if UBA_DEBUG_FILE_MAPPING
 		{
 			SCOPED_FUTEX(g_fileMappingsLock, lock);
-			auto findIt = g_viewMappings.find(lpBaseAddress);
+			auto findIt = g_viewMappings.find(address);
 			UBA_ASSERT(findIt != g_viewMappings.end());
 			auto findIt2 = g_fileMappings.find(findIt->second);
 			g_viewMappings.erase(findIt);
@@ -305,15 +328,24 @@ namespace uba
 		#endif
 
 #if PLATFORM_WINDOWS
-		(void)bytesToUnmap;
-		return ::UnmapViewOfFile(lpBaseAddress);
+		if (allowDiscard)
+			InternalDiscard(logger, (u8*)address, bytesToUnmap, TC("UnmapViewOfFile"), hint);
+		return ::UnmapViewOfFile(address);
 #else
-		UBA_ASSERTF(bytesToUnmap, TC("bytesToUnmap is zero unmapping %p (%s)"), lpBaseAddress, hint);
-		if (munmap((void*)lpBaseAddress, bytesToUnmap) == 0)
+		UBA_ASSERTF(bytesToUnmap, TC("bytesToUnmap is zero unmapping %p (%s)"), address, hint);
+		if (munmap((void*)address, bytesToUnmap) == 0)
 			return true;
 		UBA_ASSERT(false);
 		return false;
 #endif
+	}
+
+	void DiscardFileMapping(Logger& logger, FileMappingHandle h, u64 size, const tchar* hint)
+	{
+		#if PLATFORM_WINDOWS
+		void* mem = MapViewOfFile(logger, h, FILE_MAP_WRITE|FILE_MAP_READ, 0, size, true);
+		UnmapViewOfFile(logger, mem, size, TC(""));
+		#endif
 	}
 
 	bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint)
@@ -461,7 +493,7 @@ namespace uba
 			FileMappingHandle mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, size, hint, TC("Independent"));
 			if (!mapping.IsValid())
 				return {};
-			u8* memory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, size);
+			u8* memory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, size, true);
 			if (!memory)
 			{
 				CloseFileMapping(m_logger, mapping, hint);
@@ -528,7 +560,7 @@ namespace uba
 		{
 			u64 commitStart = committedBefore - alignedOffsetStart;
 			u64 commitSize = committedAfter - committedBefore;
-			if (!MapViewCommit(data + commitStart, commitSize))
+			if (!MapViewCommit(m_logger, data + commitStart, commitSize, true))
 			{
 				UnmapViewOfFile(m_logger, data, mapSize, hint);
 				m_logger.Error(TC("%s - Failed to allocate/map %s for %s (%s)"), f.name, BytesToText(commitSize).str, hint, LastErrorToText().data);
@@ -866,7 +898,7 @@ namespace uba
 
 		if (needCommit)
 		{
-			if (!MapViewCommit(data, m_blockSize))
+			if (!MapViewCommit(m_logger, data, m_blockSize, true))
 			{
 				m_logger.Error(TC("%s - Failed to allocate memory for %s (%s)"), m_name, hint, LastErrorToText().data);
 				return { {}, 0, 0 };

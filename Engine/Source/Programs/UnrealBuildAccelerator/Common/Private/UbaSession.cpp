@@ -208,6 +208,7 @@ namespace uba
 		table.GetValueAsBool(allowMemoryMaps, TC("AllowMemoryMaps"));
 		table.GetValueAsBool(allowKeepFilesInMemory, TC("AllowKeepFilesInMemory"));
 		table.GetValueAsBool(allowOutputFiles, TC("AllowOutputFiles"));
+		table.GetValueAsBool(allowDiscardVirtualMemory, TC("AllowDiscardVirtualMemory"));
 		table.GetValueAsBool(allowSpecialApplications, TC("AllowSpecialApplications"));
 		table.GetValueAsBool(suppressLogging, TC("SuppressLogging"));
 		table.GetValueAsBool(shouldWriteToDisk, TC("ShouldWriteToDisk"));
@@ -215,6 +216,7 @@ namespace uba
 		table.GetValueAsBool(detailedTrace, TC("DetailedTrace"));
 		table.GetValueAsBool(traceChildProcesses, TC("TraceChildProcesses"));
 		table.GetValueAsBool(traceWrittenFiles, TC("TraceWrittenFiles"));
+		table.GetValueAsInt(linkCrawlerMaxParallel, TC("LinkCrawlerMaxParallel"));
 		table.GetValueAsBool(storeIntermediateFilesCompressed, TC("StoreIntermediateFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
@@ -248,6 +250,14 @@ namespace uba
 
 		u64 writtenSize = 0;
 		bool shouldWriteToDisk = ShouldWriteToDisk(file.name);
+
+		u64 fileSize = file.mappingWritten;
+		u8* mem = nullptr;
+		auto memClose = MakeGuard([&]()
+			{
+				if (mem)
+					UnmapViewOfFile(m_logger, mem, fileSize, file.name.c_str(), shouldEvictFromMemory && m_allowDiscardVirtualMemory);
+			});
 
 		if (shouldWriteToDisk)
 		{
@@ -318,14 +328,15 @@ namespace uba
 			m_debugLogger->Info(TC("Writing written file with mapping 0x%llx for %s"), u64(file.mappingHandle.mh), file.name.c_str());
 			#endif
 
-			u64 fileSize = file.mappingWritten;
-			u8* mem = MapViewOfFile(m_logger, file.mappingHandle, FILE_MAP_READ, 0, fileSize);
+			u32 desiredAccess = FILE_MAP_READ;
+			if (m_allowDiscardVirtualMemory)
+				desiredAccess |= FILE_MAP_WRITE;
+
+			mem = MapViewOfFile(m_logger, file.mappingHandle, desiredAccess, 0, fileSize);
 			if (!mem)
 				return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), file.name.c_str(), LastErrorToText().data);
 
 			//PrefetchVirtualMemory(mem, fileSize);
-
-			auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, file.name.c_str()); });
 
 			if (storeCompressed)
 			{
@@ -443,6 +454,8 @@ namespace uba
 			}
 		}
 
+		memClose.Execute();
+
 		if (shouldEvictFromMemory)
 		{
 			#if UBA_DEBUG_TRACK_MAPPING
@@ -519,7 +532,7 @@ namespace uba
 		if (!mem)
 			return false;
 		bool res = func(mem, size);
-		UnmapViewOfFile(m_logger, mem, size, filePath.data);
+		UnmapViewOfFile(m_logger, mem, size, filePath.data, deleteInternalMapping && m_allowDiscardVirtualMemory);
 		if (deleteInternalMapping)
 			CloseFileMapping(m_logger, mapping, TC(""));
 		return res;
@@ -963,7 +976,7 @@ namespace uba
 				mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, contentSize, nullptr, fileName);
 				if (!mapping.IsValid())
 					return false;
-				mappingMemory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, contentSize);
+				mappingMemory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, contentSize, m_allowDiscardVirtualMemory);
 				if (!mappingMemory)
 					return false;
 			}
@@ -1520,6 +1533,14 @@ namespace uba
 		return result;
 	}
 
+	u32 GetCrawlerBottleneck(int linkCrawlerMaxParallel)
+	{
+		if (linkCrawlerMaxParallel <= 0)
+			return u32(Max(0, int(GetLogicalProcessorCount()) + linkCrawlerMaxParallel));
+		else
+			return u32(Min(linkCrawlerMaxParallel, int(GetLogicalProcessorCount())));
+	}
+
 	Session::Session(const SessionCreateInfo& info, const tchar* logPrefix, bool runningRemote, WorkManager& workManager)
 	:	m_storage(info.storage)
 	,	m_logger(info.logWriter, logPrefix)
@@ -1532,7 +1553,7 @@ namespace uba
 	,	m_writeFilesBottleneck(info.writeFilesBottleneck)
 	,	m_writeFilesFileMapMax(u64(info.writeFilesFileMapMaxMb)*1024*1024)
 	,	m_writeFilesNoBufferingMin(u64(info.writeFilesNoBufferingMinMb)*1024*1024)
-	,	m_dependencyCrawler(m_logger, workManager)
+	,	m_dependencyCrawler(m_logger, workManager, GetCrawlerBottleneck(info.linkCrawlerMaxParallel))
 	{
 		UBA_ASSERTF(info.rootDir && *info.rootDir, TC("No root dir set when creating session"));
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
@@ -1586,6 +1607,7 @@ namespace uba
 		m_allowLocalDetour = info.allowLocalDetour;
 		m_extractObjFilesSymbols = info.extractObjFilesSymbols;
 		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler;
+		m_allowDiscardVirtualMemory = info.allowDiscardVirtualMemory;
 
 		m_detailedTrace = info.detailedTrace;
 		m_traceChildProcesses = info.traceChildProcesses;
@@ -1675,7 +1697,7 @@ namespace uba
 
 		m_fileMappingTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, FileMappingTableMemSize, nullptr, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableHandle.IsValid());
-		m_fileMappingTableMem = MapViewOfFile(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMemSize);
+		m_fileMappingTableMem = MapViewOfFile(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMemSize, m_allowDiscardVirtualMemory);
 		UBA_ASSERT(m_fileMappingTableMem);
 
 		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, DirTableMemSize, nullptr, TC("DirMappings"));
@@ -1813,10 +1835,10 @@ namespace uba
 			if (i.second.canBeFreed)
 				CloseFileMapping(m_logger, i.second.mapping, TC("FileMappingKeptFromOutput"));
 
-		UnmapViewOfFile(m_logger, m_fileMappingTableMem, FileMappingTableMemSize, TC("FileMappingTable"));
+		UnmapViewOfFile(m_logger, m_fileMappingTableMem, FileMappingTableMemSize, TC("FileMappingTable"), m_allowDiscardVirtualMemory);
 		CloseFileMapping(m_logger, m_fileMappingTableHandle, TC("FileMappingTable"));
 
-		UnmapViewOfFile(m_logger, m_directoryTableMem, DirTableMemSize, TC("DirectoryTable"));
+		UnmapViewOfFile(m_logger, m_directoryTableMem, DirTableMemSize, TC("DirectoryTable"), m_allowDiscardVirtualMemory);
 		CloseFileMapping(m_logger, m_directoryTableHandle, TC("DirectoryTable"));
 
 		//#if !UBA_DEBUG
@@ -2470,7 +2492,12 @@ namespace uba
 			m_debugLogger->Info(TC("Mapping freed 0x%llx (%s)"), u64(entry.mapping.mh), entry.name.c_str());
 			#endif
 
-			m_workManager.AddWork([mh = entry.mapping, this](const WorkContext&) { CloseFileMapping(m_logger, mh, TC("UsedFileMapping")); }, 1, TC("CloseFileMapping"));
+			m_workManager.AddWork([mh = entry.mapping, fileSize = entry.contentSize, this](const WorkContext&)
+				{
+					if (m_allowDiscardVirtualMemory)
+						DiscardFileMapping(m_logger, mh, fileSize, TC("UsedFileMapping"));
+					CloseFileMapping(m_logger, mh, TC("UsedFileMapping"));
+				}, 1, TC("CloseFileMapping"));
 			entry.handled = false;
 			entry.mapping = {};
 		}
@@ -3688,7 +3715,7 @@ namespace uba
 
 		u64 toCommit = newSize - m_directoryTableMemCommitted;
 		u8* address = m_directoryTableMem + m_directoryTableMemCommitted;
-		if (!MapViewCommit(address, toCommit))
+		if (!MapViewCommit(m_logger, address, toCommit, m_allowDiscardVirtualMemory))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		m_directoryTableMemCommitted += toCommit;
 	}

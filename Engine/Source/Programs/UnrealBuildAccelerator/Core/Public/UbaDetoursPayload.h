@@ -26,6 +26,7 @@ namespace uba
 		bool isChild = false;
 		bool allowKeepFilesInMemory = IsWindows;
 		bool allowOutputFiles = IsWindows;
+		bool allowDiscardVirtualMemory = false;
 		bool suppressLogging = false;
 		bool readIntermediateFilesCompressed = false;
 		bool reportAllExceptions = false;

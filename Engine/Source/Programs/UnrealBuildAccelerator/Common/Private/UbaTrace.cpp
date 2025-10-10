@@ -318,7 +318,7 @@ namespace uba
 		if (m_memoryCommitted >= committedMemoryNeeded)
 			return true;
 
-		if (MapViewCommit(m_memoryBegin + m_memoryCommitted, committedMemoryNeeded - m_memoryCommitted))
+		if (MapViewCommit(m_logger, m_memoryBegin + m_memoryCommitted, committedMemoryNeeded - m_memoryCommitted))
 		{
 			m_memoryCommitted = committedMemoryNeeded;
 			return true;

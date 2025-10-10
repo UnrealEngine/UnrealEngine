@@ -31,6 +31,7 @@ namespace uba
 	bool g_isChild;
 	bool g_allowKeepFilesInMemory = IsWindows;
 	bool g_allowOutputFiles = IsWindows;
+	bool g_allowDiscardVirtualMemory;
 	bool g_suppressLogging = false;
 	u32 g_vfsEntryCount;
 	u32 g_vfsMatchingLength;

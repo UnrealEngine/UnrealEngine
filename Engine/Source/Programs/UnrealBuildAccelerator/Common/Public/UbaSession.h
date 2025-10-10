@@ -245,6 +245,7 @@ namespace uba
 		bool m_allowLocalDetour;
 		bool m_extractObjFilesSymbols;
 		bool m_allowLinkDependencyCrawler;
+		bool m_allowDiscardVirtualMemory;
 		bool m_ownsTrace;
 
 		u64 m_keepOutputFileMemoryMapsThreshold;

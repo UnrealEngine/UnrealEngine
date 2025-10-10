@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaApplicationRules.h"
+#include "UbaBottleneck.h"
 #include "UbaFileAccessor.h"
 #include "UbaPathUtils.h"
 #include "UbaProcessUtils.h"
@@ -26,7 +27,8 @@ namespace uba
 	class DependencyCrawler
 	{
 	public:
-		inline DependencyCrawler(Logger& logger, WorkManager& workManager);
+		inline DependencyCrawler(Logger& logger, WorkManager& workManager, u32 bottleneckMax = ~0u);
+		inline ~DependencyCrawler();
 
 		using FileExistsFunc = Function<bool(const StringView& fileName, u32& outAttr)>;
 		using FileFunc = Function<void(const StringView& file, bool isDirectory)>;
@@ -95,6 +97,8 @@ namespace uba
 		FileExistsFunc m_fileExistsFunc;
 		TraverseFilesFunc m_traverseFilesFunc;
 
+		Bottleneck* m_linkerDecompressBottleneck = nullptr;
+
 		struct CodeFile { TString path; bool hasPch = false; };
 		using CodeFiles = List<CodeFile>;
 
@@ -108,10 +112,17 @@ namespace uba
 	};
 
 
-	DependencyCrawler::DependencyCrawler(Logger& logger, WorkManager& workManager)
+	DependencyCrawler::DependencyCrawler(Logger& logger, WorkManager& workManager, u32 bottleneckMax)
 	:	m_logger(logger)
 	,	m_workManager(workManager)
 	{
+		if (bottleneckMax != ~0u)
+			m_linkerDecompressBottleneck = new Bottleneck(bottleneckMax);
+	}
+
+	DependencyCrawler::~DependencyCrawler()
+	{
+		delete m_linkerDecompressBottleneck;
 	}
 
 	void DependencyCrawler::Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc, bool useBloomFilter)
@@ -174,10 +185,23 @@ namespace uba
 					}
 					else if (instance.type == DependencyCrawlerType_MsvcLinker)
 					{
+						BottleneckTicket* ticket = nullptr;
+						if (m_linkerDecompressBottleneck)
+						{
+							ticket = new BottleneckTicket();
+							Timer timer;
+							m_linkerDecompressBottleneck->Enter(*ticket, timer);
+						}
 						// If we end up here it means that we have compressed obj files enabled and want to decompress them in parallel
-						m_workManager.AddWork([this, ref, codeFile = cf.path](const WorkContext& context)
+						m_workManager.AddWork([this, ref, codeFile = cf.path, ticket](const WorkContext& context)
 							{
 								ref.instance.createFileFunc(context.tracker, codeFile, {});
+								if (ticket)
+								{
+									m_linkerDecompressBottleneck->Leave(*ticket);
+									delete ticket;
+								}
+
 							}, 1, TC("CrawlForDecomp"), ColorWork);
 					}
 					else

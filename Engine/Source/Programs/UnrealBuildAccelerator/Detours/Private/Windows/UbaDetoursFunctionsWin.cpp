@@ -460,6 +460,8 @@ void MemoryFile::EnsureCommitted(const DetouredHandle& handle, u64 size)
 		u64 toCommit = Min(reserveSize, AlignUp(size - committedSize, g_pageSize));
 		if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
 			FatalError(1347, L"Failed to ensure virtual memory for %ls trying to commit %llu at %llx. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), toCommit, baseAddress + committedSize, mappedSize, committedSize, size, GetLastError());
+		if (g_allowDiscardVirtualMemory)
+			DiscardVirtualMemory(baseAddress + committedSize, toCommit);
 		committedSize += toCommit;
 	}
 }
@@ -674,10 +676,12 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	if (g_consoleStringIndex)
 		Shared_WriteConsole(L"\n", 1, 0);
 
+	#if UBA_USE_MIMALLOC
 	#if TRACK_UCRT_ALLOC_ENABLED
 	StringBuffer<256> str;
 	str.Appendf(L"Alloc: %llu Realloc: %llu Free: %llu\n", g_allocCount.load(), g_reallocCount.load(), g_freeCount.load());
 	Shared_WriteConsole(str.data, str.count, 0);
+	#endif
 	#endif
 
 	if (g_trackInputsMem)
@@ -909,6 +913,7 @@ void PreInit(const DetoursPayload& payload)
 	g_isChild = payload.isChild;
 	g_allowKeepFilesInMemory = payload.allowKeepFilesInMemory;
 	g_allowOutputFiles = g_allowKeepFilesInMemory && payload.allowOutputFiles;
+	g_allowDiscardVirtualMemory = payload.allowDiscardVirtualMemory;
 	g_suppressLogging = payload.suppressLogging;
 	g_isDetachedProcess = g_rules->AllowDetach();
 	g_isRunningWine = payload.isRunningWine;

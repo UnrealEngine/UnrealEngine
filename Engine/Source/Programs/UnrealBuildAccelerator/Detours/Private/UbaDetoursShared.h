@@ -101,6 +101,7 @@ namespace uba
 	extern bool g_isChild;
 	extern bool g_allowKeepFilesInMemory;
 	extern bool g_allowOutputFiles;
+	extern bool g_allowDiscardVirtualMemory;
 	extern bool g_suppressLogging;
 
 	#if PLATFORM_WINDOWS
