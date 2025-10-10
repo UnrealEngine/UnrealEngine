@@ -1365,8 +1365,23 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(TScriptInterface<
 			LOCTEXT("ExpandNode", "Expand Node"),
 			LOCTEXT("ExpandNode_Tooltip", "Expands the contents of the node into this graph"),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([Controller, LibraryNode]() {
+			FUIAction(FExecuteAction::CreateLambda([Controller, LibraryNode, RigVMBlueprint]() {
 				Controller->OpenUndoBracket(TEXT("Expand node"));
+
+				URigVMFunctionLibrary* FunctionLibrary = LibraryNode->GetGraph()->GetDefaultFunctionLibrary();
+				TGuardValue<FRigVMController_RequestLocalizeFunctionDelegate> RequestLocalizeDelegateGuard(
+					Controller->RequestLocalizeFunctionDelegate,
+					FRigVMController_RequestLocalizeFunctionDelegate::CreateLambda([RigVMBlueprint, FunctionLibrary](FRigVMGraphFunctionIdentifier& InFunctionToLocalize)
+						{
+							if (RigVMBlueprint)
+							{
+								RigVMBlueprint->BroadcastRequestLocalizeFunctionDialog(InFunctionToLocalize, true);
+							}
+							const URigVMLibraryNode* LocalizedFunctionNode = FunctionLibrary->FindPreviouslyLocalizedFunction(InFunctionToLocalize);
+							return LocalizedFunctionNode != nullptr;
+						})
+				);
+
 				TArray<URigVMNode*> ExpandedNodes = Controller->ExpandLibraryNode(LibraryNode->GetFName(), true, true);
 				if (ExpandedNodes.Num() > 0)
 				{

@@ -6038,7 +6038,14 @@ TArray<URigVMNode*> URigVMController::ExpandLibraryNode(URigVMLibraryNode* InNod
 		ExpandedNodes.Add(ExpandedNode);
 	}
 
-	check(ExpandedNodeNames.Num() >= NodeNames.Num());
+	if (ExpandedNodeNames.Num() < NodeNames.Num()) // if a private function is found and the user decides not to localize, then the nodes count will not match
+	{
+		if (bSetupUndoRedo)
+		{
+			GetActionStack()->CancelAction(ExpandAction);
+		}
+		return TArray<URigVMNode*>();
+	}
 
 	TMap<FName, FName> NodeNameMap;
 	for (int32 NodeNameIndex = 0, ExpandedNodeNameIndex = 0, InjectedNodeName = 0; ExpandedNodeNameIndex < ExpandedNodeNames.Num(); ExpandedNodeNameIndex++)
