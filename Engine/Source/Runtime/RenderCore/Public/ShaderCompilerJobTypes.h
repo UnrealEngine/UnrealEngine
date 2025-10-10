@@ -165,8 +165,16 @@ public:
 	uint32 Id;
 
 	EShaderCompileJobType Type;
+
+	/** Priority that is requested for this job. */
 	EShaderCompileJobPriority Priority;
+
+	/**
+	 * Priority bucket this job has been assigned to while it's in the pending queue.
+	 * Will be reset to none once the job is picked up from the queue by one of the workers.
+	 */
 	EShaderCompileJobPriority PendingPriority;
+
 	EShaderCompilerWorkerType CurrentWorker;
 
 	TPimplPtr<UE::DerivedData::FRequestOwner> RequestOwner;
@@ -188,6 +196,8 @@ public:
 	uint8 bIsGlobalShader : 1;
 	/** Whether or not to bypass the job/ddc caches when executing this job */
 	uint8 bBypassCache : 1;
+	/** Whether this job has been transferred after submitted to a remote worker. If this is true, don't register this as an assigned job again. */
+	uint8 bTransferred : 1;
 	/** Hash of all the job inputs */
 	FShaderCompilerInputHash InputHash;
 
@@ -284,7 +294,8 @@ protected:
 		bInputHashSet(false),
 		bIsDefaultMaterial(false),
 		bIsGlobalShader(false),
-		bBypassCache(false)
+		bBypassCache(false),
+		bTransferred(false)
 	{
 		check(InPriority != EShaderCompileJobPriority::None);
 

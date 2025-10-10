@@ -992,36 +992,13 @@ FShaderCompilingManager::FShaderCompilingManager() :
 
 FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchShaderCompilingThread(TUniquePtr<FShaderCompileThreadRunnableBase>&& NewShaderCompilingThread, bool bDelayThreadExecution)
 {
-	if (!bDelayThreadExecution)
-	{
-		NewShaderCompilingThread->StartThread();
-	}
-
 	// Take ownership of new shader compiling thread
 	FShaderCompileThreadRunnableBase* ThreadRef = NewShaderCompilingThread.Get();
 	Threads.Add(MoveTemp(NewShaderCompilingThread));
 
-	// If there is more than one thread for shader compilation, re-arrange distribution of job priorities, to avoid all threads picking up the same type of jobs
-	if (Threads.Num() >= 2)
+	if (!bDelayThreadExecution)
 	{
-		// Only force-local jobs are guaranteed to stay on the local machine. Going wide with High priority jobs is important for the startup times,
-		// since special materials use High priority. Possibly the partition by priority is too rigid in general.
-		for (const auto& Thread : Threads)
-		{
-			FShaderCompileThreadRunnableBase* CompileThread = Thread.Get();
-			switch (Thread->GetWorkerType())
-			{
-			case EShaderCompilerWorkerType::None:
-				checkNoEntry();
-				break;
-			case EShaderCompilerWorkerType::LocalThread:
-				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Normal, EShaderCompileJobPriority::ForceLocal);
-				break;
-			case EShaderCompilerWorkerType::Distributed:
-				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ExtraHigh);
-				break;
-			}
-		}
+		ThreadRef->StartThread();
 	}
 
 	return ThreadRef;
@@ -1094,7 +1071,13 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchLocalShaderComp
 		}
 	}
 
-	return LaunchShaderCompilingThread(MoveTemp(LocalThread), bDelayThreadExecution);
+	if (FShaderCompileThreadRunnableBase* Thread = LaunchShaderCompilingThread(MoveTemp(LocalThread), bDelayThreadExecution))
+	{
+		bUseOnlyDistributedCompilationThread = false;
+		return Thread;
+	}
+
+	return nullptr;
 }
 
 FShaderCompileThreadRunnableBase* FShaderCompilingManager::FindShaderCompilingThread(EShaderCompilerWorkerType InWorkerType)
@@ -1109,8 +1092,81 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::FindShaderCompilingTh
 	return nullptr;
 }
 
+void FShaderCompilingManager::OnShaderCompilingThreadStarted(FRunnableThread* /*Thread*/)
+{
+	// Update assigned priority ranges for all threads
+	AssignShaderCompilingThreadJobPriorities();
+}
+
+void FShaderCompilingManager::OnShaderCompilingThreadStopped(FRunnableThread* Thread)
+{
+	// If the manager is shutting down, ignore this notification
+	if (bIsManagerShuttingDown)
+	{
+		return;
+	}
+
+	// Remove shader compiling thread from list of active threads
+	for (auto Iter = Threads.CreateIterator(); Iter; ++Iter)
+	{
+		if ((*Iter)->Thread == Thread)
+		{
+			// Move thread ownership to shutdown task. Its memory needs to be kept alive until the thread has finished.
+			// Let the task system handle this deferred deletion, since this notification callback is called within the shader compiling threads and waiting for its compiltion in this function would deadlock.
+			checkf((*Iter)->bForceFinish, TEXT("%s is signaled to have stopped but is not put into the right state"), (*Iter)->GetThreadName());
+
+			const FString TaskName = FString::Printf(TEXT("ShutdownTask-%s"), *Thread->GetThreadName());
+			UE::Tasks::Launch(
+				*TaskName,
+				[Thread = MoveTemp(*Iter)](){
+					Thread->WaitForCompletion();
+				}
+			);
+
+			Iter.RemoveCurrent();
+			break;
+		}
+	}
+
+	// Update assigned priority ranges for the remaining threads
+	AssignShaderCompilingThreadJobPriorities();
+}
+
+void FShaderCompilingManager::AssignShaderCompilingThreadJobPriorities()
+{
+	// If there is more than one thread for shader compilation, re-arrange distribution of job priorities, to avoid all threads picking up the same type of jobs
+	if (Threads.Num() >= 2)
+	{
+		// Only force-local jobs are guaranteed to stay on the local machine. Going wide with High priority jobs is important for the startup times,
+		// since special materials use High priority. Possibly the partition by priority is too rigid in general.
+		for (const auto& Thread : Threads)
+		{
+			FShaderCompileThreadRunnableBase* CompileThread = Thread.Get();
+			switch (Thread->GetWorkerType())
+			{
+			case EShaderCompilerWorkerType::None:
+				checkNoEntry();
+				break;
+			case EShaderCompilerWorkerType::LocalThread:
+				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Normal, EShaderCompileJobPriority::ForceLocal);
+				break;
+			case EShaderCompilerWorkerType::Distributed:
+				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ExtraHigh);
+				break;
+			}
+		}
+	}
+	else if (Threads.Num() == 1)
+	{
+		// A single shader compiling thread must take care of all job priorities
+		Threads[0]->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ForceLocal);
+	}
+}
+
 FShaderCompilingManager::~FShaderCompilingManager()
 {
+	bIsManagerShuttingDown = true;
+
 	// we never initialized, so nothing to do
 	if (!AllowShaderCompiling())
 	{
@@ -1494,6 +1550,18 @@ void FShaderCompilingManager::SubmitJobs(TArray<FShaderCommonCompileJobPtr>& New
 	}
 
 	UpdateNumRemainingAssets();
+}
+
+void FShaderCompilingManager::TransferJobsToLocalWorker(TArray<FShaderCommonCompileJobPtr>& JobsToTransfer)
+{
+	// Make sure we have a local shader compiling thread
+	if (FindShaderCompilingThread(EShaderCompilerWorkerType::LocalThread) == nullptr)
+	{
+		LaunchLocalShaderCompilingThread();
+	}
+
+	FScopeLock Lock(&CompileQueueSection);
+	AllJobs.TransferJobsToLocalWorker(JobsToTransfer);
 }
 
 bool FShaderCompilingManager::IsCompilingShaderMap(uint32 Id)

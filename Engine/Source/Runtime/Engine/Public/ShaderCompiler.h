@@ -20,6 +20,7 @@
 #include "RHIDefinitions.h"
 #include "GBufferInfo.h"
 #include "ShaderMaterial.h"
+#include "Math/Interval.h"
 #include "Misc/ScopeRWLock.h"
 #include "IAssetCompilingManager.h"
 #include "Containers/HashTable.h"
@@ -81,6 +82,7 @@ public:
 	int32 RemoveAllPendingJobsWithId(uint32 InId);
 
 	void SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJobs);
+	void TransferJobsToLocalWorker(const TArray<FShaderCommonCompileJobPtr>& InJobs);
 	
 	/** Called for all completed jobs, including those that were cache hits, duplicates of other in flight jobs, or skipped due to failed preprocessing.
 	 * Can be called from multiple threads.
@@ -157,14 +159,15 @@ class FShaderCompileThreadRunnableBase : public FRunnable
 	/** Timestamp of the last point in time the worker states have changed. */
 	double WorkerStateChangeTimestamp;
 
+	/** Priority index range is RW lock protected so that we can change it for all threads when the distributed compiling thread is shutting down and transfers its jobs to local workers. */
+	mutable FRWLock PriorityRangeLock;
+	TInterval<int32> PriorityIndexRange;
+
 protected:
 	/** The manager for this thread */
 	class FShaderCompilingManager* Manager;
 	/** The runnable thread */
 	FRunnableThread* Thread;
-
-	int32 MinPriorityIndex;
-	int32 MaxPriorityIndex;
 	
 	TAtomic<bool> bForceFinish;
 
@@ -195,6 +198,7 @@ public:
 	{}
 
 	void SetPriorityRange(EShaderCompileJobPriority MinPriority, EShaderCompileJobPriority MaxPriority);
+	TInterval<int32> GetPriorityRange() const;
 
 	void StartThread();
 
@@ -375,10 +379,7 @@ class FShaderCompileDistributedThreadRunnable_Interface : public FShaderCompileT
 {
 	uint32 NumDispatchedJobs;
 
-	TSparseArray<class FDistributedShaderCompilerTask*> DispatchedTasks;
-
-	/** Whether we consider this controller hung / out of order. */
-	bool bIsHung;
+	TSparseArray<TUniquePtr<class FDistributedShaderCompilerTask>> DispatchedTasks;
 
 public:
 	/** Initialization constructor. */
@@ -977,6 +978,8 @@ private:
 	int32 LastNumRemainingAssets = 0;
 	/** If dumping crash logs for workers is enabled and an absolute path is used (i.e. -AbsLog), this contains the base directory path. */
 	FString WorkerCrashLogBaseDirectory;
+	/** When the shader compiling manager is shutting down, don't respond to notifications from the compiling threads anymore. */
+	bool bIsManagerShuttingDown = false;
 
 	/** 
 	 * Tracks the total time that shader compile workers have been busy since startup.  
@@ -1061,6 +1064,21 @@ private:
 
 	/** Returns the shader compiling thread of the specified kind or null if there is none. */
 	FShaderCompileThreadRunnableBase* FindShaderCompilingThread(EShaderCompilerWorkerType InWorkerType);
+
+	/**
+	 * Notifies the manager that one of the shader compiling thread has started.
+	 * This updates the job priority range for all threads depending on how many threads the manager handles.
+	 */
+	void OnShaderCompilingThreadStarted(FRunnableThread* Thread);
+
+	/**
+	 * Notifies the manager that one of the shader compiling thread has stopped and must be removed from the list.
+	 * This updates the job priority range for all threads depending on how many threads the manager handles.
+	 */
+	void OnShaderCompilingThreadStopped(FRunnableThread* Thread);
+
+	/** Assigns the job priorities each shader compiling thread is responsible for depending on how many threads there are. */
+	void AssignShaderCompilingThreadJobPriorities();
 
 public:
 	
@@ -1241,6 +1259,11 @@ public:
 	 * FinishCompilation or ProcessAsyncResults must be used to get the results.
 	 */
 	ENGINE_API void SubmitJobs(TArray<FShaderCommonCompileJobPtr>& NewJobs, const FString MaterialBasePath, FString PermutationString = FString());
+
+	/**
+	 * Transfers the specified jobs to local workers. If no local shader compiling thread exists, it will be launched now.
+	 */
+	ENGINE_API void TransferJobsToLocalWorker(TArray<FShaderCommonCompileJobPtr>& JobsToTransfer);
 
 	/**
 	* Removes all outstanding compile jobs for the passed shader maps.

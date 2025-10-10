@@ -280,6 +280,20 @@ struct FShaderJobData
 	 */
 	FShaderCommonCompileJobPtr JobInFlight;
 
+	void ResetJobInFlight()
+	{
+		if (JobInFlight)
+		{
+#if WITH_EDITOR
+			if (JobInFlight->RequestOwner.IsValid())
+			{
+				JobInFlight->RequestOwner->KeepAlive();
+			}
+#endif
+			JobInFlight = nullptr;
+		}
+	}
+
 	/** Head of a linked list of duplicate jobs */
 	FShaderCommonCompileJob* DuplicateJobsWaitList = nullptr;
 
@@ -615,6 +629,7 @@ public:
 
 	void SubmitJob(FShaderCommonCompileJob* Job);
 	void SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJobs);
+	void TransferJobsToLocalWorker(const TArray<FShaderCommonCompileJobPtr>& InJobs);
 
 	/** This is an entry point for all jobs that have finished the compilation (whether real or cached). Can be called from multiple threads. */
 	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
@@ -1078,6 +1093,11 @@ void FShaderCompileJobCollection::SubmitJobs(const TArray<FShaderCommonCompileJo
 	JobsCache->SubmitJobs(InJobs);
 }
 
+void FShaderCompileJobCollection::TransferJobsToLocalWorker(const TArray<FShaderCommonCompileJobPtr>& InJobs)
+{
+	JobsCache->TransferJobsToLocalWorker(InJobs);
+}
+
 void FShaderCompileJobCollection::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
 {
 	JobsCache->ProcessFinishedJob(FinishedJob, Status);
@@ -1118,62 +1138,8 @@ void FShaderCompileJobCollection::HandlePrintStats()
 	GShaderCompilingManager->PrintStats();
 }
 
-static FShaderCommonCompileJob* CloneJob_Single(const FShaderCompileJob* SrcJob)
-{
-	FShaderCompileJob* Job = new FShaderCompileJob(SrcJob->Hash, SrcJob->Id, SrcJob->Priority, SrcJob->Key);
-	Job->ShaderParameters = SrcJob->ShaderParameters;
-	Job->PendingShaderMap = SrcJob->PendingShaderMap;
-	Job->Input = SrcJob->Input;
-	Job->PreprocessOutput = SrcJob->PreprocessOutput;
-	if (SrcJob->bInputHashSet)
-	{
-		Job->InputHash = SrcJob->InputHash;
-		Job->bInputHashSet = true;
-	}
-	if (SrcJob->SecondaryPreprocessOutput.IsValid())
-	{
-		Job->SecondaryPreprocessOutput = MakeUnique<FShaderPreprocessOutput>();
-		*Job->SecondaryPreprocessOutput = *SrcJob->SecondaryPreprocessOutput;
-	}
-	ensure(Job->bInputHashSet == SrcJob->bInputHashSet);
-	return Job;
-}
-
-static FShaderCommonCompileJob* CloneJob_Pipeline(const FShaderPipelineCompileJob* SrcJob)
-{
-	FShaderPipelineCompileJob* Job = new FShaderPipelineCompileJob(SrcJob->Hash, SrcJob->Id, SrcJob->Priority, SrcJob->Key);
-	check(Job->StageJobs.Num() == SrcJob->StageJobs.Num());
-	Job->PendingShaderMap = SrcJob->PendingShaderMap;
-
-	for (int32 i = 0; i < SrcJob->StageJobs.Num(); ++i)
-	{
-		Job->StageJobs[i]->Input = SrcJob->StageJobs[i]->Input;
-		Job->StageJobs[i]->PreprocessOutput = SrcJob->StageJobs[i]->PreprocessOutput;
-	}
-
-	if (SrcJob->bInputHashSet)
-	{
-		Job->InputHash = SrcJob->InputHash;
-		Job->bInputHashSet = true;
-	}
-	ensure(Job->bInputHashSet == SrcJob->bInputHashSet);
-	return Job;
-}
-
-static FShaderCommonCompileJob* CloneJob(const FShaderCommonCompileJob* SrcJob)
-{
-	switch (SrcJob->Type)
-	{
-	case EShaderCompileJobType::Single: return CloneJob_Single(static_cast<const FShaderCompileJob*>(SrcJob));
-	case EShaderCompileJobType::Pipeline:  return CloneJob_Pipeline(static_cast<const FShaderPipelineCompileJob*>(SrcJob));
-	default: checkNoEntry(); return nullptr;
-	}
-}
-
 void FShaderJobCache::InternalSetPriority(FShaderCommonCompileJob* Job, EShaderCompileJobPriority InPriority)
 {
-	const int32 PriorityIndex = (int32)InPriority;
-
 	if (Job->PendingPriority != EShaderCompileJobPriority::None)
 	{
 		// Need write lock to call UnlinkJobWithPriority
@@ -1189,35 +1155,7 @@ void FShaderJobCache::InternalSetPriority(FShaderCommonCompileJob* Job, EShaderC
 			ensure(Job->bInputHashSet);
 			Job->Priority = InPriority;
 			LinkJobWithPriority(*Job);
-
-			return;
 		}
-	}
-
-	if (!Job->bFinalized &&
-		Job->CurrentWorker == EShaderCompilerWorkerType::Distributed &&
-		InPriority == EShaderCompileJobPriority::ForceLocal)
-	{
-		FShaderCommonCompileJob* NewJob = CloneJob(Job);
-		NewJob->Priority = InPriority;
-		const int32 NewNumPendingJobs = NewJob->PendingShaderMap->NumPendingJobs.Increment();
-		checkf(NewNumPendingJobs > 1, TEXT("Invalid number of pending jobs %d, should have had at least 1 job previously"), NewNumPendingJobs);
-		JobTable.AddExistingJob(NewJob);
-
-		GShaderCompilerStats->RegisterNewPendingJob(*NewJob);
-		ensureMsgf(NewJob->bInputHashSet == Job->bInputHashSet, TEXT("Cloned and original jobs should either both have input hash, or both not have it. Job->bInputHashSet=%d, NewJob->bInputHashSet=%d"),
-			Job->bInputHashSet,
-			NewJob->bInputHashSet
-		);
-		ensureMsgf(NewJob->GetInputHash() == Job->GetInputHash(),
-			TEXT("Cloned job should have the same input hash as the original, and it doesn't.")
-		);
-
-		FWriteScopeLock Locker(JobLock);
-		NumOutstandingJobs.Increment();
-		LinkJobWithPriority(*NewJob);
-
-		//UE_LOG(LogShaderCompilers, Display, TEXT("Submitted duplicate 'ForceLocal' shader compile job to replace existing XGE job"));
 	}
 }
 
@@ -1359,6 +1297,33 @@ int32 FShaderJobCache::RemoveAllPendingJobsWithId(uint32 InId)
 	InternalSubtractNumOutstandingJobs(NumRemoved);
 
 	return NumRemoved;
+}
+
+void FShaderJobCache::TransferJobsToLocalWorker(const TArray<FShaderCommonCompileJobPtr>& InJobs)
+{
+	FWriteScopeLock Locker(JobLock);
+
+	for (const FShaderCommonCompileJobPtr& Job : InJobs)
+	{
+		// Mark job as begin transferred to avoid duplicate registration as an assigned job
+		Job->bTransferred = true;
+
+		// If job was already put into a priority bucket, remove it from the old priority
+		if (Job->PendingPriority != EShaderCompileJobPriority::None)
+		{
+			check(Job->PendingPriority == Job->Priority);
+			UnlinkJobWithPriority(*Job);
+		}
+
+		// Put job into new priority bucket
+		ensure(Job->bInputHashSet);
+		Job->Priority = EShaderCompileJobPriority::ForceLocal;
+		LinkJobWithPriority(*Job);
+
+		// Reset status and worker type
+		Job->UpdateStatus(EShaderCompileJobStatus::Queued);
+		Job->CurrentWorker = EShaderCompilerWorkerType::None;
+	}
 }
 
 void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
@@ -1563,7 +1528,6 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 
 void FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
 {
-
 	FinishedJob->UpdateStatus(Status);
 
 	FShaderDebugDataContext Ctx;
@@ -1643,16 +1607,7 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 		}
 
 		// remove ourselves from the jobs in flight
-		if (JobData.JobInFlight)
-		{
-#if WITH_EDITOR
-			if (JobData.JobInFlight->RequestOwner.IsValid())
-			{
-				JobData.JobInFlight->RequestOwner->KeepAlive();
-			}
-#endif
-			JobData.JobInFlight = nullptr;
-		}
+		JobData.ResetJobInFlight();
 		FinishedJob->JobCacheRef.Clear();
 	}
 
@@ -1737,7 +1692,11 @@ int32 FShaderJobCache::GetPendingJobs(EShaderCompilerWorkerType InWorkerType, ES
 	{
 		FShaderCommonCompileJob& Job = *It;
 
-		GShaderCompilerStats->RegisterAssignedJob(Job);
+		// Don't register jobs that have already been registered as assigned to a remote worker and then be transferred to a local worker
+		if (!Job.bTransferred)
+		{
+			GShaderCompilerStats->RegisterAssignedJob(Job);
+		}
 		ensure(Job.bInputHashSet);
 
 		It.Next();
@@ -1899,13 +1858,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 								if (JobDataPtr->JobInFlight)
 								{
 									JobDataPtr->JobInFlight->UpdateStatus(EShaderCompileJobStatus::Cancelled);
-#if WITH_EDITOR
-									if (JobDataPtr->JobInFlight->RequestOwner.IsValid())
-									{
-										JobDataPtr->JobInFlight->RequestOwner->KeepAlive();
-									}
-#endif
-									JobDataPtr->JobInFlight = nullptr;
+									JobDataPtr->ResetJobInFlight();
 								}
 								JobLock.WriteUnlock();
 								return;
@@ -1958,16 +1911,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 								CurHead = CurHead->NextLink;
 							}
 							JobDataPtr->DuplicateJobsWaitList = nullptr;
-							if (JobDataPtr->JobInFlight)
-							{
-#if WITH_EDITOR
-								if (JobDataPtr->JobInFlight->RequestOwner.IsValid())
-								{
-									JobDataPtr->JobInFlight->RequestOwner->KeepAlive();
-								}
-#endif
-								JobDataPtr->JobInFlight = nullptr;
-							}
+							JobDataPtr->ResetJobInFlight();
 							Job->JobCacheRef.Clear();
 
 							// Need to release the lock before calling ProcessFinishedJobs
@@ -2009,17 +1953,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 							{
 								UE_LOG(LogShaderCompilers, Display, TEXT("Cancelled job 0x%p (data 0x%p) with pending DDC miss."), Job, JobDataPtr);
 								Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
-
-								if (JobDataPtr->JobInFlight)
-								{
-#if WITH_EDITOR
-									if (JobDataPtr->JobInFlight->RequestOwner.IsValid())
-									{
-										JobDataPtr->JobInFlight->RequestOwner->KeepAlive();
-									}
-#endif
-									JobDataPtr->JobInFlight = nullptr;
-								}
+								JobDataPtr->ResetJobInFlight();
 								return;
 							}
 							else

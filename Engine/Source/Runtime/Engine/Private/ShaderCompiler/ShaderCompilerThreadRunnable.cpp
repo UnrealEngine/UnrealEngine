@@ -40,10 +40,12 @@ static FAutoConsoleVariableRef CVarShaderCompilerMemoryLimit(
 	ECVF_ReadOnly);
 
 int32 GShaderWorkerStateChangeHeartbeat = 15 * 60;
-static TAutoConsoleVariable<int32> CVarShaderWorkerStateChangeHeartbeat(
+static FAutoConsoleVariableRef CVarShaderWorkerStateChangeHeartbeat(
 	TEXT("r.ShaderCompiler.WorkerHeartbeat"),
 	GShaderWorkerStateChangeHeartbeat,
-	TEXT("Number of seconds until an unchanged state of compile workers will dump their state to diagnose hung shader compile jobs. Default is 15 * 60 seconds."),
+	TEXT("Number of seconds until an unchanged state of compile workers will trigger a heartbeat failure.") \
+	TEXT("This will dump the worker states to diagnose hung shader jobs and transfers all jobs of the remote compiler to local workers.") \
+	TEXT("This effectively shuts down distributed shader compilation. Default is 15 * 60 seconds."),
 	ECVF_Default);
 
 extern bool GShaderCompilerDumpWorkerDiagnostics;
@@ -165,10 +167,9 @@ struct FShaderCompileWorkerInfo
 FShaderCompileThreadRunnableBase::FShaderCompileThreadRunnableBase(FShaderCompilingManager* InManager)
 	: WorkerStateHash(0)
 	, WorkerStateChangeTimestamp(-1.0)
+	, PriorityIndexRange(0, NumShaderCompileJobPriorities - 1)
 	, Manager(InManager)
 	, Thread(nullptr)
-	, MinPriorityIndex(0)
-	, MaxPriorityIndex(NumShaderCompileJobPriorities - 1)
 	, bForceFinish(false)
 {
 	if (GShaderCompilerCurrentMemoryLimitInMiB == -1)
@@ -207,9 +208,16 @@ void FShaderCompileThreadRunnableBase::StartThread()
 
 void FShaderCompileThreadRunnableBase::SetPriorityRange(EShaderCompileJobPriority MinPriority, EShaderCompileJobPriority MaxPriority)
 {
-	MinPriorityIndex = (int32)MinPriority;
-	MaxPriorityIndex = (int32)MaxPriority;
-	check(MaxPriorityIndex >= MinPriorityIndex);
+	FWriteScopeLock LockGuard(PriorityRangeLock);
+	PriorityIndexRange.Min = (int32)MinPriority;
+	PriorityIndexRange.Max = (int32)MaxPriority;
+	check(PriorityIndexRange.Max >= PriorityIndexRange.Min);
+}
+
+TInterval<int32> FShaderCompileThreadRunnableBase::GetPriorityRange() const
+{
+	FReadScopeLock LockGuard(PriorityRangeLock);
+	return PriorityIndexRange;
 }
 
 FShaderCompileThreadRunnable::FShaderCompileThreadRunnable(FShaderCompilingManager* InManager)
@@ -316,13 +324,20 @@ void FShaderCompileThreadRunnable::ForEachPendingJob(const FShaderCompileJobCall
 /** Entry point for the shader compiling thread. */
 uint32 FShaderCompileThreadRunnableBase::Run()
 {
-	LLM_SCOPE_BYTAG(ShaderCompiler);
-	check(Manager->bAllowAsynchronousShaderCompiling);
-	while (!bForceFinish)
+	Manager->OnShaderCompilingThreadStarted(Thread);
 	{
-		CompilingLoop();
+		LLM_SCOPE_BYTAG(ShaderCompiler);
+		check(Manager->bAllowAsynchronousShaderCompiling);
+		while (!bForceFinish)
+		{
+			CompilingLoop();
+		}
+		UE_LOG(LogShaderCompilers, Display, TEXT("Exiting %s"), GetThreadName());
 	}
-	UE_LOG(LogShaderCompilers, Display, TEXT("Shaders left to compile 0"));
+	Manager->OnShaderCompilingThreadStopped(Thread);
+
+	// Shader compiling threads own their own memory
+	//delete this;
 
 	return 0;
 }
@@ -368,6 +383,7 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 		FScopeLock Lock(&Manager->CompileQueueSection);
 
 		const int32 NumWorkersToFeed = Manager->bCompilingDuringGame ? Manager->NumShaderCompilingThreadsDuringGame : GetNumberOfAvailableWorkersUnsafe();
+		checkf(NumWorkersToFeed > 0, TEXT("Trying to pull tasks in local shader compiling thread, but no workers are available"));
 
 		// Pull tasks from backlogged queue first
 		if (!BackloggedJobs.IsEmpty())
@@ -421,12 +437,18 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 		}
 
 		// Pull tasks from compiling manager queue
-		for (int32 PriorityIndex = MaxPriorityIndex; PriorityIndex >= MinPriorityIndex; --PriorityIndex)
+		const TInterval<int32> PriorityRange = GetPriorityRange();
+		for (int32 PriorityIndex = PriorityRange.Max; PriorityIndex >= PriorityRange.Min; --PriorityIndex)
 		{
-			int32 NumPendingJobs = Manager->AllJobs.GetNumPendingJobs((EShaderCompileJobPriority)PriorityIndex);
+			const EShaderCompileJobPriority JobPriority = (EShaderCompileJobPriority)PriorityIndex;
+			int32 NumPendingJobs = Manager->AllJobs.GetNumPendingJobs(JobPriority);
 
 			// Try to distribute the work evenly between the workers
 			const int32 NumJobsPerWorker = FMath::DivideAndRoundUp(NumPendingJobs, NumWorkersToFeed);
+			if (NumJobsPerWorker == 0)
+			{
+				continue;
+			}
 
 			for (int32 WorkerIndex = 0; WorkerIndex < WorkerInfos.Num(); WorkerIndex++)
 			{
@@ -437,7 +459,7 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 				{
 					check(!CurrentWorkerInfo.bComplete);
 
-					NumPendingJobs = Manager->AllJobs.GetNumPendingJobs((EShaderCompileJobPriority)PriorityIndex);
+					NumPendingJobs = Manager->AllJobs.GetNumPendingJobs(JobPriority);
 					if (NumPendingJobs > 0)
 					{
 						UE_LOG(LogShaderCompilers, Verbose, TEXT("Worker (%d/%d): shaders left to compile %i"), WorkerIndex + 1, WorkerInfos.Num(), NumPendingJobs);
@@ -449,7 +471,7 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 							MaxNumJobs = FMath::Min3(NumJobsPerWorker, NumPendingJobs, Manager->MaxShaderJobBatchSize);
 						}
 
-						NumJobsStarted[PriorityIndex] += Manager->AllJobs.GetPendingJobs(EShaderCompilerWorkerType::LocalThread, (EShaderCompileJobPriority)PriorityIndex, 1, MaxNumJobs, CurrentWorkerInfo.QueuedJobs);
+						NumJobsStarted[PriorityIndex] += Manager->AllJobs.GetPendingJobs(EShaderCompilerWorkerType::LocalThread, JobPriority, 1, MaxNumJobs, CurrentWorkerInfo.QueuedJobs);
 
 						SignalWorkerTasksToBeSubmitted(CurrentWorkerInfo, WorkerIndex);
 					}
@@ -632,13 +654,13 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 	}
 	else
 	{
-		double StartIOWork = FPlatformTime::Seconds();
+		const double StartIOWork = FPlatformTime::Seconds();
 		for (int32 WorkerIndex = 0; WorkerIndex < WorkerInfos.Num(); WorkerIndex++)
 		{
 			LoopBody(WorkerIndex);
 		}
 
-		double IODuration = FPlatformTime::Seconds() - StartIOWork;
+		const double IODuration = FPlatformTime::Seconds() - StartIOWork;
 		if (IODuration > GShaderCompilerTooLongIOThresholdSeconds)
 		{
 			UE_LOG(LogShaderCompilers, Display, TEXT("FShaderCompileThreadRunnable::WriteNewTasks() took too long (%.3f seconds, threshold is %.3f s), will parallelize next time."), IODuration, GShaderCompilerTooLongIOThresholdSeconds);
@@ -819,16 +841,16 @@ int32 FShaderCompileThreadRunnable::ReadAvailableResults()
 	}
 	else 
 	{
-		double StartIOWork = FPlatformTime::Seconds();
+		const double StartIOWork = FPlatformTime::Seconds();
 		for (int32 WorkerIndex = 0; WorkerIndex < WorkerInfos.Num(); WorkerIndex++)
 		{
 			LoopBody(WorkerIndex);
 		}
 
-		double IODuration = FPlatformTime::Seconds() - StartIOWork;
-		if (IODuration > 0.3)
+		const double IODuration = FPlatformTime::Seconds() - StartIOWork;
+		if (IODuration > GShaderCompilerTooLongIOThresholdSeconds)
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("FShaderCompileThreadRunnable::WriteNewTasks() took too long (%.3f seconds, threshold is %.3f s), will parallelize next time."), IODuration, GShaderCompilerTooLongIOThresholdSeconds);
+			UE_LOG(LogShaderCompilers, Display, TEXT("FShaderCompileThreadRunnable::ReadAvailableResults() took too long (%.3f seconds, threshold is %.3f s), will parallelize next time."), IODuration, GShaderCompilerTooLongIOThresholdSeconds);
 			bParallelizeIO = true;
 		}
 	}
@@ -891,7 +913,7 @@ void FShaderCompileThreadRunnable::PrintWorkerMemoryUsageWithLockTaken()
 			);
 			TotalMemoryStats.UsedPhysical += MemoryStats.UsedPhysical;
 			TotalMemoryStats.PeakUsedPhysical += MemoryStats.PeakUsedPhysical;
-			TotalMemoryStats.UsedVirtual += MemoryStats.PeakUsedVirtual;
+			TotalMemoryStats.UsedVirtual += MemoryStats.UsedVirtual;
 			TotalMemoryStats.PeakUsedVirtual += MemoryStats.PeakUsedVirtual;
 		}
 		FShaderCompileWorkerUtil::LogQueuedCompileJobs(WorkerInfo->QueuedJobs, -1);
@@ -1211,7 +1233,7 @@ FShaderCompileMemoryUsage FShaderCompileThreadRunnable::GetExternalWorkerMemoryU
 	return MemoryUsage;
 }
 
-static void LogShaderCompileWorkerDiagnostics(const TArray<TUniquePtr<FShaderCompileWorkerInfo>>& InWorkerInfos)
+static void ReportShaderCompileWorkerDiagnostics(const TArray<TUniquePtr<FShaderCompileWorkerInfo>>& InWorkerInfos)
 {
 	UE_LOG(LogShaderCompilers, Display, TEXT("======= ShaderCompileWorker Diagnostics ======="));
 
@@ -1255,7 +1277,7 @@ int32 FShaderCompileThreadRunnable::CompilingLoop()
 
 	if (!WorkerStateHeartbeat(bHasAnyJobs ? WorkerStateHasher.Finalize().Hash : 0))
 	{
-		LogShaderCompileWorkerDiagnostics(WorkerInfos);
+		ReportShaderCompileWorkerDiagnostics(WorkerInfos);
 	}
 
 	// push completed jobs to Manager->ShaderMapJobs before asking for new ones, so we can free the workers now and avoid them waiting a cycle

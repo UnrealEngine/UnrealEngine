@@ -68,7 +68,6 @@ public:
 FShaderCompileDistributedThreadRunnable_Interface::FShaderCompileDistributedThreadRunnable_Interface(class FShaderCompilingManager* InManager, IDistributedBuildController& InController)
 	: FShaderCompileThreadRunnableBase(InManager)
 	, NumDispatchedJobs(0)
-	, bIsHung(false)
 	, CachedController(InController)
 {
 }
@@ -212,9 +211,10 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 
 	// Serialize the jobs to the input file
 	GShaderCompilerStats->RegisterJobBatch(JobsToSerialize.Num(), FShaderCompilerStats::EExecutionType::Distributed);
-	FArchive* InputFileAr = IFileManager::Get().CreateFileWriter(*InputFilePath, FILEWRITE_EvenIfReadOnly | FILEWRITE_NoFail);
-	FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr);
-	delete InputFileAr;
+	{
+		TUniquePtr<FArchive> InputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*InputFilePath, FILEWRITE_EvenIfReadOnly | FILEWRITE_NoFail));
+		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr);
+	}
 
 	// Kick off the job
 	NumDispatchedJobs += JobsToSerialize.Num();
@@ -249,7 +249,7 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	}
 	
 	DispatchedTasks.Add(
-		new FDistributedShaderCompilerTask(
+		MakeUnique<FDistributedShaderCompilerTask>(
 			CachedController.EnqueueTask(TaskCommandData),
 			MoveTemp(JobsToSerialize),
 			MoveTemp(InputFilePath),
@@ -326,22 +326,35 @@ TArray<FString> FShaderCompileDistributedThreadRunnable_Interface::GetDependency
 	return Dependencies;
 }
 
-static void LogShaderCompileWorkerDistributedDiagnostics(const TSparseArray<FDistributedShaderCompilerTask*>& InDispatchedTasks)
+static int32 GetNumberOfShaderJobs(const TSparseArray<TUniquePtr<FDistributedShaderCompilerTask>>& InDispatchedTasks)
+{
+	int32 NumJobs = 0;
+	for (auto Iter = InDispatchedTasks.CreateConstIterator(); Iter; ++Iter)
+	{
+		FDistributedShaderCompilerTask* Task = Iter->Get();
+		NumJobs += Task->ShaderJobs.Num();
+	}
+	return NumJobs;
+}
+
+static void ReportShaderCompileWorkerDistributedDiagnostics(const TSparseArray<TUniquePtr<FDistributedShaderCompilerTask>>& InDispatchedTasks, int32 MaxJobsToReport = 50)
 {
 	UE_LOG(LogShaderCompilers, Display, TEXT("======= ShaderCompileWorker-Distributed Diagnostics ======="));
 
 	FString JobDiagnostics;
 
-	int32 TaskIndex = 0;
-	for (auto Iter = InDispatchedTasks.CreateConstIterator(); Iter; ++Iter)
+	const int32 TotalNumJobs = GetNumberOfShaderJobs(InDispatchedTasks);
+
+	int32 TaskIndex = 0, TotalJobsReported = 0, TotalTasksReported = 0;
+	for (auto Iter = InDispatchedTasks.CreateConstIterator(); Iter && TotalJobsReported < MaxJobsToReport; ++Iter, ++TotalTasksReported)
 	{
-		FDistributedShaderCompilerTask* Task = *Iter;
+		FDistributedShaderCompilerTask* Task = Iter->Get();
 		checkf(Task != nullptr, TEXT("Task entries in the sparse array of dispatched distributed shader jobs (FDistributedShaderCompilerTask) must not be null"));
 		if (!Task->ShaderJobs.IsEmpty())
 		{
 			JobDiagnostics.Empty();
 
-			for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num(); ++JobIndex)
+			for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num() && TotalJobsReported < MaxJobsToReport; ++JobIndex, ++TotalJobsReported)
 			{
 				Task->ShaderJobs[JobIndex]->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num(), TEXT("  "));
 			}
@@ -353,15 +366,50 @@ static void LogShaderCompileWorkerDistributedDiagnostics(const TSparseArray<FDis
 		}
 		++TaskIndex;
 	}
+
+	if (TotalNumJobs > TotalJobsReported)
+	{
+		const int32 NumRemainingTasks = InDispatchedTasks.Num() - TotalTasksReported;
+		const int32 NumRemainingJobs = TotalNumJobs - TotalJobsReported;
+		UE_LOG(LogShaderCompilers, Display, TEXT("%d more %s, %d more %s ..."), NumRemainingTasks, NumRemainingTasks == 1 ? TEXT("task") : TEXT("tasks"), NumRemainingJobs, NumRemainingJobs == 1 ? TEXT("job") : TEXT("jobs"));
+	}
+}
+
+static void TransferJobsToLocalWorker(TSparseArray<TUniquePtr<FDistributedShaderCompilerTask>>&& DispatchedTasks)
+{
+	TArray<FShaderCommonCompileJobPtr> ShaderJobs;
+
+	for (auto Iter = DispatchedTasks.CreateIterator(); Iter; ++Iter)
+	{
+		FDistributedShaderCompilerTask* Task = Iter->Get();
+		checkf(Task != nullptr, TEXT("Task entries in the sparse array of dispatched distributed shader jobs (FDistributedShaderCompilerTask) must not be null"));
+
+		ShaderJobs.Append(Task->ShaderJobs);
+
+		// Delete task input and output files if they exist. Even if the output file appears delayed and we miss to delete it here,
+		// they will be deleted alongside the entire working directory of distributed tasks at launch on the next run.
+		if (IFileManager::Get().FileExists(*Task->InputFilePath))
+		{
+			IFileManager::Get().Delete(*Task->InputFilePath, false, true, true);
+		}
+		if (IFileManager::Get().FileExists(*Task->OutputFilePath))
+		{
+			IFileManager::Get().Delete(*Task->OutputFilePath, false, true, true);
+		}
+
+		Iter.RemoveCurrent();
+	}
+
+	GShaderCompilingManager->TransferJobsToLocalWorker(ShaderJobs);
 }
 
 int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 {
 	TArray<FShaderCommonCompileJobPtr> PendingJobs;
-	//if (LIKELY(!bIsHung))	// stop accepting jobs if we're hung - TODO: re-enable this after lockup detection logic is proved reliable and/or we have job resubmission in place
 	{
 		FScopeLock Lock(&Manager->CompileQueueSection);
-		for (int32 PriorityIndex = MaxPriorityIndex; PriorityIndex >= MinPriorityIndex; --PriorityIndex)
+		const TInterval<int32> PriorityRange = GetPriorityRange();
+		for (int32 PriorityIndex = PriorityRange.Max; PriorityIndex >= PriorityRange.Min; --PriorityIndex)
 		{
 			// Grab as many jobs from the job queue as we can, unless there is no local shader compiling thread to pick up smaller batches
 			const EShaderCompileJobPriority Priority = (EShaderCompileJobPriority)PriorityIndex;
@@ -490,7 +538,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 	{
 		bool bOutputFileReadFailed = true;
 
-		FDistributedShaderCompilerTask* Task = *Iter;
+		FDistributedShaderCompilerTask* Task = Iter->Get();
 
 		bHasAnyJobs = bHasAnyJobs || !Task->ShaderJobs.IsEmpty();
 
@@ -598,7 +646,6 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		}
 
 		Iter.RemoveCurrent();
-		delete Task;
 	}
 
 	// Yield for a short while to stop this thread continuously polling the disk.
@@ -607,7 +654,12 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 	// Check if shader jobs have not changed in too long
 	if (!WorkerStateHeartbeat(bHasAnyJobs ? WorkerStateHasher.Finalize().Hash : 0))
 	{
-		LogShaderCompileWorkerDistributedDiagnostics(DispatchedTasks);
+		ReportShaderCompileWorkerDistributedDiagnostics(DispatchedTasks);
+		TransferJobsToLocalWorker(MoveTemp(DispatchedTasks));
+
+		UE_LOG(LogShaderCompilers, Warning, TEXT("Shutting down distributed shader compiling thread due to heartbeat failure"));
+
+		Stop();
 	}
 
 	// Return true if there is more work to be done.
@@ -618,7 +670,7 @@ void FShaderCompileDistributedThreadRunnable_Interface::ForEachPendingJob(const 
 {
 	for (auto Iter = DispatchedTasks.CreateConstIterator(); Iter; ++Iter)
 	{
-		const FDistributedShaderCompilerTask* Task = *Iter;
+		const FDistributedShaderCompilerTask* Task = Iter->Get();
 		for (const FShaderCommonCompileJobPtr& Job : Task->ShaderJobs)
 		{
 			if (!PendingJobCallback(Job.GetReference()))
