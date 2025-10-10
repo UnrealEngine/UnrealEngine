@@ -59,6 +59,7 @@ public:
 	virtual ~SCompositePanelLayerTree() override;
 
 	// SWidget interface
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	// End of SWidget interface
 	
@@ -104,6 +105,18 @@ private:
 	/** Sets the piloted actor to the currently selected composite actor camera, or clears it if it is already being piloted */
 	void OnPilotCameraToggled(bool bPilotCamera);
 
+	/** Gets the currently active composite actor's camera, or nullptr if no active composite actor or no valid camera was found */
+	AActor* GetActiveCompositeActorCamera() const;
+
+	/** Starts piloting the specified camera actor */
+	void PilotCamera(AActor* InCameraActorToPilot);
+
+	/** Stops piloting the currently piloted camera actor */
+	void StopPilotingCamera();
+
+	/** Checks whether the current active composite actor's camera is still the actor being piloted, and if not, stops piloting */
+	void VerifyActiveCompositeActorPiloting();
+	
 	/** Gets the global active checkbox state. */
 	ECheckBoxState GetGlobalActiveCheckState() const;
 
@@ -137,6 +150,9 @@ private:
 	/** Raised when a new layer is being added to the selected composite actor */
 	void OnLayerAdded(const UClass* InLayerClass);
 
+	/** Raised when a composite actor is made the composite actor */
+	void OnCompositeActorActivated(const TStrongObjectPtr<ACompositeActor>& CompositeActor);
+	
 	/** Raised when the Solo button has been toggled on the specified layer tree item */
 	FReply OnLayerSoloToggled(const FCompositeActorTreeItemPtr& InLayerTreeItem);
 
@@ -206,6 +222,9 @@ private:
 
 	/** When true, selection changes in the tree view will not invoke the SelectionChanged delegate */
 	bool bSilenceSelectionChanges = false;
+
+	/** Stores whether the active composite actor's camera is currently being piloted */
+	bool bCachedIsPilotingCamera = false;
 	
 	friend class SCompositePanelLayerTreeItemRow;
 	friend class SCompositePanelLayerTreeToolbar;
