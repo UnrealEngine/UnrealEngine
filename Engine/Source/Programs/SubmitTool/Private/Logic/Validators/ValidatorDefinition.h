@@ -147,6 +147,12 @@ struct FValidatorDefinition
 	FString ChangelistDescriptionAddendum;
 
 	///
+	///	If true, addendum will be appended as long as the validation has been run, even on failure
+	/// 
+	UPROPERTY()
+	bool bAppendAddendumOnAnyResult = false;
+
+	///
 	///	Skip this validator when the addendum is already present in the CL description
 	/// 
 	UPROPERTY()
