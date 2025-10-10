@@ -17,6 +17,7 @@ namespace uba
 	class Trace;
 	struct BinaryReader;
 	struct BinaryWriter;
+	struct Bottleneck;
 
 	struct ConnectionInfo
 	{
@@ -89,7 +90,7 @@ namespace uba
 		//void RegisterOnConnection(u8 id, const OnConnectionFunction& func);
 		//void UnregisterOnConnection(u8 id);
 
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override final;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false, Bottleneck* bottleneck = nullptr) override final;
 		virtual void DoWork(u32 count = 1) override final;
 		virtual u32 GetWorkerCount() override final;
 		virtual bool FlushWork(u32 timeoutMs = 0) override final;
@@ -158,7 +159,7 @@ namespace uba
 		u32 m_maxWorkerCount = 0;
 
 		Futex m_additionalWorkLock;
-		struct AdditionalWork { WorkFunction func; TString desc; };
+		struct AdditionalWork { WorkFunction func; Bottleneck* bottleneck; TString desc; };
 		List<AdditionalWork> m_additionalWork;
 
 		Futex m_availableWorkersLock;

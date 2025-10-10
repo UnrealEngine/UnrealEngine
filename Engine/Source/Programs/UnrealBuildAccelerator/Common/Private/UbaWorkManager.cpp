@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaWorkManager.h"
+#include "UbaBottleneck.h"
 #include "UbaEvent.h"
 #include "UbaPlatform.h"
 #include "UbaThread.h"
@@ -52,6 +53,8 @@ namespace uba
 
 		void ThreadWorker(WorkManagerImpl& manager)
 		{
+			BottleneckTicket ticket;
+
 			while (true)
 			{
 				if (!m_workAvailable.IsSet())
@@ -63,12 +66,19 @@ namespace uba
 				{
 					while (true)
 					{
+						Work work;
 						SCOPED_FUTEX(manager.m_workLock, lock);
-						if (manager.m_work.empty())
+						for (auto i=manager.m_work.begin(), e=manager.m_work.end(); i!=e; ++i)
+						{
+							if (i->bottleneck && !i->bottleneck->TryEnter())
+								continue;
+							work = std::move(*i);
+							manager.m_work.erase(i);
 							break;
-						Work work = manager.m_work.front();
-						manager.m_work.pop_front();
+						}
 						lock.Leave();
+						if (!work.func)
+							break;
 
 						#if UBA_TRACK_WORK
 						TrackWorkScope tws(manager, work.desc);
@@ -76,6 +86,9 @@ namespace uba
 						TrackWorkScope tws;
 						#endif
 						work.func({tws});
+
+						if (work.bottleneck)
+							work.bottleneck->Leave(ticket);
 					}
 
 					SCOPED_FUTEX(manager.m_availableWorkersLock, lock1);
@@ -113,7 +126,7 @@ namespace uba
 	}
 
 
-	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority)
+	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority, Bottleneck* bottleneck)
 	{
 		UBA_ASSERT(*desc);
 		UBA_ASSERT(!m_workers.empty());
@@ -123,13 +136,13 @@ namespace uba
 		{
 			if (highPriority)
 			{
-				m_work.push_front({ work });
+				m_work.push_front({ work, bottleneck });
 				if (trackWork)
 					m_work.front().desc = desc;
 			}
 			else
 			{
-				m_work.push_back({ work });
+				m_work.push_back({ work, bottleneck });
 				if (trackWork)
 					m_work.back().desc = desc;
 			}

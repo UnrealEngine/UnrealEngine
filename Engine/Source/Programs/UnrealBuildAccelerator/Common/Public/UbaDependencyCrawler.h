@@ -185,24 +185,11 @@ namespace uba
 					}
 					else if (instance.type == DependencyCrawlerType_MsvcLinker)
 					{
-						BottleneckTicket* ticket = nullptr;
-						if (m_linkerDecompressBottleneck)
-						{
-							ticket = new BottleneckTicket();
-							Timer timer;
-							m_linkerDecompressBottleneck->Enter(*ticket, timer);
-						}
 						// If we end up here it means that we have compressed obj files enabled and want to decompress them in parallel
-						m_workManager.AddWork([this, ref, codeFile = cf.path, ticket](const WorkContext& context)
+						m_workManager.AddWork([this, ref, codeFile = cf.path](const WorkContext& context)
 							{
 								ref.instance.createFileFunc(context.tracker, codeFile, {});
-								if (ticket)
-								{
-									m_linkerDecompressBottleneck->Leave(*ticket);
-									delete ticket;
-								}
-
-							}, 1, TC("CrawlForDecomp"), ColorWork);
+							}, 1, TC("CrawlForDecomp"), ColorWork, false, m_linkerDecompressBottleneck);
 					}
 					else
 					{

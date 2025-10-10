@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaNetworkServer.h"
+#include "UbaBottleneck.h"
 #include "UbaConfig.h"
 #include "UbaCrypto.h"
 #include "UbaBinaryReaderWriter.h"
@@ -725,24 +726,39 @@ namespace uba
 
 	void NetworkServer::Worker::DoAdditionalWorkAndSignalAvailable(NetworkServer& server)
 	{
+		auto& additionalWork = server.m_additionalWork;
+		auto& additionalWorkLock = server.m_additionalWorkLock;
+		BottleneckTicket ticket;
+
 		while (true)
 		{
 			while (true)
 			{
 				AdditionalWork work;
-				SCOPED_FUTEX(server.m_additionalWorkLock, lock);
-				if (server.m_additionalWork.empty())
+				SCOPED_FUTEX(additionalWorkLock, lock);
+				for (auto i=additionalWork.begin(), e=additionalWork.end(); i!=e; ++i)
+				{
+					if (i->bottleneck && !i->bottleneck->TryEnter())
+						continue;
+					work = std::move(*i);
+					additionalWork.erase(i);
 					break;
-				work = std::move(server.m_additionalWork.front());
-				server.m_additionalWork.pop_front();
+				}
 				lock.Leave();
+
+				if (!work.func)
+					break;
 
 				#if UBA_TRACK_WORK
 				TrackWorkScope tws(server, work.desc, ColorWork);
 				#else
 				TrackWorkScope tws;
 				#endif
+
 				work.func({tws});
+
+				if (work.bottleneck)
+					work.bottleneck->Leave(ticket);
 			}
 
 			// Both locks needs to be taken to verify if additional work
@@ -750,10 +766,10 @@ namespace uba
 			// a race where AddWork would not see this thread in the
 			// available list after adding some work.
 			SCOPED_FUTEX(server.m_availableWorkersLock, lock1);
-			SCOPED_FUTEX_READ(server.m_additionalWorkLock, lock2);
+			SCOPED_FUTEX_READ(additionalWorkLock, lock2);
 			// Verify there is not additional work while we hold both lock
 			// and only add ourself as available if no additional work is present.
-			if (!server.m_additionalWork.empty())
+			if (!additionalWork.empty())
 				continue;
 			server.PushWorkerNoLock(this);
 			break;
@@ -1035,7 +1051,7 @@ namespace uba
 		}
 	}
 
-	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority)
+	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority, Bottleneck* bottleneck)
 	{
 		UBA_ASSERT(*desc);
 		SCOPED_FUTEX(m_additionalWorkLock, lock);
@@ -1043,13 +1059,13 @@ namespace uba
 		{
 			if (highPriority)
 			{
-				m_additionalWork.push_front({ work });
+				m_additionalWork.push_front({ work, bottleneck });
 				if (m_workTracker)
 					m_additionalWork.front().desc = desc;
 			}
 			else
 			{
-				m_additionalWork.push_back({ work });
+				m_additionalWork.push_back({ work, bottleneck });
 				if (m_workTracker)
 					m_additionalWork.back().desc = desc;
 			}
