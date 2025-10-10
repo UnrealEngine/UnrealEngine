@@ -169,6 +169,9 @@ public:
 		/** Called when the user double clicks, presses enter, or presses space on an Content Browser item */
 		SLATE_EVENT( FOnContentBrowserItemsActivated, OnItemsActivated )
 
+		/** Called when the user double clicks, presses enter, or presses space on an Content Browser item */
+		SLATE_EVENT( FOnContentBrowserItemsDragged, OnItemsDragged )
+
 		/** Delegate to invoke when a context menu for an item is opening. */
 		SLATE_EVENT( FOnGetContentBrowserItemContextMenu, OnGetItemContextMenu )
 
@@ -1111,6 +1114,9 @@ private:
 
 	/** Called when the user double clicks, presses enter, or presses space on a Content Browser item */
 	FOnContentBrowserItemsActivated OnItemsActivated;
+
+	/** Called when the user drags a Content Browser item */
+	FOnContentBrowserItemsDragged OnItemsDragged;
 
 	/** Delegate to invoke when generating the context menu for an item */
 	FOnGetContentBrowserItemContextMenu OnGetItemContextMenu;

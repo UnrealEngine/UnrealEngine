@@ -102,6 +102,9 @@ private:
 	/** Handler for when the user double clicks, presses enter, or presses space on an asset */
 	void HandleItemsActivated(TArrayView<const FContentBrowserItem> ActivatedItems, EAssetTypeActivationMethod::Type ActivationMethod);
 
+	/** Handler for when the user drags an asset */
+	void HandleItemsDragged(TArrayView<const FContentBrowserItem> DraggedItems);
+
 	/** Selects the paths containing the specified assets. */
 	void SyncToAssets(const TArray<FAssetData>& AssetDataList);
 
@@ -177,6 +180,9 @@ private:
 
 	/** Called when any number of assets are activated */
 	FOnAssetsActivated OnAssetsActivated;
+
+	/** Called any number of assets are dragged */
+	FOnAssetsDragged OnAssetsDragged;
 
 	/** Called when a folder is entered in the asset view */
 	FOnPathSelected OnFolderEnteredDelegate;

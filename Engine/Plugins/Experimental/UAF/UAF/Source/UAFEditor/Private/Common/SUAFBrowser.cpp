@@ -17,6 +17,7 @@
 #include "Settings/UAFEditorProjectSettings.h"
 #include "Settings/UAFEditorUserSettings.h"
 #include "StatusBarSubsystem.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UncookedOnlyUtils.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -140,9 +141,20 @@ void SUAFBrowser::OnOverrideAssetPickerConfig(FAssetPickerConfig& Config)
 	//Config.bSortByPathInColumnView = true;
 
 	Config.OnGetAssetContextMenu.Unbind();
-	Config.OnAssetSelected.BindSP(this, &SUAFBrowser::OnAssetSelected);
 	Config.OnAssetsActivated.Unbind();
 	Config.OnGetCustomAssetToolTip.Unbind();
+
+	auto OpenAssetCallback = [](const FAssetData& AssetData)
+	{
+		if (UAssetEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			EditorSubsystem->OpenEditorForAsset(AssetData.ToSoftObjectPath());
+		}
+	};
+	Config.OnAssetDoubleClicked.BindLambda(OpenAssetCallback);
+
+	Config.OnAssetSelected.BindSP(this, &SUAFBrowser::OnAssetSelected);
+	Config.OnAssetsDragged.BindSP(this, &SUAFBrowser::OnAssetsDragged);
 }
 
 void SUAFBrowser::OnExtendAssetPickerTopBar(TSharedRef<SHorizontalBox> InAssetPickerTopBar)
@@ -288,6 +300,16 @@ void SUAFBrowser::OnAssetSelected(const FAssetData& InAssetData)
 
 			AssetPreviewWidgetWeak = nullptr;
 		}
+	}
+}
+
+void SUAFBrowser::OnAssetsDragged(const TArray<FAssetData>& InAssetData)
+{
+	// Dismiss all drawers immediately on drag, our workflow involves sidebar drawers that will cover the details panel
+	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> HostingApp = WeakHostingApp.Pin())
+	{
+		GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->ForceDismissDrawer();
+		HostingApp->GetTabManager()->TryDismissSidebarTab(FUAFBrowserTabSummoner::SidebarTabID);
 	}
 }
 

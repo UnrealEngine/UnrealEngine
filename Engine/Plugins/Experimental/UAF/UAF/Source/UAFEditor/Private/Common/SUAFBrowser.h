@@ -83,6 +83,9 @@ private:
 	/** Callback for when an asset is selected. */
 	void OnAssetSelected(const FAssetData& InAssetData);
 
+	/** Callback for when assets are dragged */
+	void OnAssetsDragged(const TArray<FAssetData>& InAssetData);
+
 private:
 
 	/** App Hosting this Browser, to query settings against */

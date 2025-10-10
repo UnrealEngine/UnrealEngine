@@ -1387,6 +1387,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	OnNewItemRequested = InArgs._OnNewItemRequested;
 	OnItemSelectionChanged = InArgs._OnItemSelectionChanged;
 	OnItemsActivated = InArgs._OnItemsActivated;
+	OnItemsDragged = InArgs._OnItemsDragged;
 	OnGetItemContextMenu = InArgs._OnGetItemContextMenu;
 	OnItemRenameCommitted = InArgs._OnItemRenameCommitted;
 	OnAssetTagWantsToBeDisplayed = InArgs._OnAssetTagWantsToBeDisplayed;
@@ -5763,6 +5764,7 @@ FReply SAssetView::OnDraggingAssetItem( const FGeometry& MyGeometry, const FPoin
 
 			if (TSharedPtr<FDragDropOperation> DragDropOp = DragDropHandler::CreateDragOperation(SelectedItems))
 			{
+				OnItemsDragged.ExecuteIfBound(SelectedItems);
 				return FReply::Handled().BeginDragDrop(DragDropOp.ToSharedRef());
 			}
 		}

@@ -243,6 +243,9 @@ struct FAssetPickerConfig
 	/** The delegate that fires when any number of assets are activated */
 	FOnAssetsActivated OnAssetsActivated;
 
+	/** The delegate that fires when any number of assets are dragged */
+	FOnAssetsDragged OnAssetsDragged;
+
 	/** The delegate that fires when an asset is right clicked and a context menu is requested */
 	FOnGetAssetContextMenu OnGetAssetContextMenu;
 

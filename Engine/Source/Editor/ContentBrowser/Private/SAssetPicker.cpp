@@ -76,6 +76,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	BindCommands();
 
 	OnAssetsActivated = InArgs._AssetPickerConfig.OnAssetsActivated;
+	OnAssetsDragged = InArgs._AssetPickerConfig.OnAssetsDragged;
 	OnAssetSelected = InArgs._AssetPickerConfig.OnAssetSelected;
 	OnAssetDoubleClicked = InArgs._AssetPickerConfig.OnAssetDoubleClicked;
 	OnAssetEnterPressed = InArgs._AssetPickerConfig.OnAssetEnterPressed;
@@ -344,6 +345,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		.OnNewItemRequested(this, &SAssetPicker::HandleNewItemRequested)
 		.OnItemSelectionChanged(this, &SAssetPicker::HandleItemSelectionChanged)
 		.OnItemsActivated(this, &SAssetPicker::HandleItemsActivated)
+		.OnItemsDragged(this, &SAssetPicker::HandleItemsDragged)
 		.OnGetItemContextMenu(OnGetItemContextMenu)
 		.OnIsAssetValidForCustomToolTip(InArgs._AssetPickerConfig.OnIsAssetValidForCustomToolTip)
 		.OnGetCustomAssetToolTip(InArgs._AssetPickerConfig.OnGetCustomAssetToolTip)
@@ -653,6 +655,29 @@ void SAssetPicker::HandleItemsActivated(TArrayView<const FContentBrowserItem> Ac
 	}
 
 	OnAssetsActivated.ExecuteIfBound( ActivatedAssets, ActivationMethod );
+}
+
+void SAssetPicker::HandleItemsDragged(TArrayView<const FContentBrowserItem> DraggedItems)
+{
+	TArray<FAssetData> DraggedAssets;
+	for (const FContentBrowserItem& DraggedItem : DraggedItems)
+	{
+		if (DraggedItem.IsFile())
+		{
+			FAssetData ItemAssetData;
+			if (DraggedItem.Legacy_TryGetAssetData(ItemAssetData))
+			{
+				DraggedAssets.Add(MoveTemp(ItemAssetData));
+			}
+		}
+	}
+
+	if (DraggedAssets.Num() == 0)
+	{
+		return;
+	}
+
+	OnAssetsDragged.ExecuteIfBound(DraggedAssets);
 }
 
 void SAssetPicker::SyncToAssets(const TArray<FAssetData>& AssetDataList)

@@ -27,6 +27,9 @@ DECLARE_DELEGATE_TwoParams(FOnContentBrowserItemSelectionChanged, const FContent
 /** Called when the user double clicks, presses enter, or presses space on a Content Browser item */
 DECLARE_DELEGATE_TwoParams(FOnContentBrowserItemsActivated, TArrayView<const FContentBrowserItem> /*ActivatedItems*/, EAssetTypeActivationMethod::Type /*ActivationMethod*/);
 
+/** Called when the user drags one or more Content Browser items */
+DECLARE_DELEGATE_OneParam(FOnContentBrowserItemsDragged, TArrayView<const FContentBrowserItem> /*Items*/);
+
 /** Called to request the menu when right clicking on an selection of items (maybe be a mix of folders and files) */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnGetContentBrowserItemContextMenu, TArrayView<const FContentBrowserItem> /*SelectedItems*/);
 
@@ -71,6 +74,9 @@ DECLARE_DELEGATE_OneParam(FOnAssetSelected, const FAssetData& /*AssetData*/);
 
 /** Called when the user double clicks, presses enter, or presses space on an asset */
 DECLARE_DELEGATE_TwoParams(FOnAssetsActivated, const TArray<FAssetData>& /*ActivatedAssets*/, EAssetTypeActivationMethod::Type /*ActivationMethod*/);
+
+/** Called when asset(s) are dragged in the asset view */
+DECLARE_DELEGATE_OneParam(FOnAssetsDragged, const TArray<FAssetData>& /*DraggedAssets*/);
 
 /** Called when an asset is double clicked in the asset view */
 DECLARE_DELEGATE_OneParam(FOnAssetDoubleClicked, const FAssetData& /*AssetData*/);
