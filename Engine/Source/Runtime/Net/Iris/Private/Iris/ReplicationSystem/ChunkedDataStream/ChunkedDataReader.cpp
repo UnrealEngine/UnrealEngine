@@ -77,6 +77,7 @@ FChunkedDataReader::FChunkedDataReader(const UDataStream::FInitParameters& InPar
 	// Setup internal context
 	ResolveContext.ConnectionId = InitParams.ConnectionId;
 	ResolveContext.RemoteNetTokenStoreState = NetTokenStore->GetRemoteNetTokenStoreState(InitParams.ConnectionId);
+	ResolveContext.ReplicationSystem = ReplicationSystem;
 
 	NetTokenResolveContext.NetTokenStore = NetTokenStore;
 	NetTokenResolveContext.RemoteNetTokenStoreState = ResolveContext.RemoteNetTokenStoreState;

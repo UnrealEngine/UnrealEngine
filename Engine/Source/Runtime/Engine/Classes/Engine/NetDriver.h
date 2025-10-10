@@ -20,7 +20,6 @@
 #include "UObject/CoreNet.h"
 #include "Channel.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
-#include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/Misc/DDoSDetection.h"
 #include "IPAddress.h"
 #include "Net/NetAnalyticsTypes.h"
@@ -1506,7 +1505,7 @@ private:
 	bool bSwapRolesOfAllActors = false;
 	bool bReplicationOfActorsWithAnyRole = false;
 
-	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
+	UE::Net::EProxyType ProxyType;
 
 	/** A set of replicators that have queued RPCs for transactions (server only) */
 	TSet< FObjectReplicator* > ReplicatorsWithPendingTransactions;

@@ -2750,7 +2750,7 @@ bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchDa
 {
 	UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::EnqueueEndReplication for %s since %s has queued batches"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Owner.ToString());
 		
-	const uint32 MaxNumDataBits = 66U + static_cast<uint32>(ECloseReplicationReason::MaxBits);
+	const uint32 MaxNumDataBits = 67U + static_cast<uint32>(ECloseReplicationReason::MaxBits);
 	const uint32 NumDataWords = (MaxNumDataBits + 31U) / 32U;
 
 	// Enqueue BatchData
