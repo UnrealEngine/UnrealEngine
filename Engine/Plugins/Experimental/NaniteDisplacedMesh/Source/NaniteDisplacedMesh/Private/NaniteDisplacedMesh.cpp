@@ -536,9 +536,8 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	}
 
 	// Perform displacement mapping against base mesh using supplied parameterization
-	if (!DisplaceNaniteMesh(
+	if (!UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 			Parameters,
-			NumTextureCoord,
 			InputMeshData.Vertices,
 			InputMeshData.TriangleIndices,
 			InputMeshData.MaterialIndices,
@@ -915,6 +914,15 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 		Writer << DisplacementMap.Magnitude;
 		Writer << DisplacementMap.Center;
+		if (DisplacementMap.UVChannel != 0 || DisplacementMap.MaskUVChannel != 1)
+		{
+			// Serializing a unique guid here to differenciate these optional settings being
+			// serialized from potential future bools that could be added to the serialization past this point.
+			FGuid CustomUVChannelGuid(0x52fe3faf, 0xff02595b, 0x65b59ac1, 0x458d62f5);
+			Writer << CustomUVChannelGuid;
+			Writer << DisplacementMap.UVChannel;
+			Writer << DisplacementMap.MaskUVChannel;
+		}
 	}
 
 #if PLATFORM_CPU_ARM_FAMILY

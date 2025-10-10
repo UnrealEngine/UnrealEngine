@@ -371,6 +371,15 @@ FGuid GetAggregatedId(const FNaniteDisplacedMeshParams& DisplacedMeshParams)
 				IdBuilder << DisplacementMap.Texture->GetPathName();
 				IdBuilder << DisplacementMap.Magnitude;
 				IdBuilder << DisplacementMap.Center;
+				if (DisplacementMap.UVChannel != 0 || DisplacementMap.MaskUVChannel != 1)
+				{
+					// Serializing a custom string to make sure the optional UV Channel properties can be
+					// differentiated from potential future bool serialized past this point.
+					FString CustomUVChannelIdentifier = TEXT("CustomUVChannel");
+					IdBuilder << CustomUVChannelIdentifier;
+					IdBuilder << DisplacementMap.UVChannel;
+					IdBuilder << DisplacementMap.MaskUVChannel;
+				}
 			}
 		}
 	}

@@ -39,20 +39,32 @@ static FVector3f UserGetDisplacement(
 	const FLerpVert& Vert1,
 	const FLerpVert& Vert2,
 	int32 MaterialIndex,
-	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps,
-	EDisplaceNaniteMeshOptions::Type Options )
+	TArrayView<UE::Geometry::FDisplacementMap> DisplacementMaps,
+	TArrayView<int32> MappedUVs,
+	int32 MaskUVChannel,
+	UE::NaniteDisplacedMesh::EDisplacementOptions Options)
 {
-	int32 DisplacementIndex = FMath::FloorToInt( Vert0.UVs[1].X );
-	if( !DisplacementMaps.IsValidIndex( DisplacementIndex ) )
+	using namespace UE::NaniteDisplacedMesh;
+
+	const int32 DisplacementIndex = FMath::IsWithin(MaskUVChannel, 0, static_cast<int32>(MAX_STATIC_TEXCOORDS)) ? FMath::FloorToInt(Vert0.UVs[MaskUVChannel].X) : 0;
+
+	if (!DisplacementMaps.IsValidIndex(DisplacementIndex) || !MappedUVs.IsValidIndex(DisplacementIndex))
+	{
 		return FVector3f::ZeroVector;
+	}
+	const int32 SamplingUVChannel = MappedUVs[DisplacementIndex];
+	if (!FMath::IsWithin(SamplingUVChannel, 0, static_cast<int32>(MAX_STATIC_TEXCOORDS)))
+	{
+		return FVector3f::ZeroVector;
+	}
 
 	FVector2f UV;
-	UV  = Vert0.UVs[0] * Barycentrics.X;
-	UV += Vert1.UVs[0] * Barycentrics.Y;
-	UV += Vert2.UVs[0] * Barycentrics.Z;
+	UV  = Vert0.UVs[SamplingUVChannel] * Barycentrics.X;
+	UV += Vert1.UVs[SamplingUVChannel] * Barycentrics.Y;
+	UV += Vert2.UVs[SamplingUVChannel] * Barycentrics.Z;
 
 	float DisplacementWeight = 1.0f;
-	if ( EnumHasAnyFlags( Options, EDisplaceNaniteMeshOptions::IgnoreNonNormalizedDisplacementUVs ) )
+	if (EnumHasAnyFlags(Options, EDisplacementOptions::IgnoreNonNormalizedDisplacementUVs))
 	{
 		if (UV.X < DisplacementIndex || UV.X > DisplacementIndex + 1 || UV.Y < 0.0f || UV.Y > 1.0f)
 		{
@@ -72,14 +84,14 @@ static FVector3f UserGetDisplacement(
 	Normal += Normal1 * Barycentrics.Y;
 	Normal += Normal2 * Barycentrics.Z;
 
-	if( Normal0.IsUnit() &&
+	if (Normal0.IsUnit() &&
 		Normal1.IsUnit() &&
-		Normal2.IsUnit() )
+		Normal2.IsUnit())
 	{
 		Normal.Normalize();
 	}
 
-	float Displacement = DisplacementMaps[ DisplacementIndex ].Sample( UV );
+	const float Displacement = DisplacementMaps[DisplacementIndex].Sample(UV);
 
 	return Normal * (Displacement * DisplacementWeight);
 }
@@ -93,7 +105,9 @@ static FVector2f UserGetErrorBounds(
 	const FVector3f& Displacement1,
 	const FVector3f& Displacement2,
 	int32 MaterialIndex,
-	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps )
+	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps,
+	TArrayView<int32> MappedUVs,
+	int32 MaskUVChannel)
 {
 	using namespace UE::Geometry;
 #if 1
@@ -128,25 +142,28 @@ static FVector2f UserGetErrorBounds(
 		Normal = Normalize( Normal );
 	}
 
-	FVector2f MinUV = {  MAX_flt,  MAX_flt };
-	FVector2f MaxUV = { -MAX_flt, -MAX_flt };
-	for( int k = 0; k < 3; k++ )
-	{
-		FVector2f UV;
-		UV  = Vert0.UVs[0] * Barycentrics[k].X;
-		UV += Vert1.UVs[0] * Barycentrics[k].Y;
-		UV += Vert2.UVs[0] * Barycentrics[k].Z;
-
-		MinUV = FVector2f::Min( MinUV, UV );
-		MaxUV = FVector2f::Max( MaxUV, UV );
-	}
-
+	FVector2f DisplacementBounds(0.0f, 0.0f);
+	
 	// Assume index is constant across triangle
-	int32 DisplacementIndex = FMath::FloorToInt( Vert0.UVs[1].X );
+	const int32 DisplacementIndex = FMath::IsWithin(MaskUVChannel, 0, static_cast<int32>(MAX_STATIC_TEXCOORDS)) ? FMath::FloorToInt(Vert0.UVs[MaskUVChannel].X) : 0;
+	if (DisplacementMaps.IsValidIndex(DisplacementIndex) && MappedUVs.IsValidIndex(DisplacementIndex))
+	{
+		const int32 SamplingUVChannel = MappedUVs[DisplacementIndex];
+		FVector2f MinUV = {  MAX_flt,  MAX_flt };
+		FVector2f MaxUV = { -MAX_flt, -MAX_flt };
+		for( int k = 0; k < 3; k++ )
+		{
+			FVector2f UV;
+			UV  = Vert0.UVs[SamplingUVChannel] * Barycentrics[k].X;
+			UV += Vert1.UVs[SamplingUVChannel] * Barycentrics[k].Y;
+			UV += Vert2.UVs[SamplingUVChannel] * Barycentrics[k].Z;
 
-	FVector2f DisplacementBounds( 0.0f, 0.0f );
-	if( DisplacementMaps.IsValidIndex( DisplacementIndex ) )
+			MinUV = FVector2f::Min(MinUV, UV);
+			MaxUV = FVector2f::Max(MaxUV, UV);
+		}
+
 		DisplacementBounds = DisplacementMaps[ DisplacementIndex ].Sample( MinUV, MaxUV );
+	}
 	
 	TAffine< float, 2 > Displacement( DisplacementBounds.X, DisplacementBounds.Y );
 	TAffine< float, 2 > Error = ( Normal * Displacement - LerpedDisplacement ).SizeSquared();
@@ -198,19 +215,23 @@ static int32 UserGetNumSamples(
 	const FLerpVert& Vert1,
 	const FLerpVert& Vert2,
 	int32 MaterialIndex,
-	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps )
+	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps,
+	TArrayView<int32> MappedUVs,
+	int32 MaskUVChannel)
 {
 	// Assume index is constant across triangle
-	int32 DisplacementIndex = FMath::FloorToInt( Vert0.UVs[1].X );
+	const int32 DisplacementIndex = FMath::IsWithin(MaskUVChannel, 0, static_cast<int32>(MAX_STATIC_TEXCOORDS)) ? FMath::FloorToInt(Vert0.UVs[MaskUVChannel].X) : 0;
 
 	if( DisplacementMaps.IsValidIndex( DisplacementIndex ) )
 	{
+		const int32 SamplingUVChannel = MappedUVs[DisplacementIndex];
+
 		FVector2f UVs[3];
 		for( int k = 0; k < 3; k++ )
 		{
-			UVs[k]  = Vert0.UVs[0] * Barycentrics[k].X;
-			UVs[k] += Vert1.UVs[0] * Barycentrics[k].Y;
-			UVs[k] += Vert2.UVs[0] * Barycentrics[k].Z;
+			UVs[k]  = Vert0.UVs[SamplingUVChannel] * Barycentrics[k].X;
+			UVs[k] += Vert1.UVs[SamplingUVChannel] * Barycentrics[k].Y;
+			UVs[k] += Vert2.UVs[SamplingUVChannel] * Barycentrics[k].Z;
 
 			UVs[k].X *= (float)DisplacementMaps[ DisplacementIndex ].GetSizeX();
 			UVs[k].Y *= (float)DisplacementMaps[ DisplacementIndex ].GetSizeY();
@@ -233,17 +254,16 @@ static int32 UserGetNumSamples(
 	return 1;
 }
 
-bool DisplaceNaniteMesh(
+bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 	const FNaniteDisplacedMeshParams& Parameters,
-	const uint32 NumTextureCoord,
 	FMeshBuildVertexData& Verts,
 	TArray< uint32 >& Indexes,
 	TArray< int32 >& MaterialIndexes,
 	FBounds3f& VertexBounds,
-	EDisplaceNaniteMeshOptions::Type Options
+	EDisplacementOptions Options
 )
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(DisplaceNaniteMesh);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::NaniteDisplacedMesh::DisplaceNaniteMesh);
 
 	uint32 Time0 = FPlatformTime::Cycles();
 
@@ -374,12 +394,20 @@ bool DisplaceNaniteMesh(
 		}
 	}
 
+	const int32 MaskUV = Parameters.DisplacementMaps.Num() > 0 ? Parameters.DisplacementMaps[0].MaskUVChannel : 1;
+	TArray<int32> MappedUVs;
+	Algo::Transform(Parameters.DisplacementMaps, MappedUVs,
+		[](const FNaniteDisplacedMeshDisplacementMap& DisplacementMap)
+		{
+			return DisplacementMap.UVChannel;
+		});
+
 	Nanite::AdaptiveTessellation::TessellateAdaptive( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
 		[&](const FVector3f& Barycentrics,
 			const FLerpVert& Vert0,
 			const FLerpVert& Vert1,
 			const FLerpVert& Vert2,
-			int32 MaterialIndex )
+			int32 MaterialIndex)
 		{
 			return UserGetDisplacement(
 				Barycentrics,
@@ -388,6 +416,8 @@ bool DisplaceNaniteMesh(
 				Vert2,
 				MaterialIndex,
 				DisplacementMaps,
+				MappedUVs,
+				MaskUV,
 				Options );
 		},
 		[&](const FVector3f Barycentrics[3],
@@ -408,7 +438,9 @@ bool DisplaceNaniteMesh(
 				Displacement1,
 				Displacement2,
 				MaterialIndex,
-				DisplacementMaps );
+				DisplacementMaps,
+				MappedUVs,
+				MaskUV);
 		},
 		[&](const FVector3f Barycentrics[3],
 			const FLerpVert& Vert0,
@@ -422,7 +454,9 @@ bool DisplaceNaniteMesh(
 				Vert1,
 				Vert2,
 				MaterialIndex,
-				DisplacementMaps );
+				DisplacementMaps,
+				MappedUVs,
+				MaskUV);
 		} );
 
 	const bool bHasVertexColor = Verts.Color.Num() > 0;

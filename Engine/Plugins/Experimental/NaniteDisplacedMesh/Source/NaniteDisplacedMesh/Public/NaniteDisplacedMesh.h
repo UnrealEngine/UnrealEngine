@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Interfaces/Interface_AsyncCompilation.h"
-#include "RenderCommandFence.h"
-#include "StaticMeshResources.h"
 #include "IO/IoHash.h"
+#include "RenderCommandFence.h"
 #include "Rendering/NaniteResources.h"
+#include "StaticMeshResources.h"
 
 #include "NaniteDisplacedMesh.generated.h"
 
@@ -18,6 +18,7 @@ struct FPropertyChangedEvent;
 
 class FNaniteBuildAsyncCacheTask;
 class UNaniteDisplacedMesh;
+class UStaticMesh;
 class UTexture;
 
 USTRUCT(BlueprintType)
@@ -26,26 +27,28 @@ struct FNaniteDisplacedMeshDisplacementMap
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = Displacement)
-	TObjectPtr<class UTexture2D> Texture;
+	TObjectPtr<UTexture2D> Texture;
 
 	UPROPERTY(EditAnywhere, Category = Displacement)
-	float Magnitude;
+	float Magnitude = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = Displacement)
-	float Center;
+	float Center = 0.0f;
+		
+	/**
+	 * UV channel used for sampling the displacement texture.
+	 */
+	UPROPERTY(EditAnywhere, Category = Texture, AdvancedDisplay, meta = (ClampMin = 0, ClampMax = 7))
+	int32 UVChannel = 0;
+	
+	/**
+	 * UV channel used for masking the displacement. If the value is -1, then no masking is applied.
+	 */
+	UPROPERTY(EditAnywhere, Category = Texture, AdvancedDisplay, meta = (ClampMin = -1, ClampMax = 7))
+	int32 MaskUVChannel = 1;
 
-	FNaniteDisplacedMeshDisplacementMap()
-		: Texture(nullptr)
-		, Magnitude(0.0f)
-		, Center(0.0f)
-	{}
-
-	bool operator==(const FNaniteDisplacedMeshDisplacementMap& Other) const
-	{
-		return Texture		== Other.Texture
-			&& Magnitude	== Other.Magnitude
-			&& Center		== Other.Center;
-	}
+	bool operator==(const FNaniteDisplacedMeshDisplacementMap& Other) const = default;
+	bool operator!=(const FNaniteDisplacedMeshDisplacementMap& Other) const = default;
 
 	bool IsEquivalent(const FNaniteDisplacedMeshDisplacementMap& Other) const
 	{
@@ -61,11 +64,6 @@ struct FNaniteDisplacedMeshDisplacementMap
 	{
 		return Texture && Magnitude > 0.f;
 	}
-
-	bool operator!=(const FNaniteDisplacedMeshDisplacementMap& Other) const
-	{
-		return !(*this == Other);
-	}
 };
 
 USTRUCT(BlueprintType)
@@ -76,10 +74,11 @@ struct FNaniteDisplacedMeshParams
 #if WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = Mesh)
-	TObjectPtr<class UStaticMesh> BaseMesh;
+	TObjectPtr<UStaticMesh> BaseMesh;
 
-	UPROPERTY(EditAnywhere, Category = Mesh)
-	float RelativeError;
+	/** Controls the precisions of the tesselation, lower values leads to higher precision and denser meshes. */
+	UPROPERTY(EditAnywhere, Category = Mesh, meta = (ClampMin = 0.1, ClampMax = 1))
+	float RelativeError = 0.03f;
 
 	UPROPERTY(EditAnywhere, Category = Texture)
 	TArray<FNaniteDisplacedMeshDisplacementMap> DisplacementMaps;
@@ -90,26 +89,8 @@ struct FNaniteDisplacedMeshParams
 		, RelativeError(0.03f)
 	{}
 
-	/** Equality operator. */
-	bool operator==(const FNaniteDisplacedMeshParams& Other) const
-	{
-		if (BaseMesh != Other.BaseMesh ||
-			RelativeError != Other.RelativeError ||
-			DisplacementMaps.Num() != Other.DisplacementMaps.Num())
-		{
-			return false;
-		}
-
-		for( int32 i = 0; i < DisplacementMaps.Num(); i++ )
-		{
-			if (DisplacementMaps[i] != Other.DisplacementMaps[i])
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
+	bool operator==(const FNaniteDisplacedMeshParams& Other) const = default;
+	bool operator!=(const FNaniteDisplacedMeshParams& Other) const = default;
 
 	bool IsEquivalent(const FNaniteDisplacedMeshParams& Other) const
 	{
@@ -129,12 +110,6 @@ struct FNaniteDisplacedMeshParams
 		}
 
 		return true;
-	}
-
-	/** Inequality operator. */
-	bool operator!=(const FNaniteDisplacedMeshParams& Other) const
-	{
-		return !(*this == Other);
 	}
 
 	UE_API void ClearInvalidAssetsForDisplacement();
