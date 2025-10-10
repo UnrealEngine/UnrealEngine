@@ -257,20 +257,19 @@ double FIKRetargetBodyIntersectIKOp::CalcIntersectionDelta(const FVector& Target
 	}
 
 	float Dist = 0.0f;
-	FVector ClosestPoint;
 	switch (ShapeElem->GetShapeType())
 	{
 	case EAggCollisionShape::Sphere:
 		{
 			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			Dist = SphereElem->GetClosestPointAndNormal(TargetPoint, ShapeTfm, ClosestPoint, OutDeltaDir);
+			Dist = CalcPointShapeDist(OutDeltaDir, TargetPoint, ShapeTfm, SphereElem);
 			break;
 		}
 
 	case EAggCollisionShape::Sphyl:
 		{
 			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			Dist = CapsuleElem->GetClosestPointAndNormal(TargetPoint, ShapeTfm, ClosestPoint, OutDeltaDir);
+			Dist = CalcPointShapeDist(OutDeltaDir, TargetPoint, ShapeTfm, CapsuleElem);
 			break;
 		}
 
@@ -289,6 +288,41 @@ double FIKRetargetBodyIntersectIKOp::CalcIntersectionDelta(const FVector& Target
 
 	return TargetRadius - Dist;
 }
+
+float FIKRetargetBodyIntersectIKOp::CalcPointShapeDist(FVector& OutDeltaDir, const FVector& TargetPoint, const FTransform& ShapeTfm, const FKSphereElem* SphereElem)
+{
+	const float SphereRadius = static_cast<float>(ShapeTfm.GetScale3D().GetAbsMin()) * SphereElem->Radius;
+	const FVector WorldCenter = ShapeTfm.TransformPosition(SphereElem->Center);
+
+	const FVector Dir = WorldCenter - TargetPoint;
+	const float DistToCenter = static_cast<float>(Dir.Size());
+	const float DistToEdge = DistToCenter - SphereRadius;
+
+	OutDeltaDir = (DistToCenter > UE_SMALL_NUMBER) ? -Dir.GetUnsafeNormal() : FVector::ZeroVector;
+	return DistToEdge;
+}
+
+float FIKRetargetBodyIntersectIKOp::CalcPointShapeDist(FVector& OutDeltaDir, const FVector& TargetPoint, const FTransform& ShapeTfm, const FKSphylElem* CapsuleElem)
+{
+	const FVector Scale3DAbs = ShapeTfm.GetScale3D().GetAbs();
+	const float CapsuleRadius = CapsuleElem->GetScaledRadius(Scale3DAbs);
+	const float CapsuleHalfLen = 0.5f * CapsuleElem->GetScaledCylinderLength(Scale3DAbs);
+
+	const FTransform LocalToWorldTfm = CapsuleElem->GetTransform() * ShapeTfm;
+	const FVector LocalTarget = LocalToWorldTfm.InverseTransformPositionNoScale(TargetPoint);
+
+	const double TargetZ = FMath::Clamp(LocalTarget.Z, -CapsuleHalfLen, CapsuleHalfLen);
+	const FVector WorldCenter = LocalToWorldTfm.TransformPositionNoScale(FVector(0.0,0.0, TargetZ));
+	
+	const FVector Dir = WorldCenter - TargetPoint;
+	const float DistToCenter = static_cast<float>(Dir.Size());
+	const float DistToEdge = DistToCenter - CapsuleRadius;
+
+	OutDeltaDir = (DistToCenter > UE_SMALL_NUMBER) ? -Dir.GetUnsafeNormal() : FVector::ZeroVector;
+	return DistToEdge;
+}
+
+
 
 double FIKRetargetBodyIntersectIKOp::CalcShapeSmallRadius(FKShapeElem* ShapeElem)
 {

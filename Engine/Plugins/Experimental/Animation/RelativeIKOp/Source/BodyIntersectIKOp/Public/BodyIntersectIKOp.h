@@ -12,6 +12,8 @@
 
 struct FIKRigGoal;
 struct FKShapeElem;
+struct FKSphereElem;
+struct FKSphylElem;
 class UPhysicsAsset;
 
 // Used to hold all debug draw info for convenience
@@ -99,7 +101,9 @@ private:
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 	void SetGoalPosFromCompSpace(FIKRigGoal* Goal, const FTransform& BoneTfm, const FVector& CompSpaceLoc) const;
 	
-	static double CalcIntersectionDelta(const FVector&  TargetPoint, double TargetRadius, const FTransform& ShapeTfm, FKShapeElem* ShapeElem, FVector& OutDeltaDir);
+	static double CalcIntersectionDelta(const FVector& TargetPoint, double TargetRadius, const FTransform& ShapeTfm, FKShapeElem* ShapeElem, FVector& OutDeltaDir);
+	static float CalcPointShapeDist(FVector& OutDeltaDir, const FVector& TargetPoint, const FTransform& ShapeTfm, const FKSphereElem* SphereElem);
+	static float CalcPointShapeDist(FVector& OutDeltaDir, const FVector& TargetPoint, const FTransform& ShapeTfm, const FKSphylElem* CapsuleElem);
 	
 	static double CalcShapeSmallRadius(FKShapeElem* ShapeElem);
 	static double CalcShapeAvgRadius(FKShapeElem* ShapeElem);
