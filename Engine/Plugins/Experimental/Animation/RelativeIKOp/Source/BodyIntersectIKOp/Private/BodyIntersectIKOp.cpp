@@ -26,7 +26,7 @@ const UClass* FIKRetargetBodyIntersectIKOpSettings::GetControllerType() const
 
 void FIKRetargetBodyIntersectIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	static TArray<FName> PropertiesToIgnore = {"PhysicsAssetOverride", "IntersectGoals", "IntersectBodies"};
+	static TArray<FName> PropertiesToIgnore = {};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetBodyIntersectIKOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
