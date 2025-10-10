@@ -349,7 +349,7 @@ const URuntimePartition* UWorldPartitionRuntimeHashSet::ResolveRuntimePartition(
 		}
 	
 		// If an HLOD partition token was specified ("MainPartition:HLODPartition"), make sure it's valid too
-		if (!bMainPartitionLayer && HLODPartitionTokens.IsValidIndex(0))
+		if (!bMainPartitionLayer && HLODPartitionTokens.IsValidIndex(0) && !HLODPartitionTokens[0].IsNone())
 		{
 			const FRuntimePartitionHLODSetup* FoundRuntimePartitionHLODSetup = FoundRuntimePartitionDesc->HLODSetups.FindByPredicate([&HLODPartitionTokens](const FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup)
 			{
