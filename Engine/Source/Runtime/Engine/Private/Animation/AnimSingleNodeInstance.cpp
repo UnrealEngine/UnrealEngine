@@ -371,6 +371,7 @@ void UAnimSingleNodeInstance::SetPositionWithPreviousTime(float InPosition, floa
 		if (SequenceBase)
 		{
 			FAnimTickRecord TickRecord;
+			TickRecord.TimeAccumulator = &InPosition;
 			FAnimNotifyContext NotifyContext(TickRecord);
 			NotifyQueue.Reset(GetSkelMeshComponent());
 
