@@ -7,6 +7,7 @@
 #include "PCGToolVolumeData.generated.h"
 
 class AVolume;
+class UBoxComponent;
 class UBrushComponent;
 class UBrushBuilder;
 
@@ -26,6 +27,15 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
 	TWeakObjectPtr<UBrushComponent> BrushComponent = nullptr;
 
+	/** Box component this working data is affecting. */
+	UPROPERTY(VisibleAnywhere, Category = "Working Data")
+	TWeakObjectPtr<UBoxComponent> BoxComponent = nullptr;
+
+	//~Begin FPCGInteractiveToolWorkingData interface
+public:
+	virtual bool IsValid() const override;
+	virtual void InitializeRuntimeElementData(FPCGContext* InContext) const override;
+
 #if WITH_EDITOR
 public:
 	PCG_API virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
@@ -35,10 +45,14 @@ protected:
 
 private:
 	virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context) override;
+#endif //WITH_EDITOR
+	//~End FPCGInteractiveToolWorkingData interface
 
+#if WITH_EDITOR
 	UBrushComponent* FindOrCreateBrushComponent(const FPCGInteractiveToolWorkingDataContext& Context);
 	virtual UBrushComponent* FindMatchingBrushComponent(const FPCGInteractiveToolWorkingDataContext& Context);
 	virtual UBrushComponent* GenerateMatchingBrushComponent(const FPCGInteractiveToolWorkingDataContext& Context);
+	UBoxComponent* FindBoxComponent(const FPCGInteractiveToolWorkingDataContext& Context);
 #endif
 
 protected:
@@ -47,11 +61,16 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UBrushComponent> OnToolStartBrushComponent = nullptr;
 
+	/** Copy of the original brush builder on tool initialization, used for rollback purposes. */
 	UPROPERTY(Transient)
 	TObjectPtr<UBrushBuilder> OnToolStartBrushBuilder = nullptr;
 
 	/** Original transform of the volume actor, used for rollback. */
 	UPROPERTY(Transient)
 	FTransform OnToolStartVolumeTransform;
+
+	/** Copy of the original box component on tool initialization, used for rollback purposes. */
+	UPROPERTY(Transient)
+	TObjectPtr<UBoxComponent> OnToolStartBoxComponent = nullptr;
 #endif
 };

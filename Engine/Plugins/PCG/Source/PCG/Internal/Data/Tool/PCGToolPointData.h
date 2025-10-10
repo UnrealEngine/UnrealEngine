@@ -24,7 +24,7 @@ public:
 
 	PCG_API UPCGPointArrayData* GetPointArrayData() const;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	PCG_API virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	PCG_API virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	PCG_API virtual void OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context) override;
@@ -32,18 +32,20 @@ public:
 	PCG_API virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) override;
 protected:
 	PCG_API virtual void OnToolShutdown(const FPCGInteractiveToolWorkingDataContext& Context) override;
-#endif
+#endif // WITH_EDITOR
 
 protected:
 	/** Contents of the tool data. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
 	TObjectPtr<UPCGPointArrayData> GeneratedPointData;
 
+#if WITH_EDITORONLY_DATA
 	/** A transient copy of the point array data, created on tool start/data access. We revert back to these points on Cancel. */
 	UPROPERTY(Transient)
 	TObjectPtr<UPCGPointArrayData> OnToolStartPointArray;
 
 	/** Box component optionally created when the actor doesn't have valid bounds. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
-	TWeakObjectPtr<UBoxComponent> BoxComponent;
+	TObjectPtr<UBoxComponent> BoxComponent;
+#endif // WITH_EDITORONLY_DATA
 };

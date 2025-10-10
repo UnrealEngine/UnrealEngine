@@ -36,14 +36,15 @@ void FPCGInteractiveToolWorkingData_PointArrayData::InitializeInternal(const FPC
 		BoxComponent->SetGenerateOverlapEvents(false);
 		BoxComponent->SetBoxExtent(FVector::OneVector);
 		BoxComponent->SetSimulatePhysics(false);
-		BoxComponent->SetMobility(Context.OwningActor->GetRootComponent()->GetMobility());
 
 		if (!Context.OwningActor->GetRootComponent())
 		{
+			BoxComponent->SetMobility(EComponentMobility::Static);
 			Context.OwningActor->SetRootComponent(BoxComponent.Get());
 		}
 		else
 		{
+			BoxComponent->SetMobility(Context.OwningActor->GetRootComponent()->GetMobility());
 			BoxComponent->AttachToComponent(Context.OwningActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
 		}
 
@@ -67,7 +68,7 @@ void FPCGInteractiveToolWorkingData_PointArrayData::OnToolStart(const FPCGIntera
 void FPCGInteractiveToolWorkingData_PointArrayData::OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	// Update bounds if needed
-	if (BoxComponent.IsValid() && GeneratedPointData)
+	if (BoxComponent && GeneratedPointData)
 	{
 		FBox PointBounds = GeneratedPointData->GetBounds();
 		if (PointBounds.IsValid)

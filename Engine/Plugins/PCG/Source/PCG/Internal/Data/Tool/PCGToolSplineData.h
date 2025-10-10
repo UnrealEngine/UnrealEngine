@@ -44,11 +44,13 @@ private:
 protected:
 	/** Spline this working data interacts with. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
-	TWeakObjectPtr<USplineComponent> SplineComponent;
+	TObjectPtr<USplineComponent> SplineComponent;
 
+#if WITH_EDITORONLY_DATA
 	/** Copy of the spline at the beginning of the interaction, for rollback purposes. */
 	UPROPERTY(Transient)
 	TObjectPtr<USplineComponent> OnToolStartSplineComponent;
+#endif // WITH_EDITORONLY_DATA
 };
 
 USTRUCT(DisplayName = "Spline Surface Tool Data")

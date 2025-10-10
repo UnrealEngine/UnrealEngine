@@ -10,6 +10,7 @@
 #include "PCGVolumeTool.generated.h"
 
 class AVolume;
+class UBoxComponent;
 class USingleClickOrDragInputBehavior;
 class UMouseHoverBehavior;
 
@@ -36,6 +37,7 @@ public:
 	// ~End UPCGInteractiveToolSettings interface
 
 	AVolume* GetWorkingVolume(FName DataInstanceIdentifier) const;
+	UBoxComponent* GetWorkingBoxComponent(FName DataInstanceIdentifier) const;
 	// @todo_pcg: Origin modes: Center, Corner
 	// @todo_pcg: Snap to grid
 
