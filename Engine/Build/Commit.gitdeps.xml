@@ -105267,8 +105267,6 @@
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Materials/MaterialFunctions/Textures/T_MultiGust_Perlin.uasset" Hash="aba6ce9327e0f02b8ed0748809f995bca150eec1" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Materials/MaterialFunctions/Textures/T_WindNoise.uasset" Hash="fa7f267dab66c1491d7e1525e38f8585179afec2" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/PCG/Wind_Example_PCG.uasset" Hash="c0e301d72c362a3a7814bd824c4c914c95a98ce1" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Shaders/Placeholder2_Master.uasset" Hash="05ead37e7c45468afacb8e40877bdc611f9ad71e" />
-    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Shaders/Placeholder_Master.uasset" Hash="8c6bbcd73194291af91c1bdaadc57e91f50f9970" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Tree_Common_Hazel_01/Instances/BrLeaf_000.uasset" Hash="5ac5a8f655d0971a83f4afe41c006040cbe18d06" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Tree_Common_Hazel_01/Instances/BrLeaf_001.uasset" Hash="4b5c6a15d9059d9db3deef0905757f030dcf5cea" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Tree_Common_Hazel_01/Instances/BrLeaf_002.uasset" Hash="327b4684f13da1f18fe5165314d51e47cb958a87" />
@@ -148523,7 +148521,6 @@
     <Blob Hash="05e8d17e98407c9b7c31f71c3880bc7dcc59a9b0" Size="413" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1896398" />
     <Blob Hash="05ea12e47cf262e8f1a877b085d9874012939e16" Size="7806" PackHash="a6b6a117b373dfd1ac959c95cc7a6a99142a7a9b" PackOffset="2023622" />
     <Blob Hash="05ea19064c5d30d76d88b146dbb6a42feae78ff5" Size="1037" PackHash="61e2129a73fd7736ad1679a7b9817028dea3c8ca" PackOffset="809035" />
-    <Blob Hash="05ead37e7c45468afacb8e40877bdc611f9ad71e" Size="20397" PackHash="ab4486a27b948637be9b1c233a69376e07e47997" PackOffset="1325658" />
     <Blob Hash="05ec66892c8b30f20aa5278e1671ae4925a9c063" Size="12347" PackHash="f58e3966c52585b52753e3d8d24ff1a393a9ecdd" PackOffset="1954904" />
     <Blob Hash="05ecb8a847ff3cafd80b71188a5fc69bba60a6fa" Size="1706" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="434282" />
     <Blob Hash="05ecd2c4b01fe06eb899b41e996716a334d2ba4e" Size="36448" PackHash="7f109dc6ec489aa56fd515a15c32ce277ce7f238" PackOffset="114502" />
@@ -191447,7 +191444,6 @@
     <Blob Hash="8c68886657bbbce3ada39c33090de06edd257558" Size="2082" PackHash="2cbd3ec92267e1f0cfff13e4e39f40e67e8e592c" PackOffset="34309" />
     <Blob Hash="8c6aed4e67247fe828516d4da968325b3880094a" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="951669" />
     <Blob Hash="8c6b5a2719769d4d619da34a3ddeb998fb19f444" Size="210" PackHash="d2e3e0397a400e6f7833c39a5c033fe92556f0b9" PackOffset="2089912" />
-    <Blob Hash="8c6bbcd73194291af91c1bdaadc57e91f50f9970" Size="21024" PackHash="ab4486a27b948637be9b1c233a69376e07e47997" PackOffset="1346055" />
     <Blob Hash="8c6bcec3b2e12b4a334d688d91c4ed1e4d2d6842" Size="1463" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="368657" />
     <Blob Hash="8c6ca1236a6ed8e239adf5dd2a1b7f2154a6f163" Size="8320" PackHash="c8d5029da423afdbd56d9c70daffb21b1540932e" PackOffset="1997012" />
     <Blob Hash="8c6f5ceaaeb625caaca1f714bacbd029029d28d2" Size="7300" PackHash="eb9008b94edcf43877a73a16bcab3a1aa5b5f5dc" PackOffset="1607382" />
