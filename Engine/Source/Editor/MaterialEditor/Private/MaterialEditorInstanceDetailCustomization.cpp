@@ -73,9 +73,14 @@ FString FMaterialInstanceParameterDetails::GetFunctionParentPath() const
 	return PathString;
 }
 
+void UpdateBlendModeEnum();
+
 void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
 	PropertyUtilities = DetailLayout.GetPropertyUtilities();
+
+	// Override blend mode appearance based on Substrate being enabled or not.
+	UpdateBlendModeEnum();
 
 	// Create a new category for a custom layout for the MIC parameters at the very top
 	FName GroupsCategoryName = TEXT("ParameterGroups");
@@ -1020,8 +1025,6 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 	}
 }
 
-void UpdateBlendModeEnum();
-
 void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetailLayoutBuilder& DetailLayout, IDetailGroup& MaterialPropertyOverrideGroup)
 {
 	IDetailGroup& BasePropertyOverrideGroup = MaterialPropertyOverrideGroup;
@@ -1030,9 +1033,6 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 	TObjectPtr<UMaterialInterface> ParentMat = MaterialEditorInstance->Parent;
 	const FText ParameterDisabledToolTipString = FText::FromString(TEXT("This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations."));
 	const bool bStaticParametersOverrideDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
-
-	// Override blend mode appearance based on Substrate being enabled or not.
-	UpdateBlendModeEnum();
 
 	auto CreateBaseOverrideRow = [&] (
 		const char* PropertyName,
