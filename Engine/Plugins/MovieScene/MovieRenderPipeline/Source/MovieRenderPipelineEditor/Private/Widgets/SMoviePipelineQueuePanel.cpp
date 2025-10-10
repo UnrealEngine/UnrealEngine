@@ -498,13 +498,6 @@ void SMoviePipelineQueuePanel::OnSelectionChanged(const TArray<UMoviePipelineExe
 		Jobs.Append(InSelectedJobs);
 	}
 
-	if (!JobDetailsPanelWidget->GetSelectedObjects().IsEmpty())
-	{
-		// Force a focus lost event before the selection changes. Depending on how a property was added to the details panel, it may not have time to
-		// properly commit its value if its widget has not lost focus before the selection is changed.
-		FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
-	}
-	
 	JobDetailsPanelWidget->SetObjects(Jobs);
 	NumSelectedJobs = InSelectedJobs.Num();
 }

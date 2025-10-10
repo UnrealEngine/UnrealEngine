@@ -1491,6 +1491,7 @@ void SMoviePipelineQueueEditor::Construct(const FArguments& InArgs)
 
 	TreeView = SNew(STreeView<TSharedPtr<IMoviePipelineQueueTreeItem>>)
 		.TreeItemsSource(&RootNodes)
+		.ClearSelectionOnClick(false)
 		.OnSelectionChanged(this, &SMoviePipelineQueueEditor::OnJobSelectionChanged_Impl)
 		.OnGenerateRow(this, &SMoviePipelineQueueEditor::OnGenerateRow)
 		.OnGetChildren(this, &SMoviePipelineQueueEditor::OnGetChildren)
