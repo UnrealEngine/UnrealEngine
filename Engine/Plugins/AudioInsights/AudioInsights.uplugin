@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "AudioInsights",
+	"FriendlyName": "Audio Insights",
 	"Description": "Suite of tools to profile, debug, and monitor aspects of audio in the Unreal Engine.",
 	"Category": "Audio",
 	"CreatedBy": "Epic Games, Inc.",
