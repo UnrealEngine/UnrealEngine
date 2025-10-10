@@ -744,6 +744,7 @@ BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWr
 				}
 				__except(LogAccessViolation(GetExceptionInformation(), *mf, data, hFile, nNumberOfBytesToWrite))
 				{
+					int dummy;(void)dummy;
 				}
 #endif
 			}
