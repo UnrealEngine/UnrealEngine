@@ -53,6 +53,10 @@ public:
 		// LocalToWorld transform 
 		// Note: non-uniform scale is not supported and the X scale element will be used for uniform scaling.
 		FTransform LocalToWorldTransform;
+		
+		// The potentially flattened scale of this state, if this view is orthographic. Otherwise, a unit vector.
+		// When rendering gizmos, `FScaleMatrix(FlattenScale)` can be applied to a rendering matrix so that gizmos never clip into the near orthographic view plane, even at extreme distances.
+		FVector FlattenScale = FVector::OneVector;
 
 		// Pixel to world scale. Also accounts for DPI scale, @see IToolsContextRenderAPI::ViewCameraState.
 		double PixelToWorldScale = 1.0;
@@ -66,12 +70,12 @@ public:
 		// Current state used for rendering lines
 		FGizmoElementLineRenderStateAttributes LineRenderState;
 
-		// Initialize state 
-		void Initialize(const FSceneView* InSceneView, FTransform InTransform, const double InDPIScale = 1.0)
-		{
-			LocalToWorldTransform = InTransform;
-			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InSceneView, InTransform.GetLocation(), InDPIScale);
-		}
+		// Initialize state
+		INTERACTIVETOOLSFRAMEWORK_API void Initialize(const UE::GizmoRenderingUtil::ISceneViewInterface& InView, const FTransform& InTransform, const double InDPIScale = 1.0);
+
+		// Initialize state
+		UE_DEPRECATED(5.8, "Use Initialize with ISceneViewInterface instead.")
+		INTERACTIVETOOLSFRAMEWORK_API void Initialize(const FSceneView* InSceneView, FTransform InTransform, const double InDPIScale = 1.0);
 
 		// Returns the mesh material based on the current interaction state.
 		const UMaterialInterface* GetCurrentMaterial()
@@ -79,7 +83,6 @@ public:
 			return MeshRenderState.GetMaterial(InteractionState);
 		}
 
-		// Returns the mesh material based on the current interaction state.
 		const UMaterialInterface* GetCurrentMaterial() const
 		{
 			return MeshRenderState.GetMaterial(InteractionState);
@@ -108,6 +111,9 @@ public:
 		{
 			return LineRenderState.GetLineColor(InteractionState);
 		}
+		
+		// Returns the flatten scale if the LocalToWorldTransform is safe to flatten. Otherwise, returns an unscaled matrixs
+		INTERACTIVETOOLSFRAMEWORK_API FScaleMatrix SafeFlattenMatrix() const;
 	};
 
 	struct FLineTraceTraversalState
@@ -119,23 +125,14 @@ public:
 		// Pixel to world scale
 		double PixelToWorldScale = 1.0;
 
-		// View context is perspective projecion
+		// View context is perspective projection
 		bool bIsPerspectiveProjection = true;
 
 		// The criteria that determines the singular element when multiple are hit.
 		EGizmoElementHitSortType HitSortType = EGizmoElementHitSortType::Closest;
 
-		// Initialize state 
-		void Initialize(const UGizmoViewContext* InGizmoViewContext, FTransform InTransform)
-		{
-			check(InGizmoViewContext);
-
-			LocalToWorldTransform = InTransform;
-			bIsPerspectiveProjection = InGizmoViewContext->IsPerspectiveProjection();
-
-			constexpr bool bUseDPIScaleFromViewContext = true;
-			PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InGizmoViewContext, InTransform.GetLocation(), bUseDPIScaleFromViewContext);
-		}
+		// Initialize state
+		INTERACTIVETOOLSFRAMEWORK_API void Initialize(const UGizmoViewContext* InGizmoViewContext, FTransform InTransform);
 	};
 
 	/** Contains information about a line trace, in addition to FInputRayHit. */

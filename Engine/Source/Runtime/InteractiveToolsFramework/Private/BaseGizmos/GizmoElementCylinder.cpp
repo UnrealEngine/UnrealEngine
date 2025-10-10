@@ -159,6 +159,7 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 			const FVector OriginOffset = Direction * HalfHeight;
 
 			const FTransform RenderLocalToWorldTransform = FTransform(Rotation, OriginOffset) * CurrentRenderState.LocalToWorldTransform;
+			const FMatrix RenderLocalToWorldMatrix = RenderLocalToWorldTransform.ToMatrixWithScale() * CurrentRenderState.SafeFlattenMatrix();
 			FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 
 			const FColor Color = CurrentRenderState.GetCurrentVertexColor().ToFColor(true);
@@ -313,7 +314,7 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 				MeshBuilder.AddVertices(Vertices);
 				MeshBuilder.AddTriangles(TriangleIndices);
 
-				MeshBuilder.Draw(PDI, RenderLocalToWorldTransform.ToMatrixWithScale(), UseMaterial->GetRenderProxy(), SDPG_Foreground);
+				MeshBuilder.Draw(PDI, RenderLocalToWorldMatrix, UseMaterial->GetRenderProxy(), SDPG_Foreground);
 			};
 
 			if (bIsDashed)
@@ -362,7 +363,7 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 
 					GizmoElementCylinderLocals::DrawCylinder(
 						PDI,
-						RenderLocalToWorldTransform.ToMatrixWithScale(),
+						RenderLocalToWorldMatrix,
 						(-FVector::UpVector * HalfHeight) + FVector::UpVector * HalfHeight,
 						FVector::XAxisVector,
 						FVector::YAxisVector,
@@ -379,7 +380,7 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 				{
 					GizmoElementCylinderLocals::DrawCylinder(
 						PDI,
-						RenderLocalToWorldTransform.ToMatrixWithScale(),
+						RenderLocalToWorldMatrix,
 						(-FVector::UpVector * HalfHeight) + FVector::UpVector * HalfHeight,
 						FVector::XAxisVector,
 						FVector::YAxisVector,
