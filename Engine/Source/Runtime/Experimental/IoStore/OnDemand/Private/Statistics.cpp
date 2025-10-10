@@ -837,8 +837,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 				}
 			}
 
-			uint32 RateLimit = GIasHttpRateLimitKiBPerSecond;
-			RateLimit = (RateLimit < 0) ? 0 : RateLimit;
+			const uint32 RateLimit = (GIasHttpRateLimitKiBPerSecond < 0) ? 0 : GIasHttpRateLimitKiBPerSecond;
 
 			TStringBuilder<256> Builder;
 			Builder << TEXT("IAX Http:");
