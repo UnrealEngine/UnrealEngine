@@ -13,6 +13,7 @@
 #include "ActorFactories/ActorFactory.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
+#include "Components/BoxComponent.h"
 #include "Builders/CubeBuilder.h"
 #include "GameFramework/Volume.h"
 #include "ToolTargets/ToolTarget.h"
@@ -54,8 +55,8 @@ const UScriptStruct* UPCGInteractiveToolSettings_Volume::GetWorkingDataType() co
 
 bool UPCGInteractiveToolSettings_Volume::IsWorkingActorCompatible(const AActor* InActor) const
 {
-	// Working actor needs to be a volume
-	return Super::IsWorkingActorCompatible(InActor) && InActor && InActor->IsA<AVolume>();
+	// Working actor needs to be a volume or have a box component
+	return Super::IsWorkingActorCompatible(InActor) && InActor && (InActor->IsA<AVolume>() || InActor->GetComponentByClass<UBoxComponent>() != nullptr);
 }
 
 AVolume* UPCGInteractiveToolSettings_Volume::GetWorkingVolume(FName DataInstanceIdentifier) const
@@ -68,11 +69,35 @@ AVolume* UPCGInteractiveToolSettings_Volume::GetWorkingVolume(FName DataInstance
 	return nullptr;
 }
 
+UBoxComponent* UPCGInteractiveToolSettings_Volume::GetWorkingBoxComponent(FName DataInstanceIdentifier) const
+{
+	if (const FPCGInteractiveToolWorkingData_Volume* ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Volume>(DataInstanceIdentifier))
+	{
+		return ToolData->BoxComponent.Get();
+	}
+
+	return nullptr;
+}
+
 void UPCGInteractiveToolSettings_Volume::SetActorClassToSpawn(TSubclassOf<AActor> InClass)
 {
 	TSubclassOf<AActor> Class = InClass;
 
-	if (!Class || !Class->IsChildOf(AVolume::StaticClass()))
+	bool bClassIsValid = (Class != nullptr);
+
+	// Accept volumes or actors that have a box component
+	if (bClassIsValid)
+	{
+		if (!Class->IsChildOf(AVolume::StaticClass()))
+		{
+			if (const AActor* ActorCDO = Class->GetDefaultObject<AActor>())
+			{
+				bClassIsValid &= ActorCDO->GetComponentByClass<UBoxComponent>() != nullptr;
+			}
+		}
+	}
+
+	if(!bClassIsValid)
 	{
 		UE_LOG(LogPCGEditor, Error, TEXT("Invalid class used in volume tool. Will use PCGVolume instead."));
 		Class = APCGVolume::StaticClass();
@@ -137,25 +162,25 @@ void UPCGVolumeTool::OnTick(const float DeltaTime)
 
 void UPCGVolumeTool::UpdateVolumeFromBox()
 {
+	const FVector BoxCenter = LastBox.GetCenter();
+	FVector Extent = 2.0 * LastBox.GetExtent();
+
+	// if the user is using snapping, we still need to make sure that the final location would cover the full extent.
+	// This is because the brush builder will enforce snapping.
+	if (FSnappingUtils::IsSnapToGridEnabled())
+	{
+		FVector SnappedCenter = BoxCenter;
+		FRotator DummyRotator = FRotator::ZeroRotator;
+		FSnappingUtils::SnapToBSPVertex(SnappedCenter, FVector::ZeroVector, DummyRotator);
+
+		// We will not change the X/Y coordinates, but will adjust the Z coordinate so that we're always covering the bottom of the original box
+		Extent.Z += 2.0 * FMath::Abs(SnappedCenter.Z - BoxCenter.Z);
+	}
+
 	if (AVolume* WorkingVolume = ToolSettings ? ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) : nullptr)
 	{
-		const FVector BoxCenter = LastBox.GetCenter();
-		FVector Extent = 2.0 * LastBox.GetExtent();
-
 		// Move actor to bounds center
 		WorkingVolume->SetActorTransform(FTransform(BoxCenter));
-
-		// if the user is using snapping, we still need to make sure that the final location would cover the full extent.
-		// This is because the brush builder will enforce snapping.
-		if (FSnappingUtils::IsSnapToGridEnabled())
-		{
-			FVector SnappedCenter = BoxCenter;
-			FRotator DummyRotator = FRotator::ZeroRotator;
-			FSnappingUtils::SnapToBSPVertex(SnappedCenter, FVector::ZeroVector, DummyRotator);
-
-			// We will not change the X/Y coordinates, but will adjust the Z coordinate so that we're always covering the bottom of the original box
-			Extent.Z += 2.0 * FMath::Abs(SnappedCenter.Z - BoxCenter.Z);
-		}
 
 		// setup cube builder
 		UCubeBuilder* Builder = NewObject<UCubeBuilder>();
@@ -163,6 +188,22 @@ void UPCGVolumeTool::UpdateVolumeFromBox()
 		Builder->Y = Extent.Y;
 		Builder->Z = Extent.Z;
 		UActorFactory::CreateBrushForVolumeActor(WorkingVolume, Builder);
+	}
+	else if (UBoxComponent* WorkingBoxComponent = ToolSettings ? ToolSettings->GetWorkingBoxComponent(ToolSettings->DataInstance) : nullptr)
+	{
+		FTransform PreviousBoxTransform = WorkingBoxComponent->GetComponentTransform();
+		WorkingBoxComponent->SetWorldTransform(FTransform(BoxCenter));
+
+		const FVector PreviousBoxScale = PreviousBoxTransform.GetScale3D();
+		const FVector InvScaleFactor(
+			(FMath::Abs(PreviousBoxScale.X) > UE_DOUBLE_SMALL_NUMBER ? (1.0 / PreviousBoxScale.X) : 0.0),
+			(FMath::Abs(PreviousBoxScale.Y) > UE_DOUBLE_SMALL_NUMBER ? (1.0 / PreviousBoxScale.Y) : 0.0),
+			(FMath::Abs(PreviousBoxScale.Z) > UE_DOUBLE_SMALL_NUMBER ? (1.0 / PreviousBoxScale.Z) : 0.0));
+
+		WorkingBoxComponent->SetBoxExtent(0.5 * Extent * InvScaleFactor);
+
+		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(WorkingBoxComponent, EmptyPropertyChangedEvent);
 	}
 }
 
@@ -223,9 +264,9 @@ FBox UPCGVolumeTool::GetCurrentBox() const
 
 bool UPCGVolumeTool::CanAccept() const
 {
-	AVolume* WorkingVolume = ToolSettings ? ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) : nullptr;
 	// @todo_pcg also make sure we're in a correct state (e.g. not being interacted with at this time).
-	return WorkingVolume != nullptr;
+	return ToolSettings &&
+		(ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) != nullptr || ToolSettings->GetWorkingBoxComponent(ToolSettings->DataInstance) != nullptr);
 }
 
 FInputRayHit UPCGVolumeTool::IsHitByClick(const FInputDeviceRay& ClickPosition)

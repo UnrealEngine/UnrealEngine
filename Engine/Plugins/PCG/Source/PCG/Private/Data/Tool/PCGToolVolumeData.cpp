@@ -4,7 +4,11 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "Data/PCGCollisionShapeData.h"
+#include "Data/PCGVolumeData.h"
+#include "Helpers/PCGDynamicTrackingHelpers.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/BrushComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/BrushBuilder.h"
@@ -15,39 +19,106 @@
 #include "ActorFactories/ActorFactory.h"
 #endif
 
+bool FPCGInteractiveToolWorkingData_Volume::IsValid() const
+{
+	return BrushComponent.IsValid() || BoxComponent.IsValid();
+}
+
+void FPCGInteractiveToolWorkingData_Volume::InitializeRuntimeElementData(FPCGContext* Context) const
+{
+	Super::InitializeRuntimeElementData(Context);
+
+	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+
+	if (!Volume.IsValid() && !BoxComponent.IsValid())
+	{
+		return;
+	}
+
+	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
+
+	if (Volume.IsValid())
+	{
+		UPCGVolumeData* VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(Context);
+		VolumeData->Initialize(Volume.Get());
+		Output.Data = VolumeData;
+
+#if WITH_EDITOR
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(Volume.Get());
+		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
+#endif
+	}
+	else if (BoxComponent.IsValid())
+	{
+		UPCGCollisionShapeData* BoxData = FPCGContext::NewObject_AnyThread<UPCGCollisionShapeData>(Context);
+		BoxData->Initialize(BoxComponent.Get());
+		Output.Data = BoxData;
+
+#if WITH_EDITOR
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(BoxComponent.Get());
+		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
+#endif
+	}
+}
+
 #if WITH_EDITOR
 void FPCGInteractiveToolWorkingData_Volume::InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	Volume = Cast<AVolume>(Context.OwningActor.Get());
-	BrushComponent = FindOrCreateBrushComponent(Context);
+	if (AVolume* ActorAsVolume = Cast<AVolume>(Context.OwningActor.Get()))
+	{
+		Volume = ActorAsVolume;
+		BrushComponent = FindOrCreateBrushComponent(Context);
+	}
+	else
+	{
+		BoxComponent = FindBoxComponent(Context);
+	}
 }
 
 void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	Super::OnToolStart(Context);
 
-	bool bUpdateTransform = (!OnToolStartBrushComponent || !OnToolStartBrushBuilder);
+	bool bUpdateTransform = false;
+
+	if (BoxComponent.IsValid() && !OnToolStartBoxComponent)
+	{
+		OnToolStartBoxComponent = Cast<UBoxComponent>(StaticDuplicateObject(BoxComponent.Get(), GetTransientPackage()));
+		bUpdateTransform = true;
+	}
 
 	if (BrushComponent.IsValid() && !OnToolStartBrushComponent)
 	{
 		OnToolStartBrushComponent = Cast<UBrushComponent>(StaticDuplicateObject(BrushComponent.Get(), GetTransientPackage()));
+		bUpdateTransform = true;
 	}
 
 	if (Volume.IsValid() && Volume->BrushBuilder && !OnToolStartBrushBuilder)
 	{
 		OnToolStartBrushBuilder = DuplicateObject<UBrushBuilder>(Volume->BrushBuilder, GetTransientPackage());
+		bUpdateTransform = true;
 	}
 
-	if (Volume.IsValid() && bUpdateTransform)
+	if (bUpdateTransform)
 	{
-		OnToolStartVolumeTransform = Volume->GetActorTransform();
+		if (Volume.IsValid())
+		{
+			OnToolStartVolumeTransform = Volume->GetActorTransform();
+		}
+		else if(BoxComponent.IsValid())
+		{
+			OnToolStartVolumeTransform = BoxComponent->GetComponentTransform();
+		}
 	}
 }
 
 void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (Volume.IsValid() && BrushComponent.IsValid() && GeneratedResources.GeneratedComponents.Contains(BrushComponent) == false && OnToolStartBrushComponent)
+	if (Volume.IsValid() && BrushComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BrushComponent) && OnToolStartBrushComponent)
 	{
+		// Restore the brush component to its previous state
+		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBrushComponent, BrushComponent.Get());
+
 		Volume->SetActorTransform(OnToolStartVolumeTransform);
 
 		if (OnToolStartBrushBuilder)
@@ -56,11 +127,24 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveTo
 			UActorFactory::CreateBrushForVolumeActor(Volume.Get(), OnToolStartBrushBuilder);
 		}
 
-		// Restore the brush component to its previous state
-		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBrushComponent, BrushComponent.Get());
-
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(BrushComponent.Get(), EmptyPropertyChangedEvent);
+	}
+	else if (BoxComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BoxComponent) && OnToolStartBoxComponent)
+	{
+		// Restore the box component to its previous state
+		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBoxComponent, BoxComponent.Get());
+
+		BoxComponent->SetWorldTransform(OnToolStartVolumeTransform);
+
+		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(BoxComponent.Get(), EmptyPropertyChangedEvent);
+
+		// Since we've changed the transform and the box might have been the root, we need to trigger a change on the actor.
+		if (AActor* Owner = BoxComponent->GetOwner())
+		{
+			Owner->PostEditChange();
+		}
 	}
 
 	Super::OnToolCancel(Context);
@@ -81,6 +165,12 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolShutdown(const FPCGInteractive
 	}
 
 	OnToolStartVolumeTransform = FTransform::Identity;
+
+	if (OnToolStartBoxComponent)
+	{
+		OnToolStartBoxComponent->MarkAsGarbage();
+		OnToolStartBoxComponent = nullptr;
+	}
 
 	Super::OnToolShutdown(Context);
 }
@@ -112,9 +202,9 @@ UBrushComponent* FPCGInteractiveToolWorkingData_Volume::FindMatchingBrushCompone
 	if (!Context.DataInstanceIdentifier.IsNone())
 	{
 		AllBrushComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](UBrushComponent* Candidate)
-			{
-				return !Candidate || !Candidate->ComponentHasTag(DataInstanceIdentifier);
-			});
+		{
+			return !Candidate || !Candidate->ComponentHasTag(DataInstanceIdentifier);
+		});
 	}
 
 	MatchingComponent = AllBrushComponents.IsEmpty() ? nullptr : AllBrushComponents[0];
@@ -159,4 +249,33 @@ UBrushComponent* FPCGInteractiveToolWorkingData_Volume::GenerateMatchingBrushCom
 
 	return MatchingBrushComponent;
 }
+
+UBoxComponent* FPCGInteractiveToolWorkingData_Volume::FindBoxComponent(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	TArray<UBoxComponent*> AllBoxComponents;
+	if (Context.OwningActor.IsValid())
+	{
+		Context.OwningActor->GetComponents<UBoxComponent>(AllBoxComponents, false);
+	}
+
+	UBoxComponent* MatchingComponent = nullptr;
+
+	if (!Context.DataInstanceIdentifier.IsNone())
+	{
+		AllBoxComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](UBoxComponent* Candidate)
+		{
+			return !Candidate || !Candidate->ComponentHasTag(DataInstanceIdentifier);
+		});
+	}
+
+	MatchingComponent = AllBoxComponents.IsEmpty() ? nullptr : AllBoxComponents[0];
+
+	if (AllBoxComponents.Num() > 1 && MatchingComponent != nullptr)
+	{
+		UE_LOGFMT(LogPCG, Warning, "More than one box component found. Choosing the first available: {0}", MatchingComponent->GetName());
+	}
+
+	return MatchingComponent;
+}
+
 #endif // WITH_EDITOR
