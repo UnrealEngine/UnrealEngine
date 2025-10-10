@@ -5,11 +5,20 @@
 #include "AssetRegistry/AssetData.h"
 #include "UserAssetTagEditorMenuContexts.generated.h"
 
-UCLASS()
-class USERASSETTAGSEDITOR_API UUserAssetTagEditorContext : public UObject
+UCLASS(MinimalAPI)
+class UUserAssetTagEditorContext : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	TWeakPtr<class SUserAssetTagsEditor> UserAssetTagsEditor;
+};
+
+UCLASS(MinimalAPI)
+class UTaggedAssetBrowserMenuContext : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	TWeakPtr<class STaggedAssetBrowser> TaggedAssetBrowser;
 };

@@ -17,6 +17,9 @@
 
 #define UE_API USERASSETTAGSEDITOR_API
 
+class UTaggedAssetBrowserMenuContext;
+struct FAssetPickerConfig;
+
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateAssetWidget, const FAssetData& Asset)
 
 /** You can provide custom tabs to be displayed in the right column. Useful if you want to add custom content. */
@@ -243,6 +246,8 @@ private:
 
 	TSharedPtr<class STaggedAssetBrowserSections> SectionsSlotWidget;
 	TSharedPtr<SWidget> PrimaryFiltersSlotWidget;
+
+	TStrongObjectPtr<UTaggedAssetBrowserMenuContext> ThisContext;
 
 	struct FDefaultDetailsTabMembers : public TSharedFromThis<FDefaultDetailsTabMembers>
 	{
