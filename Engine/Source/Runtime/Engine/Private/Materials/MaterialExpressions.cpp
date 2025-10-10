@@ -11490,14 +11490,19 @@ bool UMaterialExpressionComposite::Modify(bool bAlwaysMarkDirty)
 	// Modify pin bases so they can update the compilation graph
 	if (InputExpressions)
 	{
-		InputExpressions->Modify(bAlwaysMarkDirty);
+		InputExpressions->ModifyAsSubObject(bAlwaysMarkDirty);
 	}
 
 	if (OutputExpressions)
 	{
-		OutputExpressions->Modify(bAlwaysMarkDirty);
+		OutputExpressions->ModifyAsSubObject(bAlwaysMarkDirty);
 	}
 
+	return ModifyCompositeOnly(bAlwaysMarkDirty);
+}
+
+bool UMaterialExpressionComposite::ModifyCompositeOnly(bool bAlwaysMarkDirty)
+{
 	return Super::Modify(bAlwaysMarkDirty);
 }
 
@@ -11559,6 +11564,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 	{
 		Modify();
 		Material->Modify();
+		Material->GetEditorOnlyData()->Modify();
 
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd || PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
 		{
@@ -11621,7 +11627,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 	PreEditRereouteExpresions.Empty();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	
-	if (Material->GetExpressionCollection().Expressions.Remove(nullptr))
+	if (Material && Material->GetExpressionCollection().Expressions.Remove(nullptr))
 	{
 		UE_LOG(LogMaterial, Warning, TEXT("Null expressions detected in material expressions list after execution of UMaterialExpressionPinBase::PostEditChangeProperty."));
 	}
@@ -11725,7 +11731,7 @@ bool UMaterialExpressionPinBase::IsExpressionConnected(FExpressionInput* Input, 
 
 void UMaterialExpressionPinBase::ConnectExpression(FExpressionInput* Input, int32 OutputIndex)
 {
-	if (PinDirection == EGPD_Output)
+	if (PinDirection == EGPD_Output && Input && OutputIndex >= 0 && OutputIndex < ReroutePins.Num())
 	{
 		ReroutePins[OutputIndex].Expression->ConnectExpression(Input, 0);
 	}
@@ -11737,6 +11743,15 @@ void UMaterialExpressionPinBase::GetCaption(TArray<FString>& OutCaptions) const
 }
 
 bool UMaterialExpressionPinBase::Modify(bool bAlwaysMarkDirty)
+{
+	if (UMaterialExpressionComposite* Composite = Cast<UMaterialExpressionComposite>(SubgraphExpression))
+	{
+		Composite->ModifyCompositeOnly(bAlwaysMarkDirty);
+	}
+	return ModifyAsSubObject(bAlwaysMarkDirty);
+}
+
+bool UMaterialExpressionPinBase::ModifyAsSubObject(bool bAlwaysMarkDirty)
 {
 	// Modify reroute pins so they can update the compilation graph
 	for (const FCompositeReroute& ReroutePin : ReroutePins)
@@ -11750,12 +11765,6 @@ bool UMaterialExpressionPinBase::Modify(bool bAlwaysMarkDirty)
 
 	return Super::Modify(bAlwaysMarkDirty);
 }
-
-bool UMaterialExpressionPinBase::CanUserDeleteExpression() const
-{
-	return false;
-}
-
 
 int32 UMaterialExpressionFresnel::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
