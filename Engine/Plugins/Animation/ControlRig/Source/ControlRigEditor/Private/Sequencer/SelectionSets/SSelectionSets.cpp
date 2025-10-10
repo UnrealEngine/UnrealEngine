@@ -909,15 +909,19 @@ void SSelectionSets::PopulateActiveActors()
 														SNew(SImage)
 															.Image_Lambda([GetSelectionSetInfo]() -> const FSlateBrush*
 															{
-																const FActorWithSelectionSet* ActorWithSeletionSet = GetSelectionSetInfo();
-																for (const TWeakObjectPtr<UObject>& Object : ActorWithSeletionSet->Actors)
+																if (const FActorWithSelectionSet* ActorWithSeletionSet = GetSelectionSetInfo())
 																{
-																	if (UControlRig* ControlRig = Cast<UControlRig>(Object.Get()))
+
+																	for (const TWeakObjectPtr<UObject>& Object : ActorWithSeletionSet->Actors)
 																	{
-																		return FSlateIconFinder::FindIconForClass(USkeleton::StaticClass()).GetIcon();
+																		if (UControlRig* ControlRig = Cast<UControlRig>(Object.Get()))
+																		{
+																			return FSlateIconFinder::FindIconForClass(USkeleton::StaticClass()).GetIcon();
+																		}
 																	}
+																	return FSlateIconFinder::FindIconForClass(AActor::StaticClass()).GetIcon();
 																}
-																return FSlateIconFinder::FindIconForClass(AActor::StaticClass()).GetIcon();
+																return nullptr;
 															})
 															.ColorAndOpacity(FSlateColor::UseForeground())
 													]
@@ -1232,18 +1236,24 @@ void  SSelectionSets::OnCloseEvent(TSharedRef<ISequencer> InSequencer)
 
 void SSelectionSets::UpdateBindings()
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
+	GEditor->GetTimerManager()->SetTimerForNextTick([this, WeakThis = this->AsWeak()]()
 	{
-		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr, false /*Add if doesn't exist*/))
+		if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
 		{
-			SelectionSets->SelectionListChanged().RemoveAll(this);
-			SelectionSets->SelectionListChanged().AddSP(this, &SSelectionSets::HandleSelectionListChanged);
+			if (WeakThis.IsValid())
+			{
+				if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr, false /*Add if doesn't exist*/))
+				{
+					SelectionSets->SelectionListChanged().RemoveAll(this);
+					SelectionSets->SelectionListChanged().AddSP(this, &SSelectionSets::HandleSelectionListChanged);
 
-			SelectionSets->SequencerBindingsAdded(SequencerPtr);
-			PopulateUI();
+					SelectionSets->SequencerBindingsAdded(SequencerPtr);
+				}
+				PopulateUI();
+			}
 		}
-	}
-
+	});
+	
 }
 
 void SSelectionSets::OnMovieSceneBindingsChanged()
