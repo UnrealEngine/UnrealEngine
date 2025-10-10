@@ -108,6 +108,10 @@ protected:
 	void FreezeParticles_PT();
 	void UnFreezeParticles_PT();
 
+	// Decrement counters for each unready particle, removing them from the unready
+	// particles array when their counters reach zero.
+	void DecrementUnreadyRigidParticles_PT();
+
 	// Physics thread function for querying for unready volumes
 	// TODO: Make const
 	bool QueryReadiness_PT(const Chaos::FAABB3& Bounds, TArray<const Chaos::FSingleParticlePhysicsProxy*>& OutVolumeProxies);
@@ -128,27 +132,24 @@ protected:
 	// List of particle handles which represent unready volumes
 	TSet<Chaos::FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_PT;
 
-	// Lists of particle handles which represent particles that interacted with unready volumes
+	// Lists of particle handles which represent particles that interacted with unready
+	// volumes, along with a counter representing how many more ticks the particle should
+	// remain frozen.
 	//
-	// This got a little bit confusing due to some quirks of the particle
-	// creation pipeline.
+	// The counter strategy is to accommodate the following oddities about particle
+	// creation, deletion, and midphase creation.
 	//
-	// A particle is added to the NewRegistered list if it's initially
-	// overlapping an unready volume. Ideally it would then get picked
-	// up in the unready list maintained by the mid-phase modifier.
-	// However, it isn't inserted into the acceleration structure
-	// immediately, so it is missed.
+	//  - A particle can exist for one entire sim tick after it is created without
+	//    appearing in the mid phase. Therefore particles which are registered on top of
+	//    unready volumes must be unreadied with a count of 2.
 	//
-	// Instead, at the beginning of the next frame, NewRegistered contents
-	// are moved into OldRegistered, and NewRegistered is emptied.
-	//
-	// This ensures that particles which are spawned on top of unready
-	// volumes will not be able to sneak in a integration step before
-	// they have been inserted into the acceleration structure, where the
-	// mid-phase modifier will be able to manage them.
-	TSet<Chaos::FPBDRigidParticleHandle*> NewRegistered_UnreadyRigidParticles_PT;
-	TSet<Chaos::FPBDRigidParticleHandle*> OldRegistered_UnreadyRigidParticles_PT;
-	TSet<Chaos::FPBDRigidParticleHandle*> MidPhase_UnreadyRigidParticles_PT;
+	//  - For the same reason as the item above, when an unready volume is deleted
+	//    on the same frame that another particle is created (perhaps a streaming object
+	//    with which the unready volume was meant to prevent overlap), there's an
+	//    additional frame during which the new particle has no collision. We lose
+	//    nothing by keeping objects frozen for one more frame. The counter is used
+	//    to accommadate this case.
+	TMap<Chaos::FPBDRigidParticleHandle*, int> UnreadyRigidParticles_PT;
 
 	// "Unready" particles are forced to be stationary in PreSimulate, and restored
 	// to their previous state in PostIntegrate. The values needed for restoration
