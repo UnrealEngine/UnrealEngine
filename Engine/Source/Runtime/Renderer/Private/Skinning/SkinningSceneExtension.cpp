@@ -514,6 +514,8 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 			for (const int32 HeaderDataIndex : HeaderDataIndices)
 			{
 				FHeaderData& Header = HeaderDatas[HeaderDataIndex];
+				Header.Validate();
+
 				int32 RangeIndex = 0;
 
 				if (!EnumHasAnyFlags(Header.DirtyBoneTransforms, EDirtyBoneTransforms::All) && !Header.bAlwaysUpdateTransforms)
@@ -749,24 +751,14 @@ FSkinningSceneExtension::FUpdater::FUpdater(FSkinningSceneExtension& InSceneData
 : SceneData(&InSceneData)
 , bEnableAsync(GSkinningBuffersAsyncUpdate)
 {
-	SceneData->UpdateCounters.Full++;
-	SceneData->UpdateCounters.Header++;
-}
-
-void FSkinningSceneExtension::FUpdater::AddFullUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex)
-{
-	if (HeaderData.UpdateCounters.Full != SceneData->UpdateCounters.Full)
-	{
-		HeaderData.UpdateCounters.Full = SceneData->UpdateCounters.Full;
-		FullUpdateList.Emplace(PrimitiveIndex);
-	}
+	SceneData->UpdateCounter++;
 }
 
 void FSkinningSceneExtension::FUpdater::AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex)
 {
-	if (HeaderData.UpdateCounters.Header != SceneData->UpdateCounters.Header)
+	if (HeaderData.UpdateCounters.Header != SceneData->UpdateCounter)
 	{
-		HeaderData.UpdateCounters.Header = SceneData->UpdateCounters.Header;
+		HeaderData.UpdateCounters.Header = SceneData->UpdateCounter;
 		HeaderDataUpdateList.Emplace(PrimitiveIndex);
 	}
 }
@@ -869,7 +861,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitHeaderData);
 
-				for (auto PrimitiveSceneInfo : AddedList)
+				for (FPrimitiveSceneInfo* PrimitiveSceneInfo : AddedList)
 				{
 					if (!PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
 					{
@@ -928,22 +920,38 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 	SceneData->TaskHandles[InitUpdateListTask] = GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitUpdateList);
-			TConstArrayView<FSkeletalMeshUpdateEvent> UpdateEvents = SkeletalMeshSubmitData->GetUpdateEvents();
-
-			FullUpdateList.Reserve(UpdatedSceneInfoList.Num() + UpdateEvents.Num());
-			HeaderDataUpdateList.Reserve(UpdatedSceneInfoList.Num() + UpdateEvents.Num());
-
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : UpdatedSceneInfoList)
-			{
-				const int32 Index = PrimitiveSceneInfo->GetPersistentIndex().Index;
-				if (SceneData->HeaderDatas.IsValidIndex(Index))
-				{
-					AddFullUpdate(SceneData->HeaderDatas[Index], Index);
-				}
-			}
 
 			int32 NumUpdates = 0;
 			int32 NumLODChanges = 0;
+
+			const auto UpdateLOD = [this, &NumLODChanges] (FHeaderData& HeaderData, int32 PrimitiveIndex, int32 LODIndex)
+			{
+				HeaderData.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
+
+				if (!HeaderData.bAlwaysUpdateTransforms)
+				{
+					HeaderData.CurrentTransformSlot = !HeaderData.CurrentTransformSlot;
+				}
+
+				if (HeaderData.Proxy->SetLOD(LODIndex))
+				{
+					NumLODChanges++;
+
+					HeaderData.MaxTransformCount = HeaderData.Proxy->GetMaxBoneTransformCount();
+					HeaderData.MaxHierarchyCount = HeaderData.Proxy->GetMaxBoneHierarchyCount();
+					HeaderData.MaxObjectSpaceCount = HeaderData.Proxy->GetMaxBoneObjectSpaceCount();
+
+					FullUpdateList.Emplace(PrimitiveIndex);
+				}
+				else
+				{
+					AddHeaderUpdate(HeaderData, PrimitiveIndex);
+				}
+			};
+
+			TConstArrayView<FSkeletalMeshUpdateEvent> UpdateEvents = SkeletalMeshSubmitData->GetUpdateEvents();
+			FullUpdateList.Reserve(UpdatedSceneInfoList.Num() + UpdateEvents.Num());
+			HeaderDataUpdateList.Reserve(UpdatedSceneInfoList.Num() + UpdateEvents.Num());
 
 			for (FSkeletalMeshUpdateEvent UpdateEvent : UpdateEvents)
 			{
@@ -969,30 +977,22 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 					continue;
 				}
 
-				HeaderData.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
-				HeaderData.bVertexFactoryDirty = 1;
-
-				if (!HeaderData.bAlwaysUpdateTransforms)
-				{
-					HeaderData.CurrentTransformSlot = !HeaderData.CurrentTransformSlot;
-				}
-
-				if (HeaderData.Proxy->SetLOD(UpdateEvent.LODIndex))
-				{
-					NumLODChanges++;
-
-					HeaderData.MaxTransformCount = HeaderData.Proxy->GetMaxBoneTransformCount();
-					HeaderData.MaxHierarchyCount = HeaderData.Proxy->GetMaxBoneHierarchyCount();
-					HeaderData.MaxObjectSpaceCount = HeaderData.Proxy->GetMaxBoneObjectSpaceCount();
-
-					AddFullUpdate(HeaderData, PrimitiveIndex);
-				}
-				else
-				{
-					AddHeaderUpdate(HeaderData, PrimitiveIndex);
-				}
-
+				UpdateLOD(HeaderData, PrimitiveIndex, UpdateEvent.LODIndex);
+				HeaderData.UpdateCounters.UpdateLOD = SceneData->UpdateCounter;
 				NumUpdates++;
+			}
+			
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : UpdatedSceneInfoList)
+			{
+				const int32 Index = PrimitiveSceneInfo->GetPersistentIndex().Index;
+				if (SceneData->HeaderDatas.IsValidIndex(Index))
+				{
+					FHeaderData& HeaderData = SceneData->HeaderDatas[Index];
+					if (HeaderData.UpdateCounters.UpdateLOD != SceneData->UpdateCounter)
+					{
+						UpdateLOD(HeaderData, Index, HeaderData.MeshObject->GetLOD());
+					}
+				}
 			}
 
 			INC_DWORD_STAT_BY(STAT_SkinningSceneExtension_NumUpdates, NumUpdates);
@@ -1191,7 +1191,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		bEnableAsync
 	);
 
-	auto UploadHeaderData = [this](const FHeaderData& Data)
+	auto UploadHeaderData = [this](FHeaderData& Data)
 	{
 		const int32 PersistentIndex = Data.PrimitiveSceneInfo->GetPersistentIndex().Index;
 
@@ -1201,6 +1201,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 		check(SceneData->Uploader.IsValid()); // Sanity check
 		SceneData->Uploader->HeaderDataUploader.Add(Data.Pack(), PersistentIndex);
+
+		Data.bVertexFactoryDirty = 1;
 	};
 
 	// Kick off the header data upload task (synced when accessing the buffer)

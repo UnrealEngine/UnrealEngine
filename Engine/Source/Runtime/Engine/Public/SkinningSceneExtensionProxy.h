@@ -99,14 +99,13 @@ public:
 
 	bool SetLOD(int32 InLODIndex)
 	{
-		const bool bInitForBoneMap = BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap && LODIndex != InLODIndex;
+		const bool bLODChange = InLODIndex != LODIndex;
 		LODIndex = (uint16)InLODIndex;
-		if (bInitForBoneMap)
+		if (bLODChange && BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap)
 		{
 			InitForBoneMapStorage();
-			return true;
 		}
-		return false;
+		return bLODChange;
 	}
 
 	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) {}

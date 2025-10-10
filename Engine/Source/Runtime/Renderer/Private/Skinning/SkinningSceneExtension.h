@@ -27,8 +27,8 @@ class FSkinningSceneExtension : public ISceneExtension
 
 	struct FUpdateCounters
 	{
-		uint32 Full = 0;
 		uint32 Header = 0;
+		uint32 UpdateLOD = 0;
 	};
 
 public:
@@ -46,7 +46,6 @@ public:
 		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
 	private:
-		void AddFullUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
 		void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
 
 		FSkinningSceneExtension* SceneData = nullptr;
@@ -138,11 +137,7 @@ private:
 
 		FSkinningHeader Pack() const
 		{
-			// Verify that values all fit within the encoded range prior to packing
-			check(HierarchyBufferOffset	<= SKINNING_BUFFER_HIERARCHY_OFFSET_MAX);
-			check(TransformBufferOffset	<= SKINNING_BUFFER_TRANSFORM_OFFSET_MAX);
-			check(ObjectSpaceBufferOffset == INDEX_NONE || ObjectSpaceBufferOffset <= SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX);
-			check(MaxInfluenceCount		<= SKINNING_BUFFER_INFLUENCE_MAX);
+			Validate();
 
 			FSkinningHeader Output;
 			Output.HierarchyBufferOffset	= HierarchyBufferOffset;
@@ -154,6 +149,14 @@ private:
 			Output.bHasScale				= bHasScale;
 			Output.CurrentTransformSlot		= CurrentTransformSlot;
 			return Output;
+		}
+
+		void Validate() const
+		{
+			check(HierarchyBufferOffset	<= SKINNING_BUFFER_HIERARCHY_OFFSET_MAX);
+			check(TransformBufferOffset	<= SKINNING_BUFFER_TRANSFORM_OFFSET_MAX);
+			check(ObjectSpaceBufferOffset == INDEX_NONE || ObjectSpaceBufferOffset <= SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX);
+			check(MaxInfluenceCount		<= SKINNING_BUFFER_INFLUENCE_MAX);
 		}
 	};
 
@@ -212,7 +215,7 @@ private:
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
-	FUpdateCounters UpdateCounters;
+	uint32 UpdateCounter = 0;
 	int32 VertexFactoryUpdateRequests = 0;
 	bool bVertexFactoryFullUpload = false;
 
