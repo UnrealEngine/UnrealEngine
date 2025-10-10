@@ -446,6 +446,8 @@ public:
 	/** Compute the runtime cleanup radius for the given grid size. */
 	UE_API double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
+	UE_API bool operator==(const FPCGRuntimeGenerationRadii& Other) const;
+
 	static constexpr double DefaultGenerationRadiusMultiplier = 2.0;
 	static constexpr double DefaultCleanupRadiusMultiplier = 1.1;
 
@@ -487,6 +489,8 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta = (UIMin = "1.0", ClampMin = "1.0"))
 	double CleanupRadiusMultiplier = DefaultCleanupRadiusMultiplier;
 };
+
+UE_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii);
 
 struct FInstancedPropertyBag;
 

@@ -82,8 +82,28 @@ namespace PCGRuntimeGenChangeDetection
 		return false;
 	}
 
+	void FDetector::PreTick()
+	{
+		// Mark all inputs in the StateCache as pending deletion. They will be cleaned out unless directly queried by the RGS.
+		StateCache.GetKeys(InputsPendingDeletion);
+	}
+
+	void FDetector::PostTick()
+	{
+		// Clear the cache state for any inputs that were not refreshed during this tick.
+		for (const FDetectionInputs& DetectionInput : InputsPendingDeletion)
+		{
+			StateCache.Remove(DetectionInput);
+		}
+
+		InputsPendingDeletion.Reset();
+	}
+
 	bool FDetector::IsCellScanRequired(const FDetectionInputs& InInputs)
 	{
+		// These inputs are active, therefore they are no longer pending deletion at the end of this tick.
+		InputsPendingDeletion.Remove(InInputs);
+		
 		// If no cached state was present it will be added here and ShouldScanCells will return true in this case.
 		return StateCache.FindOrAdd(InInputs).ShouldScanCells(InInputs);
 	}

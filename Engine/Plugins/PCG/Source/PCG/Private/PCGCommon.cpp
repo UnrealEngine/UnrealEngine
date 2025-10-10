@@ -228,6 +228,42 @@ double FPCGRuntimeGenerationRadii::GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) 
 	return GetGenerationRadiusFromGrid(Grid) * CleanupRadiusMultiplier;
 }
 
+bool FPCGRuntimeGenerationRadii::operator==(const FPCGRuntimeGenerationRadii& Other) const
+{
+	return GenerationRadius == Other.GenerationRadius
+		&& GenerationRadius400 == Other.GenerationRadius400
+		&& GenerationRadius800 == Other.GenerationRadius800
+		&& GenerationRadius1600 == Other.GenerationRadius1600
+		&& GenerationRadius3200 == Other.GenerationRadius3200
+		&& GenerationRadius6400 == Other.GenerationRadius6400
+		&& GenerationRadius12800 == Other.GenerationRadius12800
+		&& GenerationRadius25600 == Other.GenerationRadius25600
+		&& GenerationRadius51200 == Other.GenerationRadius51200
+		&& GenerationRadius102400 == Other.GenerationRadius102400
+		&& GenerationRadius204800 == Other.GenerationRadius204800
+		&& CleanupRadiusMultiplier == Other.CleanupRadiusMultiplier;
+}
+
+uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii)
+{
+	uint32 Hash = 0;
+
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius400);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius800);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius1600);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius3200);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius6400);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius12800);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius25600);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius51200);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius102400);
+	Hash = HashCombine(Hash, InGenerationRadii.GenerationRadius204800);
+	Hash = HashCombine(Hash, InGenerationRadii.CleanupRadiusMultiplier);
+
+	return Hash;
+}
+
 namespace PCGDelegates
 {
 #if WITH_EDITOR

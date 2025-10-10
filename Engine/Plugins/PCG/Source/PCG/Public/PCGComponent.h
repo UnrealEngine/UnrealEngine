@@ -317,6 +317,9 @@ public:
 	/** Set the runtime generation scheduling policy type. */
 	UE_API void SetSchedulingPolicyClass(TSubclassOf<UPCGSchedulingPolicyBase> InSchedulingPolicyClass);
 
+	/** Get the generation radii that are currently active for this component. */
+	UE_API const FPCGRuntimeGenerationRadii& GetGenerationRadii() const;
+
 	/** Get the runtime generation radius for the given grid size. */
 	UE_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
 

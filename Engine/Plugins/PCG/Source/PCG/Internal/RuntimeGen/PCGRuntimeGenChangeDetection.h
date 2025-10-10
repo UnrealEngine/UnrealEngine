@@ -12,20 +12,21 @@ class UPCGComponent;
 
 namespace PCGRuntimeGenChangeDetection
 {
-	using FDetectionInputsBase = TTuple<TObjectKey<UPCGComponent>, const IPCGGenSourceBase*, /*RadiusMultiplier*/float, /*UseGenSourceDirection*/bool, /*MinGridSize*/uint32>;
+	using FDetectionInputsBase = TTuple<TObjectKey<UPCGComponent>, const IPCGGenSourceBase*, FPCGRuntimeGenerationRadii, /*RadiusMultiplier*/float, /*UseGenSourceDirection*/bool, /*MinGridSize*/uint32>;
 
 	/** The key used for the state cache. */
 	struct FDetectionInputs : FDetectionInputsBase
 	{
-		FDetectionInputs(const UPCGComponent* InOriginalComponent, const IPCGGenSourceBase* InGenSource, float InRadiusMultiplier, bool bInUseGenSourceDirection, uint32 InMinGridSize)
-			: FDetectionInputsBase(InOriginalComponent, InGenSource, InRadiusMultiplier, bInUseGenSourceDirection, InMinGridSize)
+		FDetectionInputs(const UPCGComponent* InOriginalComponent, const IPCGGenSourceBase* InGenSource, const FPCGRuntimeGenerationRadii& InGenerationRadii, float InRadiusMultiplier, bool bInUseGenSourceDirection, uint32 InMinGridSize)
+			: FDetectionInputsBase(InOriginalComponent, InGenSource, InGenerationRadii, InRadiusMultiplier, bInUseGenSourceDirection, InMinGridSize)
 		{}
 
 		const UPCGComponent* GetOriginalComponent() const { return Get<0>().ResolveObjectPtr(); }
 		const IPCGGenSourceBase* GetGenSource() const { return Get<1>(); }
-		float GetGenerationRadiusMultiplier() const { return Get<2>(); }
-		bool UseGenSourceDirection() const { return Get<3>(); }
-		uint32 GetMinGridSize() const { return Get<4>(); }
+		const FPCGRuntimeGenerationRadii& GetGenerationRadii() const { return Get<2>(); }
+		float GetGenerationRadiusMultiplier() const { return Get<3>(); }
+		bool UseGenSourceDirection() const { return Get<4>(); }
+		uint32 GetMinGridSize() const { return Get<5>(); }
 	};
 
 	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
@@ -43,6 +44,9 @@ namespace PCGRuntimeGenChangeDetection
 			float GenerationRadiusMultiplier = 1.0f;
 		};
 
+		void PreTick();
+		void PostTick();
+
 		/** Compare current state against cached state to determine if a rescan of cells is required. */
 		bool IsCellScanRequired(const FDetectionInputs& InInputs);
 
@@ -54,5 +58,8 @@ namespace PCGRuntimeGenChangeDetection
 
 	private:
 		TMap<FDetectionInputs, FCachedState> StateCache;
+
+		/** Any inputs in this array will be removed from the StateCache during PostTick(). */
+		TArray<FDetectionInputs> InputsPendingDeletion;
 	};
 }

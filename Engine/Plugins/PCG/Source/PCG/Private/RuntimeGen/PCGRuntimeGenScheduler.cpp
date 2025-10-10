@@ -316,7 +316,9 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 		Inputs.AllNonPartitionedComponents = ActorAndComponentMapping->GetAllRegisteredNonPartitionedComponents();
 		Inputs.GeneratedComponents = GeneratedComponents;
 
+		ChangeDetector.PreTick();
 		TickQueueComponentsForGeneration(Inputs, ComponentsToGenerate);
+		ChangeDetector.PostTick();
 	}
 
 	// 2. Schedule cleanup on components that become out of range.
@@ -557,6 +559,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 				{
 					OriginalComponent,
 					GenSource,
+					OriginalComponent->GetGenerationRadii(),
 					PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnGameThread(),
 					Policy->CullsBasedOnDirection(),
 					GridSizes.IsEmpty() ? PCGHiGenGrid::UnboundedGridSize() : GridSizes.Last(),
