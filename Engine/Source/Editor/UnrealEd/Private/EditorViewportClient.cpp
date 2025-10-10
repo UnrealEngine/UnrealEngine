@@ -7313,7 +7313,7 @@ void FEditorViewportClient::OnObjectTransacted(UObject* Object, const FTransacti
 		return;
 	}
 
-	if (Object->GetWorld() == GetWorld() && !GetWorld()->IsGameWorld())
+	if (GetWorld() && (Object->GetWorld() == GetWorld()) && !GetWorld()->IsGameWorld())
 	{
 		CachedWorldBounds.Init();
 	}
