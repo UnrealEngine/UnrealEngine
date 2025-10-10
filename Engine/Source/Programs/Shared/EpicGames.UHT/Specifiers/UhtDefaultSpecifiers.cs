@@ -197,7 +197,10 @@ namespace EpicGames.UHT.Parsers
 		{
 			if (!UhtFCString.IsNumeric(value.Span))
 			{
-				type.LogError($"Metadata value for '{key}' is non-numeric : '{value}'");
+				if (value.Length > 0)
+				{
+					type.LogError($"Metadata value for '{key}' is non-numeric : '{value}'");
+				}
 			}
 		}
 
