@@ -60,8 +60,6 @@ UCLASS(DisplayName="All")
 class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_All : public UTaggedAssetBrowserFilterBase
 {
 	GENERATED_BODY()
-public:
-	UTaggedAssetBrowserFilter_All();
 };
 
 /** A filter that returns assets that have the specified User Asset Tag. Nested User Asset Tag filters will be combined. */
@@ -70,8 +68,6 @@ class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_UserAssetTag : public UT
 {
 	GENERATED_BODY()
 public:
-	UTaggedAssetBrowserFilter_UserAssetTag() = default;
-	
 	virtual FString ToString() const override;
 	virtual TOptional<FString> GetInstanceIdentifier() const override { return ToString(); }
 	virtual FSlateIcon GetIcon() const override;
@@ -91,8 +87,8 @@ UCLASS(DisplayName="User Asset Tag Collection")
 class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_UserAssetTagCollection : public UTaggedAssetBrowserFilterBase
 {
 	GENERATED_BODY()
+
 public:
-	UTaggedAssetBrowserFilter_UserAssetTagCollection();
 
 	virtual FString ToString() const override;
 	virtual TOptional<FString> GetInstanceIdentifier() const override { return ToString(); }
@@ -123,9 +119,9 @@ UCLASS(DisplayName="Recent")
 class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_Recent : public UTaggedAssetBrowserFilterBase
 {
 	GENERATED_BODY()
+
 public:
-	UTaggedAssetBrowserFilter_Recent() = default;
-	
+
 	virtual void InitializeInternal(const FTaggedAssetBrowserContext& InContext) override;
 	virtual bool ShouldFilterAssetInternal(const FAssetData& InAssetData) const override;
 	virtual FSlateIcon GetIcon() const override;
@@ -140,8 +136,8 @@ UCLASS(DisplayName="Directories")
 class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_Directories : public UTaggedAssetBrowserFilterBase
 {
 	GENERATED_BODY()
+
 public:
-	UTaggedAssetBrowserFilter_Directories() = default;
 
 	virtual FString ToString() const override;
 	virtual TOptional<FString> GetInstanceIdentifier() const override { return ToString(); }
@@ -162,8 +158,8 @@ UCLASS(DisplayName="Classes")
 class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilter_Class : public UTaggedAssetBrowserFilterBase
 {
 	GENERATED_BODY()
+
 public:
-	UTaggedAssetBrowserFilter_Class() = default;
 
 	virtual FString ToString() const override;
 	virtual TOptional<FString> GetInstanceIdentifier() const override { return ToString(); }
@@ -172,8 +168,12 @@ public:
 	
 	virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
 
-	UPROPERTY(EditAnywhere, Category="Filter")
+	UPROPERTY(EditAnywhere, Category="Filter", meta=(AllowAbstract))
 	TArray<TObjectPtr<UClass>> Classes;
+
+	/** True if we should allow child classes in our search. */
+	UPROPERTY(EditAnywhere, Category = "Filter")
+	bool bAllowChildClasses = true;
 
 	/** Name for this class filter, by default will use first class in list as name if not set */
 	UPROPERTY(EditAnywhere, Category = "Filter")

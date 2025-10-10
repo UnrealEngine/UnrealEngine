@@ -25,13 +25,11 @@ struct FTaggedAssetBrowserContext
  *  While filters are generally part of the hierarchy, sections can also specify additional filters
  */
 UCLASS(Abstract, EditInlineNew)
-class UTaggedAssetBrowserFilterBase : public UHierarchyItem
+class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilterBase : public UHierarchyItem
 {
 	GENERATED_BODY()
 	
 public:	
-	UTaggedAssetBrowserFilterBase() {}
-
 	/** The filter has a chance to initialize itself with contextual data to actually work. */
 	void Initialize(const FTaggedAssetBrowserContext& InContext);
 

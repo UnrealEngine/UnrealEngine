@@ -45,11 +45,6 @@ const FSlateBrush* FTaggedAssetBrowserSectionIconData::GetImageBrush() const
 	return FAppStyle::GetNoBrush();
 }
 
-UTaggedAssetBrowserFilter_All::UTaggedAssetBrowserFilter_All()
-{
-	
-}
-
 FString UTaggedAssetBrowserFilter_UserAssetTag::ToString() const
 {
 	return UserAssetTag.ToString();
@@ -99,11 +94,6 @@ bool UTaggedAssetBrowserFilter_UserAssetTag::ShouldFilterAssetInternal(const FAs
 void UTaggedAssetBrowserFilter_UserAssetTag::SetUserAssetTag(FName InUserAssetTag)
 {
 	UserAssetTag = InUserAssetTag;
-}
-
-UTaggedAssetBrowserFilter_UserAssetTagCollection::UTaggedAssetBrowserFilter_UserAssetTagCollection()
-{
-	
 }
 
 FString UTaggedAssetBrowserFilter_UserAssetTagCollection::ToString() const
@@ -358,6 +348,7 @@ void UTaggedAssetBrowserFilter_Class::ModifyARFilterInternal(FARFilter& Filter) 
 			Filter.ClassPaths.Add(Class->GetClassPathName());
 		}
 	}
+	Filter.bRecursiveClasses = bAllowChildClasses;
 }
 
 #undef LOCTEXT_NAMESPACE
