@@ -2312,7 +2312,6 @@ void FilterTranslucencyLightingVolume(
 				{
 					TranslucencyLightingViewState.HistoryAmbient[Index] = nullptr;
 					TranslucencyLightingViewState.HistoryDirectional[Index] = nullptr;
-					
 					TranslucencyLightingViewState.HistoryMark[Index] = nullptr;
 				}
 			}
@@ -2468,11 +2467,44 @@ void FilterTranslucencyLightingVolume(
 					{
 						TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex] = nullptr;
 					}
-
-					TranslucencyLightingViewState.HistoryVolumeMin[VolumeCascadeIndex] = View.TranslucencyLightingVolumeMin[VolumeCascadeIndex];
-					TranslucencyLightingViewState.HistoryVoxelSize[VolumeCascadeIndex] = View.TranslucencyVolumeVoxelSize[VolumeCascadeIndex];
-					TranslucencyLightingViewState.HistoryVolumeSize[VolumeCascadeIndex] = View.TranslucencyLightingVolumeSize[VolumeCascadeIndex];
 				}
+			}
+		}
+	}
+	else
+	{
+		// release history resources if temporal is not enabled
+
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+
+			if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
+			{
+				for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
+				{
+					FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
+					TranslucencyLightingViewState.HistoryAmbient[VolumeCascadeIndex] = nullptr;
+					TranslucencyLightingViewState.HistoryDirectional[VolumeCascadeIndex] = nullptr;
+					TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex] = nullptr;
+				}
+			}
+		}
+	}
+
+	// update HistoryVolumeMin/Size regardless of temporal filter being enabled or not so r.TranslucencyLightingVolume.Debug.FreezePosition always works
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+
+		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
+		{
+			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
+			{
+				FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
+				TranslucencyLightingViewState.HistoryVolumeMin[VolumeCascadeIndex] = View.TranslucencyLightingVolumeMin[VolumeCascadeIndex];
+				TranslucencyLightingViewState.HistoryVoxelSize[VolumeCascadeIndex] = View.TranslucencyVolumeVoxelSize[VolumeCascadeIndex];
+				TranslucencyLightingViewState.HistoryVolumeSize[VolumeCascadeIndex] = View.TranslucencyLightingVolumeSize[VolumeCascadeIndex];
 			}
 		}
 	}
