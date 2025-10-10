@@ -1316,7 +1316,7 @@ void FControlRigParameterTrackEditor::BakeToControlRig(UClass* InClass, FGuid Ob
 					TOptional<TRange<FFrameNumber>> AnimLoadFrameRamge; //do whole range
 					const bool bOntoSelectedControls = false;
 					LoadAnimationIntoSection(Sequencer, TempAnimSequence, SkelMeshComp, StartFrame,
-						BakeSettings->bReduceKeys, BakeSettings->SmartReduce, BakeSettings->bResetControls, AnimLoadFrameRamge, bOntoSelectedControls, ParamSection);
+						BakeSettings->bReduceKeys, BakeSettings->SmartReduce, true /*reset controls*/, AnimLoadFrameRamge, bOntoSelectedControls, ParamSection);
 
 					//Turn Off Any Skeletal Animation Tracks
 					TArray<UMovieSceneSkeletalAnimationTrack*> SkelAnimationTracks;

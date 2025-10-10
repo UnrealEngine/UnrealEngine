@@ -404,7 +404,7 @@ public:
 		// key reduction tolerance
 		float Tolerance = 0.5;
 		//Whether to rest to default control states
-		bool bResetControls = true;
+		bool bResetControls = false;
 		//onto selected controls only
 		bool bOntoSelectedControls = false;
 		//Frame to Insert at

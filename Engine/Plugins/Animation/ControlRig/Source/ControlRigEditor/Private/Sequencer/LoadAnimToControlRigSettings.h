@@ -37,7 +37,7 @@ public:
 
 	/** Reset controls to initial value on every frame */
 	UPROPERTY(EditAnywhere, Category = "Reset Controls")
-	bool bResetControls = true;
+	bool bResetControls = false;
 
 	/** Resets the default properties. */
 	void Reset();
