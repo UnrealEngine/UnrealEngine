@@ -358,6 +358,7 @@ void UTaggedAssetBrowserFilter_Class::ModifyARFilterInternal(FARFilter& Filter) 
 			Filter.ClassPaths.Add(Class->GetClassPathName());
 		}
 	}
+	Filter.bRecursiveClasses = bAllowChildClasses;
 }
 
 #undef LOCTEXT_NAMESPACE
