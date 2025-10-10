@@ -10,6 +10,7 @@
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/ConfigCacheIni.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VirtualTextureBuilder)
@@ -36,6 +37,20 @@ void UVirtualTextureBuilder::Serialize(FArchive& Ar)
 		{
 			Texture = nullptr;
 			TextureMobile = nullptr;
+		}
+
+		int32 OverrideSVTTexture = Ar.CookingTarget()->GetConfigSystem()->GetIntOrDefault(TEXT("/Script/Engine.RendererSettings"), TEXT("OverrideSVTTexture"), -1, GEngineIni);
+
+		if (OverrideSVTTexture >= 0)
+		{
+			if (OverrideSVTTexture == 0)
+			{
+				TextureMobile = Texture;
+			}
+			else
+			{
+				Texture = TextureMobile;
+			}
 		}
 
 		// Selectivly serialize VirtualTexture for platforms that support Deferred or/and Mobile rendering
