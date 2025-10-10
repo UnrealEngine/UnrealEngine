@@ -22,10 +22,8 @@ public:
 	}
 
 private:
-	int32 GenerateDynamicKey();
 
 	int32 AddStaticLayer(const FString& Filename, int32 LayerIndex, int32 ExpansionIndex, int32 PlatformIndex, int32 Flags);
-	int32 AddDynamicLayer(const FString& Filename);
 
 	friend class FConfigFile;
 	friend class FConfigContext;
