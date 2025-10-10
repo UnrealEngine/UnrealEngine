@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "VectorUtil.h"
+#include "VectorMathOps.h"
 #include "MatrixUtil.h"
 
 // [ Heitz et al. 2015, "The SGGX Microflake Distribution" ]

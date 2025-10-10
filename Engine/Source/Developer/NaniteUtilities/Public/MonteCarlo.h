@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "VectorUtil.h"
+#include "VectorMathOps.h"
 
 FORCEINLINE FVector2f UniformSampleDisk( FVector2f E )
 {
