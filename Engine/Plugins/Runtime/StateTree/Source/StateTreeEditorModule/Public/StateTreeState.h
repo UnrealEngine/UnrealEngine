@@ -160,6 +160,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
 	TArray<FStateTreeEditorNode> Conditions;
 
+	/** 
+	 * The target state and all the following states will be reactivated. Their instance data will be reinstantiated and will receive EnterState. 
+	 * Note: Only enabled when target state is within the nested state (Parent or self). As this only changes behavior for nested states.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (HideEditConditionToggle))
+	EStateTreeTransitionChangeTypeRules ReactivateTargetState = EStateTreeTransitionChangeTypeRules::Default;
+
 	/** True if the Transition is Enabled (i.e. not explicitly disabled in the asset). */
 	UPROPERTY(EditDefaultsOnly, Category = "Debug")
 	bool bTransitionEnabled = true;

@@ -247,7 +247,16 @@ FText GetTransitionDesc(const UStateTreeEditorData* EditorData, const FStateTree
 			: LOCTEXT("ActionReturn", "return");
 	}
 	
-	return FText::Format(LOCTEXT("TransitionDesc", "{0} {1} {2}"), TriggerText, ActionText, GetStateLinkDesc(EditorData, Transition.State, Formatting, bShowStatePath));
+	FText ReactivateText = Formatting == EStateTreeNodeFormatting::RichText
+		? LOCTEXT("ReselectionTextRich", "<s>(Re-Activate)</>")
+		: LOCTEXT("ReselectionText", "(Re-Activate)");
+
+	if (Transition.ReactivateTargetState != EStateTreeTransitionChangeTypeRules::ForceChanged)
+	{
+		ReactivateText = FText::GetEmpty();
+	}
+
+	return FText::Format(LOCTEXT("TransitionDesc", "{0} {1} {2} {3}"), TriggerText, ActionText, GetStateLinkDesc(EditorData, Transition.State, Formatting, bShowStatePath), ReactivateText);
 }
 
 } // UE::StateTree::Editor

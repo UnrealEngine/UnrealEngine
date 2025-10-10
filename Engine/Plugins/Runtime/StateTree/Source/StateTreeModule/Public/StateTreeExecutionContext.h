@@ -1173,6 +1173,7 @@ protected:
 		EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal;
 		FStateTreeSharedEvent TransitionEvent;
 		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
+		EStateTreeStateSelectionRules SelectionRules = EStateTreeStateSelectionRules::None;
 	};
 
 	/** Requests transition to a specified state. */

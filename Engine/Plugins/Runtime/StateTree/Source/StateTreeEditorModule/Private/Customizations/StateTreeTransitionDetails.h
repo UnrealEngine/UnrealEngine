@@ -4,6 +4,7 @@
 
 #include "IPropertyTypeCustomization.h"
 #include "Input/Reply.h"
+#include "StateTreeTypes.h"
 
 class FStateTreeViewModel;
 class IPropertyHandle;
@@ -15,6 +16,7 @@ class UStateTreeEditorData;
 enum class EStateTreeTransitionTrigger : uint8;
 class SBorder;
 class SWidget;
+class UStateTreeState;
 
 /**
  * Type customization for FStateTreeTransition.
@@ -32,10 +34,12 @@ public:
 
 private:
 
+	UStateTreeState* GetOwningStateTreeState() const;
 	UStateTreeEditorData* GetEditorData() const;
 
 	FText GetDescription() const;
 
+	FStateTreeStateLink GetTargetState() const;
 	EStateTreeTransitionTrigger GetTrigger() const;
 	bool GetDelayTransition() const;
 
@@ -60,6 +64,7 @@ private:
 	TSharedPtr<IPropertyHandle> DelegateListener;
 	TSharedPtr<IPropertyHandle> StateProperty;
 	TSharedPtr<IPropertyHandle> DelayTransitionProperty;
+	TSharedPtr<IPropertyHandle> TransitionReactivateProperty;
 	TSharedPtr<IPropertyHandle> DelayDurationProperty;
 	TSharedPtr<IPropertyHandle> DelayRandomVarianceProperty;
 	TSharedPtr<IPropertyHandle> ConditionsProperty;
@@ -72,4 +77,10 @@ private:
 
 	TSharedPtr<IPropertyHandle> ParentProperty;
 	TSharedPtr<IPropertyHandleArray> ParentArrayProperty;
+
+	/** Used to avoid having to re-compute if target state within this state's nested state hierachy. */
+	FStateTreeStateLink CachedLastTargetState = {};
+
+	/** True if our last target state was in the nested state hierachy */
+	bool bCachedIsTargetStateInNestedState = false;
 };

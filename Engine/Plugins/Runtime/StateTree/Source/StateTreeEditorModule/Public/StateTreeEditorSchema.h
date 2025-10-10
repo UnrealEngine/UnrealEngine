@@ -8,10 +8,25 @@
 #define UE_API STATETREEEDITORMODULE_API
 
 class UStateTree;
+class UStateTreeEditorData;
 namespace UE::StateTree::Compiler
 {
 	struct FPostInternalContext;
 }
+
+/** Rules specific to editing Transitions. */
+UENUM()
+enum class EStateTreeTransitionEditingRules : uint32
+{
+	/** Previous (UE 5.7) rules */
+	None = 0,
+	/**
+	 * When enabled, user can specify re-activation in the editor. See FStateTreeTransition::ReactivateTargetState for more info.
+	 */
+	AllowReactivation = 1 << 0,
+
+	Default = None,
+};
 
 /**
  * Schema describing how a StateTree is edited.
@@ -51,6 +66,12 @@ public:
 	virtual bool HandlePostInternalCompile(const UE::StateTree::Compiler::FPostInternalContext& Context)
 	{
 		return true;
+	}
+
+	/** Get editing rules for transitions */
+	virtual EStateTreeTransitionEditingRules GetTransitionEditingRules(TNotNull<UStateTreeEditorData*> StateTree) const
+	{
+		return EStateTreeTransitionEditingRules::Default;
 	}
 };
 

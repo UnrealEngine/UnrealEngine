@@ -5211,7 +5211,7 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 	SelectStateArgs.TransitionEvent = Args.TransitionEvent;
 	SelectStateArgs.Fallback = Args.Fallback;
 	SelectStateArgs.Behavior = ESelectStateBehavior::StateTransition;
-	SelectStateArgs.SelectionRules = SourceFrame.StateTree->StateSelectionRules;
+	SelectStateArgs.SelectionRules = SourceFrame.StateTree->StateSelectionRules | Args.SelectionRules;
 
 	TSharedRef<FSelectStateResult> StateSelectionResult = MakeShared<FSelectStateResult>();
 	TGuardValue<TSharedPtr<FSelectStateResult>> TemporaryStorageScope(CurrentlyProcessedTemporaryStorage, StateSelectionResult);
@@ -5658,6 +5658,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 							TransitionArgs.Priority = Transition.Priority;
 							TransitionArgs.TransitionEvent = DelayedTransition.CapturedEvent;
 							TransitionArgs.Fallback = Transition.Fallback;
+							Transition.ModifyStateSelectionRulesPerTransition(OUT TransitionArgs.SelectionRules);
 							if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, TransitionArgs))
 							{
 								// If the transition was successfully requested with a specific event, consume and remove the event, it's been used.
@@ -5751,6 +5752,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						TransitionArgs.Priority = Transition.Priority;
 						TransitionArgs.TransitionEvent = TransitionEvent;
 						TransitionArgs.Fallback = Transition.Fallback;
+						Transition.ModifyStateSelectionRulesPerTransition(OUT TransitionArgs.SelectionRules);
 						if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, TransitionArgs))
 						{
 							// If the transition was successfully requested with a specific event, consume and remove the event, it's been used.
@@ -5915,6 +5917,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 									FTransitionArguments TransitionArgs;
 									TransitionArgs.Priority = EStateTreeTransitionPriority::Normal;
 									TransitionArgs.Fallback = Transition.Fallback;
+									Transition.ModifyStateSelectionRulesPerTransition(OUT TransitionArgs.SelectionRules);
 									if (RequestTransitionInternal(CurrentFrame, CurrentStateID, TargetState, TransitionArgs))
 									{
 										RequestedTransition->Source = FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority);
@@ -7852,6 +7855,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 				SelectStateArgs.TransitionEvent = SelectedStateTransitionEvent;
 				SelectStateArgs.Fallback = Transition.Fallback;
 				SelectStateArgs.SelectionRules = NextStateTree->StateSelectionRules;
+				Transition.ModifyStateSelectionRulesPerTransition(OUT SelectStateArgs.SelectionRules);
 
 				OutSelectionResult->SelectedStates.Reset();
 				OutSelectionResult->SelectedFrames.Reset();

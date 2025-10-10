@@ -192,9 +192,10 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 
 			// Trash the previous EditorData
 			const FName TrashStateTreeName = MakeUniqueObjectName(GetTransientPackage(), UStateTree::StaticClass(), *FString::Printf(TEXT("TRASH_%s"), *UStateTree::StaticClass()->GetName()));
-			UStateTree* TransientOuter = NewObject<UStateTree>(GetTransientPackage(), TrashStateTreeName, RF_Transient);
 			const FName TrashSchemaName = *FString::Printf(TEXT("TRASH_%s"), *PreviousEditorData->GetName());
 			constexpr ERenameFlags RenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
+
+			UStateTree* TransientOuter = NewObject<UStateTree>(GetTransientPackage(), TrashStateTreeName, RF_Transient);
 			PreviousEditorData->Rename(*TrashSchemaName.ToString(), TransientOuter, RenameFlags);
 			PreviousEditorData->SetFlags(RF_Transient);
 		}
@@ -218,11 +219,12 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				// The current EditorSchema is not of the correct type. The data needs to be patched by the schema desired editor data subclass.
 				UStateTreeEditorSchema* PreviousEditorSchema = EditorData->EditorSchema;
 				EditorData->EditorSchema = CastChecked<UStateTreeEditorSchema>(StaticDuplicateObject(PreviousEditorSchema, EditorData, FName(), RF_Transactional, EditorSchemaClass.Get()));
-
-				// Trash the previous EditorData
-				const FName TrashName = MakeUniqueObjectName(GetTransientPackage(), UStateTreeEditorSchema::StaticClass(), *FString::Printf(TEXT("TRASH_%s"), *PreviousEditorSchema->GetName()));
+				
+				// Trash the previous EditorDataSchema
+				const FName TrashSchemaName = *FString::Printf(TEXT("TRASH_%s"), *PreviousEditorSchema->GetName());
 				constexpr ERenameFlags RenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
-				PreviousEditorSchema->Rename(*TrashName.ToString(), PreviousEditorSchema, RenameFlags);
+
+				PreviousEditorSchema->Rename(*TrashSchemaName.ToString(), GetTransientPackage(), RenameFlags);
 				PreviousEditorSchema->SetFlags(RF_Transient);
 			}
 		};

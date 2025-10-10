@@ -27,6 +27,7 @@
 #include "AnimNextStateTreeSchema.h"
 #include "StateTreeAssetCompilationHandler.h"
 #include "StateTreeEditorModule.h"
+#include "UAFStateTreeEditorSchema.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeEditorModule"
 
@@ -341,7 +342,8 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeStateOutlinerData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(StateItemDetails));
 
 	FStateTreeEditorModule& StateTreeEditorModule = FStateTreeEditorModule::GetModule();
-	StateTreeEditorModule.RegisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass(), UAnimNextStateTreeTreeEditorData::StaticClass());		
+	StateTreeEditorModule.RegisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass(), UAnimNextStateTreeTreeEditorData::StaticClass());
+	StateTreeEditorModule.RegisterEditorSchemaClass(UStateTreeAnimNextSchema::StaticClass(), UUAFStateTreeEditorSchema::StaticClass());
 }
 
 void FAnimNextStateTreeEditorModule::ShutdownModule()
@@ -363,7 +365,8 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 
 		if(FStateTreeEditorModule* StateTreeEditorModule = FStateTreeEditorModule::GetModulePtr())
 		{
-			StateTreeEditorModule->UnregisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass());			
+			StateTreeEditorModule->UnregisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass());
+			StateTreeEditorModule->UnregisterEditorSchemaClass(UStateTreeAnimNextSchema::StaticClass());
 		}
     }
 }

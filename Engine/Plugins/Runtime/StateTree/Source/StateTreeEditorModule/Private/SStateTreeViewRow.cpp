@@ -995,6 +995,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 		FText Tooltip;
 		FStateTreeStateLink Link;
 		FGuid NodeID;
+		bool bSkipComma = false;
 	};
 
 	TArray<FItem> DescItems;
@@ -1022,6 +1023,15 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 		if (bMatch)
 		{
 			DescItems.Emplace(Transition.State, Transition.ID);
+
+			if (Transition.ReactivateTargetState == EStateTreeTransitionChangeTypeRules::ForceChanged)
+			{
+				FItem ReselectionNote;
+				ReselectionNote.Desc = LOCTEXT("ReactivateDesc", "(Re-Activate)");
+				ReselectionNote.Tooltip = LOCTEXT("ReactivateDescToolTip", "The target state and all the following states will be reactivated. Their instance data will be reinstantiated and will receive EnterState.");
+				ReselectionNote.bSkipComma = true;
+				DescItems.Emplace(ReselectionNote);
+			}
 		}
 	}
 
@@ -1090,7 +1100,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 	{
 		const FItem& Item = DescItems[Index];
 
-		if (Index > 0)
+		if (Index > 0 && !Item.bSkipComma)
 		{
 			TransitionContainer->AddSlot()
 			.AutoWidth()

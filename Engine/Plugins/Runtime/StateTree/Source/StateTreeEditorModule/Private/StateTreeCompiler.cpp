@@ -1441,6 +1441,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 				}
 			}
 
+			CompactTransition.ChangeTypeTargetStateRule = Transition.ReactivateTargetState;
 			CompactTransition.bTransitionEnabled = Transition.bTransitionEnabled;
 
 			if (Transition.bDelayTransition)

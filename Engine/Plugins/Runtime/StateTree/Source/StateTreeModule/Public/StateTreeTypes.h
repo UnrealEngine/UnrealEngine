@@ -602,6 +602,18 @@ struct FCompactEventDesc
 };
 
 /**
+ * Additional rules for if state was changed or sustained per transition. 
+ * This is exposed to designers as "Reactivation" w/ "Override" & "Denied" options.
+ */
+UENUM()
+enum class EStateTreeTransitionChangeTypeRules : uint8
+{
+	ForceChanged,
+	ForceSustained,
+	Default,
+};
+
+/**
  *  Runtime representation of a StateTree transition.
  */
 USTRUCT()
@@ -617,6 +629,25 @@ struct FCompactStateTransition
 	bool HasDelay() const
 	{
 		return !Delay.IsEmpty();
+	}
+
+	/** Toggles flags for state selection based on this transition's configuration */
+	void ModifyStateSelectionRulesPerTransition(EStateTreeStateSelectionRules& OutModifiedStateSelectionRules) const
+	{
+		switch (ChangeTypeTargetStateRule)
+		{
+		case EStateTreeTransitionChangeTypeRules::ForceChanged:
+			OutModifiedStateSelectionRules |= EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
+			return;
+		case EStateTreeTransitionChangeTypeRules::ForceSustained:
+			OutModifiedStateSelectionRules &= ~EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
+			return;
+		case EStateTreeTransitionChangeTypeRules::Default:
+			return;
+		default:
+			checkf(false, TEXT("Unsupported EStateTreeTransitionChangeTypeRules: %u"), static_cast<uint8>(ChangeTypeTargetStateRule));
+			return;
+		}
 	}
 
 	/** Event Description */
@@ -658,13 +689,13 @@ struct FCompactStateTransition
 	UPROPERTY()
 	uint8 ConditionsNum = 0;
 
+	/** Additional rules for state changed or sustain. Their instance data will be reinstantiated. */
+	UPROPERTY()
+	EStateTreeTransitionChangeTypeRules ChangeTypeTargetStateRule = EStateTreeTransitionChangeTypeRules::Default;
+
 	/** Indicates if the transition is enabled and should be considered. */
 	UPROPERTY()
 	uint8 bTransitionEnabled : 1 = true;
-
-	/** The target state and all the following states will be reactivated. Their instance data will be reinstantiated and will receive EnterState. */
-	UPROPERTY()
-	uint8 bReactivateTargetState : 1 = false;
 
 	/** If set to true, the required event is consumed (later state selection cannot react to it) if state selection can be made. */
 	UPROPERTY()
