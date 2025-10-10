@@ -136,6 +136,8 @@ protected:
 
 	//~ Begin IRigVMEditor interface
 	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	virtual bool CanRunGraphOnce() const override { return IsRunningForwardSolve(); }
+	virtual void OnRunGraphOnceToggled(bool bRunGraphOnceEnabled) override { OnRunGraphOnceToggledImpl(bRunGraphOnceEnabled); }
 	//~ End IRigVMEditor interface
 
 private:

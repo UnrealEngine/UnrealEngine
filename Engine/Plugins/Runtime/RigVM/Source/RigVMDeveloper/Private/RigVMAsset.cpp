@@ -3844,6 +3844,7 @@ void IRigVMAssetInterface::InitializeArchetypeInstances()
 			{
 				InstanceHost->PostInitInstanceIfRequired();
 			}
+			InstanceHost->ResetEvaluationsLeft();
 			InstanceHost->InstantiateVMFromCDO();
 			InstanceHost->CopyExternalVariableDefaultValuesFromCDO();
 		}

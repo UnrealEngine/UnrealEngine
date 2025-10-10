@@ -395,7 +395,10 @@ protected:
 	bool IsSchematicViewportActive() const;
 	EVisibility GetSchematicOverlayVisibility() const;
 
-		/** Handle switching skeletal meshes */
+	bool IsRunningForwardSolve() const;
+	void OnRunGraphOnceToggledImpl(bool bRunGraphOnceEnabled);
+
+	/** Handle switching skeletal meshes */
 	void HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh);
 
 	/** Push a newly compiled/opened control rig to the edit mode */
@@ -493,9 +496,11 @@ protected:
 	TWeakObjectPtr<AStaticMeshActor> WeakGroundActorPtr;
 
 	void OnPreForwardsSolve_AnyThread(UControlRig* InRig, const FName& InEventName);
+	void OnPostForwardsSolve_AnyThread(UControlRig* InRig, const FName& InEventName);
 	void OnPreConstructionForUI_AnyThread(UControlRig* InRig, const FName& InEventName);
 	void OnPreConstruction_AnyThread(UControlRig* InRig, const FName& InEventName);
 	void OnPostConstruction_AnyThread(UControlRig* InRig, const FName& InEventName);
+	void OnEarlyExit_AnyThread(URigVMHost* InHost, URigVMHost::EEarlyExitReason InReason);
 	FRigPose PreConstructionPose;
 	TArray<FRigSocketState> SocketStates;
 	TArray<FRigConnectorState> ConnectorStates;
@@ -512,6 +517,7 @@ protected:
 	FSimpleMulticastDelegate RequestNavigateToConnectorWarningDelegate;
 	TSharedPtr<SSchematicGraphPanel> SchematicViewport;
 	FTimerHandle RecordReplayTimerHandle;
+	FRigPose BonePoseFromLastEvaluation;
 
 public:
 	void SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates);

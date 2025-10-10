@@ -1110,9 +1110,11 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 		{
 			PreviouslyDebuggedControlRig->GetHierarchy()->OnModified().RemoveAll(this);
 			PreviouslyDebuggedControlRig->OnPreForwardsSolve_AnyThread().RemoveAll(this);
+			PreviouslyDebuggedControlRig->OnPostForwardsSolve_AnyThread().RemoveAll(this);
 			PreviouslyDebuggedControlRig->OnPreConstructionForUI_AnyThread().RemoveAll(this);
 			PreviouslyDebuggedControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
 			PreviouslyDebuggedControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+			PreviouslyDebuggedControlRig->OnEarlyExit_AnyThread().RemoveAll(this);
 			PreviouslyDebuggedControlRig->ControlModified().RemoveAll(this);
 		}
 	}
@@ -1168,16 +1170,20 @@ void FControlRigBaseEditor::HandleSetObjectBeingDebuggedImpl(UObject* InObject)
 
 		DebuggedControlRig->GetHierarchy()->OnModified().RemoveAll(this);
 		DebuggedControlRig->OnPreForwardsSolve_AnyThread().RemoveAll(this);
+		DebuggedControlRig->OnPostForwardsSolve_AnyThread().RemoveAll(this);
 		DebuggedControlRig->OnPreConstructionForUI_AnyThread().RemoveAll(this);
 		DebuggedControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
 		DebuggedControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+		DebuggedControlRig->OnEarlyExit_AnyThread().RemoveAll(this);
 		DebuggedControlRig->ControlModified().RemoveAll(this);
 
 		DebuggedControlRig->GetHierarchy()->OnModified().AddSP(SharedRef(), &FControlRigBaseEditor::OnHierarchyModified_AnyThread);
 		DebuggedControlRig->OnPreForwardsSolve_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnPreForwardsSolve_AnyThread);
+		DebuggedControlRig->OnPostForwardsSolve_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnPostForwardsSolve_AnyThread);
 		DebuggedControlRig->OnPreConstructionForUI_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnPreConstructionForUI_AnyThread);
 		DebuggedControlRig->OnPreConstruction_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnPreConstruction_AnyThread);
 		DebuggedControlRig->OnPostConstruction_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnPostConstruction_AnyThread);
+		DebuggedControlRig->OnEarlyExit_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnEarlyExit_AnyThread);
 		DebuggedControlRig->ControlModified().AddSP(SharedRef(), &FControlRigBaseEditor::HandleOnControlModified);
 		
 		LastHierarchyHash = INDEX_NONE;
@@ -3017,6 +3023,26 @@ EVisibility FControlRigBaseEditor::GetSchematicOverlayVisibility() const
 	return EVisibility::SelfHitTestInvisible;
 }
 
+bool FControlRigBaseEditor::IsRunningForwardSolve() const
+{
+	return GetEventQueue() == ForwardsSolveEventQueue;
+}
+
+void FControlRigBaseEditor::OnRunGraphOnceToggledImpl(bool bRunGraphOnceEnabled)
+{
+	if (UControlRig* ControlRig = GetControlRig())
+	{
+		if (bRunGraphOnceEnabled)
+		{
+			ControlRig->SetEvaluationsLeft(1);
+		}
+		else
+		{
+			ControlRig->ResetEvaluationsLeft();
+		}
+	}	
+}
+
 bool FControlRigBaseEditor::GetToolbarDrawAxesOnSelection() const
 {
 	if (const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>())
@@ -3236,9 +3262,13 @@ void FControlRigBaseEditor::UpdateRigVMHostImpl()
 			}
 
 			ControlRig->OnPreForwardsSolve_AnyThread().RemoveAll(this);
+			ControlRig->OnPostForwardsSolve_AnyThread().RemoveAll(this);
+			ControlRig->OnEarlyExit_AnyThread().RemoveAll(this);
 			ControlRig->ControlModified().RemoveAll(this);
 
 			ControlRig->OnPreForwardsSolve_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnPreForwardsSolve_AnyThread);
+			ControlRig->OnPostForwardsSolve_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnPostForwardsSolve_AnyThread);
+			ControlRig->OnEarlyExit_AnyThread().AddSP(SharedRef(), &FControlRigBaseEditor::OnEarlyExit_AnyThread);
 			ControlRig->ControlModified().AddSP(SharedRef(), &FControlRigBaseEditor::HandleOnControlModified);
 		}
 
@@ -6436,6 +6466,12 @@ TSharedPtr<FUICommandList> FControlRigBaseEditor::HandleOnViewportContextMenuCom
 
 void FControlRigBaseEditor::OnPreForwardsSolve_AnyThread(UControlRig* InRig, const FName& InEventName)
 {
+	// make sure to reapply this in case
+	if (SharedRigVMEditorRef()->IsRunGraphOnceOn())
+	{
+		OnRunGraphOnceToggledImpl(true);
+	}
+	
 	// if we are debugging a PIE instance, we need to remember the input pose on the
 	// rig so we can perform multiple evaluations. this is to avoid double transforms / double forward solve results.
 	if(InRig->GetWorld()->IsPlayInEditor())
@@ -6451,6 +6487,29 @@ void FControlRigBaseEditor::OnPreForwardsSolve_AnyThread(UControlRig* InRig, con
 			// from the animbp / client thus we need to reset the pose to avoid double transformation.
 			InRig->GetHierarchy()->SetPose(InRig->InputPoseOnDebuggedRig);
 		}
+	}
+}
+
+void FControlRigBaseEditor::OnPostForwardsSolve_AnyThread(UControlRig* InRig, const FName& InEventName)
+{
+	const UControlRig* ControlRig = GetControlRig();
+	if (!ControlRig || ControlRig != InRig)
+	{
+		return;
+	}
+
+	// this is the last evaluation
+	if (ControlRig->GetEvaluationsLeft() == 1)
+	{
+		if (const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+		{
+			static const FRigElementKeyCollection EmptyCollection;
+			BonePoseFromLastEvaluation = Hierarchy->GetPose(false, ERigElementType::Bone, EmptyCollection, false);
+		}
+	}
+	else
+	{
+		BonePoseFromLastEvaluation.Reset();
 	}
 }
 
@@ -6606,6 +6665,33 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 	{
 		InRig->GetHierarchy()->SetPose(PreConstructionPose, ERigTransformType::CurrentGlobal);
 	}
+}
+
+void FControlRigBaseEditor::OnEarlyExit_AnyThread(URigVMHost* InHost, URigVMHost::EEarlyExitReason InReason)
+{
+	if (InReason != URigVMHost::EEarlyExitReason_NoEvaluationsLeft)
+	{
+		return;
+	}
+	
+	UControlRig* ControlRig = GetControlRig();
+	if (!ControlRig || ControlRig != InHost)
+	{
+		return;
+	}
+
+	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	if (!Hierarchy)
+	{
+		return;
+	}
+
+	if (BonePoseFromLastEvaluation.Num() == 0)
+	{
+		return;
+	}
+
+	Hierarchy->SetPose(BonePoseFromLastEvaluation, ERigTransformType::CurrentGlobal);
 }
 
 void FControlRigBaseEditor::SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates)

@@ -46,6 +46,9 @@ public:
 	/** Toggle between this and the last event queue */
 	TSharedPtr< FUICommandInfo > ToggleEventQueue;
 
+	/** Run the graph once or continuously */
+	TSharedPtr< FUICommandInfo > RunGraphOnce;
+
 	/** Frames the selected nodes */
 	TSharedPtr< FUICommandInfo > FrameSelection;
 

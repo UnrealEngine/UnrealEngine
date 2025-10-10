@@ -2321,6 +2321,9 @@ FRigControlValue UControlRig::GetControlValue(FRigControlElement* InControl, con
 void UControlRig::SetControlValueImpl(const FName& InControlName, const FRigControlValue& InValue, bool bNotify,
 	const FRigControlModifiedContext& Context, bool bSetupUndo, bool bPrintPythonCommnds, bool bFixEulerFlips)
 {
+	// make sure we can run this rig as we are interacting with it.
+	ResetEvaluationsLeft();
+	
 	const FRigElementKey Key(InControlName, ERigElementType::Control);
 
 	FRigControlElement* ControlElement = DynamicHierarchy->Find<FRigControlElement>(Key);

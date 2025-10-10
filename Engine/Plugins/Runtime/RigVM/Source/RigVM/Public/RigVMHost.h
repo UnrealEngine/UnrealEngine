@@ -293,6 +293,14 @@ public:
 	FRigVMExecutedEvent& OnExecuted_AnyThread() { return ExecutedEvent; }
 	FRigVMExecutedEvent& OnPreExecuted_AnyThread() { return PreExecutedEvent; }
 
+	enum EEarlyExitReason
+	{
+		EEarlyExitReason_NoEvaluationsLeft
+	};
+
+	DECLARE_EVENT_TwoParams(URigVMHost, FRigVMHostEarlyExitEvent, class URigVMHost*, EEarlyExitReason);
+	FRigVMHostEarlyExitEvent& OnEarlyExit_AnyThread() { return EarlyExitEvent; }
+
 	const FRigVMDrawInterface& GetDrawInterface() const { return DrawInterface; };
 	FRigVMDrawInterface& GetDrawInterface() { return DrawInterface; };
 
@@ -443,6 +451,33 @@ public:
 	/** Returns true if Evaluate_AnyThread is currently executing */
 	bool IsEvaluating() const { return !EventQueueToRun.IsEmpty(); }
 
+	/** Returns true if this host can run at least once */
+	bool HasEvaluationsLeft() const
+	{
+		return EvaluationsLeft == INDEX_NONE || EvaluationsLeft > 0;
+	}
+
+	/**
+	 * Returns the number of evaluations left for this host
+	 * or INDEX_NONE if the host can run indefinitely.
+	 */
+	int32 GetEvaluationsLeft() const
+	{
+		return EvaluationsLeft;
+	}
+
+	/** Request to limit this hosts number of evaluations */
+	void SetEvaluationsLeft(int32 InEvaluationsLeft)
+	{
+		EvaluationsLeft = FMath::Max<int32>(INDEX_NONE, InEvaluationsLeft);
+	}
+
+	/** Reset the number of evaluations left and allow this host to run indefinitely */
+	void ResetEvaluationsLeft()
+	{
+		SetEvaluationsLeft(INDEX_NONE);
+	}
+
 	/** Copy the VM from the default object */
 	UE_API void InstantiateVMFromCDO();
 	
@@ -457,6 +492,9 @@ public:
 
 	/** Broadcasts a notification before the RigVMHost is executed / updated. */
 	FRigVMExecutedEvent PreExecutedEvent;
+
+	/** Broadcasts when the host cannot execute and needs to early exit during an evaluation */
+	FRigVMHostEarlyExitEvent EarlyExitEvent;
 
 protected: 
 
@@ -483,9 +521,11 @@ protected:
 	TArray<TObjectPtr<UAssetUserData>> AssetUserDataEditorOnly;
 #endif
 
-
-
 protected:
+
+	// the number of evaluations left. INDEX_NONE represents unlimited
+	int32 EvaluationsLeft;
+
 	bool bRequiresInitExecution;
 
 	int32 InitBracket;

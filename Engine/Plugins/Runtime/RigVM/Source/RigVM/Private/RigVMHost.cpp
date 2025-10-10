@@ -41,6 +41,7 @@ URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	, EventQueue()
 	, EventQueueToRun()
 	, EventsToRunOnce()
+	, EvaluationsLeft(INDEX_NONE)
 	, bRequiresInitExecution(false)
 	, InitBracket(0)
 	, ExecuteBracket(0)
@@ -316,6 +317,16 @@ void URigVMHost::Evaluate_AnyThread()
 	
 	// The EventQueueToRun should only be modified in this function
 	ensureMsgf(EventQueueToRun.IsEmpty(), TEXT("Detected a recursive call to the control rig evaluation function %s"), *GetPackage()->GetPathName());
+
+	// make sure to only evaluate if we have valid evaluations left	
+	if (EvaluationsLeft >= 0)
+	{
+		if (EvaluationsLeft == 0)
+		{
+			EarlyExitEvent.Broadcast(this, EEarlyExitReason_NoEvaluationsLeft);
+			return;
+		}
+	}
 	
 	// create a copy since we need to change it here temporarily,
 	// and UI / the rig may change the event queue while it is running
@@ -341,6 +352,11 @@ void URigVMHost::Evaluate_AnyThread()
 	for (const FName& EventName : EventQueueToRun)
 	{
 		Execute(EventName);
+	}
+
+	if (EvaluationsLeft > 0)
+	{
+		EvaluationsLeft--;
 	}
 }
 

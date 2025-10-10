@@ -176,7 +176,10 @@ public:
 	virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) = 0;
 	virtual void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) = 0;
 	virtual FPreviewScene* GetPreviewScene() = 0;
-	
+
+	virtual bool IsRunGraphOnceOn() const = 0;
+	virtual bool CanRunGraphOnce() const = 0;
+
 protected:
 	
 	virtual TSharedRef<IRigVMEditor> SharedRef() = 0;
@@ -249,6 +252,7 @@ protected:
 	virtual void AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual void AddAutoCompileWidget(FToolBarBuilder& ToolbarBuilder) = 0;
+	virtual void AddRunOnceWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 };
 
 class FRigVMEditorBase : public IRigVMEditor
@@ -462,6 +466,11 @@ protected:
 	UE_API bool IsAutoCompileGraphOn() const;
 	bool CanAutoCompileGraph() const { return true; }
 	UE_API void ToggleEventQueue();
+	UE_API void ToggleRunGraphOnce();
+	UE_API void SetRunGraphOnce(bool InRunGraphOnceEnabled);
+	UE_API virtual bool IsRunGraphOnceOn() const override;
+	virtual bool CanRunGraphOnce() const override { return false; }
+	virtual void OnRunGraphOnceToggled(bool bRunGraphOnceEnabled) {}
 	UE_API TSharedRef<SWidget> GenerateEventQueueMenuContent();
 	UE_API virtual FMenuBuilder GenerateBulkEditMenu();
 	UE_API TSharedRef<SWidget> GenerateBulkEditMenuContent();
@@ -558,6 +567,8 @@ protected:
 	UE_API virtual void ToggleFadeOutUnrelateNodes();
 	UE_API virtual bool IsToggleFadeOutUnrelatedNodesChecked() const;
 
+	UE_API virtual void AddRunOnceWidget(FToolBarBuilder& ToolbarBuilder) override;
+
 public:
 	UE_API void OnGraphEditorTick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime,
 		TSharedRef<SGraphEditor> InGraphEditor, URigVMEdGraph* InGraph);
@@ -611,6 +622,8 @@ protected:
 	FDelegateHandle PropertyChangedHandle;
 
 	FOnRefreshEvent OnRefreshEvent;
+
+	bool bRunGraphOnce;
 
 	friend class SRigVMExecutionStackView;
 	friend class SRigVMEditorGraphExplorer;

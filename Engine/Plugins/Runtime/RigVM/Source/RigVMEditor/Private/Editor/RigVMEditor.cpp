@@ -65,7 +65,7 @@ FRigVMEditorBase::FRigVMEditorBase()
 	, bIsCompilingThroughUI(false)
 	, WrapperObjects()
 	, LastEventQueue()
-
+	, bRunGraphOnce(false)
 {
 }
 
@@ -1114,6 +1114,9 @@ void FRigVMEditorBase::Compile()
 			return;
 		}
 
+		// Disable single frame evaluation mode
+		SetRunGraphOnce(false);
+
 		// force to disable the supended notif brackets
 		RigVMBlueprint->GetRigVMClient()->bSuspendModelNotificationsForOthers = false;
 		RigVMBlueprint->bSuspendModelNotificationsForSelf = false;
@@ -1437,6 +1440,12 @@ void FRigVMEditorBase::BindCommands()
 		FCanExecuteAction());
 
 	ToolkitCommands->MapAction(
+		EditorCommands.RunGraphOnce,
+		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::ToggleRunGraphOnce), 
+		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::CanRunGraphOnce),
+		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsRunGraphOnceOn));
+
+	ToolkitCommands->MapAction(
 		EditorCommands.FrameSelection,
 		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::FrameSelection),
 		FCanExecuteAction());
@@ -1540,6 +1549,30 @@ bool FRigVMEditorBase::IsAutoCompileGraphOn() const
 void FRigVMEditorBase::ToggleEventQueue()
 {
 	SetEventQueue(LastEventQueue);
+}
+
+void FRigVMEditorBase::ToggleRunGraphOnce()
+{
+	SetRunGraphOnce(!bRunGraphOnce);
+}
+
+void FRigVMEditorBase::SetRunGraphOnce(bool InRunGraphOnceEnabled)
+{
+	if (bRunGraphOnce == InRunGraphOnceEnabled)
+	{
+		return;
+	}
+	bRunGraphOnce = InRunGraphOnceEnabled;
+	OnRunGraphOnceToggled(bRunGraphOnce);
+}
+
+bool FRigVMEditorBase::IsRunGraphOnceOn() const
+{
+	if (CanRunGraphOnce())
+	{
+		return bRunGraphOnce;
+	}
+	return false;
 }
 
 TSharedRef<SWidget> FRigVMEditorBase::GenerateEventQueueMenuContent()
@@ -2626,6 +2659,8 @@ void FRigVMEditorBase::UpdateRigVMHost()
  		}
 		check(IsValid(RigVMHost));
 
+		RigVMHost->ResetEvaluationsLeft();
+
 		CacheNameLists();
 
 		// Make sure the object being debugged is the preview instance
@@ -3558,7 +3593,7 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 			TAttribute<FText>(), 
 			TAttribute<FSlateIcon>::Create(TAttribute<FSlateIcon>::FGetter::CreateSP(StaticCastSharedRef<FRigVMEditorBase>(SharedRef()), &FRigVMEditorBase::GetEventQueueIcon))
 		);
-
+		
 		FUIAction DefaultAction;
 		ToolbarBuilder.AddComboButton(
 			DefaultAction,
@@ -3568,6 +3603,7 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
 			true);
 
+		AddRunOnceWidget(ToolbarBuilder);
 		AddAutoCompileWidget(ToolbarBuilder);
 		AddSelectedDebugObjectWidget(ToolbarBuilder);
 
@@ -4403,6 +4439,41 @@ void FRigVMEditorBase::ToggleFadeOutUnrelateNodes()
 bool FRigVMEditorBase::IsToggleFadeOutUnrelatedNodesChecked() const
 {
 	return GetDefault<URigVMEditorSettings>()->bFadeOutUnrelatedNodes;
+}
+
+void FRigVMEditorBase::AddRunOnceWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	TWeakPtr<IRigVMEditor> WeakThis = SharedRef().ToWeakPtr();
+
+	ToolbarBuilder.AddToolBarButton(
+		FRigVMEditorCommands::Get().RunGraphOnce,
+		NAME_None,
+		FText(),
+		TAttribute<FText>(),
+		TAttribute<FSlateIcon>::CreateLambda(
+			[WeakThis]() -> FSlateIcon
+			{
+				static const FSlateIcon RunningContinuously(FAppStyle::GetAppStyleSetName(), "PlayWorld.PlaySimulate");
+				static const FSlateIcon RunningOnce(FAppStyle::GetAppStyleSetName(), "PlayWorld.SingleFrameAdvance.Small");
+				if (WeakThis.IsValid())
+				{
+					if (TSharedPtr<IRigVMEditor> StrongThis = WeakThis.Pin())
+					{
+						const FRigVMEditorBase* Editor = static_cast<const FRigVMEditorBase*>(StrongThis.Get());
+						if (Editor->IsRunGraphOnceOn())
+						{
+							return RunningOnce;
+						}
+					}
+				}
+				return RunningContinuously;
+			}
+		),
+		NAME_None,
+		FNewMenuDelegate(),
+		TAttribute<EVisibility>(),
+		FText()
+	);
 }
 
 void FRigVMEditorBase::OnGraphEditorTick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime,
