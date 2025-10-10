@@ -989,7 +989,7 @@ void FChaosVDPlaybackController::SetFrameRateOverride(float NewFrameRateOverride
 	CurrentFrameRateOverride = (NewFrameRateOverride >= MinimumFrameRateOverride) ? static_cast<int32>(NewFrameRateOverride) : InvalidFrameRateOverride;
 }
 
-float FChaosVDPlaybackController::GetFrameTimeForTrack(EChaosVDTrackType TrackType, int32 TrackID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo) const
+float FChaosVDPlaybackController::GetFrameTimeForTrack_AssumesLocked(EChaosVDTrackType TrackType, int32 TrackID,const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo) const
 {
 	const float TargetFrameTimeOverride = GetFrameTimeOverride();
 	const bool bHasValidFrameRateOverride = bUseFrameRateOverride && !FMath::IsNearlyEqual(TargetFrameTimeOverride, InvalidFrameRateOverride);
@@ -1004,28 +1004,39 @@ float FChaosVDPlaybackController::GetFrameTimeForTrack(EChaosVDTrackType TrackTy
 		switch(TrackType)
 		{
 			case EChaosVDTrackType::Solver:
+			{
+				if (const FChaosVDSolverFrameData* FrameData = LoadedRecording->GetSolverFrameData_AssumesLocked(TrackID, InTrackInfo->CurrentFrame))
 				{
-					if (const FChaosVDSolverFrameData* FrameData = LoadedRecording->GetSolverFrameData_AssumesLocked(TrackID, InTrackInfo->CurrentFrame))
-					{
-						CurrentTargetFrameTime = static_cast<float>(FrameData->GetFrameTime());
-					}
-					break;
+					CurrentTargetFrameTime = static_cast<float>(FrameData->GetFrameTime());
 				}
-			case EChaosVDTrackType::Game:
-				{
-					if (const FChaosVDGameFrameData* FrameData = LoadedRecording->GetGameFrameData_AssumesLocked(InTrackInfo->CurrentFrame))
-					{
-						CurrentTargetFrameTime = static_cast<float>(FrameData->GetFrameTime());
-					}
-
-					break;
-				}
-			default:
 				break;
+			}
+			case EChaosVDTrackType::Game:
+			{
+				if (const FChaosVDGameFrameData* FrameData = LoadedRecording->GetGameFrameData_AssumesLocked(InTrackInfo->CurrentFrame))
+				{
+					CurrentTargetFrameTime = static_cast<float>(FrameData->GetFrameTime());
+				}
+
+				break;
+			}
+		default:
+			break;
 		}
 	}
 
 	return CurrentTargetFrameTime;
+}
+
+float FChaosVDPlaybackController::GetFrameTimeForTrack(EChaosVDTrackType TrackType, int32 TrackID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo) const
+{
+	if (!LoadedRecording)
+	{
+		return FallbackFrameTime;
+	}
+
+	FReadScopeLock ReadLock(LoadedRecording->GetRecordingDataLock());
+	return GetFrameTimeForTrack_AssumesLocked(TrackType, TrackID, InTrackInfo);
 }
 
 void FChaosVDPlaybackController::UpdateTrackVisibility(EChaosVDTrackType Type, int32 TrackID, bool bNewVisibility)
@@ -1209,7 +1220,7 @@ void FChaosVDPlaybackController::TickPlayback(float DeltaTime)
 	CurrentPlaybackTime -= TargetFrameTime * static_cast<float>(FramesToAdvance);
 
 	const int32 NextFrame = FMath::Clamp(ActiveTrack->CurrentFrame + FramesToAdvance, 0, ActiveTrack->MaxFrames);
-	const int32 NextStageNumber =  bIsGameTrack ? 0 : GetTrackLastStageAtFrame_AssumesLocked(ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame);
+	const int32 NextStageNumber =  bIsGameTrack ? 0 : GetTrackLastStageAtFrame(ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame);
 	GoToTrackFrameAndSync(PlaybackSelfInstigatorID, ActiveTrack->TrackType, ActiveTrack->TrackID, NextFrame, NextStageNumber);
 }
 
