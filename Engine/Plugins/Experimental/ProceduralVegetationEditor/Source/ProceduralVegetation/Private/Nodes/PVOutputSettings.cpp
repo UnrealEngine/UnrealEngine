@@ -83,6 +83,24 @@ void UPVOutputSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		}
 	}
 }
+
+EPCGChangeType UPVOutputSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPVOutputSettings, ExportSettings))
+	{
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FDirectoryPath, Path)
+			||PropertyName == GET_MEMBER_NAME_CHECKED(FPVExportParams, MeshName))
+		{
+			return EPCGChangeType::Cosmetic;
+		}
+	}
+
+	return Super::GetChangeTypeForProperty(PropertyChangedEvent);
+}
+
 #endif
 
 bool FPVOutputElement::ExecuteInternal(FPCGContext* InContext) const
