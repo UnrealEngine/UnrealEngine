@@ -64,6 +64,7 @@ class UObjectBase;
 class UPackage;
 class UPackageMap;
 class UScriptStruct;
+class UVerseClass;
 class UWorld;
 struct FCustomPropertyListNode;
 struct FGuid;
@@ -1697,6 +1698,12 @@ private:
 	/** Asserts if SetDefaultSubobjectClass or DoNotCreateOptionalDefaultSuobject are called inside of the constructor body */
 	COREUOBJECT_API void AssertIfSubobjectSetupIsNotAllowed(TArrayView<const FName> SubobjectNames) const;
 
+	friend class UVerseClass;
+	void AddPropertyToSubobjectExclusionList(const FProperty* Property)
+	{
+		SubobjectInstantiationExclusionList.Add(Property);
+	}
+
 	/**  object to initialize, from static allocate object, after construction **/
 	UObject* Obj;
 	/**  object to copy properties from **/
@@ -1715,6 +1722,8 @@ private:
 	struct FObjectInstancingGraph* InstanceGraph;
 	/**  List of component classes to override from derived classes **/
 	mutable FOverrides SubobjectOverrides;
+	/**  List of member variable properties that should not instantiate subobjects */
+	TSet<const FProperty*> SubobjectInstantiationExclusionList;
 	/**  List of component classes to initialize after the C++ constructors **/
 	mutable FSubobjectsToInit ComponentInits;
 #if !UE_BUILD_SHIPPING

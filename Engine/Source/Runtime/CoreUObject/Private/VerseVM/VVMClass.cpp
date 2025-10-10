@@ -1067,9 +1067,6 @@ void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequire
 
 	UVerseClass* VerseClass = GetUETypeChecked<UVerseClass>();
 
-	// TODO: Suppress field initializers for overridden fields.
-	// These would be relatively harmless, but they currently interfere with the CVar Verse.ForceCompileFramework,
-	// because the extra objects get GCed and mark the containing package as incomplete.
 	UObject* CDO = VerseClass->GetDefaultObject();
 	V_DIE_UNLESS(CDO);
 

@@ -445,6 +445,35 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	AddSessionVars(InObj);
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const
+{
+	Super::SetupObjectInitializer(ObjectInitializer);
+
+	if (ObjectInitializer.GetObj()->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// TODO: Class is not set yet for UHT Verse classes.
+		// If/when they can override initializers, they will need to add these same exclusions somehow.
+		if (Class)
+		{
+			// Don't instance overridden fields. These will be overwritten by this class's default initializers.
+			Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+			Verse::VArchetype& Archetype = *Class->Archetype;
+			Verse::VShape& VerseShape = const_cast<Verse::VRestValue&>(Shape).Get(Context).StaticCast<Verse::VShape>();
+			for (uint32 Index = 0; Index < Archetype.NumEntries; ++Index)
+			{
+				Verse::VArchetype::VEntry& ArchetypeEntry = Archetype.Entries[Index];
+				const Verse::VShape::VEntry* Field = VerseShape.GetField(*ArchetypeEntry.Name);
+				if (ArchetypeEntry.HasDefaultValueExpression() && Field->IsProperty())
+				{
+					ObjectInitializer.AddPropertyToSubobjectExclusionList(Field->UProperty);
+				}
+			}
+		}
+	}
+}
+#endif
+
 namespace VerseClassPrivate
 {
 enum ETraverseSubobjectsFlag : uint32
