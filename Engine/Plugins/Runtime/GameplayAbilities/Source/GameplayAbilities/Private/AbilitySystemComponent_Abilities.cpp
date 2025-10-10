@@ -1025,8 +1025,6 @@ void UAbilitySystemComponent::FindAllAbilitySpecsFromInputID(int32 InputID, TArr
 			}
 		}
 	}
-
-	UE_LOG(LogTemp, Log, TEXT("OutAbilitySpecs count: %i"), OutAbilitySpecs.Num());
 }
 
 FGameplayAbilitySpec UAbilitySystemComponent::BuildAbilitySpecFromClass(TSubclassOf<UGameplayAbility> AbilityClass, int32 Level /*= 0*/, int32 InputID /*= -1*/)
