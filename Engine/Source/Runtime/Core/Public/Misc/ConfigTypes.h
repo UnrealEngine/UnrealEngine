@@ -12,16 +12,12 @@
 
 class FConfigFileHierarchy : public TMap<int32, FUtf8String>
 {
-private:
-	int32 KeyGen = 0;
-
 public:
 	FConfigFileHierarchy();
 
 	friend FArchive& operator<<(FArchive& Ar, FConfigFileHierarchy& ConfigFileHierarchy)
 	{
 		Ar << static_cast<FConfigFileHierarchy::Super&>(ConfigFileHierarchy);
-		Ar << ConfigFileHierarchy.KeyGen;
 		return Ar;
 	}
 
