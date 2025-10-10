@@ -2389,6 +2389,7 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 				}
 			}
 		}
+		FConstraintsManagerController::Get(WorldPtr).FlushEvaluationGraph();
 		
 		TickManipulatableObjects(RigsToTick);
 	}
