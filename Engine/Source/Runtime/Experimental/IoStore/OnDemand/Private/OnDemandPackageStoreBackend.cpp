@@ -326,6 +326,7 @@ void FOnDemandPackageStoreBackend::UpdateReferencedPackages(const TArray<TBitArr
 	}
 	else
 	{
+		check(ReferencedChunkEntryIndices.Num() == Containers.Num());
 		for (int32 ContainerIdx = 0; FContainer& Container : Containers)
 		{
 			const TBitArray<>& Refs = ReferencedChunkEntryIndices[ContainerIdx];
