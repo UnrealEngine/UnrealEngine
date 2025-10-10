@@ -270,6 +270,9 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 	// TODO: Make the mesh prepare and displacement logic extensible, and not hardcoded within this plugin
 
 	// START - MESH PREPARE
+	const int32 Map0MaskUV = Parameters.DisplacementMaps.IsValidIndex(0) ? Parameters.DisplacementMaps[0].MaskUVChannel : 1;
+	int32 SanitizedMaskUV = FMath::IsWithin(Map0MaskUV, static_cast<int32>(INDEX_NONE), Verts.UVs.Num()) ? Map0MaskUV : 1;
+
 	TArray<FVector3f> VertDisplacements;
 	if (Verts.UVs.Num() > 1)
 	{
@@ -282,7 +285,7 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 		{
 			for (int32 GuideVertIndex = 0; GuideVertIndex < Verts.Position.Num(); ++GuideVertIndex)
 			{
-				if (Verts.UVs[1][GuideVertIndex].Y >= 0.0f)
+				if (SanitizedMaskUV != INDEX_NONE && Verts.UVs[SanitizedMaskUV][GuideVertIndex].Y >= 0.0f)
 				{
 					continue;
 				}
@@ -394,12 +397,11 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 		}
 	}
 
-	const int32 MaskUV = Parameters.DisplacementMaps.Num() > 0 ? Parameters.DisplacementMaps[0].MaskUVChannel : 1;
 	TArray<int32> MappedUVs;
 	Algo::Transform(Parameters.DisplacementMaps, MappedUVs,
 		[](const FNaniteDisplacedMeshDisplacementMap& DisplacementMap)
 		{
-			return DisplacementMap.UVChannel;
+			return FMath::IsWithin(DisplacementMap.UVChannel, 0, static_cast<int32>(MAX_STATIC_TEXCOORDS)) ? DisplacementMap.UVChannel : 0;
 		});
 
 	Nanite::AdaptiveTessellation::TessellateAdaptive( LerpVerts, Indexes, MaterialIndexes, TargetError, TargetError, true,
@@ -417,7 +419,7 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				MaterialIndex,
 				DisplacementMaps,
 				MappedUVs,
-				MaskUV,
+				SanitizedMaskUV,
 				Options );
 		},
 		[&](const FVector3f Barycentrics[3],
@@ -440,7 +442,7 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				MaterialIndex,
 				DisplacementMaps,
 				MappedUVs,
-				MaskUV);
+				SanitizedMaskUV);
 		},
 		[&](const FVector3f Barycentrics[3],
 			const FLerpVert& Vert0,
@@ -456,7 +458,7 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				MaterialIndex,
 				DisplacementMaps,
 				MappedUVs,
-				MaskUV);
+				SanitizedMaskUV);
 		} );
 
 	const bool bHasVertexColor = Verts.Color.Num() > 0;
