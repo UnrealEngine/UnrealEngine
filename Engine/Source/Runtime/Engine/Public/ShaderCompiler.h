@@ -1069,13 +1069,13 @@ private:
 	 * Notifies the manager that one of the shader compiling thread has started.
 	 * This updates the job priority range for all threads depending on how many threads the manager handles.
 	 */
-	void OnShaderCompilingThreadStarted(FRunnableThread* Thread);
+	void OnShaderCompilingThreadStarted(FShaderCompileThreadRunnableBase* Thread);
 
 	/**
 	 * Notifies the manager that one of the shader compiling thread has stopped and must be removed from the list.
 	 * This updates the job priority range for all threads depending on how many threads the manager handles.
 	 */
-	void OnShaderCompilingThreadStopped(FRunnableThread* Thread);
+	void OnShaderCompilingThreadStopped(FShaderCompileThreadRunnableBase* Thread);
 
 	/** Assigns the job priorities each shader compiling thread is responsible for depending on how many threads there are. */
 	void AssignShaderCompilingThreadJobPriorities();

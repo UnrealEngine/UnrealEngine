@@ -1092,13 +1092,13 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::FindShaderCompilingTh
 	return nullptr;
 }
 
-void FShaderCompilingManager::OnShaderCompilingThreadStarted(FRunnableThread* /*Thread*/)
+void FShaderCompilingManager::OnShaderCompilingThreadStarted(FShaderCompileThreadRunnableBase* /*Thread*/)
 {
 	// Update assigned priority ranges for all threads
 	AssignShaderCompilingThreadJobPriorities();
 }
 
-void FShaderCompilingManager::OnShaderCompilingThreadStopped(FRunnableThread* Thread)
+void FShaderCompilingManager::OnShaderCompilingThreadStopped(FShaderCompileThreadRunnableBase* Thread)
 {
 	// If the manager is shutting down, ignore this notification
 	if (bIsManagerShuttingDown)
@@ -1109,13 +1109,13 @@ void FShaderCompilingManager::OnShaderCompilingThreadStopped(FRunnableThread* Th
 	// Remove shader compiling thread from list of active threads
 	for (auto Iter = Threads.CreateIterator(); Iter; ++Iter)
 	{
-		if ((*Iter)->Thread == Thread)
+		if (Iter->Get() == Thread)
 		{
 			// Move thread ownership to shutdown task. Its memory needs to be kept alive until the thread has finished.
 			// Let the task system handle this deferred deletion, since this notification callback is called within the shader compiling threads and waiting for its compiltion in this function would deadlock.
 			checkf((*Iter)->bForceFinish, TEXT("%s is signaled to have stopped but is not put into the right state"), (*Iter)->GetThreadName());
 
-			const FString TaskName = FString::Printf(TEXT("ShutdownTask-%s"), *Thread->GetThreadName());
+			const FString TaskName = FString::Printf(TEXT("ShutdownTask-%s"), Thread->GetThreadName());
 			UE::Tasks::Launch(
 				*TaskName,
 				[Thread = MoveTemp(*Iter)](){

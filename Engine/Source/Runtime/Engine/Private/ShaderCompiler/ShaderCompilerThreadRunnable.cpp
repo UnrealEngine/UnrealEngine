@@ -324,7 +324,7 @@ void FShaderCompileThreadRunnable::ForEachPendingJob(const FShaderCompileJobCall
 /** Entry point for the shader compiling thread. */
 uint32 FShaderCompileThreadRunnableBase::Run()
 {
-	Manager->OnShaderCompilingThreadStarted(Thread);
+	Manager->OnShaderCompilingThreadStarted(this);
 	{
 		LLM_SCOPE_BYTAG(ShaderCompiler);
 		check(Manager->bAllowAsynchronousShaderCompiling);
@@ -334,7 +334,7 @@ uint32 FShaderCompileThreadRunnableBase::Run()
 		}
 		UE_LOG(LogShaderCompilers, Display, TEXT("Exiting %s"), GetThreadName());
 	}
-	Manager->OnShaderCompilingThreadStopped(Thread);
+	Manager->OnShaderCompilingThreadStopped(this);
 
 	return 0;
 }
