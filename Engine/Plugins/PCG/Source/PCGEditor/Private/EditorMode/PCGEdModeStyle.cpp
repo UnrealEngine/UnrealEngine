@@ -61,7 +61,7 @@ FPCGEditorModeStyle::FPCGEditorModeStyle()
 
 	// Editor Mode Contexts
 	{
-		Set("PCGEditorMode.Context.Line", new IMAGE_BRUSH_SVG("Icons/EdMode/DrawSpline", Icon20x20));
+		Set("PCGEditorMode.Context.DrawSpline", new IMAGE_BRUSH_SVG("Icons/EdMode/DrawSpline", Icon20x20));
 		Set("PCGEditorMode.Context.Paint", new IMAGE_BRUSH_SVG("Icons/EdMode/Paint", Icon20x20));
 		Set("PCGEditorMode.Context.Volume", new IMAGE_BRUSH_SVG("Icons/EdMode/Volume", Icon20x20));
 	}

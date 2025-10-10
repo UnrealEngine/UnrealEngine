@@ -41,6 +41,8 @@ public:
 	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
 	//~End UEdMode interface
 
+	UPCGInteractiveToolSettings* GetCurrentToolSettings() const;
+
 protected:
 	virtual void CreateToolkit() override;
 
@@ -63,8 +65,6 @@ private:
 	// 	const TFunction<bool(UInteractiveToolManager*, EToolSide)>& ExecuteAction,
 	// 	const TFunction<bool(UInteractiveToolManager*, EToolSide)>& CanExecuteAction,
 	// 	const TFunction<bool(UInteractiveToolManager*, EToolSide)>& IsActionChecked) const;
-
-	const UPCGInteractiveToolSettings* GetCurrentToolSettings() const;
 
 	bool bIsToolActive = false;
 };

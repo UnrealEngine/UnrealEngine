@@ -72,6 +72,9 @@ public:
 	 * If your target actor has any special requirements, create an actor for that purpose and return it in your settings. */
 	virtual TSubclassOf<AActor> GetWorkingActorClass() const;
 
+	/** Whether we are operating on a spawned or a previously-existing actor. */
+	bool UsesExistingActor() const;
+	
 	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class);
 
 	void SetActorLabel(FName InLabel);

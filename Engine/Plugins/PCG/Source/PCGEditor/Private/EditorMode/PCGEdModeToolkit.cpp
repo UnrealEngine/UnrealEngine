@@ -2,9 +2,13 @@
 
 #include "EditorMode/PCGEdModeToolkit.h"
 
+#include "EditorMode/PCGEdMode.h"
 #include "EditorMode/PCGEdModeCommands.h"
 #include "EditorMode/PCGEdModeSettings.h"
+#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
+#include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"
 
+#include "DetailLayoutBuilder.h"
 #include "EditorModeManager.h"
 #include "LevelEditorViewport.h"
 #include "PropertyEditorModule.h"
@@ -14,9 +18,137 @@
 #include "Tools/UEdMode.h"
 
 #include "SPrimaryButton.h"
+#include "Layout/SeparatorTemplates.h"
+#include "Styling/SlateIconFinder.h"
+#include "Tools/Line/PCGDrawSplineTool.h"
+#include "Tools/Paint/PCGPaintTool.h"
+#include "Tools/Volume/PCGVolumeTool.h"
+#include "Widgets/SPCGToolPresetSection.h"
 #include "Widgets/Input/STextComboBox.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorModeToolkit"
+
+FPCGEditorModeToolkitBuilder::FPCGEditorModeToolkitBuilder(FToolkitBuilderArgs& Args) : FToolkitBuilder(Args)
+{
+}
+
+void FPCGEditorModeToolkitBuilder::UpdateContentForCategory(FName InActiveCategoryName, FText InActiveCategoryText)
+{
+	if ( !MainContentVerticalBox.IsValid() )
+	{
+		return;
+	}
+	
+	if (ToolkitSections->ModeWarningArea)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(5)
+		[
+			ToolkitSections->ModeWarningArea->AsShared()
+		];
+	}
+
+	if (ToolkitSections->Header)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(0)
+		[
+			ToolkitSections->Header->AsShared()
+		];
+	}
+
+	MainContentVerticalBox->AddSlot()
+	.AutoHeight()
+	.HAlign(HAlign_Fill)
+	.Padding(0)
+	[
+		GetToolPaletteWidget()
+	];
+
+	if (ToolkitSections->ToolPresetArea)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(0)
+		[
+			SNew(SBorder)
+			.HAlign(HAlign_Fill)
+			.Padding(Style.ActiveToolTitleBorderPadding)
+			[
+				ToolkitSections->ToolPresetArea->AsShared()
+			]
+		];
+	}
+	
+	MainContentVerticalBox->AddSlot()
+	.AutoHeight()
+	[
+		*FSeparatorTemplates::SmallHorizontalBackgroundNoBorder()
+		.BindVisibility(TAttribute<EVisibility>::CreateLambda([this]()
+		 { 
+		 	return ActivePaletteButtonVisibility; 
+		 }))
+	];
+
+	if (ToolkitSections->ToolWarningArea)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(5)
+		[
+			ToolkitSections->ToolWarningArea->AsShared()
+		];
+	}
+
+	if (ToolkitSections->ToolHeader)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.Padding(0)
+		[
+			ToolkitSections->ToolHeader->AsShared()
+		];
+	}
+
+	if (ToolkitSections->DetailsView)
+	{
+		MainContentVerticalBox->AddSlot()
+		.HAlign(HAlign_Fill)
+		.FillHeight(1.f)
+		[
+		SNew(SBorder)
+		.BorderImage(&Style.ToolDetailsBackgroundBrush)
+		.Padding(0.f, 2.f, 0.f, 2.f)
+			[
+				ToolkitSections->DetailsView->AsShared()
+			]
+		];
+	}
+	
+	if (ToolkitSections->Footer)
+	{
+		MainContentVerticalBox->AddSlot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Bottom)
+		.Padding(0)
+		[
+			ToolkitSections->Footer->AsShared()
+		];
+	}
+}
+
+FPCGToolPalette::FPCGToolPalette(TSharedPtr<FUICommandInfo> InLoadToolPaletteAction, const TArray<TSharedPtr<FUICommandInfo>>& InPaletteActions)
+	: FToolPalette(InLoadToolPaletteAction, InPaletteActions)
+{
+}
 
 void FPCGEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, const TWeakObjectPtr<UEdMode> OwningMode)
 {
@@ -104,6 +236,15 @@ void FPCGEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UInt
 		// Force a refresh of the tool widget with the new tool properties.
 		AcceptToolWidget->Invalidate(EInvalidateWidgetReason::Volatility);
 	}
+
+	if (ToolPresetSection.IsValid() && GetActivePCGToolPalette().IsValid())
+	{
+		ToolPresetSection->HidePresets(false);
+		
+		LastPaletteWithActiveTool = GetActivePCGToolPalette()->LoadToolPaletteAction->GetCommandName();
+	}
+	
+	UpdatePresets();
 }
 
 void FPCGEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
@@ -112,10 +253,15 @@ void FPCGEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, UInter
 	{
 		GetToolkitHost()->RemoveViewportOverlayWidget(AcceptToolWidget.ToSharedRef());
 	}
-
+	
+	if (ToolPresetSection.IsValid())
+	{
+		LastPaletteWithActiveTool.Reset();
+		UpdatePresets();
+	}
+	
 	ModeDetailsView->SetObject(nullptr);
-
-	ToolkitBuilder->SetActiveToolDisplayName(FText::GetEmpty());
+	
 	ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);
 
 	ClearToolNotification();
@@ -228,6 +374,24 @@ FReply FPCGEditorModeToolkit::OnCancelButtonClicked() const
 	return FReply::Handled();
 }
 
+void FPCGEditorModeToolkit::UpdatePresets()
+{
+	if (ToolPresetSection.IsValid())
+	{
+		ToolPresetSection->UpdatePresets();
+	}
+}
+
+TSharedPtr<FPCGToolPalette> FPCGEditorModeToolkit::GetActivePCGToolPalette() const
+{
+	if (ToolkitBuilder->ActivePalette.IsValid())
+	{
+		return StaticCastSharedPtr<FPCGToolPalette>(ToolkitBuilder->ActivePalette);
+	}
+
+	return nullptr;
+}
+
 void FPCGEditorModeToolkit::RegisterToolkitCallbacks()
 {
 	// Subscribe to receive settings change updates.
@@ -237,9 +401,7 @@ void FPCGEditorModeToolkit::RegisterToolkitCallbacks()
 	GetScriptableEditorMode()->GetInteractiveToolsContext(EToolsContextScope::EdMode)->OnToolNotificationMessage.AddSP(this, &FPCGEditorModeToolkit::PostToolNotification);
 	GetScriptableEditorMode()->GetInteractiveToolsContext(EToolsContextScope::EdMode)->OnToolWarningMessage.AddSP(this, &FPCGEditorModeToolkit::PostToolWarning);
 
-	GetToolkitHost()->OnActiveViewportChanged().AddSP(this, &FPCGEditorModeToolkit::OnActiveViewportChanged);
-
-	
+	GetToolkitHost()->OnActiveViewportChanged().AddSP(this, &FPCGEditorModeToolkit::OnActiveViewportChanged);	
 }
 
 void FPCGEditorModeToolkit::UnregisterToolkitCallbacks()
@@ -285,8 +447,6 @@ void FPCGEditorModeToolkit::UpdateActiveTool()
 	UInteractiveTool* CurrentTool = GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode)->GetActiveTool(EToolSide::Left);
 	
 	CachedActiveToolInfo = CurrentTool->GetToolInfo();
-
-	ToolkitBuilder->SetActiveToolDisplayName(CachedActiveToolInfo.ToolDisplayName);
 
 	if (const UPCGEditorModeSettings* Settings = GetDefault<UPCGEditorModeSettings>())
 	{
@@ -343,26 +503,32 @@ void FPCGEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilderArgs.ToolkitSections = ToolkitSections;
 	ToolkitBuilderArgs.SelectedCategoryTitleVisibility = EVisibility::Collapsed;
 
-	ToolkitBuilder = MakeShared<FToolkitBuilder>(ToolkitBuilderArgs);
+	ToolkitBuilder = MakeShared<FPCGEditorModeToolkitBuilder>(ToolkitBuilderArgs);
+		
+	{
+		FString ToolIdentifier = UPCGInteractiveToolSettings_Spline::StaticGetToolTag().ToString();
+		const TSharedPtr<FPCGToolPalette> DrawSplineToolSection = MakeShared<FPCGToolPalette>(PaletteCommands.LoadSplineContextPalette, ToolCommands.GetLineContextToolCommands());
+		ToolkitBuilder->AddPalette(std::move(DrawSplineToolSection));
+	}
 
-	const TSharedPtr<FToolPalette> LineToolPalette = MakeShared<FToolPalette>(PaletteCommands.LoadLineContextPalette, ToolCommands.GetLineContextToolCommands());
-	ToolkitBuilder->AddPalette(std::move(LineToolPalette));
+	{
+		FString ToolIdentifier = UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag().ToString();
+		const TSharedPtr<FPCGToolPalette> PaintToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadPaintContextPalette, ToolCommands.GetPaintContextToolCommands());
+		ToolkitBuilder->AddPalette(std::move(PaintToolPalette));
+	}
 
-	const TSharedPtr<FToolPalette> PaintToolPalette = MakeShared<FToolPalette>(PaletteCommands.LoadPaintContextPalette, ToolCommands.GetPaintContextToolCommands());
-	ToolkitBuilder->AddPalette(std::move(PaintToolPalette));
+	{
+		FString ToolIdentifier = UPCGInteractiveToolSettings_Volume::StaticGetToolTag().ToString();
+		const TSharedPtr<FPCGToolPalette> VolumeToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadVolumeContextPalette, ToolCommands.GetVolumeContextToolCommands());
+		ToolkitBuilder->AddPalette(std::move(VolumeToolPalette));
+	}
 
-	const TSharedPtr<FToolPalette> VolumeToolPalette = MakeShared<FToolPalette>(PaletteCommands.LoadVolumeContextPalette, ToolCommands.GetVolumeContextToolCommands());
-	ToolkitBuilder->AddPalette(std::move(VolumeToolPalette));
-
-	ToolkitBuilder->SetActivePaletteOnLoad(PaletteCommands.LoadLineContextPalette.Get());
+	ToolkitBuilder->SetActivePaletteOnLoad(PaletteCommands.LoadSplineContextPalette.Get());
 
 	ToolkitBuilder->UpdateWidget();
 
 	// If selected palette changes, make sure we are showing the palette command buttons, which may be hidden by active Tool.
-	ActivePaletteChangedHandle = ToolkitBuilder->OnActivePaletteChanged.AddLambda([this]()
-	{
-		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);
-	});
+	ActivePaletteChangedHandle = ToolkitBuilder->OnActivePaletteChanged.AddSP(this, &FPCGEditorModeToolkit::OnActivePaletteChanged);
 }
 
 void FPCGEditorModeToolkit::CreateWidgets()
@@ -386,6 +552,9 @@ void FPCGEditorModeToolkit::CreateWidgets()
 		ToolkitSections->ModeWarningArea->AsShared()
 	];
 
+	ToolPresetSection = SNew(SPCGToolPresetSection, *OwningEditorMode.Get());
+	ToolkitSections->ToolPresetArea = ToolPresetSection;
+
 	SAssignNew(AcceptToolWidget, SPCGEdModeAcceptToolOverlay)
 	.ActiveToolDisplayName(this, &FPCGEditorModeToolkit::GetActiveToolDisplayName)
 	.ActiveToolIcon(this, &FPCGEditorModeToolkit::GetActiveToolIcon)
@@ -399,6 +568,20 @@ void FPCGEditorModeToolkit::CreateWidgets()
 	.GetCancelButtonVisibility(this, &FPCGEditorModeToolkit::GetCancelButtonVisibility)
 	.OnAcceptButtonClicked(this, &FPCGEditorModeToolkit::OnAcceptButtonClicked)
 	.OnCancelButtonClicked(this, &FPCGEditorModeToolkit::OnCancelButtonClicked);
+}
+
+void FPCGEditorModeToolkit::OnActivePaletteChanged()
+{
+	ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);
+
+	FName CurrentlyActivePaletteName = GetActivePCGToolPalette()->LoadToolPaletteAction->GetCommandName();
+	
+	// If the palette changes, hide the preset widget.
+	if (ToolPresetSection.IsValid() && LastPaletteWithActiveTool.IsSet())
+	{
+		bool bPaletteChanged = !LastPaletteWithActiveTool.GetValue().IsEqual(CurrentlyActivePaletteName); 
+		ToolPresetSection->HidePresets(bPaletteChanged);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

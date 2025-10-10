@@ -698,7 +698,7 @@ public:
 	UE_API void SetupCallbacks();
 	UE_API void TeardownCallbacks();
 
-	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override { return GetGraph() ? GetGraph()->GetGraphToolData() : TOptional<FPCGGraphToolData>(); }
+	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override;
 #endif
 
 	UE_API virtual void OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName) override;
@@ -734,6 +734,9 @@ public:
 	  * the value for this instance is different than the value from the parent.
 	  */
 	UE_API FString GetDefaultPropertyValueForEditor(const FProperty* InProperty, bool& bIsDifferent) const;
+
+	UFUNCTION()
+	bool ShowToolDataOverrides() const { return IsAsset(); }
 #endif // WITH_EDITOR
 
 	/** Because subgraph nodes hold graph instances, delegation of the selection can't be done elsewhere, so this function gets called when the dialog is opened and will forward to the graph customization if filtering is applied. */
@@ -780,6 +783,10 @@ public:
 	/** Can override the category of this instance. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "AreOverridesEnabled && bOverrideCategory", EditConditionHides, DisplayAfter = ColorOverride, PCGNoHash))
 	FText Category;
+
+	/** Override information for tool usage. */
+	UPROPERTY(EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash, EditCondition = "ShowToolDataOverrides()", EditConditionHides))
+	FPCGGraphInstanceToolDataOverrides ToolDataOverrides;
 #endif // WITH_EDITORONLY_DATA
 };
 

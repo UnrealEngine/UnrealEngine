@@ -49,7 +49,7 @@ FUICommandInfo::MakeCommandInfo(AsShared()\
 void FPCGEditorModePaletteCommands::RegisterCommands()
 {
 	/*** PCG EDITOR CONTEXTS **/
-	PCG_CONTEXT_COMMAND_INFO(LoadLineContextPalette, "Line", "PCGEditorMode.Tools.DrawSpline");
+	PCG_CONTEXT_COMMAND_INFO(LoadSplineContextPalette, "Spline", "PCGEditorMode.Context.DrawSpline");
 	PCG_CONTEXT_COMMAND_INFO(LoadPaintContextPalette, "Paint", "PCGEditorMode.Context.Paint");
 	PCG_CONTEXT_COMMAND_INFO(LoadVolumeContextPalette, "Volume", "PCGEditorMode.Context.Volume");
 }
@@ -113,29 +113,17 @@ void FPCGEditorModeToolCommands::GetToolDefaultObjectList(TArray<UInteractiveToo
 
 TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetLineContextToolCommands()
 {
-#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
-	return PCG::EditorMode::Utility::GetOrCreateUICommandsWithToolTag(AsShared(), "SplineTool");
-#else
 	return {EnableDrawSplineTool, EnableDrawSurfaceTool};
-#endif
 }
 
 TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetPaintContextToolCommands()
 {
-#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
-	return PCG::EditorMode::Utility::GetOrCreateUICommandsWithToolTag(AsShared(), "PaintTool");
-#else
 	return {EnablePaintTool};
-#endif
 }
 
 TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetVolumeContextToolCommands()
 {
-#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
-	return PCG::EditorMode::Utility::GetOrCreateUICommandsWithToolTag(AsShared(), "VolumeTool");
-#else
 	return {EnableVolumeTool};
-#endif
 }
 
 /**

@@ -820,6 +820,11 @@ bool UPCGInteractiveToolSettings::GraphAssetFilter(const FAssetData& AssetData) 
 	return !Utility::IsPCGGraphInterfaceCompatibleWithActor(EditActor.Get(), AssetData);
 }
 
+bool UPCGInteractiveToolSettings::UsesExistingActor() const
+{
+	return !GeneratedResources.SpawnedActor.IsValid() && EditActor.IsValid();
+}
+
 UPCGComponent* UPCGInteractiveToolSettings::GetWorkingPCGComponent() const
 {
 	if(WorkingComponentCache.IsValid() == false)

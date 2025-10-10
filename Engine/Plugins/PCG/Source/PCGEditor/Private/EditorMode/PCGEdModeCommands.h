@@ -23,7 +23,7 @@ public:
 	FPCGEditorModePaletteCommands();
 
 	/*** PCG EDITOR CONTEXTS **/
-	TSharedPtr<FUICommandInfo> LoadLineContextPalette;
+	TSharedPtr<FUICommandInfo> LoadSplineContextPalette;
 	TSharedPtr<FUICommandInfo> LoadPaintContextPalette;
 	TSharedPtr<FUICommandInfo> LoadVolumeContextPalette;
 

@@ -31,6 +31,22 @@ protected:
 	FName WorkingDataIdentifier = NAME_None;
 };
 
+USTRUCT()
+struct FPCGGraphInstanceToolDataOverrides
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Tool)
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, Category = Tool, meta=(MultiLine))
+	FText Tooltip;
+	
+	/** Whether the graph instance this belongs to is a tool preset. */
+	UPROPERTY(EditAnywhere, Category = Tool)
+	bool bIsPreset = false;
+};
+
 /** The tool data stored on the graph itself. Informs the UI. */
 USTRUCT(BlueprintType)
 struct FPCGGraphToolData
@@ -42,6 +58,9 @@ struct FPCGGraphToolData
 	
 	UPROPERTY(EditAnywhere, Category = Tool)
 	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, Category = Tool, meta=(MultiLine))
+	FText Tooltip;
 	
 	UPROPERTY(EditAnywhere, Category = Tool)
 	TArray<FString> CompatibleToolTags;
@@ -51,6 +70,27 @@ struct FPCGGraphToolData
 
 	UPROPERTY(EditAnywhere, Category = Tool)
 	FName NewActorLabel;
+
+	UPROPERTY(EditAnywhere, Category = Tool)
+	bool bIsPreset = false;
+
+	void ApplyOverrides(const FPCGGraphInstanceToolDataOverrides& Overrides)
+	{
+		// Only override the display name if it was actually specified
+		if (Overrides.DisplayName.IsEmpty())
+		{
+			DisplayName = Overrides.DisplayName;
+		}
+
+		// Only override the tooltip if it was actually specified
+		if (Overrides.Tooltip.IsEmpty())
+		{
+			Tooltip = Overrides.Tooltip;
+		}
+
+		// Always override the preset value
+		bIsPreset = Overrides.bIsPreset;
+	}
 };
 
 USTRUCT(BlueprintType)
