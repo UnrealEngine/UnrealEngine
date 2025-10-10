@@ -784,19 +784,21 @@ private:
 	/** Command for the Refresh all previews button */
 	void OnAlwaysRefreshAllPreviews();
 	bool IsOnAlwaysRefreshAllPreviews() const;
-	/** Command for the stats button */
 
 	/** Make nodes which are unrelated to the selected nodes fade out */
 	void ToggleHideUnrelatedNodes();
 	bool IsToggleHideUnrelatedNodesChecked() const;
+	bool IsSelectFocusedNodesEnabled() const;
 	void CollectDownstreamNodes(UMaterialGraphNode* CurrentNode, TArray<UMaterialGraphNode*>& CollectedNodes);
 	void CollectUpstreamNodes(UMaterialGraphNode* CurrentNode, TArray<UMaterialGraphNode*>& CollectedNodes);
 	void HideUnrelatedNodes();
+	void SelectMaterialGraphNodes(SGraphEditor& InGraphEd, const TArray<UMaterialGraphNode*>& InNodes);
 
 	/** Make a drop down menu to control the opacity of unrelated nodes */
 	void MakeHideUnrelatedNodesOptionsMenu(class UToolMenu* Menu);
 	void OnLockNodeStateCheckStateChanged(ECheckBoxState NewCheckedState);
 	void OnFocusWholeChainCheckStateChanged(ECheckBoxState NewCheckedState);
+	void OnSelectFocusedNodesCheckStateChanged(ECheckBoxState NewCheckedState);
 
 	/** Command for using currently selected texture */
 	void OnUseCurrentTexture();
@@ -956,6 +958,9 @@ private:
 	/** Gets the current Material Graph's appearance */
 	FGraphAppearanceInfo GetGraphAppearance() const;
 
+	/* Gets the upstream and downstream nodes related to the current selection. **/
+	TArray<UMaterialGraphNode*> GetSelectionRelatedNodes();
+
 	/**
 	 * Deletes any disconnected material expressions.
 	 */
@@ -1099,6 +1104,12 @@ private:
 
 	/** Focus all nodes in the same output chain  */
 	bool bFocusWholeChain;
+
+	/** Select focused nodes. */
+	bool bSelectFocusedNodes;
+
+	/** Used to avoid selection operations while automated selection takes place. */
+	bool bFocusSelectionInProgress;
 
 	/** If a regular node (not a comment node, not the output node) has been selected */
 	bool bSelectRegularNode;
