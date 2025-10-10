@@ -927,6 +927,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			const auto UpdateLOD = [this, &NumLODChanges] (FHeaderData& HeaderData, int32 PrimitiveIndex, int32 LODIndex)
 			{
 				HeaderData.DirtyBoneTransforms |= EDirtyBoneTransforms::Current;
+				HeaderData.UpdateCounters.UpdateLOD = SceneData->UpdateCounter;
 
 				if (!HeaderData.bAlwaysUpdateTransforms)
 				{
@@ -978,7 +979,6 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 
 				UpdateLOD(HeaderData, PrimitiveIndex, UpdateEvent.LODIndex);
-				HeaderData.UpdateCounters.UpdateLOD = SceneData->UpdateCounter;
 				NumUpdates++;
 			}
 			
