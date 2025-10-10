@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
@@ -36,6 +37,7 @@ namespace UnrealBuildTool
 			Logger.LogDebug("Linker: {Path}", EnvVars.LinkerPath);
 			Logger.LogDebug("Library Manager: {Path}", EnvVars.LibraryManagerPath);
 			Logger.LogDebug("Resource Compiler: {Path}", EnvVars.ResourceCompilerPath);
+			Logger.LogDebug("Resource Converter: {Path}", EnvVars.ResourceToObjectConverterPath);
 
 			if (Target.WindowsPlatform.ObjSrcMapFile != null)
 			{
@@ -2738,7 +2740,7 @@ namespace UnrealBuildTool
 
 		public override CPPOutput CompileRCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new CPPOutput();
+			CPPOutput Result = new();
 
 			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
 
@@ -2746,7 +2748,7 @@ namespace UnrealBuildTool
 			{
 				Action CompileAction = Graph.CreateAction(ActionType.Compile);
 				CompileAction.RootPaths = CompileEnvironment.RootPaths;
-				CompileAction.CommandDescription = "Resource";
+				CompileAction.CommandDescription = $"Compile Resource [{CompileEnvironment.Architecture.WindowsName}]";
 				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				CompileAction.CommandPath = EnvVars.ResourceCompilerPath;
 				CompileAction.StatusDescription = Path.GetFileName(RCFile.AbsolutePath);
@@ -2836,12 +2838,7 @@ namespace UnrealBuildTool
 				}
 
 				// Add the RES file to the produced item list.
-				FileItem CompiledResourceFile = FileItem.GetItemByFileReference(
-					FileReference.Combine(
-						OutputDir,
-						Path.GetFileName(RCFile.AbsolutePath) + ".res"
-						)
-					);
+				FileItem CompiledResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{Path.GetFileName(RCFile.AbsolutePath)}.res"));
 				CompileAction.ProducedItems.Add(CompiledResourceFile);
 				Arguments.Add($"/fo \"{NormalizeCommandLinePath(CompiledResourceFile, RootPaths)}\"");
 				Result.ObjectFiles.Add(CompiledResourceFile);
@@ -2849,28 +2846,61 @@ namespace UnrealBuildTool
 				// Add the RC file as a prerequisite of the action.
 				Arguments.Add($"\"{NormalizeCommandLinePath(RCFile, RootPaths)}\"");
 
-				// Create a response file for the resource compilier
+				// Create a response file for the resource compilier for informational purposes as it cannot be used
 				FileItem ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileEnvironment, CompiledResourceFile));
 				Graph.CreateIntermediateTextFile(ResponseFile, Arguments);
 				CompileAction.PrerequisiteItems.Add(ResponseFile);
 
-				/* rc.exe currently errors when using a response file
-				string ResponseFileString = NormalizeCommandLinePath(ResponseFile);
-
-				// cl.exe can't handle response files with a path longer than 260 characters, and relative paths can push it over the limit
-				if (!System.IO.Path.IsPathRooted(ResponseFileString) && System.IO.Path.Combine(CompileAction.WorkingDirectory.FullName, ResponseFileString).Length > 260)
-				{
-					ResponseFileString = ResponseFile.FullName;
-				}
-
-				CompileAction.CommandArguments = $"@{Utils.MakePathSafeToUseWithCommandLine(ResponseFileString)}";
-				*/
 				CompileAction.CommandArguments = String.Join(" ", Arguments);
 
 				// Add the C++ source file and its included files to the prerequisite item list.
 				CompileAction.PrerequisiteItems.Add(RCFile);
 			}
 
+			return Result;
+		}
+
+		public override CPPOutput ConvertRCFiles(LinkEnvironment LinkEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		{
+			// Converting resource files to objects when using the clang linker is not supported
+			if (EnvVars.Compiler.IsClang() && EnvVars.bAllowClangLinker)
+			{
+				return base.ConvertRCFiles(LinkEnvironment, InputFiles, OutputDir, Graph);
+			}
+
+			FileItem ConvertedResourceObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{InputFiles.First().Name}.obj"));
+
+			List<string> ConvertArguments = [
+				"/nologo",
+				"/folddups",
+				$"/machine:{LinkEnvironment.Architecture.WindowsName}",
+				$"/out:\"{NormalizeCommandLinePath(ConvertedResourceObjectFile, LinkEnvironment.RootPaths)}\"",
+				.. InputFiles.Select(x => $"\"{NormalizeCommandLinePath(x, LinkEnvironment.RootPaths)}\"")
+			];
+
+			Action ConvertAction = Graph.CreateAction(ActionType.Compile);
+			ConvertAction.RootPaths = LinkEnvironment.RootPaths;
+			ConvertAction.CommandDescription = $"Convert Resource [{LinkEnvironment.Architecture.WindowsName}]";
+			ConvertAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			ConvertAction.CommandPath = EnvVars.ResourceToObjectConverterPath;
+			ConvertAction.CommandArguments = String.Join(' ', ConvertArguments);
+			ConvertAction.StatusDescription = Path.GetFileName(InputFiles.First().AbsolutePath);
+			ConvertAction.PrerequisiteItems.UnionWith(InputFiles);
+			ConvertAction.ProducedItems.Add(ConvertedResourceObjectFile);
+			ConvertAction.ArtifactMode = ArtifactMode.Enabled;
+			ConvertAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
+
+			// Convert Resource tool can run remotely if possible
+			ConvertAction.bCanExecuteRemotely = true;
+			ConvertAction.bCanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
+
+			// Create a response file for the resource converter arguments for informational purposes as it cannot be used
+			FileItem ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(LinkEnvironment, ConvertedResourceObjectFile));
+			Graph.CreateIntermediateTextFile(ResponseFile, ConvertArguments);
+			ConvertAction.PrerequisiteItems.Add(ResponseFile);
+
+			CPPOutput Result = new();
+			Result.ObjectFiles.Add(ConvertedResourceObjectFile);
 			return Result;
 		}
 
@@ -3203,6 +3233,7 @@ namespace UnrealBuildTool
 
 			// Add the input files to a response file, and pass the response file on the command-line.
 			List<string> InputFileNames = new List<string>();
+
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
 				InputFileNames.Add($"\"{NormalizeCommandLinePath(InputFile, RootPaths)}\"");

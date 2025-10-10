@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -741,6 +741,7 @@ namespace UnrealBuildTool
 			using Pooled<HashSet<FileItem>> rented2 = HashSetPool<FileItem>.Rent();
 			HashSet<FileItem> InputFilesLookup = rented2.Value;
 
+			List<UEBuildModule> CompiledModules = [];
 			foreach (UEBuildModule Module in UEBuildModule.StableTopologicalSort(Modules))
 			{
 				if (Module.Binary == null || Module.Binary == this)
@@ -752,11 +753,12 @@ namespace UnrealBuildTool
 					Logger.LogTrace("Compile module: {ModuleName}", Module.Name);
 					List<FileItem> LinkInputFiles = Module.Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);
 					InputObjects.UnionWith(LinkInputFiles.Where(x => x.HasExtension(".obj") || x.HasExtension(".o")));
+					CompiledModules.Add(Module);
 
 					// Save the module outputs. In monolithic builds, this is just the object files.
 					if (Target.LinkType == TargetLinkType.Monolithic)
 					{
-						Graph.SetOutputItemsForModule(Module.Name, LinkInputFiles.ToArray());
+						Graph.SetOutputItemsForModule(Module.Name, [.. LinkInputFiles]);
 					}
 
 					// Sometimes the same link input file is added multiple times, so make sure to filter out the dups
@@ -777,7 +779,7 @@ namespace UnrealBuildTool
 					// Force a reference to initialize module for this binary
 					if (Module.Rules.bRequiresImplementModule ?? true)
 					{
-						BinaryLinkEnvironment.IncludeFunctions.Add(String.Format("IMPLEMENT_MODULE_{0}", Module.Name));
+						BinaryLinkEnvironment.IncludeFunctions.Add($"IMPLEMENT_MODULE_{Module.Name}");
 					}
 				}
 				else
@@ -802,7 +804,7 @@ namespace UnrealBuildTool
 			}
 
 			// Set the link output file.
-			BinaryLinkEnvironment.OutputFilePaths = OutputFilePaths.ToList();
+			BinaryLinkEnvironment.OutputFilePaths = [.. OutputFilePaths];
 
 			// Remember the link type
 			BinaryLinkEnvironment.LinkType = Target.LinkType;
@@ -820,6 +822,9 @@ namespace UnrealBuildTool
 			BinaryLinkEnvironment.bIsBuildingDLL = IsBuildingDll(Type);
 			BinaryLinkEnvironment.bIsBuildingLibrary = IsBuildingLibrary(Type);
 
+			// Compile any resource files
+			CompileResourceFiles(Target, ToolChain, BinaryCompileEnvironment, BinaryLinkEnvironment, CompiledModules.SelectMany(x => x.ResourceFiles), Graph, Logger);
+
 			// Setup object export stripping
 			if (Target.bStripExports)
 			{
@@ -834,64 +839,6 @@ namespace UnrealBuildTool
 			// Code coverage inherited from compile environment
 			BinaryLinkEnvironment.bCodeCoverage = CompileEnvironment.bCodeCoverage;
 
-			// If we don't have any resource file, use the default or compile a custom one for this module
-			if (BinaryLinkEnvironment.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-			{
-				// Figure out if this binary has any custom resource files. Hacky check to ignore the resource file in the Launch module, since it contains dialogs that the engine needs and always needs to be included.
-				FileItem[] CustomResourceFiles = BinaryLinkEnvironment.InputFiles.Where(x => x.Location.HasExtension(".res") && !x.Location.FullName.EndsWith("\\Launch\\PCLaunch.rc.res", StringComparison.OrdinalIgnoreCase)).ToArray();
-				if (CustomResourceFiles.Length == 0)
-				{
-					if (BinaryLinkEnvironment.DefaultResourceFiles.Count > 0)
-					{
-						// Use the default resource file if possible
-						BinaryLinkEnvironment.InputFiles.AddRange(BinaryLinkEnvironment.DefaultResourceFiles);
-					}
-					else
-					{
-						// Get the intermediate directory
-						DirectoryReference ResourceIntermediateDirectory = BinaryLinkEnvironment.IntermediateDirectory;
-
-						// Place resource intermediate files for executables in a subfolder
-						if (!BinaryLinkEnvironment.bIsBuildingDLL && !BinaryLinkEnvironment.bIsBuildingLibrary)
-						{
-							ResourceIntermediateDirectory = DirectoryReference.Combine(ResourceIntermediateDirectory, OutputFilePaths[0].GetFileName());
-						}
-
-						// Create a compile environment for resource files
-						CppCompileEnvironment ResourceCompileEnvironment = new CppCompileEnvironment(BinaryCompileEnvironment);
-
-						// @todo: This should be in some Windows code somewhere...
-						// Set the original file name macro; used in Default.rc2 to set the binary metadata fields.
-						ResourceCompileEnvironment.Definitions.Add("ORIGINAL_FILE_NAME=\"" + OutputFilePaths[0].GetFileName() + "\"");
-
-						// Set the other version fields if requested
-						if (Target.WindowsPlatform.bSetResourceVersions)
-						{
-							if (Target.Version.Changelist != 0)
-							{
-								ResourceCompileEnvironment.Definitions.Add(String.Format("BUILT_FROM_CHANGELIST={0}", Target.Version.Changelist));
-							}
-							if (!String.IsNullOrEmpty(Target.Version.BranchName))
-							{
-								ResourceCompileEnvironment.Definitions.Add(String.Format("BRANCH_NAME={0}", Target.Version.BranchName));
-							}
-							if (!String.IsNullOrEmpty(Target.BuildVersion))
-							{
-								ResourceCompileEnvironment.Definitions.Add(String.Format("BUILD_VERSION={0}", Target.BuildVersion));
-							}
-						}
-
-						// Otherwise compile the default resource file per-binary, so that it gets the correct ORIGINAL_FILE_NAME macro.
-						FileItem DefaultResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", "Default.rc2"));
-						CPPOutput DefaultResourceOutput = ToolChain.CompileRCFiles(ResourceCompileEnvironment, new List<FileItem> { DefaultResourceFile }, ResourceIntermediateDirectory, Graph);
-						BinaryLinkEnvironment.InputFiles.AddRange(DefaultResourceOutput.ObjectFiles);
-					}
-				}
-			}
-
-			// Add all the common resource files
-			BinaryLinkEnvironment.InputFiles.AddRange(BinaryLinkEnvironment.CommonResourceFiles);
-
 			// Provide list of runtime dependencies to link environment.
 			BinaryLinkEnvironment.RuntimeDependencies = RuntimeDependencies;
 
@@ -899,6 +846,68 @@ namespace UnrealBuildTool
 			UEBuildPlatform.GetBuildPlatform(Target.Platform).ModifyBinaryLinkEnvironment(BinaryLinkEnvironment, BinaryCompileEnvironment, Target, ToolChain, Graph);
 
 			return BinaryLinkEnvironment;
+		}
+
+		private void CompileResourceFiles(ReadOnlyTargetRules Target, UEToolChain ToolChain, CppCompileEnvironment BinaryCompileEnvironment, LinkEnvironment BinaryLinkEnvironment, IEnumerable<FileItem> InputFiles, IActionGraphBuilder Graph, ILogger Logger)
+		{
+			// @todo: This should be in some Windows code somewhere...
+			if (!BinaryLinkEnvironment.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+			{
+				return;
+			}
+
+			// If we don't have any resource file, use the default or compile a custom one for this module
+			IEnumerable<FileItem> DefaultResourceFiles = [];
+			// Figure out if this binary has any custom resource files. Hacky check to ignore the resource file in the Launch module, since it contains dialogs that the engine needs and always needs to be included.
+			FileItem PCLaunchResource = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Windows", "PCLaunch.rc"));
+			if (!InputFiles.Any(x => x != PCLaunchResource))
+			{
+				if (BinaryLinkEnvironment.DefaultResourceFiles.Count > 0)
+				{
+					// If no resource files are found, use the precompiled default resource file for the target
+					if (!InputFiles.Any())
+					{
+						BinaryLinkEnvironment.InputFiles.AddRange(BinaryLinkEnvironment.DefaultConvertedResourceFiles);
+						return;
+					}
+					DefaultResourceFiles = BinaryLinkEnvironment.DefaultResourceFiles;
+				}
+				else
+				{
+					// Otherwise compile the default resource file per-binary, so that it gets the correct ORIGINAL_FILE_NAME macro.
+					FileItem DefaultResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", "Default.rc2"));
+					InputFiles = [.. InputFiles, DefaultResourceFile];
+				}
+			}
+
+			// Create a compile environment for resource files
+			CppCompileEnvironment ResourceCompileEnvironment = new(BinaryCompileEnvironment);
+
+			// Set the original file name macro; used in Default.rc2 to set the binary metadata fields.
+			ResourceCompileEnvironment.Definitions.Add($"ORIGINAL_FILE_NAME=\"{OutputFilePaths[0].GetFileName()}\"");
+
+			// Set the other version fields if requested
+			if (Target.WindowsPlatform.bSetResourceVersions)
+			{
+				if (Target.Version.Changelist != 0)
+				{
+					ResourceCompileEnvironment.Definitions.Add($"BUILT_FROM_CHANGELIST={Target.Version.Changelist}");
+				}
+				if (!String.IsNullOrEmpty(Target.Version.BranchName))
+				{
+					ResourceCompileEnvironment.Definitions.Add($"BRANCH_NAME={Target.Version.BranchName}");
+				}
+				if (!String.IsNullOrEmpty(Target.BuildVersion))
+				{
+					ResourceCompileEnvironment.Definitions.Add($"BUILD_VERSION={Target.BuildVersion}");
+				}
+			}
+
+			// Compile the resource files
+			CPPOutput Result = ToolChain.CompileRCFiles(ResourceCompileEnvironment, InputFiles, IntermediateDirectory, Graph);
+
+			// Optionally convert the resource files depending on toolchain settings
+			BinaryLinkEnvironment.InputFiles.AddRange(ToolChain.ConvertRCFiles(BinaryLinkEnvironment, [.. Result.ObjectFiles, .. DefaultResourceFiles], IntermediateDirectory, Graph).ObjectFiles);
 		}
 
 		/// <summary>

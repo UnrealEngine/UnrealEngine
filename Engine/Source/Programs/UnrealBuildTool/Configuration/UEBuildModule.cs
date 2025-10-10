@@ -204,6 +204,11 @@ namespace UnrealBuildTool
 		public bool bDependsOnVerse = false;
 
 		/// <summary>
+		/// Set of resource file paths
+		/// </summary>
+		public HashSet<FileItem> ResourceFiles = new();
+
+		/// <summary>
 		/// Set of debug visualizer paths
 		/// </summary>
 		public HashSet<FileItem> NatvisFiles = new();
@@ -341,7 +346,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Add any debug visualizers found in the module directories
+			// Add any resource and debug visualizers found in the module directories
 			foreach (DirectoryItem directory in ModuleDirectories)
 			{
 				NatvisFiles.UnionWith(directory.EnumerateFiles().Where(x => x.HasExtension(".natvis") || x.HasExtension(".natstepfilter") || x.HasExtension(".natjmc")));

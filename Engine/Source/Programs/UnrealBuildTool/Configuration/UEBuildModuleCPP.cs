@@ -1152,19 +1152,8 @@ namespace UnrealBuildTool
 				};
 			}
 
-			// Compile RC files. The resource compiler does not work with response files, and using the regular compile environment can easily result in the 
-			// command line length exceeding the OS limit. Use the binary compile environment to keep the size down, and require that all include paths
-			// must be specified relative to the resource file itself or Engine/Source.
-			if (InputFiles.RCFiles.Count > 0)
-			{
-				CppCompileEnvironment ResourceCompileEnvironment = new CppCompileEnvironment(BinaryCompileEnvironment);
-				if (Binary != null)
-				{
-					// @todo: This should be in some Windows code somewhere...
-					ResourceCompileEnvironment.Definitions.Add("ORIGINAL_FILE_NAME=\"" + Binary.OutputFilePaths[0].GetFileName() + "\"");
-				}
-				LinkInputFiles.AddRange(ToolChain.CompileRCFiles(ResourceCompileEnvironment, InputFiles.RCFiles, IntermediateDirectory, Graph).ObjectFiles);
-			}
+			// RC files for all modules in a binary will be compiled in UEBuildBinary.cs using the BinaryCompileEnvironment
+			ResourceFiles.UnionWith(InputFiles.RCFiles);
 
 			// Write the compiled manifest
 			if (Rules.bPrecompile && Target.LinkType == TargetLinkType.Monolithic)
