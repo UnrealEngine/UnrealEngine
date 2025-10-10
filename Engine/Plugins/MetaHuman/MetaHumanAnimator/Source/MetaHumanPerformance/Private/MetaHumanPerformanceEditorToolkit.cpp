@@ -1430,6 +1430,9 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished(TSharedPtr<con
 		}
 	}
 
+	// Update the HeadMovementReferenceFrameCalculated if relevant option is selected
+	Performance->CalculateReferenceFramePose();
+
 	// rebake to controlrig if needed as we can now calculate the best frame needed to define the head transform
 	if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
 	{
