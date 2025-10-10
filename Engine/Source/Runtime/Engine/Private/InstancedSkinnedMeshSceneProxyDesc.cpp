@@ -92,4 +92,6 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 	bAllowAlwaysVisible = true;
 
 	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();
+
+	bUseGpuLodSelection = InComponent->bUseGpuLodSelection;
 }

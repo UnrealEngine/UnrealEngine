@@ -136,6 +136,23 @@ public:
 		return Data.AnimationMinScreenSize;
 	}
 
+	virtual float GetGpuLodInstanceRadius() const override
+	{
+		// Note that StaticMeshBounds.SphereRadius is a better fit, but doesn't match the value on the GPU used for LOD culling.
+		// That's because GPUScene drops the bounds sphere radius and uses the box. So we end up with the sphere encompassing the box, encompassing the sphere :(
+		return bUseGpuLodSelection ? PreSkinnedLocalBounds.BoxExtent.Length() : 0.0f;
+	}
+
+	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const override
+	{
+		return GetCurrentFirstLODIdx_Internal();
+	}
+
+	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const override
+	{
+		return FDesiredLODLevel::CreateFirst(GetCurrentFirstLODIdx_Internal());
+	}
+
 private:
 	FInstancedSkinnedMeshData Data;
 };

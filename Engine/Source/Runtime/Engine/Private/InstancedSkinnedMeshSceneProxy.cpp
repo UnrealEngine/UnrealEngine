@@ -3,6 +3,7 @@
 #include "InstancedSkinnedMeshSceneProxy.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Elements/SMInstance/SMInstanceElementData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 FInstancedSkinnedMeshData::FInstancedSkinnedMeshData(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc)
 {
@@ -73,6 +74,7 @@ FInstancedSkinnedMeshSceneProxy::FInstancedSkinnedMeshSceneProxy(const FInstance
 	bAlwaysHasVelocity = true;
 	bInstancedSkinnedMesh = true;
 	bDoesMeshBatchesUseSceneInstanceCount = true;
+	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED;
 
 	SetupInstanceSceneDataBuffers(Data.InstanceDataSceneProxy->GeInstanceSceneDataBuffers());
 }

@@ -31,4 +31,6 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 	/** One bit per instance if the instance is selected. */
 	TBitArray<> SelectedInstances;
 #endif
+
+	bool bUseGpuLodSelection = false;
 };

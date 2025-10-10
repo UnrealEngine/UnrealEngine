@@ -19,12 +19,15 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 	, TransformProvider(InMeshDesc.TransformProvider)
 	, Type(InType)
 {
-	for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
+	const int32 NumLODs = InRenderData->LODRenderData.Num();
+
+	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 	{
 		LODs.Emplace(InRenderData, LODIndex, InFeatureLevel);
 	}
 
-	BoneTransformStorageMode = Type == EType::GPUSkin ? ::GetBoneTransformStorageMode() : EBoneTransformStorageMode::Direct;
+	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED;
+	BoneTransformStorageMode = Type == EType::GPUSkin && !bUseGpuLodSelection ? ::GetBoneTransformStorageMode() : EBoneTransformStorageMode::Direct;
 
 	InitResources(InMeshDesc);
 
@@ -105,14 +108,28 @@ void FInstancedSkeletalMeshObject::UpdateSceneExtensionHeader(FRHICommandListBas
 	if (Type == EType::GPUSkin)
 	{
 		check(DynamicData);
-		const FLOD& LOD = LODs[DynamicData->LODIndex];
 
-		for (const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory : LOD.VertexFactories)
+		const auto UpdateVertexFactory = [&] (int32 LODIndex)
 		{
-			if (VertexFactory)
+			for (const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory : LODs[LODIndex].VertexFactories)
 			{
-				VertexFactory->UpdateUniformBuffer(RHICmdList, &SkinningHeader, TransformDataBufferSRV);
+				if (VertexFactory)
+				{
+					VertexFactory->UpdateUniformBuffer(RHICmdList, &SkinningHeader, TransformDataBufferSRV);
+				}
 			}
+		};
+
+		if (bUseGpuLodSelection)
+		{
+			for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
+			{
+				UpdateVertexFactory(LODIndex);
+			}
+		}
+		else
+		{
+			UpdateVertexFactory(DynamicData->LODIndex);
 		}
 	}
 }

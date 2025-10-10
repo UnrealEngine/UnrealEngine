@@ -62,6 +62,7 @@ static FSkeletalMeshObject* CreateInstancedSkeletalMeshObjectFunction(void* User
 UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(FVTableHelper& Helper)
 : Super(Helper)
 , bInheritPerInstanceData(false)
+, bUseGpuLodSelection(true)
 , InstanceDataManager(this)
 {
 }
@@ -69,6 +70,7 @@ UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(FVTableHelper& He
 UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(const FObjectInitializer& ObjectInitializer) 
 : Super(ObjectInitializer) 
 , bInheritPerInstanceData(false)
+, bUseGpuLodSelection(true)
 , InstanceDataManager(this)
 {
 }

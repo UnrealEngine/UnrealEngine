@@ -139,12 +139,12 @@ public:
 
 	ENGINE_API virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 
-	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const final override
+	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const override
 	{
 		return GetCurrentFirstLODIdx_Internal();
 	}
 
-	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const final override;
+	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const override;
 
 	ENGINE_API bool GetCachedGeometry(FRDGBuilder& GraphBuilder, struct FCachedGeometry& OutCachedGeometry) const;
 
@@ -158,7 +158,7 @@ protected:
 	TUniquePtr<FSkinningSceneExtensionProxy> SceneExtensionProxy;
 	FSkeletalMeshRenderData* RenderData;
 	int32 ClampedLODIndex;
-	uint8  NumLODs = 1u;
+	uint8 NumLODs = 1u;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	class UPhysicsAsset* PhysicsAssetForDebug;
@@ -186,6 +186,7 @@ protected:
 	uint8 bDrawDebugSkeleton:1;
 #endif
 	uint8 bAllowDynamicMeshBounds:1;
+	uint8 bUseGpuLodSelection:1;
 #if WITH_EDITOR
 	bool bHasSelectedInstances = false;
 #else

@@ -106,6 +106,7 @@ protected:
 	FSkeletalMeshUpdateHandle UpdateHandle;
 	FDynamicData* DynamicData = nullptr;
 	EType Type;
+	bool bUseGpuLodSelection = false;
 
 	friend class FInstancedSkeletalMeshUpdatePacket;
 };

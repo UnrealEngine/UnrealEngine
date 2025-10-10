@@ -103,6 +103,10 @@ protected:
 	UPROPERTY()
 	bool bIsInstanceDataGPUOnly = false;
 
+	/** If true, this component will use GPU LOD selection. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
+	uint8 bUseGpuLodSelection : 1;
+
 	UPROPERTY()
 	int32 NumInstancesGPUOnly = 0;
 
