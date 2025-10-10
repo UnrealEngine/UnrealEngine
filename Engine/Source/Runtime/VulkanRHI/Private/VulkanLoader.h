@@ -146,6 +146,8 @@
 	EnumMacro(PFN_vkCmdWriteTimestamp, vkCmdWriteTimestamp) \
 	EnumMacro(PFN_vkCmdCopyQueryPoolResults, vkCmdCopyQueryPoolResults) \
 	EnumMacro(PFN_vkCmdPushConstants, vkCmdPushConstants) \
+	EnumMacro(PFN_vkCmdPushDescriptorSetKHR, vkCmdPushDescriptorSetKHR) \
+	EnumMacro(PFN_vkCmdPushDescriptorSet2KHR, vkCmdPushDescriptorSet2KHR) \
 	EnumMacro(PFN_vkCmdBeginRenderPass, vkCmdBeginRenderPass) \
 	EnumMacro(PFN_vkCmdNextSubpass, vkCmdNextSubpass) \
 	EnumMacro(PFN_vkCmdEndRenderPass, vkCmdEndRenderPass) \

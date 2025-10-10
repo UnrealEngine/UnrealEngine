@@ -111,6 +111,7 @@ struct FOptionalVulkanDeviceExtensions
 			// Promoted to 1.4
 			uint64 HasKHRMaintenance5 : 1;
 			uint64 HasKHRMaintenance6 : 1;
+			uint64 HasKHRPushDescriptors : 1;
 			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTHostImageCopy : 1;
 		};
@@ -193,6 +194,7 @@ private:
 	// Anything above Core 1.1 cannot be assumed, they should only be used by the device at init time
 	VkPhysicalDeviceVulkan12Features Core_1_2;
 	VkPhysicalDeviceVulkan13Features Core_1_3;
+	VkPhysicalDeviceVulkan14Features Core_1_4;
 
 	friend class FVulkanDevice;
 	friend FVulkanDynamicRHI;
