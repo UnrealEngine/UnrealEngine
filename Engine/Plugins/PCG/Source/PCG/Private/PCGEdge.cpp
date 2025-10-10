@@ -33,3 +33,23 @@ const UPCGPin* UPCGEdge::GetOtherPin(const UPCGPin* Pin) const
 	check(Pin == InputPin || Pin == OutputPin);
 	return Pin == InputPin ? OutputPin : InputPin;
 }
+
+const UPCGNode* UPCGEdge::GetInputNode() const
+{
+	return InputPin ? InputPin->Node : nullptr;
+}
+
+const UPCGNode* UPCGEdge::GetOutputNode() const
+{
+	return OutputPin ? OutputPin->Node : nullptr;
+}
+
+FName UPCGEdge::GetInputPinLabel() const
+{
+	return InputPin ? InputPin->Properties.Label : NAME_None;
+}
+
+FName UPCGEdge::GetOutputPinLabel() const
+{
+	return OutputPin ? OutputPin->Properties.Label : NAME_None;
+}

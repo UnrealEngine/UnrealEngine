@@ -1152,6 +1152,27 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 	return bToPinBrokeOtherEdges;
 }
 
+TArray<UPCGEdge*> UPCGGraph::GetAllEdges() const
+{
+	TArray<UPCGEdge*> AllEdges;
+
+	auto GatherInputEdgesFromNode = [&AllEdges](const UPCGNode* Node) 
+	{
+		for (const UPCGPin* InPin : Node->InputPins)
+		{
+			AllEdges.Append(InPin->Edges);
+		}
+	};
+
+	// Since we gather edge from their Output side (The input side of the nodes) we have to skip InputNode
+	GatherInputEdgesFromNode(OutputNode);
+	for (const UPCGNode* Node : Nodes)
+	{
+		GatherInputEdgesFromNode(Node);
+	}
+	return AllEdges;
+}
+
 TObjectPtr<UPCGNode> UPCGGraph::ReconstructNewNode(const UPCGNode* InNode)
 {
 	UPCGSettings* NewSettings = nullptr;

@@ -34,16 +34,29 @@ public:
 	TObjectPtr<UPCGNode> OutboundNode_DEPRECATED;
 
 	/** Pin at upstream end of edge. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Properties)
 	TObjectPtr<UPCGPin> InputPin;
 
 	/** Pin at downstream end of edge. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Properties)
 	TObjectPtr<UPCGPin> OutputPin;
 
 	UE_API bool IsValid() const;
 	UE_API UPCGPin* GetOtherPin(const UPCGPin* Pin);
 	UE_API const UPCGPin* GetOtherPin(const UPCGPin* Pin) const;
+
+	UFUNCTION(BlueprintCallable, Category = Properties)
+	const UPCGNode* GetInputNode() const;
+
+	UFUNCTION(BlueprintCallable, Category = Properties)
+	const UPCGNode* GetOutputNode() const;
+
+	UFUNCTION(BlueprintCallable, Category = Properties)
+	FName GetInputPinLabel() const;
+
+	UFUNCTION(BlueprintCallable, Category = Properties)
+	FName GetOutputPinLabel() const;
+
 };
 
 #undef UE_API

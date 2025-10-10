@@ -33,6 +33,7 @@ public:
 	virtual bool IsDynamicGraph() const { return false; }
 
 	// Use this method from the outside to set the subgraph, as it will connect editor callbacks
+	UFUNCTION(BlueprintCallable, Category = Graph)
 	UE_API virtual void SetSubgraph(UPCGGraphInterface* InGraph);
 
 protected:
