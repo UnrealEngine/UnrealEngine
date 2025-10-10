@@ -59,7 +59,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 
-		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.55, 0.45));
+		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.8));
 
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
@@ -88,20 +88,35 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		Ray.TMin = max(LightSampleRay.RayDistance - RayTracingPullbackBias, RayTracingBias);
 		Ray.TMax = max(Ray.TMin, min(MaxTraceDistance, ClippedNearFieldMaxTraceDistance));
 
+		const bool bRayEntersSurface = dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f;
+
+		// Thin two-sided requires tracing behind the object
 		bool bFlipNormalBiasDirection = false;
-		if (LightSampleRay.bBackfaceDiffuse && dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f)
+		if (LightSampleRay.IsTwoSided() && bRayEntersSurface)
 		{
 			bFlipNormalBiasDirection = true;
 		}
 
 		ApplyPositionBias(Ray.Origin, Ray.Direction, bFlipNormalBiasDirection ? -SceneWorldNormal : SceneWorldNormal, RayTracingNormalBias);
 
+		// Estimating transmission distance requires inverting the ray and tracing from the light source towards the surface
+		bool bFlipRayDirection = false;
+		if (LightSampleRay.IsTransmission() && bRayEntersSurface)
+		{
+			bFlipRayDirection = true;
+
+			Ray.Origin = Ray.Origin + LightSampleTrace.Direction * Ray.TMax;
+			Ray.Direction = -Ray.Direction;
+			Ray.TMax = Ray.TMax - Ray.TMin;
+			Ray.TMin = 0.0f;
+		}
+
 		FRayCone RayCone = (FRayCone)0;
 		FRayTracedLightingContext LightingContext = CreateRayTracedLightingContext(
 			RayCone,
 			0,
 			0, // dummy coordinate
-			/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
+			/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : (bFlipRayDirection ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES),
 			MaxTraversalIterations,
 			MeshSectionVisibilityTest != 0 || MEGA_LIGHTS_LIGHTING_CHANNELS);
 
@@ -139,7 +154,8 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Payload.SetMinimalPayloadMode();
 			Payload.SetRandom(0.5f); // Is an actual random number needed?
 
-			uint RayFlags = RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
+			// Transmission requires valid hit distance
+			uint RayFlags = LightSampleRay.IsTransmission() && bRayEntersSurface ? 0 : RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
 			RayFlags |= LightingContext.CullingMode;
 			RayFlags |= LightingContext.bAcceptFirstHitAndEndSearch ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
 
@@ -266,30 +282,63 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		}
 		#endif
 
-#if SUPPORT_CONTINUATION
-		if (TraceResult.bAlphaMasked)
+/*
+		if (DebugContext.bIsActive)
 		{
-			// do nothing so sample gets retraced with material evaluation
-			// can't shorten the retrace ray since this trace was done with bAcceptFirstHitAndEndSearch
+			Print(DebugContext, TEXT("HardwareRayTrace"), FontTitle);
+			Newline(DebugContext);
+
+			Print(DebugContext, TEXT("TraceResult.bHit    : "));
+			Print(DebugContext, TraceResult.bHit ? 1u : 0u, FontValue);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("TraceResult.HitT    : "));
+			Print(DebugContext, TraceResult.HitT, FontValue);
+
+			AddTextBackground(DebugContext, FontBackground);
+		}*/
+
+		bool bContinueInNextPass = false;
+		if (SUPPORT_CONTINUATION && TraceResult.bAlphaMasked)
+		{
+			// Do nothing so sample gets retraced with material evaluation
+			// Can't shorten the retrace ray since this trace was done with bAcceptFirstHitAndEndSearch
+			bContinueInNextPass = true;
 		}
-		else
+
+		if (!bContinueInNextPass)
 		{
-			// Mark sample as complete to skip continuation
 			LightSampleRay.bCompleted = true;
-			RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
+			LightSampleRay.RayDistance = LIGHT_SAMPLE_RAY_MAX_DISTANCE;
+
+			if (TraceResult.bHit)
+			{
+				if (bFlipRayDirection)
+				{
+					LightSampleRay.RayDistance = Ray.TMax - TraceResult.HitT;
+				}
+				else
+				{
+					LightSampleRay.RayDistance = TraceResult.HitT;
+				}
+			}
+
+			if (LightSampleRay.IsTransmission() && !bRayEntersSurface)
+			{
+				LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_DEFAULT;
+			}
 
 			if (TraceResult.bHit)
 			{
 				LightSample.bVisible = false;
+
+				if (LightSampleRay.IsTransmission() && bRayEntersSurface)
+				{
+					LightSample.bVisible = true;
+				}
 			}
+
+			RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
 			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
-#else
-		if (TraceResult.bHit) // if not using continuation, only need to write to RWLightSamples on hits
-		{
-			LightSample.bVisible = false;
-			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
-		}
-#endif
 	}
 }

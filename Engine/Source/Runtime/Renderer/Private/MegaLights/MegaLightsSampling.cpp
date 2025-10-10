@@ -72,6 +72,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashHistory)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
+		SHADER_PARAMETER(float, TransmissionSampleWeight)
 		SHADER_PARAMETER(int32, bVisualizeLightLoopIterations)
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
 		SHADER_PARAMETER(float, LightHiddenPDFWeightForHistoryMiss)
@@ -99,14 +100,19 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	class FHairComplexTransmittance: SHADER_PERMUTATION_BOOL("USE_HAIR_COMPLEX_TRANSMITTANCE");
 	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FInputType, FDebugMode, FReferenceMode, FHairComplexTransmittance>;
 
-	static int32 GetGroupSize()
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		return 8;
+		return PermutationVector;
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		const EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
 		if (MegaLights::GetShadingTileTypes(InputType).Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
 		{
@@ -182,6 +188,11 @@ class FGenerateLightSamplesCS : public FGlobalShader
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 8;
 	}
 };
 
@@ -387,6 +398,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->DownsampledTileData = GraphBuilder.CreateSRV(DownsampledTileData);
 			PassParameters->VisibleLightHashHistory = VisibleLightHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightHashHistory) : nullptr;
 			PassParameters->VisibleLightMaskHashHistory = VisibleLightMaskHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightMaskHashHistory) : nullptr;
+			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 			PassParameters->bVisualizeLightLoopIterations = bVisualizeLightLoopIterations;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
@@ -411,6 +423,8 @@ void FMegaLightsViewContext::GenerateSamples(
 			PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebugPass || bVisualizeLightLoopIterations);
 			PermutationVector.Set<FGenerateLightSamplesCS::FReferenceMode>(bReferenceMode);
 			PermutationVector.Set<FGenerateLightSamplesCS::FHairComplexTransmittance>(bHairComplexTransmittance && bIsComplexTile);
+			PermutationVector = FGenerateLightSamplesCS::RemapPermutation(PermutationVector);
+
 			auto ComputeShader = View.ShaderMap->GetShader<FGenerateLightSamplesCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(

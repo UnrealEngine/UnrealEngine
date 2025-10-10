@@ -197,6 +197,20 @@ static TAutoConsoleVariable<int32> CVarMegaLightsIESProfiles(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsTransmission(
+	TEXT("r.MegaLights.Transmission"),
+	true,
+	TEXT("Whether to support subsurface transmission for lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsTransmissionSampleWeight(
+	TEXT("r.MegaLights.Transmission.SampleWeight"),
+	0.1f,
+	TEXT("Assumed transmission value when evaluating the BSDF for the sample weight, before the transmission is actually traced and evaluated. Can be used to tweak sampling noise of surfaces with transmission."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsDirectionalLights(
 	TEXT("r.MegaLights.DirectionalLights"),
 	0,
@@ -522,6 +536,16 @@ namespace MegaLights
 		{
 			return PF_FloatR11G11B10;
 		}
+	}
+
+	float GetTransmissionSampleWeight()
+	{
+		if (CVarMegaLightsTransmission.GetValueOnRenderThread())
+		{
+			return FMath::Clamp(CVarMegaLightsTransmissionSampleWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
+		}
+
+		return 0.0f;
 	}
 
 	uint32 GetSampleMargin()

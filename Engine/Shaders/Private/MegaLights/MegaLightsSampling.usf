@@ -20,6 +20,12 @@
 #define USE_IES_PROFILE 1
 #define USE_LIGHT_FUNCTION_ATLAS 1
 
+// #MEGALIGHTS_TODO: implement two-sided and transmission path for Substrate
+#if INPUT_TYPE == 0 && SUBSTRATE_GBUFFER_FORMAT != 1
+	#define USE_TRANSMISSION 1
+	#define SUBSTRATE_SSS_TRANSMISSION 1
+#endif
+
 #include "../Common.ush"
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
@@ -74,7 +80,7 @@ FLightTargetPDF InitLightTargetPDF()
 	return LightTargetPDF;
 }
 
-FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord, inout FShaderPrintContext DebugContext)
+FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, bool bUseTransmission, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord, inout FShaderPrintContext DebugContext)
 {
 	float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 
@@ -83,7 +89,8 @@ FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float3 Tran
 	float SurfaceShadow = 1.0f;
 	float AmbientOcclusion = 1.0f;
 
-	LightData.ShadowedBits = 0;
+	LightAttenuation.w = bUseTransmission ? TransmissionSampleWeight : 0.0f;
+	LightData.ShadowedBits = 1;
 
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS || USE_HAIR_COMPLEX_TRANSMITTANCE
 	if (Material.bNeedsComplexTransmittance)
@@ -117,6 +124,7 @@ float MinSampleWeight;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
+float TransmissionSampleWeight;
 int bVisualizeLightLoopIterations;
 int DebugMode;
 uint DebugVisualizeLight;
@@ -177,9 +185,8 @@ void SampleLight(
 	bool bHasValidHistory, 
 	uint ForwardLightIndex,
 	FDeferredLightData LightData,
-	uint LightSceneId,
+	FForwardLightData ForwardLightData,
 	uint LightLightingChannelMask,
-	uint PrevForwardLightIndex,
 	inout FLightSampler LightSampler,
 	inout FShaderPrintContext DebugContext)
 {
@@ -187,6 +194,10 @@ void SampleLight(
 	{
 		return;
 	}
+
+	const uint LightSceneId = ForwardLightData.LightSceneId;
+	const uint PrevForwardLightIndex = ForwardLightData.PrevLocalLightIndex;
+	const bool bUseTransmission = TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData);
 
 	if (UseLightFunctionAtlas == 0)
 	{
@@ -207,8 +218,8 @@ void SampleLight(
 	{
 		LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
 	}
-					
-	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
+
+	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, bUseTransmission, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
 
 	bool bWasVisibleInLastFrame = true;
 
@@ -266,9 +277,19 @@ void SampleLight(
 	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);
 	FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory,
-		LocalLightIndex, LightData, LocalLightData.Internal.LightSceneId, UnpackLightingChannelMask(LocalLightData), LocalLightData.Internal.PrevLocalLightIndex,
-		LightSampler, DebugContext);
+	SampleLight(
+		ScreenCoord, 
+		TranslatedWorldPosition,
+		Material,
+		LightingChannelMask,
+		VisibleLightHash,
+		bHasValidHistory,
+		LocalLightIndex,
+		LightData,
+		LocalLightData.Internal,
+		UnpackLightingChannelMask(LocalLightData),
+		LightSampler,
+		DebugContext);
 }
 
 void SampleDirectionalLight(
@@ -289,9 +310,19 @@ void SampleDirectionalLight(
 	LightData.bRadialLight = false;
 	LightData.bInverseSquared = false;
 
-	SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory,
-		LightIndex, LightData, ForwardLightData.LightSceneId, UnpackLightingChannelMask(ForwardLightData), ForwardLightData.PrevLocalLightIndex,
-		LightSampler, DebugContext);
+	SampleLight(
+		ScreenCoord,
+		TranslatedWorldPosition,
+		Material,
+		LightingChannelMask,
+		VisibleLightHash,
+		bHasValidHistory,
+		LightIndex,
+		LightData,
+		ForwardLightData,
+		UnpackLightingChannelMask(ForwardLightData),
+		LightSampler,
+		DebugContext);
 }
 
 #if DEBUG_MODE
@@ -527,8 +558,24 @@ void GenerateLightSamplesCS(
 						#endif
 					}
 
-					LightSampleRay.bHair = Material.bIsHair;
-					LightSampleRay.bBackfaceDiffuse = Material.bHasBackfaceDiffuse;
+					if (Material.bIsHair)
+					{
+						LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_HAIR;
+					}
+					else
+					{
+						if (TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData))
+						{
+							if (Material.bHasTransmission)
+							{
+								LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TRANSMISSION;
+							}
+							else if (Material.bIsTwoSided)
+							{
+								LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TWO_SIDED;
+							}
+						}
+					}
 
 					#if GUIDE_BY_HISTORY
 					if (bHasValidHistory && ForwardLightData.PrevLocalLightIndex >= 0)

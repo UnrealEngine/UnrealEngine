@@ -112,7 +112,7 @@ void CompactLightSampleTracesCS(
 		bool bAcceptTrace = !LightSampleRay.bCompleted;
 		if (CompactForScreenSpaceTraces != 0)
 		{
-			if (UseHairScreenTraces == 0 && LightSampleRay.bHair)
+			if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
 			{
 				bAcceptTrace = false;
 			}
@@ -247,9 +247,9 @@ void ScreenSpaceRayTraceLightSamplesCS(
 		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 
 		// Don't trace screen space ray if we want to find how much light enters from the other side of the surface
-		const bool bValidRay = !(LightSampleRay.bBackfaceDiffuse && dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f);
+		const bool bValidRay = !((LightSampleRay.IsTwoSided() || LightSampleRay.IsTransmission()) && dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f);
 
-		if (LightSampleRay.bHair)
+		if (LightSampleRay.IsHair())
 		{
 			TranslatedWorldPosition += HairScreenTraceBias * LightSampleTrace.Direction;
 		}

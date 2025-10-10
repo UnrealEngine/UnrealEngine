@@ -72,8 +72,10 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
+		SHADER_PARAMETER(float, TransmissionSampleWeight)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
 		SHADER_PARAMETER(uint32, ShadingSampleIndex)
 		SHADER_PARAMETER(uint32, bSubPixelShading)
@@ -722,7 +724,9 @@ void FMegaLightsViewContext::Resolve(
 				PassParameters->TileAllocator = GraphBuilder.CreateSRV(TileAllocator);
 				PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
 				PassParameters->LightSamples = LightSamples;
+				PassParameters->LightSampleRays = LightSampleRays;
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
+				PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
 				PassParameters->PackedPixelDataTexture = PackedPixelData;
 				PassParameters->ShadingSampleIndex = SampleIt;

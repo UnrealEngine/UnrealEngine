@@ -435,6 +435,9 @@ uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunc
 	const uint32 CastVolumetricShadows = Proxy->CastsVolumetricShadow() ? 1 : 0;
 	Result |= CastVolumetricShadows << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_VOLUMETRIC_SHADOWS;
 
+	const uint32 UseTransmission = Proxy->Transmission() ? 1 : 0;
+	Result |= UseTransmission << LIGHT_EXTRA_DATA_BIT_OFFSET_USE_TRANSMISSION;
+
 	return Result;
 }
 

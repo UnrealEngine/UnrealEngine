@@ -41,7 +41,8 @@ struct FMegaLightsMaterial
 	bool   bIsSingle;
 	bool   bIsComplexSpecial;
 	bool   bIsHair;
-	bool   bHasBackfaceDiffuse;
+	bool   bIsTwoSided;
+	bool   bHasTransmission;
 	bool   bNeedsSeparateSubsurfaceLightAccumulation;
 	bool   bNeedsComplexTransmittance;
 	bool   bAllowSpatialFilter;
@@ -123,12 +124,13 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
 			GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
 
-			Out.bIsValid   		= bIsLit;
-			Out.bIsSimple  		= false; //GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
-			Out.bIsSingle		= false;
-			Out.bIsComplexSpecial= false;
-			Out.bIsHair 		= true;
-			Out.bHasBackfaceDiffuse = false;
+			Out.bIsValid   			= bIsLit;
+			Out.bIsSimple  			= false; //GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+			Out.bIsSingle			= false;
+			Out.bIsComplexSpecial	= false;
+			Out.bIsHair 			= true;
+			Out.bIsTwoSided			= false;
+			Out.bHasTransmission	= false;
 			Out.bNeedsSeparateSubsurfaceLightAccumulation = false;
 			Out.bNeedsComplexTransmittance = true;
 			Out.WorldNormal  	= GBuffer.WorldNormal;
@@ -211,7 +213,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		Out.bIsSingle = SubstratePixelHeader.IsSingleMaterial();
 		Out.bIsComplexSpecial = SubstratePixelHeader.IsComplexSpecialMaterial();
 		Out.bIsHair = SubstratePixelHeader.IsHair();
-		Out.bHasBackfaceDiffuse = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
+		Out.bIsTwoSided = false;
+		Out.bHasTransmission = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
 		Out.bNeedsComplexTransmittance = false;
 
 		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
@@ -251,6 +254,10 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			}
 			#endif
 
+			#if SUBSTRATE_FASTPATH==0
+			Out.bIsTwoSided = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_TWO_SIDED_WRAP;
+			#endif
+
 			#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER == 0
 			Out.BSDF = BSDF;
 			Out.BSDFTangentBasis = SubstrateBSDFContext.TangentBasis;
@@ -280,7 +287,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.bIsSingle = false;
 	Out.bIsComplexSpecial = false;
 	Out.bIsHair = GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
-	Out.bHasBackfaceDiffuse = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE;
+	Out.bIsTwoSided = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE;
+	Out.bHasTransmission = GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE;
 	Out.bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
 	Out.bNeedsComplexTransmittance = GBuffer.ShadingModelID == SHADINGMODELID_HAIR && ShouldUseHairComplexTransmittance(GBuffer);
 	Out.WorldNormal = GBuffer.WorldNormal;

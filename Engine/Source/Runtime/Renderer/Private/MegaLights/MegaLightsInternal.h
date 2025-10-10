@@ -136,6 +136,8 @@ namespace MegaLights
 	bool UseSpatialFilter();
 	bool UseTemporalFilter();
 
+	float GetTransmissionSampleWeight();
+
 	void ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment);
 
 	// Keep in sync with TILE_TYPE_* in shaders

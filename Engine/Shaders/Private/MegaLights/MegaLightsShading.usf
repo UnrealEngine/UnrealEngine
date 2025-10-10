@@ -16,6 +16,12 @@
 #define USE_IES_PROFILE 1
 #define USE_LIGHT_FUNCTION_ATLAS 1
 
+// #MEGALIGHTS_TODO: implement two-sided and transmission path for Substrate
+#if INPUT_TYPE == 0 && SUBSTRATE_GBUFFER_FORMAT != 1
+	#define USE_TRANSMISSION 1
+	#define SUBSTRATE_SSS_TRANSMISSION 1
+#endif
+
 #include "../Common.ush"
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
@@ -76,6 +82,7 @@ StructuredBuffer<uint> TileData;
 uint TileDataStride;
 
 Texture2D<uint> LightSamples;
+Texture2D<uint> LightSampleRays;
 Texture2D<uint> HairTransmittanceMaskTexture;
 Texture2D<uint> PackedPixelDataTexture;
 
@@ -86,6 +93,7 @@ uint UseShadingConfidence;
 uint ShadingPassIndex;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
+float TransmissionSampleWeight;
 uint DebugLightId;
 
 float GetLightSampleWeightRatio(FLightSample LightSample)
@@ -242,7 +250,7 @@ void ShadeLightSamplesCS(
 					Print(DebugContext, DownsampledScreenWeights, FontValue);
 				#endif
 					Newline(DebugContext);
-					Print(DebugContext, TEXT("LightId    | Weight  | Diffuse                 | Specular"), FontSilver); 
+					Print(DebugContext, TEXT("LightId | Weight | Trnsm | Diffuse                | Specular"), FontSilver); 
 				}
 
 				if (bValidPixel)
@@ -312,17 +320,72 @@ void ShadeLightSamplesCS(
 							if (DebugContext.bIsActive)
 							{
 								Newline(DebugContext);
-								Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
-								Print(DebugContext, SampleWeight, FontValue);
+								Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 3);
+								Print(DebugContext, SampleWeight, FontValue, 9, 3);
 							}
 
 							if (SampleWeight > 0.0f)
 							{
+								float TransmissionDistance = -1.0f;
 								float4 LightAttenuation = 1.0f;
+
+								bool bUseTransmission = false;
+
+								#if USE_TRANSMISSION
+								{
+									bUseTransmission = TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData);
+
+									if (bUseTransmission && Material.bHasTransmission)
+									{
+										TransmissionDistance = 0.0f;
+										uint NumTransmissionSamples = 0;
+
+										for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
+										{
+											if ((ValidSampleMask & (1u << SampleIndex)) != 0)
+											{
+												uint2 LightSampleCoord = DownsampledScreenCoord * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y) + uint2(SampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, SampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);				
+												const FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[LightSampleCoord]);
+				
+												if (LightSampleRay.IsTransmission() && LightSampleRay.RayDistance != LIGHT_SAMPLE_RAY_MAX_DISTANCE)
+												{
+													TransmissionDistance += LightSampleRay.RayDistance;
+													++NumTransmissionSamples;
+												}
+											}
+										}
+
+										if (NumTransmissionSamples > 0)
+										{
+											TransmissionDistance /= float(NumTransmissionSamples);
+
+											if (Material.GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
+											{
+												// Follow CalcTransmissionThickness() computations
+												const FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ExtractSubsurfaceProfileInt(Material.GBuffer));
+												const float DepthScale = TransmissionParams.ExtinctionScale * 3.1f;
+												LightAttenuation.w = 1.0f - saturate(TransmissionDistance * DepthScale / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE);
+											}
+											else
+											{
+												float SubsurfaceDensity = SubsurfaceDensityFromOpacity(Material.GBuffer.CustomData.a);
+												LightAttenuation.w = GetSubSurfaceTransmission(TransmissionDistance, SubsurfaceDensity);
+											}
+										}
+									}
+								}
+								#endif
+
+								if (!bUseTransmission)
+								{
+									// Disable transmission by setting subsurface shadow to 0
+									LightAttenuation.w = 0.0f;
+								}
+								LightData.ShadowedBits = 1;
+
 								float Dither = 0.5f;
 								float SurfaceShadow = 1;
 								float AmbientOcclusion = ScreenSpaceAO;
-								LightData.ShadowedBits = 0;
 
 								#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 								for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
@@ -351,6 +414,7 @@ void ShadeLightSamplesCS(
 
 								if (DebugContext.bIsActive)
 								{
+									Print(DebugContext, TransmissionDistance, Select(TransmissionDistance >= 0.0f, FontValue, FontGrey), 9, 3);
 									Print(DebugContext, SplitLighting.DiffuseLighting.xyz, FontValue, 8, 3);
 									Print(DebugContext, SplitLighting.SpecularLighting.xyz, FontValue, 8, 3);
 								}

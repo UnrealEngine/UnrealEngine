@@ -18,5 +18,6 @@
 #define LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT 24                           // 1 bit
 #define LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED 25         // 1 bit
 #define LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_VOLUMETRIC_SHADOWS 26              // 1 bit
+#define LIGHT_EXTRA_DATA_BIT_OFFSET_USE_TRANSMISSION 27                     // 1 bit
 
-// 27 bits used, 5 bits free
+// 28 bits used, 4 bits free

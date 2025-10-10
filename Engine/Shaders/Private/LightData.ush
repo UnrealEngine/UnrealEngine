@@ -337,6 +337,17 @@ bool UnpackCastVolumetricShadow(FLocalLightData In)
 	return UnpackCastVolumetricShadow(In.Internal);
 }
 
+bool UnpackUseTransmission(uint InLightSceneInfoExtraDataPacked)
+{
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_USE_TRANSMISSION) & 0x1) != 0;
+}
+
+bool UnpackUseTransmission(FForwardLightData In)
+{
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackUseTransmission(LightSceneInfoExtraDataPacked);
+}
+
 bool UnpackHasLightFunction(uint InLightSceneInfoExtraDataPacked)
 {
 	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_HAS_LIGHT_FUNCTION) & 0x1) != 0;
