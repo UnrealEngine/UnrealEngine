@@ -11,6 +11,10 @@
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 
+#if WITH_EDITOR
+#include "Editor/EditorPerProjectUserSettings.h"
+#endif
+
 namespace UE::MovieGraph
 {
 	/**
@@ -194,6 +198,11 @@ void FMovieGraphObjectIdPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 
 	LayerData = InLayer;
 
+	if (const UMovieGraphObjectIdNode* ObjectIdNode = Cast<UMovieGraphObjectIdNode>(InLayer.RenderPassNode.Get()))
+	{
+		bIncludeTranslucentObjects = ObjectIdNode->bIncludeTranslucentObjects;
+	}
+
 	// We output three layers. This equals 6 "ranks" in the Cryptomatte spec.
 	for (int32 Index = 0; Index < 3; Index++)
 	{
@@ -251,7 +260,17 @@ UMovieGraphImagePassBaseNode* FMovieGraphObjectIdPass::GetParentNode(UMovieGraph
 
 void FMovieGraphObjectIdPass::Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData)
 {
+#if WITH_EDITOR
+	UEditorPerProjectUserSettings* EditorSettings = GetMutableDefault<UEditorPerProjectUserSettings>();
+	bPrevAllowSelectTranslucent = EditorSettings->bAllowSelectTranslucent;
+	EditorSettings->bAllowSelectTranslucent = bIncludeTranslucentObjects;
+#endif
+
 	FMovieGraphDeferredPass::Render(InFrameTraversalContext, InTimeData);
+
+#if WITH_EDITOR
+	EditorSettings->bAllowSelectTranslucent = bPrevAllowSelectTranslucent;
+#endif
 }
 
 TSharedRef<MoviePipeline::IMoviePipelineAccumulationArgs> FMovieGraphObjectIdPass::GetOrCreateAccumulator(TObjectPtr<UMovieGraphDefaultRenderer> InGraphRenderer, const UE::MovieGraph::FMovieGraphSampleState& InSampleState) const

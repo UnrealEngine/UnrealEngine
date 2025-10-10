@@ -100,24 +100,3 @@ TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphObjec
 {
 	return MakeUnique<FMovieGraphObjectIdPass>();
 }
-
-void UMovieGraphObjectIdNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
-{
-	Super::SetupImpl(InSetupData);
-
-#if WITH_EDITOR
-	UEditorPerProjectUserSettings* EditorSettings = GetMutableDefault<UEditorPerProjectUserSettings>();
-	bPrevAllowSelectTranslucent = EditorSettings->bAllowSelectTranslucent;
-	EditorSettings->bAllowSelectTranslucent = bIncludeTranslucentObjects;
-#endif
-}
-
-void UMovieGraphObjectIdNode::TeardownImpl()
-{
-#if WITH_EDITOR
-	UEditorPerProjectUserSettings* EditorSettings = GetMutableDefault<UEditorPerProjectUserSettings>();
-	EditorSettings->bAllowSelectTranslucent = bPrevAllowSelectTranslucent;
-#endif
-	
-	Super::TeardownImpl();
-}

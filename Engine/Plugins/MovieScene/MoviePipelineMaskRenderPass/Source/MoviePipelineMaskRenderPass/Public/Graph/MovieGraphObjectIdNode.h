@@ -49,11 +49,6 @@ protected:
 	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
 	// ~UMovieGraphImagePassBaseNode Interface
 
-	// UMovieGraphRenderPassNode Interface
-	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
-	UE_API virtual void TeardownImpl() override;
-	// ~UMovieGraphRenderPassNode Interface
-
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_SpatialSampleCount : 1;
@@ -78,13 +73,6 @@ public:
 	/** If true, translucent objects will be included in the ObjectId pass (but as an opaque layer due to limitations). False will omit translucent objects. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition="bOverride_bIncludeTranslucentObjects"))
 	bool bIncludeTranslucentObjects = false;
-
-private:
-	/**
-	 * The prior value of the project's bAllowSelectTranslucent setting. This node will temporarily change the value of this property to the value
-	 * set in bIncludeTranslucentObjects while rendering.
-	 */
-	bool bPrevAllowSelectTranslucent;
 };
 
 #undef UE_API
