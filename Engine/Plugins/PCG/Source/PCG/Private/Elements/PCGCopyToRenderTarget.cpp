@@ -205,7 +205,7 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 					}
 
 					FTextureRenderTargetResource* RenderTargetResource = RenderTarget ? RenderTarget->GetRenderTargetResource() : nullptr;
-					FRHITexture* TargetTexture = RenderTargetResource ? RenderTargetResource->GetTextureRHI() : nullptr;
+					FRHITexture* TargetTexture = RenderTargetResource ? RenderTargetResource->GetTextureRHI().GetReference() : nullptr;
 
 					if (!TargetTexture)
 					{
