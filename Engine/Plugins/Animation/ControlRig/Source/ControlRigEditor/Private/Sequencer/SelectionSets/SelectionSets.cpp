@@ -215,15 +215,18 @@ void FActorsWithSelectionSets::SetUpFromSequencer(TSharedPtr<ISequencer>& Sequen
 	TArray<TWeakObjectPtr<AActor>> CurrentSet;
 	ActorsWithSet.GenerateKeyArray(CurrentSet);
 
-	TArray<UControlRig*> ControlRigs;
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
-	if (ControlRigEditMode)
-	{
-		ControlRigs = ControlRigEditMode->GetControlRigsArray(false /*bIsVisible*/);
-	}
-
+	
 	if (ULevelSequence* LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence()))
 	{
+		TArray<UControlRig*> ControlRigs;
+		TArray<FControlRigSequencerBindingProxy> Proxies = UControlRigSequencerEditorLibrary::GetControlRigs(LevelSequence);
+		for (FControlRigSequencerBindingProxy& Proxy : Proxies)
+		{
+			if (UControlRig* ControlRig = Proxy.ControlRig.Get())
+			{
+				ControlRigs.Add(ControlRig);
+			}
+		}
 		const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 		if (MovieScene)
 		{
@@ -260,41 +263,41 @@ void FActorsWithSelectionSets::SetUpFromSequencer(TSharedPtr<ISequencer>& Sequen
 				}
 			}
 		}
-	}
 
-	for (UControlRig* ControlRig : ControlRigs)
-	{
-		if (ControlRig)
+		for (UControlRig* ControlRig : ControlRigs)
 		{
-			const TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
-			for (const FRigControlElement* Control : Controls)
+			if (ControlRig)
 			{
-				if (Control)
+				const TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
+				for (const FRigControlElement* Control : Controls)
 				{
-					for (const TPair<FGuid, FAIESelectionSetItem>& Pair : SelectionSets->SelectionSets)
+					if (Control)
 					{
-						if (Pair.Value.ContainsItem(Control->GetName()))
+						for (const TPair<FGuid, FAIESelectionSetItem>& Pair : SelectionSets->SelectionSets)
 						{
-							if (AActor * Actor = FActorWithSelectionSet::GetControlRigActor(ControlRig))
+							if (Pair.Value.ContainsItem(Control->GetName()))
 							{
-								FString ActorName = Actor->GetActorLabel(false);
-
-								const bool bExists = ActorsWithSet.Contains(Actor);
-								FActorWithSelectionSet& Set = ActorsWithSet.FindOrAdd(Actor);
-
-								Set.Name = FText::FromString(ActorName);
-								if (bExists == false)
+								if (AActor* Actor = FActorWithSelectionSet::GetControlRigActor(ControlRig))
 								{
-									Set.Color = SelectionSets->GetNextActorColor();
-									Set.SetSelected(true);
+									FString ActorName = Actor->GetActorLabel(false);
+
+									const bool bExists = ActorsWithSet.Contains(Actor);
+									FActorWithSelectionSet& Set = ActorsWithSet.FindOrAdd(Actor);
+
+									Set.Name = FText::FromString(ActorName);
+									if (bExists == false)
+									{
+										Set.Color = SelectionSets->GetNextActorColor();
+										Set.SetSelected(true);
+									}
+									Set.Actors.Add(ControlRig);
+									Set.SetsThatMatch.Add(Pair.Key);
+									if (MakeSelectedIfPresent.Contains(ControlRig))
+									{
+										Set.SetSelected(true);
+									}
+									CurrentSet.Remove(Actor);
 								}
-								Set.Actors.Add(ControlRig);
-								Set.SetsThatMatch.Add(Pair.Key);
-								if (MakeSelectedIfPresent.Contains(ControlRig))
-								{
-									Set.SetSelected(true);
-								}
-								CurrentSet.Remove(Actor);
 							}
 						}
 					}
