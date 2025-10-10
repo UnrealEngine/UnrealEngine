@@ -7,7 +7,9 @@
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Queue.h"
+#include "Engine/Texture.h"
 #include "HAL/FileManager.h"
+#include "Materials/Material.h"
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Package.h"
@@ -224,6 +226,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 				// Check that all referenced packages are included in the allowed folders
 				Args.Add(TEXT("SourceName"), FText::FromName(ThisPackage));
 				Args.Add(TEXT("DependencyName"), FText::FromName(Dependency));
+				Args.Add(TEXT("ShortDependencyName"), FText::FromString(FPaths::GetCleanFilename(Dependency.ToString())));
 				EDependencyState AllowState = IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths);
 				if (AllowState == EDependencyState::Forbidden)
 				{
@@ -242,6 +245,42 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 						{
 							Args.Add(TEXT("DependencyFileName"), FText::FromString(DependencyFilename));
 							Report->AddError({FText::Format(LOCTEXT("DependencyOnMissingAsset", "The Asset {SourceName} is attempting to reference {DependencyName} which does not seem to be a file on disk ({DependencyFileName} is missing)."), Args), ToVerify});
+						}
+
+						// Check for any asset types that need warning about amongst the dependencies
+						TArray<FAssetData> PackagedAssets;
+						AssetRegistry.GetAssetsByPackageName(Dependency, PackagedAssets);
+						for (const FAssetData& AssetData : PackagedAssets)
+						{
+							if (const UClass* AssetClass = AssetData.GetClass())
+							{
+								if (AssetClass->IsChildOf<UTexture>())
+								{
+									if (UTexture* Texture = Cast<UTexture>(AssetData.GetAsset()))
+									{
+										// Ignore the default placeholder textures in Assemblies
+										if (Texture->VirtualTextureStreaming && !AssetData.GetObjectPathString().Contains(TEXT("/Common/Lookdev_UHM/Common/Textures/Placeholders/")))
+										{
+											// Count all textures using VT
+											Report->AddWarning({FText::Format(LOCTEXT("ItemUsesVirtualTexturesWarning", "The Texture {ShortDependencyName} uses Virtual Texture Streaming. This may not work correctly in projects which do not have Virtual Texture support enabled."), Args), Texture});
+										}
+									}
+								}
+								else if (AssetClass->IsChildOf<UMaterial>())
+								{
+									// Only need to check for Materials that are directly defined in the package. MIs that use these don't need additional warnings
+									// and MIs that use Materials from approved packages are not the package author's responsibility.
+									if (UMaterial* Material = Cast<UMaterial>(AssetData.GetAsset()))
+									{
+										const UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
+										if (EditorOnlyData && EditorOnlyData->FrontMaterial.IsConnected())
+										{
+											// Count all materials that require substrate enabled
+											Report->AddWarning({FText::Format(LOCTEXT("ItemUsesSubstrateMaterialsWarning", "The Material {ShortDependencyName} uses Substrate. This will not work correctly in projects which do not have Substrate support enabled."), Args), Material});
+										}
+									}
+								}
+							}
 						}
 					}
 
