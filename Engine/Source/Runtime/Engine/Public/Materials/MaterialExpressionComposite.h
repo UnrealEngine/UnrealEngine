@@ -87,6 +87,8 @@ class UMaterialExpressionComposite : public UMaterialExpression
 	//~ Begin UObject Interface.
 	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	//~ End UObject Interface.
+
+	bool ModifyCompositeOnly(bool bAlwaysMarkDirty = true);
 #endif // WITH_EDITOR
 };
 
