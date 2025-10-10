@@ -353,7 +353,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	VFailureContext* const OutermostFailureContext;
 	VTask* OutermostTask;
-	FOp* OutermostStartPC;
+	// When a failure context is finished leniently, this marks the end of its `then`/`else` block.
 	FOp* OutermostEndPC;
 
 	FString ExecutionTrace;
@@ -911,7 +911,7 @@ class AUTORTFM_DISABLE FInterpreter
 				ParentFailure,
 				ParentTask,
 				/*AwaitPC*/ nullptr,
-				StartPC, EndPC);
+				EndPC);
 			FOpResult::EKind Result = Interpreter.Execute();
 			if (Result == FOpResult::Error)
 			{
@@ -984,7 +984,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		FailureContext.FinishedExecuting(Context);
 		FOp* StartPC = FailureContext.ThenPC;
-		FOp* EndPC = FailureContext.FailurePC;
+		FOp* EndPC = FailureContext.DonePC;
 		// Since we finished executing all suspensions in this failure context without failure, we can now commit the transaction
 		VValue NextEffectToken = FailureContext.BeforeThenEffectToken.Get(Context);
 		if (NextEffectToken.IsPlaceholder())
@@ -1390,7 +1390,7 @@ class AUTORTFM_DISABLE FInterpreter
 				_FailureContext,
 				Task,
 				/*AwaitPC*/ nullptr,
-				NextPC, FastFailContext.DonePC);
+				FastFailContext.DonePC);
 			Result = Interpreter.Execute();
 		}
 
@@ -2358,14 +2358,8 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult ArrayAddImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		FOp* CurrentAwaitPC)
+	template <typename OpType>
+	FOpResult ArrayAddImpl(OpType& Op)
 	{
 		const VValue Container = GetOperand(Op.Container);
 		const VValue ValueToAdd = GetOperand(Op.ValueToAdd);
@@ -2378,7 +2372,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE("Unimplemented type passed to VM `ArrayAdd` operation!");
 		}
-
+		DEF(Op.Dest, Container);
 		return {FOpResult::Return};
 	}
 
@@ -2396,7 +2390,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE("Unimplemented type passed to VM `InPlaceMakeImmutable` operation!");
 		}
-
+		DEF(Op.Dest, Container);
 		return {FOpResult::Return};
 	}
 
@@ -4231,8 +4225,7 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		if (bHasOutermostPCBounds)
 		{
-			if (UNLIKELY(!State.Frame->CallerFrame
-						 && (State.PC < OutermostStartPC || State.PC >= OutermostEndPC)))
+			if (UNLIKELY(!State.Frame->CallerFrame && State.PC >= OutermostEndPC))
 			{
 				State.PC = &StopInterpreterSentry;
 			}
@@ -4428,7 +4421,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(NewArray)
 	OP(NewMutableArray)
 	OP(NewMutableArrayWithCapacity)
-	OP_IMPL_THREAD_EFFECTS(ArrayAdd)
+	OP(ArrayAdd)
 	OP(InPlaceMakeImmutable)
 	OP(NewMap)
 	OP(MapKey)
@@ -5168,7 +5161,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 						OP(Length)
 						OP(NewMutableArrayWithCapacity)
-						OP_IMPL_THREAD_EFFECTS(ArrayAdd)
+						OP(ArrayAdd)
 						OP(InPlaceMakeImmutable)
 						OP(MapKey)
 						OP(MapValue)
@@ -5366,21 +5359,18 @@ public:
 		VFailureContext* FailureContext,
 		VTask* Task,
 		FOp* AwaitPC,
-		FOp* StartPC = nullptr,
 		FOp* EndPC = nullptr)
 		: Context(Context)
 		, State(State)
 		, EffectToken(Context, IncomingEffectToken)
 		, OutermostFailureContext(FailureContext)
 		, OutermostTask(Task)
-		, OutermostStartPC(StartPC)
 		, OutermostEndPC(EndPC)
 		, AwaitPC(AwaitPC)
 		, Task(Task)
 		, _FailureContext(FailureContext)
 	{
 		V_DIE_UNLESS(OutermostFailureContext);
-		V_DIE_UNLESS(!!OutermostStartPC == !!OutermostEndPC);
 	}
 
 	FOpResult::EKind Execute()
@@ -5389,7 +5379,7 @@ public:
 
 		if (CVarTraceExecution.GetValueOnAnyThread())
 		{
-			if (OutermostStartPC)
+			if (OutermostEndPC)
 			{
 				return Dispatch<true>(true);
 			}
@@ -5400,7 +5390,7 @@ public:
 		}
 		else
 		{
-			if (OutermostStartPC)
+			if (OutermostEndPC)
 			{
 				return Dispatch<false>(true);
 			}

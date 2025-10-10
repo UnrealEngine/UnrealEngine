@@ -1013,10 +1013,13 @@ namespace UnrealBuildTool
 				.Arg("Size", Role.Use)
 				.Suspends();
 
+			// This is used by for loops to populate their resulting array.
+			// This is non-transactional because that array is not observable
+			// until InPlaceMakeImmutable runs on it.
 			Inst("ArrayAdd")
+				.Arg("Dest", Role.UnifyDef)
 				.Arg("Container", Role.Use)
 				.Arg("ValueToAdd", Role.Use)
-				.CapturesEffectToken()
 				.Suspends();
 
 			// This in place converts a VMutableArray into a VArray.
@@ -1024,6 +1027,7 @@ namespace UnrealBuildTool
 			// call it on data structures before they become observable
 			// to user code.
 			Inst("InPlaceMakeImmutable")
+				.Arg("Dest", Role.UnifyDef)
 				.Arg("Container", Role.Use)
 				.Suspends();
 
