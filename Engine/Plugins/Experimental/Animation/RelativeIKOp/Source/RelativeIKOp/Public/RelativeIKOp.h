@@ -2,7 +2,6 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
-#include "Retargeter/IKRetargetSettings.h"
 #include "RelativeIKOp.generated.h"
 
 #define UE_API RELATIVEIKOP_API
@@ -18,6 +17,7 @@ class UAnimInstance;
 class UAnimSequence;
 class UPhysicsAsset;
 class URelativeBodyBakeAnimNotify;
+class URelativePropsBakeAnimNotify;
 
 // Debug info for individual body pair contributions
 struct FDebugRelativeTargetPairSpace
@@ -164,7 +164,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bDebugDrawBodyTransforms = false;
 
 	// Run op and display debug info but DON'T update IK Goals
-	UPROPERTY(BlueprintReadWrite, Category = "Debug")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
 
 	// Use distance to pair contact to blend towards direct contact
@@ -178,6 +178,14 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Use target (default) when computing pair alternate representations
 	UPROPERTY(BlueprintReadWrite, Category = "Test Features")
 	bool bTestRetargetScale = true;
+
+	// Apply prop pin post-solve
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bApplyPostSolvePinning = true;
+	
+	// Blend from relative ik pin bone to source location
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
+	double BlendPinsToSource = 0.0;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goals"))
@@ -194,6 +202,11 @@ struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 	
 	UE_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	UE_API virtual void RunAfterParent(FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
@@ -227,6 +240,46 @@ private:
 	void ResetCacheNotifyInfo();
 	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
+	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
+
+	void ComputeFramePairSpaces(
+		double SourceScale,
+		const TArray<FTransform>& SourcePose,
+		const TArray<FTransform>& TargetPose,
+		int32 PairOffset,
+		TConstArrayView<FVector3f> FramePointView,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+
+	void ComputeFramePropSpaces(
+		double SourceScale,
+		const TArray<FTransform>& SourcePose,
+		const TArray<FTransform>& TargetPose,
+		int32 PairOffset,
+		TConstArrayView<FVector3f> FramePointView,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+
+	void UpdateTargetIKGoal(
+		TArray<FIKRigGoal>& OutIKGoals,
+		FName TargetBoneName,
+		const FTransform& TargetBonePose,
+		const TArray<int32>& EffectIndices,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+
+	void UpdatePropPinTransform(
+		FName SourceBoneName,
+		const FTransform& SourceBonePose,
+		const TArray<int32>& EffectIndices,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+
+	double ComputeTargetWeightedLocation(
+		FVector& OutTargetLocation,
+		const TArray<int32>& EffectIndices,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 
 	FName ApplyBodyMap(FName BodyName) const;
 	bool HasBoneDelta(FName TargetBoneName) const;
@@ -249,7 +302,7 @@ private:
 	static FVector InverseBodyTransform(const FBodyTransform& Transform, const FVector& GlobalPos);
 	
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
-	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time);
+	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time, float SampleRate, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
@@ -284,7 +337,8 @@ private:
 	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies) const;
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
 	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
-	
+
+	void UpdateDebugInfo(double SourceScale, const TArray<FTransform>& SourcePose, const TArray<FTransform>& TargetPose, const FDebugRelativeIKDrawInfo& LocalDebugInfo);
 	void ResetDebugInfo();
 
 	// Collection of all debug structures
@@ -305,8 +359,12 @@ private:
 	// Cache notify-related data for faster weighted goal computations
 	TObjectPtr<const UAnimSequence> CacheSourceAnimSequence;
 	TObjectPtr<const URelativeBodyBakeAnimNotify> CachedNotifyInfo;
+	TObjectPtr<const URelativePropsBakeAnimNotify> CachedPropNotifyInfo;
+	int32 CacheMeshPairOffset = 0;
+	int32 CachePropPairOffset = 0;
 	float AnimSeqPlayHead;
-	float SampleRate;
+	float MeshSampleRate;
+	float PropSampleRate;
 
 	// Cache source/target bone-names
 	TArray<FName> SourceBoneNames;
@@ -316,6 +374,7 @@ private:
 	TArray<TArray<int32>> CacheSourceBodyEffectVertIdx;
 	TArray<FName> CacheSourceEffectBones;
 	TArray<FName> CacheSourceDomainBones;
+	TSet<FName> CacheBodyBones;
 	TArray<double> FrameBoneWeights;
 	TArray<FVector> FrameBoneTargets;
 
@@ -330,6 +389,9 @@ private:
 	// Additional per-frame ik cache maps for length lookup
 	TMap<FName,double> CacheChainLengthMap;
 	TMap<FName,FVector> CacheChainStartMap;
+	// Cache prop bones to pin/update
+	TArray<FName> CachePinSourcePropBones;
+	TArray<FTransform> CachePinTargetPropTransforms;
 
 	// Cached montage instance/segment info for early-out matching in preupdate
 	const FAnimMontageInstance* MontageInstance;
