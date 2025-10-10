@@ -2608,7 +2608,7 @@ FBox UNavigationSystemV1::GetWorldBounds() const
 			{
 				if (IsNavigationRelevant(*It))
 				{
-					UE_LOG(LogNavigation, Verbose, TEXT("%hs %s is NavRelevant with bounds %s (%s)."),
+					UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs %s is NavRelevant with bounds %s (%s)."),
 						__FUNCTION__, *It->GetName(), *(*It)->GetComponentsBoundingBox().ToCompactString(), *It->GetFullName());
 					NavigableWorldBounds += (*It)->GetComponentsBoundingBox();
 				}
