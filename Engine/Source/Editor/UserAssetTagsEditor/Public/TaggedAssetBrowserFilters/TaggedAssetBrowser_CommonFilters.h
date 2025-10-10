@@ -172,12 +172,8 @@ public:
 	
 	virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
 
-	UPROPERTY(EditAnywhere, Category="Filter", meta=(AllowAbstract))
+	UPROPERTY(EditAnywhere, Category="Filter")
 	TArray<TObjectPtr<UClass>> Classes;
-
-	/** True if we should allow child classes in our search. */
-	UPROPERTY(EditAnywhere, Category = "Filter")
-	bool bAllowChildClasses = true;
 
 	/** Name for this class filter, by default will use first class in list as name if not set */
 	UPROPERTY(EditAnywhere, Category = "Filter")

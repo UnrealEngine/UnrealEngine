@@ -44,7 +44,6 @@ namespace UnrealBuildTool.Rules
 					"WorkspaceEditor",
 					"ContentBrowser",
 					"ContentBrowserData",
-					"DataHierarchyEditor",
 					"UniversalObjectLocator",
 					"UniversalObjectLocatorEditor",
 					"UserAssetTagsEditor",
