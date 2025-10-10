@@ -2814,58 +2814,80 @@ namespace UnrealBuildTool
 
 				if (lastRunContext != null)
 				{
+					bool rerunCodeGen = false;
+
 					if (context.TargetName != lastRunContext.TargetName)
 					{
-						throw new Exception("Different targetname!.. run after each other!");
+						Logger.LogDebug("Different targetname!.. will rerun code gen!");
+						rerunCodeGen = true;
 					}
 
-					if (lastRunUObjectModules == null)
+					if (!rerunCodeGen)
 					{
-						lastRunUObjectModules = lastRunContext.Makefile.UObjectModules.ToDictionary(k => k.ModuleName, k => k);
-					}
-
-					foreach (UHTModuleInfo module in makefile.UObjectModules)
-					{
-						if (lastRunUObjectModules.TryGetValue(module.ModuleName, out UHTModuleInfo? lastModule))
+						if (lastRunUObjectModules == null)
 						{
-							int CountHeaders(UHTModuleInfo info) => info.PublicUObjectClassesHeaders.Count + info.PublicUObjectHeaders.Count + info.InternalUObjectHeaders.Count + info.PrivateUObjectHeaders.Count;
-							if (CountHeaders(module) != CountHeaders(lastModule))
-							{
-								throw new Exception($"Target {GetTargetName(context.Descriptor)} module {module.ModuleName} has different number of headers than previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
-							}
+							lastRunUObjectModules = lastRunContext.Makefile.UObjectModules.ToDictionary(k => k.ModuleName, k => k);
 						}
-						else
+
+						foreach (UHTModuleInfo module in makefile.UObjectModules)
 						{
-							throw new Exception($"Target {GetTargetName(context.Descriptor)} has uht module {module.ModuleName} that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
+							if (lastRunUObjectModules.TryGetValue(module.ModuleName, out UHTModuleInfo? lastModule))
+							{
+								int CountHeaders(UHTModuleInfo info) => info.PublicUObjectClassesHeaders.Count + info.PublicUObjectHeaders.Count + info.InternalUObjectHeaders.Count + info.PrivateUObjectHeaders.Count;
+								if (CountHeaders(module) != CountHeaders(lastModule))
+								{
+									Logger.LogDebug($"Target {GetTargetName(context.Descriptor)} module {module.ModuleName} has different number of headers than previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. will rerun code gen");
+									rerunCodeGen = true;
+									break;
+								}
+							}
+							else
+							{
+								Logger.LogDebug($"Target {GetTargetName(context.Descriptor)} has uht module {module.ModuleName} that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. will rerun code gen");
+								rerunCodeGen = true;
+								break;
+							}
 						}
 					}
 
 #if __VPROJECT_AVAILABLE__
-					HashSet<string>? lastRunVNIModules = null;
-
-					if (lastRunVNIModules == null)
+					if (!rerunCodeGen)
 					{
-						lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));
-					}
+						HashSet<string>? lastRunVNIModules = null;
 
-					foreach (VNIModuleInfo module in makefile.VNIModules)
-					{
-						if (!lastRunVNIModules.Contains(module.ModuleName))
+						if (lastRunVNIModules == null)
 						{
-							throw new Exception($"Target {GetTargetName(context.Descriptor)} has vni modules that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. run after each other!");
+							lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));
+						}
+
+						foreach (VNIModuleInfo module in makefile.VNIModules)
+						{
+							if (!lastRunVNIModules.Contains(module.ModuleName))
+							{
+								Logger.LogDebug($"Target {GetTargetName(context.Descriptor)} has vni modules that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. will rerun code gen");
+								rerunCodeGen = true;
+								break;
+							}
 						}
 					}
 #endif
+					if (!rerunCodeGen)
+					{
+						continue;
+					}
+				}
 
-					//if (context.Makefile.EnabledUhtPlugins!.Length != lastRunContext.Makefile.EnabledUhtPlugins!.Length)
-					//	throw new Exception("DIFFERENT THIS NEEDS TO BE HANDLED!.. run after each other!");
+				// This should be very rare to rerun code gen.. can be reproed with having for example both these being built in one go:
+				// -Target="UnrealGame Win64 Development"
+				// -Target="UnrealGame Win64 DebugGame -allmodules"
 
-					// No need to set these since they are set by a previous context
-					//context.uhtRun = lastRunContext.uhtRun;
-					//context.uhtTimestamp = lastRunContext.uhtTimestamp;
-					//context.vniRun = lastRunContext.vniRun;
-					continue;
-
+				if (lastRunContext != null)
+				{
+					lastRunContext.uhtRun?.Wait();
+					lastRunContext.uhtTimestamp?.Wait();
+#if __VPROJECT_AVAILABLE__
+					lastRunContext.vniRun?.Wait();
+#endif
 				}
 
 				TargetDescriptor descriptor = context.Descriptor;
