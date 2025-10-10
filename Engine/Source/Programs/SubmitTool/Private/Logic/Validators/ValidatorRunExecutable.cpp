@@ -233,10 +233,15 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, cons
 		{
 			FScopeLock Lock(&ErrorLogsMutex);
 			ProcessesData[ProcessId].WarningList.Add(FormattedMessage);
-			ErrorListCache.Add(FormattedMessage);
+			WarningListCache.Add(FormattedMessage);
+			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMessage);
+			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMessage);
+
 		}
-		
-		UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMessage);
+		else
+		{
+			UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMessage);
+		}		
 	}
 }
 

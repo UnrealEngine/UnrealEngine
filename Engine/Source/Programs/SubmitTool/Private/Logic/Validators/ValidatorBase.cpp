@@ -402,9 +402,9 @@ void FValidatorBase::SetSelectedOption(const FString& InOptionName, const FStrin
 
 bool FValidatorBase::CanPrintErrors() const
 {
-	if (State == EValidationStates::Failed || State == EValidationStates::Timeout)
+	if (State == EValidationStates::Failed || State == EValidationStates::Timeout || State == EValidationStates::Valid)
 	{
-		return !ErrorListCache.IsEmpty();
+		return !ErrorListCache.IsEmpty() || !WarningListCache.IsEmpty();
 	}
 	else
 	{
