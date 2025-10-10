@@ -80,6 +80,8 @@ FLightTargetPDF InitLightTargetPDF()
 	return LightTargetPDF;
 }
 
+float TransmissionSampleWeight;
+
 FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, bool bUseTransmission, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord, inout FShaderPrintContext DebugContext)
 {
 	float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
@@ -124,7 +126,6 @@ float MinSampleWeight;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
-float TransmissionSampleWeight;
 int bVisualizeLightLoopIterations;
 int DebugMode;
 uint DebugVisualizeLight;
