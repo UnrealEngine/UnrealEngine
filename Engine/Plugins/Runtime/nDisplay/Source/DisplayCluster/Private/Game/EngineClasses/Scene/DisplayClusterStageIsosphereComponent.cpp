@@ -15,7 +15,10 @@ UDisplayClusterStageIsosphereComponent::UDisplayClusterStageIsosphereComponent(c
 	IsosphereMesh = IsosphereMeshFinder.Object;
 
 	BodyInstance.SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	
+	BodyInstance.SetObjectType(ECC_WorldDynamic);
+	BodyInstance.SetResponseToAllChannels(ECR_Ignore);
+	BodyInstance.SetResponseToChannel(ECC_Visibility, ECR_Block);
+
 	SetHiddenInGame(true);
 	SetVisibility(false);
 }
@@ -77,7 +80,7 @@ void UDisplayClusterStageIsosphereComponent::ResetIsosphere()
 					Vertex.Normal = Normals[Index];
 				}
 
-				SetProcMeshSection(0, *Section);
+				SetProcMeshSection(SectionIndex, *Section);
 			}
 		}
 
