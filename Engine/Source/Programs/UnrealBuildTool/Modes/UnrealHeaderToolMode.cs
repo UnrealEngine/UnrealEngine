@@ -448,6 +448,15 @@ namespace UnrealBuildTool.Modes
 				FloatRangesRequired = true,
 			};
 
+			_documentationPolicies["None"] = new()
+			{
+				ClassOrStructCommentRequired = false,
+				FunctionToolTipsRequired = false,
+				MemberToolTipsRequired = false,
+				ParameterToolTipsRequired = false,
+				FloatRangesRequired = false,
+			};
+
 			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
 			{
 				foreach (string Value in StringList)

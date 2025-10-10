@@ -360,6 +360,16 @@ namespace EpicGames.UHT.Types
 				Dictionary<string, UhtProperty> toolTipToType = new();
 				foreach (UhtProperty property in Properties)
 				{
+					// we don't require tooltips / comments on hidden properties.
+					// only properties exposed to the user interface require documentation.
+					string inputFlag = property.MetaData.GetValueOrDefault(UhtNames.Input);
+					string outputFlag = property.MetaData.GetValueOrDefault(UhtNames.Output);
+					string visibleFlag = property.MetaData.GetValueOrDefault(UhtNames.Visible);
+					if (inputFlag.Length == 0 && outputFlag.Length == 0 && visibleFlag.Length == 0)
+					{
+						continue;
+					}
+
 					string toolTip = property.GetToolTipText();
 					if (toolTip.Length == 0 || toolTip == property.GetDisplayNameText())
 					{

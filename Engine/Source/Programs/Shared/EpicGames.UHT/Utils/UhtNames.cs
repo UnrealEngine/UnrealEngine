@@ -31,6 +31,7 @@ namespace EpicGames.UHT.Utils
 		public const string Constant = "Constant";
 		public const string CppFromBpEvent = "CppFromBpEvent";
 		public const string CustomThunk = "CustomThunk";
+		public const string Deprecated = "Deprecated";
 		public const string DeprecatedFunction = "DeprecatedFunction";
 		public const string DisplayName = "DisplayName";
 		public const string DocumentationPolicy = "DocumentationPolicy";

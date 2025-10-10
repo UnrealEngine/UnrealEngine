@@ -157,10 +157,10 @@ namespace EpicGames.UHT.Parsers
 			SetMetaData(specifierContext, "DevelopmentStatus", "EarlyAccess");
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.None, When = UhtSpecifierWhen.Immediate)]
-		private static void DocumentationPolicySpecifier(UhtSpecifierContext specifierContext)
+		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.String, When = UhtSpecifierWhen.Immediate)]
+		private static void DocumentationPolicySpecifier(UhtSpecifierContext specifierContext, StringView value)
 		{
-			SetMetaData(specifierContext, UhtNames.DocumentationPolicy, "Strict");
+			SetMetaData(specifierContext, UhtNames.DocumentationPolicy, value);
 		}
 
 		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.String, When = UhtSpecifierWhen.Immediate)]
@@ -219,9 +219,11 @@ namespace EpicGames.UHT.Parsers
 		private static void DocumentationPolicySpecifierValidator(UhtType type, UhtMetaData metaData, UhtMetaDataKey key, StringView value)
 		{
 			const string StrictValue = "Strict";
-			if (!value.Span.Equals(StrictValue, StringComparison.OrdinalIgnoreCase))
+			const string NoneValue = "None";
+			if (!value.Span.Equals(StrictValue, StringComparison.OrdinalIgnoreCase) &&
+			    !value.Span.Equals(NoneValue, StringComparison.OrdinalIgnoreCase))
 			{
-				type.LogError(metaData.LineNumber, $"'{key}' metadata was '{value}' but it must be '{StrictValue}'");
+				type.LogError(metaData.LineNumber, $"'{key}' metadata was '{value}' but it must be '{StrictValue}' or '{NoneValue}'");
 			}
 		}
 

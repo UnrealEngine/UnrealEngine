@@ -1294,6 +1294,13 @@ namespace EpicGames.UHT.Types
 				return;
 			}
 
+			// deprecated structs don't require the documentation policy.
+			string deprecatedValue = MetaData.GetValueOrDefaultHierarchical(UhtNames.Deprecated);
+			if (!String.IsNullOrEmpty(deprecatedValue))
+			{
+				return;
+			}
+
 			string policyName = DocumentationPolicyName;
 			if (String.IsNullOrEmpty(policyName))
 			{
