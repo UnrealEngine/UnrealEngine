@@ -2413,6 +2413,12 @@ class AUTORTFM_DISABLE FInterpreter
 		const uint32 NumKeys = Keys.Num();
 		V_DIE_UNLESS(NumKeys == static_cast<uint32>(Values.Num()));
 
+		// TODO(SOL-5621): Keys must be deeply concrete.
+		for (int32 Index = 0; Index < NumKeys; ++Index)
+		{
+			REQUIRE_CONCRETE(GetOperand(Keys[Index]));
+		}
+
 		VMapBase& NewMap = VMapBase::New<VMap>(Context, NumKeys, [this, &Keys, &Values](uint32 Index) {
 			return TPair<VValue, VValue>(GetOperand(Keys[Index]), GetOperand(Values[Index]));
 		});
@@ -5163,6 +5169,7 @@ class AUTORTFM_DISABLE FInterpreter
 						OP(NewMutableArrayWithCapacity)
 						OP(ArrayAdd)
 						OP(InPlaceMakeImmutable)
+						OP(NewMap)
 						OP(MapKey)
 						OP(MapValue)
 
