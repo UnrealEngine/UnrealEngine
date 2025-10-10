@@ -397,6 +397,7 @@ void FSocket::Move(FSocket&& Rhs)
 {
 	check(!IsValid() || !Rhs.IsValid()); // currently we only want to pass one around
 	Swap(Socket, Rhs.Socket);
+	RecvSize = 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
