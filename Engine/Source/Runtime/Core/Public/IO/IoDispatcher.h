@@ -484,8 +484,12 @@ enum class EIoContainerFlags : uint8
 	Signed		= (1 << 2),
 	Indexed		= (1 << 3),
 	OnDemand	= (1 << 4),
+	Last		= OnDemand
 };
 ENUM_CLASS_FLAGS(EIoContainerFlags);
+
+CORE_API FStringBuilderBase& operator<<(FStringBuilderBase& Sb, EIoContainerFlags Flags);
+CORE_API FString LexToString(EIoContainerFlags Flags);
 
 struct FIoContainerSettings
 {

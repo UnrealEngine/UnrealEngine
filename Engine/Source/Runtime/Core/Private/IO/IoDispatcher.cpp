@@ -72,6 +72,43 @@ static_assert(std::size(GetIoErrorText_ErrorCodeTextArray) == static_cast<uint32
 
 const TCHAR* const* GetIoErrorText_ErrorCodeText = GetIoErrorText_ErrorCodeTextArray;
 
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, EIoContainerFlags Flags)
+{
+	static const TCHAR* Names[] =
+	{
+		TEXT("None"),
+		TEXT("Compressed"),
+		TEXT("Encrypted"),
+		TEXT("Signed"),
+		TEXT("Indexed"),
+		TEXT("OnDemand")
+	};
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZeros(
+		static_cast<std::underlying_type_t<EIoContainerFlags>>(EIoContainerFlags::Last));
+	static_assert(UE_ARRAY_COUNT(Names) == BitCount + 1, "Please update names list");
+
+	for (int32 Idx = 0; Idx < BitCount; ++Idx)
+	{
+		const EIoContainerFlags FlagToTest = static_cast<EIoContainerFlags>(1 << Idx);
+		if (EnumHasAnyFlags(Flags, FlagToTest))
+		{
+			if (Sb.Len())
+			{
+				Sb << TEXT("|");
+			}
+			Sb << Names[Idx + 1];
+		}
+	}
+
+	return Sb;
+}
+
+FString LexToString(EIoContainerFlags Flags)
+{
+	TStringBuilder<128> Sb;
+	return (Sb << Flags).ToString();
+}
+
 #if UE_IODISPATCHER_STATS_ENABLED
 class FIoRequestStats
 {

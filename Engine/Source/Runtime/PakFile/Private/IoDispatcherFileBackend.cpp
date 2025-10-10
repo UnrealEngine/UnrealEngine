@@ -659,7 +659,7 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 
 	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 
-	UE_LOG(LogIoDispatcher, Display, TEXT("Reading toc: %s"), InTocFilePath);
+	UE_LOG(LogIoDispatcher, Verbose, TEXT("Reading toc: %s"), InTocFilePath);
 
 	FIoStoreTocResourceView TocResource;
 	FIoStoreTocResourceStorage TocStorage;
@@ -721,7 +721,7 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 
 	Stats.OnTocMounted(GetTocAllocatedSize());
 
-	UE_LOG(LogIoDispatcher, Display, TEXT("Toc loaded : %s, Id=%s, Order=%d, EntryCount=%u, SignatureHash=%s"),
+	UE_LOG(LogIoDispatcher, Verbose, TEXT("Toc loaded : %s, Id=%s, Order=%d, EntryCount=%u, SignatureHash=%s"),
 		InTocFilePath, *LexToString(TocResource.Header.ContainerId), InOrder, TocResource.Header.TocEntryCount, *TocResource.SignatureHash.ToString());
 
 	// Hold onto the handle and mapped regions
@@ -1348,8 +1348,11 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 			}
 			return A->GetContainerInstanceId() > B->GetContainerInstanceId();
 		});
+		const EIoContainerFlags ContainerFlags = Reader->GetContainerFile() != nullptr ? Reader->GetContainerFile()->ContainerFlags : EIoContainerFlags::None;
 		IoStoreReaders.Insert(MoveTemp(Reader), InsertionIndex);
-		UE_LOG(LogIoDispatcher, Display, TEXT("Mounting container '%s' in location slot %d"), InTocPath, InsertionIndex);
+		UE_LOG(LogIoDispatcher, Display, TEXT("Mounted container '%s', Id='%s', Order=%d, Slot=%d, Options=(%s), Flags=(%s), HasSoftRefs=%s"),
+			InTocPath, *LexToString(ContainerHeader.ContainerId), Order, InsertionIndex, LexToString(Options), *LexToString(ContainerFlags),
+			ContainerHeader.SoftPackageReferences.bContainsSoftPackageReferences ? TEXT("True") : TEXT("False"));
 	}
 
 	return ContainerHeader;
