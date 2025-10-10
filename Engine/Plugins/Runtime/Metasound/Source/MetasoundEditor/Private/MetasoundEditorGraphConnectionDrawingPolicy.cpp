@@ -216,12 +216,15 @@ namespace Metasound
 
 			if (const FMetaSoundFrontendDocumentBuilder* Builder = Editor.GetFrontendBuilder())
 			{
-				if (const UEdGraphPin* ReroutePin = FGraphBuilder::FindReroutedOutputPin(OutputPin))
+				if (ensure(Builder->IsValid()))
 				{
-					OutputVertex = FGraphBuilder::GetPinVertex(*Builder, ReroutePin, &OutputNode);
-					if (OutputVertex && OutputNode)
+					if (const UEdGraphPin* ReroutePin = FGraphBuilder::FindReroutedOutputPin(OutputPin))
 					{
-						EdgeStyle = Builder->FindConstEdgeStyle(OutputNode->GetID(), OutputVertex->Name);
+						OutputVertex = FGraphBuilder::GetPinVertex(*Builder, ReroutePin, &OutputNode);
+						if (OutputVertex && OutputNode)
+						{
+							EdgeStyle = Builder->FindConstEdgeStyle(OutputNode->GetID(), OutputVertex->Name);
+						}
 					}
 				}
 			}
@@ -367,34 +370,37 @@ namespace Metasound
 				{
 					if (const FMetaSoundFrontendDocumentBuilder* Builder = EditorPtr->GetFrontendBuilder())
 					{
-						const FMetasoundFrontendNode* OutputNode = nullptr;
-						if (const FMetasoundFrontendVertex* OutputVertex = FGraphBuilder::GetPinVertex(*Builder, ReroutePin, &OutputNode))
+						if (ensure(Builder->IsValid()))
 						{
-							check(OutputNode);
-							const bool bIsPlaying = EditorPtr->IsPlaying();
-							const FGuid& NodeID = OutputNode->GetID();
-							if (AnyPin->PinType.PinCategory == FGraphBuilder::PinCategoryTrigger)
+							const FMetasoundFrontendNode* OutputNode = nullptr;
+							if (const FMetasoundFrontendVertex* OutputVertex = FGraphBuilder::GetPinVertex(*Builder, ReroutePin, &OutputNode))
 							{
-								FGraphConnectionManager& ConnectionManager = EditorPtr->GetConnectionManager();
-								DrawingPolicyPrivate::DetermineWiringStyle_Envelope<FVertexAnalyzerTriggerDensity>(bIsPlaying, ConnectionManager, NodeID, OutputVertex->Name, InputPin, OutParams);
-								ScaleEnvelopeWireThickness(OutParams);
-								bThicknessSet = true;
-							}
-							else if (AnyPin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio)
-							{
-								FGraphConnectionManager& ConnectionManager = EditorPtr->GetConnectionManager();
-								DrawingPolicyPrivate::DetermineWiringStyle_Envelope<FVertexAnalyzerEnvelopeFollower>(bIsPlaying, ConnectionManager, NodeID, OutputVertex->Name, InputPin, OutParams);
-								ScaleEnvelopeWireThickness(OutParams);
-								bThicknessSet = true;
-							}
-							else if (FGraphBuilder::CanInspectPin(AnyPin))
-							{
-								if (const FMetasoundFrontendEdgeStyle* EdgeStyle = Builder->FindConstEdgeStyle(NodeID, OutputVertex->Name))
+								check(OutputNode);
+								const bool bIsPlaying = EditorPtr->IsPlaying();
+								const FGuid& NodeID = OutputNode->GetID();
+								if (AnyPin->PinType.PinCategory == FGraphBuilder::PinCategoryTrigger)
 								{
-									if (!EdgeStyle->LiteralColorPairs.IsEmpty())
+									FGraphConnectionManager& ConnectionManager = EditorPtr->GetConnectionManager();
+									DrawingPolicyPrivate::DetermineWiringStyle_Envelope<FVertexAnalyzerTriggerDensity>(bIsPlaying, ConnectionManager, NodeID, OutputVertex->Name, InputPin, OutParams);
+									ScaleEnvelopeWireThickness(OutParams);
+									bThicknessSet = true;
+								}
+								else if (AnyPin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio)
+								{
+									FGraphConnectionManager& ConnectionManager = EditorPtr->GetConnectionManager();
+									DrawingPolicyPrivate::DetermineWiringStyle_Envelope<FVertexAnalyzerEnvelopeFollower>(bIsPlaying, ConnectionManager, NodeID, OutputVertex->Name, InputPin, OutParams);
+									ScaleEnvelopeWireThickness(OutParams);
+									bThicknessSet = true;
+								}
+								else if (FGraphBuilder::CanInspectPin(AnyPin))
+								{
+									if (const FMetasoundFrontendEdgeStyle* EdgeStyle = Builder->FindConstEdgeStyle(NodeID, OutputVertex->Name))
 									{
-										OutParams.WireThickness = AnalyzerSettings.NumericWireThickness;
-										bThicknessSet = true;
+										if (!EdgeStyle->LiteralColorPairs.IsEmpty())
+										{
+											OutParams.WireThickness = AnalyzerSettings.NumericWireThickness;
+											bThicknessSet = true;
+										}
 									}
 								}
 							}

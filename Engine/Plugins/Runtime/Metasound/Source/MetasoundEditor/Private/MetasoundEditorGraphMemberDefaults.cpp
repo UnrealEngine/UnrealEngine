@@ -622,8 +622,8 @@ void UMetasoundEditorGraphMemberDefaultFloat::PostLoad()
 	Super::PostLoad();
 
 	FMetasoundAssetBase& MetaSound = FGraphBuilder::GetOutermostMetaSoundChecked(*this);
-	const FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound.GetOwningAsset());
-	const bool bIsPreset = Builder.IsPreset();
+	const FMetasoundFrontendDocument& Document = MetaSound.GetConstDocumentChecked();
+	const bool bIsPreset = Document.RootGraph.PresetOptions.bIsPreset;
 
 	// Set default input widget type from settings. Widgets do not apply to presets
 	if (bIsPreset)
