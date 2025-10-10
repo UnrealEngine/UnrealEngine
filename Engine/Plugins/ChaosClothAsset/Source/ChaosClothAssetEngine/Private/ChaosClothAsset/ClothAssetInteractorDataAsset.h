@@ -21,7 +21,7 @@ struct TStructOpsTypeTraits<FClothAssetInteractorPropertyBag> : public TStructOp
 };
 
 /**
- * Data asset for setting groups of properties on the Chaos Cloth Asset Interator.
+ * Data asset for setting groups of properties on the Chaos Cloth Asset Interactor.
  */
 UCLASS(BlueprintType)
 class  UClothAssetInteractorDataAsset : public UDataAsset
