@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ChooserInitializer.h"
+#include "ChooserPlayerTraitData.h"
 
 #include "UAFAnimationChooserInitializer.generated.h"
 
@@ -11,4 +12,7 @@ struct FUAFAnimationChooserInitializer : public FChooserInitializer
 	GENERATED_BODY()
 	virtual void InitializeSignature(UChooserSignature* Chooser) const override;
 	virtual UClass* OverrideClass(UClass* Class) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Shared Variables")
+	TArray<TObjectPtr<UAnimNextSharedVariables>> SharedVariablesAssets;
 };

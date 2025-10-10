@@ -13,6 +13,7 @@ void FUAFAnimationChooserInitializer::InitializeSignature(UChooserSignature* Cho
 	Chooser->ContextData.SetNum(2);
 	Chooser->ContextData[0].InitializeAs(FUAFSharedVariablesContext::StaticStruct());
 	FUAFSharedVariablesContext& UAFVariablesData = Chooser->ContextData[0].GetMutable<FUAFSharedVariablesContext>();
+	UAFVariablesData.SharedVariablesAssets = SharedVariablesAssets;
 	UAFVariablesData.Direction = EContextObjectDirection::ReadWrite;
 	
 	Chooser->ContextData[1].InitializeAs(FContextObjectTypeStruct::StaticStruct());
