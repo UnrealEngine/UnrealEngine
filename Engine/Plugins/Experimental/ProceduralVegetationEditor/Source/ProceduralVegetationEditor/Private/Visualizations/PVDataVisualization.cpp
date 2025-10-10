@@ -6,27 +6,38 @@
 #include "EditorViewportClient.h"
 #include "GeometryCollectionToDynamicMesh.h"
 #include "PCGComponent.h"
-#include "PCGContext.h"
 #include "PCGDataVisualization.h"
-#include "PCGEditorSettings.h"
 #include "PlanarCut.h"
 #include "PVBoneComponent.h"
+#include "SPVEditorViewport.h"
+
 #include "Components/DynamicMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LineBatchComponent.h"
-#include "Components/TextRenderComponent.h"
-#include "DataTypes/PVData.h"
-#include "DebugVisualization/PVDebugVisualizer.h"
-#include "Facades/PVFoliageFacade.h"
-#include "GeometryCollection/GeometryCollectionObject.h"
-#include "Helpers/PVUtilities.h"
-#include "Nodes/PVBaseSettings.h"
-#include "Rendering/SkeletalMeshRenderData.h"
-#include "Visualizations/PVSkeletonVisualizerComponent.h"
-#include "Engine/StaticMesh.h"
-#include "Engine/SkeletalMesh.h"
-#include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+
+#include "DataTypes/PVData.h"
+
+#include "DebugVisualization/PVDebugVisualizer.h"
+
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+
+#include "Facades/PVFoliageFacade.h"
+
+#include "GeometryCollection/GeometryCollectionObject.h"
+
+#include "Helpers/PVUtilities.h"
+
 #include "Materials/Material.h"
+
+#include "Nodes/PVBaseSettings.h"
+
+#include "Rendering/SkeletalMeshRenderData.h"
+
+#include "Visualizations/PVSkeletonVisualizerComponent.h"
 
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
 
@@ -46,6 +57,7 @@ void FPVDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EPVRenderType::Foliage, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageRenderer));
 	RenderMap.Add(EPVRenderType::Bones, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::BonesRenderer));
 	RenderMap.Add(EPVRenderType::FoliageGrid, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageGridRenderer));
+	RenderMap.Add(EPVRenderType::FoliageAttachments, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageAttachmentPointsRenderer));
 }
 
 void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -59,8 +71,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 	return [this, WeakData=TWeakObjectPtr<const UPVData>(Cast<UPVData>(Data)), WeakSettings = TWeakObjectPtr<const UPVBaseSettings>(Cast<UPVBaseSettings>(SettingsInterface))](
 		FPCGSceneSetupParams& InOutParams)
 	{
-		check(InOutParams.Scene);
-
+		check(InOutParams.Scene)
 		if (!WeakData.IsValid())
 		{
 			UE_LOG(LogProceduralVegetationDataVisualization, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
@@ -185,8 +196,11 @@ void FPVDataVisualization::FoliageRenderer(const FManagedArrayCollection& InColl
 	                                           PV::Utilities::FFoliageComponentCreatedCallback::CreateLambda(OnComponentCreated),
 	                                           OutInstancedComponentMap);
 
+	const TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(
+			InOutParams.EditorViewportClient->GetEditorViewportWidget());
 	for (const auto& [FoliageName , Component] : OutInstancedComponentMap)
 	{
+		ViewportWidget->FoliageComponents->Add(Component);
 		OutBounds = OutBounds + Component->CalcLocalBounds();
 	}
 }
@@ -358,6 +372,80 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 			FoliagePos.X += FoliageHorizontalPadding;
 		}
 	}
+}
+
+void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+	FBoxSphereBounds& OutBounds)
+{
+	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
+
+	const TObjectPtr<UPVLineBatchComponent> LineBatchComponent = NewObject<UPVLineBatchComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	const TObjectPtr<UInstancedStaticMeshComponent> SphereInstancer = NewObject<UInstancedStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	SphereInstancer->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+	SphereInstancer->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/FoliageAttachmentPointMaterial.FoliageAttachmentPointMaterial")));
+	SphereInstancer->SetNumCustomDataFloats(3);
+
+	const auto GetUniqueColor = [](float Alpha)
+	{
+		Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
+		const float HueDeg = 240.f * Alpha;
+		FMath::SRandInit(Alpha * 255);
+		const float V = FMath::GetMappedRangeValueUnclamped(
+			FVector2f{0.0f, 1.0f},
+			FVector2f{0.25f, 1.0f},
+			FMath::SRand()
+		);
+		return FLinearColor(HueDeg, 0.9, V).HSVToLinearRGB();
+	};
+
+	TArray<TPair<FColor, FText>> LegendItems;
+	const TArray<FString> FoliageNames = FoliageFacade.GetFoliageNames();
+	for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); FoliageIndex++)
+	{
+		const FLinearColor Color = GetUniqueColor(static_cast<float>(FoliageIndex) / static_cast<float>(FoliageNames.Num()));
+		LegendItems.Add({Color.ToFColorSRGB(), FText::FromString(FSoftObjectPath(FoliageNames[FoliageIndex]).GetAssetName())});
+	}
+
+	FBox Bounds;
+	for (int32 PointIndex = 0; PointIndex < FoliageFacade.GetElementCount(); PointIndex++)
+	{
+		const PV::Facades::FFoliageEntryData FoliageData = FoliageFacade.GetFoliageEntry(PointIndex);
+
+		Bounds += static_cast<FVector>(FoliageData.PivotPoint);
+		const FLinearColor Color = GetUniqueColor(static_cast<float>(FoliageData.NameId) / static_cast<float>(FoliageNames.Num()));
+		LineBatchComponent->AddLine(
+			static_cast<FVector>(FoliageData.PivotPoint),
+			static_cast<FVector>(FoliageData.PivotPoint + FoliageData.UpVector * 5.0f),
+			Color,
+			SDPG_World,
+			EPointDrawSettings::None
+		);
+
+		const int32 InstanceIndex = SphereInstancer->AddInstance(
+			FTransform(
+				FRotator(),
+				static_cast<FVector>(FoliageData.PivotPoint),
+				FVector(0.015f)
+			)
+		);
+		SphereInstancer->SetCustomDataValue(InstanceIndex, 0, Color.R, false);
+		SphereInstancer->SetCustomDataValue(InstanceIndex, 1, Color.G, false);
+		SphereInstancer->SetCustomDataValue(InstanceIndex, 2, Color.B, false);
+	}
+
+	SphereInstancer->MarkRenderStateDirty();
+
+	InOutParams.ManagedResources.Add(SphereInstancer);
+	InOutParams.Scene->AddComponent(SphereInstancer, FTransform::Identity);
+	
+	InOutParams.ManagedResources.Add(LineBatchComponent);
+	InOutParams.Scene->AddComponent(LineBatchComponent, FTransform::Identity);
+
+	TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(InOutParams.EditorViewportClient->GetEditorViewportWidget());
+	ViewportWidget->PopulateLegendOverlayText(LegendItems);
+	
+	OutBounds = OutBounds + Bounds;
 }
 
 #undef LOCTEXT_NAMESPACE

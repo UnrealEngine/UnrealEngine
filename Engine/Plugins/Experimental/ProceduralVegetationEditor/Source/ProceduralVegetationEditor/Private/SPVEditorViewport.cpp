@@ -13,8 +13,11 @@
 
 #include "Brushes/SlateColorBrush.h"
 
+#include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+
+#include "Customizations/RichTextColorDecorator.h"
 
 #include "DataTypes/PVData.h"
 
@@ -24,17 +27,55 @@
 
 #include "Nodes/PVBaseSettings.h"
 
+#include "Styling/SlateIconFinder.h"
+
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #include "Visualizations/PVScaleVisualizationComponent.h"
 
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "PVEditorViewportToolbarSections"
 
+static FTableViewStyle GTransparentViewStyle = []
+	{
+		const FSlateColorBrush Brush(FLinearColor::Transparent);
+
+		FTableViewStyle ViewStyle = FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView");
+		ViewStyle.SetBackgroundBrush(Brush);
+
+		return ViewStyle;
+	}();
+
+static FTableRowStyle GTransparentRowStyle = []
+	{
+		FTableRowStyle Style = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
+
+		const FSlateColorBrush Brush(FLinearColor::Transparent);
+
+		Style.SetEvenRowBackgroundBrush(Brush)
+		     .SetEvenRowBackgroundHoveredBrush(Brush)
+		     .SetOddRowBackgroundBrush(Brush)
+		     .SetOddRowBackgroundHoveredBrush(Brush)
+		     .SetSelectorFocusedBrush(Brush)
+		     .SetActiveBrush(Brush)
+		     .SetActiveHoveredBrush(Brush)
+		     .SetInactiveBrush(Brush)
+		     .SetInactiveHoveredBrush(Brush)
+		     .SetDropIndicator_Above(Brush)
+		     .SetDropIndicator_Onto(Brush)
+		     .SetDropIndicator_Below(Brush);
+
+		return Style;
+	}();
+
 SPVEditorViewport::SPVEditorViewport()
 {
+	FoliageComponents = MakeShared<TArray<TObjectPtr<UMeshComponent>>>();
+	
 	PreviewNodeBackgroundBrush = MakeShared<FSlateColorBrush>(FColor{70, 100, 200});
 	
 	if (AdvancedPreviewScene)
@@ -106,6 +147,7 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 		Context.AddExtender(GetExtenders());
 		Context.AddObject(UE::UnrealEd::CreateViewportToolbarDefaultContext(GetViewportWidget()));
 		Context.AddObject(CreateMannequinWidgetContext(CreateMannequinOffsetWidget()));
+		Context.AddObject(CreateFoliageComponentsContext());
 	}
 	
 	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
@@ -188,6 +230,56 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 			.Padding(4.f)
 			[
 				SAssignNew(StatsOverlayText, SRichTextBlock)
+			]
+		];
+
+	Overlay
+		->AddSlot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Right)
+		.Padding(6.0f, 25.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("FloatingBorder"))
+			.Visibility_Lambda([this]
+				{
+					return !LegendData.IsEmpty()
+						? EVisibility::Visible
+						: EVisibility::Collapsed;
+				})
+			.Padding(4.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 0, 0, 4)
+				[
+					SNew(SRichTextBlock)
+					.Text(FText::FromString(TEXT("<TextBlock.ShadowedText>Foliage Legend</>")))
+					.Justification(ETextJustify::Center)
+					.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>( "BoldFont" ))
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				[
+					SNew(SListView<TSharedPtr<FText>>)
+					.ListItemsSource(&LegendData)
+					.ListViewStyle(&GTransparentViewStyle)
+					.OnGenerateRow_Lambda(
+						[](const TSharedPtr<FText>& Item, const TSharedRef<STableViewBase>& OwningTable) -> TSharedRef<ITableRow>
+							{
+								return SNew(STableRow<TSharedPtr<FText>>, OwningTable)
+									.Style(&GTransparentRowStyle)
+									.ShowSelection(false)
+									.Padding(FMargin(0))
+									[
+										SNew(SRichTextBlock)
+										.Text(*Item)
+										.Decorators({FColorBlockDecorator::CreateDecorator()})
+									];
+							}
+					)
+				]
 			]
 		];
 }
@@ -355,6 +447,13 @@ UPVMannequinWidgetContext* SPVEditorViewport::CreateMannequinWidgetContext(TShar
 	return Context;
 }
 
+UPVFoliageComponentsContext* SPVEditorViewport::CreateFoliageComponentsContext()
+{
+	UPVFoliageComponentsContext* Context = NewObject<UPVFoliageComponentsContext>();
+	Context->FoliageComponents = FoliageComponents;
+	return Context;
+}
+
 void SPVEditorViewport::OnSetupScene()
 {
 	SPCGEditorViewport::OnSetupScene();
@@ -377,6 +476,8 @@ void SPVEditorViewport::OnResetScene()
 	SPCGEditorViewport::OnResetScene();
 
 	ResetVisualizationScene();
+
+	FoliageComponents->Empty();
 }
 
 FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
@@ -389,7 +490,8 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 				FText::GetEmpty(),
 				FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu)
 					{
-						const UPVMannequinWidgetContext* Context = Submenu->FindContext<UPVMannequinWidgetContext>();
+						const UPVMannequinWidgetContext* MannequinContext = Submenu->FindContext<UPVMannequinWidgetContext>();
+						const UPVFoliageComponentsContext* FoliageContext = Submenu->FindContext<UPVFoliageComponentsContext>();
 						
 						// Add preference toggles to this section.
 						FToolMenuSection& MannequinSection = Submenu->FindOrAddSection(TEXT("PVE_MannequinSettings"),
@@ -398,7 +500,7 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 						MannequinSection.AddEntry(
 							FToolMenuEntry::InitWidget(
 								"PVE_MannequinOffset",
-								Context->MannequinOffsetWidget.ToSharedRef(),
+								MannequinContext->MannequinOffsetWidget.ToSharedRef(),
 								LOCTEXT("PVE_MannequinOffsetLabel", "Mannequin Offset"),
 								false,
 								true,
@@ -409,6 +511,57 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 						FToolMenuSection& ScaleVisSection = Submenu->FindOrAddSection(TEXT("PVE_ScaleVisSettings"),
 							LOCTEXT("PVE_ScaleVisSettingsSectionLabel", "Scale Vis. Settings"));
 						ScaleVisSection.AddMenuEntry(FPVEditorCommands::Get().ShowScaleVisualization);
+
+						if (FoliageContext && FoliageContext->FoliageComponents && FoliageContext->FoliageComponents->Num())
+						{
+							FToolMenuSection& FoliageSection = Submenu->FindOrAddSection(TEXT("PVE_FoliageSettings"),
+								LOCTEXT("PVE_FoliageSettingsSectionLabel", "Foliage Settings"));
+							FoliageSection.AddSubMenu(
+								"PVE_ToggleFoliage",
+								LOCTEXT("PVE_ToggleFoliageSettingsLabel", "Toggle Foliage"),
+								LOCTEXT("PVE_ToggleFoliageSettingsTooltip", "Toggle Individual Foliage"),
+								FNewToolMenuChoice(
+									FNewToolMenuDelegate::CreateLambda([](UToolMenu* FoliageSubMenu)
+										{
+											const UPVFoliageComponentsContext* Context = FoliageSubMenu->FindContext<UPVFoliageComponentsContext>();
+
+											if (Context->FoliageComponents)
+											{
+												for (TObjectPtr<UMeshComponent> InstancedStaticMeshComponent : *Context->FoliageComponents)
+												{
+													const FString ObjectName = InstancedStaticMeshComponent->GetName();
+													FoliageSubMenu->AddMenuEntry(
+														"Toggle Foliage",
+														FToolMenuEntry::InitMenuEntry(
+															*ObjectName,
+															FText::FromString(ObjectName),
+															FText::Format(FText::FromString("Toggle visibility of: {0}"),
+																FText::FromString(ObjectName)),
+															FSlateIcon(),
+															FUIAction(
+																FExecuteAction::CreateLambda([InstancedStaticMeshComponent]()
+																	{
+																		InstancedStaticMeshComponent->ToggleVisibility(true);
+																	}
+																),
+																FCanExecuteAction(),
+																FIsActionChecked::CreateLambda([InstancedStaticMeshComponent]
+																	{
+																		return InstancedStaticMeshComponent->IsVisible();
+																	})
+															),
+															EUserInterfaceActionType::ToggleButton
+														)
+													);
+												}
+											}
+										}
+									)
+								),
+								false,
+								FSlateIconFinder::FindIcon("ClassIcon.FoliageType_Actor")
+							);
+						}
 
 						FToolMenuSection& AutoFocusViewportSection = Submenu->FindOrAddSection(TEXT("PVE_InteractionSettings"),
 							LOCTEXT("PVE_InteractionSettingsSectionLabel", "Interaction Settings"));
@@ -425,19 +578,19 @@ EPVVisualizationMode PVRenderModesToVisualizationMode(const TArray<EPVRenderType
 	{
 		return EPVVisualizationMode::FoliageMesh;
 	}
-	else if (InRenderType.Contains(EPVRenderType::FoliageGrid))
+	if (InRenderType.Contains(EPVRenderType::FoliageGrid))
 	{
 		return EPVVisualizationMode::FoliageGrid;
 	}
-	else if (InRenderType.Contains(EPVRenderType::Mesh))
+	if (InRenderType.Contains(EPVRenderType::Mesh))
 	{
 		return EPVVisualizationMode::Mesh;
 	}
-	else if (InRenderType.Contains(EPVRenderType::Bones))
+	if (InRenderType.Contains(EPVRenderType::Bones))
 	{
 		return EPVVisualizationMode::Bones;
 	}
-	else if (InRenderType.Contains(EPVRenderType::PointData))
+	if (InRenderType.Contains(EPVRenderType::PointData))
 	{
 		return EPVVisualizationMode::PointData;
 	}
@@ -453,7 +606,10 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 		return DefautlSettings;
 		
 	case EPVVisualizationMode::FoliageMesh:
-		return {EPVRenderType::Mesh, EPVRenderType::Foliage};			
+		return {EPVRenderType::Mesh, EPVRenderType::Foliage};
+
+	case EPVVisualizationMode::FoliageAttachmentMesh:
+		return {EPVRenderType::Mesh, EPVRenderType::FoliageAttachments};	
 
 	case EPVVisualizationMode::FoliageGrid:
 		return {EPVRenderType::FoliageGrid};
@@ -473,6 +629,9 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 	case EPVVisualizationMode::PointDataMesh:
 		return {EPVRenderType::PointData, EPVRenderType::Mesh};
 
+	case EPVVisualizationMode::PointDataFoliageAttachment:
+		return {EPVRenderType::PointData, EPVRenderType::FoliageAttachments};
+
 	default:
 		return TArray<EPVRenderType>{};
 		
@@ -481,92 +640,85 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 
 FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
 {
-	return FToolMenuEntry::InitDynamicEntry
-	(
-	    "VisualizationMode",
-	    FNewToolMenuSectionDelegate::CreateSPLambda(this,[this](FToolMenuSection& InnerSection) -> void
-	       {
-	       	TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
+	return FToolMenuEntry::InitDynamicEntry(
+		"VisualizationMode",
+		FNewToolMenuSectionDelegate::CreateSPLambda(this, [this](FToolMenuSection& InnerSection) -> void
+			{
+				TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
 
-	       	LabelAttribute = TAttribute<FText>::CreateSPLambda(this,
-					[this]()
+				LabelAttribute = TAttribute<FText>::CreateSPLambda(this, [this]
 					{
-						UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
-							return EnumPtr->GetDisplayNameTextByIndex((int)CurrentVisualizationMode);
+						const UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
+						return EnumPtr->GetDisplayNameTextByIndex(static_cast<int>(CurrentVisualizationMode));
 					}
 				);
-	       		
-	          FToolMenuEntry& Entry = InnerSection.AddSubMenu(
-	             "VisualizationModes",
-	             LabelAttribute,
-	             FText::GetEmpty(),
-	             FNewToolMenuDelegate::CreateSPLambda
-	             (this, [this](UToolMenu* Submenu) -> void
-	                   {
-	                      FToolMenuSection& RenderModeSelectionSection = Submenu->FindOrAddSection(
-	                         "VisualizationModeSection",
-	                         LOCTEXT("FoliageVisualizationModeSelectionSectionLabel", "Visualization modes")
-	                      );
 
-	                      UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
-	                      
-	                      if (EnumPtr)
-	                      {
-	                         for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++) // last entry is _MAX or hidden
-	                         {
-	                            FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
-	                            EPVVisualizationMode Mode = static_cast<EPVVisualizationMode>(EnumPtr->GetValueByIndex(i));
-	                         	
-	                         	RenderModeSelectionSection.AddMenuEntry
-	                         	(
-								NAME_None,
-								ModeName,
-								FText(),
-								FSlateIcon(),
-								FUIAction(
-								   FExecuteAction::CreateSPLambda(this,
-									  [this, Mode]()
-									  {
-									  		OnVisualizationModeChanged(Mode);
-									  }
-								   ),
-								   FCanExecuteAction::CreateSPLambda(this,[this, Mode]()
-									   {
-								   		if (Mode != EPVVisualizationMode::Default)
-								   		{
-								   			auto RenderTypes = VisualizationModeToRenderModes(Mode);
+				FToolMenuEntry& Entry = InnerSection.AddSubMenu(
+					"VisualizationModes",
+					LabelAttribute,
+					FText::GetEmpty(),
+					FNewToolMenuDelegate::CreateSPLambda(this, [this](UToolMenu* Submenu) -> void
+						{
+							FToolMenuSection& RenderModeSelectionSection = Submenu->FindOrAddSection(
+								"VisualizationModeSection",
+								LOCTEXT("FoliageVisualizationModeSelectionSectionLabel", "Visualization modes")
+							);
 
-											   for (int i = 0; i < RenderTypes.Num(); i++)
-											   {
-												   if (!SupportedRenderTypes.Contains(RenderTypes[i]))
-												   {
-													   return false;
-												   }
-											   }
-								   		}
-								   		
-								   		return true;
-								   		
-									   }),
-								   FIsActionChecked::CreateSPLambda(this,
-									  [this, Mode]()
-									  {
-									  		return CurrentVisualizationMode == Mode;
-									  }
-								   )
-								),EUserInterfaceActionType::RadioButton
-								);
-	                         }
-	                      }
+							UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
+
+							if (EnumPtr)
+							{
+								for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++) // last entry is _MAX or hidden
+								{
+									FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
+									EPVVisualizationMode Mode = static_cast<EPVVisualizationMode>(EnumPtr->GetValueByIndex(i));
+
+									RenderModeSelectionSection.AddMenuEntry(
+										NAME_None,
+										ModeName,
+										FText(),
+										FSlateIcon(),
+										FUIAction(
+											FExecuteAction::CreateSPLambda(this, [this, Mode]
+												{
+													OnVisualizationModeChanged(Mode);
+												}
+											),
+											FCanExecuteAction::CreateSPLambda(this, [this, Mode]
+												{
+													if (Mode != EPVVisualizationMode::Default)
+													{
+														TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(Mode);
+														for (EPVRenderType RenderType : RenderTypes)
+														{
+															if (!SupportedRenderTypes.Contains(RenderType))
+															{
+																return false;
+															}
+														}
+													}
+
+													return true;
+												}),
+											FIsActionChecked::CreateSPLambda(this, [this, Mode]
+												{
+													return CurrentVisualizationMode == Mode;
+												}
+											)
+										),
+										EUserInterfaceActionType::RadioButton
+									);
+								}
+							}
 						}
-	             ),
-	             false,
-	             FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.Visualizers")
-	          );
-	          Entry.ToolBarData.ResizeParams.ClippingPriority = 1100;
-	       }
-	    )
-	 );
+					),
+					false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.Visualizers")
+				);
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 1100;
+			}
+		)
+	);
 }
 
 void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
@@ -625,6 +777,17 @@ void SPVEditorViewport::PopulateStatsOverlayText(const TArrayView<FText> TextIte
 	}
 	
 	StatsOverlayText->SetText(FinalText.ToText());
+}
+
+void SPVEditorViewport::PopulateLegendOverlayText(const TArrayView<TPair<FColor, FText>> LegendItems)
+{
+	static FText LegendStyle = FText::FromString(TEXT("<block hex=\"{0}\">          </>\t<TextBlock.ShadowedText>{1}</>"));
+
+	LegendData.Empty();
+	for (const auto& [Color, Text] : LegendItems)
+	{
+		LegendData.Add(MakeShared<FText>(FText::Format(LegendStyle, FText::FromString(Color.ToHex()), Text)));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

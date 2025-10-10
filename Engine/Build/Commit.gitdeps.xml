@@ -105224,6 +105224,7 @@
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/UE4_Mannequin__normals.uasset" Hash="2e0f5562c96c02034436d86bbb89a20c4839299e" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/Viewport_Mannequin.uasset" Hash="1885fc6c17ad6ecb807ad77fa5ea21d72a7f4d37" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Mannequin/Viewport_Mannequin_T_Pose.uasset" Hash="a74b452e68a13a90014d8143f8b55b11466e3cd5" />
+    <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Materials/FoliageAttachmentPointMaterial.uasset" Hash="e55af119ce0437aa3fa8aef8cae1c05a67baca38" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Materials/TextBackgroundMat.uasset" Hash="cf143b0d76eed8db2ab12eeaeb86e45e473761d4" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/Materials/TextMaterial.uasset" Hash="b457ca4d6ea30d5c72b33d48451d935d3e837891" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets/Maps/Asset_Zoo.umap" Hash="d73a3dacdd5cfc0063306cadddf83825a0d8528a" />
@@ -220107,6 +220108,7 @@
     <Blob Hash="e559616394b38c56fb946cb8b52232eaa6bd5515" Size="133280" PackHash="b00b00de1404e9d1cd5d8fb646658222b50a486e" PackOffset="1109008" />
     <Blob Hash="e559f8734796e5b806ca7768d208b330319031a5" Size="712966" PackHash="93361d2867c64fbd642113169e5be832cdf337c2" PackOffset="752406" />
     <Blob Hash="e55ae6d68bd18fb81e391fa30b958dd6941aa7d8" Size="250" PackHash="504ab066b887e1833a13ce2b751becbe3b93d2fb" PackOffset="1126211" />
+    <Blob Hash="e55af119ce0437aa3fa8aef8cae1c05a67baca38" Size="12295" PackHash="65950636af24ce96910a556d5d9f94c82721be00" PackOffset="8" />
     <Blob Hash="e55b4658f76861ee0f3726b72a8c11283ee8bdfe" Size="637" PackHash="772740b0d99e16941f81a228c45e14b1f811e8e6" PackOffset="2032437" />
     <Blob Hash="e55b9e0e8fcbae758ecdc9037b7277f58cc8e677" Size="21463" PackHash="745e7e2426a5ce3073f7ad6464b76cea086bf168" PackOffset="1086823" />
     <Blob Hash="e55c6a1d143282df4018b0d3653e3e27fa92d74c" Size="9432" PackHash="296ba0bbc11a26ab341baa6385edb13279e36cff" PackOffset="112792" />
@@ -233328,6 +233330,7 @@
     <Pack Hash="657652dd38ceb36721c6d4472f80a5e8f87d2b2a" Size="8257544" CompressedSize="3391247" RemotePath="UnrealEngine-44397734" />
     <Pack Hash="6577c2bb1209d5d8d3a7aa68677e1ac5a83bae51" Size="2096409" CompressedSize="778230" RemotePath="UnrealEngine-44395959" />
     <Pack Hash="6577cb9168ca4ed6f007f53b754ae03f9ba65190" Size="2090864" CompressedSize="961379" RemotePath="UnrealEngine-33808901" />
+    <Pack Hash="65950636af24ce96910a556d5d9f94c82721be00" Size="12303" CompressedSize="6661" RemotePath="UnrealEngine-46766140" />
     <Pack Hash="6595b1eb6f426e29ba0412fb871eb74c19f26b12" Size="1559342" CompressedSize="499052" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="659bf493fa35efc17ccf0015bb70d0bc077705f2" Size="2097154" CompressedSize="209189" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="659fee3d9f96c389702503b4e0678188ef9043f4" Size="1594265" CompressedSize="290440" RemotePath="UnrealEngine-25357016" />

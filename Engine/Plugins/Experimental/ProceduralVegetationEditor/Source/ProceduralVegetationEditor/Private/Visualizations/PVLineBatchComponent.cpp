@@ -90,7 +90,7 @@ void UPVLineBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface
 			Line.EndPos,
 			Line.Color,
 			Line.DepthPriorityGroup,
-			3.0f,
+			2.0f,
 			0,
 			true
 		);

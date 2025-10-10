@@ -13,12 +13,13 @@ struct FPCGContext;
 UENUM()
 enum class EPVRenderType : uint8
 {
-	None 		= 0,
-	PointData 	= 1 << 0,
-	Mesh 		= 1 << 1,
-	Foliage 	= 1 << 2,
-	Bones 		= 1 << 3,
-	FoliageGrid = 1 << 4,
+	None 				= 0,
+	PointData 			= 1 << 0,
+	Mesh 				= 1 << 1,
+	Foliage 			= 1 << 2,
+	Bones 				= 1 << 3,
+	FoliageGrid 		= 1 << 4,
+	FoliageAttachments	= 1 << 5,
 
 	// Add new renter type above
 	Count	

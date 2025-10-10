@@ -80,6 +80,8 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 	UPCGEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UPCGEngineSubsystem>();
 
 	check(Subsystem);
+
+	Subsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPVEditor::OnGraphExecuted);
 	
 	const FPCGDefaultExecutionSourceParams Params
 	{
@@ -319,7 +321,6 @@ void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 		ViewportWidgets[0]->OnNodeInspectionChanged(Settings);
 		
 		NodeBeingInspected = InNode;
-		CollectionBeingInspected = SelectedCollection;
 		
 		UpdateCollectionSpreadSheet(InNode->GetPCGNode());
 		
@@ -347,22 +348,31 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 
 	if (UPCGNode* SelectedNode = GetSelectedNode() ? GetSelectedNode()->GetPCGNode() : nullptr)
 	{
-		SelectedCollection = MakeShared<FManagedArrayCollection>();
-		FName OutputName;
-		GetCollectionFromNode(SelectedNode, OutputName, *SelectedCollection);
-		
 		if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(SelectedNode->GetSettings()))
 		{
 			const UPVBaseSettings* InspectionSettings = GetNodeSettings(NodeBeingInspected);
 			if (!InspectionSettings || !InspectionSettings->bLockInspection)
 			{
 				ChangeNodeInspection(EdNode);
-
-				TArray<FText> OverlayStats;
-				GatherStats(OverlayStats);
-				ViewportWidgets[0]->PopulateStatsOverlayText(OverlayStats);
 			}
 		}	
+	}
+}
+
+void FPVEditor::OnGraphExecuted(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InExecutionSource,
+	EPCGGenerationStatus InGenerationStatus)
+{
+	UpdateInspectedCollection();
+	UpdateStats();
+}
+
+void FPVEditor::UpdateInspectedCollection()
+{
+	if (const UPCGNode* InspectedNode = NodeBeingInspected ? NodeBeingInspected->GetPCGNode() : nullptr)
+	{
+		CollectionBeingInspected = MakeShared<FManagedArrayCollection>();
+		FName OutputName;
+		GetCollectionFromNode(InspectedNode, OutputName, *CollectionBeingInspected);
 	}
 }
 
@@ -764,6 +774,26 @@ FReply FPVEditor::ExportInternal()
 	return FReply::Handled();
 }
 
+void FPVEditor::UpdateStats()
+{
+	if (ViewportWidgets.IsEmpty() || NodeBeingInspected == nullptr)
+	{
+		return;
+	}
+
+	const UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
+
+	TArray<FText> OverlayStats;
+	GatherStats(OverlayStats);
+	ViewportWidgets[0]->PopulateStatsOverlayText(OverlayStats);
+	
+	ViewportWidgets[0]->SetOverlayText(
+		NodeBeingInspectedSettings->bLockInspection
+		? NodeBeingInspected->GetNodeTitle(ENodeTitleType::FullTitle)
+		: FText::GetEmpty()
+	);
+}
+
 void FPVEditor::OnLockNodeSelection()
 {
 	UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
@@ -782,22 +812,8 @@ void FPVEditor::OnLockNodeSelection()
 			ChangeNodeInspection(GetSelectedNode());
 		}
 	}
-	if (ViewportWidgets.IsEmpty())
-	{
-		return;
-	}
-
-	NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
-
-	TArray<FText> OverlayStats;
-	GatherStats(OverlayStats);
-	ViewportWidgets[0]->PopulateStatsOverlayText(OverlayStats);
 	
-	ViewportWidgets[0]->SetOverlayText(
-		NodeBeingInspectedSettings->bLockInspection
-		? NodeBeingInspected->GetNodeTitle(ENodeTitleType::FullTitle)
-		: FText::GetEmpty()
-	);
+	UpdateStats();
 }
 
 TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
@@ -930,6 +946,11 @@ void FPVEditor::UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode)
 
 void FPVEditor::GatherStats(TArray<FText>& OverlayStats)
 {
+	if (CollectionBeingInspected == nullptr)
+	{
+		return;
+	}
+	
 	if (CollectionBeingInspected->HasGroup(PV::GroupNames::PointGroup))
 	{
 		const int32 NumPoints = CollectionBeingInspected->NumElements(PV::GroupNames::PointGroup);

@@ -80,5 +80,5 @@ protected:
 	TArray<FPVLineInfo> Lines;
 
 private:
-	const float PointSize = 7.5f;
+	const float PointSize = 5.0f;
 };

@@ -12,15 +12,25 @@
 UENUM()
 enum class EPVVisualizationMode : uint8
 {
-	Default			UMETA(DisplayName = "Default"),
-	PointData		UMETA(DisplayName = "Point data"),
-	Mesh			UMETA(DisplayName = "Mesh"),
-	FoliageGrid		UMETA(DisplayName = "Foliage grid"),
-	Bones			UMETA(DisplayName = "Bones"),
-	PointDataMesh	UMETA(DisplayName = "Point data + Mesh"),
-	FoliageMesh		UMETA(DisplayName = "Foliage + Mesh"),
-	BonesMesh		UMETA(DisplayName = "Bones + Mesh")
+	Default							UMETA(DisplayName = "Default"),
+	PointData						UMETA(DisplayName = "Point data"),
+	Mesh							UMETA(DisplayName = "Mesh"),
+	FoliageGrid						UMETA(DisplayName = "Foliage grid"),
+	Bones							UMETA(DisplayName = "Bones"),
+	PointDataMesh					UMETA(DisplayName = "Point data + Mesh"),
+	PointDataFoliageAttachment		UMETA(DisplayName = "Point data + Foliage attachments"),
+	FoliageMesh						UMETA(DisplayName = "Foliage + Mesh"),
+	FoliageAttachmentMesh			UMETA(DisplayName = "Foliage attachments + Mesh"),
+	BonesMesh						UMETA(DisplayName = "Bones + Mesh")
 };
+
+struct FLegendData
+{
+	FLinearColor Color;
+	FText Text;
+};
+
+class UMeshComponent;
 
 class UPVBaseSettings;
 class UPVEditorSettings;
@@ -37,6 +47,15 @@ public:
 	TSharedPtr<SWidget> MannequinOffsetWidget = nullptr;
 };
 
+UCLASS(MinimalAPI)
+class UPVFoliageComponentsContext : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	TSharedPtr<TArray<TObjectPtr<UMeshComponent>>> FoliageComponents = nullptr;
+};
+
 class SPVEditorViewport : public SPCGEditorViewport
 {
 public:
@@ -51,6 +70,9 @@ public:
 
 	void SetOverlayText(const FText& CurrentlyLockedNodeName = FText::GetEmpty());
 	void PopulateStatsOverlayText(const TArrayView<FText> TextItems);
+	void PopulateLegendOverlayText(const TArrayView<TPair<FColor, FText>> LegendItems);
+
+	TSharedPtr<TArray<TObjectPtr<UMeshComponent>>> FoliageComponents;
 
 protected:
 	//~ Begin SEditorViewport Interface
@@ -60,6 +82,7 @@ protected:
 
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
+
 
 private:
 	void InitVisualizationScene();
@@ -82,6 +105,7 @@ private:
 	void SetMannequinOffset(float NewValue, bool bSaveConfig = false) const;
 
 	static UPVMannequinWidgetContext* CreateMannequinWidgetContext(TSharedPtr<SWidget> InOffsetWidget);
+	UPVFoliageComponentsContext* CreateFoliageComponentsContext();
 
 	TArray<EPVRenderType> SupportedRenderTypes;
 	EPVVisualizationMode CurrentVisualizationMode = EPVVisualizationMode::Default;
@@ -102,6 +126,7 @@ private:
 	bool bIsPreviewingLockedNode = false;
 	TSharedPtr<SRichTextBlock> OverlayText;
 	TSharedPtr<SRichTextBlock> StatsOverlayText;
+	TArray<TSharedPtr<FText>> LegendData;
 
 	TSharedPtr<FSlateBrush> PreviewNodeBackgroundBrush;
 };

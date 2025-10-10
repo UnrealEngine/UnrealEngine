@@ -77,7 +77,7 @@ namespace PV::Utilities
 
 				if(StaticFoliageMesh)
 				{
-					UInstancedStaticMeshComponent* InstancedComponent = NewObject<UInstancedStaticMeshComponent>(InParent != nullptr ? InParent->GetPackage() : GetTransientPackage(), NAME_None);
+					UInstancedStaticMeshComponent* InstancedComponent = NewObject<UInstancedStaticMeshComponent>(InParent != nullptr ? InParent->GetPackage() : GetTransientPackage(), StaticFoliageMesh->GetFName());
 					InstancedComponent->SetStaticMesh(StaticFoliageMesh);
 					OutInstancedComponentMap.Add(FoliageName, InstancedComponent);
 					InCallback.ExecuteIfBound(InstancedComponent);
@@ -96,7 +96,7 @@ namespace PV::Utilities
 					UE_LOG(LogProceduralVegetation, Warning, TEXT("Instanced Skinned Mesh component only works with nanite meshes make sure nanite is enabled for mesh {%s}"), *FoliageName);
 #endif
 					
-					UInstancedSkinnedMeshComponent* InstancedComponent = NewObject<UInstancedSkinnedMeshComponent>(InParent != nullptr ? InParent->GetPackage() : GetTransientPackage(), NAME_None);
+					UInstancedSkinnedMeshComponent* InstancedComponent = NewObject<UInstancedSkinnedMeshComponent>(InParent != nullptr ? InParent->GetPackage() : GetTransientPackage(), SkeletalFoliageMesh->GetFName());
 					InstancedComponent->SetSkinnedAssetAndUpdate(SkeletalFoliageMesh);
 					OutInstancedComponentMap.Add(FoliageName, InstancedComponent);
 					InCallback.ExecuteIfBound(InstancedComponent);

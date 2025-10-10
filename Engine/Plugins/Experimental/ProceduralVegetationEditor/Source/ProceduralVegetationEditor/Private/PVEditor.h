@@ -46,7 +46,11 @@ protected:
 	virtual void OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection) override;
 	// ~End FPCGEditor interface
 
-	bool bGenerationInProgress = false;
+	void OnGraphExecuted(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InExecutionSource,
+	EPCGGenerationStatus InGenerationStatus);
+
+	void UpdateInspectedCollection();
+
 	TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
 
 private:
@@ -56,7 +60,6 @@ private:
 
 	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
 	TSharedPtr<FManagedArrayCollection> CollectionBeingInspected = nullptr;
-	TSharedPtr<FManagedArrayCollection> SelectedCollection = nullptr;
 	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
 	
 	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
@@ -77,6 +80,8 @@ private:
 	void OnExport_Clicked();
 
 	FReply ExportInternal();
+
+	void UpdateStats();
 	
 	void OnLockNodeSelection();
 
