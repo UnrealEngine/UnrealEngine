@@ -22,9 +22,6 @@ namespace EpicGames.UBA.Impl
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint GetDefaultLogWriter();
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern nint CreateCallbackLogWriter(BeginScopeCallback begin, EndScopeCallback end, LogCallback log);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -94,5 +91,30 @@ namespace EpicGames.UBA.Impl
 		#endregion
 
 		void Log(LogEntryType type, nint ptr, uint len) => Log(type, Marshal.PtrToStringAuto(ptr, (int)len) ?? String.Empty);
+	}
+
+	internal class NullLogger : ILogger
+	{
+		#region DllImport
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern nint LogWriter_GetNull();
+		#endregion
+
+		/// <inheritdoc/>
+		public void BeginScope() { }
+		/// <inheritdoc/>
+		public void EndScope() { }
+		/// <inheritdoc/>
+		public void Log(LogEntryType type, string message) { }
+		/// <inheritdoc/>
+		public nint GetHandle() => LogWriter_GetNull();
+		/// <inheritdoc/>
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+		/// <inheritdoc/>
+		protected virtual void Dispose(bool disposing) { }
 	}
 }

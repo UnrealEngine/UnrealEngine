@@ -17,7 +17,7 @@ namespace EpicGames.UBA
 		/// <param name="crypto">Enable crypto by using a 32 character crypto string (representing a 16 byte value)</param>
 		/// <returns></returns>
 		public abstract bool StartServer(string ip = "", int port = -1, string crypto = "");
-		
+
 		/// <summary>
 		/// Stop the server
 		/// </summary>
@@ -57,5 +57,10 @@ namespace EpicGames.UBA
 		{
 			return new ServerImpl(maxWorkers, sendSize, logger, useQuic);
 		}
+
+		/// <summary>
+		/// Create a null server
+		/// </summary>
+		public static IServer CreateNullServer() => new NullServer();
 	}
 }

@@ -66,5 +66,10 @@ namespace EpicGames.UBA
 		{
 			return new LoggerImpl(logger);
 		}
+
+		/// <summary>
+		/// Creates null logger
+		/// </summary>
+		public static ILogger CreateNullLogger() => new NullLogger();
 	}
 }

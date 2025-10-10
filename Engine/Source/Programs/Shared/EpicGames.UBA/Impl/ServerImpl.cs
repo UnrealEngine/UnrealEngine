@@ -92,4 +92,31 @@ namespace EpicGames.UBA.Impl
 
 		#endregion
 	}
+
+	/// <summary>
+	/// Null server
+	/// </summary>
+	internal class NullServer : IServer
+	{
+		/// <inheritdoc/>
+		public bool StartServer(string ip = "", int port = -1, string crypto = "") => false;
+		/// <inheritdoc/>
+		public void StopServer() { }
+		/// <inheritdoc/>
+		public bool AddNamedConnection(string name) => false;
+		/// <inheritdoc/>
+		public bool AddClient(string ip, int port, string crypto = "") => false;
+		/// <inheritdoc/>
+		public void SetClientsConfig(string path) { }
+		/// <inheritdoc/>
+		public nint GetHandle() => 0;
+		/// <inheritdoc/>
+		public void Dispose()
+		{
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
+		/// <inheritdoc/>
+		protected virtual void Dispose(bool disposing) { }
+	}
 }
