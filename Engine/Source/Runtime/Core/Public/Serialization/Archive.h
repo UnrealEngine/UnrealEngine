@@ -1076,8 +1076,8 @@ public:
 // These will be private in FArchive
 protected:
 	/**
-	 * Provider of data and API specific to UPackage::Save2. Required by archives used from UPackage::Save2, and required for cook saves of packages.
-	 * nullptr means the archive is not one from UPackage::Save2 and is not being called from a cook save.
+	 * Provider of data and API specific to UPackage::Save. Required by archives used from UPackage::Save, and required for cook saves of packages.
+	 * nullptr means the archive is not one from UPackage::Save and is not being called from a cook save.
 	 */
 	FArchiveSavePackageData* SavePackageData = nullptr;
 	

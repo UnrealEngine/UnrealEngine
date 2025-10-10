@@ -1169,7 +1169,7 @@ public:
 		const FSavePackageArgs& SaveArgs);
 
 	/**
-	 * Save a list of packages concurrently using Save2 mechanism
+	 * Save a list of packages concurrently.
 	 * SaveConcurrent is currently experimental and shouldn't be used until it can safely replace Save.
 	 */
 	COREUOBJECT_API static ESavePackageResult SaveConcurrent(TArrayView<FPackageSaveInfo> InPackages,
@@ -1203,8 +1203,5 @@ public:
 	* @return true if Package contains no more assets.
 	*/
 	COREUOBJECT_API static bool IsEmptyPackage(UPackage* Package, const UObject* LastReferencer = NULL);
-
-private:
-	static FSavePackageResultStruct Save2(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename, const FSavePackageArgs& SaveArgs);
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

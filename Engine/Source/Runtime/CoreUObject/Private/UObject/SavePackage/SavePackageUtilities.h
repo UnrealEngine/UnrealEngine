@@ -19,7 +19,7 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
-// This file contains private utilities shared by UPackage::Save and UPackage::Save2 
+// This file contains private utilities used by UPackage::Save
 
 class FCbFieldView;
 class FCbWriter;
@@ -120,7 +120,7 @@ using FSavePackageOutputFileArray = TArray<FSavePackageOutputFile, TInlineAlloca
 
  /**
   * Helper structure to encapsulate sorting a linker's import table alphabetically
-  * @note Save2 should not have to use this sorting long term
+  * @note We should be able to remove this and use less expensive sort order.
   */
 struct FObjectImportSortHelper
 {
@@ -134,7 +134,7 @@ struct FObjectImportSortHelper
 
 /**
  * Helper structure to encapsulate sorting a linker's export table alphabetically
- * @note Save2 should not have to use this sorting long term
+  * @note We should be able to remove this and use less expensive sort order.
  */
 struct FObjectExportSortHelper
 {
@@ -146,7 +146,7 @@ struct FObjectExportSortHelper
 	static void SortExports(FLinkerSave* Linker);
 };
 
-// Utility functions used by both UPackage::Save and/or UPackage::Save2
+// Utility functions used by UPackage::Save
 namespace UE::SavePackageUtilities
 {
 
