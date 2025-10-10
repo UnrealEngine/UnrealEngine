@@ -24,6 +24,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
+#include "Widgets/Text/STextBlock.h"
 
 class FSlateRect;
 struct FSlateBrush;
@@ -45,16 +46,38 @@ void SObjectNameEditableTextBox::Construct( const FArguments& InArgs )
 	Objects = InArgs._Objects;
 	ObjectNameEditSinkRegistry = InArgs._Registry;
 
-	ChildSlot
-	[
-		SAssignNew(TextBox, SInlineEditableTextBlock)
+
+	SAssignNew(TextBox, SInlineEditableTextBlock)
 		.Style(FAppStyle::Get(), "DetailsView.NameTextBlockStyle")
-		.Text( this, &SObjectNameEditableTextBox::GetNameText )
-		.ToolTipText( this, &SObjectNameEditableTextBox::GetNameTooltipText )
-		.Visibility( this, &SObjectNameEditableTextBox::GetNameVisibility )
-		.OnTextCommitted( this, &SObjectNameEditableTextBox::OnNameTextCommitted )
-		.IsReadOnly( this, &SObjectNameEditableTextBox::IsReadOnly )
-		.OnVerifyTextChanged_Static(&FActorEditorUtils::ValidateActorName)
+		.Text(this, &SObjectNameEditableTextBox::GetNameText)
+		.ToolTipText(this, &SObjectNameEditableTextBox::GetNameTooltipText)
+		.Visibility(this, &SObjectNameEditableTextBox::GetNameVisibility)
+		.OnTextCommitted(this, &SObjectNameEditableTextBox::OnNameTextCommitted)
+		.IsReadOnly(this, &SObjectNameEditableTextBox::IsReadOnly)
+		.OnVerifyTextChanged_Static(&FActorEditorUtils::ValidateActorName);
+
+	const bool bShouldUseMiddleEllipsis = true; // GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
+
+	TSharedPtr<STextBlock> SuffixTextBlock = SNew(STextBlock)
+		.Text(this, &SObjectNameEditableTextBox::GetObjectDisplayNameSuffix)
+		.Visibility(this, &SObjectNameEditableTextBox::GetNameSuffixVisibility)
+		.IsEnabled(false);
+
+	ChildSlot
+	[	
+		SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillContentWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				TextBox.ToSharedRef()
+			]
+			+ SHorizontalBox::Slot()
+			.FillContentWidth(1000.0f)
+			.VAlign(VAlign_Center)
+			[
+				SuffixTextBlock.ToSharedRef()
+			]
 	];
 }
 
@@ -323,6 +346,47 @@ FText SObjectNameEditableTextBox::GetObjectDisplayName(TWeakObjectPtr<UObject> O
 	// this shouldn't happen but let's be safe and just give the default name
 	return FText::FromString(ObjectPtr->GetName());
 }
+
+EVisibility SObjectNameEditableTextBox::GetNameSuffixVisibility() const
+{
+	if (const TSharedPtr<const UE::EditorWidgets::FObjectNameEditSinkRegistry> RegistryPtr = ObjectNameEditSinkRegistry.Pin())
+	{
+		if (Objects.Num() == 1)
+		{
+			if (const UObject* const ObjectPtr = Objects[0].Get())
+			{
+				const TSharedPtr<const UE::EditorWidgets::IObjectNameEditSink> ObjectNameEditPtr = RegistryPtr->GetObjectNameEditSinkForClass(ObjectPtr->GetClass());
+				if (ObjectNameEditPtr)
+				{
+					return ObjectNameEditPtr->ObjectDisplayNameHasSuffix(ObjectPtr) ? EVisibility::Visible : EVisibility::Collapsed;
+				}
+			}
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+FText SObjectNameEditableTextBox::GetObjectDisplayNameSuffix() const
+{
+	if (const TSharedPtr<const UE::EditorWidgets::FObjectNameEditSinkRegistry> RegistryPtr = ObjectNameEditSinkRegistry.Pin())
+	{
+		if (Objects.Num() == 1)
+		{
+			if (const UObject* const ObjectPtr = Objects[0].Get())
+			{
+				const TSharedPtr<const UE::EditorWidgets::IObjectNameEditSink> ObjectNameEditPtr = RegistryPtr->GetObjectNameEditSinkForClass(ObjectPtr->GetClass());
+				if (ObjectNameEditPtr)
+				{
+					return ObjectNameEditPtr->GetObjectDisplayNameSuffix(ObjectPtr);
+				}
+			}
+		}
+	}
+
+	return FText();
+}
+
 
 // No code beyond this point
 #undef LOCTEXT_NAMESPACE
