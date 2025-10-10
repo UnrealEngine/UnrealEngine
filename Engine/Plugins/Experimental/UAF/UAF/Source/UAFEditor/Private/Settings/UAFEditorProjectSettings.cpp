@@ -6,4 +6,5 @@
 
 UUAFEditorProjectSettings::UUAFEditorProjectSettings()
 {
+	UAFBrowserCategoryConfiguration = "/UAFAnimGraph/Internal/TABC_UAFBrowserDefaultConfig.TABC_UAFBrowserDefaultConfig";
 }
