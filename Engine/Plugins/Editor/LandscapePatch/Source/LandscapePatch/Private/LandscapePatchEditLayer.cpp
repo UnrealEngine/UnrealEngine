@@ -344,7 +344,7 @@ void ULandscapePatchEditLayer::RequestLandscapeUpdate(bool bInUserTriggered /* =
 	}
 
 	// TODO: Consider passing a parameter down to say when we're not updating height, only weights, when that is the case
-	OwningLandscape->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, bInUserTriggered || !UE::GetIsEditorLoadingPackage());
+	OwningLandscape->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, bInUserTriggered && !UE::GetIsEditorLoadingPackage());
 }
 
 bool ULandscapePatchEditLayer::ShouldPatchBeIncludedInList(const ULandscapePatchComponent* Patch) const
