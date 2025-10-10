@@ -2537,6 +2537,18 @@ void UPCGGraphInstance::TeardownCallbacks()
 	}
 }
 
+TOptional<FPCGGraphToolData> UPCGGraphInstance::GetGraphToolData() const
+{
+	TOptional<FPCGGraphToolData> GraphToolData = GetGraph() ? GetGraph()->GetGraphToolData() : TOptional<FPCGGraphToolData>();
+
+	if (GraphToolData.IsSet())
+	{
+		GraphToolData->ApplyOverrides(ToolDataOverrides);
+	}
+	
+	return GraphToolData;
+}
+
 void UPCGGraphInstance::SetupCallbacks()
 {
 	if (FPCGContext::IsInitializingSettings())

@@ -2,13 +2,34 @@
 
 #pragma once
 
+#include "PCGGraph.h"
+
 #include "InteractiveTool.h"
 #include "StatusBarSubsystem.h"
 #include "Toolkits/BaseToolkit.h"
 
 #include "Widgets/SPCGEdModeAcceptToolOverlay.h"
+#include "Widgets/Views/STileView.h"
 
+class SPCGToolPresetSection;
 class UPCGInteractiveTool;
+
+/** A customized Toolkit Builder used for the PCG Editor Mode  */
+class FPCGEditorModeToolkitBuilder : public FToolkitBuilder
+{
+public:
+	explicit FPCGEditorModeToolkitBuilder(FToolkitBuilderArgs& Args);
+
+protected:
+	virtual void UpdateContentForCategory(FName InActiveCategoryName, FText InActiveCategoryText) override;
+};
+
+struct FPCGToolPalette : FToolPalette
+{
+	FPCGToolPalette(TSharedPtr<FUICommandInfo> InLoadToolPaletteAction, const TArray<TSharedPtr<FUICommandInfo>>& InPaletteActions);
+
+	/** Future custom properties go here. */
+};
 
 /** The basic toolkit needed to show the docked editor mode panel and set up the tool shelves and details views. */
 class FPCGEditorModeToolkit : public FModeToolkit
@@ -56,6 +77,9 @@ public:
 	FReply OnAcceptButtonClicked() const;
 	FReply OnCancelButtonClicked() const;
 
+	void UpdatePresets();
+
+	TSharedPtr<FPCGToolPalette> GetActivePCGToolPalette() const;
 private:
 	void RegisterToolkitCallbacks();
 	void UnregisterToolkitCallbacks();
@@ -73,13 +97,19 @@ private:
 	/** A utility function to create additional widgets for the Toolkit. */
 	void CreateWidgets();
 
+	void OnActivePaletteChanged();
+
 	/** UI overlay in the viewport to accept or cancel the current tool. */
 	TSharedPtr<SPCGEdModeAcceptToolOverlay> AcceptToolWidget;
 
+	TSharedPtr<SPCGToolPresetSection> ToolPresetSection;
+	
 	/** Currently only used to cancel the current tool. */
 	FDelegateHandle ActivePaletteChangedHandle;
 
 	FStatusBarMessageHandle ActiveToolMessageHandle;
 	FText ActiveWarning{};
 	FInteractiveToolInfo CachedActiveToolInfo;
+
+	TOptional<FName> LastPaletteWithActiveTool;
 };

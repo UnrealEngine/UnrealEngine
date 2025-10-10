@@ -169,53 +169,31 @@ void UPCGEditorMode::Enter()
 		}
 	});
 
-#if USE_PCG_MODE_GRAPHS_AS_BUTTONS
-	for(TSharedPtr<FUICommandInfo> ToolCommandInfo : FPCGEditorModeToolCommands::Get().GetLineContextToolCommands())
-	{
-		UPCGDrawSplineToolBuilder* SplineToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
-		SplineToolBuilder->SetToolGraph(CastChecked<UPCGGraph>(FSoftObjectPath(ToolCommandInfo->GetCommandName().ToString()).TryLoad()));
-		SplineToolBuilder->SetIsSplineSurface(false);
-		RegisterTool(ToolCommandInfo, ToolCommandInfo->GetCommandName().ToString(), SplineToolBuilder);
-	}
-
-	UPCGDrawSplineToolBuilder* SplineSurfaceToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
-	SplineSurfaceToolBuilder->SetIsSplineSurface(false);
-
-	// Add spline surface tools here
+	FPCGEditorModeToolCommands& ToolManagerCommands = FPCGEditorModeToolCommands::Get();
 	
-	for(TSharedPtr<FUICommandInfo> ToolCommandInfo : FPCGEditorModeToolCommands::Get().GetPaintContextToolCommands())
+	{
+		UPCGDrawSplineToolBuilder* DrawSplineToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
+		DrawSplineToolBuilder->SetSplineToolClass(UPCGDrawSplineTool::StaticClass());
+		RegisterTool(ToolManagerCommands.EnableDrawSplineTool, UPCGInteractiveToolSettings_Spline::StaticGetToolTag().ToString(), DrawSplineToolBuilder);
+	}
+	
+	{
+		UPCGDrawSplineToolBuilder* DrawSurfaceToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
+		DrawSurfaceToolBuilder->SetSplineToolClass(UPCGDrawSplineSurfaceTool::StaticClass());
+		RegisterTool(ToolManagerCommands.EnableDrawSurfaceTool, UPCGInteractiveToolSettings_SplineSurface::StaticGetToolTag().ToString(), DrawSurfaceToolBuilder);
+	}
+	
 	{
 		UPCGPaintToolBuilder* PaintToolBuilder = NewObject<UPCGPaintToolBuilder>();
-		PaintToolBuilder->SetToolGraph(CastChecked<UPCGGraph>(FSoftObjectPath(ToolCommandInfo->GetCommandName().ToString()).TryLoad()));
-		
-		RegisterTool(ToolCommandInfo, ToolCommandInfo->GetCommandName().ToString(), PaintToolBuilder);
+		RegisterTool(ToolManagerCommands.EnablePaintTool, UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag().ToString(), PaintToolBuilder);
 	}
-
-	for(TSharedPtr<FUICommandInfo> ToolCommandInfo : FPCGEditorModeToolCommands::Get().GetVolumeContextToolCommands())
+	
 	{
 		UPCGVolumeToolBuilder* VolumeToolBuilder = NewObject<UPCGVolumeToolBuilder>();
-		VolumeToolBuilder->SetToolGraph(CastChecked<UPCGGraph>(FSoftObjectPath(ToolCommandInfo->GetCommandName().ToString()).TryLoad()));
-		RegisterTool(ToolCommandInfo, ToolCommandInfo->GetCommandName().ToString(), VolumeToolBuilder);
+		RegisterTool(ToolManagerCommands.EnableVolumeTool, UPCGInteractiveToolSettings_Volume::StaticGetToolTag().ToString(), VolumeToolBuilder);
 	}
-#else
-	const FPCGEditorModeToolCommands& ToolManagerCommands = FPCGEditorModeToolCommands::Get();
-
-	UPCGDrawSplineToolBuilder* DrawSplineToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
-	DrawSplineToolBuilder->SetSplineToolClass(UPCGDrawSplineTool::StaticClass());
-	RegisterTool(ToolManagerCommands.EnableDrawSplineTool, TEXT("DrawSpline"), DrawSplineToolBuilder);
-
-	UPCGDrawSplineToolBuilder* DrawSurfaceToolBuilder = NewObject<UPCGDrawSplineToolBuilder>();
-	DrawSurfaceToolBuilder->SetSplineToolClass(UPCGDrawSplineSurfaceTool::StaticClass());
-	RegisterTool(ToolManagerCommands.EnableDrawSurfaceTool, TEXT("DrawSurface"), DrawSurfaceToolBuilder);
-
-	UPCGPaintToolBuilder* PaintToolBuilder = NewObject<UPCGPaintToolBuilder>();
-	RegisterTool(ToolManagerCommands.EnablePaintTool, TEXT("Paint"), PaintToolBuilder);
-
-	UPCGVolumeToolBuilder* VolumeToolBuilder = NewObject<UPCGVolumeToolBuilder>();
-	RegisterTool(ToolManagerCommands.EnableVolumeTool, TEXT("Volume"), VolumeToolBuilder);
 
 	ToolManager->SelectActiveToolType(EToolSide::Left, "DrawSpline");
-#endif
 }
 
 void UPCGEditorMode::Exit()
@@ -415,7 +393,7 @@ void UPCGEditorMode::ConfigureRealTimeViewportsOverride(const bool bEnable)
 	}
 }
 
-const UPCGInteractiveToolSettings* UPCGEditorMode::GetCurrentToolSettings() const
+UPCGInteractiveToolSettings* UPCGEditorMode::GetCurrentToolSettings() const
 {
 	UInteractiveToolManager* ToolManager = GetToolManager();
 
