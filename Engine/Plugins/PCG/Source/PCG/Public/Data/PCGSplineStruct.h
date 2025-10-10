@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGCommon.h"
 #include "Metadata/PCGMetadataCommon.h"
 
 #include "CoreMinimal.h"
@@ -175,7 +176,7 @@ private:
 	FSpline Spline;
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	mutable UE::FSpinLock SpinLock;
+	mutable PCG::FLock Lock;
 	mutable TArray<FName> CachedSortedAttributeChannelNames;
 
 	UE_API bool ShouldUseSplineCurves() const;

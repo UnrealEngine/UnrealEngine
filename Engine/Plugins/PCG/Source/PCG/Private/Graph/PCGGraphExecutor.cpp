@@ -765,7 +765,7 @@ void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputRes
 
 	if (InInputResults.Num() > 0)
 	{
-		PCG::TScopeLock ScopeLock(TaskOutputsLock);
+		PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 		for (FPCGTaskId TaskId : InInputResults)
 		{
 			FOutputDataInfo& OutputDataInfo = TaskOutputs[TaskId];
@@ -782,7 +782,7 @@ void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputRes
 bool FPCGGraphExecutor::GetOutputData(FPCGTaskId TaskId, FPCGDataCollection& OutData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::GetOutputData);
-	PCG::TScopeLock ScopeLock(TaskOutputsLock);
+	PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 	if (FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(TaskId))
 	{
 		ensure(!OutputDataInfo->bCulled);
@@ -798,7 +798,7 @@ bool FPCGGraphExecutor::GetOutputData(FPCGTaskId TaskId, FPCGDataCollection& Out
 void FPCGGraphExecutor::ClearOutputData(FPCGTaskId TaskId)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ClearOutputData);
-	PCG::TScopeLock ScopeLock(TaskOutputsLock);
+	PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 	if (FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(TaskId); OutputDataInfo && ensure(OutputDataInfo->bNeedsManualClear))
 	{
 		TaskOutputs.Remove(TaskId);
@@ -875,7 +875,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 					TArray<FPCGGraphTask, TInlineAllocator<16>> NewReadyTasks;
 					{
 						PCG::TScopeLock ChildScopeLock(TasksLock);
-						PCG::TScopeLock OutputLock(TaskOutputsLock);
+						PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 
 						// Every X ScheduledTasks, we want to check the frame budget and early out if we consumed it.
 						const int32 MaxScheduledTasksPerBudgetCheck = 32;
@@ -1080,7 +1080,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 				if (bHasPausedDependencies)
 				{
 					PCG::TScopeLock PauseLock(PausedTaskSuccessorsLock);
-					PCG::TScopeLock OutputLock(TaskOutputsLock);
+					PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 					for (TSet<FPCGTaskId>::TIterator It = ActiveTask.Context->DynamicDependencies.CreateIterator(); It; ++It)
 					{
 						FPCGTaskId DependencyId = *It;
@@ -1919,7 +1919,7 @@ TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInter
 	TArray<FPCGGraphTask, TInlineAllocator<16>> NewReadyTasks;
 	{
 		PCG::TScopeLock ScopeLock(TasksLock);
-		PCG::TScopeLock OutputLock(TaskOutputsLock);
+		PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 
 		if (TaskSuccessors.RemoveAndCopyValue(FinishedTask, Successors))
 		{
@@ -2176,7 +2176,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& 
 	
 	if(Task.Inputs.Num() > 0)
 	{
-		PCG::TScopeLock OutputLock(TaskOutputsLock);
+		PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 		for (const FPCGGraphTaskInput& Input : Task.Inputs)
 		{
 			const FOutputDataInfo& TaskOutput = TaskOutputs.FindChecked(Input.TaskId);
@@ -2360,7 +2360,7 @@ void FPCGGraphExecutor::StoreResults(FPCGTaskId InTaskId, const FPCGDataCollecti
 	}
 
 	// Store output in map
-	PCG::TScopeLock OutputLock(TaskOutputsLock);
+	PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 	TaskOutputs.Add(InTaskId, MoveTemp(OutputDataInfo));
 }
 
@@ -2383,7 +2383,7 @@ void FPCGGraphExecutor::ClearResults()
 		}
 	}
 
-	PCG::TScopeLock OutputLock(TaskOutputsLock);
+	PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 
 	for (const TPair<FPCGTaskId, FOutputDataInfo>& TaskOutput : TaskOutputs)
 	{
@@ -2525,7 +2525,7 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 	{
 		{
 			// Store culled output
-			PCG::TScopeLock OutputLock(TaskOutputsLock);
+			PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 			for (const FPCGTaskId TaskId : AllRemovedTasks)
 			{
 				FOutputDataInfo CullDataInfo;
@@ -2574,7 +2574,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 
 	// Go through all data in the cached output map
 	{
-		PCG::TScopeLock ScopeLock(TaskOutputsLock);
+		PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 		for (auto& OutputDataEntry : TaskOutputs)
 		{
 			OutputDataEntry.Value.DataCollection.AddReferences(Collector);

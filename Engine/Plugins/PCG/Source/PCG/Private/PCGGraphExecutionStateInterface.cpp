@@ -121,7 +121,7 @@ IPCGGraphExecutionSource* FPCGSoftGraphExecutionSource::Get() const
 		IPCGGraphExecutionSource* InterfacePtr = CastChecked<IPCGGraphExecutionSource>(Object);
 		
 		{
-			UE::TScopeLock Lock(SpinLock);
+			PCG::TScopeLock ScopeLock(Lock);
 			if (!CachedWeakPtr.IsValid())
 			{
 				CachedWeakPtr = CastChecked<IPCGGraphExecutionSource>(Object);
@@ -142,7 +142,7 @@ void FPCGSoftGraphExecutionSource::Reset()
 	SoftObjectPtr = nullptr;
 	if (CachedWeakPtr.IsValid())
 	{
-		UE::TScopeLock Lock(SpinLock);
+		PCG::TScopeLock ScopeLock(Lock);
 		CachedWeakPtr.Reset();
 	}
 }

@@ -413,7 +413,7 @@ const TArray<FName>& FPCGSplineStruct::GetAttributeChannelNames() const
 		Channels.Sort([](const FName& A, const FName& B)
 			{ return A.ToString() < B.ToString(); });
 		
-		if (UE::TScopeLock Lock(SpinLock); Channels.Num() != CachedSortedAttributeChannelNames.Num())
+		if (PCG::TScopeLock ScopeLock(Lock); Channels.Num() != CachedSortedAttributeChannelNames.Num())
 		{
 			CachedSortedAttributeChannelNames = MoveTemp(Channels);
 		}

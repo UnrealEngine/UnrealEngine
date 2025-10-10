@@ -150,7 +150,7 @@ FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPo
 
 bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InDataIndex, FPCGTaggedData& OutData)
 {
-	UE::TScopeLock Lock(ReadbackLock);
+	PCG::TScopeLock Lock(ReadbackLock);
 
 	if (bReadbackDataProcessed)
 	{

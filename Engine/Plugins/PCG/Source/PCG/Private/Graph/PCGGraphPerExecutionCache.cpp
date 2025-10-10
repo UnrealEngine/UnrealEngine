@@ -7,7 +7,7 @@ UPCGData* FPCGPerExecutionCache::GetExecutionCachePCGData(FPCGTaskId InGraphExec
 	bOutFound = false;
 	if (InGraphExecutionTaskId != InvalidPCGTaskId)
 	{
-		UE::TScopeLock ScopeLock(Lock);
+		PCG::TSharedScopeLock ReadLock(Lock);
 		if (FPCGPerExecutionCacheEntry* PerExecutionCacheEntry = Entries.Find(InGraphExecutionTaskId))
 		{
 			TInstancedStruct<FPCGPerExecutionCacheData>& StructData = PerExecutionCacheEntry->Data[(uint8)InExecutionCacheDataType];
@@ -27,7 +27,7 @@ void FPCGPerExecutionCache::SetExecutionCachePCGData(FPCGTaskId InGraphExecution
 {
 	if (InGraphExecutionTaskId != InvalidPCGTaskId)
 	{
-		UE::TScopeLock ScopeLock(Lock);
+		PCG::TUniqueScopeLock WriteLock(Lock);
 		FPCGPerExecutionCacheEntry& PerExecutionCacheEntry = Entries.FindOrAdd(InGraphExecutionTaskId);
 		check(!PerExecutionCacheEntry.Data[(uint8)InExecutionCacheDataType].IsValid());
 		PerExecutionCacheEntry.Data[(uint8)InExecutionCacheDataType].InitializeAs<FPCGPerExecutionCachePCGData>(InData);
@@ -38,7 +38,7 @@ TOptional<FBox> FPCGPerExecutionCache::GetExecutionCacheBounds(FPCGTaskId InGrap
 {
 	if (InGraphExecutionTaskId != InvalidPCGTaskId)
 	{
-		UE::TScopeLock ScopeLock(Lock);
+		PCG::TSharedScopeLock ReadLock(Lock);
 		if (FPCGPerExecutionCacheEntry* PerExecutionCacheEntry = Entries.Find(InGraphExecutionTaskId))
 		{
 			TInstancedStruct<FPCGPerExecutionCacheData>& StructData = PerExecutionCacheEntry->Data[(uint8)InExecutionCacheDataType];
@@ -57,7 +57,7 @@ void FPCGPerExecutionCache::SetExecutionCacheBounds(FPCGTaskId InGraphExecutionT
 {
 	if (InGraphExecutionTaskId != InvalidPCGTaskId)
 	{
-		UE::TScopeLock ScopeLock(Lock);
+		PCG::TUniqueScopeLock WriteLock(Lock);
 		FPCGPerExecutionCacheEntry& PerExecutionCacheEntry = Entries.FindOrAdd(InGraphExecutionTaskId);
 		check(!PerExecutionCacheEntry.Data[(uint8)InExecutionCacheDataType].IsValid());
 		PerExecutionCacheEntry.Data[(uint8)InExecutionCacheDataType].InitializeAs<FPCGPerExecutionCacheBounds>(InBounds);
@@ -66,13 +66,13 @@ void FPCGPerExecutionCache::SetExecutionCacheBounds(FPCGTaskId InGraphExecutionT
 
 void FPCGPerExecutionCache::Clear()
 {
-	UE::TScopeLock ScopeLock(Lock);
+	PCG::TUniqueScopeLock WriteLock(Lock);
 	Entries.Empty();
 }
 
 void FPCGPerExecutionCache::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
-	UE::TScopeLock ScopeLock(Lock);
+	PCG::TSharedScopeLock ReadLock(Lock);
 	for (TMap<FPCGTaskId, FPCGPerExecutionCacheEntry>::TIterator It = Entries.CreateIterator(); It; ++It)
 	{
 		It.Value().AddStructReferencedObjects(Collector);

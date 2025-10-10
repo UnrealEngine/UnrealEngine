@@ -212,7 +212,7 @@ FPCGMetadataDomain* UPCGMetadata::FindOrCreateMetadataDomain(const FPCGMetadataD
 
 	if (!FoundMetadataDomain->IsValid())
 	{
-		UE::TScopeLock<UE::FSpinLock> Lock(MetadataDomainsSpinLock);
+		PCG::TScopeLock Lock(MetadataDomainsLock);
 		
 		FoundMetadataDomain = MetadataDomains.Find(InMetadataDomainID);
 		if (!FoundMetadataDomain->IsValid())

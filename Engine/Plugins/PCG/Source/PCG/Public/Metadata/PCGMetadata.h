@@ -483,7 +483,7 @@ protected:
 
 	FPCGMetadataDomainID DefaultDomain = PCGMetadataDomainID::Default;
 	TMap<FPCGMetadataDomainID, TSharedPtr<FPCGMetadataDomain>> MetadataDomains;
-	UE::FSpinLock MetadataDomainsSpinLock;
+	PCG::FLock MetadataDomainsLock;
 };
 
 template<typename T>

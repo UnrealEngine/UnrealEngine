@@ -141,7 +141,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::GetFromCache);
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
 
 		FPCGCacheEntryKey CacheKey(InElement, InDependenciesCrc);
 		if (const FPCGDataCollection* Value = const_cast<FPCGGraphCache*>(this)->CacheData.FindAndTouch(CacheKey))
@@ -191,7 +191,7 @@ void FPCGGraphCache::StoreInCache(const FPCGStoreInCacheParams& Params, const FP
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::StoreInCache);
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
 
 		if (CacheData.Num() == CacheData.Max())
 		{
@@ -205,7 +205,7 @@ void FPCGGraphCache::StoreInCache(const FPCGStoreInCacheParams& Params, const FP
 
 void FPCGGraphCache::ClearCache()
 {
-	UE::TScopeLock ScopedLock(CacheLock);
+	PCG::TScopeLock ScopedLock(CacheLock);
 
 	// Remove all entries
 	ClearCacheInternal(CacheData.Max(), /*bClearMemory=*/true);
@@ -231,7 +231,7 @@ bool FPCGGraphCache::EnforceMemoryBudget()
 	}
 
 	{
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
 		const float MemoryCleanupRatio = FMath::Clamp(CVarCacheMemoryCleanupRatio.GetValueOnAnyThread(), 0.0f, 1.0f);
 		const uint64 TargetCacheMemoryUsage = static_cast<uint64>(MemoryCleanupRatio * MemoryBudget);
 
@@ -259,7 +259,7 @@ void FPCGGraphCache::CleanFromCache(const IPCGElement* InElement, const UPCGSett
 	}
 
 	{
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
 
 		ValidateElementToCacheEntryKeys();
 
@@ -278,7 +278,7 @@ void FPCGGraphCache::CleanFromCache(const IPCGElement* InElement, const UPCGSett
 uint32 FPCGGraphCache::GetGraphCacheEntryCount(IPCGElement* InElement) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::GetFromCache);
-	UE::TScopeLock ScopedLock(CacheLock);
+	PCG::TScopeLock ScopedLock(CacheLock);
 
 	if (const TSet<FPCGCacheEntryKey>* ElementCacheEntryKeys = ElementToCacheEntryKeys.Find(InElement))
 	{
@@ -292,7 +292,7 @@ uint32 FPCGGraphCache::GetGraphCacheEntryCount(IPCGElement* InElement) const
 void FPCGGraphCache::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::AddReferencedObjects);
-	UE::TScopeLock ScopedLock(CacheLock);
+	PCG::TScopeLock ScopedLock(CacheLock);
 
 	for (FPCGDataCollection& CacheEntry : CacheData)
 	{

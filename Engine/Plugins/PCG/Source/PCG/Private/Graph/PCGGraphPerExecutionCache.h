@@ -77,8 +77,6 @@ struct FPCGPerExecutionCacheEntry
 
 struct FPCGPerExecutionCache
 {
-	using FPCGLock = UE::FSpinLock;
-
 	UPCGData* GetExecutionCachePCGData(FPCGTaskId InGraphExecutionTaskId, EPCGPerExecutionCacheDataType InExecutionCacheDataType, bool& bOutFound);
 	void SetExecutionCachePCGData(FPCGTaskId InGraphExecutionTaskId, EPCGPerExecutionCacheDataType InExecutionCacheDataType, UPCGData* InData);
 
@@ -89,6 +87,6 @@ struct FPCGPerExecutionCache
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
 	/** Per graph execution cache, gets emptied when executor has no more work to do */
-	FPCGLock Lock;
+	PCG::FSharedLock Lock;
 	TMap<FPCGTaskId, FPCGPerExecutionCacheEntry> Entries;
 };

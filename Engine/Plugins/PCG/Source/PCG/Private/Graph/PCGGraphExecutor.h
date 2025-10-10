@@ -343,7 +343,7 @@ private:
 	TSet<FPCGContext*> ReleasedContextsForGC;
 
 	/** Lock level leaf */
-	PCG::FLock TaskOutputsLock;
+	PCG::FSharedLock TaskOutputsLock;
 	TMap<FPCGTaskId, FOutputDataInfo> TaskOutputs;
 	
 	/** Monotonically increasing id. Should be reset once all tasks are executed, should be protected by the ScheduleLock */

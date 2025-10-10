@@ -130,5 +130,5 @@ private:
 
 	bool bIsGameWorld = true;
 
-	mutable UE::FSpinLock CacheLock;
+	mutable PCG::FLock CacheLock;
 };

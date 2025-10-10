@@ -213,6 +213,6 @@ private:
 	UPROPERTY()
 	TSoftObjectPtr<UObject> SoftObjectPtr;
 
-	mutable UE::FSpinLock SpinLock;
+	mutable PCG::FLock Lock;
 	mutable TWeakInterfacePtr<IPCGGraphExecutionSource> CachedWeakPtr;
 };

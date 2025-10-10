@@ -124,5 +124,5 @@ private:
 
 	bool bReadbackDataArrived = false;
 
-	UE::FSpinLock ReadbackLock;
+	PCG::FLock ReadbackLock;
 };
