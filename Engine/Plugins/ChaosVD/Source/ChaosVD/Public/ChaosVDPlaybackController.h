@@ -329,6 +329,7 @@ public:
 	 * @return 
 	 */
 	float GetFrameTimeForTrack(EChaosVDTrackType TrackType, int32 TrackID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo) const;
+	float GetFrameTimeForTrack_AssumesLocked(EChaosVDTrackType TrackType, int32 TrackID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo) const;
 
 	/**
 	 * Changes the visibility of a specific track
