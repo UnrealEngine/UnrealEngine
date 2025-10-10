@@ -8359,7 +8359,7 @@ Verse::VCell* FAsyncPackage2::ConditionalSerializeCellImport(const FAsyncPackage
 	}
 	uint64 CellExportHash = Header.ImportedPublicExportHashes[PackageImportRef.GetImportedPublicExportHashIndex()];
 	FAsyncPackageHeaderData* SourcePackageHeader = nullptr;
-	int32 CellExportIndex = SourcePackage->GetPublicExportIndex(CellExportHash, SourcePackageHeader);
+	int32 CellExportIndex = SourcePackage->GetPublicCellExportIndex(CellExportHash, SourcePackageHeader);
 	if (CellExportIndex < 0)
 	{
 		return nullptr;
