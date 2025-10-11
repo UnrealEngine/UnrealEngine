@@ -89,6 +89,16 @@ namespace HordeServer
 		/// </summary>
 		public string IssueFixedTag { get; set; } = "#horde";
 
+		/// <summary>
+		/// The maximum days since node success to scan for suspects
+		/// </summary>
+		public int IssueFindSuspectsMaxSuccessDays { get; set; } = 14;
+
+		/// <summary>
+		/// The maximum number of seconds to spend scording suspects
+		/// </summary>
+		public int IssueFindSuspectsMaxScoringSeconds { get; set; } = 20;
+
 		private readonly Dictionary<ProjectId, ProjectConfig> _projectLookup = new Dictionary<ProjectId, ProjectConfig>();
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 

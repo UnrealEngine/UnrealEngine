@@ -1409,9 +1409,9 @@ namespace HordeServer.Issues
 
 					TimeSpan delta = firstFailureCommit.DateUtc - lastSuccessCommit.DateUtc;
 					
-					if (Math.Abs(delta.TotalDays) >= 7)
+					if (Math.Abs(delta.TotalDays) >= _buildConfig.CurrentValue.IssueFindSuspectsMaxSuccessDays)
 					{
-						_logger.LogInformation("Ignoring commits for {StreamName}: {LastSuccess} and {FirstFailure}, delta is {DeltaDays}", streamConfig.Name, lastSuccess, firstFailure.Name, delta.TotalDays);
+						_logger.LogWarning("Ignoring commits for {StreamName}: {LastSuccess} and {FirstFailure}, delta is {DeltaDays}", streamConfig.Name, lastSuccess, firstFailure.Name, delta.TotalDays);
 						return suspects;
 					}
 
@@ -1479,9 +1479,9 @@ namespace HordeServer.Issues
 					foreach (ICommit commit in changes)
 					{
 						TimeSpan scoringDuration = DateTime.Now - scoringStart;
-						if (scoringDuration.TotalSeconds >= 10)
+						if (scoringDuration.TotalSeconds >= _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds)
 						{
-							_logger.LogWarning("Scoring suspect commits took longer than 10 seconds, giving up");
+							_logger.LogWarning("Scoring suspect commits took longer than {ScoringSeconds} seconds, giving up", _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds);
 							break;
 						}
 
