@@ -153,7 +153,7 @@ namespace Chaos::VD
 
 	bool FRelayTraceWriter::CanWriteData(uint32 NewDataSize) const
 	{
-		TGuardedInt<uint64> ExpectedQueuedBytes;
+		TGuardedInt<uint64> ExpectedQueuedBytes(0);
 
 		ExpectedQueuedBytes+= QueuedBytesNum;
 

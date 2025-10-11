@@ -161,7 +161,7 @@ int32 FChaosVDRuntimeModule::GenerateUniqueID()
 
 int64 FChaosVDRuntimeModule::GetBufferedDataBytesSize() const
 {
-	FGuardedInt64 RelaySendBufferSize;
+	FGuardedInt64 RelaySendBufferSize(0);
 
 	if (RelayWriter)
 	{
