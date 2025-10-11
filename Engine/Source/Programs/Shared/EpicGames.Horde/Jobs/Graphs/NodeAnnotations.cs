@@ -24,6 +24,11 @@ namespace EpicGames.Horde.Jobs.Graphs
 		bool? CreateIssues { get; }
 
 		/// <summary>
+		/// Whether to create warning issues for this node
+		/// </summary>
+		bool? CreateWarningIssues { get; }
+
+		/// <summary>
 		/// Whether to automatically assign issues that could only be caused by one user, or have a well defined correlation with a modified file.
 		/// </summary>
 		bool? AutoAssign { get; }
@@ -64,6 +69,9 @@ namespace EpicGames.Horde.Jobs.Graphs
 
 		/// <inheritdoc cref="IReadOnlyNodeAnnotations.CreateIssues"/>
 		public const string CreateIssuesKeyName = "CreateIssues";
+
+		/// <inheritdoc cref="IReadOnlyNodeAnnotations.CreateWarningIssues"/>
+		public const string CreateWarningIssuesKeyName = "CreateWarningIssues";
 
 		/// <inheritdoc cref="IReadOnlyNodeAnnotations.AutoAssign"/>
 		public const string AutoAssignKeyName = "AutoAssign";
@@ -126,6 +134,13 @@ namespace EpicGames.Horde.Jobs.Graphs
 		{
 			get => GetBoolValue(CreateIssuesKeyName);
 			set => SetBoolValue(CreateIssuesKeyName, value);
+		}
+
+		/// <inheritdoc/>
+		public bool? CreateWarningIssues
+		{
+			get => GetBoolValue(CreateWarningIssuesKeyName);
+			set => SetBoolValue(CreateWarningIssuesKeyName, value);
 		}
 
 		/// <inheritdoc/>

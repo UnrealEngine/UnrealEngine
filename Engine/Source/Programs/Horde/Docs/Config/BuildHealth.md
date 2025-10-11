@@ -202,6 +202,7 @@ The supported set of annotations are defined in the `NodeAnnotations.cs` source 
 
 * `Workflow`: Workflow to use for triaging issues from this node
 * `CreateIssues`: Allows disabling creation of issues for this node, when set to `false`.
+* `CreateWarningIssues`: Allows disabling creation of warning issues for this node, when set to `false`.
 * `AutoAssign`: Whether to automatically assign issues that could only be caused by one user, or have a well defined
   correlation with a modified file.
 * `AutoAssignToUser`: Automatically assign any issues in this step to the Perforce user given by the supplied argument.

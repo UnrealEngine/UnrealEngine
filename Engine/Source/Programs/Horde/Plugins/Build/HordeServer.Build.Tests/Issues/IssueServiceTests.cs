@@ -232,6 +232,10 @@ namespace HordeServer.Tests.Issues
 			staticAnalysisAnnotations2.Add("IssueGroup", "StaticAnalysis");
 			nodes.Add(MockNode("Static Analysis Win64 v2", staticAnalysisAnnotations2));
 
+			NodeAnnotations createWarningIssuesAnnotatons = new NodeAnnotations();
+			createWarningIssuesAnnotatons.CreateWarningIssues = false;
+			nodes.Add(MockNode("Cook ShooterGame Win64 Ignore Warnings", createWarningIssuesAnnotatons));
+
 			Mock<INodeGroup> grp = new Mock<INodeGroup>(MockBehavior.Strict);
 			grp.SetupGet(x => x.Nodes).Returns(nodes);
 
@@ -589,6 +593,25 @@ namespace HordeServer.Tests.Issues
 
 				Assert.AreEqual("Errors in Update Version Files", issues[0].Summary);
 				Assert.AreEqual("Compile warnings in SparseVolumeTextureOpenVDB.h", issues[1].Summary);
+			}
+
+			{
+				// #2
+				// Scenario: Subsequent job has a warning in a step with warning issue creation suppressed
+				// Expected: Issues match previous job
+				{
+					IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph);
+					await AddEventAsync(job, 0, 6, LogLevel.Warning);
+					await UpdateCompleteStepAsync(job, 0, 6, JobStepOutcome.Warnings);
+
+					IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+					Assert.AreEqual(2, issues.Count);
+					Assert.AreEqual(IssueSeverity.Error, issues[0].Severity);
+					Assert.AreEqual(IssueSeverity.Warning, issues[1].Severity);
+
+					Assert.AreEqual("Errors in Update Version Files", issues[0].Summary);
+					Assert.AreEqual("Compile warnings in SparseVolumeTextureOpenVDB.h", issues[1].Summary);
+				}
 			}
 		}
 

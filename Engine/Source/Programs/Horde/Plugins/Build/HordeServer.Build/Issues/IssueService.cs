@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Globalization;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -199,7 +197,6 @@ namespace HordeServer.Issues
 		readonly IJobStepRefCollection _jobStepRefs;
 		readonly IIssueCollection _issueCollection;
 		readonly ICommitService _commitService;
-		readonly IStreamCollection _streams;
 		readonly IUserCollection _userCollection;
 		readonly ILogCollection _logCollection;
 		readonly IClock _clock;
@@ -255,7 +252,7 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public IssueService(JobService jobService, IIssueCollection issueCollection, ICommitService commitService, IJobStepRefCollection jobStepRefs, IStreamCollection streams, IUserCollection userCollection, ILogCollection logCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueService> logger)
+		public IssueService(JobService jobService, IIssueCollection issueCollection, ICommitService commitService, IJobStepRefCollection jobStepRefs, IUserCollection userCollection, ILogCollection logCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueService> logger)
 		{
 			Type[] issueTypes = Assembly.GetExecutingAssembly().GetTypes().Where(x => !x.IsAbstract && typeof(IIssue).IsAssignableFrom(x)).ToArray();
 			foreach (Type issueType in issueTypes)
@@ -267,8 +264,7 @@ namespace HordeServer.Issues
 			_jobService = jobService;
 			_issueCollection = issueCollection;
 			_commitService = commitService;
-			_jobStepRefs = jobStepRefs;
-			_streams = streams;
+			_jobStepRefs = jobStepRefs;			
 			_userCollection = userCollection;
 			_logCollection = logCollection;
 			_clock = clock;
@@ -776,10 +772,17 @@ namespace HordeServer.Issues
 			List<ILogAnchor> stepAnchors = await log.GetAnchorsAsync(cancellationToken: cancellationToken);
 			List<IssueEventInternal> issueEvents = new List<IssueEventInternal>();
 
+			bool createWarningIssues = annotations.CreateWarningIssues ?? true;
+
 			bool found = false;
 			foreach (ILogAnchor stepAnchor in stepAnchors)
 			{
 				ILogEventData stepEventData = await stepAnchor.GetDataAsync(cancellationToken);
+
+				if (!createWarningIssues && stepEventData.Severity == LogEventSeverity.Warning)
+				{
+					continue;
+				}
 
 				bool general = stepEventData.EventId.HasValue && generalEvents.Contains(stepEventData.EventId.Value);
 
@@ -1801,25 +1804,6 @@ namespace HordeServer.Issues
 				}
 			}
 			return true;
-		}
-
-		/// <summary>
-		/// Attempts to parse the Robomerge source from this commit information
-		/// </summary>
-		/// <param name="description">Description text to parse</param>
-		/// <returns>The parsed source changelist, or null if no #ROBOMERGE-SOURCE tag was present</returns>
-		static int? ParseRobomergeSource(string description)
-		{
-			// #ROBOMERGE-SOURCE: CL 13232051 in //Fortnite/Release-12.60/... via CL 13232062 via CL 13242953
-			Match match = Regex.Match(description, @"^#ROBOMERGE-SOURCE: CL (\d+)", RegexOptions.Multiline);
-			if (match.Success)
-			{
-				return Int32.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-			}
-			else
-			{
-				return null;
-			}
 		}
 	}
 }
