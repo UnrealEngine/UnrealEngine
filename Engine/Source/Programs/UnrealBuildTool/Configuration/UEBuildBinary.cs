@@ -746,45 +746,60 @@ namespace UnrealBuildTool
 			{
 				if (Module.Binary == null || Module.Binary == this)
 				{
-					// Add the module's AutoRTFM external mapping files to the compile environment
-					BinaryCompileEnvironment.AutoRTFMExternalMappingFiles.UnionWith(Module.PublicAutoRTFMExternalMappingFiles);
-
-					// Compile each module.
-					Logger.LogTrace("Compile module: {ModuleName}", Module.Name);
-					List<FileItem> LinkInputFiles = Module.Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);
-					InputObjects.UnionWith(LinkInputFiles.Where(x => x.HasExtension(".obj") || x.HasExtension(".o")));
 					CompiledModules.Add(Module);
-
-					// Save the module outputs. In monolithic builds, this is just the object files.
-					if (Target.LinkType == TargetLinkType.Monolithic)
-					{
-						Graph.SetOutputItemsForModule(Module.Name, [.. LinkInputFiles]);
-					}
-
-					// Sometimes the same link input file is added multiple times, so make sure to filter out the dups
-					foreach (FileItem LinkInputFile in LinkInputFiles)
-					{
-						if (InputFilesLookup.Add(LinkInputFile))
-						{
-							BinaryLinkEnvironment.InputFiles.Add(LinkInputFile);
-						}
-					}
-
-					// Project root path should only be added if the binary needs it, to prevent violating shared environment actions
-					if (Target.ProjectFile != null && BinaryLinkEnvironment.InputFiles.Any(x => x.Location.IsUnderDirectory(Target.ProjectFile.Directory)))
-					{
-						BinaryLinkEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
-					}
-
-					// Force a reference to initialize module for this binary
-					if (Module.Rules.bRequiresImplementModule ?? true)
-					{
-						BinaryLinkEnvironment.IncludeFunctions.Add($"IMPLEMENT_MODULE_{Module.Name}");
-					}
 				}
 				else
 				{
 					BinaryDependencies.Add(Module.Binary);
+
+					// Allow the module to modify the link environment for the binary.
+					Module.SetupPrivateLinkEnvironment(this, BinaryLinkEnvironment, BinaryDependencies, LinkEnvironmentVisitedModules, ExeDir, Logger);
+				}
+			}
+
+			List<FileItem>[] LinkInputFilesArray = new List<FileItem>[CompiledModules.Count];
+
+			// Compile call is expensive so do it in parallel
+			Parallel2.For(0, CompiledModules.Count, index =>
+			{
+					LinkInputFilesArray[index] = CompiledModules[index].Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);
+			});
+
+			for (int index=0, e= CompiledModules.Count; index != e; ++index)
+			{
+				UEBuildModule Module = CompiledModules[index];
+
+				// Add the module's AutoRTFM external mapping files to the compile environment
+				BinaryCompileEnvironment.AutoRTFMExternalMappingFiles.UnionWith(Module.PublicAutoRTFMExternalMappingFiles);
+
+				List<FileItem> LinkInputFiles = LinkInputFilesArray[index];
+				InputObjects.UnionWith(LinkInputFiles.Where(x => x.HasExtension(".obj") || x.HasExtension(".o")));
+
+				// Save the module outputs. In monolithic builds, this is just the object files.
+				if (Target.LinkType == TargetLinkType.Monolithic)
+				{
+					Graph.SetOutputItemsForModule(Module.Name, [.. LinkInputFiles]);
+				}
+
+				// Sometimes the same link input file is added multiple times, so make sure to filter out the dups
+				foreach (FileItem LinkInputFile in LinkInputFiles)
+				{
+					if (InputFilesLookup.Add(LinkInputFile))
+					{
+						BinaryLinkEnvironment.InputFiles.Add(LinkInputFile);
+					}
+				}
+
+				// Project root path should only be added if the binary needs it, to prevent violating shared environment actions
+				if (Target.ProjectFile != null && BinaryLinkEnvironment.InputFiles.Any(x => x.Location.IsUnderDirectory(Target.ProjectFile.Directory)))
+				{
+					BinaryLinkEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
+				}
+
+				// Force a reference to initialize module for this binary
+				if (Module.Rules.bRequiresImplementModule ?? true)
+				{
+					BinaryLinkEnvironment.IncludeFunctions.Add($"IMPLEMENT_MODULE_{Module.Name}");
 				}
 
 				// Allow the module to modify the link environment for the binary.
