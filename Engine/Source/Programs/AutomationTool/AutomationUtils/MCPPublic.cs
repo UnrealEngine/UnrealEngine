@@ -1049,6 +1049,8 @@ namespace EpicGames.MCP.Automation
 			/// The directory which will receive the generated manifest and chunks.
 			/// </summary>
 			public string CloudDir;
+			// Byte window size for patch matching. Match spans smaller than this will not be found. Min 1kb, defaults to 8kb.
+			public int ScanWindowSize=0;
 		}
 
 		public class ListBinariesOptions
