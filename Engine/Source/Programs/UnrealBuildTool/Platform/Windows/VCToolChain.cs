@@ -2740,6 +2740,11 @@ namespace UnrealBuildTool
 
 		public override CPPOutput CompileRCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
+			if (!InputFiles.Any())
+			{
+				return new();
+			}
+
 			CPPOutput Result = new();
 
 			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
@@ -2862,6 +2867,11 @@ namespace UnrealBuildTool
 
 		public override CPPOutput ConvertRCFiles(LinkEnvironment LinkEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
+			if (!InputFiles.Any())
+			{
+				return new();
+			}
+
 			// Converting resource files to objects when using the clang linker is not supported
 			if (EnvVars.Compiler.IsClang() && EnvVars.bAllowClangLinker)
 			{

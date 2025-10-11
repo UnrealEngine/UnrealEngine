@@ -346,7 +346,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Add any resource and debug visualizers found in the module directories
+			// Add any debug visualizers found in the module directories
 			foreach (DirectoryItem directory in ModuleDirectories)
 			{
 				NatvisFiles.UnionWith(directory.EnumerateFiles().Where(x => x.HasExtension(".natvis") || x.HasExtension(".natstepfilter") || x.HasExtension(".natjmc")));
