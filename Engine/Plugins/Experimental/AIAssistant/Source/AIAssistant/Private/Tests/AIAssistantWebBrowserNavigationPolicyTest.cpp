@@ -118,6 +118,7 @@ bool FAIAssistantWebBrowserNavigationPolicyTestUpdateToEmbeddedRedirect::RunTest
 		TEXT("UseEmbeddedBrowser"),
 		NavigationPolicy.Update(TEXT("https://a.random.url"), CreateWebNavigationRequestForRedirect()),
 		EOpenBrowserMode::Embedded);
+	(void)TestFalse(TEXT("IsNotMainUrl"), NavigationPolicy.IsCurrentUrlMainUrl());
 	return true;
 }
 
@@ -138,6 +139,7 @@ bool FAIAssistantWebBrowserNavigationPolicyTestUpdateToSystem::RunTest(
 			TEXT("https://another.random.url"),
 			CreateWebNavigationRequest()),
 		EOpenBrowserMode::System);
+	(void)TestTrue(TEXT("IsStillMainUrl"), NavigationPolicy.IsCurrentUrlMainUrl());
 	return true;
 }
 

@@ -22,8 +22,12 @@ namespace UE::AIAssistant
 		// Has the opened URL changed since the last call to update.
 		bool HasOpenedUrlChanged() const { return bOpenedUrlChanged; }
 
-		// Whether the current URL is the main url in the config.
+		// Whether the current URL is the main URL in the config.
 		bool IsCurrentUrlMainUrl() const;
+
+	private:
+		// Whether the specified URL is the main URL in the config.
+		bool IsMainUrl(const FString& Url) const;
 
 	private:
 		TSharedRef<FWebBrowserConfig> Config;

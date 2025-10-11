@@ -19,24 +19,30 @@ namespace UE::AIAssistant
 		const FString& Url, const FWebNavigationRequest& Request)
 	{
 		bOpenedUrlChanged = Url != LastOpenedUrl;
-		LastOpenedUrl = Url;
 
 		EOpenBrowserMode OpenBrowserMode =
-			IsCurrentUrlMainUrl()
+			IsMainUrl(Url)
 			? EOpenBrowserMode::Embedded
 			: Config->OpenBrowserModeFromNavigation(
 				Url, Request.bIsRedirect, LastOpenedNonRedirectUrl);
 
-		// If the page can be opened in the embedded browser keep track of the last non-redirect URL.
-		if (OpenBrowserMode == EOpenBrowserMode::Embedded && !Request.bIsRedirect)
+		if (OpenBrowserMode == EOpenBrowserMode::Embedded)
 		{
-			LastOpenedNonRedirectUrl = Url;
+			LastOpenedUrl = Url;
+			// If the page can be opened in the embedded browser keep track of the last
+			// non-redirect URL.
+			if (!Request.bIsRedirect) LastOpenedNonRedirectUrl = Url;
 		}
 		return OpenBrowserMode;
 	}
 
 	bool FWebBrowserNavigationPolicy::IsCurrentUrlMainUrl() const
 	{
-		return !Config->MainUrl.IsEmpty() && LastOpenedUrl.StartsWith(Config->MainUrl);
+		return IsMainUrl(LastOpenedUrl);
+	}
+
+	bool FWebBrowserNavigationPolicy::IsMainUrl(const FString& Url) const
+	{
+		return !Config->MainUrl.IsEmpty() && Url.StartsWith(Config->MainUrl);
 	}
 }
