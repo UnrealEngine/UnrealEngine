@@ -1705,7 +1705,7 @@ static void OutputMostFrequentlyCalledFunctions(FOutputDevice& OutputAr, int32 N
 					}
 				}
 
-			#include "UObject/ScriptSerialization.h"
+			#include "UObject/ScriptSerialization.inl"
 				return Expr;
 			#undef SERIALIZEEXPR_INC
 			#undef SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS
@@ -1839,7 +1839,7 @@ static void OutputMostFrequentlyUsedInstructions(FOutputDevice& OutputAr, int32 
 					}
 				}
 
-			#include "UObject/ScriptSerialization.h"
+			#include "UObject/ScriptSerialization.inl"
 				return Expr;
 			#undef SERIALIZEEXPR_INC
 			#undef SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS

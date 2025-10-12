@@ -668,7 +668,7 @@ private:
 
 	#define SERIALIZEEXPR_INC
 	#define SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS
-	#include "UObject/ScriptSerialization.h"
+	#include "UObject/ScriptSerialization.inl"
 		return Expr;
 	#undef SERIALIZEEXPR_INC
 	#undef SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS
