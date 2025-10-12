@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
-#include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/RigHierarchyTreeDisplaySettings.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTagWidget.h"
 #include "Framework/SlateDelegates.h"
