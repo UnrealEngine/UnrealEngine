@@ -30,8 +30,6 @@ inline const FString GetComErrorDescription(HRESULT Res)
 	}
 }
 
-#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-
 // macro to deal with COM calls inside a function that returns `false` on error
 #define CHECK_HR(COM_call)\
 	{\
@@ -75,8 +73,6 @@ inline const FString GetComErrorDescription(HRESULT Res)
 			return;\
 		}\
 	}
-
-#include "Microsoft/HideMicrosoftPlatformTypes.h"
 
 // following commented include causes name clash between UE4 and Windows `IMediaEventSink`,
 // we just need a couple of GUIDs from there so the solution is to duplicate them below

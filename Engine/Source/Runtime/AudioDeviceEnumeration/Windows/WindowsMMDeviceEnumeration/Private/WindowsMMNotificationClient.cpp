@@ -127,8 +127,12 @@ namespace Audio
 		Listeners.Add(DeviceChangedListener);
 	}
 
-	#include "Windows/AllowWindowsPlatformAtomics.h"
+}
 
+#include "Windows/AllowWindowsPlatformAtomics.h"
+
+namespace Audio
+{
 	ULONG STDMETHODCALLTYPE FWindowsMMNotificationClient::AddRef()
 	{
 		return InterlockedIncrement(&Ref);
@@ -143,9 +147,12 @@ namespace Audio
 		}
 		return ulRef;
 	}
+}
 
-	#include "Windows/HideWindowsPlatformAtomics.h"
+#include "Windows/HideWindowsPlatformAtomics.h"
 
+namespace Audio
+{
 	HRESULT STDMETHODCALLTYPE FWindowsMMNotificationClient::QueryInterface(const IID& IId, void** UnknownPtrPtr)
 	{
 		// Three rules of QueryInterface: https://docs.microsoft.com/en-us/windows/win32/com/rules-for-implementing-queryinterface
