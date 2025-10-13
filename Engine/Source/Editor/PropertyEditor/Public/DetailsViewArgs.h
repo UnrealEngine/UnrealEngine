@@ -27,7 +27,7 @@ enum class EEditDefaultsOnlyNodeVisibility : uint8
 	Automatic,
 };
 
-/**Ã©Ã©
+/**
  * Init params for a details view widget
  */
 struct FDetailsViewArgs
