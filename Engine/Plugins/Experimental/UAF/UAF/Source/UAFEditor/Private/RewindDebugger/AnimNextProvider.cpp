@@ -4,9 +4,9 @@
 #if UAF_TRACE_ENABLED
 #include "ObjectTrace.h"
 
-FName FUAFProvider::ProviderName("AnimNextProvider");
+FName FUAFProvider::ProviderName("UAFProvider");
 
-#define LOCTEXT_NAMESPACE "AnimNextProvider"
+#define LOCTEXT_NAMESPACE "UAFProvider"
 
 FUAFProvider::FUAFProvider(TraceServices::IAnalysisSession& InSession)
 	: Session(InSession)
