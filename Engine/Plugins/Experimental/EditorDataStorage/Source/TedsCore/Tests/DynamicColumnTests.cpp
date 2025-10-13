@@ -112,6 +112,16 @@ namespace UE::Editor::DataStorage::Tests
 					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[2], MakeConstArrayView({DynamicTagTypes[1]})));
 				}
 				
+				// Check if two dynamic columns with the same string length are unique
+				{
+					using namespace UE::Editor::DataStorage::Queries;
+					{
+						FName FirstName = TColumn<FTestDynamicTag, "Truck">().Identifier;
+						FName SecondName = TColumn<FTestDynamicTag, "Hello">().Identifier;
+						TestNotEqual(TEXT("Different id with the same length should produce two different ids."), FirstName, SecondName);
+					}
+				}
+
 				// Direct Query
 				{
 					{

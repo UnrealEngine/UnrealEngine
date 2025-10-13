@@ -117,10 +117,9 @@ namespace UE
 				std::copy_n(InName, N - 1, Name);
 			}
 
-			FName GetStaticName() const
+			FName GetName() const
 			{
-				static FName Result = N > 1 ? FName(N - 1, Name) : NAME_None;
-				return Result;
+				return N > 1 ? FName(N - 1, Name) : NAME_None;
 			}
 		};
 	} // namespace Editor::DataStorage

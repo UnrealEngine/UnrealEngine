@@ -38,7 +38,11 @@ namespace Queries
 	template<typename T, TVariantName Id> requires (decltype(Id)::Size > 0)
 	struct TColumn<T, Id> final : public FColumnBase
 	{
-		explicit TColumn() : FColumnBase(T::StaticStruct(), Id.GetStaticName()) {}
+		explicit TColumn() : FColumnBase(T::StaticStruct(), []()
+			{
+				static FName Name = Id.GetName();
+				return Name;
+			}()) {}
 	};
 
 	template<>
