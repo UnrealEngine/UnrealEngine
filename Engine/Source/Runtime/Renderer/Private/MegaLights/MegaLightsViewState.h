@@ -43,6 +43,8 @@ public:
 		{
 			DiffuseLightingHistory.SafeRelease();
 			SpecularLightingHistory.SafeRelease();
+			PrevResolvedDiffuse.SafeRelease();
+			PrevResolvedSpecular.SafeRelease();
 			LightingMomentsHistory.SafeRelease();
 			NumFramesAccumulatedHistory.SafeRelease();
 			VisibleLightHashHistory.SafeRelease();
