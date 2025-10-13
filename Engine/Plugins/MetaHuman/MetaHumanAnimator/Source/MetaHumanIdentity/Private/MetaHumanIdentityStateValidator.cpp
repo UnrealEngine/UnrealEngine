@@ -22,12 +22,12 @@ FMetaHumanIdentityStateValidator::FMetaHumanIdentityStateValidator()
 {
 	bPrepareForPerformanceEnabled = IModularFeatures::Get().IsModularFeatureAvailable(IPredictiveSolverInterface::GetModularFeatureName());
 	
-	SolveText = {1, LOCTEXT("SolveInvalidationTooltip","  - MetaHuman Identity Solve\n")};
-	MeshToMetahumanText = {2, LOCTEXT("ARInvalidationTooltip","  - Mesh to MetaHuman\n")};
-	FitTeethText = {3, LOCTEXT("TeethInvalidationTooltip","  - Fit Teeth\n")};
+	SolveText = {1, LOCTEXT("SolveInvalidationTooltip","- MetaHuman Identity Solve\n")};
+	MeshToMetahumanText = {2, LOCTEXT("ARInvalidationTooltip","- Mesh to MetaHuman\n")};
+	FitTeethText = {3, LOCTEXT("TeethInvalidationTooltip","- Fit Teeth\n")};
 	if (bPrepareForPerformanceEnabled)
 	{
-		PrepareForPerformanceText = {4, LOCTEXT("PredictiveSolverInvalidationTooltip","  - Prepare for Performance\n")};
+		PrepareForPerformanceText = {4, LOCTEXT("PredictiveSolverInvalidationTooltip","- Prepare for Performance\n")};
 	}
 }
 
