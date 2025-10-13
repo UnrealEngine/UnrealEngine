@@ -80,7 +80,9 @@ UnrealCloudDDC:
 
 {{- if or ($config.Jupiter) (.Values.nginx.useDomainSockets) }}
 Jupiter: 
+{{ if $config.Jupiter }}
 {{ $config.Jupiter | toYaml | nindent 2 }}
+{{- end }}
 {{ if .Values.nginx.useDomainSockets }}
   UseDomainSockets: true
   DomainSocketsRoot: "/nginx"
