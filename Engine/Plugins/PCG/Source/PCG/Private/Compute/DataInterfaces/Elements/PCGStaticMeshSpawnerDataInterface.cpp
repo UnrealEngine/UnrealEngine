@@ -314,7 +314,9 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 	}
 	else if (const UPCGRawBufferData* RawAnalysisData = Cast<UPCGRawBufferData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data))
 	{
-		// Hardcoded data format - uint array containing pairs of (string key value, instance count) pairs.
+		// Hardcoded data format - uint array containing pairs of (primitive ID, instance count) pairs.
+		// This path is not supported for by-attribute spawning, for which the primitive ID is the string key value, because
+		// we can't currently remap string keys from upstream compute graph.
 		const int32 NumUints = RawAnalysisData->GetNumUint32s();
 		ensure((NumUints % 2) == 0);
 
@@ -461,6 +463,23 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 				return false;
 			}
+		}
+
+		bool bAnyInvalid = false;
+
+		// User could pass us any soft object path so verify static meshes were loaded.
+		for (const FPCGProceduralISMComponentDescriptor& Descriptor : PrimitiveDescriptors)
+		{
+			if (!Cast<UStaticMesh>(Descriptor.StaticMesh.Get()))
+			{
+				UE_LOG(LogPCG, Error, TEXT("Tried to use asset '%s' as a static mesh."), *Descriptor.StaticMesh.ToString());
+				bAnyInvalid = true;
+			}
+		}
+
+		if (bAnyInvalid)
+		{
+			PrimitiveDescriptors.Reset();
 		}
 
 		bStaticMeshesLoaded = true;

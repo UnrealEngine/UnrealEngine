@@ -63,7 +63,11 @@ UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitia
 #if WITH_EDITOR
 void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	const bool bUseRawBuffer = CVarUseRawDataForAnalysis.GetValueOnAnyThread();
+	const UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters);
+
+	// Only the by-primitive-data selector supports the raw buffer optimization, for which the analysis data contains table indices.
+	// For by-attribute spawning the analysis data contains upstream string keys which we can't currently remap to the downstream graph string keys.
+	const bool bUseRawBuffer = SelectorPrimitiveData && CVarUseRawDataForAnalysis.GetValueOnAnyThread();
 
 	UPCGStaticMeshSpawnerKernel* SpawnerKernel = nullptr;
 
@@ -83,7 +87,6 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
 	const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters);
-	const UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters);
 	if (SelectorByAttribute || SelectorPrimitiveData)
 	{
 		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
