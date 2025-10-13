@@ -256,12 +256,15 @@ namespace Jupiter
 
 		public bool CleanOldRefRecords { get; set; } = false;
 		public bool CleanOldBlobs { get; set; } = true;
+		public bool CleanTempFiles { get; set; } = true;
 		public bool RunFilesystemCleanup { get; set; } = false;
 
 		public TimeSpan LastAccessCutoff { get; set; } = TimeSpan.FromDays(14);
 
 		public TimeSpan BlobCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
 		public TimeSpan RefCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
+		public TimeSpan TempCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
+		public TimeSpan TempCleanupMaximumAge { get; set; } = TimeSpan.FromHours(6);
 		public int OrphanGCMaxParallelOperations { get; set; } = 8;
 		public int OrphanRefMaxParallelOperations { get; set; } = 8;
 		public bool WriteDeleteToReplicationLog { get; set; } = false;

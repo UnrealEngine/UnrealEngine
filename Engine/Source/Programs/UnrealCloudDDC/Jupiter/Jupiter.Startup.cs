@@ -206,6 +206,9 @@ namespace Jupiter
 			services.AddSingleton<RefCleanupService>();
 			services.AddHostedService<RefCleanupService>(p => p.GetService<RefCleanupService>()!);
 
+			services.AddSingleton<TempCleanupService>();
+			services.AddHostedService<TempCleanupService>(p => p.GetService<TempCleanupService>()!);
+
 			// This will technically create a new settings object, but as we do not dynamically update it the settings will reflect what we actually want
 			UnrealCloudDDCSettings settings = services.BuildServiceProvider().GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
 
