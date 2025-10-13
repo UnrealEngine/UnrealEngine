@@ -181,6 +181,7 @@ void DenoiserSpatialCS(
 			#if SPATIAL_FILTER
 			if (Material.bAllowSpatialFilter && SpatialFilterKernelRadius > 0.0f && (bFilterDiffuse || bFilterSpecular))
 			{
+				UNROLL_N(2)
 				for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 				{
 					float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
