@@ -21,6 +21,7 @@ struct FRigVMFunction_GetDeltaTime : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The current delta time in seconds
 	UPROPERTY(meta=(Output))
 	float Result;
 };

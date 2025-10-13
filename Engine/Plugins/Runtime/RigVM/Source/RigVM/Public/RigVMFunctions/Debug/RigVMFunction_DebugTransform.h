@@ -42,24 +42,31 @@ struct FRigVMFunction_DebugTransformMutableNoSpace : public FRigVMFunction_Debug
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The transform to draw
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
 
+	// The mode to use when drawing the transform
 	UPROPERTY(meta = (Input))
 	ERigUnitDebugTransformMode Mode;
 
+	// The debug color to use 
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The line thickness to use
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The scale to scale the transform by
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The world offset to pre-multiply the transform with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };
@@ -94,27 +101,37 @@ struct FRigVMFunction_DebugTransformArrayMutableNoSpace : public FRigVMFunction_
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// An array of input transforms to draw
 	UPROPERTY(meta = (Input))
 	TArray<FTransform> Transforms;
 
+	// An array of parent indices for each transform.
+	// If this is specified lines will be drawn from each child
+	// to parent to represent a hierarchy.
 	UPROPERTY(meta = (Input))
 	TArray<int32> ParentIndices;
 
+	// The mode to use when drawing the transforms
 	UPROPERTY(meta = (Input))
 	ERigUnitDebugTransformMode Mode;
 
+	// The debug color to use
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The line thickness to use
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The scale to scale the transforms by
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The world offset to pre-multiply the transforms with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };

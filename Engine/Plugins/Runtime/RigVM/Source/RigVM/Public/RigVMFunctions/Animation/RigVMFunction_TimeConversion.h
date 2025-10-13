@@ -21,9 +21,11 @@ struct FRigVMFunction_FramesToSeconds : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input value representing a number of frames to convert to seconds
 	UPROPERTY(meta=(Input))
 	float Frames;
 
+	// The resulting time in seconds
 	UPROPERTY(meta=(Output))
 	float Seconds;
 };
@@ -44,9 +46,11 @@ struct  FRigVMFunction_SecondsToFrames : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input time as seconds
 	UPROPERTY(meta=(Input))
 	float Seconds;
 
+	// The resulting number of frames 
 	UPROPERTY(meta=(Output))
 	float Frames;
 };

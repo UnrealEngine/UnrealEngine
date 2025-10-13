@@ -29,24 +29,31 @@ struct FRigVMFunction_AnimEvalRichCurve : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to evaluate the curve at
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The curve to evaluate
 	UPROPERTY(meta=(Input))
 	FRuntimeFloatCurve Curve;
 
+	// The minimum range of the input value (typically 0.0)
 	UPROPERTY(meta=(Input))
 	float SourceMinimum;
 
+	// The maximum range of the input value (typically 1.0)
 	UPROPERTY(meta=(Input))
 	float SourceMaximum;
 
+	// The minimum range of the output
 	UPROPERTY(meta=(Input))
 	float TargetMinimum;
 
+	// The maximum range of the output
 	UPROPERTY(meta=(Input))
 	float TargetMaximum;
 
+	// The evaluated value of the curve at the input value
 	UPROPERTY(meta=(Output))
 	float Result;
 };
