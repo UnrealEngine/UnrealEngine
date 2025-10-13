@@ -12,6 +12,7 @@
 #include "Passes/CompositeCorePassProxy.h"
 
 class FViewInfo;
+class FCompositeCoreSceneViewExtension;
 struct FScreenPassRenderTarget;
 struct FScreenPassTexture;
 struct FScreenPassTextureSlice;
@@ -29,6 +30,32 @@ namespace UE
 		{
 			TRefCountPtr<IPooledRenderTarget> RenderTarget = {};
 			FResourceMetadata Metadata = {};
+		};
+
+		/** Collection of external textures scoped to internal RDG access. */
+		struct FScopedExternalTextureMap
+		{
+			UE_NONCOPYABLE(FScopedExternalTextureMap);
+
+			/** Constructor */
+			FScopedExternalTextureMap(const FCompositeCoreSceneViewExtension& SVE, FRDGBuilder& InGraphBuilder, const FSceneView& InView);
+			
+			/** Destructor */
+			~FScopedExternalTextureMap();
+
+			/** Get the map of key indices to pass input textures. */
+			const TSortedMap<int32, UE::CompositeCore::FPassInput>& Get() const
+			{
+				return Textures;
+			}
+
+		private:
+			/** Host graph builder */
+			FRDGBuilder& GraphBuilder;
+			/** Map of pass input external textures. */
+			TSortedMap<int32, UE::CompositeCore::FPassInput> Textures;
+			/** List of textures marked for internal access for external restoration upon destruction. */
+			TArray<FRDGViewableResource*, SceneRenderingAllocator> RestoreToExternal;
 		};
 	}
 }
@@ -79,8 +106,6 @@ protected:
 	//~ End ISceneViewExtension Interface
 
 private:
-	using FExternalTextureMap = TSortedMap<int32, UE::CompositeCore::FPassInput>;
-
 	/** Getter for the frame render work, either from the actor or default. */
 	const UE::CompositeCore::FRenderWork& GetRenderWork() const;
 
@@ -93,9 +118,6 @@ private:
 	/** Once-per frame external resource processing passes. */
 	void ApplyPreprocessing(FRDGBuilder& GraphBuilder, FSceneView& InView) const;
 
-	/** Convenience function to create an override map of external textures. */
-	FExternalTextureMap CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
-
 	/** Recursive pass application. */
 	bool ApplyPasses_Recursive(
 		FRDGBuilder& GraphBuilder,
@@ -104,7 +126,7 @@ private:
 		const UE::CompositeCore::FPassInputArray& OriginalInputs,
 		UE::CompositeCore::FPassContext& PassContext,
 		const TArray<const FCompositeCorePassProxy*> InPasses,
-		FExternalTextureMap& InOutExternalTextures,
+		const UE::CompositeCore::FScopedExternalTextureMap& InExternalTextures,
 		const int32 LastMergePassIndex,
 		const int32 RecursionLevel,
 		UE::CompositeCore::FPassTexture& Output
@@ -150,5 +172,7 @@ private:
 	* when it is later used as an input of a subsequent pass.
 	*/
 	mutable TSortedMap<uint32, TSortedMap<const FCompositeCorePassProxy*, const UE::CompositeCore::FPassTexture>> CachedOutputsPerView_RenderThread;
+
+	friend struct UE::CompositeCore::FScopedExternalTextureMap;
 };
 
