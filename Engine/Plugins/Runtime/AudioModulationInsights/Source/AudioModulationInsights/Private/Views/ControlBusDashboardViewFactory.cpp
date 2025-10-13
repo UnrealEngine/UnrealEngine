@@ -211,7 +211,7 @@ namespace AudioModulationInsights
 				});
 			}
 		}
-		else if (SortByColumn == "ParamName")
+		else if (SortByColumn == "ParameterName")
 		{
 			if (SortMode == EColumnSortMode::Ascending)
 			{

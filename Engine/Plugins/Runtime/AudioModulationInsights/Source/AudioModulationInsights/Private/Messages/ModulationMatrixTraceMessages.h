@@ -13,7 +13,6 @@ namespace AudioModulationInsights
 
 	enum class EModulationMatrixEntryType : uint8
 	{
-		// Arranged alphabetically to simplify sorting
 		BusMix,
 		BusFinalValues,
 		Generator,

@@ -112,7 +112,11 @@ namespace AudioModulationInsights
 		// Process messages
 		uint32 NumActiveBuses = ActiveControlBuses.Num();
 
-		if (!(TraceMessages.RegisterBusMessages.IsEmpty() && (TraceMessages.BusMixActivateMessages.IsEmpty() || TraceMessages.GeneratorActivateMessages.IsEmpty())))
+		const bool bHasRegisterBusMsgs       = !TraceMessages.RegisterBusMessages.IsEmpty();
+		const bool bHasBusMixActivateMsgs    = !TraceMessages.BusMixActivateMessages.IsEmpty();
+		const bool bHasGeneratorActivateMsgs = !TraceMessages.GeneratorActivateMessages.IsEmpty();
+
+		if (bHasRegisterBusMsgs && (bHasBusMixActivateMsgs || bHasGeneratorActivateMsgs))
 		{
 			TMap<FSourceId, TMap<FBusId, FString>> ModulatingSourceIdToBusesInfoMap;
 
