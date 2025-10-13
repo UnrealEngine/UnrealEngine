@@ -366,15 +366,25 @@ void FD3D12CommandContext::ClearUAV(TRHICommandList_RecursiveHazardous<FD3D12Com
 					R32UAVDesc.Buffer.NumElements = UAVDesc.Buffer.NumElements * DwordsPerElement;
 				}
 
+				Context.OpenIfNotAlready();
+
+				// The DescriptorType argument specifies which descriptor heap to allocate the view's descriptor from.
+				// If we won't actually need the descriptor (ie bindless is disabled), we can signal to not allocate it in the first place by specifying an Invalid descriptor type.
+				ERHIDescriptorType DescriptorType = ERHIDescriptorType::Invalid;
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+				if (Context.StateCache.GetDescriptorCache()->IsUsingBindlessHeap())
+				{
+					DescriptorType = ERHIDescriptorType::BufferUAV;
+				}
+#endif
+
 				// Scoped view will free the offline CPU handle once we return
 				// Always single GPU object, so FirstLinkedObject is nullptr
-				FD3D12UnorderedAccessView UAV(ParentDevice, nullptr, ERHIDescriptorType::BufferUAV);
+				FD3D12UnorderedAccessView UAV(ParentDevice, nullptr, DescriptorType);
 				UAV.CreateView(UnorderedAccessView->GetResourceLocation(), R32UAVDesc, FD3D12UnorderedAccessView::EFlags::None);
 
 				FD3D12OfflineDescriptor OfflineHandle = UAV.GetOfflineCpuHandle();
 				D3D12_GPU_DESCRIPTOR_HANDLE GPUHandle{};
-
-				Context.OpenIfNotAlready();
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 				if (Context.StateCache.GetDescriptorCache()->IsUsingBindlessHeap())

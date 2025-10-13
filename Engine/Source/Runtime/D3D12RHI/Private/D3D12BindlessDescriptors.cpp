@@ -127,26 +127,12 @@ void FD3D12BindlessDescriptorAllocator::Init()
 
 	if (BindlessConfiguration != ERHIBindlessConfiguration::Disabled)
 	{
-		const TStatId ResourceStats[] =
-		{
-			GET_STATID(STAT_ResourceDescriptorsAllocated),
-			GET_STATID(STAT_BindlessResourceDescriptorsAllocated),
-		};
-
-		uint32 NumResourceDescriptors = GBindlessResourceDescriptorHeapSize;
+		uint32 NumResourceDescriptors = FMath::Max<int32>(GBindlessResourceDescriptorHeapSize, 1);
 #if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		NumResourceDescriptors += GBindlessOnlineDescriptorHeapBlockSize;
 #endif
 
-		ResourceAllocator = new FRHIHeapDescriptorAllocator(D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType::Standard), NumResourceDescriptors, ResourceStats);
-
-		const TStatId SamplerStats[] =
-		{
-			GET_STATID(STAT_SamplerDescriptorsAllocated),
-			GET_STATID(STAT_BindlessSamplerDescriptorsAllocated),
-		};
-
-		uint32 NumSamplerDescriptors = GBindlessSamplerDescriptorHeapSize;
+		uint32 NumSamplerDescriptors = FMath::Max<int32>(GBindlessSamplerDescriptorHeapSize, 1);
 		if (NumSamplerDescriptors > D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE)
 		{
 			UE_LOG(LogD3D12RHI, Error, TEXT("D3D12.Bindless.SamplerDescriptorHeapSize was set to %d, which is higher than the D3D12 maximum of %d. Adjusting the value to prevent a crash."),
@@ -155,6 +141,22 @@ void FD3D12BindlessDescriptorAllocator::Init()
 			);
 			NumSamplerDescriptors = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
 		}
+
+		UE_LOG(LogD3D12RHI, Log, TEXT("Bindless is enabled (Configuration=%s). Initializing allocators with %d Resource and %d Sampler descriptors"), GetBindlessConfigurationString(BindlessConfiguration), NumResourceDescriptors, NumSamplerDescriptors);
+
+		const TStatId ResourceStats[] =
+		{
+			GET_STATID(STAT_ResourceDescriptorsAllocated),
+			GET_STATID(STAT_BindlessResourceDescriptorsAllocated),
+		};
+
+		ResourceAllocator = new FRHIHeapDescriptorAllocator(D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType::Standard), NumResourceDescriptors, ResourceStats);
+
+		const TStatId SamplerStats[] =
+		{
+			GET_STATID(STAT_SamplerDescriptorsAllocated),
+			GET_STATID(STAT_BindlessSamplerDescriptorsAllocated),
+		};
 
 		SamplerAllocator = new FRHIHeapDescriptorAllocator(D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType::Sampler), NumSamplerDescriptors, SamplerStats);
 	}
@@ -226,7 +228,7 @@ TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::ResizeGro
 
 	if (CurrentNumDescriptors == NewNumDescriptors)
 	{
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("Hit D3D12 device limits on descriptors when attempting to allocate a larger descriptor heap."));
+		UE_LOG(LogD3D12RHI, Fatal, TEXT("Hit D3D12 device limits on descriptors when attempting to allocate larger descriptor heap of size %d."), NewNumDescriptors);
 	}
 
 	TOptional<FRHIDescriptorAllocation> Allocation = ResourceAllocator->ResizeGrowAndAllocate(NewNumDescriptors, NumAllocations);

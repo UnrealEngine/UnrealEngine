@@ -34,6 +34,9 @@ RHI_API void GetFeatureLevelName(ERHIFeatureLevel::Type InFeatureLevel, FName& O
 /** Finds a corresponding ERHIBindlessConfiguration given a string, or returns false if one could not be found. */
 RHI_API bool GetBindlessConfigurationFromString(FStringView InString, ERHIBindlessConfiguration& OutBindlessConfiguration);
 
+/** Get the string for the given BindlessConfiguration or return an empty string if invalid. */
+RHI_API const TCHAR* GetBindlessConfigurationString(ERHIBindlessConfiguration InBindlessConfiguration);
+
 /** Stringifies ERHIFeatureLevel */
 RHI_API FString LexToString(ERHIFeatureLevel::Type Level);
 
