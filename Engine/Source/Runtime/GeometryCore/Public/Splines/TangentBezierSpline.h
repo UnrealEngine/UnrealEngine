@@ -1036,7 +1036,7 @@ public:
 			TangentModes.Reset();
 			return;
 		}
-		else if (NumPoints == 2)
+		else if (NumPoints == 2 && !IsClosedLoop())
 		{
 			// Removing the last point and tangents
 			// For CP = 0, we remove P0, P1, P2
