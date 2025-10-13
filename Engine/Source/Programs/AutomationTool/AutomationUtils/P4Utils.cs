@@ -2168,7 +2168,7 @@ namespace AutomationTool
 		public  void BatchedCommand(string Command, List<string> Files, bool AllowSpew = true)
 		{
 			// using the limit of ProcessStartInfo.Arguments
-			const int MaxCommandLineLength = 32699;
+			int MaxCommandLineLength = 32699 - Command.Length - GlobalOptions.Length - 2;
 
 			StringBuilder CommandLine = new StringBuilder();
 			for (int Idx = 0; Idx < Files.Count; Idx++)
