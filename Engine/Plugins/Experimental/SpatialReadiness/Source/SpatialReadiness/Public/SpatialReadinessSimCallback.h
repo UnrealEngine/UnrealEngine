@@ -86,6 +86,9 @@ public:
 	// Perform an operation on each of the currently frozen particles - only valid on the physics thread
 	void ForEachUnreadyRigidParticle_PT(const TFunction<bool(Chaos::FPBDRigidParticleHandle*)>& Lambda) const;
 
+	// A variant which also sees how many frames each particle will remain frozen
+	void ForEachUnreadyRigidParticle_PT(const TFunction<bool(Chaos::FPBDRigidParticleHandle*, int32)>& Lambda) const;
+
 	// Get the total number of currently frozen particles - only valid on the physics thread
 	int32 GetNumUnreadyRigidParticles_PT() const;
 
@@ -149,7 +152,17 @@ protected:
 	//    additional frame during which the new particle has no collision. We lose
 	//    nothing by keeping objects frozen for one more frame. The counter is used
 	//    to accommadate this case.
-	TMap<Chaos::FPBDRigidParticleHandle*, int> UnreadyRigidParticles_PT;
+	//
+	// This freeze frame counter is packed into a small struct which also contains the
+	// SyncTimeStamp for the particle's proxy, because if we're going to track the particle
+	// for more than one frame (and we are), then we also need to track the validity of the
+	// SyncTimeStamp before ever accessing methods or properties on the particle handle ptr.
+	struct FUnreadyRigidParticleData
+	{
+		TWeakPtr<FProxyTimestampBase, ESPMode::ThreadSafe> SyncTimeStamp;
+		int FreezeFrames;
+	};
+	TMap<Chaos::FPBDRigidParticleHandle*, FUnreadyRigidParticleData> UnreadyRigidParticles_PT;
 
 	// "Unready" particles are forced to be stationary in PreSimulate, and restored
 	// to their previous state in PostIntegrate. The values needed for restoration
