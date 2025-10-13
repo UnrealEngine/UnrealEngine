@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Containers/Map.h"
-#include "Insights/Providers/ModulationMatrixTraceProvider.h"
+#include "Providers/ModulationMatrixTraceProvider.h"
 #include "Templates/SharedPointer.h"
 #include "Views/TableDashboardViewFactory.h"
 
@@ -11,7 +11,7 @@ namespace UE::Audio::Insights
 	class IDashboardDataViewEntry;
 }
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 	class FModulationMatrixDashboardViewFactory : public UE::Audio::Insights::FTraceObjectTableDashboardViewFactory
 	{
@@ -43,7 +43,10 @@ namespace AudioModulationEditor
 
 		void OnControlBusesAdded(const FModulationMatrixTraceProvider::BusIdToBusInfoMap& AddedControlBuses);
 		void OnControlBusesRemoved(const TArray<FName>& RemovedControlBusesNames);
+
+#if WITH_EDITOR
 		void OnAudioDeviceDestroyed(::Audio::FDeviceId InDeviceId);
+#endif // WITH_EDITOR
 
 		void FilterByModulatingSourceName();
 		void FilterByModulatingSourceType();
@@ -64,7 +67,10 @@ namespace AudioModulationEditor
 
 		FDelegateHandle OnControlBusAddedHandle;
 		FDelegateHandle OnControlBusRemovedHandle;
+
+#if WITH_EDITOR
 		FDelegateHandle OnDeviceDestroyedHandle;
+#endif // WITH_EDITOR
 
 		using FComboboxSelectionItem = TPair<EModulatingSourceComboboxSelection, FText>;
 		TArray<TSharedPtr<FComboboxSelectionItem>> ModulatingSourceTypes;
@@ -72,4 +78,4 @@ namespace AudioModulationEditor
 
 		TSharedPtr<FUICommandList> CommandList;
 	};
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights

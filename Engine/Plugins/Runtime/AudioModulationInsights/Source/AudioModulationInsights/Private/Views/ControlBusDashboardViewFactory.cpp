@@ -1,25 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ControlBusDashboardViewFactory.h"
 
-#include "AudioModulationEditorCommands.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AudioDefines.h"
-#include "AudioDeviceManager.h"
-#include "IAudioInsightsEditorModule.h"
+#include "AudioModulationInsightsCommands.h"
+#include "AudioModulationInsightsStyle.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceModule.h"
 #include "AudioInsightsTraceProviderBase.h"
-#include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
-#include "Insights/Providers/ControlBusTraceProvider.h"
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "Providers/ControlBusTraceProvider.h"
 #include "Templates/SharedPointer.h"
 
 #define LOCTEXT_NAMESPACE "AudioModulationInsights"
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 	namespace ControlBusPrivate
 	{
@@ -32,7 +27,7 @@ namespace AudioModulationEditor
 
 	FControlBusDashboardViewFactory::FControlBusDashboardViewFactory()
 	{
-		IAudioInsightsEditorModule& InsightsModule = IAudioInsightsEditorModule::GetChecked();
+		IAudioInsightsModule& InsightsModule = IAudioInsightsModule::GetChecked();
 		IAudioInsightsTraceModule& InsightsTraceModule = InsightsModule.GetTraceModule();
 
 		TSharedPtr<FControlBusTraceProvider> ControlBusProvider = MakeShared<FControlBusTraceProvider>();
@@ -43,14 +38,14 @@ namespace AudioModulationEditor
 			StaticCastSharedPtr<UE::Audio::Insights::FTraceProviderBase>(ControlBusProvider)
 		};
 
-		FAudioModulationEditorCommands::Register();
+		FAudioModulationInsightsCommands::Register();
 
 		BindCommands();
 	}
 
 	FControlBusDashboardViewFactory::~FControlBusDashboardViewFactory()
 	{
-		FAudioModulationEditorCommands::Unregister();
+		FAudioModulationInsightsCommands::Unregister();
 	}
 
 	FName FControlBusDashboardViewFactory::GetName() const
@@ -78,7 +73,7 @@ namespace AudioModulationEditor
 
 	FSlateIcon FControlBusDashboardViewFactory::GetIcon() const
 	{
-		return { "AudioModulationStyle", "ClassIcon.SoundControlBus" };
+		return FAudioModulationInsightsStyle::Get().CreateIcon("ControlBus");
 	}
 
 	UE::Audio::Insights::EDefaultDashboardTabStack FControlBusDashboardViewFactory::GetDefaultTabStack() const
@@ -276,7 +271,7 @@ namespace AudioModulationEditor
 
 	TSharedPtr<SWidget> FControlBusDashboardViewFactory::OnConstructContextMenu()
 	{
-		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+		const FAudioModulationInsightsCommands& Commands = FAudioModulationInsightsCommands::Get();
 
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
@@ -301,11 +296,13 @@ namespace AudioModulationEditor
 	{
 		CommandList = MakeShared<FUICommandList>();
 
-		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+		const FAudioModulationInsightsCommands& Commands = FAudioModulationInsightsCommands::Get();
 
+#if WITH_EDITOR
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
 		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
+#endif // WITH_EDITOR
 	}
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights
 
 #undef LOCTEXT_NAMESPACE

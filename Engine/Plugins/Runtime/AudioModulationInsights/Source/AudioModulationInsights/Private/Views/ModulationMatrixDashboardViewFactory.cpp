@@ -1,22 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ModulationMatrixDashboardViewFactory.h"
 
-#include "AudioDeviceManager.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceProviderBase.h"
-#include "AudioModulationEditorCommands.h"
+#include "AudioModulationInsightsStyle.h"
+#include "AudioModulationInsightsCommands.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Fonts/FontMeasure.h"
-#include "IAudioInsightsEditorModule.h"
+#include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Rendering/SlateRenderer.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SComboBox.h"
 
+#if WITH_EDITOR
+#include "AudioDeviceManager.h"
+#endif // WITH_EDITOR
+
 #define LOCTEXT_NAMESPACE "AudioModulationInsights"
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 	namespace FModulationMatrixDashboardViewFactoryPrivate
 	{
@@ -32,7 +36,7 @@ namespace AudioModulationEditor
 
 	FModulationMatrixDashboardViewFactory::FModulationMatrixDashboardViewFactory()
 	{
-		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsEditorModule::GetChecked().GetTraceModule();
+		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsModule::GetChecked().GetTraceModule();
 
 		ModulationMatrixTraceProvider = MakeShared<FModulationMatrixTraceProvider>();
 
@@ -45,14 +49,14 @@ namespace AudioModulationEditor
 
 		CreateDefaultColumnData();
 
-		FAudioModulationEditorCommands::Register();
+		FAudioModulationInsightsCommands::Register();
 
 		BindCommands();
 	}
 
 	FModulationMatrixDashboardViewFactory::~FModulationMatrixDashboardViewFactory()
 	{
-		FAudioModulationEditorCommands::Unregister();
+		FAudioModulationInsightsCommands::Unregister();
 	}
 
 	FName FModulationMatrixDashboardViewFactory::GetName() const
@@ -69,8 +73,7 @@ namespace AudioModulationEditor
 
 	FSlateIcon FModulationMatrixDashboardViewFactory::GetIcon() const
 	{
-		static const FSlateIcon ModulationMatrixDashboardIcon = { "AudioModulationStyle", "ClassIcon.SoundControlBusMix" };
-		return ModulationMatrixDashboardIcon;
+		return FAudioModulationInsightsStyle::Get().CreateIcon("ControlBusMix");
 	}
 
 	UE::Audio::Insights::EDefaultDashboardTabStack FModulationMatrixDashboardViewFactory::GetDefaultTabStack() const
@@ -164,20 +167,24 @@ namespace AudioModulationEditor
 			ModulationMatrixTraceProvider->OnControlBusesRemoved.BindSP(this, &FModulationMatrixDashboardViewFactory::OnControlBusesRemoved);
 		}
 
+#if WITH_EDITOR
 		if (!OnDeviceDestroyedHandle.IsValid())
 		{
 			OnDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddSP(this, &FModulationMatrixDashboardViewFactory::OnAudioDeviceDestroyed);
 		}
+#endif // WITH_EDITOR
 	}
 
 	void FModulationMatrixDashboardViewFactory::BindCommands()
 	{
 		CommandList = MakeShared<FUICommandList>();
 
-		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+		const FAudioModulationInsightsCommands& Commands = FAudioModulationInsightsCommands::Get();
 
+#if WITH_EDITOR
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
 		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
+#endif // WITH_EDITOR
 	}
 
 	TSharedRef<SWidget> FModulationMatrixDashboardViewFactory::MakeModulatingSourceTypeFilterWidget()
@@ -273,7 +280,7 @@ namespace AudioModulationEditor
 
 	TSharedPtr<SWidget> FModulationMatrixDashboardViewFactory::OnConstructContextMenu()
 	{
-		const FAudioModulationEditorCommands& Commands = FAudioModulationEditorCommands::Get();
+		const FAudioModulationInsightsCommands& Commands = FAudioModulationInsightsCommands::Get();
 
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
@@ -308,14 +315,13 @@ namespace AudioModulationEditor
 				continue;
 			}
 
-			const FString& BusName = BusInfo.BusName;
-			const FText BusNameText = FText::FromString(BusName);
+			const FText BusNameText = FText::FromString(BusInfo.BusName);
 
 			// Add bus infomation to column data
 			ModulationMatrixColumnData.Add(BusFName,
 			{
 				BusNameText,
-				[&BusId, &BusName](const IDashboardDataViewEntry& InData)
+				[BusId](const IDashboardDataViewEntry& InData)
 				{
 					const FModulationMatrixDashboardEntry& ModulationMatrixEntry = CastEntry(InData);
 
@@ -359,6 +365,7 @@ namespace AudioModulationEditor
 		}
 	}
 
+#if WITH_EDITOR
 	void FModulationMatrixDashboardViewFactory::OnAudioDeviceDestroyed(::Audio::FDeviceId InDeviceId)
 	{
 		for (const FName& BusName : ActiveBusNames)
@@ -369,6 +376,7 @@ namespace AudioModulationEditor
 
 		ActiveBusNames.Empty();
 	}
+#endif // WITH_EDITOR
 
 	void FModulationMatrixDashboardViewFactory::FilterByModulatingSourceName()
 	{
@@ -530,6 +538,6 @@ namespace AudioModulationEditor
 
 		return FSlateColor(FColor::White);
 	}
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights
 
 #undef LOCTEXT_NAMESPACE

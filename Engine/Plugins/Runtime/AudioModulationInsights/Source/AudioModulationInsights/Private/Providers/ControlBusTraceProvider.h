@@ -2,10 +2,10 @@
 #pragma once
 
 #include "AudioInsightsTraceProviderBase.h"
-#include "Insights/Messages/ControlBusTraceMessages.h"
+#include "Messages/ControlBusTraceMessages.h"
 
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 	class FControlBusTraceProvider
 		: public UE::Audio::Insights::TDeviceDataMapTraceProvider<uint32, TSharedPtr<FControlBusDashboardEntry>>
@@ -28,4 +28,4 @@ namespace AudioModulationEditor
 
 		FControlBusMessages TraceMessages;
 	};
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights

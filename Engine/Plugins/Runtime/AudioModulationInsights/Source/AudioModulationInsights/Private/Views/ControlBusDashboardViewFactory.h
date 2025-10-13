@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 #include "Views/TableDashboardViewFactory.h"
-#include "Widgets/Input/SCheckBox.h"
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 	class FControlBusDashboardViewFactory : public UE::Audio::Insights::FTraceObjectTableDashboardViewFactory
 	{
@@ -37,4 +35,4 @@ namespace AudioModulationEditor
 
 		TSharedPtr<FUICommandList> CommandList;
 	};
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights

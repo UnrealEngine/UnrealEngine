@@ -4,9 +4,9 @@
 #include "AudioInsightsTraceProviderBase.h"
 #include "Containers/Map.h"
 #include "Delegates/DelegateCombinations.h"
-#include "Insights/Messages/ModulationMatrixTraceMessages.h"
+#include "Messages/ModulationMatrixTraceMessages.h"
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 	class FModulationMatrixTraceProvider
 		: public UE::Audio::Insights::TDeviceDataMapTraceProvider<uint32, TSharedPtr<FModulationMatrixDashboardEntry>>
@@ -39,7 +39,10 @@ namespace AudioModulationEditor
 	private:
 		void UpdateActiveControlBusesToAdd(const TMap<FBusId, FString>& InBusIdToBusNameMap);
 		void UpdateActiveControlBusesToRemove(const TMap<FBusId, float>& InBusIdToValueMap);
+
+#if WITH_EDITOR
 		void OnAudioDeviceDestroyed(::Audio::FDeviceId InDeviceId);
+#endif // WITH_EDITOR
 
 		FModulationMatrixMessages TraceMessages;
 
@@ -47,4 +50,4 @@ namespace AudioModulationEditor
 		BusIdToBusInfoMap ActiveControlBuses;
 		TArray<FName> RemovedControlBusesNames;
 	};
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights

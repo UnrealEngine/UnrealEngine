@@ -6,12 +6,12 @@
 
 class FUICommandInfo;
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
-	class FAudioModulationEditorCommands : public TCommands<FAudioModulationEditorCommands>
+	class FAudioModulationInsightsCommands : public TCommands<FAudioModulationInsightsCommands>
 	{
 	public:
-		FAudioModulationEditorCommands();
+		FAudioModulationInsightsCommands();
 
 		virtual void RegisterCommands() override;
 
@@ -22,4 +22,4 @@ namespace AudioModulationEditor
 		TSharedPtr<FUICommandInfo> Browse;
 		TSharedPtr<FUICommandInfo> Edit;
 	};
-} // namespace UE::Audio::Insights
+} // namespace AudioModulationInsights

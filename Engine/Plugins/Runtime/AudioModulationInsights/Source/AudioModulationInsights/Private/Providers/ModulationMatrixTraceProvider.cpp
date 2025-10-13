@@ -1,22 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "Insights/Providers/ModulationMatrixTraceProvider.h"
+#include "ModulationMatrixTraceProvider.h"
 
-#include "AudioDeviceManager.h"
 #include "AudioInsightsUtils.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
-namespace AudioModulationEditor
+#if WITH_EDITOR
+#include "AudioDeviceManager.h"
+#endif // WITH_EDITOR
+
+namespace AudioModulationInsights
 {
 	FModulationMatrixTraceProvider::FModulationMatrixTraceProvider()
 		: UE::Audio::Insights::TDeviceDataMapTraceProvider<uint32, TSharedPtr<FModulationMatrixDashboardEntry>>(GetName_Static())
 	{
+#if WITH_EDITOR
 		FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddRaw(this, &FModulationMatrixTraceProvider::OnAudioDeviceDestroyed);
+#endif // WITH_EDITOR
 	}
 
 	FModulationMatrixTraceProvider::~FModulationMatrixTraceProvider()
 	{
+#if WITH_EDITOR
 		FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.RemoveAll(this);
+#endif // WITH_EDITOR
 	}
 
 	FName FModulationMatrixTraceProvider::GetName_Static()
@@ -231,11 +238,13 @@ namespace AudioModulationEditor
 		return true;
 	}
 
+#if WITH_EDITOR
 	void FModulationMatrixTraceProvider::OnAudioDeviceDestroyed(::Audio::FDeviceId InDeviceId)
 	{
 		DeviceIdToActiveModulatorSourceIdsMap.Reset();
 		ActiveControlBuses.Reset();
 	}
+#endif // WITH_EDITOR
 
 	UE::Trace::IAnalyzer* FModulationMatrixTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
 	{
@@ -355,4 +364,4 @@ namespace AudioModulationEditor
 
 		return new FModulationMatrixTraceAnalyzer(AsShared(), InSession);
 	}
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights

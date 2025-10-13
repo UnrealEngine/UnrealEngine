@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "Insights/Providers/ControlBusTraceProvider.h"
+#include "ControlBusTraceProvider.h"
 
 #include "AudioInsightsUtils.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 	FName FControlBusTraceProvider::GetName_Static()
 	{
@@ -145,4 +145,4 @@ namespace AudioModulationEditor
 
 		return new FControlBusTraceAnalyzer(AsShared(), InSession);
 	}
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights

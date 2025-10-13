@@ -2,12 +2,11 @@
 #pragma once
 
 #include "AudioDefines.h"
-#include "Math/NumericLimits.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
 #include "Views/TableDashboardViewFactory.h"
 
-namespace AudioModulationEditor
+namespace AudioModulationInsights
 {
 
 	using FBusId = uint32;
@@ -24,7 +23,7 @@ namespace AudioModulationEditor
 		}
 
 		Audio::FDeviceId DeviceId = INDEX_NONE;
-		FBusId ControlBusId;
+		FBusId ControlBusId = INDEX_NONE;
 		double Timestamp = 0.0;
 	};
 
@@ -86,4 +85,4 @@ namespace AudioModulationEditor
 		friend class FControlBusTraceProvider;
 	};
 
-} // namespace AudioModulationEditor
+} // namespace AudioModulationInsights

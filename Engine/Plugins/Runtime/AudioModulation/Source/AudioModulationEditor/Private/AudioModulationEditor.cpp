@@ -13,11 +13,8 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "IAudioInsightsEditorModule.h"
 #include "IAudioModulation.h"
 #include "ICurveEditorModule.h"
-#include "Insights/Views/ControlBusDashboardViewFactory.h"
-#include "Insights/Views/ModulationMatrixDashboardViewFactory.h"
 #include "Internationalization/Internationalization.h"
 #include "Layouts/SoundControlBusMixStageLayout.h"
 #include "Layouts/SoundControlModulationPatchLayout.h"
@@ -55,42 +52,6 @@ namespace AudioModulationEditor
 		AssetArray.Add(AssetActionBase);
 	}
 } // namespace AudioModulationEditor
-
-namespace
-{
-	static bool bIsModulationRegisteredInAudioInsights = false;
-
-	void RegisterModulationInAudioInsights()
-	{
-		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio modulation insights is dormant.
-		if (!IsRunningCommandlet())
-		{
-			if (!bIsModulationRegisteredInAudioInsights)
-			{
-				IAudioInsightsEditorModule& InsightsEditorModule = IAudioInsightsEditorModule::GetChecked();
-				InsightsEditorModule.RegisterDashboardViewFactory(MakeShared<AudioModulationEditor::FControlBusDashboardViewFactory>());
-				InsightsEditorModule.RegisterDashboardViewFactory(MakeShared<AudioModulationEditor::FModulationMatrixDashboardViewFactory>());
-
-				bIsModulationRegisteredInAudioInsights = true;
-			}
-		}
-	}
-
-	void UnregisterModulationInAudioInsights()
-	{
-		if (bIsModulationRegisteredInAudioInsights)
-		{
-			if (IAudioInsightsEditorModule::IsModuleLoaded())
-			{
-				IAudioInsightsEditorModule& InsightsEditorModule = IAudioInsightsEditorModule::GetChecked();
-				InsightsEditorModule.UnregisterDashboardViewFactory("ControlBuses");
-				InsightsEditorModule.UnregisterDashboardViewFactory("ModulationMatrix");
-
-				bIsModulationRegisteredInAudioInsights = false;
-			}
-		}
-	}
-}
 
 FAudioModulationEditorModule::FAudioModulationEditorModule()
 {
@@ -203,8 +164,6 @@ void FAudioModulationEditorModule::StartupModule()
 			Parameter->RemoveFromRoot();
 		}
 	});
-
-	::RegisterModulationInAudioInsights();
 }
 
 void FAudioModulationEditorModule::RegisterCustomPropertyLayouts()
@@ -255,8 +214,6 @@ void FAudioModulationEditorModule::ShutdownModule()
 		SequencerModule.UnRegisterTrackEditor(AudioControlBusTrackCreateEditorHandle);
 	}
 #endif
-
-	::UnregisterModulationInAudioInsights();
 }
 
 IMPLEMENT_MODULE(FAudioModulationEditorModule, AudioModulationEditor);
