@@ -471,7 +471,6 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 
 	if (!SkeletalMesh)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Mesh Parameter. Nullptr."));
 		ResultCallback(Result);
 		return Invoke(TrivialReturn);
 	}
