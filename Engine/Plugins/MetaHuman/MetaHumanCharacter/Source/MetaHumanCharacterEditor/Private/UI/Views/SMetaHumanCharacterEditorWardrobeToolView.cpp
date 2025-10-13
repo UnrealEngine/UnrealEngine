@@ -7,6 +7,7 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Misc/ObjectThumbnail.inl"
 #include "Misc/UObjectToken.h"
 #include "AssetToolsModule.h"
 #include "AssetThumbnail.h"
