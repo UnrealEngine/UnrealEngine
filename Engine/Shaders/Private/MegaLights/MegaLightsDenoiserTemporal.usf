@@ -18,15 +18,16 @@
 
 #include "/Engine/Public/DualPixelVectorization.ush"
 
-// Improves performance on certain platforms
 #if !DEBUG_MODE && VALID_HISTORY
-	MAX_OCCUPANCY
+	//MAX_OCCUPANCY
 #endif
 
 #if PLATFORM_SUPPORTS_REAL_TYPES
-#define PACKED_LIGHTING_TYPE half3x2
+#define PACKED_LIGHTING_TYPE half4x2
+#define PACKED_LIGHTING_SQUARE_TYPE half3x2
 #else
-#define PACKED_LIGHTING_TYPE uint3
+#define PACKED_LIGHTING_TYPE uint4
+#define PACKED_LIGHTING_SQUARE_TYPE uint3
 #endif
 #define LIGHTING_TYPE half3x2
 #define LIGHTING_EXTRA_EXPOSURE half(16.0)
@@ -42,6 +43,9 @@ Texture2D<half4> LightingMomentsHistoryTexture;
 Texture2D<half> NumFramesAccumulatedHistoryTexture;
 Texture2D<uint> EncodedReprojectionVectorTexture;
 Texture2D<uint> PackedPixelDataTexture;
+
+Texture2D<half3> ReprojectedPrevResolvedDiffuse;
+Texture2D<half3> ReprojectedPrevResolvedSpecular;
 
 // 2^(-NumMantissaBits)
 float3 TargetFormatQuantizationError;
@@ -72,17 +76,19 @@ struct FNeighborhood
 #define SHARED_TILE_SIZE_X (THREADGROUP_SIZE / DOWNSAMPLE_FACTOR_X + 2 * SHARED_TILE_BORDER)
 #define SHARED_TILE_SIZE_Y (THREADGROUP_SIZE / DOWNSAMPLE_FACTOR_Y + 2 * SHARED_TILE_BORDER)
 groupshared PACKED_LIGHTING_TYPE SharedResolvedLightingYCoCg[SHARED_TILE_SIZE_X][SHARED_TILE_SIZE_Y];
+groupshared PACKED_LIGHTING_SQUARE_TYPE SharedResolvedLightingYCoCgSq[SHARED_TILE_SIZE_X][SHARED_TILE_SIZE_Y];
 
-PACKED_LIGHTING_TYPE PackDiffuseAndSpecular(LIGHTING_TYPE Lighting)
+PACKED_LIGHTING_TYPE PackDiffuseAndSpecularWithWeight(LIGHTING_TYPE Lighting, half2 Weight)
 {
 	PACKED_LIGHTING_TYPE Packed;
 
 #if PLATFORM_SUPPORTS_REAL_TYPES
-	Packed = Lighting;
+	Packed = half4x2(Lighting, Weight);
 #else
 	Packed.x = (f32tof16(dpv_hi(Lighting).x) << 16) | f32tof16(dpv_lo(Lighting).x);
 	Packed.y = (f32tof16(dpv_hi(Lighting).y) << 16) | f32tof16(dpv_lo(Lighting).y);
 	Packed.z = (f32tof16(dpv_hi(Lighting).z) << 16) | f32tof16(dpv_lo(Lighting).z);
+	Packed.w = (f32tof16(Weight.y) << 16) | f32tof16(Weight.x);
 #endif
 	return Packed;
 }
@@ -92,11 +98,47 @@ LIGHTING_TYPE UnpackDiffuseAndSpecular(PACKED_LIGHTING_TYPE Packed)
 	LIGHTING_TYPE Lighting;
 
 #if PLATFORM_SUPPORTS_REAL_TYPES
-	Lighting = Packed;
+	Lighting = dpv_interleave_registers(dpv_lo(Packed).xyz, dpv_hi(Packed).xyz);
 #else
 	Lighting[0] = float2(f16tof32(Packed.x & 0xFFFF), f16tof32(Packed.x >> 16));
 	Lighting[1] = float2(f16tof32(Packed.y & 0xFFFF), f16tof32(Packed.y >> 16));
 	Lighting[2] = float2(f16tof32(Packed.z & 0xFFFF), f16tof32(Packed.z >> 16));
+#endif
+	return Lighting;
+}
+
+half2 UnpackDiffuseAndSpecularWeight(PACKED_LIGHTING_TYPE Packed)
+{
+	half2 Weight;
+
+#if PLATFORM_SUPPORTS_REAL_TYPES
+	Weight = Packed[3];
+#else
+	Weight = float2(f16tof32(Packed.w & 0xFFFF), f16tof32(Packed.w >> 16));
+#endif
+	return Weight;
+}
+
+PACKED_LIGHTING_SQUARE_TYPE PackDiffuseAndSpecularSq(LIGHTING_TYPE LightingSq)
+{
+	PACKED_LIGHTING_SQUARE_TYPE Packed;
+
+#if PLATFORM_SUPPORTS_REAL_TYPES
+	Packed = LightingSq;
+#else
+	Packed = PackDiffuseAndSpecularWithWeight(LightingSq, 0.0).xyz;
+#endif
+	return Packed;
+}
+
+LIGHTING_TYPE UnpackDiffuseAndSpecularSq(PACKED_LIGHTING_SQUARE_TYPE Packed)
+{
+	LIGHTING_TYPE Lighting;
+
+#if PLATFORM_SUPPORTS_REAL_TYPES
+	Lighting = Packed;
+#else
+	Lighting = UnpackDiffuseAndSpecular(uint4(Packed, 0));
 #endif
 	return Lighting;
 }
@@ -144,13 +186,20 @@ void GetNeighborhood(
 			if (!bCenter && !bCorner)
 			{
 				uint2 SharedCoord = LocalCoord + SHARED_TILE_BORDER + int2(NeighborOffsetX, NeighborOffsetY);
-				PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[SharedCoord.x][SharedCoord.y];
+				PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[SharedCoord.y][SharedCoord.x];
 				LIGHTING_TYPE NeighborSample = UnpackDiffuseAndSpecular(PackedLighting);
-				bool2 bValidNeighbor = IsDiffuseAndSpecularValid(NeighborSample);
 
 				SampleSum += NeighborSample;
+				WeightSum += UnpackDiffuseAndSpecularWeight(PackedLighting);
+
+			#if NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING
+				PACKED_LIGHTING_SQUARE_TYPE PackedLightingSq = SharedResolvedLightingYCoCgSq[SharedCoord.y][SharedCoord.x];
+				LIGHTING_TYPE NeighborSampleSq = UnpackDiffuseAndSpecularSq(PackedLightingSq);
+				
+				SampleSqSum += NeighborSampleSq;
+			#else
 				SampleSqSum += NeighborSample * NeighborSample;
-				WeightSum += select(bValidNeighbor, half2(1.0, 1.0), half2(0.0, 0.0));
+			#endif
 			}
 		}
 	}
@@ -199,6 +248,8 @@ void DenoiserTemporalCS(
 			uint2 ResolvedCoord = DownsampledScreenCoordToScreenCoord(DownsampledResolveCoord);
 			
 			LIGHTING_TYPE ResolvedYCoCg = -0.0;
+			LIGHTING_TYPE ResolvedYCoCgSq = 0.0;
+			half2 Weight = 0.0;
 
 			// Skip corners as they will be also skiped in GetNeighborhood()
 			const bool bCorner = (SharedCoordX == 0 || SharedCoordX + 1 == SHARED_TILE_SIZE_X) && (SharedCoordY == 0 || SharedCoordY + 1 == SHARED_TILE_SIZE_Y);
@@ -206,14 +257,35 @@ void DenoiserTemporalCS(
 			{
 				half3 DiffuseSample = ResolvedDiffuseLighting[ResolvedCoord];
 				half3 SpecularSample = ResolvedSpecularLighting[ResolvedCoord];
+			#if NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING
+				half3 PrevDiffuseSample = ReprojectedPrevResolvedDiffuse[ResolvedCoord];
+				half3 PrevSpecularSample = ReprojectedPrevResolvedSpecular[ResolvedCoord];
+			#else
+				half3 PrevDiffuseSample = INVALID_LIGHTING;
+				half3 PrevSpecularSample = INVALID_LIGHTING;
+			#endif
 
-				DiffuseSample = select(IsLightingValid(DiffuseSample), LumenRGBToYCoCg(DiffuseSample / LIGHTING_EXTRA_EXPOSURE), -0.0);
-				SpecularSample = select(IsLightingValid(SpecularSample), LumenRGBToYCoCg(SpecularSample / LIGHTING_EXTRA_EXPOSURE), -0.0);
+				half4 DiffuseW = select(IsLightingValid(DiffuseSample), half4(LumenRGBToYCoCg(DiffuseSample / LIGHTING_EXTRA_EXPOSURE), 1.0), -0.0);
+				half4 SpecularW = select(IsLightingValid(SpecularSample), half4(LumenRGBToYCoCg(SpecularSample / LIGHTING_EXTRA_EXPOSURE), 1.0), -0.0);
+				half4 PrevDiffuseW = select(IsLightingValid(PrevDiffuseSample), half4(LumenRGBToYCoCg(PrevDiffuseSample / LIGHTING_EXTRA_EXPOSURE), 1.0), -0.0);
+				half4 PrevSpecularW = select(IsLightingValid(PrevSpecularSample), half4(LumenRGBToYCoCg(PrevSpecularSample / LIGHTING_EXTRA_EXPOSURE), 1.0), -0.0);
 
-				ResolvedYCoCg = dpv_interleave_registers(DiffuseSample, SpecularSample);
+				// Remove outliers
+				SpecularW = select(SpecularW.x < sqrt(half(MaxHalfFloat)), SpecularW, -0.0);
+				PrevSpecularW = select(PrevSpecularW.x < sqrt(half(MaxHalfFloat)), PrevSpecularW, -0.0);
+
+				LIGHTING_TYPE Lighting = dpv_interleave_registers(DiffuseW.xyz, SpecularW.xyz);
+				LIGHTING_TYPE PrevLighting = dpv_interleave_registers(PrevDiffuseW.xyz, PrevSpecularW.xyz);
+
+				ResolvedYCoCg = Lighting + PrevLighting;
+				ResolvedYCoCgSq = Lighting * Lighting + PrevLighting * PrevLighting;
+				Weight = half2(DiffuseW.w, SpecularW.w) + half2(PrevDiffuseW.w, PrevSpecularW.w);
 			}
 
-			SharedResolvedLightingYCoCg[SharedCoordX][SharedCoordY] = PackDiffuseAndSpecular(ResolvedYCoCg);
+			SharedResolvedLightingYCoCg[SharedCoordY][SharedCoordX] = PackDiffuseAndSpecularWithWeight(ResolvedYCoCg, Weight);
+		#if NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING
+			SharedResolvedLightingYCoCgSq[SharedCoordY][SharedCoordX] = PackDiffuseAndSpecularSq(ResolvedYCoCgSq);
+		#endif
 		}
 	}
 
@@ -223,7 +295,7 @@ void DenoiserTemporalCS(
 	FNeighborhood Neighborhood;
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
-	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
+	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1 && !NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING
 		// We can load directly from LDS when downsampling is disabled
 		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
 		ResolvedLighting = UnpackDiffuseAndSpecular(PackedLighting);

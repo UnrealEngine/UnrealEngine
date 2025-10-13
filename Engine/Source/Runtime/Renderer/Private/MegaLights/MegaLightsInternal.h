@@ -135,6 +135,7 @@ namespace MegaLights
 
 	bool UseSpatialFilter();
 	bool UseTemporalFilter();
+	bool ShouldNeighborhooodClampUsePrevLighting();
 
 	float GetTransmissionSampleWeight();
 
@@ -278,6 +279,7 @@ private:
 	bool bUseLightFunctionAtlas;
 	bool bSpatial;
 	bool bTemporal;
+	bool bNeighborhoodClampUsePrevLighting;
 	bool bSubPixelShading;
 	bool bShouldRenderVolumetricFog;
 	bool bShouldRenderTranslucencyVolume;
@@ -364,6 +366,11 @@ private:
 	FRDGTextureRef NumFramesAccumulatedHistory = nullptr;
 	FRDGBufferRef VisibleLightHashHistory = nullptr;
 	FRDGBufferRef VisibleLightMaskHashHistory = nullptr;
+
+	FRDGTextureRef PrevResolvedDiffuse = nullptr;
+	FRDGTextureRef PrevResolvedSpecular = nullptr;
+	FRDGTextureRef ReprojectedPrevResolvedDiffuse = nullptr;
+	FRDGTextureRef ReprojectedPrevResolvedSpecular = nullptr;
 
 	FRDGTextureRef EncodedReprojectionVector = nullptr;
 	FRDGTextureRef PackedPixelData = nullptr;

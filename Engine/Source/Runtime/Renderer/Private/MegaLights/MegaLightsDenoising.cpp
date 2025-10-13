@@ -40,6 +40,13 @@ static TAutoConsoleVariable<float> CVarMegaLightsTemporalNeighborhoodClampScale(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsNeighborhoodClampUsePrevLighting(
+	TEXT("r.MegaLights.Temporal.NeighborhoodClampUsePrevLighting"),
+	0,
+	TEXT("Whether to include previous frame lighting when computing neighborhood clamp bbox."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarMegaLightsSpatial(
 	TEXT("r.MegaLights.Spatial"),
 	true,
@@ -87,6 +94,11 @@ namespace MegaLights
 		return CVarMegaLightsTemporal.GetValueOnRenderThread();
 	}
 
+	bool ShouldNeighborhooodClampUsePrevLighting()
+	{
+		return CVarMegaLightsNeighborhoodClampUsePrevLighting.GetValueOnRenderThread() != 0;
+	}
+
 	float GetTemporalMaxFramesAccumulated()
 	{
 		return FMath::Max(CVarMegaLightsTemporalMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f);
@@ -109,6 +121,8 @@ class FDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ResolvedDiffuseLighting)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ResolvedSpecularLighting)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<half3>, ReprojectedPrevResolvedDiffuse)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<half3>, ReprojectedPrevResolvedSpecular)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, DiffuseLightingHistoryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, SpecularLightingHistoryTexture)
@@ -132,8 +146,9 @@ class FDenoiserTemporalCS : public FGlobalShader
 	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
 	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
 	class FValidHistory : SHADER_PERMUTATION_BOOL("VALID_HISTORY");
+	class FNeighborhoodClampUsePrevResolvedLighting : SHADER_PERMUTATION_BOOL("NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY, FValidHistory, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY, FValidHistory, FNeighborhoodClampUsePrevResolvedLighting, FDebugMode>;
 
 	static int32 GetGroupSize()
 	{
@@ -145,6 +160,11 @@ class FDenoiserTemporalCS : public FGlobalShader
 		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
 		{
 			PermutationVector.Set<FDownsampleFactorX>(2);
+		}
+
+		if (!PermutationVector.Get<FValidHistory>())
+		{
+			PermutationVector.Set<FNeighborhoodClampUsePrevResolvedLighting>(false);
 		}
 
 		return PermutationVector;
@@ -314,6 +334,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 	// Temporal accumulation
 	{
 		const bool bValidHistory = DiffuseLightingHistory && SceneDepthHistory && SceneNormalAndShadingHistory && bTemporal;
+		const bool bLocalNeighborhoodClampUsePrevLighting = bValidHistory && bNeighborhoodClampUsePrevLighting && ReprojectedPrevResolvedDiffuse;
 
 		FDenoiserTemporalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserTemporalCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
@@ -321,6 +342,8 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		PassParameters->PackedPixelDataTexture = PackedPixelData;
 		PassParameters->ResolvedDiffuseLighting = ResolvedDiffuseLighting;
 		PassParameters->ResolvedSpecularLighting = ResolvedSpecularLighting;
+		PassParameters->ReprojectedPrevResolvedDiffuse = ReprojectedPrevResolvedDiffuse;
+		PassParameters->ReprojectedPrevResolvedSpecular = ReprojectedPrevResolvedSpecular;
 		PassParameters->ShadingConfidenceTexture = ShadingConfidence;
 		PassParameters->DiffuseLightingHistoryTexture = DiffuseLightingHistory;
 		PassParameters->SpecularLightingHistoryTexture = SpecularLightingHistory;
@@ -344,6 +367,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorX>(DownsampleFactor.X);
 		PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorY>(DownsampleFactor.Y);
 		PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(bValidHistory);
+		PermutationVector.Set<FDenoiserTemporalCS::FNeighborhoodClampUsePrevResolvedLighting>(bLocalNeighborhoodClampUsePrevLighting);
 		PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug);
 		PermutationVector = FDenoiserTemporalCS::RemapPermutation(PermutationVector);
 
@@ -448,12 +472,21 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		MegaLightsViewState.HistoryVolumeVisibleLightHashViewSizeInTiles = VolumeVisibleLightHashViewSizeInTiles;
 		MegaLightsViewState.HistoryTranslucencyVolumeVisibleLightHashSizeInTiles = TranslucencyVolumeVisibleLightHashSizeInTiles;
 
+		bool bClearPrevLighting = true;
+
 		if (DiffuseLighting && SpecularLighting && LightingMoments && NumFramesAccumulated && bTemporal)
 		{
 			GraphBuilder.QueueTextureExtraction(DiffuseLighting, &MegaLightsViewState.DiffuseLightingHistory);
 			GraphBuilder.QueueTextureExtraction(SpecularLighting, &MegaLightsViewState.SpecularLightingHistory);
 			GraphBuilder.QueueTextureExtraction(LightingMoments, &MegaLightsViewState.LightingMomentsHistory);
 			GraphBuilder.QueueTextureExtraction(NumFramesAccumulated, &MegaLightsViewState.NumFramesAccumulatedHistory);
+
+			if (ResolvedDiffuseLighting && ResolvedSpecularLighting && bNeighborhoodClampUsePrevLighting)
+			{
+				GraphBuilder.QueueTextureExtraction(ResolvedDiffuseLighting, &MegaLightsViewState.PrevResolvedDiffuse);
+				GraphBuilder.QueueTextureExtraction(ResolvedSpecularLighting, &MegaLightsViewState.PrevResolvedSpecular);
+				bClearPrevLighting = false;
+			}
 		}
 		else
 		{
@@ -461,6 +494,12 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			MegaLightsViewState.SpecularLightingHistory = nullptr;
 			MegaLightsViewState.LightingMomentsHistory = nullptr;
 			MegaLightsViewState.NumFramesAccumulatedHistory = nullptr;
+		}
+
+		if (bClearPrevLighting)
+		{
+			MegaLightsViewState.PrevResolvedDiffuse = nullptr;
+			MegaLightsViewState.PrevResolvedSpecular = nullptr;
 		}
 
 		if (bGuideByHistory)
