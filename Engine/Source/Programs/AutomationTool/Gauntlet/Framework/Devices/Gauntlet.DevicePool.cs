@@ -373,6 +373,11 @@ namespace Gauntlet
 		private string LocalTempDir;
 
 		/// <summary>
+		/// Uniform cache for desktop roles. Only used if -UniformCache is enabled
+		/// </summary>
+		private string UniformCache;
+
+		/// <summary>
 		/// Protected constructor - code should use DevicePool.Instance
 		/// </summary>
 		protected DevicePool()
@@ -1271,11 +1276,21 @@ namespace Gauntlet
 		/// </summary>
 		private string GetCleanCachePath(DeviceDefinition InDeviceDefiniton)
 		{
-			string SanitizedDeviceName = FileUtils.SanitizeFilename(InDeviceDefiniton.Name);
+			if (!string.IsNullOrEmpty(UniformCache))
+			{
+				return UniformCache;
+			}
+
 			// Give the desktop platform a temp folder with its name under the device cache
+			string SanitizedDeviceName = FileUtils.SanitizeFilename(InDeviceDefiniton.Name);
 			string DeviceCache = Path.Combine(LocalTempDir, "DeviceCache");
 			string PlatformCache = Path.Combine(DeviceCache, InDeviceDefiniton.Platform.ToString());
 			string ClientCache = Path.Combine(PlatformCache, SanitizedDeviceName);
+
+			if (Globals.Params.ParseParam("UniformCache"))
+			{
+				UniformCache = ClientCache;
+			}
 
 			// On Desktops, builds are installed in the device cache.
 			// When using device reservation blocks, we don't want to fully clean the cache and lose previously installed builds.
