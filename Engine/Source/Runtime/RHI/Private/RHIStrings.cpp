@@ -773,3 +773,18 @@ bool GetBindlessConfigurationFromString(FStringView InString, ERHIBindlessConfig
 
 	return false;
 }
+
+const TCHAR* GetBindlessConfigurationString(ERHIBindlessConfiguration InBindlessConfiguration)
+{
+	switch (InBindlessConfiguration)
+	{
+	case ERHIBindlessConfiguration::Disabled:   return TEXT("Disabled");
+	case ERHIBindlessConfiguration::RayTracing: return TEXT("RayTracing");
+	case ERHIBindlessConfiguration::Minimal:    return TEXT("Minimal");
+	case ERHIBindlessConfiguration::All:        return TEXT("All");
+	default:
+		checkf(false, TEXT("Unknown Bindless Configuration: %d"), static_cast<uint32>(InBindlessConfiguration));
+		return TEXT("");
+	}
+}
+
