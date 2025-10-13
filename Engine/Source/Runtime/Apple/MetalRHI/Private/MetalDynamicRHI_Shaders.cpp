@@ -213,8 +213,9 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 				TUniquePtr<FMetalShaderLibrary::FLazyMetalLib> LazyLibrary = MakeUnique<FMetalShaderLibrary::FLazyMetalLib>();
 				LazyLibrary->MetalLibraryFilePath = MetalLibraryFilePath;
 				LazyLibrary->Data = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
+#if USE_MMAPPED_SHADERARCHIVE
 				MapShaderLibraryFile(MetalLibraryFilePath, *LazyLibrary->Data);
-				
+#endif				
 				LazyLibraries.Add(MoveTemp(LazyLibrary));
 			}
 
