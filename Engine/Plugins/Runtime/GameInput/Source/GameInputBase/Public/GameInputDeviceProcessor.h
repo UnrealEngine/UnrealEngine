@@ -386,8 +386,10 @@ protected:
 	/**
 	* Reads the current state of the raw input buffer and populates CurrentRawData and PreviousRawData
 	*/
+	UE_DEPRECATED(5.9, "Use ReadCurrentRawInputStateInfo instead.")
 	GAMEINPUTBASE_API const GameInputRawDeviceReportInfo* ReadCurrentRawInputState(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse);
-
+	
+	GAMEINPUTBASE_API GameInputRawDeviceReportInfo ReadCurrentRawInputStateInfo(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse);
 
 	/**
 	* Translates the given uint8 RawValue to a float between 0.0 and +1.0, like most gamepad analog "triggers"

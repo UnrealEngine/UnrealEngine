@@ -857,10 +857,6 @@ const TMap<GameInputLabel, FGamepadKeyNames::Type>& FGameInputControllerDevicePr
 		{ GameInputLabelR1, FGamepadKeyNames::RightShoulder },
 		{ GameInputLabelR2, FGamepadKeyNames::RightTriggerAnalog },
 		{ GameInputLabelR3, FGamepadKeyNames::DPadUp },
-		{ GameInputLabelP1, FGamepadKeyNames::DPadUp },
-		{ GameInputLabelP2, FGamepadKeyNames::DPadUp },						// what are these? More paddle types?     
-		{ GameInputLabelP3, FGamepadKeyNames::DPadUp },
-		{ GameInputLabelP4, FGamepadKeyNames::DPadUp }
 	};
 
 	return LabelMap;
@@ -1601,8 +1597,14 @@ const float FGameInputRawDeviceProcessor::RawValueToFloatAnalog(uint8 RawValue, 
 	return ((static_cast<float>(RawValue) * (2.f / 255.f)) - 1.f);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const GameInputRawDeviceReportInfo* FGameInputRawDeviceProcessor::ReadCurrentRawInputState(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse)
 {
+#if GAMEINPUT_API_VERSION >= 3
+	UE_LOG(LogGameInput, Error, TEXT("ReadCurrentRawInputState Is deprecated in Game Input version 3+. Call ReadCurrentRawInputStateInfo instead. (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+	return nullptr;
+#else
+	
 	if (!ReadingToUse)
 	{
 		UE_LOG(LogGameInput, Error, TEXT("[ReadCurrentRawInputState] Cannot read raw input state, ReadingToUse was null (Device %s) "), *UE::GameInput::LexToString(Params.Device));
@@ -1639,6 +1641,50 @@ const GameInputRawDeviceReportInfo* FGameInputRawDeviceProcessor::ReadCurrentRaw
 	}
 
 	return RawReportInfo;
+#endif	// #if GAMEINPUT_API_VERSION >= 3
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+GameInputRawDeviceReportInfo FGameInputRawDeviceProcessor::ReadCurrentRawInputStateInfo(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse)
+{
+	GameInputRawDeviceReportInfo RawReportInfo = {};
+
+#if GAMEINPUT_API_VERSION >= 3
+	if (!ReadingToUse)
+	{
+		UE_LOG(LogGameInput, Error, TEXT("[ReadCurrentRawInputState] Cannot read raw input state, ReadingToUse was null (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+		return RawReportInfo;
+	}
+
+	TComPtr<IGameInputRawDeviceReport> RawReport;
+	const bool bSuccessfulReading = ReadingToUse->GetRawReport(&RawReport);
+	if (!bSuccessfulReading)
+	{
+		UE_LOG(LogGameInput, Error, TEXT("[ReadCurrentRawInputState] Unsuccessful reading of raw input report! (GetRawReport failed) (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+		return RawReportInfo;
+	}
+
+	const int32 RawRepDataSize = RawReport->GetRawDataSize();
+
+	// Ensure that the current data array is populated to the size needed.
+	CurrentRawData.Reset();
+	CurrentRawData.AddZeroed(RawRepDataSize);
+
+	// Ensure that the previous data array is populated to the size needed so that we can compare its values per-index
+	if (PreviousRawData.Num() < RawRepDataSize)
+	{
+		PreviousRawData.AddZeroed(RawRepDataSize - PreviousRawData.Num());
+	}
+
+	// This will populate the values in the CurrentRawData so that we can process them
+	const int32 NumReadBytes = RawReport->GetRawData(RawReport->GetRawDataSize(), CurrentRawData.GetData());
+	
+	RawReport->GetReportInfo(&RawReportInfo);
+#else
+	UE_LOG(LogGameInput, Error, TEXT("A GameInput version of 3+ is required for raw device support. (Device %s) "), *UE::GameInput::LexToString(Params.Device));
+#endif	// #if GAMEINPUT_API_VERSION >= 3
+	
+	return RawReportInfo;
 }
 
 bool FGameInputRawDeviceProcessor::ProcessInput(const FGameInputEventParams& Params)
@@ -1667,10 +1713,10 @@ bool FGameInputRawDeviceProcessor::ProcessInput(const FGameInputEventParams& Par
 	}
 
 	// Read from the current reading the CURRENT frame
-	const GameInputRawDeviceReportInfo* RawReportInfo = ReadCurrentRawInputState(Params, Params.Reading);
+	const GameInputRawDeviceReportInfo RawReportInfo = ReadCurrentRawInputStateInfo(Params, Params.Reading);
 
 	// Actually process the current raw input values if this reading ID matches the one we want
-	if (RawReportInfo && RawReportInfo->id == DeviceConfig->RawReportReadingId)
+	if (RawReportInfo.id == DeviceConfig->RawReportReadingId)
 	{
 		// Process the BUTTON types here, we only want to process analog events once per frame to avoid over-accumulation
 		constexpr bool bShouldProcessButtons = true;
@@ -1717,10 +1763,10 @@ bool FGameInputRawDeviceProcessor::PostProcessInput(const FGameInputEventParams&
 	}
 
 	// Read from the current reading the PREVIOUS frame
-	const GameInputRawDeviceReportInfo* RawReportInfo = ReadCurrentRawInputState(Params, Params.PreviousReading);
+	const GameInputRawDeviceReportInfo RawReportInfo = ReadCurrentRawInputStateInfo(Params, Params.PreviousReading);
 
 	// Actually process the current raw input values if this reading ID matches the one we want
-	if (RawReportInfo && RawReportInfo->id == DeviceConfig->RawReportReadingId)
+	if (RawReportInfo.id == DeviceConfig->RawReportReadingId)
 	{
 		// We always want to process analog events on the last frame
 		constexpr bool bShouldPorcessAnalog = true;

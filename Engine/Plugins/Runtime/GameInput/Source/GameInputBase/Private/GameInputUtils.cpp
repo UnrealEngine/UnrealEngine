@@ -109,7 +109,9 @@ namespace UE::GameInput
 		INPUT_KIND_STRING(GameInputKindFlightStick, TEXT("FlightStick"));
 		INPUT_KIND_STRING(GameInputKindGamepad, TEXT("Gamepad"));
 		INPUT_KIND_STRING(GameInputKindRacingWheel, TEXT("RacingWheel"));
+#if GAMEINPUT_API_VERSION < 3
 		INPUT_KIND_STRING(GameInputKindUiNavigation, TEXT("UiNavigation"));
+#endif
 #undef INPUT_KIND_STRING
 
 		Result.RemoveFromEnd(TEXT("|"));
