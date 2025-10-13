@@ -4679,6 +4679,19 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::IM_PARAMETER_REFERENCE:
+        {
+			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+			UTexture* Image = pParams->GetImageValue(Args.variable, Index.Get());
+
+       		TPassthroughObjectPtr<UTexture> ExternalObject(Image);
+			TSharedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
+        		
+			StoreImage(Item, Result);
+			break;
+		}
+
         case EOpType::IM_CROP:
         {
 			OP::ImageCropArgs Args = Program.GetOpArgs<OP::ImageCropArgs>(Item.At);
@@ -7040,6 +7053,12 @@ namespace UE::Mutable::Private
 			Result = FExtendedImageDesc{ Args.ImageDesc, 0 };
 
 			StoreValidDesc(Item);
+			break;
+		}
+
+		case EOpType::IM_PARAMETER_REFERENCE:
+		{
+			check(false); // Passthrough. No image descriptor required.
 			break;
 		}
 

@@ -228,6 +228,8 @@ namespace UE::Mutable::Private
 		TEXT("IM_REFERENCE     "),
 		TEXT("ME_REFERENCE     "),
 
+    	TEXT("IM_PARAMETER_REFERENCE"),
+    	
 		TEXT("NU_CONDITIONAL   "),
 		TEXT("SC_CONDITIONAL   "),
 		TEXT("CO_CONDITIONAL   "),

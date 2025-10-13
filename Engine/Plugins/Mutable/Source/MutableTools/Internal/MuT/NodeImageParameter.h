@@ -26,6 +26,8 @@ namespace UE::Mutable::Private
 		/** Ranges for the parameter in case it is multidimensional. */
 		TArray<Ptr<NodeRange>> Ranges;
 
+    	bool bPassthrough = false;
+
 	public:
 
 		// Node Interface

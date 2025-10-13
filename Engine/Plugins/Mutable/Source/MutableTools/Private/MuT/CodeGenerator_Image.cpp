@@ -277,7 +277,7 @@ namespace UE::Mutable::Private
 			if (!Found)
 			{
 				op = new ASTOpParameter();
-				op->Type = EOpType::IM_PARAMETER;
+				op->Type = Node->bPassthrough ? EOpType::IM_PARAMETER_REFERENCE : EOpType::IM_PARAMETER;
 
 				op->Parameter.Name = Node->Name;
 				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);

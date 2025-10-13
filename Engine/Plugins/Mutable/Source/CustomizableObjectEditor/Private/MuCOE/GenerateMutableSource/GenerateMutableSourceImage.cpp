@@ -1295,6 +1295,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 
 		TextureNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
 		TextureNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
+		TextureNode->bPassthrough = Pin == TypedNodeParam->PassthroughPin.Get();
 
 		if (TypedNodeParam->DefaultValue)
 		{

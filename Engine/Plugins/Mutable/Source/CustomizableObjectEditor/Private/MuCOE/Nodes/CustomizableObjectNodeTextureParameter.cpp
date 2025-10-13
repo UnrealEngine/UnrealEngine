@@ -19,6 +19,22 @@ bool UCustomizableObjectNodeTextureParameter::IsExperimental() const
 }
 
 
+void UCustomizableObjectNodeTextureParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+{
+	Super::AllocateDefaultPins(RemapPins);
+
+	const FName TypePassthrough = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+	
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(TypePassthrough);
+	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(TypePassthrough);
+	
+	UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, TypePassthrough, PinName);
+	Pin->PinFriendlyName = PinFriendlyName;
+
+	PassthroughPin = Pin;
+}
+
+
 void UCustomizableObjectNodeTextureParameter::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
@@ -35,6 +51,18 @@ void UCustomizableObjectNodeTextureParameter::BackwardsCompatibleFixup(int32 Cus
 			Pin->PinName = TEXT("Texture");
 			Pin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
 		}
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeTextureParameterPassthroughPin)
+	{
+		const FName TypePassthrough = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+	
+		const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(TypePassthrough);
+		const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(TypePassthrough);
+	
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, TypePassthrough, PinName);
+		Pin->PinFriendlyName = PinFriendlyName;
+
+		PassthroughPin = Pin;
 	}
 }
 

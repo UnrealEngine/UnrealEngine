@@ -46,6 +46,8 @@ namespace UE::Mutable::Private
 		{ EDataType::Image,			},	// IM_REFERENCE
 		{ EDataType::Mesh,			},	// ME_REFERENCE
 
+		{ EDataType::Image,			},	// IM_PARAMETER_REFERENCE
+    	
 		{ EDataType::Int,			},	// NU_CONDITIONAL
 		{ EDataType::Scalar,		},	// SC_CONDITIONAL
 		{ EDataType::Color,			},	// CO_CONDITIONAL
@@ -198,6 +200,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
+		case EOpType::IM_PARAMETER_REFERENCE:
 			break;
 
         case EOpType::SC_CURVE:

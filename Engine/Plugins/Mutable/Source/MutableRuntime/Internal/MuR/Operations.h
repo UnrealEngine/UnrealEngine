@@ -59,6 +59,8 @@ namespace UE::Mutable::Private
 		IM_REFERENCE,
 		ME_REFERENCE,
 
+    	IM_PARAMETER_REFERENCE,
+
         //! Select one value or the other depending on a boolean input
         NU_CONDITIONAL,
         SC_CONDITIONAL,

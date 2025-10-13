@@ -111,7 +111,7 @@ namespace UE::Mutable::Private
 
 		Items.Push(Item);
 	}
-
+ 
 
 	void CodeRunnerBegin::StoreInt(const FCacheAddressInline& To, int32 Value)
 	{
@@ -392,6 +392,7 @@ namespace UE::Mutable::Private
 			case EOpType::IM_PARAMETER:
 			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
+			case EOpType::IM_PARAMETER_REFERENCE:
 				{
 					StoreNone(Item);
 					break;
