@@ -89,6 +89,10 @@ public:
 	virtual double GetLastActivationTime() = 0;
 	virtual void RemoveEditingAsset(UObject* Asset) = 0;
 	virtual EAssetOpenMethod GetOpenMethod() const { return EAssetOpenMethod::Edit; }
+
+protected:
+	// protected destructor since IAssetEditorInstance isn't meant to be used to delete derived class instances
+	~IAssetEditorInstance() =  default;
 };
 
 struct FRegisteredModeInfo
