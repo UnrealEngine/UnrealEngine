@@ -322,4 +322,7 @@ private:
 
 	/** The WebBrowserWindow itself. */
 	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
+
+	/** Pre-shutdown delegate handle, to unbind the Input Method System. */
+	FDelegateHandle InputMethodSystemSlatePreShutdownDelegateHandle;
 };
