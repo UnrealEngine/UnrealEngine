@@ -514,7 +514,7 @@ FOutcome FDriverNg::RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest)
 		FMutableMemoryView View = Dest.Left(RecvRemaining);
 		if (View.IsEmpty())
 		{
-			if (EndOfStream)
+			if (RecvRemaining <= 0 && EndOfStream)
 			{
 				RecvFrame = {};
 				return FOutcome::Ok(RecvSize);
