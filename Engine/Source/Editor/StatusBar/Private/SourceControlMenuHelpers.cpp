@@ -332,7 +332,7 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent(
 		FSourceControlCommands::Get().ViewBranchExplorer,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
-		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.BranchExplorer")
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.BranchExplorerTab")
 	);
 
 	Section.AddMenuEntry(
