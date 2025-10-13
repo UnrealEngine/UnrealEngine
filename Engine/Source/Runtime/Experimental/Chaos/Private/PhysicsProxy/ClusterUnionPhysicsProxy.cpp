@@ -58,16 +58,14 @@ namespace Chaos
 
 			const FShapesArray& ShapeArray = Particle->ShapesArray();
 			BufferData.CollisionData.Empty(ShapeArray.Num());
-			BufferData.QueryData.Empty(ShapeArray.Num());
-			BufferData.SimData.Empty(ShapeArray.Num());
+			BufferData.ShapeFilterData.Empty(ShapeArray.Num());
+			BufferData.ShapeInstanceData.Empty(ShapeArray.Num());
 
 			for (const TUniquePtr<Chaos::FPerShapeData>& ShapeData : ShapeArray)
 			{
 				BufferData.CollisionData.Add(ShapeData->GetCollisionData());
-				FCollisionFilterData QueryData, SimData;
-				Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(ShapeData->GetCombinedShapeFilterData(), QueryData, SimData);
-				BufferData.QueryData.Add(QueryData);
-				BufferData.SimData.Add(SimData);
+				BufferData.ShapeFilterData.Add(ShapeData->GetShapeFilterData());
+				BufferData.ShapeInstanceData.Add(ShapeData->GetFilterInstanceData());
 			}
 
 			if constexpr (std::is_base_of_v<FClusterUnionPhysicsProxy::FInternalParticle, TParticle>)
@@ -571,17 +569,15 @@ namespace Chaos
 				{
 					ShapeData->SetCollisionData(CurrentPullData.CollisionData[ShapeIndex]);
 				}
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				if (CurrentPullData.QueryData.IsValidIndex(ShapeIndex))
+				if (CurrentPullData.ShapeFilterData.IsValidIndex(ShapeIndex))
 				{
-					ShapeData->SetQueryData(CurrentPullData.QueryData[ShapeIndex]);
+					ShapeData->SetShapeFilterData(CurrentPullData.ShapeFilterData[ShapeIndex]);
 				}
 
-				if (CurrentPullData.SimData.IsValidIndex(ShapeIndex))
+				if (CurrentPullData.ShapeInstanceData.IsValidIndex(ShapeIndex))
 				{
-					ShapeData->SetSimData(CurrentPullData.SimData[ShapeIndex]);
+					ShapeData->SetFilterInstanceData(CurrentPullData.ShapeInstanceData[ShapeIndex]);
 				}
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
