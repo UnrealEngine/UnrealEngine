@@ -847,6 +847,10 @@ FIoStatus LoadFromCompactBinary(const FString& Filename, FPackageGraph& OutGraph
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+namespace GraphTool
+{
+
+////////////////////////////////////////////////////////////////////////////////
 static FKeyChain LoadCryptoKeys(const FContext& Context)
 {
 	FKeyChain Ret;
@@ -903,14 +907,16 @@ static TArray<FString> GlobContainers(const FContext& Context)
 	return Ret;
 }
 
+} // UE::IoStore::Tool::GraphTool
+
 ////////////////////////////////////////////////////////////////////////////////
 static int32 BuildGraphCommandEntry(const FContext& Context)
 {
 	GPrintLogCategory = GPrintLogVerbosity = false;
 	GPrintLogTimes = ELogTimes::None;
 
-	TArray<FString> Containers	= GlobContainers(Context);
-	FKeyChain		KeyChain	= LoadCryptoKeys(Context);	
+	TArray<FString> Containers	= GraphTool::GlobContainers(Context);
+	FKeyChain		KeyChain	= GraphTool::LoadCryptoKeys(Context);	
 	FString			OutFilename	= FString(Context.Get<FStringView>(TEXT("-Out")));
 
 	if (Containers.IsEmpty())
