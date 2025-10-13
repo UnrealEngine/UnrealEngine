@@ -475,15 +475,15 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 	}
 
 	FPassContext PassContext = {};
-	const FExternalTextureMap ExternalTextures = CreateExternalTextureMap(GraphBuilder, InView);
+	const FScopedExternalTextureMap ExternalTextures{ *this, GraphBuilder, InView };
 
 	for (const TPair<ResourceId, TArray<const FCompositeCorePassProxy*>>& Pair : PreprocessingPasses)
 	{
 		const ResourceId ExternalId = Pair.Key;
 		const TArray<const FCompositeCorePassProxy*>& Passes = Pair.Value;
-		const FPassInput* ExternalTexture = ExternalTextures.Find(ExternalId);
+		const FPassInput* ExternalTexture = ExternalTextures.Get().Find(ExternalId);
 
-		if (!ensureMsgf(ExternalTexture != nullptr, TEXT("Unexpected missing external texture override as output.")))
+		if (!ensureMsgf(ExternalTexture != nullptr, TEXT("Unexpected missing external texture.")))
 		{
 			continue;
 		}
@@ -496,25 +496,25 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 		for (int32 PassIndex =0; PassIndex <Passes.Num(); ++PassIndex)
 		{
 			const FCompositeCorePassProxy* Pass = Passes[PassIndex];
-
-			FRDGTextureRef ExternalRDG = nullptr;
 			const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclaredOutputOverride();
-			
+			bool bPassOutputOverridden = false;
+
 			if (OverrrideOutput.IsSet())
 			{
-				const FExternalRenderTarget* ExternalRT = ExternalInputs_RenderThread.Find(OverrrideOutput.GetValue());
-				if (ensureMsgf(ExternalRT != nullptr, TEXT("Unexpected missing external render target override as output.")))
+				const FPassInput* ExternalOutputOverride = ExternalTextures.Get().Find(OverrrideOutput.GetValue());
+				if (ensureMsgf(ExternalOutputOverride != nullptr, TEXT("Unexpected missing external render target override as output.")))
 				{
-					ExternalRDG = GraphBuilder.RegisterExternalTexture(ExternalRT->RenderTarget);
-					GraphBuilder.UseInternalAccessMode(ExternalRDG);
-
-					PassInputs.OverrideOutput = FScreenPassRenderTarget(ExternalRDG, ERenderTargetLoadAction::ENoAction);
-
-					// Update view rect to match output
-					PassContext.OutputViewRect = FIntRect(FInt32Point::ZeroValue, ExternalRT->RenderTarget->GetDesc().Extent);
+					PassInputs.OverrideOutput = FScreenPassRenderTarget(ExternalOutputOverride->Texture, ERenderTargetLoadAction::ENoAction);
+					
+					// Update view rect to match external texture
+					PassContext.OutputViewRect = ExternalOutputOverride->Texture.ViewRect;
+					// Mark as overriden
+					bPassOutputOverridden = true;
 				}
 			}
-			else
+			
+
+			if(!bPassOutputOverridden)
 			{
 				PassInputs.OverrideOutput = FScreenPassRenderTarget{};
 
@@ -527,46 +527,57 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 
 			// Note: we do not cache the output to CachedOutputsPerView_RenderThread since we only support cached outputs in post-processing for now.
 
-			if (ExternalRDG)
-			{
-				// Transition the render target back to external access as a shader resource.
-				GraphBuilder.UseExternalAccessMode(ExternalRDG, ERHIAccess::SRVMask);
-			}
-
 			// Update next pass input
 			PassInputs[0] = Output;
 		}
 	}
 }
 
-TSortedMap<int32, UE::CompositeCore::FPassInput> FCompositeCoreSceneViewExtension::CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
+UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FCompositeCoreSceneViewExtension& SVE, FRDGBuilder& InGraphBuilder, const FSceneView& InView)
+	: GraphBuilder{InGraphBuilder}
 {
 	using namespace UE::CompositeCore;
 
-	TSortedMap<int32, FPassInput> InputOverrides;
-	InputOverrides.Reserve(2 + ExternalInputs_RenderThread.Num());
+	Textures.Reserve(2 + SVE.ExternalInputs_RenderThread.Num());
 
 	{
-		FPassInput& Resource = InputOverrides.Add(BUILT_IN_EMPTY_ID);
+		FPassInput& Resource = Textures.Add(BUILT_IN_EMPTY_ID);
 		Resource.Texture = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
 	}
 
-	const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
+	const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = SVE.CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
 	if (CompositeRenderPassPtr != nullptr)
 	{
-		FPassInput& Resource = InputOverrides.Add(BUILT_IN_CRP_ID);
+		FPassInput& Resource = Textures.Add(BUILT_IN_CRP_ID);
 		Resource.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
 		Resource.Metadata.bInvertedAlpha = true;
 	}
 
-	for (const auto& Pair : ExternalInputs_RenderThread)
-	{
-		FPassInput& Resource = InputOverrides.Add(Pair.Key);
-		Resource.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(Pair.Value.RenderTarget) };
-		Resource.Metadata = Pair.Value.Metadata;
-	}
+	RestoreToExternal.Reserve(SVE.ExternalInputs_RenderThread.Num());
 
-	return InputOverrides;
+	for (const auto& Pair : SVE.ExternalInputs_RenderThread)
+	{
+		FPassInput& Resource = Textures.Add(Pair.Key);
+		FRDGTextureRef TextureResource = GraphBuilder.RegisterExternalTexture(Pair.Value.RenderTarget);
+		Resource.Texture = FScreenPassTexture{ TextureResource };
+		Resource.Metadata = Pair.Value.Metadata;
+
+		// Mark for internal access and store to reset in destructor
+		if (TextureResource->IsExternal())
+		{
+			GraphBuilder.UseInternalAccessMode(TextureResource);
+
+			RestoreToExternal.Add(TextureResource);
+		}
+	}
+}
+
+UE::CompositeCore::FScopedExternalTextureMap::~FScopedExternalTextureMap()
+{
+	for (FRDGViewableResource* TextureResource : RestoreToExternal)
+	{
+		GraphBuilder.UseExternalAccessMode(TextureResource, ERHIAccess::SRVMask);
+	}
 }
 
 bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
@@ -576,7 +587,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 	const UE::CompositeCore::FPassInputArray& OriginalInputs,
 	UE::CompositeCore::FPassContext& PassContext,
 	const TArray<const FCompositeCorePassProxy*> InPasses,
-	FExternalTextureMap& ExternalTextures,
+	const UE::CompositeCore::FScopedExternalTextureMap& InExternalTextures,
 	const int32 LastMergePassIndex,
 	const int32 RecursionLevel,
 	UE::CompositeCore::FPassTexture& Output)
@@ -627,7 +638,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 				{
 					PassInputs[InputIndex] = *PreProducedOutput;
 				}
-				else if(ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, ExternalTextures, INDEX_NONE, RecursionLevel + 1, ChildPassOutput))
+				else if(ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, InExternalTextures, INDEX_NONE, RecursionLevel + 1, ChildPassOutput))
 				{
 					PassInputs[InputIndex] = ChildPassOutput;
 				}
@@ -638,10 +649,17 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 				const FPassExternalResourceDesc& Desc = DeclaredInput.Get<FPassExternalResourceDesc>();
 				const ResourceId DeclaredExternalId = Desc.Id;
 
-				const FPassInput* SliceInput = ExternalTextures.Find(DeclaredExternalId);
+				const FPassInput* SliceInput = InExternalTextures.Get().Find(DeclaredExternalId);
 				if (ensureMsgf(SliceInput, TEXT("Invalid external input: %d"), DeclaredExternalId))
 				{
 					PassInputs[InputIndex] = *SliceInput;
+				}
+				else
+				{
+					UE_CALL_ONCE([]()
+						{
+							UE_LOG(LogCompositeCore, Warning, TEXT("Compositing may be incorrectly running inside a scene capture render, and trying to use render targets which have not yet been updated. Consider disabling AllowPrimitiveAlphaHoldout on your scene capture(s)."))
+						});
 				}
 			}
 			// If an internal texture resource is expected, connect the current input index with either the original or current bass pass input.
@@ -699,7 +717,7 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 {
 	using namespace UE::CompositeCore;
 
-	FExternalTextureMap ExternalTextures = CreateExternalTextureMap(GraphBuilder, InView);
+	const FScopedExternalTextureMap ExternalTextures{ *this, GraphBuilder, InView };
 	const TArray<const FCompositeCorePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
 
 	FPassContext PassContext;
@@ -736,4 +754,3 @@ void FCompositeCoreSceneViewExtension::PostRenderView_RenderThread(FRDGBuilder& 
 {
 	CustomRenderTargetPerView_RenderThread.Remove(InView.GetViewKey());
 }
-

@@ -165,10 +165,17 @@ namespace UE
 				Context.bIsSolo = (Layers.Num() == 1);
 
 				const int32 BranchLayerIndex = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies);
-				const int32 BranchSourceIndex = BranchLayerIndex - 1;
+				
+				if (LayerProxies.IsEmpty())
+				{
+					// Early return when there is no actively rendering layer
+					return {};
+				}
 
 				if (InCompositeActor.bEnableScreenSpaceReflections)
 				{
+					const int32 BranchSourceIndex = BranchLayerIndex - 1;
+
 					TArray<FCompositeCorePassProxy*> BranchedLayerProxies;
 					Context.bIsFirstPass = true;
 					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies);

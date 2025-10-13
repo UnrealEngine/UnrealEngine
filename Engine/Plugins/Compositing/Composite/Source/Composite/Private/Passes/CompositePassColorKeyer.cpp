@@ -5,6 +5,7 @@
 #include "Engine/Texture.h"
 #include "Passes/CompositeCorePassProxy.h"
 #include "PixelShaderUtils.h"
+#include "SystemTextures.h"
 #include "TextureResource.h"
 
 #if WITH_EDITOR
@@ -46,7 +47,7 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		SHADER_PARAMETER_TEXTURE(Texture2D, CleanPlateTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CleanPlateTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, CleanPlateSampler)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
@@ -155,21 +156,29 @@ namespace UE
 				PassParameters->bPreserveVignetteAfterKey = static_cast<uint32>(bPreserveVignetteAfterKey);
 				PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
 	
-				bool bUseCleanPlate = false;
-				PassParameters->CleanPlateTexture = GBlackTexture->TextureRHI;
+				FRDGTextureRef CleanPlateResource = nullptr;
+				PassParameters->CleanPlateTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 				PassParameters->CleanPlateSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 
-				if (CleanPlateWeakPtr.IsValid(false, true))
+				TStrongObjectPtr<UTexture> CleanPlateTexturePtr = CleanPlateWeakPtr.Pin();
+				if (CleanPlateTexturePtr.IsValid())
 				{
-					if (const FTextureResource* TextureResource = CleanPlateWeakPtr->GetResource())
+					const FTextureResource* TextureResource = CleanPlateTexturePtr->GetResource();
+					if (TextureResource != nullptr)
 					{
-						PassParameters->CleanPlateTexture = TextureResource->TextureRHI;
-						bUseCleanPlate = true;
+						FRHITexture* TextureRHI = TextureResource->GetTexture2DRHI();
+						if (TextureRHI != nullptr)
+						{
+							CleanPlateResource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureRHI, TEXT("CompositeCleanPlateTexture")));
+							GraphBuilder.UseInternalAccessMode(CleanPlateResource);
+
+							PassParameters->CleanPlateTexture = CleanPlateResource;
+						}
 					}
 				}
 
 				FCompositePassColorKeyerShader::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(bUseCleanPlate);
+				PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
 
 				const FIntPoint OutputSize = Output.ViewRect.Size();
 				TShaderMapRef<FCompositePassColorKeyerShader> ComputeShader(GlobalShaderMap, PermutationVector);
@@ -181,6 +190,11 @@ namespace UE
 					PassParameters,
 					FComputeShaderUtils::GetGroupCount(OutputSize, FCompositePassColorKeyerShader::ThreadGroupSize)
 				);
+
+				if (CleanPlateResource != nullptr)
+				{
+					GraphBuilder.UseExternalAccessMode(CleanPlateResource, ERHIAccess::SRVMask);
+				}
 
 				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 			}
