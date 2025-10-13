@@ -124,6 +124,9 @@ struct SBuildParams
     /// Maximum number of allowed persistent `var` definitions
     int32_t _MaxNumPersistentVars = 0;
 
+    /// Maximum number of concrete product subclasses
+    int32_t _MaxNumConcreteProductSubclasses = 0;
+
     /// Link-step settings
     enum class ELinkParam
     {

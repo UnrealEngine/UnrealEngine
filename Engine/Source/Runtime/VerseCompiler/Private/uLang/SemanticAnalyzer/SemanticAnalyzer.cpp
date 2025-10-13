@@ -5402,6 +5402,24 @@ private:
                 if (bClassIsConcrete && SemanticTypeUtils::IsProductType(Class, _Context._Package->_UploadedAtFNVersion))
                 {
                     Class->_Definition->MarkProductCompatConstraint();
+                    CAstPackage* Package = Class->GetPackage();
+                    ULANG_ASSERT(Package);
+                    if (Package->_Role == EPackageRole::Source)
+                    {
+                        ++Package->_NumConcreteProductSubclasses;
+                    }
+                    EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, DefinitionAst, Package] {
+                        if (Package->_NumConcreteProductSubclasses > _BuildParams._MaxNumConcreteProductSubclasses)
+                        {
+                            AppendGlitch(
+                                *DefinitionAst,
+                                EDiagnostic::ErrSemantic_Unimplemented,
+                                CUTF8String(
+                                    "Only %d `concrete` `product` subclasses are allowed (used %d).",
+                                    _BuildParams._MaxNumConcreteProductSubclasses,
+                                    Package->_NumConcreteProductSubclasses));
+                        }
+                    });
                 }
 
                 if (Class->IsAbstract())
@@ -17830,7 +17848,7 @@ private:
 
                 if (Package->_Role == EPackageRole::Source)
                 {
-                    Package->_NumPersistentVars++;
+                    ++Package->_NumPersistentVars;
                 }
 
                 EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, DataDefAst, Package]

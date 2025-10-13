@@ -445,7 +445,7 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _productClassDefinition{ *this, "/Verse.org/EarlyVersionOfCommerce/PurchaseAPI/product" };
+    TCachedIntrinsicDefinition<CClassDefinition> _productClassDefinition{ *this, "/Fortnite.com/Marketplace/product" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 
