@@ -99,7 +99,7 @@ private:
 
 	void CommitReplicationRecord(const FCommitRecord& Record);
 
-	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableReplicationRecord& Record);
+	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty);
 
 	FReliableSendQueue* ReliableQueue;
 	TResizableCircularQueue<TRefCountPtr<FNetBlob>> UnreliableQueue;
@@ -146,6 +146,7 @@ public:
 	void CommitReplicationRecord(ENetObjectAttachmentType Type, uint32 ObjectIndex, const FCommitRecord& Record);
 
 	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record);
+	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty);
 
 private:
 	bool NetBlobMightNeedSplitting(const TRefCountPtr<FNetObjectAttachment>& Attachment) const;

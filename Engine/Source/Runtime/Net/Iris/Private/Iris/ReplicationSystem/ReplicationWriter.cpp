@@ -1339,9 +1339,40 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 		break;
 	}
 
+	// If we now can send more data from our backlog, we need to mark object as dirty and having dirty attachments.
 	if (RecordInfo.HasAttachments)
 	{
-		Attachments.ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, ENetObjectAttachmentType::Normal, InternalIndex, AttachmentRecord);
+		bool bMarkHasAttachmentDirty = false;
+
+		Attachments.ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, ENetObjectAttachmentType::Normal, InternalIndex, AttachmentRecord, bMarkHasAttachmentDirty);
+
+		if (bMarkHasAttachmentDirty && CurrentState < EReplicatedObjectState::PendingDestroy)
+		{
+			// Mark object as having dirty changes
+			MarkObjectDirty(InternalIndex, "HandleDeliveredRecordMarkHasAttachmentDirty");
+			Info.HasAttachments = true;
+
+			// Bump prio if necessary
+			SchedulingPriorities[InternalIndex] = FPlatformMath::Max(FReplicationWriter::LostStatePriorityBump, SchedulingPriorities[InternalIndex]);
+
+			// Must also mark owner dirty
+			if (Info.IsSubObject)
+			{
+				FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
+				if (ObjectData.IsOwnedSubObject())
+				{
+					FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
+					if (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy)
+					{
+						MarkObjectDirty(ObjectData.SubObjectRootIndex, "HandleDeliveredRecordMarkHasAttachmentDirty");
+						OwnerInfo.HasDirtySubObjects = 1U;
+
+						// Bump prio if necessary
+						SchedulingPriorities[ObjectData.SubObjectRootIndex] = FPlatformMath::Max(FReplicationWriter::LostStatePriorityBump, SchedulingPriorities[ObjectData.SubObjectRootIndex]);
+					}
+				}
+			}
+		}
 	}
 
 	// Must process WaitOnflush after attachments in order to correctly evaluate flush-status if needed
@@ -3359,7 +3390,7 @@ uint32 FReplicationWriter::WriteOOBAttachments(FNetSerializationContext& Context
 				return WrittenObjectCount;
 			}
 
-			WriteContext.bHasOOBAttachmentsToSend = Attachments.HasUnsentUnreliableAttachments(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment);
+			WriteContext.bHasOOBAttachmentsToSend = Attachments.HasUnsentAttachments(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment);
 			WrittenObjectCount += Result.NumWritten;
 		}
 	}

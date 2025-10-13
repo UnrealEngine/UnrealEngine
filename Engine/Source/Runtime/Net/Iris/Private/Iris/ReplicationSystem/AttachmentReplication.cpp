@@ -123,12 +123,14 @@ public:
 		}
 	}
 
-	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableNetBlobQueue::FReplicationRecord& Record)
+	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableNetBlobQueue::FReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty)
 	{
 		ReliableQueue.ProcessPacketDeliveryStatus(Status, Record);
 		if (Status == EPacketDeliveryStatus::Delivered && Record.IsValid())
 		{
+			const uint32 PreUnsentBlobCount = ReliableQueue.GetUnsentBlobCount();
 			PopulateQueueFromPreQueue();
+			bOutMarkHasAttachmentsToSendDirty = ReliableQueue.GetUnsentBlobCount() > PreUnsentBlobCount;
 		}
 	}
 
@@ -492,14 +494,15 @@ void FNetObjectAttachmentSendQueue::CommitReplicationRecord(const FNetObjectAtta
 	}
 }
 
-void FNetObjectAttachmentSendQueue::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FNetObjectAttachmentSendQueue::FReliableReplicationRecord& Record)
+void FNetObjectAttachmentSendQueue::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FNetObjectAttachmentSendQueue::FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty)
 {
+	bOutMarkHasAttachmentsToSendDirty = false;
 	if (ReliableQueue == nullptr)
 	{
 		return;
 	}
 
-	ReliableQueue->ProcessPacketDeliveryStatus(Status, Record);
+	ReliableQueue->ProcessPacketDeliveryStatus(Status, Record, bOutMarkHasAttachmentsToSendDirty);
 }
 
 bool FNetObjectAttachmentsWriter::Enqueue(ENetObjectAttachmentType Type, uint32 ObjectIndex, TArrayView<const TRefCountPtr<FNetBlob>> Attachments)
@@ -654,15 +657,22 @@ void FNetObjectAttachmentsWriter::CommitReplicationRecord(ENetObjectAttachmentTy
 	Queue->CommitReplicationRecord(Record);
 }
 
-void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record)
+void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty)
 {
+	bOutMarkHasAttachmentsToSendDirty = false;
 	FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
 	if (Queue == nullptr)
 	{
 		return;
 	}
 
-	Queue->ProcessPacketDeliveryStatus(Status, Record);
+	Queue->ProcessPacketDeliveryStatus(Status, Record, bOutMarkHasAttachmentsToSendDirty);
+}
+
+void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record)
+{
+	bool bDummyMarkHasAttachmentsToSendDirty = false;
+	ProcessPacketDeliveryStatus(Status, Type, ObjectIndex, Record, bDummyMarkHasAttachmentsToSendDirty);
 }
 
 FNetObjectAttachmentSendQueue* FNetObjectAttachmentsWriter::GetQueue(ENetObjectAttachmentType Type, uint32 ObjectIndex)
