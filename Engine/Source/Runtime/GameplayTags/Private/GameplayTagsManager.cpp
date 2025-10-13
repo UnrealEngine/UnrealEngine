@@ -25,6 +25,7 @@
 #include "HAL/IConsoleManager.h"
 #include "NativeGameplayTags.h"
 #include "AutoRTFM.h"
+#include "String/Join.h"
 
 #if WITH_EDITOR
 #include "SourceControlHelpers.h"
@@ -2373,6 +2374,27 @@ bool IsValidGameplayTagString(const FStringView& TagString, FText* OutError, Fix
 		bIsValid = false;
 		FixedString = Trimmed;
 	}
+
+	/*
+	FStringView SubString = TagString;
+	while (SubString.Len() > 0)
+	{
+		const FStringView Trimmed = FAsciiSet::TrimPrefixWithout(SubString, Period);
+		if (const FStringView SubTrim = FAsciiSet::TrimPrefixWith(Trimmed.RightChop(1), Period); SubTrim.Len() != Trimmed.Len() - 1 && SubTrim.Len() > 0)
+		{
+			if (OutError)
+			{
+				Errors.Add(LOCTEXT("DoubleDelimiter", "Tag may not have double delimiters ('..')"));
+			}
+			bIsValid = false;
+			TArray<FStringView> FixedSubstrings = {FixedString.LeftChop(Trimmed.Len()), SubTrim};
+			TStringBuilder<2048> Rebuilder(InPlace, UE::String::Join(FixedSubstrings, '.'));
+			FixedString = Rebuilder.ToString();
+		}
+
+		SubString = Trimmed.RightChop(1);
+	}
+	*/
 
 	FText ErrorText;
 	const FText TagContext = LOCTEXT("GameplayTagContext", "Tag");
