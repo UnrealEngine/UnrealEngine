@@ -11,8 +11,8 @@
 #include "Internationalization/Text.h"
 #include "Internationalization/TextKey.h"
 #include "Internationalization/TextLocalizationResource.h"
+#include "LocalizationFileUtil.h"
 #include "LocTextHelper.h"
-#include "LocalizedAssetUtil.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
@@ -181,11 +181,12 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	{
 		const FString TextLocalizationMetaDataResourcePath = DestinationPath / FPaths::GetBaseFilename(ResourceName) + TEXT(".locmeta");
 
-		const bool bLocMetaFileSaved = FLocalizedAssetSCCUtil::SaveFileWithSCC(SourceControlInfo, TextLocalizationMetaDataResourcePath, [&LocTextHelper, &ResourceName](const FString& InSaveFileName) -> bool
-		{
-			FTextLocalizationMetaDataResource LocMeta;
-			return FTextLocalizationResourceGenerator::GenerateLocMeta(LocTextHelper, ResourceName, LocMeta) && LocMeta.SaveToFile(InSaveFileName);
-		});
+		const bool bLocMetaFileSaved = UE::Localization::FileUtil::WriteFileIfModified(TextLocalizationMetaDataResourcePath,
+			[&LocTextHelper, &ResourceName](const FString& Filename)
+			{
+				FTextLocalizationMetaDataResource LocMeta;
+				return FTextLocalizationResourceGenerator::GenerateLocMeta(LocTextHelper, ResourceName, LocMeta) && LocMeta.SaveToFile(Filename);
+			}, &UE::Localization::FileUtil::BinaryHash, SourceControlInfo);
 
 		if (bLocMetaFileSaved)
 		{
@@ -223,10 +224,11 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 				TextLocalizationResourcePath = DestinationPath / FPaths::GetPlatformLocalizationFolderName() / InPlatformName.ToString() / CultureName / ResourceName;
 			}
 
-			const bool bLocResFileSaved = FLocalizedAssetSCCUtil::SaveFileWithSCC(SourceControlInfo, TextLocalizationResourcePath, [&InLocRes](const FString& InSaveFileName) -> bool
-			{
-				return InLocRes.SaveToFile(InSaveFileName);
-			});
+			const bool bLocResFileSaved = UE::Localization::FileUtil::WriteFileIfModified(TextLocalizationResourcePath,
+				[&InLocRes](const FString& Filename)
+				{
+					return InLocRes.SaveToFile(Filename);
+				}, &UE::Localization::FileUtil::BinaryHash, SourceControlInfo);
 
 			if (bLocResFileSaved)
 			{

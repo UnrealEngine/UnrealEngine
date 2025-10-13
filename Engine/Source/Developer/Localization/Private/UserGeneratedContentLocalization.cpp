@@ -20,6 +20,7 @@
 #include "TextLocalizationResourceGenerator.h"
 #include "LocalizationConfigurationScript.h"
 #include "LocalizationDelegates.h"
+#include "LocalizationFileUtil.h"
 #include "LocTextHelper.h"
 #include "PortableObjectFormatDOM.h"
 #include "SourceControlHelpers.h"
@@ -281,10 +282,10 @@ void PostWriteFileWithSCC(const FString& Filename, const bool bUseSourceControl)
 	}
 }
 
-void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, FXxHash64>& OutFileHashes)
+void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, uint64>& OutFileHashes)
 {
 	// Get the list of localization files under the given directory
-	TArray<TTuple<FString, FXxHash64>> FilesToHash;
+	TArray<TTuple<FString, uint64>> FilesToHash;
 	IFileManager::Get().IterateDirectoryRecursively(*BaseDirectory, [&FilesToHash](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
 	{
 		if (!bIsDirectory)
@@ -292,7 +293,7 @@ void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, FXxHa
 			if (FStringView FileExtension = FPathViews::GetExtension(FilenameOrDirectory);
 				FileExtension == TEXTVIEW("po") || FileExtension == TEXTVIEW("ugcloc"))
 			{
-				FilesToHash.Add(MakeTuple(FilenameOrDirectory, FXxHash64()));
+				FilesToHash.Add(MakeTuple(FilenameOrDirectory, 0));
 			}
 		}
 		return true;
@@ -301,30 +302,16 @@ void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, FXxHa
 	// Generate their content hashes in parallel
 	ParallelFor(TEXT("UserGeneratedContentLocalization.GetLocalizationFileHashes"), FilesToHash.Num(), 1, [&FilesToHash](int32 Index)
 	{
-		TTuple<FString, FXxHash64>& FileToHashPair = FilesToHash[Index];
+		TTuple<FString, uint64>& FileToHashPair = FilesToHash[Index];
 
-		FXxHash64Builder HashBuilder;
-		{
-			// Don't include the PO file header in the hash as it contains transient information (like timestamps) that we don't care about
-			bool bSkippingPOFileHeader = FPathViews::GetExtension(FileToHashPair.Key) == TEXTVIEW("po");
-
-			FFileHelper::LoadFileToStringWithLineVisitor(*FileToHashPair.Key, [&bSkippingPOFileHeader, &HashBuilder](FStringView Line)
-			{
-				if (bSkippingPOFileHeader)
-				{
-					// PO file headers end on the first empty line in the file
-					bSkippingPOFileHeader = !Line.IsEmpty();
-					return;
-				}
-				HashBuilder.Update(Line.GetData(), Line.Len() * sizeof(TCHAR));
-			});
-		}
-		FileToHashPair.Value = HashBuilder.Finalize();
+		FileToHashPair.Value = FPathViews::GetExtension(FileToHashPair.Key) == TEXTVIEW("po")
+			? UE::Localization::FileUtil::PortableObjectHash(FileToHashPair.Key)
+			: UE::Localization::FileUtil::TextHash(FileToHashPair.Key);
 	});
 
 	// Append the content hashes to the result
 	OutFileHashes.Reserve(OutFileHashes.Num() + FilesToHash.Num());
-	for (TTuple<FString, FXxHash64>& FileToHashPair : FilesToHash)
+	for (TTuple<FString, uint64>& FileToHashPair : FilesToHash)
 	{
 		OutFileHashes.Add(MoveTemp(FileToHashPair.Key), MoveTemp(FileToHashPair.Value));
 	}
@@ -356,7 +343,7 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 
 	// Localization data stored per-plugin
 	TArray<FString, TInlineAllocator<1>> GatherConfigFilenames;
-	TMap<FString, TMap<FString, FXxHash64>> PerTargetLocalizationFileHashes;
+	TMap<FString, TMap<FString, uint64>> PerTargetLocalizationFileHashes;
 	for (const TSharedRef<IPlugin>& Plugin : Plugins)
 	{
 		const FString PluginLocalizationTargetName = GetLocalizationTargetName(Plugin);
@@ -364,11 +351,11 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 		const FString PluginLocalizationTargetDirectory = GetLocalizationTargetDirectory(PluginLocalizationTargetName, Plugin->GetContentDir(), ExportOptions.LocalizationTargetRootDirectoryOverride);
 
 		// Track the source file hashes when the export started, so that we can detect post-export whether the files have actually changed
-		TMap<FString, FXxHash64>& LocalizationFileHashes = PerTargetLocalizationFileHashes.FindOrAdd(PluginLocalizationTargetName);
+		TMap<FString, uint64>& LocalizationFileHashes = PerTargetLocalizationFileHashes.FindOrAdd(PluginLocalizationTargetName);
 		GetLocalizationFileHashes(PluginLocalizationTargetDirectory, LocalizationFileHashes);
 
 		// Seed the scratch directory with the current localization files for this plugin, so that the loc gather will import and preserve any existing translation data
-		for (const TTuple<FString, FXxHash64>& LocalizationFileHashPair : LocalizationFileHashes)
+		for (const TTuple<FString, uint64>& LocalizationFileHashPair : LocalizationFileHashes)
 		{
 			const FString& SourceFilename = LocalizationFileHashPair.Key;
 			FString DestinationFilename = SourceFilename;
@@ -635,18 +622,18 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 		}
 
 		// Track the scratch file hashes now that the export has finished, so that we can detect which files have actually changed from their source
-		TMap<FString, FXxHash64> ScratchLocalizationFileHashes;
+		TMap<FString, uint64> ScratchLocalizationFileHashes;
 		GetLocalizationFileHashes(PluginLocalizationScratchDirectory, ScratchLocalizationFileHashes);
 
-		const TMap<FString, FXxHash64>& SourceLocalizationFileHashes = PerTargetLocalizationFileHashes.FindChecked(PluginLocalizationTargetName);
-		for (const TTuple<FString, FXxHash64>& LocalizationFileHashPair : ScratchLocalizationFileHashes)
+		const TMap<FString, uint64>& SourceLocalizationFileHashes = PerTargetLocalizationFileHashes.FindChecked(PluginLocalizationTargetName);
+		for (const TTuple<FString, uint64>& LocalizationFileHashPair : ScratchLocalizationFileHashes)
 		{
 			const FString& SourceFilename = LocalizationFileHashPair.Key;
 			FString DestinationFilename = SourceFilename;
 			if (DestinationFilename.ReplaceInline(*PluginLocalizationScratchDirectory, *PluginLocalizationTargetDirectory) > 0)
 			{
 				// Only copy files with modified hashes to avoid source control churn
-				if (const FXxHash64* SourceFileHash = SourceLocalizationFileHashes.Find(DestinationFilename);
+				if (const uint64* SourceFileHash = SourceLocalizationFileHashes.Find(DestinationFilename);
 					!SourceFileHash || *SourceFileHash != LocalizationFileHashPair.Value)
 				{
 					PreWriteFileWithSCC(DestinationFilename, bUseSourceControl);
@@ -952,7 +939,7 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 
 bool MergeLocalization(const FString& SourceLocalizationTargetName, const FString& SourceLocalizationTargetDirectory, const FString& DestLocalizationTargetName, const FString& DestLocalizationTargetDirectory, const EMergeLocalizationMode MergeMode, const bool bUseSourceControl)
 {
-	TMap<FString, FXxHash64> SourceLocalizationFileHashes;
+	TMap<FString, uint64> SourceLocalizationFileHashes;
 	GetLocalizationFileHashes(SourceLocalizationTargetDirectory, SourceLocalizationFileHashes);
 
 	if (SourceLocalizationFileHashes.IsEmpty())
@@ -961,7 +948,7 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 		return true;
 	}
 
-	TMap<FString, FXxHash64> DestLocalizationFileHashes;
+	TMap<FString, uint64> DestLocalizationFileHashes;
 	GetLocalizationFileHashes(DestLocalizationTargetDirectory, DestLocalizationFileHashes);
 
 	auto SourceFilenameToDestFilename = [&SourceLocalizationTargetDirectory, &DestLocalizationTargetDirectory, SourcePOFilename = SourceLocalizationTargetName + TEXT(".po"), DestPOFilename = DestLocalizationTargetName + TEXT(".po")](const FString& SourceFilename)
@@ -1010,12 +997,12 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 	};
 
 	TArray<FPOFileToMerge> POFilesToMerge;
-	for (const TTuple<FString, FXxHash64>& SourceLocalizationFileHashPair : SourceLocalizationFileHashes)
+	for (const TTuple<FString, uint64>& SourceLocalizationFileHashPair : SourceLocalizationFileHashes)
 	{
 		const FString& SourceFilename = SourceLocalizationFileHashPair.Key;
 		const FString DestFilename = SourceFilenameToDestFilename(SourceFilename);
 
-		if (const FXxHash64* DestLocalizationFileHash = DestLocalizationFileHashes.Find(DestFilename))
+		if (const uint64* DestLocalizationFileHash = DestLocalizationFileHashes.Find(DestFilename))
 		{
 			if (SourceLocalizationFileHashPair.Value == *DestLocalizationFileHash)
 			{

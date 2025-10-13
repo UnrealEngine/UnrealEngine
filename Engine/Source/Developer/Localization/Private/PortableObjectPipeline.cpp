@@ -9,6 +9,7 @@
 #include "Serialization/JsonInternationalizationMetadataSerializer.h"
 #include "PortableObjectFormatDOM.h"
 #include "Internationalization/TextNamespaceUtil.h"
+#include "LocalizationFileUtil.h"
 #include "LocTextHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PortableObjectPipeline)
@@ -419,24 +420,12 @@ namespace
 
 		NewPortableObject.SortEntries();
 
-		bool bPOFileSaved = false;
-		{
-			TSharedPtr<ILocFileNotifies> LocFileNotifies = InLocTextHelper.GetLocFileNotifies();
-
-			if (LocFileNotifies.IsValid())
+		const bool bPOFileSaved = UE::Localization::FileUtil::WriteFileIfModified(InPOFilePath,
+			[&NewPortableObject](const FString& Filename)
 			{
-				LocFileNotifies->PreFileWrite(InPOFilePath);
-			}
-
-			//@TODO We force UTF8 at the moment but we want this to be based on the format found in the header info.
-			const FString OutputString = NewPortableObject.ToString();
-			bPOFileSaved = FFileHelper::SaveStringToFile(OutputString, *InPOFilePath, FFileHelper::EEncodingOptions::ForceUTF8);
-
-			if (LocFileNotifies.IsValid())
-			{
-				LocFileNotifies->PostFileWrite(InPOFilePath);
-			}
-		}
+				//@TODO We force UTF8 at the moment but we want this to be based on the format found in the header info.
+				return FFileHelper::SaveStringToFile(NewPortableObject.ToString(), *Filename, FFileHelper::EEncodingOptions::ForceUTF8);
+			}, &UE::Localization::FileUtil::PortableObjectHash, InLocTextHelper.GetLocFileNotifies());
 
 		if (!bPOFileSaved)
 		{

@@ -356,8 +356,9 @@ class Localize : BuildCommand
 		// Clean-up the changelist so it only contains the changed files, and then submit it (if we were asked to)
 		if (P4Enabled && !bIsRunningInPreview)
 		{
-			// Revert any PO files that haven't changed aside from their header
-			RevertUnchangedFiles(LocalizationBatches, InitalPOFileHashes);
+			// Revert any PO files that haven't changed aside from their header, 
+			// and ensure that any that have are added/edited in source control
+			FinalizeSourceControlState(LocalizationBatches, InitalPOFileHashes);
 
 			// Submit that single changelist now
 			if (AllowSubmit)
@@ -917,7 +918,7 @@ class Localize : BuildCommand
 		}
 	}
 
-	private void RevertUnchangedFiles(List<LocalizationBatch> LocalizationBatches, Dictionary<string, Byte[]> InitalPOFileHashes)
+	private void FinalizeSourceControlState(List<LocalizationBatch> LocalizationBatches, Dictionary<string, Byte[]> InitalPOFileHashes)
 	{
 		if (!P4Enabled || bIsRunningInPreview)
 		{
@@ -925,6 +926,8 @@ class Localize : BuildCommand
 		}
 
 		{
+			var POFilesToAdd = new List<string>();
+			var POFilesToEdit = new List<string>();
 			var POFilesToRevert = new List<string>();
 
 			var CurrentPOFileHashes = GetPOFileHashes(LocalizationBatches, UEProjectRoot);
@@ -935,22 +938,29 @@ class Localize : BuildCommand
 				{
 					POFilesToRevert.Add(CurrentPOFileHashPair.Key);
 				}
+				else if (P4.FileExistsInDepot(CurrentPOFileHashPair.Key))
+				{
+					POFilesToEdit.Add(CurrentPOFileHashPair.Key);
+				}
+				else
+				{
+					POFilesToAdd.Add(CurrentPOFileHashPair.Key);
+				}
+			}
+
+			if (POFilesToAdd.Count > 0)
+			{
+				P4.Add(PendingChangeList, POFilesToAdd);
+			}
+
+			if (POFilesToEdit.Count > 0)
+			{
+				P4.Edit(PendingChangeList, POFilesToEdit);
 			}
 
 			if (POFilesToRevert.Count > 0)
 			{
-				var P4RevertArgsFilename = CombinePaths(CmdEnv.LocalRoot, "Engine", "Intermediate", String.Format("LocalizationP4RevertArgs-{0}.txt", Guid.NewGuid().ToString()));
-
-				using (StreamWriter P4RevertArgsWriter = File.CreateText(P4RevertArgsFilename))
-				{
-					foreach (var POFileToRevert in POFilesToRevert)
-					{
-						P4RevertArgsWriter.WriteLine(POFileToRevert);
-					}
-				}
-
-				P4.LogP4(String.Format("-x {0}", P4RevertArgsFilename), "revert");
-				DeleteFile_NoExceptions(P4RevertArgsFilename);
+				P4.Revert(PendingChangeList, POFilesToRevert);
 			}
 		}
 
