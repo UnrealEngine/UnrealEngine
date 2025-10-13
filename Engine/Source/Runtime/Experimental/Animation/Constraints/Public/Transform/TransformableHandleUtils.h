@@ -19,8 +19,11 @@ namespace TransformableHandleUtils
 	/** Force ticking InSkeletalMeshComponent. */
 	CONSTRAINTS_API void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent);
 
-	/** Mark InSceneComponent for animation evaluation. */
-	CONSTRAINTS_API void MarkComponentForEvaluation(const USceneComponent* InSceneComponent);
+	/**
+	 * Mark InSceneComponent for animation evaluation.
+	 * If bRecursive is true, then all skeletal mesh components up the hierarchy will be marked for evaluation.
+	 */
+	CONSTRAINTS_API void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const bool bRecursive = false);
 	
 	/** Returns an updated version of InSceneComponent's animation evaluator. */
 	CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent);

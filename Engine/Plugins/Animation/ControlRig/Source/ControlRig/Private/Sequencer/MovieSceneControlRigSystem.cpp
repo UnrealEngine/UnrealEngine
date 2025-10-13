@@ -37,6 +37,7 @@
 #include "Rigs/RigHierarchy.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformableHandle.h"
+#include "Transform/TransformableHandleUtils.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 
 #if WITH_EDITOR
@@ -1153,15 +1154,25 @@ struct FEvaluateBaseControlRigs
 			ConstraintAndActiveChannel.ActiveChannel.Evaluate(RoundTime, Value);
 			CreateConstraintIfNeeded(BoundObject->GetWorld(), ConstraintAndActiveChannel.GetConstraint().Get(), InOutBaseEvalData.Section);
 
-			if (ConstraintAndActiveChannel.GetConstraint())
+			if (TObjectPtr<UTickableConstraint> Constraint = ConstraintAndActiveChannel.GetConstraint())
 			{
 				//For Control Rig we may need to explicitly set the control rig
-				if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintAndActiveChannel.GetConstraint()))
+				UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(Constraint);
+				if (TransformConstraint)
 				{
 					TransformConstraint->InitConstraint(BoundObject->GetWorld());
 				}
-				ConstraintAndActiveChannel.GetConstraint()->ResolveBoundObjects(SequenceID, SharedPlaybackState, ControlRig);
-				ConstraintAndActiveChannel.GetConstraint()->SetActive(Value);
+				Constraint->ResolveBoundObjects(SequenceID, SharedPlaybackState, ControlRig);
+				Constraint->SetActive(Value);
+
+				if (TransformConstraint && Value && TransformableHandleUtils::SkipTicking())
+				{
+					if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
+					{
+						constexpr bool bRecursive = true;
+						TransformableHandleUtils::MarkComponentForEvaluation(Cast<USkeletalMeshComponent>(ParentHandle->GetTarget()), bRecursive);
+					}
+				}
 			}
 		}
 
