@@ -6,6 +6,17 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystem.h"
 
+namespace NiagaraLoggingCVars
+{
+	static bool bEmitGPUTickGenErrors = true;
+	static FAutoConsoleVariableRef CVarEmitGPUTickGenErrors(
+		TEXT("fx.Niagara.Logging.EmitGPUGenTickErrors"),
+		bEmitGPUTickGenErrors,
+		TEXT("If true, we will emit errors to the log when Niagara GPU Ticks have critical errors."),
+		ECVF_Default
+	);
+}
+
 #if NIAGARA_VALIDATE_NDIPROXY_REFS
 FNiagaraComputeDataInterfaceInstanceData::~FNiagaraComputeDataInterfaceInstanceData()
 {
@@ -24,6 +35,8 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 	SystemInstanceID = InSystemInstance->GetId();
 	SystemGpuComputeProxy = InSystemInstance->GetSystemGpuComputeProxy();
  
+	bHasErrors = false;
+
 	uint32 DataSizeForGPU = InSystemInstance->GPUDataInterfaceInstanceDataSize;
 
 	if (DataSizeForGPU > 0)
@@ -199,12 +212,24 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 			for (UNiagaraDataInterface* DI : DataInterfaces)
 			{
 				FNiagaraDataInterfaceProxy* DIProxy = DI->GetProxy();
-				check(DIProxy);
-				InstanceData->DataInterfaceProxies.Add(DIProxy);
 
-				if ( FNiagaraDataInterfaceProxyRW* RWProxy = DIProxy->AsIterationProxy() )
+				if(DIProxy)
 				{
-					InstanceData->IterationDataInterfaceProxies.Add(RWProxy);
+					InstanceData->DataInterfaceProxies.Add(DIProxy);
+
+					if ( FNiagaraDataInterfaceProxyRW* RWProxy = DIProxy->AsIterationProxy() )
+					{
+						InstanceData->IterationDataInterfaceProxies.Add(RWProxy);
+					}
+				}	
+				else
+				{
+					bHasErrors = true;
+
+					if(NiagaraLoggingCVars::bEmitGPUTickGenErrors)
+					{
+						UE_LOG(LogNiagara, Error, TEXT("Error Generating GPU Tick. Null DI Proxy!\nUse cmd \"fx.Niagara.Logging.EmitGPUGenTickErrors false\" to suppress these errors.\nNiagara System: %s\nData Interface:%s"), *InSystemInstance->GetSystem()->GetPathName(), DI ? *DI->GetPathName() : TEXT("null DI!"));
+					}
 				}
 			}
 

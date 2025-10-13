@@ -112,6 +112,8 @@ public:
 		return ExternalUnformBuffers_RT[BufferIndex];
 	}
 
+	bool IsValid()const{ return !bHasErrors; }
+
 public:
 	// Transient data used by the RT
 	TArray<FUniformBufferRHIRef> ExternalUnformBuffers_RT;
@@ -128,6 +130,8 @@ public:
 	uint32 TotalDispatches = 0;
 	bool bIsFinalTick = false;
 	bool bHasInterpolatedParameters = false;
+	
+	bool bHasErrors = false;
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	// Debugging only

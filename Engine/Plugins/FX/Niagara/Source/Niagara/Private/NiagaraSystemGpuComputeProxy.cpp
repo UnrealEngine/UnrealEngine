@@ -166,6 +166,11 @@ void FNiagaraSystemGpuComputeProxy::QueueTick(const FNiagaraGPUSystemTick& Tick)
 {
 	check(IsInRenderingThread());
 
+	if(Tick.IsValid() == false)
+	{
+		return;
+	}
+
 	//if ( !FNiagaraUtilities::AllowGPUParticles(GetShaderPlatform()) )
 	//{
 	//	return;
