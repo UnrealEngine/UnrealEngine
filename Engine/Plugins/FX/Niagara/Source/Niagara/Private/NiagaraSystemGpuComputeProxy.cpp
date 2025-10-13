@@ -162,12 +162,13 @@ void FNiagaraSystemGpuComputeProxy::ClearTicksFromRenderThread(FNiagaraGpuComput
 	);
 }
 
-void FNiagaraSystemGpuComputeProxy::QueueTick(const FNiagaraGPUSystemTick& Tick)
+void FNiagaraSystemGpuComputeProxy::QueueTick(FNiagaraGPUSystemTick& Tick)
 {
 	check(IsInRenderingThread());
 
 	if(Tick.IsValid() == false)
 	{
+		Tick.Destroy();
 		return;
 	}
 
