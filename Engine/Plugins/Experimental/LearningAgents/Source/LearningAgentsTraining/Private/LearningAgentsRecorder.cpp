@@ -341,6 +341,8 @@ void ULearningAgentsRecorder::EndRecording()
 	}
 
 	bIsRecording = false;
+
+	OnRecordingEnd.Broadcast();
 }
 
 void ULearningAgentsRecorder::EndRecordingAndDiscard()
@@ -365,6 +367,8 @@ void ULearningAgentsRecorder::EndRecordingAndDiscard()
 	}
 
 	bIsRecording = false;
+
+	OnRecordingEnd.Broadcast();
 }
 
 void ULearningAgentsRecorder::BeginRecording()
@@ -387,6 +391,8 @@ void ULearningAgentsRecorder::BeginRecording()
 	}
 
 	bIsRecording = true;
+
+	OnRecordingBegin.Broadcast();
 }
 
 const ULearningAgentsRecording* ULearningAgentsRecorder::GetRecordingAsset() const
