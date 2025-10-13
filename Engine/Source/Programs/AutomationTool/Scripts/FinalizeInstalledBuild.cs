@@ -129,7 +129,7 @@ namespace AutomationTool
 						{
 							foreach (UnrealArch Arch in AllArchitectures.Architectures)
 							{
-								FileReference ReceiptFileName = TargetReceipt.GetDefaultPath(new DirectoryReference(OutputEnginePath), CurrentTargetName, CodeTargetPlatform, EngineConfiguration, AllArchitectures);
+								FileReference ReceiptFileName = TargetReceipt.GetDefaultPath(new DirectoryReference(OutputEnginePath), CurrentTargetName, CodeTargetPlatform, EngineConfiguration, new(Arch.ToString(), CodeTargetPlatform));
 								if (FileReference.Exists(ReceiptFileName))
 								{
 									string RelativeReceiptFileName = ReceiptFileName.MakeRelativeTo(new DirectoryReference(OutputDir));
