@@ -45,6 +45,14 @@ namespace ESplineCoordinateSpace
 	};
 }
 
+UENUM()
+enum class ELastAuthority : uint8
+{
+	Unset,
+	Spline,
+	SplineCurves
+};
+
 UCLASS(Abstract, MinimalAPI)
 class USplineMetadata : public UObject
 {
@@ -1064,6 +1072,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	UPROPERTY()
+	ELastAuthority LastAuthority = ELastAuthority::Unset;
+	
+	/** Checks for consistency between Spline and SplineCurves. */
+	bool Validate() const;
+	
 	/** Set the SplineCurves with the default shape i.e. a spline of two points (Used by default constructor) */
 	ENGINE_API void SetDefaultSpline();
 
