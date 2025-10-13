@@ -3064,7 +3064,39 @@ bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& Old
 		RenameParameterNameInner(ColorParameterNamesAndCurves);
 		RenameParameterNameInner(TransformParameterNamesAndCurves);
 	}
-
+	for (FSpaceControlNameAndChannel& SpaceChannel : SpaceChannels)
+	{
+		if (SpaceChannel.ControlName == OldParameterName)
+		{
+			SpaceChannel.ControlName = NewParameterName;
+			bWasReplaced = true;
+		}
+		//update spaces
+		TMovieSceneChannelData<FMovieSceneControlRigSpaceBaseKey> ChannelData = SpaceChannel.SpaceCurve.GetData();
+		TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
+		TArrayView<FMovieSceneControlRigSpaceBaseKey> Values = ChannelData.GetValues();
+		for (FMovieSceneControlRigSpaceBaseKey& Key : Values)
+		{
+			if (Key.ControlRigElement.Name == OldParameterName)
+			{
+				Key.ControlRigElement.Name = NewParameterName;
+			}
+		}
+	}
+	for (FConstraintAndActiveChannel& ConstraintChannel : ConstraintsChannels)
+	{
+		if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint()))
+		{
+			if (UTransformableControlHandle* Handle = Cast<UTransformableControlHandle>(TransformConstraint->ChildTRSHandle))
+			{
+				if (Handle->ControlName == OldParameterName)
+				{
+					Handle->ControlName = NewParameterName;
+					bWasReplaced = true;
+				}
+			}
+		}
+	}
 	if (bWasReplaced)
 	{
 		ReconstructChannelProxy();

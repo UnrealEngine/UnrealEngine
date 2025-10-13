@@ -3232,6 +3232,33 @@ bool UControlRigSequencerEditorLibrary::MoveControlRigSpace(ULevelSequence* Leve
 	}
 	return bValid;
 }
+bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTrack, UControlRig* InControlRig)
+{
+	if (InControlRig == nullptr || InTrack == nullptr)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("ControlRig and Control Rig Track must be valid"));
+		return false;
+	}
+	if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(InTrack))
+	{
+		if (CRTrack->GetControlRig() != InControlRig)
+		{
+			CRTrack->Modify();
+			CRTrack->ReplaceControlRig(InControlRig, true /*RecreateChannels*/);
+		}
+		else
+		{
+			UE_LOG(LogControlRig, Error, TEXT("Control Rig already exists on the track"));
+			return false;
+		}
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Track must be a Control Rig Track"));
+		return false;
+	}
+	return true;
+}
 
 bool UControlRigSequencerEditorLibrary::RenameControlRigControlChannels(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& InOldControlNames, const TArray<FName>& InNewControlNames)
 {
