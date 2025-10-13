@@ -10,6 +10,7 @@
 #include "IntrusivePool.h"
 #include "Stack.h"
 #include "StackRange.h"
+#include "StateTransitionCounter.h"
 #include "Stats.h"
 #include "TaskArray.h"
 #include "Utils.h"
@@ -177,10 +178,10 @@ private:
 	// Compares the hash of all the memory that will be written on abort against the
 	// RecordedWriteHash, raising a warning or error if the hashes are not equal.
 	// See CalculateNestedWriteHash().
-	void ValidateWriteHash() const;
+	void ValidateWriteHash();
 
 	// Warns / errors when a validation hash mismatch is detected.
-	void OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryValidationLevel, const char* Message, ...) const;
+	static void OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryValidationLevel, const char* Message, ...);
 	
 	// Returns a hash of all the memory written during this transaction and all parent transactions.
 	// Can be used to ensure that no transaction written memory is modified during an open.
@@ -240,12 +241,25 @@ private:
 	// commits, we need to propagate this to the parent too.
 	TStack<const void*, 1> DeferredPopAllOnAbortHandlers;
 
+	struct FWriteLogSnapshot
+	{
+		FWriteHash Hash = 0;
+		FStateTransitionCounter StateTransitionCounter;
+		size_t NumWriteLogsHashed = 0;
+		
+		inline bool IsZero() const
+		{
+			return Hash == 0 && StateTransitionCounter == FStateTransitionCounter{0} && NumWriteLogsHashed == 0;
+		}
+	};
+
+	struct FBadWriteIdentifier;
+
 	FHitSet HitSet;
 	FIntervalTree NewMemoryTracker;
 	FWriteLog WriteLog;
 	TStatStorage<uint64_t> StatDepth = 1;
-	FWriteHash RecordedWriteHash;
-	size_t NumWriteLogsHashed;
+	FWriteLogSnapshot WriteLogSnapshot;
 	EMemoryValidationLevel CurrentMemoryValidationLevel;
 	const void* CurrentOpenReturnAddress;
 	EState CurrentState;

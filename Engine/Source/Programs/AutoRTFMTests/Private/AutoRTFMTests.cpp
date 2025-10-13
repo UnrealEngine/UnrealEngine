@@ -123,6 +123,10 @@ int RunTests(int ArgC, const char* ArgV[])
 	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);
 	AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(false);
 
+#if PLATFORM_WINDOWS
+	AutoRTFM::ForTheRuntime::SetMemoryValidationWriteIdentifierEnabled(true);
+#endif
+
 	// Don't print memory validation stats.
 	AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(false);
 

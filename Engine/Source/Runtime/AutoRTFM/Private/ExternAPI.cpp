@@ -74,6 +74,7 @@ autortfm_extern_api GExternAPI
 	/* OnRetryTransactionsChanged */ nullptr,
 	/* OnMemoryValidationLevelChanged */ nullptr,
 	/* OnMemoryValidationThrottlingChanged */ nullptr,
+	/* OnMemoryValidationWriteIdentifierChanged */ nullptr,
 	/* OnMemoryValidationStatisticsChanged */ nullptr,
 };
 

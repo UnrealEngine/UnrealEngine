@@ -6,9 +6,14 @@
 #include "TransactionInlines.h"
 
 #include "CallNestInlines.h"
+#include "ContextInlines.h"
 #include "ContextStatus.h"
 #include "HitSet.h"
 #include "Utils.h"
+
+#if PLATFORM_WINDOWS
+#include "WindowsHeader.h"
+#endif
 
 #include <cstdarg>
 #include <cstddef>
@@ -22,8 +27,7 @@ void FTransaction::Resurrect(FContext* const InContext)
 	AUTORTFM_ASSERT(Context == InContext)
 	Parent = nullptr;
 	StatDepth = 1;
-	RecordedWriteHash = 0;
-	NumWriteLogsHashed = 0;
+	WriteLogSnapshot = {};
 	CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
 	CurrentOpenReturnAddress = nullptr;
 	CurrentState = EState::Uninitialized;
@@ -459,8 +463,7 @@ void FTransaction::SetOpenActive(EMemoryValidationLevel NewMemoryValidationLevel
 	CurrentOpenReturnAddress = ReturnAddress;
 	
 	// TODO: Validate if open -> open with different validation levels.
-	RecordedWriteHash = 0;
-	NumWriteLogsHashed = 0;
+	WriteLogSnapshot = {};
 	CurrentOpenReturnAddress = nullptr;
 
 	SetState<EState::OpenActive>();
@@ -526,6 +529,8 @@ template<FTransaction::EState NewState>
 void FTransaction::SetState()
 {
 	AUTORTFM_ASSERT(NewState != CurrentState);
+	
+	Context->StateTransitionChanged();
 
 	switch (CurrentState)
 	{
@@ -539,12 +544,11 @@ void FTransaction::SetState()
 			if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 			{
 				ValidateWriteHash();
-				RecordedWriteHash = 0;
-				NumWriteLogsHashed = 0;
+				WriteLogSnapshot = {};
 			}
 			else
 			{
-				AUTORTFM_ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
+				AUTORTFM_ASSERT(WriteLogSnapshot.IsZero());
 			}
 			break;
 
@@ -576,7 +580,7 @@ void FTransaction::SetState()
 	if (NewState == EState::OpenActive) {
 		if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 		{
-			AUTORTFM_ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
+			AUTORTFM_ASSERT(WriteLogSnapshot.IsZero());
 			RecordWriteHash();
 		}
 	}
@@ -588,7 +592,7 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 {
 	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 	{
-		FWriteHash OldHash = RecordedWriteHash;
+		FWriteHash OldHash = WriteLogSnapshot.Hash;
 		FWriteHash NewHash = CalculateNestedWriteHash(CurrentOpenReturnAddress);
 		if (OldHash != NewHash)
 		{
@@ -600,24 +604,264 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 
 void FTransaction::RecordWriteHash()
 {
-	NumWriteLogsHashed = WriteLog.Num();
-	RecordedWriteHash = CalculateNestedWriteHash(CurrentOpenReturnAddress);
+	WriteLogSnapshot.StateTransitionCounter = Context->GetStateTransitionCounter();
+	WriteLogSnapshot.NumWriteLogsHashed = WriteLog.Num();
+	WriteLogSnapshot.Hash = CalculateNestedWriteHash(CurrentOpenReturnAddress);
 }
 
-void FTransaction::ValidateWriteHash() const
+#if PLATFORM_WINDOWS
+// Used to identify the specific open write that causes a memory validation hash mismatch.
+struct AUTORTFM_DISABLE FTransaction::FBadWriteIdentifier
 {
-	const FWriteHash OldHash = RecordedWriteHash;
+	// Constructor
+	// OpenCounter is the transaction state transition counter at the transition
+	// to the open that caused the write log hash to change. 
+	FBadWriteIdentifier(FStateTransitionCounter OpenCounter)
+		: OpenCounter(OpenCounter)
+	{
+		// Disable the automatic open <-> closed memory validation while
+		// attempting to find the specific write.
+		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(EMemoryValidationLevel::Disabled);
+	}
+
+	// Destructor
+	// Performs the following clean up:
+	// * Uninstalls the vectored exception handler and restores the page write
+	//   protection bits (if required).
+	// * Removes the state transition callback from the FContext.
+	// * Restores the original memory validation level.
+	~FBadWriteIdentifier()
+	{
+		if (ExceptionHandler)
+		{
+			UninstallExceptionHandler();
+			WriteUnprotectPages();
+		}
+		Context.OnStateTransitionChanged(TTask<void()>{});
+		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(OldMemoryValidationLevel);
+	}
+
+	// The handler for all transaction state changes.
+	// This is called by the callback passed to Context.OnStateTransitionChanged().
+	// When the state transition counter value is equal to the counter value
+	// observed for the open that caused the write log hash to change, we
+	// perform a write-log hash snapshot, then write-protect all the pages for
+	// the memory addresses in the write log, and install a vectored exception
+	// handler to perform a hash check after each write to those pages.
+	// When the state transition counter exceeds the counter value observed for
+	// the open that caused the write log hash to change, we delete this
+	// instance which will clean up all the things we changed.
+	void OnTransactionStateChange()
+	{
+		if (Context.IsAborting())
+		{
+			// Likely called while cascade-aborting after the memory validator
+			// fired. Wait until we've restarted the outer transaction.
+			return;
+		}
+
+		const FStateTransitionCounter Counter = Context.GetStateTransitionCounter();
+		if (Counter == OpenCounter)
+		{
+			// Counter has reached the value observed at the start of the bad
+			// open. Write-protect the memory and install the VEH.
+			AUTORTFM_WARN("Searching for bad write in open function...");
+			FTransaction* Transaction = Context.GetCurrentTransaction();
+			NumWriteLogsHashed = Transaction->WriteLog.Num();
+			Hash = Transaction->CalculateNestedWriteHashWithLimit(NumWriteLogsHashed, nullptr);
+			WriteProtectPages();
+			InstallExceptionHandler();
+		}
+		else if (Counter > OpenCounter)
+		{
+			// Counter has exceeded the value observed at the start of the bad
+			// open. Time to self-destruct.
+			AUTORTFM_WARN("Failed to find bad write in open function");
+			delete this;
+		}
+	}
+
+	// Called by the VEH at the first occurrence of a hash mismatch.
+	// Dumps the callstack, and then self-destructs.
+	void OnBadWrite()
+	{
+		OnValidatorWriteHashMismatch(OldMemoryValidationLevel, "Open write to transactional memory found");
+		delete this;
+	}
+
+	// Changes all the virtual memory pages in the addresses of the write log to
+	// PAGE_READONLY.
+	void WriteProtectPages()
+	{
+		ChangeWriteLogPageProtections(PAGE_READONLY);
+	}
+
+	// Changes all the virtual memory pages in the addresses of the write log to
+	// PAGE_READWRITE.
+	void WriteUnprotectPages()
+	{
+		ChangeWriteLogPageProtections(PAGE_READWRITE);
+	}
+
+	// Changes all the virtual memory pages in the addresses of the write log to
+	// NewProtect.
+	void ChangeWriteLogPageProtections(DWORD NewProtect)
+	{
+		for (FTransaction* T = Context.GetCurrentTransaction(); T; T = T->Parent)
+		{
+			for (FWriteLogEntry It : T->WriteLog)
+			{
+				ChangePageProtection(It.LogicalAddress, It.Size, /* OldProtect */ 0, NewProtect);
+			}
+		}
+	}
+
+	// Changes the page protection for the virtual memory pages that span
+	// [Address, Address + Size) to NewProtect, if Address is not on the stack.
+	// If OldProtect is not zero, asserts that the previous page protections for
+	// those pages were equal to OldProtect.
+	static void ChangePageProtection(void* Address, size_t Size, DWORD OldProtect, DWORD NewProtect)
+	{
+		if (!FContext::GetThreadStackRange().Contains(Address))
+		{
+			DWORD Prev = 0;
+			BOOL Success = VirtualProtect(Address, Size, NewProtect, &Prev);
+			AUTORTFM_ASSERT(Success);
+			AUTORTFM_ASSERT(OldProtect == 0 || Prev == OldProtect);
+		}
+	}
+
+	// Registers a vectored exception handler that will catch access violation
+	// exceptions and single step exceptions.
+	// Upon catching an access violation, enables the write protection bit for
+	// the virtual memory page that triggered the access violation, and then
+	// requests a single step to execute the write instruction that triggered
+	// the exception. Once that write instruction is complete, a single-step
+	// exception is raised and is caught again by the handler.
+	// Upon catching the single-step exception, re-disables the write protection
+	// bit for the virtual memory page that triggered the access violation and
+	// performs a write log hash, which is compared against the hash snapshotted
+	// when the VEH was originally installed. If the hashes differ, then we've
+	// found the offending write, and we call OnBadWrite().
+	void InstallExceptionHandler()
+	{
+		AUTORTFM_ASSERT(!ExceptionHandler);
+		static FBadWriteIdentifier* Self;
+		Self = this;
+		ExceptionHandler = AddVectoredExceptionHandler(/* CALL_FIRST */ 1, [](_EXCEPTION_POINTERS* Info) -> LONG
+		{
+			static void* PageAddress = nullptr;
+			if (Info->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
+			{
+				AUTORTFM_ASSERT(PageAddress == nullptr);
+				PageAddress = reinterpret_cast<void*>(Info->ExceptionRecord->ExceptionInformation[1]);
+				
+				// Temporarily unprotect the page so we can step past the write
+				ChangePageProtection(PageAddress, 1, PAGE_READONLY, PAGE_READWRITE);
+
+				// Request a single step
+				Info->ContextRecord->EFlags |= 0x100;
+
+				return EXCEPTION_CONTINUE_EXECUTION;
+			}
+			if (Info->ExceptionRecord->ExceptionCode == EXCEPTION_SINGLE_STEP)
+			{
+				AUTORTFM_ASSERT(PageAddress != nullptr);
+
+				// Re-protect the page
+				ChangePageProtection(PageAddress, 1, PAGE_READWRITE, PAGE_READONLY);
+				PageAddress = nullptr;
+				
+				if (FTransaction* Transaction = FContext::Get()->GetCurrentTransaction())
+				{
+					FWriteHash NewHash = Transaction->CalculateNestedWriteHashWithLimit(Self->NumWriteLogsHashed, nullptr);
+					if (NewHash != Self->Hash)
+					{
+						Self->OnBadWrite();
+					}
+				}
+				return EXCEPTION_CONTINUE_EXECUTION;
+			}
+			return EXCEPTION_CONTINUE_SEARCH;
+		});
+	}
+
+	// Uninstalls the VEH installed by InstallExceptionHandler().
+	void UninstallExceptionHandler()
+	{
+		AUTORTFM_ASSERT(ExceptionHandler);
+		RemoveVectoredExceptionHandler(ExceptionHandler);
+		ExceptionHandler = nullptr;
+	}
+
+	// The transaction transition counter value at the start of the open that
+	// triggered the original memory validation failure.
+	FStateTransitionCounter const OpenCounter;
+
+	// The FContext instance. Stored for easy retrieval.
+	FContext& Context = *FContext::Get();
+
+	// The original memory validation level before being temporarily disabled.
+	EMemoryValidationLevel const OldMemoryValidationLevel = AutoRTFM::ForTheRuntime::GetMemoryValidationLevel();
+
+	// A handle to the installed vectored exception handler.
+	PVOID ExceptionHandler = nullptr;
+
+	// The write log hash snapshot taken before installing the VEH.
+	FWriteHash Hash = 0;
+
+	// The number of write logs hashed to produce Hash.
+	size_t NumWriteLogsHashed = 0;
+};
+#endif
+
+void FTransaction::ValidateWriteHash()
+{
+	const FWriteHash OldHash = WriteLogSnapshot.Hash;
 	const FWriteHash NewHash = CalculateNestedWriteHash(CurrentOpenReturnAddress);
 
 	if (OldHash != NewHash)
 	{
-		OnValidatorWriteHashMismatch(CurrentMemoryValidationLevel,
+		std::string Message = 
 			"Memory modified in a transaction was also modified in an call to AutoRTFM::Open().\n"
-			"This may lead to memory corruption if the transaction is aborted.");
+			"This may lead to memory corruption if the transaction is aborted.";
+
+		if (AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled())
+		{
+#if PLATFORM_WINDOWS
+			if (Context->IsAborting())
+			{
+				// TODO: Support this.
+				Message += "\nWrite identifier is enabled, but cannot currently identify offending write as the context is aborting.";
+			}
+			else
+			{
+				Message += "\nWrite identifier is enabled. Attempting to identify the offending write...";
+				AUTORTFM_WARN("%s", Message.c_str());
+
+				FBadWriteIdentifier* BadWriteFinder = new FBadWriteIdentifier(WriteLogSnapshot.StateTransitionCounter);
+				
+				Context->OnStateTransitionChanged([BadWriteFinder] { BadWriteFinder->OnTransactionStateChange(); });
+
+				// Clear the validation level and write log snapshot to prevent this
+				// getting called again when changing state for the retry. 
+				CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
+				WriteLogSnapshot = {};
+				
+				// Retry the transaction.
+				Context->AbortTransaction(EContextStatus::AbortedByCascadingRetry);
+				// Note: AbortTransaction() throws, so the below is unreachable.
+			}
+#else
+			Message += "\nWrite identifier is enabled, but not supported on this platform.";
+#endif
+		}
+
+		OnValidatorWriteHashMismatch(CurrentMemoryValidationLevel, Message.c_str());
 	}
 }
 
-void FTransaction::OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryValidationLevel, const char* Message, ...) const
+void FTransaction::OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryValidationLevel, const char* Message, ...)
 {
 	va_list Args;
 	va_start(Args, Message);
@@ -627,7 +871,7 @@ void FTransaction::OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryVal
 		case EMemoryValidationLevel::Disabled:
 			break;
 		case EMemoryValidationLevel::Warn:
-			AUTORTFM_WARN_V(Message, Args);
+			LogWithCallstackV(autortfm_log_warn, Message, Args);
 			break;
 		case EMemoryValidationLevel::Error:
 			if (!ForTheRuntime::GetEnsureOnInternalAbort())
@@ -645,7 +889,7 @@ void FTransaction::OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryVal
 
 FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash(const void *FunctionAddress) const
 {
-	const FWriteHash Hash = CalculateNestedWriteHashWithLimit(NumWriteLogsHashed, FunctionAddress);
+	const FWriteHash Hash = CalculateNestedWriteHashWithLimit(WriteLogSnapshot.NumWriteLogsHashed, FunctionAddress);
 	Context->GetOpenHashThrottler().Update();
 	return Hash;
 }

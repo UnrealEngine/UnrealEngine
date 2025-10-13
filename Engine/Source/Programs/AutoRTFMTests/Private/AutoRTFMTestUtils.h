@@ -119,6 +119,11 @@ private:
 	const AutoRTFM::EMemoryValidationLevel PrevLevel;
 };
 
+#define AUTORTFM_SCOPED_DISABLE_RETRY() \
+	AutoRTFMTestUtils::FScopedRetry DisableRetry \
+		{AutoRTFM::ForTheRuntime::NoRetry}; \
+	static_assert(true) /* require semicolon */
+
 #define AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION() \
 	AutoRTFMTestUtils::ScopedMemoryValidationLevel DisableMemoryValidation \
 		{AutoRTFM::EMemoryValidationLevel::Disabled}; \

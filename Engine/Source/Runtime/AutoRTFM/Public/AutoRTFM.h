@@ -929,6 +929,12 @@ namespace ForTheRuntime
 	// Sets the memory validation throttling mode.
 	UE_AUTORTFM_API void SetMemoryValidationThrottlingEnabled(bool bEnabled);
 
+	// Returns true if the memory validation write-identifier is enabled.
+	UE_AUTORTFM_API bool GetMemoryValidationWriteIdentifierEnabled();
+
+	// Sets true if the memory validation write-identifier mode.
+	UE_AUTORTFM_API void SetMemoryValidationWriteIdentifierEnabled(bool bEnabled);
+
 	// Returns true if the memory validation statistics are enabled.
 	UE_AUTORTFM_API bool GetMemoryValidationStatisticsEnabled();
 

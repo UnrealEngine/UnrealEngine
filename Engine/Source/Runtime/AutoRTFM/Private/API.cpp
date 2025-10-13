@@ -38,6 +38,7 @@ namespace
 	AutoRTFM::EMemoryValidationLevel GMemoryValidationLevel = GDefaultMemoryValidationLevel;
 
 	bool GMemoryValidationThrottlingEnabled = true;
+	bool GMemoryValidationWriteIdentifierEnabled = false;
 	bool GMemoryValidationStatisticsEnabled = true;
 	bool GAutoRTFMEnsureOnInternalAbort = true;
 
@@ -77,6 +78,17 @@ namespace AutoRTFM
 		}
 	} // Testing
 } // AutoRTFM
+
+
+#if UE_AUTORTFM
+namespace AutoRTFM
+{
+	AUTORTFM_INTERNAL bool IsAutoRTFMInitialized()
+	{
+		return FContext::Get() != nullptr;
+	}
+}
+#endif
 
 namespace AutoRTFM
 {
@@ -253,12 +265,10 @@ namespace AutoRTFM
 #endif
 		}
 
-		void SetEnsureOnInternalAbort(bool bEnabled)
+		void SetEnsureOnInternalAbort([[maybe_unused]] bool bEnabled)
 		{
 #if UE_AUTORTFM
 			GAutoRTFMEnsureOnInternalAbort = bEnabled;
-#else
-			UE_AUTORTFM_UNUSED(bEnabled);
 #endif
 		}
 
@@ -356,7 +366,7 @@ namespace AutoRTFM
 #endif
 		}
 
-		void SetMemoryValidationThrottlingEnabled(bool bEnabled)
+		void SetMemoryValidationThrottlingEnabled([[maybe_unused]] bool bEnabled)
 		{
 #if UE_AUTORTFM
 			if (GMemoryValidationThrottlingEnabled != bEnabled)
@@ -367,8 +377,37 @@ namespace AutoRTFM
 					GExternAPI.OnMemoryValidationThrottlingChanged();
 				}
 			}
+#endif
+		}
+
+		bool GetMemoryValidationWriteIdentifierEnabled()
+		{
+#if UE_AUTORTFM && PLATFORM_WINDOWS
+			return GMemoryValidationWriteIdentifierEnabled;
 #else
-			UE_AUTORTFM_UNUSED(bEnabled);
+			return false;
+#endif
+		}
+
+		void SetMemoryValidationWriteIdentifierEnabled([[maybe_unused]] bool bEnabled)
+		{
+#if UE_AUTORTFM
+#	if !PLATFORM_WINDOWS
+			if (IsAutoRTFMInitialized())
+			{
+				AUTORTFM_WARN("AutoRTFM memory validation write identifier is not currently supported on this platform");
+			}
+			return;
+#	endif
+
+			if (GMemoryValidationWriteIdentifierEnabled != bEnabled)
+			{
+				GMemoryValidationWriteIdentifierEnabled = bEnabled;
+				if (GExternAPI.OnMemoryValidationWriteIdentifierChanged)
+				{
+					GExternAPI.OnMemoryValidationWriteIdentifierChanged();
+				}
+			}
 #endif
 		}
 
@@ -381,7 +420,7 @@ namespace AutoRTFM
 #endif
 		}
 
-		void SetMemoryValidationStatisticsEnabled(bool bEnabled)
+		void SetMemoryValidationStatisticsEnabled([[maybe_unused]] bool bEnabled)
 		{
 #if UE_AUTORTFM
 			if (GMemoryValidationStatisticsEnabled != bEnabled)
@@ -392,8 +431,6 @@ namespace AutoRTFM
 					GExternAPI.OnMemoryValidationStatisticsChanged();
 				}
 			}
-#else
-			UE_AUTORTFM_UNUSED(bEnabled);
 #endif
 		}
 
@@ -712,11 +749,6 @@ AUTORTFM_INTERNAL void RTFM_autortfm_did_free(void* Ptr)
 	// We should never-ever-ever actually free memory from within closed code of
 	// a transaction.
 	AutoRTFM::InternalUnreachable();
-}
-
-AUTORTFM_INTERNAL bool IsAutoRTFMInitialized()
-{
-	return FContext::Get() != nullptr;
 }
 
 // Consume the GPendingOpenToClosedRegistrations linked list to register the

@@ -4,6 +4,7 @@
 
 #include "AutoRTFMDefines.h"
 #include <cstdarg> // for va_list
+#include <cstddef> // for size_t
 
 #ifdef __cplusplus
 extern "C"
@@ -121,6 +122,11 @@ typedef struct
 	// ForTheRuntime::GetMemoryValidationThrottlingEnabled() changes.
 	// Can be null.
 	void (*OnMemoryValidationThrottlingChanged)();
+
+	// Optional callback to be informed when the value returned by
+	// ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled() changes.
+	// Can be null.
+	void (*OnMemoryValidationWriteIdentifierChanged)();
 
 	// Optional callback to be informed when the value returned by
 	// ForTheRuntime::GetMemoryValidationStatisticsEnabled() changes.

@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFMTask.h"
 #include "CallNest.h"
 #include "IntrusivePool.h"
 #include "OpenHashThrottler.h"
@@ -131,6 +132,28 @@ public:
 	inline FTaskPool& GetTaskPool() { return TaskPool; }
 	inline FTransactionPool& GetTransactionPool() { return TransactionPool; }
 
+	// Called whenever a transaction changes state.
+	// Increments the monotonic state transition count, and calls the state
+	// transition callback, if set.
+	inline void StateTransitionChanged()
+	{
+		StateTransitionCounter.Increment();
+		if (AUTORTFM_UNLIKELY(StateTransitionCallback.IsSet()))
+		{
+			StateTransitionCallback();
+		}
+	}
+
+	// Returns the total number of times a transaction has transitioned state
+	// since the outermost transaction began.
+	inline FStateTransitionCounter GetStateTransitionCounter() const { return StateTransitionCounter; }
+
+	// Sets a callback to be called whenever the StateTransitionChanged() is called.
+	inline void OnStateTransitionChanged(TTask<void()> Callback) { StateTransitionCallback = Callback; }
+
+	// Returns the stack address limits for the caller thread.
+	static FStackRange GetThreadStackRange();
+
 private:
 	UE_AUTORTFM_API static FContext* Instance;
 
@@ -152,8 +175,6 @@ private:
     // All of this other stuff ought to be private?
     void Reset();
 
-	static FStackRange GetThreadStackRange();
-
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
 	uint64_t NumDeferredTransactions{0};
@@ -172,6 +193,8 @@ private:
 		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.
 		/* TargetFractionHashing  */ 0.1   // At most we want to spent 10% of the time hashing.
 	};
+	FStateTransitionCounter StateTransitionCounter;
+	TTask<void()> StateTransitionCallback;
 };
 
 } // namespace AutoRTFM

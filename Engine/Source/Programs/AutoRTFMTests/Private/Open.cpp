@@ -12,8 +12,9 @@
 namespace
 {
 
-UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value)
+UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value, int* LineThatPerformedAssignment = nullptr)
 {
+    if (LineThatPerformedAssignment) { *LineThatPerformedAssignment = __LINE__ + 1; }
     *Pointer = Value;
 }
 
@@ -277,6 +278,10 @@ TEST_CASE("Open.Collision")
     AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
     int I = 0;
     int J = 0;
+    int SafeToAssignTo = 0;
+    int LineThatPerformsConflictingWrite = 0;
+
+#define WRITE_THAT_CAUSES_COLLISION(Statement) Statement; LineThatPerformsConflictingWrite = __LINE__
 
     SECTION("NoCollision")
     {
@@ -412,10 +417,15 @@ TEST_CASE("Open.Collision")
         AutoRTFM::Transact([&]
         {
             I = 42;
-            AutoRTFM::Open([&] { I = 24; });
-        });
+            AutoRTFM::Open([&]
+            {
+                SafeToAssignTo = 10;
 
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+            });
+        });
     }
 
     SECTION("Transact(Assign, Transact(Open(Assign)))")
@@ -425,11 +435,16 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Transact([&]
             {
-                AutoRTFM::Open([&] { I = 24; });
+                AutoRTFM::Open([&]
+                {
+                    SafeToAssignTo = 10;
+                    
+                    WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                    SafeToAssignTo = 20;
+                });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Transact(Transact(Open(Assign))))")
@@ -443,13 +458,15 @@ TEST_CASE("Open.Collision")
                 {
                     AutoRTFM::Open([&]
                     {
-                        I = 24;
+                        SafeToAssignTo = 10;
+
+                        WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                        SafeToAssignTo = 20;
                     });
                 });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Transact(Open(Assign))))")
@@ -463,13 +480,15 @@ TEST_CASE("Open.Collision")
                 {
                     AutoRTFM::Open([&]
                     {
-                        I = 24;
+                        SafeToAssignTo = 10;
+
+                        WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                        SafeToAssignTo = 20;
                     });
                 });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Open(Assign, Transact())))")
@@ -479,12 +498,15 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Open([&]
             {
-                I = 24;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+
                 AutoRTFM::Transact([&] {});
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Assign, Open(Transact(), Assign)))")
@@ -495,11 +517,14 @@ TEST_CASE("Open.Collision")
             AutoRTFM::Open([&]
             {
                 AutoRTFM::Transact([&] {});
-                I = 24;
+
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, CallOpen(Assign))")
@@ -507,10 +532,8 @@ TEST_CASE("Open.Collision")
         AutoRTFM::Transact([&]
         {
             I = 42;
-            AssignIntPointer(&I, 24);
+            AssignIntPointer(&I, 24, &LineThatPerformsConflictingWrite);
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Transact(CallOpen(Assign)))")
@@ -520,11 +543,9 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Transact([&]
             {
-                AssignIntPointer(&I, 24);
+                AssignIntPointer(&I, 24, &LineThatPerformsConflictingWrite);
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, OpenNoValidation(Assign))")
@@ -568,12 +589,15 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Open([&]
             {
-                I = 10;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+
                 AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]{});
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Assign, Open(Assign, Close(OpenNoValidation())))")
@@ -583,15 +607,18 @@ TEST_CASE("Open.Collision")
             I = 42;
             AutoRTFM::Open([&]
             {
-                I = 10;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
+
                 std::ignore = AutoRTFM::Close([&]
                 {
                     AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]{});
                 });
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
@@ -604,12 +631,13 @@ TEST_CASE("Open.Collision")
             });
             AutoRTFM::Open([&]
             {
-                I = 42;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
             });
         });
-
-        REQUIRE(I == 42);
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign))")
@@ -626,11 +654,13 @@ TEST_CASE("Open.Collision")
             });
             AutoRTFM::Open([&]
             {
-                I = 42;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Transact(Open(RecordOpenWriteNoMemoryValidation())), Open(RecordOpenWrite()), Open(Assign))")
@@ -650,11 +680,13 @@ TEST_CASE("Open.Collision")
             });
             AutoRTFM::Open([&]
             {
-                I = 42;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(I = 24);
+
+                SafeToAssignTo = 20;
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
 
     SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign)) <large>")
@@ -672,10 +704,78 @@ TEST_CASE("Open.Collision")
             });
             AutoRTFM::Open([&]
             {
-                LargeStruct.V[255] = 42;
+                SafeToAssignTo = 10;
+
+                WRITE_THAT_CAUSES_COLLISION(LargeStruct.V[255] = 42);
+
+                SafeToAssignTo = 20;
             });
         });
-
-        REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
     }
+
+    if (LineThatPerformsConflictingWrite > 0)
+    {
+        REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+        if (AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled())
+        {
+            std::string ExpectedFileAndLine = std::string(__FILE__ ":") + std::to_string(LineThatPerformsConflictingWrite);
+            REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+        }
+    }
+}
+
+TEST_CASE("Open.Collision.NonDeterministic")
+{
+    if (!AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled())
+    {
+        return;
+    }
+
+    AUTORTFM_SCOPED_DISABLE_RETRY(); // Adds unnecessary complexity to this test.
+
+    AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
+    int OpenCounter = 0;
+    int MemoryCollision = 0;
+    int SafeToAssignTo = 0;
+    bool RanUntilEnd = false;
+
+    AutoRTFM::Transact([&]
+    {
+        REQUIRE(!RanUntilEnd);
+        MemoryCollision = 42;
+
+        AutoRTFM::Open([&]
+        {
+            OpenCounter++;
+        });
+
+        // OpenCounter is incremented in the open, when the memory validator
+        // attempts a cascading retry to identify the specific write that caused
+        // the hash mismatch this will not be 1.
+        if (OpenCounter == 1)
+        {
+            // First time the transaction is called, we'll take this path.
+            AutoRTFM::Open([&]
+            {
+                // Trigger a memory validation failure
+                MemoryCollision = 24;
+            });
+        }
+        else
+        {
+            // When re-running the cascading retry to identify the offending
+            // write, we'll take this path.
+            AutoRTFM::Open([&]
+            {
+                SafeToAssignTo = 24;
+            });
+        }
+
+        RanUntilEnd = true;
+    });
+
+    REQUIRE(RanUntilEnd);
+    REQUIRE(WarningContext.HasWarningSubstring("Failed to find bad write in open function"));
 }

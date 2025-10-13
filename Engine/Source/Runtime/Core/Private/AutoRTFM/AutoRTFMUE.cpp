@@ -74,6 +74,14 @@ void OnAutoRTFMMemoryValidationThrottlingChanged()
 	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationThrottlingEnabled"), Text);
 }
 
+void OnAutoRTFMMemoryValidationWriteIdentifierChanged()
+{
+	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled();
+	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
+	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation WriteIdentifier Enabled: %s"), Text);
+	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationWriteIdentifierEnabled"), Text);
+}
+
 void OnAutoRTFMMemoryValidationStatisticsChanged()
 {
 	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled();
@@ -186,6 +194,18 @@ static FAutoConsoleVariable CVarAutoRTFMMemoryValidationThrottlingEnabled(
 	{
 		const bool bValue = Variable->GetBool();
 		AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(bValue);
+	}),
+	ECVF_Default
+);
+
+static FAutoConsoleVariable CVarAutoRTFMMemoryValidationWriteIdentifierEnabled(
+	TEXT("AutoRTFMMemoryValidationWriteIdentifierEnabled"),
+	AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled(),
+	TEXT("Attempts to identify the 'bad' open write on memory validation failure"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		const bool bValue = Variable->GetBool();
+		AutoRTFM::ForTheRuntime::SetMemoryValidationWriteIdentifierEnabled(bValue);
 	}),
 	ECVF_Default
 );
@@ -385,6 +405,7 @@ CORE_API void AutoRTFM::InitializeForUE()
 	ExternAPI.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged;
 	ExternAPI.OnMemoryValidationLevelChanged = OnAutoRTFMMemoryValidationLevelChanged;
 	ExternAPI.OnMemoryValidationThrottlingChanged = OnAutoRTFMMemoryValidationThrottlingChanged;
+	ExternAPI.OnMemoryValidationWriteIdentifierChanged = OnAutoRTFMMemoryValidationWriteIdentifierChanged;
 	ExternAPI.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged;
 
 	AutoRTFM::ForTheRuntime::Initialize(ExternAPI);
@@ -395,6 +416,7 @@ CORE_API void AutoRTFM::InitializeForUE()
 	OnAutoRTFMRetryTransactionsChanged();
 	OnAutoRTFMMemoryValidationLevelChanged();
 	OnAutoRTFMMemoryValidationThrottlingChanged();
+	OnAutoRTFMMemoryValidationWriteIdentifierChanged();
 	OnAutoRTFMMemoryValidationStatisticsChanged();
 }
 

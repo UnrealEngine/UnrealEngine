@@ -11,6 +11,7 @@
 #include "FunctionMap.h"
 #include "ScopedGuard.h"
 #include "StackRange.h"
+#include "StateTransitionCounter.h"
 #include "Stats.h"
 #include "Transaction.h"
 #include "TransactionInlines.h"
@@ -215,11 +216,17 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 	AUTORTFM_ASSERT(FTransaction::EState::OpenActive == Transaction->State());
 	EMemoryValidationLevel PreviousValidationLevel = Transaction->MemoryValidationLevel();
 	const void* PreviousOpenReturnAddress = Transaction->OpenReturnAddress();
-	Transaction->SetClosedActive();
 
 	PushCallNest(CallNestPool.Take(this));
 
-	CurrentNest->Try([&]() { ClosedFunction(Arg); });
+	CurrentNest->Try([&]
+	{ 
+		// Change the transaction state within the try block, as a memory
+		// validation failure may trigger a cascading retry, which will throw.
+		Transaction->SetClosedActive();
+
+		ClosedFunction(Arg);
+	});
 
 	PopCallNest();
 
@@ -410,6 +417,9 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	if (!CurrentTransaction)
 	{
+		// Start of an outermost closed-scope transaction.
+		StateTransitionCounter.Reset();
+
 		// If exceptions are enabled, then ensure that the transaction is automatically committed if
 		// an exception is thrown inside the transaction and the handler is outside the transaction.
 		struct FAutoCommitter final
@@ -467,13 +477,15 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 		bool bTriedToRunOnce = false;
 
-        for (;;)
-        {
-            Status = EContextStatus::OnTrack;
-            AUTORTFM_ASSERT(CurrentTransaction->IsFresh());
+		for (;;)
+		{
+			Status = EContextStatus::OnTrack;
+			AUTORTFM_ASSERT(CurrentTransaction->IsFresh());
+			AUTORTFM_ASSERT(CurrentTransaction->State() == FTransaction::EState::ClosedActive);
+			AUTORTFM_ASSERT(StateTransitionCounter == FStateTransitionCounter{1});
 			CurrentNest->Try([&] () { InstrumentedFunction(Arg); });
 			AUTORTFM_ASSERT(CurrentTransaction == NewTransaction); // The transaction lambda should have unwound any nested transactions.
-            AUTORTFM_ASSERT(Status != EContextStatus::Idle);
+			AUTORTFM_ASSERT(Status != EContextStatus::Idle);
 
 			switch (Status)
 			{
@@ -488,6 +500,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 					Status = EContextStatus::AbortedByFailedLockAcquisition;
 					CurrentTransaction->AbortWithoutThrowing();
 					ClearTransactionStatus();
+					StateTransitionCounter.Reset();
 
 					// We've tried to run at least once if we get here!
 					CurrentTransaction->Reset();
@@ -523,6 +536,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 			case EContextStatus::AbortedByCascadingRetry:
 				// Clean up the transaction to get it ready for re-execution.
 				ClearTransactionStatus();
+				StateTransitionCounter.Reset();
 				CurrentTransaction->Reset();
 
 				AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
@@ -543,6 +557,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				continue;
 
 			case EContextStatus::AbortedByFailedLockAcquisition:
+				StateTransitionCounter.Reset();
 				continue; // Retry the transaction
 
 			default:
