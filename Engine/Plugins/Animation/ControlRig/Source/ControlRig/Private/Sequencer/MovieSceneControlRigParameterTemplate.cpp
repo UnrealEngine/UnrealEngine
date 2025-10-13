@@ -24,6 +24,7 @@
 #include "Rigs/RigHierarchy.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformableHandle.h"
+#include "Transform/TransformableHandleUtils.h"
 #include "AnimationCoreLibrary.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Misc/ScopeLock.h"
@@ -1468,12 +1469,22 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 
 						if (ConstraintValue.Constraint.IsValid())
 						{
-							if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintValue.Constraint))
+							UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintValue.Constraint);
+							if (TransformConstraint)
 							{
 								TransformConstraint->InitConstraint(BoundObjectWorld);
 							}
 							ConstraintValue.Constraint->ResolveBoundObjects(Operand.SequenceID, SharedPlaybackState, ControlRig);
 							ConstraintValue.Constraint->SetActive(ConstraintValue.Value);
+
+							if (TransformConstraint && ConstraintValue.Value && TransformableHandleUtils::SkipTicking())
+							{
+								if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
+								{
+									constexpr bool bRecursive = true;
+									TransformableHandleUtils::MarkComponentForEvaluation(Cast<USkeletalMeshComponent>(ParentHandle->GetTarget()), bRecursive);
+								}
+							}
 						}
 					}
 

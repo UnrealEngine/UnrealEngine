@@ -264,7 +264,11 @@ FTransform UTransformableControlHandle::GetGlobalTransform() const
 		{
 			if (!ControlRig->IsEvaluating())
 			{
-				TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
+				const UE::Anim::FAnimationEvaluator& Evaluator = TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
+				if (BoundComponent->GetAttachParent())
+				{
+					return Cache * Evaluator.GetGlobalTransform(NAME_None);
+				}
 			}
 			return Cache * ComponentTransform;
 		}
@@ -534,9 +538,10 @@ const UE::Anim::FAnimationEvaluationTask& UTransformableControlHandle::GetEvalua
 		const int32 CtrlIndex = Hierarchy->GetIndex(Control->GetKey());
 		EvaluationTask.PostEvaluationFunction = [&CacheRef = Cache, CtrlIndex, WeakHierarchy = TWeakObjectPtr<URigHierarchy>(Hierarchy)]()
 		{
-			if (WeakHierarchy.IsValid())
+			const URigHierarchy* Hierarchy = WeakHierarchy.IsValid() ? WeakHierarchy.Get() : nullptr;
+			if (Hierarchy && CtrlIndex > INDEX_NONE)
 			{
-				CacheRef = WeakHierarchy->GetGlobalTransform(CtrlIndex);
+				CacheRef = Hierarchy->GetGlobalTransform(CtrlIndex);
 			}
 		};
 	}
@@ -844,7 +849,7 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 //for control rig need to check to see if the control rig is different then we may need to update it based upon what we are now bound to
 void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, UObject* SubObject)
 {
-	if (const UControlRig* InControlRig = Cast<UControlRig>(SubObject))
+	if (UControlRig* InControlRig = Cast<UControlRig>(SubObject))
 	{
 		// nothing to do
 		if (ControlRig == InControlRig)
@@ -866,7 +871,7 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 			if (InControlRig->GetObjectBinding() && InControlRig->GetObjectBinding()->GetBoundObject() == Bindable)
 			{
 				UnregisterDelegates();
-				ControlRig = const_cast<UControlRig*>(InControlRig);
+				ControlRig = InControlRig;
 				RegisterDelegates();
 			}
 		}

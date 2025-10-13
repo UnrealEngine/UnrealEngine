@@ -16,6 +16,7 @@
 #include "Systems/MovieSceneComponentTransformSystem.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformableHandle.h"
+#include "Transform/TransformableHandleUtils.h"
 #include "Sections/MovieSceneConstrainedSection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneConstraintSystem)
@@ -166,9 +167,9 @@ struct FEvaluateConstraintChannels
 		const FSequenceInstance& TargetInstance = InstanceRegistry->GetInstance(InstanceHandle);
 		TSharedRef<FSharedPlaybackState> SharedPlaybackState = TargetInstance.GetSharedPlaybackState();
 
-		bool Result = false;
-		ConstraintAndActiveChannel->ActiveChannel.Evaluate(FrameTime, Result);
-		Constraint->SetActive(Result);
+		bool Value = false;
+		ConstraintAndActiveChannel->ActiveChannel.Evaluate(FrameTime, Value);
+		Constraint->SetActive(Value);
 		
 		if (UTickableTransformConstraint* TransformConstraint = Cast< UTickableTransformConstraint>(Constraint))
 		{
@@ -176,14 +177,23 @@ struct FEvaluateConstraintChannels
 
 			// this has to be done once the constraint initialized
 			TransformConstraint->ResolveBoundObjects(TargetInstance.GetSequenceID(), SharedPlaybackState);
+
+			if (Value && TransformableHandleUtils::SkipTicking())
+			{
+				if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
+				{
+					constexpr bool bRecursive = true;
+					TransformableHandleUtils::MarkComponentForEvaluation(Cast<USkeletalMeshComponent>(ParentHandle->GetTarget()), bRecursive);
+				}
+			}
 			
-			if (UTransformableComponentHandle* ComponentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ChildTRSHandle))
+			if (UTransformableComponentHandle* ChildHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ChildTRSHandle))
 			{
 				//bound component may change so need to update constraint
-				ComponentHandle->Component = Cast<USceneComponent>(BoundObject);
+				ChildHandle->Component = Cast<USceneComponent>(BoundObject);
 				UMovieSceneConstraintSystem::FUpdateHandleForConstraint UpdateHandle;
 				UpdateHandle.Constraint = TransformConstraint;
-				UpdateHandle.TransformHandle = ComponentHandle;
+				UpdateHandle.TransformHandle = ChildHandle;
 				System->DynamicOffsets.Add(UpdateHandle);
 				TransformConstraint->EnsurePrimaryDependency(World);
 			}

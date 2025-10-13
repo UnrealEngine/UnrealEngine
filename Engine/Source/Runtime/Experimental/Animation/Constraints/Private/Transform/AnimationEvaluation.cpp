@@ -9,6 +9,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"
 #include "Logging/LogMacros.h"
+#include "UObject/FastReferenceCollector.h"
 
 namespace UE::Anim
 {
@@ -88,18 +89,73 @@ FTransform FAnimationEvaluator::GetGlobalTransform(const FName InSocketName) con
 	{
 		return FTransform::Identity;
 	}
-	
-	if (IsValid() && InSocketName != NAME_None)
+
+	USceneComponent* Parent = RawSkeletalMeshComponent->GetAttachParent();
+	FName AttachSocket = RawSkeletalMeshComponent->GetAttachSocketName();
+	if (!Parent)
 	{
-		// TODO socket
-		const int32 BoneIndex = Context.SkeletalMesh->GetRefSkeleton().FindBoneIndex(InSocketName);
-		if (ensure(BoneIndex != INDEX_NONE && Context.ComponentSpaceTransforms.IsValidIndex(BoneIndex)))
-		{
-			return Context.ComponentSpaceTransforms[BoneIndex] * RawSkeletalMeshComponent->GetComponentTransform();
-		}
+		return GetRelativeTransform(InSocketName);
 	}
+
+	FTransform Global = GetRelativeTransform(InSocketName);
+	while (Parent)
+	{
+		if (USkeletalMeshComponent* ParentSkeletalMeshComponent = Cast<USkeletalMeshComponent>(Parent))
+		{
+			const FAnimationEvaluator& ParentEvaluator = FAnimationEvaluationCache::Get().GetEvaluator(ParentSkeletalMeshComponent);
+			Global = Global * ParentEvaluator.GetRelativeTransform(AttachSocket);
+		}
+		else
+		{
+			Global = Global * Parent->GetRelativeTransform();	
+		}
+		
+		AttachSocket = Parent->GetAttachSocketName();
+		Parent = Parent->GetAttachParent();
+	}
+
+	return Global;
+}
+
+FTransform FAnimationEvaluator::GetRelativeTransform(const FName InSocketName) const
+{
+	USkeletalMeshComponent* RawSkeletalMeshComponent = SkeletalMeshComponent.Get();
+	if (!RawSkeletalMeshComponent)
+	{
+		return FTransform::Identity;
+	}
+
 	
-	return RawSkeletalMeshComponent->GetSocketTransform(InSocketName);
+	USkeletalMesh* SkeletalMesh = IsValid() ? Context.SkeletalMesh : RawSkeletalMeshComponent->GetSkeletalMeshAsset();
+	auto GetSocketTransform = [InSocketName, RawSkeletalMeshComponent, SkeletalMesh](const TArray<FTransform>& ComponentSpaceTransforms)
+	{
+		FTransform SocketTransform;
+		int32 BoneIndex = INDEX_NONE;
+
+		if (RawSkeletalMeshComponent->GetSocketInfoByName(InSocketName, SocketTransform, BoneIndex))
+		{
+			if (ensure(BoneIndex != INDEX_NONE && ComponentSpaceTransforms.IsValidIndex(BoneIndex)))
+			{
+				return SocketTransform * ComponentSpaceTransforms[BoneIndex];
+			}
+		}
+
+		if (SkeletalMesh)
+		{
+			BoneIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(InSocketName);
+			if (ensure(BoneIndex != INDEX_NONE && ComponentSpaceTransforms.IsValidIndex(BoneIndex)))
+			{
+				return ComponentSpaceTransforms[BoneIndex];
+			}
+		}
+
+		return FTransform::Identity;
+	};
+	
+	const FTransform& RelativeTransform = RawSkeletalMeshComponent->GetRelativeTransform();
+	const TArray<FTransform>& ComponentSpaceTransforms = IsValid() ?
+		Context.ComponentSpaceTransforms : RawSkeletalMeshComponent->GetComponentSpaceTransforms();
+	return InSocketName == NAME_None ? RelativeTransform : GetSocketTransform(ComponentSpaceTransforms) * RelativeTransform;
 }
 
 bool FAnimationEvaluator::AddPostEvaluationTask(const FAnimationEvaluationTask& InTask)
@@ -295,17 +351,8 @@ void FAnimationEvaluator::BoneTransformsFinalized()
 		}
 		else
 		{
-			if (bLogNewEvaluation)
-			{
-				UE_LOG(LogTemp, Warning, TEXT("FinalizeTask %s"), *PostEvaluationTask.Guid.ToString() );
-			}
 			PostEvaluationTask.PostEvaluationFunction();
 		}
-	}
-	
-	if (bLogNewEvaluation && bFinalized)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Finalized %s's evaluator."), *GetComponentName(SkeletalMeshComponent.Get()));
 	}
 }
 	

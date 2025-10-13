@@ -93,11 +93,21 @@ void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent)
 	InSkeletalMeshComponent->MarkRenderDynamicDataDirty();
 }
 	
-void MarkComponentForEvaluation(const USceneComponent* InSceneComponent)
+void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const bool bRecursive)
 {
 	if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
 	{
 		UE::Anim::FAnimationEvaluationCache::Get().MarkForEvaluation(SkeletalMeshComponent);
+		
+		if (bRecursive)
+		{
+			USceneComponent* Parent = SkeletalMeshComponent->GetAttachParent();
+            while (Parent)
+            {
+            	MarkComponentForEvaluation(Parent);
+            	Parent = Parent->GetAttachParent();
+            }
+        }
 	}
 }
 
