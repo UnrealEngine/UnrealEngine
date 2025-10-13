@@ -17,6 +17,7 @@
 #define UE_API RIGVMEDITOR_API
 
 class IPropertyHandle;
+struct FRigVMMemoryStorageStruct;
 
 class FRigVMLocalVariableDetailCustomization : public IDetailCustomization
 {
@@ -49,6 +50,7 @@ private:
 	TSharedPtr<IPropertyHandle> TypeHandle;
 	TSharedPtr<IPropertyHandle> TypeObjectHandle;
 	TSharedPtr<IPropertyHandle> DefaultValueHandle;
+	TSharedPtr<FRigVMMemoryStorageStruct> MemoryStorage;
 
 	FRigVMLocalVariableNameValidator NameValidator;
 	TArray<TSharedPtr<FString>> EnumOptions;

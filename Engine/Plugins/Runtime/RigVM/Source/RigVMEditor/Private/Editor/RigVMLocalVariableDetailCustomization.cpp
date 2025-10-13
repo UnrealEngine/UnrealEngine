@@ -28,7 +28,7 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 		ObjectsBeingCustomized.Add(WrapperObject);
 	}
 
-	if(ObjectsBeingCustomized[0].IsValid())
+	if (ObjectsBeingCustomized.Num() > 0 && ObjectsBeingCustomized[0].IsValid())
 	{
 		VariableDescription = ObjectsBeingCustomized[0]->GetContent<FRigVMGraphVariableDescription>();
 		if (UObject* Subject = ObjectsBeingCustomized[0]->GetSubject())
@@ -90,34 +90,52 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 		];
 
 
-	if (BlueprintBeingCustomized)
+	if (GraphBeingCustomized)
 	{
-		URigVM* VM = BlueprintBeingCustomized->GetVM(false);
-		if (VM != nullptr)
+		FString SourcePath = FString::Printf(TEXT("LocalVariableDefault::%s|%s::Const"), *GraphBeingCustomized->GetGraphName(), *VariableDescription.Name.ToString());
+
+		// Here, we create a custom storage for the Details, so when it changes,
+		// we extract the value and then update the default value handle with it,
+		// which in turn will call URigVMDetailsViewWrapperObject::PostEditChangeChainProperty
+		// and then the variable default value will be set through the graph controller
+		// SetLocalVariableDefaultValue function
+		TArray<FRigVMPropertyDescription> PropertyDescriptions;
+		FRigVMPropertyDescription& PropertyDesc = PropertyDescriptions.AddDefaulted_GetRef();
+		PropertyDesc.Name = *SourcePath;
+		PropertyDesc.Property = nullptr;
+		PropertyDesc.CPPType = VariableDescription.CPPType;
+		PropertyDesc.CPPTypeObject = VariableDescription.CPPTypeObject;
+		if (RigVMTypeUtils::IsArrayType(PropertyDesc.CPPType))
 		{
-			FString SourcePath = FString::Printf(TEXT("LocalVariableDefault::%s|%s::Const"), *GraphBeingCustomized->GetGraphName(), *VariableDescription.Name.ToString());
-			FRigVMMemoryStorageStruct* LiteralMemory = VM->GetLiteralMemory();
-			FProperty* Property = LiteralMemory->FindPropertyByName(*SourcePath);
-			if (Property)
-			{
-				IDetailCategoryBuilder& DefaultValueCategory = DetailBuilder.EditCategory(TEXT("DefaultValueCategory"), LOCTEXT("DefaultValueCategoryHeading", "Default Value"));
-				Property->ClearPropertyFlags(CPF_EditConst);
+			PropertyDesc.Containers.Add(EPinContainerType::Array);
+		}
+		PropertyDesc.DefaultValue = VariableDescription.DefaultValue;
+
+		MemoryStorage = MakeShared<FRigVMMemoryStorageStruct>();
+		MemoryStorage->AddProperties(PropertyDescriptions);
+
+
+		FRigVMMemoryStorageStruct* Memory = MemoryStorage.Get();
+		FProperty* Property = Memory->FindPropertyByName(*SourcePath);
+		if (Property)
+		{
+			IDetailCategoryBuilder& DefaultValueCategory = DetailBuilder.EditCategory(TEXT("DefaultValueCategory"), LOCTEXT("DefaultValueCategoryHeading", "Default Value"));
+			Property->ClearPropertyFlags(CPF_EditConst);
 			
-				const FName SanitizedName = FRigVMPropertyDescription::SanitizeName(*SourcePath);
-				IDetailPropertyRow* Row = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(*LiteralMemory), SanitizedName);
+			const FName SanitizedName = FRigVMPropertyDescription::SanitizeName(*SourcePath);
+			IDetailPropertyRow* Row = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(*Memory), SanitizedName);
 
-				Row->DisplayName(FText::FromName(VariableDescription.Name));
+			Row->DisplayName(FText::FromName(VariableDescription.Name));
 
-				const FSimpleDelegate OnDefaultValueChanged = FSimpleDelegate::CreateLambda([this, Property, LiteralMemory]()
-				{
-					VariableDescription.DefaultValue = LiteralMemory->GetDataAsString(LiteralMemory->GetPropertyIndex(Property));
-					DefaultValueHandle->SetValue(VariableDescription.DefaultValue);
-				});
+			const FSimpleDelegate OnDefaultValueChanged = FSimpleDelegate::CreateLambda([this, Property]()
+			{
+				VariableDescription.DefaultValue = MemoryStorage->GetDataAsString(MemoryStorage->GetPropertyIndex(Property));
+				DefaultValueHandle->SetValue(VariableDescription.DefaultValue);
+			});
 
-				TSharedPtr<IPropertyHandle> Handle = Row->GetPropertyHandle();
-				Handle->SetOnPropertyValueChanged(OnDefaultValueChanged);
-				Handle->SetOnChildPropertyValueChanged(OnDefaultValueChanged);
-			}
+			TSharedPtr<IPropertyHandle> Handle = Row->GetPropertyHandle();
+			Handle->SetOnPropertyValueChanged(OnDefaultValueChanged);
+			Handle->SetOnChildPropertyValueChanged(OnDefaultValueChanged);
 		}
 	}
 }
