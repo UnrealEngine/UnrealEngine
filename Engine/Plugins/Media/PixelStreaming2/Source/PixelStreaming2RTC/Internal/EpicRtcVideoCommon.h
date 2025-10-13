@@ -285,9 +285,8 @@ namespace UE::PixelStreaming2
 	class FEpicRtcVideoCodecInfo : public EpicRtcVideoCodecInfoInterface
 	{
 	public:
-		FEpicRtcVideoCodecInfo(EpicRtcVideoCodec Codec, bool bIsHardwareAccelerated = false, EpicRtcVideoParameterPairArrayInterface* Parameters = new FEpicRtcVideoParameterPairArray(), EpicRtcVideoScalabilityModeArrayInterface* ScalabilityModes = new FEpicRtcScalabilityModeArray())
+		FEpicRtcVideoCodecInfo(EpicRtcVideoCodec Codec, EpicRtcVideoParameterPairArrayInterface* Parameters = new FEpicRtcVideoParameterPairArray(), EpicRtcVideoScalabilityModeArrayInterface* ScalabilityModes = new FEpicRtcScalabilityModeArray())
 			: Codec(Codec)
-			, bIsHardwareAccelerated(bIsHardwareAccelerated)
 			, Parameters(Parameters)
 			, ScalabilityModes(ScalabilityModes)
 		{
@@ -310,14 +309,8 @@ namespace UE::PixelStreaming2
 			return ScalabilityModes;
 		}
 
-		EpicRtcBool IsHardwareAccelerated() override
-		{
-			return bIsHardwareAccelerated;
-		}
-
 	private:
 		EpicRtcVideoCodec										Codec;
-		bool													bIsHardwareAccelerated;
 		TRefCountPtr<EpicRtcVideoParameterPairArrayInterface>	Parameters;
 		TRefCountPtr<EpicRtcVideoScalabilityModeArrayInterface> ScalabilityModes;
 

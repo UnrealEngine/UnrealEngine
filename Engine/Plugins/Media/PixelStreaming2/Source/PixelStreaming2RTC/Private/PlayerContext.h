@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AtomicOnceFlag.h"
 #include "EpicRtcAudioSink.h"
 #include "EpicRtcAudioSource.h"
 #include "EpicRtcDataTrack.h"
@@ -40,6 +41,13 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FEpicRtcAudioSink> AudioSink;
 		TSharedPtr<FEpicRtcVideoSink> VideoSink;
 		TSharedPtr<FEpicRtcDataTrack> DataTrack;
+
+		// One shot flags to keep track of if the delegates for this player has already been broadcast
+		// to prevent multiple broadcasts
+		FAtomicOnceFlag BroadcastLocalAudioTrackClosed;
+		FAtomicOnceFlag BroadcastLocalVideoTrackClosed;
+		FAtomicOnceFlag BroadcastRemoteAudioTrackClosed;
+		FAtomicOnceFlag BroadcastRemoteVideoTrackClosed;
 
 		TSharedPtr<FRTCStatsCollector> StatsCollector;
 	};

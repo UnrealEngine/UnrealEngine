@@ -28,6 +28,7 @@ namespace UE::PixelStreaming2
 		[[nodiscard]] virtual EpicRtcStringView GetName() const override;
 		virtual EpicRtcVideoDecoderConfig		GetConfig() const override;
 		virtual EpicRtcMediaResult				SetConfig(const EpicRtcVideoDecoderConfig& VideoDecoderConfig) override;
+		virtual EpicRtcVideoDecoderInfo			GetInfo() override;
 		virtual EpicRtcMediaResult				Decode(const EpicRtcEncodedVideoFrame& Frame) override;
 		virtual void							RegisterCallback(EpicRtcVideoDecoderCallbackInterface* Callback) override;
 		virtual void							Reset() override;

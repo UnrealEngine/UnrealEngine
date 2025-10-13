@@ -11,9 +11,10 @@ namespace UE::PixelStreaming2
 	class FSharedTickableTasks
 	{
 	public:
-		FSharedTickableTasks(
-			TSharedPtr<FEpicRtcTickConferenceTask>&& InTickConferenceTask)
-			: TickConferenceTask(MoveTemp(InTickConferenceTask)){};
+		FSharedTickableTasks(TSharedPtr<FEpicRtcTickConferenceTask> InTickConferenceTask)
+			: TickConferenceTask(InTickConferenceTask)
+		{
+		}
 		
 
 		TSharedPtr<FEpicRtcAudioCapturer> GetAudioCapturer()

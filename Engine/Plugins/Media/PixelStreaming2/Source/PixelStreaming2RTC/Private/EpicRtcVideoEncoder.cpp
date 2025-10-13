@@ -272,6 +272,15 @@ namespace UE::PixelStreaming2
 			._preferredPixelFormats = PreferredPixelFormats
 		};
 
+		if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
+		{
+			VideoEncoderInfo._isHardwareAccelerated = true;
+		}
+		else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
+		{
+			VideoEncoderInfo._isHardwareAccelerated = false;
+		}
+
 		return VideoEncoderInfo;
 	}
 

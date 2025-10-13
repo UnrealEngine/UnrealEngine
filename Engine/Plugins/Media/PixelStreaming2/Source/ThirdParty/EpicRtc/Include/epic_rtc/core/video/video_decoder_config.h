@@ -15,8 +15,7 @@ struct EpicRtcVideoDecoderConfig
     // for software decoders, max allowed number of cores to use.
     int32_t _numberOfCores = 1;
     EpicRtcVideoCodec _codec = EpicRtcVideoCodec::Unknown;
-    EpicRtcBool _isHWAccelerated;
 };
-static_assert(sizeof(EpicRtcVideoDecoderConfig) == 24);  // Ensure EpicRtcVideoDecoderConfig is expected size on all platforms
+static_assert(sizeof(EpicRtcVideoDecoderConfig) == 20);  // Ensure EpicRtcVideoDecoderConfig is expected size on all platforms
 
 #pragma pack(pop)
