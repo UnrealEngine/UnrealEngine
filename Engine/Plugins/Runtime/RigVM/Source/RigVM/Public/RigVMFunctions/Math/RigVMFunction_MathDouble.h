@@ -5,12 +5,18 @@
 #include "RigVMFunction_MathBase.h"
 #include "RigVMFunction_MathDouble.generated.h"
 
+/*
+ * The base class for all pure double math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Double", MenuDescSuffix="(Double)"))
 struct FRigVMFunction_MathDoubleBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all double math constants
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathDoubleConstant : public FRigVMFunction_MathDoubleBase
 {
@@ -21,10 +27,14 @@ struct FRigVMFunction_MathDoubleConstant : public FRigVMFunction_MathDoubleBase
 		Value = 0.0;
 	}
 
+	// The value of the constant
 	UPROPERTY(meta=(Output))
 	double Value;
 };
 
+/*
+ * The base class for all unary double math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathDoubleUnaryOp : public FRigVMFunction_MathDoubleBase
 {
@@ -35,13 +45,18 @@ struct FRigVMFunction_MathDoubleUnaryOp : public FRigVMFunction_MathDoubleBase
 		Value = Result = 0.0;
 	}
 
+	// The input value
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The result of the operation
 	UPROPERTY(meta=(Output))
 	double Result;
 };
 
+/*
+ * The base class for all binary double math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathDoubleBinaryOp : public FRigVMFunction_MathDoubleBase
 {
@@ -52,17 +67,22 @@ struct FRigVMFunction_MathDoubleBinaryOp : public FRigVMFunction_MathDoubleBase
 		A = B = Result = 0.0;
 	}
 
+	// The first number for the operation
 	UPROPERTY(meta=(Input))
 	double A;
 
+	// The second number for the operation
 	UPROPERTY(meta=(Input))
 	double B;
 
+	// The resulting number
 	UPROPERTY(meta=(Output))
 	double Result;
 };
 
-
+/*
+ * The base class for all aggregational double math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathDoubleBinaryAggregateOp : public FRigVMFunction_MathDoubleBase
 {
@@ -73,12 +93,15 @@ struct FRigVMFunction_MathDoubleBinaryAggregateOp : public FRigVMFunction_MathDo
 		A = B = Result = 0.0;
 	}
 
+	// The first number for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	double A;
 
+	// The second number for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	double B;
 
+	// The resulting number
 	UPROPERTY(meta=(Output, Aggregate))
 	double Result;
 };
@@ -170,7 +193,7 @@ struct FRigVMFunction_MathDoubleAdd : public FRigVMFunction_MathDoubleBinaryAggr
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct FRigVMFunction_MathDoubleSub : public FRigVMFunction_MathDoubleBinaryOp
+struct FRigVMFunction_MathDoubleSub : public FRigVMFunction_MathDoubleBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -326,12 +349,15 @@ struct FRigVMFunction_MathDoubleFloor : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input value to apply the floor to
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The resulting closest lower full number (integer) of the input value
 	UPROPERTY(meta=(Output))
 	double Result;
 
+	// The result as an integer value
 	UPROPERTY(meta=(Output))
 	int32 Int;
 };
@@ -353,18 +379,21 @@ struct FRigVMFunction_MathDoubleCeil : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input value to apply the ceiling to
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The resulting closest higher full number (integer) of the input value
 	UPROPERTY(meta=(Output))
 	double Result;
 
+	// The result as an integer value
 	UPROPERTY(meta=(Output))
 	int32 Int;
 };
 
 /**
- * Returns the closest higher full number (integer) of the value
+ * Returns the rounded value of the given double number
  */
 USTRUCT(meta=(DisplayName="Round", TemplateName="Round"))
 struct FRigVMFunction_MathDoubleRound : public FRigVMFunction_MathDoubleBase
@@ -380,12 +409,15 @@ struct FRigVMFunction_MathDoubleRound : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input value to round
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The rounded value of the given double number
 	UPROPERTY(meta=(Output))
 	double Result;
 
+	// The result as an integer
 	UPROPERTY(meta=(Output))
 	int32 Int;
 };
@@ -407,9 +439,11 @@ struct FRigVMFunction_MathDoubleToInt : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input value to floor to an int
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The resulting (floored) integer
 	UPROPERTY(meta=(Output))
 	int32 Result;
 };
@@ -431,9 +465,11 @@ struct FRigVMFunction_MathDoubleToFloat : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The double number to cast to float
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The resulting float number
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -466,15 +502,19 @@ struct FRigVMFunction_MathDoubleClamp : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The number to clamp
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The Minimum for the resulting range
 	UPROPERTY(meta=(Input))
 	double Minimum;
 
+	// The Maximum for the resulting range
 	UPROPERTY(meta=(Input))
 	double Maximum;
 
+	// The resulting clamped value
 	UPROPERTY(meta=(Output))
 	double Result;
 };
@@ -496,15 +536,19 @@ struct FRigVMFunction_MathDoubleLerp : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first number to interpolate from
 	UPROPERTY(meta=(Input))
 	double A;
 
+	// The second number to interpolate to
 	UPROPERTY(meta=(Input))
 	double B;
 
-	UPROPERTY(meta=(Input))
+	// The blend value for the interpolation
+	UPROPERTY(meta=(Input, UIMin = "0", UIMax = "1"))
 	double T;
 
+	// The resulting interpolated number
 	UPROPERTY(meta=(Output))
 	double Result;
 };
@@ -527,18 +571,23 @@ struct FRigVMFunction_MathDoubleRemap : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input value to remap
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The minimum of the range of the input / source value
 	UPROPERTY(meta=(Input))
 	double SourceMinimum;
 
+	// The maximum of the range of the input / source value
 	UPROPERTY(meta=(Input))
 	double SourceMaximum;
 
+	// The minimum of the range of the output / target value
 	UPROPERTY(meta=(Input))
 	double TargetMinimum;
 
+	// The maximum of the range of the output / target value
 	UPROPERTY(meta=(Input))
 	double TargetMaximum;
 
@@ -546,6 +595,7 @@ struct FRigVMFunction_MathDoubleRemap : public FRigVMFunction_MathDoubleBase
 	UPROPERTY(meta=(Input))
 	bool bClamp;
 
+	// The resulting remapped value
 	UPROPERTY(meta=(Output))
 	double Result;
 };
@@ -625,12 +675,15 @@ struct FRigVMFunction_MathDoubleGreater : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	double A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	double B;
 
+	// True if the value A is greater than B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -652,12 +705,15 @@ struct FRigVMFunction_MathDoubleLess : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	double A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	double B;
 
+	// True if the value A is less than B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -679,12 +735,15 @@ struct FRigVMFunction_MathDoubleGreaterEqual : public FRigVMFunction_MathDoubleB
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	double A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	double B;
 
+	// True if the value A is greater than or equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -706,12 +765,15 @@ struct FRigVMFunction_MathDoubleLessEqual : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	double A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	double B;
 
+	// True if the value A is less than or equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -733,12 +795,15 @@ struct FRigVMFunction_MathDoubleIsNearlyZero : public FRigVMFunction_MathDoubleB
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input value to check
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The tolerance to apply for the comparison
 	UPROPERTY(meta=(Input))
 	double Tolerance;
 
+	// True if the value is nearly zero
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -760,15 +825,19 @@ struct FRigVMFunction_MathDoubleIsNearlyEqual : public FRigVMFunction_MathDouble
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	double A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	double B;
 
+	// The tolerance to apply for the comparison
 	UPROPERTY(meta=(Input))
 	double Tolerance;
 
+	// True if the value A is almost equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -898,24 +967,31 @@ struct FRigVMFunction_MathDoubleLawOfCosine : public FRigVMFunction_MathDoubleBa
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The length of the first edge of the triangle
 	UPROPERTY(meta = (Input))
 	double A;
 
+	// The length of the second edge of the triangle
 	UPROPERTY(meta = (Input))
 	double B;
 
+	// The length of the third edge of the triangle
 	UPROPERTY(meta = (Input))
 	double C;
 
+	// The angle of between B and C
 	UPROPERTY(meta = (Output))
 	double AlphaAngle;
 
+	// The angle of between A and C
 	UPROPERTY(meta = (Output))
 	double BetaAngle;
 
+	// The angle of between A and B
 	UPROPERTY(meta = (Output))
 	double GammaAngle;
 
+	// True if the results are valid
 	UPROPERTY(meta = (Output))
 	bool bValid;
 };
@@ -949,9 +1025,11 @@ struct FRigVMFunction_MathDoubleArraySum : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The array of number to add up
 	UPROPERTY(meta = (Input))
 	TArray<double> Array;
 
+	// The resulting sum of all numbers
 	UPROPERTY(meta = (Output))
 	double Sum;
 };
@@ -973,9 +1051,11 @@ struct FRigVMFunction_MathDoubleArrayAverage : public FRigVMFunction_MathDoubleB
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The array of numbers to average
 	UPROPERTY(meta = (Input))
 	TArray<double> Array;
 
+	// The resulting average
 	UPROPERTY(meta = (Output))
 	double Average;
 };

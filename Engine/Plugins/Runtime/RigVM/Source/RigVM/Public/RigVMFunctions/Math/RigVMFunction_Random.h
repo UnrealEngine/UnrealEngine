@@ -25,12 +25,15 @@ struct FRigVMFunction_RandomFloat : public FRigVMFunction_MathBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The seed for the random number generator
 	UPROPERTY(meta = (Input))
 	int32 Seed;
 
+	// The minimum value for the random number range
 	UPROPERTY(meta = (Input))
 	float Minimum;
 
+	// The maximum value for the random number range
 	UPROPERTY(meta = (Input))
 	float Maximum;
 
@@ -42,6 +45,7 @@ struct FRigVMFunction_RandomFloat : public FRigVMFunction_MathBase
 	UPROPERTY(meta = (Input))
 	float Duration;
 
+	// The resulting random number
 	UPROPERTY(meta = (Output))
 	float Result;
 
@@ -79,15 +83,17 @@ struct FRigVMFunction_RandomVector: public FRigVMFunction_MathBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The seed for the random number generator
 	UPROPERTY(meta = (Input))
 	int32 Seed;
 
+	// The minimum value for the random number range for all components of the vector
 	UPROPERTY(meta = (Input))
 	float Minimum;
 
+	// The maximum value for the random number range for all components of the vector
 	UPROPERTY(meta = (Input))
 	float Maximum;
-
 	
 	/**
 	 * The duration at which the number won't change.
@@ -97,6 +103,7 @@ struct FRigVMFunction_RandomVector: public FRigVMFunction_MathBase
 	UPROPERTY(meta = (Input))
 	float Duration;
 
+	// The resulting random vector
 	UPROPERTY(meta = (Output))
 	FVector Result;
 

@@ -5,12 +5,18 @@
 #include "RigVMFunction_MathBase.h"
 #include "RigVMFunction_MathBool.generated.h"
 
+/*
+ * The base class for all pure bool math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Boolean"))
 struct FRigVMFunction_MathBoolBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all bool math constants
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathBoolConstant : public FRigVMFunction_MathBoolBase
 {
@@ -21,10 +27,14 @@ struct FRigVMFunction_MathBoolConstant : public FRigVMFunction_MathBoolBase
 		Value = false;
 	}
 
+	// The value of the constant
 	UPROPERTY(meta=(Output))
 	bool Value;
 };
 
+/*
+ * The base class for all unary bool math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathBoolUnaryOp : public FRigVMFunction_MathBoolBase
 {
@@ -35,13 +45,18 @@ struct FRigVMFunction_MathBoolUnaryOp : public FRigVMFunction_MathBoolBase
 		Value = Result = 0.f;
 	}
 
+	// The input value
 	UPROPERTY(meta=(Input))
 	bool Value;
 
+	// The result of the operation
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
 
+/*
+ * The base class for all binary bool math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathBoolBinaryOp : public FRigVMFunction_MathBoolBase
 {
@@ -52,16 +67,22 @@ struct FRigVMFunction_MathBoolBinaryOp : public FRigVMFunction_MathBoolBase
 		A = B = Result = 0.f;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	bool A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	bool B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
 
+/*
+ * The base class for all aggregational bool math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathBoolBinaryAggregateOp : public FRigVMFunction_MathBoolBase
 {
@@ -72,12 +93,15 @@ struct FRigVMFunction_MathBoolBinaryAggregateOp : public FRigVMFunction_MathBool
 		A = B = Result = 0.f;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	bool A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	bool B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	bool Result;
 };
@@ -275,9 +299,11 @@ struct FRigVMFunction_MathBoolToggled : public FRigVMFunction_MathBoolBase
 		Value = Toggled = Initialized = LastValue = false;
 	}
 
+	// The value to check / compare
 	UPROPERTY(meta=(Input))
 	bool Value;
 
+	// True if the input value has been toggled
 	UPROPERTY(meta=(Output))
 	bool Toggled;
 
@@ -316,6 +342,7 @@ struct FRigVMFunction_MathBoolFlipFlop : public FRigVMFunction_MathBoolBase
 	UPROPERTY(meta = (Input))
 	float Duration;
 
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	bool Result;
 
@@ -350,6 +377,7 @@ struct FRigVMFunction_MathBoolOnce : public FRigVMFunction_MathBoolBase
 	UPROPERTY(meta = (Visible))
 	float Duration;
 
+	// The resulting value - true once the first time this node is hit
 	UPROPERTY(meta=(Output))
 	bool Result;
 
@@ -376,9 +404,11 @@ struct FRigVMFunction_MathBoolToFloat : public FRigVMFunction_MathBoolBase
 		Result = 0.f;
 	}
 
+	// The bool value to convert
 	UPROPERTY(meta = (Input))
 	bool Value;
 
+	// The resulting float number (0 or 1)
 	UPROPERTY(meta= (Output))
 	float Result;
 };
@@ -399,9 +429,11 @@ struct FRigVMFunction_MathBoolToInteger : public FRigVMFunction_MathBoolBase
 		Result = 0;
 	}
 
+	// The bool value to convert
 	UPROPERTY(meta = (Input))
 	bool Value;
 
+	// The resulting int number (0 or 1)
 	UPROPERTY(meta= (Output))
 	int32 Result;
 };

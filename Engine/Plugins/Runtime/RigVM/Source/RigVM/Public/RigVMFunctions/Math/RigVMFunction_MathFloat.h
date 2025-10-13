@@ -7,12 +7,18 @@
 
 #define UE_API RIGVM_API
 
+/*
+ * The base class for all pure float math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Float", MenuDescSuffix="(Float)"))
 struct FRigVMFunction_MathFloatBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all float math constants
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathFloatConstant : public FRigVMFunction_MathFloatBase
 {
@@ -23,10 +29,14 @@ struct FRigVMFunction_MathFloatConstant : public FRigVMFunction_MathFloatBase
 		Value = 0.f;
 	}
 
+	// The value of the constant
 	UPROPERTY(meta=(Output))
 	float Value;
 };
 
+/*
+ * The base class for all unary float math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathFloatUnaryOp : public FRigVMFunction_MathFloatBase
 {
@@ -37,13 +47,18 @@ struct FRigVMFunction_MathFloatUnaryOp : public FRigVMFunction_MathFloatBase
 		Value = Result = 0.f;
 	}
 
+	// The input value
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The result of the operation
 	UPROPERTY(meta=(Output))
 	float Result;
 };
 
+/*
+ * The base class for all binary float math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathFloatBinaryOp : public FRigVMFunction_MathFloatBase
 {
@@ -54,16 +69,22 @@ struct FRigVMFunction_MathFloatBinaryOp : public FRigVMFunction_MathFloatBase
 		A = B = Result = 0.f;
 	}
 
+	// The first number for the operation
 	UPROPERTY(meta=(Input))
 	float A;
 
+	// The second number for the operation
 	UPROPERTY(meta=(Input))
 	float B;
 
+	// The resulting float number
 	UPROPERTY(meta=(Output))
 	float Result;
 };
 
+/*
+ * The base class for all aggregational float math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathFloatBinaryAggregateOp : public FRigVMFunction_MathFloatBase
 {
@@ -74,12 +95,15 @@ struct FRigVMFunction_MathFloatBinaryAggregateOp : public FRigVMFunction_MathFlo
 		A = B = Result = 0.f;
 	}
 
+	// The first number for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	float A;
 
+	// The second number for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	float B;
 
+	// The resulting float number
 	UPROPERTY(meta=(Output, Aggregate))
 	float Result;
 };
@@ -171,7 +195,7 @@ struct FRigVMFunction_MathFloatAdd : public FRigVMFunction_MathFloatBinaryAggreg
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct FRigVMFunction_MathFloatSub : public FRigVMFunction_MathFloatBinaryOp
+struct FRigVMFunction_MathFloatSub : public FRigVMFunction_MathFloatBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -327,12 +351,15 @@ struct FRigVMFunction_MathFloatFloor : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to apply the floor to
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The resulting closest lower full number (integer) of the input value
 	UPROPERTY(meta=(Output))
 	float Result;
 
+	// The result as an integer value
 	UPROPERTY(meta=(Output))
 	int32 Int;
 };
@@ -354,18 +381,21 @@ struct FRigVMFunction_MathFloatCeil : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to apply the ceiling to
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The resulting closest higher full number (integer) of the input value
 	UPROPERTY(meta=(Output))
 	float Result;
 
+	// The result as an integer value
 	UPROPERTY(meta=(Output))
 	int32 Int;
 };
 
 /**
- * Returns the closest higher full number (integer) of the value
+ * Returns the rounded value of the given float number
  */
 USTRUCT(meta=(DisplayName="Round", TemplateName="Round"))
 struct FRigVMFunction_MathFloatRound : public FRigVMFunction_MathFloatBase
@@ -381,12 +411,15 @@ struct FRigVMFunction_MathFloatRound : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to round
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The rounded value of the given float number
 	UPROPERTY(meta=(Output))
 	float Result;
 
+	// The result as an integer
 	UPROPERTY(meta=(Output))
 	int32 Int;
 };
@@ -408,9 +441,11 @@ struct FRigVMFunction_MathFloatToInt : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to floor to an int
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The resulting (floored) integer
 	UPROPERTY(meta=(Output))
 	int32 Result;
 };
@@ -432,9 +467,11 @@ struct FRigVMFunction_MathFloatToDouble : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The float number to cast to double
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The resulting double number
 	UPROPERTY(meta=(Output))
 	double Result;
 };
@@ -467,15 +504,19 @@ struct FRigVMFunction_MathFloatClamp : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The number to clamp
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The Minimum for the resulting range
 	UPROPERTY(meta=(Input))
 	float Minimum;
 
+	// The Maximum for the resulting range
 	UPROPERTY(meta=(Input))
 	float Maximum;
 
+	// The resulting clamped value
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -497,15 +538,19 @@ struct FRigVMFunction_MathFloatLerp : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first number to interpolate from
 	UPROPERTY(meta=(Input))
 	float A;
 
+	// The second number to interpolate to
 	UPROPERTY(meta=(Input))
 	float B;
 
-	UPROPERTY(meta=(Input))
+	// The blend value for the interpolation
+	UPROPERTY(meta=(Input, UIMin = "0", UIMax = "1"))
 	float T;
 
+	// The resulting interpolated number
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -528,18 +573,23 @@ struct FRigVMFunction_MathFloatRemap : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to remap
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The minimum of the range of the input / source value
 	UPROPERTY(meta=(Input))
 	float SourceMinimum;
 
+	// The maximum of the range of the input / source value
 	UPROPERTY(meta=(Input))
 	float SourceMaximum;
 
+	// The minimum of the range of the output / target value
 	UPROPERTY(meta=(Input))
 	float TargetMinimum;
 
+	// The maximum of the range of the output / target value
 	UPROPERTY(meta=(Input))
 	float TargetMaximum;
 
@@ -547,6 +597,7 @@ struct FRigVMFunction_MathFloatRemap : public FRigVMFunction_MathFloatBase
 	UPROPERTY(meta=(Input))
 	bool bClamp;
 
+	// The resulting remapped value
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -626,12 +677,15 @@ struct FRigVMFunction_MathFloatGreater : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	float A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	float B;
 
+	// True if the value A is greater than B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -653,12 +707,15 @@ struct FRigVMFunction_MathFloatLess : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	float A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	float B;
 
+	// True if the value A is less than B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -680,12 +737,15 @@ struct FRigVMFunction_MathFloatGreaterEqual : public FRigVMFunction_MathFloatBas
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	float A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	float B;
 
+	// True if the value A is greater than or equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -707,12 +767,15 @@ struct FRigVMFunction_MathFloatLessEqual : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	float A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	float B;
 
+	// True if the value A is less than or equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -734,12 +797,15 @@ struct FRigVMFunction_MathFloatIsNearlyZero : public FRigVMFunction_MathFloatBas
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to compare
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The tolerance to apply for the comparison
 	UPROPERTY(meta=(Input))
 	float Tolerance;
 
+	// True if the value is nearly zero
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -761,15 +827,19 @@ struct FRigVMFunction_MathFloatIsNearlyEqual : public FRigVMFunction_MathFloatBa
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	float A;
 
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	float B;
 
+	// The tolerance to apply for the comparison
 	UPROPERTY(meta=(Input))
 	float Tolerance;
 
+	// True if the value A is almost equal to B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -932,24 +1002,31 @@ struct FRigVMFunction_MathFloatLawOfCosine : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The length of the first edge of the triangle
 	UPROPERTY(meta = (Input))
 	float A;
 
+	// The length of the second edge of the triangle
 	UPROPERTY(meta = (Input))
 	float B;
 
+	// The length of the third edge of the triangle
 	UPROPERTY(meta = (Input))
 	float C;
 
+	// The angle of between B and C
 	UPROPERTY(meta = (Output))
 	float AlphaAngle;
 
+	// The angle of between A and C
 	UPROPERTY(meta = (Output))
 	float BetaAngle;
 
+	// The angle of between A and B
 	UPROPERTY(meta = (Output))
 	float GammaAngle;
 
+	// True if the results are valid
 	UPROPERTY(meta = (Output))
 	bool bValid;
 };
@@ -983,9 +1060,11 @@ struct FRigVMFunction_MathFloatArraySum : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The array of number to add up
 	UPROPERTY(meta = (Input))
 	TArray<float> Array;
 
+	// The resulting sum of all numbers
 	UPROPERTY(meta = (Output))
 	float Sum;
 };
@@ -1007,9 +1086,11 @@ struct FRigVMFunction_MathFloatArrayAverage : public FRigVMFunction_MathFloatBas
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The array of numbers to average
 	UPROPERTY(meta = (Input))
 	TArray<float> Array;
 
+	// The resulting average
 	UPROPERTY(meta = (Output))
 	float Average;
 };

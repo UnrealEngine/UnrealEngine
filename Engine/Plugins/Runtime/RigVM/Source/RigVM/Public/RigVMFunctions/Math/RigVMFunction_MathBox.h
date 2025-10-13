@@ -6,6 +6,9 @@
 #include "RigVMMathLibrary.h"
 #include "RigVMFunction_MathBox.generated.h"
 
+/*
+ * The base class for all pure box math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Box", MenuDescSuffix="(Box)"))
 struct FRigVMFunction_MathBoxBase : public FRigVMFunction_MathBase
 {
@@ -30,21 +33,27 @@ struct FRigVMFunction_MathBoxFromArray : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The array of input positions
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Array;
 
+	// The resulting bounding box
 	UPROPERTY(meta = (Output))
 	FBox Box;
 
+	// The resulting minimum value of the bounding box
 	UPROPERTY(meta = (Output))
 	FVector Minimum;
 
+	// The resulting maximum value of the bounding box
 	UPROPERTY(meta = (Output))
 	FVector Maximum;
 
+	// The resulting center value of the bounding box
 	UPROPERTY(meta = (Output))
 	FVector Center;
-	
+
+	// The resulting size value of the bounding box
 	UPROPERTY(meta = (Output))
 	FVector Size;
 };
@@ -67,9 +76,11 @@ struct FRigVMFunction_MathBoxIsValid : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The box to check
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
+	// Returns true if the box has any content / is valid
 	UPROPERTY(meta = (Output))
 	bool Valid;
 };
@@ -92,9 +103,11 @@ struct FRigVMFunction_MathBoxGetCenter : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The box to retrieve the center for
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
+	// The center of the box
 	UPROPERTY(meta = (Output))
 	FVector Center;
 };
@@ -117,6 +130,7 @@ struct FRigVMFunction_MathBoxGetSize : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The box to retrieve the size for
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
@@ -147,6 +161,7 @@ struct FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// the box to move
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
@@ -154,6 +169,7 @@ struct FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
 	UPROPERTY(meta = (Input))
 	FVector Amount;
 
+	// The resulting moved box
 	UPROPERTY(meta = (Output))
 	FBox Result;
 };
@@ -176,6 +192,7 @@ struct FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// the box to move
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
@@ -183,6 +200,7 @@ struct FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBase
 	UPROPERTY(meta = (Input))
 	FVector Center;
 
+	// The resulting moved box
 	UPROPERTY(meta = (Output))
 	FBox Result;
 };
@@ -205,6 +223,7 @@ struct FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// the box to expand
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
@@ -212,6 +231,7 @@ struct FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBase
 	UPROPERTY(meta = (Input))
 	FVector Amount;
 
+	// the resulting expanded box
 	UPROPERTY(meta = (Output))
 	FBox Result;
 };
@@ -234,12 +254,15 @@ struct FRigVMFunction_MathBoxTransform : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// the box to transform
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
+	// the transform to apply to the box
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
 
+	// the resulting transformed box
 	UPROPERTY(meta = (Output))
 	FBox Result;
 };
@@ -265,9 +288,11 @@ struct FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The box to measure the distance to
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
+	// The position to measure the distance to
 	UPROPERTY(meta = (Input))
 	FVector Position;
 
@@ -275,9 +300,11 @@ struct FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathBoxBase
 	UPROPERTY(meta = (Input))
 	bool Square;
 
+	// Returns true if the computed distance is valid
 	UPROPERTY(meta = (Output))
 	bool Valid;
 
+	// The distance between the box and the position
 	UPROPERTY(meta = (Output))
 	float Distance;
 };
@@ -301,12 +328,15 @@ struct FRigVMFunction_MathBoxIsInside : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The box to test
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
-	UPROPERTY(meta = (Output))
+	// The position to check for
+	UPROPERTY(meta = (Input))
 	FVector Position;
 
+	// Returns true if the given point is inside the given box
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
@@ -330,9 +360,11 @@ struct FRigVMFunction_MathBoxGetVolume : public FRigVMFunction_MathBoxBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The box to retrieve the volume for
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
+	// The volume of the box
 	UPROPERTY(meta = (Output))
 	float Volume;
 };
