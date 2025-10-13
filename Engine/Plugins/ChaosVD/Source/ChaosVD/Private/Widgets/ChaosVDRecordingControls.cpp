@@ -967,7 +967,7 @@ void FChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, cons
 		if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
 		{
 			RemainingRetries = Settings->MaxConnectionRetries;
-			DataTransportOverrideMode = Settings->DataTransportModeOverride;
+			DataTransportOverrideMode = Settings->GetTransportModeForTarget(SessionInfoRef->BuildTargetType);
 		}
 		else
 		{
@@ -998,7 +998,7 @@ void FChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, cons
 
 		FChaosVDStartRecordingCommandMessage RecordingParams;
 		RecordingParams.RecordingMode = EChaosVDRecordingMode::Live;
-		RecordingParams.TransportMode = DataTransportOverrideMode != EChaosVDTransportMode::Invalid ? DataTransportOverrideMode : EChaosVDTransportMode::TraceServer;
+		RecordingParams.TransportMode = DataTransportOverrideMode != EChaosVDTransportMode::Invalid ? DataTransportOverrideMode : EChaosVDTransportMode::Direct;
 
 		check(GLog);
 		bool bOutCanBindAll = false;

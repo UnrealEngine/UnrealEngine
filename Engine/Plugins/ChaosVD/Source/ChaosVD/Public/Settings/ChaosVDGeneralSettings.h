@@ -15,6 +15,18 @@ class UChaosVDGeneralSettings : public UChaosVDSettingsObjectBase
 	GENERATED_BODY()
 
 public:
+
+	/** Returns the configured transport mode for the provided target type
+	 * @param TargetType Build target type to evaluate
+	 */
+	CHAOSVD_API EChaosVDTransportMode GetTransportModeForTarget(EBuildTargetType TargetType) const;
+
+	/** Sets a specific transport mode for the provided target type
+	 * @param TargetType Build target type to evaluate
+	 * @param NewTransportMode New transport mode to use for the provided target
+	 */
+	CHAOSVD_API void SetTransportModeForTarget(EBuildTargetType TargetType, EChaosVDTransportMode NewTransportMode);
+	
 	/** If true, CVD will only load frames that have solver data in them - Only takes effect before loading a file */
 	UPROPERTY(Config, EditAnywhere, Category = "Session Data Loading")
 	bool bTrimEmptyFrames = true;
@@ -44,10 +56,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = Connection)
 	int32 MaxConnectionRetries = 14;
 
-	/** [DEBUG Setting] Data Transport Override - Used to change the transport mode for the trace data for testing. This is not saved by design */
-	UPROPERTY(EditAnywhere, Category = Connection)
-	EChaosVDTransportMode DataTransportModeOverride = EChaosVDTransportMode::Direct;
-
 	/** If True, any traces done to memory will also be saved to disk at the same time in the user's document folder (or a user specified folder). This is not saved by design */
 	UPROPERTY(EditAnywhere, Category = Connection)
 	bool bSaveRecordingsToDisk = true;
@@ -59,4 +67,13 @@ public:
 	/** If True, playback will start automatically after a recording started, and we successfully connect to it */
 	UPROPERTY(Config, EditAnywhere, Category = Connection)
 	bool bAutoStartLiveSessionsPlayback = true;
+
+private:
+	/** [DEBUG Setting] Default Data Transport for Game Servers - Used to change the transport mode for the trace data. This is not saved by design */
+	UPROPERTY(EditAnywhere, Category = Connection)
+	EChaosVDTransportMode GameServerDataTransportMode = EChaosVDTransportMode::Direct;
+
+	/** [DEBUG Setting] Default Data Transport for Game Clients - Used to change the transport mode for the trace data. This is not saved by design */
+	UPROPERTY(EditAnywhere, Category = Connection)
+	EChaosVDTransportMode GameClientDataTransportMode = EChaosVDTransportMode::Direct;
 };

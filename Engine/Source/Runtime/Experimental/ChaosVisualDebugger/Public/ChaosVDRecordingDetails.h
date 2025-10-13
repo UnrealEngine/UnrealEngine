@@ -18,11 +18,11 @@ enum class EChaosVDRecordingMode : uint8
 UENUM()
 enum class EChaosVDTransportMode : uint8
 {
-	Invalid,
+	Invalid UMETA(Hidden),
 	/** The data will be traced directly to a file in the local file system */
-	FileSystem,
+	FileSystem UMETA(Hidden),
 	/** Data will be traced to the selected trace store server */
-	TraceServer,
+	TraceServer UMETA(Hidden),
 	/** Data will be traced directly to the editor, accessible via sockets */
 	Direct,
 	/** Data will be traced via the trace relay system using a custom transport, like normal UE Networking or a direct socket connection */
