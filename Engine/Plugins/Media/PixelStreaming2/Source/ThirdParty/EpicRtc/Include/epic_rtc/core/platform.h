@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "epic_rtc/common/memory.h"
+#include "epic_rtc/core/callstack_api.h"
 #include "epic_rtc/core/conference.h"
 #include "epic_rtc/core/conference_config.h"
 
@@ -26,9 +27,10 @@ protected:
 struct EpicRtcPlatformConfig
 {
     EpicRtcMemoryInterface* _memory;
+    EpicRtcCallstackInterface* _callstack;
 };
 
-static_assert(sizeof(EpicRtcPlatformConfig) == 8);  // Ensure EpicRtcPlatformConfig is expected size on all platforms
+static_assert(sizeof(EpicRtcPlatformConfig) == 16);  // Ensure EpicRtcPlatformConfig is expected size on all platforms
 
 // Global function for accessing EpicRtcPlatformInferface
 extern "C" EPICRTC_API EpicRtcErrorCode GetOrCreatePlatform(const EpicRtcPlatformConfig& inConfig, EpicRtcPlatformInterface** outPlatform);

@@ -282,8 +282,13 @@ struct EpicRtcVideoEncoderInfo
      * The list of pixel formats preferred by the encoder.
      */
     EpicRtcPixelFormatArrayInterface* _preferredPixelFormats;
+
+    /**
+     * If true, this encoder is hardware accelerated
+     */
+    EpicRtcBool _isHardwareAccelerated;
 };
-static_assert(sizeof(EpicRtcVideoEncoderInfo) == 48);  // Ensure EpicRtcVideoEncoderInfo is expected size on all platforms
+static_assert(sizeof(EpicRtcVideoEncoderInfo) == 56);  // Ensure EpicRtcVideoEncoderInfo is expected size on all platforms
 
 /**
  * Return type of the encoded callback.
@@ -308,6 +313,15 @@ struct EpicRtcVideoEncodedResult
     EpicRtcBool _dropNextFrame;
 };
 static_assert(sizeof(EpicRtcVideoEncodedResult) == 12);  // Ensure EpicRtcVideoEncodedResult is expected size on all platforms
+
+struct EpicRtcVideoDecoderInfo
+{
+    /**
+     * If true, this decoder is hardware accelerated
+     */
+    EpicRtcBool _isHardwareAccelerated;
+};
+static_assert(sizeof(EpicRtcVideoDecoderInfo) == 1); // Ensure EpicRtcVideoDecoderInfo is expected size on all platforms
 
 enum class EpicRtcVideoFrameDropReason : uint8_t
 {

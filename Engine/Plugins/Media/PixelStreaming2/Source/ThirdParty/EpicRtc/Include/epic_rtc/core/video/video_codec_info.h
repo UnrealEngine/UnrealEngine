@@ -29,11 +29,6 @@ public:
      */
     virtual EPICRTC_API EpicRtcVideoScalabilityModeArrayInterface* GetScalabilityModes() = 0;
 
-    /**
-     * Indicates that the codec is hardware accelerated.
-     */
-    virtual EPICRTC_API EpicRtcBool IsHardwareAccelerated() = 0;
-
     EpicRtcVideoCodecInfoInterface(const EpicRtcVideoCodecInfoInterface&) = delete;
     EpicRtcVideoCodecInfoInterface& operator=(const EpicRtcVideoCodecInfoInterface&) = delete;
 

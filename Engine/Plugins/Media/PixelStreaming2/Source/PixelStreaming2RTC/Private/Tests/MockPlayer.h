@@ -73,9 +73,10 @@ namespace UE::PixelStreaming2
 		static TSharedPtr<FMockPlayer> Create(FMockPlayerConfig Config = { .AudioDirection = EMediaDirection::RecvOnly, .VideoDirection = EMediaDirection::RecvOnly });
 		virtual ~FMockPlayer();
 
-		void Connect(int StreamerPort);
+		void Connect(int StreamerPort, const FString& StreamerId);
 		void Disconnect(const FString& Reason);
-		bool Subscribe(const FString& StreamerId);
+		bool IsConnected() const;
+		bool IsDisconnected() const;
 
 		template <typename... Args>
 		bool SendMessage(FString MessageType, Args... VarArgs)
@@ -169,7 +170,7 @@ namespace UE::PixelStreaming2
 
 		EpicRtcSessionState SessionState = EpicRtcSessionState::Disconnected;
 
-		FUtf8String		SubscribedStream;
+		FUtf8String		TargetStreamer;
 		FUtf8String		PlayerName;
 		static uint32_t PlayerId;
 

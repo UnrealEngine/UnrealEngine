@@ -75,6 +75,23 @@ namespace UE::PixelStreaming2
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
+	EpicRtcVideoDecoderInfo TEpicRtcVideoDecoder<TVideoResource>::GetInfo() 
+	{
+		EpicRtcVideoDecoderInfo VideoDecoderInfo;
+
+		if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
+		{
+			VideoDecoderInfo._isHardwareAccelerated = true;
+		}
+		else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
+		{
+			VideoDecoderInfo._isHardwareAccelerated = false;
+		}
+
+		return VideoDecoderInfo;
+	}
+
+	template <std::derived_from<FVideoResource> TVideoResource>
 	EpicRtcMediaResult TEpicRtcVideoDecoder<TVideoResource>::Decode(const EpicRtcEncodedVideoFrame& Frame)
 	{
 		// Capture the Callback to ensure it is not released in a different thread.

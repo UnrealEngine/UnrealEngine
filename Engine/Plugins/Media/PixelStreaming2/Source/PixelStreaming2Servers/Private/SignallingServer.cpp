@@ -268,17 +268,23 @@ namespace UE::PixelStreaming2Servers
 		}
 	}
 
-	void FSignallingServer::SendPlayerMessage(uint16 PlayerId, TSharedPtr<FJsonObject> JSONObj)
+	void FSignallingServer::SendPlayerMessage(uint16 PlayerId, TSharedPtr<FJsonObject> JSONObj, bool bLog)
 	{
 		const FString MessageString = Utils::ToString(JSONObj);
-		UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Sending to player id=%d: %s"), PlayerId, *MessageString);
+		if (bLog)
+		{
+			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Sending to player id=%d: %s"), PlayerId, *MessageString);
+		}
 		PlayersWS->Send(PlayerId, MessageString);
 	}
 
-	void FSignallingServer::SendStreamerMessage(uint16 StreamerId, TSharedPtr<FJsonObject> JSONObj)
+	void FSignallingServer::SendStreamerMessage(uint16 StreamerId, TSharedPtr<FJsonObject> JSONObj, bool bLog)
 	{
 		const FString MessageString = Utils::ToString(JSONObj);
-		UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Sending to streamer id=%d: %s"), StreamerId, *MessageString);
+		if (bLog)
+		{
+			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Sending to streamer id=%d: %s"), StreamerId, *MessageString);
+		}
 		StreamersWS->Send(StreamerId, MessageString);
 	}
 
@@ -316,7 +322,6 @@ namespace UE::PixelStreaming2Servers
 	void FSignallingServer::OnStreamerMessage(uint16 ConnectionId, TArrayView<uint8> Message)
 	{
 		const FString Msg = Utils::ToString(Message);
-		UE_LOG(LogPixelStreaming2Servers, Log, TEXT("From Streamer id=%d: %s"), ConnectionId, *Msg);
 
 		FString					MsgType;
 		TSharedPtr<FJsonObject> JSONObj = ParseMessage(Msg, MsgType);
@@ -328,6 +333,7 @@ namespace UE::PixelStreaming2Servers
 
 		if (auto* Handler = StreamerMessageHandlers.Find(MsgType))
 		{
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "From Streamer id={0}: {1}", ConnectionId, Msg);
 			Handler->Execute(ConnectionId, JSONObj);
 		}
 		else
@@ -342,8 +348,8 @@ namespace UE::PixelStreaming2Servers
 
 			// As message are going to the player they don't actually need the playerId field, the field exists only so we know who to send it to.
 			JSONObj->RemoveField(TEXT("playerId"));
-
-			SendPlayerMessage(PlayerConnectionId, JSONObj);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Forwarding from Streamer [{0}] to Player [{1}]: {2}", ConnectionId, PlayerConnectionId, Msg);
+			SendPlayerMessage(PlayerConnectionId, JSONObj, false /* don't log outgoing message as we just did it here */);
 		}
 	}
 
@@ -362,7 +368,6 @@ namespace UE::PixelStreaming2Servers
 	void FSignallingServer::OnPlayerMessage(uint16 ConnectionId, TArrayView<uint8> Message)
 	{
 		const FString Msg = Utils::ToString(Message);
-		UE_LOG(LogPixelStreaming2Servers, Log, TEXT("From Player id=%d: %s"), ConnectionId, *Msg);
 
 		FString					MsgType;
 		TSharedPtr<FJsonObject> JSONObj = ParseMessage(Msg, MsgType);
@@ -374,6 +379,7 @@ namespace UE::PixelStreaming2Servers
 
 		if (auto* Handler = PlayerMessageHandlers.Find(MsgType))
 		{
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "From Player id={0}: {1}", ConnectionId, Msg);
 			Handler->Execute(ConnectionId, JSONObj);
 		}
 		else
@@ -383,17 +389,18 @@ namespace UE::PixelStreaming2Servers
 				TArray<FString> StreamerConnections = StreamersWS->GetConnectionNames();
 				if (StreamerConnections.Num() == 0)
 				{
-					UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Player %d sent a message, but no streamers were connected"), ConnectionId);
+					UE_LOGFMT(LogPixelStreaming2Servers, Error, "Player {0} sent a message, but no streamers were connected", ConnectionId);
 					return;
 				}
 
-				UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Player %d attempted to send an outgoing message without having subscribed first. Defaulting to %s"), ConnectionId, *StreamerConnections[0]);
+				UE_LOGFMT(LogPixelStreaming2Servers, Log, "Player {0} attempted to send an outgoing message without having subscribed first. Defaulting to {1}", ConnectionId, StreamerConnections[0]);
 				SubscribePlayer(ConnectionId, StreamerConnections[0]);
 			}
 
 			// Add player id to any messages going to streamer so streamer knows who sent it
 			JSONObj->SetStringField(TEXT("playerId"), FString::FromInt(ConnectionId));
-			SendStreamerMessage(PlayerSubscriptions[ConnectionId], JSONObj);
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Forwarding from Player [{0}] to Streamer [{1}]: {2}", ConnectionId, PlayerSubscriptions[ConnectionId], Msg);
+			SendStreamerMessage(PlayerSubscriptions[ConnectionId], JSONObj, false /* don't log outgoing message as we just did it here */);
 		}
 	}
 

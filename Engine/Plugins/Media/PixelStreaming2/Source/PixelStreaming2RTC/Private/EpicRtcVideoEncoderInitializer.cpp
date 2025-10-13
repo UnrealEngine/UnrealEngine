@@ -195,9 +195,9 @@ namespace UE::PixelStreaming2
 		{
 			Codecs[EVideoCodec::VP8].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 				EpicRtcVideoCodec::VP8,
-				UE::PixelStreaming2::IsHardwareEncoderSupported<FVideoEncoderConfigVP8>(),
 				nullptr,
-				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 }))));
+				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 })
+			)));
 		}
 
 		if (UE::PixelStreaming2::IsEncoderSupported<FVideoEncoderConfigVP9>())
@@ -205,16 +205,15 @@ namespace UE::PixelStreaming2
 			using namespace UE::AVCodecCore::VP9;
 			Codecs[EVideoCodec::VP9].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 				EpicRtcVideoCodec::VP9,
-				UE::PixelStreaming2::IsHardwareEncoderSupported<FVideoEncoderConfigVP9>(),
 				UE::PixelStreaming2::CreateVP9Format(EProfile::Profile0),
-				new FEpicRtcScalabilityModeArray(UE::PixelStreaming2::AllScalabilityModes))));
+				new FEpicRtcScalabilityModeArray(UE::PixelStreaming2::AllScalabilityModes)
+			)));
 
 			/**
 			 * Only advertise profile 0 until EpicRtc provides us with a way to extract the negotiated profile in the encoder config
 			 * 
 			 * Codecs[EVideoCodec::VP9].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 			 *	EpicRtcVideoCodec::VP9,
-			 *	UE::PixelStreaming2::IsHardwareEncoderSupported<FVideoEncoderConfigVP9>(),
 			 *	UE::PixelStreaming2::CreateVP9Format(EProfile::Profile2),
 			 *	new FEpicRtcScalabilityModeArray(AllScalabilityModes))));
 			 */
@@ -225,23 +224,23 @@ namespace UE::PixelStreaming2
 			using namespace UE::AVCodecCore::H264;
 			Codecs[EVideoCodec::H264].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 				EpicRtcVideoCodec::H264,
-				UE::PixelStreaming2::IsHardwareEncoderSupported<FVideoEncoderConfigH264>(),
 				UE::PixelStreaming2::CreateH264Format(EH264Profile::ConstrainedBaseline, EH264Level::Level_3_1),
-				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 }))));
+				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 })
+			)));
 			Codecs[EVideoCodec::H264].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 				EpicRtcVideoCodec::H264,
-				UE::PixelStreaming2::IsHardwareEncoderSupported<FVideoEncoderConfigH264>(),
 				UE::PixelStreaming2::CreateH264Format(EH264Profile::Baseline, EH264Level::Level_3_1),
-				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 }))));
+				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 })
+			)));
 		}
 
 		if (UE::PixelStreaming2::IsEncoderSupported<FVideoEncoderConfigAV1>())
 		{
 			Codecs[EVideoCodec::AV1].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 				EpicRtcVideoCodec::AV1,
-				UE::PixelStreaming2::IsHardwareEncoderSupported<FVideoEncoderConfigAV1>(),
 				nullptr,
-				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 }))));
+				new FEpicRtcScalabilityModeArray({ EScalabilityMode::L1T1 })
+			)));
 		}
 
 		return Codecs;

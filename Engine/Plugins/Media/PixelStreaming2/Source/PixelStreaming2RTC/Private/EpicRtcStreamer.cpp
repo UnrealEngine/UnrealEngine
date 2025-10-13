@@ -637,6 +637,12 @@ namespace UE::PixelStreaming2
 			CloseDataTrack(ParticipantToDelete, PlayerId);
 		}
 
+		// NOTE (william.belcher) [13/10/25]: As EpicRtc stores a single local track for the streamer that is then mapped to all participants internal to EpicRtc,
+		// preventing calls to OnVideoTrackState and OnAudioTrackState, we will manually call CloseVideoTrack and CloseAudioTrack for the local tracks to ensure 
+		// our delegates retain functionality
+		CloseVideoTrack(ParticipantToDelete, PlayerId, false);
+		CloseAudioTrack(ParticipantToDelete, PlayerId, false);
+
 		DoOnGameThread([StreamerId = this->StreamerId, PlayerId, bIsEmpty = Participants->IsEmpty()]() {
 			if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 			{
@@ -777,9 +783,13 @@ namespace UE::PixelStreaming2
 		{
 			if (TSharedPtr<FEpicRtcAudioSink> AudioSink = Participant->AudioSink)
 			{
-				bCallDelegate = !AudioSink->TriggerDisconnectFlag();
+				bCallDelegate = !Participant->BroadcastRemoteAudioTrackClosed.Trigger();
 				Participant->AudioSink = nullptr;
 			}
+		}
+		else
+		{
+			bCallDelegate = !Participant->BroadcastLocalAudioTrackClosed.Trigger();
 		}
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get(); bCallDelegate && Delegates)
@@ -816,9 +826,13 @@ namespace UE::PixelStreaming2
 			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackClosed Clear VideoSink (Participant [{0}], IsRemote [{1}])", PlayerId, bIsRemote);
 			if (TSharedPtr<FEpicRtcVideoSink> VideoSink = Participant->VideoSink)
 			{
-				bCallDelegate = !VideoSink->TriggerDisconnectFlag();
+				bCallDelegate = !Participant->BroadcastRemoteVideoTrackClosed.Trigger();
 				Participant->VideoSink = nullptr;
 			}
+		}
+		else
+		{
+			bCallDelegate = !Participant->BroadcastLocalVideoTrackClosed.Trigger();
 		}
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get(); bCallDelegate && Delegates)
@@ -1544,12 +1558,23 @@ namespace UE::PixelStreaming2
 			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to start negotiation. StartNegotiation returned {0}", *ToString(Result));
 			return;
 		}
+
+		// NOTE (william.belcher) [13/10/25]: As EpicRtc stores a single local track for the streamer that is then mapped to all participants internal to EpicRtc,
+		// preventing calls to OnVideoTrackUpdate and OnAudioTrackUpdate, we will manually call OnVideoTrackOpen and OnAudioTrackOpen for the local tracks to ensure 
+		// our delegates retain functionality
+		OnVideoTrackOpen(ParticipantId, false);
+		OnAudioTrackOpen(ParticipantId, false);
 	}
 
 	void FEpicRtcStreamer::OnRoomLeftUpdate(const EpicRtcStringView Participant)
 	{
 		FString ParticipantId = ToString(Participant);
 		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnRoomLeftUpdate(Participant [%s] left the room.)"), *ParticipantId);
+
+		if (ParticipantId == StreamerId)
+		{
+			return;
+		}
 
 		// Remove the player
 		DeletePlayerSession(ParticipantId);
@@ -1566,10 +1591,12 @@ namespace UE::PixelStreaming2
 		AudioTrackPlayerIdMap.Add(reinterpret_cast<uintptr_t>(AudioTrack), ParticipantId);
 		if (ParticipantId == StreamerId)
 		{
+			// NOTE: we don't broadcast the audio track open for a streamer
 			AudioSource = FEpicRtcAudioSource::Create(AudioTrack, TickableTasks->GetAudioCapturer());
 		}
 		else
 		{
+			OnAudioTrackOpen(ParticipantId, bIsRemote);
 			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 			{
 				if (bIsRemote)
@@ -1582,8 +1609,6 @@ namespace UE::PixelStreaming2
 				}
 			}
 		}
-
-		OnAudioTrackOpen(ParticipantId, bIsRemote);
 	}
 
 	void FEpicRtcStreamer::OnVideoTrackUpdate(EpicRtcParticipantInterface* ParticipantInterface, EpicRtcVideoTrackInterface* VideoTrack)
@@ -1597,10 +1622,12 @@ namespace UE::PixelStreaming2
 		VideoTrackPlayerIdMap.Add(reinterpret_cast<uintptr_t>(VideoTrack), ParticipantId);
 		if (ParticipantId == StreamerId)
 		{
+			// NOTE: we don't broadcast the video track open for a streamer
 			VideoSource = FEpicRtcVideoSource::Create(VideoTrack, VideoCapturer, VideoSourceGroup);
 		}
 		else
 		{
+			OnVideoTrackOpen(ParticipantId, bIsRemote);
 			if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(ParticipantId); Participant.IsValid())
 			{
 				if (bIsRemote)
@@ -1616,8 +1643,6 @@ namespace UE::PixelStreaming2
 				}
 			}
 		}
-
-		OnVideoTrackOpen(ParticipantId, bIsRemote);
 	}
 
 	void FEpicRtcStreamer::OnDataTrackUpdate(EpicRtcParticipantInterface* ParticipantInterface, EpicRtcDataTrackInterface* DataTrack)

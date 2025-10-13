@@ -133,15 +133,15 @@ namespace UE::PixelStreaming2
 		if (UE::PixelStreaming2::IsDecoderSupported<FVideoDecoderConfigVP8>())
 		{
 			Codecs[EVideoCodec::VP8].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
-				EpicRtcVideoCodec::VP8,
-				UE::PixelStreaming2::IsHardwareDecoderSupported<FVideoDecoderConfigVP8>())));
+				EpicRtcVideoCodec::VP8
+			)));
 		}
 
 		if (UE::PixelStreaming2::IsDecoderSupported<FVideoDecoderConfigVP9>())
 		{
 			Codecs[EVideoCodec::VP9].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
-				EpicRtcVideoCodec::VP9,
-				UE::PixelStreaming2::IsHardwareDecoderSupported<FVideoDecoderConfigVP9>())));
+				EpicRtcVideoCodec::VP9
+			)));
 		}
 
 		if (UE::PixelStreaming2::IsDecoderSupported<FVideoDecoderConfigH264>())
@@ -149,19 +149,19 @@ namespace UE::PixelStreaming2
 			using namespace UE::AVCodecCore::H264;
 			Codecs[EVideoCodec::H264].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 				EpicRtcVideoCodec::H264,
-				UE::PixelStreaming2::IsHardwareDecoderSupported<FVideoDecoderConfigH264>(),
-				UE::PixelStreaming2::CreateH264Format(EH264Profile::ConstrainedBaseline, EH264Level::Level_3_1))));
+				UE::PixelStreaming2::CreateH264Format(EH264Profile::ConstrainedBaseline, EH264Level::Level_3_1)
+			)));
 			Codecs[EVideoCodec::H264].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
 				EpicRtcVideoCodec::H264,
-				UE::PixelStreaming2::IsHardwareDecoderSupported<FVideoDecoderConfigH264>(),
-				UE::PixelStreaming2::CreateH264Format(EH264Profile::Baseline, EH264Level::Level_3_1))));
+				UE::PixelStreaming2::CreateH264Format(EH264Profile::Baseline, EH264Level::Level_3_1)
+			)));
 		}
 
 		if (UE::PixelStreaming2::IsDecoderSupported<FVideoDecoderConfigAV1>())
 		{
 			Codecs[EVideoCodec::AV1].Add(TRefCountPtr<EpicRtcVideoCodecInfoInterface>(new FEpicRtcVideoCodecInfo(
-				EpicRtcVideoCodec::AV1,
-				UE::PixelStreaming2::IsHardwareDecoderSupported<FVideoDecoderConfigAV1>())));
+				EpicRtcVideoCodec::AV1
+			)));
 		}
 
 		return Codecs;

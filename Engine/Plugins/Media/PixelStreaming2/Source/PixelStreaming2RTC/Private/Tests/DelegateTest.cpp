@@ -353,13 +353,18 @@ namespace UE::PixelStreaming2
 
 		for (TSharedPtr<FMockPlayer>& Player : Players)
 		{
-			ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort]() { Player->Connect(PlayerPort); }))
-			ADD_LATENT_AUTOMATION_COMMAND(FSubscribePlayerAfterStreamerConnectedOrTimeout(5.0, Streamer, Player, StreamerName))
+			ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort, StreamerName]() { Player->Connect(PlayerPort, StreamerName); }))
+			ADD_LATENT_AUTOMATION_COMMAND(FCheckLambdaOrTimeout(TEXT("check player connected"), [Player]() { return Player->IsConnected(); }, 5.0))
 		}
 
 		for (TSharedPtr<FMockPlayer>& Player : Players)
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelOrTimeout(5.0, Player));
+		}
+
+		for (TSharedPtr<FMockPlayer>& Player : Players)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player]() { Player->Disconnect(TEXT("Disconnecting after tests")); }))
 		}
 
 		// Wait 1 second to ensure any websocket message have correctly flowed

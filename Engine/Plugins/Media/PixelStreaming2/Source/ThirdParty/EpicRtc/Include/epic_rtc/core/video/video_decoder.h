@@ -16,6 +16,7 @@ public:
     [[nodiscard]] virtual EPICRTC_API EpicRtcStringView GetName() const = 0;
     virtual EPICRTC_API EpicRtcVideoDecoderConfig GetConfig() const = 0;
     virtual EPICRTC_API EpicRtcMediaResult SetConfig(const EpicRtcVideoDecoderConfig& config) = 0;
+    virtual EPICRTC_API EpicRtcVideoDecoderInfo GetInfo() = 0;
     virtual EPICRTC_API EpicRtcMediaResult Decode(const EpicRtcEncodedVideoFrame& frame) = 0;
     virtual EPICRTC_API void RegisterCallback(EpicRtcVideoDecoderCallbackInterface* callback) = 0;
     virtual EPICRTC_API void Reset() = 0;

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AtomicOnceFlag.h"
 #include "EpicRtcTrack.h"
 #include "EpicRtcVideoCapturer.h"
 #include "VideoSource.h"
@@ -33,14 +32,12 @@ namespace UE::PixelStreaming2
 		UE_API virtual void ForceKeyFrame() override;
 
 		UE_API TRefCountPtr<EpicRtcVideoTrackInterface> GetVideoTrack();
-		
-		inline bool TriggerDisconnectFlag() { return bDisconnectFlag.Trigger(); };
+
 	private:
 		UE_API FEpicRtcVideoSource(TRefCountPtr<EpicRtcVideoTrackInterface> InVideoTrack, TSharedPtr<FEpicRtcVideoCapturer> InVideoCapturer);
 
 	private:
 		TSharedPtr<FEpicRtcVideoCapturer> VideoCapturer;
-		FAtomicOnceFlag					  bDisconnectFlag;
 	};
 } // namespace UE::PixelStreaming2
 
