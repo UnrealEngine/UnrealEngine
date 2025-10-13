@@ -120,6 +120,13 @@ public:
 	virtual uint64 BinarySearchClosestByTime(double Time) const { return ~0ull; }
 
 	/**
+	 * Gets the number of log message specs.
+	 *
+	 * @returns The current number of log message specs.
+	 */
+	virtual uint64 GetMessageSpecCount() const { return 0; }
+
+	/**
 	 * Gets the number of log categories.
 	 *
 	 * @returns The current number of log categories.
@@ -148,6 +155,20 @@ public:
 	 * @returns The number of inserts.
 	 */
 	virtual uint64 GetInsertCount() const { return 0; }
+
+	/**
+	 * Gets the total number of messages received with unknown message spec.
+	 *
+	 * @returns The total number of messages received with unknown message spec.
+	 */
+	virtual uint64 GetUnknownSpecTotalCount() const { return 0; }
+
+	/**
+	 * Gets the number of messages received with unknown message spec and still unresolved.
+	 *
+	 * @returns The number of messages received with unknown message spec and still unresolved.
+	 */
+	virtual uint64 GetUnresolvedSpecCount() const { return 0; }
 };
 
 class IEditableLogProvider
@@ -217,22 +238,37 @@ public:
 	virtual void UpdateMessageSpec(uint64 LogPoint, uint64 InCategoryPointer, const TCHAR* InFormatString, const TCHAR* InFile, int32 InLine, ELogVerbosity::Type InVerbosity) = 0;
 
 	/**
-	 * Appends a new instance of a message from the trace session.
-	 *
-	 * @param LogPoint The unique identity (memory address) of the message instrumentation.
-	 * @param Time The time in seconds of the event.
-	 * @param FormatArgs The arguments to use in conjunction with the spec's FormatString.
+	 * Updates information for a log message after message spec was updated.
 	 */
-	virtual void AppendMessage(uint64 LogPoint, double Time, const uint8* FormatArgs) = 0;
+	virtual void UpdateMessageSpec(uint64 LogPoint) {}
 
 	/**
 	 * Appends a new instance of a message from the trace session.
 	 *
 	 * @param LogPoint The unique identity (memory address) of the message instrumentation.
 	 * @param Time The time in seconds of the event.
-	 * @param Text The message text.
+	 * @param FormatArgs The arguments to use in conjunction with the spec's FormatString.
 	 */
-	virtual void AppendMessage(uint64 LogPoint, double Time, const TCHAR* Text) = 0;
+	UE_DEPRECATED(5.8, "Use AppendMessage(uint64, double, TArrayView<const uint8>) instead.")
+	virtual void AppendMessage(uint64 LogPoint, double Time, const uint8* FormatArgs) {}
+
+	/**
+	 * Appends a new instance of a message from the trace session.
+	 *
+	 * @param LogPoint The unique identity (memory address) of the message instrumentation.
+	 * @param Time The time in seconds of the event.
+	 * @param FormatArgsView The arguments to use in conjunction with the spec's FormatString.
+	 */
+	virtual void AppendMessage(uint64 LogPoint, double Time, TArrayView<const uint8> FormatArgsView) {}
+
+	/**
+	 * Appends a new instance of a message from the trace session.
+	 *
+	 * @param LogPoint The unique identity (memory address) of the message instrumentation.
+	 * @param Time The time in seconds of the event.
+	 * @param StoredText The persistent message text.
+	 */
+	virtual void AppendMessage(uint64 LogPoint, double Time, const TCHAR* StoredText) = 0;
 };
 
 TRACESERVICES_API FName GetLogProviderName();

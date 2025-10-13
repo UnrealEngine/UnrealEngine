@@ -2,11 +2,15 @@
 
 #pragma once
 
-#include "TraceServices/Model/Log.h"
+#include "CoreTypes.h"
+#include "Containers/Map.h"
 #include "Templates/SharedPointer.h"
+#include "Misc/OutputDeviceHelper.h"
+
+// TraceServices
 #include "Common/PagedArray.h"
 #include "Model/Tables.h"
-#include "Misc/OutputDeviceHelper.h"
+#include "TraceServices/Model/Log.h"
 
 namespace TraceServices
 {
@@ -36,7 +40,7 @@ class FLogProvider
 {
 public:
 	explicit FLogProvider(IAnalysisSession& Session);
-	virtual ~FLogProvider() {}
+	virtual ~FLogProvider();
 
 	//////////////////////////////////////////////////
 	// Read operations
@@ -46,17 +50,21 @@ public:
 	virtual void EnumerateMessagesByIndex(uint64 StartIndex, uint64 EndIndex, TFunctionRef<void(const FLogMessageInfo&)> Callback) const override;
 	virtual void EnumerateMessages(double StartTime, double EndTime, TFunctionRef<void(const FLogMessageInfo&)> Callback) const override;
 	virtual void ReverseEnumerateMessages(double StartTime, double EndTime, TFunctionRef<bool(const FLogMessageInfo&)> Callback) const override;
-	
+
 	virtual uint64 LowerBoundByTime(double Time) const override;
 	virtual uint64 UpperBoundByTime(double Time) const override;
 	virtual uint64 BinarySearchClosestByTime(double Time) const override;
+
+	virtual uint64 GetMessageSpecCount() const override { Session.ReadAccessCheck(); return MessageSpecs.Num(); }
 
 	virtual uint64 GetCategoryCount() const override { Session.ReadAccessCheck(); return Categories.Num(); }
 	virtual void EnumerateCategories(TFunctionRef<void(const FLogCategoryInfo&)> Callback) const override;
 
 	virtual const IUntypedTable& GetMessagesTable() const override { return MessagesTable; }
 
-	virtual uint64 GetInsertCount() const { Session.ReadAccessCheck(); return NumInserts; }
+	virtual uint64 GetInsertCount() const override { Session.ReadAccessCheck(); return NumInserts; }
+	virtual uint64 GetUnknownSpecTotalCount() const override { Session.ReadAccessCheck(); return NumUnknownSpecs; }
+	virtual uint64 GetUnresolvedSpecCount() const override { Session.ReadAccessCheck(); return uint64(MissingLogPoints.Num()); }
 
 	//////////////////////////////////////////////////
 	// Edit operations
@@ -70,14 +78,17 @@ public:
 	virtual void UpdateMessageFile(uint64 LogPoint, const TCHAR* InFile, int32 InLine) override;
 	virtual void UpdateMessageVerbosity(uint64 LogPoint, ELogVerbosity::Type InVerbosity) override;
 	virtual void UpdateMessageSpec(uint64 LogPoint, uint64 InCategoryPointer, const TCHAR* InFormatString, const TCHAR* InFile, int32 InLine, ELogVerbosity::Type InVerbosity) override;
+	virtual void UpdateMessageSpec(uint64 LogPoint) override;
+
 	virtual void AppendMessage(uint64 LogPoint, double Time, const uint8* FormatArgs) override;
-	virtual void AppendMessage(uint64 LogPoint, double Time, const TCHAR* Text) override;
+	virtual void AppendMessage(uint64 LogPoint, double Time, TArrayView<const uint8> FormatArgsView) override;
+	virtual void AppendMessage(uint64 LogPoint, double Time, const TCHAR* StoredText) override;
 	void AppendMessage(uint64 LogPoint, double Time, const FStringView Message);
 
 	//////////////////////////////////////////////////
 
 private:
-	FLogMessageInternal& AppendMessageInternal(double Time);
+	FLogMessageInternal& AppendMessageInternal(double Time, uint64* OutIndex = nullptr);
 	void AppendUnknownMessageInternal(uint64 LogPoint, double Time, const FStringView Message);
 	bool ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const;
 	bool ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<bool(const FLogMessageInfo&)> Callback) const;
@@ -87,16 +98,24 @@ private:
 		FormatBufferSize = 65536
 	};
 
+	struct FMissingMessage // message with missing spec
+	{
+		uint64 Index = ~0ull; // index in Messages array
+		uint8* FormatArgs = nullptr;
+	};
+
 	IAnalysisSession& Session;
-	TMap<uint64, FLogCategoryInfo*> CategoryMap;
-	TMap<uint64, FLogMessageSpec*> SpecMap;
+	TMap<uint64, FLogCategoryInfo*> CategoryMap; // CategoryPointer --> FLogCategoryInfo*
+	TMap<uint64, FLogMessageSpec*> SpecMap; // LogPoint --> FLogMessageSpec*
 	TPagedArray<FLogCategoryInfo> Categories;
 	TPagedArray<FLogMessageSpec> MessageSpecs;
 	TPagedArray<FLogMessageInternal> Messages;
 	TCHAR FormatBuffer[FormatBufferSize];
 	TCHAR TempBuffer[FormatBufferSize];
 	TTableView<FLogMessageInternal> MessagesTable;
-	uint64 NumInserts = 0;
+	TMultiMap<uint64, FMissingMessage> MissingLogPoints; // LogPoint --> FMissingMessage[]
+	uint64 NumInserts = 0; // total number of inserts (out of order messages)
+	uint64 NumUnknownSpecs = 0; // total number of log messages received with unknown spec
 };
 
 } // namespace TraceServices
