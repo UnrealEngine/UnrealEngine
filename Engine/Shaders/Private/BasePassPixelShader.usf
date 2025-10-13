@@ -2335,12 +2335,12 @@ void FPixelShaderInOut_MainPS(
 				#if SUBSTRATE_GBUFFER_FORMAT==1
 				Out.MRT[(GBUFFER_HAS_VELOCITY ? 2 : 1) + (GBUFFER_HAS_PRECSHADOWFACTOR ? 1 : 0)] = float4(SeparatedWaterMainDirLightLuminance * View.PreExposure, 1.0f);
 				#else
-				Out.MRT[(GBUFFER_HAS_VELOCITY ? 6 : 5) + (GBUFFER_HAS_PRECSHADOWFACTOR ? 1 : 0)] = float4(SeparatedWaterMainDirLightLuminance * View.PreExposure, 1.0f);
+				Out.MRT[(GBUFFER_HAS_VELOCITY ? 5 : 4)] = float4(SeparatedWaterMainDirLightLuminance * View.PreExposure, 1.0f);
 				#endif
 			#else
 			if (GBuffer.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
 			{
-				Out.MRT[(GBUFFER_HAS_VELOCITY ? 6 : 5) + (GBUFFER_HAS_PRECSHADOWFACTOR ? 1 : 0)] = float4(SeparatedWaterMainDirLightLuminance * View.PreExposure, 1.0f);
+				Out.MRT[(GBUFFER_HAS_VELOCITY ? 5 : 4)] = float4(SeparatedWaterMainDirLightLuminance * View.PreExposure, 1.0f);
 			}
 			#endif
 		#endif
