@@ -477,13 +477,13 @@ Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransact
 				}
 			}
 
-			Verse::FOpResult KeyResult = InstanceValue(Context, bTransactional, bMutable, Pair.Key, DefaultPair ? DefaultPair->Key.Get() : Verse::VValue(), Owner, InstanceGraph);
+			Verse::FOpResult KeyResult = InstanceValue(Context, bTransactional, bMutable, Pair.Key, DefaultPair ? DefaultPair->Key.Follow() : Verse::VValue(), Owner, InstanceGraph);
 			if (!KeyResult.IsReturn())
 			{
 				return KeyResult;
 			}
 			Verse::VValue InstancedKey = KeyResult.Value;
-			Verse::FOpResult ValueResult = InstanceValue(Context, bTransactional, bMutable, Pair.Value, DefaultPair ? DefaultPair->Value.Get() : Verse::VValue(), Owner, InstanceGraph);
+			Verse::FOpResult ValueResult = InstanceValue(Context, bTransactional, bMutable, Pair.Value, DefaultPair ? DefaultPair->Value.Follow() : Verse::VValue(), Owner, InstanceGraph);
 			if (!ValueResult.IsReturn())
 			{
 				return ValueResult;
