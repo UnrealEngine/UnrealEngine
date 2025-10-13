@@ -41,6 +41,19 @@ namespace UE::MetaHuman
 		}
 	}
 
+	// Copy the BGR channels of the decompressed image to the storage buffer discarding the alpha channel
+	static void FlattenImage(FImageView InImage, TArray<uint8>& OutBuffer)
+	{
+		TArrayView64<FColor> TextureImageView = InImage.AsBGRA8();
+		int32 CachedHFMapIndex = 0;
+		for (const FColor& Color : TextureImageView)
+		{
+			OutBuffer[CachedHFMapIndex++] = Color.R;
+			OutBuffer[CachedHFMapIndex++] = Color.G;
+			OutBuffer[CachedHFMapIndex++] = Color.B;
+		}
+	}
+
 	static bool SynthesizeAlbedoWithHFMap(EFaceTextureType InTextureType, FImageView InHFAlbedoImage, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
 		if (!InFaceTextureSynthesizer.IsValid())
@@ -53,6 +66,7 @@ namespace UE::MetaHuman
 		if (CachedSynthesizedImage.GetHeight() != InHFAlbedoImage.GetHeight() ||
 			CachedSynthesizedImage.GetWidth() != InHFAlbedoImage.GetWidth())
 		{
+			// This will be stored in the character data, so allocate the desired size here
 			CachedSynthesizedImage.Init(
 				InHFAlbedoImage.GetWidth(),
 				InHFAlbedoImage.GetHeight(),
@@ -63,28 +77,63 @@ namespace UE::MetaHuman
 		// Store the HF map to a temp buffer in the Character Data
 		const int32 AlbedoMapIndex = static_cast<int32>(InTextureType);
 		TArray<uint8>& CacheHFMap = InCharacterData->CachedHFAlbedoMaps[AlbedoMapIndex];
-		const int64 RequiredBufferSize = InHFAlbedoImage.GetWidth() * InHFAlbedoImage.GetHeight() * 3;
-		if (CacheHFMap.Num() != RequiredBufferSize)
-		{
-			CacheHFMap.SetNumUninitialized(RequiredBufferSize, EAllowShrinking::Yes);
-		}
 
-		// Copy the BGR channels of the decompressed image to the storage buffer
-		TArrayView64<FColor> TextureImageView = InHFAlbedoImage.AsBGRA8();
-		int32 CachedHFMapIndex = 0;
-		for (const FColor& Color : TextureImageView)
-		{
-			CacheHFMap[CachedHFMapIndex++] = Color.R;
-			CacheHFMap[CachedHFMapIndex++] = Color.G;
-			CacheHFMap[CachedHFMapIndex++] = Color.B;
-		}
+		const FInt32Point BaseColorResolution = InMetaHumanCharacter->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
+		const bool bIsAnimatedColorMap = EFaceTextureType::Basecolor_Animated_CM1 <= InTextureType && InTextureType <= EFaceTextureType::Basecolor_Animated_CM3;
+		const bool bNeedsResizing = bIsAnimatedColorMap && BaseColorResolution.X != InHFAlbedoImage.GetWidth() && BaseColorResolution.Y != InHFAlbedoImage.GetHeight();
 
-		// Synthesize the new image
-		return FMetaHumanCharacterTextureSynthesis::SynthesizeFaceAlbedoWithHFMap(InTextureType,
-																				InMetaHumanCharacter->SkinSettings.Skin,
-																				InFaceTextureSynthesizer,
-																				InCharacterData->CachedHFAlbedoMaps,
-																				InCharacterData->CachedSynthesizedImages[InTextureType]);
+		if (bNeedsResizing)
+		{
+			// The resolution of animated maps must match that of the Base Color for texture synthesis to finish locally
+			// so resize the animated map to match the base color for synthesis and then resize it back to its target size
+
+			FImage ResizedAnimMap;
+			FImageCore::ResizeImageAllocDest(InHFAlbedoImage, ResizedAnimMap, BaseColorResolution.X, BaseColorResolution.Y);
+
+			// The required buffer size will be the same as the base color
+			const int64 RequiredBufferSize = InCharacterData->CachedHFAlbedoMaps[(int32) EFaceTextureType::Basecolor].Num();
+
+			if (CacheHFMap.Num() != RequiredBufferSize)
+			{
+				CacheHFMap.SetNumUninitialized(RequiredBufferSize, EAllowShrinking::Yes);
+			}
+
+			// Copy the BGR channels of the decompressed animated map to the storage buffer
+			FlattenImage(ResizedAnimMap, CacheHFMap);
+			
+			// Synthesize the new image
+			const bool bOk = FMetaHumanCharacterTextureSynthesis::SynthesizeFaceAlbedoWithHFMap(InTextureType,
+																								InMetaHumanCharacter->SkinSettings.Skin,
+																								InFaceTextureSynthesizer,
+																								InCharacterData->CachedHFAlbedoMaps,
+																								ResizedAnimMap);
+
+			if (bOk)
+			{
+				// Finally, resize the image for it to be the size the user wants
+				FImageCore::ResizeImage(ResizedAnimMap, CachedSynthesizedImage);
+			}
+			
+			return bOk;
+		}
+		else
+		{
+			const int64 RequiredBufferSize = InHFAlbedoImage.GetWidth() * InHFAlbedoImage.GetHeight() * 3;
+
+			if (CacheHFMap.Num() != RequiredBufferSize)
+			{
+				CacheHFMap.SetNumUninitialized(RequiredBufferSize, EAllowShrinking::Yes);
+			}
+
+			FlattenImage(InHFAlbedoImage, CacheHFMap);
+
+			// Synthesize the new image
+			return FMetaHumanCharacterTextureSynthesis::SynthesizeFaceAlbedoWithHFMap(InTextureType,
+																					  InMetaHumanCharacter->SkinSettings.Skin,
+																					  InFaceTextureSynthesizer,
+																					  InCharacterData->CachedHFAlbedoMaps,
+																					  CachedSynthesizedImage);
+		}
 	}
 }
 

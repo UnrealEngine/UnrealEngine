@@ -761,6 +761,82 @@ bool FMetaHumanCharacterEditorTeethEyelashesPropertiesTest::RunTest(const FStrin
 	return true;
 }
 
+// Ensures requesting mixed resolutions works as expected from MH-16562
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterRequestTexturesMixedResolutions, "MetaHumanCreator.TextureSynthesis.MixedResolutions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterRequestTexturesMixedResolutions::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	UTEST_NOT_NULL_EXPR(Subsystem);
+
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>();
+
+	UTEST_NOT_NULL_EXPR(Character);
+
+	Subsystem->InitializeMetaHumanCharacter(Character);
+
+	// Request lower resolution animated maps compared to base color
+	Character->SkinSettings.DesiredTextureSourcesResolutions.FaceAlbedo = ERequestTextureResolution::Res4k;
+	Character->SkinSettings.DesiredTextureSourcesResolutions.FaceAnimatedMaps = ERequestTextureResolution::Res2k;
+	Character->SkinSettings.DesiredTextureSourcesResolutions.FaceNormal = ERequestTextureResolution::Res8k;
+
+	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Character));
+
+	// Do TDS authentication, if requested
+	TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = MakeTDSScopedExchangeCodeHandler();
+	UTEST_TRUE("Exchange code succesfully generated", !ScopedExchangeHandler.IsValid() || ScopedExchangeHandler->HasExchangeCode());
+
+	Subsystem->RequestTextureSources(Character,
+									 FMetaHumanCharacterTextureRequestParams
+									 {
+										.bReportProgress = false,
+										.bBlocking = true,
+									 });
+
+	auto IsSameResolution = [Character](EFaceTextureType TextureType, ERequestTextureResolution Target)
+		{
+			const FInt32Point Resolution = Character->GetSynthesizedFaceTexturesResolution(TextureType);
+			return Resolution.X == (int32) Target && Resolution.Y == (int32) Target;
+		};
+
+	UTEST_TRUE("Face Abedo is 4k", IsSameResolution(EFaceTextureType::Basecolor, ERequestTextureResolution::Res4k));
+	UTEST_TRUE("Face Animated CM1 is 2k", IsSameResolution(EFaceTextureType::Basecolor_Animated_CM1, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Animated CM2 is 2k", IsSameResolution(EFaceTextureType::Basecolor_Animated_CM2, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Animated CM2 is 2k", IsSameResolution(EFaceTextureType::Basecolor_Animated_CM2, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Normal is 8k", IsSameResolution(EFaceTextureType::Normal, ERequestTextureResolution::Res8k));
+	UTEST_TRUE("Face Animated WM1 is 2k", IsSameResolution(EFaceTextureType::Normal_Animated_WM1, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Animated WM2 is 2k", IsSameResolution(EFaceTextureType::Normal_Animated_WM2, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Animated WM3 is 2k", IsSameResolution(EFaceTextureType::Normal_Animated_WM3, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Cavity is 2k", IsSameResolution(EFaceTextureType::Cavity, ERequestTextureResolution::Res2k));
+
+	// Request higher resolution animated maps compared to base color
+	Character->SkinSettings.DesiredTextureSourcesResolutions.FaceAlbedo = ERequestTextureResolution::Res2k;
+	Character->SkinSettings.DesiredTextureSourcesResolutions.FaceAnimatedMaps = ERequestTextureResolution::Res4k;
+	Character->SkinSettings.DesiredTextureSourcesResolutions.FaceNormal = ERequestTextureResolution::Res2k;
+
+	Subsystem->RequestTextureSources(Character,
+									 FMetaHumanCharacterTextureRequestParams
+									 {
+										.bReportProgress = false,
+										.bBlocking = true,
+									 });
+
+	UTEST_TRUE("Face Abedo is 2k", IsSameResolution(EFaceTextureType::Basecolor, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Animated CM1 is 4k", IsSameResolution(EFaceTextureType::Basecolor_Animated_CM1, ERequestTextureResolution::Res4k));
+	UTEST_TRUE("Face Animated CM2 is 4k", IsSameResolution(EFaceTextureType::Basecolor_Animated_CM2, ERequestTextureResolution::Res4k));
+	UTEST_TRUE("Face Animated CM2 is 4k", IsSameResolution(EFaceTextureType::Basecolor_Animated_CM2, ERequestTextureResolution::Res4k));
+	UTEST_TRUE("Face Normal is 2k", IsSameResolution(EFaceTextureType::Normal, ERequestTextureResolution::Res2k));
+	UTEST_TRUE("Face Animated WM1 is 4k", IsSameResolution(EFaceTextureType::Normal_Animated_WM1, ERequestTextureResolution::Res4k));
+	UTEST_TRUE("Face Animated WM2 is 4k", IsSameResolution(EFaceTextureType::Normal_Animated_WM2, ERequestTextureResolution::Res4k));
+	UTEST_TRUE("Face Animated WM3 is 4k", IsSameResolution(EFaceTextureType::Normal_Animated_WM3, ERequestTextureResolution::Res4k));
+	UTEST_TRUE("Face Cavity is 2k", IsSameResolution(EFaceTextureType::Cavity, ERequestTextureResolution::Res2k));
+
+	Subsystem->RemoveObjectToEdit(Character);
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterSynthesizeAndUpdateTexturesTest, "MetaHumanCreator.TextureSynthesis.SynthesizeAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanCharacterSynthesizeAndUpdateTexturesTest::RunTest(const FString& InParams)
