@@ -24,12 +24,15 @@ struct FRigVMFunction_DeltaFromPreviousFloat : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to compute the delta of
 	UPROPERTY(meta = (Input))
 	float Value;
 
+	// The resulting delta from the previous iteration
 	UPROPERTY(meta=(Output))
 	float Delta;
 
+	// The value from the previous iteration
 	UPROPERTY(meta=(Output))
 	float PreviousValue;
 
@@ -57,12 +60,15 @@ struct FRigVMFunction_DeltaFromPreviousVector : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to compute the delta of
 	UPROPERTY(meta = (Input))
 	FVector Value;
 
+	// The resulting delta from the previous iteration
 	UPROPERTY(meta=(Output))
 	FVector Delta;
 
+	// The value from the previous iteration
 	UPROPERTY(meta=(Output))
 	FVector PreviousValue;
 
@@ -90,12 +96,15 @@ struct FRigVMFunction_DeltaFromPreviousQuat : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to compute the delta of
 	UPROPERTY(meta = (Input))
 	FQuat Value;
 
+	// The resulting delta from the previous iteration
 	UPROPERTY(meta=(Output))
 	FQuat Delta;
 
+	// The value from the previous iteration
 	UPROPERTY(meta=(Output))
 	FQuat PreviousValue;
 
@@ -123,12 +132,15 @@ struct FRigVMFunction_DeltaFromPreviousTransform : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input value to compute the delta of
 	UPROPERTY(meta = (Input))
 	FTransform Value;
 
+	// The resulting delta from the previous iteration
 	UPROPERTY(meta=(Output))
 	FTransform Delta;
 
+	// The value from the previous iteration
 	UPROPERTY(meta=(Output))
 	FTransform PreviousValue;
 

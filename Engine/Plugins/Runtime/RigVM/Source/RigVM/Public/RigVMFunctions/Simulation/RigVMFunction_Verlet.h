@@ -28,6 +28,7 @@ struct FRigVMFunction_VerletIntegrateVector : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The target value to interpolate / integrate towards
 	UPROPERTY(meta = (Input))
 	FVector Target;
 
@@ -47,12 +48,15 @@ struct FRigVMFunction_VerletIntegrateVector : public FRigVMFunction_SimBase
 	UPROPERTY(meta = (Input))
 	FVector Force;
 
+	// The resulting simulated position
 	UPROPERTY(meta = (Output))
 	FVector Position;
 
+	// The resulting simulated velocity
 	UPROPERTY(meta = (Output))
 	FVector Velocity;
 
+	// The resulting simulated acceleration
 	UPROPERTY(meta = (Output))
 	FVector Acceleration;
 

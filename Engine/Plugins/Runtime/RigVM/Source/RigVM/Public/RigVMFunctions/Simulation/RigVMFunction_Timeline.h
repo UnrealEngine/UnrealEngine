@@ -25,9 +25,11 @@ struct FRigVMFunction_Timeline : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The speed to apply to the played back time
 	UPROPERTY(meta = (Input))
 	float Speed;
 
+	// The played back / accumulated time in seconds
 	UPROPERTY(meta=(Output))
 	float Time;
 
@@ -62,6 +64,7 @@ struct FRigVMFunction_TimeLoop : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The speed to play-back the time at
 	UPROPERTY(meta = (Input))
 	float Speed;
 

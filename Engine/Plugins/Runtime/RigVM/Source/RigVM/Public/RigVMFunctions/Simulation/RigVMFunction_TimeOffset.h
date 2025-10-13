@@ -44,6 +44,7 @@ struct FRigVMFunction_TimeOffsetFloat : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Input, Constant))
 	float TimeRange;
 
+	// The resulting offset value
 	UPROPERTY(meta=(Output))
 	float Result;
 
@@ -99,6 +100,7 @@ struct FRigVMFunction_TimeOffsetVector : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Input, Constant))
 	float TimeRange;
 
+	// The resulting offset value
 	UPROPERTY(meta=(Output))
 	FVector Result;
 
@@ -154,6 +156,7 @@ struct FRigVMFunction_TimeOffsetTransform : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Input, Constant))
 	float TimeRange;
 
+	// The resulting offset value
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 

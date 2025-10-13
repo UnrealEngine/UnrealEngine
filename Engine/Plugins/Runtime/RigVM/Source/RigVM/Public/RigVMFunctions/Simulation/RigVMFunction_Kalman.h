@@ -26,12 +26,15 @@ struct FRigVMFunction_KalmanFloat : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The value to filter
 	UPROPERTY(meta = (Input))
 	float Value;
 
+	// The buffer size to use (the higher the more precise)
 	UPROPERTY(meta=(Input, Constant))
 	int32 BufferSize;
 
+	// The resulting averaged / filtered value
 	UPROPERTY(meta=(Output))
 	float Result;
 
@@ -63,12 +66,15 @@ struct FRigVMFunction_KalmanVector : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The value to filter
 	UPROPERTY(meta = (Input))
 	FVector Value;
 
+	// The buffer size to use (the higher the more precise)
 	UPROPERTY(meta=(Input, Constant))
 	int32 BufferSize;
 
+	// The resulting averaged / filtered value
 	UPROPERTY(meta=(Output))
 	FVector Result;
 
@@ -100,12 +106,15 @@ struct FRigVMFunction_KalmanTransform : public FRigVMFunction_SimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The value to filter
 	UPROPERTY(meta = (Input))
 	FTransform Value;
 
+	// The buffer size to use (the higher the more precise)
 	UPROPERTY(meta=(Input, Constant))
 	int32 BufferSize;
 
+	// The resulting averaged / filtered value
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 
