@@ -452,7 +452,17 @@ namespace Chaos
 			return MRewindData.Get();
 		}
 
+		const FRewindData* GetRewindData() const
+		{
+			return MRewindData.Get();
+		}
+
 		IRewindCallback* GetRewindCallback()
+		{
+			return MRewindCallback.Get();
+		}
+
+		const IRewindCallback* GetRewindCallback() const
 		{
 			return MRewindCallback.Get();
 		}
