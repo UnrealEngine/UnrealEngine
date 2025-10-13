@@ -107,7 +107,7 @@ const JobBreadCrumbs: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDe
 
    let crumbTitle = `${clText}`;
    if (stream) {
-      crumbTitle = `${stream.fullname} - ${clText}`;
+      crumbTitle = `${stream.fullname} - ${jobData.name} - ${clText}`;
    }
 
    if (stepId) {
