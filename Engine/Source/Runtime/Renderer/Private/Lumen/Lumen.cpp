@@ -127,8 +127,25 @@ namespace Lumen
 	bool AnyLumenHardwareRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
 	{
 #if RHI_RAYTRACING
+		// Set to true if any view has Lumen GI because some ray tracing passes in Lumen scene
+		// lighting dispatch for all views if at least one of the views has Lumen GI
+		bool bLumenGI = false;
+		for (int32 ViewIndex = 0; ViewIndex < View.Family->Views.Num(); ++ViewIndex)
+		{
+			const FSceneView* SceneView = View.Family->Views[ViewIndex];
 
-		const bool bLumenGI = ShouldRenderLumenDiffuseGI(Scene, View);
+			if (SceneView && SceneView->bIsViewInfo)
+			{
+				const FViewInfo& OtherView = *(const FViewInfo*)SceneView;
+
+				if (ShouldRenderLumenDiffuseGI(Scene, OtherView))
+				{
+					bLumenGI = true;
+					break;
+				}
+			}
+		}
+
 		const bool bLumenReflections = ShouldRenderLumenReflections(View);
 
 		if (bLumenGI
