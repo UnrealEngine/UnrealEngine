@@ -1791,12 +1791,26 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
 	const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout();
+	const FGBufferBindings& GBufferBindings = SceneTextures.Config.GBufferBindings[GBufferLayout];
 	TStaticArray<FTextureRenderTargetBinding, MaxSimultaneousRenderTargets> BasePassTextures;
 	uint32 BasePassTextureCount = SceneTextures.GetGBufferRenderTargets(BasePassTextures, GBufferLayout);
 	if(IsWaterSeparateMainDirLightEnabled(Scene->GetShaderPlatform()))
 	{
+		const bool bUsesSubstrateAdaptiveGBufferFormat = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
+		int32 SeparateMainDirLightIndex = INDEX_NONE;
+		if (bUsesSubstrateAdaptiveGBufferFormat)
+		{
+			SeparateMainDirLightIndex = BasePassTextureCount++;
+		}
+		else
+		{
+			// SLW never uses GBufferD (CustomData) and we want to tightly pack RTVs so there's space for UAVs after the RTV range (D3D11.0 only supports a total of 8 RTVs and UAVs and they must have non-overlapping ranges).
+			check(GBufferBindings.GBufferD.Index >= 0 && GBufferBindings.GBufferD.Index < MaxSimultaneousRenderTargets);
+			SeparateMainDirLightIndex = GBufferBindings.GBufferD.Index;
+		}
+		
 		const bool bNeverClear = true;
-		BasePassTextures[BasePassTextureCount++] = FTextureRenderTargetBinding(SceneWithoutWaterTextures.SeparatedMainDirLightTexture, bNeverClear);
+		BasePassTextures[SeparateMainDirLightIndex] = FTextureRenderTargetBinding(SceneWithoutWaterTextures.SeparatedMainDirLightTexture, bNeverClear);
 	}
 	Substrate::AppendSubstrateMRTs(*this, BasePassTextureCount, BasePassTextures);
 	TArrayView<FTextureRenderTargetBinding> BasePassTexturesView = MakeArrayView(BasePassTextures.GetData(), BasePassTextureCount);
@@ -1842,7 +1856,6 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 		PassParameters->RenderTargets.DepthStencil = DepthStencilBinding;
 
 		// Make sure to clear the velocity texture if it wasn't already written to. This can be the case if the velocity pass is set to "Write after base pass".
-		const FGBufferBindings& GBufferBindings = SceneTextures.Config.GBufferBindings[GBufferLayout];
 		if (GBufferBindings.GBufferVelocity.Index > 0 && GBufferBindings.GBufferVelocity.Index < (int32)BasePassTextureCount && !HasBeenProduced(SceneTextures.Velocity))
 		{
 			PassParameters->RenderTargets[GBufferBindings.GBufferVelocity.Index].SetLoadAction(ERenderTargetLoadAction::EClear);
@@ -2054,7 +2067,21 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 		SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, true /*bSetupDepthStencil*/, GBufferLayout);
 		if (IsWaterSeparateMainDirLightEnabled(GMaxRHIShaderPlatform))
 		{
-			AddRenderTargetInfo(PF_FloatR11G11B10, TexCreate_ShaderResource | TexCreate_RenderTargetable, RenderTargetsInfo);
+			const bool bUsesSubstrateAdaptiveGBufferFormat = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(GMaxRHIShaderPlatform);
+			int32 SeparateMainDirLightIndex = INDEX_NONE;
+			if (bUsesSubstrateAdaptiveGBufferFormat)
+			{
+				SeparateMainDirLightIndex = RenderTargetsInfo.RenderTargetsEnabled++;
+			}
+			else
+			{
+				const FGBufferBindings& GBufferBindings = SceneTexturesConfig.GBufferBindings[GBufferLayout];
+				// SLW never uses GBufferD (CustomData) and we want to tightly pack RTVs so there's space for UAVs after the RTV range (D3D11.0 only supports a total of 8 RTVs and UAVs and they must have non-overlapping ranges).
+				check(GBufferBindings.GBufferD.Index >= 0 && GBufferBindings.GBufferD.Index < MaxSimultaneousRenderTargets);
+				SeparateMainDirLightIndex = GBufferBindings.GBufferD.Index;
+			}
+			RenderTargetsInfo.RenderTargetFormats[SeparateMainDirLightIndex] = PF_FloatR11G11B10;
+			RenderTargetsInfo.RenderTargetFlags[SeparateMainDirLightIndex] = TexCreate_ShaderResource | TexCreate_RenderTargetable;
 		}
 
 		const bool bHasDepthPrepass = IsSingleLayerWaterDepthPrepassEnabled(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel);

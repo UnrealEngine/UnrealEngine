@@ -371,13 +371,11 @@ FGBufferInfo RENDERCORE_API FetchLegacyGBufferInfo(const FGBufferParams& Params)
 	{
 		TargetGBufferD = 4;
 		Info.Targets[4].Init(GBT_Unorm_8_8_8_8,  TEXT("GBufferD"), false,  true,  true,  true);
-		TargetSeparatedMainDirLight = 5;
 
 		if (Params.bHasPrecShadowFactor)
 		{
 			TargetGBufferE = 5;
 			Info.Targets[5].Init(GBT_Unorm_8_8_8_8, TEXT("GBufferE"), false, true, true, true);
-			TargetSeparatedMainDirLight = 6;
 		}
 	}
 	else if (Params.bHasVelocity)
@@ -388,13 +386,11 @@ FGBufferInfo RENDERCORE_API FetchLegacyGBufferInfo(const FGBufferParams& Params)
 		// note the false for use extra flags for velocity, not quite sure of all the ramifications, but this keeps it consistent with previous usage
 		Info.Targets[4].Init(Params.bUsesVelocityDepth ? GBT_Unorm_16_16_16_16 : (IsAndroidOpenGLESPlatform(Params.ShaderPlatform) ? GBT_Float_16_16 : GBT_Unorm_16_16), TEXT("Velocity"), false, true, true, false);
 		Info.Targets[5].Init(GBT_Unorm_8_8_8_8, TEXT("GBufferD"), false, true, true, true);
-		TargetSeparatedMainDirLight = 6;
 
 		if (Params.bHasPrecShadowFactor)
 		{
 			TargetGBufferE = 6;
 			Info.Targets[6].Init(GBT_Unorm_8_8_8_8, TEXT("GBufferE"), false, true, true, false);
-			TargetSeparatedMainDirLight = 7;
 		}
 	}
 	else if (Params.bHasTangent)
@@ -403,12 +399,10 @@ FGBufferInfo RENDERCORE_API FetchLegacyGBufferInfo(const FGBufferParams& Params)
 		TargetGBufferD = 5;
 		Info.Targets[4].Init(GBT_Unorm_8_8_8_8,  TEXT("GBufferF"), false,  true,  true,  true);
 		Info.Targets[5].Init(GBT_Unorm_8_8_8_8, TEXT("GBufferD"), false, true, true, true);
-		TargetSeparatedMainDirLight = 6;
 		if (Params.bHasPrecShadowFactor)
 		{
 			TargetGBufferE = 6;
 			Info.Targets[6].Init(GBT_Unorm_8_8_8_8, TEXT("GBufferE"), false, true, true, true);
-			TargetSeparatedMainDirLight = 7;
 		}
 	}
 	else
@@ -416,6 +410,9 @@ FGBufferInfo RENDERCORE_API FetchLegacyGBufferInfo(const FGBufferParams& Params)
 		// should never hit this path
 		check(0);
 	}
+
+	// SLW never uses GBufferD (CustomData) and we want to tightly pack RTVs so there's space for UAVs after the RTV range (D3D11.0 only supports a total of 8 RTVs and UAVs and they must have non-overlapping ranges).
+	TargetSeparatedMainDirLight = TargetGBufferD;
 
 	// this value isn't correct, because it doesn't respect the scene color format cvar, but it's ignored anyways
 	// so it's ok for now
