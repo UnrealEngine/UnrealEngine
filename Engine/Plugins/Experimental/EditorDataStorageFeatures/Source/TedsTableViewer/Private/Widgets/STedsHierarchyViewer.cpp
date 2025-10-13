@@ -113,11 +113,6 @@ namespace UE::Editor::DataStorage
 		CreateInternalWidget();
 	}
 
-	TSharedPtr<FTedsTableViewerModel> SHierarchyViewer::GetModel() const
-	{
-		return Model;
-	}
-
 	void SHierarchyViewer::AddWidgetColumns()
 	{
 		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
@@ -210,9 +205,14 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void SHierarchyViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns)
+	void SHierarchyViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
 	{
-		Model->SetColumns(Columns);
+		Model->SetQueryStack(InRowQueryStack);
+	}
+
+	void SHierarchyViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
+	{
+		Model->SetColumns(InColumns);
 		RefreshColumnWidgets();
 	}
 

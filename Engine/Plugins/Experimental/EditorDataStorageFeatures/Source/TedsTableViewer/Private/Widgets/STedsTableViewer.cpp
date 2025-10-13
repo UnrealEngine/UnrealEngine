@@ -169,9 +169,14 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void STedsTableViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns)
+	void STedsTableViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
 	{
-		Model->SetColumns(Columns);
+		Model->SetQueryStack(InRowQueryStack);
+	}
+
+	void STedsTableViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
+	{
+		Model->SetColumns(InColumns);
 		RefreshColumnWidgets();
 	}
 

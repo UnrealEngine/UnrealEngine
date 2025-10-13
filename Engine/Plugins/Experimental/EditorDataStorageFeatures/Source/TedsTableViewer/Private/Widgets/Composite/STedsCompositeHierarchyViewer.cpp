@@ -45,11 +45,11 @@ namespace UE::Editor::DataStorage
 					.UseSectionsForCategories(InArgs._UseSectionsForCategories)
 					.OnPostFiltersChanged_Lambda([this]()
 					{
-						if (Model && FilterNode.IsValid())
+						if (HierarchyViewer.IsValid() && FilterNode.IsValid())
 						{
 							// Forward the updated FilterNode to the Model QueryStack since it holds a static copy to the old filter node
 							// Only called when the filters have changed, meaning the query stack has to be recomputed
-							Model->SetQueryStack(FilterNode);
+							HierarchyViewer->SetQueryStack(FilterNode);
 						}
 					});
 
@@ -103,9 +103,16 @@ namespace UE::Editor::DataStorage
 		}
 
 		HierarchyViewerArgs.AllNodeProvider(QueryStackNode);
-		HierarchyViewer->Construct(HierarchyViewerArgs, MoveTemp(InHierarchyInterface));
-
-		Model = HierarchyViewer->GetModel();
+		SAssignNew(HierarchyViewer, SHierarchyViewer, MoveTemp(InHierarchyInterface))
+			.AllNodeProvider(HierarchyViewerArgs._AllNodeProvider)
+			.Columns(HierarchyViewerArgs._Columns)
+			.EmptyRowsMessage(HierarchyViewerArgs._EmptyRowsMessage)
+			.CellWidgetPurpose(HierarchyViewerArgs._CellWidgetPurpose)
+			.HeaderWidgetPurpose(HierarchyViewerArgs._HeaderWidgetPurpose)
+			.ColumnMetaData(HierarchyViewerArgs._ColumnMetaData)
+			.ListSelectionMode(HierarchyViewerArgs._ListSelectionMode)
+			.DefaultExpansionState(HierarchyViewerArgs._DefaultExpansionState)
+			.OnSelectionChanged(HierarchyViewerArgs._OnSelectionChanged);
 		
 		ContentWidget->AddSlot()
 		[
@@ -116,6 +123,11 @@ namespace UE::Editor::DataStorage
 		[
 			ContentWidget.ToSharedRef()
 		];
+	}
+
+	void STedsCompositeHierarchyViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
+	{
+		HierarchyViewer->SetQueryStack(InRowQueryStack);
 	}
 
 	void STedsCompositeHierarchyViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
@@ -155,7 +167,7 @@ namespace UE::Editor::DataStorage
 
 	TSharedRef<SWidget> STedsCompositeHierarchyViewer::AsWidget()
 	{
-		return AsShared();
+		return HierarchyViewer->AsWidget();
 	}
 
 	bool STedsCompositeHierarchyViewer::IsSelected(RowHandle InRow) const

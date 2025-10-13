@@ -30,7 +30,7 @@ namespace UE::Editor::DataStorage
      *			.CellWidgetPurpose(PurposeId)
 	 *		.Filters(MyCustomFilterArray);
 	 */
-	class STedsCompositeHierarchyViewer : public SHierarchyViewer
+	class STedsCompositeHierarchyViewer :  public SCompoundWidget, public ITableViewer
 	{
 	public:
 
@@ -66,6 +66,9 @@ namespace UE::Editor::DataStorage
 		
 		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs, TSharedPtr<IHierarchyViewerDataInterface> InHierarchyInterface);
 
+		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
+		TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
+
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns) override;
 
@@ -94,15 +97,6 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 
 	private:
-		// The actual height of each item
-		TAttribute<float> ItemHeight;
-
-		// The actual padding between each item
-		TAttribute<FMargin> ItemPadding;
-
-		// Our model class
-		TSharedPtr<FTedsTableViewerModel> Model;
-
 		// Row Node passed to the SearchBox that receives the searched result
 		TSharedPtr<QueryStack::IRowNode> SearchNode;
 
@@ -116,12 +110,6 @@ namespace UE::Editor::DataStorage
 		TSharedPtr<STedsFilterBar> FilterBar;
 		
 		// The actual HierarchyViewer widget that displays the rows
-		TSharedPtr<SHierarchyViewer> HierarchyViewer = MakeShared<SHierarchyViewer>();
-
-		// Delegate fired when the selection changes
-		FOnSelectionChanged OnSelectionChanged;
-
-		// The message to show in place of the table viewer when there are no rows provided by the current query stack
-		TAttribute<FText> EmptyRowsMessage;
+		TSharedPtr<SHierarchyViewer> HierarchyViewer;
 	};
 }

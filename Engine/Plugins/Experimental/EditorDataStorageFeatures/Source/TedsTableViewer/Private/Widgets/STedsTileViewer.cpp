@@ -168,6 +168,11 @@ namespace UE::Editor::DataStorage
 	{
 		return IsSelected(InRow) && TileView->GetNumItemsSelected() == 1;
 	}
+	
+	void STedsTileViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
+	{
+		Model->SetQueryStack(InRowQueryStack);
+	}
 
 	void STedsTileViewer::SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns)
 	{

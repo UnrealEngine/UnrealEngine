@@ -93,8 +93,11 @@ namespace UE::Editor::DataStorage
 			const FArguments& InArgs,
 			TSharedPtr<IHierarchyViewerDataInterface> InHierarchyInterface);
 
+		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
+		TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
+		
 		// Clear the current list of columns being displayed and set it to the given list
-		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns) override;
+		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns) override;
 
     	// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
 		// This means a new column for the hierarchy viewer
@@ -121,8 +124,6 @@ namespace UE::Editor::DataStorage
 
 		// Get if a specific row is selected exclusively
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
-
-		TEDSTABLEVIEWER_API TSharedPtr<FTedsTableViewerModel> GetModel() const;
 
 	protected:
 		
