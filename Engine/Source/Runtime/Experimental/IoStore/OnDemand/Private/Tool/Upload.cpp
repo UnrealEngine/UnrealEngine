@@ -3,6 +3,7 @@
 #if defined(UE_WITH_IAS_TOOL)
 
 #include "Command.h"
+#include "Common.h"
 
 #include "Async/Async.h"
 #include "Async/Mutex.h"
@@ -174,22 +175,6 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.MaxTocListCount		= FMath::Max(FMath::Min(Ret.MaxTocListCount, MaxTocListCount), MinTocListCount);
 	Ret.MaxTocDownloadCount = FMath::Max(FMath::Min(Ret.MaxTocDownloadCount, MaxTocDownloadCount), 1);
 
-	return Ret;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static FKeyChain LoadKeys(const FContext& Context)
-{
-	FKeyChain Ret;
-
-	auto Path = Context.Get<FStringView>(TEXT("-CryptoKeys"));
-	if (Path.IsEmpty())
-	{
-		return Ret;
-	}
-
-	// UE_LOG(LogIoStore, Display, TEXT("Parsing crypto keys from a crypto key cache file '%s'"), *CryptoKeysCacheFilename);
-	KeyChainUtilities::LoadKeyChainFromFile(Path.GetData(), Ret);
 	return Ret;
 }
 
@@ -987,7 +972,7 @@ static TArray<FString> GlobContainers(const FContext& Context)
 static int32 UploadCommandEntry(const FContext& Context)
 {
 	TArray<FString> Containers = GlobContainers(Context);
-	FKeyChain KeyChain = LoadKeys(Context);
+	FKeyChain KeyChain = Common::LoadCryptoKeys(Context);
 	FUploadParams Params = BuildUploadParams(Context);
 
 	TIoStatusOr<FUploadResult> Result = UploadContainerFiles(Params, Containers, KeyChain);

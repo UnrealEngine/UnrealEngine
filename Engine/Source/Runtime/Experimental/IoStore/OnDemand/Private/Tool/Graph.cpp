@@ -4,6 +4,7 @@
 
 #include "Graph.h"
 #include "Command.h"
+#include "Common.h"
 
 #include "HAL/FileManager.h"
 #include "HAL/Platform.h"
@@ -851,21 +852,6 @@ namespace GraphTool
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-static FKeyChain LoadCryptoKeys(const FContext& Context)
-{
-	FKeyChain Ret;
-
-	const FString Path = FString(Context.Get<FStringView>(TEXT("-CryptoKeys")));
-	if (Path.IsEmpty())
-	{
-		return Ret;
-	}
-
-	KeyChainUtilities::LoadKeyChainFromFile(*Path, Ret);
-	return Ret;
-}
-
-////////////////////////////////////////////////////////////////////////////////
 static TArray<FString> GlobContainers(const FContext& Context)
 {
 	IFileManager& Ifm = IFileManager::Get();
@@ -916,7 +902,7 @@ static int32 BuildGraphCommandEntry(const FContext& Context)
 	GPrintLogTimes = ELogTimes::None;
 
 	TArray<FString> Containers	= GraphTool::GlobContainers(Context);
-	FKeyChain		KeyChain	= GraphTool::LoadCryptoKeys(Context);	
+	FKeyChain		KeyChain	= Common::LoadCryptoKeys(Context);
 	FString			OutFilename	= FString(Context.Get<FStringView>(TEXT("-Out")));
 
 	if (Containers.IsEmpty())

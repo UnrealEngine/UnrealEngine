@@ -3,6 +3,7 @@
 #if defined(UE_WITH_IAS_TOOL)
 
 #include "Command.h"
+#include "Common.h"
 
 #include "Algo/Find.h"
 #include "Containers/StringView.h"
@@ -553,20 +554,6 @@ int32 WriteOnDemandToc(FOnDemandToc& OnDemandToc, const FString& ContainerName, 
 	}
 }
 
-static FKeyChain LoadCryptoKeys(const FContext& Context)
-{
-	FKeyChain Ret;
-
-	auto Path = Context.Get<FStringView>(TEXT("-CryptoKeys"));
-	if (Path.IsEmpty())
-	{
-		return Ret;
-	}
-
-	KeyChainUtilities::LoadKeyChainFromFile(Path.GetData(), Ret);
-	return Ret;
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 static int32 ChunkPluginCommandEntry(const FContext& Context)
 {
@@ -711,7 +698,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 
 	TMap<FGuid, FAES::FAESKey> EncryptionKeys;
 
-	FKeyChain KeyChain = LoadCryptoKeys(Context);
+	FKeyChain KeyChain = Common::LoadCryptoKeys(Context);
 	for (const TPair<FGuid, FNamedAESKey>& KeyPair : KeyChain.GetEncryptionKeys())
 	{
 		EncryptionKeys.Add(KeyPair.Key, KeyPair.Value.Key);
