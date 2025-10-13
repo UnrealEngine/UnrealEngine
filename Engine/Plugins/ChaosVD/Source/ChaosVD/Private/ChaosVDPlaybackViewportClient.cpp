@@ -29,8 +29,10 @@ FChaosVDPlaybackViewportClient::FChaosVDPlaybackViewportClient(const TSharedPtr<
 		GEngine->OnActorMoving().AddRaw(this, &FChaosVDPlaybackViewportClient::HandleActorMoving);
 	}
 
-	constexpr float DefaultFarClipPlaneOverride = 20000.0f;
+	// Set the default to infinity (the engine treats 0 as inifinity), because CVD's streaming system already handles what should be rendered
+	constexpr float DefaultFarClipPlaneOverride = 0.0f;
 	OverrideFarClipPlane(DefaultFarClipPlaneOverride);
+	OverrideNearClipPlane(UE_KINDA_SMALL_NUMBER);
 }
 
 FChaosVDPlaybackViewportClient::~FChaosVDPlaybackViewportClient()

@@ -17,6 +17,7 @@
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Settings/ChaosVDGeneralSettings.h"
+#include "Styling/StyleColors.h"
 #include "TEDS/ChaosVDParticleEditorDataFactory.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
@@ -361,6 +362,27 @@ void FChaosVDWorldOutlinerMode::OnDataStorageUpdateCompleted()
 		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingAddition, EPendingOperationType::Add);
 		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingRemoval, EPendingOperationType::Remove);
 	}
+}
+
+FText FChaosVDWorldOutlinerMode::GetStatusText() const
+{
+	if (CanPopulate())
+	{
+		const int32 PendingUpdated = RowsPendingAddition.Num() + RowsPendingRemoval.Num();
+		if (PendingUpdated > 0)
+		{
+			return FText::Format(LOCTEXT("SceneOutlinerUpdatingMessage", "Processing {0} changes..."), FText::AsNumber(PendingUpdated));
+		}
+
+		return FText::GetEmpty();
+	}
+	
+	return LOCTEXT("SceneOutlinerDisabledWarning", "Outliner updates are disabled during playback or scrubbing");
+}
+
+FSlateColor FChaosVDWorldOutlinerMode::GetStatusTextColor() const
+{
+	return CanPopulate() ? FStyleColors::Foreground : FStyleColors::Warning;
 }
 
 #undef LOCTEXT_NAMESPACE

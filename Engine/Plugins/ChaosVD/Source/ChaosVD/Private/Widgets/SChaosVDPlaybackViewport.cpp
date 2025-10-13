@@ -26,6 +26,7 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ToolMenus.h"
+#include "SStreamingStatus.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -393,6 +394,27 @@ void SChaosVDPlaybackViewport::ExecuteExternalViewportInvalidateRequest()
 void SChaosVDPlaybackViewport::OnFocusViewportToSelection()
 {
 	PlaybackViewportClient->FocusOnSelectedObject();
+}
+
+void SChaosVDPlaybackViewport::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder)
+{
+	if (ViewportOverlay)
+	{
+		ViewportOverlay->AddSlot(ZOrder)
+		[
+			InOverlaidWidget
+		];
+	}
+}
+
+void SChaosVDPlaybackViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	SEditorViewport::PopulateViewportOverlays(Overlay);
+
+	Overlay->AddSlot(0)
+	[
+		SNew(Chaos::VD::SStreamingStatus)
+	];
 }
 
 FReply SChaosVDPlaybackViewport::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)

@@ -24,6 +24,7 @@
 #include "Components/ChaosVDSceneQueryDataComponent.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
+#include "IAssetViewport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SWindowTitleBar.h"
 #include "Framework/Commands/UICommandList.h"
@@ -31,6 +32,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDesktopPlatform.h"
 #include "PropertyEditorModule.h"
+#include "SChaosVDPlaybackViewport.h"
 #include "SConnectionStatusBar.h"
 #include "Misc/MessageDialog.h"
 #include "StatusBarSubsystem.h"
@@ -224,6 +226,24 @@ SChaosVDMainTab::~SChaosVDMainTab()
 
 	FChaosVDExtensionsManager::Get().OnExtensionRegistered().RemoveAll(this);
 	CleanUpDisableCPUThrottlingDelegate();
+}
+
+void SChaosVDMainTab::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder, TSharedPtr<IAssetViewport> InViewport)
+{
+	if (InViewport)
+	{
+		InViewport->AddOverlayWidget(InOverlaidWidget, ZOrder);
+		return;
+	}
+
+	{
+		TSharedPtr<FChaosVDPlaybackViewportTab> PlaybackViewportTab = GetTabSpawnerInstance<FChaosVDPlaybackViewportTab>(FChaosVDTabID::PlaybackViewport).Pin();
+		TSharedPtr<SChaosVDPlaybackViewport> PlaybackViewportWidget = PlaybackViewportTab ? PlaybackViewportTab->GetPlaybackViewportWidget().Pin() : nullptr;
+		if (PlaybackViewportWidget)
+		{
+			PlaybackViewportWidget->AddViewportOverlayWidget(InOverlaidWidget, ZOrder);
+		}
+	}
 }
 
 void SChaosVDMainTab::ExtendMainToolbar()
@@ -665,18 +685,20 @@ FReply SChaosVDMainTab::BrowseAndOpenChaosVDRecording()
 				BrowseChaosVDRecordingFromFolder(TEXT(""), LoadingMode);
 				break;
 			}
-		case EChaosVDBrowseFileModalResponse::Profiling:
+		case EChaosVDBrowseFileModalResponse::CurrentSaveFolder:
 			{
-				BrowseChaosVDRecordingFromFolder(*FPaths::ProfilingDir(), LoadingMode);
+				UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
+				const FString FolderPath = Settings && !Settings->DefaultSavePathOverride.FilePath.IsEmpty() ? Settings->DefaultSavePathOverride.FilePath : FChaosVDTraceManager::GetDefaultSaveDirectoryPath();
+
+				BrowseChaosVDRecordingFromFolder(*FolderPath, LoadingMode);
 				break;
 			}
-		case EChaosVDBrowseFileModalResponse::TraceStore:
+		case EChaosVDBrowseFileModalResponse::LocalTraceStore:
 			{
-				//TODO: Support remote Trace Stores
 				const FString TraceStorePath = FChaosVDModule::Get().GetTraceManager()->GetLocalTraceStoreDirPath();
 				if (TraceStorePath.IsEmpty())
 				{
-					UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to access Trace Store..."), ANSI_TO_TCHAR(__FUNCTION__));
+					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to access Trace Store..."), __func__);
 					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("OpenTraceStoreFailedMessage", "Failed to access the Trace Store, The default profiling folder will be open. \n Please see the logs for mor details... "));
 				}
 

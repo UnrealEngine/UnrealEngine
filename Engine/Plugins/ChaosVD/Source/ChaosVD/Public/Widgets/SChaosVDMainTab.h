@@ -172,6 +172,8 @@ public:
 		return RecordingControls;
 	}
 
+	CHAOSVD_API virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder, TSharedPtr<IAssetViewport> InViewport = nullptr) override;
+
 private:
 
 	void ExtendMainToolbar();
