@@ -2,6 +2,7 @@
 
 #include "SCompositePanelLayerTree.h"
 
+#include "ActorFactories/ActorFactory.h"
 #include "CompositeActor.h"
 #include "CompositeEditorCommands.h"
 #include "Editor.h"
@@ -1886,7 +1887,23 @@ void SCompositePanelLayerTree::AddCompositeActor()
 
 	FScopedTransaction AddCompositeActorTransaction(LOCTEXT("AddCompositeActorTransaction", "Add Composite Actor"));
 	
-	ACompositeActor* AddedActor = Cast<ACompositeActor>(World->SpawnActor(ACompositeActor::StaticClass()));
+	ACompositeActor* AddedActor = nullptr;
+
+	if (GEditor)
+	{
+		UActorFactory* ActorFactory = GEditor->FindActorFactoryForActorClass(ACompositeActor::StaticClass());
+		if (ActorFactory)
+		{
+			AddedActor = Cast<ACompositeActor>(ActorFactory->CreateActor(ACompositeActor::StaticClass(), World->GetCurrentLevel(), FTransform()));
+		}
+	}
+
+	// Fallback to world spawn if the factory spawn failed
+	if (!AddedActor)
+	{
+		AddedActor = World->SpawnActor<ACompositeActor>(ACompositeActor::StaticClass());
+	}
+
 	if (AddedActor)
 	{
 		if (GEditor)

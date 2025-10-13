@@ -268,23 +268,6 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 
 	ViewProjectionComponent = CreateDefaultSubobject<UCompositeViewProjectionComponent>(TEXT("CameraViewProjectionComponent"));
 	AddInstanceComponent(ViewProjectionComponent);
-
-	// Default layers when creating a new actor
-	CompositeLayers.Reserve(3);
-	CompositeLayers.Add(CreateDefaultSubobject<UCompositeLayerMainRender>(TEXT("MainRenderLayer")));
-	CompositeLayers.Add(CreateDefaultSubobject<UCompositeLayerShadowReflection>(TEXT("ShadowReflectionLayer")));
-	CompositeLayers.Add(CreateDefaultSubobject<UCompositeLayerPlate>(TEXT("PlateLayer")));
-
-#if WITH_EDITOR
-	// Assign default Name value to all layers
-	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
-	{
-		Layer->Name = Layer->GetName();
-	}
-#endif
-	
-	// By default, we disable the shadow reflection catcher due to its significant added cost.
-	CompositeLayers[1]->SetEnabled(false);
 }
 
 ACompositeActor::~ACompositeActor() = default;
