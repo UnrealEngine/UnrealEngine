@@ -200,8 +200,6 @@ public class Win64Platform : Platform
 			//SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(SC.EngineRoot, "Extras", "Redist", "en-us", "UEPrereqSetup_x64.exe"));
 			SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(SC.EngineRoot, "Extras", "Redist", "en-us", "vc_redist.x64.exe"));
 			SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(SC.EngineRoot, "Extras", "Redist", "en-us", "vc_redist.arm64.exe")); // always staging arm64 redist in case we are run on an arm64 device in emulation mode
-
-			StageGameInputWindowsRedist(SC);
 		}
 
 		if (!string.IsNullOrWhiteSpace(Params.AppLocalDirectory))
@@ -210,34 +208,6 @@ public class Win64Platform : Platform
 			{
 				StageAppLocalDependencies(Params, SC, "Win64", Architecture);
 			}
-		}
-	}
-
-	/**
-	 * Returns true if the project has set the config setting to include the GameInputRedist with its packaging
-	 */
-	protected bool ShouldStageGameInputWindowsRedist(DeploymentContext SC)
-	{
-		// Only include the Game Input redist file if the project has opted into via the Engine config setting for their project
-		ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), UnrealTargetPlatform.Win64);
-		
-		//		; In YourGameProject/Config/DefaultEngine.ini...
-		//		[GameInput]
-		//		IncludeRedistFiles=True
-		
-		EngineConfig.GetBool("GameInput", "IncludeRedistFiles", out bool bShouldIncludeRedistFiles);
-
-		return bShouldIncludeRedistFiles;
-	}
-	
-	protected void StageGameInputWindowsRedist(DeploymentContext SC)
-	{
-		if (ShouldStageGameInputWindowsRedist(SC))
-		{
-			Console.WriteLine("Including Game Input prereq installer!");
-			
-			// Engine/Extras/Redist/en-us/GameInputRedist.msi
-			SC.StageFile(StagedFileType.NonUFS, FileReference.Combine(SC.EngineRoot, "Extras", "Redist", "en-us", "GameInputRedist.msi"));	
 		}
 	}
 
@@ -322,14 +292,6 @@ public class Win64Platform : Platform
 					Update.SetData(ExecArgsResourceId, ResourceType.RawData, Encoding.Unicode.GetBytes(StagedArguments + "\0"));
 					const int ExecFileOverrideResourceId = 205;
 					Update.SetData(ExecFileOverrideResourceId, ResourceType.RawData, Encoding.Unicode.GetBytes("\0"));
-
-					// Set a flag on the exec file so that the BootstrapPackagedGame code can check if we should run the GameInputRedistInstaller
-					if (ShouldStageGameInputWindowsRedist(SC))
-					{
-						const int ExecFileIncludeGameInputRedist = 206;
-						Update.SetData(ExecFileIncludeGameInputRedist, ResourceType.RawData, Encoding.Unicode.GetBytes("\0"));	
-						Logger.LogInformation("Including the GameInputRedist.msi file with the packaged project");
-					}
 				}
 			}
 			else
