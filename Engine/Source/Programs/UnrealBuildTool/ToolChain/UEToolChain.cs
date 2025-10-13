@@ -135,13 +135,7 @@ namespace UnrealBuildTool
 
 		public virtual CPPOutput CompileRCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			return new();
-		}
-
-		public virtual CPPOutput ConvertRCFiles(LinkEnvironment LinkEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
-		{
 			CPPOutput Result = new();
-			Result.ObjectFiles.AddRange(InputFiles);
 			return Result;
 		}
 

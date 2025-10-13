@@ -330,9 +330,9 @@ namespace UnrealBuildTool
 		public List<FileItem> DefaultResourceFiles = [];
 
 		/// <summary>
-		/// The default resource file to link in to every binary if a custom one is not provided (converted to obj)
+		/// Resource files which should be compiled into every binary
 		/// </summary>
-		public List<FileItem> DefaultConvertedResourceFiles = [];
+		public List<FileItem> CommonResourceFiles = [];
 
 		/// <summary>
 		/// List of functions that should be exported from this module
@@ -438,7 +438,7 @@ namespace UnrealBuildTool
 			InstallName = Other.InstallName;
 			InputFiles.AddRange(Other.InputFiles);
 			DefaultResourceFiles.AddRange(Other.DefaultResourceFiles);
-			DefaultConvertedResourceFiles.AddRange(Other.DefaultConvertedResourceFiles);
+			CommonResourceFiles.AddRange(Other.CommonResourceFiles);
 			IncludeFunctions.AddRange(Other.IncludeFunctions);
 			DebuggerVisualizerFiles.AddRange(Other.DebuggerVisualizerFiles);
 			ModuleDefinitionFile = Other.ModuleDefinitionFile;

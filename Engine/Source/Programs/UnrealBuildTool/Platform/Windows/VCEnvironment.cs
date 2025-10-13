@@ -97,11 +97,6 @@ namespace UnrealBuildTool
 		public readonly FileReference ResourceCompilerPath;
 
 		/// <summary>
-		/// Path to the resource to object converter from the toolchain
-		/// </summary>
-		public readonly FileReference ResourceToObjectConverterPath;
-
-		/// <summary>
 		/// The path to the toolchain compiler for compiling code
 		/// </summary>
 		public readonly FileReference ToolchainCompilerPath;
@@ -148,7 +143,6 @@ namespace UnrealBuildTool
 			LinkerPath = GetLinkerToolPath(Compiler, Architecture, CompilerDir, ToolChainDir);
 			LibraryManagerPath = GetLibraryLinkerToolPath(Compiler, Architecture, ToolChainDir);
 			ToolchainCompilerPath = GetCompilerToolPath(ToolChain, Architecture, ToolChainDir);
-			ResourceToObjectConverterPath = GetResourceToObjectConverterToolPath(ToolChain, Architecture, ToolChainDir);
 
 			// Get the resource compiler path from the Windows SDK
 			ResourceCompilerPath = GetResourceCompilerToolPath(WindowsSdkDir, WindowsSdkVersion, Logger);
@@ -280,14 +274,6 @@ namespace UnrealBuildTool
 				return FileReference.Combine(Dir, "UbaObjTool.exe");
 			}
 			return FileReference.Combine(GetVCToolPath(ToochainDir, Architecture), "link.exe"); // We add /LIB to cmd line so we can use link.exe directly instead of going via lib.exe
-		}
-
-		/// <summary>
-		/// Gets the path to the resource to object converter.
-		/// </summary>
-		protected virtual FileReference GetResourceToObjectConverterToolPath(WindowsCompiler Compiler, UnrealArch Architecture, DirectoryReference ToochainDir)
-		{
-			return FileReference.Combine(GetVCToolPath(ToochainDir, Architecture), "cvtres.exe");
 		}
 
 		/// <summary>
