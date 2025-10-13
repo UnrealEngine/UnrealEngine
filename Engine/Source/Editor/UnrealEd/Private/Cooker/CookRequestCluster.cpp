@@ -2808,6 +2808,19 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 	};
 
 	FName FileName = PackageData.GetFileName();
+
+	if (InCOTFS.CookByTheBookOptions->bDlcPluginOnly && !InDLCPath.IsEmpty())
+	{
+		FileName.ToString(NameBuffer);
+		if (!FStringView(NameBuffer).StartsWith(InDLCPath))
+		{
+			OutReason = ESuppressCookReason::NotInCurrentPlugin;
+			bOutCookable = false;
+			bOutExplorable = false;
+			return;
+		}
+	}
+
 	if (InCOTFS.PackageTracker->NeverCookPackageList.Contains(PackageName))
 	{
 		if (INDEX_NONE != UE::String::FindFirst(NameBuffer, ULevel::GetExternalActorsFolderName(), 

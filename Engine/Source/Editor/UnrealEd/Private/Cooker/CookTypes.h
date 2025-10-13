@@ -576,6 +576,8 @@ public:
 	bool							bCookSoftPackageReferences = false;
 	bool							bCookAgainstFixedBase = false;
 	bool							bDlcLoadMainAssetRegistry = false;
+	/** True when performing a DLC plugin only cook, always ignores references outside the DLC path. */
+	bool							bDlcPluginOnly = false;
 	/** True if CookByTheBook is being run in cooklist mode and will not be loading/saving packages. */
 	bool							bCookList = false;
 

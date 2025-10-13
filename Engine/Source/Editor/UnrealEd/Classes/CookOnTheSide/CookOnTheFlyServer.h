@@ -992,6 +992,9 @@ public:
 	/** Is the local CookOnTheFlyServer cooking a DLC plugin rather than a Project+Engine+EmbeddedPlugins? */
 	UNREALED_API bool IsCookingDLC() const;
 
+	/** Is the local CookOnTheFlyServer ONLY cooking a DLC plugin, ignoring all references outside the plugin path? */
+	UNREALED_API bool IsCookingDLCPluginOnly() const;
+
 	/** Return whether EDLCookInfo verification has NOT been rendered useless by settings such as CookFilter. */
 	UNREALED_API bool ShouldVerifyEDLCookInfo() const;
 

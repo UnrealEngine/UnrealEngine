@@ -1274,6 +1274,11 @@ bool UCookOnTheFlyServer::IsCookingDLC() const
 	return !CookByTheBookOptions->DlcName.IsEmpty();
 }
 
+bool UCookOnTheFlyServer::IsCookingDLCPluginOnly() const
+{
+	return IsCookingDLC() && CookByTheBookOptions->bDlcPluginOnly;
+}
+
 bool UCookOnTheFlyServer::IsCookingAgainstFixedBase() const
 {
 	return IsCookingDLC() && CookByTheBookOptions->bCookAgainstFixedBase;
@@ -11092,6 +11097,7 @@ FBeginCookContext UCookOnTheFlyServer::CreateBeginCookByTheBookContext(const FCo
 	CookByTheBookOptions->bAllowUncookedAssetReferences = FParse::Param(FCommandLine::Get(), TEXT("AllowUncookedAssetReferences"));
 	CookByTheBookOptions->bCookList = StartupOptions.bCookList;
 	CookByTheBookOptions->DlcName = StartupOptions.DLCName;
+	CookByTheBookOptions->bDlcPluginOnly = FParse::Param(FCommandLine::Get(), TEXT("DlcPluginOnly"));
 	if (CookByTheBookOptions->bSkipHardReferences && !CookByTheBookOptions->bSkipSoftReferences)
 	{
 		UE_LOG(LogCook, Display, TEXT("Setting bSkipSoftReferences to true since bSkipHardReferences is true and skipping hard references requires skipping soft references."));
@@ -11667,6 +11673,32 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 
 	if (!IsCookingDLC())
 	{
+		return;
+	}
+
+	// If we're only cooking the DLC plugin we don't need Development Asset Registry.
+	// All references outside the plugin are never explored or cooked, just mark any
+	// existing PackageData's as already cooked.
+	if (IsCookingDLCPluginOnly())
+	{
+		FString DLCPath = GetMountedAssetPathForDLC();
+		UE_LOG(LogCook, Log, TEXT("Performing plugin only cook for: %s"), *DLCPath);
+
+		PackageDatas->LockAndEnumeratePackageDatas([&BeginContext,&DLCPath](FPackageData* PackageData)
+		{
+			FString PackageName = PackageData->GetPackageName().ToString();
+
+			if (!FStringView(PackageName).StartsWith(DLCPath))
+			{
+				for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
+				{
+					PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded, /*bWasCookedThisSession=*/false);
+					FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+					PlatformData.SetWhereCooked(EWhereCooked::BaseGame);
+				}
+			}
+		});
+
 		return;
 	}
 
