@@ -1734,6 +1734,8 @@ enum class ECustomizableObjectVersions : int32
 
 	FixSocketPriority,
 
+	FixDefaultBehaviourAndsWithoutOperants,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

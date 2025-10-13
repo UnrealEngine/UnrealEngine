@@ -664,7 +664,7 @@ namespace UE::Mutable::Private
             if ( UE::Mutable::Private::Ptr<const NodeObject> ChildNode = Node->Children[t] )
             {
                 // Overwrite the implicit condition
-                Ptr<ASTOp> paramOp = 0;
+                Ptr<ASTOp> paramOp = new ASTOpConstantBool(true);
                 switch (Node->Type )
                 {
                     case NodeObjectGroup::CS_TOGGLE_EACH:

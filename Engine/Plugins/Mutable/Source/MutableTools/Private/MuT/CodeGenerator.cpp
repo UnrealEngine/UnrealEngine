@@ -647,8 +647,8 @@ namespace UE::Mutable::Private
 					{
 						// TODO: This could be done earlier?
 						Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
-						ConditionOp->A = Component.ObjectCondition;
-						ConditionOp->B = Component.ComponentCondition;
+						ConditionOp->A = Component.ObjectCondition ? Component.ObjectCondition : new ASTOpConstantBool(true);
+						ConditionOp->B = Component.ComponentCondition ? Component.ComponentCondition : new ASTOpConstantBool(true);
 
 						Ptr<ASTOpConditional> IfOp = new ASTOpConditional();
 						IfOp->type = EOpType::IN_CONDITIONAL;
