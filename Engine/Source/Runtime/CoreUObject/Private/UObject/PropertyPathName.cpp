@@ -7,6 +7,7 @@
 #include "Internationalization/Regex.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "UObject/PackedObjectRef.h"
 
 namespace UE
 {

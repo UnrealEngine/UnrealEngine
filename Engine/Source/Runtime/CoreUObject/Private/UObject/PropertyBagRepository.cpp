@@ -204,17 +204,21 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 		if (AssociatedData.RemoveAndCopyValue(Pair.Key, OldBagData))
 		{
 			InstanceDataObjectToOwner.Remove(OldBagData.InstanceDataObject);
-			if (Pair.Value != nullptr) // Pair.Value can be nullptr when an object was destroyed like for example a UClass when it's deleted
-			{
-				if (const FPropertyBagAssociationData* NewBagData = AssociatedData.Find(Pair.Value))
-				{
-					InstanceDataObjectToOwner.Add(NewBagData->InstanceDataObject, Pair.Value);
 
-					CopyPropertyValueSerializedData(
-						OldBagData.InstanceDataObject->GetClass(), OldBagData.InstanceDataObject,
-						NewBagData->InstanceDataObject->GetClass(), NewBagData->InstanceDataObject);
-				}
+			if (FPropertyBagAssociationData* NewBagData = AssociatedData.Find(Pair.Value))
+			{
+				// copy data from owner to IDO. This can be needed if for example a type mismatch was detected but the serialization code still
+				// inferred some info. Like for example if an array type mismatch occured and the new array was auto-grown in the owner to match the
+				// old one. This array growth needs to be copied over to the IDO to maintain it
+				CopyTaggedProperties(Pair.Value, NewBagData->InstanceDataObject);
+
+#if !UE_BUILD_SHIPPING_WITH_EDITOR
+				// Run IDT operations on this instance to recover data
+				TObjectPtr<UObject> InOutInstance = const_cast<UObject*>(Pair.Value);
+				UE::PatchInstanceDataObject(NewBagData->InstanceDataObject, InOutInstance);
+#endif
 			}
+
 			OldBagData.Destroy();
 		}
 		else if (UStruct* TypeObject = Cast<UStruct>(Pair.Key))
