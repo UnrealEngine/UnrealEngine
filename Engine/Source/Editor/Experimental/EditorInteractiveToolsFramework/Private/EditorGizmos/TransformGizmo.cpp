@@ -485,8 +485,10 @@ void UTransformGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 
 		if (IsVisible())
 		{
+			const UE::GizmoRenderingUtil::FSceneViewWrapper WrappedSceneView(*RenderAPI->GetSceneView());
+		
 			UGizmoElementBase::FRenderTraversalState RenderState;
-			RenderState.Initialize(RenderAPI->GetSceneView(), GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
+			RenderState.Initialize(WrappedSceneView, GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
 			GizmoElementRoot->Render(RenderAPI, RenderState);
 		}
 
