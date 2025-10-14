@@ -230,7 +230,7 @@ void FMetaHumanCharacterIdentity::FSettings::SetGlobalVertexDeltaScale(float InG
 bool FMetaHumanCharacterIdentity::FSettings::UseBodyDeltaInEvaluation() const
 {
 	check(Impl->MHCSettings);
-	return Impl->MHCSettings->UseBodyDeltaInEvaluation();
+	return !Impl->MHCSettings->UseBodyDeltaInEvaluation();
 }
 
 void FMetaHumanCharacterIdentity::FSettings::SetBodyDeltaInEvaluation(bool bInIsBodyDeltaInEvaluation)
@@ -238,6 +238,20 @@ void FMetaHumanCharacterIdentity::FSettings::SetBodyDeltaInEvaluation(bool bInIs
 	check(Impl->MHCSettings);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
 	NewMHCSettings->SetUseBodyDeltaInEvaluation(bInIsBodyDeltaInEvaluation);
+	Impl->MHCSettings = NewMHCSettings;
+}
+
+bool FMetaHumanCharacterIdentity::FSettings::UseCompatibilityEvaluation() const
+{
+	check(Impl->MHCSettings);
+	return !Impl->MHCSettings->UseCompatibilityEvaluation();
+}
+
+void FMetaHumanCharacterIdentity::FSettings::SetCompatibilityEvaluation(bool bInIsCompatibilityEvaluation)
+{
+	check(Impl->MHCSettings);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
+	NewMHCSettings->SetUseCompatibilityEvaluation(bInIsCompatibilityEvaluation);
 	Impl->MHCSettings = NewMHCSettings;
 }
 

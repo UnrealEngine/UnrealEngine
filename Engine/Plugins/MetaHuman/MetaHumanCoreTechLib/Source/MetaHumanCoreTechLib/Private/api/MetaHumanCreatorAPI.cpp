@@ -177,6 +177,7 @@ namespace
 
         bool combineFaceAndBody = true;
         bool updateBodyJoints = true;
+        bool useCompatibilityEvaluation = false;
         bool useBodyDelta = true;
         bool useCanonicalBodyInEvaluation = false;
         bool updateFaceSurfaceJoints = true;
@@ -393,11 +394,11 @@ struct MetaHumanCreatorAPI::State::Private
 public:
     std::shared_ptr<const MetaHumanCreatorAPI> mhcApi;
 
-    //! current combined sculpting state
-    std::shared_ptr<const PatchBlendModel<float>::State> combinedState;
-
     //! current face sculpting state
     std::shared_ptr<const PatchBlendModel<float>::State> faceState;
+    
+    //! current combinedState
+    std::shared_ptr<const PatchBlendModel<float>::State> combinedState;
 
     //! (optional) body sculping state (only required when the body is updated)
     std::shared_ptr<const PatchBlendModel<float>::State> bodyState;
@@ -442,9 +443,6 @@ public:
     //! @return current state, either combined or face
     const std::shared_ptr<const PatchBlendModel<float>::State>& State() const;
 
-    //! Update the face state from the combined and body state
-    void UpdateFaceState();
-
     //! Update the combined state from face and body state
     void UpdateCombinedState();
 
@@ -455,7 +453,7 @@ public:
     Eigen::Matrix<float, 3, -1> GetBodyModelVertices() const;
 
     //! Update the vertex deltas
-    void UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state, const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices, bool AdaptNeck);
+    void UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state, const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices);
 
 public:
     static constexpr int32_t MagicNumber = 0x8c3b5f6e;
@@ -539,65 +537,57 @@ struct MetaHumanCreatorAPI::Private
     } meshQuery;
 };
 
-
 const std::shared_ptr<const PatchBlendModel<float>::State>& MetaHumanCreatorAPI::State::Private::State() const
 {
-    if (combinedState)
-        return combinedState;
     return faceState;
-}
-
-void MetaHumanCreatorAPI::State::Private::UpdateFaceState()
-{
-    if (!combinedState || !bodyState)
-        return;
-
-    auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*faceState);
-    for (int regionId = 0; regionId < combinedState->NumPatches(); ++regionId)
-    {
-        newFaceState->SetPatchScale(regionId, combinedState->PatchScale(regionId) / bodyState->PatchScale(regionId));
-        newFaceState->SetPatchPcaWeights(regionId, combinedState->PatchPcaWeights(regionId) - bodyState->PatchPcaWeights(regionId));
-        newFaceState->SetPatchTranslation(regionId, combinedState->PatchTranslation(regionId) - bodyState->PatchTranslation(regionId) + mhcApi->m->patchBlendModel->PatchCenterOfGravity(regionId));
-        newFaceState->SetPatchRotation(regionId, combinedState->PatchRotation(regionId) * bodyState->PatchRotation(regionId).inverse());
-        const auto& combinedVertexDeltas = combinedState->PatchVertexDeltas(regionId);
-        const auto& bodyVertexDeltas = bodyState->PatchVertexDeltas(regionId);
-        if (combinedVertexDeltas.cols() > 0 && bodyVertexDeltas.cols() > 0)
-            newFaceState->SetPatchVertexDeltas(regionId, combinedVertexDeltas - bodyVertexDeltas);
-        else if (combinedVertexDeltas.cols() > 0)
-            newFaceState->SetPatchVertexDeltas(regionId, combinedVertexDeltas);
-        else if (bodyVertexDeltas.cols() > 0)
-            newFaceState->SetPatchVertexDeltas(regionId, bodyVertexDeltas);
-    }
-    faceState = newFaceState;
 }
 
 void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
 {
-    // relative transformation of body (on top of face, and compensating for previous body state)
     if (bodyState)
     {
         auto newCombinedState = std::make_shared<PatchBlendModel<float>::State>(*faceState);
-        for (int regionId = 0; regionId < newCombinedState->NumPatches(); ++regionId)
+        if(settings->UseCompatibilityEvaluation())
         {
-            newCombinedState->SetPatchScale(regionId, faceState->PatchScale(regionId) * bodyState->PatchScale(regionId));
-            newCombinedState->SetPatchPcaWeights(regionId, faceState->PatchPcaWeights(regionId) + bodyState->PatchPcaWeights(regionId));
-            newCombinedState->SetPatchTranslation(regionId, faceState->PatchTranslation(regionId) + bodyState->PatchTranslation(regionId) - mhcApi->m->patchBlendModel->PatchCenterOfGravity(regionId));
-            newCombinedState->SetPatchRotation(regionId, faceState->PatchRotation(regionId) * bodyState->PatchRotation(regionId));
-            const auto& faceVertexDeltas = faceState->PatchVertexDeltas(regionId);
-            const auto& bodyVertexDeltas = bodyState->PatchVertexDeltas(regionId);
-            if (faceVertexDeltas.cols() > 0 && bodyVertexDeltas.cols() > 0)
-                newCombinedState->SetPatchVertexDeltas(regionId, faceVertexDeltas + bodyVertexDeltas);
-            else if (faceVertexDeltas.cols() > 0)
-                newCombinedState->SetPatchVertexDeltas(regionId, faceVertexDeltas);
-            else if (bodyVertexDeltas.cols() > 0)
-                newCombinedState->SetPatchVertexDeltas(regionId, bodyVertexDeltas);
+            for (int regionId = 0; regionId < newCombinedState->NumPatches(); ++regionId)
+            {
+                newCombinedState->SetPatchScale(regionId, faceState->PatchScale(regionId) * bodyState->PatchScale(regionId));
+                newCombinedState->SetPatchPcaWeights(regionId, faceState->PatchPcaWeights(regionId) + bodyState->PatchPcaWeights(regionId));
+                newCombinedState->SetPatchTranslation(regionId, faceState->PatchTranslation(regionId) + bodyState->PatchTranslation(regionId) - mhcApi->m->patchBlendModel->PatchCenterOfGravity(regionId));
+                newCombinedState->SetPatchRotation(regionId, faceState->PatchRotation(regionId) * bodyState->PatchRotation(regionId));
+                const auto& faceVertexDeltas = faceState->PatchVertexDeltas(regionId);
+                const auto& bodyVertexDeltas = bodyState->PatchVertexDeltas(regionId);
+                if (faceVertexDeltas.cols() > 0 && bodyVertexDeltas.cols() > 0)
+                    newCombinedState->SetPatchVertexDeltas(regionId, faceVertexDeltas + bodyVertexDeltas);
+                else if (faceVertexDeltas.cols() > 0)
+                    newCombinedState->SetPatchVertexDeltas(regionId, faceVertexDeltas);
+                else if (bodyVertexDeltas.cols() > 0)
+                    newCombinedState->SetPatchVertexDeltas(regionId, bodyVertexDeltas);
+            }
+        } else {
+            const Eigen::Matrix3Xf Vertices = mhcApi->m->patchBlendModel->DeformedVertices(*newCombinedState); 
+            Eigen::Matrix3Xf vertexDeltas = newCombinedState->EvaluateVertexDeltas(*mhcApi->m->patchBlendModel);
+            const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
+            const Eigen::Matrix3Xf BodyVertices = mhcApi->m->patchBlendModel->DeformedVertices(*bodyState); 
+            auto it = mhcApi->m->masks.find(BodyBlendMaskName);
+            if (it != mhcApi->m->masks.end())
+            {
+                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
+                {
+                    auto FaceVertex = Vertices.col(offset + vID);
+                    auto FaceVertexDelta = vertexDeltas.col(offset+vID);
+                    auto BodyVertex = BodyVertices.col(offset + vID);
+                    auto TargetVertex = alpha * BodyVertex + (1.0f - alpha) * FaceVertex;
+                    vertexDeltas.col(offset + vID) = (TargetVertex - FaceVertex + FaceVertexDelta);
+                }
+            }
+            newCombinedState->BakeVertexDeltas(vertexDeltas, *mhcApi->m->patchBlendModel);
         }
         combinedState = newCombinedState;
         combinedScale = faceScale * bodyScale;
     }
     else
     {
-        combinedState.reset();
         combinedScale = faceScale;
     }
 }
@@ -649,17 +639,11 @@ void MetaHumanCreatorAPI::State::Private::UpdateBodyDeltas()
 }
 
 void MetaHumanCreatorAPI::State::Private::UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state,
-    const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices,
-    bool adaptNeck)
+    const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices)
 {
     for (int id = 0; id < mhcApi->m->patchBlendModel->NumPatches(); ++id)
     {
         state->SetPatchVertexDeltas(id, Eigen::Matrix<float, 3, -1>());
-    }
-
-    if (!adaptNeck)
-    {
-        return;
     }
 
     const Eigen::Matrix3Xf modelVertices = mhcApi->m->patchBlendModel->DeformedVertices(*state);
@@ -1360,7 +1344,7 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
         Eigen::Matrix3Xf Vertices = Eigen::Matrix3Xf::Zero(3, m->patchBlendModelDataManipulator->Size());
 
         // evaluate the face model (only joints + specified model mesh IDs)
-        auto evaluationState = (State.m->combinedState && State.m->settings->m->evaluationSettings.combineFaceAndBody) ? State.m->combinedState : State.m->faceState;
+        auto evaluationState = State.m->combinedState ? State.m->combinedState : State.m->faceState;
         if (evaluationState)
         {
             Eigen::VectorXf vertexDeltaScales;
@@ -1427,22 +1411,14 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
         }
 
         // add body delta
-        if (State.m->bodyDeltas)
+        if (State.m->settings->CombineFaceAndBodyInEvaluation())
         {
             const int offset = m->patchBlendModelDataManipulator->NumJoints();
             auto it = m->masks.find(BodyBlendMaskName);
             if (it != m->masks.end())
             {
-                if(State.m->settings->m->evaluationSettings.useBodyDelta)
+                if(State.m->bodyDeltas && State.m->settings->UseBodyDeltaInEvaluation())
                 {
-                    for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
-                    {
-                        Vertices.col(offset + vID) = alpha * (*State.m->bodyFaceVertices).col(vID) + (1.0f - alpha) * Vertices.col(offset + vID);
-                    }
-                }
-                else
-                {
-                    // This is old evaluate function prior to UE5.7 (currently used just to migrate to UE5.7)
                     for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
                     {
                         Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
@@ -1473,7 +1449,6 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
                 }
             }
         }
-
 
         // evaluate the LOD0 assets
         if (m->lodGenerationData && State.m->settings->m->evaluationSettings.generateAssetsAndEvaluateAllLODs)
@@ -2482,21 +2457,13 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         patchBlendModelOptimizationState.CopyToState(*newState);
 
         m->faceScale = 1.0f;
-        m->combinedScale = m->bodyScale;
         m->UpdateBodyDeltas();
 
         // update vertex deltas
-        m->UpdateVertexDeltas(newState, canonicalMeshVertices, options.adaptNeck);
+        m->UpdateVertexDeltas(newState, canonicalMeshVertices);
 
-        if (m->bodyJointPositions)
-        {
-            m->combinedState = newState;
-            m->UpdateFaceState();
-        }
-        else
-        {
-            m->faceState = newState;
-        }
+        m->faceState = newState;
+        m->UpdateCombinedState();
 
         // if (!options.adaptNeck && m->bodyDeltas)
         // {
@@ -2565,7 +2532,7 @@ bool MetaHumanCreatorAPI::State::AdaptNeck()
     try
     {
         TITAN_RESET_ERROR;
-        auto state = m->combinedState ? m->combinedState : m->faceState;
+        auto state = m->faceState;
         if (state->HasPatchVertexDeltas())
         {
             auto vertexDeltas = state->EvaluateVertexDeltas(*m->mhcApi->m->patchBlendModel);
@@ -2596,15 +2563,8 @@ bool MetaHumanCreatorAPI::State::AdaptNeck()
 
             auto newState = std::make_shared<PatchBlendModel<float>::State>(*state);
             newState->BakeVertexDeltas(vertexDeltas, *m->mhcApi->m->patchBlendModel);
-            if (m->combinedState)
-            {
-                m->combinedState = newState;
-                m->UpdateFaceState();
-            }
-            else
-            {
-                m->faceState = newState;
-            }
+            m->faceState = newState;
+            m->UpdateCombinedState();
         }
         return true;
     }
@@ -2622,7 +2582,6 @@ bool MetaHumanCreatorAPI::State::Reset(bool resetBody)
         m->faceState = m->mhcApi->m->defaultState->m->faceState;
         if (resetBody)
         {
-            m->combinedState.reset();
             m->bodyState.reset();
             m->bodyJointPositions.reset();
             m->bodyDeltas.reset();
@@ -3662,8 +3621,7 @@ bool MetaHumanCreatorAPI::State::SetGlobalScale(float scale)
     try
     {
         TITAN_RESET_ERROR;
-        m->combinedScale = scale;
-        m->faceScale = m->combinedScale / m->bodyScale;
+        m->faceScale = scale;
         m->UpdateCombinedState();
         m->UpdateBodyDeltas();
         return true;
@@ -3740,16 +3698,8 @@ bool MetaHumanCreatorAPI::State::TranslateLandmark(int LandmarkIndex, const floa
         solverOptions.pcaThreshold = m->settings->m->dmtSettings.dmtPcaThreshold;
         solverOptions.markerCompensate = m->settings->m->dmtSettings.dmtStabilizeFixLandmarks;
         m->dmtModel->ForwardDmtDelta(*newState, LandmarkIndex, delta, solverOptions);
-        if (m->combinedState)
-        {
-            m->combinedState = newState;
-            m->UpdateFaceState();
-        }
-        else
-        {
-            m->faceState = newState;
-            m->UpdateCombinedState();
-        }
+        m->faceState = newState;
+        m->UpdateCombinedState();
 
         // // new test
         // Eigen::Matrix<float, 3, -1> Vertices = m->mhcApi->m->patchBlendModel->DeformedVertices(*m->State());
@@ -3978,10 +3928,6 @@ bool MetaHumanCreatorAPI::State::SetBodyJointsAndBodyFaceVertices(const float* I
                     auto bodyState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
                     m->mhcApi->m->fastPatchModelFitting->Fit(*bodyState, *canoncialBodyVertices, m->settings->m->bodyFitSettings);
                     m->bodyState = bodyState;
-                }
-                if (m->settings->m->evaluationSettings.lockFaceScale)
-                {
-                    m->faceScale *= m->bodyScale / bodyScale;
                 }
                 m->bodyScale = bodyScale;
                 m->UpdateCombinedState();
@@ -4223,6 +4169,8 @@ void MetaHumanCreatorAPI::Settings::SetUpdateFaceVolumetricJointsInEvaluation(bo
 void MetaHumanCreatorAPI::Settings::SetUpdateFaceSurfaceJointsInEvaluation(bool updateFaceSurfaceJoints) { m->evaluationSettings.updateFaceSurfaceJoints = updateFaceSurfaceJoints; }
 bool MetaHumanCreatorAPI::Settings::UpdateBodySurfaceJointsInEvaluation() const { return m->evaluationSettings.updateBodySurfaceJoints; }
 void MetaHumanCreatorAPI::Settings::SetUpdateBodySurfaceJointsInEvaluation(bool updateBodySurfaceJoints) { m->evaluationSettings.updateBodySurfaceJoints = updateBodySurfaceJoints; }
+bool MetaHumanCreatorAPI::Settings::UseCompatibilityEvaluation() const { return m->evaluationSettings.useCompatibilityEvaluation; }
+void MetaHumanCreatorAPI::Settings::SetUseCompatibilityEvaluation(bool useCompatibilityEvaluation) { m->evaluationSettings.useCompatibilityEvaluation = useCompatibilityEvaluation; }
 bool MetaHumanCreatorAPI::Settings::UseBodyDeltaInEvaluation() const { return m->evaluationSettings.useBodyDelta; }
 void MetaHumanCreatorAPI::Settings::SetUseBodyDeltaInEvaluation(bool useBodyDelta) { m->evaluationSettings.useBodyDelta = useBodyDelta; }
 bool MetaHumanCreatorAPI::Settings::UseScaleInBodyFit() const { return m->bodyFitSettings.withScale; }

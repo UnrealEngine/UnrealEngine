@@ -37,9 +37,9 @@ struct FConformBodyParams
 	UPROPERTY(EditAnywhere, Category = "Import Joints")
 	bool bImportHelperJoints = true;
 
-	/** Repose rig to the MetaHuman A Pose after generating deformation system */
-	UPROPERTY(EditAnywhere, Category = "Conform", DisplayName = "Set to MetaHuman A Pose")
-	bool bSetToMetaHumanAPose = true;
+	/** Gives much better conform if the target is already posed in meta human A-pose */
+	UPROPERTY(EditAnywhere, Category = "Conform", DisplayName = "Target mesh is in Metahuman A-pose")
+	bool bTargetIsInMetaHumanAPose = true;
 
 	/** Estimate joints volumetrically from mesh vertices */
 	UPROPERTY(EditAnywhere, Category = "Conform", AdvancedDisplay)
@@ -184,7 +184,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	/* Conforms the model to target parameters */
-	UE_API bool Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
+	UE_API bool Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh);
 	
 	/* Set custom joint positions */
 	UE_API bool SetJointTranslations(const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);

@@ -37,6 +37,29 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 	}
 	UMetaHumanCharacterImportBodyTemplateProperties* ImportBodyTemplateProperties = Cast<UMetaHumanCharacterImportBodyTemplateProperties>(SelectedObject);
 
+	TSharedPtr<IPropertyHandle> ConformBodyParamsHandle =
+	   InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportBodyTemplateProperties, ConformBodyParams));
+
+	
+	TSharedPtr<IPropertyHandle> TargetIsInAPoseHandle = ConformBodyParamsHandle->GetChildHandle("bTargetIsInMetaHumanAPose");
+	if (!TargetIsInAPoseHandle || !TargetIsInAPoseHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	TSharedPtr<IPropertyHandle> BodyMeshHandle = InDetailBuilder.GetProperty("BodyMesh");
+	if (!BodyMeshHandle || !BodyMeshHandle->IsValidHandle())
+	{
+		return;
+	}
+	
+	FProperty* BodyMeshProperty = SelectedObject->GetClass()->FindPropertyByName("BodyMesh");
+	if (!BodyMeshProperty)
+	{
+		return;
+	}
+	InDetailBuilder.HideProperty(TargetIsInAPoseHandle);
+
 	int32 SortOrder = 10;
 	IDetailCategoryBuilder& FileCategory = InDetailBuilder.EditCategory("Asset", LOCTEXT("CategoryAsset", "Asset"), ECategoryPriority::Important);
 	FileCategory.SetSortOrder(SortOrder);
@@ -81,9 +104,42 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 			];
 		};
 
+	auto StaticMeshVisibilityLambda = [BodyMeshProperty, BodyMeshHandle]()
+		{
+			if (CastField<FSoftObjectProperty>(BodyMeshProperty)) // check it is a soft object property first
+			{
+				// get the type of mesh from the property handle. Because this is a soft object ptr, we need to use the asset registry as
+				// it won't necessarily be loaded / resolved
+				void* AssetPtr;
+				if (BodyMeshHandle->GetValueData(AssetPtr) == FPropertyAccess::Success)
+				{
+					TSoftObjectPtr<UObject>* MeshSoftObjectPtr = static_cast<TSoftObjectPtr<UObject>*>(AssetPtr); // we need an explicit cast from the value data 
+
+					if (MeshSoftObjectPtr)
+					{
+						// Get the asset path and look for it in the asset registry
+						FSoftObjectPath AssetPath = MeshSoftObjectPtr->ToString();
+						FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+						FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(AssetPath);
+
+						if (AssetData.IsValid() && AssetData.GetClass()->IsChildOf(UStaticMesh::StaticClass()))
+						{
+							return EVisibility::Visible;;
+						}
+					}
+
+				}
+
+			}
+
+			return EVisibility::Hidden;
+		};
+
+	 
 	// Conform category
 	{
 		IDetailCategoryBuilder& Category = InDetailBuilder.EditCategory("Conform", LOCTEXT("CategoryConform", "Conform"));
+		Category.AddProperty(TargetIsInAPoseHandle).Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda(StaticMeshVisibilityLambda)));
 		Category.SetSortOrder(++SortOrder);
 		AddButtonRow(
 			Category,

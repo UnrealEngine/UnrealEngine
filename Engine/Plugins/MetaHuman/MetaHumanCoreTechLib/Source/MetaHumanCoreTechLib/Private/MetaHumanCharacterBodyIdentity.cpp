@@ -637,7 +637,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 #endif // WITH_EDITORONLY_DATA
 
 
-bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool  bEstimateJointsFromMesh)
+bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool  bEstimateJointsFromMesh)
 {
 	TArray<FVector3f> VerticesDNASpace;
 	VerticesDNASpace.AddUninitialized(InVertices.Num());
@@ -659,14 +659,11 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	}
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	NewBodyState->SetApplyFloorOffset(bRepose);
+	options.isAPose = bTargetIsInAPose;
+	NewBodyState->SetApplyFloorOffset(true);
 	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}))
 	{
 		return false;
-	}
-	if (!bRepose)
-	{
-		Impl->MHCBodyAPI->SetNeutralMesh(*NewBodyState, VerticesEigen);
 	}
 	if (bEstimateJointsFromMesh)
 	{

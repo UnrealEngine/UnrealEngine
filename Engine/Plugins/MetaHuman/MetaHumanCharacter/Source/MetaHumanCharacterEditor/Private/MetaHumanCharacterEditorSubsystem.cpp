@@ -744,7 +744,6 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 																						   InCharacter->SynthesizedFaceTextures,
 																						   InCharacter->BodyTextures,
 																						   FaceTextureSynthesizerLoadTask);
-
 	if (CharacterData.IsValid())
 	{
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
@@ -917,6 +916,65 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		return false;
 	}
 	
+	//This accounts for <UE5.7 where the neck set up is using different algorithm
+	if (OutFaceState->GetInternalSerializationVersion() == 1)
+	{
+		FMetaHumanCharacterIdentity::FSettings MHCISettings = OutFaceState->GetSettings();
+		MHCISettings.SetCompatibilityEvaluation(true);
+		OutFaceState->SetSettings(MHCISettings);
+		// This also updates the face state and applies it
+		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyBindPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
+		FMetaHumanRigEvaluatedState BodyVertices = OutBodyState->GetVerticesAndVertexNormals();
+		BodyVertices.Vertices.SetNum(OutBodyState->GetNumVerticesPerLOD()[0]);
+		FMetaHumanRigEvaluatedState FaceVertices = OutFaceState->Evaluate();
+
+		const TMap<EHeadFitToTargetMeshes, int32> PartMeshMapping =
+		{
+			{ EHeadFitToTargetMeshes::Head, 0 },
+			{ EHeadFitToTargetMeshes::LeftEye, 3 },
+			{ EHeadFitToTargetMeshes::RightEye, 4 },
+			{ EHeadFitToTargetMeshes::Teeth, 1 }
+		};
+		TMap<int32, TArray<FVector3f>> FacePartsVertices;
+		for (const TPair<EHeadFitToTargetMeshes, int32>& Pair : PartMeshMapping)
+		{
+			const EHeadFitToTargetMeshes MeshType = Pair.Key;
+			const int32 DNAMeshIndex = Pair.Value;
+			const int32 NumVerts = IdentityModels.Face->GetNumLOD0MeshVertices(MeshType);
+			TArray<FVector3f>& PartVerts = FacePartsVertices.FindOrAdd(DNAMeshIndex);
+			PartVerts.SetNumUninitialized(NumVerts);
+			for (int32 v = 0; v < NumVerts; ++v)
+			{
+				PartVerts[v] = OutFaceState->GetVertex(FaceVertices.Vertices, DNAMeshIndex, v);
+			}
+		}
+		for (int32 i = 0; i < BodyVertices.Vertices.Num(); i++)
+		{
+			FVector3f bodyVertex;
+			if (i < FacePartsVertices[0].Num())
+			{
+				FVector3f FaceVertex = FacePartsVertices[0][i];
+				bodyVertex = FaceVertex;	
+			}
+			else 
+			{
+				bodyVertex = BodyVertices.Vertices[i];
+				bodyVertex.Z = BodyVertices.Vertices[i].Y;
+				bodyVertex.Y = BodyVertices.Vertices[i].Z;
+			}
+			BodyVertices.Vertices[i] = bodyVertex;
+		}
+		TArray<FFloatTriplet> BodySkinning;
+		OutBodyState->GetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
+		OutBodyState->SetMesh(BodyVertices.Vertices, false);
+		OutBodyState->SetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
+		MHCISettings.SetCompatibilityEvaluation(false);
+		OutFaceState->SetSettings(MHCISettings);
+		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyBindPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
+		FFitToTargetOptions options;
+		options.AlignmentOptions = EAlignmentOptions::None;
+		OutFaceState->FitToTarget(FacePartsVertices, options);
+	}
 	return true;
 }
 
@@ -963,68 +1021,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = MakeShared<FMetaHumanCharacterEditorData>(FaceMesh, BodyMesh,	FaceDnaToSkelMeshMap,
 		BodyDnaToSkelMeshMap, FaceState.ToSharedRef(), BodyState.ToSharedRef());
 
-	//This accounts for <UE5.7 where the neck set up is using different algorithm
-	if (FaceState->GetInternalSerializationVersion() == 1)
-	{
-		FMetaHumanCharacterIdentity::FSettings MHCISettings = FaceState->GetSettings();
-		MHCISettings.SetBodyDeltaInEvaluation(false);
-		FaceState->SetSettings(MHCISettings);
-		// This also updates the face state and applies it
-		FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), BodyState->GetVerticesAndVertexNormals().Vertices);
-		FMetaHumanRigEvaluatedState BodyVertices = BodyState->GetVerticesAndVertexNormals();
-		BodyVertices.Vertices.SetNum(BodyState->GetNumVerticesPerLOD()[0]);
-		FMetaHumanRigEvaluatedState FaceVertices = FaceState->Evaluate();
 
-		const TMap<EHeadFitToTargetMeshes, int32> PartMeshMapping =
-		{
-			{ EHeadFitToTargetMeshes::Head, 0 },
-			{ EHeadFitToTargetMeshes::LeftEye, 3 },
-			{ EHeadFitToTargetMeshes::RightEye, 4 },
-			{ EHeadFitToTargetMeshes::Teeth, 1 }
-		};
-		const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InCharacter->TemplateType);
-		TMap<int32, TArray<FVector3f>> FacePartsVertices;
-		for (const TPair<EHeadFitToTargetMeshes, int32>& Pair : PartMeshMapping)
-		{
-			const EHeadFitToTargetMeshes MeshType = Pair.Key;
-			const int32 DNAMeshIndex = Pair.Value;
-			const int32 NumVerts = IdentityModels.Face->GetNumLOD0MeshVertices(MeshType);
-			TArray<FVector3f>& PartVerts = FacePartsVertices.FindOrAdd(DNAMeshIndex);
-			PartVerts.SetNumUninitialized(NumVerts);
-			for (int32 v = 0; v < NumVerts; ++v)
-			{
-				PartVerts[v] = FaceState->GetVertex(FaceVertices.Vertices, DNAMeshIndex, v);
-			}
-		}
-		for (int32 i = 0; i < BodyVertices.Vertices.Num(); i++)
-		{
-			FVector3f bodyVertex;
-			if (i < FacePartsVertices[0].Num())
-			{
-				FVector3f FaceVertex = FacePartsVertices[0][i];
-				bodyVertex = FaceVertex;	
-			}
-			else 
-			{
-				bodyVertex = BodyVertices.Vertices[i];
-				bodyVertex.Z = BodyVertices.Vertices[i].Y;
-				bodyVertex.Y = BodyVertices.Vertices[i].Z;
-			}
-			BodyVertices.Vertices[i] = bodyVertex;
-		}
-		
-		TArray<FFloatTriplet> BodySkinning;
-		BodyState->GetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
-		BodyState->SetMesh(BodyVertices.Vertices, false);
-		BodyState->SetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
-		MHCISettings.SetBodyDeltaInEvaluation(true);
-		FaceState->SetSettings(MHCISettings);
-		FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), BodyState->GetVerticesAndVertexNormals().Vertices);
-		
-		FFitToTargetOptions options;
-		options.AlignmentOptions = EAlignmentOptions::None;
-		FaceState->FitToTarget(FacePartsVertices, options);
-	}
 
 	if (InCharacter->HasBodyDNA() && InCharacter->bFixedBodyType)
 	{
@@ -1067,7 +1064,6 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	// Updates face from state with updates from body state applied
 	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
-
 	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures
 	InFaceTextureSynthesizerLoadTask.Wait();
 	if (!InCharacter->HasHighResolutionTextures())

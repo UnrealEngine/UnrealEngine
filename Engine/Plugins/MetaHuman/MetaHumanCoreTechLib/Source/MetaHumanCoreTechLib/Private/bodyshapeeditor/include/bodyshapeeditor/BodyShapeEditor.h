@@ -92,7 +92,7 @@ public:
 
     struct FitToTargetOptions {
         bool enforceAnatomicalPose{false};
-        bool disablesModelRotation{false};
+        bool solveForPose{true};
         int iterations = 20;
         float epsilon1 = 1e-3;
         float epsilon2 = 1e-3;

@@ -114,7 +114,7 @@ protected:
 			UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyDNA(Character, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef(), bImportingAsFixedBodyType);
 		}
 
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InState);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
 	}
 
 	TArray<uint8> OldDNABuffer;
@@ -213,7 +213,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::Conform()
 	}
 	else
 	{
-		Subsystem->ConformBody( Character, OutVertices, JointRotations, ImportOptions.bSetToMetaHumanAPose, ImportOptions.bEstimateJointsFromMesh);
+		Subsystem->ConformBody( Character, OutVertices, JointRotations, ImportOptions.bTargetIsInMetaHumanAPose, ImportOptions.bEstimateJointsFromMesh);
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(
 		OwnerTool->GetOriginalState(),
 		Character,
@@ -469,7 +469,7 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Conform()
 	}
 	else
 	{
-		Subsystem->ConformBody( Character, OutVertices, JointRotations, ConformBodyParams.bSetToMetaHumanAPose, ConformBodyParams.bEstimateJointsFromMesh);
+		Subsystem->ConformBody( Character, OutVertices, JointRotations, ConformBodyParams.bTargetIsInMetaHumanAPose, ConformBodyParams.bEstimateJointsFromMesh);
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(
 		OwnerTool->GetOriginalState(),
 		Character,
