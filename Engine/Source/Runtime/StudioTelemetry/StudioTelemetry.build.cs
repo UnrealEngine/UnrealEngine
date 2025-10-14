@@ -13,8 +13,6 @@ public class StudioTelemetry : ModuleRules
 			new string[] {
 				"Core",
 				"HTTP",
-				"CoreUObject",
-                "EngineSettings",
                 "BuildSettings",
                 "Analytics",
                 "AnalyticsET",

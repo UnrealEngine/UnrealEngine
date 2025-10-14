@@ -31,6 +31,7 @@
 #include "SocketSubsystem.h"
 #include "String/LexFromString.h"
 #include "Tasks/Task.h"
+#include "StudioTelemetry.h"
 
 #if WITH_SSL
 #include "Ssl.h"
@@ -51,6 +52,7 @@ struct FProgressState
 	FString Label;
 	FString Detail;
 	float Percent = 0.0f;
+	float Bandwidth = 0.0f;
 };
 
 struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode::ThreadSafe>
@@ -65,6 +67,7 @@ struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode
 	FString IncludeFilter;
 	FString ExcludeFilter;
 	FName TargetPlatformName = NAME_None;
+	double StartTime=0;
 
 	std::atomic<bool> bCancelRequested = false;
 
@@ -259,6 +262,7 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 			EDesktopLoginInteractionLevel InteractionLevel = bAllowInteractive ? EDesktopLoginInteractionLevel::Interactive : EDesktopLoginInteractionLevel::None;
 			if (AcquireAccessToken(InteractionLevel))
 			{
+				RecordConnectionEvent(true);
 				ConnectionState.store(EConnectionState::ConnectionSucceeded, std::memory_order_relaxed);
 				if (OnConnectionComplete)
 				{
@@ -267,7 +271,9 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 			}
 			else
 			{
-				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unable to acquire access token."));
+				const FString MessageString = TEXT("Unable to acquire access token.");
+				UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
+				RecordConnectionEvent(false, MessageString);
 				ConnectionState.store(EConnectionState::ConnectionFailed, std::memory_order_relaxed);
 				if (OnConnectionComplete)
 				{
@@ -282,7 +288,9 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 			EffectiveDomain.Append(ResolvedHost);
 
 			FString HostCandidates = HostBuilder.GetHostCandidatesString();
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *HostCandidates);
+			const FString MessageString = ( TEXT("Unable to resolve best host candidate to use. Most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *HostCandidates );
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
+			RecordConnectionEvent(false, MessageString);
 			ConnectionState.store(EConnectionState::ConnectionFailed, std::memory_order_relaxed);
 			if (OnConnectionComplete)
 			{
@@ -445,6 +453,7 @@ FBuildServiceInstance::StartBuildTransfer(
 	NewState->Destination = DestinationFolder;
 	NewState->IncludeFilter = IncludeFilter;
 	NewState->ExcludeFilter = ExcludeFilter;
+	NewState->StartTime = FPlatformTime::Seconds();
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
 
@@ -471,6 +480,7 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	NewState->Namespace = Namespace;
 	NewState->Bucket = Bucket;
 	NewState->Destination = *WriteToString<64>(DestinationProjectId, TEXT("/"), DestinationOplogId);
+	NewState->StartTime = FPlatformTime::Seconds();
 	NewState->ProjectFilePath = ProjectFilePath;
 	NewState->TargetPlatformName = TargetPlatformName;
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
@@ -498,6 +508,7 @@ FBuildServiceInstance::RepeatBuildTransfer(FBuildTransfer BuildTransfer)
 		NewState->ExcludeFilter = BuildTransfer.State->ExcludeFilter;
 		NewState->ProjectFilePath = BuildTransfer.State->ProjectFilePath;
 		NewState->TargetPlatformName = BuildTransfer.State->TargetPlatformName;
+		NewState->StartTime = FPlatformTime::Seconds();
 	}
 	
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
@@ -786,17 +797,21 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 			TEXT("OidcToken: Logged in to HTTP Build services. Expires at %s which is in %.0f seconds."),
 			*TokenExpiresAt.ToString(), ExpiryTimeSeconds);
 		SetAccessTokenAndUnlock(Lock, AccessTokenString, ExpiryTimeSeconds);
+		RecordAcquireAccessTokenEvent(true);
+		
 		return true;
 	}
 	else if (DesktopPlatform)
 	{
 		UE_LOG(LogBuildServiceInstance, Warning, TEXT("OidcToken: Failed to log in to HTTP services."));
+		RecordAcquireAccessTokenEvent(false, TEXT("OidcToken: Failed to log in to HTTP services."));
 		FailedLoginAttempts++;
 		return false;
 	}
 	else
 	{
 		UE_LOG(LogBuildServiceInstance, Warning, TEXT("OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform."));
+		RecordAcquireAccessTokenEvent(false, TEXT("OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform."));
 		FailedLoginAttempts++;
 		return false;
 	}
@@ -887,7 +902,10 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs)
 	FMonitoredProcess MonitoredUtilityProcess(AbsoluteUtilityPath, *CommandLineArgs, FPaths::GetPath(AbsoluteUtilityPath), true);
 	if (!MonitoredUtilityProcess.Launch())
 	{
-		UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to gather build data: '%s'."), *AbsoluteUtilityPath);
+		const FString MessageString = FString::Printf( TEXT("Failed to launch zen utility to gather build data in path '%s'."), *AbsoluteUtilityPath );
+		UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
+		RecordZenServerEvent(false, MessageString);
+		
 		return false;
 	}
 
@@ -898,8 +916,10 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs)
 		if (Duration > 120.0)
 		{
 			MonitoredUtilityProcess.Cancel(true);
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Cancelled launch of zen utility for gathering build data: '%s' due to timeout."), *AbsoluteUtilityPath);
-
+			const FString MessageString = FString::Printf( TEXT("Cancelled launch of zen utility for gathering build data: '%s' due to timeout."), *AbsoluteUtilityPath);
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
+			RecordZenServerEvent(false, MessageString);
+			
 			// Wait for execution to be terminated
 			while (MonitoredUtilityProcess.Update())
 			{
@@ -923,6 +943,7 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs)
 	if (MonitoredUtilityProcess.GetReturnCode() != 0)
 	{
 		UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for gathering build data: '%s' (%d). Output: '%s'"), *AbsoluteUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *OutputString);
+		RecordZenServerEvent(false, TEXT("Unexpected return code after launch of zen utility for gathering build data"));
 		return false;
 	}
 
@@ -1186,6 +1207,8 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				UE_LOG(LogBuildServiceInstance, Display, TEXT("Transfer canceled after 0.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile->Logf(TEXT("Transfer canceled after %.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
+				RecordTransferStateEvent(State);
+
 				break;
 			}
 			FPlatformProcess::Sleep(0.1f);
@@ -1203,6 +1226,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				UE_LOG(LogBuildServiceInstance, Display, TEXT("Transfer completed successfully after 0.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile->Logf(TEXT("Transfer completed successfully after %.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
+				RecordTransferStateEvent(State);
 			}
 			else
 			{
@@ -1214,6 +1238,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
 				State->OutputLogFile->Logf(TEXT("Unexpected return code (%d) from transfer after %.1f minutes"), State->ReturnCode, DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
+				RecordTransferStateEvent(State);
 			}
 		}
 
@@ -1245,6 +1270,111 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					return true;
 				});
 		}
+	}
+}
+
+void
+FBuildServiceInstance::RecordAcquireAccessTokenEvent(bool Succeeded, const FString& MessageString)
+{
+	// Generate and send Telemetry Event for accessing the Access Token
+	if (FStudioTelemetry::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		const int SchemaVersion = 1;
+		Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		Attributes.Emplace(TEXT("Host"), Settings.GetHost());
+		Attributes.Emplace(TEXT("Outcome"), Succeeded ? TEXT("Succeeded") : TEXT("Failed"));
+		Attributes.Emplace(TEXT("Message"), MessageString);
+		Attributes.Emplace(TEXT("FailedAttempts"), FailedLoginAttempts);
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.AquireAccessToken"), Attributes);
+		FStudioTelemetry::Get().FlushEvents();
+	}
+}
+
+void FBuildServiceInstance::RecordConnectionEvent(bool Succeeded, const FString& MessageString)
+{
+	// Generate and send Telemetry Event for connection
+	if (FStudioTelemetry::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		const int SchemaVersion = 1;
+		Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		Attributes.Emplace(TEXT("Host"), Settings.GetHost());
+		Attributes.Emplace(TEXT("Outcome"), Succeeded ? TEXT("Succeeded") : TEXT("Failed"));
+		Attributes.Emplace(TEXT("Message"), MessageString);
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Connect"), Attributes);
+		FStudioTelemetry::Get().FlushEvents();
+	}
+}
+
+void
+FBuildServiceInstance::RecordZenServerEvent(bool Succeeded, const FString& MessageString)
+{
+	// Generate and send Telemetry Event for interactions with the Zen Server
+	if (FStudioTelemetry::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		const int SchemaVersion = 1;
+		Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		Attributes.Emplace(TEXT("Host"), Settings.GetHost());
+		Attributes.Emplace(TEXT("Outcome"), Succeeded ? TEXT("Succeeded") : TEXT("Failed"));
+		Attributes.Emplace(TEXT("Message"), MessageString);
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Zen"), Attributes);
+		FStudioTelemetry::Get().FlushEvents();
+	}
+}
+
+void
+FBuildServiceInstance::RecordTransferStateEvent(TSharedRef<Private::FBuildTransferState> State)
+{
+	// Generate and send Telemetry Event for the transfer state
+	if (FStudioTelemetry::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		const int SchemaVersion = 1;
+
+		FString Status;
+		switch (State->Status)
+		{
+		case EBuildTransferStatus::Canceled:
+		{
+			Status = TEXT("Cancelled");
+			break;
+		}
+		case EBuildTransferStatus::Failed:
+		{
+			Status = TEXT("Failed");
+			break;
+		}
+		case EBuildTransferStatus::Succeeded:
+		{
+			Status = TEXT("Succeeded");
+			break;
+		}
+		case EBuildTransferStatus::Queued:
+		{
+			Status = TEXT("Queued");
+			break;
+		}
+		default:
+		{
+			Status = TEXT("Undefined");
+			break;
+		}
+		}
+
+		Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		Attributes.Emplace(TEXT("Host"), Settings.GetHost());
+		Attributes.Emplace(TEXT("Status"), Status);
+		Attributes.Emplace(TEXT("Name"), State->Name);
+		Attributes.Emplace(TEXT("Namespace"), State->Namespace);
+		Attributes.Emplace(TEXT("Bucket"), State->Bucket);
+		Attributes.Emplace(TEXT("ReturnCode"), State->ReturnCode);
+		Attributes.Emplace(TEXT("Platform"), State->TargetPlatformName);
+		Attributes.Emplace(TEXT("Duration"), FPlatformTime::Seconds() - State->StartTime);
+
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Transfer"), Attributes);
+		FStudioTelemetry::Get().FlushEvents();
 	}
 }
 

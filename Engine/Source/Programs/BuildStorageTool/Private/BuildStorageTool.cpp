@@ -37,6 +37,8 @@
 #include "OutputLogCreationParams.h"
 #include "OutputLogModule.h"
 #include "OutputLogSettings.h"
+#include "StudioTelemetry.h"
+
 
 #if PLATFORM_WINDOWS
 #include "Runtime/Launch/Resources/Windows/Resource.h"
@@ -300,6 +302,8 @@ public:
 
 	void Run()
 	{
+		STUDIO_TELEMETRY_SESSION_SCOPE
+
 		Window =
 			SNew(SWindow)
 			.Title(GetWindowTitle())
