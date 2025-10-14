@@ -19,6 +19,7 @@
 
 class IPlugin;
 class FJsonObject;
+class FLocFileSCCNotifies;
 class FLocTextHelper;
 
 /**
@@ -241,6 +242,11 @@ LOCALIZATION_API void PreWriteFileWithSCC(const FString& Filename, const bool bU
  * Utility to update a SCC managed file after writing.
  */
 LOCALIZATION_API void PostWriteFileWithSCC(const FString& Filename, const bool bUseSourceControl = true);
+
+/**
+ * Create a loc file notifies helper that will use source control if currently enabled.
+ */
+LOCALIZATION_API FLocFileSCCNotifies CreateLocFileNotifies(const bool bUseSourceControl = true);
 
 /**
  * Export UGC localization for the given plugins.
