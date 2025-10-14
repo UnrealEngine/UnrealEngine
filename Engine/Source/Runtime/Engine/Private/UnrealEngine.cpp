@@ -10615,7 +10615,7 @@ bool UEngine::HandleGetIniCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 						ConfigSystem->GetArray(*SectionName, KeyName, FinalValues, IniName);
 						
 						Ar.Logf(TEXT(" "));
-						Ar.Logf(TEXT("Final Value(s) [should match ImMemory above!]"));
+						Ar.Logf(TEXT("Final Value(s) [should match InMemory above!]"));
 						Ar.Logf(TEXT("[%s]"), *SectionName);
 						
 						if (FinalValues.Num() == 1)
