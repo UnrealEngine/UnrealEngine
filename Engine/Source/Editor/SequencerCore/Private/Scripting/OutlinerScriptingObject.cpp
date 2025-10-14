@@ -183,6 +183,11 @@ void USequencerOutlinerScriptingObject::SetMuteNodes(const TArray<FSequencerView
 			MutableItem->SetIsMuted(bInMuted);
 		}
 	}
+
+	if (TViewModelPtr<FOutlinerViewModel> Outliner = WeakOutliner.Pin())
+	{
+		Outliner->RequestUpdate();
+	}
 }
 
 TArray<FSequencerViewModelScriptingStruct> USequencerOutlinerScriptingObject::GetSoloNodes()
@@ -219,6 +224,11 @@ void USequencerOutlinerScriptingObject::SetSoloNodes(const TArray<FSequencerView
 		{
 			SoloableItem->SetIsSoloed(bInSoloed);
 		}
+	}
+
+	if (TViewModelPtr<FOutlinerViewModel> Outliner = WeakOutliner.Pin())
+	{
+		Outliner->RequestUpdate();
 	}
 }
 
