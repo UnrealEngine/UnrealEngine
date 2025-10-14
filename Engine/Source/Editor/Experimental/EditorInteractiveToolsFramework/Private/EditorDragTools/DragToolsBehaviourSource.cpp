@@ -94,7 +94,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
 		MouseBehavior->Initialize(FrustumSelectTool.Get());
 		MouseBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
-		MouseBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
+		MouseBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::DRAG_TOOLS_DEFAULT_PRIORITY);
 		MouseBehavior->EnableButton(EKeys::LeftMouseButton);
 		MouseBehavior->SetAllowsCaptureStealing(true);
 		MouseBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputState)

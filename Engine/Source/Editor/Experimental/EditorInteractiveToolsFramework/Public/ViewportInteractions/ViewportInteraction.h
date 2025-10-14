@@ -27,14 +27,15 @@ constexpr int LeftMouseButtonMod = 4;
 constexpr int RightMouseButtonMod = 5;
 constexpr int MiddleMouseButtonMod = 6;
 
-static constexpr int VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 1;
-static constexpr int DRAG_CONFIRMED_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 5;
-static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 6;
-static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 7;
+static constexpr int VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY - 1;
+static constexpr int DRAG_TOOLS_DEFAULT_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 1;
+static constexpr int DRAG_CONFIRMED_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 5;
+static constexpr int CLICK_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 6;
+static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORITY + 7;
 
 // Higher priority for behaviors needing multiple buttons, so that capture stealing can handle those
-static constexpr int MULTIBUTTON_DRAG_CONFIRMED_PRIORITY = DRAG_CONFIRMED_PRIORITY - 1;
-static constexpr int MULTIBUTTON_DRAG_PRIORITY = DRAG_PRIORITY - 1;
+static constexpr int MULTIBUTTON_DRAG_CONFIRMED_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1;
+static constexpr int MULTIBUTTON_DRAG_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 2;
 
 /**
  * Possible types of Viewport Interactions.
