@@ -64,6 +64,8 @@ namespace UnrealBuildTool.Rules
 					"SourceControl",
 					"StatusBar",
 					"StructUtilsEditor",
+					"SubobjectEditor",
+					"SubobjectDataInterface",
 					"ToolMenus",
 					"ToolWidgets",
 					"TypedElementFramework",

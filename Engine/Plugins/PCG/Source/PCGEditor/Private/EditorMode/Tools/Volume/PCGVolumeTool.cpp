@@ -9,6 +9,7 @@
 
 #include "InteractiveToolManager.h"
 #include "SnappingUtils.h"
+#include "SubobjectDataSubsystem.h"
 #include "ToolTargetManager.h"
 #include "ActorFactories/ActorFactory.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
@@ -90,10 +91,41 @@ void UPCGInteractiveToolSettings_Volume::SetActorClassToSpawn(TSubclassOf<AActor
 	{
 		if (!Class->IsChildOf(AVolume::StaticClass()))
 		{
-			if (const AActor* ActorCDO = Class->GetDefaultObject<AActor>())
+			bool bActorClassHasBoxComponent = false;
+
+			if (AActor* ActorCDO = Class->GetDefaultObject<AActor>())
 			{
-				bClassIsValid &= ActorCDO->GetComponentByClass<UBoxComponent>() != nullptr;
+				bActorClassHasBoxComponent |= ActorCDO->GetComponentByClass<UBoxComponent>() != nullptr;
+
+				// Check subobjects to cover for BP classes.
+				if (!bActorClassHasBoxComponent && Cast<UBlueprintGeneratedClass>(Class) != nullptr)
+				{
+					TArray<FSubobjectDataHandle> SubobjectHandles;
+					USubobjectDataSubsystem::Get()->GatherSubobjectData(ActorCDO, SubobjectHandles);
+
+					const FSubobjectDataHandle* FoundHandle = SubobjectHandles.FindByPredicate(
+						[](const FSubobjectDataHandle& Handle)
+						{
+							if (FSubobjectData* SubobjectData = Handle.GetData())
+							{
+								if (const UActorComponent* ComponentTemplate = SubobjectData->GetComponentTemplate())
+								{
+									return ComponentTemplate->IsA<UBoxComponent>();
+								}
+							}
+
+							return false;
+						}
+					);
+
+					if (FoundHandle && FoundHandle->IsValid())
+					{
+						bActorClassHasBoxComponent |= (FoundHandle->GetData()->GetObject<UBoxComponent>() != nullptr);
+					}
+				}
 			}
+
+			bClassIsValid &= bActorClassHasBoxComponent;
 		}
 	}
 
@@ -191,16 +223,17 @@ void UPCGVolumeTool::UpdateVolumeFromBox()
 	}
 	else if (UBoxComponent* WorkingBoxComponent = ToolSettings ? ToolSettings->GetWorkingBoxComponent(ToolSettings->DataInstance) : nullptr)
 	{
-		FTransform PreviousBoxTransform = WorkingBoxComponent->GetComponentTransform();
+		// If we've spawned this actor, we'll assume we can take over the root transform otherwise, everything will behave weirdly.
+		if (ToolSettings->HasSpawnedActor() && WorkingBoxComponent->GetOwner() && WorkingBoxComponent->GetOwner()->GetRootComponent() != WorkingBoxComponent)
+		{
+			WorkingBoxComponent->GetOwner()->GetRootComponent()->SetWorldTransform(FTransform(BoxCenter));
+
+			FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(WorkingBoxComponent->GetOwner()->GetRootComponent(), EmptyPropertyChangedEvent);
+		}
+
 		WorkingBoxComponent->SetWorldTransform(FTransform(BoxCenter));
-
-		const FVector PreviousBoxScale = PreviousBoxTransform.GetScale3D();
-		const FVector InvScaleFactor(
-			(FMath::Abs(PreviousBoxScale.X) > UE_DOUBLE_SMALL_NUMBER ? (1.0 / PreviousBoxScale.X) : 0.0),
-			(FMath::Abs(PreviousBoxScale.Y) > UE_DOUBLE_SMALL_NUMBER ? (1.0 / PreviousBoxScale.Y) : 0.0),
-			(FMath::Abs(PreviousBoxScale.Z) > UE_DOUBLE_SMALL_NUMBER ? (1.0 / PreviousBoxScale.Z) : 0.0));
-
-		WorkingBoxComponent->SetBoxExtent(0.5 * Extent * InvScaleFactor);
+		WorkingBoxComponent->SetBoxExtent(0.5 * Extent);
 
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(WorkingBoxComponent, EmptyPropertyChangedEvent);

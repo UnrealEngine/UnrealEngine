@@ -30,21 +30,21 @@ void FPCGInteractiveToolWorkingData_Volume::InitializeRuntimeElementData(FPCGCon
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
-	if (!Volume.IsValid() && !BoxComponent.IsValid())
+	if (!Volume && !BoxComponent.IsValid())
 	{
 		return;
 	}
 
 	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
 
-	if (Volume.IsValid())
+	if (Volume)
 	{
 		UPCGVolumeData* VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(Context);
-		VolumeData->Initialize(Volume.Get());
+		VolumeData->Initialize(Volume);
 		Output.Data = VolumeData;
 
 #if WITH_EDITOR
-		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(Volume.Get());
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(Volume);
 		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
 #endif
 	}
@@ -55,7 +55,7 @@ void FPCGInteractiveToolWorkingData_Volume::InitializeRuntimeElementData(FPCGCon
 		Output.Data = BoxData;
 
 #if WITH_EDITOR
-		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(BoxComponent.Get());
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(BoxComponent.ToSoftObjectPath());
 		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
 #endif
 	}
@@ -93,7 +93,7 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToo
 		bUpdateTransform = true;
 	}
 
-	if (Volume.IsValid() && Volume->BrushBuilder && !OnToolStartBrushBuilder)
+	if (Volume && Volume->BrushBuilder && !OnToolStartBrushBuilder)
 	{
 		OnToolStartBrushBuilder = DuplicateObject<UBrushBuilder>(Volume->BrushBuilder, GetTransientPackage());
 		bUpdateTransform = true;
@@ -101,25 +101,26 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToo
 
 	if (bUpdateTransform)
 	{
-		if (Volume.IsValid())
+		if (Volume)
 		{
-			OnToolStartVolumeTransform = Volume->GetActorTransform();
+			OnToolStartActorTransform = Volume->GetActorTransform();
 		}
 		else if(BoxComponent.IsValid())
 		{
-			OnToolStartVolumeTransform = BoxComponent->GetComponentTransform();
+			OnToolStartActorTransform = BoxComponent->GetOwner() ? BoxComponent->GetOwner()->GetActorTransform() : FTransform::Identity;
+			OnToolStartBoxTransform = BoxComponent->GetComponentTransform();
 		}
 	}
 }
 
 void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (Volume.IsValid() && BrushComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BrushComponent) && OnToolStartBrushComponent)
+	if (Volume && BrushComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BrushComponent.Get()) && OnToolStartBrushComponent)
 	{
 		// Restore the brush component to its previous state
 		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBrushComponent, BrushComponent.Get());
 
-		Volume->SetActorTransform(OnToolStartVolumeTransform);
+		Volume->SetActorTransform(OnToolStartActorTransform);
 
 		if (OnToolStartBrushBuilder)
 		{
@@ -130,12 +131,12 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveTo
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(BrushComponent.Get(), EmptyPropertyChangedEvent);
 	}
-	else if (BoxComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BoxComponent) && OnToolStartBoxComponent)
+	else if (BoxComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BoxComponent.Get()) && OnToolStartBoxComponent)
 	{
 		// Restore the box component to its previous state
 		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBoxComponent, BoxComponent.Get());
 
-		BoxComponent->SetWorldTransform(OnToolStartVolumeTransform);
+		BoxComponent->SetWorldTransform(OnToolStartBoxTransform);
 
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(BoxComponent.Get(), EmptyPropertyChangedEvent);
@@ -164,13 +165,14 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolShutdown(const FPCGInteractive
 		OnToolStartBrushComponent = nullptr;
 	}
 
-	OnToolStartVolumeTransform = FTransform::Identity;
-
 	if (OnToolStartBoxComponent)
 	{
 		OnToolStartBoxComponent->MarkAsGarbage();
 		OnToolStartBoxComponent = nullptr;
 	}
+
+	OnToolStartActorTransform = FTransform::Identity;
+	OnToolStartBoxTransform = FTransform::Identity;
 
 	Super::OnToolShutdown(Context);
 }

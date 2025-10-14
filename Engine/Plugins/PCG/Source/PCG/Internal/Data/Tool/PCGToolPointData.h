@@ -46,6 +46,6 @@ protected:
 
 	/** Box component optionally created when the actor doesn't have valid bounds. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
-	TObjectPtr<UBoxComponent> BoxComponent;
+	TSoftObjectPtr<UBoxComponent> BoxComponent;
 #endif // WITH_EDITORONLY_DATA
 };

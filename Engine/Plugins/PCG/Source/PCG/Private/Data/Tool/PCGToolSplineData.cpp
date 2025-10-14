@@ -27,23 +27,25 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolStart(const FPCGInteractiveToo
 {
 	Super::OnToolStart(Context);
 
-	if (SplineComponent && !OnToolStartSplineComponent)
+	if (SplineComponent.IsValid() && !OnToolStartSplineComponent)
 	{
 		OnToolStartSplineComponent = Cast<USplineComponent>(StaticDuplicateObject(SplineComponent.Get(), GetTransientPackage()));
+		OnToolStartSplineTransform = SplineComponent->GetComponentTransform();
 	}
 }
 
 void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	// If the Spline Component is valid and isn't a generated component, we revert its state.
-	if (SplineComponent && GeneratedResources.GeneratedComponents.Contains(SplineComponent) == false)
+	if (SplineComponent.IsValid() && GeneratedResources.GeneratedComponents.Contains(SplineComponent.Get()) == false)
 	{
 		if (OnToolStartSplineComponent)
 		{
 			// We restore the spline component to its previous state
-			UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartSplineComponent, SplineComponent);
+			UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartSplineComponent, SplineComponent.Get());
 
 			SplineComponent->UpdateSpline();
+			SplineComponent->SetWorldTransform(OnToolStartSplineTransform);
 
 			FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent.Get(), EmptyPropertyChangedEvent);
@@ -67,12 +69,12 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolShutdown(const FPCGInteractive
 
 void FPCGInteractiveToolWorkingData_Spline::OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (SplineComponent)
+	if (SplineComponent.IsValid())
 	{
 		SplineComponent->ClearSplinePoints(/*bUpdateSpline=*/true);
 
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent, EmptyPropertyChangedEvent);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent.Get(), EmptyPropertyChangedEvent);
 	}
 }
 
@@ -155,7 +157,7 @@ void FPCGInteractiveToolWorkingData_Spline::InitializeRuntimeElementData(FPCGCon
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
-	if (SplineComponent)
+	if (SplineComponent.IsValid())
 	{
 		FPCGTaggedData& Output = Outputs.Emplace_GetRef();
 		// We duplicate it so that PCG can take 'ownership'.
@@ -164,10 +166,10 @@ void FPCGInteractiveToolWorkingData_Spline::InitializeRuntimeElementData(FPCGCon
 		// And if we recreate it every time it gets properly managed
 		// If it gets dropped from cache, it's expected to be invalid
 		UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
-		SplineData->Initialize(SplineComponent);
+		SplineData->Initialize(SplineComponent.Get());
 		Output.Data = SplineData;
 #if WITH_EDITOR
-		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(SplineComponent);
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(SplineComponent.ToSoftObjectPath());
 		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
 #endif
 	}
@@ -175,7 +177,7 @@ void FPCGInteractiveToolWorkingData_Spline::InitializeRuntimeElementData(FPCGCon
 
 bool FPCGInteractiveToolWorkingData_Spline::IsValid() const
 {
-	return SplineComponent != nullptr;
+	return SplineComponent.IsValid();
 }
 
 #if WITH_EDITOR
