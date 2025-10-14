@@ -14,7 +14,7 @@ namespace UE::Editor::DataStorage::TypeInfo
 	namespace Private
 	{
 		TAutoConsoleVariable<bool> CVarTEDSTypeInfoEnabled(TEXT("TEDS.Feature.TypeInfoIntegration.Enable"),
-			false,
+			true,
 			TEXT("When true we will store type info into TEDS and propagate type updates when they occur"),
 			FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 				{
