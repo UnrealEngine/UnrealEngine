@@ -1108,7 +1108,7 @@ FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* 
 
 	for (int32 MultiOutputIndex = 0; MultiOutputIndex < PackageWriter->SavedRecord.Packages.Num(); ++MultiOutputIndex)
 	{
-		if (MultiOutputIndex > UE_ARRAY_COUNT(Result.Realms))
+		if (MultiOutputIndex >= UE_ARRAY_COUNT(Result.Realms))
 		{
 			break;
 		}
