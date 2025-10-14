@@ -59,7 +59,7 @@ namespace Metasound::Frontend
 						}
 					};
 #if WITH_EDITOR
-					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description",
+					Description = LOCTEXT("UE.Source.OneShot.Description",
 						"For MetaSounds that are not looping nor infinite. Provides an output trigger to tell when the MetaSound is finished.");
 #endif
 				}
@@ -109,7 +109,7 @@ namespace Metasound::Frontend
 						}
 					};
 #if WITH_EDITOR
-					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description",
+					Description = LOCTEXT("UE.Source.StartTime.Description",
 						"Provides the start time (from 0) to seek into the sound as its played. Works from Gameplay API and Sequencer.\n"
 						"The MetaSound itself will need to determine what to do with this input.\n"
 						"In the simplest case, a MetaSound with a single Wave Player can route StartTime into the Wave Player's StartTime.");

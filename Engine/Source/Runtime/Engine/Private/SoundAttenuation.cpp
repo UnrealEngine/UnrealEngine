@@ -293,7 +293,7 @@ namespace Audio
 						}
 					};
 #if WITH_EDITOR
-					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description", "Provides the distance between listener and sound locations in Unreal Units.");
+					Description = LOCTEXT("UE.Attenuation.Description", "Provides the distance between listener and sound locations in Unreal Units.");
 #endif
 				}
 			};
@@ -343,7 +343,7 @@ namespace Audio
 						}
 					};
 #if WITH_EDITOR
-					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description",
+					Description = LOCTEXT("UE.Spatialization.Description",
 						"From the perspective of the listener, the horizontal angle (azimuth) and vertical angle (elevation) to the sound.\n"
 						"Useful for focus-based mixing, like that of the Focus feature of Attenuation Settings.");
 #endif
@@ -395,7 +395,7 @@ namespace Audio
 						}
 					};
 #if WITH_EDITOR
-					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description",
+					Description = LOCTEXT("UE.Source.Orientation.Description",
 						"From the perspective of the sound, provides the horizontal angle (azimuth) and vertical angle (elevation) to the listener.\n"
 						"Useful for directional sources like a megaphone or speaker, where the sound is louder pointed at you and quieter pointed away.");
 #endif
@@ -447,7 +447,7 @@ namespace Audio
 						}
 					};
 #if WITH_EDITOR
-					Description = LOCTEXT(AUDIO_PARAMETER_INTERFACE_NAMESPACE ".Description",
+					Description = LOCTEXT("UE.Listener.Orientation.Description",
 						"Relative to the world, provides the listener orientation, as horizontal angle (azimuth) and vertical angle (elevation).\n"
 						"Useful for world-locked quad beds for example.");
 #endif
