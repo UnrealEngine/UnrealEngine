@@ -17,7 +17,9 @@ FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(TSharedPtr<UE
 }
 
 TUniquePtr<FMetaHumanCalibrationPatternDetector> 
-FMetaHumanCalibrationPatternDetector::CreateFromNew(const FPatternInfo& InBoardInfo, const TMap<FString, FIntVector2>& InCameras, float InScale)
+FMetaHumanCalibrationPatternDetector::CreateFromNew(const FPatternInfo& InBoardInfo, 
+													const TArray<FCameraInfo>& InCameras,
+													float InScale)
 {
 	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator = 
 		MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>();
@@ -28,9 +30,9 @@ FMetaHumanCalibrationPatternDetector::CreateFromNew(const FPatternInfo& InBoardI
 		return nullptr;
 	}
 
-	for (const TPair<FString, FIntVector2>& Camera : InCameras)
+	for (const FCameraInfo& Camera : InCameras)
 	{
-		bResult &= StereoCalibrator->AddCamera(Camera.Key, Camera.Value.X * InScale, Camera.Value.Y * InScale);
+		bResult &= StereoCalibrator->AddCamera(Camera.Name, Camera.Dimensions.X * InScale, Camera.Dimensions.Y * InScale);
 	}
 
 	if (!bResult)

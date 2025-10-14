@@ -26,13 +26,19 @@ public:
 		float SquareSize;
 	};
 
+	struct FCameraInfo
+	{
+		FString Name;
+		FIntVector2 Dimensions;
+	};
+
 	DECLARE_DELEGATE_OneParam(FProgressReporter, double);
 
 	using FFramePaths = TPair<FString, FString>;
 	DECLARE_DELEGATE_RetVal_TwoParams(TOptional<FFramePaths>, FOnFailureFrameProvider, const FFramePaths&, int32);
 
 	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromExistingCalibrator(TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator);
-	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromNew(const FPatternInfo& InBoardInfo, const TMap<FString, FIntVector2>& InCameras, float InScale);
+	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromNew(const FPatternInfo& InBoardInfo, const TArray<FCameraInfo>& InCameras, float InScale);
 
 	FMetaHumanCalibrationPatternDetector(FPrivateToken, TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator, TOptional<float> InScale = {});
 

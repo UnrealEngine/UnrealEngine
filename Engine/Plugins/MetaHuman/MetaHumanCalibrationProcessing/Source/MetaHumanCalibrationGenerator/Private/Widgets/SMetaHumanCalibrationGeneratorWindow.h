@@ -123,7 +123,7 @@ private:
 	void OpenSettings();
 
 	FMetaHumanCalibrationPatternDetector::FDetectedFrame DetectForFrame(int32 InFrame);
-	FMetaHumanCalibrationPatternDetector::FDetectedFrame DetectForFrame(const TMap<FString, FIntVector2>& InCameras, 
+	FMetaHumanCalibrationPatternDetector::FDetectedFrame DetectForFrame(const TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo>& InCameras,
 																		const TPair<FString, FString>& InPath);
 
 	void OnDetailsPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent);

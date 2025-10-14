@@ -58,7 +58,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		.SquareSize = InConfig->BoardSquareSize
 	};
 
-	TMap<FString, FIntVector2> Cameras;
+	TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo> Cameras;
 	for (const UImgMediaSource* ImageSource : InCaptureData->ImageSequences)
 	{
 		if (!IsValid(ImageSource))
@@ -71,7 +71,13 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		int32 NumberOfImages = 0;
 		FImageSequenceUtils::GetImageSequenceInfoFromAsset(ImageSource, ImageDimensions, NumberOfImages);
 
-		Cameras.Add(ImageSource->GetName(), ImageDimensions);
+		FMetaHumanCalibrationPatternDetector::FCameraInfo CameraInfo =
+		{
+			.Name = ImageSource->GetName(),
+			.Dimensions = ImageDimensions
+		};
+
+		Cameras.Add(MoveTemp(CameraInfo));
 	}
 	
 	const UMetaHumanCalibrationGeneratorSettings* Settings = GetDefault<UMetaHumanCalibrationGeneratorSettings>();
@@ -108,8 +114,12 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	TArray<FString> CameraNamesArray;
 	TArray<FIntVector2> DimensionsArray;
-	Cameras.GenerateKeyArray(CameraNamesArray);
-	Cameras.GenerateValueArray(DimensionsArray);
+
+	for (const FMetaHumanCalibrationPatternDetector::FCameraInfo& Camera : Cameras)
+	{
+		CameraNamesArray.Add(Camera.Name);
+		DimensionsArray.Add(Camera.Dimensions);
+	}
 
 	TPair<FString, FString> CameraPair;
 	CameraPair.Key = CameraNamesArray[0];

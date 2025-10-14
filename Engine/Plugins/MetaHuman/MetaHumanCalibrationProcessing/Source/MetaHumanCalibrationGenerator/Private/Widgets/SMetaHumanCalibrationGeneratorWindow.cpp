@@ -552,9 +552,9 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 	SMetaHumanCalibrationImageViewer::FPairString CameraNames = ImageViewer->GetCameraNames();
 	SMetaHumanCalibrationImageViewer::FPairVector Dimensions = ImageViewer->GetFrameDimensions();
 
-	TMap<FString, FIntVector2> Cameras;
-	Cameras.Add(CameraNames.Key, Dimensions.Key);
-	Cameras.Add(CameraNames.Value, Dimensions.Value);
+	TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo> Cameras;
+	Cameras.Add({ CameraNames.Key, Dimensions.Key });
+	Cameras.Add({ CameraNames.Value, Dimensions.Value });
 
 	for (int32 FrameIndex : FilteredFrameIndices)
 	{
@@ -694,14 +694,14 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(int32 InFrame)
 	SMetaHumanCalibrationImageViewer::FPairString CameraNames = ImageViewer->GetCameraNames();
 	SMetaHumanCalibrationImageViewer::FPairVector Dimensions = ImageViewer->GetFrameDimensions();
 
-	TMap<FString, FIntVector2> Cameras;
-	Cameras.Add(CameraNames.Key, Dimensions.Key);
-	Cameras.Add(CameraNames.Value, Dimensions.Value);
+	TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo> Cameras;
+	Cameras.Add({ CameraNames.Key, Dimensions.Key });
+	Cameras.Add({ CameraNames.Value, Dimensions.Value});
 
 	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
 		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, Cameras, GetDefault<UMetaHumanCalibrationGeneratorSettings>()->ScaleFactor);
 
-	TOptional< FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
+	TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
 		PatternDetector->DetectPattern(CameraNames, ImageViewer->GetFramePath(InFrame), State->Options->SharpnessThreshold);
 
 	if (FrameOpt.IsSet())
@@ -713,7 +713,7 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(int32 InFrame)
 }
 
 FMetaHumanCalibrationPatternDetector::FDetectedFrame 
-SMetaHumanCalibrationGeneratorWindow::DetectForFrame(const TMap<FString, FIntVector2>& InCameras, const TPair<FString, FString>& InPath)
+SMetaHumanCalibrationGeneratorWindow::DetectForFrame(const TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo>& InCameras, const TPair<FString, FString>& InPath)
 {
 	FMetaHumanCalibrationPatternDetector::FPatternInfo PatternInfo =
 	{
@@ -725,14 +725,11 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(const TMap<FString, FIntVec
 	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
 		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, InCameras, GetDefault<UMetaHumanCalibrationGeneratorSettings>()->ScaleFactor);
 
-	TArray<FString> CameraNamesArray;
-	InCameras.GetKeys(CameraNamesArray);
-
 	check(InCameras.Num() == 2);
 
 	TPair<FString, FString> CameraNames;
-	CameraNames.Key = CameraNamesArray[0];
-	CameraNames.Value = CameraNamesArray[1];
+	CameraNames.Key = InCameras[0].Name;
+	CameraNames.Value = InCameras[1].Name;
 
 	TOptional< FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
 		PatternDetector->DetectPattern(CameraNames, InPath, State->Options->SharpnessThreshold);
