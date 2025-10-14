@@ -52,11 +52,17 @@ namespace Chaos
 			TEXT("p.Chaos.BubbleResim.MaxNumTriesForResimBubbleGrowth"),
 			BubbleResimGrowthMaxNumTries,
 			TEXT("When forming bubbles, we grow the bubble by the AABBs of particles it overlaps. This is the maximum number of such growths we allow."));
+
+		bool bIncludeKinematicParticlesInBubbleGrowth = false;
+		static FAutoConsoleVariableRef CVarIncludeKinematicParticlesInBubbleGrowth(
+			TEXT("p.Chaos.BubbleResim.IncludeKinematicParticlesInBubbleGrowth"),
+			bIncludeKinematicParticlesInBubbleGrowth,
+			TEXT("If true, kinematic particles overlapping resim bubbles cause the bubble to grow. Kinematic particles overlapping resim bubbles will always participate to the resim, regardless whether this is enabled or not."));
 	}
 	
 	namespace ResimDefines
 	{
-		FName BubbleResimDebugDrawTag("BubbleResimDebugDraws");
+		const FName BubbleResimDebugDrawTag(TEXT("BubbleResimDebugDraws"));
 	}
 
 FVec3 FGeometryParticleState::ZeroVector = FVec3(0);
@@ -456,6 +462,19 @@ bool FRewindData::CheckQuaternionThreshold(FQuat A, FQuat B, float ThresholdDegr
 	return AngleDegrees >= ThresholdDegrees;
 }
 
+bool FRewindData::OverlapsAnyResimBubble(const Chaos::FAABB3& InAABB) const
+{
+	for (const FAABB3& ResimBubble : ResimBubbles)
+	{
+		if (ResimBubble.Intersects(InAABB))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 FAABB3 FRewindData::GetParticleSweptAABB(const FGeometryParticleHandle* ParticleHandle, FRewindData::FDirtyParticleInfo* DirtyParticleInfo, const FFrameAndPhase& AtFrameAndPhase, float HorizonDuration, float ExtraSweptDistance, float ExtraThickness) const
 {
 	FAABB3 ResultAABB = FAABB3::ZeroAABB();
@@ -546,9 +565,6 @@ void FRewindData::FindParticlesOverlappingResimBubbles(const FFrameAndPhase& Rew
 	
 	FPBDRigidsEvolution* Evolution = Solver->GetEvolution();
 
-	// Bubbles are swept particle AABBs
-	TArray<Chaos::FAABB3> ResimBubbles;
-
 	// First seed resim bubbles by building swept AABBs around particles needing resim
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_SeedResimBubbles);
@@ -566,7 +582,7 @@ void FRewindData::FindParticlesOverlappingResimBubbles(const FFrameAndPhase& Rew
 				// because they might not be found to overlap the bubble based on the spatial acceleration structure.
 				// The spatial acceleration we have is for the frame we rewind from, not the frame we rewind to
 				OutParticlesOverlappingResimBubbles.Add(ParticleNeedingResim);
-				CVD_TRACE_DEBUG_DRAW_BOX(FBox(ResimAABB.Min(), ResimAABB.Max()), ResimDefines::BubbleResimDebugDrawTag, FColor::Red);
+				CVD_TRACE_DEBUG_DRAW_BOX(FBox(ResimAABB.Min(), ResimAABB.Max()), ResimDefines::BubbleResimDebugDrawTag, FColor(255,255,191)/*Pale Yellow*/);
 			}
 		}
 	}
@@ -581,16 +597,25 @@ void FRewindData::FindParticlesOverlappingResimBubbles(const FFrameAndPhase& Rew
 			int32 NumTries = 0;
 			int32 MaxNumTries = Chaos::ResimConsoleVars::BubbleResimGrowthMaxNumTries;
 			bool FoundNewOverlaps = true;
+			// This lambda causes the bubble to grow when a particle is found to overlap
+			// It will be called only once for every new particle found overlapping the resim bubble as it grows
 			auto LambdaParticleVisitor = [&](const FGeometryParticleHandle* Particle)->bool
 				{
 					FDirtyParticleInfo* DirtyParticleInfo = DirtyParticles.Find(Particle);
 					FAABB3 ParticleResimAABB = GetParticleSweptAABB(Particle, DirtyParticleInfo, RewindFrameAndPhase,
 						TotalResimDuration, Chaos::ResimConsoleVars::BubbleResimExtraSweptDistance, Chaos::ResimConsoleVars::BubbleResimExtraThickness);
+					bool bIsParticleKinematic = (Particle->ObjectState() == EObjectStateType::Kinematic);
+					bool bIncludeInBubbleGrowth = !bIsParticleKinematic || Chaos::ResimConsoleVars::bIncludeKinematicParticlesInBubbleGrowth;
+					if (bIncludeInBubbleGrowth)
+					{
+						ResimAABB.GrowToInclude(ParticleResimAABB);
+						FoundNewOverlaps = true;
+					}
+#if WITH_CHAOS_VISUAL_DEBUGGER
 					float Alpha = float(NumTries) / float(MaxNumTries <= 1 ? 1 : MaxNumTries - 1);
 					FLinearColor OverlapDrawColor = FMath::Lerp(FLinearColor(FColor::Magenta), FLinearColor(FColor::Purple), Alpha);
 					CVD_TRACE_DEBUG_DRAW_BOX(FBox(ParticleResimAABB.Min(), ParticleResimAABB.Max()), ResimDefines::BubbleResimDebugDrawTag, OverlapDrawColor.ToFColor(true));
-					ResimAABB.GrowToInclude(ParticleResimAABB);
-					FoundNewOverlaps = true;
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 					return true; // Keep going
 				};
 			FNonStaticUniqueOverlapVisitor OverlapVisitor(LambdaParticleVisitor);
@@ -598,10 +623,12 @@ void FRewindData::FindParticlesOverlappingResimBubbles(const FFrameAndPhase& Rew
 			{
 				FoundNewOverlaps = false;
 				SpatialAcceleration->Overlap(ResimAABB, OverlapVisitor);
+#if WITH_CHAOS_VISUAL_DEBUGGER
 				float Alpha = float(NumTries) / float(MaxNumTries <= 1 ? 1 : MaxNumTries - 1);
 				FLinearColor BubbleDrawColor = FMath::Lerp(FLinearColor::Yellow, FLinearColor::Red, Alpha);
-				NumTries++;
 				CVD_TRACE_DEBUG_DRAW_BOX(FBox(ResimAABB.Min(), ResimAABB.Max()), ResimDefines::BubbleResimDebugDrawTag, BubbleDrawColor.ToFColor(true));
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
+				NumTries++;
 			}
 			OutParticlesOverlappingResimBubbles.Append(OverlapVisitor.OverlappingParticles);
 		}
@@ -986,6 +1013,9 @@ void FRewindData::EndResim()
 
 	// Bubble resim only: "Unfreeze" particles that were frozen because they were outside resim bubbles
 	UnfreezeParticlesOutsideResimBubbles();
+
+	// Clear the array of resim bubbles
+	ResimBubbles.Empty();
 }
 
 void FRewindData::StepNonResimParticles(const int32 Frame)

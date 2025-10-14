@@ -32,6 +32,11 @@ namespace Chaos
 		class FPBDIsland;
 	}
 
+	namespace ResimDefines
+	{
+		extern const CHAOS_API FName BubbleResimDebugDrawTag;
+	}
+
 /** Base rewind history used in the rewind data */
 struct FBaseRewindHistory
 {
@@ -2163,7 +2168,14 @@ private:
 	TArray<const Private::FPBDIsland*> IslandValidationIslands;
 	TArray<const FGeometryParticleHandle*> IslandValidationIslandParticles;
 
-	// Bubble resim
+	// BUBBLE RESIM
+	// Bubble resim needs to be enabled, see Chaos::ResimConsoleVars::bIsBubbleResimEnabled
+	// Bubble resim mitigates the cost of resimulations by restricting the amount of particles being resimulated
+	// to those for which resimulation could lead to a change in state compared to the original predictive simulation
+public:
+	// This can be used to determine if an update that affects physics and restricts its effects to within an AABB can be skipped during a resim
+	bool CHAOS_API OverlapsAnyResimBubble(const Chaos::FAABB3& InAABB) const;
+private:
 	// Freeze particles outside resim bubbles before rewind/resim
 	void FreezeParticlesOutsideResimBubbles();
 	// Unfreeze particles that were frozen, this happens at the end of a resim (after all the resim frames have occurred)
@@ -2182,6 +2194,10 @@ private:
 	// Used to keep track of objects we "freeze" during resim (by making them kinematic and marking them FrozenDuringResim)
 	// and their object state prior to the freezing so it can be set back to its original value
 	TArray<TPair<FParticleSafeRef, EObjectStateType>> FrozenParticles;
+	// Resim bubbles start as the swept AABBs of particles needing resim, and grow to encompass nearby kinematic and dynamic particles involved in the resim
+	// Their formation happens in FindParticlesOverlappingResimBubbles()
+	TArray<Chaos::FAABB3> ResimBubbles;
+	// END OF BUBBLE RESIM
 
 	template <typename TObj>
 	bool IsResimAndInSync(const TObj& Handle) const { return IsResim() && Handle.SyncState() == ESyncState::InSync; }
