@@ -37,10 +37,18 @@ void FPCGInteractiveToolWorkingData_PointArrayData::InitializeInternal(const FPC
 		BoxComponent->SetBoxExtent(FVector::OneVector);
 		BoxComponent->SetSimulatePhysics(false);
 
-		if (!Context.OwningActor->GetRootComponent())
+		// If there wasn't a root component or it's the default one, we can certainly replace it.
+		if (!Context.OwningActor->GetRootComponent() || Context.OwningActor->GetRootComponent()->GetFName() == USceneComponent::GetDefaultSceneRootVariableName())
 		{
+			USceneComponent* DefaultSceneRootComponent = Context.OwningActor->GetRootComponent();
+
 			BoxComponent->SetMobility(EComponentMobility::Static);
 			Context.OwningActor->SetRootComponent(BoxComponent.Get());
+
+			if (DefaultSceneRootComponent)
+			{
+				DefaultSceneRootComponent->DestroyComponent();
+			}
 		}
 		else
 		{
@@ -51,7 +59,7 @@ void FPCGInteractiveToolWorkingData_PointArrayData::InitializeInternal(const FPC
 		BoxComponent->RegisterComponent();
 		Context.OwningActor->AddInstanceComponent(BoxComponent.Get());
 
-		GeneratedResources.GeneratedComponents.Add(BoxComponent);
+		GeneratedResources.GeneratedComponents.Add(BoxComponent.Get());
 	}
 }
 
@@ -67,15 +75,15 @@ void FPCGInteractiveToolWorkingData_PointArrayData::OnToolStart(const FPCGIntera
 
 void FPCGInteractiveToolWorkingData_PointArrayData::OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	// Update bounds if needed
-	if (BoxComponent && GeneratedPointData)
+	// Update bounds if needed (e.g. they were originally created from this tool.)
+	if (BoxComponent.IsValid() && GeneratedPointData)
 	{
 		FBox PointBounds = GeneratedPointData->GetBounds();
 		if (PointBounds.IsValid)
 		{
 			BoxComponent->SetRelativeLocation(PointBounds.GetCenter());
 
-			FVector NewExtent = BoxComponent->GetUnscaledBoxExtent().ComponentMax(PointBounds.GetExtent());
+			FVector NewExtent = PointBounds.GetExtent().ComponentMax(FVector::OneVector);
 			BoxComponent->SetBoxExtent(NewExtent);
 		}
 	}

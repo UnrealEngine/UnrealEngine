@@ -21,15 +21,15 @@ struct FPCGInteractiveToolWorkingData_Volume : public FPCGInteractiveToolWorking
 public:
 	/** Volume actor this working data is affecting. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
-	TWeakObjectPtr<AVolume> Volume = nullptr;
+	TObjectPtr<AVolume> Volume = nullptr;
 
 	/** Brush component this working data is affecting. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
-	TWeakObjectPtr<UBrushComponent> BrushComponent = nullptr;
+	TSoftObjectPtr<UBrushComponent> BrushComponent = nullptr;
 
 	/** Box component this working data is affecting. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
-	TWeakObjectPtr<UBoxComponent> BoxComponent = nullptr;
+	TSoftObjectPtr<UBoxComponent> BoxComponent = nullptr;
 
 	//~Begin FPCGInteractiveToolWorkingData interface
 public:
@@ -65,12 +65,16 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UBrushBuilder> OnToolStartBrushBuilder = nullptr;
 
-	/** Original transform of the volume actor, used for rollback. */
+	/** Original transform of the actor (volume or otherwise), used for rollback. */
 	UPROPERTY(Transient)
-	FTransform OnToolStartVolumeTransform;
+	FTransform OnToolStartActorTransform;
 
 	/** Copy of the original box component on tool initialization, used for rollback purposes. */
 	UPROPERTY(Transient)
 	TObjectPtr<UBoxComponent> OnToolStartBoxComponent = nullptr;
+
+	/** Original transform of the box component, used for rollback. */
+	UPROPERTY(Transient)
+	FTransform OnToolStartBoxTransform;
 #endif
 };

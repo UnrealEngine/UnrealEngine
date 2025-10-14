@@ -133,7 +133,7 @@ private:
 	void AddSplinePoint(const FVector& HitLocation, const FVector& HitNormal) const;
 	FVector GetNewPointNormal(const FVector& HitNormal) const;
 
-	void ClearSplineOnFirstInteraction(UPCGInteractiveToolSettings_SplineBase* InSettings);
+	void ClearSplineOnFirstInteraction(UPCGInteractiveToolSettings_SplineBase* InSettings, const FVector& NewStartingLocation);
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;

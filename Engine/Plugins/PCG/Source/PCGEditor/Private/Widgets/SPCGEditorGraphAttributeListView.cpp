@@ -540,6 +540,7 @@ void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TShar
 				PinComboBox->AsShared()
 			]
 			+SHorizontalBox::Slot()
+			.MinWidth(100.0)
 			.FillWidth(1.0)
 			.Padding(1.0f, 0.0f)
 			[

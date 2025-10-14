@@ -50,9 +50,10 @@ public:
 	
 	/** Initializes or finds the working data associated with the data instance identifier.
 	 * If NAME_None, the ToolTag is used as identifier.
+	 * If bAllowRetryAfterInit is true, if the data was properly initialized, it will retry (once) after. Otherwise, it will not.
 	 * @returns Whether new working data was created and initialized.
 	 * False does not imply working data is invalid; just that it didn't get created. */
-	bool InitializeWorkingData(FName DataInstanceIdentifier = NAME_None);
+	bool InitializeWorkingData(FName DataInstanceIdentifier = NAME_None, bool bAllowRetryAfterInit = true);
 	
 	UPCGGraphInterface* GetToolGraph() const { return ToolGraph; }
 	void SetToolGraph(UPCGGraphInterface* InGraph);
@@ -85,6 +86,14 @@ public:
 	/** Filter details view graph selection. */
 	UFUNCTION()
 	virtual bool GraphAssetFilter(const FAssetData& AssetData) const;
+
+	/** Returns true if the actor being edited has been spawned by this tool. */
+	UFUNCTION()
+	bool HasSpawnedActor() const;
+
+	/** Returns true if the pcg component being edited has been spawned by this tool. */
+	UFUNCTION()
+	bool HasGeneratedPCGComponent() const;
 	
 	UPCGComponent* GetWorkingPCGComponent() const;
 	UPCGGraphInstance* GetGraphInstance() const;
@@ -256,12 +265,6 @@ public:
 	bool bTryToGenerate = false;
 
 private:
-	UFUNCTION()
-	bool HasSpawnedActor() const;
-
-	UFUNCTION()
-	bool HasGeneratedPCGComponent() const;
-
 	UPROPERTY(Transient, meta = (TransientToolProperty))
 	TObjectPtr<UPCGGraphInstance> GraphInstanceCache;
 

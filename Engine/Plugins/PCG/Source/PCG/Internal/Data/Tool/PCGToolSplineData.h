@@ -44,12 +44,16 @@ private:
 protected:
 	/** Spline this working data interacts with. */
 	UPROPERTY(VisibleAnywhere, Category = "Working Data")
-	TObjectPtr<USplineComponent> SplineComponent;
+	TSoftObjectPtr<USplineComponent> SplineComponent;
 
 #if WITH_EDITORONLY_DATA
 	/** Copy of the spline at the beginning of the interaction, for rollback purposes. */
 	UPROPERTY(Transient)
 	TObjectPtr<USplineComponent> OnToolStartSplineComponent;
+
+	/** Transform of the spline at the beginning of the interaction, for rollback purposes. */
+	UPROPERTY(Transient)
+	FTransform OnToolStartSplineTransform;
 #endif // WITH_EDITORONLY_DATA
 };
 
