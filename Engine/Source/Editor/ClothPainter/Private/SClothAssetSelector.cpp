@@ -1201,6 +1201,11 @@ void SClothAssetSelector::PostUndo(bool bSuccess)
 	OnRefresh();
 }
 
+void SClothAssetSelector::PostRedo(bool bSuccess)
+{
+	OnRefresh();
+}
+
 void SClothAssetSelector::OnCopyClothingAssetSelected(const FAssetData& AssetData)
 {
 	if (const UObject* const SourceAsset = AssetData.GetAsset())
