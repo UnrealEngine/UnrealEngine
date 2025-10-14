@@ -510,9 +510,10 @@ private:
 	{
 		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
 		{
+			const bool bIsActive = (InCheckBoxState == ECheckBoxState::Checked);
 			// No transactions, the property is non-transactional
-			CompositeActor->SetActive(InCheckBoxState == ECheckBoxState::Checked);
-			OnCompositeActorActivated.ExecuteIfBound(CompositeActor);
+			CompositeActor->SetActive(bIsActive);
+			OnCompositeActorActivated.ExecuteIfBound(bIsActive ? CompositeActor : nullptr);
 		}
 	}
 
@@ -1977,6 +1978,9 @@ void SCompositePanelLayerTree::OnCompositeActorActivated(const TStrongObjectPtr<
 		StopPilotingCamera();
 		return;
 	}
+
+	// Keep last active actor up-to-date
+	LastActiveActor = CompositeActor.Get();
 
 	AActor* CompositeCameraActor = CompositeActor->GetCamera().OtherActor.Get();
 
