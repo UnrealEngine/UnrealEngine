@@ -1389,6 +1389,10 @@ void SClothAssetSelector::OnAssetListSelectionChanged(TSharedPtr<FClothingAssetL
 	{
 		SetSelectedAsset(InSelectedItem->ClothingAsset);
 	}
+	else
+	{
+		SetSelectedAsset(nullptr);
+	}
 }
 
 TSharedRef<ITableRow> SClothAssetSelector::OnGenerateWidgetForMaskItem(TSharedPtr<FClothingMaskListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)
