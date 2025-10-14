@@ -6,20 +6,21 @@
 #if WITH_EDITOR
 
 #include "Engine/Engine.h"
-#include "WorldPartition/WorldPartition.h"
 #include "Engine/Level.h"
-#include "WorldPartition/DataLayer/WorldDataLayers.h"
-#include "WorldPartition/ContentBundle/ContentBundleStatus.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionLevelHelper.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/ContentBundle/ContentBundleDescriptor.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditorSubsystemInterface.h"
-#include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
 #include "WorldPartition/ContentBundle/ContentBundleLog.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
-#include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
+#include "WorldPartition/ContentBundle/ContentBundleStatus.h"
+#include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
-#include "WorldPartition/WorldPartitionLevelHelper.h"
-#include "WorldPartition/ActorDescContainerInstance.h"
+#include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
+#include "WorldPartition/DataLayer/WorldDataLayers.h"
 
 FContentBundleEditor::FContentBundleEditor(TSharedPtr<FContentBundleClient>& InClient, UWorld* InWorld)
 	: FContentBundleBase(InClient, InWorld)
@@ -411,7 +412,8 @@ bool FContentBundleEditor::GatherPackagesToCook(class IWorldPartitionCookPackage
 
 	bool bIsSuccess = true;
 
-	if (HasCookedContent())
+	// Do not cook ContentBundles when building with (exclusive) EDL filters
+	if (HasCookedContent() && UWorldPartitionSettings::GetEDLCookFilters().IsEmpty())
 	{
 		ExternalStreamingObject->ForEachStreamingCells([this, &bIsSuccess, &CookContext](UWorldPartitionRuntimeCell& RuntimeCell)
 		{

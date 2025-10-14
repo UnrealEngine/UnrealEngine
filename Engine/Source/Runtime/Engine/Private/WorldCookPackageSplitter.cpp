@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 #include "Engine/World.h"
 #include "Editor.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 
 REGISTER_COOKPACKAGE_SPLITTER(FWorldCookPackageSplitter, UWorld);
 
@@ -118,6 +119,9 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 		});
 
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
+
+	// If we have EDL cook filters, we are trying to cook the EDLs in isolation. Do not save the map even though it was loaded.
+	Manifest.bCookSaveGeneratorPackage = UWorldPartitionSettings::GetEDLCookFilters().IsEmpty();
 
 	return Manifest;
 }
