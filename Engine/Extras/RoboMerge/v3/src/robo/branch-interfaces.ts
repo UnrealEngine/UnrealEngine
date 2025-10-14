@@ -251,9 +251,20 @@ export class ResolveResultAdditionalInfo {
 
 export interface MergeConflictAdditionalInformation {
 	resolveResult: ResolveResultAdditionalInfo,
-	describeResult: DescribeResult,
+	describeResult?: DescribeResult,
 	disableStompReason?: string,
 	client?: string
+}
+
+export function isA_MergeConflictAdditionalInformation(obj: any): obj is MergeConflictAdditionalInformation {
+  return (
+    obj !== null &&
+    typeof obj === "object" &&
+    typeof obj.resolveResult === "object" &&
+    (obj.describeResult === undefined || typeof obj.describeResult === "object") &&
+    (obj.disableStompReason === undefined || typeof obj.disableStompReason === "string") &&
+    (obj.client === undefined || typeof obj.client === "string")
+  )
 }
 
 export interface ForcedCl {

@@ -796,7 +796,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				}
 			}
 			if (failure.additionalInfo.describeResult.entries.length > RoboArgs.getMaxStompFileCount()) {
-				failure.additionalInfo.describeResult = null
+				failure.additionalInfo.describeResult = undefined
 				failure.additionalInfo.disableStompReason = "Changelist too large"
 			}
 
