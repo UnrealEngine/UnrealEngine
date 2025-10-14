@@ -35,6 +35,12 @@ TSharedRef<FJsonObject> NestedVariantToJsonObject(const FNestedVariantJson::FMap
 	return JsonObject.ToSharedRef();
 }
 
+TSharedRef<FJsonObject> NestedVariantToJsonObject(const FNestedVariantJson::FMap& Map)
+{
+	const FNestedVariantJson::FMapRef Ref = MakeShared<FNestedVariantJson::FMap>(Map);
+	return NestedVariantToJsonObject(Ref);
+}
+
 void NestedVariantFromJson(const char* InJson, FNestedVariantJson::FMapRef& Map)
 {
 	if (!InJson || strlen(InJson) == 0)
@@ -52,6 +58,13 @@ void NestedVariantFromJson(const char* InJson, FNestedVariantJson::FMapRef& Map)
 	}
 }
 
+void NestedVariantFromJson(const char* InJson, FNestedVariantJson::FMap& Map)
+{
+	FNestedVariantJson::FMapRef Ref = MakeShared<FNestedVariantJson::FMap>();
+	NestedVariantFromJson(InJson, Ref);
+	Map = MoveTemp(*Ref);
+}
+
 void NestedVariantFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, FNestedVariantJson::FMapRef& Map)
 {
 	FString JsonStr;
@@ -59,6 +72,12 @@ void NestedVariantFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, FNes
 	verify(FJsonSerializer::Serialize(JsonObject, Writer));
 
 	NestedVariantFromJson(TCHAR_TO_UTF8(*JsonStr), Map);
+}
+
+void NestedVariantFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, FNestedVariantJson::FMap& Map)
+{
+	FNestedVariantJson::FMapRef Ref = MakeShared<FNestedVariantJson::FMap>(Map);
+	return NestedVariantFromJsonObject(JsonObject, Ref);
 }
 
 void LexFromString(FNestedVariantJson::FMap& OutValue, const TCHAR* InString)
