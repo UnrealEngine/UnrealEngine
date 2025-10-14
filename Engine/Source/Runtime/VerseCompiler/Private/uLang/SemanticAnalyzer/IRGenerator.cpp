@@ -475,6 +475,9 @@ private:
         case EAstNodeType::Context_Snippet:
             return GenExprSnippet(static_cast<CExprSnippet&>(AstNode));
 
+        case EAstNodeType::Noop_:
+            return GenNoop(static_cast<CNoop&>(AstNode));
+
         case EAstNodeType::Error_:
         case EAstNodeType::Placeholder_:
         case EAstNodeType::PathPlusSymbol:
@@ -2677,6 +2680,12 @@ private:
         TSRef<CExprSnippet> IrNode = NewIrNode<CExprSnippet>(AstNode._Path);
         IrNode->_SemanticSnippet = AstNode._SemanticSnippet;
         InitIrMemberDefinitions(*IrNode, AstNode);
+        return IrNode;
+    }
+
+    TSRef<CNoop> GenNoop(CNoop& AstNode)
+    {
+        TSRef<CNoop> IrNode = NewIrNode<CNoop>(_Program);
         return IrNode;
     }
 

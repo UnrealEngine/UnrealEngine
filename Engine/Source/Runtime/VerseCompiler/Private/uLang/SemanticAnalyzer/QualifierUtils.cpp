@@ -440,6 +440,7 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
     case EAstNodeType::Invoke_PointerToReference:
         return QualifierOf(AsNullable<CExprPointerToReference>(Expr)->Operand(), VstIdentifier, Program);
 
+    case EAstNodeType::Noop_:
     case EAstNodeType::Error_:
     case EAstNodeType::Placeholder_:
     case EAstNodeType::External:

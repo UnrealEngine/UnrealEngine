@@ -45,6 +45,7 @@ class CTypeVariable;
     /* Helper expressions */ \
     v(Error_, CExprError)                /* An expression that could not be analyzed due to an error. Attempts to analyze should propagate the error. */ \
     v(Placeholder_, CExprPlaceholder)    /* Corresponds to a Placeholder Vst node. */ \
+    v(Noop_, CNoop)                      /* Nice to have when something should be ignored. */ \
     v(External, CExprExternal)           /* An (unknown) external expression - should never reach the code generator */ \
     v(PathPlusSymbol, CExprPathPlusSymbol) /* Path of the current scope plus a symbol - /unrealengine.com/UnrealEngine@5 */ \
     \
@@ -555,7 +556,18 @@ public:
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Lhs", _Lhs); Visitor.Visit("Rhs", _Rhs); }
 };
 
+/**
+ * Nice to have when something should be ignored
+ */
+class CNoop : public CExpressionBase
+{
+public:
+    UE_API explicit CNoop(const CSemanticProgram& Program);
 
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Noop_; }
+    virtual CUTF8String  GetErrorDesc() const override { return "noop_{}"; }
+    virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Noop_; }
+};
 
 // Note - if these subclasses of CExpressionBase become more sophisticated they should
 // probably be moved to their own files.

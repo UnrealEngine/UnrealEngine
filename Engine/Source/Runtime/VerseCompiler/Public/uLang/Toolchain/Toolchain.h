@@ -243,10 +243,19 @@ namespace uLang
         // Take string information, i.e, it removes it from this object.
         UE_API TArray<FSolLocalizationInfo> TakeStringInfo();
 
+        // Add a storage for modified source code, e.g., auto qualified code.
+        // If set then the modified source will be added to the map, keyed by path.
+        // No need to set unless the modified source is needed after compiling, 
+        // e.g., by the assert_roundtrip macro in VerseTestScriptCmd.
+        UE_API void SetPathToSource(uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>* PathToSource);
+
     private:
         friend VERSECOMPILER_API TSRef<CToolchain> CreateToolchain(const SToolchainParams& Params);
         friend TSRef<CToolchain>;
         UE_API CToolchain(const SToolchainParams& Params); // use CreateToolchain() to construct
+
+        // Extend VstProject with the vst created from SourceProject.
+        void FillInVst(Verse::Vst::Project* VstProject, SBuildResults& BuildResults, const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
 
         struct SOrderedPackage
         {
@@ -262,9 +271,13 @@ namespace uLang
 
         TSPtr<Verse::Vst::Project> _ProjectVst; 
 
-        // Localization and string information stored here.
+        // Localization and string information stored here, see SetPathToSource for usage.
         TArray<FSolLocalizationInfo> _LocalizationInfo;
         TArray<FSolLocalizationInfo> _StringInfo;
+
+        // Storage for modified source, keyed by path.
+        // The source stored here takes precedence over the one in SourceSnippet. 
+        uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>* _PathToSource{ nullptr };
     };
 }
 

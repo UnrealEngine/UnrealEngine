@@ -246,6 +246,11 @@ void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
         // Don't recurse on the children of error nodes.
         break;
     }
+    case EAstNodeType::Noop_:
+    {
+        // No children here.
+        break;
+    }
     case EAstNodeType::Flow_If:
     {
         CExprIf& IfAst = static_cast<CExprIf&>(AstNode);
@@ -9966,6 +9971,9 @@ private:
                 // Ignore errors, as they correspond to a glitch produced during desugaring.
                 return nullptr;
 
+            case EAstNodeType::Noop_:
+                return nullptr;
+
             case EAstNodeType::Placeholder_: return AnalyzePlaceholder(static_cast<CExprPlaceholder&>(*AstNode), ExprCtx);
 
             // Helper expressions
@@ -12498,7 +12506,8 @@ private:
             ErrorNode->AppendChild(Move(Context));
             return ReplaceMapping(Identifier, Move(ErrorNode));
         } // End of handle expressions with a context
-        else if (Identifier._Symbol == _InnateMacros._array
+        else if (Identifier._Symbol == _InnateMacros._assert_keep
+            || Identifier._Symbol == _InnateMacros._array
             || (Identifier._Symbol == _InnateMacros._await && VerseFN::UploadedAtFNVersion::EnableAwaitMacro(_Context._Package->_UploadedAtFNVersion))
             || Identifier._Symbol == _InnateMacros._block
             || Identifier._Symbol == _InnateMacros._let
@@ -16957,7 +16966,8 @@ private:
                 // The rest of these macros cannot have attributes on the macro name.
                 MaybeAppendAttributesNotAllowedError(*MacroCallAst->Name());
 
-                if      (MacroName == _InnateMacros._array    ) { return AnalyzeMacroCall_Array(*MacroCallAst, ExprCtx); }
+                if   (MacroName == _InnateMacros._assert_keep ) { return AnalyzeMacroCall_AssertKeep(*MacroCallAst, ExprCtx); }
+                else if (MacroName == _InnateMacros._array    ) { return AnalyzeMacroCall_Array(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._await    ) { return AnalyzeMacroCall_Await(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._block    ) { return AnalyzeMacroCall_Block(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._branch   ) { return AnalyzeMacroCall_Branch(*MacroCallAst, ExprCtx); }
@@ -17064,6 +17074,19 @@ private:
             }
             return ReplaceNodeWithError(MacroCallAst);
         }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    TSPtr<CExpressionBase> AnalyzeMacroCall_AssertKeep(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    {
+        // Only compiler generated, minimal validation
+        ULANG_ASSERTF((MacroCallAst.Clauses().Num() == 1), "'assert keep' can only have one clause");
+        ULANG_ASSERTF((MacroCallAst.Clauses()[0].Exprs().Num() == 1), "'assert keep' can only have one expression");
+        TSRef<CExpressionBase> Expr = MacroCallAst.Clauses()[0].Exprs()[0];
+        ULANG_ASSERTF(Expr->GetNodeType() == EAstNodeType::Literal_String, "'assert keep' expected a string");
+        // Replace with a no operation, it's a place holder used by the toolchain.
+        TSRef<CNoop> Noop = TSRef<CNoop>::New(*_Program);
+        return Noop;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -17308,7 +17331,8 @@ private:
             {
                 const CSymbol MacroName = static_cast<CExprIdentifierUnresolved&>(*MacroCallAst.Name())._Symbol;
                 if (MacroName == _InnateMacros._using
-                ||  MacroName == _InnateMacros._block) { return AnalyzeExpressionAst(ExpressionAst, ExprCtx); }
+                ||  MacroName == _InnateMacros._block
+                || MacroName == _InnateMacros._assert_keep) { return AnalyzeExpressionAst(ExpressionAst, ExprCtx); }
             }
         }
 
@@ -20577,7 +20601,8 @@ private:
     struct SInnateMacro
     {
         SInnateMacro(const TSPtr<CSemanticProgram>& InProgram)
-            : _array(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Array)))
+            : _assert_keep(InProgram->GetSymbols()->AddChecked(CUTF8String("assert keep")))
+            , _array(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Array)))
             , _await(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Await)))
             , _block(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Block)))
             , _branch(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Branch)))
@@ -20609,6 +20634,7 @@ private:
         {
         }
         
+        CSymbol _assert_keep;
         CSymbol _array;
         CSymbol _await;
         CSymbol _block;

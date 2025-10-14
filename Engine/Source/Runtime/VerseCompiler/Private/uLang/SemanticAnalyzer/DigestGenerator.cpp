@@ -1688,6 +1688,7 @@ private:
         // Currently Unsupported
         case EAstNodeType::Error_:
         case EAstNodeType::Placeholder_:
+        case EAstNodeType::Noop_:
         case EAstNodeType::External:
         case EAstNodeType::PathPlusSymbol:
         case EAstNodeType::Literal_Function:

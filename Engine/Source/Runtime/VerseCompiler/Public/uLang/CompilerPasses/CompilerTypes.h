@@ -165,6 +165,9 @@ struct SBuildParams
     /// Whether to qualify all unidentified qualifiers in-place in the VST.
     bool _bQualifyIdentifiers : 1 = false;
 
+    /// If true, print the qualified code to the log.
+    bool _bPrintQualifiedCode : 1 = false;
+
     /// Get more information
     bool _bVerbose : 1 = false;
 };

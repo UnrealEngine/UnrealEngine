@@ -184,6 +184,12 @@ namespace Verse
                         Vst::Node::VisitWith(PreCommentNode, *this);
                     }
 
+                    if (bNewlinePending)
+                    {
+                        bNewlinePending = false;
+                        os.Append('\n');
+                        do_indent();
+                    }
                     os.Append('@');
                     const TSRef<Vst::Node> AttributeNode = CurrentChild->GetChildren()[0];
                     PrintElement(AttributeNode);
@@ -1332,12 +1338,19 @@ namespace Verse
             os.Append(node.GetStringValue());
         }
 
-        void PrintClause(const Vst::Clause& Clause)
+        // bHideEmptyBraces is used in string interpolation where there is "nothing" betwen the {}.
+        //     "This is sometimes used for writing {
+        //     } long strings on multiple lines"
+        // The parser does not accept
+        //     "This is sometimes used for writing {{}} long strings on multiple lines"
+        void PrintClause(const Vst::Clause& Clause, bool bHideEmptyBraces = false)
         {
             if (Clause.GetChildCount() == 0
                 || Clause.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline)
             {
-                const bool bNeedsBraces = Clause.GetChildCount() != 1;
+                const bool bNeedsBraces = bHideEmptyBraces
+                    ? Clause.GetChildCount() > 1
+                    : Clause.GetChildCount() != 1;
                 if (bNeedsBraces)
                 {
                     os.Append('{');
@@ -1355,7 +1368,6 @@ namespace Verse
                 {
                     os.Append('{');
                 }
-                ++indent_amount;
 
                 const int32_t NumChildren = Clause.GetChildCount(); 
                 for (int32_t ChildIndex = 0; ChildIndex < NumChildren; ChildIndex += 1)
@@ -1394,7 +1406,7 @@ namespace Verse
                 else if (const Vst::Interpolant* Interpolant = Child->AsNullable<Vst::Interpolant>())
                 {
                     os.Append("{");
-                    PrintClause(Interpolant->GetChildren()[0]->As<Vst::Clause>());
+                    PrintClause(Interpolant->GetChildren()[0]->As<Vst::Clause>(), /*bHideEmptyBraces*/true);
                     os.Append("}");
                 }
                 else
@@ -1422,7 +1434,13 @@ namespace Verse
                     }
                 }
                 os.Append(bNewlinePending ? " =>" : " => ");
+                int32_t SavedIndentAmount = indent_amount;
+                if (bNewlinePending)
+                {
+                    ++indent_amount;
+                }
                 PrintClause(*node.GetRange());
+                indent_amount = SavedIndentAmount;
             }
         }
 
@@ -1469,6 +1487,26 @@ namespace Verse
 
         void visit(const Vst::Macro& node)
         {
+            const TSRef<Vst::Node>& Name = node.GetName();
+
+            // A workaround to make asserts and auto qualification work together.
+            // If auto qualification is on then the assert processing code wraps all asserts in "assert keep" before calling the semantic analyzer the first time.
+            // The "assert keep" are treated as Noop in the semantic analyzer. This is needed since asserts might contain broken code.
+            // The VST is then auto qualified, and converted to text where "assert keep" prints as the wrapped assert.
+            // The asserts are then processed as usual before the semantic analyzer is called the second time.
+            // Note that this means that auto qualification isn't done for code inside asserts.
+            if (Vst::Identifier* Identifier = Name->AsNullable<Vst::Identifier>(); Identifier && Identifier->GetStringValue() == "assert keep")
+            {
+                if (Vst::Clause* Clause = node.GetChildren()[1]->AsNullable<Vst::Clause>()) 
+                {
+                    if (Vst::StringLiteral* String = Clause->GetChildren()[0]->AsNullable<Vst::StringLiteral>())
+                    {
+                        os.Append(String->GetStringValue());
+                        return;
+                    }
+                }
+            }
+
             PrintElement(node.GetName());
 
             ULANG_ENSUREF(node.GetChildCount() > 1, "Malformed macro");

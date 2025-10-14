@@ -118,6 +118,14 @@ bool CExprCompoundBase::operator==(const CExpressionBase& Other) const
         && AreSubExprsEqual(_SubExprs, static_cast<const CExprCompoundBase&>(Other)._SubExprs);
 }
 
+//=======================================================================================
+// CNoop Methods
+//=======================================================================================
+
+CNoop::CNoop(const CSemanticProgram& Program)
+    : CExpressionBase(&Program._falseType)
+{
+}
 
 //=======================================================================================
 // CExprExternal Methods
