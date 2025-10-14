@@ -143,15 +143,6 @@ void FFastGeoAsyncRenderStateJobQueue::Tick(bool bForceWaitCompletion)
 			++i;
 		}
 	}
-
-#if DO_CHECK
-	if (AreAsyncTasksExecuted())
-	{
-		check(PipeTasks.IsEmpty());
-		check(PipedJobs.IsEmpty());
-		check(!IsReadyToRunAsyncTasksEvent.IsSet());
-	}
-#endif
 }
 
 void FFastGeoAsyncRenderStateJobQueue::FJobSet::Execute() const
