@@ -141,7 +141,7 @@ Eigen::Matrix<T, 3, -1> PatchBlendModel<T>::State::EvaluateVertexDeltas(const Pa
     {
         hasVertexDeltas |= (regionVertexDeltas[id].cols() > 0);
     }
-    if (!hasVertexDeltas) return Eigen::Matrix<T, 3, -1>();
+    if (!hasVertexDeltas) return Eigen::Matrix<T, 3, -1>::Zero(3, patchBlendModel.NumVertices());
 
     std::vector<Eigen::Matrix<T, 3, 3>> scaledRotations(NumPatches());
     for (int id = 0; id < NumPatches(); ++id)
