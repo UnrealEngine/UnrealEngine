@@ -39,7 +39,9 @@ void FDMXEntityReference::SetEntity(UDMXEntity* NewEntity)
 
 UDMXEntity* FDMXEntityReference::GetEntity() const
 {
-	if (CachedEntity.IsValid())
+	if (CachedEntity.IsValid() &&
+		CachedEntity->GetID() == EntityId &&
+		CachedEntity->GetParentLibrary() == DMXLibrary)
 	{
 		return CachedEntity.Get();
 	}
@@ -50,6 +52,10 @@ UDMXEntity* FDMXEntityReference::GetEntity() const
 		{
 			CachedEntity = Entity;
 			return Entity;
+		}
+		else
+		{
+			CachedEntity.Reset();
 		}
 	}
 	return nullptr;
