@@ -120,6 +120,10 @@ public:
 	/** True when grass map generation has been scheduled on the render thread. */
 	bool bGenerationScheduled = false;
 
+	double TexelSizeWorld = 0.0;
+
+	TOptional<FTransform> OutputTextureTransform;
+
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 };
