@@ -250,6 +250,10 @@ export class Conflicts {
 					remainingConflicts.push(conflict)
 					continue
 				}
+				else if (conflict.kind == 'Syntax error' && [...edges.values()].some(edgeBot => edgeBot.lastCl < conflict.cl)) {
+					remainingConflicts.push(conflict)
+					continue
+				}
 			}
 			else {
 				// If our bot CL is below the conflict CL, we can assume we haven't resolved this conflict
