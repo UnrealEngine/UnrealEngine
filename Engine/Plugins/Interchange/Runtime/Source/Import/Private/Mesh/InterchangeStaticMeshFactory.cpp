@@ -44,7 +44,7 @@
 #include "EditorFramework/AssetImportData.h"
 #endif //WITH_EDITORONLY_DATA
 
-static bool GInterchangeUseHashAsGuid = false;
+static bool GInterchangeUseHashAsGuid = true;
 static FAutoConsoleVariableRef CCvarInterchangeUseHashAsGuid(
 	TEXT("Interchange.FeatureFlags.Import.UseHashAsGuid"),
 	GInterchangeUseHashAsGuid,
