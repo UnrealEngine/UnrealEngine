@@ -284,7 +284,7 @@ namespace UE::Private
 					else
 					{
 						FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-						Controller.StaticConstraintCreated(World, Constraint);
+						Controller.StaticConstraintCreated(Constraint);
 					}		
 				}
 			}
@@ -998,32 +998,61 @@ void SEditableConstraintItem::Construct(
 
 FBaseConstraintListWidget::~FBaseConstraintListWidget()
 {
-	UnregisterSelectionChanged();
+	UnregisterNotifications();
 }
 
-void FBaseConstraintListWidget::RegisterSelectionChanged()
+void FBaseConstraintListWidget::RegisterNotifications()
 {
-	FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	FLevelEditorModule::FActorSelectionChangedEvent& ActorSelectionChangedEvent = LevelEditor.OnActorSelectionChanged();
-
-	// unregister previous one
-	if (OnSelectionChangedHandle.IsValid())
-	{
-		ActorSelectionChangedEvent.Remove(OnSelectionChangedHandle);
-		OnSelectionChangedHandle.Reset();
-	}
-
-	// register
-	OnSelectionChangedHandle = ActorSelectionChangedEvent.AddRaw(this, &FBaseConstraintListWidget::OnActorSelectionChanged);
-}
-
-void FBaseConstraintListWidget::UnregisterSelectionChanged()
-{
-	if (OnSelectionChangedHandle.IsValid())
+	// selection changed
 	{
 		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		LevelEditor.OnActorSelectionChanged().Remove(OnSelectionChangedHandle);
+		FLevelEditorModule::FActorSelectionChangedEvent& ActorSelectionChangedEvent = LevelEditor.OnActorSelectionChanged();
+
+		// unregister previous one
+		if (OnSelectionChangedHandle.IsValid())
+		{
+			ActorSelectionChangedEvent.Remove(OnSelectionChangedHandle);
+			OnSelectionChangedHandle.Reset();
+		}
+		
+		// register
+		OnSelectionChangedHandle = ActorSelectionChangedEvent.AddRaw(this, &FBaseConstraintListWidget::OnActorSelectionChanged);
+	}
+	
+	// constraints controller updated
+ 	{
+		if (ConstraintsNotificationHandle.IsValid())
+		{
+			FConstraintsManagerController::GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
+			ConstraintsNotificationHandle.Reset();
+		}
+		
+		ConstraintsNotificationHandle =
+			FConstraintsManagerController::GetNotifyDelegate().AddLambda([this](EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
+		{
+			if (InNotifyType == EConstraintsManagerNotifyType::GraphUpdated)
+			{
+				InvalidateConstraintList();
+			}
+		});
+	}
+}
+
+void FBaseConstraintListWidget::UnregisterNotifications()
+{
+	if (OnSelectionChangedHandle.IsValid())
+	{
+		if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		{
+			LevelEditor->OnActorSelectionChanged().Remove(OnSelectionChangedHandle);
+		}
 		OnSelectionChangedHandle.Reset();
+	}
+	
+	if (ConstraintsNotificationHandle.IsValid())
+	{
+		FConstraintsManagerController::GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
+		ConstraintsNotificationHandle.Reset();
 	}
 }
 
@@ -1512,7 +1541,7 @@ void SConstraintsEditionWidget::Construct(const FArguments& InArgs)
 	];
 
 	RefreshConstraintList();
-	RegisterSelectionChanged();
+	RegisterNotifications();
 }
 
 bool SConstraintsEditionWidget::SequencerTimeChanged() 
@@ -2149,7 +2178,7 @@ void SConstraintBakeWidget::Construct(const FArguments& InArgs)
 		]
 	];
 	RefreshConstraintList();
-	RegisterSelectionChanged();
+	RegisterNotifications();
 }
 
 TSharedRef<ITableRow> SConstraintBakeWidget::OnGenerateWidgetForItem(

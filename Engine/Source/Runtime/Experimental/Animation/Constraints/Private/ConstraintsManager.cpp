@@ -236,29 +236,37 @@ void UConstraintsManager::PostLoad()
 
 void UConstraintsManager::OnActorDestroyed(AActor* InActor)
 {
-
-	if (USceneComponent* SceneComponent = InActor->GetRootComponent())
+	if (FConstraintsManagerController::bDoNotRemoveConstraint)
 	{
-		TArray< int32 > IndicesToRemove;
-		for (int32 Index = 0; Index < Constraints.Num(); ++Index)
-		{
-			//if the constraint has a bound object(in sequencer) we don't remove the constraint, it could be a spawnable
-			if (Constraints[Index] && IsValid(Constraints[Index].Get()) && Constraints[Index]->HasBoundObjects() == false && Constraints[Index]->ReferencesObject(SceneComponent))
-			{
-				IndicesToRemove.Add(Index);
-			}
-		}
+		return;
+	}
+	
+	USceneComponent* SceneComponent = InActor ? InActor->GetRootComponent() : nullptr;
+	UWorld* ActorWorld = InActor ? InActor->GetWorld() : nullptr;
+	if (!ActorWorld || !SceneComponent)
+	{
+		return;
+	}
 
-		if (!IndicesToRemove.IsEmpty())
+	TArray< int32 > IndicesToRemove;		
+	for (int32 Index = 0; Index < Constraints.Num(); ++Index)
+	{
+		//if the constraint has a bound object(in sequencer) we don't remove the constraint, it could be a spawnable
+		if (Constraints[Index] && IsValid(Constraints[Index].Get()) && Constraints[Index]->HasBoundObjects() == false && Constraints[Index]->ReferencesObject(SceneComponent))
 		{
-			if (FConstraintsManagerController::bDoNotRemoveConstraint == false)
+			IndicesToRemove.Add(Index);
+		}
+	}
+
+	if (!IndicesToRemove.IsEmpty())
+	{
+		constexpr bool bDoNotCompensate = true;
+		for (int32 Index = IndicesToRemove.Num() - 1; Index >= 0; --Index)
+		{
+			const int32 ConstraintIndex = IndicesToRemove[Index]; 
+			if (Constraints.IsValidIndex(ConstraintIndex))
 			{
-				UWorld* ActorWorld = InActor->GetWorld();
-				constexpr bool bDoNotCompensate = true;
-				for (int32 Index = IndicesToRemove.Num() - 1; Index >= 0; --Index)
-				{
-					FConstraintsManagerController::Get(ActorWorld).RemoveConstraint(Index, bDoNotCompensate);
-				}
+				FConstraintsManagerController::Get(ActorWorld).RemoveConstraint(Constraints[ConstraintIndex], bDoNotCompensate);
 			}
 		}
 	}
@@ -276,9 +284,9 @@ void UConstraintsManager::RegisterDelegates(UWorld* World)
 
 void UConstraintsManager::UnregisterDelegates(UWorld* World)
 {
-	if (World)
+	if (World && OnActorDestroyedHandle.IsValid())
 	{
-		World->RemoveOnActorSpawnedHandler(OnActorDestroyedHandle);
+		World->RemoveOnActorDestroyedHandler(OnActorDestroyedHandle);
 	}
 	OnActorDestroyedHandle.Reset();
 }
@@ -288,7 +296,6 @@ void UConstraintsManager::Init(UWorld* World)
 	if (World)
 	{
 		UnregisterDelegates(World);
-
 		RegisterDelegates(World);
 	}
 }
@@ -359,6 +366,33 @@ void UConstraintsManager::Dump() const
  * FConstraintsManagerController
  **/
 
+namespace UE::Private
+{
+
+struct FScopedControllerContext
+{
+	FScopedControllerContext(UWorld* InWorld)
+		: World(InWorld)
+	{}
+
+	UWorld* GetWorld() const
+	{
+		return World.IsValid() ? World.Get() : nullptr;
+	}
+
+	~FScopedControllerContext()
+	{
+		if (UWorld* ContextWorld = GetWorld())
+		{
+			(void)FConstraintsManagerController::Get(ContextWorld);
+		}
+	}
+
+private:
+	TWeakObjectPtr<UWorld> World = nullptr;
+};
+
+}
 
 bool FConstraintsManagerController::bDoNotRemoveConstraint = false;
 
@@ -372,19 +406,23 @@ FConstraintsManagerController& FConstraintsManagerController::Get(UWorld* InWorl
 
 UConstraintsManager* FConstraintsManagerController::GetManager() 
 {
-	UConstraintsManager* Manager = FindManager();
-	if (Manager)
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	const UE::Private::FScopedControllerContext Context(World);
+	if (UConstraintsManager* Manager = FindManager())
 	{
 		return Manager;
 	}
 
 	// create a new ConstraintsActor
-	AConstraintsActor* ConstraintsActor = World->SpawnActor<AConstraintsActor>();
+	AConstraintsActor* ConstraintsActor = Context.GetWorld()->SpawnActor<AConstraintsActor>();
 #if WITH_EDITOR
 	ConstraintsActor->SetActorLabel(TEXT("Constraints Manager"));
 #endif // WITH_EDITOR
 	return ConstraintsActor->ConstraintsManager;
-
 }
 
 UConstraintsManager* FConstraintsManagerController::FindManager() const
@@ -394,9 +432,6 @@ UConstraintsManager* FConstraintsManagerController::FindManager() const
 		return nullptr;
 	}
 	
-	// should we work with the persistent level?
-	const ULevel* Level = World->GetCurrentLevel();
-
 	// look for first ConstraintsActor
 	auto FindFirstConstraintsActor = [](const ULevel* Level)
 	{
@@ -408,23 +443,22 @@ UConstraintsManager* FConstraintsManagerController::FindManager() const
 		return Index != INDEX_NONE ? Cast<AConstraintsActor>(Level->Actors[Index]) : nullptr;
 	};
 
-	const AConstraintsActor* ConstraintsActor = FindFirstConstraintsActor(Level);
+	// should we work with the persistent level?
+	const ULevel* Level = World->GetCurrentLevel();
+	const AConstraintsActor* ConstraintsActor = Level ? FindFirstConstraintsActor(Level) : nullptr;
 	return ConstraintsActor ? ConstraintsActor->ConstraintsManager : nullptr;
 }
 
 void FConstraintsManagerController::DestroyManager() const
 {
-	if (!World)
+	if (!World || !World->GetCurrentLevel())
 	{
 		return;
 	}
 	
-	// should we work with the persistent level?
-	const ULevel* Level = World->GetCurrentLevel();
-
 	// note there should be only one...
 	TArray<AActor*> ConstraintsActorsToRemove;
-	Algo::CopyIf(Level->Actors, ConstraintsActorsToRemove, [](const AActor* Actor)
+	Algo::CopyIf(World->GetCurrentLevel()->Actors, ConstraintsActorsToRemove, [](const AActor* Actor)
 	{
 		return IsValid(Actor) && Actor->IsA<AConstraintsActor>();
 	} );
@@ -437,6 +471,11 @@ void FConstraintsManagerController::DestroyManager() const
 
 void FConstraintsManagerController::StaticConstraintCreated(UWorld* InWorld, UTickableConstraint* InConstraint)
 {
+	StaticConstraintCreated(InConstraint);
+}
+
+void FConstraintsManagerController::StaticConstraintCreated(UTickableConstraint* InConstraint)
+{
 	if (UConstraintsManager* Manager = GetManager()) //created If needed
 	{
 		if (Manager->Constraints.Contains(InConstraint) == false)
@@ -446,12 +485,12 @@ void FConstraintsManagerController::StaticConstraintCreated(UWorld* InWorld, UTi
 			InConstraint->Rename(nullptr, Manager, REN_DontCreateRedirectors);
 			Manager->OnConstraintAdded_BP.Broadcast(Manager, InConstraint);
 		}
-	}
+	}	
 }
 
 bool FConstraintsManagerController::AddConstraint(UTickableConstraint* InConstraint) const
 {
-	if (!InConstraint)
+	if (!InConstraint || !World)
 	{
 		return false;
 	}
@@ -460,16 +499,21 @@ bool FConstraintsManagerController::AddConstraint(UTickableConstraint* InConstra
 	{
 		return false;
 	}
-	if (Subsystem->HasConstraint(World, InConstraint) == true)
+
 	{
-		return false;
+		const UE::Private::FScopedControllerContext Context(World);
+		if (Subsystem->HasConstraint(Context.GetWorld(), InConstraint))
+		{
+			return false;
+		}
+		
+		InConstraint->InitConstraint(Context.GetWorld());
+
+		Subsystem->AddConstraint(Context.GetWorld(), InConstraint);
+
+		// build dependencies
+		InConstraint->AddedToWorld(Context.GetWorld());
 	}
-	InConstraint->InitConstraint(World);
-
-	Subsystem->AddConstraint(World,InConstraint);
-
-	// build dependencies
-	InConstraint->AddedToWorld(World);
 
 	// notify
 	Notify(EConstraintsManagerNotifyType::ConstraintAdded, InConstraint);
@@ -477,59 +521,16 @@ bool FConstraintsManagerController::AddConstraint(UTickableConstraint* InConstra
 	return true;
 }
 
-UTickableConstraint* FConstraintsManagerController::AddConstraintFromCopy(UTickableConstraint* CopyOfConstraint) const
-{
-	if (!CopyOfConstraint)
-	{
-		return nullptr;
-	}
-	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
-	{
-		return nullptr;
-	}
-	int32 Index = GetConstraintIndex(CopyOfConstraint->ConstraintID);
-	if (Index != INDEX_NONE)
-	{
-		const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(World);
-		return Constraints[Index].Get();
-	}
-
-	UObject* Outer = CopyOfConstraint->GetOuter();
-	UTickableConstraint* OurCopy = CopyOfConstraint->Duplicate(Outer);
-	OurCopy->ConstraintID = CopyOfConstraint->ConstraintID;
-	OurCopy->SetActive(false); //always set false
-	if (AddConstraint(OurCopy))
-	{
-		return OurCopy;
-	}
-	return nullptr;
-}
-
-int32 FConstraintsManagerController::GetConstraintIndex(const FGuid& InGuid) const
-{
-	const UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
-	{
-		return INDEX_NONE;
-	}
-
-	const TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
-	return Constraints.IndexOfByPredicate([InGuid](const TWeakObjectPtr<UTickableConstraint>& Constraint)
-		{
-			return 	(Constraint.IsValid() && Constraint->ConstraintID == InGuid);
-		});
-}
-
 int32 FConstraintsManagerController::GetConstraintIndex(const FName& InConstraintName) const
 {
 	const UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem ||!World)
 	{
 		return INDEX_NONE;
 	}
 
-	const TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
+	const UE::Private::FScopedControllerContext Context(World);
+	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
 	return Constraints.IndexOfByPredicate([InConstraintName](const TWeakObjectPtr<UTickableConstraint>& Constraint)
 	{
 		return 	(Constraint.IsValid() && Constraint->GetFName() == InConstraintName);
@@ -539,31 +540,33 @@ int32 FConstraintsManagerController::GetConstraintIndex(const FName& InConstrain
 	
 bool FConstraintsManagerController::RemoveConstraint(UTickableConstraint* InConstraint, bool bDoNotCompensate) 
 {
-	if (FConstraintsManagerController::bDoNotRemoveConstraint == true)
+	if (bDoNotRemoveConstraint)
 	{
 		return false;
 	}
+	
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem || !World)
 	{
 		return false;
 	}
-	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
 
-	int32 Index = Constraints.IndexOfByPredicate([InConstraint](const TWeakObjectPtr<UTickableConstraint>& Constraint)
-		{
-			return 	(Constraint.IsValid() && Constraint.Get() == InConstraint);
-		});
-	if (Index == INDEX_NONE)
+	int32 Index = INDEX_NONE;
 	{
-		return false;
+		const UE::Private::FScopedControllerContext Context(World);
+		const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
+		Index = Constraints.IndexOfByPredicate([InConstraint](const TWeakObjectPtr<UTickableConstraint>& Constraint)
+		{
+			return (Constraint.IsValid() && Constraint.Get() == InConstraint);
+		});
 	}
-	return RemoveConstraint(Index, bDoNotCompensate);
+
+	return Index != INDEX_NONE ? RemoveConstraint(Index, bDoNotCompensate) : false;
 }
 
 bool FConstraintsManagerController::UnregisterConstraint(UTickableConstraint* InConstraint)
 {
-	if (!InConstraint)
+	if (!InConstraint || !World)
 	{
 		return false;
 	}
@@ -574,10 +577,12 @@ bool FConstraintsManagerController::UnregisterConstraint(UTickableConstraint* In
 		return false;
 	}
 
+	const UE::Private::FScopedControllerContext Context(World);
+	
 	static constexpr bool bDoNotCompensate = true;
-	if (Subsystem->HasConstraint(World, InConstraint))
+	if (Subsystem->HasConstraint(Context.GetWorld(), InConstraint))
 	{
-		Subsystem->RemoveConstraint(World, InConstraint, bDoNotCompensate);
+		Subsystem->RemoveConstraint(Context.GetWorld(), InConstraint, bDoNotCompensate);
 		return true;
 	}
 	return false;
@@ -586,35 +591,55 @@ bool FConstraintsManagerController::UnregisterConstraint(UTickableConstraint* In
 bool FConstraintsManagerController::RemoveConstraint(const int32 InConstraintIndex,bool bDoNotCompensate) 
 {
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem || !World)
 	{
 		return false;
 	}
-	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
 
-	const FName ConstraintName = Constraints[InConstraintIndex]->GetFName();
-	UTickableConstraint* Constraint = Constraints[InConstraintIndex].Get();
-	
-	// notify deletion
-	auto GetRemoveNotifyType = [bDoNotCompensate]()
+	UTickableConstraint* Constraint = nullptr;
 	{
-		if(bDoNotCompensate)
+		const UE::Private::FScopedControllerContext Context(World);
+		const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
+		if (Constraints.IsValidIndex(InConstraintIndex))
 		{
-			return EConstraintsManagerNotifyType::ConstraintRemoved;	
+			Constraint = Constraints[InConstraintIndex].Get();
 		}
-		return EConstraintsManagerNotifyType::ConstraintRemovedWithCompensation;
-	};
-	Notify(GetRemoveNotifyType(), Constraint);	
-	Subsystem->Modify();
-	Subsystem->RemoveConstraint(World, Constraint, bDoNotCompensate);
+	}
+
+	if (!Constraint)
+	{
+		return false;
+	}
+
+	// delete from subsystem and notify deletion
+	{
+		auto GetRemoveNotifyType = [bDoNotCompensate]()
+		{
+			if(bDoNotCompensate)
+			{
+				return EConstraintsManagerNotifyType::ConstraintRemoved;	
+			}
+			return EConstraintsManagerNotifyType::ConstraintRemovedWithCompensation;
+		};
+
+		const UE::Private::FScopedControllerContext Context(World);
+		Notify(GetRemoveNotifyType(), Constraint);	
+		Subsystem->Modify();
+		Subsystem->RemoveConstraint(Context.GetWorld(), Constraint, bDoNotCompensate);
+	}
 
 	if (UConstraintsManager* Manager = FindManager())
 	{
-		if (Manager->Constraints.Contains(Constraint) == true)
+		if (Manager->Constraints.Contains(Constraint))
 		{
-			Manager->Modify();
-			Manager->Constraints.Remove(Constraint);
-			Manager->OnConstraintRemoved_BP.Broadcast(Manager, Constraint, bDoNotCompensate);
+			// delete from manager and notify deletion
+			{
+				const UE::Private::FScopedControllerContext Context(World);
+				Manager->Modify();
+				Manager->Constraints.Remove(Constraint);
+				Manager->OnConstraintRemoved_BP.Broadcast(Manager, Constraint, bDoNotCompensate);
+			}
+			
 			// destroy constraints actor if no constraints left
 			if (Manager->Constraints.IsEmpty())
 			{
@@ -629,24 +654,32 @@ bool FConstraintsManagerController::RemoveConstraint(const int32 InConstraintInd
 
 UTickableConstraint* FConstraintsManagerController::GetConstraint(const FGuid& InGuid) const
 {
-	const int32 Index = GetConstraintIndex(InGuid);
-	if (Index == INDEX_NONE)
+	const UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
+	if (!Subsystem || !World)
 	{
 		return nullptr;
 	}
 
-	return GetConstraint(Index);
+	const UE::Private::FScopedControllerContext Context(World);
+	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
+	const int32 Index = Constraints.IndexOfByPredicate([InGuid](const TWeakObjectPtr<UTickableConstraint>& Constraint)
+	{
+		return 	(Constraint.IsValid() && Constraint->ConstraintID == InGuid);
+	});
+
+	return Constraints.IsValidIndex(Index) ? Constraints[Index].Get() : nullptr;
 }
 
 UTickableConstraint* FConstraintsManagerController::GetConstraint(const int32 InConstraintIndex) const
 {
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem || !World)
 	{
 		return nullptr;
 	}
-	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
 
+	const UE::Private::FScopedControllerContext Context(World);
+	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
 	if (!Constraints.IsValidIndex(InConstraintIndex))
 	{
 		return nullptr;	
@@ -667,11 +700,13 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 	}
 
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem || !World)
 	{
 		return DummyArray;
 	}
-	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
+
+	const UE::Private::FScopedControllerContext Context(World);
+	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
 
 	using ConstraintPtr = TWeakObjectPtr<UTickableConstraint>;
 
@@ -684,15 +719,19 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 	if (bSorted)
 	{
 		// LHS ticks before RHS = LHS is a prerex of RHS 
-		auto TicksBefore = [this](const UTickableConstraint& LHS, const UTickableConstraint& RHS)
+		auto TicksBefore = [&Context](const UTickableConstraint& LHS, const UTickableConstraint& RHS)
 		{
-			const TArray<FTickPrerequisite>& RHSPrerex = RHS.GetTickFunction(World).GetPrerequisites();
-			const FConstraintTickFunction& LHSTickFunction = LHS.GetTickFunction(World);
-			const bool bIsLHSAPrerexOfRHS = RHSPrerex.ContainsByPredicate([&LHSTickFunction](const FTickPrerequisite& Prerex)
+			if (UWorld* CtxWorld = Context.GetWorld())
 			{
-				return Prerex.PrerequisiteTickFunction == &LHSTickFunction;
-			});
-			return bIsLHSAPrerexOfRHS;
+				const TArray<FTickPrerequisite>& RHSPrerex = RHS.GetTickFunction(CtxWorld).GetPrerequisites();
+				const FConstraintTickFunction& LHSTickFunction = LHS.GetTickFunction(CtxWorld);
+				const bool bIsLHSAPrerexOfRHS = RHSPrerex.ContainsByPredicate([&LHSTickFunction](const FTickPrerequisite& Prerex)
+				{
+					return Prerex.PrerequisiteTickFunction == &LHSTickFunction;
+				});
+				return bIsLHSAPrerexOfRHS;
+			}
+			return false;
 		};
 		
 		Algo::StableSort(FilteredConstraints, [TicksBefore](const ConstraintPtr& LHS, const ConstraintPtr& RHS)
@@ -709,28 +748,42 @@ void FConstraintsManagerController::SetConstraintsDependencies(
 	const FName& InNameToTickAfter) const
 {
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
-	{
-		return;
-	}
-	const TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
-
-	const int32 IndexBefore = GetConstraintIndex(InNameToTickBefore);
-	const int32 IndexAfter = GetConstraintIndex(InNameToTickAfter);
-	if (IndexBefore == INDEX_NONE || IndexAfter == INDEX_NONE || IndexAfter == IndexBefore)
+	if (!Subsystem || !World)
 	{
 		return;
 	}
 
-	FConstraintTickFunction& FunctionToTickBefore = Constraints[IndexBefore]->GetTickFunction(World);
-	FConstraintTickFunction& FunctionToTickAfter = Constraints[IndexAfter]->GetTickFunction(World);
+	const UE::Private::FScopedControllerContext Context(World);
 
-	Subsystem->SetConstraintDependencies(&FunctionToTickBefore, &FunctionToTickAfter);
+	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
 
-	InvalidateEvaluationGraph();
+	auto GetIndex = [&Constraints](const FName& InName)
+	{
+		return Constraints.IndexOfByPredicate([InName](const TWeakObjectPtr<UTickableConstraint>& Constraint)
+		{
+			return (Constraint.IsValid() && Constraint->GetFName() == InName);
+		} );		
+	};
+	
+	const int32 IndexBefore = GetIndex(InNameToTickBefore);
+	const int32 IndexAfter = GetIndex(InNameToTickAfter);
+	if (!Constraints.IsValidIndex(IndexBefore) || !Constraints.IsValidIndex(IndexAfter) || IndexAfter == IndexBefore)
+	{
+		return;
+	}
+
+	if (UWorld* CtxWorld = Context.GetWorld())
+	{
+		FConstraintTickFunction& FunctionToTickBefore = Constraints[IndexBefore]->GetTickFunction(CtxWorld);
+		FConstraintTickFunction& FunctionToTickAfter = Constraints[IndexAfter]->GetTickFunction(CtxWorld);
+
+		Subsystem->SetConstraintDependencies(&FunctionToTickBefore, &FunctionToTickAfter);
+
+		InvalidateEvaluationGraph();
+	}
 }
 
-void FConstraintsManagerController::SetConstraintsDependencies(const struct FGuid& InGuidToTickBefore, const struct FGuid& InGuidToTickAfter) const
+void FConstraintsManagerController::SetConstraintsDependencies(const FGuid& InGuidToTickBefore, const FGuid& InGuidToTickAfter) const
 {
 	if (!InGuidToTickBefore.IsValid() || !InGuidToTickAfter.IsValid() || InGuidToTickBefore == InGuidToTickAfter)
 	{
@@ -738,12 +791,13 @@ void FConstraintsManagerController::SetConstraintsDependencies(const struct FGui
 	}
 
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem || !World)
 	{
 		return;
 	}
 
-	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(World);
+	const UE::Private::FScopedControllerContext Context(World);
+	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(Context.GetWorld());
 	const int32 IndexBefore = Constraints.IndexOfByPredicate([InGuidToTickBefore](const TWeakObjectPtr<UTickableConstraint>& Constraint)
 	{
 		return Constraint.IsValid() && Constraint->ConstraintID == InGuidToTickBefore;
@@ -758,38 +812,52 @@ void FConstraintsManagerController::SetConstraintsDependencies(const struct FGui
 	{
 		return;
 	}
-	
-	FConstraintTickFunction& FunctionToTickBefore = Constraints[IndexBefore]->GetTickFunction(World);
-	FConstraintTickFunction& FunctionToTickAfter = Constraints[IndexAfter]->GetTickFunction(World);
 
-	Subsystem->SetConstraintDependencies(&FunctionToTickBefore, &FunctionToTickAfter);
+	if (UWorld* CtxWorld = Context.GetWorld())
+	{
+		FConstraintTickFunction& FunctionToTickBefore = Constraints[IndexBefore]->GetTickFunction(CtxWorld);
+		FConstraintTickFunction& FunctionToTickAfter = Constraints[IndexAfter]->GetTickFunction(CtxWorld);
 
-	InvalidateEvaluationGraph();
+		Subsystem->SetConstraintDependencies(&FunctionToTickBefore, &FunctionToTickAfter);
+
+		InvalidateEvaluationGraph();
+	}
 }
 
 const TArray< TWeakObjectPtr<UTickableConstraint> >& FConstraintsManagerController::GetConstraintsArray() const
 {
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem || !World)
 	{
 		static const TArray< TWeakObjectPtr<UTickableConstraint> > Empty;
 		return Empty;
 	}
-	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = Subsystem->GetConstraintsArray(World);
-	return Constraints;
+
+	const UE::Private::FScopedControllerContext Context(World);
+	return Subsystem->GetConstraintsArray(Context.GetWorld());
 }
 
 bool FConstraintsManagerController::RemoveAllConstraints(bool bDoNotCompensate) 
 {
-	if (UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get())
+	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
+	if (Subsystem && World)
 	{
 		Subsystem->Modify();
-		TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
+
+		TArray<TWeakObjectPtr<UTickableConstraint>> Constraints;
+		{
+			const UE::Private::FScopedControllerContext Context(World);
+			Constraints = Subsystem->GetConstraints(Context.GetWorld());
+		}
+
+		bool bRemoved = false;
 		for (TWeakObjectPtr<UTickableConstraint>& Constraint : Constraints)
 		{
-			RemoveConstraint(Constraint.Get(), bDoNotCompensate);
+			bRemoved |= RemoveConstraint(Constraint.Get(), bDoNotCompensate);
 		}
+		return bRemoved;
 	}
+	
 	return false;
 }
 
@@ -822,23 +890,25 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::GetAllConstraints(const bool bSorted) const
 {
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
-	if (!Subsystem)
+	if (!Subsystem || !World)
 	{
 		static const TArray< TWeakObjectPtr<UTickableConstraint> > Empty;
 		return Empty;
 	}
 
+	const UE::Private::FScopedControllerContext Context(World);
+	
 	// use evaluation graph cached data
 	if (FConstraintsEvaluationGraph::UseEvaluationGraph() && bSorted)
 	{
 		TArray<TWeakObjectPtr<UTickableConstraint>> SortedConstraints;
-		if (Subsystem->GetEvaluationGraph(World).GetSortedConstraints(SortedConstraints))
+		if (Subsystem->GetEvaluationGraph(Context.GetWorld()).GetSortedConstraints(SortedConstraints))
 		{
 		   return SortedConstraints;
 		}
 	}
 
-	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(World);
+	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(Context.GetWorld());
 
 	// Remove stale constraints (note that GCd constraints should already have been caught by UConstraintSubsystem)
 	Constraints.RemoveAll([](const TWeakObjectPtr<UTickableConstraint>& ExistingConstraint) -> bool
@@ -851,7 +921,7 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 		return Constraints;
 	}
 
-	UE::Constraints::Graph::SortConstraints(World, Constraints);
+	UE::Constraints::Graph::SortConstraints(Context.GetWorld(), Constraints);
 	
 	return Constraints;
 }
@@ -871,7 +941,19 @@ void FConstraintsManagerController::EvaluateAllConstraints() const
 	}
 }
 
-void FConstraintsManagerController::Notify(EConstraintsManagerNotifyType InNotifyType, UObject* InObject) const
+FConstraintsManagerController::FOnSceneComponentConstrained& FConstraintsManagerController::OnSceneComponentConstrained()
+{
+	static FOnSceneComponentConstrained SceneComponentConstrained;
+	return SceneComponentConstrained;
+}
+
+FConstraintsManagerNotifyDelegate& FConstraintsManagerController::GetNotifyDelegate()
+{
+	static FConstraintsManagerNotifyDelegate NotifyDelegate;
+	return NotifyDelegate;
+}
+
+void FConstraintsManagerController::Notify(EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
 {
 	switch (InNotifyType)
 	{
@@ -893,28 +975,34 @@ void FConstraintsManagerController::Notify(EConstraintsManagerNotifyType InNotif
 			break;
 	}
 
-	NotifyDelegate.Broadcast(InNotifyType, InObject);
+	GetNotifyDelegate().Broadcast(InNotifyType, InObject);
 }
 
 void FConstraintsManagerController::MarkConstraintForEvaluation(UTickableConstraint* InConstraint) const
 {
 	UConstraintSubsystem* SubSystem = UConstraintSubsystem::Get();
-	if (!SubSystem)
+	if (!SubSystem || !World)
 	{
 		return;
 	}
-	SubSystem->GetEvaluationGraph(World).MarkForEvaluation(InConstraint);
+
+	const UE::Private::FScopedControllerContext Context(World);
+	SubSystem->GetEvaluationGraph(Context.GetWorld()).MarkForEvaluation(InConstraint);
 }
 
 void FConstraintsManagerController::InvalidateEvaluationGraph() const
 {
 	UConstraintSubsystem* SubSystem = UConstraintSubsystem::Get();
-	if (!SubSystem)
+	if (!SubSystem || !World)
 	{
 		return;
 	}
+
+	{
+		const UE::Private::FScopedControllerContext Context(World);
+		SubSystem->GetEvaluationGraph(Context.GetWorld()).InvalidateData();
+	}
 	
-	SubSystem->GetEvaluationGraph(World).InvalidateData();
 	Notify(EConstraintsManagerNotifyType::GraphUpdated, nullptr);
 }
 
@@ -925,12 +1013,13 @@ void FConstraintsManagerController::FlushEvaluationGraph() const
 		return;
 	}
 	UConstraintSubsystem* SubSystem = UConstraintSubsystem::Get();
-	if (!SubSystem)
+	if (!SubSystem || !World)
 	{
 		return;
 	}
 
-	FConstraintsEvaluationGraph& EvaluationGraph = SubSystem->GetEvaluationGraph(World);
+	const UE::Private::FScopedControllerContext Context(World);
+	FConstraintsEvaluationGraph& EvaluationGraph = SubSystem->GetEvaluationGraph(Context.GetWorld());
 	if (EvaluationGraph.IsPendingEvaluation())
 	{
 		EvaluationGraph.FlushPendingEvaluations();
@@ -945,17 +1034,19 @@ bool FConstraintsManagerController::DoesExistInAnyWorld(UTickableConstraint* InC
 	{
 		if (UConstraintSubsystem * Subsystem = UConstraintSubsystem::Get())
 		{
-			UWorld* CurrentWorld = World; //save current World
+			const UE::Private::FScopedControllerContext CtrlContext(World);
+			
 			for (const FWorldContext& Context : GEngine->GetWorldContexts())
 			{
-				World = Context.World();
-				if (Subsystem->GetConstraintsArray(World).Find(InConstraint) != INDEX_NONE)
+				if (Context.World())
 				{
-					bFound = true;
-					break;
+					if (Subsystem->GetConstraintsArray(Context.World()).Find(InConstraint) != INDEX_NONE)
+					{
+						bFound = true;
+						break;
+					}
 				}
 			}
-			World = CurrentWorld; //restore current World
 		}
 	}
 	return bFound;

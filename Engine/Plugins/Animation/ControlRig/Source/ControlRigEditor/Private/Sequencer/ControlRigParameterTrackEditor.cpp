@@ -644,13 +644,11 @@ void FControlRigParameterTrackEditor::ObjectImplicitlyRemoved(UObject* InObject)
 
 void FControlRigParameterTrackEditor::OnRelease()
 {
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
 	for (FDelegateHandle& Handle : ConstraintHandlesToClear)
 	{
 		if (Handle.IsValid())
 		{
-			Controller.GetNotifyDelegate().Remove(Handle);
+			FConstraintsManagerController::GetNotifyDelegate().Remove(Handle);
 		}
 	}
 	ConstraintHandlesToClear.Reset();
@@ -729,7 +727,7 @@ void FControlRigParameterTrackEditor::OnRelease()
 
 		if (OnMovieSceneBindingsChangeHandle.IsValid())
 		{
-			Sequencer->OnChannelChanged().Remove(OnMovieSceneBindingsChangeHandle);
+			Sequencer->OnMovieSceneBindingsChanged().Remove(OnMovieSceneBindingsChangeHandle);
 			OnMovieSceneBindingsChangeHandle.Reset();
 		}
 
@@ -3655,12 +3653,8 @@ void FControlRigParameterTrackEditor::ClearOutAllSpaceAndConstraintDelegates(con
 
 				if (CRSection->OnConstraintRemovedHandle.IsValid())
 				{
-					if (const UControlRig* ControlRig = CRSection->GetControlRig())
-					{
-						FConstraintsManagerController& Controller = FConstraintsManagerController::Get(ControlRig->GetWorld());
-						Controller.GetNotifyDelegate().Remove(CRSection->OnConstraintRemovedHandle);
-						CRSection->OnConstraintRemovedHandle.Reset();
-					}
+					FConstraintsManagerController::GetNotifyDelegate().Remove(CRSection->OnConstraintRemovedHandle);
+					CRSection->OnConstraintRemovedHandle.Reset();
 				}
 			}
 		}
@@ -3827,16 +3821,18 @@ void FControlRigParameterTrackEditor::HandleConstraintKeyMoved(
 void FControlRigParameterTrackEditor::HandleConstraintRemoved(IMovieSceneConstrainedSection* InSection) 
 {
 	UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(InSection);
+	if (!Section)
+	{
+		return;
+	}
 
 	if (const UControlRig* ControlRig = Section->GetControlRig())
 	{
-		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(ControlRig->GetWorld());
-
-		if (!InSection->OnConstraintRemovedHandle.IsValid())
+		if (!Section->OnConstraintRemovedHandle.IsValid())
 		{
-			InSection->OnConstraintRemovedHandle =
-			Controller.GetNotifyDelegate().AddLambda(
-				[InSection, Section, this](EConstraintsManagerNotifyType InNotifyType, UObject *InObject)
+			Section->OnConstraintRemovedHandle =
+			FConstraintsManagerController::GetNotifyDelegate().AddLambda(
+				[WeakSection = MakeWeakObjectPtr(Section), this](EConstraintsManagerNotifyType InNotifyType, UObject *InObject)
 			{
 				switch (InNotifyType)
 				{
@@ -3846,12 +3842,13 @@ void FControlRigParameterTrackEditor::HandleConstraintRemoved(IMovieSceneConstra
 					case EConstraintsManagerNotifyType::ConstraintRemovedWithCompensation:
 						{
 							const UTickableConstraint* Constraint = Cast<UTickableConstraint>(InObject);
-							if (!IsValid(Constraint))
+							UMovieSceneControlRigParameterSection* Section = WeakSection.IsValid() ? WeakSection.Get() : nullptr;
+							if (!IsValid(Constraint) || !Section)
 							{
 								return;
 							}
 
-							const FConstraintAndActiveChannel* ConstraintChannel = InSection->GetConstraintChannel(Constraint->ConstraintID);
+							const FConstraintAndActiveChannel* ConstraintChannel = Section->GetConstraintChannel(Constraint->ConstraintID);
 							if (!ConstraintChannel || ConstraintChannel->GetConstraint().Get() != Constraint)
 							{
 								return;
@@ -3871,7 +3868,7 @@ void FControlRigParameterTrackEditor::HandleConstraintRemoved(IMovieSceneConstra
 							   }
 							}
 
-							InSection->RemoveConstraintChannel(Constraint);
+							Section->RemoveConstraintChannel(Constraint);
 
 							if (Sequencer)
 							{
@@ -3880,14 +3877,17 @@ void FControlRigParameterTrackEditor::HandleConstraintRemoved(IMovieSceneConstra
 						}
 						break;
 					case EConstraintsManagerNotifyType::ManagerUpdated:
-						InSection->OnConstraintsChanged();
+						if(UMovieSceneControlRigParameterSection* Section = WeakSection.IsValid() ? WeakSection.Get() : nullptr)
+						{
+							Section->OnConstraintsChanged();
+						}
 						break;
 					case EConstraintsManagerNotifyType::GraphUpdated:
 						break;
 				}
 			});
 
-			ConstraintHandlesToClear.Add(InSection->OnConstraintRemovedHandle);
+			ConstraintHandlesToClear.Add(Section->OnConstraintRemovedHandle);
 		}
 	}
 }

@@ -142,11 +142,9 @@ void UTransformableComponentHandle::SetGlobalTransform(const FTransform& InGloba
 		
 		Component->SetWorldTransform(InGlobal);
 		
-		UWorld* World = Component->GetWorld();
-		if (World)
+		if (Component->GetWorld())
 		{
-			FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-			Controller.OnSceneComponentConstrained().Broadcast(Component.Get());
+			FConstraintsManagerController::OnSceneComponentConstrained().Broadcast(Component.Get());
 		}
 
 		if (bMarkRenderDirty)
@@ -161,11 +159,9 @@ void UTransformableComponentHandle::SetLocalTransform(const FTransform& InLocal)
 	if(Component.IsValid())
 	{
 		Component->SetRelativeTransform(InLocal);
-		UWorld* World = Component->GetWorld();
-		if (World)
+		if (Component->GetWorld())
 		{
-			FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-			Controller.OnSceneComponentConstrained().Broadcast(Component.Get());
+			FConstraintsManagerController::OnSceneComponentConstrained().Broadcast(Component.Get());
 		}
 	}
 }

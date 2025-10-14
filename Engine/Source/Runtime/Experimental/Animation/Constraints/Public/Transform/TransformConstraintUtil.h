@@ -45,8 +45,8 @@ public:
 
 	UE_API bool HasAnyDependency(UObject* InChild, UObject* InParent, UWorld* InWorld);
 	
-	UE_API void RegisterNotifications(UWorld* InWorld);
-	UE_API void UnregisterNotifications(UWorld* InWorld);
+	UE_API void RegisterNotifications();
+	UE_API void UnregisterNotifications();
 
 private:
 

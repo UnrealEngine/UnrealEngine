@@ -147,9 +147,7 @@ void F3DTransformTrackEditor::OnRelease()
 
 	if (OnSceneComponentConstrainedHandle.IsValid())
 	{
-		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-		Controller.OnSceneComponentConstrained().Remove(OnSceneComponentConstrainedHandle);
+		FConstraintsManagerController::OnSceneComponentConstrained().Remove(OnSceneComponentConstrainedHandle);
 		OnSceneComponentConstrainedHandle.Reset();
 	}
 
@@ -1662,12 +1660,10 @@ void F3DTransformTrackEditor::HandleOnConstraintAdded(IMovieSceneConstrainedSect
 		return;
 	}
 	// handle scene component changes so we can update the gizmo location when it changes
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-	if (!Controller.OnSceneComponentConstrained().IsBound())
+	if (!FConstraintsManagerController::OnSceneComponentConstrained().IsBound())
 	{
 		OnSceneComponentConstrainedHandle =
-			Controller.OnSceneComponentConstrained().AddLambda([](USceneComponent* InSceneComponent)
+			FConstraintsManagerController::OnSceneComponentConstrained().AddLambda([](USceneComponent* InSceneComponent)
 				{
 					//only update gizmo if it or it's actor is seleced, otherwise can be wasteful
 					GUnrealEd->UpdatePivotLocationForSelection();
@@ -1801,14 +1797,16 @@ void F3DTransformTrackEditor::HandleConstraintKeyMoved(IMovieSceneConstrainedSec
 
 void F3DTransformTrackEditor::HandleConstraintRemoved(IMovieSceneConstrainedSection* InSection) 
 {
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
 	UMovieScene3DTransformSection* Section = Cast<UMovieScene3DTransformSection>(InSection);
-
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-	if (!InSection->OnConstraintRemovedHandle.IsValid())
+	if (!Section)
 	{
-		InSection->OnConstraintRemovedHandle =
-			Controller.GetNotifyDelegate().AddLambda([InSection,Section, this](EConstraintsManagerNotifyType InNotifyType, UObject *InObject)
+		return;
+	}
+
+	if (!Section->OnConstraintRemovedHandle.IsValid())
+	{
+		Section->OnConstraintRemovedHandle =
+			FConstraintsManagerController::GetNotifyDelegate().AddLambda([WeakSection = MakeWeakObjectPtr(Section), this](EConstraintsManagerNotifyType InNotifyType, UObject *InObject)
 				{
 					switch (InNotifyType)
 					{
@@ -1818,17 +1816,17 @@ void F3DTransformTrackEditor::HandleConstraintRemoved(IMovieSceneConstrainedSect
 						case EConstraintsManagerNotifyType::ConstraintRemovedWithCompensation:
 							{
 								const UTickableConstraint* Constraint = Cast<UTickableConstraint>(InObject);
-								if (!IsValid(Constraint))
+								UMovieScene3DTransformSection* Section = WeakSection.IsValid() ? WeakSection.Get() : nullptr;
+								if (!IsValid(Constraint) || !Section)
 								{
 									return;
 								}
 
-								const FConstraintAndActiveChannel* ConstraintChannel = InSection->GetConstraintChannel(Constraint->ConstraintID);
+								const FConstraintAndActiveChannel* ConstraintChannel = Section->GetConstraintChannel(Constraint->ConstraintID);
 								if (!ConstraintChannel || ConstraintChannel->GetConstraint().Get() != Constraint)
 								{
 									return;
 								}
-
 
 								TSharedPtr<ISequencer> Sequencer = GetSequencer();
 								
@@ -1842,7 +1840,7 @@ void F3DTransformTrackEditor::HandleConstraintRemoved(IMovieSceneConstrainedSect
 										Section);
 								}
 
-								InSection->RemoveConstraintChannel(Constraint);
+								Section->RemoveConstraintChannel(Constraint);
 
 								if (Sequencer)
 								{
@@ -1851,14 +1849,17 @@ void F3DTransformTrackEditor::HandleConstraintRemoved(IMovieSceneConstrainedSect
 							}
 							break;
 						case EConstraintsManagerNotifyType::ManagerUpdated:
-							InSection->OnConstraintsChanged();
+							if (UMovieScene3DTransformSection* Section = WeakSection.IsValid() ? WeakSection.Get() : nullptr)
+							{
+								Section->OnConstraintsChanged();
+							}
 							break;
 						case EConstraintsManagerNotifyType::GraphUpdated:
 							break;
 					}
 				});
-		ConstraintHandlesToClear.Add(InSection->OnConstraintRemovedHandle);
-
+		
+		ConstraintHandlesToClear.Add(Section->OnConstraintRemovedHandle);
 	}
 }
 
@@ -1908,13 +1909,11 @@ void F3DTransformTrackEditor::HandleConstraintPropertyChanged(UTickableTransform
 
 void F3DTransformTrackEditor::ClearOutConstraintDelegates() 
 {
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
-	FConstraintsManagerNotifyDelegate& NotifyDelegate = FConstraintsManagerController::Get(World).GetNotifyDelegate();
 	for (FDelegateHandle& Handle : ConstraintHandlesToClear)
 	{
 		if (Handle.IsValid())
 		{
-			NotifyDelegate.Remove(Handle);
+			FConstraintsManagerController::GetNotifyDelegate().Remove(Handle);
 		}
 	}
 	ConstraintHandlesToClear.Reset();
