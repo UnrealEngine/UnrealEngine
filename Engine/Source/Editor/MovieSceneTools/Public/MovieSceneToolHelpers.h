@@ -214,9 +214,10 @@ public:
 	 * @param NewSequenceName The new sequence name.
 	 * @param NewSequencePath The new sequence path. 
 	 * @param SectionToDuplicate The section to duplicate.
+	 * @param SequenceClass The class of sequence. Used only if SectionToDuplicate is not provided.
 	 * @return The new subsequence.
 	 */
-	static UE_API UMovieSceneSequence* CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate = nullptr);
+	static UE_API UMovieSceneSequence* CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate = nullptr, TSubclassOf<UMovieSceneSequence> SequenceClass = nullptr);
 
 	/**
 	 * Gather takes - level sequence assets that have the same shot prefix and shot number in the same asset path (directory)

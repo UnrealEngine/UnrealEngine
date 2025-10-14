@@ -720,11 +720,14 @@ FString MovieSceneToolHelpers::GenerateNewSubsequenceName(const TArray<UMovieSce
 	return ComposeShotName(SubsequencePrefix, ProjectSettings->FirstShotNumber, ProjectSettings->FirstTakeNumber, ProjectSettings->ShotNumDigits, ProjectSettings->TakeNumDigits);
 }
 
-UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate)
+UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceName, FString& NewSequencePath, UMovieSceneSubSection* SectionToDuplicate, TSubclassOf<UMovieSceneSequence> SequenceClass)
 {
 	// Create a new level sequence asset with the appropriate name
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
+	if (!SequenceClass)
+	{
+		SequenceClass = ULevelSequence::StaticClass();
+	}
 	UObject* NewAsset = nullptr;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
@@ -732,7 +735,7 @@ UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceN
 		if (CurrentClass->IsChildOf(UFactory::StaticClass()) && !(CurrentClass->HasAnyClassFlags(CLASS_Abstract)))
 		{
 			UFactory* Factory = Cast<UFactory>(CurrentClass->GetDefaultObject());
-			if (Factory->CanCreateNew() && Factory->ImportPriority >= 0 && Factory->SupportedClass == ULevelSequence::StaticClass())
+			if (Factory->CanCreateNew() && Factory->ImportPriority >= 0 && Factory->SupportedClass == SequenceClass)
 			{
 				if (SectionToDuplicate != nullptr)
 				{
@@ -740,7 +743,7 @@ UMovieSceneSequence* MovieSceneToolHelpers::CreateSequence(FString& NewSequenceN
 				}
 				else
 				{
-					NewAsset = AssetTools.CreateAssetWithDialog(NewSequenceName, NewSequencePath, ULevelSequence::StaticClass(), Factory);
+					NewAsset = AssetTools.CreateAssetWithDialog(NewSequenceName, NewSequencePath, SequenceClass, Factory);
 				}
 				break;
 			}

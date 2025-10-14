@@ -960,6 +960,12 @@ void FSubTrackEditor::InsertSection(UMovieSceneTrack* Track)
 
 	UMovieSceneSubTrack* SubTrack = FindOrCreateSubTrack(MovieScene, Track);
 
+	TSubclassOf<UMovieSceneSequence> OwningSequenceClass = nullptr;
+	if (UMovieSceneSequence* OwningSequence = SubTrack->GetTypedOuter<UMovieSceneSequence>())
+	{
+		OwningSequenceClass = OwningSequence->GetClass();
+	}
+
 	FString NewSequenceName = MovieSceneToolHelpers::GenerateNewSubsequenceName(SubTrack->GetAllSections(), GetDefaultSubsequenceName(), NewSectionStartTime.FrameNumber);
 	FString NewSequencePath = MovieSceneToolHelpers::GenerateNewSubsequencePath(GetSequencer()->GetFocusedMovieSceneSequence()->GetMovieScene(), GetDefaultSubsequenceDirectory(), NewSequenceName);
 
