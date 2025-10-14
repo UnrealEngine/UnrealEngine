@@ -24,6 +24,7 @@ public:
 
 	void Construct(const FArguments& InArgs, UBlueprint* InBlueprint, const TArray<FBindingContextStruct>& InBindingContextStructs);
 
+	static void FillPropertyMenu(FMenuBuilder& MenuBuilder,  const FPropertyBindingWidgetArgs& Args, const UBlueprint* Blueprint, FName PropertyName, UStruct* InOwnerStruct, TArray<TSharedPtr<FBindingChainElement>> InBindingChain);
 protected:
 	struct FFunctionInfo
 	{
@@ -68,22 +69,23 @@ protected:
 	bool CanRemoveBinding();
 	void HandleRemoveBinding();
 
-	void HandleAddBinding(TArray<TSharedPtr<FBindingChainElement>> InBindingChain);
-	void HandleSetBindingArrayIndex(int32 InArrayIndex, ETextCommit::Type InCommitType, FProperty* InProperty, TArray<TSharedPtr<FBindingChainElement>> InBindingChain);
+	void HandleAddBinding(const TArray<TSharedPtr<FBindingChainElement>> InBindingChain) const;
+	static void HandleAddBinding(const FPropertyBindingWidgetArgs& Args, FName PropertyName, const TArray<TSharedPtr<FBindingChainElement>>& InBindingChain);
+	static void HandleSetBindingArrayIndex(const FPropertyBindingWidgetArgs& Args, FName PropertyName, int32 InArrayIndex, ETextCommit::Type InCommitType, FProperty* InProperty, TArray<TSharedPtr<FBindingChainElement>> InBindingChain);
 
 	void HandleCreateAndAddBinding();
 
-	UStruct* ResolveIndirection(const TArray<TSharedPtr<FBindingChainElement>>& BindingChain) const;
+	static UStruct* ResolveIndirection(const FPropertyBindingWidgetArgs& Args, const TArray<TSharedPtr<FBindingChainElement>>& BindingChain);
 
 	EVisibility GetGotoBindingVisibility() const;
 
 	FReply HandleGotoBindingClicked();
 
 	// Helper function to call the OnCanAcceptProperty* delegates, handles conversion of binding chain to TConstArrayView<FBindingChainElement> as expected by the delegate.
-	bool CanAcceptPropertyOrChildren(FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain) const;
+	static bool CanAcceptPropertyOrChildren(const FPropertyBindingWidgetArgs& Args, FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain);
 	
 	// Helper function to call the OnCanBindProperty* delegates, handles conversion of binding chain to TConstArrayView<FBindingChainElement> as expected by the delegate.
-	bool CanBindProperty(FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain) const;
+	static bool CanBindProperty(const FPropertyBindingWidgetArgs& Args, FProperty* InProperty, TConstArrayView<TSharedPtr<FBindingChainElement>> InBindingChain);
 
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
@@ -91,20 +93,20 @@ protected:
 
 private:
 
-	bool IsClassDenied(UClass* OwnerClass) const;
-	bool IsFieldFromDeniedClass(FFieldVariant Field) const;
-	bool HasBindableProperties(UStruct* InStruct, TArray<TSharedPtr<FBindingChainElement>>& BindingChain) const;
-	bool HasBindablePropertiesRecursive(UStruct* InStruct, TSet<UStruct*>& VisitedStructs, TArray<TSharedPtr<FBindingChainElement>>& BindingChain) const;
+	static bool IsClassDenied(const FPropertyBindingWidgetArgs& Args, UClass* OwnerClass);
+	static bool IsFieldFromDeniedClass(const FPropertyBindingWidgetArgs& Args, FFieldVariant Field);
+	static bool HasBindableProperties(const FPropertyBindingWidgetArgs& Args, const UBlueprint* Blueprint, UStruct* InStruct, TArray<TSharedPtr<FBindingChainElement>>& BindingChain);
+	static bool HasBindablePropertiesRecursive(const FPropertyBindingWidgetArgs& Args, const UBlueprint* Blueprint, UStruct* InStruct, TSet<UStruct*>& VisitedStructs, TArray<TSharedPtr<FBindingChainElement>>& BindingChain);
 
 	/**
 	 * Note that an ArrayView is not used to pass the BindingChain around since the predicate can modify the array
 	 * and this will invalidate the ArrayView if reallocation is performed.
 	 */
 	template <typename Predicate>
-	void ForEachBindableProperty(UStruct* InStruct, const TArray<TSharedPtr<FBindingChainElement>>& BindingChain, Predicate Pred) const;
+	static void ForEachBindableProperty(const FPropertyBindingWidgetArgs& Args,  const UBlueprint* Blueprint, UStruct* InStruct, const TArray<TSharedPtr<FBindingChainElement>>& BindingChain, Predicate Pred);
 
 	template <typename Predicate>
-	void ForEachBindableFunction(UClass* FromClass, Predicate Pred) const;
+	static void ForEachBindableFunction(const FPropertyBindingWidgetArgs& Args, UClass* FromClass, Predicate Pred);
 
 	void AddCategoryToMenu(FMenuBuilder& MenuBuilder, const FBindingContextStructCategory& Category);
 	void BuildContextStructCategoryRecursive(TConstArrayView<FString> CategoryNames, TArray<FBindingContextStructCategory>& ParentSubCategories, int32 ContextStructIndex);
