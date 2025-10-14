@@ -42,6 +42,10 @@ void UChaosCharacterMoverComponent::ProcessSimulationEvent(const FMoverSimulatio
 	{
 		NotifyOnLanded(*LandedData);
 	}
+	if (const FJumpedEventData* JumpedData = EventData.CastTo<FJumpedEventData>())
+	{
+		OnJumped.Broadcast(JumpedData->JumpStartHeight);
+	}
 	if (const FStanceModifiedEventData* StanceModifiedEvent = EventData.CastTo<FStanceModifiedEventData>())
 	{
 		OnStanceModified(*StanceModifiedEvent);

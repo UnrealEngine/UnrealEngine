@@ -9,6 +9,7 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Character/Effects/ChaosCharacterApplyVelocityEffect.h"
 #include "ChaosMover/Utilities/ChaosGroundMovementUtils.h"
+#include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterJumpCheck)
@@ -86,6 +87,13 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 		JumpMove->Mode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 
 		Simulation->QueueInstantMovementEffect(JumpMove);
+
+		float StartingHeight = 0.0f;
+		if (StartingSyncState)
+		{
+			StartingHeight = StartingSyncState->GetLocation_WorldSpace().Z;
+		}
+		Simulation->AddEvent(MakeShared<FJumpedEventData>(Params.TimeStep.BaseSimTimeMs, StartingHeight));
 
 		// Apply an equal and opposite impulse to the ground
 		if (FractionalGroundReactionImpulse > 0.0f)

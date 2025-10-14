@@ -97,7 +97,7 @@ namespace UE::ChaosMover::Utils
 		const FVector DeltaPosHoriz = Params.DeltaPos - DeltaPosVertLength * Params.UpDir;
 
 		// Make sure the query is long enough to include the vertical movement
-		const float AdjustedQueryDistance = FMath::Max(UE_KINDA_SMALL_NUMBER + DeltaPosVertLength + Params.TargetHeight, Params.QueryDistance);
+		const float AdjustedQueryDistance = FMath::Max(UE_KINDA_SMALL_NUMBER - DeltaPosVertLength + Params.TargetHeight, Params.QueryDistance);
 
 		// The bottom of the query shape should be at the integrated location (ignoring vertical movement)
 		FVector Start = Params.Location + DeltaPosHoriz + (Params.QueryRadius + UE_KINDA_SMALL_NUMBER) * Params.UpDir;
