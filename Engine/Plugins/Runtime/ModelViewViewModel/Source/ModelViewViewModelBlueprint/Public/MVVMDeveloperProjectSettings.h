@@ -215,6 +215,10 @@ public:
 	UPROPERTY()
 	bool bAllowBindingEditingWithoutViewModel = false;
 
+	/** Useful in the case we want to create conditions directly on widget fields. */
+	UPROPERTY()
+	bool bAllowWidgetInConditionSource = false;
+
 private:
 	/** MVVM Generated function permission list */
 	FPathPermissionList GeneratedFunctionPermissions;
