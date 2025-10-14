@@ -1514,6 +1514,21 @@ void ALandscapeProxy::PostEditUndo()
 		});
 }
 
+void ALandscapeProxy::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	// Duplicated target layers with layer info object assets need to register so that we can update the landscape and react to asset changes : 
+	if (!bDuplicateForPIE)
+	{
+		Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
+			{
+				check(!InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
+				InLayerInfoObject->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
+			});
+	}
+}
+
 void ALandscape::InitializeLandscapeLayersWeightmapUsage()
 {
 	ULandscapeInfo* Info = GetLandscapeInfo();
