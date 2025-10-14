@@ -431,6 +431,23 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			}
 		}
 
+		bool bAnyInvalid = false;
+
+		// User could pass us any soft object path so verify static meshes were loaded.
+		for (const FPCGProceduralISMComponentDescriptor& Descriptor : PrimitiveDescriptors)
+		{
+			if (!Cast<UStaticMesh>(Descriptor.StaticMesh.Get()))
+			{
+				UE_LOG(LogPCG, Error, TEXT("Tried to use asset '%s' as a static mesh."), *Descriptor.StaticMesh.ToString());
+				bAnyInvalid = true;
+			}
+		}
+
+		if (bAnyInvalid)
+		{
+			PrimitiveDescriptors.Reset();
+		}
+
 		bStaticMeshesLoaded = true;
 	}
 

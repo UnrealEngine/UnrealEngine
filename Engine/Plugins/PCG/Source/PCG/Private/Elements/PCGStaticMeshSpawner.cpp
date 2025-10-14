@@ -35,13 +35,6 @@ static TAutoConsoleVariable<bool> CVarAllowISMReuse(
 	true,
 	TEXT("Controls whether ISMs can be reused and skipped when re-executing"));
 
-static TAutoConsoleVariable<bool> CVarUseRawDataForAnalysis(
-	TEXT("pcg.RuntimeGeneration.ISM.UseRawDataForGPUAnalysis"),
-	true,
-	TEXT("Read back raw data in GPU primitive instancing path rather than constructing an attribute set, to save CPU time. Read-only, must be set from ini."),
-	ECVF_ReadOnly // Structural change, could flush graph compilation cache, but trickier to flush compute graph instance pool in UPCGGraph currently.
-	);
-
 UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
 	MeshSelectorType = UPCGMeshSelectorWeighted::StaticClass();
@@ -59,7 +52,8 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 {
 	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
 
-	const bool bUseRawBuffer = CVarUseRawDataForAnalysis.GetValueOnAnyThread();
+	// Not supported in 5.7, as the spawner will use string keys from the upstream analysis compute graph without remapping to the downstream graph.
+	const bool bUseRawBuffer = false;
 
 	UPCGStaticMeshSpawnerKernel* SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGStaticMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 	SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
