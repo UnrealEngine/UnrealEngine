@@ -662,6 +662,29 @@ FBeerShadowMap GetBeerShadowMap()
 	return ShadowMap;
 }
 
+float BeerShadowMap_Sample(
+	inout FBeerShadowMap ShadowMap,
+	float2 UV,
+	float ShadowZ
+)
+{
+	float Transmittance = 1.0;
+
+	// NOTE: Consider using point-sampler for depth and bilinear-sampler for transmittance to improve quality
+	float4 PackedData = Texture2DSample(ShadowMap.BeerShadowMapTexture, ShadowMap.TextureSampler, UV);
+	FBeerShadowMapData ShadowMapData = UnpackBeerShadowMapData(PackedData);
+	if (ShadowZ > ShadowMapData.T[0])
+	{
+		FAVSMSampleData SampleData[] = {
+			AVSM_CreateSampleData(ShadowMapData.T[0], ShadowMapData.Tau[0]),
+			AVSM_CreateSampleData(ShadowMapData.T[1], ShadowMapData.Tau[1])
+		};
+		Transmittance = Interpolate(SampleData, ShadowZ);
+	}
+
+	return Transmittance;
+}
+
 float BeerShadowMap_SampleTransmittanceSimple(
 	inout FBeerShadowMap ShadowMap,
 	float3 TranslatedWorldPosition,
@@ -701,23 +724,39 @@ float BeerShadowMap_SampleTransmittanceSimple(
 
 			if (all(ShadowPosition > ClipUV[0]) && all(ShadowPosition < ClipUV[1]))
 			{
-				float4 PackedData = Texture2DSample(ShadowMap.BeerShadowMapTexture, ShadowMap.TextureSampler, ShadowPosition.xy);
-				FBeerShadowMapData ShadowMapData = UnpackBeerShadowMapData(PackedData);
-
 				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
 				if (ShadowMap.bIsDirectionalLight)
 				{
 					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
 				}
 
-				if (ShadowZ > ShadowMapData.T[0])
+#define BILINEAR_INTERPOLATION 1
+#if BILINEAR_INTERPOLATION
+				// Bilinear interpolation of shadow data
+				float2 ShadowMapCoord = ShadowPosition.xy * ShadowMap.Resolution;
+				int2 ShadowMapCoordX[4] =
 				{
-					FAVSMSampleData SampleData[] = {
-						AVSM_CreateSampleData(ShadowMapData.T[0], ShadowMapData.Tau[0]),
-						AVSM_CreateSampleData(ShadowMapData.T[1], ShadowMapData.Tau[1])
-					};
-					Transmittance[Index] = Interpolate(SampleData, ShadowZ);
-				}
+					clamp(ShadowMapCoord, 0, ShadowMap.Resolution),
+					clamp(ShadowMapCoord + int2(1, 0), 0, ShadowMap.Resolution),
+					clamp(ShadowMapCoord + int2(0, 1), 0, ShadowMap.Resolution),
+					clamp(ShadowMapCoord + int2(1, 1), 0, ShadowMap.Resolution)
+				};
+
+				float TransmittanceX[4] =
+				{
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[0]) / ShadowMap.Resolution, ShadowZ),
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[1]) / ShadowMap.Resolution, ShadowZ),
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[2]) / ShadowMap.Resolution, ShadowZ),
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[3]) / ShadowMap.Resolution, ShadowZ)
+				};
+
+				float2 Weight = frac(ShadowMapCoord);
+				float TransmittanceY0 = lerp(TransmittanceX[0], TransmittanceX[1], Weight.x);
+				float TransmittanceY1 = lerp(TransmittanceX[2], TransmittanceX[3], Weight.x);
+				Transmittance[Index] = lerp(TransmittanceY0, TransmittanceY1, Weight.y);
+#else
+				Transmittance[Index] = BeerShadowMap_Sample(ShadowMap, ShadowPosition.xy, ShadowZ);
+#endif
 			}
 		}
 	}
@@ -806,23 +845,41 @@ float BeerShadowMap_SampleTransmittance(
 
 			if (all(ShadowPosition > ClipUV[0]) && all(ShadowPosition < ClipUV[1]))
 			{
-				float4 PackedData = Texture2DSample(ShadowMap.BeerShadowMapTexture, ShadowMap.TextureSampler, ShadowPosition.xy);
-				FBeerShadowMapData ShadowMapData = UnpackBeerShadowMapData(PackedData);
-
 				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
 				if (ShadowMap.bIsDirectionalLight)
 				{
 					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
 				}
 
-				if (ShadowZ > ShadowMapData.T[0])
+#define BILINEAR_INTERPOLATION 1
+#if BILINEAR_INTERPOLATION
+				int2 AtlasResolution = ShadowMap.Resolution * int2(BeerShadowMap.NumShadowMatrices, 1);
+
+				// Bilinear interpolation of shadow data
+				float2 ShadowMapCoord = ShadowPosition.xy * AtlasResolution;
+				int2 ShadowMapCoordX[4] =
 				{
-					FAVSMSampleData SampleData[] = {
-						AVSM_CreateSampleData(ShadowMapData.T[0], ShadowMapData.Tau[0]),
-						AVSM_CreateSampleData(ShadowMapData.T[1], ShadowMapData.Tau[1])
-					};
-					Transmittance[Index] = Interpolate(SampleData, ShadowZ);
-				}
+					clamp(ShadowMapCoord, 0, AtlasResolution),
+					clamp(ShadowMapCoord + int2(1, 0), 0, AtlasResolution),
+					clamp(ShadowMapCoord + int2(0, 1), 0, AtlasResolution),
+					clamp(ShadowMapCoord + int2(1, 1), 0, AtlasResolution)
+				};
+
+				float TransmittanceX[4] =
+				{
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[0]) / AtlasResolution, ShadowZ),
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[1]) / AtlasResolution, ShadowZ),
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[2]) / AtlasResolution, ShadowZ),
+					BeerShadowMap_Sample(ShadowMap, float2(ShadowMapCoordX[3]) / AtlasResolution, ShadowZ)
+				};
+
+				float2 Weight = frac(ShadowMapCoord);
+				float TransmittanceY0 = lerp(TransmittanceX[0], TransmittanceX[1], Weight.x);
+				float TransmittanceY1 = lerp(TransmittanceX[2], TransmittanceX[3], Weight.x);
+				Transmittance[Index] = lerp(TransmittanceY0, TransmittanceY1, Weight.y);
+#else
+				Transmittance[Index] = BeerShadowMap_Sample(ShadowMap, ShadowPosition.xy, ShadowZ);
+#endif
 			}
 		}
 	}

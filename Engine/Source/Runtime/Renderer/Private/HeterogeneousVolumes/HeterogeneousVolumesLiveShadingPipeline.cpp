@@ -2378,6 +2378,15 @@ TArray<FVector> TransformVertices(const TArray<FVector>& Vertices, const FMatrix
 	return ToVertices;
 }
 
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadowsPrecision(
+	TEXT("r.HeterogeneousVolumes.Shadows.Precision"),
+	0,
+	TEXT("Determines the bit-depth precision for shadows")
+	TEXT("0: 16-bit (default)")
+	TEXT("1: 32-bit"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 bool RenderVolumetricShadowMapForLightWithLiveShading(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
@@ -2830,6 +2839,10 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 
 		FRDGTextureDesc Desc = SceneTextures.Color.Target->Desc;
 		Desc.Format = PF_FloatRGBA;
+		if (CVarHeterogeneousVolumesShadowsPrecision.GetValueOnRenderThread() == 1)
+		{
+			Desc.Format = PF_A32B32G32R32F;
+		}
 		Desc.Flags &= ~(TexCreate_FastVRAM);
 		Desc.Extent = FIntPoint(ShadowMapResolution.X * GroupCount.Z, ShadowMapResolution.Y);
 		BeerShadowMapTexture = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolumes.Light.BeerShadowMapTexture"));
@@ -3064,51 +3077,58 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 
 				if (bIsCreated)
 				{
-					FRDGBufferRef VolumetricShadowMapIndirectionBuffer;
-					FRDGBufferRef VolumetricShadowMapSampleBuffer;
-					CompressVolumetricShadowMap(
-						GraphBuilder,
-						View,
-						GroupCount,
-						VolumetricShadowMapResolution,
-						VolumetricShadowMapMaxSampleCount,
-						VolumetricShadowMapLinkedListBuffer,
-						VolumetricShadowMapIndirectionBuffer,
-						VolumetricShadowMapSampleBuffer
-					);
-
 					float DownsampleFactor = 1.0f;
-					CreateAdaptiveVolumetricShadowMapUniformBuffer(
-						GraphBuilder,
-						TranslatedWorldOrigin,
-						TranslatedWorldPlane,
-						TranslatedWorldToShadow,
-						SplitDepths,
-						HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap ? VolumetricShadowMapResolution : FIntPoint::ZeroValue,
-						DownsampleFactor,
-						NumShadowMatrices,
-						VolumetricShadowMapMaxSampleCount,
-						bIsDirectionalLight,
-						VolumetricShadowMapLinkedListBuffer,
-						VolumetricShadowMapIndirectionBuffer,
-						VolumetricShadowMapSampleBuffer,
-						AdaptiveVolumetricShadowMapUniformBuffer
-					);
+					if (HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap)
+					{
+						FRDGBufferRef VolumetricShadowMapIndirectionBuffer;
+						FRDGBufferRef VolumetricShadowMapSampleBuffer;
+						CompressVolumetricShadowMap(
+							GraphBuilder,
+							View,
+							GroupCount,
+							VolumetricShadowMapResolution,
+							VolumetricShadowMapMaxSampleCount,
+							VolumetricShadowMapLinkedListBuffer,
+							VolumetricShadowMapIndirectionBuffer,
+							VolumetricShadowMapSampleBuffer
+						);
 
-					CreateBeerShadowMapUniformBuffer(
-						GraphBuilder,
-						TranslatedWorldOrigin,
-						TranslatedWorldPlane,
-						TranslatedWorldToShadow,
-						SplitDepths,
-						HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::BeerShadowMap ? VolumetricShadowMapResolution : FIntPoint::ZeroValue,
-						DownsampleFactor,
-						NumShadowMatrices,
-						VolumetricShadowMapMaxSampleCount,
-						bIsDirectionalLight,
-						BeerShadowMapTexture,
-						BeerShadowMapUniformBuffer
-					);
+						CreateAdaptiveVolumetricShadowMapUniformBuffer(
+							GraphBuilder,
+							TranslatedWorldOrigin,
+							TranslatedWorldPlane,
+							TranslatedWorldToShadow,
+							SplitDepths,
+							HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::AdaptiveVolumetricShadowMap ? VolumetricShadowMapResolution : FIntPoint::ZeroValue,
+							DownsampleFactor,
+							NumShadowMatrices,
+							VolumetricShadowMapMaxSampleCount,
+							bIsDirectionalLight,
+							VolumetricShadowMapLinkedListBuffer,
+							VolumetricShadowMapIndirectionBuffer,
+							VolumetricShadowMapSampleBuffer,
+							AdaptiveVolumetricShadowMapUniformBuffer
+						);
+						BeerShadowMapUniformBuffer = HeterogeneousVolumes::CreateEmptyBeerShadowMapUniformBuffer(GraphBuilder);
+					}
+					else
+					{
+						CreateBeerShadowMapUniformBuffer(
+							GraphBuilder,
+							TranslatedWorldOrigin,
+							TranslatedWorldPlane,
+							TranslatedWorldToShadow,
+							SplitDepths,
+							HeterogeneousVolumes::GetShadowType() == HeterogeneousVolumes::EShadowType::BeerShadowMap ? VolumetricShadowMapResolution : FIntPoint::ZeroValue,
+							DownsampleFactor,
+							NumShadowMatrices,
+							VolumetricShadowMapMaxSampleCount,
+							bIsDirectionalLight,
+							BeerShadowMapTexture,
+							BeerShadowMapUniformBuffer
+						);
+						AdaptiveVolumetricShadowMapUniformBuffer = HeterogeneousVolumes::CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder);
+					}
 				}
 				else
 				{
