@@ -257,6 +257,13 @@ struct TQuadricError
 	// Add regularizing term that penalizes movement away from the line through Pos along LineDir
 	void AddLineRegularizer(const TVector<RealType>& Pos, const TVector<RealType>& LineDir, RealType Weight)
 	{
+		TVector<RealType> NormalizedLineDir = LineDir;
+		if (!NormalizedLineDir.Normalize())
+		{
+			// if we fail to normalize, fall back to the position regularizer
+			AddPositionRegularizer(Pos, Weight);
+			return;
+		}
 		TVector<RealType> N1, N2;
 		VectorUtil::MakePerpVectors(LineDir, N1, N2);
 		Add(Weight * .5, TQuadricError<RealType>(N1, Pos));

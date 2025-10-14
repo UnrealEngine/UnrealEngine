@@ -461,7 +461,7 @@ protected:
 
 private:
 
-	void ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, bool bNeedsNormals, FVector3d Normal);
+	void ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, FVector3d Normal);
 
 };
 

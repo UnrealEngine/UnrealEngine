@@ -177,14 +177,14 @@ void TMeshSimplification<QuadricErrorType>::InitializeVertexQuadrics()
 			Q.Add(triAreas[tid], triQuadrics[tid]);
 		}
 
-		ApplyRegularizationToVertexQuadric(Q, vid, AreaSum, bNeedsNormals, Normal);
+		ApplyRegularizationToVertexQuadric(Q, vid, AreaSum, Normal);
 
 		vertQuadrics[vid] = Q;
 	}
 }
 
 template <typename QuadricErrorType>
-void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, bool bNeedsNormals, FVector3d Normal)
+void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, FVector3d Normal)
 {
 	if (RegularizeWeight > 0.)
 	{
@@ -194,9 +194,8 @@ void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(F
 			UseRegularizeWeight = RegularizeWeight * CustomRegularizationScaleF(*Mesh, VID);
 		}
 		FVector3d VertPos = Mesh->GetVertex(VID);
-		if (bNeedsNormals && Normal.SquaredLength() > 0)
+		if (RegularizeMethod == ERegularizeSimplificationMethod::NormalLine)
 		{
-			Normal.Normalize();
 			// Note: Very large weights line-regularizer weights introduce instability in the solve
 			// so we clamp the map weight in this case
 			constexpr double MaxLineRegularizerWeight = 100.;
@@ -589,7 +588,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 				}
 				vertQuadric.Add(triAreas[tid], triQuadrics[tid]);
 			}
-			ApplyRegularizationToVertexQuadric(vertQuadric, kvid, AreaSum, bNeedsNormals, Normal);
+			ApplyRegularizationToVertexQuadric(vertQuadric, kvid, AreaSum, Normal);
 			vertQuadrics[kvid] = vertQuadric;
 		}
 	}
