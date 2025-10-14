@@ -99,7 +99,7 @@ void SFunctionsView::OnRigVMModified(ERigVMGraphNotifType NotifType, URigVMGraph
 	case ERigVMGraphNotifType::NodeRemoved:
 	case ERigVMGraphNotifType::NodeCategoryChanged:
 		{
-			if (Cast<URigVMFunctionLibrary>(Graph))
+			if (Cast<URigVMFunctionLibrary>(Graph) || Cast<URigVMFunctionInterfaceNode>(Subject))
 			{
 				FunctionsOutliner->FullRefresh();
 			}
