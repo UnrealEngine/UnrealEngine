@@ -145,6 +145,7 @@ struct FLandscapeTargetListInfo
 		{
 			check(LayerInfoObj.IsValid());
 			ALandscapeProxy* Proxy = LandscapeInfo->GetLandscapeProxy();
+			check(Proxy != nullptr);
 			const FName* TargetLayerName = Proxy->GetTargetLayers().FindKey(FLandscapeTargetLayerSettings(LayerInfoObj.Get()));
 			if (TargetLayerName)
 			{
@@ -152,7 +153,7 @@ struct FLandscapeTargetListInfo
 			}
 			else
 			{
-				return &Proxy->AddTargetLayer(LayerInfoObj->LayerName, FLandscapeTargetLayerSettings(LayerInfoObj.Get()));
+				return &Proxy->AddTargetLayer(LayerInfoObj->GetLayerName(), FLandscapeTargetLayerSettings(LayerInfoObj.Get()));
 			}
 		}
 		return nullptr;

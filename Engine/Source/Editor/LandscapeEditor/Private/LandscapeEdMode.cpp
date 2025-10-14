@@ -2912,11 +2912,13 @@ void FEdModeLandscape::UpdateLayerUsageInformation(TWeakObjectPtr<ULandscapeLaye
 		if (ULandscapeLayerInfoObject* LayerInfo = LayerInfoObj.Get())
 		{
 			bool bUsed = UsedLayerInfos.Contains(LayerInfo);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (LayerInfo->IsReferencedFromLoadedData != bUsed)
 			{
 				LayerInfo->IsReferencedFromLoadedData = bUsed;
 				DetailPanelRefreshRequired = true;
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 	
@@ -2943,7 +2945,9 @@ bool FEdModeLandscape::ShouldShowLayer(TSharedRef<FLandscapeTargetListInfo> Targ
 		return false;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!UISettings->ShowUnusedLayers && (!Target->LayerInfoObj.IsValid() || !Target->LayerInfoObj.Get()->IsReferencedFromLoadedData))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return false;
 	}
@@ -4351,7 +4355,7 @@ bool LandscapeEditorUtils::SetWeightmapData(ALandscapeProxy* Landscape, ULandsca
 
 FName FLandscapeTargetListInfo::GetLayerName() const
 {
-	return LayerInfoObj.IsValid() ? LayerInfoObj->LayerName : LayerName;
+	return LayerInfoObj.IsValid() ? LayerInfoObj->GetLayerName() : LayerName;
 }
 
 #undef LOCTEXT_NAMESPACE

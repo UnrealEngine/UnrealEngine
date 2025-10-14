@@ -21,7 +21,7 @@ FName FWeightmapLayerAllocationInfo::GetLayerName() const
 {
 	if (LayerInfo)
 	{
-		return LayerInfo->LayerName;
+		return LayerInfo->GetLayerName();
 	}
 	return NAME_None;
 }

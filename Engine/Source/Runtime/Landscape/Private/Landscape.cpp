@@ -6,7 +6,12 @@ Landscape.cpp: Terrain rendering
 
 #include "Landscape.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/BinarySearch.h"
+#include "Algo/Count.h"
+#include "Algo/ForEach.h"
 #include "Algo/IsSorted.h"
+#include "Algo/Transform.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
@@ -95,10 +100,6 @@ Landscape.cpp: Terrain rendering
 #include "LandscapeNotification.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "SystemTextures.h"
-#include "Algo/BinarySearch.h"
-#include "Algo/Count.h"
-#include "Algo/Transform.h"
-#include "Algo/AllOf.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionHandle.h"
@@ -123,6 +124,7 @@ Landscape.cpp: Terrain rendering
 #include "AssetCompilingManager.h"
 #include "FileHelpers.h"
 #include "ScopedTransaction.h"
+#include "LandscapeSettings.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Landscape)
@@ -1669,8 +1671,8 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 
 		VisibilityLayer = ConstructorStatics.LandscapeVisibilityLayerInfoFinder.Get();
 		check(VisibilityLayer);
-		VisibilityLayer->LayerName = UMaterialExpressionLandscapeVisibilityMask::ParameterName;
-		VisibilityLayer->LayerUsageDebugColor = FLinearColor(0, 0, 0, 0);
+		VisibilityLayer->SetLayerName(UMaterialExpressionLandscapeVisibilityMask::ParameterName, /*bInModify =*/ false);
+		VisibilityLayer->SetLayerUsageDebugColor(FLinearColor(0, 0, 0, 0), /*bInModify =*/ false, /*InChangeType = */EPropertyChangeType::ValueSet);
 		VisibilityLayer->AddToRoot();
 	}
 
@@ -4239,7 +4241,7 @@ void ALandscapeProxy::AddReferencedObjects(UObject* InThis, FReferenceCollector&
 
 FName FLandscapeInfoLayerSettings::GetLayerName() const
 {
-	checkSlow(LayerInfoObj == nullptr || LayerInfoObj->LayerName == LayerName);
+	checkSlow(LayerInfoObj == nullptr || LayerInfoObj->GetLayerName() == LayerName);
 
 	return LayerName;
 }
@@ -4262,7 +4264,7 @@ const FLandscapeTargetLayerSettings& ULandscapeInfo::GetTargetLayerSettings(ULan
 	}
 	else
 	{
-		return Proxy->AddTargetLayer(LayerInfo->LayerName, FLandscapeTargetLayerSettings(LayerInfo));
+		return Proxy->AddTargetLayer(LayerInfo->GetLayerName(), FLandscapeTargetLayerSettings(LayerInfo));
 	}
 }
 
@@ -4270,13 +4272,13 @@ void ULandscapeInfo::CreateTargetLayerSettingsFor(ULandscapeLayerInfoObject* Lay
 {
 	ForEachLandscapeProxy([LayerInfo](ALandscapeProxy* Proxy)
 	{
-		if (Proxy->HasTargetLayer(LayerInfo->LayerName))
+		if (Proxy->HasTargetLayer(LayerInfo->GetLayerName()))
 		{
-			Proxy->UpdateTargetLayer(LayerInfo->LayerName, FLandscapeTargetLayerSettings(LayerInfo));
+			Proxy->UpdateTargetLayer(LayerInfo->GetLayerName(), FLandscapeTargetLayerSettings(LayerInfo));
 		}
 		else
 		{
-			Proxy->AddTargetLayer(LayerInfo->LayerName, FLandscapeTargetLayerSettings(LayerInfo));
+			Proxy->AddTargetLayer(LayerInfo->GetLayerName(), FLandscapeTargetLayerSettings(LayerInfo));
 		}
 
 		return true;
@@ -4288,7 +4290,7 @@ ULandscapeLayerInfoObject* ULandscapeInfo::GetLayerInfoByName(FName LayerName, A
 	ULandscapeLayerInfoObject* LayerInfo = nullptr;
 	for (int32 j = 0; j < Layers.Num(); j++)
 	{
-		if (Layers[j].LayerInfoObj && Layers[j].LayerInfoObj->LayerName == LayerName
+		if (Layers[j].LayerInfoObj && Layers[j].LayerInfoObj->GetLayerName() == LayerName
 			&& (Owner == nullptr || Layers[j].Owner == Owner))
 		{
 			LayerInfo = Layers[j].LayerInfoObj;
@@ -4389,7 +4391,7 @@ bool ULandscapeInfo::UpdateLayerInfoMapInternal(ALandscapeProxy* Proxy)
 	// Add Visibility Layer info if not initialized
 	if (ALandscapeProxy::VisibilityLayer != nullptr)
 	{
-		int32 LayerInfoIndex = GetLayerInfoIndex(ALandscapeProxy::VisibilityLayer->LayerName);
+		int32 LayerInfoIndex = GetLayerInfoIndex(ALandscapeProxy::VisibilityLayer->GetLayerName());
 
 		if ((LayerInfoIndex != INDEX_NONE) && (Layers[LayerInfoIndex].LayerInfoObj == nullptr))
 		{
@@ -4506,6 +4508,13 @@ void ALandscapeProxy::PostLoad()
 	PostLoadFixupLandscapeGuidsIfInstanced();
 
 #if WITH_EDITOR
+	// Register to data change events on the layer info object so that we can update the landscape and react to changes : 
+	Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
+		{
+			check(!InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
+			InLayerInfoObject->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
+		});
+
 	FixupOverriddenSharedProperties();
 
 	ALandscape* LandscapeActor = GetLandscapeActor();
@@ -4585,7 +4594,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		{
 			if (EditorLayerSetting.LayerInfoObj != nullptr)
 			{
-				TargetLayersForFixup.Add(EditorLayerSetting.LayerInfoObj->LayerName, EditorLayerSetting.LayerInfoObj);
+				TargetLayersForFixup.Add(EditorLayerSetting.LayerInfoObj->GetLayerName(), EditorLayerSetting.LayerInfoObj);
 			}
 		}
 		EditorLayerSettings_DEPRECATED.Reset();
@@ -5013,6 +5022,9 @@ TArray<FName> ALandscapeProxy::SynchronizeSharedProperties(ALandscapeProxy* InLa
 {
 	TArray<FName> SynchronizedProperties = SynchronizeUnmarkedSharedProperties(InLandscape);
 
+	// We need to unregister events from the target layers that we have lost because of the synchronization of the TargetLayers property : 
+	const TSet<ULandscapeLayerInfoObject*> ValidLayerInfoObjectsBefore = GetValidTargetLayerObjects();
+
 	for (TFieldIterator<FProperty> PropertyIterator(GetClass()); PropertyIterator; ++PropertyIterator)
 	{
 		FProperty* Property = *PropertyIterator;
@@ -5033,6 +5045,24 @@ TArray<FName> ALandscapeProxy::SynchronizeSharedProperties(ALandscapeProxy* InLa
 
 	if (!SynchronizedProperties.IsEmpty())
 	{
+		const TSet<ULandscapeLayerInfoObject*> ValidLayerInfoObjectsAfter = GetValidTargetLayerObjects();
+
+		// Add data changed events from layers we have gain
+		const TSet<ULandscapeLayerInfoObject*> LayerInfoObjectsToRegisterTo = ValidLayerInfoObjectsAfter.Difference(ValidLayerInfoObjectsBefore);
+		Algo::ForEach(LayerInfoObjectsToRegisterTo, [this](ULandscapeLayerInfoObject* InLayerInfoObject)
+			{
+				check(!InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
+				InLayerInfoObject->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
+			});
+
+		// Remove data changed events from layers we have lost
+		const TSet<ULandscapeLayerInfoObject*> LayerInfoObjectsToUnregisterFrom = ValidLayerInfoObjectsBefore.Difference(ValidLayerInfoObjectsAfter);
+		Algo::ForEach(LayerInfoObjectsToUnregisterFrom, [this](ULandscapeLayerInfoObject* InLayerInfoObject)
+			{
+				check(InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
+				InLayerInfoObject->OnLayerInfoChanged().RemoveAll(this);
+			});
+
 		Modify();
 	}
 
@@ -7202,6 +7232,57 @@ void ALandscapeProxy::SetSourceComponentsForNaniteComponents(bool bSetEmptyCompo
 	}
 }
 
+void ALandscapeProxy::OnLayerInfoObjectDataChanged(const FOnLandscapeLayerInfoDataChangedParams& InParams)
+{
+	const ULandscapeSettings* LandscapeSettings = GetDefault<ULandscapeSettings>();
+	ALandscape* LandscapeActor = GetLandscapeActor();
+	check(LandscapeSettings != nullptr && LandscapeActor);
+	const bool bIsLandscapeActor = LandscapeActor == this;
+
+	const FName MemberPropertyName = InParams.PropertyChangedEvent.MemberProperty ? InParams.PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
+	// On Undo, we do not have access to the property. Force and update of everything
+	const bool bUpdateAll = MemberPropertyName.IsNone();
+
+	if (MemberPropertyName == ULandscapeLayerInfoObject::GetPhysicalMaterialMemberName()
+		|| MemberPropertyName == ULandscapeLayerInfoObject::GetMinimumCollisionRelevanceWeightMemberName()
+		|| bUpdateAll)
+	{
+		ChangedPhysMaterial();
+	}
+
+	if (MemberPropertyName == ULandscapeLayerInfoObject::GetLayerUsageDebugColorMemberName() || bUpdateAll)
+	{
+		if (GetWorld() && !GetWorld()->IsPlayInEditor())
+		{
+			MarkComponentsRenderStateDirty();
+		}
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (MemberPropertyName == ULandscapeLayerInfoObject::GetSplineFalloffModulationTextureMemberName()
+		|| MemberPropertyName == ULandscapeLayerInfoObject::GetSplineFalloffModulationColorMaskMemberName()
+		|| MemberPropertyName == ULandscapeLayerInfoObject::GetSplineFalloffModulationBiasMemberName()
+		|| MemberPropertyName == ULandscapeLayerInfoObject::GetSplineFalloffModulationScaleMemberName()
+		|| MemberPropertyName == ULandscapeLayerInfoObject::GetSplineFalloffModulationTilingMemberName()
+		|| bUpdateAll)
+	{
+		const bool bAllowLandscapeSplineFalloffModulationUpdate = (InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive) || LandscapeSettings->GetShouldUpdateEditLayersDuringInteractiveChanges();
+		if (bIsLandscapeActor && bAllowLandscapeSplineFalloffModulationUpdate)
+		{
+			check(InParams.LayerInfoObject != nullptr);
+			LandscapeActor->OnLayerInfoSplineFalloffModulationChanged(InParams.LayerInfoObject);
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	// Request landscape update if needed
+	const bool bAllowLandscapeUpdate = (InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive) || LandscapeSettings->GetShouldUpdateEditLayersDuringInteractiveChanges();
+	if (InParams.bRequiresLandscapeUpdate && bAllowLandscapeUpdate)
+	{
+		LandscapeActor->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, InParams.bUserTriggered);
+	}
+}
+
 void ALandscapeProxy::InvalidatePhysicalMaterial()
 {
 	for (ULandscapeComponent* Component : LandscapeComponents)
@@ -7311,6 +7392,16 @@ bool ALandscapeProxy::RemoveTargetLayer(const FName& Name,  bool bPostEditChange
 {
 	Modify();
 	
+	// Remove data changed events
+	if (FLandscapeTargetLayerSettings* LayerSettings = TargetLayers.Find(Name))
+	{
+		if (LayerSettings && LayerSettings->LayerInfoObj)
+		{
+			check(LayerSettings->LayerInfoObj->OnLayerInfoChanged().IsBoundToObject(this));
+			LayerSettings->LayerInfoObj->OnLayerInfoChanged().RemoveAll(this);
+		}
+	}
+
 	int32 NumItemsRemoved = TargetLayers.Remove(Name);
 	if (FProperty* Property = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, TargetLayers)); Property != nullptr && bPostEditChange)
 	{
@@ -7337,6 +7428,13 @@ FLandscapeTargetLayerSettings& ALandscapeProxy::AddTargetLayer(const FName& Name
 		PostEditChangeProperty(PropertyChangedEvent);	
 	}
 	
+	// Register to data change events on the layer info object so that we can update the landscape accordingly : 
+	if (Settings.LayerInfoObj)
+	{
+		check(!Settings.LayerInfoObj->OnLayerInfoChanged().IsBoundToObject(this));
+		Settings.LayerInfoObj->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
+	}
+	
 	return Settings;
 }
 
@@ -7360,12 +7458,27 @@ bool ALandscapeProxy::UpdateTargetLayer(const FName& Name, const FLandscapeTarge
 	if (TargetLayerSettings)
 	{
 		Modify();
+
+		// We may be updating the layer info here. Remove old event listeners
+		if (TargetLayerSettings->LayerInfoObj != nullptr)
+		{
+			check(TargetLayerSettings->LayerInfoObj->OnLayerInfoChanged().IsBoundToObject(this));
+			TargetLayerSettings->LayerInfoObj->OnLayerInfoChanged().RemoveAll(this);
+		}
+
 		*TargetLayerSettings = InTargetLayerSettings;
 		
 		if (FProperty* Property = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, TargetLayers));  Property != nullptr && bPostEditChange)
 		{
 			FPropertyChangedEvent PropertyChangedEvent(Property);
 			PostEditChangeProperty(PropertyChangedEvent);
+		}
+
+		// Register to data change events on the current layer info object so that we can update the landscape accordingly : 
+		if (TargetLayerSettings->LayerInfoObj != nullptr)
+		{
+			check(!TargetLayerSettings->LayerInfoObj->OnLayerInfoChanged().IsBoundToObject(this));
+			TargetLayerSettings->LayerInfoObj->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
 		}
 
 		return true;
@@ -7399,6 +7512,21 @@ bool ALandscapeProxy::HasTargetLayer(const ULandscapeLayerInfoObject* LayerInfoO
 const TMap<FName, FLandscapeTargetLayerSettings>& ALandscapeProxy::GetTargetLayers() const
 {
 	return TargetLayers;
+}
+
+TSet<ULandscapeLayerInfoObject*> ALandscapeProxy::GetValidTargetLayerObjects() const
+{
+	TSet<ULandscapeLayerInfoObject*> ValidLayerInfoObjects;
+	Algo::ForEach(TargetLayers, [&ValidLayerInfoObjects](const TPair<FName, FLandscapeTargetLayerSettings>& InPair)
+		{
+			if (!InPair.Key.IsNone() && (InPair.Value.LayerInfoObj != nullptr))
+			{
+				check(!ValidLayerInfoObjects.Contains(InPair.Value.LayerInfoObj)); // There should be no duplicate
+				check(InPair.Value.LayerInfoObj->GetLayerName() == InPair.Key); // And the name in the layer info object should match with the key
+				ValidLayerInfoObjects.Add(InPair.Value.LayerInfoObj);
+			}
+		});
+	return ValidLayerInfoObjects;
 }
 #endif
 

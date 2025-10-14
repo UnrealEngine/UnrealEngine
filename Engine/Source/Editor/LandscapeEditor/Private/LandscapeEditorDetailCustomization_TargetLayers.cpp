@@ -1398,13 +1398,11 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 												ALandscape* Landscape = Cast<ALandscape>(Target->Owner);
 												
 												const TMap<FName, FLandscapeTargetLayerSettings>& TargetLayers = Landscape->GetTargetLayers();
-												const FLandscapeTargetLayerSettings* LayerSettings = nullptr;
-												
 												Landscape->RemoveTargetLayer(FName(Target->TargetLayerDisplayName.ToString()));
 											
 												Target->TargetLayerDisplayName = Text;
 												Target->LayerName = FName(Text.ToString());
-												Landscape->AddTargetLayer(Target->LayerName, LayerSettings ? *LayerSettings : FLandscapeTargetLayerSettings());	
+												Landscape->AddTargetLayer(Target->LayerName, FLandscapeTargetLayerSettings());	
 												
 												Target->LandscapeInfo->UpdateLayerInfoMap();
 												if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
@@ -1740,8 +1738,9 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnExportLayer(const TShared
 		}
 		else //if (Target->TargetType == ELandscapeToolTargetType::Weightmap)
 		{
-			SaveDialogTitle = FText::Format(LOCTEXT("ExportLayer", "Export Landscape Layer: {0}"), FText::FromName(LayerInfoObj->LayerName)).ToString();
-			DefaultFileName = LayerInfoObj->LayerName.ToString();
+			check(LayerInfoObj != nullptr);
+			SaveDialogTitle = FText::Format(LOCTEXT("ExportLayer", "Export Landscape Layer: {0}"), FText::FromName(LayerInfoObj->GetLayerName())).ToString();
+			DefaultFileName = LayerInfoObj->GetLayerName().ToString();
 			FileTypes = LandscapeEditorModule.GetWeightmapExportDialogTypeString();
 		}
 
@@ -1803,8 +1802,9 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnImportLayer(const TShared
 		}
 		else //if (Target->TargetType == ELandscapeToolTargetType::Weightmap)
 		{
-			OpenDialogTitle = *FText::Format(LOCTEXT("ImportLayer", "Import Landscape Layer: {0}"), FText::FromName(LayerInfoObj->LayerName)).ToString();
-			DefaultFileName = *FString::Printf(TEXT("%s.png"), *(LayerInfoObj->LayerName.ToString()));
+			check(LayerInfoObj != nullptr);
+			OpenDialogTitle = *FText::Format(LOCTEXT("ImportLayer", "Import Landscape Layer: {0}"), FText::FromName(LayerInfoObj->GetLayerName())).ToString();
+			DefaultFileName = *FString::Printf(TEXT("%s.png"), *(LayerInfoObj->GetLayerName().ToString()));
 			FileTypes = LandscapeEditorModule.GetWeightmapImportDialogTypeString();
 		}
 
@@ -1958,7 +1958,7 @@ bool FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldFilterLayerInfo(const
 	}
 
 	ULandscapeLayerInfoObject* LayerInfo = CastChecked<ULandscapeLayerInfoObject>(AssetData.GetAsset());
-	return LayerInfo->LayerName != LayerName;
+	return LayerInfo->GetLayerName() != LayerName;
 }
 
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject(const FAssetData& AssetData, const TSharedRef<FLandscapeTargetListInfo> Target)
@@ -1994,7 +1994,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject(cons
 
 	if (SelectedLayerInfo != Target->LayerInfoObj.Get())
 	{
-		if (ensure(SelectedLayerInfo->LayerName == Target->GetLayerName()))
+		if (ensure(SelectedLayerInfo->GetLayerName() == Target->GetLayerName()))
 		{
 			ULandscapeInfo* LandscapeInfo = Target->LandscapeInfo.Get();
 			ALandscape* LandscapeActor = LandscapeInfo->LandscapeActor.Get();
@@ -2146,7 +2146,7 @@ FSlateColor FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayerUsageDebugCo
 {
 	if (GLandscapeViewMode == ELandscapeViewMode::LayerUsage && Target->TargetType != ELandscapeToolTargetType::Heightmap && ensure(Target->LayerInfoObj.IsValid()))
 	{
-		return FSlateColor(Target->LayerInfoObj->LayerUsageDebugColor);
+		return FSlateColor(Target->LayerInfoObj->GetLayerUsageDebugColor());
 	}
 	return FSlateColor(FLinearColor(0, 0, 0, 0));
 }

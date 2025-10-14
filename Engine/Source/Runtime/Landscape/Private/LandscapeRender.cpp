@@ -1713,7 +1713,7 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	{
 		if (Allocation.LayerInfo != nullptr)
 		{
-			LayerColors.Add(Allocation.LayerInfo->LayerUsageDebugColor);
+			LayerColors.Add(Allocation.LayerInfo->GetLayerUsageDebugColor());
 		}
 	}
 #endif

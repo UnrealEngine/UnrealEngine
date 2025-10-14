@@ -716,7 +716,7 @@ void ULandscapeEditorObject::RefreshLayerImport(FLandscapeImportLayer& ImportLay
 	ImportLayer.ErrorMessage = FText();
 	ImportLayer.ImportResult = ELandscapeImportResult::Success;
 
-	if (ImportLayer.LayerName == ALandscapeProxy::VisibilityLayer->LayerName)
+	if (ImportLayer.LayerName == ALandscapeProxy::VisibilityLayer->GetLayerName())
 	{
 		ImportLayer.LayerInfo = ALandscapeProxy::VisibilityLayer;
 	}

@@ -715,7 +715,7 @@ void FGLTFDelayedLandscapeTask::Process()
 		//Landscape Visibility Layer is named: __LANDSCAPE_VISIBILITY__
 		//based on: Engine/Source/Runtime/Landscape/Private/Materials/MaterialExpressionLandscapeVisibilityMask.cpp
 		//		FName UMaterialExpressionLandscapeVisibilityMask::ParameterName = FName("__LANDSCAPE_VISIBILITY__");
-		FString LayerName = AllocInfo.LayerInfo->LayerName.ToString();
+		FString LayerName = AllocInfo.LayerInfo->GetLayerName().ToString();
 		if (LayerName == TEXT("__LANDSCAPE_VISIBILITY__"))
 		{
 			CDI.GetWeightmapTextureData(AllocInfo.LayerInfo, CompVisData);

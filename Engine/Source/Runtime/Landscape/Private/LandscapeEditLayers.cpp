@@ -1488,11 +1488,30 @@ void ALandscapeProxy::UpdateProxyLayersWeightmapUsage()
 	check(!bNeedsWeightmapUsagesUpdate);
 }
 
+void ALandscapeProxy::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	// Unregister all ULandscapeLayerInfoObjects events. PostEditUndo will re-register objects that still exist post-undo
+	Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
+		{
+			check(InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
+			InLayerInfoObject->OnLayerInfoChanged().RemoveAll(this);
+		});
+}
+
 void ALandscapeProxy::PostEditUndo()
 {
 	check(ULandscapeComponent::UndoRedoModifiedComponentCount == 0);
 
 	Super::PostEditUndo();
+
+	// Undo operation may have added/removed ULandscapeLayerInfoObjects. Re-register to events here
+	Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
+		{
+			check(!InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
+			InLayerInfoObject->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
+		});
 }
 
 void ALandscape::InitializeLandscapeLayersWeightmapUsage()
@@ -1828,7 +1847,7 @@ TArray<FLandscapeLayersCopyReadbackTextureParams> PrepareLandscapeLayersCopyRead
 						UTexture2D* PaintLayerTexture = WeightmapTextures[AllocInfo.WeightmapTextureIndex];
 						if (PaintLayerTexture == Texture)
 						{
-							PerChannelLayerNames[AllocInfo.WeightmapTextureChannel] = AllocInfo.LayerInfo->LayerName;
+							PerChannelLayerNames[AllocInfo.WeightmapTextureChannel] = AllocInfo.LayerInfo->GetLayerName();
 						}
 					}
 				}
@@ -5651,7 +5670,7 @@ bool ALandscape::ResolveLayersTexture(
 							if (WeightmapLayerAllocation.IsAllocated())
 							{
 								UTexture2D* Texture = WeightmapTextures[WeightmapLayerAllocation.WeightmapTextureIndex];
-								if ((Texture == InOutputTexture) && (AllZerosLayerInfoName == WeightmapLayerAllocation.LayerInfo->LayerName))
+								if ((Texture == InOutputTexture) && (AllZerosLayerInfoName == WeightmapLayerAllocation.LayerInfo->GetLayerName()))
 								{
 									FLandscapeEditLayerComponentReadbackResult* ComponentReadbackResult = InOutComponentReadbackResults.FindByPredicate([LandscapeComponent = *Component](const FLandscapeEditLayerComponentReadbackResult& Element) { return Element.LandscapeComponent == LandscapeComponent; });
 									check(ComponentReadbackResult != nullptr);
@@ -9252,7 +9271,7 @@ void ALandscape::OnBlueprintBrushChanged()
 #endif
 }
 
-void ALandscape::OnLayerInfoSplineFalloffModulationChanged(ULandscapeLayerInfoObject* InLayerInfo)
+void ALandscape::OnLayerInfoSplineFalloffModulationChanged(const ULandscapeLayerInfoObject* InLayerInfo)
 {
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 

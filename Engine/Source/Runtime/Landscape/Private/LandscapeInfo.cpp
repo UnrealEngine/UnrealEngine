@@ -8,7 +8,7 @@
 
 LANDSCAPE_API FLandscapeInfoLayerSettings::FLandscapeInfoLayerSettings(ULandscapeLayerInfoObject* InLayerInfo, class ALandscapeProxy* InProxy)
 	: LayerInfoObj(InLayerInfo)
-	, LayerName((InLayerInfo != nullptr) ? InLayerInfo->LayerName : NAME_None)
+	, LayerName((InLayerInfo != nullptr) ? InLayerInfo->GetLayerName() : NAME_None)
 #if WITH_EDITORONLY_DATA
 	, ThumbnailMIC(nullptr)
 	, Owner(InProxy)

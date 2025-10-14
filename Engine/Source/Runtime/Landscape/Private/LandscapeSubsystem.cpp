@@ -141,7 +141,8 @@ namespace UE::Landscape
 								{
 									if (AllocInfo.IsAllocated())
 									{
-										FName LayerName = AllocInfo.LayerInfo->LayerName;
+										check(AllocInfo.LayerInfo != nullptr);
+										FName LayerName = AllocInfo.LayerInfo->GetLayerName();
 										TargetLayerToNumComponents.FindOrAdd(LayerName)++;
 										ComponentLayerNameSet.Add(LayerName);
 									}
