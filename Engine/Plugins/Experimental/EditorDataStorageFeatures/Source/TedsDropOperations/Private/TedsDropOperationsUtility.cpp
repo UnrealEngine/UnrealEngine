@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TedsDropOperationsUtility.h"
+
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "DragAndDrop/ClassDragDropOp.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "Input/DragAndDrop.h"
+#include "TedsDragDropOp.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+
+namespace UE::Editor::DataStorage::DragAndDrop
+{
+
+void GetRowsFromData(FRowHandleArray& OutRows, const FDragDropOperation& InData)
+{
+	if (InData.IsOfType<Widgets::FTedsDragDropOp>())
+	{
+		OutRows = static_cast<const Widgets::FTedsDragDropOp&>(InData).GetRowArray();
+	}
+	else if (InData.IsOfType<FAssetDragDropOp>())
+	{
+		if (const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			for (const FAssetData& Element : static_cast<const FAssetDragDropOp&>(InData).GetAssets())
+			{
+				if (Element.IsValid())
+				{
+					RowHandle Row = Storage->LookupMappedRow(/*UE::Editor::AssetData::MappingDomain*/"Asset", FMapKey(Element.GetSoftObjectPath()));
+					if (Row != InvalidRowHandle)
+					{
+						OutRows.Add(Row);
+					}
+				}
+			}
+		}
+	}
+	else if (InData.IsOfType<FClassDragDropOp>())
+	{
+		if (const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			for (const TWeakObjectPtr<UClass>& ClassPtr : static_cast<const FClassDragDropOp&>(InData).ClassesToDrop)
+			{
+				if (const UClass* Class = ClassPtr.Get())
+				{
+					RowHandle Row = Storage->LookupMappedRow(/*UE::Editor::AssetData::MappingDomain*/"Asset", FMapKey(Class->GetPathName()));
+					if (Row != InvalidRowHandle)
+					{
+						OutRows.Add(Row);
+					}
+				}
+			}
+		}
+	}
+}
+
+}

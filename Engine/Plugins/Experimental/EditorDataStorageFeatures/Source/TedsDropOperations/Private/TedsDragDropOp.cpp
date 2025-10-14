@@ -16,19 +16,4 @@ namespace UE::Editor::DataStorage::Widgets
 		Operation->Construct();
 		return Operation;
 	}
-	
-	FRowHandleArrayView FTedsDragDropOp::GetRows() const
-	{
-		return DraggedRows.GetRows();
-	}
-
-	void FTedsDragDropOp::SetDropStatus(EDropTestResult InDropTestResult)
-	{
-		DropTestResult = InDropTestResult;
-	}
-
-	EDropTestResult FTedsDragDropOp::GetDropStatus() const
-	{
-		return DropTestResult;
-	}
 }

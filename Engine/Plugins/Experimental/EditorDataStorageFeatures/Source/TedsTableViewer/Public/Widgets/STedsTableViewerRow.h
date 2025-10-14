@@ -63,6 +63,8 @@ namespace UE::Editor::DataStorage
 		TSharedPtr<FTedsTableViewerModel> TableViewerModel;
 		TWeakPtr<const ITableViewer> WeakTableViewer;
 		TableViewerItemPtr Item;
+
+		FDragDropOperation* ValidDropOperation = nullptr; // Not for use, just to denote if a valid drop operation is hovering.
 	};
 
 	/** Widget that represents a row in the hierarchy viewers.  Generates widgets for each column and adds an expander arrow to the very first column. */

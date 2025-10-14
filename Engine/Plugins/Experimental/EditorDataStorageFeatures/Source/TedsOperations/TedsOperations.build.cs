@@ -24,7 +24,6 @@ public class TedsOperations : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
-					"Engine",
 					"TypedElementFramework",
 					"TedsQueryStack",
 				});

@@ -24,12 +24,11 @@ public class TedsDropOperations : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
-					"Engine",
 					"Slate",
 					"SlateCore",
-					"TypedElementFramework",
 					"TedsQueryStack",
-					"UnrealEd"
+					"TypedElementFramework",
+					"UnrealEd",
 				});
 
 			PublicDependencyModuleNames.AddRange(

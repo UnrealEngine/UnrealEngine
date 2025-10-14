@@ -3,15 +3,57 @@
 
 #include "Widgets/STedsTableViewerRow.h"
 
+#include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Editor.h"
+#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "TedsDragDropOp.h"
 #include "TedsDropOperations.h"
+#include "TedsDropOperationsUtility.h"
 #include "TedsTableViewerColumn.h"
-#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Widgets/STedsTableViewer.h"
+
+#define LOCTEXT_NAMESPACE "TedsTableViewerRow"
 
 namespace UE::Editor::DataStorage
 {
+	namespace TedsTableViewerRow_Private
+	{
+		struct FDropResult
+		{
+			bool  bCanDrop = false;
+			FText Hint     = FText();
+		};
+
+		static void UpdateOperationDecorator(FDragDropOperation& Operation, TOptional<FDropResult> Result)
+		{
+			Operation.SetDecoratorVisibility(true);
+			if (Operation.IsOfType<FDecoratedDragDropOp>())
+			{
+				static constexpr TCHAR BrushName_Ok[] = TEXT("Graph.ConnectorFeedback.OK");
+				static constexpr TCHAR BrushName_Error[] = TEXT("Graph.ConnectorFeedback.Error");
+
+				FDecoratedDragDropOp& DecoratedOp = static_cast<FDecoratedDragDropOp&>(Operation);
+				if (Result)
+				{
+					DecoratedOp.SetToolTip(Result->Hint, FAppStyle::GetBrush(Result->bCanDrop ? BrushName_Ok : BrushName_Error));
+				}
+				else
+				{
+					DecoratedOp.ResetToDefaultToolTip();
+				}
+
+			}
+			else if (Result)
+			{
+				Operation.SetCursorOverride(Result->bCanDrop ? EMouseCursor::Default : EMouseCursor::SlashedCircle);
+			}
+			else
+			{
+				Operation.SetCursorOverride({});
+			}
+		}
+	}
+
 	void STedsTableViewerRow::Construct(const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, TSharedRef<FTedsTableViewerModel> InTableViewerModel, TWeakPtr<const ITableViewer> InTableViewer)
 	{
 		Item = InArgs._Item;
@@ -62,83 +104,95 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewerRow::HandleOnDragEnter(const FDragDropEvent& DragDropEvent)
 	{
-		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
+		ensureMsgf(ValidDropOperation == nullptr, TEXT("Expected last drop operation to be cleared."));
+
+		if (TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation())
 		{
-			if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
+			TedsTableViewerRow_Private::FDropResult Result;
+			if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
 			{
-				if (TSharedPtr<Widgets::FTedsDragDropOp> Operation = DragDropEvent.GetOperationAs<Widgets::FTedsDragDropOp>())
+				if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
 				{
 					RowHandle TargetRow = Item;
-		
-					for (RowHandle SourceRow : Operation->GetRows())
+
+					FRowHandleArray DraggedRows;
+					UE::Editor::DataStorage::DragAndDrop::GetRowsFromData(DraggedRows, *Operation);
+					for (RowHandle SourceRow : DraggedRows.GetRows())
 					{
 						FScopedRow InputRow = DropFactory->CreateInputRow(TargetRow, SourceRow, true);
 
-						bool bResult = DropFactory->Test(InputRow.GetRow());
+						Result.bCanDrop = DropFactory->Test(InputRow.GetRow());
 
 						// Currently the description of the last operation will take precedence, we might want support for batched tests in the future
 						if (const FText* Description = DragAndDrop::Helpers::GetDescription(*Storage, InputRow.GetRow()))
 						{
-							Operation->CurrentHoverText = *Description;
+							Result.Hint = *Description;
 						}
 
 						// No need to test further if any operation failed
-						if (!bResult)
+						if (!Result.bCanDrop)
 						{
-							return;
+							break;
 						}
-
-						Operation->SetDropStatus(Widgets::SomeRowsPass);
 					}
-
-					Operation->SetDropStatus(Widgets::AllRowsPass);
 				}
 			}
-		}
 
+			if (Result.bCanDrop)
+			{
+				ValidDropOperation = Operation.Get();
+			}
+			else if (Result.Hint.IsEmpty())
+			{
+				Result.Hint = LOCTEXT("InvalidDropOp", "Invalid drop operation.");
+			}
+
+			TedsTableViewerRow_Private::UpdateOperationDecorator(*Operation, MoveTemp(Result));
+		}
 	}
 
 	void STedsTableViewerRow::HandleOnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
-		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
+		TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+		ensureMsgf(!ValidDropOperation || ValidDropOperation == Operation.Get(), TEXT("Expected to leave correct operation."));
+
+		if (Operation)
 		{
-			if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
+			if (ValidDropOperation == Operation.Get())
 			{
-				if (TSharedPtr<Widgets::FTedsDragDropOp> Operation = DragDropEvent.GetOperationAs<Widgets::FTedsDragDropOp>())
-				{
-					// Reset the drop test result since we are leaving this row
-					Operation->SetDropStatus(Widgets::NoTestsRun);
-				}
+				ValidDropOperation = nullptr;
 			}
+
+			TedsTableViewerRow_Private::UpdateOperationDecorator(*Operation, {});
 		}
 	}
 
 	FReply STedsTableViewerRow::HandleOnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TableViewerItemPtr InItem)
 	{
-		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
-		{
-			if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
-			{
-				if (TSharedPtr<Widgets::FTedsDragDropOp> Operation = DragDropEvent.GetOperationAs<Widgets::FTedsDragDropOp>())
-				{
-					// We currently only allow drop if all rows pass the test
-					if (Operation->GetDropStatus() == Widgets::AllRowsPass)
-					{
-						RowHandle TargetRow = Item;
-						FText OutDescription;
-		
-						for (RowHandle SourceRow : Operation->GetRows())
-						{
-							FScopedRow InputRow = DropFactory->CreateInputRow(TargetRow, SourceRow, false);
-							DropFactory->Apply(InputRow.GetRow());
-						}
+		TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+		ensureMsgf(!ValidDropOperation || ValidDropOperation == Operation.Get(), TEXT("Expected to drop correct operation."));
 
-						return FReply::Handled();
+		if (ValidDropOperation && ValidDropOperation == Operation.Get())
+		{
+			ValidDropOperation = nullptr;
+
+			if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
+			{
+				if (UDropOperationsFactory* DropFactory = Storage->FindFactory<UDropOperationsFactory>())
+				{
+					RowHandle TargetRow = Item;
+
+					FRowHandleArray DraggedRows;
+					UE::Editor::DataStorage::DragAndDrop::GetRowsFromData(DraggedRows, *Operation);
+					for (RowHandle SourceRow : DraggedRows.GetRows())
+					{
+						FScopedRow InputRow = DropFactory->CreateInputRow(TargetRow, SourceRow, false);
+						(void)DropFactory->Apply(InputRow.GetRow());
 					}
+					return FReply::Handled();
 				}
 			}
 		}
-
 		return FReply::Unhandled();
 	}
 
@@ -191,3 +245,5 @@ namespace UE::Editor::DataStorage
 		return ActualWidget;
 	}
 } // namespace UE::Editor::DataStorage
+
+#undef LOCTEXT_NAMESPACE
