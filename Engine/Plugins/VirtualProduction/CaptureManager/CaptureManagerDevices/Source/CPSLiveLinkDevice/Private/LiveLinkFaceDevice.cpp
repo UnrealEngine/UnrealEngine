@@ -19,6 +19,8 @@
 
 #include "HAL/FileManager.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkFaceDevice, Log, All);
+
 const ULiveLinkFaceDeviceSettings* ULiveLinkFaceDevice::GetSettings() const
 {
 	return GetDeviceSettings<ULiveLinkFaceDeviceSettings>();
@@ -142,25 +144,35 @@ void ULiveLinkFaceDevice::RunConvertAndUploadTake(const UIngestCapability_Proces
 	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
 
 	TSharedPtr<FTaskProgress> TaskProgress = MakeShared<FTaskProgress>
-		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, ProcessHandle](double InProgress)
-		 {
-			 ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
-		 }));
+		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([WeakThis = TWeakObjectPtr<ULiveLinkFaceDevice>(this), ProcessHandle](double InProgress)
+			{
+				TStrongObjectPtr<ULiveLinkFaceDevice> This = WeakThis.Pin();
+
+				if (!This.IsValid())
+				{
+					// Don't log this one, just because it's called so frequently
+					return;
+				}
+
+				This->ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
+			}));
 
 	// Free the current thread that is waiting on next download
-	TWeakObjectPtr<ULiveLinkFaceDevice> WeakThis(this);
-	AsyncTask(ENamedThreads::Type::AnyThread, [WeakThis = MoveTemp(WeakThis), ProcessHandle, IngestOptions, TaskProgress = MoveTemp(TaskProgress)]()
-	{
-		TStrongObjectPtr<ULiveLinkFaceDevice> StrongThis = WeakThis.Pin();
-
-		if (!StrongThis.IsValid())
+	auto Task = [WeakThis = TWeakObjectPtr<ULiveLinkFaceDevice>(this), ProcessHandle, IngestOptions, TaskProgress = MoveTemp(TaskProgress)]()
 		{
-			return;
-		}
+			TStrongObjectPtr<ULiveLinkFaceDevice> This = WeakThis.Pin();
 
-		StrongThis->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), TaskProgress);
-		StrongThis->RemoveDownloadedTakeData(ProcessHandle->GetTakeId());
-	});
+			if (!This.IsValid())
+			{
+				UE_LOG(LogLiveLinkFaceDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+				return;
+			}
+
+			This->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), TaskProgress);
+			This->RemoveDownloadedTakeData(ProcessHandle->GetTakeId());
+		};
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
 void ULiveLinkFaceDevice::CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle)
@@ -238,17 +250,27 @@ bool ULiveLinkFaceDevice::Connect_Implementation()
 
 bool ULiveLinkFaceDevice::Disconnect_Implementation()
 {
-	AsyncTask(ENamedThreads::AnyThread, [this]()
-	{
-		if (Device)
+	auto Task = [WeakThis = TWeakObjectPtr<ULiveLinkFaceDevice>(this)]()
 		{
-			Device->Stop();
-			Device->UnsubscribeAll();
-			bIsConnecting = false;
-			Device = nullptr;
-		}
-	});
-	
+			TStrongObjectPtr<ULiveLinkFaceDevice> This = WeakThis.Pin();
+
+			if (!This.IsValid())
+			{
+				UE_LOG(LogLiveLinkFaceDevice, Warning, TEXT("Failed to disconnect, the device has been destroyed"));
+				return;
+			}
+
+			if (This->Device)
+			{
+				This->Device->Stop();
+				This->Device->UnsubscribeAll();
+				This->bIsConnecting = false;
+				This->Device = nullptr;
+			}
+		};
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
+
 	return true;
 }
 

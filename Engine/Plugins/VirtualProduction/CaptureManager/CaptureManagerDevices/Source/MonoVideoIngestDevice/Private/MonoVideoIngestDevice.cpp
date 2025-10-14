@@ -103,67 +103,96 @@ FString UMonoVideoIngestDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTa
 
 void UMonoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
-	AsyncTask(ENamedThreads::AnyThread, [this,
-			  ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
-			  IngestOptions = TStrongObjectPtr<const UIngestCapability_Options>(InIngestOptions)]()
-	{
-		static constexpr uint32 NumberOfTasks = 2; // Convert, Upload
-
-		using namespace UE::CaptureManager;
-		TSharedPtr<FTaskProgress> TaskProgress
-			= MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, ProcessHandle](double InProgress)
+	auto Task = [WeakThis = TWeakObjectPtr<UMonoVideoIngestDevice>(this),
+		ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
+		IngestOptions = TStrongObjectPtr<const UIngestCapability_Options>(InIngestOptions)]()
 		{
-			ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
-		}));
+			TStrongObjectPtr<UMonoVideoIngestDevice> This = WeakThis.Pin();
 
-		Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), MoveTemp(TaskProgress));
-	});
+			if (!This.IsValid())
+			{
+				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+				return;
+			}
+
+			static constexpr uint32 NumberOfTasks = 2; // Convert, Upload
+
+			using namespace UE::CaptureManager;
+			TSharedPtr<FTaskProgress> TaskProgress
+				= MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([WeakThis = WeakThis, ProcessHandle](double InProgress)
+					{
+						TStrongObjectPtr<UMonoVideoIngestDevice> This = WeakThis.Pin();
+
+						if (!This.IsValid())
+						{
+							// Don't log this one, just because it's called so frequently
+							return;
+						}
+
+						This->ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
+					}));
+
+			This->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), MoveTemp(TaskProgress));
+		};
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
 void UMonoVideoIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
-	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]
-	{
-		RemoveAllTakes();
-
-		FString StoragePath = GetSettings()->TakeDirectory.Path;
-		int32 DirectoriesInterrogatedCount = 0;
-		const int32 DirectoriesToInterrogateInOneRun = 200;
-	
-		TArray<FString> SupportedVideoFiles;
-		const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
+	auto Task = [WeakThis = TWeakObjectPtr<UMonoVideoIngestDevice>(this), Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]
 		{
-			if (bInIsDirectory)
+			TStrongObjectPtr<UMonoVideoIngestDevice> This = WeakThis.Pin();
+
+			if (!This.IsValid())
 			{
-				if (++DirectoriesInterrogatedCount > DirectoriesToInterrogateInOneRun)
+				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to update take list, the device has been destroyed"));
+				return;
+			}
+
+			This->RemoveAllTakes();
+
+			FString StoragePath = This->GetSettings()->TakeDirectory.Path;
+			int32 DirectoriesInterrogatedCount = 0;
+			const int32 DirectoriesToInterrogateInOneRun = 200;
+
+			TArray<FString> SupportedVideoFiles;
+			const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
 				{
-					return false;
+					if (bInIsDirectory)
+					{
+						if (++DirectoriesInterrogatedCount > DirectoriesToInterrogateInOneRun)
+						{
+							return false;
+						}
+					}
+
+					if (!bInIsDirectory && This->IsVideoFile(InFileNameOrDirectory))
+					{
+						SupportedVideoFiles.Add(InFileNameOrDirectory);
+					}
+
+					return true;
+				});
+
+			for (const FString& SupportedVideoFile : SupportedVideoFiles)
+			{
+				TOptional<FTakeMetadata> TakeInfoResult = This->ReadTake(SupportedVideoFile);
+
+				if (TakeInfoResult.IsSet())
+				{
+					int32 TakeId = This->AddTake(TakeInfoResult.GetValue());
+					This->FullTakePaths.Add(TakeId, SupportedVideoFile);
+
+					This->PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
 				}
 			}
 
-			if (!bInIsDirectory && IsVideoFile(InFileNameOrDirectory))
-			{			
-				SupportedVideoFiles.Add(InFileNameOrDirectory);
-			}
+			This->ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(This.Get()));
+		};
 
-			return true;
-		});
 
-		for (const FString& SupportedVideoFile : SupportedVideoFiles)
-		{
-			TOptional<FTakeMetadata> TakeInfoResult = ReadTake(SupportedVideoFile);
-
-			if (TakeInfoResult.IsSet())
-			{
-				int32 TakeId = AddTake(TakeInfoResult.GetValue());
-				FullTakePaths.Add(TakeId, SupportedVideoFile);
-
-				PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
-			}
-		}
-
-		ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(this));
-	});
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
 ELiveLinkDeviceConnectionStatus UMonoVideoIngestDevice::GetConnectionStatus_Implementation() const

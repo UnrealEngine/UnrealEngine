@@ -19,6 +19,8 @@ namespace UE::CaptureManager::Private
 {
 static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBaseIngestDevice_CleanUpWorkingDirectory);
+
 	FString NormalizedFullPath = FPaths::ConvertRelativePathToFull(InWorkingDirectory);
 	FPaths::NormalizeFilename(NormalizedFullPath);
 
