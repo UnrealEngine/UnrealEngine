@@ -125,9 +125,8 @@ namespace ImmediatePhysics
 		FBodyCollisionData BodyCollisionData;
 
 		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(EFilterFlags::All);
-		const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(ShapeFilterData, Chaos::Filter::FInstanceData());
-		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, BodyCollisionData.CollisionFilterData.QuerySimpleFilter, BodyCollisionData.CollisionFilterData.SimFilter);
-		BodyCollisionData.CollisionFilterData.QueryComplexFilter = BodyCollisionData.CollisionFilterData.QuerySimpleFilter;
+		BodyCollisionData.CollisionFilterData.SimpleShapeFilterData = ShapeFilterData;
+		BodyCollisionData.CollisionFilterData.ComplexShapeFilterData = ShapeFilterData;
 		BodyCollisionData.CollisionFlags.bEnableSimCollisionSimple = true;
 
 		BodyInstance->BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, BodyInstance->GetCollisionEnabled(), BodyInstance->BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);

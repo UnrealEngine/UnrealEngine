@@ -406,9 +406,8 @@ static bool CreateGeometry(
 	FBodyCollisionData BodyCollisionData;
 
 	const Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(Chaos::EFilterFlags::All);
-	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(ShapeFilter, Chaos::Filter::FInstanceData());
-	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, BodyCollisionData.CollisionFilterData.QuerySimpleFilter, BodyCollisionData.CollisionFilterData.SimFilter);
-	BodyCollisionData.CollisionFilterData.QueryComplexFilter = BodyCollisionData.CollisionFilterData.QuerySimpleFilter;
+	BodyCollisionData.CollisionFilterData.ComplexShapeFilterData = BodyCollisionData.CollisionFilterData.SimpleShapeFilterData = ShapeFilter;
+	BodyCollisionData.CollisionFilterData.FilterInstanceData = Chaos::Filter::FInstanceData();
 
 	// See FBodyInstance::BuildBodyCollisionFlags
 	BodyCollisionData.CollisionFlags.bEnableQueryCollision = false;

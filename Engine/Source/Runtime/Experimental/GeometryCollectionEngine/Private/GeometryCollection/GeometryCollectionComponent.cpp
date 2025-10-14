@@ -5003,8 +5003,8 @@ void UGeometryCollectionComponent::BuildInitialFilterData()
 	FMaskFilter FilterMask = BodyInstance.GetMaskFilter();
 	BodyInstance.BuildBodyFilterData(FilterData);
 
-	InitialSimFilter = FilterData.SimFilter;
-	InitialQueryFilter = FilterData.QuerySimpleFilter;
+	Chaos::Filter::FCombinedShapeFilterData CombinedFilter(FilterData.SimpleShapeFilterData, FilterData.FilterInstanceData);
+	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedFilter, InitialQueryFilter, InitialSimFilter);
 
 	// Enable for complex and simple (no dual representation currently like other meshes)
 	InitialQueryFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);

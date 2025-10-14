@@ -1106,9 +1106,9 @@ void FBodyInstance::UpdatePhysicsFilterData()
 				}
 
 				// Apply new collision settings to this shape
-				const FCollisionFilterData& QueryFilter = bIsTrimesh ? FilterData.QueryComplexFilter : FilterData.QuerySimpleFilter;
-				Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryFilter, FilterData.SimFilter);
-				FPhysicsInterface::SetCombinedShapeFilterData(InnerShape, CombinedShapeFilter);
+				const Chaos::Filter::FShapeFilterData& ShapeFilterData = bIsTrimesh ? FilterData.ComplexShapeFilterData : FilterData.SimpleShapeFilterData;
+				FPhysicsInterface::SetShapeFilterData(InnerShape, ShapeFilterData);
+				FPhysicsInterface::SetFilterInstanceData(InnerShape, FilterData.FilterInstanceData);
 			});
 		}
 
@@ -4761,16 +4761,16 @@ void FBodyInstance::BuildBodyFilterData(FBodyCollisionFilterData& OutFilterData,
 		Builder.SetFlags(Chaos::EFilterFlags::StaticShape, bPhysicsStatic);
 		Builder.SetFlags(Chaos::EFilterFlags::ModifyContacts, bUseContactModification);
 
+		OutFilterData.FilterInstanceData = Builder.BuildInstanceData();
+
 		// Build shape filter variations for complex and simple
 		Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, true);
 		Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, bUseSimpleAsComplex);
-		const Chaos::Filter::FCombinedShapeFilterData SimpleCombinedFilter(Builder.BuildShapeFilterData(), Builder.BuildInstanceData());
-		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(SimpleCombinedFilter, OutFilterData.QuerySimpleFilter, OutFilterData.SimFilter);
+		OutFilterData.SimpleShapeFilterData = Builder.BuildShapeFilterData();
 
 		Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, true);
 		Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, bUseComplexAsSimple);
-		const Chaos::Filter::FCombinedShapeFilterData ComplexCombinedFilter(Builder.BuildShapeFilterData(), Builder.BuildInstanceData());
-		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(ComplexCombinedFilter, OutFilterData.QueryComplexFilter, OutFilterData.SimFilter);
+		OutFilterData.ComplexShapeFilterData = Builder.BuildShapeFilterData();
 	}
 }
 

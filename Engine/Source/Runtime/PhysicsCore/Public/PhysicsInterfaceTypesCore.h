@@ -60,9 +60,26 @@ enum class ECollisionShapeType : uint8
 /** Helper struct holding physics body filter data during initialisation */
 struct FBodyCollisionFilterData
 {
+	// These must be explicitly declared to get rid of deprecation warnings.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FBodyCollisionFilterData() = default;
+	FBodyCollisionFilterData(const FBodyCollisionFilterData&) = default;
+	FBodyCollisionFilterData(FBodyCollisionFilterData&&) = default;
+
+	FBodyCollisionFilterData& operator=(const FBodyCollisionFilterData&) = default;
+	FBodyCollisionFilterData& operator=(FBodyCollisionFilterData&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED(5.8, "Use the FilterInstanceData and Simple/Complex ShapeFilterData objects instead")
 	FCollisionFilterData SimFilter;
+	UE_DEPRECATED(5.8, "Use the FilterInstanceData and Simple/Complex ShapeFilterData objects instead")
 	FCollisionFilterData QuerySimpleFilter;
+	UE_DEPRECATED(5.8, "Use the FilterInstanceData and Simple/Complex ShapeFilterData objects instead")
 	FCollisionFilterData QueryComplexFilter;
+
+	Chaos::Filter::FInstanceData FilterInstanceData;
+	Chaos::Filter::FShapeFilterData SimpleShapeFilterData;
+	Chaos::Filter::FShapeFilterData ComplexShapeFilterData;
 };
 
 struct FBodyCollisionFlags

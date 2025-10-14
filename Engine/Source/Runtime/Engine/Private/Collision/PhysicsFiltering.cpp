@@ -29,6 +29,12 @@ FPhysicsFilterBuilder::FPhysicsFilterBuilder(const FChaosScene* InScene)
 {
 }
 
+FPhysicsFilterBuilder::FPhysicsFilterBuilder(const FChaosScene* InScene, const Chaos::Filter::FShapeFilterData& InShapeFilter, const Chaos::Filter::FInstanceData& InInstanceData)
+	: InstanceData(InInstanceData)
+	, ShapeFilterBuilder(InShapeFilter)
+{
+}
+
 FPhysicsFilterBuilder::FPhysicsFilterBuilder(TEnumAsByte<enum ECollisionChannel> InObjectType, FMaskFilter MaskFilter, const struct FCollisionResponseContainer& ResponseToChannels)
 {
 	SetCollisionChannelIndex(InObjectType);
