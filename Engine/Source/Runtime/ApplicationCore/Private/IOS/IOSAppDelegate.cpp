@@ -41,6 +41,7 @@
 #if WITH_ENGINE
 #include "RHICommandList.h"
 #endif
+#include "UnrealClient.h"
 
 #if WITH_ACCESSIBILITY
 #include "IOS/Accessibility/IOSAccessibilityCache.h"
@@ -1628,7 +1629,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	return YES;
 }
 
-FCriticalSection RenderSuspend;
 - (void)applicationWillResignActive:(UIApplication *)application
 {
     /*
@@ -1681,6 +1681,12 @@ FCriticalSection RenderSuspend;
 #else
     [self ToggleAudioSession:false];
 #endif
+	
+	// Suspend all future rendering
+	FViewport::SetGameRenderingEnabled(false);
+#if !PLATFORM_TVOS
+	FAppEntry::Suspend(true);
+#endif
     
 #if WITH_ENGINE
 	if (FTaskGraphInterface::IsRunning() && self.bEngineInit)
@@ -1698,26 +1704,15 @@ FCriticalSection RenderSuspend;
 	}
 #endif
 	
-    RenderSuspend.TryLock();
-    if (FTaskGraphInterface::IsRunning())
-    {
-        if (self.bEngineInit)
-        {
-            FGraphEventRef ResignTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
-            {
-                FScopeLock ScopeLock(&RenderSuspend);
-            }, TStatId(), NULL, ENamedThreads::GameThread);
-        }
-        else
-        {
-            FGraphEventRef ResignTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
-            {
-                FScopeLock ScopeLock(&RenderSuspend);
-            }, TStatId(), NULL, ENamedThreads::ActualRenderingThread);
-        }
-    }
+	__block UIBackgroundTaskIdentifier BackgroundTaskId = UIBackgroundTaskInvalid;	
+	BackgroundTaskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
+		UE_LOG(LogIOS, Warning, TEXT("Background task expired before completing FIOSCoreDelegates::OnWillResignActive broadcast"));
+		[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
+	}];
 	
 	FIOSCoreDelegates::OnWillResignActive.Broadcast();
+	
+	[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
 }
 
 - (void)applicationDidEnterBackground:(UIApplication *)application
@@ -1737,7 +1732,9 @@ FCriticalSection RenderSuspend;
 #endif
 
     self.bAudioActive = false;
-    FAppEntry::Suspend(true);
+#if PLATFORM_TVOS
+	FAppEntry::Suspend(true);
+#endif
 	FBackgroundURLSessionHandler::HandleDidEnterBackground();
 
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
@@ -1806,7 +1803,10 @@ extern double GCStartTime;
 	/*
 	 Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
 	 */
-	RenderSuspend.Unlock();
+	
+	// Resume Rendering
+	FViewport::SetGameRenderingEnabled(true);
+	
 	[self ToggleSuspend : false];
     [self ToggleAudioSession:true];
 	FAppEntry::RestartAudio();

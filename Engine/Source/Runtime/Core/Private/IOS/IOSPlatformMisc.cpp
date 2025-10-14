@@ -335,6 +335,25 @@ void FIOSPlatformMisc::PlatformHandleSplashScreen(bool ShowSplashScreen)
     }
 }
 
+bool FIOSPlatformMisc::AllowThreadHeartBeat()
+{
+	static uint32 AllowThreadHeartBeatOnce = -1;
+	if (AllowThreadHeartBeatOnce == -1)
+	{
+		const FString* AllowThreadHeartBeatConfigVar = GetConfigRulesVariable(TEXT("EnableThreadHeartBeat"));
+		if (AllowThreadHeartBeatConfigVar)
+		{
+			AllowThreadHeartBeatOnce = (uint32)AllowThreadHeartBeatConfigVar->Equals("true", ESearchCase::IgnoreCase);
+		}
+		else
+		{
+			AllowThreadHeartBeatOnce = 0;
+		}
+	}
+
+	return AllowThreadHeartBeatOnce == 1;
+}
+
 const TCHAR* FIOSPlatformMisc::GamePersistentDownloadDir()
 {
     static FString GamePersistentDownloadDir;

@@ -32,10 +32,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 		return IOS_MAX_PATH;
 	}
 
-	static bool AllowThreadHeartBeat()
-	{
-		return false;
-	}
+	static bool AllowThreadHeartBeat();
 
 	static EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static void SetMemoryWarningHandler(void (* Handler)(const FGenericMemoryWarningContext& Context));

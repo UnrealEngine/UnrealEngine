@@ -152,6 +152,11 @@ void FAppEntry::Suspend(bool bIsInterrupt)
             IncrementAudioSuspendCounters();
 		}
 	}
+	
+	FGraphEventRef FlushRenderThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+	{
+		FlushRenderingCommands();
+	}, TStatId(), NULL, ENamedThreads::GameThread);
 }
 
 void FAppEntry::Resume(bool bIsInterrupt)
