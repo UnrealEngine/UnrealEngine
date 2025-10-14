@@ -1207,6 +1207,42 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+bool IPCGElement::BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const
+{
+	if (!Cache || !Cache->IsEnabled())
+	{
+		return false;
+	}
+
+	const UPCGSettingsInterface* SettingsInterface = Input.GetSettingsInterface(Node ? Node->GetSettingsInterface() : nullptr);
+	const UPCGSettings* Settings = SettingsInterface ? SettingsInterface->GetSettings() : nullptr;
+	const bool bCacheable = IsCacheableInstance(SettingsInterface);
+
+	OutCacheParams = { .Node = Node, .Element = this, .ExecutionSource = ExecutionSource };
+
+	if (Settings && bCacheable)
+	{
+		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&Input, Settings, ExecutionSource), OutCacheParams.Crc);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const FPCGGetFromCacheParams& InCacheParams, FPCGDataCollection& Output) const
+{
+	check(Cache && Cache->IsEnabled() && InCacheParams.Crc.IsValid());
+
+	if (Cache->GetFromCache(InCacheParams, Output))
+	{
+		return EPCGCachingStatus::Cached;
+	}
+
+	return EPCGCachingStatus::NotInCache;
+}
+
 EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc) const
 {
 	if (!Cache || !Cache->IsEnabled())

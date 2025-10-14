@@ -14,6 +14,7 @@ class IPCGGraphExecutionSource;
 class UPCGSettingsInterface;
 struct FPCGContext;
 struct FPCGCrc;
+struct FPCGGetFromCacheParams;
 
 class IPCGElement;
 class IPCGGraphCache;
@@ -168,7 +169,13 @@ public:
 	UE_DEPRECATED(5.6, "Use/Implement version with FPCGGetDependenciesCrcParams parameter instead")
 	UE_API virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const;
 
+	/** Build a query structure to call RetrieveResultsFromCache */
+	UE_API bool BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const;
+
 	/** Gather input data (pre-context creation) and tries to retrieve matching data from the cache if the element is cacheable. */
+	UE_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const FPCGGetFromCacheParams& InCacheParams, FPCGDataCollection& Output) const;
+
+	UE_DEPRECATED(5.8, "Use BuildCacheParam/RetrieveResultsFromCache combination instead")
 	UE_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc = nullptr) const;
 
 	/** Public function that executes the element on the appropriately created context.

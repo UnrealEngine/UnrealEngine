@@ -15,9 +15,6 @@ struct FPCGGetFromCacheParams
 	const UPCGNode* Node = nullptr;
 	const IPCGElement* Element = nullptr;
 
-	UE_DEPRECATED(5.6, "Use ExecutionSource instead")
-	const UPCGComponent* Component = nullptr;
-
 	const IPCGGraphExecutionSource* ExecutionSource = nullptr;
 	FPCGCrc Crc;
 };

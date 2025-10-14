@@ -222,19 +222,23 @@ private:
 
 	TSet<IPCGGraphExecutionSource*> Cancel(TFunctionRef<bool(TWeakInterfacePtr<IPCGGraphExecutionSource>)> CancelFilter);
 	void ClearAllTasks();
-	void QueueNextTasks(FPCGTaskId FinishedTask);
-	TArray<FCachedResult*> QueueNextTasksInternal(FPCGTaskId FinishedTask);
+	
+	using FCachedResults = TArray<FCachedResult*, TInlineAllocator<16>>;
+	using FTaskIds = TArray<FPCGTaskId, TInlineAllocator<32>>;
+	
+	void QueueNextTasks(TConstArrayView<FPCGTaskId> FinishedTasks);
+	void QueueNextTasksInternal(TConstArrayView<FPCGTaskId> FinishedTasks, FCachedResults& OutCachedResults);
 
 	bool CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraphExecutionSource*>& OutCancelledExecutionSources);
 	void RemoveTaskFromInputSuccessors(FPCGTaskId CancelledTask, const TArray<FPCGGraphTaskInput>& CancelledTaskInputs);
 	void RemoveTaskFromInputSuccessorsNoLock(FPCGTaskId CancelledTask, const TArray<FPCGGraphTaskInput>& CancelledTaskInputs);
 	
 	/** Called from QueueNextTasks/ProcessScheduledTasks will try and setup/prepare task for execution */
-	void OnTaskInputsReady(FPCGGraphTask& Task, TArray<FCachedResult*>& OutCachedResults, bool bIsInGameThread);
+	void OnTaskInputsReady(TArrayView<FPCGGraphTask> InNewReadyTasks, FCachedResults& OutCachedResults, bool bIsInGameThread);
 
 	/** SetupTask will call BuildTaskInput and assign a IPCGElement to the FPCGGraphTask */
-	bool SetupTask(FPCGGraphTask& Task, TArray<FPCGTaskId>& ResultsToMarkAsRead);
-	void BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& ResultsToMarkAsRead);
+	bool SetupTask(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAsRead);
+	void BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAsRead);
 	/** Will check the cache for existing result or create and initialize the FPCGContext to the task */
 	void PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& OutCachedResult, bool bLiveTasksLockAlreadyLocked);
 
@@ -243,12 +247,20 @@ private:
 #endif
 
 	/** Store cache results and Queue next tasks */
-	void ProcessCachedResults(TArray<FCachedResult*> CachedResults);
-	TArray<FPCGTaskId> ProcessCachedResultsInternal(TArray<FCachedResult*> CachedResults);
+	void ProcessCachedResults(TConstArrayView<FCachedResult*> CachedResults);
+	void ProcessCachedResultsInternal(TConstArrayView<FCachedResult*> CachedResults, FTaskIds& OutNextTasks);
 
 	/** Combine all param data into one on the Params pin, if any.*/
 	void CombineParams(FPCGGraphTask& Task);
-	void StoreResults(FPCGTaskId InTaskId, const FPCGDataCollection& InTaskOutput, bool bNeedsManualClear);
+
+	struct FTaskResult
+	{
+		FPCGTaskId TaskId;
+		const FPCGDataCollection* TaskOutput = nullptr;
+		bool bNeedsManualClear = false;
+	};
+
+	void StoreResults(TConstArrayView<FTaskResult> Results);
 	void ClearResults();
 	void MarkInputResults(TArrayView<const FPCGTaskId> InInputResults);
 
