@@ -191,10 +191,6 @@ namespace UE::MetaHuman
 	enum class ERigType;
 }
 
-//DECLARE_DELEGATE(FOnStudioEnvironmentChanged);
-//DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
-//DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
-
 DECLARE_DELEGATE(FOnNotifyLightingEnvironmentChanged)
 DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
 DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
@@ -271,6 +267,12 @@ struct FMetaHumanCharacterEditorData
 
 	// The latest skin settings to be used for generating textures and setting material parameters
 	TOptional<FMetaHumanCharacterSkinSettings> SkinSettings;
+
+	// The latest eyes settings to be used when updating the preview materials
+	TOptional<FMetaHumanCharacterEyesSettings> EyesSettings;
+
+	// The latest makeup settings to be used when updating the preview materials
+	TOptional<FMetaHumanCharacterMakeupSettings> MakeupSettings;
 
 	// The latest face evaluation settings which include vertex delta scale
 	TOptional<FMetaHumanCharacterFaceEvaluationSettings> FaceEvaluationSettings;
