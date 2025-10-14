@@ -55,7 +55,6 @@ void FCacheDataService::SetIntegrationFieldValue(const FString& InCLId, const FS
 {
 	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
 	Data.LastAccessed = FDateTime::UtcNow();
-
 	Data.IntegrationFields.FindOrAdd(InIntegrationFieldId) = InValue;
 }
 
@@ -65,6 +64,19 @@ void FCacheDataService::SaveCacheToDisk()
 	SaveToFile(FConfiguration::SubstituteAndNormalizeFilename(Parameters.CacheFile));
 }
 
+FDateTime FCacheDataService::GetLastShelveOperationTime(const FString& InCLId) const
+{
+	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
+	Data.LastAccessed = FDateTime::UtcNow();
+	return Data.LastShelveOperation;
+}
+
+void FCacheDataService::SetLastShelveOperationTime(const FString& InCLId, const FDateTime& InDateTime)
+{
+	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
+	Data.LastAccessed = FDateTime::UtcNow();
+	Data.LastShelveOperation = InDateTime;
+}
 
 void FCacheDataService::LoadFromFile(const FString& InFilePath)
 {
@@ -73,6 +85,12 @@ void FCacheDataService::LoadFromFile(const FString& InFilePath)
 	{
 		FString InText;
 		FArchive* File = IFileManager::Get().CreateFileReader(*InFilePath, EFileRead::FILEREAD_None);
+		if (File == nullptr)
+		{
+			UE_LOG(LogSubmitTool, Log, TEXT("Error opening cache data file %s"), *InFilePath);
+			return;
+		}
+
 		*File << InText;
 		File->Close();
 		delete File;
@@ -102,6 +120,12 @@ void FCacheDataService::SaveToFile(const FString& InFilePath) const
 	FJsonObjectConverter::UStructToJsonObjectString(*CacheData, OutputText);
 
 	FArchive* File = IFileManager::Get().CreateFileWriter(*InFilePath, EFileWrite::FILEWRITE_EvenIfReadOnly);
+	if (File == nullptr)
+	{
+		UE_LOG(LogSubmitTool, Log, TEXT("Error opening cache data file for writing %s"), *InFilePath);
+		return;
+	}
+
 	*File << OutputText;
 	File->Close();
 	delete File;

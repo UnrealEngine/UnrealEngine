@@ -11,6 +11,7 @@
 #include "Services/Interfaces/ISubmitToolService.h"
 
 struct FSourceControlResultInfo;
+class FSubmitToolServiceProvider;
 class ISTSourceControlService;
 using FSourceControlOperationRef = TSharedRef<class ISourceControlOperation, ESPMode::ThreadSafe>;
 
@@ -25,7 +26,7 @@ class FChangelistService final : public ISubmitToolService
 {
 public:
 
-	FChangelistService(const FGeneralParameters& InParameters, const TSharedPtr<ISTSourceControlService> SourceControlService, const FOnChangeListReadyDelegate& InCLReadyCallback, const FOnChangelistRefreshDelegate& InCLRefreshCallback);
+	FChangelistService(const FGeneralParameters& InParameters, const TSharedPtr<FSubmitToolServiceProvider> InServiceProvider, const FOnChangeListReadyDelegate& InCLReadyCallback, const FOnChangelistRefreshDelegate& InCLRefreshCallback);
 	~FChangelistService();
 
 	const FString GetCLID() const
@@ -65,11 +66,6 @@ public:
 		}
 
 		return true;
-	}
-
-	const FDateTime& GetLastShelfDateTime() const
-	{
-		return LastShelfTime;
 	}
 
 	const TArray<FSourceControlStateRef>& GetFilesInCL() const
@@ -135,7 +131,7 @@ private:
 	FText OriginalDescription;
 	FString CLDescription;
 	ISourceControlProvider* CachedSCCProvider;
-	FDateTime LastShelfTime = FDateTime::MinValue();
+	const TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const TSharedPtr<ISTSourceControlService> SourceControlService;
 
 	void FindInitialChangelistsAsync();

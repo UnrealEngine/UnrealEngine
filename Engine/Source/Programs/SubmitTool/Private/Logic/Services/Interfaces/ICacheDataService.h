@@ -20,6 +20,9 @@ public:
 	virtual FString GetIntegrationFieldValue(const FString& InCLId, const FString& InIntegrationFieldId) const = 0;
 	virtual void SetIntegrationFieldValue(const FString& InCLId, const FString& InIntegrationFieldId, const FString& InValue) = 0;
 
+	virtual FDateTime GetLastShelveOperationTime(const FString& InCLId) const = 0;
+	virtual void SetLastShelveOperationTime(const FString& InCLId, const FDateTime& InDateTime) = 0;
+
 	virtual void SaveCacheToDisk() = 0;
 };
 

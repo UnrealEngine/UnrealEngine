@@ -4,6 +4,7 @@
 
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
+#include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Models/ModelInterface.h"
 #include "CommandLine/CmdLineParameters.h"
@@ -24,14 +25,15 @@ namespace ChangelistServiceConstants {
 
 FChangelistService::FChangelistService(
 	const FGeneralParameters& InParameters,
-	const TSharedPtr<ISTSourceControlService> InPerforceService,
+	const TSharedPtr<FSubmitToolServiceProvider> InServiceProvider,
 	const FOnChangeListReadyDelegate& InCLReadyCallback,
 	const FOnChangelistRefreshDelegate& InCLRefreshCallback) :
 	Parameters(InParameters),
 	CLReadyCallback(InCLReadyCallback),
 	CLRefreshCallback(InCLRefreshCallback),
 	TickHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChangelistService::P4Tick), ChangelistServiceConstants::TickDelay)),
-	SourceControlService(InPerforceService)
+	ServiceProvider(InServiceProvider),
+	SourceControlService(InServiceProvider->GetService<ISTSourceControlService>())
 {
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, CLID);
 	Init();
@@ -487,7 +489,13 @@ void FChangelistService::CreateShelvedFiles(const FSourceControlOperationComplet
 			{
 				ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
 				ShelvedFilesDepotPaths.Reset(ShelvedFilesInCL.Num());
-				LastShelfTime = FDateTime::UtcNow();
+
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+
+				if (CacheService.IsValid())
+				{
+					CacheService->SetLastShelveOperationTime(GetCLID(), FDateTime::UtcNow());
+				}
 				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s create shelved operation succeeded"), *GetCLID());
 			}
 			else if(Result == ECommandResult::Cancelled)
@@ -751,7 +759,7 @@ const TArray<FString>& FChangelistService::GetShelvedFilesDepotPaths(bool bForce
 					{
 						if(Record.Contains(TEXT("depotFile")))
 						{
-							FilesDepotPaths.Add(Record[TEXT("depotFile")]);
+							ShelvedFilesDepotPaths.Add(Record[TEXT("depotFile")]);
 						}
 						else
 						{

@@ -66,7 +66,7 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
 	CredentialsService = MakeShared<FCredentialsService>(InParameters.OAuthParameters);
 	ServiceProvider->RegisterService<FCredentialsService>(CredentialsService.ToSharedRef());
-	ChangelistService = MakeShared<FChangelistService>(InParameters.GeneralParameters, SourceControlService, CLReadyCallback, CLRefreshCallback);
+	ChangelistService = MakeShared<FChangelistService>(InParameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
 	ServiceProvider->RegisterService<FChangelistService>(ChangelistService.ToSharedRef());
 	P4LockdownService = MakeShared<FP4LockdownService>(InParameters.P4LockdownParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FP4LockdownService>(P4LockdownService.ToSharedRef());
@@ -1293,10 +1293,11 @@ void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBa
 				}
 			}
 
-			if (ChangelistService->GetLastShelfDateTime() < LastModifiedFile)
+			TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+			if (ChangelistService->GetFilesInCL().Num() != ChangelistService->GetShelvedFilesInCL().Num() || !CacheService.IsValid() || CacheService->GetLastShelveOperationTime(ChangelistService->GetCLID()) < LastModifiedFile)
 			{
-				const FText TextTitle = FText::FromString(TEXT("Validation requires a shelf"));
-				const FText TextDescription = FText::FromString(TEXT("Some validations require a shelf, there are already shelved files in this changelist that differ from the local content.\n\nDo you want to delete and recreate your shelf from the latest changes in your local files for use in the preflight?"));
+				const FText TextTitle = FText::FromString(TEXT("Shelf Refresh"));
+				const FText TextDescription = FText::FromString(TEXT("Some validations require a shelf, your local files do not match the shelved ones.\n\nDo you want to refresh your shelf from the latest changes in your local files?"));
 
 				EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Re-shelve files"), TEXT("Use existing Shelve")});
 
