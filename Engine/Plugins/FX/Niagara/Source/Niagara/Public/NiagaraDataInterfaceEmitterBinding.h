@@ -49,7 +49,4 @@ struct FNiagaraDataInterfaceEmitterBinding
 	{
 		return BindingMode == Other.BindingMode && EmitterName == Other.EmitterName;
 	}
-
-private:
-	const FNiagaraEmitterHandle* ResolveHandleOtherBinding(const UNiagaraSystem* OwnerSystem) const;
 };

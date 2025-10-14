@@ -17,9 +17,6 @@
 #include "NiagaraTypeRegistry.h"
 #include "NiagaraCore.h"
 #include "Templates/RefCounting.h"
-#include "NiagaraScriptCompileParameterReference.h"
-#include "NiagaraScriptDataInterfaceCompileId.h"
-#include "NiagaraScriptUsage.h"
 
 #include "NiagaraCommon.generated.h"
 
@@ -796,20 +793,44 @@ struct FNiagaraExternalUObjectInfo
 };
 
 USTRUCT()
-struct FNiagaraScriptDataInterfaceDefaultInfo
+struct FNiagaraScriptDataInterfaceInfo
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	FNiagaraScriptDataInterfaceDefaultInfo()
+	FNiagaraScriptDataInterfaceInfo()
 		: DataInterface(nullptr)
+		, Name(NAME_None)
+		, UserPtrIdx(INDEX_NONE)
 	{
+
 	}
 
 	UPROPERTY()
-	FNiagaraScriptDataInterfaceCompileId Id;
+	TObjectPtr<class UNiagaraDataInterface> DataInterface;
+	
+	UPROPERTY()
+	FName Name;
 
 	UPROPERTY()
-	TObjectPtr<class UNiagaraDataInterface> DataInterface;
+	FName CompileName;
+
+	/** Index of the user pointer for this data interface. */
+	UPROPERTY()
+	int32 UserPtrIdx;
+
+	UPROPERTY()
+	FNiagaraTypeDefinition Type;
+
+	UPROPERTY()
+	FName RegisteredParameterMapRead;
+
+	UPROPERTY()
+	FName RegisteredParameterMapWrite;
+
+	UPROPERTY()
+	FString SourceEmitterName;
+
+	NIAGARA_API bool IsUserDataInterface() const;
 };
 
 USTRUCT()
@@ -837,57 +858,34 @@ struct FNiagaraResolvedUserDataInterfaceBinding
 };
 
 USTRUCT()
-struct FNiagaraResolvedNpcDataInterfaceBinding
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FNiagaraVariableBase SourceNpcParameter;
-
-	UPROPERTY()
-	TArray<int32> TargetScriptParameterStoreDataInterfaceIndices;
-
-	FNiagaraResolvedNpcDataInterfaceBinding()
-	{
-	}
-
-	FNiagaraResolvedNpcDataInterfaceBinding(const FNiagaraVariableBase& InSourceNpcParameter)
-		: SourceNpcParameter(InSourceNpcParameter)
-	{
-	}
-};
-
-USTRUCT()
 struct FNiagaraScriptResolvedDataInterfaceInfo
 {
 	GENERATED_USTRUCT_BODY();
 
 	FNiagaraScriptResolvedDataInterfaceInfo()
-		: ResolvedDataInterface(nullptr)
+		: bIsInternal(false)
+		, ResolvedDataInterface(nullptr)
 		, UserPtrIdx(-1)
 	{
 	}
 
 	UPROPERTY()
-	FGuid OwningEmitterHandleId;
+	FName Name;
 
 	UPROPERTY()
 	FName CompileName;
 
 	UPROPERTY()
-	FNiagaraTypeDefinition Type;
-
-	UPROPERTY()
-	FNiagaraCompileParameterReference ResolvedParameterReference;
-
-	UPROPERTY()
-	FNiagaraCompileParameterReference TargetParameterReference;
+	FString ResolvedSourceEmitterName;
 
 	UPROPERTY()
 	FNiagaraVariableBase ResolvedVariable;
 
 	UPROPERTY()
 	FNiagaraVariableBase ParameterStoreVariable;
+
+	UPROPERTY()
+	bool bIsInternal;
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraDataInterface> ResolvedDataInterface;
@@ -899,54 +897,20 @@ struct FNiagaraScriptResolvedDataInterfaceInfo
 };
 
 USTRUCT()
-struct FNiagaraGraphInputDataInterfaceKey
-{
-	GENERATED_BODY()
-
-	FNiagaraGraphInputDataInterfaceKey()
-	{
-	}
-
-	FNiagaraGraphInputDataInterfaceKey(const FName& InGraphPath, const FNiagaraVariableBase& InInputVariable)
-		: GraphPath(InGraphPath)
-		, InputVariable(InInputVariable)
-	{
-	}
-
-	bool operator==(const FNiagaraGraphInputDataInterfaceKey& Other) const
-	{
-		return GraphPath == Other.GraphPath && InputVariable == Other.InputVariable;
-	}
-
-	friend uint32 GetTypeHash(const FNiagaraGraphInputDataInterfaceKey& Ref)
-	{
-		return HashCombine(GetTypeHash(Ref.GraphPath), GetTypeHash(Ref.InputVariable));
-	}
-
-	bool IsValid() const { return GraphPath != NAME_None && InputVariable.IsValid(); }
-
-	UPROPERTY()
-	FName GraphPath;
-
-	UPROPERTY()
-	FNiagaraVariableBase InputVariable;
-};
-
-USTRUCT()
 struct FNiagaraScriptDataInterfaceCompileInfo
 {
 	GENERATED_USTRUCT_BODY()
 public:
 	FNiagaraScriptDataInterfaceCompileInfo()
-		: UserPtrIdx(INDEX_NONE)
-		, SourceScriptDIIndex(INDEX_NONE)
+		: Name(NAME_None)
+		, UserPtrIdx(INDEX_NONE)
+		, bIsPlaceholder(false)
 	{
+
 	}
 
-	// A unique id for this data interface based on source information when it was first encountered.  This will be unique across the entire owning
-	// object, either the system for system assets, or the script for script assets.
 	UPROPERTY()
-	FNiagaraScriptDataInterfaceCompileId Id;
+	FName Name;
 
 	/** Index of the user pointer for this data interface. */
 	UPROPERTY()
@@ -955,28 +919,31 @@ public:
 	UPROPERTY()
 	FNiagaraTypeDefinition Type;
 
+	// Removed from cooked builds, if we need to add this back the TMap<FName, FName> FunctionSpecifiers should be replaced with an array
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FNiagaraFunctionSignature> RegisteredFunctions;
-
-	// A generated name for this data interface for compilation purposes.  This name is guaranteed to be unique within the compiled script.
-	UPROPERTY()
-	FName Name;
+#endif
 
 	UPROPERTY()
-	FNiagaraGraphInputDataInterfaceKey SourceGraphInputDataInterfaceKey;
+	FName RegisteredParameterMapRead;
 
 	UPROPERTY()
-	int32 SourceScriptDIIndex;
+	FName RegisteredParameterMapWrite;
 
 	UPROPERTY()
-	FNiagaraCompileParameterReference SourceExternalParameter;
+	bool bIsPlaceholder;
 
-	// The parameter that this data interface was written to if any.
 	UPROPERTY()
-	FNiagaraCompileParameterReference TargetParameter;
+	FString SourceEmitterName;
+
+	/** Would this data interface work on the target execution type? Only call this on the game thread.*/
+	NIAGARA_API bool CanExecuteOnTarget(ENiagaraSimTarget SimTarget) const;
 
 	/** Note that this is the CDO for this type of data interface, as we often cannot guarantee that the same instance of the data interface we compiled with is the one the user ultimately executes.  Only call this on the game thread.*/
 	NIAGARA_API UNiagaraDataInterface* GetDefaultDataInterface() const;
+
+	NIAGARA_API bool NeedsPerInstanceBinding() const;
 
 	NIAGARA_API bool MatchesClass(const UClass* InClass) const;
 };
@@ -1139,6 +1106,38 @@ private:
 	
 	/** Delegate called before after a component has been updated. */
 	FCustomWorkDelegate PostWork;
+};
+
+/** Defines different usages for a niagara script. */
+UENUM()
+enum class ENiagaraScriptUsage : uint8
+{
+	/** The script defines a function for use in modules. */
+	Function,
+	/** The script defines a module for use in particle, emitter, or system scripts. */
+	Module,
+	/** The script defines a dynamic input for use in particle, emitter, or system scripts. */
+	DynamicInput,
+	/** The script is called when spawning particles. */
+	ParticleSpawnScript,
+	/** Particle spawn script that handles intra-frame spawning and also pulls in the update script. */
+	ParticleSpawnScriptInterpolated UMETA(Hidden),
+	/** The script is called to update particles every frame. */
+	ParticleUpdateScript,
+	/** The script is called to update particles in response to an event. */
+	ParticleEventScript ,
+	/** The script is called as a particle simulation stage. */
+	ParticleSimulationStageScript,
+	/** The script is called to update particles on the GPU. */
+	ParticleGPUComputeScript UMETA(Hidden),
+	/** The script is called once when the emitter spawns. */
+	EmitterSpawnScript,
+	/** The script is called every frame to tick the emitter. */
+	EmitterUpdateScript ,
+	/** The script is called once when the system spawns. */
+	SystemSpawnScript ,
+	/** The script is called every frame to tick the system. */
+	SystemUpdateScript,
 };
 
 /** Defines common bit masks for script usage */

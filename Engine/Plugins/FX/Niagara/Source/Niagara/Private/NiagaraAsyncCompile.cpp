@@ -880,19 +880,40 @@ void FNiagaraActiveCompilationDefault::Apply(const FNiagaraQueryCompilationOptio
 			TSharedPtr<FNiagaraVMExecutableData> ExeData = EmitterCompiledScriptPair.CompileResults;
 			UNiagaraScript* CompiledScript = EmitterCompiledScriptPair.CompiledScript;
 
-			// generate the GraphInputDataInterfaces from the source (from the duplicated data if available).
-			TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*> GraphInputDataInterfaces;
+			// generate the ObjectNameMap from the source (from the duplicated data if available).
+			TMap<FName, UNiagaraDataInterface*> ObjectNameMap;
 			if (AsyncTask->ComputedPrecompileDuplicateData.IsValid())
 			{
-				GraphInputDataInterfaces = AsyncTask->ComputedPrecompileDuplicateData->GetGraphInputDataInterfaces();
+				if (const UNiagaraScriptSourceBase* ScriptSource = AsyncTask->ComputedPrecompileDuplicateData->GetScriptSource())
+				{
+					ObjectNameMap = ScriptSource->ComputeObjectNameMap(*Options.System, CompiledScript->GetUsage(), CompiledScript->GetUsageId(), AsyncTask->UniqueEmitterName);
+				}
+				else
+				{
+					checkf(false, TEXT("Failed to get ScriptSource from ComputedPrecompileDuplicateData"));
+				}
+
+				// we need to replace the DI in the above generated map with the duplicates that we've created as a part of the duplication process
+				TMap<FName, UNiagaraDataInterface*> DuplicatedObjectNameMap = AsyncTask->ComputedPrecompileDuplicateData->GetObjectNameMap();
+				for (auto ObjectMapIt = ObjectNameMap.CreateIterator(); ObjectMapIt; ++ObjectMapIt)
+				{
+					if (UNiagaraDataInterface** Replacement = DuplicatedObjectNameMap.Find(ObjectMapIt.Key()))
+					{
+						ObjectMapIt.Value() = *Replacement;
+					}
+					else
+					{
+						ObjectMapIt.RemoveCurrent();
+					}
+				}
 			}
 			else
 			{
 				const UNiagaraScriptSourceBase* ScriptSource = CompiledScript->GetLatestSource();
-				GraphInputDataInterfaces = ScriptSource->CollectGraphInputDataInterfaces(*Options.System, CompiledScript->GetUsage(), CompiledScript->GetUsageId(), AsyncTask->UniqueEmitterName);
+				ObjectNameMap = ScriptSource->ComputeObjectNameMap(*Options.System, CompiledScript->GetUsage(), CompiledScript->GetUsageId(), AsyncTask->UniqueEmitterName);
 			}
 
-			EmitterCompiledScriptPair.CompiledScript->SetVMCompilationResults(EmitterCompiledScriptPair.CompileId, *ExeData, GraphInputDataInterfaces, bEvaluateParametersPending);
+			EmitterCompiledScriptPair.CompiledScript->SetVMCompilationResults(EmitterCompiledScriptPair.CompileId, *ExeData, AsyncTask->UniqueEmitterName, ObjectNameMap, bEvaluateParametersPending);
 
 			// Synchronize the variables that we actually encountered during precompile so that we can expose them to the end user.
 			FNiagaraUserRedirectionParameterStore& ExposedParameters = Options.System->GetExposedParameters();

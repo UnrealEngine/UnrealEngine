@@ -250,6 +250,7 @@ struct FNiagaraConstants
 	static NIAGARA_API const FString StackContextNamespaceString;
 	static NIAGARA_API const FString SystemNamespaceString;
 	static NIAGARA_API const FString UserNamespaceString;
+	static NIAGARA_API const FString InternalNamespaceString;
 	static NIAGARA_API const FString PreviousNamespaceString;
 
 	static NIAGARA_API const int32 MaxCategoryNameLength;

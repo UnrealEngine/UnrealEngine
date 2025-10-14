@@ -167,7 +167,6 @@ struct FNiagaraCompilationGraphBridge
 	static ENiagaraScriptUsage GetEmitterUsage(const FEmitterNode* EmitterNode);
 	static FString GetEmitterName(const FEmitterNode* EmitterNode);
 	static FString GetEmitterPathName(const FEmitterNode* EmitterNode);
-	static FGuid GetEmitterHandleId(const FEmitterNode* EmitterNode);
 	static FString GetEmitterHandleIdString(const FEmitterNode* EmitterNode);
 	static const FGraph* GetFunctionNodeGraph(const FFunctionCallNode* FunctionCall);
 	static FString GetFunctionFullName(const FFunctionCallNode* FunctionCall);
@@ -189,7 +188,6 @@ struct FNiagaraCompilationGraphBridge
 	static FNiagaraVariable GetPinVariable(const FPin* Pin, bool bNeedsValue, ENiagaraStructConversion Conversion);
 	static const FInputPin* GetPinAsInput(const FPin* Pin);
 	static FNiagaraVariable GetInputVariable(const FInputNode* InputNode);
-	static FNiagaraGraphInputDataInterfaceKey GetGraphInputDataInterfaceKey(const FInputNode* InputNode, const FCompilationCopy* CompilationCopy);
 	static const TArray<FNiagaraVariable>& GetOutputVariables(const FOutputNode* OutputNode);
 	static TArray<FNiagaraVariable> GetGraphOutputNodeVariables(const FGraph* Graph, ENiagaraScriptUsage Usage);
 	static TArray<const FInputNode*> GetGraphInputNodes(const FGraph* Graph, const FNiagaraFindInputNodeOptions& Options);
@@ -301,7 +299,6 @@ struct FNiagaraCompilationDigestBridge
 	static ENiagaraScriptUsage GetEmitterUsage(const FEmitterNode* EmitterNode);
 	static FString GetEmitterName(const FEmitterNode* EmitterNode);
 	static FString GetEmitterPathName(const FEmitterNode* EmitterNode);
-	static FGuid GetEmitterHandleId(const FEmitterNode* EmitterNode);
 	static FString GetEmitterHandleIdString(const FEmitterNode* EmitterNode);
 	static const FGraph* GetFunctionNodeGraph(const FFunctionCallNode* FunctionCall);
 	static FString GetFunctionFullName(const FFunctionCallNode* FunctionCall);
@@ -323,7 +320,6 @@ struct FNiagaraCompilationDigestBridge
 	static FNiagaraVariable GetPinVariable(const FPin* Pin, bool bNeedsValue, ENiagaraStructConversion Conversion);
 	static const FInputPin* GetPinAsInput(const FPin* Pin);
 	static FNiagaraVariable GetInputVariable(const FInputNode* InputNode);
-	static FNiagaraGraphInputDataInterfaceKey GetGraphInputDataInterfaceKey(const FInputNode* InputNode, const FCompilationCopy* CompilationCopy);
 	static const TArray<FNiagaraVariable>& GetOutputVariables(const FOutputNode* OutputNode);
 	static TArray<FNiagaraVariable> GetGraphOutputNodeVariables(const FGraph* Graph, ENiagaraScriptUsage Usage);
 	static TArray<const FInputNode*> GetGraphInputNodes(const FGraph* Graph, const FNiagaraFindInputNodeOptions& Options);

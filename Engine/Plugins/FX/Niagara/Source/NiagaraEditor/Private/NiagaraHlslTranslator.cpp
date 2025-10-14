@@ -1613,32 +1613,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		return TranslateResults;
 	}
 
-	auto GetDIOwnerNameByUsage = [](ENiagaraScriptUsage Usage)->FName
-	{
-		switch (Usage)
-		{
-			case ENiagaraScriptUsage::SystemSpawnScript:
-				return "SystemSpawn";
-			case ENiagaraScriptUsage::SystemUpdateScript:
-				return "SystemUpdate";
-			case ENiagaraScriptUsage::EmitterSpawnScript:
-				return "EmitterSpawn";
-			case ENiagaraScriptUsage::EmitterUpdateScript:
-				return "EmitterUpdate";
-			case ENiagaraScriptUsage::ParticleSpawnScript:
-			case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
-				return "ParticleSpawn";
-			case ENiagaraScriptUsage::ParticleUpdateScript:
-				return "ParticleUpdate";
-			case ENiagaraScriptUsage::ParticleSimulationStageScript:
-				return "ParticleStage";
-			case ENiagaraScriptUsage::ParticleEventScript:
-				return "ParticleEvent";
-			default:
-				return "Unknown";
-		}
-	};
-
 	switch (CompileOptions.TargetUsage)
 	{
 	case ENiagaraScriptUsage::ParticleSpawnScriptInterpolated:
@@ -1650,7 +1624,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		SpawnStage.NumIterations = 1;
 		SpawnStage.bWritesParticles = true;
 		SpawnStage.bShouldUpdateInitialAttributeValues = true;
-		SpawnStage.DIOwnerName = GetDIOwnerNameByUsage(SpawnStage.ScriptUsage);
 		OutputNodes.Add(SourceGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleSpawnScript, SpawnStage.UsageId));
 
 		FNiagaraHlslTranslationStage& UpdateStage = TranslationStages.Emplace_GetRef(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
@@ -1660,7 +1633,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		UpdateStage.SimulationStageIndex = 0;
 		UpdateStage.NumIterations = 1;
 		UpdateStage.bWritesParticles = true;
-		UpdateStage.DIOwnerName = GetDIOwnerNameByUsage(UpdateStage.ScriptUsage);
 		OutputNodes.Add(SourceGraph->FindEquivalentOutputNode(UpdateStage.ScriptUsage, UpdateStage.UsageId));
 
 		ParamMapHistories.AddDefaulted(2);
@@ -1676,7 +1648,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		SpawnStage.NumIterations = 1;
 		SpawnStage.bWritesParticles = true;
 		SpawnStage.bShouldUpdateInitialAttributeValues = true;
-		SpawnStage.DIOwnerName = GetDIOwnerNameByUsage(SpawnStage.ScriptUsage);
 		OutputNodes.Add(SourceGraph->FindEquivalentOutputNode(ENiagaraScriptUsage::ParticleSpawnScript, TranslationStages[0].UsageId));
 
 		FNiagaraHlslTranslationStage& UpdateStage = TranslationStages.Emplace_GetRef(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
@@ -1690,7 +1661,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		UpdateStage.SimulationStageIndex = 0;
 		UpdateStage.NumIterations = 1;
 		UpdateStage.bWritesParticles = true;
-		UpdateStage.DIOwnerName = GetDIOwnerNameByUsage(UpdateStage.ScriptUsage);
 		OutputNodes.Add(SourceGraph->FindEquivalentOutputNode(TranslationStages[1].ScriptUsage, TranslationStages[1].UsageId));
 
 		ParamMapHistories.AddDefaulted(2);
@@ -1780,7 +1750,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 					SimStage.DirectDispatchElementType = CompileSimStageData.DirectDispatchElementType;
 					SimStage.bOverrideGpuDispatchNumThreads = CompileSimStageData.bOverrideGpuDispatchNumThreads;
 					SimStage.OverrideGpuDispatchNumThreads = CompileSimStageData.OverrideGpuDispatchNumThreads;
-					SimStage.DIOwnerName = *FString::Printf(TEXT("%s%d%s"), *GetDIOwnerNameByUsage(SimStage.ScriptUsage).ToString(), DestSimStageIndex, *StageName);
 
 					if (CompileSimStageData.bOverrideGpuDispatchNumThreads)
 					{
@@ -1857,16 +1826,17 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 					
 					// Set up the compile output for the shader stages so that we can properly execute at runtime.
 					FSimulationStageMetaData& SimulationStageMetaData = CompilationOutput.ScriptData.SimulationStageMetaData.AddDefaulted_GetRef();
-					SimulationStageMetaData.SimulationStageName = CompileSimStageData.StageName;
-					SimulationStageMetaData.EnabledBinding = SimStage.EnabledBinding;
-					SimulationStageMetaData.ElementCount = SimStage.ElementCount;
-					SimulationStageMetaData.ElementCountXBinding = SimStage.ElementCountXBinding;
-					SimulationStageMetaData.ElementCountYBinding = SimStage.ElementCountYBinding;
-					SimulationStageMetaData.ElementCountZBinding = SimStage.ElementCountZBinding;
+					SimulationStageMetaData.SimulationStageName = CompileData->CompileSimStageData[SourceSimStageIndex].StageName;
+					SimulationStageMetaData.EnabledBinding = CompileData->CompileSimStageData[SourceSimStageIndex].EnabledBinding;
+					SimulationStageMetaData.ElementCount = CompileData->CompileSimStageData[SourceSimStageIndex].ElementCount;
+					SimulationStageMetaData.ElementCountXBinding = CompileData->CompileSimStageData[SourceSimStageIndex].ElementCountXBinding;
+					SimulationStageMetaData.ElementCountYBinding = CompileData->CompileSimStageData[SourceSimStageIndex].ElementCountYBinding;
+					SimulationStageMetaData.ElementCountZBinding = CompileData->CompileSimStageData[SourceSimStageIndex].ElementCountZBinding;
 					SimulationStageMetaData.ExecuteBehavior = SimStage.ExecuteBehavior;
-					SimulationStageMetaData.IterationSourceType = SimStage.IterationSourceType;
-					SimulationStageMetaData.IterationDirectBinding = SimStage.IterationDirectBinding;
-					SimulationStageMetaData.NumIterationsBinding = SimStage.NumIterationsBinding;
+					SimulationStageMetaData.IterationSourceType = CompileData->CompileSimStageData[SourceSimStageIndex].IterationSourceType;
+					SimulationStageMetaData.IterationDataInterface = CompileData->CompileSimStageData[SourceSimStageIndex].IterationDataInterface;
+					SimulationStageMetaData.IterationDirectBinding = CompileData->CompileSimStageData[SourceSimStageIndex].IterationDirectBinding;
+					SimulationStageMetaData.NumIterationsBinding = CompileData->CompileSimStageData[SourceSimStageIndex].NumIterationsBinding;
 					SimulationStageMetaData.NumIterations = SimStage.NumIterations;
 					SimulationStageMetaData.bWritesParticles = SimStage.bWritesParticles;
 					SimulationStageMetaData.bPartialParticleUpdate = SimStage.bPartialParticleUpdate;
@@ -1880,13 +1850,13 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 					SimulationStageMetaData.bGpuIndirectDispatch = false;
 					if ( SimulationStageMetaData.IterationSourceType == ENiagaraIterationSource::DataInterface )
 					{
-						if (SimStage.IterationDataInterface.IsNone())
+						if (SimulationStageMetaData.IterationDataInterface.IsNone())
 						{
 							Error(LOCTEXT("NoIterationDataInterface", "An data interface must be bound to a data interface iteration stage"), nullptr, nullptr);
 							return TranslateResults;
 						}
 
-						if (const FNiagaraVariable* IterationSourceVar = CompileData->EncounteredVariables.FindByPredicate([&](const FNiagaraVariable& VarInfo) { return VarInfo.GetName() == SimStage.IterationDataInterface; }))
+						if (const FNiagaraVariable* IterationSourceVar = CompileData->EncounteredVariables.FindByPredicate([&](const FNiagaraVariable& VarInfo) { return VarInfo.GetName() == SimulationStageMetaData.IterationDataInterface; }))
 						{
 							if ( UNiagaraDataInterface* IterationSourceCDO = CompileDuplicateData->GetDuplicatedDataInterfaceCDOForClass(IterationSourceVar->GetType().GetClass()) )
 							{
@@ -1936,7 +1906,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		DefaultStage.NumIterations = 1;
 		DefaultStage.bWritesParticles = true;
 		DefaultStage.bShouldUpdateInitialAttributeValues = TranslationStages[0].ShouldDoSpawnOnlyLogic() || (IsEventSpawnScript() && CompileOptions.AdditionalDefines.Contains(FNiagaraCompileOptions::EventSpawnInitialAttribWritesDefine));
-		DefaultStage.DIOwnerName = GetDIOwnerNameByUsage(DefaultStage.ScriptUsage);
 
 		OutputNodes.Add(SourceGraph->FindEquivalentOutputNode(TranslationStages[0].ScriptUsage, TranslationStages[0].UsageId));
 
@@ -2120,9 +2089,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 			if (TranslationStages[i].ShouldDoSpawnOnlyLogic())
 				bInitializedDefaults = false;
 
-			TGuardValue<FDIOwnerContext> StageDIOwnerContextScope(CurrentDIOwnerContext, FDIOwnerContext(FGuid(),
-				TranslationStages[i].ScriptUsage, TranslationStages[i].UsageId, TranslationStages[i].DIOwnerName));
-
 			if (UNiagaraScript::IsParticleSpawnScript(TranslationStages[i].ScriptUsage))
 			{
 				AddBodyComment(bHasInterpolatedSpawn ? TEXT("//Begin Interpolated Spawn Script!") : TEXT("//Begin Spawn Script!"));
@@ -2181,9 +2147,6 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 	}
 	else if (TranslationStages.Num() == 1)
 	{
-		TGuardValue<FDIOwnerContext> StageDIOwnerContextScope(CurrentDIOwnerContext, FDIOwnerContext(FGuid(),
-			TranslationStages[0].ScriptUsage, TranslationStages[0].UsageId, TranslationStages[0].DIOwnerName));
-
 		CurrentBodyChunkMode = TranslationStages[0].ChunkModeIndex;
 		ActiveStageIdx = 0;
 		check(CompileOptions.TargetUsage == TranslationStages[0].ScriptUsage);
@@ -2248,17 +2211,17 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 			{
 				int32 OutputIdx = 0;
 				//ensure the interpolated spawn constants are part of the parameter set.
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_TIME, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_WORLD_DELTA_TIME, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_DELTA_TIME, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_INV_DELTA_TIME, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_EXEC_COUNT, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_SPAWNRATE, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_TIME, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_WORLD_DELTA_TIME, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_DELTA_TIME, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_INV_DELTA_TIME, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_EXEC_COUNT, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_SPAWNRATE, nullptr, 0, OutputIdx, nullptr);
 				if (CompilationTarget != ENiagaraSimTarget::GPUComputeSim)
 				{
-					ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_SPAWN_INTERVAL, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-					ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_INTERP_SPAWN_START_DT, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-					ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_SPAWN_GROUP, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
+					ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_SPAWN_INTERVAL, nullptr, 0, OutputIdx, nullptr);
+					ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_INTERP_SPAWN_START_DT, nullptr, 0, OutputIdx, nullptr);
+					ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_SPAWN_GROUP, nullptr, 0, OutputIdx, nullptr);
 				}
 			}
 
@@ -2266,10 +2229,10 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 			{
 				int32 OutputIdx = 0;
 				// NOTE(mv): This will explicitly expose Engine.Emitter.TotalSpawnedParticles to the HLSL code regardless of whether it is exposed in a script or not. 
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_EMITTER_TOTAL_SPAWNED_PARTICLES, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_RANDOM_SEED, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_EMITTER_INSTANCE_SEED, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
-				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_SYSTEM_RANDOM_SEED, FNiagaraVariableBase(), nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_EMITTER_TOTAL_SPAWNED_PARTICLES, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_EMITTER_RANDOM_SEED, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_EMITTER_INSTANCE_SEED, nullptr, 0, OutputIdx, nullptr);
+				ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_SYSTEM_RANDOM_SEED, nullptr, 0, OutputIdx, nullptr);
 			}
 		}
 
@@ -2794,30 +2757,26 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 		}
 	}
 
-	// Try to find the owner by written data interface parameters.
-	FNiagaraCompileParameterReference IterationSourceReference(IterationSourceVar.GetName(), FGuid(), ExtractFlagsFromParameterName(IterationSourceVar.GetName()));
-	int32 IterationSourceDataInterfaceInfoIndex = CompilationOutput.ScriptData.DataInterfaceInfo.IndexOfByPredicate([IterationSourceReference]
-		(const FNiagaraScriptDataInterfaceCompileInfo& CompileInfo) { return CompileInfo.TargetParameter == IterationSourceReference; });
-
-	if (IterationSourceDataInterfaceInfoIndex == INDEX_NONE)
+	// Find the data interface in the table. Note that this may not be found because we don't actually call any functions on the data interface yet.
+	int32 DataInterfaceOwnerIndex = INDEX_NONE;
+	for (int32 i = 0; i < CompilationOutput.ScriptData.DataInterfaceInfo.Num(); i++)
 	{
-		// If a written data interface wasn't found, try to find a read parameter.
-		IterationSourceDataInterfaceInfoIndex = CompilationOutput.ScriptData.DataInterfaceInfo.IndexOfByPredicate([IterationSourceReference]
-			(const FNiagaraScriptDataInterfaceCompileInfo& CompileInfo) { return CompileInfo.SourceExternalParameter == IterationSourceReference; });
+		FNiagaraScriptDataInterfaceCompileInfo& Info = CompilationOutput.ScriptData.DataInterfaceInfo[i];
+		if (IterationDataInterface == Info.Name)
+		{
+			DataInterfaceOwnerIndex = i;
+			break;
+		}
 	}
 
 	// RIght now we need to know if anyone wrote to the IterationSource this stage. That can be one of two ways:
 	// 1) Someone wrote to StackContext.XXXX
-	// 2) Someone called a function that was marked to write
-	bool bFunctionReadFromIterationSource = false;
-	bool bFunctionWroteToIterationSource = false;
+	// 2) Someone called a function that was marked to write 
 	const int32 SourceSimStage = TranslationStage.SimulationStageIndex;
-	if (IterationSourceDataInterfaceInfoIndex != INDEX_NONE)
-	{
-		FName IterationSourceDataInterfaceName = CompilationOutput.ScriptData.DataInterfaceInfo[IterationSourceDataInterfaceInfoIndex].Name;
-		bFunctionReadFromIterationSource = CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].InputDataInterfaces.Contains(IterationSourceDataInterfaceName);
-		bFunctionWroteToIterationSource = CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].OutputDestinations.Contains(IterationSourceDataInterfaceName);
-	}
+	ensure(CompilationOutput.ScriptData.SimulationStageMetaData.IsValidIndex(SourceSimStage));
+	bool bWroteToIterationSource = CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].OutputDestinations.Contains(TranslationStage.GetIterationDataInterface());
+	if (WriteVars.Num() > 0)
+		bWroteToIterationSource = true;
 
 	// Now decide if we need to put in the pre/post
 	if (CDO && CDO->CanExecuteOnTarget(ENiagaraSimTarget::GPUComputeSim))
@@ -2827,14 +2786,8 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 		bool bNeedsAttributeWrite = false;
 		bool bNeedsAttributeRead = false;
 
-		// If a function read from or wrote to the iteration source data interface, then it needs an owner.
-		if (bFunctionReadFromIterationSource || bFunctionWroteToIterationSource)
-		{
-			bNeedsDIOwner = true;
-		}
-
 		// Put in the general pre/post if we wrote to the IterationSoruce at all
-		if (CDO->SupportsSetupAndTeardownHLSL() && (bFunctionWroteToIterationSource || WriteVars.Num() > 0))
+		if (CDO->SupportsSetupAndTeardownHLSL() && bWroteToIterationSource)
 		{
 			bNeedsDIOwner = true;
 			bNeedsSetupAndTeardown = true;
@@ -2856,25 +2809,16 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 		}
 		
 		// If it wasn't previously added, let's go ahead and do so. Maybe they are solely using the StackContext namespace.
-		if (IterationSourceDataInterfaceInfoIndex == INDEX_NONE && bNeedsDIOwner)
+		if (DataInterfaceOwnerIndex == INDEX_NONE && bNeedsDIOwner)
 		{
-			IterationSourceDataInterfaceInfoIndex = RegisterDataInterfaceForParameterRead(IterationSourceVar, INDEX_NONE);
+			DataInterfaceOwnerIndex = RegisterDataInterface(IterationSourceVar, CDO, true, true);
 		}
 
 		// If we haven't created it by now, bail out. 
-		if (bNeedsDIOwner && IterationSourceDataInterfaceInfoIndex == INDEX_NONE)
+		if (DataInterfaceOwnerIndex == INDEX_NONE && bNeedsDIOwner)
 		{
 			Error(FText::Format(LOCTEXT("CannotRegisterDataInterface", "Variable {0}'s cannot register as a data interface!"), FText::FromName(IterationDataInterface)), nullptr, nullptr);
 			return;
-		}
-
-		// If we need to bind the iteration source data interface, specify the unique owner name here on the stage metadata for binding at runtime.
-		// We use the unique owner name here rather than the iteration source parameter name to avoid issues with emitter aliasing or other ambiguous
-		// resolving issues.
-		if (bNeedsDIOwner)
-		{
-			CompilationOutput.ScriptData.SimulationStageMetaData[TranslationStage.SimulationStageIndex].IterationDataInterface =
-				CompilationOutput.ScriptData.DataInterfaceInfo[IterationSourceDataInterfaceInfoIndex].Name;
 		}
 
 		// It is an invalid state to use the IterationSource and StackContext namespace without implementing SupportsIterationSourceNamespaceAttributesHLSL
@@ -2898,8 +2842,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 		// Convert to a FNiagaraDataInterfaceGPUParamInfo to keep the API simple and consistent
 		TArray<FNiagaraFunctionSignature> GeneratedFunctionSignatures;
 		FNiagaraDataInterfaceGPUParamInfo DIInstanceInfo;
-		const FNiagaraScriptDataInterfaceCompileInfo& Info = CompilationOutput.ScriptData.DataInterfaceInfo[IterationSourceDataInterfaceInfoIndex];
-		ConvertCompileInfoToParamInfo(Info, DIInstanceInfo, GeneratedFunctionSignatures);
+		ConvertCompileInfoToParamInfo(CompilationOutput.ScriptData.DataInterfaceInfo[DataInterfaceOwnerIndex], DIInstanceInfo, GeneratedFunctionSignatures);
 
 		// This next part might be a big confusing, but because DataInterfaces are in non-editor code, it makes it impossible for them to return graphs or other
 		// structures. We want them to feel free to invoke their own fucntions and not have to do a lot of extra wranging, so we treat them like a custom hlsl node.
@@ -2917,7 +2860,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleSimStageSetupAndTeardown(int32 I
 
 		TArray<int32> Inputs;
 		Inputs.Emplace(InWhichStage); // The parameter map input index above
-		Inputs.Emplace(IterationSourceDataInterfaceInfoIndex); // the data interface index above
+		Inputs.Emplace(DataInterfaceOwnerIndex); // the data interface index above
 		FString SetupBody;
 		FString TeardownBody;
 
@@ -3423,7 +3366,10 @@ void FNiagaraHlslTranslator::DefineDataSetWriteFunction(FString &HlslOutputStrin
 
 void FNiagaraHlslTranslator::ConvertCompileInfoToParamInfo(const FNiagaraScriptDataInterfaceCompileInfo& Info, FNiagaraDataInterfaceGPUParamInfo& DIInstanceInfo, TArray<FNiagaraFunctionSignature>& GeneratedFunctionSignatures)
 {
-	DIInstanceInfo.DataInterfaceHLSLSymbol = Info.Name.ToString();
+	FString OwnerIDString = Info.Name.ToString();
+	FString SanitizedOwnerIDString = BuildSanitizedSymbolString(OwnerIDString.Replace(TEXT("."), TEXT("_")));
+
+	DIInstanceInfo.DataInterfaceHLSLSymbol = SanitizedOwnerIDString;
 	DIInstanceInfo.DIClassName = Info.Type.GetClass()->GetName();
 
 	// Build a list of function instances that will be generated for this DI.
@@ -5301,7 +5247,7 @@ int32 TNiagaraHlslTranslator<GraphBridge>::GetRapidIterationParameter(const FNia
 
 		// go ahead and make it into a constant variable..
 		int32 OutputChunkId = INDEX_NONE;
-		if (ParameterMapRegisterExternalConstantNamespaceVariable(Parameter, FNiagaraVariableBase(), nullptr, INDEX_NONE, OutputChunkId, nullptr))
+		if (ParameterMapRegisterExternalConstantNamespaceVariable(Parameter, nullptr, INDEX_NONE, OutputChunkId, nullptr))
 		{
 			return OutputChunkId;
 		}
@@ -5427,7 +5373,7 @@ int32 TNiagaraHlslTranslator<GraphBridge>::GetParameter(const FNiagaraVariable& 
 	FNiagaraVariable OutputVariable = Parameter;
 	if (FNiagaraParameterUtilities::IsInNamespace(OutputVariable, PARAM_MAP_ATTRIBUTE_STR) || FNiagaraParameterUtilities::IsExternalConstantNamespace(OutputVariable, CompileOptions.TargetUsage, CompileOptions.GetTargetUsageBitmask()))
 	{
-		if (!ParameterMapRegisterExternalConstantNamespaceVariable(OutputVariable, FNiagaraVariableBase(), nullptr, 0, OutputChunkIdx, nullptr))
+		if (!ParameterMapRegisterExternalConstantNamespaceVariable(OutputVariable, nullptr, 0, OutputChunkIdx, nullptr))
 		{
 			OutputChunkIdx = INDEX_NONE;
 		}
@@ -5435,7 +5381,7 @@ int32 TNiagaraHlslTranslator<GraphBridge>::GetParameter(const FNiagaraVariable& 
 	else
 	{
 		OutputVariable = FNiagaraParameterUtilities::MoveToExternalConstantNamespaceVariable(OutputVariable, CompileOptions.TargetUsage);
-		if (!ParameterMapRegisterExternalConstantNamespaceVariable(OutputVariable, FNiagaraVariableBase(), nullptr, 0, OutputChunkIdx, nullptr))
+		if (!ParameterMapRegisterExternalConstantNamespaceVariable(OutputVariable, nullptr, 0, OutputChunkIdx, nullptr))
 		{
 			OutputChunkIdx = INDEX_NONE;
 		}
@@ -6125,7 +6071,6 @@ void TNiagaraHlslTranslator<GraphBridge>::ParameterMapSet(const FParamMapSetNode
 				continue;
 			}
 
-			FNiagaraVariableBase OriginalVar = Var;
 			Var = ActiveHistoryForFunctionCalls.ResolveAliases(Var);
 			
 			const FNiagaraKnownConstantInfo ConstantInfo = FNiagaraConstants::GetKnownConstantInfo(Var.GetName(), false);
@@ -6212,6 +6157,14 @@ void TNiagaraHlslTranslator<GraphBridge>::ParameterMapSet(const FParamMapSetNode
 
 			if (Var.IsDataInterface())
 			{
+				if (CompileOptions.TargetUsage == ENiagaraScriptUsage::ParticleSpawnScriptInterpolated && TranslationStages[ActiveStageIdx].ScriptUsage == ENiagaraScriptUsage::ParticleUpdateScript)
+				{
+					// We don't want to add writes for particle update data interface parameters in both interpolated spawn and update, so skip them when processing the update stage of the 
+					// interpolated spawn script.  We don't skip the writes when compiling the particle update script because it's not recompiled when the interpolated spawn flag is changed
+					// and this would result in missing data interfaces if interpolated spawn was turned off.
+					continue;
+				}
+
 				bool bAllowDataInterfaces = true;
 				if (ParamMapHistoryIdx < ParamMapHistories.Num() && ParamMapHistories[ParamMapHistoryIdx].IsPrimaryDataSetOutput(Var, CompileOptions.TargetUsage, bAllowDataInterfaces))
 				{
@@ -6221,7 +6174,37 @@ void TNiagaraHlslTranslator<GraphBridge>::ParameterMapSet(const FParamMapSetNode
 						continue;
 					}
 
-					RegisterDataInterfaceForParameterWrite(OriginalVar, Input);
+					FName UsageName;
+					if (FNiagaraParameterUtilities::IsAliasedEmitterParameter(Var))
+					{
+						FNiagaraVariable AliasedVar = ActiveHistoryForFunctionCalls.ResolveAliases(Var);
+						UsageName = AliasedVar.GetName();
+					}
+					else
+					{
+						UsageName = Var.GetName();
+					}
+
+					FNiagaraScriptDataInterfaceCompileInfo& Info = CompilationOutput.ScriptData.DataInterfaceInfo[Input];
+					if (Info.RegisteredParameterMapWrite == NAME_None)
+					{
+						Info.RegisteredParameterMapWrite = UsageName;
+					}
+					else
+					{
+						// This is a special case where a single data interface is written to multiple parameters.  In order to handle this correctly the data interface
+						// needs it's own registration slot so that it ends up in the parameter store under the correct name so that it can be looked up correctly in various places
+						// and can be bound properly to the renderer parameter stores.
+						UNiagaraDataInterface* CDO = CompileDuplicateData->GetDuplicatedDataInterfaceCDOForClass(const_cast<UClass*>(Var.GetType().GetClass()));
+						if (CDO)
+						{
+							FString PlaceholderName = FString::Printf(TEXT("Placeholder.Placeholder%i"), CompilationOutput.ScriptData.DataInterfaceInfo.Num());
+							FNiagaraVariable PlaceholderVar(Var.GetType(), *PlaceholderName);
+							int32 PlaceholderIndex = RegisterDataInterface(PlaceholderVar, CDO, true, false);
+							CompilationOutput.ScriptData.DataInterfaceInfo[PlaceholderIndex].RegisteredParameterMapRead = CompilationOutput.ScriptData.DataInterfaceInfo[Input].RegisteredParameterMapWrite;
+							CompilationOutput.ScriptData.DataInterfaceInfo[PlaceholderIndex].RegisteredParameterMapWrite = UsageName;
+						}
+					}
 				}
 			}
 			else if ( Var.IsUObject() )
@@ -6438,14 +6421,14 @@ bool TNiagaraHlslTranslator<GraphBridge>::HandleBoundConstantVariableToDataSetRe
 
 		if (bIsEmitterLocalSpaceCompileOptionSet == false)
 		{
-			return ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_POSITION, FNiagaraVariableBase(), InNode, InParamMapHistoryIdx, Output, InDefaultPin);
+			return ParameterMapRegisterExternalConstantNamespaceVariable(SYS_PARAM_ENGINE_POSITION, InNode, InParamMapHistoryIdx, Output, InDefaultPin);
 		}
 	}
 	return false;
 }
 
 template<typename GraphBridge>
-bool TNiagaraHlslTranslator<GraphBridge>::ParameterMapRegisterExternalConstantNamespaceVariable(FNiagaraVariable InVariable, const FNiagaraVariableBase& InUnresolvedVariable, const FNode* InNodeForErrorReporting, int32 InParamMapHistoryIdx, int32& Output, const FPin* InDefaultPin)
+bool TNiagaraHlslTranslator<GraphBridge>::ParameterMapRegisterExternalConstantNamespaceVariable(FNiagaraVariable InVariable, const FNode* InNodeForErrorReporting, int32 InParamMapHistoryIdx, int32& Output, const FPin* InDefaultPin)
 {
 	Output = INDEX_NONE;
 
@@ -6498,8 +6481,31 @@ bool TNiagaraHlslTranslator<GraphBridge>::ParameterMapRegisterExternalConstantNa
 			{
 				if (bIsDataInterface)
 				{
-					Output = RegisterDataInterfaceForParameterRead(InUnresolvedVariable.IsValid() ? InUnresolvedVariable : InVariable, INDEX_NONE);
-					return true;
+					UNiagaraDataInterface* DataInterface = nullptr;
+					if (GraphBridge::IsCollectionValid(Collection))
+					{
+						DataInterface = GraphBridge::GetCollectionDataInterface(Collection, InVariable);
+						if (DataInterface == nullptr)
+						{
+							Error(FText::Format(LOCTEXT("ParameterCollectionDataInterfaceNotFoundErrorFormat", "Data interface named {0} of type {1} was not found in Parameter Collection {2}"),
+								FText::FromName(InVariable.GetName()), InVariable.GetType().GetNameText(), FText::FromString(GraphBridge::GetCollectionFullName(Collection))), InNodeForErrorReporting, InDefaultPin);
+							return false;
+						}
+					}
+					else
+					{
+						DataInterface = CompileDuplicateData->GetDuplicatedDataInterfaceCDOForClass(const_cast<UClass*>(InVariable.GetType().GetClass()));
+						if (DataInterface == nullptr)
+						{
+							Error(FText::Format(LOCTEXT("GetDuplicatedDataInterfaceCDOForClassFailed", "GetDuplicatedDataInterfaceCDOForClass failed for Variable({0}) Class({1})"), FText::FromName(InVariable.GetName()), InVariable.GetType().GetNameText()), InNodeForErrorReporting, InDefaultPin);
+							return false;
+						}
+					}
+					if (ensure(DataInterface))
+					{
+						Output = RegisterDataInterface(InVariable, DataInterface, true, true);
+						return true;
+					}
 				}
 				if (bIsUObject)
 				{
@@ -6984,8 +6990,6 @@ void TNiagaraHlslTranslator<GraphBridge>::Emitter(const FEmitterNode* EmitterNod
 
 	{
 		FScopedBuilderEmitter<GraphBridge> EmitterBuidlerScope(ActiveHistoryForFunctionCalls, EmitterNode);
-		TGuardValue<FDIOwnerContext> EmitterDIOwnerContextScope(CurrentDIOwnerContext, FDIOwnerContext(GraphBridge::GetEmitterHandleId(EmitterNode),
-			GraphBridge::GetEmitterUsage(EmitterNode), FGuid(), *GraphBridge::GetEmitterUniqueName(EmitterNode)));
 
 		// Clear out the parameter map writes to emitter module parameters as they should not be shared across emitters.
 		if (ParamMapHistoryIdx != -1 && ParamMapHistoryIdx < ParamMapHistories.Num())
@@ -7212,7 +7216,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 			OutputChunkId = MakeStaticVariableDirect(DefaultPin);
 			return;
 		}
-		else if (ParameterMapRegisterExternalConstantNamespaceVariable(Var, InVar, ErrorNode, ParamMapHistoryIdx, OutputChunkId, DefaultPin))
+		else if (ParameterMapRegisterExternalConstantNamespaceVariable(Var, ErrorNode, ParamMapHistoryIdx, OutputChunkId, DefaultPin))
 		{
 			return;
 		}			
@@ -7319,7 +7323,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 				}
 
 				// If it isn't found yet.. go ahead and make it into a constant variable..
-				if (LastSetChunkIdx == INDEX_NONE && ParameterMapRegisterExternalConstantNamespaceVariable(Var, InVar, ErrorNode, ParamMapHistoryIdx, OutputChunkId, InputPin))
+				if (LastSetChunkIdx == INDEX_NONE && ParameterMapRegisterExternalConstantNamespaceVariable(Var, ErrorNode, ParamMapHistoryIdx, OutputChunkId, InputPin))
 				{
 					LastSetChunkIdx = OutputChunkId;
 					if (VarIdx != INDEX_NONE && VarIdx < ParamMapSetVariablesToChunks[ParamMapHistoryIdx].Num())
@@ -7579,7 +7583,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 				if (Var.IsDataInterface() || Var.IsUObject())
 				{
 					// If this variable is a data interface and it's in the parameter map, but hasn't been set yet, then is is an external data interface so try to register it.
-					if (ParameterMapRegisterExternalConstantNamespaceVariable(Var, InVar, ErrorNode, ParamMapHistoryIdx, OutputChunkId, DefaultPin))
+					if (ParameterMapRegisterExternalConstantNamespaceVariable(Var, ErrorNode, ParamMapHistoryIdx, OutputChunkId, DefaultPin))
 					{
 						return;
 					}
@@ -7596,7 +7600,12 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 		// for variables encountered without ever being set. We do this by creating an instance of the CDO.
 		if (UNiagaraScript::IsStandaloneScript(CompileOptions.TargetUsage) && LastSetChunkIdx == INDEX_NONE)
 		{
-			LastSetChunkIdx = RegisterDataInterfaceForParameterRead(Var, INDEX_NONE);
+			UNiagaraDataInterface* DataInterface = CompileDuplicateData->GetDuplicatedDataInterfaceCDOForClass(const_cast<UClass*>(Var.GetType().GetClass()));
+			check(DataInterface != nullptr);
+			if (DataInterface)
+			{
+				LastSetChunkIdx = RegisterDataInterface(Var, DataInterface, true, false);
+			}
 		}
 
 		OutputChunkId = LastSetChunkIdx;
@@ -7844,6 +7853,82 @@ int32 TNiagaraHlslTranslator<GraphBridge>::RegisterUObjectPath(const FNiagaraVar
 	}
 
 	return ObjectIndex;
+}
+
+template<typename GraphBridge>
+int32 TNiagaraHlslTranslator<GraphBridge>::RegisterDataInterface(const FNiagaraVariable& Var, const UNiagaraDataInterface* DataInterface, bool bPlaceholder, bool bAddParameterMapRead)
+{
+	//FString PathName = DataInterface ? *DataInterface->GetPathName() : TEXT("XX");
+	//UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterDataInterface %s %s %s '%s' %s"), *Var.GetName().ToString(), *Var.GetType().GetName(), *PathName,
+	//	bPlaceholder ? TEXT("bPlaceholder=true") : TEXT("bPlaceholder=false"));
+
+	int32 FuncParam;
+	if (GetFunctionParameter(Var, FuncParam))
+	{
+		if (FuncParam != INDEX_NONE)
+		{
+			//This data interface param has been overridden by the function call so use that index.	
+			return FuncParam;
+		}
+	}
+
+	//If we get here then this is a new data interface.
+	const FString* EmitterAlias = ActiveHistoryForFunctionCalls.GetEmitterAlias();
+	FName DataInterfaceName = GetDataInterfaceName(Var.GetName(), EmitterAlias != nullptr ? *EmitterAlias : FString(), bAddParameterMapRead);
+
+	if (DataInterface && DataInterface->NeedsGPUContextInit() && CompileOptions.IsGpuScript())
+	{
+		CompilationOutput.ScriptData.bNeedsGPUContextInit = true;
+	}
+
+	FNiagaraVariable ReadVariable;
+	if (bAddParameterMapRead)
+	{
+		ReadVariable = FNiagaraParameterUtilities::IsAliasedEmitterParameter(Var.GetName().ToString())
+			? ActiveHistoryForFunctionCalls.ResolveAliases(Var) 
+			: Var;
+	}
+
+	int32 Idx = CompilationOutput.ScriptData.DataInterfaceInfo.IndexOfByPredicate([&](const FNiagaraScriptDataInterfaceCompileInfo& OtherInfo)
+	{
+		return OtherInfo.Name == DataInterfaceName || (ReadVariable.IsValid() && OtherInfo.RegisteredParameterMapWrite == ReadVariable.GetName());
+	});
+
+	if (Idx == INDEX_NONE)
+	{
+		Idx = CompilationOutput.ScriptData.DataInterfaceInfo.AddDefaulted();
+		CompilationOutput.ScriptData.DataInterfaceInfo[Idx].Name = DataInterfaceName;
+		CompilationOutput.ScriptData.DataInterfaceInfo[Idx].Type = Var.GetType();
+		CompilationOutput.ScriptData.DataInterfaceInfo[Idx].bIsPlaceholder = bPlaceholder;
+
+		FString SourceEmitterName = FString();
+		if (CompileData->GetUniqueEmitterName().IsEmpty() == false)
+		{
+			SourceEmitterName = CompileData->GetUniqueEmitterName();
+		}
+		else if (EmitterAlias != nullptr)
+		{
+			SourceEmitterName = *EmitterAlias;
+		}
+		CompilationOutput.ScriptData.DataInterfaceInfo[Idx].SourceEmitterName = SourceEmitterName;
+
+		//Interface requires per instance data so add a user pointer table entry.
+		if (DataInterface != nullptr && DataInterface->PerInstanceDataSize() > 0)
+		{
+			CompilationOutput.ScriptData.DataInterfaceInfo[Idx].UserPtrIdx = CompilationOutput.ScriptData.NumUserPtrs++;
+		}
+
+		if (bAddParameterMapRead)
+		{
+			CompilationOutput.ScriptData.DataInterfaceInfo[Idx].RegisteredParameterMapRead = ReadVariable.GetName();
+		}
+	}
+	else
+	{
+		check(CompilationOutput.ScriptData.DataInterfaceInfo[Idx].Type == Var.GetType());
+	}
+
+	return Idx;
 }
 
 template<typename GraphBridge>
@@ -8724,7 +8809,7 @@ void TNiagaraHlslTranslator<GraphBridge>::ProcessCustomHlsl(const FString& InCus
 
 			if (bPermuteSignatureByDataInterface)
 			{
-				OutSignature.Name = FName(OutSignature.Name.ToString() + Info.Name.ToString());
+				OutSignature.Name = FName(OutSignature.Name.ToString() + BuildSanitizedSymbolName(Info.Name, true));
 			}
 
 			SigInputs.Add(Input);
@@ -8798,7 +8883,7 @@ void TNiagaraHlslTranslator<GraphBridge>::ProcessCustomHlsl(const FString& InCus
 				FNiagaraParameterUtilities::IsExternalConstantNamespace(VarActual, CompileOptions.TargetUsage, CompileOptions.GetTargetUsageBitmask()))
 			{
 				int32 TempOutput;
-				if (ParameterMapRegisterExternalConstantNamespaceVariable(VarActual, VarAliased, InNodeForErrorReporting, ParamMapHistoryIdx, TempOutput, nullptr))
+				if (ParameterMapRegisterExternalConstantNamespaceVariable(VarActual, InNodeForErrorReporting, ParamMapHistoryIdx, TempOutput, nullptr))
 				{
 					continue;
 				}
@@ -9091,7 +9176,7 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 								// for aliased values we check to see if they're used in the current context by resolving the alias and checking against the current resolved variable
 								// name since aliased values can only be resolved for reading in the correct context.
 								bool bIsValidForCurrentCallingContext = (bIsInTopLevelFunction && bIsAliased == false) || (bIsAliased && ActiveHistoryForFunctionCalls.ResolveAliases(AliasedVar).GetName() == Var.GetName());
-								if (bIsValidForCurrentCallingContext && !Var.GetType().IsStatic() && Var.IsDataInterface() == false)
+								if (bIsValidForCurrentCallingContext && !Var.GetType().IsStatic() )
 								{
 									int32 LastSetChunkIdx = ParamMapSetVariablesToChunks[ActiveStageIdx][VarIdx];
 									if (LastSetChunkIdx == INDEX_NONE)
@@ -9590,6 +9675,24 @@ FString FNiagaraHlslTranslator::GenerateFunctionParametersHlsl(const FNiagaraFun
 	return StringBuilder.ToString();
 }
 
+FName FNiagaraHlslTranslator::GetDataInterfaceName(FName BaseName, const FString& UniqueEmitterName, bool bIsParameterMapDataInterface)
+{
+	if (UniqueEmitterName.IsEmpty() == false)
+	{
+		if (FNiagaraParameterUtilities::IsAliasedEmitterParameter(BaseName.ToString()))
+		{
+			return FNiagaraParameterUtilities::ResolveEmitterAlias(BaseName, UniqueEmitterName);
+		}
+		else if(bIsParameterMapDataInterface == false)
+		{
+			// Don't mangle the parameter map reads for emitter scripts because they are from the system or user parameter stores and
+			// they won't bind correctly.
+			return *(UniqueEmitterName + TEXT(".") + BaseName.ToString());
+		}
+	}
+	return BaseName;
+}
+
 FString FNiagaraHlslTranslator::GetFunctionIncludeStatement(const FNiagaraCustomHlslInclude& Include) const
 {
 	TStringBuilder<128> IncludeStatement;
@@ -9818,247 +9921,6 @@ FString FNiagaraHlslTranslator::GenerateAssignment(const FNiagaraTypeDefinition&
 	FString DestinationDefinition = NamePathToString("{0}", DestPinType, ConditionedDestinationPath);
 
 	return DestinationDefinition + " = " + SourceDefinition;
-}
-
-int32 FNiagaraHlslTranslator::RegisterDataInterfaceForInput(const FNiagaraVariableBase& InputVariable, const FNiagaraGraphInputDataInterfaceKey& GraphInputDataInterfaceKey, const UNiagaraDataInterface* InputDataInterface)
-{
-	int32 FuncParam;
-	if (GetFunctionParameter(InputVariable, FuncParam))
-	{
-		if (FuncParam != INDEX_NONE)
-		{
-			//This data interface param has been overridden by the function call so use that index.	
-			return FuncParam;
-		}
-	}
-
-	if (ensureMsgf(GraphInputDataInterfaceKey.IsValid(), TEXT("GraphInputDataInterfaceKey is valid for input variable %s"), *InputVariable.GetName().ToString()) == false)
-	{
-		return INDEX_NONE;
-	}
-
-	int32 ExistingIndex = CompilationOutput.ScriptData.DataInterfaceInfo.IndexOfByPredicate([&GraphInputDataInterfaceKey]
-	(const FNiagaraScriptDataInterfaceCompileInfo& OtherInfo) { return OtherInfo.SourceGraphInputDataInterfaceKey == GraphInputDataInterfaceKey; });
-	if (ExistingIndex != INDEX_NONE)
-	{
-		return ExistingIndex;
-	}
-
-	const UNiagaraDataInterface* InputDataInterfaceOrCDO = InputDataInterface != nullptr
-		? InputDataInterface
-		: GetDataInterfaceCDO(InputVariable.GetType().GetClass());
-
-	FString InternalCompileName = FString::Printf(TEXT("INTERNAL.%s"), *InputVariable.GetName().ToString());
-	int32 AddedIndex = AddDataInterfaceInfo(InputVariable.GetType(), *InternalCompileName, *InputDataInterfaceOrCDO);
-	FNiagaraScriptDataInterfaceCompileInfo& AddedInfo = CompilationOutput.ScriptData.DataInterfaceInfo[AddedIndex];
-	AddedInfo.SourceGraphInputDataInterfaceKey = GraphInputDataInterfaceKey;
-
-	return AddedIndex;
-}
-
-ENiagaraCompileParameterReferenceFlags FNiagaraHlslTranslator::ExtractFlagsFromParameterName(FName ParameterFullName)
-{
-	FNiagaraParameterHandle ReadHandle(ParameterFullName);
-	ENiagaraCompileParameterReferenceFlags Flags = ENiagaraCompileParameterReferenceFlags::None;
-	if (ReadHandle.IsUserHandle())
-	{
-		Flags = ENiagaraCompileParameterReferenceFlags::User;
-	}
-	else if (ReadHandle.IsSystemHandle())
-	{
-		Flags = ENiagaraCompileParameterReferenceFlags::System;
-	}
-	else if (ReadHandle.IsEmitterHandle())
-	{
-		Flags = ENiagaraCompileParameterReferenceFlags::Emitter;
-	}
-	else if (ReadHandle.IsParticleAttributeHandle())
-	{
-		Flags = ENiagaraCompileParameterReferenceFlags::Particle;
-	}
-	else if (ReadHandle.IsTransientHandle())
-	{
-		Flags = ENiagaraCompileParameterReferenceFlags::Transient;
-	}
-	else if (ReadHandle.IsLocalHandle())
-	{
-		Flags = ENiagaraCompileParameterReferenceFlags::Local;
-	}
-	else if (ReadHandle.IsParameterCollectionHandle())
-	{
-		Flags = ENiagaraCompileParameterReferenceFlags::NPC;
-	}
-	return Flags;
-}
-
-int32 FNiagaraHlslTranslator::RegisterDataInterfaceForParameterRead(const FNiagaraVariableBase& ReadParameter, int32 ConnectedInfoIndex)
-{
-	FNiagaraCompileParameterReference ReadParameterReference(ReadParameter.GetName(), FGuid(), ExtractFlagsFromParameterName(ReadParameter.GetName()));
-	if (ReadParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::Emitter))
-	{
-		ReadParameterReference.EmitterHandleId = CurrentDIOwnerContext.EmitterHandleId;
-	}
-
-	// If there is already a data interface that's a registered target for this parameter, we can use that.
-	int32 ExistingWriteIndex = CompilationOutput.ScriptData.DataInterfaceInfo.IndexOfByPredicate([&](const FNiagaraScriptDataInterfaceCompileInfo& OtherInfo)
-		{ return OtherInfo.TargetParameter == ReadParameterReference; });
-	if (ExistingWriteIndex != INDEX_NONE)
-	{
-		return ExistingWriteIndex;
-	}
-
-	// If there was no previous write, then this is an external read, so check if we have a previous external read.
-	int32 ExistingReadIndex = CompilationOutput.ScriptData.DataInterfaceInfo.IndexOfByPredicate([&](const FNiagaraScriptDataInterfaceCompileInfo& OtherInfo)
-		{ return OtherInfo.SourceExternalParameter == ReadParameterReference; });
-	if (ExistingReadIndex != INDEX_NONE)
-	{
-		return ExistingReadIndex;
-	}
-
-	// If we have no writes, and no previous external reads, check if we can use a connected default.
-	FNiagaraScriptDataInterfaceCompileInfo* ConnectedInfo = ConnectedInfoIndex != INDEX_NONE && ConnectedInfoIndex < CompilationOutput.ScriptData.DataInterfaceInfo.Num()
-		? &CompilationOutput.ScriptData.DataInterfaceInfo[ConnectedInfoIndex] : nullptr;
-	if (ConnectedInfo != nullptr)
-	{
-		if (ConnectedInfo->SourceExternalParameter.IsValid() == false)
-		{
-			ConnectedInfo->SourceExternalParameter = ReadParameterReference;
-			return ConnectedInfoIndex;
-		}
-		else
-		{
-			// If the connected default was already used with another external read, we register a duplicate placeholder so we can register this read.
-			int32 PlaceholderIndex = AddPlaceholderDuplicateDataInterface(ConnectedInfoIndex);
-			FNiagaraScriptDataInterfaceCompileInfo& PlaceholderDuplicate = CompilationOutput.ScriptData.DataInterfaceInfo[PlaceholderIndex];
-			PlaceholderDuplicate.SourceExternalParameter = ReadParameterReference;
-			PlaceholderDuplicate.SourceScriptDIIndex = ConnectedInfoIndex;
-		}
-	}
-
-
-	// No registered write, existing external read, or default, so we register a new external read.
-	UNiagaraDataInterface* CDO = GetDataInterfaceCDO(ReadParameter.GetType().GetClass());
-	int32 AddedIndex = AddDataInterfaceInfo(ReadParameter.GetType(), ReadParameter.GetName(), *CDO);
-	FNiagaraScriptDataInterfaceCompileInfo& AddedInfo = CompilationOutput.ScriptData.DataInterfaceInfo[AddedIndex];
-	AddedInfo.SourceExternalParameter = ReadParameterReference;
-	return AddedIndex;
-}
-
-void FNiagaraHlslTranslator::RegisterDataInterfaceForParameterWrite(const FNiagaraVariableBase& WriteParameter, int32 ConnectedInfoIndex)
-{
-	FNiagaraCompileParameterReference WriteParameterReference(WriteParameter.GetName(), FGuid(), ExtractFlagsFromParameterName(WriteParameter.GetName()));
-	if (WriteParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::Emitter))
-	{
-		WriteParameterReference.EmitterHandleId = CurrentDIOwnerContext.EmitterHandleId;
-	}
-
-	// First check if this data interfaces was already written to, if it was already written to, validate that it's not being written to
-	// a second time with a different data interface.
-	int32 ExistingWriteIndex = CompilationOutput.ScriptData.DataInterfaceInfo.IndexOfByPredicate([&](const FNiagaraScriptDataInterfaceCompileInfo& OtherInfo)
-		{ return OtherInfo.TargetParameter == WriteParameterReference; });
-	if (ExistingWriteIndex != INDEX_NONE)
-	{
-		if (ConnectedInfoIndex != INDEX_NONE &&
-			ExistingWriteIndex != ConnectedInfoIndex &&
-			CompilationOutput.ScriptData.DataInterfaceInfo[ExistingWriteIndex].SourceScriptDIIndex != ConnectedInfoIndex)
-		{
-			Warning(FText::Format(LOCTEXT("MultipleDIWriteWarningFormat", "Data interface parameter {0} written to multiple times, only using the first write."),
-				FText::FromName(WriteParameterReference.ParameterFullName)));
-		}
-		return;
-	}
-
-	// Get the data interface info currently connected to this parameter if available.
-	FNiagaraScriptDataInterfaceCompileInfo* ConnectedInfo = ConnectedInfoIndex != INDEX_NONE && ConnectedInfoIndex < CompilationOutput.ScriptData.DataInterfaceInfo.Num()
-		? &CompilationOutput.ScriptData.DataInterfaceInfo[ConnectedInfoIndex] : nullptr;
-	if (ConnectedInfo != nullptr)
-	{
-		if (ConnectedInfo->TargetParameter.IsValid() == false)
-		{
-			// The parameter is connected to a registered data interface with no target, so we specify the write here.
-			ConnectedInfo->TargetParameter = WriteParameterReference;
-		}
-		else
-		{
-			// If the connected default was already written to another target, we register a duplicate placeholder so we can register this target write.
-			int32 PlaceholderIndex = AddPlaceholderDuplicateDataInterface(ConnectedInfoIndex);
-			FNiagaraScriptDataInterfaceCompileInfo& PlaceholderDuplicate = CompilationOutput.ScriptData.DataInterfaceInfo[PlaceholderIndex];
-			PlaceholderDuplicate.TargetParameter = WriteParameterReference;
-			PlaceholderDuplicate.SourceScriptDIIndex = ConnectedInfoIndex;
-		}
-		return;
-	}
-
-	// If the write was not connected and it's not already registered then we need to use a placeholder that will get populated
-	// with a default in the resolve step.
-	UNiagaraDataInterface* CDO = GetDataInterfaceCDO(WriteParameter.GetType().GetClass());
-	int32 AddedIndex = AddDataInterfaceInfo(WriteParameter.GetType(), WriteParameter.GetName(), *CDO);
-	FNiagaraScriptDataInterfaceCompileInfo& AddedInfo = CompilationOutput.ScriptData.DataInterfaceInfo[AddedIndex];
-	AddedInfo.TargetParameter = WriteParameterReference;
-}
-
-FNiagaraScriptDataInterfaceCompileId FNiagaraHlslTranslator::MakeUniqueDataInterfaceCompileId(FName BaseName) const
-{
-	int32 IdIndex = 0;
-	FNiagaraScriptDataInterfaceCompileId CompileId = FNiagaraScriptDataInterfaceCompileId(CurrentDIOwnerContext.EmitterHandleId,
-		CurrentDIOwnerContext.ScriptUsage, CurrentDIOwnerContext.ScriptUsageId, CurrentDIOwnerContext.OwnerName, BaseName, IdIndex);
-
-	while (CompilationOutput.ScriptData.DataInterfaceInfo.ContainsByPredicate([&CompileId](const FNiagaraScriptDataInterfaceCompileInfo& CompileInfo)
-		{ return CompileInfo.Id == CompileId; }))
-	{
-		IdIndex++;
-		CompileId = FNiagaraScriptDataInterfaceCompileId(CurrentDIOwnerContext.EmitterHandleId,
-			CurrentDIOwnerContext.ScriptUsage, CurrentDIOwnerContext.ScriptUsageId, CurrentDIOwnerContext.OwnerName, BaseName, IdIndex);
-	}
-
-	return CompileId;
-}
-
-FName FNiagaraHlslTranslator::MakeUniqueDIName(FName OwnerName, FName BaseName) const
-{
-	TSet<FName> CurrentNames;
-	for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo : CompilationOutput.ScriptData.DataInterfaceInfo)
-	{
-		CurrentNames.Add(DataInterfaceCompileInfo.Name);
-	}
-
-	FName CandidateName = *BuildSanitizedSymbolString(BaseName.ToString().Replace(TEXT("."), TEXT("_")).Replace(TEXT(" "), TEXT("_")));
-
-	return FNiagaraUtilities::GetUniqueName(CandidateName, CurrentNames);
-}
-
-int32 FNiagaraHlslTranslator::AddDataInterfaceInfo(const FNiagaraTypeDefinition& Type, FName BaseName, const UNiagaraDataInterface& DataInterface)
-{
-	FNiagaraScriptDataInterfaceCompileId UniqueId = MakeUniqueDataInterfaceCompileId(BaseName);
-	FName UniqueName = MakeUniqueDIName(UniqueId.GetOwnerName(), BaseName);
-
-	int32 Idx = CompilationOutput.ScriptData.DataInterfaceInfo.AddDefaulted();
-	FNiagaraScriptDataInterfaceCompileInfo& Info = CompilationOutput.ScriptData.DataInterfaceInfo[Idx];
-	Info.Id = UniqueId;
-	Info.Name = UniqueName;
-	Info.Type = Type;
-	Info.UserPtrIdx = DataInterface.PerInstanceDataSize() > 0 ? CompilationOutput.ScriptData.NumUserPtrs++ : INDEX_NONE;
-
-	if (DataInterface.NeedsGPUContextInit() && CompileOptions.IsGpuScript())
-	{
-		CompilationOutput.ScriptData.bNeedsGPUContextInit = true;
-	}
-
-	return Idx;
-}
-
-int32 FNiagaraHlslTranslator::AddPlaceholderDuplicateDataInterface(int32 IndexToDuplicate)
-{
-	FName BaseName = CompilationOutput.ScriptData.DataInterfaceInfo[IndexToDuplicate].Id.GetBaseName();
-	FNiagaraScriptDataInterfaceCompileId UniqueId = MakeUniqueDataInterfaceCompileId(BaseName);
-	FName UniqueName = MakeUniqueDIName(UniqueId.GetOwnerName(), BaseName);
-
-	int32 DuplicateIndex = CompilationOutput.ScriptData.DataInterfaceInfo.AddDefaulted();
-	FNiagaraScriptDataInterfaceCompileInfo& DuplicateInfo = CompilationOutput.ScriptData.DataInterfaceInfo[DuplicateIndex];
-	DuplicateInfo = CompilationOutput.ScriptData.DataInterfaceInfo[IndexToDuplicate];
-	DuplicateInfo.Id = UniqueId;
-	DuplicateInfo.Name = UniqueName;
-	return DuplicateIndex;
 }
 
 template<typename GraphBridge>
@@ -10908,12 +10770,6 @@ void TNiagaraHlslTranslator<GraphBridge>::TrimAttributes(const FNiagaraCompileOp
 			}
 		}
 	}
-}
-
-template<typename GraphBridge>
-FNiagaraGraphInputDataInterfaceKey TNiagaraHlslTranslator<GraphBridge>::GetGraphInputDataInterfaceKey(const FInputNode* InputNode) const
-{
-	return GraphBridge::GetGraphInputDataInterfaceKey(InputNode, CompileDuplicateData);
 }
 
 TUniquePtr<INiagaraHlslTranslator> INiagaraHlslTranslator::CreateTranslator(const FNiagaraCompileRequestDataBase* InCompileData, const FNiagaraCompileRequestDuplicateDataBase* InDuplicateData)

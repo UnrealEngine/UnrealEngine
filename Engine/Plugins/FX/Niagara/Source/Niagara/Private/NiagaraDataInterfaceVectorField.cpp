@@ -291,7 +291,7 @@ void UNiagaraDataInterfaceVectorField::GetFeedback(UNiagaraSystem* InAsset, UNia
 					{
 						// We assume that if the properties match or we are referencing an external variable whose name is in the list of candidates found in the prior search, it's a valid match for us.
 						if (ResolvedDIs.IsValidIndex(Idx) && ResolvedDIs[Idx].ResolvedDataInterface != nullptr &&
-							(ResolvedDIs[Idx].ResolvedDataInterface->Equals(this) || DIAliases.Contains(ResolvedDIs[Idx].ResolvedVariable.GetName())))
+							(ResolvedDIs[Idx].ResolvedDataInterface->Equals(this) || DIAliases.Contains(ResolvedDIs[Idx].CompileName)))
 						{
 							FVersionedNiagaraEmitter OuterEmitter = Script->GetOuterEmitter();
 							if (OuterEmitter.Emitter && OuterEmitter.GetEmitterData() && (OuterEmitter.GetEmitterData()->SimTarget == ENiagaraSimTarget::CPUSim || Script->IsSystemScript(Script->Usage)))

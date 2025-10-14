@@ -41,7 +41,6 @@
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraStackEditorData.h"
@@ -4915,34 +4914,29 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 		}
 
 		// If the data interface was owned by an input node, then we need to try to update the compiled version.
-		const FNiagaraEmitterHandle* EmitterHandle = nullptr;
+		const FNiagaraEmitterHandle* EmitterHandle;
 		TArray<const UNiagaraScript*> CompiledScripts;
 		
-		FNiagaraGraphInputDataInterfaceKey GraphInputDataInterfaceKey(*OuterInputNode->GetGraph()->GetPathName(), OuterInputNode->Input);
 		FNiagaraStackGraphUtilities::GetEmitterHandleAndCompiledScriptsForStackNode(OwningSystem, *OuterInputNode, EmitterHandle, CompiledScripts);
 		if (ensureMsgf(CompiledScripts.Num() > 0, TEXT("Could not find compiled scripts for data interface input node.")))
 		{
 			for (const UNiagaraScript* CompiledScript : CompiledScripts)
 			{
-				const FNiagaraScriptDataInterfaceCompileInfo* GraphInputDICompileInfo = CompiledScript->GetVMExecutableData().DataInterfaceInfo.FindByPredicate([&GraphInputDataInterfaceKey]
-					(const FNiagaraScriptDataInterfaceCompileInfo& ScriptDICompileInfo) { return ScriptDICompileInfo.SourceGraphInputDataInterfaceKey == GraphInputDataInterfaceKey; });
-				if (GraphInputDICompileInfo == nullptr)
+				FString EmitterName = EmitterHandle != nullptr ? EmitterHandle->GetUniqueInstanceName() : FString();
+				bool bIsParameterMapDataInterface = false;
+				FName DataInterfaceName = FNiagaraHlslTranslator::GetDataInterfaceName(OuterInputNode->Input.GetName(), EmitterName, bIsParameterMapDataInterface);
+				
+				const FNiagaraEmitterHandle* EmitterHandleForScript = UNiagaraScript::IsSystemScript(CompiledScript->GetUsage()) ? nullptr : EmitterHandle;
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem.GetScriptRuntimeData(EmitterHandleForScript, *CompiledScript).Get();
+				if (ScriptRuntimeData != nullptr)
 				{
-					continue;
-				}
-
-				FGuid EmitterHandleId = (EmitterHandle != nullptr && UNiagaraScript::IsSystemScript(CompiledScript->GetUsage()) == false) ? EmitterHandle->GetId() : FGuid();
-				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem.GetScriptRuntimeData(EmitterHandleId, CompiledScript->GetUsage(), CompiledScript->GetUsageId()).Get();
-				if (ScriptRuntimeData == nullptr)
-				{
-					continue;
-				}
-
-				const FNiagaraScriptResolvedDataInterfaceInfo* ResolvedGraphInputDIData = ScriptRuntimeData->GetResolvedDataInterfaces().FindByPredicate([GraphInputDICompileInfo]
-					(const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData) { return ResolvedDataInterfaceData.CompileName == GraphInputDICompileInfo->Name; });
-				if (ResolvedGraphInputDIData != nullptr)
-				{
-					return ResolvedGraphInputDIData->ResolvedDataInterface;
+					for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
+					{
+						if (ResolvedDI.Name == DataInterfaceName)
+						{
+							return ResolvedDI.ResolvedDataInterface;
+						}
+					}
 				}
 			}
 		}

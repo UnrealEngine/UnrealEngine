@@ -58,7 +58,7 @@ public:
 	virtual ~FNiagaraCompileRequestDuplicateDataBase() {}
 	virtual bool IsDuplicateDataFor(UNiagaraSystem* InSystem, UNiagaraEmitter* InEmitter, UNiagaraScript* InScript) const = 0;
 	virtual void GetDuplicatedObjects(TArray<UObject*>& Objects) = 0;
-	virtual const TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>& GetGraphInputDataInterfaces() = 0;
+	virtual const TMap<FName, UNiagaraDataInterface*>& GetObjectNameMap() = 0;
 	virtual const UNiagaraScriptSourceBase* GetScriptSource() const =  0;
 	virtual int32 GetDependentRequestCount() const = 0;
 	virtual TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> GetDependentRequest(int32 Index) = 0;
@@ -136,7 +136,7 @@ class UNiagaraScriptSourceBase : public UObject
 	virtual void ReportAnalyticsData(FNiagaraScriptSourceAnalytics& InData) const {};
 #endif
 
-	virtual TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*> CollectGraphInputDataInterfaces(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const { return TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>(); }
+	virtual TMap<FName, UNiagaraDataInterface*> ComputeObjectNameMap(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const { return TMap<FName, UNiagaraDataInterface*>(); }
 
 	virtual FGuid GetCompileBaseId(ENiagaraScriptUsage InUsage, const FGuid& InUsageId) const { return FGuid(); }
 

@@ -22,7 +22,7 @@ bool FNiagaraScriptRuntimeCompiledData::ValidateWithScript(UNiagaraScript& InScr
 		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ResolvedDataInterfaces)
 		{
 			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s, Path:%s"),
-				*ResolvedDataInterfaceData.CompileName.ToString(), *ResolvedDataInterfaceData.Type.GetName(),
+				*ResolvedDataInterfaceData.CompileName.ToString(), *ResolvedDataInterfaceData.ParameterStoreVariable.GetType().GetName(),
 				ResolvedDataInterfaceData.ResolvedDataInterface != nullptr
 				? *ResolvedDataInterfaceData.ResolvedDataInterface->GetPathName()
 				: TEXT("None"));

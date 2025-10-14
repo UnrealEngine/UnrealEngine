@@ -514,7 +514,6 @@ public:
 	bool bRequired;
 	bool bExposed;
 	bool bCanAutoBind;
-	FName GraphPathFName = NAME_None;
 
 	TObjectPtr<UNiagaraDataInterface> DuplicatedDataInterface;
 	FSoftObjectPath ObjectAssetPath;

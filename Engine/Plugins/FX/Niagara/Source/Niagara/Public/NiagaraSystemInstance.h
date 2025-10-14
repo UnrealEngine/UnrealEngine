@@ -386,11 +386,7 @@ public:
 
 	NIAGARA_API bool IsReadyToRun() const;
 
-	UNiagaraParameterCollectionInstance* GetParameterCollectionInstance(UNiagaraParameterCollection* Collection);
-
-	void BindScriptParameterCollections(UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraParameterStore& DestStore);
-
-	void UnbindScriptParameterCollections(UNiagaraScript* Script, FNiagaraParameterStore& DestStore);
+	NIAGARA_API UNiagaraParameterCollectionInstance* GetParameterCollectionInstance(UNiagaraParameterCollection* Collection);
 
 	/** 
 	Manually advances this system's simulation by the specified number of ticks and tick delta. 

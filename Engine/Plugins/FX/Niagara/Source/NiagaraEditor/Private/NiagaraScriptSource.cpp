@@ -259,7 +259,7 @@ void UNiagaraScriptSource::PostLoadFromEmitter(FVersionedNiagaraEmitter OwningEm
 	}
 }
 
-void CollectGraphInputDataInterfacesRecursive(UNiagaraGraph* InGraph, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName, TSet<UNiagaraGraph*>& VisitedGraphs, TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>& Result)
+void FindObjectNamesRecursive(UNiagaraGraph* InGraph, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName, TSet<UNiagaraGraph*>& VisitedGraphs, TMap<FName, UNiagaraDataInterface*>& Result)
 {
 	if (!InGraph)
 	{
@@ -278,12 +278,13 @@ void CollectGraphInputDataInterfacesRecursive(UNiagaraGraph* InGraph, ENiagaraSc
 				if (InputNode->Input.IsDataInterface())
 				{
 					UNiagaraDataInterface* DataInterface = InputNode->GetDataInterface();
-					FNiagaraGraphInputDataInterfaceKey GraphInputDataInterfaceKey(*InGraph->GetPathName(), InputNode->Input);
-					if (Result.Contains(GraphInputDataInterfaceKey) && Result[GraphInputDataInterfaceKey] != DataInterface)
+					bool bIsParameterMapDataInterface = false;
+					FName DIName = FNiagaraHlslTranslator::GetDataInterfaceName(InputNode->Input.GetName(), EmitterUniqueName, bIsParameterMapDataInterface);
+					if (Result.Contains(DIName) && Result[DIName] != DataInterface)
 					{
-						UE_LOG(LogNiagaraEditor, Verbose, TEXT("Duplicate data interface name %s in graph %s. One of the data interfaces will override the other when resolving the name."), *InputNode->Input.ToString(), *InGraph->GetPathName());
+						UE_LOG(LogNiagaraEditor, Verbose, TEXT("Duplicate data interface name %s in graph %s. One of the data interfaces will override the other when resolving the name."), *DIName.ToString(), *InGraph->GetPathName());
 					}
-					Result.Add(GraphInputDataInterfaceKey, DataInterface);
+					Result.Add(DIName, DataInterface);
 				}
 				continue;
 			}
@@ -294,16 +295,16 @@ void CollectGraphInputDataInterfacesRecursive(UNiagaraGraph* InGraph, ENiagaraSc
 				if(VisitedGraphs.Contains(FunctionGraph) == false)
 				{
 					VisitedGraphs.Add(FunctionGraph);
-					CollectGraphInputDataInterfacesRecursive(FunctionGraph, FunctionCallNode->GetCalledUsage(), FGuid(), EmitterUniqueName, VisitedGraphs, Result);
+					FindObjectNamesRecursive(FunctionGraph, FunctionCallNode->GetCalledUsage(), FGuid(), EmitterUniqueName, VisitedGraphs, Result);
 				}
 			}
 		}
 	}
 }
 
-TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*> UNiagaraScriptSource::CollectGraphInputDataInterfaces(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const
+TMap<FName, UNiagaraDataInterface*> UNiagaraScriptSource::ComputeObjectNameMap(UNiagaraSystem& System, ENiagaraScriptUsage Usage, FGuid UsageId, FString EmitterUniqueName) const
 {
-	TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*> Result;
+	TMap<FName, UNiagaraDataInterface*> Result;
 	if (!NodeGraph)
 	{
 		return Result;
@@ -322,19 +323,19 @@ TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*> UNiagaraScriptS
 				OutputNode->GetUsage() == ENiagaraScriptUsage::ParticleUpdateScript ||
 				OutputNode->GetUsage() == ENiagaraScriptUsage::ParticleSimulationStageScript)
 			{
-				CollectGraphInputDataInterfacesRecursive(NodeGraph, OutputNode->GetUsage(), OutputNode->GetUsageId(), EmitterUniqueName, VisitedGraphs, Result);
+				FindObjectNamesRecursive(NodeGraph, OutputNode->GetUsage(), OutputNode->GetUsageId(), EmitterUniqueName, VisitedGraphs, Result);
 			}
 		}
 	}
 	else
 	{
 		// Collect the data interfaces for the current script.
-		CollectGraphInputDataInterfacesRecursive(NodeGraph, Usage, UsageId, EmitterUniqueName, VisitedGraphs, Result);
+		FindObjectNamesRecursive(NodeGraph, Usage, UsageId, EmitterUniqueName, VisitedGraphs, Result);
 
 		if (Usage == ENiagaraScriptUsage::ParticleSpawnScriptInterpolated)
 		{
 			// The interpolated spawn script needs to include the particle update script's data interfaces as well.
-			CollectGraphInputDataInterfacesRecursive(NodeGraph, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), EmitterUniqueName, VisitedGraphs, Result);
+			FindObjectNamesRecursive(NodeGraph, ENiagaraScriptUsage::ParticleUpdateScript, FGuid(), EmitterUniqueName, VisitedGraphs, Result);
 		}
 		else if (Usage == ENiagaraScriptUsage::SystemSpawnScript || Usage == ENiagaraScriptUsage::SystemUpdateScript)
 		{
@@ -350,7 +351,7 @@ TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*> UNiagaraScriptS
 				{
 					if (UNiagaraScriptSource* EmitterSource = Cast<UNiagaraScriptSource>(EmitterData->GraphSource); EmitterSource != nullptr)
 					{
-						CollectGraphInputDataInterfacesRecursive(EmitterSource->NodeGraph, EmitterUsage, FGuid(), EmitterHandle.GetUniqueInstanceName(), VisitedGraphs, Result);
+						FindObjectNamesRecursive(EmitterSource->NodeGraph, EmitterUsage, FGuid(), EmitterHandle.GetUniqueInstanceName(), VisitedGraphs, Result);
 					}
 				}
 			}

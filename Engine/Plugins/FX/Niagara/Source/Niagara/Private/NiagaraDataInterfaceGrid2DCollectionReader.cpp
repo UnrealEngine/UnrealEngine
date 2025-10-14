@@ -81,24 +81,21 @@ bool UNiagaraDataInterfaceGrid2DCollectionReader::InitPerInstanceData(void* PerI
 		{
 			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> DataInterfaceInfo = ExecContext->GetScriptRuntimeData()->GetResolvedDataInterfaces();
 			const TArray<UNiagaraDataInterface*>& DataInterfaces = ExecContext->CombinedParamStore.GetDataInterfaces();
-			if (DataInterfaceInfo.Num() != DataInterfaces.Num())
-			{
-				UE_LOG(LogNiagara, Error, TEXT("Grid2DCollectionReader failed to bind to collection for Emitter: %s and DataInterface: %s.  Resolved data interface count didn't match exec context data interface count."), *this->EmitterName, *this->DIName);
-				return false;
-			}
 
 			FString FullName = FString("Emitter.") + DIName;
-			for (int32 Index = 0; Index < DataInterfaces.Num(); ++Index)
+			int Index = 0;
+
+			// #todo(dmp): we are looking at the UObjects that define the DIs here 
+
+			for (UNiagaraDataInterface* Interface : DataInterfaces)
 			{
-				UNiagaraDataInterface* Interface = DataInterfaces[Index];
-				const FNiagaraScriptResolvedDataInterfaceInfo& Info = DataInterfaceInfo[Index];
-				if (Info.TargetParameterReference.ParameterFullName.GetPlainNameString() == FullName ||
-					Info.ResolvedParameterReference.ParameterFullName.GetPlainNameString() == FullName)
+				if (DataInterfaceInfo[Index].CompileName.GetPlainNameString() == FullName)
 				{
-					GridInterface = Cast<UNiagaraDataInterfaceGrid2DCollection>(Interface);
+					GridInterface = static_cast<UNiagaraDataInterfaceGrid2DCollection*>(Interface);
 					ProxyToUse = Interface->GetProxy();
 					break;
 				}
+				++Index;
 			}
 		}
 

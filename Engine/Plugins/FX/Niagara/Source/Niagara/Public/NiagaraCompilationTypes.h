@@ -58,6 +58,9 @@ struct FNiagaraScriptAsyncCompileData
 
 	UPROPERTY()
 	TArray<FNiagaraVariable> RapidIterationParameters;
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UNiagaraDataInterface>> NamedDataInterfaces;
 };
 
 USTRUCT()

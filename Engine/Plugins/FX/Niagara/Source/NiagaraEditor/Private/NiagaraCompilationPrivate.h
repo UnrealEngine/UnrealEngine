@@ -291,10 +291,9 @@ public:
 
 	virtual bool IsDuplicateDataFor(UNiagaraSystem* InSystem, UNiagaraEmitter* InEmitter, UNiagaraScript* InScript) const override;
 	virtual void GetDuplicatedObjects(TArray<UObject*>& Objects) override;
-	virtual const TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>& GetGraphInputDataInterfaces() override;
+	virtual const TMap<FName, UNiagaraDataInterface*>& GetObjectNameMap() override;
 	virtual const UNiagaraScriptSourceBase* GetScriptSource() const override;
 	UNiagaraDataInterface* GetDuplicatedDataInterfaceCDOForClass(UClass* Class) const;
-	FNiagaraGraphInputDataInterfaceKey GetGraphInputDataInterfaceKey(const UNiagaraDataInterface& DataInterface) const;
 
 	TArray<FNiagaraParameterMapHistory>& GetPrecomputedHistories() { return PrecompiledHistories; }
 	const TArray<FNiagaraParameterMapHistory>& GetPrecomputedHistories() const { return PrecompiledHistories; }
@@ -336,11 +335,10 @@ public:
 	};
 
 	TSharedPtr<TMap<const UNiagaraGraph*, TArray<FDuplicatedGraphData>>> SharedSourceGraphToDuplicatedGraphsMap;
-	TSharedPtr<TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*>> SharedDuplicatedGraphInputDataInterfaces;
+	TSharedPtr<TMap<FName, UNiagaraDataInterface*>> SharedNameToDuplicatedDataInterfaceMap;
 	TSharedPtr<TMap<UClass*, UNiagaraDataInterface*>> SharedDataInterfaceClassToDuplicatedCDOMap;
 
 protected:
-	void CollectDuplicatedDataInterfaces(UNiagaraGraph* DuplicateGraph, FName SourceGraphPath);
 	void DuplicateReferencedGraphsRecursive(UNiagaraGraph* InGraph, const FCompileConstantResolver& ConstantResolver, TMap<UNiagaraNodeFunctionCall*, ENiagaraScriptUsage> FunctionsWithUsage);
 private:
 	TArray<TWeakObjectPtr<UNiagaraScriptSource>> TrackedScriptSourceCopies;

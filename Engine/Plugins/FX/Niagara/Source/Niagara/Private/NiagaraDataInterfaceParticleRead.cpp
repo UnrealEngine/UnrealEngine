@@ -8,7 +8,6 @@
 #include "NiagaraGPUSystemTick.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraSimStageData.h"
-#include "NiagaraSystemImpl.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraShaderParametersBuilder.h"
 
@@ -2408,24 +2407,20 @@ void UNiagaraDataInterfaceParticleRead::GetFeedback(UNiagaraSystem* Asset, UNiag
 		return false;
 	}();
 
-	Asset->ForEachScriptWithRuntimeData([&](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
-	{
-		const TArray<FNiagaraScriptDataInterfaceCompileInfo>& CompileInfos = Script->GetVMExecutableData().DataInterfaceInfo;
-		TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ResolvedInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
-		if (CompileInfos.Num() != ResolvedInfos.Num())
-		{
-			return;
-		}
 
-		for (int32 Idx = 0; Idx < CompileInfos.Num(); Idx++)
+	for (const auto Script : Scripts)
+	{
+		const TArray<FNiagaraScriptDataInterfaceInfo>& CachedDefaultDIs = Script->GetCachedDefaultDataInterfaces();
+
+		for (int32 Idx = 0; Idx < Script->GetVMExecutableData().DataInterfaceInfo.Num(); Idx++)
 		{
-			const auto& DIInfo = CompileInfos[Idx];
-			if (DIInfo.Type.GetClass() != GetClass())
+			const auto& DIInfo = Script->GetVMExecutableData().DataInterfaceInfo[Idx];
+			if (!DIInfo.MatchesClass(GetClass()))
 			{
 				continue;
 			}
 
-			if (ResolvedInfos[Idx].ResolvedDataInterface == nullptr || !ResolvedInfos[Idx].ResolvedDataInterface->Equals(this))
+			if (!CachedDefaultDIs.IsValidIndex(Idx) || CachedDefaultDIs[Idx].DataInterface == nullptr || !CachedDefaultDIs[Idx].DataInterface->Equals(this))
 			{
 				continue;
 			}
@@ -2493,7 +2488,7 @@ void UNiagaraDataInterfaceParticleRead::GetFeedback(UNiagaraSystem* Asset, UNiag
 				}
 			}
 		}
-	});
+	}
 
 	// If we found persistent ID functions in use and the target emitter isn't set to expose them, trigger a fixable warning.
 	FVersionedNiagaraEmitterData* EmitterData = FoundSourceEmitter.GetEmitterData();

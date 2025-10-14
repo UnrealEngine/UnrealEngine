@@ -87,15 +87,13 @@ bool operator==(const FVMExternalFunctionBindingInfo& Lhs, const FVMExternalFunc
 
 bool operator==(const FNiagaraScriptDataInterfaceCompileInfo& Lhs, const FNiagaraScriptDataInterfaceCompileInfo& Rhs)
 {
-	return Lhs.Id == Rhs.Id
-		&& Lhs.Name == Rhs.Name
+	return Lhs.Name == Rhs.Name
 		&& Lhs.UserPtrIdx == Rhs.UserPtrIdx
 		&& Lhs.Type == Rhs.Type
 		&& Lhs.RegisteredFunctions == Rhs.RegisteredFunctions
-		&& Lhs.SourceGraphInputDataInterfaceKey == Rhs.SourceGraphInputDataInterfaceKey
-		&& Lhs.SourceExternalParameter == Rhs.SourceExternalParameter
-		&& Lhs.SourceScriptDIIndex == Rhs.SourceScriptDIIndex
-		&& Lhs.TargetParameter == Rhs.TargetParameter;
+		&& Lhs.RegisteredParameterMapRead == Rhs.RegisteredParameterMapRead
+		&& Lhs.RegisteredParameterMapWrite == Rhs.RegisteredParameterMapWrite
+		&& Lhs.bIsPlaceholder == Rhs.bIsPlaceholder;
 }
 
 bool operator==(const FNiagaraShaderScriptParametersMetadata& Lhs, const FNiagaraShaderScriptParametersMetadata& Rhs)
@@ -334,7 +332,7 @@ public:
 					FNiagaraVMExecutableDataId UpdatedCompileId;
 					TargetScript->ComputeVMCompilationId(UpdatedCompileId, FGuid());
 
-					TMap<FNiagaraGraphInputDataInterfaceKey, UNiagaraDataInterface*> GraphInputDataInterfaces;
+					TMap<FName, UNiagaraDataInterface*> ObjectNameMap;
 
 					// The original implementation would generate DI references from the compilation data (unless things were pulled from
 					// the DDC).  We will always pull the data from the target scripts so that we can avoid any weird caching issues with
@@ -343,14 +341,15 @@ public:
 					// when the compilation results are applied.
 					if (const UNiagaraScriptSourceBase* ScriptSource = TargetScript->GetLatestSource())
 					{
-						GraphInputDataInterfaces = ScriptSource->CollectGraphInputDataInterfaces(*Options.System, TargetScript->GetUsage(), TargetScript->GetUsageId(), ScriptCompileData.UniqueEmitterName);
+						ObjectNameMap = ScriptSource->ComputeObjectNameMap(*Options.System, TargetScript->GetUsage(), TargetScript->GetUsageId(), ScriptCompileData.UniqueEmitterName);
 					}
 
 					constexpr bool bApplyRapidIterationParameters = false;
 					TargetScript->SetVMCompilationResults(
 						UpdatedCompileId,
 						*ScriptCompileData.ExeData,
-						GraphInputDataInterfaces,
+						ScriptCompileData.UniqueEmitterName,
+						ObjectNameMap,
 						bApplyRapidIterationParameters);
 
 					if (!ScriptCompileData.CompiledShaders.IsEmpty())

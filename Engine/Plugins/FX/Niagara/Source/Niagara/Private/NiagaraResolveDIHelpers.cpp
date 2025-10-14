@@ -9,7 +9,6 @@
 #include "NiagaraScript.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
-#include "NiagaraSystemImpl.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -17,520 +16,477 @@
 
 namespace FNiagaraResolveDIHelpers
 {
-	struct FScriptDefaultData
+	struct FDataInterfaceSourceEmitterNamePair
 	{
-		TMap<FNiagaraScriptDataInterfaceCompileId, UNiagaraDataInterface*> InternalDefaultMap;
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*> ParameterDefaultMap;
+		UNiagaraDataInterface* DataInterface;
+		FName SourceName;
+		FString SourceEmitterName;
 	};
 
-	/** Collects all valid DI instances from a set of data interface compile infos and maps them by compile id or parameter reference,
-		depending on the source. */
-	void CollectScriptInternalDefaultDIs(
-		const TArray<FNiagaraScriptDataInterfaceCompileInfo>& ScriptDataInterfaceCompileInfo,
-		TConstArrayView<FNiagaraScriptDataInterfaceDefaultInfo> ScriptCachedDefaultDataInterfaces,
-		FScriptDefaultData& OutScriptDefaultData)
+	void CollectDIReadsAssignmentsAndBindingsForScript(
+		const UNiagaraScript* TargetScript,
+		const UNiagaraSystem* System,
+		const FString& EmitterName,
+		TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>& OutVariableReadMap,
+		TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>& OutVariableAssignmentMap,
+		TMap<FNiagaraVariableBase, FNiagaraVariableBase>& OutVariableBindingMap,
+		TArray<FText>& OutErrorMessages)
 	{
-		for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo : ScriptDataInterfaceCompileInfo)
+		if (TargetScript == nullptr)
 		{
-			// First collect the default data interfaces defined in the graphs.
-			const FNiagaraScriptDataInterfaceDefaultInfo* DataInterfaceDefaultInfo = ScriptCachedDefaultDataInterfaces.FindByPredicate(
-				[&DataInterfaceCompileInfo](const FNiagaraScriptDataInterfaceDefaultInfo& CachedDefaultInfo)
-				{ return CachedDefaultInfo.Id == DataInterfaceCompileInfo.Id && CachedDefaultInfo.DataInterface != nullptr; });
-			if (DataInterfaceDefaultInfo != nullptr)
+			return;
+		}
+
+		for (const FNiagaraScriptDataInterfaceInfo& CachedDefaultDataInterface : TargetScript->GetCachedDefaultDataInterfaces())
+		{
+			if (CachedDefaultDataInterface.RegisteredParameterMapWrite != NAME_None)
 			{
-				OutScriptDefaultData.InternalDefaultMap.Add(DataInterfaceCompileInfo.Id, DataInterfaceDefaultInfo->DataInterface);
-				if (DataInterfaceCompileInfo.TargetParameter.IsValid())
+				FNiagaraVariable WriteVariable(CachedDefaultDataInterface.Type, CachedDefaultDataInterface.RegisteredParameterMapWrite);
+				if (EmitterName.IsEmpty() == false)
 				{
-					// NOTE: We shouldn't need to collect these here since it should be handled in the resolve, but this is needed to handle legacy 
-					// content where an update script defines a data interface that's used in spawn.  This should be handled by fail if not 
-					// set for data interfaces if that's ever implemented.
-					OutScriptDefaultData.ParameterDefaultMap.Add(DataInterfaceCompileInfo.TargetParameter, DataInterfaceDefaultInfo->DataInterface);
+					WriteVariable = FNiagaraUtilities::ResolveAliases(WriteVariable, FNiagaraAliasContext().ChangeEmitterNameToEmitter(EmitterName));
+				}
+
+				// Handle reads and bindings.
+				if (CachedDefaultDataInterface.RegisteredParameterMapRead != NAME_None)
+				{
+					FNiagaraVariable ReadVariable(CachedDefaultDataInterface.Type, CachedDefaultDataInterface.RegisteredParameterMapRead);
+					if (EmitterName.IsEmpty() == false)
+					{
+						ReadVariable = FNiagaraUtilities::ResolveAliases(ReadVariable, FNiagaraAliasContext().ChangeEmitterToEmitterName(EmitterName));
+					}
+
+					FDataInterfaceSourceEmitterNamePair* CurrentRead = OutVariableReadMap.Find(ReadVariable);
+					if (CurrentRead == nullptr)
+					{
+						FDataInterfaceSourceEmitterNamePair& NewRead = OutVariableReadMap.Add(ReadVariable);
+						NewRead.DataInterface = CachedDefaultDataInterface.DataInterface;
+						NewRead.SourceName = CachedDefaultDataInterface.Name;
+						NewRead.SourceEmitterName = CachedDefaultDataInterface.SourceEmitterName;
+					}
+
+					if (ReadVariable != WriteVariable)
+					{
+						FNiagaraVariableBase* CurrentBinding = OutVariableBindingMap.Find(WriteVariable);
+						if (CurrentBinding != nullptr)
+						{
+							if (*CurrentBinding != ReadVariable)
+							{
+								OutErrorMessages.Add(FText::Format(
+									LOCTEXT("MultipleBindingsFormat", "A data interface parameter was the target of multiple bindings in a single system.  The data interface used in the simulation may be incorrect.  Target Parameter: {0} First Read: {1} Current Read: {2}"),
+									FText::FromName(WriteVariable.GetName()),
+									FText::FromName(CurrentBinding->GetName()),
+									FText::FromName(ReadVariable.GetName())));
+							}
+						}
+						else
+						{
+							{
+								OutVariableBindingMap.Add(WriteVariable, ReadVariable);
+							}
+						}
+					}
+				}
+		
+				// Handle assignments
+				FDataInterfaceSourceEmitterNamePair* CurrentAssignment = OutVariableAssignmentMap.Find(WriteVariable);
+				if (CurrentAssignment != nullptr)
+				{
+					if (CurrentAssignment->DataInterface != CachedDefaultDataInterface.DataInterface)
+					{
+						OutErrorMessages.Add(FText::Format(
+							LOCTEXT("MultipleAssignmentsFormat", "A data interface parameter was the target of an assignment multiple times in a single system.  The data interface used in the simulation may be incorrect.  Target Parameter: {0} First Assignment: {1} Current Assignment: {2}"),
+							FText::FromName(WriteVariable.GetName()),
+							FText::FromName(CurrentAssignment->SourceName),
+							FText::FromName(CachedDefaultDataInterface.Name)));
+					}
+				}
+				else
+				{
+					FDataInterfaceSourceEmitterNamePair& NewAssignment = OutVariableAssignmentMap.Add(WriteVariable);
+					NewAssignment.DataInterface = CachedDefaultDataInterface.DataInterface;
+					NewAssignment.SourceName = CachedDefaultDataInterface.Name;
+					NewAssignment.SourceEmitterName = CachedDefaultDataInterface.SourceEmitterName;
 				}
 			}
 		}
 	}
 
-	/** Creates default instances of DIs for NPC data interfaces reads.  The NPC data interfaces are not available at compile time and will likely
-		be replaced at runtime, but we need valid instances for safety and to avoid creating them at runtime if they're missing. */
-	void CreateScriptNPCDefaults(UObject& OwnerForCreatedDIs, const TArray<FNiagaraScriptDataInterfaceCompileInfo>& ScriptDataInterfaceCompileInfo,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& OutSystemExternalParameterDefaultMap)
-	{
-		for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo : ScriptDataInterfaceCompileInfo)
-		{
-			if (DataInterfaceCompileInfo.SourceExternalParameter.HasFlags(ENiagaraCompileParameterReferenceFlags::NPC) &&
-				OutSystemExternalParameterDefaultMap.Contains(DataInterfaceCompileInfo.SourceExternalParameter) == false)
-			{
-				UNiagaraDataInterface* NPCDefault = NewObject<UNiagaraDataInterface>(&OwnerForCreatedDIs, DataInterfaceCompileInfo.Type.GetClass());
-				OutSystemExternalParameterDefaultMap.Add(DataInterfaceCompileInfo.SourceExternalParameter, NPCDefault);
-			}
-		}
-	}
-
-	/** Collects default DI instances for all scripts in a system. */
-	void CollectScriptDIResolveDataForSystem(
-		const UNiagaraSystem& System,
-		UObject& OwnerForCreatedDIs,
-		TMap<FGuid, FScriptDefaultData>& OutScriptDefaultDataMap,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& OutSystemExternalParameterDefaultMap,
+	void CollectDIReadsAssignmentsAndBindings(
+		const UNiagaraSystem* System,
+		TMap<FGuid, TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>>& OutEmitterIdToVariableReadsMap,
+		TMap<FGuid, TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>>& OutEmitterIdToVariableAssignmentsMap,
+		TMap<FGuid, TMap<FNiagaraVariableBase, FNiagaraVariableBase>>& OutEmitterIdToVariableBindingsMap,
 		TArray<FText>& OutErrorMessages)
 	{
-		// First add the user parameters as external defaults.
-		const FNiagaraParameterStore& InstanceParameters = System.GetSystemCompiledData().InstanceParamStore;
+		TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> VariableReadMap;
+		TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> VariableAssignmentMap;
+		TMap<FNiagaraVariableBase, FNiagaraVariableBase> VariableBindingMap;
+
+		// Add user parameters as assignments.
+		const FNiagaraParameterStore& InstanceParameters = System->GetSystemCompiledData().InstanceParamStore;
 		for (const FNiagaraVariableWithOffset& UserParameterWithOffset : InstanceParameters.ReadParameterVariables())
 		{
 			if (UserParameterWithOffset.IsDataInterface())
 			{
-				FNiagaraCompileParameterReference UserParameterReference = FNiagaraCompileParameterReference(
-					UserParameterWithOffset.GetName(), FGuid(), ENiagaraCompileParameterReferenceFlags::User);
 				UNiagaraDataInterface* DataInterface = InstanceParameters.GetDataInterface(UserParameterWithOffset.Offset);
-				if (DataInterface == nullptr)
+				if (DataInterface != nullptr)
 				{
-					DataInterface = NewObject<UNiagaraDataInterface>(&OwnerForCreatedDIs, UserParameterWithOffset.GetType().GetClass());
+					FDataInterfaceSourceEmitterNamePair& NewAssignment = VariableAssignmentMap.Add(UserParameterWithOffset);
+					NewAssignment.DataInterface = DataInterface;
+					NewAssignment.SourceEmitterName = FString();
 				}
-				OutSystemExternalParameterDefaultMap.Add(UserParameterReference, DataInterface);
 			}
 		}
 
-		auto HandleScript = [&OwnerForCreatedDIs,&OutScriptDefaultDataMap,&OutSystemExternalParameterDefaultMap]
-			(const FNiagaraEmitterHandle* OwningEmitterHandle, const UNiagaraScript* Script, FScriptDefaultData& ScriptDefaultData)
-		{
-			CollectScriptInternalDefaultDIs(Script->GetVMExecutableData().DataInterfaceInfo, Script->GetCachedGraphDefaultDataInterfaces(), ScriptDefaultData);
-			CreateScriptNPCDefaults(OwnerForCreatedDIs, Script->GetVMExecutableData().DataInterfaceInfo, OutSystemExternalParameterDefaultMap);
-		};
+		// Collect system and emitter scripts.
+		CollectDIReadsAssignmentsAndBindingsForScript(System->GetSystemSpawnScript(), System, FString(), VariableReadMap, VariableAssignmentMap, VariableBindingMap, OutErrorMessages);
+		CollectDIReadsAssignmentsAndBindingsForScript(System->GetSystemUpdateScript(), System, FString(), VariableReadMap, VariableAssignmentMap, VariableBindingMap, OutErrorMessages);
+		OutEmitterIdToVariableReadsMap.Add(FGuid(), VariableReadMap);
+		OutEmitterIdToVariableAssignmentsMap.Add(FGuid(), VariableAssignmentMap);
+		OutEmitterIdToVariableBindingsMap.Add(FGuid(), VariableBindingMap);
 
-		FScriptDefaultData& SystemScriptDefaultData = OutScriptDefaultDataMap.Add(FGuid());
-		HandleScript(nullptr, System.GetSystemSpawnScript(), SystemScriptDefaultData);
-		HandleScript(nullptr, System.GetSystemUpdateScript(), SystemScriptDefaultData);
-
-		for (const FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
+		// Collect emitter scripts.
+		for (const FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
 		{
-			FVersionedNiagaraEmitterData* VersionedNiagaraEmitterData = EmitterHandle.GetIsEnabled() ? EmitterHandle.GetEmitterData() : nullptr;
+			if (EmitterHandle.GetIsEnabled() == false)
+			{
+				continue;
+			}
+
+			FVersionedNiagaraEmitterData* VersionedNiagaraEmitterData = EmitterHandle.GetEmitterData();
 			if (VersionedNiagaraEmitterData == nullptr)
 			{
 				continue;
 			}
 
-			FScriptDefaultData& EmitterScriptDefaultData = OutScriptDefaultDataMap.Add(EmitterHandle.GetId());
-			HandleScript(&EmitterHandle, VersionedNiagaraEmitterData->SpawnScriptProps.Script, EmitterScriptDefaultData);
-			HandleScript(&EmitterHandle, VersionedNiagaraEmitterData->UpdateScriptProps.Script, EmitterScriptDefaultData);
+			TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> EmitterVariableReadMap = VariableReadMap;
+			TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> EmitterVariableAssignmentMap = VariableAssignmentMap;
+			TMap<FNiagaraVariableBase, FNiagaraVariableBase> EmitterVariableBindingMap = VariableBindingMap;
+
+			CollectDIReadsAssignmentsAndBindingsForScript(VersionedNiagaraEmitterData->SpawnScriptProps.Script, System, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterVariableBindingMap, OutErrorMessages);
+			CollectDIReadsAssignmentsAndBindingsForScript(VersionedNiagaraEmitterData->UpdateScriptProps.Script, System, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterVariableBindingMap, OutErrorMessages);
+
 			for (const FNiagaraEventScriptProperties& EventHandler : VersionedNiagaraEmitterData->GetEventHandlers())
 			{
-				HandleScript(&EmitterHandle, EventHandler.Script, EmitterScriptDefaultData);
+				CollectDIReadsAssignmentsAndBindingsForScript(EventHandler.Script, System, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterVariableBindingMap, OutErrorMessages);
 			}
-			if (VersionedNiagaraEmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim)
+
+			for (const UNiagaraSimulationStageBase* SimulationStage : VersionedNiagaraEmitterData->GetSimulationStages())
 			{
-				HandleScript(&EmitterHandle, VersionedNiagaraEmitterData->GetGPUComputeScript(), EmitterScriptDefaultData);
+				if (SimulationStage == nullptr || SimulationStage->bEnabled == false)
+				{
+					continue;
+				}
+				CollectDIReadsAssignmentsAndBindingsForScript(SimulationStage->Script, System, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterVariableBindingMap, OutErrorMessages);
 			}
+
+			OutEmitterIdToVariableReadsMap.Add(EmitterHandle.GetId(), EmitterVariableReadMap);
+			OutEmitterIdToVariableAssignmentsMap.Add(EmitterHandle.GetId(), EmitterVariableAssignmentMap);
+			OutEmitterIdToVariableBindingsMap.Add(EmitterHandle.GetId(), EmitterVariableBindingMap);
 		}
 	}
 
-	/** Initializes the runtime compiled data map for all scrips in the system. */
-	void ResetResolvedDIsForSystem(const UNiagaraSystem& System, TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& OutScriptRuntimeCompiledDataMap)
+	void CompactBindings(const TMap<FNiagaraVariableBase, FNiagaraVariableBase>& InVariableBindingMap, TMap<FNiagaraVariableBase, FNiagaraVariableBase>& OutCompactedVariableBindingMap, TArray<FText>& OutErrorMessages)
 	{
-		System.ForEachScriptWithOwningContext([&OutScriptRuntimeCompiledDataMap]
-			(const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
+		TArray<FNiagaraVariableBase> SourceVariables;
+		InVariableBindingMap.GetKeys(SourceVariables);
+		TMap<FNiagaraVariableBase, FNiagaraVariableBase> CompactedVariableBindingMap;
+		for (const FNiagaraVariableBase& SourceVariable : SourceVariables)
 		{
-			FGuid EmitterHandleId = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetId() : FGuid();
-			FNiagaraScriptDataKey ScriptDataKey = FNiagaraScriptDataKey(EmitterHandleId, Script->GetUsage(), Script->GetUsageId());
-			FNiagaraScriptRuntimeCompiledData& ScriptRuntimeCompiledData = OutScriptRuntimeCompiledDataMap.FindOrAdd(ScriptDataKey);
-			ScriptRuntimeCompiledData.ResolvedDataInterfaces.Empty(Script->GetVMExecutableData().DataInterfaceInfo.Num());
-			ScriptRuntimeCompiledData.ResolvedDataInterfaces.AddDefaulted(Script->GetVMExecutableData().DataInterfaceInfo.Num());
-			ScriptRuntimeCompiledData.ResolvedUserDataInterfaceBindings.Empty();
-			ScriptRuntimeCompiledData.ResolvedNpcDataInterfaceBindings.Empty();
-		});
-	}
-
-	/** Converts the system external parameter default map to an emitter specific parameter default map for use by particle scripts in that
-		emitter. This step is necessary since emitter parameter data interfaces are collected from the system script and their parameter references
-		include the emitter guid to disambiguate them.  Emitter parameter references in particle scripts do not include emitter specific information
-		so the emitter guid must be stripped from them so that they can correctly resolve.  We also filter out emitter parameters DIs for other emitters
-		here. */
-	void CreateEmitterSpecificParameterDefaults(
-		FGuid TargetEmitterHandleId,
-		const TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& InExternalParameterDefaultMap,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& OutEmitterExternalParameterDefaultMap)
-	{
-		for (const TPair<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& ExternalParameterDefaultPair : InExternalParameterDefaultMap)
-		{
-			const FNiagaraCompileParameterReference& ExternalParameterReference = ExternalParameterDefaultPair.Key;
-			UNiagaraDataInterface* ExternalDataInterface = ExternalParameterDefaultPair.Value;
-			if (ExternalParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::Emitter))
+			FNiagaraVariableBase BoundVariable;
+			const FNiagaraVariableBase* CurrentBoundVariable = &SourceVariable;
+			TSet<FNiagaraVariableBase> SeenBoundVariables;
+			bool bCircularReferenceDetected = false;
+			while (CurrentBoundVariable != nullptr && bCircularReferenceDetected == false)
 			{
-				if (ExternalParameterReference.EmitterHandleId == TargetEmitterHandleId)
+				SeenBoundVariables.Add(*CurrentBoundVariable);
+				BoundVariable = *CurrentBoundVariable;
+				CurrentBoundVariable = InVariableBindingMap.Find(BoundVariable);
+				if (CurrentBoundVariable != nullptr && SeenBoundVariables.Contains(*CurrentBoundVariable))
 				{
-					FNiagaraCompileParameterReference EmitterParameterReference(ExternalParameterReference.ParameterFullName, FGuid(), ExternalParameterReference.Flags);
-					OutEmitterExternalParameterDefaultMap.Add(EmitterParameterReference, ExternalDataInterface);
+					bCircularReferenceDetected = true;
+					OutErrorMessages.Add(FText::Format(
+						LOCTEXT("CircularDependencyWarningFormat", "A data interface parameter circular dependency was found.  The data interface used in the simulation may be incorrect.  Target Parameter: {0} Resolved Parameter: {1}"),
+						FText::FromName(SourceVariable.GetName()),
+						FText::FromName(CurrentBoundVariable->GetName())));
 				}
 			}
-			else
-			{
-				OutEmitterExternalParameterDefaultMap.Add(ExternalParameterDefaultPair);
-			}
+			OutCompactedVariableBindingMap.Add(SourceVariable, BoundVariable);
 		}
 	}
 
-	/** Collects resolved data interfaces for parameters that can be referenced external to the script and maps them by parameter reference for use by
-		dependent scripts. */
-	void CollectExternalParameterDefaults(
-		const TArray<FNiagaraScriptResolvedDataInterfaceInfo>& ResolvedDataInterfaces,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& ExternalParameterDefaultMap)
+	void ResolveDIsForScript(
+		const UNiagaraSystem* System,
+		UNiagaraScript* TargetScript,
+		const FString& EmitterName,
+		const TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>& VariableReadMap,
+		const TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>& VariableAssignmentMap,
+		const TMap<FNiagaraVariableBase, FNiagaraVariableBase>& CompactedVariableBindingMap,
+		FNiagaraScriptRuntimeCompiledData& OutScriptRuntimeCompiledData,
+		TArray<FText>& OutErrorMessages)
 	{
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ResolvedDataInterfaces)
+		if (TargetScript == nullptr)
 		{
-			if (ResolvedDataInterfaceData.TargetParameterReference.IsValid() &&
-				ResolvedDataInterfaceData.TargetParameterReference.IsScriptInternalReference() == false &&
-				ResolvedDataInterfaceData.ResolvedDataInterface != nullptr &&
-				ExternalParameterDefaultMap.Contains(ResolvedDataInterfaceData.TargetParameterReference) == false)
-			{
-				ExternalParameterDefaultMap.Add(ResolvedDataInterfaceData.TargetParameterReference, ResolvedDataInterfaceData.ResolvedDataInterface);
-			}
+			return;
 		}
-	}
-
-	/** Collects default DI instances for unresolved system parameters which were created while resolving particle scripts within an emitter.  The instances are added to a map
-		for the system so that they will be shared among particle scripts in different emitters referencing the same system parameter. */
-	void CollectSystemUnresolvedExternalParameterDefaults(
-		const TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& EmitterUnresolvedExternalParameterDefaultMap,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& SystemUnresolvedExternalParameterDefaultMap)
-	{
-		for (const TPair<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& EmitterUnresolvedExternalParameterDefaultPair : EmitterUnresolvedExternalParameterDefaultMap)
+		TArray<FNiagaraScriptResolvedDataInterfaceInfo> ResolvedDataInterfaces;
+		ResolvedDataInterfaces.Reserve(TargetScript->GetCachedDefaultDataInterfaces().Num());
+		TArray<FNiagaraResolvedUserDataInterfaceBinding> UserDataInterfaceBindings;
+		int32 ResolvedDataInterfaceIndex = 0;
+		TSet<FNiagaraVariableBase> ParameterStoreVariables;
+		for (const FNiagaraScriptDataInterfaceInfo& CachedDefaultDataInterface : TargetScript->GetCachedDefaultDataInterfaces())
 		{
-			const FNiagaraCompileParameterReference& EmitterUnresolvedExternalParameterReference = EmitterUnresolvedExternalParameterDefaultPair.Key;
-			if (EmitterUnresolvedExternalParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::System) && 
-				SystemUnresolvedExternalParameterDefaultMap.Contains(EmitterUnresolvedExternalParameterReference) == false)
-			{
-				UNiagaraDataInterface* UnresolvedExternalDataInterface = EmitterUnresolvedExternalParameterDefaultPair.Value;
-				SystemUnresolvedExternalParameterDefaultMap.Add(EmitterUnresolvedExternalParameterReference, UnresolvedExternalDataInterface);
-			}
-		}
-	}
+			FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface = ResolvedDataInterfaces.AddDefaulted_GetRef();
+			ResolvedDataInterface.Name = CachedDefaultDataInterface.Name;
+			ResolvedDataInterface.CompileName = CachedDefaultDataInterface.CompileName;
+			ResolvedDataInterface.UserPtrIdx = CachedDefaultDataInterface.UserPtrIdx;
 
-	/** Resolves data interfaces for a set of data interface compile infos using previously discovered or created instances. */
-	void ResolveDIParametersAndDefaults(
-		const TArray<FNiagaraScriptDataInterfaceCompileInfo>& ScriptDataInterfaceCompileInfo,
-		const TMap<FNiagaraScriptDataInterfaceCompileId, UNiagaraDataInterface*>& InternalDefaultMap,
-		const TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& ParameterDefaultMap,
-		const TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& ExternalParameterDefaultMap,
-		const TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& UnresolvedExternalParameterDefaultMap,
-		const TOptional<ENiagaraScriptUsage>& ScriptUsageFilter,
-		TArray<FNiagaraScriptResolvedDataInterfaceInfo>& OutResolvedDataInterfaces)
-	{
-		for (int32 ScriptDIIndex = 0; ScriptDIIndex < ScriptDataInterfaceCompileInfo.Num(); ScriptDIIndex++)
-		{
-			const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo = ScriptDataInterfaceCompileInfo[ScriptDIIndex];
-			if (ScriptUsageFilter.IsSet() && DataInterfaceCompileInfo.Id.GetScriptUsage() != ScriptUsageFilter.GetValue())
+			if (CachedDefaultDataInterface.RegisteredParameterMapRead != NAME_None)
 			{
-				continue;
-			}
-
-			UNiagaraDataInterface* ResolvedDataInterfaceInstance = nullptr;
-			FNiagaraCompileParameterReference ResolvedParameterReference;
-			if (DataInterfaceCompileInfo.SourceExternalParameter.IsValid())
-			{
-				UNiagaraDataInterface*const* ExternalDefaultPtr = ExternalParameterDefaultMap.Find(DataInterfaceCompileInfo.SourceExternalParameter);
-				if (ExternalDefaultPtr != nullptr && *ExternalDefaultPtr != nullptr)
+				// If this DI is read from a parameter try to resolve it through the binding and assignment or read maps.
+				FNiagaraVariable ReadVariable(CachedDefaultDataInterface.Type, CachedDefaultDataInterface.RegisteredParameterMapRead);
+				if (EmitterName.IsEmpty() == false)
 				{
-					ResolvedDataInterfaceInstance = *ExternalDefaultPtr;
-					ResolvedParameterReference = DataInterfaceCompileInfo.SourceExternalParameter;
+					ReadVariable = FNiagaraUtilities::ResolveAliases(ReadVariable, FNiagaraAliasContext().ChangeEmitterToEmitterName(EmitterName));
+				}
+
+				const FNiagaraVariableBase* BoundVariable = CompactedVariableBindingMap.Find(ReadVariable);
+				if (BoundVariable == nullptr)
+				{
+					BoundVariable = &ReadVariable;
+				}
+
+				const FDataInterfaceSourceEmitterNamePair* BoundDataInterface = VariableAssignmentMap.Find(*BoundVariable);
+				if (BoundDataInterface == nullptr)
+				{
+					// If the data interface was not written to explicitly, then it needs to use the default which was cached in the first read.
+					BoundDataInterface = VariableReadMap.Find(*BoundVariable);
+				}
+
+				/*
+				if (BoundDataInterface == nullptr)
+				{
+					OutErrorMessages.Add(FText::Format(
+						LOCTEXT("MissingReadDataInterface", "A data interface was read from the parameter map, but its default could not be found.  The data interface used in the simulation may be incorrect.  Read Parameter: {0} Bound Parameter: {1}"),
+						FText::FromName(ReadVariable.GetName()),
+						FText::FromName(BoundVariable->GetName())));
+				}
+				*/
+
+				if (BoundDataInterface != nullptr && ParameterStoreVariables.Contains(ReadVariable) == false)
+				{
+					ResolvedDataInterface.ResolvedVariable = *BoundVariable;
+					ResolvedDataInterface.ParameterStoreVariable = ReadVariable;
+					ResolvedDataInterface.bIsInternal = false;
+					ResolvedDataInterface.ResolvedDataInterface = BoundDataInterface->DataInterface;
+					ResolvedDataInterface.ResolvedSourceEmitterName = BoundDataInterface->SourceEmitterName;
+					ParameterStoreVariables.Add(ResolvedDataInterface.ParameterStoreVariable);
+				}
+
+				if (FNiagaraUserRedirectionParameterStore::IsUserParameter(*BoundVariable))
+				{
+					const FNiagaraParameterStore& InstanceParameters = System->GetSystemCompiledData().InstanceParamStore;
+					const int32* UserParameterIndex = InstanceParameters.FindParameterOffset(*BoundVariable);
+					if (UserParameterIndex != nullptr && *UserParameterIndex != INDEX_NONE)
+					{
+						UserDataInterfaceBindings.Add(FNiagaraResolvedUserDataInterfaceBinding(*UserParameterIndex, ResolvedDataInterfaceIndex));
+					}
+				}
+			}
+			else if (CachedDefaultDataInterface.RegisteredParameterMapWrite != NAME_None)
+			{
+				FNiagaraVariable WriteVariable(CachedDefaultDataInterface.Type, CachedDefaultDataInterface.RegisteredParameterMapWrite);
+				const FDataInterfaceSourceEmitterNamePair* DataInterfaceAssignment = VariableAssignmentMap.Find(WriteVariable);
+				if (DataInterfaceAssignment != nullptr && ParameterStoreVariables.Contains(WriteVariable) == false)
+				{
+					ResolvedDataInterface.ResolvedVariable = WriteVariable;
+					ResolvedDataInterface.ParameterStoreVariable = WriteVariable;
+					ResolvedDataInterface.bIsInternal = false;
+					ResolvedDataInterface.ResolvedDataInterface = DataInterfaceAssignment->DataInterface;
+					ResolvedDataInterface.ResolvedSourceEmitterName = DataInterfaceAssignment->SourceEmitterName;
+					ParameterStoreVariables.Add(ResolvedDataInterface.ParameterStoreVariable);
+				}
+			}
+
+			if (ResolvedDataInterface.ResolvedDataInterface == nullptr)
+			{
+				// NPC variables will fail to resolve but we want to main that it's both external & not append the internal namespace
+				if ( FNiagaraVariable::IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString, ResolvedDataInterface.Name) )
+				{
+					FNiagaraVariable NPCVariable(CachedDefaultDataInterface.Type, ResolvedDataInterface.Name);
+					ResolvedDataInterface.ResolvedVariable = NPCVariable;
+					ResolvedDataInterface.ParameterStoreVariable = NPCVariable;
+					ResolvedDataInterface.bIsInternal = false;
+					ResolvedDataInterface.ResolvedDataInterface = CachedDefaultDataInterface.DataInterface;
+					ResolvedDataInterface.ResolvedSourceEmitterName = CachedDefaultDataInterface.SourceEmitterName;
 				}
 				else
 				{
-					// NOTE: This case handles legacy content where an update script defines a data interface that's used in spawn.  This
-					// should be handled by fail if not set for data interfaces if that's ever implemented.
-					UNiagaraDataInterface*const* ParameterDefaultPtr = ParameterDefaultMap.Find(DataInterfaceCompileInfo.SourceExternalParameter);
-					if (ParameterDefaultPtr != nullptr && *ParameterDefaultPtr != nullptr)
-					{
-						ResolvedDataInterfaceInstance = *ParameterDefaultPtr;
-						ResolvedParameterReference = DataInterfaceCompileInfo.SourceExternalParameter;
-					}
-					else
-					{
-						// NOTE: This case handles legacy content where there are multiple reads for a data interface that was never defined.  This
-						// should be handled by fail if not set for data interfaces if that's ever implemented.
-						UNiagaraDataInterface*const* UnresolvedExternalDefault = UnresolvedExternalParameterDefaultMap.Find(DataInterfaceCompileInfo.SourceExternalParameter);
-						if (UnresolvedExternalDefault != nullptr && *UnresolvedExternalDefault != nullptr)
-						{
-							// We don't set the resolved parameter here since it wasn't actually resolved, we only use the data interface so that
-							// we don't create multiple independent data interfaces for the same unresolved read.
-							ResolvedDataInterfaceInstance = *UnresolvedExternalDefault;
-						}
-					}
-				}
-			}
-			if (ResolvedDataInterfaceInstance == nullptr && DataInterfaceCompileInfo.SourceScriptDIIndex != INDEX_NONE)
-			{
-				if (ensureMsgf(DataInterfaceCompileInfo.SourceScriptDIIndex < ScriptDIIndex, TEXT("Data interface ordering is incorrect.")))
-				{
-					ResolvedDataInterfaceInstance = OutResolvedDataInterfaces[DataInterfaceCompileInfo.SourceScriptDIIndex].ResolvedDataInterface;
-					ResolvedParameterReference = OutResolvedDataInterfaces[DataInterfaceCompileInfo.SourceScriptDIIndex].ResolvedParameterReference;
-				}	
-			}
-			if (ResolvedDataInterfaceInstance == nullptr && DataInterfaceCompileInfo.SourceGraphInputDataInterfaceKey.IsValid())
-			{
-				UNiagaraDataInterface*const* InternalSourceDataInterfacePtr = InternalDefaultMap.Find(DataInterfaceCompileInfo.Id);
-				if (InternalSourceDataInterfacePtr != nullptr && *InternalSourceDataInterfacePtr != nullptr)
-				{
-					ResolvedDataInterfaceInstance = *InternalSourceDataInterfacePtr;
+					// If the DI was not read from a parameter or couldn't be found, use the one cached during compilation, and give it an internal
+					// name to prevent it from being bound incorrectly.
+					FNameBuilder NameBuilder;
+					NameBuilder.Append(FNiagaraConstants::InternalNamespaceString);
+					NameBuilder.AppendChar(TEXT('.'));
+					ResolvedDataInterface.Name.AppendString(NameBuilder);
+
+					FNiagaraVariable InternalVariable(CachedDefaultDataInterface.Type, FName(NameBuilder.ToString()));
+					ResolvedDataInterface.ResolvedVariable = InternalVariable;
+					ResolvedDataInterface.ParameterStoreVariable = InternalVariable;
+					ResolvedDataInterface.bIsInternal = true;
+					ResolvedDataInterface.ResolvedDataInterface = CachedDefaultDataInterface.DataInterface;
+					ResolvedDataInterface.ResolvedSourceEmitterName = CachedDefaultDataInterface.SourceEmitterName;
 				}
 			}
 
-			FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData = OutResolvedDataInterfaces[ScriptDIIndex];
-			ResolvedDataInterfaceData.OwningEmitterHandleId = DataInterfaceCompileInfo.Id.GetEmitterHandleId();
-			ResolvedDataInterfaceData.CompileName = DataInterfaceCompileInfo.Name;
-			ResolvedDataInterfaceData.Type = DataInterfaceCompileInfo.Type;
-			ResolvedDataInterfaceData.ResolvedParameterReference = ResolvedParameterReference;
-			ResolvedDataInterfaceData.TargetParameterReference = DataInterfaceCompileInfo.TargetParameter;
-			ResolvedDataInterfaceData.ResolvedDataInterface = ResolvedDataInterfaceInstance;
-			ResolvedDataInterfaceData.UserPtrIdx = DataInterfaceCompileInfo.UserPtrIdx;
+			ResolvedDataInterfaceIndex++;
 		}
+		OutScriptRuntimeCompiledData.ResolvedDataInterfaces = ResolvedDataInterfaces;
+		OutScriptRuntimeCompiledData.ResolvedUserDataInterfaceBindings = UserDataInterfaceBindings;
 	}
 
-	/** Creates default DI instances for any data interface compile infos which couldn't be resolved to a previously defined
-		or created DI instance. */
-	void GenerateUnresolvedDIs(
-		const TArray<FNiagaraScriptDataInterfaceCompileInfo>& ScriptDataInterfaceCompileInfo,
-		const TOptional<ENiagaraScriptUsage>& ScriptUsageFilter,
-		UObject& OwnerForCreatedDIs,
-		TArray<FNiagaraScriptResolvedDataInterfaceInfo>& ResolvedDataInterfaces,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& UnresolvedExternalParameterDefaultMap)
+	void SynchronizeMatchingInternalResolvedDataInterfaces(TArrayView<const FNiagaraScriptResolvedDataInterfaceInfo> SourceResolvedDataInterfaces, TArray<FNiagaraScriptResolvedDataInterfaceInfo>& TargetResolvedDataInterfaces)
 	{
-		for (int32 ScriptDIIndex = 0; ScriptDIIndex < ScriptDataInterfaceCompileInfo.Num(); ScriptDIIndex++)
+		for (const FNiagaraScriptResolvedDataInterfaceInfo& SourceResolvedDataInterface : SourceResolvedDataInterfaces)
 		{
-			const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo = ScriptDataInterfaceCompileInfo[ScriptDIIndex];
-			FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData = ResolvedDataInterfaces[ScriptDIIndex];
-			if (ScriptUsageFilter.IsSet() && DataInterfaceCompileInfo.Id.GetScriptUsage() != ScriptUsageFilter.GetValue())
+			for (FNiagaraScriptResolvedDataInterfaceInfo& TargetResolvedDataInterface : TargetResolvedDataInterfaces)
 			{
-				continue;
-			}
-
-			if (ResolvedDataInterfaceData.ResolvedDataInterface == nullptr)
-			{
-				ResolvedDataInterfaceData.ResolvedDataInterface = NewObject<UNiagaraDataInterface>(&OwnerForCreatedDIs, DataInterfaceCompileInfo.Type.GetClass());
-				if (DataInterfaceCompileInfo.SourceExternalParameter.IsValid())
+				if (TargetResolvedDataInterface.bIsInternal && TargetResolvedDataInterface.Name == SourceResolvedDataInterface.Name)
 				{
-					// NOTE: This missing default is an unresolved external read and we don't want to create multiple duplicates for multiple
-					// reads, so it needs to be collected here. This should be handled by fail if not set for data interfaces if that's implemented.
-					UnresolvedExternalParameterDefaultMap.Add(DataInterfaceCompileInfo.SourceExternalParameter, ResolvedDataInterfaceData.ResolvedDataInterface);
+					TargetResolvedDataInterface.ResolvedDataInterface = SourceResolvedDataInterface.ResolvedDataInterface;
+					TargetResolvedDataInterface.ResolvedSourceEmitterName = SourceResolvedDataInterface.ResolvedSourceEmitterName;
+					break;
 				}
 			}
 		}
 	}
 
-	/** Generates resolved DI infos for a specific script using previously collected data from defaults or from higher level script resolves. */
-	void GenerateResolvedDIsForScript(
-		const FNiagaraEmitterHandle* EmitterHandle,
-		const UNiagaraScript* Script,
-		const FScriptDefaultData& ScriptDefaultData,
-		const TOptional<ENiagaraScriptUsage>& ScriptUsageFilter,
-		UObject& OwnerForCreatedDIs,
-		TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& ScriptRuntimeCompiledDataMap,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& ExternalParameterDefaultMap,
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& UnresolvedExternalParameterDefaultMap)
+	/** Handles the special case where internal data interfaces defined in certain scripts need to be synchronized with other scripts that contain them. */
+	void ResolveInternalDataInterfaces(TArray<FNiagaraScriptRuntimeCompiledData*> SourceScriptsRuntimeCompiledData, FNiagaraScriptRuntimeCompiledData& TargetScriptRuntimeCompiledData)
 	{
-		FGuid EmitterHandleId = EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid();
-		FNiagaraScriptDataKey ScriptDataKey = FNiagaraScriptDataKey(EmitterHandleId, Script->GetUsage(), Script->GetUsageId());
-		FNiagaraScriptRuntimeCompiledData& ScriptRuntimeCompiledData = ScriptRuntimeCompiledDataMap[ScriptDataKey];
-		const TArray<FNiagaraScriptDataInterfaceCompileInfo>& ScriptDataInterfaceCompileInfo = Script->GetVMExecutableData().DataInterfaceInfo;
-		
-		ResolveDIParametersAndDefaults(ScriptDataInterfaceCompileInfo, ScriptDefaultData.InternalDefaultMap, ScriptDefaultData.ParameterDefaultMap,
-			ExternalParameterDefaultMap, UnresolvedExternalParameterDefaultMap, ScriptUsageFilter, ScriptRuntimeCompiledData.ResolvedDataInterfaces);
-		GenerateUnresolvedDIs(ScriptDataInterfaceCompileInfo, ScriptUsageFilter, OwnerForCreatedDIs, ScriptRuntimeCompiledData.ResolvedDataInterfaces,
-			UnresolvedExternalParameterDefaultMap);
-		CollectExternalParameterDefaults(ScriptRuntimeCompiledData.ResolvedDataInterfaces, ExternalParameterDefaultMap);
-	};
+		TArray<FNiagaraScriptResolvedDataInterfaceInfo> ResolvedTargetDataInterfaces;
+		ResolvedTargetDataInterfaces.Append(TargetScriptRuntimeCompiledData.ResolvedDataInterfaces);
+		for (FNiagaraScriptRuntimeCompiledData* SourceScriptRuntimeCompiledData : SourceScriptsRuntimeCompiledData)
+		{
+			TArrayView<const FNiagaraScriptResolvedDataInterfaceInfo> ResolvedSourceParticleDataInterfaces = MakeConstArrayView(SourceScriptRuntimeCompiledData->ResolvedDataInterfaces);
+			SynchronizeMatchingInternalResolvedDataInterfaces(ResolvedSourceParticleDataInterfaces, ResolvedTargetDataInterfaces);
+		}
+		TargetScriptRuntimeCompiledData.ResolvedDataInterfaces = ResolvedTargetDataInterfaces;
+	}
 
-	/** Generates resolved DI infos for all scripts in a given system. */
-	void GenerateResolvedDIsForSystem(
-		const UNiagaraSystem& System,
-		UObject& OwnerForCreatedDIs,
-		const TMap<FGuid, FScriptDefaultData>& ScriptDefaultDataMap,
-		const TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*>& ExternalParameterDefaultMap,
+	void ResolveDIsInternal(
+		UNiagaraSystem* System,
+		const TMap<FGuid, TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>>& EmitterIdToVariableReadsMap,
+		const TMap<FGuid, TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>>& EmitterIdToVariableAssignmentsMap,
+		const TMap<FGuid, TMap<FNiagaraVariableBase, FNiagaraVariableBase>>& EmitterIdToVariableBindingsMap,
 		TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& OutScriptRuntimeCompiledDataMap,
 		TArray<FText>& OutErrorMessages)
 	{
-		const FScriptDefaultData& SystemScriptDefaultData = ScriptDefaultDataMap[FGuid()];
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*> SystemExternalParameterDefaultMap = ExternalParameterDefaultMap;
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*> SystemUnresolvedExternalParameterDefaultMap;
-		
-		auto HandleSystemScript = [&OwnerForCreatedDIs,&OutScriptRuntimeCompiledDataMap,&SystemScriptDefaultData,
-			&SystemExternalParameterDefaultMap,&SystemUnresolvedExternalParameterDefaultMap]
-			(const UNiagaraScript* Script, ENiagaraScriptUsage TargetUsage)
-		{
-			GenerateResolvedDIsForScript(nullptr, Script, SystemScriptDefaultData, TargetUsage, OwnerForCreatedDIs, OutScriptRuntimeCompiledDataMap,
-				SystemExternalParameterDefaultMap, SystemUnresolvedExternalParameterDefaultMap);
-		};
-		
-		// Run the resolve for the system spawn and system update scripts, but with filters for only system scripts so that bindings
-		// from system spawn to emitter update can be handled correctly.
-		HandleSystemScript(System.GetSystemSpawnScript(), ENiagaraScriptUsage::SystemSpawnScript);
-		HandleSystemScript(System.GetSystemUpdateScript(), ENiagaraScriptUsage::SystemUpdateScript);
-		
-		// Once all system data interfaces are resolved, we resolve the systems scripts again, but filtered to just emitter scripts data interfaces.
-		HandleSystemScript(System.GetSystemSpawnScript(), ENiagaraScriptUsage::EmitterSpawnScript);
-		HandleSystemScript(System.GetSystemUpdateScript(), ENiagaraScriptUsage::EmitterUpdateScript);
+		TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> VariableReadMap = EmitterIdToVariableReadsMap[FGuid()];
+		TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> VariableAssignmentMap = EmitterIdToVariableAssignmentsMap[FGuid()];
+		TMap<FNiagaraVariableBase, FNiagaraVariableBase> VariableBindingMap = EmitterIdToVariableBindingsMap[FGuid()];
+		TMap<FNiagaraVariableBase, FNiagaraVariableBase> CompactedVariableBindingMap;
+		CompactBindings(VariableBindingMap, CompactedVariableBindingMap, OutErrorMessages);
 
-		for (const FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
+		UNiagaraScript* SystemSpawnScript = System->GetSystemSpawnScript();
+		UNiagaraScript* SystemUpdateScript = System->GetSystemUpdateScript();
+
+		FNiagaraScriptRuntimeCompiledData SystemSpawnRuntimeCompiledData;
+		FNiagaraScriptRuntimeCompiledData SystemUpdateRuntimeCompiledData;
+
+		ResolveDIsForScript(System, SystemSpawnScript, FString(), VariableReadMap, VariableAssignmentMap, CompactedVariableBindingMap, SystemSpawnRuntimeCompiledData, OutErrorMessages);
+		ResolveDIsForScript(System, SystemUpdateScript, FString(), VariableReadMap, VariableAssignmentMap, CompactedVariableBindingMap, SystemUpdateRuntimeCompiledData, OutErrorMessages);
+
+		OutScriptRuntimeCompiledDataMap.Add(FNiagaraScriptDataKey(FGuid(), SystemSpawnScript->GetUsage(), SystemSpawnScript->GetUsageId()), SystemSpawnRuntimeCompiledData);
+		OutScriptRuntimeCompiledDataMap.Add(FNiagaraScriptDataKey(FGuid(), SystemUpdateScript->GetUsage(), SystemUpdateScript->GetUsageId()), SystemUpdateRuntimeCompiledData);
+
+		for (const FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
 		{
-			FVersionedNiagaraEmitterData* VersionedNiagaraEmitterData = EmitterHandle.GetIsEnabled() ? EmitterHandle.GetEmitterData() : nullptr;
+			if (EmitterHandle.GetIsEnabled() == false)
+			{
+				continue;
+			}
+
+			FVersionedNiagaraEmitterData* VersionedNiagaraEmitterData = EmitterHandle.GetEmitterData();
 			if (VersionedNiagaraEmitterData == nullptr)
 			{
 				continue;
 			}
 
-			const FScriptDefaultData& EmitterScriptDefaultData = ScriptDefaultDataMap[EmitterHandle.GetId()];
-			TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*> EmitterExternalParameterDefaultMap;
-			TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*> EmitterUnresolvedExternalParameterDefaultMap;
-			CreateEmitterSpecificParameterDefaults(EmitterHandle.GetId(), SystemExternalParameterDefaultMap, EmitterExternalParameterDefaultMap);
-			CreateEmitterSpecificParameterDefaults(EmitterHandle.GetId(), SystemUnresolvedExternalParameterDefaultMap, EmitterUnresolvedExternalParameterDefaultMap);
+			TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> EmitterVariableReadMap = EmitterIdToVariableReadsMap[EmitterHandle.GetId()];
+			TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair> EmitterVariableAssignmentMap = EmitterIdToVariableAssignmentsMap[EmitterHandle.GetId()];
+			TMap<FNiagaraVariableBase, FNiagaraVariableBase> EmitterVariableBindingMap = EmitterIdToVariableBindingsMap[EmitterHandle.GetId()];
+			TMap<FNiagaraVariableBase, FNiagaraVariableBase> EmitterCompactedVariableBindingMap;
+			CompactBindings(EmitterVariableBindingMap, EmitterCompactedVariableBindingMap, OutErrorMessages);
 
-			auto HandleParticleScript = [&OwnerForCreatedDIs,&OutScriptRuntimeCompiledDataMap,&EmitterHandle,&EmitterScriptDefaultData,
-				&EmitterExternalParameterDefaultMap,&EmitterUnresolvedExternalParameterDefaultMap]
-				(const UNiagaraScript* Script)
+			UNiagaraScript* SpawnScript = VersionedNiagaraEmitterData->SpawnScriptProps.Script;
+			UNiagaraScript* UpdateScript = VersionedNiagaraEmitterData->UpdateScriptProps.Script;
+			UNiagaraScript* GpuScript = VersionedNiagaraEmitterData->GetGPUComputeScript();
+
+			FNiagaraScriptRuntimeCompiledData SpawnRuntimeCompiledData;
+			FNiagaraScriptRuntimeCompiledData UpdateRuntimeCompiledData;
+
+			ResolveDIsForScript(System, SpawnScript, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterCompactedVariableBindingMap, SpawnRuntimeCompiledData, OutErrorMessages);
+			ResolveDIsForScript(System, UpdateScript, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterCompactedVariableBindingMap, UpdateRuntimeCompiledData, OutErrorMessages);
+
+			if (VersionedNiagaraEmitterData->UsesInterpolatedSpawning())
 			{
-				GenerateResolvedDIsForScript(&EmitterHandle, Script, EmitterScriptDefaultData, TOptional<ENiagaraScriptUsage>(), OwnerForCreatedDIs,
-					OutScriptRuntimeCompiledDataMap, EmitterExternalParameterDefaultMap, EmitterUnresolvedExternalParameterDefaultMap);
-			};
+				TArray<FNiagaraScriptRuntimeCompiledData*> SourceScriptRuntimeCompiledData = { &UpdateRuntimeCompiledData };
+				ResolveInternalDataInterfaces(SourceScriptRuntimeCompiledData, SpawnRuntimeCompiledData);
+			}
 
-			HandleParticleScript(VersionedNiagaraEmitterData->SpawnScriptProps.Script);
-			HandleParticleScript(VersionedNiagaraEmitterData->UpdateScriptProps.Script);
+			OutScriptRuntimeCompiledDataMap.Add(FNiagaraScriptDataKey(EmitterHandle.GetId(), SpawnScript->GetUsage(), SpawnScript->GetUsageId()), SpawnRuntimeCompiledData);
+			OutScriptRuntimeCompiledDataMap.Add(FNiagaraScriptDataKey(EmitterHandle.GetId(), UpdateScript->GetUsage(), UpdateScript->GetUsageId()), UpdateRuntimeCompiledData);
+
 			for (const FNiagaraEventScriptProperties& EventHandler : VersionedNiagaraEmitterData->GetEventHandlers())
 			{
-				HandleParticleScript(EventHandler.Script);
-			}
-			if (VersionedNiagaraEmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim)
-			{
-				HandleParticleScript(VersionedNiagaraEmitterData->GetGPUComputeScript());
+				UNiagaraScript* EventScript = EventHandler.Script;
+				FNiagaraScriptRuntimeCompiledData EventRuntimeCompiledData;
+
+				ResolveDIsForScript(System, EventScript, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterCompactedVariableBindingMap, EventRuntimeCompiledData, OutErrorMessages);
+				OutScriptRuntimeCompiledDataMap.Add(FNiagaraScriptDataKey(EmitterHandle.GetId(), EventScript->GetUsage(), EventScript->GetUsageId()), EventRuntimeCompiledData);
 			}
 
-			// Collect any unresolved data interfaces created for the system here so that they are shared across particle scripts.
-			CollectSystemUnresolvedExternalParameterDefaults(EmitterUnresolvedExternalParameterDefaultMap, SystemUnresolvedExternalParameterDefaultMap);
-		}
-	}
-
-	/** Generates the aliased parameter variables on the resolved DI infos using the source parameter references and the emitter id to name map. */
-	void GenerateDIParameterVariablesForScript(TArray<FNiagaraScriptResolvedDataInterfaceInfo>& ResolvedDataInterfaces,
-		const FNiagaraEmitterHandle* OwningEmitterHandle,
-		const TMap<FGuid, FString>& EmitterHandleIdToNameMap)
-	{
-		for (FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ResolvedDataInterfaces)
-		{
-			// This is a bit inconsistent since emitter read variables are expected to be in the form Emitter.[VariableName], but emitter write variables are required to be in the
-			// form [EmitterName].[VariableName] to disambiguate them in the system parameter store.
-			if (ResolvedDataInterfaceData.ResolvedParameterReference.IsValid())
+			if (VersionedNiagaraEmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim && GpuScript != nullptr)
 			{
-				ResolvedDataInterfaceData.ResolvedVariable = FNiagaraVariableBase(ResolvedDataInterfaceData.Type, ResolvedDataInterfaceData.ResolvedParameterReference.ParameterFullName);
-			}
-			if (ResolvedDataInterfaceData.TargetParameterReference.IsValid())
-			{ 
-				if (ResolvedDataInterfaceData.TargetParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::Emitter))
+				FNiagaraScriptRuntimeCompiledData GpuRuntimeCompiledData;
+				ResolveDIsForScript(System, GpuScript, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterCompactedVariableBindingMap, GpuRuntimeCompiledData, OutErrorMessages);
+
+				TArray<FNiagaraScriptRuntimeCompiledData> SimulationStageScriptRuntimeCompiledDataItems;
+				for (const UNiagaraSimulationStageBase* SimulationStage : VersionedNiagaraEmitterData->GetSimulationStages())
 				{
-					FString EmitterName;
-					if (OwningEmitterHandle != nullptr)
+					if (SimulationStage == nullptr || SimulationStage->bEnabled == false)
 					{
-						EmitterName = OwningEmitterHandle->GetUniqueInstanceName();
+						continue;
 					}
-					else
-					{
-						const FString* FoundEmitterName = EmitterHandleIdToNameMap.Find(ResolvedDataInterfaceData.TargetParameterReference.EmitterHandleId);
-						EmitterName = FoundEmitterName != nullptr ? *FoundEmitterName : FString();
-					}
-					if (EmitterName.IsEmpty() == false)
-					{
-						ResolvedDataInterfaceData.ParameterStoreVariable = FNiagaraUtilities::ResolveAliases(
-							FNiagaraVariable(ResolvedDataInterfaceData.Type, ResolvedDataInterfaceData.TargetParameterReference.ParameterFullName),
-							FNiagaraAliasContext().ChangeEmitterToEmitterName(EmitterName));
-					}
+					UNiagaraScript* SimulationStageScript = SimulationStage->Script;
+					FNiagaraScriptRuntimeCompiledData& SimulationStageRuntimeCompiledData = SimulationStageScriptRuntimeCompiledDataItems.AddDefaulted_GetRef();
+
+					ResolveDIsForScript(System, SimulationStageScript, EmitterHandle.GetUniqueInstanceName(), EmitterVariableReadMap, EmitterVariableAssignmentMap, EmitterCompactedVariableBindingMap, SimulationStageRuntimeCompiledData, OutErrorMessages);
 				}
-				else
+
+				TArray<FNiagaraScriptRuntimeCompiledData*> SourceScriptRuntimeCompiledData;
+				SourceScriptRuntimeCompiledData.Add(&SpawnRuntimeCompiledData);
+				SourceScriptRuntimeCompiledData.Add(&UpdateRuntimeCompiledData);
+				for (FNiagaraScriptRuntimeCompiledData& SimulationStageScriptRuntimeCompiledData : SimulationStageScriptRuntimeCompiledDataItems)
 				{
-					ResolvedDataInterfaceData.ParameterStoreVariable = FNiagaraVariableBase(ResolvedDataInterfaceData.Type, ResolvedDataInterfaceData.TargetParameterReference.ParameterFullName);
+					SourceScriptRuntimeCompiledData.Add(&SimulationStageScriptRuntimeCompiledData);
 				}
-			}
-			else
-			{
-				ResolvedDataInterfaceData.ParameterStoreVariable = FNiagaraVariableBase(ResolvedDataInterfaceData.Type, ResolvedDataInterfaceData.CompileName);
+				ResolveInternalDataInterfaces(SourceScriptRuntimeCompiledData, GpuRuntimeCompiledData);
+
+				GpuRuntimeCompiledData.SimTarget = ENiagaraSimTarget::GPUComputeSim;
+				OutScriptRuntimeCompiledDataMap.Add(FNiagaraScriptDataKey(EmitterHandle.GetId(), GpuScript->GetUsage(), GpuScript->GetUsageId()), GpuRuntimeCompiledData);
 			}
 		}
 	}
 
-	void GenerateUserDIBindingsForScript(const TArray<FNiagaraScriptResolvedDataInterfaceInfo>& ResolvedDataInterfaces,
-		const FNiagaraParameterStore& SystemInstanceParameters,
-		TArray<FNiagaraResolvedUserDataInterfaceBinding>& OutResolvedUserDataInterfaceBindings)
+	void ResolveDIs(UNiagaraSystem* System, TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& OutScriptRuntimeCompiledDataMap, TArray<FText>& OutErrorMessages)
 	{
-		int32 ResolvedDataInterfaceIndex = 0;
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ResolvedDataInterfaces)
-		{
-			if (ResolvedDataInterfaceData.ResolvedParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::User))
-			{
-				const int32* UserParameterIndex = SystemInstanceParameters.FindParameterOffset(ResolvedDataInterfaceData.ResolvedVariable);
-				if (UserParameterIndex != nullptr && *UserParameterIndex != INDEX_NONE)
-				{
-					OutResolvedUserDataInterfaceBindings.Add(FNiagaraResolvedUserDataInterfaceBinding(*UserParameterIndex, ResolvedDataInterfaceIndex));
-				}
-			}
-			ResolvedDataInterfaceIndex++;
-		}
-	}
-
-	void GenerateNPCDIBindingsForScript(const TArray<FNiagaraScriptResolvedDataInterfaceInfo>& ResolvedDataInterfaces,
-		TArray<FNiagaraResolvedNpcDataInterfaceBinding>& OutResolvedNpcDataInterfaceBindings)
-	{
-		int32 ResolvedDataInterfaceIndex = 0;
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ResolvedDataInterfaces)
-		{
-			if (ResolvedDataInterfaceData.ResolvedParameterReference.IsValid() &&
-				ResolvedDataInterfaceData.ResolvedParameterReference.HasFlags(ENiagaraCompileParameterReferenceFlags::NPC))
-			{
-				FNiagaraResolvedNpcDataInterfaceBinding* NpcBinding = OutResolvedNpcDataInterfaceBindings.FindByPredicate([&ResolvedDataInterfaceData]
-					(const FNiagaraResolvedNpcDataInterfaceBinding& NpcBinding)
-				{
-					return NpcBinding.SourceNpcParameter == ResolvedDataInterfaceData.ResolvedVariable;
-				});
-				if (NpcBinding == nullptr)
-				{
-					NpcBinding = &OutResolvedNpcDataInterfaceBindings.AddDefaulted_GetRef();
-					NpcBinding->SourceNpcParameter = ResolvedDataInterfaceData.ResolvedVariable;
-				}
-				NpcBinding->TargetScriptParameterStoreDataInterfaceIndices.AddUnique(ResolvedDataInterfaceIndex);
-			}
-			ResolvedDataInterfaceIndex++;
-		}
-	}
-
-	void UpdatePostResolveData(
-		const UNiagaraSystem& System,
-		TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& OutScriptRuntimeCompiledDataMap)
-	{
-		TMap<FGuid, FString> EmitterHandleIdToNameMap;
-		for (const FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
-		{
-			EmitterHandleIdToNameMap.Add(EmitterHandle.GetId(), EmitterHandle.GetUniqueInstanceName());
-		}
-
-		const FNiagaraParameterStore& SystemInstanceParameters = System.GetSystemCompiledData().InstanceParamStore;
-
-		System.ForEachScriptWithOwningContext([&EmitterHandleIdToNameMap,&SystemInstanceParameters,&OutScriptRuntimeCompiledDataMap]
-			(const UNiagaraSystem* OwningSystem, const FNiagaraEmitterHandle* OwningEmitterHandle, UNiagaraScript* Script)
-		{
-			FGuid EmitterHandleId = OwningEmitterHandle != nullptr ? OwningEmitterHandle->GetId() : FGuid();
-			FNiagaraScriptDataKey ScriptDataKey = FNiagaraScriptDataKey(EmitterHandleId, Script->GetUsage(), Script->GetUsageId());
-			FNiagaraScriptRuntimeCompiledData& ScriptRuntimeCompiledData = OutScriptRuntimeCompiledDataMap[ScriptDataKey];
-
-			GenerateDIParameterVariablesForScript(ScriptRuntimeCompiledData.ResolvedDataInterfaces, OwningEmitterHandle, EmitterHandleIdToNameMap);
-			GenerateUserDIBindingsForScript(ScriptRuntimeCompiledData.ResolvedDataInterfaces, SystemInstanceParameters, ScriptRuntimeCompiledData.ResolvedUserDataInterfaceBindings);
-			GenerateNPCDIBindingsForScript(ScriptRuntimeCompiledData.ResolvedDataInterfaces, ScriptRuntimeCompiledData.ResolvedNpcDataInterfaceBindings);
-		});
-	}
-
-	void ResolveDIs(UNiagaraSystem& System, TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCompiledData>& OutScriptRuntimeCompiledDataMap, TArray<FText>& OutErrorMessages)
-	{
-		TMap<FGuid, FScriptDefaultData> ScriptDefaultDataMap;
-		TMap<FNiagaraCompileParameterReference, UNiagaraDataInterface*> SystemExternalParameterDefaultMap;
-		UObject& OwnerForCreateDIs = System;
-		CollectScriptDIResolveDataForSystem(System, OwnerForCreateDIs, ScriptDefaultDataMap, SystemExternalParameterDefaultMap, OutErrorMessages);
-		ResetResolvedDIsForSystem(System, OutScriptRuntimeCompiledDataMap);
-		GenerateResolvedDIsForSystem(System, OwnerForCreateDIs, ScriptDefaultDataMap, SystemExternalParameterDefaultMap, OutScriptRuntimeCompiledDataMap, OutErrorMessages);
-		UpdatePostResolveData(System, OutScriptRuntimeCompiledDataMap);
+		TMap<FGuid, TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>> EmitterIdToVariableReadsMap;
+		TMap<FGuid, TMap<FNiagaraVariableBase, FDataInterfaceSourceEmitterNamePair>> EmitterIdToVariableAssignmentsMap;
+		TMap<FGuid, TMap<FNiagaraVariableBase, FNiagaraVariableBase>> EmitterIdToVariableBindingsMap;
+		FNiagaraResolveDIHelpers::CollectDIReadsAssignmentsAndBindings(System, EmitterIdToVariableReadsMap, EmitterIdToVariableAssignmentsMap, EmitterIdToVariableBindingsMap, OutErrorMessages);
+		FNiagaraResolveDIHelpers::ResolveDIsInternal(System, EmitterIdToVariableReadsMap, EmitterIdToVariableAssignmentsMap, EmitterIdToVariableBindingsMap, OutScriptRuntimeCompiledDataMap, OutErrorMessages);
 	}
 }
 

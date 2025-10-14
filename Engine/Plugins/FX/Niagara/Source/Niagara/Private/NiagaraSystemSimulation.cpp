@@ -6,7 +6,6 @@
 #include "NiagaraModule.h"
 #include "NiagaraTypes.h"
 #include "NiagaraParameterCollection.h"
-#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimulationTaskPriority.h"
 #include "NiagaraSystemEmitterState.h"
@@ -653,8 +652,35 @@ bool FNiagaraSystemSimulation::Init(UNiagaraSystem* InSystem, UWorld* InWorld, b
 		{
 			//SCOPE_CYCLE_COUNTER(STAT_NiagaraSystemSim_Init_BindParams);
 
-			BindScriptParameterCollections(SpawnScript, SpawnExecContext->GetScriptRuntimeData(), SpawnExecContext->Parameters);
-			BindScriptParameterCollections(UpdateScript, UpdateExecContext->GetScriptRuntimeData(), UpdateExecContext->Parameters);
+			//Bind parameter collections.
+			auto BindParameterColleciton = [&](UNiagaraParameterCollection* Collection, FNiagaraParameterStore& DestStore)
+			{
+				if (Collection)
+				{
+					if (UNiagaraParameterCollectionInstance* CollectionInst = GetParameterCollectionInstance(Collection))
+					{
+						CollectionInst->GetParameterStore().Bind(&DestStore);
+					}
+					else
+					{
+						UE_LOG(LogNiagara, Error, TEXT("Attempting to bind system simulation to a null parameter collection instance | Collection: %s | System: %s |"), *Collection->GetPathName(), *System->GetPathName());
+					}
+				}
+				else
+				{
+					UE_LOG(LogNiagara, Error, TEXT("Attempting to bind system simulation to a null parameter collection | System: %s |"), *System->GetPathName());
+				}
+			};
+
+			//Bind parameter collections.
+			for (UNiagaraParameterCollection* Collection : SpawnScript->GetCachedParameterCollectionReferences())
+			{
+				BindParameterColleciton(Collection, SpawnExecContext->Parameters);
+			}
+			for (UNiagaraParameterCollection* Collection : UpdateScript->GetCachedParameterCollectionReferences())
+			{
+				BindParameterColleciton(Collection, UpdateExecContext->Parameters);
+			}
 
 			SpawnScript->RapidIterationParameters.Bind(&SpawnExecContext->Parameters);
 			UpdateScript->RapidIterationParameters.Bind(&UpdateExecContext->Parameters);
@@ -2580,86 +2606,4 @@ ENiagaraGPUTickHandlingMode FNiagaraSystemSimulation::GetGPUTickHandlingMode()co
 	}
 
 	return ENiagaraGPUTickHandlingMode::None;
-}
-
-void FNiagaraSystemSimulation::BindScriptParameterCollections(UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraParameterStore& DestStore)
-{
-	for (UNiagaraParameterCollection* Collection : Script->GetCachedParameterCollectionReferences())
-	{
-		if (Collection == nullptr)
-		{
-			UE_LOG(LogNiagara, Warning, TEXT("Null cached parameter collection reference.\nScript: %s"), *Script->GetPathName());
-			continue;
-		}
-
-		UNiagaraParameterCollectionInstance* Inst = GetParameterCollectionInstance(Collection);
-		if (Inst == nullptr)
-		{
-			UE_LOG(LogNiagara, Warning, TEXT("Null parameter collection instance.\nScript: %s\nCollection: %s"),
-				*Script->GetPathName(), *Collection->GetPathName());
-			continue;
-		}
-
-		Inst->GetParameterStore().Bind(&DestStore);
-		ResolveNpcDataInterfaceBindingsForScript(Script, ScriptRuntimeData, Inst, DestStore);
-	}
-}
-
-void FNiagaraSystemSimulation::UnbindScriptParameterCollections(UNiagaraScript* Script, FNiagaraParameterStore& DestStore)
-{
-	for (UNiagaraParameterCollection* Collection : Script->GetCachedParameterCollectionReferences())
-	{
-		if (Collection == nullptr)
-		{
-			continue;
-		}
-
-		UNiagaraParameterCollectionInstance* Inst = GetParameterCollectionInstance(Collection);
-		if (Inst == nullptr)
-		{
-			continue;
-		}
-
-		Inst->GetParameterStore().Unbind(&DestStore);
-	}
-}
-
-void FNiagaraSystemSimulation::ResolveNpcDataInterfaceBindingsForScript(
-	const UNiagaraScript* Script,
-	const FNiagaraScriptRuntimeData* ScriptRuntimeData,
-	UNiagaraParameterCollectionInstance* CollectionInstance,
-	FNiagaraParameterStore& DestStore) const
-{
-	if (DestStore.GetDataInterfaces().Num() == 0 || ScriptRuntimeData == nullptr)
-	{
-		return;
-	}
-
-	for (const FNiagaraResolvedNpcDataInterfaceBinding& ResolvedNpcDataInterfaceBinding : ScriptRuntimeData->GetResolvedNpcDataInterfaceBindings())
-	{
-		UNiagaraDataInterface* CollectionDataInterface = CollectionInstance->GetParameterStore().GetDataInterface(ResolvedNpcDataInterfaceBinding.SourceNpcParameter);
-		if (CollectionDataInterface == nullptr)
-		{
-			UE_LOG(LogNiagara, Warning, TEXT("Missing parameter collection data interface.\nScript:%s\nCollection:%s\nParameter:%s"),
-				*Script->GetPathName(),
-				*CollectionInstance->GetPathName(),
-				*ResolvedNpcDataInterfaceBinding.SourceNpcParameter.GetName().ToString());
-			continue;
-		}
-
-		for (int32 TargetDataInterfaceIndex : ResolvedNpcDataInterfaceBinding.TargetScriptParameterStoreDataInterfaceIndices)
-		{
-			if (TargetDataInterfaceIndex >= 0 && TargetDataInterfaceIndex < DestStore.GetDataInterfaces().Num())
-			{
-				DestStore.SetDataInterface(CollectionDataInterface, TargetDataInterfaceIndex);
-			}
-			else
-			{
-				UE_LOG(LogNiagara, Warning, TEXT("Failed to bind parameter collection data interface.\nScript:%s\nCollection:%s\nParameter:%s"),
-					*Script->GetPathName(),
-					*CollectionInstance->GetPathName(),
-					*ResolvedNpcDataInterfaceBinding.SourceNpcParameter.GetName().ToString());
-			}
-		}
-	}
 }

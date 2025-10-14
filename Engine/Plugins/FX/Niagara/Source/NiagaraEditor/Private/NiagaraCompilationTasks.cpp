@@ -33,14 +33,6 @@
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeFunctionCall.h"
 
-static int GNiagaraCompilationForceOneThread = 0;
-static FAutoConsoleVariableRef CVarNiagaraCompilationForceOneThread(
-	TEXT("fx.Niagara.Compilation.ForceOneThread"),
-	GNiagaraCompilationForceOneThread,
-	TEXT("Forces the compile tasks to run inline on the main thread."),
-	ECVF_Default
-);
-
 #if ENABLE_COOK_STATS
 namespace NiagaraSystemCookStats
 {
@@ -834,6 +826,84 @@ FNiagaraSystemCompilationTask::FCompileGroupInfo* FNiagaraSystemCompilationTask:
 const FNiagaraSystemCompilationTask::FScriptInfo* FNiagaraSystemCompilationTask::GetScriptInfo(const TObjectKey<UNiagaraScript>& ScriptKey) const
 {
 	return DigestedScriptInfo.Find(ScriptKey);
+}
+
+void FNiagaraSystemCompilationTask::FCompileTaskInfo::CollectNamedDataInterfaces(FNiagaraSystemCompilationTask* SystemCompileTask, const FCompileGroupInfo& GroupInfo)
+{
+	FString UniqueEmitterName;
+	const FNiagaraCompilationCopyData* CompilationCopyData = nullptr;
+
+	if (const FEmitterInfo* EmitterInfo = SystemCompileTask->SystemInfo.EmitterInfoBySourceEmitter(GroupInfo.SourceEmitterIndex))
+	{
+		CompilationCopyData = static_cast<const FNiagaraCompilationCopyData*>(GroupInfo.CompilationCopy->GetDependentRequest(EmitterInfo->DigestedEmitterIndex).Get());
+		UniqueEmitterName = EmitterInfo->UniqueEmitterName;
+	}
+	else
+	{
+		CompilationCopyData = GroupInfo.CompilationCopy.Get();
+	}
+
+	const FScriptInfo& ScriptInfo = SystemCompileTask->DigestedScriptInfo.FindChecked(ScriptKey);
+
+	auto AccumulateInputDataInterfaces = [this, &UniqueEmitterName](const FNiagaraCompilationNode& Node) -> bool
+	{
+		if (const FNiagaraCompilationNodeInput* InputNode = Node.AsType<FNiagaraCompilationNodeInput>())
+		{
+			if (InputNode->DataInterfaceName != NAME_None && InputNode->DuplicatedDataInterface)
+			{
+				constexpr bool bIsParameterMapDataInterface = false;
+				FName DIName = FNiagaraHlslTranslator::GetDataInterfaceName(InputNode->DataInterfaceName, UniqueEmitterName, bIsParameterMapDataInterface);
+
+				NamedDataInterfaces.Add(DIName, InputNode->DuplicatedDataInterface);
+			}
+		}
+
+		return true;
+	};
+
+	auto DefaultNodeFinder = [&ScriptInfo](const FNiagaraCompilationNodeOutput& OutputNode) -> bool
+	{
+		if (UNiagaraScript::IsEquivalentUsage(OutputNode.Usage, ScriptInfo.Usage) && OutputNode.UsageId == ScriptInfo.UsageId)
+		{
+			return true;
+		}
+
+		if (ScriptInfo.Usage == ENiagaraScriptUsage::ParticleGPUComputeScript)
+		{
+			return UNiagaraScript::IsParticleScript(OutputNode.Usage);
+		}
+		else if (ScriptInfo.Usage == ENiagaraScriptUsage::ParticleSpawnScriptInterpolated)
+		{
+			return UNiagaraScript::IsEquivalentUsage(OutputNode.Usage, ENiagaraScriptUsage::ParticleUpdateScript);
+		}
+
+		return OutputNode.Usage == ScriptInfo.Usage && OutputNode.UsageId == ScriptInfo.UsageId;
+	};
+
+	CompilationCopyData->InstantiatedGraph->NodeTraversal(true, false, DefaultNodeFinder, AccumulateInputDataInterfaces);
+
+	if (UNiagaraScript::IsSystemScript(ScriptInfo.Usage))
+	{
+		check(GroupInfo.SourceEmitterIndex == INDEX_NONE);
+
+		const ENiagaraScriptUsage EmitterUsage = ScriptInfo.Usage == ENiagaraScriptUsage::SystemSpawnScript
+			? ENiagaraScriptUsage::EmitterSpawnScript
+			: ENiagaraScriptUsage::EmitterUpdateScript;
+		const FGuid EmitterUsageId = ScriptInfo.UsageId;
+		auto EmitterNodeFinder = [EmitterUsage, EmitterUsageId](const FNiagaraCompilationNodeOutput& OutputNode) -> bool
+		{
+			return UNiagaraScript::IsEquivalentUsage(OutputNode.Usage, EmitterUsage) && OutputNode.UsageId == EmitterUsageId;
+		};
+
+		for (const FNiagaraCompilationCopyData::FSharedCompilationCopy& EmitterCompilationCopy : CompilationCopyData->EmitterData)
+		{
+			if (const FNiagaraCompilationGraph* EmitterGraph = EmitterCompilationCopy->InstantiatedGraph.Get())
+			{
+				UniqueEmitterName = EmitterCompilationCopy->EmitterUniqueName;
+				EmitterGraph->NodeTraversal(true, false, EmitterNodeFinder, AccumulateInputDataInterfaces);
+			}
+		}
+	}
 }
 
 void FNiagaraSystemCompilationTask::FCompileTaskInfo::Translate(FNiagaraSystemCompilationTask* SystemCompileTask, const FCompileGroupInfo& GroupInfo)
@@ -1811,6 +1881,12 @@ bool FNiagaraSystemCompilationTask::Poll(FNiagaraSystemAsyncCompileResults& Resu
 						ResultsInfo.CompilationErrors = ShaderTaskInfo.CompilationErrors;
 					}
 
+					CompileData.NamedDataInterfaces.Reserve(TaskInfo.NamedDataInterfaces.Num());
+					Algo::Transform(TaskInfo.NamedDataInterfaces, CompileData.NamedDataInterfaces, [](const TTuple<FName, UNiagaraDataInterface*>& InElement)
+					{
+						return MakeTuple(InElement.Key, InElement.Value);
+					});
+
 					CompileData.CompileMetrics.TaskWallTime = (float) (FPlatformTime::Seconds() - TaskInfo.TaskStartTime);
 					CompileData.CompileMetrics.DDCFetchTime = 0.0f;
 					CompileData.CompileMetrics.CompilerWallTime = TaskInfo.CompilerWallTime;
@@ -2570,11 +2646,6 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 	TArray<FTask> IssuedCompilationTasks;
 	TArray<FTaskEvent> CompilationTasks;
 
-	ETaskPriority TaskPriority = ETaskPriority::Normal;
-	EExtendedTaskPriority TaskExtendedPriority = GNiagaraCompilationForceOneThread > 0 
-		? EExtendedTaskPriority::Inline 
-		: EExtendedTaskPriority::None;
-
 	if (HasOutstandingCompileTasks())
 	{
 		FTask PrecompileTask = Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
@@ -2582,7 +2653,7 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 			COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
 
 			Self->Precompile();
-		}, TaskPriority, TaskExtendedPriority);
+		});
 
 		// async compilation copy tasks
 		for (FCompileGroupInfo& GroupInfo : CompileGroups)
@@ -2594,7 +2665,7 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 					COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
 
 					GroupInfo.InstantiateCompileGraph(*Self);
-				}, PrecompileTask, TaskPriority, TaskExtendedPriority);
+				}, PrecompileTask);
 
 				for (int32 CompileTaskIndex : GroupInfo.CompileTaskIndices)
 				{
@@ -2610,6 +2681,7 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 
 							FNiagaraSystemCompilationTask* TaskPtr = &Self.Get();
 
+							CompileTask.CollectNamedDataInterfaces(TaskPtr, GroupInfo);
 							switch (CompileTask.ScriptCompileType)
 							{
 								case EScriptCompileType::CompileForVm:
@@ -2637,14 +2709,14 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 									CompileTask.Translate(TaskPtr, GroupInfo);
 								break;
 							}
-						}, InstantiateGraphTask, TaskPriority, TaskExtendedPriority));
+						}, InstantiateGraphTask));
 
 						Launch(UE_SOURCE_LOCATION, [Self = AsShared(), &GroupInfo, &CompileTask]
 						{
 							COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
 
 							CompileTask.ProcessCompilation(&Self.Get(), GroupInfo);
-						}, *CompileTask.CompileResultsReadyEvent, TaskPriority, TaskExtendedPriority);
+						}, *CompileTask.CompileResultsReadyEvent);
 
 						CompilationTasks.Add(*CompileTask.CompileResultsProcessedEvent);
 					}
@@ -2656,12 +2728,12 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 	Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
 	{
 		Self->CompilationState = EState::WaitingForProcessing;
-	}, IssuedCompilationTasks, TaskPriority, TaskExtendedPriority);
+	}, IssuedCompilationTasks);
 
 	Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
 	{
 		Self->IssuePostResultsProcessedTasks();
-	}, CompilationTasks, TaskPriority, TaskExtendedPriority);
+	}, CompilationTasks);
 }
 
 bool FNiagaraSystemCompilationTask::HasOutstandingCompileTasks() const
