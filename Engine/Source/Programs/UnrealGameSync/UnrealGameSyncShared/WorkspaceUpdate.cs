@@ -1767,7 +1767,7 @@ namespace UnrealGameSync
 
 		static void ProcessOutput(string line, string prefix, ProgressValue progress, ILogger logger)
 		{
-			string? parsedLine = ProgressTextWriter.ParseLine(line, progress);
+			string? parsedLine = ProgressTextReader.ParseLine(line, progress);
 			if (parsedLine != null)
 			{
 				logger.LogInformation("{Prefix}{Message}", prefix, parsedLine);
