@@ -23,6 +23,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectSerializeContext.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/PropertyPathNameTree.h"
 #include "Templates/UnrealTemplate.h"
 
 #if WITH_EDITOR
@@ -211,6 +212,12 @@ void FPropertyBagRepository::ReassociateObjects(const TMap<UObject*, UObject*>& 
 				// inferred some info. Like for example if an array type mismatch occured and the new array was auto-grown in the owner to match the
 				// old one. This array growth needs to be copied over to the IDO to maintain it
 				CopyTaggedProperties(Pair.Value, NewBagData->InstanceDataObject);
+
+#if !UE_BUILD_SHIPPING_WITH_EDITOR
+				// Run IDT operations on this instance to recover data
+				TObjectPtr<UObject> InOutInstance = const_cast<UObject*>(Pair.Value);
+				UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(NewBagData->InstanceDataObject, InOutInstance);
+#endif
 			}
 
 			OldBagData.Destroy();
@@ -685,7 +692,7 @@ void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 #if !UE_BUILD_SHIPPING_WITH_EDITOR
 			// Run IDT operations on this instance to recover data
 			TObjectPtr<UObject> InOutInstance = const_cast<UObject*>(Owner);
-			UE::PatchInstanceDataObject(BagData->InstanceDataObject, InOutInstance);
+			UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(BagData->InstanceDataObject, InOutInstance);
 #endif
 		}
 	}
@@ -700,17 +707,15 @@ void FPropertyBagRepository::DestroyOuterBag(const UObject* Owner)
 
 bool FPropertyBagRepository::RequiresFixup(const UObject* Object, bool bIncludeOuter) const
 {
-	FPropertyBagRepositoryLock LockRepo(this);
-
-	const FPropertyBagAssociationData* BagData = AssociatedData.Find(Object);
-	bool bResult = BagData ? BagData->bNeedsFixup : false;
+	TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Object).Find();
+	bool bResult = UnknownPropertyTree ? !UnknownPropertyTree->IsEmpty() : false;
 	if (!bResult && bIncludeOuter)
 	{
 		ForEachObjectWithOuterBreakable(Object,
 			[&bResult, this](UObject* Object) 
 			{
-				if (const FPropertyBagAssociationData* BagData = AssociatedData.Find(Object); 
-					BagData && BagData->bNeedsFixup)
+				TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Object).Find();
+				if (UnknownPropertyTree && !UnknownPropertyTree->IsEmpty())
 				{
 					bResult = true;
 					return false;
@@ -721,14 +726,30 @@ bool FPropertyBagRepository::RequiresFixup(const UObject* Object, bool bIncludeO
 	return bResult;
 }
 
-
-void FPropertyBagRepository::MarkAsFixedUp(const UObject* Object)
+bool FPropertyBagRepository::RequiresFixup(const UObject* Object, const FPropertyPathName& Path) const
 {
-	FPropertyBagRepositoryLock LockRepo(this);
-	if (FPropertyBagAssociationData* BagData = AssociatedData.Find(Object))
+	TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Object).Find();
+	if (!UnknownPropertyTree || UnknownPropertyTree->IsEmpty())
 	{
-		BagData->bNeedsFixup = false;
+		return false;
 	}
+
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
+
+	// look for either the full path in the tree, or a leaf node in the tree that matches the beginning of the path.
+	// the latter scenario can occur because if a struct is a leaf, all it's child nodes are implicitly also unknown properties so they're not included in the tree
+	UE::FPropertyPathName SubPath = Path;
+	while (SubPath.GetSegmentCount() > 0)
+	{
+		if (UE::FPropertyPathNameTree::FNode Found = UnknownPropertyTree->Find(SubPath))
+		{
+			return (SubPath.GetSegmentCount() == Path.GetSegmentCount()) || (!Found.GetSubTree());
+		}
+		SubPath.Pop();
+	}
+
+	return false;
 }
 
 bool FPropertyBagRepository::RemoveAssociationUnsafe(const UObject* Owner)
@@ -774,7 +795,7 @@ void FPropertyBagRepository::FindNestedInstanceDataObject(const UObject* Owner, 
 	FPropertyBagRepositoryLock LockRepo(this);
 
 	if (const FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner); 
-		BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || BagData->bNeedsFixup))
+		BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || RequiresFixup(Owner, false)))
 	{
 		Callback(BagData->InstanceDataObject);
 	}
@@ -783,7 +804,7 @@ void FPropertyBagRepository::FindNestedInstanceDataObject(const UObject* Owner, 
 		[this, bRequiresFixupOnly, Callback](UObject* Object)
 		{
 			if (const FPropertyBagAssociationData* BagData = AssociatedData.Find(Object);
-				BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || BagData->bNeedsFixup))
+				BagData && BagData->InstanceDataObject && (!bRequiresFixupOnly || RequiresFixup(Object, false)))
 			{
 				Callback(BagData->InstanceDataObject);
 			}
@@ -853,11 +874,7 @@ UObject* FPropertyBagRepository::ReinstanceWithCachedUnknownPropertyTree(UObject
 		// replace the old IDO with the new one in the repository
 		InstanceDataObjectToOwner.Remove(BagData->InstanceDataObject);
 		BagData->InstanceDataObject = NewIDO;
-		BagData->bNeedsFixup = UE::StructContainsLooseProperties(NewIdoClass);
 		InstanceDataObjectToOwner.Add(NewIDO, Owner);
-#if WITH_EDITOR
-		FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast({{IDO, NewIDO}});
-#endif
 
 		return NewIDO;
 	}
@@ -924,7 +941,6 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 
 	FPropertyBagAssociationData& BagData = AssociatedData.Add(Owner);
 	BagData.InstanceDataObject = InstanceDataObject;
-	BagData.bNeedsFixup = StructContainsLooseProperties(InstanceDataObjectClass);
 
 	// Load the IDO.
 	if (StartOffset != EndOffset)
@@ -1087,7 +1103,7 @@ void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 			FArchiveCountMem MemoryCount(BagData.InstanceDataObject);
 			Stats.IDOMemoryBytes += MemoryCount.GetMax();
 
-			if (BagData.bNeedsFixup)
+			if (RequiresFixup(Pair.Key))
 			{
 				++Stats.NumIDOsWithLooseProperties;
 			}

@@ -14,6 +14,7 @@ struct FPropertyChangedChainEvent;
 
 namespace UE
 {
+	class FPropertyPathName;
 
 #if WITH_EDITORONLY_DATA
 
@@ -35,7 +36,6 @@ class FPropertyBagRepository
 		void Destroy();
 
 		TObjectPtr<UObject> InstanceDataObject = nullptr;
-		bool bNeedsFixup = false;
 	};
 	// TODO: Make private throughout and extend access permissions here or in wrapper classes? Don't want engine code modifying bags outside of serializers and details panels.
 	//friend UObjectBase;
@@ -109,8 +109,13 @@ public:
 	 * @return				- Does the object's InstanceDataObject, or optionally any of its outer objects, contain any loose properties requiring user fixup before the object may be published?
 	 */
 	COREUOBJECT_API bool RequiresFixup(const UObject* Object, bool bIncludeOuter = false) const;
-	// set the bNeedsFixup flag for this object's IDO to false
-	COREUOBJECT_API void MarkAsFixedUp(const UObject* Object = nullptr);
+
+	/**
+	 * Return true if the object has an unknown property at the provided path
+	 * @param Object - object to test
+	 * @param Path - the specific property path to look up and check for an unknown property
+	 */
+	COREUOBJECT_API bool RequiresFixup(const UObject* Object, const FPropertyPathName& Path) const;
 
 	// Accessors
 	COREUOBJECT_API bool HasInstanceDataObject(const UObject* Owner) const;

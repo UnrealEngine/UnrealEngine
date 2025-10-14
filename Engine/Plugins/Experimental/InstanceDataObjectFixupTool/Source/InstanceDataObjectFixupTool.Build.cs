@@ -22,7 +22,8 @@ namespace UnrealBuildTool.Rules
 					"WorkspaceMenuStructure", 
 					"UnrealEd",
 					"TedsAlerts",
-					"TypedElementFramework"
+					"TypedElementFramework",
+					"Json"
 				}
 			);
 		}
