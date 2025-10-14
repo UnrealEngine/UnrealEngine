@@ -237,6 +237,11 @@ struct FRepMovement
 			return false;
 		}
 
+		if ( bRepPhysics && (ServerFrame != Other.ServerFrame))
+		{
+			return false;
+		}
+
 		if ( bRepAcceleration != Other.bRepAcceleration )
 		{
 			return false;
