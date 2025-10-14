@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// IWYU pragma: private; include "AutoRTFM.h".
+// IWYU pragma: private
+// Include include "AutoRTFM.h" instead
+
 #pragma once
 
 #include "AutoRTFMConstants.h"
