@@ -631,9 +631,16 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectoryWithPred
 	InitTrajectorySamples(InOutTrajectory, CurrentPosition, CurrentFacing, TrajectoryDataSampling, InDeltaTime);
 	UpdateHistory_TransformHistory(InOutTrajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, InDeltaTime);
 
+	// Set the current position at i == NumHistoryCount at t == delta time
+	// Remember: t == 0 is the previous position, t == delta time is the current frame's position
+	// assuming we call this method after the movement component has updated to a new position
+	InOutTrajectory.Samples[InTrajectoryHistoryCount].TimeInSeconds = InDeltaTime;
+	InOutTrajectory.Samples[InTrajectoryHistoryCount].Position = CurrentPosition;
+	InOutTrajectory.Samples[InTrajectoryHistoryCount].Facing = CurrentFacing;
+
 	if (InPredictor != nullptr)
 	{
-		InPredictor->Predict(InOutTrajectory, InTrajectoryPredictionCount + 1, InPredictionSamplingInterval, InTrajectoryHistoryCount);
+		InPredictor->Predict(InOutTrajectory, InTrajectoryPredictionCount, InPredictionSamplingInterval, InTrajectoryHistoryCount);
 	}
 
 	//InOutDesiredControllerYawLastUpdate = TrajectoryDataState.DesiredControllerYawLastUpdate;

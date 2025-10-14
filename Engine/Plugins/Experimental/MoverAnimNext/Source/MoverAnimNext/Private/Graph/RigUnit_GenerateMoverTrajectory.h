@@ -5,6 +5,7 @@
 #include "AnimNextExecuteContext.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "Animation/TrajectoryTypes.h"
+#include "Misc/FrameRate.h"
 
 #include "RigUnit_GenerateMoverTrajectory.generated.h"
 
@@ -31,11 +32,16 @@ struct FRigUnit_GenerateMoverTrajectory : public FRigUnit_AnimNextBase
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	int32 NumHistorySamples = 30;
 
+	// How far apart (in seconds) the prediction steps should be 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	float PredictionSamplingInterval = 0.1f;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	int32 NumPredictionSamples = 15;
+
+	// Sampling frame rate to query the mover, doesn't necessarily match the PredictionSamplingInterval which is used to write to the trajectory
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
+	FFrameRate MoverSamplingFrameRate = FFrameRate(60, 1);
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input, Output))
 	FTransformTrajectory InOutTrajectory;

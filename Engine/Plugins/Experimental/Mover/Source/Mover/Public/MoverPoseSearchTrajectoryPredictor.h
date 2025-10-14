@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/FrameRate.h"
 #include "PoseSearch/PoseSearchTrajectoryPredictor.h"
 #include "MoverPoseSearchTrajectoryPredictor.generated.h"
 
@@ -33,13 +34,17 @@ public:
 	UE_API virtual void GetVelocity(FVector& OutVelocity) override;
 
 	// Share code in static helper functions so we can call it from AnimNext, which doesn't support interfaces
-	static UE_API void Predict(UMoverComponent& Mover, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples);
+	static UE_API void Predict(UMoverComponent& Mover, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples, float MoverSamplingInterval);
 	static UE_API void GetCurrentState(UMoverComponent& Mover, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity);
 
 
 protected:
 	TObjectPtr<UMoverComponent> MoverComponent;
 
+	// Sampling frame rate to query the mover, doesn't necessarily match the SecondsPerPredictionSample which is used to write to the trajectory
+	// This allows sampling of mover at a high frequency for accuracy but then we can downsample the results to a more coarse grained trajectory
+	UPROPERTY(EditAnywhere, Category = "Animation|PoseSearch|Experimental", BlueprintReadWrite)
+	FFrameRate MoverSamplingFrameRate = FFrameRate(60, 1);
 };
 
 #undef UE_API
