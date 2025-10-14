@@ -357,6 +357,7 @@ export type EndIntegratingToGateEvent = {
 }
 
 export type NagBlockageEvent = {
+	sourceBranch: Branch
 	conflict: PersistentConflict
 	triager: string
 	triagerEmail: Promise<string>

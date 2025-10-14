@@ -724,7 +724,7 @@ export class BotNotifications implements BotEventHandler {
 				mrkdwn: true
 			}
 
-			const channelsToPostTo = this.getChannelsToPostTo(conflict.blockedBranchName, conflict.targetBranchName)
+			const channelsToPostTo = this.getChannelsToPostTo(evt.sourceBranch, conflict.targetBranchName)
 
 			this.botNotificationsLogger.info(`Sending nag notification to ${triager ? triager + ' and ' : ''}${conflict.owner} after ${Math.floor(ageMinutes)} minutes`)
 			const branchName = (conflict.kind === "Syntax error" ? conflict.kind : conflict.targetBranchName || conflict.blockedBranchName)

@@ -2293,7 +2293,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						naggedSomeone = true
 						const triager = getNagProperty("triager")
 						this.eventTriggers.nagBlockage({
-							conflict, 
+							sourceBranch: this.branch,
+							conflict,
 							triager,
 							triagerEmail: triager && this.p4.getEmail(triager),
 							ownerEmail: this.p4.getEmail(conflict.owner)
