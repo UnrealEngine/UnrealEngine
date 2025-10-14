@@ -35,6 +35,7 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 		author: sourceChange.author,
 		owner: blockage.owner,
 		kind: blockage.failure.kind,
+		disableStompReason: blockage.failure.additionalInfo?.disableStompReason,
 		time: blockage.time,
 		nagCount: 0,
 		ugsIssue: -1
@@ -428,6 +429,7 @@ export class Conflicts {
 			}
 
 			conflictObj.kind = conflict.kind
+			conflictObj.disableStompReason = conflict.disableStompReason
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
 

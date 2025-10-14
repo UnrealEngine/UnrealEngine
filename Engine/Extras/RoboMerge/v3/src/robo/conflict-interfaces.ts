@@ -21,6 +21,7 @@ export interface PersistentConflict {
 	owner: string
 
 	kind: FailureKind
+	disableStompReason?: string
 	time: Date
 
 	nagCount: number

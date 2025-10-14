@@ -692,6 +692,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	async _evaluateConflictForStomp(changeCl: number, targetBranch: Readonly<EditableBranch>, mergeConflictInfo: MergeConflictAdditionalInformation) : Promise<StompVerification>
 	{
 		try {
+
+			if (!mergeConflictInfo.describeResult) {
+				return this.stompFailureResult(mergeConflictInfo.disableStompReason || "DescribeResult missing for unknown reason")
+			}
+
 			// Get what is left to resolve out of the changelist
 			const resolveResult = Object.assign(new ResolveResultAdditionalInfo(), mergeConflictInfo.resolveResult)
 

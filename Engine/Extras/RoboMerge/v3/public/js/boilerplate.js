@@ -1469,7 +1469,11 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			const stompRequest = '/op/stomp?' + queryParams + location.hash
 			const stompOption = createActionOption('Stomp Changes using ' + conflict.cl + toTargetText, function() {
 				window.location.href = stompRequest;
-			}, `Use ${conflict.cl} to stomp binary changes in ${conflict.target}`);
+			}, conflict.disableStompReason ? conflict.disableStompReason : `Use ${conflict.cl} to stomp binary changes in ${conflict.target}`);
+			if (conflict.disableStompReason) {
+				stompOption.addClass("disabled")
+				stompOption.off('click')
+			}
 
 			// Unlock files
 			const unlockFilesRequest = '/op/unlock?' + queryParams

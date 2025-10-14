@@ -171,6 +171,7 @@ export type ConflictStatusFields = {
 	target?: string
 	targetStream?: string 
 	kind: FailureKind
+	disableStompReason?: string
 	author: string
 	owner: string
 	slackLinks: string[]

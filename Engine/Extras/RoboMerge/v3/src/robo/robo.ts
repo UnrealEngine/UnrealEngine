@@ -155,6 +155,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 100
 	},
 
+	maxStompFileCount: {
+		match: /^-maxStompFileCount=([0-9]+)$/,
+		env: 'ROBO_MAX_STOMP_FILE_COUNT',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 30000
+	},
+
 	runningFunctionalTests: {
 		match: /^(-runningFunctionalTests)$/,
 		parse: str => str === "false" ? false : true,
