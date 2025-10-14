@@ -101,7 +101,11 @@ static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 	Track->ClearFlags(RF_Transient);
 
 	ForEachObjectWithOuter(Track, [](UObject* InObject) {
-		InObject->ClearFlags(RF_Transient);
+
+		if (!InObject->GetClass() || !InObject->GetClass()->HasAnyClassFlags(CLASS_Transient))
+		{
+			InObject->ClearFlags(RF_Transient);
+		}
 	});
 
 	for (UMovieSceneSection* Section : Track->GetAllSections())
@@ -109,7 +113,6 @@ static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 		Section->PostPaste();
 	}
 }
-
 
 namespace UE::Sequencer
 {
