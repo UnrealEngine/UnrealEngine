@@ -238,7 +238,7 @@ namespace EpicGames.UHT.Types
 				builder.AppendTabs(tabs).Append("}\r\n");
 			}
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, IsBitfield ? "0" : offset, tabs);
-			builder.Append("sizeof(").Append(CppTypeText).Append("), ");
+			builder.Append("(int32)sizeof(").Append(CppTypeText).Append("), ");
 			builder.Append(IsNativeBool ? "true, " : "false, ");
 			if (Outer == context.OuterStruct)
 			{
