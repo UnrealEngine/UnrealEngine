@@ -106,7 +106,7 @@ namespace GameFeatureData
 
 			OnGlobalCoreRedirectAddedHandle = Event->AddLambda([&PluginName, &PluginConfigFilename](const FCoreRedirect& CoreRedirect)
 				{
-					UE_LOG(LogGameFeatures, Display, TEXT("Plugin %s added global core redirect defined in file %s (%s -> %s). This will trigger useless recooks."),
+					UE_LOG(LogGameFeatures, Warning, TEXT("Plugin %s added global core redirect defined in file %s (%s -> %s). This will trigger useless recooks."),
 						*PluginName, *PluginConfigFilename, *CoreRedirect.OldName.ToString(), *CoreRedirect.NewName.ToString());
 				});
 		}
