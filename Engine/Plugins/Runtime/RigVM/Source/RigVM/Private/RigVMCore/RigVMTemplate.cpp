@@ -16,18 +16,18 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FRigVMTemplateArgumentType::FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject)
+FRigVMTemplateArgumentType::FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject, bool bIsSerializing)
 		: CPPType(InCPPType)
 		, CPPTypeObject(InCPPTypeObject)
 {
 	// InCppType is unreliable because not all caller knows that
 	// we use generated unique names for user defined structs
 	// so here we override the CppType name with the actual name used in the registry
-	const FString InCPPTypeString = CPPType.ToString();
-	CPPType = *RigVMTypeUtils::PostProcessCPPType(InCPPTypeString, CPPTypeObject);
+	CPPType = *RigVMTypeUtils::PostProcessCPPType(CPPType.ToString(), CPPTypeObject, nullptr, bIsSerializing);
 #if WITH_EDITOR
 	if (CPPType.IsNone())
 	{
+		const FString InCPPTypeString = CPPType.ToString();
 		if (const UClass* ObjectClass = InCPPTypeObject ? InCPPTypeObject->GetClass() : nullptr)
 		{
 			UE_LOG(LogRigVM, Warning, TEXT("FRigVMTemplateArgumentType(): Input CPPType '%s' (Input Object '%s') could not be resolved."),
@@ -63,39 +63,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(FProperty* InProperty, FRigVMRegi
 #endif
 
 	const FName CPPTypeName = *RigVMTypeUtils::GetCPPTypeFromProperty(InProperty);
-	UObject* CPPTypeObject = nullptr;
-
-	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
-	{
-		InProperty = ArrayProperty->Inner;
-	}
-
-	if (FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
-	{
-		CPPTypeObject = StructProperty->Struct;
-	}
-	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
-	{
-		CPPTypeObject = EnumProperty->GetEnum();
-	}
-	else if (FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
-	{
-		CPPTypeObject = ByteProperty->Enum;
-	}
-	else if (FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
-	{
-		if(RigVMCore::SupportsUObjects())
-		{
-			CPPTypeObject = ClassProperty->MetaClass;
-		}
-	}
-	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
-	{
-		if(RigVMCore::SupportsUObjects())
-		{
-			CPPTypeObject = ObjectProperty->PropertyClass;
-		}
-	}
+	UObject* CPPTypeObject = RigVMTypeUtils::GetCPPTypeObjectFromProperty(InProperty);
 	
 	const FRigVMTemplateArgumentType Type(CPPTypeName, CPPTypeObject);
 	const TRigVMTypeIndex TypeIndex = InRegistry->FindOrAddType_NoLock(Type, true); 

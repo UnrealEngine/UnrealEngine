@@ -165,6 +165,9 @@ public:
 	RIGVM_API virtual void Save(FArchive& Ar);
 	RIGVM_API virtual void Load(FArchive& Ar);
 	RIGVM_API void CopyDataForSerialization(URigVM* InVM);
+	RIGVM_API void CopyExternalVariableDefs(URigVM* InVM);
+
+	RIGVM_API static bool IsSerializingToDisk(const FArchive& Ar);
 
 	RIGVM_API virtual void PostLoad() override;
 
@@ -752,11 +755,7 @@ public:
 	void ClearExternalVariables() {}
 
 	// Clears the external variables of the VM
-	void ClearExternalVariables(FRigVMExtendedExecuteContext& Context)
-	{
-		ExternalVariables.Reset();
-		Context.ExternalVariableRuntimeData.Reset();
-	}
+	RIGVM_API void ClearExternalVariables(FRigVMExtendedExecuteContext& Context);
 
 	// Returns the external variables of the VM (without variable memory, as it is stored in Context)
 	const TArray<FRigVMExternalVariableDef>& GetExternalVariableDefs() const
@@ -797,16 +796,7 @@ public:
 	FRigVMOperand AddExternalVariable(const FRigVMExternalVariable& InExternalVariable) { return FRigVMOperand(); }
 
 	// Sets the external variables without the instance data
-	void SetExternalVariableDefs(const TArray<FRigVMExternalVariable>& InExternalVariables)
-	{
-		ExternalVariables.Reset(InExternalVariables.Num());
-		for (const FRigVMExternalVariableDef& ExternalVariable : InExternalVariables)
-		{
-			ExternalVariables.Add(ExternalVariable);
-		}
-
-		RefreshExternalPropertyPaths();
-	}
+	RIGVM_API void SetExternalVariableDefs(const TArray<FRigVMExternalVariable>& InExternalVariables);
 
 	// Sets the external variables instance data required for execution
 	void SetExternalVariablesInstanceData(FRigVMExtendedExecuteContext& Context, const TArray<FRigVMExternalVariable>& InExternalVariables, bool bAllowNullMemory = false)
@@ -880,6 +870,7 @@ public:
 
 	// Creates a localized registry for this VM
 	RIGVM_API bool CreateLocalizedRegistryIfRequired(bool bForce = false);
+	RIGVM_API bool CreateLocalizedRegistryIfRequired_NoLock(bool bForce = false);
 
 private:
 	//  The local registry to use by the VM
@@ -1129,6 +1120,8 @@ private:
 	uint32 CachedVMHash = 0;
 
 	mutable TArray<FName> EntryNames;
+
+	bool bIsSerializing = false;
 
 protected:
 	RIGVM_API const URigVMHost* GetHostCDO() const;

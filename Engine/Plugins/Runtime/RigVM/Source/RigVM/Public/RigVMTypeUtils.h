@@ -260,7 +260,9 @@ namespace RigVMTypeUtils
 		return CPPType;
 	}
 
-	RIGVM_API FString PostProcessCPPType(const FString& InCPPType, UObject* InCPPTypeObject = nullptr, const FRigVMUserDefinedTypeResolver* InResolvalInfo = nullptr);
+	RIGVM_API UObject* GetCPPTypeObjectFromProperty(const FProperty* InProperty);
+
+	RIGVM_API FString PostProcessCPPType(const FString& InCPPType, UObject* InCPPTypeObject = nullptr, const FRigVMUserDefinedTypeResolver* InResolvalInfo = nullptr, bool bIsSerializing = false);
 
 	RIGVM_API bool FixCPPTypeAndObject(FString& InOutCPPType, TObjectPtr<UObject>& InOutCPPTypeObject, const FRigVMUserDefinedTypeResolver* InResolvalInfo = nullptr);
 

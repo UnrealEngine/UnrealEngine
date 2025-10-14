@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "RigVMTypeUtils.h"
+#include "RigVMModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
@@ -415,7 +416,46 @@ UObject* RigVMTypeUtils::ObjectFromCPPType(FString& InOutCPPType, bool bUseRedir
 	return CPPTypeObject;
 }
 
-FString RigVMTypeUtils::PostProcessCPPType(const FString& InCPPType, UObject* InCPPTypeObject, const FRigVMUserDefinedTypeResolver* InResolvalInfo)
+UObject* RigVMTypeUtils::GetCPPTypeObjectFromProperty(const FProperty* InProperty)
+{
+	UObject* CPPTypeObject = nullptr;
+	
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
+	{
+		InProperty = ArrayProperty->Inner;
+	}
+
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+	{
+		CPPTypeObject = StructProperty->Struct;
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		CPPTypeObject = EnumProperty->GetEnum();
+	}
+	else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
+	{
+		CPPTypeObject = ByteProperty->Enum;
+	}
+	else if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
+	{
+		if(RigVMCore::SupportsUObjects())
+		{
+			CPPTypeObject = ClassProperty->MetaClass;
+		}
+	}
+	else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
+	{
+		if(RigVMCore::SupportsUObjects())
+		{
+			CPPTypeObject = ObjectProperty->PropertyClass;
+		}
+	}
+
+	return CPPTypeObject;
+}
+
+FString RigVMTypeUtils::PostProcessCPPType(const FString& InCPPType, UObject* InCPPTypeObject, const FRigVMUserDefinedTypeResolver* InResolvalInfo, bool bIsSerializing)
 {
 	FString CPPType = InCPPType;
 	CleanupCPPType(CPPType);
@@ -436,8 +476,11 @@ FString RigVMTypeUtils::PostProcessCPPType(const FString& InCPPType, UObject* In
 	}
 	else if (RequiresCPPTypeObject(CPPType))
 	{
-		// Uses redirectors and updates the CPPType if necessary
-		ObjectFromCPPType(CPPType, true, InResolvalInfo);
+		if (!bIsSerializing)
+		{
+			// Uses redirectors and updates the CPPType if necessary
+			ObjectFromCPPType(CPPType, true, InResolvalInfo);
+		}
 	}
 
 	return CPPType;

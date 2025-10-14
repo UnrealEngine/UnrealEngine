@@ -597,6 +597,7 @@ protected:
 	friend class URigVMBlueprintGeneratedClass;
 	friend class FRigVMCompileSettingsDetails;
 	friend class FRigVMTrace;
+	friend class URigVM;
 };
 
 class FRigVMBracketScope
