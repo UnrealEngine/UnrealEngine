@@ -637,7 +637,7 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 			{
 				FScopeLock Lock(&Data.Mutex);
 					
-				if (SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
+				if (SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI && SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
 				{
 					// Only set up the readback buffer if we have a vertex buffer to read from. It's possible we're still waiting for
 					// the mesh to be streamed in.
@@ -658,7 +658,7 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 				FScopeLock Lock(&Data.Mutex);
 			
 				Data.BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
-				if (Data.BufferReadback.IsValid() && SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
+				if (Data.BufferReadback.IsValid() && SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI && SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
 				{
 					Data.BufferReadback->EnqueueCopy(RHICmdList, SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI);
 				}
