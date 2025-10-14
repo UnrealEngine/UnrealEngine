@@ -612,12 +612,12 @@ void FEaseCurveTool::RedoAction()
 
 void FEaseCurveTool::PostUndo(bool bInSuccess)
 {
-	UndoAction();
+	UpdateEaseCurveFromKeySelections();
 }
 
 void FEaseCurveTool::PostRedo(bool bInSuccess)
 {
-	RedoAction();
+	UpdateEaseCurveFromKeySelections();
 }
 
 bool FEaseCurveTool::IsTickable() const
