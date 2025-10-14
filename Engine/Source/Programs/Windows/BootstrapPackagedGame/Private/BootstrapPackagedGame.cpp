@@ -20,7 +20,6 @@ struct VersionInfo
 // This minimum should match the version installed by
 // Engine/Extras/Redist/en-us/vc_redist.x64.exe
 static const VersionInfo MinRedistVersion = { 14, 44, 35211, 0 };
-static constexpr VersionInfo MinGameInputVersion = { 0, 2309, 26100, 5074 };
 static constexpr VersionInfo MinGameInputRedistVersion = { 3, 0, 26100, 6154 };
 
 bool IsVersionValid(const VersionInfo& Version, const VersionInfo& MinVersion)
@@ -212,8 +211,6 @@ bool HasGameInputInstalled()
 	// The min version should match the version installed by
 	// Engine/Extras/Redist/en-us/GameInputRedist.msi
 	
-	// We have two DLLs to version check for game input, GameInput and GameInputRedist.
-	bool bHasValidGameInput = false;
 	bool bHasValidGameInputRedist = false;
 
 	// Check the System32 folder for if the GameInput dll is available
@@ -221,19 +218,7 @@ bool HasGameInputInstalled()
 	GetEnvironmentVariable(L"SystemRoot", SystemRoot, MAX_PATH);
 	WCHAR System32Path[MAX_PATH] = { 0 };
 	PathCombine(System32Path, SystemRoot, L"system32");
-
-	// Check GameInput.dll verison 0.2309.26100.5074
-	{
-		if (IsDllValid(System32Path, L"GameInput.dll", MinGameInputVersion))
-		{
-			bHasValidGameInput = true;
-		}	
-		else if (IsDllValid(L"GameInput.dll", MinGameInputVersion))
-		{
-			bHasValidGameInput = true;
-		}
-	}
-
+	
 	// Check GameInputRedist.dll version 3.0.26100.6154
 	{
 		if (IsDllValid(System32Path, L"GameInputRedist.dll", MinGameInputRedistVersion))
@@ -246,7 +231,7 @@ bool HasGameInputInstalled()
 		}
 	}
 
-	return bHasValidGameInput && bHasValidGameInputRedist;
+	return bHasValidGameInputRedist;
 }
 
 /**

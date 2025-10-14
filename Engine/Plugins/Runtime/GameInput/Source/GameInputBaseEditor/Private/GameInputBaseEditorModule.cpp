@@ -200,16 +200,10 @@ private:
 	 */
 	bool HasValidVersionOfGameInput()
 	{
-		static constexpr VersionInfo MinGameInputVersion = { 0, 2309, 26100, 5074 };
 		static constexpr VersionInfo MinGameInputRedistVersion = { 3, 0, 26100, 6154 };
 		
 		auto IsDllVersionValid = [](const TCHAR* ExecDirectory, const TCHAR* Name, const VersionInfo& MinRedistVersion) -> bool
 		{
-			if (!ExecDirectory)
-			{
-				return false;
-			}
-				
 			const FString FilePath = FPaths::Combine(ExecDirectory, Name);
 			if (!FilePath.IsEmpty())
 			{
@@ -224,23 +218,19 @@ private:
 		};
 
 		// Reproducing verifications done in BootstrapPackagedGame.cpp
-		bool bHasValidRedistributable = false;
+		bool bHasValidRedistInputDLL = false;
 		
 		const FString SystemRoot = FWindowsPlatformMisc::GetEnvironmentVariable(TEXT("SystemRoot"));
 		const FString System32Path = FPaths::Combine(SystemRoot, TEXT("system32"));
-		
-		if (IsDllVersionValid(*System32Path, TEXT("GameInputRedist.dll"), MinGameInputRedistVersion) &&
-			IsDllVersionValid(*System32Path, TEXT("GameInput.dll"), MinGameInputVersion))
+
+		// Check GameInputRedist.dll
+		if (IsDllVersionValid(*System32Path, TEXT("GameInputRedist.dll"), MinGameInputRedistVersion) ||
+			IsDllVersionValid(nullptr, TEXT("GameInputRedist.dll"), MinGameInputRedistVersion))
 		{
-			bHasValidRedistributable = true;
-		}
-		else if (IsDllVersionValid(nullptr, TEXT("GameInputRedist.dll"), MinGameInputRedistVersion) &&
-			IsDllVersionValid(nullptr, TEXT("GameInput.dll"), MinGameInputVersion))
-		{
-			bHasValidRedistributable = true;
+			bHasValidRedistInputDLL = true;
 		}
 		
-		return bHasValidRedistributable;
+		return bHasValidRedistInputDLL;
 	}
 
 	bool PromptUserToInstallGameInput()
