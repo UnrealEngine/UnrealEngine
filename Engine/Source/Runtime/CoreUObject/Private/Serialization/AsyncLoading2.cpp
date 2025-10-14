@@ -730,7 +730,7 @@ struct FPackageRequest
 			LoadFlags,
 			PIEInstanceID,
 #endif
-			InstancingContext ? *InstancingContext : FLinkerInstancingContext(),
+			InstancingContext ? FLinkerInstancingContext(*InstancingContext, FLinkerInstancingContext::EContextSharingMode::Link) : FLinkerInstancingContext(),
 			CustomName,
 			PackagePath,
 			MoveTemp(PackageLoadedDelegate),
