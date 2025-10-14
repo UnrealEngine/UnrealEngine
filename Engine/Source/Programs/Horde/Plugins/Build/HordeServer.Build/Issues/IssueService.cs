@@ -1372,7 +1372,7 @@ namespace HordeServer.Issues
 		/// <param name="fingerprint">The fingerprint for the span</param>
 		/// <param name="lastSuccess">The last successful commit</param>
 		/// <param name="firstFailure">The first failing commit</param>
-		/// <param name="issueLogger">The issue's audit logger</param>
+		/// <param name="issueLogger">The audit logger for the issue that the span is associated with</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>List of suspects</returns>
 		async Task<List<NewIssueSpanSuspectData>> FindSuspectsForSpanAsync(StreamConfig streamConfig, IIssueFingerprint fingerprint, CommitId lastSuccess, CommitId firstFailure, ILogger? issueLogger, CancellationToken cancellationToken)
@@ -1510,7 +1510,7 @@ namespace HordeServer.Issues
 			}
 			catch (Exception ex)
 			{
-				LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], ex.ToString(), "Exception finding suspects for {StreamName}: {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure.Name);
+				LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], ex, "Exception finding suspects for {StreamName}: {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure.Name);
 			}
 			return suspects;
 		}
