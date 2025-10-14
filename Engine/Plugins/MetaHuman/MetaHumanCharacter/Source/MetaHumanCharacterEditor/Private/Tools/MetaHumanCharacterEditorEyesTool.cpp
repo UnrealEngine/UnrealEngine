@@ -210,14 +210,11 @@ void UMetaHumanCharacterEditorEyesTool::Shutdown(EToolShutdownType InShutdownTyp
 		FMetaHumanCharacterEyesSettings CurrentEyeSettings = PreviousEyeSettings;
 		EyesProperties->CopyTo(CurrentEyeSettings);
 
-		if (PreviousEyeSettings != CurrentEyeSettings)
-		{
-			UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, CurrentEyeSettings);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, CurrentEyeSettings);
 
-			// Add the undo command
-			TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(PreviousEyeSettings, CurrentEyeSettings, GetToolManager());
-			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyeToolCommandChangeTransaction", "Edit Eyes"));
-		}
+		// Add the undo command
+		TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(PreviousEyeSettings, CurrentEyeSettings, GetToolManager());
+		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyeToolCommandChangeTransaction", "Edit Eyes"));
 	}
 }
 
