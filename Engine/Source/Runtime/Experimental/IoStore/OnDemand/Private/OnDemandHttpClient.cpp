@@ -435,14 +435,8 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 					Request.ResponseMessage = FString(HttpResponse.GetStatusMessage().TrimEnd());
 				}
 
-				if (HttpResponse.GetContentLength() > 0)
-				{
-					HttpResponse.SetDestination(Request.bIsChunkedTransfer == false ? &Request.Body : &Request.Chunk);
-				}
-				else
-				{
-					CompleteRequest(MoveTemp(Request), TicketStatus);
-				}
+				HttpResponse.SetDestination(Request.bIsChunkedTransfer == false ? &Request.Body : &Request.Chunk);
+
 				break;
 			}
 			case FTicketStatus::EId::Content:
