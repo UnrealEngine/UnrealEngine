@@ -23,6 +23,7 @@ extern RENDERCORE_API FTexture* GTransparentBlackTexture;
 extern RENDERCORE_API FTextureWithSRV* GTransparentBlackTextureWithSRV;
 
 // A global dummy texture used for manual transition (Ex: when the VS is sampling produce in a previous pass, and needs a barrier)
+UE_DEPRECATED(5.7, "This is no longer being used.")
 extern RENDERCORE_API FTexture* GDummyTransitionTexture;
 
 // An empty vertex buffer with a UAV
