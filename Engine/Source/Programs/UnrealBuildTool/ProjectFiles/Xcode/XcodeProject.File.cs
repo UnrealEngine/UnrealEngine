@@ -165,7 +165,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{ ".storyboardc", "wrapper.storyboardc" },
 			{ ".storyboard", "file.storyboard" },
 			{ ".xcframework", "wrapper.xcframework" },
-			{ ".bundle", "\"wrapper.plug-in\"" }
+			{ ".bundle", "\"wrapper.plug-in\"" },
+			{ ".ush", "sourcecode.metal" },
+			{ ".usf", "sourcecode.metal" }
 		};
 
 		const string FileTypeDefault = "file.txt";
