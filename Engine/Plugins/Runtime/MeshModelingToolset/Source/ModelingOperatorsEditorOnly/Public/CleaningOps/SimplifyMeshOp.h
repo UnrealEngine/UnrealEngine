@@ -100,10 +100,14 @@ public:
 	bool bGeometricDeviationConstraint = false;
 	float GeometricTolerance = 0.0f;
 
+	// Weight of optional regularization term, for QEM-based simplifiers
+	float RegularizeWeight = 0.f;
+
 	// QEM simplifier custom scales to apply to *measured* errors and edge lengths. Note this is in effect the inverse of scaling the tolerances / target lengths.
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF;
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomQuadricErrorScaleF;
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomEdgeLengthScaleF;
+	TFunction<double(const FDynamicMesh3&, int Vertex)> CustomRegularizationScaleF;
 
 	// Cluster simplifier custom scales apply to the *target* edge lengths, and so is conceptually the inverse of the above scales.
 	TFunction<double(int32)> ClusterTargetEdgeLengthScaleF = nullptr;

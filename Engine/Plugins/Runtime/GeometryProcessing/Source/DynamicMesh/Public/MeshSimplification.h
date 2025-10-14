@@ -31,6 +31,16 @@ enum class ESimplificationResult
 	Ignored_CreatesTinyTriangle = 10
 };
 
+enum class ERegularizeSimplificationMethod
+{
+	// Regularize with a distance-from-original-vertex-position term
+	// Simplest / fastest method, stable even for very large weights
+	Position,
+	// Regularize with a distance-from-line-through-vertex-along-normal term.
+	// Tends to give slightly better results for small weights; can be less stable for very large weights
+	NormalLine
+};
+
 /**
  * Implementation of Garland & Heckbert Quadric Error Metric (QEM) Triangle Mesh Simplification
  */
@@ -82,6 +92,15 @@ public:
 	 */
 	bool bPreventTinyTriangles = false;
 
+	/** 
+	 * If greater than 0, we will add a regularization term with this weight.
+	 * This can help give a better triangulation for example in flat regions where the error metric is under-determined
+	 */
+	double RegularizeWeight = 0.;
+
+	/** Method to use to regularize, if RegularizeWeight > 0 */
+	ERegularizeSimplificationMethod RegularizeMethod = ERegularizeSimplificationMethod::NormalLine;
+
 	/** When using the constraint system, these options will apply to the appropriate boundaries. */
 	EEdgeRefineFlags MeshBoundaryConstraint, GroupBoundaryConstraint, MaterialBoundaryConstraint;
 
@@ -105,6 +124,7 @@ public:
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF;
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomQuadricErrorScaleF;
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomEdgeLengthScaleF;
+	TFunction<double(const FDynamicMesh3&, int Vertex)> CustomRegularizationScaleF;
 
 
 	TMeshSimplification(FDynamicMesh3* m) : FMeshRefinerBase(m)
@@ -225,8 +245,14 @@ protected:
 	DYNAMICMESH_API virtual void InitializeSeamQuadrics();
 
 	TArray<double> triAreas;
+	TArray<FVector3d> triNormals; // this array is only populate if needed; i.e. if RegularizeUsesNormals() returns true
 	TArray<FQuadricErrorType> triQuadrics;
 	DYNAMICMESH_API virtual void InitializeTriQuadrics();
+
+	bool RegularizeUsesNormals() const
+	{
+		return RegularizeWeight > 0 && RegularizeMethod == ERegularizeSimplificationMethod::NormalLine;
+	}
 
 	FDynamicMeshNormalOverlay* NormalOverlay;
 
@@ -433,6 +459,9 @@ protected:
 		//if (ENABLE_PROFILING) CollapseW.Stop();
 	}
 
+private:
+
+	void ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, bool bNeedsNormals, FVector3d Normal);
 
 };
 

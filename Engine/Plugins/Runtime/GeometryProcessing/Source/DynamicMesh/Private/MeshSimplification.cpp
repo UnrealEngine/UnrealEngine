@@ -66,14 +66,18 @@ void TMeshSimplification<QuadricErrorType>::InitializeTriQuadrics()
 	const int NT = Mesh->MaxTriangleID();
 	triQuadrics.SetNum(NT);
 	triAreas.SetNum(NT);
+	if (RegularizeUsesNormals())
+	{
+		triNormals.SetNum(NT);
+	}
 
 	// tested with ParallelFor - no measurable benefit
 	//@todo parallel version
 	//gParallel.BlockStartEnd(0, Mesh->MaxTriangleID - 1, (start_tid, end_tid) = > {
-	FVector3d n, c;
+	FVector3d n(0), c;
 	for (int tid : Mesh->TriangleIndicesItr())
 	{
-		triQuadrics[tid] = ComputeFaceQuadric(tid, n, c, triAreas[tid]);
+		triQuadrics[tid] = ComputeFaceQuadric(tid, triNormals.IsEmpty() ? n : triNormals[tid], c, triAreas[tid]);
 	}
 
 }
@@ -157,12 +161,52 @@ void TMeshSimplification<QuadricErrorType>::InitializeVertexQuadrics()
 	//gParallel.BlockStartEnd(0, Mesh->MaxVertexID - 1, (start_vid, end_vid) = > {
 	for (int vid : Mesh->VertexIndicesItr())
 	{
-		vertQuadrics[vid] = FQuadricErrorType::Zero();
+		FQuadricErrorType Q = FQuadricErrorType::Zero();
+		
+		
+		double AreaSum = 0;
+		FVector3d Normal(0);
+		bool bNeedsNormals = RegularizeUsesNormals();
 		for (int tid : Mesh->VtxTrianglesItr(vid))
 		{
-			vertQuadrics[vid].Add(triAreas[tid], triQuadrics[tid]);
+			AreaSum += triAreas[tid];
+			if (bNeedsNormals)
+			{
+				Normal += triAreas[tid] * triNormals[tid];
+			}
+			Q.Add(triAreas[tid], triQuadrics[tid]);
 		}
-		//check(TMathUtil.EpsilonEqual(0, vertQuadrics[i].Evaluate(Mesh->GetVertex(i)), TMathUtil.Epsilon * 10));
+
+		ApplyRegularizationToVertexQuadric(Q, vid, AreaSum, bNeedsNormals, Normal);
+
+		vertQuadrics[vid] = Q;
+	}
+}
+
+template <typename QuadricErrorType>
+void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, bool bNeedsNormals, FVector3d Normal)
+{
+	if (RegularizeWeight > 0.)
+	{
+		double UseRegularizeWeight = RegularizeWeight;
+		if (CustomRegularizationScaleF)
+		{
+			UseRegularizeWeight = RegularizeWeight * CustomRegularizationScaleF(*Mesh, VID);
+		}
+		FVector3d VertPos = Mesh->GetVertex(VID);
+		if (bNeedsNormals && Normal.SquaredLength() > 0)
+		{
+			Normal.Normalize();
+			// Note: Very large weights line-regularizer weights introduce instability in the solve
+			// so we clamp the map weight in this case
+			constexpr double MaxLineRegularizerWeight = 100.;
+			UseRegularizeWeight = FMath::Min(MaxLineRegularizerWeight, UseRegularizeWeight);
+			Q.AddLineRegularizer(VertPos, Normal, UseRegularizeWeight * AreaSum);
+		}
+		else
+		{
+			Q.AddPositionRegularizer(VertPos, UseRegularizeWeight * AreaSum);
+		}
 	}
 }
 
@@ -493,6 +537,10 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 			// update the arrays that hold the current face area & quadric
 			triAreas[tid] = NewtriArea;
 			triQuadrics[tid] = NewtriQuadric;
+			if (!triNormals.IsEmpty())
+			{
+				triNormals[tid] = n;
+			}
 
 			FIndex3i tri_vids = Mesh->GetTriangle(tid);
 
@@ -529,10 +577,19 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 		// NB: in the version with memory this quadric took the value of the edge quadric that collapsed.
 		{
 			FQuadricErrorType vertQuadric = FQuadricErrorType::Zero();
+			double AreaSum = 0;
+			FVector3d Normal(0);
+			bool bNeedsNormals = RegularizeUsesNormals();
 			for (int tid : Mesh->VtxTrianglesItr(kvid))
 			{
+				AreaSum += triAreas[tid];
+				if (bNeedsNormals)
+				{
+					Normal += triAreas[tid] * triNormals[tid];
+				}
 				vertQuadric.Add(triAreas[tid], triQuadrics[tid]);
 			}
+			ApplyRegularizationToVertexQuadric(vertQuadric, kvid, AreaSum, bNeedsNormals, Normal);
 			vertQuadrics[kvid] = vertQuadric;
 		}
 	}

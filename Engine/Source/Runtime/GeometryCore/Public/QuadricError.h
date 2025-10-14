@@ -242,6 +242,27 @@ struct TQuadricError
 		return SolveAxEqualsb(OutResult, -bx, -by, -bz, minThresh);
 	}
 
+	// Add regularizing term that penalizes movement away from Pos
+	void AddPositionRegularizer(const TVector<RealType>& Pos, RealType Weight)
+	{
+		Axx += Weight;
+		Ayy += Weight;
+		Azz += Weight;
+		bx -= Pos.X * Weight;
+		by -= Pos.Y * Weight;
+		bz -= Pos.Z * Weight;
+		c += Pos.Dot(Pos) * Weight;
+	}
+
+	// Add regularizing term that penalizes movement away from the line through Pos along LineDir
+	void AddLineRegularizer(const TVector<RealType>& Pos, const TVector<RealType>& LineDir, RealType Weight)
+	{
+		TVector<RealType> N1, N2;
+		VectorUtil::MakePerpVectors(LineDir, N1, N2);
+		Add(Weight * .5, TQuadricError<RealType>(N1, Pos));
+		Add(Weight * .5, TQuadricError<RealType>(N2, Pos));
+	}
+
 };
 
 
@@ -402,8 +423,18 @@ public:
 		}
 
 		return bValid;
+	}
 
+	// Add regularizing term that penalizes movement away from Pos
+	void AddPositionRegularizer(const UE::Math::TVector<RealType>& Pos, RealType Weight)
+	{
+		BaseStruct::AddPositionRegularizer(Pos, Weight);
+	}
 
+	// Add regularizing term that penalizes movement away from the line through Pos along LineDir
+	void AddLineRegularizer(const UE::Math::TVector<RealType>& Pos, const UE::Math::TVector<RealType>& LineDir, RealType Weight)
+	{
+		BaseStruct::AddLineRegularizer(Pos, LineDir, Weight);
 	}
 };
 
@@ -694,6 +725,18 @@ public:
 		ComputeAttributes(point, attr);
 
 		return Evaluate(point, attr);
+	}
+
+	// Add regularizing term that penalizes movement away from Pos
+	void AddPositionRegularizer(const UE::Math::TVector<RealType>& Pos, RealType Weight)
+	{
+		BaseStruct::AddPositionRegularizer(Pos, Weight);
+	}
+
+	// Add regularizing term that penalizes movement away from the line through Pos along LineDir
+	void AddLineRegularizer(const UE::Math::TVector<RealType>& Pos, const UE::Math::TVector<RealType>& LineDir, RealType Weight)
+	{
+		BaseStruct::AddLineRegularizer(Pos, LineDir, Weight);
 	}
 
 public:

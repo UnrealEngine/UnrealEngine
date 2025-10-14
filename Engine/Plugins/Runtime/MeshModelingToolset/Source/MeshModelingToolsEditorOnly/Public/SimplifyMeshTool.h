@@ -101,6 +101,16 @@ public:
 				EditCondition = "bGeometricConstraint && SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup"))
 	float GeometricTolerance;
 
+	/** Optional regularization term to favor vertices remaining near their original locations. Using a small regularization weight can give cleaner topology in flat regions. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.0", UIMax = "0.01", ClampMin = "0.0", ClampMax = "100.0",
+		EditCondition = "SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased"))
+	float RegularizeWeight = 0.0001;
+
+	/** Optionally scale the regularization with per-vertex weights, if a weight map is specified. Can be used to target simplification via the weights. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (
+		EditCondition = "RegularizeWeight > 0 && SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased"))
+	bool bScaleRegularizationWithWeightMap = true;
+
 	/** Display colors corresponding to the mesh's polygon groups */
 	UPROPERTY(EditAnywhere, Category = Display)
 	bool bShowGroupColors = false;

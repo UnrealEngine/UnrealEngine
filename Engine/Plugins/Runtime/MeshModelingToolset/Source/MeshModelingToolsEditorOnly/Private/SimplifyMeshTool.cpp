@@ -243,6 +243,7 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 	Op->MaterialBoundaryConstraint = (EEdgeRefineFlags)SimplifyProperties->MaterialBoundaryConstraint;
 	Op->bGeometricDeviationConstraint = SimplifyProperties->bGeometricConstraint;
 	Op->GeometricTolerance = SimplifyProperties->GeometricTolerance;
+	Op->RegularizeWeight = SimplifyProperties->RegularizeWeight;
 	Op->PolyEdgeAngleTolerance = SimplifyProperties->PolyEdgeAngleTolerance;
 	Op->BoundaryEdgeAngleTolerance = SimplifyProperties->BoundaryEdgeAngleTolerance;
 	FTransform LocalToWorld = (FTransform)UE::ToolTarget::GetLocalToWorldTransform(Target);
@@ -285,6 +286,23 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 				return 1.0;
 			};
 
+			TFunction<double(const FDynamicMesh3& Mesh, int Vertex)> VertexMetricScale =
+			[WeightMapAttributeLayerIndex, RelativeDensity = WeightMapProperties->RelativeDensity](const FDynamicMesh3& Mesh, int Vertex) -> double
+			{
+				if (Mesh.HasAttributes() && Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex))
+				{
+					const FDynamicMeshWeightAttribute* const AttributeLayer = Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex);
+
+					float WeightValue;
+					AttributeLayer->GetValue(Vertex, &WeightValue);
+					WeightValue = FMath::Clamp(WeightValue, 0.0f, 1.0f);
+
+					return FMath::Pow(0.5, -RelativeDensity * (double)WeightValue);
+				}
+
+				return 1.0;
+			};
+
 			// geometric tolerance can be used in multiple modes, so we pass it through always
 			Op->CustomGeometricErrorScaleF = EdgeMetricScale;
 			// only scale quadric error or edge lengths when they are the active target, so weights scale the most relevant metric
@@ -295,6 +313,10 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 			if (SimplifyProperties->TargetMode == ESimplifyTargetType::EdgeLength)
 			{
 				Op->CustomEdgeLengthScaleF = EdgeMetricScale;
+			}
+			if (Op->RegularizeWeight > 0 && SimplifyProperties->bScaleRegularizationWithWeightMap)
+			{
+				Op->CustomRegularizationScaleF = VertexMetricScale;
 			}
 
 			TFunction<double(int Vertex)> ClusterEdgeTargetLengthScale =
