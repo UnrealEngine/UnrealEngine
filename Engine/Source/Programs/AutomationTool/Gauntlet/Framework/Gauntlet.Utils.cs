@@ -33,6 +33,8 @@ namespace Gauntlet
 			set { InnerParams = value; }
 		}
 
+		public static string BuildCommand = String.Empty;
+
 		public static readonly DateTime ProgramStartTime = DateTime.UtcNow;
 
 		static string InnerTempDir;

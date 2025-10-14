@@ -82,6 +82,7 @@ namespace Gauntlet
 		public override ExitCode Execute()
 		{
 			Globals.Params = new Gauntlet.Params(this.Params);
+			Globals.BuildCommand = ToString().Split(".").Last();
 
 			UnrealTestOptions ContextOptions = new UnrealTestOptions();
 

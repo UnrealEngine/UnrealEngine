@@ -359,4 +359,92 @@ namespace Gauntlet
 			}
 		}
 	}
+
+#nullable enable
+	namespace Report
+	{
+		/// <summary>
+		/// Interface to retrieve test audit metadata
+		/// </summary>
+		public interface ITestAuditMetadata
+		{
+			/* Unique identifier */
+			public string TestKey { get; }
+
+			/* Test name for display */
+			public string TestName { get; }
+
+			/* TestNode class */
+			public string TestNodeClass { get; }
+
+			/* Test version */
+			public Version TestVersion { get; }
+
+			/* Duration in minutes after which the test run has timeout */
+			public float TestTimeoutMinutes { get; }
+
+			/* Command line used to run the test */
+			public string? TestCommandLine { get; }
+
+			/* Test harness */
+			public TestHarness? TestHarness { get; }
+
+			/* Test result profile */
+			public TestProfile? TestProfile { get; }
+
+			/* Team to which the test was written for */
+			public TestTeam? TestTeam { get; }
+
+			/* The purpose of the test */
+			public string? TestIntent { get; }
+
+			/* Tags associated with the test */
+			public string[]? TestTags { get; }
+
+			/* Params relevant to run this test */
+			public Dictionary<string, object>? TestParams { get; }
+		}
+
+		/// <summary>
+		/// Extend able Property value for report
+		/// </summary>
+		public partial class ReportProperty
+		{
+			private string Key;
+			public ReportProperty(string InKey)
+			{
+				Key = InKey;
+			}
+
+			public override string ToString()
+			{
+				return Key;
+			}
+		}
+
+		/// <summary>
+		/// Test profile (unit, functional, performance, etc)
+		/// </summary>
+		public partial class TestProfile : ReportProperty
+		{
+			public TestProfile(string Key) : base(Key) { }
+		}
+
+
+		/// <summary>
+		/// Test harness
+		/// </summary>
+		public partial class TestHarness : ReportProperty
+		{
+			public TestHarness(string Key) : base(Key) { }
+		}
+
+		/// <summary>
+		/// Test team
+		/// </summary>
+		public partial class TestTeam : ReportProperty
+		{
+			public TestTeam(string Key) : base(Key) { }
+		}
+	}
 }

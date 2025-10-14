@@ -16,6 +16,7 @@ using static Gauntlet.UnrealSessionInstance;
 using Gauntlet.Utils;
 using static Gauntlet.HordeReport.AutomatedTestSessionData;
 using Gauntlet.TestTracking;
+using Gauntlet.Report;
 
 namespace Gauntlet
 {
@@ -36,6 +37,68 @@ namespace Gauntlet
 			PromoteErrors = 1,              // Promote errors from Unreal instances to regular test errors. (By default only fatal errors are errors)
 			PromoteWarnings = 2,            // Promote warnings from Unreal instances to regular test warnings.	(By default only ensures are warnings)
 		}
+
+		/// <summary>
+		/// Test Metadata for audit
+		/// </summary>
+		public ITestAuditMetadata TestMetadata;
+
+#nullable enable
+		/// <summary>
+		/// Unique key to identify and cross reference test across test sessions 
+		/// </summary>
+		protected virtual string ReportTestKey
+		{
+			get
+			{
+				return Type;
+			}
+		}
+		protected virtual string HordeReportTestKey => ReportTestKey;
+
+		/// <summary>
+		/// The test name used in report
+		/// </summary>
+		protected virtual string ReportTestName
+		{
+			get
+			{
+				string ReportName = Name;
+				if (ReportName.Split('.').Length > 1)
+				{
+					ReportName = ReportName.Split('.').Last();
+				}
+
+				return ReportName;
+			}
+		}
+		protected virtual string HordeReportTestName => ReportTestName;
+
+		/// <summary>
+		/// The harness used to execute the test
+		/// </summary>
+		protected virtual TestHarness? TestHarness => null;
+
+		/// <summary>
+		/// The test profile (unit test, functional, performance)
+		/// </summary>
+		protected virtual TestProfile? TestProfile => null;
+
+		/// <summary>
+		/// The team for which the test is for
+		/// </summary>
+		protected virtual TestTeam? TestTeam => null;
+
+		/// <summary>
+		/// Short description of the test intent
+		/// </summary>
+		protected virtual string? TestIntent => null;
+
+		/// <summary>
+		/// The tags associated with this test
+		/// </summary>
+		protected virtual string[]? TestTags => null;
+#nullable disable
 
 		/// <summary>
 		/// Returns an identifier for this test
@@ -427,6 +490,24 @@ namespace Gauntlet
 			PopulateCommandlineInfo();
 			// We format warnings ourselves so don't show these
 			LogWarningsAndErrorsAfterSummary = false;
+
+			TestMetadata = new UnrealTestMetadata
+			(
+				() => HordeReportTestKey,
+				() => HordeReportTestName,
+				() => GetType().FullName,
+				() => TestVersion,
+				() => MaxDuration / 60,
+				() => GetRunLocalCommand(Globals.BuildCommand),
+				() => TestHarness,
+				() => TestProfile,
+				() => TestTeam,
+				() => TestIntent,
+				() => TestTags,
+				() => GetDistilledTestParams()
+						.ToLookup(A => A.Key, A => A.Value) /* use a lookup here to avoid duplicate param key */
+						.ToDictionary(A => A.Key, A => A.Last())
+			);
 		}
 
 		~UnrealTestNode()
@@ -960,9 +1041,9 @@ namespace Gauntlet
 			});
 		}
 
-		public override string GetRunLocalCommand(string LaunchingBuildCommand)
+		protected virtual IEnumerable<KeyValuePair<string, object>> GetDistilledTestParams()
 		{
-			string[] ArgsToNotDisplay =
+			HashSet<string> ArgsToNotDisplay =
 			new List<string>{
 					"test",
 					"tests",
@@ -991,46 +1072,41 @@ namespace Gauntlet
 					"VerifyLogin",
 					"cleardevices",
 					"reboot",
+					"RequireBoot",
 					"fullclean",
 					"BuildName",
 					"PerfReportServer",
-			}.Select(I => I.ToLower()).ToArray();
+					"sandbox",
+			}.Select(I => I.ToLower()).ToHashSet();
 
-			bool ShouldArgBeDisplayed(string InArg)
+			return Context.TestParams.AllArguments.Select(A =>
 			{
-				InArg = InArg.Split("=", 2).First().ToLower();
-				return !ArgsToNotDisplay.Any(str => InArg == str);
-			}
+				var Arg = A.Split('=', 2);
+				return new KeyValuePair<string, object>(Arg[0], Arg.Length > 1 ? (Arg[1].Equals("false", StringComparison.OrdinalIgnoreCase)? false : Arg[1]) : true);
+			}).Where(A => !ArgsToNotDisplay.Contains(A.Key.ToLower()));
+		}
 
-			string WrapParameterInQuotes(string InString)
+		public override string GetRunLocalCommand(string LaunchingBuildCommand)
+		{
+
+			string WrapParameterInQuotes(string ParamStrName, string ParamStrValue)
 			{
-				var positionOfEqual = InString.IndexOf("=");
-				if (positionOfEqual > 0)
+				if (ParamStrValue.Contains(' '))
 				{
-					var ParamStrName = InString.Substring(0, positionOfEqual);
-					var ParamStrValue = InString.Substring(positionOfEqual + 1);
-					int n;
-					if (int.TryParse(ParamStrValue, out n))
-					{
-						return InString;
-					}
-					else
-					{
-						return string.Format("{0}=\"{1}\"", ParamStrName, ParamStrValue);
-					}
+					return string.Format("{0}=\"{1}\"", ParamStrName, ParamStrValue);
 				}
 				else
 				{
-					return InString;
+					return string.Format("{0}={1}", ParamStrName, ParamStrValue);
 				}
 			}
 
-			var CleanedArgs = Context.TestParams.AllArguments.Where(arg => ShouldArgBeDisplayed(arg));
-			CleanedArgs = CleanedArgs.Select(str => WrapParameterInQuotes(str));
+			var CleanedArgs = GetDistilledTestParams().Select(Arg => Arg.Value.Equals(true)? Arg.Key : WrapParameterInQuotes(Arg.Key, Arg.Value.ToString()));
 
 			string StringOfCleanedArguments = string.Format("-{0}", string.Join(" -", CleanedArgs));
 			string CommandToRunLocally =
 				string.Format("RunUAT {0} -Test=\"{1}\" {2}", LaunchingBuildCommand, GetType(), StringOfCleanedArguments);
+
 			return CommandToRunLocally;
 		}
 
@@ -1398,17 +1474,6 @@ namespace Gauntlet
 			return null;
 		}
 
-		/// <summary>
-		/// Unique key to identify and cross reference test name across test sessions 
-		/// </summary>
-		protected virtual string HordeReportTestKey
-		{
-			get
-			{
-				return Type;
-			}
-		}
-
 		private string GetHordeTestDataKey_legacy()
 		{
 			if (string.IsNullOrEmpty(GetCachedConfiguration().HordeTestDataKey))
@@ -1417,23 +1482,6 @@ namespace Gauntlet
 			}
 
 			return GetCachedConfiguration().HordeTestDataKey;
-		}
-
-		/// <summary>
-		/// Optional override for the test report name, useful when a single test node has different testing modes
-		/// </summary>
-		protected virtual string HordeReportTestName
-		{
-			get
-			{
-				string ReportName = Name;
-				if (ReportName.Split('.').Length > 1)
-				{
-					ReportName = ReportName.Split('.').Last();
-				}
-
-				return ReportName;
-			}
 		}
 
 		/// <summary>
@@ -1459,7 +1507,7 @@ namespace Gauntlet
 			}
 			else
 			{
-				AutomatedTestSessionData TestReport = new AutomatedTestSessionData(HordeReportTestKey, HordeReportTestName);
+				AutomatedTestSessionData TestReport = new AutomatedTestSessionData(TestMetadata);
 				DateTime SessionTime = SessionStartTime.ToUniversalTime();
 				float TimeElapse = (float)(DateTime.Now - SessionStartTime).TotalSeconds;
 				TestReport.SetSessionTiming(SessionTime, TimeElapse);
@@ -1652,7 +1700,7 @@ namespace Gauntlet
 			// Handle initialization phase
 			if (!Horde.UseTestDataV1)
 			{
-				AutomatedTestSessionData SessionReport = new AutomatedTestSessionData(HordeReportTestKey, HordeReportTestName);
+				AutomatedTestSessionData SessionReport = new AutomatedTestSessionData(TestMetadata);
 				string ArtifactPathLabel = new DirectoryInfo(ArtifactPath).Name;
 				string HordeArtifactPath = Path.Combine(GetCachedConfiguration().HordeArtifactPath, ArtifactPathLabel);
 				SessionReport.SetOutputArtifactPath(HordeArtifactPath);

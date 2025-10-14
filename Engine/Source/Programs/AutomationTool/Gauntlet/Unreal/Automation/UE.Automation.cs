@@ -9,6 +9,7 @@ using System.Linq;
 using UnrealBuildTool;
 using EpicGames.Core;
 using Log = Gauntlet.Log;
+using Gauntlet.Report;
 
 namespace UE
 {
@@ -498,29 +499,58 @@ namespace UE
 		}
 
 		/// <summary>
-		/// Override the Suite by RunTest if it is a Group
+		/// Override the Suite by GroupName if RunTest is a Group
 		/// </summary>
 		public override string Suite
 		{
 			get
 			{
-				string BaseSuite = base.Suite;
+				if (GroupName != null)
+				{
+					return GroupName;
+				}
+
 				if (GetCachedConfiguration() is AutomationTestConfig AutomationConfig)
 				{
 					if (!string.IsNullOrEmpty(AutomationConfig.RunTest))
 					{
 						// try to get a usefull identification token
-						int StartPos = AutomationConfig.RunTest.ToLower().StartsWith("group:") ? 6 : AutomationConfig.RunTest.LastIndexOf('.') + 1;
-						BaseSuite = AutomationConfig.RunTest.Substring(StartPos);
-						if (string.IsNullOrEmpty(BaseSuite))
+						int StartPos = AutomationConfig.RunTest.LastIndexOf('.') + 1;
+						string TestName = AutomationConfig.RunTest.Substring(StartPos);
+						if (!string.IsNullOrEmpty(TestName))
 						{
-							// get the token before if the first one is empty
-							BaseSuite = AutomationConfig.RunTest.Substring(0, StartPos - 1).Substring(AutomationConfig.RunTest.LastIndexOf('.', StartPos - 2) + 1);
+							return TestName;
+						}
+						// get the token before if the first one is empty
+						else if (StartPos > 1)
+						{
+							return AutomationConfig.RunTest.Substring(0, StartPos - 1).Substring(AutomationConfig.RunTest.LastIndexOf('.', StartPos - 2) + 1);
 						}
 					}
 				}
 
-				return BaseSuite;
+				return base.Suite;
+			}
+		}
+
+		/// <summary>
+		/// The test group name if any from the command line arguments
+		/// </summary>
+		protected virtual string GroupName
+		{
+			get
+			{
+				// try to get the group name from the test config by parsing the Runtest command line argument.
+				if (GetCachedConfiguration() is AutomationTestConfig AutomationConfig)
+				{
+					if (!string.IsNullOrEmpty(AutomationConfig.RunTest) && AutomationConfig.RunTest.StartsWith("group:", StringComparison.OrdinalIgnoreCase))
+					{
+						int StartPos = ("group:").Length;
+						return AutomationConfig.RunTest.Substring(StartPos);
+					}
+				}
+
+				return null;
 			}
 		}
 
@@ -556,6 +586,16 @@ namespace UE
 				return string.Format("{0}({1})", Base, Suite);
 			}
 		}
+
+		/* Provide test metadata context for test reporting */
+		/// <inheritdoc/>
+		protected override TestHarness TestHarness => TestHarness.UEFunctionalTest;
+		/// <inheritdoc/>
+		protected override TestTeam TestTeam => GroupName != null ? new TestTeam(GroupName) : null;
+		/// <inheritdoc/>
+		protected override TestProfile TestProfile => TestProfile.Functional;
+		/// <inheritdoc/>
+		protected override string TestIntent => GroupName != null ? $"Run functional tests from {Context.BuildInfo.ProjectName} {GroupName} suite" : null;
 
 		/// <summary>
 		/// Called when a test is starting
