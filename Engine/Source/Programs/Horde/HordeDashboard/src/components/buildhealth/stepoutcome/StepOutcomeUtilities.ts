@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { GetJobResponse, JobStepOutcome, JobStepState } from "horde/backend/Api";
-import { ReadyStr, RunningStr, StepOutcomeTableEntry, WaitingStr } from "./StepOutcomeDataTypes";
+import { OutcomeTableEntry, ReadyStr, RunningStr, WaitingStr } from "./StepOutcomeDataTypes";
 
 export const DURATION_NOT_SET: number = -1;
 
@@ -10,8 +10,8 @@ export const DURATION_NOT_SET: number = -1;
  * @param stepOutcomeEntry The entry to consider.
  * @returns True if the step has run to completion, false otherwise.
  */
-export function isTerminalState(stepOutcomeEntry: StepOutcomeTableEntry): boolean {
-    if (stepOutcomeEntry.stepResponse.state === ReadyStr || stepOutcomeEntry.stepResponse.state === RunningStr || stepOutcomeEntry.stepResponse.state === WaitingStr) {
+export function isTerminalState(stepOutcomeEntry: OutcomeTableEntry): boolean {
+    if (stepOutcomeEntry.state === ReadyStr || stepOutcomeEntry.state === RunningStr || stepOutcomeEntry.state === WaitingStr) {
         return false;
     }
 

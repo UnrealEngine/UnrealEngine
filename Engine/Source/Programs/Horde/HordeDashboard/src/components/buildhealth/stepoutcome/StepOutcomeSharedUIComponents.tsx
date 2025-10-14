@@ -4,11 +4,12 @@ import { mergeStyleSets, Spinner, SpinnerSize } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { observer } from "mobx-react-lite";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
-import { AbortedStr, FailureStr, JobResponseData, SkippedStr, StepOutcomeTableEntry, SuccessStr, WarningStr } from "./StepOutcomeDataTypes";
+import { AbortedStr, FailureStr, OutcomeTableEntry, JobResponseData, SkippedStr, SuccessStr, WarningStr, CompletedStepStateStr, CompleteLabelStateStr } from "./StepOutcomeDataTypes";
 import { isTerminalState } from "./StepOutcomeUtilities";
 
 // #region -- Constants --
 
+export const NOT_APPLICABLE_LABEL: string = "N/A";
 export const ROW_HEADER_NAME: string = "stepName" as const;
 
 // #endregion -- Constants --
@@ -51,13 +52,13 @@ export const stepOutcomeTableClasses = mergeStyleSets({
         position: "relative",
         selectors: {
             "&::after": {
-                content: "'*'",
+                content: "'.'",
                 position: "absolute",
-                top: 4,
-                right: -4,
-                color: dashboard.darktheme ? "#ffffff" : "#000000",
+                top: -9,
+                right: -2,
+                color: colors["Ready"],
                 fontWeight: "bold",
-                fontSize: 25,
+                fontSize: 40,
                 lineHeight: 1,
                 pointerEvents: "none",
                 userSelect: "none",
@@ -66,7 +67,7 @@ export const stepOutcomeTableClasses = mergeStyleSets({
     },
     ...Object.fromEntries(
         Object.entries(colors).map(([className, color]) => [
-            className, // whatever key your getColorRecords() provides
+            className,
             {
                 ...baseX,
                 selectors: {
@@ -118,14 +119,14 @@ export function resetCellClasses(): string[] {
  * @param jobState The job response data which will be used to style applicable table entries.
  * @returns The classes to apply to the cell.
  */
-export function getCellClasses(entry: StepOutcomeTableEntry | null, jobState: JobResponseData | undefined): string[] {
+export function getCellClasses(entry: OutcomeTableEntry | null, jobState: JobResponseData | undefined): string[] {
     const classes: string[] = [];
 
     if (!entry || jobState?.summarizedOutcome === undefined) {
         return classes;
     }
 
-    if (entry.stepResponse.state === AbortedStr) {
+    if (entry.state === AbortedStr) {
         classes.push(stepOutcomeTableClasses[jobState?.summarizedOutcome]);
     }
 
@@ -142,7 +143,7 @@ export function getCellClasses(entry: StepOutcomeTableEntry | null, jobState: Jo
  * @param jobState The job response data which will be used to style applicable table entries.
  * @returns The accents to apply to the cell.
  */
-export function getCellAccents(entry: StepOutcomeTableEntry | null, jobState: JobResponseData | undefined): { boxShadow: string } {
+export function getCellAccents(entry: OutcomeTableEntry | null, jobState: JobResponseData | undefined): { boxShadow: string } {
     const standard = { boxShadow: "none" };
     if (!entry || jobState?.summarizedOutcome === undefined) {
         return standard;
@@ -150,11 +151,11 @@ export function getCellAccents(entry: StepOutcomeTableEntry | null, jobState: Jo
     const colors: Record<string, string> = getColorRecords();
 
     // If we have skipped or aborted the step, we use the summarized outcome to help with coloring.
-    if (entry.stepResponse.state == SkippedStr || entry.stepResponse.state == AbortedStr) {
+    if (entry.state == SkippedStr || entry.state == AbortedStr) {
         return { boxShadow: `inset 0 0 0 4px ${colors[jobState?.summarizedOutcome]}` };
     }
     else if (!isTerminalState(entry)) {
-        return { boxShadow: `inset 0 0 0 4px ${colors[entry.stepResponse.state]}` };
+        return { boxShadow: `inset 0 0 0 4px ${colors[entry.state]}` };
     }
 
     return standard;
@@ -166,7 +167,7 @@ export function getCellAccents(entry: StepOutcomeTableEntry | null, jobState: Jo
  * @param viewModelOptions The view model options to consider while applying styles.
  * @returns The matching style given the state of the entry. 
  */
-export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: string } {
+export function getCellStyle(entry: OutcomeTableEntry | null): { bgColor: string } {
     const colors: Record<string, string> = getColorRecords();
 
     let resultColor: string = 'transparent';
@@ -174,8 +175,7 @@ export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: st
         return { bgColor: resultColor };
     }
 
-    const { stepResponse } = entry;
-    const { outcome, state } = stepResponse;
+    const { outcome, state } = entry;
 
     // We do not fill the cells for Aborted, Skipped, or those about to run (or currently running).
     if (state === AbortedStr || state === SkippedStr || !isTerminalState(entry)) {
@@ -194,7 +194,7 @@ export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: st
         resultColor = colors[WarningStr];
     }
     // A step can have a completed outcome, but merely be waiting to run, running, or ready.
-    else if (outcome === SuccessStr && state === "Completed") {
+    else if (outcome === SuccessStr && (state === CompletedStepStateStr || state === CompleteLabelStateStr)) {
         resultColor = colors[SuccessStr];
     }
     // The edge cases have been satisfied, yield to the state to define result view color.

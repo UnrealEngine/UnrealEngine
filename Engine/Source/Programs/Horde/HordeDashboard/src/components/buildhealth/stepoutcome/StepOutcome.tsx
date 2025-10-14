@@ -6,8 +6,8 @@ import { observer } from "mobx-react-lite";
 import React, { useEffect, useState } from 'react';
 import { StepOutcomeD3Table } from "./StepOutcomeD3Component";
 import { prettyPrintStepOutcomeFilters, prettyPrintStepOutcomeFiltersSummary, StepOutcomeDataHandler, StepOutcomeFilters, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
-import { AbortedStr, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
-import { sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
+import { AbortedStr, OutcomeTableEntry, isLabelOutcome, isStepOutcome, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
+import { NOT_APPLICABLE_LABEL, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
 import { isTerminalState, toDate } from "./StepOutcomeUtilities";
 
 // #region -- View Components --
@@ -35,7 +35,7 @@ const stepOutcomeModalClasses = mergeStyleSets(sharedBorderStyle);
 // #region -- Modal Popup View --
 
 type StepOutcomeFocusModalProps = {
-    item: StepOutcomeTableEntry;
+    item: OutcomeTableEntry;
     onDismiss?: (_ev?: React.MouseEvent<HTMLButtonElement>) => any;
 };
 
@@ -43,29 +43,38 @@ type StepOutcomeFocusModalProps = {
  * React Component representing the Step Outcome focus.
  */
 const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onDismiss }) => {
-    const startDate = toDate(item.stepResponse.startTime);
+    const startDate = toDate(item.startTime);
 
     const [issueRequestComplete, setIssueRequestComplete] = useState(false);
 
     useEffect(() => {
-        if (!issueRequestComplete) {
+        if (isStepOutcome(item) && !issueRequestComplete) {
             handler.populateStepOutcomeTableEntryIssueData(item, setIssueRequestComplete);
         }
     }, []);
 
+    if (item === undefined) { return; }
+
+    let stepLink: string | null = null;
+    if (isStepOutcome(item)) {
+        stepLink = `/job/${item.jobId}?step=${item.id}`;
+    } else if (isLabelOutcome(item)) {
+        stepLink = `/job/${item.jobId}?label=${item.id}`;
+    }
+
     const details: (string | JSX.Element)[][] = [
-        ['Date (Job)', item.jobCreateTime ? new Date(item.jobCreateTime).toLocaleString() : "N/A"],
-        ['Date (Step)', startDate ? startDate.toLocaleString() : "N/A"],
+        ['Date (Job)', item.jobCreateTime ? new Date(item.jobCreateTime).toLocaleString() : NOT_APPLICABLE_LABEL],
+        ['Date (Step)', startDate ? startDate.toLocaleString() : NOT_APPLICABLE_LABEL],
         ['Stream', item.streamId],
         ['Code Change', item.change],
         ['Job', item.jobName],
-        ['Step', item.stepResponse.name],
-        ['Duration', item.getDurationString()],
-        ['State', item.stepResponse.state],
+        ['Step', item.name],
+        ['Duration', isStepOutcome(item) ? item.getDurationString() : NOT_APPLICABLE_LABEL],
+        ['State', item.state],
         // For simplicity, we will compeltely override the outcome of this step with the job's outcome, as the step was aborted.
-        item.stepResponse.state === AbortedStr ? ['Job Outcome', handler.getJobResponseData(item.jobId)?.summarizedOutcome ?? "-"] : isTerminalState(item) ? ['Outcome', item.stepResponse.outcome] : null,
+        item.state === AbortedStr ? ['Job Outcome', handler.getJobResponseData(item.jobId)?.summarizedOutcome ?? "-"] : isTerminalState(item) ? ['Outcome', item.outcome] : null,
         ['Job Link', <a href={`/job/${item.jobId}`} target="_blank" rel="noopen er noreferrer">View Job</a>],
-        ['Step Link', <a href={`/job/${item.jobId}?step=${item.stepResponse.id}`} target="_blank" rel="noopener noreferrer">View Step</a>],
+        ['Step Link', <a href={`${stepLink}`} target="_blank" rel="noopener noreferrer">View Step</a>],
     ].filter((d): d is (string | JSX.Element)[] => Boolean(d));
 
     let shouldRenderDuplicateColumn = item.duplicateEntries && item.duplicateEntries.length > 0;
@@ -92,7 +101,7 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
             dialogContentProps={{
                 type: DialogType.close,
                 onDismiss: onDismiss,
-                title: item.stepResponse.name,
+                title: item.name,
             }}>
             <Stack>
                 <Stack horizontal tokens={{ childrenGap: 16 }} styles={{ root: { width: '100%', flexGrow: 0 } }}>
@@ -124,7 +133,7 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
                                             <Stack key={`modal_issue_item_${index}`} tokens={{ childrenGap: 4 }} className={stepOutcomeModalClasses.bottomBorder}>
                                                 {[
                                                     ['Issue', issue.id],
-                                                    ['Issue Link', <a href={`/job/${item.jobId}?step=${item.stepResponse.id}&issue=${issue.id}`} target="_blank" rel="noopener noreferrer">View Issue</a>],
+                                                    ['Issue Link', isStepOutcome(item) ? <a href={`/job/${item.jobId}?step=${item.id}&issue=${issue.id}`} target="_blank" rel="noopener noreferrer">View Issue</a> : NOT_APPLICABLE_LABEL],
                                                     ['Issue Summary', issue.summary],
                                                     ['Status', issue.resolvedAt ? "Resolved" : "Unresolved"],
                                                     ['Resolved Streams', `[${issue.resolvedStreams.join(', ')}]`],
@@ -152,27 +161,36 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
                             </Stack>
                             <Stack style={{ flex: 1, overflowY: 'auto' }}>
                                 <Stack tokens={{ childrenGap: 10 }} styles={{ root: { paddingLeft: 16 } }}>
-                                    {item.duplicateEntries.map((relatedEntry, index) => (
-                                        <Stack
-                                            key={`related_job_item${index}`}
-                                            tokens={{ childrenGap: 4 }}
-                                            className={stepOutcomeModalClasses.bottomBorder}
-                                        >
-                                            {[
-                                                ['Date (Job)', relatedEntry.jobCreateTime ? new Date(relatedEntry.jobCreateTime).toLocaleString() : 'N/A'],
-                                                ['Date (Step)', relatedEntry.stepResponse.startTime ? new Date(relatedEntry.stepResponse.startTime).toLocaleString() : 'N/A'],
-                                                ['Job', relatedEntry.jobName],
-                                                ['Job Link', <a href={`/job/${relatedEntry.jobId}`} target="_blank" rel="noopener noreferrer">View Related Job</a>],
-                                                ['Step Link', <a href={`/job/${relatedEntry.jobId}?step=${relatedEntry.stepResponse.id}`} target="_blank" rel="noopener noreferrer">View Related Step</a>],
-                                                ['State', relatedEntry.stepResponse.state],
-                                            ].map(([label, value], j) => (
-                                                <Stack key={j} horizontal tokens={{ childrenGap: 4 }}>
-                                                    <Label styles={{ root: { minWidth: 80, padding: 0 } }}>{label}:</Label>
-                                                    <Text>{value}</Text>
-                                                </Stack>
-                                            ))}
-                                        </Stack>
-                                    ))}
+                                    {item.duplicateEntries.map((relatedEntry, index) => {
+                                        let relatedStepLink: string | null = null;
+                                        if (isStepOutcome(relatedEntry)) {
+                                            relatedStepLink = `/job/${relatedEntry.jobId}?step=${relatedEntry.id}`;
+                                        } else if (isLabelOutcome(item)) {
+                                            relatedStepLink = `/job/${relatedEntry.jobId}?label=${relatedEntry.id}`;
+                                        }
+
+                                        return (
+                                            <Stack
+                                                key={`related_job_item${index}`}
+                                                tokens={{ childrenGap: 4 }}
+                                                className={stepOutcomeModalClasses.bottomBorder}
+                                            >
+                                                {[
+                                                    ['Date (Job)', relatedEntry.jobCreateTime ? new Date(relatedEntry.jobCreateTime).toLocaleString() : 'N/A'],
+                                                    ['Date (Step)', relatedEntry.startTime ? new Date(relatedEntry.startTime).toLocaleString() : 'N/A'],
+                                                    ['Job', relatedEntry.jobName],
+                                                    ['Job Link', <a href={`/job/${relatedEntry.jobId}`} target="_blank" rel="noopener noreferrer">View Related Job</a>],
+                                                    ['Step Link', <a href={`${relatedStepLink}`} target="_blank" rel="noopener noreferrer">View Related Step</a>],
+                                                    ['State', relatedEntry.state],
+                                                ].map(([label, value], j) => (
+                                                    <Stack key={j} horizontal tokens={{ childrenGap: 4 }}>
+                                                        <Label styles={{ root: { minWidth: 80, padding: 0 } }}>{label}:</Label>
+                                                        <Text>{value}</Text>
+                                                    </Stack>
+                                                ))}
+                                            </Stack>
+                                        )
+                                    })}
                                 </Stack>
                             </Stack>
                         </Stack>

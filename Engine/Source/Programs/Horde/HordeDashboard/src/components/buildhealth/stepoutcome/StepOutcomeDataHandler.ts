@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, IssueQuery, JobStreamQuery } from "horde/backend/Api";
+import { GetJobResponse, IssueQuery, JobStepState, JobStreamQuery, LabelState } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
-import { JobResponseData, StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
+import { JobResponseData, LabelOutcomeTableEntry, StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
 import { decodeStepKey, decodeTemplateKey, encodeStepNameFromStrings } from "../BuildHealthUtilities";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
@@ -84,6 +84,7 @@ export function prettyPrintStepOutcomeFiltersSummary(filters: StepOutcomeFilters
 export interface StepOutcomeViewOptions {
     includeDateAnchors: boolean;
     warningsAsSummaryFailure: boolean;
+    showLabels: boolean;
 }
 
 /**
@@ -106,8 +107,8 @@ export interface StepOutcomeFilters {
  * @todo Data sharing & caching would ideally occur between the BuildHealth View & Step Outcome.
  */
 export class StepOutcomeDataHandler extends PollBase {
-    private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,preflightCommitId,preflightDescription,cancellationReason,labels,defaultLabel";
-    private readonly STREAM_JOBS_BATCH_STEP_FILTER = "batches.steps.id,batches.steps.name,batches.steps.state,batches.steps.outcome,batches.steps.startTime,batches.steps.finishTime,batches.steps.error"
+    private readonly STREAM_JOBS_FILTER = "id,streamId,name,change,templateId,state,createTime,updateTime,abortedByUserInfo,preflightCommitId,preflightDescription,cancellationReason,labels,defaultLabel";
+    private readonly STREAM_JOBS_BATCH_STEP_FILTER = "batches.steps.id,batches.steps.name,batches.steps.state,batches.steps.outcome,batches.steps.startTime,batches.steps.finishTime,batches.steps.warning,batches.steps.error"
     private readonly STREAM_CHANGES_FILTER = "id,dateUtc";
     static readonly MAX_JOB_COUNT_DEFAULT = 400;
 
@@ -183,7 +184,7 @@ export class StepOutcomeDataHandler extends PollBase {
         const streamList = this.activeFilter.streams ?? [];
         const modifiedAfter = this.activeFilter.jobHistorySpan.start.toISOString();
         const jobCount = this.activeFilter.maxJobCount ?? StepOutcomeDataHandler.MAX_JOB_COUNT_DEFAULT;
-
+        const jobStepKeyToState = new Map<string, JobStepState>();
         // Group jobs by streamId
         const jobsByStream: Record<string, string[]> = {};
 
@@ -273,11 +274,18 @@ export class StepOutcomeDataHandler extends PollBase {
                 }
 
                 const batchResponses = jobResponse.batches ?? [];
+                let streamStepSet = stepMap.get(jobResponse.streamId);
+                let templateStepSet = streamStepSet ? streamStepSet.get(jobResponse.templateId!) : undefined;
+
                 for (const batch of batchResponses) {
                     for (const step of batch.steps) {
+                        let unifiedKey: string = jobResponse.id + step.id;
+                        if (!jobStepKeyToState.has(unifiedKey)) {
+                            jobStepKeyToState.set(unifiedKey, step.state);
+                        }
+
                         let fullyQualifiedStepName = encodeStepNameFromStrings(jobResponse.streamId, jobResponse.templateId!, step.name).toLocaleLowerCase();
-                        let streamStepSet = stepMap.get(jobResponse.streamId);
-                        let templateStepSet = streamStepSet ? streamStepSet.get(jobResponse.templateId!) : undefined;
+
                         if (
                             templateStepSet &&
                             templateStepSet.size >= 0 &&
@@ -285,6 +293,22 @@ export class StepOutcomeDataHandler extends PollBase {
                         ) {
                             this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc));
                         }
+                    }
+                }
+
+                // Do not compute label steps if there are no steps for the template.
+                if (templateStepSet && templateStepSet.size >= 0) {
+                    const labelResponses = jobResponse.labels ?? [];
+                    for (let idx: number = 0; idx < labelResponses.length; ++idx) {
+                        let label = labelResponses[idx];
+                        let synthesizedStepOutcome: JobStepState | LabelState = LabelState.Unspecified;
+
+                        // Labels lack sufficient cancellation & skipped context, and inferring this from their .steps member is often incorrect (steps may not be present)
+                        // We therefore apply a simple heuristic: if there is cancellation info - we anotate the synthesized step as aborted; else skipped.
+                        if (label.state === LabelState.Unspecified) {
+                            synthesizedStepOutcome = jobResponse.abortedByUserInfo !== undefined ? JobStepState.Aborted : JobStepState.Skipped;
+                        }
+                        this.stepOutcomeTableData.addEntry(new LabelOutcomeTableEntry(label, idx, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc, synthesizedStepOutcome));
                     }
                 }
             }
@@ -312,11 +336,11 @@ export class StepOutcomeDataHandler extends PollBase {
      * @param stepOutcomeTableEntry The step outcome table entry to attempt to populate with issue data.
      */
     async populateStepOutcomeTableEntryIssueData(stepOutcomeTableEntry: StepOutcomeTableEntry, onCompleteCallback?: (boolean) => void): Promise<void> {
-        let unresolvedIssueQuery: IssueQuery = { jobId: stepOutcomeTableEntry.jobId, stepId: stepOutcomeTableEntry.stepResponse.id, resolved: false }
+        let unresolvedIssueQuery: IssueQuery = { jobId: stepOutcomeTableEntry.jobId, stepId: stepOutcomeTableEntry.id, resolved: false }
         const unresolvedIssueResults = await backend.getIssues(unresolvedIssueQuery);
         stepOutcomeTableEntry.issuesData = unresolvedIssueResults;
 
-        let resolvedIssueQuery: IssueQuery = { jobId: stepOutcomeTableEntry.jobId, stepId: stepOutcomeTableEntry.stepResponse.id, resolved: true }
+        let resolvedIssueQuery: IssueQuery = { jobId: stepOutcomeTableEntry.jobId, stepId: stepOutcomeTableEntry.id, resolved: true }
         const resolvedIssueResults = await backend.getIssues(resolvedIssueQuery);
         stepOutcomeTableEntry.issuesData.push(...resolvedIssueResults);
 

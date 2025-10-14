@@ -7,72 +7,62 @@ import { getCellStyle, getCellAccents, getCellClasses } from "./StepOutcomeShare
 
 export const StepOutcomeLegend: React.FC = () => {
     const fakeSuccessEntry = {
-        stepResponse: {
-            state: JobStepState.Completed,
-            outcome: JobStepOutcome.Success
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Completed,
+        outcome: JobStepOutcome.Success
+    } as unknown as StepOutcomeTableEntry;
+
+    const fakeSuccessMultiRunEntry = {
+        state: JobStepState.Completed,
+        outcome: JobStepOutcome.Success,
+        duplicateEntries: ["One", "Two", "Three"]
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeFailureEntry = {
-        stepResponse: {
-            state: JobStepState.Completed,
-            outcome: JobStepOutcome.Failure
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Completed,
+        outcome: JobStepOutcome.Failure
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeWarningEntry = {
-        stepResponse: {
-            state: JobStepState.Completed,
-            outcome: JobStepOutcome.Warnings
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Completed,
+        outcome: JobStepOutcome.Warnings
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeRunningEntry = {
-        stepResponse: {
-            state: JobStepState.Running,
-            outcome: JobStepOutcome.Unspecified
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Running,
+        outcome: JobStepOutcome.Unspecified
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeRunningSummaryData = {
         summarizedOutcome: JobStepOutcome.Unspecified
     } as Partial<JobResponseData> as JobResponseData | undefined;
 
     const fakeSkippedEntry = {
-        stepResponse: {
-            state: JobStepState.Skipped,
-            outcome: JobStepOutcome.Failure
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Skipped,
+        outcome: JobStepOutcome.Failure
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeSkippedSummaryData = {
         summarizedOutcome: JobStepOutcome.Failure
     } as Partial<JobResponseData> as JobResponseData | undefined;
 
     const fakeWaitingEntry = {
-        stepResponse: {
-            state: JobStepState.Waiting,
-            outcome: JobStepOutcome.Success
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Waiting,
+        outcome: JobStepOutcome.Success
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeReadyEntry = {
-        stepResponse: {
-            state: JobStepState.Ready,
-            outcome: JobStepOutcome.Success
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Ready,
+        outcome: JobStepOutcome.Success
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeReadyWatingummaryData = {
         summarizedOutcome: JobStepOutcome.Unspecified
     } as Partial<JobResponseData> as JobResponseData | undefined;
 
     const fakeAbortedEntry = {
-        stepResponse: {
-            state: JobStepState.Aborted,
-            outcome: JobStepOutcome.Failure
-        }
-    } as Pick<StepOutcomeTableEntry, "stepResponse"> as StepOutcomeTableEntry;
+        state: JobStepState.Aborted,
+        outcome: JobStepOutcome.Failure
+    } as unknown as StepOutcomeTableEntry;
 
     const fakeAbortedFailureSummaryData = {
         summarizedOutcome: JobStepOutcome.Failure
@@ -95,7 +85,7 @@ export const StepOutcomeLegend: React.FC = () => {
                         <tr>
                             <td>
                                 <TooltipHost content="When a step has run to completion." calloutProps={{ directionalHint: DirectionalHint.topCenter }}>
-                                    <div style={{ width: "100%", height: "100%" }}>Complete Exection (solid fill)</div>
+                                    <div style={{ width: "100%", height: "100%" }}>Complete</div>
                                 </TooltipHost>
                             </td>
                             <td style={{
@@ -117,7 +107,7 @@ export const StepOutcomeLegend: React.FC = () => {
                         <tr>
                             <td>
                                 <TooltipHost content="When a step cannot execute (dependency failed), is currently executing, or hasn't yet executed." calloutProps={{ directionalHint: DirectionalHint.topCenter }}>
-                                    <div style={{ width: "100%", height: "100%" }}>Incomplete Execution (outline)</div>
+                                    <div style={{ width: "100%", height: "100%" }}>Incomplete</div>
                                 </TooltipHost>
                             </td>
                             <td style={{
@@ -141,8 +131,8 @@ export const StepOutcomeLegend: React.FC = () => {
                         </tr>
                         <tr>
                             <td>
-                                <TooltipHost content="When a step as been aborted." calloutProps={{ directionalHint: DirectionalHint.topCenter }}>
-                                    <div style={{ width: "100%", height: "100%" }}>Cancelled Execution (strike-through)</div>
+                                <TooltipHost content="When a step as been cancelled." calloutProps={{ directionalHint: DirectionalHint.topCenter }}>
+                                    <div style={{ width: "100%", height: "100%" }}>Cancelled</div>
                                 </TooltipHost>
                             </td>
                             <td className={getCellClasses(fakeAbortedEntry, fakeAbortedFailureSummaryData).join(" ")}
@@ -151,21 +141,34 @@ export const StepOutcomeLegend: React.FC = () => {
                                     height: 20,
                                     backgroundColor: getCellStyle(fakeAbortedEntry).bgColor,
                                     boxShadow: getCellAccents(fakeAbortedEntry, fakeAbortedFailureSummaryData).boxShadow,
-                                }}><TooltipHost content="The step has been aborted, and other steps in the job have failed." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
+                                }}><TooltipHost content="The step has been cancelled, and other steps in the job have failed." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
                             <td className={getCellClasses(fakeAbortedEntry, fakeAbortedWarningSummaryData).join(" ")}
                                 style={{
                                     width: 20,
                                     height: 20,
                                     backgroundColor: getCellStyle(fakeAbortedEntry).bgColor,
                                     boxShadow: getCellAccents(fakeAbortedEntry, fakeAbortedWarningSummaryData).boxShadow,
-                                }}><TooltipHost content="The step has been aborted, and other steps in the job encountered warnings." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
+                                }}><TooltipHost content="The step has been cancelled, and other steps in the job encountered warnings." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
                             <td className={getCellClasses(fakeAbortedEntry, fakeAbortedSuccessSummaryData).join(" ")}
                                 style={{
                                     width: 20,
                                     height: 20,
                                     backgroundColor: getCellStyle(fakeAbortedEntry).bgColor,
                                     boxShadow: getCellAccents(fakeAbortedEntry, fakeAbortedSuccessSummaryData).boxShadow,
-                                }}><TooltipHost content="The step has been aborted, but all other steps in the job completed with success." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
+                                }}><TooltipHost content="The step has been cancelled, but all other steps in the job completed with success." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <TooltipHost content="When a step & changelist have multiple runs." calloutProps={{ directionalHint: DirectionalHint.topCenter }}>
+                                    <div style={{ width: "100%", height: "100%" }}>Multi-value</div>
+                                </TooltipHost>
+                            </td>
+                            <td className={getCellClasses(fakeSuccessMultiRunEntry, fakeAbortedSuccessSummaryData).join(" ")}
+                            style={{
+                                width: 20,
+                                height: 20,
+                                backgroundColor: getCellStyle(fakeSuccessMultiRunEntry).bgColor,
+                            }}><TooltipHost content="The step & change has multiple entires." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
                         </tr>
                     </tbody>
                 </table>

@@ -392,6 +392,7 @@ export async function loadBuildHealthOptionsFromParams(
 export class BuildHealthUIOptionsState {
     @observable includeDateAnchors: boolean = false;
     @observable warningsAsSummaryFailure: boolean = false;
+    @observable showLabels: boolean = false;
 
     constructor() {
         makeObservable(this);

@@ -16,8 +16,8 @@ import { BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthUIOptio
 import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
 import { runInAction } from "mobx";
-import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 import { BuildHealthOptionsController } from "./BuildHealthOptionsController";
+import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 import { StepOutcomeDataHandler } from "./stepoutcome/StepOutcomeDataHandler";
 
 // #region -- Dropdown Components --
@@ -745,6 +745,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 
     const [hideDateAnchors, setHideDateAnchors] = useState(() => buildHealthOptions.uiState.includeDateAnchors)
     const [warningsAsSummaryFailure, setWarningsAsSummaryFailure] = useState(() => buildHealthOptions.uiState.warningsAsSummaryFailure)
+    const [showLabels, setShowLabels] = useState(() => buildHealthOptions.uiState.showLabels)
 
     // #ednregion -- Visual Options --
 
@@ -774,6 +775,11 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const updateWarningsAsSummaryFailure = (isChecked) => {
         setWarningsAsSummaryFailure(isChecked);
         buildHealthOptions.setWarningsAsSummaryFailure(isChecked);
+    }
+
+    const updateShowLabels = (isChecked) => {
+        setShowLabels(isChecked);
+        buildHealthOptions.setShowLabels(isChecked);
     }
 
     // #endregion -- Property Callbacks --
@@ -944,6 +950,23 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                             onChange={(_, isChecked) => updateWarningsAsSummaryFailure(!!isChecked)}
                         />
                     </TooltipHost>
+                    <TooltipHost content={
+                        <div style={{ maxWidth: 300 }}>
+                            <div>
+                                Warnings are considered success in succes/failure ratio for summary.
+                            </div>
+                        </div>
+                    }
+                        calloutProps={{
+                            directionalHint: DirectionalHint.rightCenter
+                        }}
+                    >
+                        <Checkbox
+                            label="Show Labels"
+                            checked={showLabels}
+                            onChange={(_, isChecked) => updateShowLabels(!!isChecked)}
+                        />
+                    </TooltipHost>
                 </Stack>
                 <Stack
                     styles={{
@@ -993,10 +1016,12 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
 
     const uiOptions = useMemo(() => ({
         includeDateAnchors: buildHealthUIState.includeDateAnchors,
-        warningsAsSummaryFailure: buildHealthUIState.warningsAsSummaryFailure
+        warningsAsSummaryFailure: buildHealthUIState.warningsAsSummaryFailure,
+        showLabels: buildHealthUIState.showLabels
     }),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [
+            buildHealthUIState.showLabels,
             buildHealthUIState.includeDateAnchors,
             buildHealthUIState.warningsAsSummaryFailure
         ]);

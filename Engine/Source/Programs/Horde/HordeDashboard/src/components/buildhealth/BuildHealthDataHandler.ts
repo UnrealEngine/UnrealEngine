@@ -59,7 +59,8 @@ interface StepCacheEntry {
  * @todo Data sharing & caching would ideally occur between the BuildHealth View & Step Outcome.
  */
 export class BuildHealthDataHandler implements IHierarchyValidator {
-    private readonly STREAMS_FILTER = "id,state,streamId,name,batches";
+    private readonly STREAMS_FILTER = "id,state,streamId,name";
+    private readonly STREAM_JOBS_BATCH_STEP_FILTER = "batches.steps.id,batches.steps.name,batches.steps.state,batches.steps.outcome,batches.steps.finishTime"
     private readonly STEP_DATA_SAMPLE_SIZE = 5;
 
     // #region -- Private Members --
@@ -222,7 +223,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
                 const query: JobStreamQuery = {
                     template: [templateData.templateId],
                     count: this.STEP_DATA_SAMPLE_SIZE,
-                    filter: this.STREAMS_FILTER
+                    filter: `${this.STREAMS_FILTER},${this.STREAM_JOBS_BATCH_STEP_FILTER}`
                 };
 
                 const jobDatas: JobData[] = await backend.getStreamJobs(templateData.streamId, query);

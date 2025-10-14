@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, DirectionalHint, IconButton, mergeStyleSets, Stack, TooltipHost } from "@fluentui/react";
+import { DirectionalHint, IconButton, mergeStyleSets, Stack, TooltipHost } from "@fluentui/react";
 import * as d3 from "d3";
 import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { useEffect, useRef } from "react";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
-import { AbortedStr, ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, TableEntry } from "./StepOutcomeDataTypes";
-import { getCellAccents, getCellClasses, getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, resetCellClasses, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
+import { AbortedStr, ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isLabelOutcome, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, TableEntry } from "./StepOutcomeDataTypes";
+import { getCellAccents, getCellClasses, getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, NOT_APPLICABLE_LABEL, resetCellClasses, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
 import { getHordeTheme } from "horde/styles/theme";
 import { observer } from "mobx-react-lite";
 import { isTerminalState, toLocalISOString } from "./StepOutcomeUtilities";
@@ -56,11 +56,19 @@ function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable, handler:
     const filename = window.prompt("Enter name of export:", "ProjectExport");
     if (!filename) return;
 
-    const stepOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV(handler);
-    const changeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV(handler);
+    const stepOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV(handler, isStepOutcome);
+    const changeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV(handler, isStepOutcome);
 
     saveFile(stepOrderedCsvContent, `${filename}-StepOrderedData-${defaultName}.csv`);
     saveFile(changeOrderedCsvContent, `${filename}-ChangeOrderedData-${defaultName}.csv`);
+
+    if (stepOutcomeTable.supportsLabelEntries) {
+        const labelOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV(handler, isLabelOutcome);
+        const labelchangeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV(handler, isLabelOutcome);
+
+        saveFile(labelOrderedCsvContent, `${filename}-LabelOrderedData-${defaultName}.csv`);
+        saveFile(labelchangeOrderedCsvContent, `${filename}-LabelChangeOrderedData-${defaultName}.csv`);
+    }
 }
 
 // #endregion -- Step Outcome Table Download Handlers --
@@ -339,7 +347,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             });
 
         const rows = scaffold.current.tbody.selectAll("tr")
-            .data(stepOutcomeTable.stepNameRowHeaders as StepNameHeader[])
+            .data([...stepOutcomeTable.getStepRowHeaders()] as StepNameHeader[])
             .join("tr")
             .style("height", "30px")
             .style("padding-top", "4px")
@@ -450,6 +458,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("left", "32px")
                 .style("z-index", "1")
                 .style("background-color", modeColors.content)
+                .style("border", d => d.isLabel ? `1px dashed ${theme.semanticColors.bodyBackgroundHovered}` : `1px solid ${modeColors.background}`)
                 .style("white-space", "nowrap")
                 .style("overflow", "hidden")
                 .style("padding-left", "8px")
@@ -465,7 +474,14 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
                     if (castedStepNameHeader) {
                         const stepDiv = document.createElement("div");
-                        stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${castedStepNameHeader.stepName}</p>`;
+
+                        if (castedStepNameHeader.isLabel) {
+                            stepDiv.innerHTML = `<strong>Label:</strong><p class="${tooltipClasses.tooltipLine}">${castedStepNameHeader.stepName}</p>`;
+                        }
+                        else {
+                            stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${castedStepNameHeader.stepName}</p>`;
+                        }
+
                         tooltipContent.appendChild(stepDiv);
 
                         const streamDiv = document.createElement("div");
@@ -480,8 +496,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                     d3.select(this).style("background-color", modeColors.content);
                 });
         });
-
-        rows.selectAll("td.step-name").style("border", `1px solid ${modeColors.background}`);
 
         const styleAndBindStepCell = (
             selection: d3.Selection<HTMLDivElement, TableEntry, any, any>
@@ -503,7 +517,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                         div.text("").style("background-color", "transparent").style("cursor", "default");
                         return;
                     }
-                    if (isStepOutcome(entry)) { // StepOutcomeTableEntry
+                    if (isStepOutcome(entry) || isLabelOutcome(entry)) { // IOutcomeTableEtnry
                         // UE-324856 - This is a temporary fix until the horde server is fixed.
                         const original = new Date(entry.changeDate!);
                         const corrected = new Date(original.getTime() - 4 * 60 * 60 * 1000);
@@ -525,21 +539,22 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                     dateDiv.innerHTML += `<p class="${tooltipClasses.tooltipLineWithBorder}">(Local) ${toLocalISOString(corrected) ?? "-"}</p>`
                                     tooltipContent.appendChild(dateDiv);
 
-                                    const durationDiv = document.createElement("div");
-                                    durationDiv.innerHTML = `<strong>Duration:</strong><p class="${tooltipClasses.tooltipLine}">${entry.getDurationString?.() ?? "-"}</p>`;
-                                    tooltipContent.appendChild(durationDiv);
-
+                                    if (isStepOutcome(entry)) {
+                                        const durationDiv = document.createElement("div");
+                                        durationDiv.innerHTML = `<strong>Duration:</strong><p class="${tooltipClasses.tooltipLine}">${entry.getDurationString?.() ?? "-"}</p>`;
+                                        tooltipContent.appendChild(durationDiv);
+                                    }
 
                                     const stateDiv = document.createElement("div");
-                                    stateDiv.innerHTML = `<strong>State:</strong><p class="${tooltipClasses.tooltipLine}">${entry.stepResponse?.state ?? "-"}</p>`;
+                                    stateDiv.innerHTML = `<strong>State:</strong><p class="${tooltipClasses.tooltipLine}">${entry?.state ?? "-"}</p>`;
                                     tooltipContent.appendChild(stateDiv);
 
                                     if (isTerminalState(entry)) {
                                         const outcomeDiv = document.createElement("div");
-                                        outcomeDiv.innerHTML = `<strong>Outcome:</strong><p class="${tooltipClasses.tooltipLine}">${entry.stepResponse?.outcome ?? "-"}</p>`;
+                                        outcomeDiv.innerHTML = `<strong>Outcome:</strong><p class="${tooltipClasses.tooltipLine}">${entry?.outcome ?? "-"}</p>`;
 
                                         // For simplicity, we will compeltely override the outcome of this step with the job's outcome, as the step was aborted.
-                                        if (entry.stepResponse.state === AbortedStr) {
+                                        if (entry.state === AbortedStr) {
                                             outcomeDiv.innerHTML = `<strong>Job Outcome:</strong><p class="${tooltipClasses.tooltipLine}">${handler.getJobResponseData(entry.jobId)?.summarizedOutcome ?? "-"}</p>`;
                                         }
 
@@ -555,7 +570,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                     tooltipContent.appendChild(jobDiv);
 
                                     const stepDiv = document.createElement("div");
-                                    stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${entry.stepResponse?.name ?? "-"}</p>`;
+                                    stepDiv.innerHTML = `<strong>Step:</strong><p class="${tooltipClasses.tooltipLine}">${entry?.name ?? "-"}</p>`;
                                     tooltipContent.appendChild(stepDiv);
 
                                     attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
@@ -577,7 +592,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                             ratio = numerator / entry.stepsCompleted;
                         }
 
-                        let ratioStr: string = ratio === -1 ? "N/A" : `${(ratio * 100).toFixed(1)}%`;
+                        let ratioStr: string = ratio === -1 ? NOT_APPLICABLE_LABEL : `${(ratio * 100).toFixed(1)}%`;
 
                         div.style("cursor", "default")
                             .style("background-color", summaryColorScale(ratio))

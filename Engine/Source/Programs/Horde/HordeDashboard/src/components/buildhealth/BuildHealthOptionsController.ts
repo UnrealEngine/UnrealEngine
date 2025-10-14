@@ -485,6 +485,15 @@ export class BuildHealthOptionsController {
     }
 
     /**
+     * Sets whether the step outcome table shows label values.
+     * @param showLabels True to show label step data.
+     */
+    @action
+    setShowLabels(showLabels: boolean) {
+        this.uiState.showLabels = showLabels;
+    }
+
+    /**
      * Gets a options transaction session to make changes to.
      * @returns The @see IBuildHealthOptionWriter that will enact options changes.
      */

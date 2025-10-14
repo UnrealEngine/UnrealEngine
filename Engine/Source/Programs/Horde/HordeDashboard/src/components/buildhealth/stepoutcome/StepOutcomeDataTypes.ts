@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangeSummaryData, GetJobResponse, GetStepResponse, IssueData, JobStepOutcome } from "horde/backend/Api";
+import { ChangeSummaryData, GetJobResponse, GetLabelStateResponse, GetStepResponse, IssueData, JobStepOutcome, JobStepState, LabelOutcome, LabelState } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 import { StepOutcomeDataHandler, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
 import { action, makeObservable, observable } from "mobx";
+import { NOT_APPLICABLE_LABEL } from "./StepOutcomeSharedUIComponents";
 
 export const WarningStr: string = "Warnings";
 export const SuccessStr: string = "Success";
@@ -13,6 +14,8 @@ export const WaitingStr: string = "Waiting";
 export const RunningStr: string = "Running";
 export const ReadyStr: string = "Ready";
 export const AbortedStr: string = "Aborted";
+export const CompletedStepStateStr: string = "Completed";
+export const CompleteLabelStateStr: string = "Complete";
 
 /**
  * Encodes a step outcome table entry to a stream qualified step name.
@@ -20,8 +23,8 @@ export const AbortedStr: string = "Aborted";
  * @param stepOutcomeTableEntry The stepOutcomeTableEntry to encode.
  * @returns The hierarchical stream qualified step name.
  */
-export function encodeStepName(stepOutcomeTableEntry: StepOutcomeTableEntry) {
-    return `${stepOutcomeTableEntry.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepOutcomeTableEntry.stepResponse.name.toLocaleLowerCase()}`;
+export function encodeStepName(stepOutcomeTableEntry: OutcomeTableEntry) {
+    return `${stepOutcomeTableEntry.streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${stepOutcomeTableEntry.name.toLocaleLowerCase()}`;
 }
 
 /**
@@ -76,7 +79,7 @@ export type JobResponseData = GetJobResponse & {
 /**
  * Discriminated union which represents a tabel entry. This can be a @see StepOutcomeTableEntry (the core data in the table) or a @see SummaryTableEntry (the summarization of an entire row).
  */
-export type TableEntry = StepOutcomeTableEntry | SummaryTableEntry | undefined;
+export type TableEntry = OutcomeTableEntry | SummaryTableEntry | undefined;
 
 /**
  * Type predicate to test whether this is a @see StepOutcomeTableEntry .
@@ -85,6 +88,15 @@ export type TableEntry = StepOutcomeTableEntry | SummaryTableEntry | undefined;
  */
 export function isStepOutcome(entry: TableEntry): entry is StepOutcomeTableEntry {
     return entry instanceof StepOutcomeTableEntry;
+}
+
+/**
+ * Type predicate to test whether this is a @see LabelOutcomeTableEntry .
+ * @param entry The entry to test.
+ * @returns True if it is a @see LabelOutcomeTableEntry - false otherwise.
+ */
+export function isLabelOutcome(entry: TableEntry): entry is LabelOutcomeTableEntry {
+    return entry instanceof LabelOutcomeTableEntry;
 }
 
 /**
@@ -109,36 +121,108 @@ export class SummaryTableEntry {
 }
 
 /**
- * Model for a table entry.
+ * Base model for table entries.
  */
-export class StepOutcomeTableEntry {
+export abstract class OutcomeTableEntry {
+
     // #region -- Public Members --
 
+    /**
+     * The change number for the table entry.
+     */
     change?: number;
+
+    /**
+     * The change date for the table entry.
+     */
     changeDate: Date | string;
-    stepResponse: StepReponseData;
+
+    /**
+     * The owning job's id.
+     */
     jobId: string;
+
+    /**
+     * The owning job's name.
+     */
     jobName: string;
+
+    /**
+     * The stream id that this table entry belongs to.
+     */
     streamId: string;
+
+    /**
+     * The owning job's creation time.
+     */
     jobCreateTime: string;
+
+    /**
+     * The issue data for the tabel entry.
+     */
     issuesData: IssueData[] = [];
-    duplicateEntries: StepOutcomeTableEntry[] = [];
+
+    /**
+     * Duplicate entries for the table entry.
+     */
+    duplicateEntries: OutcomeTableEntry[] = [];
 
     // #endregion -- Public Members --
+
+    // #region -- Abstract Members --
+
+    /**
+     * Gets the id of the table entry.
+     */
+    abstract get id(): string;
+
+    /**
+     * Gets the start time of the table entry.
+     */
+    abstract get startTime(): Date | string | undefined;
+
+    /**
+     * Gets the name of the table entry.
+     */
+    abstract get name(): string;
+
+    /**
+     * The state of the table entry.
+     */
+    abstract get state(): JobStepState | LabelState;
+
+    /**
+     * The outcome of the table entry.
+     */
+    abstract get outcome(): JobStepOutcome | LabelOutcome;
+
+    /**
+     * Gets the CSV representation of the the table entry. Property ordering matches @see getCSVHeader .
+     * @param relatedJobContext The related job's context object.
+     * @returns CSV representation of the table entry.
+     */
+    abstract toCSVRepresntation(relatedJobContext: JobResponseData | undefined): string;
+
+    /**
+     * Gets the CSV- property names of the step outcome entry. Property ordering matches @see toCSVRepresntation .
+     * @returns The comma separated properties serialization.
+     */
+    abstract getCSVHeader(): string;
+
+    // #endregion -- Abstract Members --
 
     // #region -- Constructor --
 
     /**
      * Constructor.
-     * @param stepResponse The step response object for the table entry.
      * @param jobId The owning job's Id.
      * @param jobName The owning job's name.
      * @param streamId The owning streams's Id.
      * @param jobCreateTime The owning job's create time.
-     * @param change The change associated with the stepResponse.
-     * @param changeDate The change submit date associated with the stepResponse.
+     * @param change The change associated with the table entry.
+     * @param changeDate The change submit date associated with the table entry.
      */
-    constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string) {
+    constructor(jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string) {
         if (change !== undefined) {
             this.change = change;
         }
@@ -150,7 +234,6 @@ export class StepOutcomeTableEntry {
             this.changeDate = jobCreateTime;
         }
 
-        this.stepResponse = { ...stepResponse, stepDurationMs: computeDuration(stepResponse.startTime, stepResponse.finishTime) };
         this.jobId = jobId;
         this.jobName = jobName;
         this.streamId = streamId;
@@ -158,27 +241,188 @@ export class StepOutcomeTableEntry {
     }
 
     // #endregion -- Constructor --
+}
 
-    // #region -- Public API --
+/**
+ * Model for a label table entry.
+ */
+export class LabelOutcomeTableEntry extends OutcomeTableEntry {
+    // #region -- Private Members --
+
+    private labelResponse: GetLabelStateResponse;
+    private labelIdx: number;
+    private synthesizedStepState?: LabelState | JobStepState;
+
+    // #endregion -- Private Members --
+
+    // #region -- Constructor --
 
     /**
-     * Gets the duration of the underyling @see StepReponseData in string representation.
-     * @returns The string representation of the step duration.
+     * Constructor.
+     * @param labelResponse The label response object for the table entry.
+     * @param labelIdx The label index for the job.
+     * @param jobId The owning job's Id.
+     * @param jobName The owning job's name.
+     * @param streamId The owning streams's Id.
+     * @param jobCreateTime The owning job's create time.
+     * @param change The change associated with the table entry.
+     * @param changeDate The change submit date associated with the table entry.
+     * @param synthesizedStepState The synthesized step state if applicable.
      */
-    getDurationString(): string {
-        let durationStr: string = this.stepResponse.state === "Skipped" ? "N/A" : "Ongoing";
+    constructor(labelResponse: GetLabelStateResponse, labelIdx: number, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string, synthesizedStepState?: LabelState | JobStepState) {
+        super(jobId, jobName, streamId, jobCreateTime, change, changeDate);
 
-        if (this.stepResponse.stepDurationMs != DURATION_NOT_SET) {
-            durationStr = formatDurationFromMs(this.stepResponse.stepDurationMs);
-        }
+        this.labelIdx = labelIdx;
+        this.labelResponse = labelResponse;
+        this.synthesizedStepState = synthesizedStepState;
+    }
 
-        return durationStr;
+    // #endregion -- Constructor --
+
+    // #region -- Abstract API --
+
+    /**
+     * @inheritdoc
+     */
+    get id(): string {
+        return this.labelIdx.toString();
     }
 
     /**
-     * Gets the CSV representation of the the table entry. Property ordering matches @see getCSVHeader .
-     * @param relatedJobContext The related job's context object.
-     * @returns CSV representation of the table entry.
+     * @inheritdoc
+     */
+    get name(): string {
+        if (this.labelResponse?.dashboardName !== undefined) {
+            return `${this.labelResponse?.dashboardCategory}-${this.labelResponse?.dashboardName}`;
+        }
+        return "";
+    }
+
+    /**
+     * @inheritdoc
+     * Note: Labels have a smaller stable state domain than Steps. Labels don't have a concept of skip / cancelled (due to complexities & edge cases), so we attempt to use a synthesized step state in such a case.
+     * This is inferred from other metadata associated with the job, and is provided at construction of the lable outcome entry.
+     */
+    get state(): LabelState | JobStepState {
+        if (this.labelResponse.state === LabelState.Unspecified) {
+            return this.synthesizedStepState ?? LabelState.Unspecified;
+        }
+        if (this.labelResponse.state !== undefined && this.labelResponse.state !== null) {
+            return this.labelResponse.state;
+        }
+        return LabelState.Unspecified;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get outcome(): LabelOutcome {
+        return this.labelResponse.outcome ?? LabelOutcome.Unspecified;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get startTime(): Date | string | undefined {
+        return undefined;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    toCSVRepresntation(relatedJobContext: JobResponseData | undefined): string {
+        let baseUrl = window.location.origin;
+        let jobUrl = `${baseUrl}/job/${this.jobId}`;
+        let labelUrl = `${baseUrl}/job/${this.jobId}?label=${this.labelIdx}`;
+        return `${this.change},${this.streamId},${this.jobName},${this.jobId},${this.labelResponse.dashboardCategory},${this.labelResponse.dashboardName},${this.id},${this.state},${this.outcome},${this.jobCreateTime},${relatedJobContext?.summarizedOutcome},${relatedJobContext?.state},${jobUrl},${labelUrl}\n`;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    getCSVHeader(): string {
+        return "Change,StreamId,JobName,JobId,LabelCategory,LabelName,LabelIdx,StepState,StepOutcome,JobStart,JobSummaryOutcome,JobState,JobUrl,LabelUrl\n";
+    }
+
+    // #endregion -- Abstract API --
+}
+
+/**
+ * Model for a table entry.
+ */
+export class StepOutcomeTableEntry extends OutcomeTableEntry {
+    // #region -- Private Members --
+
+    private stepResponse: StepReponseData;
+
+    // #endregion -- Private Members --
+
+    // #region -- Constructor --
+
+    /**
+     * Constructor.
+     * @param stepResponse The step response object for the table entry.
+     * @param jobId The owning job's Id.
+     * @param jobName The owning job's name.
+     * @param streamId The owning streams's Id.
+     * @param jobCreateTime The owning job's create time.
+     * @param change The change associated with the table entry.
+     * @param changeDate The change submit date associated with the table entry.
+     */
+    constructor(stepResponse: GetStepResponse, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string) {
+        super(jobId, jobName, streamId, jobCreateTime, change, changeDate);
+
+        this.stepResponse = { ...stepResponse, stepDurationMs: computeDuration(stepResponse.startTime, stepResponse.finishTime) };
+    }
+
+    // #endregion -- Constructor --
+
+    // #region -- Abstract API --
+
+    /**
+     * @inheritdoc
+     */
+    get id(): string {
+        return this.stepResponse.id;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get name(): string {
+        return this.stepResponse?.name ?? "";
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get starTime() {
+        return this.stepResponse?.startTime;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get state(): JobStepState {
+        return this.stepResponse.state;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get outcome(): JobStepOutcome {
+        return this.stepResponse.outcome;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    get startTime() {
+        return this.stepResponse.startTime;
+    }
+
+    /**
+     * @inheritdoc
      */
     toCSVRepresntation(relatedJobContext: JobResponseData | undefined): string {
         let baseUrl = window.location.origin;
@@ -188,12 +432,30 @@ export class StepOutcomeTableEntry {
     }
 
     /**
-     * Gets the CSV property names of the step outcome entry. Property ordering matches @see toCSVRepresntation .
-     * @returns The comma separated properties serialization.
+     * @inheritdoc
      */
-    static getCSVHeader() {
+    getCSVHeader(): string {
         return "Change,StreamId,JobName,JobId,StepName,StepId,StepState,StepOutcome,Duration(Sec),JobStart,StepStart,JobSummaryOutcome,JobState,JobUrl,StepUrl\n";
     }
+
+    // #endregion -- Abstract API --
+
+    // #region -- Public API --
+
+    /**
+     * Gets the duration of the underyling @see StepReponseData in string representation.
+     * @returns The string representation of the step duration.
+     */
+    getDurationString(): string {
+        let durationStr: string = this.stepResponse.state === SkippedStr ? NOT_APPLICABLE_LABEL : (this.stepResponse.state === WaitingStr || this.stepResponse.state === ReadyStr ? "Not Started" : "Ongoing");
+
+        if (this.stepResponse.stepDurationMs != DURATION_NOT_SET) {
+            durationStr = formatDurationFromMs(this.stepResponse.stepDurationMs);
+        }
+
+        return durationStr;
+    }
+
     // #endregion -- Public API --
 }
 
@@ -264,6 +526,7 @@ export type DateHeader = {
 export type StepNameHeader = {
     stepName: string;
     streamId: string;
+    isLabel: boolean;
 }
 
 // #region -- Table Header Types --
@@ -282,6 +545,11 @@ export class StepOutcomeTable {
     supportsDateAnchoredChanges: boolean = true;
 
     /**
+     * Sets whether @see getStepRowHeaders returns label table entries for the given data.
+     */
+    supportsLabelEntries: boolean = false;
+
+    /**
      * Change column headers.
      */
     changeColLookup: Map<number, number> = new Map<number, number>();
@@ -293,7 +561,7 @@ export class StepOutcomeTable {
      */
     stepRowLookup: Map<string, number> = new Map<string, number>();
     stepRowNumberLookup: Map<number, string> = new Map<number, string>();
-    stepNameRowHeaders: StepNameHeader[] = [];
+    private stepNameRowHeaders: StepNameHeader[] = [];
 
     /**
      * SummaryLookup maps a normalized step name to a summary entry.
@@ -308,7 +576,7 @@ export class StepOutcomeTable {
     /**
      * Table data structure
      */
-    tableEntries: (StepOutcomeTableEntry | null)[][] = [];
+    tableEntries: (OutcomeTableEntry | null)[][] = [];
 
     // #endregion --  Public Members --
 
@@ -318,7 +586,7 @@ export class StepOutcomeTable {
 
     // #region -- Private API --
 
-    private ensureRow(source: (StepOutcomeTableEntry | null)[], targetSize: number) {
+    private ensureRow(source: (OutcomeTableEntry | null)[], targetSize: number) {
         while (targetSize > source.length) {
             source.push(null);
         }
@@ -394,7 +662,7 @@ export class StepOutcomeTable {
      * @param tableEntry The table entry to add to the data table.
      * @returns If tableEntry parameter is invalid, returns.
      */
-    addEntry(tableEntry: StepOutcomeTableEntry): void {
+    addEntry(tableEntry: OutcomeTableEntry): void {
         if (tableEntry.change === undefined) {
             return;
         }
@@ -408,7 +676,7 @@ export class StepOutcomeTable {
             insertionRow = this.stepNameRowHeaders.length;
             this.stepRowLookup.set(normalizedStepName, insertionRow); // cache the normalized step name -> row number
             this.stepRowNumberLookup.set(insertionRow, normalizedStepName); // cache the row number -> normalized step name
-            this.stepNameRowHeaders.push({ streamId: tableEntry.streamId, stepName: tableEntry.stepResponse.name });
+            this.stepNameRowHeaders.push({ streamId: tableEntry.streamId, stepName: tableEntry.name, isLabel: isLabelOutcome(tableEntry) });
         }
 
         let insertionCol = this.changeColLookup.get(tableEntry.change);
@@ -439,8 +707,8 @@ export class StepOutcomeTable {
             // Attempt to sort by step sort time first. This fails under two scenarios:
             // 1. The step has Not Started (so the startTime will be null and thus, a delay in this taking top position)
             // 2. The step has been skipped (and we must fall back to job creation time as a sorting mechanism - startTime will never be !null).
-            let startA: number = tableEntry.stepResponse.startTime ? new Date(tableEntry.stepResponse.startTime).getTime() : 0;
-            let startB: number = existingEntry.stepResponse.startTime ? new Date(existingEntry.stepResponse.startTime).getTime() : 0;
+            let startA: number = tableEntry.startTime ? new Date(tableEntry.startTime).getTime() : 0;
+            let startB: number = existingEntry.startTime ? new Date(existingEntry.startTime).getTime() : 0;
 
             // If either is invalid (most likely due to the Not Started case, but secondarily if it's skipped/aborted), fall back to considering the job created time.
             // Note: this will not be captured on the edge case of step-retry only. The best recommendation for this edge case is for users is to review the job details which they will have access
@@ -484,25 +752,27 @@ export class StepOutcomeTable {
 
             for (let colIndex = 0; colIndex < row.length; colIndex++) {
                 const cell = row[colIndex];
-                if (cell == null) {
+
+                if (cell === null) {
                     continue;
                 }
+
                 summaryTableEntry.steps++;
 
-                if (cell.stepResponse.state === WaitingStr || cell.stepResponse.state === RunningStr) {
+                if (cell.state === WaitingStr || cell.state === RunningStr) {
                     summaryTableEntry.stepsPending++;
                     continue;
                 }
 
                 summaryTableEntry.stepsCompleted++;
 
-                if (cell.stepResponse.outcome == WarningStr) {
+                if (cell.outcome == WarningStr) {
                     summaryTableEntry.stepsWarning++;
                 }
-                else if (cell.stepResponse.outcome == FailureStr) {
+                else if (cell.outcome == FailureStr || cell.state == AbortedStr) {
                     summaryTableEntry.stepsFail++;
                 }
-                else if (cell.stepResponse.outcome == SuccessStr) {
+                else if (cell.outcome == SuccessStr) {
                     summaryTableEntry.stepsPass++;
                 }
             }
@@ -541,10 +811,10 @@ export class StepOutcomeTable {
      * @param rowName The step name to obtain.
      * @returns * Generator of TableEntries.
      */
-    getStepOutputRow(rowName: string): Generator<StepOutcomeTableEntry>;
-    getStepOutputRow(rowIndex: number): Generator<StepOutcomeTableEntry>;
-    getStepOutputRow(row: string | number): Generator<StepOutcomeTableEntry>;
-    *getStepOutputRow(row: string | number): Generator<StepOutcomeTableEntry | null | undefined> {
+    getStepOutputRow(rowName: string): Generator<OutcomeTableEntry>;
+    getStepOutputRow(rowIndex: number): Generator<OutcomeTableEntry>;
+    getStepOutputRow(row: string | number): Generator<OutcomeTableEntry>;
+    *getStepOutputRow(row: string | number): Generator<OutcomeTableEntry | null | undefined> {
         let rowIdx: number | undefined;
 
         if (typeof row === 'string') {
@@ -576,20 +846,20 @@ export class StepOutcomeTable {
      * @param changeNumber The change number.
      * @returns * Generator of all Table Entries for the specific change.
      */
-    *getChangeColumn(changeNumber: number): Generator<StepOutcomeTableEntry> {
+    *getChangeColumn(changeNumber: number): Generator<OutcomeTableEntry> {
 
         let colIdx: (number | undefined) = this.changeColLookup.get(changeNumber);
         if (colIdx === undefined) {
             return;
         }
 
-        for (const entry of this.stepNameRowHeaders) {
+        for (const entry of this.getStepRowHeaders()) {
             let rowIdx: (number | undefined) = this.stepRowLookup.get(encodeStepNameFromStepNameHeader(entry));
             if (rowIdx === undefined) {
                 continue;
             }
 
-            let tableEntry: (StepOutcomeTableEntry | null) = this.tableEntries[rowIdx][colIdx];
+            let tableEntry: (OutcomeTableEntry | null) = this.tableEntries[rowIdx][colIdx];
             if (tableEntry !== null) {
                 yield tableEntry;
             }
@@ -630,25 +900,53 @@ export class StepOutcomeTable {
     }
 
     /**
+     * Gets all of the step row headers for the table.
+     * @returns * Generator of all the step row headers. If @see this.supportsLabelEntries , these items will also be returned.
+     */
+    *getStepRowHeaders(): Generator<StepNameHeader> {
+        for (let idx: number = 0; idx < this.stepNameRowHeaders.length; ++idx) {
+            if (!this.supportsLabelEntries && this.stepNameRowHeaders[idx].isLabel) {
+                continue;
+            }
+            yield this.stepNameRowHeaders[idx];
+        }
+    }
+
+    /**
      * Generates the csv string representation of the step outcome table, in row order.
      * @param contextHandler The datahandler used to obtain job response data.
      * @returns A string in CSV format that represents the underlying step outcome table, row order.
      */
-    toRowOrderedCSV(contextHandler: StepOutcomeDataHandler): string {
-        let resultString: string = StepOutcomeTableEntry.getCSVHeader();
+    toRowOrderedCSV<U extends OutcomeTableEntry>(contextHandler: StepOutcomeDataHandler, guard: (entry: OutcomeTableEntry) => entry is U): string {
+        let resultString: string | undefined;
         for (let rowIndex = 0; rowIndex < this.tableEntries.length; rowIndex++) {
             const row = this.tableEntries[rowIndex];
             for (let i: number = 0; i < row.length; ++i) {
                 if (!row[i]) {
                     continue;
                 }
-                let tableEntry: StepOutcomeTableEntry = row[i]!;
+                let tableEntry: OutcomeTableEntry = row[i]!;
+
+                if (!guard(tableEntry)) {
+                    continue;
+                }
+
+                let castedEntry: U = tableEntry as U;
+
+                if (castedEntry === undefined) {
+                    continue;
+                }
+
+                if (resultString == undefined) {
+                    resultString = castedEntry.getCSVHeader();
+                }
+
                 let jobResponseData: JobResponseData | undefined = contextHandler.getJobResponseData(tableEntry.jobId);
-                resultString += tableEntry.toCSVRepresntation(jobResponseData);
+                resultString += castedEntry.toCSVRepresntation(jobResponseData);
             }
         }
 
-        return resultString;
+        return resultString!;
     }
 
     /**
@@ -656,21 +954,38 @@ export class StepOutcomeTable {
      * @param contextHandler The datahandler used to obtain job response data.
      * @returns A string in CSV format that represents the underlying step outcome table, column order.
      */
-    toColOrderedCSV(contextHandler: StepOutcomeDataHandler): string {
-        let resultString: string = StepOutcomeTableEntry.getCSVHeader();
+    toColOrderedCSV<U extends OutcomeTableEntry>(contextHandler: StepOutcomeDataHandler, guard: (entry: OutcomeTableEntry) => entry is U): string {
+        let resultString: string | undefined;
         for (let changeIdx = 0; changeIdx < this.changeColHeaders.length; changeIdx++) {
             const changeEntries = [...this.getChangeColumn(this.changeColHeaders[changeIdx].change)];
             for (let i: number = 0; i < changeEntries.length; ++i) {
+
                 if (!changeEntries[i]) {
                     continue;
                 }
-                let tableEntry: StepOutcomeTableEntry = changeEntries[i]!;
+
+                let tableEntry: OutcomeTableEntry = changeEntries[i]!;
+
+                if (!guard(tableEntry)) {
+                    continue;
+                }
+
+                let castedEntry: OutcomeTableEntry = tableEntry as OutcomeTableEntry;
+
+                if (castedEntry === undefined) {
+                    continue;
+                }
+
+                if (resultString == undefined) {
+                    resultString = castedEntry.getCSVHeader();
+                }
+
                 let jobResponseData: JobResponseData | undefined = contextHandler.getJobResponseData(tableEntry.jobId);
-                resultString += tableEntry.toCSVRepresntation(jobResponseData);
+                resultString += castedEntry.toCSVRepresntation(jobResponseData);
             }
         }
 
-        return resultString;
+        return resultString!;
     }
 
     /**
@@ -680,6 +995,7 @@ export class StepOutcomeTable {
     @action
     setViewModelOptions(viewModelOptions: StepOutcomeViewOptions) {
         this.viewModelOptions = viewModelOptions;
+        this.supportsLabelEntries = viewModelOptions.showLabels;
         this.supportsDateAnchoredChanges = viewModelOptions.includeDateAnchors;
     }
 
