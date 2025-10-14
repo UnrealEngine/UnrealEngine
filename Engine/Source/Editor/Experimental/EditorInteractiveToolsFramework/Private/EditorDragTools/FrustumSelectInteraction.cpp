@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EditorDragTools/EditorFrustumSelect.h"
-
-#include "CanvasItem.h"
-#include "CanvasTypes.h"
-#include "ContextObjectStore.h"
+#include "EditorDragTools/FrustumSelectInteraction.h"
+#include "BaseBehaviors/ClickDragBehavior.h"
+#include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "Components/PrimitiveComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
@@ -25,6 +23,7 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "UnrealEdGlobals.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools
 {
@@ -62,7 +61,7 @@ FViewportFrustum::FViewportFrustum(const FEditorViewportClient& InViewportClient
 	, End(InEnd) 
 	, bUseBoxFrustum(InUseBoxFrustum)
 {}
-	
+
 void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 {
 	if (bUseBoxFrustum)
@@ -76,8 +75,8 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 		const double DY = Start.Y == End.Y ? 0.5 : 0.0;
 		const double Bottom = FMath::Min(Start.Y, End.Y) - DY;
 		const double Top = FMath::Max(Start.Y, End.Y) + DY;
-		
-		// Deproject the four corners of the selection box		
+
+		// Deproject the four corners of the selection box
 		const FVector2D Point1(Left, Bottom); // Upper Left Corner
 		const FVector2D Point2(Right, Bottom); // Upper Right Corner
 		const FVector2D Point3(Right, Top); // Lower Right Corner
@@ -101,7 +100,7 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 			FPlane Plane(Normal, W);
 			return MoveTemp(Plane);
 		};
-		
+
 		FPlane TopPlane = MakePlane(BoxPoint1, BoxPoint2, CamPoint); // Top Plane
 		FPlane RightPlane = MakePlane(BoxPoint2, BoxPoint3, CamPoint); // Right Plane
 		FPlane BottomPlane = MakePlane(BoxPoint3, BoxPoint4, CamPoint); // Bottom Plane
@@ -114,7 +113,7 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 		OutFrustum.Planes.Emplace(MoveTemp(RightPlane));
 		OutFrustum.Planes.Emplace(MoveTemp(BottomPlane));
 		OutFrustum.Planes.Emplace(MoveTemp(LeftPlane));
-		
+
 		FPlane NearPlane;
 		if ( View.ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearPlane) )
 		{
@@ -126,7 +125,7 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 		{
 			OutFrustum.Planes.Emplace(MoveTemp(FarPlane));
 		}
-		
+
 		OutFrustum.Init();
 	}
 	else
@@ -138,18 +137,34 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 
 } // namespace UE::EditorDragTools
 
-FInputRayHit FEditorFrustumSelect::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+UFrustumSelectInteraction::UFrustumSelectInteraction()
+{
+	ToolType = UE::Editor::ViewportInteractions::FrustumSelect;
+	InteractionName = TEXT("Frustum Select");
+
+	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
+	{
+		ClickDragBehavior->SetDefaultPriority(UE::Editor::DragTools::FRUSTUM_SELECT_PRIORITY);
+		ClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
+		ClickDragBehavior->ModifierCheckFunc = [](const FInputDeviceState& DeviceState)
+		{
+			return DeviceState.bCtrlKeyDown && DeviceState.bAltKeyDown;
+		};
+	}
+}
+
+FInputRayHit UFrustumSelectInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
 	return IsCurrentModeSupported()
 			 ? FInputRayHit(TNumericLimits<float>::Max()) // bHit is true. Depth is max to lose the standard tiebreaker.
 			 : FInputRayHit();
 }
 
-void FEditorFrustumSelect::OnDragStart(const FInputDeviceRay& InPressPos)
+void UFrustumSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 {
-	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
-		ToolsContextCursorAPI->SetCursorOverride(EMouseCursor::Default);
+		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Default);
 	}
 
 	// Signal that this tool is now active
@@ -174,18 +189,13 @@ void FEditorFrustumSelect::OnDragStart(const FInputDeviceRay& InPressPos)
 	End = Start;
 }
 
-void FEditorFrustumSelect::OnDrag(const FInputDeviceRay& InDragPos)
+void UFrustumSelectInteraction::OnDrag(const FInputDeviceRay& InDragPos)
 {
 	End = FVector(InDragPos.ScreenPosition.X, InDragPos.ScreenPosition.Y, 0);
 }
 
-void FEditorFrustumSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
+void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
-	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
-	{
-		ToolsContextCursorAPI->ClearCursorOverride();
-	}
-
 	End = FVector(InReleasePos.ScreenPosition.X, InReleasePos.ScreenPosition.Y, 0);
 
 	if (!EditorViewportClientProxy)
@@ -193,7 +203,7 @@ void FEditorFrustumSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -390,23 +400,23 @@ void FEditorFrustumSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	// Clear any hovered objects that might have been created while dragging
 	FLevelEditorViewportClient::ClearHoverFromObjects();
 
-	FEditorDragToolBehaviorTarget::OnDragEnd(InReleasePos);
+	UDragToolInteraction::OnDragEnd(InReleasePos);
 }
 
-void FEditorFrustumSelect::OnTerminateDragSequence()
+void UFrustumSelectInteraction::OnTerminateDragSequence()
 {
-	FEditorDragToolBehaviorTarget::OnTerminateDragSequence();
+	UDragToolInteraction::OnTerminateDragSequence();
 
 	Start = End = FVector::ZeroVector;
 }
 
-TArray<FEditorModeID> FEditorFrustumSelect::GetUnsupportedModes()
+TArray<FEditorModeID> UFrustumSelectInteraction::GetUnsupportedModes()
 {
 	const TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape, FBuiltinEditorModes::EM_Foliage };
 	return UnsupportedModes;
 }
 
-bool FEditorFrustumSelect::IntersectsFrustum(
+bool UFrustumSelectInteraction::IntersectsFrustum(
 	const UModel& InModel, int32 NodeIndex, const FConvexVolume& InFrustum, bool bUseStrictSelection
 )
 {
@@ -422,14 +432,14 @@ bool FEditorFrustumSelect::IntersectsFrustum(
 	return bIntersects && (!bUseStrictSelection || (bUseStrictSelection && bFullyContained));
 }
 
-void FEditorFrustumSelect::CalculateFrustum(const FSceneView* InView, FConvexVolume& OutFrustum, bool bUseBoxFrustum) const
+void UFrustumSelectInteraction::CalculateFrustum(const FSceneView* InView, FConvexVolume& OutFrustum, bool bUseBoxFrustum) const
 {
 	if (!InView || !EditorViewportClientProxy)
 	{
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;

@@ -1,25 +1,32 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EditorDragTools/EditorViewportChange.h"
+#include "EditorDragTools/ViewportChangeInteraction.h"
+#include "BaseBehaviors/ClickDragBehavior.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
-#include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorViewportClient.h"
 #include "Framework/Commands/InputChord.h"
 #include "Settings/EditorStyleSettings.h"
 #include "SnappingUtils.h"
 
-FEditorViewportChange::FEditorViewportChange(FEditorViewportClient* InEditorViewportClient)
-	: FEditorDragToolBehaviorTarget(InEditorViewportClient)
-	, ViewOptionOffset(FVector2D(0.0f, 0.0f))
+UViewportChangeInteraction::UViewportChangeInteraction()
 {
+	ToolType = UE::Editor::ViewportInteractions::ViewportChange;
+	InteractionName = TEXT("Viewport Change");
+
+	ViewOptionOffset = FVector2D::ZeroVector;
 	bUseSnapping = true;
 	bConvertDelta = false;
 }
 
-void FEditorViewportChange::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InInteractionState)
+void UViewportChangeInteraction::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState)
 {
-	if (InInteractionState != EViewInteractionState::Focused)
+	if (!IsDragging() || !Canvas || !View)
+	{
+		return;
+	}
+
+	if (InteractionState != EViewInteractionState::Focused)
 	{
 		return;
 	}
@@ -38,14 +45,14 @@ void FEditorViewportChange::Render(const FSceneView* View, FCanvas* Canvas, EVie
 	Canvas->DrawItem(TextItem);
 }
 
-FInputRayHit FEditorViewportChange::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+FInputRayHit UViewportChangeInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
 	return FInputRayHit(TNumericLimits<float>::Max()); // bHit is true. Depth is max to lose the standard tiebreaker.
 }
 
-void FEditorViewportChange::OnDragStart(const FInputDeviceRay& InPressPos)
+void UViewportChangeInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 {
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (EditorViewportClient && EditorViewportClient->Viewport)
 	{
 		OnActivateTool().Broadcast();
@@ -70,9 +77,9 @@ void FEditorViewportChange::OnDragStart(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void FEditorViewportChange::OnDrag(const FInputDeviceRay& InDragPos)
+void UViewportChangeInteraction::OnDrag(const FInputDeviceRay& InDragPos)
 {
-	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		FIntPoint MousePos;
 		EditorViewportClient->Viewport->GetMousePos(MousePos);
@@ -85,17 +92,17 @@ void FEditorViewportChange::OnDrag(const FInputDeviceRay& InDragPos)
 	}
 }
 
-void FEditorViewportChange::OnDragEnd(const FInputDeviceRay& InReleasePos)
+void UViewportChangeInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
-	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		EditorViewportClient->SetViewportType(GetDesiredViewportType());
 	}
 
-	FEditorDragToolBehaviorTarget::OnDragEnd(InReleasePos);
+	UDragToolInteraction::OnDragEnd(InReleasePos);
 }
 
-ELevelViewportType FEditorViewportChange::GetDesiredViewportType() const
+ELevelViewportType UViewportChangeInteraction::GetDesiredViewportType() const
 {
 	ELevelViewportType ViewOption = LVT_Perspective;
 
@@ -162,7 +169,7 @@ ELevelViewportType FEditorViewportChange::GetDesiredViewportType() const
 	return ViewOption;
 }
 
-FText FEditorViewportChange::GetDesiredViewportTypeText() const
+FText UViewportChangeInteraction::GetDesiredViewportTypeText() const
 {
 	switch (GetDesiredViewportType())
 	{

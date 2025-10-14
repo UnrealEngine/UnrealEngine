@@ -2,16 +2,21 @@
 
 #pragma once
 
-#include "EditorDragToolBehaviorTarget.h"
+#include "DragToolInteraction.h"
+
+#include "MeasureToolInteraction.generated.h"
 
 class FCanvas;
 
-class FEditorMeasureTool : public FEditorDragToolBehaviorTarget
+UCLASS(MinimalAPI, Transient)
+class UMeasureToolInteraction : public UDragToolInteraction
 {
-public:
-	explicit FEditorMeasureTool(FEditorViewportClient* InViewportClient);
+	GENERATED_BODY()
 
-	virtual void Render(const FSceneView* InView,FCanvas* InCanvas, EViewInteractionState InInteractionState) override;
+public:
+	UMeasureToolInteraction();
+
+	virtual void Render(const FSceneView* InView,FCanvas* InCanvas, EViewInteractionState InteractionState) override;
 
 	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;

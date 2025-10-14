@@ -2,19 +2,21 @@
 
 #pragma once
 
-#include "EditorDragToolBehaviorTarget.h"
-#include "EditorMarqueeSelect.h"
+#include "DragToolInteraction.h"
+#include "MarqueeSelectInteraction.h"
+
+#include "BoxSelectInteraction.generated.h"
 
 class FCanvas;
 class UModel;
 
-class FEditorBoxSelect : public FEditorMarqueeSelect
+UCLASS(MinimalAPI, Transient)
+class UBoxSelectInteraction : public UMarqueeSelectInteraction
 {
+	GENERATED_BODY()
+
 public:
-	explicit FEditorBoxSelect(FEditorViewportClient* const InEditorViewportClient)
-		: FEditorMarqueeSelect(InEditorViewportClient)
-	{
-	}
+	UBoxSelectInteraction();
 
 	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;

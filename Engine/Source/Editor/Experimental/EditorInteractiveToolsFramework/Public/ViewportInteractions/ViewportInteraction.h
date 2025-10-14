@@ -42,6 +42,8 @@ static constexpr int MULTIBUTTON_DRAG_PRIORITY = FInputCapturePriority::DEFAULT_
  * Use by FEditorViewportClient to check whether a specific interaction is handled by an ITF-based interaction, or if it
  * should be handled by legacy logic
  */
+
+// Camera Movement
 static FName Zoom = TEXT("Zoom");
 static FName Orbit = TEXT("Orbit");
 static FName CameraDrag= TEXT("CameraDrag");
@@ -49,9 +51,24 @@ static FName CameraTranslate = TEXT("CameraTranslate");
 static FName CameraRotate = TEXT("CameraRotate");
 static FName FOV = TEXT("FOV");
 static FName Commands = TEXT("Commands");
+
+// Clicking
 static FName SingleClick = TEXT("SingleClick");
 static FName DoubleClick = TEXT("DoubleClick");
 static FName ContextMenu = TEXT("ContextMenu");
+
+// Drag Tools
+static FName BoxSelect = TEXT("BoxSelect");
+static FName FrustumSelect = TEXT("FrustumSelect");
+static FName Measure = TEXT("Measure");
+static FName ViewportChange = TEXT("ViewportChange");
+static FName DuplicateDrag = TEXT("DuplicateDrag");
+static FName DragMovesCamera = TEXT("DragMovesCamera");
+
+// We use these strings to group Behavior Inputs so that we can selectively remove them if needed, without touching other inputs we might add (e.g. the ones added by Initialize)
+static const FName DefaultGroupName = TEXT("ViewportInteractions");
+static const FName CameraAndSelectionGroupName = TEXT("CameraAndSelection");
+static const FName DragToolsGroupName = TEXT("DragTools");
 
 } // namespace UE::Editor::ViewportInteractions
 
@@ -83,9 +100,11 @@ public:
 	UE_API void SetEnabled(bool bInEnabled);
 	UE_API bool IsEnabled() const;
 
-	virtual void Tick(float InDeltaTime) const
-	{
-	}
+	/** Called every frame. */
+	virtual void Tick(float InDeltaTime) const {}
+	
+	/** Called every frame to render tools to a 2D canvas */
+	virtual void Render(const FSceneView* InView, FCanvas* InCanvas, EViewInteractionState InteractionState) {}
 
 	TArray<TObjectPtr<UInputBehavior>> GetInputBehaviors()
 	{
@@ -93,6 +112,11 @@ public:
 	}
 
 	UE_API FName GetInteractionName() const;
+
+	/**
+	 * The Group this interaction belongs to.
+	 */
+	UE_API FName GetInteractionGroup() const;
 
 	/**
 	 * Initialization code which can be expanded by derived classes
@@ -136,9 +160,15 @@ protected:
 
 	/**
 	 * Name for this interaction, used by Viewport Interactions Behavior Source to identify it.
-	 * If none is set, static class name will be used.
+	 * If NAME_None, static class name will be used.
 	 */
-	TOptional<FName> InteractionName;
+	FName InteractionName = NAME_None;
+
+	/**
+	 * The Group this interaction belongs to. It can be specified to allow the selective removal/unregistering of interactions.
+	 * If NAME_None, a default group will be used.
+	 */
+	FName GroupName = NAME_None;
 
 private:
 	UE_API void OnUserDefinedChordChanged(const FUICommandInfo& InCommandInfo);

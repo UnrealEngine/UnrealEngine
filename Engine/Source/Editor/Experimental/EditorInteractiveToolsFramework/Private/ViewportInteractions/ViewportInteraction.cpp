@@ -112,7 +112,12 @@ bool UViewportInteraction::IsEnabled() const
 
 FName UViewportInteraction::GetInteractionName() const
 {
-	return InteractionName.IsSet() ? InteractionName.GetValue() : StaticClass()->GetFName();
+	return InteractionName.IsNone() ? StaticClass()->GetFName() : InteractionName;
+}
+
+FName UViewportInteraction::GetInteractionGroup() const
+{
+	return GroupName.IsNone() ? UE::Editor::ViewportInteractions::DefaultGroupName : GroupName;
 }
 
 void UViewportInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)

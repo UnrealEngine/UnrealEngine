@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportInteractions/ViewportCameraSpeedMouseWheelInteraction.h"
 
@@ -10,6 +10,7 @@ UViewportCameraSpeedMouseWheelInteraction::UViewportCameraSpeedMouseWheelInterac
 {
 	ToolType = UE::Editor::ViewportInteractions::CameraTranslate;
 	InteractionName = TEXT("Camera Speed");
+	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
 
 	// Set camera speed using mouse wheel
 	UMouseWheelInputBehavior* MouseWheelInputBehavior = NewObject<UMouseWheelModifierInputBehavior>();

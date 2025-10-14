@@ -25,7 +25,7 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "LevelEditorSubsystem.h"
 #include "SceneView.h"
-#include "EditorDragTools/EditorFrustumSelect.h"
+#include "EditorDragTools/FrustumSelectInteraction.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 //

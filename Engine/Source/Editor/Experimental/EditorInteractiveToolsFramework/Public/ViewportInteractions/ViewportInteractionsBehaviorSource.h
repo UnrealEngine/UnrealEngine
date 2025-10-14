@@ -53,14 +53,16 @@ EDITORINTERACTIVETOOLSFRAMEWORK_API void LOG(const TCHAR* InMessage);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMouseLookingChanged, bool /* bIsMouseLooking*/)
 
-	/**
-	 * This class hosts a list of ITF Viewport Interactions and a UBehaviorSet containing the UInteractionBehavior
-	 * instances required by those Viewport Interactions.
-	 * It also acts as a behavior target, registering the status of Shift, Alt, Ctrl modifier keys. That and other
-	 * pieces of information can be accessed externally, so that e.g. Viewport Interactions can know about modifier
-	 * states without having to implement themselves what would be duplicate logic to handle those inputs. This class
-	 * can also be used to know whether the Viewport camera is being moved using the mouse,or to mark it as such.
-	 */
+    DECLARE_MULTICAST_DELEGATE_OneParam(FOnModifierKeyChanged, bool /* bIsDown*/)
+
+    /**
+     * This class hosts a list of ITF Viewport Interactions and a UBehaviorSet containing the UInteractionBehavior
+     * instances required by those Viewport Interactions.
+     * It also acts as a behavior target, registering the status of Shift, Alt, Ctrl modifier keys. That and other
+     * pieces of information can be accessed externally, so that e.g. Viewport Interactions can know about modifier
+     * states without having to implement themselves what would be duplicate logic to handle those inputs. This class
+     * can also be used to know whether the Viewport camera is being moved using the mouse,or to mark it as such.
+     */
 	UCLASS(Transient, MinimalAPI)
 class UViewportInteractionsBehaviorSource final
 	: public UObject
@@ -101,6 +103,11 @@ public:
 	 * Call Tick on those Viewport Interactions which require it (e.g. Camera Mover)
 	 */
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void Tick(float InDeltaTime) const;
+
+	/**
+	 * Renders the active tool on the specified View/Canvas
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void RenderTools(FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas) const;
 
 	/**
 	 * Add the specified interactions to this Behavior Source
@@ -219,13 +226,16 @@ public:
 
 	FEditorViewportClient* GetEditorViewportClient() const;
 
+	FEditorViewportClient* GetHoveredEditorViewportClient() const;
+
 	/**
 	 * Marks the specified interaction type as active (meaning a viewport interaction of that type is currently active)
+	 * Internally keeps count of how many interactions of this type are active
 	 */
 	void SetViewportInteractionActive(FName InViewportInteraction, bool bInActive);
 
 	/**
-	 * Checks if there is any active viewport interaction of the specified type
+	 * Checks if there is any active viewport interaction of the specified type (at least one)
 	 */
 	bool EDITORINTERACTIVETOOLSFRAMEWORK_API IsViewportInteractionActive(FName InViewportInteraction);
 
@@ -234,12 +244,31 @@ public:
 		return OnMouseLookingChangedDelegate;
 	}
 
+	FOnModifierKeyChanged& OnAltKeyStateChanged()
+	{
+		return OnAltKeyStateChangedDelegate;
+	}
+
+	FOnModifierKeyChanged& OnCtrlKeyStateChanged()
+	{
+		return OnCtrlKeyStateChangedDelegate;
+	}
+
+	FOnModifierKeyChanged& OnShiftKeyStateChanged()
+	{
+		return OnShiftKeyStateChangedDelegate;
+	}
+
 private:
 	/**
 	 * All Input Behaviors from registered Viewport Interactions should be added to this Behavior Set (done with ::AddInteraction() )
 	 */
 	UPROPERTY(Transient)
 	TObjectPtr<UInputBehaviorSet> BehaviorSet;
+	
+	/** Behaviors that are garuanteed to always be present */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInputBehavior>> CoreBehaviors;
 
 	/**
 	 * A collection of ITF-based Viewport Interactions
@@ -247,6 +276,10 @@ private:
 	 */
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UViewportInteraction>> ViewportInteractions;
+
+	void SetAltKeyState(bool bInDown);
+	void SetCtrlKeyState(bool bInDown);
+	void SetShiftKeyState(bool bInDown);
 
 	bool bIsShiftDown;
 	bool bIsCtrlDown;
@@ -268,4 +301,8 @@ private:
 	TMap<FName, bool> ViewportInteractionsStatusMap;
 
 	FOnMouseLookingChanged OnMouseLookingChangedDelegate;
+
+	FOnModifierKeyChanged OnAltKeyStateChangedDelegate;
+	FOnModifierKeyChanged OnCtrlKeyStateChangedDelegate;
+	FOnModifierKeyChanged OnShiftKeyStateChangedDelegate;
 };

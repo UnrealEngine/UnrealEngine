@@ -65,7 +65,6 @@ IPersonaEditorModeManager::IPersonaEditorModeManager() : FAssetEditorModeManager
 	UModeManagerInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
 	UContextObjectStore* ContextObjectStore = ToolsContext->ContextObjectStore;
 	ContextObjectStore->AddContextObject(PersonaModeManagerContext.Get());
-	ToolsContext->SetDragToolsEnabled(true);
 }
 
 IPersonaEditorModeManager::~IPersonaEditorModeManager()

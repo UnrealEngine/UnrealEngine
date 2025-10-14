@@ -115,10 +115,11 @@
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "TextureResource.h"
 #include "ViewportClientNavigationHelper.h"
-#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
 #include "ViewportSelectionUtilities.h"
+#include "ViewportInteractions/ViewportInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 DEFINE_LOG_CATEGORY(LogEditorViewport);
 
@@ -3282,7 +3283,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				const bool MiddleMouseButtonDown = InViewport->KeyState(EKeys::MiddleMouseButton);
 
 				// Some functionality can be skipped if new gizmos and ITF drag tools are active
-				const bool bUseLegacyGizmoDragTools = !(ModeTools->UsesViewportITF() && UE::Editor::DragTools::UseEditorDragTools());
+				const bool bUseLegacyGizmoDragTools = !(ModeTools->UsesViewportITF() && UE::Editor::ViewportInteractions::UseEditorViewportInteractions());
 
 				// If duplicate dragging . . .
 				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && bUseLegacyGizmoDragTools)

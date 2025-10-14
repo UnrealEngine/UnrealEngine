@@ -4,7 +4,9 @@
 
 #include "BaseGizmos/TransformProxy.h"
 #include "EditorGizmos/TransformGizmo.h"
-#include "UObject/GCObject.h"
+#include "ViewportInteractions/ViewportInteraction.h"
+
+#include "DuplicateDragSelectionInteraction.generated.h"
 
 class FLevelEditorViewportClient;
 class FScopedTransaction;
@@ -14,39 +16,31 @@ class UTransformProxy;
 
 /**
  * Listens for key press of a specified modifier key, and if Level Viewport Gizmo is dragging, it duplicates current selection.
- * Currently used with Alt (see UDragToolsBehaviorSource)
+ * Currently used with Alt
  */
-class FEditorDuplicateDragSelection
-	: public IModifierToggleBehaviorTarget
-	, public FGCObject
-{
-public:
-	FEditorDuplicateDragSelection(UInteractiveToolManager* InToolManager);
+UCLASS(MinimalAPI, Transient)
+class UDuplicateDragSelectionInteraction
+	: public UViewportInteraction
 
-	virtual ~FEditorDuplicateDragSelection() override;
+{
+	GENERATED_BODY()
+
+public:
+	UDuplicateDragSelectionInteraction();
+
+	virtual ~UDuplicateDragSelectionInteraction() override;
 
 protected:
-	//~Begin IModifierToggleBehaviorTarget
-	virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
-	virtual void OnForceEndCapture() override;
-	//~End IModifierToggleBehaviorTarget
-
-	//~Begin FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
-	virtual FString GetReferencerName() const override
-	{
-		return TEXT("FEditorDuplicateDragSelection");
-	}
-	//~End FGCObject
-
 	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
 	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
 
-	void Initialize();
+	void RegisterProxyDelegates();
 	void Reset();
 
 	void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
 	void OnUsesNewTRSGizmosChanged(bool bInUseNewTRSGizmos);
+
+	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
 
 	/**
 	 * Duplicate the current selection
@@ -55,7 +49,12 @@ protected:
 	void DuplicateSelection(bool bInSelectNewElements) const;
 
 private:
+	void OnModifierKeyChanged(bool bInIsDown);
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInteractiveToolManager> ToolManager;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UEditorTransformGizmo> TransformGizmo;
 
 	bool bGizmoIsDragged = false;

@@ -5,7 +5,6 @@
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
-#include "EditorDragTools/DragToolsBehaviourSource.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportMoveYawInteraction::UViewportMoveYawInteraction()

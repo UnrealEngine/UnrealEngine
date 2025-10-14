@@ -10,10 +10,10 @@
 #include "EditorDragTools.h"
 #include "SnappingUtils.h"
 #include "UnrealWidget.h"
-#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "EditorModeManager.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "MouseDeltaTracker"
 
@@ -345,9 +345,18 @@ bool FMouseDeltaTracker::EndTracking(FEditorViewportClient* InViewportClient)
 
 void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* InViewportClient )
 {
-	if (UE::Editor::DragTools::UseEditorDragTools())
+	if (FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
 	{
-		return;
+		if (UE::Editor::ViewportInteractions::UseEditorViewportInteractions())
+		{
+			if (UModeManagerInteractiveToolsContext* InputToolsBehaviorSource = ModeTools->GetInteractiveToolsContext())
+			{
+				if (InputToolsBehaviorSource->UsesViewportInteractions())
+				{
+					return;
+				}
+			}
+		}
 	}
 
 	const bool LeftMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::LeftMouseButton);

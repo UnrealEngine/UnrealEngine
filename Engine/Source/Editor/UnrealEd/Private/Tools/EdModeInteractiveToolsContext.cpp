@@ -38,8 +38,7 @@
 
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "UnrealClient.h"
-#include "EditorDragTools/DragToolsBehaviourSource.h"
-#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
+#include "EditorDragTools/DragToolInteraction.h"
 #include "UObject/ObjectSaveContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -933,9 +932,9 @@ void UModeManagerInteractiveToolsContext::DrawHUD(FViewportClient* ViewportClien
 		EdModeContext->DrawHUD(ViewportClient, Viewport, View, Canvas);
 	}
 
-	if (DragToolsBehaviorSource)
+	if (ViewportInteractionsBehaviorSource)
 	{
-		DragToolsBehaviorSource->RenderTools(ViewportClient, View, Canvas);
+		ViewportInteractionsBehaviorSource->RenderTools(ViewportClient, View, Canvas);
 	}
 }
 
@@ -1353,10 +1352,6 @@ void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* Qu
 
 	GetParentEditorModeManager()->OnEditorModeIDChanged().AddUObject(this, &UModeManagerInteractiveToolsContext::OnEditorModeChanged);
 
-	// Delegates used to handle DragTools.EnableITFTools CVAR changes
-	UE::Editor::DragTools::OnEditorDragToolsActivated().AddUObject(this, &UModeManagerInteractiveToolsContext::RegisterDragTools);
-	UE::Editor::DragTools::OnEditorDragToolsDeactivated().AddUObject(this, &UModeManagerInteractiveToolsContext::UnregisterDragTools);
-
 	// Delegates used to handle InputTools.EnableITFTools CVAR changes
 	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddUObject(this, &UModeManagerInteractiveToolsContext::RegisterViewportInteractions);
 	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsDeactivated().AddUObject(this, &UModeManagerInteractiveToolsContext::UnregisterViewportInteractions);
@@ -1364,7 +1359,6 @@ void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* Qu
 
 void UModeManagerInteractiveToolsContext::Shutdown()
 {
-	UnregisterDragTools();
 	UnregisterViewportInteractions();
 
 	GetParentEditorModeManager()->OnEditorModeIDChanged().RemoveAll(this);
@@ -1440,9 +1434,14 @@ void UModeManagerInteractiveToolsContext::SetBypassAltModifier(bool bInBypassAlt
 	bBypassAltModifier = bInBypassAltModifier;
 }
 
+bool UModeManagerInteractiveToolsContext::UsesViewportInteractions() const
+{
+	return bUsesViewportInteractions && UE::Editor::ViewportInteractions::UseEditorViewportInteractions();
+}
+
 UViewportInteractionsBehaviorSource* UModeManagerInteractiveToolsContext::GetViewportInteractionsBehaviorSource()
 {
-	if (!ViewportInteractionsBehaviorSource && UsesViewportInteractions() && UE::Editor::ViewportInteractions::UseEditorViewportInteractions())
+	if (!ViewportInteractionsBehaviorSource && UsesViewportInteractions())
 	{
 		RegisterViewportInteractions();
 	}
@@ -1450,55 +1449,8 @@ UViewportInteractionsBehaviorSource* UModeManagerInteractiveToolsContext::GetVie
 	return ViewportInteractionsBehaviorSource.Get();
 }
 
-void UModeManagerInteractiveToolsContext::RegisterDragTools()
-{
-	FEditorModeTools* EditorModeTools = GetParentEditorModeManager();
-	if (!EditorModeTools)
-	{
-		return;
-	}
-
-	// Ignore uninitialized Mode Tools missing a Viewport Client
-	if (!EditorModeTools->GetFocusedViewportClient())
-	{
-		return;
-	}
-
-	// This Mode Manager does not require Drag Tools
-	if (!UsesDragTools())
-	{
-		return;
-	}
-
-	// Not initialized yet
-	if (!DragToolsBehaviorSource)
-	{
-		// Alt modifier input required by Drag Tools, but currently skipped by ITF in Tool Context.
-		// Let's make sure Alt keys are processed
-		SetBypassAltModifier(false);
-
-		DragToolsBehaviorSource = NewObject<UDragToolsBehaviorSource>();
-		DragToolsBehaviorSource->Initialize(this);
-		DragToolsBehaviorSource->RegisterSource();
-	}
-}
-
 void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 {
-	UE_LOG(LogTemp,Log,TEXT("RegisterViewportInteractions"));
-	FEditorModeTools* EditorModeTools = GetParentEditorModeManager();
-	if (!EditorModeTools)
-	{
-		return;
-	}
-
-	// This Mode Manager does not require Input Tools
-	if (!UsesViewportInteractions())
-	{
-		return;
-	}
-
-	// Not initialized yet
 	if (!ViewportInteractionsBehaviorSource)
 	{
 		SetBypassAltModifier(false);
@@ -1511,19 +1463,6 @@ void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 	}
 }
 
-void UModeManagerInteractiveToolsContext::UnregisterDragTools()
-{
-	if (DragToolsBehaviorSource)
-	{
-		// Revert to previous state, with Alt Modifier not being processed
-		SetBypassAltModifier(true);
-		DragToolsBehaviorSource->DeregisterSource();
-		DragToolsBehaviorSource = nullptr;
-
-		UToolMenus::UnregisterOwner(this);
-	}
-}
-
 void UModeManagerInteractiveToolsContext::UnregisterViewportInteractions()
 {
 	if (ViewportInteractionsBehaviorSource)
@@ -1532,23 +1471,13 @@ void UModeManagerInteractiveToolsContext::UnregisterViewportInteractions()
 		SetBypassAltModifier(true);
 		ViewportInteractionsBehaviorSource->DeregisterBehaviorSources();
 		ViewportInteractionsBehaviorSource = nullptr;
+		
+		UToolMenus::UnregisterOwner(this);
 	}
 }
 
 void UModeManagerInteractiveToolsContext::OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode)
 {
-	if (UE::Editor::DragTools::UseEditorDragTools())
-	{
-		if (bInIsEnteringMode)
-		{
-			RegisterDragTools();
-		}
-		else
-		{
-			UnregisterDragTools();
-		}
-	}
-
 	if (UE::Editor::ViewportInteractions::UseEditorViewportInteractions())
 	{
 		if (bInIsEnteringMode)

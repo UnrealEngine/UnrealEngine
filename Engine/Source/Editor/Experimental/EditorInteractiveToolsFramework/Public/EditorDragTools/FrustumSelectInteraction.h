@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include "EditorDragToolBehaviorTarget.h"
-#include "EditorMarqueeSelect.h"
+#include "DragToolInteraction.h"
+#include "MarqueeSelectInteraction.h"
+
+#include "FrustumSelectInteraction.generated.h"
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
@@ -18,13 +20,13 @@ struct FConvexVolume;
  * Draws a box in the current viewport and when the mouse button is released,
  * it selects/unselects everything inside of it.
  */
-class FEditorFrustumSelect : public FEditorMarqueeSelect
+UCLASS(MinimalAPI, Transient)
+class UFrustumSelectInteraction : public UMarqueeSelectInteraction
 {
+	GENERATED_BODY()
+
 public:
-	explicit FEditorFrustumSelect(FEditorViewportClient* const InEditorViewportClient)
-		: FEditorMarqueeSelect(InEditorViewportClient)
-	{
-	}
+	UFrustumSelectInteraction();
 
 	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;

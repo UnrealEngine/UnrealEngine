@@ -1,14 +1,25 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EditorDragTools/EditorMarqueeSelect.h"
+#include "EditorDragTools/MarqueeSelectInteraction.h"
 
+#include "BaseBehaviors/ClickDragBehavior.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Settings/LevelEditorViewportSettings.h"
 
-void FEditorMarqueeSelect::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InInteractionState)
+UMarqueeSelectInteraction::UMarqueeSelectInteraction()
 {
-	if (InInteractionState != EViewInteractionState::Focused)
+	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>();
+	ClickDragBehavior->Initialize(this);
+
+	ClickDragInputBehavior = ClickDragBehavior;
+
+	RegisterInputBehavior(ClickDragBehavior);
+}
+
+void UMarqueeSelectInteraction::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState)
+{
+	if (!IsDragging() || InteractionState != EViewInteractionState::Focused)
 	{
 		return;
 	}
@@ -17,14 +28,14 @@ void FEditorMarqueeSelect::Render(const FSceneView* View, FCanvas* Canvas, EView
 	{
 		return;
 	}
-	
+
 	if (IsWindowSelection())
 	{
 		FCanvasBoxItem BoxItem(
 			FVector2D(Start.X, Start.Y) / Canvas->GetDPIScale(),
 			FVector2D(End.X - Start.X, End.Y - Start.Y) / Canvas->GetDPIScale()
 		);
-	
+
 		BoxItem.SetColor(FLinearColor::White);
 		Canvas->DrawItem(BoxItem);
 	}
@@ -32,7 +43,7 @@ void FEditorMarqueeSelect::Render(const FSceneView* View, FCanvas* Canvas, EView
 	{
 		FVector LocalStart = Start;
 		FVector LocalEnd = End;
-		
+
 		// Place the starting corner in the upper-left
 		if (LocalStart.X > LocalEnd.X)
 		{
@@ -48,16 +59,16 @@ void FEditorMarqueeSelect::Render(const FSceneView* View, FCanvas* Canvas, EView
 			FVector2D(LocalStart.X, LocalStart.Y) / Canvas->GetDPIScale(),
 			FVector2D(LocalEnd.X - LocalStart.X, LocalEnd.Y - LocalStart.Y) / Canvas->GetDPIScale()
 		);
-		
+
 		BoxItem.DashLength = 12.0f;
 		BoxItem.DashGap = 6.0f;
 		BoxItem.SetColor(FLinearColor::White);
-	
-		Canvas->DrawItem(BoxItem);	
+
+		Canvas->DrawItem(BoxItem);
 	}
 }
 
-bool FEditorMarqueeSelect::IsWindowSelection() const
+bool UMarqueeSelectInteraction::IsWindowSelection() const
 {
 	switch (GetDefault<ULevelEditorViewportSettings>()->MarqueeSelectionMode)
 	{

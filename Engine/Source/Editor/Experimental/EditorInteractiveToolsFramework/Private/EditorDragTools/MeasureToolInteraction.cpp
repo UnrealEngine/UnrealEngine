@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EditorDragTools/EditorMeasureTool.h"
+#include "EditorDragTools/MeasureToolInteraction.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Editor.h"
@@ -11,24 +11,40 @@
 #include "Settings/EditorStyleSettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "SnappingUtils.h"
+#include "BaseBehaviors/ClickDragBehavior.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
-FEditorMeasureTool::FEditorMeasureTool(FEditorViewportClient* InViewportClient)
-	: FEditorDragToolBehaviorTarget(InViewportClient)
-	, PixelStart()
+UMeasureToolInteraction::UMeasureToolInteraction()
+	: PixelStart()
 	, PixelEnd()
 {
+	ToolType = UE::Editor::ViewportInteractions::Measure;
+	InteractionName = TEXT("Measure Tool");
+
 	bUseSnapping = true;
 	bConvertDelta = false;
+
+	UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
+	MouseBehavior->Initialize(this);
+	MouseBehavior->SetDefaultPriority(UE::Editor::DragTools::MEASURE_PRIORITY);
+	MouseBehavior->EnableButton(EKeys::MiddleMouseButton);
+
+	RegisterInputBehavior(MouseBehavior);
 }
 
-void FEditorMeasureTool::Render(const FSceneView* InView, FCanvas* InCanvas, EViewInteractionState InInteractionState)
+void UMeasureToolInteraction::Render(const FSceneView* InView, FCanvas* InCanvas, EViewInteractionState InteractionState)
 {
-	if (InInteractionState != EViewInteractionState::Focused)
+	if (!IsDragging() || !InCanvas || !InView)
 	{
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	if (InteractionState != EViewInteractionState::Focused)
+	{
+		return;
+	}
+
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -87,13 +103,13 @@ void FEditorMeasureTool::Render(const FSceneView* InView, FCanvas* InCanvas, EVi
 	}
 }
 
-FInputRayHit FEditorMeasureTool::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+FInputRayHit UMeasureToolInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
-	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (IsCurrentModeSupported())
 		{
-			// This Box Selection is for Orthographic viewports only
+			// Measure Tool is for Orthographic viewports only
 			if (EditorViewportClient->IsOrtho())
 			{
 				return FInputRayHit(TNumericLimits<float>::Max());
@@ -104,14 +120,14 @@ FInputRayHit FEditorMeasureTool::CanBeginClickDragSequence(const FInputDeviceRay
 	return FInputRayHit();
 }
 
-void FEditorMeasureTool::OnDragStart(const FInputDeviceRay& InPressPos)
+void UMeasureToolInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 {
-	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
-		ToolsContextCursorAPI->SetCursorOverride(EMouseCursor::Default);
+		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Default);
 	}
 
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (EditorViewportClient && EditorViewportClient->Viewport)
 	{
 		OnActivateTool().Broadcast();
@@ -139,9 +155,9 @@ void FEditorMeasureTool::OnDragStart(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void FEditorMeasureTool::OnDrag(const FInputDeviceRay& InDragPos)
+void UMeasureToolInteraction::OnDrag(const FInputDeviceRay& InDragPos)
 {
-	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->Viewport)
 		{
@@ -152,9 +168,9 @@ void FEditorMeasureTool::OnDrag(const FInputDeviceRay& InDragPos)
 	}
 }
 
-FVector2D FEditorMeasureTool::GetSnappedPixelPos(FVector2D InPixelPos) const
+FVector2D UMeasureToolInteraction::GetSnappedPixelPos(FVector2D InPixelPos) const
 {
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return FVector2D::Zero();

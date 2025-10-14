@@ -3,18 +3,23 @@
 #pragma once
 
 #include "Editor/UnrealEdTypes.h"
-#include "EditorDragToolBehaviorTarget.h"
+#include "DragToolInteraction.h"
+
+#include "ViewportChangeInteraction.generated.h"
 
 class FCanvas;
 class FEditorViewportClient;
 class FLevelEditorViewportClient;
 class FSceneView;
 
-class FEditorViewportChange : public FEditorDragToolBehaviorTarget
+UCLASS(MinimalAPI, Transient)
+class UViewportChangeInteraction : public UDragToolInteraction
 {
+	GENERATED_BODY()
+
 public:
-	explicit FEditorViewportChange(FEditorViewportClient* InEditorViewportClient);
-	virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InInteractionState) override;
+	UViewportChangeInteraction();
+	virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState) override;
 
 	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;

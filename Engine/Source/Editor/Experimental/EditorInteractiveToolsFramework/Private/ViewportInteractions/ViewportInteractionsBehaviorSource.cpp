@@ -9,6 +9,7 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "UnrealClient.h"
 #include "ViewportClientNavigationHelper.h"
+#include "EditorDragTools/DragToolInteraction.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 
 namespace UE::Editor::ViewportInteractions
@@ -99,9 +100,6 @@ void LOG(const TCHAR* InMessage)
 
 static constexpr int MODIFIERS_PRIORITY = VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY;
 
-// We use this string to group Behavior Inputs so that we can selectively remove them if needed, without touching other inputs we might add (e.g. the ones added by Initialize)
-static const FString ViewportInteractionsGroupName = TEXT("ViewportInteractions");
-
 } // namespace UE::Editor::ViewportInteractions
 
 UToolsContextCursorAPI* GetCursorAPI(const FEditorViewportClient* InViewportClient)
@@ -127,15 +125,15 @@ void UViewportInteractionsBehaviorSource::OnUpdateModifierState(int InModifierID
 {
 	if (InModifierID == UE::Editor::ViewportInteractions::ShiftKeyMod)
 	{
-		bIsShiftDown = bInIsOn;
+		SetShiftKeyState(bInIsOn);
 	}
 	else if (InModifierID == UE::Editor::ViewportInteractions::CtrlKeyMod)
 	{
-		bIsCtrlDown = bInIsOn;
+		SetCtrlKeyState(bInIsOn);
 	}
 	else if (InModifierID == UE::Editor::ViewportInteractions::AltKeyMod)
 	{
-		bIsAltDown = bInIsOn;
+		SetAltKeyState(bInIsOn);
 	}
 	else if (InModifierID == UE::Editor::ViewportInteractions::LeftMouseButtonMod)
 	{
@@ -153,9 +151,13 @@ void UViewportInteractionsBehaviorSource::OnUpdateModifierState(int InModifierID
 
 void UViewportInteractionsBehaviorSource::OnForceEndCapture()
 {
-	bIsShiftDown = false;
-	bIsCtrlDown = false;
-	bIsAltDown = false;
+	// We reset modifiers only if editor has lost focus
+	if (!FApp::HasFocus())
+	{
+		SetShiftKeyState(false);
+		SetCtrlKeyState(false);
+		SetAltKeyState(false);
+	}
 
 	bIsLeftMouseButtonDown = false;
 	bIsMiddleMouseButtonDown = false;
@@ -188,7 +190,7 @@ void UViewportInteractionsBehaviorSource::Initialize(const UEditorInteractiveToo
 			this, UE::Editor::ViewportInteractions::AltKeyMod, FInputDeviceState::IsAltKeyDown
 		);
 		KeyAsModifierInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MODIFIERS_PRIORITY);
-		BehaviorSet->Add(KeyAsModifierInputBehavior, this);
+		CoreBehaviors.Add(KeyAsModifierInputBehavior);
 
 		UMouseButtonAsModifierInputBehavior* MouseButtonAsModifierInputBehavior =
 			NewObject<UMouseButtonAsModifierInputBehavior>();
@@ -217,8 +219,10 @@ void UViewportInteractionsBehaviorSource::Initialize(const UEditorInteractiveToo
 			}
 		);
 		MouseButtonAsModifierInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::MODIFIERS_PRIORITY);
-		BehaviorSet->Add(MouseButtonAsModifierInputBehavior, this);
+		CoreBehaviors.Add(MouseButtonAsModifierInputBehavior);
 	}
+	
+	Reset();
 }
 
 void UViewportInteractionsBehaviorSource::RegisterBehaviorSources()
@@ -254,6 +258,32 @@ void UViewportInteractionsBehaviorSource::Tick(float InDeltaTime) const
 	}
 }
 
+void UViewportInteractionsBehaviorSource::RenderTools(
+	FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas
+) const
+{
+	const FViewportClient* Focused = GetEditorViewportClient();
+	const FViewportClient* Hovered = GetHoveredEditorViewportClient();
+
+	EViewInteractionState InteractionState = EViewInteractionState::None;
+	if (InViewportClient == Focused)
+	{
+		InteractionState = EViewInteractionState::Focused;
+	}
+	else if (InViewportClient == Hovered)
+	{
+		InteractionState = EViewInteractionState::Hovered;
+	}
+
+	for (const TPair<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
+	{
+		if (UViewportInteraction* Interaction = Pair.Value)
+		{
+			Interaction->Render(InSceneView, InCanvas, InteractionState);
+		}
+	}
+}
+
 void UViewportInteractionsBehaviorSource::AddInteractions(const TArray<const UClass*>& InInteractions, bool bInReregister)
 {
 	for (const UClass* InteractionClass : InInteractions)
@@ -277,6 +307,12 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 	}
 
 	UViewportInteraction* Interaction = NewObject<UViewportInteraction>(GetTransientPackage(), InInteractionClass);
+
+	if (ViewportInteractions.Contains(Interaction->GetInteractionName()))
+	{
+		return nullptr;
+	}
+
 	Interaction->Initialize(this);
 
 	UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Initializing Viewport Interaction \"%s\""), *InInteractionClass->GetName()));
@@ -284,7 +320,7 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 
 	for (UInputBehavior* const InputBehavior : Interaction->GetInputBehaviors())
 	{
-		BehaviorSet->Add(InputBehavior, Interaction, UE::Editor::ViewportInteractions::ViewportInteractionsGroupName);
+		BehaviorSet->Add(InputBehavior, Interaction, Interaction->GetInteractionGroup().ToString());
 	}
 
 	if (bInReregister)
@@ -300,8 +336,14 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 void UViewportInteractionsBehaviorSource::Reset()
 {
 	DeregisterBehaviorSources();
-	ViewportInteractions.Empty();
-	BehaviorSet->RemoveByGroup(UE::Editor::ViewportInteractions::ViewportInteractionsGroupName);
+	BehaviorSet->RemoveAll();
+	ViewportInteractions.Reset();
+	ViewportInteractionsStatusMap.Reset();
+	
+	for (const TObjectPtr<UInputBehavior>& Behavior : CoreBehaviors)
+	{
+		BehaviorSet->Add(Behavior.Get(), this);
+	}
 }
 
 void UViewportInteractionsBehaviorSource::SetMouseCursorOverride(EMouseCursor::Type InMouseCursor)
@@ -392,6 +434,35 @@ FEditorViewportClient* UViewportInteractionsBehaviorSource::GetEditorViewportCli
 	return EditorViewportClient;
 }
 
+FEditorViewportClient* UViewportInteractionsBehaviorSource::GetHoveredEditorViewportClient() const
+{
+	FEditorViewportClient* EditorViewportClient = nullptr;
+
+	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	{
+		if (const FEditorModeTools* const ModeManager = InteractiveToolsContext->GetParentEditorModeManager())
+		{
+			EditorViewportClient = ModeManager->GetHoveredViewportClient();
+		}
+
+		if (!EditorViewportClient)
+		{
+			if (UInteractiveToolManager* const ToolManager = InteractiveToolsContext->ToolManager)
+			{
+				if (const IToolsContextQueriesAPI* const ContextQueriesAPI = ToolManager->GetContextQueriesAPI())
+				{
+					if (const FViewport* const Viewport = ContextQueriesAPI->GetHoveredViewport())
+					{
+						EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+					}
+				}
+			}
+		}
+	}
+
+	return EditorViewportClient;
+}
+
 void UViewportInteractionsBehaviorSource::SetViewportInteractionActive(FName InViewportInteraction, bool bInActive)
 {
 	ViewportInteractionsStatusMap.Emplace(InViewportInteraction, bInActive);
@@ -405,4 +476,22 @@ bool UViewportInteractionsBehaviorSource::IsViewportInteractionActive(FName InVi
 	}
 
 	return false;
+}
+
+void UViewportInteractionsBehaviorSource::SetAltKeyState(bool bInDown)
+{
+	bIsAltDown = bInDown;
+	OnAltKeyStateChangedDelegate.Broadcast(bIsAltDown);
+}
+
+void UViewportInteractionsBehaviorSource::SetCtrlKeyState(bool bInDown)
+{
+	bIsCtrlDown = bInDown;
+	OnCtrlKeyStateChangedDelegate.Broadcast(bIsCtrlDown);
+}
+
+void UViewportInteractionsBehaviorSource::SetShiftKeyState(bool bInDown)
+{
+	bIsShiftDown = bInDown;
+	OnShiftKeyStateChangedDelegate.Broadcast(bIsShiftDown);
 }

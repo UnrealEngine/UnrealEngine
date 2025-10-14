@@ -100,7 +100,7 @@ ULevelViewportClickSelection::ULevelViewportClickSelection()
 
 void ULevelViewportClickSelection::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)
 {
-	UE::Editor::ViewportInteractions::LOG(*InteractionName->ToString());
+	UE::Editor::ViewportInteractions::LOG(*InteractionName.ToString());
 	UE::Editor::LevelViewportInteractions::ProcessClick(GetEditorViewportClient(), InViewportClick, InHitProxy);
 }
 

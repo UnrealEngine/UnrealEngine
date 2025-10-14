@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EditorDragTools/EditorBoxSelect.h"
-#include "CanvasItem.h"
-#include "CanvasTypes.h"
+#include "EditorDragTools/BoxSelectInteraction.h"
+#include "BaseBehaviors/ClickDragBehavior.h"
 #include "Components/PrimitiveComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
@@ -22,6 +21,7 @@
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "UnrealEdGlobals.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools::Private
 {
@@ -65,9 +65,21 @@ void RemoveHoverEffect(const FViewportHoverTarget& InHoverTarget)
 
 } // namespace UE::EditorDragTools::Private
 
-FInputRayHit FEditorBoxSelect::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+UBoxSelectInteraction::UBoxSelectInteraction()
 {
-	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
+	ToolType = UE::Editor::ViewportInteractions::BoxSelect;
+	InteractionName = TEXT("Box Select");
+
+	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
+	{
+		ClickDragBehavior->SetDefaultPriority(UE::Editor::DragTools::BOX_SELECT_PRIORITY);
+		ClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
+	}
+}
+
+FInputRayHit UBoxSelectInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+{
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (IsCurrentModeSupported())
 		{
@@ -81,19 +93,14 @@ FInputRayHit FEditorBoxSelect::CanBeginClickDragSequence(const FInputDeviceRay& 
 	return FInputRayHit();
 }
 
-void FEditorBoxSelect::OnDragStart(const FInputDeviceRay& InPressPos)
+void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 {
-	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
-		ToolsContextCursorAPI->SetCursorOverride(EMouseCursor::Default);
+		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Default);
 	}
 
-	if (!EditorViewportClientProxy)
-	{
-		return;
-	}
-
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -106,6 +113,7 @@ void FEditorBoxSelect::OnDragStart(const FInputDeviceRay& InPressPos)
 	}
 
 	OnActivateTool().Broadcast();
+	bIsDragging = true;
 
 	FIntPoint MousePos;
 	Viewport->GetMousePos(MousePos);
@@ -139,14 +147,14 @@ void FEditorBoxSelect::OnDragStart(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void FEditorBoxSelect::OnDrag(const FInputDeviceRay& InDragPos)
+void UBoxSelectInteraction::OnDrag(const FInputDeviceRay& InDragPos)
 {
 	if (!EditorViewportClientProxy)
 	{
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -223,16 +231,11 @@ void FEditorBoxSelect::OnDrag(const FInputDeviceRay& InDragPos)
 	}
 }
 
-void FEditorBoxSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
+void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
-	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
-	{
-		ToolsContextCursorAPI->ClearCursorOverride();
-	}
-
 	if (EditorViewportClientProxy)
 	{
-		if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
+		if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 		{
 			// Workaround to use while ITF and legacy input coexist.
 			// Editor Viewport Client processes ITF input before anything else.
@@ -391,28 +394,23 @@ void FEditorBoxSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		}
 	}
 
-	FEditorDragToolBehaviorTarget::OnDragEnd(InReleasePos);
+	UDragToolInteraction::OnDragEnd(InReleasePos);
 }
 
-void FEditorBoxSelect::OnTerminateDragSequence()
+void UBoxSelectInteraction::OnTerminateDragSequence()
 {
-	FEditorDragToolBehaviorTarget::OnTerminateDragSequence();
+	UDragToolInteraction::OnTerminateDragSequence();
 }
 
-TArray<FEditorModeID> FEditorBoxSelect::GetUnsupportedModes()
+TArray<FEditorModeID> UBoxSelectInteraction::GetUnsupportedModes()
 {
 	const TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape, FBuiltinEditorModes::EM_Foliage };
 	return UnsupportedModes;
 }
 
-void FEditorBoxSelect::CalculateBox(FBox& OutBox) const
+void UBoxSelectInteraction::CalculateBox(FBox& OutBox) const
 {
-	if (!EditorViewportClientProxy)
-	{
-		return;
-	}
-
-	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -464,7 +462,7 @@ void FEditorBoxSelect::CalculateBox(FBox& OutBox) const
 	}
 }
 
-bool FEditorBoxSelect::IntersectsBox(const UModel& InModel, int32 InNodeIndex, const FBox& InBox, bool bInUseStrictSelection)
+bool UBoxSelectInteraction::IntersectsBox(const UModel& InModel, int32 InNodeIndex, const FBox& InBox, bool bInUseStrictSelection)
 {
 	FBox NodeBB;
 	InModel.GetNodeBoundingBox(InModel.Nodes[InNodeIndex], NodeBB);
@@ -483,25 +481,25 @@ bool FEditorBoxSelect::IntersectsBox(const UModel& InModel, int32 InNodeIndex, c
 	return bIntersects;
 }
 
-void FEditorBoxSelect::AddHoverEffect(AActor& InActor)
+void UBoxSelectInteraction::AddHoverEffect(AActor& InActor)
 {
 	const FViewportHoverTarget HoverTarget(&InActor);
 	UE::EditorDragTools::Private::AddHoverEffect(HoverTarget);
 }
 
-void FEditorBoxSelect::AddHoverEffect(UModel& InModel, int32 InSurfIndex)
+void UBoxSelectInteraction::AddHoverEffect(UModel& InModel, int32 InSurfIndex)
 {
 	FViewportHoverTarget HoverTarget(&InModel, InSurfIndex);
 	UE::EditorDragTools::Private::AddHoverEffect(HoverTarget);
 }
 
-void FEditorBoxSelect::RemoveHoverEffect(AActor& InActor)
+void UBoxSelectInteraction::RemoveHoverEffect(AActor& InActor)
 {
 	FViewportHoverTarget HoverTarget(&InActor);
 	UE::EditorDragTools::Private::RemoveHoverEffect(HoverTarget);
 }
 
-void FEditorBoxSelect::RemoveHoverEffect(UModel& InModel, int32 InSurfIndex)
+void UBoxSelectInteraction::RemoveHoverEffect(UModel& InModel, int32 InSurfIndex)
 {
 	FViewportHoverTarget HoverTarget(&InModel, InSurfIndex);
 	UE::EditorDragTools::Private::RemoveHoverEffect(HoverTarget);

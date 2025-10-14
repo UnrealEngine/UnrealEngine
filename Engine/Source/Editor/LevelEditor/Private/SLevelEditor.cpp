@@ -105,8 +105,7 @@ SLevelEditor::SLevelEditor()
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
 			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
 	{
-		ModeManagerInteractiveToolsContext->SetDragToolsEnabled(true);
-		ModeManagerInteractiveToolsContext->SetInputToolsEnabled(true);
+		ModeManagerInteractiveToolsContext->SetViewportInteractionsEnabled(true);
 
 		ModeManagerInteractiveToolsContext->OnRegisterViewportInteractions().AddRaw(this, &SLevelEditor::RegisterViewportInteractions
 	);
@@ -773,8 +772,12 @@ void SLevelEditor::RegisterViewportInteractions() const
 				ModeManagerInteractiveToolsContext->GetViewportInteractionsBehaviorSource())
 		{
 			InputToolsSource->Reset();
-
-			UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(InputToolsSource);
+			
+			if (ModeManagerInteractiveToolsContext->UsesViewportInteractions())
+			{
+				UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(InputToolsSource);
+				UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(InputToolsSource);
+			}
 
 			// Left Mouse Click
 			InputToolsSource->AddInteraction<ULevelViewportClickSelection>();

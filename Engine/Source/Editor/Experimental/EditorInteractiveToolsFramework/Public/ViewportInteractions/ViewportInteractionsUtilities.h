@@ -13,4 +13,6 @@ namespace UE::Editor::ViewportInteractions
  * e.g. Movement, Rotation, View Angle, Orbit, Panning, FOV, etc
  */
 EDITORINTERACTIVETOOLSFRAMEWORK_API void AddDefaultCameraMovementInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource);
+
+EDITORINTERACTIVETOOLSFRAMEWORK_API void AddDefaultDragToolsInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource);
 }

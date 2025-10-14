@@ -2,8 +2,13 @@
 
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
-#include "ViewportInteractions/ViewportCameraSpeedMouseWheelInteraction.h"
+#include "EditorDragTools/BoxSelectInteraction.h"
+#include "EditorDragTools/DuplicateDragSelectionInteraction.h"
+#include "EditorDragTools/FrustumSelectInteraction.h"
+#include "EditorDragTools/MeasureToolInteraction.h"
+#include "EditorDragTools/MoveCameraWithObjectInteraction.h"
 #include "ViewportInteractions/ViewportCameraRotateInteraction.h"
+#include "ViewportInteractions/ViewportCameraSpeedMouseWheelInteraction.h"
 #include "ViewportInteractions/ViewportCameraTranslateInteraction.h"
 #include "ViewportInteractions/ViewportDollyInteraction.h"
 #include "ViewportInteractions/ViewportFOVInteraction.h"
@@ -36,4 +41,13 @@ void UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(
 				UViewportFOVInteraction::StaticClass() }
 		);
 	}
+}
+
+void UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource)
+{
+	InInteractionsBehaviorSource->AddInteraction<UFrustumSelectInteraction>();
+	InInteractionsBehaviorSource->AddInteraction<UBoxSelectInteraction>();
+	InInteractionsBehaviorSource->AddInteraction<UMeasureToolInteraction>();
+	InInteractionsBehaviorSource->AddInteraction<UDuplicateDragSelectionInteraction>();
+	InInteractionsBehaviorSource->AddInteraction<UMoveCameraWithObjectInteraction>();
 }

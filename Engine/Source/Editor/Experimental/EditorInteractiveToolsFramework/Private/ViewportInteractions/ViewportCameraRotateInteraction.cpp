@@ -10,6 +10,7 @@
 UViewportCameraRotateInteraction::UViewportCameraRotateInteraction()
 {
 	InteractionName = TEXT("Camera Rotate");
+	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
 	ToolType = UE::Editor::ViewportInteractions::CameraRotate;
 
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();

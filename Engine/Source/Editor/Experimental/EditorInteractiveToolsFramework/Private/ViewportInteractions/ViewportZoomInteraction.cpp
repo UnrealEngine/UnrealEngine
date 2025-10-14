@@ -15,6 +15,7 @@ UViewportZoomInteraction::UViewportZoomInteraction()
 	ToolType = UE::Editor::ViewportInteractions::Zoom;
 
 	InteractionName = TEXT("Zoom");
+	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
 
 	// Mousewheel zoom
 	UMouseWheelInputBehavior* MouseWheelInputBehavior = NewObject<UMouseWheelInputBehavior>();

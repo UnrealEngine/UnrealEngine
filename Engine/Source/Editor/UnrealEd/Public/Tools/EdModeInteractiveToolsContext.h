@@ -39,7 +39,6 @@ class ILevelEditor;
 class IToolsContextQueriesAPI;
 class IToolsContextRenderAPI;
 class IToolsContextTransactionsAPI;
-class UDragToolsBehaviorSource;
 class UEdModeInteractiveToolsContext;
 class UGizmoViewContext;
 class UInputRouter;
@@ -373,15 +372,13 @@ public:
 	/**
 	 * Mark Editor Modes Tools for Drag Tools Support
 	 */
-	void SetDragToolsEnabled(bool bInEnabled)
-	{
-		bUsesDragTools = bInEnabled;
-	}
+	UE_DEPRECATED(5.8, "Drag tools have been merged with VIewport Interactions")
+	UE_API void SetDragToolsEnabled(bool bInEnabled) { SetViewportInteractionsEnabled(bInEnabled); }
 
 	/**
 	 * Enable ITF Input tools support (e.g. Viewport Interactions as camera movement and selection)
 	 */
-	void SetInputToolsEnabled(bool bInEnabled)
+	void SetViewportInteractionsEnabled(bool bInEnabled)
 	{
 		bUsesViewportInteractions = bInEnabled;
 	}
@@ -390,18 +387,13 @@ public:
 	 * Are Drag Tools supported? e.g. Marquee Select
 	 * Enable/Disable support by using SetDragToolsEnabled(...)
 	 */
-	bool UsesDragTools() const
-	{
-		return bUsesDragTools;
-	}
+	UE_DEPRECATED(5.8, "Drag tools have been merged with VIewport Interactions")
+	UE_API bool UsesDragTools() const { return UsesViewportInteractions(); } 
 
 	/**
 	 * Are Viewport Interactions supported? e.g. camera movements, commands, clicking, etc
 	 */
-	bool UsesViewportInteractions() const
-	{
-		return bUsesViewportInteractions;
-	}
+	UE_API bool UsesViewportInteractions() const;
 
 	/**
 	 * Return the current Input Tools Behavior Source - nullptr if not enabled
@@ -419,7 +411,8 @@ protected:
 	/**
 	 * Activating Drag Tools if current Mode Manager requires them
 	 */
-	UE_API void RegisterDragTools();
+	UE_DEPRECATED(5.8, "Drag tools have been merged with viewport interactions.")
+	UE_API void RegisterDragTools() {};
 
 	/**
 	 * Activating Viewport Interactions if current Mode Manager requires them
@@ -429,7 +422,8 @@ protected:
 	/**
 	 * Deactivating Drag Tools
 	 */
-	UE_API void UnregisterDragTools();
+	UE_DEPRECATED(5.8, "Drag tools have been merged with viewport interactions.")
+	UE_API void UnregisterDragTools() {};
 
 	/**
 	 * Deactivating Viewport Interactions
@@ -459,16 +453,9 @@ protected:
 
 	//~End ITF Alt processing Bypass
 
-	/**
-	 *
-	 */
-	UPROPERTY(Transient)
-	TObjectPtr<UDragToolsBehaviorSource> DragToolsBehaviorSource;
-
 	UPROPERTY(Transient)
 	TObjectPtr<UViewportInteractionsBehaviorSource> ViewportInteractionsBehaviorSource;
 
-	bool bUsesDragTools = false;
 	bool bUsesViewportInteractions = false;
 };
 
