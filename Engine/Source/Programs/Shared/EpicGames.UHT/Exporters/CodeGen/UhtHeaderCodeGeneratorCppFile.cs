@@ -1015,8 +1015,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append("\t},\r\n");
 					if (scriptStruct.IsVerseField)
 					{
-						uint guidA = Crc.Compute(new StringView(scriptStruct.EngineName));
-						uint guidB = Crc.Compute(new StringView(scriptStruct.Package.EngineName));
+						uint guidA = Crc.StriHash(scriptStruct.EngineName);
+						uint guidB = Crc.StriHash(scriptStruct.Package.EngineName);
 						builder.Append("\tUE::CodeGen::ConstInit::FVerseStructParams{\r\n")
 							.Append($"\t\t.GuidA = {guidA},\r\n")
 							.Append($"\t\t.GuidB = {guidB},\r\n")
