@@ -22,6 +22,7 @@ class UAnimNextRigVMAssetEditorData;
 class UAnimNextEdGraph;
 class UAnimNextSharedVariablesEntry;
 class UAnimNextWorkspaceEditorMode;
+class UUAFTestBlueprintLibrary;
 struct FAnimNextRigVMAssetCompileContext;
 struct FAnimNextGetFunctionHeaderCompileContext;
 struct FAnimNextGetVariableCompileContext;
@@ -255,6 +256,7 @@ protected:
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::FVariableProxyCustomization;
 	friend class UAnimNextSharedVariablesEntry;
+	friend class UUAFTestBlueprintLibrary;
 	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
 	friend UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::UAF::Editor::FCallFunctionSharedDataDetails;
