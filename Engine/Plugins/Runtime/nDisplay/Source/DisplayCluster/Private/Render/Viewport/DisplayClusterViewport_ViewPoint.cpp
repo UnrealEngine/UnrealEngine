@@ -231,6 +231,11 @@ bool FDisplayClusterViewport::PreCalculateViewData(const uint32 InContextNum, co
 		return false;
 	}
 
+	if (!ProjectionPolicy)
+	{
+		return false;
+	}
+
 	// Origin2World transform
 	if (USceneComponent* const OriginComponent = ProjectionPolicy->GetOriginComponent())
 	{
