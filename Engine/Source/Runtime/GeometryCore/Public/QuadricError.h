@@ -265,7 +265,7 @@ struct TQuadricError
 			return;
 		}
 		TVector<RealType> N1, N2;
-		VectorUtil::MakePerpVectors(LineDir, N1, N2);
+		VectorUtil::MakePerpVectors(NormalizedLineDir, N1, N2);
 		Add(Weight * .5, TQuadricError<RealType>(N1, Pos));
 		Add(Weight * .5, TQuadricError<RealType>(N2, Pos));
 	}
