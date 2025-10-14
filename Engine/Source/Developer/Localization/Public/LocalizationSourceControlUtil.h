@@ -16,8 +16,18 @@ class FText;
 class FLocalizationSCC
 {
 public:
-	UE_API FLocalizationSCC();
+	enum class EInitSCC
+	{
+		Never,
+		Always,
+		Commandlet,
+	};
+
+	UE_API explicit FLocalizationSCC(const EInitSCC InitSCC = EInitSCC::Commandlet);
 	UE_API ~FLocalizationSCC();
+
+	/** Create a FLocalizationSCC, but only if a SCC provider is enabled */
+	static UE_API TSharedPtr<FLocalizationSCC> CreateIfSCCEnabled(const EInitSCC InitSCC);
 
 	/** Start a block of parallel tasks (may be nested); this will defer check-out requests until the final EndParallelTasks is called */
 	UE_API void BeginParallelTasks();
@@ -44,6 +54,8 @@ private:
 	mutable UE::FMutex FilesMutex;
 	/** >0 if this we're being used from a parallel tasks block, and need to defer check-out requests */
 	std::atomic<uint16> ParallelTasksCount = 0;
+	/** True if we called Init on the SCC during construction, and need to call Close during destruction */
+	bool bDidInitSCC = false;
 };
 
 class FLocFileSCCNotifies : public ILocFileNotifies
