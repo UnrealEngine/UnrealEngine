@@ -133,12 +133,7 @@ FDynamicWindTransformProvider::FDynamicWindTransformProvider(FScene& InScene)
 }
 
 FDynamicWindTransformProvider::~FDynamicWindTransformProvider()
-{
-	if (auto TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>())
-	{
-		TransformProvider->UnregisterProvider(GDynamicWindTransformProviderId);
-	}
-}
+{}
 	
 void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy)
 {
