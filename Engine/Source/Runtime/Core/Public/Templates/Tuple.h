@@ -14,14 +14,6 @@
 #include <tuple>
 #include <type_traits>
 
-// MSVC generates bad codegen when getting a reference element from an rvalue tuple.  So, if the element type is
-// an rvalue reference, get it via an lvalue - it will be the same reference value in either case.
-#if defined(_MSC_VER) && !defined(__clang__)
-	#define UE_TUPLE_REFERENCE_WORKAROUND 1
-#else
-	#define UE_TUPLE_REFERENCE_WORKAROUND 0
-#endif
-
 class FArchive;
 
 template <typename... Types>
@@ -92,22 +84,13 @@ namespace UE::Core::Private::Tuple
 	struct TTupleElementGetterByIndex
 	{
 		template <typename DeducedType, typename TupleType>
-		static inline decltype(auto) GetImpl(const volatile TTupleBaseElement<DeducedType, Index, TupleSize>& Element, TupleType&& Tuple)
+		static inline decltype(auto) GetImpl(const volatile TTupleBaseElement<DeducedType, Index, TupleSize>&, TupleType&& Tuple)
 		{
-#if UE_TUPLE_REFERENCE_WORKAROUND
-			if constexpr (!std::is_reference_v<TupleType> && std::is_reference_v<DeducedType>)
-			{
-				return (DeducedType)GetImpl(Element, Tuple);
-			}
-			else
-#endif
-			{
-				// Brackets are important here - we want a reference type to be returned, not object type
-				decltype(auto) Result = (ForwardAsBase<TupleType, TTupleBaseElement<DeducedType, Index, TupleSize>>(Tuple).Value);
-	
-				// Keep tuple rvalue references to rvalue reference elements as rvalues, because that's how std::get() works, not how C++ struct member access works.
-				return static_cast<std::conditional_t<!std::is_reference_v<TupleType> && std::is_rvalue_reference_v<DeducedType>, DeducedType, decltype(Result)>>(Result);
-			}
+			// Brackets are important here - we want a reference type to be returned, not object type
+			decltype(auto) Result = (ForwardAsBase<TupleType, TTupleBaseElement<DeducedType, Index, TupleSize>>(Tuple).Value);
+
+			// Keep tuple rvalue references to rvalue reference elements as rvalues, because that's how std::get() works, not how C++ struct member access works.
+			return static_cast<std::conditional_t<!std::is_reference_v<TupleType> && std::is_rvalue_reference_v<DeducedType>, DeducedType, decltype(Result)>>(Result);
 		}
 
 		template <typename TupleType>
@@ -123,21 +106,7 @@ namespace UE::Core::Private::Tuple
 		template <typename TupleType>
 		static inline decltype(auto) Get(TupleType&& Tuple)
 		{
-#if UE_TUPLE_REFERENCE_WORKAROUND
-			using KeyType = decltype(std::decay_t<TupleType>::Key);
-			if constexpr (!std::is_reference_v<TupleType> && std::is_reference_v<KeyType>)
-			{
-				return (KeyType)Get(Tuple);
-			}
-			else
-#endif
-			{
-				// Brackets are important here - we want a reference type to be returned, not object type
-				decltype(auto) Result = (Forward<TupleType>(Tuple).Key);
-	
-				// Keep tuple rvalue references to rvalue reference elements as rvalues, because that's how std::get() works, not how C++ struct member access works.
-				return static_cast<std::conditional_t<!std::is_reference_v<TupleType> && std::is_rvalue_reference_v<decltype(Tuple.Key)>, decltype(Tuple.Key), decltype(Result)>>(Result);
-			}
+			// Brackets are important here - we want a reference type to be returned, not object type
 			decltype(auto) Result = (ForwardAsBase<TupleType, TTupleBaseElement<decltype(Tuple.Key), 0, 2>>(Tuple).Key);
 
 			// Keep tuple rvalue references to rvalue reference elements as rvalues, because that's how std::get() works, not how C++ struct member access works.
