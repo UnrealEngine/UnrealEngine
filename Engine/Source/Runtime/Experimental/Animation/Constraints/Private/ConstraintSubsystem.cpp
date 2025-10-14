@@ -225,7 +225,7 @@ void UConstraintSubsystem::SetConstraintDependencies(
 	InFunctionToTickAfter->AddPrerequisite(this, *InFunctionToTickBefore);
 }
 
-bool UConstraintSubsystem::HasConstraint(UWorld* InWorld, UTickableConstraint* InConstraint)
+bool UConstraintSubsystem::HasConstraint(UWorld* InWorld, UTickableConstraint* InConstraint) const
 {
 	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = GetConstraintsArray(InWorld);
 	return  Constraints.Contains(InConstraint);
@@ -252,8 +252,7 @@ void UConstraintSubsystem::PostEditUndo()
 		ConstsInWorld.InvalidateGraph();
 	}
 	
-	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(GetWorld());
-	Controller.Notify(EConstraintsManagerNotifyType::ManagerUpdated, this);
+	FConstraintsManagerController::Notify(EConstraintsManagerNotifyType::ManagerUpdated, this);
 }
 #endif
 
@@ -380,7 +379,5 @@ void FConstraintsInWorld::InvalidateGraph()
 	{
 		EvaluationGraph.Reset();
 	}
-
-	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World.Get());
-	Controller.Notify(EConstraintsManagerNotifyType::GraphUpdated, nullptr);
+	FConstraintsManagerController::Notify(EConstraintsManagerNotifyType::GraphUpdated, nullptr);
 }

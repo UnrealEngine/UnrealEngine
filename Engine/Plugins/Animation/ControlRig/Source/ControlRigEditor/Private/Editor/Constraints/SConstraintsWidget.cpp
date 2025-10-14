@@ -284,7 +284,7 @@ namespace UE::Private
 					else
 					{
 						FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-						Controller.StaticConstraintCreated(World, Constraint);
+						Controller.StaticConstraintCreated(Constraint);
 					}		
 				}
 			}
@@ -1014,23 +1014,23 @@ void FBaseConstraintListWidget::RegisterNotifications()
 			ActorSelectionChangedEvent.Remove(OnSelectionChangedHandle);
 			OnSelectionChangedHandle.Reset();
 		}
+		
 
 		// register
 		OnSelectionChangedHandle = ActorSelectionChangedEvent.AddRaw(this, &FBaseConstraintListWidget::OnActorSelectionChanged);
 	}
+	
 
 	// constraints controller updated
 	{
-		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(UE::Private::GetCurrentWorld());
-		
 		if (ConstraintsNotificationHandle.IsValid())
 		{
-			Controller.GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
+			FConstraintsManagerController::GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
 			ConstraintsNotificationHandle.Reset();
 		}
 		
 		ConstraintsNotificationHandle =
-			Controller.GetNotifyDelegate().AddLambda([this](EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
+			FConstraintsManagerController::GetNotifyDelegate().AddLambda([this](EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
 		{
 			if (InNotifyType == EConstraintsManagerNotifyType::GraphUpdated)
 			{
@@ -1050,11 +1050,10 @@ void FBaseConstraintListWidget::UnregisterNotifications()
 		}
 		OnSelectionChangedHandle.Reset();
 	}
-
+	
 	if (ConstraintsNotificationHandle.IsValid())
 	{
-		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(UE::Private::GetCurrentWorld());
-		Controller.GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
+		FConstraintsManagerController::GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
 		ConstraintsNotificationHandle.Reset();
 	}
 }

@@ -142,7 +142,7 @@ TOptional<FTransform> FConstraintsInteractionCache::GetParentTransform(const uin
 	if (ConstraintsIndex != INDEX_NONE)
 	{
 		UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(TransformConstraints[ConstraintsIndex].Get());
-		if (Constraint && Constraint->ParentTRSHandle)
+		if (Constraint && IsValid(Constraint->ParentTRSHandle))
 		{
 			return Constraint->ParentTRSHandle->GetGlobalTransform();	
 		}
@@ -267,25 +267,26 @@ void FConstraintsInteractionCache::Reset()
 	PerTargetConstraints.Reset();
 }
 
-void FConstraintsInteractionCache::RegisterNotifications(UWorld* InWorld)
+void FConstraintsInteractionCache::RegisterNotifications()
 {
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-	ConstraintsNotificationHandle =
-		Controller.GetNotifyDelegate().AddLambda([this](EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
+	if (!ConstraintsNotificationHandle.IsValid())
 	{
-		if (InNotifyType == EConstraintsManagerNotifyType::GraphUpdated)
-		{
-			Reset();
-		}
-	});
+		ConstraintsNotificationHandle =
+		   FConstraintsManagerController::GetNotifyDelegate().AddLambda([this](EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
+	   {
+		   if (InNotifyType == EConstraintsManagerNotifyType::GraphUpdated)
+		   {
+			   Reset();
+		   }
+	   });
+	}
 }
 
-void FConstraintsInteractionCache::UnregisterNotifications(UWorld* InWorld)
+void FConstraintsInteractionCache::UnregisterNotifications()
 {
 	if (ConstraintsNotificationHandle.IsValid())
 	{
-		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-		Controller.GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
+		FConstraintsManagerController::GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
 		ConstraintsNotificationHandle.Reset();
 	}
 }

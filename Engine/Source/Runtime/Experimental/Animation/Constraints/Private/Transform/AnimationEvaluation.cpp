@@ -470,23 +470,24 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 
 void FAnimationEvaluationCache::RegisterNotifications()
 {
-	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(nullptr);
-	ConstraintsNotificationHandle =
-		Controller.GetNotifyDelegate().AddLambda([this](EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
+	if (!ConstraintsNotificationHandle.IsValid())
 	{
-		if (InNotifyType == EConstraintsManagerNotifyType::GraphUpdated)
-		{
-			PerSkeletalMeshEvaluator.Reset();
-		}
-	});
+		ConstraintsNotificationHandle =
+		   FConstraintsManagerController::GetNotifyDelegate().AddLambda([this](EConstraintsManagerNotifyType InNotifyType, UObject* InObject)
+	   {
+		   if (InNotifyType == EConstraintsManagerNotifyType::GraphUpdated)
+		   {
+			   PerSkeletalMeshEvaluator.Reset();
+		   }
+	   });
+	}
 }
 
 void FAnimationEvaluationCache::UnregisterNotifications()
 {
 	if (ConstraintsNotificationHandle.IsValid())
 	{
-		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(nullptr);
-		Controller.GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
+		FConstraintsManagerController::GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
 		ConstraintsNotificationHandle.Reset();
 	}
 }

@@ -80,7 +80,7 @@ bool UConstraintsScriptingLibrary::AddConstraint(UWorld* InWorld, UTransformable
 	}
 	
 	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-	Controller.StaticConstraintCreated(InWorld, InConstraint);
+	Controller.StaticConstraintCreated(InConstraint);
 	
 	return true;
 }

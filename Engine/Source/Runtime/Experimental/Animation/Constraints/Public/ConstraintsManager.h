@@ -302,28 +302,25 @@ public:
 		const FName& InNameToTickAfter) const;
 
 	CONSTRAINTS_API void SetConstraintsDependencies(
-		const struct FGuid& InGuidToTickBefore,
-		const struct FGuid& InGuidToTickAfter) const;
+		const FGuid& InGuidToTickBefore,
+		const FGuid& InGuidToTickAfter) const;
 
 	/** Go through each constraint in order and evaluate and tick them*/
 	CONSTRAINTS_API void EvaluateAllConstraints() const;
 
 	/** when PIEing/Simulating it's possible that the constraint isn't in the active manager but still lives*/
+	UE_DEPRECATED(5.7, "Function is no longer needed.")
 	CONSTRAINTS_API bool DoesExistInAnyWorld(UTickableConstraint* InConstraint);
 
-	/** If static contraint created, we call this, which stores it to the manager/actor*/
+	UE_DEPRECATED(5.7, "Function is no longer needed.")
 	CONSTRAINTS_API void StaticConstraintCreated(UWorld* InWorld, UTickableConstraint* InConstraint);
+
+	/** If a static constraint is created, we call this, which stores it to the manager/actor*/
+	CONSTRAINTS_API void StaticConstraintCreated(UTickableConstraint* InConstraint);
 
 private:
 	/** Get the index of the given constraint's name. */
 	int32 GetConstraintIndex(const FName& InConstraintName) const;
-
-	/** Delegeate that's fired when a scene component is constrained, this is needed to make sure things like gizmo's get updated after the constraint tick happens*/
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSceneComponentConstrained, USceneComponent* /*InSceneComponent*/);
-	FOnSceneComponentConstrained SceneComponentConstrained;
-
-	/** Delegate to trigger changes in the constraints manager. */
-	FConstraintsManagerNotifyDelegate NotifyDelegate;
 	
 	/** Find the existing Constraints Manager in World or create a new one. */
 	CONSTRAINTS_API UConstraintsManager* GetManager();
@@ -339,13 +336,14 @@ private:
 
 public:
 	/** Delegate that's fired when a scene component is constrained, this is needed to make sure things like gizmo's get updated after the constraint tick happens*/
-	FOnSceneComponentConstrained& OnSceneComponentConstrained() { return SceneComponentConstrained; }
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSceneComponentConstrained, USceneComponent* /*InSceneComponent*/);
+	CONSTRAINTS_API static FOnSceneComponentConstrained& OnSceneComponentConstrained();
 
 	/** Delegate to trigger changes in the constraints manager. */
-	FConstraintsManagerNotifyDelegate& GetNotifyDelegate() { return NotifyDelegate; }
+	CONSTRAINTS_API static FConstraintsManagerNotifyDelegate& GetNotifyDelegate();
 
 	/** Notify from changes in the constraints manager. */
-	CONSTRAINTS_API void Notify(EConstraintsManagerNotifyType InNotifyType, UObject* InObject) const;
+	CONSTRAINTS_API static void Notify(EConstraintsManagerNotifyType InNotifyType, UObject* InObject);
 
 	/** Evaluation graph API. */
 	CONSTRAINTS_API void MarkConstraintForEvaluation(UTickableConstraint* InConstraint) const;

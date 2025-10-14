@@ -522,7 +522,7 @@ void FControlRigEditMode::Enter()
 
 	if (IsInLevelEditor())
 	{
-		ConstraintsCache.RegisterNotifications(WorldPtr);
+		ConstraintsCache.RegisterNotifications();
 		Keyframer.Initialize();
 	}
 }
@@ -547,7 +547,7 @@ static void ClearOutAnyActiveTools()
 
 void FControlRigEditMode::Exit()
 {
-	ConstraintsCache.UnregisterNotifications(WorldPtr);
+	ConstraintsCache.UnregisterNotifications();
 	ConstraintsCache.Reset();
 	
 	if (WeakGizmoContext.IsValid())

@@ -139,7 +139,7 @@ void ACineCameraAttachMount::CreateConstraint()
 		Constraint->bDynamicOffset = true;
 		Cast<UTickableParentConstraint>(Constraint)->OffsetTransform = FTransform::Identity;
 		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-		Controller.StaticConstraintCreated(World, Constraint);
+		Controller.StaticConstraintCreated(Constraint);
 	}
 	bConstraintUpdated = true;
 }

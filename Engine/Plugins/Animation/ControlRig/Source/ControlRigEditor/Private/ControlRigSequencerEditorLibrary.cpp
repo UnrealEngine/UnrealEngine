@@ -517,7 +517,7 @@ UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* Wo
 	else
 	{
 		FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
-		Controller.StaticConstraintCreated(World, Constraint);
+		Controller.StaticConstraintCreated(Constraint);
 	}
 	return Constraint;
 }
