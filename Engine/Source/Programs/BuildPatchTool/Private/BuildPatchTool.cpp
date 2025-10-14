@@ -129,6 +129,7 @@ EReturnCode BuildPatchToolMain(const TCHAR* CommandLine)
 	RequestEngineExit(TEXT("BuildPatchToolMain Exiting"));
 
 	FEngineLoop::AppPreExit();
+	FModuleManager::Get().UnloadModulesAtShutdown();
 	FEngineLoop::AppExit();
 
 	return ReturnCode;
