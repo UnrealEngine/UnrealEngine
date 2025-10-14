@@ -236,11 +236,7 @@ namespace Jupiter.FunctionalTests.Storage
 		}
 		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
 		{
-			return new[]
-			{
-				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Memory.ToString()),
-				new KeyValuePair<string, string?>("UnrealCloudDDC:EnableForceSubmitRefBlobToBlobStore", true.ToString())
-			};
+			return new[] { new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Memory.ToString()) };
 		}
 
 		protected override Task Seed(IServiceProvider serverServices)
@@ -263,11 +259,7 @@ namespace Jupiter.FunctionalTests.Storage
 		}
 		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
 		{
-			return new[]
-			{
-				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Scylla.ToString()),
-				new KeyValuePair<string, string?>("UnrealCloudDDC:EnableForceSubmitRefBlobToBlobStore", true.ToString())
-			};
+			return new[] { new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Scylla.ToString()) };
 		}
 
 		protected override Task Seed(IServiceProvider serverServices)
@@ -294,7 +286,6 @@ namespace Jupiter.FunctionalTests.Storage
 			return new[]
 			{
 				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Scylla.ToString()),
-				new KeyValuePair<string, string?>("UnrealCloudDDC:EnableForceSubmitRefBlobToBlobStore", true.ToString()),
 				new KeyValuePair<string, string?>("Scylla:ConnectionString", "Contact Points=localhost,scylla;Default Keyspace=jupiter_cassandra"),
 				new KeyValuePair<string, string?>("Scylla:UseAzureCosmosDB", "true"),
 				new KeyValuePair<string, string?>("Scylla:UseSSL", "false"),
@@ -324,11 +315,7 @@ namespace Jupiter.FunctionalTests.Storage
 
 		protected override IEnumerable<KeyValuePair<string, string?>> GetSettings()
 		{
-			return new[]
-			{
-				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Mongo.ToString()),
-				new KeyValuePair<string, string?>("UnrealCloudDDC:EnableForceSubmitRefBlobToBlobStore", true.ToString())
-			};
+			return new[] { new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Mongo.ToString()) };
 		}
 
 		protected override async Task Seed(IServiceProvider provider)
