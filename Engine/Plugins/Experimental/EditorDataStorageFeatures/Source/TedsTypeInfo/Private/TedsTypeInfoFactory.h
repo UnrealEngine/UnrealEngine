@@ -41,8 +41,10 @@ public:
 	virtual ~UTypeInfoFactory() override = default;
 
 	//~ Begin UEditorDataStorageFactory interface
+	void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatability) override;
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	//~ End UEditorDataStorageFactory interface
 
 	UE::Editor::DataStorage::TableHandle GetTypeTable() const;
@@ -51,6 +53,8 @@ public:
 	TEDSTYPEINFO_API void RefreshAllTypeInfo();
 
 private:
+
+	void OnDatabaseUpdateCompleted();
 
 	template <class Type>
 	void PopulateTypeInfo();
@@ -67,6 +71,8 @@ private:
 	void AddStructColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UScriptStruct* InStructInfo);
 	void AddClassColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UClass* InClassInfo);
 	void AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo);
+
+	bool bRefreshTypeInfoQueued = false;
 
 	const UE::Editor::DataStorage::IHierarchyAccessInterface* ClassHierarchyAccessInterface = nullptr;
 

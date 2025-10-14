@@ -23,6 +23,11 @@
 const FName UTypeInfoFactory::TypeTableName = "Type Information";
 const FName UTypeInfoFactory::ClassSetupActionName = "ClassSetupAction";
 
+void UTypeInfoFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	DataStorage.OnUpdateCompleted().AddUObject(this, &UTypeInfoFactory::OnDatabaseUpdateCompleted);
+}
+
 void UTypeInfoFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatability)
 {
 	using namespace UE::Editor::DataStorage;
@@ -81,6 +86,20 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 	TypeInfo::FTedsTypeInfoModule::GetChecked().SetTypeInfoFactoryEnabled();
 }
 
+void UTypeInfoFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	DataStorage.OnUpdateCompleted().RemoveAll(this);
+}
+
+void UTypeInfoFactory::OnDatabaseUpdateCompleted()
+{
+	if (bRefreshTypeInfoQueued)
+	{
+		PopulateTypeInfo<UClass>();
+		bRefreshTypeInfoQueued = false;
+	}
+}
+
 UE::Editor::DataStorage::TableHandle UTypeInfoFactory::GetTypeTable() const
 {
 	return TypeTable;
@@ -95,7 +114,7 @@ void UTypeInfoFactory::ClearAllTypeInfo()
 void UTypeInfoFactory::RefreshAllTypeInfo()
 {
 	ClearAllTypeInfo();
-	PopulateTypeInfo<UClass>();
+	bRefreshTypeInfoQueued = true;
 }
 
 template <class Type>
