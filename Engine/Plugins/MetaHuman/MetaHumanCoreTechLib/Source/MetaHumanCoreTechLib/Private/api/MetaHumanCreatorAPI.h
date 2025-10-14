@@ -203,8 +203,6 @@ public:
     {
         //! alignment when fitting meshes or a dna file
         AlignmentOptions alignmentOptions { AlignmentOptions::ScalingRotationTranslation };
-        //! adapt the neck region to blend to the body shape
-        bool adaptNeck { true };
     };
 
 
@@ -406,6 +404,11 @@ public:
 
     bool UpdateBodySurfaceJointsInEvaluation() const;
     void SetUpdateBodySurfaceJointsInEvaluation(bool updateFaceSurfaceJoints);
+
+    //Used for restoring old states as they were dependent on body state
+    bool UseCompatibilityEvaluation() const;
+    //Used for restoring old states as they were dependent on body state
+    void SetUseCompatibilityEvaluation(bool useCompatibilityEvaluation);
 
     bool UseBodyDeltaInEvaluation() const;
     void SetUseBodyDeltaInEvaluation(bool useBodyDelta);

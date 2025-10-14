@@ -118,6 +118,12 @@ public:
 	/** Set whether or not we are applying body delta when evaluating */
 	UE_API void SetBodyDeltaInEvaluation(bool bInIsBodyDeltaInEvaluation);
 
+	/** Return true if compatibility evaluation is used*/
+	UE_API bool UseCompatibilityEvaluation() const;
+
+	/** Set whether to use compatability evaluation for combining body and head*/
+	UE_API void SetCompatibilityEvaluation(bool bInIsCompatibilityEvaluation);
+
 	/** Return the global scale used for applying high frequency variant */
 	UE_API float GlobalHighFrequencyScale() const;
 

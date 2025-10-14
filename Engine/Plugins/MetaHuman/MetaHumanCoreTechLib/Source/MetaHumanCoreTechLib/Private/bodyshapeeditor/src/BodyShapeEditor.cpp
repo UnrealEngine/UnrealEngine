@@ -1032,7 +1032,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     State.m->JointDeltas.setZero(); 
     TargetMeshCombined.setZero();
     Vector<float> vertexWeights = Vector<float>::Zero(TargetMeshCombined.cols());
-    
+
     if (TargetMesh.cols() != combinedVertexCount)
     {
         keyPoints.erase(std::remove_if(keyPoints.begin(), keyPoints.end(), [&](int vi)
@@ -1153,13 +1153,9 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     Context<float> context {};
     SimpleGaussNewtonSolver<float> solver;
     std::vector<int> constantIndices {};
-    if(options.disablesModelRotation)
-    {
-        const auto pelvisRotation = startsWith({ "pose_rigid_pelvis.r" }, poseLogic->GuiControlNames());
-        constantIndices.insert(constantIndices.begin(), pelvisRotation.begin(), pelvisRotation.end());
-    }
+    bool solveForPose = options.solveForPose;
 
-    if (options.enforceAnatomicalPose)
+    if (solveForPose && options.enforceAnatomicalPose)
     {
         Eigen::Matrix<float, 2, -1> ranges = poseLogic->GuiControlRanges();
         for (int i : startsWith({ "local_" }, poseLogic->GuiControlNames()))
@@ -1172,12 +1168,8 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         constantIndices.insert(constantIndices.end(), directJointIndices.begin(), directJointIndices.end());
     }
 
-    if (inJointRotations.size() == static_cast<std::size_t>(m->rigGeometry->NumJoints()) * 3u)
+    if (solveForPose && inJointRotations.size() == static_cast<std::size_t>(m->rigGeometry->NumJoints()) * 3u)
     {
-        const auto directIndices = startsWith({ "pose_driver" }, poseLogic->GuiControlNames());
-        constantIndices.insert(constantIndices.end(), directIndices.begin(), directIndices.end());
-        const auto anatomicalIndices = startsWith({ "pose_ana" }, poseLogic->GuiControlNames());
-        constantIndices.insert(constantIndices.end(), anatomicalIndices.begin(), anatomicalIndices.end());
         Vector<float> poseWithLockedValues = pose.Value();
         
         const auto& jointHierarchy = m->rigGeometry->GetJointParentIndices();
@@ -1229,7 +1221,21 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
             }
         }
         pose = poseWithLockedValues;
+        solveForPose = false;
     }
+    if(!solveForPose)
+    {
+        const auto directIndices = startsWith({ "pose_driver" }, poseLogic->GuiControlNames());
+        constantIndices.insert(constantIndices.end(), directIndices.begin(), directIndices.end());
+        const auto anatomicalIndices = startsWith({ "pose_ana" }, poseLogic->GuiControlNames());
+        constantIndices.insert(constantIndices.end(), anatomicalIndices.begin(), anatomicalIndices.end());
+        const auto pelvisRotation = startsWith({ "pose_rigid_pelvis.r" }, poseLogic->GuiControlNames());
+        const auto rootRotation = startsWith({ "pose_rigid_root.r" }, poseLogic->GuiControlNames());
+        constantIndices.insert(constantIndices.begin(), pelvisRotation.begin(), pelvisRotation.end());
+        constantIndices.insert(constantIndices.begin(), rootRotation.begin(), rootRotation.end());
+    }
+    State.SetApplyFloorOffset(false);
+
     pose.MakeIndividualIndicesConstant(constantIndices);
     auto state = m->StatePoolJacobian.Aquire();
     std::function<Cost<float>(Context<float>*)> costFunctionAll = [&](Context<float>* context)
@@ -1239,7 +1245,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         const DiffData<float> rawControls = poseLogic->EvaluateRawControls(guiControls);
         const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
         const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
-        UpdateSkinningAndRBF(rawControls.Value().head(m->rigLogic->NumRawControls()), joints.Value(), poseGeometry, poseLogic);
+        //UpdateSkinningAndRBF(rawControls.Value().head(m->rigLogic->NumRawControls()), joints.Value(), poseGeometry, poseLogic);
         const DiffData<float> rbfJoints = poseLogic->EvaluateRbfJoints(0, rbfPsd);
         const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
         poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *state);
@@ -1259,9 +1265,18 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
 
     solver.Solve(costFunctionAll, context, options.iterations, 0.0f, options.epsilon1, options.epsilon2, m->threadPool.get());
     State.m->JointDeltas.setZero();
-    State.m->VertexDeltas = poseGeometry->EvaluateInverseSkinning(0, *state, TargetMeshCombined) - poseGeometry->EvaluateInverseSkinning(0, *state, state->Vertices().Matrix());
     State.m->RawControls.conservativeResize(m->rawLocalIndices.size());
     const DiffData<float> rawControls = poseLogic->EvaluateRawControls(pose.Value());
+    {
+        const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
+        const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
+        const DiffData<float> rbfJoints = poseLogic->EvaluateRbfJoints(0, rbfPsd);
+        const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
+        poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *state);
+    }
+    
+    State.m->VertexDeltas = poseGeometry->EvaluateInverseSkinning(0, *state, TargetMeshCombined) - poseGeometry->EvaluateInverseSkinning(0, *state, state->Vertices().Matrix());
+
     State.m->RawControls.head(m->rigLogic->NumRawControls()) = rawControls.Value().head(m->rigLogic->NumRawControls());
     State.m->CustomPose = poseLogic->EvaluateJoints(0, rawControls).Value();
     if (TargetMesh.cols() != TargetMeshCombined.cols())
@@ -1305,12 +1320,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         iterationFunc(defModelVertex.DeformedVertices(), 0, 0, std::vector<Eigen::Affine3f>{});
         State.m->VertexDeltas = defModelVertex.DeformedVertices() - vertices;
     }
-    const auto& bodyBlendMask = m->partWeights["body_blend"].Weights(); 
     
-    for (int i = 0; i < bodyBlendMask.size(); ++i)
-    {
-        State.m->VertexDeltas.col(i) *=  bodyBlendMask(i);
-    }
     // if (TargetJoints.cols() > 0 && options.fitSkeleton)
     // {
     //     Maybe we can use this part for some joint assisted solving, but for now its not needed 
@@ -1357,7 +1367,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     //         State.m->JointDeltas.col(i) =  correctedWorldMatrices[i].translation() - state->GetWorldMatrices()[i].translation();
     //     }
     // }
-
+    State.SetApplyFloorOffset(false);
     UpdateGuiFromRawControls(State);
     State.m->GuiControlsPrior = State.m->GuiControls;
     EvaluateState(State);
@@ -1870,9 +1880,6 @@ void BodyShapeEditor::Init(const dna::Reader* reader,
 
     m->bodyToCombinedMapping = ReadBodyToCombinedMapping(pcaModelJson);
     m->keypoints = ReadKeypoints(pcaModelJson);
-    if (pcaModelJson.Contains("body_blend")){
-        m->partWeights["body_blend"] = VertexWeights<float>{pcaModelJson, "body_blend", 24049};
-    }
 
     // create the reverse mapping
     m->combinedToBodyMapping = std::vector<std::map<int, int>>(m->bodyToCombinedMapping.size());

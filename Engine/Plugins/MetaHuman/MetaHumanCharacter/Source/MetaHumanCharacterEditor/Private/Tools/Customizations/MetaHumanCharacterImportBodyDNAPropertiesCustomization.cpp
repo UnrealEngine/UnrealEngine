@@ -44,11 +44,12 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 		return;
 	}
 	
-	TSharedPtr<IPropertyHandle> SetToMetaHumanAPoseHandle = ImportBodyFromDNAParamsHandle->GetChildHandle("bSetToMetaHumanAPose");
-	if (!SetToMetaHumanAPoseHandle || !SetToMetaHumanAPoseHandle->IsValidHandle())
+	TSharedPtr<IPropertyHandle> TargetIsInAPoseHandle = ImportBodyFromDNAParamsHandle->GetChildHandle("bTargetIsInMetaHumanAPose");
+	if (!TargetIsInAPoseHandle || !TargetIsInAPoseHandle->IsValidHandle())
 	{
 		return;
 	}
+	InDetailBuilder.HideProperty(TargetIsInAPoseHandle);
 
 	TSharedPtr<IPropertyHandle> EstimateJointsFromMeshHandle = ImportBodyFromDNAParamsHandle->GetChildHandle("bEstimateJointsFromMesh");
 	if (!EstimateJointsFromMeshHandle || !EstimateJointsFromMeshHandle->IsValidHandle())

@@ -145,6 +145,7 @@ public:
 
     struct FitToTargetOptions
     {
+        bool isAPose{false};
         bool enforceAnatomicalPose {false};
         int iterations = 20;
     };

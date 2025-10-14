@@ -633,6 +633,8 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         BodyShapeEditor::FitToTargetOptions bseOptions;
         bseOptions.enforceAnatomicalPose = options.enforceAnatomicalPose;
         bseOptions.iterations = options.iterations;
+        bseOptions.solveForPose = !options.isAPose;
+        
         m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions, jointRotations);
 
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
