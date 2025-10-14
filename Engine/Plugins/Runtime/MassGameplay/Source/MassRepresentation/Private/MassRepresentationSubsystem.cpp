@@ -276,7 +276,10 @@ void UMassRepresentationSubsystem::ReleaseAllResources()
 	}
 
 	// Release all static meshes resources
-	VisualizationComponent->ClearAllVisualInstances();
+	if (LIKELY(VisualizationComponent))
+	{
+		VisualizationComponent->ClearAllVisualInstances();
+	}
 }
 
 bool UMassRepresentationSubsystem::ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease
@@ -497,9 +500,10 @@ bool UMassRepresentationSubsystem::SpawnVisualizer(TNotNull<UWorld*> World)
 
 void UMassRepresentationSubsystem::OnProcessingPhaseStarted(const float /*DeltaSeconds*/, const EMassProcessingPhase Phase) const
 {
-	check(VisualizationComponent);
-	switch (Phase)
+	if (LIKELY(VisualizationComponent))
 	{
+		switch (Phase)
+		{
 		case EMassProcessingPhase::PrePhysics:
 			VisualizationComponent->BeginVisualChanges();
 			break;
@@ -509,6 +513,7 @@ void UMassRepresentationSubsystem::OnProcessingPhaseStarted(const float /*DeltaS
 		default:
 			check(false); // Need to handle this case
 			break;
+		}
 	}
 }
 
