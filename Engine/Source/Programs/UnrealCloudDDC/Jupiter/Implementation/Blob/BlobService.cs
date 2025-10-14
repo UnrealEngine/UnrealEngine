@@ -914,40 +914,6 @@ public class BlobService : IBlobService
 		await _replicationLog.InsertAddBlobEventAsync(ns, blobId, DateTime.UtcNow.ToReplicationBucket(), bucketHint: bucketHint);
 	}
 
-	public bool IsRegional()
-	{
-		foreach (IBlobStore store in _blobStores)
-		{
-			if (store is IRegionalBlobStore)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	public async Task ImportRegionalBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
-	{
-		IRegionalBlobStore? blobStore = null;
-		foreach (IBlobStore store in _blobStores)
-		{
-			if (store is IRegionalBlobStore regionalBlobStore)
-			{
-				blobStore = regionalBlobStore;
-			}
-		}
-
-		if (blobStore == null)
-		{
-			throw new NotImplementedException("Regional import not supported by any backend");
-		}
-		
-		await blobStore.ImportBlobAsync(ns, sourceRegion, blobId, cancellationToken);
-
-		await _blobIndex.AddBlobToIndexAsync(ns, blobId, cancellationToken: cancellationToken);
-	}
-
 	private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri, CancellationToken cancellationToken)
 	{
 		string? token = await _serviceCredentials.GetTokenAsync(cancellationToken);

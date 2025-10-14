@@ -12,9 +12,6 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
-using Amazon;
-using Amazon.Extensions.NETCore.Setup;
-using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
@@ -33,7 +30,7 @@ using KeyNotFoundException = System.Collections.Generic.KeyNotFoundException;
 
 namespace Jupiter.Implementation
 {
-	public class AmazonS3Store : IBlobStore, IMultipartBlobStore, IRegionalBlobStore
+	public class AmazonS3Store : IBlobStore, IMultipartBlobStore
 	{
 		private readonly IAmazonS3 _amazonS3;
 		private readonly IBlobIndex _blobIndex;
@@ -44,9 +41,9 @@ namespace Jupiter.Implementation
 		private readonly JupiterSettings _jupiterSettings;
 		private readonly ConcurrentDictionary<string, AmazonStorageBackend> _backends = new ConcurrentDictionary<string, AmazonStorageBackend>();
 
-		public AmazonS3Store(AmazonS3Factory amazonS3Factory, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, IServiceProvider provider)
+		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, IServiceProvider provider)
 		{
-			_amazonS3 = amazonS3Factory.Create();
+			_amazonS3 = amazonS3;
 			_blobIndex = blobIndex;
 			_namespacePolicyResolver = namespacePolicyResolver;
 			_logger = logger;
@@ -55,39 +52,10 @@ namespace Jupiter.Implementation
 			_jupiterSettings = jupiterSettings.CurrentValue;
 		}
 
-		private AmazonStorageBackend GetBackend(NamespaceId ns, string? site = null, bool forceRegionResolution = false)
+		private AmazonStorageBackend GetBackend(NamespaceId ns, string? region = null)
 		{
-			site ??= _jupiterSettings.CurrentSite;
-			
-			string bucketName = GetBucketName(ns, site);
-			
-			return _backends.GetOrAdd($"{ns}:{site}:{forceRegionResolution}", x =>
-			{
-				string? awsRegion = null;
-
-				// Determine the region for the bucket if we're not dealing with the current site
-				if (site != _jupiterSettings.CurrentSite || forceRegionResolution)
-				{
-					GetBucketLocationRequest bucketLocationRequest = new GetBucketLocationRequest() { BucketName = bucketName };
-					GetBucketLocationResponse bucketLocationResponse = _amazonS3.GetBucketLocationAsync(bucketLocationRequest).Result;
-
-					// us-east-1 and eu-west-1 don't contain their actual region identifiers for some reason
-					if (bucketLocationResponse.Location == S3Region.USEast1)
-					{
-						awsRegion = "us-east-1";
-					}
-					else if (bucketLocationResponse.Location == S3Region.EUWest1)
-					{
-						awsRegion = "eu-west-1";
-					}
-					else
-					{
-						awsRegion = bucketLocationResponse.Location.Value;
-					}
-				}
-
-				return ActivatorUtilities.CreateInstance<AmazonStorageBackend>(_provider, new AmazonStorageBackendConfiguration() { BucketName = bucketName, Region = awsRegion });
-			});
+			region ??= _jupiterSettings.CurrentSite;
+			return _backends.GetOrAdd($"{ns}:{region}", x => ActivatorUtilities.CreateInstance<AmazonStorageBackend>(_provider, GetBucketName(ns, region)));
 		}
 
 		public async Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
@@ -343,51 +311,6 @@ namespace Jupiter.Implementation
 		private const int IdealS3ChunkSize = 32 * 1024 * 1024; // 32 MB parts - this means the largest file we can upload to S3 is 312GB
 
 		#endregion
-		
-		#region IRegionalBlobStore
-
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> content, BlobId objectName, string region, CancellationToken cancellationToken = default)
-		{
-			await using MemoryStream stream = new MemoryStream(content.ToArray());
-			return await PutObjectAsync(ns, stream, objectName, region, cancellationToken);
-		}
-
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, Stream stream, BlobId objectName, string region, CancellationToken cancellationToken = default)
-		{
-			await GetBackend(ns, region).WriteAsync(objectName.AsS3Key(), stream, cancellationToken);
-			return objectName;
-		}
-
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] content, BlobId objectName, string region, CancellationToken cancellationToken = default)
-		{
-			await using MemoryStream stream = new MemoryStream(content);
-			return await PutObjectAsync(ns, stream, objectName, region, cancellationToken);
-		}
-
-		public async Task DeleteObjectAsync(NamespaceId ns, BlobId blobId, string region, CancellationToken cancellationToken = default)
-		{
-			IStorageBackend backend = GetBackend(ns, region);
-			await backend.DeleteAsync(blobId.AsS3Key(), cancellationToken);
-		}
-
-		public async Task ImportBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, CancellationToken cancellationToken = default)
-		{
-			AmazonStorageBackend source = GetBackend(ns, sourceRegion);
-			
-			// Cross-region S3 copies only work via public endpoints. Forced region resolution ensures the use of a public endpoint, even for the local region.
-			AmazonStorageBackend destination = GetBackend(ns, forceRegionResolution: true);
-			await destination.EnsureBucketExistsAsync(cancellationToken);
-			
-			await destination.CopyBlobAsync(source, blobId.AsS3Key(), blobId.AsS3Key(), cancellationToken);
-		}
-		
-		#endregion
-	}
-	
-	public readonly struct AmazonStorageBackendConfiguration
-	{
-		public string BucketName { get; init; }
-		public string? Region { get; init; }
 	}
 
 	public class AmazonStorageBackend : IStorageBackend
@@ -401,10 +324,10 @@ namespace Jupiter.Implementation
 		private bool _bucketExistenceChecked;
 		private bool _bucketAccessPolicyApplied;
 
-		public AmazonStorageBackend(AmazonStorageBackendConfiguration configuration, AmazonS3Factory amazonS3Factory, IOptionsMonitor<S3Settings> settings, Tracer tracer, ILogger<AmazonStorageBackend> logger, BufferedPayloadFactory payloadFactory)
+		public AmazonStorageBackend(IAmazonS3 amazonS3, string bucketName, IOptionsMonitor<S3Settings> settings, Tracer tracer, ILogger<AmazonStorageBackend> logger, BufferedPayloadFactory payloadFactory)
 		{
-			_amazonS3 = amazonS3Factory.Create(configuration.Region);
-			_bucketName = configuration.BucketName;
+			_amazonS3 = amazonS3;
+			_bucketName = bucketName;
 			_settings = settings;
 			_tracer = tracer;
 			_logger = logger;
@@ -1075,58 +998,6 @@ namespace Jupiter.Implementation
 			});
 
 			await _amazonS3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest {BucketName = _bucketName, UploadId = uploadId, Key = destinationPath, PartETags = parts.ToList()}, cancellationToken);
-		}
-	}
-
-	public class AmazonS3Factory
-	{
-		private readonly IServiceProvider _provider;
-
-		public AmazonS3Factory(IServiceProvider provider)
-		{
-			_provider = provider;
-		}
-			
-		public IAmazonS3 Create(string? region = null)
-		{
-			S3Settings s3Settings = _provider.GetService<IOptionsMonitor<S3Settings>>()!.CurrentValue;
-			AWSCredentials awsCredentials = _provider.GetService<AWSCredentials>()!;
-			AWSOptions awsOptions = _provider.GetService<AWSOptions>()!;
-			
-			if (s3Settings.ConnectionString.ToUpper() != "AWS")
-			{
-				awsOptions.DefaultClientConfig.ServiceURL = s3Settings.ConnectionString;
-			}
-			else if (region != null)
-			{
-				awsOptions.DefaultClientConfig.ServiceURL = $"https://s3.{region}.amazonaws.com";
-			}
-
-			awsOptions.Credentials = awsCredentials;
-
-			IAmazonS3 serviceClient = awsOptions.CreateServiceClient<IAmazonS3>();
-
-			if (serviceClient.Config is AmazonS3Config c)
-			{
-				if (s3Settings.ForceAWSPathStyle)
-				{
-					c.ForcePathStyle = true;
-					// this works around a issue with presigned urls when using minio to emulate S3 due to AWS SDK not defaulting to signature v4 for presigned urls outside of us-east-1
-					// see https://github.com/minio/minio/issues/19887
-					AWSConfigsS3.UseSignatureVersion4 = true;
-				}
-
-				if (s3Settings.UseArnRegion.HasValue)
-				{
-					c.UseArnRegion = s3Settings.UseArnRegion.Value;
-				}
-			}
-			else
-			{
-				throw new NotImplementedException();
-			}
-
-			return serviceClient;
 		}
 	}
 

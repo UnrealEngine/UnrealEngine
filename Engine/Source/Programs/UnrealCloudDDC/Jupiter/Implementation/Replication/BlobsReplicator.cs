@@ -480,12 +480,6 @@ namespace Jupiter.Implementation
 
 			_logger.LogDebug("Attempting to replicate blob {Blob} in {Namespace}.", blob, ns);
 
-			if (_blobService.IsRegional() && _replicatorSettings.SourceSite != null)
-			{
-				await _blobService.ImportRegionalBlobAsync(ns, _replicatorSettings.SourceSite, blob, bucketHint, cancellationToken);
-				return true;
-			}
-
 			if (_replicatorSettings.EnableMultipartReplications)
 			{
 				return await ReplicateMultipartBlobAsync(ns, blob, bucketHint, cancellationToken);

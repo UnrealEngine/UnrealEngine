@@ -53,17 +53,6 @@ namespace Jupiter.Implementation
 		MultipartLimits GetMultipartLimits(NamespaceId ns, CancellationToken cancellationToken = default);
 	}
 
-	public interface IRegionalBlobStore
-	{
-		Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] blob, BlobId identifier, string region, CancellationToken cancellationToken = default);
-		Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> blob, BlobId identifier, string region, CancellationToken cancellationToken = default);
-		Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId identifier, string region, CancellationToken cancellationToken = default);
-		
-		Task DeleteObjectAsync(NamespaceId ns, BlobId blobId, string region, CancellationToken cancellationToken = default);
-		
-		Task ImportBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, CancellationToken cancellationToken = default);
-	}
-
 	public class MissingMultipartPartsException : Exception
 	{
 		public MissingMultipartPartsException(List<string> missingParts)
