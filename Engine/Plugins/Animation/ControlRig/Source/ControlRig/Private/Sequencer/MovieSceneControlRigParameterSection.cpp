@@ -2063,22 +2063,18 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 			const FName SpaceName = FName(TEXT("Space"));
 
 			// begin constraints
-		// begin constraints
 			auto AddConstrainChannels = [this, &ConstraintsChannelIndex, &SortOrder, &Channels](
 				const FName& InControlName, const FText& InGroup, const bool bEnabled)
 				{
-
-					const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(ControlRig->GetWorld());
-
-					static constexpr bool bSorted = true;
 					const uint32 ControlHash = UTransformableControlHandle::ComputeHash(ControlRig.Get(), InControlName);
-					TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Controller.GetParentConstraints(ControlHash, bSorted);
-					for (const TWeakObjectPtr<UTickableConstraint>& Constraint : Constraints)
+					for (FConstraintAndActiveChannel& ConstraintChannel : ConstraintsChannels)
 					{
-						if (Constraint.IsValid())
+						UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint());
+						UTransformableControlHandle* Handle = Constraint ? Cast<UTransformableControlHandle>(Constraint->ChildTRSHandle.Get()) : nullptr;
+						if (Handle && Handle->GetHash() == ControlHash)
 						{
-							const FGuid& ConstraintID = Constraint->ConstraintID;
-							if (FConstraintAndActiveChannel* ConstraintChannel = GetConstraintChannel(ConstraintID))
+							const TWeakObjectPtr<UTickableConstraint>& WeakConstraint = MakeWeakObjectPtr(ConstraintChannel.GetConstraint());
+							if (WeakConstraint.IsValid())
 							{
 								if (FChannelMapInfo* ChannelInfo = ControlChannelMap.Find(InControlName))
 								{
@@ -2086,29 +2082,29 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								}
 
 #if WITH_EDITOR
-								ConstraintChannel->ActiveChannel.ExtraLabel = [Constraint]
+								ConstraintChannel.ActiveChannel.ExtraLabel = [WeakConstraint]
+								{
+									if (WeakConstraint.IsValid())
 									{
-										if (Constraint.IsValid())
+										FString ParentStr; WeakConstraint->GetLabel().Split(TEXT("."), &ParentStr, nullptr);
+										if (!ParentStr.IsEmpty())
 										{
-											FString ParentStr; Constraint->GetLabel().Split(TEXT("."), &ParentStr, nullptr);
-											if (!ParentStr.IsEmpty())
-											{
-												return ParentStr;
-											}
+											return ParentStr;
 										}
-										static const FString DummyStr;
-										return DummyStr;
-									};
+									}
+									static const FString DummyStr;
+									return DummyStr;
+								};
 
-								const FText DisplayText = FText::FromString(Constraint->GetTypeLabel());
-								FMovieSceneChannelMetaData MetaData(Constraint->GetFName(), DisplayText, InGroup, bEnabled);
+								const FText DisplayText = FText::FromString(WeakConstraint->GetTypeLabel());
+								FMovieSceneChannelMetaData MetaData(WeakConstraint->GetFName(), DisplayText, InGroup, bEnabled);
 								ConstraintsChannelIndex += 1;
 								MetaData.SortOrder = SortOrder++;
 								MetaData.bCanCollapseToTrack = true;
 
-								Channels.Add(ConstraintChannel->ActiveChannel, MetaData, TMovieSceneExternalValue<bool>());
+								Channels.Add(ConstraintChannel.ActiveChannel, MetaData, TMovieSceneExternalValue<bool>());
 #else
-								Channels.Add(ConstraintChannel->ActiveChannel);
+								Channels.Add(ConstraintChannel.ActiveChannel);
 #endif
 							}
 						}
