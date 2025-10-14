@@ -176,7 +176,7 @@ struct FInstanceStack
 /** Structure which holds data about a unique state which is linked to an enumeration value defined by the user. The data is populated from the user exposed FAnimationStateEntry */
 struct FPerStateData
 {
-	FPerStateData() : bIsOnDemand(false), bIsAdditive(false), BlendTime(0.f), CurrentFrameOnDemandIndex(INDEX_NONE), StateEnumValue(INDEX_NONE), AdditiveAnimationSequence(nullptr) {}
+	FPerStateData() : bIsOnDemand(false), bIsAdditive(false), bShouldRandomizeOnDemandAnims(false), BlendTime(0.f), CurrentFrameOnDemandIndex(INDEX_NONE), StateEnumValue(INDEX_NONE), AdditiveAnimationSequence(nullptr) {}
 
 	/** Flag whether or not this state is an on-demand state, this means that we kick off a unique animation when needed */
 	bool bIsOnDemand;
@@ -189,6 +189,9 @@ struct FPerStateData
 
 	/** Flag whether or not ForwardStateValue should be used hwen the animation has finished*/
 	bool bShouldForwardToState;
+
+	/* Flag to allow random selection of OnDemand components so we don't always get only the first avaialable component. */
+	bool bShouldRandomizeOnDemandAnims;
 
 	/** Duration of blending when blending to this state */
 	float BlendTime;

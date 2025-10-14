@@ -1048,6 +1048,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 	StateData.bReturnToPreviousState = StateEntry.bReturnToPreviousState;
 	StateData.bShouldForwardToState = StateEntry.bSetNextState;
 	StateData.ForwardStateValue = StateEntry.NextState;
+	StateData.bShouldRandomizeOnDemandAnims = StateEntry.bRandomizeOnDemandAnims;
 
 	int32 MaximumNumberOfConcurrentInstances = StateEntry.MaximumNumberOfConcurrentInstances.Default;
 #if WITH_EDITOR
@@ -2260,7 +2261,32 @@ uint32 UAnimSharingInstance::SetupOnDemandInstance(uint8 StateIndex)
 		// Otherwise we'll need to kick one of right now so try and set one up		
 		if (StateData.Components.Num())
 		{
-			const uint32 AvailableIndex = StateData.InUseComponentFrameBits.FindAndSetFirstZeroBit();
+			auto FindRandomAvailableIndex = [&StateData]() -> uint32
+				{
+					TBitArray<>& ComponentFrameBits = StateData.InUseComponentFrameBits;
+					TArray<uint32> ZeroBitIndices;
+					ZeroBitIndices.Reserve(ComponentFrameBits.Num());
+
+					for (int32 Index = 0; Index < ComponentFrameBits.Num(); ++Index)
+					{
+						if (ComponentFrameBits[Index] == 0)
+						{
+							ZeroBitIndices.Add(Index);
+						}
+					}
+
+					if (ZeroBitIndices.Num() > 0)
+					{
+						const uint32 RandomIndex = FMath::RandHelper(ZeroBitIndices.Num());
+						ComponentFrameBits[ZeroBitIndices[RandomIndex]] = 1;
+						return ZeroBitIndices[RandomIndex];
+					}
+
+					// No available components this frame.
+					return INDEX_NONE;
+				};
+
+			const uint32 AvailableIndex = StateData.bShouldRandomizeOnDemandAnims && StateData.InUseComponentFrameBits.Num() > 1 ? FindRandomAvailableIndex() : StateData.InUseComponentFrameBits.FindAndSetFirstZeroBit();
 			
 			if (AvailableIndex != INDEX_NONE)
 			{

@@ -45,7 +45,7 @@ struct FAnimationStateEntry
 {
 	GENERATED_BODY()
 public:
-	FAnimationStateEntry() : State(0), bOnDemand(false), bAdditive(false), BlendTime(0.f), bReturnToPreviousState(false), bSetNextState(false), NextState(0), MaximumNumberOfConcurrentInstances(1), WiggleTimePercentage(0.1f), bRequiresCurves(false) {}
+	FAnimationStateEntry() : State(0), bOnDemand(false), bRandomizeOnDemandAnims(false), bAdditive(false), BlendTime(0.f), bReturnToPreviousState(false), bSetNextState(false), NextState(0), MaximumNumberOfConcurrentInstances(1), WiggleTimePercentage(0.1f), bRequiresCurves(false) {}
 
 	/** Enum value linked to this state */
 	UPROPERTY(EditAnywhere, Category = AnimationSharing)
@@ -58,6 +58,10 @@ public:
 	/** Flag whether or not this state is an on-demand state, this means that we kick off a unique animation when needed */
 	UPROPERTY(EditAnywhere, Category = AnimationSharing)
 	bool bOnDemand;
+
+	/* Flag that determines whether or not we attempt to randomize the selection of OnDemand animations, if the total number of components for the OnDemand state is more than 1. */
+	UPROPERTY(EditAnywhere, Category = AnimSharing, meta = (EditCondition = "bOnDemand"))
+	bool bRandomizeOnDemandAnims;
 
 	/** Whether or not this state is an additive state */
 	UPROPERTY(EditAnywhere, Category = AnimationSharing, meta = (EditCondition = "bOnDemand"))
