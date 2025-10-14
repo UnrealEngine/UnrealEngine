@@ -252,6 +252,7 @@ export class ResolveResultAdditionalInfo {
 export interface MergeConflictAdditionalInformation {
 	resolveResult: ResolveResultAdditionalInfo,
 	describeResult: DescribeResult,
+	disableStompReason?: string,
 	client?: string
 }
 
