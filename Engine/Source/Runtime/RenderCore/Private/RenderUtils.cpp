@@ -614,7 +614,7 @@ RENDERCORE_API bool MobileUsesExtenedGBuffer(FStaticShaderPlatform ShaderPlatfor
 		// maxDescriptorSetInputAttachments > 4
 		// maxColorAttachments > 4
 	// iOS: A8+
-	return (ShaderPlatform != SP_OPENGL_ES3_1_ANDROID) && false;
+	return (ShaderPlatform != SP_OPENGL_ES3_1_ANDROID) && MobileSupportsSM5MaterialNodes(ShaderPlatform);
 }
 
 // Required for shading models with a custom data
