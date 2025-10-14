@@ -12,24 +12,19 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "Chaos/ChaosUserEntity.h"
-#include "PSOPrecacheFwd.h"
 #include "Templates/DontCopy.h"
 
+class FRegisterComponentContext;
 class FPrimitiveSceneProxy;
 class UPrimitiveComponent;
 class URuntimeVirtualTexture;
+class UFastGeoContainer;
 class FFastGeoPrimitiveComponent;
+class FFastGeoDestroyRenderStateContext;
 struct FPrimitiveSceneDesc;
 struct FPrimitiveSceneProxyDesc;
 struct FPSOPrecacheParams;
 enum class EPSOPrecachePriority : uint8;
-
-enum class ESceneProxyCreationError
-{
-	None,
-	WaitingPSOs,
-	InvalidMesh
-};
 
 class FFastGeoPhysicsBodyInstanceOwner : public FChaosUserDefinedEntity, public IPhysicsBodyInstanceOwner
 {
@@ -83,7 +78,6 @@ public:
 	FPrimitiveComponentId GetPrimitiveSceneId() const { return PrimitiveSceneData.PrimitiveSceneId; }
 	virtual UObject const* AdditionalStatObject() const { return nullptr; }
 		
-	FSceneInterface* GetScene() const;
 	FPrimitiveSceneProxy* GetSceneProxy() const;
 	const FTransform& GetTransform() const;
 	const FBoxSphereBounds& GetBounds() const;
@@ -93,33 +87,10 @@ public:
 	// Used by FStaticMeshComponentHelper/FInstancedStaticMeshComponentHelper
 	const FTransform& GetComponentTransform() const { return GetTransform(); }
 
-	void CreateRenderState(FRegisterComponentContext* Context);
-
-	struct FFastGeoDestroyRenderStateContext
-	{
-		FFastGeoDestroyRenderStateContext(FSceneInterface* InScene);
-		~FFastGeoDestroyRenderStateContext();
-		bool HasPendingWork() const;
-
-		static void DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy);
-
-	private:
-		FSceneInterface* Scene;
-		TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
-	};
-
-	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context);
 #if WITH_EDITOR
 	virtual void NotifyRenderStateChanged();
 #endif
-	bool IsRenderStateCreated() const;
-	bool IsRenderStateDelayed() const;
-	bool IsRenderStateDirty() const;
 	bool IsDrawnInGame() const;
-	bool ShouldCreateRenderState() const;
-	void MarkRenderStateDirty();
-	void MarkPrecachePSOsRequired();
-	void PrecachePSOs();
 	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	bool IsPSOPrecaching() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
@@ -134,6 +105,12 @@ public:
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsState() override;
 	virtual bool IsCollisionEnabled() const override;
+	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
+	virtual bool ShouldCreateRenderState() const override;
+	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
+	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) override;
+	virtual void MarkPrecachePSOsRequired() override;
+	virtual void PrecachePSOs() override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 #endif
@@ -166,7 +143,6 @@ protected:
 	virtual void ResetSceneProxyDescUnsupportedProperties();
 #endif
 	virtual void InitializeSceneProxyDescDynamicProperties();
-	virtual void ApplyWorldTransform(const FTransform& InTransform);
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) = 0;
 	FPrimitiveSceneDesc BuildSceneDesc();
 
@@ -201,23 +177,12 @@ protected:
 	/** Payload used to release BodyInstance resources in asynchronous mode (see OnAsyncDestroyPhysicsState). */
 	TOptional<FBodyInstance::FAsyncTermBodyPayload> AsyncTermBodyPayload;
 
-	enum class EProxyCreationState : uint8
-	{
-		None, // Constructed/Initialized
-		Creating, // Actively creating the proxy
-		Created, // Proxy is now created
-		Delayed // Proxy creation delayed (used when PSO precaching is not ready when creating proxy)
-	};
-
-	EProxyCreationState ProxyState = EProxyCreationState::None;
-	bool bRenderStateDirty = false;
-
 private:
 	bool ShouldRenderProxyFallbackToDefaultMaterial() const;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 public:
-	void OnPrecacheFinished(int32 JobSetThatJustCompleted);
+	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted) override;
 
 protected:
 	void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);

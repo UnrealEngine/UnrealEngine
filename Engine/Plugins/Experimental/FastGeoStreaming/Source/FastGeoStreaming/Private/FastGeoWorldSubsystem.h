@@ -4,6 +4,7 @@
 
 #include "Subsystems/WorldSubsystem.h"
 #include "FastGeoWeakElement.h"
+#include "FastGeoRegisteredComponent.h"
 #include "FastGeoAsyncRenderStateJobQueue.h"
 #include "FastGeoWorldSubsystem.generated.h"
 
@@ -36,7 +37,7 @@ public:
 	virtual TStatId GetStatId() const override;
 	//~ End UTickableWorldSubsystem interface
 
-	void AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
+	void AddToComponentsPendingRecreate(FFastGeoComponent* InComponentPendingRecreate);
 	void ProcessPendingRecreate();
 
 	/**
@@ -71,6 +72,10 @@ public:
 
 	static bool IsEnableDebugView();
 
+#if !UE_BUILD_SHIPPING
+	static bool IsFastGeoVisible();
+#endif
+
 	bool IsWaitingForCompletion() const;
 
 private:
@@ -98,42 +103,9 @@ private:
 	FDelegateHandle Handle_OnLevelBeginRemoveFromWorld;
 	FDelegateHandle Handle_OnForEachHLODObjectInCell;
 
-	struct FRegisteredComponent
-	{
-		FRegisteredComponent(FFastGeoComponent* InComponent)
-			: Component(InComponent)
-		{
-			check(InComponent);
-			check(InComponent->GetOwnerContainer());
-			RegistrationEpoch = InComponent->GetOwnerContainer()->RegistrationEpoch;
-		}
-
-		template <class T>
-		FORCEINLINE T* TryGetRegistered() const
-		{
-			if (T* ComponentPtr = Component.Get<T>())
-			{
-				if (ComponentPtr->GetOwnerContainer()->IsRegistered() &&
-					RegistrationEpoch == ComponentPtr->GetOwnerContainer()->RegistrationEpoch)
-				{
-					return ComponentPtr;
-				}
-			}
-			return nullptr;
-		}
-
-		FORCEINLINE bool operator==(const FRegisteredComponent& Other) const
-		{
-			return Component == Other.Component && RegistrationEpoch == Other.RegistrationEpoch;
-		}
-
-	private:
-		FWeakFastGeoComponent Component;
-		int32 RegistrationEpoch = -1;
-	};
-
-	TArray<FRegisteredComponent> ComponentsPendingRecreate;
+	TArray<FFastGeoRegisteredComponent> ComponentsPendingRecreate;
 	static bool bEnableDebugView;
+	static bool bIsFastGeoVisible;
 
 	FRWLock Lock;
 	int32 TimeEpoch = 0;

@@ -20,6 +20,7 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
+#include "Components/DecalComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/Info.h"
 #include "WorldPartition/WorldPartition.h"
@@ -102,14 +103,15 @@ namespace FastGeo
 		}
 	};
 
-	FFastGeoElementType GetFastGeoComponentType(TSubclassOf<UPrimitiveComponent> InClass)
+	FFastGeoElementType GetFastGeoComponentType(TSubclassOf<USceneComponent> InClass)
 	{
-		static const TMap<TSubclassOf<UPrimitiveComponent>, FFastGeoElementType> FastGeoComponentTypeMapping =
+		static const TMap<TSubclassOf<USceneComponent>, FFastGeoElementType> FastGeoComponentTypeMapping =
 		{
 			{ UStaticMeshComponent::StaticClass(), FFastGeoStaticMeshComponent::Type },
 			{ UInstancedStaticMeshComponent::StaticClass(), FFastGeoInstancedStaticMeshComponent::Type },
 			{ USkinnedMeshComponent::StaticClass(), FFastGeoSkinnedMeshComponent::Type },
-			{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type }
+			{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type },
+			{ UDecalComponent::StaticClass(), FFastGeoDecalComponent::Type }
 		};
 
 		// Walk the component class hierarchy and look for a fast geo mapping
@@ -763,7 +765,9 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is replicated"), *InActor->GetName()); } };
 	}
 
-	if (!InActor->IsRootComponentStatic())
+	// Ignore DecalComponent for now, as its mobility is Movable
+	const bool bIsRootDecalComponent = InActor->GetRootComponent() && InActor->GetRootComponent()->IsA<UDecalComponent>();
+	if (!InActor->IsRootComponentStatic() && !bIsRootDecalComponent)
 	{
 		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s RootComponent Mobility is not Static"), *InActor->GetName()); } };
 	}
@@ -887,45 +891,49 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransformComponent(UActorComponent* InComponent) const
 {
-	UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
-	if (!PrimitiveComponent)
+	if (InComponent->IsEditorOnly())
 	{
-		if (CanIgnoreComponent(InComponent))
-		{
-			return { EFastGeoTransform::Discard };
-		}
+		return { EFastGeoTransform::Discard, [InComponent] { return FString::Printf(TEXT("Component %s is editor-only"), *FastGeo::GetComponentShortName(InComponent)); } };
+	}
+
+	if (CanIgnoreComponent(InComponent))
+	{
+		return { EFastGeoTransform::Discard };
+	}
+
+	USceneComponent* SceneComponent = Cast<USceneComponent>(InComponent);
+	if (!SceneComponent)
+	{
 		return { EFastGeoTransform::Reject, [InComponent] { return FString::Printf(TEXT("Component %s class %s is not allowed"), *FastGeo::GetComponentShortName(InComponent), *InComponent->GetClass()->GetName()); } }; //-V522
 	}
 
-	FFastGeoTransformResult AllowedComponentClassResult = IsAllowedComponentClass(InComponent);
+	const FFastGeoTransformResult AllowedComponentClassResult = IsAllowedComponentClass(InComponent);
 	if (AllowedComponentClassResult.GetResult() != EFastGeoTransform::Allow)
 	{
 		return AllowedComponentClassResult;
 	}
 
 	FString Reason;
-	if (!IsComponentTransformable(PrimitiveComponent, Reason))
+	if (!IsComponentTransformable(SceneComponent, Reason))
 	{
-		return { EFastGeoTransform::Reject, [PrimitiveComponent, Reason] { return FString::Printf(TEXT("Component %s [%s]"), *FastGeo::GetComponentShortName(PrimitiveComponent), *Reason); } };
+		return { EFastGeoTransform::Reject, [SceneComponent, Reason] { return FString::Printf(TEXT("Component %s [%s]"), *FastGeo::GetComponentShortName(SceneComponent), *Reason); } };
 	}
 
-	if (PrimitiveComponent->IsEditorOnly())
+	// Ignore DecalComponent for now, as its mobility is Movable
+	if (SceneComponent->Mobility != EComponentMobility::Static && !SceneComponent->IsA<UDecalComponent>())
 	{
-		return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s is editor-only"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		return { EFastGeoTransform::Reject, [SceneComponent] { return FString::Printf(TEXT("Component %s Mobility is not Static"), *FastGeo::GetComponentShortName(SceneComponent)); } };
 	}
 
-	if (PrimitiveComponent->GetLODParentPrimitive())
+	UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
+	if (PrimitiveComponent && PrimitiveComponent->GetLODParentPrimitive())
 	{
 		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has a valid LOD Parent Primitive"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
 	}
 
-	if (PrimitiveComponent->Mobility != EComponentMobility::Static)
-	{
-		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s Mobility is not Static"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
-	}
-
-	bool bIsComponentVisible = PrimitiveComponent->IsVisible() && !PrimitiveComponent->GetOwner()->IsHidden();
-	bool bShouldAddToRenderScene = bIsComponentVisible || PrimitiveComponent->bCastHiddenShadow || PrimitiveComponent->bAffectIndirectLightingWhileHidden || PrimitiveComponent->bRayTracingFarField;
+	bool bIsSceneComponentVisible = SceneComponent->IsVisible() && !SceneComponent->GetOwner()->IsHidden();
+	bool bIsPrimitiveVisible = PrimitiveComponent && (PrimitiveComponent->bCastHiddenShadow || PrimitiveComponent->bAffectIndirectLightingWhileHidden || PrimitiveComponent->bRayTracingFarField);
+	bool bShouldAddToRenderScene = bIsSceneComponentVisible || bIsPrimitiveVisible;
 
 	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(PrimitiveComponent))
 	{
@@ -1009,18 +1017,21 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		}
 	}
 
-	const bool bIsCollisionEnabled = FastGeo::IsCollisionEnabled(PrimitiveComponent);
-
-	// If collision is enabled, only allow if async physics state creation and destruction are supported 
-	if (bIsCollisionEnabled && (!PrimitiveComponent->AllowsAsyncPhysicsStateCreation() || !PrimitiveComponent->AllowsAsyncPhysicsStateDestruction()))
+	if (PrimitiveComponent)
 	{
-		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has collision enabled but doesn't allow asynchronous physics state creation/destruction"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
-	}
+		const bool bIsCollisionEnabled = FastGeo::IsCollisionEnabled(PrimitiveComponent);
 
-	// Disallow transform if collision is disabled and component doesn't need to be added to the render scene
-	if (!bIsCollisionEnabled && !bShouldAddToRenderScene)
-	{
-		return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has no collision and is not visible"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		// If collision is enabled, only allow if async physics state creation and destruction are supported 
+		if (bIsCollisionEnabled && (!PrimitiveComponent->AllowsAsyncPhysicsStateCreation() || !PrimitiveComponent->AllowsAsyncPhysicsStateDestruction()))
+		{
+			return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has collision enabled but doesn't allow asynchronous physics state creation/destruction"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		}
+
+		// Disallow transform if collision is disabled and component doesn't need to be added to the render scene
+		if (!bIsCollisionEnabled && !bShouldAddToRenderScene)
+		{
+			return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has no collision and is not visible"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		}
 	}
 
 	if (CanIgnoreComponent(InComponent))

@@ -35,6 +35,35 @@ namespace FastGeo
 		GAsyncRenderStateTaskMaxNumComponentsToProcess,
 		TEXT("Maximum number of components to process (0 = no component limit)"),
 		ECVF_Default);
+
+#if !UE_BUILD_SHIPPING
+	static bool GShowFastGeo = true;
+	FAutoConsoleCommand GShowFastGeoCommand(
+		TEXT("FastGeo.Show"),
+		TEXT("Turn on/off rendering of FastGeo."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			GShowFastGeo = (Args.Num() != 1) || (Args[0] != TEXT("0"));
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				UWorld* World = Context.World();
+				if (World && World->IsGameWorld())
+				{
+					for (ULevel* Level : World->GetLevels())
+					{
+						if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+						{
+							FastGeo->ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
+							{
+								ComponentCluster.UpdateVisibility();
+							});
+						}
+					}
+				}
+			}
+		})
+	);
+#endif
 }
 
 CSV_DEFINE_CATEGORY(FastGeo, true);
@@ -43,6 +72,13 @@ bool UFastGeoWorldSubsystem::IsEnableDebugView()
 {
 	return bEnableDebugView;
 }
+
+#if !UE_BUILD_SHIPPING
+bool UFastGeoWorldSubsystem::IsFastGeoVisible()
+{
+	return FastGeo::GShowFastGeo;
+}
+#endif
 
 UFastGeoWorldSubsystem::UFastGeoWorldSubsystem()
 {
@@ -314,7 +350,7 @@ void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
 	}
 }
 
-void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate)
+void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoComponent* InComponentPendingRecreate)
 {
 	ComponentsPendingRecreate.Emplace(InComponentPendingRecreate);
 }
@@ -326,10 +362,10 @@ void UFastGeoWorldSubsystem::ProcessPendingRecreate()
 	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, ComponentsPendingRecreate.Num(), ECsvCustomStatOp::Set);
 
 	int32 NumPrimitiveDelayed = 0;
-	for (const FRegisteredComponent& PendingRecreateComponent : ComponentsPendingRecreate)
+	for (const FFastGeoRegisteredComponent& PendingRecreateComponent : ComponentsPendingRecreate)
 	{
 		// Skip component if its container was unregistered or re-registered before we process it
-		if (FFastGeoPrimitiveComponent* Component = PendingRecreateComponent.TryGetRegistered<FFastGeoPrimitiveComponent>())
+		if (FFastGeoComponent* Component = PendingRecreateComponent.TryGetRegistered<FFastGeoComponent>())
 		{
 #if CSV_PROFILER && !CSV_PROFILER_MINIMAL
 			if (Component->IsRenderStateDelayed())

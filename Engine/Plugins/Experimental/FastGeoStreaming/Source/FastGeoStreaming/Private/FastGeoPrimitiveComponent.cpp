@@ -6,8 +6,10 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoComponentCluster.h"
+#include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoWeakElement.h"
 #include "FastGeoLog.h"
+#include "FastGeoPSOPrecacheFinishedTask.h"
 #include "AI/NavigationModifier.h"
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "PrimitiveSceneDesc.h"
@@ -25,38 +27,6 @@
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
-#endif
-
-#if !UE_BUILD_SHIPPING
-namespace FastGeo
-{
-	static int32 GShowFastGeo = 1;
-	FAutoConsoleCommand GShowFastGeoCommand(
-		TEXT("FastGeo.Show"),
-		TEXT("Turn on/off rendering of FastGeo."),
-		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-		{
-			GShowFastGeo = (Args.Num() != 1) || (Args[0] != TEXT("0"));
-			for (const FWorldContext& Context : GEngine->GetWorldContexts())
-			{
-				UWorld* World = Context.World();
-				if (World && World->IsGameWorld())
-				{
-					for (ULevel* Level : World->GetLevels())
-					{
-						if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
-						{
-							FastGeo->ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
-							{
-								ComponentCluster.UpdateVisibility();
-							});
-						}
-					}
-				}
-			}
-		})
-	);
-}
 #endif
 
 const FFastGeoElementType FFastGeoPrimitiveComponent::Type(&FFastGeoComponent::Type);
@@ -88,8 +58,6 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveCo
 	, BodyInstanceOwner()
 	, PrimitiveSceneData()
 	, AsyncTermBodyPayload()
-	, ProxyState(EProxyCreationState::None)
-	, bRenderStateDirty(false)
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	, MaterialPSOPrecacheRequestIDs()
 	, LatestPSOPrecacheJobSetCompleted(0)
@@ -286,7 +254,7 @@ void FFastGeoPrimitiveComponent::UpdateVisibility()
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	SceneProxyDesc.bIsVisible = bIsVisible && GetOwnerComponentCluster()->IsVisible();
 #if !UE_BUILD_SHIPPING
-	SceneProxyDesc.bIsVisible = SceneProxyDesc.bIsVisible && FastGeo::GShowFastGeo;
+	SceneProxyDesc.bIsVisible = SceneProxyDesc.bIsVisible && UFastGeoWorldSubsystem::IsFastGeoVisible();
 #endif
 }
 
@@ -377,44 +345,17 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	}
 }
 
-FFastGeoPrimitiveComponent::FFastGeoDestroyRenderStateContext::FFastGeoDestroyRenderStateContext(FSceneInterface* InScene)
-	: Scene(InScene)
-{
-}
-
-FFastGeoPrimitiveComponent::FFastGeoDestroyRenderStateContext::~FFastGeoDestroyRenderStateContext()
-{
-	if (HasPendingWork())
-	{
-		Scene->BatchRemovePrimitives(MoveTemp(PrimitiveSceneProxies));
-	}
-}
-
-bool FFastGeoPrimitiveComponent::FFastGeoDestroyRenderStateContext::HasPendingWork() const
-{
-	return !PrimitiveSceneProxies.IsEmpty();
-}
-
-void FFastGeoPrimitiveComponent::FFastGeoDestroyRenderStateContext::DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy)
-{
-	if (InContext)
-	{
-		InContext->PrimitiveSceneProxies.Add(InPrimitiveSceneProxy);
-	}
-	else
-	{
-		InPrimitiveSceneProxy->GetScene().BatchRemovePrimitives({ InPrimitiveSceneProxy });
-	}
-}
-
 void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateContext* Context)
 {
 	FWriteScopeLock WriteLock(*Lock.Get());
 	if (GetSceneProxy())
 	{
+		FSceneInterface* Scene = GetScene();
+		check(Scene);
+
 		check(ProxyState == EProxyCreationState::Created);
 
-		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, GetSceneProxy());
+		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, GetSceneProxy(), Scene);
 
 		PrimitiveSceneData.SceneProxy = nullptr;
 
@@ -532,21 +473,6 @@ void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsState()
 	Super::OnAsyncDestroyPhysicsState();
 }
 
-bool FFastGeoPrimitiveComponent::IsRenderStateCreated() const
-{
-	return ProxyState == EProxyCreationState::Created;
-}
-
-bool FFastGeoPrimitiveComponent::IsRenderStateDelayed() const
-{
-	return ProxyState == EProxyCreationState::Delayed;
-}
-
-bool FFastGeoPrimitiveComponent::IsRenderStateDirty() const
-{
-	return bRenderStateDirty;
-}
-
 bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 {
 	if (!FApp::CanEverRender())
@@ -576,33 +502,9 @@ bool FFastGeoPrimitiveComponent::IsCollisionEnabled() const
 	return GetSceneProxyDesc().bCollisionEnabled;
 }
 
-FSceneInterface* FFastGeoPrimitiveComponent::GetScene() const
-{
-	if (UWorld* World = GetWorld())
-	{
-		return World->Scene;
-	}
-	return nullptr;
-}
-
 FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::GetSceneProxy() const
 {
 	return PrimitiveSceneData.SceneProxy;
-}
-
-void FFastGeoPrimitiveComponent::MarkRenderStateDirty()
-{
-	FReadScopeLock ReadLock(*Lock.Get());
-	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !IsRenderStateDirty())
-	{
-		bRenderStateDirty = true;
-
-		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
-		if (ensure(WorldSubsystem))
-		{
-			WorldSubsystem->AddToComponentsPendingRecreate(this);
-		}
-	}
 }
 
 const FTransform& FFastGeoPrimitiveComponent::GetTransform() const
@@ -641,34 +543,6 @@ void FFastGeoPrimitiveComponent::InitializeDynamicProperties()
 }
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-struct FFastGeoPSOPrecacheFinishedTask
-{
-	explicit FFastGeoPSOPrecacheFinishedTask(FFastGeoPrimitiveComponent* InPrimitiveComponent, int32 InJobSetThatJustCompleted)
-		: WeakPrimitiveComponent(InPrimitiveComponent)
-		, JobSetThatJustCompleted(InJobSetThatJustCompleted)
-	{
-	}
-
-	static TStatId GetStatId() { return TStatId(); }
-	static ENamedThreads::Type GetDesiredThread() { return ENamedThreads::GameThread; }
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		if (FFastGeoPrimitiveComponent* PrimitiveComponent = WeakPrimitiveComponent.Get<FFastGeoPrimitiveComponent>())
-		{
-			// Validate that the component is still part of a streamed-in level
-			if (PrimitiveComponent->GetWorld())
-			{
-				PrimitiveComponent->OnPrecacheFinished(JobSetThatJustCompleted);
-			}
-		}
-	}
-
-	FWeakFastGeoComponent WeakPrimitiveComponent;
-	int32 JobSetThatJustCompleted;
-};
-
 void FFastGeoPrimitiveComponent::OnPrecacheFinished(int32 JobSetThatJustCompleted)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PSOPrecacheFinishedTask);

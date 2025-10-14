@@ -27,6 +27,7 @@ FFastGeoComponentCluster::FFastGeoComponentCluster(const FFastGeoComponentCluste
 	SkinnedMeshComponents = InOther.SkinnedMeshComponents;
 	InstancedSkinnedMeshComponents = InOther.InstancedSkinnedMeshComponents;
 	ProceduralISMComponents = InOther.ProceduralISMComponents;
+	DecalComponents = InOther.DecalComponents;
 }
 
 FArchive& operator<<(FArchive& Ar, FFastGeoComponentCluster& ComponentCluster)
@@ -44,6 +45,7 @@ void FFastGeoComponentCluster::Serialize(FArchive& Ar)
 	Ar << SkinnedMeshComponents;
 	Ar << InstancedSkinnedMeshComponents;
 	Ar << ProceduralISMComponents;
+	Ar << DecalComponents;
 }
 
 void FFastGeoComponentCluster::InitializeDynamicProperties()
@@ -93,6 +95,10 @@ FFastGeoComponent* FFastGeoComponentCluster::GetComponent(uint32 InComponentType
 	{
 		return ProceduralISMComponents.IsValidIndex(InComponentIndex) ? &ProceduralISMComponents[InComponentIndex] : nullptr;
 	}
+	else if (FFastGeoDecalComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return DecalComponents.IsValidIndex(InComponentIndex) ? &DecalComponents[InComponentIndex] : nullptr;
+	}
 	check(false);
 	return nullptr;
 }
@@ -108,25 +114,32 @@ void FFastGeoComponentCluster::UpdateVisibility()
 
 	TArray<FFastGeoPrimitiveComponent*> ShowComponents;
 	TArray<FFastGeoPrimitiveComponent*> HideComponents;
-	ForEachComponent<FFastGeoPrimitiveComponent>([&ShowComponents, &HideComponents](FFastGeoPrimitiveComponent& Component)
+	ForEachComponent<FFastGeoComponent>([&ShowComponents, &HideComponents](FFastGeoComponent& Component)
 	{
-		FWriteScopeLock WriteLock(*Component.Lock.Get());
-		const bool bOldIsDrawnInGame = Component.IsDrawnInGame();
-		Component.UpdateVisibility();
-		const bool bIsDrawnInGame = Component.IsDrawnInGame();
-		if (bIsDrawnInGame != bOldIsDrawnInGame)
+		if (FFastGeoPrimitiveComponent* PrimitiveComponent = Component.CastTo<FFastGeoPrimitiveComponent>())
 		{
-			if (FPrimitiveSceneProxy* SceneProxy = Component.GetSceneProxy())
+			FWriteScopeLock WriteLock(*PrimitiveComponent->Lock.Get());
+			const bool bOldIsDrawnInGame = PrimitiveComponent->IsDrawnInGame();
+			PrimitiveComponent->UpdateVisibility();
+			const bool bIsDrawnInGame = PrimitiveComponent->IsDrawnInGame();
+			if (bIsDrawnInGame != bOldIsDrawnInGame)
 			{
-				if (bIsDrawnInGame)
+				if (FPrimitiveSceneProxy* SceneProxy = PrimitiveComponent->GetSceneProxy())
 				{
-					ShowComponents.Add(&Component);
-				}
-				else
-				{
-					HideComponents.Add(&Component);
+					if (bIsDrawnInGame)
+					{
+						ShowComponents.Add(PrimitiveComponent);
+					}
+					else
+					{
+						HideComponents.Add(PrimitiveComponent);
+					}
 				}
 			}
+		}
+		else
+		{
+			Component.UpdateVisibility();
 		}
 	});
 
@@ -237,6 +250,10 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 	{
 		NewComponent = &ProceduralISMComponents.Emplace_GetRef(ProceduralISMComponents.Num());
 	}
+	else if (InComponentType == FFastGeoDecalComponent::Type)
+	{
+		NewComponent = &DecalComponents.Emplace_GetRef(DecalComponents.Num());
+	}
 	else
 	{
 		unimplemented(); // Should never be reached, missing type handling
@@ -247,5 +264,10 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 
 bool FFastGeoComponentCluster::HasComponents() const
 {
-	return InstancedStaticMeshComponents.Num() > 0 || StaticMeshComponents.Num() > 0 || InstancedSkinnedMeshComponents.Num() > 0 || SkinnedMeshComponents.Num() > 0 || ProceduralISMComponents.Num() > 0;
+	return InstancedStaticMeshComponents.Num() > 0 || 
+		   StaticMeshComponents.Num() > 0 || 
+		   InstancedSkinnedMeshComponents.Num() > 0 || 
+		   SkinnedMeshComponents.Num() > 0 || 
+		   ProceduralISMComponents.Num() > 0 || 
+		   DecalComponents.Num() > 0;
 }

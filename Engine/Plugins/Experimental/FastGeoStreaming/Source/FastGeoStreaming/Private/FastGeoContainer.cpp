@@ -5,6 +5,7 @@
 #include "FastGeoHLOD.h"
 #include "FastGeoComponent.h"
 #include "FastGeoWorldSubsystem.h"
+#include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavigationElement.h"
 #include "Async/ParallelFor.h"
@@ -185,7 +186,7 @@ void UFastGeoContainer::Register()
 		{
 			ComponentCluster.OnRegister();
 
-			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([bApplyWorldTransform, &Transform, this](FFastGeoPrimitiveComponent& Component)
+			ComponentCluster.ForEachComponent<FFastGeoComponent>([bApplyWorldTransform, &Transform, this](FFastGeoComponent& Component)
 			{
 				if (bApplyWorldTransform)
 				{
@@ -250,7 +251,7 @@ void UFastGeoContainer::Unregister()
 		{
 			ComponentCluster.OnUnregister();
 
-			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([this](FFastGeoPrimitiveComponent& Component)
+			ComponentCluster.ForEachComponent<FFastGeoComponent>([this](FFastGeoComponent& Component)
 			{
 				PendingDestroy.RenderState.ComponentsToProcess.Add(&Component);
 			});
@@ -485,7 +486,7 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 					return; 
 				}
 
-				FFastGeoPrimitiveComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIdx];
+				FFastGeoComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIdx];
 				ComponentToProcess->CreateRenderState(/*Context = */ nullptr);
 
 				NumProcessed++;
@@ -506,9 +507,9 @@ void UFastGeoContainer::OnDestroyRenderState_Concurrent()
 	// TODO_FASTGEO: Evaluate if we need throttling of the async destruction task
 	check(PendingDestroy.RenderState.NumToProcess == PendingDestroy.RenderState.ComponentsToProcess.Num());
 	{
-		FFastGeoPrimitiveComponent::FFastGeoDestroyRenderStateContext Context(GetWorld()->Scene);
+		FFastGeoDestroyRenderStateContext Context(GetWorld()->Scene);
 
-		for (FFastGeoPrimitiveComponent* Component : PendingDestroy.RenderState.ComponentsToProcess)
+		for (FFastGeoComponent* Component : PendingDestroy.RenderState.ComponentsToProcess)
 		{
 			Component->DestroyRenderState(&Context);
 		}
@@ -721,10 +722,10 @@ void UFastGeoContainer::PrecachePSOs()
 
 	if (IsComponentPSOPrecachingEnabled())
 	{
-		TArray<FFastGeoPrimitiveComponent*> Components;
+		TArray<FFastGeoComponent*> Components;
 		ForEachComponentCluster([&Components](FFastGeoComponentCluster& ComponentCluster)
 		{
-			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([&Components](FFastGeoPrimitiveComponent& Component)
+			ComponentCluster.ForEachComponent<FFastGeoComponent>([&Components](FFastGeoComponent& Component)
 			{
 				// Mark component so that IsPSOPrecaching() return true even if component's PSO task has not started
 				Component.MarkPrecachePSOsRequired();
@@ -736,7 +737,7 @@ void UFastGeoContainer::PrecachePSOs()
 		PrecachePSOsTask = FastGeo::FAsyncTaskWithAssetRefs::Launch(TEXT("UFastGeoContainer::PrecachePSOs_Task"), Assets, [this, Components = MoveTemp(Components)]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_Task);
-			for (FFastGeoPrimitiveComponent* Component : Components)
+			for (FFastGeoComponent* Component : Components)
 			{
 				Component->PrecachePSOs();
 			}

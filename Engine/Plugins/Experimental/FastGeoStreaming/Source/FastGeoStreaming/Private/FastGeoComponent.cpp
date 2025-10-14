@@ -17,6 +17,16 @@ FFastGeoComponent::FFastGeoComponent(int32 InComponentIndex, FFastGeoElementType
 {
 }
 
+FFastGeoComponent::FFastGeoComponent(const FFastGeoComponent& Other)
+: Super(Other)
+, ComponentIndex(Other.ComponentIndex)
+, Owner(Other.Owner)
+, PhysicsStateCreation(EPhysicsStateCreation::NotCreated)
+, ProxyState(EProxyCreationState::None)
+, bRenderStateDirty(false)
+{
+}
+
 #if WITH_EDITOR
 void FFastGeoComponent::InitializeFromComponent(UActorComponent* InComponent)
 {
@@ -52,6 +62,15 @@ UWorld* FFastGeoComponent::GetWorld() const
 	check(GetOwnerContainer()->GetLevel());
 
 	return GetOwnerContainer()->GetLevel()->OwningWorld;
+}
+
+FSceneInterface* FFastGeoComponent::GetScene() const
+{
+	if (UWorld* World = GetWorld())
+	{
+		return World->Scene;
+	}
+	return nullptr;
 }
 
 bool FFastGeoComponent::IsRegistered() const
@@ -97,4 +116,33 @@ void FFastGeoComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
 {
 	check(PhysicsStateCreation == EPhysicsStateCreation::Destroying);
 	PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
+}
+
+bool FFastGeoComponent::IsRenderStateCreated() const
+{
+	return ProxyState == EProxyCreationState::Created;
+}
+
+bool FFastGeoComponent::IsRenderStateDelayed() const
+{
+	return ProxyState == EProxyCreationState::Delayed;
+}
+
+bool FFastGeoComponent::IsRenderStateDirty() const
+{
+	return bRenderStateDirty;
+}
+
+void FFastGeoComponent::MarkRenderStateDirty()
+{
+	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !IsRenderStateDirty())
+	{
+		bRenderStateDirty = true;
+
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+		if (ensure(WorldSubsystem))
+		{
+			WorldSubsystem->AddToComponentsPendingRecreate(this);
+		}
+	}
 }

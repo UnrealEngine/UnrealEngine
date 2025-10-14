@@ -126,7 +126,7 @@ protected:
 	/** Whether the actor can be processed by the transformer. */
 	virtual bool IsActorTransformable(AActor* InActor, FString& OutReason) const { return true; }
 	/** Whether the component can be processed by the transformer. */
-	virtual bool IsComponentTransformable(UPrimitiveComponent* InComponent, FString& OutReason) const { return true; }
+	virtual bool IsComponentTransformable(UActorComponent* InComponent, FString& OutReason) const { return true; }
 	/** Whether the fully transformed actor can be deleted by the transformer. */
 	virtual bool IsFullyTransformedActorDeletable(AActor* InActor, FString& OutReason) const { return true; }
 

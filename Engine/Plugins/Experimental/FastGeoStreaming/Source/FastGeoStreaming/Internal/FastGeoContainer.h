@@ -24,6 +24,7 @@ class UStaticMesh;
 class UMaterialInterface;
 class UNavigationSystemBase;
 class FFastGeoComponent;
+class FFastGeoComponentCluster;
 class FChaosUserDefinedEntity;
 
 struct FFastGeoComponentClusterPendingState
@@ -48,7 +49,7 @@ struct FFastGeoComponentClusterPendingState
 			return TotalNumProcessed >= ComponentsToProcess.Num();
 		}
 
-		TArray<FFastGeoPrimitiveComponent*> ComponentsToProcess;
+		TArray<FFastGeoComponent*> ComponentsToProcess;
 
 		int32 NumToProcess;
 		int32 NumProcessed;
@@ -296,5 +297,5 @@ private:
 	FRenderCommandFence DestroyFence;
 
 	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
-	friend class UFastGeoWorldSubsystem;
+	friend struct FFastGeoRegisteredComponent;
 };
