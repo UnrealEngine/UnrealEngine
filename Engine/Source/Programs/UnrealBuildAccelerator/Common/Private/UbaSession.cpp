@@ -858,6 +858,9 @@ namespace uba
 
 		SCOPED_FUTEX(entry.lock, entryLock);
 
+		if (requestingProcess && (requestingProcess->m_gotExitMessage || requestingProcess->m_cancelled)) // This is a crawler call that we can ignore
+			return false;
+
 		if (entry.handled)
 		{
 			if (!entry.success)
@@ -1549,6 +1552,7 @@ namespace uba
 	,	m_directoryTable(m_directoryTableMemory)
 	,	m_fileMappingBuffer(m_logger, &workManager)
 	,	m_processCommunicationAllocator(m_logger, TC("CommunicationAllocator"))
+	,	m_processMessageThreads(*new WorkManagerImpl(~0u, TC("UbaProcMsg")))
 	,	m_trace(info.trace ? *info.trace : *new Trace(info.logWriter))
 	,	m_writeFilesBottleneck(info.writeFilesBottleneck)
 	,	m_writeFilesFileMapMax(u64(info.writeFilesFileMapMaxMb)*1024*1024)
@@ -1827,6 +1831,8 @@ namespace uba
 
 		CancelAllProcessesAndWait();
 		FlushDeadProcesses();
+
+		delete &m_processMessageThreads;
 
 		for (auto& kv : m_virtualSourceFiles)
 			CloseFileMapping(m_logger, kv.second.mappingHandle, TC("VirtualFile"));
@@ -3937,17 +3943,28 @@ namespace uba
 		if (!at)
 			return;
 
-		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
+		bool isLinkCrawler = crawlerType == DependencyCrawlerType_ClangLinker || crawlerType == DependencyCrawlerType_MsvcLinker;
+
+		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules, isLinkCrawler](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
 			{
 				auto& process = *static_cast<ProcessImpl*>(ph.m_process);
-				if (process.IsCancelled())
+				if (process.m_gotExitMessage || process.IsCancelled() || process.HasExited())
 					return false;
+
+				StringKey fileNameKey = ToStringKey(fileName);
+
+				if (isLinkCrawler)
+				{
+					SCOPED_FUTEX_READ(process.m_usedFileMappingsLock, lock)
+					if (process.m_usedFileMappings.find(fileNameKey) != process.m_usedFileMappings.end())
+						return false;
+				}
 
 				CreateFileResponse out;
 				{
 					tracker.AddHint(fileName);
 
-					if (!CreateFileForRead(out, tracker, fileName, ToStringKey(fileName), process, *rules))
+					if (!CreateFileForRead(out, tracker, fileName, fileNameKey, process, *rules))
 						return false;
 				}
 

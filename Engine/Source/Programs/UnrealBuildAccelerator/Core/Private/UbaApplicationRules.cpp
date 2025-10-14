@@ -228,6 +228,11 @@ namespace uba
 			};
 			return preloads;
 		}
+
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesLldLinkExe : public ApplicationRulesVcLink
@@ -277,6 +282,11 @@ namespace uba
 				|| fileName.Contains(TCV(".exe.tmp"))
 				|| fileName.Contains(TCV(".dll.tmp"))
 				|| fileName.Contains(TCV(".pdb.tmp"));
+		}
+
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const
+		{
+			return true;
 		}
 	};
 

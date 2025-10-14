@@ -37,7 +37,6 @@ namespace uba
 		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(false)
 		{
 			m_loop = true;
-			manager.PushWorker(this);
 			m_thread.Start([&]() { ThreadWorker(manager); return 0; }, workerDesc);
 		}
 		~Worker()
@@ -85,7 +84,7 @@ namespace uba
 						#else
 						TrackWorkScope tws;
 						#endif
-						work.func({tws});
+						work.func({tws, &m_thread});
 
 						if (work.bottleneck)
 							work.bottleneck->Leave(ticket);
@@ -109,27 +108,29 @@ namespace uba
 		Thread m_thread;
 	};
 
-	WorkManagerImpl::WorkManagerImpl(u32 workerCount, const tchar* workerDesc)
+	WorkManagerImpl::WorkManagerImpl(u32 maxWorkerCount, const tchar* workerDesc, u32 precreateWorkerCount)
+	:	m_maxWorkerCount(maxWorkerCount)
+	,	m_workerDesc(workerDesc)
 	{
-		m_workers.resize(workerCount);
-		m_activeWorkerCount = workerCount;
-		for (u32 i = 0; i != workerCount; ++i)
-			m_workers[i] = new Worker(*this, workerDesc);
+		for (u32 i = 0; i != precreateWorkerCount; ++i)
+		{
+			auto& worker = m_workers.emplace_back(*this, m_workerDesc.c_str());
+			PushWorkerNoLock(&worker);
+		}
+		m_activeWorkerCount = 0;
 	}
 
 	WorkManagerImpl::~WorkManagerImpl()
 	{
-		for (auto worker : m_workers)
-			worker->Stop();
-		for (auto worker : m_workers)
-			delete worker;
+		for (auto& worker : m_workers)
+			worker.Stop();
+		m_workers.clear();
 	}
 
 
 	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority, Bottleneck* bottleneck)
 	{
 		UBA_ASSERT(*desc);
-		UBA_ASSERT(!m_workers.empty());
 		SCOPED_FUTEX(m_workLock, lock);
 		bool trackWork = m_workTracker.load();
 		for (u32 i = 0; i != count; ++i)
@@ -161,13 +162,7 @@ namespace uba
 
 	u32 WorkManagerImpl::GetWorkerCount()
 	{
-		return u32(m_workers.size());
-	}
-
-	void WorkManagerImpl::PushWorker(Worker* worker)
-	{
-		SCOPED_FUTEX(m_availableWorkersLock, lock);
-		PushWorkerNoLock(worker);
+		return m_maxWorkerCount;
 	}
 
 	void WorkManagerImpl::PushWorkerNoLock(Worker* worker)
@@ -230,7 +225,13 @@ namespace uba
 	{
 		Worker* worker = m_firstAvailableWorker;
 		if (!worker)
-			return nullptr;
+		{
+			if (m_workers.size() == m_maxWorkerCount)
+				return nullptr;
+			Worker& newWorker = m_workers.emplace_back(*this, m_workerDesc.c_str());
+			++m_activeWorkerCount;
+			return &newWorker;
+		}
 		m_firstAvailableWorker = worker->m_nextWorker;
 		if (m_firstAvailableWorker)
 			m_firstAvailableWorker->m_prevWorker = nullptr;

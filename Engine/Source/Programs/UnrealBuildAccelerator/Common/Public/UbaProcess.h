@@ -183,7 +183,8 @@ namespace uba
 		Futex m_usedFileMappingsLock;
 		UnorderedMap<StringKey, UsedFileMapping> m_usedFileMappings;
 
-		Thread m_messageThread;
+		Event m_messageThreadDone;
+		Thread* m_messageThread = nullptr;
 
 		bool m_extractExports = false;
 

@@ -10,6 +10,7 @@
 
 namespace uba
 {
+	class Thread;
 	struct Bottleneck;
 	struct StringView;
 	struct TrackWorkScope;
@@ -30,6 +31,7 @@ namespace uba
 	struct WorkContext
 	{
 		TrackWorkScope& tracker;
+		Thread* thread = nullptr;
 	};
 
 	class WorkManager : public WorkTracker
@@ -59,7 +61,7 @@ namespace uba
 	class WorkManagerImpl : public WorkManager
 	{
 	public:
-		WorkManagerImpl(u32 workerCount, const tchar* workerDesc = TC("UbaWrk"));
+		WorkManagerImpl(u32 maxWorkerCount, const tchar* workerDesc = TC("UbaWrk"), u32 precreateWorkerCount = 1);
 		virtual ~WorkManagerImpl();
 		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false, Bottleneck* bottleneck = nullptr) override final;
 		virtual u32 GetWorkerCount() override final;
@@ -68,16 +70,16 @@ namespace uba
 
 	private:
 		struct Worker;
-		void PushWorker(Worker* worker);
 		void PushWorkerNoLock(Worker* worker);
 		Worker* PopWorkerNoLock();
 
-		Vector<Worker*> m_workers;
+		u32 m_maxWorkerCount;
+		TString m_workerDesc;
+		List<Worker> m_workers;
 		struct Work { WorkFunction func; Bottleneck* bottleneck; TString desc; };
 		Futex m_workLock;
 		List<Work> m_work;
 		Atomic<u32> m_activeWorkerCount;
-		Atomic<u32> m_workCounter;
 
 		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;

@@ -306,6 +306,7 @@ namespace uba
 		Futex m_processesLock;
 		UnorderedMap<u32, ProcessHandle> m_processes;
 		Vector<ProcessHandle> m_deadProcesses;
+		WorkManagerImpl& m_processMessageThreads;
 		UnorderedMap<TString, Timer> m_applicationStats;
 
 		Futex m_outputFilesLock;

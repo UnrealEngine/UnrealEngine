@@ -167,7 +167,8 @@ namespace uba
 				m_cancelEvent.Set();
 		}
 
-		m_messageThread.Wait();
+		if (m_messageThread)
+			m_messageThreadDone.IsSet();
 
 		if (m_comMemory.memory)
 		{
@@ -247,12 +248,16 @@ namespace uba
 		m_session.ProcessAdded(*this, 0);
 
 		if (async)
-			m_messageThread.Start([this, environment]()
+		{
+			m_messageThreadDone.Create(true);
+			m_session.m_processMessageThreads.AddWork([this, environment](const WorkContext& context)
 				{
+					m_messageThread = context.thread;
 					ThreadRun(environment);
 					ThreadExit();
-					return 0;
-				}, startInfo.description);
+					m_messageThreadDone.Set();
+				}, 1, TC("UbaProcMsg"));
+		}
 		else
 		{
 			// This is needed to handle cltr-c. Otherwise this thread might exit before the detoured process which in turn might do things after ctrl-c which can cause deadlocks in detoured process
@@ -443,7 +448,7 @@ namespace uba
 
 	bool ProcessImpl::WaitForExit(u32 millisecondsTimeout)
 	{
-		return m_messageThread.Wait(millisecondsTimeout);
+		return m_messageThreadDone.IsSet(millisecondsTimeout);
 	}
 
 	u64 ProcessImpl::GetTotalProcessorTime() const
@@ -1876,10 +1881,10 @@ namespace uba
 		}
 
 		bool affinitySet = false;
-		if (m_messageThread.IsInside())
+		if (m_messageThread->IsInside())
 		{
 			GroupAffinity aff;
-			if (m_messageThread.GetGroupAffinity(aff))
+			if (m_messageThread->GetGroupAffinity(aff))
 				affinitySet = SetThreadGroupAffinity(m_nativeThreadHandle, aff);
 		}
 		
@@ -2377,6 +2382,6 @@ namespace uba
 
 	bool ProcessImpl::IsCalledFromThis() const
 	{
-		return m_messageThread.IsInside();
+		return m_messageThread->IsInside();
 	}
 }
