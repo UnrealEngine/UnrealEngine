@@ -70,10 +70,10 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	ENaniteShapePreservation NaniteShapePreservation = ENaniteShapePreservation::Voxelize;
 
 	UPROPERTY(EditAnywhere, Category = "Mesh | Collision", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::StaticMesh", EditConditionHides, Tooltip="Creates the collision for static mesh."))
-	bool bCollision;
+	bool bCollision = false;
 
 	UPROPERTY(EditAnywhere, Category = "Mesh | Collision", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", EditConditionHides, Tooltip="Creates the physics asset for skeletal mesh."))
-	EPVCollisionGeneration CollisionGeneration;
+	EPVCollisionGeneration CollisionGeneration = EPVCollisionGeneration::None;
 	
 	UPROPERTY(EditAnywhere, Category = "Mesh | Dynamic Wind", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", EditConditionHides, Tooltip="Wind Settings contains the wind simulation group data, Default presets are available for Saplings and Trees."))
 	TObjectPtr<UPVWindSettings> WindSettings;

@@ -41,7 +41,6 @@ void FPVScale::ApplyScale(const float InManualScale, FManagedArrayCollection& Ou
 
 		const int32 RootPointIndex = TrunkPoints[0];
 		const FVector3f& PivotPos = PointFacade.GetPosition(RootPointIndex);
-		const float RootPointLFR = PointFacade.GetLengthFromRoot(RootPointIndex);
 
 		for (const int32 BranchIndex : BranchIndices)
 		{
@@ -50,15 +49,15 @@ void FPVScale::ApplyScale(const float InManualScale, FManagedArrayCollection& Ou
 			{
 				FVector3f PointPos = PointFacade.GetPosition(PointIndex);
 				float LFS = PointFacade.GetLengthFromSeed(PointIndex);
+				float LFR = PointFacade.GetLengthFromRoot(PointIndex);
 
 				PointPos -= PivotPos;
 				PointPos *= InManualScale;
 				PointPos += PivotPos;
 
 				LFS *= InManualScale;
-
-				float LFR = LFS + RootPointLFR;
-
+				LFR *= InManualScale;
+				
 				PointFacade.ModifyPositions()[PointIndex] = PointPos;
 				PointFacade.ModifyLengthFromSeeds()[PointIndex] = LFS;
 				PointFacade.ModifyLengthFromRoots()[PointIndex] = LFR;

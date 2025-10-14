@@ -1743,10 +1743,24 @@ namespace PV::Export
 			TObjectPtr<UPackage> MeshPackage = Internal::CreateAssetPackage(MeshPackageName);
 			TObjectPtr<UPackage> SkeletonPackage = Internal::CreateAssetPackage(SkeletonPackageName);
 
-			if (TObjectPtr<USkeletalMesh> ExistingMeshAsset = Cast<USkeletalMesh>(MeshPackage->FindAssetInPackage()))
+			TObjectPtr<USkeletalMesh> ExistingMeshAsset = Cast<USkeletalMesh>(MeshPackage->FindAssetInPackage());
+
+			TObjectPtr<USkeletalMesh> ExportMesh = nullptr;
+			
+			if (ExistingMeshAsset)
 			{
-				ExistingMeshAsset->SetExternalPackage(nullptr);
-				ExistingMeshAsset->MarkAsGarbage();
+				ExportMesh = ExistingMeshAsset;
+				ExistingMeshAsset->ClearMeshDescriptionAndBulkData(0);
+				FNaniteAssemblyData& NaniteAssemblyData = ExistingMeshAsset->NaniteSettings.NaniteAssemblyData;
+				if (NaniteAssemblyData.IsValid())
+				{
+					NaniteAssemblyData.Nodes.Empty();
+					NaniteAssemblyData.Parts.Empty();
+				}
+			}
+			else
+			{
+				ExportMesh = NewObject<USkeletalMesh>(MeshPackage, *MeshName, RF_Standalone | RF_Public);
 			}
 			
 			if (TObjectPtr<USkeleton> ExistingSkeletonAsset = Cast<USkeleton>(SkeletonPackage->FindAssetInPackage()))
@@ -1755,7 +1769,6 @@ namespace PV::Export
 				ExistingSkeletonAsset->MarkAsGarbage();
 			}
 
-			const TObjectPtr<USkeletalMesh> ExportMesh = NewObject<USkeletalMesh>(MeshPackage, *MeshName, RF_Standalone | RF_Public);
 			const TObjectPtr<USkeleton> ExportSkeleton = NewObject<USkeleton>(SkeletonPackage, *SkeletonName, RF_Standalone | RF_Public);
 			
 			ExportMesh->SetSkeleton(ExportSkeleton);
