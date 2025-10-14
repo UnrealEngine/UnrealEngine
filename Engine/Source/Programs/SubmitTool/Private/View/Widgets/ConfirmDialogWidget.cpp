@@ -14,6 +14,13 @@ void SConfirmDialogWidget::Construct(const FArguments& InArgs)
 	IsBtnEnabled = InArgs._IsBtnEnabled;
 	TSharedPtr<SHorizontalBox> ButtonBox;
 	
+	FText DescriptionText = InArgs._DescriptionText;
+	FString DescriptionString = InArgs._DescriptionText.ToString();
+	if (DescriptionString.Contains(TEXT("<a")))
+	{
+		DescriptionText = FText::FromString(DescriptionString.Replace(TEXT("\'"), TEXT("\"")));
+	}
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -27,7 +34,7 @@ void SConfirmDialogWidget::Construct(const FArguments& InArgs)
 			.Padding(5)
 			[
 				SNew(SRichTextBlock)
-				.Text(InArgs._DescriptionText)
+				.Text(DescriptionText)
 				.DecoratorStyleSet(&FAppStyle::Get())
 				+SRichTextBlock::HyperlinkDecorator(TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateLambda(
 					[](const FSlateHyperlinkRun::FMetadata& Metadata)

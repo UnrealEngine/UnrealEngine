@@ -322,6 +322,14 @@ void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 
 	const FValidatorRunExecutableDefinition* Def = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 	const bool Success = Def->AllowedExitCodes.Contains(ReturnCode) && (Def->bOnlyLookAtExitCode || ProcessesData[ProcessId].ErrorList.IsEmpty());
 
+	if (!Def->AllowedExitCodes.Contains(ReturnCode))
+	{
+		for (const FString& ErrorMsg : Def->NonZeroExitCodeErrorMessages)
+		{
+			LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *ErrorMsg));
+		}
+	}
+
 	if(Success)
 	{
 		UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: Task process succeded (Exit code %d)"), *GetValidatorName(), *ProcessId, ReturnCode);

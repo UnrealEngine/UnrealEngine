@@ -183,12 +183,6 @@ struct FValidatorDefinition
 	TArray<FString> SkipForbiddenStreams;
 
 	///
-	///	Skip is forbidden when this text if found in the CL description
-	/// 
-	UPROPERTY()
-	FString ConfigFilePath;	
-
-	///
 	///	List of Validator Ids that needs to succeed before this validator runs
 	/// 
 	UPROPERTY()
@@ -220,7 +214,7 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	bool bUsesIncrementalCache = false;
-
+	
 	///
 	///	Additional error messages to print when this validation fails
 	/// 
@@ -260,6 +254,15 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	bool bRequireShelveOperation = false;
+
+	UPROPERTY()
+	int32 MinMemoryGBRequired = 0;
+
+	UPROPERTY()
+	FString NotEnoughMemoryMessage = TEXT("There is not enough available memory. Consider closing other programs and retrying.");
+
+	UPROPERTY()
+	FString PreflightTemplate;
 };
 
 USTRUCT()
@@ -382,6 +385,12 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	FString RegexWarningParsing = TEXT("^(?!.*(?:Display: |Log: )).*( warning |warning:).*$");
 
 	TSharedPtr<FRegexPattern> BuiltRegexWarning;
+
+	///
+	///	Additional messages to print when the exitcode is not in the allowed exit codes
+	/// 
+	UPROPERTY()
+	TArray<FString> NonZeroExitCodeErrorMessages;
 };
 
 

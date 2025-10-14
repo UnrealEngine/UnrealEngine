@@ -128,8 +128,9 @@ bool FPreflightService::Tick(float DeltaTime)
 	return true;
 }
 
-TMap<FString, FStringFormatArg> FPreflightService::GetFormatParameters() const
+TMap<FString, FStringFormatArg> FPreflightService::GetFormatParameters(const FString& InTemplate)
 {
+	RefreshStreamName();
 	TMap<FString, FStringFormatArg> FormatMap =
 	{
 		{ TEXT("URL"), Definition.HordeServerAddress },
@@ -137,29 +138,34 @@ TMap<FString, FStringFormatArg> FPreflightService::GetFormatParameters() const
 	};
 
 	FormatMap.Add(TEXT("Stream"), StreamName);
-	FormatMap.Add(TEXT("Template"), FString());
+	FormatMap.Add(TEXT("Template"), InTemplate);
 	FormatMap.Add(TEXT("AdditionalTasks"), FString());
 
-	FPreflightTemplateDefinition Template;
-	if(SelectPreflightTemplate(Template))
+
+	if (InTemplate.IsEmpty())
 	{
-		FormatMap[TEXT("Template")] = Template.Template;
-		FormatMap[TEXT("AdditionalTasks")] = GetAdditionalTasksString(Template);
-	}
-	else
-	{
-		FormatMap[TEXT("Template")] = Definition.DefaultPreflightTemplate;
+		FPreflightTemplateDefinition Template;
+		if(SelectPreflightTemplate(Template))
+		{
+			FormatMap[TEXT("Template")] = Template.Template;
+			FormatMap[TEXT("AdditionalTasks")] = GetAdditionalTasksString(Template);
+		}
+		else
+		{
+			FormatMap[TEXT("Template")] = Definition.DefaultPreflightTemplate;
+		}
 	}
 
 	return FormatMap;
 }
 
-void FPreflightService::RequestPreflight()
+void FPreflightService::RequestPreflight(const FString InTemplate)
 {
 	if(State == EPreflightServiceState::Idle)
 	{
 		if(!ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetClientStreams().IsEmpty())
 		{
+			TemplateId = InTemplate;
 			UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Requesting..."));
 			State = EPreflightServiceState::RequestDeleteShelve;
 		}
@@ -209,9 +215,12 @@ void FPreflightService::Requeue()
 
 void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuthToken)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPreflightService::FetchPreflightInfo);
+
 	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
 	if(Definition.HordeServerAddress.IsEmpty() || !CredentialsService->IsOIDCTokenEnabled() || FModelInterface::GetState() == ESubmitToolAppState::Finished)
 	{
+		bHordeInformationReady = true;
 		return;
 	}
 
@@ -249,12 +258,12 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 		// ensure the token is the most up to date
 		LinkedPFRequest->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("bearer %s"), *OIDCToken));
 
-		if(!LinkedPFRequest->OnProcessRequestComplete().IsBound())
+		if(LinkedPFRequest->OnProcessRequestComplete().IsBound())
 		{
 			LinkedPFRequest->OnProcessRequestComplete().Unbind();
 		}
 
-		LinkedPFRequest->OnProcessRequestComplete().BindLambda([this, bRequeue, &OIDCToken](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		LinkedPFRequest->OnProcessRequestComplete().BindLambda([this, bRequeue, OIDCToken](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 			{
 				if(!bConnectedSuccessfully)
 				{
@@ -268,6 +277,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 						UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 					}
 
+					bHordeInformationReady = true;
 					OnHordeConnectionFailed.Broadcast();
 					return;
 				}
@@ -343,7 +353,12 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 										}
 										else
 										{
-											EDialogFactoryResult Result = ShowUpdatePreflightTagDialog();
+											EDialogFactoryResult Result = EDialogFactoryResult::FirstButton;
+											if (!CurrentTagValue.IsEmpty())
+											{
+												Result = ShowUpdatePreflightTagDialog();
+											}
+
 											if(Result == EDialogFactoryResult::FirstButton)
 											{
 												// Set the latest one as the tag value
@@ -375,12 +390,13 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch preflights. Failed with code %d"), HttpResponse->GetResponseCode());
-					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch preflights. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
+					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
 				}
 
 				if(ActiveUnlinkedRequests == 0)
 				{
+					bHordeInformationReady = true;
 					if(OnPreflightDataUpdated.IsBound() && HordePreflights.IsValid())
 					{
 						OnPreflightDataUpdated.Broadcast(HordePreflights, UnlinkedHordePreflights);
@@ -446,13 +462,13 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 	UnlinkedPFRequest->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("bearer %s"), *InOAuthToken));
 
-	if(!UnlinkedPFRequest->OnProcessRequestComplete().IsBound())
+	if(UnlinkedPFRequest->OnProcessRequestComplete().IsBound())
 	{
 		UnlinkedPFRequest->OnProcessRequestComplete().Unbind();
 	}
 
 	ActiveUnlinkedRequests++;
-	UnlinkedPFRequest->OnProcessRequestComplete().BindLambda([this, bRequeue, &InOAuthToken, InPreflightId](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+	UnlinkedPFRequest->OnProcessRequestComplete().BindLambda([this, bRequeue, InOAuthToken, InPreflightId](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			ActiveUnlinkedRequests--;
 			if(!bConnectedSuccessfully)
@@ -503,13 +519,13 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch preflights. Failed with code %d"), HttpResponse->GetResponseCode());
-				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch preflights. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+				UE_LOG(LogSubmitTool, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
+				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to fetch preflights. Failed unknown response"));
 			}
 
 			if(ActiveUnlinkedRequests == 0)
 			{
-				if(OnPreflightDataUpdated.IsBound() && HordePreflights.IsValid())
+				if(OnPreflightDataUpdated.IsBound())
 				{
 					OnPreflightDataUpdated.Broadcast(HordePreflights, UnlinkedHordePreflights);
 				}
@@ -527,9 +543,6 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 void FPreflightService::StartPreflight()
 {
-	TSharedPtr<ISTSourceControlService> SCCService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
-	StreamName = SCCService->GetRootStreamName();
-
 	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths(true);
 
 	if (ShelvedPaths.IsEmpty())
@@ -539,41 +552,8 @@ void FPreflightService::StartPreflight()
 		return;
 	}
 
-	FString CommonPath = ShelvedPaths[0];
-	const FString& LastPath = ShelvedPaths.Last();
-
-	for(size_t i = 0; i < FMath::Min(CommonPath.Len(), LastPath.Len()); ++i)
-	{
-		if(CommonPath[i] != LastPath[i])
-		{
-			CommonPath = CommonPath.Left(i);
-			break;
-		}
-	}
-
-	if(!CommonPath.Equals(TEXT("//")))
-	{
-		int32 NextSlash = CommonPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, 2);
-		const FString Depot = CommonPath.Mid(2, NextSlash - 2);
-		size_t StreamDepth = SCCService->GetDepotStreamLength(Depot);
-
-		for(size_t i = 0; i < StreamDepth; ++i)
-		{
-			NextSlash = CommonPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, NextSlash+1);
-		}
-
-		if(NextSlash != -1)
-		{
-			const FSCCStream* FoundStream = SCCService->GetSCCStream(CommonPath.Left(NextSlash));
-
-			if(FoundStream != nullptr)
-			{
-				StreamName = FoundStream->Name;
-			}
-		}
-	}
-
-	FString StartPreflightUrl = FString::Format(*Definition.StartPreflightURLFormat, GetFormatParameters());
+	FString StartPreflightUrl = FString::Format(*Definition.StartPreflightURLFormat, GetFormatParameters(TemplateId));
+	TemplateId = FString();
 
 	// If for some reason, our preflight settings are missing, this will be empty, let's not popup a browser with nothing in it
 	if(!StartPreflightUrl.IsEmpty())
@@ -588,7 +568,8 @@ void FPreflightService::StartPreflight()
 		FPlatformProcess::LaunchURL(*StartPreflightUrl, nullptr, nullptr);
 		State = EPreflightServiceState::Idle;
 
-		// Do a Fetch in 10 and 30 s to try and capture the triggered preflight
+		// Do a Fetch in 5, 10 and 30 s to try and capture the triggered preflight
+		QueueFetch(false, 5.f);
 		QueueFetch(false, 10.f);
 		QueueFetch(false, 30.f);
 	}
@@ -639,6 +620,55 @@ void FPreflightService::OnCreateShelveOperationComplete(const FSourceControlOper
 		LastErrorMessage = TEXT("Received create shelve callback when not waiting for it");
 		State = EPreflightServiceState::Error;
 	}
+}
+
+TArray<const FPreflightData*> FPreflightService::GetTaggedPreflights() const
+{
+	TArray<const FPreflightData*> FoundPreflights;
+	if (PreflightTag == nullptr)
+	{
+		return FoundPreflights;
+	}
+
+	const TArray<FString>& PreflightValues = PreflightTag->GetValues();
+
+	for (FString PreflightId : PreflightValues)
+	{
+		if (PreflightId.Contains(TEXT("/")))
+		{
+			int32 SlashIdx;
+			PreflightId.FindLastChar(TCHAR('/'), SlashIdx);
+			PreflightId = PreflightId.RightChop(SlashIdx + 1);
+		}
+		PreflightId.TrimStartAndEndInline();
+
+		FRegexPattern Pattern = FRegexPattern(TEXT("(?:[0-9]|[a-f]){24}"), ERegexPatternFlags::CaseInsensitive);
+		FRegexMatcher regex = FRegexMatcher(Pattern, PreflightId);
+		if (regex.FindNext())
+		{
+			const FPreflightData* FoundData = nullptr;
+			if (HordePreflights.IsValid())
+			{
+				FoundData = HordePreflights->PreflightList.FindByPredicate([&PreflightId](const FPreflightData& InData) { return InData.ID == PreflightId; });
+				// Look into the linked preflights and if we don't find it check the unlinked preflights
+				if (FoundData != nullptr)
+				{
+					FoundPreflights.Add(FoundData);
+				}
+			}
+
+			if(FoundData == nullptr)
+			{
+				FoundData = UnlinkedHordePreflights.Find(PreflightId);
+				if (FoundData)
+				{
+					FoundPreflights.Add(FoundData);
+				}
+			}
+		}
+	}
+
+	return FoundPreflights;
 }
 
 bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const
@@ -692,6 +722,51 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 	}
 
 	return AdditionalTaskStrBuilder.ToString();
+}
+
+void FPreflightService::RefreshStreamName()
+{
+	TSharedPtr<ISTSourceControlService> SCCService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
+	StreamName = SCCService->GetRootStreamName();
+
+	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths(true);
+
+	if (ShelvedPaths.Num() != 0)
+	{
+		FString CommonPath = ShelvedPaths[0];
+		const FString& LastPath = ShelvedPaths.Last();
+
+		for (size_t i = 0; i < FMath::Min(CommonPath.Len(), LastPath.Len()); ++i)
+		{
+			if (CommonPath[i] != LastPath[i])
+			{
+				CommonPath = CommonPath.Left(i);
+				break;
+			}
+		}
+
+		if (!CommonPath.Equals(TEXT("//")))
+		{
+			int32 NextSlash = CommonPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, 2);
+			const FString Depot = CommonPath.Mid(2, NextSlash - 2);
+			size_t StreamDepth = SCCService->GetDepotStreamLength(Depot);
+
+			for (size_t i = 0; i < StreamDepth; ++i)
+			{
+				NextSlash = CommonPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, NextSlash + 1);
+			}
+
+			if (NextSlash != -1)
+			{
+				const FSCCStream* FoundStream = SCCService->GetSCCStream(CommonPath.Left(NextSlash));
+
+				if (FoundStream != nullptr)
+				{
+					StreamName = FoundStream->Name;
+				}
+			}
+		}
+	}
 }
 
 EDialogFactoryResult FPreflightService::ShowRecreateShelveDialog() const

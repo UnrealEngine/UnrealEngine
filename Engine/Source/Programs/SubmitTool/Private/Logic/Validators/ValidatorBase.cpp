@@ -9,7 +9,9 @@
 #include "AnalyticsEventAttribute.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
+#include "Logic/DialogFactory.h"
 #include "Logic/TagService.h"
+#include "Logic/PreflightService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "SubmitToolUtils.h"
@@ -64,6 +66,7 @@ void FValidatorBase::StartValidation()
 	RunTime = 0;
 	Start = FDateTime::UtcNow();
 	State = EValidationStates::Running;
+	FailureReason.Reset();
 	ErrorListCache.Empty();
 	WarningListCache.Empty();
 
@@ -97,6 +100,7 @@ void FValidatorBase::StartValidation()
 					LogFailure(ActivationError);
 				}
 
+				FailureReason = TEXT("Validator setup is invalid");
 				ValidationFinished(false);
 			}
 		}
@@ -104,6 +108,56 @@ void FValidatorBase::StartValidation()
 		if (bIsValidSetup)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Validate);
+			const TSharedPtr<FPreflightService>& PreflightService = ServiceProvider.Pin()->GetService<FPreflightService>();
+			if (!Definition->PreflightTemplate.IsEmpty())
+			{
+				for (const FPreflightData* PreflightData : PreflightService->GetTaggedPreflights())
+				{
+					if (PreflightData != nullptr &&
+						PreflightData->TemplateId.Equals(Definition->PreflightTemplate) && 
+						PreflightData->CachedResults.State == EPreflightState::Completed && 
+						(PreflightData->CachedResults.Outcome == EPreflightOutcome::Success || PreflightData->CachedResults.Outcome == EPreflightOutcome::Warnings))
+					{
+						UE_LOG(LogSubmitTool, Log, TEXT("[%s] Preflight %s with id %s has succeeded and covers this validation."), *GetValidatorName(), *PreflightData->Name, *PreflightData->ID);
+						Skip();
+						return;
+					}
+				}
+			}
+
+			if (Definition->MinMemoryGBRequired > 0)
+			{
+				FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+
+				// Only consider 80% of the page/swap in case to be conservative and allow breathing room) AvailableVirtual includes AvailablePhysical + page so underflow shouldn't be a concern
+				uint64 VirtualMemToConsider = ((MemoryStats.AvailableVirtual - MemoryStats.AvailablePhysical) * 0.8);
+				uint64 TotalMemAvailable = MemoryStats.AvailablePhysical + VirtualMemToConsider;
+
+				if ((static_cast<uint64>(Definition->MinMemoryGBRequired) * 1024 * 1024 * 1024) > TotalMemAvailable)
+				{
+					TStringBuilder<256> Message;
+					Message.Append(Definition->NotEnoughMemoryMessage);
+					Message.Appendf(TEXT("\nAvailable memory: %llu GB\nRequired memory: %d GB"), TotalMemAvailable / 1024 / 1024 / 1024, Definition->MinMemoryGBRequired);
+					const FString FinalMessage = FString::Format(Message.ToString(), PreflightService->GetFormatParameters(Definition->PreflightTemplate));
+					LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *FinalMessage));
+
+					TArray<FString> Buttons{ TEXT("Close")};
+					if (!Definition->PreflightTemplate.IsEmpty())
+					{
+						Buttons.Insert(TEXT("Request Preflight"), 0);
+					}
+
+					if (!Definition->PreflightTemplate.IsEmpty() && FDialogFactory::ShowDialog(FText::FromString(GetValidatorName() + TEXT(" - Not Enough Memory")), FText::FromString(FinalMessage), Buttons) == EDialogFactoryResult::FirstButton)
+					{
+						PreflightService->RequestPreflight(Definition->PreflightTemplate);
+					}
+
+					FailureReason = TEXT("Out of Memory");
+					ValidationFinished(false);
+					return;
+				}
+			}
+
 			if (IncrementallySkippedFiles.Num() != 0)
 			{
 				const FString FileList = FString::JoinBy(IncrementallySkippedFiles, TEXT("\n"), [](const FSourceControlStateRef& InFile) { return InFile->GetFilename(); });
@@ -112,6 +166,7 @@ void FValidatorBase::StartValidation()
 
 			if (!Validate(ChangelistService->GetCLDescription(), FilteredFiles, TagService->GetTagsArray()))
 			{
+				FailureReason = TEXT("Validation Failed");
 				ValidationFinished(false);
 			}
 		}
@@ -170,6 +225,16 @@ void FValidatorBase::Tick(float InDeltaTime)
 		StopInternalValidations();
 		SetValidationFinished(EValidationStates::Timeout);
 	}
+}
+
+bool FValidatorBase::CanStartTask() const
+{
+	if (!Definition->PreflightTemplate.IsEmpty())
+	{
+		return ServiceProvider.Pin()->GetService<FPreflightService>()->GetIsHordeInformationReady();
+	}
+
+	return true;
 }
 
 bool FValidatorBase::Activate()
@@ -258,7 +323,8 @@ const TArray<FAnalyticsEventAttribute> FValidatorBase::GetTelemetryAttributes() 
 		TEXT("Status"), GetHasPassed(),
 		TEXT("Runtime"), RunTime,
 		TEXT("Stream"), ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetCurrentStreamName(),
-		TEXT("PendingChangelist"), MoveTemp(ChangelistNumber)
+		TEXT("PendingChangelist"), MoveTemp(ChangelistNumber),
+		TEXT("FailureReason"), FailureReason
 	);
 }
 

@@ -102,39 +102,15 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 
 		TStringBuilder<1024> PreflightURLs;
 
-		for (FString PreflightId : PreflightValues)
+		for (const FPreflightData* PreflightData : PreflightService->GetTaggedPreflights())
 		{
-			if (PreflightId.Contains(TEXT("/")))
+			if (PreflightData != nullptr && (PreflightData->CachedResults.State != EPreflightState::Completed || PreflightData->CachedResults.Outcome != EPreflightOutcome::Success))
 			{
-				int32 SlashIdx;
-				PreflightId.FindLastChar(TCHAR('/'), SlashIdx);
-				PreflightId = PreflightId.RightChop(SlashIdx + 1);
-			}
-			PreflightId.TrimStartAndEndInline();
-
-			FRegexPattern Pattern = FRegexPattern(TEXT("(?:[0-9]|[a-f]){24}"), ERegexPatternFlags::CaseInsensitive);
-			FRegexMatcher regex = FRegexMatcher(Pattern, PreflightId);
-			if (regex.FindNext())
-			{
-				const TUniquePtr<FPreflightList>& PFData = PreflightService->GetPreflightData();
-				if (PFData.IsValid())
+				if (PreflightURLs.Len() != 0)
 				{
-					// Look into the linked preflights and if we don't find it check the unlinked preflights
-					const FPreflightData* FoundData = PFData->PreflightList.FindByPredicate([&PreflightId](const FPreflightData& InData) { return InData.ID == PreflightId; });
-					if (FoundData == nullptr)
-					{
-						FoundData = PreflightService->GetUnlinkedPreflights().Find(PreflightId);
-					}
-
-					if(FoundData != nullptr && (FoundData->CachedResults.State != EPreflightState::Completed || FoundData->CachedResults.Outcome != EPreflightOutcome::Success))
-					{
-						if(PreflightURLs.Len() != 0)
-						{
-							PreflightURLs << TEXT(" - ");
-						}
-						PreflightURLs << GetURLTextblock(FoundData->ID);
-					}
+					PreflightURLs << TEXT(" - ");
 				}
+				PreflightURLs << GetURLTextblock(PreflightData->ID);
 			}
 		}
 

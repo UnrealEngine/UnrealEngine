@@ -369,7 +369,7 @@ bool FTasksService::Tick(float InDeltaTime)
 				}
 			}
 
-			if(bDependenciesSatisfied && !bBlockedByGroup)
+			if(bDependenciesSatisfied && !bBlockedByGroup && Task->CanStartTask())
 			{
 				for(const FName& Group : Task->Definition->ExecutionBlockGroups)
 				{

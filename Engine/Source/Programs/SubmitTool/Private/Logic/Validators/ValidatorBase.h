@@ -161,6 +161,8 @@ public:
 		State = EValidationStates::Not_Applicable;
 	}
 
+	virtual bool CanStartTask() const;
+
 	virtual bool Activate();
 
 	virtual void InvalidateLocalFileModifications();
@@ -215,6 +217,7 @@ public:
 protected:
 	FName ValidatorNameID;
 	FString ValidatorName;
+	FString FailureReason;
 	FValidatorOptionsProvider OptionsProvider;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	TArray<FSourceControlStateRef> FilteredFiles;
