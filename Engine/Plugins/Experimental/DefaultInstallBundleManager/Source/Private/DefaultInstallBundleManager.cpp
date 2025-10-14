@@ -51,6 +51,41 @@ static FAutoConsoleCommand RequestBundleCommand(
 }),
 ECVF_Cheat);
 
+static FAutoConsoleCommand RequestReleaseBundleCommand(
+	TEXT("RequestReleaseBundle"),
+	TEXT("Request a bundle to be uninstalled"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+{
+	TSharedPtr<IInstallBundleManager> InstallBundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
+	if (InstallBundleManager == nullptr)
+	{
+		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestReleaseBundle: InstallBundleManager not found!"));
+		return;
+	}
+	if (InstallBundleManager->GetInitState() != EInstallBundleManagerInitState::Succeeded)
+	{
+		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestReleaseBundle: InstallBundleManager not initialized!"));
+		return;
+	}
+	if (Args.Num() != 1)
+	{
+		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("RequestReleaseBundle: Usage:\n")
+							   TEXT("RequestReleaseBundle <BundleName>"));
+		return;
+	}
+	TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> InstallState = InstallBundleManager->GetInstallStateSynchronous(FName(*Args[0]), false);
+	if (InstallState.HasValue())
+	{
+		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Requesting to uninstall bundle %s"), *Args[0]);
+		InstallBundleManager->RequestReleaseContent(FName(*Args[0]), EInstallBundleReleaseRequestFlags::ExplicitRemoveList | EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible);
+	}
+	else
+	{
+		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("RequestBundle: InstallBundleManager not found!"));
+	}
+}),
+ECVF_Cheat);
+
 static FAutoConsoleCommand SetInstallBundleErrorSimulationCommands(
 	TEXT("SetInstallBundleErrorSimulationCommands"),
 	TEXT("Set flags for simulating install bundle errors"),
