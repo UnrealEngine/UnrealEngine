@@ -203,6 +203,8 @@ export interface Blockage {
 	failure: Failure
 	owner: string
 	ownerEmail: Promise<string | null>
+	triager?: string
+	triagerEmail?: Promise<string | null>
 	approval?: {
 		settings: ApprovalOptions
 		shelfCl: number

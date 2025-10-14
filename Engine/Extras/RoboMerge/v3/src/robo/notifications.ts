@@ -477,6 +477,29 @@ export class BotNotifications implements BotEventHandler {
 		return channelsToPostTo
 	}
 
+	async getTriager(triager: string, triagerEmail?: Promise<string|null>) {
+		if (triager && !isUserSlackGroup(triager))
+		{
+			const emailAddress = await triagerEmail
+			if (emailAddress)
+			{
+				const user = await this.slackMessages!.getSlackUser(emailAddress)
+				if (user) {
+					triager = `<@${user}>`
+				}
+				else {
+					triager = `@${triager}`
+					this.botNotificationsLogger.error(`Unable to look up triager from ${triager} (${emailAddress})`)
+				}
+			}
+			else {
+				triager = `@${triager}`
+				this.botNotificationsLogger.error(`Unable to look up email address for triager ${triager}`)
+			}
+		}
+		return triager
+	}
+
 	/** Conflict */
 	// considered if no Slack set up, should continue to add people to notify, but too complicated:
 	//		let's go all in on Slack. Fine for this to be async (but fire and forget)
@@ -508,10 +531,22 @@ export class BotNotifications implements BotEventHandler {
 		const channelPing = await getPingTarget(userEmail, blockage.owner, this.slackMessages)
 
 		const isBotUser = isUserAKnownBot(blockage.owner)
-		const text =
-			blockage.approval ?				`${channelPing}'s change needs to be approved\n\n${blockage.approval.settings.description}` :
-			isBotUser ? 									`Blockage caused by \`${blockage.owner}\` commit!` :
-															`${channelPing}, please resolve the following ${issue}:`
+		let text = ""
+		if (blockage.approval) {
+			text = `${channelPing}'s change needs to be approved\n\n${blockage.approval.settings.description}`
+		}
+		else if (isBotUser) {
+			if (blockage.triager) {
+				const triagerPing = await this.getTriager(blockage.triager, blockage.triagerEmail)
+				if (triagerPing) {
+					text = `${triagerPing} - `
+				}
+			}
+			text += `Blockage caused by \`${blockage.owner}\` commit!`
+		}
+		else {
+			text = `${channelPing}, please resolve the following ${issue}:`
+		}														
 
 		let message = this.makeSlackChannelMessage(
 			`${sourceBranch.name} blocked! (${issue})`,
@@ -679,27 +714,7 @@ export class BotNotifications implements BotEventHandler {
 				}
 			}
 
-			let triager = evt.triager
-			if (triager && !isUserSlackGroup(triager))
-			{
-				const emailAddress = await evt.triagerEmail
-				if (emailAddress)
-				{
-					const user = await this.slackMessages.getSlackUser(emailAddress)
-					if (user) {
-						triager = `<@${user}>`
-					}
-					else {
-						triager = `@${triager}`
-						this.botNotificationsLogger.error(`Unable to look up triager from ${triager} (${emailAddress})`)
-					}
-				}
-				else {
-					triager = `@${triager}`
-					this.botNotificationsLogger.error(`Unable to look up email address for triager ${triager}`)
-				}
-			}
-
+			const triager = await this.getTriager(evt.triager, evt.triagerEmail)
 			const channelPing = await getPingTarget(await evt.ownerEmail, conflict.owner, this.slackMessages)
 
 			const nagMessage: SlackMessage = {

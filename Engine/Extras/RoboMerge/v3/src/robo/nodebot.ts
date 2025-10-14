@@ -2110,9 +2110,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const blockageOccurred = existingBlockage ? existingBlockage.time : new Date
 
 			if (!existingBlockage) {
-				const ownerEmailJustForSlackAtTheMoment = this.p4.getEmail(owner)
+				const ownerEmail = this.p4.getEmail(owner)
+				const triager = this.getBranchProperty("triager")
+				const triagerEmail = triager && this.p4.getEmail(triager)
 				this.conflicts.onBlockage({action: null, change, failure: {kind: 'Syntax error', description: message}, owner,
-					ownerEmail: ownerEmailJustForSlackAtTheMoment, time: blockageOccurred})
+					ownerEmail, triager, triagerEmail, time: blockageOccurred})
 			}
 	
 			// stop the branch
@@ -2184,7 +2186,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const blockageOccurred = existingBlockage ? existingBlockage.time : new Date
 
 		const ownerEmail = this.p4.getEmail(owner)
-		const blockage: Blockage = {change: pending.change, action: pending.action, failure, owner, ownerEmail, time: blockageOccurred, approval}
+		const triager = this.getBranchProperty({targetBranchName: pending.action.branch.upperName, property: "triager"})
+		const triagerEmail = triager && this.p4.getEmail(triager)
+		const blockage: Blockage = {change: pending.change, action: pending.action, failure, owner, ownerEmail, triager, triagerEmail, time: blockageOccurred, approval}
 
 		if (existingBlockage) {
 			this.nodeBotLogger.info(shortMessage + ' (already notified)')
@@ -2229,36 +2233,43 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			this.slackMessages.postNonConflictMessage(opts)
 		}
 	}
+	private getBranchProperty(property: string): any
+	private getBranchProperty(args: {targetBranchName?: string, property: string}): any
+	private getBranchProperty(property_or_args: string | {targetBranchName?: string, property: string}) {
+		const isArgs = typeof(property_or_args) !== 'string'
+		const {targetBranchName, property} = (isArgs ? property_or_args : {targetBranchName: undefined, property: property_or_args})
+		
+		const configKey = property as keyof BotConfig
+		const edgeKey   = property as keyof EdgeOptions
+		const nodeKey   = property as keyof NodeOptions
+
+		let prop: any | null = this.branchGraph.config[configKey]
+		if (targetBranchName) {
+			const targetBranch = this.branchGraph.getBranch(targetBranchName)
+			if (targetBranch && targetBranch.config[nodeKey] !== undefined)
+			{
+				prop = targetBranch.config[nodeKey]
+			}
+
+			const edgeProperties = this.branch.edgeProperties.get(targetBranchName)
+			if (edgeProperties && edgeProperties[edgeKey] !== undefined) {
+				prop = edgeProperties[edgeKey]
+			}
+		}
+		else if (this.branch.config[nodeKey] !== undefined)
+		{
+			prop = this.branch.config[nodeKey]
+		}
+		return prop
+	}
 
 	private async sendNagNotifications() {
 		let naggedSomeone = false
 		const now = Date.now()
 		for (const conflict of this.conflicts.getConflicts()) {
 
-			const getNagProperty = (property:string) => {
-						
-				const configKey = property as keyof BotConfig
-				const edgeKey   = property as keyof EdgeOptions
-				const nodeKey   = property as keyof NodeOptions
-
-				let prop: any | null = this.branchGraph.config[configKey]
-				if (conflict.targetBranchName) {
-					const targetBranch = this.branchGraph.getBranch(conflict.targetBranchName)
-					if (targetBranch && targetBranch.config[nodeKey] !== undefined)
-					{
-						prop = targetBranch.config[nodeKey]
-					}
-
-					const edgeProperties = this.branch.edgeProperties.get(conflict.targetBranchName)
-					if (edgeProperties && edgeProperties[edgeKey] !== undefined) {
-						prop = edgeProperties[edgeKey]
-					}
-				}
-				else if (this.branch.config[nodeKey] !== undefined)
-				{
-					prop = this.branch.config[nodeKey]
-				}
-				return prop
+			const getNagProperty = (property: string) => {
+				return this.getBranchProperty({targetBranchName: conflict.targetBranchName, property})
 			}
 			
 			const nagWhenBlocked = getNagProperty("nagWhenBlocked")
