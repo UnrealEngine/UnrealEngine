@@ -377,6 +377,10 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
 
     if (!BuildResults.HasFailure())
     {
+
+        // Restore to original value after this code, since the code might change it to point to a local variable.  
+        TGuardValue<uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>*>(_PathToSource, _PathToSource);
+
         if (BuildContext._Params._bQualifyIdentifiers)
         {
             // Not nice, but we don't need more than semanic analysis for auto qualification.
