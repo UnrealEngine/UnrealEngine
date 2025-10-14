@@ -59,9 +59,6 @@ UE_API UObject* GetTemplateForInstanceDataObject(const UObject* Instance, const 
 /** Generate a UClass that contains the union of the properties of PropertyTree and OwnerClass. */
 UClass* CreateInstanceDataObjectClass(const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames, UClass* OwnerClass, UObject* Outer);
 
-/** Copy whether each property was set by serialization from one IDO to another. */
-void CopyPropertyValueSerializedData(const FFieldVariant& OldField, void* OldDataPtr, const FFieldVariant& NewField, void* NewDataPtr);
-
 /** Returns whether the object is an IDO. */
 UE_API bool IsInstanceDataObject(const UObject* Object);
 
