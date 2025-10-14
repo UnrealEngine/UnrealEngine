@@ -810,15 +810,17 @@ void SDockTab::CheckTabAllowed()
 
 void SDockTab::RemoveTabFromParent_Internal()
 {
+	// Keep this object alive until the end of this method since it may die by the time RemoveAndDestroyTab returns
+	TSharedRef<SDockTab> This = SharedThis(this);
 	if (ParentPtr.IsValid())
 	{
-		ParentPtr.Pin()->RemoveAndDestroyTab(SharedThis(this), SDockingNode::TabRemoval_Closed);
+		ParentPtr.Pin()->RemoveAndDestroyTab(This, SDockingNode::TabRemoval_Closed);
 	}
 	else if (TSharedPtr<SDockingArea> DockingArea = ParentDockingAreaPtr.Pin())
 	{
 		// Tab is hosted in a panel drawer
 		DockingArea->ClosePanelDrawerForTransfer();
-		DockingArea->RemoveHiddenInactivePanelDrawerTab(SharedThis(this));
+		DockingArea->RemoveHiddenInactivePanelDrawerTab(This);
 	}
 
 	ParentPtr.Reset();
