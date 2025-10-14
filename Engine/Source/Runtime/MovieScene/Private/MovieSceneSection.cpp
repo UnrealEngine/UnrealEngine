@@ -1128,7 +1128,10 @@ void UMovieSceneSection::PostPaste()
 
 	for (UObject* Decoration : GetDecorations())
 	{
-		Decoration->ClearFlags(RF_Transient);
+		if (!Decoration->GetClass() || !Decoration->GetClass()->HasAnyClassFlags(CLASS_Transient))
+		{
+			Decoration->ClearFlags(RF_Transient);
+		}
 	}
 }
 
