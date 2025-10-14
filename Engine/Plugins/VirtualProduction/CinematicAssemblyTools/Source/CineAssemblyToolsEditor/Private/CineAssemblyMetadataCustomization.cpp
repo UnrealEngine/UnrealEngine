@@ -86,12 +86,9 @@ TSharedRef<SWidget> FCineAssemblyMetadataCustomization::MakeStringDefaultValueWi
 					})
 				.ResolvedText_Lambda([&MetadataDesc]()
 					{
-						UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-						FNamingTokenFilterArgs FilterArgs;
-						if (const FString* DefaultValue = MetadataDesc.DefaultValue.TryGet<FString>())
+						if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
 						{
-							FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(*DefaultValue, FilterArgs, {});
-							return Result.EvaluatedText;
+							return FText::FromString(*Value);
 						}
 						return FText::GetEmpty();
 					})

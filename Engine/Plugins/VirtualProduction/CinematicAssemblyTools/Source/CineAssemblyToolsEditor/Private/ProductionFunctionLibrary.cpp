@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "CineAssembly.h"
 #include "CineAssemblyFactory.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
@@ -157,13 +158,29 @@ void UProductionFunctionLibrary::AddMetadataToAssembly(UCineAssembly* Assembly, 
 
 	for (const TPair<FString, FString>& Pair : Metadata)
 	{
+		if (Pair.Key.IsEmpty())
+		{
+			continue;
+		}
+
 		const FAssemblyMetadataDesc* MetadataDesc = Schema ? Algo::FindBy(Schema->AssemblyMetadata, Pair.Key, &FAssemblyMetadataDesc::Key) : nullptr;
 
 		if (MetadataDesc)
 		{
 			if (MetadataDesc->Type == ECineAssemblyMetadataType::String)
 			{
-				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
+				if (MetadataDesc->bEvaluateTokens)
+				{
+					FTemplateString TemplateString;
+					TemplateString.Template = Pair.Value;
+					TemplateString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TemplateString.Template, Assembly);
+
+					Assembly->SetMetadataAsTokenString(Pair.Key, TemplateString);
+				}
+				else
+				{
+					Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
+				}
 			}
 			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Bool)
 			{

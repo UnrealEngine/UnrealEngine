@@ -185,6 +185,23 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 		}
 	}
 
+	// Re-evaluate the assembly's metadata tokens
+	if (const UCineAssemblySchema* Schema = ConfiguredAssembly->GetSchema())
+	{
+		for (const FAssemblyMetadataDesc& MetadataDesc : Schema->AssemblyMetadata)
+		{
+			if (MetadataDesc.Type == ECineAssemblyMetadataType::String && MetadataDesc.bEvaluateTokens)
+			{
+				FTemplateString TemplateString;
+				if (ConfiguredAssembly->GetMetadataAsTokenString(MetadataDesc.Key, TemplateString))
+				{
+					TemplateString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TemplateString.Template, ConfiguredAssembly);
+					ConfiguredAssembly->SetMetadataAsTokenString(MetadataDesc.Key, TemplateString);
+				}
+			}
+		}
+	}
+
 	ConfiguredAssembly->CreateSubAssemblies();
 
 	// Analytics

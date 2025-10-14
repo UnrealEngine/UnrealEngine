@@ -123,147 +123,183 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 		return;
 	}
 
-	// Add a new category for Schema Metadata properties
-	const FText MetadataCategoryName = FText::Format(LOCTEXT("SchemaMetadataCategoryName", "{0} Metadata"), FText::FromString(BaseSchema->SchemaName));
-	IDetailCategoryBuilder& MetadataCategory = DetailBuilder.EditCategory("SchemaMetadata", MetadataCategoryName);
-
-	// Add a property row for each metadata struct in the customized Assembly's base schema
-	for (const FAssemblyMetadataDesc& MetadataDesc : BaseSchema->AssemblyMetadata)
+	// Metadata is editable for new (transient) assemblies, but read-only for existing assemblies, so we customize the details view differently
+	if (CustomizedCineAssembly->GetPackage() == GetTransientPackage())
 	{
-		if (MetadataDesc.Key.IsEmpty())
-		{
-			continue;
-		}
+		// Add a new category for Schema Metadata properties
+		const FText MetadataCategoryName = FText::Format(LOCTEXT("SchemaMetadataCategoryName", "{0} Metadata"), FText::FromString(BaseSchema->SchemaName));
+		IDetailCategoryBuilder& MetadataCategory = DetailBuilder.EditCategory("SchemaMetadata", MetadataCategoryName);
 
-		CustomizedCineAssembly->AddMetadataNamingToken(MetadataDesc.Key);
-
-		TSharedPtr<SWidget> ValueWidget;
-		if (MetadataDesc.Type == ECineAssemblyMetadataType::String)
+		// Add a property row for each metadata struct in the customized Assembly's base schema
+		for (const FAssemblyMetadataDesc& MetadataDesc : BaseSchema->AssemblyMetadata)
 		{
-			ValueWidget = SNew(SBox)
-				.MaxDesiredHeight(120.0f)
+			if (MetadataDesc.Key.IsEmpty())
+			{
+				continue;
+			}
+
+			CustomizedCineAssembly->AddMetadataNamingToken(MetadataDesc.Key);
+
+			TSharedPtr<SWidget> ValueWidget;
+			if (MetadataDesc.Type == ECineAssemblyMetadataType::String)
+			{
+				ValueWidget = SNew(SBox)
+					.MaxDesiredHeight(120.0f)
+					[
+						MakeStringValueWidget(MetadataDesc)
+					];
+			}
+			else if (MetadataDesc.Type == ECineAssemblyMetadataType::Bool)
+			{
+				ValueWidget = SNew(SCheckBox)
+					.IsChecked_Lambda([this, MetadataDesc]()
+						{
+							bool Value;
+							if (!CustomizedCineAssembly->GetMetadataAsBool(MetadataDesc.Key, Value))
+							{
+								Value = MetadataDesc.DefaultValue.Get<bool>();
+							}
+							return Value ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+					.OnCheckStateChanged_Lambda([this, MetadataDesc](ECheckBoxState CheckBoxState)
+						{
+							const bool Value = (CheckBoxState == ECheckBoxState::Checked);
+							CustomizedCineAssembly->SetMetadataAsBool(MetadataDesc.Key, Value);
+						});
+			}
+			else if (MetadataDesc.Type == ECineAssemblyMetadataType::Integer)
+			{
+				ValueWidget = SNew(SNumericEntryBox<int32>)
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.TypeInterface(LeadingZeroTypeInterface)
+					.Value_Lambda([this, MetadataDesc]()
+						{
+							int32 Value;
+							if (!CustomizedCineAssembly->GetMetadataAsInteger(MetadataDesc.Key, Value))
+							{
+								Value = MetadataDesc.DefaultValue.Get<int32>();
+							}
+							return Value;
+						})
+					.OnValueChanged_Lambda([this, MetadataDesc](int32 InValue)
+						{
+							// In order to preserve the desired number of leading zeroes, the integer value is converted to a string using the type interface
+							// and then stored in the assembly as string metadata.
+							const FString ValueString = LeadingZeroTypeInterface->ToString(InValue);
+							CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, ValueString);
+						});
+			}
+			else if (MetadataDesc.Type == ECineAssemblyMetadataType::Float)
+			{
+				ValueWidget = SNew(SNumericEntryBox<float>)
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.Value_Lambda([this, MetadataDesc]()
+						{
+							float Value;
+							if (!CustomizedCineAssembly->GetMetadataAsFloat(MetadataDesc.Key, Value))
+							{
+								Value = MetadataDesc.DefaultValue.Get<float>();
+							}
+							return Value;
+						})
+					.OnValueChanged_Lambda([this, MetadataDesc](float InValue)
+						{
+							CustomizedCineAssembly->SetMetadataAsFloat(MetadataDesc.Key, InValue);
+						});
+			}
+			else if (MetadataDesc.Type == ECineAssemblyMetadataType::AssetPath)
+			{
+				ValueWidget = SNew(SObjectPropertyEntryBox)
+					.AllowedClass(MetadataDesc.AssetClass.ResolveClass())
+					.ThumbnailPool(DetailBuilder.GetThumbnailPool())
+					.AllowCreate(true)
+					.ObjectPath_Lambda([this, MetadataDesc]()
+						{
+							FString Value;
+							if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
+							{
+								Value = MetadataDesc.DefaultValue.Get<FString>();
+							}
+							return Value;
+						})
+					.OnObjectChanged_Lambda([this, MetadataDesc](const FAssetData& InAssetData)
+						{
+							// Store the path of the selected object as a string
+							CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
+						});
+			}
+			else if (MetadataDesc.Type == ECineAssemblyMetadataType::CineAssembly)
+			{
+				ValueWidget = SNew(SObjectPropertyEntryBox)
+					.AllowedClass(UCineAssembly::StaticClass())
+					.ThumbnailPool(DetailBuilder.GetThumbnailPool())
+					.AllowCreate(true)
+					.OnShouldFilterAsset_Raw(this, &FCineAssemblyCustomization::ShouldFilterAssetBySchema, MetadataDesc.SchemaType)
+					.ObjectPath_Lambda([this, MetadataDesc]()
+						{
+							FString Value;
+							if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
+							{
+								Value = MetadataDesc.DefaultValue.Get<FString>();
+							}
+							return Value;
+						})
+					.OnObjectChanged_Lambda([this, MetadataDesc](const FAssetData& InAssetData)
+						{
+							// Store the path of the selected object as a string
+							CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
+						});
+			}
+			else
+			{
+				checkNoEntry();
+			}
+
+			MetadataCategory.AddCustomRow(FText::FromString(MetadataDesc.Key))
+				.NameContent()
 				[
-					MakeStringValueWidget(MetadataDesc)
+					SNew(STextBlock)
+						.Text(FText::FromString(MetadataDesc.Key))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+				.ValueContent()
+				.HAlign(HAlign_Fill)
+				[
+					ValueWidget.ToSharedRef()
 				];
 		}
-		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Bool)
-		{
-			ValueWidget = SNew(SCheckBox)
-				.IsChecked_Lambda([this, MetadataDesc]()
-					{
-						bool Value;
-						if (!CustomizedCineAssembly->GetMetadataAsBool(MetadataDesc.Key, Value))
-						{
-							Value = MetadataDesc.DefaultValue.Get<bool>();
-						}
-						return Value ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-				.OnCheckStateChanged_Lambda([this, MetadataDesc](ECheckBoxState CheckBoxState)
-					{
-						const bool Value = (CheckBoxState == ECheckBoxState::Checked);
-						CustomizedCineAssembly->SetMetadataAsBool(MetadataDesc.Key, Value);
-					});
-		}
-		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Integer)
-		{
-			ValueWidget = SNew(SNumericEntryBox<int32>)
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				.TypeInterface(LeadingZeroTypeInterface)
-				.Value_Lambda([this, MetadataDesc]()
-					{
-						int32 Value;
-						if (!CustomizedCineAssembly->GetMetadataAsInteger(MetadataDesc.Key, Value))
-						{
-							Value = MetadataDesc.DefaultValue.Get<int32>();
-						}
-						return Value;
-					})
-				.OnValueChanged_Lambda([this, MetadataDesc](int32 InValue)
-					{
-						// In order to preserve the desired number of leading zeroes, the integer value is converted to a string using the type interface
-						// and then stored in the assembly as string metadata.
-						const FString ValueString = LeadingZeroTypeInterface->ToString(InValue);
-						CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, ValueString);
-					});
-		}
-		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Float)
-		{
-			ValueWidget = SNew(SNumericEntryBox<float>)
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				.Value_Lambda([this, MetadataDesc]()
-					{
-						float Value;
-						if (!CustomizedCineAssembly->GetMetadataAsFloat(MetadataDesc.Key, Value))
-						{
-							Value = MetadataDesc.DefaultValue.Get<float>();
-						}
-						return Value;
-					})
-				.OnValueChanged_Lambda([this, MetadataDesc](float InValue)
-					{
-						CustomizedCineAssembly->SetMetadataAsFloat(MetadataDesc.Key, InValue);
-					});
-		}
-		else if (MetadataDesc.Type == ECineAssemblyMetadataType::AssetPath)
-		{
-			ValueWidget = SNew(SObjectPropertyEntryBox)
-				.AllowedClass(MetadataDesc.AssetClass.ResolveClass())
-				.ThumbnailPool(DetailBuilder.GetThumbnailPool())
-				.AllowCreate(true)
-				.ObjectPath_Lambda([this, MetadataDesc]()
-					{
-						FString Value;
-						if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
-						{
-							Value = MetadataDesc.DefaultValue.Get<FString>();
-						}
-						return Value;
-					})
-				.OnObjectChanged_Lambda([this, MetadataDesc](const FAssetData& InAssetData)
-					{
-						// Store the path of the selected object as a string
-						CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
-					});
-		}
-		else if (MetadataDesc.Type == ECineAssemblyMetadataType::CineAssembly)
-		{
-			ValueWidget = SNew(SObjectPropertyEntryBox)
-				.AllowedClass(UCineAssembly::StaticClass())
-				.ThumbnailPool(DetailBuilder.GetThumbnailPool())
-				.AllowCreate(true)
-				.OnShouldFilterAsset_Raw(this, &FCineAssemblyCustomization::ShouldFilterAssetBySchema, MetadataDesc.SchemaType)
-				.ObjectPath_Lambda([this, MetadataDesc]()
-					{
-						FString Value;
-						if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
-						{
-							Value = MetadataDesc.DefaultValue.Get<FString>();
-						}
-						return Value;
-					})
-				.OnObjectChanged_Lambda([this, MetadataDesc](const FAssetData& InAssetData)
-					{
-						// Store the path of the selected object as a string
-						CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
-					});
-		}
-		else
-		{
-			checkNoEntry();
-		}
+	}
+	else
+	{
+		const FText MetadataCategoryName = LOCTEXT("AllMetadataCategoryName", "Metadata");
+		IDetailCategoryBuilder& MetadataCategory = DetailBuilder.EditCategory("SchemaMetadata", MetadataCategoryName);
 
-		MetadataCategory.AddCustomRow(FText::FromString(MetadataDesc.Key))
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(FText::FromString(MetadataDesc.Key))
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			.HAlign(HAlign_Fill)
-			[
-				ValueWidget.ToSharedRef()
-			];
+		for (const FString& MetadataKey : CustomizedCineAssembly->GetMetadataKeys())
+		{
+			if (MetadataKey.IsEmpty())
+			{
+				continue;
+			}
+
+			FString Value;
+			if (CustomizedCineAssembly->GetMetadataAsString(MetadataKey, Value))
+			{
+				MetadataCategory.AddCustomRow(FText::FromString(MetadataKey))
+					.NameContent()
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString(MetadataKey))
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+					.ValueContent()
+					.HAlign(HAlign_Fill)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString(Value))
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					];
+			}
+		}
 	}
 }
 
@@ -337,27 +373,45 @@ TSharedRef<SWidget> FCineAssemblyCustomization::MakeStringValueWidget(const FAss
 			.AllowMultiLine(true)
 			.Text_Lambda([this, MetadataDesc]() -> FText
 				{
-					FString Value;
-					const bool bEvaluateTokens = false;
-					if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value, bEvaluateTokens))
+					FTemplateString Value;
+					if (!CustomizedCineAssembly->GetMetadataAsTokenString(MetadataDesc.Key, Value))
 					{
-						Value = MetadataDesc.DefaultValue.Get<FString>();
+						Value.Template = MetadataDesc.DefaultValue.Get<FString>();
 					}
-					return FText::FromString(Value);
+					return FText::FromString(Value.Template);
 				})
 			.ResolvedText_Lambda([this, MetadataDesc]()
 				{
 					FString Value;
 					if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
 					{
-						Value = MetadataDesc.DefaultValue.Get<FString>();
+						return FText::GetEmpty();
 					}
 					return FText::FromString(Value);
 				})
 			.OnTextCommitted_Lambda([this, MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
 				{
-					CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InText.ToString());
+					FTemplateString TemplateString;
+					CustomizedCineAssembly->GetMetadataAsTokenString(MetadataDesc.Key, TemplateString);
+					TemplateString.Template = InText.ToString();
+					CustomizedCineAssembly->SetMetadataAsTokenString(MetadataDesc.Key, TemplateString);
 				});
+
+		constexpr float TimerFrequency = 1.0f;
+		StringValueWidget->RegisterActiveTimer(TimerFrequency, FWidgetActiveTimerDelegate::CreateLambda([this, MetadataDesc](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
+			{
+				FTemplateString Value;
+				if (!CustomizedCineAssembly->GetMetadataAsTokenString(MetadataDesc.Key, Value))
+				{
+					Value.Template = MetadataDesc.DefaultValue.Get<FString>();
+				}
+
+				EvaluateTokenString(Value);
+				CustomizedCineAssembly->SetMetadataAsTokenString(MetadataDesc.Key, Value);
+
+				return EActiveTimerReturnType::Continue;
+			}));
+
 	}
 
 	return StringValueWidget.ToSharedRef();

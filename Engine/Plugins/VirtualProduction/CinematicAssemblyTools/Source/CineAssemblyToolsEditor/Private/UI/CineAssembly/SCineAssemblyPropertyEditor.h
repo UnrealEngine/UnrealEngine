@@ -7,6 +7,8 @@
 #include "CineAssembly.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
+struct FPropertyAndParent;
+
 /** 
  * A panel that displays the editable properties of a Cine Assembly asset 
  */
@@ -44,6 +46,9 @@ private:
 
 	/** Creates the widget to display for the Overview tab */
 	TSharedRef<SWidget> MakeOverviewWidget();
+
+	/** Filter used by the Details View to determine which properties to show */
+	bool IsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
 
 	/** Filter used by the Details View to determine which custom rows to show */
 	bool IsCustomRowVisible(FName RowName, FName ParentName);

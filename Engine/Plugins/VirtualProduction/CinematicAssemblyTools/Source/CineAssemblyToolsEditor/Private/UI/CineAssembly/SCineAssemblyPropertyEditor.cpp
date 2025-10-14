@@ -7,6 +7,7 @@
 #include "CineAssemblyToolsStyle.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
+#include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Widgets/Input/SSegmentedControl.h"
@@ -71,6 +72,7 @@ TSharedRef<SWidget> SCineAssemblyPropertyEditor::BuildUI()
 	DetailsViewArgs.bHideSelectionTip = true;
 
 	TSharedRef<IDetailsView> DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
+	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SCineAssemblyPropertyEditor::IsPropertyVisible));
 	DetailsView->SetIsCustomRowVisibleDelegate(FIsCustomRowVisible::CreateSP(this, &SCineAssemblyPropertyEditor::IsCustomRowVisible));
 
 	DetailsView->SetObject(CineAssembly, true);
@@ -117,6 +119,16 @@ TSharedRef<SWidget> SCineAssemblyPropertyEditor::BuildUI()
 					TabSwitcher.ToSharedRef()
 				]
 		];
+}
+
+bool SCineAssemblyPropertyEditor::IsPropertyVisible(const FPropertyAndParent& PropertyAndParent)
+{
+	const FName PropertyName = PropertyAndParent.Property.GetFName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssembly, InstanceMetadata))
+	{
+		return false;
+	}
+	return true;
 }
 
 bool SCineAssemblyPropertyEditor::IsCustomRowVisible(FName RowName, FName ParentName)
