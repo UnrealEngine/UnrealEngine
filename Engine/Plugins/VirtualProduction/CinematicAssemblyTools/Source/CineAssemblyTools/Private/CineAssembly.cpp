@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CineAssemblyNamingTokens.h"
 #include "HAL/FileManager.h"
+#include "JsonObjectConverter.h"
 #include "LevelSequenceShotMetaDataLibrary.h"
 #include "MovieScene.h"
 #include "NamingTokensEngineSubsystem.h"
@@ -216,8 +217,18 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 		{
 			if (MetadataDesc.DefaultValue.IsType<FString>())
 			{
-				const FString& DefaultValue = MetadataDesc.DefaultValue.Get<FString>();
-				SetMetadataAsString(MetadataDesc.Key, DefaultValue);
+				if (MetadataDesc.bEvaluateTokens)
+				{
+					FTemplateString DefaultTemplateString;
+					DefaultTemplateString.Template = MetadataDesc.DefaultValue.Get<FString>();
+					DefaultTemplateString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(DefaultTemplateString.Template, this);
+					SetMetadataAsTokenString(MetadataDesc.Key, DefaultTemplateString);
+				}
+				else
+				{
+					const FString& DefaultValue = MetadataDesc.DefaultValue.Get<FString>();
+					SetMetadataAsString(MetadataDesc.Key, DefaultValue);
+				}
 			}
 			else if (MetadataDesc.DefaultValue.IsType<bool>())
 			{
@@ -574,10 +585,25 @@ FString UCineAssembly::GetFullMetadataString() const
 	return JsonString;
 }
 
+TArray<FString> UCineAssembly::GetMetadataKeys() const
+{
+	TArray<FString> Keys;
+	MetadataJsonObject->Values.GetKeys(Keys);
+	return Keys;
+}
+
 void UCineAssembly::SetMetadataAsString(FString InKey, FString InValue)
 {
 	Modify();
 	MetadataJsonObject->SetStringField(InKey, InValue);
+	AddMetadataNamingToken(InKey);
+}
+
+void UCineAssembly::SetMetadataAsTokenString(FString InKey, FTemplateString InValue)
+{
+	Modify();
+	TSharedPtr<FJsonObject> TemplateStringObject = FJsonObjectConverter::UStructToJsonObject<FTemplateString>(InValue);
+	MetadataJsonObject->SetObjectField(InKey, TemplateStringObject);
 	AddMetadataNamingToken(InKey);
 }
 
@@ -604,23 +630,31 @@ void UCineAssembly::SetMetadataAsFloat(FString InKey, float InValue)
 
 bool UCineAssembly::GetMetadataAsString(FString InKey, FString& OutValue) const
 {
-	return GetMetadataAsString(InKey, OutValue, true /* bEvaluateTokens */);
-}
-
-bool UCineAssembly::GetMetadataAsString(FString InKey, FString& OutValue, bool bEvaluateTokens) const
-{
 	if (!MetadataJsonObject->TryGetStringField(InKey, OutValue))
 	{
-		OutValue = TEXT("");
+		FTemplateString TemplateString;
+		if (!GetMetadataAsTokenString(InKey, TemplateString))
+		{
+			OutValue = TEXT("");
+			return false;
+		}
+
+		OutValue = TemplateString.Resolved.ToString();
+	}
+	return true;
+}
+
+bool UCineAssembly::GetMetadataAsTokenString(FString InKey, FTemplateString& OutValue) const
+{
+	const TSharedPtr<FJsonObject>* TemplateStringObject;
+	if (!MetadataJsonObject->TryGetObjectField(InKey, TemplateStringObject))
+	{
+		OutValue.Template = TEXT("");
+		OutValue.Resolved = FText::GetEmpty();
 		return false;
 	}
 
-	if (bEvaluateTokens)
-	{
-		// Resolve any tokens in the returned string
-		OutValue = UCineAssemblyNamingTokens::GetResolvedText(OutValue, const_cast<UCineAssembly*>(this)).ToString();
-	}
-
+	FJsonObjectConverter::JsonObjectToUStruct<FTemplateString>(TemplateStringObject->ToSharedRef(), &OutValue);
 	return true;
 }
 
