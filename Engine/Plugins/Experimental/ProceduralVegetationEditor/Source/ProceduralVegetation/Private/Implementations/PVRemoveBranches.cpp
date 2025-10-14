@@ -38,8 +38,7 @@ namespace PV::Facades
 				continue;
 
 			const int32 RootPointIndex = TrunkPoints[0];
-			const int32 RootHierarchyGeneration =  InBranchFacade.GetHierarchyGenerationNumber(RootPointIndex);
-			
+			const int32 RootHierarchyGeneration =  InBranchFacade.GetHierarchyGenerationNumber(TrunkIndex);
 			const TArray<int>& RootBudDevelopment = InPointFacade.GetBudDevelopment(RootPointIndex);
 
 			float MaxValue = std::numeric_limits<float>::lowest();

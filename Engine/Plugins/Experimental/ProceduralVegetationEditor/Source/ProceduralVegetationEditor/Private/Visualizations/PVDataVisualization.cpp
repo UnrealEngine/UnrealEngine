@@ -89,7 +89,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		{
 			InOutParams.Scene->HandleToggleGrid();
 		}
-		if (!InOutParams.Scene->IsEnvironmentEnabled())
+		if (InOutParams.Scene->IsEnvironmentEnabled())
 		{
 			InOutParams.Scene->HandleToggleEnvironment();
 		}
