@@ -551,7 +551,10 @@ static void TrackDefaultInitializedPropertiesInSubobject(UObject* Subobject, con
 
 void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 {
-	check(DefaultData);
+	if (!DefaultData)
+	{
+		return;
+	}
 
 	if (HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
