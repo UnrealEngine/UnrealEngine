@@ -139,11 +139,11 @@ FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinu
 	return ContinuingProperties;
 }
 
-void UPoseSearchInteractionLibrary::GetMotionMatchInteractionConstraint(const UObject* AnimContext, FName BoneName, float& OutDesiredReach, FTransform& OutTransform, bool& OutIsValid, bool bCompareOwningActors)
+void UPoseSearchInteractionLibrary::GetMotionMatchInteractionConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool& OutIsValid, bool bCompareOwningActors)
 {
 	if (UPoseSearchInteractionSubsystem* InteractionSubsystem = UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(AnimContext))
 	{
-		OutIsValid = InteractionSubsystem->GetConstraint(AnimContext, BoneName, OutDesiredReach, OutTransform, bCompareOwningActors);
+		OutIsValid = InteractionSubsystem->GetConstraint(AnimContext, SocketName, OutDesiredReach, OutTransform, bCompareOwningActors);
 	}
 	else
 	{

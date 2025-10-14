@@ -130,22 +130,22 @@ class UAnimNotifyState_PoseSearchConstraint : public UAnimNotifyState_PoseSearch
 
 public:
 	UPROPERTY(EditAnywhere, Category = Config)
-	FName FromBoneName;
+	FName FromSocketName;
 
 	UPROPERTY(EditAnywhere, Category = Config)
-	FName FromBoneRole;
+	FName FromSocketRole;
 	
 	UPROPERTY(EditAnywhere, Category = Config)
-	FName ToBoneName;
+	FName ToSocketName;
 	
 	UPROPERTY(EditAnywhere, Category = Config)
-	FName ToBoneRole;
+	FName ToSocketRole;
 
-	// who should translate to reach full aligment? FromBone or ToBone? If TranslationWeight is 0 FromBone will move 100% and ToBone 0%, if TranslationWeight is 1 FromBone will move 0% and ToBone 100%,
+	// who should translate to reach full aligment? FromSocket or ToSocket? If TranslationWeight is 0 FromSocket will move 100% and ToSocket 0%, if TranslationWeight is 1 FromSocket will move 0% and ToSocket 100%,
 	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
 	float TranslationWeight = 0.f;
 	
-	// who should rotate to reach full aligment? FromBone or ToBone? If RotationWeight is 0 FromBone will move 100% and ToBone 0%, if RotationWeight is 1 FromBone will move 0% and ToBone 100%,
+	// who should rotate to reach full aligment? FromSocket or ToSocket? If RotationWeight is 0 FromSocket will move 100% and ToSocket 0%, if RotationWeight is 1 FromSocket will move 0% and ToSocket 100%,
 	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
 	float RotationWeight = 0.f;
 

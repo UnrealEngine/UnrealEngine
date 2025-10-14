@@ -4,6 +4,7 @@
 
 #include "Engine/EngineBaseTypes.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
+#include "PoseSearch/PoseSearchConstraints.h"
 #include "PoseSearch/PoseSearchInteractionAvailability.h"
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchLibrary.h"
@@ -33,6 +34,7 @@ struct FInteractionSearchContextBase
 	const FRole GetRole(int32 Index) const { return Roles[Index]; }
 	const UPoseSearchDatabase* GetDatabase() const { return Database; }
 	const TConstArrayView<FRole> GetRoles() const { return Roles; }
+	const TConstArrayView<TObjectPtr<const UObject>> GetAnimContexts() const { return AnimContexts; }
 
 	bool IsDisableCollisions() const { return bDisableCollisions; }
 
@@ -62,60 +64,6 @@ private:
 	bool bDisableCollisions = false;
 	enum { InvalidCachedHashForEquivalence = 0 };
 	uint32 CachedHashForEquivalence = InvalidCachedHashForEquivalence;
-};
-
-struct FConstraint
-{
-	FConstraint() = default;
-	FConstraint(const FConstraint& Other) = default;
-	FConstraint(FConstraint&& Other) = default;
-	FConstraint& operator=(const FConstraint& Other) = default;
-	FConstraint& operator=(FConstraint&& Other) = default;
-
-	FConstraint(const UAnimNotifyState_PoseSearchConstraint* ConstraintNotifyState);
-	bool operator==(const FConstraint& Other) const;
-	const FTransform* GetBoneTransform(FRole Role, FName BoneName) const;
-
-	FName FromBoneName;
-	FName FromBoneRole;
-	FName ToBoneName;
-	FName ToBoneRole;
-
-	// who should translate to reach full aligment? FromBone or ToBone? If TranslationWeight is 0 FromBone will move 100% and ToBone 0%, if TranslationWeight is 1 FromBone will move 0% and ToBone 100%,
-	float TranslationWeight = 0.f;
-	
-	// who should rotate to reach full aligment? FromBone or ToBone? If RotationWeight is 0 FromBone will move 100% and ToBone 0%, if RotationWeight is 1 FromBone will move 0% and ToBone 100%,
-	float RotationWeight = 0.f;
-
-	// rump up time used to calculate the desired reach for this constraint 
-	// (it doesn't start at the beginning of this notify state, BUT when this notify state is first seen, since MM can jump into a random frame of the animation containing the notify state)
-	float RampUpTime = 0.2f;
-
-	// cool down time used to calculate the desired reach for this constraint
-	// (it doesn't start at the end of this notify state, BUT when this notify state gets out of scope
-	// (ultimately getting out of scope when reaching the notify state end time minus CoolDownTime, since MM can jump into a random frame of the animation containing the notify state)
-	float CoolDownTime = 0.2f;
-
-	FTransform FromBoneTransform;
-	FTransform ToBoneTransform;
-
-	float DesiredReach = 0.f;
-};
-
-struct FConstraints
-{
-	// @todo: mitigate / budget allocations properly
-	enum { NumPreallocatedContraints = 4 };
-
-	void ProcessAll(float DeltaTime, const FSearchResult& SearchResult, const FInteractionSearchContext& SearchContext, const FConstraints* SearchContextPreviousConstraints);
-
-	bool GetConstraint(FRole Role, FName BoneName, float& OutDesiredReach, FTransform& OutTransform) const;
-
-private:
-	int32 Num() const;
-	const FConstraint* Find(const FConstraint& Constraint) const;
-	FConstraint* Find(const FConstraint& Constraint);
-	TArray<FConstraint, TInlineAllocator<NumPreallocatedContraints>> Constraints;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -256,7 +204,7 @@ struct FInteractionIsland
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	void UpdateConstraints(float DeltaTime);
-	bool GetConstraint(const UObject* AnimContext, FName BoneName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors = false) const;
+	bool GetConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors = false) const;
 
 private:
 #if ENABLE_ANIM_DEBUG

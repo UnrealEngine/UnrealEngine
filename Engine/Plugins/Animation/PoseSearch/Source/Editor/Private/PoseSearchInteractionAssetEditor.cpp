@@ -4,17 +4,18 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "AnimPreviewInstance.h"
 #include "AssetEditorModeManager.h"
-#include "PoseSearch/PoseSearchInteractionAsset.h"
-#include "PoseSearchEditor.h"
 #include "Components/StaticMeshComponent.h"
-#include "Framework/Application/SlateApplication.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/WorldSettings.h"
 #include "Modules/ModuleManager.h"
+#include "PoseSearch/PoseSearchConstraints.h"
+#include "PoseSearch/PoseSearchInteractionAsset.h"
+#include "PoseSearchEditor.h"
 #include "PreviewProfileController.h"
 #include "PropertyEditorModule.h"
-#include "Styling/AppStyle.h"
 #include "SSimpleTimeSlider.h"
+#include "Styling/AppStyle.h"
 #include "UnrealWidget.h"
 #include "Viewports.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -324,9 +325,20 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 	
 	FRoleToIndex PreviewActorRoleToIndex;
 	PreviewActorRoleToIndex.Reserve(PreviewActors.Num());
+
+	TArray<TObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
+	AnimContexts.SetNum(NumRoles);
+
+	TArray<FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
+	Roles.SetNum(NumRoles);
+
 	for (int32 PreviewActorIndex = 0; PreviewActorIndex < PreviewActors.Num(); ++PreviewActorIndex)
 	{
 		PreviewActorRoleToIndex.Add(PreviewActors[PreviewActorIndex].GetRole()) = PreviewActorIndex;
+
+		FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];
+		AnimContexts[PreviewActorIndex] = PreviewActor.GetAnimPreviewInstance();
+		Roles[PreviewActorIndex] = PreviewActor.GetRole();
 	}
 
 	// testing CalculateWarpTransforms
@@ -334,9 +346,7 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 	if (InteractionAsset->bEnableDebugWarp && PreviewActors.Num() == NumRoles)
 	{
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorTransforms;
-		TArray<TObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> DebugAnimContexts;
 		ActorTransforms.SetNum(NumRoles);
-		DebugAnimContexts.SetNum(NumRoles);
 		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
 		{
 			const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
@@ -346,14 +356,13 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 			check(PreviewActor.GetRole() == InteractionAssetRole);
 
 			ActorTransforms[InteractionAssetRoleIndex] = PreviewActor.GetDebugActorTransformFromSampler();
-			DebugAnimContexts[InteractionAssetRoleIndex] = PreviewActor.GetAnimPreviewInstance();
 		}
 
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorTransforms;
 		FullAlignedActorTransforms.SetNum(NumRoles);
 		const TConstArrayView<const UMirrorDataTable*> MirrorDataTables;
 		const TConstArrayView<bool> RelevantRoleIndexes;
-		InteractionAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, DebugAnimContexts);
+		InteractionAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, AnimContexts);
 
 		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
 		{
@@ -368,6 +377,23 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
+
+	// extracting and drawing Constraints
+	
+	// @todo: fill up those parameters
+	const FVector BlendParameters = FVector::ZeroVector;
+	const bool bIsMirrored = false;
+
+	FConstraints Constraints;
+	Constraints.ProcessAll(InteractionAsset, StepDeltaTime, PlayTime, bIsMirrored, BlendParameters, AnimContexts, Roles);
+	
+	if (const UWorld* World = GetWorld())
+	{
+		for (const FConstraint& Constraint : Constraints.GetAll())
+		{
+			DrawDebugLine(World, Constraint.FromSocketTransform.GetTranslation(), Constraint.ToSocketTransform.GetTranslation(), FColor::Red, false, -1.f, SDPG_Foreground);
+		}
+	}
 }
 
 void FInteractionAssetViewModel::RemovePreviewActors()

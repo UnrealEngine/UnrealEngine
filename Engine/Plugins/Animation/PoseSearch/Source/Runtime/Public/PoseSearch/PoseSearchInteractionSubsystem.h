@@ -110,7 +110,7 @@ public:
 
 	// use bCompareOwningActors = true in case you're querying the UPoseSearchInteractionSubsystem from a different AnimContext, 
 	// for example when using this API from a different ABP from a different skeletal mesh component
-	bool GetConstraint(const UObject* AnimContext, FName BoneName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors = false);
+	bool GetConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors = false);
 
 private:
 #if ENABLE_ANIM_DEBUG

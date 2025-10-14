@@ -1392,13 +1392,13 @@ const UE::PoseSearch::FConstraints* UPoseSearchInteractionSubsystem::GetConstrai
 	return nullptr;
 }
 
-bool UPoseSearchInteractionSubsystem::GetConstraint(const UObject* AnimContext, FName BoneName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors)
+bool UPoseSearchInteractionSubsystem::GetConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors)
 {
 	using namespace UE::PoseSearch;
 
 	if (const FInteractionIsland* Island = FindIsland(AnimContext, bCompareOwningActors))
 	{
-		return Island->GetConstraint(AnimContext, BoneName, OutDesiredReach, OutTransform, bCompareOwningActors);
+		return Island->GetConstraint(AnimContext, SocketName, OutDesiredReach, OutTransform, bCompareOwningActors);
 	}
 	
 	OutDesiredReach = 0.f;
