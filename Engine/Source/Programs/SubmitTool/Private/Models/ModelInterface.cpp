@@ -14,6 +14,7 @@
 #include "Configuration/Configuration.h"
 #include "SourceControlOperations.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/FileManagerGeneric.h"
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
 #include "Telemetry/TelemetryService.h"
@@ -1276,36 +1277,46 @@ void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBa
 		}
 	}
 
-	if (bRequiresShelve && ChangelistService->GetShelvedFilesDepotPaths() != ChangelistService->GetFilesDepotPaths())
+	if (bRequiresShelve)
 	{
 		if (ChangelistService->GetShelvedFilesDepotPaths().Num() != 0)
 		{
-			const FText TextTitle = FText::FromString(TEXT("Validation requires a shelf"));
-			const FText TextDescription = FText::FromString(TEXT("Some validations require a shelf, there are already shelved files in this changelist that differ from the local content.\n\nDo you want to delete and recreate your shelf from the latest changes in your local files for use in the preflight?"));
-
-			EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Re-shelve files"), TEXT("Use existing Shelve")});
-
-			if (DialogResult == EDialogFactoryResult::FirstButton)
+			FDateTime LastModifiedFile;
+			FFileManagerGeneric FileManager;
+			for (const FSourceControlStateRef& File : ChangelistService->GetFilesInCL())
 			{
-				ChangelistService->DeleteShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc, this](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-					ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {	ValidationFunc(); }));
-					}));
+				FString Filename = File->GetFilename();
+				FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
+				if (FileModifiedDate.bIsValid && FileModifiedDate.ModificationTime > LastModifiedFile)
+				{
+					LastModifiedFile = FileModifiedDate.ModificationTime;
+				}
 			}
-			else
+
+			if (ChangelistService->GetLastShelfDateTime() < LastModifiedFile)
 			{
-				ValidationFunc();
-			}
+				const FText TextTitle = FText::FromString(TEXT("Validation requires a shelf"));
+				const FText TextDescription = FText::FromString(TEXT("Some validations require a shelf, there are already shelved files in this changelist that differ from the local content.\n\nDo you want to delete and recreate your shelf from the latest changes in your local files for use in the preflight?"));
+
+				EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Re-shelve files"), TEXT("Use existing Shelve")});
+
+				if (DialogResult == EDialogFactoryResult::FirstButton)
+				{
+					ChangelistService->DeleteShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc, this](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
+						ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) { ValidationFunc(); }));
+						}));
+					return;
+				}
+			}			
 		}
 		else
 		{
-			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {	ValidationFunc(); }));
+			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) { ValidationFunc(); }));
+			return;
 		}
+	}
 
-	}
-	else
-	{
-		ValidationFunc();
-	}
+	ValidationFunc();
 }
 
 void FModelInterface::ToggleValidator(const FName& ValidatorId)

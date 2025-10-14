@@ -67,6 +67,11 @@ public:
 		return true;
 	}
 
+	const FDateTime& GetLastShelfDateTime() const
+	{
+		return LastShelfTime;
+	}
+
 	const TArray<FSourceControlStateRef>& GetFilesInCL() const
 	{
 		return FilesInCL;
@@ -130,6 +135,7 @@ private:
 	FText OriginalDescription;
 	FString CLDescription;
 	ISourceControlProvider* CachedSCCProvider;
+	FDateTime LastShelfTime = FDateTime::MinValue();
 	const TSharedPtr<ISTSourceControlService> SourceControlService;
 
 	void FindInitialChangelistsAsync();

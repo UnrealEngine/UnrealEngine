@@ -487,6 +487,7 @@ void FChangelistService::CreateShelvedFiles(const FSourceControlOperationComplet
 			{
 				ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
 				ShelvedFilesDepotPaths.Reset(ShelvedFilesInCL.Num());
+				LastShelfTime = FDateTime::UtcNow();
 				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s create shelved operation succeeded"), *GetCLID());
 			}
 			else if(Result == ECommandResult::Cancelled)
