@@ -11,6 +11,9 @@
 // Fired after the actor lands on a valid surface. First param is the name of the mode this actor is in after landing. Second param is the hit result from hitting the floor.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FChaosMover_OnLanded, const FName&, NextMovementModeName, const FHitResult&, HitResult);
 
+// Fired after the actor jumps. First param is the starting jump height.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FChaosMover_OnJumped, float, StartingJumpHeight);
+
 
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class UChaosCharacterMoverComponent : public UCharacterMoverComponent
@@ -30,6 +33,10 @@ public:
 	// Broadcast when this actor lands on a valid surface.
 	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover")
 	FChaosMover_OnLanded OnLanded;
+
+	// Broadcast when this actor jumps.
+	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover")
+	FChaosMover_OnJumped OnJumped;
 
 	// Launch the character using either impulse or velocity
 	// Note: This will only trigger a launch if a launch transition is implemented on the current movement mode
