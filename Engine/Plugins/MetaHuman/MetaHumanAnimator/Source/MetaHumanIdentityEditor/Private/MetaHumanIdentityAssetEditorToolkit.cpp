@@ -188,7 +188,7 @@ FText FMetaHumanIdentityAssetEditorToolkit::GetToolkitToolTipText() const
 
 FString FMetaHumanIdentityAssetEditorToolkit::GetWorldCentricTabPrefix() const
 {
-	return LOCTEXT("WorldCentricTabPrefix", "MetaHuman ").ToString();
+	return LOCTEXT("WorldCentricTabPrefix", "MetaHuman").ToString();
 }
 
 FLinearColor FMetaHumanIdentityAssetEditorToolkit::GetWorldCentricTabColorScale() const
@@ -1107,7 +1107,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandlePromotedFrameAdded(UMetaHumanId
 					FSuppressableWarningDialog::FSetupInfo Info(
 						FText::Format(LOCTEXT("UnsupportedRHIMessage", "Unable to track the promoted frame with the current RHI. To enable tracking make sure the RHI is set to {0}."), FMetaHumanSupportedRHI::GetSupportedRHINames()),
 						LOCTEXT("UnsupportedRHITitle", "Unable to track"),
-						TEXT("SupressUnsupportedRHIMessage"));
+						TEXT("SuppressUnsupportedRHIMessage"));
 
 					Info.ConfirmText = LOCTEXT("OkText", "OK");
 
@@ -1120,7 +1120,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandlePromotedFrameAdded(UMetaHumanId
 				FSuppressableWarningDialog::FSetupInfo Info(
 					LOCTEXT("MissingAuthoringObjectsMessage", "Unable to track the promoted frame since authoring objects are not present"),
 					LOCTEXT("MissingAuthoringObjectsTitle", "Unable to track"),
-					TEXT("SupressMissingAuthoringObjectsMessage"));
+					TEXT("SuppressMissingAuthoringObjectsMessage"));
 
 				Info.ConfirmText = LOCTEXT("OkText", "OK");
 
