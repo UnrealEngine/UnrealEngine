@@ -147,6 +147,7 @@ struct FRigUnit_MultiFABRIK : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input, CustomWidget = "BoneName"))
 	FName RootBone;
 
+	// The list of effectors to use for the solver
 	UPROPERTY(meta = (Input))
 	TArray<FRigUnit_MultiFABRIK_EndEffector> Effectors;
 

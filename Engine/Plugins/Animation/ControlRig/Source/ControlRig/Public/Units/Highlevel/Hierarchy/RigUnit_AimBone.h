@@ -473,13 +473,16 @@ struct FRigUnit_AimConstraintLocalSpaceOffset: public FRigUnit_HighlevelBaseMuta
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigUnit_AimConstraint_WorldUp WorldUp;
-	
+
+	// The array of parents to constaint this aim to
 	UPROPERTY(meta = (Input, ExpandByDefault, DefaultArraySize = 1))
 	TArray<FConstraintParent> Parents;
 
+	// The advanced settings to use for the constraint
 	UPROPERTY(meta = (Input))
 	FRigUnit_AimConstraint_AdvancedSettings AdvancedSettings;
-	
+
+	// The weight to use when applying the resulting transform to the child
 	UPROPERTY(meta = (Input))
 	float Weight;
 	

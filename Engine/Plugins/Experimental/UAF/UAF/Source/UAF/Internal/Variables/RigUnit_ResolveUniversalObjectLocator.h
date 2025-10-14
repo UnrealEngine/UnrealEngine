@@ -19,9 +19,11 @@ struct FRigUnit_ResolveUniversalObjectLocator : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The object locator to resolve
 	UPROPERTY(meta = (Input))
 	FUniversalObjectLocator Locator;
 
+	// The resulting resolved object
 	UPROPERTY(meta = (Output))
 	TObjectPtr<UObject> Object;
 };

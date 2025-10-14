@@ -16,9 +16,11 @@ struct FRigUnit_IsAnimBPDriven : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	void Execute();
 
+	// The mesh component to check
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	TObjectPtr<USkeletalMeshComponent> MeshComponent;
 
+	// True if the skeletal mesh component is being driven by an Animation Blueprint
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Output))
 	bool Result = false;
 };

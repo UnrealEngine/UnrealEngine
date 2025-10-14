@@ -8,7 +8,10 @@
 
 #define UE_API CONTROLRIG_API
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy"))
+/*
+ * The base class for all pure dynamic hierarchy nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy", DocumentationPolicy = "Strict"))
 struct FRigUnit_DynamicHierarchyBase : public FRigUnit
 {
 	GENERATED_BODY()
@@ -19,7 +22,10 @@ struct FRigUnit_DynamicHierarchyBase : public FRigUnit
 		FString* OutErrorMessage = nullptr);
 };
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy"))
+/*
+ * The base class for all mutable dynamic hierarchy nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy", DocumentationPolicy = "Strict"))
 struct FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -343,18 +349,23 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	// The namespace to use when importing bones and curves
 	UPROPERTY(meta = (Input))
 	FName NameSpace;
 
+	// If True the curves will be imported
 	UPROPERTY(meta = (Input))
 	bool bIncludeCurves;
 
+	// If true the mesh sockets will be imported
 	UPROPERTY(meta = (Input))
 	bool bIncludeMeshSockets;
 
+	// If true virtual bones will be imported
 	UPROPERTY(meta = (Input))
 	bool bIncludeVirtualBones;
 
+	// The resulting imported items
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
@@ -390,6 +401,9 @@ struct FRigUnit_HierarchyRemoveElement : public FRigUnit_DynamicHierarchyBaseMut
 	bool bSuccess;
 };
 
+/*
+ * The base class for all spawning nodes for the dynamic hierarchy set of nodes
+ */
 USTRUCT(meta=(Abstract))
 struct FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHierarchyBaseMutable
 {
@@ -1256,7 +1270,7 @@ struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddE
 	bool InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	bool MinimumValue;
@@ -1314,7 +1328,7 @@ struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAdd
 	float InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	float MinimumValue;
@@ -1359,7 +1373,7 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_Hierarc
 	float InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	float MinimumValue;
@@ -1404,7 +1418,7 @@ struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyA
 	int32 InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	int32 MinimumValue;
@@ -1472,7 +1486,7 @@ struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_Hierarchy
 	FVector2D InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FVector2D MinimumValue;
@@ -1538,7 +1552,7 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
 	FVector InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FVector MinimumValue;
@@ -1583,7 +1597,7 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_Hierar
 	FVector InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FVector MinimumValue;
@@ -1650,7 +1664,7 @@ struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyA
 	FRotator InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FRotator MinimumValue;

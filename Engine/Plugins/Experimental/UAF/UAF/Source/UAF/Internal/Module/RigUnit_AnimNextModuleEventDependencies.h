@@ -19,6 +19,9 @@ public:
 	TObjectPtr<URigVMNode> Node = nullptr;
 };
 
+/*
+ * the base class for all dependencies nodes
+ */
 USTRUCT(meta=(Hidden, Category="Dependencies", NodeColor="0, 1, 1", Keywords="Prerequisite,Subsequent,TickFunction"))
 struct FRigUnit_AnimNextModuleDependenciesBase : public FRigUnit_AnimNextBase
 {

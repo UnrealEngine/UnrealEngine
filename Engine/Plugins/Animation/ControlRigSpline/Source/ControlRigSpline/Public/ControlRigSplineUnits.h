@@ -9,8 +9,20 @@
 
 #define UE_API CONTROLRIGSPLINE_API
 
-USTRUCT(meta = (Abstract, NodeColor = "0.3 0.1 0.1"))
+/*
+ * The base class for all control rig spline nodes
+ */
+USTRUCT(meta = (Abstract, Category = "Splines", Varying, NodeColor = "0.737911 0.099899 0.099899", DocumentationPolicy = "Strict"))
 struct FRigUnit_ControlRigSplineBase : public FRigUnit
+{
+	GENERATED_BODY()
+};
+
+/*
+ * The base class for all mutable control rig spline nodes
+ */
+USTRUCT(meta = (Abstract, Category = "Splines", Varying, NodeColor = "0.737911 0.099899 0.099899", DocumentationPolicy = "Strict"))
+struct FRigUnit_ControlRigSplineBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -18,7 +30,7 @@ struct FRigUnit_ControlRigSplineBase : public FRigUnit
 /*
  * Creates a Spline curve from an array of positions
  */
-USTRUCT(meta = (DisplayName = "Spline From Points", Keywords="Spline From Positions", Category = "Splines", Varying, NodeColor="0.737911 0.099899 0.099899"))
+USTRUCT(meta = (DisplayName = "Spline From Points", Keywords="Spline From Positions"))
 struct FRigUnit_ControlRigSplineFromPoints : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -36,32 +48,39 @@ struct FRigUnit_ControlRigSplineFromPoints : public FRigUnit_ControlRigSplineBas
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input points to form the spline
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Points;
 
+	// The mode to use for the spline
 	UPROPERTY(meta = (Input))
 	ESplineType SplineMode;
 
+	// If True the spline will be closed 
 	UPROPERTY(meta = (Input))
 	bool bClosed;
 
+	// Specifies the detail per segment of the spline
 	UPROPERTY(meta = (Input, ClampMin = "1"))
 	int32 SamplesPerSegment;
 
+	// The amount of compression to apply
 	UPROPERTY(meta = (Input))
 	float Compression;
 
+	// The amount of stretch to allow for the spline
 	UPROPERTY(meta = (Input))
 	float Stretch;
 
+	// The resulting spline
 	UPROPERTY(meta = (Output))
 	FControlRigSpline Spline;
 };
 
 /*
- * Creates a Spline curve from an array of positions
+ * Creates a Spline curve from an array of transforms
  */
-USTRUCT(meta = (DisplayName = "Spline From Transforms", Keywords="Spline From Transforms", Category = "Splines", Varying, NodeColor="0.737911 0.099899 0.099899"))
+USTRUCT(meta = (DisplayName = "Spline From Transforms", Keywords="Spline From Transforms"))
 struct FRigUnit_ControlRigSplineFromTransforms : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -79,24 +98,31 @@ struct FRigUnit_ControlRigSplineFromTransforms : public FRigUnit_ControlRigSplin
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transforms to build the spline from
 	UPROPERTY(meta = (Input))
 	TArray<FTransform> Transforms;
 
+	// The mode to use for the spline
 	UPROPERTY(meta = (Input))
 	ESplineType SplineMode;
 
+	// If True the spline will be closed 
 	UPROPERTY(meta = (Input))
 	bool bClosed;
 
+	// Specifies the detail per segment of the spline
 	UPROPERTY(meta = (Input))
 	int32 SamplesPerSegment;
 
+	// The amount of compression to apply
 	UPROPERTY(meta = (Input))
 	float Compression;
 
+	// The amount of stretch to allow for the spline
 	UPROPERTY(meta = (Input))
 	float Stretch;
 
+	// The resulting spline
 	UPROPERTY(meta = (Output))
 	FControlRigSpline Spline;
 };
@@ -104,8 +130,8 @@ struct FRigUnit_ControlRigSplineFromTransforms : public FRigUnit_ControlRigSplin
 /*
  * Set the points of a spline, given a spline and an array of positions
  */
-USTRUCT(meta = (DisplayName = "Set Spline Points", Category = "Splines", Varying, NodeColor = "0.0 0.36470600962638855 1.0"))
-struct FRigUnit_SetSplinePoints : public FRigUnitMutable
+USTRUCT(meta = (DisplayName = "Set Spline Points"))
+struct FRigUnit_SetSplinePoints : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -118,18 +144,21 @@ struct FRigUnit_SetSplinePoints : public FRigUnitMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The points to set on the spline. The assumption is that the
+	// number of points provided matches the points on the spline.
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Points;
 
+	// The spline to be updated
 	UPROPERTY(meta = (Input, Output))
 	FControlRigSpline Spline;
 };
 
 /*
- * Set the points of a spline, given a spline and an array of positions
+ * Set the points of a spline, given a spline and an array of transforms
  */
-USTRUCT(meta = (DisplayName = "Set Spline Transforms", Category = "Splines", Varying, NodeColor = "0.0 0.36470600962638855 1.0"))
-struct FRigUnit_SetSplineTransforms : public FRigUnitMutable
+USTRUCT(meta = (DisplayName = "Set Spline Transforms"))
+struct FRigUnit_SetSplineTransforms : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -142,9 +171,12 @@ struct FRigUnit_SetSplineTransforms : public FRigUnitMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The transforms interpreted as positions to set on the spline. The assumption is that the
+	// number of transforms provided matches the points on the spline.
 	UPROPERTY(meta = (Input))
 	TArray<FTransform> Transforms;
 
+	// The spline to be updated
 	UPROPERTY(meta = (Input, Output))
 	FControlRigSpline Spline;
 };
@@ -152,7 +184,7 @@ struct FRigUnit_SetSplineTransforms : public FRigUnitMutable
 /*
  * Retrieves the position from a given Spline and U value
  */
-USTRUCT(meta = (DisplayName = "Position From Spline", Keywords="Point From Spline", Category = "Splines", NodeColor="0.737911 0.099899 0.099899"))
+USTRUCT(meta = (DisplayName = "Position From Spline", Keywords="Point From Spline"))
 struct FRigUnit_PositionFromControlRigSpline : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -167,12 +199,15 @@ struct FRigUnit_PositionFromControlRigSpline : public FRigUnit_ControlRigSplineB
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The U value along the spline to evaluate
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float U;
 
+	// The resulting position on the spline
 	UPROPERTY(meta = (Output))
 	FVector Position;
 };
@@ -180,7 +215,7 @@ struct FRigUnit_PositionFromControlRigSpline : public FRigUnit_ControlRigSplineB
 /*
  * Retrieves the transform from a given Spline and U value based on the given Up Vector and Roll
  */
-USTRUCT(meta = (DisplayName = "Transform From Spline (with UpVector)", Category = "Splines", NodeColor="0.737911 0.099899 0.099899"))
+USTRUCT(meta = (DisplayName = "Transform From Spline (with UpVector)"))
 struct FRigUnit_TransformFromControlRigSpline : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -197,26 +232,31 @@ struct FRigUnit_TransformFromControlRigSpline : public FRigUnit_ControlRigSpline
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The up-vector to use to build the transform's rotation
 	UPROPERTY(meta = (Input))
 	FVector UpVector;
 
+	// The roll to apply to the resulting rotation
 	UPROPERTY(meta = (Input))
 	float Roll;
 
+	// The U value along the spline to evaluate
 	UPROPERTY(meta = (Input))
 	float U;
 
+	// The resulting composed transform
 	UPROPERTY(meta = (Output))
 	FTransform Transform;
 };
 
 /*
- * Retrieves the transform from a given Spline and U value based on the given Up Vector and Roll
+ * Retrieves the transform from a given Spline and U value based on the given primary and secondary axis
  */
-USTRUCT(meta = (DisplayName = "Transform From Spline", Category = "Splines", NodeColor="0.737911 0.099899 0.099899"))
+USTRUCT(meta = (DisplayName = "Transform From Spline"))
 struct FRigUnit_TransformFromControlRigSpline2 : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -233,18 +273,23 @@ struct FRigUnit_TransformFromControlRigSpline2 : public FRigUnit_ControlRigSplin
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The U value along the spline to evaluate
 	UPROPERTY(meta = (Input))
 	float U;
 
+	// The primary axis to use when building the transform
 	UPROPERTY(meta = (Input))
 	FVector PrimaryAxis;
 
+	// The secondary axis to use when building the transform 
 	UPROPERTY(meta = (Input))
 	FVector SecondaryAxis;
 
+	// The resulting composed transform
 	UPROPERTY(meta = (Output))
 	FTransform Transform;
 };
@@ -252,7 +297,7 @@ struct FRigUnit_TransformFromControlRigSpline2 : public FRigUnit_ControlRigSplin
 /*
  * Retrieves the tangent from a given Spline and U value
  */
-USTRUCT(meta = (DisplayName = "Tangent From Spline", Category = "Splines", NodeColor="0.737911 0.099899 0.099899"))
+USTRUCT(meta = (DisplayName = "Tangent From Spline"))
 struct FRigUnit_TangentFromControlRigSpline : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -267,12 +312,15 @@ struct FRigUnit_TangentFromControlRigSpline : public FRigUnit_ControlRigSplineBa
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The U value along the spline to evaluate
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float U;
 
+	// The tangent at the evaluated location on the spline
 	UPROPERTY(meta = (Output))
 	FVector Tangent;
 };
@@ -280,8 +328,8 @@ struct FRigUnit_TangentFromControlRigSpline : public FRigUnit_ControlRigSplineBa
 /*
  * Draws the given spline in the viewport
  */
-USTRUCT(meta = (DisplayName = "Draw Spline", Category = "Splines", NodeColor = "0.83077 0.846873 0.049707"))
-struct FRigUnit_DrawControlRigSpline : public FRigUnitMutable
+USTRUCT(meta = (DisplayName = "Draw Spline"))
+struct FRigUnit_DrawControlRigSpline : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -296,24 +344,28 @@ struct FRigUnit_DrawControlRigSpline : public FRigUnitMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to draw
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The line thickness to use when drawing the spline
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The detail to use to render the spline
 	UPROPERTY(meta = (Input))
 	int32 Detail;
 };
 
 /*
- * Retrieves the length from a given Splin
+ * Retrieves the length from a given Spline
  */
-USTRUCT(meta = (DisplayName = "Get Length Of Spline", Category = "Splines", NodeColor="0.737911 0.099899 0.099899"))
-struct FRigUnit_GetLengthControlRigSpline : public FRigUnit
+USTRUCT(meta = (DisplayName = "Get Length Of Spline"))
+struct FRigUnit_GetLengthControlRigSpline : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
 
@@ -326,18 +378,20 @@ struct FRigUnit_GetLengthControlRigSpline : public FRigUnit
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The resulting length of the spline
 	UPROPERTY(meta = (Output))
 	float Length;
 };
 
 /*
- * Retrieves the length from a given Splin
+ * Retrieves the length from a given Spline
  */
-USTRUCT(meta = (DisplayName = "Get Length At Param Of Spline", Category = "Splines", NodeColor="0.737911 0.099899 0.099899"))
-struct FRigUnit_GetLengthAtParamControlRigSpline : public FRigUnit
+USTRUCT(meta = (DisplayName = "Get Length At Param Of Spline"))
+struct FRigUnit_GetLengthAtParamControlRigSpline : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
 
@@ -351,12 +405,15 @@ struct FRigUnit_GetLengthAtParamControlRigSpline : public FRigUnit
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The U value along the spline to evaluate
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float U;
 
+	// The resulting length 
 	UPROPERTY(meta = (Output))
 	float Length;
 };
@@ -366,7 +423,7 @@ struct FRigUnit_GetLengthAtParamControlRigSpline : public FRigUnit
  * Additionally provides rotational control matching the features of the Distribute Rotation node.
  */
 USTRUCT(meta=(DisplayName="Fit Chain on Spline Curve", Category="Hierarchy", Keywords="Fit,Resample,Spline", Deprecated = "5.0"))
-struct FRigUnit_FitChainToSplineCurve : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FitChainToSplineCurve : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -438,7 +495,7 @@ struct FRigUnit_FitChainToSplineCurve : public FRigUnit_HighlevelBaseMutable
 	FVector SecondaryAxis;
 
 	/**
-	 * The the position of the pole vector used for aligning the secondary axis.
+	 * The position of the pole vector used for aligning the secondary axis.
 	 * Only has an effect if the secondary axis is set.
 	 */
 	UPROPERTY(meta = (Input))
@@ -470,6 +527,7 @@ struct FRigUnit_FitChainToSplineCurve : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input, Constant))
 	bool bPropagateToChildren;
 
+	// The debug settings to use
 	UPROPERTY(meta = (Input, DetailsOnly))
 	FRigUnit_FitChainToCurve_DebugSettings DebugSettings;
 
@@ -484,8 +542,8 @@ struct FRigUnit_FitChainToSplineCurve : public FRigUnit_HighlevelBaseMutable
  * Fits a given chain to a spline curve.
  * Additionally provides rotational control matching the features of the Distribute Rotation node.
  */
-USTRUCT(meta=(DisplayName="Fit Chain on Spline Curve", Category="Splines", Keywords="Fit,Resample,Spline"))
-struct FRigUnit_FitChainToSplineCurveItemArray : public FRigUnit_HighlevelBaseMutable
+USTRUCT(meta=(DisplayName="Fit Chain on Spline Curve", Keywords="Fit,Resample,Spline"))
+struct FRigUnit_FitChainToSplineCurveItemArray : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -557,7 +615,7 @@ struct FRigUnit_FitChainToSplineCurveItemArray : public FRigUnit_HighlevelBaseMu
 	FVector SecondaryAxis;
 
 	/**
-	 * The the position of the pole vector used for aligning the secondary axis.
+	 * The position of the pole vector used for aligning the secondary axis.
 	 * Only has an effect if the secondary axis is set.
 	 */
 	UPROPERTY(meta = (Input))
@@ -589,6 +647,7 @@ struct FRigUnit_FitChainToSplineCurveItemArray : public FRigUnit_HighlevelBaseMu
 	UPROPERTY(meta = (Input, Constant))
 	bool bPropagateToChildren;
 
+	// The debug settings to use
 	UPROPERTY(meta = (Input, DetailsOnly))
 	FRigUnit_FitChainToCurve_DebugSettings DebugSettings;
 
@@ -624,8 +683,8 @@ struct FRigUnit_SplineConstraint_WorkData
  * Fits a given chain to a spline curve.
  * Additionally provides rotational control matching the features of the Distribute Rotation node.
  */
-USTRUCT(meta=(DisplayName="Spline Constraint", Category="Splines", Keywords="Fit,Resample,Spline"))
-struct FRigUnit_SplineConstraint : public FRigUnit_HighlevelBaseMutable
+USTRUCT(meta=(DisplayName="Spline Constraint", Keywords="Fit,Resample,Spline"))
+struct FRigUnit_SplineConstraint : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -672,9 +731,11 @@ struct FRigUnit_SplineConstraint : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float Maximum;
 
+	// The primary axis to use when building transforms
 	UPROPERTY(meta = (Input))
 	FVector PrimaryAxis;
 
+	// The secondary axis to use when building transforms
 	UPROPERTY(meta = (Input))
 	FVector SecondaryAxis;
 
@@ -695,7 +756,7 @@ struct FRigUnit_SplineConstraint : public FRigUnit_HighlevelBaseMutable
  * Fits a given spline curve to a chain.
  */
 USTRUCT(meta=(DisplayName="Fit Spline Curve on Chain", Category="Hierarchy", Keywords="Fit,Resample,Spline", Deprecated = "5.0"))
-struct FRigUnit_FitSplineCurveToChain : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FitSplineCurveToChain : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -726,8 +787,8 @@ struct FRigUnit_FitSplineCurveToChain : public FRigUnit_HighlevelBaseMutable
 /**
  * Fits a given spline curve to a chain.
  */
-USTRUCT(meta=(DisplayName="Fit Spline Curve on Chain", Category="Splines", Keywords="Fit,Resample,Spline"))
-struct FRigUnit_FitSplineCurveToChainItemArray : public FRigUnit_HighlevelBaseMutable
+USTRUCT(meta=(DisplayName="Fit Spline Curve on Chain", Keywords="Fit,Resample,Spline"))
+struct FRigUnit_FitSplineCurveToChainItemArray : public FRigUnit_ControlRigSplineBaseMutable
 {
 	GENERATED_BODY()
 
@@ -755,7 +816,7 @@ struct FRigUnit_FitSplineCurveToChainItemArray : public FRigUnit_HighlevelBaseMu
 /*
  * Retrieves the closest U value from a given Spline and a position
  */
-USTRUCT(meta = (DisplayName = "Closest Parameter From Spline", Category = "Splines", NodeColor="0.737911 0.099899 0.099899"))
+USTRUCT(meta = (DisplayName = "Closest Parameter From Spline"))
 struct FRigUnit_ClosestParameterFromControlRigSpline : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -770,12 +831,15 @@ struct FRigUnit_ClosestParameterFromControlRigSpline : public FRigUnit_ControlRi
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The position to evaluate
 	UPROPERTY(meta = (Input))
 	FVector Position;
 
+	// The U value at the closest location on the spline
 	UPROPERTY(meta = (Output))
 	float U;
 	
@@ -784,7 +848,7 @@ struct FRigUnit_ClosestParameterFromControlRigSpline : public FRigUnit_ControlRi
 /*
  * Returns the U parameter of a spline given a length percentage (0.0 - 1.0)
  */
-USTRUCT(meta = (DisplayName = "Parameter At Length Percentage", Category = "Splines"))
+USTRUCT(meta = (DisplayName = "Parameter At Length Percentage"))
 struct FRigUnit_ParameterAtPercentage : public FRigUnit_ControlRigSplineBase
 {
 	GENERATED_BODY()
@@ -799,12 +863,15 @@ struct FRigUnit_ParameterAtPercentage : public FRigUnit_ControlRigSplineBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The spline to evaluate
 	UPROPERTY(meta = (Input))
 	FControlRigSpline Spline;
 
+	// The percentage (0.0 - 1.0) to evaluate
 	UPROPERTY(meta = (Input))
 	float Percentage;
 
+	// The U value on the spline for the given percentage
 	UPROPERTY(meta = (Output))
 	float U;
 	

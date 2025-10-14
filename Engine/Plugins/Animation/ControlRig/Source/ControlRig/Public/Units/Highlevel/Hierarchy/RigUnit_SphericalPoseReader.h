@@ -383,6 +383,7 @@ struct FRigUnit_SphericalPoseReader: public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input))
 	FRigElementKey OptionalParentItem;
 
+	// The debug settings
 	UPROPERTY(meta = (Input))
 	FSphericalPoseReaderDebugSettings Debug;
 

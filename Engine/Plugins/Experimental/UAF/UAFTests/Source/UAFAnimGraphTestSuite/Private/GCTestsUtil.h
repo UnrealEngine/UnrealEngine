@@ -25,7 +25,7 @@ struct FUAFTestAnimSequenceSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-USTRUCT()
+USTRUCT(meta = (DocumentationPolicy = "None"))
 struct FRigUnit_AnimSequenceTest : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()

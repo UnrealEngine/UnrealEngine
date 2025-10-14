@@ -21,6 +21,7 @@ struct FRigUnit_AnimNextGraphEvaluator : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
+	// The execute context used for the execution flow
 	UPROPERTY(meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;
 

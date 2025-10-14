@@ -8,13 +8,19 @@
 
 #define UE_API CONTROLRIG_API
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules"))
+/*
+ * Base class for all pure module nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules", DocumentationPolicy = "Strict"))
 struct FRigUnit_RigModulesBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules"))
+/*
+ * Base class for all mutable module nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules", DocumentationPolicy = "Strict"))
 struct FRigUnit_RigModulesBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -378,6 +384,7 @@ struct FRigUnit_GetItemsInModule : public FRigUnit_RigModulesBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The types of elements to search for
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
 
