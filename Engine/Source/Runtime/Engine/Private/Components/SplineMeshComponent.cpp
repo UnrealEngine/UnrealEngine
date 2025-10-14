@@ -770,6 +770,14 @@ FBox USplineMeshComponent::ComputeDistortedBounds(const FTransform& InLocalToWor
 	return FSplineMeshSceneProxyDesc(this).ComputeDistortedBounds(InLocalToWorld, InMeshBounds, InBoundsToDistort);
 }
 
+bool USplineMeshComponent::SupportsDefaultCollision()
+{
+	// For Spline Mesh, if we have a Body Setup, we support the default collision, because the body setup is only initialized if the static mesh
+	// has a body setup. But because the spline mesh body setup is different from the static mesh body setup (because of the deformation of the mesh)
+	// the UStaticMeshComponent::SupportsDefaultCollision will always return false.
+	return GetBodySetup() != nullptr;
+}
+
 FTransform USplineMeshComponent::GetSocketTransform(FName InSocketName, ERelativeTransformSpace TransformSpace) const
 {
 	if (InSocketName != NAME_None)
@@ -1146,6 +1154,10 @@ void USplineMeshComponent::RecreateCollision()
 		}
 
 		BodySetup->CreatePhysicsMeshes();
+
+		// After the BodySetup is created/updated, we need to make sure the default collision is respected
+		// This function is called in the OnRegister, and at that point for Spline Meshes, BodySetup is null.
+		UpdateCollisionFromStaticMesh();
 	}
 	else
 	{

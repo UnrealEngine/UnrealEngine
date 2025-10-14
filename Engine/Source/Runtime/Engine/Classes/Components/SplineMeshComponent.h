@@ -231,6 +231,7 @@ protected:
 	FBox ComputeDistortedBounds(const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort = nullptr) const;
 
 public:
+	ENGINE_API virtual bool SupportsDefaultCollision() override;
 	ENGINE_API virtual class UBodySetup* GetBodySetup() override;
 	ENGINE_API class UBodySetup* GetBodySetup() const;
 #if WITH_EDITOR
