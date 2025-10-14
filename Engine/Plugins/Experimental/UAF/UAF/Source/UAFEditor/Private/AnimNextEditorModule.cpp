@@ -130,7 +130,7 @@ static FAutoConsoleCommand ToggleHiddenUAFContent(
     TEXT("Toggles whether internal UAF content is shown in the editor"),
     ToggleUAFContentHidden);
 
-static bool bEnableUAFBrowser = true;
+static bool bEnableUAFBrowser = false;
 static FAutoConsoleVariableRef CVarEnableUAFBrowser(
 	TEXT("a.UAF.EnableUAFBrowser"),
 	bEnableUAFBrowser,
