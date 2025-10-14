@@ -194,7 +194,7 @@ FText FMetaHumanPerformanceEditorToolkit::GetToolkitToolTipText() const
 
 FString FMetaHumanPerformanceEditorToolkit::GetWorldCentricTabPrefix() const
 {
-	return LOCTEXT("WorldCentricTabPrefix", "MetaHuman ").ToString();
+	return LOCTEXT("WorldCentricTabPrefix", "MetaHuman").ToString();
 }
 
 FLinearColor FMetaHumanPerformanceEditorToolkit::GetWorldCentricTabColorScale() const
