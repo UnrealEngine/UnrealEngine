@@ -22,7 +22,9 @@ TArray<UClothingAssetBase*> UChaosClothAssetSKMClothingAssetFactory::CreateFromS
 	TArray<UClothingAssetBase*> ClothingAssets;
 	if (const UChaosClothAssetBase* const ClothAsset = Cast<UChaosClothAssetBase>(SourceAsset))
 	{
-		const FName AssetName = MakeUniqueObjectName(TargetMesh, UChaosClothAssetSKMClothingAsset::StaticClass(), ClothAsset->GetFName());
+		const FName AssetName = StaticFindObject(UClothingAssetBase::StaticClass(), TargetMesh, *ClothAsset->GetName()) ?
+			MakeUniqueObjectName(TargetMesh, UClothingAssetBase::StaticClass(), ClothAsset->GetFName()) :
+			ClothAsset->GetFName();
 		UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = NewObject<UChaosClothAssetSKMClothingAsset>(TargetMesh, AssetName);
 		ClothAssetSKMClothingAsset->SetAsset(Cast<UChaosClothAssetBase>(SourceAsset));
 		ClothingAssets.Emplace(ClothAssetSKMClothingAsset);

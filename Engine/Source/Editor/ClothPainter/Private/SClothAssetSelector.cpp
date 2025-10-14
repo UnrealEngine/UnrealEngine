@@ -43,6 +43,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "Modules/ModuleManager.h"
+#include "ObjectTools.h"
 #include "PointWeightMap.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -167,19 +168,19 @@ public:
 		{
 			if(UClothingAssetBase* const Asset = Item->ClothingAsset.Get())
 			{
-				FText TrimText = FText::TrimPrecedingAndTrailing(InText);
-
-				if(Asset->GetName() != TrimText.ToString())
+				if (const FText TrimText = FText::TrimPrecedingAndTrailing(InText); !TrimText.IsEmpty())
 				{
-					FName NewName(*TrimText.ToString());
+					const FString SanitizedName = ObjectTools::SanitizeObjectName(TrimText.ToString());
 
-					// Check for an existing object, and if we find one build a unique name based on the request
-					if(StaticFindObject(UClothingAssetBase::StaticClass(), Asset->GetOuter(), *NewName.ToString()))
+					if(Asset->GetName() != SanitizedName)
 					{
-						NewName = MakeUniqueObjectName(Asset->GetOuter(), UClothingAssetBase::StaticClass(), FName(*TrimText.ToString()));
-					}
+						// Check for an existing object, and if we find one build a unique name based on the request
+						const FString NewName = StaticFindObject(UClothingAssetBase::StaticClass(), Asset->GetOuter(), *SanitizedName) ?
+							MakeUniqueObjectName(Asset->GetOuter(), UClothingAssetBase::StaticClass(), FName(SanitizedName)).ToString() :
+							SanitizedName;
 
-					Asset->Rename(*NewName.ToString(), Asset->GetOuter());
+						Asset->Rename(*NewName, Asset->GetOuter());
+					}
 				}
 			}
 		}
@@ -262,7 +263,7 @@ private:
 			SourceSectionUserData.ClothingData = LODModel.Sections[SectionIndex].ClothingData;
 		};
 
-		if(UClothingAssetBase* const Asset = Item->ClothingAsset.Get())
+		if(UClothingAssetBase* Asset = Item->ClothingAsset.Get())
 		{
 			if(USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset->GetOuter()))
 			{
@@ -276,6 +277,8 @@ private:
 
 					Asset->UnbindFromSkeletalMesh(SkelMesh);
 					SkelMesh->GetMeshClothingAssets().RemoveAt(AssetIndex);
+					Asset->ConditionalBeginDestroy();  // Mark the clothing data as to be destroyed asap, so that the object name can be reused if needed
+					Asset = nullptr;
 
 					// Need to fix up asset indices on sections.
 					if(FSkeletalMeshModel* Model = SkelMesh->GetImportedModel())
