@@ -131,7 +131,6 @@ public:
         if (ContainsNaN())
         {
             logOrEnsureNanError(TEXT("FVector contains NaN: %s"), *ToString());
-            *const_cast<TVector<T>*>(static_cast<const TVector<T>*>(this)) = ZeroVector;
         }
     }
 
@@ -140,7 +139,6 @@ public:
         if (ContainsNaN())
         {
             logOrEnsureNanError(TEXT("%s: FVector contains NaN: %s"), Message, *ToString());
-            *const_cast<TVector<T>*>(static_cast<const TVector<T>*>(this)) = ZeroVector;
         }
     }
 #else
