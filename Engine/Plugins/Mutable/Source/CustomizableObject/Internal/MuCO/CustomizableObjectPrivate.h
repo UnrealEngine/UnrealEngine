@@ -1736,6 +1736,8 @@ enum class ECustomizableObjectVersions : int32
 
 	FixDefaultBehaviourAndsWithoutOperants,
 
+	BumpVersionDDCCrash,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
