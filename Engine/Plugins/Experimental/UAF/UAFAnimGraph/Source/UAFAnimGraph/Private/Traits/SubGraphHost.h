@@ -82,7 +82,6 @@ namespace UE::UAF
 		struct FInstanceData : FTrait::FInstanceData
 		{
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 			// List of sub-graph slots
 			TArray<FSubGraphSlot> SubGraphSlots;

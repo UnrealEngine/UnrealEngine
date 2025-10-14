@@ -40,6 +40,9 @@ namespace UE::UAF
 		// Returns the trait mode
 		ETraitMode GetMode() const noexcept { return static_cast<ETraitMode>(Mode); }
 
+		// Returns whether this trait template needs be registered with the reference collector
+		bool IsGCAware() const noexcept { return bGCAware; }
+
 		// For base traits only, returns the number of traits on the sub-stack
 		uint32 GetNumStackTraits() const
 		{
@@ -140,10 +143,12 @@ namespace UE::UAF
 		friend struct FNodeTemplate;
 		friend struct FNodeTemplateBuilder;
 
-		FTraitTemplate(FTraitUID InUID, FTraitRegistryHandle InRegistryHandle, ETraitMode InMode, uint32 InTraitIndexOrNumTraits) noexcept
+		FTraitTemplate(FTraitUID InUID, FTraitRegistryHandle InRegistryHandle, ETraitMode InMode, bool bInGCAware, uint32 InTraitIndexOrNumTraits) noexcept
 			: UID(InUID.GetUID())
 			, RegistryHandle(InRegistryHandle)
 			, Mode(static_cast<uint8>(InMode))
+			, bGCAware(bInGCAware)
+			, Padding0(0)
 			, TraitIndexOrNumTraits(InTraitIndexOrNumTraits)
 			, NumLatentProperties(0)
 			, NumSubStackLatentProperties(0)
@@ -151,7 +156,7 @@ namespace UE::UAF
 			, NodeSharedOffset(0)
 			, NodeSharedLatentPropertyHandlesOffset(0)
 			, NodeInstanceOffset(0)
-			, Padding0(0)
+			, Padding1(0)
 		{
 		}
 
@@ -161,8 +166,15 @@ namespace UE::UAF
 		// Cached trait registry handle (16 bits)
 		FTraitRegistryHandle	RegistryHandle;
 
-		// Trait mode (we only need 1 bit, we could store other flags here)
-		uint8	Mode;
+		// Trait mode (we only need 2 bits)
+		uint8	Mode : 2;
+		static_assert(static_cast<uint8_t>(ETraitMode::Num) <= 2);
+		
+		// Flag set if a trait implements IGarbageCollection
+		uint8   bGCAware : 1;
+		
+		// (Padding for extra flags)
+		uint8   Padding0 : 5;
 
 		// For base traits, this contains the number of traits on our sub-stack
 		// For additive traits, this contains the trait index relative to the base trait
@@ -193,7 +205,7 @@ namespace UE::UAF
 		uint16	NodeSharedLatentPropertyHandlesOffset;	// Start of shared latent property handles for this trait
 		uint16	NodeInstanceOffset;						// Start of instance data for this trait
 
-		uint16	Padding0;						// Unused for now
+		uint16	Padding1;						// Unused for now
 
 		// TODO: We could cache which parent/base trait handles which interface
 		// This would avoid the need to iterate on every trait to look up a 'Super'. Perhaps only common interfaces could be cached.

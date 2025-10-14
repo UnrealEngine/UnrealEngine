@@ -40,9 +40,6 @@ namespace UE::UAF
 
 			// The last advance type when FAnimationRuntime::AdvanceTime was called
 			ETypeAdvanceAnim LastAdvanceType = ETAA_Default;
-
-			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
 		// IEvaluate impl

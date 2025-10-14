@@ -66,9 +66,6 @@ namespace UE::UAF
 			FBlendFilter BlendFilter;
 
 			int32 NumChildren = 0;
-
-			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
 		// IEvaluate impl

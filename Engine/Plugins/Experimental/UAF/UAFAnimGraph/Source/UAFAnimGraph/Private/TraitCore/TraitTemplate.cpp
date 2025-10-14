@@ -47,7 +47,22 @@ namespace UE::UAF
 			}
 		}
 
-		Ar << Mode;
+		uint8 ModeByte = Mode;
+		Ar << ModeByte;
+
+		if (Ar.IsLoading())
+		{
+			Mode = ModeByte;
+		}
+		
+		uint8 GCAwareByte = bGCAware;
+		Ar << GCAwareByte;
+
+		if (Ar.IsLoading())
+		{
+			bGCAware = GCAwareByte;
+		}
+		
 		Ar << TraitIndexOrNumTraits;
 	}
 }

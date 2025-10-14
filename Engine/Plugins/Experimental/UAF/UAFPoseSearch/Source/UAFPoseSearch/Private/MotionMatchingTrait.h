@@ -32,9 +32,6 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate, IGarbageCollec
 #if WITH_EDITOR
 		bool bIsPostEvaluateBeingCalled = true;
 #endif // WITH_EDITOR
-
-		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 
 	// IUpdate impl

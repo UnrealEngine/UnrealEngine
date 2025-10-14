@@ -33,6 +33,7 @@
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "TraitCore/TraitInterfaceRegistry.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraph_EditorData)
 
@@ -415,6 +416,42 @@ namespace UE::UAF::UncookedOnly::Private
 				}
 			}
 		}
+
+		const FTraitStackMapping& TraitStack = InMapping;
+		{
+			for (const FTraitEntryMapping& TraitEntry : TraitStack.TraitEntries)
+			{
+				for (URigVMPin* Pin : TraitEntry.DecoratorEntryPin->GetSubPins())
+				{
+					if (!Pin->IsLazy())
+					{
+						continue;
+					}
+					
+					const bool bIsProgrammaticPin = Pin->IsProgrammaticPin();
+					const bool bHasLinks = !Pin->GetLinks().IsEmpty();
+					if (bHasLinks || bIsProgrammaticPin)
+					{
+						// This pin has something linked to it, it is a latent pin
+						FString PinCPPType = Pin->GetCPPType();
+						if (RigVMTypeUtils::ObjectFromCPPType(PinCPPType))
+						{
+							const bool bImplementsGarbageCollection = TraitEntry.Trait->GetTraitInterface(IGarbageCollection::InterfaceUID) != nullptr;
+							if (!bImplementsGarbageCollection)
+							{
+								const FText MissingInterfaceError = FText::Format(
+									LOCTEXT("TraitStatusInStack_DoesNotImplementGarbageCollection", "@@: Trait is connected to a UObject but does not implement IGarbageCollection ({0})"),
+									TraitEntry.Trait->GetTraitSharedDataStruct()->GetDisplayNameText());
+								InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, MissingInterfaceError.ToString());
+								bResult = false;
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+		
 		return bResult;
 	}
 

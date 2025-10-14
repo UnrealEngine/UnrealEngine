@@ -48,20 +48,6 @@ namespace UE::UAF
 		bWasRelevant = false;
 	}
 
-	void FPlayAnimSlotTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Construct(Context, Binding);
-
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
-	void FPlayAnimSlotTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
-	}
-
 	int32 FPlayAnimSlotTrait::FindFreeRequestIndexOrAdd(FInstanceData& InstanceData)
 	{
 		// Find an empty request we can use

@@ -137,9 +137,6 @@ namespace UE::UAF
 			// The index of the currently active request
 			// All other requests are blending out
 			int32 CurrentlyActiveRequestIndex = INDEX_NONE;
-
-			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
 		// Internal impl

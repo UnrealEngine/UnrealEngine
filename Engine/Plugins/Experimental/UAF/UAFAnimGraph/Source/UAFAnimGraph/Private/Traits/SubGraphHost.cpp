@@ -27,17 +27,8 @@ namespace UE::UAF
 	{
 		FTrait::FInstanceData::Construct(Context, Binding);
 
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		ReferencePoseChildPtr = Context.AllocateNodeInstance(Binding, SharedData->ReferencePoseChild);
-	}
-
-	void FSubGraphHostTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
 	uint32 FSubGraphHostTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const

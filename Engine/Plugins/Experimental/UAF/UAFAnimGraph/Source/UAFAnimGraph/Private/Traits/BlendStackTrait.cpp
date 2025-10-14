@@ -55,19 +55,7 @@ namespace UE::UAF
 #undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
 
 
-
-	void FBlendStackCoreTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Construct(Context, Binding);
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
-	void FBlendStackCoreTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
-	}
-
+	
 	void FBlendStackCoreTrait::FGraphState::Initialize(IBlendStack::FGraphRequest&& GraphRequest)
 	{
 		Request = MoveTemp(GraphRequest);

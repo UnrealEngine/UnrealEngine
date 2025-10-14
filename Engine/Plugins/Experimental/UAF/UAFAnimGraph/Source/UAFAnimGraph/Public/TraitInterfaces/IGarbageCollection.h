@@ -21,14 +21,6 @@ namespace UE::UAF
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IGarbageCollection)
 
-
-		// Registers the provided binding for GC callback
-		// Once registered, AddReferencedObjects is called during GC to collect references
-		static UE_API void RegisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
-
-		// Unregisters the provided binding from GC callback
-		static UE_API void UnregisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
-
 		// Called when garbage collection requests hard/strong object references
 		// @see UObject::AddReferencedObjects
 		UE_API virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const;
@@ -39,6 +31,16 @@ namespace UE::UAF
 		UE_API virtual const FText& GetDisplayName() const override;
 		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
+
+	private:
+		friend struct FExecutionContext;
+	
+		// Registers the provided binding for GC callback
+		// Once registered, AddReferencedObjects is called during GC to collect references
+		static UE_API void RegisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
+
+		// Unregisters the provided binding from GC callback
+		static UE_API void UnregisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 
 	/**

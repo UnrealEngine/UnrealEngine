@@ -29,13 +29,7 @@ namespace UE::UAF
 #if ENABLE_ANIM_DEBUG 
 	TAutoConsoleVariable<bool> CVarLogPropertyBindingMemoryPtrInfo(TEXT("a.StateTree.LogPropertyBindingMemoryPtrInfo"), false, TEXT("Log information while generating property binding memory pointer mappings between RigVM and StateTree"));
 #endif //ENABLE_ANIM_DEBUG 
-
-	void FStateTreeTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Construct(Context, Binding);
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
+	
 	void FStateTreeTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
 #if WITH_STATETREE_DEBUG
@@ -75,7 +69,6 @@ namespace UE::UAF
 		}*/	
 #endif
 		FTrait::FInstanceData::Destruct(Context, Binding);
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
 	void FStateTreeTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const

@@ -198,8 +198,6 @@ void FControlRigTrait::FInstanceData::Construct(const FExecutionContext& Context
 
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
-	IGarbageCollection::RegisterWithGC(Context, Binding);
-
 #if WITH_EDITOR
 	{
 		OnObjectsReinstancedHandle = UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigTrait::FInstanceData::OnObjectsReinstanced);
@@ -226,8 +224,6 @@ void FControlRigTrait::FInstanceData::Construct(const FExecutionContext& Context
 void FControlRigTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
 {
 	FTrait::FInstanceData::Destruct(Context, Binding);
-
-	IGarbageCollection::UnregisterWithGC(Context, Binding);
 
 #if WITH_EDITOR
 	UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);

@@ -9,6 +9,7 @@
 #include "TraitCore/NodeInstance.h"
 #include "TraitCore/NodeTemplate.h"
 #include "TraitCore/NodeTemplateRegistry.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Components/SceneComponent.h"
@@ -185,8 +186,17 @@ namespace UE::UAF
 				StackBinding.BaseTraitIndex = TraitIndex;
 				StackBinding.TopTraitIndex = TraitDesc->GetNumStackTraits() - 1;
 			}
-
+			
 			const FTraitBinding Binding(&StackBinding, Trait, TraitIndex);
+			
+			if (TraitDesc->IsGCAware())
+			{
+				const IGarbageCollection* GCImpl = static_cast<const IGarbageCollection*>(Trait->GetTraitInterface(IGarbageCollection::InterfaceUID));
+				ensure(GCImpl);
+				
+				GCImpl->RegisterWithGC(*this, Binding);
+			}
+
 			Trait->ConstructTraitInstance(*this, Binding);
 		}
 
@@ -273,6 +283,17 @@ namespace UE::UAF
 			}
 
 			const FTraitBinding Binding(&StackBinding, Trait, TraitIndex);
+			
+			// Auto-register this trait with garbage collection
+			if (TraitDesc->IsGCAware())
+			{
+				const IGarbageCollection* GCImpl = static_cast<const IGarbageCollection*>(Trait->GetTraitInterface(IGarbageCollection::InterfaceUID));
+				if (ensure(GCImpl))
+				{
+					GCImpl->RegisterWithGC(*this, Binding);
+				}
+			}
+            			
 			Trait->ConstructTraitInstance(*this, Binding);
 		}
 
@@ -333,9 +354,20 @@ namespace UE::UAF
 			const FTraitTemplate* BaseTraitDesc = TraitDesc - TraitDesc->GetTraitIndex();
 			StackBinding.BaseTraitIndex = BaseTraitDesc - TraitDescs;
 			StackBinding.TopTraitIndex = StackBinding.BaseTraitIndex + BaseTraitDesc->GetNumStackTraits() - 1;
-
+			
 			const uint32 TraitIndex = TraitDesc - TraitDescs;
 			const FTraitBinding Binding(&StackBinding, Trait, TraitIndex);
+			
+			// Auto-unregister this trait with garbage collection
+			if (TraitDesc->IsGCAware())
+			{
+				const IGarbageCollection* GCImpl = static_cast<const IGarbageCollection*>(Trait->GetTraitInterface(IGarbageCollection::InterfaceUID));
+				if (ensure(GCImpl))
+				{
+					GCImpl->UnregisterWithGC(*this, Binding);
+				}
+			}
+			
 			Trait->DestructTraitInstance(*this, Binding);
 		}
 

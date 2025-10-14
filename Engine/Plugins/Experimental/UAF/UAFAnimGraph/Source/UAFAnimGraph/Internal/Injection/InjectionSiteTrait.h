@@ -146,7 +146,6 @@ namespace UE::UAF
 			FAnimNextAnimGraph CachedGraph;
 
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
 		// Internal impl - ensure that we have a pending request that we have dispatched to the

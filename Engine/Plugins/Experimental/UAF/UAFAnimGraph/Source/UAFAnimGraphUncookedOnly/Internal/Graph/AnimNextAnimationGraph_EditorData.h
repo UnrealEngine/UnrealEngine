@@ -59,6 +59,10 @@ class UAnimNextAnimationGraph_EditorData : public UAnimNextSharedVariables_Edito
 	friend class FAnimationAnimNextEditorTest_GraphTraitOperations;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecute;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
+	friend class FAnimationUAFRuntimeTest_SharedDataGC;
+	friend class FAnimationUAFRuntimeTest_SharedDataMissingGC;
+	friend class FAnimationUAFRuntimeTest_InstanceDataGC;
+	friend class FAnimationUAFRuntimeTest_InstanceDataGCMissing;
 	friend class FAnimationAnimNextEditorTest_GraphManifest;
 
 public:

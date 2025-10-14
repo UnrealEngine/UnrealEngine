@@ -49,7 +49,6 @@ struct FStateTreeTrait : FAdditiveTrait, IUpdate, IGarbageCollection
 		FStateTreeInstanceData InstanceData;
 		FStateTreeExecutionContext::FExternalGlobalParameters StateTreeExternalParameters;
 
-		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 

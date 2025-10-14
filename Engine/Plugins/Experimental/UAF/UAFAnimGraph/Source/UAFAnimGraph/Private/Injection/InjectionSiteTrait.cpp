@@ -65,15 +65,6 @@ namespace UE::UAF
 		{
 			(void)ModuleInstance->GetComponent<FAnimNextModuleInjectionComponent>();
 		}
-
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
-	void FInjectionSiteTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
 	void FInjectionSiteTrait::TrackPendingInjectionRequest(int32 InChildIndex, FInstanceData& InstanceData)

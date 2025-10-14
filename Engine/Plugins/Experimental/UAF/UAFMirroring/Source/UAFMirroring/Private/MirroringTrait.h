@@ -99,7 +99,6 @@ namespace UE::UAF
 			FMirroringTraitCache Cache;
 			
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Deconstruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 		
 		// IEvaluate impl
@@ -137,9 +136,6 @@ namespace UE::UAF
 			
 			// Data that stays the same between evaluation passes.
 			FMirroringTraitCache Cache;
-
-			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Deconstruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
 		// IEvaluate impl
