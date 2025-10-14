@@ -108,7 +108,7 @@ struct FMovieSceneSkeletalAnimationParams
 /**
  * Movie scene section that control skeletal animation
  */
-UCLASS( MinimalAPI, DisplayName="Anim Sequence" )
+UCLASS( MinimalAPI )
 class UMovieSceneSkeletalAnimationSection
 	: public UMovieSceneSection
 	, public IMovieSceneEntityProvider
