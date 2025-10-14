@@ -116,6 +116,13 @@ namespace Gauntlet
 				Gauntlet.Log.Level = Gauntlet.LogLevel.VeryVerbose;
 			}
 
+			// Use this flag if iterating in horde to get a test immediately declared invalid.
+			if (ParseParam("forcestepfail"))
+			{
+				string ErrorMessage = "-forcestepfail specified on commandline.";
+				Horde.ReportInvalidatingIssue("TestCategory", ErrorMessage);
+				throw new AutomationException(ErrorMessage);
+			}
 			if (ParseParam("log"))
 			{
 				if (!Directory.Exists(ContextOptions.LogDir))
@@ -134,12 +141,16 @@ namespace Gauntlet
 
 			if (string.IsNullOrEmpty(ContextOptions.Build))
 			{
-				throw new AutomationException("No build specified. Use -build=p:\\path\\to\\build");
+				string ErrorMessage = "No build specified. Use -build=p:\\path\\to\\build";
+				Horde.ReportInvalidatingIssue("BuildNotSpecified", ErrorMessage);
+				throw new AutomationException(ErrorMessage);
 			}
 
 			if (typeof(UnrealBuildSource).IsAssignableFrom(ContextOptions.BuildSourceType) == false)
 			{
-				throw new AutomationException("Provided BuildSource type does not inherit from UnrealBuildSource");
+				string ErrorMessage = "Provided BuildSource type does not inherit from UnrealBuildSource";
+				Horde.ReportInvalidatingIssue("InvalidBuildSource", ErrorMessage);
+				throw new AutomationException(ErrorMessage);
 			}
 
 			// make -test=none implicit if no test is supplied
@@ -423,7 +434,9 @@ namespace Gauntlet
 				EPerfSpec PerfSpec;
 				if (!Enum.TryParse<EPerfSpec>(PerfSpecArg, true, out PerfSpec))
 				{
-					throw new AutomationException("Unable to convert perfspec '{0}' into an EPerfSpec", PerfSpec);
+					string ErrorMessage = string.Format("Unable to convert perfspec '{0}' into an EPerfSpec", PerfSpec);
+					Horde.ReportInvalidatingIssue("InvalidPerfSpec", ErrorMessage);
+					throw new AutomationException(ErrorMessage);
 				}
 
 				// parse hardware model

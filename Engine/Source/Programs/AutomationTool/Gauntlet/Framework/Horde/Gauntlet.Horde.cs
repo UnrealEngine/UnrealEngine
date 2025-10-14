@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
+using EpicGames.Horde.Jobs;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -37,6 +38,60 @@ namespace Gauntlet
 			}
 		}
 
+		public enum JobStepMessageLevels
+		{
+			None,
+			Info,
+			Warning,
+			Error
+		}
+
+		public class JobStepMessage
+		{ 
+			public string Message { get; set; } = string.Empty;
+			public string Severity { get; set; } = JobStepMessageLevels.None.ToString();
+		}
+
+		private static JobStepMessage CurStepMessage = new JobStepMessage();
+		/// <summary>
+		/// Update the step message (short message written in-line in step view)
+		/// These messages should be generic so we can aggregate multiple instances of it.
+		/// Good message example "TestTimedOut", or "IslandNotFound", or "LoginFailed"
+		/// Bad message example "This test timed out after 3 hours", "7 of 8 islands found"
+		/// </summary>
+		/// <param name="inMessage"></param>
+		/// <param name="inSeverity"></param>
+		public static void UpdateStepMessage(string inMessage, JobStepMessageLevels inSeverity)
+		{
+			CurStepMessage.Message = inMessage;
+			CurStepMessage.Severity = inSeverity.ToString();
+		}
+
+		/// <summary>
+		/// Labels a test as being invalid, and provides reason why to the summary report, with a concise message to also be shown in step view. This should ONLY
+		/// be used right before an exception is thrown. If it is being used outside of a currently running test (as in, the test is actively ticking), you want to set
+		/// bGenerateSummary to true
+		/// </summary>
+		/// <param name="IssueType">Describes the type of issue (ex. NotEnoughDevices) - should be general so it can be shown in one line</param>
+		/// <param name="IssueDescription">In-depth description of the issue. If the issue type was NotEnoughDevices, for example, this is where you would say what sort of device
+		/// you were looking for.</param>
+		/// <param name="bGenerateSummary"> Whether or not we should immediately generate the summary log. If this is being called from outside of a test node, set to yes.</param>
+		public static void ReportInvalidatingIssue(string IssueType, string IssueDescription, bool bGenerateSummary = true)
+		{
+			string InvalidatingIssueString = $"**Invalidating issue found:** {IssueType}\n";
+			OnStepSummary += () => InvalidatingIssueString;
+			if (!string.IsNullOrEmpty(IssueDescription))
+			{
+				OnStepSummary += () => $"More details: {IssueDescription}";
+			}
+
+			UpdateStepMessage(IssueType, JobStepMessageLevels.Error);
+			if (bGenerateSummary)
+			{
+				GenerateSummary();
+			}
+		}
+
 		/// <summary>
 		/// Whether to generate test data v1 model when writing test results for Horde
 		/// </summary>
@@ -54,8 +109,10 @@ namespace Gauntlet
 			public string name { get; set; }
 			public string placement { get; } = "Summary";
 			public string fileName { get; set; }
-		}
+			public JobStepMessage stepMessage { get; set; }
 
+		}
+		static bool bHasGeneratedStepReport = false;
 
 		public delegate string SummaryLineDelegate();
 		/// <summary>
@@ -109,6 +166,12 @@ namespace Gauntlet
 					return;
 				}
 
+				if (bHasGeneratedStepReport)
+				{
+					Log.Info("Trying to generate a step report when we have already generated one. ");
+					return;
+				}
+
 				StringBuilder Markdown = new StringBuilder();
 
 				if (OnStepSummary != null)
@@ -118,7 +181,6 @@ namespace Gauntlet
 						Markdown.AppendLine(callback());
 					}
 				}
-
 				if (OnStepSummaryFinalization != null)
 				{
 					foreach (SummaryLineDelegate callback in OnStepSummaryFinalization.GetInvocationList())
@@ -148,9 +210,10 @@ namespace Gauntlet
 
 					File.WriteAllText(Path.Combine(LogFolder, MarkdownFilename), Markdown.ToString());
 
-					JobStepReport report = new JobStepReport() { name = "Gauntlet Step Details", fileName = MarkdownFilename };
+					JobStepReport report = new JobStepReport() { name = "Gauntlet Step Details", fileName = MarkdownFilename, stepMessage = CurStepMessage };
 					File.WriteAllText(Path.Combine(LogFolder, "GauntletStepDetails.report.json"), JsonSerializer.Serialize(report));
 				}
+				bHasGeneratedStepReport = true;
 			}
 			catch (Exception Ex)
 			{

@@ -693,6 +693,7 @@ namespace Gauntlet
 			if (!CheckRolesArePossible(ref ValidationIssues))
 			{
 				ValidationIssues.ForEach(S => Log.Error(KnownLogEvents.Gauntlet_BuildDropEvent, S));
+				Horde.ReportInvalidatingIssue("BuildNotFound", "The test was unable to find the necessary executables.");
 				throw new AutomationException("One or more issues occurred when validating build {0} against requested roles", InSource.BuildName);
 			}
 
@@ -856,8 +857,8 @@ namespace Gauntlet
 					{
 						return null;
 					}
-
 					// If device reservation fails, the device pool cannot support this launch.
+					Horde.ReportInvalidatingIssue("NotEnoughDevices", "The test was unable to secure enough devices to run.");
 					throw new AutomationException("Failed to acquire all devices for launch. See above for details.");
 				}
 
@@ -1469,6 +1470,7 @@ namespace Gauntlet
 
 					if (SessionRetries == 0)
 					{
+						Horde.ReportInvalidatingIssue("ApplicationInstallFailed", "Unable to install application for session.");
 						throw new AutomationException("Unable to install application for session.");
 					}
 
