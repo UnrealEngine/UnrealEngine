@@ -36,10 +36,11 @@ struct FUAFMontageEvalData
 
 public:
 	FUAFMontageEvalData() = default;
-	FUAFMontageEvalData(UAnimMontage* InMontage, float InPosition, const FAlphaBlend& InBlendInfo)
+	FUAFMontageEvalData(UAnimMontage* InMontage, float InPosition, const FAlphaBlend& InBlendInfo, float InPlayRate)
 		: Montage(InMontage)
 		, BlendInfo(InBlendInfo)
 		, MontagePosition(InPosition)
+		, MontagePlayRate(InPlayRate)
 	{
 	}
 
@@ -51,6 +52,7 @@ private:
 	FAlphaBlend BlendInfo = FAlphaBlend();
 
 	float MontagePosition = 0.0f;
+	float MontagePlayRate = 1.0f;
 
 	friend struct UE::UAF::FMontageTrait;
 };

@@ -16,6 +16,7 @@
 #include "Traits/NotifyDispatcher.h"
 #include "Traits/NotifyFilterTrait.h"
 #include "Injection/UAFMontageComponent.h"
+#include "Graph/SyncGroup_GraphInstanceComponent.h"
 
 namespace UE::UAF
 {
@@ -27,6 +28,8 @@ namespace UE::UAF
 		GeneratorMacro(IEvaluate) \
 		GeneratorMacro(IHierarchy) \
 		GeneratorMacro(IUpdateTraversal) \
+		GeneratorMacro(ITimeline) \
+		GeneratorMacro(IGroupSynchronization) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMontageTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
@@ -37,8 +40,8 @@ namespace UE::UAF
 
 		if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
-			// Ensure the montage component is created at this point
-			(void)ModuleInstance->GetComponent<FUAFMontageComponent>();
+			// Cache the montage component and create it lazily if it hasn't been created yet. 
+			MontageComponent = &ModuleInstance->GetComponent<FUAFMontageComponent>();
 		}
 
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
@@ -47,6 +50,12 @@ namespace UE::UAF
 		{
 			InstanceData->Source = Context.AllocateNodeInstance(Binding, SharedData->Source);
 		}
+
+		InstanceData->SyncGroupParams.bMatchSyncPoint = false;
+		InstanceData->SyncGroupParams.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingGroupName;
+		// Montage will always be the leader because they cannot sync to any other animation within UAF as they are advanced outside of UAF
+		// Instead we solely use montages to drive synchronization of other assets in the UAF system
+		InstanceData->SyncGroupParams.GroupRole = EAnimGroupSynchronizationRole::AlwaysLeader;
 	}
 
 	void FMontageTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
@@ -59,15 +68,16 @@ namespace UE::UAF
 		InstanceData->EvalTaskDataForSlot.Reset();
 		InstanceData->LastUpdateSourceWeight = InstanceData->SourceWeight;
 		InstanceData->SourceWeight = 1.0f;
+		InstanceData->bReturnPreUpdateState = true;
+		InstanceData->SyncCandidateIndex = INDEX_NONE;
 
-		FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance();
-		if (!ModuleInstance)
+		const FUAFMontageComponent* MontageComponent = InstanceData->MontageComponent;
+		if (MontageComponent == nullptr)
 		{
 			return;
 		}
 
-		const FUAFMontageComponent& MontageComponent = ModuleInstance->GetComponent<FUAFMontageComponent>();
-		if (MontageComponent.MontageEvalData.IsEmpty())
+		if (MontageComponent->MontageEvalData.IsEmpty())
 		{
 			return;
 		}
@@ -79,9 +89,13 @@ namespace UE::UAF
 			return;
 		}
 
+		const bool bIsSyncDisabled = SharedData->GetbDisableSynchronization(Binding);
 		float TotalMontageWeight = 0.0f;
-		for (const FUAFMontageEvalData& EvalData : MontageComponent.MontageEvalData)
+		float SyncCandidate_HeighestWeight = -1.0f;
+		int32 SyncCandidate_HeighestWeightIndex = INDEX_NONE;
+		for (int32 i = 0; i < MontageComponent->MontageEvalData.Num(); ++i)
 		{
+			const FUAFMontageEvalData& EvalData = MontageComponent->MontageEvalData[i];
 			if (EvalData.Montage != nullptr)
 			{
 				const UAnimMontage* const Montage = EvalData.Montage.Get();
@@ -100,6 +114,16 @@ namespace UE::UAF
 								const float MontageWeight = EvalData.BlendInfo.GetBlendedValue();
 								InstanceData->PoseWeights.Add(MontageWeight);
 								TotalMontageWeight += MontageWeight;
+
+								if (!bIsSyncDisabled)
+								{
+									const bool bIsSynchronizationCandidate = !EvalData.Montage->SyncGroup.IsNone() && EvalData.BlendInfo.GetDesiredValue() == 0 && EvalData.BlendInfo.IsComplete() == false;
+									if (bIsSynchronizationCandidate && MontageWeight > SyncCandidate_HeighestWeight)
+									{
+										SyncCandidate_HeighestWeight = MontageWeight;
+										SyncCandidate_HeighestWeightIndex = i;
+									}
+								}
 							}
 						}
 					}
@@ -127,16 +151,46 @@ namespace UE::UAF
 		if (FNotifyFilterTrait::AreNotifiesEnabledInScope(Context))
 		{
 			TArray<FAnimNotifyEventReference> NotifiesForSlot;
-			if (MontageComponent.GetActiveNotifiesForSlot(CurrentSlotName, NotifiesForSlot))
+			if (MontageComponent->GetActiveNotifiesForSlot(CurrentSlotName, NotifiesForSlot))
 			{
-				// Ensure we have a handler component on the module
-				(void)ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
+				if (FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+				{
+					// Ensure we have a handler component on the module
+					(void)ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
+				}
 
 				TSharedPtr<FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
 				NotifyDispatchEvent->Notifies = MoveTemp(NotifiesForSlot);
 				NotifyDispatchEvent->Weight = 1.0f;
 				Context.RaiseOutputTraitEvent(NotifyDispatchEvent);
 			}
+		}
+
+		// Handle Group Synchronization data and registering
+		if (MontageComponent->MontageEvalData.IsValidIndex(SyncCandidate_HeighestWeightIndex))
+		{
+			const FUAFMontageEvalData& SyncCandidateEvalData = MontageComponent->MontageEvalData[SyncCandidate_HeighestWeightIndex];
+			const float MontageLength = SyncCandidateEvalData.Montage->CalculateSequenceLength();
+
+			// On the first activation of synchronization the timeline state will be invalid, so we create it manually once 
+			if (InstanceData->PostMontageUpdateState.GetDuration() == 0.0f)
+			{
+				const float PreUpdatePosition = FMath::Clamp(SyncCandidateEvalData.MontagePosition - InstanceData->DeltaTime, 0.0f, MontageLength);
+				InstanceData->PreMontageUpdateState = FTimelineState(PreUpdatePosition, MontageLength, SyncCandidateEvalData.MontagePlayRate, false).WithDebugName(SyncCandidateEvalData.Montage->GetFName());
+			}
+			else
+			{
+				InstanceData->PreMontageUpdateState = InstanceData->PostMontageUpdateState;
+			}
+
+			InstanceData->PostMontageUpdateState = FTimelineState(SyncCandidateEvalData.MontagePosition, MontageLength, SyncCandidateEvalData.MontagePlayRate, false).WithDebugName(SyncCandidateEvalData.Montage->GetFName());
+			InstanceData->SyncGroupParams.GroupName = SyncCandidateEvalData.Montage->SyncGroup;
+			InstanceData->SyncCandidateIndex = SyncCandidate_HeighestWeightIndex;
+
+			// Register with synchronization component
+			const FSyncGroupParameters GroupParameters = InstanceData->SyncGroupParams;
+			FSyncGroupGraphInstanceComponent& SyncComponent = Context.GetComponent<FSyncGroupGraphInstanceComponent>();
+			SyncComponent.RegisterWithGroup(GroupParameters, Binding.GetTraitPtr(), TraitState);
 		}
 	}
 
@@ -221,5 +275,50 @@ namespace UE::UAF
 		}
 	}
 
+	void FMontageTrait::GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if (InstanceData->SyncCandidateIndex == INDEX_NONE || InstanceData->MontageComponent == nullptr)
+		{
+			return;
+		}
+
+		if (InstanceData->MontageComponent->MontageEvalData.IsValidIndex(InstanceData->SyncCandidateIndex))
+		{
+			const FUAFMontageEvalData& SyncCandidateEvalData = InstanceData->MontageComponent->MontageEvalData[InstanceData->SyncCandidateIndex];
+			if (ensureMsgf(SyncCandidateEvalData.Montage, TEXT("Get Montage SyncMarkers: SyncCandidateIndex referred to eval data with an invalid montage!")))
+			{
+				const int32 NumSyncMarkers = SyncCandidateEvalData.Montage->MarkerData.AuthoredSyncMarkers.Num();
+				if (NumSyncMarkers > 0)
+				{
+					OutSyncMarkers.Reserve(NumSyncMarkers);
+					for (const FAnimSyncMarker& SyncMarker : SyncCandidateEvalData.Montage->MarkerData.AuthoredSyncMarkers)
+					{
+						OutSyncMarkers.Add(FTimelineSyncMarker(SyncMarker.MarkerName, SyncMarker.Time));
+					}
+				}
+			}
+		}
+	}
+
+	FTimelineState FMontageTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		return InstanceData->bReturnPreUpdateState ? InstanceData->PreMontageUpdateState : InstanceData->PostMontageUpdateState;
+	}
+
+	void FMontageTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const
+	{
+		// This function gets called by the SyncGroupComponent and would usually advance the timeline of this trait
+		// Because montages get currently advanced outside of UAF we mimic this behaviour by swapping which state we return in GetState()
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		InstanceData->bReturnPreUpdateState = false;
+	}
+
+	FSyncGroupParameters FMontageTrait::GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		return InstanceData->SyncGroupParams;
+	}
 }
 

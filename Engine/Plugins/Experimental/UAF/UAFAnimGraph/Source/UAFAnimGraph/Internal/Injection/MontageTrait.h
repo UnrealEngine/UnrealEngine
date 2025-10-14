@@ -15,9 +15,12 @@
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "Animation/AnimSequence.h"
+#include "TraitInterfaces/ITimeline.h"
+#include "TraitInterfaces/IGroupSynchronization.h"
 
 #include "MontageTrait.generated.h"
 
+struct FUAFMontageComponent;
 
 /** A trait that can play a montage based on the provided slot name */
 USTRUCT(meta = (DisplayName = "Montage Trait", ShowTooltip=true))
@@ -28,18 +31,23 @@ struct FUAFMontageTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY()
 	FAnimNextTraitHandle Source;
 
-	/** The name of this slot **/
+	/** The name of this slot */
 	UPROPERTY(EditAnywhere, Category = "Montage")
 	FName SlotName;
 
-	/** If true it will always update the source input, even when montages are fully blended in **/
+	/** If true it will always update the source input, even when montages are fully blended in */
 	UPROPERTY(EditAnywhere, Category = "Montage")
 	bool bAlwaysUpdateSource = false;
+
+	/** Disables synchronization for this slot even if the playing montage has a sync group setup */
+	UPROPERTY(EditAnywhere, Category = "Montage")
+	bool bDisableSynchronization = false;
 
 	// Latent pin support boilerplate
 #define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(SlotName) \
-		GeneratorMacro(bAlwaysUpdateSource)
+		GeneratorMacro(bAlwaysUpdateSource) \
+		GeneratorMacro(bDisableSynchronization)
 
 GENERATE_TRAIT_LATENT_PROPERTIES(FUAFMontageTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -48,7 +56,7 @@ GENERATE_TRAIT_LATENT_PROPERTIES(FUAFMontageTraitSharedData, TRAIT_LATENT_PROPER
 
 namespace UE::UAF
 {
-	struct FMontageTrait : FBaseTrait, IUpdate, IEvaluate, IHierarchy, IUpdateTraversal
+	struct FMontageTrait : FBaseTrait, IUpdate, IEvaluate, IHierarchy, IUpdateTraversal, ITimeline, IGroupSynchronization
 	{
 		DECLARE_ANIM_TRAIT(FMontageTrait, FBaseTrait)
 
@@ -83,6 +91,24 @@ namespace UE::UAF
 			/** The anim data needed for the evaluation task for this slot */
 			TArray<FMontageEvalTaskData> EvalTaskDataForSlot;
 
+			/** The state representing the timeline before the montage update */
+			FTimelineState PreMontageUpdateState = FTimelineState();
+
+			/** The state representing the timeline after the montage update */
+			FTimelineState PostMontageUpdateState = FTimelineState();
+
+			/** If the pre-update or post-update state should be returned on GetState() */
+			bool bReturnPreUpdateState = true;
+
+			/** The sync group params used to participate in synchronization */
+			FSyncGroupParameters SyncGroupParams;
+
+			/** The eval data index into the montage component for the active synchronization candidate */
+			int32 SyncCandidateIndex = INDEX_NONE;
+
+			/** Cached Ptr to the montage component */
+			FUAFMontageComponent* MontageComponent = nullptr;
+
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		};
 
@@ -100,5 +126,13 @@ namespace UE::UAF
 
 		// IUpdateTraversal impl
 		virtual void QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const override;
+
+		// ITimeline impl
+		virtual void GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const override;
+		virtual FTimelineState GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const override;
+
+		// IGroupSynchronization impl
+		virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const override;
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const override;
 	};
 }

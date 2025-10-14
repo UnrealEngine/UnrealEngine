@@ -60,8 +60,8 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 				(
 					MontageInstance->Montage,
 					MontageInstance->GetPosition(),
-					MontageInstance->GetBlend()
-
+					MontageInstance->GetBlend(),
+					MontageInstance->GetPlayRate()
 				));
 		}
 	}
