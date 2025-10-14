@@ -334,9 +334,13 @@ bool FWorkspaceOutlinerMode::CanDeleteItem(const ISceneOutlinerTreeItem& Item) c
 	{
 		if(TreeItem->ItemDetails.IsValid())
 		{
-			return TreeItem->ItemDetails->CanDelete(TreeItem->Export);
+			if ( TreeItem->ItemDetails->CanDelete(TreeItem->Export))
+			{
+				return true;
+			}
 		}
-		else if(TreeItem->Export.GetParentIdentifier() == NAME_None)
+		
+		if(TreeItem->Export.GetParentIdentifier() == NAME_None)
 		{
 			// No details, but allow deletion if we are a root item
 			return true;
