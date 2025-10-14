@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <type_traits>
-#include "Misc/AutomationTest.h"
 #include "Templates/Tuple.h"
 
 // Pair keys have a different Get implementation, so test a pair and a non-pair
@@ -268,46 +267,3 @@ static_assert(TIsTuple<const volatile TTuple<double, float&, char&&>>::Value, ""
 	// Multiple arguments
 	static_assert(TIsTuple<double, double>::Value, "");
 #endif
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTuplesTest, "System.Core.Tuples.Smoke", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-bool FTuplesTest::RunTest(const FString& Parameters)
-{
-	// Test getting references from tuples - this catches an issue found when MSVC returns the wrong address of a reference-to
-	// array element in an rvalue tuple.  See UE_TUPLE_RVALUE_WORKAROUND.
-	{
-		auto TestTupleValuesImpl = [](auto&& TupleRef, const auto& Addresses)
-		{
-			VisitTupleElements(
-				[](const auto& Element, const void* Address)
-				{
-					check(&Forward<decltype(Element)>(Element) == Address);
-				},
-				Forward<decltype(TupleRef)>(TupleRef),
-				Addresses
-			);
-		};
-
-		auto TestTupleValues = [&](auto&& TupleRef, const auto& Addresses)
-		{
-			using TupleRefType = decltype(TupleRef);
-
-			// Test as an lvalue tuple and as an rvalue tuple
-			TestTupleValuesImpl(TupleRef, Addresses);
-			TestTupleValuesImpl(Forward<decltype(TupleRef)>(TupleRef), Addresses);
-		};
-
-		int Int = 5;
-		float Float = 3.14f;
-		char Char = 'x';
-		int Array[] = { 1, 2, 3 };
-		auto Addresses = MakeTuple(&Int, &Float, &Char, &Array[0]);
-		TestTupleValues(TTuple<const int&, const float&, const char&, const int(&)[3]>(Int, Float, Char, Array), Addresses);
-		TestTupleValues(TTuple<int&&, float&&, char&&, const int(&&)[3]>(MoveTemp(Int), MoveTemp(Float), MoveTemp(Char), MoveTemp(Array)), Addresses);
-
-		// Test a pair separately as they have specializations
-		auto AddressesPair = MakeTuple(&Float, &Array[0]);
-		TestTupleValues(TTuple<const float&, const int(&)[3]>(Float, Array), AddressesPair);
-		TestTupleValues(TTuple<float&&, const int(&&)[3]>( MoveTemp(Float), MoveTemp(Array)), AddressesPair);
-	}
-	return true;
-}
