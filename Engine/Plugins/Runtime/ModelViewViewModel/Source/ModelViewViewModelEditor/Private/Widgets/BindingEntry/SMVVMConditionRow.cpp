@@ -590,7 +590,8 @@ FFieldSelectionContext SConditionRow::GetSelectedSelectionContext(bool bConditio
 		Result.FixedBindingSource = FBindingSource::CreateForWidget(WidgetBlueprintPtr, Condition->GetConditionPath().GetWidgetName());
 	}
 
-	Result.bAllowWidgets = !bCondition;
+	const UMVVMDeveloperProjectSettings* MVVMSettings = GetDefault<UMVVMDeveloperProjectSettings>();
+	Result.bAllowWidgets = MVVMSettings->bAllowWidgetInConditionSource || !bCondition;
 	Result.bAllowViewModels = true;
 	Result.bAllowConversionFunctions = false;
 	Result.bReadable = bCondition;
