@@ -7,6 +7,7 @@ var mongoose = require('mongoose');
  */
 var botSchema = new mongoose.Schema({
   botname: { type: String, index: true },
+  nodename: { type: String, index: true },
   details: {  }
 });
 
