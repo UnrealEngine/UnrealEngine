@@ -9,6 +9,8 @@
 #include "Data/PCGPolygon2DData.h"
 #include "Elements/PCGSplitSplines.h"
 #include "Elements/Polygon/PCGPolygon2DUtils.h"
+#include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPointDataHelpers.h"
 #include "Helpers/PCGPolygon2DProcessingHelpers.h"
 
 #include "Curve/PolygonIntersectionUtils.h"
@@ -102,7 +104,6 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	TArray<FVector> Positions;
 	TArray<FVector2D> Positions2D;
 
 	for (const FPCGTaggedData& Input : InputPaths)
@@ -178,21 +179,100 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 				SplitPointPath->SetNumPoints(ResultPath.Num());
 
 				const bool bHasMetadata = !!(InputPointData->GetAllocatedProperties() & EPCGPointNativeProperties::MetadataEntry);
-				SplitPointPath->AllocateProperties(EPCGPointNativeProperties::Transform | (bHasMetadata ? EPCGPointNativeProperties::MetadataEntry : EPCGPointNativeProperties::None));
+				SplitPointPath->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | InputPointData->GetAllocatedProperties());
+				SplitPointPath->CopyUnallocatedPropertiesFrom(InputPointData);
 
+				TConstPCGValueRange<FTransform> InputTransformRange = InputPointData->GetConstTransformValueRange();
 				TPCGValueRange<FTransform> PathTransformRange = SplitPointPath->GetTransformValueRange(/*bAllocate=*/false);
-				for(int PathVertexIndex = 0; PathVertexIndex < PathPositions.Num(); ++PathVertexIndex)
-				{
-					PathTransformRange[PathVertexIndex] = FTransform(PathPositions[PathVertexIndex]);
-				}
+				TPCGValueRange<int32> PathSeedRange = SplitPointPath->GetSeedValueRange(/*bAllocate=*/false);
 
-				if (bHasMetadata)
+				int32 SegmentStartIndex = 0;
+
+				for (int PathVertexIndex = 0; PathVertexIndex < PathPositions.Num(); ++PathVertexIndex)
 				{
-					TPCGValueRange<PCGMetadataEntryKey> SplitPointEntryKeysRange = SplitPointPath->GetMetadataEntryValueRange(/*bAllocate=*/false);
-					TArray<PCGMetadataEntryKey> SplitPointEntryKeys = PCGPolygon2DProcessingHelpers::ComputeEntryKeysBySampling(InputPointData, PathPositions, SplitPointPath->MutableMetadata());
-					for (int Index = 0; Index < SplitPointEntryKeys.Num(); ++Index)
+					const FVector PathPosition = PathPositions[PathVertexIndex];
+					const int32 SegmentEndIndex = SegmentStartIndex + 1;
+
+					// By construction, the result path should be in the same order as the input path, so we should in theory never go out of bounds
+					// But if we ever do, just fallback on the current point
+					if (!ensure(InputTransformRange.IsValidIndex(SegmentEndIndex)))
 					{
-						SplitPointEntryKeysRange[Index] = SplitPointEntryKeys[Index];
+						InputPointData->CopyPointsTo(SplitPointPath, SegmentStartIndex, PathVertexIndex, 1);
+						continue;
+					}
+
+					const FVector SegmentStart = InputTransformRange[SegmentStartIndex].GetLocation();
+					const FVector SegmentEnd = InputTransformRange[SegmentEndIndex].GetLocation();
+
+					const FVector StartToEndSegmentVector = SegmentEnd - SegmentStart;
+					const double SegmentSquaredLength = StartToEndSegmentVector.Dot(StartToEndSegmentVector);
+
+					if (FMath::IsNearlyZero(SegmentSquaredLength))
+					{
+						// Segment is of size 0, try again with next segment
+						SegmentStartIndex++;
+						PathVertexIndex--;
+						continue;
+					}
+
+					const FVector StartToPathPositionVector = PathPositions[PathVertexIndex] - SegmentStart;
+					const double Dot = StartToEndSegmentVector.Dot(StartToPathPositionVector);
+					const double Alpha = Dot / SegmentSquaredLength;
+					const FVector Cross = StartToEndSegmentVector.Cross(StartToPathPositionVector);
+
+					if (Alpha < -UE_SMALL_NUMBER || Alpha > (1 + UE_SMALL_NUMBER) || !Cross.IsNearlyZero())
+					{
+						// If we're not within the segment (Alpha not in [0,1]), or not aligned (cross != 0):
+						// Try again with next segment
+						SegmentStartIndex++;
+						PathVertexIndex--;
+						continue;
+					}
+
+					if (FMath::IsNearlyZero(Alpha))
+					{
+						// First point, copy over and continue
+						InputPointData->CopyPointsTo(SplitPointPath, SegmentStartIndex, PathVertexIndex, 1);
+					}
+					else if (FMath::IsNearlyEqual(Alpha, 1.0))
+					{
+						// Second point, copy over, and increase the segment start index
+						InputPointData->CopyPointsTo(SplitPointPath, SegmentEndIndex, PathVertexIndex, 1);
+						SegmentStartIndex++;
+					}
+					else
+					{
+						// In between
+						// We need to do a last verification, that the result direction is the same as the input segment direction, because if the input path
+						// cuts itself, we might have multiple points that satisfy the alignment condition
+						// Also by construction, a point in between vertices is always the first or last point of the result path
+						FVector ResultDir{};
+						if (PathVertexIndex == 0)
+						{
+							ResultDir = PathPositions[PathVertexIndex + 1] - PathPosition;
+						}
+						else
+						{
+							ResultDir = PathPosition - PathPositions[PathVertexIndex - 1];
+						}
+						
+						const FVector ResultCross = StartToEndSegmentVector.Cross(ResultDir);
+						if (!ResultCross.IsNearlyZero())
+						{
+							SegmentStartIndex++;
+							PathVertexIndex--;
+							continue;
+						}
+						
+						// We're in between, do an interpolation
+						TStaticArray<TPair<int32, float>, 2> Coefficients;
+						Coefficients[0] = {SegmentStartIndex, 1.0 - Alpha};
+						Coefficients[1] = {SegmentEndIndex, Alpha};
+						
+						// Do the weighted average for all, but override the final position and the seed.
+						PCGPointDataHelpers::WeightedAverage(InputPointData, Coefficients, SplitPointPath, PathVertexIndex, /*bApplyOnMetadata=*/bHasMetadata);
+						PathTransformRange[PathVertexIndex].SetLocation(PathPosition);
+						PathSeedRange[PathVertexIndex] = PCGHelpers::ComputeSeedFromPosition(PathPosition);
 					}
 				}
 
