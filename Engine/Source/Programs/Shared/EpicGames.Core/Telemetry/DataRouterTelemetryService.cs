@@ -111,6 +111,16 @@ namespace EpicGames.Core.Telemetry
 
 			return urlParameters;
 		}
+
+		/// <summary>
+		/// Direct access to override the App ID.
+		/// This is used to redirect telemetry data in Databricks.
+		/// </summary>
+		/// <param name="appId"></param>
+		public void OverrideAppId(string appId)
+		{
+			this.AppId = appId;
+		}
 	}
 
 	/// <summary>
