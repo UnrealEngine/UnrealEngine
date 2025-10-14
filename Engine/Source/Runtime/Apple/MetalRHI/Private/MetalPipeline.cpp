@@ -1329,8 +1329,8 @@ FMetalPipelineStateCacheManager::FMetalPipelineStateCacheManager(FMetalDevice& D
 	FMetalShaderPipelineCache::Create(Device);
 	
 #if PLATFORM_IOS
-	FCoreDelegates::ApplicationWillDeactivateDelegate.AddRaw(this, &FShaderPipelineCache::PauseBatching);
-	FCoreDelegates::ApplicationHasReactivatedDelegate.AddRaw(this, &FShaderPipelineCache::ResumeBatching);
+	FCoreDelegates::ApplicationWillDeactivateDelegate.AddStatic(&FShaderPipelineCache::PauseBatching);
+	FCoreDelegates::ApplicationHasReactivatedDelegate.AddStatic(&FShaderPipelineCache::ResumeBatching);
 	
 	OnShaderPipelineCachePreOpenDelegate = FShaderPipelineCache::GetCachePreOpenDelegate().AddRaw(this, &FMetalPipelineStateCacheManager::OnShaderPipelineCachePreOpen);
 	OnShaderPipelineCacheOpenedDelegate = FShaderPipelineCache::GetCacheOpenedDelegate().AddRaw(this, &FMetalPipelineStateCacheManager::OnShaderPipelineCacheOpened);
@@ -1340,9 +1340,6 @@ FMetalPipelineStateCacheManager::FMetalPipelineStateCacheManager(FMetalDevice& D
 
 FMetalPipelineStateCacheManager::~FMetalPipelineStateCacheManager()
 {
-	FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
-	FCoreDelegates::ApplicationHasReactivatedDelegate.RemoveAll(this);
-	
 	if (OnShaderPipelineCacheOpenedDelegate.IsValid())
 	{
 		FShaderPipelineCache::GetCacheOpenedDelegate().Remove(OnShaderPipelineCacheOpenedDelegate);
