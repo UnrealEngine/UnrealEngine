@@ -547,17 +547,20 @@ FControlRigParameterTrackEditor::~FControlRigParameterTrackEditor()
 
 void FControlRigParameterTrackEditor::BindControlRig(UControlRig* ControlRig)
 {
-	if (ControlRig && BoundControlRigs.Contains(ControlRig) == false)
+	if (ControlRig)
 	{
-		ControlRig->ControlModified().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlModified);
-		ControlRig->OnPostConstruction_AnyThread().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnPostConstructed);
-		ControlRig->ControlSelected().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlSelected);
-		ControlRig->ControlUndoBracket().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlUndoBracket);
-		ControlRig->ControlRigBound().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnControlRigBound);
+		if (!BoundControlRigs.Contains(ControlRig))
+		{
+			ControlRig->ControlModified().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlModified);
+			ControlRig->OnPostConstruction_AnyThread().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnPostConstructed);
+			ControlRig->ControlSelected().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlSelected);
+			ControlRig->ControlUndoBracket().AddRaw(this, &FControlRigParameterTrackEditor::HandleControlUndoBracket);
+			ControlRig->ControlRigBound().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnControlRigBound);
 		
-		BoundControlRigs.Add(ControlRig);
-		UMovieSceneControlRigParameterTrack* Track = FindTrack(ControlRig);
-		if (Track)
+			BoundControlRigs.Add(ControlRig);
+		}
+
+		if (UMovieSceneControlRigParameterTrack* Track = FindTrack(ControlRig))
 		{
 			for (UMovieSceneSection* BaseSection : Track->GetAllSections())
 			{
@@ -579,8 +582,16 @@ void FControlRigParameterTrackEditor::BindControlRig(UControlRig* ControlRig)
 					}
 				}
 			}
-			Track->SpaceChannelAdded().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnSpaceAdded);
-			Track->ConstraintChannelAdded().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnConstraintAdded);
+
+			if (!Track->SpaceChannelAdded().IsBoundToObject(this))
+			{
+				Track->SpaceChannelAdded().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnSpaceAdded);
+			}
+
+			if (!Track->ConstraintChannelAdded().IsBoundToObject(this))
+			{
+				Track->ConstraintChannelAdded().AddRaw(this, &FControlRigParameterTrackEditor::HandleOnConstraintAdded);
+			}
 		}
 	}
 }
