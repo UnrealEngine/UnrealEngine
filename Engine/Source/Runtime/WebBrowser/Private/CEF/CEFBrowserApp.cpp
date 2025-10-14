@@ -5,6 +5,7 @@
 
 #if WITH_CEF3
 #include "WebBrowserLog.h"
+#include "CEF/CEFWebBrowserWindowRHIHelper.h"
 
 //#define DEBUG_CEFMESSAGELOOP_FRAMERATE 1 // uncomment this to have debug spew about the FPS we call the CefDoMessageLoopWork function
 
@@ -33,6 +34,16 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 		UE_LOG(LogCEFBrowser, Log, TEXT("CEF GPU acceleration enabled"));
 		CommandLine->AppendSwitch("enable-gpu");
 		CommandLine->AppendSwitch("enable-gpu-compositing");
+
+#if PLATFORM_WINDOWS
+		// Make sure CEF uses the same adapter as UE for shared textures to work,
+		// which requires using ANGLE's D3D11 backend
+		CommandLine->AppendSwitchWithValue("use-angle", "d3d11");
+		const uint64_t AdapterLuid = FCEFWebBrowserWindowRHIHelper::GetRHIAdapterLuid();
+		CommandLine->AppendSwitchWithValue("use-adapter-luid",
+			*FString::Printf(TEXT("%u,%u"), static_cast<uint32_t>(AdapterLuid >> 32), static_cast<uint32_t>(AdapterLuid & 0xFFFFFFFF)));
+#endif
+
 	}
 	else
 	{

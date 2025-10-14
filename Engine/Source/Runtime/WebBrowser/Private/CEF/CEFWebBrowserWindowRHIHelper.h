@@ -29,6 +29,7 @@ public:
 	virtual ~FCEFWebBrowserWindowRHIHelper() = default;
 
 	static bool BUseSupportedRHIRenderer();
+	static uint64_t GetRHIAdapterLuid();
 
 public:
 	FSlateUpdatableTexture* CreateSlateUpdatableTexture(const FUintPoint& TextureSize);
