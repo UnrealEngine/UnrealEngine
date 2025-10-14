@@ -18,7 +18,7 @@ class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
 class UCompositeSceneCapture2DComponent;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCompositeActorJoinMultiUserSession);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCompositeActorPostJoinMultiUserSession);
 
 USTRUCT()
 struct FSceneCaptureComponentArray
@@ -168,9 +168,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	ECompositeAllowedViewModes AllowedViewModes;
 
-	/** Delegate called when joining multi-user. Can be used to automatically re-active the actor locally. */
+	/** Delegate called after joining a multi-user session. Can be used to automatically re-active the actor locally. */
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, BlueprintReadWrite, Category = "Composite")
-	FOnCompositeActorJoinMultiUserSession OnJoinMultiUserSession;
+	FOnCompositeActorPostJoinMultiUserSession OnPostJoinMultiUserSession;
 
 public:
 	/** Convenience function used by layers to request a scene capture component. */
@@ -183,8 +183,8 @@ public:
 	/** Returns true if the composite is actively rendering. */
 	UE_API bool IsRendering() const;
 
-	/** Called when we join a multi-user session. */
-	UE_API void JoinConcertSession();
+	/** Called after we join a multi-user session. */
+	UE_API void PostJoinConcertSession();
 
 private:
 	/**

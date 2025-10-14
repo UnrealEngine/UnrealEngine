@@ -7,7 +7,7 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
 
-class IConcertClientSession;
+class IConcertClientWorkspace;
 
 /** Log category for this module. */
 DECLARE_LOG_CATEGORY_EXTERN(LogCompositeEditor, Log, All);
@@ -27,9 +27,6 @@ private:
 	/** Called when an Actor has been added to a level. */
 	void OnLevelActorAdded(AActor* InActor);
 
-	/** Callback on multi-user concert session start. */
-	void OnConcertSessionStartup(TSharedRef<IConcertClientSession> InSession);
-
 	/** Callback to trigger warnings when an holdout composite component is created with a composite actor. */
 	void TriggerHoldoutCompositeWarning(const class UHoldoutCompositeComponent* InComponent);
 
@@ -42,10 +39,22 @@ private:
 	void RegisterCustomizations();
 	void UnregisterCustomizations();
 
+	/** Workspace startup callback. */
+	void HandleWorkspaceStartup(const TSharedPtr<IConcertClientWorkspace>& NewWorkspace);
+	
+	/** Workspace shutdown callback. */
+	void HandleWorkspaceShutdown(const TSharedPtr<IConcertClientWorkspace>& WorkspaceShuttingDown);
+
+	/** Workspace sync completed callback. */
+	void HandleFinalizeWorkspaceSyncCompleted();
+
 private:
 	/** Cached concert sync client. */
 	TSharedPtr<class IConcertSyncClient> ConcertSyncClient;
 
 	/** Tab manager change delegate. */
 	FDelegateHandle OnTabManagerChangedDelegateHandle;
+
+	/** Holds a weak pointer to the current workspace. */
+	TWeakPtr<IConcertClientWorkspace> Workspace;
 };

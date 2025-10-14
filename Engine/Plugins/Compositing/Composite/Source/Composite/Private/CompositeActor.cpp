@@ -549,6 +549,23 @@ void ACompositeActor::PostEditUndo()
 
 	PreEditCompositeLayers.Reset();
 
+	UWorld* World = GetWorld();
+
+	// Deactivate the current actor if any other actor is already active
+	// This can a occur when a previously active actor deletion is undone.
+	if (IsValid(World) && IsActive())
+	{
+		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		{
+			ACompositeActor* OtherActor = *It;
+			if ((OtherActor != this) && IsValid(OtherActor) && OtherActor->IsActive())
+			{
+				SetActive(false);
+				break;
+			}
+		}
+	}
+
 	Super::PostEditUndo();
 }
 
@@ -812,11 +829,11 @@ bool ACompositeActor::IsRendering() const
 	return bIsRendering;
 }
 
-void ACompositeActor::JoinConcertSession()
+void ACompositeActor::PostJoinConcertSession()
 {
 	SetActive(false);
 
-	OnJoinMultiUserSession.Broadcast();
+	OnPostJoinMultiUserSession.Broadcast();
 }
 
 void ACompositeActor::PropagateStateChange(bool bApply)
