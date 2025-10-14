@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { AlreadyIntegrated, Blockage, ChangeInfo, ForcedCl, PendingChange } from './branch-interfaces';
-import { BeginIntegratingToGateEvent, EndIntegratingToGateEvent } from './branch-interfaces';
+import { BeginIntegratingToGateEvent, EndIntegratingToGateEvent, NagBlockageEvent } from './branch-interfaces';
 import { BotConfig } from './branchdefs';
 import { PersistentConflict } from './conflict-interfaces';
 
 type OnChangeParsed = (arg: ChangeInfo) => void
 type OnBlockage = (arg: Blockage, isNew: boolean) => void
 type OnBlockageAcknowledged = (arg: PersistentConflict) => void
+type OnNagBlockage = (arg: NagBlockageEvent) => void
 type OnCommit = (arg: PendingChange) => void
 type OnAlreadyIntegrated = (arg: AlreadyIntegrated) => void
 type OnForcedLastCl = (arg: ForcedCl) => void
@@ -50,6 +51,10 @@ export class BotEvents {
 	// Fired when a user has acknowledged (or unacknowledged) a blockage
 	onBlockageAcknowledged(listener: OnBlockageAcknowledged) {
 		this.blockageAcknowledgedListeners.push(listener)
+	}
+
+	onNagBlockage(listener: OnNagBlockage) {
+		this.nagBlockageListeners.push(listener)
 	}
 
 	// Fired when a merge has been committed
@@ -99,6 +104,7 @@ export class BotEvents {
 				case 'onChangeParsed': this.changeParsedListeners.push(arg => prop.call(handler, arg)); break
 				case 'onBlockage': this.blockageListeners.push((arg, isNew) => prop.call(handler, arg, isNew)); break
 				case 'onBlockageAcknowledged': this.blockageAcknowledgedListeners.push((arg) => prop.call(handler, arg)); break
+				case 'onNagBlockage': this.nagBlockageListeners.push((arg) => prop.call(handler, arg)); break
 				case 'onCommit': this.commitListeners.push(arg => prop.call(handler, arg)); break
 				case 'onAlreadyIntegrated': this.alreadyIntegratedListeners.push(arg => prop.call(handler, arg)); break
 				case 'onForcedLastCl': this.forcedLastClListeners.push(arg => prop.call(handler, arg)); break
@@ -114,6 +120,7 @@ export class BotEvents {
 	protected readonly changeParsedListeners: OnChangeParsed[] = []
 	protected readonly blockageListeners: OnBlockage[] = []
 	protected readonly blockageAcknowledgedListeners: OnBlockageAcknowledged[] = []
+	protected readonly nagBlockageListeners: OnNagBlockage[] = []
 	protected readonly commitListeners: OnCommit[] = []
 	protected readonly alreadyIntegratedListeners: OnAlreadyIntegrated[] = []
 	protected readonly forcedLastClListeners: OnForcedLastCl[] = []
@@ -140,6 +147,12 @@ export class BotEventTriggers extends BotEvents {
 
 	reportBlockageAcknowledged(arg: PersistentConflict) {
 		for (const listener of this.blockageAcknowledgedListeners) {
+			listener(arg)
+		}
+	}
+
+	nagBlockage(arg: NagBlockageEvent) {
+		for (const listener of this.nagBlockageListeners) {
 			listener(arg)
 		}
 	}

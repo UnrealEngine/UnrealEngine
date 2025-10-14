@@ -16,7 +16,7 @@ import { Conflicts } from './conflicts';
 import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
-import { getPingTarget, isUserSlackGroup, makeClLink, SlackMessages } from './notifications';
+import { makeClLink, SlackMessages } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
@@ -2285,55 +2285,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						conflict.nagCount++ 
 						conflict.lastNagTime = new Date(now)
 						naggedSomeone = true
-
-						let timeDesc
-						if (ageMinutes < 60) {
-							timeDesc = `${Math.floor(ageMinutes)} minutes`
-						}
-						else {
-							const hours = Math.floor(ageMinutes / 60)
-							if (hours == 1) {
-								timeDesc = "1 hour"
-							}
-							else {
-								timeDesc = `${hours} hours`
-							}
-						}
-				
-						let triager = getNagProperty("triager")
-
-						if (triager && !isUserSlackGroup(triager))
-						{
-							const emailAddress = await this.findEmail(triager)
-							if (emailAddress)
-							{
-								const user = await this.slackMessages.getSlackUser(emailAddress)
-								if (user) {
-									triager = `<@${user}>`
-								}
-								else {
-									triager = `@${triager}`
-									this.nodeBotLogger.error(`Unable to look up triager from ${triager} (${emailAddress})`)
-								}
-							}
-							else {
-								triager = `@${triager}`
-								this.nodeBotLogger.error(`Unable to look up email address for triager ${triager}`)
-							}
-						}
-
-						const channelPing = await getPingTarget(await this.p4.getEmail(conflict.owner), conflict.owner, this.slackMessages)
-
-						const nagMessage: SlackMessage = {
-							text: `${triager ? triager + ' ' : ''}${channelPing} RoboMerge blocked for more than ${timeDesc}`,
-							style: SlackMessageStyles.DANGER,
-							channel: this.branchGraph.config.slackChannel,
-							mrkdwn: true
-						}
-
-						this.nodeBotLogger.info(`Sending nag notification to ${triager ? triager + ' and ' : ''}${conflict.owner} after ${Math.floor(ageMinutes)} minutes`)
-						const branchName =  (conflict.kind === "Syntax error" ? conflict.kind : conflict.targetBranchName || conflict.blockedBranchName)
-						this.slackMessages.postReply(conflict.cl, branchName, nagMessage)
+						const triager = getNagProperty("triager")
+						this.eventTriggers.nagBlockage({
+							conflict, 
+							triager,
+							triagerEmail: triager && this.findEmail(triager),
+							ownerEmail: this.findEmail(conflict.owner)
+						})
 					}
 				}
 				else if (conflict.nagCount == 0) // for now we'll maintain the email only once behavior

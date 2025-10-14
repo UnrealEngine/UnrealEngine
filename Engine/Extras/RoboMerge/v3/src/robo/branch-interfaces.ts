@@ -6,6 +6,7 @@ import { NodeBotInterface } from './bot-interfaces';
 import { FailureKind } from './status-types';
 import { BotConfig, BranchBase, ApprovalOptions, EdgeOptions, NodeOptions, IntegrationWindowPane } from './branchdefs';
 import { BlockageNodeOpUrls } from './roboserver';
+import { PersistentConflict } from './conflict-interfaces';
 
 export type BranchArg = Branch | string
 export function resolveBranchArg(branchArg: BranchArg, toUpperCase?: boolean): string {
@@ -351,4 +352,11 @@ export type BeginIntegratingToGateEvent = {
 export type EndIntegratingToGateEvent = {
 	context: GateEventContext
 	targetCl: number
+}
+
+export type NagBlockageEvent = {
+	conflict: PersistentConflict
+	triager: string
+	triagerEmail: Promise<string>
+	ownerEmail: Promise<string>
 }

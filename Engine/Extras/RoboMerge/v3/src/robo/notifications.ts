@@ -6,7 +6,7 @@ import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { ExclusiveFileDetails } from '../common/perforce';
-import { Blockage, Branch, BranchArg,  ExclusiveLockInfo, ForcedCl, MergeAction, NodeOpUrlGenerator, resolveBranchArg } from './branch-interfaces';
+import { Blockage, Branch, BranchArg, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, resolveBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
@@ -447,6 +447,36 @@ export class BotNotifications implements BotEventHandler {
 		}
 	}
 
+	getChannelsToPostTo(sourceBranch: Readonly<EditableBranch>|string, targetBranchName?: string) {
+		let channelsToPostTo = []
+		if (targetBranchName) {
+			const sourceBranchName = (typeof(sourceBranch) === 'string' ? sourceBranch : sourceBranch.upperName)
+			const additionalChannelInfo = this.additionalBlockChannelIds.get(sourceBranchName + '|' + targetBranchName)
+			if (additionalChannelInfo) {
+				const [sideChannel, postOnlyToSideChannel] = additionalChannelInfo
+				if (!postOnlyToSideChannel) {
+					channelsToPostTo.push(this.slackChannel)
+				}
+				channelsToPostTo.push(sideChannel)
+			}
+			else {
+				channelsToPostTo.push(this.slackChannel)
+			}
+		}
+		else if (typeof(sourceBranch) !== 'string') {
+			if (sourceBranch.config.additionalSlackChannelForBlockages) {
+				if (!sourceBranch.config.postMessagesToAdditionalChannelOnly) {
+					channelsToPostTo.push(this.slackChannel)
+				}
+				channelsToPostTo.push(sourceBranch.config.additionalSlackChannelForBlockages)
+			}
+			else {
+				channelsToPostTo.push(this.slackChannel)
+			}
+		}
+		return channelsToPostTo
+	}
+
 	/** Conflict */
 	// considered if no Slack set up, should continue to add people to notify, but too complicated:
 	//		let's go all in on Slack. Fine for this to be async (but fire and forget)
@@ -498,7 +528,7 @@ export class BotNotifications implements BotEventHandler {
 		}
 
 		let messagesToPost = []
-		let channelsToPostTo = []
+		const channelsToPostTo = this.getChannelsToPostTo(sourceBranch, targetBranch?.upperName)
 		let usersToInvite: Set<string> = new Set()
 
 		if (userEmail) {
@@ -506,18 +536,6 @@ export class BotNotifications implements BotEventHandler {
 		}
 
 		if (targetBranch) {
-			const additionalChannelInfo = this.additionalBlockChannelIds.get(sourceBranch.upperName + '|' + targetBranch.upperName)
-			if (additionalChannelInfo) {
-				const [sideChannel, postOnlyToSideChannel] = additionalChannelInfo
-				if (!postOnlyToSideChannel) {
-					channelsToPostTo.push(message.channel)
-				}
-				channelsToPostTo.push(sideChannel)
-			}
-			else {
-				channelsToPostTo.push(message.channel)
-			}
-
 			messagesToPost.push({ message })
 
 			if (isNew && blockage.failure.details) {
@@ -565,15 +583,6 @@ export class BotNotifications implements BotEventHandler {
 			}
 		}
 		else {
-			if (sourceBranch.config.additionalSlackChannelForBlockages) {
-				if (!sourceBranch.config.postMessagesToAdditionalChannelOnly) {
-					channelsToPostTo.push(message.channel)
-				}
-				channelsToPostTo.push(sourceBranch.config.additionalSlackChannelForBlockages)
-			}
-			else {
-				channelsToPostTo.push(message.channel)
-			}
 			messagesToPost.push({ message })
 
 			const syntaxErrorMessage: SlackMessage = {
@@ -652,6 +661,65 @@ export class BotNotifications implements BotEventHandler {
 		}
 	}
 
+	async onNagBlockage(evt: NagBlockageEvent) {
+		if (this.slackMessages) {
+			const conflict = evt.conflict
+			const ageMinutes = ((Date.now() - conflict.time.getTime()) / 1000) / 60
+			let timeDesc
+			if (ageMinutes < 60) {
+				timeDesc = `${Math.floor(ageMinutes)} minutes`
+			}
+			else {
+				const hours = Math.floor(ageMinutes / 60)
+				if (hours == 1) {
+					timeDesc = "1 hour"
+				}
+				else {
+					timeDesc = `${hours} hours`
+				}
+			}
+
+			let triager = evt.triager
+			if (triager && !isUserSlackGroup(triager))
+			{
+				const emailAddress = await evt.triagerEmail
+				if (emailAddress)
+				{
+					const user = await this.slackMessages.getSlackUser(emailAddress)
+					if (user) {
+						triager = `<@${user}>`
+					}
+					else {
+						triager = `@${triager}`
+						this.botNotificationsLogger.error(`Unable to look up triager from ${triager} (${emailAddress})`)
+					}
+				}
+				else {
+					triager = `@${triager}`
+					this.botNotificationsLogger.error(`Unable to look up email address for triager ${triager}`)
+				}
+			}
+
+			const channelPing = await getPingTarget(await evt.ownerEmail, conflict.owner, this.slackMessages)
+
+			const nagMessage: SlackMessage = {
+				text: `${triager ? triager + ' ' : ''}${channelPing} RoboMerge blocked for more than ${timeDesc}`,
+				style: SlackMessageStyles.DANGER,
+				channel: this.slackChannel,
+				mrkdwn: true
+			}
+
+			const channelsToPostTo = this.getChannelsToPostTo(conflict.blockedBranchName, conflict.targetBranchName)
+
+			this.botNotificationsLogger.info(`Sending nag notification to ${triager ? triager + ' and ' : ''}${conflict.owner} after ${Math.floor(ageMinutes)} minutes`)
+			const branchName = (conflict.kind === "Syntax error" ? conflict.kind : conflict.targetBranchName || conflict.blockedBranchName)
+			for (let slackChannel of channelsToPostTo) {
+				nagMessage.channel = slackChannel
+				await this.slackMessages.postReply(conflict.cl, branchName, nagMessage)
+			}
+		}
+	}
+
 	////////////////////////
 	// Conflict resolution
 	//
@@ -693,19 +761,7 @@ export class BotNotifications implements BotEventHandler {
 
 	onNonSkipLastClChange(details: ForcedCl) {
 		if (this.slackMessages) {
-			let channelsToPostTo = []		
-			const additionalChannelInfo = this.additionalBlockChannelIds.get(details.sourceBranchUpperName + '|' + details.targetBranchUpperName)
-			if (additionalChannelInfo) {
-				const [sideChannel, postOnlyToSideChannel] = additionalChannelInfo
-				if (!postOnlyToSideChannel) {
-					channelsToPostTo.push(this.slackChannel)
-				}
-				channelsToPostTo.push(sideChannel)
-			}
-			else {
-				channelsToPostTo.push(this.slackChannel)
-			}
-
+			const channelsToPostTo = this.getChannelsToPostTo(details.sourceBranchUpperName, details.targetBranchUpperName)
 			for (let slackChannel of channelsToPostTo) {
 				this.slackMessages.postNonConflictMessage({
 					title: details.nodeOrEdgeName + ' forced to new CL',
