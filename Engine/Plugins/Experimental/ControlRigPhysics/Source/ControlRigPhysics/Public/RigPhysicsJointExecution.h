@@ -35,12 +35,11 @@ struct FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	/**
-	 * The owner of the newly created component (must be set/valid)
-	 */
+	// The owner of the newly created component (must be set/valid)
 	UPROPERTY(meta = (Input, BoneName))
 	FRigElementKey Owner;
 
+	// The Physics Joint component key that was created
 	UPROPERTY(meta = (Output))
 	FRigComponentKey PhysicsJointComponentKey;
 
@@ -77,9 +76,11 @@ struct FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Joint to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
 
+	// The physics joint data (limit and drive properties) to be used
 	UPROPERTY(meta = (Input))
 	FRigPhysicsJointData JointData;
 };
@@ -99,13 +100,16 @@ struct FRigUnit_HierarchyGetJointData : public FRigUnit_PhysicsBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Joint from which to retrieve data
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
 
+	// The current Physics Joint data (state of limits and drives)
 	UPROPERTY(meta = (Output))
 	FRigPhysicsJointData JointData;
 };
 
+// Specifies whether a Physics Joint should be enabled or not
 USTRUCT(meta = (DisplayName = "Set Physics Joint Enabled", Varying))
 struct FRigUnit_HierarchySetJointEnabled : public FRigUnit_PhysicsBaseMutable
 {
@@ -120,9 +124,11 @@ struct FRigUnit_HierarchySetJointEnabled : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Joint to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
 
+	// Whether or not the joint should be enabled. Disabling the joint will disable any limits and drives
 	UPROPERTY(meta = (Input))
 	bool bEnabled = true;
 };
@@ -142,9 +148,11 @@ struct FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Joint to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
 
+	// The Physics Joint drive data that should be used
 	UPROPERTY(meta = (Input))
 	FRigPhysicsDriveData DriveData;
 };
@@ -164,9 +172,11 @@ struct FRigUnit_HierarchyGetJointDriveData : public FRigUnit_PhysicsBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Joint from which to retrieve data
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
 
+	// The current Physics Joint Drive data
 	UPROPERTY(meta = (Output))
 	FRigPhysicsDriveData DriveData;
 };
@@ -186,9 +196,12 @@ struct FRigUnit_HierarchySetJointDriveUseSkeletalAnimation : public FRigUnit_Phy
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Joint to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsJointComponentKey;
 
+	// Whether the drive targets should be relative to the incoming animation pose. If set to true
+	// (and the drive targets are zero), then the drives will track the target animation.
 	UPROPERTY(meta = (Input))
 	bool bUseSkeletalAnimation = true;
 };
@@ -203,20 +216,23 @@ struct FRigUnit_MakeArticulationJointData : public FRigUnit_PhysicsBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	// Degrees, twist, swing1, swing2
+	// The angular limit in Degrees (twist, swing1, swing2)
 	// -ve indicates the limit range is free
 	UPROPERTY(meta = (Input, ClampMin = "-1.0"))
 	FVector AngularLimit = FVector(-1, -1, -1);
 
-	// If limited, then this will be used to control the softness
+	// If limited, then this will be used to control the softness of the limit
 	// -ve indicates the limit is hard
 	// A value of 1 is reasonably soft
 	UPROPERTY(meta = (Input, ClampMin = "-1.0"))
 	FVector SoftStrength = FVector(-1, -1, -1);
 
+	// If limited, then this will be used to control the damping ratio of the limit
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	FVector SoftDampingRatio = FVector(1, 1, 1);
 
+	// Joint data that can be used in a Physics Joint, calculated according to the values set here,
+	// and configured to act as a "normal" articulation joint.
 	UPROPERTY(meta = (Output))
 	FRigPhysicsJointData JointData;
 };
@@ -239,22 +255,19 @@ struct FRigUnit_MakeArticulationDriveData : public FRigUnit_PhysicsBase
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<enum EAngularDriveMode::Type> AngularDriveMode = EAngularDriveMode::SLERP;
 
-	/** The strength used to drive angular motion */
+	// The strength used to drive angular motion
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float AngularStrength = 10.0f;
 
-	/**
-	 * The amount of damping associated with the angular strength. A value of 1 Results in critically
-	 * damped motion where the control drives as quickly as possible to the target without overshooting.
-	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
-	 */
+	// The amount of damping associated with the angular strength. A value of 1 Results in
+	// critically damped motion where the control drives as quickly as possible to the target
+	// without overshooting. Values > 1 result in more damped motion, and values below 1 result in
+	// faster, but more "wobbly" motion.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float AngularDampingRatio = 1.0f;
 
-	/**
-	 * The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
-	 * and can be useful when you want damping even when AngularStrength is zero.
-	 */
+	// The amount of additional angular damping. This is added to the damping that comes from
+	// AngularDampingRatio and can be useful when you want damping even when AngularStrength is zero.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float AngularExtraDamping = 0.0f;
 
@@ -262,10 +275,10 @@ struct FRigUnit_MakeArticulationDriveData : public FRigUnit_PhysicsBase
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float SkeletalAnimationVelocityMultiplier = 1.0f;
 
+	// The drive data that can be set in a Physics Joint, reflecting the setup specified here.
 	UPROPERTY(meta = (Output))
 	FRigPhysicsDriveData DriveData;
 };
-
 
 // Helper to simplify creation of drive data
 USTRUCT(meta = (DisplayName = "Make Drive Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
@@ -280,49 +293,42 @@ struct FRigUnit_MakeDriveData : public FRigUnit_PhysicsBase
 	UPROPERTY(meta = (Input))
 	bool bEnableLinearDrive = false;
 
-	/** The strength used to drive linear motion */
+	// The strength used to drive linear motion
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float LinearStrength = 10.0f;
 
-	/**
-	 * The amount of damping associated with the linear strength. A value of 1 Results in critically
-	 * damped motion where the control drives as quickly as possible to the target without overshooting.
-	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
-	 */
+	// The amount of damping associated with the linear strength. A value of 1 Results in critically
+	// damped motion where the control drives as quickly as possible to the target without
+	// overshooting. Values > 1 result in more damped motion, and values below 1 result in faster,
+	// but more "wobbly" motion.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float LinearDampingRatio = 1.0f;
 
-	/**
-	 * The amount of additional linear damping. This is added to the damping that comes from LinearDampingRatio
-	 * and can be useful when you want damping even when LinearStrength is zero.
-	 */
+	// The amount of additional linear damping. This is added to the damping that comes from
+	// LinearDampingRatio and can be useful when you want damping even when LinearStrength is zero.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float LinearExtraDamping = 0.0f;
 
-	UPROPERTY(meta = (Input))
 	// Whether to enable the angular drive
+	UPROPERTY(meta = (Input))
 	bool bEnableAngularDrive = true;
 
 	// The type of drive. Note that SLERP drives don't work if any axis is locked
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<enum EAngularDriveMode::Type> AngularDriveMode = EAngularDriveMode::SLERP;
 
-	/** The strength used to drive angular motion */
+	// The strength used to drive angular motion 
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float AngularStrength = 10.0f;
 
-	/**
-	 * The amount of damping associated with the angular strength. A value of 1 Results in critically
-	 * damped motion where the control drives as quickly as possible to the target without overshooting.
-	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
-	 */
+	// The amount of damping associated with the angular strength. A value of 1 Results in critically
+	// damped motion where the control drives as quickly as possible to the target without overshooting.
+	// Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float AngularDampingRatio = 1.0f;
 
-	/**
-	 * The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
-	 * and can be useful when you want damping even when AngularStrength is zero.
-	 */
+	// The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
+	// and can be useful when you want damping even when AngularStrength is zero.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float AngularExtraDamping = 0.0f;
 
@@ -330,6 +336,7 @@ struct FRigUnit_MakeDriveData : public FRigUnit_PhysicsBase
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float SkeletalAnimationVelocityMultiplier = 1.0f;
 
+	// The drive data, representing the properties specified here, that can be set on a Physics Joint
 	UPROPERTY(meta = (Output))
 	FRigPhysicsDriveData DriveData;
 };

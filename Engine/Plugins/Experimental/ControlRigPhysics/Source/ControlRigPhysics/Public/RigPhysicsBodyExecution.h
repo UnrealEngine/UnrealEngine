@@ -33,18 +33,15 @@ struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	/**
-	 * The owner of the newly created component (must be set/valid)
-	 */
+	// The owner of the newly created component (must be set/valid)
 	UPROPERTY(meta = (Input, BoneName))
 	FRigElementKey Owner;
 
+	// The Physics Body component key that was created
 	UPROPERTY(meta = (Output))
 	FRigComponentKey PhysicsBodyComponentKey;
 
-	/*
-	 * The solver to relate this new physics element to
-	 */
+	// The solver to relate this new physics body should be added to
 	UPROPERTY(meta = (Input))
 	FRigPhysicsBodySolverSettings Solver;
 
@@ -77,17 +74,18 @@ struct FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMut
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
 	// For boxes: The minimum box extent, as a proportion of the maximum box extent.
 	// For capsules: The minimum radius, as a proportion of the length (not including the radius)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float MinAspectRatio = 0.25f;
 
 	// For boxes: The minimum side length. 
 	// For capsules: The minimum radius
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float MinSize = 0.0f;
 };
 
@@ -106,9 +104,11 @@ struct FRigUnit_HierarchySetDynamics : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// Sets the properties describing the dynamics properties of the Physics Body
 	UPROPERTY(meta = (Input))
 	FRigPhysicsDynamics Dynamics;
 };
@@ -128,9 +128,11 @@ struct FRigUnit_HierarchySetCollision : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// Specifies the collision associated with the Physics Body
 	UPROPERTY(meta = (Input))
 	FRigPhysicsCollision Collision;
 };
@@ -153,9 +155,11 @@ struct FRigUnit_HierarchyDisableCollisionBetween : public FRigUnit_PhysicsBaseMu
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// Component key for the first body
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey1;
 
+	// Component key for the second body
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey2;
 };
@@ -179,9 +183,11 @@ struct FRigUnit_HierarchySetPhysicsBodySourceBone : public FRigUnit_PhysicsBaseM
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// The bone to use as a source transform (kinematic target, and initialization) for the Physics Body.
 	UPROPERTY(meta = (Input))
 	FRigElementKey SourceBone;
 };
@@ -204,13 +210,14 @@ struct FRigUnit_HierarchySetPhysicsBodyTargetBone : public FRigUnit_PhysicsBaseM
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// The bone to use as a target for the Physics Body - i.e. where its transforms should be written to.
 	UPROPERTY(meta = (Input))
 	FRigElementKey TargetBone;
 };
-
 
 /**
  * Sets all the data on a body - but in a sparse way so you can decide which parameters get applied.
@@ -231,9 +238,11 @@ struct FRigUnit_HierarchySetPhysicsBodySparseData : public FRigUnit_PhysicsBaseM
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// Sparse data to be set on the Physics Body
 	UPROPERTY(meta = (Input))
 	FPhysicsControlModifierSparseData Data;
 };
@@ -255,9 +264,12 @@ struct FRigUnit_HierarchySetPhysicsBodyKinematicTarget : public FRigUnit_Physics
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// Kinematic target for the Physics Body. This will be combined with the animation pose,
+	// depending on the Kinematic Target Space.
 	UPROPERTY(meta = (Input))
 	FTransform KinematicTarget;
 };
@@ -279,16 +291,17 @@ struct FRigUnit_HierarchySetPhysicsBodyKinematicTargetSpace : public FRigUnit_Ph
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// The space for kinematic targets.
 	UPROPERTY(meta = (Input))
 	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace;
 };
 
 /**
  * Sets the movement mode for this body. 
- * Danny TODO explain the different between kinematic and static
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Movement Mode", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyMovementType : public FRigUnit_PhysicsBaseMutable
@@ -304,9 +317,11 @@ struct FRigUnit_HierarchySetPhysicsBodyMovementType : public FRigUnit_PhysicsBas
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// How the Physics Body should move when the Physics Solver is stepped.
 	UPROPERTY(meta = (Input))
 	EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated;
 };
@@ -328,13 +343,14 @@ struct FRigUnit_HierarchySetPhysicsBodyCollisionType : public FRigUnit_PhysicsBa
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// What type of collision to use for the Physics Body
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
 };
-
 
 // Sets whether this body should be included in checks for resetting physics on the whole rig
 USTRUCT(meta = (DisplayName = "Set Physics Body Include In Checks For Reset", Varying))
@@ -351,9 +367,11 @@ struct FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset : public FRigUnit
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// WHether the Physics Body should be included when checking to see if the simulation should be reset.
 	UPROPERTY(meta = (Input))
 	bool bInclude = true;
 };
@@ -373,9 +391,11 @@ struct FRigUnit_HierarchySetPhysicsBodyMaterial : public FRigUnit_PhysicsBaseMut
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// The physics material to be used for collision on the Physics Body
 	UPROPERTY(meta = (Input))
 	FRigPhysicsMaterial Material;
 };
@@ -397,16 +417,19 @@ struct FRigUnit_HierarchySetPhysicsBodyGravityMultiplier : public FRigUnit_Physi
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// How much the Physics Body should respond to the gravity set in the Physics Solver
 	UPROPERTY(meta = (Input))
 	float GravityMultiplier = 1.0f;
 };
 
 /**
  * Controls the amount that the simulation is blended back into the target bones. 
- * Danny TODO implement
+ * Danny TODO implement. Note that this isn't completely obvious - sometimes we want to blend 
+ * back in the hierarchy space, and sometimes in simulation space.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Physics Blend Weight", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_PhysicsBaseMutable
@@ -422,10 +445,12 @@ struct FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnit_Phys
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
-	UPROPERTY(meta = (Input))
+	// A per-body "alpha" on how much of the physics movement to apply to the target bone.
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float PhysicsBlendWeight = 1.0f;
 };
 
@@ -448,17 +473,20 @@ struct FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation : public FR
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// When bodies are written back from simulation, if this is set to false, there is a small
+	// performance benefit to skipping bodies that are known to be kinematic, and when they are set
+	// to just track the input animation.
 	UPROPERTY(meta = (Input))
 	bool bUpdateKinematicFromSimulation = true;
 };
 
 /**
- * If true, then kinematic objects will be written back from simulation to the bones. This only 
- * necessary when either kinematic targets are being used, or when the target bone differs from the source bone.
- * Danny TODO - check the implementation, and also can we auto-calculate this at runtime?
+ * Sets the linear and angular damping on the body. This will reduce the velocity, to make the 
+ * body start tracking the simulation space.
  */
 USTRUCT(meta = (DisplayName = "Set Physics Body Damping", Varying))
 struct FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMutable
@@ -474,13 +502,16 @@ struct FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMuta
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Body to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
-	UPROPERTY(meta = (Input))
+	// The desired linear damping
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float LinearDamping = 0;
 
-	UPROPERTY(meta = (Input))
+	// The desired angular damping
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float AngularDamping = 0;
 };
 

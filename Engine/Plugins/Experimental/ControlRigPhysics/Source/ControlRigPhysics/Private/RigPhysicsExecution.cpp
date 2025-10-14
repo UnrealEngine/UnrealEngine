@@ -159,6 +159,22 @@ FRigUnit_SetPhysicsSolverSimulationSpaceSettings_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_GetPhysicsSolverSimulationSpaceSettings_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (const FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
+	{
+		SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_SetPhysicsSolverExternalVelocity_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -455,6 +471,12 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 
 		if (bAddParentSpaceControl)
 		{
+			// Danny TODO Note that we create a parent-space control for every body - even the root
+			// body. This is often not desired, so we should provide a way of disabling it, as
+			// otherwise it will provide slightly unexpected behaviour (even though it's "correct")
+			// as we end up with a sim-space control if there is no parent body. We can't simply
+			// move this to the joint creation loop, since there may be some joints where we don't
+			// want a parent-space control (e.g. hamstrings).
 			FRigComponentKey ParentSpaceControlComponentKey = Controller->AddComponent(
 				FRigPhysicsControlComponent::StaticStruct(),
 				TEXT("ParentSpaceControl"), PhysicsBodyComponentKey.ElementKey);
@@ -691,7 +713,6 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 			}
 		}
 	}
-
 }
 
 //======================================================================================================================

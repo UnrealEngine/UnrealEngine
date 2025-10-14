@@ -33,12 +33,11 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	/**
-	 * The owner of the newly created component (must be set/valid)
-	 */
+	// The owner of the newly created component (must be set/valid)
 	UPROPERTY(meta = (Input, BoneName))
 	FRigElementKey Owner;
 
+	// The Physics Control component key that was created
 	UPROPERTY(meta = (Output))
 	FRigComponentKey ControlComponentKey;
 
@@ -46,6 +45,7 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FRigComponentKey ParentBodyComponentKey;
 
+	// Whether or not to use the parent body (if one exists) as the Physics Control parent
 	UPROPERTY(meta = (Input), DisplayName = "Use Parent Body")
 	bool bUseParentBodyAsDefault = false;
 
@@ -53,19 +53,19 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FRigComponentKey ChildBodyComponentKey;
 
-	/** Describes the initial strength etc of the new control */
+	// Describes the initial strength etc of the new control
 	UPROPERTY(meta = (Input))
 	FPhysicsControlData ControlData;
 
-	/** Fine control over the control strengths etc */
+	// Fine control over the control strengths etc
 	UPROPERTY(meta = (Input))
 	FPhysicsControlMultiplier ControlMultiplier;
 
-	/** Describes the initial target for the new control */
+	// The initial target for the new control
 	UPROPERTY(meta = (Input))
 	FPhysicsControlTarget ControlTarget;
 
-	/** Which set to include the control in (optional). Note that it automatically gets added to the set "All" */
+	// Danny TODO Which set to include the control in (optional). Note that it automatically gets added to the set "All"
 	//UPROPERTY(meta = (Input))
 	//FName Set;
 };
@@ -85,9 +85,11 @@ struct FRigUnit_HierarchySetControlEnabled : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control that should be enabled or disabled
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
+	// Whether or not the Physics Control should be enabled
 	UPROPERTY(meta = (Input))
 	bool bEnabled = true;
 };
@@ -107,6 +109,7 @@ struct FRigUnit_HierarchySetControlCustomControlPoint : public FRigUnit_PhysicsB
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
@@ -135,13 +138,16 @@ struct FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
+	// The data (strengths etc) that should be set on the Physics Control
 	UPROPERTY(meta = (Input))
 	FPhysicsControlData ControlData;
 };
 
+// Sets the Linear Strength of a Physics Control
 USTRUCT(meta = (DisplayName = "Set Physics Control Linear Strength", Varying))
 struct FRigUnit_HierarchySetControlLinearStrength : public FRigUnit_PhysicsBaseMutable
 {
@@ -156,13 +162,19 @@ struct FRigUnit_HierarchySetControlLinearStrength : public FRigUnit_PhysicsBaseM
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
-	UPROPERTY(meta = (Input))
+	// The linear strength of the control. In the absence of any other influences, this is the
+	// frequency of oscillation when there is zero damping. For example, a strength of 2 would make
+	// the target oscillate twice per second (when there is no damping).
+	// Note that parent-space controls should normally have this set to zero, since 
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float Strength = 0.0f;
 };
 
+// Sets the Linear Damping Ratio of a Physics Control
 USTRUCT(meta = (DisplayName = "Set Physics Control Linear Damping Ratio", Varying))
 struct FRigUnit_HierarchySetControlLinearDampingRatio : public FRigUnit_PhysicsBaseMutable
 {
@@ -177,13 +189,19 @@ struct FRigUnit_HierarchySetControlLinearDampingRatio : public FRigUnit_PhysicsB
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
-	UPROPERTY(meta = (Input))
+	// The linear damping ratio for the control. When this is 1, there is just enough damping to
+	// stop the control from oscillating about its target, due to the control strength (in the
+	// absence of any other influences). Values above this will add more damping, and values below
+	// will make the system tend to oscillate, as it will be under-ramped.
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float DampingRatio = 1.0f;
 };
 
+// Sets the Angular Strength of a Physics Control
 USTRUCT(meta = (DisplayName = "Set Physics Control Angular Strength", Varying))
 struct FRigUnit_HierarchySetControlAngularStrength : public FRigUnit_PhysicsBaseMutable
 {
@@ -198,13 +216,18 @@ struct FRigUnit_HierarchySetControlAngularStrength : public FRigUnit_PhysicsBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
-	UPROPERTY(meta = (Input))
+	// The angular strength of the control. In the absence of any other influences, this is the
+	// frequency of oscillation when there is zero damping. For example, a strength of 2 would make
+	// the target oscillate twice per second (when there is no damping).
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float Strength = 0.0f;
 };
 
+// Sets the Angular Damping Ratio of a Physics Control
 USTRUCT(meta = (DisplayName = "Set Physics Control Angular Damping Ratio", Varying))
 struct FRigUnit_HierarchySetControlAngularDampingRatio : public FRigUnit_PhysicsBaseMutable
 {
@@ -219,10 +242,15 @@ struct FRigUnit_HierarchySetControlAngularDampingRatio : public FRigUnit_Physics
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
-	UPROPERTY(meta = (Input))
+	// The angular damping ratio for the control. When this is 1, there is just enough damping to
+	// stop the control from oscillating about its target, due to the control strength (in the
+	// absence of any other influences). Values above this will add more damping, and values below
+	// will make the system tend to oscillate, as it will be under-ramped.
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float DampingRatio = 1.0f;
 };
 
@@ -241,9 +269,11 @@ struct FRigUnit_HierarchyGetControlData : public FRigUnit_PhysicsBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component from which to retrieve data
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
+	// The current control data (strengths etc) 
 	UPROPERTY(meta = (Output))
 	FPhysicsControlData ControlData;
 };
@@ -263,9 +293,12 @@ struct FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutab
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
+	// The multipliers to use on the control. These allow fine-grained control over the strengths
+	// (etc) in different directions.
 	UPROPERTY(meta = (Input))
 	FPhysicsControlMultiplier ControlMultiplier;
 };
@@ -285,12 +318,15 @@ struct FRigUnit_HierarchySetControlDataAndMultiplier : public FRigUnit_PhysicsBa
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
+	// The control data (strengths etc) to use
 	UPROPERTY(meta = (Input))
 	FPhysicsControlData ControlData;
 
+	// Detail/per-direction multipliers on the control data
 	UPROPERTY(meta = (Input))
 	FPhysicsControlMultiplier ControlMultiplier;
 };
@@ -310,9 +346,11 @@ struct FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
+	// The target transform (etc) for the control
 	UPROPERTY(meta = (Input))
 	FPhysicsControlTarget ControlTarget;
 };
@@ -333,19 +371,20 @@ struct FRigUnit_HierarchyUpdateControlTarget : public FRigUnit_PhysicsBaseMutabl
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The Physics Control component to be updated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
 
-	/** The target position of the child body, relative to the parent body */
+	// The target position of the child body, relative to the parent body
 	UPROPERTY(meta = (Input))
 	FVector TargetPosition = FVector::ZeroVector;
 
-	/** The target orientation of the child body, relative to the parent body */
+	// The target orientation of the child body, relative to the parent body
 	UPROPERTY(meta = (Input))
 	FRotator TargetOrientation = FRotator::ZeroRotator;
 
 	// The delta time used to calculate the target velocity
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	float DeltaTime = 0.0f;
 };
 

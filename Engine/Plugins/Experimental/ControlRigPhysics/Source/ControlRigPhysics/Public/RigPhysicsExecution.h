@@ -16,7 +16,7 @@
 /**
  * Base struct for all other mutable physics nodes
  */
-USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics"))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics", DocumentationPolicy = "Strict"))
 struct FRigUnit_PhysicsBaseMutable: public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -25,7 +25,7 @@ struct FRigUnit_PhysicsBaseMutable: public FRigUnitMutable
 /**
  * Base struct for all other non-mutable physics nodes
  */
-USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics"))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics", DocumentationPolicy = "Strict"))
 struct FRigUnit_PhysicsBase : public FRigUnit
 {
 	GENERATED_BODY()
@@ -52,18 +52,21 @@ struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	/**
-	 * The owner of the newly created component (must be set/valid)
-	 */
+	// The owner of the newly created component (must be set/valid)
 	UPROPERTY(meta = (Input, BoneName))
 	FRigElementKey Owner;
 
+	// The component key of the solver that has been added
 	UPROPERTY(meta = (Output))
 	FRigComponentKey PhysicsSolverComponentKey;
 
+	// Settings for the physics solver that will be added
 	UPROPERTY(meta = (Input))
 	FRigPhysicsSolverSettings SolverSettings;
 
+	// Settings for the solver that apply to when it uses a simulation space other than "world".
+	// These typically relate to the movement of the simulation space itself, and how that is used
+	// by the solver.
 	UPROPERTY(meta = (Input))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
 };
@@ -88,13 +91,10 @@ struct FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	/*
-	 * The solver to relate this new physics element to
-	 */
+	// The solver that should be instantiated
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsSolverComponentKey;
 };
-
 
 /**
  * Steps the specified physics solver
@@ -113,7 +113,7 @@ struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	// The physics solver
+	// The physics solver that should be stepped
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsSolverComponentKey;
 	
@@ -135,11 +135,12 @@ struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float Alpha = 1.0f;
 
+	// Settings that specify how the solver state should be visualized during/after the step
 	UPROPERTY(meta = (Input))
 	FRigPhysicsVisualizationSettings VisualizationSettings;
 };
 
-// Sets all the simulation space settings on the solver
+// Sets the solver's simulation space settings
 USTRUCT(meta = (DisplayName = "Set Physics Solver Simulation Space Settings"))
 struct FRigUnit_SetPhysicsSolverSimulationSpaceSettings : public FRigUnit_PhysicsBaseMutable
 {
@@ -160,6 +161,30 @@ struct FRigUnit_SetPhysicsSolverSimulationSpaceSettings : public FRigUnit_Physic
 
 	// The new simulation space settings
 	UPROPERTY(meta = (Input))
+	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
+};
+
+// Gets the solver's simulation space settings
+USTRUCT(meta = (DisplayName = "Get Physics Solver Simulation Space Settings"))
+struct FRigUnit_GetPhysicsSolverSimulationSpaceSettings : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetPhysicsSolverSimulationSpaceSettings()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The current simulation space settings
+	UPROPERTY(meta = (Output))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
 };
 
@@ -250,30 +275,35 @@ struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	/**
-	 * The owner of the newly created component (must be set/valid)
-	 */
+	// The owner of the newly created component (must be set/valid)
 	UPROPERTY(meta = (Input, BoneName))
 	FRigElementKey Owner;
 
+	// Whether to add a Physics Joint
 	UPROPERTY(meta = (Input))
 	bool bAddJoint = true;
 
+	// Whether to add a simulation-space Physics Control
 	UPROPERTY(meta = (Input))
 	bool bAddSimSpaceControl = true;
 
+	// Whether to add a parent-space Physics Control
 	UPROPERTY(meta = (Input))
 	bool bAddParentSpaceControl = true;
 
+	// The component key of the Physics Body
 	UPROPERTY(meta = (Output))
 	FRigComponentKey PhysicsBodyComponentKey;
 
+	// The component key of the Physics Joint, if created
 	UPROPERTY(meta = (Output))
 	FRigComponentKey PhysicsJointComponentKey;
 
+	// The component key of the simulation-space Physics Control, if created
 	UPROPERTY(meta = (Output))
 	FRigComponentKey SimSpaceControlComponentKey;
 
+	// The component key of the parent-space Physics Control, if created
 	UPROPERTY(meta = (Output))
 	FRigComponentKey ParentSpaceControlComponentKey;
 
@@ -337,12 +367,9 @@ struct FRigUnit_HierarchyImportCollisionFromPhysicsAsset : public FRigUnit_Physi
 	UPROPERTY(meta = (Input))
 	bool bUseAutomaticSolver = true;
 
+	// The physics asset to import collision from
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
-
-	// Name of the constraint profile to use. If empty (or invalid), the default profile will be used
-	UPROPERTY(meta = (Input))
-	FName ConstraintProfileName;
 
 	// If this is empty, then all bones with bodies in the physics asset will be created. Otherwise
 	// only bodies that relate to the specified bones will be created.
@@ -357,9 +384,11 @@ struct FRigUnit_HierarchyImportCollisionFromPhysicsAsset : public FRigUnit_Physi
 	UPROPERTY(meta = (Input))
 	FRigElementKey Owner;
 
+	// The element keys of the bones that were created to own the physics bodies
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> BoneKeys;
 
+	// The Physics Body component keys that were created
 	UPROPERTY(meta = (Output))
 	TArray<FRigComponentKey> PhysicsBodyComponentKeys;
 };
@@ -391,6 +420,7 @@ struct FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBa
 	UPROPERTY(meta = (Input))
 	bool bUseAutomaticSolver = true;
 
+	// The Physics Asset to instantiate from
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
@@ -413,9 +443,13 @@ struct FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBa
 	UPROPERTY(meta = (Input))
 	bool bEnableDrives = true;
 
+	// Whether to create a simulation-space control for each body that was created
 	UPROPERTY(meta = (Input))
 	bool bAddSimSpaceControl = false;
 
+	// Whether to create a parent-space control for each body that was created. Note that if this is
+	// set to true, then it will be created for the root-most body in the physics asset too. This is
+	// often not needed, so make sure it isn't enabled if you don't want it to be.
 	UPROPERTY(meta = (Input))
 	bool bAddParentSpaceControl = false;
 
@@ -427,23 +461,25 @@ struct FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBa
 	UPROPERTY(meta = (Input))
 	FPhysicsControlData ParentSpaceControlData;
 
+	// The Physics Body component keys that were created
 	UPROPERTY(meta = (Output))
 	TArray<FRigComponentKey> PhysicsBodyComponentKeys;
 
+	// The Physics Joint component keys that were created
 	UPROPERTY(meta = (Output))
 	TArray<FRigComponentKey> PhysicsJointComponentKeys;
 
+	// The simulation-space Physics Control component keys that were created
 	UPROPERTY(meta = (Output))
 	TArray<FRigComponentKey> SimSpaceControlComponentKeys;
 
+	// The parent-space Physics Control component keys that were created
 	UPROPERTY(meta = (Output))
 	TArray<FRigComponentKey> ParentSpaceControlComponentKeys;
 };
 
-
-// Retrieves the simulation space data. Note that this will have been generated during the
-// simulation step, so the values returned will relate to the previous update if the solver has not
-// yet been stepped.
+// Retrieves the simulation space data that were generated during the simulation step, so the values
+// returned will relate to the previous update if the solver has not yet been stepped.
 USTRUCT(meta = (DisplayName = "Get Physics Solver Space Data", Keywords = "Debug"))
 struct FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
 {
@@ -462,18 +498,23 @@ struct FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsSolverComponentKey;
 
+	// The velocity of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
 	FVector LinearVelocity = FVector::ZeroVector;
 
+	// The angular velocity of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
 	FVector AngularVelocity = FVector::ZeroVector;
 
+	// The linear acceleration of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
 	FVector LinearAcceleration = FVector::ZeroVector;
 
+	// The angular acceleration of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
 	FVector AngularAcceleration = FVector::ZeroVector;
 
+	// The gravitational acceleration that will be applied (in simulation space)
 	UPROPERTY(meta = (Output))
 	FVector Gravity = FVector::ZeroVector;
 };
