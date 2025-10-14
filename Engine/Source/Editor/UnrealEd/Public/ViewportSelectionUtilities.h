@@ -24,7 +24,7 @@ struct HGeomVertexProxy;
  */
 struct HLevelSocketProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY(UNREALED_API);
 
 	TObjectPtr<AActor> Actor;
 	TObjectPtr<USceneComponent> SceneComponent;

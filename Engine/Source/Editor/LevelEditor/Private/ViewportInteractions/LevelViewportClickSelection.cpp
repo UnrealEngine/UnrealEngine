@@ -85,8 +85,7 @@ void ProcessClick(FEditorViewportClient* InEditorViewportClient, const FViewport
 			UE::Editor::ViewportSelectionUtilities::ClickSurface(InEditorViewportClient, ModelHit->GetModel(),SurfaceIndex,InViewportClick);
 		}
 	}
-	//TODO: check if this case is ever hit (cannot use StaticGetType as above, since it's not exported from LevelEditor module)
-	else if (static_cast<HLevelSocketProxy*>(InHitProxy))
+	else if (InHitProxy->IsA(HLevelSocketProxy::StaticGetType()))
 	{
 		UE::Editor::ViewportSelectionUtilities::ClickLevelSocket(InEditorViewportClient, InHitProxy, InViewportClick);
 	}
