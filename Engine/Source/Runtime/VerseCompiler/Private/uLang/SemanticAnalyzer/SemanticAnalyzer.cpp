@@ -16219,25 +16219,15 @@ private:
                 }
                 else
                 {
+                    // Require that the class's constructor effects are allowed in the current context.
+                    // The actual concrete type may have greater constructor effects than Class, so require the maximum allowed for a constructor.
+                    // In the future this can be relaxed by giving concrete_subtype its own effect set.
+                    RequireEffects(*InstantiationAst, EffectSets::Transacts, ExprCtx.AllowedEffects.AllowedConstructorEffects, "archetype instantiation constructs a class that");
+
                     if (Class)
                     {
-                        RequireConstructorAccessible(InstantiationAst->GetMappedVstNode(), *_Context._Scope, *Class->_Definition);
-                        // Attributes previously allowed <transacts> and accepted some expressions which the custom attribute processor ignored.
-                        if (!VerseFN::UploadedAtFNVersion::AttributesRequireComputes(_Context._Package->_UploadedAtFNVersion) &&
-                            SemanticTypeUtils::IsAttributeType(Class))
-                        {
-                            SDataMemberIndex DataMemberIndex; // = PopulateArchetypeInstantiationMemberIndex(*Class);
-                            SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
-                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, NewExprCtx, ExprArgs);
-                        }
-                        else
-                        {
-                            // Require that the class's constructor effects are allowed in the current context.
-                            RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects.AllowedConstructorEffects, "archetype instantiation constructs a class that");
-                            SDataMemberIndex DataMemberIndex;// = PopulateArchetypeInstantiationMemberIndex(*Class);
-                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, ExprCtx, ExprArgs);
-                        }
-
+                        SDataMemberIndex DataMemberIndex;// = PopulateArchetypeInstantiationMemberIndex(*Class);
+                        AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, ExprCtx, ExprArgs);
                     }
                     else // interface
                     {
