@@ -247,6 +247,9 @@ namespace UE::PixelStreamingVCam
 			MediaCapture->StopCapture(false);
 			MediaCapture = nullptr;
 		}
+
+		TransformControlHolder.Reset();
+		TransformControlQueue.Empty();
 	}
 
 	void FVCamPixelStreamingSessionLogic::OnPreStreaming(IPixelStreamingStreamer* PreConnectionStreamer, TWeakObjectPtr<UVCamPixelStreamingSession> WeakThisUObjectPtr)
@@ -788,6 +791,7 @@ namespace UE::PixelStreamingVCam
 			MediaOutput = nullptr;
 		}
 	}
+	
 	void FVCamPixelStreamingSessionLogic::SetTransformControlHolder(const TOptional<FString>& NewPlayerId)
 	{
 		const FString EmptyString;
@@ -797,10 +801,14 @@ namespace UE::PixelStreamingVCam
 			return;
 		}
 
-		TransformControlQueue.RemoveAll([&](const FString& QueuedPlayerId)
+		// Remove the new transform holder from the queue
+		if (NewPlayerId.IsSet())
 		{
-			return QueuedPlayerId.Equals(NewPlayerId.GetValue());
-		});
+			TransformControlQueue.RemoveAll([&NewPlayerId](const FString& QueuedPlayerId)
+			{
+				return QueuedPlayerId.Equals(NewPlayerId.GetValue());
+			});
+		}
 
 		// Notify affected players of control changes
 		if (TransformControlHolder.IsSet())
@@ -820,6 +828,11 @@ namespace UE::PixelStreamingVCam
 
 	void FVCamPixelStreamingSessionLogic::SendTransformControlStatus(const FString& PlayerId, bool bHasControl)
 	{
+		if (!MediaOutput)
+		{
+			return;
+		}
+
 		if (const TSharedPtr<IPixelStreamingStreamer> Streamer = MediaOutput->GetStreamer())
 		{
 			TSharedPtr<FJsonObject> CommandJson = MakeShareable(new FJsonObject);
