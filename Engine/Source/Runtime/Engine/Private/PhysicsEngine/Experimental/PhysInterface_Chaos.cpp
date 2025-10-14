@@ -984,7 +984,7 @@ bool FPhysInterface_Chaos::LineTrace_Geom(FHitResult& OutHit, const FBodyInstanc
 						SetFlags(BestHit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position);
 
 						// Verify the hit is made by doing an overlap test.
-						const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(Chaos::Filter::FQueryTraceFilterBuilder::BuildOverlapAll());
+						const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryTraceFilterBuilder::BuildOverlapAll();
 
 						FTransform StartTM(WorldStart);
 						const UPrimitiveComponent* OwnerComponentInst = InInstance->OwnerComponent.Get();
@@ -1081,7 +1081,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 						if (bShapeHit && FloatDistance < Hit.Distance)
 						{
 							// we just like to make sure if the hit is made
-							const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(Chaos::Filter::FQueryTraceFilterBuilder::BuildOverlapAll());
+							const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryTraceFilterBuilder::BuildOverlapAll();
 
 							// we don't get Shape information when we access via PShape, so I filled it up
 							Hit.Shape = Shape;

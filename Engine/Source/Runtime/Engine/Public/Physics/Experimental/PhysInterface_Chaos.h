@@ -187,5 +187,3 @@ inline void SetShape(FPhysTypeDummy& Hit, FPhysTypeDummy* Shape)
 {
 
 }
-
-bool IsBlocking(const FPhysicsShape& PShape, const FCollisionFilterData& QueryFilter);
