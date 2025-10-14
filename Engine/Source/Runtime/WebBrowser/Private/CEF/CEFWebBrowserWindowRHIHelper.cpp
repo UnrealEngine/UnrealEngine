@@ -98,6 +98,36 @@ bool FCEFWebBrowserWindowRHIHelper::BUseSupportedRHIRenderer()
 #endif // WITH_ENGINE
 }
 
+uint64_t FCEFWebBrowserWindowRHIHelper::GetRHIAdapterLuid()
+{
+	uint64_t AdapterLuid = 0;
+
+#if WITH_ENGINE
+#if PLATFORM_WINDOWS
+	LUID Luid = {};
+
+	const ERHIInterfaceType RHIType = RHIGetInterfaceType();
+	if (RHIType == ERHIInterfaceType::D3D11)
+	{
+		TComPtr<IDXGIAdapter> DXGIAdapter = GetDXGIAdapterFromRHI();
+		DXGI_ADAPTER_DESC Desc = {};
+		if (SUCCEEDED(DXGIAdapter->GetDesc(&Desc)))
+		{
+			Luid = Desc.AdapterLuid;
+		}
+	}
+	else if (RHIType == ERHIInterfaceType::D3D12)
+	{
+		Luid = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice())->GetAdapterLuid();
+	}
+
+	AdapterLuid = (static_cast<uint64_t>(Luid.HighPart) << 32) | static_cast<uint64_t>(Luid.LowPart);
+#endif // PLATFORM_WINDOWS
+#endif // WITH_ENGINE
+
+	return AdapterLuid;
+}
+
 FSlateUpdatableTexture* FCEFWebBrowserWindowRHIHelper::CreateSlateUpdatableTexture(const FUintPoint& TextureSize)
 {
 #if WITH_ENGINE
