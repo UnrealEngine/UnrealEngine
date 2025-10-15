@@ -1147,7 +1147,6 @@ void FGameFeatureDataExternalAssetsPathCache::UpdateCache(const FUpdateCacheCont
 
 TArray<FName> FGameFeatureDataExternalAssetsPathCache::GetPathsForPackage(FName LevelPath)
 {
-	ensure(bCacheIsUpToDate);
 	TArray<FName> Paths;
 	PerLevelAssetDirectories.MultiFind(LevelPath, Paths);
 	return Paths;
