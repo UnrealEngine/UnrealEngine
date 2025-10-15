@@ -16,7 +16,7 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(FAttributeRuntimeRegistry);	// We disallow copy/move semantics
 
-		using SetMapConstructorFun = TFunctionRef<FAttributeSetMap*(const FAttributeSetMap::FConstructArgs& Args)>;
+		using SetMapConstructorFun = TFunction<FAttributeSetMap*(const FAttributeSetMap::FConstructArgs& Args)>;
 
 		// Returns the set map registry instance
 		[[nodiscard]] static UE_API FAttributeRuntimeRegistry& Get();
