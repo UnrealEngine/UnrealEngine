@@ -95,6 +95,16 @@
 // Similar to AUTORTFM_OPEN, but disables memory validation on the call.
 #define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open_no_validation)]]
 
+// Annotation that can be applied to function parameters to implicitly set the
+// AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the
+// AutoRTFM mode of the caller function.
+#define AUTORTFM_IMPLICIT_ENABLE [[clang::autortfm_implicit_mode(autortfm_mode_enable)]]
+
+// Annotation that can be applied to function parameters to implicitly set the
+// AutoRTFM mode of "naked" lambda arguments to AutoRTFM-disable, regardless of the
+// AutoRTFM mode of the caller function.
+#define AUTORTFM_IMPLICIT_DISABLE [[clang::autortfm_implicit_mode(autortfm_mode_disable)]]
+
 // Evaluates to the AutoRTFM mode of function, method, type or class.
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) static_cast<autortfm_mode>(__autortfm_get_mode(EXPR_OR_TYPE))
 
@@ -117,6 +127,8 @@
 #define AUTORTFM_INFER
 #define AUTORTFM_OPEN
 #define AUTORTFM_OPEN_NO_VALIDATION
+#define AUTORTFM_IMPLICIT_ENABLE
+#define AUTORTFM_IMPLICIT_DISABLE
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable
 #define AUTORTFM_MODE_OF_CALL(EXPR_OR_TYPE) autortfm_mode_disable
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE

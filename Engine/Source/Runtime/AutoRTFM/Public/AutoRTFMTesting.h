@@ -17,7 +17,7 @@ void AssertionFailure(const char* Expression, const char* File, int Line);
 // execution if the result is anything other than autortfm_committed.
 // Useful for testing.
 template<typename TFunctor>
-static UE_AUTORTFM_FORCEINLINE void Commit(const TFunctor& Functor)
+static UE_AUTORTFM_FORCEINLINE void Commit(AUTORTFM_IMPLICIT_ENABLE const TFunctor& Functor)
 {
 	const ETransactionResult Result = Transact(Functor);
 	AUTORTFM_TESTING_ASSERT(ETransactionResult::Committed == Result);
@@ -26,7 +26,7 @@ static UE_AUTORTFM_FORCEINLINE void Commit(const TFunctor& Functor)
 // Run the callback in a transaction like Transact, but abort program
 // execution if the result is anything other than abort.
 template<typename TFunctor>
-static UE_AUTORTFM_FORCEINLINE void Abort(const TFunctor& Functor)
+static UE_AUTORTFM_FORCEINLINE void Abort(AUTORTFM_IMPLICIT_ENABLE const TFunctor& Functor)
 {
 	const ETransactionResult Result = Transact(Functor);
 	AUTORTFM_TESTING_ASSERT(ETransactionResult::Committed != Result);
