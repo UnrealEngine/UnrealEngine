@@ -487,12 +487,11 @@ namespace Chaos
 							, TStatId()
 							, GatherConstraintsCompletionEvent);
 
+						// Scatter Constraints after the solve completes.
 
-						// Scatter constraints and bodies after the solve completes. No dependencies between any tasks at this point
-						FGraphEventArray ScatterEvents;
-						ScatterEvents.Reserve(NumBodyGatherTasks + NumConstraintGatherTasks);
+						FGraphEventArray ScatterConstraintEvents;
+						ScatterConstraintEvents.Reserve(NumConstraintGatherTasks);
 
-						// Scatter Constraints
 						for (int32 ConstraintBeginIndex = 0; ConstraintBeginIndex < NumConstraints; ConstraintBeginIndex += NumConstraintsPerTask)
 						{
 							const int32 ConstraintEndIndex = FMath::Min(ConstraintBeginIndex + NumConstraintsPerTask, NumConstraints);
@@ -507,10 +506,18 @@ namespace Chaos
 								, GET_STATID(STAT_Evolution_Scatter_Constraints)
 								, SolveConstraintsCompletionEvent);
 
-							ScatterEvents.Add(ScatterConstraintsEvent);
+							ScatterConstraintEvents.Add(ScatterConstraintsEvent);
 						}
 
-						// Scatter Bodies
+						// Scatter Bodies.
+						// 
+						// Note: Executed after ScatterConstraints to avoid race condition given that ScatterConstraints reads FSolverBody P/Q and ScatterBodies writes to them.
+
+						FGraphEventRef BodyScatterDependency = TGraphTask<FNullGraphTask>::CreateTask(&ScatterConstraintEvents).ConstructAndDispatchWhenReady(TStatId(), ENamedThreads::AnyThread);
+
+						FGraphEventArray ScatterBodyEvents;
+						ScatterBodyEvents.Reserve(NumBodyGatherTasks);
+
 						for (int32 BodyBeginIndex = 0; BodyBeginIndex < NumBodies; BodyBeginIndex += NumBodiesPerTask)
 						{
 							const int32 BodyEndIndex = FMath::Min(BodyBeginIndex + NumBodiesPerTask, NumBodies);
@@ -523,13 +530,13 @@ namespace Chaos
 									IslandGroup->ScatterBodies(Dt, BodyBeginIndex, BodyEndIndex);
 								}
 								, GET_STATID(STAT_Evolution_Gather_Bodies)
-								, SolveConstraintsCompletionEvent);
+								, BodyScatterDependency);
 
-							ScatterEvents.Add(ScatterBodyEvent);
+							ScatterBodyEvents.Add(ScatterBodyEvent);
 						}
 
 						// Completion event
-						FGraphEventRef ScatterCompletionEvent = TGraphTask<FNullGraphTask>::CreateTask(&ScatterEvents).ConstructAndDispatchWhenReady(TStatId(), ENamedThreads::AnyThread);
+						FGraphEventRef ScatterCompletionEvent = TGraphTask<FNullGraphTask>::CreateTask(&ScatterBodyEvents).ConstructAndDispatchWhenReady(TStatId(), ENamedThreads::AnyThread);
 						MyCompletionGraphEvent->DontCompleteUntil(ScatterCompletionEvent);
 					});
 
