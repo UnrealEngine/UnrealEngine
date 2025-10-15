@@ -59,6 +59,9 @@ struct FRigVMTrait_OverrideVariables : public FRigVMTrait
 	TArray<FAnimNextVariableOverrideInfo> Overrides;
 };
 
+/*
+ * A trait to generate overrides for an asset
+ */
 USTRUCT()
 struct FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_OverrideVariables
 {
@@ -74,6 +77,9 @@ struct FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_OverrideVariab
 	TObjectPtr<const UAnimNextRigVMAsset> Asset;
 };
 
+/*
+ * A trait to generate overrides for a a struct
+ */
 USTRUCT()
 struct FRigVMTrait_OverrideVariablesForStruct : public FRigVMTrait_OverrideVariables
 {

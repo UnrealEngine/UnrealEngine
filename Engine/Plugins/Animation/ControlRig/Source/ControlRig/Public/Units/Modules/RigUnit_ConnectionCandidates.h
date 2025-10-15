@@ -43,6 +43,7 @@ struct FRigUnit_DiscardMatches : public FRigUnitMutable
 	UPROPERTY(EditAnywhere, Transient, Category = "Modules", meta = (Input))
 	TArray<FRigElementKey> Excluded;
 
+	// The message to send to the user interface when discarding matches 
 	UPROPERTY(EditAnywhere, Transient, Category = "Modules", meta = (Input))
 	FString Message;
 };

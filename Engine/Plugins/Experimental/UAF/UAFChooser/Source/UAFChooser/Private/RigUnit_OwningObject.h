@@ -9,12 +9,13 @@
 
 #include "RigUnit_OwningObject.generated.h"
 
-
+// A node to retrieve the owning object of this graph
 USTRUCT(meta = (DisplayName="Owning Object"))
 struct FRigUnit_OwningObject : public FRigVMStruct
 {
 	GENERATED_BODY()
-	
+
+	// The object owning this graph
 	UPROPERTY(meta = (Output))
 	TObjectPtr<UObject> Result;
 

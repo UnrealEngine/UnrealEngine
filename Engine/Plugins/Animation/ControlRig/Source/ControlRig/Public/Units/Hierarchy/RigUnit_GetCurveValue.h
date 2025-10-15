@@ -30,7 +30,8 @@ struct FRigUnit_GetCurveValue : public FRigUnit
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "CurveName"))
 	FName Curve;
-	
+
+	// True if the retrieved curve value is valid
 	UPROPERTY(meta=(Output)) 
 	bool Valid;
 

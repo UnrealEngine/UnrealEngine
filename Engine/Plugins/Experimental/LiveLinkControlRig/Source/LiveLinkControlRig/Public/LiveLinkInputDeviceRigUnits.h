@@ -11,6 +11,7 @@
 
 #define UE_API LIVELINKCONTROLRIG_API
 
+// A node to evaluate a live link input device value
 USTRUCT(meta = (DisplayName = "Get Live Link Input Device Data", Category = "Live Link"))
 struct FRigUnit_LiveLinkEvaluateInputDeviceValue : public FRigUnit
 {
@@ -24,7 +25,7 @@ struct FRigUnit_LiveLinkEvaluateInputDeviceValue : public FRigUnit
 	UPROPERTY(meta = (Input))
 	FName SubjectName;
 
-	/** Gampad device data for the current frame. */
+	/** Gamepad device data for the current frame. */
 	UPROPERTY(meta = (Output))
 	FLiveLinkGamepadInputDeviceFrameData InputDeviceData;
 };
