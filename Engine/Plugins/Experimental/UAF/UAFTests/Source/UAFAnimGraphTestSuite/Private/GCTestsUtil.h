@@ -5,6 +5,7 @@
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitSharedData.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimTypes.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 
@@ -17,9 +18,15 @@ struct FUAFTestAnimSequenceSharedData : public FAnimNextTraitSharedData
 
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TObjectPtr<UAnimSequence> AnimSequence;
+	
+	// Adding a UEnum here to test for false positives when validating trait stacks.
+	// This pin shouldn't ever require GC handling so let's test it *doesn't* generate an error.
+	UPROPERTY(EditAnywhere, Category = "Default")
+	EAnimInterpolationType DummyProp0 = EAnimInterpolationType::Linear;
 
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(AnimSequence) \
+		GeneratorMacro(DummyProp0) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FUAFTestAnimSequenceSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR

@@ -434,17 +434,17 @@ namespace UE::UAF::UncookedOnly::Private
 					{
 						// This pin has something linked to it, it is a latent pin
 						FString PinCPPType = Pin->GetCPPType();
-						if (RigVMTypeUtils::ObjectFromCPPType(PinCPPType))
+						if (RigVMTypeUtils::IsUObjectType(PinCPPType))
 						{
 							const bool bImplementsGarbageCollection = TraitEntry.Trait->GetTraitInterface(IGarbageCollection::InterfaceUID) != nullptr;
 							if (!bImplementsGarbageCollection)
 							{
 								const FText MissingInterfaceError = FText::Format(
-									LOCTEXT("TraitStatusInStack_DoesNotImplementGarbageCollection", "@@: Trait is connected to a UObject but does not implement IGarbageCollection ({0})"),
-									TraitEntry.Trait->GetTraitSharedDataStruct()->GetDisplayNameText());
+									LOCTEXT("TraitStatusInStack_DoesNotImplementGarbageCollection", "@@: Trait is connected to a UObject but does not implement IGarbageCollection ({0} - {1})"),
+									TraitEntry.Trait->GetTraitSharedDataStruct()->GetDisplayNameText(),
+									FText::FromName(Pin->GetDisplayName()));
 								InSettings.ASTSettings.Report(EMessageSeverity::Error, InVMUnitNode, MissingInterfaceError.ToString());
 								bResult = false;
-								break;
 							}
 						}
 					}
