@@ -18,22 +18,12 @@ UWorldPartitionHLODSourceActorsFromLevel::UWorldPartitionHLODSourceActorsFromLev
 
 #if WITH_EDITOR
 
-ULevelStreaming* UWorldPartitionHLODSourceActorsFromLevel::LoadSourceActors(bool& bOutDirty) const
+bool UWorldPartitionHLODSourceActorsFromLevel::LoadSourceActors(bool& bOutDirty, UWorld* TargetWorld) const
 {
-	AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(GetOuter());
-	UWorld* World = HLODActor->GetWorld();
-
 	bool bSuccess = false;
-	FName LevelStreamingName = SourceLevel.GetUniqueID().GetLongPackageFName();
-	ULevelStreamingDynamic* LevelStreaming = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(World, SourceLevel, FTransform::Identity, bSuccess, TEXT(""), nullptr, true);
-
-	if (bSuccess && LevelStreaming)
-	{
-		World->FlushLevelStreaming();
-		return LevelStreaming;
-	}
-
-	return nullptr;
+	ULevelStreamingDynamic* LevelStreaming = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(TargetWorld, SourceLevel, FTransform::Identity, bSuccess);
+	TargetWorld->FlushLevelStreaming();
+	return bSuccess && LevelStreaming && LevelStreaming->GetLoadedLevel();
 }
 
 void UWorldPartitionHLODSourceActorsFromLevel::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const

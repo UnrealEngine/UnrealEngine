@@ -112,12 +112,14 @@ public:
 	 * @param NewHash			The newly computed hash of the inputs to the HLOD build.
 	 * @return true if the HLOD build should be performed, false otherwise.
 	 */
+	UE_EXPERIMENTAL(5.7, "Experimental API, HLOD build evaluator logic may be moved in a future release.")
 	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FHLODBuildEvaluator, AWorldPartitionHLOD*, uint32, uint32);
 
 	/**
 	 * Provide a delegate that will be used to evaluate whether an HLOD build should be performed.
 	 * @param The evaluator delegate.
 	 */
+	UE_EXPERIMENTAL(5.7, "Experimental API, HLOD build evaluator logic may be moved in a future release.")
 	virtual void SetHLODBuildEvaluator(FHLODBuildEvaluator BuildEvaluatorDelegate) = 0;
 
 
