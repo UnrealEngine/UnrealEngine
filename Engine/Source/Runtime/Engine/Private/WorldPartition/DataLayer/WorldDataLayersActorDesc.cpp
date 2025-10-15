@@ -99,7 +99,7 @@ bool operator < (const FDataLayerInstanceDesc& Lhs, const FDataLayerInstanceDesc
 							{
 								if (Lhs.bIsPrivate == Rhs.bIsPrivate)
 								{
-									return (int)Lhs.bPrivateDataLayerSupportsActorFilter == (int)Rhs.bPrivateDataLayerSupportsActorFilter;
+									return (int)Lhs.bPrivateDataLayerSupportsActorFilter < (int)Rhs.bPrivateDataLayerSupportsActorFilter;
 								}
 
 								return (int)Lhs.bIsPrivate < (int)Rhs.bIsPrivate;
