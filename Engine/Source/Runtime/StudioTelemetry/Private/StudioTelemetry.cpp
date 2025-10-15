@@ -6,7 +6,6 @@
 #include "AnalyticsProviderBroadcast.h"
 #include "AnalyticsTracer.h"
 #include "BuildSettings.h"
-#include "RHI.h"
 
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
@@ -15,7 +14,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
-#include "Misc/EngineBuildSettings.h"
+#include "Misc/CoreDelegates.h"
 
 #include "GenericPlatform/GenericPlatformMisc.h"
 
@@ -133,7 +132,6 @@ bool FStudioTelemetry::StartSession()
 		// Only send detailed hardware data if requested
 		if (Config.bSendHardwareData == true)
 		{
-			DefaultEventAttributes.Emplace(TEXT("Hardware_GPU"), GRHIAdapterName);
 			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU"), FPlatformMisc::GetCPUBrand());
 			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Physical"), FPlatformMisc::NumberOfCores());
 			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Logical"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
@@ -246,10 +244,10 @@ void FStudioTelemetry::LoadConfiguration()
 		{
 			if (SectionName.Find(TelemetryConfigurationSection) != INDEX_NONE)
 			{
-				GConfig->GetBool(*SectionName, TEXT("SendTelemetry="), Config.bSendTelemetry, GEngineIni);
-				GConfig->GetBool(*SectionName, TEXT("SendUserData="), Config.bSendUserData, GEngineIni);
-				GConfig->GetBool(*SectionName, TEXT("SendHardwareData="), Config.bSendHardwareData, GEngineIni);
-				GConfig->GetBool(*SectionName, TEXT("SendOSData="), Config.bSendOSData, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendTelemetry"), Config.bSendTelemetry, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendUserData"), Config.bSendUserData, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendHardwareData"), Config.bSendHardwareData, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendOSData"), Config.bSendOSData, GEngineIni);
 			}
 		}
 	}

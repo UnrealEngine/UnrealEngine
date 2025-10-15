@@ -53,6 +53,16 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 
 				FString UsageType;
 
+				// Is this Provider enabled? A given application may choose to disable it 
+				bool Enabled = true;
+				Enabled = GConfig->GetBoolOrDefault(*ProviderSection, TEXT("Enabled"), true, GEngineIni);
+
+				if (Enabled == false)
+				{
+					UE_LOG(LogAnalytics, Display, TEXT("Provider %s is disabled for this application"), *ProviderSection);
+					continue;
+				}
+
 				// Validate the usage type is for this build type
 				if (GConfig->GetString(*ProviderSection, TEXT("UsageType"), UsageType, GEngineIni))
 				{
@@ -100,7 +110,7 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 					UE_LOG(LogAnalytics, Warning, TEXT("There must be a valid UsageType specified for analytics provider %s"), *ProviderSection);
 					continue;
 				}
-
+				
 				FString ProviderModuleName;
 
 				if (GConfig->GetString(*ProviderSection, TEXT("ProviderModule"), ProviderModuleName, GEngineIni))
@@ -210,7 +220,7 @@ int32 FAnalyticsProviderBroadcast::GetDefaultEventAttributeCount() const
 
 FAnalyticsEventAttribute FAnalyticsProviderBroadcast::GetDefaultEventAttribute(int AttributeIndex) const
 {
-	return DefaultEventAttributes[AttributeIndex];
+	return DefaultEventAttributes.IsValidIndex(AttributeIndex)? DefaultEventAttributes[AttributeIndex] : FAnalyticsEventAttribute();
 }
 
 bool FAnalyticsProviderBroadcast::StartSession(const TArray<FAnalyticsEventAttribute>& Attributes)

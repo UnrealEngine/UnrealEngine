@@ -169,6 +169,11 @@ private:
 	bool InvokeZenUtilitySync(FStringView CommandlineArgs);
 	void InvokeZenUtility(FStringView CommandlineArgs, FPreZenUtilityInvocation&& PreInvocation, FOnZenUtilityInvocationComplete&& OnComplete);
 	void CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete);
+	
+	void RecordAcquireAccessTokenEvent(bool Succeeded, const FString& MessageString = {});
+	void RecordConnectionEvent(bool Succeeded, const FString& MessageString = {});
+	void RecordZenServerEvent(bool Succeeded, const FString& MessageString = {});
+	void RecordTransferStateEvent(TSharedRef<Private::FBuildTransferState> State);
 
 	void KickBuildTransferThread();
 	void BuildTransferThreadLoop();
@@ -200,6 +205,6 @@ private:
 
 bool LoadFromCompactBinary(FCbFieldView Field, FBuildServiceInstance::FBuildRecord& OutBuildRecord);
 
-} // namespace UE::StorageService::Build
+} // namespace UE::Zen::Build
 
 #undef UE_API

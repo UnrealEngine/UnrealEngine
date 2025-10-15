@@ -12,6 +12,7 @@ public class BuildStorageTool : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"Analytics",
 				"Core",
 				"DesktopPlatform",
 				"Json",
@@ -21,6 +22,7 @@ public class BuildStorageTool : ModuleRules
 				"SlateCore",
 				"StandaloneRenderer",
 				"StorageServerWidgets",
+				"StudioTelemetry",
 				"Zen",
 				"OutputLog"
 			});
