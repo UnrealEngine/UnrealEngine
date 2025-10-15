@@ -10,6 +10,10 @@
 	#define NUM_SAMPLES_1D NUM_SAMPLES_PER_PIXEL_1D
 #endif
 
+// Whether to weight hidden samples as if they were visible.
+// This makes samples darker first time they become visible, but prevents fireflies, especially on quickly flashing lights.
+#define WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE 1
+
 struct FCandidateLightSample
 {
 	uint LocalLightIndex;

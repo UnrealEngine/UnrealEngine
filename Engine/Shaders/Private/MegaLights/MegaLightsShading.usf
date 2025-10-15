@@ -332,10 +332,12 @@ void ShadeLightSamplesCS(
 								bool bUseTransmission = false;
 
 								#if USE_TRANSMISSION
+								if (Material.bHasTransmission)
 								{
-									bUseTransmission = TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData);
+									// Disable transmission by setting subsurface shadow to 0
+									LightAttenuation.w = 0.0f;
 
-									if (bUseTransmission && Material.bHasTransmission)
+									if (TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData))
 									{
 										TransmissionDistance = 0.0f;
 										uint NumTransmissionSamples = 0;
@@ -347,9 +349,9 @@ void ShadeLightSamplesCS(
 												uint2 LightSampleCoord = DownsampledScreenCoord * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y) + uint2(SampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, SampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);				
 												const FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[LightSampleCoord]);
 				
-												if (LightSampleRay.IsTransmission() && LightSampleRay.RayDistance != LIGHT_SAMPLE_RAY_MAX_DISTANCE)
+												if (LightSampleRay.IsTransmission())
 												{
-													TransmissionDistance += LightSampleRay.RayDistance;
+													TransmissionDistance += LightSampleRay.RayDistance != LIGHT_SAMPLE_RAY_MAX_DISTANCE ? LightSampleRay.RayDistance : 0.0f;
 													++NumTransmissionSamples;
 												}
 											}
@@ -376,11 +378,6 @@ void ShadeLightSamplesCS(
 								}
 								#endif
 
-								if (!bUseTransmission)
-								{
-									// Disable transmission by setting subsurface shadow to 0
-									LightAttenuation.w = 0.0f;
-								}
 								LightData.ShadowedBits = 1;
 
 								float Dither = 0.5f;

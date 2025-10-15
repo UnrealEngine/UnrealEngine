@@ -159,6 +159,13 @@ void VolumeVisibleLightHashCS(
 				if (all(SampleCoord < TileSampleCoordMax))
 				{
 					FLightSample LightSample = UnpackLightSample(LightSamples[SampleCoord]);
+
+					// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
+					if (!LightSample.bGuidedAsVisible)
+					{
+						LightSample.bVisible = true;
+					}
+
 					if (LightSample.bVisible)
 					{
 						uint Hash = PCGHash(LightSample.LocalLightIndex);

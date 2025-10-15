@@ -373,7 +373,13 @@ void VolumeGenerateLightSamplesCS(
 
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
-					LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight);
+					float WeightCorrection = 1.0f;
+					if (WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE && !CandidateLightSample.bLightWasVisible)
+					{
+						WeightCorrection = bHasValidHistory ? (1.0f / LightHiddenPDFWeight) : (1.0f / LightHiddenPDFWeightForHistoryMiss);
+					}
+
+					LightSample.Weight = (LightSampler.WeightSum + LightSample.Weight * (WeightCorrection - 1.0f)) / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight * WeightCorrection);
 
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 

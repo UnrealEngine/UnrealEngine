@@ -80,18 +80,13 @@ FLightTargetPDF InitLightTargetPDF()
 	return LightTargetPDF;
 }
 
-float TransmissionSampleWeight;
-
-FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, bool bUseTransmission, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord, inout FShaderPrintContext DebugContext)
+FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float4 LightAttenuation, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord, inout FShaderPrintContext DebugContext)
 {
 	float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 
-	float4 LightAttenuation = 1.0f;
 	float Dither = 0.5f;
 	float SurfaceShadow = 1.0f;
 	float AmbientOcclusion = 1.0f;
-
-	LightAttenuation.w = bUseTransmission ? TransmissionSampleWeight : 0.0f;
 	LightData.ShadowedBits = 1;
 
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS || USE_HAIR_COMPLEX_TRANSMITTANCE
@@ -177,6 +172,8 @@ uint GetLightVisibilityMask(uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE], 
 	return VisibilityMask;
 }
 
+float TransmissionSampleWeight;
+
 void SampleLight(
 	uint2 ScreenCoord,
 	float3 TranslatedWorldPosition,
@@ -198,7 +195,6 @@ void SampleLight(
 
 	const uint LightSceneId = ForwardLightData.LightSceneId;
 	const uint PrevForwardLightIndex = ForwardLightData.PrevLocalLightIndex;
-	const bool bUseTransmission = TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData);
 
 	if (UseLightFunctionAtlas == 0)
 	{
@@ -220,7 +216,13 @@ void SampleLight(
 		LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
 	}
 
-	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, bUseTransmission, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
+	float4 LightAttenuation = 1.0f;
+	if (Material.bHasTransmission)
+	{
+		LightAttenuation.w = UnpackUseTransmission(ForwardLightData) ? TransmissionSampleWeight : 0.0f;
+	}
+
+	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
 
 	bool bWasVisibleInLastFrame = true;
 
@@ -635,7 +637,11 @@ void GenerateLightSamplesCS(
 								// Fixup weights to match new sample distribution
 								float PerLightWeightSum = Weight00 + Weight10 + Weight01 + Weight11;
 								LightSample.bGuidedAsVisible = SelectedWeight >= PerLightWeightSum / 4.0f;
-								LightSample.Weight = LightSample.Weight * SelectedWeight * 4.0f / PerLightWeightSum;
+
+								if (!WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE || LightSample.bGuidedAsVisible)
+								{
+									LightSample.Weight = LightSample.Weight * SelectedWeight * 4.0f / PerLightWeightSum;
+								}
 							}
 						}
 					}
@@ -645,7 +651,14 @@ void GenerateLightSamplesCS(
 					{
 						const bool bCastShadows = UnpackCastShadow(ForwardLightData);
 						LightSampleRay.bCompleted = bCastShadows ? false : true;
-						LightSample.Weight = LightSampler.WeightSum / LightSample.Weight;
+
+						float WeightCorrection = 1.0f;
+						if (WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE && !CandidateLightSample.bLightWasVisible)
+						{
+							WeightCorrection = bHasValidHistory ? (1.0f / LightHiddenPDFWeight) : (1.0f / LightHiddenPDFWeightForHistoryMiss);
+						}
+
+						LightSample.Weight = (LightSampler.WeightSum + LightSample.Weight * (WeightCorrection - 1.0f)) / (LightSample.Weight * WeightCorrection);
 					}
 
 					// Skip identical rays
