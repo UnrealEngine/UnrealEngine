@@ -234,9 +234,11 @@ public:
 	UE_API	uint32	GetRecvKiBps(uint32 Index) const;
 	UE_API	void	GetRecvKiBps(uint32 (&Out)[RecvBucketCount]) const;
 	UE_API	uint32	GetRecvKiBps() const;
+	UE_API	uint32	GetTimeToFirstByteMs() const;
 
 private:
 	friend			class FRecvStats;
+	uint64			TtfbSamples;
 	uint32			RecvKiB;
 	uint16			RecvKiBps[RecvBucketCount];
 };
