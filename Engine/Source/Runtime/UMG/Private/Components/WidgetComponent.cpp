@@ -1523,7 +1523,13 @@ void UWidgetComponent::ResetWorldUserFocusOnWidget()
 	// on our widget to release any focus paths/strongs refs they might have to our widget.
 	for(int32 UserIndex : UsersEnteredWorldWidget)
 	{
-		TSharedPtr<SWidget> CurrentWidgetInPath = FSlateApplication::Get().GetUser(UserIndex)->GetFocusedWidget();
+		TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(UserIndex);
+		if (!SlateUser)
+		{
+			continue;
+		}
+
+		TSharedPtr<SWidget> CurrentWidgetInPath = SlateUser->GetFocusedWidget();
 		while(CurrentWidgetInPath != nullptr)
 		{
 			if(CurrentWidgetInPath == SlateWindow)
