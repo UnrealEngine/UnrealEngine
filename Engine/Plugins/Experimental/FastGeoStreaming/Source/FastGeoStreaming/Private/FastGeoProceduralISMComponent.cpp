@@ -126,6 +126,7 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FFastGeoProceduralISMC
 	View.NumInstancesGPUOnly = NumInstances;
 	View.NumCustomDataFloats = NumCustomDataFloats;
 	View.Flags.bHasPerInstanceCustomData = NumCustomDataFloats > 0;
+	View.Flags.bHasPerInstanceRandom = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;
 
 	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 	InstanceSceneDataBuffers.ValidateData();

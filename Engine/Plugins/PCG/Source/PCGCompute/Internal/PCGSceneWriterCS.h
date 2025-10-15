@@ -25,6 +25,7 @@ public:
 		SHADER_PARAMETER(uint32, InPrimitiveId)
 		SHADER_PARAMETER(uint32, InCustomDataCount)
 		SHADER_PARAMETER(uint32, InPayloadDataFlags)
+		SHADER_PARAMETER(uint32, InSeed)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneWriterParameters, GPUSceneWriterParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
