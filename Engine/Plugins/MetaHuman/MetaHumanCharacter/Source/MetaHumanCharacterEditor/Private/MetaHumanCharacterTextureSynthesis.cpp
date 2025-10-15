@@ -384,9 +384,12 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 		Texture->MipGenSettings = TMGS_FromTextureGroup;
 
 		if (InTextureType == EFaceTextureType::Basecolor ||
-			InTextureType == EFaceTextureType::Normal ||
-			InTextureType == EFaceTextureType::Cavity)
+			InTextureType == EFaceTextureType::Normal)
 		{
+			// EFaceTextureType::Cavity should also be added to the list of supported textures but due
+			// to MH-16284 it has been removed.
+			// TODO: Add EFaceTextureType::Cavity back to the list
+
 			// Enable virtual texture streaming for texture that can be set to virtual
 			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 			Texture->VirtualTextureStreaming = Settings->ShouldUseVirtualTextures();
