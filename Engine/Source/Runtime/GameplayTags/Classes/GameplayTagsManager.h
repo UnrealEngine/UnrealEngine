@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "CoreMinimal.h"
+#include "Misc/EnumRange.h"
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -87,6 +88,8 @@ enum class EGameplayTagSourceType : uint8
 	DataTable,			// From a DataTable
 	Invalid,			// Not a real source
 };
+
+ENUM_RANGE_BY_COUNT(EGameplayTagSourceType, EGameplayTagSourceType::Invalid);
 
 UENUM()
 enum class EGameplayTagSelectionType : uint8
