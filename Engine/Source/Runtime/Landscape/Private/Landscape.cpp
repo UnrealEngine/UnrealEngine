@@ -3254,13 +3254,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			CreateDefaultLayer();
 		}
 
-		// Ensure a valid edit layer is selected post load
-		if (!LandscapeEditLayers.IsValidIndex(SelectedEditLayerIndex))
-		{
-			SetSelectedEditLayerIndex(0);
-		}
-
 		ensure(!LandscapeEditLayers.IsEmpty());
+		ensure(SelectedEditLayerIndex == 0);
 	}
 #endif // WITH_EDITOR
 
