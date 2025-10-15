@@ -103,9 +103,9 @@ DEFINE_PRIMITIVE_TYPE(Char8)
 TSharedPtr<FJsonValue> VChar8Type::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::IntegerString);
-	Object->SetNumberField(PERSONA_FIELD(Minimum), 0);
-	Object->SetNumberField(PERSONA_FIELD(Maximum), UINT8_MAX);
+	Object->SetStringField(JSON_FIELD(Type), Persona::IntegerString);
+	Object->SetNumberField(JSON_FIELD(Minimum), 0);
+	Object->SetNumberField(JSON_FIELD(Maximum), UINT8_MAX);
 	return MakeShared<FJsonValueObject>(Object);
 }
 
@@ -153,7 +153,7 @@ DEFINE_PRIMITIVE_TYPE(Logic)
 TSharedPtr<FJsonValue> VLogicType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::BooleanString);
+	Object->SetStringField(JSON_FIELD(Type), Persona::BooleanString);
 	return MakeShared<FJsonValueObject>(Object);
 }
 
@@ -230,7 +230,7 @@ TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSO
 		{
 			return nullptr;
 		}
-		Object->SetStringField(PERSONA_FIELD(Type), Persona::StringString);
+		Object->SetStringField(JSON_FIELD(Type), Persona::StringString);
 		return MakeShared<FJsonValueObject>(Object);
 	}
 
@@ -239,8 +239,8 @@ TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSO
 	{
 		return nullptr;
 	}
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::ArrayString);
-	Object->SetField(PERSONA_FIELD(Items), ::MoveTemp(Items));
+	Object->SetStringField(JSON_FIELD(Type), Persona::ArrayString);
+	Object->SetField(JSON_FIELD(Items), ::MoveTemp(Items));
 	return MakeShared<FJsonValueObject>(Object);
 }
 
@@ -393,15 +393,15 @@ TSharedPtr<FJsonValue> VMapType::ToJSONImpl(FRunningContext Context, EValueJSONF
 		return nullptr;
 	}
 	TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
-	Properties->SetField(PERSONA_FIELD(Key), ::MoveTemp(Key));
-	Properties->SetField(PERSONA_FIELD(Value), ::MoveTemp(Value));
+	Properties->SetField(JSON_FIELD(Key), ::MoveTemp(Key));
+	Properties->SetField(JSON_FIELD(Value), ::MoveTemp(Value));
 	TSharedRef<FJsonObject> Items = MakeShared<FJsonObject>();
-	Items->SetStringField(PERSONA_FIELD(Type), Persona::ObjectString);
-	Items->SetObjectField(PERSONA_FIELD(Properties), ::MoveTemp(Properties));
-	Items->SetArrayField(PERSONA_FIELD(Required), {MakeShared<FJsonValueString>(Persona::KeyString), MakeShared<FJsonValueString>(Persona::ValueString)});
+	Items->SetStringField(JSON_FIELD(Type), Persona::ObjectString);
+	Items->SetObjectField(JSON_FIELD(Properties), ::MoveTemp(Properties));
+	Items->SetArrayField(JSON_FIELD(Required), {MakeShared<FJsonValueString>(Persona::KeyString), MakeShared<FJsonValueString>(Persona::ValueString)});
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::ArrayString);
-	Object->SetObjectField(PERSONA_FIELD(Items), ::MoveTemp(Items));
+	Object->SetStringField(JSON_FIELD(Type), Persona::ArrayString);
+	Object->SetObjectField(JSON_FIELD(Items), ::MoveTemp(Items));
 	return MakeShared<FJsonValueObject>(Object);
 }
 
@@ -486,16 +486,16 @@ TSharedPtr<FJsonValue> VOptionType::ToJSONImpl(FRunningContext Context, EValueJS
 	TArray<TSharedPtr<FJsonValue>> Options;
 	Options.Reserve(2);
 	TSharedRef<FJsonObject> False = MakeShared<FJsonObject>();
-	False->SetStringField(PERSONA_FIELD(Type), Persona::BooleanString);
+	False->SetStringField(JSON_FIELD(Type), Persona::BooleanString);
 	Options.Emplace(MakeShared<FJsonValueObject>(::MoveTemp(False)));
 
 	TSharedRef<FJsonObject> Truth = MakeShared<FJsonObject>();
-	Truth->SetStringField(PERSONA_FIELD(Type), Persona::ObjectString);
-	Truth->SetField(PERSONA_FIELD(Properties), Wrap(Value));
+	Truth->SetStringField(JSON_FIELD(Type), Persona::ObjectString);
+	Truth->SetField(JSON_FIELD(Properties), Wrap(Value));
 	Options.Emplace(MakeShared<FJsonValueObject>(::MoveTemp(Truth)));
 
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetArrayField(PERSONA_FIELD(AnyOf), Options);
+	Object->SetArrayField(JSON_FIELD(AnyOf), Options);
 	return MakeShared<FJsonValueObject>(Object);
 }
 

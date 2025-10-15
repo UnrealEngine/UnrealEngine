@@ -87,14 +87,14 @@ void VIntType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::IntegerString);
+	Object->SetStringField(JSON_FIELD(Type), Persona::IntegerString);
 	if (GetMin())
 	{
-		Object->SetField(PERSONA_FIELD(Minimum), GetMin().ToJSON(Context));
+		Object->SetField(JSON_FIELD(Minimum), GetMin().ToJSON(Context));
 	}
 	if (GetMax())
 	{
-		Object->SetField(PERSONA_FIELD(Maximum), GetMax().ToJSON(Context));
+		Object->SetField(JSON_FIELD(Maximum), GetMax().ToJSON(Context));
 	}
 	return MakeShared<FJsonValueObject>(Object);
 }

@@ -123,7 +123,7 @@ TSharedPtr<FJsonValue> VTupleType::ToJSONImpl(FRunningContext Context, EValueJSO
 	};
 
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::ObjectString);
+	Object->SetStringField(JSON_FIELD(Type), Persona::ObjectString);
 
 	TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
 	TArray<TSharedPtr<FJsonValue>> RequiredProperties;
@@ -140,8 +140,8 @@ TSharedPtr<FJsonValue> VTupleType::ToJSONImpl(FRunningContext Context, EValueJSO
 		Properties->SetField(FString::FromInt(Index), ::MoveTemp(Value));
 		RequiredProperties.Add(MakeShared<FJsonValueString>(FString::FromInt(Index)));
 	}
-	Object->SetObjectField(PERSONA_FIELD(Properties), ::MoveTemp(Properties));
-	Object->SetArrayField(PERSONA_FIELD(Required), ::MoveTemp(RequiredProperties));
+	Object->SetObjectField(JSON_FIELD(Properties), ::MoveTemp(Properties));
+	Object->SetArrayField(JSON_FIELD(Required), ::MoveTemp(RequiredProperties));
 
 	return MakeShared<FJsonValueObject>(Object);
 }

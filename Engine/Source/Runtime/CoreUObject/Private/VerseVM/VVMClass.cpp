@@ -1216,9 +1216,9 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 		return nullptr;
 	}
 
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::ObjectString);
-	Object->SetObjectField(PERSONA_FIELD(Properties), ::MoveTemp(Properties));
-	Object->SetArrayField(PERSONA_FIELD(Required), ::MoveTemp(RequiredProperties));
+	Object->SetStringField(JSON_FIELD(Type), Persona::ObjectString);
+	Object->SetObjectField(JSON_FIELD(Properties), ::MoveTemp(Properties));
+	Object->SetArrayField(JSON_FIELD(Required), ::MoveTemp(RequiredProperties));
 
 	return MakeShared<FJsonValueObject>(Object);
 }

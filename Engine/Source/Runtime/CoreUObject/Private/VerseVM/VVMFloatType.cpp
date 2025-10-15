@@ -73,14 +73,14 @@ TSharedPtr<FJsonValue> VFloatType::ToJSONImpl(FRunningContext Context, EValueJSO
 	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.
 	const bool bUnconstrainedMax = GetMax().IsNaN() || (GetMax().IsInfinite() && !bUnconstrainedMin);
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::NumberString);
+	Object->SetStringField(JSON_FIELD(Type), Persona::NumberString);
 	if (!bUnconstrainedMin)
 	{
-		Object->SetField(PERSONA_FIELD(Minimum), MakeShared<FJsonValueNumber>(GetMin().AsDouble()));
+		Object->SetField(JSON_FIELD(Minimum), MakeShared<FJsonValueNumber>(GetMin().AsDouble()));
 	}
 	if (!bUnconstrainedMax)
 	{
-		Object->SetField(PERSONA_FIELD(Maximum), MakeShared<FJsonValueNumber>(GetMax().AsDouble()));
+		Object->SetField(JSON_FIELD(Maximum), MakeShared<FJsonValueNumber>(GetMax().AsDouble()));
 	}
 	return MakeShared<FJsonValueObject>(Object);
 }

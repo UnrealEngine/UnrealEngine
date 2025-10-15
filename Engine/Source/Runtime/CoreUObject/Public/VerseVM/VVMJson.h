@@ -58,8 +58,9 @@ enum class EVisitState
 	Visited
 };
 
-// To handle case differences for field names in Persona/Analytics which are otherwise the same, as analytics prefers PascalCase
-#define PERSONA_FIELD(Name) Format == EValueJSONFormat::Persona ? Persona::Name##String : TEXT(#Name)
+// To handle case differences for field names in JSON code
+// ie: Analytics prefers PascalCase whereas Persona/Persistence use CamelCase
+#define JSON_FIELD(Name) Format == EValueJSONFormat::Persona ? Persona::Name##String : TEXT(#Name)
 
 #if WITH_VERSE_VM
 struct FRunningContext;
