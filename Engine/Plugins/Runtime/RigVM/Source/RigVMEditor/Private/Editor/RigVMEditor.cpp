@@ -682,11 +682,13 @@ bool FRigVMEditorBase::TransactionObjectAffectsBlueprintImpl(UObject* InTransact
 
 bool FRigVMEditorBase::CanAddNewLocalVariable() const
 {
-	const URigVMGraph* Graph = GetFocusedModel();
-	const URigVMGraph* ParentGraph = Graph->GetParentGraph();				
-	if (ParentGraph && ParentGraph->IsA<URigVMFunctionLibrary>())
+	if (const URigVMGraph* Graph = GetFocusedModel())
 	{
-		return true;
+		const URigVMGraph* ParentGraph = Graph->GetParentGraph();
+		if (ParentGraph && ParentGraph->IsA<URigVMFunctionLibrary>())
+		{
+			return true;
+		}
 	}
 	return false;
 }
