@@ -10,8 +10,8 @@
 #include "SWebBrowser.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
+#include "AIAssistantConfig.h"
 #include "AIAssistantWebApplication.h"
-#include "AIAssistantWebBrowserConfig.h"
 #include "AIAssistantWebConnectionWidget.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
@@ -27,6 +27,17 @@
 // So, for example, JavaScript would then be able to call - "window.ue.aiassistantsubsystem.executepythonscriptviajavascript(code)".
 // IMPORTANT - Yes, it must be all lowercase, or the call will fail.
 //
+
+
+namespace UE::AIAssistant
+{
+	// Where to load a URL.
+	enum class EOpenBrowserMode
+	{
+		Embedded,  // Open in the Unreal embedded browser.
+		System,    // Open in the system web browser.
+	};
+}
 
 
 class SAIAssistantWebBrowser :
@@ -99,7 +110,7 @@ private:
 	TSharedPtr<SWidgetSwitcher> WebBrowserOrWebConnectionSwitcherWidget;
 	
 	// Configuration.
-	TSharedPtr<UE::AIAssistant::FWebBrowserConfig> Config;
+	FAIAssistantConfig Config;
 
 	// Guards MaybeWebApplication.
 	mutable UE::FRecursiveMutex WebApplicationMutex;

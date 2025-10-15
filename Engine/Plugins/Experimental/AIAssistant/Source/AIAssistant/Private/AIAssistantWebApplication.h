@@ -17,8 +17,6 @@
 #include "AIAssistantLog.h"
 #include "AIAssistantConversationReadyExecutor.h"
 #include "AIAssistantWebApi.h"
-#include "AIAssistantWebBrowserConfig.h"
-#include "AIAssistantWebBrowserNavigationPolicy.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 
@@ -40,7 +38,6 @@ namespace UE::AIAssistant
 	public:
 		// This *must* be constructed using MakeShared.
 		explicit FWebApplication(
-			TSharedRef<FWebBrowserConfig> WebBrowserConfig,
 			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory);
 
 		~FWebApplication();
@@ -59,8 +56,7 @@ namespace UE::AIAssistant
 			FAddMessageToConversationOptions&& Options);
 
 		// Should be called before navigation to a new webpage occurs.
-		EOpenBrowserMode OnBeforeNavigation(
-			const FString& Url, const FWebNavigationRequest& Request);
+		void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
 
 		// Should be called to notify that a page load is complete.
 		void OnPageLoadComplete();
@@ -102,6 +98,9 @@ namespace UE::AIAssistant
 		// Ensure state that needs to lazily initialized is initialized.
 		void EnsureInitialized();
 
+		// Get / create the web API.
+		TSharedPtr<FWebApi> EnsureWebApi();
+
 		// Ensure the web API is initialized and get a reference to it if possible.
 		// Returns true if the function was executed, false if the web API was not available.
 		// 
@@ -124,9 +123,6 @@ namespace UE::AIAssistant
 		bool IsLoaded() const;
 
 	private:
-		// Configuration.
-		TSharedRef<FWebBrowserConfig> Config;
-		FWebBrowserNavigationPolicy NavigationPolicy;
 		// Handles deferring adding messages until a conversation is ready.
 		FConversationReadyExecutor ConversationReadyExecutor;
 		// Used to construct the web API.
@@ -141,6 +137,8 @@ namespace UE::AIAssistant
 		// * MaybeWebApi
 		// * bAgentEnvironmentIsUefn
 		// * bRequestedAgentEnvironmentIsUefn
+		// * bPageLoaded
+		// * bApplicationAvailable
 		// * LoadState
 		mutable UE::FRecursiveMutex StateMutex;
 
@@ -154,6 +152,8 @@ namespace UE::AIAssistant
 
 		// Whether a page load is complete.
 		bool bPageLoaded = false;
+		// Whether the application is available on the loaded page.
+		bool bApplicationAvailable = false;
 		// State of the application.
 		ELoadState LoadState = ELoadState::NotLoaded;
 
