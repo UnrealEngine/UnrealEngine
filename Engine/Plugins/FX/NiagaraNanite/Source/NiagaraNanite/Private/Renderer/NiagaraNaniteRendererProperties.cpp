@@ -397,10 +397,7 @@ void UNiagaraNaniteRendererProperties::GetRendererTooltipWidgets(const FNiagaraE
 	for (const FNiagaraNaniteMeshRendererMeshProperties& MeshProperties : Meshes)
 	{
 		UStaticMesh* Mesh = MeshProperties.Mesh;
-		if(Mesh && Mesh->HasValidRenderData())
-		{
-			OutWidgets.Add(SNew(STextBlock).Text(LOCTEXT("NaniteRenderer", "Nanite Renderer")));
-		}
+		OutWidgets.Add(SNew(STextBlock).Text(LOCTEXT("NaniteRenderer", "Nanite Renderer")));
 	}
 }
 
