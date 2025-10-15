@@ -532,11 +532,11 @@ struct FTickState
 	FActivityList				DoneList;
 	uint64						Cancels;
 	int32&						RecvAllowance;
+	class FWorkQueue*			Work;
 	int32						PollTimeoutMs;
 	int32						FailTimeoutMs;
 	uint32						NowMs;
 	uint32						RecvSizeKiB = 0;
-	class FWorkQueue*			Work;
 };
 
 
