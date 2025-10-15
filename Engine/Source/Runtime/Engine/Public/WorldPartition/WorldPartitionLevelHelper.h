@@ -52,6 +52,7 @@ public:
 			, DestLevel(nullptr)
 			, PackageReferencer(nullptr)
 			, bLoadAsync(false)
+			, bSilenceLoadFailures(false)
 			, AsyncRequestIDs(nullptr)
 		{}
 
