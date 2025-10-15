@@ -11,6 +11,11 @@
 
 namespace UE::GameInput
 {
+	/**
+	 * @return True if there is a valid version of Game Input currently available
+	 */
+	GAMEINPUTBASE_API bool HasValidVersionOfGameInput();
+	
 	GAMEINPUTBASE_API FString LexToString(IGameInputDevice* Device);
 	
 	GAMEINPUTBASE_API FString LexToString(GameInputDeviceStatus DeviceStatus);

@@ -6,6 +6,7 @@
 #include "CoreGlobals.h"
 #include "GameInputKeyTypes.h"
 #include "GameInputLogging.h"
+#include "GameInputUtils.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
@@ -80,6 +81,13 @@ void FGameInputBaseModule::StartupModule()
 	UE_LOG(LogGameInput, Log, TEXT("Using GameInput Version: %d"), GAMEINPUT_API_VERSION);
 	
 #if PLATFORM_WINDOWS
+
+	if (!UE::GameInput::HasValidVersionOfGameInput())
+	{
+		UE_LOG(LogGameInput, Warning, TEXT("[%hs] module is exiting because a valid GameInput version is not installed. GameInput will not be initialized. Is it installed correctly?"), __func__);
+		return;
+	}
+	
 	// Check to see if the GameInput.dll exists...
 	// Search for the GameInput dll on desktop platforms. If for some reason it doesn't exist, then we shouldn't
 	// attempt to call any functions from it. The only known case for this is when running a client on a server OS
