@@ -96,7 +96,7 @@ namespace UE::UAF
 
 		FKeyframeState Keyframe;
 
-		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones))
+		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones) && ReferencePose != nullptr)
 		{
 			const bool bInitWithRefPose = true;
 
@@ -115,7 +115,7 @@ namespace UE::UAF
 	{
 		FKeyframeState Keyframe;
 
-		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones))
+		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones) && ReferencePose != nullptr)
 		{
 			const bool bInitWithRefPose = false;
 
