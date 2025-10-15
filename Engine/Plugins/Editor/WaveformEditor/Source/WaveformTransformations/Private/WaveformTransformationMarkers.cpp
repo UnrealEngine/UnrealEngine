@@ -42,10 +42,10 @@ namespace
 
 			FSoundWaveCuePoint FilteredMarker = Marker;
 
-			// If loop region is cut, resize it to maintain proper relative loop end point
 			if (FilteredMarker.IsLoopRegion())
 			{
-				if (FilteredMarker.FrameLength + NewPosition > 0)
+				// If loop region is cut, resize it to maintain proper relative loop end point
+				if (NewPosition < 0 && FilteredMarker.FrameLength + NewPosition > 0)
 				{
 					FilteredMarker.FrameLength += NewPosition;
 				}

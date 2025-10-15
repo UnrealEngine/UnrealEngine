@@ -83,6 +83,17 @@ struct FSoundWaveCuePoint
 	bool IsLoopRegion() const { return bIsLoopRegion; }
 	void SetLoopRegion(bool value) { bIsLoopRegion = value; }
 
+	const bool operator==(const FSoundWaveCuePoint& Other) const
+	{ 
+		return CuePointID == Other.CuePointID &&
+			FrameLength == Other.FrameLength &&
+			FramePosition == Other.FramePosition &&
+			Label == Other.Label &&
+			IsLoopRegion() == Other.IsLoopRegion();
+	}
+
+	const bool operator!=(const FSoundWaveCuePoint& Other) const { return !(*this == Other); }
+
 #if WITH_EDITORONLY_DATA
 	void ScaleFrameValues(float Factor)
 	{
