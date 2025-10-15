@@ -88,8 +88,14 @@ namespace UE::UAF
 			/** The individual weights for each montage animation, plus source if relevant */
 			TArray<float> PoseWeights;
 
+			/** The individual weights for each additive montage animation */
+			TArray<float> AdditivePoseWeights;
+
 			/** The anim data needed for the evaluation task for this slot */
 			TArray<FMontageEvalTaskData> EvalTaskDataForSlot;
+
+			/** The additive anim data needed for the evaluation task for this slot */
+			TArray<FMontageEvalTaskData> AdditiveEvalTaskDataForSlot;
 
 			/** The state representing the timeline before the montage update */
 			FTimelineState PreMontageUpdateState = FTimelineState();
