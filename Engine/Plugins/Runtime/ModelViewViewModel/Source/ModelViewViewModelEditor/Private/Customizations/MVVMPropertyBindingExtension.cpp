@@ -287,7 +287,21 @@ TOptional<FName> FMVVMPropertyBindingExtension::GetCurrentValue(const UWidgetBlu
 	}
 	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.GetConversionFunction(true))
 	{
-		return ConversionFunction->GetConversionFunction().GetName();
+		FMVVMBlueprintFunctionReference FunctionRef = ConversionFunction->GetConversionFunction();
+		if (FunctionRef.GetType() == EMVVMBlueprintFunctionReferenceType::Function)
+		{
+			const UFunction* FoundFunction = FunctionRef.GetFunction(WidgetBlueprint);
+			return FoundFunction ? FName(FoundFunction->GetDisplayNameText().ToString()) : TOptional<FName>();
+		}
+		else if (FunctionRef.GetType() == EMVVMBlueprintFunctionReferenceType::Node)
+		{
+			TSubclassOf<UK2Node> FoundFunction = FunctionRef.GetNode();
+			if (FoundFunction && FoundFunction->GetDefaultObject<UK2Node>())
+			{
+				return FName(FoundFunction->GetDefaultObject<UK2Node>()->GetNodeTitle(ENodeTitleType::ListView).ToString());
+			}
+			return FoundFunction.Get() ? FName(FoundFunction->GetDisplayNameText().ToString()) : TOptional<FName>();
+		}
 	}
 	return TOptional<FName>();
 }
