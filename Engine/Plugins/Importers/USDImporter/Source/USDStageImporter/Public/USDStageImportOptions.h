@@ -144,7 +144,7 @@ public:
 	EUsdCollisionType FallbackCollisionType;
 
 	/** Subdivision level to use for all subdivision meshes on the opened stage. 0 means "don't subdivide" */
-	UPROPERTY(BlueprintReadWrite, config, EditAnywhere, Category = "USD options")
+	UPROPERTY(BlueprintReadWrite, config, EditAnywhere, Category = "USD options", meta = (ClampMin = "0", ClampMax = "6", UIMin = "0", UIMax = "6"))
 	int32 SubdivisionLevel;
 
 	/* Describes if/how we should collect metadata from USD prims onto the assets and components we generate when importing */
