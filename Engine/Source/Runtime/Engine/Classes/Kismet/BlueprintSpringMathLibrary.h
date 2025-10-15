@@ -86,6 +86,96 @@ public:
 	UFUNCTION(BlueprintCallable, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API void CriticalSpringDampRotator(UPARAM(ref) FRotator& InOutRotation, UPARAM(ref) FVector& InOutAngularVelocity, const FRotator& TargetRotation, float DeltaTime, float SmoothingTime = 0.2f);
 
+
+	// Double Spring //
+
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	/** Interpolates the value InOutX towards TargetX using a critically damped spring via an intermediate state - producing a more S-shaped curve. The velocity of X is stored in InOutV.
+	 *
+	 * @param InOutX The value to be damped
+	 * @param InOutV The speed of the value to be damped
+	 * @param InOutXi The intermediate state of the double spring
+	 * @param InOutVi The intermediate velocity of the double spring
+	 * @param TargetX The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutX to TargetX
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampFloat(UPARAM(ref) float& InOutX, UPARAM(ref) float& InOutV, UPARAM(ref) float& InOutXi, UPARAM(ref) float& InOutVi, const float& TargetX, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	/** Interpolates the angle InOutAngle towards TargetAngle using a critically damped spring via an intermediate state - producing a more S-shaped curve. The velocity of InOutAngle is stored in InOutAngularVelocity in deg/s.
+	 *
+	 * @param InOutAngle The value to be damped in degrees
+	 * @param InOutAngularVelocity The speed of the value to be damped in deg/s
+	 * @param InOutIntermediateAngle The intermediate state of the double spring
+	 * @param InOutIntermediateAngularVelocity The intermediate velocity of the double spring
+	 * @param TargetAngle The goal to damp towards in degrees
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutAngle to TargetAngle
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampAngle(UPARAM(ref) float& InOutAngle,UPARAM(ref) float& InOutAngularVelocity, UPARAM(ref) float& InOutIntermediateAngle, UPARAM(ref) float& InOutIntermediateAngularVelocity, const float& TargetAngle, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	/** Interpolates the value InOutX towards TargetX using a critically damped spring via an intermediate state - producing a more S-shaped curve. The velocity of X is stored in InOutV.
+	 *
+	 * @param InOutX The value to be damped
+	 * @param InOutV The speed of the value to be damped
+	 * @param InOutXi The intermediate state of the double spring
+	 * @param InOutVi The intermediate velocity of the double spring
+	 * @param TargetX The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutX to TargetX
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampVector(UPARAM(ref) FVector& InOutX, UPARAM(ref) FVector& InOutV, UPARAM(ref) FVector& InOutXi, UPARAM(ref) FVector& InOutVi, const FVector& TargetX, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	/** Interpolates the value InOutX towards TargetX using a critically damped spring via an intermediate state - producing a more S-shaped curve. The velocity of X is stored in InOutV.
+	 *
+	 * @param InOutX The value to be damped
+	 * @param InOutV The speed of the value to be damped
+	 * @param InOutXi The intermediate state of the double spring
+	 * @param InOutVi The intermediate velocity of the double spring
+	 * @param TargetX The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutX to TargetX
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampVector2D(UPARAM(ref) FVector2D& InOutX, UPARAM(ref) FVector2D& InOutV, UPARAM(ref) FVector2D& InOutXi, UPARAM(ref) FVector2D& InOutVi, const FVector2D& TargetX, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	/** Interpolates the value InOutRotation towards TargetRotation using a critically damped spring via an intermediate state - producing a more S-shaped curve. The velocity of InOutRotation is stored in InOutAngularVelocity in deg/s.
+	 *
+	 * @param InOutRotation The value to be damped
+	 * @param InOutAngularVelocity The speed of the value to be damped in deg/s
+	 * @param InOutIntermediateRotation The intermediate state of the double spring
+	 * @param InOutIntermediateAngularVelocity The intermediate velocity of the double spring
+	 * @param TargetRotation The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutRotation to TargetRotation
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampQuat(UPARAM(ref) FQuat& InOutRotation, UPARAM(ref) FVector& InOutAngularVelocity, UPARAM(ref) FQuat& InOutIntermediateRotation, UPARAM(ref) FVector& InOutIntermediateAngularVelocity, const FQuat& TargetRotation, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	/** Interpolates the value InOutRotation towards TargetRotation using a critically damped spring via an intermediate value - producing a more S-shaped curve. The velocity of InOutRotation is stored in InOutAngularVelocity in deg/s.
+	 *
+	 * @param InOutRotation The value to be damped
+	 * @param InOutAngularVelocity The speed of the value to be damped in deg/s
+	 * @param InOutIntermediateRotation The intermediate state of the double spring
+	 * @param InOutIntermediateAngularVelocity The intermediate velocity of the double spring
+	 * @param TargetRotation The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutRotation to TargetRotation
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampRotator(UPARAM(ref) FRotator& InOutRotation, UPARAM(ref) FVector& InOutAngularVelocity, UPARAM(ref) FRotator& InOutIntermediateRotation, UPARAM(ref) FVector& InOutIntermediateAngularVelocity, const FRotator& TargetRotation, float DeltaTime, float SmoothingTime = 0.2f);
+
+
+	// Velocity Spring //
+
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** A velocity spring will damp towards a target that follows a fixed linear target velocity, allowing control of the interpolation speed
 	 * while still giving a smoothed behavior. A SmoothingTime of 0 will give a linear interpolation between X and TargetX
@@ -130,6 +220,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API void VelocitySpringDampVector2D(UPARAM(ref) FVector2D& InOutX, UPARAM(ref) FVector2D& InOutV, UPARAM(ref) FVector2D& InOutVi, const FVector2D& TargetX, float MaxSpeed, float DeltaTime,  float SmoothingTime = 0.2f);
+
 
 	// Damper //
 
@@ -211,6 +302,9 @@ public:
 	UFUNCTION(BlueprintPure, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API FRotator DampRotator(const FRotator& Rotation, const FRotator& TargetRotation, float DeltaTime, float SmoothingTime = 0.2f);
 
+
+	// Character //
+
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Update the position of a character given a target velocity using a simple damped spring
 	 * 
@@ -241,7 +335,8 @@ public:
 	UFUNCTION(BlueprintCallable, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API void VelocitySpringCharacterUpdate(UPARAM(ref) FVector& InOutPosition, UPARAM(ref) FVector& InOutVelocity, UPARAM(ref) FVector& InOutVelocityIntermediate, UPARAM(ref) FVector& InOutAcceleration, const FVector& TargetVelocity, float DeltaTime, float SmoothingTime = 0.2f, float MaxAcceleration = 1.0f);
 
-	// Conversion Methods
+
+	// Conversion Methods //
 
 	/** Convert from smoothing time to spring strength.
 	* 

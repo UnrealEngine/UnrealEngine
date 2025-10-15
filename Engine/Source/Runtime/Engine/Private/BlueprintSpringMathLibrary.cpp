@@ -48,6 +48,58 @@ void UBlueprintSpringMathLibrary::CriticalSpringDampRotator(FRotator& InOutRotat
 	InOutAngularVelocity = FMath::RadiansToDegrees(InOutAngularVelocityRadians);
 }
 
+void UBlueprintSpringMathLibrary::CriticalDoubleSpringDampVector(FVector& InOutX, FVector& InOutV, FVector& InOutXi, FVector& InOutVi, const FVector& TargetX, float DeltaTime, float SmoothingTime)
+{
+	SpringMath::CriticalDoubleSpringDamper(InOutX, InOutV, InOutXi, InOutVi, TargetX, SmoothingTime, DeltaTime);
+}
+
+void UBlueprintSpringMathLibrary::CriticalDoubleSpringDampVector2D(FVector2D& InOutX, FVector2D& InOutV, FVector2D& InOutXi, FVector2D& InOutVi, const FVector2D& TargetX, float DeltaTime, float SmoothingTime)
+{
+	SpringMath::CriticalDoubleSpringDamper(InOutX, InOutV, InOutXi, InOutVi, TargetX, SmoothingTime, DeltaTime);
+}
+
+void UBlueprintSpringMathLibrary::CriticalDoubleSpringDampFloat(float& InOutX, float& InOutV, float& InOutXi, float& InOutVi, const float& TargetX, float DeltaTime, float SmoothingTime)
+{
+	SpringMath::CriticalDoubleSpringDamper(InOutX, InOutV, InOutXi, InOutVi, TargetX, SmoothingTime, DeltaTime);
+}
+
+void UBlueprintSpringMathLibrary::CriticalDoubleSpringDampAngle(float& InOutAngle, float& InOutAngularVelocity, float& InOutIntermediateAngle, float& InOutIntermediateAngularVelocity, const float& TargetAngle, float DeltaTime, float SmoothingTime)
+{
+	float InOutAngleRadians = FMath::DegreesToRadians(InOutAngle);
+	float InOutAngularVelocityRadians = FMath::DegreesToRadians(InOutAngularVelocity);
+	float InOutIntermediateAngleRadians = FMath::DegreesToRadians(InOutIntermediateAngle);
+	float InOutIntermediateAngularVelocityRadians = FMath::DegreesToRadians(InOutIntermediateAngularVelocity);
+	SpringMath::CriticalDoubleSpringDamperAngle(InOutAngleRadians, InOutAngularVelocityRadians, InOutIntermediateAngleRadians, InOutIntermediateAngularVelocityRadians, FMath::DegreesToRadians(TargetAngle), SmoothingTime, DeltaTime);
+	InOutAngle = FMath::RadiansToDegrees(InOutAngleRadians);
+	InOutAngularVelocity = FMath::RadiansToDegrees(InOutAngularVelocityRadians);
+	InOutIntermediateAngle = FMath::RadiansToDegrees(InOutIntermediateAngleRadians);
+	InOutIntermediateAngularVelocity = FMath::RadiansToDegrees(InOutIntermediateAngularVelocityRadians);
+}
+
+void UBlueprintSpringMathLibrary::CriticalDoubleSpringDampQuat(FQuat& InOutRotation, FVector& InOutAngularVelocity, FQuat& InOutIntermediateRotation, FVector& InOutIntermediateAngularVelocity, const FQuat& TargetRotation,
+	float DeltaTime, float SmoothingTime)
+{
+	FVector InOutAngularVelocityRadians = FMath::DegreesToRadians(InOutAngularVelocity);
+	FVector InOutIntermediateAngularVelocityRadians = FMath::DegreesToRadians(InOutIntermediateAngularVelocity);
+	SpringMath::CriticalDoubleSpringDamperQuat(InOutRotation, InOutAngularVelocityRadians, InOutIntermediateRotation, InOutIntermediateAngularVelocityRadians, TargetRotation, SmoothingTime, DeltaTime);
+	InOutAngularVelocity = FMath::RadiansToDegrees(InOutAngularVelocityRadians);
+	InOutIntermediateAngularVelocity = FMath::RadiansToDegrees(InOutIntermediateAngularVelocityRadians);
+}
+
+void UBlueprintSpringMathLibrary::CriticalDoubleSpringDampRotator(FRotator& InOutRotation, FVector& InOutAngularVelocity, FRotator& InOutIntermediateRotation, FVector& InOutIntermediateAngularVelocity, const FRotator& TargetRotation,
+	float DeltaTime, float SmoothingTime)
+{
+	FQuat InOutRotationQuat = InOutRotation.Quaternion();
+	FVector InOutAngularVelocityRadians = FMath::DegreesToRadians(InOutAngularVelocity);
+	FQuat InOutIntermediateRotationQuat = InOutIntermediateRotation.Quaternion();
+	FVector InOutIntermediateAngularVelocityRadians = FMath::DegreesToRadians(InOutIntermediateAngularVelocity);
+	SpringMath::CriticalDoubleSpringDamperQuat(InOutRotationQuat, InOutAngularVelocityRadians, InOutIntermediateRotationQuat, InOutIntermediateAngularVelocityRadians, TargetRotation.Quaternion(), SmoothingTime, DeltaTime);
+	InOutRotation = InOutRotationQuat.Rotator();
+	InOutAngularVelocity = FMath::RadiansToDegrees(InOutAngularVelocityRadians);
+	InOutIntermediateRotation = InOutIntermediateRotationQuat.Rotator();
+	InOutIntermediateAngularVelocity = FMath::RadiansToDegrees(InOutIntermediateAngularVelocityRadians);
+}
+
 void UBlueprintSpringMathLibrary::VelocitySpringDampFloat(float& InOutX, float& InOutV, float& InOutVi, float TargetX, float MaxSpeed,
                                                           float DeltaTime, float SmoothingTime)
 {

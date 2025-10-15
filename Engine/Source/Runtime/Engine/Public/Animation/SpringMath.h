@@ -144,10 +144,90 @@ public:
 		FVector J1 = InOutAngularVelocityRadians + J0 * Y;
 
 		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
-
 		
 		InOutRotation = FQuat::MakeFromRotationVector(EyDt * (J0 + J1 * DeltaTime)) * TargetRotation;
 		InOutAngularVelocityRadians = EyDt * (InOutAngularVelocityRadians - J1 * Y * DeltaTime);
+	}
+
+	/** A double spring damper that interpolates the value InOutX towards TargetX via some intermediate state - producing a more S-shaped curve. 
+	 * The velocity of InOutX is stored in InOutV.
+	 *
+	 * @tparam T The type to be damped
+	 * @param InOutX The value to be damped
+	 * @param InOutV The speed of the value to be damped
+	 * @param InOutXi The value of the intermediate state
+	 * @param InOutVi The velocity of the intermediate state
+	 * @param TargetX The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutX to TargetX
+	 * @param DeltaTime Timestep in seconds
+	 */
+	template <typename T>
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+		static void CriticalDoubleSpringDamper(
+			T& InOutX,
+			T& InOutV,
+			T& InOutXi,
+			T& InOutVi,
+			T TargetX,
+			float SmoothingTime,
+			float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalSpringDamper(InOutXi, InOutVi, TargetX, SmoothingTime / 2.0f, DeltaTime);
+		CriticalSpringDamper(InOutX, InOutV, InOutXi, SmoothingTime / 2.0f, DeltaTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+
+	/** Specialized angle version of CriticalDoubleSpringDamper that handles angle wrapping.
+	 *
+	 * @param InOutAngleRadians The value to be damped
+	 * @param InOutAngularVelocityRadians The speed of the value to be damped
+	 * @param InOutIntermediateAngleRadians The value of the intermediate state
+	 * @param InOutIntermediateAngularVelocityRadians The velocity of the intermediate state
+	 * @param TargetAngleRadians The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutAngleRadians to TargetAngleRadians
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+		static void CriticalDoubleSpringDamperAngle(
+			float& InOutAngleRadians,
+			float& InOutAngularVelocityRadians,
+			float& InOutIntermediateAngleRadians,
+			float& InOutIntermediateAngularVelocityRadians,
+			float TargetAngleRadians,
+			float SmoothingTime,
+			float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalSpringDamperAngle(InOutIntermediateAngleRadians, InOutIntermediateAngularVelocityRadians, TargetAngleRadians, SmoothingTime / 2.0f, DeltaTime);
+		CriticalSpringDamperAngle(InOutAngleRadians, InOutAngularVelocityRadians, InOutIntermediateAngleRadians, SmoothingTime / 2.0f, DeltaTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+
+	/** Specialized quaternion version of CriticalDoubleSpringDamper, uses FVector for angular velocity
+	 *
+	 * @param InOutRotation The value to be damped
+	 * @param InOutAngularVelocityRadians The angular velocity of the rotation in radians
+	 * @param InOutIntermediateRotationRadians The value of the intermediate state
+	 * @param InOutIntermediateAngularVelocityRadians The velocity of the intermediate state
+	 * @param TargetRotation The target rotation to damp towards
+	 * @param SmoothingTime he smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutRotation to TargetRotation
+	 * @param DeltaTime
+	 */
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+		static void CriticalDoubleSpringDamperQuat(
+			FQuat& InOutRotation,
+			FVector& InOutAngularVelocityRadians,
+			FQuat& InOutIntermediateRotation,
+			FVector& InOutIntermediateAngularVelocityRadians,
+			const FQuat& TargetRotation,
+			float SmoothingTime,
+			float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalSpringDamperQuat(InOutIntermediateRotation, InOutIntermediateAngularVelocityRadians, TargetRotation, SmoothingTime / 2.0f, DeltaTime);
+		CriticalSpringDamperQuat(InOutRotation, InOutAngularVelocityRadians, InOutIntermediateRotation, SmoothingTime / 2.0f, DeltaTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 
 	/** A velocity spring will damp towards a target that follows a fixed linear target velocity, allowing control of the interpolation speed
