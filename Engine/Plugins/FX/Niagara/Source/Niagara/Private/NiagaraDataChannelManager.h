@@ -49,7 +49,10 @@ public:
 private:
 	FNiagaraWorldManager* WorldMan = nullptr;
 
+	bool NeedsInit()const { return !bIsCleanedUp && !bIsInitialized; }
+
 	/** Runtime handlers for each DataChannel channel. */
 	TMap<TWeakObjectPtr<const UNiagaraDataChannel>, TObjectPtr<UNiagaraDataChannelHandler>> Channels;
 	bool bIsCleanedUp = false;
+	bool bIsInitialized = false;
 };
