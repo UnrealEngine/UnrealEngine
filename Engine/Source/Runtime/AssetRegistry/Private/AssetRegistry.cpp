@@ -6292,18 +6292,13 @@ void FAssetRegistryImpl::LoadCalculatedDependencies(FName PackageName,
 		// This code could be moved somewhere where it doesn't need to re-query the asset data, but it needs to happen after both dependencies and data are handled
 		RegisteredDependencyGathererClasses.MultiFind(AssetData->AssetClassPath, Gatherers);
 
-		TArray<IAssetDependencyGatherer::FGathereredDependency> GatheredDependencies;
-		TArray<FString> GathererDirectoryReferences;
-
-		IAssetDependencyGatherer::FGatherDependenciesContext Context { *AssetData, State, GetCachedPathTree(), GetCompiledFilter, GatheredDependencies, GathererDirectoryReferences};
-
 		for (UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer* Gatherer : Gatherers)
 		{
 			bOutHadActivity = true;
-			GatheredDependencies.Reset();
-			GathererDirectoryReferences.Reset();
+			TArray<IAssetDependencyGatherer::FGathereredDependency> GatheredDependencies;
 
-			Gatherer->GatherDependencies(Context);
+			TArray<FString> GathererDirectoryReferences;
+			Gatherer->GatherDependencies(*AssetData, State, GetCompiledFilter, GatheredDependencies, GathererDirectoryReferences);
 			
 			if (GatheredDependencies.Num())
 			{

@@ -3,14 +3,13 @@
 
 #include "CoreMinimal.h"
 #include "Containers/StringView.h"
-#include "UObject/AssetRegistryTagsContext.h"
+
 class FContentBundleBase;
 
 namespace ContentBundlePaths
 {
 	inline constexpr FStringView ContentBundleFolder = TEXTVIEW("/ContentBundle/");
 	inline constexpr FStringView GeneratedFolder = TEXTVIEW("/_Generated_/");
-	inline constexpr FStringView ContentBundleAssetRegistryTagString = TEXTVIEW("ContentBundleGuids");	
 
 	// Returns "/ContentBundle/"
 	constexpr FStringView GetContentBundleFolder() { return ContentBundleFolder; }
@@ -32,12 +31,6 @@ namespace ContentBundlePaths
 		return FStringView(&GetGeneratedFolder()[1], GetGeneratedFolder().Len() - 2);
 	}
 
-	ENGINE_API FName GetContentBundleGuidsAssetRegistryTag();
-	ENGINE_API void AddRegistryTags(FAssetRegistryTagsContext Context, TArray<FGuid>& ContentBundleGuids);
-	ENGINE_API TArray<FGuid> ParseContentBundleGuids(const FString& GuidsStr);
-	ENGINE_API TArray<FGuid> ParseContentBundleGuids(const FAssetData& AssetData);
-	ENGINE_API void ForEachContentBundleLevelPackagePath(const FString& InLevelPackageName, TFunctionRef<void(const FString&)> Func);
-
 	// Return value uses a reduced amount of character to avoid reaching character limit when cooking 
 	// return format is /{MountPoint}/CB/{ContentBundle_ShortUID}/{LevelPath}/{GeneratedFolder}/
 	FString GetCookedContentBundleLevelFolder(const FContentBundleBase& ContentBundle);
@@ -48,9 +41,6 @@ namespace ContentBundlePaths
 #if WITH_EDITOR
 	// return format is /{MountPoint}/{ContentBundleFolder}/{ContentBundleUID}/
 	ENGINE_API bool BuildContentBundleExternalActorPath(const FString& InContenBundleMountPoint, const FGuid& InContentBundleGuid, FString& OutContentBundleRootPath);
-
-	// return format is /{MountPoint}/{ExternalActorFolder}/{ContentBundleFolder}/{ContentBundleUID}
-	ENGINE_API bool BuildContentBundleActorsRootPath(const FString& InContenBundleMountPoint, const FGuid& InContentBundleGuid,  FString& OutContainerPackagePath);
 
 	// return format is /{MountPoint}/{ContentBundleFolder}/{ContentBundleUID}/{LevelPath}/
 	ENGINE_API bool BuildActorDescContainerPackagePath(const FString& InContenBundleMountPoint, const FGuid& InContentBundleGuid, const FString& InLevelPackagePath, FString& OutContainerPackagePath);
@@ -65,7 +55,7 @@ namespace ContentBundlePaths
 	// return an ExternalActor path following the format : /{MountPoint}/{ExternalActorFolder}/{ContentBundleFolder}/{ContentBundleUID}/{LevelPath}/{ExternalActorPackagePath}
 	ENGINE_API FString MakeExternalActorPackagePath(const FString& ContentBundleExternalActorFolder, const FString& ActorName);
 
-	// return true if InPackage follow format : /{MountPoint}/{ExternalActorFolder}/{ContentBundleFolder}/{ContentBundleUID}/*, false otherwise
+	// return true if InPackage follow format : //{MountPoint}/{ExternalActorFolder}/{ContentBundleFolder}/{ContentBundleUID}/*, false otherwise
 	ENGINE_API bool IsAContentBundleExternalActorPackagePath(FStringView InPackagePath);
 
 	// InContentBundleExternalActorPackagePath format is : /{MountPoint}/{ExternalActorFolder}/{ContentBundleFolder}/{ContentBundleUID}/{LevelPath}/{ExternalActorPackagePath}

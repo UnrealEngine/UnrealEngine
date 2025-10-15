@@ -11,28 +11,28 @@
 // Register FGameFeatureDataAssetDependencyGatherer for UGameFeatureData class
 REGISTER_ASSETDEPENDENCY_GATHERER(FGameFeatureDataAssetDependencyGatherer, UGameFeatureData);
 
-void FGameFeatureDataAssetDependencyGatherer::GatherDependencies(FGatherDependenciesContext& Context) const
+void FGameFeatureDataAssetDependencyGatherer::GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const
 {
 	FARFilter Filter;
 	Filter.bRecursivePaths = true;
 	Filter.bIncludeOnlyOnDiskAssets = true;
 
 	TArray<FString> DependencyDirectories;
-	UGameFeatureData::GetDependencyDirectoriesFromAssetData(Context.GetAssetData(), DependencyDirectories);
+	UGameFeatureData::GetDependencyDirectoriesFromAssetData(AssetData, DependencyDirectories);
 	for (const FString& DependencyDirectory : DependencyDirectories)
 	{
-		Context.GetOutDependencyDirectories().Add(DependencyDirectory);
+		OutDependencyDirectories.Add(DependencyDirectory);
 		Filter.PackagePaths.Add(*DependencyDirectory);
 	}
 
 	if (Filter.PackagePaths.Num() > 0)
 	{
 		TArray<FAssetData> FilteredAssets;
-		Context.GetAssetRegistryState().GetAssets(Context.CompileFilter(Filter), {}, FilteredAssets, true);
+		AssetRegistryState.GetAssets(CompileFilterFunc(Filter), {}, FilteredAssets, true);
 
 		for (const FAssetData& FilteredAsset : FilteredAssets)
 		{
-			Context.GetOutDependencies().Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName,
+			OutDependencies.Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName,
 				UE::AssetRegistry::EDependencyProperty::Game | UE::AssetRegistry::EDependencyProperty::Build });
 		}
 	}

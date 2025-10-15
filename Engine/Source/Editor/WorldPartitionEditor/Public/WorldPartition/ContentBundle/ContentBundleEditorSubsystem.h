@@ -154,10 +154,6 @@ public:
 	UE_API virtual void PopContentBundleEditing() override;
 
 private:
-
-	FDelegateHandle LevelExternalActorsPathsProviderDelegateHandle;
-	void OnGetLevelExternalActorsPaths(const FString& InLevelPackageName, const FString& InPackageShortName, TArray<FString>& OutExternalActorsPaths);
-
 	UE_API void SelectActorsInternal(FContentBundleEditor& EditorContentBundle, bool bSelect);
 
 	UPROPERTY()
