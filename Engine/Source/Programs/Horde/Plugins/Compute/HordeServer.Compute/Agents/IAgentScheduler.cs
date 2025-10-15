@@ -124,6 +124,14 @@ namespace HordeServer.Agents
 		IAsyncEnumerable<RpcSession> FindExpiredSessionsAsync(CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Remove session states that are not registered in the "current session key"
+		/// This can happen when upgrading Horde to a newer version and old agents that created new sessions after that.
+		/// Clearing Redis can also fix this issue.
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token</param>
+		public Task<List<SessionId>> RemoveOrphanedSessionsAsync(CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Finds all active agent lease IDs
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>

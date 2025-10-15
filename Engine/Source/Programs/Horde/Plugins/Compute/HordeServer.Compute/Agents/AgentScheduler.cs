@@ -17,7 +17,7 @@ using StackExchange.Redis;
 
 namespace HordeServer.Agents
 {
-	class AgentScheduler : IAgentScheduler, IHostedService, IAsyncDisposable
+	internal class AgentScheduler : IAgentScheduler, IHostedService, IAsyncDisposable
 	{
 		/// <summary>
 		/// Time after which we expire filters
@@ -77,6 +77,14 @@ namespace HordeServer.Agents
 
 			public RedisStringKey<RpcSession> State
 				=> new($"compute:sessions:{SessionId}:state");
+		}
+
+		internal static string SessionStateKey(string sessionId) => $"compute:sessions:{sessionId}:state";
+
+		SessionId FromSessionStateKey(string sessionStateKey)
+		{
+			string[] parts = sessionStateKey.Split(":");
+			return parts.Length == 4 ? SessionId.Parse(parts[2]) : throw new ArgumentException($"Unable to extract session ID from key: {sessionStateKey}");
 		}
 
 		record struct LeaseCollectionKeys
@@ -392,7 +400,7 @@ namespace HordeServer.Agents
 			// Execute the transaction
 			if (!await transaction.ExecuteAsync().WaitAsync(cancellationToken))
 			{
-				_logger.LogDebug("Transaction failed for update of session {SessionId}", sessionId);
+				_logger.LogDebug("Redis transaction failed for update of session {SessionId}", sessionId);
 				return null;
 			}
 
@@ -428,6 +436,32 @@ namespace HordeServer.Agents
 					}
 				}
 			}
+		}
+
+		/// <inheritdoc/>
+		public async Task<List<SessionId>> RemoveOrphanedSessionsAsync(CancellationToken cancellationToken = default)
+		{
+			IServer server = _redisService.GetConnection().GetServers().First();
+			IDatabase database = _redisService.GetDatabase();
+
+			// Sessions with a state key
+			HashSet<SessionId> sessionStates = await server
+				.KeysAsync(database: database.Database, pattern: SessionStateKey("*"))
+				.Select(key => FromSessionStateKey(key.ToString()))
+				.ToHashSetAsync(cancellationToken);
+			
+			// Sessions registered in the "compute:sessions:current" hash key
+			HashSet<SessionId> registeredSessions = (await database.HashGetAllAsync(Keys.Sessions.Current))
+				.Select(x => x.Name).ToHashSet();
+
+			List<SessionId> sessionIds = sessionStates.Except(registeredSessions).ToList();
+			foreach (SessionId sid in sessionIds)
+			{
+				_logger.LogInformation("Deleting orphaned session ID {SessionId}", sid);
+				await database.KeyDeleteAsync(sid.ToString());
+			}
+
+			return sessionIds;
 		}
 
 		#endregion

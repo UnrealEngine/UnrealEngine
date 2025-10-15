@@ -9,8 +9,10 @@ using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
 using HordeServer.Agents.Sessions;
+using HordeServer.Server;
 using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
+using StackExchange.Redis;
 
 namespace HordeServer.Tests.Agents
 {
@@ -127,6 +129,25 @@ namespace HordeServer.Tests.Agents
 
 			SessionId[] sessionIds2 = await scheduler.EnumerateFilteredSessionsAsync(queueHash2, SessionFilterType.Potential).ToArrayAsync();
 			Assert.AreEqual(5, sessionIds2.Length);
+		}
+
+		[TestMethod]
+		public async Task FindTerminatedSessionsAsync()
+		{
+			RpcSession? session = await AgentScheduler.TryCreateSessionAsync(new AgentId("foo"), SessionIdUtils.GenerateNewId(), new RpcAgentCapabilities());
+			Assert.IsNotNull(session);
+			Assert.AreEqual(0, (await AgentScheduler.RemoveOrphanedSessionsAsync()).Count);
+
+			SessionId orphanedId = SessionIdUtils.GenerateNewId();
+			IDatabase database = GetRedisServiceSingleton().GetDatabase();
+			string orphanedKey = HordeServer.Agents.AgentScheduler.SessionStateKey(orphanedId.ToString());
+			await database.StringSetAsync(orphanedKey, "not-relevant");
+
+			// Ensure only orphaned session are removed and valid ones are left intact
+			List<SessionId> orphanedIds = await AgentScheduler.RemoveOrphanedSessionsAsync();
+			CollectionAssert.AreEquivalent(new List<SessionId> { orphanedId }, orphanedIds);
+			session = await AgentScheduler.TryGetSessionAsync(session.SessionId);
+			Assert.IsNotNull(session);
 		}
 
 		[TestMethod]
