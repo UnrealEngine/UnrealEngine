@@ -1081,7 +1081,7 @@ namespace HordeServer.Jobs.TestData
 
 				if (errorFingerprints.Count > 0)
 				{
-					sessionDoc.ErrorFingerprints = errorFingerprints.Select(E => new TestErrorfingerprintEntry(E.Key, E.Value)).ToList();
+					sessionDoc.ErrorFingerprints = errorFingerprints.Select(e => new TestErrorfingerprintEntry(e.Key, e.Value)).ToList();
 				}
 
 				await _testSessions.InsertOneAsync(sessionDoc, null, cancellationToken);
