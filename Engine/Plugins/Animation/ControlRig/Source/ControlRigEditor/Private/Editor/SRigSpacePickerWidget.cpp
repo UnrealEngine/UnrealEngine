@@ -356,12 +356,11 @@ TSharedPtr<SWindow> SRigSpacePickerWidget::OpenDialog(bool bModal)
 
 void SRigSpacePickerWidget::CloseDialog()
 {
-	
-	if ( DialogWindow.IsValid() )
+	if (TSharedPtr<SWindow> DialogWindowShared = DialogWindow.Pin())
 	{
-		DialogWindow.Pin()->GetOnWindowDeactivatedEvent().RemoveAll(this);
-		DialogWindow.Pin()->RequestDestroyWindow();
-		DialogWindow.Reset();
+		DialogWindow.Reset(); // we have to reset before calling request destroy window, or an infinite recursion will happen on Mac
+		DialogWindowShared->GetOnWindowDeactivatedEvent().RemoveAll(this);
+		DialogWindowShared->RequestDestroyWindow();
 	}
 }
 
