@@ -234,6 +234,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 			QueueFetch(bRequeue, Definition.FetchPreflightEachSeconds);
 		}
 
+		bHordeInformationReady = true;
 		return;
 	}
 
@@ -427,6 +428,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 				}
 				else
 				{
+					bHordeInformationReady = true;
 					UE_LOG(LogSubmitTool, Warning, TEXT("Couldn't obtain OAuth token login, communication with Horde is not possible."));
 				}
 			});
@@ -437,6 +439,7 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 {
 	if(InOAuthToken.IsEmpty())
 	{
+		bHordeInformationReady = true;
 		return;
 	}
 
@@ -482,6 +485,11 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 				{
 					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 				}
+
+				if (ActiveUnlinkedRequests == 0)
+				{
+					bHordeInformationReady = true;
+				}
 				return;
 			}
 
@@ -525,6 +533,7 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 			if(ActiveUnlinkedRequests == 0)
 			{
+				bHordeInformationReady = true;
 				if(OnPreflightDataUpdated.IsBound())
 				{
 					OnPreflightDataUpdated.Broadcast(HordePreflights, UnlinkedHordePreflights);

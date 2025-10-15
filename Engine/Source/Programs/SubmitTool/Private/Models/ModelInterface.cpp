@@ -1308,6 +1308,10 @@ void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBa
 						}));
 					return;
 				}
+				else if (CacheService.IsValid())
+				{
+					CacheService->SetLastShelveOperationTime(GetCLID(), FDateTime::UtcNow());
+				}
 			}			
 		}
 		else
