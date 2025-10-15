@@ -6,6 +6,7 @@
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Tests/ReplicationSystem/Filtering/MockNetObjectFilter.h"
+#include "NetBlob/PartialNetBlobTestFixture.h"
 
 namespace UE::Net::Private
 {
@@ -945,6 +946,140 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectSche
 
 	// Verify that they have replicated in expected order
 	UE_NET_ASSERT_LT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreationDependencyCreationOrder)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::VeryVerbose);
+	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.Iris.ReplicationWriter.ScheduleCreationDependenciesFirst"), true);
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UReplicatedSubObjectOrderObject* ServerObject = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+
+	// Spawn object with a creation dependency on ServerObject
+	UReplicatedSubObjectOrderObject* ServerDependentObject = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+
+	Bridge->AddCreationDependencyLink(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+	// Set low prio in parent
+	ReplicationSystem->SetStaticPriority(ServerObject->NetRefHandle, 0.1f);
+
+	// Set higher prio on dependent object to make it more important than parent, so that it will accrue scheduling priority faster
+	ReplicationSystem->SetStaticPriority(ServerDependentObject->NetRefHandle, 10.f);
+
+	// Set mini packet size to fail replication and accrue higher scheduling priorities
+	Server->SetMaxSendPacketSize(16);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects have not replicated
+	UReplicatedSubObjectOrderObject* ClientObject = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientDependentObject = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerDependentObject->NetRefHandle));
+
+	UE_NET_ASSERT_EQ(ClientObject, nullptr);
+	UE_NET_ASSERT_EQ(ClientDependentObject, nullptr);
+
+	// Restore packet size
+	Server->SetMaxSendPacketSize(2048);
+
+	// Reset RepOrderCounter
+	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects have replicated
+	ClientObject = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+	ClientDependentObject = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerDependentObject->NetRefHandle));
+
+	UE_NET_ASSERT_NE(ClientObject, nullptr);
+	UE_NET_ASSERT_NE(ClientDependentObject, nullptr);
+
+	// Parent should have replicated before ClientDependentObject
+	UE_NET_ASSERT_GT(ClientDependentObject->LastRepOrderCounter, ClientObject->LastRepOrderCounter);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedCreationDependenciesCreationOrder)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::VeryVerbose);
+	TGuardConsoleVariable<bool> CVarOverride(TEXT("net.Iris.ReplicationWriter.ScheduleCreationDependenciesFirst"), true);
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UReplicatedSubObjectOrderObject* ServerObject = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+	ServerObject->IntA = 0U;
+
+	TArray<UReplicatedSubObjectOrderObject*> Objects;
+	Objects.Add(ServerObject);
+
+	// Set low prio in parent
+	ReplicationSystem->SetStaticPriority(ServerObject->NetRefHandle, 0.1f);
+
+	// Spawn a bunch of dependent objects, setting prio
+	const int32 DependentObjectCount = 32;
+
+	for (uint32 ObjectIndex = 1U; ObjectIndex < DependentObjectCount; ++ObjectIndex)
+	{
+		UReplicatedSubObjectOrderObject* DependentObject = Server->CreateObject<UReplicatedSubObjectOrderObject>();
+		DependentObject->IntA = ObjectIndex;
+
+		// Increasing prio
+		float Prio = ObjectIndex * 1.0f;
+		ReplicationSystem->SetStaticPriority(DependentObject->NetRefHandle, Prio);
+
+		// Set up a nested creation dependency chain
+		Bridge->AddCreationDependencyLink(Objects.Last()->NetRefHandle, DependentObject->NetRefHandle);
+
+		Objects.Add(DependentObject);
+	}
+
+	// Set mini packet size to fail replication and accrue higher scheduling priorities
+	Server->SetMaxSendPacketSize(16);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Restore packet size.
+	Server->SetMaxSendPacketSize(2048);
+
+	const int32 StartSpawnedObjectsCount =  Client->CreatedObjects.Num();
+
+	// Reset RepOrderCounter, important as this is a shared static.
+	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
+	
+	// Send packets until objects are created
+	int MaxRetryCount = 32;
+	do 
+	{
+		Server->UpdateAndSend({Client});
+		--MaxRetryCount;
+	}
+	while ((Client->CreatedObjects.Num() < (DependentObjectCount + StartSpawnedObjectsCount)) && MaxRetryCount > 0);
+
+	// Verify replication order (even if it is not guaranteed if objects are scheduled independently, but for the context of this test it is)
+	UReplicatedSubObjectOrderObject* ClientObject = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+	UE_NET_ASSERT_NE(ClientObject, nullptr);
+	
+	TArray<UReplicatedSubObjectOrderObject*> ClientObjects;
+	for (UReplicatedSubObjectOrderObject* ServerDependentObject : Objects)
+	{
+		UReplicatedSubObjectOrderObject* ClientDependentObject = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerDependentObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientDependentObject, nullptr);
+		UE_NET_ASSERT_EQ(ClientDependentObject->LastRepOrderCounter, (uint32)ClientDependentObject->IntA + 1);
+		ClientObjects.Add(ClientDependentObject);
+	}
 }
 
 UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCircularDependencyIsDenied)

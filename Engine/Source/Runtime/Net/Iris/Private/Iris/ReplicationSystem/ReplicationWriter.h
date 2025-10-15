@@ -224,15 +224,41 @@ private:
 		float SortKey;
 	};
 
+	struct FExtraScheduleInfo
+	{
+		FExtraScheduleInfo(FInternalNetRefIndex InInternalIndex, bool bInAllowAppendCreationDependencies = true)
+		: InternalIndex(InInternalIndex) 
+		, bAppendCreationDependencies(bInAllowAppendCreationDependencies)
+		{			
+		}
+
+		FInternalNetRefIndex InternalIndex = 0U;
+		bool bAppendCreationDependencies = false;
+	};
+
 	// We persist some information during write so that we can support writing multiple packets with data without re-doing scheduling work.
 	struct FWriteContext
 	{
 		FWriteContext() : bIsValid(0) {}
 
-		// Objects we have written in this packet batch to avoid sending same object multiple times
+		// Objects we have written in this packet to avoid sending same object multiple times
 		FNetBitArray ObjectsWrittenThisPacket;
-		// DependentObjets that we should try to write this packet batch, aka. allow overcommit if we have pending DependentObjects when the packet is full
-		TArray<uint32, TInlineAllocator<32>> DependentObjectsPendingSend;
+
+		// Push a list of objects to the AdditionalObjectSchedulingStack. It will be added in reverse to maintain order.
+		void PushAdditionalScheduledObjects(TArrayView<FExtraScheduleInfo> ObjectsToSchedule)
+		{ 
+			for (int32 It = ObjectsToSchedule.Num() - 1; It >= 0; It--)
+			{
+				AdditionalObjectSchedulingStack.Push(ObjectsToSchedule[It]);
+			}
+		}
+
+		// Additional objects that we have scheduled to be written, it could be dependencies, dependent objects.
+		TArray<FExtraScheduleInfo, TInlineAllocator<32>> AdditionalObjectSchedulingStack;
+
+		// Objects skipped this packet since they did not fit, that we want to retry next packet
+		TArray<FInternalNetRefIndex, TInlineAllocator<32>> ObjectsSkippedInThisPacket;
+
 		// Scheduled objects
 		FScheduleObjectInfo* ScheduledObjectInfos;
 		uint32 ScheduledObjectCount;
@@ -507,6 +533,8 @@ private:
 		Skipped = 0,
 		// Object was successfully written
 		Written = 1,
+		// Object is rescheduled due to creation dependency
+		RescheduledDueToCreationDependency = 2,
 	};
 
 	// Write destruction info for an object that should be destroyed
