@@ -101,13 +101,13 @@ namespace UE::Core::Private::Tuple
 			}
 			else
 #endif
-			{
-				// Brackets are important here - we want a reference type to be returned, not object type
-				decltype(auto) Result = (ForwardAsBase<TupleType, TTupleBaseElement<DeducedType, Index, TupleSize>>(Tuple).Value);
+		{
+			// Brackets are important here - we want a reference type to be returned, not object type
+			decltype(auto) Result = (ForwardAsBase<TupleType, TTupleBaseElement<DeducedType, Index, TupleSize>>(Tuple).Value);
 
-				// Keep tuple rvalue references to rvalue reference elements as rvalues, because that's how std::get() works, not how C++ struct member access works.
-				return static_cast<std::conditional_t<!std::is_reference_v<TupleType> && std::is_rvalue_reference_v<DeducedType>, DeducedType, decltype(Result)>>(Result);
-			}
+			// Keep tuple rvalue references to rvalue reference elements as rvalues, because that's how std::get() works, not how C++ struct member access works.
+			return static_cast<std::conditional_t<!std::is_reference_v<TupleType> && std::is_rvalue_reference_v<DeducedType>, DeducedType, decltype(Result)>>(Result);
+		}
 		}
 
 		template <typename TupleType>
@@ -126,12 +126,12 @@ namespace UE::Core::Private::Tuple
 #if UE_TUPLE_REFERENCE_WORKAROUND
 			using KeyType = decltype(std::decay_t<TupleType>::Key);
 			if constexpr (!std::is_reference_v<TupleType> && std::is_reference_v<KeyType>)
-			{
+		{
 				return (KeyType)Get(Tuple);
-			}
+		}
 			else
 #endif
-			{
+		{
 				// Brackets are important here - we want a reference type to be returned, not object type
 				decltype(auto) Result = (ForwardAsBase<TupleType, TTupleBaseElement<decltype(Tuple.Key), 0, 2>>(Tuple).Key);
 
