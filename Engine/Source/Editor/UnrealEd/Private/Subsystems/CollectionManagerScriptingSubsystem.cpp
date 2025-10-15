@@ -481,6 +481,77 @@ bool UCollectionManagerScriptingSubsystem::GetAssetsInCollection(const FCollecti
 	return true;
 }
 
+bool UCollectionManagerScriptingSubsystem::GetCollectionColor(const FCollectionScriptingRef& Collection, FLinearColor& OutColor)
+{
+	OutColor = FLinearColor::White;
+
+	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Collection.Container);
+	if (!CollectionContainer.IsValid())
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().ContainerNotFound, { FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	if (!CollectionContainer->CollectionExists(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType)))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().CollectionNotFound,
+			{ FText::FromName(Collection.Name), FText::FromString(CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_String(Collection.ShareType)), FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	TOptional<FLinearColor> Color;
+	FText Error;
+	if (!CollectionContainer->GetCollectionColor(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType), Color, &Error))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(Error);
+		return false;
+	}
+
+	if (!Color.IsSet())
+	{
+		return false;
+	}
+
+	OutColor = Color.GetValue();
+	return true;
+}
+
+bool UCollectionManagerScriptingSubsystem::SetCollectionColor(const FCollectionScriptingRef& Collection, const FLinearColor& Color)
+{
+	return SetCollectionColor(Collection, TOptional<FLinearColor>(Color));
+}
+
+bool UCollectionManagerScriptingSubsystem::ClearCollectionColor(const FCollectionScriptingRef& Collection)
+{
+	return SetCollectionColor(Collection, TOptional<FLinearColor>());
+}
+
+bool UCollectionManagerScriptingSubsystem::SetCollectionColor(const FCollectionScriptingRef& Collection, const TOptional<FLinearColor>& Color)
+{
+	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Collection.Container);
+	if (!CollectionContainer.IsValid())
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().ContainerNotFound, { FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	if (!CollectionContainer->CollectionExists(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType)))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().CollectionNotFound,
+			{ FText::FromName(Collection.Name), FText::FromString(CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_String(Collection.ShareType)), FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	FText Error;
+	if (!CollectionContainer->SetCollectionColor(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType), Color, &Error))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(Error);
+		return false;
+	}
+
+	return true;
+}
+
 bool UCollectionManagerScriptingSubsystem::GetCollectionsContainingAsset(const FCollectionScriptingContainerSource Container, const FSoftObjectPath& AssetPath, TArray<FCollectionScriptingRef>& OutCollections)
 {
 	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Container.Name);

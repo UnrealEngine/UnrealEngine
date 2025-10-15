@@ -1993,6 +1993,11 @@ bool FCollectionContainer::SetCollectionColor(FName CollectionName, ECollectionS
 			return false;
 		}
 
+		if ((*CollectionRefPtr)->GetCollectionColor() == NewColor)
+		{
+			return true;
+		}
+
 		(*CollectionRefPtr)->SetCollectionColor(NewColor);
 
 		constexpr bool bForceCommitToRevisionControl = false;

@@ -304,6 +304,38 @@ public:
 	UE_API bool GetAssetsInCollection(const FCollectionScriptingRef& Collection, TArray<FAssetData>& OutAssets);
 
 	/**
+	 * Get the color of the given collection.
+	 *
+	 * @param Collection The collection to get the color of.
+	 * @param OutColor The collection's color.
+	 *
+	 * @return True if the collection exists and has a color set, false otherwise (see the output log for details on error).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CollectionManager")
+	UE_API bool GetCollectionColor(const FCollectionScriptingRef& Collection, FLinearColor& OutColor);
+
+	/**
+	 * Set the color of the given collection.
+	 *
+	 * @param Collection The collection to set the color of.
+	 * @param Color The new collection color.
+	 *
+	 * @return True if the collection exists and the color was set, false otherwise (see the output log for details on error).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CollectionManager")
+	UE_API bool SetCollectionColor(const FCollectionScriptingRef& Collection, const FLinearColor& Color);
+
+	/**
+	 * Clear the color of the given collection.
+	 *
+	 * @param Collection The collection to clear the color of.
+	 *
+	 * @return True if the collection exists and the color was cleared, false otherwise (see the output log for details on error).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CollectionManager")
+	UE_API bool ClearCollectionColor(const FCollectionScriptingRef& Collection);
+
+	/**
 	 * Get the collections in the specified container that contain the given asset.
 	 *
 	 * @param Container Container to search for collections containing the given asset. "None" defaults to the base game's container.
@@ -346,6 +378,9 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
 	UE_API FCollectionScriptingContainerSource GetBaseGameCollectionContainer() const;
+
+private:
+	bool SetCollectionColor(const FCollectionScriptingRef& Collection, const TOptional<FLinearColor>& Color);
 };
 
 #undef UE_API
