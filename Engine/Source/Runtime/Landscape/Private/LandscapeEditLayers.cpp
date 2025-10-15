@@ -8408,7 +8408,6 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 	Modify();
 
 	// If the layer to delete is below the current selected layer index, shift the selected index down
-	// Ignore index update when toggling from an layer to a non-layer state 
 	if (SelectedEditLayerIndex >= InLayerIndex)
 	{
 		if (LandscapeEditLayers.IsValidIndex(InLayerIndex - 1))
@@ -9005,13 +9004,7 @@ FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer&
 	}
 
 	int32 AddedIndex = LandscapeEditLayers.Add(NewLayer);
-
-	// If this is the first edit layer duplicated, auto select it so our landscape actor maintains a valid selection state
-	if (LandscapeEditLayers.Num() == 1 && SelectedEditLayerIndex == INDEX_NONE)
-	{
-		SetSelectedEditLayerIndex(0);
-	}
-	check(SelectedEditLayerIndex != INDEX_NONE);
+	check(LandscapeEditLayers.IsValidIndex(SelectedEditLayerIndex));
 
 	OnLayerCreatedInternal(NewLayer.EditLayer);
 

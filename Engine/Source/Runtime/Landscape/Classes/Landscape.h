@@ -679,8 +679,8 @@ public:
 	FGuid EditingLayer;
 
 	/** Current Selected Edit Layer of this landscape. Used by landscape editor mode to track the current selection */
-	UPROPERTY(Transient)
-	int32 SelectedEditLayerIndex = INDEX_NONE;
+	UPROPERTY(Transient, DuplicateTransient)
+	int32 SelectedEditLayerIndex = 0;
 
 	/** Used to temporarily disable Grass Update in Editor */
 	bool bGrassUpdateEnabled;

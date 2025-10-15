@@ -3822,8 +3822,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 
 		ComponentsToProcess.Append(ToRawPtrTArrayUnsafe(LandscapeComponents));
 	}
-	// CreateDefaultLayer or DuplicateLayerAndMoveBrushes must set the SelectedEditLayerIndex during import
-	check(LandscapeActor->GetSelectedEditLayerIndex() != INDEX_NONE);
+	check(LandscapeActor->GetEditLayersConst().IsValidIndex(LandscapeActor->GetSelectedEditLayerIndex()));
 	check(LayerImportSettings.Num() != 0);
 	// Currently only supports reimporting heightmap data into a single edit layer, which will always be the default layer
 	ReimportDestinationLayerGuid = LayerImportSettings[0].DestinationLayerGuid;
@@ -5328,9 +5327,6 @@ void ALandscape::PostDuplicate(bool bDuplicateForPIE)
 		// Some edit layers could be affected by BP brushes, which might need to be updated when the landscape is transformed :
 		RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All);
 	}
-
-	// Ensure the first edit layer is selected after duplicating
-	SetSelectedEditLayerIndex(0);
 }
 #endif	//WITH_EDITOR
 
