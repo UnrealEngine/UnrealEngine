@@ -198,7 +198,17 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
-	class FWebApiAccessor;
+	// Boolean result.
+	struct FWebApiBoolResult : public FJsonSerializable
+	{
+		bool bValue = false;
+
+		operator bool() const { return bValue; }
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("value", bValue);
+		END_JSON_SERIALIZER
+	};
 
 	// API to communicate with the web assistant.
 	class FWebApi : private IWebJavaScriptDelegateBinder
@@ -214,6 +224,9 @@ namespace UE::AIAssistant
 		FWebApi& operator=(const FWebApi&) = delete;
 
 		virtual ~FWebApi();
+
+		// Whether the web API is available in the current execution environment.
+		TFuture<TValueOrError<FWebApiBoolResult, FString>> IsAvailable();
 
 		// Add a message to a conversation.
 		void AddMessageToConversation(const FAddMessageToConversationOptions& Options);
@@ -235,7 +248,8 @@ namespace UE::AIAssistant
 	protected:
 		// Format a function call of a member with result handling.
 		FString FormatFunctionCall(
-			const TCHAR* FunctionName, const TCHAR* Arguments = TEXT(""),
+			const TCHAR* InstanceName, const TCHAR* FunctionName,
+			const TCHAR* Arguments = TEXT(""),
 			const FString& HandlerId = FString());
 
 		// Format JavaScript for result and error handler function calls.
@@ -243,20 +257,23 @@ namespace UE::AIAssistant
 
 		// Execute a javascript function getting the result as a JSON encoded string.
 		TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> ExecuteFunction(
-			const TCHAR* FunctionName, const TCHAR* Arguments = TEXT(""));
+			const TCHAR* InstanceName, const TCHAR* FunctionName,
+			const TCHAR* Arguments = TEXT(""));
 
 		// Execute a javascript function handling the result with the specified handler.
 		// NOTE: This is virtual so tests can capture the function, arguments and handler ID before
 		// they're inserted into a script.
 		virtual void ExecuteAsyncFunction(
-			const TCHAR* FunctionName, const TCHAR* Arguments, const TCHAR* HandlerId);
+			const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
+			const TCHAR* HandlerId);
 
 		// Execute a javascript function converting an argument to JSON.
 		template<typename JsonSerializableArgType>
 		TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> ExecuteFunctionWithJsonArgument(
-			const TCHAR* FunctionName, const JsonSerializableArgType& Argument)
+			const TCHAR* InstanceName, const TCHAR* FunctionName,
+			const JsonSerializableArgType& Argument)
 		{
-			return ExecuteFunction(FunctionName, *Argument.ToJson(false));
+			return ExecuteFunction(InstanceName, FunctionName, *Argument.ToJson(false));
 		}
 
 		// Create a promise and handler for the execution of a JavaScript function that optionally
@@ -292,10 +309,10 @@ namespace UE::AIAssistant
 		// setting an error.
 		template<typename JsonSerializableReturnType>
 		TFuture<TValueOrError<JsonSerializableReturnType, FString>>
-			ExecutionFunctionParseJson(const TCHAR* FunctionName)
+			ExecutionFunctionParseJson(const TCHAR* InstanceName, const TCHAR* FunctionName)
 		{
 			auto ResultAndHandler = CreatePromiseAndHandlerForFunction<JsonSerializableReturnType>();
-			ExecuteFunction(FunctionName).Then(MoveTemp(ResultAndHandler.Value));
+			ExecuteFunction(InstanceName, FunctionName).Then(MoveTemp(ResultAndHandler.Value));
 			return ResultAndHandler.Key->GetFuture();
 		}
 
@@ -304,11 +321,12 @@ namespace UE::AIAssistant
 		template<typename JsonSerializableReturnType, typename JsonSerializableArgType>
 		TFuture<TValueOrError<JsonSerializableReturnType, FString>>
 			ExecutionFunctionParseJson(
+				const TCHAR* InstanceName,
 				const TCHAR* FunctionName,
 				const JsonSerializableArgType& Argument)
 		{
 			auto ResultAndHandler = CreatePromiseAndHandlerForFunction<JsonSerializableReturnType>();
-			ExecuteFunctionWithJsonArgument(FunctionName, Argument).Then(
+			ExecuteFunctionWithJsonArgument(InstanceName, FunctionName, Argument).Then(
 				MoveTemp(ResultAndHandler.Value));
 			return ResultAndHandler.Key->GetFuture();
 		}
@@ -345,13 +363,16 @@ namespace UE::AIAssistant
 		IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder;
 		TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> WebJavaScriptResultDelegate;
 
-	private:
-		// Name of the global object that implements the web API.
+	protected:
+		// Fully qualified name of the global object that implements the web API.
 		static const FString WebApiObjectName;
 
+		// JavaScript function that determines whether the web API is available.
+		static const FString WebApiAvailableFunction;
+
+	private:
 		// FString::Format() template that requires:
-		// * WebApiObjectName: Should be FWebApi::WebApiObjectName.
-		// * FunctionName: Name of the function to call on WebApiObjectName.
+		// * Function: Fully qualified name of the function to call.
 		// * Arguments: String that contains the arguments to pass to the function.
 		// * NotifyHandlerOfResult: JavaScript snippet that is called with "result" to handle
 		//   the result of the function.

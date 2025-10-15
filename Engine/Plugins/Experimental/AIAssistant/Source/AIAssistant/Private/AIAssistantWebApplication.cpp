@@ -9,10 +9,7 @@
 namespace UE::AIAssistant
 {
 	FWebApplication::FWebApplication(
-		TSharedRef<FWebBrowserConfig> WebBrowserConfig,
 		TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory) :
-		Config(WebBrowserConfig),
-		NavigationPolicy(WebBrowserConfig),
 		ConversationReadyExecutor(
 			[this]() -> FExecuteWhenReady::EExecuteWhenReadyState
 			{
@@ -44,12 +41,16 @@ namespace UE::AIAssistant
 				if (!ConversationReadyExecutor.SetCreatingConversation(true))
 				{
 					WebApi.CreateConversation().Then(
-						[This = SharedThis(this)](
+						[WeakThis = SharedThis(this).ToWeakPtr()](
 							const TFuture<TValueOrError<void, FString>>& ResultFuture) -> void
 						{
-							This->ConversationReadyExecutor.SetCreatingConversation(false);
-							(void)This->HandleErrorResult(
-								TEXT("CreateConversation"), ResultFuture.Get());
+							auto This = WeakThis.Pin();
+							if (This)
+							{
+								This->ConversationReadyExecutor.SetCreatingConversation(false);
+								(void)This->HandleErrorResult(
+									TEXT("CreateConversation"), ResultFuture.Get());
+							}
 						});
 				}
 			});
@@ -59,17 +60,21 @@ namespace UE::AIAssistant
 		FAddMessageToConversationOptions&& Options)
 	{
 		WithWebApiWhenConversationReady(
-			[This = SharedThis(this), Options = MoveTemp(Options)](FWebApi& WebApi) -> void
+			[WeakThis = SharedThis(this).ToWeakPtr(),
+			 Options = MoveTemp(Options)](FWebApi& WebApi) -> void
 			{
-				WebApi.AddMessageToConversation(Options);
+				auto This = WeakThis.Pin();
+				if (This) WebApi.AddMessageToConversation(Options);
 			});
 	}
 
-	UE::AIAssistant::EOpenBrowserMode FWebApplication::OnBeforeNavigation(
+	void FWebApplication::OnBeforeNavigation(
 		const FString& Url, const FWebNavigationRequest& Request)
 	{
+		(void)Url;
+		(void)Request;
+		bApplicationAvailable = false;
 		bPageLoaded = false;
-		return NavigationPolicy.Update(Url, Request);
 	}
 
 	void FWebApplication::OnPageLoadComplete()
@@ -77,17 +82,32 @@ namespace UE::AIAssistant
 		EnsureInitialized();
 		bPageLoaded = true;
 
-		// If the assistant isn't loaded, reset the application's state.
-		if (!IsLoaded())
-		{
-			ResetState();
-			return;
-		}
+		EnsureWebApi()->IsAvailable().Then(
+			[WeakThis = SharedThis(this).ToWeakPtr()](const auto& IsAvailableFuture) mutable
+			{
+				auto This = WeakThis.Pin();
+				if (!This) return;
 
-		// Configure the assistant and execute any pending operations.
-		OnCultureChanged();
-		TryUpdateAgentEnvironment(bRequestedAgentEnvironmentIsUefn);
-		ConversationReadyExecutor.UpdateExecuteWhenReady();
+				// If the assistant isn't loaded, reset the application's state.
+				const auto& IsAvailable = IsAvailableFuture.Get();
+				if (This->HandleErrorResult(TEXT("IsAvailable"), IsAvailable))
+				{
+					return;
+				}
+				if (!(IsAvailable.HasValue() && IsAvailable.GetValue()))
+				{
+					This->ResetState();
+					return;
+				}
+
+				UE::TUniqueLock StateLock(This->StateMutex);
+				This->bApplicationAvailable = true;
+
+				// Configure the assistant and execute any pending operations.
+				This->OnCultureChanged();
+				This->TryUpdateAgentEnvironment(This->bRequestedAgentEnvironmentIsUefn);
+				This->ConversationReadyExecutor.UpdateExecuteWhenReady();
+			});
 	}
 
 	void FWebApplication::OnPageLoadError()
@@ -125,9 +145,12 @@ namespace UE::AIAssistant
 			{
 				// Configure the agent's environment.
 				WebApi.AddAgentEnvironment(*GetAgentEnvironment(bUseUefnMode)).Then(
-					[This = SharedThis(this), bUseUefnMode](
+					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode](
 						const auto& ResultFuture) mutable -> void
 					{
+						auto This = WeakThis.Pin();
+						if (!This) return;
+
 						const auto& Result = ResultFuture.Get();
 						if (This->HandleErrorResult(
 							TEXT("UpdateAgentEnvironment"), ResultFuture.Get()))
@@ -175,15 +198,19 @@ namespace UE::AIAssistant
 		}
 	}
 
+	TSharedPtr<FWebApi> FWebApplication::EnsureWebApi()
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		if (!MaybeWebApi) MaybeWebApi = CreateWebApi();
+		return MaybeWebApi;
+	}
+
 	bool FWebApplication::WithWebApi(TFunction<void(FWebApi&)>&& UsingWebApi)
 	{
 		// Ensure the assistant application is loaded.
 		if (!IsLoaded()) return false;
 
-		// Ensure the web API is initialized.
-		UE::TUniqueLock StateLock(StateMutex);
-		if (!MaybeWebApi) MaybeWebApi = CreateWebApi();
-		UsingWebApi(*MaybeWebApi);
+		UsingWebApi(*EnsureWebApi());
 		return true;
 	}
 
@@ -191,9 +218,11 @@ namespace UE::AIAssistant
 		TFunction<void(FWebApi&)>&& UsingWebApi)
 	{
 		ConversationReadyExecutor.ExecuteWhenReady(
-			[This = SharedThis(this), UsingWebApi = MoveTemp(UsingWebApi)]() mutable -> void
+			[WeakThis = SharedThis(this).ToWeakPtr(),
+			UsingWebApi = MoveTemp(UsingWebApi)]() mutable -> void
 			{
-				(void)This->WithWebApi(MoveTemp(UsingWebApi));
+				auto This = WeakThis.Pin();
+				if (This) (void)This->WithWebApi(MoveTemp(UsingWebApi));
 			});
 	}
 
@@ -204,13 +233,14 @@ namespace UE::AIAssistant
 		bAgentEnvironmentIsUefn.Reset();
 		ConversationReadyExecutor.Reset();
 		bPageLoaded = false;
+		bApplicationAvailable = false;
 		if (NewLoadState.IsSet()) LoadState = NewLoadState.GetValue();
 	}
 
 	bool FWebApplication::IsLoaded() const
 	{
 		// Ensure the assistant application is loaded.
-		return NavigationPolicy.IsCurrentUrlMainUrl() && bPageLoaded &&
+		return bApplicationAvailable && bPageLoaded &&
 			GetLoadState() != ELoadState::Error;
 	}
 

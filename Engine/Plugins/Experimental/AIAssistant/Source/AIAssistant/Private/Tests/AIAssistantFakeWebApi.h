@@ -22,6 +22,8 @@ namespace UE::AIAssistant
 		// Function executed by the FWebJavaScriptFunctionExecutor used to construct FFakeWebApi.
 		struct FExecutedAsyncFunction
 		{
+			// Instance used to execute the function or an empty string for no instance.
+			FString InstanceName;
 			// Name of the executed function.
 			FString FunctionName;
 			// Arguments passed to the function.
@@ -35,15 +37,19 @@ namespace UE::AIAssistant
 		virtual ~FFakeWebApi() = default;
 
 		// Ensure a JavaScript function was called with the specified arguments.
+		// If InstanceName is null, the default object instance WebApiObjectName is expected.
 		TUniquePtr<FExecutedAsyncFunction> TestExpectAsyncFunctionCall(
 			FAutomationTestBase& TestCase,
+			const TCHAR* InstanceName,
 			const TCHAR* FunctionName,
 			const TCHAR* Arguments = TEXT("")) const;
 
 		// Ensure a JavaScript function was called with the specified arguments and complete it
 		// with ResultJson as a result of error if bResultJsonIsError is true.
+		// If InstanceName is null, the default object instance WebApiObjectName is expected.
 		bool TestExpectAsyncFunctionCallAndComplete(
 			FAutomationTestBase& TestCase,
+			const TCHAR* InstanceName,
 			const TCHAR* FunctionName,
 			const TCHAR* Arguments,
 			const TCHAR* ResultJson,
@@ -52,20 +58,24 @@ namespace UE::AIAssistant
 		// Ensure a JavaScript function was called with the specified arguments and complete it
 		// with ResultJson as a result of error if bResultJsonIsError is true. Also, validate the
 		// future receives the appropriate TValueOrError from ResultJson and bResultJsonIsError.
+		// If InstanceName is null, the default object instance WebApiObjectName is expected.
 		template<typename ResultFutureType>
 		bool TestExpectAsyncFunctionCallAndComplete(
 			FAutomationTestBase& TestCase,
+			const TCHAR* InstanceName,
 			const TCHAR* FunctionName,
 			const TCHAR* Arguments,
 			ResultFutureType& ResultFuture,
 			const TCHAR* ResultJson,
 			bool bResultJsonIsError)
 		{
+			check(FunctionName);
 			if (!(TestCase.TestFalse(
 					FString::Printf(TEXT("%s_CompleteBeforeHandler"), FunctionName),
 					ResultFuture.IsReady()) &&
 				TestExpectAsyncFunctionCallAndComplete(
-					TestCase, FunctionName, Arguments, ResultJson, bResultJsonIsError) &&
+					TestCase, InstanceName, FunctionName, Arguments, ResultJson,
+					bResultJsonIsError) &&
 				TestCase.TestTrue(
 					FString::Printf(TEXT("%s_CompleteAfterHandler"), FunctionName),
 					ResultFuture.IsReady())))
@@ -85,8 +95,10 @@ namespace UE::AIAssistant
 		}
 
 		// Find executed functions by name.
+		// If InstanceName is null, the default object instance WebApiObjectName is used in the 
+		// search.
 		TArray<FExecutedAsyncFunction> FindExecutedAsyncFunctions(
-			const FString& FunctionName) const;
+			const TCHAR* InstanceName, const FString& FunctionName) const;
 
 		// Remove executed functions by name.
 		void RemoveAsyncFunctions(const FString& FunctionName);
@@ -98,7 +110,8 @@ namespace UE::AIAssistant
 
 	protected:
 		void ExecuteAsyncFunction(
-			const TCHAR* FunctionName, const TCHAR* Arguments, const TCHAR* HandlerId) override;
+			const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
+			const TCHAR* HandlerId) override;
 
 		// If possible, get the value of a result as JSON.  If the value cannot be converted to
 		// JSON return an empty string.
@@ -119,6 +132,10 @@ namespace UE::AIAssistant
 
 	public:
 		TArray<FExecutedAsyncFunction> ExecutedAsyncFunctions;
+
+	public:
+		// Get the function used to determine whether the web API is available.
+		static FString GetWebApiAvailableFunction() { return WebApiAvailableFunction; }
 	};
 }
 

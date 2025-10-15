@@ -26,7 +26,7 @@ using namespace UE::AIAssistant;
 
 void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 {
-	Config = MakeShared<FWebBrowserConfig>(FWebBrowserConfig::Load());
+	Config = FAIAssistantConfig::Load();
 	
 	// Web connection widget.	
 	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
@@ -43,7 +43,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 					// Must reload to (1) clear any error page, (2) make sure the correct page is
 					// actually loaded.
 					InitializeWebApplication();
-					LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
+					LoadUrl(Config.MainUrl, EOpenBrowserMode::Embedded);
 				}
 			});
 
@@ -82,24 +82,13 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
 			// 'Navigation' means an attempt to redirect the current browser window.
-			bool bBlockNavigation = true;
+			bool bBlockNavigation = false;
 			EnsureWebApplication();
 			WithWebApplication(
-				[this, &Url, &Request, &bBlockNavigation](
+				[this, &Url, &Request](
 					TSharedRef<FWebApplication> WebApplication) -> void
 				{
-					EOpenBrowserMode OpenBrowserMode =
-						WebApplication->OnBeforeNavigation(Url, Request);
-					switch (OpenBrowserMode)
-					{
-					case EOpenBrowserMode::Embedded:
-						bBlockNavigation = false;
-						break;
-					case EOpenBrowserMode::System:
-						LoadUrl(Url, OpenBrowserMode);
-						bBlockNavigation = true;
-						break;
-					}
+					WebApplication->OnBeforeNavigation(Url, Request);
 				});
 			return bBlockNavigation;
 		})
@@ -202,7 +191,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 	InitializeWebApplication();
-	LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
+	LoadUrl(Config.MainUrl, EOpenBrowserMode::Embedded);
 #endif
 }
 
@@ -221,7 +210,6 @@ void SAIAssistantWebBrowser::InitializeWebApplication()
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
 	MaybeWebApplication = MakeShared<FWebApplication>(
-		Config.ToSharedRef(),
 		FWebApplication::CreateWebApiFactory(*this, *this));
 }
 

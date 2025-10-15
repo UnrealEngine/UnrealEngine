@@ -70,45 +70,6 @@ bool FAIAssistantConfigTestLoadDefault::RunTest(const FString& UnusedParameters)
 {
 	const FAIAssistantConfig Config = FAIAssistantConfig::Load("");
 	(void)TestEqual("main_url", Config.MainUrl, FAIAssistantConfig::DefaultMainUrl);
-	const auto AllowedUrlRegexes = Config.GetAllAllowedUrlRegexes();
-	
-	if (TestEqual(
-			TEXT("NumAllowedUrlRegexes"),
-			AllowedUrlRegexes.Num(),
-			// +1 as the main URL regex is included in the allowed regexes.
-			FAIAssistantConfig::DefaultAllowedUrlRegexes.Num() + 1))
-	{
-		(void)TestEqual(
-			TEXT("MainUrlRegex"), AllowedUrlRegexes[0],
-			Config.GetMainUrlAsRegexString());
-		// +1 to skip the main URL regex.
-		for (int i = 1; i < AllowedUrlRegexes.Num(); ++i)
-		{
-			(void)TestEqual(
-				FString::Format(TEXT("allowed_url_regexes[%d]"), { i }),
-				FAIAssistantConfig::DefaultAllowedUrlRegexes[i - 1],
-				AllowedUrlRegexes[i]);
-		}
-		// Unfortunately it's not possible to get the original string from a pattern.
-		(void)TestEqual(
-			TEXT("NumAllowedUrlRegexesMatchesPatterns"),
-			Config.GetAllowedUrlRegexPatterns().Num(),
-			AllowedUrlRegexes.Num());
-	}
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestMainUrlRegex,
-	"AI.Assistant.Config.MainUrlRegex",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantConfigTestMainUrlRegex::RunTest(const FString& UnusedParameters)
-{
-	FAIAssistantConfig Config;
-	Config.MainUrl = "https://just.a.test/foo/bar";
-	(void)TestEqual(TEXT("MainUrlRegxString"), Config.GetMainUrlAsRegexString(),
-		TEXT(R"regex(^https://just\.a\.test/foo/bar$)regex"));
 	return true;
 }
 
@@ -127,37 +88,6 @@ bool FAIAssistantConfigTestLoadMainUrl::RunTest(const FString& UnusedParameters)
 			*ConfigFilename));
 	FAIAssistantConfig Config = FAIAssistantConfig::Load(ConfigFilename);
 	(void)TestEqual(TEXT("main_url"), Config.MainUrl, "https://localhost/assistant");
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestLoadAllowedUrlRegexes,
-	"AI.Assistant.Config.LoadAllowedUrlRegexes",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantConfigTestLoadAllowedUrlRegexes::RunTest(const FString& UnusedParameters)
-{
-	const FTemporaryDirectory TemporaryDirectory;
-	const FString ConfigFilename(FPaths::Combine(*TemporaryDirectory, FAIAssistantConfig::DefaultFilename));
-	verify(
-		FFileHelper::SaveStringToFile(
-			// NOTE: \\ is unescaped as \ by the JSON parser.
-			FString(
-				TEXT(R"json({"allowed_url_regexes": ["^https://www\\.epic\\.com/new_login/endpoint.*"]})json")),
-			*ConfigFilename));
-	FAIAssistantConfig Config = FAIAssistantConfig::Load(ConfigFilename);
-	const auto AllowedUrlRegexes = Config.GetAllAllowedUrlRegexes();
-	if (TestEqual(
-		TEXT("NumAllowedUrlRegexes"),
-		AllowedUrlRegexes.Num(),
-		// +2 for the main URL regex and the additional regex parsed from the test file.
-		FAIAssistantConfig::DefaultAllowedUrlRegexes.Num() + 2))
-	{
-		(void)TestEqual(
-			TEXT("allowed_url_regex"),
-			AllowedUrlRegexes.Last(),
-			TEXT(R"regex(^https://www\.epic\.com/new_login/endpoint.*)regex"));
-	}
 	return true;
 }
 

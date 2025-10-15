@@ -9,16 +9,32 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
+#define UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME TEXT("window")
+#define UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME TEXT("eda")
+
 namespace UE::AIAssistant
 {
 	UE_ENUM_METADATA_DEFINE(EMessageRole, UE_AI_ASSISTANT_MESSAGE_ROLE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
 
-	const FString FWebApi::WebApiObjectName = TEXT("window.eda");
+	const FString FWebApi::WebApiObjectName =
+		UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME TEXT(".")
+		UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME;
+
+	const FString FWebApi::WebApiAvailableFunction =
+		TEXT("(() => { ")
+			TEXT("return {")
+				TEXT("value: Object.hasOwn(")
+					UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME
+					TEXT(", ")
+					TEXT("'") UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME TEXT("'")
+				TEXT(")")
+			TEXT("}; ")
+		TEXT("})");
 
 	const FString FWebApi::FunctionCallFormatTemplate = TEXT(R"js(
 try {
-  Promise.resolve({WebApiObjectName}.{FunctionName}({Arguments})).then(
+  Promise.resolve({Function}({Arguments})).then(
     (result) => {
       {NotifyHandlerOfResult}
     },
@@ -50,44 +66,57 @@ try {
 		}
 	}
 
+	TFuture<TValueOrError<FWebApiBoolResult, FString>> FWebApi::IsAvailable()
+	{
+		return ExecutionFunctionParseJson<FWebApiBoolResult>(nullptr, *WebApiAvailableFunction);
+	}
+
 	void FWebApi::AddMessageToConversation(const FAddMessageToConversationOptions& Options)
 	{
-		(void)ExecuteFunctionWithJsonArgument(TEXT("addMessageToConversation"), Options);
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("addMessageToConversation"), Options);
 	}
 
 	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation()
 	{
-		return ExecutionFunctionParseJson<void>(TEXT("createConversation"));
+		return ExecutionFunctionParseJson<void>(*WebApiObjectName, TEXT("createConversation"));
 	}
 
 	TFuture<TValueOrError<FAgentEnvironmentHandle, FString>> FWebApi::AddAgentEnvironment(
 		const FAgentEnvironment& AgentEnvironment)
 	{
 		return ExecutionFunctionParseJson<FAgentEnvironmentHandle>(
-			TEXT("addAgentEnvironment"), AgentEnvironment);
+			*WebApiObjectName, TEXT("addAgentEnvironment"), AgentEnvironment);
 	}
 
 	void FWebApi::SetAgentEnvironment(const FAgentEnvironmentId& AgentEnvironmentId)
 	{
-		(void)ExecuteFunctionWithJsonArgument(TEXT("setAgentEnvironment"), AgentEnvironmentId);
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("setAgentEnvironment"), AgentEnvironmentId);
 	}
 
 	void FWebApi::UpdateGlobalLocale(const FString& LocaleString)
 	{
-		(void)ExecuteFunction(TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""), *LocaleString));
+		(void)ExecuteFunction(
+			*WebApiObjectName, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""),
+			*LocaleString));
 	}
 
 	FString FWebApi::FormatFunctionCall(
-		const TCHAR* FunctionName, const TCHAR* Arguments, const FString& HandlerId)
+		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
+		const FString& HandlerId)
 	{
 		check(FunctionName);
 		check(Arguments);
 		auto Handlers = FormatResultAndErrorHandlers(HandlerId);
+		FString Function =
+			InstanceName && *InstanceName != '\0'
+			? FString(InstanceName) + TEXT(".") + FunctionName
+			: FunctionName;
 		return FString::Format(
 			*FunctionCallFormatTemplate,
 			{
-				{ TEXT("WebApiObjectName"), WebApiObjectName },
-				{ TEXT("FunctionName"), FunctionName },
+				{ TEXT("Function"), FString(Function) },
 				{ TEXT("Arguments"), Arguments },
 				{ TEXT("NotifyHandlerOfResult"), Handlers.Key },
 				{ TEXT("NotifyHandlerOfError"), Handlers.Value },
@@ -108,18 +137,19 @@ try {
 	}
 
 	TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> FWebApi::ExecuteFunction(
-		const TCHAR* FunctionName, const TCHAR* Arguments)
+		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments)
 	{
 		auto HandlerIdAndFuture = WebJavaScriptResultDelegate->RegisterResultHandlerForFuture();
-		ExecuteAsyncFunction(FunctionName, Arguments, *HandlerIdAndFuture.Key);
+		ExecuteAsyncFunction(InstanceName, FunctionName, Arguments, *HandlerIdAndFuture.Key);
 		return MoveTemp(HandlerIdAndFuture.Value);
 	}
 
 	void FWebApi::ExecuteAsyncFunction(
-		const TCHAR* FunctionName, const TCHAR* Arguments, const TCHAR* HandlerId)
+		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
+		const TCHAR* HandlerId)
 	{
-		WebJavaScriptExecutor.ExecuteJavaScript(
-			FormatFunctionCall(FunctionName, Arguments, HandlerId));
+ 		WebJavaScriptExecutor.ExecuteJavaScript(
+			FormatFunctionCall(InstanceName, FunctionName, Arguments, HandlerId));
 	}
 
 	void FWebApi::BindUObject(const FString& Name, UObject* Object, bool bIsPermanent)

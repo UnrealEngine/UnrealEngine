@@ -35,10 +35,11 @@ namespace UE::AIAssistant
 	{
 	public:
 		static FString FormatFunctionCall(
-			FWebApi& WebApi, const TCHAR* FunctionName, const TCHAR* Arguments = TEXT(""),
+			FWebApi& WebApi, const TCHAR* InstanceName,
+			const TCHAR* FunctionName, const TCHAR* Arguments = TEXT(""),
 			const FString& HandlerId = FString())
 		{
-			return WebApi.FormatFunctionCall(FunctionName, Arguments, HandlerId);
+			return WebApi.FormatFunctionCall(InstanceName, FunctionName, Arguments, HandlerId);
 		}
 
 		static TPair<FString, FString> FormatResultAndErrorHandlers(
@@ -56,6 +57,32 @@ namespace UE::AIAssistant
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestFormatFunctionCallGlobalNoArgs,
+	"AI.Assistant.WebApi.FormatFunctionCallGlobalNoArgs",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestFormatFunctionCallGlobalNoArgs::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	return TestEqual(
+		TEXT("FormatFunctionCallGlobalNoArgs"),
+		FWebApiAccessor::FormatFunctionCall(*WebApi, nullptr, TEXT("test"), TEXT("")),
+		TEXT(R"js(
+try {
+  Promise.resolve(test()).then(
+    (result) => {
+      
+    },
+    (error) => {
+      
+    });
+} catch (error) {
+  
+}
+)js"));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallNoArgs,
 	"AI.Assistant.WebApi.FormatFunctionCallNoArgs",
 	AIAssistantTest::Flags);
@@ -65,7 +92,7 @@ bool FAIAssistantWebApiTestFormatFunctionCallNoArgs::RunTest(const FString& Unus
 	FFakeWebApiContainer WebApi;
 	return TestEqual(
 		TEXT("FormatFunctionCallNoArgs"),
-		FWebApiAccessor::FormatFunctionCall(*WebApi, TEXT("test"), TEXT("")),
+		FWebApiAccessor::FormatFunctionCall(*WebApi, TEXT("window.eda"), TEXT("test"), TEXT("")),
 		TEXT(R"js(
 try {
   Promise.resolve(window.eda.test()).then(
@@ -91,7 +118,8 @@ bool FAIAssistantWebApiTestFormatFunctionCallWithArgs::RunTest(const FString& Un
 	FFakeWebApiContainer WebApi;
 	return TestEqual(
 		TEXT("FormatFunctionCallWithArgs"),
-		FWebApiAccessor::FormatFunctionCall(*WebApi, TEXT("test"), TEXT("{foo: 'bar'}")),
+		FWebApiAccessor::FormatFunctionCall(
+			*WebApi, TEXT("window.eda"), TEXT("test"), TEXT("{foo: 'bar'}")),
 		TEXT(R"js(
 try {
   Promise.resolve(window.eda.test({foo: 'bar'})).then(
@@ -147,7 +175,8 @@ bool FAIAssistantWebApiTestFormatFunctionCallWithResultHandler::RunTest(
 	const auto Handlers = FWebApiAccessor::FormatResultAndErrorHandlers(*WebApi, FakeHandlerId);
 	return TestEqual(
 		TEXT("FormatFunctionCallWithResultHandler"),
-		FWebApiAccessor::FormatFunctionCall(*WebApi, TEXT("test"), TEXT(""), FakeHandlerId),
+		FWebApiAccessor::FormatFunctionCall(
+			*WebApi, TEXT("window.eda"), TEXT("test"), TEXT(""), FakeHandlerId),
 		FString::Format(
 			TEXT(R"js(
 try {
@@ -169,6 +198,23 @@ try {
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApiTestIsAvailable,
+	"AI.Assistant.WebApi.IsAvailable",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
+{
+	FFakeWebApiContainer WebApi;
+	auto Result = WebApi->IsAvailable();
+	FWebApiBoolResult ExpectedResult;
+	ExpectedResult.bValue = true;
+	return WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this, TEXT(""),
+		TEXT("(() => { return {value: Object.hasOwn(window, 'eda')}; })"),
+		TEXT(""), Result, *ExpectedResult.ToJson(false), false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestCreateConversation,
 	"AI.Assistant.WebApi.CreateConversation",
 	AIAssistantTest::Flags);
@@ -178,7 +224,7 @@ bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedPara
 	FFakeWebApiContainer WebApi;
 	auto Result = WebApi->CreateConversation();
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
+		*this, nullptr, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -198,7 +244,7 @@ bool FAIAssistantWebApiTestAddMessageToConversation::RunTest(const FString& Unus
 	MessageContent.Content.Get<FTextMessageContent>().Text = TEXT("Hello");
 	WebApi->AddMessageToConversation(Options);
 	return WebApi->TestExpectAsyncFunctionCall(
-		*this, TEXT("addMessageToConversation"), *Options.ToJson(false)).IsValid();
+		*this, nullptr, TEXT("addMessageToConversation"), *Options.ToJson(false)).IsValid();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -219,7 +265,7 @@ bool FAIAssistantWebApiTestAddAgentEnvironment::RunTest(const FString& UnusedPar
 	AgentEnvironmentHandle.Hash.Hash = TEXT("fakeHash");
 
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("addAgentEnvironment"), *AgentEnvironment.ToJson(false),
+		*this, nullptr, TEXT("addAgentEnvironment"), *AgentEnvironment.ToJson(false),
 		Result, *AgentEnvironmentHandle.ToJson(false), false);
 }
 
@@ -235,7 +281,7 @@ bool FAIAssistantWebApiTestAddAgentEnvironmentFailed::RunTest(const FString& Unu
 	auto Result = WebApi->AddAgentEnvironment(AgentEnvironment);
 
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("addAgentEnvironment"), *AgentEnvironment.ToJson(false),
+		*this, nullptr, TEXT("addAgentEnvironment"), *AgentEnvironment.ToJson(false),
 		Result, TEXT("failed"), true);
 }
 
@@ -251,7 +297,7 @@ bool FAIAssistantWebApiTestSetAgentEnvironment::RunTest(const FString& UnusedPar
 	Id.Id = TEXT("fakeId");
 	WebApi->SetAgentEnvironment(Id);
 	return WebApi->TestExpectAsyncFunctionCall(
-		*this, TEXT("setAgentEnvironment"), *Id.ToJson(false)).IsValid();
+		*this, nullptr, TEXT("setAgentEnvironment"), *Id.ToJson(false)).IsValid();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -265,7 +311,7 @@ bool FAIAssistantWebApiTestUpdateGlobalLocale::RunTest(const FString& UnusedPara
 	FString LocaleFromSetting = TEXT("fr");
 	WebApi->UpdateGlobalLocale(LocaleFromSetting);
 	return WebApi->TestExpectAsyncFunctionCall(
-		*this, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""),
+		*this, nullptr, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""),
 		*LocaleFromSetting)).IsValid();
 }
 

@@ -14,8 +14,6 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantWebApi.h"
-#include "AIAssistantWebBrowserConfig.h"
-#include "AIAssistantWebBrowserNavigationPolicy.h"
 #include "AIAssistantWebApplication.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
@@ -29,12 +27,6 @@ using namespace UE::AIAssistant;
 
 namespace UE::AIAssistant
 {
-	// Create the default browser configuration.
-	static TSharedRef<FWebBrowserConfig> CreateBrowserConfig()
-	{
-		return MakeShared<FWebBrowserConfig>(FAIAssistantConfig::Load());
-	}
-
 	// Create a user message.
 	static FAddMessageToConversationOptions CreateUserMessage()
 	{
@@ -94,9 +86,8 @@ namespace UE::AIAssistant
 	struct FWebApplicationWithTracker
 	{
 		FWebApplicationWithTracker(FAutomationTestBase& InTestBase) :
-			BrowserConfig(CreateBrowserConfig()),
-			WebApplication(MakeShared<FWebApplication>(
-				BrowserConfig, WebApiTracker.CreateFactory())),
+			Config(FAIAssistantConfig::Load()),
+			WebApplication(MakeShared<FWebApplication>(WebApiTracker.CreateFactory())),
 			TestBase(InTestBase)
 		{
 		}
@@ -105,7 +96,7 @@ namespace UE::AIAssistant
 		void NavigateToMainUrl()
 		{
 			WebApplication->OnBeforeNavigation(
-				BrowserConfig->MainUrl, CreateWebNavigationRequestForLink());
+				Config.MainUrl, CreateWebNavigationRequestForLink());
 			WebApplication->OnPageLoadComplete();
 			(void)TestBase.TestEqual(
 				TEXT("NotLoaded"), WebApplication->GetLoadState(),
@@ -125,12 +116,23 @@ namespace UE::AIAssistant
 			return WebApi;
 		}
 
+		// Ensure IsInitialized() is called to make sure the web API is available.
+		bool TestExpectIsInitialized()
+		{
+			auto FakeWebApi = GetWebApi();
+			FWebApiBoolResult Result;
+			Result.bValue = true;
+			return FakeWebApi && FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
+				TestBase, TEXT(""), *FFakeWebApi::GetWebApiAvailableFunction(), TEXT(""),
+				*Result.ToJson(false), false);
+		}
+
 		// Ensure the locale was updated and complete the execution.
 		bool TestExpectUpdateGlobalLocale()
 		{
 			auto FakeWebApi = GetWebApi();
 			return FakeWebApi && FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
-				TestBase, TEXT("updateGlobalLocale"),
+				TestBase, nullptr, TEXT("updateGlobalLocale"),
 				*FString::Printf(
 					TEXT("\"%s\""), *FInternationalization::Get().GetCurrentLanguage()->GetName()),
 				TEXT(""), false);
@@ -148,7 +150,7 @@ namespace UE::AIAssistant
 			bool bExpectedUefnMode =
 				ExpectedUefnMode.IsSet() ? ExpectedUefnMode.GetValue() : IsUefnMode();
 			return FakeWebApi && FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
-				TestBase, TEXT("addAgentEnvironment"),
+				TestBase, nullptr, TEXT("addAgentEnvironment"),
 				*FWebApplication::GetAgentEnvironment(bExpectedUefnMode)->ToJson(false),
 				*AgentEnvironmentHandle->ToJson(false), false)
 				? MoveTemp(AgentEnvironmentHandle)
@@ -160,7 +162,7 @@ namespace UE::AIAssistant
 		{
 			auto FakeWebApi = GetWebApi();
 			return FakeWebApi && FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
-				TestBase, TEXT("setAgentEnvironment"), *AgentEnvironmentId.ToJson(false),
+				TestBase, nullptr, TEXT("setAgentEnvironment"), *AgentEnvironmentId.ToJson(false),
 				TEXT(""), false);
 		}
 
@@ -169,6 +171,7 @@ namespace UE::AIAssistant
 		{
 			bool bIsInitialized = 
 				TestBase.TestEqual(TEXT("CreatedOneWebApi"), WebApiTracker.WebApis.Num(), 1);
+			bIsInitialized = TestExpectIsInitialized() && bIsInitialized;
 			bIsInitialized = TestExpectUpdateGlobalLocale() && bIsInitialized;
 			bIsInitialized = TestBase.TestEqual(
 				TEXT("StillNotLoaded"), WebApplication->GetLoadState(),
@@ -198,7 +201,7 @@ namespace UE::AIAssistant
 		{
 			auto WebApi = GetWebApi();
 			return WebApi && WebApi->TestExpectAsyncFunctionCallAndComplete(
-				TestBase, TEXT("createConversation"), TEXT(""), TEXT("{}"), false);
+				TestBase, nullptr, TEXT("createConversation"), TEXT(""), TEXT("{}"), false);
 		}
 
 		// Expect a JSON error 
@@ -211,7 +214,7 @@ namespace UE::AIAssistant
 		}
 
 		FFakeWebApiTracker WebApiTracker;
-		TSharedRef<FWebBrowserConfig> BrowserConfig;
+		FAIAssistantConfig Config;
 		TSharedRef<FWebApplication> WebApplication;
 		FAutomationTestBase& TestBase;
 	};
@@ -369,16 +372,14 @@ bool FAIAssistantWebApplicationTestOnBeforeNavigation::RunTest(const FString& Un
 {
 	FWebApplicationWithTracker WebApplicationWithTracker(*this);
 	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	WebApplication->OnBeforeNavigation(
+		WebApplicationWithTracker.Config.MainUrl, CreateWebNavigationRequestForLink());
 	(void)TestEqual(
-		TEXT("OpenInEmbeddedBrowser"),
-		WebApplication->OnBeforeNavigation(
-			WebApplicationWithTracker.BrowserConfig->MainUrl, CreateWebNavigationRequestForLink()),
-		EOpenBrowserMode::Embedded);
-	(void)TestEqual(
-		TEXT("OpenInSystemBrowser"),
-		WebApplication->OnBeforeNavigation(
-			TEXT("https://blocked.url"), CreateWebNavigationRequestForLink()),
-		EOpenBrowserMode::System);
+		TEXT("StillLoading"), WebApplication->GetLoadState(),
+		FWebApplication::ELoadState::NotLoaded);
+	
+	WebApplication->OnBeforeNavigation(
+		TEXT("https://not.assistant.url"), CreateWebNavigationRequestForLink());
 	(void)TestEqual(
 		TEXT("StillLoading"), WebApplication->GetLoadState(),
 		FWebApplication::ELoadState::NotLoaded);
@@ -395,7 +396,7 @@ bool FAIAssistantWebApplicationTestOnPageLoadError::RunTest(const FString& Unuse
 	FWebApplicationWithTracker WebApplicationWithTracker(*this);
 	auto WebApplication = WebApplicationWithTracker.WebApplication;
 	(void)WebApplication->OnBeforeNavigation(
-		WebApplicationWithTracker.BrowserConfig->MainUrl, CreateWebNavigationRequestForLink());
+		WebApplicationWithTracker.Config.MainUrl, CreateWebNavigationRequestForLink());
 	WebApplication->OnPageLoadError();
 	(void)TestEqual(
 		TEXT("ErrorOccurred"), WebApplication->GetLoadState(),
@@ -436,6 +437,60 @@ bool FAIAssistantWebApplicationTestPageLoadMainPage::RunTest(const FString& Unus
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFails,
+	"AI.Assistant.WebApplication.PageLoadMainPageIsInitializedFails",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFails::RunTest(
+	const FString& UnusedParameters)
+{
+	FWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	WebApplicationWithTracker.NavigateToMainUrl();
+
+	auto FakeWebApi = WebApplicationWithTracker.GetWebApi();
+	if (!FakeWebApi) return false;
+
+	FWebApiBoolResult Result;
+	(void)FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this, TEXT(""), *FFakeWebApi::GetWebApiAvailableFunction(),
+		TEXT(""), *Result.ToJson(false), false);
+
+	(void)TestEqual(
+		TEXT("NotLoaded"), WebApplication->GetLoadState(),
+		FWebApplication::ELoadState::NotLoaded);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFailsWithError,
+	"AI.Assistant.WebApplication.PageLoadMainPageIsInitializedFailsWithError",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFailsWithError::RunTest(
+	const FString& UnusedParameters)
+{
+	FWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	WebApplicationWithTracker.NavigateToMainUrl();
+
+	const TCHAR* ErrorJson = FWebApplicationWithTracker::ExpectJavaScriptError(*this);
+	auto FakeWebApi = WebApplicationWithTracker.GetWebApi();
+	if (!FakeWebApi) return false;
+
+	(void)FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this, TEXT(""), *FFakeWebApi::GetWebApiAvailableFunction(),
+		TEXT(""), ErrorJson, true);
+
+	(void)TestEqual(
+		TEXT("FailedToLoad"), WebApplication->GetLoadState(),
+		FWebApplication::ELoadState::Error);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApplicationTestPageLoadMainPageUpdateEnvironmentFails,
 	"AI.Assistant.WebApplication.PageLoadMainPageUpdateEnvironmentFails",
 	AIAssistantTest::Flags);
@@ -447,6 +502,7 @@ bool FAIAssistantWebApplicationTestPageLoadMainPageUpdateEnvironmentFails::RunTe
 	auto WebApplication = WebApplicationWithTracker.WebApplication;
 	WebApplicationWithTracker.NavigateToMainUrl();
 
+	(void)WebApplicationWithTracker.TestExpectIsInitialized();
 	(void)WebApplicationWithTracker.TestExpectUpdateGlobalLocale();
 
 	const TCHAR* ErrorJson = FWebApplicationWithTracker::ExpectJavaScriptError(*this);
@@ -454,13 +510,13 @@ bool FAIAssistantWebApplicationTestPageLoadMainPageUpdateEnvironmentFails::RunTe
 	if (!FakeWebApi) return false;
 	
 	(void)FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("addAgentEnvironment"),
+		*this, nullptr, TEXT("addAgentEnvironment"),
 		*FWebApplication::GetAgentEnvironment(IsUefnMode())->ToJson(false),
 		ErrorJson, true);
 
 	(void)TestEqual(
 		TEXT("SetAgentEnvironmentNotCalled"),
-		FakeWebApi->FindExecutedAsyncFunctions(TEXT("setAgentEnvironment")).Num(), 0);
+		FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setAgentEnvironment")).Num(), 0);
 
 	(void)TestEqual(
 		TEXT("FailedToLoad"), WebApplication->GetLoadState(),
@@ -585,7 +641,7 @@ bool FAIAssistantWebApplicationTestCreateConversationFailure::RunTest(
 
 	const TCHAR* ErrorJson = FWebApplicationWithTracker::ExpectJavaScriptError(*this);
 	(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("createConversation"), TEXT(""), ErrorJson, true);
+		*this, nullptr, TEXT("createConversation"), TEXT(""), ErrorJson, true);
 	return true;
 }
 
@@ -623,7 +679,7 @@ bool FAIAssistantWebApplicationTestAddUserMessageToConversation::RunTest(
 	if (!WebApi) return false;
 
 	(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
+		*this, nullptr, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
 		TEXT("{}"), false);
 	return true;
 }
@@ -647,7 +703,7 @@ bool FAIAssistantWebApplicationTestAddUserMessageToConversationBeforeLoad::RunTe
 	if (!WebApi) return false;
 
 	(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
+		*this, nullptr, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
 		TEXT("{}"), false);
 	return true;
 }
@@ -672,12 +728,12 @@ bool FAIAssistantWebApplicationTestAddUserMessageToConversationAfterNewConversat
 
 	(void)TestEqual(
 		TEXT("NoMessageAddedToConversation"),
-		WebApi->FindExecutedAsyncFunctions(TEXT("addMessageToConversation")).Num(), 0);
+		WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 0);
 
 	(void)WebApplicationWithTracker.TestExpectCreateConversation();
 
 	(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
+		*this, nullptr, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
 		TEXT("{}"), false);
 	return true;
 }

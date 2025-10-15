@@ -8,11 +8,12 @@ namespace UE::AIAssistant
 {
 	TUniquePtr<FFakeWebApi::FExecutedAsyncFunction> FFakeWebApi::TestExpectAsyncFunctionCall(
 		FAutomationTestBase& TestCase,
+		const TCHAR* InstanceName,
 		const TCHAR* FunctionName,
 		const TCHAR* Arguments) const
 	{
 		TUniquePtr<FExecutedAsyncFunction> ReturnFunction;
-		auto FoundFunctions = FindExecutedAsyncFunctions(FunctionName);
+		auto FoundFunctions = FindExecutedAsyncFunctions(InstanceName, FunctionName);
 		if (TestCase.TestEqual(FunctionName, 1, FoundFunctions.Num()))
 		{
 			const auto& FoundFunction = FoundFunctions[0];
@@ -30,12 +31,14 @@ namespace UE::AIAssistant
 
 	bool FFakeWebApi::TestExpectAsyncFunctionCallAndComplete(
 		FAutomationTestBase& TestCase,
+		const TCHAR* InstanceName,
 		const TCHAR* FunctionName,
 		const TCHAR* Arguments,
 		const TCHAR* ResultJson,
 		bool bResultJsonIsError)
 	{
-		auto FoundFunction = TestExpectAsyncFunctionCall(TestCase, FunctionName, Arguments);
+		auto FoundFunction =
+			TestExpectAsyncFunctionCall(TestCase, InstanceName, FunctionName, Arguments);
 		if (!FoundFunction.IsValid()) return false;
 
 		CompleteAsyncFunction(*FoundFunction, ResultJson, bResultJsonIsError);
@@ -43,12 +46,18 @@ namespace UE::AIAssistant
 	}
 
 	TArray<FFakeWebApi::FExecutedAsyncFunction> FFakeWebApi::FindExecutedAsyncFunctions(
-		const FString& FunctionName) const
+		const TCHAR* InstanceName, const FString& FunctionName) const
 	{
 		TArray<FExecutedAsyncFunction> FoundFunctions;
+		const TCHAR* ExpectedInstanceName =
+			InstanceName ? InstanceName : *FWebApi::WebApiObjectName;
 		for (const auto& Function : ExecutedAsyncFunctions)
 		{
-			if (Function.FunctionName == FunctionName) FoundFunctions.Add(Function);
+			if (Function.InstanceName == ExpectedInstanceName &&
+				Function.FunctionName == FunctionName)
+			{
+				FoundFunctions.Add(Function);
+			}
 		}
 		return FoundFunctions;
 	}
@@ -72,11 +81,15 @@ namespace UE::AIAssistant
 	}
 
 	void FFakeWebApi::ExecuteAsyncFunction(
-		const TCHAR* FunctionName, const TCHAR* Arguments, const TCHAR* HandlerId)
+		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
+		const TCHAR* HandlerId)
 	{
-		FWebApi::ExecuteAsyncFunction(FunctionName, Arguments, HandlerId);
+		FWebApi::ExecuteAsyncFunction(InstanceName, FunctionName, Arguments, HandlerId);
 		ExecutedAsyncFunctions.Emplace(
-			FExecutedAsyncFunction{ FunctionName, Arguments, HandlerId });
+			FExecutedAsyncFunction{
+				InstanceName ? InstanceName : TEXT(""),
+				FunctionName, Arguments, HandlerId
+			});
 	}
 }
 
