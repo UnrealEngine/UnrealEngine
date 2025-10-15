@@ -250,15 +250,19 @@ protected:
 		{
 			UE_LOG(LogValidators, Error, TEXT("%s"), *FormattedMsg);
 			UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
+
+			FScopeLock Lock(&ErrorLogsMutex);
+			ErrorListCache.Add(FormattedMsg);
 		}
 		else
 		{
 			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMsg);
 			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMsg);
+
+			FScopeLock Lock(&ErrorLogsMutex);
+			WarningListCache.Add(FormattedMsg);
 		}
 
-		FScopeLock Lock(&ErrorLogsMutex);
-		ErrorListCache.Add(FormattedMsg);
 	}
 
 	virtual void Skip();
