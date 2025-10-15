@@ -3027,7 +3027,14 @@ FStringView FPackageName::SplitPackageNameRoot(FStringView InPackageName, FStrin
 		{
 			*OutRelativePath = FStringView();
 		}
-		return InPackageName;
+		FStringView PackageRoot = InPackageName;
+		// Convert to the requested output format
+		if (!EnumHasAnyFlags(Flags, EPathFormatFlags::MountPointLeadingSlash))
+		{
+			PackageRoot.RightChopInline(1);
+		}
+
+		return PackageRoot;
 	}
 	check(SecondSlashIndex != INDEX_NONE);
 	// Change back to an index relative to the beginnning of InPackageName rather than relative to InPackageName[1].
