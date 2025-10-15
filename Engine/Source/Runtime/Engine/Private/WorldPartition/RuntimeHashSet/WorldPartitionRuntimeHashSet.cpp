@@ -16,6 +16,7 @@
 #include "Algo/Transform.h"
 #include "Misc/HashBuilder.h"
 #include "Misc/ArchiveMD5.h"
+#include "UObject/UObjectGlobalsInternal.h"
 
 #include "WorldPartition/RuntimeHashSet/StaticSpatialIndex.h"
 
@@ -905,13 +906,7 @@ bool UWorldPartitionRuntimeHashSet::UnregisterWorldAssetStreaming(const FGuid& I
 		// Apply the same logic on the LevelStreaming object of each injected cell as it is named using the injected cell name and is outered to the owning world.
 		auto TrashExternalStreamingData = [](URuntimeHashSetExternalStreamingObject* InStreamingObject)
 		{
-			auto TrashObject = [](UObject* InObject)
-			{
-				FName NewUniqueTrashName = MakeUniqueObjectName(InObject->GetOuter(), InObject->GetClass(), NAME_TrashedPackage);
-				InObject->Rename(*NewUniqueTrashName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-			};
-
-			InStreamingObject->ForEachStreamingCells([TrashObject](UWorldPartitionRuntimeCell& Cell)
+			InStreamingObject->ForEachStreamingCells([](UWorldPartitionRuntimeCell& Cell)
 			{
 				UWorldPartitionRuntimeLevelStreamingCell* InjectedCell = Cast<UWorldPartitionRuntimeLevelStreamingCell>(&Cell);
 				if (UWorldPartitionLevelStreamingDynamic* LevelStreaming = InjectedCell ? InjectedCell->GetLevelStreaming() : nullptr)

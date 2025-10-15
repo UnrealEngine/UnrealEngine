@@ -35,6 +35,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "WorldPartition/WorldPartition.h"
 #include "Misc/ScopeRWLock.h"
+#include "UObject/UObjectGlobalsInternal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelStreaming)
 
@@ -1696,7 +1697,7 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 			if (!ULevelStreaming::ShouldReuseUnloadedButStillAroundLevels(World->PersistentLevel))
 			{
 				UE_LOG(LogLevelStreaming, Verbose, TEXT("Trying to reuse level %s but ShouldReuseUnloadedButStillAroundLevels returns false. Trash the current package and reload."), *LevelPackage->GetName());
-				FLevelStreamingGCHelper::TrashPackage(LevelPackage);
+				TrashObject(LevelPackage);
 				return false;
 			}
 

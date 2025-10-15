@@ -16,4 +16,11 @@ struct FCoreUObjectInternalDelegates
 	static COREUOBJECT_API FPackageRename& GetOnLeakedPackageRenameDelegate();
 };
 
-    
+/**
+ * Trash a `UObject`. Should be used with extreme caution. Used by systems that
+ * need to force reload objects from disk and thus need to not find the original
+ * object alive and well.
+ * 
+ * It is illegal to trash an object that is in the process of being loaded.
+ */
+void COREUOBJECT_API TrashObject(TNotNull<UObject* const> Object);
