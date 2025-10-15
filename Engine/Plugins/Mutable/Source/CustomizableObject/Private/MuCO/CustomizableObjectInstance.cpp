@@ -168,15 +168,7 @@ bool FMutableMaterialPlaceholder::operator==(const FMutableMaterialPlaceholder& 
  */
 void MakeMutableGeneratedObjectNameUnique(FString& ObjectName, const uint32 ResourceHash ,const UClass* ObjectClass)
 {
-#if WITH_EDITOR
-	const FString HashAsString = FString::Printf(TEXT("%u"), ResourceHash);
-	ensureMsgf(ObjectName.Contains(HashAsString), TEXT("Unexpected mutable object name \"%s\" : The name was expected to end with the resource hash value of \"%u\""), *ObjectName, ResourceHash);
-#endif
-	
-	ObjectName.Append(TEXT("_"));
-	const int32 IndexOfAppendedChar = ObjectName.Len() - 1;
 	ObjectName = MakeUniqueObjectName(GetTransientPackage(), ObjectClass, *ObjectName).ToString();
-	ObjectName.RemoveAt(IndexOfAppendedChar);
 }
 
 
@@ -2365,7 +2357,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		USkeletalMesh* SkeletalMesh = nullptr;
 		{
-			FString SkeletalMeshName = FString::Printf (TEXT("SK_%s_%s_%lu"), *Instance->GetCustomizableObject()->GetName(), *ComponentName.ToString(), MeshHash);
+			FString SkeletalMeshName = FString::Printf(TEXT("SK_%s_%s_h%lu"), *Instance->GetCustomizableObject()->GetName(), *ComponentName.ToString(), MeshHash);
 
 #if WITH_EDITOR
 			if (Context->bBake)
@@ -6221,21 +6213,19 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								FString MutableTextureName;
 								{
 									const uint32 MutableImageHash = UE::Mutable::Private::GetTypeHashPersistent(Image.ImageID);
-									MutableTextureName = FString::Printf(TEXT("T_%s_%lu"), *Props.TextureParameterName, MutableImageHash);
+									MutableTextureName = FString::Printf(TEXT("T_%s_h%lu"), *Props.TextureParameterName, MutableImageHash);
 									MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
 
-									// If not for bake work with this resource as normal and make it unique to avoid collisions
-									if (!Context->bBake)
-									{
-										MakeMutableGeneratedObjectNameUnique(MutableTextureName, MutableImageHash, UMaterialInstanceDynamic::StaticClass());
-									}
 #if WITH_EDITOR
-									else
+									if (Context->bBake)
 									{
 										// If this is a bake operation just add the baked prefix to make the name unique for all baked instances of this resource
-										MutableTextureName = FBakingConfiguration::BakedResourcePrefix + MutableTextureName;
+										MutableTextureName = FBakingConfiguration::BakedResourcePrefix + MutableTextureName;										
 									}
 #endif
+
+									// Make name unique to avoid collisions with other objects.
+									MakeMutableGeneratedObjectNameUnique(MutableTextureName, MutableImageHash, UTexture2D::StaticClass());
 								}
 								
 								if (ReusedTexture && (*ReusedTexture).IsValid() && !(*ReusedTexture)->HasAnyFlags(RF_BeginDestroyed))
@@ -6478,7 +6468,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 							}
 
 							const uint32 MaterialPlaceHolderHash = GetHash(MutableMaterialPlaceholder, Context->bBake);
-							MIDName = FString::Printf(TEXT("%s%s_%u"),TEXT("MID_"),*MIDName, MaterialPlaceHolderHash);
+							MIDName = FString::Printf(TEXT("MID_%s_h%lu"), *MIDName, MaterialPlaceHolderHash);
 
 							// Add a "tag" to better identify this asset during the bake
 							if (Context->bBake)

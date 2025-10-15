@@ -43,16 +43,6 @@ void MakeAssetNameNotUnique(FString& MaterialName)
 	{
 		MaterialName = MaterialName.Left(UniquenessValueSeparatorIndex);
 	}
-						
-	// Ensure that the new name contains numerical values representing the hash (speculative)
-	int32 HashValueSeparatorIndex = INDEX_NONE;
-	MaterialName.FindLastChar(TEXT('_'),HashValueSeparatorIndex);
-	if (ensure(HashValueSeparatorIndex != INDEX_NONE))
-	{
-		const FString HashValue = MaterialName.RightChop(HashValueSeparatorIndex+1);
-		// If this fails it means that the name of the material did not contain or the hash or the value that makes it unique.
-		check(HashValue.IsNumeric())
-	}
 }
 
 
@@ -581,7 +571,10 @@ bool BakeCustomizableObjectInstance(
 							
 							// Update the name adding to it the name of the component alongside other data
 							FString TextureName = SourceTexture->GetName();
-							RemovePrefix(TextureName, {FBakingConfiguration::BakedResourcePrefix});
+							if (RemovePrefix(TextureName, {FBakingConfiguration::BakedResourcePrefix}))
+							{
+								MakeAssetNameNotUnique(TextureName);
+							}
 							RemovePrefix(TextureName, {TextureAssetPrefix});
 							ComposeResourceName(TextureAssetPrefix, ObjectBaseName, TextureName);
 
@@ -834,7 +827,10 @@ bool BakeCustomizableObjectInstance(
 										
 										// Generate a new name for the duplicated texture so it does not collide with the original one
 										FString TextureName = SourceTexture->GetName();
-										RemovePrefix(TextureName, {FBakingConfiguration::BakedResourcePrefix});
+										if (RemovePrefix(TextureName, {FBakingConfiguration::BakedResourcePrefix}))
+										{
+											MakeAssetNameNotUnique(TextureName);
+										}
 										RemovePrefix(TextureName, {TextureAssetPrefix});
 										ComposeResourceName(TextureAssetPrefix, ObjectBaseName, TextureName);
 										
@@ -897,7 +893,7 @@ bool BakeCustomizableObjectInstance(
 			if (RemovePrefix(SkeletalMeshName, {FBakingConfiguration::BakedResourcePrefix}))
 			{
 				MakeAssetNameNotUnique(SkeletalMeshName);
-		}
+			}
 		}
 		RemovePrefix(SkeletalMeshName, {SkeletalMeshAssetPrefix});
 		ComposeResourceName(SkeletalMeshAssetPrefix, ObjectBaseName, SkeletalMeshName);
