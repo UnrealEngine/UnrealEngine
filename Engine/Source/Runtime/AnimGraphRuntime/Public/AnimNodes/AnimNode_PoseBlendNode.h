@@ -28,6 +28,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Blend")
 	TObjectPtr<UCurveFloat> CustomCurve;
 
+	UPROPERTY(EditAnywhere, Category = "Blend")
+	bool bIgnorePoseAssetSourceAnimationCurves = false;
+
 private:
 	// Cached curves to extract
 	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FNamedIndexElement> BulkCurves;
