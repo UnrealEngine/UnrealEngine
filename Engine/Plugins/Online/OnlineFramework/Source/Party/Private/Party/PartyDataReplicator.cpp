@@ -5,6 +5,24 @@
 #include "Party/PartyMember.h"
 #include "OnlineSubsystemUtils.h"
 
+namespace PartyDataCvars
+{
+	static bool bAsyncLoadingEnabled = true;
+	FAutoConsoleVariableRef CVarAsyncLoadingEnabled(
+		TEXT("Party.ReplicationAsyncLoadingEnabled"),
+		bAsyncLoadingEnabled,
+		TEXT("When enabled, party data will be given a chance to async load and required assets upon replication.")
+	);
+}
+
+namespace UE::Party
+{
+	bool IsRepDataAsyncLoadingEnabled()
+	{
+		return PartyDataCvars::bAsyncLoadingEnabled;
+	}
+}
+
 void FPartyDataReplicatorHelper::ReplicateDataToMembers(const FOnlinePartyRepDataBase& RepDataInstance, const UScriptStruct& RepDataType, const FOnlinePartyData& ReplicationPayload)
 {
 	if (const USocialParty* OwnerParty = static_cast<const FOnlinePartyRepDataBase*>(&RepDataInstance)->GetOwnerParty())

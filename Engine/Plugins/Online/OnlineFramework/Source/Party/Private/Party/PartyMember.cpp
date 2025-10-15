@@ -333,7 +333,7 @@ void UPartyMember::NotifyMemberDataReceived(const FOnlinePartyData& MemberData)
 	UE_LOG(LogParty, VeryVerbose, TEXT("Received updated rep data for member [%s]"), *ToDebugString());
 
 	check(MemberDataReplicator.IsValid());
-	MemberDataReplicator.ProcessReceivedData(MemberData/*, bHasReceivedInitialData*/);
+	MemberDataReplicator.ProcessReceivedData(this, MemberData/*, bHasReceivedInitialData*/);
 
 	if (EnumHasAnyFlags(InitializingFlags, EInitializingFlags::InitialMemberData))
 	{

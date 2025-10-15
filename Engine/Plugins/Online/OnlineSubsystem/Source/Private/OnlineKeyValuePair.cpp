@@ -1289,6 +1289,11 @@ bool FVariantData::operator!=(const FVariantData& Other) const
 
 bool FVariantDataConverter::VariantMapToUStruct(const FOnlineKeyValuePairs<FString, FVariantData>& VariantMap, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags, int64 SkipFlags)
 {
+	return ApplyVariantMapToUnchangedProperties(VariantMap, StructDefinition, OutStruct, nullptr, CheckFlags, SkipFlags);
+}
+
+bool FVariantDataConverter::ApplyVariantMapToUnchangedProperties(const FOnlineKeyValuePairs<FString, FVariantData>& VariantMap, const UStruct* StructDefinition, void* OutStruct, const void* CompareStruct, int64 CheckFlags, int64 SkipFlags)
+{
 	for (TFieldIterator<FProperty> PropIt(StructDefinition); PropIt; ++PropIt)
 	{
 		FProperty* Property = *PropIt;
@@ -1313,6 +1318,17 @@ bool FVariantDataConverter::VariantMapToUStruct(const FOnlineKeyValuePairs<FStri
 		}
 
 		void* Value = Property->ContainerPtrToValuePtr<uint8>(OutStruct);
+
+		if (CompareStruct)
+		{
+			const void* CompareValue = Property->ContainerPtrToValuePtr<uint8>(CompareStruct);
+			if (!Property->Identical(Value, CompareValue))
+			{
+				// Skip applying if the properties don't match.
+				continue;
+			}
+		}
+
 		if (!VariantDataToFProperty(VariantData, Property, Value, CheckFlags, SkipFlags))
 		{
 			UE_LOG_ONLINE(Error, TEXT("VariantMapToUStruct - Unable to parse %s.%s from Variant"), *StructDefinition->GetName(), *PropertyName);

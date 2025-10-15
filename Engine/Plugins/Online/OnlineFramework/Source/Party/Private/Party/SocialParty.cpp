@@ -863,7 +863,7 @@ void USocialParty::HandlePartyDataReceived(const FUniqueNetId& LocalUserId, cons
 	if (PartyId == GetPartyId())
 	{
 		check(PartyDataReplicator.IsValid());
-		PartyDataReplicator.ProcessReceivedData(PartyData);
+		PartyDataReplicator.ProcessReceivedData(this, PartyData);
 		if (!bHasReceivedRepData)
 		{
 			bHasReceivedRepData = true;

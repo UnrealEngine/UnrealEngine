@@ -2,8 +2,8 @@
 
 #pragma once
 
-
 #include "GameFramework/OnlineReplStructs.h"
+#include "Templates/SharedPointer.h"
 #include "PartyTypes.generated.h"
 
 #define UE_API PARTY_API
@@ -13,6 +13,8 @@ class UPartyMember;
 
 class IOnlinePartySystem;
 class FOnlinePartyData;
+
+struct FStreamableHandle;
 
 enum class EJoinPartyCompletionResult : int8;
 
@@ -372,6 +374,12 @@ struct FOnlinePartyRepDataBase
 
 protected:
 	/**
+	 * Gets any assets that should be async loaded before PostReplication is called.
+	 * This is only used if Party.ReplicationAsyncLoadingEnabled is enabled.
+	 */
+	virtual void GetAssetsToAsyncLoad(TArray<FSoftObjectPath>& OutAssets) const {}
+
+	/**
 	 * Compare this data against the given old data, triggering delegates as appropriate.
 	 * Intended to be used in concert with EXPOSE_REP_DATA_PROPERTY so that all you need to do is run through each property's CompareX function.
 	 * If you need to do more complex comparison logic, you're welcome to do that as well/instead.
@@ -380,8 +388,12 @@ protected:
 	virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const {}
 
 	/**
-	 * Called directly after an updated member state is received and copied into the local state
+	 * Called directly after an updated member state is received and copied into the local state.
+	 * InResourceHandle will contain any resources returned by GetAssetsToAsyncLoad that were loaded.
+	 * This handle should be retained to keep these resources in memory.
 	 */
+	virtual void PostReplication(const FOnlinePartyRepDataBase& OldData, TSharedPtr<FStreamableHandle> InResourceHandle) {}
+	UE_DEPRECATED(5.8, "Please use version taking InResourceHandle")
 	virtual void PostReplication(const FOnlinePartyRepDataBase& OldData) {}
 	virtual bool CanEditData() const { return false; }
 	virtual const USocialParty* GetOwnerParty() const { return nullptr; }
