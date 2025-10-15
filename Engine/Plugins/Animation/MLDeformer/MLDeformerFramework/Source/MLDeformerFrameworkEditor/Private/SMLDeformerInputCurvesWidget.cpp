@@ -122,23 +122,7 @@ namespace UE::MLDeformer
 		else
 		{
 			TArray<FName> AssetCurveNames;
-			if (SkeletalMesh)
-			{
-				const UAnimCurveMetaData* SkelMeshCurveData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
-				if (SkelMeshCurveData)
-				{
-					TArray<FName> SkelMeshCurveNames;
-					SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
-					AssetCurveNames.Append(SkelMeshCurveNames);
-				}
-			}
-			
-			if (SkeletalMesh->GetSkeleton())
-			{
-				TArray<FName> SkeletonCurveNames;
-				SkeletalMesh->GetSkeleton()->GetCurveMetaDataNames(SkeletonCurveNames);
-				AssetCurveNames.Append(SkeletonCurveNames);
-			}
+			UMLDeformerInputInfo::BuildCurveList(SkeletalMesh, AssetCurveNames);
 
 			for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); ++CurveIndex)
 			{
