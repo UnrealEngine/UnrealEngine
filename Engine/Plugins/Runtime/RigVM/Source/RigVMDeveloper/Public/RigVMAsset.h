@@ -558,8 +558,6 @@ protected:
 
 	
 
-	TObjectPtr<URigVMGraph> TemplateModel;
-	TObjectPtr<URigVMController> TemplateController;
 	mutable TArray<UObject::FAssetRegistryTag> CachedAssetTags;
 	TArray<TPair<TWeakObjectPtr<URigVMNode>,int32>> LastPreviewHereNodes;
 	
