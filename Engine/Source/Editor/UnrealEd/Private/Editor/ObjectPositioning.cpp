@@ -43,11 +43,11 @@ namespace ObjectPositioningLocals
 			const FActorInstanceHandle& HitObjHandle = Hit.HitObjectHandle;
 
 			// Try and find a primitive component for the hit
-			const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(HitObjHandle.GetRootComponent());
+			const UPrimitiveComponent* PrimitiveComponent = Hit.GetComponent();
 
 			if (!PrimitiveComponent)
 			{
-				PrimitiveComponent = Hit.Component.Get();
+				PrimitiveComponent = Cast<UPrimitiveComponent>(HitObjHandle.GetRootComponent());		
 			}
 			if (PrimitiveComponent && PrimitiveComponent->IsA(ULandscapeHeightfieldCollisionComponent::StaticClass()))
 			{
