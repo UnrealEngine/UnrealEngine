@@ -271,7 +271,6 @@ namespace UE::RemoteExecutor
 	COREUOBJECT_API void AbortCurrentTransaction(EAbortTransactionBehavior AbortBehavior, ERemoteExecutorAbortReason AbortReason, FStringView AbortDescription);
 
 	COREUOBJECT_API void AbortTransactionRequiresDependencies(FStringView Description);
-	COREUOBJECT_API void RollbackTransactionRequiresDependencies(FStringView Description);
 	COREUOBJECT_API void AbortTransactionAndAbandonWork(FStringView Description);
 
 	COREUOBJECT_API void TransactionRequiresMultiServerCommit(FStringView Description);
