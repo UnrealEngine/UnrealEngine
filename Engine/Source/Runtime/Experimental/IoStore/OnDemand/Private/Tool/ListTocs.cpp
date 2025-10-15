@@ -243,6 +243,7 @@ static void ToJson(FJsonWriter JsonWriter, const FOnDemandToc& Toc, EOnDemandToc
 			JsonWriter->WriteObjectStart();
 			JsonWriter->WriteValue(TEXT("Name"), Container.ContainerName);
 			JsonWriter->WriteValue(TEXT("EncryptionKeyGuid"), Container.EncryptionKeyGuid);
+			JsonWriter->WriteValue(TEXT("UTocHash"), LexToString(Container.UTocHash));
 
 			if (EnumHasAnyFlags(Options, EOnDemandTocJsonOptions::TocEntries))
 			{
