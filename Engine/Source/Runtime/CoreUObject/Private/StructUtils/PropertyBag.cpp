@@ -4093,7 +4093,9 @@ bool UPropertyBag::ContainsUserDefinedStruct(const UUserDefinedStruct* UserDefin
 				if (OwnedUserDefinedStruct == UserDefinedStruct
 					|| OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct
 					|| OwnedUserDefinedStruct == UserDefinedStruct->PrimaryStruct
-					|| OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct->PrimaryStruct)
+					|| (OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct->PrimaryStruct
+						&& OwnedUserDefinedStruct->PrimaryStruct != nullptr)
+					)
 				{
 					return true;
 				}
