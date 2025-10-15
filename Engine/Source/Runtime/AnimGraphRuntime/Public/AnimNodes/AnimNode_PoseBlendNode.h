@@ -28,7 +28,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Blend")
 	TObjectPtr<UCurveFloat> CustomCurve;
 
-	UPROPERTY(EditAnywhere, Category = "Blend")
+	UPROPERTY(EditAnywhere, Category = "Blend", BlueprintReadWrite, meta = (PinHiddenByDefault))
 	bool bIgnorePoseAssetSourceAnimationCurves = false;
 
 private:
