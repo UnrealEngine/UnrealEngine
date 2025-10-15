@@ -173,7 +173,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of modules that have referenced this module
 		/// </summary>
-		protected HashSet<UEBuildModule>? ReferenceStackParentModules;
+		public HashSet<UEBuildModule>? ReferenceStackParentModules;
 
 		/// <summary>
 		/// Set of all allowed restricted folder references

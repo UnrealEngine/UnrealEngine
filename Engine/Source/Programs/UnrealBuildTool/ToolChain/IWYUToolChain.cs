@@ -125,6 +125,8 @@ namespace UnrealBuildTool
 			// Arguments.Add("-Xiwyu --no_check_matching_header");
 			Arguments.Add("-Xiwyu --cxx17ns");
 
+			CompileEnvironment.CppCompileWarnings.UnusedWarningLevel = WarningLevel.Off;
+
 			Arguments.Add("-Wno-delete-incomplete");
 			Arguments.Add("-Wno-unknown-warning-option");
 
@@ -237,14 +239,14 @@ namespace UnrealBuildTool
 		{
 			FileItem fileItem = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
 
-			Arguments.Add("-Xiwyu --write_json_path=\"" + fileItem.AbsolutePath.Replace('\\', '/') + "\" ");
+			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
 			if (SourceFile.HasExtension(".cpp"))
 			{
 				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 				{
 					foreach (FileItem InlinedFile in InlinedFiles)
 					{
-						Arguments.Add($"-Xiwyu --check_also={InlinedFile.FullName.Replace('\\', '/')} ");
+						Arguments.Add($"-Xiwyu --check_also={InlinedFile.FullName.Replace('\\', '/')}");
 					}
 				}
 			}
@@ -252,6 +254,7 @@ namespace UnrealBuildTool
 			{
 				// We want to build header files first
 				CompileAction.bIsHighPriority = true;
+				Arguments.Add($"-Xiwyu --check_also=*/{SourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
 			}
 			return fileItem;
 		}
