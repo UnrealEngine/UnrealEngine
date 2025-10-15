@@ -330,6 +330,7 @@ namespace UE::Landscape::Private
 bool ULandscapeComponent::UpdateCachedBounds(bool bInApproximateBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeComponent::UpdateCachedBounds);
+	check(IsInParallelGameThread() || IsInGameThread());
 
 	if ((SubsectionSizeQuads == 0) || (NumSubsections == 0) || (ComponentSizeQuads == 0))
 	{
@@ -402,6 +403,8 @@ bool ULandscapeComponent::UpdateCachedBounds(bool bInApproximateBounds)
 				ParallelForWithExistingTaskContext(MakeArrayView(ContextValues), NumQuadsForMip, MaxBatchSize,
 					[&MipQuadInfos, &CDI, MipQuadsStride, MipTextureSubSectionSize, MipIndex](FMinMaxType& Context, int32 MipQuadIndex)
 					{
+						FTaskTagScope TaskTag(ETaskTag::EParallelGameThread);
+
 						int32 QuadY = MipQuadIndex / MipQuadsStride;
 						int32 QuadX = MipQuadIndex - QuadY * MipQuadsStride;
 						int32 X = QuadX * 2;
