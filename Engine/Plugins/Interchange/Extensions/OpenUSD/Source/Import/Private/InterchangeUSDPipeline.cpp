@@ -65,42 +65,25 @@ namespace UE::InterchangeUsdPipeline::Private
 	{
 		TSet<FString> DisabledTranslatedNodes;
 
-		TFunction<void(const FString&, bool)> RecursiveCollectFilteredTranslatedNodes = nullptr;
-		RecursiveCollectFilteredTranslatedNodes = [&NodeContainer,
-												   AllowedPurposes,
-												   &RecursiveCollectFilteredTranslatedNodes,
-												   &DisabledTranslatedNodes](const FString& NodeUid, bool bDisableSubtree)
-		{
-			const UInterchangeBaseNode* Node = NodeContainer.GetNode(NodeUid);
-			if (!Node)
+		NodeContainer.IterateNodesOfType<UInterchangeSceneNode>(
+			[&DisabledTranslatedNodes, AllowedPurposes](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
 			{
-				return;
-			}
-
-			if (!bDisableSubtree)
-			{
-				EUsdPurpose AuthoredPurpose = EUsdPurpose::Default;
-				bool bHasPurpose = Node->GetInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32&)AuthoredPurpose);
-				if (bHasPurpose && !EnumHasAllFlags(AllowedPurposes, AuthoredPurpose))
+				bool bDisabledPurpose = false;
 				{
-					// Purpose inheritance according to UsdGeomImageable::ComputePurposeInfo seems to be:
-					// - Authored purposes inherit down to prims without any purpose;
-					// - If a prim has any purpose authored on them, that is their "computed purpose", and that is inherited to its children.
-					//
-					// We don't care much about the actual purpose then: We just need to check if any prim/node has a purpose
-					// that is not allowed. If that is the case, we turn off the entire subtree
-					bDisableSubtree = true;
+					EUsdPurpose AuthoredPurpose = EUsdPurpose::Default;
+					bool bHasPurpose = SceneNode->GetInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32&)AuthoredPurpose);
+					if (bHasPurpose && !EnumHasAllFlags(AllowedPurposes, AuthoredPurpose))
+					{
+						bDisabledPurpose = true;
+					}
 				}
-			}
 
-			if (bDisableSubtree)
-			{
-				// Mark the scene translated node as disabled
-				DisabledTranslatedNodes.Add(NodeUid);
-
-				// Mark the asset translated node as disabled
-				if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
+				if (bDisabledPurpose)
 				{
+					// Mark the scene translated node as disabled
+					DisabledTranslatedNodes.Add(NodeUid);
+
+					// Mark the asset translated node as disabled
 					FString AssetNodeUid;
 					if (SceneNode->GetCustomAssetInstanceUid(AssetNodeUid))
 					{
@@ -108,14 +91,7 @@ namespace UE::InterchangeUsdPipeline::Private
 					}
 				}
 			}
-
-			for (const FString& ChildNodeUid : NodeContainer.GetNodeChildrenUids(NodeUid))
-			{
-				RecursiveCollectFilteredTranslatedNodes(ChildNodeUid, bDisableSubtree);
-			}
-		};
-		const bool bDisableSubtree = false;
-		RecursiveCollectFilteredTranslatedNodes(GetPseudoRootTranslatedNodeUid(), bDisableSubtree);
+		);
 
 		// Disable any factory node that targets/references one of our disabled scene nodes.
 		//

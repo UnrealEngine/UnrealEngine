@@ -231,10 +231,6 @@ EUsdPurpose IUsdPrim::GetPurpose(const UsdPrim& Prim, bool bComputed)
 	UsdGeomImageable Geom(Prim);
 	if (Geom)
 	{
-		// Use compute purpose because it depends on the hierarchy:
-		// "If the purpose of </RootPrim> is set to "render", then the effective purpose
-		// of </RootPrim/ChildPrim> will be "render" even if that prim has a different
-		// authored value for purpose."
 		TfToken Purpose;
 		if (bComputed)
 		{

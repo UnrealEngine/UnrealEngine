@@ -3260,7 +3260,7 @@ TArray<UE::FUsdPrim> UsdUtils::GetVisibleChildren(const UE::FUsdPrim& Prim, EUsd
 	TFunction<void(const pxr::UsdPrim& Prim)> RecursivelyCollectVisibleMeshes;
 	RecursivelyCollectVisibleMeshes = [&RecursivelyCollectVisibleMeshes, &VisiblePrims, AllowedPurposes](const pxr::UsdPrim& Prim)
 	{
-		if (!Prim || !EnumHasAllFlags(AllowedPurposes, IUsdPrim::GetPurpose(Prim)))
+		if (!Prim)
 		{
 			return;
 		}
@@ -3278,7 +3278,13 @@ TArray<UE::FUsdPrim> UsdUtils::GetVisibleChildren(const UE::FUsdPrim& Prim, EUsd
 			}
 		}
 
-		VisiblePrims.Add(UE::FUsdPrim{Prim});
+		// We want to only collect meshes from visible purposes, but unlike for the visibility attribute itself,
+		// we don't want to stop traversal due to a hidden purpose, as a child prim may have a different purpose
+		// to its parent
+		if (EnumHasAllFlags(AllowedPurposes, IUsdPrim::GetPurpose(Prim)))
+		{
+			VisiblePrims.Add(UE::FUsdPrim{Prim});
+		}
 
 		for (const pxr::UsdPrim& ChildPrim : Prim.GetFilteredChildren(pxr::UsdTraverseInstanceProxies()))
 		{

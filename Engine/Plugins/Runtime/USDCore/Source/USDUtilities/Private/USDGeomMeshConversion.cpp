@@ -919,12 +919,6 @@ namespace UE::UsdGeomMeshConversion::Private
 		bool bIsInsideSkelRoot
 	)
 	{
-		// Ignore meshes from disabled purposes
-		if (!EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim)))
-		{
-			return true;
-		}
-
 		if (!bSkipVisibility)
 		{
 			// Ignore invisible child meshes.
@@ -980,25 +974,39 @@ namespace UE::UsdGeomMeshConversion::Private
 		// the original AdditionalTransform in place. The alternative is to copy the entire options object...
 		TGuardValue<FTransform> Guard{Options.AdditionalTransform, ChildTransform};
 
+		// Ignore meshes from disabled purposes, but keep traversing regardless.
+		// This because a child purposes can differ from a parent purposes (i.e. we could want to skip a parent mesh, but get a child mesh)
+		const bool bPurposeIsVisible = EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim));
+
 		if (pxr::UsdGeomMesh Mesh = pxr::UsdGeomMesh(Prim))
 		{
 			// We never want to glob up *skinned* meshes inside SkelRoots, as those presumably will be handled by the
 			// UsdSkelSkeletonTranslator and the skeletal data code path.
-			if (!GIsEditor || !bIsInsideSkelRoot || !Prim.HasAPI<pxr::UsdSkelBindingAPI>())
+			if (bPurposeIsVisible && (!GIsEditor || !bIsInsideSkelRoot || !Prim.HasAPI<pxr::UsdSkelBindingAPI>()))
 			{
 				bSuccess = UsdToUnreal::ConvertGeomMesh(Mesh, OutMeshDescription, OutMaterialAssignments, Options);
 			}
 		}
 		// Check for primitive types directly (don't just check for Gprim here because if we get something else like a UsdVolVolume or
 		// UsdGeomBasisCurves ConvertGeomPrimitive will return false and we will dump our MeshDescription)
-		else if (Prim.IsA<pxr::UsdGeomCapsule>() || Prim.IsA<pxr::UsdGeomCone>() || Prim.IsA<pxr::UsdGeomCube>() || Prim.IsA<pxr::UsdGeomCylinder>()
-				 || Prim.IsA<pxr::UsdGeomPlane>() || Prim.IsA<pxr::UsdGeomSphere>())
+		else if (Prim.IsA<pxr::UsdGeomCapsule>() ||
+				 Prim.IsA<pxr::UsdGeomCone>() ||
+				 Prim.IsA<pxr::UsdGeomCube>() ||
+				 Prim.IsA<pxr::UsdGeomCylinder>() ||
+				 Prim.IsA<pxr::UsdGeomPlane>() ||
+				 Prim.IsA<pxr::UsdGeomSphere>())
 		{
-			bSuccess = UsdToUnreal::ConvertGeomPrimitive(Prim, OutMeshDescription, OutMaterialAssignments, Options);
+			if (bPurposeIsVisible)
+			{
+				bSuccess = UsdToUnreal::ConvertGeomPrimitive(Prim, OutMeshDescription, OutMaterialAssignments, Options);
+			}
 		}
 		else if (pxr::UsdGeomPointInstancer PointInstancer = pxr::UsdGeomPointInstancer{Prim})
 		{
-			bSuccess = UsdToUnreal::ConvertPointInstancerToMesh(PointInstancer, OutMeshDescription, OutMaterialAssignments, Options);
+			if (bPurposeIsVisible)
+			{
+				bSuccess = UsdToUnreal::ConvertPointInstancerToMesh(PointInstancer, OutMeshDescription, OutMaterialAssignments, Options);
+			}
 
 			// We never want to step into point instancers when fetching prims for drawing
 			bTraverseChildren = false;
@@ -1042,11 +1050,6 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		// This should always replicate the same traversal pattern of RecursivelyCollapseChildMeshes
 
-		if (!EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim)))
-		{
-			return;
-		}
-
 		if (!bIsFirstPrim)
 		{
 			if (pxr::UsdGeomImageable UsdGeomImageable = pxr::UsdGeomImageable(Prim))
@@ -1062,33 +1065,39 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 		}
 
+		const bool bPurposeIsVisible = EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim));
+
 		bool bTraverseChildren = true;
 
 		if (pxr::UsdGeomPointInstancer PointInstancer = pxr::UsdGeomPointInstancer{Prim})
 		{
-			pxr::SdfPathVector PrototypePaths;
-			if (!PointInstancer.GetPrototypesRel().GetTargets(&PrototypePaths))
+			if (bPurposeIsVisible)
 			{
-				return;
-			}
-
-			pxr::UsdStageRefPtr Stage = Prim.GetStage();
-			for (const pxr::SdfPath& PrototypePath : PrototypePaths)
-			{
-				pxr::UsdPrim PrototypeUsdPrim = Stage->GetPrimAtPath(PrototypePath);
-				if (!PrototypeUsdPrim)
+				pxr::SdfPathVector PrototypePaths;
+				if (!PointInstancer.GetPrototypesRel().GetTargets(&PrototypePaths))
 				{
-					continue;
+					return;
 				}
 
-				const bool bChildIsFirstPrim = false;
-				RecursivelyCollectPrimvars(PrototypeUsdPrim, Options, InOutAllPrimvars, InOutPreferredPrimvars, bChildIsFirstPrim);
+				pxr::UsdStageRefPtr Stage = Prim.GetStage();
+				for (const pxr::SdfPath& PrototypePath : PrototypePaths)
+				{
+					pxr::UsdPrim PrototypeUsdPrim = Stage->GetPrimAtPath(PrototypePath);
+					if (!PrototypeUsdPrim)
+					{
+						continue;
+					}
+
+					const bool bChildIsFirstPrim = false;
+					RecursivelyCollectPrimvars(PrototypeUsdPrim, Options, InOutAllPrimvars, InOutPreferredPrimvars, bChildIsFirstPrim);
+				}
 			}
 
 			// We never want to step into point instancers when fetching prims for drawing
 			bTraverseChildren = false;
 		}
-		if (Prim)
+
+		if (Prim && bPurposeIsVisible)
 		{
 			TArray<TUsdStore<pxr::UsdGeomPrimvar>> Primvars = UsdUtils::GetUVSetPrimvars(Prim, TNumericLimits<int32>::Max());
 
