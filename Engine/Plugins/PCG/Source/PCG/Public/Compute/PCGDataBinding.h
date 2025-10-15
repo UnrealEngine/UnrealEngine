@@ -91,7 +91,11 @@ public:
 
 	/** Computes a description of data for every pin in the compute graph and caches it. */
 	void PrimeDataDescriptionCache();
+
 	bool IsDataDescriptionCachePrimed() const { return bIsDataDescriptionCachePrimed; }
+
+	/** Flushes computed data descriptions. Subsequent attempts to retrieve from the cache will trigger errors. */
+	void FlushDataDescriptionCache();
 
 	/** Computes a description of data for a single pin in the compute graph and caches it. */
 	PCG_API TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin);

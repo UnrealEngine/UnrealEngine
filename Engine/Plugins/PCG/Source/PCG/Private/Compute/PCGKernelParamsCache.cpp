@@ -212,8 +212,8 @@ const FPCGKernelParams* FPCGKernelParamsCache::GetCachedKernelParams(int32 InKer
 
 void FPCGKernelParamsCache::Reset()
 {
-	KernelParams.Reset();
-	OverridableParamDataIndices.Reset();
+	KernelParams.Empty();
+	OverridableParamDataIndices.Empty();
 }
 
 void FPCGKernelParamsCache::CacheOverridableParamDataIndices(FPCGContext* InContext, const UPCGDataBinding* InDataBinding)

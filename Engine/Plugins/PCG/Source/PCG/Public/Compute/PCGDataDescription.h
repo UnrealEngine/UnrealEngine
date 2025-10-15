@@ -93,6 +93,8 @@ struct FPCGKernelAttributeTable
 
 	int32 Num() const { return AttributeTable.Num(); }
 
+	void Empty() { AttributeTable.Empty(); }
+
 #if PCG_KERNEL_LOGGING_ENABLED
 	void DebugLog() const;
 #endif

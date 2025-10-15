@@ -442,6 +442,9 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return false;
 		}
 
+		// After prepare for execute flush the data description cache because the cache uses non-negligible memory.
+		Context->DataBinding->FlushDataDescriptionCache();
+
 		if (Context->AsyncState.ShouldStop())
 		{
 			return false;

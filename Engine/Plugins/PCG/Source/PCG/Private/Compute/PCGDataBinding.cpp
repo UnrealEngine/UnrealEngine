@@ -79,17 +79,20 @@ void UPCGDataBinding::InitializeTables(FPCGContext* InContext)
 void UPCGDataBinding::ReleaseTransientResources()
 {
 	KernelParamsCache.Reset();
-	SourceBufferAttributeToGraphAttributeIndex.Reset();
-	GraphAttributeToSourceBufferAttributeIndex.Reset();
-	SourceBufferToGraphStringKey.Reset();
-	GraphToSourceBufferStringKey.Reset();
-	OutputDataCollection.TaggedData.Reset();
-	InputDataCollection.TaggedData.Reset();
-	MeshSpawnersToPrimitives.Reset();
-	DataToDebug.Reset();
-	DataToInspect.Reset();
-	ContextHandle = nullptr;
-	DataDescriptionCache.Reset();
+	SourceBufferAttributeToGraphAttributeIndex.Empty();
+	GraphAttributeToSourceBufferAttributeIndex.Empty();
+	SourceBufferToGraphStringKey.Empty();
+	GraphToSourceBufferStringKey.Empty();
+	InputDataCollection.TaggedData.Empty();
+	OutputDataCollection.TaggedData.Empty();
+	MeshSpawnersToPrimitives.Empty();
+	CompletedMeshSpawners.Empty();
+	DataToDebug.Empty();
+	DataToInspect.Empty();
+	ContextHandle.Reset();
+	DataDescriptionCache.Empty();
+	AttributeTable.Empty();
+	StringTable.Empty();
 }
 
 void UPCGDataBinding::PrimeDataDescriptionCache()
@@ -117,6 +120,13 @@ void UPCGDataBinding::PrimeDataDescriptionCache()
 	}
 
 	bIsDataDescriptionCachePrimed = true;
+}
+
+void UPCGDataBinding::FlushDataDescriptionCache()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::FlushDataDescriptionCache);
+	DataDescriptionCache.Empty();
+	bIsDataDescriptionCachePrimed = false;
 }
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin)
