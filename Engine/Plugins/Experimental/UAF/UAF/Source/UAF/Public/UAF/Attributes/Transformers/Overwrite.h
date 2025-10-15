@@ -12,7 +12,7 @@
 namespace UE::UAF::Transformers
 {
 	// Attribute value transformer to overwrite values
-	// Accumulate is the initial step within an N-step interpolation: Overwrite, Accumulate0, Accumulate1, ...
+	// Overwrite is the initial step within an N-step interpolation: Overwrite, Accumulate0, Accumulate1, ...
 	// Make sure to also implement variations for Accumulate and Interpolate
 	struct FOverwrite final : public FAttributeValueTransformer
 	{

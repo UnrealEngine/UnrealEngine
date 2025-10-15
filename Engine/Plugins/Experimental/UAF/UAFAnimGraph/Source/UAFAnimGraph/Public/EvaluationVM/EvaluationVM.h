@@ -331,7 +331,7 @@ namespace UE::UAF
 	extern UAFANIMGRAPH_API const FEvaluationVMStackName KEYFRAME_STACK_NAME;
 	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FKeyframeState>)
 
-	// A stack of FAttributeCollectionStack instances used when sampling sequences and blending their results
+	// A stack of FAttributeCollection instances used when sampling sequences and blending their results
 	extern UAFANIMGRAPH_API const FEvaluationVMStackName ATTRIBUTE_STACK_NAME;
 	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FAttributeCollection>)
 }

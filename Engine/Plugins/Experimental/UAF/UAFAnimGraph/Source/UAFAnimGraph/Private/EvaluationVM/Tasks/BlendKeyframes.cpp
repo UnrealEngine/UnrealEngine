@@ -218,8 +218,6 @@ void FAnimNextBlendOverwriteKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationV
 
 	if (VM.GetContext().IsValid())
 	{
-		// Pop our top two poses, we'll re-use the top keyframe for our result
-
 		TUniquePtr<FAttributeCollection> Collection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
 		{
