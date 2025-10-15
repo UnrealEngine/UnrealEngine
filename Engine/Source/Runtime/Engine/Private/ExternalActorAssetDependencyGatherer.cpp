@@ -8,12 +8,12 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Engine/Level.h"
 
-void FExternalActorAssetDependencyGatherer::GatherDependencies(FGatherDependenciesContext& Context) const
+void FExternalActorAssetDependencyGatherer::GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const
 {
-	if (ULevel::GetIsLevelUsingExternalActorsFromAsset(Context.GetAssetData()))
+	if (ULevel::GetIsLevelUsingExternalActorsFromAsset(AssetData))
 	{
-		const FString ExternalActorsPath = ULevel::GetExternalActorsPath(Context.GetAssetData().PackageName.ToString());
-		Context.GetOutDependencyDirectories().Add(ExternalActorsPath);
+		const FString ExternalActorsPath = ULevel::GetExternalActorsPath(AssetData.PackageName.ToString());
+		OutDependencyDirectories.Add(ExternalActorsPath);
 
 		FARFilter Filter;
 		Filter.bRecursivePaths = true;
@@ -21,11 +21,11 @@ void FExternalActorAssetDependencyGatherer::GatherDependencies(FGatherDependenci
 		Filter.PackagePaths.Add(*ExternalActorsPath);
 
 		TArray<FAssetData> FilteredAssets;
-		Context.GetAssetRegistryState().GetAssets(Context.CompileFilter(Filter), {}, FilteredAssets, true);
+		AssetRegistryState.GetAssets(CompileFilterFunc(Filter), {}, FilteredAssets, true);
 
 		for (const FAssetData& FilteredAsset : FilteredAssets)
 		{
-			Context.GetOutDependencies().Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName,
+			OutDependencies.Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName,
 				UE::AssetRegistry::EDependencyProperty::Game  | UE::AssetRegistry::EDependencyProperty::Build });
 		}
 	}
