@@ -17,6 +17,8 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 {
 	using namespace Verse;
 
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	UVerseClass* Class = CastChecked<UVerseClass>(Object->GetClass());
 	VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
 	const VShape::VEntry* Field = Shape.GetField(FieldName);

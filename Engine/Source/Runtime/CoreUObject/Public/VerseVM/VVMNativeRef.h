@@ -11,7 +11,7 @@
 namespace Verse
 {
 
-struct VNativeRef : VCell
+struct AUTORTFM_DISABLE VNativeRef : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;

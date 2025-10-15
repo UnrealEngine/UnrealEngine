@@ -47,8 +47,6 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 
 FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FProperty* Property)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function
@@ -70,7 +68,12 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 		VEnumeration* Enumeration = VerseEnum->Enumeration.Get();
 		V_DIE_UNLESS(EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
 		const uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
-		V_RETURN(Enumeration->GetEnumeratorChecked(*NativeValue));
+		if (*NativeValue < Enumeration->NumEnumerators)
+		{
+			V_RETURN(Enumeration->GetEnumeratorChecked(*NativeValue));
+		}
+		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Enumerator out of range for its enumeration."));
+		return {FOpResult::Error};
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
@@ -351,7 +354,7 @@ template FOpResult VNativeRef::Set<false>(FAllocationContext Context, std::nullp
 namespace
 {
 template <bool bTransactional, typename BaseType, typename FunctionType>
-FOpResult WriteImpl(FAllocationContext Context, BaseType Root, FunctionType F)
+AUTORTFM_DISABLE FOpResult WriteImpl(FAllocationContext Context, BaseType Root, AUTORTFM_IMPLICIT_ENABLE FunctionType F)
 {
 	if constexpr (bTransactional)
 	{
@@ -371,10 +374,8 @@ FOpResult WriteImpl(FAllocationContext Context, BaseType Root, FunctionType F)
 }
 
 template <bool bTransactional, typename BaseType, typename ValueType, typename PropertyType>
-FOpResult SetImpl(FAllocationContext Context, BaseType Base, void* Container, PropertyType* Property, VValue Value)
+AUTORTFM_DISABLE FOpResult SetImpl(FAllocationContext Context, BaseType Base, void* Container, PropertyType* Property, VValue Value)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	TFromVValue<ValueType> NativeValue;
 	FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
 	OP_RESULT_HELPER(Result);
@@ -389,8 +390,6 @@ FOpResult SetImpl(FAllocationContext Context, BaseType Base, void* Container, Pr
 template <bool bTransactional, typename BaseType>
 FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function

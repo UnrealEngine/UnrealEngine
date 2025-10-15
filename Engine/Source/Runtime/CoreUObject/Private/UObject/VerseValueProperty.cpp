@@ -4,6 +4,7 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/PropertyHelper.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -154,6 +155,8 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		return EConvertFromTypeResult::UseSerializeItem;
 	}
 
+	AutoRTFM::UnreachableIfTransactional();
+
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 
 	// Generate the corresponding BPVM property if necessary.
@@ -223,10 +226,16 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 
 		// Convert legacy to VValue
 		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
-		V_DIE_UNLESS(Result.IsReturn());
 
 		// Clean up
 		LegacyProperty->DestroyValue(DeserializedData);
+
+		if (Result.IsError())
+		{
+			UE_LOG(LogProperty, Error, TEXT("Invalid value for %s"), *GetFullName());
+			return EConvertFromTypeResult::CannotConvert;
+		}
+		V_DIE_UNLESS(Result.IsReturn());
 
 		// Store in this property's data value
 		if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())

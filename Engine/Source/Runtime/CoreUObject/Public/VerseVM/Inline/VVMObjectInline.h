@@ -53,6 +53,8 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VShape& Sha
 
 inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	switch (Field.Type)
 	{
 		case EFieldType::Offset:

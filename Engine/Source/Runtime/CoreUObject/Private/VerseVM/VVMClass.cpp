@@ -1361,6 +1361,8 @@ static bool SetFieldsAndConstruct(
 	const VFields& Fields,
 	EValueJSONFormat Format)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	UVerseClass* VerseClass = CastChecked<UVerseClass>(Object->GetClass());
 	VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
 	for (auto&& [FieldName, FieldValue, bIsVar] : Fields)
