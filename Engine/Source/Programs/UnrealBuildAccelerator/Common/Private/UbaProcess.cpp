@@ -1881,7 +1881,7 @@ namespace uba
 		}
 
 		bool affinitySet = false;
-		if (m_messageThread->IsInside())
+		if (m_messageThread && m_messageThread->IsInside())
 		{
 			GroupAffinity aff;
 			if (m_messageThread->GetGroupAffinity(aff))
