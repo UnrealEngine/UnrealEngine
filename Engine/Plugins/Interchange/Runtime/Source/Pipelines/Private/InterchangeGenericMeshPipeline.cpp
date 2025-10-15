@@ -456,6 +456,8 @@ void UInterchangeGenericMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContai
 
 	//Create geometry cache factory nodes
 	ExecutePreImportPipelineGeometryCache();
+
+	FindAndProcessIdenticalStaticMeshLODGroups(InBaseNodeContainer);
 }
 
 void UInterchangeGenericMeshPipeline::ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* InBaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)

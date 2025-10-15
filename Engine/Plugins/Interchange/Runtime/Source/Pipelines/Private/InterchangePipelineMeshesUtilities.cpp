@@ -75,7 +75,7 @@ namespace UE::Private::InterchangeMeshPipeline
 						{
 							int32 LodNumber = FPlatformString::Atoi(*LODXNumber);
 							FString MatchName = ParentUniqueID;
-							
+
 							TArray<FString>& LodChildUids = TmpSceneMeshNodeUidsPerLodParentUidMap.FindOrAdd(MatchName);
 							//Add LOD at the correct index
 							if (LodNumber >= LodChildUids.Num())
@@ -107,6 +107,14 @@ namespace UE::Private::InterchangeMeshPipeline
 			if (LodChildUids.Num() > 1)
 			{
 				SceneMeshNodeUidsPerLodParentUidMap.Add(LodPrefixNodePair);
+
+				//Make sure that the Parent now has the LOD specialization, so that StaticMesh Creation can track the LOD Group instantiation as necessary.
+				// #interchange_lod_rework: rework as needed.
+				const UInterchangeSceneNode* SceneNodeConst = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(LodPrefixNodePair.Key));
+				if (UInterchangeSceneNode* SceneNode = const_cast<UInterchangeSceneNode*>(SceneNodeConst))
+				{
+					SceneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+				}
 			}
 		}
 	}
