@@ -115,7 +115,6 @@ namespace HordeServer.Tests.Streams
 			}
 		}
 
-
 		[TestMethod]
 		public async Task ValidateGetBatchedChangesAsync()
 		{
