@@ -966,7 +966,7 @@ public:
 	ENGINE_API void UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Unregister);
 
 	/** Registers a delegate to be called after the reference skeleton has changed */
-	ENGINE_API void RegisterOnReferenceSkeletonChanged(const FOnSkeletonHierarchyChanged& Delegate);
+	ENGINE_API void RegisterOnReferenceSkeletonChanged(const FOnReferenceSkeletonChanged& Delegate);
 	ENGINE_API void UnregisterOnReferenceSkeletonChanged(FDelegateUserObject Unregister);
 
 	/** Removes the supplied bones from the skeleton */

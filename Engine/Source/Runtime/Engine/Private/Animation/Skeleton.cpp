@@ -1492,7 +1492,7 @@ void USkeleton::UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Unregis
 	OnSkeletonHierarchyChanged.RemoveAll(Unregister);
 }
 
-void USkeleton::RegisterOnReferenceSkeletonChanged(const FOnSkeletonHierarchyChanged& Delegate)
+void USkeleton::RegisterOnReferenceSkeletonChanged(const FOnReferenceSkeletonChanged& Delegate)
 {
 	OnReferenceSkeletonChanged.Add(Delegate);
 }
