@@ -67,6 +67,7 @@ namespace Chaos::Rigids::Async
 
 	UE::Physics::FRigidBodyContainerHandle FRigidBodyContainerAsyncGT::GetContainerHandle() const
 	{
+		check(Scene != nullptr);
 		return UE::Physics::FRigidBodyContainerHandle(Scene->GetSceneHandle(), GetContainerId());
 	}
 
@@ -299,6 +300,7 @@ namespace Chaos::Rigids::Async
 
 	UE::Physics::FRigidBodyContainerHandle FRigidBodyContainerAsyncPT::GetContainerHandle() const
 	{
+		check(Scene != nullptr);
 		return UE::Physics::FRigidBodyContainerHandle(Scene->GetSceneHandle(), GetContainerId());
 	}
 

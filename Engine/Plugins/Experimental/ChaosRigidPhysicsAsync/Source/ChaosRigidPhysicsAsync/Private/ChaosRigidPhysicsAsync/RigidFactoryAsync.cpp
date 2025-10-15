@@ -77,19 +77,23 @@ namespace Chaos::Rigids::Async::Private
 
 	UE::Physics::FRigidSceneHandle CreateSceneFromSolver(FRigidFactoryAsync& InFactory, FPBDRigidsSolver* InSolver)
 	{
+		check(InSolver != nullptr);
 		return FRigidAccessorAsync::CreateSceneFromSolver(InFactory, InSolver);
 	}
 
 	UE::Physics::FRigidBodyHandle CreateBodyFromProxy(const UE::Physics::FRigidSceneHandle& InSceneHandle, FSingleParticlePhysicsProxy* InProxy)
 	{
 		using namespace UE::Physics;
+		check(InProxy != nullptr);
 
 		if (TRigidScenePtr<FGameContextRW> ScenePtr = InSceneHandle.LockRW())
 		{
 			if (FRigidBodyContainerAsyncGT* BodyContainer = GetAsyncBodyContainer(ScenePtr))
 			{
-				FRigidBodyAsyncGT* Body = BodyContainer->CreateRigidBodyForProxy(InProxy);
-				return FRigidBodyHandle(FRigidBodyContainerHandle(InSceneHandle, BodyContainer->GetContainerId()), Body->GetBodyId());
+				if (FRigidBodyAsyncGT* Body = BodyContainer->CreateRigidBodyForProxy(InProxy))
+				{
+					return FRigidBodyHandle(FRigidBodyContainerHandle(InSceneHandle, BodyContainer->GetContainerId()), Body->GetBodyId());
+				}
 			}
 		}
 		return FRigidBodyHandle();
@@ -101,8 +105,10 @@ namespace Chaos::Rigids::Async::Private
 
 		if (TRigidBodyPtr<FGameContextRO> BodyPtr = InBodyHandle.LockRO())
 		{
-			FRigidBodyAsyncGT* Body = GetAsyncBody(BodyPtr);
-			return Body->GetProxy();
+			if (FRigidBodyAsyncGT* Body = GetAsyncBody(BodyPtr))
+			{
+				return Body->GetProxy();
+			}
 		}
 		return nullptr;
 	}

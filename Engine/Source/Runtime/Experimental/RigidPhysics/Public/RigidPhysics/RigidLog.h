@@ -14,7 +14,7 @@ namespace UE::Physics::Private
 	template<typename FuncNameType, typename TypeNameType>
 	UE_INTERNAL inline void LogUnsupportedAPI(const FuncNameType& FuncName, const TypeNameType& TypeName)
 	{
-		// This error means a function is being called in a context where it is not supported.
+		// This warning means a function is being called in a context where it is not supported.
 		// E.g., Calling SetMass from the physics thread.
 		UE_LOGFMT(LogChaosRB, Warning, "{0} not supported on {1}", FuncName, TypeName);
 	}

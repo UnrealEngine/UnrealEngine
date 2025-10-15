@@ -13,8 +13,8 @@
 namespace Chaos::LowLevelTest
 {
 
-	// This test is only intended to be run with an attached sampling profiler
-	// It effectively loops forever, so don't enable it for regular testing
+	// This test is only intended to be run with an attached sampling profiler.
+	// It loops for a very long time to faciliate sampling, so don't enable it for regular testing.
 	TEST_CASE("ChaosAPIBenchmark", "[.LoopForever][ChaosRBPerBodyLock]")
 	{
 		using namespace Chaos;
@@ -70,8 +70,8 @@ namespace Chaos::LowLevelTest
 		Factory.DestroyRigidScene(SceneHandle);
 	}
 
-	// This test is only intended to be run with an attached sampling profiler
-	// It effectively loops forever, so don't enable it for regular testing
+	// This test is only intended to be run with an attached sampling profiler.
+	// It loops for a very long time to faciliate sampling, so don't enable it for regular testing.
 	TEST_CASE("ChaosAPIBenchmark ProxyComparison", "[.LoopForever][ChaosPerBodyLock]")
 	{
 		using namespace Chaos;

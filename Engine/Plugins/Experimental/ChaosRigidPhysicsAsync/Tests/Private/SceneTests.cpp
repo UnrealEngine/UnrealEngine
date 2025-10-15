@@ -71,6 +71,7 @@ namespace Chaos::LowLevelTest
 
 			// Create a rigid body
 			FRigidBodyHandle BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
+			SceneHandle.LockRW()->RegisterRigidBody(BodyHandle);
 
 			// An example callback
 			FTestRigidSceneModifier SceneModifier;
@@ -82,11 +83,10 @@ namespace Chaos::LowLevelTest
 					{
 						// TODO: Still calls the GT functions so it asserts in SingleParticlePhysicsProxy
 						PTBodyPtr->InitTransform(FTransform(FVector(0.0, 0.0, 100.0)));
-
-						// Not Allowed from Simulation scene handle (GT-only)
-						//PTBody.SetM(200.0f);	
 					}
 				};
+
+			SceneHandle.LockRW()->RegisterModifier(&SceneModifier);
 
 			// Tick physics for a while
 			for (int TickIndex = 0; TickIndex < 100; ++TickIndex)
@@ -94,7 +94,10 @@ namespace Chaos::LowLevelTest
 				SceneHandle.LockRW()->Tick(Dt);
 			}
 
+			SceneHandle.LockRW()->UnregisterModifier(&SceneModifier);
+
 			// Destroy the body
+			SceneHandle.LockRW()->UnregisterRigidBody(BodyHandle);
 			SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
 
 			// Destroy the scene
