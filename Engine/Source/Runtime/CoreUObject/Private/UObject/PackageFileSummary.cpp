@@ -7,6 +7,7 @@
 #include "Runtime/Launch/Resources/Version.h"
 #include "Serialization/StructuredArchive.h"
 #include "UObject/Linker.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/UObjectGlobals.h"
 
 FPackageFileSummary::FPackageFileSummary()
@@ -162,14 +163,13 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 					Sum.FileVersionLicenseeUE = GPackageFileLicenseeUEVersion;
 				}
 
-				if (Sum.FileVersionUE < VER_UE4_OLDEST_LOADABLE_PACKAGE || Sum.IsFileVersionTooNew())
+				if (Sum.FileVersionUE < VER_UE4_OLDEST_LOADABLE_PACKAGE 
+					|| (IsEnforcePackageCompatibleVersionCheck() && Sum.IsFileVersionTooNew()))
 				{
 					// We early exit as soon as possible if the fileversion is too old or too new so that changes can
 					// be made to the expected format after this point, and still have older versions of the editor
 					// gracefully abort the load of the newer package rather than crashing. They might crash on format
 					// differences if they try to serialize arrays from the wrong offset.
-					Sum.FileVersionUE.Reset();
-					Sum.FileVersionLicenseeUE = 0;
 					return;
 				}
 

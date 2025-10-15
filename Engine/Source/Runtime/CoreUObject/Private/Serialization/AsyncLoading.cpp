@@ -7834,7 +7834,8 @@ void FAsyncArchive::ReadCallback(bool bWasCancelled, IAsyncReadRequest* Request)
 			FBufferReader Ar(Mem, FMath::Min<int64>(FMaxPackageSummarySize::Value, FileSize),/*bInFreeOnClose=*/ false, /*bIsPersistent=*/ true);
 			FPackageFileSummary Sum;
 			Ar << Sum;
-			if (Ar.IsError() || Sum.TotalHeaderSize > FileSize || Sum.IsFileVersionTooOld())
+			if (Ar.IsError() || Sum.TotalHeaderSize > FileSize
+				|| Sum.IsFileVersionTooOld() || (IsEnforcePackageCompatibleVersionCheck() && Sum.IsFileVersionTooNew()))
 			{
 				SetError();
 				LoadError = ELoadError::CorruptData;
