@@ -1451,7 +1451,7 @@ UViewportInteractionsBehaviorSource* UModeManagerInteractiveToolsContext::GetVie
 
 void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 {
-	if (!ViewportInteractionsBehaviorSource)
+	if (!ViewportInteractionsBehaviorSource && UsesViewportInteractions())
 	{
 		SetBypassAltModifier(false);
 
