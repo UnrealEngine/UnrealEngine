@@ -47,7 +47,8 @@ public class DataValidation : ModuleRules
 				"SourceControl",
 				"UncontrolledChangelists",
 				"RHI",
-				"EditorToolEvents"
+				"EditorToolEvents",
+				"TelemetryUtils",
 			}
 		);
 	}

@@ -9,7 +9,9 @@
 #include "AssetRegistry/AssetDataToken.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "CoreGlobals.h"
 #include "DataValidationChangelist.h"
+#include "DataValidationTelemetry.h"
 #include "EditorValidatorHelpers.h"
 #include "DirectoryWatcherModule.h"
 #include "Editor.h"
@@ -31,6 +33,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeExit.h"
 #include "PackageTools.h"
+#include "TelemetryRouter.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -463,6 +466,17 @@ int32 UEditorValidatorSubsystem::ValidateAssetsWithSettings(
 	const FValidateAssetsSettings& InSettings,
 	FValidateAssetsResults& OutResults) const
 {
+	const double StartTime = FPlatformTime::Seconds();
+	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	UE::Telemetry::DataValidation::FValidateAssets Telemetry(InSettings);
+
+	ON_SCOPE_EXIT
+	{
+		Telemetry.SetResults(Result, OutResults);
+		Telemetry.Duration = FPlatformTime::Seconds() - StartTime;
+		FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
+	};
+
 	FMessageLog DataValidationLog(InSettings.MessageLogName);
 	DataValidationLog.SetCurrentPage(InSettings.MessageLogPageTitle);
 
@@ -472,7 +486,7 @@ int32 UEditorValidatorSubsystem::ValidateAssetsWithSettings(
 		NumMessagesPassingFilterPre = DataValidationLog.NumMessages(*Severity);
 	}
 
-	ValidateAssetsInternal(DataValidationLog, TSet<FAssetData>{AssetDataList}, InSettings, OutResults);
+	Result = ValidateAssetsInternal(DataValidationLog, TSet<FAssetData>{AssetDataList}, InSettings, OutResults);
 	
 	if (const EMessageSeverity::Type* Severity = InSettings.ShowMessageLogSeverity.GetPtrOrNull())
 	{
@@ -1031,6 +1045,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 	const FValidateAssetsSettings& 				Settings,
 	FValidateAssetsResults& 					OutResults) const
 {
+	const double StartTime = FPlatformTime::Seconds();
 	FScopedSlowTask SlowTask(Changelists.Num(), LOCTEXT("DataValidation.ValidatingChangelistTask", "Validating Changelists"));
 	SlowTask.Visibility = ESlowTaskVisibility::Invisible;
 	if (!Settings.bSilent)
@@ -1046,6 +1061,16 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DataValidation.UnableToValidate_PendingAssetRegistry", "Unable to validate changelist while asset registry scan is in progress. Wait until asset discovery is complete."));
 		return EDataValidationResult::NotValidated;
 	}
+
+	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	UE::Telemetry::DataValidation::FValidateAssets Telemetry(Settings);
+
+	ON_SCOPE_EXIT
+	{
+		Telemetry.SetResults(Result, OutResults);
+		Telemetry.Duration = FPlatformTime::Seconds() - StartTime;
+		FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
+	};
 
 	FMessageLog DataValidationLog(Settings.MessageLogName);
 
@@ -1063,14 +1088,14 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 		CL->AddToRoot();
 	}
 	
-	ON_SCOPE_EXIT {
+	ON_SCOPE_EXIT 
+	{
 		for (UDataValidationChangelist* CL : Changelists)
 		{
 			CL->RemoveFromRoot();		
 		}
 	};
 
-	EDataValidationResult Result = EDataValidationResult::NotValidated;
 	for (UDataValidationChangelist* Changelist : Changelists)
 	{
 		FText ValidationMessage = FText::Format(LOCTEXT("DataValidation.ValidatingChangelistMessage", "Validating changelist {0}"), Changelist->Description);

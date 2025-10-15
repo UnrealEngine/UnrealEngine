@@ -20,5 +20,12 @@
 			"Type": "Editor",
 			"LoadingPhase": "PostConfigInit"
 		}
+	],
+	"Plugins" : [
+		{ 
+			"Name": "DataValidation",
+			"Enabled": false,
+			"Optional": true
+		}	
 	]
 }

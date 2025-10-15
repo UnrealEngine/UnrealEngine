@@ -2,12 +2,14 @@
 
 #include "EditorTelemetry.h"
 
+#include "Algo/Copy.h"
 #include "AnalyticsTracer.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
 #include "CollectionManagerModule.h"
 #include "ContentBrowserModule.h"
 #include "ContentBrowserTelemetry.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "DataValidationTelemetry.h"
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "Editor.h"
@@ -25,6 +27,7 @@
 #include "StudioTelemetry.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "TelemetryRouter.h"
+#include "Templates/Greater.h"
 #include "UObject/ICookInfo.h"
 #include "UnrealEdGlobals.h"
 #include "Virtualization/VirtualizationSystem.h"
@@ -42,6 +45,45 @@ namespace Private
 		{
 		}
 	};
+}
+
+namespace UE::Telemetry::DataValidation
+{
+	inline const TCHAR* LexToString(EDataValidationResult Result)
+	{
+		switch (Result)
+		{
+			default:
+			case EDataValidationResult::NotValidated: return TEXT("NotValidated");
+			case EDataValidationResult::Invalid: return TEXT("Invalid");
+			case EDataValidationResult::Valid: return TEXT("Valid");
+		}
+	}
+
+	inline const TCHAR* LexToString(EDataValidationUsecase Usecase)
+	{
+		switch (Usecase)
+		{
+			default:
+			case EDataValidationUsecase::None: return TEXT("None");
+			case EDataValidationUsecase::Manual: return TEXT("Manual");
+			case EDataValidationUsecase::Commandlet: return TEXT("Commandlet");
+			case EDataValidationUsecase::Save: return TEXT("Save");
+			case EDataValidationUsecase::PreSubmit: return TEXT("PreSubmit");
+			case EDataValidationUsecase::Script: return TEXT("Script");
+		}
+	}
+
+	inline const TCHAR* LexToString(EValidationMode Mode)
+	{
+		switch (Mode)
+		{
+			default:
+			case EValidationMode::Unknown: return TEXT("Unknown");
+			case EValidationMode::Editor: return TEXT("Editor");
+			case EValidationMode::Commandlet: return TEXT("Commandlet");
+		}
+	}
 }
 
 const TCHAR* LexToString(ECollectionTelemetryAssetAddedWorkflow Enum)
@@ -1092,6 +1134,61 @@ void FEditorTelemetry::StartSession()
 					{ TEXT("JournalMaximumSize"), Data.JournalMaximumSize},
 				});
 			});
+	}
+
+	// Data validation telemetry
+	{
+		using namespace UE::Telemetry;
+		using namespace UE::Telemetry::DataValidation;
+
+		Router.OnTelemetry<FValidateAssets>([this](const FValidateAssets& Data){
+			FString ValidatorStats;
+			{
+				::Private::FAnalyticsJsonWriter J(&ValidatorStats);
+				J.WriteObjectStart();
+				TArray<TPair<FTopLevelAssetPath, FValidatorStatistics>> Stats;
+				Algo::Copy(Data.ValidatorStatistics, Stats);
+				Algo::SortBy(Stats, 
+					[](const TPair<FTopLevelAssetPath, FValidatorStatistics>& Pair) { return Pair.Value.AssetsValidated + Pair.Value.AssetsAddedForValidation; },
+					TGreater<int32>{});
+				for (const TPair<FTopLevelAssetPath, FValidatorStatistics>& Pair : MakeArrayView(Stats).Left(10))
+				{
+					J.WriteObjectStart(WriteToString<256>(Pair.Key).ToView());
+					J.WriteValue(TEXT("NumAssetsValidated"), Pair.Value.AssetsValidated);
+					J.WriteValue(TEXT("NumAssetsAddedForValidation"), Pair.Value.AssetsAddedForValidation);
+					J.WriteObjectEnd();
+				}
+				J.WriteObjectEnd();
+				J.Close();
+			}
+			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.DataValidation.ValidateAssets"), 
+			{
+				{ TEXT("SchemaVersion"), 1 },
+				{ TEXT("Duration"), Data.Duration },
+				{ TEXT("Mode"), LexToString(Data.Mode) },
+				{ TEXT("Result"), LexToString(Data.Result) },
+				{ TEXT("SkipExcludedDirectories"), Data.bSkipExcludedDirectories },
+				{ TEXT("ValidationUsecase"), LexToString(Data.ValidationUsecase) },
+				{ TEXT("LoadAssetsForValidation"), Data.bLoadAssetsForValidation },
+				{ TEXT("UnloadAssetsLoadedForValidation"), Data.bUnloadAssetsLoadedForValidation },
+				{ TEXT("LoadExternalObjectsForValidation"), Data.bLoadExternalObjectsForValidation },
+				{ TEXT("CaptureAssetLoadLogs"), Data.bCaptureAssetLoadLogs },
+				{ TEXT("CaptureLogsDuringValidation"), Data.bCaptureLogsDuringValidation },
+				{ TEXT("CaptureWarningsDuringValidationAsErrors"), Data.bCaptureWarningsDuringValidationAsErrors },
+				{ TEXT("MaxAssetsToValidate"), Data.MaxAssetsToValidate },
+				{ TEXT("ValidateReferencersOfDeletedAssets"), Data.bValidateReferencersOfDeletedAssets },
+				{ TEXT("NumRequested"), Data.NumRequested },
+				{ TEXT("NumExternalObjects"), Data.NumExternalObjects },
+				{ TEXT("NumChecked"), Data.NumChecked },
+				{ TEXT("NumValid"), Data.NumValid },
+				{ TEXT("NumInvalid"), Data.NumInvalid },
+				{ TEXT("NumSkipped"), Data.NumSkipped },
+				{ TEXT("NumWarnings"), Data.NumWarnings },
+				{ TEXT("NumUnableToValidate"), Data.NumUnableToValidate },
+				{ TEXT("AssetLimitReached"), Data.bAssetLimitReached },
+				{ TEXT("ValidatorStatistics"), ValidatorStats },
+			});
+		});
 	}
 
 	{
