@@ -129,7 +129,7 @@ protected:
 	
 	void LoadPageCommand(const TArray<FString>& InArgs);
 	void UnloadPageCommand(const TArray<FString>& InArgs);
-	void PlayPageCommand(const TArray<FString>& InArgs, bool bInPreview);
+	void PlayPageCommand(const TArray<FString>& InArgs, EAvaRundownPagePlayType InPlayType);
 	void ContinuePageCommand(const TArray<FString>& InArgs, bool bInPreview);
 	void PlayNextPageCommand(const TArray<FString>& InArgs, bool bInPreview);
 	void StopPageCommand(const TArray<FString>& InArgs, bool bInPreview, bool bInForce);

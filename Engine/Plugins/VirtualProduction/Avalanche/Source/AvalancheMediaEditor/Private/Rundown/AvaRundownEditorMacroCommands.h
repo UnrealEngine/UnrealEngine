@@ -25,7 +25,8 @@ enum class EAvaRundownEditorMacroCommand : uint8
 	TakeToProgram,
 	StopPageTransition,
 	StartChannel,
-	StopChannel
+	StopChannel,
+	PreviewFrame
 };
 
 struct FAvaRundownEditorMacroCommands
