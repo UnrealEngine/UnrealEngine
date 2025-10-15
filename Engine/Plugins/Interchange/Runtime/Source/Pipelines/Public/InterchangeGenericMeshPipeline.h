@@ -494,6 +494,15 @@ private:
 	/* Geometry cache API END                                               */
 	/************************************************************************/
 
+	/**
+	* Works on Static Mesh Factory Nodes that are LOD Groups.
+	* Finds identical LOD groups. DisableS 'duplicate' StaticMeshFactoryNodes. Sets Substitute UIDs for disabled nodes.
+	* Finds Identical LOD group based on Meshes and their transforms related to the LOD Group Node for now.
+	* bBakeMeshes==false is a criteria.
+	* #interchange_lod_rework
+	*/
+	UE_API void FindAndProcessIdenticalStaticMeshLODGroups(const UInterchangeBaseNodeContainer* InBaseNodeContainer);
+
 public:
 
 		UE_API virtual void PostLoad() override;

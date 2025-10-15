@@ -216,6 +216,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	UE_API bool SetCustomMaxLumenMeshCards(const int32& AttributeValue, bool bAddApplyDelegate = true);
 
+
+	/**
+	* Currently specifically used for LOD group nodes.
+	* If an LOD Group is identified as identical to another one (when bakeMesh is turned off),
+	*	then said LOD Group's asset won't be created and the substitute UID will be set to the FactoryNode that's identical to the one at hand.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool SetCustomSubstituteUID(const FString& AttributeValue);
+
+	/**
+	* Gets the Substitute UID, said UID can be used to acquire an identical FactoryNode.
+	* (for more see SetCustomSubstituteUID)
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
+	UE_API bool GetCustomSubstituteUID(FString& AttributeValue) const;
+
+
 private:
 	UE_API virtual void FillAssetClassFromAttribute() override;
 	UE_API virtual bool SetNodeClassFromClassAttribute() override;
@@ -233,6 +250,7 @@ private:
 	const UE::Interchange::FAttributeKey Macro_CustomMaxLumenMeshCardsKey = UE::Interchange::FAttributeKey(TEXT("MaxLumenMeshCards"));
 	const UE::Interchange::FAttributeKey Macro_CustomBuildNaniteKey = UE::Interchange::FAttributeKey(TEXT("BuildNanite"));
 	const UE::Interchange::FAttributeKey Macro_CustomAutoComputeLODScreenSizesKey = UE::Interchange::FAttributeKey(TEXT("AutoComputeLODScreenSizes"));
+	const UE::Interchange::FAttributeKey Macro_CustomSubstituteUIDKey = UE::Interchange::FAttributeKey(TEXT("SubstituteUID"));
 
 
 	UE::Interchange::TArrayAttributeHelper<float> LODScreenSizes;

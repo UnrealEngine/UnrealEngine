@@ -482,3 +482,13 @@ bool UInterchangeStaticMeshFactoryNode::FillCustomMaxLumenMeshCardsFromAsset(UOb
 {
 	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(MaxLumenMeshCards, int32, MaxLumenMeshCards);
 }
+
+bool UInterchangeStaticMeshFactoryNode::SetCustomSubstituteUID(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SubstituteUID, FString)
+}
+
+bool UInterchangeStaticMeshFactoryNode::GetCustomSubstituteUID(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SubstituteUID, FString)
+}
