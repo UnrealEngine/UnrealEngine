@@ -76,6 +76,7 @@ public:
 		TSharedPtr<IPCGRuntimePrimitiveFactory> PrimitiveFactory;
 		uint32 NumInstancesAllPrimitives = 0;
 		uint32 NumCustomFloatsPerInstance = 0;
+		uint32 Seed = 42;
 		TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;
 		TWeakPtr<FPCGContextHandle> ContextHandle;
 	};
@@ -113,6 +114,7 @@ protected:
 
 	uint32 NumInstancesAllPrimitives = 0;
 	uint32 NumCustomFloatsPerInstance = 0;
+	uint32 Seed = 42;
 
 	TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;
 	uint64 DataProviderGeneration = 0;

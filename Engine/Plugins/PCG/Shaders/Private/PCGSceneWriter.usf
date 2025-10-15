@@ -15,6 +15,23 @@ StructuredBuffer<uint> InWriteCounters;
 uint InPrimitiveId;
 uint InCustomDataCount;
 uint InPayloadDataFlags;
+uint InSeed;
+
+// This follows the implementation in PCGHelpers.
+uint ComputeSeed(uint A, uint B)
+{
+	return ((A * 196314165U) + 907633515U) ^ ((B * 73148459U) + 453816763U);
+}
+
+// This follows the implementation in FRandomStream.
+float FRand(inout uint InOutSeed)
+{
+	InOutSeed = (InOutSeed * 196314165U) + 907633515U;
+	
+	const float Result = asfloat(0x3F800000U | (InOutSeed >> 9));
+
+	return Result - 1.0f;
+}
 
 void CullInstance(uint InstanceId)
 {
@@ -51,6 +68,8 @@ void SceneWriter_CS(const uint ThreadId : SV_DispatchThreadID)
 	LocalToWorld[3] = float4(0.0f, 0.0f, 0.0f, 1.0f);
 	LocalToWorld = transpose(LocalToWorld);
 
+	uint Seed = ComputeSeed(InSeed, InstanceId);
+
 	// todo_pcg: We should write local space transforms to the instance data buffer from the SM Spawner and use InitializeInstanceSceneData (non-WS) here instead.
 	InitializeInstanceSceneDataWS(
 		InstanceId,
@@ -58,7 +77,7 @@ void SceneWriter_CS(const uint ThreadId : SV_DispatchThreadID)
 		LocalInstanceId,
  		InPayloadDataFlags,
  		InCustomDataCount,
- 		/*RandomId=*/0.0f,
+ 		FRand(Seed),
 		DFFromTileOffset(LWCPromote(LocalToWorld))
 	);
 	

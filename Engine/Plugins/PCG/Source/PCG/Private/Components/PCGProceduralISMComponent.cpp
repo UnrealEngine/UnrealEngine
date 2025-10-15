@@ -12,6 +12,7 @@
 #include "InstanceDataSceneProxy.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "NaniteSceneProxy.h"
+#include "PrimitiveComponentHelper.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
@@ -338,6 +339,9 @@ void UPCGProceduralISMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
 
 void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProxyDesc& OutSceneProxyDesc) const
 {
+	const UWorld* World = GetWorld();
+	const bool bHasPerInstanceRandom = ensure(World && World->Scene) && FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(*this, World->Scene->GetShaderPlatform()).bAnyMaterialHasPerInstanceRandom;
+
 	FInstanceSceneDataBuffers InstanceSceneDataBuffers(/*InbInstanceDataIsGPUOnly=*/true);
 	{
 		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
@@ -351,6 +355,7 @@ void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProx
 		ProxyData.InstanceLocalBounds[0] = GetStaticMesh()->GetBounds();
 
 		ProxyData.Flags.bHasPerInstanceCustomData = ProxyData.NumCustomDataFloats > 0;
+		ProxyData.Flags.bHasPerInstanceRandom = bHasPerInstanceRandom;
 
 		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 		InstanceSceneDataBuffers.ValidateData();
