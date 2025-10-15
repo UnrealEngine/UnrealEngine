@@ -19,18 +19,27 @@
 Texture2D<float4> InPackedGrassMaps;
 
 // Grass maps output. Each slice is a single grass combined grass map.
-// Dimension is (NumComponentsX * InLandscapeComponentResolution, NumComponentsY * InLandscapeComponentResolution, NumGrassMaps).
+// Each component is an inner grid cell. Res is vert count and includes outer edges, so a row/col is removed from each internal boundary.
 //
-//                                    -------------
-//                                  -------------  |
-//                                 |             | |
-//        Num Comps Y *            |             | |
-//  InLandscapeComponentResolution |             | |
-//                                 |             | |
-//                                 |             |-  NumGrassMaps
-//                                  -------------
-//                                  Num Comps X *
-//                         InLandscapeComponentResolution
+//                         -------------------------------
+//                       -------------------------------  |
+//                      |  Res-1  |  Res-1  |    Res    | |
+//                      |         |         |           | |
+//  (Res-1) * NumTilesY |Res-1    |         |           | |
+//         + 1          |         |         |           | |
+//                      |---------+---------+-----------| |
+//                      |         |         |           | |
+//                      |Res-1    |         |           | |
+//                      |         |         |           | |
+//                      |         |         |           | |
+//                      |---------+---------+-----------| |
+//                      |         |         |           | |
+//                      |         |         |           | |
+//                      |Res      |         |           | |
+//                      |         |         |           | |
+//                      |         |         |           |-  NumGrassMaps slices
+//                       -------------------------------
+//                            (Res-1) * NumTilesX + 1
 //
 RWTexture2DArray<float> OutUnpackedGrassMaps;
 
@@ -38,8 +47,8 @@ RWTexture2DArray<float> OutUnpackedGrassMaps;
 RWTexture2D<float> OutUnpackedHeight;
 
 int4 InLinearTileIndexToComponentIndex[PCG_MAX_NUM_LANDSCAPE_COMPONENTS]; // Only x component used, 16 byte alignment on arrays
-uint InNumTilesX;
-uint InLandscapeComponentResolution;
+uint2 InNumTiles;
+uint InLandscapeComponentResolution; // One texel per vert, so number of quads + 1
 uint InNumGrassMapPasses;
 float3 InLandscapeGridScale; // x == LS Actor DrawScale.X, y == LS Actor DrawScale.y, z == LS Actor DrawScale.z / 128.0f (ZSCALE)
 float InLandscapeLocationZ;
@@ -56,13 +65,21 @@ void PCGGrassMapUnpacker_CS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	// The rendered landscape components in the input are not in any particular order, so lookup which component index for this output tile.
-	const uint2 TileCoords = DispatchThreadId.xy / InLandscapeComponentResolution;
-	const uint TileLinearIndex = TileCoords.y * InNumTilesX + TileCoords.x;
+	// Clamp because we are dividing by resolution-1 and last col/row of texture will overflow.
+	const uint2 TileCoords = min(DispatchThreadId.xy / (InLandscapeComponentResolution - 1u), InNumTiles - 1u);
+
+	const uint TileLinearIndex = TileCoords.y * InNumTiles.x + TileCoords.x;
 	const int ComponentIndex = InLinearTileIndexToComponentIndex[TileLinearIndex][0];
 
 	// Invalid component index means there was no component present for this output tile.
 	if (ComponentIndex == -1)
 	{
+		// First layer of threads also deals with height.
+		if (InOutputHeight == 1 && DispatchThreadId.z == 0)
+		{
+			OutUnpackedHeight[DispatchThreadId.xy] = 0.0f;
+		}
+
 		OutUnpackedGrassMaps[DispatchThreadId] = 0.0f;
 		return;
 	}
@@ -71,7 +88,10 @@ void PCGGrassMapUnpacker_CS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint GrassMapIndex = DispatchThreadId.z;
 	const uint PassIndex = (GrassMapIndex + 2) / 4;
 	const uint ComponentXOffset = (ComponentIndex * InNumGrassMapPasses + PassIndex) * InLandscapeComponentResolution;
-	const uint2 InputCoords = uint2(DispatchThreadId.x % InLandscapeComponentResolution + ComponentXOffset, DispatchThreadId.y % InLandscapeComponentResolution);
+
+	// Coordinates into packed data which are laid out horizontally (see above).
+	const uint2 LocalTileCoords = uint2(DispatchThreadId.x - TileCoords.x * (InLandscapeComponentResolution - 1), DispatchThreadId.y - TileCoords.y * (InLandscapeComponentResolution - 1));
+	const uint2 InputCoords = uint2(LocalTileCoords.x + ComponentXOffset, LocalTileCoords.y);
 
 	// Heights. The first layer threads also deal with height.
 	if (InOutputHeight == 1 && DispatchThreadId.z == 0)

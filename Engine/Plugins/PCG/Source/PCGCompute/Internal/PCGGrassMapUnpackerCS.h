@@ -23,7 +23,7 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutUnpackedHeight)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, OutUnpackedGrassMaps)
 		SHADER_PARAMETER_ARRAY(FIntVector4, InLinearTileIndexToComponentIndex, [MaxNumLandscapeComponents])
-		SHADER_PARAMETER(uint32, InNumTilesX)
+		SHADER_PARAMETER(FUintVector2, InNumTiles)
 		SHADER_PARAMETER(uint32, InLandscapeComponentResolution)
 		SHADER_PARAMETER(uint32, InNumGrassMapPasses)
 		SHADER_PARAMETER(FVector3f, InLandscapeGridScale)
