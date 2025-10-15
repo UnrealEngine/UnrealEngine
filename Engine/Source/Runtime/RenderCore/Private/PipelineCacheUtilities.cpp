@@ -2,6 +2,8 @@
 #include "PipelineCacheUtilities.h"
 
 #if UE_WITH_PIPELINE_CACHE_UTILITIES
+#include "Algo/Accumulate.h"
+#include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Misc/Compression.h"
 #include "Misc/SecureHash.h"
@@ -389,6 +391,52 @@ bool UE::PipelineCacheUtilities::LoadStableKeysFile(const FStringView& Filename,
 }
 
 #if WITH_EDITOR
+
+uint32 UE::PipelineCacheUtilities::LoadMultipleStableKeysFiles(TArrayView<const FStringView> FileNames, FStableShaderSet& StableMap)
+{
+	TArray<TArray<FStableShaderKeyAndValue>> StableArrays;
+	StableArrays.AddDefaulted(FileNames.Num());
+	ParallelFor(FileNames.Num(), [&StableArrays, &FileNames](int32 Index) { LoadStableKeysFile(FileNames[Index], StableArrays[Index]); });
+	uint32 MergedCount = 0;
+
+	if (StableArrays.Num() > 0)
+	{
+		// Since stable keys are saved from a TSet, we assume that a single array does not have non-unique members, so add the largest one first in the most optimal manner
+		StableArrays.Sort([](const TArray<FStableShaderKeyAndValue>& A, const TArray<FStableShaderKeyAndValue>& B) { return (A.Num() > B.Num()); });
+
+		const int32 StableArrayCount = Algo::TransformAccumulate(StableArrays, &TArray<FStableShaderKeyAndValue>::Num, 0);
+		StableMap.Reserve(StableMap.Num() + StableArrayCount);
+
+		bool bFirst = true;
+		for (const TArray<FStableShaderKeyAndValue>& StableArray : StableArrays)
+		{
+			// If this file had any data, increase merged file counter
+			MergedCount += StableArray.IsEmpty() ? 0 : 1;
+
+			if (bFirst)
+			{
+				bFirst = false;
+				for (const FStableShaderKeyAndValue& Shader : StableArray)
+				{
+					StableMap.Add(MakeUnique<FStableShaderKeyAndValue>(Shader));
+				}
+			}
+			else
+			{
+				for (const FStableShaderKeyAndValue& Shader : StableArray)
+				{
+					// Double lookup to avoid MakeUnique for duplicates
+					if (!StableMap.ContainsByHash(GetTypeHash(Shader), Shader))
+					{
+						StableMap.Add(MakeUnique<FStableShaderKeyAndValue>(Shader));
+					}
+				}
+			}
+		}
+	}
+
+	return MergedCount;
+}
 
 bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename, const FStableShaderSet& Values)
 {

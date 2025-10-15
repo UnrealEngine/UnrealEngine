@@ -149,42 +149,8 @@ static void LoadStableShaderKeys(TArray<FStableShaderKeyAndValue>& StableArray, 
 
 static void LoadStableShaderKeysMultiple(FStableShaderSet& StableMap, TArrayView<const FStringView> FileNames)
 {
-	TArray<TArray<FStableShaderKeyAndValue>> StableArrays;
-	StableArrays.AddDefaulted(FileNames.Num());
-	ParallelFor(FileNames.Num(), [&StableArrays, &FileNames](int32 Index) { LoadStableShaderKeys(StableArrays[Index], FileNames[Index]); });
-
-	if (StableArrays.Num() > 0)
-	{
-		// Since stable keys are saved from a TSet, we assume that a single array does not have non-unique members, so add the largest one first in the most optimal manner
-		StableArrays.Sort([](const TArray<FStableShaderKeyAndValue>& A, const TArray<FStableShaderKeyAndValue>& B) { return (A.Num() > B.Num()); });
-
-		const int32 StableArrayCount = Algo::TransformAccumulate(StableArrays, &TArray<FStableShaderKeyAndValue>::Num, 0);
-		StableMap.Reserve(StableMap.Num() + StableArrayCount);
-
-		bool bFirst = true;
-		for (const TArray<FStableShaderKeyAndValue>& StableArray : StableArrays)
-		{
-			if (bFirst)
-			{
-				bFirst = false;
-				for (const FStableShaderKeyAndValue& Shader : StableArray)
-				{
-					StableMap.Add(MakeUnique<FStableShaderKeyAndValue>(Shader));
-				}
-			}
-			else
-			{
-				for (const FStableShaderKeyAndValue& Shader : StableArray)
-				{
-					// Double lookup to avoid MakeUnique for duplicates
-					if (!StableMap.ContainsByHash(GetTypeHash(Shader), Shader))
-					{
-						StableMap.Add(MakeUnique<FStableShaderKeyAndValue>(Shader));
-					}
-				}
-			}
-		}
-	}
+	// This is now available in PipelineCacheUtilities
+	UE::PipelineCacheUtilities::LoadMultipleStableKeysFiles(FileNames, StableMap);
 }
 
 // Version optimized for ExpandPSOSC
