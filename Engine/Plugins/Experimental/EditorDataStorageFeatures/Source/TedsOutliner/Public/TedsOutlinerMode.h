@@ -13,32 +13,6 @@
 
 namespace UE::Editor::Outliner
 {
-// TEDS-Outliner TODO: This can probably be moved to a more generic location for all TEDS related drag drops?
-class FTedsRowDragDropOp : public FDecoratedDragDropOp
-{
-public:
-	DRAG_DROP_OPERATOR_TYPE(FTedsRowDragDropOp, FDecoratedDragDropOp)
-
-	/** Rows we are dragging */
-	TArray<DataStorage::RowHandle> DraggedRows;
-
-	void Init(const TArray<DataStorage::RowHandle>& InRowHandles)
-	{
-		DraggedRows = InRowHandles;
-	}
-
-	static TSharedRef<FTedsRowDragDropOp> New(const TArray<DataStorage::RowHandle>& InRowHandles)
-	{
-		TSharedRef<FTedsRowDragDropOp> Operation = MakeShareable(new FTedsRowDragDropOp);
-		
-		Operation->Init(InRowHandles);
-		Operation->SetupDefaults();
-		Operation->Construct();
-		
-		return Operation;
-	}
-};
-
 /*
  * TEDS driven Outliner mode where the Outliner is populated using the results of the RowHandleQueries passed in.
  * See CreateGenericTEDSOutliner() for example usage
