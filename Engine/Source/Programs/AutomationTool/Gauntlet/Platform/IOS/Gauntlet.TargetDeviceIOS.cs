@@ -461,7 +461,7 @@ namespace Gauntlet
 			}
 
 			// The same applies here for the --list
-			if (Result.Output.Contains(ListProjectSaved))
+			if (Result.Output.Contains(ProjectSavedDirectory))
 			{
 				Result = ExecuteIOSDeployCommand(CleanProject);
 				Result.WaitForExit();
