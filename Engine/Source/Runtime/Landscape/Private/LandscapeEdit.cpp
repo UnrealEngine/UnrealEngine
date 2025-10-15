@@ -7179,12 +7179,6 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 			}
 		}
 
-		if ((CurrentWeightmapTexture != nullptr) && CVarStripLayerTextureMipsOnLoad->GetBool())
-		{
-			// sanity check - only final weightmaps are allowed more than one mip
-			ensure((CurrentWeightmapTexture->Source.GetNumMips() == 1) || bIsFinalWeightmap);
-		}
-
 		bool NeedsUpdateResource = false;
 		// No suitable weightmap texture
 		if (CurrentWeightmapTexture == nullptr)
@@ -7208,7 +7202,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 			}
 			else
 			{
-				// sanity check - only final weightmaps are allowed more than one mip
+				// sanity check - only final weightmaps are allowed more than one mip after creation
 				check(CurrentWeightmapTexture->Source.GetNumMips() == 1);
 			}
 
@@ -7220,6 +7214,11 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 			CurrentWeightmapUsage = TargetProxy->WeightmapUsageMap.Add(CurrentWeightmapTexture, TargetProxy->CreateWeightmapUsage());
 			CurrentWeightmapUsage->LayerGuid = InEditLayerGuid;
 			// UE_LOG(LogLandscape, Log, TEXT("Making a new texture %s"), *CurrentWeightmapTexture->GetName());
+		}
+		else
+		{
+			// sanity check - only final weightmaps are allowed more than one mip (except if we load old data with CVarStripLayerTextureMipsOnLoad set to false)
+			check(!CVarStripLayerTextureMipsOnLoad->GetBool() || (CurrentWeightmapTexture->Source.GetNumMips() == 1) || bIsFinalWeightmap);
 		}
 
 		NewComponentWeightmapTexturesUsage.Add(CurrentWeightmapUsage);
@@ -7249,8 +7248,6 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 					// Copy the data
 					if (ensure(DataInterface != nullptr)) // it's not safe to skip the copy
 					{
-						// sanity check - only final weightmaps are allowed more than one mip
-						ensure((CurrentWeightmapTexture->Source.GetNumMips() == 1) || bIsFinalWeightmap);
 						DataInterface->CopyTextureChannel(CurrentWeightmapTexture, ChanIdx, OldWeightmapTexture, AllocInfo.WeightmapTextureChannel);
 						DataInterface->ZeroTextureChannel(OldWeightmapTexture, AllocInfo.WeightmapTextureChannel);
 						// UE_LOG(LogLandscape, Log, TEXT("Copying old channel (%s).%d to new channel (%s).%d"), *OldWeightmapTexture->GetName(), AllocInfo.WeightmapTextureChannel, *CurrentWeightmapTexture->GetName(), ChanIdx);
