@@ -50,10 +50,6 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
  	int32 MinValueDb = FMath::Min(static_cast<int32>(Style->ValueRangeDb.X), static_cast<int32>(Style->ValueRangeDb.Y));
  	int32 MaxValueDb = FMath::Max(static_cast<int32>(Style->ValueRangeDb.Y), static_cast<int32>(Style->ValueRangeDb.Y));
  
- 	// Snap the min/max values to the nearest hash 
- 	MaxValueDb -= MaxValueDb % DecibelsPerHash;
- 	MinValueDb -= MinValueDb % DecibelsPerHash;
- 
  	const float ValueDeltaDb = MaxValueDb - MinValueDb;
 
 	// Draw the background image
@@ -167,7 +163,8 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 
 		const int32 ValueDelta = MaxValueDb - MinValueDb;
 
-		int32 CurrentHashValue = MaxValueDb;
+		// Round down MaxValueDb to find the first hash mark to draw:
+		int32 CurrentHashValue = DecibelsPerHash * FMath::FloorToInt32(float(MaxValueDb) / float(DecibelsPerHash));
 		while (CurrentHashValue >= MinValueDb)
 		{
 			// Get the fractional value for hash mark

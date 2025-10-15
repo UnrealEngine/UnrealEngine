@@ -163,6 +163,8 @@ namespace AudioWidgets
 			.bIsVisible = true
 		};
 
+		FLoudnessMeterWidgetView::FLoudnessScaleParams LoudnessScaleParams;
+
 		FLoudnessMeterWidgetView::FLoudnessMetric LoudnessMetrics[] =
 		{
 			{
@@ -200,6 +202,22 @@ namespace AudioWidgets
 					{
 						FLoudnessMeterRackUnitSettings& LoudnessMeterSettings = SettingsHelper.GetRackUnitSettings();
 						LoudnessMeterSettings.bDisplayAnalysisTimer = !LoudnessMeterSettings.bDisplayAnalysisTimer;
+						SettingsHelper.SaveConfig();
+					});
+
+				LoudnessScaleParams.Range.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().LoudnessScaleRange; });
+				LoudnessScaleParams.OnRangeValueChanged.BindLambda([=](int Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleRange = Value; });
+				LoudnessScaleParams.OnRangeValueCommitted.BindLambda([=](int Value, ETextCommit::Type CommitType)
+					{
+						SettingsHelper.GetRackUnitSettings().LoudnessScaleRange = Value;
+						SettingsHelper.SaveConfig();
+					});
+
+				LoudnessScaleParams.Offset.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().LoudnessScaleOffset; });
+				LoudnessScaleParams.OnOffsetValueChanged.BindLambda([=](int Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleOffset = Value; });
+				LoudnessScaleParams.OnOffsetValueCommitted.BindLambda([=](int Value, ETextCommit::Type CommitType)
+					{
+						SettingsHelper.GetRackUnitSettings().LoudnessScaleOffset = Value;
 						SettingsHelper.SaveConfig();
 					});
 
@@ -271,6 +289,7 @@ namespace AudioWidgets
 		}
 
 		LoudnessMeterWidgetView.InitTimerPanel(TimerPanelParams);
+		LoudnessMeterWidgetView.InitLoudnessScale(LoudnessScaleParams);
 		for (const FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
 		{
 			LoudnessMeterWidgetView.AddLoudnessMetric(LoudnessMetric);

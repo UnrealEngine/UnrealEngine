@@ -41,10 +41,25 @@ namespace AudioWidgets
 			FSimpleDelegate OnVisibilityToggleRequested;
 		};
 
+		DECLARE_DELEGATE_OneParam(FOnIntValueChanged, int /*NewValue*/);
+		DECLARE_DELEGATE_TwoParams(FOnIntValueCommitted, int /*NewValue*/, ETextCommit::Type /*CommitType*/);
+
+		struct FLoudnessScaleParams
+		{
+			TAttribute<int> Range = 60;
+			FOnIntValueChanged OnRangeValueChanged;
+			FOnIntValueCommitted OnRangeValueCommitted;
+
+			TAttribute<int> Offset = 0;
+			FOnIntValueChanged OnOffsetValueChanged;
+			FOnIntValueCommitted OnOffsetValueCommitted;
+		};
+
 		FLoudnessMeterWidgetView();
 		~FLoudnessMeterWidgetView();
 
 		void InitTimerPanel(const FTimerPanelParams& InTimerPanelParams);
+		void InitLoudnessScale(const FLoudnessScaleParams& InLoudnessScaleParams);
 
 		TSharedRef<SWidget> MakeWidget() const;
 
@@ -59,5 +74,6 @@ namespace AudioWidgets
 		TSharedRef<FLoudnessMetricRefArray> NumericValues;
 		TSharedRef<FLoudnessMetricRefArray> MeterValues;
 		FTimerPanelParams TimerPanelParams;
+		FLoudnessScaleParams LoudnessScaleParams;
 	};
 } // namespace AudioWidgets
