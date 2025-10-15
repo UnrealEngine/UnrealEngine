@@ -115,6 +115,7 @@ TSharedPtr<SWidget> FOutlinerLabelWidgetConstructor::CreateWidget(UE::Editor::Da
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
+			.VAlign(VAlign_Center)
 			[
 				IconWidget.ToSharedRef()
 			]
@@ -126,6 +127,7 @@ TSharedPtr<SWidget> FOutlinerLabelWidgetConstructor::CreateWidget(UE::Editor::Da
 			]
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
 			[
 				TextWidget.ToSharedRef()
 			];
