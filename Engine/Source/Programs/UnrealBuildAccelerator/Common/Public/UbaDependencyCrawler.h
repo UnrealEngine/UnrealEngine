@@ -798,7 +798,8 @@ namespace uba
 											if (!handledFiles.lookup.try_emplace(moduleKey).second)
 												return;
 											lock.Leave();
-											instance.createFileFunc(context.tracker, tmp, {});
+											bool stopCrawling = false;
+											instance.createFileFunc(context.tracker, tmp, {}, stopCrawling);
 											return;
 										}
 									}
