@@ -1745,7 +1745,6 @@ bool UEdGraphSchema_CustomizableObject::IsTypeNative(const UScriptStruct* Type)
 {
 	return Type == UE::Mutable::FMeshAdapter::StaticStruct() ||
 		Type == UE::Mutable::FTextureAdapter::StaticStruct() ||
-		Type == UE::Mutable::FTextureAdapter::StaticStruct() ||
 		Type == UE::Mutable::FFloatAdapter::StaticStruct() ||
 		Type == UE::Mutable::FVectorAdapter::StaticStruct() ||
 		Type == UE::Mutable::FMaterialAdapter::StaticStruct();

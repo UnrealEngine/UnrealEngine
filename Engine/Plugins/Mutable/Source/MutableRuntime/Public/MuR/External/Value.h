@@ -172,12 +172,12 @@ namespace UE::Mutable
 		
 		T& Get()
 		{
-			return Ptr.Get()->GetMutable<T>();
+			return Ptr.Get()->template GetMutable<T>();
 		}
 
 		T* GetPtr()
 		{
-			return Ptr.Get()->GetMutablePtr<T>();
+			return Ptr.Get()->template GetMutablePtr<T>();
 		}
 		
 	private:
@@ -227,12 +227,12 @@ namespace UE::Mutable
 		
 		const T& Get() const
 		{
-			return Ptr.Get()->Get<const T>();
+			return Ptr.Get()->template Get<const T>();
 		}
 
 		const T* GetPtr() const
 		{
-			return Ptr.Get()->GetPtr<T>();
+			return Ptr.Get()->template GetPtr<T>();
 		}
 		
 	private:
