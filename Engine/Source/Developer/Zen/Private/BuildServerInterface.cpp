@@ -657,7 +657,11 @@ FBuildServiceInstance::FBuildTransfer::GetCurrentProgress(FString& OutLabel, FSt
 		{
 			OutLabel = State->RecentOutputLines[State->RecentOutputLines.GetPreviousIndex(State->NextOutputLineIndex)];
 		}
-		OutDetail = State->GetRecentOutput();
+		if (State->NextOutputLineIndex > 0)
+		{
+			OutDetail = State->RecentOutputLines[State->NextOutputLineIndex - 1];
+		}
+
 		OutPercent = 0.f;
 		return true;
 	}
@@ -686,7 +690,11 @@ FBuildServiceInstance::FBuildTransfer::GetOverallProgress(FString& OutLabel, FSt
 		{
 			OutLabel = State->RecentOutputLines[State->RecentOutputLines.GetPreviousIndex(State->NextOutputLineIndex)];
 		}
-		OutDetail = State->GetRecentOutput();
+		if (State->NextOutputLineIndex > 0)
+		{
+			OutDetail = State->RecentOutputLines[State->NextOutputLineIndex - 1];
+		}
+
 		OutPercent = 0.f;
 		return true;
 	}

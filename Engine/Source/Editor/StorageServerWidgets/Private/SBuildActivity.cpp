@@ -533,22 +533,16 @@ SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 							float Percent;
 							if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
 							{
-								return FText::FromString(Label);
+								return FText::FromString(Detail.IsEmpty() ? Label : Detail);
 							}
 							return FText::FromString(FString());
 						})
 						.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
 						.Justification(ETextJustify::Type::Left)
+						.WrapTextAt(0.f)
 						.ToolTipText_Lambda([this]()
 						{
-							FString Label;
-							FString Detail;
-							float Percent;
-							if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
-							{
-								return FText::FromString(Detail);
-							}
-							return FText::FromString(FString());
+							return FText::FromString(BuildActivity->Transfer.GetRecentOutput());
 						})
 						.Visibility_Lambda([this]()
 						{
