@@ -3929,7 +3929,7 @@ void SMyBlueprint::OnPasteLocalVariable()
 					FScopedTransaction Transaction(FText::Format(LOCTEXT("PasteLocalVariable", "Paste Local Variable: {0}"), FText::FromName(NewVar.VarName)));
 
 					NewVar.Category = GetPasteCategory();
-
+					NewVar.RemoveMetaData(FBlueprintMetadata::MD_Private);
 
 					if (FunctionEntry.Num() == 1)
 					{
