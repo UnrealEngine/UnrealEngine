@@ -1036,7 +1036,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestNestedCreatio
 		DependentObject->IntA = ObjectIndex;
 
 		// Increasing prio
-		float Prio = ObjectIndex * 1.0f;
+		const float Prio = (float)ObjectIndex * 1.0f;
 		ReplicationSystem->SetStaticPriority(DependentObject->NetRefHandle, Prio);
 
 		// Set up a nested creation dependency chain
