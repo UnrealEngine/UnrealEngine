@@ -61,7 +61,9 @@ void SPropertyBinding::Construct(const FArguments& InArgs, UBlueprint* InBluepri
 			BuildContextStructCategoryRecursive(Categories, Section->SubCategories, Index);
 		}
 	}
-	TSharedRef<SWidget> LinkIcon = Args.bUseLinkIconStyle && Args.bCanDisplayLinkIcon ?
+
+	const bool bDisplayLinkIcon = Args.bUseLinkIconStyle && Args.bCanDisplayLinkIcon;
+	TSharedRef<SWidget> LinkIcon = bDisplayLinkIcon ?
 		SNew(SBox)
 		.HeightOverride(16.0f)
 		[
@@ -70,6 +72,9 @@ void SPropertyBinding::Construct(const FArguments& InArgs, UBlueprint* InBluepri
 		]
 		:
 		SNullWidget::NullWidget;
+
+	//Adjust padding to avoid non centered content and wasted space.
+	const float TextLeftPadding = !bDisplayLinkIcon || Args.bLinkIconStyleCompactMode ? 0.0f : 4.0f;
 
 	ChildSlot
 	[
@@ -109,7 +114,7 @@ void SPropertyBinding::Construct(const FArguments& InArgs, UBlueprint* InBluepri
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(4, 0, 0, 0)
+				.Padding(TextLeftPadding, 0, 0, 0)
 				[
 					SNew(STextBlock)
 					.Text(this, &SPropertyBinding::GetCurrentBindingText)
