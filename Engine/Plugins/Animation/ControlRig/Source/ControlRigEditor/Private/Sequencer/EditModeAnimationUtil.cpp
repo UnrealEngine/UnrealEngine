@@ -13,6 +13,7 @@
 #include "LevelSequence.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "Sequencer/AnimationAuthoringSettings.h"
+#include "Transform/TransformConstraintUtil.h"
 
 namespace UE::AnimationEditMode
 {
@@ -230,6 +231,47 @@ void FControlRigKeyframer::OnSettingsChanged(const UAnimationAuthoringSettings* 
 			EnumRemoveFlags(EnableState, EEnableState::EnabledBySettings);
 		}
 	}
+}
+
+FComponentDependency::FComponentDependency( USceneComponent* InComponent,UWorld* InWorld,
+	TransformConstraintUtil::FConstraintsInteractionCache& InCacheRef)
+	: Component(InComponent)
+	, World(InWorld)
+	, ConstraintsCache(InCacheRef)
+{}
+
+bool FComponentDependency::DependsOn(UObject* InObject)
+{
+	if (this->IsValid(InObject))
+	{
+		if (Component == InObject)
+		{
+			return true;
+		}
+
+		if (ConstraintsCache.HasAnyDependency(Component, InObject, World))
+		{
+			return true;
+		}
+
+		if (USceneComponent* InComponent = Cast<USceneComponent>(InObject))
+		{
+			for (const TObjectPtr<USceneComponent>& Child: InComponent->GetAttachChildren())
+			{
+				if (DependsOn(Child.Get()))
+				{
+					return true;
+				}
+			}
+		}
+	}
+    				
+	return false;
+}
+
+bool FComponentDependency::IsValid(const UObject* InObject) const
+{
+	return Component && World && InObject;
 }
 	
 }

@@ -16,6 +16,11 @@ class UControlRig;
 struct FRigControlElement;
 struct FControlRigInteractionTransformContext;
 
+namespace UE::TransformConstraintUtil
+{
+	struct FConstraintsInteractionCache;
+}
+
 namespace UE::AnimationEditMode
 {
 
@@ -132,5 +137,27 @@ private:
 	// Used to track changes to animation authoring settings.
 	void OnSettingsChanged(const UAnimationAuthoringSettings* InSettings);
 };
+
+/**
+ * FComponentDependency helps query dependencies between scene components from a constraint standpoint   
+ */
+
+struct FComponentDependency
+{
+	FComponentDependency(USceneComponent* InComponent, UWorld* InWorld, TransformConstraintUtil::FConstraintsInteractionCache& InCacheRef);
+
+	/**
+	 * Returns true if the stored component depends on InObject or one of its children if it's a scene component.
+	 */
+	bool DependsOn(UObject* InObject);
 	
+private:
+
+	bool IsValid(const UObject* InObject) const;
+
+	USceneComponent* Component = nullptr;
+	UWorld* World = nullptr;
+	TransformConstraintUtil::FConstraintsInteractionCache& ConstraintsCache;
+};
+
 }

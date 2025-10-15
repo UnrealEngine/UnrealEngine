@@ -77,9 +77,20 @@ void FAnimationEvaluator::Update(const bool bRefreshBoneTransforms)
 	}
 }
 
-bool FAnimationEvaluator::IsValid() const
+bool FAnimationEvaluator::IsValid(const bool bForTransform) const
 {
-	return SkeletalMeshComponent.IsValid() && Context.SkeletalMesh && !Context.ComponentSpaceTransforms.IsEmpty();
+	if  (!SkeletalMeshComponent.IsValid() || Context.ComponentSpaceTransforms.IsEmpty())
+	{
+		return false;
+	}
+
+	if (bForTransform)
+	{
+		const TArray<FTransform>& ComponentSpaceTransforms = SkeletalMeshComponent->GetComponentSpaceTransforms();
+		return Context.ComponentSpaceTransforms.Num() == ComponentSpaceTransforms.Num();
+	}
+	
+	return Context.SkeletalMesh != nullptr;
 }
 
 FTransform FAnimationEvaluator::GetGlobalTransform(const FName InSocketName) const
@@ -153,8 +164,11 @@ FTransform FAnimationEvaluator::GetRelativeTransform(const FName InSocketName) c
 	};
 	
 	const FTransform& RelativeTransform = RawSkeletalMeshComponent->GetRelativeTransform();
-	const TArray<FTransform>& ComponentSpaceTransforms = IsValid() ?
+
+	constexpr bool bValidForTransforms = true;
+	const TArray<FTransform>& ComponentSpaceTransforms = IsValid(bValidForTransforms) ?
 		Context.ComponentSpaceTransforms : RawSkeletalMeshComponent->GetComponentSpaceTransforms();
+	
 	return InSocketName == NAME_None ? RelativeTransform : GetSocketTransform(ComponentSpaceTransforms) * RelativeTransform;
 }
 

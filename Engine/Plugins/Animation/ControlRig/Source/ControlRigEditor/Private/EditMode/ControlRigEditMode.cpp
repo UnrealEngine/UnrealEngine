@@ -89,6 +89,7 @@
 #include "Picker/FloatingSpacePickerManager.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/MotionTrailOptions.h"
+#include "Transform/TransformableHandleUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
 
@@ -783,10 +784,21 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 			UControlRig* Rig = NonInteractingRig.Get();
 			if (USceneComponent* BoundComponent = Rig ? GetHostingSceneComponent(Rig) : nullptr)
 			{
+				TransformableHandleUtils::MarkComponentForEvaluation(BoundComponent, false);
+				
 				for (const TWeakObjectPtr<UTickableConstraint>& WeakConstraint: ConstraintsCache.Get(BoundComponent, WorldPtr))
 				{
 					if (UTickableConstraint* Constraint = WeakConstraint.Get(); Constraint->Active)
 					{
+						if (UTickableParentConstraint* ParentConst = Cast<UTickableParentConstraint>(Constraint))
+						{
+							if (USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(ParentConst->ParentTRSHandle))
+							{
+								constexpr bool bRecursive = true;
+								TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);								
+							}
+						}
+						
 						FConstraintsManagerController::Get(WorldPtr).MarkConstraintForEvaluation(Constraint);
 					}
 				}
@@ -7117,7 +7129,9 @@ void FControlRigEditMode::HandleActorMoving(AActor* InMovedActor)
 {
 	if (!bUpdateNonInteractingRigs && InMovedActor)
 	{
-		bUpdateNonInteractingRigs = SelectedObjects.Contains(InMovedActor->GetRootComponent());
+		bUpdateNonInteractingRigs =
+			SelectedObjects.Contains(InMovedActor) ||
+			SelectedObjects.Contains(InMovedActor->GetRootComponent());
 
 		if (!bUpdateNonInteractingRigs)
 		{
@@ -7159,10 +7173,7 @@ void FControlRigEditMode::CacheAnyOtherSelectedObjects()
 		{
 			if (AActor* Actor = Cast<AActor>(WeakActor))
 			{
-				if (USceneComponent* SceneComponent = Actor->GetRootComponent())
-				{
-					SelectedObjects.Add(SceneComponent);
-				}
+				SelectedObjects.Add(Actor);
 			}
 		}
 		return;
@@ -7246,22 +7257,27 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 			{
 				if (USceneComponent* BoundComponent = GetHostingSceneComponent(NonInteractingRig))
 				{
+					FComponentDependency ComponentDependency(BoundComponent, WorldPtr, ConstraintsCache);
+					
 					for (const TWeakObjectPtr<UObject>& SelectedObject: SelectedObjects)
 					{
 						if (UObject* Object = SelectedObject.Get())
 						{
 							if (AActor* Actor = Cast<AActor>(Object))
 							{
-								Object = Actor->GetRootComponent();
-							}
-							
-							if (BoundComponent == Object)
-							{
-								NonInteractingRigs.Add(NonInteractingRig);
-								break;
-							}
+								const TInlineComponentArray<USceneComponent*> Components(Actor);
+								const bool bDepends = Components.ContainsByPredicate([&ComponentDependency](USceneComponent* Component)
+								{
+									return ComponentDependency.DependsOn(Component);
+								});
 
-							if (ConstraintsCache.HasAnyDependency(BoundComponent, Object, WorldPtr))
+								if (bDepends)
+								{
+									NonInteractingRigs.Add(NonInteractingRig);
+									break;
+								}
+							}
+							else if (ComponentDependency.DependsOn(Object))
 							{
 								NonInteractingRigs.Add(NonInteractingRig);
 								break;

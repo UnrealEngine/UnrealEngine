@@ -45,11 +45,16 @@ struct FAnimationEvaluator
 	/** Clears the context and refresh the bones transforms if bRefreshBoneTransforms is true. */ 
 	void Update(const bool bRefreshBoneTransforms);
 	
-	/** Returns true if the skeletal mesh component, its skeletal mesh and the transforms are valid for use. */
-	bool IsValid() const;
+	/** Returns true if the skeletal mesh component, its skeletal mesh and the transforms are valid for use.
+	 * If bForTransform is true, the sizes of the component space transforms from the skeletal mesh component and those of the context are tested. 
+	 */
+	bool IsValid(const bool bForTransform = false) const;
 	
 	/** Returns InSocketName component space transform composed with the skeletal mesh component's global transform. */
 	CONSTRAINTS_API FTransform GetGlobalTransform(const FName InSocketName) const;
+
+	/** Returns InSocketName component space transform composed with the skeletal mesh component's relative transform. */
+	FTransform GetRelativeTransform(const FName InSocketName) const;
 
 	/** Adds a post-evaluation task to this evaluator if it has not already been added (returns true if added). */
 	bool AddPostEvaluationTask(const FAnimationEvaluationTask& InTask);
@@ -69,9 +74,6 @@ private:
 
 	/** Updates the bones transforms once the skeletal mesh is finally up to date. */
 	void BoneTransformsFinalized();
-
-	/** Returns InSocketName component space transform composed with the skeletal mesh component's relative transform. */
-	FTransform GetRelativeTransform(const FName InSocketName) const;
 	
 	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
 	FAnimationEvaluationContext Context;
