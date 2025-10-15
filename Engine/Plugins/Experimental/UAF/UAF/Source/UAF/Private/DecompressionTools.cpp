@@ -402,7 +402,7 @@ namespace Private
 		//		}
 		//	}
 		//}
-		UE_CLOGFMT(OrientAndScaleRetargetingPairs.Num() == 0,
+		UE_CLOGFMT(OrientAndScaleRetargetingPairs.Num() != 0,
 			LogAnimation, Verbose,
 			"OrientAndScaleRetargetingPairs found for {AnimSequence} ({SourceSkeleton} -> {TargetSkeleton}), Orient and Scale retargeting is not yet supported in UAF",
 			*DecompressionContext.AnimName.ToString(), SourceSkeleton ? *SourceSkeleton->GetName() : TEXT("None"), TargetSkeleton ? *TargetSkeleton->GetName() : TEXT("None"));
@@ -1351,7 +1351,7 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 	//		}
 	//	}
 	//}
-	UE_CLOGFMT(OrientAndScaleRetargetingPairs.Num() == 0,
+	UE_CLOGFMT(OrientAndScaleRetargetingPairs.Num() != 0,
 		LogAnimation, Verbose,
 		"OrientAndScaleRetargetingPairs found for {AnimSequence} ({SourceSkeleton} -> {TargetSkeleton}), Orient and Scale retargeting is not yet supported in UAF",
 		*DecompressionContext.AnimName.ToString(), SourceSkeleton ? *SourceSkeleton->GetName() : TEXT("None"), TargetSkeleton ? *TargetSkeleton->GetName() : TEXT("None"));
