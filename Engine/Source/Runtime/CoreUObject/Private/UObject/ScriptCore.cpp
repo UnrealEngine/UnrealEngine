@@ -3020,21 +3020,26 @@ DEFINE_FUNCTION(UObject::execLetBool)
 		}
 	}
 
-	bool NewValue = false;
+	// Evaluate the r-value for this expression into Value
+	// Note that a bool property can represent bitfields,
+	// which is why a uint8 is needed here.
 
-	// evaluate the r-value for this expression into Value
-	Stack.Step( Stack.Object, &NewValue );
-	if( BoolAddr )
+	uint8 TempValue = 0;
+	Stack.Step(Stack.Object, &TempValue);
+
+	if (BoolAddr)
 	{
+		const bool NewBoolValue = (TempValue != 0);
+
 		checkSlow(CastField<FBoolProperty>(BoolProperty));
 		if (BoolProperty->HasSetter())
 		{
 			check(PropertyContainer != nullptr);
-			BoolProperty->SetValue_InContainer(PropertyContainer, &NewValue);
+			BoolProperty->SetValue_InContainer(PropertyContainer, &NewBoolValue);
 		}
 		else
 		{
-			BoolProperty->SetPropertyValue(BoolAddr, NewValue);
+			BoolProperty->SetPropertyValue(BoolAddr, NewBoolValue);
 		}
 	}
 }
