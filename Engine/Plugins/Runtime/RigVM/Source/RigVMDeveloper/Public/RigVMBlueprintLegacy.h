@@ -110,6 +110,10 @@ public:
 	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments;}
 	virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const override;
 
+#if WITH_EDITORONLY_DATA
+	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
+
 protected:
 	virtual UClass* GetRigVMGeneratedClass() override { return GeneratedClass; }
 	virtual TArray<FRigVMExternalVariable> GetExternalVariables(bool bFallbackToBlueprint) const override;

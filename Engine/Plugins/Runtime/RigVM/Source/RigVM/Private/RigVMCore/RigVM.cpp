@@ -170,6 +170,27 @@ void URigVM::Save(FArchive& Ar)
 	Ar << DefaultWorkMemoryStorage;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("DefaultWorkMemoryStorage"));
 
+	TArray<const FRigVMFunction*> TempFunctionsStorage;
+	TArray<FName> TempFunctionNamesStorage; 
+	TArray<const FRigVMDispatchFactory*> TempFactoriesStorage;
+	bool bUsingTemporaryLocalizedRegistry = false;
+
+	UE::TScopeLock CreateLocalizedRegistryScopeLock(CreateLocalizedRegistryMutex);
+
+	// if we are serializing to disk we should create the localized registry temporarily
+	if (bIsSerializingToDisk && !LocalizedRegistry.IsValid())
+	{
+		TempFunctionsStorage = FunctionsStorage;
+		TempFunctionNamesStorage = FunctionNamesStorage;
+		TempFactoriesStorage = FactoriesStorage;
+
+		// we can call the no-lock flavor here since we've established the scope lock above
+		if (CreateLocalizedRegistryIfRequired_NoLock(true))
+		{
+			bUsingTemporaryLocalizedRegistry = true;
+		}
+	}
+
 	if(bIsSerializingToDisk && LocalizedRegistry.IsValid())
 	{
 		FRigVMMemoryStorageStruct EmptyDebugMemoryStruct;
@@ -202,6 +223,16 @@ void URigVM::Save(FArchive& Ar)
 		bool bStoredLocalizedRegistry = false;
 		Ar << bStoredLocalizedRegistry;
 		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("LocalizedRegistry"));
+	}
+
+	if (bUsingTemporaryLocalizedRegistry)
+	{
+		// remove the localized registry
+		LocalizedRegistry.Reset();
+		// swap the function / factory storage back
+		FunctionsStorage = TempFunctionsStorage;
+		FunctionNamesStorage = TempFunctionNamesStorage;
+		FactoriesStorage = TempFactoriesStorage;
 	}
 }
 

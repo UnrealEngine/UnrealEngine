@@ -444,6 +444,23 @@ const TArray<FString>& URigVMBlueprint::GetRequiredPlugins(bool bRefresh) const
 	return RequiredPlugins;
 }
 
+#if WITH_EDITORONLY_DATA
+void URigVMBlueprint::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// we append the object version to the hash so that we invalidate
+	// cooked assets based on this.
+	int32 ObjectVersion = (int32)FRigVMObjectVersion::LatestVersion;
+	Context.Update(&ObjectVersion, sizeof(ObjectVersion));
+
+	// we also append the cook version to the hash so that we invalidate
+	// cooked assets based on the enum independent from the object version.
+	int32 CookVersion = (int32)ERigVMCookVersion::LatestVersion;
+	Context.Update(&CookVersion, sizeof(CookVersion));
+}
+#endif
+
 void URigVMBlueprint::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	UBlueprint::PostEditChangeChainProperty(PropertyChangedEvent);

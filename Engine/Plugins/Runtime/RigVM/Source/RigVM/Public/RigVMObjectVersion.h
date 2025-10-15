@@ -84,4 +84,17 @@ private:
 	FRigVMObjectVersion() {}
 };
 
+// This is used to version up cooked assets independent of the object version. 
+namespace ERigVMCookVersion
+{
+	enum Type : int
+	{
+		// even when the localized registry is turned off,
+		// make sure to always serialize it so that we can decide
+		// in code if we want to utilize it.
+		AlwaysSerializeLocalizedRegistry,
+		
+		LatestVersion
+	};
+}
 #undef UE_API

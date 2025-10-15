@@ -72,12 +72,13 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 
 	if (!IsSkeletonClass(this))
 	{
-		if (const URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(true)))
+		if (URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(true)))
 		{
-			if (Ar.IsSaving() && Ar.IsPersistent() && CDO->VM)
+			const bool bIsSerializingToDisk = URigVM::IsSerializingToDisk(Ar);
+			if (Ar.IsSaving() && bIsSerializingToDisk && CDO->VM)
 			{
-				VM->CreateLocalizedRegistryIfRequired();
 				VM->CopyDataForSerialization(CDO->VM);
+				VM->CreateLocalizedRegistryIfRequired();
 			}
 		}
 	}

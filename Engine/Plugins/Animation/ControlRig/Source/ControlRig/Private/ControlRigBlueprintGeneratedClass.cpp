@@ -39,10 +39,11 @@ void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 
 	if (UControlRig* CDO = Cast<UControlRig>(GetDefaultObject(true)))
 	{
-		if (Ar.IsSaving() && CDO->VM)
+		const bool bIsSerializingToDisk = URigVM::IsSerializingToDisk(Ar);
+		if (Ar.IsSaving() && bIsSerializingToDisk && CDO->VM)
 		{
-			VM->CreateLocalizedRegistryIfRequired();
 			VM->CopyDataForSerialization(CDO->VM);
+			VM->CreateLocalizedRegistryIfRequired();
 		}
 	}
 	
