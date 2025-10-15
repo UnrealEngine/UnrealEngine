@@ -65,6 +65,11 @@ FArchive& operator<<(FArchive& Ar, FDataLayerInstanceDesc& Desc)
 		}
 	}
 
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::WorldPartitionDataLayerDefaultRuntimeState)
+	{
+		Ar << Desc.InitialRuntimeState;
+	}
+
 	return Ar;
 }
 
@@ -78,7 +83,8 @@ bool operator == (const FDataLayerInstanceDesc& Lhs, const FDataLayerInstanceDes
 		(Lhs.PrivateShortName == Rhs.PrivateShortName) &&
 		(Lhs.bIsIncludedInActorFilterDefault == Rhs.bIsIncludedInActorFilterDefault) &&
 		(Lhs.bIsPrivate == Rhs.bIsPrivate) &&
-		(Lhs.bPrivateDataLayerSupportsActorFilter == Rhs.bPrivateDataLayerSupportsActorFilter);
+		(Lhs.bPrivateDataLayerSupportsActorFilter == Rhs.bPrivateDataLayerSupportsActorFilter) &&
+		(Lhs.InitialRuntimeState == Rhs.InitialRuntimeState);
 }
 
 bool operator < (const FDataLayerInstanceDesc& Lhs, const FDataLayerInstanceDesc& Rhs)
@@ -99,12 +105,14 @@ bool operator < (const FDataLayerInstanceDesc& Lhs, const FDataLayerInstanceDesc
 							{
 								if (Lhs.bIsPrivate == Rhs.bIsPrivate)
 								{
+									if (Lhs.bPrivateDataLayerSupportsActorFilter == Rhs.bPrivateDataLayerSupportsActorFilter)
+									{
+										return (int)Lhs.InitialRuntimeState < (int)Rhs.InitialRuntimeState;
+									}
 									return (int)Lhs.bPrivateDataLayerSupportsActorFilter < (int)Rhs.bPrivateDataLayerSupportsActorFilter;
 								}
-
 								return (int)Lhs.bIsPrivate < (int)Rhs.bIsPrivate;
 							}
-							
 							return (int)Lhs.bIsIncludedInActorFilterDefault < (int)Rhs.bIsIncludedInActorFilterDefault;
 						}
 						return Lhs.PrivateShortName < Rhs.PrivateShortName;
@@ -159,6 +167,11 @@ FString FDataLayerInstanceDesc::GetShortName() const
 	return PrivateShortName;
 }
 
+EDataLayerRuntimeState FDataLayerInstanceDesc::GetInitialRuntimeState() const
+{
+	return InitialRuntimeState;
+}
+
 bool FDataLayerInstanceDesc::SupportsActorFilters() const
 {
 	if (bIsPrivate)
@@ -181,6 +194,7 @@ FDataLayerInstanceDesc::FDataLayerInstanceDesc()
 : bIsUsingAsset(false)
 , bIsIncludedInActorFilterDefault(true)
 , bIsPrivate(false)
+, InitialRuntimeState(EDataLayerRuntimeState::Unloaded)
 , bPrivateDataLayerSupportsActorFilter(false)
 , bDeprecatedIsRuntime(false)
 {
@@ -203,6 +217,7 @@ void FDataLayerInstanceDesc::Init(UDataLayerInstance* InDataLayerInstance)
 	bPrivateDataLayerSupportsActorFilter = InDataLayerInstance->SupportsActorFilters();
 	PrivateShortName = InDataLayerInstance->GetDataLayerShortName();
 	bDeprecatedIsRuntime = InDataLayerInstance->IsRuntime();
+	InitialRuntimeState = InDataLayerInstance->GetInitialRuntimeState();
 }
 
 FWorldDataLayersActorDesc::FWorldDataLayersActorDesc()
