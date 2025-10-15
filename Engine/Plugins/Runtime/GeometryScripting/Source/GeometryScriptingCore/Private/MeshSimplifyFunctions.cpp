@@ -199,6 +199,7 @@ namespace UE::PrivateSimplifyHelper
 		}
 
 		TFunction<double(const FDynamicMesh3& Mesh, int VertexA, int VertexB)> EdgeMetricScale = nullptr;
+		TFunction<double(const FDynamicMesh3& Mesh, int Vertex)> VertexMetricScale = nullptr;
 		if (EditMesh.HasAttributes() && Options.WeightMapHandle.IsValid() && Options.WeightMapHandle.WeightMapAttributeLayerIndex < EditMesh.Attributes()->NumWeightLayers())
 		{
 			const FDynamicMeshWeightAttribute* const AttributeLayer = EditMesh.Attributes()->GetWeightLayer(Options.WeightMapHandle.WeightMapAttributeLayerIndex);
@@ -219,12 +220,31 @@ namespace UE::PrivateSimplifyHelper
 					return FMath::Pow(0.5, -RelativeDensity * (double)UseWeight);
 				};
 		}
+		if (EditMesh.HasAttributes() && Options.RegularizeWeightMapHandle.IsValid() && Options.RegularizeWeightMapHandle.WeightMapAttributeLayerIndex < EditMesh.Attributes()->NumWeightLayers())
+		{
+			const FDynamicMeshWeightAttribute* const AttributeLayer = EditMesh.Attributes()->GetWeightLayer(Options.RegularizeWeightMapHandle.WeightMapAttributeLayerIndex);
+			VertexMetricScale =
+				[AttributeLayer, RelativeDensity = Options.RegularizeRelativeDensity](const FDynamicMesh3& Mesh, int Vertex) -> double
+				{
+					float WeightValue;
+					AttributeLayer->GetValue(Vertex, &WeightValue);
+					WeightValue = FMath::Clamp(WeightValue, 0.0f, 1.0f);
+
+					return FMath::Pow(0.5, -RelativeDensity * (double)WeightValue);
+				};
+		}
 
 		if (ProjectionTarget != nullptr && GeometricTolerance >= 0)
 		{
 			Simplifier.CustomGeometricErrorScaleF = EdgeMetricScale;
 			Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
 			Simplifier.GeometricErrorTolerance = GeometricTolerance;
+		}
+
+		Simplifier.RegularizeWeight = Options.RegularizeWeight;
+		if (Options.RegularizeWeight > 0)
+		{
+			Simplifier.CustomRegularizationScaleF = VertexMetricScale;
 		}
 
 		if (SimplifyTargetMode == ESimplifyTargetMode::TriangleCount)

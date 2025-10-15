@@ -81,6 +81,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = "-2.0", UIMax = "2.0"))
 	float RelativeDensity = 0.f;
 
+	/** A small regularize weight can improve triangle quality in flat regions, and locally control the amount of simplification if Regularize Weight Map is provided */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0.0", ClampMax = "100.0", UIMax = ".01"))
+	float RegularizeWeight = 0.f;
+
+	/** Optional weight map to locally control regularization weight */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapHandle RegularizeWeightMapHandle;
+
+	/** Amount to adjust regularization weights in regions where the vertex weight map is greater than zero. A positive value results in more weight / less simplification in weighted regions, while a negative value results in more simplification */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = "-2.0", UIMax = "2.0"))
+	float RegularizeRelativeDensity = 0.f;
+
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bAutoCompact = true;
