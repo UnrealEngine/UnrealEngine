@@ -4,6 +4,8 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Telemetry;
+using HordeServer.Telemetry;
 
 namespace HordeServer.Jobs
 {
@@ -150,6 +152,80 @@ namespace HordeServer.Jobs
 	}
 
 	/// <summary>
+	/// Helpers associated with producing <see cref="JobLabelTelemetry"/> and <see cref="JobLabelSummaryTelemetry"/>.
+	/// </summary>
+	public static class JobLabelTelemetryHelpers
+	{
+		/// <summary>
+		/// Delimiter used in separating the Label Category and the Label Name.
+		/// </summary>
+		public const string FullyQualifiedLabelDelimiter = "-";
+
+		/// <summary>
+		/// Creates a fully qualified label name.
+		/// </summary>
+		/// <param name="response">The label response to convert to a fully qualified label name.</param>
+		/// <returns>The fully qualified label name.</returns>
+		/// <remarks>If there is no valid category, the label name will simply be the <see cref="GetLabelStateResponse.DashboardName"/>. If no valid dashboard name, the function will return <see cref="String.Empty"/>.</remarks>
+		public static string CreateFullyQualifiedLabel(GetLabelStateResponse response)
+		{
+			return CreateFullyQualifiedLabel(response.DashboardCategory, response.DashboardName);
+		}
+
+		/// <summary>
+		/// Creates a fully qualified label name.
+		/// </summary>
+		/// <param name="dashboardCategory">The category of the label.</param>
+		/// <param name="dashboardName">The name of the label.</param>
+		/// <returns>The fully qualified label name.</returns>
+		/// <remarks>If there is no valid category, the label name will simply be the <see cref="GetLabelStateResponse.DashboardName"/>. If no valid dashboard name, the function will return <see cref="String.Empty"/>.</remarks>
+		public static string CreateFullyQualifiedLabel(string? dashboardCategory, string? dashboardName)
+		{
+			return (dashboardCategory != null && dashboardName != null) ? $"{dashboardCategory}{FullyQualifiedLabelDelimiter}{dashboardName}" : (dashboardName != null ? dashboardName : String.Empty);
+		}
+
+		/// <summary>
+		/// Creates a list of job label telemetry events for a given job and graph.
+		/// </summary>
+		/// <param name="job">The job to base the job label telemetry events on.</param>
+		/// <param name="graph">The graph to base the job label telemetry events on.</param>
+		/// <returns>A list of resulting job label telemetry events.</returns>
+		public static IList<JobLabelTelemetry> CreateJobLabelTelemetryEvents(IJob job, IGraph graph)
+		{
+			List<GetLabelStateResponse> responses = [];
+			job.GetLabelStateResponses(graph, responses);
+
+			IList<JobLabelTelemetry> telemetryEntries = new List<JobLabelTelemetry>(responses.Count);
+
+			for (int i = 0; i < responses.Count; ++i)
+			{
+				GetLabelStateResponse response = responses[i];
+				telemetryEntries.Add(new JobLabelTelemetry(job, graph, response.DashboardCategory, response.DashboardName, response.Outcome, response.State));
+			}
+
+			return telemetryEntries;
+		}
+
+		/// <summary>
+		/// Emits all job label telemetry for a given job and graph.
+		/// </summary>
+		/// <param name="telemetryWriter">The telemetry writer interface to use for emission.</param>
+		/// <param name="telemetryStoreId">The telemetry store to use for emission.</param>
+		/// <param name="job">The job to base the job label telemetry events on.</param>
+		/// <param name="graph">The graph to base the job label telemetry events on.</param>
+		public static void EmitJobLabelTelemetry(ITelemetryWriter telemetryWriter, TelemetryStoreId telemetryStoreId, IJob job, IGraph graph)
+		{
+			telemetryWriter.WriteEvent(telemetryStoreId, new JobLabelSummaryTelemetry(job, graph));
+			IList<JobLabelTelemetry> jobLabelTelemetries = CreateJobLabelTelemetryEvents(job, graph);
+
+			for (int i = 0; i < jobLabelTelemetries.Count; ++i)
+			{
+				telemetryWriter.WriteEvent(telemetryStoreId, jobLabelTelemetries[i]);
+			}
+		}
+	}
+
+	/// <summary>
 	/// Record used for Job Label Summary telemetry. Models a <see cref="IJob"/> and <see cref="IGraph"/>.
 	/// </summary>
 	public record JobLabelSummaryTelemetry
@@ -251,9 +327,9 @@ namespace HordeServer.Jobs
 			List<GetLabelStateResponse> responses = [];
 			job.GetLabelStateResponses(graph, responses);
 
-			SuccessfulLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Success && r.DashboardName != null).Select(r => CreateFullyQualifiedLabel(r))];
-			WarningLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Warnings && r.DashboardName != null).Select(r => CreateFullyQualifiedLabel(r))];
-			FailedLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Failure && r.DashboardName != null).Select(r => CreateFullyQualifiedLabel(r))];
+			SuccessfulLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Success && r.DashboardName != null).Select(r => JobLabelTelemetryHelpers.CreateFullyQualifiedLabel(r))];
+			WarningLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Warnings && r.DashboardName != null).Select(r => JobLabelTelemetryHelpers.CreateFullyQualifiedLabel(r))];
+			FailedLabels = [.. responses.Where(r => r.State == LabelState.Complete && r.Outcome == LabelOutcome.Failure && r.DashboardName != null).Select(r => JobLabelTelemetryHelpers.CreateFullyQualifiedLabel(r))];
 
 			Dictionary<string, LabelOutcome> categoryToOutcome = [];
 
@@ -284,33 +360,100 @@ namespace HordeServer.Jobs
 			WarningCategories = [.. flattenedCategoryList.Where(r => r.Value == LabelOutcome.Warnings).Select(r => r.Key)];
 			FailedCategories = [.. flattenedCategoryList.Where(r => r.Value == LabelOutcome.Failure).Select(r => r.Key)];
 		}
+	}
+
+	/// <summary>
+	/// Record used for Job Label telemetry. Models a <see cref="IJob"/> and <see cref="IGraph"/>.
+	/// </summary>
+	public record JobLabelTelemetry
+	{
+		/// <summary>
+		/// The telemetry event name.
+		/// </summary>
+		public string EventName { get; init; }
 
 		/// <summary>
-		/// Delimiter used in separating the Label Category and the Label Name.
+		/// The schema version of the telemetry.
 		/// </summary>
-		public const string FullyQualifiedLabelDelimiter = "-";
+		public int SchemaVersion { get; init; }
 
 		/// <summary>
-		/// Creates a fully qualified label name.
+		/// The job Id.
 		/// </summary>
-		/// <param name="response">The label response to convert to a fully qualified label name.</param>
-		/// <returns>The fully qualified label name.</returns>
-		/// <remarks>If there is no valid category, the label name will simply be the <see cref="GetLabelStateResponse.DashboardName"/>. If no valid dashboard name, the function will return <see cref="String.Empty"/>.</remarks>
-		public static string CreateFullyQualifiedLabel(GetLabelStateResponse response)
+		public JobId JobId { get; init; }
+
+		/// <summary>
+		/// The graph content hash.
+		/// </summary>
+		public string GraphContentHash { get; init; }
+
+		/// <summary>
+		/// The template of the job.
+		/// </summary>
+		public TemplateId TemplateId { get; init; }
+
+		/// <summary>
+		/// The stream of the job.
+		/// </summary>
+		public StreamId StreamId { get; init; }
+
+		/// <summary>
+		/// The commit of the job. <see cref="IJob.CommitId"/>.
+		/// </summary>
+		public string CommitId { get; init; }
+
+		/// <summary>
+		/// The category of the label.
+		/// </summary>
+		public string? Category { get; init; }
+
+		/// <summary>
+		/// The label.
+		/// </summary>
+		public string? Label { get; init; }
+
+		/// <summary>
+		/// The outcome of the label.
+		/// </summary>
+		public LabelOutcome? Outcome { get; init; }
+
+		/// <summary>
+		/// The state of the label.
+		/// </summary>
+		public LabelState? State { get; init; }
+
+		/// <summary>
+		/// Default event name for the JobLabelTelemetry.
+		/// </summary>
+		public const string DefaultEventName = "State.JobLabel";
+
+		/// <summary>
+		/// Current schema version.
+		/// </summary>
+		public static readonly int CurrentSchemaVersion = 1;
+
+		/// <summary>
+		/// Constructor.
+		/// </summary>
+		/// <param name="job">The job to base the job label telemetry events on.</param>
+		/// <param name="graph">The graph to base the job label telemetry events on.</param>
+		/// <param name="category">The category of the label.</param>
+		/// <param name="name">The name of the label.</param>
+		/// <param name="outcome">The outcome of the label.</param>
+		/// <param name="state">The state of the label.</param>
+		public JobLabelTelemetry(IJob job, IGraph graph, string? category, string? name, LabelOutcome? outcome, LabelState? state)
 		{
-			return CreateFullyQualifiedLabel(response.DashboardCategory, response.DashboardName);
-		}
-
-		/// <summary>
-		/// Creates a fully qualified label name.
-		/// </summary>
-		/// <param name="dashboardCategory">The category of the label.</param>
-		/// <param name="dashboardName">The name of the label.</param>
-		/// <returns>The fully qualified label name.</returns>
-		/// <remarks>If there is no valid category, the label name will simply be the <see cref="GetLabelStateResponse.DashboardName"/>. If no valid dashboard name, the function will return <see cref="String.Empty"/>.</remarks>
-		public static string CreateFullyQualifiedLabel(string? dashboardCategory, string? dashboardName)
-		{
-			return (dashboardCategory != null && dashboardName != null) ? $"{dashboardCategory}{FullyQualifiedLabelDelimiter}{dashboardName}" : (dashboardName != null ? dashboardName : String.Empty);
+			EventName = DefaultEventName;
+			SchemaVersion = CurrentSchemaVersion;
+			GraphContentHash = graph.Id.ToString();
+			StreamId = job.StreamId;
+			TemplateId = job.TemplateId;
+			JobId = job.Id;
+			CommitId = job.CommitId?.Name ?? "0";
+			Category = category;
+			Label = name;
+			Outcome = outcome;
+			State = state;
 		}
 	}
 }

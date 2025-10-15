@@ -475,13 +475,20 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 				// Assert we actually have the expected telemetry type.
 				Hashtable actualStateJobSummaryPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobLabelSummaryTelemetry.DefaultEventName).First().Item2;
 				JobLabelSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobLabelSummaryTelemetry>();
-
 				Assert.IsNotNull(actualJobSummaryTelemetry);
 
 				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(ToolWin64Label));
 				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(AllWin64Label));
 				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(AllToolLabel));
 				Assert.IsFalse(actualJobSummaryTelemetry.FailedLabels.Any());
+
+				// Assert individualized label telemetry
+				IEnumerable<Hashtable> payloads = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobLabelTelemetry.DefaultEventName).Select(x => x.Item2);
+				Assert.AreEqual(3, payloads.Count());
+
+				Hashtable actualStateJobLabelPayload = payloads.First();
+				JobLabelTelemetry? actualJobLabelPayload = actualStateJobLabelPayload.MapToObject<JobLabelTelemetry>();
+				Assert.IsNotNull(actualJobLabelPayload);
 			}
 
 			// Label failures - cross batch
@@ -732,8 +739,8 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 				Assert.IsNotNull(actualJobSummaryTelemetry);
 
 				// Assert that the category prefixed label is present.
-				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(JobLabelSummaryTelemetry.CreateFullyQualifiedLabel(Win64Category, ToolWin64Label)));
-				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(JobLabelSummaryTelemetry.CreateFullyQualifiedLabel(Win64Category, AllWin64Label)));
+				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(JobLabelTelemetryHelpers.CreateFullyQualifiedLabel(Win64Category, ToolWin64Label)));
+				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulLabels.Contains(JobLabelTelemetryHelpers.CreateFullyQualifiedLabel(Win64Category, AllWin64Label)));
 				Assert.IsTrue(actualJobSummaryTelemetry.SuccessfulCategories.Contains(Win64Category));
 			}
 
@@ -796,7 +803,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 				Assert.IsNotNull(actualJobSummaryTelemetry);
 
 				// Assert that the category prefixed label is present.
-				Assert.IsTrue(actualJobSummaryTelemetry.FailedLabels.Contains(JobLabelSummaryTelemetry.CreateFullyQualifiedLabel(Game1Category, AllGameLabel)));
+				Assert.IsTrue(actualJobSummaryTelemetry.FailedLabels.Contains(JobLabelTelemetryHelpers.CreateFullyQualifiedLabel(Game1Category, AllGameLabel)));
 				Assert.IsTrue(actualJobSummaryTelemetry.FailedCategories.Contains(Game1Category));
 			}
 
@@ -916,6 +923,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 				// Assert we actually have the expected telemetry type.
 				Hashtable actualStateJobSummaryPayload = actualTelemetryPayloads.Where(x => x.Item2[EventNameKeyStr] as string == JobLabelSummaryTelemetry.DefaultEventName).First().Item2;
+
 				JobLabelSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobLabelSummaryTelemetry>();
 
 				Assert.IsNotNull(actualJobSummaryTelemetry);

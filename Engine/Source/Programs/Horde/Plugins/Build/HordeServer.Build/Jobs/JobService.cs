@@ -1059,7 +1059,7 @@ namespace HordeServer.Jobs
 									try
 									{
 										_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobSummaryTelemetry(job, completingJobStep.FinishTimeUtc.Value));
-										_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobLabelSummaryTelemetry(job, graph));
+										JobLabelTelemetryHelpers.EmitJobLabelTelemetry(_telemetryWriter, streamConfig.TelemetryStoreId, job, graph);
 									}
 									catch (Exception ex)
 									{
