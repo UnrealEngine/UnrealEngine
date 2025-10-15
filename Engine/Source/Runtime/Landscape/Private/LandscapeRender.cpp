@@ -733,7 +733,7 @@ void FLandscapeRenderSystem::CreateResources_Internal(FRHICommandListBase& RHICm
 			bool bYVectorMatches = (SectionYVector - ComponentYVector).IsNearlyZero();
 			if (!(bResolutionMatches && bXVectorMatches && bYVectorMatches))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Landscapes in LOD Group %d do not have matching resolution (%d == %d), scale (%f == %f, %f == %f) and/or rotation; geometry seam artifacts may appear. If using HLOD, it may need to be updated to reflect changed resolutions or transforms."),
+				UE_LOG(LogLandscape, Warning, TEXT("Landscapes in LOD Group %u do not have matching resolution (%d == %d), scale (%f == %f, %f == %f) and/or rotation; geometry seam artifacts may appear. If using HLOD, it may need to be updated to reflect changed resolutions or transforms."),
 					SectionInfo->LODGroupKey,
 					ComponentResolution, SectionComponentResolution,
 					ComponentXVector.Length(), SectionXVector.Length(),

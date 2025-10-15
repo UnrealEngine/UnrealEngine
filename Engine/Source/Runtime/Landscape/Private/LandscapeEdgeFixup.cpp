@@ -754,7 +754,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 			// deactivate the active component/group, add it to the disabled list
 			ActiveGroup->DisableAndUnmap(this);
 
-			FIXUP_DEBUG_LOG_DETAIL(TEXT("    DisableAndUnmap %p (%d,%d) <Group %d Key %d> edgefixup:%p MAPPED:%d TOTAL:%d"),
+			FIXUP_DEBUG_LOG_DETAIL(TEXT("    DisableAndUnmap %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d"),
 				ActiveComponent.Get(), GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this,
 				ActiveGroup->XYToEdgeFixupMap.Num(), ActiveGroup->AllRegisteredFixups.Num());
 		}
@@ -763,7 +763,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 			// unmap, don't flag as disabled
 			ActiveGroup->Unmap(this);
 
-			FIXUP_DEBUG_LOG_DETAIL(TEXT("    Unmap %p (%d,%d) <Group %d Key %d> edgefixup:%p MAPPED:%d TOTAL:%d"),
+			FIXUP_DEBUG_LOG_DETAIL(TEXT("    Unmap %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d"),
 				ActiveComponent.Get(), GroupCoord.X, GroupCoord.Y, ActiveComponent->GetLandscapeProxy()->LODGroupKey, ActiveGroup->LandscapeGroupKey, this,
 				ActiveGroup->XYToEdgeFixupMap.Num(), ActiveGroup->AllRegisteredFixups.Num());
 		}
@@ -780,7 +780,7 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 	{
 		InGroup->Map(this, InComponent);
 
-		FIXUP_DEBUG_LOG_DETAIL(TEXT("    Map %p (%d,%d) <Group %d Key %d> edgefixup:%p MAPPED:%d TOTAL:%d "),
+		FIXUP_DEBUG_LOG_DETAIL(TEXT("    Map %p (%d,%d) <Group %u Key %u> edgefixup:%p MAPPED:%d TOTAL:%d "),
 			InComponent, GroupCoord.X, GroupCoord.Y, InComponent->GetLandscapeProxy()->LODGroupKey, InGroup->LandscapeGroupKey, this,
 			InGroup->XYToEdgeFixupMap.Num(), InGroup->AllRegisteredFixups.Num());
 	}
