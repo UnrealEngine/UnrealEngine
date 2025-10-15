@@ -682,7 +682,8 @@ void FLandscapeEditLayerContextMenuCustomization_Splines::CustomizeContextMenu(U
 
 		FMenuEntryParams ToggleSplineEntry;
 		ToggleSplineEntry.LabelOverride = LOCTEXT("LandscapeEditorToggleSplinesTool", "Toggle Splines Tool"),
-		ToggleSplineEntry.ToolTipOverride = LOCTEXT("LandscapeEditorToggleSplinesToolTip", "Toggles landscape splines mode");
+		ToggleSplineEntry.ToolTipOverride = LOCTEXT("LandscapeEditorToggleSplinesToolTip", "Toggles between Landscape Splines and the last Landscape Edit mode");
+		ToggleSplineEntry.InputBindingOverride = LOCTEXT("LandscapeEditorToggleSplinesToolTipInputBinding", "Dbl-Click");
 		ToggleSplineEntry.DirectActions = FUIAction(FExecuteAction::CreateLambda([LandscapeEdMode, InEditLayer]()
 		{
 			if (LandscapeEdMode && InEditLayer)
