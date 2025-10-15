@@ -1093,6 +1093,15 @@ void FSpatialHashStreamingGrid::Draw2D(const UWorldPartitionRuntimeSpatialHash* 
 		{
 			DrawStreamingSource2D(GridScreenBounds, Shape, WorldToScreen, Color, DrawContext);
 		});
+
+		// Draw velocity vector			
+		const FVector2D Velocity2D = FVector2D(Source.Velocity);
+
+		if (!Velocity2D.IsNearlyZero())
+		{
+			const FVector2D Center2D = FVector2D(Source.Location);
+			DrawContext.PushDrawSegment(GridScreenBounds, WorldToScreen(Center2D), WorldToScreen(Center2D + Velocity2D.GetSafeNormal() * GridLoadingRange * 0.5f), Color, 1);
+		}
 	}
 }
 
