@@ -149,6 +149,7 @@ private:
 	// Streaming Sources
 	void UpdateStreamingSources();
 	ENGINE_API void GetStreamingSources(const UWorldPartition* InWorldPartition, TArray<FWorldPartitionStreamingSource>& OutStreamingSources) const;
+	ENGINE_API void UpdateStreamingSourcesVelocity(const UWorldPartition* InWorldPartition, TArray<FWorldPartitionStreamingSource>& InOutStreamingSources) const;
 	uint32 GetStreamingSourcesHash() const { return StreamingSourcesHash; }
 
 	void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);

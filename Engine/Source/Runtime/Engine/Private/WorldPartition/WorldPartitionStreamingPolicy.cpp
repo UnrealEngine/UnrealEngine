@@ -118,15 +118,8 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingSources(bool bCanOptimizeUpd
 	const uint32 NewUpdateStreamingSourcesHash = WorldPartitionSubsystem->GetStreamingSourcesHash();
 	if (bCanOptimizeUpdate && (UpdateStreamingSourcesHash == NewUpdateStreamingSourcesHash))
 	{
-		TArray<FWorldPartitionStreamingSource> LocalStreamingSources;
-		WorldPartitionSubsystem->GetStreamingSources(WorldPartition, LocalStreamingSources);
-		check(LocalStreamingSources.Num() == CurrentState.StreamingSources.Num());
-		const FTransform WorldToLocal = WorldPartition->GetInstanceTransform().Inverse();
-		for (int32 i=0; i<LocalStreamingSources.Num(); i++)
-		{
-			check(CurrentState.StreamingSources[i].Name == LocalStreamingSources[i].Name);
-			CurrentState.StreamingSources[i].Velocity = WorldToLocal.TransformVector(LocalStreamingSources[i].Velocity);
-		}
+		// Streaming Source Hash doesn't take velocity into account, we still need to update the streaming sources velocity
+		WorldPartitionSubsystem->UpdateStreamingSourcesVelocity(WorldPartition, CurrentState.StreamingSources);
 		return;
 	}
 

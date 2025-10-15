@@ -1101,6 +1101,22 @@ void UWorldPartitionSubsystem::GetStreamingSources(const UWorldPartition* InWorl
 	}
 }
 
+void UWorldPartitionSubsystem::UpdateStreamingSourcesVelocity(const UWorldPartition* InWorldPartition, TArray<FWorldPartitionStreamingSource>& InOutStreamingSources) const
+{
+	if (InOutStreamingSources.Num())
+	{
+		const FTransform WorldToLocal = InWorldPartition->GetInstanceTransform().Inverse();
+		for (FWorldPartitionStreamingSource& StreamingSourceToUpdate : InOutStreamingSources)
+		{
+			// Here we can't assume that StreamingSources matches InOutStreamingSources, so we find the streaming sources based on its name
+			if (const FWorldPartitionStreamingSource* StreamingSource = StreamingSources.FindByPredicate([Name = StreamingSourceToUpdate.Name](const FWorldPartitionStreamingSource& Source) { return Source.Name == Name; }))
+			{
+				StreamingSourceToUpdate.Velocity = WorldToLocal.TransformVector(StreamingSource->Velocity);
+			}
+		}
+	}
+}
+
 void UWorldPartitionSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
