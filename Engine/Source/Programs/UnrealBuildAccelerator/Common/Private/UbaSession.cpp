@@ -3945,11 +3945,14 @@ namespace uba
 
 		bool isLinkCrawler = crawlerType == DependencyCrawlerType_ClangLinker || crawlerType == DependencyCrawlerType_MsvcLinker;
 
-		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules, isLinkCrawler](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
+		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules, isLinkCrawler](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func, bool& stopCrawling)
 			{
 				auto& process = *static_cast<ProcessImpl*>(ph.m_process);
 				if (process.m_gotExitMessage || process.IsCancelled() || process.HasExited())
+				{
+					stopCrawling = true;
 					return false;
+				}
 
 				StringKey fileNameKey = ToStringKey(fileName);
 
@@ -3965,7 +3968,10 @@ namespace uba
 					tracker.AddHint(fileName);
 
 					if (!CreateFileForRead(out, tracker, fileName, fileNameKey, process, *rules))
+					{
+						stopCrawling = process.m_gotExitMessage || process.IsCancelled() || process.HasExited();
 						return false;
+					}
 				}
 
 				if (!func)
