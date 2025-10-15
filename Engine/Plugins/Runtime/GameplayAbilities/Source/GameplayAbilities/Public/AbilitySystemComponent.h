@@ -1647,6 +1647,7 @@ public:
 	UE_API virtual void OnUnregister() override;
 	UE_API virtual void ReadyForReplication() override;
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 protected:
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

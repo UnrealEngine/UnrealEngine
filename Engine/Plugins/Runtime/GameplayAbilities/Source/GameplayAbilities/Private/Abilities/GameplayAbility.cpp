@@ -19,6 +19,10 @@
 #include "Misc/DataValidation.h"
 #include "UObject/Package.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "GameplayAbility"
 
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
@@ -2324,5 +2328,18 @@ void UGameplayAbility::RegisterReplicationFragments(UE::Net::FFragmentRegistrati
 	// Build descriptors and allocate PropertyReplicationFragments for this object
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UGameplayAbility::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
+	{
+		// Setup our CurrentActorInfo
+		PostNetInit();
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

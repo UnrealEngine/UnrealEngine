@@ -19,6 +19,7 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "HAL/IConsoleManager.h"
 #include "Iris/IrisConfig.h"
+#include "Serialization/Archive.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemComponent)
 
@@ -192,6 +193,12 @@ void UAbilitySystemComponent::OnRegister()
 {
 	Super::OnRegister();
 
+	/** Allocate an AbilityActorInfo. Note: this goes through a global function and is a SharedPtr so projects can make their own AbilityActorInfo */
+	if (!AbilityActorInfo.IsValid())
+	{
+		AbilityActorInfo = TSharedPtr<FGameplayAbilityActorInfo>(UAbilitySystemGlobals::Get().AllocAbilityActorInfo());
+	}
+
 	// Cached off netrole to avoid constant checking on owning actor
 	CacheIsNetSimulated();
 
@@ -222,12 +229,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ReplicatedLooseTags.Owner = this;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** Allocate an AbilityActorInfo. Note: this goes through a global function and is a SharedPtr so projects can make their own AbilityActorInfo */
-	if(!AbilityActorInfo.IsValid())
-	{
-		AbilityActorInfo = TSharedPtr<FGameplayAbilityActorInfo>(UAbilitySystemGlobals::Get().AllocAbilityActorInfo());
-	}
-
 	// Ensure bDestroyActiveStateInitiated is clear in case component is re-entering play 
 	bDestroyActiveStateInitiated = false;
 }
@@ -245,6 +246,57 @@ void UAbilitySystemComponent::BeginPlay()
 
 	// Cache net role here as well since for map-placed actors on clients, the Role may not be set correctly yet in OnRegister.
 	CacheIsNetSimulated();
+}
+
+void UAbilitySystemComponent::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		if (Ar.IsSaving())
+		{
+			auto SaveTagToGASpecMap = [&Ar](TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& Map)
+			{
+				int32 NumEntries = Map.Num();
+				Ar << NumEntries;
+				for (TPair<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& Pair : Map)
+				{
+					FGameplayTag& GameplayTag = Pair.Key;
+					TArray<FGameplayAbilitySpecHandle>& GASpecs = Pair.Value;
+
+					Ar << GameplayTag;
+					Ar << GASpecs;
+				}
+			};
+
+			SaveTagToGASpecMap(GameplayEventTriggeredAbilities);
+			SaveTagToGASpecMap(OwnedTagTriggeredAbilities);
+		}
+		else if (Ar.IsLoading())
+		{
+			auto LoadTagToGASpecMap = [&Ar](TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& Map)
+			{
+				int32 NumEntries = Map.Num();
+				Ar << NumEntries;
+
+				Map.Reset();
+
+				FGameplayTag GameplayTag;
+				TArray<FGameplayAbilitySpecHandle> GASpecs;
+
+				for (int Idx = 0; Idx < NumEntries; ++Idx)
+				{
+					Ar << GameplayTag;
+					Ar << GASpecs;
+					Map.Emplace(GameplayTag, GASpecs);
+				}
+			};
+
+			LoadTagToGASpecMap(GameplayEventTriggeredAbilities);
+			LoadTagToGASpecMap(OwnedTagTriggeredAbilities);
+		}
+	}
 }
 
 void UAbilitySystemComponent::ReadyForReplication()

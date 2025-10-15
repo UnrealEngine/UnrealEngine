@@ -929,6 +929,10 @@ protected:
 	UE_DEPRECATED(5.4, "This is unsafe. Do not use.")
 	UPROPERTY(BlueprintReadOnly, Category = Ability, meta=(DeprecatedProperty, DeprecationMessage="This is unsafe. Do not use."))
 	bool bMarkPendingKillOnAbilityEnd;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
 };
 
 #undef UE_API
