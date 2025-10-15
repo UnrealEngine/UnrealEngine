@@ -86,7 +86,11 @@ static FAutoConsoleCommandWithWorldAndArgs CmdSpatialReadinessPrint(
 
 				const FAABB3 Bounds = UnreadyVolume->WorldSpaceInflatedBounds();
 
-				Builder << " " << (VolumeNum++) << ". " << Data.Description << " : " << *Bounds.ToString() << "\n";
+				Builder << " " << (VolumeNum++) << ". "
+#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+				<< Data.Description << " : "
+#endif
+				<< *Bounds.ToString() << "\n";
 			});
 
 			// Print the string

@@ -23,6 +23,7 @@
 #include "Chaos/DebugDrawQueue.h"
 #include "SpatialReadinessLog.h"
 #include "SpatialReadinessDebug.h"
+#include "SpatialReadinessDefines.h"
 
 using namespace Chaos;
 
@@ -160,9 +161,9 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 	SimInput.UnreadyVolumesToRemove.Remove(ParticleProxy);
 
 	// Log the event
-	UE_LOG(LogSpatialReadiness, Log, TEXT("Unready volume created.with index [%d]: %s"), VolumeIndex, *Description);
+	UE_LOG(LogSpatialReadiness, Verbose, TEXT("Unready volume created.with index [%d]: %s"), VolumeIndex, *Description);
 
-#if !UE_BUILD_SHIPPING
+#if WITH_SPATIAL_READINESS_CVD
 	{
 		// Draw a box in CVD representing the unready volume
 		SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_ChaosVisualDebugger)
@@ -185,7 +186,7 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 		return;
 	}
 
-#if !UE_BUILD_SHIPPING
+#if WITH_SPATIAL_READINESS_CVD
 	{
 		SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_ChaosVisualDebugger)
 #if WITH_SPATIAL_READINESS_DESCRIPTIONS
@@ -227,7 +228,7 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 	FChaosEngineInterface::ReleaseActor(ParticleProxy, &PhysicsScene);
 
 	// Log the event
-	UE_LOG(LogSpatialReadiness, Log, TEXT("Unready volume removed with index [%d]"), UnreadyVolumeIndex);
+	UE_LOG(LogSpatialReadiness, Verbose, TEXT("Unready volume removed with index [%d]"), UnreadyVolumeIndex);
 }
 
 bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<int32>& OutVolumeIndices, bool bAllUnreadyVolumes) const
@@ -436,7 +437,7 @@ void FSpatialReadinessSimCallback::FreezeParticles_PT()
 		}
 #endif
 
-#if !UE_BUILD_SHIPPING
+#if WITH_SPATIAL_READINESS_CVD
 		{
 			// Draw a box in CVD representing the frozen object
 			SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_ChaosVisualDebugger)
@@ -588,7 +589,7 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 		}
 #endif
 
-#if !UE_BUILD_SHIPPING
+#if WITH_SPATIAL_READINESS_CVD
 		{
 			SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_ChaosVisualDebugger)
 			// Draw a box in CVD representing the unready volume
@@ -599,50 +600,52 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 		}
 #endif
 
-		// Go through every mid-phase which involves this volume
-		for (FMidPhaseModifier& MidPhase : Accessor.GetMidPhases(UnreadyVolume))
 		{
 			SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase_AccessorLoop)
 
-			// Get the particle that is not the unready volume
-			FGeometryParticleHandle* GeometryParticle = MidPhase.GetOtherParticle(UnreadyVolume);
-			if (GeometryParticle == nullptr)
+			// Go through every mid-phase which involves this volume
+			for (FMidPhaseModifier& MidPhase : Accessor.GetMidPhases(UnreadyVolume))
 			{
-				continue;
-			}
+				// Get the particle that is not the unready volume
+				FGeometryParticleHandle* GeometryParticle = MidPhase.GetOtherParticle(UnreadyVolume);
+				if (GeometryParticle == nullptr)
+				{
+					continue;
+				}
 
-			FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
-			if (RigidParticle == nullptr)
-			{
-				continue;
-			}
+				FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
+				if (RigidParticle == nullptr)
+				{
+					continue;
+				}
 
-			FSingleParticlePhysicsProxy* RigidProxy = static_cast<FSingleParticlePhysicsProxy*>(RigidParticle->PhysicsProxy());
-			if (RigidProxy == nullptr)
-			{
-				continue;
-			}
+				FSingleParticlePhysicsProxy* RigidProxy = static_cast<FSingleParticlePhysicsProxy*>(RigidParticle->PhysicsProxy());
+				if (RigidProxy == nullptr)
+				{
+					continue;
+				}
 
-			TWeakPtr<FProxyTimestampBase, ESPMode::ThreadSafe> SyncTimeStamp = RigidProxy->GetSyncTimestamp();
-			if (SyncTimeStamp.IsValid() == false)
-			{
-				continue;
-			}
+				TWeakPtr<FProxyTimestampBase, ESPMode::ThreadSafe> SyncTimeStamp = RigidProxy->GetSyncTimestamp();
+				if (SyncTimeStamp.IsValid() == false)
+				{
+					continue;
+				}
 
 #if ENABLE_DRAW_DEBUG
-			if (CVarSpatialReadinessDebugDraw.GetValueOnAnyThread())
-			{
-				SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_DebugDraw)
-				const FAABB3 Bounds = RigidParticle->WorldSpaceInflatedBounds();
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Bounds.Center(), Bounds.Extents() * .5f, FQuat::Identity, FColor::Yellow, false, -1.f, -1, 0.f);
-			}
+				if (CVarSpatialReadinessDebugDraw.GetValueOnAnyThread())
+				{
+					SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_DebugDraw)
+					const FAABB3 Bounds = RigidParticle->WorldSpaceInflatedBounds();
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Bounds.Center(), Bounds.Extents() * .5f, FQuat::Identity, FColor::Yellow, false, -1.f, -1, 0.f);
+				}
 #endif
 
-			// Add the particle to the list of particles to freeze
-			UnreadyRigidParticles_PT.FindOrAdd(RigidParticle) = { SyncTimeStamp, FreezeFrames };
+				// Add the particle to the list of particles to freeze
+				UnreadyRigidParticles_PT.FindOrAdd(RigidParticle) = { SyncTimeStamp, FreezeFrames };
 
-			// Disable the midphase
-			MidPhase.Disable();
+				// Disable the midphase
+				MidPhase.Disable();
+			}
 		}
 	}
 }

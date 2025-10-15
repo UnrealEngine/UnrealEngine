@@ -4,10 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Math/MathFwd.h"
-
-#ifndef WITH_SPATIAL_READINESS_DESCRIPTIONS
-#define WITH_SPATIAL_READINESS_DESCRIPTIONS (!UE_BUILD_SHIPPING)
-#endif
+#include "SpatialReadinessDefines.h"
 
 struct FSpatialReadinessAPIDelegates;
 
