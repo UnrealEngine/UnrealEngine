@@ -46,6 +46,7 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeImageParameterConvert;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 }
@@ -552,6 +553,7 @@ namespace UE::Mutable::Private
 		void GenerateImage_MaterialBreak(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageMaterialBreak*);
 		void GenerateImage_FromMaterialParameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFromMaterialParameter*);
 		void GenerateImage_External(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageExternal*);
+		void GenerateImage_ParameterConvert(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageParameterConvert*);
 
     	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 

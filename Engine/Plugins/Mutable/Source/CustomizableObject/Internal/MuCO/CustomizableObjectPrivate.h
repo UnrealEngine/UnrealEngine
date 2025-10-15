@@ -1738,6 +1738,8 @@ enum class ECustomizableObjectVersions : int32
 
 	BumpVersionDDCCrash,
 
+	ImageParameterConvert,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

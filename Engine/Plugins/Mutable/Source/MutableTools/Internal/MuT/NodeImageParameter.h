@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeRange.h"
@@ -26,26 +25,17 @@ namespace UE::Mutable::Private
 		/** Ranges for the parameter in case it is multidimensional. */
 		TArray<Ptr<NodeRange>> Ranges;
 
-    	bool bPassthrough = false;
-
-	public:
-
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
-
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageParameter() {}
+		virtual ~NodeImageParameter() override {}
 
 	private:
-
 		static UE_API FNodeType StaticType;
-
 	};
-
-
 }
 
 #undef UE_API

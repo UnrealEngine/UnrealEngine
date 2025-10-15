@@ -227,8 +227,6 @@ namespace UE::Mutable::Private
 		
 		TEXT("IM_REFERENCE     "),
 		TEXT("ME_REFERENCE     "),
-
-    	TEXT("IM_PARAMETER_REFERENCE"),
     	
 		TEXT("NU_CONDITIONAL   "),
 		TEXT("SC_CONDITIONAL   "),
@@ -294,6 +292,7 @@ namespace UE::Mutable::Private
 		TEXT("IM_INVERT        "),
 		TEXT("IM_NORMAL_COMPO  "),
 		TEXT("IM_TRANSFORM     "),
+		TEXT("IM_PARAMETER_CONVERT"),
 
 		TEXT("ME_APPLYLAYOUT   "),
 		TEXT("ME_PREPARELAYOUT "),

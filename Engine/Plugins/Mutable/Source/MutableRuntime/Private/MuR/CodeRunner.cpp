@@ -4679,7 +4679,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER_REFERENCE:
+		case EOpType::IM_PARAMETER:
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
@@ -5581,6 +5581,28 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::IM_PARAMETER_CONVERT:
+        {
+        	OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
+        	switch (Item.Stage)
+        	{
+        	case 0:
+        		AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.ImageParameter, Item));
+        		break;
+
+        	case 1:
+        	{
+        		// This has been moved to a task. It should have been intercepted in IssueOp.
+        		check(false);
+        	}
+
+        	default:
+        		check(false);
+        	}
+
+	        break;
+        }
+			
         default:
             if (type!=EOpType::NONE)
             {
@@ -7027,16 +7049,33 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER:
+		case EOpType::IM_PARAMETER_CONVERT:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER);
-			check(Item.Stage == 0);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER_CONVERT);
 
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			UTexture* Image = pParams->GetImageValue(Args.variable);
+			OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1), 
+						FScheduledOp(Args.ImageParameter, Item));
+					
+					break;
+				}
 
-			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-			Result = GetExternalImageDesc(Image);
+			case 1:
+				{
+					FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+					Result = ImageDescResults.FindChecked(Args.ImageParameter);
+
+					StoreValidDesc(Item); 
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
 
 			StoreValidDesc(Item);
 			break;
@@ -7056,9 +7095,18 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PARAMETER_REFERENCE:
+		case EOpType::IM_PARAMETER:
 		{
-			check(false); // Passthrough. No image descriptor required.
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER);
+			check(Item.Stage == 0);
+
+			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			UTexture* Image = pParams->GetImageValue(Args.variable);
+
+			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+			Result = GetExternalImageDesc(Image);
+
+			StoreValidDesc(Item);
 			break;
 		}
 

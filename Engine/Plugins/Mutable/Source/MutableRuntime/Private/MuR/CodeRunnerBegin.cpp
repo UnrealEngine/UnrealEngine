@@ -392,7 +392,6 @@ namespace UE::Mutable::Private
 			case EOpType::IM_PARAMETER:
 			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
-			case EOpType::IM_PARAMETER_REFERENCE:
 				{
 					StoreNone(Item);
 					break;
@@ -2290,7 +2289,16 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-	
+
+			case EOpType::IM_PARAMETER_CONVERT:
+				{
+					OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.ImageParameter, Item));
+
+					StoreNone(Item);
+					break;
+				}
+				
 			case EOpType::LA_MERGE:
 				{
 					OP::LayoutMergeArgs Args = Program.GetOpArgs<OP::LayoutMergeArgs>(Item.At);

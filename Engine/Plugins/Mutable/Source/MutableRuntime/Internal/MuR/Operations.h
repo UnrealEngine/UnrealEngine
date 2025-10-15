@@ -59,8 +59,6 @@ namespace UE::Mutable::Private
 		IM_REFERENCE,
 		ME_REFERENCE,
 
-    	IM_PARAMETER_REFERENCE,
-
         //! Select one value or the other depending on a boolean input
         NU_CONDITIONAL,
         SC_CONDITIONAL,
@@ -217,6 +215,8 @@ namespace UE::Mutable::Private
 
 		//! Apply linear transform to Image content. Resulting samples outside the original image are tiled.
 		IM_TRANSFORM,
+
+    	IM_PARAMETER_CONVERT,
 
         //-----------------------------------------------------------------------------------------
         // Mesh operations
@@ -1150,6 +1150,11 @@ namespace UE::Mutable::Private
     	struct ExternalArgs
     	{
     		int32 NumOperants;
+    	};
+
+    	struct ImageParameterConvertArgs
+    	{
+    		ADDRESS ImageParameter;
     	};
     };
 

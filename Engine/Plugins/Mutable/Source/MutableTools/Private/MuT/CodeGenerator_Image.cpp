@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpImageParameterConvert.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Image.h"
@@ -73,6 +74,7 @@
 #include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
 #include "MuT/NodeImageParameter.h"
+#include "MuT/NodeImageParameterConvert.h"
 #include "MuT/NodeImagePlainColour.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
@@ -142,6 +144,7 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageMaterialBreak: GenerateImage_MaterialBreak(Options, Result, static_cast<const NodeImageMaterialBreak*>(Node)); break;
 		case Node::EType::ImageFromMaterialParameter: GenerateImage_FromMaterialParameter(Options, Result, static_cast<const NodeImageFromMaterialParameter*>(Node)); break;
 		case Node::EType::ImageExternal: GenerateImage_External(Options, Result, static_cast<const NodeImageExternal*>(Node)); break;
+		case Node::EType::ImageParameterConvert: GenerateImage_ParameterConvert(Options, Result, static_cast<const NodeImageParameterConvert*>(Node)); break;
 		default: check(false);
 		}
 
@@ -277,7 +280,7 @@ namespace UE::Mutable::Private
 			if (!Found)
 			{
 				op = new ASTOpParameter();
-				op->Type = Node->bPassthrough ? EOpType::IM_PARAMETER_REFERENCE : EOpType::IM_PARAMETER;
+				op->Type = EOpType::IM_PARAMETER;
 
 				op->Parameter.Name = Node->Name;
 				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
@@ -1932,6 +1935,20 @@ namespace UE::Mutable::Private
 		GenerateExternal(ExtensionResult, Options, InNode->Node);
 
 		Result.op = ExtensionResult.Op;
+	}
+
+	
+	void CodeGenerator::GenerateImage_ParameterConvert(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageParameterConvert* InNode)
+	{
+		Ptr<ASTOpImageParameterConvert> ReferenceConvert = new ASTOpImageParameterConvert();
+
+		FImageGenerationResult PassthroughImageResult;
+		GenerateImage(InOptions, PassthroughImageResult, InNode->ImageParameter);
+
+		ReferenceConvert->ImageParameter = PassthroughImageResult.op;
+		
+		Result.op = ReferenceConvert;
+		Result.Parameter = PassthroughImageResult.Parameter;
 	}
 
 

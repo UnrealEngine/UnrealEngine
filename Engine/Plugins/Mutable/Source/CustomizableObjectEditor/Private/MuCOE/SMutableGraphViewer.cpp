@@ -132,6 +132,7 @@ static const char* MutableNodeNames[] =
 	"ImageTransform",
 	"ImageFromMaterialParameter",
 	"ImageExternal",
+	"ImageParameterConvert",
 
 	"Bool",
 	"BoolConstant",

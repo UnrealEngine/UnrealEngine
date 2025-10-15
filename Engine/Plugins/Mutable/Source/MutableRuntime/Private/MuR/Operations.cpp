@@ -21,54 +21,52 @@ namespace UE::Mutable::Private
 
 		{ EDataType::Bool,			},	// BO_CONSTANT
 		{ EDataType::Int,			},	// NU_CONSTANT
-		{ EDataType::Scalar,		},	// SC_CONSTANT
+		{ EDataType::Scalar,			},	// SC_CONSTANT
 		{ EDataType::Color,			},	// CO_CONSTANT
 		{ EDataType::Image,			},	// IM_CONSTANT
 		{ EDataType::Mesh,			},	// ME_CONSTANT
-		{ EDataType::Layout,		},	// LA_CONSTANT
+		{ EDataType::Layout,			},	// LA_CONSTANT
 		{ EDataType::Projector,		},	// PR_CONSTANT
-		{ EDataType::String,		},	// ST_CONSTANT
+		{ EDataType::String,			},	// ST_CONSTANT
 		{ EDataType::ExtensionData,	},	// ED_CONSTANT
-		{ EDataType::Matrix,		},	// MA_CONSTANT
+		{ EDataType::Matrix,			},	// MA_CONSTANT
 		{ EDataType::Material,		},	// MI_CONSTANT
 
 		{ EDataType::Bool,			},	// BO_PARAMETER
 		{ EDataType::Int,			},	// NU_PARAMETER
-		{ EDataType::Scalar,		},	// SC_PARAMETER
+		{ EDataType::Scalar,			},	// SC_PARAMETER
 		{ EDataType::Color,			},	// CO_PARAMETER
 		{ EDataType::Projector,		},	// PR_PARAMETER
 		{ EDataType::Image,			},	// IM_PARAMETER
 		{ EDataType::Mesh,			},	// ME_PARAMETER
-		{ EDataType::String,		},	// ST_PARAMETER
-		{ EDataType::Matrix,		},	// MA_PARAMETER
+		{ EDataType::String,			},	// ST_PARAMETER
+		{ EDataType::Matrix,			},	// MA_PARAMETER
 		{ EDataType::Material,		},	// MI_PARAMETER
 
 		{ EDataType::Image,			},	// IM_REFERENCE
 		{ EDataType::Mesh,			},	// ME_REFERENCE
 
-		{ EDataType::Image,			},	// IM_PARAMETER_REFERENCE
-    	
 		{ EDataType::Int,			},	// NU_CONDITIONAL
-		{ EDataType::Scalar,		},	// SC_CONDITIONAL
+		{ EDataType::Scalar,			},	// SC_CONDITIONAL
 		{ EDataType::Color,			},	// CO_CONDITIONAL
 		{ EDataType::Image,			},	// IM_CONDITIONAL
 		{ EDataType::Mesh,			},	// ME_CONDITIONAL
-		{ EDataType::Layout,		},	// LA_CONDITIONAL
+		{ EDataType::Layout,			},	// LA_CONDITIONAL
 		{ EDataType::Instance,		},	// IN_CONDITIONAL
 		{ EDataType::ExtensionData,	},	// ED_CONDITIONAL
 		{ EDataType::Material,		},	// MI_CONDITIONAL
 
 		{ EDataType::Int,			},	// NU_SWITCH
-		{ EDataType::Scalar,		},	// SC_SWITCH
+		{ EDataType::Scalar,			},	// SC_SWITCH
 		{ EDataType::Color,			},	// CO_SWITCH
 		{ EDataType::Image,			},	// IM_SWITCH
 		{ EDataType::Mesh,			},	// ME_SWITCH
-		{ EDataType::Layout,		},	// LA_SWITCH
+		{ EDataType::Layout,			},	// LA_SWITCH
 		{ EDataType::Instance,		},	// IN_SWITCH
 		{ EDataType::ExtensionData,	},	// ED_SWITCH
 		{ EDataType::Material,		},	// MI_SWITCH
 
-		{ EDataType::Scalar,		},	// SC_MATERIAL_BREAK
+		{ EDataType::Scalar,			},	// SC_MATERIAL_BREAK
 		{ EDataType::Color,			},	// CO_MATERIAL_BREAK
 		{ EDataType::Image,			},	// IM_MATERIAL_BREAK
 		{ EDataType::Image,			},	// IM_PARAMETER_FROM_MATERIAL
@@ -78,8 +76,8 @@ namespace UE::Mutable::Private
 		{ EDataType::Bool,			},	// BO_OR
 		{ EDataType::Bool,			},	// BO_NOT
 
-		{ EDataType::Scalar,		},	// SC_ARITHMETIC
-		{ EDataType::Scalar,		},	// SC_CURVE
+		{ EDataType::Scalar,			},	// SC_ARITHMETIC
+		{ EDataType::Scalar,			},	// SC_CURVE
 
 		{ EDataType::Color,			},	// CO_SAMPLEIMAGE
 		{ EDataType::Color,			},	// CO_SWIZZLE
@@ -112,6 +110,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Image,			},	// IM_INVERT
 		{ EDataType::Image,			},	// IM_NORMALCOMPOSITE
 		{ EDataType::Image,			},	// IM_TRANSFORM
+		{ EDataType::Image,			},	// IM_PARAMETER_CONVERT
 
 		{ EDataType::Mesh,			},	// ME_APPLYLAYOUT
 		{ EDataType::Mesh,			},	// ME_PREPARELAYOUT
@@ -200,7 +199,6 @@ namespace UE::Mutable::Private
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
-		case EOpType::IM_PARAMETER_REFERENCE:
 			break;
 
         case EOpType::SC_CURVE:
@@ -589,6 +587,13 @@ namespace UE::Mutable::Private
 			f(Args.Rotation);
 			break;
 		}
+
+        case EOpType::IM_PARAMETER_CONVERT:
+        {
+        	OP::ImageParameterConvertArgs Args = program.GetOpArgs<OP::ImageParameterConvertArgs>(at);
+        	f(Args.ImageParameter);
+        	break;
+        }
 
         //-------------------------------------------------------------------------------------
         case EOpType::ME_APPLYLAYOUT:

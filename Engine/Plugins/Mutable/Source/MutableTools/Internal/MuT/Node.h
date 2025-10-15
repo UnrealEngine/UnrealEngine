@@ -78,6 +78,7 @@ namespace UE::Mutable::Private
 			ImageTransform,
 			ImageFromMaterialParameter,
 			ImageExternal,
+			ImageParameterConvert,
 
 			Bool,
 			BoolConstant,

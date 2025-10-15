@@ -3189,7 +3189,6 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::SC_PARAMETER:
 	case UE::Mutable::Private::EOpType::CO_PARAMETER:
 	case UE::Mutable::Private::EOpType::PR_PARAMETER:
-	case UE::Mutable::Private::EOpType::IM_PARAMETER:
 	case UE::Mutable::Private::EOpType::ST_PARAMETER:
 	{
 		UE::Mutable::Private::OP::ParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::ParameterArgs>(MutableOperation);

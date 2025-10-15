@@ -1582,7 +1582,6 @@ namespace UE::Mutable::Private
 				case EOpType::IM_PARAMETER:
 				case EOpType::ME_PARAMETER:
 				case EOpType::MA_PARAMETER:
-				case EOpType::IM_PARAMETER_REFERENCE:
 				{
 					const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(At.get());
                     Parameters.Add(TypedOp->Parameter.Name);

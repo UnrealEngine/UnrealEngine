@@ -63,6 +63,7 @@
 #include "MuT/NodeImageVariation.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageExternal.h"
+#include "MuT/NodeImageParameterConvert.h"
 #include "MuT/NodeScalarConstant.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -165,52 +166,63 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> ImageParameterNode = GenerateMutableSourceImageParameter(Pin, GenerationContext);
 
-		// Force the same format that the default texture if any.
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = new UE::Mutable::Private::NodeImageFormat();
-		// \TODO: Take it from default?
-		//if (TypedNodeParam->DefaultValue)
-		//{
-		//	FormatNode->SetFormat(UE::Mutable::Private::EImageFormat::RGBA_UByte);
-		//}
-		//else
+		const bool bPassthrough = Pin == TypedNodeParam->PassthroughPin.Get();
+		if (bPassthrough)
 		{
-			// Force an "easy format" on the texture.
-			FormatNode->Format = UE::Mutable::Private::EImageFormat::RGBA_UByte;
-		}
-		FormatNode->Source = ImageParameterNode;
-
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
-		ResizeNode->Base = FormatNode;
-		ResizeNode->bRelative = false;
-
-		FUintVector2 TextureSize(TypedNodeParam->TextureSizeX, TypedNodeParam->TextureSizeY);
-
-		if (const UTexture2D* ReferenceTexture = TypedNodeParam->ReferenceValue)
-		{
-			const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *TypedNodeParam->ReferenceValue, ReferenceTexture, ReferenceTextureSize);
-			TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
-			TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
+			Result = ImageParameterNode;
 		}
 		else
 		{
-			const int32 MaxNodeTextureSize = FMath::Max(TypedNodeParam->TextureSizeX, TypedNodeParam->TextureSizeY);
-			if (MaxNodeTextureSize <= 0)
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameterConvert> ImagePassthroughConvertNode = new UE::Mutable::Private::NodeImageParameterConvert();
+			ImagePassthroughConvertNode->ImageParameter = ImageParameterNode;
+			
+			// Force the same format that the default texture if any.
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = new UE::Mutable::Private::NodeImageFormat();
+			// \TODO: Take it from default?
+			//if (TypedNodeParam->DefaultValue)
+			//{
+			//	FormatNode->SetFormat(UE::Mutable::Private::EImageFormat::RGBA_UByte);
+			//}
+			//else
 			{
-				TextureSize.X = TextureSize.Y = 1;
-				GenerationContext.Log(LOCTEXT("TextureParameterSize0", "Texture size not specified. Add a reference texture or set a valid value to the Texture Size variables."), Node);
+				// Force an "easy format" on the texture.
+				FormatNode->Format = UE::Mutable::Private::EImageFormat::RGBA_UByte;
 			}
-			else if (ReferenceTextureSize > 0 && ReferenceTextureSize < MaxNodeTextureSize)
+			FormatNode->Source = ImagePassthroughConvertNode;
+
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
+			ResizeNode->Base = FormatNode;
+			ResizeNode->bRelative = false;
+
+			FUintVector2 TextureSize(TypedNodeParam->TextureSizeX, TypedNodeParam->TextureSizeY);
+
+			if (const UTexture2D* ReferenceTexture = TypedNodeParam->ReferenceValue)
 			{
-				const uint32 MipsToSkip = FMath::CeilLogTwo(MaxNodeTextureSize) - FMath::CeilLogTwo(ReferenceTextureSize);
-				TextureSize.X = FMath::Max(TextureSize.X >> MipsToSkip, (uint32)1);
-				TextureSize.Y = FMath::Max(TextureSize.Y >> MipsToSkip, (uint32)1);
+				const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *TypedNodeParam->ReferenceValue, ReferenceTexture, ReferenceTextureSize);
+				TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
+				TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
 			}
+			else
+			{
+				const int32 MaxNodeTextureSize = FMath::Max(TypedNodeParam->TextureSizeX, TypedNodeParam->TextureSizeY);
+				if (MaxNodeTextureSize <= 0)
+				{
+					TextureSize.X = TextureSize.Y = 1;
+					GenerationContext.Log(LOCTEXT("TextureParameterSize0", "Texture size not specified. Add a reference texture or set a valid value to the Texture Size variables."), Node);
+				}
+				else if (ReferenceTextureSize > 0 && ReferenceTextureSize < MaxNodeTextureSize)
+				{
+					const uint32 MipsToSkip = FMath::CeilLogTwo(MaxNodeTextureSize) - FMath::CeilLogTwo(ReferenceTextureSize);
+					TextureSize.X = FMath::Max(TextureSize.X >> MipsToSkip, (uint32)1);
+					TextureSize.Y = FMath::Max(TextureSize.Y >> MipsToSkip, (uint32)1);
+				}
+			}
+
+			ResizeNode->SizeX = TextureSize.X;
+			ResizeNode->SizeY = TextureSize.Y;
+
+			Result = ResizeNode;
 		}
-
-		ResizeNode->SizeX = TextureSize.X;
-		ResizeNode->SizeY = TextureSize.Y;
-
-		Result = ResizeNode;
 	}
 
 	else if (const ICustomizableObjectNodeMeshInterface* TypedNodeMesh = Cast<ICustomizableObjectNodeMeshInterface>(Node))
@@ -1295,8 +1307,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 
 		TextureNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
 		TextureNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
-		TextureNode->bPassthrough = Pin == TypedNodeParam->PassthroughPin.Get();
-
+		
 		if (TypedNodeParam->DefaultValue)
 		{
 			GenerationContext.TextureParameterDefaultValues.Add(FName(TypedNodeParam->GetParameterName()), TypedNodeParam->DefaultValue);

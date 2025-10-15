@@ -2591,21 +2591,25 @@ namespace UE::Mutable::Private
 			break;
 		}		
 
-		case EOpType::IM_PARAMETER:
+		case EOpType::IM_PARAMETER_CONVERT:
 		{
-			OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, args.variable);
+			if (Item.Stage == 1)
+			{
+				OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
+			
+				TSharedPtr<const FImage> Image = LoadImage(FCacheAddress(Args.ImageParameter, Item));
+				
+				check(ImageLOD < TNumericLimits<uint8>::Max() && ImageLOD >= 0);
+				check(ImageLOD + static_cast<int32>(Item.ExecutionOptions) < TNumericLimits<uint8>::Max());
 
-			UTexture* Image = Params->GetImageValue(args.variable, Index.Get());
+				const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
 
-			check(ImageLOD < TNumericLimits<uint8>::Max() && ImageLOD >= 0);
-			check(ImageLOD + static_cast<int32>(Item.ExecutionOptions) < TNumericLimits<uint8>::Max());
+				FExternalResourceId FullId;
+				FullId.ImageParameter = Image->PassthroughObject.Get();
+				Issued = MakeShared<FImageExternalLoadTask>(Item, MipmapsToSkip, FullId);
 
-			const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
-
-			CodeRunner::FExternalResourceId FullId;
-			FullId.ImageParameter = Image;
-			Issued = MakeShared<FImageExternalLoadTask>(Item, MipmapsToSkip, FullId);
+				Release(Image);
+			}
 
 			break;
 		}

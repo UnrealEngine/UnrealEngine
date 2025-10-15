@@ -552,7 +552,6 @@ namespace UE::Mutable::Private
 					case EOpType::MA_PARAMETER:
 					case EOpType::MI_PARAMETER:
 					case EOpType::IM_PARAMETER_FROM_MATERIAL:
-					case EOpType::IM_PARAMETER_REFERENCE:
 						bIsConstantSubgraph = false;
 						break;
 					default:
