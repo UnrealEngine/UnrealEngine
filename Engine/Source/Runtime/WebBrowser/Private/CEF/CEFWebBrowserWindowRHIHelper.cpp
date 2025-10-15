@@ -25,6 +25,7 @@ static TComPtr<IDXGIAdapter> GetDXGIAdapterFromRHI()
 {
 	TComPtr<IDXGIAdapter> DXGIAdapter;
 
+#if WITH_ENGINE
 	const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 	if (RHIType == ERHIInterfaceType::D3D11)
 	{
@@ -56,6 +57,7 @@ static TComPtr<IDXGIAdapter> GetDXGIAdapterFromRHI()
 			return DXGIAdapter;
 		}
 	}
+#endif
 
 	return DXGIAdapter;
 }
