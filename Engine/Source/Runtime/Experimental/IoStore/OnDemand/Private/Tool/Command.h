@@ -86,7 +86,7 @@ private:
 template <CArgTypes Type>
 Type FContext::Get(FStringView Name) const
 {
-	if (Name.GetData()[0] == '-')
+	if (Name.StartsWith(TEXT('-')))
 	{
 		return Get(Name, Type{});
 	}
