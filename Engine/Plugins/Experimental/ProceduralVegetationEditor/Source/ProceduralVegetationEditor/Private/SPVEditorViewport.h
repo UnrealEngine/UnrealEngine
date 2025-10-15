@@ -54,6 +54,7 @@ class UPVFoliageComponentsContext : public UObject
 
 public:
 	TSharedPtr<TArray<TObjectPtr<UMeshComponent>>> FoliageComponents = nullptr;
+	TSharedPtr<TMap<FString, bool>> FoliageVisibility = nullptr;
 };
 
 class SPVEditorViewport : public SPCGEditorViewport
@@ -72,7 +73,9 @@ public:
 	void PopulateStatsOverlayText(const TArrayView<FText> TextItems);
 	void PopulateLegendOverlayText(const TArrayView<TPair<FColor, FText>> LegendItems);
 
-	TSharedPtr<TArray<TObjectPtr<UMeshComponent>>> FoliageComponents;
+	void AddInstancedFoliageComponent(TObjectPtr<UMeshComponent> Component);
+
+	
 
 protected:
 	//~ Begin SEditorViewport Interface
@@ -98,6 +101,9 @@ private:
 	bool IsShowScaleVisChecked() const;
 	void SetScaleVisState(bool InEnable);
 
+	void ToggleShowStats();
+	bool IsShowStatsChecked() const;
+	
 	void ToggleAutofocusViewport();
 	bool IsAutoFocusViewportChecked() const;
 
@@ -122,6 +128,9 @@ protected:
 private:
 	TObjectPtr<UStaticMeshComponent> MannequinComponent = nullptr;
 	TObjectPtr<UPVScaleVisualizationComponent> ScaleVisualizationComponent = nullptr;
+
+	TSharedPtr<TArray<TObjectPtr<UMeshComponent>>> FoliageComponents;
+	TSharedPtr<TMap<FString, bool>> FoliageVisibility;
 
 	bool bIsPreviewingLockedNode = false;
 	TSharedPtr<SRichTextBlock> OverlayText;

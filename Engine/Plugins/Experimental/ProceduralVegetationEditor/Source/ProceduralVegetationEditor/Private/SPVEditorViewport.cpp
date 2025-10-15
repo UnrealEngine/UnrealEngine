@@ -75,6 +75,7 @@ static FTableRowStyle GTransparentRowStyle = []
 SPVEditorViewport::SPVEditorViewport()
 {
 	FoliageComponents = MakeShared<TArray<TObjectPtr<UMeshComponent>>>();
+	FoliageVisibility = MakeShared<TMap<FString, bool>>();
 	
 	PreviewNodeBackgroundBrush = MakeShared<FSlateColorBrush>(FColor{70, 100, 200});
 	
@@ -172,6 +173,12 @@ void SPVEditorViewport::BindCommands()
 		FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsShowScaleVisChecked));
 
 	CommandList->MapAction(
+			Commands.ShowStats,
+			FExecuteAction::CreateSP(this, &SPVEditorViewport::ToggleShowStats),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsShowStatsChecked));
+	
+	CommandList->MapAction(
 		Commands.AutoFocusViewport,
 		FExecuteAction::CreateSP(this, &SPVEditorViewport::ToggleAutofocusViewport),
 		FCanExecuteAction(),
@@ -223,7 +230,7 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 			.BorderImage(FAppStyle::Get().GetBrush("FloatingBorder"))
 			.Visibility_Lambda([this]
 				{
-					return StatsOverlayText && !StatsOverlayText->GetText().IsEmpty()
+					return StatsOverlayText && !StatsOverlayText->GetText().IsEmpty() && GetDefault<UPVEditorSettings>()->bShowStats
 						? EVisibility::Visible
 						: EVisibility::Collapsed;
 				})
@@ -404,6 +411,18 @@ void SPVEditorViewport::SetScaleVisState(bool InEnable)
 	}
 }
 
+void SPVEditorViewport::ToggleShowStats()
+{
+	UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
+	EditorSettings->bShowStats = !EditorSettings->bShowStats;
+	EditorSettings->SaveConfig();
+}
+
+bool SPVEditorViewport::IsShowStatsChecked() const
+{
+	return GetDefault<UPVEditorSettings>()->bShowStats;
+}
+
 void SPVEditorViewport::ToggleAutofocusViewport()
 {
 	UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
@@ -451,6 +470,7 @@ UPVFoliageComponentsContext* SPVEditorViewport::CreateFoliageComponentsContext()
 {
 	UPVFoliageComponentsContext* Context = NewObject<UPVFoliageComponentsContext>();
 	Context->FoliageComponents = FoliageComponents;
+	Context->FoliageVisibility = FoliageVisibility;
 	return Context;
 }
 
@@ -478,6 +498,7 @@ void SPVEditorViewport::OnResetScene()
 	ResetVisualizationScene();
 
 	FoliageComponents->Empty();
+	LegendData.Empty();
 }
 
 FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
@@ -494,6 +515,10 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 						const UPVFoliageComponentsContext* FoliageContext = Submenu->FindContext<UPVFoliageComponentsContext>();
 						
 						// Add preference toggles to this section.
+						FToolMenuSection& OverlaySection = Submenu->FindOrAddSection(TEXT("PVE_OverlaySettings"),
+							LOCTEXT("PVE_OverlaySettingsSectionLabel", "Overlay Settings"));
+						OverlaySection.AddMenuEntry(FPVEditorCommands::Get().ShowStats);
+						
 						FToolMenuSection& MannequinSection = Submenu->FindOrAddSection(TEXT("PVE_MannequinSettings"),
 							LOCTEXT("PVE_MannequinSettingsSectionLabel", "Mannequin Settings"));
 						MannequinSection.AddMenuEntry(FPVEditorCommands::Get().ShowMannequin);
@@ -539,9 +564,10 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 																FText::FromString(ObjectName)),
 															FSlateIcon(),
 															FUIAction(
-																FExecuteAction::CreateLambda([InstancedStaticMeshComponent]()
+																FExecuteAction::CreateLambda([=]()
 																	{
 																		InstancedStaticMeshComponent->ToggleVisibility(true);
+																		Context->FoliageVisibility->FindOrAdd(ObjectName, true) = InstancedStaticMeshComponent->GetVisibleFlag();
 																	}
 																),
 																FCanExecuteAction(),
@@ -788,6 +814,12 @@ void SPVEditorViewport::PopulateLegendOverlayText(const TArrayView<TPair<FColor,
 	{
 		LegendData.Add(MakeShared<FText>(FText::Format(LegendStyle, FText::FromString(Color.ToHex()), Text)));
 	}
+}
+
+void SPVEditorViewport::AddInstancedFoliageComponent(TObjectPtr<UMeshComponent> Component)
+{
+	FoliageComponents->Add(Component);
+	Component->SetVisibility(FoliageVisibility->FindOrAdd(Component->GetName(), true), true);
 }
 
 #undef LOCTEXT_NAMESPACE

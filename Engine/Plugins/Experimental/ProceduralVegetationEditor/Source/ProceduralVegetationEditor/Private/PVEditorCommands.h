@@ -20,5 +20,6 @@ public:
 	TSharedPtr<FUICommandInfo> ShowMannequin;
 	TSharedPtr<FUICommandInfo> ShowScaleVisualization;
 	TSharedPtr<FUICommandInfo> AutoFocusViewport;
-	TSharedPtr<FUICommandInfo> LockNodeInspection;;
+	TSharedPtr<FUICommandInfo> ShowStats;
+	TSharedPtr<FUICommandInfo> LockNodeInspection;
 };

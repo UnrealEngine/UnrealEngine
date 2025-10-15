@@ -40,6 +40,9 @@ public:
 	bool bShowScaleVisualization = false;
 
 	UPROPERTY(EditAnywhere, config, Category = Export)
+	bool bShowStats = true;
+
+	UPROPERTY(EditAnywhere, config, Category = Export)
 	bool bAutoFocusViewport = false;
 
 	UPROPERTY(EditAnywhere, config, Category = Settings)

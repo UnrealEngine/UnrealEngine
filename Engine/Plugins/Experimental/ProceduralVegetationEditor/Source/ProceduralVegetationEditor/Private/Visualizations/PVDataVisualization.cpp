@@ -200,7 +200,7 @@ void FPVDataVisualization::FoliageRenderer(const FManagedArrayCollection& InColl
 			InOutParams.EditorViewportClient->GetEditorViewportWidget());
 	for (const auto& [FoliageName , Component] : OutInstancedComponentMap)
 	{
-		ViewportWidget->FoliageComponents->Add(Component);
+		ViewportWidget->AddInstancedFoliageComponent(Component);
 		OutBounds = OutBounds + Component->CalcLocalBounds();
 	}
 }
