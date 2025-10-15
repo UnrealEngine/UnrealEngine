@@ -23,7 +23,7 @@ namespace Metasound
 		static METASOUNDGRAPHCORE_API const TCHAR* TypeName;
 		static METASOUNDGRAPHCORE_API const void* const TypeId;
 		static METASOUNDGRAPHCORE_API const FText& GetTypeDisplayText();
-		static METASOUNDGRAPHCORE_API const void* GetTypeId() { return TypeId; }
+		static const void* GetTypeId() { return TypeId; }
 
 	private:
 

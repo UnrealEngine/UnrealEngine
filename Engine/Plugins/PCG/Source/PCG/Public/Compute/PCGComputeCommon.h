@@ -203,7 +203,7 @@ public:
 	{
 	}
 
-	PCG_API bool operator==(const FPCGKernelPin& Other) const = default;
+	bool operator==(const FPCGKernelPin& Other) const = default;
 
 public:
 	UPROPERTY()

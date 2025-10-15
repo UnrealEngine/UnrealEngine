@@ -123,7 +123,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 		  * transform do not require remapping. When all the parts in the assembly have the identity
 		  * transform no remapping is required, and the original PartUid array can be used as-is.
 		  */
-		USDUTILITIES_API bool IsRemapped() const
+		bool IsRemapped() const
 		{
 			return !OriginalPrototypeIndexToNewPartRangeTable.IsEmpty();
 		}
