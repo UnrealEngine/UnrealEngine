@@ -675,4 +675,8 @@ private:
 	/** The landscape mode panel has the ability to display the properties of certain UObjects if needed (to bypass the fact that the standard details 
 	 panel is not able to display anything else than actors and components) */
 	TArray<TWeakObjectPtr<UObject>> InspectedObjects;
+
+	// Stores last active tool info. Used to toggle between current and last editor modes (Eg. Toggle Splines Layer)
+	FName LastActiveToolModeName = FName("ToolMode_Sculpt");
+	FName LastActiveToolName = FName("Sculpt");
 };
