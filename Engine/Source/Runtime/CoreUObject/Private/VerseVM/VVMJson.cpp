@@ -15,6 +15,7 @@
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 
@@ -94,12 +95,22 @@ TSharedPtr<FJsonValue> Unwrap(const FJsonValue& Value)
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-TSharedPtr<FJsonValue> VInt::ToJSON(FAllocationContext Context) const
+TSharedPtr<FJsonValue> VInt::ToJSON(FAllocationContext Context, EValueJSONFormat Format) const
 {
-	if (IsInt32())
+	// TODO: Switch to using FNativeConverter when SOL-8589 is fixed and all JSON code runs in the open.
+	if (IsInt64())
 	{
-		return Int64ToJson(AsInt32());
+		return Int64ToJson(AsInt64());
 	}
+
+	// While we still need the BPVM to load persistence data written by the new VM, runtime error if we're a BigInt.
+	// TODO: Delete when new VM is on 100%
+	if (Format == EValueJSONFormat::Persistence)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_CODE(ERuntimeDiagnostic::ErrRuntime_IntegerBoundsExceeded);
+		return nullptr;
+	}
+
 	FUtf8StringBuilderBase Builder;
 	AppendDecimalToString(Builder, Context);
 	return MakeShared<FJsonValueNumberString>(Builder.ToString());
@@ -183,7 +194,7 @@ TSharedPtr<FJsonValue> VValue::ToJSON(FRunningContext Context, EValueJSONFormat 
 
 	if (IsInt())
 	{
-		return AsInt().ToJSON(Context);
+		return AsInt().ToJSON(Context, Format);
 	}
 	if (IsCell())
 	{
