@@ -874,7 +874,10 @@ void UAnimSharingInstance::BeginDestroy()
 
 	if (UWorld* World = GetWorld())
 	{
-		World->DestroyActor(SharingActor);
+		if (SharingActor)
+		{
+			World->DestroyActor(SharingActor);
+		}
 	}
 
 	PerStateData.Empty();
