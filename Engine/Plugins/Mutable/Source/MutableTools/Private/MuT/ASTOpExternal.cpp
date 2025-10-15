@@ -7,13 +7,13 @@ namespace UE::Mutable::Private
 {
 	EOpType ASTOpExternal::GetOpType() const
 	{
-		return EOpType::UN_EXTERNAL;
+		return Type;
 	}
 
 
 	uint64 ASTOpExternal::Hash() const
 	{
-		uint64 Result = GetTypeHash(OperationInstancedStruct.GetScriptStruct()); // FInstancedStruct can not be hashed. At least we can hash the type.
+		uint64 Result = GetTypeHash(OperationInstancedStruct);
 		
 		for (const ASTChild& Input : Inputs)
 		{
@@ -66,6 +66,7 @@ namespace UE::Mutable::Private
 	Ptr<ASTOp> ASTOpExternal::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpExternal> New = new ASTOpExternal();
+		New->Type = Type;
 		New->OperationInstancedStruct = OperationInstancedStruct;
 		
 		for (const ASTChild& Input : Inputs)
@@ -88,7 +89,8 @@ namespace UE::Mutable::Private
 			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
 			
-			AppendCode(Program.ByteCode, EOpType::UN_EXTERNAL);
+			check(Type != EOpType::NONE);
+			AppendCode(Program.ByteCode, Type);
 			AppendCode(Program.ByteCode, Args);
 
 			for (const ASTChild& Input : Inputs)

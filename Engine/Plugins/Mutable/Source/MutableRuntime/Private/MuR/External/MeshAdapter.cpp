@@ -4,6 +4,7 @@
 
 #include "MuR/Mesh.h"
 #include "MuR/MeshPrivate.h"
+#include "MuR/OpMeshRemove.h"
 
 
 namespace UE::Mutable
@@ -16,6 +17,7 @@ namespace UE::Mutable
 
 	FMeshAdapter::FMeshAdapter(const FMeshAdapter& Other)
 	{
+		Mesh = MakeShared<Private::FMesh>();
 		Mesh->CopyFrom(*Other.Mesh);
 	}
 
@@ -47,5 +49,11 @@ namespace UE::Mutable
 		BasePositionIter += Index;
 
 		BasePositionIter.SetFromVec3f(Vertex);
+	}
+	
+
+	void FMeshAdapter::RemoveVertices(const TBitArray<>& Vertices)
+	{
+		Private::MeshRemoveVerticesWithCullSet(Mesh.Get(), Vertices, false);
 	}
 }

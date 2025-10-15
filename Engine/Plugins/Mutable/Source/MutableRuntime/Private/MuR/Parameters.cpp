@@ -973,7 +973,87 @@ namespace UE::Mutable::Private
 	}
 
 
-    FProjector FParameters::Private::GetProjectorValue( int32 Index, const FRangeIndex* Pos ) const
+	TSharedPtr<const FInstancedStruct> FParameters::GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex) const
+	{
+    	check(Index >= 0 && Index < (int32)m_pD->Values.Num());
+    	check(GetType(Index) == EParameterType::InstancedStruct);
+
+    	// Early out in case of invalid parameters
+    	if (Index < 0 || Index >= (int32)m_pD->Values.Num() ||
+			GetType(Index) != EParameterType::InstancedStruct)
+    	{
+    		return {};
+    	}
+
+    	// Single value case
+    	if (!RangeIndex)
+    	{
+    		// Return the single value
+    		return m_pD->Values[Index].Get<FParamInstancedStructType>();
+    	}
+
+    	// Multivalue case
+    	check(RangeIndex->Parameter == Index);
+
+    	if (Index < int32(m_pD->MultiValues.Num()))
+    	{
+    		const TMap< TArray<int32>, FParameterValue >& m = m_pD->MultiValues[Index];
+    		const FParameterValue* it = m.Find(RangeIndex->Values);
+    		if (it)
+    		{
+    			return it->Get<FParamInstancedStructType>();
+    		}
+    	}
+
+    	// Multivalue parameter, but no multivalue set. Return single value.
+    	return m_pD->Values[Index].Get<FParamInstancedStructType>();
+	}
+
+
+	void FParameters::SetInstancedStructValue(int32 Index, const TSharedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex)
+	{
+    	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+
+    	check(Index >= 0 && Index < (int32)m_pD->Values.Num());
+    	check(GetType(Index) == EParameterType::InstancedStruct);
+
+    	// Early out in case of invalid parameters
+    	if (Index < 0 || Index >= (int32)m_pD->Values.Num() ||
+			GetType(Index) != EParameterType::InstancedStruct)
+    	{
+    		return;
+    	}
+
+    	// Single value case
+    	if (!RangeIndex)
+    	{
+    		// Clear multivalue, if set.
+    		if (Index < int32(m_pD->MultiValues.Num()))
+    		{
+    			m_pD->MultiValues[Index].Empty();
+    		}
+
+    		m_pD->Values[Index].Set<FParamInstancedStructType>(Value);
+    	}
+
+    	// Multivalue case
+    	else
+    	{
+    		check(RangeIndex->Parameter == Index);
+
+    		if (Index >= int32(m_pD->MultiValues.Num()))
+    		{
+    			m_pD->MultiValues.SetNum(Index + 1);
+    		}
+
+    		TMap< TArray<int32>, FParameterValue >& m = m_pD->MultiValues[Index];
+    		FParameterValue& it = m.FindOrAdd(RangeIndex->Values);
+    		it.Set<FParamInstancedStructType>(Value);
+    	}
+	}
+
+
+	FProjector FParameters::Private::GetProjectorValue( int32 Index, const FRangeIndex* Pos ) const
     {
         const FProgram& Program = Model->GetPrivate()->Program;
 

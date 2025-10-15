@@ -2,6 +2,7 @@
 
 #include "MutableExtensionExampleModule.h"
 
+#include "MeshClipSphere.h"
 #include "MeshIdentity.h"
 #include "MeshNoise.h"
 #include "MuCO/ICustomizableObjectModule.h"
@@ -16,6 +17,7 @@ void FMutableExtensionExampleModule::StartupModule()
 
 	Module.RegisterExternalOperation(FMeshIdentity::StaticStruct());
 	Module.RegisterExternalOperation(FMeshNoise::StaticStruct());
+	Module.RegisterExternalOperation(FMeshClipSphere::StaticStruct());
 }
 
 
@@ -25,4 +27,5 @@ void FMutableExtensionExampleModule::ShutdownModule()
 
 	Module.UnregisterExternalOperation(FMeshIdentity::StaticStruct());
 	Module.UnregisterExternalOperation(FMeshNoise::StaticStruct());
+	Module.UnregisterExternalOperation(FMeshClipSphere::StaticStruct());
 }

@@ -47,6 +47,8 @@
 namespace UE::Mutable::Private
 {
 	class NodeImageParameterConvert;
+	class NodeExternalParameter;
+	class NodeExternalOperation;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 }
@@ -840,8 +842,10 @@ namespace UE::Mutable::Private
 
     	//-----------------------------------------------------------------------------------------
 
-    	struct FExternalGenerationOptions
+    	struct FExternalGenerationOptions 
     	{
+    		// TODO Propagated options could be a TVariant
+    		
     		// GenerateMesh
     		TOptional<FMeshGenerationStaticOptions> MeshStaticOptions;
     		TOptional<FMeshOptionsTask> MeshDynamicOptions;
@@ -907,9 +911,16 @@ namespace UE::Mutable::Private
     	};
     	
     	typedef TMap<FGeneratedExternalCacheKey, FExternalGenerationResult> FGeneratedExternalMap;
-    	FGeneratedExternalMap GeneratedExtension;
+    	struct FGeneratedExternal
+    	{
+    		UE::FMutex Mutex;
+    		FGeneratedExternalMap Map;
+    	};
+    	FGeneratedExternal GeneratedExternal;
 
-    	void GenerateExternal(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExtensionNode);
+    	void GenerateExternal(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExternalNode);
+    	void GenerateExternal_Operation(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode);
+    	void GenerateExternal_Parameter(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalParameter>& ExtensionNode);
 
 		//-----------------------------------------------------------------------------------------
     	

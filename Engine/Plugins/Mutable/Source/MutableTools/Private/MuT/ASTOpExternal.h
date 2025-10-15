@@ -23,6 +23,8 @@ namespace UE::Mutable::Private
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
 		virtual void Link(FProgram&, FLinkerOptions*) override;
 
+		EOpType Type = EOpType::NONE;
+		
 		FInstancedStruct OperationInstancedStruct;
 
 		TArray<ASTChild> Inputs;

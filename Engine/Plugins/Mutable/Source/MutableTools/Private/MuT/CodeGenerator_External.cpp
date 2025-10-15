@@ -1,13 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CodeGenerator.h"
+#include "Image/ImageBuilder.h"
+#include "MuR/External/FloatAdapter.h"
+#include "MuR/External/MaterialAdapter.h"
+#include "MuR/External/MeshAdapter.h"
+#include "MuR/External/Operation.h"
+#include "MuR/External/TextureAdapter.h"
+#include "MuR/External/VectorAdapter.h"
+#include "MuT/NodeExternalOperation.h"
+#include "MuT/NodeExternalParameter.h"
 
 
 namespace UE::Mutable::Private
 {
-	void CodeGenerator::GenerateExternal(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExtensionNode)
+	void CodeGenerator::GenerateExternal(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExternalNode)
 	{
-		if (!ExtensionNode)
+		if (!ExternalNode)
 		{
 			OutResult = FExternalGenerationResult();
 			return;
@@ -15,29 +24,90 @@ namespace UE::Mutable::Private
 
 		// See if it was already generated
 		FGeneratedExternalCacheKey Key;
-		Key.Node = ExtensionNode.get();
+		Key.Node = ExternalNode.get();
 		Key.Options = Options;
 		
-		FGeneratedExternalMap::ValueType* CachedResult = GeneratedExtension.Find(Key);
-		if (CachedResult)
 		{
-			OutResult = *CachedResult;
-			return;
+			UE::TUniqueLock Lock(GeneratedExternal.Mutex);
+			if (FGeneratedExternalMap::ValueType* Found = GeneratedExternal.Map.Find(Key))
+			{
+				OutResult = *Found;
+				return;
+			}
 		}
-    			
-		Ptr<ASTOpExternal> External = new ASTOpExternal();
-		External->OperationInstancedStruct = ExtensionNode->OperationInstancedStruct;
+		
+		// Generate for each different type of node
+		FMeshTask Result;
+		switch (ExternalNode->GetType()->Type)
+		{
+		case Node::EType::ExternalOperation:
+			{
+				Ptr<const NodeExternalOperation> Operation = static_pointer_cast<const NodeExternalOperation>(ExternalNode);
+				GenerateExternal_Operation(OutResult, Options, Operation);
+				break;	
+			}
+			
+		case Node::EType::ExternalParameter:
+			{
+				Ptr<const NodeExternalParameter> Parameter = static_pointer_cast<const NodeExternalParameter>(ExternalNode);
+				GenerateExternal_Parameter(OutResult, Options, Parameter);
+				break;
+			}
+			
+		default:
+			unimplemented();
+		}
+	
+		// Cache the result
+		{
+			UE::TUniqueLock Lock(GeneratedExternal.Mutex);
+			GeneratedExternal.Map.Add(Key, OutResult);
+		}
+	}
 
+
+	void CodeGenerator::GenerateExternal_Operation(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode)
+	{
+		Ptr<ASTOpExternal> External = new ASTOpExternal();
+		External->OperationInstancedStruct = ExternalNode->OperationInstancedStruct;
+
+		const UScriptStruct* OutputType = ExternalNode->OperationInstancedStruct.GetPtr<FExternalOperation>()->GetOutput().Value;
+		
+		if (OutputType == FMeshAdapter::StaticStruct())
+		{
+			External->Type = EOpType::ME_EXTERNAL;
+		}
+		else if (OutputType == FTextureAdapter::StaticStruct())
+		{
+			External->Type = EOpType::IM_EXTERNAL;
+		}
+		else if (OutputType == FFloatAdapter::StaticStruct())
+		{
+			External->Type = EOpType::SC_EXTERNAL;
+		}
+		else if (OutputType == FVectorAdapter::StaticStruct())
+		{
+			External->Type = EOpType::CO_EXTERNAL;
+		}
+		else if (OutputType == FMaterialAdapter::StaticStruct())
+		{
+			External->Type = EOpType::MI_EXTERNAL;
+		}
+		else
+		{
+			External->Type = EOpType::IS_EXTERNAL;
+		}
+		
 		FMeshGenerationResult Result;
 		Result.MeshOp = External;
 
-		const int32 NumInputs = ExtensionNode->Inputs.Num();
+		const int32 NumInputs = ExternalNode->Inputs.Num();
     			
 		External->Inputs.Reserve(NumInputs);
 		
 		for (int32 Index = 0; Index < NumInputs; ++Index)
 		{
-			const Ptr<Node>& Input = ExtensionNode->Inputs[Index];
+			const Ptr<Node>& Input = ExternalNode->Inputs[Index];
     				
 			if (Input->GetType()->IsA(NodeMesh::GetStaticType()))
 			{
@@ -103,7 +173,7 @@ namespace UE::Mutable::Private
 				FExternalGenerationResult InputResult;
 				GenerateExternal(InputResult, Options, static_pointer_cast<NodeExternal>(Input));
 
-				External->Inputs[Index] = InputResult.Op;
+				External->Inputs.Add(ASTChild(External.get(), InputResult.Op));
 			}
 			else
 			{
@@ -113,5 +183,72 @@ namespace UE::Mutable::Private
 		}
 
 		OutResult.Op = External;
+	}
+
+
+	void CodeGenerator::GenerateExternal_Parameter(FExternalGenerationResult& OutResult, const FExternalGenerationOptions& Options,	const Ptr<const NodeExternalParameter>& ExtensionNode)
+	{
+		Ptr<ASTOpParameter> Op;
+
+		Ptr<ASTOpParameter>* Found = nullptr;
+		{
+			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
+			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(ExtensionNode.get());
+			if (!Found)
+			{
+				FParameterDesc Param;
+				Param.Name = ExtensionNode->Name;
+				bool bParseOk = FGuid::Parse(ExtensionNode->UID, Param.UID);
+				check(bParseOk);
+				Param.Type = EParameterType::InstancedStruct;
+				Param.DefaultValue.Set<FParamInstancedStructType>(ExtensionNode->DefaultValue);
+
+				Op = new ASTOpParameter();
+				Op->Type = EOpType::IS_PARAMETER;
+				Op->Parameter = Param;
+
+				FirstPass.ParameterNodes.GenericParametersCache.Add(ExtensionNode.get(), Op);
+			}
+			else
+			{
+				Op = *Found;
+			}
+		}
+
+		if (!Found)
+		{
+			// Generate the code for the ranges
+			for (int32 RangeIndex = 0; RangeIndex < ExtensionNode->Ranges.Num(); ++RangeIndex)
+			{
+				FGenericGenerationOptions GenericOptions;
+
+				if (Options.MeshStaticOptions.IsSet())
+				{
+					GenericOptions = static_cast<FGenericGenerationOptions>(Options.MeshStaticOptions.GetValue());
+				}
+				else if (Options.ColourOptions.IsSet())
+				{
+					GenericOptions = static_cast<FGenericGenerationOptions>(Options.ColourOptions.GetValue());
+				}
+				else if (Options.ImageOptions.IsSet())
+				{
+					GenericOptions = static_cast<FGenericGenerationOptions>(Options.ImageOptions.GetValue());
+				}
+				else if (Options.MaterialOptions.IsSet())
+				{
+					GenericOptions = static_cast<FGenericGenerationOptions>(Options.MaterialOptions.GetValue());
+				}
+				else if (Options.ScalarOptions.IsSet())
+				{
+					GenericOptions = static_cast<FGenericGenerationOptions>(Options.ScalarOptions.GetValue());
+				}
+				
+				FRangeGenerationResult rangeResult;
+				GenerateRange(rangeResult, GenericOptions, ExtensionNode->Ranges[RangeIndex]);
+				Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+			}
+		}
+
+		OutResult.Op = Op;
 	}
 }

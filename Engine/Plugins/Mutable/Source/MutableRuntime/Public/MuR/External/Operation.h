@@ -2,38 +2,20 @@
 
 #pragma once
 
-#include "StructUtils/InstancedStruct.h"
+#include "Value.h"
 
 #include "Operation.generated.h"
 
 
 namespace UE::Mutable
 {
+	class FContext;
+	
 	namespace Private
 	{
 		class CodeRunner;
 	}
-
-
-	/** Copy (or move) a value to remove it's const.
-	 *
-	 * Instead of copy, a value will be moved if it is uniquely referenced. A value may not be unique due to:
-	 * - Being being used in more than one subsequent input.
-	 * - User holding additional references to it. Use MoveTemp whenever possible. */
-	template<class T>
-	TSharedPtr<T> CopyOrMove(const TSharedPtr<const T>&& Source)
-	{
-		if (Source.IsUnique())
-		{
-			return ConstCastSharedPtr<T>(Source);
-		}
-		else
-		{
-			return MakeShared<T>(*Source);
-		}
-	}
 	
-
 	/** Context of the External Operation. */
 	class FContext
 	{
@@ -43,15 +25,15 @@ namespace UE::Mutable
 		/** Returns and removes the input from the Context.
 		 *
 		 * Once called the owner is the requester. This allows CopyOrMove to move (see CopyOrMove for details). */
-		MUTABLERUNTIME_API TSharedPtr<const FInstancedStruct> GetInput(const FName& OperantName);
+		MUTABLERUNTIME_API FValueConst GetInput(const FName& Name);
 
 		/** Return the pointer to store the ouput. */
-		MUTABLERUNTIME_API TSharedPtr<const FInstancedStruct>& GetOutput();
+		MUTABLERUNTIME_API void SetOutput(FValueConst&& Value);
 		
 	private:
-		TMap<const FName, TSharedPtr<const FInstancedStruct>> Inputs;
+		TMap<const FName, FValueConst> Inputs;
 
-		TSharedPtr<const FInstancedStruct> Output = nullptr;
+		FValueConst Output;
 	};
 	
 

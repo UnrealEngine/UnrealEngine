@@ -117,8 +117,11 @@
 #include "MuR/External/Operation.h"
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
-#include "Nodes/CONodeExternal.h"
+#include "Nodes/CONodeExternalOperation.h"
+#include "Nodes/CONodeExternalTypeParameter.h"
+#include "Nodes/ExternalTypeCustomization.h"
 #include "Nodes/CONodeSchema.h"
+#include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_CustomizableObject)
 
@@ -657,6 +660,8 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	}
 	
 	// Extensions
+	TArray<const UScriptStruct*> ExternalTypes;
+
 	{
 		for (const TStrongObjectPtr<const UScriptStruct>& OperationType : ICustomizableObjectModulePrivate::Get().GetRegisteredExternalOperations())
 		{
@@ -665,11 +670,40 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 			if (const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>())
 			{
-				UCONodeExternal* Node = ContextMenuBuilder.CreateTemplateNode<UCONodeExternal>();
-				Node->OperationInstancedStruct = OperationInstancedStruct;
+				// External Operation
+				{
+					UCONodeExternalOperation* Node = ContextMenuBuilder.CreateTemplateNode<UCONodeExternalOperation>();
+					Node->OperationInstancedStruct = OperationInstancedStruct;
 
-				AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryName(Operation->GetOutput().Value).ToString(), GeneralGrouping, Filter);
+					AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryName(Operation->GetOutput().Value).ToString(), GeneralGrouping, Filter);
+
+					ExternalTypes.AddUnique(Operation->GetOutput().Value);
+
+					for (const TPair<FName, const UScriptStruct*>& Pair : Operation->GetInputs())
+					{
+						ExternalTypes.AddUnique(Pair.Value);
+					}
+				}
 			}
+		}
+
+		// Parameter
+		for (const UScriptStruct* ScriptStruct : ExternalTypes)
+		{
+			if (IsTypeNative(ScriptStruct))
+			{
+				continue;
+			}
+
+			if (ScriptStruct->GetCppStructOps()->GetCapabilities().IsAbstract)
+			{
+				continue;
+			}
+				
+			UCONodeExternalTypeParameter* Node = ContextMenuBuilder.CreateTemplateNode<UCONodeExternalTypeParameter>();
+			Node->DefaultValue.InitializeAs(ScriptStruct);
+
+			AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryName(ScriptStruct).ToString(), GeneralGrouping, Filter);
 		}
 	}
 	
@@ -677,33 +711,18 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	{
 		TArray<FName> PinTypes({ PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Bool, PC_Enum, PC_Transform, PC_Stack, PC_PassthroughTexture, PC_Material, PC_PoseAsset, PC_Component });
 
-		// Add pin types from extensions
+		// Extensions
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
 		{
 			PinTypes.AddUnique(PinType.PinType.Name);
 		}
 
-		for (const TStrongObjectPtr<const UScriptStruct>& OperationType : ICustomizableObjectModulePrivate::Get().GetRegisteredExternalOperations())
+		// External Types
+		for (const UScriptStruct* ScriptStruct : ExternalTypes)
 		{
+			const FName Category = GetPinCategoryName(ScriptStruct);
+			PinTypes.AddUnique(Category);
 			FInstancedStruct OperationInstancedStruct;
-			OperationInstancedStruct.InitializeAs(OperationType.Get());
-			
-			if (const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>())
-			{
-				// Inputs
-				for (TPair<FName, const UScriptStruct*> Pair : Operation->GetInputs())
-				{
-					const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
-					PinTypes.AddUnique(Category);
-				}
-
-				// Output
-				{
-					TPair<FName, const UScriptStruct*> Pair = Operation->GetOutput();
-					const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
-					PinTypes.AddUnique(Category);
-				}
-			}
 		}
 
 		for (const FName& PinCategory : PinTypes)
@@ -910,7 +929,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		}
 	}
 
-	const uint32 Hash = GetTypeHash(TypeString);
+	const uint32 Hash = GetTypeHash(TypeString.ToString());
 	return FLinearColor::MakeRandomSeededColor(Hash);
 }
 
@@ -1550,9 +1569,7 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 			}
 		}
 
-		// Need to fail gracefully here in case a plugin that was active when this graph was
-		// created is no longer loaded.
-		return TEXT("Unknown");
+		return PinCategory;
 	}
 }
 
@@ -1682,9 +1699,20 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 			}
 		}
 
-		// Need to fail gracefully here in case a plugin that was active when this graph was
-		// created is no longer loaded.
-		return LOCTEXT("Unknown_Pin_Category", "Unknown");
+		return {};
+	}
+}
+
+
+FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const UScriptStruct* Type)
+{
+	if (IsTypeNative(Type))
+	{
+		return GetPinCategoryFriendlyName(GetPinCategoryName(Type));
+	}
+	else
+	{
+		return Type->GetDisplayNameText();
 	}
 }
 
@@ -1712,5 +1740,16 @@ TSharedPtr<IAssetReferenceFilter> UEdGraphSchema_CustomizableObject::MakeAssetRe
 
 	return {};
 }
+
+bool UEdGraphSchema_CustomizableObject::IsTypeNative(const UScriptStruct* Type)
+{
+	return Type == UE::Mutable::FMeshAdapter::StaticStruct() ||
+		Type == UE::Mutable::FTextureAdapter::StaticStruct() ||
+		Type == UE::Mutable::FTextureAdapter::StaticStruct() ||
+		Type == UE::Mutable::FFloatAdapter::StaticStruct() ||
+		Type == UE::Mutable::FVectorAdapter::StaticStruct() ||
+		Type == UE::Mutable::FMaterialAdapter::StaticStruct();
+}
+
 
 #undef LOCTEXT_NAMESPACE

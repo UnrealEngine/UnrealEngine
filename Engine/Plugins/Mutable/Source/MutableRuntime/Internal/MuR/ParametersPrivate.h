@@ -19,6 +19,7 @@
 
 #define UE_API MUTABLERUNTIME_API
 
+
 namespace UE::Mutable::Private
 {
 
@@ -262,9 +263,20 @@ namespace Private
 	using FParamStringType = Private::TIndirectObject<FString>;
 	using FParamMatrixType = Private::TIndirectObject<FMatrix44f>;
 	using FParamMaterialType = TStrongObjectPtr<UMaterialInterface>;
+	using FParamInstancedStructType = TSharedPtr<const FInstancedStruct>; // TSharedPtr always valid and FInstancedStruct always initialized to its type.
 	
 	using FParameterValue = TVariant<
-            FParamBoolType, FParamIntType, FParamFloatType, FParamColorType, FParamProjectorType, FParamTextureType, FParamSkeletalMeshType, FParamStringType, FParamMatrixType, FParamMaterialType>;
+		FParamBoolType,
+		FParamIntType,
+		FParamFloatType,
+		FParamColorType,
+		FParamProjectorType,
+		FParamTextureType,
+		FParamSkeletalMeshType,
+		FParamStringType,
+		FParamMatrixType,
+		FParamMaterialType,
+		FParamInstancedStructType>;
 
     // static_assert to track ParameterValue size changes. It is ok to change if needed.
     static_assert(sizeof(FParameterValue) == 8*4, "ParameterValue size has changed.");

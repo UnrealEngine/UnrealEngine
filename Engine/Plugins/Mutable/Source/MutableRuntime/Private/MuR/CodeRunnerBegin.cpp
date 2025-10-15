@@ -368,7 +368,7 @@ namespace UE::Mutable::Private
 				case EDataType::Image:		
 				case EDataType::Layout:		
 				case EDataType::Material:		
-				case EDataType::Unknown:		
+				case EDataType::InstancedStruct:		
 					break;
 
 				default:
@@ -392,6 +392,7 @@ namespace UE::Mutable::Private
 			case EOpType::IM_PARAMETER:
 			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
+			case EOpType::IS_PARAMETER:
 				{
 					StoreNone(Item);
 					break;
@@ -2365,7 +2366,12 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::UN_EXTERNAL:
+			case EOpType::SC_EXTERNAL:
+			case EOpType::CO_EXTERNAL:
+			case EOpType::IM_EXTERNAL:
+			case EOpType::ME_EXTERNAL:
+			case EOpType::MI_EXTERNAL:
+			case EOpType::IS_EXTERNAL:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
@@ -2374,6 +2380,15 @@ namespace UE::Mutable::Private
 
 					const FInstancedStruct& OperationInstancedStruct = Program.ExternalOperationProvider->Get(Item.At);
 					if (!OperationInstancedStruct.IsValid()) // Plugin not loaded
+					{
+						StoreNone(Item);
+						break;
+					}
+
+					const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
+
+					const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
+					if (Inputs.Num() != Args.NumOperants)
 					{
 						StoreNone(Item);
 						break;
@@ -2399,44 +2414,30 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
-
-							const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
-							check(Inputs.Num() == Args.NumOperants);
-							
 							for (int32 Index = 0; Index < Args.NumOperants; ++Index)
 							{
 								OP::ADDRESS OperantAt;
 								FMemory::Memcpy(&OperantAt, Data, sizeof(OP::ADDRESS));
 								Data += sizeof(OP::ADDRESS);
 
-								const TPair<FName, const UScriptStruct*>& Input = Inputs[Index];
-
-								const UScriptStruct* InputType = Input.Value;
-								
-								if (InputType == FMeshAdapter::StaticStruct())
+								const EOpType InputOpType = Program.GetOpType(OperantAt);
+								const EDataType InputDataType = GetOpDataType(InputOpType);
+								switch (InputDataType)
 								{
-									// Nothing.
-								}
-								else if (InputType == FTextureAdapter::StaticStruct())
-								{
-									// Nothing.
-								}
-								else if (InputType == FFloatAdapter::StaticStruct())
-								{
+								case EDataType::Color:
+								case EDataType::Image:
+								case EDataType::Mesh:
+								case EDataType::Material:
+								case EDataType::InstancedStruct:
+									// Nothing
+									break;
+									
+								case EDataType::Scalar:
 									LoadFloat(OperantAt);
-								}
-								else if (InputType == FVectorAdapter::StaticStruct())
-								{
-									// Nothing.
-								}
-								else if (InputType == FMaterialAdapter::StaticStruct())
-								{
-									// Nothing.
-								}
-								else
-								{
-									// Nothing.
+									break;
+									
+								default: 
+									unimplemented();
 								}
 							}
 

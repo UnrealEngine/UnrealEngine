@@ -63,7 +63,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Hash/CityHash.h"
 #include "PackedNormal.h"
-#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuR/External/MeshAdapter.h"
 #include "MuR/External/Operation.h"
 #include "MuR/External/TextureAdapter.h"
@@ -4595,10 +4595,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		ParameterNode->Name = TypedNodeParam->GetParameterName();
 		ParameterNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
 
-		if (TypedNodeParam->DefaultValue)
-		{
-			GenerationContext.SkeletalMeshParameterDefaultValues.Add(FName(TypedNodeParam->GetParameterName()), UE::Mutable::Private::LoadObject(TypedNodeParam->DefaultValue));
-		}
+		GenerationContext.SkeletalMeshParameterDefaultValues.Add(TypedNodeParam->GetParameterName(), UE::Mutable::Private::LoadObject(TypedNodeParam->DefaultValue));
 
 		int32 BaseLODIndex = 0;
 		int32 BaseSectionIndex = 0;
@@ -4684,15 +4681,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		}
 	}
 
-	else if (Cast<UCONodeExternal>(Node))
+	else if (Cast<UCONodeExternalOperation>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshExternal> MeshExtension = new UE::Mutable::Private::NodeMeshExternal();
 
-		FSourceExtensionOptions Options;
+		FSourceExternalOptions Options;
 		Options.MeshOptions = BaseMeshData;
 		Options.bLinkedToExtendMaterial = bLinkedToExtendMaterial;
 		Options.bOnlyConnectedLOD = bOnlyConnectedLOD;
-		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		MeshExtension->Node = GenerateMutableSourceExternal(Pin, GenerationContext, Options);
 		
 		Result = MeshExtension;
 	}

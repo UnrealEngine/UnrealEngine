@@ -14,7 +14,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCurve.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
@@ -390,12 +390,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		}
 	}
 
-	else if (Cast<UCONodeExternal>(Node))
+	else if (Cast<UCONodeExternalOperation>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarExternal> MeshExtension = new UE::Mutable::Private::NodeScalarExternal();
 
-		FSourceExtensionOptions Options;
-		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		FSourceExternalOptions Options;
+		MeshExtension->Node = GenerateMutableSourceExternal(Pin, GenerationContext, Options);
 		
 		Result = MeshExtension;
 

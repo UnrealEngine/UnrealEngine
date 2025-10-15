@@ -2676,15 +2676,27 @@ void UCustomizableObjectInstance::SetMaterialParameterSelectedOption(const FStri
 }
 
 
+FInstancedStruct UCustomizableObjectInstance::GetExternalTypeParameterSelectedOption(const FString& ExternalTypeParamName, int32 RangeIndex) const
+{
+	return Descriptor.GetExternalTypeParameterSelectedOption(ExternalTypeParamName, RangeIndex);
+}
+
+
+void UCustomizableObjectInstance::SetExternalTypeParameterSelectedOption(const FString& ExternalTypeParamName, const FInstancedStruct& ExternalTypeValue, int32 RangeIndex)
+{
+	Descriptor.SetExternalTypeParameterSelectedOption(ExternalTypeParamName, ExternalTypeValue, RangeIndex);
+}
+
+
 FLinearColor UCustomizableObjectInstance::GetColorParameterSelectedOption(const FString& ColorParamName) const
 {
-	return Descriptor.GetColorParameterSelectedOption(ColorParamName);
+	return Descriptor.GetVectorParameterSelectedOption(ColorParamName);
 }
 
 
 void UCustomizableObjectInstance::SetColorParameterSelectedOption(const FString & ColorParamName, const FLinearColor& ColorValue)
 {
-	Descriptor.SetColorParameterSelectedOption(ColorParamName, ColorValue);
+	Descriptor.SetVectorParameterSelectedOption(ColorParamName, ColorValue);
 }
 
 
@@ -2700,7 +2712,13 @@ void UCustomizableObjectInstance::SetBoolParameterSelectedOption(const FString& 
 }
 
 
-void UCustomizableObjectInstance::SetVectorParameterSelectedOption(const FString& VectorParamName, const FLinearColor& VectorValue)
+FVector4f UCustomizableObjectInstance::GetVectorParameterSelectedOption(const FString& VectorParamName)
+{
+	return Descriptor.GetVectorParameterSelectedOption(VectorParamName);
+}
+
+
+void UCustomizableObjectInstance::SetVectorParameterSelectedOption(const FString& VectorParamName, const FVector4f& VectorValue)
 {
 	Descriptor.SetVectorParameterSelectedOption(VectorParamName, VectorValue);
 }
@@ -2851,9 +2869,21 @@ bool UCustomizableObjectInstance::ContainsMaterialParameter(const FString& Param
 }
 
 
+bool UCustomizableObjectInstance::ContainsExternalTypeParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::InstancedStruct) != INDEX_NONE;
+}
+
+
 bool UCustomizableObjectInstance::ContainsBoolParameter(const FString& ParameterName) const
 {
 	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Bool) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsColorParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Color) != INDEX_NONE;
 }
 
 

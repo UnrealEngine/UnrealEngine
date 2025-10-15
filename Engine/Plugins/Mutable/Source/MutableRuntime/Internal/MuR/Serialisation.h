@@ -14,6 +14,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -411,8 +412,7 @@ namespace UE::Mutable::Private
 	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const bool&);
 	MUTABLERUNTIME_API void operator>>(FInputArchive&, bool&);
 
-
-	// Do not serialize pointers to UObjects.
+	
 	template<typename T>
 	void operator<<(FOutputArchive& Arch, const TStrongObjectPtr<T>& V)
 	{
@@ -424,6 +424,9 @@ namespace UE::Mutable::Private
 	{
     	// Do Nothing. UObjects values are saved in the CO.	
 	}
+
+	MUTABLERUNTIME_API void operator<<(FOutputArchive& Arch, const TSharedPtr<const FInstancedStruct>& V);
+	MUTABLERUNTIME_API void operator>>(FInputArchive& Arch, TSharedPtr<const FInstancedStruct>& V);
 }
 
 

@@ -43,6 +43,18 @@ void SCustomizableObjectNode::CreateBelowPinControls(TSharedPtr<SVerticalBox> Ma
 				.ErrorText(LOCTEXT("SCONode_Experimental", "EXPERIMENTAL"))
 			];
 		}
+		
+		if (!Node->IsLoaded())
+		{
+			MainBox->AddSlot()
+			.Padding(FMargin(0.0, 2.0, 0.0, 0.0))
+			.AutoHeight()
+			[
+				SNew(SErrorText)
+				.BackgroundColor(FAppStyle::GetColor("ErrorReporting.BackgroundColor"))
+				.ErrorText(LOCTEXT("SCONodeExternal_NotLoaded", "NOT LOADED"))
+			];
+		}
 	}
 }
 

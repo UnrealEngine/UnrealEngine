@@ -964,6 +964,9 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->TextureParameterDefaultValues = MoveTemp(GenerationContext.TextureParameterDefaultValues);
 		ModelResources->SkeletalMeshParameterDefaultValues = MoveTemp(GenerationContext.SkeletalMeshParameterDefaultValues);
 		ModelResources->MaterialParameterDefaultValues = MoveTemp(GenerationContext.MaterialParameterDefaultValues);
+		ModelResources->ExternalTypeParameterDefaultValues = MoveTemp(GenerationContext.ExternalTypeParameterDefaultValues);
+
+		ModelResources->ExternalTypeParameterTypes = MoveTemp(GenerationContext.ExternalTypeParameterTypes);
 
 		ModelResources->AnimBPs = MoveTemp(GenerationContext.AnimBPAssets);
 

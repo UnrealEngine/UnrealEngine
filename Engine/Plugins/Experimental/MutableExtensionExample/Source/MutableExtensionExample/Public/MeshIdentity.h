@@ -18,5 +18,5 @@ struct FMeshIdentity : public UE::Mutable::FExternalOperation
 	virtual TPair<FName, const UScriptStruct*> GetOutput() const override;
 	virtual void Evaluate(UE::Mutable::FContext& Context) const override;
 
-	const static FName InputMesh;
+	const static FName NameInputMesh;
 };

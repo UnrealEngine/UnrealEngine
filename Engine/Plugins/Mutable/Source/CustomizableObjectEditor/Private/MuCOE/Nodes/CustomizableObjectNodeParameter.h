@@ -51,6 +51,7 @@ public:
 	// Own interface
 	/** Return the pin category of this node. */
 	virtual FName GetCategory() const PURE_VIRTUAL(UCustomizableObjectNodeParameter::GetCategory, return {}; );
+	virtual FText GetCategoryFriendlyName() const;
 	UE_API virtual FString GetParameterName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 	UE_API virtual void SetParameterName(const FString& Name);
 };

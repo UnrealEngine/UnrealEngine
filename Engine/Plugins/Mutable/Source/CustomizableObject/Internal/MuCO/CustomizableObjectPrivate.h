@@ -1394,13 +1394,19 @@ public:
 	TMap<FName, FPerQualityLevelInt> MinQualityLevelLODPerComponent;
 
 	UPROPERTY()
-	TMap<FName, TObjectPtr<UTexture>> TextureParameterDefaultValues;
+	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;
 
 	UPROPERTY()
-	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
+	TMap<FString, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
 
 	UPROPERTY()
-	TMap<FName, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
+	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
+
+	UPROPERTY()
+	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
+	
+	UPROPERTY()
+	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	
 	UPROPERTY()
 	FString ReleaseVersion;
@@ -1739,6 +1745,8 @@ enum class ECustomizableObjectVersions : int32
 	BumpVersionDDCCrash,
 
 	ImageParameterConvert,
+
+	InstancedStructType,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

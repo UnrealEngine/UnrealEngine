@@ -1,9 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CONodeExternalDetails.h"
+#include "MuCOE/Nodes/CONodeExternalOperationDetails.h"
 
 #include "Editor.h"
-#include "CONodeExternal.h"
+#include "CONodeExternalOperation.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "IStructureDetailsView.h"
@@ -11,13 +11,13 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-TSharedRef<IDetailCustomization> FCONodeExternalDetails::MakeInstance()
+TSharedRef<IDetailCustomization> FCONodeExternalOperationDetails::MakeInstance()
 {
-	return MakeShareable(new FCONodeExternalDetails);
+	return MakeShareable(new FCONodeExternalOperationDetails);
 }
 
 
-void FCONodeExternalDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+void FCONodeExternalOperationDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (!DetailsView || !DetailsView->GetSelectedObjects().Num())
@@ -25,7 +25,7 @@ void FCONodeExternalDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		return;
 	}
 
-	UCONodeExternal* Node = Cast<UCONodeExternal>(DetailsView->GetSelectedObjects()[0]);
+	UCONodeExternalOperation* Node = Cast<UCONodeExternalOperation>(DetailsView->GetSelectedObjects()[0]);
 	if (!Node)
 	{
 		return;
@@ -72,7 +72,7 @@ void FCONodeExternalDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 }
 
 
-void FCONodeExternalDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+void FCONodeExternalOperationDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
 {
 	IDetailCustomization::CustomizeDetails(DetailBuilder);
 

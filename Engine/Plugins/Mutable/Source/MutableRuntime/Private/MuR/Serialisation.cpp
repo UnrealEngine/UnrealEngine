@@ -95,7 +95,19 @@ namespace UE::Mutable::Private
     	T = S != 0;
     }
 
-	
+
+	void operator<<(FOutputArchive& Arch, const TSharedPtr<const FInstancedStruct>& V)
+	{
+		// Do Nothing. UStructs values are saved in the CO.	
+	}
+
+
+	void operator>>(FInputArchive& Arch, TSharedPtr<const FInstancedStruct>& V)
+	{
+		// Do Nothing. UStructs values are saved in the CO.	
+	}
+
+
 	FInputMemoryStream::FInputMemoryStream( const void* InBuffer, uint64 InSize )
     {
         Buffer = InBuffer;

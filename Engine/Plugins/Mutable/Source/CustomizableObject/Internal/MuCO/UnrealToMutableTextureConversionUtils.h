@@ -141,7 +141,7 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 }
 
 
-struct FSourceExtensionOptions
+struct FSourceExternalOptions
 {
 	// GenerateMutableSourceMesh
 	FMutableSourceMeshData MeshOptions;
@@ -151,7 +151,7 @@ struct FSourceExtensionOptions
 	// GenerateMutableSourceImage
 	int32 ReferenceTextureSize = 0;
 
-	bool operator==(const FSourceExtensionOptions& Other) const = default;
+	bool operator==(const FSourceExternalOptions& Other) const = default;
 };
 
 

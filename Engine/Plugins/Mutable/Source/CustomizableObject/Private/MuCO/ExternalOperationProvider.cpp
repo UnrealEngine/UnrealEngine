@@ -17,7 +17,10 @@ namespace UE::Mutable::Private
 	{
 		for (TPair<OP::ADDRESS, FInstancedStruct>& Pair : ExternalOperations)
 		{
-			Collector.AddPropertyReferences(Pair.Value.GetScriptStruct(), Pair.Value.GetMutableMemory());
+			if (const UScriptStruct* ScriptStruct = Pair.Value.GetScriptStruct())
+			{
+				Collector.AddPropertyReferences(ScriptStruct, Pair.Value.GetMutableMemory());
+			}
 		}
 	}
 

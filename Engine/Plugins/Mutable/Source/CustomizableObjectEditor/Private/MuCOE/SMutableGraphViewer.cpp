@@ -206,7 +206,9 @@ static const char* MutableNodeNames[] =
 	"ModifierTransformInMesh",
 	"ModifierTransformWithBone",
 
-	"Extension",
+	"External",
+	"ExternalOperation",
+	"ExternalParameter",
 	
 	"ExtensionData",
 	"ExtensionDataConstant",

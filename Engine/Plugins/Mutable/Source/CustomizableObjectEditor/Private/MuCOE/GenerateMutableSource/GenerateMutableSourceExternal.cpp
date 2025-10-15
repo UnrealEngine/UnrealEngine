@@ -7,40 +7,46 @@
 #include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceImage.h"
 #include "GenerateMutableSourceMacro.h"
+#include "GenerateMutableSourceMaterial.h"
 #include "GenerateMutableSourceMesh.h"
+#include "MuCO/ICustomizableObjectModulePrivate.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuCOE/Nodes/CONodeExternalOperation.h"
+#include "MuCOE/Nodes/CONodeExternalTypeParameter.h"
+#include "MuCOE/Nodes/ExternalTypeCustomization.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/MaterialAdapter.h"
 #include "MuR/External/MeshAdapter.h"
 #include "MuR/External/Operation.h"
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
+#include "MuT/NodeExternalOperation.h"
+#include "MuT/NodeExternalParameter.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSourceExtension(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceExtensionOptions& Options)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSourceExternal(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceExternalOptions& Options)
 {
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
 
 	CheckNumOutputs(*Pin, GenerationContext);
 	
-	UCustomizableObjectNode* InNode = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
+	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 
-	FGeneratedSourceExtensionKey Key;
+	FGeneratedSourceExternalKey Key;
 	Key.Pin = Pin;
 	Key.Options = Options;
 	
-	if (const FGeneratedSourceExtensionData* Generated = GenerationContext.GeneratedSourceExtensions.Find(Key))
+	if (const FGeneratedSourceExternalData* Generated = GenerationContext.GeneratedSourceExternals.Find(Key))
 	{
 		return Generated->Node;
 	}
 
-	if (InNode->IsNodeOutDatedAndNeedsRefresh())
+	if (Node->IsNodeOutDatedAndNeedsRefresh())
 	{
-		InNode->SetRefreshNodeWarning();
+		Node->SetRefreshNodeWarning();
 	}
 	
 	UCustomizableObjectNode* EditorNode = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
@@ -48,44 +54,52 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> Result;
 	bool bCacheNode = true;
 	
-	if (const UCONodeExternal* TypedNodeExtension = Cast<UCONodeExternal>(EditorNode))
+	if (const UCONodeExternalOperation* TypedNodeExternal = Cast<UCONodeExternalOperation>(EditorNode))
 	{
 		[&]()
 		{
-			const UE::Mutable::FExternalOperation* Operation = TypedNodeExtension->OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
+			const UE::Mutable::FExternalOperation* Operation = TypedNodeExternal->OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
 			if (!Operation)
 			{
-				FText Msg = FText::Format(LOCTEXT("ExtensionNotLoaded", "Node is using an external operation which has not been loaded: {0}"), FText::FromName(TypedNodeExtension->CachedOperationName));
-				GenerationContext.Log(Msg, TypedNodeExtension, EMessageSeverity::Error);
+				FText Msg = FText::Format(LOCTEXT("ExternalNotLoaded", "Node is using an external operation which has not been loaded: {0}"), FText::FromName(TypedNodeExternal->CachedOperationName));
+				GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
 				return;
 			}
-			
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> ExtensionNode = new UE::Mutable::Private::NodeExternal();
+
+			const UScriptStruct* ExternalType;
+			if (ContainsUObject(*Operation, ExternalType))
+			{
+				FText Msg = FText::Format(LOCTEXT("TypeUObject", "Operation contains UObject properties. Operation: {0} Type: {1}"), FText::FromName(TypedNodeExternal->CachedOperationName), FText::FromName(ExternalType->GetFName()));
+				GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
+				return;
+			}
+				
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternalOperation> ExternalNode = new UE::Mutable::Private::NodeExternalOperation();
             				
-            ExtensionNode->OperationInstancedStruct = TypedNodeExtension->OperationInstancedStruct;
+            ExternalNode->OperationInstancedStruct = TypedNodeExternal->OperationInstancedStruct;
 
             TArray<TPair<FName, const UScriptStruct*>> Inputs = Operation->GetInputs();
             for (const TPair<FName, const UScriptStruct*>& Pair : Inputs)
             {
             	const FName& InputName = Pair.Key;
             
-            	const FEdGraphPinReference* InputResult = TypedNodeExtension->InputPins.FindByPredicate([&](const FEdGraphPinReference& Element)
+            	const FEdGraphPinReference* InputResult = TypedNodeExternal->InputPins.FindByPredicate([&](const FEdGraphPinReference& Element)
             	{
-            		return TypedNodeExtension->GetPinData<UCONodeExtensionPinData>(*Element.Get()).Name == InputName;
+            		return TypedNodeExternal->GetPinData<UCONodeExtenalPinData>(*Element.Get()).Name == InputName;
             	});
         
             	if (!InputResult)
             	{
-            		FText Msg = FText::Format(LOCTEXT("ExtensionInputNotFound", "Can not find input in external operation: {0}"), FText::FromName(InputName));
-            		GenerationContext.Log(Msg, TypedNodeExtension, EMessageSeverity::Error);
+            		FText Msg = FText::Format(LOCTEXT("ExternalInputNotFound", "Can not find input in external operation: {0}"), FText::FromName(InputName));
+            		GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
             		continue;
             	}
 
             	const UEdGraphPin* ConnectedPin = FollowInputPin(*InputResult->Get());
             	if (!ConnectedPin)
             	{
-            		FText Msg = FText::Format(LOCTEXT("ExtensionInputNotConnected", "External operation input not connected: {0}"), FText::FromName(InputName));
-            		GenerationContext.Log(Msg, TypedNodeExtension, EMessageSeverity::Error);
+            		FText Msg = FText::Format(LOCTEXT("ExternalInputNotConnected", "External operation input not connected: {0}"), FText::FromName(InputName));
+            		GenerationContext.Log(Msg, TypedNodeExternal, EMessageSeverity::Error);
             		continue;
             	}
 
@@ -94,65 +108,79 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
             	if (InputType == UE::Mutable::FMeshAdapter::StaticStruct())
             	{
             		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> SourceNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, Options.MeshOptions, Options.bLinkedToExtendMaterial, Options.bOnlyConnectedLOD);
-            		ExtensionNode->Inputs.Add(SourceNode);
+            		ExternalNode->Inputs.Add(SourceNode);
             	}
             	else if (InputType == UE::Mutable::FTextureAdapter::StaticStruct())
             	{
             		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> SourceNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, Options.ReferenceTextureSize);
-            		ExtensionNode->Inputs.Add(SourceNode);
+            		ExternalNode->Inputs.Add(SourceNode);
             	}
             	else if (InputType == UE::Mutable::FFloatAdapter::StaticStruct())
             	{
             		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SourceNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-            		ExtensionNode->Inputs.Add(SourceNode);
+            		ExternalNode->Inputs.Add(SourceNode);
             	}
             	else if (InputType == UE::Mutable::FVectorAdapter::StaticStruct())
             	{
             		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
-            		ExtensionNode->Inputs.Add(SourceNode);
+            		ExternalNode->Inputs.Add(SourceNode);
             	}
             	else if (InputType == UE::Mutable::FMaterialAdapter::StaticStruct())
             	{
-            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> SourceNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
-            		ExtensionNode->Inputs.Add(SourceNode);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> SourceNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+            		ExternalNode->Inputs.Add(SourceNode);
             	}
             	else
             	{
-            		UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> SourceNode = GenerateMutableSourceExtension(ConnectedPin, GenerationContext, Options);
-            		ExtensionNode->Inputs.Add(SourceNode);
+            		UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> SourceNode = GenerateMutableSourceExternal(ConnectedPin, GenerationContext, Options);
+            		ExternalNode->Inputs.Add(SourceNode);
             	}	
             }
 
-			Result = ExtensionNode;
+			Result = ExternalNode;
 		}();		
 	}
 
-	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(InNode))
+	if (const UCONodeExternalTypeParameter* TypeNodeExternalParameter = Cast<UCONodeExternalTypeParameter>(EditorNode))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternalParameter> ExternalParameterNode = new UE::Mutable::Private::NodeExternalParameter();
+
+		ExternalParameterNode->Name = TypeNodeExternalParameter->GetParameterName(&GenerationContext.MacroNodesStack);
+		ExternalParameterNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
+		ExternalParameterNode->DefaultValue = MakeShared<FInstancedStruct>(TypeNodeExternalParameter->DefaultValue);
+
+		GenerationContext.ExternalTypeParameterDefaultValues.Add(TypeNodeExternalParameter->GetParameterName(), TypeNodeExternalParameter->DefaultValue);
+		GenerationContext.ExternalTypeParameterTypes.Add(TypeNodeExternalParameter->GetParameterName(), TypeNodeExternalParameter->DefaultValue.GetScriptStruct());
+		
+		Result = ExternalParameterNode;
+	}
+	
+	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
 		bCacheNode = false;
 
-		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExtension, Options);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExternal, Options);
 	}
 
-	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(InNode))
+	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
 		bCacheNode = false;
 
-		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExtension, Options);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeExternal>(*Pin, GenerationContext, GenerateMutableSourceExternal, Options);
 	}
 	
 	if (Result)
 	{
-		Result->SetMessageContext(InNode);
+		Result->SetMessageContext(Node);
 	}
 
 	if (bCacheNode)
 	{
-		FGeneratedSourceExtensionData CacheData;
+		FGeneratedSourceExternalData CacheData;
 		CacheData.Node = Result;
 	
-		GenerationContext.GeneratedSourceExtensions.Add(Key, CacheData);
-		GenerationContext.GeneratedNodes.Add(InNode);	
+		GenerationContext.GeneratedSourceExternals.Add(Key, CacheData);
+		GenerationContext.GeneratedNodes.Add(Node);	
 	}
 
 	return Result;

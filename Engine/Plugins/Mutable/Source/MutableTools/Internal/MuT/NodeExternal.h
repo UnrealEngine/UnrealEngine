@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "MuR/Ptr.h"
 #include "MuT/Node.h"
-#include "StructUtils/InstancedStruct.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -24,11 +22,6 @@ namespace UE::Mutable::Private
 
 	private:
 		static UE_API FNodeType StaticType;
-
-	public:
-		FInstancedStruct OperationInstancedStruct;
-
-		TArray<Ptr<Node>> Inputs;
 	};
 }
 

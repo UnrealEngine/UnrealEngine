@@ -9,7 +9,7 @@ class IDetailLayoutBuilder;
 class UCustomizableObjectNode;
 
 
-class FCONodeExternalDetails : public IDetailCustomization
+class FCONodeExternalOperationDetails : public IDetailCustomization
 {
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();

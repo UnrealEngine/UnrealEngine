@@ -5,9 +5,9 @@
 #include "MuT/NodeExternal.h"
 
 class UEdGraphPin;
-struct FSourceExtensionOptions;
+struct FSourceExternalOptions;
 struct FMutableGraphGenerationContext;
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSourceExtension(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceExtensionOptions& Options);
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSourceExternal(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceExternalOptions& Options);
 

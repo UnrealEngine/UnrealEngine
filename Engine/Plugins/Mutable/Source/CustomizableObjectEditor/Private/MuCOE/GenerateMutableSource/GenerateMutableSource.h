@@ -180,16 +180,16 @@ public:
 uint32 GetTypeHash(const FGeneratedKey& Key);
 
 
-struct FGeneratedSourceExtensionKey
+struct FGeneratedSourceExternalKey
 {
 	const UEdGraphPin* Pin = nullptr;
-	FSourceExtensionOptions Options;
+	FSourceExternalOptions Options;
 
-	bool operator==(const FGeneratedSourceExtensionKey& Other) const = default;
+	bool operator==(const FGeneratedSourceExternalKey& Other) const = default;
 };
 
 
-uint32 GetTypeHash(const FGeneratedSourceExtensionKey& Key);
+uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key);
 
 
 struct FImageKey
@@ -264,7 +264,7 @@ struct FGeneratedData
 };
 
 
-struct FGeneratedSourceExtensionData
+struct FGeneratedSourceExternalData
 {
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> Node;
 };
@@ -617,7 +617,7 @@ struct FMutableGraphGenerationContext
 	
 	// Cache of generated pins per LOD
 	TMap<FGeneratedKey, FGeneratedData> Generated;
-	TMap<FGeneratedSourceExtensionKey, FGeneratedSourceExtensionData> GeneratedSourceExtensions;
+	TMap<FGeneratedSourceExternalKey, FGeneratedSourceExternalData> GeneratedSourceExternals;
 
 	/** Set of all generated nodes. */
 	TSet<UCustomizableObjectNode*> GeneratedNodes;
@@ -907,11 +907,14 @@ struct FMutableGraphGenerationContext
 	// This should be automatized (create a struct that each time that a Macro is stacked, it adds 1 to the count.
 	// it also substracts 1 each time we remove a Macro from the stack)
 	TArray<const UCustomizableObjectNodeMacroInstance*> MacroNodesStack;
-	
-	TMap<FName, TObjectPtr<UTexture>> TextureParameterDefaultValues;
-	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
-	TMap<FName, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 
+	// TODO GMT Get Default Values from Core. We only need compiled ones
+	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;
+	TMap<FString, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
+	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
+	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
+
+	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	
 	struct FMaterialBreakParameter {
 		FName ParameterName;

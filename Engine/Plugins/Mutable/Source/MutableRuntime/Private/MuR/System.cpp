@@ -3,6 +3,7 @@
 #include "MuR/System.h"
 
 #include "CodeRunnerBegin.h"
+#include "BitWriterResourceKey.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -944,6 +945,7 @@ namespace UE::Mutable::Private
 			case EOpType::IM_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::MI_PARAMETER:
+			case EOpType::IS_PARAMETER:
             {
 				OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(at);
 				OP::ADDRESS ParamIndex = args.variable;
@@ -1979,7 +1981,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Generate the relevant parameters blob
-		FBitWriter Blob( 2048*8, true );
+		FBitWriterResourceKey Blob(2048*8, true);
 
 		const TArray<FParameterDesc>& ParamDescs = Params->GetPrivate()->Model->GetPrivate()->Program.Parameters;
 
@@ -2199,6 +2201,29 @@ namespace UE::Mutable::Private
 				break;
 			}
 
+			case EParameterType::InstancedStruct:
+			{
+				const FParamInstancedStructType& Value = Params->GetPrivate()->Values[ParamIndex].Get<FParamInstancedStructType>();
+
+				FInstancedStruct* ValueInstancedStruct = const_cast<FInstancedStruct*>(Value.Get());
+				ValueInstancedStruct->Serialize(Blob);
+
+				// Multi-values
+				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
+				{
+					const TMap<TArray<int32>, FParameterValue>& Multi = Params->GetPrivate()->MultiValues[ParamIndex];
+					AddMultiValueKeys(Blob, Multi);
+					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
+					{
+						const FParamInstancedStructType& MultiValue = MultiValuePair.Value.Get<FParamInstancedStructType>();
+
+						FInstancedStruct* MultiValueInstancedStruct = const_cast<FInstancedStruct*>(MultiValue.Get());
+						MultiValueInstancedStruct->Serialize(Blob);
+					}
+				}
+				break;
+			}
+				
 			default:
 				// unsupported parameter type
 				check(false);

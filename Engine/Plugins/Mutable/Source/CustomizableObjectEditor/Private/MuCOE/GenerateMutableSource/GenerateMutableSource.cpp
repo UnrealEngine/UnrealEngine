@@ -421,7 +421,7 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 	return Hash;
 }
 
-uint32 GetTypeHash(const FGeneratedSourceExtensionKey& Key)
+uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key)
 {
 	uint32 Hash = GetTypeHash(Key.Pin);
 

@@ -21,6 +21,7 @@
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "AssetThumbnail.h"
+#include "IStructureDetailsView.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "SSearchableComboBox.h"
 #include "MuCO/LoadUtils.h"
@@ -39,6 +40,8 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Engine/Texture.h"
 #include "Engine/SkeletalMesh.h"
+#include "Nodes/ExternalTypeCustomization.h"
+#include "UObject/StructOnScope.h"
 
 class UObject;
 
@@ -1084,6 +1087,31 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnMaterialParameterSelected, ParamName)
 				.ObjectPath(ObjectPath);
 		}
+		case EMutableParameterType::InstancedStruct:
+		{
+			FInstancedStruct InstancedStruct = CustomInstance->GetExternalTypeParameterSelectedOption(ParamName);
+
+			const UScriptStruct* ScriptStruct = InstancedStruct.GetScriptStruct();
+				
+			TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(ScriptStruct);
+
+			ScriptStruct->CopyScriptStruct(StructOnScope->GetStructMemory(), InstancedStruct.GetMemory());
+
+			FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+			FDetailsViewArgs DetailViewArgs;
+			DetailViewArgs.bAllowSearch = false;
+			DetailViewArgs.bShowScrollBar = true;
+			DetailViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+			FStructureDetailsViewArgs StructureDetailsViewArgs;
+			StructureDetailsViewArgs.bShowObjects = false;
+			
+			TSharedRef<IStructureDetailsView> Detailsview = PropertyEditorModule.CreateStructureDetailView(DetailViewArgs, StructureDetailsViewArgs, StructOnScope);
+			Detailsview->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &FCustomizableInstanceDetails::OnExternalTypeParameterChanged, StructOnScope, ParamName, -1);
+
+			return Detailsview->GetWidget().ToSharedRef();
+		}
 		case EMutableParameterType::Transform:
 		{
 			return GenerateTransformWidget(ParamName);
@@ -1456,7 +1484,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateColorWidget(const FStr
 
 FLinearColor FCustomizableInstanceDetails::GetColorParameterValue(FString ParamName) const
 {
-	return CustomInstance->GetColorParameterSelectedOption(ParamName);
+	return CustomInstance->GetVectorParameterSelectedOption(ParamName);
 }
 
 
@@ -1485,7 +1513,7 @@ void FCustomizableInstanceDetails::OnSetColorFromColorPicker(FLinearColor NewCol
 {
 	FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetColorParameter", "Set Color Parameter: {0}"), FText::FromString(PickerParamName)));
 	CustomInstance->Modify();
-	CustomInstance->SetColorParameterSelectedOption(PickerParamName, NewColor);
+	CustomInstance->SetVectorParameterSelectedOption(PickerParamName, NewColor);
 	UpdateInstance();
 }
 
@@ -2316,6 +2344,23 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateMultidimensionalProjec
 TSharedRef<SWidget> FCustomizableInstanceDetails::OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const
 {
 	return SNew(STextBlock).Text(FText::FromString(*InItem.Get()));
+}
+
+
+void FCustomizableInstanceDetails::OnExternalTypeParameterChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, const int32 RangeIndex)
+{
+	if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructOnScope->GetStructPtr()))
+	{
+		CustomInstance->Modify();
+
+		FInstancedStruct InstancedStruct;
+		InstancedStruct.InitializeAs(ScriptStruct);
+		ScriptStruct->CopyScriptStruct(InstancedStruct.GetMutableMemory(), StructOnScope->GetStructMemory());
+
+		CustomInstance->SetExternalTypeParameterSelectedOption(ParamName, InstancedStruct, RangeIndex);
+
+		UpdateInstance();
+	}
 }
 
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Value.h"
 #include "MuR/Image.h"
 
 #include "MaterialAdapter.generated.h"
@@ -35,18 +36,18 @@ namespace UE::Mutable
 		FMaterialAdapter& operator=(const FMaterialAdapter& Other);
 		
 		FMaterialAdapter& operator=(FMaterialAdapter&& Other) = delete;
-		
-		TSharedPtr<const FFloatAdapter> GetFloat(const FName& ParameterName) const;
 
-		bool SetFloat(const FName& ParameterName, const TSharedPtr<const FFloatAdapter>& Adapter);
-		
-		TSharedPtr<const FVectorAdapter> GetVector(const FName& ParameterName) const;
-		
-		bool SetVector(const FName& ParameterName, const TSharedPtr<const FVectorAdapter>& Adapter);
-		
-		TSharedPtr<const FTextureAdapter> GetTexture(const FName& ParameterName) const;
+		MUTABLERUNTIME_API TOptional<TValueConst<FFloatAdapter>> GetFloat(const FName& ParameterName) const;
 
-		void SetTexture(const FName& ParameterName, const TSharedPtr<FTextureAdapter>& Adapter);
+		MUTABLERUNTIME_API bool SetFloat(const FName& ParameterName, const TValueConst<FFloatAdapter>* Value);
+		
+		MUTABLERUNTIME_API TOptional<TValueConst<FVectorAdapter>> GetVector(const FName& ParameterName) const;
+		
+		MUTABLERUNTIME_API bool SetVector(const FName& ParameterName, const TValueConst<FVectorAdapter>* Value);
+		
+		MUTABLERUNTIME_API TOptional<TValueConst<FTextureAdapter>> GetTexture(const FName& ParameterName) const;
+
+		MUTABLERUNTIME_API bool SetTexture(const FName& ParameterName, const TValueConst<FTextureAdapter>* Value);
 	
 	private:
 		TSharedPtr<Private::FMaterial> Material;

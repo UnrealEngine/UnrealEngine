@@ -375,7 +375,9 @@ protected:
 public:
 	/** Return true to mark this node as experimental. */
 	UE_API virtual bool IsExperimental() const;
-	
+
+	UE_API virtual bool IsLoaded() const;
+
 private:
 	/** Data attached to a given pin. Not all pins contain data.
 	 * Data must be eliminated once the pins is removed. This is done automatically on CustomRemovePin.

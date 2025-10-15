@@ -76,7 +76,10 @@ public:
 	static UE_API FName GetPinCategoryName(const FName& PinCategory);
 	static UE_API FName GetPinCategoryName(const UScriptStruct* Type);
 	static UE_API FText GetPinCategoryFriendlyName(const FName& PinCategory);
+	static UE_API FText GetPinCategoryFriendlyName(const UScriptStruct* Type);
 	static UE_API bool IsPassthrough(const FName& PinCategory);
+	static UE_API bool IsTypeNative(const UScriptStruct* Type);
+
 
 private:
 	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);

@@ -224,6 +224,7 @@ namespace UE::Mutable::Private
 		TEXT("ST_PARAMETER     "),
 		TEXT("MA_PARAMETER     "),
 		TEXT("MI_PARAMETER     "),
+		TEXT("IS_PARAMETER     "),
 		
 		TEXT("IM_REFERENCE     "),
 		TEXT("ME_REFERENCE     "),
@@ -260,12 +261,14 @@ namespace UE::Mutable::Private
 		
 		TEXT("SC_ARITHMETIC    "),
 		TEXT("SC_CURVE         "),
-		
+    	TEXT("SC_EXTERNAL      "),
+
 		TEXT("CO_SAMPLEIMAGE   "),
 		TEXT("CO_SWIZZLE       "),
 		TEXT("CO_FROMSCALARS   "),
 		TEXT("CO_ARITHMETIC    "),
 		TEXT("CO_LINEARTOSRGB  "),
+    	TEXT("CO_EXTERNAL      "),
 
 		TEXT("IM_LAYER         "),
 		TEXT("IM_LAYERCOLOUR   "),
@@ -293,6 +296,7 @@ namespace UE::Mutable::Private
 		TEXT("IM_NORMAL_COMPO  "),
 		TEXT("IM_TRANSFORM     "),
 		TEXT("IM_PARAMETER_CONVERT"),
+    	TEXT("IM_EXTERNAL      "),
 
 		TEXT("ME_APPLYLAYOUT   "),
 		TEXT("ME_PREPARELAYOUT "),
@@ -319,6 +323,7 @@ namespace UE::Mutable::Private
 		TEXT("ME_ADDMETADATA   "),
 		TEXT("ME_TRANSFORMWITHMESH"),
 		TEXT("ME_TRANSFORMWITHBONE"),
+    	TEXT("ME_EXTERNAL      "),
 
 		TEXT("IN_ADDMESH       "),
 		TEXT("IN_ADDIMAGE      "),
@@ -337,7 +342,9 @@ namespace UE::Mutable::Private
 		TEXT("LA_REMOVEBLOCKS  "),
 		TEXT("LA_FROMMESH      "),
 
-    	TEXT("UN_EXTERNAL      "),
+    	TEXT("MI_EXTERNAL      "),
+
+    	TEXT("IS_EXTERNAL      "),
 	};
 
 	static_assert(UE_ARRAY_COUNT(s_opNames) == int32(EOpType::COUNT));

@@ -6,6 +6,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "GameplayTagContainer.h"
+#include "Templates/SharedPointer.h"
 
 class FDetailWidgetRow;
 class FReply;
@@ -18,6 +19,7 @@ class IDetailLayoutBuilder;
 class SWidget;
 class UCustomizableObject;
 class UCustomizableObjectInstance;
+class FStructOnScope;
 
 enum class ECheckBoxState : uint8;
 namespace ESelectInfo { enum Type : int; }
@@ -137,7 +139,6 @@ private:
 	void OnTransformParameterChanged(FTransform NewTransform, const FString ParamName);
 	void OnTransformParameterCommitted(FTransform NewTransform, ETextCommit::Type Type, const FString ParamName);
 
-
 	// Bool FParameters Functions
 	TSharedRef<SWidget> GenerateBoolWidget(const FString& ParamName);
 	ECheckBoxState GetBoolParameterValue(const FString ParamName) const;
@@ -157,6 +158,9 @@ private:
 	TSharedRef<SWidget> MakeTextureComboEntryWidget(TSharedPtr<FString> InItem) const;
 	TSharedRef<SWidget> OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const;
 
+	// External Type FParmeter Functions
+	void OnExternalTypeParameterChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, const int32 RangeIndex);
+	
 	// Parameter Functions
 	FReply OnCopyAllParameters();
 	FReply OnPasteAllParameters();

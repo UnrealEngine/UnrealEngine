@@ -187,6 +187,60 @@ TArrayView<const FRegisteredObjectNodeInputPin> FCustomizableObjectModule::GetAd
 }
 
 
+bool ContainsUObject(const UScriptStruct* ScriptStruct)
+{
+	if (!ScriptStruct)
+	{
+		return false;
+	}
+
+	for (TFieldIterator<FProperty> It(ScriptStruct); It; ++It)
+	{
+		const FProperty* Prop = *It;
+
+		if (Prop->HasAnyPropertyFlags(CPF_TObjectPtr | CPF_UObjectWrapper))
+		{
+			return true;
+		}
+
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+		{
+			if (ContainsUObject(StructProp->Struct))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+
+bool ContainsUObject(const UE::Mutable::FExternalOperation& Operation, const UScriptStruct*& OutExternalType)
+{
+	TArray<const UScriptStruct*> Types;
+	
+	for (const TPair<FName, const UScriptStruct*>& Input : Operation.GetInputs())
+	{
+		Types.AddUnique(Input.Value);
+	}
+
+	Types.AddUnique((Operation.GetOutput().Value));
+
+	for (const UScriptStruct* Type : Types)
+	{
+		if (ContainsUObject(Type))
+		{
+			OutExternalType = Type;
+			return true;
+		}
+	}
+
+	OutExternalType = nullptr;
+	return false;
+}
+
+
 void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* Operation)
 {
 	if (!Operation)
@@ -197,6 +251,16 @@ void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* O
 	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
 	{
 		UE_LOG(LogMutable, Error, TEXT("Unable to register operation. Operation that does not inherit from FMutableOperation: %s"), *Operation->GetName());
+		return;
+	}
+
+	FInstancedStruct InstancedStruct;
+	InstancedStruct.InitializeAs(Operation);
+	
+	const UScriptStruct* ExternalType;
+	if (ContainsUObject(InstancedStruct.Get<UE::Mutable::FExternalOperation>(), ExternalType))
+	{
+		UE_LOG(LogMutable, Error, TEXT("Unable to register operation. Operation contains UObject properties. Operation: %s Type: %s"), *Operation->GetName(), *ExternalType->GetName());
 		return;
 	}
 	

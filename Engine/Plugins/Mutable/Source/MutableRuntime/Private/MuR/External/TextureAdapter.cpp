@@ -15,6 +15,7 @@ namespace UE::Mutable
 
 	FTextureAdapter::FTextureAdapter(const FTextureAdapter& Other)
 	{
+		Image = MakeShared<Private::FImage>();
 		Image->Copy(Other.Image.Get());
 	}
 

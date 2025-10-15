@@ -619,6 +619,12 @@ bool UCustomizableObjectNode::IsExperimental() const
 }
 
 
+bool UCustomizableObjectNode::IsLoaded() const
+{
+	return true;
+}
+
+
 TArray<UEdGraphPin*> UCustomizableObjectNode::GetAllOrphanPins() const
 {
 	TArray<UEdGraphPin*> OrphanPins;

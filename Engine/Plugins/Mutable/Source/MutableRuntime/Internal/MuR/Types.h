@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "Types.generated.h"
 
@@ -65,3 +66,18 @@ inline bool operator==(const TMap<K,V>& A, const TMap<K,V>& B )
 }
 
 
+namespace UE::Mutable::Private
+{
+	inline uint32 GetTypeHash(const FInstancedStruct& InstancedStruct)
+	{
+		if (!InstancedStruct.IsValid())
+		{
+			return 0;
+		}
+
+		const UScriptStruct* ScriptedStruct = InstancedStruct.GetScriptStruct();
+		const uint32 ValueHash = ScriptedStruct->GetStructTypeHash(InstancedStruct.GetMemory());
+
+		return HashCombine(ValueHash, PointerHash(ScriptedStruct));
+	}
+}

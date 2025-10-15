@@ -35,7 +35,6 @@ namespace UE::Mutable
 		
 		FFloatAdapter& operator=(FFloatAdapter&& Other) = delete;
 
-		// Mesh interface
 		MUTABLERUNTIME_API float GetValue() const;
 
 		MUTABLERUNTIME_API void SetValue(float Value);

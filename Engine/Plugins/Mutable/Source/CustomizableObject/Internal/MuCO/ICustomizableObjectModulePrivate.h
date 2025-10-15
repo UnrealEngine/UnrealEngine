@@ -2,12 +2,16 @@
 
 #pragma once
 
-#include "Modules/ModuleManager.h"
 #include "MuCO/ICustomizableObjectModule.h"
 
-/**
- * The public interface of the CustomizableObject module
- */
+#include "Modules/ModuleManager.h"
+
+namespace UE::Mutable
+{
+	struct FExternalOperation;
+}
+
+
 class ICustomizableObjectModulePrivate : public ICustomizableObjectModule
 {
 public:
@@ -18,4 +22,7 @@ public:
 	
 	virtual TArray<TStrongObjectPtr<const UScriptStruct>> GetRegisteredExternalOperations() const = 0;
 };
+
+
+CUSTOMIZABLEOBJECT_API bool ContainsUObject(const UE::Mutable::FExternalOperation& Operation, const UScriptStruct*& OutExternalType);
 

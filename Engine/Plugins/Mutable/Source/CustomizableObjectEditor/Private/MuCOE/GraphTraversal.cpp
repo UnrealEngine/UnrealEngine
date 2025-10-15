@@ -29,7 +29,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeReroute.h"
-#include "Nodes/CONodeExternal.h"
+#include "Nodes/CONodeExternalOperation.h"
 #include "UObject/UObjectIterator.h"
 
 
@@ -750,7 +750,7 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 		}
 	}
 
-	else if (Cast<UCONodeExternal>(Node))
+	else if (Cast<UCONodeExternalOperation>(Node))
 	{
 		if (!bOnlyLookForStaticMesh)
 		{

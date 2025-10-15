@@ -54,6 +54,7 @@ namespace UE::Mutable::Private
 		ST_PARAMETER,
     	MA_PARAMETER,
     	MI_PARAMETER,
+    	IS_PARAMETER,
 
 		//! A referenced, but opaque engine resource
 		IM_REFERENCE,
@@ -115,6 +116,9 @@ namespace UE::Mutable::Private
         //! Get a scalar value from a curve
         SC_CURVE,
 
+    	//! External operation
+		SC_EXTERNAL,
+
         //-----------------------------------------------------------------------------------------
         // Colour operations. Colours are sometimes used as generic vectors.
         //-----------------------------------------------------------------------------------------
@@ -134,6 +138,9 @@ namespace UE::Mutable::Private
 		//! Apply a Linear to sRGB color transformation on a given color vector.
 		CO_LINEARTOSRGB,
 
+    	//! External operation
+		CO_EXTERNAL,
+    	
         //-----------------------------------------------------------------------------------------
         // Image operations
         //-----------------------------------------------------------------------------------------
@@ -218,6 +225,9 @@ namespace UE::Mutable::Private
 
     	IM_PARAMETER_CONVERT,
 
+    	//! External operation
+		IM_EXTERNAL,
+    	
         //-----------------------------------------------------------------------------------------
         // Mesh operations
         //-----------------------------------------------------------------------------------------
@@ -300,6 +310,9 @@ namespace UE::Mutable::Private
 		//! Transform with a 4x4 matrix the geometry channels of a mesh that are skinned to a bone or hierarchy
 		ME_TRANSFORMWITHBONE,
 
+    	//! External operation
+    	ME_EXTERNAL,
+
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -355,11 +368,18 @@ namespace UE::Mutable::Private
 		LA_FROMMESH,
 
     	//-----------------------------------------------------------------------------------------
-		// External operations
+	    // Material operations
+	    //-----------------------------------------------------------------------------------------
+
+    	//! External operation
+		MI_EXTERNAL,
+
+    	//-----------------------------------------------------------------------------------------
+		// FInstancedStruct operations
 		//-----------------------------------------------------------------------------------------
 
-    	//! External operation. Returns unknown type.
-		UN_EXTERNAL, // TODO GMT Instruction for each type
+		//! External operation
+		IS_EXTERNAL,
     	
         //-----------------------------------------------------------------------------------------
         // Utility values
@@ -1191,7 +1211,6 @@ namespace UE::Mutable::Private
 		Skeleton,
 		PhysicsAsset,
 
-		Unknown, // Not a type by itself. Unknown at compile time but at runtime it has a valid type. 
 		Count
 	};
 

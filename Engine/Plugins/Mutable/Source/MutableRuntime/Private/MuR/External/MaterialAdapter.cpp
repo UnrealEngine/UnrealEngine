@@ -3,6 +3,7 @@
 #include "MuR/External/MaterialAdapter.h"
 
 #include "MuR/Material.h"
+#include "MuR/Image.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/TextureAdapter.h"
 #include "MuR/External/VectorAdapter.h"
@@ -18,6 +19,7 @@ namespace UE::Mutable
 
 	FMaterialAdapter::FMaterialAdapter(const FMaterialAdapter& Other)
 	{
+		Material = MakeShared<Private::FMaterial>();
 		*Material = *Other.Material;
 	}
 
@@ -29,90 +31,123 @@ namespace UE::Mutable
 	}
 
 
-	TSharedPtr<const FFloatAdapter> FMaterialAdapter::GetFloat(const FName& ParameterName) const
+	TOptional<TValueConst<FFloatAdapter>> FMaterialAdapter::GetFloat(const FName& ParameterName) const
 	{
 		float* Result = Material->ScalarParameters.Find(ParameterName);
 		if (!Result)
 		{
-			return nullptr;
+			return {};
 		}
 
-		TSharedPtr<FFloatAdapter> Adapter = MakeShared<FFloatAdapter>();
-		Adapter->Value = *Result;
+		TValue<FFloatAdapter> Value;
+		Value.Ptr = MakeShared<FInstancedStruct>();
+		Value.Ptr->InitializeAs(FFloatAdapter::StaticStruct());
+		Value.Ptr->GetMutable<FFloatAdapter>().Value = *Result;
 		
-		return Adapter;
+		return TOptional<TValueConst<FFloatAdapter>>(MoveTemp(Value));
 	}
 
 
-	bool FMaterialAdapter::SetFloat(const FName& ParameterName, const TSharedPtr<const FFloatAdapter>& Adapter)
+	bool FMaterialAdapter::SetFloat(const FName& ParameterName, const TValueConst<FFloatAdapter>* Value)
 	{
-		if (!Adapter)
+		if (!Material->ScalarParameters.Contains(ParameterName))
 		{
 			return false;
 		}
 
-		Material->ScalarParameters.Add(ParameterName, Adapter->GetValue());
+		if (Value)
+		{
+			Material->ScalarParameters.Add(ParameterName, Value->Get().GetValue());
+		}
+		else
+		{
+			Material->ScalarParameters.Remove(ParameterName);
+		}
+		
 		return true;
 	}
 
 
-	TSharedPtr<const FVectorAdapter> FMaterialAdapter::GetVector(const FName& ParameterName) const
+	TOptional<TValueConst<FVectorAdapter>> FMaterialAdapter::GetVector(const FName& ParameterName) const
 	{
 		FVector4f* Result = Material->ColorParameters.Find(ParameterName);
 		if (!Result)
 		{
-			return nullptr;
+			return {};
 		}
 
-		TSharedPtr<FVectorAdapter> Adapter = MakeShared<FVectorAdapter>();
-		Adapter->Value = *Result;
+		TValue<FVectorAdapter> Value;
+		Value.Ptr = MakeShared<FInstancedStruct>();
+		Value.Ptr->InitializeAs(FVectorAdapter::StaticStruct());
+		Value.Ptr->GetMutable<FVectorAdapter>().Value = *Result;
 		
-		return Adapter;
+		return TOptional<TValueConst<FVectorAdapter>>(MoveTemp(Value));
 	}
 
 
-	bool FMaterialAdapter::SetVector(const FName& ParameterName, const TSharedPtr<const FVectorAdapter>& Adapter)
+	bool FMaterialAdapter::SetVector(const FName& ParameterName, const TValueConst<FVectorAdapter>* Value)
 	{
-		if (!Adapter)
+		if (!Material->ColorParameters.Contains(ParameterName))
 		{
 			return false;
 		}
+
+		if (Value)
+		{
+			Material->ColorParameters.Add(ParameterName, Value->Get().GetValue());
+		}
+		else
+		{
+			Material->ColorParameters.Remove(ParameterName);
+		}
 		
-		Material->ColorParameters.Add(ParameterName, Adapter->GetValue());
 		return true;
 	}
 
 
-	TSharedPtr<const FTextureAdapter> FMaterialAdapter::GetTexture(const FName& ParameterName) const
+	TOptional<TValueConst<FTextureAdapter>> FMaterialAdapter::GetTexture(const FName& ParameterName) const
 	{
 		TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>>* Result = Material->ImageParameters.Find(ParameterName);
 		if (!Result)
 		{
-			return nullptr;
+			return {};
 		}
 
 		if (ensure(Result->IsType<TSharedPtr<const Private::FImage>>()))
 		{
-			TSharedPtr<FTextureAdapter> Adapter = MakeShared<FTextureAdapter>(); 
-			Adapter->Image = ConstCastSharedPtr<Private::FImage>(Result->Get<TSharedPtr<const Private::FImage>>()); // TODO GMT If the image is lazy what should we do? Force eval before calling an UN_EXTERNAL?
-
-			return Adapter;
+			TValue<FTextureAdapter> Value;
+			Value.Ptr = MakeShared<FInstancedStruct>();
+			Value.Ptr->InitializeAs(FTextureAdapter::StaticStruct());
+			Value.Ptr->GetMutable<FTextureAdapter>().Image = ConstCastSharedPtr<Private::FImage>(Result->Get<TSharedPtr<const Private::FImage>>()); // TODO GMT If lazy wait
+			
+			return TOptional<TValueConst<FTextureAdapter>>(MoveTemp(Value));
 		}
 		else
 		{
-			return nullptr;
+			return {};
 		}
 	}
 
 	
-	void FMaterialAdapter::SetTexture(const FName& ParameterName, const TSharedPtr<FTextureAdapter>& Adapter)
+	bool FMaterialAdapter::SetTexture(const FName& ParameterName, const TValueConst<FTextureAdapter>* Value)
 	{
-		if (Adapter)
+		if (!Material->ImageParameters.Contains(ParameterName))
+		{
+			return false;
+		}
+
+		if (Value)
 		{
 			TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>> Image;
-			Image.Set<TSharedPtr<const Private::FImage>>(Adapter->Image);
+			Image.Set<TSharedPtr<const Private::FImage>>(Value->Get().Image);
 			
 			Material->ImageParameters.Add(ParameterName, Image);
 		}
+		else
+		{
+			Material->ImageParameters.Remove(ParameterName);
+		}
+		
+		return true;
 	}
 }

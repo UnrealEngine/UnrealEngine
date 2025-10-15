@@ -96,6 +96,8 @@
 #include "MuT/NodeBool.h"
 #include "MuT/NodeColourExternal.h"
 #include "MuT/NodeExternal.h"
+#include "MuT/NodeExternalOperation.h"
+#include "MuT/NodeExternalParameter.h"
 #include "MuT/NodeImageExternal.h"
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeRange.h"
@@ -152,6 +154,8 @@ namespace UE::Mutable::Private
 	FNodeType NodeSurfaceVariation::StaticType = FNodeType(Node::EType::SurfaceVariation, NodeSurface::GetStaticType());
 
 	FNodeType NodeExternal::StaticType = FNodeType(Node::EType::External, Node::GetStaticType());
+	FNodeType NodeExternalOperation::StaticType = FNodeType(Node::EType::ExternalOperation, NodeExternal::GetStaticType());
+	FNodeType NodeExternalParameter::StaticType = FNodeType(Node::EType::ExternalParameter, NodeExternal::GetStaticType());
 	
 	FNodeType NodeLOD::StaticType = FNodeType(Node::EType::LOD, Node::GetStaticType());
 	FNodeType NodeExtensionData::StaticType = FNodeType(Node::EType::ExtensionData, Node::GetStaticType());

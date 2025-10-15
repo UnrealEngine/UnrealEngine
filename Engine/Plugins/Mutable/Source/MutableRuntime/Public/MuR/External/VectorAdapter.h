@@ -35,7 +35,6 @@ namespace UE::Mutable
 		
 		FVectorAdapter& operator=(FVectorAdapter&& Other) = delete;
 
-		// Mesh interface
 		MUTABLERUNTIME_API FVector4f GetValue() const;
 
 		MUTABLERUNTIME_API void SetValue(const FVector4f& Value);

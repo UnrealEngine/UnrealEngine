@@ -419,11 +419,7 @@ namespace UE::Mutable::Private
     }
 
 
-	TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model,
-		const FParameters* OldParameters,
-		const TMap<FName, TObjectPtr<UTexture>>* ImageDefaults,
-		const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults,
-		const TMap<FName, TObjectPtr<UMaterialInterface>>* MaterialDefaults)
+	TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -482,6 +478,18 @@ namespace UE::Mutable::Private
                         case EParameterType::Image:
                             pRes->SetImageValue( thisP, OldParameters->GetImageValue(p) );
                             break;
+                        	
+                        case EParameterType::Mesh:
+                        	pRes->SetMeshValue( thisP, OldParameters->GetMeshValue(p) );
+                        	break;
+                        	
+	        			case EParameterType::Material:
+	        				pRes->SetMaterialValue( thisP, OldParameters->GetMaterialValue(p) );
+	        				break;
+                        	
+	        			case EParameterType::InstancedStruct:
+	        				pRes->SetInstancedStructValue( thisP, OldParameters->GetInstancedStructValue(p) );
+	        				break;
 
                         default:
                             check(false);
@@ -491,45 +499,6 @@ namespace UE::Mutable::Private
                 }
             }
         }
-
-    	if (ImageDefaults)
-    	{
-    		for (const TPair<FName, TObjectPtr<UTexture>>& Pair : *ImageDefaults)
-    		{
-    			int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
-    			if (Index != INDEX_NONE)
-    			{
-    				check(pRes->GetType(Index) == EParameterType::Image);
-    				pRes->SetImageValue(Index, Pair.Value);
-    			}
-    		}
-    	}
-    	
-    	if (MeshDefaults)
-    	{
-    		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& Pair : *MeshDefaults)
-    		{
-    			int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
-    			if (Index != INDEX_NONE)
-    			{
-    				check(pRes->GetType(Index) == EParameterType::Mesh);
-    				pRes->SetMeshValue(Index, Pair.Value);
-    			}
-    		}
-    	}
-
-		if (MaterialDefaults)
-		{
-			for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : *MaterialDefaults)
-			{
-				int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
-				if (Index != INDEX_NONE)
-				{
-					check(pRes->GetType(Index) == EParameterType::Material);
-					pRes->SetMaterialValue(Index, Pair.Value);
-				}
-			}
-		}
 
         return pRes;
     }

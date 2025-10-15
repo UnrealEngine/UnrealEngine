@@ -6,9 +6,9 @@
 #include "MuR/External/MeshAdapter.h"
 
 
-const FName FMeshNoise::InputMesh = TEXT("Mesh");
+const FName FMeshNoise::NameInputMesh = TEXT("Mesh");
 
-const FName FMeshNoise::InputFactor = TEXT("Factor");
+const FName FMeshNoise::NameInputFactor = TEXT("Factor");
 
 
 FName FMeshNoise::GetName() const
@@ -21,8 +21,8 @@ TArray<TPair<FName, const UScriptStruct*>> FMeshNoise::GetInputs() const
 {
 	TArray<TPair<FName, const UScriptStruct*>> Inputs;
 
-	Inputs.Emplace(InputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
-	Inputs.Emplace(InputFactor, UE::Mutable::FFloatAdapter::StaticStruct());
+	Inputs.Emplace(NameInputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
+	Inputs.Emplace(NameInputFactor, UE::Mutable::FFloatAdapter::StaticStruct());
 	
 	return Inputs;
 }
@@ -37,15 +37,15 @@ TPair<FName, const UScriptStruct*> FMeshNoise::GetOutput() const
 void FMeshNoise::Evaluate(UE::Mutable::FContext& Context) const
 {
 	// Since we are going to edit the Mesh input, we need to make it non-constant using the CopyOrMove.
-	TSharedPtr<FInstancedStruct> Input = UE::Mutable::CopyOrMove(Context.GetInput(InputMesh));
+	UE::Mutable::FValue Input = UE::Mutable::CopyOrMove(Context.GetInput(NameInputMesh));
 
 	// Cast the input to a Mesh Adapter.
-	UE::Mutable::FMeshAdapter& Mesh = Input->GetMutable<UE::Mutable::FMeshAdapter>();
+	UE::Mutable::FMeshAdapter& Mesh = Input.Get<UE::Mutable::FMeshAdapter>();
 
 	// Get the Factor input
-	const float Factor = Context.GetInput(InputFactor)->Get<UE::Mutable::FFloatAdapter>().GetValue();
+	const float Factor = Context.GetInput(NameInputFactor).Get<UE::Mutable::FFloatAdapter>().GetValue();
 	
-	// Move each vertex some random noise.
+	// Move each vertex some random noise. This random is allowed since it is deterministic.
 	FRandomStream Random(Seed);
 	
 	for (int32 Index = 0; Index < Mesh.GetNumVertices(); ++Index)
@@ -58,5 +58,5 @@ void FMeshNoise::Evaluate(UE::Mutable::FContext& Context) const
 	}
 	
 	// Output the modified Mesh Adapter.
-	Context.GetOutput() = Input;
+	Context.SetOutput(MoveTemp(Input));
 }

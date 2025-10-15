@@ -153,6 +153,8 @@ namespace UE::Mutable::Private
 			ModifierTransformWithBone,
 
 			External,
+			ExternalOperation,
+			ExternalParameter,
 			
 			ExtensionData,
 			ExtensionDataConstant,

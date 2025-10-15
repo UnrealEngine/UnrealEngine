@@ -70,8 +70,8 @@ public class CustomizableObjectEditor : ModuleRules
 				"TextureBuildUtilities",
 				"ImageCore",
 				"KismetWidgets",
-
-				"MeshDescription"
+				"MeshDescription",
+				"StructUtilsEditor",
 			}
 		);
 

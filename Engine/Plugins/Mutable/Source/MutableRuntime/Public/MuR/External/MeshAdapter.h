@@ -38,7 +38,9 @@ namespace UE::Mutable
 		MUTABLERUNTIME_API FVector3f GetVertex(int32 Index) const;
 
 		MUTABLERUNTIME_API void SetVertex(int32 Index, const FVector3f& Vertex);
-
+		
+		MUTABLERUNTIME_API void RemoveVertices(const TBitArray<>& Vertices);
+		
 	private:
 		TSharedPtr<Private::FMesh> Mesh;
 	};

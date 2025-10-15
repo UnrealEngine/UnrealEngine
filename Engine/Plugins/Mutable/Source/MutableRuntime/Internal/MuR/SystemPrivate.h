@@ -565,6 +565,7 @@ namespace UE::Mutable::Private
 				MatrixResults.Add(FMatrix44f());
 				ExtensionDataResults.Add(nullptr);
 				MaterialResults.Add(nullptr);
+				InstancedStructResults.Add({});
 			}
 		}
 
@@ -593,6 +594,10 @@ namespace UE::Mutable::Private
 
 				case EDataType::ExtensionData:
 					ExtensionDataResults[DataTypeIndex] = nullptr;
+					break;
+
+				case EDataType::InstancedStruct:
+					InstancedStructResults[DataTypeIndex] = {};
 					break;
 
 				default:
@@ -888,12 +893,17 @@ namespace UE::Mutable::Private
 		
 		TSharedPtr<const FInstancedStruct> GetInstancedStruct(FCacheAddress At)
 		{
-			if (!At.At) return nullptr;
+			check(At.At);
 			FOpExecutionData* Data = OpExecutionData.get_ptr(At);
-			if (!Data) return nullptr;
+			check(Data);
 
 			check(Data->DataType == EDataType::InstancedStruct);
-			return InstancedStructResults[Data->DataTypeIndex];
+			TSharedPtr<const FInstancedStruct> Result = InstancedStructResults[Data->DataTypeIndex];
+
+			check(Result);
+			check(Result->IsValid());
+
+			return Result;
 		}
 		
 		
@@ -1055,7 +1065,7 @@ namespace UE::Mutable::Private
 			check(Data->DataTypeIndex != 0);
 		}
 
-		void SetInstancedStruct(FCacheAddress At, TSharedPtr<const FInstancedStruct> Value)
+		void SetInstancedStruct(FCacheAddress At, const TSharedPtr<const FInstancedStruct>& Value)
 		{
 			check(At.At < OpExecutionData.size_code());
 			FOpExecutionData* Data = OpExecutionData.get_ptr(At);

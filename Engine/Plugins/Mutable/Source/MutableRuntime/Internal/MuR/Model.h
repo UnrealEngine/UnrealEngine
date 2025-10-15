@@ -69,11 +69,7 @@ namespace UE::Mutable::Private
 		//! Create a set of new parameters of the model with the default values.
 		//! If old parameters are provided, they will be reused when possible instead of the
 		//! default values.
-        static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model,
-        	const FParameters* OldParameters = nullptr,
-        	const TMap<FName, TObjectPtr<UTexture>>* ImageDefaults = nullptr,
-        	const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults = nullptr,
-        	const TMap<FName, TObjectPtr<UMaterialInterface>>* MaterialDefaults = nullptr);
+        static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters = nullptr);
 
 		/** Return true if the parameter is multi-dimensional */
 		UE_API bool IsParameterMultidimensional(int32 ParameterIndex) const;

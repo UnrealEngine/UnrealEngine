@@ -1,17 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuCOE/Nodes/CONodeExternalOperation.h"
 
-#include "SCONodeExternal.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuR/External/TextureAdapter.h"
-#include "MuR/External/MeshAdapter.h"
 #include "MuR/External/Operation.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FText UCONodeExternal::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeExternalOperation::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
 	const FName Name = Operation ? Operation->GetName() : CachedOperationName;
@@ -22,25 +19,25 @@ FText UCONodeExternal::GetNodeTitle(ENodeTitleType::Type TitleType) const
 	}
 	else
 	{
-		return FText::Format(LOCTEXT("Extension_Name", "{0}\nExternal"), FText::FromName(Name));
+		return FText::Format(LOCTEXT("External_NodeTitle", "{0}\nExternal"), FText::FromName(Name));
 	}
 }
 
 
-FLinearColor UCONodeExternal::GetNodeTitleColor() const
+FLinearColor UCONodeExternalOperation::GetNodeTitleColor() const
 {
 	const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(OutputPin.Get()->PinType.PinCategory);
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(Category);
 }
 
 
-TSharedPtr<SGraphNode> UCONodeExternal::CreateVisualWidget()
+bool UCONodeExternalOperation::IsLoaded() const
 {
-	return SNew(SCONodeExternal, this);
+	return OperationInstancedStruct.IsValid();
 }
 
 
-void UCONodeExternal::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeExternalOperation::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	Super::AllocateDefaultPins(RemapPins);
 
@@ -51,9 +48,11 @@ void UCONodeExternal::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* Rema
 	}
 	
 	// Inputs
+	InputPins.Empty();
+	
 	for (TPair<FName, const UScriptStruct*> Pair : Operation->GetInputs())
 	{
-		UCONodeExtensionPinData* PinData = NewObject<UCONodeExtensionPinData>(this);
+		UCONodeExtenalPinData* PinData = NewObject<UCONodeExtenalPinData>(this);
 		PinData->Name = Pair.Key;
 		
 		const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
@@ -66,7 +65,7 @@ void UCONodeExternal::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* Rema
 	{
 		const TPair<FName, const UScriptStruct*> Pair = Operation->GetOutput();
 
-		UCONodeExtensionPinData* PinData = NewObject<UCONodeExtensionPinData>(this);
+		UCONodeExtenalPinData* PinData = NewObject<UCONodeExtenalPinData>(this);
 		PinData->Name = Pair.Key;
 
 		const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);

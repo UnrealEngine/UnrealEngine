@@ -1481,6 +1481,12 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 				break;
 			}
 
+			case UE::Mutable::Private::EParameterType::InstancedStruct:
+			{
+				Data.Type = EMutableParameterType::InstancedStruct;
+				break;
+			}
+
 			default:
 				// Unhandled type?
 				check(false);
@@ -1760,10 +1766,16 @@ bool UCustomizableObject::GetBoolParameterDefaultValue(const FString& InParamete
 
 FLinearColor UCustomizableObject::GetColorParameterDefaultValue(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
+	return GetVectorParameterDefaultValue(InParameterName);
+}
+
+
+FVector4f UCustomizableObject::GetVectorParameterDefaultValue(const FString& ParameterName) const
+{
+	const int32 ParameterIndex = GetPrivate()->FindParameter(ParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent color parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
+		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent color parameter [%s] in the CustomizableObject [%s]."), *ParameterName, *GetName());
 		return FCustomizableObjectVectorParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
@@ -1830,22 +1842,43 @@ FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultVa
 
 UTexture* UCustomizableObject::GetTextureParameterDefaultValue(const FString& ParameterName) const
 {
-	const TObjectPtr<UTexture>* Result = GetPrivate()->GetModelResources()->TextureParameterDefaultValues.Find(FName(ParameterName));
+	const TObjectPtr<UTexture>* Result = GetPrivate()->GetModelResources()->TextureParameterDefaultValues.Find(ParameterName);
 	return Result ? *Result : nullptr;
 }
  
 
 UMaterialInterface* UCustomizableObject::GetMaterialParameterDefaultValue(const FString& ParameterName) const
 {
-	const TObjectPtr<UMaterialInterface>* Result = GetPrivate()->GetModelResources()->MaterialParameterDefaultValues.Find(FName(ParameterName));
+	const TObjectPtr<UMaterialInterface>* Result = GetPrivate()->GetModelResources()->MaterialParameterDefaultValues.Find(ParameterName);
 	return Result ? *Result : nullptr;
 }
 
 
 USkeletalMesh* UCustomizableObject::GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const
 {
-	const TObjectPtr<USkeletalMesh>* Result = GetPrivate()->GetModelResources()->SkeletalMeshParameterDefaultValues.Find(FName(ParameterName));
+	const TObjectPtr<USkeletalMesh>* Result = GetPrivate()->GetModelResources()->SkeletalMeshParameterDefaultValues.Find(ParameterName);
 	return Result ? *Result : nullptr;
+}
+
+
+FInstancedStruct UCustomizableObject::GetExternalTypeParameterDefaultValue(const FString& ParameterName) const
+{
+	const UModelResources& ModelResources = GetPrivate()->GetModelResourcesChecked();
+	
+	if (const FInstancedStruct* Result = ModelResources.ExternalTypeParameterDefaultValues.Find(ParameterName))
+	{
+		return *Result;
+	}
+
+	if (const TObjectPtr<const UScriptStruct>* Result = ModelResources.ExternalTypeParameterTypes.Find(ParameterName))
+	{
+		FInstancedStruct InstancedStruct;
+		InstancedStruct.InitializeAs(Result->Get());
+		
+		return InstancedStruct;
+	}
+	
+	return FCustomizableObjectExternalTypeParameterValue::DEFAULT_PARAMETER_VALUE;
 }
 
 
@@ -2217,9 +2250,44 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 #else 
 		LocalModelResources = GetModelResources();
 #endif
-
 		check(LocalModelResources);
-		MutableModel->GetPrivate()->Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
+		
+		UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program;
+		Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
+
+		for (UE::Mutable::Private::FParameterDesc& Parameter : Program.Parameters)
+		{
+			switch (Parameter.Type)
+			{
+			case UE::Mutable::Private::EParameterType::Image:
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamTextureType>(TStrongObjectPtr<UTexture>(LocalModelResources->TextureParameterDefaultValues[Parameter.Name]));
+				break;
+				
+			case UE::Mutable::Private::EParameterType::Mesh:
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSkeletalMeshType>(TStrongObjectPtr<USkeletalMesh>(LocalModelResources->SkeletalMeshParameterDefaultValues[Parameter.Name]));
+				break;
+				
+			case UE::Mutable::Private::EParameterType::Material:
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamMaterialType>(TStrongObjectPtr<UMaterialInterface>(LocalModelResources->MaterialParameterDefaultValues[Parameter.Name]));
+				break;
+				
+			case UE::Mutable::Private::EParameterType::InstancedStruct:
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamInstancedStructType>(MakeShared<FInstancedStruct>(LocalModelResources->ExternalTypeParameterDefaultValues[Parameter.Name]));
+				break;
+				
+			case UE::Mutable::Private::EParameterType::Matrix:
+			case UE::Mutable::Private::EParameterType::String:
+			case UE::Mutable::Private::EParameterType::None:
+			case UE::Mutable::Private::EParameterType::Bool:
+			case UE::Mutable::Private::EParameterType::Int:
+			case UE::Mutable::Private::EParameterType::Float:
+			case UE::Mutable::Private::EParameterType::Color:
+			case UE::Mutable::Private::EParameterType::Projector:
+				break;
+			default:
+				unimplemented();
+			}
+		}
 	}
 	
 	// Create parameter properties

@@ -6780,7 +6780,12 @@ namespace UE::Mutable::Private
             RunCode_InstanceAddResource(Item, InModel, pParams);
             break;
 
-		case EOpType::UN_EXTERNAL:
+		case EOpType::SC_EXTERNAL:
+		case EOpType::CO_EXTERNAL:
+		case EOpType::IM_EXTERNAL:
+		case EOpType::ME_EXTERNAL:
+		case EOpType::MI_EXTERNAL:
+		case EOpType::IS_EXTERNAL:
 			{
 				const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
@@ -6796,6 +6801,14 @@ namespace UE::Mutable::Private
 				}
 					
 				const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
+
+				const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
+				if (Inputs.Num() != Args.NumOperants)
+				{
+					UE_LOG(LogMutableCore, Error, TEXT("External Operation inputs do not match compiled data: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
+					bOutFailed = true;
+					return;
+				}
 				
 				switch (Item.Stage)
 				{
@@ -6820,10 +6833,7 @@ namespace UE::Mutable::Private
 				case 1:
 					{
 						FContext Context;
-
-						const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
-						check(Inputs.Num() == Args.NumOperants);
-
+						
 						// Inputs
 						for (int32 Index = 0; Index < Args.NumOperants; ++Index)
 						{
@@ -6833,88 +6843,127 @@ namespace UE::Mutable::Private
 
 							const TPair<FName, const UScriptStruct*>& Input = Inputs[Index];
 
-							const UScriptStruct* Type = Input.Value;
-							if (Type == FMeshAdapter::StaticStruct())
+							const EOpType InputOpType = Program.GetOpType(OperantAt);
+							const EDataType InputDataType = GetOpDataType(InputOpType);
+							switch (InputDataType)
 							{
-								TSharedPtr<const FMesh> Value = LoadMesh(FCacheAddress(OperantAt, Item));
-	
-								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
-								InstancedStruct->InitializeAs<FMeshAdapter>().Mesh = ConstCastSharedPtr<FMesh>(Value);
+							case EDataType::Color:
+								{
+									const FVector4f Vector = LoadColor(FCacheAddress(OperantAt, Item));
+									
+									FValue Value;
+									Value.Ptr = MakeShared<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FVectorAdapter>().Value = Vector;
 
-								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
-							}
-							else if (Type == FTextureAdapter::StaticStruct())
-							{
-								TSharedPtr<const FImage> Value = LoadImage(FCacheAddress(OperantAt, Item));
+									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									break;
+								}
+								
+							case EDataType::Image:
+								{
+									const TSharedPtr<const FImage> Image = LoadImage(FCacheAddress(OperantAt, Item));
+									
+									FValue Value;
+									Value.Ptr = MakeShared<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FTextureAdapter>().Image = ConstCastSharedPtr<FImage>(Image);
+									
+									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									break;
+								}
 
-								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
-								InstancedStruct->InitializeAs<FTextureAdapter>().Image = ConstCastSharedPtr<FImage>(Value);
+							case EDataType::Mesh:
+								{
+									const TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(OperantAt, Item));
 
-								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
-							}
-							else if (Type == FFloatAdapter::StaticStruct())
-							{
-								float Value = LoadScalar(FCacheAddress(OperantAt, Item));
+									FValue Value;
+									Value.Ptr = MakeShared<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FMeshAdapter>().Mesh = ConstCastSharedPtr<FMesh>(Mesh);
 
-								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
-								InstancedStruct->InitializeAs<FFloatAdapter>().Value = Value;
+									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									break;
+								}
+								
+							case EDataType::Material:
+								{
+									const TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(OperantAt, Item));
 
-								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
-							}
-							else if (Type == FVectorAdapter::StaticStruct())
-							{
-								FVector4f Value = LoadColor(FCacheAddress(OperantAt, Item));
+									FValue Value;
+									Value.Ptr = MakeShared<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FMaterialAdapter>().Material = ConstCastSharedPtr<FMaterial>(Material);
 
-								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
-								InstancedStruct->InitializeAs<FVectorAdapter>().Value = Value;
+									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									break;
+								}
+								
+							case EDataType::InstancedStruct:
+								{
+									const TSharedPtr<const FInstancedStruct> InstancedStruct = LoadInstancedStruct(FCacheAddress(OperantAt, Item));
+									
+									FValue Value;
+									Value.Ptr = MakeShared<FInstancedStruct>();
+									Value.Ptr = ConstCastSharedPtr<FInstancedStruct>(InstancedStruct);
+									
+									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									break;
+								}
+									
+							case EDataType::Scalar:
+								{
+									const float Float = LoadScalar(FCacheAddress(OperantAt, Item));
 
-								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
-							}
-							else if (Type == FMaterialAdapter::StaticStruct())
-							{
-								TSharedPtr<const FMaterial> Value = LoadMaterial(FCacheAddress(OperantAt, Item));
+									FValue Value;
+									Value.Ptr = MakeShared<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FFloatAdapter>().Value = Float;
 
-								TSharedPtr<FInstancedStruct> InstancedStruct = MakeShared<FInstancedStruct>();
-								InstancedStruct->InitializeAs<FMaterialAdapter>().Material = ConstCastSharedPtr<FMaterial>(Value);
-
-								Context.Inputs.Add(Input.Key, MoveTemp(InstancedStruct));
-							}
-							else
-							{
-								TSharedPtr<const FInstancedStruct> Value = LoadInstancedStruct(FCacheAddress(OperantAt, Item));
-
-								Context.Inputs.Add(Input.Key, Value);
+									Context.Inputs.Add(Input.Key, MoveTemp(Value));
+									break;
+								}
+									
+							default: 
+								unimplemented();
 							}
 						}
 
 						// Evaluate
 						Operation->Evaluate(Context);
 
+						if (!Context.Output.Ptr)
+						{
+							UE_LOG(LogMutableCore, Error, TEXT("External Operation output not set: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
+							bOutFailed = true;
+							return;
+						}
+						
 						// Store output
-						const UStruct* Type = Context.Output->GetScriptStruct();
-						if (Type == FMeshAdapter::StaticStruct())
+						const EDataType OuputDataType = GetOpDataType(type);
+						switch (OuputDataType)
 						{
-							StoreMesh(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FMeshAdapter>().Mesh);
-						}
-						else if (Type == FTextureAdapter::StaticStruct())
-						{
-							StoreImage(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FTextureAdapter>().Image);
-						}
-						else if (Type == FFloatAdapter::StaticStruct())
-						{
-							StoreScalar(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FFloatAdapter>().Value);
-						}
-						else if (Type == FVectorAdapter::StaticStruct())
-						{
-							StoreColor(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FVectorAdapter>().Value);
-						}
-						else if (Type == FMaterialAdapter::StaticStruct())
-						{
-							StoreMaterial(FCacheAddress(Item.At, Item), Context.Output.Get()->Get<FMaterialAdapter>().Material);
-						}
-						else
-						{
-							StoreInstancedStruct(FCacheAddress(Item.At, Item), Context.Output);
+						case EDataType::Color:
+							StoreColor(FCacheAddress(Item.At, Item), Context.Output.Get<FVectorAdapter>().Value);
+							break;
+							
+						case EDataType::Image:
+							StoreImage(FCacheAddress(Item.At, Item), Context.Output.Get<FTextureAdapter>().Image);
+							break;
+							
+						case EDataType::Mesh:
+							StoreMesh(FCacheAddress(Item.At, Item), Context.Output.Get<FMeshAdapter>().Mesh);
+							break;
+							
+						case EDataType::Material:
+							StoreMaterial(FCacheAddress(Item.At, Item), Context.Output.Get<FMaterialAdapter>().Material);
+							break;
+							
+						case EDataType::InstancedStruct:
+							StoreInstancedStruct(FCacheAddress(Item.At, Item), Context.Output.Ptr);
+							break;
+									
+						case EDataType::Scalar:
+							StoreScalar(FCacheAddress(Item.At, Item), Context.Output.Get<FFloatAdapter>().Value);
+							break;
+									
+						default: 
+							unimplemented();
 						}
 
 						break;
@@ -6925,6 +6974,16 @@ namespace UE::Mutable::Private
 				}
 
 				break;	
+			}
+
+		case EOpType::IS_PARAMETER:
+			{
+				OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+				TSharedPtr<const FInstancedStruct> Result = pParams->GetInstancedStructValue(Args.variable, Index.Get());
+				StoreInstancedStruct(Item, Result);
+
+				break;
 			}
 			
 		default:
@@ -6979,6 +7038,7 @@ namespace UE::Mutable::Private
 			case EDataType::Material:
 				RunCode_Material(Item, pParams, InModel.Get());
 				break;
+				
 			default:
 				check(false);
 				break;

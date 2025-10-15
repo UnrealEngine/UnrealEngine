@@ -4,11 +4,11 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CONodeExternal.generated.h"
+#include "CONodeExternalOperation.generated.h"
 
 
 UCLASS()
-class UCONodeExtensionPinData : public UCustomizableObjectNodePinData
+class UCONodeExtenalPinData : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -19,7 +19,7 @@ public:
 
 
 UCLASS()
-class UCONodeExternal : public UCustomizableObjectNode
+class UCONodeExternalOperation : public UCustomizableObjectNode
 {
 	GENERATED_BODY()
 
@@ -27,10 +27,10 @@ public:
 	// EdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
-
+	
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual bool IsLoaded() const override;
 	
 	UPROPERTY()
 	FInstancedStruct OperationInstancedStruct;

@@ -5,7 +5,7 @@
 #include "MuR/External/MeshAdapter.h"
 
 
-const FName FMeshIdentity::InputMesh = TEXT("Mesh");
+const FName FMeshIdentity::NameInputMesh = TEXT("Mesh");
 
 
 FName FMeshIdentity::GetName() const
@@ -18,7 +18,7 @@ TArray<TPair<FName, const UScriptStruct*>> FMeshIdentity::GetInputs() const
 {
 	TArray<TPair<FName, const UScriptStruct*>> Inputs;
 
-	Inputs.Emplace(InputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
+	Inputs.Emplace(NameInputMesh, UE::Mutable::FMeshAdapter::StaticStruct());
 	
 	return Inputs;
 }
@@ -32,5 +32,5 @@ TPair<FName, const UScriptStruct*> FMeshIdentity::GetOutput() const
 
 void FMeshIdentity::Evaluate(UE::Mutable::FContext& Context) const
 {
-	Context.GetOutput() = Context.GetInput(InputMesh);
+	Context.SetOutput(Context.GetInput(NameInputMesh));
 }

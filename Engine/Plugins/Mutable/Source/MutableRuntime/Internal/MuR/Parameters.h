@@ -8,6 +8,7 @@
 #include "Templates/SharedPointer.h"
 #include "VectorTypes.h"
 
+struct FInstancedStruct;
 class UTexture;
 class USkeletalMesh;
 class UMaterialInterface;
@@ -60,6 +61,8 @@ namespace UE::Mutable::Private
 
     	/** A 4x4 matrix. */
     	Matrix,
+
+    	InstancedStruct,
 
         /** Utility enumeration value, not really a parameter type. */
         Count
@@ -360,14 +363,27 @@ namespace UE::Mutable::Private
 		//! \pre The parameter specified by index is a T_MATERIAL.
 		//! \param index Index of the parameter from 0 to GetCount()-1
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-		//! \return The Material interface specified when setting the image value (\see SetImageValue)
+		//! \return The Material interface specified when setting the Material value (\see SetMaterialValue)
 		UE_API UMaterialInterface* GetMaterialValue(int32 Index, const FRangeIndex* RangeIndex = nullptr) const;
 
 		//! If the parameter is of the material type, set its value.
 		//! \param index Index of the parameter from 0 to GetCount()-1
-		//! \param ExternalResource Material interface to set as value.
+		//! \param Value Material interface to set as value.
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-		UE_API void SetMaterialValue(int32 Index, UMaterialInterface* ExternalResource, const FRangeIndex* RangeIndex = nullptr);
+		UE_API void SetMaterialValue(int32 Index, UMaterialInterface* Value, const FRangeIndex* RangeIndex = nullptr);
+
+		/** Return the value of a Instanced Struct parameter.
+		* @pre The parameter specified by index is a T_INSTANCEDSTRUCT.
+		* @param Index Index of the parameter from 0 to GetCount()-1
+		* @param RangeIndex Only for multidimensional parameters: relevant position to set in the ranges
+		* @return The Instanced Struct interface specified when setting the Instanced Struct value (\see SetInstancedStructValue) */
+		UE_API TSharedPtr<const FInstancedStruct> GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex = nullptr) const;
+
+		//! If the parameter is of the Instanced Struct type, set its value.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+		//! \param Value Instanced Struct interface to set as value.
+		//! \param RangeIndex Only for multidimensional parameters: relevant position to set in the ranges
+		UE_API void SetInstancedStructValue(int32 Index, const TSharedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex = nullptr);
 
         //! Utility method to compare the values of a specific parameter with the values of another
         //! FParameters object. It returns false if type or values are different.

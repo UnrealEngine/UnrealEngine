@@ -20,7 +20,7 @@ void UCustomizableObjectNodeParameter::AllocateDefaultPins(UCustomizableObjectNo
 {
 	const FName Type = GetCategory();
 	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	const FText PinFriendlyName = GetCategoryFriendlyName();
 	
 	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
 	ValuePin->PinFriendlyName = PinFriendlyName;
@@ -70,10 +70,7 @@ void UCustomizableObjectNodeParameter::SetPinEditableName(const UEdGraphPin& Pin
 
 FText UCustomizableObjectNodeParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	FFormatNamedArguments Args;
-	Args.Add(TEXT("Type"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
-
-	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{Type} Parameter"), Args);
+	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{0} Parameter"), GetCategoryFriendlyName());
 }
 
 
@@ -104,6 +101,12 @@ void UCustomizableObjectNodeParameter::PinConnectionListChanged(UEdGraphPin* Pin
 	{
 		GetGraph()->NotifyGraphChanged();
 	}
+}
+
+
+FText UCustomizableObjectNodeParameter::GetCategoryFriendlyName() const
+{
+	return UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory());
 }
 
 

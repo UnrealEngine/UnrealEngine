@@ -42,7 +42,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
-#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuT/NodeImageBinarise.h"
 #include "MuT/NodeImageColourMap.h"
 #include "MuT/NodeImageFormat.h"
@@ -1163,13 +1163,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		}
 	}
 
-	else if (Cast<UCONodeExternal>(Node))
+	else if (Cast<UCONodeExternalOperation>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageExternal> MeshExtension = new UE::Mutable::Private::NodeImageExternal();
 
-		FSourceExtensionOptions Options;
+		FSourceExternalOptions Options;
 		Options.ReferenceTextureSize = ReferenceTextureSize;
-		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		MeshExtension->Node = GenerateMutableSourceExternal(Pin, GenerationContext, Options);
 		
 		Result = MeshExtension;
 	}
@@ -1308,10 +1308,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 		TextureNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
 		TextureNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
 		
-		if (TypedNodeParam->DefaultValue)
-		{
-			GenerationContext.TextureParameterDefaultValues.Add(FName(TypedNodeParam->GetParameterName()), TypedNodeParam->DefaultValue);
-		}
+		GenerationContext.TextureParameterDefaultValues.Add(TypedNodeParam->GetParameterName(), TypedNodeParam->DefaultValue);
 
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			TypedNodeParam->ParamUIMetadata,

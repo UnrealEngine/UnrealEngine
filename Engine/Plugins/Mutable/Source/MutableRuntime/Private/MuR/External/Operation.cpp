@@ -2,19 +2,16 @@
 
 #include "MuR/External/Operation.h"
 
-#include "StructUtils/InstancedStruct.h"
-
 
 namespace UE::Mutable
 {
-	TSharedPtr<const FInstancedStruct> FContext::GetInput(const FName& OperantName)
+	FValueConst FContext::GetInput(const FName& Name)
 	{
-		return Inputs.FindAndRemoveChecked(OperantName); // If not found it means that the input was already requested.
+		return Inputs.FindAndRemoveChecked(Name);
 	}
 
-
-	TSharedPtr<const FInstancedStruct>& FContext::GetOutput()
+	void FContext::SetOutput(FValueConst&& Value)
 	{
-		return Output;
+		Output = MoveTemp(Value);
 	}
 }

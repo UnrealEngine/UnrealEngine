@@ -34,7 +34,7 @@
 
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
-#include "MuCOE/Nodes/CONodeExternal.h"
+#include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuT/NodeMaterialExternal.h"
 
 
@@ -282,10 +282,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			MaterialNode->Name = MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
 			MaterialNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
 
-			if (MaterialParameterNode->DefaultValue)
-			{
-				GenerationContext.MaterialParameterDefaultValues.Add(FName(MaterialParameterNode->GetParameterName()), UE::Mutable::Private::LoadObject(MaterialParameterNode->DefaultValue));
-			}
+			GenerationContext.MaterialParameterDefaultValues.Add(MaterialParameterNode->GetParameterName(), UE::Mutable::Private::LoadObject(MaterialParameterNode->DefaultValue));
 
 			GenerationContext.ParameterUIDataMap.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 				MaterialParameterNode->ParamUIMetadata,
@@ -469,12 +466,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		}
 	}
 
-	else if (Cast<UCONodeExternal>(Node))
+	else if (Cast<UCONodeExternalOperation>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialExternal> MeshExtension = new UE::Mutable::Private::NodeMaterialExternal();
 
-		FSourceExtensionOptions Options;
-		MeshExtension->Node = GenerateMutableSourceExtension(Pin, GenerationContext, Options);
+		FSourceExternalOptions Options;
+		MeshExtension->Node = GenerateMutableSourceExternal(Pin, GenerationContext, Options);
 		
 		Result = MeshExtension;
 

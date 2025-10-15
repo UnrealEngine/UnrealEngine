@@ -42,6 +42,7 @@ namespace UE::Mutable::Private
 		{ EDataType::String,			},	// ST_PARAMETER
 		{ EDataType::Matrix,			},	// MA_PARAMETER
 		{ EDataType::Material,		},	// MI_PARAMETER
+		{ EDataType::InstancedStruct,},	// MI_PARAMETER
 
 		{ EDataType::Image,			},	// IM_REFERENCE
 		{ EDataType::Mesh,			},	// ME_REFERENCE
@@ -78,12 +79,14 @@ namespace UE::Mutable::Private
 
 		{ EDataType::Scalar,			},	// SC_ARITHMETIC
 		{ EDataType::Scalar,			},	// SC_CURVE
+		{ EDataType::Scalar,			},	// SC_EXTERNAL
 
 		{ EDataType::Color,			},	// CO_SAMPLEIMAGE
 		{ EDataType::Color,			},	// CO_SWIZZLE
 		{ EDataType::Color,			},	// CO_FROMSCALARS
 		{ EDataType::Color,			},	// CO_ARITHMETIC
 		{ EDataType::Color,			},	// CO_LINEARTOSRGB
+		{ EDataType::Color,			},	// CO_EXTERNAL
 
 		{ EDataType::Image,			},	// IM_LAYER
 		{ EDataType::Image,			},	// IM_LAYERCOLOUR
@@ -111,6 +114,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Image,			},	// IM_NORMALCOMPOSITE
 		{ EDataType::Image,			},	// IM_TRANSFORM
 		{ EDataType::Image,			},	// IM_PARAMETER_CONVERT
+		{ EDataType::Image,			},	// IM_EXTERNAL
 
 		{ EDataType::Mesh,			},	// ME_APPLYLAYOUT
 		{ EDataType::Mesh,			},	// ME_PREPARELAYOUT
@@ -137,6 +141,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Mesh,			},	// ME_ADDMETADATA
 		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHMESH
 		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHBONE
+		{ EDataType::Mesh,			},	// ME_EXTERNAL
 
 		{ EDataType::Instance,		},	// IN_ADDMESH
 		{ EDataType::Instance,		},	// IN_ADDIMAGE
@@ -150,12 +155,14 @@ namespace UE::Mutable::Private
 		{ EDataType::Instance,		},	// IN_ADDOVERLAYMATERIAL
 		{ EDataType::Instance,		},	// IN_ADDMATERIAL
 
-		{ EDataType::Layout,		},	// LA_PACK
-		{ EDataType::Layout,		},	// LA_MERGE
-		{ EDataType::Layout,		},	// LA_REMOVEBLOCKS
-		{ EDataType::Layout,		},	// LA_FROMMESH
+		{ EDataType::Layout,			},	// LA_PACK
+		{ EDataType::Layout,			},	// LA_MERGE
+		{ EDataType::Layout,			},	// LA_REMOVEBLOCKS
+		{ EDataType::Layout,			},	// LA_FROMMESH
 
-		{ EDataType::Unknown,	},	// UN_EXTERNAL
+		{ EDataType::Material,		},	// IM_EXTERNAL
+
+    	{ EDataType::InstancedStruct,},	// IS_EXTERNAL
 	};
 
     // clang-format on
@@ -196,6 +203,7 @@ namespace UE::Mutable::Private
 		case EOpType::ME_PARAMETER:
 		case EOpType::MA_PARAMETER:
 		case EOpType::MI_PARAMETER:
+		case EOpType::IS_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
@@ -917,7 +925,12 @@ namespace UE::Mutable::Private
 			break;
 		}
         
-        case EOpType::UN_EXTERNAL:
+        case EOpType::SC_EXTERNAL:
+        case EOpType::CO_EXTERNAL:
+        case EOpType::IM_EXTERNAL:
+        case EOpType::ME_EXTERNAL:
+        case EOpType::MI_EXTERNAL:
+        case EOpType::IS_EXTERNAL:
         {
         	const uint8* Data = program.GetOpArgsPointer(at);
 

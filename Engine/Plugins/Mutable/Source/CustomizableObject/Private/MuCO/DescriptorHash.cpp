@@ -53,6 +53,11 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Value));
 	}
+	
+	for (const FCustomizableObjectExternalTypeParameterValue& Value : Descriptor.ExternalTypeParameters)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Value));
+	}
 
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.State));
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.GetBuildParameterRelevancy()));

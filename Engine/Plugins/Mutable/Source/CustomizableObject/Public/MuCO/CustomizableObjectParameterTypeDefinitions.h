@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "StructUtils/InstancedStruct.h"
+
 #include "CustomizableObjectParameterTypeDefinitions.generated.h"
 
 class UTexture;
@@ -22,6 +24,7 @@ enum class EMutableParameterType : uint8
 	Transform		UMETA(DisplayName = "Transform"),
 	SkeletalMesh	UMETA(DisplayName = "SkeletalMesh"),
 	Material		UMETA(DisplayName = "Material"),
+	InstancedStruct UMETA(DisplayName = "InstancedStruct"),
 };
 
 
@@ -407,3 +410,27 @@ inline uint32 GetTypeHash(const FCustomizableObjectProjectorParameterValue& Key)
 	
 	return Hash;
 }
+
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectExternalTypeParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+
+	inline static const FInstancedStruct DEFAULT_PARAMETER_VALUE = {};
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	FString ParameterName;
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	FInstancedStruct ParameterValue;
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	FGuid Id;
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	TArray<FInstancedStruct> ParameterRangeValues;
+};
+
+
+uint32 GetTypeHash(const FCustomizableObjectExternalTypeParameterValue& Key);

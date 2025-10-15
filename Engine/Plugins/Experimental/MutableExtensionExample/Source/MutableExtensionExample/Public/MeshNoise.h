@@ -18,9 +18,9 @@ struct FMeshNoise : public UE::Mutable::FExternalOperation
 	virtual TPair<FName, const UScriptStruct*> GetOutput() const override;
 	virtual void Evaluate(UE::Mutable::FContext& Context) const override;
 
-	const static FName InputMesh;
+	const static FName NameInputMesh;
 
-	const static FName InputFactor;
+	const static FName NameInputFactor;
 
 	/** Operation constant. This value will be copied when compiling a Customizable Object, hence it can not be changed at runtime.
 	 *
