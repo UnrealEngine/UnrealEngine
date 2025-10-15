@@ -171,7 +171,7 @@ FFunctionsOutlinerMode::FFunctionsOutlinerMode(SCommonOutliner* InFunctionsOutli
 
 			if (FuncEditorData == AssetEditorData)
 			{
-				const FText FormattedMessage = FText::Format(LOCTEXT("RemoveFuncFromCategoryFormat", "Removing {0} from Category {1}"), OtherFuncName, ThisFuncCategoryText);	
+				const FText FormattedMessage = FText::Format(LOCTEXT("RemovingFuncFromCategoryFormat", "Removing {0} from Category {1}"), OtherFuncName, ThisFuncCategoryText);	
 				FScopedTransaction Transaction(FormattedMessage);
 				
 				if (URigVMGraph* Model = CollapseNode->GetGraph())
