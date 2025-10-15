@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "Engine/ExternalAssetDependencyGatherer.h"
 
 #if WITH_EDITOR
@@ -7,10 +7,10 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "ExternalPackageHelper.h"
 
-void FExternalAssetDependencyGatherer::GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const
+void FExternalAssetDependencyGatherer::GatherDependencies(FGatherDependenciesContext& Context) const
 {		
-	const FString ExternalObjectsPath = FExternalPackageHelper::GetExternalObjectsPath(AssetData.PackageName.ToString());
-	OutDependencyDirectories.Add(ExternalObjectsPath);
+	const FString ExternalObjectsPath = FExternalPackageHelper::GetExternalObjectsPath(Context.GetAssetData().PackageName.ToString());
+	Context.GetOutDependencyDirectories().Add(ExternalObjectsPath);
 
 	FARFilter Filter;
 	Filter.bRecursivePaths = true;
@@ -18,11 +18,11 @@ void FExternalAssetDependencyGatherer::GatherDependencies(const FAssetData& Asse
 	Filter.PackagePaths.Add(*ExternalObjectsPath);
 
 	TArray<FAssetData> FilteredAssets;
-	AssetRegistryState.GetAssets(CompileFilterFunc(Filter), {}, FilteredAssets, true);
+	Context.GetAssetRegistryState().GetAssets(Context.CompileFilter(Filter), {}, FilteredAssets, true);
 
 	for (const FAssetData& FilteredAsset : FilteredAssets)
 	{
-		OutDependencies.Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName, UE::AssetRegistry::EDependencyProperty::Game | UE::AssetRegistry::EDependencyProperty::Build });
+		Context.GetOutDependencies().Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName, UE::AssetRegistry::EDependencyProperty::Game | UE::AssetRegistry::EDependencyProperty::Build });
 	}
 }
 

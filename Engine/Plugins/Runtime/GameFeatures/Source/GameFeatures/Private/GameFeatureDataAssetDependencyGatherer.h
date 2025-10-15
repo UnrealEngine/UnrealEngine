@@ -13,7 +13,7 @@ public:
 	FGameFeatureDataAssetDependencyGatherer() = default;
 	virtual ~FGameFeatureDataAssetDependencyGatherer() = default;
 
-	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const override;
+	virtual void GatherDependencies(FGatherDependenciesContext& Context) const override;
 };
 
 #endif

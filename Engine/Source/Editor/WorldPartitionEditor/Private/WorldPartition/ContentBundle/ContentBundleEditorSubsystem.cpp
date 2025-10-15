@@ -2,6 +2,7 @@
 #include "WorldPartition/ContentBundle/ContentBundleEditorSubsystem.h"
 #include "WorldPartition/ContentBundle/ContentBundleEngineSubsystem.h"
 #include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
+#include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/ContentBundle/ContentBundleDescriptor.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditor.h"
 #include "WorldPartition/ContentBundle/ContentBundleLog.h"
@@ -364,12 +365,16 @@ void UContentBundleEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	ContentBundleEditingSubModule = NewObject<UContentBundleEditingSubmodule>(this, NAME_None, RF_Transactional);
 	ContentBundleEditingSubModule->Initialize();
 
+	LevelExternalActorsPathsProviderDelegateHandle = ULevel::RegisterLevelExternalActorsPathsProvider(ULevel::FLevelExternalActorsPathsProviderDelegate::CreateUObject(this, &UContentBundleEditorSubsystem::OnGetLevelExternalActorsPaths));
+
 	IContentBundleEditorSubsystemInterface::SetInstance(this);
 }
 
 void UContentBundleEditorSubsystem::Deinitialize()
 {
 	IContentBundleEditorSubsystemInterface::SetInstance(nullptr);
+
+	ULevel::UnregisterLevelExternalActorsPathsProvider(LevelExternalActorsPathsProviderDelegateHandle);
 
 	ContentBundleEditingSubModule->Deinitialize();
 	ContentBundleEditingSubModule = nullptr;
@@ -521,4 +526,14 @@ void UContentBundleEditorSubsystem::SelectActorsInternal(FContentBundleEditor& E
 
 	GEditor->NoteSelectionChange();
 }
+
+void UContentBundleEditorSubsystem::OnGetLevelExternalActorsPaths(const FString& InLevelPackageName, const FString& InPackageShortName, TArray<FString>& OutExternalActorsPaths)
+{
+	ContentBundlePaths::ForEachContentBundleLevelPackagePath(InLevelPackageName, [&OutExternalActorsPaths](const FString& Path)
+	{
+		const FString ExternalActorPath = ULevel::GetExternalActorsPath(Path);
+		OutExternalActorsPaths.Add(ExternalActorPath);
+	});
+}
+
 #undef LOCTEXT_NAMESPACE

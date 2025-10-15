@@ -42,6 +42,24 @@ bool FExternalDataLayerHelper::BuildExternalDataLayerRootPath(const FString& InE
 	return true;
 }
 
+bool FExternalDataLayerHelper::BuildExternalDataLayerActorsRootPath(const FString& InEDLMountPoint, const FExternalDataLayerUID& InExternalDataLayerUID, FString& OutExternalDataLayerRootPath)
+{
+	if (InEDLMountPoint.IsEmpty() || !InExternalDataLayerUID.IsValid())
+	{
+		return false;
+	}
+
+	TStringBuilderWithBuffer<TCHAR, NAME_SIZE> Builder;
+	Builder += TEXT("/");
+	Builder += InEDLMountPoint;
+	Builder += TEXT("/");
+	Builder += FPackagePath::GetExternalActorsFolderName();
+	Builder += GetExternalDataLayerFolder();
+	Builder += InExternalDataLayerUID.ToString();
+	OutExternalDataLayerRootPath = *Builder;
+	return true;
+}
+
 FString FExternalDataLayerHelper::GetExternalDataLayerLevelRootPath(const UExternalDataLayerAsset* InExternalDataLayerAsset, const FString& InLevelPackagePath)
 {
 	check(InExternalDataLayerAsset);
@@ -379,9 +397,8 @@ void FExternalDataLayerHelper::ForEachExternalDataLayerLevelPackagePath(const FS
 	if (GameFeatureDataClass)
 	{
 		FARFilter Filter;
-		Filter.bIncludeOnlyOnDiskAssets = false;
 		Filter.ClassPaths = { GameFeatureDataClass->GetClassPathName() };
-		Filter.bRecursivePaths = true;
+		Filter.bRecursiveClasses = true;
 		Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// When cooking, only enumerate on-disk assets- avoids indeterministic results
 		TArray<FAssetData> AssetsData;
 		FExternalPackageHelper::GetSortedAssets(Filter, AssetsData);
