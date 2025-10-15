@@ -945,18 +945,29 @@ protected:
 	bool CreateReferenceSkeletonFromMesh(const USkinnedAsset* InSkinnedAsset, const TArray<int32> & RequiredRefBones);
 
 #if WITH_EDITOR
-	DECLARE_MULTICAST_DELEGATE( FOnSkeletonHierarchyChangedMulticaster );
+	DECLARE_TS_MULTICAST_DELEGATE( FOnSkeletonHierarchyChangedMulticaster );
 	FOnSkeletonHierarchyChangedMulticaster OnSkeletonHierarchyChanged;
+
+	DECLARE_TS_MULTICAST_DELEGATE( FOnReferenceSkeletonChangedMulticaster );
+	FOnReferenceSkeletonChangedMulticaster OnReferenceSkeletonChanged;
 
 	/** Call this when the skeleton has changed to fix dependent assets */
 	ENGINE_API void HandleSkeletonHierarchyChange(bool bShowProgress = true);
 
+	/** Call this when the reference skeleton has changed to fix dependent assets */
+	ENGINE_API void HandleReferenceSkeletonChange() const;
+
 public:
 	typedef FOnSkeletonHierarchyChangedMulticaster::FDelegate FOnSkeletonHierarchyChanged;
+	typedef FOnReferenceSkeletonChangedMulticaster::FDelegate FOnReferenceSkeletonChanged;
 
-	/** Registers a delegate to be called after notification has changed*/
+	/** Registers a delegate to be called after the skeleton hierarchy has changed */
 	ENGINE_API void RegisterOnSkeletonHierarchyChanged(const FOnSkeletonHierarchyChanged& Delegate);
 	ENGINE_API void UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Unregister);
+
+	/** Registers a delegate to be called after the reference skeleton has changed */
+	ENGINE_API void RegisterOnReferenceSkeletonChanged(const FOnSkeletonHierarchyChanged& Delegate);
+	ENGINE_API void UnregisterOnReferenceSkeletonChanged(FDelegateUserObject Unregister);
 
 	/** Removes the supplied bones from the skeleton */
 	ENGINE_API void RemoveBonesFromSkeleton(const TArray<FName>& BonesToRemove, bool bRemoveChildBones);
@@ -1012,7 +1023,7 @@ protected:
 	TArray<TObjectPtr<UAssetUserData>> AssetUserDataEditorOnly;
 #endif
 
-
+	friend FReferenceSkeleton;
 	friend struct FReferenceSkeletonModifier;
 	friend class FEditableSkeleton;
 };

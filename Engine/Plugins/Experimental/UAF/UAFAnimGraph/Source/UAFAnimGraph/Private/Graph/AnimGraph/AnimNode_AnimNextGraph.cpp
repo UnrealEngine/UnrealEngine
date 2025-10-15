@@ -15,6 +15,7 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "UAF/UAFSkeletonUserData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_AnimNextGraph)
 
@@ -126,6 +127,19 @@ void FAnimNode_AnimNextGraph::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			UE::UAF::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), RefPose, LODLevel);
 			EvaluateGraphContext.SetBindingObject(SkeletalMeshComponent);
+
+			if (UE::UAF::UseAbstractSkeletonRuntime())
+			{
+				// By default, use the everything set
+				USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
+				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(*Skeleton);
+
+				UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
+				FName SetName;
+
+				EvaluateGraphContext.SetSkeletonSet(Binding, SetName);
+			}
+
 			const FEvaluationProgram EvaluationProgram = UE::UAF::EvaluateGraph(EvaluateGraphContext);
 
 			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, LODLevel);

@@ -23,5 +23,13 @@ void FAnimNextPushReferenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 {
 	using namespace UE::UAF;
 
-	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(bIsAdditive)));
+	if (VM.GetContext().IsValid())
+	{
+		constexpr bool bInitializeWithDefaultValues = true;
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues)));
+	}
+	else
+	{
+		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(bIsAdditive)));
+	}
 }

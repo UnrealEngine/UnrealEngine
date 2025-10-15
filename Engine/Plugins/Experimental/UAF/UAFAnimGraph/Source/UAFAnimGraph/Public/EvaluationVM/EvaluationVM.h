@@ -11,6 +11,11 @@
 #include "Hash/Fnv.h"
 #include "ReferencePose.h"
 #include "Misc/Crc.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/Attributes/AttributeCollection.h"
+#include "UAF/Attributes/AttributeEvaluationContext.h"
+#include "UAF/Attributes/AttributeRuntimeRegistry.h"
+#include "UAF/Attributes/Transformers/Transformer.h"
 
 #define UE_API UAFANIMGRAPH_API
 
@@ -147,7 +152,11 @@ namespace UE::UAF
 	struct FEvaluationVM
 	{
 		FEvaluationVM() = default;
-		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UE::UAF::FReferencePose& InReferencePose, int32 InCurrentLOD);
+		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, int32 InCurrentLOD);
+		UE_API FEvaluationVM(EEvaluationFlags EvaluationFlags, const UAbstractSkeletonSetBinding& SetBinding, FName SetName, int32 CurrentLOD);
+
+		// REMOVE ME: Exclusively for testing that before/after yields the same results
+		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& IReferencePose, const UAbstractSkeletonSetBinding* SetBinding, FName SetName, int32 InCurrentLOD);
 
 		// Allow move
 		FEvaluationVM(FEvaluationVM&&) = default;
@@ -189,10 +198,18 @@ namespace UE::UAF
 		// Returns an uninitialized keyframe with memory pre-allocated
 		[[nodiscard]] UE_API FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
 
-		int32 GetCurrentLOD() const
-		{
-			return CurrentLOD;
-		}
+		// Returns an attribute collection sized for the current evaluation mask and LOD
+		[[nodiscard]] UE_API FAttributeCollectionStack MakeAttributeCollection(bool bAdditive, bool bInitialize) const;
+
+		// Returns the VM context that controls what state we produce
+		[[nodiscard]] UE_API const FAttributeEvaluationContext& GetContext() const;
+
+		// Returns the current LOD
+		[[nodiscard]] int32 GetCurrentLOD() const { return CurrentLOD; }
+
+		// Returns the attribute value transformer map
+		[[nodiscard]] UE_API const FAttributeValueTransformerMapPtr& GetTransformerMap() const;
+
 	private:
 		// Disallow copy
 		FEvaluationVM(const FEvaluationVM&) = delete;
@@ -211,7 +228,14 @@ namespace UE::UAF
 		TMap<FName, FEvaluationVMStack> InternalStacks;
 
 		// Reference pose
-		const UE::UAF::FReferencePose* ReferencePose = nullptr;
+		const FReferencePose* ReferencePose = nullptr;
+
+		// The internal context that controls what state we are producing
+		// TODO: Should be a stack, push/pop a set mask
+		FAttributeEvaluationContext InternalContext;
+
+		// Shared map of attribute value transformers
+		FAttributeValueTransformerMapPtr AttributeValueTransformerMap;
 
 		// Current LOD we are evaluating at
 		int32 CurrentLOD = 0;
@@ -306,6 +330,10 @@ namespace UE::UAF
 	// A stack of FKeyframeState instances used when sampling sequences and blending their results
 	extern UAFANIMGRAPH_API const FEvaluationVMStackName KEYFRAME_STACK_NAME;
 	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FKeyframeState>)
+
+	// A stack of FAttributeCollectionStack instances used when sampling sequences and blending their results
+	extern UAFANIMGRAPH_API const FEvaluationVMStackName ATTRIBUTE_STACK_NAME;
+	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FAttributeCollection>)
 }
 
 #undef UE_API

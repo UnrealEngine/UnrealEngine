@@ -32,6 +32,12 @@ void FAnimNextStoreKeyframeTransformsTask::Execute(UE::UAF::FEvaluationVM& VM) c
 {
 	using namespace UE::UAF;
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
@@ -54,6 +60,15 @@ FAnimNextDuplicateTopKeyframeTask FAnimNextDuplicateTopKeyframeTask::Make()
 void FAnimNextDuplicateTopKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
+
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		constexpr bool bIsAdditive = false;
+		constexpr bool bInitializeWithDefaultValues = true;
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues)));
+		return;
+	}
 
 	TUniquePtr<FKeyframeState> KeyframeOut;
 

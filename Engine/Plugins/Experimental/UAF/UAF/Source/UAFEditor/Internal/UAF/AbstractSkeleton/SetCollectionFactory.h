@@ -7,7 +7,7 @@
 
 #include "SetCollectionFactory.generated.h"
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UAbstractSkeletonSetCollectionFactory : public UFactory
 {
 	GENERATED_BODY()

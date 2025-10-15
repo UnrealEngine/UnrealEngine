@@ -29,6 +29,13 @@ void FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEval
 {
 	using namespace UE::UAF;
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		Super::Execute(VM);
+		return;
+	}
+
 	if (BlendProfile == nullptr)
 	{
 		// If we don't have a blend profile, we blend the whole pose
@@ -114,6 +121,13 @@ FAnimNextBlendAddKeyframePerBoneWithScaleTask FAnimNextBlendAddKeyframePerBoneWi
 void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
+
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		Super::Execute(VM);
+		return;
+	}
 
 	if (BlendProfile == nullptr)
 	{
@@ -217,6 +231,13 @@ FAnimNextBlendKeyframePerBoneWithScaleTask FAnimNextBlendKeyframePerBoneWithScal
 void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
+
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		Super::Execute(VM);
+		return;
+	}
 
 	if (BlendProfile == nullptr)
 	{

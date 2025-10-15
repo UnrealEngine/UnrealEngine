@@ -23,6 +23,12 @@ void FAnimNextConvertRotationsToLocalSpaceTask::Execute(UE::UAF::FEvaluationVM& 
 {
 	using namespace UE::UAF;
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		return;

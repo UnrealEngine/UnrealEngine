@@ -85,17 +85,32 @@ void FAnimNextHistoryCollectorPreEvaluateTask::Execute(UE::UAF::FEvaluationVM& V
 	using namespace UE::UAF;
 	using namespace UE::PoseSearch;
 
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+	if (VM.GetContext().IsValid())
 	{
 		FPoseHistoryEvaluationHelper PoseHistoryEvalHelper;
 		PoseHistoryEvalHelper.PoseHistoryPtr = InstanceData->PoseHistoryPtr;
 		VM.PushValue(POSEHISTORY_STACK_NAME, MakeUnique<FPoseHistoryEvaluationHelper>(PoseHistoryEvalHelper));
+	}
+	else
+	{
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+		{
+			FPoseHistoryEvaluationHelper PoseHistoryEvalHelper;
+			PoseHistoryEvalHelper.PoseHistoryPtr = InstanceData->PoseHistoryPtr;
+			VM.PushValue(POSEHISTORY_STACK_NAME, MakeUnique<FPoseHistoryEvaluationHelper>(PoseHistoryEvalHelper));
+		}
 	}
 }
 
 void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
+
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{

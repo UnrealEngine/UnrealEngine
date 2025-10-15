@@ -59,6 +59,15 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	using namespace UE::PoseSearch;
 	using namespace UE::Anim;
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		constexpr bool bIsAdditive = false;
+		constexpr bool bInitializeWithDefaultValues = true;
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues)));
+		return;
+	}
+
 	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	// We rely on the pose history having been stored first.
@@ -230,7 +239,7 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	FDeltaTimeRecord DeltaTime;
 	DeltaTime.Set(PreviousAnimationTime, AnimationTime-PreviousAnimationTime);
 	const FAnimExtractContext ExtractionContext((double)AnimationTime, false, DeltaTime, false);
-	const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequence, Keyframe.Pose);
+	const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequence, ExtractionContext);
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{

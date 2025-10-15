@@ -19,16 +19,19 @@ class UAnimSequence;
 
 namespace UE::UAF
 {
+	class FAttributeCollection;
+	class FAttributeEvaluationContext;
 
 class FDecompressionTools
 {
 public:
 	// Returns whether decompression should use raw data or not
-	static UE_API bool ShouldUseRawData(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
+	static UE_API bool ShouldUseRawData(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext);
 
 	// Extracted from UAnimSequence
 	// Extracts Animation Data from the provided AnimSequence, using AnimExtractContext extraction parameters
 	static UE_API void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData, bool bForceUseRawData = false);
+	static UE_API void GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FAttributeEvaluationContext& VMContext, FAttributeCollection& OutCollection, bool bForceUseRawData = false);
 
 	/**
 	* Get Bone Transform of the Time given, relative to Parent for all RequiredBones
@@ -40,7 +43,10 @@ public:
 	static UE_API void GetBonePose_AdditiveMeshRotationOnly(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData);
 
 	static UE_API void GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FBlendedCurve& OutCurves, bool bForceUseRawData = false);
+	static UE_API void GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FAttributeEvaluationContext& VMContext, FAttributeCollection& OutCollection, bool bForceUseRawData = false);
+
 	static UE_API void GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FReferencePose& RefPose, UE::Anim::FStackAttributeContainer& OutAttributes, bool bForceUseRawData = false);
+	static UE_API void GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FAttributeEvaluationContext& VMContext, FAttributeCollection& OutCollection, bool bForceUseRawData = false);
 
 	// Decompress and retarget animation data using provided RetargetTransforms
 	static UE_API void DecompressPose(FLODPose& OutAnimationPoseData,
@@ -78,8 +84,6 @@ public:
 		, const int32 LODBoneIndex
 		, const bool bIsBakedAdditive
 		, const bool bDisableRetargeting);
-
-	static UE_API bool UseRawDataForPoseExtraction(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
 };
 
 } // end namespace UE::UAF

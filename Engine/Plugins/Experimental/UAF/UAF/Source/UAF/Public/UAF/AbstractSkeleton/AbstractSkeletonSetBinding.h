@@ -4,6 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimData/AttributeIdentifier.h"
+#include "Animation/BuiltInAttributeTypes.h"
+#include "UAF/Attributes/AttributeBindingIndex.h"
+#include "UAF/Attributes/AttributeCollection.h"
+#include "UAF/Attributes/AttributeBindingData.h"
 
 #include "AbstractSkeletonSetBinding.generated.h"
 
@@ -43,11 +47,15 @@ class UAbstractSkeletonSetBinding : public UObject
 	GENERATED_BODY()
 
 public:
+	// UObject implementation
+	virtual void PostLoad() override;
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+
 	UE_API bool SetSkeleton(const TObjectPtr<USkeleton> InSkeleton);
 
 	UE_API TObjectPtr<USkeleton> GetSkeleton() const;
 
-	UE_API bool SetSetCollection(const TObjectPtr<const UAbstractSkeletonSetCollection> InSetCollection);
+	UE_API bool SetSetCollection(const TObjectPtr<UAbstractSkeletonSetCollection> InSetCollection);
 	
 	UE_API TObjectPtr<const UAbstractSkeletonSetCollection> GetSetCollection() const;
 	
@@ -80,9 +88,19 @@ public:
 
 	UE_API const TConstArrayView<FAbstractSkeleton_AttributeBinding> GetAttributeBindings() const;
 
+	// Returns the baked binding data
+	UE_API const UE::UAF::FAttributeBindingDataPtr& GetAttributeBindingData() const;
+
 private:
+#if WITH_EDITOR
+	void OnSkeletonChanged();
+	void OnSetCollectionChanged();
+#endif
+
+	void RebuildBindingData();
+
 	UPROPERTY()
-	TObjectPtr<const UAbstractSkeletonSetCollection> SetCollection;
+	TObjectPtr<UAbstractSkeletonSetCollection> SetCollection;
 	
 	UPROPERTY(AssetRegistrySearchable)
 	TObjectPtr<USkeleton> Skeleton;
@@ -92,6 +110,16 @@ private:
 
 	UPROPERTY()
 	TArray<FAbstractSkeleton_AttributeBinding> AttributeBindings;
+
+	// TODO: Cache sets in PostLoad for cooked builds
+
+	// Attribute binding data, computed on demand and cached in editor, built in PostLoad in cooked builds
+	// This is a baked and immutable representation of the binding
+	UE::UAF::FAttributeBindingDataPtr AttributeBindingData;
+
+#if WITH_EDITOR
+	FDelegateHandle SetCollectionChangedHandle;
+#endif
 };
 
 #undef UE_API

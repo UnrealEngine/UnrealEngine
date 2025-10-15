@@ -13,6 +13,7 @@ struct FInputScaleBiasClamp;
 
 namespace UE::UAF
 {
+	class FAttributeCollection;
 	struct FKeyframeState;
 }
 
@@ -52,6 +53,7 @@ struct FAnimNextBlendTwoKeyframesTask : public FAnimNextEvaluationTask
 
 	// Compute the current alpha value for curves or return the interpolation alpha otherwise
 	UE_API float GetInterpolationAlpha(const UE::UAF::FKeyframeState* KeyframeA, const UE::UAF::FKeyframeState* KeyframeB) const;
+	UE_API float GetInterpolationAlpha(const UE::UAF::FAttributeCollection& CollectionA, const UE::UAF::FAttributeCollection& CollectionB) const;
 
 	// The interpolation alpha between the two input keyframes
 	UPROPERTY(VisibleAnywhere, Category = Properties)

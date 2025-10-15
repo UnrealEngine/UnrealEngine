@@ -9,6 +9,7 @@
 namespace UE::UAF
 {
 	const FEvaluationVMStackName KEYFRAME_STACK_NAME = FName(TEXT("KeyframeStack"));
+	const FEvaluationVMStackName ATTRIBUTE_STACK_NAME = FName(TEXT("AttributeStack"));
 
 	FEvaluationVMStack::~FEvaluationVMStack()
 	{
@@ -57,9 +58,27 @@ namespace UE::UAF
 		}
 	}
 
+	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UAbstractSkeletonSetBinding& InSetBinding, FName InSetName, int32 InCurrentLOD)
+		: InternalContext(&InSetBinding, InSetName)
+		, AttributeValueTransformerMap(FAttributeRuntimeRegistry::Get().GetTransformerMap())
+		, CurrentLOD(InCurrentLOD)
+		, EvaluationFlags(InEvaluationFlags)
+	{
+	}
+
+	// REMOVE ME: Exclusively for testing that before/after yields the same results
+	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, FName InSetName, int32 InCurrentLOD)
+		: ReferencePose(&InReferencePose)
+		, InternalContext(InSetBinding, InSetName)
+		, AttributeValueTransformerMap(FAttributeRuntimeRegistry::Get().GetTransformerMap())
+		, CurrentLOD(InCurrentLOD)
+		, EvaluationFlags(InEvaluationFlags)
+	{
+	}
+
 	bool FEvaluationVM::IsValid() const
 	{
-		return ReferencePose != nullptr;
+		return ReferencePose != nullptr || InternalContext.IsValid();
 	}
 
 	void FEvaluationVM::Shrink()
@@ -109,6 +128,52 @@ namespace UE::UAF
 		}
 
 		return Keyframe;
+	}
+
+	FAttributeCollectionStack FEvaluationVM::MakeAttributeCollection(bool bAdditive, bool bInitialize) const
+	{
+		if (!InternalContext.IsValid())
+		{
+			return FAttributeCollectionStack();
+		}
+
+		FAttributeCollectionStack Collection(InternalContext.GetNamedSet());
+
+		// TODO: How to handle additive attributes? We need to store an alternate set of default values
+		// Perhaps that should be a parameter we pass to AddSetMap, an initialization space (or to the collection)
+		// and when we create the map, instead of copying defaults, we default construct instead using that space to decide on our value
+
+		// Iterate over our named set attribute types and initialize our collection with its default values
+		for (auto It = InternalContext.GetNamedSet()->CreateTypedSetIterator(); It; ++It)
+		{
+			FAttributeTypedSetPtr TypedSet = *It;
+			UScriptStruct* AttributeType = TypedSet->GetType();
+
+			// By default, attributes map to values of their type
+			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType);
+
+			FAttributeSetMap* Copy = Collection.AddSetMap(MappingKey);
+
+			if (bInitialize)
+			{
+				if (const FAttributeSetMap* DefaultValuesMap = InternalContext.GetDefaultAttributeValues()->FindSetMap(MappingKey))
+				{
+					DefaultValuesMap->CopyTo(*Copy);
+				}
+			}
+		}
+
+		return Collection;
+	}
+
+	const FAttributeEvaluationContext& FEvaluationVM::GetContext() const
+	{
+		return InternalContext;
+	}
+
+	const FAttributeValueTransformerMapPtr& FEvaluationVM::GetTransformerMap() const
+	{
+		return AttributeValueTransformerMap;
 	}
 
 	FEvaluationVMStack& FEvaluationVM::GetOrCreateStack(const FEvaluationVMStackName& StackName, uint32 TypeID)

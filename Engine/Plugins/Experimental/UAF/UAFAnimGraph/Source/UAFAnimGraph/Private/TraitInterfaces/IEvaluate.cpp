@@ -11,8 +11,17 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/TraceAnimNextGraphInstances.h"
 
+#include "UAF/Attributes/AttributeCollection.h"
+#include "UAF/Attributes/EngineAttributes.h"
+
 namespace UE::UAF
 {
+	namespace Private
+	{
+		static bool GUseAbstractSkeletonRuntime = false;
+		FAutoConsoleVariableRef CVar_UseAbstractSkeletonRuntime(TEXT("UAF.UseAbstractSkeletonRuntime"), GUseAbstractSkeletonRuntime, TEXT("Whether or not to use the abstract skeleton runtime"));
+	}
+
 	FEvaluateTraversalContext::FEvaluateTraversalContext(FEvaluationProgram& InEvaluationProgram)
 		: EvaluationProgram(InEvaluationProgram)
 	{
@@ -235,15 +244,57 @@ namespace UE::UAF
 		{
 			SCOPED_NAMED_EVENT(UAF_EvaluatePose, FColor::Orange);
 
-			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, GraphLODLevel);
+			UAbstractSkeletonSetBinding* Binding = EvaluateGraphContext.GetSkeletonSetBinding();
+			FName SetName = EvaluateGraphContext.GetSkeletonSetName();
+
+			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, Binding, SetName, GraphLODLevel);
 			bool bHasValidOutput = false;
 
 			if (!EvaluationProgram.IsEmpty())
 			{
 				EvaluationProgram.Execute(EvaluationVM);
 
+				TUniquePtr<FAttributeCollection> Collection;
+				if (Private::GUseAbstractSkeletonRuntime && EvaluationVM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
+				{
+					const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
+					if (TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = Collection->FindSetMap<FBoneTransformAnimationAttribute>(MappingKey))
+					{
+						const FAttributeTypedSetPtr& BoneSet = BoneTransforms->GetTypedSet();
+						const int32 NumPoseLODBones = OutputPose.LODPose.GetNumBones();
+
+						for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
+						{
+							const int32 SkeletonBoneIndex = RefPose.GetSkeletonBoneIndexFromLODBoneIndex(LODBoneIndex);
+							const FAttributeBindingIndex BoneBindingIndex = FAttributeBindingIndex(FSkeletonPoseBoneIndex(SkeletonBoneIndex));
+							check(BoneBindingIndex.IsValid());
+
+							const FAttributeSetIndex BoneSetIndex = BoneSet->GetIndex(BoneBindingIndex);
+							if (BoneSetIndex.IsValid())
+							{
+								OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
+							}
+							else
+							{
+								// This bone isn't present with the current named set, use the bind pose value instead
+								OutputPose.LODPose.LocalTransformsView[LODBoneIndex] = RefPose.GetRefPoseTransform(LODBoneIndex);
+							}
+						}
+					}
+					else
+					{
+						// Nothing was produced, populate with bind pose
+						FKeyframeState ReferenceKeyframe = EvaluationVM.MakeReferenceKeyframe(false);
+						OutputPose.LODPose.CopyFrom(ReferenceKeyframe.Pose);
+						OutputPose.Curves.CopyFrom(ReferenceKeyframe.Curves);
+						OutputPose.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
+					}
+
+					bHasValidOutput = true;
+				}
+
 				TUniquePtr<FKeyframeState> EvaluatedKeyframe;
-				if (EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
+				if (!bHasValidOutput && EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
 				{
 					OutputPose.LODPose.CopyFrom(EvaluatedKeyframe->Pose);
 					OutputPose.Curves.CopyFrom(EvaluatedKeyframe->Curves);
@@ -261,5 +312,10 @@ namespace UE::UAF
 				OutputPose.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
 			}
 		}
+	}
+
+	bool UseAbstractSkeletonRuntime()
+	{
+		return Private::GUseAbstractSkeletonRuntime;
 	}
 }

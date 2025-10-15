@@ -329,7 +329,7 @@ namespace UE
 
 		/** Non blendable types*/
 		template<>
-		struct TAttributeTypeTraits<FNonBlendableQuaternionAnimationAttribute> : public TAttributeTypeTraitsBase<FNonBlendableQuaternionAnimationAttribute>
+		struct TAttributeTypeTraits<FNonBlendableQuaternionAnimationAttribute> : public TAttributeTypeTraits<FQuaternionAnimationAttribute>
 		{
 			enum
 			{
@@ -339,7 +339,7 @@ namespace UE
 
 		/** Non blendable types*/
 		template<>
-		struct TAttributeTypeTraits<FNonBlendableVectorAnimationAttribute> : public TAttributeTypeTraitsBase<FNonBlendableVectorAnimationAttribute>
+		struct TAttributeTypeTraits<FNonBlendableVectorAnimationAttribute> : public TAttributeTypeTraits<FVectorAnimationAttribute>
 		{
 			enum
 			{
@@ -349,7 +349,7 @@ namespace UE
 		
 		/** Non blendable types*/
 		template<>
-		struct TAttributeTypeTraits<FNonBlendableTransformAnimationAttribute> : public TAttributeTypeTraitsBase<FNonBlendableTransformAnimationAttribute>
+		struct TAttributeTypeTraits<FNonBlendableTransformAnimationAttribute> : public TAttributeTypeTraits<FTransformAnimationAttribute>
 		{
 			enum
 			{
@@ -358,7 +358,7 @@ namespace UE
 		};
 		
 		template<>
-		struct TAttributeTypeTraits<FNonBlendableFloatAnimationAttribute> : public TAttributeTypeTraitsBase<FNonBlendableFloatAnimationAttribute>
+		struct TAttributeTypeTraits<FNonBlendableFloatAnimationAttribute> : public TAttributeTypeTraits<FFloatAnimationAttribute>
 		{
 			enum
 			{
@@ -367,7 +367,7 @@ namespace UE
 		};
 
 		template<>
-		struct TAttributeTypeTraits<FNonBlendableIntegerAnimationAttribute> : public TAttributeTypeTraitsBase<FNonBlendableIntegerAnimationAttribute>
+		struct TAttributeTypeTraits<FNonBlendableIntegerAnimationAttribute> : public TAttributeTypeTraits<FIntegerAnimationAttribute>
 		{
 			enum
 			{

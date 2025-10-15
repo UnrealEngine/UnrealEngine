@@ -25,9 +25,18 @@ FAnimNextPushPoseTask& FAnimNextPushPoseTask::operator=(const FAnimNextPushPoseT
 
 void FAnimNextPushPoseTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
+	using namespace UE::UAF;
+
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_PushPose);
 
-	using namespace UE::UAF;
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		constexpr bool bIsAdditive = false;
+		constexpr bool bInitializeWithDefaultValues = true;
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues)));
+		return;
+	}
 
 	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(GraphPose->LODPose.IsAdditive());
 

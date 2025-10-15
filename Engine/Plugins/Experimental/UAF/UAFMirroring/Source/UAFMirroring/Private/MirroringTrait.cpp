@@ -226,6 +226,12 @@ void FAnimNextEvaluationMirroringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FAnimNextEvaluationMirroringTask_Execute);
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	// Pop our top pose and start processing it.
 	TUniquePtr<UE::UAF::FKeyframeState> Keyframe;
 	if (!VM.PopValue(UE::UAF::KEYFRAME_STACK_NAME, Keyframe))

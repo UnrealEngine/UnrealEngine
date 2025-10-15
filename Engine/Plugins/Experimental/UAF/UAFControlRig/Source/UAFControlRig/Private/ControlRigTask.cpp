@@ -36,6 +36,12 @@ void FAnimNextControlRigTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	using namespace UE::UAF;
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	TUniquePtr<FKeyframeState> KeyframeOut;
 
 	// Try to get a Keyframe from the stack

@@ -3,13 +3,54 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
-
-// Bone Bindings
+#include "UAF/Attributes/EngineAttributes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetBinding)
 
+void UAbstractSkeletonSetBinding::PostLoad()
+{
+	Super::PostLoad();
+
+	RebuildBindingData();
+
+#if WITH_EDITOR
+	if (Skeleton)
+	{
+		Skeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
+		Skeleton->RegisterOnReferenceSkeletonChanged(USkeleton::FOnReferenceSkeletonChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
+	}
+
+	if (SetCollection)
+	{
+		SetCollectionChangedHandle = SetCollection->RegisterOnSetsChanged(FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSetCollectionChanged));
+	}
+#endif
+}
+
+void UAbstractSkeletonSetBinding::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	Super::GetPreloadDependencies(OutDeps);
+
+	if (Skeleton)
+	{
+		OutDeps.Add(Skeleton);
+	}
+
+	if (SetCollection)
+	{
+		OutDeps.Add(SetCollection);
+	}
+}
+
+// Bone Bindings
+
 bool UAbstractSkeletonSetBinding::AddBoneToSet(const FName BoneName, const FName SetName)
 {
+	if (!SetCollection)
+	{
+		return false;
+	}
+
 	if (!SetCollection->HasSet(SetName) && SetName != NAME_None)
 	{
 		return false; // Set does not exist
@@ -23,6 +64,7 @@ bool UAbstractSkeletonSetBinding::AddBoneToSet(const FName BoneName, const FName
 	FAbstractSkeleton_BoneBinding& Binding = BoneBindings.AddDefaulted_GetRef();
 	Binding.BoneName = BoneName;
 	Binding.SetName = SetName;
+	RebuildBindingData();
 
 	return true;
 }
@@ -37,6 +79,7 @@ bool UAbstractSkeletonSetBinding::RemoveBoneFromSet(const FName BoneName)
 	if (BindingIndex != INDEX_NONE)
 	{
 		BoneBindings.RemoveAtSwap(BindingIndex);
+		RebuildBindingData();
 		return true;
 	}
 	else
@@ -105,6 +148,7 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 		if (ensure(UnboundAttribute))
 		{
 			UnboundAttribute->SetName = SetName;
+			RebuildBindingData();
 			return true;
 		}
 		else
@@ -116,6 +160,7 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 	FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings.AddDefaulted_GetRef();
 	Binding.Attribute = Attribute;
 	Binding.SetName = SetName;
+	RebuildBindingData();
 
 	return true;
 }
@@ -130,6 +175,7 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 	if (BindingIndex != INDEX_NONE)
 	{
 		AttributeBindings.RemoveAtSwap(BindingIndex);
+		RebuildBindingData();
 		return true;
 	}
 	else
@@ -159,12 +205,54 @@ const TConstArrayView<FAbstractSkeleton_AttributeBinding> UAbstractSkeletonSetBi
 	return AttributeBindings;
 }
 
+const UE::UAF::FAttributeBindingDataPtr& UAbstractSkeletonSetBinding::GetAttributeBindingData() const
+{
+	return AttributeBindingData;
+}
+
+void UAbstractSkeletonSetBinding::RebuildBindingData()
+{
+	// Clear our old data
+	AttributeBindingData = nullptr;
+
+	if (!Skeleton)
+	{
+		return;
+	}
+
+	// Build fresh data
+	AttributeBindingData = UE::UAF::MakeAttributeBindingData(*this);
+}
+
 bool UAbstractSkeletonSetBinding::SetSkeleton(const TObjectPtr<USkeleton> InSkeleton)
 {
-	Skeleton = InSkeleton;
+	if (Skeleton == InSkeleton)
+	{
+		// Ignore calls to set identical data
+		return true;
+	}
 
+#if WITH_EDITOR
+	if (Skeleton)
+	{
+		Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
+		Skeleton->UnregisterOnReferenceSkeletonChanged(this);
+	}
+#endif
+
+	Skeleton = InSkeleton;
 	BoneBindings.Empty();
 	AttributeBindings.Empty();
+
+	RebuildBindingData();
+
+#if WITH_EDITOR
+	if (InSkeleton)
+	{
+		InSkeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
+		InSkeleton->RegisterOnReferenceSkeletonChanged(USkeleton::FOnReferenceSkeletonChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
+	}
+#endif
 
 	return true;
 }
@@ -174,12 +262,33 @@ TObjectPtr<USkeleton> UAbstractSkeletonSetBinding::GetSkeleton() const
 	return Skeleton;
 }
 
-bool UAbstractSkeletonSetBinding::SetSetCollection(const TObjectPtr<const UAbstractSkeletonSetCollection> InSetCollection)
+bool UAbstractSkeletonSetBinding::SetSetCollection(const TObjectPtr<UAbstractSkeletonSetCollection> InSetCollection)
 {
-	SetCollection = InSetCollection;
+	if (SetCollection == InSetCollection)
+	{
+		// Ignore calls to set identical data
+		return true;
+	}
 
+#if WITH_EDITOR
+	if (SetCollection)
+	{
+		SetCollection->UnregisterOnSetsChanged(SetCollectionChangedHandle);
+	}
+#endif
+
+	SetCollection = InSetCollection;
 	BoneBindings.Empty();
 	AttributeBindings.Empty();
+
+	RebuildBindingData();
+
+#if WITH_EDITOR
+	if (InSetCollection)
+	{
+		SetCollectionChangedHandle = InSetCollection->RegisterOnSetsChanged(FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSetCollectionChanged));
+	}
+#endif
 
 	return true;
 }
@@ -188,3 +297,15 @@ TObjectPtr<const UAbstractSkeletonSetCollection> UAbstractSkeletonSetBinding::Ge
 {
 	return SetCollection;
 }
+
+#if WITH_EDITOR
+void UAbstractSkeletonSetBinding::OnSkeletonChanged()
+{
+	RebuildBindingData();
+}
+
+void UAbstractSkeletonSetBinding::OnSetCollectionChanged()
+{
+	RebuildBindingData();
+}
+#endif

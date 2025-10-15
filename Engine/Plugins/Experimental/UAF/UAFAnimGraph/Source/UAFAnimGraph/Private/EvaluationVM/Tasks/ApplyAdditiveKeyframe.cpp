@@ -29,6 +29,14 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 {
 	using namespace UE::UAF;
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		TUniquePtr<FAttributeCollection> DiscardedCollection;
+		(void)VM.PopValue(ATTRIBUTE_STACK_NAME, DiscardedCollection);
+		return;
+	}
+
 	// Pop our top two poses, we'll re-use the top keyframe for our result
 
 	TUniquePtr<FKeyframeState> AdditiveKeyframe;

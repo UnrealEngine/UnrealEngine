@@ -28,6 +28,12 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_UAF_Task_RigLogic);
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	// Pop pose, we'll re-use it for our result
 	TUniquePtr<UE::UAF::FKeyframeState> Keyframe;
 	if (!VM.PopValue(UE::UAF::KEYFRAME_STACK_NAME, Keyframe))

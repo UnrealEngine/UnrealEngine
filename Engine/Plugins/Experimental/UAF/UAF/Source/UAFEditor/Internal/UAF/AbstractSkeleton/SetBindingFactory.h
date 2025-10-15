@@ -7,7 +7,7 @@
 
 #include "SetBindingFactory.generated.h"
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UAbstractSkeletonSetBindingFactory : public UFactory
 {
 	GENERATED_BODY()

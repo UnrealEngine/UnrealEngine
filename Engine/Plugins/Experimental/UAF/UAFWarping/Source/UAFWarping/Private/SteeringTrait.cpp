@@ -108,6 +108,12 @@ void FAnimNextSteeringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
+	if (VM.GetContext().IsValid())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	// Execute Steering
 	if (InstanceData->DeltaTime > 0.f)
 	{

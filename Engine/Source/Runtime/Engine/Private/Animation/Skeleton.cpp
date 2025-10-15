@@ -1476,6 +1476,12 @@ void USkeleton::HandleSkeletonHierarchyChange(bool bShowProgress /*= true*/)
 	OnSkeletonHierarchyChanged.Broadcast();
 }
 
+void USkeleton::HandleReferenceSkeletonChange() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeleton::HandleReferenceSkeletonChange);
+	OnReferenceSkeletonChanged.Broadcast();
+}
+
 void USkeleton::RegisterOnSkeletonHierarchyChanged(const FOnSkeletonHierarchyChanged& Delegate)
 {
 	OnSkeletonHierarchyChanged.Add(Delegate);
@@ -1484,6 +1490,16 @@ void USkeleton::RegisterOnSkeletonHierarchyChanged(const FOnSkeletonHierarchyCha
 void USkeleton::UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Unregister)
 {
 	OnSkeletonHierarchyChanged.RemoveAll(Unregister);
+}
+
+void USkeleton::RegisterOnReferenceSkeletonChanged(const FOnSkeletonHierarchyChanged& Delegate)
+{
+	OnReferenceSkeletonChanged.Add(Delegate);
+}
+
+void USkeleton::UnregisterOnReferenceSkeletonChanged(FDelegateUserObject Unregister)
+{
+	OnReferenceSkeletonChanged.RemoveAll(Unregister);
 }
 
 #endif
