@@ -95,20 +95,92 @@ void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent)
 	
 void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const bool bRecursive)
 {
-	if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
+	if (InSceneComponent)
 	{
-		UE::Anim::FAnimationEvaluationCache::Get().MarkForEvaluation(SkeletalMeshComponent);
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
+		{
+			UE::Anim::FAnimationEvaluationCache::Get().MarkForEvaluation(SkeletalMeshComponent);
+		}
 		
 		if (bRecursive)
 		{
-			USceneComponent* Parent = SkeletalMeshComponent->GetAttachParent();
-            while (Parent)
-            {
-            	MarkComponentForEvaluation(Parent);
-            	Parent = Parent->GetAttachParent();
-            }
-        }
+			USceneComponent* Parent = InSceneComponent->GetAttachParent();
+			while (Parent)
+			{
+				MarkComponentForEvaluation(Parent);
+				Parent = Parent->GetAttachParent();
+			}
+		}
 	}
+}
+
+FTransform GetGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName)
+{
+	if (!InSceneComponent)
+	{
+		return FTransform::Identity;
+	}
+
+	constexpr bool bValidForTransforms = true;
+	const UE::Anim::FAnimationEvaluator& AnimationEvaluator = EvaluateComponent(InSceneComponent);
+	if (AnimationEvaluator.IsValid(bValidForTransforms))
+	{
+		return AnimationEvaluator.GetGlobalTransform(InSocketName);
+	}
+
+	if (!InSceneComponent->GetAttachParent())
+	{
+		return InSceneComponent->GetSocketTransform(InSocketName);
+	}
+	
+	const bool bHasSkeletalMeshInHierarchy = [](const USceneComponent* Component)
+	{
+		while (Component)
+		{
+			if (Component->IsA<USkeletalMeshComponent>())
+			{
+				return true;
+			}
+			Component = Component->GetAttachParent();
+		}
+		return false;
+	}(InSceneComponent);
+
+	if (!bHasSkeletalMeshInHierarchy)
+	{
+		return InSceneComponent->GetSocketTransform(InSocketName);
+	}
+
+	FTransform Global = InSceneComponent->GetSocketTransform(InSocketName, RTS_Component) * InSceneComponent->GetRelativeTransform();
+
+	USceneComponent* Parent = InSceneComponent->GetAttachParent();
+	FName AttachSocket = InSceneComponent->GetAttachSocketName();
+	while (Parent)
+	{
+		USkeletalMeshComponent* ParentSkeletalMeshComponent = Cast<USkeletalMeshComponent>(Parent);
+
+		bool bFromEvaluator = false;
+		if (ParentSkeletalMeshComponent && AttachSocket != NAME_None)
+		{
+			const UE::Anim::FAnimationEvaluator& ParentEvaluator = EvaluateComponent(ParentSkeletalMeshComponent);
+			if (ParentEvaluator.IsValid(bValidForTransforms))
+			{
+				Global = Global * ParentEvaluator.GetRelativeTransform(AttachSocket);
+				bFromEvaluator = true;
+			}
+		}
+
+		if (!bFromEvaluator)
+		{
+			FTransform Socket = Parent->GetSocketTransform(AttachSocket, RTS_Component) * Parent->GetRelativeTransform();
+			Global = Global * Socket;
+		}
+
+		AttachSocket = Parent->GetAttachSocketName();
+		Parent = Parent->GetAttachParent();
+	}
+
+	return Global;
 }
 
 const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent)

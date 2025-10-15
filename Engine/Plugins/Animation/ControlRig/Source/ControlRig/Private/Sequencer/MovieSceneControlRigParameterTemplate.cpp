@@ -1482,7 +1482,8 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 								if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
 								{
 									constexpr bool bRecursive = true;
-									TransformableHandleUtils::MarkComponentForEvaluation(Cast<USkeletalMeshComponent>(ParentHandle->GetTarget()), bRecursive);
+									USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(TransformConstraint->ParentTRSHandle);
+									TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
 								}
 							}
 						}

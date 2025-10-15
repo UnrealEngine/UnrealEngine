@@ -22,6 +22,7 @@
 #include "Channels/MovieSceneChannelTraits.h"
 #include "Constraints/TransformConstraintChannelInterface.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Transform/TransformableHandleUtils.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 /*
@@ -39,7 +40,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 {
 	using namespace UE::TransformConstraintUtil;
 	
-	if (!InEvalParams.IsValid())
+	if (!Constraint || !Handle || !InEvalParams.IsValid())
 	{
 		return;
 	}
@@ -51,11 +52,10 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 		return;
 	}
 	
-	const TArray<ConstraintPtr> ConstraintsMinusThis =
-		Constraints.FilterByPredicate([this](const ConstraintPtr& InConstraint)
-		{
-			return InConstraint != Constraint;
-		});
+	const TArray<ConstraintPtr> ConstraintsMinusThis = Constraints.FilterByPredicate([this](const ConstraintPtr& InConstraint)
+	{
+		return InConstraint != Constraint;
+	});
 
 	// find last active constraint in the list that is different than the on we want to compensate for
 	auto GetLastActiveConstraint = [ConstraintsMinusThis]()
@@ -66,7 +66,29 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 		// if found, return its parent global transform
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(ConstraintsMinusThis[LastActiveIndex]) : nullptr;
 	};
-
+	
+	bool bShouldPrepareParent = false;
+	if (TransformableHandleUtils::SkipTicking())
+	{
+		USceneComponent* ChildComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Handle);
+		USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Constraint->ParentTRSHandle);
+		if (ParentComponent && ParentComponent != ChildComponent)
+		{
+			bShouldPrepareParent = [](const USceneComponent* Component)
+			{
+				while (Component)
+				{
+					if (Component->IsA<USkeletalMeshComponent>())
+					{
+						return true;
+					}
+					Component = Component->GetAttachParent();
+				}
+				return false;
+			}(ParentComponent);
+		}
+	}
+	
 	ISequencer* Sequencer = InEvalParams.Sequencer;
 	UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 	const FFrameRate TickResolution = MovieScene->GetTickResolution();
@@ -122,6 +144,13 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 		
 			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 
+			if (bShouldPrepareParent)
+			{
+				constexpr bool bRecursive = true;
+				USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Constraint->ParentTRSHandle);
+				TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
+			}
+			
 			// evaluate constraints
 			for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
 			{

@@ -173,19 +173,22 @@ FTransform UTransformableComponentHandle::GetLocalTransform() const
 
 FTransform UTransformableComponentHandle::GetGlobalTransform() const
 {
-	if (!Component.IsValid())
+	USceneComponent* SceneComponent = Component.Get();
+	if (!SceneComponent)
 	{
 		return FTransform::Identity;
 	}
 	
-	using namespace TransformableHandleUtils;
-	if (SkipTicking())
+	if (TransformableHandleUtils::SkipTicking())
 	{
-		const UE::Anim::FAnimationEvaluator& AnimationEvaluator = EvaluateComponent(Component.Get());
-		if (AnimationEvaluator.IsValid())
+		constexpr bool bValidForTransforms = true;
+		const UE::Anim::FAnimationEvaluator& AnimationEvaluator = TransformableHandleUtils::EvaluateComponent(SceneComponent);
+		if (AnimationEvaluator.IsValid(bValidForTransforms))
 		{
 			return AnimationEvaluator.GetGlobalTransform(SocketName);
 		}
+		
+		return TransformableHandleUtils::GetGlobalTransform(SceneComponent, SocketName);
 	}
 	
 	return Component.IsValid() ? Component->GetSocketTransform(SocketName) : FTransform::Identity;
@@ -524,10 +527,13 @@ bool UTransformableComponentHandle::AddTransformKeys(const TArray<FFrameNumber>&
 
 	for (int32 ChannelIndex = 0; ChannelIndex < 9; ChannelIndex++)
 	{
-		if (!Channels[ChannelIndex]->GetDefault().IsSet())
+		if (Channels.IsValidIndex(ChannelIndex))
 		{
-			const double Value = GetValue(ChannelIndex, Location0, Rotation0, Scale3D0);
-			Channels[ChannelIndex]->SetDefault(Value);
+			if (!Channels[ChannelIndex]->GetDefault().IsSet())
+			{
+				const double Value = GetValue(ChannelIndex, Location0, Rotation0, Scale3D0);
+				Channels[ChannelIndex]->SetDefault(Value);
+			}
 		}
 	}
 
@@ -543,27 +549,30 @@ bool UTransformableComponentHandle::AddTransformKeys(const TArray<FFrameNumber>&
 
 		for (const int32 ChannelIndex : ChannelsIndexToKey)
 		{
-			const double Value = GetValue(ChannelIndex, Location, Rotation, Scale3D);
-			TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channels[ChannelIndex]->GetData();
+			if (Channels.IsValidIndex(ChannelIndex))
 			{
-				int32 ExistingIndex = ChannelData.FindKey(Frame);
-				if (ExistingIndex != INDEX_NONE)
+				const double Value = GetValue(ChannelIndex, Location, Rotation, Scale3D);
+				TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channels[ChannelIndex]->GetData();
 				{
-					FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
-					DoubleValue.Value = Value;
-				}
-				else
-				{
-					FMovieSceneDoubleValue NewKey(Value);
-					ERichCurveTangentWeightMode WeightedMode = RCTWM_WeightedNone;
-					NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-					NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-					NewKey.Tangent.ArriveTangent = 0.0f;
-					NewKey.Tangent.LeaveTangent = 0.0f;
-					NewKey.Tangent.TangentWeightMode = WeightedMode;
-					NewKey.Tangent.ArriveTangentWeight = 0.0f;
-					NewKey.Tangent.LeaveTangentWeight = 0.0f;
-					ChannelData.AddKey(Frame, NewKey);
+					int32 ExistingIndex = ChannelData.FindKey(Frame);
+					if (ExistingIndex != INDEX_NONE)
+					{
+						FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+						DoubleValue.Value = Value;
+					}
+					else
+					{
+						FMovieSceneDoubleValue NewKey(Value);
+						ERichCurveTangentWeightMode WeightedMode = RCTWM_WeightedNone;
+						NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
+						NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
+						NewKey.Tangent.ArriveTangent = 0.0f;
+						NewKey.Tangent.LeaveTangent = 0.0f;
+						NewKey.Tangent.TangentWeightMode = WeightedMode;
+						NewKey.Tangent.ArriveTangentWeight = 0.0f;
+						NewKey.Tangent.LeaveTangentWeight = 0.0f;
+						ChannelData.AddKey(Frame, NewKey);
+					}
 				}
 			}
 		}
@@ -572,7 +581,10 @@ bool UTransformableComponentHandle::AddTransformKeys(const TArray<FFrameNumber>&
 	//now we need to set auto tangents
 	for (const int32 ChannelIndex : ChannelsIndexToKey)
 	{
-		Channels[ChannelIndex]->AutoSetTangents();
+		if (Channels.IsValidIndex(ChannelIndex))
+		{
+			Channels[ChannelIndex]->AutoSetTangents();
+		}
 	}
 	return true;
 }
