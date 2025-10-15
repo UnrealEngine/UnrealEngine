@@ -676,7 +676,18 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 						if (PropertyPath->IsValid())
 						{
 							FConstructPropertyUpdatedWidgetBuilderArgs Args;
-							Args.ResetToDefaultAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::OnResetToDefaultClicked);
+							Args.ResetToDefaultAction =	FExecuteAction::CreateSPLambda(this, [this]
+							{
+								this->OnResetToDefaultClicked();
+
+								if (TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin())
+								{
+									if (TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr())
+									{
+										DetailsView->RequestForceRefresh();
+									}
+								}
+							});
 							Args.Objects = &Objects;
 							Args.PropertyPath = PropertyPath;
 							Args.Category = Category.IsValid() ? Category->GetCategoryName() : NAME_None;

@@ -134,6 +134,14 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 			{
 				ResetToDefault.Execute();
 			}
+
+			if (TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin())
+			{
+				if (TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr())
+				{
+					DetailsView->RequestForceRefresh();
+				}
+			}
 		});
 		Args.PropertyPath = nullptr;
 		Args.Category = InOwnerTreeNode->GetNodeName();
