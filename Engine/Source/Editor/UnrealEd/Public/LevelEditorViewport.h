@@ -177,6 +177,12 @@ public:
 		return DropPreviewActors;
 	}
 
+	/** Returns the current drop preview elements, or a null pointer if there are none. */
+	const TSharedPtr<FTypedElementList>& GetDropPreviewElements() const
+	{
+		return DropPreviewElements;
+	}
+
 	FVector2D GetDropPreviewLocation() const { return FVector2D( DropPreviewMouseX, DropPreviewMouseY ); }
 
 	/**
