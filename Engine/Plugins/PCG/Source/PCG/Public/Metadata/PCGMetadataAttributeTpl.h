@@ -281,7 +281,7 @@ protected:
 			{
 				const FPCGMetadataAttribute<T>* Current = Parents[i];
 				
-				PCG::TSharedScopeLock ReadLock(EntryMapLock);
+				PCG::TSharedScopeLock ReadLock(Current->EntryMapLock);
 				AttributeCopy->EntryToValueKeyMap.Append(Current->EntryToValueKeyMap);
 			}
 		}
