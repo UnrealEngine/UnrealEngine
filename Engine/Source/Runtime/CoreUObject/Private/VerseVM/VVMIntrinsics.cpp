@@ -16,6 +16,7 @@
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
 
@@ -71,6 +72,9 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 
 	MakePersistentMap.Set(Context, VNativeFunction::New(Context, 3, &MakePersistentMapImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)MakePersistentMap"), GlobalFalse()));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakePersistentMap:)Native"), *MakePersistentMap);
+
+	MakeSessionVar.Set(Context, VNativeFunction::New(Context, 1, &MakeSessionVarImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)MakeSessionVar"), GlobalFalse()));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MakeSessionVar:)Native"), *MakeSessionVar);
 
 	NotifyPersistentMapMutation.Set(Context, VNativeFunction::New(Context, 3, &NotifyPersistentMapMutationImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)NotifyPersistentMapMutation"), GlobalFalse()));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)NotifyPersistentMapMutation:)Native"), *NotifyPersistentMapMutation);
@@ -149,6 +153,17 @@ FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VV
 	V_RETURN(VValue());
 }
 
+FNativeCallResult VIntrinsics::MakeSessionVarImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+
+	VRef& SessionVar = Arguments[0].StaticCast<VRef>();
+	FSession::GetSession().AddSessionMap(Context, SessionVar);
+
+	V_RETURN(VValue());
+}
+
 FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
 {
 	checkSlow(Arguments.Num() == 3); // The interpreter already checks this
@@ -173,6 +188,7 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(WeakMapType, TEXT("WeakMapType"));
 	Visitor.Visit(FitsInPlayerMap, TEXT("FitsInPlayerMap"));
 	Visitor.Visit(MakePersistentMap, TEXT("MakePersistentMap"));
+	Visitor.Visit(MakeSessionVar, TEXT("MakeSessionVar"));
 	Visitor.Visit(NotifyPersistentMapMutation, TEXT("NotifyPersistentMapMutation"));
 }
 
