@@ -527,7 +527,7 @@ struct FMassFragmentRequirements
 				return Item.StructType == LinkType;
 			});
 
-			if (bHasLinkType)
+		if (!bHasLinkType)
 		{
 			checkfSlow(ConstSharedFragmentRequirements.ContainsByPredicate([](const FMassFragmentRequirementDescription& Item)
 				{
