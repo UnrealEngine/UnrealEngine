@@ -168,8 +168,8 @@ namespace EpicGames.UHT.Types
 			}
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
 			ValueProperty.AppendConstInitMemberPtr(builder, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs).Append(", ");
-			builder.Append("sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
-			builder.Append("alignof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
+			builder.Append("(int32)sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
+			builder.Append("(int32)alignof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
 			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
