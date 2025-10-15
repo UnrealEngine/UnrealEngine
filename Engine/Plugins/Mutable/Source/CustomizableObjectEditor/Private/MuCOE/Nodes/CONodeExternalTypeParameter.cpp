@@ -48,3 +48,7 @@ bool UCONodeExternalTypeParameter::IsLoaded() const
 {
 	return DefaultValue.IsValid();
 }
+
+
+#undef LOCTEXT_NAMESPACE
+
