@@ -51,9 +51,6 @@ class UWorldPartitionLevelStreamingDynamic : public ULevelStreamingDynamic
 	virtual bool CanReplicateStreamingStatus() const override { return false; }
 
 #if WITH_EDITOR
-	static ENGINE_API UWorldPartitionLevelStreamingDynamic* LoadInEditor(UWorld* World, FName LevelStreamingName, const TArray<FWorldPartitionRuntimeCellObjectMapping>& InPackages);
-	static ENGINE_API void UnloadFromEditor(UWorldPartitionLevelStreamingDynamic* InLevelStreaming);
-
 	// Override ULevelStreaming
 	ENGINE_API virtual bool RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoadRequests, EReqLevelBlock BlockPolicy) override;
 	ENGINE_API virtual void BeginDestroy() override;
@@ -62,6 +59,12 @@ class UWorldPartitionLevelStreamingDynamic : public ULevelStreamingDynamic
 	bool GetLoadSucceeded() const { return bLoadSucceeded; }
 
 	void SetShouldPerformStandardLevelLoading(bool bInShouldPerformStandardLevelLoading) { bShouldPerformStandardLevelLoading = bInShouldPerformStandardLevelLoading; }
+
+	UE_DEPRECATED(5.7, "LoadInEditor() is no longer supported and will be removed in a future version.")
+	static ENGINE_API UWorldPartitionLevelStreamingDynamic* LoadInEditor(UWorld* World, FName LevelStreamingName, const TArray<FWorldPartitionRuntimeCellObjectMapping>& InPackages);
+
+	UE_DEPRECATED(5.7, "UnloadFromEditor() is no longer supported and will be removed in a future version.")
+	static ENGINE_API void UnloadFromEditor(UWorldPartitionLevelStreamingDynamic* InLevelStreaming);
 
 private:
 	ENGINE_API void CreateRuntimeLevel();

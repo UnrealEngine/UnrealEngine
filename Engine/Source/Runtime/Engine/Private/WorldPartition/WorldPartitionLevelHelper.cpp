@@ -629,6 +629,7 @@ bool FWorldPartitionLevelHelper::LoadActors(const FLoadActorsParams& InParams)
 		.SetDestLevel(InParams.DestLevel)
 		.SetInstancingContext(MoveTemp(InParams.InstancingContext))
 		.SetLoadAsync(InParams.bLoadAsync, InParams.AsyncRequestIDs)
+		.SetSilenceLoadFailures(InParams.bSilenceLoadFailures)
 		.SetOuterWorld(InParams.OuterWorld)
 		.SetPackageReferencer(InParams.PackageReferencer);
 	return LoadActors(MoveTemp(ParamsCopy));
@@ -754,7 +755,7 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 			}
 		}
 
-		FLoadPackageAsyncDelegate CompletionCallback = FLoadPackageAsyncDelegate::CreateLambda([LoadProgress, PackageObjectMapping, LoadedOverrides = InLoadedPropertyOverrides, PackageReferencer = InParams.PackageReferencer, OuterWorld = InParams.OuterWorld, DestLevel = InParams.DestLevel, CompletionCallback = InParams.CompletionCallback](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+		FLoadPackageAsyncDelegate CompletionCallback = FLoadPackageAsyncDelegate::CreateLambda([LoadProgress, PackageObjectMapping, LoadedOverrides = InLoadedPropertyOverrides, PackageReferencer = InParams.PackageReferencer, OuterWorld = InParams.OuterWorld, DestLevel = InParams.DestLevel, CompletionCallback = InParams.CompletionCallback, bSilenceLoadFailures = InParams.bSilenceLoadFailures](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
 		{
 			const FName ActorName = *FPaths::GetExtension(PackageObjectMapping->Path.ToString());
 			check(LoadProgress->NumPendingLoadRequests);
@@ -859,9 +860,6 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 					// Set the actor's instance guid
 					FSetActorInstanceGuid SetActorInstanceGuid(Actor, PackageObjectMapping->ActorInstanceGuid);
 						
-					// Path to use when searching for this actor in MoveExternalActorsToLevel
-					PackageObjectMapping->LoadedPath = *Actor->GetPathName();
-
 					// Fixup any FSoftObjectPath from this Actor (and its SubObjects) in this container to another object in the same container with a ContainerID suffix that can be remapped to
 					// a Cell package in the StreamingPolicy.
 					// 
@@ -890,6 +888,9 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 					FLevelUtils::ApplyLevelTransform(TransformParams);
 				}
 
+				// Path to use when searching for this actor in MoveExternalActorsToLevel
+				PackageObjectMapping->LoadedPath = *Actor->GetPathName();
+
 				if (DestLevel)
 				{
 					// Propagate resolved actor folder path
@@ -917,17 +918,20 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 			}
 			else
 			{
-				if (LoadedPackage)
+				if (!bSilenceLoadFailures)
 				{
-					UE_LOG(LogWorldPartition, Warning, TEXT("\tPackage Content for '%s:"), *LoadedPackage->GetName());
-					ForEachObjectWithOuter(LoadedPackage, [](UObject* Object)
+					if (LoadedPackage)
 					{
-						UE_LOG(LogWorldPartition, Warning, TEXT("\t\tObject %s, Flags 0x%llx"), *Object->GetPathName(), static_cast<uint64>(Object->GetFlags()));
-						return true;
-					}, true);
-				}
+						UE_LOG(LogWorldPartition, Warning, TEXT("\tPackage Content for '%s:"), *LoadedPackage->GetName());
+						ForEachObjectWithOuter(LoadedPackage, [](UObject* Object)
+						{
+							UE_LOG(LogWorldPartition, Warning, TEXT("\t\tObject %s, Flags 0x%llx"), *Object->GetPathName(), static_cast<uint64>(Object->GetFlags()));
+							return true;
+						}, true);
+					}
 
-				ensureMsgf(false, TEXT("Failed to find actor '%s' in package '%s'."), *ActorName.ToString(), *LoadedPackageName.ToString());
+					ensureMsgf(false, TEXT("Failed to find actor '%s' in package '%s'."), *ActorName.ToString(), *LoadedPackageName.ToString());
+				}
 
 				LoadProgress->NumFailedLoadedRequests++;
 			}

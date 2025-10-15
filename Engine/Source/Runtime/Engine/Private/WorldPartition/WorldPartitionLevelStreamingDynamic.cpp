@@ -314,9 +314,11 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 			check(CellLevelPackage);
 			check(UWorld::FindWorldInPackage(CellLevelPackage));
 			check(RuntimeLevel->OwningWorld);
-			check(RuntimeLevel->OwningWorld->WorldType == EWorldType::PIE || 
-				((IsRunningGame() || IsRunningDedicatedServer()) && RuntimeLevel->OwningWorld->WorldType == EWorldType::Game) || 
-				(RuntimeLevel->OwningWorld->WorldType == EWorldType::Editor && GetShouldBeVisibleInEditor()));
+
+			EWorldType::Type WorldType = RuntimeLevel->OwningWorld->WorldType;
+			check(WorldType == EWorldType::PIE ||
+				((IsRunningGame() || IsRunningDedicatedServer()) && WorldType == EWorldType::Game) ||
+				((WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview) && GetShouldBeVisibleInEditor()));
 
 			if (IssueLoadRequests())
 			{

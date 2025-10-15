@@ -696,19 +696,19 @@ void GatherOutputStats(AWorldPartitionHLOD* InHLODActor)
 }
 
 // Iterate over the source actors and retrieve HLOD relevant components using GetHLODRelevantComponents()
-static TArray<UActorComponent*> GatherHLODRelevantComponents(const TArray<AActor*>& InSourceActors)
+static TArray<UActorComponent*> GatherHLODRelevantComponents(UWorld* InWorld)
 {
 	TSet<UActorComponent*> HLODRelevantComponents;
 
-	for (AActor* Actor : InSourceActors)
+	for (TActorIterator<AActor> It(InWorld); It; ++It)
 	{
-		if (!Actor || !Actor->IsHLODRelevant())
+		if (!It->IsHLODRelevant())
 		{
 			continue;
 		}
 
 		// Extract components to be used as input for the HLOD generation process
-		for (UActorComponent* HLODRelevantComponentForActor : Actor->GetHLODRelevantComponents())
+		for (UActorComponent* HLODRelevantComponentForActor : It->GetHLODRelevantComponents())
 		{
 			// Components can return proxy components to be used in their place while building HLODs
 			TArray<UActorComponent*> HLODProxyComponents = HLODRelevantComponentForActor->GetHLODProxyComponents();
@@ -728,7 +728,7 @@ static TArray<UActorComponent*> GatherHLODRelevantComponents(const TArray<AActor
 	return HLODRelevantComponents.Array();
 }
 
-ULevelStreaming* LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, bool& bOutIsDirty)
+bool LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, UWorld* TargetWorld, bool& bOutIsDirty)
 {
 	// If we're loading actors for an HLOD > 0
 	// Ensure that async writes for source actors (which are HLODs N-1) are completed.
@@ -737,10 +737,10 @@ ULevelStreaming* LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, bool& 
 		UPackage::WaitForAsyncFileWrites();
 	}
 	
-	ULevelStreaming* LevelStreaming = InHLODActor->GetSourceActors()->LoadSourceActors(bOutIsDirty);
+	bool bLoadSuccess = InHLODActor->GetSourceActors()->LoadSourceActors(bOutIsDirty, TargetWorld);
 	UE_CLOG(bOutIsDirty, LogHLODBuilder, Warning, TEXT("HLOD actor \"%s\" needs to be rebuilt as it didn't succeed in loading all actors."), *InHLODActor->GetActorLabel());
 
-	if (LevelStreaming->GetLoadedLevel())
+	if (bLoadSuccess)
 	{
 		// Finish assets compilation
 		FAssetCompilingManager::Get().FinishAllCompilation();
@@ -759,7 +759,7 @@ ULevelStreaming* LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, bool& 
 		}
 	}
 
-	return LevelStreaming;
+	return bLoadSuccess;
 }
 
 void UnloadSourceActors(ULevelStreaming* InLevelStreaming)
@@ -792,12 +792,22 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	
 	// Load actors relevant to HLODs
 	bool bIsDirty = false;
-	ULevelStreaming* LevelStreaming = nullptr;
+
+	const bool bInformEngineOfWorld = false;
+	const bool bAddToRoot = true;
+	UWorld* TempWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("BuildHLODWorld")), GetTransientPackage(), bAddToRoot);
+	check(TempWorld);
+
+	ON_SCOPE_EXIT
+	{
+		TempWorld->DestroyWorld(bInformEngineOfWorld);
+	};
+
 	{
 		FAutoScopedDurationTimer LoadTimeScope;
 
-		LevelStreaming = LoadSourceActors(InHLODActor, bIsDirty);
-		if (!ensure(LevelStreaming))
+		bool bLoadSucceeded = LoadSourceActors(InHLODActor, TempWorld, bIsDirty);
+		if (!ensure(bLoadSucceeded))
 		{
 			UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::BuildHLOD() - Failed to load source actors"));
 			return 0;
@@ -806,18 +816,7 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 		LoadTimeMS = FMath::RoundToInt(LoadTimeScope.GetTime() * 1000);
 	}
 
-	ON_SCOPE_EXIT
-	{
-		UnloadSourceActors(LevelStreaming);
-	};
-
-	TArray<UActorComponent*> HLODRelevantComponents;
-	
-	if (LevelStreaming->GetLoadedLevel())
-	{
-		HLODRelevantComponents = GatherHLODRelevantComponents(LevelStreaming->GetLoadedLevel()->Actors);
-	}
-
+	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld);
 	FHLODHashBuilder HashBuilder;
 	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
 
@@ -1043,25 +1042,26 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 
 uint32 FWorldPartitionHLODUtilities::ComputeHLODHash(const AWorldPartitionHLOD* InHLODActor)
 {
+	const bool bInformEngineOfWorld = false;
+	const bool bAddToRoot = true;
+	UWorld* TempWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("BuildHLODWorld")), GetTransientPackage(), bAddToRoot);
+	check(TempWorld);
+
+	ON_SCOPE_EXIT
+	{
+		TempWorld->DestroyWorld(bInformEngineOfWorld);
+	};
+
 	// Load actors relevant to HLODs
 	bool bIsDirty = false;
-	ULevelStreaming* LevelStreaming = LoadSourceActors(InHLODActor, bIsDirty);
-	if (!ensure(LevelStreaming))
+	bool bLoadSucceeded = LoadSourceActors(InHLODActor, TempWorld, bIsDirty);
+	if (!ensure(bLoadSucceeded))
 	{
 		UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::ComputeHLODHash() - Failed to load source actors"));
 		return 0;
 	}
 
-	ON_SCOPE_EXIT
-	{
-		UnloadSourceActors(LevelStreaming);
-	};
-
-	TArray<UActorComponent*> HLODRelevantComponents;
-	if (LevelStreaming->GetLoadedLevel())
-	{
-		HLODRelevantComponents = GatherHLODRelevantComponents(LevelStreaming->GetLoadedLevel()->Actors);
-	}
+	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld);
 
 	FHLODHashBuilder HashBuilder;
 	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
