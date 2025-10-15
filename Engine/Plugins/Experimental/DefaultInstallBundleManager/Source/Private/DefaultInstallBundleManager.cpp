@@ -1750,6 +1750,15 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 	if (Request->OnDemandMountArgs.IsEmpty() || BundleInfo.bMountedOnDemandTocs || !AllowIoStoreOnDemandMount(Request, BundleInfo))
 	{
+		if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
+		{
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Mounting Paks for Request %s"), *Request->BundleName.ToString());
+
+			TRACE_BOOKMARK(TEXT("Finished Mount Bundle %s"), *Request->BundleName.ToString());
+			Request->StepResult = EContentRequestStepResult::Done;
+			return;
+		}
+
 		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting Paks for Request %s"), *BundleInfo.BundleNameString);
 		StatsBegin(Request->GetStatsKey(), EContentRequestState::Mounting);
 		StartMountPaksFunc();
@@ -1947,6 +1956,11 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 
 bool FDefaultInstallBundleManager::AllowIoStoreOnDemandMount(FContentRequestRef Request, const FBundleInfo& BundleInfo)
 {
+	if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipOnDemandTocMount))
+	{
+		return false;
+	}
+
 	return true;
 }
 

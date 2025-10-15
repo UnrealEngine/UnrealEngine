@@ -242,17 +242,18 @@ INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleResult Result);
 // TODO: Should probably be renamed to EInstallBundleRequestUpdateFlags 
 enum class EInstallBundleRequestFlags : uint32
 {
-	None = 0,
-	CheckForCellularDataUsage = (1 << 0),
+	None											= 0,
+	CheckForCellularDataUsage						= (1 << 0),
 	UseBackgroundDownloads UE_DEPRECATED(5.7, "UseBackgroundDownloads is no longer supported, done automatically") = (1 << 1),
-	SendNotificationIfDownloadCompletesInBackground = (1 << 2),
+	SendNotificationIfDownloadCompletesInBackground	= (1 << 2),
 	ForceNoPatching UE_DEPRECATED(5.7, "ForceNoPatching is no longer supported, use uninstall") = (1 << 3),
-	TrackPersistentBundleStats = (1 << 4),
-	SkipMount = (1 << 5),
-	AsyncMount = (1 << 6),
-	UpdateBundleReports = (1 << 7), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
-	ExplicitUpdateList = (1 << 8),
-	Defaults = None,
+	TrackPersistentBundleStats						= (1 << 4),
+	SkipMount										= (1 << 5),
+	SkipOnDemandTocMount							= (1 << 6),
+	AsyncMount										= (1 << 7),
+	UpdateBundleReports								= (1 << 8), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
+	ExplicitUpdateList								= (1 << 9),
+	Defaults										= None,
 };
 ENUM_CLASS_FLAGS(EInstallBundleRequestFlags)
 
