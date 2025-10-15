@@ -259,7 +259,7 @@ struct FValidatorDefinition
 	int32 MinMemoryGBRequired = 0;
 
 	UPROPERTY()
-	FString NotEnoughMemoryMessage = TEXT("There is not enough available memory. Consider closing other programs and retrying.");
+	FString NotEnoughMemoryMessage = TEXT("There is not enough available memory for the estimated consumption. Consider closing other programs and retrying.");
 
 	UPROPERTY()
 	FString PreflightTemplate;
