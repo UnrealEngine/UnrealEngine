@@ -332,6 +332,27 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Get test recipe request
+	/// </summary>
+	public class GetTestRecipesRequest
+	{
+		/// <summary>
+		/// Test recipe ids to get
+		/// </summary>
+		public List<string>? RecipeIds { get; set; }
+
+		/// <summary>
+		/// Test ids to get
+		/// </summary>
+		public List<string>? TestIds { get; set; }
+
+		/// <summary>
+		/// Stream ids to get
+		/// </summary>
+		public List<string>? StreamIds { get; set; }
+	}
+
+	/// <summary>
 	/// Get test phases from test keys and ids request
 	/// </summary>
 	public class GetTestPhasesRequest
@@ -602,6 +623,26 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The key of the test
 		/// </summary>
 		public string Key { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The team associated with this test
+		/// </summary>
+		public string? Team { get; set; }
+
+		/// <summary>
+		/// The intent associated with this test
+		/// </summary>
+		public string? Intent { get; set; }
+
+		/// <summary>
+		/// The harness associated with this test
+		/// </summary>
+		public string? Harness { get; set; }
+
+		/// <summary>
+		/// The profile associated with this test
+		/// </summary>
+		public string? Profile { get; set; }
 	}
 
 	/// <summary>
@@ -634,6 +675,62 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The name of the tag
 		/// </summary>
 		public string Name { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// A test recipe ref
+	/// </summary>
+	public class GetTestRecipeResponse
+	{
+		/// <summary>
+		/// Recipe unique id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test ref id associated with this recipe
+		/// </summary>
+		public string NameRef { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The stream id associated with this recipe
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The job template id associated with this recipe
+		/// </summary>
+		public string JobTemplateId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The job step name associated with this recipe
+		/// </summary>
+		public string JobStep { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test node class associated with this recipe
+		/// </summary>
+		public string NodeClass { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test version associated with this recipe
+		/// </summary>
+		public string Version { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test timeout in minutes associated with this recipe
+		/// </summary>
+		public float TimeoutMinutes { get; set; } = 0;
+
+		/// <summary>
+		/// The workflow id associated with this recipe
+		/// </summary>
+		public string? WorkflowId { get; set; }
+
+		/// <summary>
+		/// The test parameters associated with this recipe
+		/// </summary>
+		public Dictionary<string, object>? Params { get; set; }
 	}
 
 	/// <summary>
@@ -798,6 +895,27 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The step job id associated with the test session
 		/// </summary>
 		public string StepId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The error fingerprints associated with the test session
+		/// </summary>
+		public List<GetErrorFingerprintResponse>? ErrorFingerprints { get; set; }
+	}
+
+	/// <summary>
+	/// Response object for error fingerprints
+	/// </summary>
+	public class GetErrorFingerprintResponse
+	{
+		/// <summary>
+		/// The error fingerprint key
+		/// </summary>
+		public string Key { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The phase keys associated with the error fingerprint
+		/// </summary>
+		public List<string> Phases { get; set; } = new List<string>();
 	}
 
 	/// <summary>

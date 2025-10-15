@@ -275,6 +275,19 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Find test recipe references
+		/// </summary>
+		/// <param name="recipeIds"></param>
+		/// <param name="testIds"></param>
+		/// <param name="streamIds"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestRecipeRef>> FindTestRecipesV2Async(TestRecipeId[]? recipeIds = null, TestId[]? testIds = null, StreamId[]? streamIds = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestRecipesAsync(recipeIds, testIds, streamIds, cancellationToken);
+		}
+
+		/// <summary>
 		/// Find test phase sessions from a set of test phases
 		/// </summary>
 		/// <param name="streamIds"></param>

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -644,7 +645,11 @@ namespace HordeServer.Jobs.TestData
 			{
 				Id = x.Id.ToString(),
 				Name = x.Name,
-				Key = x.Key
+				Key = x.Key,
+				Team = x.Team,
+				Intent = x.Intent,
+				Harness = x.Harness,
+				Profile = x.Profile,
 			}).ToList();
 		}
 
@@ -687,6 +692,39 @@ namespace HordeServer.Jobs.TestData
 			{
 				Id = x.Id.ToString(),
 				Name = x.Name
+			}).ToList();
+		}
+
+		/// <summary>
+		/// Get test recipes from provided ids
+		/// </summary>
+		/// <param name="request"></param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/recipes")]
+		[ProducesResponseType(typeof(List<GetTestRecipeResponse>), 200)]
+		public async Task<ActionResult<List<GetTestRecipeResponse>>> GetTestRecipeRefV2Async([FromBody] GetTestRecipesRequest request)
+		{
+			TestRecipeId[]? recipeIds = request.RecipeIds?.Select(x => TestRecipeId.Parse(x)).ToHashSet().ToArray();
+			TestId[]? testIds = request.TestIds?.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
+			StreamId[]? streamIds = request.StreamIds?.Select(x => new StreamId(x)).ToHashSet().ToArray();
+
+			IReadOnlyList<ITestRecipeRef> testValues = await _testDataService.FindTestRecipesV2Async(recipeIds, testIds, streamIds);
+
+			return testValues.Where(
+				x => _buildConfig.Value.TryGetStream(x.StreamId, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)
+			).Select(x => new GetTestRecipeResponse
+			{
+				Id = x.Id.ToString(),
+				NameRef = x.NameRef.ToString(),
+				StreamId = x.StreamId.ToString(),
+				JobTemplateId = x.JobTemplateId.ToString(),
+				JobStep = x.JobStep,
+				NodeClass = x.NodeClass,
+				Version = x.Version,
+				TimeoutMinutes = x.TimeoutMinutes,
+				WorkflowId = x.WorkflowId?.ToString(),
+				Params = x.Params?.ToDictionary(i => i.Key, i => i.Value)
 			}).ToList();
 		}
 
@@ -789,7 +827,13 @@ namespace HordeServer.Jobs.TestData
 					PhasesTotalCount = testData.PhasesTotalCount,
 					PhasesSucceededCount = testData.PhasesSucceededCount,
 					PhasesUndefinedCount = testData.PhasesUndefinedCount,
-					PhasesFailedCount = testData.PhasesFailedCount
+					PhasesFailedCount = testData.PhasesFailedCount,
+					ErrorFingerprints = testData.ErrorFingerprints?.Select(
+						e => new GetErrorFingerprintResponse()
+						{
+							Key = e.Key,
+							Phases = e.Phases.ToList()
+						} ).ToList()
 				});
 			}
 

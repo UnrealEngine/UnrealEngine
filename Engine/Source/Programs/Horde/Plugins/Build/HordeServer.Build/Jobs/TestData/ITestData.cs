@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
@@ -282,6 +283,26 @@ namespace HordeServer.Jobs.TestData
 		/// The display name of the test
 		/// </summary>
 		string Name { get; }
+
+		/// <summary>
+		/// The team associated with the test
+		/// </summary>
+		string? Team { get; }
+
+		/// <summary>
+		/// The test intent
+		/// </summary>
+		string? Intent { get; }
+
+		/// <summary>
+		/// The harness used by the test
+		/// </summary>
+		string? Harness { get; }
+
+		/// <summary>
+		/// The test profile (unit test, functional, performance, etc)
+		/// </summary>
+		string? Profile { get; }
 	}
 
 	/// <summary>
@@ -343,6 +364,78 @@ namespace HordeServer.Jobs.TestData
 	}
 
 	/// <summary>
+	/// A param entry key value pair
+	/// </summary>
+	public interface ITestParamEntry
+	{
+		/// <summary>
+		/// The param key
+		/// </summary>
+		string Key { get; }
+
+		/// <summary>
+		/// The param value
+		/// </summary>
+		object Value { get; }
+	}
+
+	/// <summary>
+	/// A test recipe reference
+	/// </summary>
+	public interface ITestRecipeRef
+	{
+		/// <summary>
+		/// The test recipe id
+		/// </summary>
+		TestRecipeId Id { get; }
+
+		/// <summary>
+		/// The test name id associated with this recipe
+		/// </summary>
+		TestId NameRef { get; }
+
+		/// <summary>
+		/// The stream id associated with this recipe
+		/// </summary>
+		StreamId StreamId { get; }
+
+		/// <summary>
+		/// The job template associated with this recipe
+		/// </summary>
+		TemplateId JobTemplateId { get; }
+
+		/// <summary>
+		/// The job step node name associated with this recipe
+		/// </summary>
+		string JobStep { get; }
+
+		/// <summary>
+		/// The workflow associated with this recipe
+		/// </summary>
+		WorkflowId? WorkflowId { get; }
+
+		/// <summary>
+		/// The test node class
+		/// </summary>
+		string NodeClass { get; }
+
+		/// <summary>
+		/// The test version
+		/// </summary>
+		string Version { get; }
+
+		/// <summary>
+		/// The test timeout in minute
+		/// </summary>
+		float TimeoutMinutes { get; }
+
+		/// <summary>
+		/// The test params
+		/// </summary>
+		IReadOnlyList<ITestParamEntry>? Params { get; }
+	}
+
+	/// <summary>
 	/// A test tag reference
 	/// </summary>
 	public interface ITestTagRef
@@ -372,6 +465,11 @@ namespace HordeServer.Jobs.TestData
 		/// The metadata associated with the test session
 		/// </summary>
 		TestMetaId Metadata { get; }
+
+		/// <summary>
+		/// The recipe associated with this test session
+		/// </summary>
+		TestRecipeId? Recipe { get; }
 
 		/// <summary>
 		/// The tags associated with the test session
@@ -446,6 +544,27 @@ namespace HordeServer.Jobs.TestData
 		/// The number of phases that failed during the test session
 		/// </summary>
 		int PhasesFailedCount { get; }
+
+		/// <summary>
+		/// The unique error fingerprints collected from the phase events
+		/// </summary>
+		IReadOnlyList<IErrorFingerprintEntry>? ErrorFingerprints { get; }
+	}
+
+	/// <summary>
+	/// A error fingerprint entry
+	/// </summary>
+	public interface IErrorFingerprintEntry
+	{
+		/// <summary>
+		/// The error fingerprint key
+		/// </summary>
+		string Key { get; }
+
+		/// <summary>
+		/// The phase keys associated with the error fingerprint
+		/// </summary>
+		IReadOnlyList<string> Phases { get; }
 	}
 
 	/// <summary>

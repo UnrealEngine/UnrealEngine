@@ -3,6 +3,7 @@
 using System.Security.Claims;
 using EpicGames.Horde;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
@@ -95,11 +96,14 @@ namespace HordeServer.Tests.Jobs.TestData
 
 			await SetConfigAsync(globalConfig);
 
+			NodeAnnotations workflowAnnotations = new NodeAnnotations();
+			workflowAnnotations.WorkflowId = new WorkflowId("test-workflow-id");
+
 			List<INode> nodes = new List<INode>();
-			nodes.Add(MockNode("Update Version Files", NodeAnnotations.Empty));
-			nodes.Add(MockNode("Compile UnrealHeaderTool Win64", NodeAnnotations.Empty));
-			nodes.Add(MockNode("Compile ShooterGameEditor Win64", NodeAnnotations.Empty));
-			nodes.Add(MockNode("Cook ShooterGame Win64", NodeAnnotations.Empty));
+			nodes.Add(MockNode("Update Version Files", workflowAnnotations));
+			nodes.Add(MockNode("Compile UnrealHeaderTool Win64", workflowAnnotations));
+			nodes.Add(MockNode("Compile ShooterGameEditor Win64", workflowAnnotations));
+			nodes.Add(MockNode("Cook ShooterGame Win64", workflowAnnotations));
 
 			Mock<INodeGroup> grp = new Mock<INodeGroup>(MockBehavior.Strict);
 			grp.SetupGet(x => x.Nodes).Returns(nodes);
@@ -130,6 +134,8 @@ namespace HordeServer.Tests.Jobs.TestData
 					step.SetupGet(x => x.NodeIdx).Returns(nodeIdx);
 					step.SetupGet(x => x.LogId).Returns(logFile.Id);
 					step.SetupGet(x => x.StartTimeUtc).Returns(DateTime.UtcNow + time);
+					step.SetupGet(x => x.Name).Returns(@group.Nodes[nodeIdx].Name);
+					step.SetupGet(x => x.Annotations).Returns(@group.Nodes[nodeIdx].Annotations);
 
 					steps.Add(step.Object);
 				}
@@ -396,6 +402,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsTrue(testnames.Any(t => t.Key == "UE.Automation(Group:Editor) EngineTest"));
 			Assert.IsTrue(testnames.Any(t => t.Key == "UE.Automation(Group:Editor) Lyra"));
 			Assert.AreEqual("Editor", testnames[0].Name);
+			Assert.IsNull(testnames[0].Team);
 
 			GetMetadataRequest metaRequest = new GetMetadataRequest() { Entries = new() { { "Platform", "Win64" } } };
 			ActionResult<List<GetTestMetadataResponse>> metaResult = await TestDataController.GetTestMetadataV2Async(metaRequest);
@@ -427,7 +434,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(3, tests[0].Phases.Count);
 			Assert.IsTrue(tests[0].Phases.Any(i => i.Name == "EditConditionParser.EvaluateBool"));
 			Assert.IsTrue(tests[0].Phases.Any(i => i.Name == "Editor.Failing.Test"));
-			string phaseId = tests[0].Phases.First(i => i.Name == "Editor.Failing.Test").Id.ToString();
+			GetPhaseResponse phase = tests[0].Phases.First(i => i.Name == "Editor.Failing.Test");
+			string phaseId = phase.Id.ToString();
 
 			GetTestSessionsRequest sessionsRequest = new GetTestSessionsRequest() { StreamIds = streamIds.ToList(), TestIds = testnames.Select(t => t.Id.ToString()).ToList() };
 			ActionResult<List<GetTestSessionResponse>> testSessionResult = await TestDataController.GetTestSessionsV2Async(sessionsRequest);
@@ -438,6 +446,12 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(TestOutcome.Failure, sessions[0].Outcome);
 			Assert.IsTrue(sessions[0].TagIds?.All(id => tags.Any(t => t.Id == id)));
 
+			Assert.IsNotNull(sessions[0].ErrorFingerprints);
+			Assert.AreEqual(1, sessions[0].ErrorFingerprints!.Count);
+			GetErrorFingerprintResponse errorFingerprint = sessions[0].ErrorFingerprints![0];
+			Assert.AreEqual(1, errorFingerprint.Phases.Count);
+			Assert.AreEqual(phase.Key, errorFingerprint.Phases[0]);
+
 			GetPhaseSessionsRequest phaseSessionRequest = new GetPhaseSessionsRequest() { StreamIds = streamIds.ToList(), PhaseIds = tests.SelectMany(t => t.Phases.Select(p => p.Id)).ToList() };
 			ActionResult<List<GetTestPhaseSessionResponse>> phaseSessionResult = await TestDataController.GetTestPhaseSessionsV2Async(phaseSessionRequest);
 			Assert.IsNotNull(phaseSessionResult);
@@ -446,6 +460,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(15, phaseSessions.Count);
 			Assert.AreEqual(TestPhaseOutcome.Failed, phaseSessions.First(p => p.PhaseRef == phaseId).Outcome);
 			Assert.IsTrue(phaseSessions.Any(s => s.TagIds?.All(id => tags.Any(t => t.Id == id)) ?? false));
+
+			Assert.IsTrue(phaseSessions.First(p => p.PhaseRef == phaseId).ErrorFingerprint == errorFingerprint.Key);
 
 			// Get the sessions for one phase in one stream
 			phaseSessionRequest = new GetPhaseSessionsRequest() { StreamIds = [streamIds[0]], PhaseIds = [tests[0].Phases[0].Id] };
@@ -470,6 +486,79 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNotNull(testDataIds);
 			Assert.IsNotNull(testDataIds.Value);
 			Assert.AreEqual(4, testDataIds.Value.Count);
+		}
+
+		[TestMethod]
+		public async Task SessionReportTestV2RecipeAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			string[] streamIds = new string[] { _mainStreamId.ToString(), _releaseStreamId.ToString() };
+
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJobStep step = job.Batches[0].Steps[0];
+			IJob job2 = CreateJob(_releaseStreamId, 105, "Test Build", _graph);
+			IJobStep step2 = job2.Batches[0].Steps[0];
+			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
+			IJobStep step3 = job3.Batches[0].Steps[0];
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument testData2 = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data2 = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData2.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data2.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value;
+			Assert.AreNotEqual(0, streams.Count);
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			Assert.IsNotNull(testnameResult);
+			Assert.IsNotNull(testnameResult.Value);
+			List<GetTestNameResponse> testnames = testnameResult.Value;
+			Assert.AreEqual(1, testnames.Count);
+			Assert.IsTrue(testnames.Any(t => t.Key == "UE.Automation(Group:Editor) Lyra"));
+			Assert.AreEqual("Editor", testnames[0].Name);
+			Assert.AreEqual("UE", testnames[0].Team);
+			Assert.AreEqual("UE Functional Test", testnames[0].Harness);
+			Assert.AreEqual("test intent", testnames[0].Intent);
+			Assert.AreEqual("functional", testnames[0].Profile);
+
+			GetTestRecipesRequest recipeRequest = new GetTestRecipesRequest() { TestIds = testnames.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestRecipeResponse>> recipeResult = await TestDataController.GetTestRecipeRefV2Async(recipeRequest);
+			Assert.IsNotNull(recipeResult);
+			Assert.IsNotNull(recipeResult.Value);
+			List<GetTestRecipeResponse> testRecipes = recipeResult.Value;
+			Assert.AreEqual(2, testRecipes.Count);
+			Assert.AreEqual("test-workflow-id", testRecipes[0].WorkflowId);
+			Assert.AreEqual(_mainStreamId.ToString(), testRecipes[0].StreamId);
+			Assert.AreEqual("test-template", testRecipes[0].JobTemplateId);
+			Assert.AreEqual("Update Version Files", testRecipes[0].JobStep);
+			Assert.AreEqual(10, testRecipes[0].TimeoutMinutes);
+			Assert.IsTrue(testRecipes[0].Params?.Any(p => p.Key == "group" && p.Value.Equals("editor")));
+			Assert.IsTrue(testRecipes[0].Params?.Any(p => p.Key == "project" && p.Value.Equals("Lyra")));
+
+			Assert.AreEqual(_releaseStreamId.ToString(), testRecipes[1].StreamId);
 		}
 
 		private readonly string[] _simpleTestDataLines =
@@ -1038,6 +1127,103 @@ namespace HordeServer.Tests.Jobs.TestData
 			@"                        ""eventStreamPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation(RunTest=Group_Editor)_(Win64_Development_Editor)/EventStreams/62d99b42.json""",
 			@"                   }",
 			@"                ]",
+			@"                ""metadata"": {",
+			@"                    ""Platform"": ""Win64"",",
+ 			@"                    ""BuildTarget"": ""Editor"",",
+			@"                    ""Configuration"": ""Development"",",
+ 			@"                    ""Project"": ""Lyra"",",
+			@"                    ""RHI"": ""default""",
+			@"                }",
+			@"                ""devices"": {",
+			@"                  ""9AF6B8CC484096D351EC56ABDFBB919F"": {",
+			@"                    ""name"": ""M-SIHLOYQHDOUKO"",",
+			@"                    ""appInstanceLogPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation(RunTest=Group_Editor)_(Win64_Development_Editor)/Editor/EditorOutput.log"",",
+			@"                    ""metadata"": {",
+			@"                      ""platform"": ""WindowsEditor"",",
+			@"                      ""os_version"": ""Windows 10 (22H2) [10.0.19045.5487] "",",
+			@"                      ""model"": ""Default"",",
+			@"                      ""gpu"": ""Parsec Virtual Display Adapter"",",
+			@"                      ""cpumodel"": ""AMD EPYC 7R32"",",
+			@"                      ""ram_in_gb"": ""127"",",
+			@"                      ""render_mode"": ""D3D12_SM6"",",
+			@"                      ""rhi"": ""D3D12 (SM6)""",
+			@"                    }",
+			@"                  }",
+			@"                },",
+			@"            }",
+			@"        }",
+			@"    ]",
+			@"}"
+		};
+
+		private readonly string[] _sessionTestDataV2Lines4 =
+		{
+			@"{",
+			@"  ""items"": [",
+			@"        {",
+			@"            ""key"": ""UE.Automation(Group:Editor) Lyra"",",
+			@"            ""data"": {",
+			@"   		      ""version"" : 2,",
+			@"                ""summary"": {",
+			@"                   ""testName"": ""Editor"",",
+			@"        		     ""dateTime"": ""2025-03-03T18:14:04"",",
+			@"		             ""timeElapseSec"": 207.02324,",
+			@"                   ""commandline"": ""run ue.automation -group=editor -project=Lyra"",",
+			@"        		     ""phasesTotalCount"": 3,",
+			@"		             ""phasesSucceededCount"": 2,",
+			@"        		     ""phasesUndefinedCount"": 0,",
+			@"		             ""phasesFailedCount"": 1",
+			@"        		  },",
+			@"                ""phases"": [",
+			@"                    {",
+			@"                        ""key"": ""874a6711"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBitFlags"",",
+			@"                        ""dateTime"": ""2025-03-03T18:07:55"",",
+			@"                        ""timeElapseSec"": 0.0879574,",
+			@"                        ""outcome"": ""Success"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                    },",
+			@"                    {",
+			@"                        ""key"": ""03f772e3"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBool"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:08"",",
+			@"                        ""timeElapseSec"": 0.008163903,",
+			@"                        ""outcome"": ""Success"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                   },",
+			@"                   {",
+			@"                        ""key"": ""62d99b42"",",
+			@"                        ""name"": ""Editor.Failing.Test"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:14"",",
+			@"                        ""timeElapseSec"": 0.1961886,",
+			@"                        ""outcome"": ""Failed"",",
+			@"                        ""errorFingerprint"": ""a6efc189"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ],",
+			@"                        ""eventStreamPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation(RunTest=Group_Editor)_(Win64_Development_Editor)/EventStreams/62d99b42.json""",
+			@"                   }",
+			@"                ]",
+			@"                ""description"": {",
+			@"                    ""intent"": ""test intent"",",
+ 			@"                    ""profile"": ""functional"",",
+			@"                    ""harness"": ""UE Functional Test"",",
+ 			@"                    ""team"": ""UE""",
+			@"                }",
+			@"                ""recipe"": {",
+			@"                    ""nodeClass"": ""testClass"",",
+ 			@"                    ""version"": ""1.0.0"",",
+ 			@"                    ""timeoutMinutes"": 10,",
+			@"                    ""harness"": ""UE Functional Test"",",
+ 			@"                    ""params"": {",
+			@"                      ""group"": ""editor"",",
+			@"                      ""project"": ""Lyra""",
+			@"                    }",
+			@"                }",
 			@"                ""metadata"": {",
 			@"                    ""Platform"": ""Win64"",",
  			@"                    ""BuildTarget"": ""Editor"",",

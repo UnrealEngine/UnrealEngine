@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
@@ -83,6 +84,98 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Param key value pair
+		/// </summary>
+		class TestParamEntry : ITestParamEntry
+		{
+			[BsonRequired, BsonElement("k")]
+			public string Key { get; set; }
+
+			[BsonRequired, BsonElement("v")]
+			public object Value { get; set; }
+
+			private TestParamEntry()
+			{
+				Key = String.Empty;
+				Value = false;
+			}
+
+			public TestParamEntry(string key, object data)
+			{
+				Key = key;
+				Value = data;
+			}
+		}
+
+		/// <summary>
+		/// Test recipe reference document
+		/// </summary>
+		class TestRecipeDocument : ITestRecipeRef, ITestExpire
+		{
+			[BsonRequired, BsonId]
+			public TestRecipeId Id { get; set; }
+
+			[BsonRequired, BsonElement("t")]
+			public TestId NameRef { get; set; }
+
+			[BsonRequired, BsonElement("sid")]
+			public StreamId StreamId { get; set; }
+
+			[BsonRequired, BsonElement("n")]
+			public string NodeClass { get; set; }
+
+			[BsonRequired, BsonElement("v")]
+			public string Version { get; set; }
+
+			[BsonRequired, BsonElement("o")]
+			public float TimeoutMinutes { get; set; }
+
+			[BsonRequired, BsonElement("jt")]
+			public TemplateId JobTemplateId { get; set; }
+			
+			[BsonRequired, BsonElement("js")]
+			public string JobStep { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("w")]
+			public WorkflowId? WorkflowId { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("p")]
+			public List<TestParamEntry>? Params { get; set; }
+			IReadOnlyList<ITestParamEntry>? ITestRecipeRef.Params => Params;
+
+			[BsonRequired, BsonElement("s")]
+			public DateTime LastSeenUtc { get; set; }
+
+			private TestRecipeDocument()
+			{
+				NodeClass = String.Empty;
+				Version = String.Empty;
+				JobStep = String.Empty;
+			}
+
+			public TestRecipeDocument(TestId testId, StreamId streamId, TemplateId jobTemplate, string jobStep, string nodeClass, string version, float timeoutMinutes, WorkflowId? workflow = null)
+			{
+				Id = TestRecipeId.GenerateNewId();
+				NameRef = testId;
+				StreamId = streamId;
+				JobTemplateId = jobTemplate;
+				JobStep = jobStep;
+				NodeClass = nodeClass;
+				Version = version;
+				TimeoutMinutes = timeoutMinutes;
+				WorkflowId = workflow;
+				LastSeenUtc = DateTime.UtcNow;
+			}
+
+			public IReadOnlyList<ITestParamEntry> UpdateParams(IReadOnlyDictionary<string, object> @params)
+			{
+				Params = @params.Select(i => new TestParamEntry(i.Key, i.Value)).ToList();
+
+				return Params;
+			}
+		}
+
+		/// <summary>
 		/// Test tag reference document
 		/// </summary>
 		class TestTagDocument : ITestTagRef, ITestExpire
@@ -123,6 +216,18 @@ namespace HordeServer.Jobs.TestData
 			[BsonRequired, BsonElement("k")]
 			public string Key { get; set; }
 
+			[BsonIgnoreIfNull, BsonElement("t")]
+			public string? Team { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("i")]
+			public string? Intent { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("h")]
+			public string? Harness { get; set;  }
+
+			[BsonIgnoreIfNull, BsonElement("p")]
+			public string? Profile { get; set; }
+
 			[BsonRequired, BsonElement("s")]
 			public DateTime LastSeenUtc { get; set; }
 
@@ -138,6 +243,14 @@ namespace HordeServer.Jobs.TestData
 				Key = key;
 				Name = name;
 				LastSeenUtc = DateTime.UtcNow;
+			}
+
+			public void AddDescription(string? team, string? intent, string? harness, string? profile)
+			{
+				Team = team;
+				Intent = intent;
+				Harness = harness;
+				Profile = profile;
 			}
 		}
 
@@ -213,6 +326,31 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Store the error fingerprint entries
+		/// </summary>
+		class TestErrorfingerprintEntry : IErrorFingerprintEntry
+		{
+			[BsonRequired, BsonElement("k")]
+
+			public string Key { get; set; }
+
+			[BsonRequired, BsonElement("p")]
+			public IReadOnlyList<string> Phases { get; set; }
+
+			private TestErrorfingerprintEntry()
+			{
+				Key = String.Empty;
+				Phases = new List<string>();
+			}
+
+			public TestErrorfingerprintEntry(string key, IReadOnlyList<string> phases)
+			{
+				Key = key;
+				Phases = phases;
+			}
+		}
+
+		/// <summary>
 		/// Store the test session overall result
 		/// </summary>
 		class TestSessionDocument : ITestSession
@@ -226,8 +364,15 @@ namespace HordeServer.Jobs.TestData
 			[BsonRequired, BsonElement("m")]
 			public TestMetaId Metadata { get; set; }
 
+			[BsonIgnoreIfNull, BsonElement("r")]
+			public TestRecipeId? Recipe { get; set; }
+
 			[BsonIgnoreIfNull, BsonElement("tg")]
 			public IReadOnlyList<TestTagId>? Tags { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("ef")]
+			public List<TestErrorfingerprintEntry>? ErrorFingerprints { get; set; }
+			IReadOnlyList<IErrorFingerprintEntry>? ITestSession.ErrorFingerprints => ErrorFingerprints;
 
 			[BsonRequired, BsonElement("did")]
 			public ObjectId TestDataId { get; set; }
@@ -420,6 +565,7 @@ namespace HordeServer.Jobs.TestData
 
 		readonly IMongoCollection<TestDataDocument> _testDataDocuments;
 		readonly IMongoCollection<TestMetadataDocument> _testMeta;
+		readonly IMongoCollection<TestRecipeDocument> _testRecipes;
 		readonly IMongoCollection<TestTagDocument> _testTags;
 		readonly IMongoCollection<TestNameDocument> _tests;
 		readonly IMongoCollection<TestPhaseDocument> _testPhases;
@@ -446,6 +592,10 @@ namespace HordeServer.Jobs.TestData
 			List<MongoIndex<TestMetadataDocument>> metaIndexes = new List<MongoIndex<TestMetadataDocument>>();
 			metaIndexes.Add(keys => keys.Ascending("m.k").Ascending("m.v"));
 			_testMeta = mongoService.GetCollection<TestMetadataDocument>("TestDataV2.Metadata", metaIndexes);
+
+			List<MongoIndex<TestRecipeDocument>> recipeIndexes = new List<MongoIndex<TestRecipeDocument>>();
+			recipeIndexes.Add(keys => keys.Ascending(x => x.NameRef).Ascending(x => x.StreamId).Ascending(x => x.JobTemplateId).Ascending(x => x.JobStep), unique: true);
+			_testRecipes = mongoService.GetCollection<TestRecipeDocument>("TestDataV2.TestRecipes", recipeIndexes);
 
 			List<MongoIndex<TestTagDocument>> tagIndexes = new List<MongoIndex<TestTagDocument>>();
 			tagIndexes.Add(keys => keys.Ascending(x => x.Name), unique: true);
@@ -607,6 +757,30 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestRecipeRef>> FindTestRecipesAsync(TestRecipeId[]? recipeIds = null, TestId[]? testIds = null, StreamId[]? streamIds = null, CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<TestRecipeDocument> filter = FilterDefinition<TestRecipeDocument>.Empty;
+			FilterDefinitionBuilder<TestRecipeDocument> filterBuilder = Builders<TestRecipeDocument>.Filter;
+
+			if (recipeIds != null && recipeIds.Length > 0)
+			{
+				filter &= filterBuilder.In(x => x.Id, recipeIds);
+			}
+
+			if (testIds != null && testIds.Length > 0)
+			{
+				filter &= filterBuilder.In(x => x.NameRef, testIds);
+			}
+
+			if (streamIds != null && streamIds.Length > 0)
+			{
+				filter &= filterBuilder.In(x => x.StreamId, streamIds);
+			}
+
+			return await _testRecipes.Find(filter).ToListAsync(cancellationToken);
+		}
+
+		/// <inheritdoc/>
 		public async Task<IReadOnlyList<ITestPhaseSession>> FindTestPhaseSessionsAsync(StreamId[] streamIds, TestPhaseId[] phaseIds, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<TestPhaseSessionDocument> filter = FilterDefinition<TestPhaseSessionDocument>.Empty;
@@ -719,6 +893,8 @@ namespace HordeServer.Jobs.TestData
 				public string DateTime { get; set; } = String.Empty;
 				[BsonRequired, BsonElement("timeElapseSec")]
 				public double TimeElapseSec { get; set; }
+				[BsonIgnoreIfNull, BsonElement("commandline")]
+				public string? CommandLine { get; set; }
 				[BsonRequired, BsonElement("phasesTotalCount")]
 				public int PhasesTotalCount { get; set; }
 				[BsonRequired, BsonElement("phasesSucceededCount")]
@@ -751,6 +927,30 @@ namespace HordeServer.Jobs.TestData
 				public List<string>? Tags { get; set; }
 			}
 
+			public class TestDescription
+			{
+				[BsonIgnoreIfNull, BsonElement("team")]
+				public string? Team { get; set; }
+				[BsonIgnoreIfNull, BsonElement("intent")]
+				public string? Intent { get; set; }
+				[BsonIgnoreIfNull, BsonElement("profile")]
+				public string? Profile { get; set; }
+				[BsonIgnoreIfNull, BsonElement("harness")]
+				public string? Harness { get; set; }
+			}
+
+			public class TestRecipe
+			{
+				[BsonRequired, BsonElement("nodeClass")]
+				public string NodeClass { get; set; } = String.Empty;
+				[BsonRequired, BsonElement("version")]
+				public string Version { get; set; } = String.Empty;
+				[BsonIgnoreIfNull, BsonElement("timeoutMinutes")]
+				public float? TimeoutMinutes { get; set; } = 0;
+				[BsonIgnoreIfNull, BsonElement("params")]
+				public Dictionary<string, object>? Params { get; set; } = new Dictionary<string, object>();
+			}
+
 			[BsonRequired, BsonElement("summary")]
 			public TestSessionSummary? Summary { get; set; }
 			[BsonRequired, BsonElement("phases")]
@@ -759,6 +959,10 @@ namespace HordeServer.Jobs.TestData
 			public Dictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
 			[BsonIgnoreIfNull, BsonElement("tags")]
 			public List<string>? Tags { get; set; }
+			[BsonIgnoreIfNull, BsonElement("description")]
+			public TestDescription? Description { get; set; }
+			[BsonIgnoreIfNull, BsonElement("recipe")]
+			public TestRecipe? Recipe { get; set; }
 		}
 
 		private async Task AddTestReportDataAsync(IJob job, IJobStep step, IReadOnlyList<TestDataDocument> data, CancellationToken cancellationToken = default)
@@ -790,7 +994,14 @@ namespace HordeServer.Jobs.TestData
 
 				IReadOnlyList<ITestTagRef>? tags = await AddTestTagsAsync(testSession.Tags, cancellationToken);
 				ITestMetaRef metadata = await AddTestMetadataAsync(testSession.Metadata, cancellationToken);
-				ITestNameRef testRef = await AddTestAsync(document.Key, testSession.Summary.TestName, metadata.Id, tags?.Select(t => t.Id).ToList(), document.StreamId, cancellationToken);
+				ITestNameRef testRef = await AddTestAsync(document.Key, testSession.Summary.TestName, metadata.Id, tags?.Select(t => t.Id).ToList(), testSession.Description, document.StreamId, cancellationToken);
+
+				// test recipe
+				ITestRecipeRef? recipe = null;
+				if (testSession.Recipe != null)
+				{
+					recipe = await AddTestRecipeAsync(testRef.Id, testSession.Recipe, job, step, document.StreamId, cancellationToken);
+				}
 
 				// test session
 				TestSessionDocument sessionDoc = new TestSessionDocument(document.StreamId, document.Id, testRef.Id, metadata.Id);
@@ -815,6 +1026,10 @@ namespace HordeServer.Jobs.TestData
 				sessionDoc.Duration = TimeSpan.FromSeconds(testSession.Summary.TimeElapseSec);
 				// tags
 				sessionDoc.Tags = tags?.Select(t => t.Id).ToList();
+				// recipe
+				sessionDoc.Recipe = recipe?.Id;
+				// error fingerprints
+				Dictionary<string, List<string>> errorFingerprints = new();
 
 				// phase session
 				List<TestPhaseSessionDocument> phaseSessions = new();
@@ -840,12 +1055,33 @@ namespace HordeServer.Jobs.TestData
 					phaseDoc.Duration = TimeSpan.FromSeconds(phase.TimeElapseSec);
 					// tags
 					phaseDoc.Tags = tags?.Where(tag => phase.Tags?.Contains(tag.Name) ?? false).Select(tag => tag.Id).ToList();
+					// collect any error fingerprint
+					if (phase.ErrorFingerprint != null && errorFingerprints.Count < 50)
+					{
+						if (!errorFingerprints.ContainsKey(phase.ErrorFingerprint))
+						{
+							errorFingerprints.Add(phase.ErrorFingerprint, new List<string>() { phase.Key });
+						}
+						else
+						{
+							List<string>? phases = errorFingerprints.GetValueOrDefault(phase.ErrorFingerprint);
+							if (phases != null && phases.Count < 50)
+							{
+								phases.Add(phase.Key);
+							}
+						}
+					}
 
 					phaseSessions.Add(phaseDoc);
 				}
 				if (phaseSessions.Count > 0)
 				{
 					await _testPhaseSessions.InsertManyAsync(phaseSessions, null, cancellationToken);
+				}
+
+				if (errorFingerprints.Count > 0)
+				{
+					sessionDoc.ErrorFingerprints = errorFingerprints.Select(E => new TestErrorfingerprintEntry(E.Key, E.Value)).ToList();
 				}
 
 				await _testSessions.InsertOneAsync(sessionDoc, null, cancellationToken);
@@ -884,6 +1120,52 @@ namespace HordeServer.Jobs.TestData
 			return meta;
 		}
 
+		private async Task<ITestRecipeRef?> AddTestRecipeAsync(TestId nameRef, AutomatedTestSessionData.TestRecipe recipe, IJob job, IJobStep jobStep, StreamId streamId, CancellationToken cancellationToken)
+		{
+			WorkflowId? workflow = jobStep.Annotations?.WorkflowId;
+			TemplateId jobTemplate = job.TemplateId;
+			string stepName = jobStep.Name;
+
+			FilterDefinition<TestRecipeDocument> filter = FilterDefinition<TestRecipeDocument>.Empty;
+			FilterDefinitionBuilder<TestRecipeDocument> filterBuilder = Builders<TestRecipeDocument>.Filter;
+
+			filter &= filterBuilder.Eq(i => i.NameRef, nameRef);
+			filter &= filterBuilder.Eq(i => i.StreamId, streamId);
+			filter &= filterBuilder.Eq(i => i.JobTemplateId, jobTemplate);
+			filter &= filterBuilder.Eq(i => i.JobStep, stepName);
+
+			TestRecipeDocument? recipeDoc = await _testRecipes.Find(filter).FirstOrDefaultAsync(cancellationToken);
+
+			if (recipeDoc == null)
+			{
+				recipeDoc = new TestRecipeDocument(nameRef, streamId, jobTemplate, stepName, recipe.NodeClass, recipe.Version, recipe.TimeoutMinutes ?? 0, workflow);
+				if (recipe.Params != null)
+				{
+					recipeDoc.UpdateParams(recipe.Params);
+				}
+				await _testRecipes.InsertOneAsync(recipeDoc, null, cancellationToken);
+			}
+			// update only once per day
+			else if (recipeDoc.LastSeenUtc < DateTime.UtcNow.AddDays(-1))
+			{
+				UpdateDefinitionBuilder<TestRecipeDocument> updateBuilder = Builders<TestRecipeDocument>.Update;
+				List<UpdateDefinition<TestRecipeDocument>> updates = new List<UpdateDefinition<TestRecipeDocument>>();
+				updates.Add(updateBuilder.Set(x => x.LastSeenUtc, DateTime.UtcNow));
+				updates.Add(updateBuilder.Set(x => x.NodeClass, recipe.NodeClass));
+				updates.Add(updateBuilder.Set(x => x.Version, recipe.Version));
+				updates.Add(updateBuilder.Set(x => x.TimeoutMinutes, recipe.TimeoutMinutes ?? 0));
+				updates.Add(updateBuilder.Set(x => x.WorkflowId, workflow));
+				if (recipe.Params != null)
+				{
+					recipeDoc.UpdateParams(recipe.Params);
+					updates.Add(updateBuilder.Set(x => x.Params, recipeDoc.Params));
+				}
+				await _testRecipes.FindOneAndUpdateAsync(x => x.Id == recipeDoc.Id, updateBuilder.Combine(updates), null, cancellationToken);
+			}
+
+			return recipeDoc;
+		}
+
 		private async Task<IReadOnlyList<ITestTagRef>?> AddTestTagsAsync(IReadOnlyList<string>? tags, CancellationToken cancellationToken)
 		{
 			if (tags == null)
@@ -919,7 +1201,7 @@ namespace HordeServer.Jobs.TestData
 			return storedTags;
 		}
 
-		private async Task<ITestNameRef> AddTestAsync(string key, string name, TestMetaId metadataId, IReadOnlyList<TestTagId>? tags, StreamId streamId, CancellationToken cancellationToken)
+		private async Task<ITestNameRef> AddTestAsync(string key, string name, TestMetaId metadataId, IReadOnlyList<TestTagId>? tags, AutomatedTestSessionData.TestDescription? description, StreamId streamId, CancellationToken cancellationToken)
 		{
 			FilterDefinitionBuilder<TestNameDocument> filterBuilder = Builders<TestNameDocument>.Filter;
 
@@ -928,6 +1210,10 @@ namespace HordeServer.Jobs.TestData
 			if (test == null)
 			{
 				test = new TestNameDocument(key, name);
+				if (description != null)
+				{
+					test.AddDescription(description.Team, description.Intent, description.Harness, description.Profile);
+				}
 				await _tests.InsertOneAsync(test, null, cancellationToken);
 			}
 			// update only once per day
@@ -937,6 +1223,13 @@ namespace HordeServer.Jobs.TestData
 				List<UpdateDefinition<TestNameDocument>> updates = new List<UpdateDefinition<TestNameDocument>>();
 				updates.Add(updateBuilder.Set(x => x.LastSeenUtc, DateTime.UtcNow));
 				updates.Add(updateBuilder.Set(x => x.Name, name));
+				if (description != null)
+				{
+					updates.Add(updateBuilder.Set(x => x.Team, description.Team));
+					updates.Add(updateBuilder.Set(x => x.Intent, description.Intent));
+					updates.Add(updateBuilder.Set(x => x.Harness, description.Harness));
+					updates.Add(updateBuilder.Set(x => x.Profile, description.Profile));
+				}
 				await _tests.FindOneAndUpdateAsync(x => x.Id == test.Id, updateBuilder.Combine(updates), null, cancellationToken);
 			}
 
@@ -1049,18 +1342,19 @@ namespace HordeServer.Jobs.TestData
 				return;
 			}
 
-			DateTime expireTime = DateTime.Now.AddMonths(-retainMonths);
+			DateTime expireTime = DateTime.UtcNow.AddMonths(-retainMonths);
 
 			// expire and prune root test data
 			long testsExpired = await ExpireCollectionAsync(_tests, expireTime, cancellationToken);
 			long phasesExpired = await ExpireCollectionAsync(_testPhases, expireTime, cancellationToken);
 			long metadataExpired = await ExpireCollectionAsync(_testMeta, expireTime, cancellationToken);
 			long tagsExpired = await ExpireCollectionAsync(_testTags, expireTime, cancellationToken);
+			long recipesExpired = await ExpireCollectionAsync(_testRecipes, expireTime, cancellationToken);
 
 			// Check whether we need to prune
-			if (testsExpired > 0 || phasesExpired > 0 || metadataExpired > 0 || tagsExpired > 0)
+			if (testsExpired > 0 || phasesExpired > 0 || metadataExpired > 0 || tagsExpired > 0 || recipesExpired > 0)
 			{
-				_logger.LogInformation("Expired {TestsExpired} tests, {PhasesExpired} suites, {MetadataExpired} meta, {TagsExpired} tags", testsExpired, phasesExpired, metadataExpired, tagsExpired);
+				_logger.LogInformation("Expired {TestsExpired} tests, {PhasesExpired} suites, {MetadataExpired} meta, {TagsExpired} tags, {RecipesExpired} recipes", testsExpired, phasesExpired, metadataExpired, tagsExpired, recipesExpired);
 				await PruneDataAsync(cancellationToken);
 			}
 
@@ -1110,25 +1404,36 @@ namespace HordeServer.Jobs.TestData
 		public async Task PruneDataAsync(CancellationToken cancellationToken = default)
 		{
 			HashSet<TestId> testIds = new HashSet<TestId>();
-			foreach (TestId testId in await (await _tests.DistinctAsync(x => x.Id, Builders<TestNameDocument>.Filter.Empty, null, cancellationToken)).ToListAsync(cancellationToken))
+			IAsyncCursor<TestId> distinctTests = await _tests.DistinctAsync(x => x.Id, Builders<TestNameDocument>.Filter.Empty, null, cancellationToken);
+			foreach (TestId testId in await distinctTests.ToListAsync(cancellationToken))
 			{
 				testIds.Add(testId);
 			}
 			_logger.LogInformation("Test data pruning to {TestIdCount} test name ids", testIds.Count);
 
 			HashSet<TestMetaId> metadataIds = new HashSet<TestMetaId>();
-			foreach (TestMetaId metaId in await (await _testMeta.DistinctAsync(x => x.Id, Builders<TestMetadataDocument>.Filter.Empty, null, cancellationToken)).ToListAsync(cancellationToken))
+			IAsyncCursor<TestMetaId> distinctMetadata = await _testMeta.DistinctAsync(x => x.Id, Builders<TestMetadataDocument>.Filter.Empty, null, cancellationToken);
+			foreach (TestMetaId metaId in await distinctMetadata.ToListAsync(cancellationToken))
 			{
 				metadataIds.Add(metaId);
 			}
 			_logger.LogInformation("Test data pruning to {MetadataIdCount} test metadata ids", metadataIds.Count);
 
 			HashSet<TestTagId> tagIds = new HashSet<TestTagId>();
-			foreach (TestTagId tagId in await (await _testTags.DistinctAsync(x => x.Id, Builders<TestTagDocument>.Filter.Empty, null, cancellationToken)).ToListAsync(cancellationToken))
+			IAsyncCursor<TestTagId> distinctTags = await _testTags.DistinctAsync(x => x.Id, Builders<TestTagDocument>.Filter.Empty, null, cancellationToken);
+			foreach (TestTagId tagId in await distinctTags.ToListAsync(cancellationToken))
 			{
 				tagIds.Add(tagId);
 			}
 			_logger.LogInformation("Test data pruning to {TagIdCount} test tag ids", tagIds.Count);
+
+			HashSet<TestRecipeId> recipeIds = new HashSet<TestRecipeId>();
+			IAsyncCursor<TestRecipeId> distinctRecipes = await _testRecipes.DistinctAsync(x => x.Id, Builders<TestRecipeDocument>.Filter.Empty, null, cancellationToken);
+			foreach (TestRecipeId recipeId in await distinctRecipes.ToListAsync(cancellationToken))
+			{
+				recipeIds.Add(recipeId);
+			}
+			_logger.LogInformation("Test data pruning to {RecipeIdCount} test recipe ids", recipeIds.Count);
 
 			int testStreamsDeleted = 0;
 
