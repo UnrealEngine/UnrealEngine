@@ -130,8 +130,6 @@ UMovieSceneSkeletalAnimationSection::UMovieSceneSkeletalAnimationSection( const 
 	bMatchRotationPitch = false;
 	bMatchIncludeZHeight = false;
 	bDebugForceTickPose = false;
-
-	MixedAnimationTarget = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
 }
 
 UAnimSequenceBase* UMovieSceneSkeletalAnimationSection::GetAnimation() const

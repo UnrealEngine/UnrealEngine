@@ -9,7 +9,6 @@
 #include "Channels/MovieSceneFloatChannel.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "StructUtils/InstancedStruct.h"
-#include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneSkeletalAnimationSection.generated.h"
 
 struct FMovieSceneSkeletalAnimRootMotionTrackParams;
@@ -248,12 +247,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Root Motions")
 	uint8 bShowSkeleton : 1;
 #endif
-
-	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
-	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
-
-	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
-	int32 MixedAnimationPriority = 0;
 
 	//Previous transform used to specify the global OffsetTransform while calculting the root motions.
 	FTransform PreviousTransform;

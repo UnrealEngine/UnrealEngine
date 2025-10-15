@@ -7,6 +7,7 @@
 #include "Animation/AnimStats.h"
 #include "Animation/AnimTrace.h"
 #include "Animation/AnimNode_Inertialization.h"
+#include "IAnimGraphRuntime_SequencerMixerTargetConnector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_Slot)
 
@@ -106,6 +107,12 @@ void FAnimNode_Slot::Evaluate_AnyThread(FPoseContext & Output)
 
 		checkSlow(!Output.ContainsNaN());
 		checkSlow(Output.IsNormalized());
+	}
+
+	// Backwards compatibility with Sequencer mixer
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName()))
+	{
+		IModularFeatures::Get().GetModularFeature<IAnimGraphRuntime_SequencerMixerTargetConnector>(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName()).ApplySequencerMixedPose(Output, SlotName);
 	}
 }
 

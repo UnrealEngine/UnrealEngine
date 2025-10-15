@@ -127,18 +127,16 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			const FMovieSceneSkeletalAnimationComponentData& SkeletalAnim = SkeletalAnimationData[Index];
 			if (SkeletalAnim.Section)
 			{
-				if (SkeletalAnim.Section->MixedAnimationTarget.IsValid())
+				UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(SkeletalAnim.Section->GetOuter());
+				
+				// If we have a mixer track, the animation decoration may already have added our target and priority
+				
+				if (MixerTrack == nullptr || !MixerTrack->MixedAnimationTarget.IsValid())
 				{
-					// Set the assigned target
-					OutAnimTargets[Index] = SkeletalAnim.Section->MixedAnimationTarget;
-				}
-				else
-				{
-					// Set a default target
+					// Set a default target- Automatic will resolve to the appropriate place, or the Anim Mixer track will override it.
 					OutAnimTargets[Index] = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
+					OutPriorities[Index] = 0;
 				}
-
-				OutPriorities[Index] = SkeletalAnim.Section->MixedAnimationPriority;
 
 				UMovieSceneCommonAnimationTrack* Track = SkeletalAnim.Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>();
 				UMovieSceneSkeletalAnimationTrack* SkelAnimTrack = Cast<UMovieSceneSkeletalAnimationTrack>(Track);

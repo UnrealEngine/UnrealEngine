@@ -44,6 +44,7 @@
 #include "Systems/MovieSceneComponentTransformSystem.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "AnimSubsystem_SequencerMixer.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
@@ -683,6 +684,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		.Write(AnimMixerComponents->MixerEntry)
 		.Read(AnimMixerComponents->Task)
 		.Read(AnimMixerComponents->Priority)
+		.ReadOptional(TrackComponents->SkeletalAnimation)
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink})
 		.Iterate_PerEntity( &Linker->EntityManager,
@@ -695,10 +697,11 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 			TSharedPtr<FMovieSceneAnimMixerEntry>& InOutMixerEntry,
 			TSharedPtr<FAnimNextEvaluationTask> Task,
 			int32 Priority,
+			const FMovieSceneSkeletalAnimationComponentData* SkelAnimData,
 			const FMovieSceneRootMotionSettings* RootMotionSettings)
 			{
 				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
-				Target = ResolveAnimationTarget(BoundObjectKey, Target);
+				Target = ResolveAnimationTarget(BoundObjectKey, Target, SkelAnimData);
 				FMovieSceneAnimMixerKey Key({ BoundObjectKey, Target });
 				TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers.FindRef(Key);
 				if (!Mixer)
@@ -998,7 +1001,7 @@ void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()
 	);
 }
 
-TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& InTarget)
+TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& InTarget, const FMovieSceneSkeletalAnimationComponentData* SkelAnimData)
 {
 	// If user has selected the default 'automatic' target, attempt to choose one automatically for them.
 	if (!InTarget.IsValid() || InTarget.GetScriptStruct() == FMovieSceneMixedAnimationTarget::StaticStruct())
@@ -1027,12 +1030,26 @@ TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::Re
 			}
 			else if (SkeletalMeshComponent)
 			{
-				if (UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance())
+				// Backwards compatibility- are they forcing custom mode?
+				const bool bForceCustomMode = SkelAnimData != nullptr && SkelAnimData->Section && SkelAnimData->Section->Params.bForceCustomMode;
+
+				if (!bForceCustomMode)
 				{
-					if (const FAnimSubsystem_SequencerMixer* MixerSubsystem = AnimInstance->FindSubsystem<FAnimSubsystem_SequencerMixer>())
+					if (UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance())
 					{
-						// We have an anim blueprint with sequencer mixer target node(s). Create a target using the default target name.
-						return TInstancedStruct<FMovieSceneAnimBlueprintTarget>::Make();
+						if (const FAnimSubsystem_SequencerMixer* MixerSubsystem = AnimInstance->FindSubsystem<FAnimSubsystem_SequencerMixer>())
+						{
+							FName BlueprintNodeName = FAnimNode_SequencerMixerTarget::DefaultTargetName;
+						
+							// Backwards compatibility- if we have skel anim data with a 'SlotName', use that as the name.
+							if (SkelAnimData != nullptr && SkelAnimData->Section && !SkelAnimData->Section->Params.SlotName.IsNone())
+							{
+								BlueprintNodeName = SkelAnimData->Section->Params.SlotName;
+							}
+						
+							// We have an anim blueprint with sequencer mixer target node(s). Create a target using the default target name.
+							return TInstancedStruct<FMovieSceneAnimBlueprintTarget>::Make((FMovieSceneAnimBlueprintTarget(BlueprintNodeName)));
+						}
 					}
 				}
 

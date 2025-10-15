@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneAnimMixerModule.h"
+
+#include "AnimNode_SequencerMixerTarget.h"
 #include "MovieSceneAnimMixerSettings.h"
 #include "ISettingsModule.h"
 #include "Modules/ModuleInterface.h"
@@ -33,11 +35,17 @@ void FMovieSceneAnimMixerModule::StartupModule()
 
 	CVarDefaultAnimNextInjectionSite->Set(*GetMutableDefault<UMovieSceneAnimMixerSettings>()->DefaultInjectionSite.ToString(), ECVF_SetByProjectSetting);
 	
+	IModularFeatures::Get().RegisterModularFeature(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName(), this);
 }
 
 void FMovieSceneAnimMixerModule::ShutdownModule()
 {
+	IModularFeatures::Get().UnregisterModularFeature(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName(), this);
+}
 
+void FMovieSceneAnimMixerModule::ApplySequencerMixedPose(FPoseContext& Output, FName InTargetName) const
+{
+	FAnimNode_SequencerMixerTarget::ApplySequencerMixedPose(Output, InTargetName);
 }
 
 }

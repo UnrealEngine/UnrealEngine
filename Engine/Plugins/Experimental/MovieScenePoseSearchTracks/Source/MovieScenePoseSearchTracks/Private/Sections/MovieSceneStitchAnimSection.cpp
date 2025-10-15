@@ -395,8 +395,6 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 		.Add(BuiltInComponents->BoundObjectResolver, UMovieSceneSkeletalAnimationSystem::ResolveSkeletalMeshComponentBinding)
 		.AddConditional(BuiltInComponents->WeightChannel, &Weight, Weight.HasAnyData())
 		.AddTag(TrackComponents->Tags.AnimMixerPoseProducer)
-		.Add(AnimMixerComponents->Priority, MixedAnimationPriority)
-		.Add(AnimMixerComponents->Target, MixedAnimationTarget)
 		.Add(AnimMixerComponents->Task, EvalTask)
 		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
 		.AddTag(AnimMixerComponents->Tags.RequiresBlending)

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IAnimGraphRuntime_SequencerMixerTargetConnector.h"
 #include "Modules/ModuleInterface.h"
 #include "HAL/IConsoleManager.h"
 
@@ -23,11 +24,14 @@ namespace UE::MovieScene
 	
 	extern MOVIESCENEANIMMIXER_API FAutoConsoleVariableRef CVarDefaultAnimNextInjectionSite;
 
-class FMovieSceneAnimMixerModule : public IModuleInterface
+class FMovieSceneAnimMixerModule : public IModuleInterface, public IAnimGraphRuntime_SequencerMixerTargetConnector
 {
 	// IModuleInterface interface
 	MOVIESCENEANIMMIXER_API virtual void StartupModule() override;
 	MOVIESCENEANIMMIXER_API virtual void ShutdownModule() override;
+	
+	virtual void ApplySequencerMixedPose(FPoseContext& Output, FName InTargetName) const override;
+
 };
 
 }

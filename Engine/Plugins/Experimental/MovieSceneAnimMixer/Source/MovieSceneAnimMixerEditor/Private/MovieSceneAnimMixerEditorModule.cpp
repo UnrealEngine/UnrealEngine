@@ -2,6 +2,8 @@
 
 #include "MovieSceneAnimMixerEditorModule.h"
 
+#include "AnimBlueprintExtension_SequencerMixerTarget.h"
+#include "IAnimGraph_SequencerMixerTargetConnector.h"
 #include "ISequencerModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -84,6 +86,8 @@ namespace UE::MovieScene
 	{
 		using namespace UE::Sequencer;
 
+		IModularFeatures::Get().RegisterModularFeature(IAnimGraph_SequencerMixerTargetConnector::GetModularFeatureName(), this);
+
 		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>(SequencerModuleName.Resolve());
 		AnimationTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic( &FAnimationMixerTrackEditor::CreateTrackEditor));
 
@@ -96,6 +100,13 @@ namespace UE::MovieScene
 		{
 			SequencerModule->UnregisterTrackModel(AnimationTrackEditorHandle);
 		}
+
+		IModularFeatures::Get().UnregisterModularFeature(IAnimGraph_SequencerMixerTargetConnector::GetModularFeatureName(), this);
+	}
+
+	void FMovieSceneAnimMixerEditorModule::GetSequencerMixerTargetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const
+	{
+		OutExtensions.Add(UAnimBlueprintExtension_SequencerMixerTarget::StaticClass());
 	}
 }
 

@@ -184,10 +184,28 @@ void UMovieSceneAnimationBaseTransformDecoration::ExtendEntityImpl(UMovieSceneEn
 void UMovieSceneAnimationSectionDecoration::ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)
 {
 	using namespace UE::MovieScene;
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+
+	UMovieSceneAnimationMixerTrack* AnimationMixerTrack = GetTypedOuter<UMovieSceneAnimationMixerTrack>();
+
+	TInstancedStruct<FMovieSceneMixedAnimationTarget> Target;
+	if (AnimationMixerTrack != nullptr && AnimationMixerTrack->MixedAnimationTarget.IsValid())
+	{
+		Target = AnimationMixerTrack->MixedAnimationTarget;
+	}
+	else
+	{
+		Target = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
+	}
+
+	UMovieSceneSection* SectionOuter = GetTypedOuter<UMovieSceneSection>();
 
 	OutImportedEntity->AddBuilder(
 		FEntityBuilder()
 		.AddTag(FMovieSceneTracksComponentTypes::Get()->Tags.AnimMixerPoseProducer)
+		.Add(AnimMixerComponents->Target, Target)		
+		.Add(AnimMixerComponents->Priority, SectionOuter ? SectionOuter->GetRowIndex() : GetRowSortOrder())
+		.AddMutualComponents()
 	);
 }
 

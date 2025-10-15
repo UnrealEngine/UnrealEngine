@@ -40,11 +40,16 @@ void FAnimNode_SequencerMixerTarget::Evaluate_AnyThread(FPoseContext& Output)
 {
 	SourcePose.Evaluate(Output);
 
+	ApplySequencerMixedPose(Output, TargetName);
+}
+
+void FAnimNode_SequencerMixerTarget::ApplySequencerMixedPose(FPoseContext& Output, FName InTargetName)
+{
 	UAnimInstance* AnimInstance = Cast<UAnimInstance>(Output.GetAnimInstanceObject());
 	
 	const FAnimSubsystem_SequencerMixer& MixerSubsystem = AnimInstance->GetSubsystem<FAnimSubsystem_SequencerMixer>();
 	
-	const TSharedPtr<FAnimNextEvaluationTask>* MixerTask = MixerSubsystem.GetEvalTask(TargetName);
+	const TSharedPtr<FAnimNextEvaluationTask>* MixerTask = MixerSubsystem.GetEvalTask(InTargetName);
 	if (!MixerTask || !MixerTask->IsValid())
 	{
 		return;
@@ -105,5 +110,4 @@ void FAnimNode_SequencerMixerTarget::Evaluate_AnyThread(FPoseContext& Output)
 	FGenerationTools::RemapPose(ResultPose.LODPose, Output);
 	Output.Curve.CopyFrom(ResultPose.Curves);
 	FGenerationTools::RemapAttributes(ResultPose.LODPose, ResultPose.Attributes, Output);
-
 }

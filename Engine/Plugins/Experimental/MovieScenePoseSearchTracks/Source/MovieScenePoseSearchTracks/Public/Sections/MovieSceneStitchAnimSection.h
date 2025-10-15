@@ -8,7 +8,6 @@
 #include "Channels/MovieSceneFloatChannel.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "StructUtils/InstancedStruct.h"
-#include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "Animation/AnimationAsset.h"
 #include "EvaluationVM/EvaluationTask.h"
@@ -130,12 +129,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Stitch")
 	FTransform TargetTransform;
-
-	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
-	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
-
-	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
-	int32 MixedAnimationPriority = 0;
 
 	/** The weight curve for this animation section */
 	UPROPERTY()
