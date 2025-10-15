@@ -244,6 +244,15 @@ public:
 	UE_DEPRECATED(5.2, "This method will be removed soon. It shouldn't be needed anymore.")
 	UE_API void UpdateFNames();
 
+	/**
+	 * Builds a list of available curves on the Skeletal Mesh provided, including its skeleton.
+	 * This internally adds a merged set of curves that are found on the skeleton and the skeletal mesh itself.
+	 * @param InSkeletalMesh The Skeletal Mesh to get the list of curves for.
+	 * @param OutCurveNames The list of curve names that have been found.
+	 */
+	UE_API static void BuildCurveList(USkeletalMesh* InSkeletalMesh, TArray<FName>& OutCurveNames);
+
+
 protected:
 	/**
 	 * The path to the skeletal mesh that this model was trained on.

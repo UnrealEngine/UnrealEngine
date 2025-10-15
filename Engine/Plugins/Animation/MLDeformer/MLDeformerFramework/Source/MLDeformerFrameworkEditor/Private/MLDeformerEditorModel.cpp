@@ -1771,21 +1771,7 @@ namespace UE::MLDeformer
 		check(Model->GetSkeletalMesh());
 
 		TArray<FName> CurveList;
-		if (Model->GetSkeletalMesh()->GetSkeleton())
-		{
-			Model->GetSkeletalMesh()->GetSkeleton()->GetCurveMetaDataNames(CurveList);
-		}
-
-		const UAnimCurveMetaData* SkelMeshCurveData = Model->GetSkeletalMesh()->GetAssetUserData<UAnimCurveMetaData>();
-		if (SkelMeshCurveData)
-		{
-			TArray<FName> SkelMeshCurveNames;
-			SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
-			for (const FName CurveName : SkelMeshCurveNames)
-			{
-				CurveList.AddUnique(CurveName);
-			}
-		}
+		UMLDeformerInputInfo::BuildCurveList(Model->GetSkeletalMesh(), CurveList);
 		
 		const USkeleton* Skeleton = Model->GetSkeletalMesh()->GetSkeleton();
 		check(Skeleton);

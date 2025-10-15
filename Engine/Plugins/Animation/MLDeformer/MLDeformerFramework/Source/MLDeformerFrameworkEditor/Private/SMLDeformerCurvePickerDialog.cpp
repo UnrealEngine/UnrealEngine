@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMLDeformerCurvePickerDialog.h"
+#include "MLDeformerInputInfo.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/SListView.h"
 #include "Dialog/SCustomDialog.h"
@@ -148,22 +149,9 @@ namespace UE::MLDeformer
 		CurveListView->Clear();
 
 		TArray<FName> CurveNames;
-		const UAnimCurveMetaData* SkelMeshCurveData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
-		if (SkelMeshCurveData)
+		if (SkeletalMesh.IsValid())
 		{
-			TArray<FName> SkelMeshCurveNames;
-			SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
-			CurveNames.Append(SkelMeshCurveNames);
-		}
-		
-		if (SkeletalMesh->GetSkeleton())
-		{
-			TArray<FName> SkeletonCurveNames;
-			SkeletalMesh->GetSkeleton()->GetCurveMetaDataNames(SkeletonCurveNames);
-			for (const FName& CurveName : SkeletonCurveNames)
-			{
-				CurveNames.AddUnique(CurveName);
-			}
+			UMLDeformerInputInfo::BuildCurveList(SkeletalMesh.Get(), CurveNames);
 		}
 
 		for (const FName CurveName : CurveNames)

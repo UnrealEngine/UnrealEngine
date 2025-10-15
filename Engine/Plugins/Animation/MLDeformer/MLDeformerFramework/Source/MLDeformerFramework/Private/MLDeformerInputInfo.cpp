@@ -147,7 +147,7 @@ void UMLDeformerInputInfo::SetNumTargetVertices(int32 NumVerts)
 
 bool UMLDeformerInputInfo::IsCompatible(const USkeletalMeshComponent* InSkeletalMeshComponent) const
 {
-	const USkeletalMesh* ComponentSkeletalMesh = Cast<USkeletalMesh>(InSkeletalMeshComponent->GetSkinnedAsset());
+	USkeletalMesh* ComponentSkeletalMesh = Cast<USkeletalMesh>(InSkeletalMeshComponent->GetSkinnedAsset());
 	if (SkeletalMesh.IsNull())
 	{
 		return true;
@@ -175,10 +175,11 @@ bool UMLDeformerInputInfo::IsCompatible(const USkeletalMeshComponent* InSkeletal
 	}
 
 	// Verify that all required curves are there.
-	const FBlendedHeapCurve& Curves = InSkeletalMeshComponent->GetAnimCurves();
+	TArray<FName> CurveList;
+	BuildCurveList(ComponentSkeletalMesh, CurveList);
 	for (const FName CurveName : CurveNames)
 	{
-		if (!Curves.HasElement(CurveName))
+		if (!CurveList.Contains(CurveName))
 		{
 			return false;
 		}
@@ -207,9 +208,36 @@ bool UMLDeformerInputInfo::IsCompatible(USkeletalMesh* InSkeletalMesh) const
 	return true;
 }
 
+void UMLDeformerInputInfo::BuildCurveList(USkeletalMesh* InSkeletalMesh, TArray<FName>& OutCurveNames)
+{
+	TSet<FName> UniqueNames;
+	if (InSkeletalMesh)
+	{
+		// Collect all curves on the skeleton.
+		const USkeleton* Skeleton = InSkeletalMesh->GetSkeleton();
+		if (Skeleton)
+		{
+			TArray<FName> SkeletonCurveNames;
+			Skeleton->GetCurveMetaDataNames(SkeletonCurveNames);
+			UniqueNames.Append(SkeletonCurveNames);
+		}
+
+		// Collect all curves on the skeletal mesh.
+		TArray<FName> MeshCurveNames;
+		const UAnimCurveMetaData* SkelMeshCurveData = InSkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+		if (SkelMeshCurveData)
+		{
+			TArray<FName> SkelMeshCurveNames;
+			SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
+			UniqueNames.Append(SkelMeshCurveNames);
+		}
+	}
+	OutCurveNames = UniqueNames.Array();
+}
+
 FString UMLDeformerInputInfo::GenerateCompatibilityErrorString(const USkeletalMeshComponent* InSkeletalMeshComponent) const
 {
-	const USkeletalMesh* ComponentSkeletalMesh = Cast<USkeletalMesh>(InSkeletalMeshComponent->GetSkinnedAsset());
+	USkeletalMesh* ComponentSkeletalMesh = Cast<USkeletalMesh>(InSkeletalMeshComponent->GetSkinnedAsset());
 	if (ComponentSkeletalMesh == nullptr)
 	{
 		return FString();
@@ -228,12 +256,13 @@ FString UMLDeformerInputInfo::GenerateCompatibilityErrorString(const USkeletalMe
 	}
 
 	// Verify that all required curves are there.
-	const FBlendedHeapCurve& Curves = InSkeletalMeshComponent->GetAnimCurves();
+	TArray<FName> CurveList;
+	BuildCurveList(ComponentSkeletalMesh, CurveList);
 	for (const FName CurveName : CurveNames)
 	{
-		if (!Curves.HasElement(CurveName))
+		if (!CurveList.Contains(CurveName))
 		{
-			ErrorString += FString::Format(TEXT("Required curve '{0}' is missing.\n"), {*CurveName.ToString()});
+			ErrorString += FString::Format(TEXT("Required curve '{0}' is missing.\n"), { *CurveName.ToString() });
 		}
 	}
 	
@@ -279,12 +308,13 @@ FString UMLDeformerInputInfo::GenerateCompatibilityErrorString(USkeletalMesh* In
 	}
 
 	// Verify that all required curves are there.
-	USkeleton* Skeleton = InSkeletalMesh->GetSkeleton();
+	TArray<FName> CurveList;
+	BuildCurveList(InSkeletalMesh, CurveList);
 	for (const FName CurveName : CurveNames)
 	{
-		if (Skeleton->GetCurveMetaData(CurveName) == nullptr)
+		if (!CurveList.Contains(CurveName))
 		{
-			ErrorString += FString::Format(TEXT("Required curve '{0}' is missing.\n"), {*CurveName.ToString()});
+			ErrorString += FString::Format(TEXT("Required curve '{0}' is missing.\n"), { *CurveName.ToString() });
 		}
 	}
 	
