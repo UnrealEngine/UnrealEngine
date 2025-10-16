@@ -56,7 +56,7 @@ public:
 	bool bKeepFbxNamespace = false;
 
 	/** Whether to use the uFBX parser. */
-	UPROPERTY(EditAnywhere, Category = "Fbx Translator", meta = (EditCondition = "bDisplayUfbxParser", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Fbx Translator", meta = (EditCondition = "bDisplayUfbxParser", EditConditionHides, DisplayName="Use ufbx translator (Experimental)", Tooltip = "If enabled, the ufbx SDK is used instead of the FBX SDK. This feature is experimental"))
 	bool bUseUfbxParser = false;
 
 	/* Use to enable or not the UEFN UI */

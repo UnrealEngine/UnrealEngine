@@ -85,6 +85,16 @@ namespace Convert
 
 		return Result;
 	}
+
+	inline FMatrix ConvertMatrix(const ufbx_matrix& Matrix)
+	{
+		return FMatrix(
+			ConvertVec3(Matrix.cols[0]),
+			ConvertVec3(Matrix.cols[1]),
+			ConvertVec3(Matrix.cols[2]),
+			ConvertVec3(Matrix.cols[3])
+		);
+	}
 };
 
 }

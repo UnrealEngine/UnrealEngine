@@ -152,10 +152,10 @@ namespace UE::Interchange::Private
 					const TArray<FUVID>& UvIndexMap = UVIndexMap[UvLayerIndex];
 
 					Builder.AppendUVTriangle(TriangleId, 
-					                                 UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[0]]],
-					                                 UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[1]]],
-					                                 UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[2]]],
-					                                 UvLayerIndex);
+						UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[0]]],
+						UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[1]]],
+						UvIndexMap[UvSet.vertex_uv.indices[TriangulatedIndices[2]]],
+						UvLayerIndex);
 				}
 #endif
 			}
@@ -538,131 +538,53 @@ namespace UE::Interchange::Private
 		auto HandleMesh = [&Parser, &MeshDescription, &OutJointUniqueNames, Element](FFaceCollector& FaceCollector)
 		{
 
-		TRACE_CPUPROFILER_EVENT_SCOPE(Interchange_ImportSkin);
-		FSkeletalMeshAttributes SkeletalMeshAttributes(MeshDescription);
-		SkeletalMeshAttributes.Register(true);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Interchange_ImportSkin);
+			FSkeletalMeshAttributes SkeletalMeshAttributes(MeshDescription);
+			SkeletalMeshAttributes.Register(true);
 
-		//Import vertex Attribute from all mesh layer vertex color
-		// GetVertexAttributeFromMeshVertexColor(*MeshDescription, Mesh);
+			using namespace UE::AnimationCore;
+			TMap<FVertexID, TArray<FBoneWeight>> RawBoneWeights;
+							
+			//Add the influence data in the skeletalmesh description
+			FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
 
-		using namespace UE::AnimationCore;
-		TMap<FVertexID, TArray<FBoneWeight>> RawBoneWeights;
-						
-		//Add the influence data in the skeletalmesh description
-		FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
+			const ufbx_mesh& Mesh = *ufbx_as_mesh(Element);
 
-		ufbx_mesh& Mesh = *ufbx_as_mesh(Element);
+			const ufbx_skin_deformer& Skin = *Mesh.skin_deformers[0];
 
-		ufbx_skin_deformer& Skin = *Mesh.skin_deformers[0];
-
-		const int32 ClusterCount = Skin.clusters.count;
-		TArray<ufbx_node*> SortedJoints;
-		SortedJoints.Reserve(ClusterCount);
-		OutJointUniqueNames.Reserve(ClusterCount);
-
-		
-		for (int32 VertexIndex = 0; VertexIndex < Skin.vertices.count; ++VertexIndex)
-		{
-			const ufbx_skin_vertex& SkinVertex  = Skin.vertices[VertexIndex];
-			FVertexID VertexID = FaceCollector.VertexMapping[VertexIndex];
-
-			// #ufbx_todo: reuse array
-			TArray<FBoneWeight> BoneWeights;
-
-			for (uint32 WeightIndex = 0; WeightIndex < SkinVertex.num_weights; ++WeightIndex)
+			const int32 ClusterCount = Skin.clusters.count;
+			TArray<const ufbx_node*> SortedJoints;
+			SortedJoints.Reserve(ClusterCount);
+			OutJointUniqueNames.Reserve(ClusterCount);
+			
+			for (int32 VertexIndex = 0; VertexIndex < Skin.vertices.count; ++VertexIndex)
 			{
-				ufbx_skin_weight SkinWeight = Skin.weights[SkinVertex.weight_begin+WeightIndex];
+				const ufbx_skin_vertex& SkinVertex  = Skin.vertices[VertexIndex];
+				const FVertexID VertexID = FaceCollector.VertexMapping[VertexIndex];
 
-				ufbx_node* BoneNode = Skin.clusters[SkinWeight.cluster_index]->bone_node;
-				double Weight = SkinWeight.weight;
+				// #ufbx_todo: reuse array
+				TArray<FBoneWeight> BoneWeights;
 
-				int32 BoneIndex = -1;
-				if (BoneNode && !SortedJoints.Find(BoneNode, BoneIndex))
+				for (uint32 WeightIndex = 0; WeightIndex < SkinVertex.num_weights; ++WeightIndex)
 				{
-					BoneIndex = SortedJoints.Add(BoneNode);
-					FString JointNodeUniqueID = Parser.GetBoneNodeUid(*BoneNode);
-					OutJointUniqueNames.Add(JointNodeUniqueID);
+					const ufbx_skin_weight SkinWeight = Skin.weights[SkinVertex.weight_begin+WeightIndex];
+
+					const ufbx_node* BoneNode = Skin.clusters[SkinWeight.cluster_index]->bone_node;
+					double Weight = SkinWeight.weight;
+
+					int32 BoneIndex = -1;
+					if (BoneNode && !SortedJoints.Find(BoneNode, BoneIndex))
+					{
+						BoneIndex = SortedJoints.Add(BoneNode);
+						FString JointNodeUniqueID = Parser.GetBoneNodeUid(*BoneNode);
+						OutJointUniqueNames.Add(JointNodeUniqueID);
+					}
+
+					BoneWeights.Add(FBoneWeight(BoneIndex, (float)Weight));
 				}
 
-				BoneWeights.Add(FBoneWeight(BoneIndex, (float)Weight));
+				VertexSkinWeights.Set(VertexID, BoneWeights);
 			}
-			
-			VertexSkinWeights.Set(VertexID, BoneWeights);
-		}
-
-		// create influences for each cluster
-		// for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
-		// {
-		// 	ufbx_skin_cluster& Cluster = *Skin.clusters[ClusterIndex];
-		// 	// #ufbx_todo: ?
-		// 	// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
-		// 	// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
-		// 	// Unreal importer should skip these clusters.
-		//
-		// 	ufbx_node* BoneNode = Cluster.bone_node;
-		//
-		// 	// find the bone index
-		// 	int32 BoneIndex = -1;
-		// 	if (!SortedJoints.Find(BoneNode, BoneIndex))
-		// 	{
-		// 		BoneIndex = SortedJoints.Add(BoneNode);
-		// 		FString JointNodeUniqueID = Parser.GetElementName(BoneNode->element, true);
-		// 		OutJointUniqueNames.Add(JointNodeUniqueID);
-		// 	}
-		//
-		// 	
-		//
-		// 	//	get the vertex indices
-		// 	int32 ControlPointIndicesCount = Cluster->GetControlPointIndicesCount();
-		// 	int32* ControlPointIndices = Cluster->GetControlPointIndices();
-		// 	double* Weights = Cluster->GetControlPointWeights();
-		//
-		// 	//	for each vertex index in the cluster
-		// 	for (int32 ControlPointIndex = 0; ControlPointIndex < ControlPointIndicesCount; ++ControlPointIndex)
-		// 	{
-		// 		FVertexID VertexID(ControlPointIndices[ControlPointIndex] + VertexOffset);
-		// 		if (!ensure(MeshDescription->IsVertexValid(VertexID)))
-		// 		{
-		// 			//Invalid Influence
-		// 			continue;
-		// 		}
-		// 		float Weight = static_cast<float>(Weights[ControlPointIndex]);
-		//
-		// 		TArray<FBoneWeight> *BoneWeights = RawBoneWeights.Find(VertexID);
-		// 		if (BoneWeights)
-		// 		{
-		// 			// Do we already have a weight for this bone? Keep the greater weight.
-		// 			bool bShouldAdd = true;
-		// 			for (int32 WeightIndex = 0; WeightIndex < BoneWeights->Num(); WeightIndex++)
-		// 			{
-		// 				FBoneWeight &BoneWeight = (*BoneWeights)[WeightIndex];
-		// 				if (BoneWeight.GetBoneIndex() == BoneIndex)
-		// 				{
-		// 					if (BoneWeight.GetWeight() < Weight)
-		// 					{
-		// 						BoneWeight.SetWeight(Weight);
-		// 					}
-		// 					bShouldAdd = false;
-		// 					break;
-		// 				}
-		// 			}
-		// 			if (bShouldAdd)
-		// 			{
-		// 				BoneWeights->Add(FBoneWeight(BoneIndex, Weight));
-		// 			}
-		// 		}
-		// 		else
-		// 		{
-		// 			RawBoneWeights.Add(VertexID).Add(FBoneWeight(BoneIndex, Weight));
-		// 		}
-		// 	}
-		// }
-		// Add all the raw bone weights. This will cause the weights to be sorted and re-normalized after culling to max influences.
-		// for (const TTuple<FVertexID, TArray<FBoneWeight>> &Item: RawBoneWeights)
-		// {
-		// 	VertexSkinWeights.Set(Item.Key, Item.Value);
-		// }
-
 		};
 
 		if (!UfbxMeshInernal::FetchMesh(Parser, MeshDescription, Element, MeshGlobalTransform, HandleMesh))
