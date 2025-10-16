@@ -39,6 +39,7 @@ namespace UE::UnifiedError::StreamableManager
 	public:
 		FString DebugName;
 		TArray<FSoftObjectPath> RequestedAssets;
+		bool bAttemptedDownload = false;
 	};
 	
 }
@@ -58,8 +59,9 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::Streamabl
 {
 	Writer.BeginObject(); 
 	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(RequestDebugName: {DebugName}, RequestedAssets: {RequestedAssets})"));
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(RequestDebugName: {DebugName}, AttemptedDownload:{AttemptedDownload}, RequestedAssets: {RequestedAssets})"));
 	Writer.AddString(ANSITEXTVIEW("DebugName"), Context.DebugName);
+	Writer.AddBool(ANSITEXTVIEW("AttemptedDownload"), Context.bAttemptedDownload);
 	Writer.BeginArray(ANSITEXTVIEW("RequestedAssets"));
 	for (const FSoftObjectPath& RequestedAsset : Context.RequestedAssets )
 	{

@@ -1270,7 +1270,7 @@ void FStreamableHandle::SetError(const UE::UnifiedError::FError& InError)
 	{
 		Error = InError;
 		// add some additional context for this specific request 
-		UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext RequestContext = { DebugName, RequestedAssets };
+		UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext RequestContext = { DebugName, RequestedAssets, DownloadCachePin.IsValid() };
 		Error->PushErrorContext(MoveTemp(RequestContext), UE::UnifiedError::EDetailFilter::Default);
 
 		SetErrorOnParents(Error.GetValue());
