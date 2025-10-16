@@ -313,10 +313,6 @@ FCapsuleLight GetCapsule( float3 ToLight, FDeferredLightData LightData )
 	return Capsule;
 }
 
-#ifndef MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-#define MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT 0
-#endif
-
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Uses SubstrateDeferredLighting() instead
 FLightAccumulator AccumulateDynamicLighting(
 	float3 TranslatedWorldPosition, half3 CameraVector, FGBufferData GBuffer, half AmbientOcclusion,
