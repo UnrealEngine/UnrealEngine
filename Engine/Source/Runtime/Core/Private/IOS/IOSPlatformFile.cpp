@@ -1038,6 +1038,23 @@ FString FIOSPlatformFile::ConvertToPlatformPath(const FString& Filename, bool bF
 	return Result;
 }
 
+FString FIOSPlatformFile::GetSharedContainerURL(const TCHAR* AppGroupID)
+{
+	SCOPED_AUTORELEASE_POOL;
+	
+	NSString* GroupID = FString(AppGroupID).GetNSString();
+	NSURL *ContainerUrl = [[NSFileManager defaultManager]
+				  containerURLForSecurityApplicationGroupIdentifier:GroupID];
+	
+	if (ContainerUrl != nil)
+	{
+		NSLog(@"SharedContainer:%@", [ContainerUrl path]);
+		return FString([ContainerUrl path]);
+	}
+	
+	NSLog(@"No SharedContainer with AppGroupID:%@", GroupID);
+	return ""; 
+}
 
 /**
  * iOS platform file declaration

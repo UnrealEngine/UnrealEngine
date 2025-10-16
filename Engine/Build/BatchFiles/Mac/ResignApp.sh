@@ -1,8 +1,9 @@
-# !/bin/bash
+#!/bin/bash
 
 set -e
 
 FILES_TO_COPY=()
+EXT_PROFILES=()
 
 DoWork()
 {
@@ -56,7 +57,7 @@ DoWork()
 	if [[ ! -z "$MARKETING_VERSION" ]]; then
 		oldmarketingversion=$(/usr/libexec/PlistBuddy -c "Print:CFBundleShortVersionString" "$TARGET/Info.plist")	
 		echo "Changing Marketing Version from $oldmarketingversion to $MARKETING_VERSION"
-		/usr/libexec/PlistBuddy -c "Set:CFBundleShortVersionString $BUNDLE" "$TARGET/Info.plist"
+		/usr/libexec/PlistBuddy -c "Set:CFBundleShortVersionString $MARKETING_VERSION" "$TARGET/Info.plist"
 	fi
 
 	if [[ ! -z "$BUNDLE_VERSION" ]]; then
@@ -74,7 +75,7 @@ DoWork()
     do
         COPY_FILE_NAME=$(basename ${COPY_FILE_PATH});
         echo "Copying $COPY_FILE_PATH to $TARGET/$COPY_FILE_NAME"
-        cp $COPY_FILE_PATH "$TARGET/$COPY_FILE_NAME"
+        cp "$COPY_FILE_PATH" "$TARGET/$COPY_FILE_NAME"
     done
 
 	echo "------------------------------------------------------------------------------"
@@ -92,6 +93,15 @@ DoWork()
 			fi    
 	
 			if [[ -f "$line/embedded.mobileprovision" ]]; then
+				# find the correct mobileprovision file
+				for profile in "${!EXT_PROFILES[@]}"; do
+					if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]] && [[ "$line" == *"$profile"* ]]; then
+						PROFILE_PATH="${EXT_PROFILES[$profile]}"
+						echo "Copying appex $PROFILE_PATH profile into $line.."
+						cp "$PROFILE_PATH" "$line/embedded.mobileprovision"
+					fi
+				done
+
 				if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]] && [[ ! -z "$MOBILEAPPEXPROV" ]]; then
 					echo "Copying appex $MOBILEAPPEXPROV profile into $line.."
 					cp "$MOBILEAPPEXPROV" "$line/embedded.mobileprovision"
@@ -193,7 +203,11 @@ Help()
 	echo "  -p | --provision <path to .mobileprovision>"
 	echo "     Path to the .mobileprovision file to sign with"
 	echo "  -pe | --provisionappex <path to .mobileprovision>"
-	echo "     Path to the .mobileprovision file for the app extension to sign with"
+	echo "     Path to the .mobileprovision file for the app extension to sign"
+	echo "  -px <ExtBundleName>=<path to .mobileprovision>"
+	echo "     Path to the .mobileprovision file for the app extension to sign to specified extension name under Build/IOS/Extensions"
+	echo "     Can be repeated for each extension within the app"
+	echo "       ie: '-px NotifService=/Users/auser/notifservice.mobileprovision'"
 	echo "  -b | --bundleid"
 	echo "     Bundle ID to use in the app, repleacing existing bundle ID"
 	echo "  -mv | --marketingversion"
@@ -234,6 +248,20 @@ while [[ $# -gt 0 ]]; do
 	  ;;
 	-pe|--provisionappex)
 	  MOBILEAPPEXPROV="$2"
+	  echo "App extension param '-pe' is deprecated. Please use '-px'"
+	  shift # past argument
+	  shift # past value
+	  ;;
+	-px)
+	  EXT_TO_PROFILE="$2"
+	  if [[ $EXT_TO_PROFILE != *=* ]]; then
+		  echo "Invalid extension mobileprovision param. Aborting..."
+		  exit 1
+	  fi
+	  key=${EXT_TO_PROFILE%%=*}
+	  val=${EXT_TO_PROFILE#*=}
+	  EXT_PROFILES["$key"]="$val"
+	  printf 'key=[%s] val=[%s]\n' "${key}" "${val}"
 	  shift # past argument
 	  shift # past value
 	  ;;

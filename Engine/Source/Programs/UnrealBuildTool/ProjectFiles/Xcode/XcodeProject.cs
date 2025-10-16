@@ -1011,15 +1011,26 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 	class XcodeCopyAppExtFilesBuildPhase : XcodeBuildPhase
 	{
 		private XcodeFileCollection FileCollection;
+		private ExtensionConfig ExtConfig;
 
-		public XcodeCopyAppExtFilesBuildPhase(XcodeFileCollection FileCollection)
+		public XcodeCopyAppExtFilesBuildPhase(XcodeFileCollection FileCollection, ExtensionConfig ExtConfig)
 			: base("Embed Foundation Extensions", "PBXCopyFilesBuildPhase")
 		{
 			this.FileCollection = FileCollection;
+			this.ExtConfig = ExtConfig ?? new ExtensionConfig();
 
-			// MiscItems.Add($"dstPath = \"${{EXTENSIONS_FOLDER_PATH}}\";");
-			MiscItems.Add($"dstPath = \"\";");
-			MiscItems.Add($"dstSubfolderSpec = 13;");
+			string ExtType = this.ExtConfig.ExtensionType ?? "";
+			if (ExtType == "BackgroundAssets")
+			{
+				MiscItems.Add($"dstPath = \"${{EXTENSIONS_FOLDER_PATH}}\";");
+				MiscItems.Add($"dstSubfolderSpec = 16;");
+			}
+			else
+			{
+				MiscItems.Add($"dstPath = \"\";");
+				MiscItems.Add($"dstSubfolderSpec = 13;");
+			}
+
 			MiscItems.Add($"name = \"{Name}\";");
 		}
 
@@ -1086,6 +1097,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine(3, $"baseConfigurationReference = {Xcconfig.Guid} /* {Xcconfig.Name}.xcconfig */;");
 			}
 			Content.WriteLine(3, "buildSettings = {");
+			Content.WriteLine(4, "SWIFT_VERSION = 5.0;");
 			if (bIncludeAllPlatforms)
 			{
 				Content.WriteLine(4, $"SUPPORTED_PLATFORMS = \"macosx iphonesimulator iphoneos appletvsimulator appletvos xros xrsimulator\";");
@@ -1441,7 +1453,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							String AppExtPlist = DI.FullName + "/Info.plist";
 							PListHelper PlistDoc = PListHelper.CreateFromFile(AppExtPlist);
 							
-							XcodeCopyAppExtFilesBuildPhase EmbedAppExt = new XcodeCopyAppExtFilesBuildPhase(Project.FileCollection);
+							XcodeCopyAppExtFilesBuildPhase EmbedAppExt = new XcodeCopyAppExtFilesBuildPhase(Project.FileCollection, ExtConfig);
 							
 							// Get the source files
 							foreach (FileSystemInfo FSI in DI.EnumerateFileSystemInfos())

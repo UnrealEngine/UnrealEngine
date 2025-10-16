@@ -590,7 +590,7 @@ namespace iPhonePackager
 			Rules2.Add(".*\\.dSYM($|/)", CreateResource(11));
 			Rules2.Add("^", CreateResource(20));
 			Rules2.Add("^(.*/)?\\.DS_Store$", CreateOmittedResource(2000));
-			Rules2.Add("^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/", CreateNestedResource(10));
+			Rules2.Add("^(Frameworks|SharedFrameworks|PlugIns|Extensions|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/", CreateNestedResource(10));
 			Rules2.Add("^.*", true);
 			Rules2.Add("^.*\\.lproj/", CreateOptionalResource(1000));
 			Rules2.Add("^.*\\.lproj/locversion.plist$", CreateOmittedResource(1100));
