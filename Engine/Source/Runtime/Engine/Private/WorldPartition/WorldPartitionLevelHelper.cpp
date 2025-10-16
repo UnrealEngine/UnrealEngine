@@ -875,7 +875,15 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 					{
 						if (!Value.IsNull() && Value.GetAssetPathString().Equals(SourceWorldPath, ESearchCase::IgnoreCase))
 						{
-							OuterWorld->GetWorldPartition()->ConvertContainerPathToEditorPath(PackageObjectMapping->ContainerID, FSoftObjectPath(Value), Value);
+							if (OuterWorld->GetWorldPartition())
+							{
+								OuterWorld->GetWorldPartition()->ConvertContainerPathToEditorPath(PackageObjectMapping->ContainerID, FSoftObjectPath(Value), Value);
+							}
+							else
+							{
+								// Remap container path to source world path + container id
+								Value = RemapActorPath(PackageObjectMapping->ContainerID, SourceOuterWorldPath, Value);
+							}
 						}
 					});
 					FixupArchive.Fixup(Actor);
