@@ -6356,6 +6356,10 @@ void FRigConnectorElementDetails::CustomizeSettings(IDetailLayoutBuilder& Detail
 			.AddProperty(SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, Rules)))
 			.IsEnabled(!IsAnyConnectorImported());
 	}
+
+	SettingsCategory
+		.AddProperty(SettingsHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRigConnectorSettings, Description)))
+		.IsEnabled(!IsAnyConnectorImported());
 }
 
 void FRigConnectorElementDetails::CustomizeConnectorTargets(IDetailLayoutBuilder& DetailBuilder)
@@ -6634,6 +6638,13 @@ void FRigConnectionRuleDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InSt
 	FString FirstObjectValue;
 	for (int32 Index = 0; Index < Objects.Num(); Index++)
 	{
+		const UObject* Object = Objects[Index];
+		if (!Object)
+		{
+			// Keep, for some reason these can go invalid in certain cases
+			continue;
+		}
+
 		FString ObjectValue;
 		if(InStructPropertyHandle->GetPerObjectValue(Index, ObjectValue) == FPropertyAccess::Result::Success)
 		{
@@ -6652,7 +6663,7 @@ void FRigConnectionRuleDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InSt
 		}
 
 		// only enable editing of the rule if the widget is nested under a wrapper object (a rig element)
-		if(Objects[Index]->IsA<URigVMDetailsViewWrapperObject>())
+		if(Object->IsA<URigVMDetailsViewWrapperObject>())
 		{
 			EnabledAttribute = true;
 		}

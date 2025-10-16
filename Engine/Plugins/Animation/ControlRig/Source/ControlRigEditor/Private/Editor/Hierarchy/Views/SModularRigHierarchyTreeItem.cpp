@@ -378,13 +378,36 @@ FText SModularRigHierarchyTreeItem::GetName(bool bUseShortName) const
 
 FText SModularRigHierarchyTreeItem::GetItemTooltip() const
 {
-	const FText FullName = GetName(false);
-	const FText ShortName = GetName(true);
-	if(FullName.EqualTo(ShortName))
+	const FText Tooltip = [this]()
+		{	
+			constexpr bool bShortName = false;
+			const FText FullName = GetName(bShortName);
+
+			const UModularRig* ModularRig = Delegates.GetModularRig();
+			URigHierarchy* Hierarchy = ModularRig ? ModularRig->GetHierarchy() : nullptr;
+			const FRigConnectorElement* ConnectorElement = Hierarchy ? Cast<FRigConnectorElement>(Hierarchy->Find(ConnectorKey)) : nullptr;
+			if (ConnectorElement &&
+				!ConnectorElement->Settings.Description.IsEmpty())
+			{
+				const FText& ConnectorDescription = FText::FromString(ConnectorElement->Settings.Description);
+				return FText::Format(FText::FromString("{0}\n{1}"), FullName, ConnectorDescription);
+			}
+			else
+			{
+				return FullName;
+			}
+		}();
+
+	constexpr bool bShortName = true;
+	const FText ShortName = GetName(bShortName);
+	if (Tooltip.EqualTo(ShortName))
 	{
 		return FText();
 	}
-	return FullName;
+	else
+	{
+		return Tooltip;
+	}
 }
 
 TArray<FRigElementKey> SModularRigHierarchyTreeItem::GetTargetKeys() const
