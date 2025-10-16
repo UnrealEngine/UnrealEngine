@@ -454,6 +454,12 @@ ULevel* FWorldPartitionLevelHelper::CreateEmptyLevelForRuntimeCell(const UWorldP
 	check(NewWorld->GetWorldSettings());
 	check(UWorld::FindWorldInPackage(CellPackage) == NewWorld);
 	check(InPackage || (NewWorld->GetPathName() == InWorldAssetName));
+	// Make sure to have the default brush in PIE to fix cases where the editor expect to have a default brush at index 1 in the level's actors array
+	if (InWorld->IsPlayInEditor())
+	{
+		NewWorld->RepairDefaultBrush();
+		check(NewWorld->GetDefaultBrush());
+	}
 	// We don't need the cell level's world setting to replicate
 	FSetActorReplicates SetActorReplicates(NewWorld->GetWorldSettings(), false);
 	

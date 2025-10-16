@@ -1831,6 +1831,7 @@ private:
 	FRemoveLevelFromWorldExtensionEvent RemoveLevelFromWorldExtensionEvent;
 
 	friend FWorldPartitionEvents;
+	friend class FWorldPartitionLevelHelper;
 
 #if WITH_EDITOR
 
