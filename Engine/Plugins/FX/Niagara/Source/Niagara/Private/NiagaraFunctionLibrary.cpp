@@ -78,8 +78,6 @@ UNiagaraComponent* CreateNiagaraSystem(UNiagaraSystem* SystemTemplate, UWorld* W
 			NiagaraComponent->SetAutoDestroy(bAutoDestroy);
 			NiagaraComponent->bAllowAnyoneToDestroyMe = true;
 			NiagaraComponent->SetVisibleInRayTracing(false);
-
-			UFXSystemComponent::OnNewFXSystemComponentCreated.Broadcast(NiagaraComponent);
 		}
 		else if (FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World))
 		{

@@ -79,9 +79,6 @@ DEFINE_STAT(STAT_ParticlesOverview_RT_CNC);
 
 DEFINE_LOG_CATEGORY(LogParticles);
 
-// Callback for when a new FX System Component object is created via anim notify, etc
-FNewFXSystemComponentCreatedEvent UFXSystemComponent::OnNewFXSystemComponentCreated;
-
 const FGuid FParticleSystemCustomVersion::GUID(0x4A56EB40, 0x10F511DC, 0x92D3347E, 0xB2C96AE7);
 // Register the custom version with core
 FCustomVersionRegistration GRegisterParticleSystemCustomVersion(FParticleSystemCustomVersion::GUID, FParticleSystemCustomVersion::LatestVersion, TEXT("ParticleSystemVer"));
