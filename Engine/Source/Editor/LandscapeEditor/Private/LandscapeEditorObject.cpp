@@ -511,7 +511,7 @@ void ULandscapeEditorObject::SetGizmoSnapMode(ELandscapeGizmoSnapType InSnapMode
 	if (SnapMode != ELandscapeGizmoSnapType::None)
 	{
 		// Ignore gizmo updates if landscape info is invalid (Ex. landscape is deleted after using Copy Tool)
-		if (CurrentGizmoActor.IsValid() && CurrentGizmoActor->TargetLandscapeInfo)
+		if (CurrentGizmoActor.IsValid() && CurrentGizmoActor->TargetLandscapeInfo.IsValid())
 		{
 			const FVector WidgetLocation = CurrentGizmoActor->GetActorLocation();
 			const FRotator WidgetRotation = CurrentGizmoActor->GetActorRotation();

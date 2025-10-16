@@ -1515,7 +1515,7 @@ EEditAction::Type FEdModeLandscape::GetActionEditCopy()
 		{
 			if (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo || GLandscapeEditRenderMode & (ELandscapeEditRenderMode::Select))
 			{
-				if (UISettings->CurrentGizmoActor.IsValid() && GizmoBrush && UISettings->CurrentGizmoActor->TargetLandscapeInfo)
+				if (UISettings->CurrentGizmoActor.IsValid() && GizmoBrush && UISettings->CurrentGizmoActor->TargetLandscapeInfo.IsValid())
 				{
 					Result = EEditAction::Process;
 				}
@@ -1541,7 +1541,7 @@ EEditAction::Type FEdModeLandscape::GetActionEditPaste()
 		{
 			if (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo || GLandscapeEditRenderMode & (ELandscapeEditRenderMode::Select))
 			{
-				if (UISettings->CurrentGizmoActor.IsValid() && GizmoBrush && UISettings->CurrentGizmoActor->TargetLandscapeInfo)
+				if (UISettings->CurrentGizmoActor.IsValid() && GizmoBrush && UISettings->CurrentGizmoActor->TargetLandscapeInfo.IsValid())
 				{
 					Result = EEditAction::Process;
 				}
@@ -1642,7 +1642,7 @@ bool FEdModeLandscape::ProcessEditCopy()
 
 			if (!CurrentlySelectedBPBrush)
 			{
-				bool IsSlowTask = IsSlowSelect(UISettings->CurrentGizmoActor->TargetLandscapeInfo);
+				bool IsSlowTask = IsSlowSelect(UISettings->CurrentGizmoActor->TargetLandscapeInfo.Get());
 				if (IsSlowTask)
 				{
 					GWarn->BeginSlowTask(LOCTEXT("BeginFitGizmoAndCopy", "Fit Gizmo to Selected Region and Copy Data..."), true);
@@ -1711,7 +1711,7 @@ bool FEdModeLandscape::ProcessEditPaste()
 
 			if (!CurrentlySelectedBPBrush)
 			{
-				bool IsSlowTask = IsSlowSelect(UISettings->CurrentGizmoActor->TargetLandscapeInfo);
+				bool IsSlowTask = IsSlowSelect(UISettings->CurrentGizmoActor->TargetLandscapeInfo.Get());
 				if (IsSlowTask)
 				{
 					GWarn->BeginSlowTask(LOCTEXT("BeginPasteGizmoDataTask", "Paste Gizmo Data..."), true);
@@ -3134,10 +3134,10 @@ FVector FEdModeLandscape::GetWidgetLocation() const
 
 	if (UISettings->CurrentGizmoActor.IsValid() && (GLandscapeEditRenderMode & ELandscapeEditRenderMode::Gizmo) && UISettings->CurrentGizmoActor->IsSelected())
 	{
-		if (UISettings->CurrentGizmoActor->TargetLandscapeInfo && UISettings->CurrentGizmoActor->TargetLandscapeInfo->GetLandscapeProxy())
+		if (UISettings->CurrentGizmoActor->TargetLandscapeInfo.IsValid() && UISettings->CurrentGizmoActor->TargetLandscapeInfo->GetLandscapeProxy())
 		{
 			// Apply Landscape transformation when it is available
-			ULandscapeInfo* LandscapeInfo = UISettings->CurrentGizmoActor->TargetLandscapeInfo;
+			ULandscapeInfo* LandscapeInfo = UISettings->CurrentGizmoActor->TargetLandscapeInfo.Get();
 			return UISettings->CurrentGizmoActor->GetActorLocation()
 				+ FQuatRotationMatrix(LandscapeInfo->GetLandscapeProxy()->GetActorQuat()).TransformPosition(FVector(0, 0, UISettings->CurrentGizmoActor->GetLength()));
 		}
