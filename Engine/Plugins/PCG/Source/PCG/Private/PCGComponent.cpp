@@ -3411,7 +3411,7 @@ void UPCGComponent::RefreshSchedulingPolicy()
 	}
 
 	// We should never create the scheduling policy when not in runtime generation mode.
-	if (SchedulingPolicyClass && !SchedulingPolicy && IsManagedByRuntimeGenSystem())
+	if (SchedulingPolicyClass && !SchedulingPolicy && IsManagedByRuntimeGenSystem() && !IsLocalComponent())
 	{
 		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects);
 		SchedulingPolicy = NewObject<UPCGSchedulingPolicyBase>(this, SchedulingPolicyClass, NAME_None, Flags);
