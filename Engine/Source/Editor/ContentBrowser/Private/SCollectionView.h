@@ -99,7 +99,7 @@ public:
 	void Construct( const FArguments& InArgs );
 
 	/** Returns true if there are no collections being presented in this widget. */
-	virtual bool IsEmpty() const;
+	bool IsEmpty();
 
 	/** Selects the specified collections */
 	void SetSelectedCollections(const TArray<FCollectionNameType>& CollectionsToSelect, const bool bEnsureVisible = true);

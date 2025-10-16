@@ -269,8 +269,15 @@ void SCollectionView::Construct( const FArguments& InArgs )
 	UpdateCollectionItems();
 }
 
-bool SCollectionView::IsEmpty() const
+bool SCollectionView::IsEmpty()
 {
+	// If the SCollectionView is hidden because it is empty, it won't tick, so we need to make sure AvailableCollections is up to date.
+	if (bQueueCollectionItemsUpdate)
+	{
+		bQueueCollectionItemsUpdate = false;
+		UpdateCollectionItems();
+	}
+
 	return AvailableCollections.IsEmpty();
 }
 
