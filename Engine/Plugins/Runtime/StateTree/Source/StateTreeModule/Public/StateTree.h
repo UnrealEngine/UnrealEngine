@@ -339,8 +339,10 @@ protected:
 	[[nodiscard]] UE_API bool Link();
 
 	UE_API virtual void PostLoad() override;
+
 #if WITH_EDITORONLY_DATA
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
 	UE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 
