@@ -693,6 +693,12 @@ void UDebugSkelMeshComponent::EnablePreview(bool bEnable, UAnimationAsset* Previ
 				SavedAnimScriptInstance = AnimScriptInstance;
 			}
 
+			// When this code path gets hit during undo/redo calls and we are previewing the same asset as before 
+			// we want to restore playback position and play state after SetAnimationAsset to avoid transacting actions reseting the state of anim editors
+			const bool bRestoreState = GIsTransacting && IsPreviewOn() && PreviewInstance->GetCurrentAsset() == PreviewAsset;
+			const bool bWasPlaying = PreviewInstance->IsPlaying();
+			const float PrevTime = PreviewInstance->GetCurrentTime();
+			
 			AnimScriptInstance = PreviewInstance;
 		    // restore previous state
 		    bDisableClothSimulation = bPrevDisableClothSimulation;
@@ -700,6 +706,12 @@ void UDebugSkelMeshComponent::EnablePreview(bool bEnable, UAnimationAsset* Previ
 			const bool bWasLooping = PreviewInstance->IsLooping();
 			PreviewInstance->SetAnimationAsset(PreviewAsset, bWasLooping);
 			
+			if (bRestoreState)
+			{
+				PreviewInstance->SetPosition(PrevTime, false);
+				PreviewInstance->SetPlaying(bWasPlaying);
+			}
+
 			// Reset to previous animation asset's root motion playback time to prevent this from influencing the new animation asset previewing during root motion consumption.
 			ConsumeRootMotionPreviousPlaybackTime = 0.0f;
 			

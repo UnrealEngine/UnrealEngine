@@ -620,7 +620,21 @@ void SAnimMontagePanel::PostRedo( bool bSuccess )
 
 void SAnimMontagePanel::PostRedoUndo()
 {
+	// When we rebuild the montage panel as part of a undo/redo it also restarts the montage from the start
+	// To facilitate a smoother workflow we try to restore the montage position afterwards
+	UAnimPreviewInstance* Preview = nullptr;
+	if (UDebugSkelMeshComponent* MeshComponent = WeakModel.Pin()->GetPreviewScene()->GetPreviewMeshComponent())
+	{
+		Preview = MeshComponent->PreviewInstance;
+	}
+	const float PrevTime = Preview ? Preview->GetCurrentTime() : 0.0f;
+
 	RebuildMontagePanel(); //Rebuild here, undoing adds can cause slate to crash later on if we don't (using dummy args since they aren't used by the method
+
+	if (Preview)
+	{
+		Preview->SetPosition(PrevTime, false);
+	}
 }
 
 void SAnimMontagePanel::Update()
