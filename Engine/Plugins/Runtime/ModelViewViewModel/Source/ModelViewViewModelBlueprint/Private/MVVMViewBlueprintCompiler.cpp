@@ -4687,7 +4687,7 @@ bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, 
 				return false;
 			}
 
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty()))
+			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty(), false))
 			{
 				return false;
 			}
@@ -4703,7 +4703,7 @@ bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, 
 			{
 				return false;
 			}
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction()))
+			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction(), false))
 			{
 				return false;
 			}
