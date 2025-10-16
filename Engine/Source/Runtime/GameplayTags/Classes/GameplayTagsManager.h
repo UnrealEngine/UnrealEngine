@@ -26,6 +26,7 @@ class UGameplayTagsList;
 struct FStreamableHandle;
 
 #if WITH_EDITOR
+namespace GameplayTagUtil { struct FGameplayTagCookDependency; }
 namespace UE::Cook { class FCookDependency; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook { struct FCookDependencyContext; }
@@ -785,6 +786,8 @@ public:
 	 */
 	GAMEPLAYTAGS_API UE::Cook::FCookDependency CreateCookDependency(const FGameplayTag& Tag) const;
 
+	GAMEPLAYTAGS_API void AppendDependencyHash(const FName& TagName, FBlake3& OutHasher) const;
+
 	/** Implementation of console command GameplayTags.DumpSources */
 	void DumpSources(FOutputDevice& Out) const;
 #endif //WITH_EDITOR
@@ -924,6 +927,9 @@ private:
 	GAMEPLAYTAGS_API void HandleGameplayTagTreeChanged(bool bRecreateTree);
 
 #if WITH_EDITOR
+
+	GameplayTagUtil::FGameplayTagCookDependency CreateGameplayTagCookDependency(const FGameplayTag& Tag) const;
+	
 	void ValidateGameplayTagCookDependencies(const FCbFieldViewIterator& Args, UE::Cook::FCookDependencyContext& Context) const;
 #endif //#if WITH_EDITOR
 

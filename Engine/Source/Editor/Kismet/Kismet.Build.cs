@@ -61,6 +61,7 @@ public class Kismet : ModuleRules
 				"SubobjectDataInterface",
 				"ToolWidgets",
 				"TraceLog",
+				"GameplayTags"
 			}
 			);
 

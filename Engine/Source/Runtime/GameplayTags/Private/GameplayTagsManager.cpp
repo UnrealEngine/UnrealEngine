@@ -234,6 +234,21 @@ namespace GameplayTagUtil
 			return true;
 		}
 
+		void Hash(FBlake3& OutHasher)
+		{
+			FString TagNameString = TagName.ToString();
+			OutHasher.Update(TagNameString.GetCharArray().GetData(), TagNameString.NumBytesWithoutNull());
+
+			SourceTagNames.Sort(FNameLexicalLess());
+			for (const FName& SourceTagName : SourceTagNames)
+			{
+				FString SourceTagNameString = SourceTagName.ToString();
+				OutHasher.Update(SourceTagNameString.GetCharArray().GetData(), SourceTagNameString.NumBytesWithoutNull());
+			}
+
+			OutHasher.Update(&bTagExists, sizeof(bTagExists));
+		}
+
 		FName TagName;
 		TArray<FName> SourceTagNames; //if the tag was redirected, contains all the source tag names.
 		bool bTagExists;
@@ -1990,6 +2005,24 @@ UE_COOK_DEPENDENCY_FUNCTION(GameplayTagDependency, UGameplayTagsManagerIncrement
 
 UE::Cook::FCookDependency UGameplayTagsManager::CreateCookDependency(const FGameplayTag& Tag) const
 {
+	GameplayTagUtil::FGameplayTagCookDependency Dependencies = CreateGameplayTagCookDependency(Tag);
+
+	FCbWriter Writer;
+	Dependencies.Save(Writer);
+	FCbFieldIterator Fields = Writer.Save();
+
+	return UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(GameplayTagDependency), MoveTemp(Fields));
+}
+
+void UGameplayTagsManager::AppendDependencyHash(const FName& TagName, FBlake3& OutHasher) const
+{
+	FGameplayTag Tag(TagName);
+	GameplayTagUtil::FGameplayTagCookDependency Dependencies = CreateGameplayTagCookDependency(Tag);
+	Dependencies.Hash(OutHasher);
+}
+
+GameplayTagUtil::FGameplayTagCookDependency UGameplayTagsManager::CreateGameplayTagCookDependency(const FGameplayTag& Tag) const
+{
 	GameplayTagUtil::FGameplayTagCookDependency Dependencies;
 	{
 		UE::TScopeLock Lock(GameplayTagMapCritical);
@@ -2004,11 +2037,7 @@ UE::Cook::FCookDependency UGameplayTagsManager::CreateCookDependency(const FGame
 		Dependencies.TagName = Tag.GetTagName();
 	}
 
-	FCbWriter Writer;
-	Dependencies.Save(Writer);
-	FCbFieldIterator Fields = Writer.Save();
-
-	return UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(GameplayTagDependency), MoveTemp(Fields));
+	return Dependencies;
 }
 
 void UGameplayTagsManager::ValidateGameplayTagCookDependencies(const FCbFieldViewIterator& Args, UE::Cook::FCookDependencyContext& Context) const
