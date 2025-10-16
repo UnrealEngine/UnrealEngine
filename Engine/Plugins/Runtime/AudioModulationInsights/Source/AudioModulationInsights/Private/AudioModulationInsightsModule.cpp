@@ -28,14 +28,14 @@ void FAudioModulationInsightsModule::StartupModule()
 void FAudioModulationInsightsModule::ShutdownModule()
 {
 #if WITH_EDITOR
-	if (IAudioInsightsEditorModule::IsModuleLoaded())
+	if (!IAudioInsightsEditorModule::IsModuleLoaded())
 	{
 		return;
 	}
 
 	IAudioInsightsEditorModule& AudioInsightsModule = IAudioInsightsEditorModule::GetChecked();
 #else
-	if (IAudioInsightsModule::IsModuleLoaded())
+	if (!IAudioInsightsModule::IsModuleLoaded())
 	{
 		return;
 	}
