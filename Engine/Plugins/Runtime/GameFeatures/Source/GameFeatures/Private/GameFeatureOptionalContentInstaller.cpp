@@ -33,9 +33,12 @@ void UGameFeatureOptionalContentInstaller::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-void UGameFeatureOptionalContentInstaller::Init(TUniqueFunction<TArray<FName>(FString)> InGetOptionalBundlePredicate)
+void UGameFeatureOptionalContentInstaller::Init(
+	TUniqueFunction<TArray<FName>(FString)> InGetOptionalBundlePredicate,
+	TUniqueFunction<TArray<FName>(FString)> InGetOptionalKeepBundlePredicate)
 {
 	GetOptionalBundlePredicate = MoveTemp(InGetOptionalBundlePredicate);
+	GetOptionalKeepBundlePredicate = MoveTemp(InGetOptionalKeepBundlePredicate);
 	BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 
 	// Create the cvar sink
@@ -297,13 +300,14 @@ void UGameFeatureOptionalContentInstaller::ReleaseContent(const FString& PluginN
 	{
 		return;
 	}
+	TArray<FName> KeepBundles = GetOptionalKeepBundlePredicate(PluginName);
 
 	Flags |= EInstallBundleReleaseRequestFlags::ExplicitRemoveList;
 
 	BundleManager->RequestReleaseContent(
 		Bundles, 
 		Flags,
-		{}, 
+		KeepBundles, 
 		GameFeatureOptionalContentInstaller::InstallBundleManagerVerbosityOverride);
 }
 

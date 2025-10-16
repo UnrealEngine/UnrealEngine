@@ -33,7 +33,9 @@ public:
 public:
 	virtual void BeginDestroy() override;
 
-	void GAMEFEATURES_API Init(TUniqueFunction<TArray<FName>(FString)> GetOptionalBundlePredicate);
+	void GAMEFEATURES_API Init(
+		TUniqueFunction<TArray<FName>(FString)> GetOptionalBundlePredicate,
+		TUniqueFunction<TArray<FName>(FString)> GetOptionalKeepBundlePredicate = [](auto) { return TArray<FName>{}; });
 
 	void GAMEFEATURES_API Enable(bool bEnable);
 
@@ -81,6 +83,7 @@ private:
 
 private:
 	TUniqueFunction<TArray<FName>(FString)> GetOptionalBundlePredicate;
+	TUniqueFunction<TArray<FName>(FString)> GetOptionalKeepBundlePredicate;
 	TSharedPtr<IInstallBundleManager> BundleManager;
 	TSet<FString> RelevantGFPs;
 	TMap<FString, FGFPInstall> ActiveGFPInstalls;
