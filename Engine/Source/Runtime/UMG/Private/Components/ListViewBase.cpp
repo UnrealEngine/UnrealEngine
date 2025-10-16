@@ -119,6 +119,15 @@ UMG_API void UListViewBase::SetIsPointerScrollingEnabled(bool bInIsPointerScroll
 	}
 }
 
+UMG_API void UListViewBase::SetIsTouchScrollingEnabled(bool bInIsTouchScrollingEnabled)
+{
+	bEnableTouchScrolling = bInIsTouchScrollingEnabled;
+	if (MyTableViewBase)
+	{
+		MyTableViewBase->SetIsTouchScrollingEnabled(bInIsTouchScrollingEnabled);
+	}
+}
+
 UMG_API void UListViewBase::SetIsGamepadScrollingEnabled(bool bInIsGamepadScrollingEnabled)
 {
 	bIsGamepadScrollingEnabled = bInIsGamepadScrollingEnabled;

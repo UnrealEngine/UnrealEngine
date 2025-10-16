@@ -607,6 +607,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetIsPointerScrollingEnabled(bool bInIsPointerScrollingEnabled);
 
+	/** Enables/Disable touch scrolling **/
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
+	UMG_API void SetIsTouchScrollingEnabled(bool bInIsTouchScrollingEnabled);
+
 	/** Enable/Disable the ability of the list to scroll via gamepad. */
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetIsGamepadScrollingEnabled(bool bInIsGamepadScrollingEnabled);
