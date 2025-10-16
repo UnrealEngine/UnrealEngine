@@ -312,6 +312,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API bool LoopedThisFrame(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	UE_API TOptional<FVector> TryGetAudioSourceLocation() const;
+
 	UFUNCTION(BlueprintPure, Category = "Count In")
 	UE_API float GetCountInSeconds() const;
 

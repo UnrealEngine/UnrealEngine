@@ -49,6 +49,15 @@ namespace MetasoundMusicClockDriver
 		ECVF_Default);
 }
 
+TOptional<FVector> FMetasoundMusicClockDriver::TryGetAudioSourceLocation() const
+{
+	if (UAudioComponent* AudioComponent = AudioComponentToWatch.Get())
+	{
+		return AudioComponent->GetComponentLocation();
+	}
+	return {};
+}
+
 bool FMetasoundMusicClockDriver::CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const
 {
 	using namespace HarmonixMetasound::Analysis;

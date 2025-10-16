@@ -746,6 +746,15 @@ bool UMusicClockComponent::LoopedThisFrame(ECalibratedMusicTimebase Timebase) co
 	return false;
 }
 
+TOptional<FVector> UMusicClockComponent::TryGetAudioSourceLocation() const
+{
+	if (ClockDriver)
+	{
+		return ClockDriver->TryGetAudioSourceLocation();
+	}
+	return {};
+}
+
 const ISongMapEvaluator& UMusicClockComponent::GetSongMaps() const
 {
 	const ISongMapEvaluator* SongMaps = ClockDriver ? ClockDriver->GetCurrentSongMapEvaluator() : nullptr;

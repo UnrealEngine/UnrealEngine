@@ -18,6 +18,8 @@ public:
 	UE_API FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings);
 	UE_API virtual ~FMusicClockDriverBase();
 
+	virtual TOptional<FVector> TryGetAudioSourceLocation() const = 0;
+
 	UE_API void EnsureClockIsValidForGameFrame();
 
 	UE_API virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const;
@@ -69,7 +71,7 @@ public:
 	// TODO shouldn't these deltas be rolled into the MidiSongPos?
 	float DeltaBarF[(int32)ECalibratedMusicTimebase::Count];
 	float DeltaBeatF[(int32)ECalibratedMusicTimebase::Count];
-	
+
 protected:
 	
 	virtual void OnStart() = 0;

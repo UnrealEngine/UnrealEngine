@@ -17,6 +17,8 @@ public:
 	FMetasoundMusicClockDriver(UObject* WorldContextObj, const FMetasoundMusicClockSettings& Settings)
 		: FMusicClockDriverBase(WorldContextObj, Settings) {}
 
+	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
+
 	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const override;
 
 	virtual void Disconnect() override;

@@ -12,6 +12,8 @@ public:
 		, TempoMapMidi(Settings.TempoMap)
 	{}
 
+	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
+
 	virtual void Disconnect() override;
 	virtual bool RefreshCurrentSongPos() override;
 	virtual void OnStart() override;
