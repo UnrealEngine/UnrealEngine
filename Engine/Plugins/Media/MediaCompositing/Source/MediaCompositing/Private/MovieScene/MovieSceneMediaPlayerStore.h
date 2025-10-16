@@ -106,6 +106,9 @@ private:
 	/** Delegate handler for OnEndFrame. This is used to hook up CloseRemainingPlayers() somewhere after the end of the sequence evaluation. */
 	void OnEndFrame();
 
+	/** Delegate handler for OnPreExit. This is used to hook up CloseRemainingPlayers() before the final GC in case the application exits. */
+	void OnPreExit();
+
 	/** Called after the evaluation is completed to close all non-acquired players. */
 	void CloseRemainingPlayers();
 
@@ -116,6 +119,7 @@ private:
 	TMap<FObjectKey, FMovieSceneMediaPlayerPriority> MediaPlayerPriorities;
 
 	FDelegateHandle OnEndFrameDelegateHandle;
+	FDelegateHandle OnPreExitDelegateHandle;
 };
 
 /**
