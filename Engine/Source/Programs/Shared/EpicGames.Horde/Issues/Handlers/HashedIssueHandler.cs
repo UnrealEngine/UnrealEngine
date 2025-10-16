@@ -118,7 +118,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 				if (!String.IsNullOrEmpty(channelGroup))
 				{
-					fingerprint += $"_{channelGroup}";
+					fingerprint += $":{channelGroup}";
 				}
 
 				List<IssueEvent>? events = null;

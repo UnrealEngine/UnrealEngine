@@ -2299,10 +2299,10 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual(3, issues.Count);
 
 				Assert.AreEqual("AssetCheck errors in Update Version Files", issues[0].Summary);
-				Assert.AreEqual("Hashed_AssetCheck", issues[0].Fingerprints[0].Type);
+				Assert.AreEqual("Hashed:AssetCheck", issues[0].Fingerprints[0].Type);
 
 				Assert.AreEqual("LogBlueprint errors in Update Version Files", issues[1].Summary);
-				Assert.AreEqual("Hashed_LogBlueprint_LogLinker", issues[1].Fingerprints[0].Type);
+				Assert.AreEqual("Hashed:LogBlueprint_LogLinker", issues[1].Fingerprints[0].Type);
 
 				Assert.AreEqual("LogOther errors in Update Version Files", issues[2].Summary);
 				Assert.AreEqual("Hashed", issues[2].Fingerprints[0].Type);
