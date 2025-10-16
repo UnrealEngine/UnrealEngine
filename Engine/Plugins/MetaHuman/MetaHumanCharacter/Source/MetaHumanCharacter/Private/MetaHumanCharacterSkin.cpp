@@ -19,7 +19,10 @@ namespace UE::MetaHuman
 
 			if (!Texture.IsNull())
 			{
-				LoadedTextures.Add(TextureType, Texture.LoadSynchronous());
+				if (UTexture2D* LoadedTexture = Texture.LoadSynchronous())
+				{
+					LoadedTextures.Add(TextureType, LoadedTexture);
+				}
 			}
 		}
 		return LoadedTextures;
