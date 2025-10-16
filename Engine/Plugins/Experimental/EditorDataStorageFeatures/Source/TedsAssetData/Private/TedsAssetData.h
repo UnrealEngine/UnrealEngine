@@ -27,9 +27,16 @@ namespace UE::Editor::AssetData::Private
 
 		~FTedsAssetData();
 
+		void Initialize();
+		void StartProcessing();
+		void PauseProcessing();
+
 		void ProcessAllEvents();
 
 	private:
+		void OnARScanStarted();
+		void OnARScanEnded();
+
 		void OnAssetsAdded(TConstArrayView<FAssetData> InAssetsAdded);
 		FTimespan ProcessAddedAssets(const FTimespan& AllowedTime);
 
@@ -54,6 +61,9 @@ namespace UE::Editor::AssetData::Private
 		void ProcessTaskQueues(const FTimespan AllowedTime);
 
 		void RecordAssetDataStats();
+
+		bool bIsInitialized = false;
+		bool bIsPaused = true;
 
 		TArray<FName> AddedPaths;
 		TArray<FAssetData> AddedAssets;
