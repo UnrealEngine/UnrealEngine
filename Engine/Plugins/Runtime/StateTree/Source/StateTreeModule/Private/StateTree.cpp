@@ -225,7 +225,7 @@ void UStateTree::BeginDestroy()
 #if WITH_EDITOR
 namespace UE::StateTree::Compiler
 {
-	void RenameObjectToTransientPackage(UObject* ObjectToRename)
+	void RenameObjectToTransientPackage(TNotNull<UObject*> ObjectToRename, FStringView Name)
 	{
 		const ERenameFlags RenFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
 
@@ -234,7 +234,7 @@ namespace UE::StateTree::Compiler
 
 		// Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
 		FLinkerLoad::InvalidateExport(ObjectToRename);
-		ObjectToRename->Rename(nullptr, GetTransientPackage(), RenFlags);
+		ObjectToRename->Rename(Name.GetData(), GetTransientPackage(), RenFlags);
 	}
 }
 

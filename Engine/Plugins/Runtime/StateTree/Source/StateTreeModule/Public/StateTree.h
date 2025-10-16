@@ -80,6 +80,18 @@ private:
 
 
 #if WITH_EDITOR
+
+namespace UE::StateTree::Compiler
+{
+	/** 
+	 * Helper method to correctly rename a no longer needed object. 
+	 * 
+	 * @param ObjectToRename - Object to be renamed, will have flags updated & export invalidated
+	 * @param Name - New name of the object. Null by default which means it will only get moved to transient outer.
+	 */
+	extern UE_API void RenameObjectToTransientPackage(TNotNull<UObject*> ObjectToRename, FStringView Name = nullptr);
+}
+
 namespace UE::StateTree::Compiler::Private
 {
 	class FCompilerManagerImpl;
