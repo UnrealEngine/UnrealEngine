@@ -1918,7 +1918,6 @@ namespace EpicGames.Horde.Jobs
 		/// The message severity 
 		/// </summary>
 		string? Severity { get; }
-
 	}
 
 	/// <summary>
