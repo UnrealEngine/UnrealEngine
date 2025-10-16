@@ -89,6 +89,11 @@ namespace ERigVMCookVersion
 {
 	enum Type : int
 	{
+		// even when the localized registry is turned off,
+		// make sure to always serialize it so that we can decide
+		// in code if we want to utilize it.
+		AlwaysSerializeLocalizedRegistry,
+		
 		LatestVersion
 	};
 }

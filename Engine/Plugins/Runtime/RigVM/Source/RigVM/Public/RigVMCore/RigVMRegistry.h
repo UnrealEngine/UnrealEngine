@@ -287,6 +287,12 @@ public:
 	// Returns the type index of the element matching the given array type index
 	UE_API virtual TRigVMTypeIndex GetBaseTypeFromArrayTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
+	// Returns true if the given type is specifically allowed 
+	UE_API virtual bool IsSpecificallyAllowedType_NoLock(const UObject* InObject) const;
+
+	// Sets a given type as specifically allowed 
+	UE_API virtual void AddSpecificallyAllowedType_NoLock(const UObject* InObject);
+
 	// Returns the function given its name (or nullptr)
 	UE_API virtual const FRigVMFunction* FindFunction_NoLock(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const;
 
@@ -955,6 +961,20 @@ public:
 		return Super::GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
 	}
 
+	// Returns true if the given type is specifically allowed 
+	bool IsSpecificallyAllowedType(const UObject* InObject) const
+	{
+		FConditionalReadScopeLock _(*this);
+		return Super::IsSpecificallyAllowedType_NoLock(InObject);
+	}
+
+	// Sets a given type as specifically allowed 
+	void AddSpecificallyAllowedType(const UObject* InObject)
+	{
+		FConditionalWriteScopeLock _(*this);
+		Super::AddSpecificallyAllowedType_NoLock(InObject);
+	}
+	
 	// Returns the function given its name (or nullptr)
 	const FRigVMFunction* FindFunction(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const
 	{
@@ -1368,6 +1388,20 @@ protected:
 	virtual TRigVMTypeIndex GetBaseTypeFromArrayTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex) const override
 	{
 		return Super::GetBaseTypeFromArrayTypeIndex_NoLock(InTypeIndex);
+	}
+
+	// Returns true if the given type is specifically allowed 
+	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
+	virtual bool IsSpecificallyAllowedType_NoLock(const UObject* InObject) const override
+	{
+		return Super::IsSpecificallyAllowedType_NoLock(InObject);
+	}
+
+	// Sets a given type as specifically allowed 
+	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
+	virtual void AddSpecificallyAllowedType_NoLock(const UObject* InObject) override
+	{
+		Super::AddSpecificallyAllowedType_NoLock(InObject);
 	}
 
 	// Returns the function given its name (or nullptr)

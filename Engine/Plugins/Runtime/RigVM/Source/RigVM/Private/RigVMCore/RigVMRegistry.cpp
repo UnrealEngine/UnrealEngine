@@ -2018,6 +2018,31 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetBaseTypeFromArrayTypeIndex_NoLock(TRig
 	return INDEX_NONE;
 }
 
+bool FRigVMRegistry_NoLock::IsSpecificallyAllowedType_NoLock(const UObject* InObject) const
+{
+	if (const UClass* Class = Cast<UClass>(InObject))
+	{
+		return AllowedClasses.Contains(Class);
+	}
+	if (const UScriptStruct* Struct = Cast<UScriptStruct>(InObject))
+	{
+		return AllowedStructs.Contains(Struct);
+	}
+	return false;
+}
+
+void FRigVMRegistry_NoLock::AddSpecificallyAllowedType_NoLock(const UObject* InObject)
+{
+	if (const UClass* Class = Cast<UClass>(InObject))
+	{
+		AllowedClasses.Add(Class);
+	}
+	if (const UScriptStruct* Struct = Cast<UScriptStruct>(InObject))
+	{
+		AllowedStructs.Add(Struct);
+	}
+}
+
 bool FRigVMRegistry_NoLock::IsAllowedType_NoLock(const FProperty* InProperty) const
 {
 	if(InProperty->IsA<FBoolProperty>() ||

@@ -177,6 +177,20 @@ void URigVM::Save(FArchive& Ar)
 
 	UE::TScopeLock CreateLocalizedRegistryScopeLock(CreateLocalizedRegistryMutex);
 
+	// if we are serializing to disk we should create the localized registry temporarily
+	if (bIsSerializingToDisk && !LocalizedRegistry.IsValid())
+	{
+		TempFunctionsStorage = FunctionsStorage;
+		TempFunctionNamesStorage = FunctionNamesStorage;
+		TempFactoriesStorage = FactoriesStorage;
+
+		// we can call the no-lock flavor here since we've established the scope lock above
+		if (CreateLocalizedRegistryIfRequired_NoLock(true))
+		{
+			bUsingTemporaryLocalizedRegistry = true;
+		}
+	}
+
 	if(bIsSerializingToDisk && LocalizedRegistry.IsValid())
 	{
 		FRigVMMemoryStorageStruct EmptyDebugMemoryStruct;
@@ -2437,6 +2451,9 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 	const FRigVMByteCode& ByteCode = GetByteCode();
 
 	// add all required types to it
+	{
+	FRigVMRegistryReadLock ReadLock;
+
 	for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 	{
 		FRigVMOperandArray Operands = ByteCode.GetOperandsForOp(Instructions[InstructionIndex]);
@@ -2531,6 +2548,11 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 			// since this may be happening during GC or serialization
 			const FName CPPTypeName = *RigVMTypeUtils::GetCPPTypeFromProperty(Property);
 			UObject* CPPTypeObject = RigVMTypeUtils::GetCPPTypeObjectFromProperty(Property);
+
+			if (CPPTypeObject && ReadLock->IsSpecificallyAllowedType_NoLock(CPPTypeObject))
+			{
+				TemporaryHandle->AddSpecificallyAllowedType_NoLock(CPPTypeObject);
+			}
 			TemporaryHandle->FindOrAddType_NoLock(FRigVMTemplateArgumentType(CPPTypeName, CPPTypeObject, bIsSerializing));
 		}
 	}
@@ -2538,7 +2560,6 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 	// for dispatch functions we need to register all of the argument types for the given permutations
 	// otherwise we won't be able to retrieve the permutation from string again later.
 	{
-		FRigVMRegistryReadLock ReadLock;
 		for(const FRigVMFunction* Function : FunctionsStorage)
 		{
 			if(Function && Function->Factory)
@@ -2553,6 +2574,10 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 						const FRigVMTemplateArgumentType& Type = ReadLock->GetType_NoLock(ArgumentTypeIndex);
 						if (Type.IsValid())
 						{
+							if (Type.CPPTypeObject && ReadLock->IsSpecificallyAllowedType_NoLock(Type.CPPTypeObject))
+							{
+								TemporaryHandle->AddSpecificallyAllowedType_NoLock(Type.CPPTypeObject);
+							}
 							TemporaryRegistry->FindOrAddType_NoLock(Type);
 						}
 						else
@@ -2600,7 +2625,6 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 		// flatten the argument infos to the permutations used only
 		TArray<FRigVMTemplateArgumentInfo> TemporaryArgumentInfos;
 		{
-			FRigVMRegistryReadLock ReadLock;
 			const TArray<FRigVMTemplateArgumentInfo> FlattenedArgumentInfos = Factory->GetTemplate_NoLock(ReadLock)->GetFlattenedArgumentInfosForFunctions_NoLock(OriginalFunctionsForFactory, ReadLock);
 			TemporaryArgumentInfos.Reserve(FlattenedArgumentInfos.Num());
 
@@ -2619,6 +2643,10 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 						return ResetLocalizedRegistry();
 					}
 
+					if (OriginalType.CPPTypeObject && ReadLock->IsSpecificallyAllowedType_NoLock(OriginalType.CPPTypeObject))
+					{
+						TemporaryRegistry->AddSpecificallyAllowedType_NoLock(OriginalType.CPPTypeObject);
+					}
 					TemporaryTypeIndices.Add(TemporaryRegistry->FindOrAddType_NoLock(OriginalType));
 					if (TemporaryTypeIndices.Last() == INDEX_NONE)
 					{
@@ -2685,6 +2713,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 				}
 			}
 		}
+	}
 	}
 
 	// register all functions
