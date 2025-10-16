@@ -93,7 +93,7 @@ namespace HordeServer
 		/// <summary>
 		/// Build health issue configurations
 		/// </summary>
-		public IssueConfig? Issues { get; set; }
+		public IssueConfig? IssuesBug { get; set; }
 
 		/// <summary>
 		/// Issue channel groupings
@@ -124,9 +124,9 @@ namespace HordeServer
 			IssueChannelGroups = issueChannelGroups;
 
 			// build up the issue channel groupings
-			Issues?.PostLoad();
+			IssuesBug?.PostLoad();
 
-			Issues?.ChannelGroups?.ForEach(group =>
+			IssuesBug?.ChannelGroups?.ForEach(group =>
 			{
 				if (group.Channels == null || group.Channels.Count == 0)
 				{
