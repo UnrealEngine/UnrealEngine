@@ -1384,4 +1384,7 @@ void SScrollBox::EndInertialScrolling()
 
 	// Zero the scroll velocity so the panel stops immediately on mouse down, even if the user does not drag
 	InertialScrollManager.ClearScrollVelocity();
+
+	// Sets the desired scroll offset to the current one so the panel does not continue moving
+	DesiredScrollOffset = ScrollPanel->PhysicalOffset;
 }
