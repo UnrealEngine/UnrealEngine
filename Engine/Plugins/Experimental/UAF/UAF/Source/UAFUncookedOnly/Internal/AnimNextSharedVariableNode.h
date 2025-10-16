@@ -26,6 +26,11 @@ class UAnimNextSharedVariableNode : public URigVMVariableNode
 
 	// URigVMVariableNode interface
 	virtual FString GetNodeSubTitle() const override;
+	virtual void PostLoad() override;
+	virtual void Serialize(FArchive& Ar) override;
+
+private:
+	void UpdateCachedVariableGUID();
 
 private:
 	friend UAnimNextControllerBase;
@@ -40,4 +45,7 @@ private:
 	
 	UPROPERTY()
 	EAnimNextSharedVariablesType Type;
+	
+	UPROPERTY()
+	FGuid CachedGuid;
 };

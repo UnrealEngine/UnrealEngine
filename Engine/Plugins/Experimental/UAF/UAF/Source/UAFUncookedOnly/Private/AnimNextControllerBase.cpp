@@ -3,7 +3,9 @@
 #include "AnimNextControllerBase.h"
 #include "AnimNextSharedVariableNode.h"
 #include "RigVMPythonUtils.h"
+#include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextControllerBase)
 
@@ -63,11 +65,15 @@ UAnimNextSharedVariableNode* UAnimNextControllerBase::AddSharedVariableNode(cons
 	{
 		VariableNode->Type = EAnimNextSharedVariablesType::Asset;
 		VariableNode->Asset = Asset;
+		
+		VariableNode->UpdateCachedVariableGUID();
 	}
 	else if (const UScriptStruct* Struct = Cast<UScriptStruct>(SourceObject))
 	{
 		VariableNode->Type = EAnimNextSharedVariablesType::Struct;
 		VariableNode->Struct = Struct;
+		
+		VariableNode->UpdateCachedVariableGUID();
 	}
 	else
 	{
@@ -96,7 +102,7 @@ UAnimNextSharedVariableNode* UAnimNextControllerBase::AddSharedVariableNode(cons
 	return VariableNode;
 }
 
-void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName, const FString& InSourceObjectPath, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bSetupUndoRedo, bool bPrintPythonCommand)
+void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName, const FString& InSourceObjectPath, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bSetupUndoRedo, bool bSetupOrphanPins, bool bPrintPythonCommand)
 {
 	UObject* SourceObject = nullptr;
 	if (!InSourceObjectPath.IsEmpty())
@@ -113,7 +119,6 @@ void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName,
 			VariableNode->Modify();
 		}
 		
-		constexpr bool bSetupOrphanPins = false;
 		RefreshVariableNode(InNodeName, InVariableName, InCPPType, InCPPTypeObject, bSetupUndoRedo, bSetupOrphanPins);
 
 		if (SourceObject)
@@ -134,12 +139,27 @@ void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName,
 			VariableNode->Type = EAnimNextSharedVariablesType::Asset;
 			VariableNode->Asset = nullptr;
 		}
+		
+		VariableNode->UpdateCachedVariableGUID();
 
 		Notify(ERigVMGraphNotifType::NodeTitleChanged, VariableNode);
 
 		if (bPrintPythonCommand)
 		{
-			
+			const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+			RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
+				FString::Printf(TEXT("asset.get_controller_by_name('%s').refresh_shared_variable_node('%s', '%s', '%s', '%s', '%s', '%s', '%s', 'True')"),
+					*GraphName,
+					*InNodeName.ToString(),
+					*InSourceObjectPath,
+					*InVariableName.ToString(),
+					*InCPPType,
+					*RigVMTypeUtils::CPPTypeFromObject(InCPPTypeObject),
+					bSetupUndoRedo ? TEXT("True") : TEXT("False"),
+					bSetupOrphanPins ? TEXT("True") : TEXT("False")
+				)
+			);
 		}
 	}
 }

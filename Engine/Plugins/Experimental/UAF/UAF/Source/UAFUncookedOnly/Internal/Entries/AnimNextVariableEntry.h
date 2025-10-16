@@ -123,6 +123,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	virtual TConstStructView<FAnimNextVariableBindingData> GetBinding() const override;
 	virtual FStringView GetVariableCategory() const override;
 	virtual void SetVariableCategory(FStringView InCategoryName, bool bSetupUndoRedo = true) override;
+	virtual const FGuid& GetGuid() const override { return Guid; }
 
 	// Set the default value
 	template<typename ValueType>
@@ -173,4 +174,8 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	/** Property bag holding the default value of the variable */
 	UPROPERTY()
 	FInstancedPropertyBag DefaultValue;
+	
+	/** Stable (unique) Guid used to reference variable without requiring ParameterName */
+	UPROPERTY()
+	FGuid Guid;
 };

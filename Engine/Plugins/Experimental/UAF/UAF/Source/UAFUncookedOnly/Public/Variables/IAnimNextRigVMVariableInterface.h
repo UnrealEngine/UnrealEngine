@@ -67,6 +67,9 @@ public:
 	
 	// Set the category for this variable
 	virtual void SetVariableCategory(FStringView InCategoryName, bool bSetupUndoRedo = true) = 0;
+	
+	// Returns (stable and unique) GUID representing this variable
+	virtual const FGuid& GetGuid() const = 0;
 
 	// Access the memory for the internal value
 	const uint8* GetValuePtr() const

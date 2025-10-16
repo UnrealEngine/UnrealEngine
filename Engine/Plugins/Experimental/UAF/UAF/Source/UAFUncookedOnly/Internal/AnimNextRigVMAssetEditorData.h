@@ -23,6 +23,7 @@ class UAnimNextEdGraph;
 class UAnimNextSharedVariablesEntry;
 class UAnimNextWorkspaceEditorMode;
 class UUAFTestBlueprintLibrary;
+class UAnimNextSharedVariableNode;
 struct FAnimNextRigVMAssetCompileContext;
 struct FAnimNextGetFunctionHeaderCompileContext;
 struct FAnimNextGetVariableCompileContext;
@@ -275,6 +276,7 @@ protected:
 	friend UE::UAF::Editor::SFunctionsView;
 	friend UE::UAF::Editor::SCommonOutliner;
 	friend UE::UAF::Editor::SVariablesView;
+	friend UAnimNextSharedVariableNode;
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
@@ -565,10 +567,11 @@ protected:
 		EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
 		const FProperty* Property = nullptr;
 		TConstArrayView<uint8> DefaultValue;
+		FGuid StableGuid;
 
 		friend uint32 GetTypeHash(const FVariableInfo& Info)
 		{
-			return HashCombine(HashCombine(GetTypeHash(Info.Name), GetTypeHash(Info.Type)), GetTypeHash(Info.SourceObject));
+			return HashCombine(HashCombine(GetTypeHash(Info.Name), GetTypeHash(Info.Type)), GetTypeHash(Info.SourceObject), GetTypeHash(Info.StableGuid));
 		}
 
 		bool operator==(const FVariableInfo& Other) const
@@ -576,7 +579,8 @@ protected:
 			return Name == Other.Name
 				&& Type == Other.Type
 				&& SourceObject == Other.SourceObject
-				&& Access == Other.Access;
+				&& Access == Other.Access
+				&& StableGuid == Other.StableGuid;
 		}
 	};
 

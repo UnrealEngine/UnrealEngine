@@ -14,6 +14,7 @@ const FLazyName IAnimNextRigVMVariableInterface::ValueName("Value");
 
 UAnimNextVariableEntry::UAnimNextVariableEntry()
 {
+	Guid = FGuid::NewGuid();
 }
 
 FAnimNextParamType UAnimNextVariableEntry::GetExportType() const
@@ -268,6 +269,11 @@ void UAnimNextVariableEntry::PostLoad()
 			void* NewValue = NewDesc->CachedProperty->ContainerPtrToValuePtr<void>(DefaultValue.GetMutableValue().GetMemory());
 			NewDesc->CachedProperty->CopyCompleteValue(NewValue, OldValue);
 		}
+	}
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
+	{
+		Guid = FGuid::NewGuid();
 	}
 }
 

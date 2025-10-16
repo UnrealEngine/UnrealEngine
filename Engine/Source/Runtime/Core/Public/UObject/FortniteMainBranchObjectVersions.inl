@@ -700,5 +700,8 @@ FORTNITE_MAIN_VERSION(Firefight_228, 228)
 // Add default runtime state to FDataLayerInstanceDesc
 FORTNITE_MAIN_VERSION(WorldPartitionDataLayerDefaultRuntimeState, 229)
 
+// Introducing FGuid to UAF variable entries
+FORTNITE_MAIN_VERSION(UAFVariablesGuid, 230)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

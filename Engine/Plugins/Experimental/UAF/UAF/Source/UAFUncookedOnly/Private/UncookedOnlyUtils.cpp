@@ -75,6 +75,7 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 		EAnimNextExportAccessSpecifier AccessSpecifier = EAnimNextExportAccessSpecifier::Private;
 		TConstArrayView<uint8> Value;
 		EPropertyFlags PropertyFlags = CPF_NativeAccessSpecifierPrivate | CPF_Edit;
+		FGuid Guid;
 	};
 
 	// Gather all variables in this asset.
@@ -85,7 +86,7 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 	int32 NumPublicVariables = 0;
 
 	UAnimNextRigVMAsset* Asset = GetAsset<UAnimNextRigVMAsset>(InEditorData);
-	auto AddVariable = [Asset, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap, &InCompileContext](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags)
+	auto AddVariable = [Asset, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap, &InCompileContext](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags, FGuid InStableGUID)
 	{
 		if(!InType.IsValid())
 		{
@@ -111,7 +112,8 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 				FAnimNextParamType(InType.GetValueType(), InType.GetContainerType(), InType.GetValueTypeObject()),
 				InAccess,
 				InValue,
-				InFlags
+				InFlags,
+				InStableGUID
 			});
 
 		EntryInfoIndexMap.Add(InName, Index);
@@ -130,13 +132,14 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 			{
 				Flags |= CPF_NativeAccessSpecifierPublic;
 			}
-			
+
 			AddVariable(
 				VariableEntry->GetExportName(),
 				VariableEntry->GetType(),
 				VariableEntry->GetExportAccessSpecifier(),
 				TConstArrayView<uint8>(VariableEntry->GetValuePtr(), VariableEntry->GetType().GetSize()),
-				Flags);
+				Flags,
+				VariableEntry->GetGuid());
 		}
 	}
 
@@ -147,7 +150,10 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 			Variable.Type,
 			EAnimNextExportAccessSpecifier::Private,
 			TConstArrayView<uint8>(Variable.GetValuePtr(), Variable.Type.GetSize()),
-			CPF_AdvancedDisplay | CPF_NativeAccessSpecifierPrivate);
+			CPF_AdvancedDisplay | CPF_NativeAccessSpecifierPrivate,
+			// [TODO] this assumes Variable.Name being unique yet consistent across compilations
+			FGuid::NewDeterministicGuid(Variable.Name.ToString(), FCrc::StrCrc32<TCHAR>(TEXT("ProgrammaticVariableGUID")))
+		);
 	}
 
 	// Sort by size, largest first, for better packing
@@ -175,7 +181,8 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 
 		for (const FStructEntryInfo& StructEntryInfo : StructEntryInfos)
 		{
-			PropertyDescs.Emplace(StructEntryInfo.Name, StructEntryInfo.Type.ContainerType, StructEntryInfo.Type.ValueType, StructEntryInfo.Type.ValueTypeObject, StructEntryInfo.PropertyFlags);
+			FPropertyBagPropertyDesc& Desc = PropertyDescs.Emplace_GetRef(StructEntryInfo.Name, StructEntryInfo.Type.ContainerType, StructEntryInfo.Type.ValueType, StructEntryInfo.Type.ValueTypeObject, StructEntryInfo.PropertyFlags);
+			Desc.ID = StructEntryInfo.Guid;
 			Values.Add(StructEntryInfo.Value);
 		}
 
@@ -206,7 +213,6 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 	{
 		if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
-
 			auto SharedAssetEntryError = [InAsset, EditorData, SharedVariablesEntry, &OutCompileContext](const FText& InMessage)
 			{
 				TWeakObjectPtr<UAnimNextRigVMAssetEditorData> WeakEditorData = EditorData;
@@ -1617,7 +1623,8 @@ void FUtils::DeleteVariable(UAnimNextVariableEntry* VariableEntry, bool bSetupUn
 		const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
 		if (bIsPublicVariable)
 		{
-			ReplaceVariableReferencesAcrossProject(FindReference, FAnimNextSoftVariableReference(), bSetupUndoRedo, bPrintPythonCommands);
+			constexpr bool bForceLoadReferencingAssets = false;
+			ReplaceVariableReferencesAcrossProject(FindReference, FAnimNextSoftVariableReference(), bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
 		}
 		else
 		{
@@ -1649,7 +1656,8 @@ void FUtils::RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName N
 		const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
 		if (bIsPublicVariable)
 		{
-			ReplaceVariableReferencesAcrossProject(FindReference, ReplaceReference, bSetupUndoRedo, bPrintPythonCommands);
+			constexpr bool bForceLoadReferencingAssets = false;
+			ReplaceVariableReferencesAcrossProject(FindReference, ReplaceReference, bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
 		}
 		else
 		{
@@ -1683,7 +1691,8 @@ UAnimNextVariableEntry* FUtils::MoveVariableToAsset(UAnimNextVariableEntry* Vari
 			const bool bIsPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
 			if (bIsPublicVariable)
 			{
-				ReplaceVariableReferencesAcrossProject(FindReference, ReplaceReference, bSetupUndoRedo, bPrintPythonCommands);
+				constexpr bool bForceLoadReferencingAssets = false;
+				ReplaceVariableReferencesAcrossProject(FindReference, ReplaceReference, bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
 			}
 			else
 			{
@@ -1718,12 +1727,13 @@ void FUtils::SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimN
 		const bool bIsAPublicVariable = VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public;
 		if (bIsAPublicVariable)
 		{
-			ReplaceVariableReferencesAcrossProject(FindReference, FindReference, bSetupUndoRedo, bPrintPythonCommands);
+			constexpr bool bForceLoadReferencingAssets = false;
+			ReplaceVariableReferencesAcrossProject(FindReference, FindReference, bForceLoadReferencingAssets, bSetupUndoRedo, bPrintPythonCommands);
 		}
 		else
 		{
 			// Otherwise replace, potential, local references only 
-			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), FindReference, FindReference, bSetupUndoRedo, bPrintPythonCommands);		
+			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), FindReference, FindReference, bSetupUndoRedo, bPrintPythonCommands);
 		}
 	}	
 }
@@ -1873,7 +1883,9 @@ void FUtils::ReplaceVariableReferences(UAnimNextRigVMAssetEditorData* InEditorDa
 										else
 										{
 											const FRigVMTemplateArgumentType NewRigVMType = ReplaceReferenceType.ToRigVMTemplateArgument();
-											Controller->RefreshSharedVariableNode(SharedVariableNode->GetFName(), ReferenceToReplaceWith.GetObject().GetPath(), ReferenceToReplaceWith.GetName(), NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo, bPrintPythonCommands);											
+
+											constexpr bool bSetupOrphanPins = true;
+											Controller->RefreshSharedVariableNode(SharedVariableNode->GetFName(), ReferenceToReplaceWith.GetObject().GetPath(), ReferenceToReplaceWith.GetName(), NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo, bSetupOrphanPins, bPrintPythonCommands);											
 										}
 									}
 								}
@@ -1911,12 +1923,12 @@ void FUtils::ReplaceVariableReferences(UAnimNextRigVMAssetEditorData* InEditorDa
 										{
 											Controller->OnExternalVariableRenamed(ReferenceToFind.GetName(), ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
 										}
-									}									
+									}
 								}
 							}
 						}
 					}
-				}			
+				}
 			}
 		}
 
@@ -1924,7 +1936,7 @@ void FUtils::ReplaceVariableReferences(UAnimNextRigVMAssetEditorData* InEditorDa
 	}	
 }
 
-void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableReference& ReferenceToFind, const FAnimNextSoftVariableReference& ReferenceToReplaceWith, bool bSetupUndoRedo, bool bPrintPythonCommands)
+void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableReference& ReferenceToFind, const FAnimNextSoftVariableReference& ReferenceToReplaceWith,  bool bForceLoadAssets, bool bSetupUndoRedo, bool bPrintPythonCommands)
 {
 	if (ReferenceToFind.IsNone())
 	{
@@ -1954,11 +1966,14 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 		{
 			if (ReferenceToFind.GetName() == Export.Identifier)
 			{
-				if (UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(AssetData.GetAsset()))
+				if (AssetData.IsAssetLoaded() || (bForceLoadAssets && AssetData.GetAsset()))
 				{
-					if (UAnimNextRigVMAssetEditorData* EditorData = GetEditorData(RigVMAsset))
+					if (UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(AssetData.GetAsset()))
 					{
-						EditorDataRequiringReplacing.Add(EditorData);
+						if (UAnimNextRigVMAssetEditorData* EditorData = GetEditorData(RigVMAsset))
+						{
+							EditorDataRequiringReplacing.Add(EditorData);
+						}
 					}
 				}
 			}
@@ -1969,6 +1984,13 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 	{
 		ReplaceVariableReferences(EditorData, ReferenceToFind, ReferenceToReplaceWith, bSetupUndoRedo, bPrintPythonCommands);
 	}
+}
+
+FGuid FUtils::GenerateScriptStructPropertyGUID(const FProperty* Property)
+{
+	checkf(Property, TEXT("Expected valid property for GUID generation"));
+	checkf(Property->GetOwnerChecked<UStruct>(), TEXT("Expected valid owning UStruct for GUID generation"));
+	return FGuid::NewDeterministicGuid(Property->GetPathName(), FCrc::StrCrc32<TCHAR>(TEXT("StructBasedSharedVariableEntry")));
 }
 }
 

@@ -1,9 +1,225 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextSharedVariableNode.h"
+#include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Variables/AnimNextSharedVariables_EditorData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariableNode)
+
+void UAnimNextSharedVariableNode::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
+	{
+		UpdateCachedVariableGUID();
+	}
+	else if (!CachedGuid.IsValid())
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("%s had an invalid variable cached GUID value for %s in %s"),
+			*GetPathName(), 
+			*GetVariableName().ToString(),
+			Type == EAnimNextSharedVariablesType::Asset ? (Asset ? *Asset->GetPathName() : TEXT("None"))
+			: (Struct ? *Struct->GetPathName() : TEXT("None"))
+		);
+		
+		UpdateCachedVariableGUID();
+	}
+	else
+	{
+		const IRigVMClientHost* OuterHost = GetImplementingOuter<IRigVMClientHost>();
+		const URigVMGraph* OuterGraph = GetTypedOuter<URigVMGraph>();
+
+		if (OuterHost && OuterGraph)
+		{
+			const FName ExpectedVariableName = GetVariableName();
+
+			switch (Type)
+			{
+			case EAnimNextSharedVariablesType::Asset:
+				{
+					if (const UAnimNextSharedVariables* SharedVariablesAsset = Asset.Get())
+					{
+						const UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesAsset);
+						const FRigVMTemplateArgumentType ExpectedVariableType(FName(*GetCPPType()), GetCPPTypeObject());
+
+						TArray<UAnimNextRigVMAssetEditorData::FVariableInfo> AssetVariables;
+						EditorData->GetAllVariables(AssetVariables, UAnimNextRigVMAssetEditorData::EVariableRecursion::SelfOnly, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
+
+						UAnimNextRigVMAssetEditorData::FVariableInfo* MatchingVariable = nullptr;
+						MatchingVariable = AssetVariables.FindByPredicate([SearchGuid = CachedGuid](const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo) { return VariableInfo.StableGuid == SearchGuid; });
+						if (MatchingVariable)
+						{
+							// Variable has matching Guid but different name
+							if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
+							{
+								const FRigVMTemplateArgumentType VariableType = MatchingVariable->Type.ToRigVMTemplateArgument();
+								if (VariableType != ExpectedVariableType || MatchingVariable->Name != GetVariableName())
+								{
+									// Update with new variable name - and type if required, populating orphan pins of non-compatible data types
+									AnimNextController->RefreshSharedVariableNode(GetFName(), SharedVariablesAsset->GetPathName(), MatchingVariable->Name, VariableType.CPPType.ToString(), VariableType.CPPTypeObject.Get(), false, true, false );
+								}
+							}
+						}
+						else
+						{
+							// Look for variable with matching (node stored) variable name 
+							MatchingVariable = AssetVariables.FindByPredicate([ExpectedVariableName](const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo) { return VariableInfo.Name == ExpectedVariableName; });
+							if (MatchingVariable)
+							{
+								// Variable has matching name but different GUID 
+								checkf(CachedGuid != MatchingVariable->StableGuid, TEXT("Expected GUID to be different, otherwise previous search using GUID should have been successful"));
+								UpdateCachedVariableGUID();
+
+								if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
+								{
+									const FRigVMTemplateArgumentType VariableType = MatchingVariable->Type.ToRigVMTemplateArgument();
+									if (VariableType != ExpectedVariableType)
+									{
+										// Update data type, populating orphan pins of non-compatible data types
+										AnimNextController->RefreshSharedVariableNode(GetFName(), SharedVariablesAsset->GetPathName(), ExpectedVariableName, VariableType.CPPType.ToString(), VariableType.CPPTypeObject.Get(), false, true, false );
+									}
+								}
+							}
+							else
+							{
+								// node cannot be resolved
+								UE_LOG(LogAnimation, Warning, TEXT("Unable to find public variable with expected name: %s, type: %s and GUID %s in %s, SharedVariableNode will be invalidated"), *ExpectedVariableName.ToString(), *FAnimNextParamType::FromRigVMTemplateArgument(ExpectedVariableType).ToString(), *CachedGuid.ToString(EGuidFormats::Short), *SharedVariablesAsset->GetPathName());
+
+								if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
+								{
+									AnimNextController->RefreshSharedVariableNode(GetFName(), SharedVariablesAsset->GetPathName(), ExpectedVariableName, *RigVMTypeUtils::GetWildCardCPPTypeName().ToString(), RigVMTypeUtils::GetWildCardCPPTypeObject(), false, true, false );
+								}
+							}
+						}
+					}
+					else
+					{
+						UE_LOG(LogAnimation, Warning, TEXT("Unable to load Asset for %s when trying to resolve SharedVariable node source"), *GetPathName());
+
+						if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
+						{
+							AnimNextController->RefreshSharedVariableNode(GetFName(), TEXT(""), ExpectedVariableName, *RigVMTypeUtils::GetWildCardCPPTypeName().ToString(), RigVMTypeUtils::GetWildCardCPPTypeObject(), false, true, false );
+						}
+					}
+					break;
+				}
+
+			case EAnimNextSharedVariablesType::Struct:
+				{
+					if (const UScriptStruct* SharedVariablesStruct = Struct.Get())
+					{
+						const FAnimNextParamType ExpectedVariableType = FAnimNextParamType::FromRigVMTemplateArgument(FRigVMTemplateArgumentType(FName(*GetCPPType()), GetCPPTypeObject()));	
+						FName ExpectedStructVariableName = ExpectedVariableName;
+						const FProperty* Property = SharedVariablesStruct->FindPropertyByName(ExpectedStructVariableName);
+
+						// Try property redirector
+						if (!Property)
+						{
+							const FName RedirectedName = FProperty::FindRedirectedPropertyName(SharedVariablesStruct, ExpectedStructVariableName);
+							if (RedirectedName != NAME_None && RedirectedName != ExpectedStructVariableName)
+							{
+								Property = SharedVariablesStruct->FindPropertyByName(RedirectedName);
+								ExpectedStructVariableName = RedirectedName;
+							}
+						}
+
+						if (Property)
+						{
+							const FAnimNextParamType PropertyParamType = FAnimNextParamType::FromProperty(Property);
+							if (ExpectedVariableType != PropertyParamType || ExpectedStructVariableName != ExpectedVariableName)
+							{
+								if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
+								{
+									// Update with new variable name - and type if required, populating orphan pins of non-compatible data types
+									AnimNextController->RefreshSharedVariableNode(GetFName(), SharedVariablesStruct->GetPathName(), ExpectedStructVariableName, *Property->GetCPPType(), const_cast<UObject*>(PropertyParamType.GetValueTypeObject()), false, true, false );
+								}
+							}
+						}
+						else
+						{
+							// node cannot be resolved
+							UE_LOG(LogAnimation, Warning, TEXT("Unable to find struct FProperty with expected name: %s, type: %s in %s, SharedVariableNode will be invalidated"), *ExpectedVariableName.ToString(), *ExpectedVariableType.ToString(), *SharedVariablesStruct->GetPathName());
+
+							if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
+							{
+								AnimNextController->RefreshSharedVariableNode(GetFName(), SharedVariablesStruct->GetPathName(), ExpectedStructVariableName, *RigVMTypeUtils::GetWildCardCPPTypeName().ToString(), RigVMTypeUtils::GetWildCardCPPTypeObject(), false, true, false );
+							}
+						}
+					}
+					else
+					{
+						UE_LOG(LogAnimation, Warning, TEXT("Unable to find Struct for %s when trying to resolve SharedVariable node source"), *GetPathName());
+						
+						if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
+						{
+							AnimNextController->RefreshSharedVariableNode(GetFName(), TEXT(""), ExpectedVariableName, *RigVMTypeUtils::GetWildCardCPPTypeName().ToString(), RigVMTypeUtils::GetWildCardCPPTypeObject(), false, true, false );
+						}
+					}
+					break;
+				}
+			}
+		}
+	}
+}
+
+void UAnimNextSharedVariableNode::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+}
+
+void UAnimNextSharedVariableNode::UpdateCachedVariableGUID()
+{
+	CachedGuid.Invalidate();
+
+	switch (Type)
+	{
+	case EAnimNextSharedVariablesType::Asset:
+		{
+			if (Asset)
+			{
+				const UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UAnimNextSharedVariables_EditorData>(Asset.Get());
+
+				// FindEntry depends on UAnimNextSharedVariables_EditorData::PostLoadExternalPackages having been called (copying internal_entries into entries array)
+				const_cast<UAnimNextSharedVariables_EditorData*>(EditorData)->ConditionalPostLoad();
+				if (const IAnimNextRigVMVariableInterface* VariableInterface = EditorData != nullptr ? Cast<IAnimNextRigVMVariableInterface>(EditorData->FindEntry(GetVariableName())) : nullptr)
+				{
+					CachedGuid = VariableInterface->GetGuid();
+				}
+				else
+				{
+					UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Asset %s does not contain variable %s"), *GetPathName(), *Asset->GetPathName(), *GetVariableName().ToString());
+				}
+			}
+			else
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Asset is invalid"), *GetPathName());
+			}
+		}
+		break;
+	case EAnimNextSharedVariablesType::Struct:
+		{
+			if (Struct)
+			{
+				if (const FProperty* Property = Struct->FindPropertyByName(GetVariableName()))
+				{
+					CachedGuid = UE::UAF::UncookedOnly::FUtils::GenerateScriptStructPropertyGUID(Property);
+				}
+				else
+				{
+					UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Struct %s does not contain variable %s"), *GetPathName(), *Struct->GetPathName(), *GetVariableName().ToString());
+				}
+			}
+			else
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Struct is invalid"), *GetPathName());
+			}
+		}
+		break;
+	}
+}
 
 FString UAnimNextSharedVariableNode::GetNodeSubTitle() const
 {
@@ -16,3 +232,4 @@ FString UAnimNextSharedVariableNode::GetNodeSubTitle() const
 	}
 	return FString();
 }
+

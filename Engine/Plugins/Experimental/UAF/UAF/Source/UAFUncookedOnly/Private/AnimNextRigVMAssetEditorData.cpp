@@ -2697,7 +2697,8 @@ void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVa
 						Asset,
 						VariableEntry->GetExportAccessSpecifier(),
 						Property,
-						Value
+						Value,
+						VariableEntry->GetGuid()
 					});
 			}
 		}
@@ -2732,7 +2733,8 @@ void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVa
 									SharedVariablesEntry->GetStruct(),
 									EAnimNextExportAccessSpecifier::Public,
 									Property,
-									TConstArrayView<uint8>()
+									TConstArrayView<uint8>(),
+									UE::UAF::UncookedOnly::FUtils::GenerateScriptStructPropertyGUID(Property)
 								});
 						}
 					}
