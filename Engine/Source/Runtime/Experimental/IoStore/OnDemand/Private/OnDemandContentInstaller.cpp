@@ -988,6 +988,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 			// Setting HTTP flags to None to not use the HTTP cache
 			FIoHttpOptions HttpOptions = FIoHttpOptions(Request.Priority, HttpRetryCount, EIoHttpFlags::None);
 			HttpOptions.SetCategory(HttpCategory);
+			HttpOptions.SetRange(FIoHttpRange(0, ChunkInfo.Entry.GetDiskSize()));
 
 			UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Created request for chunk: ChunkHash=%s, RequestId=%u"),
 				*TStringBuilder<64>(InPlace, ChunkHash), PendingChunkRequest->RequestId);

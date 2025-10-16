@@ -28,6 +28,7 @@ namespace UE::IoStore
 {
 
 extern int32 GIaxHttpVersion;
+extern int32 GHttpIoDispatcherMaxRangeKiB;
 
 float GIasStatisticsLogInterval = 60.f;
 static FAutoConsoleVariableRef CVar_StatisticsLogInterval(
@@ -765,6 +766,25 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 		BackendStatusText << TEXT("IAS Backend Status: ");
 		BackendStatus.ToString(BackendStatusText);
 		BackendStatusText.Appendf(TEXT(" | HTTP I/O dispatcher: %s"), GHttpIoDispatcherEnabled ? TEXT("Enabled") : TEXT("Disabled"));
+
+		if (GHttpIoDispatcherEnabled)
+		{
+			BackendStatusText.Append(" | MaxRange: ");
+
+			const int32 MaxRange = GHttpIoDispatcherMaxRangeKiB;
+			if (MaxRange < 0)
+			{
+				BackendStatusText.Append("Unlimited");
+			}
+			else if (MaxRange == 0)
+			{
+				BackendStatusText.Append("Single");
+			}
+			else
+			{
+				BackendStatusText.Appendf(TEXT("%d KiB"), MaxRange);
+			}
+		}
 
 		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(BackendStatusText.ToView()));
 	}

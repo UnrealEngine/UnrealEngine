@@ -39,7 +39,17 @@ extern const TCHAR* LexToString(EThreadPriority Priority);
 namespace UE::IoStore
 {
 ////////////////////////////////////////////////////////////////////////////////
+int32 GHttpIoDispatcherMaxRangeKiB = 4096;
+static FAutoConsoleVariableRef CVar_HttpIoDispatcherMaxRangeKiB(
+	TEXT("iax.HttpIoDispatcherMaxRangeKiB"),
+	GHttpIoDispatcherMaxRangeKiB,
+	TEXT("Sets the max HTTP range request range according to:\n")
+	TEXT("	- a negative value merges all currently queued request(s) for a given resource\n")
+	TEXT("	- a zero or positive value will merge requests for a given resource up until the total range goes above this value."),
+	ECVF_Default
+);
 
+////////////////////////////////////////////////////////////////////////////////
 DECLARE_MULTICAST_DELEGATE(FOnRecreateHttpClient);
 extern FOnRecreateHttpClient OnRecreateHttpClient;
 
@@ -225,6 +235,46 @@ FIoHttpRange GetTotalRange(FHttpRequest* Request)
 	}
 
 	return TotalRange;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FHttpRequestList CreateBatch(
+	FHttpRequest& Request,
+	uint32 MaxRangeSize,
+	FHttpRequestList&& List,
+	FHttpRequestList& OutRemaining)
+{
+	// If any request didn't specify a range we fetch the whole resource 
+	for (const FHttpRequest& Existing : List)
+	{
+		if (Existing.Options.GetRange().IsValid() == false)
+		{
+			return MoveTemp(List);
+		}
+	}
+
+	// The request is expected to be in the list
+	const bool bRemoved = List.Remove(&Request);
+	check(bRemoved);
+
+	FIoHttpRange		Range = Request.Options.GetRange();
+	FHttpRequestList	Batch(&Request);
+
+	while (FHttpRequest* NextRequest = List.PopHead())
+	{
+		FIoHttpRange NextRange = Range + NextRequest->Options.GetRange();
+		if (NextRange.GetSize() > MaxRangeSize)
+		{
+			OutRemaining.AddTail(NextRequest);
+		}
+		else
+		{
+			Range = NextRange;
+			Batch.AddTail(NextRequest);
+		}
+	}
+
+	return Batch;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -447,10 +497,8 @@ void FHttpQueue::EnqueueInternal(FHttpRequest* Request)
 		{
 			Request->Options.SetPriority(Head.Options.GetPriority());
 		}
-		List->AddOrInsertBefore(Request, [](const FHttpRequest& New, const FHttpRequest& Existing)
-		{
-			return New.Options.GetRange().GetMin() < Existing.Options.GetRange().GetMin();
-		});
+
+		List->AddTail(Request);
 	}
 	else
 	{
@@ -490,16 +538,44 @@ FHttpRequest* FHttpQueue::Dequeue()
 		return Next;
 	}
 
-	//TODO: Return N request up to some range limit
-	if (FHttpRequestList List; ByChunkKey.RemoveAndCopyValue(Next->ChunkHash, List))
+	if (FHttpRequestList* List = ByChunkKey.Find(Next->ChunkHash))
 	{
-		// The first request that was enqueued for the chunk is not necessarily the first request in the list
-		Next = List.PeekHead();
+		// The request on the heap is expected to be the first in the list
+		ensure(Next == List->PeekHead());
 
-		if (ByChunkKey.IsEmpty())
+		if (GHttpIoDispatcherMaxRangeKiB < 0)
 		{
-			ByChunkKey.Empty(ContainerSlackSize);
+			// Fetch the entire batch
+			Next = List->PeekHead();
+			ByChunkKey.Remove(Next->ChunkHash);
 		}
+		else
+		{
+			FHttpRequestList	Requests(MoveTemp(*List));
+			*List								= FHttpRequestList();
+			const uint32		MaxRangeSize	= uint32(GHttpIoDispatcherMaxRangeKiB) << 10;
+			FHttpRequestList	Batch			= CreateBatch(*Next, MaxRangeSize, MoveTemp(Requests), *List);
+
+			if (List->IsEmpty())
+			{
+				ByChunkKey.Remove(Next->ChunkHash);
+			}
+			else
+			{
+				// Push the first request in the remaining list to the heap when there's more requests for the same chunk hash
+				FHttpRequest* Head = List->PeekHead();
+				ensure(Heap.Find(Head) == INDEX_NONE);
+				Heap.HeapPush(Head, HttpRequestSortPredicate);
+				FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Head->GetHttpRequestType());
+			}
+
+			Next = Batch.PeekHead();
+		}
+	}
+
+	if (ByChunkKey.IsEmpty())
+	{
+		ByChunkKey.Empty(ContainerSlackSize);
 	}
 
 	for (FHttpRequest* It = Next; It != nullptr; It = It->Next)
