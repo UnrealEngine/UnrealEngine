@@ -686,6 +686,7 @@ void SMaterialDynamicParametersPanelWidget::Refresh()
 				]
 				+ SVerticalBox::Slot()
 				.Padding(0.0f)
+				.MaxHeight(300.f)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
