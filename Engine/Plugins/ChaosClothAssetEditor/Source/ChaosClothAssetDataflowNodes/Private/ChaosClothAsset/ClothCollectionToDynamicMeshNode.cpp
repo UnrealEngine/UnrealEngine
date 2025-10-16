@@ -124,7 +124,7 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 									[&Normals, &ClothMapping, &TriangleIndices, ClothVertexID](int32 TriangleID, int32 ElementID, const FVector3f& NormalValue)->bool
 									{
 										const int32 ClothMeshTriID = ClothMapping.GetOriginalTriangleID(TriangleID);
-										const FIntVector& ClothTri = TriangleIndices[ClothVertexID];
+										const FIntVector& ClothTri = TriangleIndices[ClothMeshTriID];
 										for (int32 LocalIndex = 0; LocalIndex < 3; ++LocalIndex)
 										{
 											if (ClothTri[LocalIndex] == ClothVertexID)
