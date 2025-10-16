@@ -23,6 +23,9 @@ struct FMetaHumanGroomPipelineBuildOutput
 public:
 	UPROPERTY()
 	TArray<TObjectPtr<UGroomBindingAsset>> Bindings;
+
+	UPROPERTY()
+	bool bRequiresBinding = true;
 };
 
 USTRUCT()

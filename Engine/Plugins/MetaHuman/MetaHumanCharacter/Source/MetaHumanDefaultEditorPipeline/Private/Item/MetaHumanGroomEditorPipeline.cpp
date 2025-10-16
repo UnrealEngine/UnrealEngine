@@ -418,7 +418,14 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 
 	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput = BuildInput.Get<FMetaHumanGroomPipelineBuildInput>();
 
-	// For production we may skip this binding if the referenced Groom has no active LODs in the range of the the face LODs
+	FMetaHumanPaletteBuiltData BuiltDataResult;
+	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
+
+	// For production we may skip this binding if the referenced Groom has no active LODs in the 
+	// range of the the face LODs. 
+	//
+	// Note that this groom may still need to be baked to the face material.
 	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production &&
 		!GroomBuildInput.FaceLODs.IsEmpty())	// Consider empty face LODs as full LODs
 	{
@@ -426,18 +433,12 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 		const int32 MinLODForQuality = GroomBuildInput.FaceLODs[0];
 		if (MaxVisibleLOD < MinLODForQuality)
 		{
-			UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display,
-				"Skipping building {Groom} because its maximum visible LOD is {MaxVisibleLOD} and the minimum Face LOD for the assembly is {MinLODForQuality}",
-				GroomBinding->GetGroom()->GetName(), MaxVisibleLOD, MinLODForQuality);
-				
-			OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
+			// Return a valid build result with no groom bindings
+			GroomBuildOutput.bRequiresBinding = false;
+			OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
 			return;
 		}
 	}
-
-	FMetaHumanPaletteBuiltData BuiltDataResult;
-	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
-	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
 
 	UE::MetaHuman::ProcessSkeletalMeshes(GroomBinding,
 										GroomBuildInput,
