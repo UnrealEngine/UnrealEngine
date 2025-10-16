@@ -184,6 +184,67 @@ namespace UE::Editor::DataStorage
 		return BindColumn<AttributeType, ColumnType>(TFunction<AttributeType(const ColumnType&)>(InConverter));
 	}
 	
+	template <typename AttributeType, TColumnType... ColumnTypes>
+    TAttribute<AttributeType> FAttributeBinder::BindColumnsPresence(TFunction<AttributeType(const bool)> InConverter)
+    {
+    	if(DataStorage)
+    	{
+    		return TAttribute<AttributeType>::CreateLambda(
+    			[
+    				Convertor = InConverter, 
+    				Storage = DataStorage, 
+    				Row = TargetRow 
+    			]()
+    			{
+    				return Convertor(Storage->HasColumns<ColumnTypes...>(Row));
+    			});
+    	}
+    	return TAttribute<AttributeType>();
+    }
+    	
+	template <TColumnType... ColumnTypes, typename FunctionType>
+		requires DataStorage::Private::AttributeBinderColumnPresenceInvocable<FunctionType>
+	auto FAttributeBinder::BindColumnsPresence(FunctionType&& InConverter)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const bool>()));
+    	
+		return BindColumnsPresence<AttributeType, ColumnTypes...>(TFunction<AttributeType(const bool)>(MoveTemp(InConverter)));
+	}
+
+	template <typename AttributeType>
+	TAttribute<AttributeType> FAttributeBinder::BindColumnsPresence(Queries::FConditions InConditions, TFunction<AttributeType(const bool)> InConverter)
+	{
+		if(DataStorage)
+		{
+			if (!InConditions.IsCompiled())
+			{
+				InConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(DataStorage));
+			}
+			return TAttribute<AttributeType>::CreateLambda(
+				[
+					Conditions = InConditions,
+					Convertor = InConverter, 
+					Storage = DataStorage, 
+					Row = TargetRow 
+				]()
+				{
+					return Convertor(Storage->MatchesColumns(Row, Conditions));
+				});
+		}
+		return TAttribute<AttributeType>();
+	}
+    	
+	template <typename FunctionType>
+		requires DataStorage::Private::AttributeBinderColumnPresenceInvocable<FunctionType>
+	auto FAttributeBinder::BindColumnsPresence(Queries::FConditions InConditions, FunctionType&& InConverter)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const bool>()));
+    	
+		return BindColumnsPresence<AttributeType>(InConditions, TFunction<AttributeType(const bool)>(MoveTemp(InConverter)));
+	}
+	
 	template <typename AttributeType>
 	TAttribute<AttributeType> FAttributeBinder::BindColumnData(const TWeakObjectPtr<const UScriptStruct>& InColumnType,
 		const TFunction<AttributeType(const TWeakObjectPtr<const UScriptStruct>&, const void*)>& InConverter)

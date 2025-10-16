@@ -152,6 +152,50 @@ namespace UE::Editor::DataStorage
 		auto BindColumn(FunctionType&& InConverter);
 		
 		/**
+         * Bind the presence of a TEDS tag or column to a slate attribute (instead of a single member variable). This allows you to derive an
+         * attribute from the presence of a tag on a row
+         *
+         * @param InConverter Conversion function to convert from a bool (aka bHasColumn) -> AttributeType
+         * @return A TAttribute bound to the row, column pair specified
+         *
+         * Example:
+         *			const TAttribute TestHasIntAttribute(Binder.BindColumnsPresence<FTestHasIntTag>([](bool bHasColumn)
+         *			{
+         *				return bHasColumn ? Image1 : Image2;
+         *			}));
+         */
+        template <typename AttributeType, TColumnType... ColumnTypes>
+        TAttribute<AttributeType> BindColumnsPresence(TFunction<AttributeType(const bool)> InConverter);
+
+		/**
+		 * Overload for the BindColumnPresence to accept lambdas instead of TFunctions
+		 * @param InConverter Conversion function to convert from a bool (aka bHasColumn) -> AttributeType
+		 * @return A TAttribute bound to the row, column pair specified
+		 */
+		template <TColumnType... ColumnTypes, typename FunctionType>
+			requires DataStorage::Private::AttributeBinderColumnPresenceInvocable<FunctionType>
+		auto BindColumnsPresence(FunctionType&& InConverter);
+		
+		/**
+		 * Overload for the BindColumnPresence to accept FConditions instead of TColumnTypes
+		 * @param InConditions Conditions to check the row if it matches (can include dynamic columns)
+		 * @param InConverter Conversion function to convert from a bool (aka bHasColumn) -> AttributeType
+		 * @return A TAttribute bound to the row, column pair specified
+		 */
+		template <typename AttributeType>
+		TAttribute<AttributeType> BindColumnsPresence(Queries::FConditions InConditions, TFunction<AttributeType(const bool)> InConverter);
+
+		/**
+		 * Overload for the BindColumnPresence(FConditions) to accept lambdas instead of TFunctions
+		 * @param InConditions Conditions to check the row if it matches (can include dynamic columns)
+		 * @param InConverter Conversion function to convert from a bool (aka bHasColumn) -> AttributeType
+		 * @return A TAttribute bound to the row, column pair specified
+		 */
+		template <typename FunctionType>
+			requires DataStorage::Private::AttributeBinderColumnPresenceInvocable<FunctionType>
+		auto BindColumnsPresence(Queries::FConditions InConditions, FunctionType&& InConverter);
+		
+		/**
 		 * Bind a whole TEDS column to a slate attribute (instead of a single member variable) using the column's typeinfo.
 		 *
 		 * @param InColumnType The typeinfo of the column (e.g FTestIntColumn::StaticStruct)
