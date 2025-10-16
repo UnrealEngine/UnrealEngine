@@ -537,6 +537,7 @@ public:
 	UE_API uint32 GetRecvKiBps() const;
 	UE_API void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const;
 	UE_API uint32 GetTotalRecvKiB() const;
+	UE_API uint32 GetTimeToFirstByteMs() const;
 
 private:
 	friend class FMultiEndpointHttpClient;

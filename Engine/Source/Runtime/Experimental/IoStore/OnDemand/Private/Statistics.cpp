@@ -840,13 +840,15 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 
 		{
 			static uint32 RateKiBps = 0;
+			static uint32 DownKiB = 0;
+			static uint32 TtfbMs = 0;
 			if (IOnDemandIoStore* Store = TryGetOnDemandIoStore(); Store != nullptr)
 			{
 				double Time = FPlatformTime::Seconds();
-				if (static double LastSampleTime = Time; Time - LastSampleTime > 1.0)
+				if (static double LastSampleTime = Time; Time - LastSampleTime > 0.5)
 				{
-					LastSampleTime -= 1.0;
-					if (LastSampleTime > 1.0)
+					LastSampleTime -= 0.5;
+					if (LastSampleTime > 0.5)
 					{
 						LastSampleTime = Time;
 					}
@@ -854,6 +856,8 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 					static FOnDemandHttpStats Stats;
 					Store->GetHttpStats(Stats);
 					RateKiBps = Stats.GetRecvKiBps();
+					DownKiB = Stats.GetTotalRecvKiB();
+					TtfbMs = Stats.GetTimeToFirstByteMs();
 				}
 			}
 
@@ -862,10 +866,12 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			TStringBuilder<256> Builder;
 			Builder << TEXT("IAX Http:");
 			Builder << TEXT(" v") << GIaxHttpVersion;
-			Builder << TEXT(" DataRate: ") << RateKiBps << TEXT(" / ") << RateLimit << TEXT(" KiB/s");
+			Builder << TEXT(" - Downloaded: ") << FText::AsMemory(uint64(DownKiB) << 10).ToString();
+			Builder << TEXT(" - Rate/limit: ") << RateKiBps << TEXT(" / ") << RateLimit << TEXT(" KiB/s");
+			Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
 
 			const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
-			Builder << TEXT(" ConcurrentRequests: ") << NumConcurrentRequests << TEXT("/") << GIasHttpConcurrentRequests;
+			Builder << TEXT(" - Queue: ") << NumConcurrentRequests << TEXT("/") << GIasHttpConcurrentRequests;
 			if (NumConcurrentRequests >= GIasHttpConcurrentRequests)
 			{
 				Builder << TEXT("(saturated)");

@@ -30,5 +30,10 @@ uint32 FOnDemandHttpStats::GetTotalRecvKiB() const
 	return Internal.IsValid() ? Internal->GetTotalRecvKiB() : 0;
 }
 
+uint32 FOnDemandHttpStats::GetTimeToFirstByteMs() const
+{
+	return Internal.IsValid() ? Internal->GetTimeToFirstByteMs() : 0;
+}
+
 } // namespace IoStore
 } // namespace UE
