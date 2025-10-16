@@ -333,6 +333,25 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 	return Interaction;
 }
 
+void UViewportInteractionsBehaviorSource::RemoveInteraction(const FName InInteractionName, bool bInReregister)
+{
+	if (UViewportInteraction* Interaction = ViewportInteractions.FindRef(InInteractionName))
+	{
+		UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Removing Viewport Interaction \"%s\""), *Interaction->GetInteractionName().ToString()));
+
+		ViewportInteractions.Remove(Interaction->GetInteractionName());
+
+		BehaviorSet->RemoveBySource(Interaction);
+
+		if (bInReregister)
+		{
+			// Refreshing registered behaviors
+			DeregisterBehaviorSources();
+			RegisterBehaviorSources();
+		}
+	}
+}
+
 void UViewportInteractionsBehaviorSource::Reset()
 {
 	DeregisterBehaviorSources();

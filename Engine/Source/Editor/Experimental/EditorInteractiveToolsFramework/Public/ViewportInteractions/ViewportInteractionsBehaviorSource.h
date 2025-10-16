@@ -125,6 +125,11 @@ public:
 	);
 
 	/**
+	 * Removes the specified interaction from the active ones.
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void RemoveInteraction(const FName InInteractionName, bool bInReregister = false);
+
+	/**
 	 * De-registers behaviors, removes viewport interactions.
 	 * Behaviors added by Initialize will be kept around.
 	 */
