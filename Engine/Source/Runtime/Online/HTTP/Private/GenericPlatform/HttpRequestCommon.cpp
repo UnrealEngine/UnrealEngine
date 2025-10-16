@@ -647,9 +647,9 @@ void FHttpRequestCommon::StartWaitingInQueue()
 	TimeStartedWaitingInQueue = FPlatformTime::Seconds();
 }
 
-float FHttpRequestCommon::GetTimeStartedWaitingInQueue() const
+double FHttpRequestCommon::GetTimeStartedWaitingInQueue() const
 {
-	check(TimeStartedWaitingInQueue != 0);
+	check(TimeStartedWaitingInQueue != 0.0);
 	return TimeStartedWaitingInQueue;
 }
 

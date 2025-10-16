@@ -56,7 +56,7 @@ public:
 	virtual void TickThreadedRequest(float DeltaSeconds) = 0;
 
 	HTTP_API void StartWaitingInQueue();
-	HTTP_API float GetTimeStartedWaitingInQueue() const;
+	HTTP_API double GetTimeStartedWaitingInQueue() const;
 
 	HTTP_API virtual void SetURL(const FString& InURL) override;
 	HTTP_API virtual const FString& GetURL() const override;
@@ -198,7 +198,7 @@ protected:
 	float ElapsedTime = 0.0f;
 
 	/** Record the time started to wait in the queue */
-	float TimeStartedWaitingInQueue = 0.0f;
+	double TimeStartedWaitingInQueue = 0.0;
 
 	EHttpRequestPriority Priority = EHttpRequestPriority::Normal;
 };
