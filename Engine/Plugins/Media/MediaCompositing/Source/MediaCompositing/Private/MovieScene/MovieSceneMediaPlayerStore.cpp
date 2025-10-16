@@ -14,11 +14,13 @@ namespace UE::MediaCompositing::Private
 FMovieSceneMediaPlayerStore::FMovieSceneMediaPlayerStore()
 {
 	OnEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FMovieSceneMediaPlayerStore::OnEndFrame);
+	OnPreExitDelegateHandle = FCoreDelegates::OnPreExit.AddRaw(this, &FMovieSceneMediaPlayerStore::OnPreExit);
 }
 
 FMovieSceneMediaPlayerStore::~FMovieSceneMediaPlayerStore()
 {
 	FCoreDelegates::OnEndFrame.Remove(OnEndFrameDelegateHandle);
+	FCoreDelegates::OnPreExit.Remove(OnPreExitDelegateHandle);
 	CloseRemainingPlayers();
 }
 
@@ -87,6 +89,11 @@ void FMovieSceneMediaPlayerStore::CloseMediaPlayer(UMediaPlayer* InMediaPlayer, 
 }
 
 void FMovieSceneMediaPlayerStore::OnEndFrame()
+{
+	CloseRemainingPlayers();
+}
+
+void FMovieSceneMediaPlayerStore::OnPreExit()
 {
 	CloseRemainingPlayers();
 }
