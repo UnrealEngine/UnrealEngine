@@ -112,7 +112,7 @@ TSharedRef<SWidget> SMessageLogMessageListRow::GenerateWidget()
 		.VAlign(VAlign_Top)
 		[
 			SNew(SBox)
-			.Padding(2.0f)
+			.Padding((Message->GetIndentationLevel() * 20.f) + 2.f, 2.f, 2.f, 2.f)
 			[
 				(SeverityImageName == NAME_None)
 				? SNullWidget::NullWidget

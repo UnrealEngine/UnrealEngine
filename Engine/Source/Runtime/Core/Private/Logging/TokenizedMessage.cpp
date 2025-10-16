@@ -118,6 +118,16 @@ void FTokenizedMessage::SetIdentifier(FName InIdentifier)
 	Identifier = InIdentifier;
 }
 
+int32 FTokenizedMessage::GetIndentationLevel() const
+{
+	return IndentationLevel;
+}
+
+void FTokenizedMessage::SetIndentationLevel(int32 Level)
+{
+	IndentationLevel = FMath::Max(Level, 0);
+}
+
 TSharedRef<FTokenizedMessage> FTokenizedMessage::AddToken( const TSharedRef<IMessageToken>& InToken )
 {
 	MessageTokens.Add( InToken );
