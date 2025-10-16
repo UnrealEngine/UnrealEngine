@@ -189,10 +189,7 @@ void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(F
 	if (RegularizeWeight > 0.)
 	{
 		double UseRegularizeWeight = RegularizeWeight;
-		if (CustomRegularizationScaleF)
-		{
-			UseRegularizeWeight = RegularizeWeight * CustomRegularizationScaleF(*Mesh, VID);
-		}
+
 		FVector3d VertPos = Mesh->GetVertex(VID);
 		if (RegularizeMethod == ERegularizeSimplificationMethod::NormalLine)
 		{
@@ -205,6 +202,14 @@ void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(F
 		else
 		{
 			Q.AddPositionRegularizer(VertPos, UseRegularizeWeight * AreaSum);
+		}
+
+		// Note we scale the *entire* quadric after adding the regularization term
+		// to ensure that the 'actual' QEM error remains the dominant term even at
+		// large scales
+		if (CustomRegularizationScaleF)
+		{
+			Q.Scale(CustomRegularizationScaleF(*Mesh, VID));
 		}
 	}
 }

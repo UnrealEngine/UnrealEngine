@@ -385,6 +385,12 @@ public:
 		PlaneData.Add(w, b.PlaneData);
 	}
 
+	void Scale(RealType Wt)
+	{
+		BaseStruct::Scale(Wt);
+		PlaneData.N *= Wt;
+		PlaneData.Dist *= Wt;
+	}
 
 	/**
 	* The optimal point minimizing the quadric error with respect to a volume conserving constraint
@@ -596,6 +602,18 @@ public:
 		d[2] += w * other.d[2];
 	}
 
+	void Scale(RealType Wt)
+	{
+		BaseClass::Scale(Wt);
+		a *= Wt;
+		grad[0] *= Wt;
+		grad[1] *= Wt;
+		grad[2] *= Wt;
+		d[0] *= Wt;
+		d[1] *= Wt;
+		d[2] *= Wt;
+		// note: we intentionally do not scale attrweight here; it characterizes the relative importance of attribute error and doesn't scale w/ data
+	}
 
 	/**
 	* The optimal point minimizing the quadric error with respect to a volume conserving constraint
