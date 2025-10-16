@@ -1973,9 +1973,6 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 
 		SkeletalMesh = ExistingSkelMesh;
 
-		int32 PostEditChangeStackCounter = SkeletalMesh->GetPostEditChangeStackCounter();
-		SkeletalMesh->SetPostEditChangeStackCounter(0);
-
 		for (int32 LODIndex = 0, LODCount = SkeletalMesh->GetLODNum(); LODIndex < LODCount; ++LODIndex)
 		{
 			SkeletalMesh->ClearMeshDescriptionAndBulkData(LODIndex);
@@ -1993,9 +1990,6 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 		SkeletalMesh->UnregisterAllMorphTarget();
 
 		SkeletalMesh->ReleaseResources();
-
-		SkeletalMesh->PostEditChange();
-		SkeletalMesh->SetPostEditChangeStackCounter(PostEditChangeStackCounter);
 	}
 
 

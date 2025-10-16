@@ -2516,7 +2516,8 @@ public:
 	 * This function will enforce valid material index in the sections and the LODMaterialMap of all LOD.
 	 */
 	ENGINE_API void ValidateAllLodMaterialIndexes();
-
+	
+private:
 	//We want to avoid calling post edit change multiple time during import and build process.
 
 	/*
@@ -2531,12 +2532,8 @@ public:
 	 */
 	ENGINE_API int32 UnStackPostEditChange();
 
-	int32 GetPostEditChangeStackCounter() { return PostEditChangeStackCounter; }
-	void SetPostEditChangeStackCounter(int32 InPostEditChangeStackCounter)
-	{
-		PostEditChangeStackCounter = InPostEditChangeStackCounter;
-	}
-
+	friend class FScopedSkeletalMeshPostEditChange;
+public:
 	/**
 	* If derive data cache key do not match, regenerate derived data and re-create any render state based on that.
 	*/

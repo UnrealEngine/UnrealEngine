@@ -2687,7 +2687,7 @@ void FPersonaMeshDetails::OnPasteMaterialItem(int32 CurrentSlot)
 	}
 }
 
-void FPersonaMeshDetails::OnAttributePreChangePreventPostEditChange(const int32 LODIndex, const FName LODInfoPropertyName) const
+void FPersonaMeshDetails::OnAttributePreChangePreventPostEditChange(const int32 LODIndex, const FName LODInfoPropertyName)
 {
 	//Avoid PostEditChange call 
 	USkeletalMesh* Mesh = GetPersonaToolkit()->GetMesh();
@@ -2696,10 +2696,13 @@ void FPersonaMeshDetails::OnAttributePreChangePreventPostEditChange(const int32 
 	{
 		return;
 	}
-	Mesh->StackPostEditChange();
+	
+	constexpr bool bCallPostEditChange = false;
+	constexpr bool bReregisterComponents = false;
+	ChangeScopes.Push(MakeUnique<FScopedSkeletalMeshPostEditChange>(Mesh, bCallPostEditChange, bReregisterComponents));
 }
 
-void FPersonaMeshDetails::OnAttributeChangedPreventPostEditChange(const int32 LODIndex, const FName LODInfoPropertyName, const bool bForceComponentRefresh) const
+void FPersonaMeshDetails::OnAttributeChangedPreventPostEditChange(const int32 LODIndex, const FName LODInfoPropertyName, const bool bForceComponentRefresh)
 {
 	USkeletalMesh* Mesh = GetPersonaToolkit()->GetMesh();
 
@@ -2707,7 +2710,7 @@ void FPersonaMeshDetails::OnAttributeChangedPreventPostEditChange(const int32 LO
 	{
 		return;
 	}
-	Mesh->UnStackPostEditChange();
+	ChangeScopes.Pop();
 	if(bForceComponentRefresh)
 	{
 		const bool bCallPostEditChange = false;
@@ -2716,7 +2719,7 @@ void FPersonaMeshDetails::OnAttributeChangedPreventPostEditChange(const int32 LO
 	}
 }
 
-void FPersonaMeshDetails::PreventAttributePostEditChange(TSharedPtr<IPropertyHandle> AttributeHandle, const int32 LODIndex, const FName PropertyName, const bool bForceComponentRefresh) const
+void FPersonaMeshDetails::PreventAttributePostEditChange(TSharedPtr<IPropertyHandle> AttributeHandle, const int32 LODIndex, const FName PropertyName, const bool bForceComponentRefresh)
 {
 	AttributeHandle->SetOnPropertyValuePreChange(FSimpleDelegate::CreateSP(this, &FPersonaMeshDetails::OnAttributePreChangePreventPostEditChange, LODIndex, PropertyName));
 	AttributeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FPersonaMeshDetails::OnAttributeChangedPreventPostEditChange, LODIndex, PropertyName, bForceComponentRefresh));
