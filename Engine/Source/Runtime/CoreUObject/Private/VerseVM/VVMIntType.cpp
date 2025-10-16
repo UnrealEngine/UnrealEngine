@@ -90,11 +90,21 @@ TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONF
 	Object->SetStringField(JSON_FIELD(Type), Persona::IntegerString);
 	if (GetMin())
 	{
-		Object->SetField(JSON_FIELD(Minimum), GetMin().ToJSON(Context));
+		TSharedPtr<FJsonValue> MinJson = GetMin().ToJSON(Context, Format);
+		if (!MinJson)
+		{
+			return nullptr;
+		}
+		Object->SetField(JSON_FIELD(Minimum), MinJson);
 	}
 	if (GetMax())
 	{
-		Object->SetField(JSON_FIELD(Maximum), GetMax().ToJSON(Context));
+		TSharedPtr<FJsonValue> MaxJson = GetMax().ToJSON(Context, Format);
+		if (!MaxJson)
+		{
+			return nullptr;
+		}
+		Object->SetField(JSON_FIELD(Maximum), MaxJson);
 	}
 	return MakeShared<FJsonValueObject>(Object);
 }
