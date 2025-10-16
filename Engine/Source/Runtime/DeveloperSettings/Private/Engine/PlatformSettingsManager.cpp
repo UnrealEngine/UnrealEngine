@@ -74,8 +74,12 @@ UPlatformSettings* UPlatformSettingsManager::CreateSettingsObjectForPlatform(TSu
 	{
 		PlatformSettingsForThisClass->InitializePlatformDefaults();
 
+#if WITH_EDITOR
+		PlatformSettingsForThisClass->LoadConfig();
+#else
 		//Note: Calling PostLoad will implicitly call LoadConfig. Calling just LoadConfig does not call PostLoad.
 		PlatformSettingsForThisClass->PostLoad();
+#endif		
 	}
 	
 	return PlatformSettingsForThisClass;
