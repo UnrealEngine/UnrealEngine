@@ -32,6 +32,6 @@ namespace UE::Editor::DataStorage::QueryStack
 	
 	private:
 		FRowHandleArray Rows;
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

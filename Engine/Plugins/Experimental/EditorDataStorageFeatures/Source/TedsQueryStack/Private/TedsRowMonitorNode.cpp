@@ -227,7 +227,7 @@ namespace UE::Editor::DataStorage::QueryStack
 			else
 			{
 				MonitoredColumns.Empty();
-				QueryRevision = 0;
+				QueryRevision = UninitializedRevisionId;
 			}
 		}
 		else

@@ -34,7 +34,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	private:
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> Parent;
-		RevisionId ParentRevision = 0;
-		RevisionId Revision = 0;
+		RevisionId ParentRevision = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

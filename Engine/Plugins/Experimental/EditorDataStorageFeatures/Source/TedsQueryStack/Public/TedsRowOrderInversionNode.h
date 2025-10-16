@@ -34,8 +34,8 @@ namespace UE::Editor::DataStorage::QueryStack
 		void ApplyOrder();
 
 		TSharedPtr<IRowNode> Parent;
-		RevisionId ParentRevision = 0;
-		RevisionId Revision = 0;
+		RevisionId ParentRevision = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
 		bool bIsEnabled = true;
 		bool bRequiresSync = false;
 	};

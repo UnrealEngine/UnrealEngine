@@ -57,8 +57,8 @@ namespace UE::Editor::DataStorage::QueryStack
 		FRowHandleArray Rows;
 		TSharedPtr<IQueryNode> QueryNode;
 		ICoreProvider& Storage;
-		RevisionId QueryRevision = 0;
-		RevisionId Revision = 0;
+		RevisionId QueryRevision = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
 		ESyncFlags SyncFlags = ESyncFlags::None;
 	};
 

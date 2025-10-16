@@ -28,6 +28,6 @@ namespace UE::Editor::DataStorage::QueryStack
 	
 	private:
 		TSharedPtr<IRowNode> Parent;
-		RevisionId ParentRevision = 0;
+		RevisionId ParentRevision = UninitializedRevisionId;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

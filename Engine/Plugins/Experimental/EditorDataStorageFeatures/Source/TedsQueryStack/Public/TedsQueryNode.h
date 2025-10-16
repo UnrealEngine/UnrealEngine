@@ -35,6 +35,6 @@ namespace UE::Editor::DataStorage::QueryStack
 	private:
 		QueryHandle QueryHandle = InvalidQueryHandle;
 		ICoreProvider& Storage;
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

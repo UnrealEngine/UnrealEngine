@@ -37,12 +37,12 @@ namespace UE::Editor::DataStorage::QueryStack
 		struct FParentInfo
 		{
 			TSharedPtr<IRowNode> Parent;
-			RevisionId Revision = 0;
+			RevisionId Revision = UninitializedRevisionId;
 		};
 
 		TArray<FParentInfo> Parents;
 		FRowHandleArray Rows;
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 		EMergeApproach MergeApproach;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

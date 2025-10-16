@@ -37,6 +37,6 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowFilterNode::ForceRefresh()
 	{
-		CachedParentRevisionID = 0;
+		CachedParentRevisionID = UninitializedRevisionId;
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

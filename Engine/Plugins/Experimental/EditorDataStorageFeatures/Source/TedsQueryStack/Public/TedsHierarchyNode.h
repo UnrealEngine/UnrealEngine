@@ -49,12 +49,12 @@ namespace UE::Editor::DataStorage
 		FRowHandleArray Rows;
 		FRowHandleArray NewRows;
 		TSharedPtr<QueryStack::IRowNode> TopLevelRows;
-		RevisionId ParentRevision = 0;
+		RevisionId ParentRevision = UninitializedRevisionId;
 		
 		ICoreProvider& Storage;
 		FHierarchyHandle HierarchyHandle;
 		
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 		ESyncFlags SyncFlags;
 	};
 

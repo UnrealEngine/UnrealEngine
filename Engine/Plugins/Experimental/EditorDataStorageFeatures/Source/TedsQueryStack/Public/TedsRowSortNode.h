@@ -62,7 +62,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		FTimespan MaxFrameDuration;
 		RevisionId LastUpdatedRevision = TNumericLimits<RevisionId>::Max();
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 		
 		ICoreProvider& Storage;
 		

@@ -71,9 +71,9 @@ namespace UE::Editor::DataStorage::QueryStack
 		TSharedPtr<IQueryNode> QueryNode;
 		TSharedPtr<IRowNode> ParentNode;
 		ICoreProvider& Storage;
-		RevisionId QueryRevision = 0;
-		RevisionId ParentRevision = 0;
-		RevisionId Revision = 0;
+		RevisionId QueryRevision = UninitializedRevisionId;
+		RevisionId ParentRevision = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
 		bool bFixedColumns = false;
 		
 		FOnRowsChanged RowsAddedEvent;

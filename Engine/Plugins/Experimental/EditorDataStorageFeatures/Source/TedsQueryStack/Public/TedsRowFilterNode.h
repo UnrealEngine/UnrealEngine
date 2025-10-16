@@ -27,7 +27,6 @@ namespace UE::Editor::DataStorage::QueryStack
 			: Storage(Storage)
 			, Filter(Filter)
 			, ParentRowNode(ParentRowNode)
-			, CachedParentRevisionID(ParentRowNode->GetRevision())
 			, Options(Options)
 		{
 		}
@@ -85,7 +84,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		Queries::TQueryFunction<bool> Filter;
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> ParentRowNode;
-		RevisionId CachedParentRevisionID;
+		RevisionId CachedParentRevisionID = UninitializedRevisionId;
 		ICoreProvider::EFilterOptions Options;
 	};
 }

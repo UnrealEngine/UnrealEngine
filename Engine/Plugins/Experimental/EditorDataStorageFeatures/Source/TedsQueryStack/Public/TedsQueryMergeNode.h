@@ -41,6 +41,6 @@ namespace UE::Editor::DataStorage::QueryStack
 		QueryHandle QueryHandle = InvalidQueryHandle;
 		TArray<FParentInfo> Parents;
 		ICoreProvider& Storage;
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

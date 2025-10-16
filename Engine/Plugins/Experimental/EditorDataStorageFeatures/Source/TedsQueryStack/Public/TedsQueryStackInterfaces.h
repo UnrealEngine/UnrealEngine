@@ -18,6 +18,9 @@ namespace UE::Editor::DataStorage::QueryStack
 		friend class FExecutorBase;
 
 		using RevisionId = uint32;
+		// The default uninitialized revision Id is zero to signify it is empty and needs to be updated/rows need to be initialized
+		static constexpr RevisionId UninitializedRevisionId = 0;
+		
 		using ParentListCallback = TFunctionRef<void(const TSharedPtr<INode>& Parent)>;
 		static inline FTimespan UnlimitedTime = FTimespan::MaxValue();
 

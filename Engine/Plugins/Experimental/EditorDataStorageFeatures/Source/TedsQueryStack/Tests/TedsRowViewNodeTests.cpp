@@ -15,7 +15,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowViewNode_Tests, "Editor::DataStorage::QuerySt
 		FRowHandleArray RowHandles;
 		RowHandles.Append({ 1, 2, 3 }, FRowHandleArray::EFlags::IsSorted | FRowHandleArray::EFlags::IsUnique);
 		FRowViewNode View(RowHandles);
-		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 0);
+		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 1);
 		
 		FRowHandleArrayView Rows = View.GetRows();
 		CHECK_MESSAGE(TEXT("Expected rows to be sorted."), Rows.IsSorted());
@@ -23,16 +23,16 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowViewNode_Tests, "Editor::DataStorage::QuerySt
 		CHECK_EQUALS(TEXT("Rows[0]"), Rows[0], 1llu);
 		CHECK_EQUALS(TEXT("Rows[1]"), Rows[1], 2llu);
 		CHECK_EQUALS(TEXT("Rows[2]"), Rows[2], 3llu);
-	}
+	} 
 
 	SECTION("Mark dirty")
 	{
 		FRowHandleArray RowHandles;
 		FRowViewNode View(RowHandles);
-		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 0);
+		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 1);
 		
 		View.MarkDirty();
-		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 1);
+		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 2);
 	}
 }
 
