@@ -456,7 +456,7 @@ private:
 	/** Delegate for handling key char events not handled by the browser. */
 	FOnUnhandledKeyChar UnhandledKeyCharDelegate;
 
-	TSharedPtr<SWindow> ParentWindow;
+	TWeakPtr<SWindow> ParentWindow;
 	TWeakPtr<SDockTab> ParentDockTab;
 	FDelegateHandle ParentDockTabDelegate;
 
