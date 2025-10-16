@@ -45,14 +45,6 @@ static FAutoConsoleVariableRef CCvarInterchangeEnableFBXLevelImport(
 	TEXT("Whether support for FBX level import is enabled."),
 	ECVF_Default);
 
-// Temporarily hide the uFBX parser if LUF is used until it is production ready
-static bool GInterchangeFBXAllowUFBX = false;
-static FAutoConsoleVariableRef CCvarInterchangeFBXAllowUFBX(
-	TEXT("Interchange.FeatureFlags.Import.FBX.uFBX"),
-	GInterchangeFBXAllowUFBX,
-	TEXT("Whether to allow enabling uFBX for Interchange FBX import."),
-	ECVF_Default);
-
 static bool GInterchangeFBXTranslatorUseWorker = false;
 static FAutoConsoleVariableRef CCvarInterchangeFBXTranslatorUseWorker(
 	TEXT("Interchange.FeatureFlags.Translator.UseWorker.FBX"),
@@ -162,7 +154,7 @@ void UInterchangeFbxTranslatorSettings::PostDuplicate(bool bDuplicateForPIE)
 	bUsingLUFCoordinateSystem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
 	CoordinateSystemPolicy = bConvertScene ? (bForceFrontXAxis ? EInterchangeCoordinateSystemPolicy::MatchUpForwardAxes : EInterchangeCoordinateSystemPolicy::MatchUpAxis) : EInterchangeCoordinateSystemPolicy::KeepXYZAxes;
 
-	bDisplayUfbxParser = !bUsingLUFCoordinateSystem && GInterchangeFBXAllowUFBX;
+	bDisplayUfbxParser = !bUsingLUFCoordinateSystem;
 }
 
 #if WITH_EDITOR
@@ -253,7 +245,7 @@ void UInterchangeFbxTranslator::CleanUpTemporaryFolder()
 
 bool UInterchangeFbxTranslator::IsThreadSafe() const
 {
-	return bUseWorkerImport/* || (CacheFbxTranslatorSettings ? CacheFbxTranslatorSettings->bUseUfbxParser : false)*/;
+	return bUseWorkerImport || (CacheFbxTranslatorSettings ? CacheFbxTranslatorSettings->bUseUfbxParser : false);
 }
 
 EInterchangeTranslatorType UInterchangeFbxTranslator::GetTranslatorType() const

@@ -2323,6 +2323,13 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 				{
 					JointToBindPoseMap.Add(Joint, GlobalBindPoseJointMatrixPerGeo * Parser.JointOrientationMatrix);
 				}
+				else
+				{
+					// Convert to FMatrix to check equality with tolerance. 
+					const FMatrix ExistingMatrix = FFbxConvert::ConvertMatrix<FMatrix>(JointToBindPoseMap[Joint]);
+					const FMatrix NewMatrix = FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo * Parser.JointOrientationMatrix);
+					ensureMsgf(NewMatrix.Equals(ExistingMatrix, KINDA_SMALL_NUMBER), TEXT("Expected to have same joint node in different clusters to have same Bind Pose matrix!"));
+				}
 
 				FbxAMatrix GlobalBindPoseReferenceMatrix;
 				Cluster->GetTransformMatrix(GlobalBindPoseReferenceMatrix);

@@ -18,9 +18,7 @@ namespace UE::Interchange::Private
 	class FUfbxScene
 	{
 	public:
-		explicit FUfbxScene(FUfbxParser& InParser)
-			: Parser(InParser)
-		{}
+		explicit FUfbxScene(FUfbxParser& InParser);
 
 		void InitHierarchy(UInterchangeBaseNodeContainer& NodeContainer);
 		void ProcessNodes(UInterchangeBaseNodeContainer& NodeContainer);
@@ -34,6 +32,10 @@ namespace UE::Interchange::Private
 
 		TSet<uint32> CommonJointRootNodes;
 		TMap<ufbx_node*, FString> SkeletonRootPerBone;
+
+		TMap<const ufbx_node*, TMap<FString, FMatrix>> JointToMeshIdToGlobalBindPoseReferenceMap;
+		TMap<const ufbx_node*, TMap<FString, FMatrix>> JointToMeshIdToGlobalBindPoseJointMap;
+		TMap<const ufbx_node*, FMatrix> JointToBindPoseMap;
 	};
 
 }

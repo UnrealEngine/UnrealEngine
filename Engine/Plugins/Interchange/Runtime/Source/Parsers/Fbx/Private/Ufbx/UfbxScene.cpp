@@ -128,6 +128,19 @@ namespace UE::Interchange::Private
 			}
 			return false;
 		}
+
+		FMatrix EvaluateNodeTransformGlobal(const FUfbxParser& Parser, const ufbx_node& Node, const double Time=0)
+		{
+			FMatrix LocalTransform = Convert::ConvertTransform(ufbx_evaluate_transform(Parser.Scene->anim, &Node, Time)).ToMatrixWithScale();
+
+			if (Node.parent)
+			{
+				FMatrix ParentTransform = EvaluateNodeTransformGlobal(Parser, *Node.parent, Time);
+				return LocalTransform * ParentTransform;
+			}
+
+			return LocalTransform;
+		}
 	}
 
 	void FUfbxScene::ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& InNode)
@@ -182,6 +195,8 @@ namespace UE::Interchange::Private
 		
 		if (InNode.bone || IsInSkeleton(InNode))
 		{
+			constexpr bool bResetCache = false;
+
 			UInterchangeSceneNode* UnrealNode = SceneNode;
 
 			// To recognize Node as a Joint, see e.g. UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities
@@ -190,12 +205,96 @@ namespace UE::Interchange::Private
 			FString JointNodeName = Parser.GetBoneNodeUid(InNode);
 			UnrealNode->SetDisplayLabel(JointNodeName);
 
-			if (InNode.bind_pose)
+			//Get the bind pose transform for this joint
 			{
-				ufbx_bone_pose* BonePose = ufbx_get_bone_pose(InNode.bind_pose, &InNode);
-				FTransform LocalBindTransform = Convert::ConvertTransform(ufbx_matrix_to_transform(&BonePose->bone_to_parent));
-				constexpr bool bResetCache = false;
-				UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindTransform, bResetCache);
+				// #ufbx_todo: probably, we don't actually need Global transform, as FBX Parser does since FBX SDK returns only evaluate globally, but source is local
+				// so might refactor this carefully to locally evaluated transforms
+				FMatrix GlobalBindPoseJointMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, InNode, 0);
+
+				if (FMatrix* Found = JointToBindPoseMap.Find(&InNode))
+				{
+					GlobalBindPoseJointMatrix = *Found;
+				}
+
+				FTransform GlobalBindPoseJointTransform(GlobalBindPoseJointMatrix);
+
+				TMap<FString, FMatrix> MeshIdToGlobalBindPoseReferenceMap;
+				if (const TMap<FString, FMatrix>* Found = JointToMeshIdToGlobalBindPoseReferenceMap.Find(&InNode))
+				{
+					MeshIdToGlobalBindPoseReferenceMap = *Found;
+				}
+
+				UnrealNode->SetGlobalBindPoseReferenceForMeshUIDs(MeshIdToGlobalBindPoseReferenceMap);
+
+				if (const TMap<FString, FMatrix>* Found = JointToMeshIdToGlobalBindPoseJointMap.Find(&InNode))
+				{
+					for (const TPair<FString, FMatrix>& MeshIdAndBindPoseJointMatrix : *Found)
+					{
+						FString AttributeKey = TEXT("JointBindPosePerMesh_") + MeshIdAndBindPoseJointMatrix.Key;
+						UnrealNode->RegisterAttribute<FMatrix>(FAttributeKey(AttributeKey), MeshIdAndBindPoseJointMatrix.Value);
+					}
+				}
+
+				if (InNode.parent)
+				{
+					FMatrix GlobalFbxParentMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, *InNode.parent, 0);
+					if (FMatrix* Found = JointToBindPoseMap.Find(InNode.parent))
+					{
+						GlobalFbxParentMatrix = *Found;
+					}
+
+					FMatrix LocalFbxMatrix = GlobalBindPoseJointMatrix * GlobalFbxParentMatrix.Inverse();
+					FTransform LocalBindPoseJointTransform(LocalFbxMatrix);
+
+					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform, bResetCache);
+				}
+				else
+				{
+					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform, bResetCache);
+				}
+			}
+
+			//Get time Zero transform for this joint
+			{
+				FMatrix GlobalFbxMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, InNode, 0);
+				UnrealNode->SetCustomGlobalMatrixForT0Rebinding(GlobalFbxMatrix);
+
+				FTransform GlobalTransform(GlobalFbxMatrix);
+
+				if (InNode.parent)
+				{
+					FMatrix GlobalFbxParentMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, *InNode.parent, 0);
+
+					FMatrix LocalFbxMatrix = GlobalFbxMatrix * GlobalFbxParentMatrix.Inverse();
+					FTransform LocalTransform(LocalFbxMatrix);
+
+					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+				}
+				else
+				{
+					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+				}
+			}
+
+			//Set Default transforms with JointOrientation applied
+			{
+				FMatrix GlobalFbxMatrix = Convert::ConvertMatrix(InNode.node_to_world);
+
+				if (InNode.parent)
+				{
+					FMatrix GlobalFbxParentMatrix = Convert::ConvertMatrix(InNode.parent->node_to_world);
+
+					FMatrix	LocalFbxMatrix = GlobalFbxMatrix * GlobalFbxParentMatrix.Inverse();
+					FTransform LocalTransform(LocalFbxMatrix);
+
+					UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+				}
+				else
+				{
+					FTransform GlobalTransform(GlobalFbxMatrix);
+					//No parent, set the same matrix has the global
+					UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+				}
 			}
 		}
 
@@ -257,6 +356,46 @@ namespace UE::Interchange::Private
 		for (ufbx_node* Node : Parser.Scene->nodes)
 		{
 			ProcessNode(NodeContainer, *Node);
+		}
+	}
+
+	FUfbxScene::FUfbxScene(FUfbxParser& InParser): Parser(InParser)
+	{
+		// Collect bind pose matrices
+		for (ufbx_mesh* Mesh : Parser.Scene->meshes)
+		{
+			// #ufbx_todo: fix getting existing mesh element Uid using ufbx_mesh param instead of element
+			FString MeshUid = Parser.GetMeshUid(Mesh->element);
+			for (const ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
+			{
+					
+				for (const ufbx_skin_cluster* Cluster : Deformer->clusters)
+				{
+					const FMatrix GeometryToBone = Convert::ConvertMatrix(Cluster->geometry_to_bone);
+					const FMatrix BindToWorld = Convert::ConvertMatrix(Cluster->bind_to_world);
+					JointToMeshIdToGlobalBindPoseReferenceMap.FindOrAdd(Cluster->bone_node).Add(MeshUid, GeometryToBone*BindToWorld);
+				}
+			}
+			for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
+			{
+				for (ufbx_skin_cluster* Cluster : Deformer->clusters)
+				{
+					
+					TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Cluster->bone_node);
+
+					const FMatrix BindMatrix = Convert::ConvertMatrix(Cluster->bind_to_world);
+					MeshIdToGlobalBindPoseJointMap.Add(MeshUid, BindMatrix);
+
+					if (!JointToBindPoseMap.Contains(Cluster->bone_node))
+					{
+						JointToBindPoseMap.Add(Cluster->bone_node, BindMatrix);
+					}
+					else
+					{
+						ensureMsgf(JointToBindPoseMap[Cluster->bone_node].Equals(BindMatrix, KINDA_SMALL_NUMBER), TEXT("Expected to have same joint node in different clusters to have same Bind Pose matrix!"));
+					}
+				}
+			}
 		}
 	}
 
