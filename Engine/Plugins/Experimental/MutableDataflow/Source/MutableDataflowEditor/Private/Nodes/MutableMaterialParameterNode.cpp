@@ -4,9 +4,8 @@
 #include "Materials/MaterialInterface.h"
 
 FMutableMaterialParameterNode::FMutableMaterialParameterNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-: FDataflowNode(InParam, InGuid)
+: Super(InParam, InGuid)
 {
-	RegisterInputConnection(&ParameterName);
 	RegisterInputConnection(&Material);
 
 	RegisterOutputConnection(&MaterialParameter);
@@ -15,14 +14,12 @@ FMutableMaterialParameterNode::FMutableMaterialParameterNode(const UE::Dataflow:
 
 void FMutableMaterialParameterNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	FMutableMaterialParameter Output;
-	Output.Name = GetValue(Context, &ParameterName);
-	Output.Material = GetValue(Context, &Material);
-	
-	if (Output.Name.IsEmpty())
+	if (Out->IsA(&MaterialParameter))
 	{
-		Context.Warning(TEXT("The generated Material Parameter is empty. Make sure the parameter has a name."), this);
-	}
+		FMutableMaterialParameter Output;
+		Output.Name = GetParameterName(Context);
+		Output.Material = GetValue(Context, &Material);
 	
-	SetValue(Context, Output, &MaterialParameter);
+		SetValue(Context, Output, &MaterialParameter);
+	}
 }

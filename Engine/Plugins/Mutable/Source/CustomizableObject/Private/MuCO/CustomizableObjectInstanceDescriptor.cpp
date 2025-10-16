@@ -2387,7 +2387,7 @@ FVector FCustomizableObjectInstanceDescriptor::GetProjectorPosition(const FStrin
 	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
 	return static_cast<FVector>(ProjectorData.Position);
-		}
+}
  
  
 FVector FCustomizableObjectInstanceDescriptor::GetProjectorDirection(const FString& ParamName, const int32 RangeIndex) const
@@ -2395,7 +2395,7 @@ FVector FCustomizableObjectInstanceDescriptor::GetProjectorDirection(const FStri
 	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
 	return static_cast<FVector>(ProjectorData.Direction);
-		}
+}
 	
  
 FVector FCustomizableObjectInstanceDescriptor::GetProjectorUp(const FString& ParamName, const int32 RangeIndex) const
@@ -2411,7 +2411,7 @@ FVector FCustomizableObjectInstanceDescriptor::GetProjectorScale(const FString& 
 	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
 	return static_cast<FVector>(ProjectorData.Scale);
-		}
+}
 	
  
 float FCustomizableObjectInstanceDescriptor::GetProjectorAngle(const FString& ParamName, const int32 RangeIndex) const
@@ -2419,11 +2419,11 @@ float FCustomizableObjectInstanceDescriptor::GetProjectorAngle(const FString& Pa
 	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
 
 	return ProjectorData.Angle;
-	}
+}
  
  
 ECustomizableObjectProjectorType FCustomizableObjectInstanceDescriptor::GetProjectorParameterType(const FString& ParamName, const int32 RangeIndex) const
-	{
+{
 	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
 	return ProjectorData.ProjectionType;
@@ -2638,7 +2638,7 @@ int32 FCustomizableObjectInstanceDescriptor::RemoveValueFromFloatRange(const FSt
 	}
 	return -1;
 }
- 
+
  
 int32 FCustomizableObjectInstanceDescriptor::RemoveValueFromTextureRange(const FString& ParamName)
 {

@@ -1,12 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Nodes/MutableSkeletalMeshParameterNode.h"
+
+#include "Dataflow/DataflowObject.h"
 #include "Engine/SkeletalMesh.h"
 
 FMutableSkeletalMeshParameterNode::FMutableSkeletalMeshParameterNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
+	: Super(InParam, InGuid)
 {
-	RegisterInputConnection(&ParameterName);
 	RegisterInputConnection(&SkeletalMesh);
 
 	RegisterOutputConnection(&SkeletalMeshParameter);
@@ -15,14 +16,13 @@ FMutableSkeletalMeshParameterNode::FMutableSkeletalMeshParameterNode(const UE::D
 
 void FMutableSkeletalMeshParameterNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	FMutableSkeletalMeshParameter Output;
-	Output.Name = GetValue(Context, &ParameterName);
-	Output.Mesh = GetValue(Context, &SkeletalMesh);
-
-	if (Output.Name.IsEmpty())
+	if (Out->IsA(&SkeletalMeshParameter))
 	{
-		Context.Warning(TEXT("The generated Skeletal Mesh Parameter is empty. Make sure the parameter has a name."), this);
+		FMutableSkeletalMeshParameter Output;
+		Output.Name = GetParameterName(Context);
+		Output.Mesh = GetValue(Context, &SkeletalMesh);
+	
+		SetValue(Context, Output, &SkeletalMeshParameter);
 	}
-
-	SetValue(Context, Output, &SkeletalMeshParameter);
 }
+

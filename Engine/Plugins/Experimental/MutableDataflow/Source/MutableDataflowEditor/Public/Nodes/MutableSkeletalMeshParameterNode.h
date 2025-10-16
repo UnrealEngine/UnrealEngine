@@ -3,6 +3,7 @@
 
 #include "Dataflow/DataflowNode.h"
 #include "MutableDataflowParameters.h"
+#include "MutableParameterNode.h"
 #include "Misc/Guid.h"
 #include "CoreMinimal.h"
 
@@ -10,13 +11,10 @@
 
 
 USTRUCT(meta = (Experimental))
-struct FMutableSkeletalMeshParameterNode : public FDataflowNode
+struct FMutableSkeletalMeshParameterNode : public FMutableParameterNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMutableSkeletalMeshParameterNode, "MutableSkeletalMeshParameter", "Mutable", "")
-	
-	UPROPERTY(EditAnywhere, Category = "Mutable", meta = (DataflowInput))
-	FString ParameterName;
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMutableSkeletalMeshParameterNode, "MutableSkeletalMeshParameter", "Mutable|Parameters", "")
 
 	UPROPERTY(EditAnywhere, Category = "Mutable", meta = (DataflowInput))
 	TObjectPtr<USkeletalMesh> SkeletalMesh;

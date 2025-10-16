@@ -4,9 +4,8 @@
 #include "Engine/Texture2D.h"
 
 FMutableTextureParameterNode::FMutableTextureParameterNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
+	: Super(InParam, InGuid)
 {
-	RegisterInputConnection(&ParameterName);
 	RegisterInputConnection(&Texture);
 
 	RegisterOutputConnection(&TextureParameter);
@@ -15,14 +14,12 @@ FMutableTextureParameterNode::FMutableTextureParameterNode(const UE::Dataflow::F
 
 void FMutableTextureParameterNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	FMutableTextureParameter Output;
-	Output.Name =  GetValue(Context, &ParameterName);
-	Output.Texture = GetValue(Context, &Texture);
-	
-	if (Output.Name.IsEmpty())
+	if (Out->IsA(&TextureParameter))
 	{
-		Context.Warning(TEXT("The generated Texture Parameter is empty. Make sure the parameter has a name."), this);
-	}
+		FMutableTextureParameter Output;
+		Output.Name =  GetParameterName(Context);
+		Output.Texture = GetValue(Context, &Texture);
 
-	SetValue(Context, Output, &TextureParameter);
+		SetValue(Context, Output, &TextureParameter);
+	}
 }
