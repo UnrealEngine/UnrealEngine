@@ -132,9 +132,16 @@ TSharedRef<SWidget> CreateGameplayTagQueryPropertyWidget(bool bReadOnly, UObject
 		.PropertyBindingValue(&ContextProperty->Binding)
 		.OnValueChanged(ValueChanged);
 }
-
+	
+void CreateGameplayTagQueryPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+{
+	CreatePropertyAccessMenus<FGameplayTagQueryContextProperty>("FGameplayTagQuery", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+}
+	
 void RegisterGameplayTagQueryWidgets()
 {
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterGameplayTagQueryBase::StaticStruct(), CreateGameplayTagQueryPropertyMenus);
+	
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FGameplayTagQueryContextProperty::StaticStruct(), CreateGameplayTagQueryPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FGameplayTagQueryColumn::StaticStruct(), CreateGameplayTagQueryColumnWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputGameplayTagQueryColumn::StaticStruct(), CreateOutputGameplayTagQueryColumnWidget);

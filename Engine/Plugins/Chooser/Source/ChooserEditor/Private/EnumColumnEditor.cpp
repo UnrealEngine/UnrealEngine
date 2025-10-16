@@ -272,9 +272,16 @@ TSharedRef<SWidget> CreateEnumPropertyWidget(bool bReadOnly, UObject* Transactio
 	.PropertyBindingValue(&ContextProperty->Binding)
 	.OnValueChanged(ValueChanged);
 }
+
+void CreateEnumPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+{
+	CreatePropertyAccessMenus<FEnumContextProperty>("enum", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+}
 	
 void RegisterEnumWidgets()
 {
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterEnumBase::StaticStruct(), CreateEnumPropertyMenus);
+	
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FEnumContextProperty::StaticStruct(), CreateEnumPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FEnumColumn::StaticStruct(), CreateEnumColumnWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputEnumColumn::StaticStruct(), CreateOutputEnumColumnWidget);

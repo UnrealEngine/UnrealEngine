@@ -39,7 +39,7 @@ struct FUAFSharedVariablesContext : public FContextObjectTypeBase
 	GENERATED_BODY()
 	
 	UPROPERTY(EditAnywhere, Category="Type")
-	TArray<TObjectPtr<UAnimNextSharedVariables>> SharedVariablesAssets; //placeholder
+	TArray<TObjectPtr<UAnimNextSharedVariables>> SharedVariablesAssets; 
 };
 
 USTRUCT(BlueprintType)

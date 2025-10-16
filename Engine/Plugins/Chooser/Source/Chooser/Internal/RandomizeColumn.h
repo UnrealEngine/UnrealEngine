@@ -69,6 +69,11 @@ struct FRandomizeColumn : public FChooserColumnBase
 
 		UE_API virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 		UE_API virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
+	
+		virtual bool HasPrimaryInput() override
+		{
+			return false;
+		}
     #endif
 
 	virtual void PostLoad() override

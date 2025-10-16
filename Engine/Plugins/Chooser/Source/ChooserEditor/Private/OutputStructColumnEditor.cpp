@@ -91,9 +91,15 @@ TSharedRef<SWidget> CreateStructPropertyWidget(bool bReadOnly, UObject* Transact
 		.PropertyBindingValue(&ContextProperty->Binding)
 		.OnValueChanged(ValueChanged);
 }
+
+void CreateStructPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+{
+	CreatePropertyAccessMenus<FStructContextProperty>("struct", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+}
 	
 void RegisterStructWidgets()
 {
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterStructBase::StaticStruct(), CreateStructPropertyMenus);
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FStructContextProperty::StaticStruct(), CreateStructPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputStructColumn::StaticStruct(), CreateOutputStructColumnWidget);
 }

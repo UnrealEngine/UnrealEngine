@@ -7,6 +7,7 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/Layout/SBorder.h"
 #include "StructViewerModule.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #define UE_API CHOOSEREDITOR_API
 
@@ -21,6 +22,8 @@ namespace UE::ChooserEditor
 	DECLARE_DELEGATE(FChooserWidgetValueChanged)
 	typedef TFunction<TSharedRef<SWidget>(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged)> FChooserWidgetCreator;
 	typedef TFunction<TSharedRef<SWidget>(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)> FColumnWidgetCreator;
+	
+	typedef TFunction<void(UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)> FParameterMenuCreator;
 
 	class FObjectChooserWidgetFactories
 	{
@@ -41,9 +44,16 @@ namespace UE::ChooserEditor
 		static UE_API void RegisterWidgetCreator(const UStruct* Type, FChooserWidgetCreator Creator);
 		static UE_API void RegisterColumnWidgetCreator(const UStruct* ColumnType, FColumnWidgetCreator Creator);
 		
+		static UE_API void RegisterParameterMenuCreator(const UStruct* ParameterBaseType, FParameterMenuCreator);
+		static UE_API void CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder);
+		
 	private:
 		static UE_API TMap<const UStruct*, FColumnWidgetCreator>  ColumnWidgetCreators;
 		static UE_API TMap<const UStruct*, FChooserWidgetCreator> ChooserWidgetCreators;
+
+		typedef TMultiMap<const UStruct*, FParameterMenuCreator> FParameterMenuCreatorMap;
+		
+		static FParameterMenuCreatorMap ParameterMenuCreators;
 	};
 }
 

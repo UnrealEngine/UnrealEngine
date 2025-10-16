@@ -19,5 +19,10 @@ struct FChooserParameterObjectBase : public FChooserParameterBase
 
 #if WITH_EDITOR
 	virtual UClass* GetAllowedClass() const { return UObject::StaticClass(); }
+
+	virtual FLinearColor GetIconColor() const override
+	{
+		return FLinearColor(0.0f, 0.4f, 0.910000f, 1.0f);
+	}
 #endif
 };

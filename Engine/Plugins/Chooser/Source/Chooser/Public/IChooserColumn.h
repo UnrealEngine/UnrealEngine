@@ -75,6 +75,7 @@ public:
 
 	virtual void SetTestValue(TArrayView<const uint8> Value) {}
 	virtual FChooserParameterBase* GetInputValue() { return nullptr; }
+	virtual FInstancedStruct* GetInputValuePtr() { return nullptr; }
 
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual int32 GetScratchAreaSize() const { return 0; }
@@ -97,6 +98,11 @@ public:
 	virtual UScriptStruct* GetInputBaseType() const { return nullptr; }
 	virtual const UScriptStruct* GetInputType() const { return nullptr; }
 	virtual void SetInputType(const UScriptStruct* Type) { }
+
+	virtual bool HasPrimaryInput()
+	{
+		return true;
+	}
 
 	// random columns must go last, and get a special icon
 	// using a virtual fucntion to identify them (rather than hard coding a specific type) to potentially support multiple varieties of randomization column.
@@ -166,6 +172,7 @@ enum {  ChooserColumn_SpecialIndex_Fallback = -2 };
 	virtual UScriptStruct* GetInputBaseType() const override { return ParameterType::StaticStruct(); };\
 	virtual const UScriptStruct* GetInputType() const override { return InputValue.IsValid() ? InputValue.GetScriptStruct() : nullptr; };\
 	virtual FChooserParameterBase* GetInputValue() override { return InputValue.GetMutablePtr<FChooserParameterBase>(); };\
+	virtual FInstancedStruct* GetInputValuePtr() override { return &InputValue; };\
 	virtual void SetInputType(const UScriptStruct* Type) override { InputValue.InitializeAs(Type); };
 
 #else

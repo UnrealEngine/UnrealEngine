@@ -6,6 +6,7 @@
 #include "IChooserParameterFloat.h"
 #include "IChooserParameterEnum.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "ChooserParameters.generated.h"
 
 USTRUCT(DisplayName = "Bool Anim Param")
@@ -95,9 +96,6 @@ public:
 	UPROPERTY(DisplayName = "Variable", EditAnywhere, Category="Variable")
 	FAnimNextVariableReference Variable;
 
-	UPROPERTY(EditAnywhere, Category="Variable")
-	TObjectPtr<UEnum> Enum;
-
 	virtual bool GetValue(FChooserEvaluationContext& Context, uint8& OutResult) const override;
 	virtual bool SetValue(FChooserEvaluationContext& Context, uint8 InValue) const override;
 
@@ -109,7 +107,20 @@ public:
 #endif
 
 	#if WITH_EDITOR
-	virtual const UEnum* GetEnum() const override { return Enum; }
+	virtual const UEnum* GetEnum() const override
+	{
+		if(const UAnimNextSharedVariables* SharedVariables = Cast<UAnimNextSharedVariables>(Variable.GetObject()))
+		{
+			if (const FProperty* Property = SharedVariables->GetVariableDefaults().GetPropertyBagStruct()->FindPropertyByName(Variable.GetName()))
+			{
+				if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+				{
+					return EnumProperty->GetEnum();
+				}
+			}
+		}
+		return nullptr;
+	}
 	#endif
 };
 

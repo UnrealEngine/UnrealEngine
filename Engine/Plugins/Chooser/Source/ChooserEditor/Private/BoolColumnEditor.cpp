@@ -165,9 +165,16 @@ TSharedRef<SWidget> CreateBoolPropertyWidget(bool bReadOnly, UObject* Transactio
 	.PropertyBindingValue(&ContextProperty->Binding)
 	.OnValueChanged(ValueChanged);
 }
+			
+void CreateBoolPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+{
+	CreatePropertyAccessMenus<FBoolContextProperty>("bool", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+}
 	
 void RegisterBoolWidgets()
 {
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterBoolBase::StaticStruct(), CreateBoolPropertyMenus);
+	
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FBoolContextProperty::StaticStruct(), CreateBoolPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FBoolColumn::StaticStruct(), CreateBoolColumnWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputBoolColumn::StaticStruct(), CreateOutputBoolColumnWidget);

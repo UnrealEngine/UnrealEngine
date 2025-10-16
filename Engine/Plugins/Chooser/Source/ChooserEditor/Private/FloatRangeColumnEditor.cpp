@@ -14,11 +14,15 @@
 #include "SPropertyAccessChainWidget.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Features/IModularFeatures.h"
+
+#include "IPropertyAccessEditor.h"
 
 #define LOCTEXT_NAMESPACE "FloatRangeColumnEditor"
 
 namespace UE::ChooserEditor
 {
+
 
 TSharedRef<SWidget> CreateFloatPropertyWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
 {
@@ -149,12 +153,18 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 		SNew(STextBlock).Text(LOCTEXT("FloatRangeRight", " )"))
 	];
 }
-
+		
+void CreateFloatPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+{
+	CreatePropertyAccessMenus<FFloatContextProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+}
 	
 void RegisterFloatRangeWidgets()
 {
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FFloatContextProperty::StaticStruct(), CreateFloatPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FFloatRangeColumn::StaticStruct(), CreateFloatRangeColumnWidget);
+
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterFloatBase::StaticStruct(), CreateFloatPropertyMenus);
 }
 	
 }

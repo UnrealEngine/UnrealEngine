@@ -28,7 +28,20 @@ void  FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(const UStruct* 
 {
 	ColumnWidgetCreators.Add(ColumnType, Creator);	
 }
-	
+
+void FObjectChooserWidgetFactories::RegisterParameterMenuCreator(const UStruct* ParameterBaseType, FParameterMenuCreator Creator)
+{
+	ParameterMenuCreators.Add(ParameterBaseType, Creator);
+}
+
+void FObjectChooserWidgetFactories::CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+{
+	for (FParameterMenuCreatorMap::TConstKeyIterator It = ParameterMenuCreators.CreateConstKeyIterator(ParameterBaseType); It; ++It)
+	{
+		It->Value(TransactionObject, ContextOwner, Parameter, MenuBuilder);
+	}	
+}
+
 TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateColumnWidget(FChooserColumnBase* Column, const UStruct* ColumnType, UChooserTable* Chooser, int RowIndex)
 {
 	if (Column)
@@ -264,6 +277,7 @@ TSharedPtr<SWidget> FObjectChooserWidgetFactories::CreateWidget(bool bReadOnly, 
 
 TMap<const UStruct*, TFunction<TSharedRef<SWidget>(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)>> FObjectChooserWidgetFactories::ColumnWidgetCreators;
 TMap<const UStruct*, FChooserWidgetCreator> FObjectChooserWidgetFactories::ChooserWidgetCreators;
+FObjectChooserWidgetFactories::FParameterMenuCreatorMap FObjectChooserWidgetFactories::ParameterMenuCreators;
 
 void FObjectChooserWidgetFactories::RegisterWidgets()
 {

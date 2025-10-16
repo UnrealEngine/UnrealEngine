@@ -10,11 +10,195 @@
 #include "IPropertyAccessEditor.h"
 #include "ScopedTransaction.h"
 #include "Features/IModularFeatures.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #define LOCTEXT_NAMESPACE "PropertyAccessChainWidget"
 
 namespace UE::ChooserEditor
 {
+
+void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBinding, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+{
+	FString AlternateTypeFilter;
+	if (TypeFilter.Len() > 0)
+	{
+		if (TypeFilter[TypeFilter.Len() - 1] == '*')
+		{
+			FString Trimmed = TypeFilter.TrimChar('*');
+			AlternateTypeFilter = "TObjectPtr<" + Trimmed + ">";
+		}
+	}
+	
+	FPropertyBindingWidgetArgs Args;
+	Args.bAllowPropertyBindings = true;
+	Args.OnAddBinding = OnAddBinding;
+
+	TConstArrayView<FInstancedStruct> ContextData;
+	if (ContextClassOwner)
+	{
+		ContextData = ContextClassOwner->GetContextData();
+	}
+	
+	Args.bAllowUObjectFunctions = true;
+	Args.bAllowOnlyThreadSafeFunctions = true;
+
+	auto CanBindProperty = [TypeFilter, AlternateTypeFilter](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
+		{
+			if (TypeFilter == "" || Property == nullptr)
+			{
+				return true;
+			}
+			if (TypeFilter == "struct")
+			{
+				// special case for struct of any type
+				return CastField<FStructProperty>(Property) != nullptr;
+			}
+			if (TypeFilter == "object")
+			{
+				// special case for objects references of any type
+				return CastField<FObjectPropertyBase>(Property) != nullptr;
+			}
+			if (TypeFilter == "double")
+			{
+				// special case for doubles to bind to either floats or doubles
+				return Property->GetCPPType() == "float" || Property->GetCPPType() == "double" || Property->GetCPPType() == "int32";
+			}
+			else if (TypeFilter == "enum")
+			{
+				// special case for enums, to find properties of type EnumProperty or ByteProperty which have an Enum
+	
+				if (const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Property))
+				{
+					return true;
+				}
+				else if (const FByteProperty* ByteProperty = CastField<const FByteProperty>(Property))
+				{
+					return ByteProperty->Enum != nullptr;
+				}
+				return false;
+			}
+			else if (TypeFilter == "bool")
+			{
+				// special case for bools, because CPPType == "bool" doesn't catch: uint8 bBool : 1
+	
+				if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))
+				{
+					return true;
+				}
+				return false;
+			}
+
+			const FString CPPType = Property->GetCPPType();
+
+			return CPPType == TypeFilter || CPPType == AlternateTypeFilter;
+		};
+
+	// allow struct bindings to bind context structs directly
+	Args.OnCanBindToContextStructWithIndex = FOnCanBindToContextStructWithIndex::CreateLambda([TypeFilter](UStruct* StructType, int32 StructIndex)
+	{
+		if (StructType)
+		{
+			if (TypeFilter == "struct" && !StructType->IsChildOf(UObject::StaticClass()))
+			{
+				// struct bindings can bind any type of struct
+				return true;
+			}
+			else
+			{
+				const FString CPPName = StructType->GetPrefixCPP() +  StructType->GetName();
+				return CPPName  == TypeFilter;
+			}
+		}
+		return false;
+	});
+
+	Args.OnCanBindPropertyWithBindingChain = FOnCanBindPropertyWithBindingChain::CreateLambda(CanBindProperty);
+
+	Args.OnCanBindFunction = FOnCanBindFunction::CreateLambda([CanBindProperty](UFunction* Function)
+	{
+		if (Function->NumParms !=1)
+		{
+			// only allow binding object member functions which have no parameters
+			return false;
+		}
+
+		if (FProperty* ReturnProperty = Function->GetReturnProperty())
+		{
+			return CanBindProperty(ReturnProperty, {});
+		}
+	
+		return false;
+	});
+
+	Args.OnCanBindToClass = FOnCanBindToClass::CreateLambda([](UClass* InClass)
+	{
+		return true;
+	});
+
+	Args.OnCanBindToSubObjectClass = FOnCanBindToSubObjectClass::CreateLambda([](UClass* InClass)
+	{
+		// CanBindToSubObjectClass does the opposite of what it's name says.  True means don't allow bindings
+		// don't allow binding to any object propertoes (forcing use of thread safe functions to access objects)
+		return true;
+	});
+
+	Args.OnCanAcceptPropertyOrChildrenWithBindingChain = FOnCanAcceptPropertyOrChildrenWithBindingChain::CreateLambda([](FProperty* InProperty, TConstArrayView<FBindingChainElement> BindingChain)
+	{
+		// Make only blueprint visible properties visible for binding.
+		return InProperty->HasAnyPropertyFlags(CPF_BlueprintVisible);
+	});
+
+	
+	for(int ContextIndex = 0; ContextIndex < ContextData.Num(); ContextIndex++)
+	{
+		const FInstancedStruct &ContextStruct = ContextData[ContextIndex];
+		
+		UStruct* Struct = nullptr;
+		if (const FContextObjectTypeClass* ClassType = ContextStruct.GetPtr<FContextObjectTypeClass>())
+		{
+			Struct = ClassType->Class;
+		}
+		else if (const FContextObjectTypeStruct* StructType = ContextStruct.GetPtr<FContextObjectTypeStruct>())
+		{
+			Struct = StructType->Struct;
+		}
+		else
+		{
+			continue;
+		}
+
+		bool bAllowBindRoot = TypeFilter == "struct";
+
+		// Show struct properties.
+		MenuBuilder.AddSubMenu(
+		SNew(STextBlock).Text(FText::FromString(Struct->GetName())),
+		FNewMenuDelegate::CreateLambda([Struct, bAllowBindRoot, ContextIndex, Args](FMenuBuilder& MenuBuilder)
+			{
+				// Make first chain element representing the index in the context array.
+				TArray<TSharedPtr<FBindingChainElement>> BindingChain;
+				BindingChain.Emplace(MakeShared<FBindingChainElement>(nullptr, ContextIndex));
+
+				if(bAllowBindRoot)
+				{
+					// Add menu entry for binding a struct (eg struct output column) directly to a context entry
+					MenuBuilder.AddMenuEntry(FText::FromString(Struct->GetName()), LOCTEXT("Bind directly to this context struct", "Bind directly to this context struct"),
+						FSlateIcon(),
+						FExecuteAction::CreateLambda([Args, ContextIndex]
+							{
+								TArray<FBindingChainElement> BindingChain;
+								BindingChain.Add({nullptr, ContextIndex});
+								Args.OnAddBinding.Execute(NAME_None, BindingChain);
+							}));
+						
+				}
+				
+				const IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
+				PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, Struct, BindingChain);
+			}));
+	}
+    	
+}
+	
 	
 void SPropertyAccessChainWidget::SetPropertyBinding(IHasContextClass* HasContext, const TArray<FBindingChainElement>& InBindingChain, FChooserPropertyBinding& OutPropertyBinding)
 {
@@ -372,13 +556,14 @@ void SPropertyAccessChainWidget::Construct( const FArguments& InArgs)
 	OnAddBinding = InArgs._OnAddBinding;
 	UpdateWidget();
 
-
-	if (TypeFilter[TypeFilter.Len() - 1] == '*')
+	if (TypeFilter.Len() > 0)
 	{
-		FString Trimmed = TypeFilter.TrimChar('*');
-		AlternateTypeFilter = "TObjectPtr<" + Trimmed + ">";
+		if (TypeFilter[TypeFilter.Len() - 1] == '*')
+		{
+			FString Trimmed = TypeFilter.TrimChar('*');
+			AlternateTypeFilter = "TObjectPtr<" + Trimmed + ">";
+		}
 	}
-
 
 	if (ContextClassOwner)
 	{
