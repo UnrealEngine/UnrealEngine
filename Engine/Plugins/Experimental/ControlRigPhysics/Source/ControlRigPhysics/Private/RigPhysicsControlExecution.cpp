@@ -121,6 +121,21 @@ FRigUnit_HierarchySetControlLinearDampingRatio_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetControlTargetVelocityMultipliers_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData.LinearTargetVelocityMultiplier = LinearTargetVelocityMultiplier;
+			Component->ControlData.AngularTargetVelocityMultiplier = AngularTargetVelocityMultiplier;
+		}
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetControlAngularStrength_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

@@ -1088,6 +1088,11 @@ void FRigPhysicsSimulation::UpdateJointPrePhysics(
 		Constraint->SetConstraintEnabled(JointData.bEnabled);
 
 		Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
+
+		ImmediatePhysics::UpdateJointSettingsFromLinearConstraint(JointData.LinearConstraint, Settings);
+		ImmediatePhysics::UpdateJointSettingsFromConeConstraint(JointData.ConeConstraint, Settings);
+		ImmediatePhysics::UpdateJointSettingsFromTwistConstraint(JointData.TwistConstraint, Settings);
+
 		ImmediatePhysics::UpdateJointSettingsFromLinearDriveConstraint(DriveData.LinearDriveConstraint, Settings);
 		ImmediatePhysics::UpdateJointSettingsFromAngularDriveConstraint(DriveData.AngularDriveConstraint, Settings);
 

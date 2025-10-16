@@ -83,6 +83,51 @@ FRigUnit_HierarchyGetJointData_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetJointLinearLimit_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	{
+		Component->JointData.LinearConstraint = LinearLimit.LinearConstraint;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetJointConeLimit_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	{
+		Component->JointData.ConeConstraint = ConeLimit.ConeConstraint;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetJointTwistLimit_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	{
+		Component->JointData.TwistConstraint = TwistLimit.TwistConstraint;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetJointEnabled_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

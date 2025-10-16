@@ -22,6 +22,10 @@ class FRigElementKeyRedirector;
 
 const float RigPhysicsDefaultShapeSize = 10.0f;
 
+UE_API FArchive& operator <<(FArchive& Ar, FConstraintDrive& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FLinearDriveConstraint& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FAngularDriveConstraint& Data);
+
 USTRUCT(BlueprintType)
 struct FRigPhysicsVisualizationSettings
 {
@@ -632,6 +636,33 @@ struct FRigPhysicsDriveData
 	// The amount of skeletal animation velocity to use in the targets
 	UPROPERTY(EditAnywhere, Category = Drive)
 	float SkeletalAnimationVelocityMultiplier = 1.0f;
+};
+
+USTRUCT(BlueprintType)
+struct FRigPhysicsLinearLimit
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Limit)
+	FLinearConstraint LinearConstraint;
+};
+
+USTRUCT(BlueprintType)
+struct FRigPhysicsConeLimit
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Limit)
+	FConeConstraint ConeConstraint;
+};
+
+USTRUCT(BlueprintType)
+struct FRigPhysicsTwistLimit
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Limit)
+	FTwistConstraint TwistConstraint;
 };
 
 /**

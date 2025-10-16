@@ -61,7 +61,7 @@ struct FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsDriveData DriveData;
 };
 
-// Sets the joint for a physics component body
+// Sets the joint data for a physics joint component
 USTRUCT(meta = (DisplayName = "Set Physics Joint Properties", Varying))
 struct FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable
 {
@@ -85,7 +85,7 @@ struct FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsJointData JointData;
 };
 
-// Gets the joint for a physics joint component
+// Gets the joint data for a physics joint component
 USTRUCT(meta = (DisplayName = "Get Physics Joint Properties"))
 struct FRigUnit_HierarchyGetJointData : public FRigUnit_PhysicsBase
 {
@@ -107,6 +107,78 @@ struct FRigUnit_HierarchyGetJointData : public FRigUnit_PhysicsBase
 	// The current Physics Joint data (state of limits and drives)
 	UPROPERTY(meta = (Output))
 	FRigPhysicsJointData JointData;
+};
+
+// Sets the joint linear limit
+USTRUCT(meta = (DisplayName = "Set Physics Joint Linear Constraint Limit", Varying))
+struct FRigUnit_HierarchySetJointLinearLimit : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetJointLinearLimit()
+	{
+		PhysicsJointComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsJointComponentKey.Name = FRigPhysicsJointComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Joint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsJointComponentKey;
+
+	// The linear constraint to be used
+	UPROPERTY(meta = (Input))
+	FRigPhysicsLinearLimit LinearLimit;
+};
+
+// Sets the joint cone limit
+USTRUCT(meta = (DisplayName = "Set Physics Joint Cone Constraint Limit", Varying))
+struct FRigUnit_HierarchySetJointConeLimit : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetJointConeLimit()
+	{
+		PhysicsJointComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsJointComponentKey.Name = FRigPhysicsJointComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Joint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsJointComponentKey;
+
+	// The cone limit
+	UPROPERTY(meta = (Input))
+	FRigPhysicsConeLimit ConeLimit;
+};
+
+// Sets the joint twist limit
+USTRUCT(meta = (DisplayName = "Set Physics Joint Twist Constraint Limit", Varying))
+struct FRigUnit_HierarchySetJointTwistLimit : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetJointTwistLimit()
+	{
+		PhysicsJointComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsJointComponentKey.Name = FRigPhysicsJointComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Joint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsJointComponentKey;
+
+	// The twist limit
+	UPROPERTY(meta = (Input))
+	FRigPhysicsTwistLimit TwistLimit;
 };
 
 // Specifies whether a Physics Joint should be enabled or not

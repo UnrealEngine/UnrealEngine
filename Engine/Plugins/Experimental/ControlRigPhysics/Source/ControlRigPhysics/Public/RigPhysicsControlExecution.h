@@ -254,6 +254,36 @@ struct FRigUnit_HierarchySetControlAngularDampingRatio : public FRigUnit_Physics
 	float DampingRatio = 1.0f;
 };
 
+// Sets the Target velocity multipliers of a Physics Control
+USTRUCT(meta = (DisplayName = "Set Physics Control Target Velocity Multipliers", Varying))
+struct FRigUnit_HierarchySetControlTargetVelocityMultipliers : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlTargetVelocityMultipliers()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Control component to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	// The multiplier for the linear target velocity. Set this to zero to see sim-space damping. Set
+	// it to one to track the targets more closely.
+	UPROPERTY(meta = (Input))
+	float LinearTargetVelocityMultiplier = 1.0f;
+
+	// The multiplier for the angular target velocity. Set this to zero to see sim-space damping. Set
+	// it to one to track the targets more closely.
+	UPROPERTY(meta = (Input))
+	float AngularTargetVelocityMultiplier = 1.0f;
+};
+
 // Gets the control data for a physics control
 USTRUCT(meta = (DisplayName = "Get Physics Control Data", Varying))
 struct FRigUnit_HierarchyGetControlData : public FRigUnit_PhysicsBase
