@@ -261,7 +261,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnFitGizmoToSelectionButto
 	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
-		if (Gizmo && Gizmo->TargetLandscapeInfo)
+		if (Gizmo && Gizmo->TargetLandscapeInfo.IsValid())
 		{
 			FScopedTransaction Transaction(LOCTEXT("LandscapeGizmo_FitToSelection", "Fit gizmo size to selection"));
 			Gizmo->Modify();
@@ -278,7 +278,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnFitHeightsToGizmoButtonC
 	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
-		if (Gizmo && Gizmo->TargetLandscapeInfo)
+		if (Gizmo && Gizmo->TargetLandscapeInfo.IsValid())
 		{
 			FScopedTransaction Transaction(LOCTEXT("LandscapeGizmo_FitMinMaxHeight", "Set gizmo height to fix contained data"));
 			Gizmo->Modify();
@@ -295,7 +295,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnClearGizmoDataButtonClic
 	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
-		if (Gizmo && Gizmo->TargetLandscapeInfo)
+		if (Gizmo && Gizmo->TargetLandscapeInfo.IsValid())
 		{
 			Gizmo->ClearGizmoData();
 		}
@@ -534,10 +534,10 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoExportButtonClicked
 	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
-		if (Gizmo && Gizmo->TargetLandscapeInfo && Gizmo->SelectedData.Num())
+		if (Gizmo && Gizmo->TargetLandscapeInfo.IsValid() && Gizmo->SelectedData.Num())
 		{
 			int32 TargetIndex = -1;
-			ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo;
+			ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo.Get();
 			TArray<FString> Filenames;
 
 			// Local set for export

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 #include "Materials/Material.h"
+#include "Algo/Transform.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "EngineUtils.h"
@@ -120,9 +121,13 @@ public:
 
 		for (const ULandscapeComponent* Component : InAffectedComponents)
 		{
-			const ALandscapeProxy* LandscapeProxy = Component->GetLandscapeProxy();
-			const ULandscapeLayerInfoObject* LayerInfo = EdMode->CurrentToolTarget.LayerInfo.Get();
+			const ALandscapeProxy* LandscapeProxy = Component ? Component->GetLandscapeProxy() : nullptr;
+			if (Component == nullptr || LandscapeProxy == nullptr)
+			{
+				return false;
+			}
 
+			const ULandscapeLayerInfoObject* LayerInfo = EdMode->CurrentToolTarget.LayerInfo.Get();
 			if (((EdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap) || (EdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility))
 				&& (EdMode->UISettings->PaintingRestriction != ELandscapeLayerPaintingRestriction::None))
 			{
@@ -183,14 +188,10 @@ public:
 			bHasUnloadedComponents = LandscapeInfo->HasUnloadedComponentsInRegion(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X - 1, Bounds.Max.Y - 1);
 		}
 		
+		// Store components from the previous tick
 		TSet<ULandscapeComponent*> PreviousComponents;
-		for (TWeakObjectPtr<ULandscapeComponent> BrushMaterialComponent : BrushMaterialComponents)
-		{
-			if (ULandscapeComponent* Component = BrushMaterialComponent.Get())
-			{
-				PreviousComponents.Add(Component);
-			}
-		}
+		PreviousComponents.Reserve(BrushMaterialComponents.Num());
+		Algo::TransformIf(BrushMaterialComponents, PreviousComponents, [](TWeakObjectPtr<ULandscapeComponent> Component) { return Component.IsValid(); }, [](TWeakObjectPtr<ULandscapeComponent> Component) { return Component.Get(); });
 
 		// We're dealing with weak object ptrs. Now is a good time to remove the null entries (weak pointers can be invalidated) from our containers if any : 
 		// First, remove all components (the map's keys) that might have become stale (the map's value are also weak object ptrs to materials but they will be handled right after) :
@@ -252,12 +253,8 @@ public:
 			AddedComponent->UpdateEditToolRenderData();
 		}
 
-		BrushMaterialComponents.Empty();
-		for (ULandscapeComponent* BrushMaterialComponent : NewComponents)
-		{
-			BrushMaterialComponents.Add(TWeakObjectPtr<ULandscapeComponent>(BrushMaterialComponent));
-		}
-
+		BrushMaterialComponents.Empty(NewComponents.Num());
+		Algo::Transform(NewComponents, BrushMaterialComponents, [](ULandscapeComponent* Component) { return TWeakObjectPtr<ULandscapeComponent>(Component); });
 
 		// Set params for brush material.
 		FVector WorldLocation = Proxy->LandscapeActorToWorld().TransformPosition(FVector(LastMousePosition.X, LastMousePosition.Y, 0));
@@ -429,7 +426,7 @@ class FLandscapeBrushComponent : public FLandscapeBrush
 {
 	using Super = FLandscapeBrush;
 
-	TSet<TObjectPtr<ULandscapeComponent>> BrushMaterialComponents;
+	TSet<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<ULandscapeComponent>>> BrushMaterialComponents;
 
 	virtual const TCHAR* GetBrushName() override { return TEXT("Component"); }
 	virtual FText GetDisplayName() override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Brush_Component", "Component"); };
@@ -453,7 +450,6 @@ public:
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
-		Collector.AddReferencedObjects(BrushMaterialComponents);
 		Collector.AddReferencedObject(BrushMaterial);
 	}
 
@@ -480,7 +476,7 @@ public:
 
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override
 	{
-		TSet<ULandscapeComponent*> NewComponents;
+		TSet<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<ULandscapeComponent>>> NewComponents;
 
 		// Adjusting the brush may use the same keybind as moving the camera as they can be user-set, so we need this second check.
 		if (!ViewportClient->IsMovingCamera() || EdMode->IsAdjustingBrush(ViewportClient))
@@ -521,26 +517,29 @@ public:
 				}
 
 				// Set brush material for components in new region
-				for (ULandscapeComponent* NewComponent : NewComponents)
+				for (TWeakObjectPtr<ULandscapeComponent> NewComponent : NewComponents)
 				{
-					NewComponent->EditToolRenderData.ToolMaterial = BrushMaterial;
-					NewComponent->UpdateEditToolRenderData();
+					if (NewComponent.IsValid())
+					{
+						NewComponent->EditToolRenderData.ToolMaterial = BrushMaterial;
+						NewComponent->UpdateEditToolRenderData();
+					}
 				}
 			}
 		}
 
 		// Remove the material from any old components that are no longer in the region
-		TSet<ULandscapeComponent*> RemovedComponents = ObjectPtrDecay(BrushMaterialComponents).Difference(NewComponents);
-		for (ULandscapeComponent* RemovedComponent : RemovedComponents)
+		TSet<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<ULandscapeComponent>>> RemovedComponents = BrushMaterialComponents.Difference(NewComponents);
+		for (TWeakObjectPtr<ULandscapeComponent> RemovedComponent : RemovedComponents)
 		{
-			if (RemovedComponent != nullptr)
+			if (RemovedComponent.IsValid())
 			{
 				RemovedComponent->EditToolRenderData.ToolMaterial = nullptr;
 				RemovedComponent->UpdateEditToolRenderData();
 			}
 		}
 
-		BrushMaterialComponents = ObjectPtrWrap(MoveTemp(NewComponents));
+		BrushMaterialComponents = MoveTemp(NewComponents);
 	}
 
 	virtual void MouseMove(float LandscapeX, float LandscapeY) override
@@ -583,9 +582,9 @@ public:
 			}
 
 			// Get extent for all components
-			for (ULandscapeComponent* Component : BrushMaterialComponents)
+			for (TWeakObjectPtr<ULandscapeComponent> Component : BrushMaterialComponents)
 			{
-				if (ensure(Component))
+				if (ensure(Component.IsValid()))
 				{
 					Component->GetComponentExtent(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
 				}
@@ -642,7 +641,7 @@ class FLandscapeBrushGizmo : public FLandscapeBrush
 {
 	using Super = FLandscapeBrush;
 
-	TSet<TObjectPtr<ULandscapeComponent>> BrushMaterialComponents;
+	TSet<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<ULandscapeComponent>>> BrushMaterialComponents;
 
 	const TCHAR* GetBrushName() override { return TEXT("Gizmo"); }
 	virtual FText GetDisplayName() override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Brush_Gizmo", "Gizmo"); };
@@ -663,7 +662,6 @@ public:
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
-		Collector.AddReferencedObjects(BrushMaterialComponents);
 		Collector.AddReferencedObject(BrushMaterial);
 	}
 
@@ -699,9 +697,9 @@ public:
 		{
 			ALandscapeGizmoActiveActor* Gizmo = EdMode->UISettings->CurrentGizmoActor.Get();
 
-			if (Gizmo && Gizmo->TargetLandscapeInfo && (Gizmo->TargetLandscapeInfo == EdMode->CurrentToolTarget.LandscapeInfo.Get()) && Gizmo->GizmoTexture && Gizmo->GetRootComponent())
+			if (Gizmo && Gizmo->TargetLandscapeInfo.IsValid() && (Gizmo->TargetLandscapeInfo == EdMode->CurrentToolTarget.LandscapeInfo.Get()) && Gizmo->GizmoTexture && Gizmo->GetRootComponent())
 			{
-				ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo;
+				ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo.Get();
 				if (LandscapeInfo && LandscapeInfo->GetLandscapeProxy())
 				{
 					float ScaleXY = static_cast<float>(FMath::Abs(LandscapeInfo->DrawScale.X));
@@ -748,18 +746,23 @@ public:
 						NewComponent->UpdateEditToolRenderData();
 					}
 
+					// Convert NewComponents to TWeakObjectPtr TSet
+					TSet<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<ULandscapeComponent>>> NewComponentsWeakSet;
+					NewComponentsWeakSet.Reserve(NewComponents.Num());
+					Algo::Transform(NewComponents, NewComponentsWeakSet, [](ULandscapeComponent* Component) { return TWeakObjectPtr<ULandscapeComponent>(Component); });
+
 					// Remove the material from any old components that are no longer in the region
-					TSet<ULandscapeComponent*> RemovedComponents = ObjectPtrDecay(BrushMaterialComponents).Difference(NewComponents);
-					for (ULandscapeComponent* RemovedComponent : RemovedComponents)
+					TSet<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<ULandscapeComponent>>> RemovedComponents = BrushMaterialComponents.Difference(NewComponentsWeakSet);
+					for (TWeakObjectPtr<ULandscapeComponent> RemovedComponent : RemovedComponents)
 					{
-						if (RemovedComponent != nullptr)
+						if (RemovedComponent.IsValid())
 						{
 							RemovedComponent->EditToolRenderData.GizmoMaterial = nullptr;
 							RemovedComponent->UpdateEditToolRenderData();
 						}
 					}
 
-					BrushMaterialComponents = ObjectPtrWrap(MoveTemp(NewComponents));
+					BrushMaterialComponents = MoveTemp(NewComponentsWeakSet);
 				}
 			}
 		}
@@ -811,9 +814,9 @@ public:
 
 		// Get extent for all components
 		FIntRect ExclusiveBounds(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
-		for (ULandscapeComponent* Component : BrushMaterialComponents)
+		for (TWeakObjectPtr<ULandscapeComponent> Component : BrushMaterialComponents)
 		{
-			if (ensure(Component))
+			if (ensure(Component.IsValid()))
 			{
 				Component->GetComponentExtent(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
 			}

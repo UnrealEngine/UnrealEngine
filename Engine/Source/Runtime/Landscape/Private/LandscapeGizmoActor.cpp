@@ -16,6 +16,7 @@
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeInfoMap.h"
 #include "LandscapeDataAccess.h"
+#include "LandscapePrivate.h"
 #include "LandscapeRender.h"
 #include "LandscapeGizmoActiveActor.h"
 #include "LandscapeGizmoRenderComponent.h"
@@ -160,7 +161,7 @@ public:
 			&& !FMath::IsNearlyZero(Gizmo->CachedWidth) 
 			&& !FMath::IsNearlyZero(Gizmo->CachedHeight))
 		{
-			ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo;
+			ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo.Get();
  			if (LandscapeInfo && LandscapeInfo->GetLandscapeProxy() && !FMath::IsNearlyZero(LandscapeInfo->DrawScale.X))
 			{
 				const float ScaleXY = static_cast<float>(LandscapeInfo->DrawScale.X);
@@ -414,7 +415,7 @@ FBoxSphereBounds ULandscapeGizmoRenderComponent::CalcBounds(const FTransform& Lo
 	ALandscapeGizmoActiveActor* Gizmo = Cast<ALandscapeGizmoActiveActor>(GetOwner());
 	if (Gizmo)
 	{
-		ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo;
+		ULandscapeInfo* LandscapeInfo = Gizmo->TargetLandscapeInfo.Get();
 		if (LandscapeInfo && LandscapeInfo->GetLandscapeProxy())
 		{
 			FTransform LToW = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld();
@@ -568,7 +569,7 @@ void ALandscapeGizmoActiveActor::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 	else if ( PropertyName == FName(TEXT("TargetLandscapeInfo")) )
 	{
-		SetTargetLandscape(TargetLandscapeInfo);
+		SetTargetLandscape(TargetLandscapeInfo.Get());
 	}
 	// AActor::PostEditChange will ForceUpdateComponents()
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -706,13 +707,13 @@ ALandscapeGizmoActor* ALandscapeGizmoActiveActor::SpawnGizmoActor()
 
 void ALandscapeGizmoActiveActor::SetTargetLandscape(ULandscapeInfo* LandscapeInfo)
 {
-	ULandscapeInfo* PrevInfo = TargetLandscapeInfo;
+	ULandscapeInfo* PrevInfo = TargetLandscapeInfo.Get();
 	if (!LandscapeInfo || LandscapeInfo->HasAnyFlags(RF_BeginDestroyed))
 	{
 		TargetLandscapeInfo = nullptr;
-		if (GetWorld())
+		if (const UWorld* CurrentWorld = GetWorld())
 		{
-			for (const auto& InfoMapPair : ULandscapeInfoMap::GetLandscapeInfoMap(GetWorld()).Map)
+			for (const TPair<FGuid, TObjectPtr<ULandscapeInfo>>& InfoMapPair : ULandscapeInfoMap::GetLandscapeInfoMap(CurrentWorld).Map)
 			{
 				ULandscapeInfo* CandidateInfo = InfoMapPair.Value;
 				if (CandidateInfo && CandidateInfo->SupportsLandscapeEditing() && !CandidateInfo->HasAnyFlags(RF_BeginDestroyed) && CandidateInfo->GetLandscapeProxy() != nullptr)
@@ -728,10 +729,10 @@ void ALandscapeGizmoActiveActor::SetTargetLandscape(ULandscapeInfo* LandscapeInf
 		TargetLandscapeInfo = LandscapeInfo;
 	}
 
-	if (TargetLandscapeInfo != PrevInfo)
+	if (TargetLandscapeInfo.Get() != PrevInfo)
 	{
 		// if there's no copied data, try to move somewhere useful
-		if (TargetLandscapeInfo && DataType == LGT_None)
+		if (TargetLandscapeInfo.IsValid() && DataType == LGT_None)
 		{
 			MarginZ = static_cast<float>(TargetLandscapeInfo->DrawScale.Z * 3);
 			Width = Height = static_cast<float>(TargetLandscapeInfo->DrawScale.X * (TargetLandscapeInfo->ComponentSizeQuads + 1));
@@ -767,7 +768,7 @@ void ALandscapeGizmoActiveActor::ClearGizmoData()
 
 void ALandscapeGizmoActiveActor::FitToSelection()
 {
-	if (TargetLandscapeInfo)
+	if (TargetLandscapeInfo.IsValid())
 	{
 		// Find fit size
 		int32 MinX = MAX_int32, MinY = MAX_int32;
@@ -795,7 +796,7 @@ void ALandscapeGizmoActiveActor::FitToSelection()
 
 void ALandscapeGizmoActiveActor::FitMinMaxHeight()
 {
-	if (TargetLandscapeInfo)
+	if (TargetLandscapeInfo.IsValid())
 	{
 		FVector::FReal MinZ = UE_OLD_HALF_WORLD_MAX, MaxZ = -UE_OLD_HALF_WORLD_MAX;
 		// Change MinRelativeZ and RelativeZScale to fit Gizmo Box
@@ -817,7 +818,7 @@ void ALandscapeGizmoActiveActor::FitMinMaxHeight()
 
 float ALandscapeGizmoActiveActor::GetNormalizedHeight(uint16 LandscapeHeight) const
 {
-	if (TargetLandscapeInfo)
+	if (TargetLandscapeInfo.IsValid())
 	{
 		ALandscapeProxy* Proxy = TargetLandscapeInfo->GetLandscapeProxy();
 		if (Proxy)
@@ -838,7 +839,7 @@ float ALandscapeGizmoActiveActor::GetNormalizedHeight(uint16 LandscapeHeight) co
 
 float ALandscapeGizmoActiveActor::GetWorldHeight(float NormalizedHeight) const
 {
-	if (TargetLandscapeInfo)
+	if (TargetLandscapeInfo.IsValid())
 	{
 		ALandscapeProxy* Proxy = TargetLandscapeInfo->GetLandscapeProxy();
 		if (Proxy)
@@ -856,7 +857,7 @@ float ALandscapeGizmoActiveActor::GetWorldHeight(float NormalizedHeight) const
 
 float ALandscapeGizmoActiveActor::GetLandscapeHeight(float NormalizedHeight) const
 {
-	if (TargetLandscapeInfo)
+	if (TargetLandscapeInfo.IsValid())
 	{
 		NormalizedHeight = (NormalizedHeight - MinRelativeZ) * RelativeScaleZ;
 		const float ScaleZ = static_cast<float>(TargetLandscapeInfo->DrawScale.Z);
@@ -906,7 +907,7 @@ void ALandscapeGizmoActiveActor::CalcNormal()
 
 void ALandscapeGizmoActiveActor::SampleData(int32 SizeX, int32 SizeY)
 {
-	if (TargetLandscapeInfo && GizmoTexture)
+	if (TargetLandscapeInfo.IsValid() && GizmoTexture)
 	{
 		// Rasterize rendering Texture...
 		int32 TexSizeX = FMath::Min(ALandscapeGizmoActiveActor::DataTexSize, SizeX);
@@ -1041,7 +1042,7 @@ void ALandscapeGizmoActiveActor::Export(int32 Index, TArray<FString>& Filenames)
 
 	bool bExportOneTarget = (Filenames.Num() == 1);
 
-	if (TargetLandscapeInfo)
+	if (TargetLandscapeInfo.IsValid())
 	{
 		int32 MinX = MAX_int32, MinY = MAX_int32;
 		int32 MaxX = MIN_int32, MaxY = MIN_int32;
@@ -1125,7 +1126,7 @@ void ALandscapeGizmoActiveActor::Export(int32 Index, TArray<FString>& Filenames)
 
 void ALandscapeGizmoActiveActor::ExportToClipboard()
 {
-	if (TargetLandscapeInfo && DataType != LGT_None)
+	if (TargetLandscapeInfo.IsValid() && DataType != LGT_None)
 	{
 		//GWarn->BeginSlowTask( TEXT("Exporting Gizmo Data From Clipboard"), true);
 

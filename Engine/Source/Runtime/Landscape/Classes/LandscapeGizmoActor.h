@@ -9,6 +9,7 @@
 #include "LandscapeGizmoActor.generated.h"
 
 class UBillboardComponent;
+class ULandscapeInfo;
 
 UCLASS(notplaceable, MinimalAPI, NotBlueprintable)
 class ALandscapeGizmoActor : public AActor
@@ -35,7 +36,7 @@ class ALandscapeGizmoActor : public AActor
 	float RelativeScaleZ;
 
 	UPROPERTY(EditAnywhere, transient, Category=Gizmo)
-	TObjectPtr<class ULandscapeInfo> TargetLandscapeInfo;
+	TWeakObjectPtr<ULandscapeInfo> TargetLandscapeInfo;
 
 private:
 	UPROPERTY()
