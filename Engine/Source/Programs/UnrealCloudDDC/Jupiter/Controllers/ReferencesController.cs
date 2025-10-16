@@ -29,7 +29,6 @@ using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using OpenTelemetry.Trace;
 using ContentHash = Jupiter.Implementation.ContentHash;
@@ -56,13 +55,12 @@ namespace Jupiter.Controllers
 		private readonly Tracer _tracer;
 
 		private readonly ILogger _logger;
-		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _settings;
 		private readonly IRefService _refService;
 		private readonly IBlobService _blobStore;
 		private readonly IBlobIndex _blobIndex;
 		private readonly IPeerStatusService _peerStatusService;
 
-		public ReferencesController(IRefService refService, IBlobService blobStore, IBlobIndex blobIndex, IPeerStatusService peerStatusService, IDiagnosticContext diagnosticContext, FormatResolver formatResolver, BufferedPayloadFactory bufferedPayloadFactory, IReferenceResolver referenceResolver, NginxRedirectHelper nginxRedirectHelper, INamespacePolicyResolver namespacePolicyResolver, IRequestHelper requestHelper, Tracer tracer, ILogger<ReferencesController> logger, IOptionsMonitor<UnrealCloudDDCSettings> settings)
+		public ReferencesController(IRefService refService, IBlobService blobStore, IBlobIndex blobIndex, IPeerStatusService peerStatusService, IDiagnosticContext diagnosticContext, FormatResolver formatResolver, BufferedPayloadFactory bufferedPayloadFactory, IReferenceResolver referenceResolver, NginxRedirectHelper nginxRedirectHelper, INamespacePolicyResolver namespacePolicyResolver, IRequestHelper requestHelper, Tracer tracer, ILogger<ReferencesController> logger)
 		{
 			_refService = refService;
 			_blobStore = blobStore;
@@ -77,7 +75,6 @@ namespace Jupiter.Controllers
 			_requestHelper = requestHelper;
 			_tracer = tracer;
 			_logger = logger;
-			_settings = settings;
 		}
 
 		/// <summary>
@@ -110,40 +107,6 @@ namespace Jupiter.Controllers
 				}
 
 				return Ok(new GetNamespacesResponse(namespacesWithAccess.ToArray()));
-			}
-			catch (RemoteServiceException e)
-			{
-				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
-			}
-		}
-
-		/// <summary>
-		/// Returns ref in a bucket
-		/// </summary>
-		/// <returns></returns>
-		[HttpGet("{ns}/{bucket}")]
-		[ProducesDefaultResponseType]
-		[ProducesResponseType(type: typeof(ProblemDetails), 400)]
-		public async Task<IActionResult> EnumerateBucketAsync(
-			[FromRoute][Required] NamespaceId ns,
-			[FromRoute][Required] BucketId bucket
-		)
-		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.EnumerateBucket });
-			if (accessResult != null)
-			{
-				return accessResult;
-			}
-
-			if (_settings.CurrentValue.RequirePrivatePortForEnumeration && _requestHelper.IsPublicPort(Request.HttpContext))
-			{
-				return Forbid();
-			}
-
-			try
-			{
-				RefId[] refIds = await _refService.GetRecordsInBucketAsync(ns, bucket).ToArrayAsync();
-				return Ok(new EnumerateBucketResponse(refIds));
 			}
 			catch (RemoteServiceException e)
 			{

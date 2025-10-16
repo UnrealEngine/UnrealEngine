@@ -291,11 +291,6 @@ namespace Jupiter.Implementation
 			return _referencesStore.GetBucketsAsync(ns, cancellationToken);
 		}
 
-		public IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
-		{
-			return _referencesStore.GetRecordsInBucketAsync(ns, bucket, cancellationToken);
-		}
-
 		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
 			RefRecord refRecord = await _referencesStore.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, cancellationToken);

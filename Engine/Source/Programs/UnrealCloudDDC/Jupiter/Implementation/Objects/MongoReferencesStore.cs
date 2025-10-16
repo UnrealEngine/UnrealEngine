@@ -166,20 +166,6 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, [EnumeratorCancellation] CancellationToken cancellationToken)
-		{
-			IMongoCollection<MongoReferencesModelV0> collection = GetCollection<MongoReferencesModelV0>();
-			IAsyncCursor<MongoReferencesModelV0>? cursor = await collection.FindAsync(m => m.Ns == ns.ToString() && m.Bucket == bucket.ToString(), cancellationToken: cancellationToken);
-
-			while (await cursor.MoveNextAsync(cancellationToken))
-			{
-				foreach (MongoReferencesModelV0 model in cursor.Current)
-				{
-					yield return new RefId(model.Key);
-				}
-			}
-		}
-
 		public async Task AddNamespaceIfNotExistAsync(NamespaceId ns, CancellationToken cancellationToken)
 		{
 			FilterDefinition<MongoNamespacesModelV0> filter = Builders<MongoNamespacesModelV0>.Filter.Where(m => m.Ns == ns.ToString());

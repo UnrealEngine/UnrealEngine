@@ -1849,62 +1849,6 @@ namespace Jupiter.FunctionalTests.References
 		}
 
 		[TestMethod]
-		public async Task EnumerateBucketAsync()
-		{
-			NamespaceId ns = new NamespaceId("test-namespace-enumeration");
-
-			{
-				const string contents = $"EnumerateBlobContents0";
-				byte[] data = Encoding.ASCII.GetBytes(contents);
-				BlobId hash = BlobId.FromBlob(data);
-
-				using HttpContent requestContent = new ByteArrayContent(data);
-				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
-				requestContent.Headers.Add(CommonHeaders.HashHeaderName, hash.ToString());
-
-				RefId key = RefId.FromName("object0");
-
-				HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{ns}/enumerationBucket/{key}", UriKind.Relative), requestContent);
-				await result.EnsureSuccessStatusCodeWithMessageAsync();
-			}
-
-			{
-				const string contents = $"EnumerateBlobContents1";
-				byte[] data = Encoding.ASCII.GetBytes(contents);
-				BlobId hash = BlobId.FromBlob(data);
-
-				using HttpContent requestContent = new ByteArrayContent(data);
-				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
-				requestContent.Headers.Add(CommonHeaders.HashHeaderName, hash.ToString());
-
-				RefId key = RefId.FromName("object1");
-
-				HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{ns}/enumerationBucket/{key}", UriKind.Relative), requestContent);
-				await result.EnsureSuccessStatusCodeWithMessageAsync();
-			}
-
-			{
-				// verify we can fetch the enumeration properly
-				HttpResponseMessage response = await _httpClient!.GetAsync(new Uri($"api/v1/refs/{ns}/enumerationBucket", UriKind.Relative));
-				await response.EnsureSuccessStatusCodeWithMessageAsync();
-				EnumerateBucketResponse? enumerateResponse = await response.Content.ReadFromJsonAsync<EnumerateBucketResponse>();
-
-				Assert.IsNotNull(enumerateResponse);
-				Assert.AreEqual(2, enumerateResponse.RefIds.Length);
-			}
-
-			{
-				// verify we can fetch the enumeration properly a second time (were it should be cached)
-				HttpResponseMessage response = await _httpClient!.GetAsync(new Uri($"api/v1/refs/{ns}/enumerationBucket", UriKind.Relative));
-				await response.EnsureSuccessStatusCodeWithMessageAsync();
-				EnumerateBucketResponse? enumerateResponse = await response.Content.ReadFromJsonAsync<EnumerateBucketResponse>();
-
-				Assert.IsNotNull(enumerateResponse);
-				Assert.AreEqual(2, enumerateResponse.RefIds.Length);
-			}
-		}
-
-		[TestMethod]
 		public async Task DeleteObjectAsync()
 		{
 			const string objectContents = $"This is treated as a opaque blob in {nameof(DeleteObjectAsync)}";

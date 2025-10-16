@@ -1,4 +1,7 @@
 # Unreleased
+* Changed default value of `UnrealCloudDDC:EnableBucketStatsTracking` to `false`, as enabling it can lead to performance issues when querying sizes for many attachments.
+* Removed bucket enumeration endpoint (`GET /api/v1/refs/{ns}/{bucket}`) as its performance was inefficient and discouraged, and did not function correctly when `EnableBucketStatsTracking` was set to `false`.
+* Removed configuration to require a private port for bucket enumeration (`UnrealCloudDDC:RequirePrivatePortForEnumeration`) since its relevant endpoint has been removed.
 
 # 1.3.0
 Noteworthy and potentially breaking changes:

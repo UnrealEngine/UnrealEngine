@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -13,7 +12,6 @@ using Cassandra.Mapping;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Jupiter.Common.Utils;
-using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -774,41 +772,6 @@ namespace Jupiter.Implementation
 			catch (QueryExecutionException e)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
-			}
-		}
-
-		public async IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, [EnumeratorCancellation] CancellationToken cancellationToken)
-		{
-			string nsAsString = ns.ToString();
-			string bucketAsString = bucket.ToString();
-
-			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_refs_in_bucket")
-				.SetAttribute("resource.name", $"{nsAsString}.{bucketAsString}");
-
-			string[] hashPrefixes = new string[65536];
-			int i = 0;
-			for (int a = 0; a <= byte.MaxValue; a++)
-			{
-				for (int b = 0; b <= byte.MaxValue; b++)
-				{
-					hashPrefixes[i] = StringUtils.FormatAsHexString(new byte[] { (byte)a, (byte)b }).ToLower();
-					i++;
-				}
-			}
-
-			Debug.Assert(i == 65536);
-
-			foreach (string hashPrefix in hashPrefixes)
-			{
-				if (cancellationToken.IsCancellationRequested)
-				{
-					yield break;
-				}
-
-				foreach (ScyllaBucketReferencedRef referencedRef in await _mapper.FetchAsync<ScyllaBucketReferencedRef>("WHERE namespace = ? AND bucket_id = ?  AND hash_prefix = ?", ns.ToString(), bucket.ToString(), hashPrefix))
-				{
-					yield return new RefId(referencedRef.ReferenceId);
-				}
 			}
 		}
 	}

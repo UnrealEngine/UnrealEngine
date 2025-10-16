@@ -117,15 +117,6 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, [EnumeratorCancellation] CancellationToken cancellationToken)
-		{
-			foreach (MemoryStoreObject o in _objects.Values.Where(o => o.Namespace == ns && o.Bucket == bucket))
-			{
-				await Task.CompletedTask;
-				yield return o.Name;
-			}
-		}
-
 		public IAsyncEnumerable<NamespaceId> GetNamespacesAsync(CancellationToken cancellationToken)
 		{
 			return _namespaces.ToAsyncEnumerable();
