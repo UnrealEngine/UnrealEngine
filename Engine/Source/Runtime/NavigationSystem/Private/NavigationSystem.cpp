@@ -746,6 +746,7 @@ bool UNavigationSystemV1::bIsPIEActive = false;
 UNavigationSystemV1::UNavigationSystemV1(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bTickWhilePaused(false)
+	, bDirtyNavDataPackageOnNavigationGenerationFinished(false)
 	, bWholeWorldNavigable(false)
 	, bSkipAgentHeightCheckWhenPickingNavData(false)
 	, DirtyAreaWarningSizeThreshold(-1.0f)
@@ -2962,7 +2963,7 @@ void UNavigationSystemV1::RegisterCustomLink(INavLinkCustomInterface& CustomLink
 				NewId = FNavLinkId::GenerateUniqueId(CustomLink.GetAuxiliaryId(), FGuid::NewGuid());
 			}
 			
-			// This should be very unlikely to occur, if its causing issues we should add code to handle this being careful to account for the editor world being run as a commandlet to cook and build paths on seperate runs.
+			// This should be very unlikely to occur, if its causing issues we should add code to handle this being careful to account for the editor world being run as a commandlet to cook and build paths on separate runs.
 			UE_CLOG(!bGenerateNewId, LogNavLink, Warning, TEXT("%hs navlink ID %llu is clashing with existing ID (Owner: %s). "
 				"This will not be regenerated automatically in editor although for dynamic navmesh this will be handled at run time in game. "
 				"For static mesh in the editor world the INavLinkCustomInterface implementor should regenerate the ID, "
@@ -4936,6 +4937,11 @@ void UNavigationSystemV1::OnNavigationGenerationFinished(ANavigationData& NavDat
 #if WITH_EDITOR
 	if (GetWorld()->IsGameWorld() == false)
 	{
+		if (DirtyNavDataPackageOnNavigationGenerationFinished())
+		{
+			NavData.MarkPackageDirty();
+		}
+		
 		UE_LOG(LogNavigationDataBuild, Verbose, TEXT("Navigation data generation finished for %s (%s)."), *NavData.GetActorLabel(), *NavData.GetFullName());
 	}
 
@@ -6336,6 +6342,7 @@ void UNavigationSystemV1::AppendConfig(const UNavigationSystemConfig& NewConfig)
 //----------------------------------------------------------------------//
 UNavigationSystemModuleConfig::UNavigationSystemModuleConfig(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bDirtyNavDataPackageOnNavigationGenerationFinished(false)
 {
 }
 
@@ -6361,6 +6368,7 @@ void UNavigationSystemModuleConfig::UpdateWithNavSysCDO(const UNavigationSystemV
 		bCreateOnClient = NavSysCDO.bAllowClientSideNavigation;
 		bAutoSpawnMissingNavData = NavSysCDO.bAutoCreateNavigationData;
 		bSpawnNavDataInNavBoundsLevel = NavSysCDO.bSpawnNavDataInNavBoundsLevel;
+		bDirtyNavDataPackageOnNavigationGenerationFinished = NavSysCDO.bDirtyNavDataPackageOnNavigationGenerationFinished;
 	}
 }
 
@@ -6384,6 +6392,7 @@ UNavigationSystemBase* UNavigationSystemModuleConfig::CreateAndConfigureNavigati
 	{
 		NavSysInstance->bAutoCreateNavigationData = bAutoSpawnMissingNavData;
 		NavSysInstance->bSpawnNavDataInNavBoundsLevel = bSpawnNavDataInNavBoundsLevel;
+		NavSysInstance->bDirtyNavDataPackageOnNavigationGenerationFinished = bDirtyNavDataPackageOnNavigationGenerationFinished;
 		NavSysInstance->ConfigureAsStatic(bStrictlyStatic);
 	}
 

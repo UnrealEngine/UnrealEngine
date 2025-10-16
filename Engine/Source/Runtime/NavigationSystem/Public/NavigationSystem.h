@@ -348,6 +348,9 @@ protected:
 	UPROPERTY()
 	uint32 bSupportRebuilding : 1; 
 
+	UPROPERTY()
+	uint32 bDirtyNavDataPackageOnNavigationGenerationFinished : 1;
+
 public:
 	/** if set to true will result navigation system not rebuild navigation until 
 	 *	a call to ReleaseInitialBuildingLock() is called. Does not influence 
@@ -797,7 +800,9 @@ public:
 	/** checks if dirty navigation data can rebuild itself */
 	NAVIGATIONSYSTEM_API bool CanRebuildDirtyNavigation() const;
 
-	inline bool SupportsNavigationGeneration() const { return bSupportRebuilding; }
+	bool SupportsNavigationGeneration() const { return bSupportRebuilding; }
+
+	bool DirtyNavDataPackageOnNavigationGenerationFinished() const { return bDirtyNavDataPackageOnNavigationGenerationFinished; }
 
 	static NAVIGATIONSYSTEM_API bool DoesPathIntersectBox(const FNavigationPath* Path, const FBox& Box, uint32 StartingIndex = 0, FVector* AgentExtent = NULL);
 	static NAVIGATIONSYSTEM_API bool DoesPathIntersectBox(const FNavigationPath* Path, const FBox& Box, const FVector& AgentLocation, uint32 StartingIndex = 0, FVector* AgentExtent = NULL);
@@ -1494,6 +1499,10 @@ class UNavigationSystemModuleConfig : public UNavigationSystemConfig
 {
 	GENERATED_BODY()
 
+public:
+	UPROPERTY()
+	uint32 bDirtyNavDataPackageOnNavigationGenerationFinished : 1;
+	
 protected:
 	/** Whether at game runtime we expect any kind of dynamic navigation generation */
 	UPROPERTY(EditAnywhere, Category = Navigation)
