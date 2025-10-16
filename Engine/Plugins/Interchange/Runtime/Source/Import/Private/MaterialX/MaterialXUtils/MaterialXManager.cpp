@@ -514,6 +514,12 @@ bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeC
 		mx::readFromXmlFile(Document, TCHAR_TO_UTF8(*Filename));
 		Document->importLibrary(MaterialXLibrary);
 
+		// The path to the folders containing the custom node nodedefs should also be indicated with the MATERIALX_SEARCH_PATH environment variable 
+		mx::DocumentPtr EnvPathLibrary = mx::createDocument();
+		mx::FileSearchPath EnvPath = mx::getEnvironmentPath();
+		mx::StringSet EnvLibraries = mx::loadLibraries({}, EnvPath, EnvPathLibrary);
+		Document->importLibrary(EnvPathLibrary);
+
 		bIsDocumentValid = Translate(Document, BaseNodeContainer, Translator);
 
 		if (Document->hasVersionString())
