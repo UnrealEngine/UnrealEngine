@@ -35,6 +35,8 @@
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeImageParameter.h"
+#include "MuT/NodeSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshParameter.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
@@ -192,6 +194,17 @@ struct FGeneratedSourceExternalKey
 uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key);
 
 
+struct FGeneratedSourceSkeletalMeshKey
+{
+	const UEdGraphPin* Pin = nullptr;
+	
+	bool operator==(const FGeneratedSourceSkeletalMeshKey& Other) const = default;
+};
+
+
+uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key);
+
+
 struct FImageKey
 {
 	FImageKey(const UEdGraphPin* InPin)
@@ -267,6 +280,12 @@ struct FGeneratedData
 struct FGeneratedSourceExternalData
 {
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> Node;
+};
+
+
+struct FGeneratedSourceSkeletalMeshData
+{
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMesh> Node;
 };
 
 
@@ -618,6 +637,7 @@ struct FMutableGraphGenerationContext
 	// Cache of generated pins per LOD
 	TMap<FGeneratedKey, FGeneratedData> Generated;
 	TMap<FGeneratedSourceExternalKey, FGeneratedSourceExternalData> GeneratedSourceExternals;
+	TMap<FGeneratedSourceSkeletalMeshKey, FGeneratedSourceSkeletalMeshData> GeneratedSourceSkeletalMesh;
 
 	/** Set of all generated nodes. */
 	TSet<UCustomizableObjectNode*> GeneratedNodes;
@@ -651,6 +671,10 @@ struct FMutableGraphGenerationContext
 
 	/** Key is the Node Uid. */
 	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter>> GeneratedImageParameters;
+
+	/** Key is the Node Uid. */
+	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter>> GeneratedSkeletalMeshParameters;
+
 	
 	struct FGeneratedCompositeDataTablesData
 	{

@@ -488,6 +488,11 @@ namespace  UE::Mutable::Private
 			return System->WorkingMemoryManager.LoadMesh(From);
 		}
 
+    	inline TSharedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From)
+		{
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetSkeletalMesh(From);
+		}
+    	
 		inline TSharedPtr<const FImage> LoadImage(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.LoadImage(From);
@@ -563,6 +568,11 @@ namespace  UE::Mutable::Private
 			System->WorkingMemoryManager.StoreMesh(To, Resource);
 		}
 
+    	inline void StoreSkeletalMesh(const FCacheAddress& To, TSharedPtr<const FSkeletalMesh> Resource)
+		{
+			System->WorkingMemoryManager.CurrentInstanceCache->SetSkeletalMesh(To, Resource);
+		}
+    	
 		inline void StoreImage(const FCacheAddress& To, TSharedPtr<const FImage> Resource)
 		{
 			System->WorkingMemoryManager.StoreImage(To, Resource);

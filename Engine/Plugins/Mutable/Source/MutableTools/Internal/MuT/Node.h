@@ -48,7 +48,7 @@ namespace UE::Mutable::Private
 			MeshVariation,
 			MeshReshape,
 			MeshClipDeform,
-			MeshParameter,
+			MeshSkeletalMeshBreak,
 			MeshExternal,
 
 			Image,
@@ -133,6 +133,9 @@ namespace UE::Mutable::Private
 
 			LOD,
 
+			SkeletalMesh,
+			SkeletalMeshParameter,
+			
 			Component,
 			ComponentNew,
 			ComponentEdit,

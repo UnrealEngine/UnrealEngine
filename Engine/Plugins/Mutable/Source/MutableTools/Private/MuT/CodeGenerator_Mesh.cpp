@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ASTOpExternal.h"
+#include "ASTOpMeshSkeletalMeshBreak.h"
 #include "Containers/Array.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathSSE.h"
@@ -59,7 +60,7 @@
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshVariation.h"
-#include "MuT/NodeMeshParameter.h"
+#include "MuT/NodeMeshSkeletalMeshBreak.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
@@ -97,7 +98,7 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
 		case Node::EType::MeshReshape: Result = GenerateMesh_Reshape(StaticOptions, InOptions, static_cast<const NodeMeshReshape*>(Node)); break;
 		case Node::EType::MeshClipDeform: Result = GenerateMesh_ClipDeform(StaticOptions, InOptions, static_cast<const NodeMeshClipDeform*>(Node)); break;
-		case Node::EType::MeshParameter: Result = GenerateMesh_Parameter(StaticOptions, InOptions, static_cast<const NodeMeshParameter*>(Node)); break;
+		case Node::EType::MeshSkeletalMeshBreak: Result = GenerateMesh_SkeletalMeshBreak(StaticOptions, InOptions, static_cast<const NodeMeshSkeletalMeshBreak*>(Node)); break;
 		case Node::EType::MeshExternal: Result = GenerateMesh_External(StaticOptions, InOptions, static_cast<const NodeMeshExternal*>(Node)); break;
 		default: check(false);
 		}
@@ -1359,23 +1360,26 @@ namespace UE::Mutable::Private
 	uint32 CodeGenerator::FUniqueMeshIds::EnsureUnique(uint32 Id)
 	{
 		UE::TUniqueLock Lock(Mutex);
-		bool bValid = false;
-		do
+
+		while (true)
 		{
 			bool bAlreadyPresent = false;
 			Map.FindOrAdd(Id, &bAlreadyPresent);
-			bValid = !bAlreadyPresent && Id != 0;
-			if (!bValid)
+
+			const bool bValid = !bAlreadyPresent && Id != 0;
+			if (bValid)
 			{
-				++Id;
+				break;
 			}
-		} while (bValid);
+
+			++Id;
+		}
 
 		return Id;
 	}
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshParameter* Node)
+	FMeshTask CodeGenerator::GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSkeletalMeshBreak* Node)
 	{
 		TArray<UE::Tasks::FTask, TInlineAllocator<2>> Requisites;
 		Requisites.Emplace(InOptions);
@@ -1402,30 +1406,27 @@ namespace UE::Mutable::Private
 			}
 		}
 
+		FSkeletalMeshGenerationResult SkeletalMeshResult;
+		GenerateSkeletalMesh(SkeletalMeshResult, StaticOptions, Node->SkeletalMeshParameter);
+
+		Ptr<ASTOp> SkeletalMeshParameter = SkeletalMeshResult.Op;
+		
 		// Local pipe because we call GenerateRange in there.
 		FMeshTask MeshParamTask = this->LocalPipe.Launch(TEXT("MutableMeshParameter"),
-			[InOptions, Node, ReferenceMesh, StaticOptions, this]() mutable
+			[InOptions, Node, ReferenceMesh, StaticOptions, SkeletalMeshParameter, this]() mutable
 			{
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
 
 				FMeshGenerationResult Result;
-				Ptr<ASTOpParameter> Op;
-
-				FParameterDesc param;
-				param.Name = Node->Name;
-				bool bParseOk = FGuid::Parse(Node->UID, param.UID);
-				check(bParseOk);
-				param.Type = EParameterType::Mesh;
-				param.DefaultValue.Set<FParamSkeletalMeshType>(nullptr);
-
-				Op = new ASTOpParameter();
-				Op->Type = EOpType::ME_PARAMETER;
-				Op->Parameter = param;
+				Ptr<ASTOpMeshSkeletalMeshBreak> Op;
+					
+				Op = new ASTOpMeshSkeletalMeshBreak();
+				Op->SkeletalMeshParameter = SkeletalMeshParameter;
 				Op->LODIndex = Node->LODIndex + (Node->bAutomaticLODs ? StaticOptions.LODIndex : 0);
 				Op->SectionIndex = Node->SectionIndex;
 
 				// Assign an ID prefix to the mesh. 
-				uint32 MeshID = HashCombine(GetTypeHash(Op->LODIndex), GetTypeHash(param.UID));
+				uint32 MeshID = Op->Hash();
 				MeshID = HashCombine(MeshID, GetTypeHash(Op->SectionIndex));
 				MeshID = UniqueMeshIds.EnsureUnique(MeshID);
 				Op->MeshID = MeshID;
@@ -1437,35 +1438,17 @@ namespace UE::Mutable::Private
 
 				{
 					UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-
-					TArray<TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>>& ArrayFound = FirstPass.ParameterNodes.MeshParametersCache.FindOrAdd(Node);
-					if (ArrayFound.IsValidIndex(StaticOptions.LODIndex))
-					{
-						return ArrayFound[StaticOptions.LODIndex].Value;
-					}
-
-					ArrayFound.SetNum(StaticOptions.LODIndex+1);
-					ArrayFound[StaticOptions.LODIndex].Key = Op;
-
+					
 					// Fill the result structure. Some ops will be completed outside the lock.
 					Ptr<ASTOp> LastMeshOp = GenerateLayoutOpsAndResult(Options, Op, Node->Layouts, Op->MeshID, Result);
 					Result.MeshOp = LastMeshOp;
 					Result.BaseMeshOp = LastMeshOp;
-					ArrayFound[StaticOptions.LODIndex].Value = Result;
 				}
 
 				int32 LODIndex = StaticOptions.LODIndex;
 
 				FMeshGenerationDynamicOptions DynamicOptions = InOptions.GetResult();
-
-				// Generate the code for the ranges
-				for (int32 RangeIndex = 0; RangeIndex < Node->Ranges.Num(); ++RangeIndex)
-				{
-					FRangeGenerationResult RangeResult;
-					GenerateRange(RangeResult, StaticOptions, Node->Ranges[RangeIndex]);
-					Op->Ranges.Emplace(Op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
-				}
-
+					
 				return Result;
 			},
 			Requisites

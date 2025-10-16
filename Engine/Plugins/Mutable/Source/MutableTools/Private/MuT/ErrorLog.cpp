@@ -220,7 +220,7 @@ namespace UE::Mutable::Private
 		TEXT("CO_PARAMETER     "),
 		TEXT("PR_PARAMETER     "),
 		TEXT("IM_PARAMETER     "),
-		TEXT("ME_PARAMETER     "),
+		TEXT("SK_PARAMETER     "),
 		TEXT("ST_PARAMETER     "),
 		TEXT("MA_PARAMETER     "),
 		TEXT("MI_PARAMETER     "),
@@ -324,6 +324,7 @@ namespace UE::Mutable::Private
 		TEXT("ME_TRANSFORMWITHMESH"),
 		TEXT("ME_TRANSFORMWITHBONE"),
     	TEXT("ME_EXTERNAL      "),
+		TEXT("ME_SKELETALMESH_BREAK"),
 
 		TEXT("IN_ADDMESH       "),
 		TEXT("IN_ADDIMAGE      "),

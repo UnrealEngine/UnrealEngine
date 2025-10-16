@@ -548,7 +548,7 @@ namespace UE::Mutable::Private
 					case EOpType::CO_PARAMETER:
 					case EOpType::PR_PARAMETER:
 					case EOpType::IM_PARAMETER:
-					case EOpType::ME_PARAMETER:
+					case EOpType::SK_PARAMETER:
 					case EOpType::MA_PARAMETER:
 					case EOpType::MI_PARAMETER:
 					case EOpType::IM_PARAMETER_FROM_MATERIAL:

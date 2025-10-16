@@ -3197,11 +3197,10 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		break;
 	}
 
-	case UE::Mutable::Private::EOpType::ME_PARAMETER:
+	case UE::Mutable::Private::EOpType::ME_SKELETALMESH_BREAK:
 	{
-		UE::Mutable::Private::OP::MeshParameterArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::MeshParameterArgs>(MutableOperation);
-		OpName += FString::Printf( TEXT(" LOD %d Section %d of "), Args.LOD, Args.Section );
-		OpName += Program.Parameters[int32(Args.variable)].Name;
+		UE::Mutable::Private::OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::MeshSkeletalMeshBreakArgs>(MutableOperation);
+		OpName += FString::Printf( TEXT(" LOD %d Section %d"), Args.LOD, Args.Section );
 		break;
 	}
 

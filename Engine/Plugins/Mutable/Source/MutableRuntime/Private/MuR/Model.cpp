@@ -475,20 +475,20 @@ namespace UE::Mutable::Private
                             break;
                         }
 
-                        case EParameterType::Image:
-                            pRes->SetImageValue( thisP, OldParameters->GetImageValue(p) );
+                        case EParameterType::Texture:
+                            pRes->SetTextureValue(thisP, OldParameters->GetTextureValue(p));
                             break;
                         	
-                        case EParameterType::Mesh:
-                        	pRes->SetMeshValue( thisP, OldParameters->GetMeshValue(p) );
+                        case EParameterType::SkeletalMesh:
+                        	pRes->SetSkeletalMeshValue(thisP, OldParameters->GetSkeletalMeshValue(p));
                         	break;
                         	
 	        			case EParameterType::Material:
-	        				pRes->SetMaterialValue( thisP, OldParameters->GetMaterialValue(p) );
+	        				pRes->SetMaterialValue(thisP, OldParameters->GetMaterialValue(p));
 	        				break;
                         	
 	        			case EParameterType::InstancedStruct:
-	        				pRes->SetInstancedStructValue( thisP, OldParameters->GetInstancedStructValue(p) );
+	        				pRes->SetInstancedStructValue(thisP, OldParameters->GetInstancedStructValue(p));
 	        				break;
 
                         default:
