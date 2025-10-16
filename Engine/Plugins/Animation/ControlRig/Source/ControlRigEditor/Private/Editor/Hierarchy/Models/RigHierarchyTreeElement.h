@@ -4,7 +4,6 @@
 
 #include "Editor/Hierarchy/RigHierarchyTreeDisplaySettings.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTagWidget.h"
-#include "GenericPlatform/GenericPlatform.h"
 #include "Internationalization/Text.h"
 #include "Styling/SlateColor.h"
 

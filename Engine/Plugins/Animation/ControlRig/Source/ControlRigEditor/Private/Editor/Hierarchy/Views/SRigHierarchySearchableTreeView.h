@@ -5,10 +5,9 @@
 #include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/RigHierarchyTreeDisplaySettings.h"
 #include "Internationalization/Text.h"
-#include "Rigs/RigHierarchyDefines.h"
-#include "SRigHierarchyTreeView.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SRigHierarchyTreeView;
 class SSearchBox;
 
 class SRigHierarchySearchableTreeView : public SCompoundWidget

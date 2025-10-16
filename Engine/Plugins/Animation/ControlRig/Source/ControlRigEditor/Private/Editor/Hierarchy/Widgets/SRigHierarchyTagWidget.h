@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Widgets/SCompoundWidget.h"
+#include "Framework/SlateDelegates.h"
 #include "Rigs/RigHierarchyDefines.h"
-#include "DragAndDrop/DecoratedDragDropOp.h"
+#include "Widgets/SCompoundWidget.h"
 
 class SRigHierarchyTagWidget;
 

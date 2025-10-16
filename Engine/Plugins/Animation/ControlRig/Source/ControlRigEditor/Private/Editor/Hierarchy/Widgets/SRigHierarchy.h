@@ -2,23 +2,21 @@
 
 #pragma once
 
-#include "ControlRigBlueprintLegacy.h"
-#include "Editor/ControlRigSchematicModel.h"
+#include "ControlRigAsset.h"
 #include "Editor/Hierarchy/RigHierarchyImportSettings.h"
 #include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
 #include "EditorUndoClient.h"
 #include "Engine/SkeletalMesh.h"
-#include "Units/RigUnitContext.h"
 
-class SRigHierarchy;
-class IControlRigBaseEditor;
-class SSearchBox;
-class FUICommandList;
-class URigVMBlueprint;
-class UControlRig;
-struct FAssetData;
 class FMenuBuilder;
+class FUICommandList;
+class IControlRigBaseEditor;
+class SRigHierarchy;
+class SSearchBox;
+class UControlRig;
+class URigVMBlueprint;
 class UToolMenu;
+struct FAssetData;
 struct FToolMenuContext;
 
 /** Widget allowing editing of a control rig's structure */

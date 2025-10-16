@@ -7,9 +7,9 @@
 #include "Layout/Geometry.h"
 #include "Widgets/Views/STreeView.h"
 
-class SRigHierarchyTreeView;
-class SRigHierarchyItem;
 class FRigHierarchyTreeElement;
+class SRigHierarchyItem;
+class SRigHierarchyTreeView;
 
 #define UE_API CONTROLRIGEDITOR_API
 

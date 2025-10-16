@@ -2,6 +2,7 @@
 
 #include "SRigHierarchySearchableTreeView.h"
 
+#include "SRigHierarchyTreeView.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 

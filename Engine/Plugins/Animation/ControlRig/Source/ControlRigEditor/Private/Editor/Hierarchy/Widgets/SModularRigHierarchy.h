@@ -2,20 +2,20 @@
 
 #pragma once
 
-#include "EditorUndoClient.h"
-#include "Editor/Hierarchy/Views/SModularRigTreeView.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "Editor/Hierarchy/Views/SModularRigTreeView.h"
 #include "Editor/RigVMNewEditor.h"
+#include "EditorUndoClient.h"
 
-class SModularRigHierarchy;
-class IControlRigBaseEditor;
-class SSearchBox;
-class FUICommandList;
-class URigVMBlueprint;
-class UControlRig;
-struct FAssetData;
 class FMenuBuilder;
+class FUICommandList;
+class IControlRigBaseEditor;
+class SModularRigHierarchy;
+class SSearchBox;
+class UControlRig;
+class URigVMBlueprint;
 class UToolMenu;
+struct FAssetData;
 struct FToolMenuContext;
 
 /** Widget allowing editing of a control rig's structure */

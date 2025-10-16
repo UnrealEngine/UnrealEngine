@@ -2,7 +2,6 @@
 
 #include "RigHierarchyElementDragDropOp.h"
 
-#include "Editor/Hierarchy/Widgets/SRigHierarchyTagWidget.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 

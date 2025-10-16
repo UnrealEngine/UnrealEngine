@@ -4,11 +4,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyTreeElement.h"
-#include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
-#include "Editor/Hierarchy/RigHierarchyTreeDisplaySettings.h"
-#include "Editor/Hierarchy/Widgets/SRigHierarchyTagWidget.h"
 #include "Framework/SlateDelegates.h"
-#include "Rigs/RigHierarchy.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
 
