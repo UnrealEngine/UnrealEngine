@@ -1356,6 +1356,20 @@ namespace AutomationTool.Tests
 				@"[2025-03-14 09:19:00.902] [warning] HttpClient request failed (session: 07e58d18351114f0452d7a10): Url: http://use-corp.jupiter.devtools.epicgames.com:8080/api/v2/builds/fortnite.oplog/FortniteGame.staged-build.fortnite-main.Windows-Server/07e58d18f6299c5324851bb7/blobs/6a12b6c4dfaf7eeafe0259fde410c4b25bb3be64, Status: 504, Bytes: 1522162526/19 (Up/Down), Elapsed: 104.317546s, Reponse: '{""error_code"": 504}', Reason: 'Gateway Time-out'",
 				@"Uploading blobs   47% (5m45s): Compressed 15/15 (45.4G/45.4G) chunks. Uploaded 250/254 (25.3G/52.9G) blobs (12.0G 0bits/s)",
 				@"Uploading blobs   47% (6m00s): Compressed 15/15 (45.4G/45.4G) chunks. Uploaded 250/254 (25.3G/52.9G) blobs (12.0G 0bits/s)",
+				"[00:03:13.217] [warning] HttpClient request failed (session: 0900d2e1756b2902977dcb54): Url: https://jupiter.devtools.epicgames.com/api/v2/builds/ue.oplog/UE.installed-build.ue5-main.Windows/0900d2e1fbe05d9d083c8de7/blobs/b0b64bfd6d096164927606b5d0f945bc2193c6ad, Status: 504, Error: '' (0), Bytes: 1572747/132 (Up/Down), Elapsed: 1m00s, Response: '<html>" ,
+				"                         <head><title>504 Gateway Time-out</title></head>" ,
+				"                         <body>" ,
+				"                         <center><h1>504 Gateway Time-out</h1></center>" ,
+				"                         </body>" ,
+				"                         </html>" ,
+				"                         ', Reason: 'Gateway Time-out'" ,
+				"[00:03:13.217] [info] Retry: HTTP error 504 Gateway Timeout (<html>" ,
+				"                      <head><title>504 Gateway Time-out</title></head>",
+				"                      <body>" ,
+				"                      <center><h1>504 Gateway Time-out</h1></center>" ,
+				"                      </body>" ,
+				"                      </html>" ,
+				"                      ) Attempt 1/3" ,
 				@"[2025-03-14 09:19:20.663] [warning] HttpClient request failed (session: 07e58d18351114f0452d7a10): Url: http://use-corp.jupiter.devtools.epicgames.com:8080/api/v2/builds/fortnite.oplog/FortniteGame.staged-build.fortnite-main.Windows-Server/07e58d18f6299c5324851bb7/blobs/255310fd5b5048ba3e4a7a7e64d97b8756037419, Status: 504, Bytes: 1807567166/19 (Up/Down), Elapsed: 103.452505s, Reponse: '{""error_code"": 504}', Reason: 'Gateway Time-out'",
 				@"Generated 0 (0B 0B/s) and uploaded 239 (7.46G) blocks. Compressed 15 (10.5G 0B/s) and uploaded 11 (4.59G) chunks. Transferred 12.1G (0bits/s) in 6m05s",
 				@"[2025-03-14 09:19:23.225] [error] [builds_cmd.cpp:6643] Multiple errors:",
@@ -1369,14 +1383,14 @@ namespace AutomationTool.Tests
 			List<LogEvent> logEvents = Parse(lines);
 			// generic error level matching is currently disabled
 			//Assert.AreEqual(8, logEvents.Count);
-			Assert.AreEqual(6, logEvents.Count);
+			Assert.AreEqual(7, logEvents.Count);
 
 			// the last error event is on line 15
 			// generic error level matching is currently disabled
 			// CheckEventGroup(logEvents.Slice(logEvents.Count - 2, 1), 14, 1, LogLevel.Error, KnownLogEvents.ZenCli_Event);
 			
 			// the last event is an information on line 19
-			CheckEventGroup(logEvents.Slice(logEvents.Count - 1, 1), 19, 1, LogLevel.Warning, KnownLogEvents.ZenCli_Event);
+			CheckEventGroup(logEvents.Slice(logEvents.Count - 1, 1), 33, 1, LogLevel.Information, KnownLogEvents.ZenCli_Event);
 		}
 
 		static List<LogEvent> Parse(IEnumerable<string> lines)
