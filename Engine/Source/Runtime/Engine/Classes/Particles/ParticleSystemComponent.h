@@ -375,6 +375,9 @@ struct FFXSystemSpawnParameters
 	bool bIsPlayerEffect = false;
 };
 
+// Callback for when a new FX System Component object is created via anim notifies, etc
+DECLARE_MULTICAST_DELEGATE_OneParam(FNewFXSystemComponentCreatedEvent, UFXSystemComponent* /*InNewFXSystemComponent*/);
+
 UCLASS(Abstract, MinimalAPI)
 class UFXSystemComponent : public UPrimitiveComponent
 {
@@ -470,6 +473,9 @@ public:
 
 	/** Returns true if we have crossed LWC tiles to the point that we may introduce artifacts. */
 	static ENGINE_API bool RequiresLWCTileRecache(const FVector3f CurrentTile, const FVector CurrentLocation);
+
+	// Callback for when a new FX System Component object is created via anim notify, etc
+	static ENGINE_API FNewFXSystemComponentCreatedEvent OnNewFXSystemComponentCreated;
 
 #if WITH_PER_COMPONENT_PARTICLE_PERF_STATS
 	mutable FParticlePerfStats* ParticlePerfStats = nullptr;
