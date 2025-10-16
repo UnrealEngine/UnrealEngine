@@ -693,11 +693,12 @@ void FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(const FStrin
 	UCustomizableObjectInstance* Instance)
 {	
 	ProjectorParameter->SelectProjector(ParamName, RangeIndex);
-	
-	ProjectorParameter->SetPosition(Instance->GetProjectorPosition(ParamName, RangeIndex));
-	ProjectorParameter->SetDirection(Instance->GetProjectorDirection(ParamName, RangeIndex));
-	ProjectorParameter->SetUp(Instance->GetProjectorUp(ParamName, RangeIndex));
-	ProjectorParameter->SetScale(Instance->GetProjectorScale(ParamName, RangeIndex));
+
+	const FCustomizableObjectProjector ProjectorData = Instance->GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+	ProjectorParameter->SetPosition(static_cast<FVector>(ProjectorData.Position));
+	ProjectorParameter->SetDirection(static_cast<FVector>(ProjectorData.Direction));
+	ProjectorParameter->SetUp(static_cast<FVector>(ProjectorData.Up));
+	ProjectorParameter->SetScale(static_cast<FVector>(ProjectorData.Scale));
 
 	TWeakObjectPtr<UCustomizableObjectInstance> WeakInstance = Instance;
 
@@ -712,7 +713,7 @@ void FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(const FStrin
 			return {};
 		}
 
-		return Instance->GetProjectorParameterType(ParamName, RangeIndex);
+		return Instance->GetProjectorParameterSelectedOption(ParamName, RangeIndex).ProjectionType;
 	});
 	
 	FWidgetColorDelegate WidgetColorDelegate;
@@ -753,8 +754,10 @@ void FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(const FStrin
 		}
 		
 		Editor->GetProjectorParameter()->SetPosition(Location);
-		
-		Instance->SetProjectorPosition(ParamName, Location, RangeIndex);
+
+		FCustomizableObjectProjector ProjectorData = Instance->GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+		ProjectorData.Position = static_cast<FVector3f>(Location);
+		Instance->SetProjectorParameterSelectedOption(ParamName, ProjectorData, RangeIndex);
 		Instance->UpdateSkeletalMeshAsync(true, true);
 	});
 
@@ -793,8 +796,10 @@ void FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(const FStrin
 		}
 		
 		Editor->GetProjectorParameter()->SetDirection(Direction);
-		
-		Instance->SetProjectorDirection(ParamName, Direction, RangeIndex);
+
+		FCustomizableObjectProjector ProjectorData = Instance->GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+		ProjectorData.Direction = static_cast<FVector3f>(Direction);
+		Instance->SetProjectorParameterSelectedOption(ParamName, ProjectorData, RangeIndex);
 		Instance->UpdateSkeletalMeshAsync(true, true);
 	});
 
@@ -834,7 +839,9 @@ void FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(const FStrin
 		
 		Editor->GetProjectorParameter()->SetUp(Up);
 
-		Instance->SetProjectorUp(ParamName, Up, RangeIndex);
+		FCustomizableObjectProjector ProjectorData = Instance->GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+		ProjectorData.Up = static_cast<FVector3f>(Up);
+		Instance->SetProjectorParameterSelectedOption(ParamName, ProjectorData, RangeIndex);
 		Instance->UpdateSkeletalMeshAsync(true, true);
 	});
 
@@ -873,8 +880,10 @@ void FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(const FStrin
 		}
 		
 		Editor->GetProjectorParameter()->SetScale(Scale);
-		
-		Instance->SetProjectorScale(ParamName, Scale, RangeIndex);
+
+		FCustomizableObjectProjector ProjectorData = Instance->GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+		ProjectorData.Scale = static_cast<FVector3f>(Scale);
+		Instance->SetProjectorParameterSelectedOption(ParamName, ProjectorData, RangeIndex);
 		Instance->UpdateSkeletalMeshAsync(true, true);
 	});
 
@@ -888,7 +897,7 @@ void FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(const FStrin
 			return {};
 		}
 
-		return Instance->GetProjectorAngle(ParamName, RangeIndex);
+		return Instance->GetProjectorParameterSelectedOption(ParamName, RangeIndex).Angle;
 	});
 
 	// UObject transactions

@@ -129,6 +129,8 @@ struct FCustomizableObjectInstanceDescriptor
 		float Angle,
 		int32 RangeIndex = -1);
 
+	UE_API void SetProjectorParameterSelectedOption(const FString& ProjectorParamName, const FCustomizableObjectProjector& ProjectorValue, const int32 RangeIndex = -1);
+	
 	UE_API void SetProjectorPosition(const FString& ProjectorParamName, const FVector& Pos, int32 RangeIndex = -1);
 
 	UE_API void SetProjectorDirection(const FString& ProjectorParamName, const FVector& Direction, int32 RangeIndex = -1);
@@ -161,7 +163,7 @@ struct FCustomizableObjectInstanceDescriptor
 
 	UE_API ECustomizableObjectProjectorType GetProjectorParameterType(const FString& ParamName, int32 RangeIndex = -1) const;
 
-	UE_API FCustomizableObjectProjector GetProjector(const FString& ParamName, int32 RangeIndex) const;
+	UE_API FCustomizableObjectProjector GetProjectorParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 	
 	UE_API int32 FindTypedParameterIndex(const FString& ParamName, EMutableParameterType Type) const;
 

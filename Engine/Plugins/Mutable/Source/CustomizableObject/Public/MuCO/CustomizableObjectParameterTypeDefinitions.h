@@ -329,23 +329,23 @@ struct FCustomizableObjectProjector
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Position = FVector3f(0, 0, 0);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Direction = FVector3f(1, 0, 0);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Up = FVector3f(0, 1, 0);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Scale = FVector3f(10, 10, 100);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = CustomizableObjectProjector)
 	ECustomizableObjectProjectorType ProjectionType = ECustomizableObjectProjectorType::Planar;
 
 	// Just for cylindrical projectors, in radians
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	float Angle = 2.0f * PI;
 
 	bool operator==(const FCustomizableObjectProjector& Other) const = default;

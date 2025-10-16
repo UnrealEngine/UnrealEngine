@@ -1981,13 +1981,7 @@ FReply FCustomizableInstanceDetails::OnProjectorPasteTransform(const FString Par
 
 	FScopedTransaction LocalTransaction(LOCTEXT("PasteTransform", "Paste Projector Transform"));
 	CustomInstance->Modify();
-	CustomInstance->SetProjectorValue(ParamName,
-		static_cast<FVector>(DefaultValue.Position),
-		static_cast<FVector>(DefaultValue.Direction),
-		static_cast<FVector>(DefaultValue.Up),
-		static_cast<FVector>(DefaultValue.Scale),
-		DefaultValue.Angle,
-		RangeIndex);
+	CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
 
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 
@@ -2004,13 +1998,7 @@ FReply FCustomizableInstanceDetails::OnProjectorResetTransform(const FString Par
 
 	FScopedTransaction LocalTransaction(LOCTEXT("ResetTransform", "Reset Projector Transform"));
 	CustomInstance->Modify();
-	CustomInstance->SetProjectorValue(ParamName,
-		static_cast<FVector>(DefaultValue.Position),
-		static_cast<FVector>(DefaultValue.Direction),
-		static_cast<FVector>(DefaultValue.Up),
-		static_cast<FVector>(DefaultValue.Scale),
-		DefaultValue.Angle,
-		RangeIndex);
+	CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
 
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 

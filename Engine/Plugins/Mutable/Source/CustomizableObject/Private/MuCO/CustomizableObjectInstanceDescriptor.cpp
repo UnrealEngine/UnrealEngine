@@ -258,7 +258,7 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 				
 			break;
 		}
-
+ 
 		case EMutableParameterType::Material:
 		{
 			FString Value;
@@ -2236,10 +2236,7 @@ void FCustomizableObjectInstanceDescriptor::SetBoolParameterSelectedOption(const
 }
 
  
-void FCustomizableObjectInstanceDescriptor::SetProjectorValue(const FString& ProjectorParamName,
-	const FVector& Pos, const FVector& Direction, const FVector& Up, const FVector& Scale,
-	const float Angle,
-	const int32 RangeIndex)
+void FCustomizableObjectInstanceDescriptor::SetProjectorParameterSelectedOption(const FString& ProjectorParamName, const FCustomizableObjectProjector& ProjectorValue, const int32 RangeIndex)
 {
 	if (!CustomizableObject)
 	{
@@ -2261,14 +2258,13 @@ void FCustomizableObjectInstanceDescriptor::SetProjectorValue(const FString& Pro
  
 	// Parameter to modify
 	FCustomizableObjectProjectorParameterValue& ProjectorParameter = ProjectorParameters[ParameterIndexInInstance];
+	if (ProjectorValue.ProjectionType != ProjectorParameter.Value.ProjectionType)
+	{
+		UE_LOG(LogMutable, Warning, TEXT("Changing the Projection type is not allowed once the CO has been compiled. In order to change it update the CO Projector Parameter settings and recompile the CO."));
+	}
  
 	// New Value
-	FCustomizableObjectProjector ProjectorData;
-	ProjectorData.Position = static_cast<FVector3f>(Pos);
-	ProjectorData.Direction = static_cast<FVector3f>(Direction);
-	ProjectorData.Up = static_cast<FVector3f>(Up);
-	ProjectorData.Scale = static_cast<FVector3f>(Scale);
-	ProjectorData.Angle = Angle;
+	FCustomizableObjectProjector ProjectorData = ProjectorValue;
 	ProjectorData.ProjectionType = ProjectorParameter.Value.ProjectionType;
  
 	// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
@@ -2293,58 +2289,64 @@ void FCustomizableObjectInstanceDescriptor::SetProjectorValue(const FString& Pro
 }
  
  
+void FCustomizableObjectInstanceDescriptor::SetProjectorValue(const FString& ProjectorParamName,
+	const FVector& Pos, const FVector& Direction, const FVector& Up, const FVector& Scale,
+	const float Angle,
+	const int32 RangeIndex)
+{
+	FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
+	ProjectorData.Position =  static_cast<FVector3f>(Pos);
+	ProjectorData.Direction = static_cast<FVector3f>(Direction);
+	ProjectorData.Up = static_cast<FVector3f>(Up);
+	ProjectorData.Scale = static_cast<FVector3f>(Scale);
+	ProjectorData.Angle = Angle;
+	
+	SetProjectorParameterSelectedOption(ProjectorParamName, ProjectorData, RangeIndex);
+}
+
+
 void FCustomizableObjectInstanceDescriptor::SetProjectorPosition(const FString& ProjectorParamName, const FVector& Pos, const int32 RangeIndex)
 {
-	FVector DummyPos, Direction, Up, Scale;
-	float Angle;
-	ECustomizableObjectProjectorType Type;
-   	GetProjectorValue(ProjectorParamName, DummyPos, Direction, Up, Scale, Angle, Type, RangeIndex);
+	FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
+	ProjectorData.Position = static_cast<FVector3f>(Pos);
 	
-	SetProjectorValue(ProjectorParamName, static_cast<FVector>(Pos), Direction, Up, Scale, Angle, RangeIndex);
+	SetProjectorParameterSelectedOption(ProjectorParamName, ProjectorData, RangeIndex);
 }
  
  
 void FCustomizableObjectInstanceDescriptor::SetProjectorDirection(const FString& ProjectorParamName, const FVector& Direction, int32 RangeIndex)
 {
-	FVector Position, DummyDirection, Up, Scale;
-	float Angle;
-	ECustomizableObjectProjectorType Type;
-	GetProjectorValue(ProjectorParamName, Position, DummyDirection, Up, Scale, Angle, Type, RangeIndex);
+	FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
+	ProjectorData.Direction = static_cast<FVector3f>(Direction);
 		
-	SetProjectorValue(ProjectorParamName, Position, Direction, Up, Scale, Angle, RangeIndex);
+	SetProjectorParameterSelectedOption(ProjectorParamName, ProjectorData, RangeIndex);
 }
  
  
 void FCustomizableObjectInstanceDescriptor::SetProjectorUp(const FString& ProjectorParamName, const FVector& Up, int32 RangeIndex)
 {
-	FVector Position, Direction, DummyUp, Scale;
-	float Angle;
-	ECustomizableObjectProjectorType Type;
-	GetProjectorValue(ProjectorParamName, Position, Direction, DummyUp, Scale, Angle, Type, RangeIndex);
+	FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
+	ProjectorData.Up = static_cast<FVector3f>(Up);
  
-	SetProjectorValue(ProjectorParamName, Position, Direction, Up, Scale, Angle, RangeIndex);
+	SetProjectorParameterSelectedOption(ProjectorParamName, ProjectorData, RangeIndex);
 }
  
  
 void FCustomizableObjectInstanceDescriptor::SetProjectorScale(const FString& ProjectorParamName, const FVector& Scale, int32 RangeIndex)
 {
-	FVector Position, Direction, Up, DummyScale;
-	float Angle;
-	ECustomizableObjectProjectorType Type;
-	GetProjectorValue(ProjectorParamName, Position, Direction, Up, DummyScale, Angle, Type, RangeIndex);
+	FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
+	ProjectorData.Scale = static_cast<FVector3f>(Scale);
 	
-	SetProjectorValue(ProjectorParamName, Position, Direction, Up, Scale, Angle, RangeIndex);
+	SetProjectorParameterSelectedOption(ProjectorParamName, ProjectorData, RangeIndex);
 }
  
  
 void FCustomizableObjectInstanceDescriptor::SetProjectorAngle(const FString& ProjectorParamName, float Angle, int32 RangeIndex)
 {
-	FVector Position, Direction, Up, Scale;
-	float DummyAngle;
-	ECustomizableObjectProjectorType Type;
-	GetProjectorValue(ProjectorParamName, Position, Direction, Up, Scale, DummyAngle, Type, RangeIndex);
+	FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
+	ProjectorData.Angle = Angle;
 	
-	SetProjectorValue(ProjectorParamName, Position, Direction, Up, Scale, Angle, RangeIndex);
+	SetProjectorParameterSelectedOption(ProjectorParamName, ProjectorData, RangeIndex);
 }
  
  
@@ -2353,13 +2355,14 @@ void FCustomizableObjectInstanceDescriptor::GetProjectorValue(const FString& Pro
                                                               float& OutAngle, ECustomizableObjectProjectorType& OutType,
                                                               const int32 RangeIndex) const
 {
-	FVector3f Pos, Direction, Up, Scale;
-	GetProjectorValueF(ProjectorParamName, Pos, Direction, Up, Scale, OutAngle, OutType, RangeIndex);
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
  
-	OutPos = static_cast<FVector>(Pos);
-	OutDirection = static_cast<FVector>(Direction);
-	OutUp = static_cast<FVector>(Up);
-	OutScale = static_cast<FVector>(Scale);
+	OutPos = static_cast<FVector>(ProjectorData.Position);
+	OutDirection = static_cast<FVector>(ProjectorData.Direction);
+	OutUp = static_cast<FVector>(ProjectorData.Up);
+	OutScale = static_cast<FVector>(ProjectorData.Scale);
+	OutAngle = ProjectorData.Angle;
+	OutType = ProjectorData.ProjectionType;
 }
  
  
@@ -2368,245 +2371,73 @@ void FCustomizableObjectInstanceDescriptor::GetProjectorValueF(const FString& Pr
 	float& OutAngle, ECustomizableObjectProjectorType& OutType,
 	const int32 RangeIndex) const
 {
-	if (!CustomizableObject)
-	{
-		CustomizableObjectNullErrorMessage();
-		return;
-	}
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ProjectorParamName, RangeIndex);
  
-	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ProjectorParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ProjectorParamName, EMutableParameterType::Projector);
- 
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
-	{
-		const FCustomizableObjectProjectorParameterValue& ProjectorParameter = ProjectorParameters[ParameterIndexInInstance];
-		const FCustomizableObjectProjector* ProjectorData;
- 
-		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
-		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
-		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
-		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
-		{
-			ProjectorData = &ProjectorParameter.Value;
-		}
-		else
-		{
-			check(ProjectorParameter.RangeValues.IsValidIndex(RangeIndex));
- 
-			ProjectorData = &ProjectorParameter.RangeValues[RangeIndex];
-		}
- 
-		if (ProjectorData)
-		{
-			OutPos = ProjectorData->Position;
-			OutDirection = ProjectorData->Direction;
-			OutUp = ProjectorData->Up;
-			OutScale = ProjectorData->Scale;
-			OutAngle = ProjectorData->Angle;
-			OutType = ProjectorData->ProjectionType;
-		}
-	}
-	else
-	{
-		LogParameterNotFoundWarning(ProjectorParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
-	}
+	OutPos = ProjectorData.Position;
+	OutDirection = ProjectorData.Direction;
+	OutUp = ProjectorData.Up;
+	OutScale = ProjectorData.Scale;
+	OutAngle = ProjectorData.Angle;
+	OutType = ProjectorData.ProjectionType;
 }
  
  
 FVector FCustomizableObjectInstanceDescriptor::GetProjectorPosition(const FString& ParamName, const int32 RangeIndex) const
 {
-	if (!CustomizableObject)
-	{
-		CustomizableObjectNullErrorMessage();
-		return FVector(-0.0, -0.0, -0.0);
-	}
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
-	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
- 
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
-	{
-		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
-		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
-		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
-		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].Value.Position);
+	return static_cast<FVector>(ProjectorData.Position);
 		}
-		else if (ProjectorParameters[ParameterIndexInInstance].RangeValues.IsValidIndex(RangeIndex))
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].RangeValues[RangeIndex].Position);
-		}
-	}
- 
-	LogParameterNotFoundWarning(ParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
- 
-	return FVector(-0.0,-0.0,-0.0);
-}
  
  
 FVector FCustomizableObjectInstanceDescriptor::GetProjectorDirection(const FString& ParamName, const int32 RangeIndex) const
 {
-	if (!CustomizableObject)
-	{
-		CustomizableObjectNullErrorMessage();
-		return FVector(-0.0, -0.0, -0.0);
-	}
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
-	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
- 
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
-	{
-		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
-		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
-		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
-		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].Value.Direction);
+	return static_cast<FVector>(ProjectorData.Direction);
 		}
-		else if (ProjectorParameters[ParameterIndexInInstance].RangeValues.IsValidIndex(RangeIndex))
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].RangeValues[RangeIndex].Direction);
-		}
-	}
 	
-	LogParameterNotFoundWarning(ParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
- 
-	return FVector(-0.0, -0.0, -0.0);
-}
- 
  
 FVector FCustomizableObjectInstanceDescriptor::GetProjectorUp(const FString& ParamName, const int32 RangeIndex) const
 {
-	if (!CustomizableObject)
-	{
-		CustomizableObjectNullErrorMessage();
-		return FVector(-0.0, -0.0, -0.0);
-	}
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
-	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
- 
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
-	{
-		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
-		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
-		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
-		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].Value.Up);
-		}
-		else if (ProjectorParameters[ParameterIndexInInstance].RangeValues.IsValidIndex(RangeIndex))
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].RangeValues[RangeIndex].Up);
-		}
-	}
-	
-	LogParameterNotFoundWarning(ParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
- 
-	return FVector(-0.0, -0.0, -0.0);	
+	return static_cast<FVector>(ProjectorData.Up);
 }
  
  
 FVector FCustomizableObjectInstanceDescriptor::GetProjectorScale(const FString& ParamName, const int32 RangeIndex) const
 {
-	if (!CustomizableObject)
-	{
-		CustomizableObjectNullErrorMessage();
-		return FVector(-0.0, -0.0, -0.0);
-	}
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
  
-	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
- 
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
-	{
-		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
-		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
-		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
-		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].Value.Scale);
+	return static_cast<FVector>(ProjectorData.Scale);
 		}
-		else if (ProjectorParameters[ParameterIndexInInstance].RangeValues.IsValidIndex(RangeIndex))
-		{
-			return static_cast<FVector>(ProjectorParameters[ParameterIndexInInstance].RangeValues[RangeIndex].Scale);
-		}
-	}
 	
-	LogParameterNotFoundWarning(ParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
- 
-	return FVector(-0.0, -0.0, -0.0);
-}
- 
  
 float FCustomizableObjectInstanceDescriptor::GetProjectorAngle(const FString& ParamName, const int32 RangeIndex) const
 {
-	if (!CustomizableObject)
-	{
-		CustomizableObjectNullErrorMessage();
-		return 0.0;
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+
+	return ProjectorData.Angle;
 	}
- 
-	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
- 
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
-	{
-		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
-		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
-		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
-		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
-		{
-			return ProjectorParameters[ParameterIndexInInstance].Value.Angle;
-		}
-		else if (ProjectorParameters[ParameterIndexInInstance].RangeValues.IsValidIndex(RangeIndex))
-		{
-			return ProjectorParameters[ParameterIndexInInstance].RangeValues[RangeIndex].Angle;
-		}
-	}
- 
-	LogParameterNotFoundWarning(ParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
- 
-	return 0.0;
-}
  
  
 ECustomizableObjectProjectorType FCustomizableObjectInstanceDescriptor::GetProjectorParameterType(const FString& ParamName, const int32 RangeIndex) const
+	{
+	const FCustomizableObjectProjector ProjectorData = GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+ 
+	return ProjectorData.ProjectionType;
+}
+ 
+ 
+FCustomizableObjectProjector FCustomizableObjectInstanceDescriptor::GetProjectorParameterSelectedOption(const FString& ParamName, const int32 RangeIndex) const
 {
 	if (!CustomizableObject)
 	{
 		CustomizableObjectNullErrorMessage();
-		return ECustomizableObjectProjectorType::Planar;
+		return FCustomizableObjectProjectorParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
  
-	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
- 
-	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
-	{
-		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
-		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
-		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
-		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
-		{
-			return ProjectorParameters[ParameterIndexInInstance].Value.ProjectionType;
-		}
-		else if (ProjectorParameters[ParameterIndexInInstance].RangeValues.IsValidIndex(RangeIndex))
-		{
-			return ProjectorParameters[ParameterIndexInInstance].RangeValues[RangeIndex].ProjectionType;
-		}
-	}
- 
-	LogParameterNotFoundWarning(ParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
- 
-	return ECustomizableObjectProjectorType::Planar;
-}
- 
- 
-FCustomizableObjectProjector FCustomizableObjectInstanceDescriptor::GetProjector(const FString& ParamName, const int32 RangeIndex) const
-{
 	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
 	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
  

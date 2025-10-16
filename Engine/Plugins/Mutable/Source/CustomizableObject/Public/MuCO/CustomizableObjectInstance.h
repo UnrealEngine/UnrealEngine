@@ -553,71 +553,93 @@ public:
 	CUSTOMIZABLEOBJECT_API void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
 	
 	/** Sets the projector values of a projector parameter with index "ProjectorParamIndex". */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API void SetProjectorValue(const FString& ProjectorParamName,
 		const FVector& OutPos, const FVector& OutDirection, const FVector& OutUp, const FVector& OutScale,
 		float OutAngle,
 		int32 RangeIndex = -1);
 
 	/** Set only the projector position keeping the rest of values. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API void SetProjectorPosition(const FString& ProjectorParamName, const FVector& Pos, int32 RangeIndex = -1);
 	
 	/** Set only the projector direction vector keeping the rest of values. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API void SetProjectorDirection(const FString& ProjectorParamName, const FVector& Direction, int32 RangeIndex = -1);
 	
 	/** Set only the projector up vector keeping the rest of values. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API void SetProjectorUp(const FString& ProjectorParamName, const FVector& Up, int32 RangeIndex = -1);
 
 	/** Set only the projector scale keeping the rest of values. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API void SetProjectorScale(const FString& ProjectorParamName, const FVector& Scale, int32 RangeIndex = -1);
 
 	/** Set only the cylindrical projector angle keeping the rest of values. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API void SetProjectorAngle(const FString& ProjectorParamName, float Angle, int32 RangeIndex = -1);
+
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API void SetProjectorParameterSelectedOption(const FString& ProjectorParamName, const FCustomizableObjectProjector& ProjectorValue, const int32 RangeIndex = -1);
 	
 	/** Get the projector values of a projector parameter with index "ProjectorParamIndex". */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API void GetProjectorValue(const FString& ProjectorParamName,
 		FVector& OutPos, FVector& OutDirection, FVector& OutUp, FVector& OutScale,
 		float& OutAngle, ECustomizableObjectProjectorType& OutType,
 		int32 RangeIndex = -1) const;
 
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
 	CUSTOMIZABLEOBJECT_API void GetProjectorValueF(const FString& ProjectorParamName,
 		FVector3f& Pos, FVector3f& Direction, FVector3f& Up, FVector3f& Scale,
 		float& Angle, ECustomizableObjectProjectorType& Type,
 		int32 RangeIndex = -1) const;
 
 	/** Get the current projector position for the parameter with the given name. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API FVector GetProjectorPosition(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector direction vector for the parameter with the given name. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API FVector GetProjectorDirection(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector up vector for the parameter with the given name. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API FVector GetProjectorUp(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector scale for the parameter with the given name. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API FVector GetProjectorScale(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current cylindrical projector angle for the parameter with the given name. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API float GetProjectorAngle(const FString& ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector type for the parameter with the given name. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead."))
 	CUSTOMIZABLEOBJECT_API ECustomizableObjectProjectorType GetProjectorParameterType(const FString& ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector for the parameter with the given name. */
-	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjector(const FString& ParamName, int32 RangeIndex) const;
+	UE_DEPRECATED(5.8, "Use the 'GetProjectorParameterSelectedOption' method that returns a 'FCustomizableObjectProjector' instead.")
+	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjector(const FString& ParamName, int32 RangeIndex = -1) const;
 
+	/** Get the current projector for the parameter with the given name. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjectorParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
+	
 	// DEPRECATED. Use ContainsEnumParameter instead.
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsIntParameter(const FString& ParameterName) const;

@@ -2612,7 +2612,6 @@ const FString& UCustomizableObjectInstance::GetIntParameterSelectedOption(const 
 const FString& UCustomizableObjectInstance::GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex) const
 {
 	return Descriptor.GetIntParameterSelectedOption(ParamName, RangeIndex);
-
 }
 
 
@@ -2773,6 +2772,13 @@ void UCustomizableObjectInstance::SetProjectorAngle(const FString& ProjectorPara
 }
 
 
+void UCustomizableObjectInstance::SetProjectorParameterSelectedOption(const FString& ProjectorParamName,
+	const FCustomizableObjectProjector& ProjectorValue, const int32 RangeIndex)
+{
+	Descriptor.SetProjectorParameterSelectedOption(ProjectorParamName, ProjectorValue, RangeIndex);
+}
+
+
 void UCustomizableObjectInstance::GetProjectorValue(const FString& ProjectorParamName,
                                                     FVector& OutPos, FVector& OutDir, FVector& OutUp, FVector& OutScale,
                                                     float& OutAngle, ECustomizableObjectProjectorType& OutType,
@@ -2829,7 +2835,13 @@ ECustomizableObjectProjectorType UCustomizableObjectInstance::GetProjectorParame
 
 FCustomizableObjectProjector UCustomizableObjectInstance::GetProjector(const FString& ParamName, const int32 RangeIndex) const
 {
-	return Descriptor.GetProjector(ParamName, RangeIndex);
+	return GetProjectorParameterSelectedOption(ParamName, RangeIndex);
+}
+
+
+FCustomizableObjectProjector UCustomizableObjectInstance::GetProjectorParameterSelectedOption(const FString& ParamName, int32 RangeIndex) const
+{
+	return Descriptor.GetProjectorParameterSelectedOption(ParamName, RangeIndex);
 }
 
 
