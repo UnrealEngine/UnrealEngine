@@ -319,8 +319,7 @@ public:
 	UE_API FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex);
 	UE_API const FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
 	
-	// Create a transient texture and add it to the TextureTrackerArray
-	UE_API UTexture2D* CreateTexture(const FString& TextureName);
+	UE_API UTexture2D* CreateTexture(const FName& TextureName);
 
 	UE_API void InvalidateGeneratedData();
 
