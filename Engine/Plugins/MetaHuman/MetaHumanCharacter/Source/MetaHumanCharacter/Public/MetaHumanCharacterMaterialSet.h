@@ -21,7 +21,7 @@ enum class EMetaHumanCharacterSkinMaterialSlot : uint8
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinMaterialSlot, EMetaHumanCharacterSkinMaterialSlot::Count);
 
 USTRUCT()
-struct METAHUMANCHARACTER_API FMetaHumanCharacterFaceMaterialSet
+struct FMetaHumanCharacterFaceMaterialSet
 {
 	GENERATED_BODY()
 

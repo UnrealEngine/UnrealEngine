@@ -6,6 +6,13 @@
 
 const FMetaHumanPaletteItemPath FMetaHumanPaletteItemPath::Collection;
 
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath() = default;
+FMetaHumanPaletteItemPath::~FMetaHumanPaletteItemPath() = default;
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemPath&) = default;
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(FMetaHumanPaletteItemPath&&) = default;
+FMetaHumanPaletteItemPath& FMetaHumanPaletteItemPath::operator=(const FMetaHumanPaletteItemPath&) = default;
+FMetaHumanPaletteItemPath& FMetaHumanPaletteItemPath::operator=(FMetaHumanPaletteItemPath&&) = default;
+
 FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemKey& InItem)
 	: Item(InItem)
 {

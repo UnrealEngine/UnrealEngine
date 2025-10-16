@@ -12,13 +12,13 @@ class UMetaHumanCharacterPipeline;
 class UMetaHumanWardrobeItem;
 
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanCharacterPaletteItem
+struct FMetaHumanCharacterPaletteItem
 {
 	GENERATED_BODY()
 
 public:
 	/** Return a key for this item that must be unique within its containing palette */
-	FMetaHumanPaletteItemKey GetItemKey() const;
+	METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteItemKey GetItemKey() const;
 
 	/** 
 	 * Return a friendly name that can be displayed in the UI
@@ -26,10 +26,10 @@ public:
 	 * If DisplayName is set, this just returns DisplayName, otherwise it will use the other 
 	 * properties to generate a name.
 	 */
-	FText GetOrGenerateDisplayName() const;
+	METAHUMANCHARACTERPALETTE_API FText GetOrGenerateDisplayName() const;
 
 	/** Convenience function for calling LoadSynchronous on the Wardrobe Item's principal asset */
-	UObject* LoadPrincipalAssetSynchronous() const;
+	METAHUMANCHARACTERPALETTE_API UObject* LoadPrincipalAssetSynchronous() const;
 
 	/** 
 	 * The Wardrobe Item that this item represents.

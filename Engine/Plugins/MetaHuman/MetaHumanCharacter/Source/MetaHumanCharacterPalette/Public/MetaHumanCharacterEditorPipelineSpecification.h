@@ -7,7 +7,7 @@
 #include "MetaHumanCharacterEditorPipelineSpecification.generated.h"
 
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanCharacterPipelineSlotEditorData
+struct FMetaHumanCharacterPipelineSlotEditorData
 {
 	GENERATED_BODY()
 

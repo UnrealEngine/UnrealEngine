@@ -70,7 +70,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct METAHUMANDEFAULTPIPELINE_API FMetaHumanOutfitPipelineAssemblyOutput
+struct FMetaHumanOutfitPipelineAssemblyOutput
 {
 	GENERATED_BODY()
 

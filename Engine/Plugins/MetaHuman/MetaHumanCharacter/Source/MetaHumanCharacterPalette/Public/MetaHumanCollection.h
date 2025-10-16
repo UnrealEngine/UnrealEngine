@@ -44,13 +44,13 @@ DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterAssetsUnpacked, EMetaHumanCharact
 
 /** The output of the Character Pipeline's build step for a specific platform */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanCollectionBuiltData
+struct FMetaHumanCollectionBuiltData
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns true if this built data has been populated from a successful build */
-	bool IsValid() const;
+	METAHUMANCHARACTERPALETTE_API bool IsValid() const;
 
 	UPROPERTY()
 	FMetaHumanPaletteBuiltData PaletteBuiltData;

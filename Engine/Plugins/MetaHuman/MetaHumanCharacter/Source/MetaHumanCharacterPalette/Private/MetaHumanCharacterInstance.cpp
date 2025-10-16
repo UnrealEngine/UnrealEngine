@@ -17,6 +17,11 @@ void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQualit
 	Assemble(Quality, OnAssembled, FMetaHumanCharacterAssembledNative());
 }
 
+UMetaHumanCollection* UMetaHumanCharacterInstance::GetMetaHumanCollection() const
+{
+	return Collection;
+}
+
 void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
 	Assemble(Quality, FMetaHumanCharacterAssembled(), OnAssembledNative);

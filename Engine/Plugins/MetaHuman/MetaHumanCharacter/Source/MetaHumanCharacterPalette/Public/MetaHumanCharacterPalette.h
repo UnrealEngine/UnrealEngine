@@ -52,13 +52,13 @@ public:
  * The output of the build for an entire palette, include its items and items' items, etc.
  */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteBuiltData
+struct FMetaHumanPaletteBuiltData
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns true if there is any build output for this specific item */
-	bool HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
+	METAHUMANCHARACTERPALETTE_API bool HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
 
 	/** 
 	 * Returns true if this struct contains *only* the build output for the given item and its 
@@ -66,7 +66,7 @@ public:
 	 * 
 	 * This is used to validate the output of item pipelines.
 	 */
-	bool ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
+	METAHUMANCHARACTERPALETTE_API bool ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
 
 #if WITH_EDITOR
 	/**
@@ -75,7 +75,7 @@ public:
 	 * Call ContainsOnlyValidBuildOutputForItem on the source data first, to ensure it's valid.
 	 * Passing invalid source data into this function will cause an assertion to fail.
 	 */
-	void IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData);
+	METAHUMANCHARACTERPALETTE_API void IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData);
 #endif // WITH_EDITOR
 
 	/** 
@@ -96,7 +96,7 @@ public:
 
 /** Caches data that is expensive to rebuild */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteBuildCacheEntry
+struct FMetaHumanPaletteBuildCacheEntry
 {
 	GENERATED_BODY()
 

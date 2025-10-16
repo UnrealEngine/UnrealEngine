@@ -17,17 +17,15 @@ class UMetaHumanItemPipeline;
  * process the selection.
  */
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanPipelineSlotSelectionData
+struct FMetaHumanPipelineSlotSelectionData
 {
 	GENERATED_BODY()
 
 public:
 	FMetaHumanPipelineSlotSelectionData() = default;
-
-	explicit FMetaHumanPipelineSlotSelectionData(const FMetaHumanPipelineSlotSelection& InSelection)
-		: Selection(InSelection)
-	{
-	}
+	~FMetaHumanPipelineSlotSelectionData() = default;
+	FMetaHumanPipelineSlotSelectionData(const FMetaHumanPipelineSlotSelectionData&) = default;
+	METAHUMANCHARACTERPALETTE_API explicit FMetaHumanPipelineSlotSelectionData(const FMetaHumanPipelineSlotSelection& InSelection);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slot")
 	FMetaHumanPipelineSlotSelection Selection;

@@ -6,6 +6,20 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterSkin)
 
+bool FMetaHumanCharacterSkinProperties::operator==(const FMetaHumanCharacterSkinProperties& InOther) const
+{
+	return U == InOther.U &&
+		V == InOther.V &&
+		BodyTextureIndex == InOther.BodyTextureIndex &&
+		FaceTextureIndex == InOther.FaceTextureIndex &&
+		Roughness == InOther.Roughness;
+}
+
+bool FMetaHumanCharacterSkinProperties::operator!=(const FMetaHumanCharacterSkinProperties& InOther) const
+{
+	return !(*this == InOther);
+}
+
 namespace UE::MetaHuman
 {
 	template<typename TEnum>

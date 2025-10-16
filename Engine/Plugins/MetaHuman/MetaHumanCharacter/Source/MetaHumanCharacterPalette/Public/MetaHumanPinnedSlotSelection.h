@@ -15,15 +15,13 @@
  * selected for it.
  */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanPinnedSlotSelection
+struct FMetaHumanPinnedSlotSelection
 {
 	GENERATED_BODY()
 
 public:
-	FMetaHumanPinnedSlotSelection() = default;
-
-	static bool IsItemPinned(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath);
-	static bool TryGetPinnedItem(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath, const FMetaHumanPinnedSlotSelection*& OutPinnedItem);
+	METAHUMANCHARACTERPALETTE_API static bool IsItemPinned(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath);
+	METAHUMANCHARACTERPALETTE_API static bool TryGetPinnedItem(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath, const FMetaHumanPinnedSlotSelection*& OutPinnedItem);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	FMetaHumanPipelineSlotSelection Selection;

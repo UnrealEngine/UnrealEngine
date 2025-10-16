@@ -15,7 +15,13 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteItemKey
 	GENERATED_BODY()
 
 public:
-	FMetaHumanPaletteItemKey() = default;
+	FMetaHumanPaletteItemKey();
+	~FMetaHumanPaletteItemKey();
+	FMetaHumanPaletteItemKey(const FMetaHumanPaletteItemKey&);
+	FMetaHumanPaletteItemKey(FMetaHumanPaletteItemKey&&);
+	FMetaHumanPaletteItemKey& operator=(const FMetaHumanPaletteItemKey&);
+	FMetaHumanPaletteItemKey& operator=(FMetaHumanPaletteItemKey&&);
+
 	explicit FMetaHumanPaletteItemKey(const TSoftObjectPtr<UObject>& InPrincipalAsset, const FName& InVariation);
 	explicit FMetaHumanPaletteItemKey(const TSoftObjectPtr<UMetaHumanWardrobeItem>& InExternalWardrobeItem, const FName& InVariation);
 

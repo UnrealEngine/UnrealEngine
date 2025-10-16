@@ -99,10 +99,7 @@ public:
 	 * Returns nullptr if no collection has been set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
-	UMetaHumanCollection* GetMetaHumanCollection() const
-	{
-		return Collection;
-	}
+	UMetaHumanCollection* GetMetaHumanCollection() const;
 
 	/** 
 	 * Remove any existing selections for this slot and select only the given item.

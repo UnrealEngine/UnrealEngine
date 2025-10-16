@@ -36,7 +36,7 @@ enum class EMetaHumanCharacterRigState : uint8
  * Configures single section of the wardrobe asset view.
  */
 USTRUCT()
-struct METAHUMANCHARACTER_API FMetaHumanCharacterAssetsSection
+struct FMetaHumanCharacterAssetsSection
 {
 	GENERATED_BODY()
 
@@ -56,17 +56,11 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterAssetsSection
 	UPROPERTY()
 	bool bPureVirtual = false;
 
-	bool operator==(const FMetaHumanCharacterAssetsSection& Other) const
-	{
-		return 
-			ContentDirectoryToMonitor.Path == Other.ContentDirectoryToMonitor.Path && 
-			SlotName == Other.SlotName &&
-			ClassesToFilter == Other.ClassesToFilter;
-	}
+	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterAssetsSection& Other) const;
 };
 
 USTRUCT()
-struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeIndividualAssets
+struct FMetaHumanCharacterWardrobeIndividualAssets
 {
 	GENERATED_BODY()
 
@@ -75,7 +69,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeIndividualAssets
 };
 
 USTRUCT()
-struct METAHUMANCHARACTER_API FMetaHumanCharacterIndividualAssets
+struct FMetaHumanCharacterIndividualAssets
 {
 	GENERATED_BODY()
 
@@ -164,7 +158,7 @@ struct FMetaHumanCharacterTextureInfo
 };
 
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTER_API FMetaHumanCharacterHeadModelSettings
+struct FMetaHumanCharacterHeadModelSettings
 {
 	GENERATED_BODY()
 

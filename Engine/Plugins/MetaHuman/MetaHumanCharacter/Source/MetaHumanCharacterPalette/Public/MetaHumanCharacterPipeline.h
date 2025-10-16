@@ -45,19 +45,19 @@ enum class EMetaHumanCharacterPaletteBuildQuality : uint8
  * helpful paths chosen by the system that generated them.
  */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata
+struct FMetaHumanGeneratedAssetMetadata
 {
 	GENERATED_BODY()
 
 	FMetaHumanGeneratedAssetMetadata() = default;
+	~FMetaHumanGeneratedAssetMetadata() = default;
 
-	FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute = false)
-		: Object(InObject)
-		, PreferredSubfolderPath(InPreferredSubfolderPath)
-		, bSubfolderIsAbsolute(bInSubfolderIsAbsolute)
-		, PreferredName(InPreferredName)
-	{
-	}
+	FMetaHumanGeneratedAssetMetadata(const FMetaHumanGeneratedAssetMetadata&) = default;
+	FMetaHumanGeneratedAssetMetadata(FMetaHumanGeneratedAssetMetadata&&) = default;
+	FMetaHumanGeneratedAssetMetadata& operator=(const FMetaHumanGeneratedAssetMetadata&) = default;
+	FMetaHumanGeneratedAssetMetadata& operator=(FMetaHumanGeneratedAssetMetadata&&) = default;
+
+	METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute = false);
 
 	UPROPERTY()
 	TObjectPtr<UObject> Object;
@@ -89,10 +89,10 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata
  * See the Instance Parameter functions on UMetaHumanCharacterInstance for more info.
  */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanInstanceParameterOutput
+struct FMetaHumanInstanceParameterOutput
 {
 	GENERATED_BODY()
-
+	
 	/**
 	 * Each supported Instance Parameter should have a property set to the default value of the 
 	 * parameter in this property bag.
@@ -113,7 +113,7 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanInstanceParameterOutput
  * The result of assembling a Character Instance using a Collection.
  */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanAssemblyOutput
+struct FMetaHumanAssemblyOutput
 {
 	GENERATED_BODY()
 

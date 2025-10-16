@@ -217,7 +217,7 @@ struct FMetaHumanCharacterEyeCorneaProperties
 };
 
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTER_API FMetaHumanCharacterEyeProperties
+struct FMetaHumanCharacterEyeProperties
 {
 	GENERATED_BODY()
 
@@ -233,22 +233,12 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterEyeProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Sclera", Category = "Sclera", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeScleraProperties Sclera;
 
-	bool operator==(const FMetaHumanCharacterEyeProperties& InOther) const
-	{
-		return Iris == InOther.Iris &&
-			Pupil == InOther.Pupil &&
-			Cornea == InOther.Cornea &&
-			Sclera == InOther.Sclera;
-	}
-
-	bool operator!=(const FMetaHumanCharacterEyeProperties& InOther) const
-	{
-		return !(*this == InOther);
-	}
+	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterEyeProperties& InOther) const;
+	METAHUMANCHARACTER_API bool operator!=(const FMetaHumanCharacterEyeProperties& InOther) const;
 };
 
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
+struct FMetaHumanCharacterEyesSettings
 {
 	GENERATED_BODY()
 
@@ -258,16 +248,8 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Eye Right", Category = "Eye", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeProperties EyeRight;
 
-	bool operator==(const FMetaHumanCharacterEyesSettings& InOther) const
-	{
-		return EyeLeft == InOther.EyeLeft &&
-			EyeRight == InOther.EyeRight;
-	}
-
-	bool operator!=(const FMetaHumanCharacterEyesSettings& InOther) const
-	{
-		return !(*this == InOther);
-	}
+	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterEyesSettings& InOther) const;
+	METAHUMANCHARACTER_API bool operator!=(const FMetaHumanCharacterEyesSettings& InOther) const;
 };
 
 UENUM()

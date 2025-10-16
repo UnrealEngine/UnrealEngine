@@ -51,7 +51,7 @@ class METAHUMANCHARACTERPALETTEEDITOR_API UMetaHumanCharacterEditorActorInterfac
 	GENERATED_BODY()
 };
 
-class METAHUMANCHARACTERPALETTEEDITOR_API IMetaHumanCharacterEditorActorInterface : public IInterface
+class IMetaHumanCharacterEditorActorInterface : public IInterface
 {
 	GENERATED_BODY()
 

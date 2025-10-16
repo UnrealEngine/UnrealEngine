@@ -216,7 +216,7 @@ void FMetaHumanCharacterThumbnailScene::GetViewMatrixParameters(const float InFO
 		break;
 	}
 	default:
-		checkNoEntry()
+		checkNoEntry();
 	}
 
 	Bounds.Origin += Bounds.BoxExtent * Offset;

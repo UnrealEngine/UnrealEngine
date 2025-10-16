@@ -19,18 +19,18 @@ extern METAHUMANCHARACTERPALETTE_API const FName Character;
 }
 
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanCharacterPipelineSlot
+struct FMetaHumanCharacterPipelineSlot
 {
 	GENERATED_BODY()
 
 public:
-	bool IsVirtual() const;
+	METAHUMANCHARACTERPALETTE_API bool IsVirtual() const;
 
 	/** Returns true if the given asset is accepted by this slot */
-	bool SupportsAsset(const FAssetData& Asset) const;
+	METAHUMANCHARACTERPALETTE_API bool SupportsAsset(const FAssetData& Asset) const;
 
 	/** Returns true if the given asset class is supported by the slot */
-	bool SupportsAssetType(TNotNull<const UClass*> AssetType) const;
+	METAHUMANCHARACTERPALETTE_API bool SupportsAssetType(TNotNull<const UClass*> AssetType) const;
 
 	/*
 	 * The asset types accepted by this slot.

@@ -24,6 +24,14 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacter"
 
+bool FMetaHumanCharacterAssetsSection::operator==(const FMetaHumanCharacterAssetsSection& Other) const
+{
+	return
+		(ContentDirectoryToMonitor.Path == Other.ContentDirectoryToMonitor.Path &&
+			SlotName == Other.SlotName &&
+			ClassesToFilter == Other.ClassesToFilter);
+}
+
 namespace UE::MetaHuman
 {
 	static TAutoConsoleVariable<bool> CVarMHCUseTextureCompression

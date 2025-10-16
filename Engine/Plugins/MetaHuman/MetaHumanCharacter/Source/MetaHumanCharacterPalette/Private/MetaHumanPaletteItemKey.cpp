@@ -4,6 +4,13 @@
 
 #include "MetaHumanWardrobeItem.h"
 
+FMetaHumanPaletteItemKey::FMetaHumanPaletteItemKey() = default;
+FMetaHumanPaletteItemKey::~FMetaHumanPaletteItemKey() = default;
+FMetaHumanPaletteItemKey::FMetaHumanPaletteItemKey(const FMetaHumanPaletteItemKey&) = default;
+FMetaHumanPaletteItemKey::FMetaHumanPaletteItemKey(FMetaHumanPaletteItemKey&&) = default;
+FMetaHumanPaletteItemKey& FMetaHumanPaletteItemKey::operator=(const FMetaHumanPaletteItemKey&) = default;
+FMetaHumanPaletteItemKey& FMetaHumanPaletteItemKey::operator=(FMetaHumanPaletteItemKey&&) = default;
+
 FMetaHumanPaletteItemKey::FMetaHumanPaletteItemKey(const TSoftObjectPtr<UObject>& InPrincipalAsset, const FName& InVariation)
 : Variation(InVariation)
 , PrincipalAssetOrExternalWardrobeItem(InPrincipalAsset)

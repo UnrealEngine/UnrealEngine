@@ -36,19 +36,8 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Roughness", Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.85", ClampMax = "1.15"))
 	float Roughness = 1.06f;
 
-	bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const
-	{
-		return U == InOther.U &&
-			V == InOther.V &&
-			BodyTextureIndex == InOther.BodyTextureIndex &&
-			FaceTextureIndex == InOther.FaceTextureIndex &&
-			Roughness == InOther.Roughness;
-	}
-
-	bool operator!=(const FMetaHumanCharacterSkinProperties& InOther) const
-	{
-		return !(*this == InOther);
-	}
+	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const;
+	METAHUMANCHARACTER_API bool operator!=(const FMetaHumanCharacterSkinProperties& InOther) const;
 };
 
 UENUM()
@@ -144,7 +133,7 @@ ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinPreviewMaterial, EMetaHumanCharacterS
  * This is also used as a utility to pass around skin textures sets
  */
 USTRUCT()
-struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet
+struct FMetaHumanCharacterSkinTextureSet
 {
 	GENERATED_BODY()
 
@@ -158,7 +147,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet
 	 * Appends another texture set to this one.
 	 * Replaces or adds any new textures from InOther
 	 */
-	void Append(const FMetaHumanCharacterSkinTextureSet& InOther);
+	METAHUMANCHARACTER_API void Append(const FMetaHumanCharacterSkinTextureSet& InOther);
 };
 
 /**
@@ -167,7 +156,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet
  * which are not loaded by default.
  */
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSoftSet
+struct FMetaHumanCharacterSkinTextureSoftSet
 {
 	GENERATED_BODY()
 
@@ -180,7 +169,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSoftSet
 	/**
 	 * Load the textures and returns a texture set
 	 */
-	FMetaHumanCharacterSkinTextureSet LoadTextureSet() const;
+	METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet LoadTextureSet() const;
 };
 
 /**
@@ -196,7 +185,7 @@ enum class ERequestTextureResolution : int32
 ENUM_RANGE_BY_VALUES(ERequestTextureResolution, ERequestTextureResolution::Res2k, ERequestTextureResolution::Res4k, ERequestTextureResolution::Res8k);
 
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTER_API FMetaHumanCharacterTextureSourceResolutions
+struct FMetaHumanCharacterTextureSourceResolutions
 {
 	GENERATED_BODY()
 
@@ -227,16 +216,16 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterTextureSourceResolutions
 	/**
 	 * @brief Sets all resolutions to be the same
 	 */
-	void SetAllResolutionsTo(ERequestTextureResolution InResolution);
+	METAHUMANCHARACTER_API void SetAllResolutionsTo(ERequestTextureResolution InResolution);
 
 	/**
 	 * @brief Returns true if all resolutions are the same as InResolution
 	 */
-	bool AreAllResolutionsEqualTo(ERequestTextureResolution InResolution) const;
+	METAHUMANCHARACTER_API bool AreAllResolutionsEqualTo(ERequestTextureResolution InResolution) const;
 };
 
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinSettings
+struct FMetaHumanCharacterSkinSettings
 {
 	GENERATED_BODY()
 
@@ -267,5 +256,5 @@ public:
 	 * Returns a texture set considering the bEnableTextureOverrides flag. If the flag is enabled any texture
 	 * in TextureOverrides are going to be present in the returned texture set
 	 */
-	FMetaHumanCharacterSkinTextureSet GetFinalSkinTextureSet(const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const;
+	METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet GetFinalSkinTextureSet(const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const;
 };

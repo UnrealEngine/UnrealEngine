@@ -17,6 +17,17 @@ DEFINE_LOG_CATEGORY(LogMetaHumanTDSUtils);
 namespace UE::MetaHuman::TDSUtils
 {
 
+FScopedExchangeCodeHandler::FScopedExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID)
+	: FExchangeCodeHandler(InTemplateHost, InTemplateName, InClientID)
+{
+	Acquire();
+}
+
+FScopedExchangeCodeHandler::~FScopedExchangeCodeHandler()
+{
+	Release();
+}
+
 namespace Private
 {
 	const TSharedRef<IHttpRequest> CreateGetRequest(const FString& InUrl)

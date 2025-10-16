@@ -1156,7 +1156,7 @@ void SMetaHumanCharacterEditorAssetsView::HandleVirtualFolderAsset(const FAssetD
 	FMetaHumanPaletteItemKey PaletteKey;
 	if (AssetData.IsAssetLoaded())
 	{
-		PaletteKey = FMetaHumanPaletteItemKey(TNotNull<UObject*>(AssetData.GetAsset()), NAME_None);
+		PaletteKey = FMetaHumanPaletteItemKey(TSoftObjectPtr<UObject>(AssetData.GetAsset()), NAME_None);
 	}
 
 	const bool bIsItemValid = true;

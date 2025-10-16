@@ -75,16 +75,8 @@ namespace UE::MetaHuman::TDSUtils
 	class FScopedExchangeCodeHandler : public FExchangeCodeHandler
 	{
 	public:
-		UE_API FScopedExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID)
-			: FExchangeCodeHandler(InTemplateHost, InTemplateName, InClientID)
-		{
-			Acquire();
-		}
-
-		UE_API virtual ~FScopedExchangeCodeHandler()
-		{
-			Release();
-		}
+		UE_API FScopedExchangeCodeHandler(const FString& InTemplateHost, const FString& InTemplateName, const FString& InClientID);
+		UE_API virtual ~FScopedExchangeCodeHandler();
 	};
 
 }

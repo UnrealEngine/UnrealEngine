@@ -19,7 +19,12 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteItemPath
 	GENERATED_BODY()
 
 public:
-	FMetaHumanPaletteItemPath() = default;
+	FMetaHumanPaletteItemPath();
+	~FMetaHumanPaletteItemPath();
+	FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemPath&);
+	FMetaHumanPaletteItemPath(FMetaHumanPaletteItemPath&&);
+	FMetaHumanPaletteItemPath& operator=(const FMetaHumanPaletteItemPath&);
+	FMetaHumanPaletteItemPath& operator=(FMetaHumanPaletteItemPath&&);
 	explicit FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemKey& InItem);
 	FMetaHumanPaletteItemPath(const TArray<FMetaHumanPaletteItemKey>& InParentItems, const FMetaHumanPaletteItemKey& InItem);
 	FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemPath& InParentItemPath, const FMetaHumanPaletteItemKey& InItem);
@@ -78,7 +83,7 @@ public:
 	// A fast less-than operator for sorting that is *not* stable across engine instances, i.e. if 
 	// the results are written to disk and loaded by another instance of the engine, the sort order
 	// may change even though the sorted elements are the same.
-	METAHUMANCHARACTERPALETTE_API friend bool operator<(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B);
+	friend bool operator<(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPath& B);
 
 	friend uint32 GetTypeHash(const FMetaHumanPaletteItemPath& ItemKey)
 	{

@@ -10,22 +10,6 @@
 
 AMetaHumanInvisibleDrivingActor::AMetaHumanInvisibleDrivingActor()
 {
-	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();
-	if (ensure(SkelMeshComponent))
-	{
-		static ConstructorHelpers::FClassFinder<UAnimInstance> PreviewAnimBPClassFinder(TEXT("/" UE_PLUGIN_NAME "/Animation/ABP_AnimationPreview.ABP_AnimationPreview_C"));
-		if (PreviewAnimBPClassFinder.Succeeded())
-		{
-			PreviewAnimInstanceClass = PreviewAnimBPClassFinder.Class;
-		}
-
-		static ConstructorHelpers::FClassFinder<UAnimInstance> LiveLinkAnimInstanceFinder(TEXT("/" UE_PLUGIN_NAME "/Animation/ABP_MH_LiveLink.ABP_MH_LiveLink_C"));
-		if (LiveLinkAnimInstanceFinder.Succeeded())
-		{
-			LiveLinkAnimInstanceClass = LiveLinkAnimInstanceFinder.Class;
-		}
-	}
-	
 	SetActorEnableCollision(false);
 }
 
@@ -33,6 +17,9 @@ void AMetaHumanInvisibleDrivingActor::SetDefaultBodySkeletalMesh()
 {
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(StaticLoadObject(UObject::StaticClass(), nullptr, TEXT("/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body")));
 	SetBodySkeletalMesh(SkeletalMesh);
+
+	LiveLinkAnimInstanceClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/Animation/ABP_MH_LiveLink.ABP_MH_LiveLink_C")));
+	PreviewAnimInstanceClass = TSoftClassPtr<UAnimInstance>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/Animation/ABP_AnimationPreview.ABP_AnimationPreview_C")));
 }
 
 void AMetaHumanInvisibleDrivingActor::SetBodySkeletalMesh(TNotNull<USkeletalMesh*> InBodyMesh) const
@@ -97,11 +84,13 @@ void AMetaHumanInvisibleDrivingActor::ResetAnimInstance()
 
 void AMetaHumanInvisibleDrivingActor::InitLiveLinkAnimInstance()
 {
-	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();
-	if (ensure(SkelMeshComponent))
+	if (USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent())
 	{
-		SkelMeshComponent->SetAnimInstanceClass(LiveLinkAnimInstanceClass);
-		SetLiveLinkSubjectNameChanged(LiveLinkSubjectName, /*bInitAnimInstance=*/false);
+		if (UClass* AnimInstanceClass = LiveLinkAnimInstanceClass.LoadSynchronous())
+		{
+			SkelMeshComponent->SetAnimInstanceClass(AnimInstanceClass);
+			SetLiveLinkSubjectNameChanged(LiveLinkSubjectName, /*bInitAnimInstance=*/false);
+		}
 	}
 }
 
@@ -110,7 +99,10 @@ void AMetaHumanInvisibleDrivingActor::InitPreviewAnimInstance()
 	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();
 	if (ensure(SkelMeshComponent))
 	{
-		SkelMeshComponent->SetAnimInstanceClass(PreviewAnimInstanceClass);
+		if (UClass* AnimInstanceClass = PreviewAnimInstanceClass.LoadSynchronous())
+		{
+			SkelMeshComponent->SetAnimInstanceClass(AnimInstanceClass);
+		}
 	}
 }
 
