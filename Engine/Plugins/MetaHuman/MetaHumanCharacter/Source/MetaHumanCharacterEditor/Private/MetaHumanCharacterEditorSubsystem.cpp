@@ -4546,7 +4546,7 @@ bool UMetaHumanCharacterEditorSubsystem::ParametricFitToDnaBody(TNotNull<UMetaHu
 		}
 		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
 		{
-			SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
+			SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 			TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 			CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 			InMetaHumanCharacter->SetBodyDNABuffer({});
@@ -4597,7 +4597,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 			}
 			if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
 			{
-				SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
+				SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 				CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
 				constexpr bool bImportingAsFixedBodyType = true;
 				CommitBodyDNA(InMetaHumanCharacter, InBodyDna, bImportingAsFixedBodyType);
@@ -4637,7 +4637,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		}
 		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
 		{
-			SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
+			SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
 			CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
 		}
@@ -6190,13 +6190,12 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 		return  EImportErrorCode::InvalidInputBones;
 	}
 	OutJointWorldTranslations.SetNumUninitialized( InBodyDna->GetJointCount());
-	TArray<FVector3f> JointRotations;   
-	JointRotations.SetNumUninitialized(InBodyDna->GetJointCount());
-	for (int i = 0; i < JointRotations.Num(); ++i)
+	OutJointRotations.SetNumUninitialized(InBodyDna->GetJointCount());
+	for (int i = 0; i < OutJointRotations.Num(); ++i)
 	{
 		FVector DnaRotation = InBodyDna->GetNeutralJointRotation(i);
 		// DNAWrapper is returning wrong values for UE Space so we have to do this
-		JointRotations[i] = FVector3f(FMath::DegreesToRadians(DnaRotation.Z), FMath::DegreesToRadians(DnaRotation.X), FMath::DegreesToRadians(DnaRotation.Y));	
+		OutJointRotations[i] = FVector3f(FMath::DegreesToRadians(DnaRotation.Z), FMath::DegreesToRadians(DnaRotation.X), FMath::DegreesToRadians(DnaRotation.Y));	
 	}
 	OutJointWorldTranslations = UE::MetaHuman::GetJointWorldTranslations(InBodyDna);	
 #endif
@@ -6419,7 +6418,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 }
 	
 /* Set custom body joint positions */
-bool UMetaHumanCharacterEditorSubsystem::SetBodyJointTranslations(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints)
+bool UMetaHumanCharacterEditorSubsystem::SetBodyJoints(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, const TArray<FVector3f>& InJointRotations, bool bImportHelperJoints)
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
@@ -6427,7 +6426,7 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyJointTranslations(UMetaHumanChar
 		return false;
 	}
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
-	if (BodyState->SetJointTranslations(InComponentJointTranslations, bImportHelperJoints))
+	if (BodyState->SetJointTranslations(InComponentJointTranslations, bImportHelperJoints) && BodyState->SetJointRotations(InJointRotations, bImportHelperJoints))
 	{
 		CommitBodyState(InMetaHumanCharacter, BodyState);
 		return true;
@@ -6472,7 +6471,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull
 		}
 		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
 		{
-			SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
+			SetBodyJoints(InMetaHumanCharacter, JointTranslations, JointRotations, true);
 			CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
 			constexpr bool bImportingAsFixedBodyType = true;
 			CommitBodyDNA(InMetaHumanCharacter, InBodyDna, bImportingAsFixedBodyType);

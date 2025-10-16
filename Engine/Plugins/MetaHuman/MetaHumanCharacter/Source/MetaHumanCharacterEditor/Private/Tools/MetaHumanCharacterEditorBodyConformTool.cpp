@@ -315,7 +315,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportJoints()
 		ErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);	
 	}
 	
-	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJointTranslations( Character, JointTranslations, ImportOptions.bImportHelperJoints))
+	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJoints( Character, JointTranslations, JointRotations, ImportOptions.bImportHelperJoints))
 	{
 		// Add command change to undo stack
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(
@@ -551,7 +551,7 @@ void UMetaHumanCharacterImportBodyTemplateProperties::ImportJoints()
 	USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(BodyMesh.LoadSynchronous());
 	EImportErrorCode ErrorCode = Subsystem->GetJointsForBodyConforming(SkelMesh, JointTranslations, JointRotations);
 	
-	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJointTranslations( Character, JointTranslations, ConformBodyParams.bImportHelperJoints))
+	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJoints( Character, JointTranslations, JointRotations, ConformBodyParams.bImportHelperJoints))
 	{
 		// Add command change to undo stack
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(

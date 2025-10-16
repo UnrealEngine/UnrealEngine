@@ -1031,6 +1031,12 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     Eigen::Matrix<float, 3, -1> TargetMeshCombined(3, combinedVertexCount);
     State.m->JointDeltas.setZero(); 
     TargetMeshCombined.setZero();
+    const auto& ArchBindMatrices = m->rigGeometry->GetBindMatrices();
+    for (int i = 0; i < m->rigGeometry->NumJoints(); ++i)
+    {
+        State.m->JointBindMatrices[i].linear() = ArchBindMatrices[i].linear();
+    }
+
     Vector<float> vertexWeights = Vector<float>::Zero(TargetMeshCombined.cols());
 
     if (TargetMesh.cols() != combinedVertexCount)
@@ -1383,6 +1389,94 @@ void BodyShapeEditor::SetNeutralJointsTranslations(State& state, const Eigen::Re
     }
     state.m->JointDeltas = InJoints - (jointPositions - state.m->JointDeltas);
     EvaluateState(state);
+}
+
+void BodyShapeEditor::SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations)
+{
+    std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = state.m->JointBindMatrices;
+    std::vector<float> jointRotations;
+    jointRotations.resize(m->rigGeometry->NumJoints() * 3);
+    const auto getJointParent = [this](std::uint16_t jointIndex)
+    {
+        return m->rigGeometry->GetJointParentIndices()[jointIndex];
+    };
+    for (std::uint16_t jointIndex = 0; jointIndex < m->rigGeometry->NumJoints(); jointIndex++)
+    {
+        Eigen::Transform<float, 3, Eigen::Affine>& localTransform = jointMatrices[jointIndex];
+        const int parentJointIndex = getJointParent(jointIndex);
+        if (parentJointIndex > -1)
+        {
+            auto parentTransform = jointMatrices[parentJointIndex];
+            localTransform = parentTransform.inverse() * jointMatrices[jointIndex];
+        }
+        else
+        {
+            localTransform = jointMatrices[jointIndex];
+        }
+        Eigen::Matrix<float, 3, 3> InJointRotation = EulerXYZ(inJointRotations[jointIndex * 3 + 0], inJointRotations[jointIndex * 3 + 1], inJointRotations[jointIndex * 3 + 2]);
+        localTransform.linear() = InJointRotation;
+        if(parentJointIndex > -1)
+        {
+            localTransform = jointMatrices[parentJointIndex] * localTransform;
+        }
+    } 
+}
+
+void BodyShapeEditor::VolumetricallyFitHandAndFeetJoints(State& State)
+{
+    auto translationEstimates = m->jointEstimator.EstimateJointWorldTranslations(State.m->RigMeshes[0].Vertices());
+    const std::vector<int>& jointHierarchy = m->rigGeometry->GetJointParentIndices();
+    const std::vector<std::string>& jointNames = m->rigGeometry->GetJointNames();
+    const int n = static_cast<int>(jointHierarchy.size());
+    
+    std::unordered_map<std::string, int> nameToIdx;
+    nameToIdx.reserve(n);
+    for (int i = 0; i < n; ++i) 
+    {
+        nameToIdx.emplace(jointNames[i], i);
+    }
+    std::vector<int> jointIndicesToUpdate; 
+    std::vector<char> mark(n, 0);
+    auto markIfFound = [&](const char* nm){
+        auto it = nameToIdx.find(nm);
+        if (it != nameToIdx.end())
+        {
+            mark[it->second] = 1;
+            jointIndicesToUpdate.push_back(it->second);
+        }
+    };
+    markIfFound("hand_l");
+    markIfFound("hand_r");
+    markIfFound("foot_l");
+    markIfFound("foot_r");
+    
+    for (int i = 0; i < n; ++i) {
+        int p = jointHierarchy[i];
+        if (mark[i] != 1 && p > 0 && mark[p] == 1) 
+        {
+            mark[i] = 1;
+            jointIndicesToUpdate.push_back(i);
+        }
+    }
+
+    std::vector<Eigen::Transform<float, 3, Eigen::Affine>> jointMatrices = State.GetJointBindMatrices();
+    Eigen::Matrix<float, 3, -1> jointPositions(3, (int)jointMatrices.size());
+    for (size_t i = 0; i < m->rigGeometry->GetBindMatrices().size(); ++i)
+    {
+        jointPositions.col(i) = jointMatrices[i].translation();
+    }
+    for (int  i : jointIndicesToUpdate) {
+        jointPositions.col(i) = translationEstimates.col(i);
+        jointMatrices[i].translation() = translationEstimates.col(i);
+    }
+    SetNeutralJointsTranslations(State, jointPositions);
+    
+    jointIndicesToUpdate.push_back(jointHierarchy[nameToIdx["hand_l"]]);
+    jointIndicesToUpdate.push_back(jointHierarchy[nameToIdx["hand_r"]]);
+    jointIndicesToUpdate.push_back(jointHierarchy[nameToIdx["foot_l"]]);
+    jointIndicesToUpdate.push_back(jointHierarchy[nameToIdx["foot_r"]]);
+    m->jointEstimator.FixJointOrients(*m->rigGeometry, State.m->JointBindMatrices, State.GetMesh(0).Vertices());
+    
 }
 
 void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh)
@@ -2096,7 +2190,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         LOG_ERROR("stream does not contain a MHC body state");
         success = false;
     }
-    if ((Version < 1) || (Version > 7))
+    if ((Version < 1) || (Version > 8))
     {
         LOG_ERROR("version {} is not supported", Version);
         success = false;
@@ -2179,6 +2273,17 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
                 state->m->JointBindMatrices[i].translation() = jointPositions.col(i);
             }
         }
+
+        if (Version > 7 )
+        {
+            Eigen::Matrix<float, 3 ,-1> allLinear;
+            DeserializeEigenMatrix(archive, InputStream, allLinear);
+            for (size_t i = 0; i < std::min<int>((int)state->m->JointBindMatrices.size(), (int)allLinear.cols()); ++i)
+            {
+                state->m->JointBindMatrices[i].linear() = allLinear.block<3,3>(0, i * 3);
+            }
+        }
+
         if (Version > 2 && Version < 7) 
         {
             Eigen::VectorXf translation;
@@ -2224,7 +2329,7 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
 {
     MHCBinaryOutputArchive archive { OutputStream };
 
-    int32_t Version = 7;
+    int32_t Version = 8;
     archive(m->MagicNumber);
     archive(Version);
     archive(m->ModelVersion);
@@ -2246,11 +2351,14 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
     SerializeEigenMatrix(archive, OutputStream, state.m->RigMeshes[0].Vertices());
     // archive the joint positions
     Eigen::Matrix<float, 3, -1> jointPositions(3, (int)state.m->JointBindMatrices.size());
+    Eigen::Matrix<float, 3, -1> allLinear(3, 3 * (int)state.m->JointBindMatrices.size());
     for (size_t i = 0; i < state.m->JointBindMatrices.size(); ++i)
     {
         jointPositions.col(i) = state.m->JointBindMatrices[i].translation();
+        allLinear.block<3,3>(0, i * 3) = state.m->JointBindMatrices[i].linear();
     }
     SerializeEigenMatrix(archive, OutputStream, jointPositions);
+    SerializeEigenMatrix(archive, OutputStream, allLinear);
     archive(state.m->VertexDeltaScale);
     archive(state.m->FloorOffsetApplied);
 }

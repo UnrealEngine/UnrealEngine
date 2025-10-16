@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include <arrayview/ArrayView.h>
 #include <carbon/io/JsonIO.h>
 #include <carbon/common/Defs.h>
 #include <nls/math/Math.h>
+#include <rig/BodyGeometry.h>
 
 #include <vector>
 
@@ -30,6 +32,7 @@ public:
     const SparseMatrix<float>& JointJointMatrix() const;
 
     Eigen::Matrix<float, 3, -1> EstimateJointWorldTranslations(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& vertices) const;
+    void FixJointOrients(const BodyGeometry<float>& archetypeJoints, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& targetJoints, const Eigen::Matrix3Xf& vertices)  const;
 
 private:
     struct Private;

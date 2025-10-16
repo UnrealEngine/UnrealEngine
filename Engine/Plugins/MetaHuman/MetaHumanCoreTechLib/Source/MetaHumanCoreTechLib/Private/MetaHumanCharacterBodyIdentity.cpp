@@ -667,7 +667,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	}
 	if (bEstimateJointsFromMesh)
 	{
-		Impl->MHCBodyAPI->FixJoints(*NewBodyState);
+		Impl->MHCBodyAPI->VolumetricallyFitHandAndFeetJoints(*NewBodyState);
 	}
 	Impl->MHCBodyState = NewBodyState;
 	return true;
@@ -745,6 +745,53 @@ bool FMetaHumanCharacterBodyIdentity::FState::SetJointTranslations(const TArray<
 		}
 	}
 	Impl->MHCBodyAPI->SetNeutralJointsTranslations(*NewBodyState, bindPose);
+	Impl->MHCBodyState = NewBodyState;
+	return true;
+}
+
+bool FMetaHumanCharacterBodyIdentity::FState::SetJointRotations(const TArray<FVector3f>& InJointRotations, bool bImportHelperJoints)
+{
+	if (InJointRotations.Num() != Impl->MHCBodyAPI->NumJoints())
+	{
+		return false;
+	}
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	TArray<float> JointRotationsView;
+	JointRotationsView.SetNumUninitialized(InJointRotations.Num() * 3);
+	for (int32 i = 0; i < InJointRotations.Num(); ++i)
+	{
+		Eigen::Vector3f JointRotation;
+		Eigen::Vector3f JointTranslation;
+		constexpr float ToRadians = PI / 180.0f;	
+		Impl->MHCBodyAPI->GetNeutralJointTransform(*NewBodyState, static_cast<uint16_t>(i), JointTranslation, JointRotation);
+		JointRotation *= ToRadians;
+		JointRotationsView[i * 3 + 0] = JointRotation(0);
+		JointRotationsView[i * 3 + 1] = JointRotation(1);
+		JointRotationsView[i * 3 + 2] = JointRotation(2);
+	
+	}	
+	for (int i : Impl->MHCBodyAPI->CoreJoints())
+	{
+		if (i == 0)
+		{
+			//This is to account for baked dna root rotation in skel mesh
+			continue;
+		}
+		JointRotationsView[i * 3 + 0] = InJointRotations[i].X;
+		JointRotationsView[i * 3 + 1] = -InJointRotations[i].Y;
+		JointRotationsView[i * 3 + 2] = -InJointRotations[i].Z;	
+	}
+	if ( bImportHelperJoints )
+	{
+		for (int i : Impl->MHCBodyAPI->HelperJoints())
+		{
+			JointRotationsView[i * 3 + 0] = InJointRotations[i].X;  	
+			JointRotationsView[i * 3 + 1] = -InJointRotations[i].Y;
+			JointRotationsView[i * 3 + 2] = -InJointRotations[i].Z;
+		}
+	}
+	Impl->MHCBodyAPI->SetNeutralJointRotations(*NewBodyState, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())});
 	Impl->MHCBodyState = NewBodyState;
 	return true;
 }

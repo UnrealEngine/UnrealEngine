@@ -1513,8 +1513,8 @@ public:
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
-	/* Set custom body joint positions */
-	bool SetBodyJointTranslations(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);
+	/* Set custom body joints */
+	bool SetBodyJoints(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, const TArray<FVector3f>& InJointRotations, bool bImportHelperJoints);
 
 	/* Set custom body neutral mesh */ 
 	bool SetBodyMesh(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, bool bRepositionHelperJoints);

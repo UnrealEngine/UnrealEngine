@@ -114,6 +114,9 @@ public:
     TITAN_API void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
    
     TITAN_API void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const;
+
+    TITAN_API void SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const;
+
     TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const;
 
     TITAN_API av::ConstArrayView<int> CoreJoints() const;
@@ -121,6 +124,8 @@ public:
     
     // Sets neutral joint translation based on vertex positions 
     TITAN_API void FixJoints(State& State) const;
+
+    TITAN_API void VolumetricallyFitHandAndFeetJoints(State& state) const;
 
     //! @returns all number of gizmos used for region blending
     TITAN_API int NumGizmos() const;
