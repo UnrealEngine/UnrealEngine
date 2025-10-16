@@ -14,6 +14,7 @@
 // TraceInsights
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsManager.h"
+#include "Insights/InsightsSettings.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfiler/ViewModels/TimerButterflyAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/TimingExporter.h"
@@ -108,6 +109,10 @@ void FTimingProfilerManager::Initialize(IUnrealInsightsModule& InsightsModule)
 	// Register tick functions.
 	OnTick = FTickerDelegate::CreateSP(this, &FTimingProfilerManager::Tick);
 	OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, 0.0f);
+
+	const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	EventDepthLimitMin = Settings.GetTimingTrackDepthLimitMin();
+	EventDepthLimitMax = Settings.GetTimingTrackDepthLimitMax();
 
 	FTimingProfilerCommands::Register();
 	BindCommands();
@@ -1225,6 +1230,28 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 
 	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerManager::SetEventDepthLimitMin(uint32 InEventDepthLimitMin)
+{
+	EventDepthLimitMin = FMath::Min<uint32>(InEventDepthLimitMin, MaxEventDepthLimitMin);
+
+	// Persistent option. Save it to the config file.
+	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	Settings.SetAndSaveTimingTrackDepthLimitMin(static_cast<int32>(EventDepthLimitMin));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerManager::SetEventDepthLimitMax(uint32 InEventDepthLimitMax)
+{
+	EventDepthLimitMax = FMath::Clamp<uint32>(InEventDepthLimitMax, 1u, UnlimitedEventDepth);
+
+	// Persistent option. Save it to the config file.
+	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	Settings.SetAndSaveTimingTrackDepthLimitMax(static_cast<int32>(EventDepthLimitMax));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

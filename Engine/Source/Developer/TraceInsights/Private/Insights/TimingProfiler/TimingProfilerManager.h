@@ -42,6 +42,7 @@ class FTimingProfilerManager : public TSharedFromThis<FTimingProfilerManager>, p
 	friend class FTimingProfilerActionManager;
 
 public:
+	inline static constexpr uint32 MaxEventDepthLimitMin = 100; // maximum value for the EventDepthLimitMin
 	inline static constexpr uint32 UnlimitedEventDepth = 1000;
 
 public:
@@ -168,8 +169,12 @@ public:
 	ETimingEventsColoringMode GetColoringMode() const { return ColoringMode; }
 	void SetColoringMode(ETimingEventsColoringMode InColoringMode) { ColoringMode = InColoringMode; }
 
-	uint32 GetEventDepthLimit() const { return EventDepthLimit; }
-	void SetEventDepthLimit(uint32 InEventDepthLimit) { EventDepthLimit = InEventDepthLimit; }
+	uint32 GetEventDepthLimitMin() const { return EventDepthLimitMin; }
+	void SetEventDepthLimitMin(uint32 InEventDepthLimit);
+
+	uint32 GetEventDepthLimitMax() const { return EventDepthLimitMax; }
+	uint32 GetEventDepthLimit() const { return EventDepthLimitMax; } // for backward compatibility
+	void SetEventDepthLimitMax(uint32 InEventDepthLimit);
 
 private:
 	/** Binds our UI commands to delegates. */
@@ -259,7 +264,8 @@ private:
 	FName LogListingName;
 
 	ETimingEventsColoringMode ColoringMode = ETimingEventsColoringMode::ByTimerName;
-	uint32 EventDepthLimit = UnlimitedEventDepth;
+	uint32 EventDepthLimitMin = 0;
+	uint32 EventDepthLimitMax = UnlimitedEventDepth;
 
 	/** A shared pointer to the global instance of the Timing Profiler manager. */
 	static TSharedPtr<FTimingProfilerManager> Instance;

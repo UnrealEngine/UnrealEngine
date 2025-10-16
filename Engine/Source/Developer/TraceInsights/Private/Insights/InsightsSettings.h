@@ -344,6 +344,14 @@ public:
 	void SetPanningOnScreenEdges(bool bOnOff) { bAllowPanningOnScreenEdges = bOnOff; }
 	void SetAndSavePanningOnScreenEdges(bool bOnOff) { SET_AND_SAVE(bAllowPanningOnScreenEdges, bOnOff); }
 
+	int32 GetTimingTrackDepthLimitMin() const { return TimingTrackDepthLimitMin; }
+	void SetTimingTrackDepthLimitMin(int32 DepthLimit) { TimingTrackDepthLimitMin = DepthLimit; }
+	void SetAndSaveTimingTrackDepthLimitMin(int32 DepthLimit) { SET_AND_SAVE(TimingTrackDepthLimitMin, DepthLimit); }
+
+	int32 GetTimingTrackDepthLimitMax() const { return TimingTrackDepthLimitMax; }
+	void SetTimingTrackDepthLimitMax(int32 DepthLimit) { TimingTrackDepthLimitMax = DepthLimit; }
+	void SetAndSaveTimingTrackDepthLimitMax(int32 DepthLimit) { SET_AND_SAVE(TimingTrackDepthLimitMax, DepthLimit); }
+
 	bool IsAutoScrollEnabled() const { return bAutoScroll; }
 	void SetAutoScroll(bool bOnOff) { bAutoScroll = bOnOff; }
 	void SetAndSaveAutoScroll(bool bOnOff) { SET_AND_SAVE(bAutoScroll, bOnOff); }
@@ -550,6 +558,12 @@ private:
 
 	/** If enabled, the panning is allowed to continue when mouse cursor reaches the edges of the screen. */
 	bool bAllowPanningOnScreenEdges = false;
+
+	/** The minimum number of lanes in a timing events track. */
+	int32 TimingTrackDepthLimitMin;
+
+	/** The maximum number of lanes in a timing events track. */
+	int32 TimingTrackDepthLimitMax;
 
 	/** If enabled, the Timing View will start with auto-scroll enabled. */
 	bool bAutoScroll = false;

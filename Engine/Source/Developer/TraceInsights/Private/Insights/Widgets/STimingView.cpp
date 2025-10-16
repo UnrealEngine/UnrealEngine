@@ -29,6 +29,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SOverlay.h"
@@ -3020,7 +3021,7 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 	}
 	else if (InKeyEvent.GetKey() == EKeys::X)
 	{
-		ChooseNextEventDepthLimit();
+		ChooseNextEventDepthLimitMax();
 		return FReply::Handled();
 	}
 #if INSIGHTS_ACTIVATE_BENCHMARK
@@ -4998,97 +4999,214 @@ void STimingView::TogglePanningOnScreenEdges()
 
 void STimingView::CreateDepthLimitMenu(FMenuBuilder& MenuBuilder)
 {
-	MenuBuilder.BeginSection("DepthLimit", LOCTEXT("ContextMenu_Section_DepthLimit", "Depth Limit"));
+	MenuBuilder.BeginSection("TrackDepthLimits", LOCTEXT("ContextMenu_Section_TrackDepthLimits", "Track Depth Limits"));
 	{
-		// Note: We use the custom FInsightsMenuBuilder::AddMenuEntry in order to set the same key binding text for multiple menu items.
+#if 0 // TODO
+		MenuBuilder.AddMenuEntry(
+			FUIAction(),
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(FMargin(-32.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.MinDesiredWidth(34.0f)
+				.Text(LOCTEXT("TrackDepthLimitMin_Text", "Min"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SSegmentedControl<uint32>)
+				.Value_Lambda([this]
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMin();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMin(InValue);
+				})
+				+ SSegmentedControl<uint32>::Slot(0u)
+				.Text(LOCTEXT("DepthLimitMin_0", "0"))
+				+ SSegmentedControl<uint32>::Slot(1u)
+				.Text(LOCTEXT("DepthLimitMin_1", "1"))
+				+ SSegmentedControl<uint32>::Slot(2u)
+				.Text(LOCTEXT("DepthLimitMin_2", "2"))
+				+ SSegmentedControl<uint32>::Slot(4u)
+				.Text(LOCTEXT("DepthLimitMin_4", "4"))
+				+ SSegmentedControl<uint32>::Slot(8u)
+				.Text(LOCTEXT("DepthLimitMin_8", "8"))
+				+ SSegmentedControl<uint32>::Slot(16u)
+				.Text(LOCTEXT("DepthLimitMin_16", "16"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+			[
+				SNew(SSpinBox<uint32>)
+				.MinValue(TOptional<uint32>(0))
+				.MaxValue(TOptional<uint32>(100))
+				.MinSliderValue(TOptional<uint32>(0))
+				.MaxSliderValue(TOptional<uint32>(16))
+				.Delta(1)
+				.MinDesiredWidth(60.0f)
+				.Value_Lambda([this]() -> uint32
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMin();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMin(InValue);
+				})
+			],
+			NAME_None,
+			LOCTEXT("TrackDepthLimitMin_Tooltip", "The minimum depth (number of lanes) for a Timing Events track (like a CPU Thread track).\nValid values: [0 .. 100]\nThis option is persistent to the UnrealInsightsSettings.ini file."),
+			EUserInterfaceActionType::None
+		);
+#endif
 
-		FInsightsMenuBuilder::AddMenuEntry(MenuBuilder,
-			FUIAction(
-				FExecuteAction::CreateSP(this, &STimingView::SetEventDepthLimit, FTimingProfilerManager::UnlimitedEventDepth),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(this, &STimingView::CheckEventDepthLimit, FTimingProfilerManager::UnlimitedEventDepth)),
-			LOCTEXT("UnlimitedDepth", "Unlimited"),
-			LOCTEXT("UnlimitedDepth_Desc", "Timing Events tracks (like the CPU Thread tracks) can have unlimited depth (lanes)."),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &STimingView::GetEventDepthLimitKeybindingText, FTimingProfilerManager::UnlimitedEventDepth)),
-			EUserInterfaceActionType::RadioButton);
-
-		FInsightsMenuBuilder::AddMenuEntry(MenuBuilder,
-			FUIAction(
-				FExecuteAction::CreateSP(this, &STimingView::SetEventDepthLimit, (uint32)4),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(this, &STimingView::CheckEventDepthLimit, (uint32)4)),
-			LOCTEXT("DepthLimit4", "4 Lanes"),
-			LOCTEXT("DepthLimit4_Desc", "Timing Events tracks (like the CPU Thread tracks) can have maximum 4 lanes."),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &STimingView::GetEventDepthLimitKeybindingText, (uint32)4)),
-			EUserInterfaceActionType::RadioButton);
-
-		FInsightsMenuBuilder::AddMenuEntry(MenuBuilder,
-			FUIAction(
-				FExecuteAction::CreateSP(this, &STimingView::SetEventDepthLimit, (uint32)1),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(this, &STimingView::CheckEventDepthLimit, (uint32)1)),
-			LOCTEXT("DepthLimit1", "Single Lane"),
-			LOCTEXT("DepthLimit1_Desc", "Timing Events tracks (like the CPU Thread tracks) can have a single lane."),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &STimingView::GetEventDepthLimitKeybindingText, (uint32)1)),
-			EUserInterfaceActionType::RadioButton);
+		MenuBuilder.AddMenuEntry(
+			FUIAction(),
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(FMargin(-32.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.MinDesiredWidth(34.0f)
+				.Text(LOCTEXT("TrackDepthLimitMax_Text", "Max"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SSegmentedControl<uint32>)
+				.Value_Lambda([this]
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMax(InValue);
+				})
+				+ SSegmentedControl<uint32>::Slot(1000u)
+				[
+					SNew(STextBlock)
+					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+					.Margin(FMargin(-4.0f, 2.0f, -4.0f, 1.0f))
+					.Text(LOCTEXT("DepthLimitMax_Max", "MAX"))
+				]
+				+ SSegmentedControl<uint32>::Slot(1u)
+				.Text(LOCTEXT("DepthLimitMax_1", "1"))
+				+ SSegmentedControl<uint32>::Slot(2u)
+				.Text(LOCTEXT("DepthLimitMax_2", "2"))
+				+ SSegmentedControl<uint32>::Slot(4u)
+				.Text(LOCTEXT("DepthLimitMax_4", "4"))
+				+ SSegmentedControl<uint32>::Slot(8u)
+				.Text(LOCTEXT("DepthLimitMax_8", "8"))
+				+ SSegmentedControl<uint32>::Slot(16u)
+				.Text(LOCTEXT("DepthLimitMax_16", "16"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SSpinBox<uint32>)
+				.MinValue(TOptional<uint32>(0))
+				.MaxValue(TOptional<uint32>(100))
+				.MinSliderValue(TOptional<uint32>(0))
+				.MaxSliderValue(TOptional<uint32>(16))
+				.Delta(1)
+				.MinDesiredWidth(60.0f)
+				.Value_Lambda([this]() -> uint32
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMax(InValue);
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(4.0f, 0.0f))
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.FillWidth(1.0f)
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "Menu.Keybinding")
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text(LOCTEXT("TrackDepthLimitMax_Keybinding", "X"))
+			],
+			NAME_None,
+			LOCTEXT("TrackDepthLimitMax_Tooltip", "The maximum depth (number of lanes) for a Timing Events track (like a CPU Thread track).\nValid values: [1 .. 1000]\nThis option is persistent to the UnrealInsightsSettings.ini file."),
+			EUserInterfaceActionType::None
+		);
 	}
 	MenuBuilder.EndSection();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText STimingView::GetEventDepthLimitKeybindingText(uint32 DepthLimit) const
+FText STimingView::GetEventDepthLimitKeybindingText(uint32 InDepthLimitMax) const
 {
-	uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimit();
-	uint32 NextDepthLimit = GetNextEventDepthLimit(CurrentDepthLimit);
-	if (DepthLimit == NextDepthLimit)
-	{
-		return FInputChord(EKeys::X).GetInputText().ToUpper();
-	}
-	return FText::GetEmpty();
+	uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+	uint32 NextDepthLimit = GetNextEventDepthLimitMax(CurrentDepthLimit);
+	return InDepthLimitMax == NextDepthLimit ? LOCTEXT("DepthLimitKeybinding", "X") : FText::GetEmpty();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 STimingView::GetNextEventDepthLimit(uint32 DepthLimit) const
+bool STimingView::CheckEventDepthLimitMax(uint32 InDepthLimitMax) const
 {
-	if (DepthLimit == 1)
-	{
-		return 4;
-	}
-	else if (DepthLimit == 4)
-	{
-		return FTimingProfilerManager::UnlimitedEventDepth;
-	}
-	else // Unlimited
+	return InDepthLimitMax == FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 STimingView::GetNextEventDepthLimitMax(uint32 DepthLimit) const
+{
+	// Cycles between: 1, 2, 4, 8, 16, Unlimited
+	if (DepthLimit == FTimingProfilerManager::UnlimitedEventDepth)
 	{
 		return 1;
 	}
+	DepthLimit = FMath::RoundUpToPowerOfTwo(DepthLimit * 2);
+	return (DepthLimit <= 16) ? DepthLimit : FTimingProfilerManager::UnlimitedEventDepth;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::ChooseNextEventDepthLimit()
+void STimingView::ChooseNextEventDepthLimitMax()
 {
-	const uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimit();
-	const uint32 NextDepthLimit = GetNextEventDepthLimit(CurrentDepthLimit);
-	FTimingProfilerManager::Get()->SetEventDepthLimit(NextDepthLimit);
+	const uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+	const uint32 NextDepthLimit = GetNextEventDepthLimitMax(CurrentDepthLimit);
+	FTimingProfilerManager::Get()->SetEventDepthLimitMax(NextDepthLimit);
 	Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::SetEventDepthLimit(uint32 DepthLimit)
+void STimingView::SetEventDepthLimitMax(uint32 InDepthLimitMax)
 {
-	FTimingProfilerManager::Get()->SetEventDepthLimit(DepthLimit);
+	FTimingProfilerManager::Get()->SetEventDepthLimitMax(InDepthLimitMax);
 	Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool STimingView::CheckEventDepthLimit(uint32 DepthLimit) const
+void STimingView::SetEventDepthLimitMin(uint32 InDepthLimitMin)
 {
-	return DepthLimit == FTimingProfilerManager::Get()->GetEventDepthLimit();
+	FTimingProfilerManager::Get()->SetEventDepthLimitMin(InDepthLimitMin);
+	Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

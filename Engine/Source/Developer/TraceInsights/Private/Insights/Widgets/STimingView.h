@@ -468,11 +468,12 @@ protected:
 	TSharedRef<SWidget> MakeViewModeMenu();
 
 	void CreateDepthLimitMenu(FMenuBuilder& MenuBuilder);
-	FText GetEventDepthLimitKeybindingText(uint32 DepthLimit) const;
-	uint32 GetNextEventDepthLimit(uint32 DepthLimit) const;
-	void ChooseNextEventDepthLimit();
-	void SetEventDepthLimit(uint32 DepthLimit);
-	bool CheckEventDepthLimit(uint32 DepthLimit) const;
+	FText GetEventDepthLimitKeybindingText(uint32 InDepthLimitMax) const;
+	uint32 GetNextEventDepthLimitMax(uint32 InDepthLimitMax) const;
+	bool CheckEventDepthLimitMax(uint32 InDepthLimitMax) const;
+	void ChooseNextEventDepthLimitMax();
+	void SetEventDepthLimitMax(uint32 InDepthLimitMax);
+	void SetEventDepthLimitMin(uint32 InDepthLimitMin);
 
 	void CreateCpuThreadTrackColoringModeMenu(FMenuBuilder& MenuBuilder);
 	void ChooseNextCpuThreadTrackColoringMode();
@@ -771,15 +772,16 @@ protected:
 
 	// Debug stats
 	int32 NumUpdatedEvents;
-	TFixedCircularBuffer<uint64, 32> PreUpdateTracksDurationHistory;
-	TFixedCircularBuffer<uint64, 32> UpdateTracksDurationHistory;
-	TFixedCircularBuffer<uint64, 32> PostUpdateTracksDurationHistory;
-	TFixedCircularBuffer<uint64, 32> TickDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> PreDrawTracksDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> DrawTracksDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> PostDrawTracksDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> TotalDrawDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> OnPaintDeltaTimeHistory;
+	typedef TFixedCircularBuffer<uint64, 32> FHistoryBuffer;
+	FHistoryBuffer PreUpdateTracksDurationHistory;
+	FHistoryBuffer UpdateTracksDurationHistory;
+	FHistoryBuffer PostUpdateTracksDurationHistory;
+	FHistoryBuffer TickDurationHistory;
+	mutable FHistoryBuffer PreDrawTracksDurationHistory;
+	mutable FHistoryBuffer DrawTracksDurationHistory;
+	mutable FHistoryBuffer PostDrawTracksDurationHistory;
+	mutable FHistoryBuffer TotalDrawDurationHistory;
+	mutable FHistoryBuffer OnPaintDeltaTimeHistory;
 	mutable uint64 LastOnPaintTime;
 
 	////////////////////////////////////////////////////////////
