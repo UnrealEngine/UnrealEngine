@@ -828,6 +828,36 @@ struct FStateTreeTest_PropertyStructB
 };
 
 USTRUCT()
+struct FStateTreeTest_PropertyStructObjectPtr
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TObjectPtr<UObject> A;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TWeakObjectPtr<UObject> B;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TSoftObjectPtr<UObject> C;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TLazyObjectPtr<UObject> D;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TArray<TObjectPtr<UObject>> ArrayA;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TArray<TWeakObjectPtr<UObject>> ArrayB;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TArray<TSoftObjectPtr<UObject>> ArrayC;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TArray<TLazyObjectPtr<UObject>> ArrayD;
+};
+
+USTRUCT()
 struct FStateTreeTest_PropertyStruct
 {
 	GENERATED_BODY()
@@ -919,6 +949,13 @@ struct FStateTreeTest_PropertyCopy
 
 	UPROPERTY(EditAnywhere, Category = "")
 	FStateTreeTest_PropertyStruct CArray[3];
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TArray<float> ArrayOfFloat;
+
+	UPROPERTY(EditAnywhere, Category = "")
+	TArray<double> ArrayOfDouble;
+
 };
 
 USTRUCT()

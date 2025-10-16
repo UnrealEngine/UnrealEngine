@@ -560,7 +560,14 @@ struct FPropertyBindingCopyInfo
 	UPROPERTY()
 	EPropertyCopyType Type = EPropertyCopyType::None;
 
-	/** If true, Copy will be performed from target property to the source property. */
+	/**
+	 * The source property and the target property are array properties.
+	 * The inner type of the source property can be promoted to the inner type of the target property.
+	 */
+	UPROPERTY()
+	bool bPromoteArrayCopy = false;
+
+	/** Copy will be performed from target property to the source property. */
 	UPROPERTY()
 	bool bCopyFromTargetToSource = false;
 };

@@ -66,9 +66,21 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("CArray"), TargetDesc.ID, TEXT("CArray")));
 
 		int32 CopyBatchIndex = INDEX_NONE;
-		const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex);
-		AITEST_TRUE(TEXT("CompileBatch should succeed"), bCompileBatchResult);
-		AITEST_NOT_EQUAL(TEXT("CopyBatchIndex should not be INDEX_NONE"), CopyBatchIndex, (int32)INDEX_NONE);
+		{
+			const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex);
+			AITEST_TRUE(TEXT("CompileBatch should succeed"), bCompileBatchResult);
+			AITEST_NOT_EQUAL(TEXT("CopyBatchIndex should not be INDEX_NONE"), CopyBatchIndex, (int32)INDEX_NONE);
+		}
+
+		PropertyBindings.Reset();
+		PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayOfFloat"), TargetDesc.ID, TEXT("ArrayOfDouble")));
+		PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayOfDouble"), TargetDesc.ID, TEXT("ArrayOfFloat")));
+		int32 CopyBatchIndex2 = INDEX_NONE;
+		{
+			const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex2);
+			AITEST_TRUE(TEXT("CompileBatch 2 should succeed"), bCompileBatchResult);
+			AITEST_NOT_EQUAL(TEXT("CopyBatchIndex2 should not be INDEX_NONE"), CopyBatchIndex2, (int32)INDEX_NONE);
+		}
 
 		BindingCompiler.Finalize();
 
@@ -88,6 +100,12 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		SourceA.CArray[0].A = 1;
 		SourceA.CArray[0].B = 2;
 
+		SourceA.ArrayOfFloat.Add(1.0f);
+		SourceA.ArrayOfFloat.Add(2.0f);
+		SourceA.ArrayOfFloat.Add(3.0f);
+		SourceA.ArrayOfDouble.Add(11.0);
+		SourceA.ArrayOfDouble.Add(12.0);
+
 		FStateTreeTest_PropertyCopy SourceB;
 		SourceB.Item.A = 41;
 		SourceB.Item.B = 42;
@@ -105,12 +123,14 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		SourceViews[SourceBIndex] = FStateTreeDataView(FStructView::Make(SourceB));
 		FPropertyBindingDataView TargetView(FStructView::Make(Target));
 
-		bool bCopyResult = true;
-		for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
 		{
-			bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+			bool bCopyResult = true;
+			for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
+			{
+				bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+			}
+			AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
 		}
-		AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
 
 		// Due to binding sorting, we expect them to execute in this order (sorted based on target access, earliest to latest)
 		// SourceA.CArray -> Target.CArray
@@ -148,10 +168,438 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		AITEST_EQUAL(TEXT("Expect Target fixed size Array to not have changed size."), Target.FixedArray.Num(), FixedArraySize);
 		AITEST_NOT_EQUAL(TEXT("Expect the count of constructed FStateTreeTest_PropertyStructB to be smaller after calling ResetObjects"), FStateTreeTest_PropertyStructB::NumConstructed, NumAllocated_FStateTreeTest_PropertyStructB_BeforeReset);
 
+
+		{
+			bool bCopyResult = true;
+			for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex2)))
+			{
+				bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+			}
+			AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
+		}
+
+		// SourceA.ArrayOfFloat -> Target.ArrayOfDouble
+		// SourceA.ArrayOfDouble -> Target.ArrayOfFloat
+		bool bDoubleEqualFloat = Target.ArrayOfDouble.Num() == SourceA.ArrayOfFloat.Num();
+		if (bDoubleEqualFloat)
+		{
+			for (int32 Index = 0; Index < Target.ArrayOfDouble.Num(); ++Index)
+			{
+				if ((int32)SourceA.ArrayOfFloat[Index] != (int32)Target.ArrayOfDouble[Index])
+				{
+					bDoubleEqualFloat = false;
+					break;
+				}
+			}
+		}
+		AITEST_TRUE(TEXT("Expect Target.ArrayOfDouble copied from SourceA.ArrayOfFloat"), bDoubleEqualFloat);
+
+		bool bFloatEqualDouble = Target.ArrayOfFloat.Num() == SourceA.ArrayOfDouble.Num();
+		if (bFloatEqualDouble)
+		{
+			for (int32 Index = 0; Index < Target.ArrayOfFloat.Num(); ++Index)
+			{
+				if ((int32)SourceA.ArrayOfDouble[Index] != (int32)Target.ArrayOfFloat[Index])
+				{
+					bFloatEqualDouble = false;
+					break;
+				}
+			}
+		}
+		AITEST_TRUE(TEXT("Expect Target.ArrayOfFloat copied from SourceA.ArrayOfDouble"), bFloatEqualDouble);
+
 		return true;
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingsCompiler, "System.StateTree.Binding.BindingsCompiler");
+
+struct FStateTreeTest_BindingsCompiler_WithObjectPtr : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FStateTreeCompilerLog Log;
+		FStateTreePropertyBindings Bindings;
+		FStateTreePropertyBindingCompiler BindingCompiler;
+
+		const bool bInitResult = BindingCompiler.Init(Bindings, Log);
+		AITEST_TRUE(TEXT("Expect init to succeed"), bInitResult);
+
+		FStateTreeBindableStructDesc SourceADesc;
+		SourceADesc.Name = FName(TEXT("SourceA"));
+		SourceADesc.Struct = TBaseStructure<FStateTreeTest_PropertyStructObjectPtr>::Get();
+		SourceADesc.DataSource = EStateTreeBindableStructSource::Parameter;
+		SourceADesc.DataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::ContextData, 0); // Used as index to SourceViews below.
+		SourceADesc.ID = FGuid::NewGuid();
+
+		FStateTreeBindableStructDesc TargetDesc;
+		TargetDesc.Name = FName(TEXT("Target"));
+		TargetDesc.Struct = TBaseStructure<FStateTreeTest_PropertyStructObjectPtr>::Get();
+		TargetDesc.DataSource = EStateTreeBindableStructSource::Parameter;
+		TargetDesc.ID = FGuid::NewGuid();
+
+		const int32 SourceAIndex = BindingCompiler.AddSourceStruct(SourceADesc);
+
+		auto CompileBatch=[this, &BindingCompiler , &TargetDesc](TArrayView<FStateTreePropertyPathBinding> PropertyBindings, int32& CopyBatchIndex)
+			{
+				CopyBatchIndex = INDEX_NONE;
+				const bool bCompileBatchResult = BindingCompiler.CompileBatch(TargetDesc, PropertyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, CopyBatchIndex);
+				AITEST_TRUE(TEXT("CompileBatch should succeed"), bCompileBatchResult);
+				AITEST_NOT_EQUAL(TEXT("CopyBatchIndex should not be INDEX_NONE"), CopyBatchIndex, (int32)INDEX_NONE);
+				return true;
+			};
+
+		// A to ...
+		int32 CopyBatchIndex1 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("A"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex1))
+			{
+				return false;
+			}
+		}
+		// ArrayA[] to ...
+		int32 CopyBatchIndex2 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA[2]"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex2))
+			{
+				return false;
+			}
+		}
+		// B to ...
+		int32 CopyBatchIndex3 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("B"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex3))
+			{
+				return false;
+			}
+		}
+		// ArrayB[] to ...
+		int32 CopyBatchIndex4 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB[2]"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex4))
+			{
+				return false;
+			}
+		}
+		// C to ...
+		int32 CopyBatchIndex5 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("C"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex5))
+			{
+				return false;
+			}
+		}
+		// ArrayC[] to ...
+		int32 CopyBatchIndex6 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC[2]"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex6))
+			{
+				return false;
+			}
+		}
+		// D to ...
+		int32 CopyBatchIndex7 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("D"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex7))
+			{
+				return false;
+			}
+		}
+		// ArrayD[] to ...
+		int32 CopyBatchIndex8 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("A")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("B")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("C")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("D")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("ArrayA[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("ArrayB[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("ArrayC[1]")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD[2]"), TargetDesc.ID, TEXT("ArrayD[1]")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex8))
+			{
+				return false;
+			}
+		}
+		// ArrayA to Array...
+		int32 CopyBatchIndex9 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA"), TargetDesc.ID, TEXT("ArrayA")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA"), TargetDesc.ID, TEXT("ArrayB")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA"), TargetDesc.ID, TEXT("ArrayC")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayA"), TargetDesc.ID, TEXT("ArrayD")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex9))
+			{
+				return false;
+			}
+		}
+		// ArrayB to Array...
+		int32 CopyBatchIndex10 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB"), TargetDesc.ID, TEXT("ArrayA")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB"), TargetDesc.ID, TEXT("ArrayB")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB"), TargetDesc.ID, TEXT("ArrayC")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayB"), TargetDesc.ID, TEXT("ArrayD")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex10))
+			{
+				return false;
+			}
+		}
+		// ArrayC to Array...
+		int32 CopyBatchIndex11 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC"), TargetDesc.ID, TEXT("ArrayA")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC"), TargetDesc.ID, TEXT("ArrayB")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC"), TargetDesc.ID, TEXT("ArrayC")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayC"), TargetDesc.ID, TEXT("ArrayD")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex11))
+			{
+				return false;
+			}
+		}
+		// ArrayD to Array...
+		int32 CopyBatchIndex12 = INDEX_NONE;
+		{
+			TArray<FStateTreePropertyPathBinding> PropertyBindings;
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD"), TargetDesc.ID, TEXT("ArrayA")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD"), TargetDesc.ID, TEXT("ArrayB")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD"), TargetDesc.ID, TEXT("ArrayC")));
+			PropertyBindings.Add(MakeBinding(SourceADesc.ID, TEXT("ArrayD"), TargetDesc.ID, TEXT("ArrayD")));
+			if (!CompileBatch(PropertyBindings, CopyBatchIndex12))
+			{
+				return false;
+			}
+		}
+		BindingCompiler.Finalize();
+
+		const bool bResolveResult = Bindings.ResolvePaths();
+		AITEST_TRUE(TEXT("ResolvePaths should succeed"), bResolveResult);
+
+		FStateTreeTest_PropertyStructObjectPtr SourceA;
+		SourceA.A = TBaseStructure<FVector>::Get();
+		SourceA.B = TBaseStructure<FRotator>::Get();
+		SourceA.C = TBaseStructure<FMatrix>::Get();
+		SourceA.D = TBaseStructure<FTransform>::Get();
+		constexpr int32 NumberOfElements = 4;
+		SourceA.ArrayA.SetNum(NumberOfElements, EAllowShrinking::No);
+		SourceA.ArrayB.SetNum(NumberOfElements, EAllowShrinking::No);
+		SourceA.ArrayC.SetNum(NumberOfElements, EAllowShrinking::No);
+		SourceA.ArrayD.SetNum(NumberOfElements, EAllowShrinking::No);
+		
+		SourceA.ArrayA[2] = TBaseStructure<FVector>::Get();
+		SourceA.ArrayB[2] = TBaseStructure<FRotator>::Get();
+		SourceA.ArrayC[2] = TBaseStructure<FMatrix>::Get();
+		SourceA.ArrayD[2] = TBaseStructure<FTransform>::Get();
+
+		FStateTreeTest_PropertyStruct SourceB;
+
+		FStateTreeTest_PropertyStructObjectPtr Target;
+		Target.ArrayA.SetNum(2, EAllowShrinking::No);
+		Target.ArrayB.SetNum(2, EAllowShrinking::No);
+		Target.ArrayC.SetNum(2, EAllowShrinking::No);
+		Target.ArrayD.SetNum(2, EAllowShrinking::No);
+
+		auto ResetTargetData = [&Target]()
+			{
+				Target.A = nullptr;
+				Target.B = nullptr;
+				Target.C = nullptr;
+				Target.D = nullptr;
+				for (int32 Index = 0; Index < Target.ArrayA.Num(); ++Index)
+				{
+					Target.ArrayA[Index] = nullptr;
+					Target.ArrayB[Index] = nullptr;
+					Target.ArrayC[Index] = nullptr;
+					Target.ArrayD[Index] = nullptr;
+				}
+				return true;
+			};
+		ResetTargetData();
+
+		auto TestCopy = [this, &Target](UObject* Object, const FStringView SourceStr)
+			{
+				AITEST_EQUAL(FString::Printf(TEXT("Expect A to be copied from %s"), SourceStr.GetData()), Target.A.Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect B to be copied from %s"), SourceStr.GetData()), Target.B.Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect C to be copied from %s"), SourceStr.GetData()), Target.C.Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect D to be copied from %s"), SourceStr.GetData()), Target.D.Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect A[] to be copied from %s"), SourceStr.GetData()), Target.ArrayA[1].Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect B[] to be copied from %s"), SourceStr.GetData()), Target.ArrayB[1].Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect C[] to be copied from %s"), SourceStr.GetData()), Target.ArrayC[1].Get(), Object);
+				AITEST_EQUAL(FString::Printf(TEXT("Expect D[] to be copied from %s"), SourceStr.GetData()), Target.ArrayD[1].Get(), Object);
+				return true;
+			};
+
+		AITEST_TRUE(TEXT("SourceAIndex should be less than max number of source structs."), SourceAIndex < Bindings.GetNumBindableStructDescriptors());
+
+		TArray<FStateTreeDataView> SourceViews;
+		SourceViews.SetNum(Bindings.GetNumBindableStructDescriptors());
+		SourceViews[SourceAIndex] = FStateTreeDataView(FStructView::Make(SourceA));
+		FPropertyBindingDataView TargetView(FStructView::Make(Target));
+
+		auto CopyAndTestBatch = [this, &ResetTargetData, &TestCopy, &Bindings, &SourceViews, &TargetView](int32 CopyBatchIndex, UObject* Object, FStringView SourceStr)
+			{
+				ResetTargetData();
+				bool bCopyResult = true;
+				for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
+				{
+					bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+				}
+				AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
+				return TestCopy(Object, SourceStr);
+			};
+
+		if (!CopyAndTestBatch(CopyBatchIndex1, SourceA.A.Get(), TEXT("SourceA.A")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex2, SourceA.A.Get(), TEXT("SourceA.ArrayA")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex3, SourceA.B.Get(), TEXT("SourceA.B")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex4, SourceA.B.Get(), TEXT("SourceA.ArrayB")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex5, SourceA.C.Get(), TEXT("SourceA.C")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex6, SourceA.C.Get(), TEXT("SourceA.ArrayC")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex7, SourceA.D.Get(), TEXT("SourceA.D")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatch(CopyBatchIndex8, SourceA.D.Get(), TEXT("SourceA.ArrayD")))
+		{
+			return false;
+		}
+
+		// Test promote array
+		for (int32 Index = 0; Index < NumberOfElements; ++Index)
+		{
+			SourceA.ArrayA[Index] = TBaseStructure<FVector>::Get();
+			SourceA.ArrayB[Index] = TBaseStructure<FRotator>::Get();
+			SourceA.ArrayC[Index] = TBaseStructure<FMatrix>::Get();
+			SourceA.ArrayD[Index] = TBaseStructure<FTransform>::Get();
+		}
+
+		auto TestCopyArray = [this, &Target, NumberOfElements](UObject* Object, const FStringView SourceStr)
+			{
+				for (int32 Index = 0; Index < NumberOfElements; ++Index)
+				{
+					AITEST_EQUAL(FString::Printf(TEXT("Expect A[] to be copied from %s"), SourceStr.GetData()), Target.ArrayA[Index].Get(), Object);
+					AITEST_EQUAL(FString::Printf(TEXT("Expect B[] to be copied from %s"), SourceStr.GetData()), Target.ArrayB[Index].Get(), Object);
+					AITEST_EQUAL(FString::Printf(TEXT("Expect C[] to be copied from %s"), SourceStr.GetData()), Target.ArrayC[Index].Get(), Object);
+					AITEST_EQUAL(FString::Printf(TEXT("Expect D[] to be copied from %s"), SourceStr.GetData()), Target.ArrayD[Index].Get(), Object);
+				}
+				return true;
+			};
+
+		auto CopyAndTestBatchArray = [this, &ResetTargetData, &TestCopyArray, &Bindings, &SourceViews, &TargetView](int32 CopyBatchIndex, UObject* Object, FStringView SourceStr)
+			{
+				ResetTargetData();
+				bool bCopyResult = true;
+				for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
+				{
+					bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
+				}
+				AITEST_TRUE(TEXT("CopyTo should succeed"), bCopyResult);
+				return TestCopyArray(Object, SourceStr);
+			};
+		if (!CopyAndTestBatchArray(CopyBatchIndex9, SourceA.A.Get(), TEXT("SourceA.ArrayA")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatchArray(CopyBatchIndex10, SourceA.B.Get(), TEXT("SourceA.ArrayB")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatchArray(CopyBatchIndex11, SourceA.C.Get(), TEXT("SourceA.ArrayC")))
+		{
+			return false;
+		}
+		if (!CopyAndTestBatchArray(CopyBatchIndex12, SourceA.D.Get(), TEXT("SourceA.ArrayD")))
+		{
+			return false;
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingsCompiler_WithObjectPtr, "System.StateTree.Binding.BindingsCompilerWithObjectPtr");
 
 struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 {

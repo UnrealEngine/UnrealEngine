@@ -573,7 +573,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			{
 				if (bWithValue)
 				{
-					const TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<const TWeakObjectPtr<UObject>*>(CurrentAddress + Offset);
+					const FWeakObjectPtr& WeakObjectPtr = *reinterpret_cast<const FWeakObjectPtr*>(CurrentAddress + Offset);
 					const UObject* Object = WeakObjectPtr.Get();
 					CurrentAddress = reinterpret_cast<const uint8*>(Object);
 
