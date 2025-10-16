@@ -1564,7 +1564,7 @@ public:
 	
 	/** Setter and getter for the touch simulation */
 	SLATE_API void SetIsFakeTouch(bool bInIsFakingTouch);
-	SLATE_API bool SetIsFakeTouch() const;
+	SLATE_API bool GetIsFakeTouch() const;
 
 	bool IsRenderingOffScreen() const { return bRenderOffScreen; }
 

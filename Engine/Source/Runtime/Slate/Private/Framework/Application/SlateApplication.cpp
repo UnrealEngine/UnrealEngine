@@ -4083,7 +4083,7 @@ void FSlateApplication::SetIsFakeTouch(bool bInIsFakingTouch)
 	bIsFakingTouch = bInIsFakingTouch;
 }
 
-bool FSlateApplication::SetIsFakeTouch() const
+bool FSlateApplication::GetIsFakeTouch() const
 {
 	return bIsFakingTouch;
 }
