@@ -33,7 +33,7 @@ struct FChangelistCacheData
 	GENERATED_BODY()
 	
 	UPROPERTY()
-	FDateTime LastShelveOperation;
+	FDateTime LastShelveOperation = FDateTime::UtcNow();
 
 	UPROPERTY()
 	FDateTime LastAccessed = FDateTime::UtcNow();
