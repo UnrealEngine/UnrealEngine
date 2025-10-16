@@ -359,52 +359,8 @@ void SSessionInfoWindow::Tick(const FGeometry& AllottedGeometry, const double In
 		AnalysisSession = Session;
 		bIsSessionInfoSet = false;
 
-		ETraceStreamType TraceStreamType = FInsightsManager::Get()->GetTraceStreamType();
-
-		switch (TraceStreamType)
-		{
-			case ETraceStreamType::TraceFile:
-				StreamTypeText = LOCTEXT("TraceStreamType_TraceFile", "Trace File");
-				break;
-
-			case ETraceStreamType::TraceStore:
-				StreamTypeText = FText::Format(LOCTEXT("TraceStreamType_TraceStore_Fmt", "Trace Store {0} -- TraceId={1}"),
-					FText::FromString(FString::Printf(TEXT("%s:%u"), *FInsightsManager::Get()->GetLastStoreHost(), FInsightsManager::Get()->GetLastStorePort())),
-					FText::FromString(FString::Printf(TEXT("0x%X"), Session->GetTraceId())));
-				break;
-
-			case ETraceStreamType::DirectTrace:
-				StreamTypeText = FText::Format(LOCTEXT("TraceStreamType_DirectTrace_Fmt", "Direct Trace -- Port={0}"),
-					FText::AsNumber(uint32(FInsightsManager::Get()->GetDirectTracePort()), &FNumberFormattingOptions::DefaultNoGrouping()));
-				break;
-
-			case ETraceStreamType::Custom:
-				StreamTypeText = LOCTEXT("TraceStreamType_Custom", "Custom Stream");
-				break;
-
-			default:
-				StreamTypeText = LOCTEXT("TraceStreamType_Unknown", "Unknown");
-				break;
-		}
-
-		// We can quickly get the session name and uri.
-		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-			if (TraceStreamType == ETraceStreamType::TraceFile ||
-				TraceStreamType == ETraceStreamType::TraceStore)
-			{
-				SessionNameText = FText::FromString(FPaths::GetBaseFilename(Session->GetName()));
-
-				FString Uri(Session->GetName());
-				FPaths::NormalizeFilename(Uri);
-				UriText = FText::FromString(Uri);
-			}
-			else
-			{
-				SessionNameText = FText::FromString(Session->GetName());
-			}
-		}
+		StreamTypeText = FText::GetEmpty();
+		SessionNameText = FText::GetEmpty();
 
 		PlatformText = FText::GetEmpty();
 		AppNameText = FText::GetEmpty();
@@ -423,131 +379,194 @@ void SSessionInfoWindow::Tick(const FGeometry& AllottedGeometry, const double In
 	// If we already have the session info data, we no longer poll for it.
 	if (!bIsSessionInfoSet && Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*Session.Get());
-
-		if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
+		if (StreamTypeText.IsEmpty())
 		{
-			TraceServices::FSessionInfo SessionInfo = DiagnosticsProvider->GetSessionInfo();
+			UpdateStreamTypeAndSessionName(*Session.Get());
+		}
 
-			PlatformText = FText::FromString(SessionInfo.Platform);
-			AppNameText = FText::FromString(SessionInfo.AppName);
-			ProjectNameText = FText::FromString(SessionInfo.ProjectName);
+		bIsSessionInfoSet = TryUpdateDiagnosticsInfo(*Session.Get());
+	}
+}
 
-			BuildConfigurationTypeText = FText::FromString(LexToString(SessionInfo.ConfigurationType));
-			BuildTargetTypeText = FText::FromString(LexToString(SessionInfo.TargetType));
-			BuildVersionText = FText::FromString(SessionInfo.BuildVersion);
-			BranchText = FText::FromString(SessionInfo.Branch);
-			ChangelistText = FText::AsNumber(SessionInfo.Changelist, &FNumberFormattingOptions::DefaultNoGrouping());
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-			EngineVersionText = FText::FromString(SessionInfo.EngineVersion);
-			if (!SessionInfo.EngineVersion.IsEmpty() &&
-				!SessionInfo.BuildVersion.IsEmpty())
-			{
-				// Trim the BuildVersion from the EngineVersion, if it is included and it is the same.
-				int32 Index = SessionInfo.EngineVersion.Find(SessionInfo.BuildVersion, ESearchCase::CaseSensitive);
-				if (Index > 0 && SessionInfo.EngineVersion[Index - 1] == TEXT('-'))
-				{
-					EngineVersionText = FText::FromString(SessionInfo.EngineVersion.Left(Index - 1));
-				}
-			}
+void SSessionInfoWindow::UpdateStreamTypeAndSessionName(const TraceServices::IAnalysisSession& Session)
+{
+	ETraceStreamType TraceStreamType = FInsightsManager::Get()->GetTraceStreamType();
 
-			CommandLineText = FText::FromString(SessionInfo.CommandLine);
+	switch (TraceStreamType)
+	{
+	case ETraceStreamType::TraceFile:
+		StreamTypeText = LOCTEXT("TraceStreamType_TraceFile", "Trace File");
+		break;
 
-			TArray<FString> VFSPaths;
-			SessionInfo.VFSPaths.ParseIntoArray(VFSPaths, TEXT(";"), true);
-			int32 NumVFSPaths = 0;
-			TStringBuilder<1024> VFSPathsBuilder;
-			for (FString& Path : VFSPaths)
-			{
-				Path.TrimStartAndEndInline();
-				if (!Path.IsEmpty())
-				{
-					if (NumVFSPaths & 1)
-					{
-						VFSPathsBuilder.Append(TEXT(" \u2192 "));
-					}
-					else if (NumVFSPaths > 0)
-					{
-						VFSPathsBuilder.Append(TEXT("\n"));
-					}
-					++NumVFSPaths;
-					VFSPathsBuilder.Append(Path);
-				}
-			}
-			VFSPathsText = FText::FromString(VFSPathsBuilder.ToString());
+	case ETraceStreamType::TraceStore:
+		StreamTypeText = FText::Format(LOCTEXT("TraceStreamType_TraceStore_Fmt", "Trace Store {0} -- TraceId={1}"),
+			FText::FromString(FString::Printf(TEXT("%s:%u"), *FInsightsManager::Get()->GetLastStoreHost(), FInsightsManager::Get()->GetLastStorePort())),
+			FText::FromString(FString::Printf(TEXT("0x%X"), Session.GetTraceId())));
+		break;
 
-			TStringBuilder<1024> OtherMetadata;
+	case ETraceStreamType::DirectTrace:
+		StreamTypeText = FText::Format(LOCTEXT("TraceStreamType_DirectTrace_Fmt", "Direct Trace -- Port={0}"),
+			FText::AsNumber(uint32(FInsightsManager::Get()->GetDirectTracePort()), &FNumberFormattingOptions::DefaultNoGrouping()));
+		break;
 
-			Session->EnumerateMetadata([&OtherMetadata](const TraceServices::FTraceSessionMetadata& Metadata)
-				{
-					static FName ExcludedMetadata[]
-					{
-						FName("Platform"),
-						FName("AppName"),
-						FName("ProjectName"),
-						FName("ConfigurationType"),
-						FName("TargetType"),
-						FName("BuildVersion"),
-						FName("Branch"),
-						FName("Changelist"),
-						FName("EngineVersion"),
-						FName("CommandLine"),
-						FName("VFSPaths"),
-					};
+	case ETraceStreamType::Custom:
+		StreamTypeText = LOCTEXT("TraceStreamType_Custom", "Custom Stream");
+		break;
 
-					for (int32 Index = 0; Index < UE_ARRAY_COUNT(ExcludedMetadata); ++Index)
-					{
-						if (Metadata.Name == ExcludedMetadata[Index])
-						{
-							return;
-						}
-					}
+	default:
+		StreamTypeText = LOCTEXT("TraceStreamType_Unknown", "Unknown");
+		break;
+	}
 
-					switch (Metadata.Type)
-					{
-						case TraceServices::FTraceSessionMetadata::EType::Int64:
-						{
-							if (OtherMetadata.Len() > 0)
-							{
-								OtherMetadata.Append(TEXT("\n"));
-							}
-							OtherMetadata.Append(Metadata.Name.GetPlainNameString());
-							OtherMetadata.Append(TEXT("="));
-							OtherMetadata.Appendf(TEXT("%lld"), Metadata.Int64Value);
-							break;
-						}
-						case TraceServices::FTraceSessionMetadata::EType::Double:
-						{
-							if (OtherMetadata.Len() > 0)
-							{
-								OtherMetadata.Append(TEXT("\n"));
-							}
-							OtherMetadata.Append(Metadata.Name.GetPlainNameString());
-							OtherMetadata.Append(TEXT("="));
-							OtherMetadata.Appendf(TEXT("%f"), Metadata.DoubleValue);
-							break;
-						}
-						case TraceServices::FTraceSessionMetadata::EType::String:
-						{
-							if (OtherMetadata.Len() > 0)
-							{
-								OtherMetadata.Append(TEXT("\n"));
-							}
-							OtherMetadata.Append(Metadata.Name.GetPlainNameString());
-							OtherMetadata.Append(TEXT("="));
-							OtherMetadata.Append(Metadata.StringValue);
-							break;
-						}
-					}
-				});
+	// We can quickly get the session name and uri.
+	if (TraceStreamType == ETraceStreamType::TraceFile ||
+		TraceStreamType == ETraceStreamType::TraceStore)
+	{
+		SessionNameText = FText::FromString(FPaths::GetBaseFilename(Session.GetName()));
 
-			OtherMetadataText = FText::FromString(FString(OtherMetadata.ToView()));
+		FString Uri(Session.GetName());
+		FPaths::NormalizeFilename(Uri);
+		UriText = FText::FromString(Uri);
+	}
+	else
+	{
+		SessionNameText = FText::FromString(Session.GetName());
+	}
+}
 
-			bIsSessionInfoSet = true;
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SSessionInfoWindow::TryUpdateDiagnosticsInfo(const TraceServices::IAnalysisSession& Session)
+{
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
+	const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(Session);
+	if (!DiagnosticsProvider || !DiagnosticsProvider->IsSessionInfoAvailable())
+	{
+		return false;
+	}
+
+	TraceServices::FSessionInfo SessionInfo = DiagnosticsProvider->GetSessionInfo();
+
+	PlatformText = FText::FromString(SessionInfo.Platform);
+	AppNameText = FText::FromString(SessionInfo.AppName);
+	ProjectNameText = FText::FromString(SessionInfo.ProjectName);
+
+	BuildConfigurationTypeText = FText::FromString(LexToString(SessionInfo.ConfigurationType));
+	BuildTargetTypeText = FText::FromString(LexToString(SessionInfo.TargetType));
+	BuildVersionText = FText::FromString(SessionInfo.BuildVersion);
+	BranchText = FText::FromString(SessionInfo.Branch);
+	ChangelistText = FText::AsNumber(SessionInfo.Changelist, &FNumberFormattingOptions::DefaultNoGrouping());
+
+	EngineVersionText = FText::FromString(SessionInfo.EngineVersion);
+	if (!SessionInfo.EngineVersion.IsEmpty() &&
+		!SessionInfo.BuildVersion.IsEmpty())
+	{
+		// Trim the BuildVersion from the EngineVersion, if it is included and it is the same.
+		int32 Index = SessionInfo.EngineVersion.Find(SessionInfo.BuildVersion, ESearchCase::CaseSensitive);
+		if (Index > 0 && SessionInfo.EngineVersion[Index - 1] == TEXT('-'))
+		{
+			EngineVersionText = FText::FromString(SessionInfo.EngineVersion.Left(Index - 1));
 		}
 	}
+
+	CommandLineText = FText::FromString(SessionInfo.CommandLine);
+
+	TArray<FString> VFSPaths;
+	SessionInfo.VFSPaths.ParseIntoArray(VFSPaths, TEXT(";"), true);
+	int32 NumVFSPaths = 0;
+	TStringBuilder<1024> VFSPathsBuilder;
+	for (FString& Path : VFSPaths)
+	{
+		Path.TrimStartAndEndInline();
+		if (!Path.IsEmpty())
+		{
+			if (NumVFSPaths & 1)
+			{
+				VFSPathsBuilder.Append(TEXT(" \u2192 "));
+			}
+			else if (NumVFSPaths > 0)
+			{
+				VFSPathsBuilder.Append(TEXT("\n"));
+			}
+			++NumVFSPaths;
+			VFSPathsBuilder.Append(Path);
+		}
+	}
+	VFSPathsText = FText::FromString(VFSPathsBuilder.ToString());
+
+	TStringBuilder<1024> OtherMetadata;
+
+	Session.EnumerateMetadata(
+		[&OtherMetadata]
+		(const TraceServices::FTraceSessionMetadata& Metadata)
+		{
+			static FName ExcludedMetadata[]
+			{
+				FName("Platform"),
+				FName("AppName"),
+				FName("ProjectName"),
+				FName("ConfigurationType"),
+				FName("TargetType"),
+				FName("BuildVersion"),
+				FName("Branch"),
+				FName("Changelist"),
+				FName("EngineVersion"),
+				FName("CommandLine"),
+				FName("VFSPaths"),
+			};
+
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(ExcludedMetadata); ++Index)
+			{
+				if (Metadata.Name == ExcludedMetadata[Index])
+				{
+					return;
+				}
+			}
+
+			switch (Metadata.Type)
+			{
+				case TraceServices::FTraceSessionMetadata::EType::Int64:
+				{
+					if (OtherMetadata.Len() > 0)
+					{
+						OtherMetadata.Append(TEXT("\n"));
+					}
+					OtherMetadata.Append(Metadata.Name.GetPlainNameString());
+					OtherMetadata.Append(TEXT("="));
+					OtherMetadata.Appendf(TEXT("%lld"), Metadata.Int64Value);
+					break;
+				}
+				case TraceServices::FTraceSessionMetadata::EType::Double:
+				{
+					if (OtherMetadata.Len() > 0)
+					{
+						OtherMetadata.Append(TEXT("\n"));
+					}
+					OtherMetadata.Append(Metadata.Name.GetPlainNameString());
+					OtherMetadata.Append(TEXT("="));
+					OtherMetadata.Appendf(TEXT("%f"), Metadata.DoubleValue);
+					break;
+				}
+				case TraceServices::FTraceSessionMetadata::EType::String:
+				{
+					if (OtherMetadata.Len() > 0)
+					{
+						OtherMetadata.Append(TEXT("\n"));
+					}
+					OtherMetadata.Append(Metadata.Name.GetPlainNameString());
+					OtherMetadata.Append(TEXT("="));
+					OtherMetadata.Append(Metadata.StringValue);
+					break;
+				}
+			}
+		});
+
+	OtherMetadataText = FText::FromString(FString(OtherMetadata.ToView()));
+
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

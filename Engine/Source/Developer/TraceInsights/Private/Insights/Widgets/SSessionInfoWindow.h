@@ -137,6 +137,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_SessionInfo(const FSpawnTabArgs& Args);
 	void OnSessionInfoTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	void UpdateStreamTypeAndSessionName(const TraceServices::IAnalysisSession& Session);
+	bool TryUpdateDiagnosticsInfo(const TraceServices::IAnalysisSession& Session);
+
 	FText GetStreamTypeText() const { return StreamTypeText; }
 	FText GetSessionNameText() const { return SessionNameText; }
 	FText GetUriText() const { return UriText; }
