@@ -18,6 +18,7 @@
 
 #include "DesktopPlatformModule.h"
 #include "EngineAnalytics.h"
+#include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Interfaces/IPluginManager.h"
@@ -27,6 +28,7 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
 #include "Algo/AllOf.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanManager"
@@ -132,10 +134,32 @@ private:
 
 	void VerifyItems()
 	{
+		// Verification requires packages to be saved on disk for correct reference checking, so prompt the user to save
+		// if there are any unsaved packages. This is important for files that have just been copied into position or
+		// just generated from MHC.
+		constexpr bool bPromptUserToSave = true;
+		constexpr bool bSaveMapPackages = false;
+		constexpr bool bSaveContentPackages = true;
+		constexpr bool bFastSave = false;
+		constexpr bool bNotifyNoPackagesSaved = false;
+		constexpr bool bCanBeDeclined = false;
+		bool bOutPackagesNeededSaving = false;
+		if(!FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, &bOutPackagesNeededSaving))
+		{
+			return;
+		}
+
 		FScopedSlowTask VerifyingTask((CurrentSelection.Num() * 2) + 1, LOCTEXT("VerificationProgressMessage", "Verifying assets..."));
 		VerifyingTask.MakeDialog();
 		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : CurrentSelection)
 		{
+			if (bOutPackagesNeededSaving)
+			{
+			    constexpr bool bForceRescan = true;
+				IAssetRegistry::GetChecked().ScanPathsSynchronous({SelectedItem->AssetData.PackagePath.ToString()}, bForceRescan);
+				UMetaHumanAssetManager::UpdateAssetDependencies(SelectedItem.Get());
+			}
+
 			VerifyingTask.EnterProgressFrame(1, FText::Format(LOCTEXT("LoadingMessage", "Loading {0}."), FText::FromName(SelectedItem->Name)));
 
 			UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
