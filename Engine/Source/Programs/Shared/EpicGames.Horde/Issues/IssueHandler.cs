@@ -64,6 +64,11 @@ namespace EpicGames.Horde.Issues
 		public string NodeName { get; }
 
 		/// <summary>
+		/// Log Channel => Channel Grouping
+		/// </summary>
+		public IReadOnlyDictionary<string, string> ChannelGroups { get; }
+
+		/// <summary>
 		/// Annotations for this node
 		/// </summary>
 		public IReadOnlyDictionary<string, string> NodeAnnotations { get; }
@@ -71,12 +76,13 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public IssueHandlerContext(StreamId streamId, TemplateId templateId, string nodeName, IReadOnlyDictionary<string, string> nodeAnnotations)
+		public IssueHandlerContext(StreamId streamId, TemplateId templateId, string nodeName, IReadOnlyDictionary<string, string> channelGroups, IReadOnlyDictionary<string, string> nodeAnnotations)
 		{
 			StreamId = streamId;
 			TemplateId = templateId;
 			NodeName = nodeName;
 			NodeAnnotations = nodeAnnotations;
+			ChannelGroups = channelGroups;
 		}
 	}
 }

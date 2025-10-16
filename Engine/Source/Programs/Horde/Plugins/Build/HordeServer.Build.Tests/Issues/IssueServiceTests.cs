@@ -163,6 +163,10 @@ namespace HordeServer.Tests.Issues
 
 			BuildConfig buildConfig = new BuildConfig();
 			buildConfig.Projects.Add(projectConfig);
+			buildConfig.Issues = new List<IssueConfig> { new IssueConfig { ChannelGroups = new List<IssueChannelGroupConfig> { 
+			new IssueChannelGroupConfig { Channels = new List<string> { "AssetCheck" } },
+			new IssueChannelGroupConfig { Channels = new List<string> { "LogLinker", "LogBlueprint" } },
+			} } };
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
@@ -2242,6 +2246,66 @@ namespace HordeServer.Tests.Issues
 				{
 					yield return outJsonLogEvent;
 				}
+			}
+		}
+
+		// Parse structured logs to create IssueEvents (and LogEvents for debug purposes)
+		static List<JsonLogEvent> ParseJSONStructuredLogs(string[] jsonStructuredLogs)
+		{
+			List<JsonLogEvent> jsonEvents = new List<JsonLogEvent>();
+			foreach (string jsonStructuredLog in jsonStructuredLogs)
+			{
+				byte[] bytes = Encoding.UTF8.GetBytes(jsonStructuredLog);
+				JsonLogEvent jsonEvent;
+				Assert.IsTrue(JsonLogEvent.TryParse(bytes, out jsonEvent));
+				jsonEvents.Add(jsonEvent);
+			}
+
+			return jsonEvents;
+		}
+
+		[TestMethod]
+		public async Task ChannelGroupingTestAsync()
+		{
+			string[] jsonStructuredLogs =
+			{
+				@"{""time"":""2025-10-15T18:10:10.409Z"",""level"":""Error"",""message"":""AssetCheck: Error: This is an error"",""properties"":{ ""_channel"":{ ""$type"":""Channel"",""$text"":""AssetCheck""},""_severity"":{ ""$type"":""Severity"",""$text"":""Error""} },""format"":""{_channel}: {_severity}: This is an error""}",
+				@"{""time"":""2025-10-15T18:10:11.409Z"",""level"":""Error"",""message"":""LogBlueprint: Error: This is a blueprint error 1"",""properties"":{ ""_channel"":{ ""$type"":""Channel"",""$text"":""LogBlueprint""},""_severity"":{ ""$type"":""Severity"",""$text"":""Error""} },""format"":""{_channel}: {_severity}: This is a blueprint error 1""}",
+				@"{""time"":""2025-10-15T18:10:12.409Z"",""level"":""Error"",""message"":""LogBlueprint: Error: This is a blueprint error 2"",""properties"":{ ""_channel"":{ ""$type"":""Channel"",""$text"":""LogBlueprint""},""_severity"":{ ""$type"":""Severity"",""$text"":""Error""} },""format"":""{_channel}: {_severity}: This is a blueprint error 2""}",
+				@"{""time"":""2025-10-15T18:10:13.409Z"",""level"":""Warning"",""message"":""LogLinker: Error: This is a linker error"",""properties"":{ ""_channel"":{ ""$type"":""Channel"",""$text"":""LogBlueprint""},""_severity"":{ ""$type"":""Severity"",""$text"":""Warning""} },""format"":""{_channel}: {_severity}: This is a linker error""}",
+				@"{""time"":""2025-10-15T18:10:13.409Z"",""level"":""Error"",""message"":""LogOther: Error: This is another error"",""properties"":{ ""_channel"":{ ""$type"":""Channel"",""$text"":""LogOther""},""_severity"":{ ""$type"":""Severity"",""$text"":""Error""} },""format"":""{_channel}: {_severity}: This is another error""}",
+				@"{""time"":""2025-10-15T18:10:13.409Z"",""level"":""Error"",""message"":""NoChannel: Error: This is an error with no channel"",""properties"":{ ""_severity"":{ ""$type"":""Severity"",""$text"":""Error""} },""format"":""{_channel}: {_severity}: This is an error with no channel""}"
+			};
+			//LogBlueprint
+			List<JsonLogEvent> logEvents = ParseJSONStructuredLogs(jsonStructuredLogs);
+
+			// #2
+			// Scenario: Log Channel Grouping
+			// Expected: Issues are generated upon log channel boundaries
+			{
+				IJob job = CreateJob(MainStreamId, 120, "Test Build", Graph);
+				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
+				{
+					foreach (JsonLogEvent outJsonLogEvent in logEvents)
+					{
+						logger.LogJsonLogEvent(outJsonLogEvent);
+					}
+				}
+
+				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+
+				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+				issues = issues.OrderBy(x => x.Summary).ToList();
+				Assert.AreEqual(3, issues.Count);
+
+				Assert.AreEqual("AssetCheck errors in Update Version Files", issues[0].Summary);
+				Assert.AreEqual("Hashed_AssetCheck", issues[0].Fingerprints[0].Type);
+
+				Assert.AreEqual("LogBlueprint errors in Update Version Files", issues[1].Summary);
+				Assert.AreEqual("Hashed_LogBlueprint_LogLinker", issues[1].Fingerprints[0].Type);
+
+				Assert.AreEqual("LogOther errors in Update Version Files", issues[2].Summary);
+				Assert.AreEqual("Hashed", issues[2].Fingerprints[0].Type);
 			}
 		}
 

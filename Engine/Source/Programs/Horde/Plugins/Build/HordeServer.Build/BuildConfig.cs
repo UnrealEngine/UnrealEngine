@@ -21,11 +21,12 @@ using HordeServer.Artifacts;
 using HordeServer.Commits;
 using HordeServer.Configuration;
 using HordeServer.Devices;
-using HordeServer.VersionControl.Perforce;
+using HordeServer.Issues;
 using HordeServer.Plugins;
 using HordeServer.Projects;
 using HordeServer.Streams;
 using HordeServer.Utilities;
+using HordeServer.VersionControl.Perforce;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -90,6 +91,16 @@ namespace HordeServer
 		public string IssueFixedTag { get; set; } = "#horde";
 
 		/// <summary>
+		/// List of build health issue configurations
+		/// </summary>
+		public List<IssueConfig> Issues { get; set; } = new List<IssueConfig>();
+
+		/// <summary>
+		/// Issue channel groupings
+		/// </summary>
+		[JsonIgnore]
+		public IReadOnlyDictionary<string, string> IssueChannelGroups { get; private set; } = null!;
+
 		/// The maximum days since node success to scan for suspects
 		/// </summary>
 		public int IssueFindSuspectsMaxSuccessDays { get; set; } = 14;
@@ -107,6 +118,35 @@ namespace HordeServer
 		{
 			Acl = configOptions.ParentAcl;
 			Streams = Projects.SelectMany(x => x.Streams).ToList();
+
+			Dictionary<string, string> issueChannelGroups = new Dictionary<string, string>();
+			IssueChannelGroups = issueChannelGroups;
+
+			// build up the issue channel groupings
+			Issues.ForEach(ic =>
+			{
+				ic.PostLoad();
+
+				ic.ChannelGroups?.ForEach(group =>
+				{
+					if (group.Channels == null || group.Channels.Count == 0)
+					{
+						return;
+					}
+
+					string channelGroup = String.Join("_", group.Channels);
+
+					group.Channels.ForEach(channel =>
+					{
+						if (String.IsNullOrEmpty(channel) || issueChannelGroups.ContainsKey(channel))
+						{
+							return;
+						}
+
+						issueChannelGroups[channel] = channelGroup;
+					});
+				});
+			});
 
 			_projectLookup.Clear();
 			_streamLookup.Clear();

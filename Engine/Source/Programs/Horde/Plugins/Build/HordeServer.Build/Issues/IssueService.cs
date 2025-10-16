@@ -747,10 +747,12 @@ namespace HordeServer.Issues
 			{
 				throw new ArgumentException($"Unable to retrieve log {step.LogId}");
 			}
+			
+			BuildConfig buildConfig = _buildConfig.CurrentValue;
 
 			// Create the DI container for issue handlers
 			ServiceCollection services = new ServiceCollection();
-			services.AddSingleton(new IssueHandlerContext(job.StreamId, job.TemplateId, node.Name, node.Annotations));
+			services.AddSingleton(new IssueHandlerContext(job.StreamId, job.TemplateId, node.Name, buildConfig.IssueChannelGroups, node.Annotations));
 
 			using ServiceProvider serviceProvider = services.BuildServiceProvider();
 
