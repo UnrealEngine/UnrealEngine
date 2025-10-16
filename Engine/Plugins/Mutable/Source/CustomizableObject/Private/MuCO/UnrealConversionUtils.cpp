@@ -1005,6 +1005,12 @@ namespace UnrealConversionUtils
 			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, Result, BoneNames]()
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
+
+				if (!SkeletalMesh->NeedCPUData(LODIndex))
+				{
+					UE_LOG(LogMutable, Error, TEXT("Unabel to read LOD %d Data from the CPU. Enable bAllowCPUAccess on the Skeletal Mesh %s."), LODIndex, *SkeletalMesh->GetName());
+					return;
+				}
 					
 				if (!Context->OriginalLOD)
 				{
