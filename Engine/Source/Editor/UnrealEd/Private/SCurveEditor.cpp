@@ -3840,6 +3840,9 @@ void SCurveEditor::RefreshDetailsView()
 	//To clean up dangling references
 	EmptyAllSelection();
 	EmptyAllCurveViewModels();
+
+	// Refresh will still happen in the current frame, but it's important to make it asynchronous because its possible the user sets value through property handle multiple times inside an atomic action
+	// Making it synchronous will invalidate property nodes for all the subsequent property handle set value operation.
 	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSPLambda(
 		this,
 		[this](double, float)

@@ -260,6 +260,14 @@ void FIntervalStructCustomization<NumericType>::SetValue(NumericType NewValue, E
 	IPropertyHandle* Handle = (Field == EIntervalField::Min) ? MinValueHandle.Get() : MaxValueHandle.Get();
 	IPropertyHandle* OtherHandle = (Field == EIntervalField::Min) ? MaxValueHandle.Get() : MinValueHandle.Get();
 
+	// This is to guard out 2 cases
+	// a). SSpinBox flushes out any attempted uncommited value during destruction, and Custom Widgets was destructed before IPropertyTypeCustomization(see FDetailPropertyRow)
+	// b). It's possible that the event DetailsView resets its Object gets routed before the event SSpinBox loses user focus, which will commit value.   
+	if (Handle->GetNumOuterObjects() == 0)
+	{
+		return;
+	}
+
 	const TOptional<NumericType> OtherValue = GetValue<NumericType>(OtherHandle);
 	const bool bOutOfRange = OtherValue.IsSet() && ((Field == EIntervalField::Min && NewValue > OtherValue.GetValue()) || (Field == EIntervalField::Max && NewValue < OtherValue.GetValue()));
 
