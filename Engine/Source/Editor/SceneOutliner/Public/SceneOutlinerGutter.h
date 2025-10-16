@@ -62,6 +62,12 @@ protected:
 	FSceneOutlinerVisibilityCache VisibilityCache;
 };
 
+template<>
+struct TWidgetTypeTraits<class SVisibilityWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Widget responsible for managing the visibility for a single item */
 class SVisibilityWidget : public SImage
 {

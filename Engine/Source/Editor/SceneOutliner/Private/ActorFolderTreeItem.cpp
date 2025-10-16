@@ -24,6 +24,12 @@
 
 const FSceneOutlinerTreeItemType FActorFolderTreeItem::Type(&FFolderTreeItem::Type);
 
+template<>
+struct TWidgetTypeTraits<struct SActorFolderTreeLabel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 struct SActorFolderTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SActorFolderTreeLabel) {}

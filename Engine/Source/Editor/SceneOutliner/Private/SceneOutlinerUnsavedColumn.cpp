@@ -12,6 +12,12 @@
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerActorUnsavedColumn"
 
+template<>
+struct TWidgetTypeTraits<class SUnsavedActorWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SUnsavedActorWidget : public SImage
 {
 public:

@@ -10,6 +10,12 @@
 #include "Widgets/Views/STreeView.h"
 #include "Animation/SlateSprings.h"
 
+template<>
+struct TWidgetTypeTraits<class SSceneOutlinerTreeView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSceneOutlinerTreeView : public STreeView< FSceneOutlinerTreeItemPtr >
 {
 public:
@@ -33,6 +39,12 @@ private:
 
 	/** Weak reference to the outliner widget that owns this list */
 	TWeakPtr<SSceneOutliner> SceneOutlinerWeak;
+};
+
+template<>
+struct TWidgetTypeTraits<class SSceneOutlinerTreeRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** Widget that represents a row in the outliner's tree control.  Generates widgets for each column on demand. */
@@ -59,6 +71,7 @@ public:
 	void FlashHighlight();
 
 protected:
+	virtual bool ComputeVolatility() const override;
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;

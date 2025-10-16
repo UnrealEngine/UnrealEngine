@@ -77,6 +77,12 @@ namespace SceneOutliner
 const FSceneOutlinerTreeItemType FWorldTreeItem::Type(&ISceneOutlinerTreeItem::Type);
 TMap<FName, FWorldTreeItem::FContextMenuProviderFunc> FWorldTreeItem::ContextMenuProviders;
 
+template<>
+struct TWidgetTypeTraits<struct SWorldTreeLabel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 struct SWorldTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SWorldTreeLabel) {}
@@ -140,7 +146,7 @@ private:
 	{
 		auto Item = TreeItemPtr.Pin();
 		FText PersistentLevelDisplayName = Item.IsValid() ? FText::FromString(Item->GetWorldName()) : FText();
-		if (Item->CanInteract())
+		if (Item.IsValid() && Item->CanInteract())
 		{
 			return FText::Format(LOCTEXT("WorldLabel_Tooltip", "The {0} level. Double-click to edit World Settings."), PersistentLevelDisplayName);
 		}
@@ -163,9 +169,9 @@ private:
 	FReply HandleDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& PointerEvent) const
 	{
 		auto Item = TreeItemPtr.Pin();
-		if (Item->CanInteract())
+		if (Item.IsValid() && Item->CanInteract())
 		{
-			TreeItemPtr.Pin()->OpenWorldSettings();
+			Item->OpenWorldSettings();
 		}
 		return FReply::Handled();
 	}

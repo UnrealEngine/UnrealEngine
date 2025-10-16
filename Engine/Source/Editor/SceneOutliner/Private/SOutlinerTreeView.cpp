@@ -357,16 +357,21 @@ const float SSceneOutlinerTreeRow::LabelChangedAnimOffsetPercent = 0.2f;
 
 void SSceneOutlinerTreeRow::FlashHighlight()
 {
-    LastHighlightInteractionTime = FSlateApplication::Get().GetCurrentTime();
+	LastHighlightInteractionTime = FSlateApplication::Get().GetCurrentTime();
+	Invalidate(EInvalidateWidgetReason::PaintAndVolatility);
+}
+
+bool SSceneOutlinerTreeRow::ComputeVolatility() const
+{
+	const double CurrentTime = FSlateApplication::Get().GetCurrentTime();
+	const float TimeSinceHighlightInteraction = (float)( CurrentTime - LastHighlightInteractionTime );
+	return TimeSinceHighlightInteraction <= HighlightTargetEffectDuration;
 }
 
 void SSceneOutlinerTreeRow::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	// Call parent implementation.
 	SCompoundWidget::Tick( AllottedGeometry, InCurrentTime, InDeltaTime );
-
-	// We'll draw with the 'focused' look if we're either focused or we have a context menu summoned
-	const bool bShouldAppearFocused = HasKeyboardFocus();
 
 	// Update highlight 'target' effect
 	{
@@ -377,10 +382,16 @@ void SSceneOutlinerTreeRow::Tick( const FGeometry& AllottedGeometry, const doubl
 		HighlightTargetRightSpring.SetTarget( HighlightRightX );
 
 		float TimeSinceHighlightInteraction = (float)( InCurrentTime - LastHighlightInteractionTime );
-		if( TimeSinceHighlightInteraction <= HighlightTargetEffectDuration || bShouldAppearFocused )
+		if( TimeSinceHighlightInteraction <= HighlightTargetEffectDuration)
 		{
 			HighlightTargetLeftSpring.Tick( InDeltaTime );
 			HighlightTargetRightSpring.Tick( InDeltaTime );
+		}
+		else if (const float LastTimeSinceHighlightInteraction = (float)( (InCurrentTime - InDeltaTime) - LastHighlightInteractionTime );
+			LastTimeSinceHighlightInteraction <= HighlightTargetEffectDuration)
+		{
+			// We only want to invalidate once after the highlight animation is done, so if it was shown last frame, we recompute volatility
+			Invalidate(EInvalidateWidgetReason::PaintAndVolatility);
 		}
 	}
 }
@@ -396,9 +407,6 @@ int32 SSceneOutlinerTreeRow::OnPaint( const FPaintArgs& Args, const FGeometry& A
 	ESlateDrawEffect DrawEffects = (bEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 	const double CurrentTime = FSlateApplication::Get().GetCurrentTime();
-
-	// We'll draw with the 'focused' look if we're either focused or we have a context menu summoned
-	const bool bShouldAppearFocused = HasKeyboardFocus();
 
 	// Draw highlight targeting effect
 	const float TimeSinceHighlightInteraction = (float)( CurrentTime - LastHighlightInteractionTime );

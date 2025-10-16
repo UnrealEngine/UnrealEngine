@@ -31,6 +31,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "DetailLayoutBuilder.h"
+#include "Widgets/SInvalidationPanel.h"
 
 DEFINE_LOG_CATEGORY(LogSceneOutliner);
 
@@ -263,55 +264,59 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 
 		+SOverlay::Slot()
 		[
-			SAssignNew( OutlinerTreeView, SSceneOutlinerTreeView, StaticCastSharedRef<SSceneOutliner>(AsShared()) )
+			SNew(SInvalidationPanel)
+			.UseDynamicInvalidation(true)
+			[
+				SAssignNew( OutlinerTreeView, SSceneOutlinerTreeView, StaticCastSharedRef<SSceneOutliner>(AsShared()) )
 
-			// Determined by the mode
-			.SelectionMode( this, &SSceneOutliner::GetSelectionMode )
+				// Determined by the mode
+				.SelectionMode( this, &SSceneOutliner::GetSelectionMode )
 
-			// Point the tree to our array of root-level items.  Whenever this changes, we'll call RequestTreeRefresh()
-			.TreeItemsSource( &RootTreeItems )
+				// Point the tree to our array of root-level items.  Whenever this changes, we'll call RequestTreeRefresh()
+				.TreeItemsSource( &RootTreeItems )
 
-			// Find out when the user selects something in the tree
-			.OnSelectionChanged( this, &SSceneOutliner::OnOutlinerTreeSelectionChanged )
+				// Find out when the user selects something in the tree
+				.OnSelectionChanged( this, &SSceneOutliner::OnOutlinerTreeSelectionChanged )
 
-			// Called when the user double-clicks with LMB on an item in the list
-			.OnMouseButtonDoubleClick( this, &SSceneOutliner::OnOutlinerTreeDoubleClick )
+				// Called when the user double-clicks with LMB on an item in the list
+				.OnMouseButtonDoubleClick( this, &SSceneOutliner::OnOutlinerTreeDoubleClick )
 
-			// Called when the user single-clicks with LMB on an item in the list
-			.OnMouseButtonClick( this, &SSceneOutliner::OnOutlinerTreeSingleClick )
+				// Called when the user single-clicks with LMB on an item in the list
+				.OnMouseButtonClick( this, &SSceneOutliner::OnOutlinerTreeSingleClick )
 
-			// Called when an item is scrolled into view
-			.OnItemScrolledIntoView( this, &SSceneOutliner::OnOutlinerTreeItemScrolledIntoView )
+				// Called when an item is scrolled into view
+				.OnItemScrolledIntoView( this, &SSceneOutliner::OnOutlinerTreeItemScrolledIntoView )
 
-			// Called when an item is expanded or collapsed
-			.OnExpansionChanged(this, &SSceneOutliner::OnItemExpansionChanged)
+				// Called when an item is expanded or collapsed
+				.OnExpansionChanged(this, &SSceneOutliner::OnItemExpansionChanged)
 
-			// Called to child items for any given parent item
-			.OnGetChildren( this, &SSceneOutliner::OnGetChildrenForOutlinerTree )
+				// Called to child items for any given parent item
+				.OnGetChildren( this, &SSceneOutliner::OnGetChildrenForOutlinerTree )
 
-			// Generates the actual widget for a tree item
-			.OnGenerateRow( this, &SSceneOutliner::OnGenerateRowForOutlinerTree ) 
+				// Generates the actual widget for a tree item
+				.OnGenerateRow( this, &SSceneOutliner::OnGenerateRowForOutlinerTree ) 
 
-			// Generates the actual widget for a pinned tree item
-			.OnGeneratePinnedRow(this, &SSceneOutliner::OnGeneratePinnedRowForOutlinerTree)
+				// Generates the actual widget for a pinned tree item
+				.OnGeneratePinnedRow(this, &SSceneOutliner::OnGeneratePinnedRowForOutlinerTree)
 
-			// Use the level viewport context menu as the right click menu for tree items
-			.OnContextMenuOpening(this, &SSceneOutliner::OnOpenContextMenu)
+				// Use the level viewport context menu as the right click menu for tree items
+				.OnContextMenuOpening(this, &SSceneOutliner::OnOpenContextMenu)
 
-			// Header for the tree
-			.HeaderRow( HeaderRowWidget )
+				// Header for the tree
+				.HeaderRow( HeaderRowWidget )
 
-			// Called when an item is expanded or collapsed with the shift-key pressed down
-			.OnSetExpansionRecursive(this, &SSceneOutliner::SetItemExpansionRecursive)
+				// Called when an item is expanded or collapsed with the shift-key pressed down
+				.OnSetExpansionRecursive(this, &SSceneOutliner::SetItemExpansionRecursive)
 
-			// Make it easier to see hierarchies when there are a lot of items
-			.HighlightParentNodesForSelection(true)
+				// Make it easier to see hierarchies when there are a lot of items
+				.HighlightParentNodesForSelection(true)
 
-			// Show the Hierarchy of actors pinned at the top of the tree view
-			.ShouldStackHierarchyHeaders(this, &SSceneOutliner::ShouldStackHierarchyHeaders)
+				// Show the Hierarchy of actors pinned at the top of the tree view
+				.ShouldStackHierarchyHeaders(this, &SSceneOutliner::ShouldStackHierarchyHeaders)
 
-			// Preserve the selection when the selected item is hidden due to a parent collapsing
-			.AllowInvisibleItemSelection(true)
+				// Preserve the selection when the selected item is hidden due to a parent collapsing
+				.AllowInvisibleItemSelection(true)
+			]
 		]
 	];
 
