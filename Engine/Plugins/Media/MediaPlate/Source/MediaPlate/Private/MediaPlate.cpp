@@ -157,6 +157,12 @@ void AMediaPlate::PostRegisterAllComponents()
 	if (IsValid(StaticMeshComponent))
 	{
 		ConditionallyEnableHoldoutComposite();
+
+#if WITH_EDITOR
+		// Update cached "last" members to prevent unnecessary material updates on static mesh edits (see ApplyCurrentMaterial).
+		LastMaterial = StaticMeshComponent->GetMaterial(0);
+		LastOverlayMaterial = StaticMeshComponent->GetOverlayMaterial();
+#endif
 	}
 }
 
