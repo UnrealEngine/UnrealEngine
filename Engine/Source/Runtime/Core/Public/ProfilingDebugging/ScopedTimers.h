@@ -283,10 +283,11 @@ public:
 	explicit FScopedDurationTimeCustomLogger(const TCHAR* InTitle, double& InTotalTime, Func InLogFunc)
 		: Title(InTitle)
 		, LogFunc(InLogFunc)
-		, LocalTime(-FPlatformTime::Seconds())
 		, TotalTime(InTotalTime)
 	{
 		LogFunc(*FString::Printf(TEXT("%s started..."), InTitle));
+
+		LocalTime = -FPlatformTime::Seconds();
 	}
 
 	~FScopedDurationTimeCustomLogger()
