@@ -29,6 +29,11 @@ namespace HordeServer.Issues
 	public class IssueConfig
 	{
 		/// <summary>
+		/// Includes for other configuration files
+		/// </summary>
+		public List<ConfigInclude> Include { get; set; } = new List<ConfigInclude>();
+
+		/// <summary>
 		/// Issue grouping channels
 		/// </summary>
 		public List<IssueChannelGroupConfig>? ChannelGroups { get; set; }
