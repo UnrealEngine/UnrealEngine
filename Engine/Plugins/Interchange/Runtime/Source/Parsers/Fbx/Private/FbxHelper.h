@@ -36,6 +36,11 @@ namespace UE::Interchange
 		struct FFbxHelper
 		{
 		public:
+			explicit FFbxHelper(bool bInKeepFbxNamespace)
+				: bKeepFbxNamespace(bInKeepFbxNamespace)
+			{
+			}
+
 			void Reset() { MaterialNameClashMap.Reset(); }
 			FString GetMeshName(FbxGeometryBase* Mesh) const;
 			FString GetMeshUniqueID(FbxGeometryBase* Mesh) const;
@@ -60,11 +65,14 @@ namespace UE::Interchange
 				*/
 			FString GetFbxNodeHierarchyName(const FbxNode* Node) const;
 
+			void ManageNamespace(FString& ObjectName) const;
+			void ManageNamespaceAndRenameObject(FString& ObjectName, FbxObject* Object) const;
 		protected:
 			FString GetUniqueIDString(const uint64 UniqueID) const;
 
 		private:
 			mutable TMap<FString, const FbxObject*> MaterialNameClashMap;
+			bool bKeepFbxNamespace;
 		};
 
 		void ProcessCustomAttribute(FFbxParser& Parser, UInterchangeBaseNode* UnrealNode, FbxProperty Property, const TOptional<FString>& PayloadKey = TOptional<FString>());
