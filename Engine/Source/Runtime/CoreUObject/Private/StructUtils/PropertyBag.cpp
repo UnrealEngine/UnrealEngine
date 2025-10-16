@@ -2060,11 +2060,6 @@ void FInstancedPropertyBag::CopyMatchingValuesByID(const FInstancedPropertyBag& 
 	}
 }
 
-void FInstancedPropertyBag::CopyMatchingValuesByIDWithOverrides(const FInstancedPropertyBag& NewDescs, TConstArrayView<FGuid> OverriddenPropertyIDs)
-{
-	UE::StructUtils::Private::CopyMatchingValuesByIDWithOverrides(NewDescs.Value, Value, OverriddenPropertyIDs);
-}
-
 void FInstancedPropertyBag::CopyMatchingValuesByName(const FInstancedPropertyBag& Other, TOptional<TConstArrayView<FName>> OptionalPropertyNamesSubset)
 {
 	UE::StructUtils::Private::CopyMatchingValues(
