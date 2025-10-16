@@ -5626,6 +5626,7 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 	ExcludedNonPakExtensions.Add(TEXT("uexp"));
 	ExcludedNonPakExtensions.Add(TEXT("uptnl"));
 	ExcludedNonPakExtensions.Add(TEXT("ushaderbytecode"));
+	ExcludedNonPakExtensions.Add(TEXT("metalmap"));
 #endif
 
 #if DISABLE_NONUFS_INI_WHEN_COOKED
