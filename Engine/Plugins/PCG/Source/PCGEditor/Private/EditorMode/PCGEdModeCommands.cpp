@@ -9,6 +9,7 @@
 #include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
+#include "EditorMode/Tools/Select/PCGSelectTool.h"
 #include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/OutputDeviceNull.h"
@@ -52,6 +53,7 @@ void FPCGEditorModePaletteCommands::RegisterCommands()
 	PCG_CONTEXT_COMMAND_INFO(LoadSplineContextPalette, "Spline", "PCGEditorMode.Context.DrawSpline");
 	PCG_CONTEXT_COMMAND_INFO(LoadPaintContextPalette, "Paint", "PCGEditorMode.Context.Paint");
 	PCG_CONTEXT_COMMAND_INFO(LoadVolumeContextPalette, "Volume", "PCGEditorMode.Context.Volume");
+	PCG_CONTEXT_COMMAND_INFO(LoadSelectContextPalette, "Select", "PCGEditorMode.Context.Select");
 }
 
 #undef PCG_CONTEXT_COMMAND_INFO
@@ -90,6 +92,7 @@ void FPCGEditorModeToolCommands::RegisterCommands()
 	PCG_TOOL_COMMAND_INFO(EnableDrawSurfaceTool, "DrawSurface", "Draw Spline Surface", "Use the '{ToolTag}' tool to build a closed spline representing an area for PCG.", UPCGInteractiveToolSettings_SplineSurface::StaticGetToolTag(), "PCGEditorMode.Tools.DrawSurface");
 	PCG_TOOL_COMMAND_INFO(EnablePaintTool, "Paint", "Paint", "Use the '{ToolTag}' tool to apply PCG points with a brush.", UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag(), "PCGEditorMode.Context.Paint");
 	PCG_TOOL_COMMAND_INFO(EnableVolumeTool, "Volume", "Volume", "Create or updates a volume in the scene using the '{ToolTag}' tool.", UPCGInteractiveToolSettings_Volume::StaticGetToolTag(), "PCGEditorMode.Tools.Volume");
+	PCG_TOOL_COMMAND_INFO(EnableSelectTool, "Select", "Select", "Apply PCG graph to selection using the '{ToolTag}' tool.", UPCGInteractiveToolSettings_Select::StaticGetToolTag(), "PCGEditorMode.Tools.Select");
 }
 
 void FPCGEditorModeToolCommands::RegisterAllToolCommands()
@@ -97,10 +100,12 @@ void FPCGEditorModeToolCommands::RegisterAllToolCommands()
 	FPCGDrawSplineCommands::Register();
 	FPCGPaintCommands::Register();
 	FPCGVolumeCommands::Register();
+	FPCGSelectCommands::Register();
 }
 
 void FPCGEditorModeToolCommands::UnregisterAllToolCommands()
 {
+	FPCGSelectCommands::Unregister();
 	FPCGVolumeCommands::Unregister();
 	FPCGPaintCommands::Unregister();
 	FPCGDrawSplineCommands::Unregister();
@@ -126,6 +131,11 @@ TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetVolumeContextT
 	return {EnableVolumeTool};
 }
 
+TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetSelectContextToolCommands()
+{
+	return { EnableSelectTool };
+}
+
 /**
  * Macro for defining a constructor and a helper function to retrieve 
  * @param ToolCommandClassName The tool's class name
@@ -147,6 +157,7 @@ PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSplineCommands, "DrawSpline", "Draw Spline", UP
 PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSurfaceCommands, "DrawSurface", "Draw Surface", UPCGDrawSplineToolBase);
 PCG_DEFINE_TOOL_COMMANDS(FPCGPaintCommands, "Paint", "Paint", UPCGPaintTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGVolumeCommands, "Volume", "Volume", UPCGVolumeTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGSelectCommands, "Select", "Select", UPCGSelectTool);
 
 #undef PCG_DEFINE_TOOL_COMMANDS
 

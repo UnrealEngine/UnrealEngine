@@ -47,7 +47,9 @@ public:
 	
 	/** Register property watchers and callbacks in here. */
 	virtual void RegisterPropertyWatchers();
-	
+
+	virtual bool CanHandleMultipleActorSelection() const { return false; }
+
 	/** Initializes or finds the working data associated with the data instance identifier.
 	 * If NAME_None, the ToolTag is used as identifier.
 	 * If bAllowRetryAfterInit is true, if the data was properly initialized, it will retry (once) after. Otherwise, it will not.

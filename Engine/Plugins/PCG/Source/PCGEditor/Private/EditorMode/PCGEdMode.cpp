@@ -9,6 +9,7 @@
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
+#include "EditorMode/Tools/Select/PCGSelectTool.h"
 #include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 
 #include "ContextObjectStore.h"
@@ -191,6 +192,11 @@ void UPCGEditorMode::Enter()
 	{
 		UPCGVolumeToolBuilder* VolumeToolBuilder = NewObject<UPCGVolumeToolBuilder>();
 		RegisterTool(ToolManagerCommands.EnableVolumeTool, UPCGInteractiveToolSettings_Volume::StaticGetToolTag().ToString(), VolumeToolBuilder);
+	}
+
+	{
+		UPCGSelectToolBuilder* SelectToolBuilder = NewObject<UPCGSelectToolBuilder>();
+		RegisterTool(ToolManagerCommands.EnableSelectTool, UPCGInteractiveToolSettings_Select::StaticGetToolTag().ToString(), SelectToolBuilder);
 	}
 
 	ToolManager->SelectActiveToolType(EToolSide::Left, "DrawSpline");

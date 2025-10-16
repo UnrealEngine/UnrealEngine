@@ -112,8 +112,10 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::InitActorAndComponent()
 	// - Have a PCG Component with valid working data we want to edit
 	check(!EditActor.IsValid());
 
-	if (SelectedActors.Num() == 1 && SelectedActors[0] && IsWorkingActorCompatible(SelectedActors[0]))
+	const bool HasRightNumberOfSelectedActors = CanHandleMultipleActorSelection() ? (SelectedActors.Num() >= 1) : (SelectedActors.Num() == 1);
+	if (HasRightNumberOfSelectedActors && SelectedActors[0] && IsWorkingActorCompatible(SelectedActors[0]))
 	{
+		//Edit Actor is always the first one.
 		EditActor = SelectedActors[0];
 	}
 	// If we have no selected actor, we spawn a working actor that needs to fulfill the same actor requirements. This actor is fully instantiated when Applied.

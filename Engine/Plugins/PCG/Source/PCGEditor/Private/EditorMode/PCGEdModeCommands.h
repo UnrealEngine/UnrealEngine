@@ -26,6 +26,7 @@ public:
 	TSharedPtr<FUICommandInfo> LoadSplineContextPalette;
 	TSharedPtr<FUICommandInfo> LoadPaintContextPalette;
 	TSharedPtr<FUICommandInfo> LoadVolumeContextPalette;
+	TSharedPtr<FUICommandInfo> LoadSelectContextPalette;
 
 	// @todo_pcg: Selection/Filtering actions.
 
@@ -71,6 +72,10 @@ public:
 	/*** PCG EDITOR MODE TOOLS - Volume Context **/
 	TSharedPtr<FUICommandInfo> EnableVolumeTool;
 	TArray<TSharedPtr<FUICommandInfo>> GetVolumeContextToolCommands();
+
+	/*** PCG EDITOR MODE TOOLS - Select Context **/
+	TSharedPtr<FUICommandInfo> EnableSelectTool;
+	TArray<TSharedPtr<FUICommandInfo>> GetSelectContextToolCommands();
 };
 
 /**
@@ -92,5 +97,6 @@ DECLARE_TOOL_COMMANDS(FPCGDrawSplineCommands);
 DECLARE_TOOL_COMMANDS(FPCGDrawSurfaceCommands);
 DECLARE_TOOL_COMMANDS(FPCGPaintCommands);
 DECLARE_TOOL_COMMANDS(FPCGVolumeCommands);
+DECLARE_TOOL_COMMANDS(FPCGSelectCommands);
 
 #undef DECLARE_TOOL_COMMANDS
