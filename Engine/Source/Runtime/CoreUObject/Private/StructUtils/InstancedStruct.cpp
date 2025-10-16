@@ -151,7 +151,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 	if (Ar.IsLoading())
 	{
 		// UScriptStruct type
-		UScriptStruct* SerializedScriptStruct = nullptr;
+		TObjectPtr<UScriptStruct> SerializedScriptStruct = nullptr;
 		Ar << SerializedScriptStruct;
 		if (SerializedScriptStruct)
 		{

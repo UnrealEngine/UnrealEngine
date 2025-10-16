@@ -359,7 +359,7 @@ FArchive& operator<<(FArchive& Ar, FFieldPath& InOutPropertyPath)
 		}
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::FFieldPathOwnerSerialization || Ar.CustomVer(FReleaseObjectVersion::GUID) >= FReleaseObjectVersion::FFieldPathOwnerSerialization)
 		{
-			UStruct* SerializedOwner = InOutPropertyPath.ResolvedOwner.Get();
+			TObjectPtr<UStruct> SerializedOwner = InOutPropertyPath.ResolvedOwner.Get();
 			Ar << SerializedOwner;
 			InOutPropertyPath.ResolvedOwner = SerializedOwner;
 			if (!SerializedOwner)
