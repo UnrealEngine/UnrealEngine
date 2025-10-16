@@ -2237,10 +2237,18 @@ namespace UE::InterchangeUsdTranslator::Private
 
 			TArray<FTransform> TransformStack = { ParentGlobalTransform };
 			TArray<FPrimPrototypeEntry> PrototypeStack;
-			constexpr bool bTraverseInstanceProxies = true;
-			for (const UE::FUsdPrim& ChildPrim : AssemblyRootPrim.GetFilteredChildren(bTraverseInstanceProxies))
+
+			if (MeshTypeIs(ENaniteAssemblyMeshType::StaticMesh) && AssemblyRootPrim.IsA(TEXT("PointInstancer")))
 			{
-				TraverseImpl(ChildPrim, Info, TransformStack, PrototypeStack);
+				TraversePointInstancerHierarchy(AssemblyRootPrim, Info, TransformStack, PrototypeStack);
+			}
+			else
+			{
+				constexpr bool bTraverseInstanceProxies = true;
+				for (const UE::FUsdPrim& ChildPrim : AssemblyRootPrim.GetFilteredChildren(bTraverseInstanceProxies))
+				{
+					TraverseImpl(ChildPrim, Info, TransformStack, PrototypeStack);
+				}
 			}
 
 			if (!ValidateTraversalResult())
@@ -2280,7 +2288,7 @@ namespace UE::InterchangeUsdTranslator::Private
 				TransformStack.Add(FTransform::Identity);
 				PrototypeStack.Emplace(Prim.GetPrimPath(), PrototypePrim.GetPrimPath(), PrototypeIndex, PrototypePaths.Num());
 
-				TraverseImpl(PrototypePrim, Info, TransformStack, PrototypeStack);
+				TraverseImpl(PrototypePrim, PrototypePrimInfo, TransformStack, PrototypeStack);
 
 				// Pop before entering the next
 				PrototypeStack.Pop();
@@ -2375,7 +2383,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 			while (!CurrentPrim.IsPseudoRoot())
 			{
-				if (CurrentPrim.IsA(TEXT("PointInstancer")))
+				if (CurrentPrim != AssemblyRootPrim && CurrentPrim.IsA(TEXT("PointInstancer")))
 				{
 					UE_LOG(LogUsd, Warning,
 						TEXT("NaniteAssemblyRoot '%s' cannot currently be a descendant of a pointinstancer - '%s'")
