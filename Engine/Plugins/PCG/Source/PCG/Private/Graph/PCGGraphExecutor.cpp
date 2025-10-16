@@ -2232,7 +2232,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToM
 			}
 
 			// If the input does not provide any data, don't add it to the task input.
-			if (!Input.bProvideData)
+			if (!Input.bProvideData || (Input.DownstreamPin.IsSet() && Input.DownstreamPin.GetValue().IsDatalessPin()))
 			{
 				continue;
 			}
