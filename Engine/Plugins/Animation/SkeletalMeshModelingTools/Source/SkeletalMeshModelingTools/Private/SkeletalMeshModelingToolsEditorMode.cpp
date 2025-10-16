@@ -1014,18 +1014,6 @@ bool USkeletalMeshModelingToolsEditorMode::UsesTransformWidget() const
 	return false;
 }
 
-bool USkeletalMeshModelingToolsEditorMode::UsesTransformWidget(UE::Widget::EWidgetMode CheckMode) const
-{
-	// This function determines if the specific widget mode can be used
-	
-	if (GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
-	{
-		return ShouldDrawWidget() && (CheckMode == UE::Widget::WM_Scale || CheckMode == UE::Widget::WM_Translate || CheckMode == UE::Widget::WM_Rotate);
-	}
-	
-	return Super::UsesTransformWidget(CheckMode);
-}
-
 FVector USkeletalMeshModelingToolsEditorMode::GetWidgetLocation() const
 {
 	if (GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
