@@ -20,6 +20,12 @@
 class SBorder;
 class SButton;
 
+template<>
+struct TWidgetTypeTraits<class SExpandableArea>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Represents an expandable area of content            
  */
@@ -139,11 +145,13 @@ public:
 	/**
 	 * Invalidates the style
 	 */
+	UE_DEPRECATED(5.8, "Changing the style needs to update other properties. Use SetStyle if the style has changed")
 	SLATE_API void InvalidateStyle();
 
 	/**
 	 * Invalidates the border brush
 	 */
+	UE_DEPRECATED(5.8, "No need to call this function anymore, use SetBorderBrush")
 	SLATE_API void InvalidateBorderBrush();
 
 	/**
