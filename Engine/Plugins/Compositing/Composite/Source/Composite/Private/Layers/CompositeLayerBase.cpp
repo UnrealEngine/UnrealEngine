@@ -140,3 +140,26 @@ UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(con
 	return InputDecl;
 }
 
+UE::CompositeCore::ResourceId UCompositeLayerBase::FTraversalContext::FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata)
+{
+	int32 TextureIndex = ExternalTextures.IndexOfByPredicate([&InTexture, &InMetadata](const UE::CompositeCore::FExternalTexture& InExternalTexture)
+		{
+			return (InExternalTexture.Texture.Get() == InTexture.Get()) && (InExternalTexture.Metadata == InMetadata);
+		}
+	);
+
+	if (TextureIndex == INDEX_NONE)
+	{
+		ExternalTextures.Add(UE::CompositeCore::FExternalTexture{ MoveTemp(InTexture), MoveTemp(InMetadata) });
+		
+		TextureIndex = ExternalTextures.Num() - 1;
+	}
+
+	return UE::CompositeCore::EXTERNAL_RANGE_START_ID + TextureIndex;
+}
+
+const TArray<UE::CompositeCore::FExternalTexture>& UCompositeLayerBase::FTraversalContext::GetExternalTextures() const
+{
+	return ExternalTextures;
+}
+

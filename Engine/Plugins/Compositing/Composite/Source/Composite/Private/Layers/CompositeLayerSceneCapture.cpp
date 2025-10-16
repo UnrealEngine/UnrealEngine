@@ -92,15 +92,14 @@ bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneR
 
 	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, GetRenderResolution());
 
-	FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
-	ExternalTexture.Texture = CaptureComponent->TextureTarget;
-	ExternalTexture.Metadata.bInvertedAlpha = true;
-	ExternalTexture.Metadata.bDistorted = CaptureComponent->ShowFlags.LensDistortion;
-	ExternalTexture.Metadata.Encoding = UE::CompositeCore::EEncoding::Linear;
+	FResourceMetadata Metadata = {};
+	Metadata.bInvertedAlpha = true;
+	Metadata.bDistorted = CaptureComponent->ShowFlags.LensDistortion;
 
-	const int32 TexIndex = InContext.ExternalTextures.Num() - 1;
+	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);
+
 	FPassInputDecl PassInput;
-	PassInput.Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + TexIndex });
+	PassInput.Set<FPassExternalResourceDesc>({ TexId });
 
 	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 

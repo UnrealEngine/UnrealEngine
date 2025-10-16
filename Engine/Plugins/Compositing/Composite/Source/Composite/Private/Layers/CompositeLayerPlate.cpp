@@ -457,11 +457,9 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 		{
 			if (PassIndex == LastValidPassIndex)
 			{
-				FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
-				ExternalTexture.Texture = GetRenderTargetFn();
-				ExternalTexture.Metadata.bDistorted = true;
-
-				OutputTextureId = EXTERNAL_RANGE_START_ID + static_cast<ResourceId>(InContext.ExternalTextures.Num() - 1);
+				FResourceMetadata Metadata = {};
+				Metadata.bDistorted = true;
+				OutputTextureId = InContext.FindOrCreateExternalTexture(GetRenderTargetFn(), Metadata);
 
 				PrepassProxy->DeclareOutputOverride(OutputTextureId);
 			}
@@ -482,10 +480,9 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 	if (IsValid(Texture))
 	{
 		// Register source texture into the frame work context (so that post-processing passes can refer to it).
-		FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
-		ExternalTexture.Texture = Texture;
-		ExternalTexture.Metadata.bDistorted = true;
-		TextureId = EXTERNAL_RANGE_START_ID + static_cast<ResourceId>(InContext.ExternalTextures.Num() - 1);
+		FResourceMetadata Metadata = {};
+		Metadata.bDistorted = true;
+		TextureId = InContext.FindOrCreateExternalTexture(Texture, Metadata);
 		
 		const ResourceId OriginalTextureId = TextureId;
 

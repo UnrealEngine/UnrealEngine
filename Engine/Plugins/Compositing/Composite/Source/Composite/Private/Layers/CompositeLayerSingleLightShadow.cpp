@@ -249,18 +249,16 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 	FCompositeSingleLightShadowProxy* ShadowProxy;
 	{
 		// Display-resolution scene depth without jitter as an external texture.
-		InContext.ExternalTextures.Add(FExternalTexture{ CachedSceneDepthCapture->TextureTarget, FResourceMetadata{} });
-		const int32 SceneDepthIndex = InContext.ExternalTextures.Num() - 1;
+		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, {});
 
 		// Shadow map texture
-		InContext.ExternalTextures.Add(FExternalTexture{ CachedShadowMapCapture->TextureTarget, FResourceMetadata{} });
-		const int32 ShadowMapIndex = InContext.ExternalTextures.Num() - 1;
+		const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, {});
 
 		// Setup shadow pass inputs
 		FPassInputDeclArray PassInputs;
 		PassInputs.SetNum(2);
-		PassInputs[0].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + SceneDepthIndex });
-		PassInputs[1].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + ShadowMapIndex });
+		PassInputs[0].Set<FPassExternalResourceDesc>({ SceneDepthId });
+		PassInputs[1].Set<FPassExternalResourceDesc>({ ShadowMapId });
 
 		static const TConsoleVariableData<float>* CVarDepthBias = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.CSMDepthBias"));
 		float ShadowDepthBias = CVarDepthBias ? CVarDepthBias->GetValueOnGameThread() : 10.0f;

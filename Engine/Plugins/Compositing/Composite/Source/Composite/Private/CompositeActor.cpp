@@ -172,6 +172,12 @@ namespace UE
 					return {};
 				}
 
+				/**
+				* Register pre-processing passes before SSR branch below to prevent duplicate work.
+				* These passes only run once at the start of a frame (see ApplyPreprocessing call site in FCompositeCoreSceneViewExtension).
+				*/
+				RenderWork.PreprocessingPasses = Context.PreprocessingPasses;
+
 				if (InCompositeActor.bEnableScreenSpaceReflections)
 				{
 					const int32 BranchSourceIndex = BranchLayerIndex - 1;
@@ -202,8 +208,7 @@ namespace UE
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::Tonemap, LayerProxies);
 				}
 
-				RenderWork.ExternalInputs = Context.ExternalTextures;
-				RenderWork.PreprocessingPasses = Context.PreprocessingPasses;
+				RenderWork.ExternalInputs = Context.GetExternalTextures();
 
 				switch (InCompositeActor.MainRenderOutput)
 				{
