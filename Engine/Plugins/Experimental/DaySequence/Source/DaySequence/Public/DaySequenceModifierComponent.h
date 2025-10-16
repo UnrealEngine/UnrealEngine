@@ -305,8 +305,8 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode", EditCondition="Mode==EDaySequenceModifierMode::Volume", EditConditionHides))
 	float BlendAmount;
 
-	/** Defines the amount of time (in seconds) that it takes for blend weight to move across the full range (0.0, 1.0) when Mode == EDaySequenceModifierMode::Time. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode", EditCondition="Mode==EDaySequenceModifierMode::Time", EditConditionHides))
+	/** Defines the amount of time (in seconds) that it takes for the blend weight to reach the target weight */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode"))
 	float BlendTime;
 
 	/** User specified blend weight. The final blend weight is determined by BlendPolicy. */
@@ -390,6 +390,8 @@ private:
 
 	/** Used by UpdateInternalBlendWeight to compute time delta between InternalBlendWeight updates. */
 	float TimedBlendingLastUpdated;
+	float TimedBlendingStartWeight;
+	float TimedBlendingTargetWeight;
 	
 	/**
 	 * Creates and adds or marks for preserve all subsections that the modifier is responsible for.
