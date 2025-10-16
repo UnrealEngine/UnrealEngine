@@ -163,10 +163,10 @@ namespace HordeServer.Tests.Issues
 
 			BuildConfig buildConfig = new BuildConfig();
 			buildConfig.Projects.Add(projectConfig);
-			buildConfig.Issues = new List<IssueConfig> { new IssueConfig { ChannelGroups = new List<IssueChannelGroupConfig> { 
-			new IssueChannelGroupConfig { Channels = new List<string> { "AssetCheck" } },
-			new IssueChannelGroupConfig { Channels = new List<string> { "LogLinker", "LogBlueprint" } },
-			} } };
+			buildConfig.Issues = new IssueConfig { ChannelGroups = new List<IssueChannelGroupConfig> { 
+				new IssueChannelGroupConfig { Channels = new List<string> { "AssetCheck" } },
+				new IssueChannelGroupConfig { Channels = new List<string> { "LogLinker", "LogBlueprint" } },
+			} };
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);

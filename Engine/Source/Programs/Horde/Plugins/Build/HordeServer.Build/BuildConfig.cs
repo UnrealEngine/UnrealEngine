@@ -91,9 +91,9 @@ namespace HordeServer
 		public string IssueFixedTag { get; set; } = "#horde";
 
 		/// <summary>
-		/// List of build health issue configurations
+		/// Build health issue configurations
 		/// </summary>
-		public List<IssueConfig> Issues { get; set; } = new List<IssueConfig>();
+		public IssueConfig? Issues { get; set; }
 
 		/// <summary>
 		/// Issue channel groupings
@@ -124,28 +124,25 @@ namespace HordeServer
 			IssueChannelGroups = issueChannelGroups;
 
 			// build up the issue channel groupings
-			Issues.ForEach(ic =>
-			{
-				ic.PostLoad();
+			Issues?.PostLoad();
 
-				ic.ChannelGroups?.ForEach(group =>
+			Issues?.ChannelGroups?.ForEach(group =>
+			{
+				if (group.Channels == null || group.Channels.Count == 0)
 				{
-					if (group.Channels == null || group.Channels.Count == 0)
+					return;
+				}
+
+				string channelGroup = String.Join("_", group.Channels);
+
+				group.Channels.ForEach(channel =>
+				{
+					if (String.IsNullOrEmpty(channel) || issueChannelGroups.ContainsKey(channel))
 					{
 						return;
 					}
 
-					string channelGroup = String.Join("_", group.Channels);
-
-					group.Channels.ForEach(channel =>
-					{
-						if (String.IsNullOrEmpty(channel) || issueChannelGroups.ContainsKey(channel))
-						{
-							return;
-						}
-
-						issueChannelGroups[channel] = channelGroup;
-					});
+					issueChannelGroups[channel] = channelGroup;
 				});
 			});
 
