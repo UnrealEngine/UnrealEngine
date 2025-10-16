@@ -83,7 +83,7 @@ void RenderMaterial_FX::BlitTo(FRHICommandListImmediate& RHI, UTextureRenderTarg
 	FTextureRenderTarget2DResource* RTRes = (FTextureRenderTarget2DResource*)RenderTarget->GetRenderTargetResource();
 	check(RTRes);
 
-	FTextureRHIRef TextureRHI = RTRes->GetTextureRHI();
+	FTextureRHIRef TextureRHI = RTRes->GetShaderResourceTexture();
 	check(TextureRHI);
 
 	TextureRHI->SetName(FName(*RenderTarget->GetName()));
