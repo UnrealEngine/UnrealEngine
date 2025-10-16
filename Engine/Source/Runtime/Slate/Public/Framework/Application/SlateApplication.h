@@ -1562,6 +1562,10 @@ public:
 	SLATE_API void SetAllowTooltips(bool bCanShow);
 	SLATE_API bool GetAllowTooltips() const;
 	
+	/** Setter and getter for the touch simulation */
+	SLATE_API void SetIsFakeTouch(bool bInIsFakingTouch);
+	SLATE_API bool SetIsFakeTouch() const;
+
 	bool IsRenderingOffScreen() const { return bRenderOffScreen; }
 
 public:

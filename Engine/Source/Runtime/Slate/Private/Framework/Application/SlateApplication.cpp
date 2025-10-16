@@ -4078,6 +4078,16 @@ bool FSlateApplication::GetAllowTooltips() const
 	return bEnableTooltips;
 }
 
+void FSlateApplication::SetIsFakeTouch(bool bInIsFakingTouch)
+{
+	bIsFakingTouch = bInIsFakingTouch;
+}
+
+bool FSlateApplication::SetIsFakeTouch() const
+{
+	return bIsFakingTouch;
+}
+
 UE::Slate::FDeprecateVector2DResult FSlateApplication::CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode) const
 {
 	// first use the CalculatePopupWindowPosition and if cursor is not inside it, proceed with it to avoid behavior change.
