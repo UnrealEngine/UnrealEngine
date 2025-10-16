@@ -16,9 +16,10 @@ struct FSessionInfo
 	FString Platform;
 	FString AppName;
 	FString ProjectName;
-	FString CommandLine;
-	FString Branch;
+	FString EngineVersion;
 	FString BuildVersion;
+	FString Branch;
+	FString CommandLine;
 	FString VFSPaths;
 	uint32 Changelist = 0;
 	EBuildConfiguration ConfigurationType = EBuildConfiguration::Unknown;

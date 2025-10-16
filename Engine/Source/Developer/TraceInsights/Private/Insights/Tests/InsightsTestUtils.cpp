@@ -24,7 +24,6 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInsightsTestUtils::FInsightsTestUtils(FAutomationTestBase* InTest) :
@@ -399,10 +398,12 @@ bool FInsightsTestUtils::GetMetadata(const FString& TraceFilePath, TMap<FString,
 		OutMetadata.Add("ProjectName", SessionInfo.ProjectName);
 		OutMetadata.Add("Branch", SessionInfo.Branch);
 		OutMetadata.Add("BuildVersion", SessionInfo.BuildVersion);
+		OutMetadata.Add("EngineVersion", SessionInfo.EngineVersion);
 		OutMetadata.Add("Changelist", FString::FromInt(SessionInfo.Changelist));
 		OutMetadata.Add("BuildConfigurationType", LexToString(SessionInfo.ConfigurationType));
 		OutMetadata.Add("BuildTargetType", LexToString(SessionInfo.TargetType));
 		OutMetadata.Add("CommandLine", SessionInfo.CommandLine);
+		OutMetadata.Add("VFSPaths", SessionInfo.VFSPaths);
 
 		return true;
 	}

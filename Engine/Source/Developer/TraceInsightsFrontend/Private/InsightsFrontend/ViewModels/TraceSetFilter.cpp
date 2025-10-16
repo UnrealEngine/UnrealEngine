@@ -149,9 +149,52 @@ FTraceFilterByBuildTarget::FTraceFilterByBuildTarget()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FTraceFilterByBuildVersion::FTraceFilterByBuildVersion()
+{
+	ToggleAllActionTooltip = LOCTEXT("FilterByBuildVersion_ToggleAll_Tooltip", "Shows or hides all build versions.");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FTraceFilterByBranch::FTraceFilterByBranch()
 {
 	ToggleAllActionTooltip = LOCTEXT("FilterByBranch_ToggleAll_Tooltip", "Shows or hides traces for all branches.");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FTraceFilterByChangelist::FTraceFilterByChangelist()
+{
+	ToggleAllActionTooltip = LOCTEXT("FilterByChangelist_ToggleAll_Tooltip", "Shows or hides traces of all changelists.");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceFilterByChangelist::AddDefaultValues(TArray<uint8>& InOutDefaultValues) const
+{
+	for (uint8 ChangelistCategory = 0; ChangelistCategory < (uint8)EChangelistCategory::InvalidOrMax; ++ChangelistCategory)
+	{
+		InOutDefaultValues.Add(ChangelistCategory);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FTraceFilterByChangelist::ValueToText(const uint8 InValue) const
+{
+	switch ((EChangelistCategory)InValue)
+	{
+	case EChangelistCategory::Zero:    return LOCTEXT("FilterByChangelist_Zero", "0");
+	case EChangelistCategory::NotZero: return LOCTEXT("FilterByChangelist_NotZero", "!= 0");
+	default:                           return UndefinedValueLabel;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FTraceFilterByEngineVersion::FTraceFilterByEngineVersion()
+{
+	ToggleAllActionTooltip = LOCTEXT("FilterByEngineVersion_ToggleAll_Tooltip", "Shows or hides all engine versions.");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -212,13 +255,6 @@ FText FTraceFilterByStatus::ValueToText(const bool InValue) const
 	{
 		return LOCTEXT("FilterByStatus_Offline", "Offline");
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FTraceFilterByVersion::FTraceFilterByVersion()
-{
-	ToggleAllActionTooltip = LOCTEXT("FilterByVersion_ToggleAll_Tooltip", "Shows or hides all versions.");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

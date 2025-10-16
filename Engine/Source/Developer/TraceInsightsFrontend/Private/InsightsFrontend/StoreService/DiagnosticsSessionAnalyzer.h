@@ -24,9 +24,11 @@ struct FDiagnosticsSessionAnalyzer : public UE::Trace::IAnalyzer
 	FString Platform;
 	FString AppName;
 	FString ProjectName;
-	FString CommandLine;
-	FString Branch;
 	FString BuildVersion;
+	FString Branch;
+	FString EngineVersion;
+	FString CommandLine;
+	FString VFSPaths;
 	uint32 Changelist = 0;
 	EBuildConfiguration ConfigurationType = EBuildConfiguration::Unknown;
 	EBuildTargetType TargetType = EBuildTargetType::Unknown;

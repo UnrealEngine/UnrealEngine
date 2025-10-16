@@ -35,9 +35,11 @@ struct FStoreBrowserTraceInfo
 	FString Platform;
 	FString AppName;
 	FString ProjectName;
-	FString CommandLine;
-	FString Branch;
 	FString BuildVersion;
+	FString Branch;
+	FString EngineVersion;
+	FString CommandLine;
+	FString VFSPaths;
 	uint32 Changelist;
 	EBuildConfiguration ConfigurationType = EBuildConfiguration::Unknown;
 	EBuildTargetType TargetType = EBuildTargetType::Unknown;

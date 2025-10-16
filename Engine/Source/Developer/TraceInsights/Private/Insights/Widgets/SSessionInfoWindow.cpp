@@ -205,7 +205,7 @@ void SSessionInfoWindow::AddInfoLine(TSharedPtr<SVerticalBox> InVerticalBox,
 {
 	InVerticalBox->AddSlot()
 		.AutoHeight()
-		.Padding(16.0f, 0.0f, 16.0f, 0.0f)
+		.Padding(16.0f, 4.0f, 16.0f, 4.0f)
 		[
 			SNew(SHorizontalBox)
 			.Visibility(this, InVisibilityMethodPtr)
@@ -217,7 +217,7 @@ void SSessionInfoWindow::AddInfoLine(TSharedPtr<SVerticalBox> InVerticalBox,
 			.Padding(0.0f)
 			[
 				SNew(SBox)
-				.Padding(FMargin(0.0f, 8.0f, 16.0f, 4.0f))
+				.Padding(FMargin(0.0f, 4.0f, 16.0f, 0.0f))
 				.HAlign(HAlign_Right)
 				.MinDesiredWidth(160.0f)
 				[
@@ -230,7 +230,7 @@ void SSessionInfoWindow::AddInfoLine(TSharedPtr<SVerticalBox> InVerticalBox,
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Top)
 			.FillWidth(1.0f)
-			.Padding(FMargin(0.0f, 4.0f, 0.0f, 4.0f))
+			.Padding(0.0f)
 			[
 				CreateTextBox(TAttribute<FText>(this, InGetTextMethodPtr), bMultiLine)
 			]
@@ -299,12 +299,14 @@ TSharedRef<SDockTab> SSessionInfoWindow::SpawnTab_SessionInfo(const FSpawnTabArg
 	AddInfoLine(VerticalBox, LOCTEXT("Platform_HeaderText",			"Platform"),			&SSessionInfoWindow::GetPlatformText,		&SSessionInfoWindow::IsVisiblePlatformText);
 	AddInfoLine(VerticalBox, LOCTEXT("AppName_HeaderText",			"Application Name"),	&SSessionInfoWindow::GetAppNameText,		&SSessionInfoWindow::IsVisibleAppNameText);
 	AddInfoLine(VerticalBox, LOCTEXT("ProjectName_HeaderText",		"Project Name"),		&SSessionInfoWindow::GetProjectNameText,	&SSessionInfoWindow::IsVisibleProjectNameText);
-	AddInfoLine(VerticalBox, LOCTEXT("Branch_HeaderText",			"Branch"),				&SSessionInfoWindow::GetBranchText,			&SSessionInfoWindow::IsVisibleBranchText);
-	AddInfoLine(VerticalBox, LOCTEXT("BuildVersion_HeaderText",		"Build Version"),		&SSessionInfoWindow::GetBuildVersionText,	&SSessionInfoWindow::IsVisibleBuildVersionText);
-	AddInfoLine(VerticalBox, LOCTEXT("Changelist_HeaderText",		"Changelist"),			&SSessionInfoWindow::GetChangelistText,		&SSessionInfoWindow::IsVisibleChangelistText);
 	AddInfoLine(VerticalBox, LOCTEXT("BuildConfig_HeaderText",		"Build Config"),		&SSessionInfoWindow::GetBuildConfigText,	&SSessionInfoWindow::IsVisibleBuildConfigText);
 	AddInfoLine(VerticalBox, LOCTEXT("BuildTarget_HeaderText",		"Build Target"),		&SSessionInfoWindow::GetBuildTargetText,	&SSessionInfoWindow::IsVisibleBuildTargetText);
+	AddInfoLine(VerticalBox, LOCTEXT("BuildVersion_HeaderText",		"Build Version"),		&SSessionInfoWindow::GetBuildVersionText,	&SSessionInfoWindow::IsVisibleBuildVersionText);
+	AddInfoLine(VerticalBox, LOCTEXT("Branch_HeaderText",			"Branch"),				&SSessionInfoWindow::GetBranchText,			&SSessionInfoWindow::IsVisibleBranchText);
+	AddInfoLine(VerticalBox, LOCTEXT("Changelist_HeaderText",		"Changelist"),			&SSessionInfoWindow::GetChangelistText,		&SSessionInfoWindow::IsVisibleChangelistText);
+	AddInfoLine(VerticalBox, LOCTEXT("EngineVersion_HeaderText",	"Engine Version"),		&SSessionInfoWindow::GetEngineVersionText,	&SSessionInfoWindow::IsVisibleEngineVersionText);
 	AddInfoLine(VerticalBox, LOCTEXT("CommandLine_HeaderText",		"Command Line"),		&SSessionInfoWindow::GetCommandLineText,	&SSessionInfoWindow::IsVisibleCommandLineText, true);
+	AddInfoLine(VerticalBox, LOCTEXT("VFSPaths_HeaderText",			"VFS Paths"),			&SSessionInfoWindow::GetVFSPathsText,		&SSessionInfoWindow::IsVisibleVFSPathsText, true);
 	AddInfoLine(VerticalBox, LOCTEXT("OtherMetadata_HeaderText",	"Other Metadata"),		&SSessionInfoWindow::GetOtherMetadataText,	&SSessionInfoWindow::IsVisibleOtherMetadataText, true);
 	AddInfoLine(VerticalBox, LOCTEXT("StreamType_HeaderText",		"Stream Type"),			&SSessionInfoWindow::GetStreamTypeText,		&SSessionInfoWindow::IsAlwaysVisible);
 
@@ -407,12 +409,14 @@ void SSessionInfoWindow::Tick(const FGeometry& AllottedGeometry, const double In
 		PlatformText = FText::GetEmpty();
 		AppNameText = FText::GetEmpty();
 		ProjectNameText = FText::GetEmpty();
-		BranchText = FText::GetEmpty();
-		BuildVersionText = FText::GetEmpty();
-		ChangelistText = FText::GetEmpty();
 		BuildConfigurationTypeText = FText::GetEmpty();
 		BuildTargetTypeText = FText::GetEmpty();
+		BuildVersionText = FText::GetEmpty();
+		BranchText = FText::GetEmpty();
+		ChangelistText = FText::GetEmpty();
+		EngineVersionText = FText::GetEmpty();
 		CommandLineText = FText::GetEmpty();
+		VFSPathsText = FText::GetEmpty();
 		OtherMetadataText = FText::GetEmpty();
 	}
 
@@ -426,15 +430,53 @@ void SSessionInfoWindow::Tick(const FGeometry& AllottedGeometry, const double In
 		if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
 		{
 			TraceServices::FSessionInfo SessionInfo = DiagnosticsProvider->GetSessionInfo();
+
 			PlatformText = FText::FromString(SessionInfo.Platform);
 			AppNameText = FText::FromString(SessionInfo.AppName);
 			ProjectNameText = FText::FromString(SessionInfo.ProjectName);
-			BranchText = FText::FromString(SessionInfo.Branch);
-			BuildVersionText = FText::FromString(SessionInfo.BuildVersion);
-			ChangelistText = FText::AsNumber(SessionInfo.Changelist, &FNumberFormattingOptions::DefaultNoGrouping());
+
 			BuildConfigurationTypeText = FText::FromString(LexToString(SessionInfo.ConfigurationType));
 			BuildTargetTypeText = FText::FromString(LexToString(SessionInfo.TargetType));
+			BuildVersionText = FText::FromString(SessionInfo.BuildVersion);
+			BranchText = FText::FromString(SessionInfo.Branch);
+			ChangelistText = FText::AsNumber(SessionInfo.Changelist, &FNumberFormattingOptions::DefaultNoGrouping());
+
+			EngineVersionText = FText::FromString(SessionInfo.EngineVersion);
+			if (!SessionInfo.EngineVersion.IsEmpty() &&
+				!SessionInfo.BuildVersion.IsEmpty())
+			{
+				// Trim the BuildVersion from the EngineVersion, if it is included and it is the same.
+				int32 Index = SessionInfo.EngineVersion.Find(SessionInfo.BuildVersion, ESearchCase::CaseSensitive);
+				if (Index > 0 && SessionInfo.EngineVersion[Index - 1] == TEXT('-'))
+				{
+					EngineVersionText = FText::FromString(SessionInfo.EngineVersion.Left(Index - 1));
+				}
+			}
+
 			CommandLineText = FText::FromString(SessionInfo.CommandLine);
+
+			TArray<FString> VFSPaths;
+			SessionInfo.VFSPaths.ParseIntoArray(VFSPaths, TEXT(";"), true);
+			int32 NumVFSPaths = 0;
+			TStringBuilder<1024> VFSPathsBuilder;
+			for (FString& Path : VFSPaths)
+			{
+				Path.TrimStartAndEndInline();
+				if (!Path.IsEmpty())
+				{
+					if (NumVFSPaths & 1)
+					{
+						VFSPathsBuilder.Append(TEXT(" \u2192 "));
+					}
+					else if (NumVFSPaths > 0)
+					{
+						VFSPathsBuilder.Append(TEXT("\n"));
+					}
+					++NumVFSPaths;
+					VFSPathsBuilder.Append(Path);
+				}
+			}
+			VFSPathsText = FText::FromString(VFSPathsBuilder.ToString());
 
 			TStringBuilder<1024> OtherMetadata;
 
@@ -445,12 +487,14 @@ void SSessionInfoWindow::Tick(const FGeometry& AllottedGeometry, const double In
 						FName("Platform"),
 						FName("AppName"),
 						FName("ProjectName"),
-						FName("Branch"),
-						FName("BuildVersion"),
-						FName("Changelist"),
 						FName("ConfigurationType"),
 						FName("TargetType"),
+						FName("BuildVersion"),
+						FName("Branch"),
+						FName("Changelist"),
+						FName("EngineVersion"),
 						FName("CommandLine"),
+						FName("VFSPaths"),
 					};
 
 					for (int32 Index = 0; Index < UE_ARRAY_COUNT(ExcludedMetadata); ++Index)

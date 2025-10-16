@@ -57,16 +57,17 @@ bool FDiagnosticsSessionAnalyzer::OnEvent(uint16 RouteId, EStyle, const FOnEvent
 		EventData.GetString("Platform", Platform);
 		EventData.GetString("AppName", AppName);
 		EventData.GetString("ProjectName", ProjectName);
-		EventData.GetString("CommandLine", CommandLine);
-		EventData.GetString("Branch", Branch);
 		EventData.GetString("BuildVersion", BuildVersion);
+		EventData.GetString("Branch", Branch);
+		EventData.GetString("EngineVersion", EngineVersion);
+		EventData.GetString("CommandLine", CommandLine);
+		EventData.GetString("VFSPaths", VFSPaths);
 		Changelist = EventData.GetValue<uint32>("Changelist", 0);
-		ConfigurationType = (EBuildConfiguration) EventData.GetValue<uint8>("ConfigurationType");
-		TargetType = (EBuildTargetType) EventData.GetValue<uint8>("TargetType");
-
+		ConfigurationType = (EBuildConfiguration)EventData.GetValue<uint8>("ConfigurationType");
+		TargetType = (EBuildTargetType)EventData.GetValue<uint8>("TargetType");
 		return false;
-	};
 	}
+	} // switch
 
 	return true;
 }
