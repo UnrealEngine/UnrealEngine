@@ -50,7 +50,7 @@ namespace UE::Mutable::Private
         CO_PARAMETER,
         PR_PARAMETER,
 		IM_PARAMETER,
-		SK_PARAMETER,
+		ME_PARAMETER,
 		ST_PARAMETER,
     	MA_PARAMETER,
     	MI_PARAMETER,
@@ -223,7 +223,6 @@ namespace UE::Mutable::Private
 		//! Apply linear transform to Image content. Resulting samples outside the original image are tiled.
 		IM_TRANSFORM,
 
-        /** Convert an FIamge in Passthrough Parameter mode to an FImage with data. */
     	IM_PARAMETER_CONVERT,
 
     	//! External operation
@@ -313,9 +312,6 @@ namespace UE::Mutable::Private
 
     	//! External operation
     	ME_EXTERNAL,
-
-        /** Select a Mesh Section from a Skeletal Mesh. */
-    	ME_SKELETALMESH_BREAK,
 
         //-----------------------------------------------------------------------------------------
         // Instance operations
@@ -496,10 +492,10 @@ namespace UE::Mutable::Private
 			LIST_UINT32_ADDRESS ImageParameterAddress;
 		};
 
-    	struct MeshSkeletalMeshBreakArgs
-    	{
-    		ADDRESS SkeletalMeshParameter;
-    		uint8 LOD = 0;
+		struct MeshParameterArgs
+		{
+			ADDRESS variable;
+			uint8 LOD = 0;
 			uint8 Section = 0;
 			uint32 MeshID = 0;
 		};
@@ -1208,7 +1204,6 @@ namespace UE::Mutable::Private
 		Matrix,
 		Material,
 		InstancedStruct,
-		SkeletalMesh,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,

@@ -38,7 +38,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Color,			},	// CO_PARAMETER
 		{ EDataType::Projector,		},	// PR_PARAMETER
 		{ EDataType::Image,			},	// IM_PARAMETER
-		{ EDataType::SkeletalMesh,	},	// SK_PARAMETER
+		{ EDataType::Mesh,			},	// ME_PARAMETER
 		{ EDataType::String,			},	// ST_PARAMETER
 		{ EDataType::Matrix,			},	// MA_PARAMETER
 		{ EDataType::Material,		},	// MI_PARAMETER
@@ -142,7 +142,6 @@ namespace UE::Mutable::Private
 		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHMESH
 		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHBONE
 		{ EDataType::Mesh,			},	// ME_EXTERNAL
-		{ EDataType::Mesh,			},	// ME_SKELETALMESH_BREAK
 
 		{ EDataType::Instance,		},	// IN_ADDMESH
 		{ EDataType::Instance,		},	// IN_ADDIMAGE
@@ -201,7 +200,7 @@ namespace UE::Mutable::Private
         case EOpType::CO_PARAMETER:
         case EOpType::PR_PARAMETER:
 		case EOpType::IM_PARAMETER:
-		case EOpType::SK_PARAMETER:
+		case EOpType::ME_PARAMETER:
 		case EOpType::MA_PARAMETER:
 		case EOpType::MI_PARAMETER:
 		case EOpType::IS_PARAMETER:
@@ -839,14 +838,7 @@ namespace UE::Mutable::Private
 			f(args.Matrix);
 			break;
 		}
-
-        case EOpType::ME_SKELETALMESH_BREAK:
-        {
-        	OP::MeshSkeletalMeshBreakArgs args = program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(at);
-        	f(args.SkeletalMeshParameter);
-        	break;
-        }
-        
+        	
         //-------------------------------------------------------------------------------------
         case EOpType::IN_ADDMESH:
         case EOpType::IN_ADDIMAGE:

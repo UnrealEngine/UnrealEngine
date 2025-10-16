@@ -369,7 +369,6 @@ namespace UE::Mutable::Private
 				case EDataType::Layout:		
 				case EDataType::Material:		
 				case EDataType::InstancedStruct:		
-				case EDataType::SkeletalMesh:		
 					break;
 
 				default:
@@ -389,7 +388,7 @@ namespace UE::Mutable::Private
 			case EOpType::CO_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::PR_PARAMETER:
-			case EOpType::SK_PARAMETER:
+			case EOpType::ME_PARAMETER:
 			case EOpType::IM_PARAMETER:
 			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
@@ -1987,16 +1986,6 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-
-			case EOpType::ME_SKELETALMESH_BREAK:
-				{
-					OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.SkeletalMeshParameter, Item));
-
-					StoreNone(Item);
-					break;
-				}
-			
 			
 			case EOpType::IM_REFERENCE:
 				{

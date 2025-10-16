@@ -48,10 +48,10 @@ namespace UE::Mutable::Private
         Projector,
 
 		/** An externally provided image. */
-		Texture,
+		Image,
 
 		/** An externally provided mesh. */
-		SkeletalMesh,
+		Mesh,
 		
 		/** An externally provided material*/
     	Material,
@@ -316,23 +316,24 @@ namespace UE::Mutable::Private
 								float ProjectionAngle,
 								const FRangeIndex*  RangePosition=nullptr );
 
-        //! Return the value of a Texture parameter.
-        //! \pre The parameter specified by index is a Texture.
-        //! \param Index Index of the parameter from 0 to GetCount()-1
-		//! \param Pos Only for multidimensional parameters: relevant position to set in the ranges
-	    //! \return The UTexture specified when setting the image value (\see SetTextureValue)
-		UE_API UTexture* GetTextureValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
+        //! Return the value of an image parameter.
+        //! \pre The parameter specified by index is a T_IMAGE.
+        //! \param index Index of the parameter from 0 to GetCount()-1
+		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
+	    //! \return The externalId specified when setting the image value (\see SetImageValue)
+		UE_API UTexture* GetImageValue( int32 Index, const FRangeIndex* Pos = nullptr) const;
 
 		/** */
-		UE_API USkeletalMesh* GetSkeletalMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
+		UE_API USkeletalMesh* GetMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
 
-        //! If the parameter is of the Texture type, set its value.
-        //! \param Index Index of the parameter from 0 to GetCount()-1
-        //! \param Pos Only for multidimensional parameters: relevant position to set in the ranges
-		UE_API void SetTextureValue(int32 Index, UTexture* Value, const FRangeIndex* Pos = nullptr);
+        //! If the parameter is of the image type, set its value.
+        //! \param index Index of the parameter from 0 to GetCount()-1
+        //! \param externalId Application-specific id used to identify this image during replication.
+		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
+		UE_API void SetImageValue( int32 Index, UTexture* externalId, const FRangeIndex* = nullptr);
 
 		/** */
-		UE_API void SetSkeletalMeshValue(int32 Index, USkeletalMesh* Value, const FRangeIndex* = nullptr);
+		UE_API void SetMeshValue(int32 Index, USkeletalMesh* externalId, const FRangeIndex* = nullptr);
 
         //! Return the value of a float parameter.
         //! \pre The parameter specified by index is a T_FLOAT.

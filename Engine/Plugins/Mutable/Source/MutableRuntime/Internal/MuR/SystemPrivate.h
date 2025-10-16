@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "SkeletalMesh.h"
 #include "MuR/MemoryCounters.h"
 #include "MuR/System.h"
 
@@ -499,7 +498,6 @@ namespace UE::Mutable::Private
 		TMemoryTrackedArray<FVector4f> ColorResults;
 		TMemoryTrackedArray<TResourceResult<FImage>> ImageResults;
 		TMemoryTrackedArray<TResourceResult<FMesh>> MeshResults;
-		TMemoryTrackedArray<TSharedPtr<const FSkeletalMesh>> SkeletalMeshResults;
 		TMemoryTrackedArray<TSharedPtr<const FLayout>> LayoutResults;
 		TMemoryTrackedArray<TSharedPtr<const FInstance>> InstanceResults;
 		TMemoryTrackedArray<FProjector> ProjectorResults;
@@ -561,7 +559,6 @@ namespace UE::Mutable::Private
 				ImageResults.Emplace();
 				LayoutResults.Add(nullptr);
 				MeshResults.Emplace();
-				SkeletalMeshResults.Emplace();
 				InstanceResults.Add(nullptr);
 				ProjectorResults.Add(FProjector());
 				StringResults.Add(nullptr);
@@ -836,29 +833,6 @@ namespace UE::Mutable::Private
 			return Result;
 		}
 
-
-		TSharedPtr<const FSkeletalMesh> GetSkeletalMesh(FCacheAddress at)
-		{
-			if (!at.At) return nullptr;
-			if (at.At >= OpExecutionData.size_code()) return nullptr;
-			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
-			if (!Data) return nullptr;
-
-			check(Data->DataType == EDataType::SkeletalMesh);
-			TSharedPtr<const FSkeletalMesh> Result = SkeletalMeshResults[Data->DataTypeIndex];
-
-			// We need to decrease the hit-count even if the result is null.
-			check(Data->OpHitCount > 0);
-
-			--Data->OpHitCount;
-			if (Data->OpHitCount == 0 && !Data->IsCacheLocked)
-			{
-				SetUnused(*Data);
-			}
-
-			return Result;
-		}
-		
 
 		TSharedPtr<const FMaterial> GetMaterial(FCacheAddress at, bool& bIsLastReference)
 		{
@@ -1151,28 +1125,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				MeshResults[Data->DataTypeIndex].Value = Value;
-			}
-			check(Data->DataTypeIndex != 0);
-
-			UE::Mutable::Private::UpdateLLMStats();
-		}
-
-		void SetSkeletalMesh(FCacheAddress At, TSharedPtr<const FSkeletalMesh> V)
-		{
-			check(At.At < OpExecutionData.size_code());
-			FOpExecutionData* Data = OpExecutionData.get_ptr(At);
-			check(Data->DataType == EDataType::SkeletalMesh || Data->DataType == EDataType::None);
-			Data->DataType = EDataType::SkeletalMesh;
-			Data->IsValueValid = true;
-
-			if (!Data->DataTypeIndex)
-			{
-				Data->DataTypeIndex = SkeletalMeshResults.Num();
-				SkeletalMeshResults.Add(V);
-			}
-			else
-			{
-				SkeletalMeshResults[Data->DataTypeIndex] = V;
 			}
 			check(Data->DataTypeIndex != 0);
 

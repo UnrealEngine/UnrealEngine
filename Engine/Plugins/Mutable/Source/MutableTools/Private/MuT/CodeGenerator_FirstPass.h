@@ -23,7 +23,7 @@
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
-#include "MuT/NodeMeshSkeletalMeshBreak.h"
+#include "MuT/NodeMeshParameter.h"
 #include "MuT/NodeMaterialParameter.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ErrorLog.h"
@@ -258,6 +258,9 @@ namespace UE::Mutable::Private
 
 			/** Cache for generic parameters. */
 			TMap< Ptr<const Node>, Ptr<ASTOpParameter> > GenericParametersCache;
+
+			/** For mesh parameters we generate a different result for each LOD. */
+			TMap< Ptr<const NodeMeshParameter>, TArray<TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>> > MeshParametersCache;
 		};
 		FSafeParameterNodes ParameterNodes;
 

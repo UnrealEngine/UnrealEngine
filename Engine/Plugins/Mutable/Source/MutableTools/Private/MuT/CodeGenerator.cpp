@@ -2459,7 +2459,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					check(OriginalMeshNode->GetType() == NodeMeshSkeletalMeshBreak::GetStaticType())
+					check(OriginalMeshNode->GetType() == NodeMeshParameter::GetStaticType())
 					TargetMeshTask = UE::Tasks::MakeCompletedTask<void>();
 				}
 
@@ -2530,7 +2530,7 @@ namespace UE::Mutable::Private
 							}
 							else
 							{
-								check(OriginalMeshCopy->GetType() == NodeMeshSkeletalMeshBreak::GetStaticType());
+								check(OriginalMeshCopy->GetType() == NodeMeshParameter::GetStaticType());
 
 								MorphOp = new ASTOpMeshMorph();
 								
@@ -2651,7 +2651,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					check(OriginalMeshNode->GetType() == NodeMeshSkeletalMeshBreak::GetStaticType())
+					check(OriginalMeshNode->GetType() == NodeMeshParameter::GetStaticType())
 					TargetMeshTask = UE::Tasks::MakeCompletedTask<void>();
 				}
 

@@ -434,12 +434,6 @@ uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key)
 }
 
 
-uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key)
-{
-	return GetTypeHash(Key.Pin);
-}
-
-
 FGraphCycleKey::FGraphCycleKey(const UEdGraphPin& Pin, const FString& Id, const UCustomizableObjectNodeMacroInstance* MacroContext) :
 	Pin(Pin),
 	Id(Id),

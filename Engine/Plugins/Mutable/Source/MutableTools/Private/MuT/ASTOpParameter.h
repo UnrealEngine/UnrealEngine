@@ -26,6 +26,11 @@ namespace UE::Mutable::Private
 		//!
 		FParameterDesc Parameter;
 
+		/** Used by some parameter types (Mesh) to specify which subdata from the actual parameter value should be used in the operation. */
+		int32 LODIndex = 0;
+		int32 SectionIndex = 0;
+		uint32 MeshID = 0;
+
 		//** Ranges adding dimensions to this parameter. */
 		TArray<FRangeData> Ranges;
 
@@ -41,7 +46,9 @@ namespace UE::Mutable::Private
 		*/
 		int32 LinkedParameterIndex = -1;
 
-		virtual ~ASTOpParameter() override;
+	public:
+
+		~ASTOpParameter() override;
 
 		// ASTOp interface.
 		virtual EOpType GetOpType() const override;
@@ -55,6 +62,8 @@ namespace UE::Mutable::Private
 		virtual FBoolEvalResult EvaluateBool(ASTOpList& Facts, FEvaluateBoolCache* = nullptr) const override;
 		virtual FImageDesc GetImageDesc(bool, FGetImageDescContext*) const override;
 		virtual bool IsColourConstant(FVector4f& OutColour) const override;
+
 	};
+
 }
 

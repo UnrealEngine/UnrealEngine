@@ -11,7 +11,6 @@
 #include "ClothingAsset.h"
 #include "GenerateMutableSourceExternal.h"
 #include "GenerateMutableSourceImage.h"
-#include "GenerateMutableSourceSkeletalMesh.h"
 #include "MeshUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "MuCO/CustomizableObjectPrivate.h"
@@ -53,7 +52,7 @@
 #include "MuT/NodeMeshSwitch.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshVariation.h"
-#include "MuT/NodeMeshSkeletalMeshBreak.h"
+#include "MuT/NodeMeshParameter.h"
 #include "MuR/Types.h"
 #include "MuR/OpMeshFormat.h"
 #include "MuR/ConvertData.h"
@@ -4591,21 +4590,27 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshParameter(Pin, GenerationContext);
-		
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSkeletalMeshBreak> BreakNode = new UE::Mutable::Private::NodeMeshSkeletalMeshBreak();
-		BreakNode->SkeletalMeshParameter = ParameterNode;
-		
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshParameter> ParameterNode = new UE::Mutable::Private::NodeMeshParameter();
+
+		ParameterNode->Name = TypedNodeParam->GetParameterName();
+		ParameterNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
+
+		GenerationContext.SkeletalMeshParameterDefaultValues.Add(TypedNodeParam->GetParameterName(), UE::Mutable::Private::LoadObject(TypedNodeParam->DefaultValue));
+
 		int32 BaseLODIndex = 0;
 		int32 BaseSectionIndex = 0;
 
 		{
 			TypedNodeParam->GetPinSection(*Pin, BaseLODIndex, BaseSectionIndex);
-			BreakNode->LODIndex = BaseLODIndex;
-			BreakNode->SectionIndex = BaseSectionIndex;
-			BreakNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
+			ParameterNode->LODIndex = BaseLODIndex;
+			ParameterNode->SectionIndex = BaseSectionIndex;
+			ParameterNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 		}
 		
+		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(), FMutableParameterData(
+			TypedNodeParam->ParamUIMetadata,
+			EMutableParameterType::Texture));
+
 		// Layouts
 		{
 			const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
@@ -4613,19 +4618,19 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeParam->GetLayouts(*Pin);
 			const int32 NumLayouts = Layouts.Num();
 
-			BreakNode->Layouts.SetNum(NumLayouts);
+			ParameterNode->Layouts.SetNum(NumLayouts);
 			for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
 			{
 				if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
 					LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
 				{
-					BreakNode->Layouts[LayoutIndex] = CreateDefaultLayout();
+					ParameterNode->Layouts[LayoutIndex] = CreateDefaultLayout();
 
 					if (Layouts.IsValidIndex(LayoutIndex) && Layouts[LayoutIndex])
 					{
 						// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
-						BreakNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
-						BreakNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
+						ParameterNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+						ParameterNode->Layouts[LayoutIndex]->TexCoordsIndex = Layouts[LayoutIndex]->GetUVChannel();
 					}
 
 					// Ignore layout
@@ -4639,7 +4644,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode = CreateMutableLayoutNode(Layout, bLinkedToExtendMaterial);
 					LayoutNode->SetMessageContext(Node);
 
-					BreakNode->Layouts[LayoutIndex] = LayoutNode;
+					ParameterNode->Layouts[LayoutIndex] = LayoutNode;
 				}
 			}
 
@@ -4657,7 +4662,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 				// Get the base mesh
 				FMutableSourceMeshData Source;
 				Source.Mesh = LayoutMesh;
-				BreakNode->ReferenceMesh = ConvertSkeletalMeshToMutable(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, Node);
+				ParameterNode->ReferenceMesh = ConvertSkeletalMeshToMutable(Source, BaseLODIndex, BaseSectionIndex, GenerationContext, Node);
 
 				GenerationContext.MeshGenerationFlags.Pop();
 			}
@@ -4667,7 +4672,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		// animbp instance?
 		// gameplay tags?
 
-		Result = BreakNode;
+		Result = ParameterNode;
 
 		// Applying Mesh Morph Node
 		if (GenerationContext.MeshMorphStack.Num())

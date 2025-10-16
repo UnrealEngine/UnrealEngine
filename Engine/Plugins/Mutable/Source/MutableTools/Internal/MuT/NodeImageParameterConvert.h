@@ -4,7 +4,7 @@
 
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
-#include "MuT/NodeImageParameter.h"
+#include "MuT/NodeImage.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -14,7 +14,7 @@ namespace UE::Mutable::Private
 	class NodeImageParameterConvert : public NodeImage
 	{
 	public:
-		Ptr<NodeImageParameter> ImageParameter;
+		Ptr<NodeImage> ImageParameter;
 		
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }

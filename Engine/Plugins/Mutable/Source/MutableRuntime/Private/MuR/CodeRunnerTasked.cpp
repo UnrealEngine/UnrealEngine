@@ -41,7 +41,6 @@
 #include "Trace/Detail/Channel.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Async/Fundamental/Scheduler.h"
-#include "MuR/SkeletalMesh.h"
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 #include "GenericPlatform/GenericPlatformStackWalk.h"
@@ -2668,21 +2667,19 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::ME_SKELETALMESH_BREAK:
+		case EOpType::ME_PARAMETER:
 		{
-			if (Item.Stage == 1)
-			{
-				OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(Item.At);
+			OP::MeshParameterArgs Args = Program.GetOpArgs<OP::MeshParameterArgs>(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
 
-				TSharedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshParameter, Item));
+			USkeletalMesh* Id = Params->GetMeshValue(Args.variable, Index.Get());
 
-				int32 LODIndex = Args.LOD;
-				int32 SectionIndex = Args.Section;
+			int32 LODIndex = Args.LOD;
+			int32 SectionIndex = Args.Section;
 
-				CodeRunner::FExternalResourceId FullId;
-				FullId.MeshParameter = SkeletalMesh->PassthroughObject.Get();
-				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, Args.MeshID);
-			}
+			CodeRunner::FExternalResourceId FullId;
+			FullId.MeshParameter = Id;
+			Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, Args.MeshID);
 
 			break;
 		}

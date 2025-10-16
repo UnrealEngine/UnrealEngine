@@ -593,17 +593,17 @@ namespace UE::Mutable::Private
     }
 
 
-	USkeletalMesh* FParameters::GetSkeletalMeshValue(int32 Index, const FRangeIndex* Pos) const
+	USkeletalMesh* FParameters::GetMeshValue(int32 Index, const FRangeIndex* Pos) const
 	{
 		check(Index >= 0 && Index < (int32)m_pD->Values.Num());
-		check(GetType(Index) == EParameterType::SkeletalMesh);
+		check(GetType(Index) == EParameterType::Mesh);
 
 		// Early out in case of invalid parameters
 		if (Index < 0
 			||
 			Index >= (int32)m_pD->Values.Num()
 			||
-			GetType(Index) != EParameterType::SkeletalMesh)
+			GetType(Index) != EParameterType::Mesh)
 		{
 			return {};
 		}
@@ -629,13 +629,14 @@ namespace UE::Mutable::Private
 
 		// Multivalue parameter, but no multivalue set. Return single value.
 		return m_pD->Values[Index].Get<FParamSkeletalMeshType>().Get();
+
 	}
 
 
-	void FParameters::SetSkeletalMeshValue(int32 Index, USkeletalMesh* Value, const FRangeIndex* Pos)
+	void FParameters::SetMeshValue(int32 Index, USkeletalMesh* Value, const FRangeIndex* Pos)
 	{
 		check(Index >= 0 && Index < (int32)m_pD->Values.Num());
-		check(GetType(Index) == EParameterType::SkeletalMesh);
+		check(GetType(Index) == EParameterType::Mesh);
 
 		// Single value case
 		if (!Pos)
@@ -660,17 +661,17 @@ namespace UE::Mutable::Private
 	}
 
 
-	UTexture* FParameters::GetTextureValue( int32 Index, const FRangeIndex* Pos ) const
+	UTexture* FParameters::GetImageValue( int32 Index, const FRangeIndex* Pos ) const
     {
         check( Index >= 0 && Index < (int32)m_pD->Values.Num() );
-        check( GetType( Index ) == EParameterType::Texture );
+        check( GetType( Index ) == EParameterType::Image );
 
 		// Early out in case of invalid parameters
         if ( Index < 0
              ||
              Index >= (int32)m_pD->Values.Num()
              ||
-             GetType(Index) != EParameterType::Texture )
+             GetType(Index) != EParameterType::Image )
         {
             return {};
         }
@@ -699,10 +700,10 @@ namespace UE::Mutable::Private
     }
 
 
-    void FParameters::SetTextureValue( int32 Index, UTexture* Value, const FRangeIndex* Pos )
+    void FParameters::SetImageValue( int32 Index, UTexture* Value, const FRangeIndex* Pos )
     {
         check( Index >= 0 && Index < (int32)m_pD->Values.Num() );
-        check( GetType( Index ) == EParameterType::Texture );
+        check( GetType( Index ) == EParameterType::Image );
 
 		// Single value case
 		if (!Pos)
