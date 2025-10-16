@@ -93,12 +93,24 @@ void UMetaHumanGroomPipeline::AssembleItem(
 	const FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuildOutput.Get<FMetaHumanGroomPipelineBuildOutput>();
 	const FMetaHumanGroomPipelineAssemblyInput& GroomAssemblyInput = AssemblyInput.Get<FMetaHumanGroomPipelineAssemblyInput>();
 
+	FMetaHumanAssemblyOutput AssemblyOutput;
+	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
+
+	FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanGroomPipelineAssemblyOutput>();
+
+	if (!GroomBuildOutput.bRequiresBinding)
+	{
+		// This groom is already into the skin material and doesn't need a binding
+		OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
+		return;
+	}
+
 	const TObjectPtr<UGroomBindingAsset>* GroomBindingPtr = GroomBuildOutput.Bindings.FindByPredicate(
-		[TargetMesh = GroomAssemblyInput.TargetMesh](const TObjectPtr<UGroomBindingAsset>& Binding)
-		{
-			return Binding
-				&& TargetMesh == Binding->GetTargetSkeletalMesh();
-		});
+	[TargetMesh = GroomAssemblyInput.TargetMesh](const TObjectPtr<UGroomBindingAsset>& Binding)
+	{
+		return Binding
+			&& TargetMesh == Binding->GetTargetSkeletalMesh();
+	});
 
 	if (!GroomBindingPtr)
 	{
@@ -107,10 +119,6 @@ void UMetaHumanGroomPipeline::AssembleItem(
 		return;
 	}
 
-	FMetaHumanAssemblyOutput AssemblyOutput;
-	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
-
-	FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanGroomPipelineAssemblyOutput>();
 	GroomAssemblyOutput.Binding = *GroomBindingPtr;
 
 	// TODO: Could initialise this only if there are parameters

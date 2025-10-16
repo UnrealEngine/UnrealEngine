@@ -219,6 +219,57 @@ public:
 	/** The resolution that the follicle map should be generated at */
 	UPROPERTY(EditAnywhere, Category = "Hair")
 	EMetaHumanBuildTextureResolution FollicleMapResolution = EMetaHumanBuildTextureResolution::Res4096;
+
+	/** 
+	 * Pre-Baked Grooms are an optimization that reduces the number of texture samplers needed in
+	 * the skin material. Read on for more information.
+	 * 
+	 * Grooms with short hair are often baked into the skin material, especially at low LODs, to 
+	 * save the cost of having separate Groom Components for them.
+	 * 
+	 * In order to support multiple grooms at once (beard, eyebrows, etc), the skin material needs
+	 * to sample from multiple textures. This can cause it to go beyond the maximum number of 
+	 * texture samplers, if other features are enabled that also sample from many textures.
+	 * 
+	 * The Pre-Baked Grooms feature bakes multiple grooms into a set of two textures, which the 
+	 * skin material then samples from. This allows several grooms to be baked into the skin 
+	 * for the cost of two texture samplers.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Pre-Baked Grooms")
+	bool bUsePreBakedGrooms = false;
+
+	/** 
+	 * The material to use for generating the pre-baked groom textures.
+	 * 
+	 * Must have the same parameters as the skin material for baked grooms.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Pre-Baked Grooms", meta = (EditCondition = "bUsePreBakedGrooms"))
+	TObjectPtr<UMaterialInterface> PreBakedGroomGeneratorMaterial;
+
+	/** 
+	 * A Texture Graph Instance that maps the output of the generator material to the pre-baked
+	 * groom textures.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Pre-Baked Grooms", meta = (EditCondition = "bUsePreBakedGrooms"))
+	TObjectPtr<UTextureGraphInstance> PreBakedGroomTextureGraphInstance;
+
+	/** The name of the material node in the Texture Graph */
+	UPROPERTY(EditAnywhere, Category = "Pre-Baked Grooms", meta = (EditCondition = "bUsePreBakedGrooms"))
+	FName PreBakedGroomTextureGraphInputName;
+
+	/** 
+	 * Setup for the generated pre-baked groom textures.
+	 * 
+	 * Note that there are some restrictions on this for pre-baked groom textures specifically:
+	 * 
+	 * 1. Only non-virtual textures are supported
+	 * 
+	 * 2. OutputTextureName must be set to a valid, unique name
+	 * 
+	 * Also note that OutputMaterialSlotNames is ignored, as the setup for this is generated procedurally.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Pre-Baked Grooms", meta = (EditCondition = "bUsePreBakedGrooms"))
+	TArray<FMetaHumanOutputTextureProperties> PreBakedGroomTextureGraphOutputTextures;
 };
 
 USTRUCT()
@@ -362,6 +413,8 @@ struct FMetaHumanMaterialBakingOptions
 	TSoftObjectPtr<UMetaHumanMaterialBakingSettings> BakingSettings;
 
 	// Overrides for the output texture resolutions
+	//
+	// The key is the OutputTextureName
 	UPROPERTY(EditAnywhere, Category = "Baking")
 	TMap<FName, EMetaHumanBuildTextureResolution> TextureResolutionsOverrides;
 	
@@ -492,6 +545,18 @@ private:
 
 	static void ReplaceReferencesInAssemblyOutput(FInstancedStruct& AssemblyOutput, TNotNull<const UObject*> OriginalObject, TNotNull<UObject*> ReplacementObject);
 
+	/**
+	 * Bakes materials to textures with the provided settings.
+	 * 
+	 * If bCreateInstancesOfBakedMaterials is true, the materials specified in 
+	 * FMetaHumanMaterialBakingOptions to be used with the baked textures will be instanced first,
+	 * so that the original materials aren't modified. This setting should be used when the
+	 * FMetaHumanMaterialBakingOptions come from an asset on disk.
+	 * 
+	 * If bCreateInstancesOfBakedMaterials is false, the baked materials will be modified and used
+	 * directly. This can be used when FMetaHumanMaterialBakingOptions has been generated 
+	 * procedurally and set up with baked materials for this purpose.
+	 */
 	bool TryBakeMaterials(
 		const FString& BaseOutputFolder,
 		const FMetaHumanMaterialBakingOptions& InMaterialBakingOptions,
@@ -499,7 +564,9 @@ private:
 		const TMap<FName, TObjectPtr<UMaterialInterface>>& RemovedMaterialSlots,
 		const TArray<int32>& MaterialChangesPerLOD,
 		TNotNull<UObject*> GeneratedAssetOuter,
-		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const;
+		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets,
+		TArray<TObjectPtr<UTexture>>& OutGeneratedTextures,
+		bool bCreateInstancesOfBakedMaterials = true) const;
 
 protected:
 	/**
@@ -547,17 +614,18 @@ private:
 
 	void ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,
-		TSharedRef<struct FMetaHumanCollectionBuiltData> BuiltData,
+		FMetaHumanCollectionBuiltData& BuiltData,
 		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
 		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedAssets,
+		const FString& TextureOutputFolder,
 		TMap<FMetaHumanPaletteItemKey, struct FCharacterPipelineData>& CharacterPipelineData) const;
 
 	bool ProcessBakedMaterials(
 		const FString& TextureOutputFolder, 
-		TSharedRef<struct FMetaHumanCollectionBuiltData> BuiltData,
+		FMetaHumanCollectionBuiltData& BuiltData,
 		FMetaHumanCharacterGeneratedAssets& GeneratedAssets,
 		TNotNull<UObject*> OuterForGeneratedAssets, 
 		FCharacterPipelineData& PipelineData) const;
@@ -565,4 +633,15 @@ private:
 	bool CanResizeOutfits() const;
 
 	bool ConfirmUpdateCommonAssetsForBP(TNotNull<const UObject*> InGeneratedBP, const FString& InAssetPath) const;
+};
+
+// A simple wrapper to allow an FInstancedStruct to be visible to the Garbage Collector
+UCLASS()
+class UMetaHumanStructHost : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FInstancedStruct Struct;
 };

@@ -10,6 +10,7 @@
 
 class UMaterialInterface;
 class USkeletalMesh;
+class UTexture;
 class UTexture2D;
 
 /** Transient data for a Character used during assembly */
@@ -35,6 +36,9 @@ struct FCharacterPipelineData
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> FollicleMap;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UTexture>> PreBakedGroomTextures;
 
 	UPROPERTY()
 	TArray<UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture> HeadHiddenFaceMaps;
