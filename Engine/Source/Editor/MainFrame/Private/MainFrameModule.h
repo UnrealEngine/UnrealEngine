@@ -228,7 +228,7 @@ public:
 	static TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
 
 	// Create the home screen widget
-	static TSharedRef<SWidget> CreateHomeScreenWidget();
+	static TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab);
 
 private:
 
