@@ -8,9 +8,16 @@
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
-#include "UObject/UObjectGlobalsInternal.h"
 
 #include "Catch2Includes.h"
+
+static void TrashPackage(UPackage* const Package)
+{
+	// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
+	const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
+	Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	Package->SetFlags(RF_Transient);
+}
 
 TEST_CASE("UPackage.SetPackageFlagsTo")
 {
@@ -105,8 +112,6 @@ TEST_CASE("UPackage.ClearPackageFlags")
 	}
 }
 
-static const TCHAR* ObjectName = TEXT("TestObject");
-
 // Based on `Engine\Private\Tests\Loading\AsyncLoadingTests_Shared.h`, we use similar logic
 // here to make a package that the loader will see and be able to actually load!
 struct FPackageScopedMaker final
@@ -128,13 +133,19 @@ struct FPackageScopedMaker final
 		// Create a package.
 		UPackage* const Package = CreatePackage(*PackageName);
 		
-		UObject* const Object = NewObject<UMyAutoRTFMTestObject>(Package, ObjectName, RF_Public | RF_Standalone);
+		// With at least one object in it.
+		FString ObjectName(PackageName);
+		ObjectName.Append(".TestObject");
+		UObject* const Object = NewObject<UMyAutoRTFMTestObject>(Package, *ObjectName, RF_Public | RF_Standalone);
 
 		// Need to mark it is loaded.
 		Package->MarkAsFullyLoaded();
 
+		// Then wipe the standalone flag for reasons.
+		Object->ClearFlags(RF_Standalone);
+
 		// Save the package to the file-system.
-		REQUIRE(UPackage::SavePackage(Package, Object, *PackagePath, FSavePackageArgs()));
+		REQUIRE(UPackage::SavePackage(Package, nullptr, *PackagePath, FSavePackageArgs()));
 
 		// Make sure the package existed in our tables before.
 		REQUIRE(FindObject<UObject>(nullptr, *PackageName) != nullptr);
@@ -404,7 +415,7 @@ TEST_CASE("UPackage.AsyncLoading")
 		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 		REQUIRE(Package);
 			
-		TrashObject(Package);
+		TrashPackage(Package);
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -447,7 +458,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(Package);
 			
-			TrashObject(Package);
+			TrashPackage(Package);
 
 			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(ReloadedPackage);
@@ -469,7 +480,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			UPackage* const FoundPackage = FindObject<UPackage>(nullptr, *Name);
 			REQUIRE(Package == FoundPackage);
 			
-			TrashObject(Package);
+			TrashPackage(Package);
 
 			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(ReloadedPackage);
@@ -531,7 +542,7 @@ TEST_CASE("UPackage.AsyncLoading")
 				UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 				REQUIRE(Package);
 
-				TrashObject(Package);
+				TrashPackage(Package);
 
 				UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 				REQUIRE(ReloadedPackage);
@@ -598,7 +609,7 @@ TEST_CASE("UPackage.AsyncLoading")
 
 		AutoRTFM::Testing::Commit([&]
 		{
-			TrashObject(Package);
+			TrashPackage(Package);
 
 			FName CustomName("Wowwee");
 
@@ -656,71 +667,6 @@ TEST_CASE("UPackage.AsyncLoading")
 		FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
 
 		REQUIRE(bHit);
-	}
-
-	SECTION("Object is correct during trashing")
-	{
-		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
-		FPackageScopedMaker _(Name);
-
-		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
-		REQUIRE(Package);
-
-		UMyAutoRTFMTestObject* const Object = FindObject<UMyAutoRTFMTestObject>(Package, ObjectName);
-		REQUIRE(Object);
-
-		REQUIRE(Object->Value == 42);
-
-		Object->Value = 13;
-
-		AutoRTFM::Testing::Commit([&]
-		{
-			REQUIRE(Object->Value == 13);
-			TrashObject(Package);
-
-			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
-			REQUIRE(ReloadedPackage);
-
-			UMyAutoRTFMTestObject* const ReloadedObject = FindObject<UMyAutoRTFMTestObject>(ReloadedPackage, ObjectName);
-			REQUIRE(ReloadedObject);
-
-			REQUIRE(ReloadedObject->Value == 42);
-		});
-	}
-
-	SECTION("Object has correct name")
-	{
-		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
-		FPackageScopedMaker _(Name);
-
-		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
-		REQUIRE(Package);
-
-		FString ObjectPath = Name;
-		ObjectPath.Append(TEXT("."));
-		ObjectPath.Append(ObjectName);
-
-		UMyAutoRTFMTestObject* const Object = FindObject<UMyAutoRTFMTestObject>(nullptr, ObjectPath);
-		REQUIRE(Object);
-	}
-
-	SECTION("Object has correct name in transaction")
-	{
-		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
-		FPackageScopedMaker _(Name);
-
-		AutoRTFM::Testing::Commit([&]
-		{
-			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
-			REQUIRE(Package);
-
-			FString ObjectPath = Name;
-			ObjectPath.Append(TEXT("."));
-			ObjectPath.Append(ObjectName);
-
-			UMyAutoRTFMTestObject* const Object = FindObject<UMyAutoRTFMTestObject>(nullptr, ObjectPath);
-			REQUIRE(Object);
-		});
 	}
 
 	SECTION("Create unrelated UObject's before package load")

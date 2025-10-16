@@ -7,11 +7,16 @@
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingGCHelper.h"
 #include "Engine/World.h"
-#include "UObject/UObjectGlobalsInternal.h"
 
 void FWorldPartitionPackageHelper::UnloadPackage(UPackage* InPackage)
 {
-	TrashObject(InPackage);
+	auto TrashPackage = [](UPackage* InPackage)
+	{
+		// Rename so it isn't found again
+		FLevelStreamingGCHelper::TrashPackage(InPackage);
+	};
+
+	TrashPackage(InPackage);
 
 	// World specific
 	if (UWorld* PackageWorld = UWorld::FindWorldInPackage(InPackage))
@@ -25,11 +30,11 @@ void FWorldPartitionPackageHelper::UnloadPackage(UPackage* InPackage)
 
 			if (PackageWorld->PersistentLevel->IsUsingExternalObjects())
 			{
-				ForEachObjectWithOuter(PackageWorld->PersistentLevel, [](UObject* InObject)
+				ForEachObjectWithOuter(PackageWorld->PersistentLevel, [&TrashPackage](UObject* InObject)
 				{
 					if (UPackage* ExternalPackage = InObject->GetExternalPackage())
 					{
-						TrashObject(ExternalPackage);
+						TrashPackage(ExternalPackage);
 					}
 				}, /*bIncludeNestedObjects*/ true);
 			}

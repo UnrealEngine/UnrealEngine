@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
 using UnrealBuildTool;
 
 public class AutoRTFMTests : ModuleRules
@@ -30,9 +29,8 @@ public class AutoRTFMTests : ModuleRules
 		PrivateIncludePaths.AddRange(
 			new string[]
 			{
-				Path.Combine(GetModuleDirectory("AutoRTFM"), "Private"),
-				Path.Combine(GetModuleDirectory("Core"), "Private"),
-				Path.Combine(GetModuleDirectory("CoreUObject"), "Internal"),
+				"Runtime/AutoRTFM/Private",
+				"Runtime/Core/Private",
 			});
 
 		PCHUsage = PCHUsageMode.NoPCHs;

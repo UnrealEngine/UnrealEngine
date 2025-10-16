@@ -23,7 +23,6 @@
 #include "GameFramework/WorldSettings.h"
 #include "LevelUtils.h"
 #include "ActorFolder.h"
-#include "UObject/UObjectGlobalsInternal.h"
 
 FUObjectAnnotationSparse<FWorldPartitionLevelHelper::FActorPropertyOverridesAnnotation, true> FWorldPartitionLevelHelper::ActorPropertyOverridesAnnotation;
 #endif
@@ -363,7 +362,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 	{
 		if (ModifiedPackage != LevelPackage)
 		{
-			TrashObject(ModifiedPackage);
+			FLevelStreamingGCHelper::TrashPackage(ModifiedPackage);
 		}
 	}
 

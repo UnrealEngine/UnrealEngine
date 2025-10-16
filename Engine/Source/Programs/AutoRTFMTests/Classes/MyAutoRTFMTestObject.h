@@ -13,7 +13,7 @@ public:
 
 	UMyAutoRTFMTestObject(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	int Value = 42;
+	int Value;
 
 	static FConstructorCallback* ConstructorCallback;
 

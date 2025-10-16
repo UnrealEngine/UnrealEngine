@@ -85,7 +85,6 @@ Level.cpp: Level-related functions
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Components/UnregisterComponentContext.h"
-#include "UObject/UObjectGlobalsInternal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Level)
 
@@ -615,7 +614,7 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 			if (bTrashPackage && (InPackage != GetTransientPackage()))
 			{
 				// Rename package to make sure it won't be reused
-				TrashObject(InPackage);
+				FLevelStreamingGCHelper::TrashPackage(InPackage);
 			}
 		}
 	};
