@@ -445,6 +445,11 @@ void MetaHumanCreatorBodyAPI::SetNeutralJointsTranslations(State& State, const E
     m->ptr.SetNeutralJointsTranslations(*State.m->ptr, InJoints);
 }
 
+void MetaHumanCreatorBodyAPI::SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const
+{
+    m->ptr.SetNeutralJointRotations(*State.m->ptr, inJointRotations);
+}
+
 void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const
 {
     m->ptr.SetNeutralMesh(*State.m->ptr, inMesh);
@@ -465,6 +470,11 @@ void MetaHumanCreatorBodyAPI::FixJoints(State& State) const
     auto meshView = State.GetMesh(0);
     auto jointEstimate = m->ptr.JointEstimator().EstimateJointWorldTranslations(Eigen::Map<const Eigen::Matrix<float, 3, Eigen::Dynamic>> (meshView.data(), 3, meshView.size() / 3u));
     SetNeutralJointsTranslations(State, jointEstimate);
+}
+
+void MetaHumanCreatorBodyAPI::VolumetricallyFitHandAndFeetJoints(State& State) const
+{
+    m->ptr.VolumetricallyFitHandAndFeetJoints(*State.m->ptr);
 }
 
 const std::string& MetaHumanCreatorBodyAPI::LegacyBodyName(int LegacyBodyIndex) const

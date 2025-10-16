@@ -105,6 +105,10 @@ public:
                         float,
                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
+    void SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations);
+
+    void VolumetricallyFitHandAndFeetJoints(State& state);
+
     void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints);
     void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh);
 
@@ -114,8 +118,9 @@ public:
 
     void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
 
-	int NumJoints() const;
-	void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
+    int NumJoints() const;
+    void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
+
 
     void SetCustomGeometryToState(State& state, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit);
 
@@ -140,9 +145,9 @@ public:
 
     //! Calculate measurements on the body and face vertices
     bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceVertices, Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
-	
+
     //! Get the number of mesh vertices for LOD 0, either for the standalone body, or the combined body
-	int GetNumLOD0MeshVertices(bool bInCombined) const;
+    int GetNumLOD0MeshVertices(bool bInCombined) const;
 
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;

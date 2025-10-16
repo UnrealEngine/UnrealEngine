@@ -189,6 +189,9 @@ public:
 	/* Set custom joint positions */
 	UE_API bool SetJointTranslations(const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);
 
+	/* Set custom joint rotations*/
+	UE_API bool SetJointRotations(const TArray<FVector3f>& InJointRotations, bool bImportHelperJoints);
+	
 	/* Get joint positions */
 	UE_API TArray<FVector3f> GetJointTranslations() const;
 	
