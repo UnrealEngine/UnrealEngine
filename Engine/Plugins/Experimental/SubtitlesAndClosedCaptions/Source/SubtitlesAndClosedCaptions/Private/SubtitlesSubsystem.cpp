@@ -285,6 +285,10 @@ bool USubtitlesSubsystem::TryCreateUMGWidgetFromAsset(const TSoftClassPtr<USubti
 	if (WidgetToUse.IsValid())
 	{
 		SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUse.Get());
+		if (IsValid(SubtitleWidget))
+		{
+			SubtitleWidget->SetFlags(RF_Transient);
+		}
 		bInitializedWidget = false;	// The new widget will need to be added to the viewport.
 	}
 
@@ -305,6 +309,10 @@ bool USubtitlesSubsystem::TryCreateUMGWidget()
 		if (WidgetToUseDefault.IsValid())
 		{
 			SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUseDefault.Get());
+			if (IsValid(SubtitleWidget))
+			{
+				SubtitleWidget->SetFlags(RF_Transient);
+			}
 		}
 		else
 		{

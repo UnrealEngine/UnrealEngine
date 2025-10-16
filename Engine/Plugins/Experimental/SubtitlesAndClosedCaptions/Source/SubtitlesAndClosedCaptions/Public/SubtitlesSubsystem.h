@@ -103,7 +103,7 @@ public:
 	}
 
 private:
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<USubtitleWidget> SubtitleWidget = nullptr;
 
 	bool bInitializedWidget = false;
