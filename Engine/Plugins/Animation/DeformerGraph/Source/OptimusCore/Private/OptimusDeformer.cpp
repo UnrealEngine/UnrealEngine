@@ -4024,8 +4024,9 @@ void UOptimusDeformer::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 
 UMeshDeformerInstanceSettings* UOptimusDeformer::CreateSettingsInstance(UMeshComponent* InMeshComponent)
 {
-	const FName SettingsName(GetName() + TEXT("_Settings"));
+	FName SettingsName(GetName() + TEXT("_Settings"));
 	const EObjectFlags CreateObjectFlags = InMeshComponent->HasAnyFlags(RF_ArchetypeObject) ? RF_Public : RF_NoFlags; // Make public when stored in a BP.
+	SettingsName = MakeUniqueObjectName(InMeshComponent, UOptimusDeformerInstanceSettings::StaticClass(), SettingsName);
 	UOptimusDeformerInstanceSettings *Settings = NewObject<UOptimusDeformerInstanceSettings>(InMeshComponent, SettingsName, CreateObjectFlags);
 	Settings->InitializeSettings(this, InMeshComponent);
 	return Settings;
