@@ -427,6 +427,16 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// Construct a View to go within this family.
 				FSceneView* NewView = CreateSceneView(SceneViewInitOptions, ViewFamily, CameraInfo);
 
+				// Object Occlusion/Histories
+				{
+					// If we're using tiling, we force the reset of histories each frame so that we don't use the previous tile's
+					// object occlusion queries, as that causes things to disappear from some views.
+					if (TileCount.X > 1 || TileCount.Y > 1)
+					{
+						NewView->bForceCameraVisibilityReset = true;
+					}
+				}
+
 				// Viewport-look mode may need to apply additional customizations to the view
 		#if WITH_EDITOR
 				constexpr bool bExactMatch = true;
