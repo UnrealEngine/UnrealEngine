@@ -59,6 +59,12 @@ static const FName ConcertHistoryTabName(TEXT("ConcertHistory"));
 // an asset is locked or modified by somebody else.
 //-----------------------------------------------------------------------------
 
+template <>
+struct TWidgetTypeTraits<class SConcertWorkspaceLockStateIndicator>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Controls the appearance of the Concert workspace lock state icon. The lock state icon is displayed
  * on an asset in the editor content browser seen when a Concert user saves an assets or explicitly locks
