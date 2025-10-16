@@ -101,6 +101,7 @@ namespace HordeServer
 		[JsonIgnore]
 		public IReadOnlyDictionary<string, string> IssueChannelGroups { get; private set; } = null!;
 
+		/// <summary>
 		/// The maximum days since node success to scan for suspects
 		/// </summary>
 		public int IssueFindSuspectsMaxSuccessDays { get; set; } = 14;
