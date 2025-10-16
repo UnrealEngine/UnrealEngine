@@ -324,6 +324,9 @@ struct FPropertyBagPropertyDesc
 
 	/** @return retrieves the metadata specifier value */
 	UE_API FString GetMetaData(FName SpecifierName) const;
+
+	/** Remove the metadata specifier value from the property. */
+	UE_API void RemoveMetadata(FName SpecifierName);
 #endif // WITH_EDITOR
 
 	/** Pointer to object that defines the Enum, Struct, or Class. */

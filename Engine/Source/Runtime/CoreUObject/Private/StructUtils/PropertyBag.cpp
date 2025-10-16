@@ -2037,6 +2037,14 @@ FString FPropertyBagPropertyDesc::GetMetaData(FName SpecifierName) const
 		return {};
 	}
 }
+
+void FPropertyBagPropertyDesc::RemoveMetadata(FName SpecifierName)
+{
+	MetaData.RemoveAll([SpecifierName](const FPropertyBagPropertyDescMetaData& MetaData)
+	{
+		return MetaData.Key == SpecifierName;
+	});
+}
 #endif // WITH_EDITOR
 
 //----------------------------------------------------------------//

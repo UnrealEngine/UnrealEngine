@@ -724,7 +724,7 @@ const UPropertyBag* GetCommonBagStruct(TSharedPtr<IPropertyHandle> StructPropert
 
 void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Function)
 {
-	if (!StructProperty || !PropUtils)
+	if (!StructProperty || !StructProperty.Get()->IsValidHandle() || !PropUtils)
 	{
 		return;
 	}
@@ -1586,7 +1586,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 							? FOnVerifyTextChanged()
 							: FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage) -> bool
 							{
-								if (!InText.IsNumeric())
+								if (!InText.IsEmpty() && !InText.IsNumeric())
 								{
 									OutMessage = LOCTEXT("DropDownMenuSpecifierNumericValueExpected", "Value is not numeric");
 									return false;
@@ -1609,7 +1609,15 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 										PropUtils,
 										[SpecifierName, &CommittedText](FPropertyBagPropertyDesc& Desc)
 										{
-											Desc.SetMetaData(SpecifierName, CommittedText.ToString());
+											// If empty, remove the specifier
+											if (CommittedText.IsEmpty())
+											{
+												Desc.RemoveMetadata(SpecifierName);
+											}
+											else
+											{
+												Desc.SetMetaData(SpecifierName, CommittedText.ToString());
+											}
 										});
 								}
 							}));
