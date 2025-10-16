@@ -177,6 +177,23 @@ public:
 	/** Calls all delegates, call from synchronous flushes */
 	void FlushDelegates()
 	{
+		if (!PendingDelegates.Head)
+		{
+			return;
+		}
+
+		if (AutoRTFM::IsTransactional())
+		{
+			ensureMsgf(false, TEXT("%hs was not expected to be called inside a transaction (it won't complete until the tx ends, so no side effects will be visible during the tx)"), __func__);
+
+			AutoRTFM::OnCommit([this]()
+			{
+				FlushDelegates();
+			});
+
+			return;
+		}
+
 		while (PendingDelegates.Head)
 		{
 			Tick(0.0f);
@@ -189,6 +206,17 @@ public:
 	{
 		if (!PendingDelegates.Head)
 		{
+			return;
+		}
+
+		if (AutoRTFM::IsTransactional())
+		{
+			// Complete this transaction, then call this function again outside the transaction
+			AutoRTFM::OnCommit([this, DeltaTime]()
+			{
+				Tick(DeltaTime);
+			});
+
 			return;
 		}
 
