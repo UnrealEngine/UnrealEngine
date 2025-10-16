@@ -3,6 +3,7 @@
 using EpicGames.Core;
 using System;
 using System.Collections.Generic;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -14,6 +15,27 @@ namespace UnrealBuildTool
 			bool bThinLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableThinLTO);
 
 			// Profile Guided Optimization (PGO)
+			// Disable PGOOptimize when no profdata available
+			if (linkEnvironment.bPGOOptimize)
+			{
+				if (linkEnvironment.PGODirectory != null && linkEnvironment.PGOFilenamePrefix != null)
+				{
+					DirectoryReference PGODir = new(linkEnvironment.PGODirectory);
+					FileItem PGOFile = FileItem.GetItemByFileReference(FileReference.Combine(PGODir, linkEnvironment.PGOFilenamePrefix));
+
+					if (!PGOFile.Exists)
+					{
+						Log.TraceInformationOnce("Missing ProfileData, Profile Guided Optimization Disabled (PGO).");
+						linkEnvironment.bPGOOptimize = false;
+					}
+				}
+				else
+				{
+					Log.TraceInformationOnce("Missing ProfileData, Profile Guided Optimization Disabled (PGO).");
+					linkEnvironment.bPGOOptimize = false;
+				}
+			}
+
 			if (linkEnvironment.bPGOOptimize && linkEnvironment.PGODirectory != null && linkEnvironment.PGOFilenamePrefix != null)
 			{
 				DirectoryReference PGODir = new(linkEnvironment.PGODirectory);

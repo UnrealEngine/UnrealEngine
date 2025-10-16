@@ -753,6 +753,31 @@ namespace UnrealBuildTool
 			}
 
 			// Profile Guided Optimization (PGO) and Link Time Optimization (LTO)
+			// Disable PGOOptimize when no profdata available
+			if (CompileEnvironment.bPGOOptimize)
+			{
+				CompileEnvironment.bPGOOptimize = false;
+
+				if (CompileEnvironment.PGODirectory != null && CompileEnvironment.PGOFilenamePrefix != null)
+				{
+					DirectoryReference? PGODir = DirectoryReference.FromString(CompileEnvironment.PGODirectory!);
+					if (PGODir != null)
+					{
+						FileItem PGOFile = FileItem.GetItemByFileReference(FileReference.Combine(PGODir, CompileEnvironment.PGOFilenamePrefix));
+
+						if (PGOFile.Exists)
+						{
+							CompileEnvironment.bPGOOptimize = true;
+						}
+					}
+				}
+				
+				if (!CompileEnvironment.bPGOOptimize)
+				{
+					Log.TraceInformationOnce("Missing ProfileData, Profile Guided Optimization Disabled (PGO).");
+				}
+			}
+
 			if (CompileEnvironment.bPGOOptimize)
 			{
 				Log.TraceInformationOnce("Enabling Profile Guided Optimization (PGO). Linking will take a while.");
