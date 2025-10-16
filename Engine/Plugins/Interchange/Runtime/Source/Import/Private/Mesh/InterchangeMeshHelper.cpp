@@ -32,6 +32,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 
+#include "InterchangeAssetImportData.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeHelper.h"
 #include "InterchangeImportLog.h"
@@ -43,6 +44,12 @@
 #include "Nodes/InterchangeSourceNode.h"
 
 #include <type_traits>
+
+#if WITH_EDITORONLY_DATA
+
+#include "EditorFramework/AssetImportData.h"
+
+#endif //WITH_EDITORONLY_DATA
 
 namespace UE::Interchange::Private::MeshHelper
 {
@@ -1681,6 +1688,10 @@ namespace UE::Interchange::Private::MeshHelper
 		// The base node container
 		const UInterchangeBaseNodeContainer* NodeContainer = nullptr;
 
+		// Maps to help reassociate existing part meshes and slot bindings (intended for use during Interchange reimport)
+		TMap<FString, TWeakObjectPtr<MeshType>> CurrentNodeUidToPartMesh;
+		TMap<TWeakObjectPtr<MeshType>, TArray<int32>> PartMeshToMaterialRemaps;
+
 		bool bCtorIsValid = false;
 
 		FInternalNaniteAssemblyBuilder(MeshType* InMesh
@@ -1689,19 +1700,23 @@ namespace UE::Interchange::Private::MeshHelper
 		  : Mesh(InMesh)
 		  , MeshFactoryNode(InMeshFactoryNode)
 		  , NodeContainer(InNodeContainer)
-		  , bCtorIsValid(Mesh && MeshFactoryNode && NodeContainer)
+		  , bCtorIsValid(IsInGameThread() && Mesh && MeshFactoryNode && NodeContainer)
 		{
 			if (!ensure(bCtorIsValid))
 			{
 				return;
 			}
 
-			// Add the initial base mesh materials to the builder
+			Mesh->ClearCachedNaniteAssemblyReferences();
+
+			ExtractPreexistingAssemblyPartMeshes();
+
+			// Add the initial base mesh materials to the builder.
 			ForEachMeshMaterial(
 				Mesh,
-				[this](int32 LocalMaterialIndex, const TObjectPtr<UMaterialInterface>& Material)
+				[this](int32 LocalMaterialIndex, const FName& SlotName, const TObjectPtr<UMaterialInterface>& Material)
 				{
-					Builder.AddMaterialSlot(Material);
+					Builder.AddMaterialSlot({ Material, SlotName });
 				}
 			);
 		}
@@ -1868,7 +1883,7 @@ namespace UE::Interchange::Private::MeshHelper
 		}
 
 		/** Add a node to the FNaniteAssemblyDataBuilder. Also add a new part if this is the first time the part
-		  * the first time the part mesh has been encountered.
+		  * mesh has been encountered.
 		  * 
 		  * Note that the bool return value is not success/failure, but whether or not a new part was created.
 		  */
@@ -1901,10 +1916,24 @@ namespace UE::Interchange::Private::MeshHelper
 			{
 				ForEachMeshMaterial(
 					PartMesh,
-					[this, PartIndex](int32 LocalMaterialIndex, const TObjectPtr<UMaterialInterface>& PartMaterial)
+					[this, PartIndex, PartMesh](int32 LocalMaterialIndex, const FName& SlotName, const TObjectPtr<UMaterialInterface>& PartMaterial)
 					{
 						int32 MaterialIndex = INDEX_NONE;
 						
+						// First attempt to find an existing material slot that was already present on the base mesh.
+						if (const TArray<int32>* RemappedIndices = PartMeshToMaterialRemaps.Find(PartMesh))
+						{
+							if (RemappedIndices->IsValidIndex(LocalMaterialIndex))
+							{
+								const int32 RemappedIndex = (*RemappedIndices)[LocalMaterialIndex];
+								if (Builder.GetMaterialSlots().IsValidIndex(RemappedIndex))
+								{
+									Builder.RemapPartMaterial(PartIndex, LocalMaterialIndex, RemappedIndex);
+									return;
+								}
+							}
+						}
+
 						// For now we always merge identical materials. There are however more advanced workflows 
 						// that require exact control over material and slot management apparently, and so more
 						// flexibility may be required in the future.
@@ -1921,7 +1950,7 @@ namespace UE::Interchange::Private::MeshHelper
 
 						if (MaterialIndex == INDEX_NONE)
 						{
-							MaterialIndex = Builder.AddMaterialSlot(PartMaterial);
+							MaterialIndex = Builder.AddMaterialSlot({ PartMaterial, SlotName });
 						}
 
 						Builder.RemapPartMaterial(PartIndex, LocalMaterialIndex, MaterialIndex);
@@ -1969,11 +1998,21 @@ namespace UE::Interchange::Private::MeshHelper
 						if (const UInterchangeMeshFactoryNode* PartMeshFactoryNode = Cast<const UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(*FactoryNodeDependencyUid)))
 						{
 							FSoftObjectPath PartReferenceObject;
+							// Attempt to get the dependent object from the factory node. NOTE this will return false during a reimport
 							if (PartMeshFactoryNode->GetCustomReferenceObject(PartReferenceObject))
 							{
 								if (MeshType* MeshObject = Cast<MeshType>(PartReferenceObject.TryLoad()))
 								{
 									OutPartObjects[Index].Add(MeshObject);
+									bFoundPartObject = true;
+								}
+							}
+							// Otherwise try and find a matching part that was already attached to the base mesh we received
+							else if (TWeakObjectPtr<MeshType>* MeshObject = CurrentNodeUidToPartMesh.Find(*FactoryNodeDependencyUid))
+							{
+								if (MeshObject->IsValid())
+								{
+									OutPartObjects[Index].Add(MeshObject->Get());
 									bFoundPartObject = true;
 								}
 							}
@@ -2012,12 +2051,53 @@ namespace UE::Interchange::Private::MeshHelper
 				);
 				for (const FString& PartUid : MissingPartUids)
 				{
-					Message.Append(FString::Printf(TEXT("... %s"), *PartUid));
+					Message.Append(FString::Printf(TEXT("... %s\n"), *PartUid));
 				}
 				UE_LOG(LogInterchangeImport, Warning, TEXT("%s"), *Message);
 			}
 
 			return bFoundAtLeastOnePartObject;
+		}
+
+		/** Extract the current nanite assembly parts (if any) from the base mesh. This enables us to map the
+		  * incoming factory node UIDs to usable parts during reimport, which is the best we can do until
+		  * Interchange provides valid dependencies on reimports.
+		  */
+		void ExtractPreexistingAssemblyPartMeshes()
+		{
+#if WITH_EDITORONLY_DATA
+			FMeshNaniteSettings Settings = Mesh->GetNaniteSettings();
+			if (!Settings.bEnabled)
+			{
+				return;
+			}
+
+			const FNaniteAssemblyData& AssemblyData = Settings.NaniteAssemblyData;
+			for (const FNaniteAssemblyPart& Part : AssemblyData.Parts)
+			{
+				const FSoftObjectPath& PartObjectPath = Part.MeshObjectPath;
+				if (!PartObjectPath.IsValid() || !PartObjectPath.IsAsset())
+				{
+					continue;
+				}
+
+				if (MeshType* PartObject = Cast<MeshType>(PartObjectPath.TryLoad()))
+				{
+					if (UAssetImportData* ImportDataPtr = PartObject->GetAssetImportData())
+					{
+						if (UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(ImportDataPtr))
+						{
+							const FString& NodeUid = AssetImportData->NodeUniqueID;
+							if (!NodeUid.IsEmpty())
+							{
+								CurrentNodeUidToPartMesh.Add(NodeUid, PartObject);
+								PartMeshToMaterialRemaps.Add(PartObject, Part.MaterialRemap);
+							}
+						}
+					}
+				}
+			}
+#endif //WITH_EDITORONLY_DATA
 		}
 
 		/** Set the nanite enabled flag to the given value. Note the bool return value here is the previous enabled 
@@ -2050,14 +2130,14 @@ namespace UE::Interchange::Private::MeshHelper
 			{
 				for (const FSkeletalMaterial& SkeletalMaterial : MeshTypeObject->GetMaterials())
 				{
-					Func(LocalMaterialIndex++, SkeletalMaterial.MaterialInterface);
+					Func(LocalMaterialIndex++, SkeletalMaterial.MaterialSlotName, SkeletalMaterial.MaterialInterface);
 				}
 			}
 			else if constexpr (IsStaticMesh())
 			{
 				for (const FStaticMaterial& StaticMaterial : MeshTypeObject->GetStaticMaterials())
 				{
-					Func(LocalMaterialIndex++, StaticMaterial.MaterialInterface);
+					Func(LocalMaterialIndex++, StaticMaterial.MaterialSlotName, StaticMaterial.MaterialInterface);
 				}
 			}
 		}
