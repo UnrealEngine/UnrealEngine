@@ -2747,6 +2747,12 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 
 		for(URigHierarchy* HierarchyToUpdate : HierarchiesToUpdate)
 		{
+			if (UControlRig* RigToUpdate = HierarchyToUpdate->GetTypedOuter<UControlRig>())
+			{
+				// make sure we can run this rig as we are interacting with it.
+				RigToUpdate->ResetEvaluationsLeft();
+			}
+			
 			if(bInitial || CurrentTransformType == ERigTransformElementDetailsTransform::Current)
 			{
 				if(bIsRelative)
