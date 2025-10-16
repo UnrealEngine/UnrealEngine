@@ -36,10 +36,10 @@ struct FNiagaraUserParameterInfo
 	FName TypeName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
-	int32 ParameterSizeBytes;
+	int32 ParameterSizeBytes = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
-	bool bIsEnumType;
+	bool bIsEnumType = false;
 };
 
 USTRUCT(MinimalAPI, BlueprintType)
