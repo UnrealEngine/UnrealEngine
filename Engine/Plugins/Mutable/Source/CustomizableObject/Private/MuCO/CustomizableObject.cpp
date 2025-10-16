@@ -1463,13 +1463,13 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 				break;
 			}
 				
-			case UE::Mutable::Private::EParameterType::Image:
+			case UE::Mutable::Private::EParameterType::Texture:
 			{
 				Data.Type = EMutableParameterType::Texture;
 				break;
 			}
 
-			case UE::Mutable::Private::EParameterType::Mesh:
+			case UE::Mutable::Private::EParameterType::SkeletalMesh:
 			{
 				Data.Type = EMutableParameterType::SkeletalMesh;
 				break;
@@ -2259,11 +2259,11 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 		{
 			switch (Parameter.Type)
 			{
-			case UE::Mutable::Private::EParameterType::Image:
+			case UE::Mutable::Private::EParameterType::Texture:
 				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamTextureType>(TStrongObjectPtr<UTexture>(LocalModelResources->TextureParameterDefaultValues[Parameter.Name]));
 				break;
 				
-			case UE::Mutable::Private::EParameterType::Mesh:
+			case UE::Mutable::Private::EParameterType::SkeletalMesh:
 				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamSkeletalMeshType>(TStrongObjectPtr<USkeletalMesh>(LocalModelResources->SkeletalMeshParameterDefaultValues[Parameter.Name]));
 				break;
 				

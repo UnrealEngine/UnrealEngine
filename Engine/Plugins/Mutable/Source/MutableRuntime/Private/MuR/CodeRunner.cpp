@@ -3457,6 +3457,28 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+        case EOpType::ME_SKELETALMESH_BREAK:
+		{
+			OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SkeletalMeshParameter, Item));
+				break;
+
+			case 1:
+				{
+					// This has been moved to a task. It should have been intercepted in IssueOp.
+					check(false);
+				}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
+        	
 		default:
 			if (type!=EOpType::NONE)
 			{
@@ -4683,7 +4705,7 @@ namespace UE::Mutable::Private
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-			UTexture* Image = pParams->GetImageValue(Args.variable, Index.Get());
+			UTexture* Image = pParams->GetTextureValue(Args.variable, Index.Get());
 
        		TPassthroughObjectPtr<UTexture> ExternalObject(Image);
 			TSharedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
@@ -6985,6 +7007,19 @@ namespace UE::Mutable::Private
 
 				break;
 			}
+
+		case EOpType::SK_PARAMETER:
+			{
+				OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+				USkeletalMesh* SkeletalMesh = pParams->GetSkeletalMeshValue(Args.variable, Index.Get());
+
+				TSharedPtr<FSkeletalMesh> Result = MakeShared<FSkeletalMesh>();
+				Result->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(SkeletalMesh);
+        		
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
 			
 		default:
 		{
@@ -7161,7 +7196,7 @@ namespace UE::Mutable::Private
 			check(Item.Stage == 0);
 
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			UTexture* Image = pParams->GetImageValue(Args.variable);
+			UTexture* Image = pParams->GetTextureValue(Args.variable);
 
 			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
 			Result = GetExternalImageDesc(Image);

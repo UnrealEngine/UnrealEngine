@@ -49,6 +49,8 @@ namespace UE::Mutable::Private
 	class NodeImageParameterConvert;
 	class NodeExternalParameter;
 	class NodeExternalOperation;
+	class NodeSkeletalMeshParameter;
+	class NodeSkeletalMesh;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 }
@@ -112,7 +114,7 @@ namespace UE::Mutable::Private
 	class NodeMeshSwitch;
 	class NodeMeshTransform;
 	class NodeMeshVariation;
-	class NodeMeshParameter;
+	class NodeMeshSkeletalMeshBreak;
 	class NodeRange;
 	class NodeScalarArithmeticOperation;
 	class NodeScalarConstant;
@@ -832,7 +834,7 @@ namespace UE::Mutable::Private
 		FMeshTask GenerateMesh_Table(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTable*);
 		FMeshTask GenerateMesh_Reshape(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshReshape*);
 		FMeshTask GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipDeform*);
-		FMeshTask GenerateMesh_Parameter(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshParameter*);
+		FMeshTask GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshSkeletalMeshBreak*);
     	FMeshTask GenerateMesh_External(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshExternal*);
 
 		Ptr<ASTOp> GenerateLayoutOpsAndResult(const FMeshGenerationDynamicOptions&, Ptr<ASTOp> LastMeshOp, const TArray<Ptr<NodeLayout>>& OriginalLayouts, uint32 MeshId, FMeshGenerationResult& OutResult);
@@ -841,7 +843,27 @@ namespace UE::Mutable::Private
     	TSharedPtr<const FLayout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);
 
     	//-----------------------------------------------------------------------------------------
+    	// Skeletal Mesh
+    	
+    	struct FSkeletalMeshGenerationResult
+    	{
+    		Ptr<ASTOp> Op;
+    	};
 
+    	typedef TMap<FGeneratedCacheKey, FSkeletalMeshGenerationResult> FGeneratedSkeletalMeshesMap;
+
+    	struct FGeneratedSkeletalMeshes
+    	{
+    		UE::FMutex Mutex;
+    		FGeneratedSkeletalMeshesMap Map;
+    	};
+    	FGeneratedSkeletalMeshes GeneratedSkeletalMeshes;
+    	
+    	void GenerateSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FGenericGenerationOptions&, const Ptr<const NodeSkeletalMesh>&);
+    	void GenerateSkeletalMesh_Parameter(FSkeletalMeshGenerationResult& OutResult, const FGenericGenerationOptions&, const NodeSkeletalMeshParameter*);
+    	
+    	//-----------------------------------------------------------------------------------------
+    	
     	struct FExternalGenerationOptions 
     	{
     		// TODO Propagated options could be a TVariant

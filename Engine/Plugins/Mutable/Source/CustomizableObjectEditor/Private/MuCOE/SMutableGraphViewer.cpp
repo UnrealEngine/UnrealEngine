@@ -187,6 +187,9 @@ static const char* MutableNodeNames[] =
 
 	"LOD",
 
+	"SkeletalMesh",
+	"SkeletalMeshParameter",
+	
 	"Component",
 	"ComponentNew",
 	"ComponentEdit",

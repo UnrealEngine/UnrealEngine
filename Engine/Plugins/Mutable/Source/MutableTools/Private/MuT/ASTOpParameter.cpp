@@ -3,7 +3,6 @@
 #include "MuT/ASTOpParameter.h"
 
 #include "MuT/ASTOpBoolEqualIntConst.h"
-#include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/Parameters.h"
@@ -13,8 +12,6 @@
 
 namespace UE::Mutable::Private
 {
-
-
 	ASTOpParameter::~ASTOpParameter()
 	{
 		// Explicit call needed to avoid recursive destruction
@@ -43,9 +40,6 @@ namespace UE::Mutable::Private
 			const ASTOpParameter* Other = static_cast<const ASTOpParameter*>(&OtherUntyped);
 			return Type == Other->Type &&
 				Parameter == Other->Parameter &&
-				LODIndex == Other->LODIndex &&
-				SectionIndex == Other->SectionIndex &&
-				MeshID == Other->MeshID &&
 				Ranges == Other->Ranges &&
 				ColorParameterNames == Other->ColorParameterNames &&
 				ScalarParameterNames == Other->ScalarParameterNames &&
@@ -60,9 +54,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpParameter> n = new ASTOpParameter();
 		n->Type = Type;
 		n->Parameter = Parameter;
-		n->LODIndex = LODIndex;
-		n->SectionIndex = SectionIndex;
-		n->MeshID = MeshID;
+
 		for (const FRangeData& c : Ranges)
 		{
 			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
@@ -90,8 +82,6 @@ namespace UE::Mutable::Private
 	{
 		uint64 res = std::hash<uint64>()(uint64(Type));
 		hash_combine(res, Parameter.Type);
-		hash_combine(res, LODIndex);
-		hash_combine(res, SectionIndex);
 		hash_combine(res, Parameter.Name.Len());
 
 		return res;
@@ -119,28 +109,8 @@ namespace UE::Mutable::Private
 			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, Type);
-
-			if (Type == EOpType::ME_PARAMETER)
-			{
-				OP::MeshParameterArgs Args;
-				FMemory::Memzero(Args);
-				Args.variable = (OP::ADDRESS)LinkedParameterIndex;
-				Args.LOD = LODIndex;
-				Args.Section = SectionIndex;
-				Args.MeshID = MeshID;
-
-				for (const FRangeData& d : Ranges)
-				{
-					OP::ADDRESS sizeAt = 0;
-					uint16 rangeId = 0;
-					LinkRange(Program, d, sizeAt, rangeId);
-					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
-				}
-
-				AppendCode(Program.ByteCode, Args);
-			}
-
-			else if (Type == EOpType::MI_PARAMETER)
+		
+			if (Type == EOpType::MI_PARAMETER)
 			{
 				OP::MaterialParameterArgs Args;
 				FMemory::Memzero(Args);
@@ -250,5 +220,4 @@ namespace UE::Mutable::Private
 	{
 		return false;
 	}
-
 }

@@ -220,7 +220,7 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 					RangeValues.Empty(P.ParameterRangeValues.Num());	
 					Algo::Transform(P.ParameterRangeValues, RangeValues, [](const TObjectPtr<UTexture>& Element)
 					{
-						return Element->GetPathName();
+						return Element.GetPathName();
 					});
  
 					break;
@@ -246,7 +246,7 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 					RangeValues.Empty(P.ParameterRangeValues.Num());	
 					Algo::Transform(P.ParameterRangeValues, RangeValues, [](const TObjectPtr<USkeletalMesh>& Element)
 					{
-						return Element->GetPathName();
+						return Element.GetPathName();
 					});
 					
 					break;
@@ -258,7 +258,34 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 				
 			break;
 		}
- 
+
+		case EMutableParameterType::Material:
+		{
+			FString Value;
+			TArray<FString> RangeValues;
+
+			for (const FCustomizableObjectMaterialParameterValue& P : MaterialParameters)
+			{
+				if (P.ParameterName == Name)
+				{
+					Value = P.ParameterValue.GetPathName();
+				
+					RangeValues.Empty(P.ParameterRangeValues.Num());	
+					Algo::Transform(P.ParameterRangeValues, RangeValues, [](const TObjectPtr<UMaterialInterface>& Element)
+					{
+						return Element.GetPathName();
+					});
+				
+					break;
+				}
+			}
+
+			Ar << Value;
+			Ar << RangeValues;
+			
+			break;
+		}
+			
 		case EMutableParameterType::Projector:
 		{
 			FCustomizableObjectProjector Value;
@@ -762,7 +789,7 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 			break;
 		}
  
-		case UE::Mutable::Private::EParameterType::Image:
+		case UE::Mutable::Private::EParameterType::Texture:
 		{
 			for (const FCustomizableObjectTextureParameterValue& TextureParameter : TextureParameters)
 			{
@@ -773,12 +800,12 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 						for (int32 RangeIndex = 0; RangeIndex < TextureParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetImageValue(ParamIndex, TextureParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
+							MutableParameters->SetTextureValue(ParamIndex, TextureParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 					else
 					{
-						MutableParameters->SetImageValue(ParamIndex, TextureParameter.ParameterValue);
+						MutableParameters->SetTextureValue(ParamIndex, TextureParameter.ParameterValue);
 					}
  
 					break;
@@ -788,7 +815,7 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 			break;
 		}
  
-		case UE::Mutable::Private::EParameterType::Mesh:
+		case UE::Mutable::Private::EParameterType::SkeletalMesh:
 		{
 			for (const FCustomizableObjectSkeletalMeshParameterValue& MeshParameter : SkeletalMeshParameters)
 			{
@@ -799,12 +826,12 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 						for (int32 RangeIndex = 0; RangeIndex < MeshParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetMeshValue(ParamIndex, MeshParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
+							MutableParameters->SetSkeletalMeshValue(ParamIndex, MeshParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
 						}
 					}
 					else
 					{
-						MutableParameters->SetMeshValue(ParamIndex, MeshParameter.ParameterValue);
+						MutableParameters->SetSkeletalMeshValue(ParamIndex, MeshParameter.ParameterValue);
 					}
  
 					break;
@@ -1270,7 +1297,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			break;
 		}
  
-		case UE::Mutable::Private::EParameterType::Image:
+		case UE::Mutable::Private::EParameterType::Texture:
 		{
 			FCustomizableObjectTextureParameterValue Param;
 			Param.ParameterName = Name;
@@ -1314,12 +1341,12 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 							}
 						}
  
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetImageValue(ParamIndex, RangeValueIdxPtr.Get());
+						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetTextureValue(ParamIndex, RangeValueIdxPtr.Get());
 					}
 				}
 				else
 				{
-					Param.ParameterValue = MutableParameters->GetImageValue(ParamIndex);
+					Param.ParameterValue = MutableParameters->GetTextureValue(ParamIndex);
 				}
 			}
  
@@ -1328,7 +1355,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 		}
  
  
-		case UE::Mutable::Private::EParameterType::Mesh:
+		case UE::Mutable::Private::EParameterType::SkeletalMesh:
 		{
 			FCustomizableObjectSkeletalMeshParameterValue Param;
 			Param.ParameterName = Name;
@@ -1372,12 +1399,12 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 							}
 						}
  
-						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetMeshValue(ParamIndex, RangeValueIdxPtr.Get());
+						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetSkeletalMeshValue(ParamIndex, RangeValueIdxPtr.Get());
 					}
 				}
 				else
 				{
-					Param.ParameterValue = MutableParameters->GetMeshValue(ParamIndex);
+					Param.ParameterValue = MutableParameters->GetSkeletalMeshValue(ParamIndex);
 				}
 			}
  
