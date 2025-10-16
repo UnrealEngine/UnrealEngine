@@ -3879,6 +3879,14 @@ namespace UnrealBuildTool
 					BuildProducts.Add(item.Key.ChangeExtension($".alt{item.Key.GetExtension()}"), item.Value);
 				}
 			}
+
+			if (Target.WindowsPlatform.ManifestFile != null && Binary.Type == UEBuildBinaryType.Executable && !Target.Architecture.bIsX64)
+			{
+				string AssemblyName = Target.Architecture.ToString().ToLower();
+				DirectoryReference BaseDir = Target.ProjectFile?.Directory ?? Unreal.EngineDirectory;
+				FileReference IntermediateManifest = FileReference.Combine(BaseDir, "Intermediate", "SxSManifest", AssemblyName, AssemblyName + ".manifest");
+				BuildProducts.TryAdd(IntermediateManifest, BuildProductType.BuildResource);
+			}
 		}
 	}
 }
