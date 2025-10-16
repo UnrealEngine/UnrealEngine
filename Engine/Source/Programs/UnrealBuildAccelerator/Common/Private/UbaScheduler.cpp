@@ -256,14 +256,29 @@ namespace uba
 			m_session.WaitOnAllClients();
 		}
 
+		m_session.SetRemoteProcessReturnedEvent({});
+		m_session.SetRemoteProcessSlotAvailableEvent({});
+
 		if (m_memWatchdog)
 		{
+			m_session.SetNativeProcessCreatedFunc({});
 			m_memThreadEvent.Set();
 			m_memThread.Wait();
 			SaveMemTrackTable();
 		}
 
-		Cleanup();
+		{
+			SCOPED_FUTEX(m_processEntriesLock, lock);
+			for (auto& entry : m_processEntries)
+			{
+				UBA_ASSERTF(entry.runStatus > RunStatus_Running, TC("Found processes in queue/running state when stopping scheduler."));
+				delete[] entry.dependencies;
+				delete entry.info;
+			}
+			m_processEntries.clear();
+			m_processEntriesRunStart = 0;
+			m_session.SetOuterScheduler(nullptr);
+		}
 	}
 
 	void Scheduler::Cancel()
@@ -290,20 +305,6 @@ namespace uba
 		lock.Leave();
 		for (auto pi : skipped)
 			SkipProcess(*pi);
-	}
-
-	void Scheduler::Cleanup()
-	{
-		SCOPED_FUTEX(m_processEntriesLock, lock);
-		for (auto& entry : m_processEntries)
-		{
-			UBA_ASSERTF(entry.runStatus > RunStatus_Running, TC("Found processes in queue/running state when stopping scheduler."));
-			delete[] entry.dependencies;
-			delete entry.info;
-		}
-		m_processEntries.clear();
-		m_processEntriesRunStart = 0;
-		m_session.SetOuterScheduler(nullptr);
 	}
 
 	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)

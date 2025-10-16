@@ -127,7 +127,6 @@ namespace uba
 		UBA_NOINLINE void ThreadLoop();
 
 		void SkipAllQueued();
-		void Cleanup();
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
 		void RemoteSlotAvailable(bool isCrossArchitecture);
