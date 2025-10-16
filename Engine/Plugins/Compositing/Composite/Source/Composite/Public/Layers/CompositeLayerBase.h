@@ -35,11 +35,22 @@ public:
 		/** Flag to indicate that a layer is independent of scene textures. Work from scene-independent layers can be shared between post-processing locations. */
 		bool bNeedsSceneTextures = false;
 		
-		/** List of external textures */
-		TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
-		
 		/** Array of passes applied at the start of rendering. */
 		TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
+
+		/**
+		* Find or create an external texture resource.
+		* 
+		* @return ResourceId Texture resource identifier
+		*/
+		UE::CompositeCore::ResourceId FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata);
+
+		/** Get external textures. */
+		const TArray<UE::CompositeCore::FExternalTexture>& GetExternalTextures() const;
+
+	private:
+		/** List of external textures */
+		TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
 	};
 
 	/** Constructor. */

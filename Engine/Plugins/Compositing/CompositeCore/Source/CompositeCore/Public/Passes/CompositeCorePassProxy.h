@@ -62,6 +62,12 @@ namespace UE
 			
 			/** Source color encoding. */
 			EEncoding Encoding = EEncoding::Linear;
+			
+			/** Equality operator */
+			bool operator==(const FResourceMetadata& Other) const = default;
+			
+			/** Inequality operator */
+			bool operator!=(const FResourceMetadata& Other) const = default;
 		};
 
 		/** Pass texture description for internal resources (default scene textures). */

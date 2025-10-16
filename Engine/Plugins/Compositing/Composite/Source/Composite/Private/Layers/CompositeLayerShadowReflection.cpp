@@ -95,14 +95,12 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 			UCompositeShadowReflectionCatcherComponent* Component = CachedSceneCaptures[Index].Get();
 			FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(Component, Component->TextureTarget, GetRenderResolution());
 
-			FExternalTexture& ExternalTexture = InContext.ExternalTextures.AddDefaulted_GetRef();
-			ExternalTexture.Texture = Component->TextureTarget;
-			ExternalTexture.Metadata.bInvertedAlpha = true;
-			ExternalTexture.Metadata.bDistorted = Component->ShowFlags.LensDistortion;
-			ExternalTexture.Metadata.Encoding = UE::CompositeCore::EEncoding::Linear;
+			FResourceMetadata Metadata = {};
+			Metadata.bInvertedAlpha = true;
+			Metadata.bDistorted = Component->ShowFlags.LensDistortion;
+			const ResourceId TexId = InContext.FindOrCreateExternalTexture(Component->TextureTarget, Metadata);
 
-			int32 TexIndex = InContext.ExternalTextures.Num() - 1;
-			Inputs[Index].Set<FPassExternalResourceDesc>({ EXTERNAL_RANGE_START_ID + TexIndex });
+			Inputs[Index].Set<FPassExternalResourceDesc>({ TexId });
 		}
 
 		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), ECompositeCoreMergeOp::Divide, TEXT("ShadowRefl Div"), ELensDistortionHandling::Disabled);
