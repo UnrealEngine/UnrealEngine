@@ -704,17 +704,16 @@ int32 Device_FX::InitRTResource(TexPtr TextureObj, UTextureRenderTarget* RT)
 	
 	FDeferredUpdateResource::UpdateResources(RHICmdList);
 
-	FTextureRenderTarget2DResource* RTRes = (FTextureRenderTarget2DResource*)RT->GetRenderTargetResource();
+	FTextureRenderTargetResource* RTRes = RT->GetRenderTargetResource();
 	check(RTRes);
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("New RT Array allocation: %s %llu [Ptr: 0x%x, Size: %dx%d]"), *TextureObj->GetDescriptor().Name,
+	UE_LOG(LogDevice, Verbose, TEXT("New RT allocation: %s %llu [Ptr: 0x%p, Size: %ux%u]"), *TextureObj->GetDescriptor().Name,
 		TextureObj->GetDescriptor().Format_HashValue(), RT, RTRes->GetSizeX(), RTRes->GetSizeY());
-
-	FTextureRHIRef RHITexture = RTRes->GetTextureRHI();
-	if(RHITexture)
-	{
-		RHICmdList.BindDebugLabelName(RHITexture, *TextureObj->GetDescriptor().Name);
-	}
+	
+	FTextureRHIRef RHITexture = RTRes->GetShaderResourceTexture();
+	check(RHITexture);
+	RHICmdList.BindDebugLabelName(RHITexture, *TextureObj->GetDescriptor().Name);
+	
 	return 0;
 }
 
