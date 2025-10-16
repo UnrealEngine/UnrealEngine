@@ -248,7 +248,8 @@
 			
 		<Agent Name="Upload $(TargetName)" Type="Win64">
 			<Property Name="PublishNodeName" Value="$(PreNodeName)Publish Staged $(UploadTargetPlatform)" />
-			<Property Name="PublishNodeName" Value="$(PublishNodeName) (Horde)" If="$(Horde)"/>
+			<Property Name="PublishNodeName" Value="$(PublishNodeName) (Horde)" If="$(ShouldPublishHordeArtifact)"/>
+			<Property Name="PublishNodeName" Value="$(PublishNodeName) (Cloud)" If="!$(ShouldPublishHordeArtifact) AND $(PublishCloudArtifacts)"/>
 		
 			<!-- Set UploadPlatform since it isn't always the same as the target -->
 			<Property Name="UploadPlatform" Value="$(UploadTargetPlatform)" />
@@ -263,8 +264,11 @@
 
 				<!-- Copy published files to local agent and tag them for upload -->
 				<Switch>
-					<Case If="$(Horde)">
+					<Case If="$(ShouldPublishHordeArtifact)">
 						<RetrieveArtifact Name="$(ProjectName)-Staged-$(UploadPlatform)" Type="staged-build" OutputDir="$(ProjectOutputDirectory)/$(UploadPlatform)" />
+					</Case>
+					<Case If="$(PublishCloudArtifacts)">
+						<RetrieveCloudArtifact Name="$(ProjectName)-$(UploadTargetPlatform)-Staged" Type="staged-build" OutputDir="$(ProjectOutputDirectory)/$(UploadPlatform)" Project="$(TargetProject)" Platform="$(UploadPlatform)"/>
 					</Case>
 					<Default>
 						<Copy From="$(NetworkOutputDirectory)/$(UploadPlatform)/Staged/..." To="$(ProjectOutputDirectory)/$(UploadPlatform)/..."  />
