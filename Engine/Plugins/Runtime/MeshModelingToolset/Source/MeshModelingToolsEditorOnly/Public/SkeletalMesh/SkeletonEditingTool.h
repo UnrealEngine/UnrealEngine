@@ -170,6 +170,9 @@ protected:
 	// ISkeletalMeshEditingInterface overrides
 	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
 
+	/** Build a transform source to override the mode tools functionality */
+	UE_API virtual TScriptInterface<ITransformGizmoSource> BuildTransformSource();
+
 	// Modifier functions
 	UE_API void CreateNewBone();
 	UE_API void ParentBones(const FName& InParentName);

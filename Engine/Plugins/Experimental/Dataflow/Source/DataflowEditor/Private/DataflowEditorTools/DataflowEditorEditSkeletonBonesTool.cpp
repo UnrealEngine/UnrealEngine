@@ -3,6 +3,8 @@
 #include "DataflowEditorTools/DataflowEditorEditSkeletonBonesTool.h"
 
 #include "ContextObjectStore.h"
+#include "EditorModeManager.h"
+#include "InteractiveGizmoManager.h"
 #include "Dataflow/DataflowCollectionEditSkeletonBonesNode.h"
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowObjectInterface.h"
@@ -12,7 +14,10 @@
 #include "ToolTargetManager.h"
 #include "ModelingToolTargetUtil.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Dataflow/DataflowConstructionViewportClient.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "EditorGizmos/EditorTransformGizmoSource.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
@@ -118,6 +123,29 @@ void UDataflowEditorEditSkeletonBonesTool::Shutdown(EToolShutdownType ShutdownTy
 	}
 }
 
+TScriptInterface<ITransformGizmoSource> UDataflowEditorEditSkeletonBonesTool::BuildTransformSource()
+{
+	const UEditorTransformGizmoContextObject* ToolGizmoContext = nullptr;
+	if (GetToolManager() && GetToolManager()->GetPairedGizmoManager())
+	{
+		if (IToolsContextQueriesAPI* QueriesAPI = GetToolManager()->GetPairedGizmoManager()->GetContextQueriesAPI())
+		{
+			if (FViewport* Viewport = QueriesAPI->GetFocusedViewport())
+			{
+				if (FViewportClient* ViewportClient = Viewport->GetClient())
+				{
+					if (FEditorModeTools*EditorModeTools = static_cast<FEditorViewportClient*>(ViewportClient)->GetModeTools())
+					{
+						ToolGizmoContext = EditorModeTools->GetGizmoContext();
+					}
+				}
+			}
+		}
+	}
+	
+	return UDataflowTransformGizmoSource::CreateNew(this, ToolGizmoContext);
+}
+
 FDataflowSkeletalMeshEditorBinding::FDataflowSkeletalMeshEditorBinding()
 	: ISkeletalMeshEditorBinding()
 {}
@@ -156,5 +184,45 @@ FDataflowSkeletalMeshEditorNotifier::FDataflowSkeletalMeshEditorNotifier()
 
 void FDataflowSkeletalMeshEditorNotifier::HandleNotification(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
 {}
+
+EGizmoTransformMode UDataflowTransformGizmoSource::GetGizmoMode() const
+{
+	if (const FEditorViewportClient* ViewportClient = GetViewportClient())
+	{
+		const FDataflowConstructionViewportClient* DataflowClient = static_cast<const FDataflowConstructionViewportClient*>(ViewportClient);
+
+		switch (DataflowClient->GetToolWidgetMode())
+		{
+			case UE::Widget::EWidgetMode::WM_Translate: return EGizmoTransformMode::Translate;
+			case UE::Widget::EWidgetMode::WM_Rotate: return EGizmoTransformMode::Rotate;
+			case UE::Widget::EWidgetMode::WM_Scale: return EGizmoTransformMode::Scale;
+			default: return EGizmoTransformMode::None;
+		}
+	}
+	return GizmoMode;
+}
+bool UDataflowTransformGizmoSource::GetVisible(const EViewportContext InViewportContext) const
+{
+	return CanInteract(InViewportContext);
+}
+
+bool UDataflowTransformGizmoSource::CanInteract(const EViewportContext InViewportContext) const
+{
+	return true;
+}
+
+const FRotationContext& UDataflowTransformGizmoSource::GetRotationContext() const
+{
+	static const FRotationContext DefaultContext;
+	return WeakContext.IsValid() ? WeakContext->RotationContext : DefaultContext;
+}
+
+UDataflowTransformGizmoSource* UDataflowTransformGizmoSource::CreateNew(UObject* Outer, 
+		const UEditorTransformGizmoContextObject* ContextObject)
+{
+	UDataflowTransformGizmoSource* NewSource = NewObject<UDataflowTransformGizmoSource>(Outer);
+	NewSource->WeakContext = ContextObject;
+	return NewSource;
+}
 
 #undef LOCTEXT_NAMESPACE

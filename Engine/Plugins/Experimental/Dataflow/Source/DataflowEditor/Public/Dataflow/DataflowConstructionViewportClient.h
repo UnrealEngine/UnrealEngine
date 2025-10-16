@@ -29,7 +29,7 @@ public:
 
 	UE_API void SetConstructionViewMode(const UE::Dataflow::IDataflowConstructionViewMode* InViewMode);
 
-	UE_API USelection* GetSelectedComponents();
+	UE_API USelection* GetSelectedComponents() const;
 
 	/** Set the data flow toolkit used to create the client*/
 	UE_API void SetDataflowEditorToolkit(TWeakPtr<FDataflowEditorToolkit> DataflowToolkit);
@@ -48,6 +48,9 @@ public:
 
 	UE_API FString GetOverlayString() const;
 
+	/** Return the widget mode only used for tooling */
+	UE_API UE::Widget::EWidgetMode GetToolWidgetMode() const {return WidgetMode;}
+
 protected:
 
 	// FGCObject
@@ -65,6 +68,9 @@ private:
 	UE_API virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	UE_API virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
 	UE_API virtual float GetMinimumOrthoZoom() const override;
+	UE_API virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override;
+	UE_API virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
+	UE_API virtual void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override;
 
 	TUniquePtr<IClickDragBehaviorTarget> OrthoScrollBehaviorTarget;
 	TArray<TObjectPtr<UInputBehavior>> BehaviorsFor2DMode;
@@ -86,6 +92,9 @@ private:
 
 	// Saved view transforms for the currently inactive view modes (e.g. store the 3D camera here while in 2D mode and vice-versa)
 	TMap<FName, FViewportCameraTransform> SavedInactiveViewTransforms;
+
+	/** Currently active transform widget type. */
+	UE::Widget::EWidgetMode WidgetMode = UE::Widget::WM_Translate;
 };
 
 #undef UE_API

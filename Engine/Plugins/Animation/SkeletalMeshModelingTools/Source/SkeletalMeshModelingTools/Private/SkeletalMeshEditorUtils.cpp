@@ -128,21 +128,37 @@ void USkeletalMeshEditorContextObject::Init(USkeletalMeshModelingToolsEditorMode
 
 EMeshLODIdentifier USkeletalMeshEditorContextObject::GetEditingLOD()
 {
+	if (!EditorMode.IsValid())
+	{
+		return EMeshLODIdentifier::Default;
+	}
 	return EditorMode->GetEditingLOD();
 }
 
 void USkeletalMeshEditorContextObject::HideSkeleton()
 {
+	if (!EditorMode.IsValid())
+	{
+		return;
+	}
 	EditorMode->HideSkeletonForTool();
 }
 
 void USkeletalMeshEditorContextObject::ShowSkeleton()
 {
+	if (!EditorMode.IsValid())
+	{
+		return;
+	}
 	EditorMode->ShowSkeletonForTool();
 }
 
 void USkeletalMeshEditorContextObject::ToggleBoneManipulation(bool bEnable)
 {
+	if (!EditorMode.IsValid())
+	{
+		return;
+	}
 	EditorMode->ToggleBoneManipulation(bEnable);
 }
 

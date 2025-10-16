@@ -87,6 +87,9 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 		ViewFOV = FOVAngle;
 		ExposureSettings.bFixed = Options->bConstructionViewFixedExposure;
 	}
+	WidgetMode = UE::Widget::WM_None;
+	ModeTools->SetWidgetMode(WidgetMode);
+	ModeTools->SetCoordSystem(COORD_Local);
 }
 
 FDataflowConstructionViewportClient::~FDataflowConstructionViewportClient()
@@ -97,6 +100,25 @@ FDataflowConstructionViewportClient::~FDataflowConstructionViewportClient()
 		Options->bConstructionViewFixedExposure = ExposureSettings.bFixed;
 		Options->SaveConfig();
 	}
+}
+
+UE::Widget::EWidgetMode FDataflowConstructionViewportClient::GetWidgetMode() const
+{
+	// No transform gizmo yet available in the viewport
+	return UE::Widget::WM_None;
+}
+
+bool FDataflowConstructionViewportClient::CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const
+{
+	return	NewMode == UE::Widget::EWidgetMode::WM_Translate
+			|| NewMode == UE::Widget::EWidgetMode::WM_Scale
+			|| NewMode == UE::Widget::EWidgetMode::WM_Rotate;
+}
+
+void FDataflowConstructionViewportClient::SetWidgetMode(UE::Widget::EWidgetMode NewMode)
+{
+	ModeTools->SetWidgetMode(NewMode);
+	WidgetMode = NewMode;
 }
 
 void FDataflowConstructionViewportClient::SetDataflowEditorToolkit(TWeakPtr<FDataflowEditorToolkit> InDataflowEditorToolkitPtr)
@@ -118,7 +140,7 @@ void FDataflowConstructionViewportClient::Tick(float DeltaSeconds)
 	}
 }
 
-USelection* FDataflowConstructionViewportClient::GetSelectedComponents() 
+USelection* FDataflowConstructionViewportClient::GetSelectedComponents() const 
 {
 	if (const TSharedPtr<FDataflowConstructionScene> DataflowConstructionScenePtr = ConstructionScene.Pin())
 	{

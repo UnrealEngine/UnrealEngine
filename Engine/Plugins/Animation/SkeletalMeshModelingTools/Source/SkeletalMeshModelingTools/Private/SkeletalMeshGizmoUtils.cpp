@@ -123,7 +123,7 @@ void USkeletalMeshGizmoContextObject::UnregisterGizmosWithManager(UInteractiveTo
 	bGizmosRegistered = false;
 }
 
-USkeletalMeshGizmoWrapperBase* USkeletalMeshGizmoContextObject::GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer, IGizmoStateTarget* InStateTarget)
+USkeletalMeshGizmoWrapperBase* USkeletalMeshGizmoContextObject::GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer, IGizmoStateTarget* InStateTarget, const TScriptInterface<ITransformGizmoSource>& GizmoSource)
 {
 	if (!bGizmosRegistered)
 	{
@@ -135,8 +135,8 @@ USkeletalMeshGizmoWrapperBase* USkeletalMeshGizmoContextObject::GetNewWrapper(UI
 	{
 		return nullptr;
 	}
-
-	Gizmo->TransformGizmoSource = nullptr;
+	
+	Gizmo->TransformGizmoSource = GizmoSource;
 	Gizmo->SetVisibility(true);
 
 	USkeletonTransformProxy* SkeletonTransformProxy = NewObject<USkeletonTransformProxy>(Outer);

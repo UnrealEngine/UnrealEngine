@@ -210,6 +210,11 @@ void USkeletonEditingTool::SetupBehaviors()
 	AddInputBehavior(ClickDragBehavior);
 }
 
+TScriptInterface<ITransformGizmoSource> USkeletonEditingTool::BuildTransformSource() 
+{
+	return nullptr;
+}
+
 void USkeletonEditingTool::SetupGizmo(USceneComponent* InComponent)
 {
 	if (!GizmoContext.IsValid() || !InComponent)
@@ -244,7 +249,7 @@ void USkeletonEditingTool::SetupGizmo(USceneComponent* InComponent)
 	};
 
 	// create gizmo
-	GizmoWrapper = GizmoContext->GetNewWrapper(GetToolManager(), this, NewTarget);
+	GizmoWrapper = GizmoContext->GetNewWrapper(GetToolManager(), this, NewTarget, BuildTransformSource());
 	if (GizmoWrapper)
 	{
 		GizmoWrapper->Component = InComponent;

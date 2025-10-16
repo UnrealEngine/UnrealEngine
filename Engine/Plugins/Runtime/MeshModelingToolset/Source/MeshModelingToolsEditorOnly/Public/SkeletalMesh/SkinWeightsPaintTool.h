@@ -18,6 +18,7 @@
 #include "Selections/GeometrySelection.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 #include "ToolMeshSelector.h"
+#include "ToolTargetManager.h"
 
 #include "SkinWeightsPaintTool.generated.h"
 
@@ -723,6 +724,9 @@ public:
 
 	// get the target manager (cached from Setup)
 	UToolTargetManager* GetTargetManager() const { return TargetManager.Get(); };
+
+	// Set the target manager 
+	void SetTargetManager(UToolTargetManager* InTargetManager) { TargetManager = InTargetManager; };
 
 	// allows outside systems to access the weight data
 	SkinPaintTool::FSkinToolWeights& GetWeights() { return Weights; };
