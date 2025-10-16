@@ -17,6 +17,5 @@ public:
 
 	// ISequencerSection interface
 	virtual FText GetSectionTitle() const override;
-	virtual bool SectionIsResizable() const override { return false; }
 	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
 };
