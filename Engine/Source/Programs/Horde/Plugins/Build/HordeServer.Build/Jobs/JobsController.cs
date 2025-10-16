@@ -741,6 +741,8 @@ namespace HordeServer.Jobs
 			GetJobReportResponse response = new GetJobReportResponse(report.Name, report.Placement);
 			response.ArtifactId = report.ArtifactId?.ToString();
 			response.Content = report.Content;
+			response.Message = report.Message;
+			response.Severity = report.Severity;
 			return response;
 		}
 

@@ -1908,6 +1908,17 @@ namespace EpicGames.Horde.Jobs
 		/// Inline data for the report
 		/// </summary>
 		string? Content { get; }
+
+		/// <summary>
+		/// The job/step message
+		/// </summary>
+		string? Message { get; }
+
+		/// <summary>
+		/// The message severity 
+		/// </summary>
+		string? Severity { get; }
+
 	}
 
 	/// <summary>
@@ -1926,5 +1937,11 @@ namespace EpicGames.Horde.Jobs
 
 		/// <inheritdoc/>
 		public string? Content { get; set; }
+
+		/// <inheritdoc/>
+		public string? Message { get; set; }
+
+		/// <inheritdoc/>
+		public string? Severity { get; set; }
 	}
 }

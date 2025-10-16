@@ -488,6 +488,16 @@ namespace EpicGames.Horde.Jobs
 		public string? Content { get; set; }
 
 		/// <summary>
+		/// The job/step message
+		/// </summary>
+		public string? Message { get; set; }
+
+		/// <summary>
+		/// The job/step message severity
+		/// </summary>
+		public string? Severity { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public GetJobReportResponse(string name, JobReportPlacement placement)

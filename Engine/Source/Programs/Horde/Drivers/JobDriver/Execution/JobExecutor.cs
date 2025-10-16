@@ -194,6 +194,8 @@ namespace JobDriver.Execution
 			public string Name { get; set; } = String.Empty;
 			public string Content { get; set; } = String.Empty;
 			public string FileName { get; set; } = String.Empty;
+			public string? Message { get; set; }
+			public string? Severity { get; set; }
 		}
 
 		const string ScriptArgumentPrefix = "-Script=";
@@ -2218,6 +2220,8 @@ namespace JobDriver.Execution
 			request.Placement = report.Placement;
 			request.Name = report.Name;
 			request.Content = report.Content;
+			request.Message = report.Message ?? String.Empty;
+			request.Severity = report.Severity ?? String.Empty;
 			await JobRpc.CreateReportAsync(request);
 		}
 
