@@ -218,7 +218,9 @@ bool FNetPacketNotify::WriteHeader(FBitWriter& Writer, bool bRefresh)
 	WrittenInAckSeq = InAckSeq;
 
 	SequenceNumberT::SequenceT Seq = OutSeq.Get();
-	SequenceNumberT::SequenceT AckedSeq = InSeq.Get();
+
+	// If we are waiting for sequencehistory flush we send the latest recvd InSeq, otherwise we send the latest accepted or rejected sequence.
+	SequenceNumberT::SequenceT AckedSeq = bIsWaitingForSequenceHistoryFlush ? InSeq.Get() : InAckSeq.Get();
 
 	// Pack data into a uint
 	uint32 PackedHeader = FPackedHeader::Pack(Seq, AckedSeq, WrittenHistoryWordCount - 1, bIsWaitingForSequenceHistoryFlush);
