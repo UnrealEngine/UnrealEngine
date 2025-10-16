@@ -1659,11 +1659,6 @@ private:
     	int32 SegmentIndex;
     	float LocalT;
     	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
-    	
-    	if (SegmentIndex == NumSegments - 1 && FMath::IsNearlyEqual(LocalT, 1.0f))
-    	{
-    		return *Window[3];  // Last control point of final segment
-    	}
 
         // Calculate Bernstein basis functions
         const float t = LocalT;

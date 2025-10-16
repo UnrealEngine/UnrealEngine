@@ -223,15 +223,6 @@ public:
 			return TQuat::Identity;
 		}
 
-		// Optimization: single quaternion with full weight
-		for (int32 Index = 0; Index < Count; ++Index)
-		{
-			if (FMath::IsNearlyEqual(Basis[Index], 1.0f))
-			{
-				return *Window[Index];
-			}
-		}
-
 		// Use first quaternion as reference for hemisphere checks
 		const TQuat& ReferenceQuat = *Window[0];
 
