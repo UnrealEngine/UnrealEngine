@@ -282,6 +282,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		}
 		#endif
 
+/*
 		if (DebugContext.bIsActive)
 		{
 			Print(DebugContext, TEXT("HardwareRayTrace"), FontTitle);
@@ -297,7 +298,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Print(DebugContext, TraceResult.HitT, FontValue);
 
 			AddTextBackground(DebugContext, FontBackground);
-		}
+		}*/
 
 		bool bContinueInNextPass = false;
 		if (SUPPORT_CONTINUATION && TraceResult.bAlphaMasked)
