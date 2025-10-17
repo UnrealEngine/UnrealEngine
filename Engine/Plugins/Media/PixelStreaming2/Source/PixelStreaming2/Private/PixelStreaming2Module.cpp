@@ -218,12 +218,11 @@ namespace UE::PixelStreaming2
 
 	TSharedPtr<IPixelStreaming2VideoProducer> FPixelStreaming2Module::CreateVideoProducer()
 	{
-		return FVideoProducer::Create();
+		return nullptr;
 	}
 
 	TSharedPtr<IPixelStreaming2AudioProducer> FPixelStreaming2Module::CreateAudioProducer()
 	{
-		// TODO (william.belcher): This will be fixed with the refactor to audio mixing.
 		return nullptr;
 	}
 

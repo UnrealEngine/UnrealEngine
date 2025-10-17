@@ -17,7 +17,7 @@ namespace UE::PixelStreaming2
 	class FVideoCapturer : public IPixelCaptureCapturerSource, public TSharedFromThis<FVideoCapturer>
 	{
 	public:
-		static UE_API TSharedPtr<FVideoCapturer> Create(TSharedPtr<FVideoProducer> VideoProducer = nullptr, bool bIsSRGB = false);
+		static UE_API TSharedPtr<FVideoCapturer> Create(bool bIsSRGB = false);
 		UE_API virtual ~FVideoCapturer();
 
 		// Begin IPixelCaptureCapturerSource Interface
@@ -26,14 +26,13 @@ namespace UE::PixelStreaming2
 
 		bool IsReady() const { return bReady; }
 
-		UE_API void SetVideoProducer(TSharedPtr<FVideoProducer> InVideoProducer);
+		UE_API void SetVideoProducer(TSharedPtr<IPixelStreaming2VideoProducer> InVideoProducer);
 
-		TSharedPtr<FVideoProducer> GetVideoProducer() { return VideoProducer; }
+		TSharedPtr<IPixelStreaming2VideoProducer> GetVideoProducer() { return VideoProducer; }
 
 		UE_API TSharedPtr<IPixelCaptureOutputFrame> WaitForFormat(int32 Format, TOptional<FIntPoint> Resolution = TOptional<FIntPoint>(), uint32 MaxWaitTime = 5000);
 
 		UE_API TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, TOptional<FIntPoint> Resolution = TOptional<FIntPoint>());
-
 
 		UE_API void ResetFrameCapturer();
 
@@ -54,7 +53,7 @@ namespace UE::PixelStreaming2
 		FOnFrameCapturerCreated OnFrameCapturerCreated;
 
 	protected:
-		UE_API FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer, bool bIsSRGB);
+		UE_API FVideoCapturer(bool bIsSRGB);
 
 		int32 LastFrameWidth = -1;
 		int32 LastFrameHeight = -1;
@@ -62,7 +61,7 @@ namespace UE::PixelStreaming2
 		bool  bReady = false;
 		bool  bIsSRGB = false;
 
-		TSharedPtr<FVideoProducer>					 VideoProducer;
+		TSharedPtr<IPixelStreaming2VideoProducer>	 VideoProducer;
 		TSharedPtr<FPixelCaptureCapturerMultiFormat> FrameCapturer;
 		FDelegateHandle								 CaptureCompleteHandle;
 		FDelegateHandle								 FramePushedHandle;

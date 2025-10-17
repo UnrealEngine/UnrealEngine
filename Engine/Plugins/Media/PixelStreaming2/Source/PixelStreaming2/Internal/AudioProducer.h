@@ -13,21 +13,21 @@ namespace UE::PixelStreaming2
 	class FPatchInputProxy;
 
 	/**
-	 * An audio input capable of listening to UE submix's as well as receiving user audio via the PushAudio method.
-	 * Any received audio will be passed into the Parent's PushAudio method
+	 * An audio input capable of listening to UE submix's as well as receiving user audio via the OnPushedAudio method.
+	 * Any received audio will be passed to the PatchInput's OnNewAudioFrame method
 	 */
-	class FAudioProducer : public ISubmixBufferListener, public IPixelStreaming2AudioProducer
+	class FAudioProducer : public ISubmixBufferListener
 	{
 	public:
 		static UE_API TSharedPtr<FAudioProducer> Create(Audio::FDeviceId AudioDeviceId, TSharedPtr<FPatchInputProxy> PatchInput);
-		static UE_API TSharedPtr<FAudioProducer> Create(TSharedPtr<FPatchInputProxy> PatchInput);
+		static UE_API TSharedPtr<FAudioProducer> Create(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer, TSharedPtr<FPatchInputProxy> PatchInput);
 		virtual ~FAudioProducer() = default;
-
-		// For users to manually push non-submix audio into
-		UE_API virtual void PushAudio(const float* AudioData, int32 NumSamples, int32 NumChannels, int32 SampleRate) override;
 
 		// ISubmixBufferListener interface
 		UE_API virtual void OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 NumSamples, int32 NumChannels, const int32 SampleRate, double AudioClock) override;
+
+		// Listener for audio pushed from custom IPixelStreaming2AudioProducer implementations
+		UE_API void OnPushedAudio(const float* AudioData, int32 NumSamples, int32 NumChannels, int32 SampleRate);
 
 		void ToggleMuted() { bIsMuted = !bIsMuted; }
 

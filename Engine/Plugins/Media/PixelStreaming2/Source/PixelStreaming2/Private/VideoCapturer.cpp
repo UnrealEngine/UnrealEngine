@@ -18,23 +18,17 @@
 
 namespace UE::PixelStreaming2
 {
-	TSharedPtr<FVideoCapturer> FVideoCapturer::Create(TSharedPtr<FVideoProducer> InVideoProducer, bool bInIsSRGB)
+	TSharedPtr<FVideoCapturer> FVideoCapturer::Create(bool bInIsSRGB)
 	{
-		TSharedPtr<FVideoCapturer> VideoCapturer = TSharedPtr<FVideoCapturer>(new FVideoCapturer(InVideoProducer, bInIsSRGB));
+		TSharedPtr<FVideoCapturer> VideoCapturer = TSharedPtr<FVideoCapturer>(new FVideoCapturer(bInIsSRGB));
 
 		return VideoCapturer;
 	}
 
-	FVideoCapturer::FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer, bool bIsSRGB)
+	FVideoCapturer::FVideoCapturer(bool bIsSRGB)
 		: bIsSRGB(bIsSRGB)
-		, VideoProducer(VideoProducer)
 	{
 		CreateFrameCapturer();
-
-		if (VideoProducer)
-		{
-			FramePushedHandle = VideoProducer->OnFramePushed.AddRaw(this, &FVideoCapturer::OnFrame);
-		}
 
 		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
 		{
@@ -59,7 +53,7 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FVideoCapturer::SetVideoProducer(TSharedPtr<FVideoProducer> InVideoProducer)
+	void FVideoCapturer::SetVideoProducer(TSharedPtr<IPixelStreaming2VideoProducer> InVideoProducer)
 	{
 		if (VideoProducer)
 		{
@@ -180,7 +174,9 @@ namespace UE::PixelStreaming2
 			switch (FinalFormat)
 			{
 				case PixelCaptureBufferFormat::FORMAT_RHI:
-					if (VideoProducer && VideoProducer->IsFrameAlreadyCopied() && OutputResolution.X == LastFrameWidth && OutputResolution.Y == LastFrameHeight)
+				{
+					bool bProducesPreprocessedFrames = VideoProducer ? EnumHasAnyFlags(VideoProducer->GetCapabilities(), EVideoProducerCapabilities::ProducesPreprocessedFrames) : false;
+					if (bProducesPreprocessedFrames && OutputResolution.X == LastFrameWidth && OutputResolution.Y == LastFrameHeight)
 					{
 						// If we only have a single layer (and it's scale is 1), we can use the no copy capturer
 						// as we know the output from the media capture will already be the correct format and scale
@@ -204,6 +200,7 @@ namespace UE::PixelStreaming2
 							}
 						}
 					}
+				}
 				case PixelCaptureBufferFormat::FORMAT_I420:
 					if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
 					{

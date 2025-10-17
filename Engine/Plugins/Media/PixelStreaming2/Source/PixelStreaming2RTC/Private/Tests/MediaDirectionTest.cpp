@@ -23,7 +23,7 @@ namespace UE::PixelStreaming2
 
 		FString								 StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
 		TSharedPtr<IPixelStreaming2Streamer> Streamer = CreateStreamer(StreamerName, StreamerPort);
-		TSharedPtr<FVideoProducer>			 VideoProducer = FVideoProducer::Create();
+		TSharedPtr<FVideoProducerBase>		 VideoProducer = FVideoProducerBase::Create();
 		Streamer->SetVideoProducer(VideoProducer);
 
 		EMediaDirection PlayerMediaDirection = EMediaDirection::Bidirectional;

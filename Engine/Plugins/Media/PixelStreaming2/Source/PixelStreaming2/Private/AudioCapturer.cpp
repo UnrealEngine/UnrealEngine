@@ -50,7 +50,7 @@ namespace UE::PixelStreaming2
 		Mixer->RemovePatch(PatchInput);
 	}
 
-	void FPatchInputProxy::PushAudio(const float* AudioData, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
+	void FPatchInputProxy::OnNewAudioFrame(const float* AudioData, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
 	{
 		TArray<float> AudioBuffer;
 
@@ -88,7 +88,7 @@ namespace UE::PixelStreaming2
 				// Up mix by duplicating the mono source to each channel
 				TArrayView<int16> SourceBuffer = Buffer.GetArrayView();
 				TArray<int16>	  MixedBuffer;
-				MixedBuffer.SetNumZeroed(InNumSamples / InNumChannels * NumChannels);
+				MixedBuffer.SetNumZeroed(Buffer.GetNumSamples() / InNumChannels * NumChannels);
 				for (int32 SrcSampleIdx = 0; SrcSampleIdx < Buffer.GetNumSamples(); SrcSampleIdx++)
 				{
 					int32 DestSampleIdx = SrcSampleIdx * NumChannels;
@@ -98,7 +98,7 @@ namespace UE::PixelStreaming2
 					}
 				}
 
-				Buffer.CopyFrom(MixedBuffer, NumChannels, InSampleRate);
+				Buffer.CopyFrom(MixedBuffer, NumChannels, SampleRate);
 			}
 			else
 			{
@@ -215,23 +215,27 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	// Mixed audio input will push its audio to an FPatchInputProxy for mixing
-	TSharedPtr<FAudioProducer> FAudioCapturer::CreateAudioProducer()
-	{
-		// The lifetimes of audio producers created by the user are the responsibility of the user
-		return FAudioProducer::Create(MakeShared<FPatchInputProxy>(Mixer));
-	}
-
 	void FAudioCapturer::CreateAudioProducer(Audio::FDeviceId AudioDeviceId)
 	{
 		// The lifetimes of audio producers created by the engine are our responsibility
 		TSharedPtr<FAudioProducer> AudioInput = FAudioProducer::Create(AudioDeviceId, MakeShared<FPatchInputProxy>(Mixer));
-		AudioProducers.Add(AudioDeviceId, AudioInput);
+		EngineAudioProducers.Add(AudioDeviceId, AudioInput);
 	}
 
 	void FAudioCapturer::RemoveAudioProducer(Audio::FDeviceId AudioDeviceId)
 	{
-		AudioProducers.Remove(AudioDeviceId);
+		EngineAudioProducers.Remove(AudioDeviceId);
+	}
+
+	void FAudioCapturer::AddAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer)
+	{
+		TSharedPtr<FAudioProducer> AudioInput = FAudioProducer::Create(AudioProducer, MakeShared<FPatchInputProxy>(Mixer));
+		UserAudioProducers.Add(AudioProducer, AudioInput);
+	}
+
+	void FAudioCapturer::RemoveAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer)
+	{
+		UserAudioProducers.Remove(AudioProducer);
 	}
 
 	void FAudioCapturer::OnAudio(const float* AudioData, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)

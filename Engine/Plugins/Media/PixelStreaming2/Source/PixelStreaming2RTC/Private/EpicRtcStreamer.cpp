@@ -186,12 +186,58 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::SetVideoProducer(TSharedPtr<IPixelStreaming2VideoProducer> Producer)
 	{
-		VideoCapturer->SetVideoProducer(StaticCastSharedPtr<FVideoProducer>(Producer));
+		VideoCapturer->SetVideoProducer(Producer);
 	}
 
 	TWeakPtr<IPixelStreaming2VideoProducer> FEpicRtcStreamer::GetVideoProducer()
 	{
 		return VideoCapturer->GetVideoProducer();
+	}
+
+	void FEpicRtcStreamer::AddAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) 
+	{
+		{
+			FScopeLock Lock(&CustomAudioProducersCS);
+			CustomAudioProducers.Add(AudioProducer);
+		}
+
+		if (!AudioCapturer)
+		{
+			return;
+		}
+
+		AudioCapturer->AddAudioProducer(AudioProducer);
+	}
+
+	void FEpicRtcStreamer::RemoveAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) 
+	{
+		{
+			FScopeLock Lock(&CustomAudioProducersCS);
+			if (CustomAudioProducers.Contains(AudioProducer))
+			{
+				CustomAudioProducers.Remove(AudioProducer);
+			}
+		}
+
+		if (!AudioCapturer)
+		{
+			return;
+		}
+
+		AudioCapturer->RemoveAudioProducer(AudioProducer);
+	}
+
+	TArray<TWeakPtr<IPixelStreaming2AudioProducer>> FEpicRtcStreamer::GetAudioProducers() 
+	{
+		TArray<TWeakPtr<IPixelStreaming2AudioProducer>> WeakArray;
+		WeakArray.SetNum(CustomAudioProducers.Num());
+
+		Algo::Transform(CustomAudioProducers, WeakArray, [](const TSharedPtr<IPixelStreaming2AudioProducer>& Shared)
+		{
+    		return TWeakPtr<IPixelStreaming2AudioProducer>(Shared);
+		});
+
+		return WeakArray;
 	}
 
 	void FEpicRtcStreamer::SetConnectionURL(const FString& InConnectionURL)
@@ -226,6 +272,18 @@ namespace UE::PixelStreaming2
 		VideoCapturer->ResetFrameCapturer();
 
 		TickableTasks = FPixelStreaming2RTCModule::GetModule()->GetSharedTickableTasks();
+		AudioCapturer = FEpicRtcAudioCapturer::Create();
+
+		{
+			FScopeLock Lock(&CustomAudioProducersCS);
+			if (CustomAudioProducers.Num() > 0)
+			{
+				for (TSharedPtr<IPixelStreaming2AudioProducer>& AudioProducer : CustomAudioProducers)
+				{
+					AudioCapturer->AddAudioProducer(AudioProducer);
+				}
+			}
+		}
 
 		// Broadcast the preconnection event just before we do `TryConnect`
 		OnPreConnection().Broadcast(this);
@@ -279,6 +337,7 @@ namespace UE::PixelStreaming2
 		DeleteAllPlayerSessions();
 
 		TickableTasks.Reset();
+		AudioCapturer.Reset();
 	}
 
 	void FEpicRtcStreamer::OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats)
@@ -1592,7 +1651,7 @@ namespace UE::PixelStreaming2
 		if (ParticipantId == StreamerId)
 		{
 			// NOTE: we don't broadcast the audio track open for a streamer
-			AudioSource = FEpicRtcAudioSource::Create(AudioTrack, TickableTasks->GetAudioCapturer());
+			AudioSource = FEpicRtcAudioSource::Create(AudioTrack, AudioCapturer);
 		}
 		else
 		{

@@ -14,9 +14,9 @@
 
 namespace UE::PixelStreaming2
 {
-	bool FVideoProducerViewportBase::IsFrameAlreadyCopied()
-	{
-		return true;
+	EVideoProducerCapabilities FVideoProducerViewportBase::GetCapabilities() 
+	{ 
+		return EVideoProducerCapabilities::ProducesPreprocessedFrames; 
 	}
 	
 	bool FVideoProducerViewportBase::ShouldCaptureViewport()
