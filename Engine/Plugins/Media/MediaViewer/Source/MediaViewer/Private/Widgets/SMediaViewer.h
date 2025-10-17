@@ -17,6 +17,8 @@
 class FUICommandList;
 class SViewportToolBar;
 class UCanvas;
+class UPackage;
+class UWorld;
 struct FMediaViewerState;
 
 namespace UE::MediaViewer
@@ -119,7 +121,7 @@ public:
 
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
 
 protected:
@@ -262,6 +264,14 @@ protected:
 	void OpenBookmark(int32 InIndex);
 	bool CanSaveBookmark() const;
 	void SaveBookmark(int32 InIndex);
+
+	void OnOwnerCleanup(UObject* InOuter);
+
+	void OnWorldCleanUp(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
+
+	void OnPackageDeleted(UPackage* InPackage);
+
+	void OnAssetsDeleted(const TArray<UObject*>& InAssets);
 };
 
 } // UE::MediaViewer::Private

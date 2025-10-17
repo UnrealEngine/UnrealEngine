@@ -206,11 +206,11 @@ FString FTexture2DImageViewer::FItem::GetReferencerName() const
 	return ReferencerName;
 }
 
-void FTexture2DImageViewer::FItem::AddReferencedObjects(FReferenceCollector& Collector)
+void FTexture2DImageViewer::FItem::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	if (Texture)
 	{
-		Collector.AddReferencedObject(Texture);
+		InCollector.AddReferencedObject(Texture);
 	}
 }
 
@@ -296,9 +296,11 @@ TSharedPtr<FStructOnScope> FTexture2DImageViewer::GetCustomSettingsOnScope() con
 	);
 }
 
-void FTexture2DImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
+void FTexture2DImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddPropertyReferencesWithStructARO(
+	FMediaImageViewer::AddReferencedObjects(InCollector);
+
+	InCollector.AddPropertyReferencesWithStructARO(
 		FTexture2DImageViewerSettings::StaticStruct(),
 		&TextureSettings
 	);
@@ -327,6 +329,24 @@ TOptional<FIntPoint> FTexture2DImageViewer::GetTextureSize() const
 	}
 
 	return FIntPoint(TextureSettings.Texture->GetSurfaceWidth(), TextureSettings.Texture->GetSurfaceHeight());
+}
+
+bool FTexture2DImageViewer::OnOwnerCleanup(UObject* InObject)
+{
+	if (InObject && TextureSettings.Texture && 
+		(TextureSettings.Texture == InObject || TextureSettings.Texture->IsIn(InObject)))
+	{
+		SampleCache.Reset();
+
+		if (Brush.IsValid())
+		{
+			Brush->SetResourceObject(nullptr);
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 void FTexture2DImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)

@@ -11,6 +11,7 @@
 #include "Misc/NotNull.h"
 #include "Misc/Optional.h"
 #include "Misc/Timespan.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UTexture;
 class UTextureRenderTarget2D;
@@ -37,7 +38,7 @@ public:
 
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
 
 protected:
@@ -48,7 +49,7 @@ protected:
 		FLinearColor Color;
 	};
 
-	UTexture* Texture = nullptr;
+	TWeakObjectPtr<UTexture> TextureWeak;
 	bool bDirty = true;
 	TOptional<FPixelColorSample> PixelColorSample;
 	mutable FCriticalSection SampleCS;

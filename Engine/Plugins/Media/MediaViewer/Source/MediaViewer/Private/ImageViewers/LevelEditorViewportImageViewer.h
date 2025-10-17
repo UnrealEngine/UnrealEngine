@@ -5,7 +5,6 @@
 #include "ImageViewer/IMediaImageViewerFactory.h"
 #include "ImageViewers/SceneViewportImageViewer.h"
 #include "Library/MediaViewerLibraryItem.h"
-#include "UObject/GCObject.h"
 
 namespace UE::MediaViewer::Private
 {

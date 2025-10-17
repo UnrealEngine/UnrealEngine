@@ -23,7 +23,7 @@ FTextureSampleCache::FTextureSampleCache()
 }
 
 FTextureSampleCache::FTextureSampleCache(TNotNull<UTexture*> InTexture, EPixelFormat InPixelFormat)
-	: Texture(InTexture)
+	: TextureWeak(InTexture)
 	, SampleCS(FCriticalSection())
 	, RenderTarget(nullptr)
 {
@@ -31,11 +31,13 @@ FTextureSampleCache::FTextureSampleCache(TNotNull<UTexture*> InTexture, EPixelFo
 
 bool FTextureSampleCache::IsValid() const
 {
-	return ::IsValid(Texture);
+	return TextureWeak.IsValid();
 }
 
 bool FTextureSampleCache::NeedsUpdate(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime) const
 {
+	UTexture* Texture = TextureWeak.Get();
+
 	if (!Texture)
 	{
 		return false;
@@ -55,6 +57,8 @@ bool FTextureSampleCache::NeedsUpdate(const FIntPoint& InPixelCoordinates, const
 
 const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime)
 {
+	UTexture* Texture = TextureWeak.Get();
+
 	if (!Texture)
 	{
 		return nullptr;
@@ -106,7 +110,7 @@ FTextureSampleCache& FTextureSampleCache::operator=(const FTextureSampleCache& I
 	FScopeLock MyLock(&SampleCS);
 	FScopeLock OtherLock(&InOther.SampleCS);
 
-	Texture = InOther.Texture;
+	TextureWeak = InOther.TextureWeak;
 	bDirty = InOther.bDirty;
 	PixelColorSample = InOther.PixelColorSample;
 	
@@ -119,11 +123,11 @@ FString FTextureSampleCache::GetReferencerName() const
 	return ReferencerName;
 }
 
-void FTextureSampleCache::AddReferencedObjects(FReferenceCollector& Collector)
+void FTextureSampleCache::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	if (RenderTarget)
 	{
-		Collector.AddReferencedObject(RenderTarget);
+		InCollector.AddReferencedObject(RenderTarget);
 	}
 }
 
@@ -181,6 +185,13 @@ void FTextureSampleCache::SetPixelColor_RHI(const FIntPoint& InPixelCoordinates,
 
 void FTextureSampleCache::SetPixelColor_RenderTarget(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime)
 {
+	UTexture* Texture = TextureWeak.Get();
+
+	if (!Texture)
+	{
+		return;
+	}
+
 	if (!RenderTarget)
 	{
 		RenderTarget = FMediaViewerUtils::CreateRenderTarget(

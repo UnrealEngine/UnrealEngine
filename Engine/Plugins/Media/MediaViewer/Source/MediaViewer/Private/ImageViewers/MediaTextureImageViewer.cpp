@@ -272,12 +272,32 @@ TSharedPtr<FStructOnScope> FMediaTextureImageViewer::GetCustomSettingsOnScope() 
 	);
 }
 
-void FMediaTextureImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
+void FMediaTextureImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddPropertyReferencesWithStructARO(
+	FMediaImageViewer::AddReferencedObjects(InCollector);
+
+	InCollector.AddPropertyReferencesWithStructARO(
 		FMediaTextureImageViewerSettings::StaticStruct(),
 		&MediaTextureSettings
 	);
+}
+
+bool FMediaTextureImageViewer::OnOwnerCleanup(UObject* InObject)
+{
+	if (InObject && MediaTextureSettings.MediaTexture && 
+		(MediaTextureSettings.MediaTexture == InObject || MediaTextureSettings.MediaTexture->IsIn(InObject)))
+	{
+		SampleCache.Reset();
+
+		if (Brush.IsValid())
+		{
+			Brush->SetResourceObject(nullptr);
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 FString FMediaTextureImageViewer::GetReferencerName() const

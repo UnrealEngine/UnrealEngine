@@ -42,12 +42,12 @@ bool FMaterialInterfaceImageViewer::FFactory::SupportsAsset(const FAssetData& In
 
 		while (CurrentData.IsValid() && CurrentData.AssetClassPath != UMaterial::StaticClass()->GetClassPathName())
 		{
-			FName Parent = InAssetData.GetTagValueRef<FName>(GET_MEMBER_NAME_CHECKED(UMaterialInstance, Parent));
+			FName Parent = CurrentData.GetTagValueRef<FName>(GET_MEMBER_NAME_CHECKED(UMaterialInstance, Parent));
 			CurrentData = AssetRegistry.Get().GetAssetByObjectPath(FSoftObjectPath(Parent.ToString()));
 
 			++ParentCount;
 
-			if (ParentCount == MaxParentCheck)
+			if (ParentCount >= MaxParentCheck)
 			{
 				UE_LOG(LogMediaViewer, Error, TEXT("Unable to resolve material parent for \"{0}\"."), *InAssetData.GetObjectPathString());
 				break;
@@ -359,9 +359,11 @@ FString FMaterialInterfaceImageViewer::GetReferencerName() const
 	return ReferencerName;
 }
 
-void FMaterialInterfaceImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
+void FMaterialInterfaceImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddPropertyReferencesWithStructARO(
+	FMediaImageViewer::AddReferencedObjects(InCollector);
+
+	InCollector.AddPropertyReferencesWithStructARO(
 		FMaterialInterfaceImageViewerSettings::StaticStruct(),
 		&MaterialSettings
 	);
@@ -436,6 +438,24 @@ void FMaterialInterfaceImageViewer::OnMaterialCompiled(UMaterialInterface* InMat
 	{
 		CreateBrush();
 	}
+}
+
+bool FMaterialInterfaceImageViewer::OnOwnerCleanup(UObject* InObject)
+{
+	if (InObject && MaterialSettings.MaterialInterface && 
+		(MaterialSettings.MaterialInterface == InObject || MaterialSettings.MaterialInterface->IsIn(InObject)))
+	{
+		SampleCache.Reset();
+
+		if (Brush.IsValid())
+		{
+			Brush->SetResourceObject(nullptr);
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 } // UE::MediaViewer::Private

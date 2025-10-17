@@ -4,7 +4,6 @@
 
 #include "ImageViewer/IMediaImageViewerFactory.h"
 #include "ImageViewer/MediaImageViewer.h"
-#include "UObject/GCObject.h"
 
 #include "Delegates/IDelegateInstance.h"
 #include "ImageViewers/TextureSampleCache.h"
@@ -33,7 +32,7 @@ struct FViewportImageViewerSettings
 namespace UE::MediaViewer::Private
 {
 
-class FViewportImageViewer : public FMediaImageViewer, public FGCObject
+class FViewportImageViewer : public FMediaImageViewer
 {
 public:
 	FViewportImageViewer(const FMediaImageViewerInfo& InImageInfo);
@@ -48,7 +47,7 @@ public:
 
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
 
 protected:

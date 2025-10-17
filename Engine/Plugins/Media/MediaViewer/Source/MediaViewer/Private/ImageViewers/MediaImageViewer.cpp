@@ -5,6 +5,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -23,7 +24,7 @@ namespace UE::MediaViewer
 const FSlateColorBrush FMediaImageViewer::BackgroundColorBrush(FLinearColor::White);
 constexpr const TCHAR* MipRenderMaterial = TEXT("/Script/Engine.Material'/MediaViewer/M_TextureMip.M_TextureMip'");
 
-MEDIAVIEWER_API FText FMediaImageViewer::GetObjectDisplayName(const UObject* InObject)
+FText FMediaImageViewer::GetObjectDisplayName(const UObject* InObject)
 {
 	if (!InObject)
 	{
@@ -60,6 +61,28 @@ void FMediaImageViewer::UpdateId(const FGuid& InId)
 void FMediaImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
 {
 	InitBackgroundTexture();
+}
+
+void FMediaImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
+{
+	if (Brush.IsValid())
+	{
+		if (UObject* Object = Brush->GetResourceObject())
+		{
+			InCollector.AddPropertyReferencesWithStructARO(
+				FSlateBrush::StaticStruct(),
+				Brush.Get()
+			);
+		}
+	}
+	
+	if (UObject* Object = BackgroundImageBrush.GetResourceObject())
+	{
+		InCollector.AddPropertyReferencesWithStructARO(
+			FSlateBrush::StaticStruct(),
+			&BackgroundImageBrush
+		);
+	}
 }
 
 FVector2D FMediaImageViewer::GetViewerCenter(const FVector2D& InViewerSize) const
@@ -270,7 +293,7 @@ void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, c
 		}
 	}
 
-	if (!BrushToUse.IsValid())
+	if (!BrushToUse.IsValid() || !BrushToUse->GetResourceObject())
 	{
 		return;
 	}

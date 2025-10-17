@@ -33,6 +33,12 @@ TOptional<TVariant<FColor, FLinearColor>> FNullImageViewer::GetPixelColor(const 
 	return {};
 }
 
+FString FNullImageViewer::GetReferencerName() const
+{
+	static const FString ReferencerName = TEXT("FNullImageViewer");
+	return ReferencerName;
+}
+
 TSharedPtr<FMediaViewerLibraryItem> FNullImageViewer::CreateLibraryItem() const
 {
 	return nullptr;

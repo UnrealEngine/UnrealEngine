@@ -19,6 +19,10 @@ public:
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	//~ End FMediaImageViewer
 
+	//~ Begin FGCObject
+	virtual FString GetReferencerName() const override;
+	//~ End FGCObject
+
 protected:
 	//~ Begin FMediaImageViewer
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem() const override;
