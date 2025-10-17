@@ -8,7 +8,7 @@ ACompositeMeshActor::ACompositeMeshActor(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 	CompositeMeshComponent = CreateDefaultSubobject<UCompositeMeshComponent>(TEXT("DefaultCompositeMeshComponent"));
-	CompositeMeshComponent->SetupAttachment(RootComponent);
+	SetRootComponent(CompositeMeshComponent);
 }
 
 ACompositeMeshActor::~ACompositeMeshActor() = default;
