@@ -23,23 +23,6 @@ namespace UE
 	{
 		namespace Private
 		{
-			// same enum as the one in EngineTypes, but to avoid compiling against Engine (it has some compile failures on Mac)
-			enum EBlendMode : int
-			{
-				BLEND_Opaque,
-				BLEND_Masked,
-				BLEND_Translucent,
-				BLEND_Additive,
-				BLEND_Modulate,
-				BLEND_AlphaComposite,
-				BLEND_AlphaHoldout,
-				BLEND_TranslucentColoredTransmittance, /*Substrate only */
-				BLEND_MAX,
-				// Renamed blend modes. These blend modes are remapped onto legacy ones and kept hidden for not confusing users in legacy mode, while allowing to use the new blend mode names into code.
-				BLEND_TranslucentGreyTransmittance = BLEND_Translucent, /*Substrate only */
-				BLEND_ColoredTransmittanceOnly = BLEND_Modulate, /*Substrate only */
-			};
-
 			UInterchangeMaterialInstanceNode* FFbxMaterial::CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeName)
 			{
 				UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);

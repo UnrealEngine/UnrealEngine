@@ -5,6 +5,8 @@
 
 #include "UfbxConvert.h"
 
+#include "FbxMaterial.h"
+
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeTexture2DNode.h"
