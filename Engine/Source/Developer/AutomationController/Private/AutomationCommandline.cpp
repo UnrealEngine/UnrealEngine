@@ -68,6 +68,7 @@ public:
 		AutomationController = AutomationControllerModule->GetAutomationController();
 
 		AutomationController->Init();
+		FAutomationTestFramework::Get().LoadTestTagMappings();
 
 		//TODO AUTOMATION Always use fullsize screenshots.
 		const bool bFullSizeScreenshots = FParse::Param(FCommandLine::Get(), TEXT("FullSizeScreenshots"));
@@ -734,8 +735,6 @@ protected:
 				{
 					if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Automation.TestTagGlobalFilter")))
 					{
-						FAutomationTestFramework::Get().LoadTestTagMappings();
-
 						FString FilterValue(TempCmd);
 						Ar.Logf(TEXT("Automation: Setting test tag global filter to: '%s'"), *FilterValue);
 						CVar->Set(*FilterValue);
