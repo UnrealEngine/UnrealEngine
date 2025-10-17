@@ -43,6 +43,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Overrides/SOverrideStatusWidget.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigOutliner"
 

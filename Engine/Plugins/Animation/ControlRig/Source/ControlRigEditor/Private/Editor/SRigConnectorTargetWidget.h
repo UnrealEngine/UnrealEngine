@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Rigs/RigHierarchy.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
@@ -10,8 +11,10 @@
 #include "PropertyEditorDelegates.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "IPropertyTypeCustomization.h"
-#include "Editor/Hierarchy/Views/SRigHierarchySearchableTreeView.h"
 #include "SRigConnectorTargetWidget.generated.h"
+  
+class SRigHierarchySearchableTreeView;
+struct FRigHierarchyTreeDelegates;
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigConnectorTargetWidget_SetTarget, FRigElementKey);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigConnectorTargetWidget_SetTargetArray, TArray<FRigElementKey>);

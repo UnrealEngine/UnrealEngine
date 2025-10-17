@@ -4,7 +4,10 @@
 
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
+#include "Editor/Hierarchy/Models/RigHierarchyTreeElement.h"
 #include "Editor/Hierarchy/Views/SRigHierarchyItem.h"
+#include "Editor/Hierarchy/Views/SRigHierarchySearchableTreeView.h"
+#include "Editor/Hierarchy/Views/SRigHierarchyTreeView.h"
 #include "IDetailChildrenBuilder.h"
 #include "ISinglePropertyView.h"
 #include "Modules/ModuleManager.h"
