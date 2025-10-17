@@ -18,9 +18,10 @@ namespace Gauntlet.SelfTest
 		TickTest,
 		Status,
 		StopTest,
-		Result,
-		Summary,
+		GetResult,
+		SetFinalResult,
 		CleanupTest,
+		Summary
 	};
 
 	/// <summary>
@@ -62,6 +63,8 @@ namespace Gauntlet.SelfTest
 
 		protected void SetNewStage(TestStages NewStage)
 		{
+			Log.Info(" >> Executing {Stage}", NewStage.ToString());
+
 			int CurrentValue = (int)CurrentStage;
 			int NewValue = (int)NewStage;
 
@@ -81,12 +84,12 @@ namespace Gauntlet.SelfTest
 
 		public TestResult GetTestResult()
 		{
-			// this is the last stage and can hit multiple times.
+			// this is a stage that can hit multiple times.
 			// we can just return Passed because SetNewStage will 
 			// throw an exception if something is wrong here
-			if (CurrentStage != TestStages.Result)
+			if (CurrentStage != TestStages.GetResult)
 			{
-				SetNewStage(TestStages.Result);
+				SetNewStage(TestStages.GetResult);
 			}
 			return TestResult.Passed;
 		}
@@ -96,12 +99,13 @@ namespace Gauntlet.SelfTest
 		/// </summary>
 		public void SetTestResult(TestResult testResult)
 		{
+			SetNewStage(TestStages.SetFinalResult);
 		}
 
 		public string GetTestSummary()
 		{
 			SetNewStage(TestStages.Summary);
-			return "";
+			return "Summary";
 		}
 
 		public virtual void AddTestEvent(UnrealTestEvent InEvent)

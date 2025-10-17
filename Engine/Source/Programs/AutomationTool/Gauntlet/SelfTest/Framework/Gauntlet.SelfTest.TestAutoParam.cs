@@ -29,10 +29,10 @@ namespace Gauntlet.SelfTest
 		[AutoParam("StringDefault")]
 		public string StringParam;
 
-		[AutoParamWithNames("StringDefault", "StringParam")]
+		[AutoParamWithNames("StringDefault", OptionNames: "StringParam")]
 		public string StringProperty { get; set; }
 
-		[AutoParamWithNames("InternalDefault", "ExternalName", "OtherExternalName")]
+		[AutoParamWithNames("InternalDefault", OptionNames: ["ExternalName", "OtherExternalName"])]
 		public string InternalName;
 
 		[AutoParam(42)]
