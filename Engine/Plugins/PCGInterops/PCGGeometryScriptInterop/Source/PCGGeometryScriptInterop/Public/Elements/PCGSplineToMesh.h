@@ -38,8 +38,14 @@ public:
 	EFlattenCurveMethod FlattenMethod = EFlattenCurveMethod::DoNotFlatten;
 
 	/** If > 0, Extrude the triangulation by this amount. */
-	UPROPERTY(EditAnywhere, Category = Mesh, meta = (ClampMin = 0.0))
+	UPROPERTY(EditAnywhere, Category = Mesh, meta = (PCG_Overridable, ClampMin = 0.0))
 	double Thickness = 0.0;
+
+	UPROPERTY(EditAnywhere, Category = Mesh, meta = (PCG_Overridable))
+	FVector ExtrusionVector = FVector::ZAxisVector;
+
+	UPROPERTY(EditAnywhere, Category = Mesh)
+	bool bExtrudeInLocalSpace = true;
 
 	/** Whether to flip the facing direction of the generated mesh. */
 	UPROPERTY(EditAnywhere, Category = Mesh)
