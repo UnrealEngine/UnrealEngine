@@ -21,6 +21,23 @@ namespace UE
 		{
 			class FFbxParser;
 
+			// same enum as the one in EngineTypes, required because InterchangeWorker does not compile with Engine
+			enum EBlendMode : int
+			{
+				BLEND_Opaque,
+				BLEND_Masked,
+				BLEND_Translucent,
+				BLEND_Additive,
+				BLEND_Modulate,
+				BLEND_AlphaComposite,
+				BLEND_AlphaHoldout,
+				BLEND_TranslucentColoredTransmittance, /*Substrate only */
+				BLEND_MAX,
+				// Renamed blend modes. These blend modes are remapped onto legacy ones and kept hidden for not confusing users in legacy mode, while allowing to use the new blend mode names into code.
+				BLEND_TranslucentGreyTransmittance = BLEND_Translucent, /*Substrate only */
+				BLEND_ColoredTransmittanceOnly = BLEND_Modulate, /*Substrate only */
+			};
+
 			class FFbxMaterial
 			{
 			public:
