@@ -93,9 +93,11 @@ FString FViewportImageViewer::GetReferencerName() const
 	return ReferencerName;
 }
 
-void FViewportImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
+void FViewportImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddPropertyReferencesWithStructARO(
+	FMediaImageViewer::AddReferencedObjects(InCollector);
+
+	InCollector.AddPropertyReferencesWithStructARO(
 		FViewportImageViewerSettings::StaticStruct(),
 		&ViewportSettings
 	);

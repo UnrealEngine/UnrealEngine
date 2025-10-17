@@ -28,7 +28,7 @@ public:
 	using SetKeyFuncs = DefaultKeyFuncs<UE::MediaViewer::IMediaViewerLibrary::FGroupItem>;
 
 	template<typename U>
-	static void AddReferencedObjects(FReferenceCollector& Collector,
+	static void AddReferencedObjects(FReferenceCollector& InCollector,
 		TArray<UE::MediaViewer::IMediaViewerLibrary::FGroupItem>& ItemsWithGeneratedWidgets,
 		TSet<UE::MediaViewer::IMediaViewerLibrary::FGroupItem>& SelectedItems,
 		TMap<const U*, UE::MediaViewer::IMediaViewerLibrary::FGroupItem>& WidgetToItemMap)

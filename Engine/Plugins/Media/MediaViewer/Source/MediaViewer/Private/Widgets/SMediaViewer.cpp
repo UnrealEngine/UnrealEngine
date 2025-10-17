@@ -7,6 +7,7 @@
 #include "Brushes/SlateImageBrush.h"
 #include "CanvasTypes.h"
 #include "ContentBrowserModule.h"
+#include "Editor.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
@@ -29,6 +30,7 @@
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "TextureResource.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SBox.h"
@@ -57,10 +59,16 @@ SMediaViewer::SMediaViewer()
 	, ViewerPosition(FVector2D::ZeroVector)
 	, bInvalidated(true)
 {
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &SMediaViewer::OnWorldCleanUp);
+	FEditorDelegates::OnPackageDeleted.AddRaw(this, &SMediaViewer::OnPackageDeleted);
+	FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &SMediaViewer::OnAssetsDeleted);
 }
 
 SMediaViewer::~SMediaViewer()
 {
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
+	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
 }
 
 void SMediaViewer::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)
@@ -539,9 +547,9 @@ FReply SMediaViewer::OnKeyDown(const FGeometry& InMyGeometry, const FKeyEvent& I
 	return SCompoundWidget::OnKeyDown(InMyGeometry, InKeyEvent);
 }
 
-void SMediaViewer::AddReferencedObjects(FReferenceCollector& Collector)
+void SMediaViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddPropertyReferencesWithStructARO(
+	InCollector.AddPropertyReferencesWithStructARO(
 		FMediaViewerSettings::StaticStruct(),
 		&MediaViewerSettings
 	);
@@ -1394,6 +1402,43 @@ void SMediaViewer::SaveBookmark(int32 InIndex)
 	NotificationInfo.bFireAndForget = true;
 
 	FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+}
+
+void SMediaViewer::OnOwnerCleanup(UObject* InOuter)
+{
+	const FGuid& NullImageId = FNullImageViewer::GetNullImageViewer()->GetInfo().Id;
+
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		if (ImageViewers[Index].IsValid() && ImageViewers[Index]->GetInfo().Id != NullImageId)
+		{
+			if (ImageViewers[Index]->OnOwnerCleanup(InOuter))
+			{
+				ClearImageViewer(static_cast<EMediaImageViewerPosition>(Index));
+			}
+		}
+	}
+}
+
+void SMediaViewer::OnWorldCleanUp(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
+{
+	if (bInCleanupResources)
+	{
+		OnOwnerCleanup(InWorld);
+	}
+}
+
+void SMediaViewer::OnPackageDeleted(UPackage* InPackage)
+{
+	OnOwnerCleanup(InPackage);
+}
+
+void SMediaViewer::OnAssetsDeleted(const TArray<UObject*>& InAssets)
+{
+	for (UObject* Asset : InAssets)
+	{
+		OnOwnerCleanup(Asset);
+	}
 }
 
 } // UE::MediaViewer::Private

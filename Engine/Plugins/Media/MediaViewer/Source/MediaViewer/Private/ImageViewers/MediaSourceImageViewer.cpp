@@ -149,11 +149,11 @@ FString FMediaSourceImageViewer::FItem::GetReferencerName() const
 	return ReferencerName;
 }
 
-void FMediaSourceImageViewer::FItem::AddReferencedObjects(FReferenceCollector& Collector)
+void FMediaSourceImageViewer::FItem::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	if (Texture)
 	{
-		Collector.AddReferencedObject(Texture);
+		InCollector.AddReferencedObject(Texture);
 	}
 }
 
@@ -436,16 +436,18 @@ TSharedPtr<FStructOnScope> FMediaSourceImageViewer::GetCustomSettingsOnScope() c
 	);
 }
 
-void FMediaSourceImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
+void FMediaSourceImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddPropertyReferencesWithStructARO(
+	FMediaImageViewer::AddReferencedObjects(InCollector);
+
+	InCollector.AddPropertyReferencesWithStructARO(
 		FMediaSourceImageViewerSettings::StaticStruct(),
 		&MediaSourceSettings
 	);
 
 	if (MediaStream)
 	{
-		Collector.AddReferencedObject(MediaStream);
+		InCollector.AddReferencedObject(MediaStream);
 	}
 }
 
@@ -507,6 +509,37 @@ void FMediaSourceImageViewer::AddPlayerName(const TSharedRef<SHorizontalBox>& In
 			.Text(FText::FromName(PlayerName))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
+}
+
+bool FMediaSourceImageViewer::OnOwnerCleanup(UObject* InObject)
+{
+	bool bInvalidate = false;
+
+	if (InObject)
+	{
+		if (MediaSourceSettings.MediaSource && 
+			(MediaSourceSettings.MediaSource == InObject || MediaSourceSettings.MediaSource->IsIn(InObject)))
+		{
+			bInvalidate = true;
+		}
+
+		if (MediaStream && (MediaStream == InObject || MediaStream->IsIn(InObject)))
+		{
+			bInvalidate = true;
+		}
+	}
+
+	if (bInvalidate)
+	{
+		SampleCache.Reset();
+
+		if (Brush.IsValid())
+		{
+			Brush->SetResourceObject(nullptr);
+		}
+	}
+
+	return bInvalidate;
 }
 
 FString FMediaSourceImageViewer::GetReferencerName() const

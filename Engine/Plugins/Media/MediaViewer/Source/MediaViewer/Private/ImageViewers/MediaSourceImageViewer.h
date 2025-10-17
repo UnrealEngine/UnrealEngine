@@ -5,7 +5,6 @@
 #include "ImageViewer/IMediaImageViewerFactory.h"
 #include "ImageViewer/MediaImageViewer.h"
 #include "Library/MediaViewerLibraryItem.h"
-#include "UObject/GCObject.h"
 
 #include "Engine/TextureDefines.h"
 #include "ImageViewers/TextureSampleCache.h"
@@ -35,7 +34,7 @@ struct FMediaSourceImageViewerSettings
 namespace UE::MediaViewer::Private
 {
 
-class FMediaSourceImageViewer : public FMediaImageViewer, public FGCObject
+class FMediaSourceImageViewer : public FMediaImageViewer
 {
 public:
 	struct FFactory : public IMediaImageViewerFactory
@@ -72,7 +71,7 @@ public:
 
 		//~ Begin FGCObject
 		virtual FString GetReferencerName() const override;
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 		//~ End FGCObject
 	};
 
@@ -125,6 +124,7 @@ public:
 
 	//~ Begin FMediaImageViewer
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem() const override;
+	virtual bool OnOwnerCleanup(UObject* InObject) override;
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const override;
 	virtual TSharedPtr<SWidget> GetOverlayWidget(EMediaImageViewerPosition InPosition, const TSharedPtr<FMediaViewerDelegates>& InDelegates) override;
@@ -133,7 +133,7 @@ public:
 
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
 
 protected:

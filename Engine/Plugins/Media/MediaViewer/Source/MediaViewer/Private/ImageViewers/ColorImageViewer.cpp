@@ -148,6 +148,12 @@ TOptional<TVariant<FColor, FLinearColor>> FColorImageViewer::GetPixelColor(const
 	return {};
 }
 
+FString FColorImageViewer::GetReferencerName() const
+{
+	static const FString ReferencerName = TEXT("FColorImageViewer");
+	return ReferencerName;
+}
+
 } // UE::MediaViewer::Private
 
 #undef LOCTEXT_NAMESPACE

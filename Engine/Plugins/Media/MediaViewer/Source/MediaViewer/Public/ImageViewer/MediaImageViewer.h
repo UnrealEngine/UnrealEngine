@@ -16,6 +16,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Rendering/RenderingCommon.h"
+#include "UObject/GCObject.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/StructOnScope.h"
 
@@ -32,6 +33,7 @@ class FWidgetStyle;
 class SWidget;
 class UCanvas;
 class UMaterialInstanceDynamic;
+class UObject;
 class UTexture;
 class UTextureRenderTarget2D;
 struct FFloatRange;
@@ -216,7 +218,7 @@ struct FMediaImageCanvasPaintGeometry
 /**
  * Image resource for the AB Image Viewer representing a source that can be displayed as a 2d image.
  */
-class FMediaImageViewer : public FNotifyHook, public TSharedFromThis<FMediaImageViewer>
+class FMediaImageViewer : public FNotifyHook, public FGCObject, public TSharedFromThis<FMediaImageViewer>
 {
 protected:
 	struct FPrivateToken {};
@@ -231,7 +233,7 @@ public:
 
 	MEDIAVIEWER_API FMediaImageViewer(const FMediaImageViewerInfo& InImageInfo);
 
-	virtual ~FMediaImageViewer() = default;
+	virtual ~FMediaImageViewer() override = default;
 
 	const FMediaImageViewerInfo& GetInfo() const { return ImageInfo; }
 
@@ -335,9 +337,19 @@ public:
 	/** Returns the size of the image, including things like scale. */
 	MEDIAVIEWER_API FVector2D GetPaintSize() const;
 
+	/** Called when a potential outer has been removed. Returns true if this is no longer valid. */
+	virtual bool OnOwnerCleanup(UObject* InObject) 
+	{
+		return false;
+	}
+
 	//~ Begin FNotifyHook
 	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
 	//~ End FNotifyHook
+
+	//~ Begin FGCObject
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+	//~ End FGCObject
 
 protected:
 	static const FSlateColorBrush BackgroundColorBrush;

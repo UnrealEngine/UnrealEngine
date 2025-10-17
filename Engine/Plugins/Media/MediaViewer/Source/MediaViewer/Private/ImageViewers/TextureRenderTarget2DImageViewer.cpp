@@ -266,12 +266,32 @@ TSharedPtr<FStructOnScope> FTextureRenderTarget2DImageViewer::GetCustomSettingsO
 	);
 }
 
-void FTextureRenderTarget2DImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
+void FTextureRenderTarget2DImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddPropertyReferencesWithStructARO(
+	FMediaImageViewer::AddReferencedObjects(InCollector);
+
+	InCollector.AddPropertyReferencesWithStructARO(
 		FTextureRenderTarget2DImageViewerSettings::StaticStruct(),
 		&RenderTargetSettings
 	);
+}
+
+bool FTextureRenderTarget2DImageViewer::OnOwnerCleanup(UObject* InObject)
+{
+	if (InObject && RenderTargetSettings.RenderTarget && 
+		(RenderTargetSettings.RenderTarget == InObject || RenderTargetSettings.RenderTarget->IsIn(InObject)))
+	{
+		SampleCache.Reset();
+
+		if (Brush.IsValid())
+		{
+			Brush->SetResourceObject(nullptr);
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 FString FTextureRenderTarget2DImageViewer::GetReferencerName() const
