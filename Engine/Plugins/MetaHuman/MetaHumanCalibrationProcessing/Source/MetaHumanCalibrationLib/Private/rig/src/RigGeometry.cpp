@@ -2669,7 +2669,7 @@ void RigGeometry<T>::Mirror(const std::map<std::string, std::vector<int>>& symme
             }
 
             auto sIt2 = symmetries.find(symmetricMeshName);
-            if (sIt2 == symmetries.end())
+            if (sIt2 != symmetries.end())
             {
                 if (sIt->second != sIt2->second)
                 {
