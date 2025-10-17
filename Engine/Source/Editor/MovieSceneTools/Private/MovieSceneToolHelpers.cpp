@@ -4706,7 +4706,6 @@ void FAllSpawnableRestoreState::SaveStateForSpawnable(bool& bInOutWasChanged, TM
 		BindingLifetimeTrack->AddSection(*NewSection);
 	}
 };
-
 FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState, UMovieScene* InMovieScene)
 	: SharedPlaybackState(InSharedPlaybackState)
 {
@@ -4729,22 +4728,38 @@ FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::
 		const FMovieSceneSequenceHierarchy* Hierarchy = SharedPlaybackStateToUse->GetHierarchy();
 		if (!Hierarchy)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid FMovieSceneSequenceHierarchy from FSharedPlaybackState"));
-			return;
-		}
-		TArray<FMovieSceneSequenceID> SequenceIDs;
-		Hierarchy->AllSubSequenceIDs(SequenceIDs);
-		TArray<TWeakObjectPtr<UMovieSceneSequence>> Sequences;
-		for (const FMovieSceneSequenceID& SequenceID : SequenceIDs)
-		{
-			if (UMovieSceneSequence* Sequence = SharedPlaybackStateToUse->GetSequence(SequenceID))
+			if (UMovieSceneSequence* Sequence = SharedPlaybackStateToUse->GetSequence(MovieSceneSequenceID::Root))
 			{
 				if (UMovieScene* MovieScene = Sequence->GetMovieScene())
 				{
 					FPerMovieScene PerMovieScene;
 					PerMovieScene.WeakMovieScene = MovieScene;
-					PerMovieScene.SequenceID = SequenceID;
+					PerMovieScene.SequenceID = MovieSceneSequenceID::Root;
 					OwnershipMaps.Add(MovieScene, PerMovieScene);
+				}
+			}
+			else
+			{
+				UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid Root Sequence from FSharedPlaybackState"));
+				return;
+			}
+		}
+		else
+		{
+			TArray<FMovieSceneSequenceID> SequenceIDs;
+			Hierarchy->AllSubSequenceIDs(SequenceIDs);
+			TArray<TWeakObjectPtr<UMovieSceneSequence>> Sequences;
+			for (const FMovieSceneSequenceID& SequenceID : SequenceIDs)
+			{
+				if (UMovieSceneSequence* Sequence = SharedPlaybackStateToUse->GetSequence(SequenceID))
+				{
+					if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+					{
+						FPerMovieScene PerMovieScene;
+						PerMovieScene.WeakMovieScene = MovieScene;
+						PerMovieScene.SequenceID = SequenceID;
+						OwnershipMaps.Add(MovieScene, PerMovieScene);
+					}
 				}
 			}
 		}
