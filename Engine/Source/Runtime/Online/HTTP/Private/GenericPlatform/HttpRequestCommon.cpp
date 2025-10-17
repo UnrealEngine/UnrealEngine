@@ -770,7 +770,8 @@ void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse
 
 	if (UE::HttpRequestCommon::Private::CVarHttpLogJsonResponseOnly.GetValueOnAnyThread())
 	{
-		bool bIsContentTypeJson = !InResponse->GetHeader(TEXT("Content-Type")).Compare(TEXT("application/json"), ESearchCase::IgnoreCase);
+		// Use Contains instead of Compare, for response header like "Content-Type: application/json;charset=utf-8"
+		bool bIsContentTypeJson = InResponse->GetHeader(TEXT("Content-Type")).Contains(TEXT("application/json"), ESearchCase::IgnoreCase);
 		if (!bIsContentTypeJson)
 			return;
 	}
