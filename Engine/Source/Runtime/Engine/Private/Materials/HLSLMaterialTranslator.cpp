@@ -87,6 +87,11 @@ static FAutoConsoleVariableRef CVarEnableMaterialTranslationLogFile(
 	TEXT("Enables material translation log file generation for tracking materials translation time (written to  \"ShaderDebugInfo/MaterialTranslationLog-X.csv\")."),
 	ECVF_ReadOnly);
 
+TAutoConsoleVariable<bool> CVarShadersSDCEEnabled(
+	TEXT("r.Shaders.SDCE"),
+	true,
+	TEXT("Strip dead code using symbolic dead code elimination on structured member stores"));
+	
 /**
  * Utility used to create a MaterialTranslationLog.txt file during cooks that contains the list of all translated materials
  * and other info such as how long the translation took.
@@ -3093,7 +3098,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"), EnvironmentDefines->SubstrateClampedClosureCount);
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_COMPLEXSPECIALPATH"), EnvironmentDefines->bSubstrateComplexSpecialPath);
 
-		if (!Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform))
+		if (CVarShadersSDCEEnabled.GetValueOnAnyThread() && !Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform))
 		{
 			static const TCHAR* SDCESymbols[] = {
 				TEXT("FMaterialPixelParameters"),
@@ -3103,7 +3108,6 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 				TEXT("FCluster"),
 				TEXT("FNaniteView"),
 				TEXT("FInstanceDynamicData"),
-				TEXT("FNanitePostDeformVertex"),
 				TEXT("FMaterialVertexParameters"),
 				TEXT("FNanitePixelAttributes"),
 				TEXT("ViewState"),
