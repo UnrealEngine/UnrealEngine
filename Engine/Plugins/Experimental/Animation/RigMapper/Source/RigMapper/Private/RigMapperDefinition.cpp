@@ -25,30 +25,32 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn) c
 		bValid = false;
 	}
 
-	TArray<FString> FeatureInputs;
-	GetInputs(FeatureInputs);
-	
-	if (FeatureInputs.Contains(Name))
+	if (GetFeatureType() != ERigMapperFeatureType::Input && GetFeatureType() != ERigMapperFeatureType::NullOutput)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Feature %s is referencing itself"), *Name)
-		bValid = false;
-	}
+		TArray<FString> FeatureInputs;
+		GetInputs(FeatureInputs);
 
-	if (FeatureInputs.IsEmpty())
-	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Feature %s does not reference any input"), *Name)
-		bValid = false;
-	}
-	
-	for (const FString& Input : FeatureInputs)
-	{
-		if (!InputNames.Contains(Input))
+		if (FeatureInputs.Contains(Name))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Undefined input or feature %s referenced in feature %s"), *Input, *Name)
-			bValid = false;
+			UE_LOG(LogRigMapper, Warning, TEXT("Feature %s is referencing itself"), *Name)
+				bValid = false;
+		}
+
+		if (FeatureInputs.IsEmpty())
+		{
+			UE_LOG(LogRigMapper, Warning, TEXT("Feature %s does not reference any input"), *Name)
+				bValid = false;
+		}
+
+		for (const FString& Input : FeatureInputs)
+		{
+			if (!InputNames.Contains(Input))
+			{
+				UE_LOG(LogRigMapper, Warning, TEXT("Undefined input or feature %s referenced in feature %s"), *Input, *Name)
+					bValid = false;
+			}
 		}
 	}
-	
 	return bValid;
 }
 
@@ -822,7 +824,7 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 
 bool FRigMapperMultiplyFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
 {
-	// todo: refactor all bakeinput using baseclass
+	// todo: refactor all bake input using base class
 	const FString BakedInputName = FString::Printf(TEXT("%s:%d"), *Name, DefinitionIndex);
 	
 	const TSharedPtr<FRigMapperMultiplyFeature> BakedMultFeature = MakeShared<FRigMapperMultiplyFeature>(BakedInputName);
@@ -876,7 +878,7 @@ bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitio
 
 			for (const TPair<FString, double>& SubFeatureSubInput : SubFeatureWsBakedInput->Inputs)
 			{
-				// check for the existance of the SubFeatureSubInput.Key in the map already as we can get 'diamond' structures
+				// check for the existence of the SubFeatureSubInput.Key in the map already as we can get 'diamond' structures
 				if (BakedWsFeature->Inputs.Contains(SubFeatureSubInput.Key))
 				{
 					BakedWsFeature->Inputs[SubFeatureSubInput.Key] += SubFeatureSubInput.Value * FeatureInput.Value;

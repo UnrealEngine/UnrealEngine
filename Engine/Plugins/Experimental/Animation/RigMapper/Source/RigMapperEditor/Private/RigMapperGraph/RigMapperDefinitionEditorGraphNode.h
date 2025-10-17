@@ -11,6 +11,7 @@
 #define UE_API RIGMAPPEREDITOR_API
 
 class URigMapperDefinition;
+struct FRigMapperFeature;
 
 UENUM()
 enum class ERigMapperNodeType : uint8
@@ -43,13 +44,17 @@ public:
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override { return NodeTitle; }
 	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
+	UE_API virtual void AllocateDefaultPins() override;
+	UE_API void BeginDestroy() override;
 	// !UEdGraphNode implementation
 
 	UE_API void SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperNodeType InNodeType);
 	const FString& GetNodeName() const { return NodeName; }
 	
-	UE_API void SetNodeType(ERigMapperNodeType InNodeType);
 	ERigMapperNodeType GetNodeType() const { return NodeType; }
+
+	UE_API FRigMapperFeature* GetNodeFeature() const;
 	
 	const FText& GetSubtitle() const { return NodeSubtitle; }
 	
@@ -66,6 +71,15 @@ public:
 
 	UE_API void GetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
 
+	/** Updates node from definition and makes it dirty */
+	UE_API void UpdateNodeFromFeature();
+
+	/** Updates node body */
+	UE_API void UpdateNodeFields();
+
+	UE_API void RelinkFeature(const FString& InOldInput, const FString& InNewInput);
+	UE_API void AddNewInputLink(const FString& InNewInput);
+
 protected:
 	/** Cached title for the node */
 	FText NodeTitle;
@@ -73,10 +87,10 @@ protected:
 	/** Cached title for the node */
 	FText NodeSubtitle;
 
-	/** Our one input pin */
+	/** Our input pins */
 	TArray<UEdGraphPin*> InputPins;
 
-	/** Our one output pin */
+	/** Our output pins */
 	TArray<UEdGraphPin*> OutputPins;
 
 	/** Cached dimensions of this node (used for layout) */
@@ -87,9 +101,13 @@ protected:
 	
 	TWeakObjectPtr<URigMapperDefinition> Definition;
 
+	FRigMapperFeature* FeaturePtr = nullptr;
+
 	FString NodeName;
 
 	ERigMapperNodeType NodeType = ERigMapperNodeType::Invalid;
+
+	bool IsExternalOwner;
 };
 
 #undef UE_API

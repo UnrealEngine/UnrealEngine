@@ -11,8 +11,10 @@
 #define UE_API RIGMAPPEREDITOR_API
 
 enum class ERigMapperNodeType : uint8;
+class URigMapperDefinitionEditorGraphNode;
 class SRigMapperDefinitionStructureView;
 class SRigMapperDefinitionGraphEditor;
+class IStructureDetailsView;
 
 /**
  * The toolkit for the URigMapperDefinition asset editor
@@ -56,6 +58,7 @@ private:
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
 	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
+	void SetFeatureDetailsView(const URigMapperDefinitionEditorGraphNode* InNode);
 
 private:
 	static UE_API const FName DefinitionEditorGraphTabId;
@@ -68,6 +71,7 @@ private:
 
 	TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor;
 	TSharedPtr<IDetailsView> DetailsView;
+	TSharedPtr<IStructureDetailsView> FeatureDetailsView;
 	TSharedPtr<SRigMapperDefinitionStructureView> StructureView;
 };
 

@@ -23,7 +23,7 @@ void URigMapperDefinitionEditorGraph::RebuildGraph()
 	RemoveAllNodes();
 	ConstructNodes();
 	NotifyGraphChanged();
-	RequestRefreshLayout(true);
+	RequestRefreshLayout(false);
 }
 
 void URigMapperDefinitionEditorGraph::ConstructNodes()
@@ -101,7 +101,7 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 		}
 		if (ExistingNode)
 		{
-			return *ExistingNode;		
+			return *ExistingNode;
 		}
 	}
 
@@ -214,6 +214,111 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 	return Node;
 }
 
+
+URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateNewGraphNode(const ERigMapperNodeType InNodeType, UEdGraphPin* InFromPin, const FVector2f& InLocation, bool bSelectNewNode /*= true*/)
+{
+	if (!WeakDefinition.IsValid())
+	{
+		return nullptr;
+	}
+	FString FromPinName = "New node";
+	if (InFromPin)
+	{
+		FromPinName = Cast<URigMapperDefinitionEditorGraphNode>(InFromPin->GetOwningNode())->GetNodeName();
+	}
+	URigMapperDefinitionEditorGraphNode* NewNode = CreateGraphNode(MakeUniqueObjectName(this, URigMapperDefinitionEditorGraphNode::StaticClass(), FName(FromPinName)).ToString(), InNodeType);
+	NewNode->NodePosX = InLocation.X;
+	NewNode->NodePosY = InLocation.Y;
+	FString NodeName = NewNode->GetNodeName();
+	if (InNodeType != ERigMapperNodeType::Input && InNodeType != ERigMapperNodeType::NullOutput && InNodeType != ERigMapperNodeType::Invalid)
+	{
+		UEdGraphPin* InPin = NewNode->CreateInputPin();
+		InPin->bHidden = false;
+	}
+	FString InputNodeName = "";
+	if (InFromPin && InFromPin->Direction == EGPD_Output)
+	{
+		InputNodeName = FromPinName;
+	}
+	if (InNodeType == ERigMapperNodeType::Multiply)
+	{
+		FRigMapperMultiplyFeature NewFeature = FRigMapperMultiplyFeature(NodeName);
+		if (!InputNodeName.IsEmpty())
+		{
+			NewFeature.Inputs.Add(InputNodeName);
+		}
+		WeakDefinition->Features.Multiply.Add(NewFeature);		
+		// Multiply and Weighted Sum features requires at least 2 inputs.
+		UEdGraphPin* InPin = NewNode->CreateInputPin();
+		InPin->bHidden = false;
+	}
+	else if (InNodeType == ERigMapperNodeType::WeightedSum)
+	{
+		FRigMapperWsFeature NewFeature = FRigMapperWsFeature(NodeName);
+		if (!InputNodeName.IsEmpty())
+		{
+			NewFeature.Inputs.Add(InputNodeName);
+		}
+		WeakDefinition->Features.WeightedSums.Add(NewFeature);
+	}
+	else if (InNodeType == ERigMapperNodeType::SDK)
+	{
+		FRigMapperSdkFeature NewFeature = FRigMapperSdkFeature(NodeName);
+		if (!InputNodeName.IsEmpty())
+		{
+			NewFeature.Input = InputNodeName;
+		}
+		WeakDefinition->Features.SDKs.Add(NewFeature);
+	}
+	else if (InNodeType == ERigMapperNodeType::Output)
+	{
+		WeakDefinition->Outputs.Add(NodeName, InputNodeName);
+	}
+	else if (InNodeType == ERigMapperNodeType::Input)
+	{
+		WeakDefinition->Inputs.Add(NodeName);
+	}
+	else if (InNodeType == ERigMapperNodeType::NullOutput)
+	{
+		WeakDefinition->NullOutputs.Add(NodeName);
+	}
+	if (InNodeType != ERigMapperNodeType::Output && InNodeType != ERigMapperNodeType::NullOutput)
+	{
+		UEdGraphPin* OutPin = NewNode->CreateOutputPin();
+		OutPin->bHidden = false;
+	}
+
+	NewNode->SetupNode(WeakDefinition.Get(), NodeName, InNodeType);
+
+	if (InFromPin)
+	{
+		const UEdGraphSchema* GraphSchema = GetSchema();
+		UEdGraphPin* TargetPin = nullptr;
+		if (InFromPin->Direction == EGPD_Output)
+		{
+			const TArray<UEdGraphPin*>& Pins = NewNode->GetInputPins();
+			if (Pins.Num() > 0)
+			{
+				GraphSchema->TryCreateConnection(InFromPin, Pins[0]);
+			}
+		}
+		else
+		{
+			UEdGraphPin* OutPin = NewNode->GetOutputPin();
+			if (OutPin)
+			{
+				GraphSchema->TryCreateConnection(OutPin, InFromPin);
+				if (OutPin->LinkedTo.Num() > 0)
+				{
+					Cast<URigMapperDefinitionEditorGraphNode>(OutPin->LinkedTo[0]->GetOwningNode())->AddNewInputLink(NodeName);
+				}
+			}
+		}
+	}
+
+	return NewNode;
+}
+
 void URigMapperDefinitionEditorGraph::LayoutNodeRec(URigMapperDefinitionEditorGraphNode* InNode, double InputsWidth, double PosY, TArray<URigMapperDefinitionEditorGraphNode*>& LayedOutNodes) const
 {
 	const int32 NodeMarginX = 20;
@@ -223,7 +328,7 @@ void URigMapperDefinitionEditorGraph::LayoutNodeRec(URigMapperDefinitionEditorGr
 	double SubGraphHeight = 0;
 	
 	for (UEdGraphPin* InPin : InNode->GetInputPins())
-	{
+	{ 
 		for (const UEdGraphPin* OutPin : InPin->LinkedTo)
 		{
 			LinkedNode = Cast<URigMapperDefinitionEditorGraphNode>(OutPin->GetOwningNode());

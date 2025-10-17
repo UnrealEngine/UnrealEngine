@@ -33,12 +33,13 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 	SGraphEditor::FGraphEditorEvents GraphEvents;
 	// GraphEvents.OnCreateActionMenu = SGraphEditor::FOnCreateActionMenu::CreateSP(this, &SPhysicsAssetGraph::OnCreateGraphActionMenu);
 	GraphEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &SRigMapperDefinitionGraphEditor::HandleSelectionChanged);
-	// GraphEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &SPhysicsAssetGraph::HandleNodeDoubleClicked);
+	// GraphEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &SPhysicsAssetGraph::HandleNodeDoubleClicked);	
 
 	GraphObj = NewObject<URigMapperDefinitionEditorGraph>();
 	GraphObj->AddToRoot();
 	GraphObj->Initialize(InDefinition);
 	GraphObj->RebuildGraph();
+	GraphObj->LayoutNodes();
 
 	ChildSlot
 	[
@@ -51,12 +52,11 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 			.GraphEvents(GraphEvents)
 			.Appearance(AppearanceInfo)
 			.ShowGraphStateOverlay(false)
-			.IsEditable(false)
-			.AutoExpandActionMenu(false)
-			.DisplayAsReadOnly(false)
+			.IsEditable(true)
+			.AutoExpandActionMenu(true)
+			.DisplayAsReadOnly(false)				
 		]
 	];
-
 }
 
 void SRigMapperDefinitionGraphEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -68,10 +68,10 @@ void SRigMapperDefinitionGraphEditor::Tick(const FGeometry& AllottedGeometry, co
 		GraphObj->RequestRefreshLayout(false);
 
 		const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
-		
+
 		TArray<URigMapperDefinitionEditorGraphNode*> SelectedNodes;
 		SelectedNodes.Reserve(Selection.Num());
-		
+
 		for (UObject* Obj : Selection)
 		{
 			if (URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(Obj))
@@ -79,7 +79,7 @@ void SRigMapperDefinitionGraphEditor::Tick(const FGeometry& AllottedGeometry, co
 				SelectedNodes.Add(Node);
 			}
 		}
-		
+
 		ZoomToFitNodes(SelectedNodes);
 	}
 }
@@ -98,7 +98,7 @@ void SRigMapperDefinitionGraphEditor::SelectNodes(const TArray<FString>& Inputs,
 		{
 			GraphEditor->SetNodeSelection(Node, true);
 		}
-		ZoomToFitNodes(SelectedNodes);
+		//ZoomToFitNodes(SelectedNodes);
 		
 		bSelectingNodes = false;
 	}
@@ -107,6 +107,15 @@ void SRigMapperDefinitionGraphEditor::SelectNodes(const TArray<FString>& Inputs,
 void SRigMapperDefinitionGraphEditor::RebuildGraph()
 {
 	GraphObj->RebuildGraph();
+}
+
+void SRigMapperDefinitionGraphEditor::RefreshGraphNode(URigMapperDefinitionEditorGraphNode* InNode)
+{
+	if (InNode)
+	{
+		InNode->Modify();
+		GraphEditor->RefreshNode(*InNode);
+	}
 }
 
 void SRigMapperDefinitionGraphEditor::ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const
@@ -215,7 +224,7 @@ void SRigMapperDefinitionGraphEditor::HandleSelectionChanged(const TSet<UObject*
 			}
 		}
 		
-		ZoomToFitNodes(SelectedNodes);
+		//ZoomToFitNodes(SelectedNodes);
 		
 		bSelectingNodes = false;
 	}

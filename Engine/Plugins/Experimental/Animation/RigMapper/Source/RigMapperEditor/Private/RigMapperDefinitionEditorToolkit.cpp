@@ -155,7 +155,7 @@ void FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionLoaded()
 {
 	if (GraphEditor)
 	{
-		GraphEditor->RebuildGraph();
+		//GraphEditor->RebuildGraph();
 	}
 	if (StructureView)
 	{
@@ -182,15 +182,30 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnDetailsTab(const FS
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	
-	FDetailsViewArgs Args;
-	Args.bHideSelectionTip = true;
-	Args.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	FDetailsViewArgs DetailsViewArgs;
+	{
+		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+		DetailsViewArgs.bHideSelectionTip = true;
+		DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
+		DetailsViewArgs.bShowOptions = false;
+		DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
+		DetailsViewArgs.bShowKeyablePropertiesOption = false;
+		DetailsViewArgs.bShowModifiedPropertiesOption = false;
+		DetailsViewArgs.bAllowFavoriteSystem = false;
+		DetailsViewArgs.bShowAnimatedPropertiesOption = false;
+	}
 
-	DetailsView = PropertyModule.CreateDetailView(Args);
-	DetailsView->RegisterInstancedCustomPropertyLayout(URigMapperDefinition::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FDetailsViewCustomization::MakeInstance));
-	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateRaw(this, &FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible));
-	DetailsView->OnFinishedChangingProperties().AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleFinishedChangingProperties);
-	DetailsView->SetObject(Definition);
+	FStructureDetailsViewArgs StructureViewArgs;
+	{
+		StructureViewArgs.bShowObjects = true;
+		StructureViewArgs.bShowAssets = true;
+		StructureViewArgs.bShowClasses = true;
+		StructureViewArgs.bShowInterfaces = true;
+	}
+
+	FeatureDetailsView = PropertyModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, nullptr);
+
 	if (Definition)
 	{
 		Definition->SetFlags(RF_Transactional);
@@ -200,7 +215,7 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnDetailsTab(const FS
 	.TabColorScale(GetTabColorScale())
 	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitDetailsTab", "Details"))
 	[
-		DetailsView.ToSharedRef()
+		FeatureDetailsView->GetWidget().ToSharedRef()
 	];
 		
 	return DockTab;
@@ -267,9 +282,8 @@ void FRigMapperDefinitionEditorToolkit::HandleFinishedChangingProperties(const F
 	const bool bNullOutput = PropertyName == NullOutputName && ParentName == NullOutputName;
 	const bool bRename = ChangeType == EPropertyChangeType::ValueSet && (bInput || bOutput || bName || bFeaturesChildProperty || bNullOutput);
 	
-	GraphEditor->RebuildGraph();
-	StructureView->RebuildTree();
-	
+	//GraphEditor->RebuildGraph();
+	StructureView->RebuildTree();	
 	if (bSelectNew || bRename)
 	{
 		if (bInput)
@@ -319,27 +333,81 @@ void FRigMapperDefinitionEditorToolkit::HandleFinishedChangingProperties(const F
 
 void FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged(const TSet<UObject*>& Nodes)
 {
+	if (!StructureView || !FeatureDetailsView)
+	{
+		return;
+	}
+
 	StructureView->ClearSelection();
-	
+	FeatureDetailsView->SetStructureData(nullptr);
 	for (const UObject* ObjectNode : Nodes)
 	{
 		if (const URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(ObjectNode))
 		{
-			StructureView->SelectNode(Node->GetNodeName(), Node->GetNodeType(), true);
+			StructureView->SelectNode(Node->GetNodeName(), Node->GetNodeType(), true /*Is selected*/);
+			if (Nodes.Num() == 1)
+			{
+				SetFeatureDetailsView(Node);
+			}					
 		}
 	}
 	
-	DetailsView->ForceRefresh();
+	//DetailsView->ForceRefresh();
 }
 
 void FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs)
 {
-	DetailsView->ForceRefresh();
+	//DetailsView->ForceRefresh();
 
 	if (SelectInfo != ESelectInfo::Direct)
 	{
 		GraphEditor->SelectNodes(SelectedInputs, SelectedFeatures, SelectedOutputs, SelectedNullOutputs);
 	};
+}
+
+void FRigMapperDefinitionEditorToolkit::SetFeatureDetailsView(const URigMapperDefinitionEditorGraphNode* InNode)
+{
+	URigMapperDefinitionEditorGraphNode* Node = ConstCast<const URigMapperDefinitionEditorGraphNode>(InNode);
+	if (!Node || !Node->GetNodeFeature())
+	{
+		return;
+	}
+
+	if (Node->GetNodeType() == ERigMapperNodeType::SDK)
+	{
+		const TSharedPtr<FStructOnScope> SdkStructure = MakeShared<FStructOnScope>(FRigMapperSdkFeature::StaticStruct(), reinterpret_cast<uint8*>(Node->GetNodeFeature()));
+		FeatureDetailsView->SetStructureData(SdkStructure);
+	}
+	else if (Node->GetNodeType() == ERigMapperNodeType::WeightedSum)
+	{
+		const TSharedPtr<FStructOnScope> WsStructure = MakeShared<FStructOnScope>(FRigMapperWsFeature::StaticStruct(), reinterpret_cast<uint8*>(Node->GetNodeFeature()));
+		FeatureDetailsView->SetStructureData(WsStructure);
+	}
+	else if (Node->GetNodeType() == ERigMapperNodeType::Multiply)
+	{
+		const TSharedPtr<FStructOnScope> MultiplyStructure = MakeShared<FStructOnScope>(FRigMapperMultiplyFeature::StaticStruct(), reinterpret_cast<uint8*>(Node->GetNodeFeature()));
+		FeatureDetailsView->SetStructureData(MultiplyStructure);
+	}
+	else if (Node->GetNodeType() == ERigMapperNodeType::Output)
+	{
+		const TSharedPtr<FStructOnScope> OutputStructure = MakeShared<FStructOnScope>(FRigMapperOutputFeature::StaticStruct(), reinterpret_cast<uint8*>(Node->GetNodeFeature()));
+		FeatureDetailsView->SetStructureData(OutputStructure);
+	}
+	else if (Node->GetNodeType() == ERigMapperNodeType::Input || Node->GetNodeType() == ERigMapperNodeType::NullOutput)
+	{
+		const TSharedPtr<FStructOnScope> FeatureStructure = MakeShared<FStructOnScope>(FRigMapperFeature::StaticStruct(), reinterpret_cast<uint8*>(Node->GetNodeFeature()));
+		FeatureDetailsView->SetStructureData(FeatureStructure);
+	}	
+	FeatureDetailsView->GetOnFinishedChangingPropertiesDelegate().Clear();
+	FeatureDetailsView->GetOnFinishedChangingPropertiesDelegate().AddLambda(
+		[WeakNode = Node]
+		(const FPropertyChangedEvent&)
+		{
+			if (WeakNode)
+			{
+				WeakNode->UpdateNodeFromFeature();
+			}
+		});
 }
 
 #undef LOCTEXT_NAMESPACE

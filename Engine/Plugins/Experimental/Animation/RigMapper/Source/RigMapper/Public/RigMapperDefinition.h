@@ -21,7 +21,9 @@ enum class ERigMapperFeatureType : uint8
 	Input,
 	WeightedSum,
 	SDK,
-	Multiply
+	Multiply,
+	Output,
+	NullOutput
 };
 
 USTRUCT(BlueprintType)
@@ -205,7 +207,7 @@ public:
 	UE_API virtual bool IsValid(const TArray<FString>& InputNames, bool bWarn = false) const override;
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::SDK; }
-	
+
 	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = { Input }; };
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
@@ -216,6 +218,43 @@ public:
 	{
 		return FRigMapperFeature::operator==(InOther) && Input == InOther.Input && Keys == InOther.Keys;
 	}
+};
+
+USTRUCT(BlueprintType)
+struct FRigMapperOutputFeature : public FRigMapperFeature
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper", meta=(DisplayPriority=1))
+	FString Input;
+
+public:
+	FRigMapperOutputFeature() {}
+
+	explicit FRigMapperOutputFeature(const FString& InName) : FRigMapperFeature(InName) { }
+
+	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::Output; }
+
+	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = { Input }; };
+
+	bool operator==(const FRigMapperOutputFeature& InOther) const
+	{
+		return FRigMapperFeature::operator==(InOther) && Input == InOther.Input;
+	}
+};
+
+USTRUCT(BlueprintType)
+struct FRigMapperNullOutputFeature : public FRigMapperFeature
+{
+	GENERATED_BODY()
+
+public:
+	FRigMapperNullOutputFeature() {}
+
+	explicit FRigMapperNullOutputFeature(const FString& InName) : FRigMapperFeature(InName) { }
+
+	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::NullOutput; }
 };
 
 USTRUCT(BlueprintType)
