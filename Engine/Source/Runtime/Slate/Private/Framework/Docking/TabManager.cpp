@@ -1702,6 +1702,10 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 					bCanReuseTab = true;
 				}
 			}
+			else if (TSharedPtr<FTabManager> TabManager = Tab->GetTabManagerPtr())
+			{
+				bCanReuseTab = TabManager->RemoveFromHiddenPanelDrawerTabs(Tab);
+			}
 		}
 
 		if (!bCanReuseTab)
