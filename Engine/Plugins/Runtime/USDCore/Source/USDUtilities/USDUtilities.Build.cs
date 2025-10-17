@@ -87,7 +87,7 @@ namespace UnrealBuildTool.Rules
 
 			PublicDefinitions.Add("ENABLE_USD_MATERIALX=" + (bEnableUsdMaterialX ? "1" : "0"));
 
-			bool bUseUsdMemoryOverloadsIfSupported = true;
+			bool bUseUsdMemoryOverloadsIfSupported = false;
 			bool bEnableUsdMemoryOverloads = (EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported) &&
 				((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
 				//Target.Platform == UnrealTargetPlatform.Mac ||

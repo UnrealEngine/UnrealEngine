@@ -40,7 +40,7 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			bool bUseUsdMemoryOverloadsIfSupported = true;
+			bool bUseUsdMemoryOverloadsIfSupported = false;
 			bool bEnableUsdMemoryOverloads = (EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported) &&
 				((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
 				//Target.Platform == UnrealTargetPlatform.Mac ||
