@@ -1534,6 +1534,7 @@ namespace UnrealBuildTool
 				{
 					if (SeenInclude.Printable.EndsWith(".ipp")) // Abuse this to make sure we never remove .ipp includes
 					{
+						IncludesToAdd.Remove($"\"{SeenInclude.Printable}\"");
 						continue;
 					}
 
