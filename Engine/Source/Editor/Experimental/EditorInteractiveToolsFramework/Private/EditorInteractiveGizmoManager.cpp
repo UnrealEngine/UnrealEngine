@@ -277,40 +277,32 @@ bool UEditorInteractiveGizmoManager::GetShowEditorGizmosForView(IToolsContextRen
 
 void UEditorInteractiveGizmoManager::UpdateActiveEditorGizmos()
 {
-	const bool bEnableEditorGizmos = UsesNewTRSGizmos();
-	if (!bEnableEditorGizmos)
+	if (!UsesNewTRSGizmos())
 	{
-		if (bShowEditorGizmos)
+		if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
 		{
-			if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
-			{
-				DestroyGizmo(Gizmo);
-			}
-			DestroyAllEditorGizmos();
+			DestroyGizmo(Gizmo);
 		}
+		DestroyAllEditorGizmos();
 		
 		bShowEditorGizmos = false;
 		return;
 	}
 	
-	
-	const bool bEditorModeToolsSupportsWidgetDrawing = EditorModeManager ? EditorModeManager->GetShowWidget() : true;
-	const bool bNewShowEditorGizmos = bEditorModeToolsSupportsWidgetDrawing && bEnableEditorGizmos;
+	const bool bGizmosShouldBeVisible = EditorModeManager ? EditorModeManager->GetShowWidget() : true;
 
-	if (bShowEditorGizmos != bNewShowEditorGizmos)
+	if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
 	{
-		bShowEditorGizmos = bNewShowEditorGizmos;
-
-		if (UTransformGizmo* Gizmo = FindDefaultTransformGizmo())
+		if (Gizmo->bVisible != bGizmosShouldBeVisible)
 		{
-			Gizmo->SetVisibility(bShowEditorGizmos ? bEditorModeToolsSupportsWidgetDrawing : false);
-
-			if (!bEnableEditorGizmos)
-			{
-				DestroyGizmo(Gizmo);	
-			}
+			Gizmo->SetVisibility(bGizmosShouldBeVisible);
 		}
+	}
 
+	if (bShowEditorGizmos != bGizmosShouldBeVisible)
+	{
+		bShowEditorGizmos = bGizmosShouldBeVisible;
+		
 		if (!bShowEditorGizmos)
 		{
 			DestroyAllEditorGizmos();
