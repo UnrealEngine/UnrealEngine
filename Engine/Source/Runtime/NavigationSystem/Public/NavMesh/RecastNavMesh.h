@@ -1005,14 +1005,20 @@ public:
 	NAVIGATIONSYSTEM_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
+
+private:
+	bool CanUpdateNavMeshInEditor() const;
+
+public:
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeChainProperty( struct FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	NAVIGATIONSYSTEM_API virtual void PostEditUndo() override;
+	NAVIGATIONSYSTEM_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
 #if WITH_EDITOR
-	/** RecastNavMesh instances are dynamically spawned and should not be coppied */
+	/** RecastNavMesh instances are dynamically spawned and should not be copied */
 	virtual bool ShouldExport() override { return false; }
 #endif
 

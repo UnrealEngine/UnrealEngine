@@ -33,6 +33,7 @@
 #include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Misc/TransactionObjectEvent.h"
 #endif
 
 #if WITH_RECAST
@@ -3631,6 +3632,18 @@ void ARecastNavMesh::UpdateNavVersion()
 
 #if WITH_EDITOR
 
+bool ARecastNavMesh::CanUpdateNavMeshInEditor() const
+{
+	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (!HasAnyFlags(RF_ClassDefaultObject)
+		&& NavSys && NavSys->GetIsAutoUpdateEnabled())
+	{
+		return true;
+	}
+
+	return false;
+}
+
 void ARecastNavMesh::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent)
 {
 	static const FName NAME_Generation = FName("Generation");
@@ -3704,9 +3717,7 @@ void ARecastNavMesh::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 				// update config
 				FillConfig(NavDataConfig);
 
-				const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
-				if (!HasAnyFlags(RF_ClassDefaultObject)
-					&& NavSys && NavSys->GetIsAutoUpdateEnabled()
+				if (CanUpdateNavMeshInEditor()
 					&& PropName != GET_MEMBER_NAME_CHECKED(ARecastNavMesh, MaxSimultaneousTileGenerationJobsCount))
 				{
 					RebuildAll();
@@ -3732,7 +3743,6 @@ void ARecastNavMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 		if (CategoryName == NAME_Generation)
 		{
 			const FName PropName = PropertyChangedEvent.Property->GetFName();
-			const FName MemberName = PropertyChangedEvent.MemberProperty->GetFName();
 			
 			if (PropName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, AgentRadius))
 			{
@@ -3766,9 +3776,7 @@ void ARecastNavMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 				UpdatePolyRefBitsPreview();
 			}
 
-			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
-			if (!HasAnyFlags(RF_ClassDefaultObject)
-				&& NavSys && NavSys->GetIsAutoUpdateEnabled()
+			if (CanUpdateNavMeshInEditor()
 				&& PropName != GET_MEMBER_NAME_CHECKED(ARecastNavMesh, MaxSimultaneousTileGenerationJobsCount))
 			{
 				RebuildAll();
@@ -3808,6 +3816,61 @@ void ARecastNavMesh::PostEditUndo()
 	
 	Super::PostEditUndo();
 }
+
+void ARecastNavMesh::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		// (Note, that this doesn't handle property chains at all. It can also match identical property names in a category outside "Generation", which is undesirable.)
+
+		if (CanUpdateNavMeshInEditor())
+		{
+			struct FNavMeshGenerationPropertyNames
+			{
+				FNavMeshGenerationPropertyNames()
+				{
+					static const FName NAME_Generation = FName("Generation");
+
+					// Assume almost all matches in the "Generation" category will trigger a rebuild.
+
+					for (TFieldIterator<FProperty> PropertyIt(ARecastNavMesh::StaticClass()); PropertyIt; ++PropertyIt)
+					{
+						const FProperty* Property = *PropertyIt;
+						const FName CategoryName = FObjectEditorUtils::GetCategoryFName(Property);
+						if (CategoryName != NAME_Generation)
+							continue;
+
+						const FName PropName = Property->GetFName();
+						if (PropName != GET_MEMBER_NAME_CHECKED(ARecastNavMesh, MaxSimultaneousTileGenerationJobsCount))
+							ValidProperties.Add(PropName);
+					}
+
+				}
+
+				TArray<FName> ValidProperties;
+			};
+			static FNavMeshGenerationPropertyNames BuiltPropertyNames;
+
+			const TArray<FName>& PropertiesChanged = TransactionEvent.GetChangedProperties();
+
+			const bool bRebuildNavMesh = PropertiesChanged.ContainsByPredicate([](const FName Name)
+				{
+					return BuiltPropertyNames.ValidProperties.Contains(Name);
+				});
+
+			if (bRebuildNavMesh)
+			{
+				// update config
+				FillConfig(NavDataConfig);
+
+				RebuildAll();
+			}
+		}
+	}
+}
+
 
 #endif // WITH_EDITOR
 
