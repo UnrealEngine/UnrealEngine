@@ -820,6 +820,7 @@ namespace HordeServer.Jobs.TestData
 					CommitOrder = testData.BuildCommitId.Order,
 					MetadataId = testData.Metadata.ToString(),
 					NameRef = testData.NameRef.ToString(),
+					RecipeId = testData.Recipe?.ToString(),
 					TestDataId = testData.TestDataId.ToString(),
 					TagIds = testData.Tags?.Select(t => t.ToString()).ToArray(),
 					Outcome = testData.Outcome,
