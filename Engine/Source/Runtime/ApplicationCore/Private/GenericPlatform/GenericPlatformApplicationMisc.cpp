@@ -37,7 +37,7 @@ FAutoConsoleVariableRef FGenericPlatformApplicationMisc::CVarAllowVirtualKeyboar
 	TEXT("AllowVirtualKeyboard"),
 	bAllowVirtualKeyboard,
 	TEXT("Allow the use of a virtual keyboard despite platform main screen being non-touch"),
-	ECVF_ReadOnly
+	ECVF_Default
 );
 
 void FGenericPlatformApplicationMisc::PreInit()
