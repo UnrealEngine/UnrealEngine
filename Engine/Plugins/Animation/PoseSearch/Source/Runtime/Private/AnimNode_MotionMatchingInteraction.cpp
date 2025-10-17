@@ -163,7 +163,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 
 	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
 	FullAlignedTransforms.SetNum(NumRoles);
-	CalculateFullAlignedTransforms(CurrentResult, bWarpUsingRootBone, FullAlignedTransforms);
+	CalculateFullAlignedTransforms(CurrentResult, CurrentResult.SelectedTime, 0.f, bWarpUsingRootBone, FullAlignedTransforms);
 
 	// NoTe: keep in mind DeltaAlignment is relative to the previous execution frame so we still need to extract and and apply the current animation root motion transform to get to the current frame full aligned transform.
 	const FTransform DeltaAlignment = CalculateDeltaAlignment(MeshWithoutOffset, MeshWithOffset, FullAlignedTransforms[CurrentResultRoleIndex], WarpingRotationRatio, WarpingTranslationRatio);

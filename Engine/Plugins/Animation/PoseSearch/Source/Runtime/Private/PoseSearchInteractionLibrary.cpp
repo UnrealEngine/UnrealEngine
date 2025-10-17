@@ -98,12 +98,12 @@ bool UPoseSearchInteractionLibrary::MotionMatchInteraction(FPoseSearchBlueprintR
 	return bIsInteraction;
 }
 
-void UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& Result, bool bWarpUsingRootBone, TArray<FTransform>& OutFullAlignedTransforms)
+void UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& Result, float TimeOffset, bool bWarpUsingRootBone, TArray<FTransform>& OutFullAlignedTransforms)
 {
 	if (!Result.AnimContexts.IsEmpty() && Result.SelectedAnim && Result.SelectedAnim->IsA<UMultiAnimAsset>())
 	{
 		OutFullAlignedTransforms.SetNum(Result.AnimContexts.Num());
-		UE::PoseSearch::CalculateFullAlignedTransforms(Result, bWarpUsingRootBone, OutFullAlignedTransforms);
+		UE::PoseSearch::CalculateFullAlignedTransforms(Result, Result.SelectedTime, TimeOffset, bWarpUsingRootBone, OutFullAlignedTransforms);
 	}
 	else
 	{
@@ -112,13 +112,13 @@ void UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms(const FPoseSe
 	}
 }
 
-void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSearchBlueprintResult& Result, bool bWarpUsingRootBone, FTransform& OutFullAlignedTransform)
+void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSearchBlueprintResult& Result, float TimeOffset, bool bWarpUsingRootBone, FTransform& OutFullAlignedTransform)
 {
 	if (Result.AnimContexts.IsValidIndex(Result.RoleIndex) && Result.SelectedAnim && Result.SelectedAnim->IsA<UMultiAnimAsset>())
 	{
 		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> FullAlignedTransforms;
 		FullAlignedTransforms.SetNum(Result.AnimContexts.Num());
-		UE::PoseSearch::CalculateFullAlignedTransforms(Result, bWarpUsingRootBone, FullAlignedTransforms);
+		UE::PoseSearch::CalculateFullAlignedTransforms(Result, Result.SelectedTime, TimeOffset, bWarpUsingRootBone, FullAlignedTransforms);
 		OutFullAlignedTransform = FullAlignedTransforms[Result.RoleIndex];
 	}
 	else
@@ -126,6 +126,28 @@ void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSea
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateFullAlignedTransform failed!"));
 		OutFullAlignedTransform.SetIdentity();
 	}
+}
+
+void UPoseSearchInteractionLibrary::FindAnimNotifyStateEndTime(const UAnimationAsset* AnimationAsset, const UClass* NotifyStateClass, float& EndTime, bool& IsValid)
+{
+	using namespace UE::PoseSearch;
+
+	const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, false);
+	for (const FAnimNotifyEvent& AnimNotifyEvent : Sampler.GetAllAnimNotifyEvents())
+	{
+		if (const UClass* ThisNotifyStateClass = AnimNotifyEvent.NotifyStateClass->GetClass())
+		{
+			if (ThisNotifyStateClass->IsChildOf(NotifyStateClass))
+			{
+				IsValid = true;
+				EndTime = AnimNotifyEvent.GetEndTriggerTime();
+				return;
+			}
+		}
+	}
+
+	IsValid = false;
+	EndTime = 0.f;
 }
 
 FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinuingProperties(UAnimInstance* AnimInstance)

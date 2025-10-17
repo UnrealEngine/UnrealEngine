@@ -362,7 +362,12 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 		FullAlignedActorTransforms.SetNum(NumRoles);
 		const TConstArrayView<const UMirrorDataTable*> MirrorDataTables;
 		const TConstArrayView<bool> RelevantRoleIndexes;
-		InteractionAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, AnimContexts);
+
+		InteractionAsset->CalculateWarpTransforms(PlayTime, 0.f, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, AnimContexts);
+
+#if ENABLE_ANIM_DEBUG
+		const UWorld* DebugWorld = GetWorld();
+#endif // ENABLE_ANIM_DEBUG
 
 		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
 		{
@@ -373,8 +378,33 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 			check(PreviewActor.GetRole() == InteractionAssetRole);
 			FTransform DebugActorTransform;
 			DebugActorTransform.Blend(ActorTransforms[InteractionAssetRoleIndex], FullAlignedActorTransforms[InteractionAssetRoleIndex], InteractionAsset->DebugWarpAmount);
+
+#if ENABLE_ANIM_DEBUG
+			// FullAlignedActorTransforms drawing 
+			const FVector FullAlignedActorPosition = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetTranslation();
+			const FQuat FullAlignedActorRotation = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetRotation();
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, FullAlignedActorPosition), 5.f, 16, FColorList::Yellow, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugLine(DebugWorld, FullAlignedActorPosition, FullAlignedActorPosition + FullAlignedActorRotation.RotateVector(FVector::XAxisVector) * 10, FColorList::Yellow, false, 0.f, SDPG_Foreground, 0.f);
+#endif // ENABLE_ANIM_DEBUG
+
 			PreviewActor.ForceDebugActorTransform(DebugActorTransform);
 		}
+
+#if ENABLE_ANIM_DEBUG
+		if (InteractionAsset->DebugTimeOffset > UE_KINDA_SMALL_NUMBER)
+		{
+			InteractionAsset->CalculateWarpTransforms(PlayTime, InteractionAsset->DebugTimeOffset, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, AnimContexts);
+
+			for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
+			{
+				// FullAlignedActorTransforms drawing 
+				const FVector FullAlignedActorPosition = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetTranslation();
+				const FQuat FullAlignedActorRotation = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetRotation();
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, FullAlignedActorPosition), 5.f, 16, FColorList::Pink, false, 0.f, SDPG_Foreground, 0.f, false);
+				DrawDebugLine(DebugWorld, FullAlignedActorPosition, FullAlignedActorPosition + FullAlignedActorRotation.RotateVector(FVector::XAxisVector) * 10, FColorList::Pink, false, 0.f, SDPG_Foreground, 0.f);
+			}
+		}
+#endif // ENABLE_ANIM_DEBUG
 	}
 #endif // WITH_EDITORONLY_DATA
 

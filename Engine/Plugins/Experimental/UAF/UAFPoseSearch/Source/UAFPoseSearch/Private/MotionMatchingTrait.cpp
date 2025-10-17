@@ -399,7 +399,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
 					FullAlignedTransforms.SetNum(NumRoles);
 
-					CalculateFullAlignedTransformsAtTime(MotionMatchingState.SearchResult, MultiAnimAsset->GetPlayLength(FVector::ZeroVector), SharedData->GetbWarpUsingRootBone(Binding), FullAlignedTransforms);
+					CalculateFullAlignedTransforms(MotionMatchingState.SearchResult, MultiAnimAsset->GetPlayLength(FVector::ZeroVector), 0.f, SharedData->GetbWarpUsingRootBone(Binding), FullAlignedTransforms);
 					
 					FUAFAssetInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 					FName AlignmentTransformName = SharedData->GetAlignmentTransformVariableName(Binding);
@@ -651,7 +651,7 @@ void FAnimNextMotionMatchingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
 	FullAlignedTransforms.SetNum(NumRoles);
 
-	CalculateFullAlignedTransforms(SearchResult, bWarpUsingRootBone, FullAlignedTransforms);
+	CalculateFullAlignedTransforms(SearchResult, SearchResult.SelectedTime, 0.f, bWarpUsingRootBone, FullAlignedTransforms);
 
 	// @todo: implement this properly once we have UE::AnimationWarping::FRootOffsetProvider
 	const FTransform& MeshWithoutOffset = ComponentTransform;

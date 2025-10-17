@@ -253,7 +253,7 @@ USkeletalMesh* UPoseSearchInteractionAsset::GetPreviewMesh(const UE::PoseSearch:
 
 #endif // WITH_EDITOR
 
-void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms,
+void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float TimeOffset, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms,
 	const TConstArrayView<const UMirrorDataTable*> MirrorDataTables, const TConstArrayView<bool> RelevantRoleIndexes, const TConstArrayView<TObjectPtr<const UObject>> DebugAnimContexts) const
 {
 	using namespace UE::PoseSearch;
@@ -294,6 +294,9 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TCon
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> AssetRootBoneTransforms;
 		AssetRootBoneTransforms.SetNum(ItemsNum);
 
+		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> OffsettedAssetRootBoneTransforms;
+		OffsettedAssetRootBoneTransforms.SetNum(ItemsNum);
+
 		// ItemIndex is the RoleIndex and Role = Item.Role
 		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
 		{
@@ -307,6 +310,15 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TCon
 			{
 				const FMirrorDataCache MirrorDataCache(MirrorDataTables[ItemIndex]);
 				AssetRootBoneTransforms[ItemIndex] = MirrorDataCache.MirrorTransform(AssetRootBoneTransforms[ItemIndex]);
+
+				if (TimeOffset > UE_KINDA_SMALL_NUMBER)
+				{
+					OffsettedAssetRootBoneTransforms[ItemIndex] = MirrorDataCache.MirrorTransform(Sampler.ExtractRootTransform(Time + TimeOffset));
+				}
+			}
+			else if (TimeOffset > UE_KINDA_SMALL_NUMBER)
+			{
+				OffsettedAssetRootBoneTransforms[ItemIndex] = Sampler.ExtractRootTransform(Time + TimeOffset);
 			}
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
@@ -601,6 +613,16 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TCon
 			DrawDebugLine(DebugWorld, AssetReferencePosition, AssetReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
 			DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorsReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
-		}						
+		}
+
+		if (TimeOffset > UE_KINDA_SMALL_NUMBER)
+		{
+			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+			{
+				// calculating the delta transform that move the root bone from Time to Time + TimeOffset
+				const FTransform DeltaAssetRootBoneTransform = OffsettedAssetRootBoneTransforms[ItemIndex].GetRelativeTransform(AssetRootBoneTransforms[ItemIndex]);
+				FullAlignedActorRootBoneTransforms[ItemIndex] = DeltaAssetRootBoneTransform * FullAlignedActorRootBoneTransforms[ItemIndex];
+			}
+		}
 	}
 }
