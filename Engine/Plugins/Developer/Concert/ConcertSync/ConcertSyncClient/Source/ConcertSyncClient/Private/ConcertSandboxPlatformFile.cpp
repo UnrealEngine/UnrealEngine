@@ -648,7 +648,7 @@ FString FConcertSandboxPlatformFile::ConvertToAbsolutePathForExternalAppForRead(
 
 	if (ResolvedPath.HasSandboxPath())
 	{
-		if (IsPathDeleted(ResolvedPath) || LowerLevel->FileExists(*ResolvedPath.GetSandboxPath()))
+		if (IsPathDeleted(ResolvedPath) || LowerLevel->FileExists(*ResolvedPath.GetSandboxPath()) || LowerLevel->DirectoryExists(*ResolvedPath.GetSandboxPath()))
 		{
 			return LowerLevel->ConvertToAbsolutePathForExternalAppForRead(*ResolvedPath.GetSandboxPath());
 		}
