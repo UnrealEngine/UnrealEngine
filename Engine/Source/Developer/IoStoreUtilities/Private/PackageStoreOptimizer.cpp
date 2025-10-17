@@ -103,7 +103,7 @@ FPackageStorePackage* FPackageStoreOptimizer::CreatePackageFromCookedHeader(cons
 	FPackageStorePackage* Package = new FPackageStorePackage();
 	Package->Id = FPackageId::FromName(Name);
 	Package->Name = Name;
-	
+
 	FCookedHeaderData CookedHeaderData = LoadCookedHeader(CookedHeaderBuffer);
 	if (!CookedHeaderData.Summary.bUnversioned)
 	{
@@ -122,9 +122,25 @@ FPackageStorePackage* FPackageStoreOptimizer::CreatePackageFromCookedHeader(cons
 
 	Package->SoftPackageReferences = MoveTemp(CookedHeaderData.SoftPackageReferences);
 
-	TArray<FPackageStorePackage::FUnresolvedImport> Imports;
-	ProcessImports(CookedHeaderData, Package, Imports);
-	ProcessExports(CookedHeaderData, Package, Imports.GetData());
+	TArray<FPackageStorePackage::FUnresolvedImport> UnresolvedImports;
+	TArray<FPackageStorePackage::FUnresolvedExport> UnresolvedExports;
+
+	const int32 ImportCount = CookedHeaderData.ObjectImports.Num();
+	const int32 ExportCount = CookedHeaderData.ObjectExports.Num();
+	const int32 CellImportCount = CookedHeaderData.CellImports.Num();	
+	const int32 CellExportCount = CookedHeaderData.CellExports.Num();
+
+	UnresolvedImports.SetNum(ImportCount);
+	UnresolvedExports.SetNum(ExportCount + CellExportCount);
+
+	Package->Imports.SetNum(ImportCount);
+	Package->Exports.SetNum(ExportCount);
+	Package->CellImports.SetNum(CellImportCount);
+	Package->CellExports.SetNum(CellExportCount);
+	Package->ExportGraphNodes.Reserve((ExportCount + CellExportCount) * 2);
+
+	ProcessImports(CookedHeaderData, Package, UnresolvedImports, UnresolvedExports);
+	ProcessExports(CookedHeaderData, Package, UnresolvedImports, UnresolvedExports);
 	ProcessPreloadDependencies(CookedHeaderData, Package);
 	ProcessDataResources(CookedHeaderData, Package);
 
@@ -276,7 +292,7 @@ FPackageStoreOptimizer::FCookedHeaderData FPackageStoreOptimizer::LoadCookedHead
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void FPackageStoreOptimizer::ResolveImport(FPackageStorePackage::FUnresolvedImport* Imports, const FObjectImport* ObjectImports, int32 LocalImportIndex) const
+void FPackageStoreOptimizer::ResolveImport(FPackageStorePackage::FUnresolvedImport* Imports, FPackageStorePackage::FUnresolvedExport* Exports, const FObjectImport* ObjectImports, const FObjectExport* ObjectExports, const FName& PackageName, int32 LocalImportIndex) const
 {
 	FPackageStorePackage::FUnresolvedImport* Import = Imports + LocalImportIndex;
 	if (Import->FullName.Len() == 0)
@@ -286,20 +302,21 @@ void FPackageStoreOptimizer::ResolveImport(FPackageStorePackage::FUnresolvedImpo
 		const FObjectImport* ObjectImport = ObjectImports + LocalImportIndex;
 		if (ObjectImport->OuterIndex.IsNull())
 		{
-			FName PackageName = ObjectImport->ObjectName;
-			PackageName.AppendString(Import->FullName);
+			FName ImportPackageName = ObjectImport->ObjectName;
+			ImportPackageName.AppendString(Import->FullName);
 			Import->FullName.ToLowerInline();
-			Import->FromPackageName = PackageName;
+			Import->FullPath = Import->FullName;
+			Import->FromPackageName = ImportPackageName;
 			Import->FromPackageNameLen = Import->FullName.Len();
 			Import->bIsScriptImport = Import->FullName.StartsWith(TEXT("/Script/"));
 			Import->bIsVerseVNIImport = !Import->bIsScriptImport && Import->FullName.Contains(TEXT("/_Verse/VNI"));
 			Import->bIsImportOfPackage = true;
 		}
-		else
+		else if (ObjectImport->OuterIndex.IsImport())
 		{
-			const int32 OuterIndex = ObjectImport->OuterIndex.ToImport();
-			ResolveImport(Imports, ObjectImports, OuterIndex);
-			FPackageStorePackage::FUnresolvedImport* OuterImport = Imports + OuterIndex;
+			const int32 OuterImportIndex = ObjectImport->OuterIndex.ToImport();
+			ResolveImport(Imports, Exports, ObjectImports, ObjectExports, PackageName, OuterImportIndex);
+			FPackageStorePackage::FUnresolvedImport* OuterImport = Imports + OuterImportIndex;
 			check(OuterImport->FullName.Len() > 0);
 			Import->bIsScriptImport = OuterImport->bIsScriptImport;
 			Import->bIsVerseVNIImport = OuterImport->bIsVerseVNIImport;
@@ -307,8 +324,41 @@ void FPackageStoreOptimizer::ResolveImport(FPackageStorePackage::FUnresolvedImpo
 			Import->FullName.AppendChar(TEXT('/'));
 			ObjectImport->ObjectName.AppendString(Import->FullName);
 			Import->FullName.ToLowerInline();
-			Import->FromPackageName = OuterImport->FromPackageName;
-			Import->FromPackageNameLen = OuterImport->FromPackageNameLen;
+			if (ObjectImport->HasPackageName())
+			{
+				ObjectImport->GetPackageName().AppendString(Import->FullPath);
+				Import->FullPath.AppendChar(TEXT('/'));
+				ObjectImport->ObjectName.AppendString(Import->FullPath);
+				Import->FullPath.ToLowerInline();
+				Import->FromPackageName = ObjectImport->GetPackageName();
+				Import->FromPackageNameLen = ObjectImport->GetPackageName().ToString().Len();
+			}
+			else
+			{
+				Import->FullPath.Append(OuterImport->FullPath);
+				Import->FullPath.AppendChar(TEXT('/'));
+				ObjectImport->ObjectName.AppendString(Import->FullPath);
+				Import->FullPath.ToLowerInline();
+				Import->FromPackageName = OuterImport->FromPackageName;
+				Import->FromPackageNameLen = OuterImport->FromPackageNameLen;
+			}
+		}
+		else
+		{
+			check(ObjectImport->HasPackageName());
+			int32 OuterExportIndex = ObjectImport->OuterIndex.ToExport();
+			ResolveExport(Imports, Exports, ObjectImports, ObjectExports, PackageName, OuterExportIndex);
+			FPackageStorePackage::FUnresolvedExport* OuterExport = Exports + OuterExportIndex;
+			Import->FullName.Append(OuterExport->FullName);
+			Import->FullName.AppendChar(TEXT('/'));
+			ObjectImport->ObjectName.AppendString(Import->FullName);
+			Import->FullName.ToLowerInline();
+			ObjectImport->GetPackageName().AppendString(Import->FullPath);
+			Import->FullPath.AppendChar(TEXT('/'));
+			ObjectImport->ObjectName.AppendString(Import->FullPath);
+			Import->FullPath.ToLowerInline();
+			Import->FromPackageName = ObjectImport->GetPackageName();
+			Import->FromPackageNameLen = ObjectImport->GetPackageName().ToString().Len();
 		}
 	}
 }
@@ -392,19 +442,15 @@ uint64 FPackageStoreOptimizer::GetCellExportHash(FUtf8StringView VersePath)
 	return CityHash64(reinterpret_cast<const char*>(VersePath.GetData()), VersePath.Len());
 }
 
-void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, TArray<FPackageStorePackage::FUnresolvedImport>& UnresolvedImports) const
+void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, TArray<FPackageStorePackage::FUnresolvedImport>& UnresolvedImports, TArray<FPackageStorePackage::FUnresolvedExport>& UnresolvedExports) const
 {
-	int32 ImportCount = CookedHeaderData.ObjectImports.Num();
-	UnresolvedImports.SetNum(ImportCount);
-	Package->Imports.SetNum(ImportCount);
-
-	int32 CellImportCount = CookedHeaderData.CellImports.Num();
-	Package->CellImports.SetNum(CellImportCount);
+	const int32 ImportCount = CookedHeaderData.ObjectImports.Num();
+	const int32 CellImportCount = CookedHeaderData.CellImports.Num();
 
 	TSet<FName> ImportedPackageNames;
 	for (int32 ImportIndex = 0; ImportIndex < ImportCount; ++ImportIndex)
 	{
-		ResolveImport(UnresolvedImports.GetData(), CookedHeaderData.ObjectImports.GetData(), ImportIndex);
+		ResolveImport(UnresolvedImports.GetData(), UnresolvedExports.GetData(), CookedHeaderData.ObjectImports.GetData(), CookedHeaderData.ObjectExports.GetData(), Package->Name, ImportIndex);
 		FPackageStorePackage::FUnresolvedImport& UnresolvedImport = UnresolvedImports[ImportIndex];
 		// For VerseVNI imports, we still need to add the package name to the imported package names for when the
 		// type being referenced wasn't generated by UHT
@@ -420,7 +466,7 @@ void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeade
 	{
 		const FCellImport& CellImport = CookedHeaderData.CellImports[CellImportIndex];
 		int32 ImportPackageIndex = CellImport.PackageIndex.ToImport();
-		ResolveImport(UnresolvedImports.GetData(), CookedHeaderData.ObjectImports.GetData(), ImportPackageIndex);
+		ResolveImport(UnresolvedImports.GetData(), UnresolvedExports.GetData(), CookedHeaderData.ObjectImports.GetData(), CookedHeaderData.ObjectExports.GetData(), Package->Name, ImportPackageIndex);
 		FPackageStorePackage::FUnresolvedImport& PackageImport = UnresolvedImports[ImportPackageIndex];
 		if (!PackageImport.bIsScriptImport)
 		{
@@ -468,7 +514,7 @@ void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeade
 			{
 				if (UnresolvedImport.FromPackageName == Package->ImportedPackages[PackageIndex].Name)
 				{
-					FStringView PackageRelativeName = FStringView(UnresolvedImport.FullName).RightChop(UnresolvedImport.FromPackageNameLen);
+					FStringView PackageRelativeName = FStringView(UnresolvedImport.FullPath).RightChop(UnresolvedImport.FromPackageNameLen);
 					check(PackageRelativeName.Len());
 					FPackageImportReference PackageImportRef(PackageIndex, Package->ImportedPublicExportHashes.Num());
 					Package->Imports[ImportIndex] = FPackageObjectIndex::FromPackageImportRef(PackageImportRef);
@@ -522,18 +568,13 @@ void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeade
 	}
 }
 
-void FPackageStoreOptimizer::ResolveExport(
-	FPackageStorePackage::FUnresolvedExport* Exports,
-	const FObjectExport* ObjectExports,
-	const int32 LocalExportIndex,
-	const FName& PackageName,
-	FPackageStorePackage::FUnresolvedImport* Imports,
-	const FObjectImport* ObjectImports) const
+void FPackageStoreOptimizer::ResolveExport(FPackageStorePackage::FUnresolvedImport* Imports, FPackageStorePackage::FUnresolvedExport* Exports, const FObjectImport* ObjectImports, const FObjectExport* ObjectExports, const FName& PackageName, int32 LocalExportIndex) const
 {
 	FPackageStorePackage::FUnresolvedExport* Export = Exports + LocalExportIndex;
 	if (Export->FullName.Len() == 0)
 	{
 		Export->FullName.Reserve(256);
+		Export->FullPath.Reserve(256);
 		const FObjectExport* ObjectExport = ObjectExports + LocalExportIndex;
 		if (ObjectExport->OuterIndex.IsNull())
 		{
@@ -542,6 +583,7 @@ void FPackageStoreOptimizer::ResolveExport(
 			ObjectExport->ObjectName.AppendString(Export->FullName);
 			Export->FullName.ToLowerInline();
 			check(Export->FullName.Len() > 0);
+			Export->FullPath = Export->FullName;
 		}
 		else
 		{
@@ -549,17 +591,30 @@ void FPackageStoreOptimizer::ResolveExport(
 			if (ObjectExport->OuterIndex.IsExport())
 			{
 				int32 OuterExportIndex = ObjectExport->OuterIndex.ToExport();
-				ResolveExport(Exports, ObjectExports, OuterExportIndex, PackageName, Imports, ObjectImports);
+				ResolveExport(Imports, Exports, ObjectImports, ObjectExports, PackageName, OuterExportIndex);
 				OuterName = &Exports[OuterExportIndex].FullName;
+				Export->FullPath.Append(*Exports[OuterExportIndex].FullPath);
+				Export->FullPath.AppendChar(TEXT('/'));
+				ObjectExport->ObjectName.AppendString(Export->FullPath);
+				Export->FullPath.ToLowerInline();
 			}
 			else
 			{
 				check(Imports && ObjectImports);
 				int32 OuterImportIndex = ObjectExport->OuterIndex.ToImport();
-				ResolveImport(Imports, ObjectImports, OuterImportIndex);
+				ResolveImport(Imports, Exports, ObjectImports, ObjectExports, PackageName, OuterImportIndex);
 				OuterName = &Imports[OuterImportIndex].FullName;
-
+				Export->FullPath.Append(PackageName.ToString());
+				if (OuterName->StartsWith(PackageName.ToString()))
+				{
+					FStringView PackageRelativeName = FStringView(*OuterName).RightChop(PackageName.ToString().Len());
+					Export->FullPath += PackageRelativeName;
+				}
+				Export->FullPath.AppendChar(TEXT('/'));
+				ObjectExport->ObjectName.AppendString(Export->FullPath);
+				Export->FullPath.ToLowerInline();
 			}
+
 			check(OuterName && OuterName->Len() > 0);
 			Export->FullName.Append(*OuterName);
 			Export->FullName.AppendChar(TEXT('/'));
@@ -569,16 +624,10 @@ void FPackageStoreOptimizer::ResolveExport(
 	}
 }
 
-void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, FPackageStorePackage::FUnresolvedImport* Imports) const
+void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, TArray<FPackageStorePackage::FUnresolvedImport>& UnresolvedImports, TArray<FPackageStorePackage::FUnresolvedExport>& UnresolvedExports) const
 {
-	int32 ExportCount = CookedHeaderData.ObjectExports.Num();
-	int32 CellExportCount = CookedHeaderData.CellExports.Num();
-
-	TArray<FPackageStorePackage::FUnresolvedExport> UnresolvedExports;
-	UnresolvedExports.SetNum(ExportCount + CellExportCount);
-	Package->Exports.SetNum(ExportCount);
-	Package->CellExports.SetNum(CellExportCount);
-	Package->ExportGraphNodes.Reserve((ExportCount + CellExportCount) * 2);
+	const int32 ExportCount = CookedHeaderData.ObjectExports.Num();
+	const int32 CellExportCount = CookedHeaderData.CellExports.Num();
 
 	auto PackageObjectIdFromPackageIndex =
 		[](const TArray<FPackageObjectIndex>& Imports, const FPackageIndex& PackageIndex) -> FPackageObjectIndex
@@ -610,22 +659,23 @@ void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeade
 		Export.bNotForClient = ObjectExport.bNotForClient;
 		Export.bNotForServer = ObjectExport.bNotForServer;
 		Export.bIsPublic = (Export.ObjectFlags & RF_Public) > 0 || ObjectExport.bGeneratePublicHash;
-		ResolveExport(UnresolvedExports.GetData(), CookedHeaderData.ObjectExports.GetData(), ExportIndex, Package->Name, Imports, CookedHeaderData.ObjectImports.GetData());
+		ResolveExport(UnresolvedImports.GetData(), UnresolvedExports.GetData(), CookedHeaderData.ObjectImports.GetData(), CookedHeaderData.ObjectExports.GetData(), Package->Name, ExportIndex);
 		if (Export.bIsPublic)
 		{
-			check(UnresolvedExport.FullName.Len() > 0);
-			FStringView PackageRelativeName = FStringView(UnresolvedExport.FullName).RightChop(PackageNameStr.Len());
+			check(UnresolvedExport.FullPath.Len() > 0);
+			check(UnresolvedExport.FullPath.StartsWith(PackageNameStr));
+			FStringView PackageRelativeName = FStringView(UnresolvedExport.FullPath).RightChop(PackageNameStr.Len());
 			check(PackageRelativeName.Len());
 			Export.PublicExportHash = GetPublicExportHash(PackageRelativeName);
 			const FPackageStorePackage::FUnresolvedExport* FindCollidingExport = SeenPublicExportHashes.FindRef(Export.PublicExportHash);
 			if (FindCollidingExport)
 			{
-				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Export hash collision in package \"%s\": \"%s\" and \"%s"), *PackageNameStr, PackageRelativeName.GetData(), *FindCollidingExport->FullName);
+				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Export hash collision in package \"%s\": \"%s\" and \"%s"), *PackageNameStr, PackageRelativeName.GetData(), *FindCollidingExport->FullPath);
 			}
 			SeenPublicExportHashes.Add(Export.PublicExportHash, &UnresolvedExport);
 		}
 
-		Export.OuterIndex = PackageObjectIdFromPackageIndex(Package->Imports, ObjectExport.OuterIndex);
+		Export.OuterIndex = PackageObjectIdFromPackageIndex(Package->Imports, ObjectExport.OuterIndex);		
 		Export.ClassIndex = PackageObjectIdFromPackageIndex(Package->Imports, ObjectExport.ClassIndex);
 		Export.SuperIndex = PackageObjectIdFromPackageIndex(Package->Imports, ObjectExport.SuperIndex);
 		Export.TemplateIndex = PackageObjectIdFromPackageIndex(Package->Imports, ObjectExport.TemplateIndex);

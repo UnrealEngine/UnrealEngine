@@ -1015,11 +1015,11 @@ private:
 			// Emit base references
 			Dispatcher.HandleImmutableReference(Class, EMemberlessId::Class, EOrigin::Other);
 			Dispatcher.HandleImmutableReference(Outer, EMemberlessId::Outer, EOrigin::Other);
-#if WITH_EDITOR
+
 			UObject* Package = CurrentObject->GetExternalPackageInternal();
 			Package = Package != CurrentObject ? Package : nullptr;
 			Dispatcher.HandleImmutableReference(Package, EMemberlessId::ExternalPackage, EOrigin::Other);
-#endif
+
 			if (!Schema.IsEmpty())
 			{
 				typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, Schema);

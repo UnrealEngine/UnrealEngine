@@ -933,11 +933,8 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 	}
 	else
 	{
-		if (!IsFilterEditorOnly())
-		{
-			// operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) will need to write NAME_None for this empty ExternalPackage pointer
-			HarvestPackageHeaderName(NAME_None);
-		}
+		// operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) will need to write NAME_None for this empty ExternalPackage pointer
+		HarvestPackageHeaderName(NAME_None);
 	}
 
 	// For things with a BP-created class we need to recurse into that class so the import ClassPackage will load properly

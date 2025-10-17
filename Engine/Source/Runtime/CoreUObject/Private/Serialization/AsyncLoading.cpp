@@ -3404,6 +3404,10 @@ void FAsyncPackage::EventDrivenCreateExport(int32 LocalExportIndex)
 	{
 		Export.bExportLoadFailed = true;
 	}
+	else if (Export.OuterIndex.IsImport())
+	{
+		Export.Object->SetExternalPackage(LinkerRoot);
+	}
 	LastObjectWorkWasPerformedOn = Export.Object;
 	check(Export.Object || Export.bExportLoadFailed);
 }

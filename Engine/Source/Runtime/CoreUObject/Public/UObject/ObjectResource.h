@@ -454,14 +454,12 @@ struct FObjectImport : public FObjectResource
 	 */
 	FName			ClassName;
 
-#if WITH_EDITORONLY_DATA
 	/**
 	 * Package Name this import belongs to. Can be none, in that case follow the outer chain
 	 * until a set PackageName is found or until OuterIndex is null
 	 * Serialized
 	 */
 	FName			PackageName;
-#endif
 
 	/**
 	 * Index into SourceLinker's ExportMap for the export associated with this import's UObject.
@@ -499,42 +497,29 @@ struct FObjectImport : public FObjectResource
 
 	/**
 	 * Accessor function to check if the import has package name set
-	 * Handles editor only code.
 	 * @returns true if the import has a PackageName set
 	 */
 	bool HasPackageName() const
 	{
-#if WITH_EDITORONLY_DATA
 		return !PackageName.IsNone();
-#else
-		return false;
-#endif
 	}
 
 	/**
 	 * Accessor function to get the import package name
-	 * Handles editor only code.
 	 * @returns the import package name, if any
 	 */
 	FName GetPackageName() const
 	{
-#if WITH_EDITORONLY_DATA
 		return PackageName;
-#else
-		return NAME_None;
-#endif
 	}
 
 	/**
 	 * Accessor function to set the import PackageName
-	 * Handles editor only code.
 	 * @param InPackageName the package name to set
 	 */
 	void SetPackageName(FName InPackageName)
 	{
-#if WITH_EDITORONLY_DATA
 		PackageName = InPackageName;
-#endif
 	}
 	
 	/** I/O functions */

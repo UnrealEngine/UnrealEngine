@@ -8757,6 +8757,11 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 
 	check(Object);
 	EInternalObjectFlags FlagsToSet = EInternalObjectFlags::Async;
+
+	if (Export.OuterIndex.IsImport())
+	{
+		Object->SetExternalPackage(LinkerRoot);
+	}
 	
 	if (Desc.bCanBeImported && Export.PublicExportHash)
 	{
@@ -11978,7 +11983,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadingUntilCompleteFromGa
 	bool bUseTimeLimit = TimeLimit > 0.0f;
 	double TimeLoadingPackage = 0.0f;
 
-	// If there's an active sync load context we need to supress is for the duration of this call since we've no idea what the CompletionPredicate is waiting for
+	// If there's an active sync load context we need to suppress is for the duration of this call since we've no idea what the CompletionPredicate is waiting for
 	uint64 NoSyncLoadContextId = 0;
 	uint64& SyncLoadContextId = ThreadState.SyncLoadContextStack.IsEmpty() ? NoSyncLoadContextId : ThreadState.SyncLoadContextStack.Top()->ContextId;
 	TGuardValue<uint64> GuardSyncLoadContextId(SyncLoadContextId, 0);
