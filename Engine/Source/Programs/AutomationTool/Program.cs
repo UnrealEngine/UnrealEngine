@@ -286,6 +286,7 @@ namespace AutomationToolDriver
 					{"-UTF8Output", ""},
 					{"-AllowStdOutLogVerbosity", ""},
 					{"-NoAutoSDK", ""},
+					{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
 					{"-Compile", "Force all script modules to be compiled"},
 					{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
 					{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
@@ -322,7 +323,11 @@ namespace AutomationToolDriver
 			}
 
 			// Validate
-			var Result = AutomationToolCommandLine.CommandsToExecute.Count > 0 || AutomationToolCommandLine.IsSetGlobal("-Help") || AutomationToolCommandLine.IsSetGlobal("-List");
+			var Result =
+				AutomationToolCommandLine.CommandsToExecute.Count > 0 ||
+				AutomationToolCommandLine.IsSetGlobal("-Help") ||
+				AutomationToolCommandLine.IsSetGlobal("-List") ||
+				AutomationToolCommandLine.IsSetGlobal("-CompileOnly");
 			if (AutomationToolCommandLine.CommandsToExecute.Count > 0)
 			{
 				Logger.LogDebug("Found {NumScripts} scripts to execute:", AutomationToolCommandLine.CommandsToExecute.Count);

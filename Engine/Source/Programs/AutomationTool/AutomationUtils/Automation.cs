@@ -96,10 +96,17 @@ namespace AutomationTool
 				ShouldKillProcesses = !GlobalCommandLine.NoKill;
 				Logger.LogDebug("ShouldKillProcesses={ShouldKillProcesses}", ShouldKillProcesses);
 
-				if (AutomationToolCommandLine.CommandsToExecute.Count == 0 && GlobalCommandLine.Help)
+				if (AutomationToolCommandLine.CommandsToExecute.Count == 0)
 				{
-					DisplayHelp(AutomationToolCommandLine.GlobalParameters);
-					return ExitCode.Success;
+					if (GlobalCommandLine.Help)
+					{
+						DisplayHelp(AutomationToolCommandLine.GlobalParameters);
+						return ExitCode.Success;
+					}
+					if (GlobalCommandLine.CompileOnly)
+					{
+						return ExitCode.Success;
+					}
 				}
 
 				// Disable AutoSDKs if specified on the command line
@@ -339,7 +346,7 @@ namespace AutomationTool
 			HelpUtils.PrintHelp("Automation Help:",
 @"Executes scripted commands
 
-AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] Commandn ... [EnvVar0=MyValue0 ... EnvVarn=MyValuen]",
+AutomationTool.exe [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] CommandN ... [EnvVar0=MyValue0 ... EnvVarN=MyValueN]",
 				ParamDict.ToList());
 			CommandUtils.LogHelp(typeof(Automation));
 		}
@@ -419,6 +426,7 @@ AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 .
 			Help = AutomationToolCommandLine.IsSetGlobal("-Help");
 			NoAutoSDK = AutomationToolCommandLine.IsSetGlobal("-NoAutoSDK");
 			List = AutomationToolCommandLine.IsSetGlobal("-List");
+			CompileOnly = AutomationToolCommandLine.IsSetGlobal("-CompileOnly");
 			TelemetryPath = (string)AutomationToolCommandLine.GetValueUnchecked("-Telemetry");
 			Verbose = AutomationToolCommandLine.IsSetGlobal("-Verbose");
 			AllowStdOutLogVerbosity = AutomationToolCommandLine.IsSetGlobal("-AllowStdOutLogVerbosity");
@@ -473,6 +481,13 @@ AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 .
 		{
 			get => bList.Value; 
 			private set { bList = value; }
+		}
+		
+		private static bool? bCompileOnly;
+		public static bool CompileOnly
+		{
+			get => bCompileOnly.Value; 
+			private set { bCompileOnly = value; }
 		}
 		
 		private static bool? bVerbose;
