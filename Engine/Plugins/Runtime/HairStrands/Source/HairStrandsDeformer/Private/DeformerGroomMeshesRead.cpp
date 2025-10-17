@@ -61,7 +61,7 @@ void UOptimusGroomMeshesReadDataInterface::GetSupportedInputs(TArray<FShaderFunc
 
 BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomMeshesReadParameters, )
 	SHADER_PARAMETER(uint32, NumBones)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, BoneTransformMatrices)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, BoneTransformMatrices)
 END_SHADER_PARAMETER_STRUCT()
 
 void UOptimusGroomMeshesReadDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const

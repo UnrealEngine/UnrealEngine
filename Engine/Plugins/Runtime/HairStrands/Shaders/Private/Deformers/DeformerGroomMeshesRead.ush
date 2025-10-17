@@ -4,7 +4,7 @@
 
 uint {DataInterfaceName}_NumBones; 
 
-Buffer<float4> {DataInterfaceName}_BoneTransformMatrices;
+StructuredBuffer<float4> {DataInterfaceName}_BoneTransformMatrices;
 
 // Interface functions
 
