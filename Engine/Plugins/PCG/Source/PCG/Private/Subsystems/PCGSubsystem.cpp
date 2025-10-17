@@ -325,6 +325,20 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::Tick);
 	LLM_SCOPE_BYTAG(PCG);
 
+	// If we're in an AutoRTFM Transaction, exit the TickableObject Tick (which is top-level) and run again outside the transaction
+	if (AutoRTFM::IsTransactional())
+	{
+		AutoRTFM::OnCommit([WeakThis = TWeakObjectPtr(this), DeltaSeconds]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->Tick(DeltaSeconds);
+			}
+		});
+
+		return;
+	}
+
 	Super::Tick(DeltaSeconds);
 
 	ExecuteBeginTickActions();

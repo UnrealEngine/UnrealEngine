@@ -1299,6 +1299,22 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 
 	check(IsInGameThread());
 
+	// If we're in an AutoRTFM Transaction, exit the TickableObject Tick (which is top-level) and run again outside the transaction
+	// This is temporary because AutoRTFM does not have a ThreadSafeCounter; we will eventually need to solve this as we do derference
+	// UObjects inside this function.
+	if (AutoRTFM::IsTransactional())
+	{
+		AutoRTFM::OnCommit([WeakThis = TWeakObjectPtr(this), DeltaSeconds]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->Tick(DeltaSeconds);
+			}
+		});
+
+		return;
+	}
+
 	Super::Tick(DeltaSeconds);
 
 	FMemMark Mark(FMemStack::Get());
