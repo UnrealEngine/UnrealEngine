@@ -579,6 +579,7 @@ private:
 			, LODIndex(InLOD)
 			, FeatureLevel(InFeatureLevel)
 			, MeshObjectWeightBuffer(nullptr)
+			, MeshObjectWeightBuffer_RenderThread(nullptr)
 			, MeshObjectColorBuffer(nullptr)
 			, GPUSkinTechnique(InSkinTechnique)
 		{
@@ -639,6 +640,7 @@ private:
 
 		/** Skin weight buffer to use, could be from asset or component override */
 		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer;
+		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer_RenderThread;
 
 		/** Color buffer to user, could be from asset or component override */
 		FColorVertexBuffer* MeshObjectColorBuffer;
