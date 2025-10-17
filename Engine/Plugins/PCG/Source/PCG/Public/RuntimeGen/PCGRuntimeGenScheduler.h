@@ -258,6 +258,9 @@ private:
 	using FStreamingCompleteQueryKey = TPair<FVector, float>;
 	TMap<FStreamingCompleteQueryKey, bool> CachedStreamingQueryResults;
 
+	/** We should hold back generation until the non-spatial cell is done streaming, which happens once when the level loads. */
+	bool bNonSpatialCellFinishedStreaming = false;
+
 	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
 	PCGRuntimeGenChangeDetection::FDetector ChangeDetector;
 

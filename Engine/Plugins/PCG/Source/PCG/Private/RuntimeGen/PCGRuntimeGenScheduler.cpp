@@ -402,6 +402,33 @@ bool FPCGRuntimeGenScheduler::ShouldTick()
 		return false;
 	}
 
+	// Check if the non-spatially streamed cell is ready (only if world streaming queries are enabled). We should not do any processing until the world is ready.
+	if (!bNonSpatialCellFinishedStreaming)
+	{
+		const UWorldPartitionSubsystem* WorldPartitionSubsystem = PCGRuntimeGenSchedulerHelpers::CVarEnableWorldStreamingQueries.GetValueOnGameThread() ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(World) : nullptr;
+
+		if (WorldPartitionSubsystem)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(IsNonSpatialWorldStreamingComplete);
+
+			FWorldPartitionStreamingQuerySource NonSpatialStreamingQuerySource;
+			NonSpatialStreamingQuerySource.bSpatialQuery = false;
+
+			bNonSpatialCellFinishedStreaming = WorldPartitionSubsystem->IsStreamingCompleted(EWorldPartitionRuntimeCellState::Activated, { NonSpatialStreamingQuerySource }, /*bExactState*/false);
+
+			if (!bNonSpatialCellFinishedStreaming)
+			{
+				UE_LOG(LogPCG, Verbose, TEXT("Holding back tick of Runtime Gen Scheduler because the world is not yet loaded."));
+				return false;
+			}
+		}
+		else
+		{
+			// Do nothing if we are not in a WP level. The persistent level should already be loaded by now.
+			bNonSpatialCellFinishedStreaming = true;
+		}
+	}
+
 	return true;
 }
 
