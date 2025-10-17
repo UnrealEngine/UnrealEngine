@@ -237,12 +237,14 @@ namespace GameplayTagUtil
 		void Hash(FBlake3& OutHasher)
 		{
 			FString TagNameString = TagName.ToString();
+			TagNameString.ToLowerInline();
 			OutHasher.Update(TagNameString.GetCharArray().GetData(), TagNameString.NumBytesWithoutNull());
 
 			SourceTagNames.Sort(FNameLexicalLess());
 			for (const FName& SourceTagName : SourceTagNames)
 			{
 				FString SourceTagNameString = SourceTagName.ToString();
+				SourceTagNameString.ToLowerInline();
 				OutHasher.Update(SourceTagNameString.GetCharArray().GetData(), SourceTagNameString.NumBytesWithoutNull());
 			}
 
