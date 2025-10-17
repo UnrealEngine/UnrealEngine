@@ -24,18 +24,12 @@ namespace UE::Editor::DataStorage::QueryStack
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnRowsChanged, FRowHandleArrayView /* InRows */);
 		
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IRowNode> ParentNode, TSharedPtr<IQueryNode> QueryNode);
+			ICoreProvider& InStorage, TSharedPtr<IRowNode> InParentNode, TSharedPtr<IQueryNode> InQueryNode);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IRowNode> ParentNode, TArray<TObjectPtr<const UScriptStruct>> Columns);
+			ICoreProvider& InStorage, TSharedPtr<IRowNode> InParentNode, TArray<TObjectPtr<const UScriptStruct>> InColumns);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TSharedPtr<IRowNode> ParentNode,
-			TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns);
-		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode);
-		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TArray<TObjectPtr<const UScriptStruct>> Columns);
-		TEDSQUERYSTACK_API FRowMonitorNode(
-			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns);
+			ICoreProvider& InStorage, TSharedPtr<IQueryNode> InQueryNode, TSharedPtr<IRowNode> InParentNode,
+			TArray<TObjectPtr<const UScriptStruct>> InMonitoredColumns);
 
 		TEDSQUERYSTACK_API virtual ~FRowMonitorNode() override;
 
