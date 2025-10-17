@@ -81,22 +81,5 @@
 			"Name": "NNERuntimeORT",
 			"Enabled": true
 		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHumanLiveLink",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanLiveLink_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanLiveLink_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
-		}
 	]
 }

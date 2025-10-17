@@ -61,22 +61,5 @@
 				"Editor"
 			]
 		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHumanSDK",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanSDK_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanSDK_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
-		}
 	]
 }

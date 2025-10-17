@@ -79,22 +79,5 @@
 			"Name": "CaptureData",
 			"Enabled": true
 		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHumanCoreTech",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanCoreTech_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanCoreTech_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
-		}
 	]
 }

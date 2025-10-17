@@ -313,22 +313,5 @@
 			"Name": "MetaHumanSDK",
 			"Enabled": true
 		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHuman",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHuman_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHuman_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
-		}
 	]
 }
