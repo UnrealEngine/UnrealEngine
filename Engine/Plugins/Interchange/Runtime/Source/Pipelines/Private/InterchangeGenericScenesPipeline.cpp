@@ -808,10 +808,27 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 		}
 	}
 
-	bool bCustomVisibility = true;
-	SceneNode->GetCustomComponentVisibility(bCustomVisibility);
-	ActorFactoryNode->SetCustomComponentVisibility(bCustomVisibility);
+	bool bCustomVisibility;
+	// Copy component's visibility from SceneNode or set component visible by default
+	if (SceneNode->GetCustomComponentVisibility(bCustomVisibility))
+	{
+		ActorFactoryNode->SetCustomComponentVisibility(bCustomVisibility);
+	}
+	else
+	{
+		ActorFactoryNode->SetCustomComponentVisibility(true);
+	}
 	
+	// Copy actor's visibility from SceneNode or set actor visible by default
+	if (SceneNode->GetCustomActorVisibility(bCustomVisibility))
+	{
+		ActorFactoryNode->SetCustomActorVisibility(bCustomVisibility);
+	}
+	else
+	{
+		ActorFactoryNode->SetCustomActorVisibility(true);
+	}
+
 	ActorFactoryNode->SetCustomMobility(EComponentMobility::Static);
 
 	if (TranslatedAssetNode)
