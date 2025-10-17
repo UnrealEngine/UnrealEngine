@@ -32,6 +32,17 @@ public:
 
 
 
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EApplyWeightMapToSimplifyMeasure : uint32
+{
+	None = 0 UMETA(Hidden),
+	QuadricError = 1 << 0,
+	GeometricTolerance = 1 << 1,
+	EdgeLengths = 1 << 2,
+	All = 0b111 UMETA(Hidden)
+};
+ENUM_CLASS_FLAGS(EApplyWeightMapToSimplifyMeasure);
+
 /**
  * Standard properties of the Simplify operation
  */
@@ -104,12 +115,10 @@ public:
 	/** Optional regularization term to favor vertices remaining near their original locations. Using a small regularization weight can give cleaner topology in flat regions. */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.0", UIMax = "0.01", ClampMin = "0.0", ClampMax = "100.0",
 		EditCondition = "SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased"))
-	float RegularizeWeight = 0.0001;
+	float RegularizeWeight = 0.000001;
 
-	/** Optionally scale the regularization with per-vertex weights, if a weight map is specified. Can be used to target simplification via the weights. */
-	UPROPERTY(EditAnywhere, Category = Options, meta = (
-		EditCondition = "RegularizeWeight > 0 && SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased"))
-	bool bScaleRegularizationWithWeightMap = true;
+	UPROPERTY(EditAnywhere, Category = Options, meta = (Bitmask, BitmaskEnum = "/Script/MeshModelingToolsEditorOnly.EApplyWeightMapToSimplifyMeasure"))
+	uint32 ApplyWeightMapTo = (int32)EApplyWeightMapToSimplifyMeasure::All;
 
 	/** Display colors corresponding to the mesh's polygon groups */
 	UPROPERTY(EditAnywhere, Category = Display)

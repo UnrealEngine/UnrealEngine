@@ -157,6 +157,16 @@ void TMeshSimplification<QuadricErrorType>::InitializeVertexQuadrics()
 
 	int NV = Mesh->MaxVertexID();
 	vertQuadrics.SetNum(NV);
+
+	if (!bRetainQuadricMemory && CustomQuadricErrorScaleF)
+	{
+		AppliedVertexQuadricScales.Init(1., NV);
+	}
+	else
+	{
+		AppliedVertexQuadricScales.Empty();
+	}
+
 	// tested with ParallelFor - no measurable benefit 
 	//gParallel.BlockStartEnd(0, Mesh->MaxVertexID - 1, (start_vid, end_vid) = > {
 	for (int vid : Mesh->VertexIndicesItr())
@@ -177,14 +187,14 @@ void TMeshSimplification<QuadricErrorType>::InitializeVertexQuadrics()
 			Q.Add(triAreas[tid], triQuadrics[tid]);
 		}
 
-		ApplyRegularizationToVertexQuadric(Q, vid, AreaSum, Normal);
+		ApplyScalingAndRegularizationToVertexQuadric(Q, vid, AreaSum, Normal);
 
 		vertQuadrics[vid] = Q;
 	}
 }
 
 template <typename QuadricErrorType>
-void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, FVector3d Normal)
+void TMeshSimplification<QuadricErrorType>::ApplyScalingAndRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, FVector3d Normal)
 {
 	if (RegularizeWeight > 0.)
 	{
@@ -203,13 +213,17 @@ void TMeshSimplification<QuadricErrorType>::ApplyRegularizationToVertexQuadric(F
 		{
 			Q.AddPositionRegularizer(VertPos, UseRegularizeWeight * AreaSum);
 		}
-
-		// Note we scale the *entire* quadric after adding the regularization term
-		// to ensure that the 'actual' QEM error remains the dominant term even at
-		// large scales
-		if (CustomRegularizationScaleF)
+	}
+	if (CustomQuadricErrorScaleF)
+	{
+		double QEMScale = FMath::Max(UE_DOUBLE_SMALL_NUMBER, CustomQuadricErrorScaleF(*Mesh, VID));
+		if (FMath::IsFinite(QEMScale))
 		{
-			Q.Scale(CustomRegularizationScaleF(*Mesh, VID));
+			if (!AppliedVertexQuadricScales.IsEmpty())
+			{
+				AppliedVertexQuadricScales[VID] = QEMScale;
+			}
+			Q.Scale(QEMScale);
 		}
 	}
 }
@@ -223,15 +237,21 @@ QuadricErrorType TMeshSimplification<QuadricErrorType>::AssembleEdgeQuadric(cons
 	if (!bRetainQuadricMemory)
 	{ 
 		// the edge.Tri faces are double counted. Remove one.
+		// if using scaled vertex quadrics, removed the smaller of the two
+		double RemoveScale = 1.;
+		if (!AppliedVertexQuadricScales.IsEmpty())
+		{
+			RemoveScale = FMath::Min(AppliedVertexQuadricScales[edge.Vert.A], AppliedVertexQuadricScales[edge.Vert.B]);
+		}
 		const FIndex2i& Tris = edge.Tri;
 		if (Tris.A != FDynamicMesh3::InvalidID)
 		{
-			EdgeQuadric.Add(-triAreas[Tris.A], triQuadrics[Tris.A]);
+			EdgeQuadric.Add(-triAreas[Tris.A] * RemoveScale, triQuadrics[Tris.A]);
 		}
 
 		if (Tris.B != FDynamicMesh3::InvalidID)
 		{
-			EdgeQuadric.Add(-triAreas[Tris.B], triQuadrics[Tris.B]);
+			EdgeQuadric.Add(-triAreas[Tris.B] * RemoveScale, triQuadrics[Tris.B]);
 		}
 	}
 	if (bAllowSeamCollapse)
@@ -277,11 +297,6 @@ void TMeshSimplification<QuadricErrorType>::InitializeQueue()
 		FQuadricErrorType Q = AssembleEdgeQuadric(edge);
 		FVector3d opt = OptimalPoint(eid, Q, edge.Vert.A, edge.Vert.B);
 		EdgeErrors[eid] = { (float)Q.Evaluate(opt), eid };
-		if (CustomQuadricErrorScaleF)
-		{
-			double ErrorScale = CustomQuadricErrorScaleF(*Mesh, edge.Vert.A, edge.Vert.B);
-			EdgeErrors[eid].error *= (float)(ErrorScale * ErrorScale);
-		}
 		EdgeQuadrics[eid] = QEdge(eid, Q, opt);
 	}
 
@@ -554,8 +569,9 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 				if (tri_vids[i] == kvid) continue;
 
 				// correct the adjacent vertQuadrics
-				vertQuadrics[tri_vids[i]].Add(-OldtriArea, OldtriQuadric); // subtract old quadric
-				vertQuadrics[tri_vids[i]].Add(NewtriArea, NewtriQuadric); // add new quadric
+				double VertexScale = AppliedVertexQuadricScales.IsEmpty() ? 1. : AppliedVertexQuadricScales[tri_vids[i]];
+				vertQuadrics[tri_vids[i]].Add(-OldtriArea * VertexScale, OldtriQuadric); // subtract old quadric
+				vertQuadrics[tri_vids[i]].Add(NewtriArea * VertexScale, NewtriQuadric); // add new quadric
 			}
 		}
 
@@ -569,7 +585,8 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 					FQuadricErrorType oldQuadric = triQuadrics[removedTris[i]];
 
 					// subtract the quadric from the opposing vert
-					vertQuadrics[opposingVerts[i]].Add(-oldArea, oldQuadric);
+					double VertexScale = AppliedVertexQuadricScales.IsEmpty() ? 1. : AppliedVertexQuadricScales[opposingVerts[i]];
+					vertQuadrics[opposingVerts[i]].Add(-oldArea * VertexScale, oldQuadric);
 
 					// zero out the quadric & area for the removed tris.
 					triQuadrics[removedTris[i]] = FQuadricErrorType::Zero();
@@ -593,7 +610,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 				}
 				vertQuadric.Add(triAreas[tid], triQuadrics[tid]);
 			}
-			ApplyRegularizationToVertexQuadric(vertQuadric, kvid, AreaSum, Normal);
+			ApplyScalingAndRegularizationToVertexQuadric(vertQuadric, kvid, AreaSum, Normal);
 			vertQuadrics[kvid] = vertQuadric;
 		}
 	}
@@ -611,11 +628,6 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 			QuadricErrorType Q = AssembleEdgeQuadric(ne);
 			FVector3d opt = OptimalPoint(eid, Q, ne.Vert.A, ne.Vert.B);
 			float err = (float)Q.Evaluate(opt);
-			if (CustomQuadricErrorScaleF)
-			{
-				double ErrorScale = CustomQuadricErrorScaleF(*Mesh, ne.Vert.A, ne.Vert.B);
-				err *= (float)(ErrorScale * ErrorScale);
-			}
 			EdgeQuadrics[eid] = QEdge(eid, Q, opt);
 			if (EdgeQueue.Contains(eid))
 			{
@@ -656,11 +668,6 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 
 			FVector3d opt = OptimalPoint(eid, Q, edgeData.Vert[0], edgeData.Vert[1]);
 			float err = (float)Q.Evaluate(opt);
-			if (CustomQuadricErrorScaleF)
-			{
-				double ErrorScale = CustomQuadricErrorScaleF(*Mesh, edgeData.Vert.A, edgeData.Vert.B);
-				err *= (float)(ErrorScale * ErrorScale);
-			}
 			EdgeQuadrics[eid] = QEdge(eid, Q, opt);
 			if (EdgeQueue.Contains(eid))
 			{

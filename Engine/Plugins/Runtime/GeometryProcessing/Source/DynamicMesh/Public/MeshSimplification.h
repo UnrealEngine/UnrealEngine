@@ -122,10 +122,9 @@ public:
 
 	// Custom scales to apply to *measured* errors and edge lengths. Note this is in effect the inverse of scaling the tolerances / target lengths.
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF;
-	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomQuadricErrorScaleF;
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomEdgeLengthScaleF;
-	TFunction<double(const FDynamicMesh3&, int Vertex)> CustomRegularizationScaleF;
-
+	// Custom per-vertex quadric error scaling. Values should be greater than zero.
+	TFunction<double(const FDynamicMesh3&, int Vertex)> CustomQuadricErrorScaleF;
 
 	TMeshSimplification(FDynamicMesh3* m) : FMeshRefinerBase(m)
 	{
@@ -247,6 +246,7 @@ protected:
 	TArray<double> triAreas;
 	TArray<FVector3d> triNormals; // this array is only populate if needed; i.e. if RegularizeUsesNormals() returns true
 	TArray<FQuadricErrorType> triQuadrics;
+	TArray<double> AppliedVertexQuadricScales; // needed to properly update scaled vertex quadrics in the memoryless update case
 	DYNAMICMESH_API virtual void InitializeTriQuadrics();
 
 	bool RegularizeUsesNormals() const
@@ -461,7 +461,7 @@ protected:
 
 private:
 
-	void ApplyRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, FVector3d Normal);
+	void ApplyScalingAndRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, FVector3d Normal);
 
 };
 

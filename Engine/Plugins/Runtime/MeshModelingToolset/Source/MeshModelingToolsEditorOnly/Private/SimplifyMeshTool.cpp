@@ -286,7 +286,7 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 				return 1.0;
 			};
 
-			TFunction<double(const FDynamicMesh3& Mesh, int Vertex)> VertexMetricScale =
+			TFunction<double(const FDynamicMesh3& Mesh, int Vertex)> SquaredVertexMetricScale =
 			[WeightMapAttributeLayerIndex, RelativeDensity = WeightMapProperties->RelativeDensity](const FDynamicMesh3& Mesh, int Vertex) -> double
 			{
 				if (Mesh.HasAttributes() && Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex))
@@ -297,26 +297,25 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 					AttributeLayer->GetValue(Vertex, &WeightValue);
 					WeightValue = FMath::Clamp(WeightValue, 0.0f, 1.0f);
 
-					return FMath::Pow(0.5, -RelativeDensity * (double)WeightValue);
+					// We use a squared error metric for the quadric error scale to get a similar scale in effect as the tolerance/edge-len scales, since it is a squared error term
+					return FMath::Pow(0.5, -2. * RelativeDensity * (double)WeightValue);
 				}
 
 				return 1.0;
 			};
 
-			// geometric tolerance can be used in multiple modes, so we pass it through always
-			Op->CustomGeometricErrorScaleF = EdgeMetricScale;
-			// only scale quadric error or edge lengths when they are the active target, so weights scale the most relevant metric
-			if (SimplifyProperties->TargetMode == ESimplifyTargetType::QuadricError)
+			if (bool(SimplifyProperties->ApplyWeightMapTo & (uint32)EApplyWeightMapToSimplifyMeasure::GeometricTolerance))
 			{
-				Op->CustomQuadricErrorScaleF = EdgeMetricScale;
+				Op->CustomGeometricErrorScaleF = EdgeMetricScale;
 			}
-			if (SimplifyProperties->TargetMode == ESimplifyTargetType::EdgeLength)
+			if (bool(SimplifyProperties->ApplyWeightMapTo & (uint32)EApplyWeightMapToSimplifyMeasure::QuadricError))
+			{
+				Op->CustomQuadricErrorScaleF = SquaredVertexMetricScale;
+			}
+			// edge scale is only useful to the op if the simplify target is edge length
+			if (SimplifyProperties->TargetMode == ESimplifyTargetType::EdgeLength && bool(SimplifyProperties->ApplyWeightMapTo & (uint32)EApplyWeightMapToSimplifyMeasure::EdgeLengths))
 			{
 				Op->CustomEdgeLengthScaleF = EdgeMetricScale;
-			}
-			if (Op->RegularizeWeight > 0 && SimplifyProperties->bScaleRegularizationWithWeightMap)
-			{
-				Op->CustomRegularizationScaleF = VertexMetricScale;
 			}
 
 			TFunction<double(int Vertex)> ClusterEdgeTargetLengthScale =

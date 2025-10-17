@@ -43,9 +43,8 @@ void ComputeSimplify(FDynamicMesh3* TargetMesh, const bool bReproject,
 					 float GeometricTolerance,
 					 float RegularizeWeight,
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF,
-	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomQuadricErrorScaleF,
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomEdgeLengthScaleF,
-	TFunction<double(const FDynamicMesh3&, int Vertex)> CustomRegularizationScaleF)
+	TFunction<double(const FDynamicMesh3&, int Vertex)> CustomQuadricErrorScaleF)
 {
 	SimplificationType Reducer(TargetMesh);
 
@@ -61,7 +60,6 @@ void ComputeSimplify(FDynamicMesh3* TargetMesh, const bool bReproject,
 	Reducer.CustomGeometricErrorScaleF = CustomGeometricErrorScaleF;
 	Reducer.CustomQuadricErrorScaleF = CustomQuadricErrorScaleF;
 	Reducer.CustomEdgeLengthScaleF = CustomEdgeLengthScaleF;
-	Reducer.CustomRegularizationScaleF = CustomRegularizationScaleF;
 
 	Reducer.RegularizeWeight = RegularizeWeight;
 
@@ -258,9 +256,8 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 											UseGeometricTolerance,
 											RegularizeWeight,
 											CustomGeometricErrorScaleF,
-											CustomQuadricErrorScaleF,
 											CustomEdgeLengthScaleF,
-											CustomRegularizationScaleF);
+											CustomQuadricErrorScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::Attribute)
 	{
@@ -280,9 +277,8 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 													UseGeometricTolerance,
 													RegularizeWeight,
 													CustomGeometricErrorScaleF,
-													CustomQuadricErrorScaleF,
 													CustomEdgeLengthScaleF,
-													CustomRegularizationScaleF);
+													CustomQuadricErrorScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::MinimalPlanar)
 	{
@@ -302,9 +298,8 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 			UseGeometricTolerance,
 			RegularizeWeight,
 			CustomGeometricErrorScaleF,
-			CustomQuadricErrorScaleF,
 			CustomEdgeLengthScaleF,
-			CustomRegularizationScaleF);
+			CustomQuadricErrorScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::MinimalExistingVertex)
 	{
@@ -320,9 +315,8 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 			UseGeometricTolerance,
 			RegularizeWeight,
 			CustomGeometricErrorScaleF,
-			CustomQuadricErrorScaleF,
 			CustomEdgeLengthScaleF,
-			CustomRegularizationScaleF);
+			CustomQuadricErrorScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::MinimalPolygroup)
 	{
