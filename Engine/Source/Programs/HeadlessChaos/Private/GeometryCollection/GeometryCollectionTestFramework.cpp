@@ -203,18 +203,22 @@ namespace GeometryCollectionTest
 			FGeometryCollectionPhysicsProxy::InitializeDynamicCollection(*DynamicCollection, *RestCollection, SimulationParams);
 		}
 
+		FCollisionFilterData SimFilterData;
+		FCollisionFilterData QueryFilterData;
+
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(EFilterFlags::All);
+		Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(ShapeFilterData, Chaos::Filter::FInstanceData());
+		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, QueryFilterData, SimFilterData);
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
-		Chaos::Filter::FInstanceData ShapeInstanceData;
 
 		FGeometryCollectionPhysicsProxy* PhysObject =
 			new FGeometryCollectionPhysicsProxy(
 				nullptr,			// UObject owner
 				DynamicCollection.ToSharedRef(), // Game thread collection
 				SimulationParams,
-				ShapeFilterData,
-				ShapeInstanceData);
+				SimFilterData,
+				QueryFilterData);
 
 		Wrapper->RestCollection = RestCollection;
 		Wrapper->DynamicCollection = DynamicCollection;

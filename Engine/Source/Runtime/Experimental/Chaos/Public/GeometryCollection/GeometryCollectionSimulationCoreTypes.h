@@ -230,12 +230,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, SleepThresholdMultiplier(1.0f)
 		, GravityGroupIndex(0)
 		, OneWayInteractionLevel(INDEX_NONE)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, SimulationFilterData()
 		, QueryFilterData()
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		, ShapeFilterData()
-		, ShapeInstanceData()
 		, UserData(nullptr)
 #if SIMULATIONPARAMETERS_CACHE_PARAMETERS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -313,12 +309,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, SleepThresholdMultiplier(Other.SleepThresholdMultiplier)
 		, GravityGroupIndex(Other.GravityGroupIndex)
 		, OneWayInteractionLevel(Other.OneWayInteractionLevel)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, SimulationFilterData(Other.SimulationFilterData)
 		, QueryFilterData(Other.QueryFilterData)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		, ShapeFilterData(Other.ShapeFilterData)
-		, ShapeInstanceData(Other.ShapeInstanceData)
 		, UserData(Other.UserData)
 #if SIMULATIONPARAMETERS_CACHE_PARAMETERS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -436,12 +428,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 GravityGroupIndex;
 	int32 OneWayInteractionLevel;
 
-	UE_DEPRECATED(5.8, "Use ShapeFilterData and ShapeInstanceData instead")
 	FCollisionFilterData SimulationFilterData;
-	UE_DEPRECATED(5.8, "Use ShapeFilterData and ShapeInstanceData instead")
 	FCollisionFilterData QueryFilterData;
-	Chaos::Filter::FShapeFilterData ShapeFilterData;
-	Chaos::Filter::FInstanceData ShapeInstanceData;
 
 	void* UserData;
 
