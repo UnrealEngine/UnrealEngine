@@ -286,6 +286,7 @@ public:
 	{
 		TArray<TNiagaraStackEntry*> Array;
 		Array.Append(*this);
+		return Array;
 	}
 
 private:
