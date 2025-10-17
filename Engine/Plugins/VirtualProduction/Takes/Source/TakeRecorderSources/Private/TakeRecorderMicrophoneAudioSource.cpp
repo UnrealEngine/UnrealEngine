@@ -422,7 +422,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PostRecording(U
 
 				if ((Sources->GetSettings().bSaveRecordedAssets) || GEditor == nullptr)
 				{
-					TakesUtils::SaveAsset(SoundWave);
+					TakesUtils::SaveAsset(SoundWave, Sources->GetSettings().bRecordToPossessable);
 				}
 			}
 		}

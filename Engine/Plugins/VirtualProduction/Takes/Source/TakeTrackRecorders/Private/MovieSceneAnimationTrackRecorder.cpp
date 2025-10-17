@@ -233,7 +233,7 @@ void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
 	FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
 	if (TrackRecorderSettings.bSaveRecordedAssets)
 	{
-		TakesUtils::SaveAsset(GetAnimSequence());
+		TakesUtils::SaveAsset(GetAnimSequence(), TrackRecorderSettings.bRecordToPossessable);
 	}
 }
 

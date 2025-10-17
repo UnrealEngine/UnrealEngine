@@ -10,8 +10,11 @@
 #include "ProductionSettings.h"
 #include "ITakeRecorderModule.h"
 #include "Recorder/TakeRecorder.h"
+#include "TakeRecorderSources.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "TakesUtils.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyTakeRecorderIntegration, Log, All)
 
 FCineAssemblyTakeRecorderIntegration::FCineAssemblyTakeRecorderIntegration()
 {
@@ -153,7 +156,18 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingStopped(UTakeRecorder* Tak
 						MovieScene->SetReadOnly(true);
 					}
 
-					TakesUtils::SaveAsset(SubSequence);
+					if (UTakeRecorderSources* Sources = Assembly->FindMetaData<UTakeRecorderSources>())
+					{
+						FTakeRecorderSourcesSettings Settings = Sources->GetSettings();
+						if (Settings.bSaveRecordedAssets)
+						{
+							TakesUtils::SaveAsset(SubSequence, Settings.bRecordToPossessable);
+						}
+					}
+					else
+					{
+						UE_LOG(LogCineAssemblyTakeRecorderIntegration, Error, TEXT("No sources found on stop recording. Unable determine how to save %s."), *Assembly->GetFName().ToString());
+					}
 				}
 			}
 		}

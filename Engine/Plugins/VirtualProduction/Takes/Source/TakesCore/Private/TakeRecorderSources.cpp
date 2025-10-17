@@ -567,7 +567,7 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 			}
 			else if (Settings.bSaveRecordedAssets)
 			{
-				TakesUtils::SaveAsset(SourceSubSequence.Value);
+				TakesUtils::SaveAsset(SourceSubSequence.Value, Settings.bRecordToPossessable);
 			}
 		}
 	}
