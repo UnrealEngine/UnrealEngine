@@ -3975,7 +3975,7 @@ void UObject::PostInitProperties()
 	};
 	AutoRTFM::PushOnAbortHandler(&ThreadContext.PostInitPropertiesCheck, [this]
 	{ 
-		UObject* Popped = FUObjectThreadContext::Get().PostInitPropertiesCheck.Pop(EAllowShrinking::No);
+		UObject* Popped = FUObjectThreadContext::Get().PostInitPropertiesCheck.Pop();
 		check(this == Popped);
 	});
 #endif
@@ -4443,6 +4443,21 @@ void FObjectInitializer::PostConstructInit()
 		Obj->PostInitProperties();
 	}
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+	// Always write to FUObjectThreadContext from the open, as writing to a
+	// memory location in both the open and closed within the same transaction
+	// can lead to state corruption.
+	AutoRTFM::PopOnAbortHandler(&ThreadContext.PostInitPropertiesCheck);
+	UE_AUTORTFM_OPEN
+	{
+		if (ThreadContext.PostInitPropertiesCheck.IsEmpty() || ThreadContext.PostInitPropertiesCheck.Pop() != Obj)
+		{
+			UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s failed to route PostInitProperties. Call Super::PostInitProperties() in %s::PostInitProperties()."), *Obj->GetClass()->GetName(), *Obj->GetClass()->GetName());
+		}
+	};
+#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
 	// Only invoke the class initializer if subobject instancing is enabled. Since object properties may have been default-initialized to
 	// reference archetypes before instancing, archetypes could end up being mutated by compiled bytecode if executed before fixup occurs.
 	if (bAllowInstancing)
@@ -4456,21 +4471,6 @@ void FObjectInitializer::PostConstructInit()
 		Class->TrackDefaultInitializedProperties(Obj);
 	}
 #endif
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-	// Always write to FUObjectThreadContext from the open, as writing to a 
-	// memory location in both the open and closed within the same transaction
-	// can lead to state corruption.
-	AutoRTFM::PopOnAbortHandler(&ThreadContext.PostInitPropertiesCheck);
-	UE_AUTORTFM_OPEN
-	{
-		if (!ThreadContext.PostInitPropertiesCheck.Num() || (ThreadContext.PostInitPropertiesCheck.Pop(EAllowShrinking::No) != Obj))
-		{
-			UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s failed to route PostInitProperties. Call Super::PostInitProperties() in %s::PostInitProperties()."), *Obj->GetClass()->GetName(), *Obj->GetClass()->GetName());
-		}
-	};
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 #if !USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	if (!Obj->HasAnyFlags(RF_NeedLoad) 

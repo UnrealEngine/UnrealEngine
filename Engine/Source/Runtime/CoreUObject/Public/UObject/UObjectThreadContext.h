@@ -112,9 +112,9 @@ public:
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	/** Stack to ensure that PostInitProperties is routed through Super:: calls. **/
-	TArray<UObject*, TInlineAllocator<16>> PostInitPropertiesCheck;
-	/** Used to verify that the Super::PostLoad chain is intact.			*/
-	TArray<UObject*, TInlineAllocator<16> > DebugPostLoad;
+	TArray<UObject*, TInlineAllocator<16, FNonshrinkingAllocator>> PostInitPropertiesCheck;
+	/** Used to verify that the Super::PostLoad chain is intact. */
+	TArray<UObject*, TInlineAllocator<16>> DebugPostLoad;
 #endif
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
