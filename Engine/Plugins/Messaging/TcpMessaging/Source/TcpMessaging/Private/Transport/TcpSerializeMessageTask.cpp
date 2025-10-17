@@ -52,7 +52,7 @@ void FTcpSerializeMessageTask::DoTask(ENamedThreads::Type CurrentThread, const F
 
 		// serialize message body
 		UScriptStruct* MessageTypeInfoPtr = MessageContext->GetMessageTypeInfo().Get();
-		FJsonStructSerializerBackend Backend(Archive, EStructSerializerBackendFlags::Legacy);
+		FJsonStructSerializerBackend Backend(Archive, EStructSerializerBackendFlags::None);
 		FStructSerializer::Serialize(MessageContext->GetMessage(), *MessageTypeInfoPtr, Backend);
 
 		// enqueue to recipients

@@ -46,7 +46,7 @@ void SerializeMessageV10(FArchive& Archive, const TSharedRef<IMessageContext, ES
 	}
 
 	// serialize message body
-	FJsonStructSerializerBackend Backend(Archive, EStructSerializerBackendFlags::Legacy);
+	FJsonStructSerializerBackend Backend(Archive, EStructSerializerBackendFlags::None);
 	FStructSerializer::Serialize(MessageContext->GetMessage(), *MessageContext->GetMessageTypeInfo(), Backend);
 }
 
@@ -164,7 +164,7 @@ void FUdpSerializeMessageTask::DoTask(ENamedThreads::Type CurrentThread, const F
 
 			case 11:
 				ProtocolMaxSegmentSize = UDP_MESSAGING_SEGMENT_SIZE * (int64)UINT16_MAX;
-				UdpSerializeMessageTaskDetails::SerializeMessageV11_15(Archive, MessageContext, EUdpMessageFormat::CborPlatformEndianness, EStructSerializerBackendFlags::Legacy);
+				UdpSerializeMessageTaskDetails::SerializeMessageV11_15(Archive, MessageContext, EUdpMessageFormat::CborPlatformEndianness, EStructSerializerBackendFlags::None);
 				break;
 
 			case 12:

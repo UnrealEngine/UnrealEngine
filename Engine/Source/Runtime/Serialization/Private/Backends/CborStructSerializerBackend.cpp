@@ -11,11 +11,6 @@
 #include "UObject/UnrealType.h"
 #include "UObject/Utf8StrProperty.h"
 
-FCborStructSerializerBackend::FCborStructSerializerBackend(FArchive& InArchive)
-	: CborWriter(&InArchive)
-	, Flags(EStructSerializerBackendFlags::Legacy)
-{}
-
 FCborStructSerializerBackend::FCborStructSerializerBackend(FArchive& InArchive, const EStructSerializerBackendFlags InFlags)
 	: CborWriter(&InArchive, EnumHasAnyFlags(InFlags, EStructSerializerBackendFlags::WriteCborStandardEndianness) ? ECborEndianness::StandardCompliant : ECborEndianness::Platform)
 	, Flags(InFlags)
