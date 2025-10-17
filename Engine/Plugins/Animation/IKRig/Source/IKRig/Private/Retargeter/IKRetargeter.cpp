@@ -119,6 +119,16 @@ void UIKRetargeter::PostLoad()
 	// very early versions of the asset may not have been set as standalone
 	SetFlags(RF_Standalone);
 
+	if (IsValid(SourceIKRigAsset))
+	{
+		SourceIKRigAsset->ConditionalPostLoad();
+	}
+
+	if (IsValid(TargetIKRigAsset))
+	{
+		TargetIKRigAsset->ConditionalPostLoad();
+	}
+
 #if WITH_EDITOR
 	PostLoadOldSettingsToNew();
 	
