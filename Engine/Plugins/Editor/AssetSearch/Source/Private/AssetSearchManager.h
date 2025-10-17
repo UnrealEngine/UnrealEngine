@@ -55,7 +55,8 @@ private:
 
 	void OnAssetAdded(const FAssetData& InAssetData);
 	void OnAssetRemoved(const FAssetData& InAssetData);
-	void OnAssetScanFinished();
+	void StartScanningAssetsOnAssetScanFinished();
+	TArray<FAssetData> StartScanningAssetsOnAssetScanFinishedInternal();
 
 	void HandleOnGetExtraObjectTags(FAssetRegistryTagsContext Context);
 	void HandlePackageSaved(const FString& PackageFilename, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
@@ -91,6 +92,7 @@ private:
 
 private:
 	bool bStarted = false;
+	bool bFinishedOnce = false;
 
 private:
 	mutable FCriticalSection AssetSearchManagerCS;

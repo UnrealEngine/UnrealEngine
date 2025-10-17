@@ -246,6 +246,7 @@ void FAssetSearchManager::Start()
 	}
 }
 
+// Called from within AssetSearchManagerCS lock
 void FAssetSearchManager::UpdateScanningAssets()
 {
 	bool bTargetState = GetDefault<USearchUserSettings>()->bEnableSearch;
@@ -275,25 +276,22 @@ void FAssetSearchManager::UpdateScanningAssets()
 	}
 }
 
+// Called from within AssetSearchManagerCS lock
 void FAssetSearchManager::StartScanningAssets()
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		AssetRegistry.OnFilesLoaded().AddRaw(this, &FAssetSearchManager::OnAssetScanFinished);
+		AssetRegistry.OnFilesLoaded().AddRaw(this, &FAssetSearchManager::StartScanningAssetsOnAssetScanFinished);
+	}
+	else if (!bFinishedOnce)
+	{
+		StartScanningAssetsOnAssetScanFinishedInternal();
 	}
 	else
 	{
 		AssetRegistry.OnAssetAdded().AddRaw(this, &FAssetSearchManager::OnAssetAdded);
 		AssetRegistry.OnAssetRemoved().AddRaw(this, &FAssetSearchManager::OnAssetRemoved);
-
-		TArray<FAssetData> TempAssetData;
-		AssetRegistry.GetAllAssets(TempAssetData, true);
-
-		for (const FAssetData& Data : TempAssetData)
-		{
-			OnAssetAdded(Data);
-		}
 	}
 }
 
@@ -450,22 +448,13 @@ void FAssetSearchManager::OnAssetRemoved(const FAssetData& InAssetData)
 	ProcessAssetQueue.Add(Operation);
 }
 
-void FAssetSearchManager::OnAssetScanFinished()
+void FAssetSearchManager::StartScanningAssetsOnAssetScanFinished()
 {
 	FScopeLock Lock(&AssetSearchManagerCS);
 
-	TArray<FAssetData> AllAssets;
+	TArray<FAssetData> AllAssets = StartScanningAssetsOnAssetScanFinishedInternal();
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	AssetRegistry.OnFilesLoaded().RemoveAll(this);
-	AssetRegistry.OnAssetAdded().AddRaw(this, &FAssetSearchManager::OnAssetAdded);
-	AssetRegistry.OnAssetRemoved().AddRaw(this, &FAssetSearchManager::OnAssetRemoved);
-
-	AssetRegistry.GetAllAssets(AllAssets, true);
-
-	for (const FAssetData& Data : AllAssets)
-	{
-		OnAssetAdded(Data);
-	}
 	
 	PendingDatabaseUpdates++;
 	UpdateOperations.Enqueue([this, AssetsAvailable = MoveTemp(AllAssets)]() mutable {
@@ -474,6 +463,25 @@ void FAssetSearchManager::OnAssetScanFinished()
 		SearchDatabase.RemoveAssetsNotInThisSet(AssetsAvailable);
 		PendingDatabaseUpdates--;
 	});
+}
+
+// Called from within AssetSearchManagerCS lock
+TArray<FAssetData> FAssetSearchManager::StartScanningAssetsOnAssetScanFinishedInternal()
+{
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	AssetRegistry.OnAssetAdded().AddRaw(this, &FAssetSearchManager::OnAssetAdded);
+	AssetRegistry.OnAssetRemoved().AddRaw(this, &FAssetSearchManager::OnAssetRemoved);
+
+	TArray<FAssetData> AllAssets;
+	AssetRegistry.GetAllAssets(AllAssets, true);
+
+	for (const FAssetData& Data : AllAssets)
+	{
+		OnAssetAdded(Data);
+	}
+
+	bFinishedOnce = true;
+	return AllAssets;
 }
 
 uint64 FAssetSearchManager::GetTextHash(FStringView PackageRelativeExportPath) const
