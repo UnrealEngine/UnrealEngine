@@ -6,7 +6,16 @@ Stores configuration for build health issues
 
 Name | Description
 ---- | -----------
+`include` | [ConfigInclude](#configinclude)`[]`<br>Includes for other configuration files
 `channelGroups` | [IssueChannelGroupConfig](#issuechannelgroupconfig)`[]`<br>Issue grouping channels
+
+## ConfigInclude
+
+Directive to merge config data from another source
+
+Name | Description
+---- | -----------
+`path` | `string`<br>Path to the config data to be included. May be relative to the including file's location.
 
 ## IssueChannelGroupConfig
 
