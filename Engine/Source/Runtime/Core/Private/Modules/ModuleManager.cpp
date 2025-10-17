@@ -555,15 +555,13 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 #if UE_MERGED_MODULES
 
 	// Stop any delay unload for that library, and match the handle for the code module to the library path.
+	DelayUnloadLibraries.Remove(LibraryToLoad);
 	if (void** ExistingHandle = LibraryHandles.Find(LibraryToLoad))
 	{
 		UE_LOG(LogModuleManager, Verbose, TEXT("InternalLoadLibrary: already loaded library '%s'"), *LibraryToLoad);
 
-		DelayUnloadLibraries.Remove(LibraryToLoad);
-
 		return ExistingHandle;
 	}
-	DelayUnloadLibraries.Remove(LibraryToLoad);
 
 	// The plugin manager normally handles dependencies, but merged libraries introduce indirect dependencies.
 	// If we load plugin A that's merged with B, and B depends on C in another library...
@@ -591,7 +589,6 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 #if UE_MERGED_MODULES
 
 	// Stop any delay unload for that library, and match the handle for the code module to the library path.
-	DelayUnloadLibraries.Remove(LibraryToLoad);
 	LibraryHandles.Add(LibraryToLoad, Handle);
 
 #endif // UE_MERGED_MODULES
@@ -647,9 +644,14 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 	}
 
 	// Safety feature: allow disabling of merged library unloading, either wholly, or for specific libraries
-	const auto CanUnloadLibrary = [&LibraryToUnload]()
+	const auto CanUnloadLibrary = [&LibraryToUnload, this]()
 	{
 		if (!GEnableMergedLibraryUnloading)
+		{
+			return false;
+		}
+
+		if (DelayUnloadLibraries.Contains(LibraryToUnload))
 		{
 			return false;
 		}
@@ -889,6 +891,10 @@ void FModuleManager::OnObjectCleanup()
 			if (HandlePtr)
 			{
 				UE_LOG(LogModuleManager, Log, TEXT("OnObjectCleanup: unloading dynamic library '%s'"), *LibraryAndModulesIterator.Key());
+
+#if UE_DELEGATE_CHECK_LIFETIME
+				FMulticastDelegateSafetyLayer::RemoveAllDelegatesInModules(LibraryAndModulesIterator.Value());
+#endif // UE_DELEGATE_CHECK_LIFETIME
 
 				const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
 				FPlatformProcess::FreeDllHandle(*HandlePtr);
@@ -1332,7 +1338,13 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 			// Release reference to module interface.  This will actually destroy the module object.
 			ModuleInfo.Module.Reset();
 
-#if !IS_MONOLITHIC
+#if IS_MONOLITHIC
+
+#if UE_DELEGATE_CHECK_LIFETIME
+			FMulticastDelegateSafetyLayer::RemoveAllDelegatesInModules({ InModuleName });
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
+#else
 
 #if UE_MERGED_MODULES
 			// Double-check that we don't have a valid handle for this...
@@ -1359,7 +1371,7 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 				}
 				ModuleInfo.Handle = nullptr;
 			}
-#endif
+#endif // IS_MONOLITHIC
 
 			// If we're shutting down, then we never want this module to be "resurrected" in this session.
 			// It's gone for good!  So we'll mark it as such so that we can catch cases where a routine is

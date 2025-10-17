@@ -1397,6 +1397,12 @@ namespace UnrealBuildTool
 				RulesObject.bUseSharedPCHs = false;
 			}
 
+			// Force shared PCHs off with delegate lifetime, as this is tricky to find out otherwise
+			if (RulesObject.bCheckDelegateLifetime)
+			{
+				RulesObject.bUseSharedPCHs = false;
+			}
+
 			// Don't link if we're just preprocessing
 			if (RulesObject.bPreprocessOnly)
 			{
@@ -3852,6 +3858,22 @@ namespace UnrealBuildTool
 
 			return true;
 		}
+		bool CanPluginBeMerged(UEBuildPlugin plugin)
+		{
+			if (Rules.MergePluginsExcluded.Contains(plugin.Name))
+			{
+				return false;
+			}
+			else if (Rules.MergeOnlyGameFeatures)
+			{
+				DirectoryReference gameFeaturesDir = DirectoryReference.Combine(ProjectDirectory, "Plugins", "GameFeatures");
+				return plugin.File.IsUnderDirectory(gameFeaturesDir);
+			}
+			else
+			{
+				return true;
+			}
+		}
 
 		/// <summary>
 		/// Dynamically merge modules into libraries based on target settings
@@ -3944,23 +3966,6 @@ namespace UnrealBuildTool
 				else
 				{
 					MergeModulesToDLL(name, modules);
-				}
-			}
-
-			bool CanPluginBeMerged(UEBuildPlugin plugin)
-			{
-				if (Rules.MergePluginsExcluded.Contains(plugin.Name))
-				{
-					return false;
-				}
-				else if (Rules.MergeOnlyGameFeatures)
-				{
-					DirectoryReference gameFeaturesDir = DirectoryReference.Combine(ProjectDirectory, "Plugins", "GameFeatures");
-					return plugin.File.IsUnderDirectory(gameFeaturesDir);
-				}
-				else
-				{
-					return true;
 				}
 			}
 
@@ -4448,6 +4453,36 @@ namespace UnrealBuildTool
 						foreach (UEBuildModule ReferencedModule in Module.GetUnboundReferences())
 						{
 							binary.AddModule(ReferencedModule);
+						}
+					}
+				}
+			}
+
+			if (Rules.bCheckDelegateLifetime)
+			{
+				// Add module name information for code in dynamic libraries.
+				if (Rules.bMergeModules)
+				{
+					foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
+					{
+						if (Module.Binary != null && Module.Binary.Type == UEBuildBinaryType.DynamicLinkLibrary)
+						{
+							Module.Rules.PrivateDefinitions.Add($"UE_DYNAMIC_MODULE_NAME=\"{Module.Name}\"");
+						}
+					}
+				}
+
+				// When merged modules are disabled, simulate the behavior, except we'll do it for all mergeable plugins as we don't know how the merging would have been done.
+				else
+				{
+					foreach (UEBuildPlugin Plugin in BuildPlugins!)
+					{
+						foreach (UEBuildModuleCPP Module in Plugin.Modules)
+						{
+							if (CanPluginBeMerged(Plugin))
+							{
+								Module.Rules.PrivateDefinitions.Add($"UE_DYNAMIC_MODULE_NAME=\"{Module.Name}\"");
+							}
 						}
 					}
 				}
