@@ -1622,7 +1622,7 @@ UPackage* FGenerationHelper::TryCreateGeneratedPackage(FCookGenerationInfo& Gene
 		// If bResetToEmpty then we are starting the populate of the generated package and we need to remove all objects
 		// from the package. Generated packages are created empty and it is the job of the CookPackageSplitter to populate
 		// them during save.
-		if (bResetToEmpty)
+		if (bResetToEmpty && GetCookPackageSplitterInstance()->RequiresEmptyPackageBeforePopulate(GeneratedPackage))
 		{
 			TArray<UObject*> ExistingObjects;
 			GetObjectsWithPackage(GeneratedPackage, ExistingObjects, false /* bIncludeNestedObjects */);

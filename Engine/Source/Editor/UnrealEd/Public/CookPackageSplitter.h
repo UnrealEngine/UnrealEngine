@@ -91,6 +91,15 @@ public:
 	}
 
 	/**
+	 * If true, this splitter forces the Generator package to be empty before calling the populate function.
+	 * Returning false will allow the splitter to precreate packages instead of relying on the cooker to create them.
+	 */
+	virtual bool RequiresEmptyPackageBeforePopulate(const UPackage* Package)
+	{
+		return true;
+	}
+
+	/**
 	 * Return value for the DoesGeneratedRequireGenerator function. All levels behave correctly, but provide
 	 * different tradeoffs of guarantees to the splitter versus performance.
 	 */
