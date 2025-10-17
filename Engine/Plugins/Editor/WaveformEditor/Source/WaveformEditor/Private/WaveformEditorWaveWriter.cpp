@@ -45,16 +45,28 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bPromptUserToSave
 		UE_LOG(LogWaveformEditor, Log, TEXT("Finished Exporting edited soundwave %s/%s"), *AssetPath, *AssetName);
 		TArray<UPackage*> PackagesToSave;
 
-		if(ResultingWave->GetPackage())
+		if (ResultingWave == nullptr)
 		{
-			PackagesToSave.Add(ResultingWave->GetPackage());
+			UE_LOG(LogWaveformEditor, Warning, TEXT("Resulting Exported soundwave is invalid: %s/%s"), *AssetPath, *AssetName);
 
-			FEditorFileUtils::EPromptReturnCode Result = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false /*bCheckDirty*/, bPromptUserToSave);
+			return;
+		}
 
-			// If the user cancels the checkout and save, delete the new generated soundwave
-			if (bPromptUserToSave && Result == FEditorFileUtils::PR_Cancelled)
+		if (UPackage* SoundWavePackage = ResultingWave->GetPackage())
+		{
+			PackagesToSave.Add(SoundWavePackage);
+
+			SoundWavePackage->SetDirtyFlag(true);
+			const FString PackageFileName = FPackageName::LongPackageNameToFilename(SoundWavePackage->GetName(), FPackageName::GetAssetPackageExtension());
+			const bool bSuccess = UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, false);
+
+			if (bSuccess)
 			{
-				UEditorAssetLibrary::DeleteAsset(ResultingWave->GetPathName());
+				UE_LOG(LogWaveformEditor, Log, TEXT("Exported soundwave saving succeeded: % s / % s"), *AssetPath, *AssetName);
+			}
+			else
+			{
+				UE_LOG(LogWaveformEditor, Warning, TEXT("Exported soundwave saving failed: %s/%s"), *AssetPath, *AssetName);
 			}
 		}
 	};
