@@ -62,14 +62,14 @@ namespace PCGUtils
 
 	struct FScopedCallOutputDevice : public FOutputDevice
 	{
-		FScopedCallOutputDevice();
-		virtual ~FScopedCallOutputDevice();
+		UE_API FScopedCallOutputDevice();
+		UE_API virtual ~FScopedCallOutputDevice();
 
 		// FOutputDevice
 		virtual bool IsMemoryOnly() const override { return true; }
 		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 		virtual bool CanBeUsedOnAnyThread() const override { return true; }
-		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
+		UE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 
 		FScopedCall* ScopedCall = nullptr;
 		const uint32 ThreadID;
@@ -77,10 +77,10 @@ namespace PCGUtils
 
 	struct FScopedCall
 	{
-		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
-		virtual ~FScopedCall();
+		UE_API FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
+		UE_API virtual ~FScopedCall();
 
-		const IPCGElement& Owner;
+		const IPCGElement* Owner;
 		FPCGContext* Context;
 		double StartTime;
 		EPCGExecutionPhase Phase;
@@ -113,7 +113,7 @@ namespace PCGUtils
 
 	struct FScopedCall
 	{
-		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice) {}
+		FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice) {}
 	};
 #endif // WITH_EDITOR
 }

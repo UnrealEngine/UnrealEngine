@@ -261,10 +261,10 @@ PCGUtils::FCallTreeInfo PCGUtils::FExtraCapture::CalculateCallTreeInfo(const IPC
 	return RootInfo;
 }
 
-PCGUtils::FScopedCall::FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice)
+PCGUtils::FScopedCall::FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice)
 	: Owner(InOwner)
 	, Context(InContext)
-	, Phase(InContext->CurrentPhase)
+	, Phase(InContext ? InContext->CurrentPhase : EPCGExecutionPhase::NotExecuted)
 	, OutputDevice(InOutputDevice)
 {
 	StartTime = FPlatformTime::Seconds();

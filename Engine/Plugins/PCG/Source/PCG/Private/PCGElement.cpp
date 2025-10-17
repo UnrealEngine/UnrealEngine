@@ -212,7 +212,7 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 
 	while (Context->CurrentPhase != EPCGExecutionPhase::Done)
 	{
-		PCGUtils::FScopedCall ScopedCall(*this, Context, OutputDevice);
+		PCGUtils::FScopedCall ScopedCall(this, Context, OutputDevice);
 		bool bExecutionPostponed = false;
 
 		switch (Context->CurrentPhase)
