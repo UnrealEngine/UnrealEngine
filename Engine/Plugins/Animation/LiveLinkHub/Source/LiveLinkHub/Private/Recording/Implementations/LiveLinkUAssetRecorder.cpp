@@ -187,7 +187,9 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 		}
 	}
 	
-	const FString ContentDir = FPaths::ProjectContentDir();
+	FString ContentDir;
+
+	ensure(FPackageName::TryConvertLongPackageNameToFilename(FString(TEXT("/Game")), ContentDir));
 	const FString DialogStartPath = FPaths::Combine(TEXT("/Game"), DefaultFolder);
 	const FString AbsoluteFolderPath = FPaths::Combine(ContentDir, DefaultFolder);
 
