@@ -49,7 +49,7 @@ public:
 	SLATE_BEGIN_ARGS(SAIAssistantWebBrowser) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, const TSharedRef<class SDockTab>& InParentTab);
 
 	virtual ~SAIAssistantWebBrowser();
 	

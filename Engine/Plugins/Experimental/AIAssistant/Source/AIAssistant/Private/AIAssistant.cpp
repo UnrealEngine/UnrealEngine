@@ -75,7 +75,9 @@ static const FName AIAssistantTabName("AIAssistant");
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AIAssistantTabName, FOnSpawnTab::CreateRaw(this, &FAIAssistantModule::OnSpawnPluginTab))
 		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "AI Assistant"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
-		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"));
+		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"))
+		// Sidebar tabs stil cause some issue with the panel drawer
+		.SetCanSidebarTab(false);
 
 
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
@@ -302,22 +304,19 @@ void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(TArray<UStatusBarSub
 
 TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs)
 {
-	// Work around for the web browser drawing out of bounds while doing the on demand clipping
-	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser)
-		.Clipping(EWidgetClipping::ClipToBounds);
-
-
 	TSharedRef<SDockTab> DockTabWidget = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		.OnTabClosed_Lambda(
 			[this](TSharedRef<SDockTab>) -> void
 			{
 				AIAssistantWebBrowserWidget.Reset();
-			})
-		[
-			AIAssistantWebBrowserWidget.ToSharedRef()
-		];
+			});
 
+	// Work around for the web browser drawing out of bounds while doing the on demand clipping
+	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser, DockTabWidget)
+		.Clipping(EWidgetClipping::ClipToBounds);
+
+	DockTabWidget->SetContent(AIAssistantWebBrowserWidget.ToSharedRef());
 
 	return DockTabWidget;
 }
