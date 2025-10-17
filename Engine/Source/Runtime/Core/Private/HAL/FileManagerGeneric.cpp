@@ -960,9 +960,7 @@ bool FArchiveFileWriterGeneric::SeekLowLevel( int64 InPos )
 
 int64 FArchiveFileWriterGeneric::TotalSize()
 {
-	// Make sure that all data is written before looking at file size.
-	FlushBuffer();
-	return Handle->Size();
+	return FMath::Max(Pos, Handle->Size());
 }
 
 bool FArchiveFileWriterGeneric::WriteLowLevel( const uint8* Src, int64 CountToWrite )
@@ -970,16 +968,19 @@ bool FArchiveFileWriterGeneric::WriteLowLevel( const uint8* Src, int64 CountToWr
 	return Handle->Write( Src, CountToWrite );
 }
 
-void FArchiveFileWriterGeneric::Seek( int64 InPos )
+void FArchiveFileWriterGeneric::Seek(int64 InPos)
 {
-	FlushBuffer();
-	if( !SeekLowLevel( InPos ) )
+	if (InPos != Pos)
 	{
-		uint32 LastError = FPlatformMisc::GetLastError();
-		SetError();
-		LogWriteError(TEXT("Error seeking file"), LastError);
+		FlushBuffer();
+		if (!SeekLowLevel(InPos))
+		{
+			uint32 LastError = FPlatformMisc::GetLastError();
+			SetError();
+			LogWriteError(TEXT("Error seeking file"), LastError);
+		}
+		Pos = InPos;
 	}
-	Pos = InPos;
 }
 
 bool FArchiveFileWriterGeneric::Close()
