@@ -70,6 +70,8 @@ namespace UE::Editor::DataStorage
 		const UScriptStruct* GetParentTagType() const;
 		const UScriptStruct* GetHierarchyDataColumnType() const;
 		const UScriptStruct* GetUnresolvedParentColumnType() const;
+		const UScriptStruct* GetParentChangedColumnType() const;
+
 
 		void SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const;
 		void SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;

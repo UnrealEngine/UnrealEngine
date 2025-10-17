@@ -393,6 +393,10 @@ public:
 	// and is used internally.  It is the caller's responsibility to provide at least Read access
 	// to this column type in query requirements in order to use the HierarchyAccessInterface on the row
 	virtual const UScriptStruct* GetHierarchyDataColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
+
+	// Gets the column type that is added to a row for a frame when the parent changes (if specified in RegisterHierarchy)
+	virtual const UScriptStruct* GetParentChangedColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
+
 	// List all the currently known hierarchies by name
 	virtual void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const = 0;
 
@@ -426,12 +430,14 @@ public:
 	
 	virtual bool HasChildren(FHierarchyHandle InHierarchyHandle, RowHandle Row) const = 0;
 
+	using FHierarchyIterationCallback = TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)>;
+	
 	// Iterates depth first from the passed in Row, calling the VisitFn on each row
 	// The Row passed in will have VisitFn called on it
 	virtual void WalkDepthFirst(
 		FHierarchyHandle InHierarchyHandle,
 		RowHandle Row,
-		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> VisitFn) const = 0;
+		FHierarchyIterationCallback VisitFn) const = 0;
 	
 	/**
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.

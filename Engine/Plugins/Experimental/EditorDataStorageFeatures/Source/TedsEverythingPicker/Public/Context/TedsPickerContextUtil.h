@@ -29,6 +29,7 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(FQueryDescription, Query)
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
+			SLATE_ARGUMENT(FHierarchyHandle, HierarchyHandle)
 			SLATE_ARGUMENT(bool, SearchingEnabled)
 		SLATE_END_ARGS()
 

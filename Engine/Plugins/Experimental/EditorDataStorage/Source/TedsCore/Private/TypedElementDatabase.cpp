@@ -1127,6 +1127,15 @@ const UScriptStruct* UEditorDataStorage::GetHierarchyDataColumnType(UE::Editor::
 	return nullptr;
 }
 
+const UScriptStruct* UEditorDataStorage::GetParentChangedColumnType(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->GetParentChangedColumnType();
+	}
+	return nullptr;
+}
+
 void UEditorDataStorage::ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const
 {
 	Environment->GetHierarchyRegistrar().ListHierarchyNames(Callback);
@@ -1182,7 +1191,7 @@ bool UEditorDataStorage::HasChildren(UE::Editor::DataStorage::FHierarchyHandle I
 void UEditorDataStorage::WalkDepthFirst(
 	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
 	UE::Editor::DataStorage::RowHandle Row,
-	TFunction<void(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Owner, UE::Editor::DataStorage::RowHandle Target)> VisitFn) const
+	FHierarchyIterationCallback VisitFn) const
 {
 	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
 	{

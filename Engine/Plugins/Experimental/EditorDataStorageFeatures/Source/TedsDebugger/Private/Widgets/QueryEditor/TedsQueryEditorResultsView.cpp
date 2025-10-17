@@ -228,7 +228,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		case ETableViewMode::Tree:
 
-			HierarchyData = MakeShared<FHierarchyViewerData>(HierarchyHandle);
+			HierarchyData = MakeShared<FHierarchyViewerData>(Model->GetTedsInterface(), HierarchyHandle);
 
 			TableViewer =
 				SNew(SHierarchyViewer, HierarchyData)

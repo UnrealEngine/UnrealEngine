@@ -15,30 +15,53 @@ namespace UE::Editor::DataStorage
 	class IHierarchyViewerDataInterface
 	{
 	public:
+
+		// Delegate that is fired when the parent of a row on this hierarchy changes
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnParentChanged, RowHandle);
+		
 		UE_API virtual ~IHierarchyViewerDataInterface() = default;
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const = 0;
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn) const = 0;
+		UE_API FOnParentChanged& OnHierarchyChangedEvent()
+		{
+			return ParentChangedEvent;
+		}
+
+	protected:
+		FOnParentChanged ParentChangedEvent;
 	};
 
 	// Data interface for the hierarchy viewer that operates on a single FHierarchyHandle 
 	class FHierarchyViewerData : public IHierarchyViewerDataInterface
 	{
 	public:
-		UE_API explicit FHierarchyViewerData(FHierarchyHandle InHierarchyHandle);
+		UE_API explicit FHierarchyViewerData(ICoreProvider& Storage, FHierarchyHandle InHierarchyHandle);
+		UE_API virtual ~FHierarchyViewerData() override;
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
-	private:
-		FHierarchyHandle HierarchyHandle;
-	};
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn) const override;
 
-	// Legacy data interface for the hierarchy viewer that supports arbitrary hierarchy column types alongside a function to extract the row handle from the column data
-	class FHierarchyViewerLegacyData : public IHierarchyViewerDataInterface
-	{
-	public:
-		UE_API FHierarchyViewerLegacyData(const UScriptStruct* InHierarchyDataColumnType, TFunction<RowHandle(const void*, const UScriptStruct*)> InGetRowHandleFn);
-		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
+	protected:
+		void RegisterQueries(ICoreProvider& Storage);
+		void UnRegisterQueries(ICoreProvider& Storage);
 		
 	protected:
-		const UScriptStruct* HierarchyDataColumnType;
-		TFunction<RowHandle(const void*, const UScriptStruct*)> GetRowHandleFn;
+		FHierarchyHandle HierarchyHandle;
+		QueryHandle ParentAddedQuery = InvalidQueryHandle;
+		QueryHandle ParentRemovedQuery = InvalidQueryHandle;
+	};
+
+	// Accepts an ordered list of hierarchies to combine into one singular view.
+	class FHierarchyViewerMultiData : public IHierarchyViewerDataInterface
+	{
+	public:
+		UE_API FHierarchyViewerMultiData(ICoreProvider& Storage, TArray<FHierarchyHandle> OrderedHierarchyHandles);
+		// Returns the first parent it finds among the list of hierarchies
+		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
+		// Does a DFS of each hierarchy one-by-one. If a child is encountered multiple times in different hierarchies, it is only reported in the first instance
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn) const override;
+		
+	protected:
+		TArray<TSharedPtr<FHierarchyViewerData>> Hierarchies;
 	};
 }
 

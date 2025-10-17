@@ -365,6 +365,11 @@ namespace UE::Editor::DataStorage
 		return UnresolvedParentColumnType;
 	}
 
+	const UScriptStruct* FTedsHierarchyAccessInterface::GetParentChangedColumnType() const
+	{
+		return ParentChangedColumn;
+	}
+
 	bool FTedsHierarchyAccessInterface::HasChildren(const ICoreProvider& Context, RowHandle Row) const
 	{
 		const FEditorDataHierarchyData_Template* Hierarchy = static_cast<const FEditorDataHierarchyData_Template*>(Context.GetColumnData(Row, HierarchyDataColumnType));
