@@ -549,6 +549,11 @@ bool UMediaCapture::UpdateTextureRenderTarget2D(UTextureRenderTarget2D* InRender
 
 void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 {
+	StopCapture_Callback(bAllowPendingFrameToBeProcess, FSimpleDelegate{});
+}
+
+void UMediaCapture::StopCapture_Callback(bool bAllowPendingFrameToBeProcess, FSimpleDelegate Callback)
+{
 	if (bWaitingForStopCapture)
 	{
 		// This capture is already in the process of stopping.
@@ -558,12 +563,12 @@ void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 	if (!IsInGameThread())
 	{
 		TWeakObjectPtr<UMediaCapture> Self = this;
-		AsyncTask(ENamedThreads::GameThread, [Self, bAllowPendingFrameToBeProcess]()
+		AsyncTask(ENamedThreads::GameThread, [Self, bAllowPendingFrameToBeProcess, Callback]()
 			{
 				UMediaCapture* MediaCapture = Self.Get();
 				if (UObjectInitialized() && MediaCapture)
 				{
-					MediaCapture->StopCapture(bAllowPendingFrameToBeProcess);
+					MediaCapture->StopCapture_Callback(bAllowPendingFrameToBeProcess, Callback);
 				}
 			});
 
@@ -625,9 +630,9 @@ void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 				TWeakObjectPtr<UMediaCapture> Self = this;
 
 				TRACE_BOOKMARK(TEXT("UMediaCapture::InitiateStopCapture"));
-				StopCapture_Future().Then([Self](TFuture<void>) mutable
+				StopCapture_Future().Then([Self, Callback](TFuture<void>) mutable
 				{
-					AsyncTask(ENamedThreads::GameThread, [Self]
+					AsyncTask(ENamedThreads::GameThread, [Self, Callback]
 					{
 						// Setting bEvenifPendingKill because this might be called as part of BeginDestroy,
 						// but we still want to cleanup card connections.
@@ -635,6 +640,7 @@ void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 						{
 							Capture->SetState(EMediaCaptureState::Stopped);
 							Capture->PostCaptureCleanup();
+							Callback.ExecuteIfBound();
 							TRACE_BOOKMARK(TEXT("UMediaCapture::CompleteStopCapture"));
 						}
 					});
@@ -644,7 +650,12 @@ void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 			{
 				StopCaptureImpl(false);
 				PostCaptureCleanup();
+				Callback.ExecuteIfBound();
 			}
+		}
+		else
+		{
+			Callback.ExecuteIfBound();
 		}
 	}
 }

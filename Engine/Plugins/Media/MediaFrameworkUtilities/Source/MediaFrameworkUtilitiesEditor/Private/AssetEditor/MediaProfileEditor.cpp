@@ -383,21 +383,18 @@ void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMedia
 		{
 			if (PlaybackManager->IsOutputCapturing(MediaOutput))
 			{
-				constexpr bool bDestroyCaptureObjects = false;
-				PlaybackManager->CloseOutput(MediaOutput, bDestroyCaptureObjects);
-
 				if (UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings())
 				{
 					if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 					{
-						PlaybackManager->OpenActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+						PlaybackManager->RestartActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 					}
 
 					for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportCapture : CaptureSettings->ViewportCaptures)
 					{
 						if (ViewportCapture.MediaOutput == MediaOutput)
 						{
-							PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+							PlaybackManager->RestartManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 						}
 					}
 
@@ -405,7 +402,7 @@ void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMedia
 					{
 						if (RenderTargetCapture.MediaOutput == MediaOutput)
 						{
-							PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+							PlaybackManager->RestartRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 						}
 					}
 				}
@@ -564,21 +561,18 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 			{
 				if (PlaybackManager->IsOutputCapturing(MediaOutput))
 				{
-					constexpr bool bDestroyCaptureObjects = false;
-					PlaybackManager->CloseOutput(MediaOutput, bDestroyCaptureObjects);
-
 					if (UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings())
 					{
 						if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 						{
-							PlaybackManager->OpenActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+							PlaybackManager->RestartActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 						}
 
 						for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportCapture : CaptureSettings->ViewportCaptures)
 						{
 							if (ViewportCapture.MediaOutput == MediaOutput)
 							{
-								PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+								PlaybackManager->RestartManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 							}
 						}
 
@@ -586,7 +580,7 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 						{
 							if (RenderTargetCapture.MediaOutput == MediaOutput)
 							{
-								PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+								PlaybackManager->RestartRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 							}
 						}
 					}
