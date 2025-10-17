@@ -694,6 +694,10 @@ bool FDesktopPlatformBase::InvokeUnrealBuildToolSync(const FString& InCmdLinePar
 
 
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+	if (ProcHandle.IsValid())
+	{
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
 
 	return bInvoked;
 }
@@ -1236,6 +1240,11 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 		OutReturnCode = -1;
 		FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 		FPlatformProcess::TerminateProc(ProcHandle);
+		if (ProcHandle.IsValid())
+		{
+			FPlatformProcess::CloseProc(ProcHandle);
+		}
+
 		return false;
 	}
 
@@ -1247,6 +1256,10 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 		OutReturnCode = -1;
 	}
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+	if (ProcHandle.IsValid())
+	{
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
 
 	return bInvoked;
 }
@@ -1289,6 +1302,10 @@ bool FDesktopPlatformBase::InvokeOidcTokenToolSync(const FText& Description, con
 
 
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+	if (ProcHandle.IsValid())
+	{
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
 
 	return bInvoked;
 }
