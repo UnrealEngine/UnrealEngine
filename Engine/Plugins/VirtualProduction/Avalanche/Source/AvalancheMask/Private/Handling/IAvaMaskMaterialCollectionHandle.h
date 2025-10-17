@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "AvaHandleUtilities.h"
+#include "AvaObjectHandleSubsystem.h"
 #include "Containers/Array.h"
 #include "Engine/EngineTypes.h"
 #include "IAvaMaskMaterialHandle.h"
@@ -238,6 +240,12 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ApplyOriginalState(const 
 					MaterialHandleDataView
 					, [InComponent, InSlotIdx, this](UMaterialInterface* InMaterial)
 					{
+						// If default mask material is used, restore back to "none" since this material is used for empty slots
+						if (UE::Ava::Internal::IsDefaultMaterial(InMaterial))
+						{
+							InMaterial = nullptr;
+						}
+
 						SetMaterial(InComponent, InSlotIdx, InMaterial);
 					});
 			}

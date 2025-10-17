@@ -14,6 +14,8 @@ namespace UE::Ava::Internal
 {
 	UAvaObjectHandleSubsystem* GetObjectHandleSubsystem();
 
+	bool IsDefaultMaterial(UMaterialInterface* InMaterial);
+
 	template <typename HandleType
 		UE_REQUIRES(std::is_base_of_v<IAvaObjectHandle, HandleType>)>
 	bool IsHandleValid(const TSharedPtr<HandleType>& InHandle)

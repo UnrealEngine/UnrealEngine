@@ -100,7 +100,7 @@ TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollection
 			{
 				if (!MaterialHandles[Index] || MaterialHandles[Index]->GetMaterial() != InMaterial)
 				{
-					MaterialHandles[Index] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(InMaterial, UE::AvaMask::Internal::HandleTag);
+					MaterialHandles[Index] = HandleSubsystem->MakeMaterialHandle<IAvaMaskMaterialHandle>(InMaterial, UE::AvaMask::Internal::HandleTag);
 				}
 
 				Index++;

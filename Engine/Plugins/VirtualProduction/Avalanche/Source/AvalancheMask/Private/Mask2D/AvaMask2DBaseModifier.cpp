@@ -302,6 +302,7 @@ void UAvaMask2DBaseModifier::OnModifierAdded(EActorModifierCoreEnableReason InRe
 	if (InReason == EActorModifierCoreEnableReason::Load)
 	{
 		LocalParamsToCanvas();
+		RestoreActors();
 	}
 	else
 	{
@@ -348,59 +349,39 @@ void UAvaMask2DBaseModifier::SavePreState()
 	Super::SavePreState();
 
 	ScannedPrimitiveComponents.Empty();
-
-	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> NewActorDatas;
-	NewActorDatas.Reserve(ActorData.Num());
+	TSet<AActor*> KeepActors;
 
 	ForEachActor<AActor>(
-		[this, &NewActorDatas](AActor* InActor)
+		[this, &KeepActors](AActor* InActor)
 		{
 			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// If first modifier in the hierarchy is not this modifier, then skip actor
 			if (MaskModifier == this)
 			{
-				SaveActorPreState(InActor, NewActorDatas.Emplace(InActor, ActorData.FindOrAdd(InActor)));
+				SaveActorPreState(InActor, ActorData.FindOrAdd(InActor));
+				KeepActors.Add(InActor);
 			}
 
 			return true;
 		}
 		, EActorModifierCoreLookup::SelfAndAllChildren);
 
-	ActorData = NewActorDatas;
+	// Cleanup
+	for (TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData>::TIterator It(ActorData); It; ++It)
+	{
+		if (!KeepActors.Contains(It->Key.Get()))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UAvaMask2DBaseModifier::RestorePreState()
 {
 	Super::RestorePreState();
-	
-	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorDataCopy = ActorData;
-	for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorDataCopy)
-	{
-		if (AActor* Actor = ActorDataPair.Key.Get())
-		{
-			RestoreActorPreState(Actor, ActorDataPair.Value);
-		}
-	}
-	
-	TArray<AActor*> ActorDataActors;
-	ActorDataActors.Reserve(ActorData.Num());
-	Algo::Transform(ActorData, ActorDataActors, [](const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& InActorDataPair)
-	{
-		return InActorDataPair.Key.Get();
-	});
-	
-	for (AActor* Actor : ActorDataActors)
-	{
-		if (!Actor)
-		{
-			continue;
-		}
-		
-		RemoveFromActor(Actor);
-	}
 
-	ScannedPrimitiveComponents.Empty();
+	RestoreActors();
 }
 
 void UAvaMask2DBaseModifier::Apply()
@@ -415,36 +396,9 @@ void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorD
 		UE::Ava::Internal::FindOrAddHandleByLambda(
 			MaterialCollectionHandles
 			, InActor
-			, [this, InActor, &InActorData]()
+			, [this, InActor]()
 			{
-				TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
-
-				Handle->ForEachMaterialHandle([this, &InActorData, InActor](
-					const FSoftComponentReference& InComponent,
-					const int32 InIdx,
-					const bool bInIsSlotOccupied,
-					const TSharedPtr<IAvaMaskMaterialHandle>& InMaterialHandle)->bool
-					{
-						if (InMaterialHandle.IsValid())
-						{
-							const FAvaMask2DComponentMaterialPath Component(InComponent, InIdx);
-							if (const TObjectPtr<UMaterialInterface>* MaterialPtr = InActorData.OriginalMaterials.Find(Component))
-							{
-								if (UMaterialInterface* Material = MaterialPtr->Get())
-								{
-									// Refresh parent material to create MID from
-									InMaterialHandle->SetParentMaterial(Material);
-								}
-							}
-
-							// Save parent material otherwise can't restore original due to material dynamic being transient
-							UMaterialInterface* Material = InMaterialHandle->GetParentMaterial();
-							InActorData.OriginalMaterials.Add(FAvaMask2DComponentMaterialPath(InComponent, InIdx), Material);
-						}
-
-						return true;
-					}
-				);
+				TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeCollectionHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
 
 				if (!Handle->OnSourceMaterialsChanged().IsBoundToObject(this))
 				{
@@ -473,16 +427,11 @@ void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DAct
     	UE::Ava::Internal::FindOrAddHandleByLambda(
     		MaterialCollectionHandles
     		, InActor
-    		, [this, InActor, &InActorData]()
+    		, [this, InActor]()
     		{
-    			TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
+    			TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeCollectionHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
 
     			Handle->OnSourceMaterialsChanged().Unbind();
-
-    			for (const TPair<FAvaMask2DComponentMaterialPath, TObjectPtr<UMaterialInterface>>& OriginalMaterial : InActorData.OriginalMaterials)
-    			{
-    				Handle->SetMaterial(OriginalMaterial.Key.Component, OriginalMaterial.Key.SlotIdx, OriginalMaterial.Value);
-				}
 
     			return Handle;
     		}
@@ -928,6 +877,21 @@ void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const 
 			}
 		}
 	}
+}
+
+void UAvaMask2DBaseModifier::RestoreActors()
+{
+	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorDataCopy = ActorData;
+	for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorDataCopy)
+	{
+		if (AActor* Actor = ActorDataPair.Key.Get())
+		{
+			RestoreActorPreState(Actor, ActorDataPair.Value);
+			RemoveFromActor(Actor);
+		}
+	}
+
+	ScannedPrimitiveComponents.Empty();
 }
 
 #undef LOCTEXT_NAMESPACE

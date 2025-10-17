@@ -44,7 +44,7 @@ struct FAvaMask2DActorData
 	GENERATED_BODY()
 
 	/** The canvas texture to apply to this actor materials */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TWeakObjectPtr<UTexture> CanvasTextureWeak;
 
 	/** Original assigned materials, used to create instances from, and restore to when modifier removed. */
@@ -168,6 +168,9 @@ protected:
 	
 	virtual void OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles);
 
+	/** Restores modified actors to their original state and clears cache data */
+	void RestoreActors();
+
 #if WITH_EDITOR
 	UFUNCTION(CallInEditor, Category = "Mask2D")
 	void VisualizeMask();
@@ -229,7 +232,7 @@ protected:
 	UPROPERTY(EditAnywhere, Transient, DuplicateTransient, Category = "Mask2D|Shared", NoClear,	meta = (DisplayName = "Canvas", AllowPrivateAccess = "true", ShowInnerProperties, NoResetToDefault))
 	TWeakObjectPtr<UGeometryMaskCanvas> CanvasWeak;
 
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY()
 	TMap<TWeakObjectPtr<UObject>, FInstancedStruct> MaterialCollectionHandleData;
 
 	UPROPERTY(DuplicateTransient)

@@ -395,7 +395,7 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 				}
 				else
 				{
-					MaterialHandle = MaterialHandles.Emplace(InMeshIdx, HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(Material, UE::AvaMask::Internal::HandleTag));
+					MaterialHandle = MaterialHandles.Emplace(InMeshIdx, HandleSubsystem->MakeMaterialHandle<IAvaMaskMaterialHandle>(Material, UE::AvaMask::Internal::HandleTag));
 					if (!ensureAlways(UE::Ava::Internal::IsHandleValid(MaterialHandle)))
 					{
 						return false;

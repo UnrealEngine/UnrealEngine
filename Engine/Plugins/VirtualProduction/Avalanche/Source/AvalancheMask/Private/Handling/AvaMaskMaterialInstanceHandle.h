@@ -19,7 +19,7 @@ struct FAvaMaskMaterialInstanceHandleData
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TWeakObjectPtr<UMaterialInterface> OriginalMaterial;
+	TObjectPtr<UMaterialInterface> OriginalMaterial;
 
 	UPROPERTY()
 	FAvaMask2DMaterialParameters OriginalMaskMaterialParameters;
