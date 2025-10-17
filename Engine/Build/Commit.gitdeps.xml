@@ -93061,7 +93061,7 @@
     <File Name="Engine/Content/OpenWorldTemplate/LandscapeMaterial/M_ProcGrid_Inst.uasset" Hash="3193d28a818ed6392afdbaf6b9b109719784d065" />
     <File Name="Engine/Content/OpenWorldTemplate/LandscapeMaterial/T_GridChecker_A.uasset" Hash="d4f4d405926ec11b8726dafe55ad9d6d3b478263" />
     <File Name="Engine/Content/Renderer/TessellationTable.bin" Hash="3a3402ca2d3531ab8352c818ea1181288bd78c72" />
-    <File Name="Engine/Content/Sequencer/DefaultBurnIn.uasset" Hash="c40ac35893072e3bce2965d65cc00423fa7dd89d" />
+    <File Name="Engine/Content/Sequencer/DefaultBurnIn.uasset" Hash="273d19c69ca52cc8b7c2d1a62149ba1d1b3bc500" />
     <File Name="Engine/Content/Sequencer/DefaultBurnInOptions.uasset" Hash="0b18658ebd88a6a7a267a580c268be8d454d7ee9" />
     <File Name="Engine/Content/Slate/Automation/DeveloperDirectoryContent.png" Hash="fa3625f95e9db44326aa488b26eeea93b542f880" />
     <File Name="Engine/Content/Slate/Automation/EditorGroupBorder.png" Hash="4c7241c3ae54119b84c0f8ba4954ad3e047b4ab0" />
@@ -158616,6 +158616,7 @@
     <Blob Hash="273a2f4b1d9c381651aaf41e8a6afb71d149ebfa" Size="1808" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="413204" />
     <Blob Hash="273a95e1f4cb435d4a1213eb8ab717e8cf14b418" Size="13241856" PackHash="e53f41e9b53d27c554b6abea356832634ab3ec66" PackOffset="8" />
     <Blob Hash="273b6d77c48b65eae02d98bfe9e484bb78dc81b9" Size="4060" PackHash="79ad98cc7554513466db3bcf298ab0ee242eeb11" PackOffset="338861" />
+    <Blob Hash="273d19c69ca52cc8b7c2d1a62149ba1d1b3bc500" Size="612136" PackHash="968201934a7841ae5621df1b62493f556ade978d" PackOffset="8" />
     <Blob Hash="273de649ee397d0c8e7dedae058c677bf9b3f7a2" Size="276359" PackHash="b6c3175352ec194f4d09fdbf559b1bd5179edc88" PackOffset="351249" />
     <Blob Hash="273e3db7b5ab9719e07e5077562e47e64d816159" Size="20264" PackHash="374abedfb35df7038d8429ac043c3d1efa3cf26b" PackOffset="2073736" />
     <Blob Hash="273ed7146868538ed1e6e2a60f065f76d17dd077" Size="22323144" PackHash="bf477843df4b1594a058c06e6dab71b519734896" PackOffset="8" />
@@ -208804,7 +208805,6 @@
     <Blob Hash="c4085eb10a56bacb27ac50c554f2f4da3c005e4f" Size="4950" PackHash="e95ea0791c95c490e16242d891666c0b4cdba286" PackOffset="2078268" />
     <Blob Hash="c40909ad1efc453686a2b090edf6f9f87da66bfc" Size="154408" PackHash="66063b993fb60ca90c5236268d4c8716dd40c265" PackOffset="1415953" />
     <Blob Hash="c40930b3314865966e710367559d28cd247a4a20" Size="401" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="604653" />
-    <Blob Hash="c40ac35893072e3bce2965d65cc00423fa7dd89d" Size="600383" PackHash="e833f6102253455409729059a07a40e9bf973eea" PackOffset="8" />
     <Blob Hash="c40b0814247f69a13ca58b02c97d50c1d1630184" Size="2140" PackHash="c8af9fec46e6a7ca54af3c703c58007f843e4444" PackOffset="1742086" />
     <Blob Hash="c40ccd7eb075a8450d62998c3a8c0d5a3dec3db1" Size="1402" PackHash="228685e8cf3b185ecd80a48f50012fd1543b1335" PackOffset="482732" />
     <Blob Hash="c40d1e13ca99b33b245102f5f72c1d4325d90df5" Size="1550" PackHash="4334ec313a97c7871c7690b9f7c12d0f0a4363ff" PackOffset="2791" />
@@ -234918,6 +234918,7 @@
     <Pack Hash="9650a9f3785f73e17af3887ca11b7c13e22b419e" Size="196375" CompressedSize="51199" RemotePath="UnrealEngine-43421548" />
     <Pack Hash="9655fc859b097ebd1db50f8e2c7f0df90d3d9b50" Size="1996432" CompressedSize="537738" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="967bff817bc4373787fdd55f053203526a470389" Size="2088456" CompressedSize="703625" RemotePath="UnrealEngine-47041280" />
+    <Pack Hash="968201934a7841ae5621df1b62493f556ade978d" Size="612144" CompressedSize="77678" RemotePath="UnrealEngine-47052408" />
     <Pack Hash="96864caaff894fd15c70ef910676bb088667b9a4" Size="845938" CompressedSize="152215" RemotePath="UnrealEngine-27878070" />
     <Pack Hash="968f890a7c19b471b48fbec2536918fc4f5d2761" Size="37875458" CompressedSize="37845491" RemotePath="UnrealEngine-46258196" />
     <Pack Hash="9691e838440d354407183fcf278d120590950b02" Size="103343" CompressedSize="22443" RemotePath="UnrealEngine-25357016" />
