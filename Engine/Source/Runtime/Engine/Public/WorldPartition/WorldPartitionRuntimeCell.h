@@ -309,6 +309,7 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	ENGINE_API void SetDataLayers(const TArray<const UDataLayerInstance*>& InDataLayerInstances);
 	void SetContentBundleUID(const FGuid& InContentBundleID) { ContentBundleID = InContentBundleID; }
 	void SetLevelPackageName(const FName& InLevelPackageName) { LevelPackageName = InLevelPackageName; }
+	virtual FName GetCookPackageName() const PURE_VIRTUAL(UWorldPartitionRuntimeCell::GetCookPackageName, return NAME_None;);
 	
 	//~Begin IWorldPartitionCell Interface
 	virtual TSet<FName> GetActorPackageNames() const override { return TSet<FName>(); }

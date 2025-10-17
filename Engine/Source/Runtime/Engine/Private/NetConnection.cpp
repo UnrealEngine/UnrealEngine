@@ -159,29 +159,44 @@ namespace UE::Net::Connection::Private
 		// If its in our own streaming level list, its good
 
 		FValidateLevelVisibilityResult Result;
-		FString PackageNameStr = LevelVisibility.PackageName.ToString();
-		Result.Package = FindPackage(nullptr, *PackageNameStr);
+
+		auto FindStreamingLevel = [World, &LevelVisibility, &Result](FName InPackageName)
+		{
+			FString PackageNameStr = InPackageName.ToString();
+			Result.Package = FindPackage(nullptr, *PackageNameStr);
 #if WITH_EDITOR
-		if (Result.Package && Result.Package->IsDynamicPIEPackagePending())
-		{
-			// Package is a dynamic PIE package with pending external objects still loading, mimic same behavior as if it was AsyncLoad
-			Result.Package = nullptr;
-		}
+			if (Result.Package && Result.Package->IsDynamicPIEPackagePending())
+			{
+				// Package is a dynamic PIE package with pending external objects still loading, mimic same behavior as if it was AsyncLoad
+				Result.Package = nullptr;
+			}
 #endif
-		Result.Linker = FLinkerLoad::FindExistingLinkerForPackage(Result.Package);
+			Result.Linker = FLinkerLoad::FindExistingLinkerForPackage(Result.Package);
 
-		Result.StreamingLevel = FLevelUtils::FindStreamingLevel(World, LevelVisibility.PackageName);
-		Result.bLevelExists = (Result.Linker != nullptr) || (Result.StreamingLevel != nullptr);
+			Result.StreamingLevel = FLevelUtils::FindStreamingLevel(World, InPackageName);
+			Result.bLevelExists = (Result.Linker != nullptr) || (Result.StreamingLevel != nullptr);
 
-		if (!Result.bLevelExists)
-		{
-			Result.bLevelExists = FLevelUtils::IsValidStreamingLevel(World, *PackageNameStr);
-			
 			if (!Result.bLevelExists)
 			{
-				Result.bLevelExists = (!FPackageName::IsMemoryPackage(PackageNameStr) && FPackageName::DoesPackageExist(LevelVisibility.FileName.ToString()));
+				Result.bLevelExists = FLevelUtils::IsValidStreamingLevel(World, *PackageNameStr);
+
+				if (!Result.bLevelExists)
+				{
+					Result.bLevelExists = (!FPackageName::IsMemoryPackage(PackageNameStr) && FPackageName::DoesPackageExist(LevelVisibility.FileName.ToString()));
+				}
 			}
+		};
+
+		FindStreamingLevel(LevelVisibility.PackageName);
+
+		// If the level is not found, try resolving it using the optional LevelVisibility.CookPackageName.
+		// This is useful when the in-memory PackageName differs from the cooked package name.
+		// A common example is when a PIE client sends PIE memory-generated packages to a cooked server.
+		if (!Result.bLevelExists && (!LevelVisibility.CookPackageName.IsNone() && LevelVisibility.CookPackageName != LevelVisibility.PackageName))
+		{
+			FindStreamingLevel(LevelVisibility.CookPackageName);
 		}
+
 
 		return Result;
 	}

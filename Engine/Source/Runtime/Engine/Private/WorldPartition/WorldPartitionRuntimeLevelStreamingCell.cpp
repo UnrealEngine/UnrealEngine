@@ -62,6 +62,16 @@ bool UWorldPartitionRuntimeLevelStreamingCell::HasActors() const
 }
 
 #if WITH_EDITOR
+FName UWorldPartitionRuntimeLevelStreamingCell::GetCookPackageName() const
+{
+	if (UWorld* World = GetOwningWorld())
+	{
+		const FString CookPackageName = FString::Printf(TEXT("%s/%s/%s"), *UWorld::RemovePIEPrefix(World->GetPackage()->GetName()), FPackageName::GetGeneratedPackageSubPath(), *GetName());
+		return FName(CookPackageName);
+	}
+	return NAME_None;
+}
+
 TSet<FName> UWorldPartitionRuntimeLevelStreamingCell::GetActorPackageNames() const
 {
 	TSet<FName> Actors;

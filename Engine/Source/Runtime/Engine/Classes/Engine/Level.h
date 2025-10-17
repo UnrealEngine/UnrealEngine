@@ -1545,6 +1545,10 @@ private:
 	void OnMultipleLSAsPopupClicked();
 	void OnMultipleLSAsPopupDismissed();
 
+	/** Returns the optional cook package name (used by FUpdateLevelVisibilityLevelInfo) */
+	ENGINE_API FName GetCookPackageName() const;
+	friend struct FUpdateLevelVisibilityLevelInfo;
+
 #endif // WITH_EDITOR
 };
 

@@ -46,7 +46,7 @@ struct TStructOpsTypeTraits<FNetLevelVisibilityTransactionId> : public TStructOp
 	};
 };
 
-/** This structure is used to pass arguments to ServerUpdateLevelVisibilty() and ServerUpdateMultipleLevelsVisibility() server RPC functions */
+/** This structure is used to pass arguments to ServerUpdateLevelVisibility() and ServerUpdateMultipleLevelsVisibility() server RPC functions */
 USTRUCT()
 struct FUpdateLevelVisibilityLevelInfo
 {
@@ -54,6 +54,7 @@ struct FUpdateLevelVisibilityLevelInfo
 
 	FUpdateLevelVisibilityLevelInfo()
 		: PackageName(NAME_None)
+		, CookPackageName(NAME_None)
 		, FileName(NAME_None)
 		, bIsVisible(false)
 		, bTryMakeVisible(false)
@@ -71,6 +72,12 @@ struct FUpdateLevelVisibilityLevelInfo
 	/** The name of the package for the level whose status changed. */
 	UPROPERTY()
 	FName PackageName;
+
+	/** The name of the cook package for the level whose status changed (can be none). 
+	  * Can be used as a fallback for PackageName when a PIE client connects to a cooked server to update level visiblity.
+	  */
+	UPROPERTY()
+	FName CookPackageName;
 
 	/** The name / path of the asset file for the level whose status changed. */
 	UPROPERTY()

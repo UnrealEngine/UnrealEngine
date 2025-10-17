@@ -2792,6 +2792,12 @@ void ULevel::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 	}
 } 
 
+FName ULevel::GetCookPackageName() const
+{
+	UWorldPartitionRuntimeCell* Cell = WorldPartitionRuntimeCell.Get();
+	return Cell ? Cell->GetCookPackageName() : NAME_None;
+}
+
 #endif // WITH_EDITOR
 
 void ULevel::MarkLevelBoundsDirty()
