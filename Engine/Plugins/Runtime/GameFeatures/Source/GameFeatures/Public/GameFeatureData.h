@@ -4,6 +4,7 @@
 
 #include "Engine/DataAsset.h"
 #include "GameFeatureAction.h"
+#include "Engine/ExternalObjectAndActorDependencyGatherer.h" // For IExternalAssetPathsProvider
 
 #include "GameFeatureData.generated.h"
 
@@ -14,6 +15,28 @@ struct FPrimaryAssetTypeInfo;
 struct FExternalDataLayerUID;
 
 struct FAssetData;
+
+#if WITH_EDITOR
+
+class FPathTree;
+class FGameFeatureDataExternalAssetsPathCache : public IExternalAssetPathsProvider
+{
+	TMultiMap<FName, FName> PerLevelAssetDirectories;
+	TMap<FName, FString> GameFeatureDataAssetsToMountPoint;
+	TSet<FName> AllLevels;
+	bool bCacheIsUpToDate = false;
+	FDelegateHandle OnPathAddedDelegateHandle;
+
+public:
+		
+	FGameFeatureDataExternalAssetsPathCache();
+	virtual ~FGameFeatureDataExternalAssetsPathCache();
+
+	void OnPathsAdded(TConstArrayView<FStringView>);
+	void UpdateCache(const FUpdateCacheContext& Context) override;
+	TArray<FName> GetPathsForPackage(FName LevelPath) override;
+};
+#endif
 
 /** Data related to a game feature, a collection of code and content that adds a separable discrete feature to the game */
 UCLASS(MinimalAPI)
@@ -93,9 +116,6 @@ public:
 
 private:
 #if WITH_EDITOR
-	static UE_API void GetContentBundleGuids(const FAssetData& Asset, TArray<FGuid>& OutContentBundleGuids);
-	static UE_API FName GetContentBundleGuidsAssetRegistryTagPrivate();
-
 	UFUNCTION()
 	UE_API TArray<UClass*> GetDisallowedActions() const;
 #endif

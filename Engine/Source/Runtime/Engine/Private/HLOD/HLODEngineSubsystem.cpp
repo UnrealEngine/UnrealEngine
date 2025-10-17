@@ -198,16 +198,10 @@ void UHLODEngineSubsystem::OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext
 class FHLODDependencyGatherer : public IAssetDependencyGatherer
 {
 public:
-	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState,
-		TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc,
-		TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies,
-		TArray<FString>& OutDependencyDirectories) const override;
+	virtual void GatherDependencies(FGatherDependenciesContext& Context) const override;
 };
 
-void FHLODDependencyGatherer::GatherDependencies(const FAssetData& AssetData,
-	const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc,
-	TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies,
-	TArray<FString>& OutDependencyDirectories) const
+void FHLODDependencyGatherer::GatherDependencies(FGatherDependenciesContext& Context) const
 {
 	if (!GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages)
 	{
@@ -221,18 +215,18 @@ void FHLODDependencyGatherer::GatherDependencies(const FAssetData& AssetData,
 
 	// TODO: GetHLODPackageName is usually constructed from the World's packagename, but this can be replaced by ULevelStreaming::PackageNameToLoad
 	// We need to write the list of LevelStreaming PackageNameToLoad into the AssetData so we can read it from here.
-	FString Wildcard = Utilities->GetWildcardOfHLODPackagesForPackage(AssetData.PackageName.ToString());
+	FString Wildcard = Utilities->GetWildcardOfHLODPackagesForPackage(Context.GetAssetData().PackageName.ToString());
 	FARFilter PossibleAssetsFilter;
 	PossibleAssetsFilter.PackagePaths.Add(FName(FPathViews::GetPath(Wildcard)));
 	TArray<FAssetData> FilteredAssets;
-	AssetRegistryState.GetAssets(CompileFilterFunc(PossibleAssetsFilter), {}, FilteredAssets);
+	Context.GetAssetRegistryState().GetAssets(Context.CompileFilter(PossibleAssetsFilter), {}, FilteredAssets);
 	FString PackageName;
 	for (const FAssetData& FilteredAsset : FilteredAssets)
 	{
 		FilteredAsset.PackageName.ToString(PackageName);
 		if (PackageName.MatchesWildcard(Wildcard))
 		{
-			OutDependencies.Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName,
+			Context.GetOutDependencies().Emplace(IAssetDependencyGatherer::FGathereredDependency{ FilteredAsset.PackageName,
 				UE::AssetRegistry::EDependencyProperty::Game | UE::AssetRegistry::EDependencyProperty::Build });
 		}
 	}
