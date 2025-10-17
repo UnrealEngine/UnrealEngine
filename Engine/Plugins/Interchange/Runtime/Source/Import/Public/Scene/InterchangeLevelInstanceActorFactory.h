@@ -25,8 +25,9 @@ public:
 	// Interchange factory base interface begin
 
 	UE_API virtual UClass* GetFactoryClass() const override;
-
 	UE_API virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override;
+	// For a level reimport, returns the LevelInstance actor created on the previous import if found
+	UE_API virtual UObject* GetObjectToReimport(UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////

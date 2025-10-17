@@ -8,6 +8,8 @@
 
 #include "InterchangeSceneImportAsset.generated.h"
 
+#define UE_API INTERCHANGEENGINE_API
+
 class UInterchangeAssetImportData;
 class UInterchangeFactoryBaseNode;
 class ULevel;
@@ -20,7 +22,7 @@ class UInterchangeSceneImportAsset : public UObject, public IInterface_AssetUser
 {
 	GENERATED_BODY()
 
-	INTERCHANGEENGINE_API virtual ~UInterchangeSceneImportAsset();
+	UE_API virtual ~UInterchangeSceneImportAsset();
 
 public:
 #if WITH_EDITORONLY_DATA
@@ -34,25 +36,25 @@ public:
 #endif // #if WITH_EDITORONLY_DATA
 
 	//~ Begin UObject Interface
-	INTERCHANGEENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	INTERCHANGEENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	INTERCHANGEENGINE_API virtual void PostLoad() override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject Interface
 
 	//~ Begin IInterface_AssetUserData Interface
-	INTERCHANGEENGINE_API virtual void AddAssetUserData( UAssetUserData* InUserData ) override;
-	INTERCHANGEENGINE_API virtual void RemoveUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
-	INTERCHANGEENGINE_API virtual UAssetUserData* GetAssetUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
-	INTERCHANGEENGINE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	UE_API virtual void AddAssetUserData( UAssetUserData* InUserData ) override;
+	UE_API virtual void RemoveUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
+	UE_API virtual UAssetUserData* GetAssetUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
+	UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
 	//~ End IInterface_AssetUserData Interface
 
 #if WITH_EDITOR
-	INTERCHANGEENGINE_API void RegisterWorldRenameCallbacks();
+	UE_API void RegisterWorldRenameCallbacks();
 #endif
 
 	/** Updates the SceneObjects cache based on the node container stored in AssetImportData */
-	INTERCHANGEENGINE_API void UpdateSceneObjects();
+	UE_API void UpdateSceneObjects();
 
 	/**
 	 * Returns the UObject which asset path is '//PackageName.AssetName[:SubPathString]'.
@@ -62,7 +64,7 @@ public:
 	 * @param AssetName: Asset name of the actual object to reimport
 	 * @param SubPathString: Optional subobject name
 	 */
-	INTERCHANGEENGINE_API UObject* GetSceneObject(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
+	UE_API UObject* GetSceneObject(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
 
 	/**
 	 * Returns the factory node associated with the asset which path is '//PackageName.AssetName[:SubPathString]'.
@@ -72,13 +74,19 @@ public:
 	 * @param AssetName: Asset name of the actual object to reimport
 	 * @param SubPathString: Optional subobject name
 	 */
-	INTERCHANGEENGINE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
-	
-	INTERCHANGEENGINE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FSoftObjectPath& ObjectPath) const;
+	UE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
 
-	INTERCHANGEENGINE_API void GetSceneSoftObjectPaths(TArray<FSoftObjectPath>& SoftObjectPaths) const;
+	/**
+	 * Returns the array of factory nodes corresponding to the given class.
+	 * @param Class: Class to be looked for
+	 */
+	UE_API TArray<const UInterchangeFactoryBaseNode*> GetFactoryNodesOfClass(const UClass* Class) const;
 
-	INTERCHANGEENGINE_API bool ContainsObject(const FSoftObjectPath& SoftObjectPath) const;
+	UE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FSoftObjectPath& ObjectPath) const;
+
+	UE_API void GetSceneSoftObjectPaths(TArray<FSoftObjectPath>& SoftObjectPaths) const;
+
+	UE_API bool ContainsObject(const FSoftObjectPath& SoftObjectPath) const;
 
 private:
 
@@ -105,3 +113,5 @@ private:
 	TMap< FSoftObjectPath, FString > SceneObjects;
 #endif // #if WITH_EDITORONLY_DATA
 };
+
+#undef UE_API

@@ -366,18 +366,7 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		};
 
 	//Check if the node reference a map
-	const bool bRefObjectIsMap = [this]()
-		{
-			FSoftObjectPath Reference;
-			if (FactoryNode->GetCustomReferenceObject(Reference))
-			{
-				if (UObject* RefObj = Reference.TryLoad())
-				{
-					return RefObj->IsA<UWorld>();
-				}
-			}
-			return false;
-		}();
+	const bool bRefObjectIsMap = FactoryNode->GetObjectClass()->IsChildOf<UWorld>();
 
 	//If the factory node is disable see if there is an existing UObject for it
 	if (!FactoryNode->IsEnabled())
@@ -576,6 +565,8 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		FactoryNode->SetCustomReferenceObject(FSoftObjectPath(ExistingAsset));
 		if (bSkipObjectNoReplace)
 		{
+			// #interchange_levelinstance_rework: Need better way to indicate that actors should not be added to level
+			FactoryNode->SetSkipNodeImport();
 			return;
 		}
 

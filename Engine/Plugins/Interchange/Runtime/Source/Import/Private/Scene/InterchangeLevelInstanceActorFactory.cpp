@@ -9,6 +9,7 @@
 #include "InterchangeLevelFactoryNode.h"
 #include "InterchangeLevelInstanceActorFactoryNode.h"
 #include "InterchangeManager.h"
+#include "InterchangeSceneImportAsset.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -21,6 +22,49 @@
 UClass* UInterchangeLevelInstanceActorFactory::GetFactoryClass() const
 {
 	return ALevelInstance::StaticClass();
+}
+
+UObject* UInterchangeLevelInstanceActorFactory::GetObjectToReimport(UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString)
+{
+	// #interchange_levelinstance_rework
+	// The code below only works when associated with the UInterchangeGenericLevelPipeline and
+	// the current implementation with only one LevelInstance actor
+
+	// If this is a level reimport, try to find the level instance of the previous import
+	if (ReimportObject && FactoryNode.IsA<UInterchangeLevelInstanceActorFactoryNode>())
+	{
+		if (UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(ReimportObject))
+		{
+			// If reimporting with the same file, the InterchangeSceneImportAsset should be able to return the level of the previous import
+			if (UObject* ObjectToReimport = SceneImportAsset->GetSceneObject(PackageName, AssetName, SubPathString))
+			{
+				return ObjectToReimport;
+			}
+
+			TArray<const UInterchangeFactoryBaseNode*> FacoryNodes = SceneImportAsset->GetFactoryNodesOfClass(UInterchangeLevelInstanceActorFactoryNode::StaticClass());
+			ensure(FacoryNodes.Num() < 2);
+
+			// If reimporting with a new file, return the LevelInstance actor of the previous import if any
+			if (FacoryNodes.Num() == 1)
+			{
+				const UInterchangeLevelInstanceActorFactoryNode* ActorFactoryNode = Cast<UInterchangeLevelInstanceActorFactoryNode>(FacoryNodes[0]);
+
+				if (ensure(ActorFactoryNode))
+				{
+					FSoftObjectPath ObjectPath;
+					ensure(ActorFactoryNode->GetCustomReferenceObject(ObjectPath));
+
+					UObject* ObjectToReimport = ObjectPath.TryLoad();
+					ensure(ObjectToReimport);
+
+					return ObjectToReimport;
+				}
+
+			}
+		}
+	}
+
+	return Super::GetObjectToReimport(ReimportObject, FactoryNode, PackageName, AssetName, SubPathString);
 }
 
 UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams)
@@ -64,6 +108,20 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 	if (!ReferenceWorld)
 	{
 		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot load a valid Reference UWorld."));
+		return nullptr;
+	}
+
+	// #interchange_levelinstance_rework
+	// If the reference world is loaded in the editor, do not create a level instance
+	// This scenario needs to be properly implemented
+	if (bIsReimport && ReferenceWorld == (UWorld*)GWorld)
+	{
+		UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
+		Message->SourceAssetName = CreateSceneObjectsParams.SourceData ? CreateSceneObjectsParams.SourceData->GetFilename() : TEXT("");
+		Message->DestinationAssetName = CreateSceneObjectsParams.ObjectName;
+		Message->AssetType = ReferenceLevelFactoryNode->GetObjectClass();
+		Message->Text = NSLOCTEXT("ImportSceneObject_GameThread", "SkipLevelInstance", "Reimporting a level instance in the level it references. No LevelInstance will be created or updated.");
+		
 		return nullptr;
 	}
 

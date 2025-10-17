@@ -200,7 +200,8 @@ UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchan
 		return nullptr;
 	}
 
-	AActor* SpawnedActor = ActorHelper::SpawnFactoryActor(CreateSceneObjectsParams);
+	FText OutReason;
+	AActor* SpawnedActor = ActorHelper::SpawnFactoryActor(CreateSceneObjectsParams, OutReason);
 
 	if (SpawnedActor)
 	{
@@ -231,6 +232,14 @@ UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchan
 		ProcessTags(FactoryNode, SpawnedActor);
 
 		ProcessLayerNames(FactoryNode, SpawnedActor);
+	}
+	else if (!OutReason.IsEmpty())
+	{
+		UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
+		Message->SourceAssetName = CreateSceneObjectsParams.SourceData->GetFilename();
+		Message->DestinationAssetName = CreateSceneObjectsParams.ObjectName;
+		Message->AssetType = FactoryNode->GetObjectClass();
+		Message->Text = OutReason;
 	}
 
 	return SpawnedActor;
