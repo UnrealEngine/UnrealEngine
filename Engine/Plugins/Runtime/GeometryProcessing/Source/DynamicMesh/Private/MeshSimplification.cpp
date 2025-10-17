@@ -689,7 +689,8 @@ template <typename QuadricErrorType>
 void TMeshSimplification<QuadricErrorType>::Precompute(bool bMeshIsClosed)
 {
 	bHaveBoundary = false;
-	IsBoundaryVtxCache.SetNum(Mesh->MaxVertexID());
+	IsBoundaryVtxCache.Reset();
+	IsBoundaryVtxCache.SetNumZeroed(Mesh->MaxVertexID());
 	if (bMeshIsClosed == false)
 	{
 		for (int eid : Mesh->BoundaryEdgeIndicesItr())
