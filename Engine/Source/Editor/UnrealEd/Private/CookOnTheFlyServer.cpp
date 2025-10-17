@@ -10463,7 +10463,8 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			SavePackageContext.PackageWriterCapabilities = PackageWriter.GetCookCapabilities();
 
 			ICookArtifactReader& Reader = *SavePackageContext.ArtifactReader;
-			Reader.Initialize();
+			bool bCleanBuild = CookInfo.bFullBuild && !CookInfo.bWorkerOnSharedSandbox;
+			Reader.Initialize(bCleanBuild);
 
 			if (!PlatformContext.bWorkerOnSharedSandbox)
 			{
