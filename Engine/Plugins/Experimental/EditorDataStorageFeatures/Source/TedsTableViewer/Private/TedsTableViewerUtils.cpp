@@ -16,10 +16,16 @@
 namespace UE::Editor::DataStorage::TableViewerUtils
 {
 	static FName TableViewerWidgetTableName("Editor_TableViewerWidgetTable");
+	static FName TableViewerWidgetHierarchyName("TableViewerWidgetHierarchy");
 
 	FName GetWidgetTableName()
 	{
 		return TableViewerWidgetTableName;
+	}
+
+	FName GetWidgetHierarchyName()
+	{
+		return TableViewerWidgetHierarchyName;
 	}
 	
 	// TEDS UI TODO: Maybe the widget can specify a user facing name derived from the matched columns instead of trying to find the longest matching name
@@ -173,7 +179,7 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	}
 }
 
-void UTypedElementTableViewerFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+void UTedsTableViewerFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
 	const TableHandle BaseWidgetTable = DataStorage.FindTable(FName(TEXT("Editor_WidgetTable")));
@@ -185,4 +191,16 @@ void UTypedElementTableViewerFactory::RegisterTables(UE::Editor::DataStorage::IC
 				FTypedElementRowReferenceColumn::StaticStruct()
 			}, TableViewerUtils::TableViewerWidgetTableName);
 	}
+}
+
+void UTedsTableViewerFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FHierarchyRegistrationParams Params
+	{
+		.Name = TableViewerUtils::GetWidgetHierarchyName()
+	};
+
+	DataStorage.RegisterHierarchy(Params);
 }

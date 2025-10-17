@@ -36,7 +36,7 @@ public:
 };
 
 USTRUCT()
-struct FTypeInfoWidgetConstructor : public FTypedElementWidgetConstructor
+struct FTypeInfoWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
@@ -46,10 +46,14 @@ public:
 
 protected:
 	UE_API explicit FTypeInfoWidgetConstructor(const UScriptStruct* InTypeInfo);
-	UE_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	UE_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	
+	UE_API virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	
 	UE_API TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
@@ -57,8 +61,7 @@ protected:
 
 protected:
 
-	// Whether the widget created by this constructor should be icon or text
-	bool bUseIcon;
+	static TSharedRef<SWidget> CreateTextWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
 };
 
 #undef UE_API

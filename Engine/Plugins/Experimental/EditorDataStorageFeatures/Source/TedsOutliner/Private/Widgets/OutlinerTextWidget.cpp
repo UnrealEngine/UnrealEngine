@@ -4,6 +4,7 @@
 
 #include "ActorEditorUtils.h"
 #include "ITedsTableViewer.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
@@ -78,18 +79,18 @@ namespace UE::Editor::Outliner::TextWidget::Private
 			});
 
 			// The table viewer, if present, is the parent widget of our widget row
-			if (FTableRowParentColumn* ParentColumn = DataStorage->GetColumn<FTableRowParentColumn>(WidgetRow))
+
+			DataStorage::FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(DataStorage::TableViewerUtils::GetWidgetHierarchyName());
+			DataStorage::RowHandle ParentRow = DataStorage->GetParentRow(WidgetHierarchy, WidgetRow);
+
+			if (DataStorage->IsRowAvailable(ParentRow))
 			{
-				if (DataStorage->IsRowAvailable(ParentColumn->Parent))
+				// Bind to selection change on the table viewer
+				if (DataStorage::FTableViewerSelectionChangedColumn* SelectionChangedColumn =
+					DataStorage->GetColumn<DataStorage::FTableViewerSelectionChangedColumn>(ParentRow))
 				{
-					// Bind to selection change on the table viewer
-					if (DataStorage::FTableViewerSelectionChangedColumn* SelectionChangedColumn =
-						DataStorage->GetColumn<DataStorage::FTableViewerSelectionChangedColumn>(ParentColumn->Parent))
-					{
-						SelectionChangedColumn->OnSelectionChanged.AddSP(this, &SOutlinerEditableTextWidget::OnTableViewerSelectionChanged, ParentColumn->Parent);
-					}
+					SelectionChangedColumn->OnSelectionChanged.AddSP(this, &SOutlinerEditableTextWidget::OnTableViewerSelectionChanged, ParentRow);
 				}
-				
 			}
 		}
 

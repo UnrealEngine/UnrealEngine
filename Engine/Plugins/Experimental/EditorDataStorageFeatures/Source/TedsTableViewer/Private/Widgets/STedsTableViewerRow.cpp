@@ -11,6 +11,7 @@
 #include "TedsDropOperations.h"
 #include "TedsDropOperationsUtility.h"
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
 #include "Widgets/STedsTableViewer.h"
 
 #define LOCTEXT_NAMESPACE "TedsTableViewerRow"
@@ -80,10 +81,11 @@ namespace UE::Editor::DataStorage
 		{
 			auto WidgetRowSetupDelegate = [this] (ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
 			{
-				InStorage.AddColumn(InUIRowHandle, FTableRowParentColumn{ .Parent = ParentWidgetRowHandle });
 				// Currently only this column is needed (not FExternalWidgetExclusiveSelectionColumn) since the double-click action will automatically
 				// deselect all and select only the desired row. 
 				InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn { .IsSelected = FIsSelected::CreateSP(this, &STedsTableViewerRow::IsSelected)});
+				const FHierarchyHandle WidgetHierarchy = InStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+				InStorage.SetParentRow(WidgetHierarchy, InUIRowHandle, ParentWidgetRowHandle);
 			};
 
 			if (TSharedPtr<SWidget> RowWidget = Column->ConstructRowWidget(Item, WidgetRowSetupDelegate))

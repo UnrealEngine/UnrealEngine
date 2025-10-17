@@ -8,6 +8,7 @@
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
@@ -78,11 +79,10 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 	{
 		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 		FAttributeBinder RowBinder(TargetRow, DataStorage);
-		RowHandle ParentWidgetRowHandle = InvalidRowHandle;
-		if (FTableRowParentColumn* ParentWidgetRow = DataStorage->GetColumn<FTableRowParentColumn>(WidgetRow))
-		{
-			ParentWidgetRowHandle = ParentWidgetRow->Parent;
-		}
+
+		FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+		RowHandle ParentWidgetRowHandle = DataStorage->GetParentRow(WidgetHierarchy, WidgetRow);
+		
 		FAttributeBinder ParentWidgetRowBinder(ParentWidgetRowHandle, DataStorage);
 
 		constexpr float BorderPadding = 1.f;

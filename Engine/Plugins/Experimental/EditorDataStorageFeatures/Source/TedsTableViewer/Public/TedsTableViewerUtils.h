@@ -23,6 +23,10 @@ struct FSlateBrush;
 namespace UE::Editor::DataStorage::TableViewerUtils
 {
 	TEDSTABLEVIEWER_API FName GetWidgetTableName();
+
+	// Get the name of the widget hierarchy for table viewer widgets
+	// This hierarchy currently contains the relationship between the row containing the table viewer itself and individual cell widgets in that table viewer
+	TEDSTABLEVIEWER_API FName GetWidgetHierarchyName();
 	
 	// Find the longest matching common column name given a list of columns
 	TEDSTABLEVIEWER_API FName FindLongestMatchingName(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes, int32 DefaultNameIndex);
@@ -39,13 +43,14 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 } // namespace UE::Editor::DataStorage::TableViewerUtils
 
 UCLASS()
-class UTypedElementTableViewerFactory : public UEditorDataStorageFactory
+class UTedsTableViewerFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
-	~UTypedElementTableViewerFactory() override = default;
+	~UTedsTableViewerFactory() override = default;
 
 	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };
 

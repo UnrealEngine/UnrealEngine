@@ -52,7 +52,7 @@ struct FTedsTableViewerSelectionChangedColumn : public FEditorDataStorageColumn
  * Column on the table viewer row with the delegate that executes to rename the selected rows
  * TEDS UI TODO: Can we use a generic column for actions/events instead of one hardcoded for rename?
  */
-USTRUCT(meta = (DisplayName = "On Table Viewer selection changed"))
+USTRUCT(meta = (DisplayName = "Table Viewer rename event"))
 struct FTedsTableViewerRenameSelectionColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()

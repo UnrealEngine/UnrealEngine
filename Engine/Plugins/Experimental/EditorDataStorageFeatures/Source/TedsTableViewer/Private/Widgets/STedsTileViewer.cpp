@@ -10,6 +10,7 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Styling/StyleColors.h"
@@ -29,8 +30,11 @@ namespace UE::Editor::DataStorage
 		// TODO: Have a better "default" widget for tiles instead of the default cell widget purpose
 		if (!WidgetPurpose.IsSet())
 		{
-			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-			WidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+			if (IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName))
+			{
+				WidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+			}
+			
 		}
 		
 		// While we might have columns for the widget constructor, we don't want to display any UI columns since that doesn't make sense
@@ -99,20 +103,21 @@ namespace UE::Editor::DataStorage
 			return false;
 		};
 	
-		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		if (IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName))
+		{
+			RowHandle WidgetPurposeRow = StorageUi->FindPurpose(WidgetPurpose);
+
+			if (Columns.IsEmpty())
+			{
+				StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
+			}
+			else
+			{
+				StorageUi->CreateWidgetConstructors(WidgetPurposeRow, IUiProvider::EMatchApproach::ExactMatch, Columns,
+					FMetaDataView(), AssignWidgetToColumn);
+			}
+		}
 		
-		RowHandle WidgetPurposeRow = StorageUi->FindPurpose(WidgetPurpose);
-
-		if (Columns.IsEmpty())
-		{
-			StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
-		}
-		else
-		{
-			StorageUi->CreateWidgetConstructors(WidgetPurposeRow, IUiProvider::EMatchApproach::ExactMatch, Columns,
-				FMetaDataView(), AssignWidgetToColumn);
-		}
-
 		if (Column)
 		{
 			Model->AddCustomRowWidget(Column.ToSharedRef());
@@ -197,7 +202,8 @@ namespace UE::Editor::DataStorage
 			RowWidget = Column->ConstructRowWidget(InItem,
 				[&](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
 				{
-					DataStorage.AddColumn(WidgetRow, FTableRowParentColumn{ .Parent = GetWidgetRowHandle() });
+					FHierarchyHandle WidgetHierarchy = DataStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+					DataStorage.SetParentRow(WidgetHierarchy, WidgetRow, GetWidgetRowHandle());
 					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle) });
 					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle) });
 				});
