@@ -224,6 +224,16 @@ FBuildServiceInstance::~FBuildServiceInstance()
 void
 FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& OnConnectionComplete)
 {
+	const FString Host = Settings.GetHost();
+	if (Host.IsEmpty() || (Host == TEXT("None")))
+	{
+		if (OnConnectionComplete)
+		{
+			OnConnectionComplete(EConnectionState::ConnectionFailed, EConnectionFailureReason::MissingHost);
+		}
+		return;
+	}
+
 	if (ConnectionState.exchange(EConnectionState::ConnectionInProgress, std::memory_order_relaxed) == EConnectionState::ConnectionInProgress)
 	{
 		if (OnConnectionComplete)

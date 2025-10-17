@@ -694,6 +694,10 @@ bool FDesktopPlatformBase::InvokeUnrealBuildToolSync(const FString& InCmdLinePar
 
 
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+	if (ProcHandle.IsValid())
+	{
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
 
 	return bInvoked;
 }
@@ -1236,12 +1240,26 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 		OutReturnCode = -1;
 		FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
 		FPlatformProcess::TerminateProc(ProcHandle);
+		if (ProcHandle.IsValid())
+		{
+			FPlatformProcess::CloseProc(ProcHandle);
+		}
+
 		return false;
 	}
 
-	bool bGotReturnCode = FPlatformProcess::GetProcReturnCode(ProcHandle, &OutReturnCode);		
-	check(bGotReturnCode);
+	if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &OutReturnCode))
+	{
+		// OidcToken can throw exceptions, and in those cases on Mac & Linux, we don't
+		// get a return code.  Windows always produces a return code.  Indicate it was invoked
+		// but yield a return code of -1.
+		OutReturnCode = -1;
+	}
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+	if (ProcHandle.IsValid())
+	{
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
 
 	return bInvoked;
 }
@@ -1267,8 +1285,13 @@ bool FDesktopPlatformBase::InvokeOidcTokenToolSync(const FText& Description, con
 			FPlatformProcess::Sleep(0.1f);
 		}		
 		bInvoked = true;
-		bool bGotReturnCode = FPlatformProcess::GetProcReturnCode(ProcHandle, &OutReturnCode);		
-		check(bGotReturnCode);
+		if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &OutReturnCode))
+		{
+			// OidcToken can throw exceptions, and in those cases on Mac & Linux, we don't
+			// get a return code.  Windows always produces a return code.  Indicate it was invoked
+			// but yield a return code of -1.
+			OutReturnCode = -1;
+		}
 	}
 	else
 	{
@@ -1279,6 +1302,10 @@ bool FDesktopPlatformBase::InvokeOidcTokenToolSync(const FText& Description, con
 
 
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
+	if (ProcHandle.IsValid())
+	{
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
 
 	return bInvoked;
 }

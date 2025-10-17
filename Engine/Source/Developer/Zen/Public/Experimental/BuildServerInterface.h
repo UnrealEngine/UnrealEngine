@@ -70,6 +70,7 @@ public:
 
 	enum class EConnectionFailureReason
 	{
+		MissingHost,
 		FailedToResolveHost,
 		FailedToAcquireAccessToken,
 		UnexpectedState,
