@@ -39,6 +39,7 @@ public:
 	virtual bool HasCustomViewportFocus() const override;
 	virtual FBox ComputeCustomViewportFocus() const override;
 	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
+	virtual void ModeTick(float DeltaTime) override;
 	//~End UEdMode interface
 
 	UPCGInteractiveToolSettings* GetCurrentToolSettings() const;
@@ -67,4 +68,5 @@ private:
 	// 	const TFunction<bool(UInteractiveToolManager*, EToolSide)>& IsActionChecked) const;
 
 	bool bIsToolActive = false;
+	bool bEnteredToolSinceLastTick = false;
 };
