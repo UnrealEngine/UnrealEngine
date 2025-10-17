@@ -44,6 +44,11 @@ static TAutoConsoleVariable<int32> CVarImgMediaFrameInvalidationMaxCount(
 	2,
 	TEXT("Maximum number of cached frames that can be invalidated when missing the latest mips/tiles."));
 
+static TAutoConsoleVariable<int32> CVarImgMediaMaxFrameSequenceGap(
+	TEXT("ImgMedia.MaxFrameSequenceGap"),
+	10000,
+	TEXT("Maximum number of frames that will be filled by empty frames in a sequence when there is a gap in the frame indices of the filenames."));
+
 namespace ImgMediaLoader
 {
 	void CheckAndUpdateImgDimensions(FIntPoint& InOutSequenceDim, const FIntPoint& InNewDim)
@@ -1058,7 +1063,7 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 	}
 
 	int32 LastIndex = -1;
-	FString EmptyString;
+	const int32 MaxSequenceGap = CVarImgMediaMaxFrameSequenceGap.GetValueOnAnyThread();
 	for (const auto& Pair : SortedFoundFiles)
 	{
 		// Can we fill in gaps in the sequence?
@@ -1070,9 +1075,22 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 			// Fill in any gaps from the last frame.
 			if ((LastIndex != -1) && (LastIndex < ThisIndex - 1))
 			{
-				for (int32 Index = LastIndex + 1; Index < ThisIndex; ++Index)
+				// Protect against large gaps that could lead to out of memory allocation.
+				const int32 SequenceGap = (ThisIndex - 1) - LastIndex;
+				if (SequenceGap < MaxSequenceGap)
 				{
-					OutputPaths.Add(EmptyString);
+					for (int32 Index = 0; Index < SequenceGap; ++Index)
+					{
+						const FString EmptyString;
+						OutputPaths.Add(EmptyString);
+					}
+				}
+				else
+				{
+					UE_LOG(LogImgMedia, Warning,
+						TEXT("Loader %p, sequence \"%s\": Ignoring large frame gap (%d frames) from frame %d to %d.")
+						TEXT(" If this is expected, adjust cvar \"ImgMedia.MaxFrameSequenceGap\" (current: %d) accordingly."),
+						this, *SequencePath, SequenceGap, LastIndex, ThisIndex, MaxSequenceGap);
 				}
 			}
 
