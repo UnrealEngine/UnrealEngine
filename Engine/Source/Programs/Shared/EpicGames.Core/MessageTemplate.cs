@@ -229,6 +229,13 @@ namespace EpicGames.Core
 				{
 					string name = format.Substring(offsets[idx].Item1, offsets[idx].Item2);
 
+					// Parse for format specifier
+					int specifierIdx = name.IndexOf(':', 0);
+					if (specifierIdx != -1)
+					{
+						name = name.Substring(0, specifierIdx);
+					}
+
 					int number;
 					if (Int32.TryParse(name, out number))
 					{
