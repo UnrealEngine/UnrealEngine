@@ -351,6 +351,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Media|Output")
 	UE_API void StopCapture(bool bAllowPendingFrameToBeProcess);
 
+	/**
+	 * Implementation of StopCapture that allows providing a callback that's invoked when the capture has completely stopped.
+	 * Some capture implementations (ie. Aja), need a few frames to completely stop the capture, so this method can be used
+	 * to act when the underlying SDK is done shutting down.
+	 */
+	UE_API void StopCapture_Callback(bool bAllowPendingFrameToBeProcess, FSimpleDelegate Callback);
+
 	/** Get the current state of the capture. */
 	UFUNCTION(BlueprintCallable, Category = "Media|Output")
 	virtual EMediaCaptureState GetState() const { return MediaState; }

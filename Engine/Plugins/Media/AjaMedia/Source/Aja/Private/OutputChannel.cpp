@@ -1185,7 +1185,7 @@ namespace AJA
 
 			ThreadLock_PingPongOutputLoop_Memset0(CurrentFrame);
 		
-			AJA_CHECK(Device->WaitForInputOrOutputInterrupt(Channel));
+			Device->WaitForInputOrOutputInterrupt(Channel);
 
 			if (bTraceDebugMarkers)
 			{
@@ -1225,7 +1225,7 @@ namespace AJA
 							TextureTransfer->EndSync(CurrentFrame->VideoBuffer);
 						}
 					}
-					AJA_CHECK(Device->WaitForInputOrOutputInterrupt(Channel));
+					Device->WaitForInputOrOutputInterrupt(Channel);
 				}
 
 				ULWord VBICount = 0;

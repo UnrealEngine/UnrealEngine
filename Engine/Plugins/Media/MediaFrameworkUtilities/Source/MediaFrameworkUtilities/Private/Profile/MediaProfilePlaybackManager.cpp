@@ -771,12 +771,7 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenManagedViewportOutputFromIndex(
 #if WITH_EDITOR
 		if (bAutoRestartCapture)
 		{
-			FRecaptureFunc RestartCaptureFunc = [InMediaOutputIndex, InCaptureOptions, bAutoRestartCapture](UMediaProfilePlaybackManager* InPlaybackManager)
-			{
-				InPlaybackManager->OpenManagedViewportOutputFromIndex(InMediaOutputIndex, InCaptureOptions, bAutoRestartCapture);
-			};
-			
-			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::QueueRestartCapture, RestartCaptureFunc);
+			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::RestartManagedViewportOutput, InCaptureOptions, bAutoRestartCapture);
 		}
 #endif
 		
@@ -908,12 +903,7 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenActiveViewportOutputFromIndex(i
 #if WITH_EDITOR
 		if (bAutoRestartCapture)
 		{
-			FRecaptureFunc RestartCaptureFunc = [InMediaOutputIndex, InCaptureOptions, bAutoRestartCapture](UMediaProfilePlaybackManager* InPlaybackManager)
-			{
-				InPlaybackManager->OpenActiveViewportOutputFromIndex(InMediaOutputIndex, InCaptureOptions, bAutoRestartCapture);
-			};
-			
-			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::QueueRestartCapture, RestartCaptureFunc);
+			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::RestartActiveViewportOutput, InCaptureOptions, bAutoRestartCapture);
 		}
 #endif
 		
@@ -967,12 +957,7 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenRenderTargetOutputFromIndex(int
 #if WITH_EDITOR
 		if (bAutoRestartCapture)
 		{
-			FRecaptureFunc RestartCaptureFunc = [InMediaOutputIndex, InRenderTarget, InCaptureOptions, bAutoRestartCapture](UMediaProfilePlaybackManager* InPlaybackManager)
-			{
-				InPlaybackManager->OpenRenderTargetOutputFromIndex(InMediaOutputIndex, InRenderTarget, InCaptureOptions, bAutoRestartCapture);
-			};
-			
-			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::QueueRestartCapture, RestartCaptureFunc);
+			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::RestartRenderTargetOutput, InRenderTarget, InCaptureOptions, bAutoRestartCapture);
 		}
 #endif
 		
@@ -992,6 +977,53 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenRenderTargetOutput(UMediaOutput
 	
 	int32 MediaOutputIndex = MediaProfile->FindMediaOutputIndex(InMediaOutput);
 	return OpenRenderTargetOutputFromIndex(MediaOutputIndex, InRenderTarget, InCaptureOptions, bAutoRestartCapture);
+}
+
+void UMediaProfilePlaybackManager::RestartActiveViewportOutput(UMediaOutput* InMediaOutput, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture)
+{
+	TWeakObjectPtr<UMediaOutput> WeakMediaOutput = InMediaOutput;
+	auto Callback = [WeakMediaOutput, InCaptureOptions, bAutoRestartCapture](UMediaProfilePlaybackManager* Manager)
+	{
+		TStrongObjectPtr<UMediaOutput> MediaOutput = WeakMediaOutput.Pin();
+
+		if (Manager && MediaOutput)
+		{
+			Manager->OpenActiveViewportOutput(MediaOutput.Get(), InCaptureOptions, bAutoRestartCapture);
+		}
+	};
+	QueueRestartCapture(InMediaOutput, Callback);
+}
+
+void UMediaProfilePlaybackManager::RestartManagedViewportOutput(UMediaOutput* InMediaOutput, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture)
+{
+	TWeakObjectPtr<UMediaOutput> WeakMediaOutput = InMediaOutput;
+	auto Callback = [WeakMediaOutput, InCaptureOptions, bAutoRestartCapture](UMediaProfilePlaybackManager* Manager)
+	{
+		TStrongObjectPtr<UMediaOutput> MediaOutput = WeakMediaOutput.Pin();
+
+		if (Manager && MediaOutput)
+		{
+			Manager->OpenManagedViewportOutput(MediaOutput.Get(), InCaptureOptions, bAutoRestartCapture);
+		}
+	};
+	QueueRestartCapture(InMediaOutput, Callback);
+}
+
+void UMediaProfilePlaybackManager::RestartRenderTargetOutput(UMediaOutput* InMediaOutput, UTextureRenderTarget2D* InRenderTarget, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture)
+{
+	TWeakObjectPtr<UTextureRenderTarget2D> WeakRenderTarget = InRenderTarget;
+	TWeakObjectPtr<UMediaOutput> WeakMediaOutput = InMediaOutput;
+	auto Callback = [WeakRenderTarget, WeakMediaOutput, InCaptureOptions, bAutoRestartCapture](UMediaProfilePlaybackManager* Manager)
+	{
+		TStrongObjectPtr<UTextureRenderTarget2D> RenderTarget = WeakRenderTarget.Pin();
+		TStrongObjectPtr<UMediaOutput> MediaOutput = WeakMediaOutput.Pin();
+
+		if (Manager && RenderTarget && MediaOutput)
+		{
+			Manager->OpenRenderTargetOutput(MediaOutput.Get(), RenderTarget.Get(), InCaptureOptions, bAutoRestartCapture);
+		}
+	};
+	QueueRestartCapture(InMediaOutput, Callback);
 }
 
 bool UMediaProfilePlaybackManager::IsOutputCapturingFromIndex(int32 InMediaOutputIndex) const
@@ -1065,10 +1097,10 @@ TOptional<EMediaCaptureState> UMediaProfilePlaybackManager::GetOutputCaptureStat
 	return GetOutputCaptureStateFromIndex(MediaOutputIndex, bOutHasError);
 }
 
-void UMediaProfilePlaybackManager::CloseOutputFromIndex(int32 InMediaOutputIndex, bool bDestroyCaptureObjects)
+void UMediaProfilePlaybackManager::CloseOutputFromIndex(int32 InMediaOutputIndex, const FCloseOutputArgs& InArgs)
 {
 	using namespace MediaProfilePlaybackManager;
-	
+
 	UMediaProfile* MediaProfile = GetOwningMediaProfile();
 	if (!MediaProfile)
 	{
@@ -1080,7 +1112,7 @@ void UMediaProfilePlaybackManager::CloseOutputFromIndex(int32 InMediaOutputIndex
 	{
 		return;
 	}
-	
+
 	if (!MediaOutputCaptures.Contains(InMediaOutputIndex))
 	{
 		return;
@@ -1089,16 +1121,38 @@ void UMediaProfilePlaybackManager::CloseOutputFromIndex(int32 InMediaOutputIndex
 	UMediaCapture* MediaCapture = MediaOutputCaptures[InMediaOutputIndex];
 
 	constexpr bool bAllowPendingFrameToBeProcessed = false;
-	MediaCapture->StopCapture(bAllowPendingFrameToBeProcessed);
+	MediaCapture->StopCapture_Callback(bAllowPendingFrameToBeProcessed, FSimpleDelegate::CreateUObject(this, &UMediaProfilePlaybackManager::PostStopCapture, InMediaOutputIndex, InArgs));
+}
 
-	if (bDestroyCaptureObjects)
+void UMediaProfilePlaybackManager::PostStopCapture(int32 InMediaOutputIndex, FCloseOutputArgs InArgs)
+{
+	UMediaProfile* MediaProfile = GetOwningMediaProfile();
+	if (!MediaProfile)
 	{
-		ManagedOutputViewports.RemoveAll([MediaOutput](const TSharedPtr<FManagedViewport>& InManagedViewport)
+		return;
+	}
+
+	UMediaOutput* MediaOutput = MediaProfile->GetMediaOutput(InMediaOutputIndex);
+	if (!IsValid(MediaOutput))
+	{
+		return;
+	}
+
+	if (!MediaOutputCaptures.Contains(InMediaOutputIndex))
+	{
+		return;
+	}
+
+	UMediaCapture* MediaCapture = MediaOutputCaptures[InMediaOutputIndex];
+
+	if (InArgs.bDestroyCaptureObjects)
+	{
+		ManagedOutputViewports.RemoveAll([MediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FManagedViewport>& InManagedViewport)
 		{
 			return InManagedViewport->MediaOutput == MediaOutput && InManagedViewport->Consumers.IsEmpty();
 		});
 
-		ActiveOutputViewports.RemoveAll([MediaOutput](const TSharedPtr<FActiveViewport>& InViewport)
+		ActiveOutputViewports.RemoveAll([MediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FActiveViewport>& InViewport)
 		{
 			return InViewport->MediaOutput == MediaOutput;
 		});
@@ -1118,7 +1172,7 @@ void UMediaProfilePlaybackManager::CloseOutputFromIndex(int32 InMediaOutputIndex
 			}
 		}
 #endif
-		
+
 		MediaCapture->OnStateChangedNative.RemoveAll(this);
 		MediaOutputCaptures.Remove(InMediaOutputIndex);
 	}
@@ -1126,9 +1180,11 @@ void UMediaProfilePlaybackManager::CloseOutputFromIndex(int32 InMediaOutputIndex
 #if WITH_EDITOR
 	MediaOutput->OnOutputModified().RemoveAll(this);
 #endif
+
+	InArgs.Callback.ExecuteIfBound();
 }
 
-void UMediaProfilePlaybackManager::CloseOutput(UMediaOutput* InMediaOutput, bool bDestroyCaptureObjects)
+void UMediaProfilePlaybackManager::CloseOutput(UMediaOutput* InMediaOutput, const FCloseOutputArgs& InArgs)
 {
 	UMediaProfile* MediaProfile = GetOwningMediaProfile();
 	if (!MediaProfile)
@@ -1137,7 +1193,7 @@ void UMediaProfilePlaybackManager::CloseOutput(UMediaOutput* InMediaOutput, bool
 	}
 	
 	int32 MediaOutputIndex = MediaProfile->FindMediaOutputIndex(InMediaOutput);
-	CloseOutputFromIndex(MediaOutputIndex, bDestroyCaptureObjects);
+	CloseOutputFromIndex(MediaOutputIndex, InArgs);
 }
 
 UMediaPlayer* UMediaProfilePlaybackManager::FindOrCreateMediaPlayerForIndex(int32 InMediaSourceIndex)
@@ -1371,11 +1427,21 @@ void UMediaProfilePlaybackManager::OnCaptureStateChanged(UMediaCapture* InMediaC
 
 void UMediaProfilePlaybackManager::QueueRestartCapture(UMediaOutput* InMediaOutput, FRecaptureFunc InRestartCaptureFunc)
 {
-	constexpr bool bDestroyCaptureObjects = false;
-	CloseOutput(InMediaOutput, bDestroyCaptureObjects);
-	
 	RestartCaptureFuncs.Add(InRestartCaptureFunc);
-	
+
+	constexpr bool bDestroyCaptureObjects = false;
+
+	FCloseOutputArgs Args;
+	Args.bDestroyCaptureObjects = false;
+	Args.Callback = FSimpleDelegate::CreateUObject(this, &UMediaProfilePlaybackManager::DeferredRestart);
+
+	CloseOutput(InMediaOutput, MoveTemp(Args));
+}
+
+void UMediaProfilePlaybackManager::DeferredRestart()
+{
+	// Not all implementations of MediaCapture implementations have a StopCapture_Future method, 
+	// so we defer to the next tick to make sure those MediaCaptures also have a chance to shutdown before he output is restarted.
 	if (!RestartCapturesTimerHandle.IsValid())
 	{
 #if WITH_EDITOR
@@ -1402,7 +1468,7 @@ void UMediaProfilePlaybackManager::RestartCaptures()
 	RestartCaptureFuncs.Empty();
 	RestartCapturesTimerHandle.Invalidate();
 }
-
+ 
 void UMediaProfilePlaybackManager::Cleanup()
 {
 	TArray<int32> OpenSources;

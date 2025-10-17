@@ -233,7 +233,32 @@ public:
 	 * @return The media capture object, if the capture was started successfully; otherwise, null
 	 */
 	UMediaCapture* OpenRenderTargetOutput(UMediaOutput* InMediaOutput, UTextureRenderTarget2D* InRenderTarget, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
-	
+
+	 /* 
+	 * Restarts a capture of an existing engine viewport for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 */
+	void RestartActiveViewportOutput(UMediaOutput* InMediaOutput, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture = false);
+
+	/**
+	 * Restarts a capture of a managed viewport for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 */
+	void RestartManagedViewportOutput(UMediaOutput* InMediaOutput, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture = false);
+
+	/**
+	 * Restarts a capture of a render target for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InRenderTarget The render target to capture
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 */
+	void RestartRenderTargetOutput(UMediaOutput* InMediaOutput, UTextureRenderTarget2D* InRenderTarget, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture = false);
+
 	/**
 	 * Gets whether there is an active capture for the specified media output index
 	 * @param InMediaOutputIndex The index of the media output within the media profile to check
@@ -264,21 +289,34 @@ public:
 	 */
 	TOptional<EMediaCaptureState> GetOutputCaptureState(UMediaOutput* InMediaOutput, bool& bOutHasError) const;
 	
+	/** Arguments that control what happens when a media output is closed */
+	struct FCloseOutputArgs
+	{
+		/** Indicates that the media capture and all related objects should be destroyed. Set to false if the capture is immediately going to be restarted. */
+		bool bDestroyCaptureObjects;
+
+		/** Some capture implementations can take a few frames to completely stop. When they are completely done, this callback delegate will be invoked. */
+		FSimpleDelegate Callback;
+
+		FCloseOutputArgs()
+			: bDestroyCaptureObjects(true)
+		{
+		}
+	};
+
 	/**
 	 * Closes the capture of the specified media output
-	 * @param InMediaOutputIndex The index of the media output in the media profile to close
-	 * @param bDestroyCaptureObjects Indicates that the media capture and all related objects should be destroyed.
-	 *								 Set to false if the capture is immediately going to be restarted.
+	 * @param InMediaOutputIndex The index of the media output within the media profile
+	 * @param InArgs Arguments that control what happens when the output is stopped.
 	 */
-	void CloseOutputFromIndex(int32 InMediaOutputIndex, bool bDestroyCaptureObjects = true);
+	void CloseOutputFromIndex(int32 InMediaOutputIndex, const FCloseOutputArgs& InArgs = FCloseOutputArgs());
 
 	/**
 	 * Closes the capture of the specified media output
 	 * @param InMediaOutput The media output in the media profile to close
-	 * @param bDestroyCaptureObjects Indicates that the media capture and all related objects should be destroyed.
-	 *								 Set to false if the capture is immediately going to be restarted.
+	 * @param InArgs Arguments that control what happens when the output is stopped.
 	 */
-	void CloseOutput(UMediaOutput* InMediaOutput, bool bDestroyCaptureObjects = true);
+	void CloseOutput(UMediaOutput* InMediaOutput, const FCloseOutputArgs& InArgs = FCloseOutputArgs());
 	
 private:
 	/**
@@ -323,11 +361,17 @@ private:
 	/** Raised when a change to the specified media output has been detected and the capture shout be auto-restarted */
 	void QueueRestartCapture(UMediaOutput* InMediaOutput, FRecaptureFunc InRestartCaptureFunc);
 
+	/** Invoked through QueueRestartCapture when the StopCapture implementation is done. */
+	void DeferredRestart();
+
 	/** Called on the next available tick, restarts any captures that have been queued to auto-restart */
 	void RestartCaptures();
 
 	/** Cleans up all open sources and outputs, and deletes any managed state */
 	void Cleanup();
+
+	/** Handles cleaning up resources and invoking the post StopCapture callback. */
+	void PostStopCapture(int32 InMediaOutputIndex, FCloseOutputArgs InArgs);
 	
 #if WITH_EDITOR
 	/** Raised when a PIE session has started */
