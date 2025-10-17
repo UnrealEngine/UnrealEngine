@@ -2,34 +2,14 @@
 
 #include "BootstrapPackagedGame.h"
 
+#include "Windows/WindowsRedistributableValidation.h"
+
 #define IDI_EXEC_FILE 201
 #define IDI_EXEC_ARGS 202
 #define IDI_EXEC_FILE_ARM64 203
 #define IDI_EXEC_FILE_ARM64EC 204
 #define IDI_EXEC_FILE_OVERRIDE 205
 #define IDI_EXEC_FILE_INCLUDE_GAME_INPUT_REDIST 206
-
-struct VersionInfo
-{
-	DWORD Major = 0;
-	DWORD Minor = 0;
-	DWORD Bld = 0;
-	DWORD Rbld = 0;
-};
-
-// This minimum should match the version installed by
-// Engine/Extras/Redist/en-us/vc_redist.x64.exe
-static const VersionInfo MinRedistVersion = { 14, 44, 35211, 0 };
-static constexpr VersionInfo MinGameInputRedistVersion = { 3, 0, 26100, 6154 };
-
-bool IsVersionValid(const VersionInfo& Version, const VersionInfo& MinVersion)
-{
-	if (Version.Major > MinVersion.Major) return true;
-	if (Version.Major == MinVersion.Major && Version.Minor > MinVersion.Minor) return true;
-	if (Version.Major == MinVersion.Major && Version.Minor == MinVersion.Minor && Version.Bld > MinVersion.Bld) return true;
-	if (Version.Major == MinVersion.Major && Version.Minor == MinVersion.Minor && Version.Bld == MinVersion.Bld && Version.Rbld >= MinVersion.Rbld) return true;
-	return false;
-}
 
 WCHAR* ReadResourceString(HMODULE ModuleHandle, LPCWSTR Name)
 {
