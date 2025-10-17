@@ -543,6 +543,7 @@ TMap<const UsdUtils::FUsdPrimMaterialSlot*, UMaterialInterface*> MeshTranslation
 					UE::FSdfPath MaterialPrimPath{*Slot.MaterialSource};
 
 					bool bMaterialIsDirectReference = false;
+					bool bUsingTwoSidedPreviewSurfaceAsFallback = false;
 
 					// Here we have to pick the "best" material to use as reference, in case we need compatible/TwoSided versions.
 					// They are returned from PrimLinkCache.GetAssetsForPrim in the most recent to least recent order, so
@@ -574,6 +575,7 @@ TMap<const UsdUtils::FUsdPrimMaterialSlot*, UMaterialInterface*> MeshTranslation
 						if (bSidednessMatches)
 						{
 							Material = ExistingMaterial;
+							bUsingTwoSidedPreviewSurfaceAsFallback = false;
 
 							if (bExistingIsDirectReference)
 							{
@@ -590,15 +592,37 @@ TMap<const UsdUtils::FUsdPrimMaterialSlot*, UMaterialInterface*> MeshTranslation
 							{
 								Material = ExistingMaterial;
 								bMaterialIsDirectReference = bExistingIsDirectReference;
+								bUsingTwoSidedPreviewSurfaceAsFallback = false;
 							}
 						}
-						else	// if (!Slot.bMeshIsDoubleSided && bExistingIsTwoSided)
+						else
 						{
-							// We can ignore this case: If we're searching for a one sided material and just ran into
-							// an existing two-sided one we should just keep iterating: If a two-sided material is within
-							// ExistingMaterials, it's one-sided reference material *must* also be in there, so we'll find
-							// something eventually
+							// If we're searching for a one sided material and just ran into an existing two-sided one we
+							// should keep it just in case, but continue iterating: If a two-sided material is within
+							// ExistingMaterials, its one-sided reference material should also be in there, so we'll find
+							// something eventually. The only exception is in case the user manually set a two-sided material
+							// as a one-sided preview surface parent material, which we'll keep track of and warn about
+							if (!Material)
+							{
+								Material = ExistingMaterial;
+							}
+							if (!Slot.bMeshIsDoubleSided && ExistingMaterial && bExistingIsDirectReference && ExistingMaterial->IsTwoSided())
+							{
+								bUsingTwoSidedPreviewSurfaceAsFallback = true;
+							}
 						}
+					}
+
+					if (bUsingTwoSidedPreviewSurfaceAsFallback)
+					{
+						USD_LOG_USERWARNING(FText::Format(
+							LOCTEXT(
+								"TwoSidedAsOneSidedParent",
+								"Using two-sided material '{0}' for a one-sided mesh prim '{1}' as there is no better alternative. Make sure the ReferencePreviewSurfaceMaterial material set on the project settings is one-sided. You can assign a two-sided material on ReferencePreviewSurfaceTwoSidedMaterial instead."
+							),
+							FText::FromString(Material->GetPathName()),
+							FText::FromString(UsdToUnreal::ConvertPath(UsdPrim.GetPrimPath()))
+						));
 					}
 
 					FString PrefixedMaterialHash = Material ? AssetCache.GetHashForAsset(Material) : FString{};

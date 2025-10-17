@@ -4459,7 +4459,7 @@ bool UnrealToUsd::ConvertControlRigSection(
 
 	return true;
 }
+#endif	  // #if USE_USD_SDK && WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 
-#endif	  // #if USE_USD_SDK && WITH_EDITOR
