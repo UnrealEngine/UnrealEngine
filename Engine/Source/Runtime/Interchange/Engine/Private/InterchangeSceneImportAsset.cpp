@@ -306,6 +306,32 @@ const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNode(
 
 	return nullptr;
 }
+TArray<const UInterchangeFactoryBaseNode*> UInterchangeSceneImportAsset::GetFactoryNodesOfClass(const UClass* Class) const
+{
+#if WITH_EDITORONLY_DATA
+	if (!ensure(AssetImportData && Class && Class->IsChildOf(UInterchangeFactoryBaseNode::StaticClass())))
+	{
+		return {};
+	}
+
+	if (UInterchangeBaseNodeContainer* Container = AssetImportData->GetNodeContainer())
+	{
+		TArray<const UInterchangeFactoryBaseNode*> FactoryNodes;
+
+		Container->IterateNodes([&FactoryNodes, Class](const FString& NodeUid, UInterchangeBaseNode* Node)
+			{
+				if (Node && Node->IsA(Class))
+				{
+					FactoryNodes.Add(Cast<UInterchangeFactoryBaseNode>(Node));
+				}
+			});
+
+		return FactoryNodes;
+	}
+#endif
+
+	return {};
+}
 
 void UInterchangeSceneImportAsset::GetSceneSoftObjectPaths(TArray<FSoftObjectPath>& SoftObjectPaths) const
 {
