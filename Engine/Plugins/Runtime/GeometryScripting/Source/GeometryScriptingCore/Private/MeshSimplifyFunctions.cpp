@@ -136,7 +136,8 @@ namespace UE::PrivateSimplifyHelper
 
 		FDynamicMeshToMeshDescription Converter;
 		Converter.Convert(&Mesh, SrcMeshDescription, true);
-		float Percent = (float)TargetCount / (float)(bTargetIsTriCount ? Mesh.TriangleCount() : Mesh.VertexCount());
+		float Total = (float)(bTargetIsTriCount ? Mesh.TriangleCount() : Mesh.VertexCount());
+		float Percent = Total > 0 ? (float)TargetCount / Total : 0.f;
 		return FSimplifyMeshOp::ComputeStandardSimplifier(MeshReduction, SrcMeshDescription, Mesh, Percent, bTargetIsTriCount, false, nullptr);
 #else
 		return false;

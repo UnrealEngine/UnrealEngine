@@ -400,12 +400,12 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 		else if (TargetMode == ESimplifyTargetType::TriangleCount)
 		{
 			int32 NumTris = SrcMeshDescription->Polygons().Num();
-			PercentReduction = (float)TargetCount / (float)NumTris;
+			PercentReduction = NumTris > 0 ? (float)TargetCount / (float)NumTris : 0.f;
 		}
 		else if (TargetMode == ESimplifyTargetType::VertexCount)
 		{
 			int32 NumVerts = SrcMeshDescription->Vertices().Num();
-			PercentReduction = (float)TargetCount / (float)NumVerts;
+			PercentReduction = NumVerts > 0 ? (float)TargetCount / (float)NumVerts : 0.f;
 		}
 		bool bTargetIsTriangleCount = TargetMode != ESimplifyTargetType::VertexCount;
 		
