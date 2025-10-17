@@ -292,6 +292,8 @@ namespace UE::Chaos::ClothAsset
 					TArray<FIntVector> Indices;
 					TArray<TArray<FVector2f>> UVs;
 					TArray<int32> RenderMaterialIDs;
+					TArray<TArray<float>> BoneWeights;
+					TArray<TArray<int32>> BoneIndices;
 
 
 					const FName& ViewModeName = State.GetViewMode().GetName();
@@ -303,6 +305,9 @@ namespace UE::Chaos::ClothAsset
 						Vertices = ClothFacade.GetSimPosition3D();
 						Indices = ClothFacade.GetSimIndices3D();
 						Normals = ClothFacade.GetSimNormal();
+
+						BoneWeights = TArray<TArray<float>>(ClothFacade.GetSimBoneWeights());
+						BoneIndices = TArray<TArray<int32>>(ClothFacade.GetSimBoneIndices());
 					}
 					else if (bHasSimData && (ViewModeName == FCloth2DSimViewMode::Name || ViewModeName == Dataflow::FDataflowConstruction2DViewMode::Name))
 					{
@@ -343,6 +348,9 @@ namespace UE::Chaos::ClothAsset
 						Vertices = ClothFacade.GetRenderPosition();
 						Indices = ClothFacade.GetRenderIndices();
 						Normals = ClothFacade.GetRenderNormal();
+
+						BoneWeights = TArray<TArray<float>>(ClothFacade.GetRenderBoneWeights());
+						BoneIndices = TArray<TArray<int32>>(ClothFacade.GetRenderBoneIndices());
 						
 						const TConstArrayView<TArray<FVector2f>> AllClothUVs = ClothFacade.GetRenderUVs();
 						check(AllClothUVs.Num() == Vertices.Num());
@@ -380,6 +388,11 @@ namespace UE::Chaos::ClothAsset
 					else
 					{
 						RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Indices), MoveTemp(Normals), MoveTemp(Colors));
+					}
+
+					if (!BoneWeights.IsEmpty() && !BoneIndices.IsEmpty())
+					{
+						RenderCollection.AddSurfaceBoneWeightsAndIndices(MoveTemp(BoneWeights), MoveTemp(BoneIndices));
 					}
 
 					RenderCollection.EndGeometryGroup(GeometryIndex);

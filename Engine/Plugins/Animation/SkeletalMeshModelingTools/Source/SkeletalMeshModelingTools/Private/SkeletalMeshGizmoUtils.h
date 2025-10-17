@@ -4,6 +4,7 @@
 
 #include "UObject/Object.h"
 #include "Containers/UnrealString.h"
+#include "EditorGizmos/TransformGizmoInterfaces.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 
 #include "SkeletalMeshGizmoUtils.generated.h"
@@ -88,7 +89,7 @@ public:
 	UE_API void RegisterGizmosWithManager(UInteractiveToolManager* InToolManager);
 	UE_API void UnregisterGizmosWithManager(UInteractiveToolManager* InToolManager);
 
-	UE_API virtual USkeletalMeshGizmoWrapperBase* GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer = nullptr, IGizmoStateTarget* InStateTarget = nullptr) override;
+	UE_API virtual USkeletalMeshGizmoWrapperBase* GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer = nullptr, IGizmoStateTarget* InStateTarget = nullptr, const TScriptInterface<ITransformGizmoSource>& GizmoSource = nullptr) override;
 
 private:
 	

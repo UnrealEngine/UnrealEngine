@@ -22,6 +22,7 @@ class IGizmoStateTarget;
 class USkeletonModifier;
 struct FInputDeviceRay;
 class UToolTarget;
+class ITransformGizmoSource;
 class SWidget;
 
 /**
@@ -103,7 +104,8 @@ class USkeletalMeshGizmoContextObjectBase : public UObject
 	GENERATED_BODY()
 	
 public:
-	virtual USkeletalMeshGizmoWrapperBase* GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer = nullptr, IGizmoStateTarget* InStateTarget = nullptr)
+	virtual USkeletalMeshGizmoWrapperBase* GetNewWrapper(UInteractiveToolManager* InToolManager, UObject* Outer = nullptr,
+		IGizmoStateTarget* InStateTarget = nullptr, const TScriptInterface<ITransformGizmoSource>& GizmoSource = nullptr)
 	PURE_VIRTUAL(UGizmoContextObject::GetNewWrapper, return nullptr;);
 };
 

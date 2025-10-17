@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "DataflowEditorTools/DataflowEditorToolBuilder.h"
+#include "EditorGizmos/EditorTransformGizmoSource.h"
+#include "EditorGizmos/TransformGizmoInterfaces.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
 
 #include "DataflowEditorEditSkeletonBonesTool.generated.h"
@@ -48,6 +50,7 @@ class UDataflowEditorEditSkeletonBonesTool : public USkeletonEditingTool
 	//~ Begin USkeletonEditingTool interface
 	UE_API virtual void Setup() override;
 	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual TScriptInterface<ITransformGizmoSource> BuildTransformSource() override;
 	//~ End USkeletonEditingTool interface
 
 	friend class UDataflowEditorEditSkeletonBonesToolBuilder;
@@ -98,6 +101,37 @@ private :
 
 	/** Notifier used when the tool selection is changing */
 	TSharedPtr<FDataflowSkeletalMeshEditorNotifier> DataflowNotifier;
+};
+
+/**
+ * UDataflowTransformGizmoSource is an ITransformGizmoSource implementation that provides
+ * current state information used to configure the Editor transform gizmo.
+ */
+UCLASS(MinimalAPI)
+class UDataflowTransformGizmoSource : public UEditorTransformGizmoSource
+{
+	GENERATED_BODY()
+public:
+
+	//~ Begin ITransformGizmoSource interface
+	UE_API virtual EGizmoTransformMode GetGizmoMode() const override;
+	virtual EToolContextCoordinateSystem GetGizmoCoordSystemSpace() const override {return EToolContextCoordinateSystem::Local;}
+	virtual float GetGizmoScale() const override {return 1.0f;}
+	UE_API virtual bool GetVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const override;
+	UE_API virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const override;
+	virtual EGizmoTransformScaleType GetScaleType() const override {return EGizmoTransformScaleType::Default;}
+	UE_API virtual const FRotationContext& GetRotationContext() const override;
+	//~ End ITransformGizmoSource interface
+
+	/** Transform source creation */
+	static UE_API UDataflowTransformGizmoSource* CreateNew(
+		UObject* Outer = (UObject*)GetTransientPackage(),
+		const class UEditorTransformGizmoContextObject* ContextObject = nullptr);
+
+private:
+
+	/** Default transform mode to be used when moving bones */
+	EGizmoTransformMode GizmoMode = EGizmoTransformMode::Translate;
 };
 
 
