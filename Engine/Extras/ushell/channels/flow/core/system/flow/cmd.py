@@ -93,6 +93,7 @@ class _Env(object):
                 yield key, None
 
     def __iter__(self): return iter(self.keys())
+    def __len__(self):  return len(self._env)
     def keys(self):     return self._env.keys()
     def values(self):   return self._env.values()
     def items(self):    return self._env.items()

@@ -118,6 +118,7 @@ class Change(flow.cmd.Cmd):
         print("Context will now follow current directory")
         session = self.get_noticeboard(self.Noticeboard.SESSION)
         session["uproject"] = "."
+        return "."
 
     def _set_branch(self):
         self.print_info("Clearing active project")

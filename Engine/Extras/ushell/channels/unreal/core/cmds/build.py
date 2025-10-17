@@ -90,6 +90,7 @@ class _Builder(object):
 #-------------------------------------------------------------------------------
 class _PrettyPrinter(prettyprinter.Printer):
     def __init__(self, logger):
+        super().__init__()
         self._source_re = re.compile(r"^(\s+\[[0-9/]+\]\s+|)([^ ]+\.[a-z]+)")
         self._error_re = re.compile("([Ee]rror:|ERROR|Exception: |error LNK|error C)")
         self._warning_re = re.compile("(warning [CV]|[Ww]arning: |note:)")

@@ -1,9 +1,28 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+import sys
+
+#-------------------------------------------------------------------------------
+class OscNineFour(object):
+    def __init__(self):
+        self._enabled = sys.stdout.isatty()
+
+    def __del__(self):
+        self.clear();
+
+    def clear(self):
+        if self._enabled:
+            print("\x1b]9;4;0;0\x07", end="")
+
+    def set(self, percent):
+        if self._enabled:
+            percent = int(max(0, min(percent, 100)))
+            print(f"\x1b]9;4;1;{percent}\x07", end="")
+
 #-------------------------------------------------------------------------------
 class Printer(object):
-    def __del__(self):
-        print("\x1b]9;4;0;0\x07", end="")
+    def __init__(self):
+        self._osc94 = OscNineFour()
 
     def _thread(self):
         try:
@@ -27,5 +46,4 @@ class Printer(object):
         runnable.wait()
 
     def set_progress(self, percent):
-        percent = int(max(0, min(percent, 100)))
-        print(f"\x1b]9;4;1;{percent}\x07", end="")
+        self._osc94.set(percent)

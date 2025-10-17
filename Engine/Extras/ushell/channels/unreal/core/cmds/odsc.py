@@ -18,6 +18,7 @@ class _OdscPrettyPrinter(uelogprinter.Printer):
         if m:
             percent = (int(m.group(1)) * 100) // max(int(m.group(2)), 1)
             line += f" [{percent}%]"
+            self.set_progress(percent)
         super()._print(line)
 
 
