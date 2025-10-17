@@ -628,6 +628,11 @@ public:
 			Score += 1000;
 		}
 
+		if (bIsSubstrate == OtherMetadata.bIsSubstrate)
+		{
+			Score += 100;
+		}
+
 		if (Vendor == OtherMetadata.Vendor)
 		{
 			Score += 100;
