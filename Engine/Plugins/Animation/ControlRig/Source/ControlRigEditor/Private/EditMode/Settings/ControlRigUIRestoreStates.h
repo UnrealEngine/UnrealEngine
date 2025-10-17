@@ -17,7 +17,7 @@ struct FControlRigUIRestoreStates
 	bool bMotionTrailsOn = false;
 	
 	UPROPERTY()
-	bool bAnimLayerTabOpen = true;
+	bool bAnimLayerTabOpen = false;
 	
 	UPROPERTY()
 	bool bPoseTabOpen = false;
