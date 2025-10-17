@@ -31,7 +31,7 @@ namespace UE::PixelStreaming2
 	/**
 	 * Use this if you want to send media capture frames as video input.
 	 */
-	class FVideoProducerMediaCapture : public FVideoProducer, public TSharedFromThis<FVideoProducerMediaCapture>
+	class FVideoProducerMediaCapture : public FVideoProducerBase, public TSharedFromThis<FVideoProducerMediaCapture>
 	{
 	public:
 		/**
@@ -53,7 +53,7 @@ namespace UE::PixelStreaming2
 
 		UE_API virtual FString ToString() override;
 
-		virtual bool IsFrameAlreadyCopied() override { return true; }
+		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
 
 	protected:
 		UE_API void StartActiveViewportCapture();

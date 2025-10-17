@@ -333,7 +333,7 @@ namespace UE::PixelStreaming2
 	TSharedPtr<IPixelStreaming2Streamer> CreateStreamer(const FString& StreamerName, int StreamerPort)
 	{
 		TSharedPtr<IPixelStreaming2Streamer> OutStreamer = IPixelStreaming2Module::Get().CreateStreamer(StreamerName);
-		OutStreamer->SetVideoProducer(FVideoProducer::Create());
+		OutStreamer->SetVideoProducer(FVideoProducerBase::Create());
 		OutStreamer->SetConnectionURL(FString::Printf(TEXT("ws://127.0.0.1:%d"), StreamerPort));
 
 		OutStreamer->OnStreamingStarted().AddLambda([](IPixelStreaming2Streamer*) {

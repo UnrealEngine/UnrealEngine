@@ -316,7 +316,7 @@ namespace UE::PixelStreaming2
 		const TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = CreateSignallingServer(StreamerPort, PlayerPort);
 
 		const TSharedPtr<IPixelStreaming2Streamer> Streamer = CreateStreamer(StreamerName, StreamerPort);
-		const TSharedPtr<FVideoProducer>		   VideoProducer = FVideoProducer::Create();
+		const TSharedPtr<FVideoProducerBase>	   VideoProducer = FVideoProducerBase::Create();
 		Streamer->SetVideoProducer(VideoProducer);
 
 		TArray<TSharedPtr<FMockPlayer>> Players;

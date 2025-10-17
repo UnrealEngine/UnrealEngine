@@ -17,7 +17,7 @@ namespace UE::EditorPixelStreaming2
 	/**
 	 * Use this if you want to send the full UE editor as video input.
 	 */
-	class FVideoProducerBackBufferComposited : public FVideoProducer
+	class FVideoProducerBackBufferComposited : public FVideoProducerBase
 	{
 	public:
 		static UE_API TSharedPtr<FVideoProducerBackBufferComposited> Create();
@@ -25,7 +25,7 @@ namespace UE::EditorPixelStreaming2
 
 		UE_API virtual FString ToString() override;
 
-		virtual bool IsFrameAlreadyCopied() override { return true; }
+		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnFrameSizeChanged, TWeakPtr<FIntRect>);
 		FOnFrameSizeChanged OnFrameSizeChanged;

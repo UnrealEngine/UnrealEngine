@@ -13,13 +13,13 @@ namespace UE::PixelStreaming2
 	class FEpicRtcVideoCapturer : public FVideoCapturer
 	{
 	public:
-		static UE_API TSharedPtr<FEpicRtcVideoCapturer> Create(TSharedPtr<FVideoProducer> VideoProducer = nullptr, bool bIsSRGB = false);
+		static UE_API TSharedPtr<FEpicRtcVideoCapturer> Create(bool bIsSRGB = false);
 		virtual ~FEpicRtcVideoCapturer() = default;
 
 		UE_API TRefCountPtr<EpicRtcVideoBufferInterface> GetFrameBuffer();
 
 	private:
-		UE_API FEpicRtcVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer, bool bIsSRGB);
+		UE_API FEpicRtcVideoCapturer(bool bIsSRGB);
 	};
 } // namespace UE::PixelStreaming2
 

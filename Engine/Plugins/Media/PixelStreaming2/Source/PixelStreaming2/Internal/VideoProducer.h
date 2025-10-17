@@ -11,7 +11,7 @@ namespace UE::PixelStreaming2
 {
 	namespace VideoProducerIdentifiers
 	{
-		PIXELSTREAMING2_API extern const FString FVideoProducer;
+		PIXELSTREAMING2_API extern const FString FVideoProducerBase;
 		PIXELSTREAMING2_API extern const FString FVideoProducerBackBuffer;
 		PIXELSTREAMING2_API extern const FString FVideoProducerMediaCapture;
 		PIXELSTREAMING2_API extern const FString FVideoProducerPIEViewport;
@@ -28,23 +28,21 @@ namespace UE::PixelStreaming2
 		FString ProducerName = TEXT("");
 	};
 
-	class FVideoProducer : public IPixelStreaming2VideoProducer
+	/**
+	 * The base video producer implementation used by all other PS2 video producers as well as in tests.
+	 */
+	class FVideoProducerBase : public IPixelStreaming2VideoProducer
 	{
 	public:
-		static UE_API TSharedPtr<FVideoProducer> Create();
-		virtual ~FVideoProducer() = default;
-
-		DECLARE_EVENT_OneParam(FVideoProducer, FOnFramePushed, const IPixelCaptureInputFrame&);
-		FOnFramePushed OnFramePushed;
-
-		UE_API virtual void PushFrame(const IPixelCaptureInputFrame& InputFrame) override;
+		static UE_API TSharedPtr<FVideoProducerBase> Create();
+		virtual ~FVideoProducerBase() = default;
 
 		UE_API virtual FString ToString() override;
 
-		virtual bool IsFrameAlreadyCopied() { return false; }
+		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::Default; }
 
 	protected:
-		FVideoProducer() = default;
+		FVideoProducerBase() = default;
 
 		UE_API virtual ETextureCreateFlags GetTexCreateFlags();
 	};

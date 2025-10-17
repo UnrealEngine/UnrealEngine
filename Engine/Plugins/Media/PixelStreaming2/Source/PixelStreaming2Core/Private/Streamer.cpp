@@ -21,6 +21,9 @@ namespace UE::PixelStreaming2
 		virtual void										 SetCoupleFramerate(bool bCouple) override {}
 		virtual void										 SetVideoProducer(TSharedPtr<IPixelStreaming2VideoProducer> Input) override {}
 		virtual TWeakPtr<IPixelStreaming2VideoProducer>		 GetVideoProducer() override { return nullptr; }
+		virtual void AddAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) override {}
+		virtual void RemoveAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) override {}
+		virtual TArray<TWeakPtr<IPixelStreaming2AudioProducer>> GetAudioProducers() override { return {}; }
 		virtual void										 SetConnectionURL(const FString& InSignallingServerURL) override {}
 		virtual FString										 GetConnectionURL() override { return FString(); }
 		virtual FString										 GetId() override { return TEXT("DummyStreamer"); }

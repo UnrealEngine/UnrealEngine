@@ -6,29 +6,24 @@ namespace UE::PixelStreaming2
 {
 	namespace VideoProducerIdentifiers
 	{
-		const FString FVideoProducer = TEXT("The default video producer - override me");
+		const FString FVideoProducerBase = TEXT("The default video producer - override me");
 		const FString FVideoProducerBackBuffer = TEXT("the Back Buffer");
 		const FString FVideoProducerMediaCapture = TEXT("a Media Capture Video Input");
 		const FString FVideoProducerPIEViewport = TEXT("the PIE Viewport");
 		const FString FVideoProducerRenderTarget = TEXT("a Render Target");
 	}
 
-	TSharedPtr<FVideoProducer> FVideoProducer::Create()
+	TSharedPtr<FVideoProducerBase> FVideoProducerBase::Create()
 	{
-		return TSharedPtr<FVideoProducer>(new FVideoProducer());
+		return TSharedPtr<FVideoProducerBase>(new FVideoProducerBase());
 	}
 
-	void FVideoProducer::PushFrame(const IPixelCaptureInputFrame& InputFrame)
+	FString FVideoProducerBase::ToString()
 	{
-		OnFramePushed.Broadcast(InputFrame);
+		return VideoProducerIdentifiers::FVideoProducerBase;
 	}
 
-	FString FVideoProducer::ToString()
-	{
-		return VideoProducerIdentifiers::FVideoProducer;
-	}
-
-	ETextureCreateFlags FVideoProducer::GetTexCreateFlags()
+	ETextureCreateFlags FVideoProducerBase::GetTexCreateFlags()
 	{
 		ETextureCreateFlags Flags = TexCreate_RenderTargetable | TexCreate_UAV;
 

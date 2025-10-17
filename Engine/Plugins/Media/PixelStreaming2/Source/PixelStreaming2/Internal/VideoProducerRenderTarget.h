@@ -13,7 +13,7 @@ namespace UE::PixelStreaming2
 	/**
 	 * Use this if you want to send the contents of a render target.
 	 */
-	class FVideoProducerRenderTarget : public FVideoProducer
+	class FVideoProducerRenderTarget : public FVideoProducerBase
 	{
 	public:
 		static UE_API TSharedPtr<FVideoProducerRenderTarget> Create(UTextureRenderTarget2D* Target);

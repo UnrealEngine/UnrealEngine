@@ -12,7 +12,7 @@ namespace UE::PixelStreaming2
 	/**
 	 * Use this if you want to send the contents of the UE backbuffer.
 	 */
-	class FVideoProducerBackBuffer : public FVideoProducer
+	class FVideoProducerBackBuffer : public FVideoProducerBase
 	{
 	public:
 		static UE_API TSharedPtr<FVideoProducerBackBuffer> Create();

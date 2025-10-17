@@ -21,7 +21,7 @@ namespace UE::PixelStreaming2
 
 		FString								 StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
 		TSharedPtr<IPixelStreaming2Streamer> Streamer = CreateStreamer(StreamerName, StreamerPort);
-		TSharedPtr<FVideoProducer>			 VideoProducer = FVideoProducer::Create();
+		TSharedPtr<FVideoProducerBase>		 VideoProducer = FVideoProducerBase::Create();
 		Streamer->SetVideoProducer(VideoProducer);
 
 		TSharedPtr<FMockPlayer>	   Player = CreatePlayer();
@@ -57,7 +57,7 @@ namespace UE::PixelStreaming2
 
 		FString								 StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
 		TSharedPtr<IPixelStreaming2Streamer> Streamer = CreateStreamer(StreamerName, StreamerPort);
-		TSharedPtr<FVideoProducer>			 VideoProducer = FVideoProducer::Create();
+		TSharedPtr<FVideoProducerBase>		 VideoProducer = FVideoProducerBase::Create();
 		Streamer->SetVideoProducer(VideoProducer);
 
 		TSharedPtr<FMockPlayer>	   Player = CreatePlayer();
@@ -65,7 +65,7 @@ namespace UE::PixelStreaming2
 
 		// Note: Important to couple framerate as we are manually passing frames and don't want any cached frames
 		Streamer->SetCoupleFramerate(true);
-		
+
 		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
 		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
 			*(bStreamingStarted.Get()) = true;

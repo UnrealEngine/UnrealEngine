@@ -18,12 +18,12 @@ namespace UE::PixelStreaming2
 	 * Implementations MUST set the TargetViewport and TargetWidget and then call CalculateCaptureRegion at least once to configure the captured region.
 	 * Additionally, implementations MUST override ShouldCaptureViewport with an optional check to prevent OnBackBufferReadyToPresent from sending frames.
 	 */
-	class FVideoProducerViewportBase : public FVideoProducer
+	class FVideoProducerViewportBase : public FVideoProducerBase
 	{
 	public:
 		virtual ~FVideoProducerViewportBase() = default;
 
-		UE_API virtual bool IsFrameAlreadyCopied() override;
+		UE_API virtual EVideoProducerCapabilities GetCapabilities() override;
 
     protected:
         FVideoProducerViewportBase() = default;

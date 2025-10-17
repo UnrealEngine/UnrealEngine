@@ -79,6 +79,7 @@ public:
 	 * @brief Creates a new video producer.
 	 * @return An video producer interface for you to push video frames in to.
 	 */
+	UE_DEPRECATED(5.7, "CreateVideoProducer has been deprecated. You can create a class that inherits from IPixelStreaming2VideoProducer and call PushFrame.")
 	virtual TSharedPtr<IPixelStreaming2VideoProducer> CreateVideoProducer() = 0;
 
 	/**
@@ -86,6 +87,7 @@ public:
 	 * @note Users are responsible for the lifetime of this object.
 	 * @return An audio producer interface for you to push audio in to.
 	 */
+	UE_DEPRECATED(5.7, "CreateAudioProducer has been deprecated. You can create a class that inherits from IPixelStreaming2AudioProducer and call PushAudio.")
 	virtual TSharedPtr<IPixelStreaming2AudioProducer> CreateAudioProducer() = 0;
 
 	/**

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EpicRtcAudioCapturer.h"
 #include "EpicRtcAudioTrackObserver.h"
 #include "EpicRtcAudioTrackObserverFactory.h"
 #include "EpicRtcDataTrackObserver.h"
@@ -51,6 +52,10 @@ namespace UE::PixelStreaming2
 
 		virtual void									SetVideoProducer(TSharedPtr<IPixelStreaming2VideoProducer> Input) override;
 		virtual TWeakPtr<IPixelStreaming2VideoProducer> GetVideoProducer() override;
+
+		virtual void AddAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) override;
+		virtual void RemoveAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) override;
+		virtual TArray<TWeakPtr<IPixelStreaming2AudioProducer>> GetAudioProducers() override;
 
 		virtual void	SetConnectionURL(const FString& InConnectionURL) override;
 		virtual FString GetConnectionURL() override;
@@ -192,6 +197,7 @@ namespace UE::PixelStreaming2
 		FStreamingStartedEvent StreamingStartedEvent;
 		FStreamingStoppedEvent StreamingStoppedEvent;
 
+		TSharedPtr<FEpicRtcAudioCapturer> AudioCapturer;
 		TSharedPtr<FEpicRtcVideoCapturer> VideoCapturer;
 		TSharedPtr<FVideoSourceGroup>	  VideoSourceGroup;
 		TSharedPtr<FFreezeFrame>		  FreezeFrame;
@@ -205,6 +211,9 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FStreamerReconnectTimer> ReconnectTimer;
 		TSharedPtr<FSharedTickableTasks>	TickableTasks;
+
+		FCriticalSection CustomAudioProducersCS;
+		TArray<TSharedPtr<IPixelStreaming2AudioProducer>> CustomAudioProducers;
 
 	public:
 		// Begin IPixelStreaming2SessionObserver

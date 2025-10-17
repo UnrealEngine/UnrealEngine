@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "EpicRtcAudioCapturer.h"
 #include "EpicRtcConferenceUtils.h"
 #include "TickableTask.h"
 
@@ -15,20 +14,9 @@ namespace UE::PixelStreaming2
 			: TickConferenceTask(InTickConferenceTask)
 		{
 		}
-		
-
-		TSharedPtr<FEpicRtcAudioCapturer> GetAudioCapturer()
-		{
-			if (!AudioCapturer)
-			{
-				AudioCapturer = FEpicRtcAudioCapturer::Create();
-			}
-			return AudioCapturer;
-		}
 
 	private:
 		
 		TSharedPtr<FEpicRtcTickConferenceTask> TickConferenceTask;
-		TSharedPtr<FEpicRtcAudioCapturer>	   AudioCapturer;
 	};
 } // namespace UE::PixelStreaming2

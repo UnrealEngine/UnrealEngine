@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Features/IModularFeature.h"
+#include "IPixelStreaming2AudioProducer.h"
 #include "IPixelStreaming2AudioSink.h"
 #include "IPixelStreaming2VideoProducer.h"
 #include "IPixelStreaming2VideoSink.h"
@@ -63,6 +64,24 @@ public:
 	 * @return The IPixelStreaming2VideoProducer that this streamer will stream.
 	 */
 	virtual TWeakPtr<IPixelStreaming2VideoProducer> GetVideoProducer() = 0;
+
+	/**
+	 * @brief Add an audio producer to the streamer.
+	 * @param AudioProducer An IPixelStreaming2AudioProducer that this streamer will mix with engine audio before streaming.
+	 */
+	virtual void AddAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) = 0;
+
+	/**
+	 * @brief Remove an audio producer from the streamer.
+	 * @param AudioProducer The IPixelStreaming2AudioProducer to remove.
+	 */
+	virtual void RemoveAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer) = 0;
+
+	/**
+	 * @brief Get the audio producers currently added to this streamer.
+	 * @return An array of weak pointers to the IPixelStreaming2AudioProducers currently added to this streamer.
+	 */
+	virtual TArray<TWeakPtr<IPixelStreaming2AudioProducer>> GetAudioProducers() = 0;
 
 	/**
 	 * @brief Set the URL this streamer will connect to.
@@ -247,7 +266,7 @@ public:
 	virtual void SetConfigOption(const FName& OptionName, const FString& Value) = 0;
 
 	/**
-	 * @brief Get the Gonfigerartion value for a specific option.
+	 * @brief Get the configuration value for a specific option.
 	 * @param OptionName The name of the config option to get.
 	 * @param Value The value of the config option retrieved.
 	 */
