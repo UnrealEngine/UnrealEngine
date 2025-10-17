@@ -9,11 +9,18 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
 
-FAvaMaterialInstanceHandle::FAvaMaterialInstanceHandle(
-	const TWeakObjectPtr<UMaterialInterface>& InWeakParentMaterial)
-	: WeakParentMaterial(InWeakParentMaterial)
-	, WeakMaterialInstance(Cast<UMaterialInstanceDynamic>(InWeakParentMaterial))
+FAvaMaterialInstanceHandle::FAvaMaterialInstanceHandle(const TWeakObjectPtr<UMaterialInterface>& InWeakParentMaterial)
 {
+	// Use base material as parent if material is a MID
+	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(InWeakParentMaterial.Get()))
+	{
+		WeakMaterialInstance = MID;
+		WeakParentMaterial = MID->GetBaseMaterial();
+	}
+	else
+	{
+		WeakParentMaterial = InWeakParentMaterial;
+	}
 }
 
 FString FAvaMaterialInstanceHandle::GetMaterialName()
@@ -61,7 +68,22 @@ void FAvaMaterialInstanceHandle::CopyParametersFrom(UMaterialInstance* InSourceM
 
 void FAvaMaterialInstanceHandle::SetParentMaterial(UMaterialInterface* InMaterial)
 {
-	WeakParentMaterial = InMaterial;
+	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(InMaterial))
+	{
+		WeakParentMaterial = MID->GetBaseMaterial();
+	}
+	else
+	{
+		WeakParentMaterial = InMaterial;
+	}
+
+	if (UMaterialInstanceDynamic* MID = WeakMaterialInstance.Get())
+	{
+		if (MID->GetBaseMaterial() != WeakParentMaterial.Get())
+		{
+			WeakMaterialInstance.Reset();
+		}
+	}
 }
 
 bool FAvaMaterialInstanceHandle::IsValid() const

@@ -58,7 +58,7 @@ namespace UE::AvaMask::Private
 					else
 					{
 						ComponentMaterials[SlotIdx] = Material;
-						ComponentMaterialHandles[SlotIdx] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(Material, UE::AvaMask::Internal::HandleTag);
+						ComponentMaterialHandles[SlotIdx] = HandleSubsystem->MakeMaterialHandle<IAvaMaskMaterialHandle>(Material, UE::AvaMask::Internal::HandleTag);
 					}
 				}
 			}
@@ -534,7 +534,7 @@ bool FAvaMaskActorMaterialCollectionHandle::RefreshMaterials()
 			else
 			{
 				ComponentMaterials[SlotIdx] = Material;
-				ComponentMaterialHandles[SlotIdx] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(Material, UE::AvaMask::Internal::HandleTag);
+				ComponentMaterialHandles[SlotIdx] = HandleSubsystem->MakeMaterialHandle<IAvaMaskMaterialHandle>(Material, UE::AvaMask::Internal::HandleTag);
 			}
 		}
 

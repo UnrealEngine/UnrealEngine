@@ -5,7 +5,6 @@
 #include "AvaHandleUtilities.h"
 #include "AvaMaskActorMaterialCollectionHandle.h"
 #include "AvaMaskAvaShapeMaterialCollectionHandle.h"
-#include "AvaMaskEmptyMaterialHandle.h"
 #include "AvaMaskLog.h"
 #include "AvaMaskMaterialReference.h"
 #include "AvaMaskMediaPlateMaterialHandle.h"
@@ -20,10 +19,13 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/UObjectIterator.h"
 
+FString UAvaObjectHandleSubsystem::DefaultMaterialPath = TEXT("/Avalanche/MaskResources/M_AvalancheMaskDefaultTranslucent.M_AvalancheMaskDefaultTranslucent");
+
 void UAvaObjectHandleSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
+	DefaultMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(DefaultMaterialPath));
 	FindObjectHandleFactories();
 }
 
@@ -108,13 +110,6 @@ void UAvaObjectHandleSubsystem::FindObjectHandleFactories()
 			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
 			{
 				return MakeShared<FAvaMaskMaterialInstanceHandle>(InMaterial.GetTypedObject<UMaterialInterface>());
-			}});
-
-		ObjectHandleFactories.Add({
-			FAvaMaskEmptyMaterialHandle::IsSupported
-			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
-			{
-				return MakeShared<FAvaMaskEmptyMaterialHandle>();
 			}});
 	}
 }
