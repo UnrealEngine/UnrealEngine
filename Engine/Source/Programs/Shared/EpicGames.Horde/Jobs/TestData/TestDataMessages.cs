@@ -864,7 +864,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The recipe id associated with the test session
 		/// </summary>
-		public string? RecipeId { get; set; } = String.Empty;
+		public string? RecipeId { get; set; }
 
 		/// <summary>
 		/// The outcome of the test session
