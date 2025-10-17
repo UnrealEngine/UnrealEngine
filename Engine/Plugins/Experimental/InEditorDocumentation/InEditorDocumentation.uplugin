@@ -19,11 +19,6 @@
 			"Name": "InEditorDocumentation",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "ChangeWebBrowserUserAgent",
-			"Type": "Editor",
-			"LoadingPhase": "PostConfigInit"
 		}
 	],
 	"Plugins": [
