@@ -1488,45 +1488,11 @@ void ALandscapeProxy::UpdateProxyLayersWeightmapUsage()
 	check(!bNeedsWeightmapUsagesUpdate);
 }
 
-void ALandscapeProxy::PreEditUndo()
-{
-	Super::PreEditUndo();
-
-	// Unregister all ULandscapeLayerInfoObjects events. PostEditUndo will re-register objects that still exist post-undo
-	Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
-		{
-			check(InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
-			InLayerInfoObject->OnLayerInfoChanged().RemoveAll(this);
-		});
-}
-
 void ALandscapeProxy::PostEditUndo()
 {
 	check(ULandscapeComponent::UndoRedoModifiedComponentCount == 0);
 
 	Super::PostEditUndo();
-
-	// Undo operation may have added/removed ULandscapeLayerInfoObjects. Re-register to events here
-	Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
-		{
-			check(!InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
-			InLayerInfoObject->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
-		});
-}
-
-void ALandscapeProxy::PostDuplicate(bool bDuplicateForPIE)
-{
-	Super::PostDuplicate(bDuplicateForPIE);
-
-	// Duplicated target layers with layer info object assets need to register so that we can update the landscape and react to asset changes : 
-	if (!bDuplicateForPIE)
-	{
-		Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
-			{
-				check(!InLayerInfoObject->OnLayerInfoChanged().IsBoundToObject(this));
-				InLayerInfoObject->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
-			});
-	}
 }
 
 void ALandscape::InitializeLandscapeLayersWeightmapUsage()

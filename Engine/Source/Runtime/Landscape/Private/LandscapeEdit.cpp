@@ -2935,7 +2935,7 @@ bool ULandscapeInfo::IsLandscapeEditableWorld() const
 {
 	if (GIsEditor && LandscapeActor.IsValid())
 	{
-		UWorld* World = LandscapeActor->GetWorld();
+		UWorld* World = LandscapeActor.IsValid() ? LandscapeActor->GetWorld() : nullptr;
 		return World && SupportsLandscapeEditing() && !IsRunningCommandlet() && !World->IsPlayInEditor() && GEditor->PlayWorld == nullptr;
 	}
 	return false;

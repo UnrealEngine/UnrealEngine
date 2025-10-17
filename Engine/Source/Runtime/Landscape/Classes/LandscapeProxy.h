@@ -1317,9 +1317,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditImport() override;
-	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	//~ End UObject Interface
 
 	LANDSCAPE_API void InitializeProxyLayersWeightmapUsage();
