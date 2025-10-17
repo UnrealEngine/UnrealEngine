@@ -114,7 +114,7 @@ TEST_CASE("UPackage.ClearPackageFlags")
 
 // Based on `Engine\Private\Tests\Loading\AsyncLoadingTests_Shared.h`, we use similar logic
 // here to make a package that the loader will see and be able to actually load!
-struct FPackageScopedMaker final
+struct AUTORTFM_DISABLE FPackageScopedMaker final
 {
 	FString PackagePath;
 

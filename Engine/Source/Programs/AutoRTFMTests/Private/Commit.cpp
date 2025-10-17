@@ -430,7 +430,7 @@ TEST_CASE("Commit.PushOnCommitHandler_Order")
 // This is to test for FORT-823033
 TEST_CASE("Commit.LargeStruct")
 {
-	struct FLargeStruct
+	struct AUTORTFM_ENABLE FLargeStruct
 	{
 		int Ints[32];
 

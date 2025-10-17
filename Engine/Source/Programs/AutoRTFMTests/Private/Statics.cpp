@@ -17,7 +17,7 @@
 
 TEST_CASE("Statics.Int")
 {
-	auto GetAndIncrement = []
+	auto GetAndIncrement = [] AUTORTFM_ENABLE
 		{
 			static int Thing = 42;
 			return Thing++;
@@ -38,7 +38,7 @@ TEST_CASE("Statics.Int")
 
 TEST_CASE("Statics.IntAbort")
 {
-	auto GetAndIncrement = []
+	auto GetAndIncrement = [] AUTORTFM_ENABLE
 		{
 			static int Thing = 42;
 			return Thing++;
@@ -67,7 +67,7 @@ struct SomeStruct
 
 TEST_CASE("Statics.Struct")
 {
-	auto GetSlot = []
+	auto GetSlot = [] AUTORTFM_ENABLE
 		{
 			static SomeStruct S;
 			int* const Result = &S.Payload[S.Current];
@@ -94,7 +94,7 @@ TEST_CASE("Statics.Struct")
 
 TEST_CASE("Statics.StructAbort")
 {
-	auto GetSlot = []
+	auto GetSlot = [] AUTORTFM_ENABLE
 		{
 			static SomeStruct S;
 			int* const Result = &S.Payload[S.Current];
@@ -135,7 +135,7 @@ TEST_CASE("Static.IsClosed")
 {
 	SECTION("Normal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = AutoRTFM::IsClosed();
 		};
@@ -149,7 +149,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("FromGlobal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = GIsClosed();
 		};
@@ -163,7 +163,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("InNoInlineCall")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = GetIsClosed();
 		};
@@ -177,7 +177,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("InNestedStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			struct MyInner final
 			{
@@ -202,7 +202,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("InOpenStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = AutoRTFM::IsClosed();
 		};
@@ -222,7 +222,7 @@ TEST_CASE("Static.IsTransactional")
 {
 	SECTION("Normal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = AutoRTFM::IsTransactional();
 		};
@@ -236,7 +236,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("FromGlobal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = GIsTransactional();
 		};
@@ -250,7 +250,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("InNoInlineCall")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = GetIsTransactional();
 		};
@@ -264,7 +264,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("InNestedStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			struct MyInner final
 			{
@@ -289,7 +289,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("InOpenStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = AutoRTFM::IsTransactional();
 		};
@@ -318,10 +318,10 @@ TEST_CASE("Static.Concurrent")
 	};
 	
 	// A simple Signal() / Wait() event.
-	class FEvent
+	class AUTORTFM_OPEN FEvent
 	{
 	public:
-		UE_AUTORTFM_ALWAYS_OPEN void Signal()
+		void Signal()
 		{
 			{
 				std::unique_lock<std::mutex> Lock{Mutex};
@@ -330,7 +330,7 @@ TEST_CASE("Static.Concurrent")
 			CondVar.notify_all();
 		}
 
-		UE_AUTORTFM_ALWAYS_OPEN void Wait()
+		void Wait()
 		{
 			std::unique_lock<std::mutex> Lock{Mutex};
 			CondVar.wait(Lock, [&]{ return Signalled; });
@@ -348,7 +348,7 @@ TEST_CASE("Static.Concurrent")
 
 	// A lambda function that holds a static local, which is called from the main thread
 	// and then the TransactionalThread.
-	auto StaticInitFn = [&]
+	auto StaticInitFn = [&] AUTORTFM_ENABLE
 	{
 		// While StaticInitFn is called from both the main thread and the TransactionalThread,
 		// the initializer is only called on the main thread (the first invoker).
@@ -366,7 +366,7 @@ TEST_CASE("Static.Concurrent")
 	};
 
 	// A separate thread used to execute a static local initializer under a transaction.
-	std::thread TransactionalThread = std::thread([&]
+	std::thread TransactionalThread = std::thread([&] AUTORTFM_OPEN
 	{
 		AutoRTFM::UnreachableIfTransactional();
 		AutoRTFM::Transact([&]

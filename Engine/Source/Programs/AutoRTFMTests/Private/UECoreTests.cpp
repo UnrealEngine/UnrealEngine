@@ -75,7 +75,7 @@ TEST_CASE("UECore.FDelegateHandle")
 
 TEST_CASE("UECore.TThreadSingleton")
 {
-	struct MyStruct : TThreadSingleton<MyStruct>
+	struct AUTORTFM_ENABLE MyStruct : TThreadSingleton<MyStruct>
 	{
 		int I;
 		float F;
@@ -146,7 +146,7 @@ TEST_CASE("UECore.TThreadSingleton")
 
 TEST_CASE("UECore.FTextHistory")
 {
-	struct MyTextHistory final : FTextHistory_Base
+	struct AUTORTFM_ENABLE MyTextHistory final : FTextHistory_Base
 	{
 		// Need this to always return true so we hit the fun transactional bits!
 		bool CanUpdateDisplayString() override
@@ -1087,7 +1087,7 @@ TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 			FTransactionallySafeCriticalSection CriticalSection;
 		};
 
-		auto Lambda = []()
+		auto Lambda = [] AUTORTFM_ENABLE
 		{
 			static MyStruct Mine;
 			UE::TScopeLock _(Mine.CriticalSection);
@@ -1117,7 +1117,7 @@ TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 			FTransactionallySafeCriticalSection CriticalSection;
 		};
 
-		auto Lambda = []()
+		auto Lambda = [] AUTORTFM_ENABLE
 		{
 			static MyStruct Mine;
 			UE::TScopeLock _(Mine.CriticalSection);
@@ -1712,7 +1712,7 @@ TEST_CASE("UECore.CoreRedirects")
 
 	// Returns a new TArray, so that we test for calling with a TArrayView that points to a temporary TArray.
 	// See FORT-823809
-	auto Redirects = [From, To]
+	auto Redirects = [From, To] AUTORTFM_ENABLE
 	{
 		TArray<FCoreRedirect> List;
 		List.Emplace(ECoreRedirectFlags::Type_Package, From, To);
@@ -2128,7 +2128,7 @@ TEST_CASE("FDynamicallyTypedValue")
 {
 	static constexpr uint64 InitializedValue = 42;
 
-	struct FType : UE::FDynamicallyTypedValueType
+	struct AUTORTFM_ENABLE FType : UE::FDynamicallyTypedValueType
 	{
 		FType() : FDynamicallyTypedValueType(/* InNumBytes */ 8, /* InMinAlignmentLogTwo */ 3, /* InContainsReferences */ EContainsReferences::DoesNot) {}
 		void MarkReachable(FReferenceCollector& Collector) override {}
@@ -2148,7 +2148,7 @@ TEST_CASE("FDynamicallyTypedValue")
 		void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const {};
 	} Type;
 
-	auto GetValue = [](UE::FDynamicallyTypedValue& Value)
+	auto GetValue = [] AUTORTFM_ENABLE (UE::FDynamicallyTypedValue& Value)
 	{
 		return *reinterpret_cast<uint64*>(Value.GetDataPointer());
 	};

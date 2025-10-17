@@ -122,12 +122,12 @@ TEST_CASE("TransactionallySafeMutex.Inside Transaction Used In Nested Transactio
 
 TEST_CASE("TransactionallySafeMutex.In Static Local Initializer")
 {
-	struct MyStruct final
+	struct AUTORTFM_ENABLE MyStruct final
 	{
 		UE::FTransactionallySafeMutex Mutex;
 	};
 
-	auto Lambda = []()
+	auto Lambda = [] AUTORTFM_ENABLE
 	{
 		static MyStruct Mine;
 		UE::TScopeLock _(Mine.Mutex);
@@ -152,12 +152,12 @@ TEST_CASE("TransactionallySafeMutex.In Static Local Initializer")
 
 TEST_CASE("TransactionallySafeMutex.In Static Local Initializer Called From Open")
 {
-	struct MyStruct final
+	struct AUTORTFM_ENABLE MyStruct final
 	{
 		UE::FTransactionallySafeMutex Mutex;
 	};
 
-	auto Lambda = []()
+	auto Lambda = [] AUTORTFM_ENABLE
 	{
 		static MyStruct Mine;
 		UE::TScopeLock _(Mine.Mutex);
@@ -215,9 +215,8 @@ TEST_CASE("TransactionallySafeMutex.Delete Heap Allocated Mutex")
 			MutexDeleted,
 		};
 
-		struct FEvent
+		struct AUTORTFM_OPEN FEvent
 		{
-			UE_AUTORTFM_ALWAYS_OPEN
 			void Signal(EState State)
 			{
 				{
@@ -227,7 +226,6 @@ TEST_CASE("TransactionallySafeMutex.Delete Heap Allocated Mutex")
 				CV.notify_one();
 			}
 
-			UE_AUTORTFM_ALWAYS_OPEN
 			void Wait(EState State)
 			{
 				std::unique_lock Lock(Mutex);
@@ -242,7 +240,7 @@ TEST_CASE("TransactionallySafeMutex.Delete Heap Allocated Mutex")
 		UE::FTransactionallySafeMutex* Mutex = nullptr;
 		FEvent Event;
 
-		std::thread Thread([&Mutex, &Event]
+		std::thread Thread([&Mutex, &Event] AUTORTFM_OPEN
 		{
 			Mutex = new UE::FTransactionallySafeMutex();
 			Event.Signal(MutexReady);
@@ -543,7 +541,7 @@ TEST_CASE("TransactionallySafeMutex.Contended Lock")
 		UE::FTransactionallySafeMutex Mutex;
 		std::atomic_uint Orderer = 0;
 
-		std::thread Contender([&]
+		std::thread Contender([&] AUTORTFM_OPEN
 		{
 			REQUIRE(0 == Orderer);
 			Mutex.Lock();
@@ -572,7 +570,7 @@ TEST_CASE("TransactionallySafeMutex.Contended Lock")
 		UE::FTransactionallySafeMutex Mutex;
 		std::atomic_uint Orderer = 0;
 
-		std::thread Contender([&]
+		std::thread Contender([&] AUTORTFM_OPEN
 		{
 			while (0 == Orderer) {} // wait on main thread
 			Mutex.Lock();
@@ -815,7 +813,7 @@ TEST_CASE("TransactionallySafeMutex.In On-Abort")
 
 TEST_CASE("TransactionallySafeMutex.Locked Mutex In Destructed Object")
 {
-	struct MyStruct final
+	struct AUTORTFM_ENABLE MyStruct final
 	{
 		UE::FTransactionallySafeMutex Mutex;
 

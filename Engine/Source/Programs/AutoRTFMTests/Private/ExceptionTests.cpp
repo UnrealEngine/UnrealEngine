@@ -18,7 +18,7 @@ TEST_CASE("Exceptions")
 	using EventList = std::vector<std::string>;
 	EventList Events;
 
-	auto Event = [&Events](std::string_view Event)
+	auto Event = [&Events] AUTORTFM_ENABLE (std::string_view Event)
 	{
 		UE_AUTORTFM_OPEN
 		{
@@ -26,14 +26,12 @@ TEST_CASE("Exceptions")
 		};
 	};
 
-	struct FScope
+	struct AUTORTFM_OPEN FScope
 	{
-		UE_AUTORTFM_ALWAYS_OPEN
 		FScope(EventList& Events, const char* Name) : Events{Events}, Name{Name}
 		{
 			Events.push_back(std::string{Name});
 		}
-		UE_AUTORTFM_ALWAYS_OPEN
 		~FScope()
 		{
 			Events.push_back(std::string{"End-"} + Name);

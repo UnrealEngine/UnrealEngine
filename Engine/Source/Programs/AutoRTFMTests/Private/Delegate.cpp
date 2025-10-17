@@ -15,9 +15,9 @@ TEST_CASE("Delegate.Broadcast")
 	TMulticastDelegate<void()> Delegate;
 
 	int CallCount = 0;
-	Delegate.AddLambda([&CallCount]
+	Delegate.AddLambda([&CallCount] AUTORTFM_OPEN
 	{ 
-		AutoRTFM::Open([&CallCount] { CallCount++; });
+		CallCount++;
 	});
 
 	SECTION("Transact(Broadcast)")
@@ -107,7 +107,7 @@ TEST_CASE("Delegate.Broadcast")
 
 	SECTION("AddStatic(Abort) Transact(Broadcast)")
 	{
-		Delegate.AddStatic([] { AutoRTFM::AbortTransaction(); });
+		Delegate.AddStatic([] AUTORTFM_ENABLE { AutoRTFM::AbortTransaction(); });
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 		{
 			Delegate.Broadcast();
@@ -124,7 +124,7 @@ TEST_CASE("Delegate.Recursive")
 	{
 		TMulticastDelegate<void(int, int&)> Delegate;
 
-		Delegate.AddLambda([&](int X, int& R)
+		Delegate.AddLambda([&] AUTORTFM_ENABLE (int X, int& R)
 		{
 			REQUIRE(AutoRTFM::IsTransactional());
 
@@ -180,7 +180,7 @@ TEST_CASE("Delegate.Recursive")
 		TMulticastDelegate<void(int, int&, bool&)> Delegate;
 		TMulticastDelegate<void(int, int&, bool&)> Other;
 
-		Delegate.AddLambda([&](int X, int& R, bool& bAborting)
+		Delegate.AddLambda([&] AUTORTFM_ENABLE (int X, int& R, bool& bAborting)
 		{
 			REQUIRE(AutoRTFM::IsTransactional());
 
@@ -282,7 +282,7 @@ TEST_CASE("Delegate.CauseCompaction")
 
 		bool bHitOnce = false;
 
-		Delegate.AddLambda([&]()
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			if (!bHitOnce)
 			{
@@ -304,7 +304,7 @@ TEST_CASE("Delegate.CauseCompaction")
 
 		bool bHitOnce = false;
 
-		Delegate.AddLambda([&]()
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			if (!bHitOnce)
 			{
@@ -326,7 +326,7 @@ TEST_CASE("Delegate.CauseCompaction")
 
 		bool bHitOnce = false;
 
-		Delegate.AddLambda([&]()
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			if (!bHitOnce)
 			{
@@ -353,7 +353,7 @@ TEST_CASE("Delegate.RemoveAll")
 		bool bExecutedOnce = false;
 		
 		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
-		Delegate.AddLambda([&]
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			REQUIRE(!bExecutedOnce);
 			bExecutedOnce = true;
@@ -379,7 +379,7 @@ TEST_CASE("Delegate.RemoveAll")
 		bool bExecutedOnce = false;
 		
 		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
-		Delegate.AddLambda([&]
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			REQUIRE(!bExecutedOnce);
 			bExecutedOnce = true;
@@ -408,7 +408,7 @@ TEST_CASE("Delegate.RemoveAll")
 		bool bExecutedOnce = false;
 		
 		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
-		Delegate.AddLambda([&]
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			REQUIRE(!bExecutedOnce);
 			bExecutedOnce = true;

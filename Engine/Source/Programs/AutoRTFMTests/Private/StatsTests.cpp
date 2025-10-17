@@ -114,7 +114,7 @@ TEST_CASE("Stats FScopedCycleCounter Inside Transaction")
 
 TEST_CASE("Stats Multi-FScopedCycleCounter Re-Entrant w/ Transaction")
 {
-	auto ChainCall = [](TFunctionRef<void()> ChainedFunc)
+	auto ChainCall = [] AUTORTFM_ENABLE (TFunctionRef<void()> ChainedFunc)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
 		ChainedFunc();
@@ -154,7 +154,7 @@ TEST_CASE("Stats Multi-FScopedCycleCounter Re-Entrant w/ Transaction")
 
 TEST_CASE("Stats FScopedCycleCounter w/ Manual Counter")
 {
-	auto ChainCall = [](TFunctionRef<void()> ChainedFunc)
+	auto ChainCall = [] AUTORTFM_ENABLE (TFunctionRef<void()> ChainedFunc)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
 		ChainedFunc();

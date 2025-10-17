@@ -15,7 +15,7 @@ namespace
 // transaction.
 // Function must be the deterministic function with the signature 'T()'.
 template<typename FUNC>
-void Check(FUNC&& Function)
+void Check(AUTORTFM_IMPLICIT_ENABLE FUNC&& Function)
 {
 	using T = decltype(Function());
 	const T Expected = Function();

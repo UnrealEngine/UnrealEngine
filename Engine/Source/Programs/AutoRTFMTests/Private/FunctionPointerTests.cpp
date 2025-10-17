@@ -76,7 +76,7 @@ TEST_CASE("FunctionPointer.TFunction")
 		int Result = 0;
 		AutoRTFM::Commit([&]
 			{
-				TFunction<void()> MyFunc = [&Result]() -> void
+				TFunction<void()> MyFunc = [&Result]
 					{
 						Result = 42;
 					};
@@ -97,7 +97,7 @@ TEST_CASE("FunctionPointer.TFunction")
 	SECTION("Created outside transaction")
 	{
 		int Result = 0;
-		TFunction<void()> MyFunc = [&Result]() -> void
+		TFunction<void()> MyFunc = [&Result] AUTORTFM_ENABLE
 			{
 				Result = 42;
 			};
@@ -125,7 +125,7 @@ TEST_CASE("FunctionPointer.TUniqueFunction")
 		int Result = 0;
 		AutoRTFM::Commit([&]
 			{
-				TUniqueFunction<void()> MyFunc = [&Result]() -> void
+				TUniqueFunction<void()> MyFunc = [&Result]
 					{
 						Result = 42;
 					};
@@ -146,7 +146,7 @@ TEST_CASE("FunctionPointer.TUniqueFunction")
 	SECTION("Created outside transaction")
 	{
 		int Result = 0;
-		TUniqueFunction<void()> MyFunc = [&Result]() -> void
+		TUniqueFunction<void()> MyFunc = [&Result] AUTORTFM_ENABLE
 			{
 				Result = 42;
 			};

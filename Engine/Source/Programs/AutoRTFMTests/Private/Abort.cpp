@@ -1300,7 +1300,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 
 	SECTION("Destructor")
 	{
-		struct IncrementOnDtor
+		struct AUTORTFM_ENABLE IncrementOnDtor
 		{
 			~IncrementOnDtor() { (*Ptr)++; }
 			int* const Ptr;

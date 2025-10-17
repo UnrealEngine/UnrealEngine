@@ -477,7 +477,7 @@ TEST_CASE("UObject")
 
 TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 {
-	struct FTestAnnotation
+	struct AUTORTFM_ENABLE FTestAnnotation
 	{
 		FTestAnnotation()
 			: TestAnnotationNumber(42)
@@ -731,7 +731,7 @@ TEST_CASE("UObject.FUObjectThreadContext")
 {
 	AutoRTFM::TScopedGuard<UMyAutoRTFMTestObject::FConstructorCallback*> CallbackScope(UMyAutoRTFMTestObject::ConstructorCallback, nullptr);
 
-	struct Fns
+	struct AUTORTFM_ENABLE Fns
 	{
 		static void CreateObjectWithCtor(UMyAutoRTFMTestObject::FConstructorCallback* Ctor)
 		{
@@ -1010,7 +1010,7 @@ TEST_CASE("TObjectPtr")
 
 TEST_CASE("FGCObject")
 {
-	struct FMyGCObject : FGCObject
+	struct AUTORTFM_ENABLE FMyGCObject : FGCObject
 	{
 		bool bAlive = true;
 
@@ -1032,7 +1032,7 @@ TEST_CASE("FGCObject")
 		}
 	};
 
-	auto Test = [&](auto&& Callback)
+	auto Test = [&] AUTORTFM_ENABLE (AUTORTFM_IMPLICIT_ENABLE auto&& Callback)
 	{
 		SECTION("NonTransactional")
 		{

@@ -53,7 +53,7 @@ TEST_CASE("stm.no_trashing_non_stm", "[.multi-threaded-test]")
 	// TODO: use memalign explicitly here?
 	std::vector<unsigned int> Datas(2);
 
-	auto non_stm = std::thread([&HitCount, &Datas](unsigned int index)
+	auto non_stm = std::thread([&HitCount, &Datas] AUTORTFM_OPEN (unsigned int index)
 	{
 		const auto Load = Datas[index];
 
@@ -70,7 +70,7 @@ TEST_CASE("stm.no_trashing_non_stm", "[.multi-threaded-test]")
 		HitCount++;
 	}, 0);
 
-	auto stmified = std::thread([&HitCount, &Datas](unsigned int index)
+	auto stmified = std::thread([&HitCount, &Datas] AUTORTFM_OPEN (unsigned int index)
 	{
 		// Wait for the non-STM thread to have Loaded data.
 		while (HitCount != 1) {}
@@ -119,7 +119,7 @@ TEST_CASE("stm.read_invalidation_works", "[.multi-threaded-test]")
 	// TODO: use memalign explicitly here?
 	std::vector<unsigned int> Datas(3);
 
-	auto stm_write_only = std::thread([&]()
+	auto stm_write_only = std::thread([&] AUTORTFM_OPEN
 	{
 		auto transaction = AutoRTFM::Transact([&] ()
 		{
@@ -140,7 +140,7 @@ TEST_CASE("stm.read_invalidation_works", "[.multi-threaded-test]")
 		HitCount++;
 	});
 
-	auto stm_read_write = std::thread([&]()
+	auto stm_read_write = std::thread([&] AUTORTFM_OPEN
 	{
 		auto transaction = AutoRTFM::Transact([&] ()
 		{
@@ -371,15 +371,12 @@ void AVXDoMaskedStore(double* Vector)
 
 TEST_CASE("Tests.AVXMaskedStore")
 {
-	auto RequireVectorsEqual = [](double* VectorPtr, __m256d Rhs) -> void
+	auto RequireVectorsEqual = [] AUTORTFM_OPEN (double* VectorPtr, __m256d Rhs)
 	{
-		AutoRTFM::Open([&]()
-		{
-			__m256d Lhs = _mm256_loadu_pd(VectorPtr);
-			__m256 CmpResult = _mm256_castpd_ps(_mm256_cmp_pd(Lhs, Rhs, 0));
-			int Result = _mm256_movemask_ps(CmpResult);
-			REQUIRE(Result == 0xFF);
-		});
+		__m256d Lhs = _mm256_loadu_pd(VectorPtr);
+		__m256 CmpResult = _mm256_castpd_ps(_mm256_cmp_pd(Lhs, Rhs, 0));
+		int Result = _mm256_movemask_ps(CmpResult);
+		REQUIRE(Result == 0xFF);
 	};
 
 	{
@@ -496,12 +493,12 @@ TEST_CASE("Tests.__local_stdio_scanf_options")
 
 TEST_CASE("Tests.thread_local")
 {
-	auto TLSInt = []() -> int&
+	auto TLSInt = [] AUTORTFM_ENABLE () -> int&
 	{
 		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(int, MyInt);
 		return MyInt;
 	};
-	auto TLSString = []() -> FString&
+	auto TLSString = [] AUTORTFM_ENABLE () -> FString&
 	{
 		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, MyString);
 		return MyString;
