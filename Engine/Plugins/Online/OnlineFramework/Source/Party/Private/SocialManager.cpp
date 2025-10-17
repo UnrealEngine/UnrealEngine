@@ -464,7 +464,7 @@ FJoinPartyResult USocialManager::ValidateJoinAttempt(const FOnlinePartyTypeId& P
 
 FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId) const
 {
-	return ValidateJoinTarget(UserToJoin, PartyTypeId, /*bCheckPlatformSession*/true);
+	return ValidateJoinTarget(UserToJoin, PartyTypeId, FValidateJoinTargetOptions{});
 }
 
 bool USocialManager::ShouldReadPresenceFromOnlineServices()
@@ -488,6 +488,11 @@ FName USocialManager::GetPresenceFrameworkAdapterInstance()
 }
 
 FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession) const
+{
+	return ValidateJoinTarget(UserToJoin, PartyTypeId, FValidateJoinTargetOptions{ .bCheckPlatformSession = bCheckPlatformSession });
+}
+
+FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, const FValidateJoinTargetOptions& ValidateOptions) const
 {
 	UE_LOG(LogParty, VeryVerbose, TEXT("Validating user [%s] as join target of party type [%d]"), *UserToJoin.ToDebugString(), PartyTypeId.GetValue());
 
@@ -553,7 +558,7 @@ FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoi
 					}
 					else if (!PlatformPresence->SessionId.IsValid() || !PlatformPresence->SessionId->IsValid())
 					{
-						if (bCheckPlatformSession)
+						if (ValidateOptions.bCheckPlatformSession)
 						{
 							return FPartyJoinDenialReason(EPartyJoinDenialReason::TargetUserMissingPlatformSession);
 						}
@@ -594,7 +599,7 @@ void USocialManager::JoinParty(const USocialUser& UserToJoin, const FOnlineParty
 
 	FJoinPartyAttempt NewAttempt(&UserToJoin, PartyTypeId, JoinMethod, OnJoinPartyComplete);
 	NewAttempt.AnalyticsContext = UserToJoin.GetAnalyticsContext();
-	const FJoinPartyResult ValidationResult = ValidateJoinTarget(UserToJoin, PartyTypeId, /*bCheckPlatformSession*/true);
+	const FJoinPartyResult ValidationResult = ValidateJoinTarget(UserToJoin, PartyTypeId, FValidateJoinTargetOptions{});
 	if (ValidationResult.WasSuccessful())
 	{
 		FJoinPartyAttempt& JoinAttempt = JoinAttemptsByTypeId.Add(PartyTypeId, NewAttempt);

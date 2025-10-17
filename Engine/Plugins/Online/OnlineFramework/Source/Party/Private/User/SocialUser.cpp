@@ -1649,7 +1649,7 @@ bool USocialUser::EndFriendship(ESocialSubsystem SocialSubsystem) const
 
 FJoinPartyResult USocialUser::CheckPartyJoinability(const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession/*= true*/) const
 {
-	return GetOwningToolkit().GetSocialManager().ValidateJoinTarget(*this, PartyTypeId, bCheckPlatformSession);
+	return GetOwningToolkit().GetSocialManager().ValidateJoinTarget(*this, PartyTypeId, USocialManager::FValidateJoinTargetOptions{ .bCheckPlatformSession = bCheckPlatformSession, .bIsActivelyJoining = false });
 }
 
 bool USocialUser::ShowPlatformProfile()

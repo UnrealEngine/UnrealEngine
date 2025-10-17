@@ -205,6 +205,13 @@ public:
 	DECLARE_EVENT_TwoParams(USocialParty, FOnPartyMemberLeft, UPartyMember*, const EMemberExitedReason);
 	FOnPartyMemberLeft& OnPartyMemberLeft() const { return OnPartyMemberLeftEvent; }
 
+	/**
+	 * Event triggered when the party leader changes.
+	 * @param NewLeader the new leader. Generally non-null, but there may be race conditions where we get the leader id before we get the leader's data.
+	 */
+	DECLARE_EVENT_OneParam(USocialParty, FOnPartyLeaderChanged, UPartyMember* /*NewLeader*/);
+	FOnPartyLeaderChanged& OnPartyLeaderChanged() const { return OnPartyLeaderChangedEvent; }
+
 	DECLARE_EVENT_OneParam(USocialParty, FOnPartyConfigurationChanged, const FPartyConfiguration&);
 	FOnPartyConfigurationChanged& OnPartyConfigurationChanged() const { return OnPartyConfigurationChangedEvent; }
 
@@ -505,6 +512,7 @@ private:
 	mutable FDisconnectPartyEvent OnPartyDisconnectedEvent;
 	mutable FOnPartyMemberCreated OnPartyMemberCreatedEvent;
 	mutable FOnPartyMemberLeft OnPartyMemberLeftEvent;
+	mutable FOnPartyLeaderChanged OnPartyLeaderChangedEvent;
 	mutable FOnPartyConfigurationChanged OnPartyConfigurationChangedEvent;
 	mutable FOnPartyStateChanged OnPartyStateChangedEvent;
 	mutable FOnPartyMemberConnectionStatusChanged OnPartyMemberConnectionStatusChangedEvent;

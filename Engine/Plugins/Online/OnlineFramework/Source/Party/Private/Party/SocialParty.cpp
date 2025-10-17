@@ -974,6 +974,8 @@ void USocialParty::HandlePartyMemberPromoted(const FUniqueNetId& LocalUserId, co
 
 		// Now that the leader is gone and a new leader established, make sure the accepting state is correct
 		RefreshPublicJoinability();
+
+		OnPartyLeaderChangedEvent.Broadcast(NewLeader);
 	}
 }
 
