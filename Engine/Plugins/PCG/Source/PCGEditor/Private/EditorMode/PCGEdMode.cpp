@@ -194,12 +194,14 @@ void UPCGEditorMode::Enter()
 	}
 
 	ToolManager->SelectActiveToolType(EToolSide::Left, "DrawSpline");
+
+	ConfigureRealTimeViewportsOverride(/*bEnable=*/true);
 }
 
 void UPCGEditorMode::Exit()
 {
 	// Clear realtime viewport override
-	ConfigureRealTimeViewportsOverride(false);
+	ConfigureRealTimeViewportsOverride(/*bEnable=*/false);
 
 	if (UInteractiveToolManager* ToolManager = GetToolManager())
 	{
@@ -285,6 +287,43 @@ void UPCGEditorMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiv
 	FSlateThrottleManager::Get().DisableThrottle(true);
 
 	bIsToolActive = true;
+	bEnteredToolSinceLastTick = true;
+}
+
+void UPCGEditorMode::ModeTick(float DeltaTime)
+{
+	Super::ModeTick(DeltaTime);
+
+	if (bEnteredToolSinceLastTick)
+	{
+		bEnteredToolSinceLastTick = false;
+
+		if (!GetDefault<UPCGEditorModeSettings>()->bDisableTemporalAntiAliasingWhenEnteringTool)
+		{
+			// Undo setting the TAA to false as it doesn't look good in the PCG case.
+			// This is an override on top of what's done in UEditorInteractiveToolsContext::SetEditorStateForTool()
+			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+			TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+			if (LevelEditor.IsValid())
+			{
+				TArray<TSharedPtr<SLevelViewport>> Viewports = LevelEditor->GetViewports();
+				for (const TSharedPtr<SLevelViewport>& ViewportWindow : Viewports)
+				{
+					if (ViewportWindow.IsValid())
+					{
+						FEditorViewportClient& Viewport = ViewportWindow->GetAssetViewportClient();
+						Viewport.EnableOverrideEngineShowFlags([](FEngineShowFlags& Flags)
+						{
+							//Flags.SetTemporalAA(false); // <- purposefully not disabled
+							Flags.SetMotionBlur(false);
+							// disable this as depending on fixed exposure settings the entire scene may turn black
+							//Flags.SetEyeAdaptation(false);
+						});
+					}
+				}
+			}
+		}
+	}
 }
 
 void UPCGEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)

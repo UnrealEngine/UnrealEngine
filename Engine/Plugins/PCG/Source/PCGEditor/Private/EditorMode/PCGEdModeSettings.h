@@ -60,6 +60,9 @@ public:
 		ConsoleVariable = "pcg.editormode.ShowEditorToastOnToolErrors"))
 	bool bShowEditorToastOnToolErrors = true;
 
+	UPROPERTY(EditAnywhere, Config, Category = "Tools", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
+	bool bDisableTemporalAntiAliasingWhenEnteringTool = false;
+
 	UPROPERTY(EditAnywhere, Category = "Tools|Output", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
 	FName DefaultNewActorName = "PCG Tool Actor";
 
