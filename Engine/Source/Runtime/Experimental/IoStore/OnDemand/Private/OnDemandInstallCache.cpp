@@ -1745,7 +1745,7 @@ public:
 	virtual FResult								Verify() override;
 	virtual FResult								Flush() override;
 	virtual FResult								FlushLastAccess() override;
-	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes) override;
+	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, bool& bInOutLastAccessDirty) override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 
 private:
@@ -2157,7 +2157,7 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	constexpr const bool bDirty = true;
 	if (Cas.TrackAccessIf(ECasTrackAccessType::Granular, CasLoc.BlockId, bDirty))
 	{
-		IoStore.FlushLastAccess(nullptr);
+		IoStore.FlushLastAccess({}, nullptr);
 	}
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
@@ -3380,32 +3380,29 @@ FResult FOnDemandInstallCache::FlushLastAccess()
 	return MakeValue();
 }
 
-void FOnDemandInstallCache::UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes)
+void FOnDemandInstallCache::UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, bool& bInOutLastAccessDirty)
 {
-	bool bLastAccessDirty = false;
+	if (ChunkHashes.IsEmpty())
 	{
-		const int64 Now = FDateTime::UtcNow().GetTicks();
-		constexpr const bool bDirty = true;
-
-		TUniqueLock Lock(Cas);
-
-		for (const FIoHash& ChunkHash : ChunkHashes)
-		{
-			const FCasAddr& Addr = AsCasAddr(ChunkHash);
-			if (FCasLocation* CasLoc = Cas.Lookup.Find(Addr))
-			{
-				const FCasBlockId BlockId = CasLoc->BlockId;
-				const uint32 BlockIdHash = GetTypeHash(BlockId);
-				const bool bUpdatedLastAccess = Cas.UnlockedTrackAccessIf(
-					ECasTrackAccessType::Granular, BlockIdHash, BlockId, Now, bDirty);
-				bLastAccessDirty = bLastAccessDirty || bUpdatedLastAccess;
-			}
-		}
+		return;
 	}
 
-	if (bLastAccessDirty)
+	const int64 Now = FDateTime::UtcNow().GetTicks();
+	constexpr const bool bDirty = true;
+
+	TUniqueLock Lock(Cas);
+
+	for (const FIoHash& ChunkHash : ChunkHashes)
 	{
-		IoStore.FlushLastAccess(nullptr);
+		const FCasAddr& Addr = AsCasAddr(ChunkHash);
+		if (FCasLocation* CasLoc = Cas.Lookup.Find(Addr))
+		{
+			const FCasBlockId BlockId = CasLoc->BlockId;
+			const uint32 BlockIdHash = GetTypeHash(BlockId);
+			const bool bUpdatedLastAccess = Cas.UnlockedTrackAccessIf(
+				ECasTrackAccessType::Granular, BlockIdHash, BlockId, Now, bDirty);
+			bInOutLastAccessDirty = bInOutLastAccessDirty || bUpdatedLastAccess;
+		}
 	}
 }
 

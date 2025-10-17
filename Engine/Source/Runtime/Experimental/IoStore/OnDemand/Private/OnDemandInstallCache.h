@@ -42,7 +42,7 @@ public:
 	virtual FResult								Verify() = 0;
 	virtual FResult								Flush() = 0;
 	virtual FResult								FlushLastAccess() = 0;
-	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes) = 0;
+	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, bool& bInOutLastAccessDirty) = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };
 

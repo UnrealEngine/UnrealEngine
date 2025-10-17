@@ -353,11 +353,11 @@ void FOnDemandContentInstaller::EnqueueVerifyRequest(FOnDemandVerifyCacheComplet
 	TryExecuteNextRequest();
 }
 
-void FOnDemandContentInstaller::EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessCompleted&& OnCompleted)
+void FOnDemandContentInstaller::EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted)
 {
 	{
 		TUniqueLock Lock(Mutex);
-		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(OnCompleted)), RequestSortPredicate);
+		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(Args), MoveTemp(OnCompleted)), RequestSortPredicate);
 	}
 
 	TryExecuteNextRequest();
@@ -1119,9 +1119,37 @@ void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ExectuteFlushLastAccessRequest);
 
+	const FRequest::FFlushLastAccess& FlushLastAccessReqest = Request.AsFlushLastAccess();
+
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing flush last access request"));
 
-	if (Request.IsCancelled() == false)
+	if (Request.IsCancelled())
+	{
+		CompleteFlushLastAccessRequest(Request);
+		return;
+	}
+
+	TArray<FIoHash> TouchedChunks;
+	for (const TPair<FSharedOnDemandContainer, TBitArray<>>& Pair : FlushLastAccessReqest.Args.RemovedChunkEntryReferences)
+	{
+		const FSharedOnDemandContainer& Container = Pair.Key;
+		const TBitArray<>& RemovedRefs = Pair.Value;
+		check(RemovedRefs.Num() == Container->ChunkEntries.Num());
+
+		for (TBitArray<>::FConstIterator It(RemovedRefs); It; ++It)
+		{
+			if (It.GetValue())
+			{
+				TouchedChunks.Add(Container->ChunkEntries[It.GetIndex()].Hash);
+			}
+		}
+	}
+
+	bool bLastAccessDirty = false;
+	IoStore.InstallCache->UpdateLastAccess(TouchedChunks, bLastAccessDirty);
+	bLastAccessDirty = bLastAccessDirty || FlushLastAccessReqest.Args.bForceLastAccessDirty;
+
+	if (bLastAccessDirty)
 	{
 		Request.Result = IoStore.InstallCache->FlushLastAccess();
 	}

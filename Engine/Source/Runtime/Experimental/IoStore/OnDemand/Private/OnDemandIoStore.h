@@ -311,6 +311,13 @@ void FOnDemandChunkInfo::GetUrl(FAnsiStringBuilderBase& Url) const
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+/** Flush last access args. */
+struct FOnDemandFlushLastAccessArgs
+{
+	TArray<TPair<FSharedOnDemandContainer, TBitArray<>>> RemovedChunkEntryReferences;
+	bool bForceLastAccessDirty = true;
+};
+
 /** Result from flushing cache last access times. */
 struct FOnDemandFlushLastAccessResult
 {
@@ -386,7 +393,7 @@ public:
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 
 	TArray<FSharedOnDemandContainer>	GetContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;
-	void								FlushLastAccess(FOnDemandFlushLastAccessCompleted&& OnCompleted);
+	void								FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
 
 private:
 	friend class FOnDemandContentInstaller;

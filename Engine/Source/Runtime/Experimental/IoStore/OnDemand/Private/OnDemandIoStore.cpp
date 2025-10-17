@@ -830,7 +830,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		Unreferenced.Reset();
 		{
 			TUniqueLock Lock(ContainerMutex);
-			FOnDemandChunkEntryReferences& Refs = Resolved.Container->FindOrAddChunkEntryReferences(*Args.ContentHandle.Handle);
+			const FOnDemandChunkEntryReferences& Refs = Resolved.Container->FindOrAddChunkEntryReferences(*Args.ContentHandle.Handle);
 			for (int32 EntryIndex : Resolved.EntryIndices)
 			{
 				const bool bReferenced = Refs.Indices[EntryIndex];
@@ -1844,10 +1844,10 @@ TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetContainers(EOnDemandContai
 	return Out;
 }
 
-void FOnDemandIoStore::FlushLastAccess(FOnDemandFlushLastAccessCompleted&& OnCompleted)
+void FOnDemandIoStore::FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	Installer->EnqueueFlushLastAccessRequest(MoveTemp(OnCompleted));
+	Installer->EnqueueFlushLastAccessRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
 FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
@@ -1958,7 +1958,8 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Releasing content handle, %s"), *LexToString(ContentHandle));
 
-	TArray<FIoHash> ReleasedChunks;
+	FOnDemandFlushLastAccessArgs FlushLastAccessArgs;
+	FlushLastAccessArgs.bForceLastAccessDirty = false;
 
 	{
 		UE::TUniqueLock Lock(ContainerMutex);
@@ -1986,19 +1987,11 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 			// referencer is not added the same container more than once. So once the refrencer is removed,
 			// we only need to inspect the current container for unreffed chunks.
 
-			FOnDemandChunkEntryReferences RemovedRefs = MoveTemp(Container->ChunkEntryReferences[RemoveIndex]);
+			FlushLastAccessArgs.RemovedChunkEntryReferences.Add(MakeTuple(
+				Container,
+				MoveTemp(Container->ChunkEntryReferences[RemoveIndex].Indices)
+			));
 			Container->ChunkEntryReferences.RemoveAtSwap(RemoveIndex);
-			check(RemovedRefs.Indices.Num() == Container->ChunkEntries.Num());
-
-			TBitArray<> ReffedChunks = Container->GetReferencedChunkEntries();
-
-			for (int32 i = 0; i < RemovedRefs.Indices.Num(); ++i)
-			{
-				if (RemovedRefs.Indices[i] && (ReffedChunks.IsEmpty() || !ReffedChunks[i]))
-				{
-					ReleasedChunks.Add(Container->ChunkEntries[i].Hash);
-				}
-			}
 		}
 	}
 
@@ -2008,9 +2001,9 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 		PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
 	}
 
-	if (ensureMsgf(InstallCache, TEXT("InstallCache is null, is this a prefork server?")))
+	if (FlushLastAccessArgs.RemovedChunkEntryReferences.IsEmpty() == false)
 	{
-		InstallCache->UpdateLastAccess(ReleasedChunks);
+		FlushLastAccess(MoveTemp(FlushLastAccessArgs), nullptr);
 	}
 }
 

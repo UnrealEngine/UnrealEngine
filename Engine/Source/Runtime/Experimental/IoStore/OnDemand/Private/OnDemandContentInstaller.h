@@ -127,9 +127,11 @@ class FOnDemandContentInstaller
 
 		struct FFlushLastAccess
 		{
-			FFlushLastAccess(FOnDemandFlushLastAccessCompleted&& InOnCompleted)
-				: OnCompleted(MoveTemp(InOnCompleted)) { }
+			FFlushLastAccess(FOnDemandFlushLastAccessArgs&& InArgs, FOnDemandFlushLastAccessCompleted&& InOnCompleted)
+				: Args(MoveTemp(InArgs))
+				, OnCompleted(MoveTemp(InOnCompleted)) { }
 
+			FOnDemandFlushLastAccessArgs		Args;
 			FOnDemandFlushLastAccessCompleted	OnCompleted;
 		};
 
@@ -155,9 +157,9 @@ class FOnDemandContentInstaller
 			Variant.Emplace<FVerify>(MoveTemp(OnCompleted));
 		}
 
-		FRequest(FOnDemandFlushLastAccessCompleted&& OnCompleted)
+		FRequest(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted)
 		{
-			Variant.Emplace<FFlushLastAccess>(MoveTemp(OnCompleted));
+			Variant.Emplace<FFlushLastAccess>(MoveTemp(Args), MoveTemp(OnCompleted));
 		}
 
 		bool				IsCancelled() const			{ return bCancelled; }
@@ -232,7 +234,7 @@ public:
 	void							EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
 	void							EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted);
-	void							EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessCompleted&& OnCompleted);
+	void							EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
 	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
