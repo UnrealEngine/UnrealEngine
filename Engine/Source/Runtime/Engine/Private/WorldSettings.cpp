@@ -651,6 +651,9 @@ void AWorldSettings::PostLoad()
 	{
 		// Force to re-apply WorldPartition restrictions on WorldSettings (in case they changed)	
 		ApplyWorldPartitionForcedSettings();
+
+		// Partitionned levels have no need for this legacy data
+		ResetHierarchicalLODSetup();
 	}
 #endif// WITH_EDITOR
 

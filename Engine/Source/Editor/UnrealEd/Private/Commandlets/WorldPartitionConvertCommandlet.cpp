@@ -532,13 +532,18 @@ bool UWorldPartitionConvertCommandlet::DetachDependantLevelPackages(ULevel* Leve
 		Level->MapBuildData = nullptr;
 	}
 
+	return true;
+}
+
+void UWorldPartitionConvertCommandlet::ClearHierarchicalLODSetup(ULevel* Level)
+{
 	// Try to delete matching HLOD package
 	FHierarchicalLODUtilitiesModule& Module = FModuleManager::LoadModuleChecked<FHierarchicalLODUtilitiesModule>("HierarchicalLODUtilities");
 	IHierarchicalLODUtilities* Utilities = Module.GetUtilities();
 
 	const int32 NumHLODLevels = Level->GetWorldSettings()->GetNumHierarchicalLODLevels();
 
-	for (int32 HLODIndex=0; HLODIndex<NumHLODLevels; HLODIndex++)
+	for (int32 HLODIndex = 0; HLODIndex < NumHLODLevels; HLODIndex++)
 	{
 		if (UPackage* HLODPackage = Utilities->RetrieveLevelHLODPackage(Level, HLODIndex))
 		{
@@ -546,17 +551,7 @@ bool UWorldPartitionConvertCommandlet::DetachDependantLevelPackages(ULevel* Leve
 		}
 	}
 
-	for (AActor* Actor: Level->Actors)
-	{
-		if (IsValid(Actor) && Actor->IsA<ALODActor>())
-		{
-			Level->GetWorld()->DestroyActor(Actor);
-		}
-	}
-
 	Level->GetWorldSettings()->ResetHierarchicalLODSetup();
-
-	return true;
 }
 
 bool UWorldPartitionConvertCommandlet::RenameWorldPackageWithSuffix(UWorld* World)
@@ -1055,6 +1050,8 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 				}
 			}
 		}
+
+		ClearHierarchicalLODSetup(Level);
 
 		if (bMainLevel)
 		{

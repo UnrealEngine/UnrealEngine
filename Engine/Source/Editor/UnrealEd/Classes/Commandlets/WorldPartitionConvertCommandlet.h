@@ -65,6 +65,7 @@ protected:
 	UNREALED_API void FixupSoftObjectPaths(UPackage* OuterPackage);
 
 	UNREALED_API bool DetachDependantLevelPackages(ULevel* Level);
+	UNREALED_API void ClearHierarchicalLODSetup(ULevel* Level);
 	UNREALED_API bool RenameWorldPackageWithSuffix(UWorld* World);
 
 	UNREALED_API void SetupHLOD();

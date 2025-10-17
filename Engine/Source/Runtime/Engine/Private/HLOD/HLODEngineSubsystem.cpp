@@ -59,6 +59,7 @@ void UHLODEngineSubsystem::UnregisterRecreateLODActorsDelegates()
 {
 	FWorldDelegates::OnPostWorldInitialization.Remove(OnPostWorldInitializationDelegateHandle);
 	FWorldDelegates::LevelAddedToWorld.Remove(OnLevelAddedToWorldDelegateHandle);
+	FEditorDelegates::PreSaveWorldWithContext.Remove(OnPreSaveWorlDelegateHandle);
 }
 
 void UHLODEngineSubsystem::RegisterRecreateLODActorsDelegates()
@@ -95,6 +96,12 @@ void UHLODEngineSubsystem::RecreateLODActorsForLevel(ULevel* InLevel, UWorld* In
 	if (!bDisableHLODCleanupOnLoad)
 	{
 		CleanupHLODs(InLevel);
+	}
+
+	// Legacy LODActors are not necessary anymore when using World Partition
+	if (InWorld->IsPartitionedWorld())
+	{
+		return;
 	}
 
 	// Look for HLODProxy packages associated with this level
@@ -142,6 +149,11 @@ bool UHLODEngineSubsystem::CleanupHLOD(ALODActor* InLODActor)
 {
 	bool bShouldDestroyActor = false;
 
+	if (InLODActor->GetLevel()->GetWorldSettings()->IsPartitionedWorld())
+	{
+		UE_LOG(LogEngine, Warning, TEXT("Deleting legacy LODActor %s found in World Partition map. Resave %s to silence warning."), *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
+		bShouldDestroyActor = true;
+	}
 	if (InLODActor->GetLevel()->GetWorldSettings()->GetHierarchicalLODSetup().Num() == 0)
 	{
 		UE_LOG(LogEngine, Warning, TEXT("Deleting LODActor %s found in map with no HLOD setup or disabled HLOD system. Resave %s to silence warning."), *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
