@@ -184,6 +184,9 @@ namespace UE::Audio::Insights
 			const EHorizontalAlignment Alignment = HAlign_Left;
 			const TFunction<FLinearColor(const IDashboardDataViewEntry&)> GetIconColor = nullptr;
 			const TFunction<FText(const IDashboardDataViewEntry&)> GetIconTooltip = nullptr;
+			const FName HeaderRowIconName = NAME_None;
+			const FText HeaderRowTooltip = FText::GetEmpty();
+			const bool bShowDisplayName = true;
 		};
 
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;

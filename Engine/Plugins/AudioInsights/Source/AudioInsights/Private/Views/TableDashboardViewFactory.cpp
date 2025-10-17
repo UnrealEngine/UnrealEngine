@@ -223,7 +223,30 @@ namespace UE::Audio::Insights
 				.HAlignCell(ColumnData.Alignment)
 				.FillWidth(ColumnData.FillWidth)
 				.SortMode(this, &FTraceTableDashboardViewFactory::GetColumnSortMode, ColumnName)
-				.OnSort(this, &FTraceTableDashboardViewFactory::OnColumnSortModeChanged);
+				.OnSort(this, &FTraceTableDashboardViewFactory::OnColumnSortModeChanged)
+				.HeaderContent()
+				[
+					SNew(SHorizontalBox)
+
+					// Icon (optional)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(ColumnData.HeaderRowIconName != NAME_None ? 4.0f : 0.0f, 3.0f)
+					[
+						ColumnData.HeaderRowIconName != NAME_None
+							? SNew(SImage).Image(FSlateStyle::Get().GetBrush(ColumnData.HeaderRowIconName)).ToolTipText(ColumnData.HeaderRowTooltip)
+							: SNullWidget::NullWidget
+					]
+					// Text (optional)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.0f, 3.0f, 0.0f, 3.0f)
+					[
+						ColumnData.bShowDisplayName && !ColumnData.DisplayName.IsEmpty()
+							? SNew(STextBlock).Text(ColumnData.DisplayName).ToolTipText(ColumnData.HeaderRowTooltip)
+							: SNullWidget::NullWidget
+					]
+				];
 
 			// .HiddenColumnsList workaround:
 			// simulate what SHeaderRow::AddColumn( const FColumn::FArguments& NewColumnArgs ) does but allowing us to modify the bIsVisible property
@@ -389,6 +412,11 @@ namespace UE::Audio::Insights
 			{
 				for (TSharedPtr<FTraceProviderBase> Provider : Providers)
 				{
+					if (!Provider.IsValid())
+					{
+						continue;
+					}
+
 					const FName ProviderName = Provider->GetName();
 					const uint64 LastUpdateId = Provider->GetLastUpdateId();
 					UpdateIds.FindOrAdd(ProviderName) = LastUpdateId;

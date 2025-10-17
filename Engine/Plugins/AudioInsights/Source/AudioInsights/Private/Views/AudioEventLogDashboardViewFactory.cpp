@@ -77,6 +77,7 @@ namespace UE::Audio::Insights
 
 		const FText ClearLogText = LOCTEXT("AudioEventLog_ClearLog_Text", "Clear Log");
 		const FText ClearLogTooltipText = LOCTEXT("AudioEventLog_ClearLog_Tooltip", "Clears the event log for the currently selected world.");
+		const FText CacheStatusColumnDisplayName = LOCTEXT("AudioEventLog_CacheStatus", "Cache Status");
 	} // namespace AudioEventLogPrivate
 
 	const TMap<FString, TSet<FString>> FAudioEventLogDashboardViewFactory::GetInitEventTypeFilters()
@@ -423,14 +424,14 @@ namespace UE::Audio::Insights
 				{
 					CacheStatusColumnID,
 					{
-						FText::GetEmpty(),
+						CacheStatusColumnDisplayName,
 						[](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); }, /* GetDisplayValue */
 						[](const IDashboardDataViewEntry& InData) -> FName
 						{
 							return FName("AudioInsights.Icon.EventLog.MarkedForDelete");
 						},
 						!VisibleColumns.GetIsVisible(CacheStatusColumnID) /* bDefaultHidden */,
-						0.075f /* FillWidth */,
+						0.1f /* FillWidth */,
 						HAlign_Center /* Alignment */,
 						[this](const IDashboardDataViewEntry& InData) -> FLinearColor /* GetIconColor */
 						{
@@ -459,7 +460,10 @@ namespace UE::Audio::Insights
 							}
 
 							return FText::GetEmpty();
-						}
+						},
+						FName("AudioInsights.Icon.EventLog.MarkedForDelete"), /* GetHeaderRowIconName */
+						CacheStatusColumnDisplayName, /* HeaderRowTooltip */
+						false /* bShowDisplayName */
 					}
 				},
 #endif // WITH_EDITOR
