@@ -113,7 +113,6 @@ bool UEditorSceneSnappingManager::ExecuteSceneHitQuery(const FSceneHitQueryReque
 
 bool UEditorSceneSnappingManager::ExecuteSceneSnapQuery(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const
 {
-	unimplemented();
-
+	// @todo: implement when needed/supported
 	return false;
 }
