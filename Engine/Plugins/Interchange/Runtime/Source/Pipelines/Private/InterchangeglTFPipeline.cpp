@@ -186,6 +186,11 @@ UInterchangeMaterialInstanceFactoryNode* UGLTFPipelineSettings::BuildMaterialIns
 {
 	using namespace UE::Interchange::GLTFMaterials;
 
+	if (!ShaderGraphNode)
+	{
+		return nullptr;
+	}
+
 	FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderGraphNode->GetUniqueID());
 
 	// Check the search location of the material, if under root, then we shouldn't replace the material factory node and just take the existing one
@@ -236,69 +241,81 @@ UInterchangeMaterialInstanceFactoryNode* UGLTFPipelineSettings::BuildMaterialIns
 
 	FString MaterialFactoryNodeName = ShaderGraphNode->GetDisplayLabel();
 
-	UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(NodeContainer);
-	NodeContainer->SetupAndReplaceFactoryNode(MaterialInstanceFactoryNode, MaterialFactoryNodeUid, MaterialFactoryNodeName, EInterchangeNodeContainerType::FactoryData, OldFactoryNodeUId);
-
-	MaterialInstanceFactoryNode->SetCustomParent(Parent);
-
-	UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities();
-	const UClass* MaterialClass = (EditorUtilities && EditorUtilities->IsRuntimeOrPIE()) ? UMaterialInstanceDynamic::StaticClass() : UMaterialInstanceConstant::StaticClass();
-	MaterialInstanceFactoryNode->SetCustomInstanceClassName(MaterialClass->GetPathName());
-
-	for (const TPair<FString, UE::Interchange::FAttributeKey>& GltfAttributeKey : GltfAttributeKeys)
+	// Cache reimport strategy flag from material factory node before replacing it
+	EReimportStrategyFlags ReimportStrategy = EReimportStrategyFlags::ApplyNoProperties;
+	if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer->GetFactoryNode(OldFactoryNodeUId)))
 	{
-		UE::Interchange::EAttributeTypes AttributeType = ShaderGraphNode->GetAttributeType(GltfAttributeKey.Value);
-
-		FString InputValueKey = UInterchangeShaderPortsAPI::MakeInputValueKey(GltfAttributeKey.Key);
-
-		//we are only using 4 attribute types for now:
-		switch (AttributeType)
-		{
-		case UE::Interchange::EAttributeTypes::Bool:
-		{
-			bool Value;
-			if (ShaderGraphNode->GetBooleanAttribute(GltfAttributeKey.Value.Key, Value))
-			{
-				MaterialInstanceFactoryNode->AddBooleanAttribute(InputValueKey, Value);
-			}
-		}
-		break;
-		case UE::Interchange::EAttributeTypes::Float:
-		{
-			float Value;
-			if (ShaderGraphNode->GetFloatAttribute(GltfAttributeKey.Value.Key, Value))
-			{
-				MaterialInstanceFactoryNode->AddFloatAttribute(InputValueKey, Value);
-			}
-		}
-		break;
-		case UE::Interchange::EAttributeTypes::LinearColor:
-		{
-			FLinearColor Value;
-			if (ShaderGraphNode->GetLinearColorAttribute(GltfAttributeKey.Value.Key, Value))
-			{
-				MaterialInstanceFactoryNode->AddLinearColorAttribute(InputValueKey, Value);
-			}
-		}
-		break;
-		case UE::Interchange::EAttributeTypes::String:
-		{
-			FString TextureUid;
-			if (ShaderGraphNode->GetStringAttribute(GltfAttributeKey.Value.Key, TextureUid))
-			{
-				FString FactoryTextureUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TextureUid);
-
-				MaterialInstanceFactoryNode->AddStringAttribute(InputValueKey, FactoryTextureUid);
-				MaterialInstanceFactoryNode->AddFactoryDependencyUid(FactoryTextureUid);
-			}
-		}
-		break;
-		default:
-			break;
-		}
+		ReimportStrategy = MaterialFactoryNode->GetReimportStrategyFlags();
 	}
 
-	return MaterialInstanceFactoryNode;
+	if (UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(NodeContainer))
+	{
+		NodeContainer->SetupAndReplaceFactoryNode(MaterialInstanceFactoryNode, MaterialFactoryNodeUid, MaterialFactoryNodeName, EInterchangeNodeContainerType::FactoryData, OldFactoryNodeUId);
+
+		MaterialInstanceFactoryNode->SetReimportStrategyFlags(ReimportStrategy);
+		MaterialInstanceFactoryNode->SetCustomParent(Parent);
+
+		UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities();
+		const UClass* MaterialClass = (EditorUtilities && EditorUtilities->IsRuntimeOrPIE()) ? UMaterialInstanceDynamic::StaticClass() : UMaterialInstanceConstant::StaticClass();
+		MaterialInstanceFactoryNode->SetCustomInstanceClassName(MaterialClass->GetPathName());
+
+		for (const TPair<FString, UE::Interchange::FAttributeKey>& GltfAttributeKey : GltfAttributeKeys)
+		{
+			UE::Interchange::EAttributeTypes AttributeType = ShaderGraphNode->GetAttributeType(GltfAttributeKey.Value);
+
+			FString InputValueKey = UInterchangeShaderPortsAPI::MakeInputValueKey(GltfAttributeKey.Key);
+
+			//we are only using 4 attribute types for now:
+			switch (AttributeType)
+			{
+			case UE::Interchange::EAttributeTypes::Bool:
+			{
+				bool Value;
+				if (ShaderGraphNode->GetBooleanAttribute(GltfAttributeKey.Value.Key, Value))
+				{
+					MaterialInstanceFactoryNode->AddBooleanAttribute(InputValueKey, Value);
+				}
+			}
+			break;
+			case UE::Interchange::EAttributeTypes::Float:
+			{
+				float Value;
+				if (ShaderGraphNode->GetFloatAttribute(GltfAttributeKey.Value.Key, Value))
+				{
+					MaterialInstanceFactoryNode->AddFloatAttribute(InputValueKey, Value);
+				}
+			}
+			break;
+			case UE::Interchange::EAttributeTypes::LinearColor:
+			{
+				FLinearColor Value;
+				if (ShaderGraphNode->GetLinearColorAttribute(GltfAttributeKey.Value.Key, Value))
+				{
+					MaterialInstanceFactoryNode->AddLinearColorAttribute(InputValueKey, Value);
+				}
+			}
+			break;
+			case UE::Interchange::EAttributeTypes::String:
+			{
+				FString TextureUid;
+				if (ShaderGraphNode->GetStringAttribute(GltfAttributeKey.Value.Key, TextureUid))
+				{
+					FString FactoryTextureUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TextureUid);
+
+					MaterialInstanceFactoryNode->AddStringAttribute(InputValueKey, FactoryTextureUid);
+					MaterialInstanceFactoryNode->AddFactoryDependencyUid(FactoryTextureUid);
+				}
+			}
+			break;
+			default:
+				break;
+			}
+		}
+
+		return MaterialInstanceFactoryNode;
+	}
+
+	return nullptr;
 }
 
 UInterchangeGLTFPipeline::UInterchangeGLTFPipeline()
@@ -357,8 +374,11 @@ void UInterchangeGLTFPipeline::ExecutePipeline(UInterchangeBaseNodeContainer* No
 		{
 			UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = GLTFPipelineSettings->BuildMaterialInstance(NodeContainer, ShaderGraphNode.Value, ShaderGraphNode.Key);
 
-			UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(NodeContainer);
-			UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(MaterialInstanceFactoryNode, SourceNode);
+			if (MaterialInstanceFactoryNode)
+			{
+				UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(NodeContainer);
+				UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(MaterialInstanceFactoryNode, SourceNode);
+			}
 		}
 	}
 }

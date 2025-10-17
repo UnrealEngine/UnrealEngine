@@ -456,13 +456,15 @@ namespace UE::Interchange::MaterialFactory::Internal
 		{
 			bool bInputValue = false;
 			const FString InputKey = bIsAParameter ? UInterchangeShaderPortsAPI::MakeInputParameterKey(InputName) : UInterchangeShaderPortsAPI::MakeInputValueKey(InputName);
-			FactoryNode.GetBooleanAttribute(InputKey, bInputValue);
 
-			if (bInputValue != bInstanceValue)
+			if (FactoryNode.GetBooleanAttribute(InputKey, bInputValue))
 			{
-				if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
+				if (bInputValue != bInstanceValue)
 				{
-					MaterialInstanceConstant->SetStaticSwitchParameterValueEditorOnly(ParameterName, bInputValue);
+					if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
+					{
+						MaterialInstanceConstant->SetStaticSwitchParameterValueEditorOnly(ParameterName, bInputValue);
+					}
 				}
 			}
 		}
@@ -478,20 +480,21 @@ namespace UE::Interchange::MaterialFactory::Internal
 		{
 			float InputValue = 0.f;
 			const FString InputKey = bIsAParameter ? UInterchangeShaderPortsAPI::MakeInputParameterKey(InputName) : UInterchangeShaderPortsAPI::MakeInputValueKey(InputName);
-			FactoryNode.GetFloatAttribute(InputKey, InputValue);
-
-			if (!FMath::IsNearlyEqual(InputValue, InstanceValue))
+			if (FactoryNode.GetFloatAttribute(InputKey, InputValue))
 			{
+				if (!FMath::IsNearlyEqual(InputValue, InstanceValue))
+				{
 #if WITH_EDITOR
-				if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
-				{
-					MaterialInstanceConstant->SetScalarParameterValueEditorOnly(ParameterName, InputValue);
-				}
-				else
+					if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
+					{
+						MaterialInstanceConstant->SetScalarParameterValueEditorOnly(ParameterName, InputValue);
+					}
+					else
 #endif // #if WITH_EDITOR
-				if (UMaterialInstanceDynamic* MaterialInstanceDynamic = Cast<UMaterialInstanceDynamic>(&MaterialInstance))
-				{
-					MaterialInstanceDynamic->SetScalarParameterValue(ParameterName, InputValue);
+						if (UMaterialInstanceDynamic* MaterialInstanceDynamic = Cast<UMaterialInstanceDynamic>(&MaterialInstance))
+						{
+							MaterialInstanceDynamic->SetScalarParameterValue(ParameterName, InputValue);
+						}
 				}
 			}
 		}
@@ -807,6 +810,11 @@ namespace UE::Interchange::MaterialFactory::Internal
 			MaterialInstance.BasePropertyOverrides.BlendMode = BlendMode;
 			MaterialInstance.BlendMode = BlendMode;
 		}
+		// If the factory node does not have a blend mode, disable blend mode override
+		else
+		{
+			MaterialInstance.BasePropertyOverrides.bOverride_BlendMode = false;
+		}
 	}
 }
 
@@ -965,7 +973,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 			Material = NewObject<UObject>(Arguments.Parent, MaterialClass, *Arguments.AssetName, RF_Public | RF_Standalone);
 		}
 	}
-	else if (ExistingAsset->GetClass()->IsChildOf(MaterialClass))
+	else if (ExistingAsset && ExistingAsset->GetClass()->IsChildOf(MaterialClass))
 	{
 		//This is a reimport, we are just re-updating the source data
 		Material = ExistingAsset;
@@ -2021,11 +2029,11 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 {
 	using namespace UE::Interchange::MaterialFactory::Internal;
 
-	auto ValidateBool = [&](const FString& InputName) -> bool
+	const EReimportStrategyFlags ReimportStrategy = FactoryNode.GetReimportStrategyFlags();
+	if (ReimportStrategy == EReimportStrategyFlags::ApplyNoProperties)
 	{
-
-		return true;
-	};
+		return;
+	}
 
 	TArray<FString> Inputs;
 	UInterchangeShaderPortsAPI::GatherInputs(&FactoryNode, Inputs);
@@ -2050,7 +2058,7 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 						bPreviousInputValue = bInstanceValue;
 					}
 
-					if (bInstanceValue == bPreviousInputValue)
+					if (ReimportStrategy == EReimportStrategyFlags::ApplyPipelineProperties || bInstanceValue == bPreviousInputValue)
 					{
 						UpdateParameterBool(MaterialInstance, InputName, FactoryNode, bIsAParameter);
 					}
@@ -2060,14 +2068,14 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 #endif
 		case UE::Interchange::EAttributeTypes::Float:
 			{
-				bool bUpdateParameter = true;
+				bool bUpdateParameter = ReimportStrategy == EReimportStrategyFlags::ApplyPipelineProperties;
 				float PreviousValue;
 				if (PreviousFactoryNode.GetFloatAttribute(AttributKey, PreviousValue))
 				{
 					float CurrentValue;
 					if (MaterialInstance.GetScalarParameterValue(*InputName, CurrentValue))
 					{
-						bUpdateParameter = FMath::IsNearlyEqual(PreviousValue, CurrentValue);
+						bUpdateParameter |= FMath::IsNearlyEqual(PreviousValue, CurrentValue);
 					}
 				}
 
@@ -2079,14 +2087,14 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 			break;
 		case UE::Interchange::EAttributeTypes::LinearColor:
 			{
-				bool bUpdateParameter = true;
+				bool bUpdateParameter = ReimportStrategy == EReimportStrategyFlags::ApplyPipelineProperties;
 				FLinearColor PreviousValue;
 				if (PreviousFactoryNode.GetLinearColorAttribute(AttributKey, PreviousValue))
 				{
 					FLinearColor CurrentValue;
 					if (MaterialInstance.GetVectorParameterValue(*InputName, CurrentValue))
 					{
-						bUpdateParameter = PreviousValue.Equals(CurrentValue);
+						bUpdateParameter |= PreviousValue.Equals(CurrentValue);
 					}
 				}
 
@@ -2098,7 +2106,7 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 			break;
 		case UE::Interchange::EAttributeTypes::String:
 			{
-				bool bUpdateParameter = true;
+				bool bUpdateParameter = ReimportStrategy == EReimportStrategyFlags::ApplyPipelineProperties;
 				FString PreviousValue;
 				if (PreviousFactoryNode.GetStringAttribute(AttributKey, PreviousValue))
 				{
@@ -2106,7 +2114,7 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 					if (MaterialInstance.GetTextureParameterValue(*InputName, CurrentValue))
 					{
 						FSoftObjectPath PreviousObjectPath(PreviousValue);
-						bUpdateParameter = PreviousObjectPath == FSoftObjectPath(CurrentValue);
+						bUpdateParameter |= PreviousObjectPath == FSoftObjectPath(CurrentValue);
 					}
 				}
 
@@ -2119,7 +2127,25 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 		}
 	}
 
-	OverrideBlendMode(MaterialInstance, FactoryNode);
+	bool bUpdateParameter = ReimportStrategy == EReimportStrategyFlags::ApplyPipelineProperties;
+	// If previous factory node has a blend mode, check whether it is the same as the material instance's one
+	if (TEnumAsByte<EBlendMode> BlendMode; PreviousFactoryNode.GetCustomBlendMode(BlendMode))
+	{
+		if (MaterialInstance.BasePropertyOverrides.bOverride_BlendMode)
+		{
+			bUpdateParameter |= MaterialInstance.BasePropertyOverrides.BlendMode == BlendMode;
+		}
+	}
+	// If there was no BlendMode override in previous import and things have not changed, update is allowed
+	else if(!MaterialInstance.BasePropertyOverrides.bOverride_BlendMode)
+	{
+		bUpdateParameter |= true;
+	}
+
+	if(bUpdateParameter)
+	{
+		OverrideBlendMode(MaterialInstance, FactoryNode);
+	}
 }
 
 UClass* UInterchangeMaterialFunctionFactory::GetFactoryClass() const
