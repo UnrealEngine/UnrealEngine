@@ -3659,3 +3659,6 @@ void Nanite::FSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& I
 		}
 	}
 }
+
+TMulticastDelegate<void(const Nanite::FSkinnedSceneProxy*)> Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources;
+TMulticastDelegate<void(const Nanite::FSkinnedSceneProxy*)> Nanite::FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources;
