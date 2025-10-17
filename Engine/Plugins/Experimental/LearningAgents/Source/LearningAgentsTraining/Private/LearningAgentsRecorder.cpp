@@ -96,11 +96,11 @@ void ULearningAgentsRecorder::FAgentRecordBuffer::CopyToRecord(FLearningAgentsRe
 	Record.ActionDimNum = GetAction(0).Num();
 	Record.ObservationCompatibilityHash = ObservationCompatibilityHash;
 	Record.ActionCompatibilityHash = ActionCompatibilityHash;
-	Record.ObservationData.SetNumUninitialized(StepNum * Record.ObservationDimNum);
-	Record.ActionData.SetNumUninitialized(StepNum * Record.ActionDimNum);
+	Record.Blob->ObservationData.SetNumUninitialized(StepNum * Record.ObservationDimNum);
+	Record.Blob->ActionData.SetNumUninitialized(StepNum * Record.ActionDimNum);
 
-	TLearningArrayView<2, float> ObservationsView = TLearningArrayView<2, float>(Record.ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-	TLearningArrayView<2, float> ActionsView = TLearningArrayView<2, float>(Record.ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
+	TLearningArrayView<2, float> ObservationsView = TLearningArrayView<2, float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
+	TLearningArrayView<2, float> ActionsView = TLearningArrayView<2, float>(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
 
 	for (int32 StepIdx = 0; StepIdx < StepNum; StepIdx++)
 	{

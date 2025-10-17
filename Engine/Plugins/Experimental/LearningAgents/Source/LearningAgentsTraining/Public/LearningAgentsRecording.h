@@ -36,6 +36,21 @@ public:
 	FString ActionSchemaJson;
 };
 
+/** Container for the record's binary data. Kept separate to keep Slate from loading it. */
+UCLASS()
+class ULearningAgentsRecordBlob : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY()
+	TArray<float> ObservationData;
+
+	UPROPERTY()
+	TArray<float> ActionData;
+};
+
 /** A single recording of a series of observations and actions. */
 USTRUCT(BlueprintType)
 struct FLearningAgentsRecord
@@ -76,13 +91,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
 	FGameplayTagContainer Tags;
 
-	/** Observation data */
-	UPROPERTY(BlueprintReadOnly, Category = "LearningAgents")
-	TArray<float> ObservationData;
-
-	/** Action data */
-	UPROPERTY(BlueprintReadOnly, Category = "LearningAgents")
-	TArray<float> ActionData;
+	/** The binary data. */
+	UPROPERTY()
+	TObjectPtr<ULearningAgentsRecordBlob> Blob;
 };
 
 /** Data asset representing an array of records. */

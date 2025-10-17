@@ -180,14 +180,15 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, cons
 		for (int32 RecordIdx = 0; RecordIdx < RecordNum; RecordIdx++)
 		{
 			FLearningAgentsRecord Record;
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>(this);
 
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Record.StepNum);
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Record.ObservationDimNum);
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Record.ActionDimNum);
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Record.ObservationCompatibilityHash);
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Record.ActionCompatibilityHash);
-			UE::Learning::Array::DeserializeFromBytes32<2, float>(Offset, RecordingData, Record.ObservationData);
-			UE::Learning::Array::DeserializeFromBytes32<2, float>(Offset, RecordingData, Record.ActionData);
+			UE::Learning::Array::DeserializeFromBytes32<2, float>(Offset, RecordingData, Record.Blob->ObservationData);
+			UE::Learning::Array::DeserializeFromBytes32<2, float>(Offset, RecordingData, Record.Blob->ActionData);
 			
 			Record.Name = FPaths::GetBaseFilename(File.FilePath);
 			Record.SchemaName = SchemaName;
@@ -239,8 +240,8 @@ void ULearningAgentsRecording::SaveRecordingToFile(const FFilePath& File) const
 		UE::Learning::SerializeToBytes(Offset, RecordingData, Records[RecordIdx].ActionDimNum);
 		UE::Learning::SerializeToBytes(Offset, RecordingData, Records[RecordIdx].ObservationCompatibilityHash);
 		UE::Learning::SerializeToBytes(Offset, RecordingData, Records[RecordIdx].ActionCompatibilityHash);
-		UE::Learning::Array::SerializeToBytes32<2, float>(Offset, RecordingData, { Records[RecordIdx].StepNum, Records[RecordIdx].ObservationDimNum }, Records[RecordIdx].ObservationData);
-		UE::Learning::Array::SerializeToBytes32<2, float>(Offset, RecordingData, { Records[RecordIdx].StepNum, Records[RecordIdx].ActionDimNum }, Records[RecordIdx].ActionData);
+		UE::Learning::Array::SerializeToBytes32<2, float>(Offset, RecordingData, { Records[RecordIdx].StepNum, Records[RecordIdx].ObservationDimNum }, Records[RecordIdx].Blob->ObservationData);
+		UE::Learning::Array::SerializeToBytes32<2, float>(Offset, RecordingData, { Records[RecordIdx].StepNum, Records[RecordIdx].ActionDimNum }, Records[RecordIdx].Blob->ActionData);
 	}
 
 	check(Offset == RecordingData.Num());
@@ -352,7 +353,7 @@ void ULearningAgentsRecording::GetObservationVector(TArray<float>& OutObservatio
 		return;
 	}
 
-	OutObservationVector = MakeArrayView(Records[Record].ObservationData).Slice(Records[Record].ObservationDimNum * Step, Records[Record].ObservationDimNum);
+	OutObservationVector = MakeArrayView(Records[Record].Blob->ObservationData).Slice(Records[Record].ObservationDimNum * Step, Records[Record].ObservationDimNum);
 	OutObservationCompatibilityHash = Records[Record].ObservationCompatibilityHash;
 }
 
@@ -374,7 +375,7 @@ void ULearningAgentsRecording::GetActionVector(TArray<float>& OutActionVector, i
 		return;
 	}
 
-	OutActionVector = MakeArrayView(Records[Record].ActionData).Slice(Records[Record].ActionDimNum * Step, Records[Record].ActionDimNum);
+	OutActionVector = MakeArrayView(Records[Record].Blob->ActionData).Slice(Records[Record].ActionDimNum * Step, Records[Record].ActionDimNum);
 	OutActionCompatibilityHash = Records[Record].ActionCompatibilityHash;
 }
 
