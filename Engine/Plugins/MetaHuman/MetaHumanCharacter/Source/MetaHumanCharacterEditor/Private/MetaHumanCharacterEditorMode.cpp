@@ -56,7 +56,10 @@ void UMetaHumanCharacterEditorMode::Exit()
 	CharacterRiggingStateChanged.Reset();
 
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.Remove(DownloadingTexturesStateChanged);
+	if (MetaHumanCharacterSubsystem)
+	{
+		MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.Remove(DownloadingTexturesStateChanged);
+	}
 
 	Super::Exit();
 }
