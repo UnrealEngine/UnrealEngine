@@ -14,7 +14,7 @@ public:
 	FExternalAssetDependencyGatherer() = default;
 	virtual ~FExternalAssetDependencyGatherer() = default;
 
-	ENGINE_API virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const override;
+	ENGINE_API virtual void GatherDependencies(FGatherDependenciesContext& Context) const override;
 };
 
 #endif

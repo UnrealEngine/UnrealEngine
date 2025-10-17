@@ -26,6 +26,9 @@
 #include "GameFeatureAction_AddWPContent.h"
 #include "Misc/DataValidation.h"
 #include "Engine/Level.h"
+#include "AssetRegistry/AssetRegistryState.h"
+#include "AssetRegistry/PathTree.h"
+#include "Misc/PathViews.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeatureData)
@@ -716,36 +719,11 @@ TArray<UClass*> UGameFeatureData::GetDisallowedActions() const
 	return DisallowedClasses;
 }
 
-FName UGameFeatureData::GetContentBundleGuidsAssetRegistryTagPrivate()
-{
-	static const FName ContentBundlesTag("ContentBundleGuids");
-	return ContentBundlesTag;
-}
-
-void UGameFeatureData::GetContentBundleGuids(const FAssetData& Asset, TArray<FGuid>& OutContentBundleGuids)
-{
-	FString ContentBundleGuidsStr;
-	if (Asset.GetTagValue(GetContentBundleGuidsAssetRegistryTagPrivate(), ContentBundleGuidsStr))
-	{
-		TArray<FString> ContentBundleGuidsStrArray;
-		ContentBundleGuidsStr.ParseIntoArray(ContentBundleGuidsStrArray, TEXT(","));
-		for (const FString& GuidStr : ContentBundleGuidsStrArray)
-		{
-			FGuid ContentBundleGuid;
-			if (FGuid::Parse(GuidStr, ContentBundleGuid))
-			{
-				OutContentBundleGuids.Add(ContentBundleGuid);
-			}
-		}
-	}
-}
-
 void UGameFeatureData::GetDependencyDirectoriesFromAssetData(const FAssetData& AssetData, TArray<FString>& OutDependencyDirectories)
 {
 	const FString MountPoint = FPackageName::GetPackageMountPoint(AssetData.PackagePath.ToString()).ToString();
 
-	TArray<FGuid> ContentBundleGuids;
-	GetContentBundleGuids(AssetData, ContentBundleGuids);
+	TArray<FGuid> ContentBundleGuids = ContentBundlePaths::ParseContentBundleGuids(AssetData);
 	for (const FGuid& ContentBundleGuid : ContentBundleGuids)
 	{
 		FString ContentBundleExternalActorPath;
@@ -783,9 +761,9 @@ void UGameFeatureData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 	TArray<FGuid> ContentBundleGuids;
 	TArray<FExternalDataLayerUID> ExternalDataLayerUIDs;
 
-	for (UGameFeatureAction* Action : Actions)
+	ForEachObjectWithOuter(this, [&ExternalDataLayerUIDs, &ContentBundleGuids](UObject* Object)
 	{
-		if (UGameFeatureAction_AddWPContent* WPAction = Cast<UGameFeatureAction_AddWPContent>(Action))
+		if (UGameFeatureAction_AddWPContent* WPAction = Cast<UGameFeatureAction_AddWPContent>(Object))
 		{
 			if (const UContentBundleDescriptor* ContentBundleDescriptor = WPAction->GetContentBundleDescriptor())
 			{
@@ -793,21 +771,16 @@ void UGameFeatureData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 			}
 		}
 
-		if (UGameFeatureAction_AddWorldPartitionContent* WPAction = Cast<UGameFeatureAction_AddWorldPartitionContent>(Action))
+		if (UGameFeatureAction_AddWorldPartitionContent* WPAction = Cast<UGameFeatureAction_AddWorldPartitionContent>(Object))
 		{
 			if (const UExternalDataLayerAsset* ExternalDataLayerAsset = WPAction->GetExternalDataLayerAsset())
 			{
 				ExternalDataLayerUIDs.Add(ExternalDataLayerAsset->GetUID());
 			}
 		}
-	}
+	});
 
-	if (ContentBundleGuids.Num() > 0)
-	{
-		FString ContentBundleGuidsStr = FString::JoinBy(ContentBundleGuids, TEXT(","), [&](const FGuid& Guid) { return Guid.ToString(); });
-		Context.AddTag(FAssetRegistryTag(GetContentBundleGuidsAssetRegistryTagPrivate(), ContentBundleGuidsStr, FAssetRegistryTag::TT_Hidden));
-	}
-
+	ContentBundlePaths::AddRegistryTags(Context, ContentBundleGuids);
 	FExternalDataLayerHelper::AddAssetRegistryTags(Context, ExternalDataLayerUIDs);
 }
 #endif
@@ -902,6 +875,176 @@ bool UGameFeatureData::IsGameFeaturePluginActive(bool bCheckForActivating /*= fa
 	}
 	return false;
 }
+
+#if WITH_EDITOR
+FGameFeatureDataExternalAssetsPathCache::FGameFeatureDataExternalAssetsPathCache()
+{
+	// Install delegate on PathsAdded event
+	// This is the only thing we watch to invalidate the cache
+	// 
+	// Reasoning:
+	// 
+	// Any newly added Actor in a previously absent EDL or CB for a level causes a directory to be created so we get invalidated and the path map is updated
+	// Removed actors leave empty paths behind temporarily , we'll report a few empty paths, but no wrong dependency will be created from those empty paths
+	// Newly mounted/unmounted plugins also fire this event so that'll update the cache 
+	FExternalObjectAndActorDependencyGatherer::SetExternalAssetPathsProvider(this);
+
+	// Of note....
+	// 
+	// If mounting 2 plugins in sequence, and one of those plugins has dependencies on the other
+	// plugin there's a possibility we'll be gathering and updating the cache before the 2nd plugin is 
+	// mounted. 
+	// 
+	// For example if plugin A has a world with EDL content in plugin B, if the dependencies for world A
+	// are gathered before the plugin B is mounted we'll not detect it's actors and the gather 
+	// will not be redone on world A after plugin B is mounted. 
+}
+
+FGameFeatureDataExternalAssetsPathCache::~FGameFeatureDataExternalAssetsPathCache()
+{
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnPathsAdded().Remove(OnPathAddedDelegateHandle);
+	}
+
+	FExternalObjectAndActorDependencyGatherer::SetExternalAssetPathsProvider(nullptr);
+}
+
+void FGameFeatureDataExternalAssetsPathCache::OnPathsAdded(TConstArrayView<FStringView>)
+{
+	// next update will rebuild it
+	bCacheIsUpToDate = false;
+}
+
+void FGameFeatureDataExternalAssetsPathCache::UpdateCache(const FUpdateCacheContext& Context)
+{	
+	if (bCacheIsUpToDate)
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGameFeatureDataExternalAssetsPathCache::UpdateCache);
+
+	if (!OnPathAddedDelegateHandle.IsValid())
+	{
+		OnPathAddedDelegateHandle = IAssetRegistry::Get()->OnPathsAdded().AddRaw(this, &FGameFeatureDataExternalAssetsPathCache::OnPathsAdded);
+	}
+
+	bCacheIsUpToDate= true;
+	PerLevelAssetDirectories.Reset();
+
+	auto EnumerateAllAssetsOfTypeRecursive = [&Context](UClass* Class, bool bNativeOnly, auto AssetLambda)
+	{
+		if(bNativeOnly)
+		{
+			TArray<UClass*> DerivedClasses;
+			GetDerivedClasses(Class, DerivedClasses, true);
+			DerivedClasses.Add(Class);
+
+			for(UClass* DerivedClass : DerivedClasses)
+			{
+				Context.AssetRegistryState.EnumerateAssetsByClassPathName(DerivedClass->GetClassPathName(), [&AssetLambda](const FAssetData* AssetData)->bool
+				{
+					return AssetLambda(*AssetData);
+				});
+			}
+		}
+		else
+		{
+			FARFilter Filter;	
+			Filter.bRecursiveClasses = true;
+			Filter.ClassPaths = { Class->GetClassPathName() };
+				
+			Context.AssetRegistryState.EnumerateAssets(Context.CompileFilterFunc(Filter), {}, AssetLambda);
+		}
+	};
+
+	// Build set of all levels for validation while discovering them in external actors
+	EnumerateAllAssetsOfTypeRecursive(UWorld::StaticClass(), true, [this](const FAssetData& AssetData)->bool
+	{
+		AllLevels.Add(AssetData.PackageName);
+		return true;
+	});
+
+	EnumerateAllAssetsOfTypeRecursive(UGameFeatureData::StaticClass(), true, [this, &Context](const FAssetData& AssetData)->bool
+	{
+		auto GetLevelSubPaths = [this, &Context](FStringView RootPath, FStringView ParentPath, FName ParentPathName, auto GetLevelSubPathsFn)->void
+		{
+			Context.CachedPathTree.EnumerateSubPaths(ParentPathName, [&RootPath, &ParentPath, &GetLevelSubPathsFn,this, &ParentPathName](FName SubPath)
+			{
+				// Identify folder pattern where we switch from __ExternalActors__/EDL/EDLUID/The/Map/Path/MapName to the sub folders for External Actors
+				// And verify against the Level set we found a real level path (just in case somebody likes really short paths)
+				TStringBuilder<256> SubPathStringBuilder;
+				SubPathStringBuilder << SubPath;
+
+				FStringView LeafName = FPathViews::GetCleanFilename(FStringView(SubPathStringBuilder));
+				if (LeafName.Len() == 1)
+				{
+					FStringView LevelString = ParentPath.RightChop(RootPath.Len());
+					FName LevelPathName (LevelString);
+
+					// could be a level
+					if (AllLevels.Contains(LevelPathName))
+					{
+						// keep level 
+						PerLevelAssetDirectories.Add(LevelPathName, ParentPathName);
+
+						// once we've found one, there no point continuing
+						return false;
+					}
+				}
+				
+				GetLevelSubPathsFn(RootPath, SubPathStringBuilder, SubPath, GetLevelSubPathsFn);
+
+				return true;
+			}, false);
+		};
+
+		TArray<FExternalDataLayerUID> EDLUIDs;
+		FExternalDataLayerHelper::GetExternalDataLayerUIDs(AssetData, EDLUIDs);
+		TArray<FGuid> ContentBundleGuids = ContentBundlePaths::ParseContentBundleGuids(AssetData);
+
+		if (EDLUIDs.Num() || ContentBundleGuids.Num())
+		{
+			FString& MountPoint = GameFeatureDataAssetsToMountPoint.FindOrAdd(AssetData.PackagePath);
+			if (MountPoint.IsEmpty())
+			{
+				MountPoint = FPackageName::GetPackageMountPoint(AssetData.PackagePath.ToString()).ToString();
+			}
+
+			for (const FExternalDataLayerUID& EDLUID : EDLUIDs)
+			{
+				FString EDLRootPath;
+				if(FExternalDataLayerHelper::BuildExternalDataLayerActorsRootPath(MountPoint, EDLUID, EDLRootPath))
+				{
+					FName EDLRootPathName(EDLRootPath);
+					GetLevelSubPaths(EDLRootPath, EDLRootPath, EDLRootPathName, GetLevelSubPaths);
+				}
+			}
+
+		
+			for (const FGuid& ContentBundleGuid : ContentBundleGuids)
+			{
+				FString CBRootPath;
+				if (ContentBundlePaths::BuildContentBundleActorsRootPath(MountPoint, ContentBundleGuid, CBRootPath))
+				{
+					FName CBRootPathName(CBRootPath);
+					GetLevelSubPaths(CBRootPath, CBRootPath, CBRootPathName, GetLevelSubPaths);
+				}
+			}
+		}
+		return true;
+	});
+}
+
+TArray<FName> FGameFeatureDataExternalAssetsPathCache::GetPathsForPackage(FName LevelPath)
+{
+	TArray<FName> Paths;
+	PerLevelAssetDirectories.MultiFind(LevelPath, Paths);
+	return Paths;
+}
+
+#endif //#if WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 

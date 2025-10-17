@@ -20,8 +20,18 @@ class UClass;
 struct FARCompiledFilter;
 struct FARFilter;
 struct FAssetData;
+class FPathTree; 
 template <typename FuncType> class TFunctionRef;
 
+namespace UE::AssetDependencyGatherer::Private
+{
+	class FRegisteredAssetDependencyGatherer;
+};
+
+namespace UE::AssetRegistry
+{
+	class FAssetRegistryImpl;
+}
 /**
  * Interface class for functions that return extra dependencies to add to Assets of a given Class, 
  * to e.g. add dependencies on external Assets in a subdirectory. 
@@ -34,6 +44,63 @@ public:
 		FName PackageName;
 		UE::AssetRegistry::EDependencyProperty Property;
 	};
+		
+	/* The parameters passed to GatherDependencies
+	 *
+	 * @param AssetData The Asset to which the dependencies will be added
+	 * @param AssetRegistryState Helper object: The AssetRegistry's internal state which can be used to run queries
+	 *        in the callback. This must be used instead of the usual interface functions on
+	 *        IAssetRegistry::GetChecked(), because the callback executes inside the critical section.
+	 * @param CompileFilterFunc Helper object: Used to compile FARFilter into FARCompiledFilter for queries sent to
+	 *        AssetRegistryState. The same functionality that is normally provided by
+	 *        IAssetRegistry::GetChecked().CompileFilter.
+	 * @param CachedPathTree The path tree cache inside the AssetRegitry can be used to quickly interogate the path 
+	 *        hierarchy. 
+	 * @param OutDependencies List of gathered dependencies to add for the asset.
+	 * @param OutDependencyDirectories List of directories that the callback queried. The AssetRegistry will call the callback
+	 *        again if any assets are added to any of these directories.	 
+	 */
+	struct FGatherDependenciesContext
+	{
+		friend class UE::AssetRegistry::FAssetRegistryImpl;
+		friend class IAssetDependencyGatherer;
+		friend class UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer;
+		
+	private:
+		
+		const FAssetData& AssetData;
+		const FAssetRegistryState& AssetRegistryState;
+		const FPathTree& CachedPathTree;
+		const TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc;
+		TArray<FGathereredDependency>& OutDependencies;
+		TArray<FString>& OutDependencyDirectories;
+
+		// helper flag to detect old implementations of IAssetDependencyGatherer
+		bool bInterfaceGatherDependenciesCalled = false;
+		
+	public:
+
+		FGatherDependenciesContext(	const FAssetData& InAssetData, const FAssetRegistryState& InAssetRegistryState, 
+									const FPathTree& InCachedPathTree, const TFunctionRef<FARCompiledFilter(const FARFilter&)> InCompileFilterFunc, 
+									TArray<FGathereredDependency>& InReturnedDependencies, TArray<FString>& InReturnedDependencyDirectories) :
+									AssetData(InAssetData),
+									AssetRegistryState(InAssetRegistryState),
+									CachedPathTree(InCachedPathTree),
+									CompileFilterFunc(InCompileFilterFunc),
+									OutDependencies(InReturnedDependencies),
+									OutDependencyDirectories(InReturnedDependencyDirectories)
+		{
+		}
+
+		const FAssetData& GetAssetData() const { return AssetData; }
+		const FAssetRegistryState& GetAssetRegistryState() const { return AssetRegistryState; }
+		const class FPathTree& GetCachedPathTree() const { return CachedPathTree; }
+		TFunctionRef<FARCompiledFilter(const FARFilter&)> GetCompileFilterFunc() const { return CompileFilterFunc;}
+		FARCompiledFilter CompileFilter(FARFilter& Filter) { return CompileFilterFunc(Filter); }
+
+		TArray<FGathereredDependency>& GetOutDependencies() { return OutDependencies; }
+		TArray<FString>& GetOutDependencyDirectories() { return OutDependencyDirectories; }
+	};
 
 	/**
 	 * Return the extra dependencies to add to the given AssetData, which is guaranteed to 
@@ -43,21 +110,21 @@ public:
 	 * Attempting to call public functions on the AssetRegistry will deadlock. 
 	 * To send queries about what assets exist, used the passed-in interface functions instead.
 	 * 
-	 * @param AssetData The Asset to which the dependencies will be added
-	 * @param AssetRegistryState Helper object: The AssetRegistry's internal state which can be used to run queries
-	 *        in the callback. This must be used instead of the usual interface functions on
-	 *        IAssetRegistry::GetChecked(), because the callback executes inside the critical section.
-	 * @param CompileFilterFunc Helper object: Used to compile FARFilter into FARCompiledFilter for queries sent to
-	 *        AssetRegistryState. The same functionality that is normally provided by
-	 *        IAssetRegistry::GetChecked().CompileFilter.
-	 * @param OutDependencies List of directories that the callback queried. The AssetRegistry will call the callback
-	 *        again if any assets are added to any of these directories.
+	 * @param Context the various inputs/outputs provided to/from the gatherer
+	 
 	 */
-	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, 
-		TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, 
-		TArray<FString>& OutDependencyDirectories) const = 0;
-};
+	 ASSETREGISTRY_API virtual void GatherDependencies(FGatherDependenciesContext& Context) const /*= 0*/;
 
+	 /**
+	  * Deprecated version of GatherDependencies, provided for code compatibility. Will be removed
+	  * in UE 5.8. 
+	  */
+	 UE_DEPRECATED(5.8, "Implement GatherDependencies(FGatherDependenciesContext& Context) instead")
+	 ASSETREGISTRY_API virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, 
+		TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, 
+		TArray<FString>& OutDependencyDirectories) const /*= 0*/;
+
+};
 
 namespace UE::AssetDependencyGatherer::Private
 {
@@ -71,16 +138,17 @@ namespace UE::AssetDependencyGatherer::Private
 		ASSETREGISTRY_API virtual ~FRegisteredAssetDependencyGatherer();
 
 		virtual UClass* GetAssetClass() const = 0;
-		virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, 
-			TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, 
-			TArray<FString>& OutDependencyDirectories) const = 0;
+		virtual void GatherDependencies(IAssetDependencyGatherer::FGatherDependenciesContext& Context) const = 0;
 
 		static ASSETREGISTRY_API void ForEach(TFunctionRef<void(FRegisteredAssetDependencyGatherer*)> Func);
 		static bool IsEmpty() { return !GetRegisteredList(); }
+
+		ASSETREGISTRY_API void GatherDependenciesForGatherer(IAssetDependencyGatherer* GathererInterface, IAssetDependencyGatherer::FGatherDependenciesContext& Context, const char* InGathererClass) const;
 	private:
 
 		static ASSETREGISTRY_API TLinkedList<FRegisteredAssetDependencyGatherer*>*& GetRegisteredList();
 		TLinkedList<FRegisteredAssetDependencyGatherer*> GlobalListLink;
+		mutable bool bCalledOnce = false;
 	};
 }
 
@@ -97,10 +165,10 @@ namespace UE::AssetDependencyGatherer::Private
 class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(GathererClass, AssetClass), _Register) : public UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer \
 { \
 	virtual UClass* GetAssetClass() const override { return AssetClass::StaticClass(); } \
-	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const override \
+	virtual void GatherDependencies(IAssetDependencyGatherer::FGatherDependenciesContext& Context) const override \
 	{ \
 		GathererClass Gatherer; \
-		Gatherer.GatherDependencies(AssetData, AssetRegistryState, CompileFilterFunc, OutDependencies, OutDependencyDirectories); \
+		GatherDependenciesForGatherer(&Gatherer, Context, #GathererClass); \
 	} \
 }; \
 namespace PREPROCESSOR_JOIN(GathererClass, AssetClass) \
@@ -108,4 +176,4 @@ namespace PREPROCESSOR_JOIN(GathererClass, AssetClass) \
 	static PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(GathererClass, AssetClass), _Register) DefaultObject; \
 }
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR 

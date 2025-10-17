@@ -657,6 +657,10 @@ void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	GetExplanationForUnavailablePackageDelegateHandle = IPluginManager::Get().GetExplanationForUnavailablePackageWithPluginInfoDelegate().AddUObject(this, &UGameFeaturesSubsystem::GetExplanationForUnavailablePackage);
 	IPluginManager::Get().OnPluginUnmounted().AddWeakLambda(this, [this] (const IPlugin& Plugin) { PruneCachedGameFeaturePluginDetails(/* doesnt use URL */ FString(""), Plugin.GetDescriptorFileName()); });
 	IPluginManager::Get().OnPluginEdited().AddWeakLambda(this, [this](IPlugin& Plugin) { PruneCachedGameFeaturePluginDetails(/* doesnt use URL */ FString(""), Plugin.GetDescriptorFileName()); });
+
+#if WITH_EDITOR
+	GameFeatureDataExternalAssetsPathCache = MakeUnique<FGameFeatureDataExternalAssetsPathCache>();
+#endif
 }
 
 void UGameFeaturesSubsystem::Deinitialize()
@@ -677,6 +681,10 @@ void UGameFeaturesSubsystem::Deinitialize()
 		FTSTicker::RemoveTicker(MoveTemp(TickHandle));
 		TickHandle.Reset();
 	}
+
+#if WITH_EDITOR
+	GameFeatureDataExternalAssetsPathCache.Reset();
+#endif
 }
 
 void UGameFeaturesSubsystem::OnAssetManagerCreated()
