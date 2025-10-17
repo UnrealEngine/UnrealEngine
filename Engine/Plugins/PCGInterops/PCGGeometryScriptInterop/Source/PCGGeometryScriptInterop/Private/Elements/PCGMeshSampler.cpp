@@ -18,6 +18,7 @@
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
 #include "Data/PCGDynamicMeshData.h"
 #include "Engine/AssetManager.h"
+#include "Engine/Blueprint.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "GeometryScript/MeshAssetFunctions.h"
@@ -496,72 +497,113 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 			return true;
 		}
 
+		// For tracking purposes, keep the original object
+		const UObject* OriginalObject = Object;
+
+		// Check if the object is a Blueprint of type Actor, if so, extract the class to be read just after
+		if (const UBlueprint* Blueprint = Cast<const UBlueprint>(Object))
+		{
+			if (UClass* BlueprintClass = Blueprint->GeneratedClass.Get(); BlueprintClass && BlueprintClass->IsChildOf<AActor>())
+			{
+				Object = BlueprintClass;
+			}
+		}
+
+		TArray<UObject*> Candidates;
+
 		EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Success;
 		Debug->Messages.Reset();
-		USceneComponent* SceneComponent = Cast<USceneComponent>(Object);
 
-		// @todo_pcg: Better support of multiple scene component on a given actor.
-		if (AActor* Actor = Cast<AActor>(Object))
+		// Check if the UObject is a class of an actor. If so, find the all scene components
+		if (UClass* Class = Cast<UClass>(Object); Class && Class->IsChildOf<AActor>())
 		{
-			SceneComponent = Actor->GetRootComponent();
+			AActor::ForEachComponentOfActorClassDefault<USceneComponent>(Class, [&Candidates](const USceneComponent* Component)
+				{ 
+					Candidates.Add(const_cast<USceneComponent*>(Component));
+					return true; // Continue until we find them all
+				});
 		}
-
-		if (SceneComponent)
+		else if (AActor* Actor = Cast<AActor>(Object))
 		{
-#if WITH_EDITOR
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(SceneComponent)), /*bIsCulled=*/false);
-#endif // WITH_EDITOR
-
-			// Adaptation of UGeometryScriptLibrary_SceneUtilityFunctions::CopyMeshFromComponent, since we don't have access to the Material list with this one.
-			Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
-			FTransform Transform;
-			FText ErrorMessage;
-			UE::Conversion::FToMeshOptions Options{};
-			Options.bWantInstanceColors = true;
-			Options.LODType = PCGGeometryHelpers::SafeConversionLODType(Settings->RequestedLODType);
-			Options.LODIndex = Settings->RequestedLODIndex;
-
-			UE::Geometry::FDynamicMesh3 TempDynMesh{};
-
-			TArray<UMaterialInterface*>* ComponentMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->ComponentMaterialList.Emplace_GetRef() : nullptr;
-			TArray<UMaterialInterface*>* AssetMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->AssetMaterialList.Emplace_GetRef() : nullptr;
-
-			const bool bSuccess = UE::Conversion::SceneComponentToDynamicMesh(SceneComponent, Options, /*bTransformToWorld=*/false, TempDynMesh, Transform, ErrorMessage, ComponentMaterialListPtr, AssetMaterialListPtr);
-			if (!bSuccess)
-			{
-				Outcome = EGeometryScriptOutcomePins::Failure;
-				FGeometryScriptDebugMessage DebugMessage;
-				DebugMessage.Message = std::move(ErrorMessage);
-				Debug->Messages.Emplace(std::move(DebugMessage));
-			}
-			else
-			{
-				Context->DynamicMeshes.Last()->SetMesh(std::move(TempDynMesh));
-			}
-		}
-		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
-		{
-
-#if WITH_EDITOR
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(StaticMesh)), /*bIsCulled=*/false);
-#endif // WITH_EDITOR
-
-			const FGeometryScriptMeshReadLOD MeshReadLOD{ Settings->RequestedLODType, Settings->RequestedLODIndex };
-
-			Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
-			FGeometryScriptCopyMeshFromAssetOptions Options{};
-
-			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(StaticMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, false, Debug);
-			if (Outcome == EGeometryScriptOutcomePins::Success && Settings->bOutputMaterialInfo)
-			{
-				TArray<FName> MaterialSlotNames;
-				UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames);
-			}
+			Actor->ForEachComponent<USceneComponent>(/*bIncludeFromChildActor=*/ false, [&Candidates](const USceneComponent* Component)
+				{
+					Candidates.Add(const_cast<USceneComponent*>(Component));
+				});
 		}
 		else
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("ObjectNotRightType", "Provided object '{0}' is not a supported type. Only supports StaticMesh/Actor/SceneComponent."), FText::FromString(Path.ToString())));
-			continue;
+			Candidates.Add(Object);
+		}
+
+		bool bValid = false;
+
+		// @todo_pcg: Better support of multiple candidates. For now, take the first valid one.
+		for (UObject* Candidate : Candidates)
+		{
+			if (USceneComponent* SceneComponent = Cast<USceneComponent>(Candidate))
+			{
+				// Adaptation of UGeometryScriptLibrary_SceneUtilityFunctions::CopyMeshFromComponent, since we don't have access to the Material list with this one.
+				Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
+				FTransform Transform;
+				FText ErrorMessage;
+				UE::Conversion::FToMeshOptions Options{};
+				Options.bWantInstanceColors = true;
+				Options.LODType = PCGGeometryHelpers::SafeConversionLODType(Settings->RequestedLODType);
+				Options.LODIndex = Settings->RequestedLODIndex;
+
+				UE::Geometry::FDynamicMesh3 TempDynMesh{};
+
+				TArray<UMaterialInterface*>* ComponentMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->ComponentMaterialList.Emplace_GetRef() : nullptr;
+				TArray<UMaterialInterface*>* AssetMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->AssetMaterialList.Emplace_GetRef() : nullptr;
+
+				const bool bSuccess = UE::Conversion::SceneComponentToDynamicMesh(SceneComponent, Options, /*bTransformToWorld=*/false, TempDynMesh, Transform, ErrorMessage, ComponentMaterialListPtr, AssetMaterialListPtr);
+				if (!bSuccess)
+				{
+					Outcome = EGeometryScriptOutcomePins::Failure;
+					FGeometryScriptDebugMessage DebugMessage;
+					DebugMessage.Message = std::move(ErrorMessage);
+					Debug->Messages.Emplace(std::move(DebugMessage));
+				}
+				else
+				{
+					Outcome = EGeometryScriptOutcomePins::Success;
+					bValid = true;
+					Context->DynamicMeshes.Last()->SetMesh(std::move(TempDynMesh));
+
+#if WITH_EDITOR
+					// Track the scene component and also the original object, only if the extraction worked
+					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(OriginalObject)), /*bIsCulled=*/false);
+					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(SceneComponent)), /*bIsCulled=*/false);
+#endif // WITH_EDITOR
+
+					break;
+				}
+			}
+			else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Candidate))
+			{
+				const FGeometryScriptMeshReadLOD MeshReadLOD{ Settings->RequestedLODType, Settings->RequestedLODIndex };
+
+				Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
+				FGeometryScriptCopyMeshFromAssetOptions Options{};
+
+				UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(StaticMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, false, Debug);
+				if (Outcome == EGeometryScriptOutcomePins::Success)
+				{
+					if (Settings->bOutputMaterialInfo)
+					{
+						TArray<FName> MaterialSlotNames;
+						UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames);
+					}
+
+#if WITH_EDITOR
+					// Track the static mesh, only if the extraction worked
+					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(StaticMesh)), /*bIsCulled=*/false);
+#endif // WITH_EDITOR
+
+					bValid = true;
+					break;
+				}
+			}
 		}
 
 		if (Outcome != EGeometryScriptOutcomePins::Success)
@@ -570,6 +612,11 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 			PCGGeometryHelpers::GeometryScriptDebugToPCGLog(Context, Debug);
 			Context->DynamicMeshes.Last()->MarkAsGarbage();
 			Context->DynamicMeshes.RemoveAtSwap(Context->DynamicMeshes.Num() - 1);
+		}
+		else if (!bValid)
+		{
+			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("ObjectNotRightType", "Provided object '{0}' is not a supported type. Only supports StaticMesh/Actor/SceneComponent."), FText::FromString(Path.ToString())));
+			continue;
 		}
 	}
 
