@@ -1191,6 +1191,7 @@ void SUsdStageTreeView::OnAddReference()
 	if (OptionsPtr->bInternalReference)
 	{
 		ReferencedLayerPath = TEXT("");
+		OptionsPtr->bUseDefaultPrim = false;
 	}
 	else if (FPaths::IsRelative(ReferencedLayerPath))
 	{
@@ -1272,6 +1273,7 @@ void SUsdStageTreeView::OnAddPayload()
 	if (OptionsPtr->bInternalReference)
 	{
 		ReferencedLayerPath = TEXT("");
+		OptionsPtr->bUseDefaultPrim = false;
 	}
 	else if (FPaths::IsRelative(ReferencedLayerPath))
 	{

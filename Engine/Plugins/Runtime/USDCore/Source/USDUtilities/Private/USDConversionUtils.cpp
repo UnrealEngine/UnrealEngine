@@ -2705,6 +2705,13 @@ namespace UE::UsdConversionUtils::Private
 			return;
 		}
 
+		FString RelativePath = AbsoluteFilePath;
+		if (RelativePath.IsEmpty() && !TargetPrimPath.IsPrimPath())
+		{
+			// Nothing to target
+			return;
+		}
+
 		FScopedUsdAllocs UsdAllocs;
 
 		pxr::UsdPrim UsdPrim(Prim);
@@ -2716,7 +2723,6 @@ namespace UE::UsdConversionUtils::Private
 		}
 
 		// Turn our layer path into a relative one
-		FString RelativePath = AbsoluteFilePath;
 		if (!RelativePath.IsEmpty())
 		{
 			pxr::SdfLayerHandle EditLayer = UsdPrim.GetStage()->GetEditTarget().GetLayer();
