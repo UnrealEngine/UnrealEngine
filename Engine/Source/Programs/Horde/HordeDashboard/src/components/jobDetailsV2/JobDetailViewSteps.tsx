@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CollapseAllVisibility, ConstrainMode, DetailsHeader, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, IColumn, Icon, IDetailsListProps, ProgressIndicator, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
+import { CollapseAllVisibility, ConstrainMode, DetailsHeader, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, FontIcon, IColumn, Icon, IDetailsListProps, ProgressIndicator, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -61,7 +61,6 @@ JobDetailsV2.registerDataView("StepsDataView", (details: JobDetailsV2) => new St
 
 const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataView, step?: StepData, batch?: GetBatchResponse, column: string }> = observer(({ jobDetails, dataView, column, step, batch }) => {
 
-
    dataView.subscribe();
 
    if (step && !step.finishTime && !step.abortRequested && (step.state !== JobStepState.Aborted && step.state !== JobStepState.Completed && step.state !== JobStepState.Skipped)) {
@@ -83,6 +82,29 @@ const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataVie
 
       if (retry && retry.id !== step.id) {
          return <Stack horizontal horizontalAlign={"center"} tokens={{ childrenGap: 0, padding: 0 }} style={{ fontSize: "13px" }}><Link to={`/job/${jobDetails.jobId!}?step=${retry.id}`}>{`Retried - ${getStepStatusMessage(retry)}`}</Link></Stack>;
+      }
+
+
+      // Handle step message
+      const report = step?.reports?.find(r => !!r.message);
+      if (report) {
+         const statusColors = dashboard.getStatusColors();
+         let color = "";
+         switch (report.severity) {
+            case "Error":
+            case "Errors":
+               color = statusColors.get(StatusColor.Failure)!;
+               break;
+            case "Warning":
+            case "Warnings":
+               color = statusColors.get(StatusColor.Warnings)!;
+               break;
+         }
+
+         return <Stack horizontal verticalFill verticalAlign="center" tokens={{ childrenGap: 6 }} horizontalAlign="center">
+            {!!color && <FontIcon style={{ fontSize: 13, color: color }} iconName="Square" />}
+            <Text variant="tiny" style={{ overflow: "hidden", textOverflow: "ellipsis", wordBreak: "normal" }}>{report.message}</Text>
+         </Stack>
       }
 
       return <Stack horizontal horizontalAlign={"center"} tokens={{ childrenGap: 0, padding: 0 }}><Text>{getStepStatusMessage(step)}</Text></Stack>;

@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DetailsList, DetailsListLayoutMode, DetailsRow, IColumn, IDetailsListProps, SelectionMode, Stack, Text } from "@fluentui/react";
+import { DetailsList, DetailsListLayoutMode, DetailsRow, FontIcon, IColumn, IDetailsListProps, SelectionMode, Stack, Text } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import moment from "moment";
 import { useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import backend from "../../backend";
 import { GetJobStepRefResponse } from "../../backend/Api";
-import dashboard from "../../backend/Dashboard";
+import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { ISideRailLink } from "../../base/components/SideRail";
 import { displayTimeZone, getElapsedString } from "../../base/utilities/timeUtils";
 import { ChangeButton } from "../ChangeButton";
@@ -56,7 +56,7 @@ class StepHistoryDataView extends JobDataView {
          return;
       }
       backend.getJobStepHistory(jobData.streamId, stepName, 1024, jobData.templateId!).then(response => {
-         this.history = response;         
+         this.history = response;
       }).finally(() => {
          this.initialize(this.history?.length ? [sideRail] : undefined);
          this.updateReady();
@@ -74,7 +74,7 @@ class StepHistoryDataView extends JobDataView {
          const stepName = this.details?.getStepName(this.stepId, false);
          if (stepName) {
             this.loadHistory(stepName);
-         }         
+         }
       }
    }
 
@@ -131,11 +131,12 @@ export const StepHistoryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
    }
 
    const columns = [
-      { key: 'column1', name: 'Name', minWidth: 620, maxWidth: 620, isResizable: false },
+      { key: 'column1', name: 'Name', minWidth: 580, maxWidth: 580, isResizable: false },
       { key: 'column2', name: 'Change', minWidth: 80, maxWidth: 80, isResizable: false },
       { key: 'column3', name: 'Started', minWidth: 180, maxWidth: 180, isResizable: false },
       { key: 'column4', name: 'Agent', minWidth: 100, maxWidth: 100, isResizable: false },
-      { key: 'column5', name: 'Duration', minWidth: 110, maxWidth: 110, isResizable: false },
+      { key: 'column5', name: 'Meta', minWidth: 200, maxWidth: 200, isResizable: false },
+      { key: 'column6', name: 'Duration', minWidth: 90, maxWidth: 90, isResizable: false },
    ];
 
    const renderItem = (item: HistoryItem, index?: number, column?: IColumn) => {
@@ -175,6 +176,33 @@ export const StepHistoryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
          return <a href={url} onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); navigate(url, { replace: true }); }}><Stack horizontal horizontalAlign={"end"} verticalFill={true} tokens={{ childrenGap: 0, padding: 0 }}><Text>{agentId}</Text></Stack></a>;
       }
 
+      if (column.name === "Meta") {
+
+         let stepMessage = ref.metadata?.find(m => m.startsWith("ReportStepMessage="));
+         let stepSeverity = ref.metadata?.find(m => m.startsWith("ReportStepSeverity="));
+
+         stepMessage = stepMessage?.split("=")[1]?.trim();
+         stepSeverity = stepSeverity?.split("=")[1]?.trim();
+
+         if (!stepMessage) {
+            return null;
+         }
+
+         let stepMessageColor = "";
+         if (stepSeverity === "Error" || stepSeverity === "Errors") {
+            stepMessageColor = dashboard.getStatusColors().get(StatusColor.Failure)!;
+         }
+         if (stepSeverity === "Warning" || stepSeverity === "Warnings") {
+            stepMessageColor = dashboard.getStatusColors().get(StatusColor.Warnings)!;
+         }
+
+         return <Stack verticalAlign="center" horizontal tokens={{ childrenGap: 6 }} horizontalAlign="center">
+               {!!stepMessageColor && <FontIcon style={{ fontSize: 13, color: stepMessageColor, paddingTop: 1 }} iconName="Square" />}
+               <Text style={{fontSize: 12, overflow: "hidden", textOverflow: "ellipsis"}}>{stepMessage}</Text>
+            </Stack>         
+      }
+
+
       if (column.name === "Started") {
 
          if (ref.startTime) {
@@ -183,7 +211,6 @@ export const StepHistoryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
             const format = dashboard.display24HourClock ? "HH:mm:ss z" : "LT z";
 
             let displayTimeStr = displayTime.format('MMM Do') + ` at ${displayTime.format(format)}`;
-
 
             return <Stack horizontal horizontalAlign={"start"}>{displayTimeStr}</Stack>;
 

@@ -1229,6 +1229,12 @@ export type GetReportResponse = {
 	/** The report markdown content */
 	content?: string;
 
+	/** The job or step message */
+	message?: string;
+
+	/** The job or step severity */
+	severity?: string;
+
 }
 
 export type GetJobArtifactResponse = {
@@ -1606,6 +1612,10 @@ export interface GetJobStepRefResponse {
 
 	/** Issue ids affecting this step ref */
 	issueIds?: number[];
+
+	/** Step metadata */
+	metadata?: string[];
+
 }
 
 export interface GetJobStepTraceResponse {
