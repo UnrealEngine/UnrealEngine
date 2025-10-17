@@ -182,10 +182,11 @@ class SAppleWebBrowserWidget : public SViewport
 		}
 #endif
 
-		if(!Is3DBrowser && (NewFrame.size.width != WindowFrame.size.width || NewFrame.size.height != WindowFrame.size.height)) 
+		if(!Is3DBrowser && (bForceRecomputeWindowOnPaint || NewFrame.size.width != WindowFrame.size.width || NewFrame.size.height != WindowFrame.size.height)) 
 		{
 			// WindowFrame is only used when we are a 2D web browser
 			WindowFrame = NewFrame;
+			bForceRecomputeWindowOnPaint = false;
 		}
 		
 #if PLATFORM_IOS
@@ -669,7 +670,8 @@ class SAppleWebBrowserWidget : public SViewport
 						{
 							if (CurrentTab->IsForeground())
 							{
-								[WebViewWrapper setVisibility : YES] ;
+								[WebViewWrapper setVisibility : YES];
+								bForceRecomputeWindowOnPaint = true;
 							}
 						}
 					}
@@ -694,6 +696,7 @@ class SAppleWebBrowserWidget : public SViewport
 			if(ActiveTab == CurrentTab)
 			{
 				[WebViewWrapper setVisibility: YES ];
+				bForceRecomputeWindowOnPaint = true;
 			}
 			else if(PreviouslyActiveTab == CurrentTab)
 			{
@@ -717,6 +720,7 @@ private:
 	bool Is3DBrowser;
 	bool bAcquiredInitialFocus;
 	bool bFocused;
+	bool bForceRecomputeWindowOnPaint = false;
 
 #if !PLATFORM_TVOS
 	/** The external texture to render the webbrowser output. */

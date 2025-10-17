@@ -9,6 +9,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantLog.h"
@@ -24,7 +25,7 @@ using namespace UE::AIAssistant;
 #define UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG 0
 
 
-void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
+void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& InParentTab)
 {
 	Config = FAIAssistantConfig::Load();
 	
@@ -59,6 +60,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		WindowSettings.BrowserFrameRate = 60;
 
 		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+		WebBrowserWindow->SetParentDockTab(InParentTab);
 	}
 	else
 	{

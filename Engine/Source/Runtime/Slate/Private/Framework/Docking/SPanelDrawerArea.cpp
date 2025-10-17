@@ -3,6 +3,7 @@
 #include "Framework/Docking/SPanelDrawerArea.h"
 
 #include "Containers/Array.h"
+#include "Framework/Docking/DockingUtilsPrivate.h"
 #include "Framework/Docking/STabPanelDrawer.h"
 #include "Layout/Geometry.h"
 #include "Layout/WidgetPath.h"
@@ -77,6 +78,22 @@ void SPanelDrawerArea::OpenPanel(bool bWithAnimation, const TSharedRef<UE::Slate
 		bIsOpen = true;
 		RequestSaveLayout();
 		OnExternalStateChange.ExecuteIfBound();
+
+		if (!CVarNoAnimationOnTabForegroundedEvent.GetValueOnGameThread())
+		{
+			if (PanelDrawerData && PanelDrawerData->HostedTab)
+			{
+				TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+				TSharedPtr<FTabManager> LocalTabManager = PanelDrawerData->HostedTab->GetTabManagerPtr();
+
+				if (GlobalTabManager != LocalTabManager)
+				{
+					LocalTabManager->GetPrivateApi().OnTabForegrounded(PanelDrawerData->HostedTab, {});
+				}
+
+				GlobalTabManager->GetPrivateApi().OnTabForegrounded(PanelDrawerData->HostedTab, {});
+			}
+		}
 	}
 }
 
@@ -87,6 +104,12 @@ void SPanelDrawerArea::ClosePanel(bool bWithAnimation, bool bIsTabBeingTransfere
 		return;
 	}
 
+	TSharedPtr<SDockTab> OldTabDisplayed;
+	if (PanelDrawerData)
+	{
+		OldTabDisplayed = PanelDrawerData->HostedTab;
+	}
+	
 	if (bIsTabBeingTransfered && PanelDrawerData)
 	{
 		TSharedRef<UE::Slate::Private::FPanelDrawerData> NewPanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>(*PanelDrawerData.Get());
@@ -109,6 +132,22 @@ void SPanelDrawerArea::ClosePanel(bool bWithAnimation, bool bIsTabBeingTransfere
 		RequestSaveLayout();
 		bIsOpen = false;
 		OnExternalStateChange.ExecuteIfBound();
+
+		if (CVarNoAnimationOnTabForegroundedEvent.GetValueOnGameThread() || bIsTabBeingTransfered)
+		{
+			if (OldTabDisplayed)
+			{
+				TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+				TSharedPtr<FTabManager> LocalTabManager = OldTabDisplayed->GetTabManagerPtr();
+
+				if (GlobalTabManager != LocalTabManager)
+				{
+					LocalTabManager->GetPrivateApi().OnTabForegrounded({}, OldTabDisplayed);
+				}
+
+				GlobalTabManager->GetPrivateApi().OnTabForegrounded({}, OldTabDisplayed);
+			}
+		}
 	}
 }
 
@@ -177,6 +216,21 @@ void SPanelDrawerArea::SetupClosedLayout()
 		AreaContent.ToSharedRef()
 	];
 
+	if (!CVarNoAnimationOnTabForegroundedEvent.GetValueOnGameThread())
+	{
+		if (PanelDrawerData && PanelDrawerData->HostedTab)
+		{
+			TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+			TSharedPtr<FTabManager> LocalTabManager = PanelDrawerData->HostedTab->GetTabManagerPtr();
+
+			if (GlobalTabManager != LocalTabManager)
+			{
+				LocalTabManager->GetPrivateApi().OnTabForegrounded({}, PanelDrawerData->HostedTab);
+			}
+
+			GlobalTabManager->GetPrivateApi().OnTabForegrounded({}, PanelDrawerData->HostedTab);
+		}
+	}
 
 	SetPanelDrawerData({});
 }
@@ -215,6 +269,22 @@ void SPanelDrawerArea::SetupOpenedLayout()
 			]
 		]
 	];
+
+	if (CVarNoAnimationOnTabForegroundedEvent.GetValueOnGameThread())
+	{
+		if (PanelDrawerData && PanelDrawerData->HostedTab)
+		{
+			TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+			TSharedPtr<FTabManager> LocalTabManager = PanelDrawerData->HostedTab->GetTabManagerPtr();
+
+			if (GlobalTabManager != LocalTabManager)
+			{
+				LocalTabManager->GetPrivateApi().OnTabForegrounded(PanelDrawerData->HostedTab, {});
+			}
+
+			GlobalTabManager->GetPrivateApi().OnTabForegrounded(PanelDrawerData->HostedTab, {});
+		}
+	}
 }
 
 void SPanelDrawerArea::OnMainContentSlotResized(float InMainContentCoefficient)
