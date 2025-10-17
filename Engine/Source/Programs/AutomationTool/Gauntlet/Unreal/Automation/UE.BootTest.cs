@@ -67,7 +67,7 @@ namespace UE
 			{
 				kTimeOutDuration = logIdleTimeout;
 			}
-			Gauntlet.Horde.UpdateStepMessage("DefaultStepMessage", Gauntlet.Horde.JobStepMessageLevels.Info);
+			Gauntlet.Horde.UpdateStepMessage("DidNotFinish", Gauntlet.Horde.JobStepMessageLevels.Error);
 			return Config;
 		}
 
