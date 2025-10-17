@@ -2756,6 +2756,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 	const bool bLogWarningsAndErrors = !GIsAutomationTesting;
 	
 	double ImportTimeDelta;
+	int32 ResultCount = 0;
 	bool bSucceeded = false;
 	{
 		TSharedPtr<FImportAsyncHelper> AsyncHelperPtr = AsyncHelper.Pin();
@@ -2771,10 +2772,11 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 			}
 		}
 		
-		auto ForEachResult = [&bSucceeded, bLogWarningsAndErrors](TArray<UInterchangeResult*>&& Results)
+		auto ForEachResult = [&bSucceeded, &ResultCount, bLogWarningsAndErrors](TArray<UInterchangeResult*>&& Results)
 		{
 			if (!bSucceeded || bLogWarningsAndErrors)
 			{
+				ResultCount += Results.Num();
 				for (UInterchangeResult* Result : Results)
 				{
 					if (!Result)
@@ -2825,6 +2827,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 		if (Notification.IsValid())
 		{
 			FText TitleText;
+			FText ProgressText = FText::GetEmpty();
 			if (bImportCanceled)
 			{
 				TitleText = NSLOCTEXT("Interchange", "Asynchronous_import_canceled", "Import Canceled");
@@ -2833,7 +2836,14 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 			}
 			else
 			{
-				if(bSucceeded)
+				if (ResultCount == 0)
+				{
+					UE_LOG(LogInterchangeEngine, Warning, TEXT("Import Done but no data imported"));
+					ProgressText = NSLOCTEXT("Interchange", "Asynchronous_import_progress", "No Data Imported");
+					TitleText = NSLOCTEXT("Interchange", "Asynchronous_import_empty_results", "Import Done");
+					bSucceeded = true; // Mark the fact as nothing was imported as a success
+				}
+				else if (bSucceeded)
 				{
 					FString ImportDoneText = TEXT("Import Done in ") + FString::SanitizeFloat(ImportTimeDelta) + TEXT(" seconds.");
 					UE_LOG(LogInterchangeEngine, Display, TEXT("%s"), *ImportDoneText);
@@ -2848,7 +2858,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 				Notification->SetProgressText(NSLOCTEXT("Interchange", "Asynchronous_operation_completed", "Operation Completed."));
 			}
 									
-			Notification->SetComplete(TitleText, FText::GetEmpty(), bSucceeded);
+			Notification->SetComplete(TitleText, ProgressText, bSucceeded);
 			Notification = nullptr; //This should delete the notification
 		}
 
