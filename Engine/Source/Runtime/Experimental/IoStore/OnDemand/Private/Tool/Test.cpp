@@ -4,10 +4,11 @@
 
 #include "Command.h"
 
-#include <Async/TaskGraphInterfaces.h>
-#include <Containers/StringConv.h>
-#include <Containers/UnrealString.h>
-#include <Misc/CommandLine.h>
+#include "Async/TaskGraphInterfaces.h"
+#include "Containers/AnsiString.h"
+#include "Containers/StringConv.h"
+#include "Containers/UnrealString.h"
+#include "Misc/CommandLine.h"
 
 namespace UE::IoStore {
 
@@ -23,19 +24,18 @@ void CommandTest();
 ////////////////////////////////////////////////////////////////////////////////
 static void HttpTests(const FContext& Context)
 {
-	auto TestHost = Context.Get<FStringView>(TEXT("-Host"), TEXT("localhost"));
+	FAnsiString TestHost = FAnsiString(Context.Get<FStringView>(TEXT("-Host"), TEXT("localhost")));
 
-	auto TestHostAnsi = StringCast<ANSICHAR>(TestHost.GetData());
 	uint32 Seed = Context.Get<uint32>(TEXT("-HttpSeed"), 493);
-	HTTP::IasHttpTest(TestHostAnsi.Get(), Seed);
+	HTTP::IasHttpTest(*TestHost, Seed);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 static void CacheTests(const FContext& Context)
 {
-	FStringView CacheDirStr = Context.Get<FStringView>(TEXT("-Dir"));
+	FString CacheDirStr = FString(Context.Get<FStringView>(TEXT("-Dir")));
 
-	const TCHAR* CacheDir = CacheDirStr.IsEmpty() ? nullptr : CacheDirStr.GetData();
+	const TCHAR* CacheDir = CacheDirStr.IsEmpty() ? nullptr : *CacheDirStr;
 	IasJournaledFileCacheTest::Tests(CacheDir);
 }
 
