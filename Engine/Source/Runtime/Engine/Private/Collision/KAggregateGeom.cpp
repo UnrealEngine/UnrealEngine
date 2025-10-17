@@ -530,8 +530,16 @@ FBox FKTaperedCapsuleElem::CalcAABB(const FTransform& BoneTM, float Scale) const
 	// Scale by length of sphyl
 	const FVector3f AbsDist = (Scale * 0.5f * Length) * AbsAxis;
 
-	const FVector3f MaxPos = TaperedCapsuleCenter + AbsDist;
-	const FVector3f MinPos = TaperedCapsuleCenter - AbsDist;
+	// Get extruded tapered capsule axis direction
+	const FVector3f ExtrudedAxis = (FVector3f)ElemTM.GetScaledAxis(EAxis::X);
+	// Get abs of that vector
+	const FVector3f AbsExtrudedAxis(FMath::Abs(ExtrudedAxis.X), FMath::Abs(ExtrudedAxis.Y), FMath::Abs(ExtrudedAxis.Z));
+	// Scale by width of sphyl
+	const FVector3f AbsExtrudedDist = (Scale * 0.5f * Width) * AbsExtrudedAxis;
+
+
+	const FVector3f MaxPos = TaperedCapsuleCenter + AbsDist + AbsExtrudedDist;
+	const FVector3f MinPos = TaperedCapsuleCenter - AbsDist - AbsExtrudedDist;
 	const FVector3f Extent0(Scale * Radius0);
 	const FVector3f Extent1(Scale * Radius1);
 

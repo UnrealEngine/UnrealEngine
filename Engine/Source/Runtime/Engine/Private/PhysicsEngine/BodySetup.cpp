@@ -2171,20 +2171,35 @@ float FKSphylElem::GetClosestPointAndNormal(const FVector& WorldPosition, const 
 
 void FKTaperedCapsuleElem::ScaleElem(FVector DeltaSize, float MinSize)
 {
-	float DeltaRadius0 = DeltaSize.X;
-	float DeltaRadius1 = DeltaSize.Y;
+	float DeltaRadius = DeltaSize.Y;
+	float DeltaWidth = 0.f;
+	if (IsExtruded())
+	{
+		DeltaWidth = DeltaSize.X;
+	}
+	else
+	{
+		if (FMath::Abs(DeltaSize.X) > FMath::Abs(DeltaRadius))
+		{
+			DeltaRadius = DeltaSize.X;
+		}
+	}
 
-	float DeltaHeight = DeltaSize.Z;
-	float radius0 = FMath::Max(Radius0 + DeltaRadius0, MinSize);
-	float radius1 = FMath::Max(Radius1 + DeltaRadius1, MinSize);
-	float length = Length + DeltaHeight;
+	const float DeltaHeight = DeltaSize.Z;
+	const float NewRadius0 = FMath::Max(Radius0 + DeltaRadius, MinSize);
+	const float NewRadius1 = FMath::Max(Radius1 + DeltaRadius, MinSize);
+	float NewLength = Length + DeltaHeight;
 
-	length += ((Radius1 - radius1) + (Radius0 - radius0)) * 0.5f;
-	length = FMath::Max(0.f, length);
+	NewLength += ((Radius1 - NewRadius1) + (Radius0 - NewRadius0)) * .5f;
+	NewLength = FMath::Max(0.f, NewLength);
 
-	Radius0 = radius0;
-	Radius1 = radius1;
-	Length = length;
+	Radius0 = NewRadius0;
+	Radius1 = NewRadius1;
+	Length = NewLength;
+	if (IsExtruded())
+	{
+		Width = FMath::Max(MinSize, Width + DeltaWidth);
+	}
 }
 
 FKTaperedCapsuleElem FKTaperedCapsuleElem::GetFinalScaled(const FVector& Scale3D, const FTransform& RelativeTM) const
@@ -2198,6 +2213,7 @@ FKTaperedCapsuleElem FKTaperedCapsuleElem::GetFinalScaled(const FVector& Scale3D
 
 	GetScaledRadii(Scale3DAbs, ScaledTaperedCapsuleElem.Radius0, ScaledTaperedCapsuleElem.Radius1);
 	ScaledTaperedCapsuleElem.Length = GetScaledCylinderLength(Scale3DAbs);
+	ScaledTaperedCapsuleElem.Width *= Scale3DAbs.X;
 
 	const FTransform ScaleTransform(FQuat::Identity, FVector::ZeroVector, Scale3D);
 	const FTransform RotationTransform(ScaledTaperedCapsuleElem.Rotation, FVector::ZeroVector, Scale3D);
@@ -2228,6 +2244,22 @@ float FKTaperedCapsuleElem::GetScaledCylinderLength(const FVector& Scale3D) cons
 float FKTaperedCapsuleElem::GetScaledHalfLength(const FVector& Scale3D) const
 {
 	return FMath::Max<float>((Length + Radius0 + Radius1) * FMath::Abs(Scale3D.Z) * 0.5f, 0.1f);
+}
+
+void FKTaperedCapsuleElem::GetScaledExtrudedCylinderLengths(const FVector& Scale3D, float& OutLength0, float& OutLength1) const
+{
+	float ScaledRadius0, ScaledRadius1;
+	GetScaledRadii(Scale3D, ScaledRadius0, ScaledRadius1);
+	float ScaledExtendedHalfLength0, ScaledExtendedHalfLength1;
+	GetScaledExtrudedHalfLengths(Scale3D, ScaledExtendedHalfLength0, ScaledExtendedHalfLength1);
+	OutLength0 = FMath::Max(0.1f, ((ScaledExtendedHalfLength0 - ScaledRadius0) * 2.0f));
+	OutLength1 = FMath::Max(0.1f, ((ScaledExtendedHalfLength1 - ScaledRadius1) * 2.0f));
+}
+
+void FKTaperedCapsuleElem::GetScaledExtrudedHalfLengths(const FVector& Scale3D, float& OutLength0, float& OutLength1) const
+{
+	OutLength0 = FMath::Max<float>((Width + 2.f * Radius0) * FMath::Abs(Scale3D.X) * 0.5f, 0.1f);
+	OutLength1 = FMath::Max<float>((Width + 2.f * Radius1) * FMath::Abs(Scale3D.X) * 0.5f, 0.1f);
 }
 
 float FKConvexElem::GetClosestPointAndNormal(const FVector& WorldPosition, const FTransform& BoneToWorldTM, FVector& ClosestWorldPosition, FVector& Normal) const

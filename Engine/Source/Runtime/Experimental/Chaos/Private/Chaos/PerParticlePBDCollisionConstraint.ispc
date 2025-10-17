@@ -28,6 +28,7 @@ enum ImplicitObjectType
 	TaperedCapsule,
 	MLLevelSet,
 	SkinnedTriangleMesh,
+	ExtrudedTaperedCapsule,
 	WeightedLatticeLevelSetType = 38, //== LevelSet | IsWeightedLattice (cannot use expressions like this in ISPC)
 
 
@@ -177,6 +178,18 @@ struct FTaperedCylinder
 	// FAABB3 MLocalBoundingBox; // this code never uses this, and we never assume to know the sizeof(FTaperedCylinder)
 };
 
+struct FExtrudedTaperedCapsule
+{
+	FVector3f Origin;
+	FVector3f MajorAxis;
+	FVector3f MinorAxis;
+	float HalfLength;
+	float HalfWidth;
+	float Radius1;
+	float Radius2;
+	// FAABB3 LocalBoundingBox; // this code never uses this, and we never assume to know the sizeof(FExtrudedTaperedCapsule)
+};
+
 // We want to export all of the structs above, so defining exported method that uses them.
 export uniform int32 ExportHack_PerParticlePBDCollisionConstraintStructs(
 	uniform ImplicitObjectType Type,
@@ -195,7 +208,8 @@ export uniform int32 ExportHack_PerParticlePBDCollisionConstraintStructs(
 	uniform FConvexStructureDataIndexType IndexType,
 	uniform FConvex* uniform _FConvex,
 	uniform FTaperedCapsule* uniform _TaperedCapsule,
-	uniform FTaperedCylinder* uniform _TaperedCylinder
+	uniform FTaperedCylinder* uniform _TaperedCylinder,
+	uniform FExtrudedTaperedCapsule* uniform _ExtrudedTaperedCapsule
 )
 {
 	return 0;
@@ -305,6 +319,20 @@ static inline void PenetrationWithNormalTaperedCapsule(const uniform uint8* unif
 	{
 		ReflectOneSidedCollision(PhiWithNormalInput, CapsuleObj.OneSidedPlaneNormal, CapsuleObj.Origin, Penetration, Normal);
 	}
+}
+
+static inline void PenetrationWithNormalExtrudedTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, const uniform float Thickness, FVector3f& Normal, float& Penetration)
+{
+	const uniform FExtrudedTaperedCapsule CapsuleObj = *((const uniform FExtrudedTaperedCapsule *uniform)&TypedObjectPtr[0]);
+
+	const FVector3f OriginToX = PhiWithNormalInput - CapsuleObj.Origin;
+	const float DistanceAlongMajorAxis = clamp(VectorDot(OriginToX, CapsuleObj.MajorAxis), -CapsuleObj.HalfLength, CapsuleObj.HalfLength);
+	const float DistanceAlongMinorAxis = clamp(VectorDot(OriginToX, CapsuleObj.MinorAxis), -CapsuleObj.HalfWidth, CapsuleObj.HalfWidth);
+	const FVector3f ProjectedPoint = CapsuleObj.MajorAxis * DistanceAlongMajorAxis + CapsuleObj.MinorAxis * DistanceAlongMinorAxis + CapsuleObj.Origin;
+	const float Alpha = .5 * (DistanceAlongMajorAxis / CapsuleObj.HalfLength) + .5;
+	const float Radius = select(CapsuleObj.HalfLength > FLOAT_SMALL_NUMBER, CapsuleObj.Radius2 * ((uniform float)(1.0) - Alpha) + CapsuleObj.Radius1 * Alpha, max(CapsuleObj.Radius1, CapsuleObj.Radius2));
+	Normal = PhiWithNormalInput - ProjectedPoint;
+	Penetration = Thickness - (SafeNormalize(Normal) - Radius);
 }
 
 static inline void PenetrationWithNormalTaperedCylinder(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration, const uniform int SizeofFImplicitObject)
@@ -661,6 +689,12 @@ static inline bool GetSimplePenetrationWithNormal(const FVector3f& PhiWithNormal
 			PenetrationWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Thickness, Normal, Penetration);
 			return true;
 		}
+	case ExtrudedTaperedCapsule:
+		{
+			PenetrationWithNormalExtrudedTaperedCapsule(TypedPtr, PhiWithNormalInputFloat, Thickness, Normal, Penetration);
+			return true;
+		}
+
 	default:
 		return false;
 	}

@@ -183,3 +183,61 @@ struct FClothCollisionPrim_Box
 	UPROPERTY()
 	int32 BoneIndex;
 };
+
+/** Data for an extruded tapered capsule primitive. */
+USTRUCT()
+struct FClothCollisionPrim_ExtrudedTaperedCapsule
+{
+	GENERATED_BODY()
+
+	explicit FClothCollisionPrim_ExtrudedTaperedCapsule(
+		const FVector& InLocalPosition = FVector::ZeroVector,
+		const FQuat& InLocalRotation = FQuat::Identity,
+		float InLength = 0.f,
+		float InWidth = 0.f,
+		float InRadius1 = 0.f,
+		float InRadius2 = 0.f,
+		int32 InBoneIndex = INDEX_NONE)
+		: LocalPosition(InLocalPosition)
+		, LocalRotation(InLocalRotation)
+		, Length(InLength)
+		, Width(InWidth)
+		, Radius1(InRadius1)
+		, Radius2(InRadius2)
+		, BoneIndex(InBoneIndex)
+	{
+	}
+
+	bool operator==(const FClothCollisionPrim_ExtrudedTaperedCapsule& Other) const
+	{
+		return
+			BoneIndex == Other.BoneIndex &&
+			LocalPosition.Equals(Other.LocalPosition) &&
+			LocalRotation.Equals(Other.LocalRotation) &&
+			Length == Other.Length &&
+			Width == Other.Width &&
+			Radius1 == Other.Radius1 &&
+			Radius2 == Other.Radius2;
+	}
+
+	UPROPERTY()
+	FVector LocalPosition;
+
+	UPROPERTY()
+	FQuat LocalRotation;
+
+	UPROPERTY()
+	float Length;
+
+	UPROPERTY()
+	float Width;
+
+	UPROPERTY()
+	float Radius1;
+
+	UPROPERTY()
+	float Radius2;
+
+	UPROPERTY()
+	int32 BoneIndex;
+};

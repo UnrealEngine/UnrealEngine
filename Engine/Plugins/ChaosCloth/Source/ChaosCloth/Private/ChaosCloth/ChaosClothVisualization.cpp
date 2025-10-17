@@ -10,6 +10,7 @@
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/Convex.h"
+#include "Chaos/ExtrudedTaperedCapsule.h"
 #include "Chaos/Levelset.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/TaperedCapsule.h"
@@ -741,6 +742,130 @@ namespace Chaos
 		const FVector Position1 = Position + Rotation.RotateVector(Scale * TaperedCylinder.GetX1());
 		const FVector Position2 = Position + Rotation.RotateVector(Scale * TaperedCylinder.GetX2());
 		DrawTaperedCylinder(PDI, Position1, Position2, Radius1, Radius2, 12, Color);
+	}
+
+	static void DrawExtrudedTaperedCapsule(FPrimitiveDrawInterface* PDI, const ::Chaos::FExtrudedTaperedCapsule& TaperedCapsule, const FQuat& Rotation, const FVector& Position, const FReal Scale, const FLinearColor& Color)
+	{
+		const float ScaledHalfLength = TaperedCapsule.GetHalfLength() * Scale;
+		const float ScaledLength = 2.f * ScaledHalfLength;
+		float ScaledRadius0 = TaperedCapsule.GetRadius1() * Scale;
+		float ScaledRadius1 = TaperedCapsule.GetRadius2() * Scale;
+		const float ScaledHalfWidth = TaperedCapsule.GetHalfWidth() * Scale;
+
+		float SphereOffset0 = ScaledHalfLength;
+		float SphereOffset1 = -ScaledHalfLength;
+		if (FMath::IsNearlyZero(ScaledLength) || ScaledLength <= FMath::Abs(ScaledRadius0 - ScaledRadius1))
+		{
+			// Degenerate or one end encompasses the other - we need to draw a sphere, so map one end to the other
+			if (ScaledRadius0 > ScaledRadius1)
+			{
+				SphereOffset1 = SphereOffset0;
+				ScaledRadius1 = ScaledRadius0;
+			}
+			else
+			{
+				SphereOffset0 = SphereOffset1;
+				ScaledRadius0 = ScaledRadius1;
+			}
+		}
+
+		constexpr int32 NumNonExtrudedSides = 12;
+		constexpr int32 NumSides = NumNonExtrudedSides + 2;
+		constexpr int32 NumRings = 8;
+		// The first/last arc are on top of each other.
+		constexpr int32 NumVerts = (NumSides + 1) * (NumRings + 1);
+		TArray<FVector3f> Verts, ArcVerts;
+		Verts.SetNumUninitialized(NumVerts);
+		ArcVerts.SetNumUninitialized(NumRings + 1);
+
+		// Calc arc split point
+		const float OffsetZ = FMath::IsNearlyZero(ScaledLength) ? 0.f : ((ScaledRadius0 - ScaledRadius1) * ScaledRadius0) / ScaledLength;
+		const float SplitAngle = FMath::IsNearlyZero(ScaledRadius0) ? 90.f : 90.0f - FMath::RadiansToDegrees(FMath::Asin(OffsetZ / ScaledRadius0));
+		const int32 SplitPoint = (int32)((float)NumRings * ((180.0f - SplitAngle) / 180.0f));
+		for (int32 RingIdx = 0; RingIdx < NumRings + 1; RingIdx++)
+		{
+			// Note- unit sphere, so position always has mag of one. We can just use it for normal!		
+			FVector3f SpherePos;
+			SpherePos.X = 0.0f;
+			float ZOffset;
+
+			if (RingIdx <= SplitPoint)
+			{
+				float Angle = ((float)RingIdx / (NumRings - 1)) * UE_PI;
+				ZOffset = SphereOffset0;
+				SpherePos.Y = ScaledRadius0 * FMath::Sin(Angle);
+				SpherePos.Z = ScaledRadius0 * FMath::Cos(Angle);
+			}
+			else
+			{
+				float Angle = ((float)(RingIdx - 1) / (NumRings - 1)) * UE_PI;
+				ZOffset = SphereOffset1;
+				SpherePos.Y = ScaledRadius1 * FMath::Sin(Angle);
+				SpherePos.Z = ScaledRadius1 * FMath::Cos(Angle);
+			}
+
+			ArcVerts[RingIdx] = SpherePos + FVector3f(0.f, 0.f, ZOffset);
+		}
+
+		// Then rotate this arc NumSides+1 times.
+		for (int32 SideIdx = 0; SideIdx < NumNonExtrudedSides + 1; SideIdx++)
+		{
+			const FRotator3f ArcRotator(0, 360.f * ((float)SideIdx / NumNonExtrudedSides), 0);
+			const FRotationMatrix44f ArcRot(ArcRotator);
+
+			const FVector3f XOffset(SideIdx <= NumNonExtrudedSides / 2 ? -ScaledHalfWidth : ScaledHalfWidth, 0, 0);
+			const int32 SideIdxToVIxOffset = (SideIdx > NumNonExtrudedSides / 2) ? 1 : 0;
+			for (int32 VertIdx = 0; VertIdx < NumRings + 1; VertIdx++)
+			{
+				const int32 VIx = (NumRings + 1) * (SideIdx + SideIdxToVIxOffset) + VertIdx;
+				Verts[VIx] = ArcRot.TransformPosition(ArcVerts[VertIdx]) + XOffset;
+			}
+
+			if (SideIdx == NumNonExtrudedSides / 2)
+			{
+				// Duplicate vertex on second half
+				for (int32 VertIdx = 0; VertIdx < NumRings + 1; VertIdx++)
+				{
+					const int32 VIx = (NumRings + 1) * (SideIdx + 1) + VertIdx;
+					Verts[VIx] = ArcRot.TransformPosition(ArcVerts[VertIdx]) + FVector3f(ScaledHalfWidth, 0.f, 0.f);
+				}
+			}
+			else if (SideIdx == NumNonExtrudedSides)
+			{
+				// Duplicate vertex on second half
+				for (int32 VertIdx = 0; VertIdx < NumRings + 1; VertIdx++)
+				{
+					const int32 VIx = (NumRings + 1) * (SideIdx + 2) + VertIdx;
+					Verts[VIx] = ArcRot.TransformPosition(ArcVerts[VertIdx]) - FVector3f(ScaledHalfWidth, 0.f, 0.f);
+				}
+			}
+		}
+		FMatrix CapsuleTransform = FRotationMatrix::MakeFromZX(FVector(TaperedCapsule.GetMajorAxis()), FVector(TaperedCapsule.GetMinorAxis()));
+		CapsuleTransform.SetOrigin(FVector(TaperedCapsule.GetOrigin()));
+		FMatrix BoneTransform = Rotation.ToMatrix();
+		BoneTransform.SetOrigin(Position);
+		const FMatrix FullTransform = CapsuleTransform * BoneTransform;
+		// Add all of the lines
+		for (int32 SideIdx = 0; SideIdx < NumSides; SideIdx++)
+		{
+			const int32 Side0Start = (SideIdx + 0) * (NumRings + 1);
+			const int32 Side1Start = (SideIdx + 1) * (NumRings + 1);
+
+			for (int32 RingIdx = 0; RingIdx < NumRings; RingIdx++)
+			{
+				const FVector S0R0 = FullTransform.TransformPosition(FVector(Verts[Side0Start + RingIdx]));
+				const FVector S0R1 = FullTransform.TransformPosition(FVector(Verts[Side0Start + RingIdx + 1]));
+				const FVector S1R0 = FullTransform.TransformPosition(FVector(Verts[Side1Start + RingIdx]));
+				DrawLine(PDI, S0R0, S1R0, Color);
+				DrawLine(PDI, S0R0, S0R1, Color);
+
+				if (RingIdx == NumRings - 1)
+				{
+					const FVector S1R1 = FullTransform.TransformPosition(FVector(Verts[Side1Start + RingIdx + 1]));
+					DrawLine(PDI, S0R1, S1R1, Color);
+				}
+			}
+		}
 	}
 
 	static void DrawConvex(FPrimitiveDrawInterface* PDI, const ::Chaos::FConvex& Convex, const FQuat& Rotation, const FVector& Position, const FReal Scale, const FLinearColor& Color)
@@ -1742,6 +1867,13 @@ namespace Chaos
 							DrawSkinnedTriangleMesh(PDI, MaterialRenderProxy, Solver, Color, Mesh);
 
 						}
+						break;
+						case ImplicitObjectType::ExtrudedTaperedCapsule:
+						{
+							const FExtrudedTaperedCapsule& Capsule = Object->GetObjectChecked<FExtrudedTaperedCapsule>();
+							DrawExtrudedTaperedCapsule(PDI, Capsule, Rotation, Position, Solver->GetLocalSpaceScale(), Color);
+						}
+						break;
 						default:
 							DrawCoordinateSystem(PDI, Rotation, Position);  // Draw everything else as a coordinate for now
 							break;

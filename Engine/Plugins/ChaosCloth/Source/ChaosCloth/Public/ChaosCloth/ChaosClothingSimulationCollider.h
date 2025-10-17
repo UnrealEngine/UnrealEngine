@@ -15,11 +15,6 @@ class UClothingAssetCommon;
 class UPhysicsAsset;
 class FClothingSimulationContextCommon;
 struct FReferenceSkeleton;
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// These classes never actually existed.
-class FLevelSetCollisionData;
-class FSkinnedLevelSetCollisionData;
-#endif
 
 namespace Chaos
 {
@@ -107,11 +102,6 @@ namespace Chaos
 			Count
 		};
 
-		UE_DEPRECATED(5.6, "FLevelSetCollisionData has been moved out of this class.")
-		typedef Chaos::FLevelSetCollisionData FLevelSetCollisionData;
-		UE_DEPRECATED(5.6, "FSkinnedLevelSetCollisionData has been moved out of this class.")
-		typedef Chaos::FSkinnedLevelSetCollisionData FSkinnedLevelSetCollisionData;
-
 		CHAOSCLOTH_API FClothingSimulationCollider(const UPhysicsAsset* InPhysicsAsset, const FReferenceSkeleton* InReferenceSkeleton);
 		CHAOSCLOTH_API ~FClothingSimulationCollider();
 
@@ -152,26 +142,9 @@ namespace Chaos
 		// Return current active LOD collision geometries, not thread safe, to use after solver update.
 		CHAOSCLOTH_API TConstArrayView<FImplicitObjectPtr> GetCollisionGeometry(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const;
 
-		UE_DEPRECATED(5.4, "Use GetCollisionGeometry instead.")
-		CHAOSCLOTH_API TConstArrayView<TUniquePtr<FImplicitObject>> GetCollisionGeometries(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const;
-
 		// Return whether the collision has been hit by a particle during CCD.
 		CHAOSCLOTH_API TConstArrayView<bool> GetCollisionStatus(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const;
 		// ---- End of the debugging and visualization functions ----
-
-		// Extract all collisions from the physics asset into a more cloth friendly format
-		UE_DEPRECATED(5.6, "Use the version that uses FClothCollisionDataExtended.")
-		CHAOSCLOTH_API static void ExtractPhysicsAssetCollision(
-			const UPhysicsAsset* PhysicsAsset,
-			const FReferenceSkeleton* ReferenceSkeleton,
-			FClothCollisionData& ClothCollisionData,
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			TArray<FLevelSetCollisionData>& LevelSetCollisions,
-			TArray<FSkinnedLevelSetCollisionData>& SkinnedLevelSetCollisions,
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			TArray<int32>& UsedBoneIndices,
-			bool bUseSphylOnly = false,
-			bool bSkipMissingBones = false);
 
 		// Extract all collisions from the physics asset into a more cloth friendly format
 		CHAOSCLOTH_API static void ExtractPhysicsAssetCollision(

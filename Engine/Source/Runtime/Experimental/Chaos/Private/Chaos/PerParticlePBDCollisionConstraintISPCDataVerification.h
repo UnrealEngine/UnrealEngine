@@ -5,6 +5,7 @@
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/Convex.h"
+#include "Chaos/ExtrudedTaperedCapsule.h"
 #include "Chaos/ImplicitObjectUnion.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/TaperedCapsule.h"
@@ -57,6 +58,22 @@ static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FTaperedCapsule, R
 static_assert(sizeof(ispc::FTaperedCapsule::Radius2) == Chaos::FTaperedCapsule::FISPCDataVerifier::SizeOfRadius2());
 static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FTaperedCapsule, bIsOneSided) == Chaos::FTaperedCapsule::FISPCDataVerifier::OffsetOfIsOneSided());
 static_assert(sizeof(ispc::FTaperedCapsule::bIsOneSided) == Chaos::FTaperedCapsule::FISPCDataVerifier::SizeOfIsOneSided());
+// ExtrudedTaperedCapsule
+static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FExtrudedTaperedCapsule, Origin) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::OffsetOfOrigin());
+static_assert(sizeof(ispc::FExtrudedTaperedCapsule::Origin) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::SizeOfOrigin());
+static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FExtrudedTaperedCapsule, MajorAxis) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::OffsetOfMajorAxis());
+static_assert(sizeof(ispc::FExtrudedTaperedCapsule::MajorAxis) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::SizeOfMajorAxis());
+static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FExtrudedTaperedCapsule, MinorAxis) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::OffsetOfMinorAxis());
+static_assert(sizeof(ispc::FExtrudedTaperedCapsule::MinorAxis) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::SizeOfMinorAxis());
+static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FExtrudedTaperedCapsule, HalfLength) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::OffsetOfHalfLength());
+static_assert(sizeof(ispc::FExtrudedTaperedCapsule::HalfLength) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::SizeOfHalfLength());
+static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FExtrudedTaperedCapsule, HalfWidth) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::OffsetOfHalfWidth());
+static_assert(sizeof(ispc::FExtrudedTaperedCapsule::HalfWidth) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::SizeOfHalfWidth());
+static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FExtrudedTaperedCapsule, Radius1) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::OffsetOfRadius1());
+static_assert(sizeof(ispc::FExtrudedTaperedCapsule::Radius1) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::SizeOfRadius1());
+static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FExtrudedTaperedCapsule, Radius2) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::OffsetOfRadius2());
+static_assert(sizeof(ispc::FExtrudedTaperedCapsule::Radius2) == Chaos::FExtrudedTaperedCapsule::FISPCDataVerifier::SizeOfRadius2());
+
 // Convex
 static_assert(sizeof(Chaos::FImplicitObject) + offsetof(ispc::FConvex, Planes) == Chaos::FConvex::FISPCDataVerifier::OffsetOfPlanes());
 static_assert(sizeof(ispc::FConvex::Planes) == Chaos::FConvex::FISPCDataVerifier::SizeOfPlanes());

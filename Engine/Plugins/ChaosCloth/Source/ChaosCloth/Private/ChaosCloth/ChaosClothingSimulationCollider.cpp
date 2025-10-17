@@ -6,6 +6,7 @@
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
 #include "Chaos/Capsule.h"
+#include "Chaos/ExtrudedTaperedCapsule.h"
 #include "Chaos/Plane.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/TaperedCylinder.h"
@@ -107,13 +108,14 @@ void FClothingSimulationCollider::FLODData::Add(
 
 	const int32 NumConvexes = ClothCollisionData.Convexes.Num();
 	const int32 NumBoxes = ClothCollisionData.Boxes.Num();
+	const int32 NumExtrudedCapsules = ClothCollisionData.ExtrudedTaperedCapsules.Num();
 	const int32 NumLevelSets = InClothCollisionDataExtended.LevelSets.Num();
 	const int32 NumSkinnedLevelSets = InClothCollisionDataExtended.SkinnedLevelSets.Num();
 	const int32 NumMLLevelSets = InClothCollisionDataExtended.MLLevelSets.Num();
 	const int32 NumSkinnedTriangleMeshes = InClothCollisionDataExtended.SkinnedTriangleMeshes.Num();
 
 	const bool bSupportsComplexColliders = !Solver->IsLegacySolver();
-	const int32 NumSimpleColliders = NumSpheres + NumCapsules + NumConvexes + NumBoxes + NumLevelSets;
+	const int32 NumSimpleColliders = NumSpheres + NumCapsules + NumConvexes + NumBoxes + NumExtrudedCapsules + NumLevelSets;
 	const int32 NumComplexColliders = NumSkinnedLevelSets + NumMLLevelSets + NumSkinnedTriangleMeshes;
 
 	NumGeometries = NumSimpleColliders + (bSupportsComplexColliders ? NumComplexColliders : 0);
@@ -328,9 +330,27 @@ void FClothingSimulationCollider::FLODData::Add(
 			Solver->SetCollisionGeometry(CollisionRangeId, Index, MakeImplicitObjectPtr<TBox<FReal, 3>>(-HalfExtents, HalfExtents));
 		}
 	}
+
+	// Extruded Tapered Capsules
+	const int32 ExtrudedCapsuleIndexOffset = BoxIndexOffset + NumBoxes;
+	if (NumExtrudedCapsules != 0)
+	{
+		for (int32 Index = ExtrudedCapsuleIndexOffset, ExtrudedCapsuleIndex = 0; ExtrudedCapsuleIndex < NumExtrudedCapsules; ++Index, ++ExtrudedCapsuleIndex)
+		{
+			const FClothCollisionPrim_ExtrudedTaperedCapsule ExtrudedCapsule = ClothCollisionData.ExtrudedTaperedCapsules[ExtrudedCapsuleIndex];
+			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
+
+			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, ExtrudedCapsule.BoneIndex);
+			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision ExtrudedCapsule on bone index %d."), BoneIndices[Index]);
+
+			const FVec3f MajorAxis = FVec3f(ExtrudedCapsule.LocalRotation.RotateVector(FVector::UpVector));
+			const FVec3f MinorAxis = FVec3f(ExtrudedCapsule.LocalRotation.RotateVector(FVector::ForwardVector));
+			Solver->SetCollisionGeometry(CollisionRangeId, Index, MakeImplicitObjectPtr<FExtrudedTaperedCapsule>(FVec3f(ExtrudedCapsule.LocalPosition * InScale), MajorAxis, MinorAxis, ExtrudedCapsule.Length * InScale * .5f, ExtrudedCapsule.Width * InScale * .5f, ExtrudedCapsule.Radius1 * InScale, ExtrudedCapsule.Radius2 * InScale));
+		}
+	}
 	
 	// Level sets
-	const int32 LevelSetIndexOffset = BoxIndexOffset + NumBoxes;
+	const int32 LevelSetIndexOffset = ExtrudedCapsuleIndexOffset + NumExtrudedCapsules;
 	if (NumLevelSets != 0)
 	{
 		for (int32 Index = LevelSetIndexOffset, LevelSetIndex = 0; LevelSetIndex < NumLevelSets; ++Index, ++LevelSetIndex)
@@ -348,7 +368,7 @@ void FClothingSimulationCollider::FLODData::Add(
 		}
 	}
 
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Added collisions: %d spheres, %d capsules, %d convexes, %d boxes, %d level sets."), NumSpheres, NumCapsules, NumConvexes, NumBoxes, NumLevelSets);
+	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Added collisions: %d spheres, %d capsules, %d convexes, %d boxes, &d extruded tapered capsules, %d level sets."), NumSpheres, NumCapsules, NumConvexes, NumBoxes, NumExtrudedCapsules, NumLevelSets);
 
 	if (bSupportsComplexColliders)
 	{
@@ -392,7 +412,7 @@ void FClothingSimulationCollider::FLODData::Add(
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, InClothCollisionDataExtended.SkinnedTriangleMeshes[SkinnedTriMeshIndex].BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision ml level set on bone index %d."), BoneIndices[Index]);
+			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision skinned triangle mesh on bone index %d."), BoneIndices[Index]);
 
 			FImplicitObjectPtr SkinnedTriMesh = InClothCollisionDataExtended.SkinnedTriangleMeshes[SkinnedTriMeshIndex].SkinnedTriangleMesh->CopyGeometry();
 			ComplexColliders->AddSkinnedTriangleMesh(Index, InClothCollisionDataExtended.SkinnedTriangleMeshes[SkinnedTriMeshIndex].MappedSkinnedBones, SkinnedTriMesh);
@@ -521,36 +541,6 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 	const UPhysicsAsset* PhysicsAsset,
 	const FReferenceSkeleton* ReferenceSkeleton,
 	FClothCollisionData& ClothCollisionData,
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TArray<FLevelSetCollisionData>& LevelSetCollisions,
-	TArray<FSkinnedLevelSetCollisionData>& SkinnedLevelSetCollisions,
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	TArray<int32>& UsedBoneIndices,
-	bool bUseSphylsOnly,
-	bool bSkipMissingBones)
-{
-	FClothCollisionDataExtended ExtendedCollisionData;
-	TArray<int32> UsedSubBoneIndices;
-	ExtractPhysicsAssetCollision(PhysicsAsset, ReferenceSkeleton, ClothCollisionData, ExtendedCollisionData, UsedBoneIndices, UsedSubBoneIndices, bUseSphylsOnly, bSkipMissingBones);
-	LevelSetCollisions = MoveTemp(ExtendedCollisionData.LevelSets);
-	SkinnedLevelSetCollisions = MoveTemp(ExtendedCollisionData.SkinnedLevelSets);
-
-	// Append SubBones and reindex
-	const int32 Offset = UsedBoneIndices.Num();
-	UsedBoneIndices.Append(UsedSubBoneIndices);
-	for (Chaos::FSkinnedLevelSetCollisionData& SkinnedLevelSetData : SkinnedLevelSetCollisions)
-	{
-		for (int32& MappedBone : SkinnedLevelSetData.MappedSkinnedBones)
-		{
-			MappedBone += Offset;
-		}
-	}
-}
-
-void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
-	const UPhysicsAsset* PhysicsAsset,
-	const FReferenceSkeleton* ReferenceSkeleton,
-	FClothCollisionData& ClothCollisionData,
 	FClothCollisionDataExtended& ClothCollisionDataExtended,
 	TArray<int32>& UsedBoneIndices,
 	TArray<int32>& UsedSubBoneIndices,
@@ -633,7 +623,19 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 			// Add tapered capsules
 			for (const FKTaperedCapsuleElem& TaperedCapsuleElem : AggGeom.TaperedCapsuleElems)
 			{
-				if (TaperedCapsuleElem.Length == 0 && !TaperedCapsuleElem.bOneSidedCollision)
+				if (TaperedCapsuleElem.IsExtruded())
+				{
+					FClothCollisionPrim_ExtrudedTaperedCapsule Capsule;
+					Capsule.LocalPosition = TaperedCapsuleElem.Center;
+					Capsule.LocalRotation = TaperedCapsuleElem.Rotation.Quaternion();
+					Capsule.Length = TaperedCapsuleElem.Length;
+					Capsule.Width = TaperedCapsuleElem.Width;
+					Capsule.Radius1 = TaperedCapsuleElem.Radius0;
+					Capsule.Radius2 = TaperedCapsuleElem.Radius1;
+					Capsule.BoneIndex = MappedBoneIndex;
+					ClothCollisionData.ExtrudedTaperedCapsules.Add(MoveTemp(Capsule));
+				}
+				else if (TaperedCapsuleElem.Length == 0 && !TaperedCapsuleElem.IsOneSidedCollision())
 				{
 					// Add extracted sphere collision data
 					FClothCollisionPrim_Sphere Sphere;
@@ -660,7 +662,7 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 					FClothCollisionPrim_SphereConnection SphereConnection;
 					SphereConnection.SphereIndices[0] = ClothCollisionData.Spheres.Add(Sphere0);
 					SphereConnection.SphereIndices[1] = ClothCollisionData.Spheres.Add(Sphere1);
-					if (TaperedCapsuleElem.bOneSidedCollision)
+					if (TaperedCapsuleElem.IsOneSidedCollision())
 					{
 						SphereConnection.OneSidedPlaneNormal = TaperedCapsuleElem.Rotation.RotateVector(FVector::ForwardVector);
 					}
@@ -1006,12 +1008,6 @@ TConstArrayView<FImplicitObjectPtr> FClothingSimulationCollider::GetCollisionGeo
 
 	const int32 CollisionRangeId = GetCollisionRangeId(Solver, Cloth, CollisionDataType);
 	return CollisionRangeId != INDEX_NONE ? Solver->GetCollisionGeometryView(CollisionRangeId) : TConstArrayView<FImplicitObjectPtr>();
-}
-
-TConstArrayView<TUniquePtr<FImplicitObject>> FClothingSimulationCollider::GetCollisionGeometries(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const
-{
-	check(false);
-	return TConstArrayView<TUniquePtr<FImplicitObject>>();
 }
 
 TConstArrayView<bool> FClothingSimulationCollider::GetCollisionStatus(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const
