@@ -6538,24 +6538,27 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 	int32 NumMounted = 0;
 	TSet<int32> ChunksToNotify;
 
-	for (const FPakListDeferredEntry& Entry : PendingEncryptedPakFiles)
 	{
-		if (Entry.EncryptionKeyGuid == InGuid)
+		const TArray<FPakListDeferredEntry> LocalPendingEncryptedPakFiles = PendingEncryptedPakFiles;
+		for (const FPakListDeferredEntry& Entry : LocalPendingEncryptedPakFiles)
 		{
-			if (Mount(*Entry.Filename, Entry.ReadOrder, Entry.Path.Len() == 0 ? nullptr : *Entry.Path))
+			if (Entry.EncryptionKeyGuid == InGuid)
 			{
-				UE_LOG(LogPakFile, Log, TEXT("Successfully mounted deferred pak file '%s'"), *Entry.Filename);
-				NumMounted++;
-
-				int32 PakchunkIndex = GetPakchunkIndexFromPakFile(Entry.Filename);
-				if (PakchunkIndex != INDEX_NONE)
+				if (Mount(*Entry.Filename, Entry.ReadOrder, Entry.Path.Len() == 0 ? nullptr : *Entry.Path))
 				{
-					ChunksToNotify.Add(PakchunkIndex);
+					UE_LOG(LogPakFile, Log, TEXT("Successfully mounted deferred pak file '%s'"), *Entry.Filename);
+					NumMounted++;
+
+					int32 PakchunkIndex = GetPakchunkIndexFromPakFile(Entry.Filename);
+					if (PakchunkIndex != INDEX_NONE)
+					{
+						ChunksToNotify.Add(PakchunkIndex);
+					}
 				}
-			}
-			else
-			{
-				UE_LOG(LogPakFile, Warning, TEXT("Failed to mount deferred pak file '%s'"), *Entry.Filename);
+				else
+				{
+					UE_LOG(LogPakFile, Warning, TEXT("Failed to mount deferred pak file '%s'"), *Entry.Filename);
+				}
 			}
 		}
 	}
