@@ -88,7 +88,7 @@ namespace UnrealBuildTool.Rules
 				bUseRTTI = true;
 				PublicDefinitions.Add("DO_USD_CACHING=1");
 
-				bool bUseUsdMemoryOverloadsIfSupported = false;
+				bool bUseUsdMemoryOverloadsIfSupported = true;
 				bool bEnableUsdMemoryOverloads = (EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported) &&
 					((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
 					//Target.Platform == UnrealTargetPlatform.Mac ||
