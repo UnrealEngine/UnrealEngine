@@ -37,12 +37,18 @@ struct FNiagaraDataChannelDataProxy : public TSharedFromThis<FNiagaraDataChannel
 
 	//Buffers coming from the CPU that we're going to copy up for reading on the GPU
 	TArray<FNiagaraDataBufferRef> PendingCPUBuffers;
+	
+	//The buffers received from the CPU most recently. We keep these around until we get another update from the Cpu.
+	TArray<FNiagaraDataBufferRef> CurrentCPUBuffers;
 
 	//Buffers written from the GPU that we must send back to the CPU.
 	TArray<FNDCGpuReadbackInfo> PendingGPUReadbackBuffers;
 	
 	//Users that need space in this NDC Data add to this for each tick via AddGPUAllocationForNextTick().
 	int32 PendingGPUAllocations = 0;
+
+	//Allocation made for the most current frame for NDC writes from the GPU.
+	int32 CurrentGPUAllocation = 0;
 
 	//Track current read/write counts +ve for readers, -ve for writers. We cannot mix readers and writers in the same buffer in the same stage.
 	int32 CurrBufferAccessCounts = 0;
