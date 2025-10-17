@@ -247,7 +247,7 @@ namespace Gauntlet
             }
             catch (Exception Ex)
             {
-                throw new AutomationException(Ex, "Failed to start appium instance for {0}: {1}", UUID, Ex.Message);
+                throw new DeviceException("Failed to start appium instance for {0}: {1}", UUID, Ex.Message);
             }
         }
 
