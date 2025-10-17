@@ -339,6 +339,7 @@ void ShadeLightSamplesCS(
 
 									if (TransmissionSampleWeight > 0.0f && UnpackUseTransmission(ForwardLightData))
 									{
+										float SurfaceVisibility = 0.0f;
 										TransmissionDistance = 0.0f;
 										uint NumTransmissionSamples = 0;
 
@@ -349,17 +350,16 @@ void ShadeLightSamplesCS(
 												uint2 LightSampleCoord = DownsampledScreenCoord * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y) + uint2(SampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, SampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);				
 												const FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[LightSampleCoord]);
 				
-												if (LightSampleRay.IsTransmission())
-												{
-													TransmissionDistance += LightSampleRay.RayDistance != LIGHT_SAMPLE_RAY_MAX_DISTANCE ? LightSampleRay.RayDistance : 0.0f;
-													++NumTransmissionSamples;
-												}
+												TransmissionDistance += LightSampleRay.IsTransmission() && LightSampleRay.RayDistance != LIGHT_SAMPLE_RAY_MAX_DISTANCE ? LightSampleRay.RayDistance : 0.0f;
+												SurfaceVisibility += LightSampleRay.RayDistance == LIGHT_SAMPLE_RAY_MAX_DISTANCE ? 1.0f : 0.0;
+												++NumTransmissionSamples;
 											}
 										}
 
 										if (NumTransmissionSamples > 0)
 										{
 											TransmissionDistance /= float(NumTransmissionSamples);
+											LightAttenuation.z = SurfaceVisibility / float(NumTransmissionSamples);
 
 											if (Material.GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
 											{

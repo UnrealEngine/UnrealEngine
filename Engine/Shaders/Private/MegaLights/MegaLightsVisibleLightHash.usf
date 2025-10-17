@@ -136,7 +136,7 @@ void VolumeVisibleLightHashCS(
 #if DEBUG_MODE
 	FShaderPrintContext DebugContext = InitVolumeDebugContext(0, /*bDownsampled*/ false, float2(0.05, 0.5));
 
-	int3 DebugVoxelCoord = int3(GetDebugScreenCoord() / MegaLightsVolumePixelSize, VolumeDebugSliceIndex);
+	//int3 DebugVoxelCoord = int3(GetDebugScreenCoord() / MegaLightsVolumePixelSize, VolumeDebugSliceIndex);
 	DebugContext.bIsActive = false;//all(TileCoord == DebugVoxelCoord / VolumeVisibleLightHashTileSize);
 
 	Print(DebugContext, TEXT("VolumeVisibleLightHash"), FontTitle);
@@ -160,11 +160,13 @@ void VolumeVisibleLightHashCS(
 				{
 					FLightSample LightSample = UnpackLightSample(LightSamples[SampleCoord]);
 
+#if !TRANSLUCENCY_LIGHTING_VOLUME
 					// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
 					if (!LightSample.bGuidedAsVisible)
 					{
 						LightSample.bVisible = true;
 					}
+#endif
 
 					if (LightSample.bVisible)
 					{

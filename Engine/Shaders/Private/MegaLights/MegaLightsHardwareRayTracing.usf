@@ -100,10 +100,10 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		ApplyPositionBias(Ray.Origin, Ray.Direction, bFlipNormalBiasDirection ? -SceneWorldNormal : SceneWorldNormal, RayTracingNormalBias);
 
 		// Estimating transmission distance requires inverting the ray and tracing from the light source towards the surface
-		bool bFlipRayDirection = false;
+		bool bTransmissionRay = false;
 		if (LightSampleRay.IsTransmission() && bRayEntersSurface)
 		{
-			bFlipRayDirection = true;
+			bTransmissionRay = true;
 
 			Ray.Origin = Ray.Origin + LightSampleTrace.Direction * Ray.TMax;
 			Ray.Direction = -Ray.Direction;
@@ -116,14 +116,14 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			RayCone,
 			0,
 			0, // dummy coordinate
-			/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : (bFlipRayDirection ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES),
+			/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : (bTransmissionRay ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES),
 			MaxTraversalIterations,
 			MeshSectionVisibilityTest != 0 || MEGA_LIGHTS_LIGHTING_CHANNELS);
 
 		LightingContext.LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 
-		// Shadows don't need closest hit distance
-		LightingContext.bAcceptFirstHitAndEndSearch = true;
+		// Shadows don't need closest hit distance, but we need it for correctly estimating transmission (distance from the light to the nearest surface)
+		LightingContext.bAcceptFirstHitAndEndSearch = !bTransmissionRay;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 		LightingContext.HitGroupData = HitGroupData;
@@ -282,12 +282,14 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		}
 		#endif
 
-/*
 		if (DebugContext.bIsActive)
 		{
 			Print(DebugContext, TEXT("HardwareRayTrace"), FontTitle);
 			Newline(DebugContext);
 
+			Print(DebugContext, TEXT("bTransmissionRay   : "));
+			Print(DebugContext, bTransmissionRay ? 1u : 0u, FontValue);
+			Newline(DebugContext);
 			Print(DebugContext, TEXT("TraceResult.bHit    : "));
 			Print(DebugContext, TraceResult.bHit ? 1u : 0u, FontValue);
 			Newline(DebugContext);
@@ -295,7 +297,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Print(DebugContext, TraceResult.HitT, FontValue);
 
 			AddTextBackground(DebugContext, FontBackground);
-		}*/
+		}
 
 		bool bContinueInNextPass = false;
 		if (SUPPORT_CONTINUATION && TraceResult.bAlphaMasked)
@@ -312,7 +314,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 
 			if (TraceResult.bHit)
 			{
-				if (bFlipRayDirection)
+				if (bTransmissionRay)
 				{
 					LightSampleRay.RayDistance = Ray.TMax - TraceResult.HitT;
 				}

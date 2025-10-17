@@ -365,8 +365,9 @@ class FVolumeVisibleLightHashCS : public FGlobalShader
 	}
 
 	class FNumSamplesPerVoxel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_VOXEL_1D", 2, 4);
+	class FTranslucencyLightingVolume : SHADER_PERMUTATION_BOOL("TRANSLUCENCY_LIGHTING_VOLUME");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerVoxel1d, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerVoxel1d, FTranslucencyLightingVolume, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -872,6 +873,7 @@ void FMegaLightsViewContext::Resolve(
 
 		FVolumeVisibleLightHashCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FVolumeVisibleLightHashCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
+		PermutationVector.Set<FVolumeVisibleLightHashCS::FTranslucencyLightingVolume>(false);
 		PermutationVector.Set<FVolumeVisibleLightHashCS::FDebugMode>(bDebugPass);
 		auto ComputeShader = View.ShaderMap->GetShader<FVolumeVisibleLightHashCS>(PermutationVector);
 
@@ -900,6 +902,7 @@ void FMegaLightsViewContext::Resolve(
 
 			FVolumeVisibleLightHashCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FVolumeVisibleLightHashCS::FNumSamplesPerVoxel1d>(NumSamplesPerTranslucencyVoxel3d.X * NumSamplesPerTranslucencyVoxel3d.Y * NumSamplesPerTranslucencyVoxel3d.Z);
+			PermutationVector.Set<FVolumeVisibleLightHashCS::FTranslucencyLightingVolume>(true);
 			PermutationVector.Set<FVolumeVisibleLightHashCS::FDebugMode>(bDebugPass);
 			auto ComputeShader = View.ShaderMap->GetShader<FVolumeVisibleLightHashCS>(PermutationVector);
 
