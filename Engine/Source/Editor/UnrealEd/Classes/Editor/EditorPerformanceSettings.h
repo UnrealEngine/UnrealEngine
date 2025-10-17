@@ -35,7 +35,7 @@ class UEditorPerformanceSettings : public UDeveloperSettings
 
 	/** Whether to enable Editor Perf Tool Completely */
 	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Enable Tool", ConfigRestartRequired = true))
-	bool bEnableEditorPeformanceTool = false;
+	bool bEnableEditorPeformanceTool = true;
 
 	/** Whether to enable Editor Perf Warnings */
 	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Enable Notifications", ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
