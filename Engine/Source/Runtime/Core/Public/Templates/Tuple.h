@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "CoreTypes.h"
 #include "Concepts/NotCVRefTo.h"
 #include "Templates/UnrealTemplate.h"
@@ -213,7 +214,7 @@ namespace UE::Core::Private::Tuple
 	struct TTupleBase;
 
 	template <uint32... Indices, typename... Types>
-	struct TTupleBase<TIntegerSequence<uint32, Indices...>, Types...> : TTupleBaseElement<Types, Indices, sizeof...(Types)>...
+	struct AUTORTFM_INFER TTupleBase<TIntegerSequence<uint32, Indices...>, Types...> : TTupleBaseElement<Types, Indices, sizeof...(Types)>...
 	{
 		template <typename... ArgTypes>
 		constexpr explicit TTupleBase(EForwardingConstructor, ArgTypes&&... Args)
