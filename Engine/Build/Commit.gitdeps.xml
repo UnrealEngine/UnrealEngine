@@ -142854,11 +142854,6 @@
     <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/TopDown/Lvl_TopDown/1/5F/ACU59NVHABC7KE5P5H7QYG.uasset" Hash="55658d78d5d60758e2b1578abf7fee895a54d13d" />
     <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/TopDown/Lvl_TopDown/3/Z9/K1S0C0R6AIPAQ2GXZBKV7Y.uasset" Hash="d0b879b80b61d533b2a5a7471582ee0eb5dc4479" />
     <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/TopDown/Lvl_TopDown/7/XH/ILKF82DAIKT5TPOED6FWR3.uasset" Hash="1dfda90fbb5f7803f510f3e1ef431ee616ee2084" />
-    <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/Variant_TwinStick/LVL_TwinStick/3/KF/J86HUL3X50XXWQKJZR73Z5.uasset" Hash="c10c66363da23094f2c8da3bcfb80add65c39aaf" />
-    <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/Variant_TwinStick/LVL_TwinStick/4/KT/LBNRBIA7ADSAIZKZNGNVOW.uasset" Hash="cea00f9da3c92b8c745c1a6ea15f069af266fe8e" />
-    <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/Variant_TwinStick/LVL_TwinStick/8/OV/RJG0AVA5GP3W9V6S0K8QIF.uasset" Hash="57fa2518068673d543854cb8416fcf3e5253ac42" />
-    <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/Variant_TwinStick/LVL_TwinStick/A/LF/3OLYN53GHBOHK1FGOFNNWA.uasset" Hash="b8284fa11212f324e26eb28d94f61117d5899c13" />
-    <File Name="Templates/TP_TopDownBP/Content/__ExternalObjects__/Variant_TwinStick/LVL_TwinStick/B/XT/6MN20OAASRWESS110QUN4A.uasset" Hash="a01ad643ba810470259bc14ac727fb7051b8ea6e" />
     <File Name="Templates/TP_TopDownBP/Media/TP_TopDownBP.png" Hash="bc6054a8dbd5f169536b834500e2196eb6daf9d3" />
     <File Name="Templates/TP_TopDownBP/Media/TP_TopDownBP_Preview.png" Hash="71a0fa0b1dafbb861642fa963a8512fc69796faa" />
     <File Name="Templates/TP_UEIntro_BP/Content/DemoTemplate/Animated/ABP_Copycat.uasset" Hash="777677c04ff4ac1419c64ce9e945e4e1d638ed4e" />
@@ -146071,6 +146066,11 @@
     <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalActors__/LVL_TwinStick/D/TI/GTJQ48XYAZOTLD26NDKSIE.uasset" Hash="2d32fa880c5d6d526e3c1c8c48e619dddc876a2f" />
     <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalActors__/LVL_TwinStick/E/LQ/MB54T42VSFM3REBWVW5FLK.uasset" Hash="48928e7690eb78ee558304ac6fbc9f9b3a77e737" />
     <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalActors__/LVL_TwinStick/E/VR/PX257QQVEOHGPE4LIZSMCT.uasset" Hash="fb2c5af6e517aec79c2e3a8b2042ac05f8741313" />
+    <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalObjects__/LVL_TwinStick/3/KF/J86HUL3X50XXWQKJZR73Z5.uasset" Hash="c10c66363da23094f2c8da3bcfb80add65c39aaf" />
+    <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalObjects__/LVL_TwinStick/4/KT/LBNRBIA7ADSAIZKZNGNVOW.uasset" Hash="cea00f9da3c92b8c745c1a6ea15f069af266fe8e" />
+    <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalObjects__/LVL_TwinStick/8/OV/RJG0AVA5GP3W9V6S0K8QIF.uasset" Hash="57fa2518068673d543854cb8416fcf3e5253ac42" />
+    <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalObjects__/LVL_TwinStick/A/LF/3OLYN53GHBOHK1FGOFNNWA.uasset" Hash="b8284fa11212f324e26eb28d94f61117d5899c13" />
+    <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/__ExternalObjects__/LVL_TwinStick/B/XT/6MN20OAASRWESS110QUN4A.uasset" Hash="a01ad643ba810470259bc14ac727fb7051b8ea6e" />
     <File Name="Templates/TemplateResources/Standard/VehicleAdv/Media/VehicleAdv.png" Hash="a9ac899f39dfb7ff3de04f04afb0fffe8d7cfde7" />
     <File Name="Templates/TemplateResources/Standard/VehicleAdv/Media/VehicleAdv_Preview.png" Hash="7dd6b794d09d77320efa8f9ba1f4c6c1a7e5529f" />
     <File Name="Templates/TemplateResources/Standard/Vehicles/Content/OffroadCar/Materials/MI_OffroadCar_Lights.uasset" Hash="a3208b5b496321fce7b8c9338e417d78ded841b6" />
