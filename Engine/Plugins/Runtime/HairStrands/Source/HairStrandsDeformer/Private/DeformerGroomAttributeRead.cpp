@@ -222,7 +222,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomAttributeReadParameters, )
 	SHADER_PARAMETER(uint32, BaseValueIndex)
 	SHADER_PARAMETER(uint32, TotalValueCount)
 	SHADER_PARAMETER(uint32, bHasIndexMapping)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ValueTypedData)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, ValueTypedData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, IndexMappingBuffer)
 END_SHADER_PARAMETER_STRUCT()
 

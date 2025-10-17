@@ -8,7 +8,7 @@ uint {DataInterfaceName}_BaseValueIndex;
 uint {DataInterfaceName}_TotalValueCount;
 uint {DataInterfaceName}_bHasIndexMapping;
 
-Buffer<float> {DataInterfaceName}_ValueTypedData;
+StructuredBuffer<float> {DataInterfaceName}_ValueTypedData;
 
 ByteAddressBuffer {DataInterfaceName}_IndexMappingBuffer;
 

@@ -46,22 +46,22 @@ uint {DataInterfaceName}_NumKinematicCurves;
 float3 {DataInterfaceName}_BoundingBoxMin;
 float3 {DataInterfaceName}_BoundingBoxMax;
 
-Buffer<uint> {DataInterfaceName}_ObjectCurveOffsets;
-Buffer<uint> {DataInterfaceName}_ObjectPointOffsets;
+StructuredBuffer<uint> {DataInterfaceName}_ObjectCurveOffsets;
+StructuredBuffer<uint> {DataInterfaceName}_ObjectPointOffsets;
 
-Buffer<uint> {DataInterfaceName}_ObjectNumCurves;
-Buffer<uint> {DataInterfaceName}_ObjectNumPoints;
+StructuredBuffer<uint> {DataInterfaceName}_ObjectNumCurves;
+StructuredBuffer<uint> {DataInterfaceName}_ObjectNumPoints;
 
-Buffer<int> {DataInterfaceName}_PointObjectIndices;
-Buffer<int> {DataInterfaceName}_CurveObjectIndices;
+StructuredBuffer<int> {DataInterfaceName}_PointObjectIndices;
+StructuredBuffer<int> {DataInterfaceName}_CurveObjectIndices;
 
-Buffer<int> {DataInterfaceName}_DynamicPointIndices;
-Buffer<int> {DataInterfaceName}_DynamicCurveIndices;
+StructuredBuffer<int> {DataInterfaceName}_DynamicPointIndices;
+StructuredBuffer<int> {DataInterfaceName}_DynamicCurveIndices;
 
-Buffer<int> {DataInterfaceName}_KinematicPointIndices;
-Buffer<int> {DataInterfaceName}_KinematicCurveIndices;
+StructuredBuffer<int> {DataInterfaceName}_KinematicPointIndices;
+StructuredBuffer<int> {DataInterfaceName}_KinematicCurveIndices;
 
-Buffer<uint> {DataInterfaceName}_ObjectDistanceLods;
+StructuredBuffer<uint> {DataInterfaceName}_ObjectDistanceLods;
 
 // Interface functions
 
