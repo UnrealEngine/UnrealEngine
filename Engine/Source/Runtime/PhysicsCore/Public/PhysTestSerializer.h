@@ -53,6 +53,8 @@ public:
 		return ChaosContext.Get();
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FSQCapture is unused and will be removed")
 	FSQCapture& CaptureSQ()
 	{
 		ensure(!SQCapture);	//we don't have support for multi sweeps yet since the scene could change
@@ -60,6 +62,7 @@ public:
 		return *SQCapture;
 	}
 
+	UE_DEPRECATED(5.8, "FSQCapture is unused and will be removed")
 	const FSQCapture* GetSQCapture()
 	{
 		if (SQCapture)
@@ -72,6 +75,7 @@ public:
 		}
 		return SQCapture.Get();
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Chaos::FPBDRigidsEvolution* GetChaosData()
 	{
@@ -98,7 +102,10 @@ private:
 	bool bDiskDataIsChaos;
 	bool bChaosDataReady;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FSQCapture is unused and will be removed")
 	TUniquePtr<FSQCapture> SQCapture;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TUniquePtr<Chaos::FPBDRigidsEvolution> ChaosEvolution;
 	Chaos::FParticleUniqueIndicesMultithreaded UniqueIndices;

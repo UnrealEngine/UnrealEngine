@@ -91,6 +91,7 @@ void FPhysTestSerializer::Serialize(Chaos::FChaosArchive& Ar)
 		Ar.SetContext(MoveTemp(ChaosContext));	//make sure any context we created during load is used for sqcapture
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool bHasSQCapture = !!SQCapture;
 	{
 		Chaos::FChaosArchiveScopedMemory ScopedMemory(Ar, TestSerializerName, false);
@@ -104,6 +105,7 @@ void FPhysTestSerializer::Serialize(Chaos::FChaosArchive& Ar)
 		}
 		SQCapture->Serialize(Ar);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ChaosContext = Ar.StealContext();
 }
 

@@ -58,11 +58,12 @@ private:
 
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // An interface to the scene query accelerator that allows us to run queries against either PhysX or Chaos
 // This was used in the 2019 GDC demos and is now broken. To make it work again, we would need to implement
 // the FChaosSQAcceleratorAdapter below to use its internal SQ accelerator and convert the inputs and outputs
 // from/to PhysX types.
-class ISQAccelerator
+class UE_DEPRECATED(5.8, "This is unused and will be removed") ISQAccelerator
 {
 public:
 	virtual ~ISQAccelerator() {};
@@ -71,7 +72,7 @@ public:
 	virtual void Overlap(const FPhysicsGeometry& QueryGeom, const FTransform& GeomPose, FPhysicsHitCallback<FHitOverlap>& HitBuffer, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase& QueryCallback) const = 0;
 };
 
-class FSQAcceleratorUnion : public ISQAccelerator
+class UE_DEPRECATED(5.8, "This is unused and will be removed") FSQAcceleratorUnion : public ISQAccelerator
 {
 public:
 
@@ -85,3 +86,4 @@ public:
 private:
 	TArray<ISQAccelerator*> Accelerators;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
