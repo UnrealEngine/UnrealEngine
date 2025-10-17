@@ -171,13 +171,11 @@ FRayTracingGeometryManager::FRayTracingGeometryManager()
 	StreamingRequests.SetNum(GRayTracingStreamingMaxPendingRequests);
 
 #if CSV_PROFILER_STATS
-	if (FCsvProfiler* CSVProfiler = FCsvProfiler::Get())
+	// Need to defer until RHI is initialized.
+	FCoreDelegates::OnPostEngineInit.AddLambda([]
 	{
-		CSVProfiler->OnCSVProfileStart().AddLambda([]()
-		{
-			CSV_METADATA(TEXT("RayTracing"), IsRayTracingEnabled() ? TEXT("1") : TEXT("0"));
-		});
-	}
+		CSV_METADATA(TEXT("RayTracing"), IsRayTracingEnabled() ? TEXT("1") : TEXT("0"));
+	});
 #endif
 }
 
