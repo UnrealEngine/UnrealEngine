@@ -30,7 +30,6 @@ class FStorageServerFileSystemTOC
 public:
 	~FStorageServerFileSystemTOC();
 	void AddFile(const FIoChunkId& FileChunkId, FStringView Path, int64 RawSize);
-	void Clear();
 	bool FileExists(const FString& Path);
 	bool DirectoryExists(const FString& Path);
 	const FIoChunkId* GetFileChunkId(const FString& Path);
@@ -126,7 +125,6 @@ public:
 	{
 		CustomProjectStorePath = InProjectStorePath;
 	}
-	void UpdateFileList() override;
 private:
 	friend class FStorageServerFileHandle;
 	template<typename ParentVisitorClass, typename DataType> friend class FUniqueDirectoryStatVisitor;

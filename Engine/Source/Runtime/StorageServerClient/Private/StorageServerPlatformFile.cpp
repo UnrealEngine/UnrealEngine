@@ -122,21 +122,6 @@ FStorageServerFileSystemTOC::FDirectory* FStorageServerFileSystemTOC::AddDirecto
 	return Directory;
 }
 
-void FStorageServerFileSystemTOC::Clear()
-{
-	FWriteScopeLock _(TocLock);
-	for (auto& KV : Directories)
-	{
-		delete KV.Value;
-	}
-
-	Root.Directories.Empty();
-	Root.Files.Empty();
-	Files.Empty();
-	Directories.Empty();
-	FilePathToIndexMap.Empty();
-}
-
 void FStorageServerFileSystemTOC::AddFile(const FIoChunkId& FileChunkId, FStringView PathView, int64 RawSize)
 {
 	FWriteScopeLock _(TocLock);
@@ -1423,21 +1408,6 @@ void FStorageServerPlatformFile::InitializeConnection()
 	else
 	{
 		UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Failed to initialize connection to %s"), *FString::Join(HostAddrs, TEXT("\n")));
-	}
-}
-
-void FStorageServerPlatformFile::UpdateFileList()
-{
-	if (!Connection)
-	{
-		return;
-	}
-
-	ServerToc.Clear();
-	if (!SendGetFileListMessage())
-	{
-		FStringView HostAddr = Connection->GetHostAddr();
-		UE_LOG(LogStorageServerPlatformFile, Fatal, TEXT("Failed to get file list from Zen at '%.*s'"), HostAddr.Len(), HostAddr.GetData());
 	}
 }
 

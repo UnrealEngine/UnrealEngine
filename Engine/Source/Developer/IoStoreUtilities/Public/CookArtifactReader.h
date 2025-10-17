@@ -13,7 +13,7 @@ class ICookArtifactReader
 public:
 	virtual ~ICookArtifactReader() = default;
 
-	virtual void Initialize(bool bCleanBuild) {}
+	virtual void Initialize() {}
 	
 	virtual bool FileExists(const TCHAR* Filename) = 0;
 	virtual int64 FileSize(const TCHAR* Filename) = 0;

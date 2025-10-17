@@ -20,5 +20,4 @@ public:
 	virtual FStringView GetHostAddr() const = 0;
 
 	virtual void GetAndResetConnectionStats(FConnectionStats& OutStats) = 0;
-	virtual void UpdateFileList() = 0;
 };
