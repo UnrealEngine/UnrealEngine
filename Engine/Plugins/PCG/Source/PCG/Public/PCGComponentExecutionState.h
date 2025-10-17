@@ -1,0 +1,61 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGGraphExecutionStateInterface.h"
+
+class UPCGComponent;
+
+class FPCGComponentExecutionState : public IPCGGraphExecutionState
+{
+	friend class UPCGComponent;
+
+public:
+	virtual UPCGData* GetSelfData() const override;
+	virtual int32 GetSeed() const override;
+	virtual FString GetDebugName() const override;
+	virtual FTransform GetTransform() const override;
+	virtual FTransform GetOriginalTransform() const override;
+	virtual UWorld* GetWorld() const override;
+	virtual bool HasAuthority() const override;
+	virtual FBox GetBounds() const override;
+	virtual FBox GetOriginalBounds() const override;
+	virtual FBox GetLocalSpaceBounds() const override;
+	virtual FBox GetOriginalLocalSpaceBounds() const override;
+	virtual bool Use2DGrid() const override;
+	virtual UPCGGraph* GetGraph() const override;
+	virtual UPCGGraphInstance* GetGraphInstance() const override;
+	virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
+	virtual void Cancel() override;
+	virtual bool IsGenerating() const override;
+	virtual void ExecutePreGraph(FPCGContext* InContext) override;
+	virtual bool IsManagedByRuntimeGenSystem() const override;
+	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
+	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
+	virtual bool IsPartitioned() const override;
+	virtual bool IsLocalSource() const override;
+	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
+	virtual uint32 GetGenerationGridSize() const override;
+	virtual FPCGTaskId GetGenerationTaskId() const override;
+	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;
+	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
+	virtual void AddToManagedResources(UPCGManagedResource* InResource) override;
+	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
+
+#if WITH_EDITOR
+	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
+	virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
+
+	virtual const FPCGGraphExecutionInspection& GetInspection() const override;
+	virtual FPCGGraphExecutionInspection& GetInspection() override;
+
+	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
+	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
+	
+	virtual bool IsRefreshInProgress() const override;
+	virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;
+#endif // WITH_EDITOR
+
+private:
+	UPCGComponent* Component = nullptr;
+};
