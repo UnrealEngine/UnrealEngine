@@ -144,6 +144,7 @@ private:
 		bool bSendUserData = false;  // Never send user data unless specifically asked to
 		bool bSendHardwareData = false; // Never send hardware data unless specifically asked to4
 		bool bSendOSData = false; // Never send operating system data unless specifically asked to
+		bool bSendSessionContext = true; // Send the session context data with every event
 	};
 	
 	FCriticalSection						CriticalSection;
@@ -152,6 +153,7 @@ private:
 	OnRecordEventCallback					RecordEventCallback;
 	FGuid									SessionGUID;
 	FConfig									Config;
+	FDateTime								SessionStartTime;
 	FOnStartSession							OnStartSession;
 	FOnEndSession							OnEndSession;
 	FOnRecordEvent							OnRecordEvent;
