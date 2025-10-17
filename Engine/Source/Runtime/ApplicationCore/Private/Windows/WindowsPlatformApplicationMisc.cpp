@@ -18,6 +18,11 @@
 #include "Templates/RefCounting.h"
 #include "Null/NullPlatformApplicationMisc.h"
 
+#if WITH_EDITOR
+#include "Misc/MessageDialog.h"
+#include "Windows/WindowsRedistributableValidation.h"
+#endif
+
 // Resource includes.
 #include "Runtime/Launch/Resources/Windows/resource.h"
 
@@ -29,12 +34,69 @@ THIRD_PARTY_INCLUDES_START
 #include "Windows/HideWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_END
 
+#define LOCTEXT_NAMESPACE "WindowsPlatformApplicationMisc"
+
 typedef HRESULT(STDAPICALLTYPE *GetDpiForMonitorProc)(HMONITOR Monitor, int32 DPIType, uint32 *DPIX, uint32 *DPIY);
 APPLICATIONCORE_API GetDpiForMonitorProc GetDpiForMonitor;
 
 void FWindowsPlatformApplicationMisc::PreInit()
 {
 	FApp::SetHasFocusFunction(&FWindowsPlatformApplicationMisc::IsThisApplicationForeground);
+
+#if WITH_EDITOR
+	auto IsDllVersionValid = [](const TCHAR* ExecDirectory, const TCHAR* Name) -> bool
+		{
+			const FString FilePath = FPaths::Combine(ExecDirectory, Name);
+			if (!FilePath.IsEmpty())
+			{
+				const uint64 FileVersion = FWindowsPlatformMisc::GetFileVersion(FilePath);
+				if (FileVersion != 0)
+				{
+					const VersionInfo CurrentVersionInfo{ FileVersion };
+
+					return IsVersionValid(CurrentVersionInfo, MinRedistVersion);
+				}
+			}
+
+			return false;
+		};
+
+	// Reproducing verifications done in BootstrapPackagedGame.cpp
+	bool bHasValidRedistributable = false;
+
+	const FString SystemRoot = FWindowsPlatformMisc::GetEnvironmentVariable(TEXT("SystemRoot"));
+	const FString System32Path = FPaths::Combine(SystemRoot, TEXT("system32"));
+
+	if (IsDllVersionValid(*System32Path, TEXT("msvcp140_2.dll")) &&
+		IsDllVersionValid(*System32Path, TEXT("vcruntime140_1.dll")))
+	{
+		bHasValidRedistributable = true;
+	}
+	else if (IsDllVersionValid(TEXT(""), TEXT("msvcp140_2.dll")) &&
+		IsDllVersionValid(TEXT(""), TEXT("vcruntime140_1.dll")))
+	{
+		bHasValidRedistributable = true;
+	}
+
+	if (!bHasValidRedistributable)
+	{
+		const FString ArchitectureName = FWindowsPlatformMisc::GetHostArchitecture();
+		const FString VersionName = FString::Printf(TEXT("%lu.%lu.%lu.%lu"),
+			static_cast<unsigned long>(MinRedistVersion.Major),
+			static_cast<unsigned long>(MinRedistVersion.Minor),
+			static_cast<unsigned long>(MinRedistVersion.Bld),
+			static_cast<unsigned long>(MinRedistVersion.Rbld)
+		);
+
+		// Note: Message dialog is automatically disabled in unattended mode, see implementation.
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("Arch"), FText::FromString(ArchitectureName));
+		Arguments.Add(TEXT("Ver"), FText::FromString(VersionName));
+		FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("FWindowsPlatformApplicationMiscRedist", "Invalid or outdated Visual C++ redistributable.\n\nPlease install version {Ver} (or above) from Engine\\Extras\\Redist\\en-us\\vc_redist.{Arch}.exe."), Arguments));
+
+		UE_LOG(LogWindows, Error, TEXT("Invalid or outdated Visual C++ redistributable. Please install version %s (or above) from Engine\\Extras\\Redist\\en-us\\vc_redist.%s.exe."), *VersionName, *ArchitectureName);
+	}
+#endif	//WITH_EDITOR
 }
 
 void FWindowsPlatformApplicationMisc::LoadStartupModules()
@@ -461,3 +523,4 @@ void FWindowsPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 }
 
 UE_ENABLE_OPTIMIZATION_SHIP
+#undef LOCTEXT_NAMESPACE
