@@ -238,7 +238,7 @@ namespace uba
 				if (store.mappedView.isIndependent)
 					CloseFileMapping(m_logger, store.mappedView.handle, TC("StoreDone"));
 
-				SCOPED_WRITE_LOCK(store.casEntry->lock, entryLock);
+				CasEntryWriteLock casEntryLock(*store.casEntry);
 				if (!store.casEntry->beingWritten)
 					m_logger.Warning(TC("CasEntry does not have being written flag?")); // Searching for a bug
 
@@ -293,7 +293,7 @@ namespace uba
 
 	void StorageServer::ReleaseCasEntry(CasEntry& casEntry)
 	{
-		SCOPED_WRITE_LOCK(casEntry.lock, casEntryLock);
+		CasEntryWriteLock casEntryLock(casEntry);
 		ReleaseCasEntryNoLock(casEntry);
 	}
 
@@ -371,7 +371,7 @@ namespace uba
 		return false;
 	}
 
-	bool StorageServer::WaitForWritten(CasEntry& casEntry, ScopedWriteLock& entryLock, const ConnectionInfo& connectionInfo, const tchar* hint)
+	bool StorageServer::WaitForWritten(CasEntry& casEntry, CasEntryWriteLock& casEntryLock, const ConnectionInfo& connectionInfo, const tchar* hint)
 	{
 		int waitCount = 0;
 		while (true)
@@ -379,9 +379,9 @@ namespace uba
 			if (!casEntry.beingWritten)
 				return true;
 			CasKey key = casEntry.key;
-			entryLock.Leave();
+			casEntryLock.Leave();
 			Sleep(100);
-			auto g = MakeGuard([&]() { entryLock.Enter(); });
+			auto g = MakeGuard([&]() { casEntryLock.Enter(); });
 
 			if (connectionInfo.ShouldDisconnect())
 				return false;
@@ -403,7 +403,7 @@ namespace uba
 		}
 	}
 
-	bool StorageServer::VerifyExists(bool& outExists, CasEntry& casEntry, ScopedWriteLock& entryLock, const CasKey& casKey)
+	bool StorageServer::VerifyExists(bool& outExists, CasEntry& casEntry, CasEntryWriteLock& casEntryLock, const CasKey& casKey)
 	{
 		outExists = false;
 		StringBuffer<> casFile;
@@ -424,7 +424,7 @@ namespace uba
 			{
 				casEntry.verified = true;
 				outExists = true;
-				entryLock.Leave();
+				casEntryLock.Leave();
 				CasEntryWritten(casEntry, outFileSize);
 			}
 		}
@@ -599,9 +599,12 @@ namespace uba
 
 				CasEntry* casEntryPtr = nullptr;
 				bool has = HasCasFile(casKey, &casEntryPtr); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
+
+				todoRemoveMe(3);
+
 				if (!has)
 				{
-					todoRemoveMe(3);
+					todoRemoveMe(4);
 					if (!EnsureCasFile(casKey, nullptr) && m_allowHintAsFallback)
 					{
 						// Last resort.. use hint to load file into cas (hint should be renamed since it is now a critical parameter)
@@ -658,13 +661,13 @@ namespace uba
 				}
 
 				CasEntry& casEntry = *casEntryPtr;
-				SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+				CasEntryWriteLock casEntryLock(casEntry);
 				if (!has) // HasCasFile increase refcount, otherwise we have to do it manually
 					++casEntry.refCount;
 				if (!casEntry.refCount)
 					m_logger.Error(TC("CasEntry refcount wrap-around during fetch. This is bad, report to uba devs"));
-				entryLock.Leave();
-				auto rlg = MakeGuard([&]() { entryLock.Enter(); ReleaseCasEntryNoLock(casEntry); });
+				casEntryLock.Leave();
+				auto rlg = MakeGuard([&]() { casEntryLock.Enter(); ReleaseCasEntryNoLock(casEntry); });
 
 				if (!casEntry.exists)
 				{
@@ -673,7 +676,7 @@ namespace uba
 					return true;
 				}
 
-				todoRemoveMe(4);
+				todoRemoveMe(5);
 
 				if (casEntry.disallowed)
 				{
@@ -686,7 +689,7 @@ namespace uba
 				FileHandle readFileHandle = InvalidFileHandle;
 				auto rfg = MakeGuard([&]()
 					{
-						todoRemoveMe(13);
+						todoRemoveMe(14);
 						if (!CloseFile(nullptr, readFileHandle))
 							m_logger.Error(TC("Failed to close file %s (%s)"), casFile.data, LastErrorToText().data);
 					});
@@ -700,7 +703,7 @@ namespace uba
 					{
 						if (ownsMapping)
 						{
-							todoRemoveMe(11);
+							todoRemoveMe(12);
 							if (mappedView.memory)
 								if (!UnmapViewOfFile(m_logger, mappedView.memory, fileSize, TC("FetchBegin")))
 									m_logger.Error(TC("Failed to unmap memory %s at 0x%llx with size %llu (%s)"), hint.data, mappedView.memory, fileSize, LastErrorToText().data);
@@ -710,12 +713,12 @@ namespace uba
 						}
 						else
 						{
-							todoRemoveMe(12);
+							todoRemoveMe(13);
 							m_casDataBuffer.UnmapView(mappedView, TC("FetchBegin"));
 						}
 					});
 
-				todoRemoveMe(5);
+				todoRemoveMe(6);
 
 				bool useFileMapping = casEntry.mappingHandle.IsValid();
 				if (useFileMapping)
@@ -755,7 +758,7 @@ namespace uba
 					}
 				}
 
-				todoRemoveMe(6);
+				todoRemoveMe(7);
 
 				if (detailedTrace)
 					m_trace->FileFetchSize(connectionInfo.GetId(), casKey, fileSize);
@@ -776,7 +779,7 @@ namespace uba
 				u32 toWrite = u32(Min(left, capacityLeft));
 				void* writeBuffer = writer.AllocWrite(toWrite);
 
-				todoRemoveMe(7);
+				todoRemoveMe(8);
 
 				if (useFileMapping)
 				{
@@ -810,7 +813,7 @@ namespace uba
 					readFileHandle = InvalidFileHandle;
 				}
 
-				todoRemoveMe(8);
+				todoRemoveMe(9);
 
 				u64 actualSize = fileSize;
 				if (m_storeCompressed)
@@ -832,7 +835,7 @@ namespace uba
 					return true;
 				}
 
-				todoRemoveMe(9);
+				todoRemoveMe(10);
 
 				rlg.Cancel();
 				mvg.Cancel();
@@ -847,7 +850,7 @@ namespace uba
 				fetch.clientId = connectionInfo.GetId();
 				lock.Leave();
 
-				todoRemoveMe(10);
+				todoRemoveMe(11);
 
 				mappedView.size = fileSize;
 
@@ -926,15 +929,15 @@ namespace uba
 				CasEntry& casEntry = casInsres.first->second;
 				lookupLock.Leave();
 
-				SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+				CasEntryWriteLock casEntryLock(casEntry);
 				
-				if (!WaitForWritten(casEntry, entryLock, connectionInfo, TC("UNKNOWN")))
+				if (!WaitForWritten(casEntry, casEntryLock, connectionInfo, TC("UNKNOWN")))
 					return false;
 
 				bool exists = casEntry.verified && casEntry.exists;
 
 				if (!exists && casEntry.exists)
-					if (!VerifyExists(exists, casEntry, entryLock, casKey))
+					if (!VerifyExists(exists, casEntry, casEntryLock, casKey))
 						return false;
 
 				UBA_ASSERTF(!m_dropIndependentMappingsOnCopy, TC("Not supported... ref count is increased in next"));
@@ -963,7 +966,7 @@ namespace uba
 				auto failGuard = MakeGuard([&]() { ReleaseActiveRefCount(casEntry.key, clientId); });
 				auto success = [&]() { failGuard.Cancel(); return true; };
 
-				SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+				CasEntryWriteLock casEntryLock(casEntry);
 
 				// We need to take ref count on cas entry early since there are a bunch of sections
 				// that temporarily release cas entry lock where file could actually be dropped
@@ -982,7 +985,7 @@ namespace uba
 					if (findIt != m_deferredCasCreationLookup.end())
 					{
 						deferredLock.Leave();
-						entryLock.Leave();
+						casEntryLock.Leave();
 						if (HasCasFile(casKey))
 						{
 							writer.WriteU16(u16(~0));
@@ -991,7 +994,7 @@ namespace uba
 							UpdateWaitEntries(casEntry.key, true);
 							return success();
 						}
-						entryLock.Enter();
+						casEntryLock.Enter();
 					}
 				}
 
@@ -999,7 +1002,7 @@ namespace uba
 				{
 					if (bool exists = casEntry.exists)
 					{
-						if (!VerifyExists(exists, casEntry, entryLock, casKey))
+						if (!VerifyExists(exists, casEntry, casEntryLock, casKey))
 							return false;
 						if (exists)
 						{
@@ -1016,12 +1019,12 @@ namespace uba
 				}
 				else
 				{
-					if (!WaitForWritten(casEntry, entryLock, connectionInfo, hint.data))
+					if (!WaitForWritten(casEntry, casEntryLock, connectionInfo, hint.data))
 						return false;
 
 					if (casEntry.exists)
 					{
-						entryLock.Leave();
+						casEntryLock.Leave();
 						CasEntryAccessed(casEntry);
 						writer.WriteU16(u16(~0));
 						writer.WriteBool(m_traceStore);
@@ -1146,7 +1149,7 @@ namespace uba
 
 					CasEntry& casEntry = *activeStore.casEntry;
 					{
-						SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+						CasEntryWriteLock casEntryLock(casEntry);
 						casEntry.mappingHandle = activeStore.mappedView.handle;
 						casEntry.mappingOffset = activeStore.mappedView.offset;
 						casEntry.mappingSize = totalWritten;

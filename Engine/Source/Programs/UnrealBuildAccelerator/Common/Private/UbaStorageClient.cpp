@@ -251,7 +251,7 @@ namespace uba
 
 		StorageStats& stats = Stats();
 		CasEntry* casEntry = nullptr;
-		auto casEntryLock = MakeGuard([&]() { if (casEntry) casEntry->lock.Leave(); });
+		auto casEntryLock = MakeGuard([&]() { if (casEntry) casEntry->internalLock.Leave(); });
 		if (shouldStore)
 		{
 			TimerScope ts(stats.ensureCas);
@@ -263,7 +263,7 @@ namespace uba
 			casEntry = &m_casLookup.find(casKey)->second;
 			lock.Leave();
 
-			casEntry->lock.Enter();
+			casEntry->internalLock.Enter();
 			if (casEntry->verified && casEntry->exists)
 				return true;
 

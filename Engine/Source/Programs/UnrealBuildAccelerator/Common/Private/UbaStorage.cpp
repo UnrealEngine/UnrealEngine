@@ -91,6 +91,7 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsString(rootDir, TC("RootDir"));
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
+		table.GetValueAsBool(useDeferredDeletes, TC("UseDeferredDeletes"));
 		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(keepTransientDataMapped, TC("KeepTransientDataMapped"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
@@ -139,10 +140,50 @@ namespace uba
 		u64 mapSize = 0;
 	};
 
+	StorageImpl::CasEntryReadLock::CasEntryReadLock(CasEntry& e) : entry(e)
+	{
+		active = true;
+		entry.internalLock.EnterRead();
+	}
+
+	StorageImpl::CasEntryReadLock::~CasEntryReadLock()
+	{
+		if (active)
+			entry.internalLock.LeaveRead();
+	}
+
+	StorageImpl::CasEntryWriteLock::CasEntryWriteLock(CasEntry& e) : entry(e)
+	{
+		active = true;
+		entry.internalLock.Enter();
+	}
+
+	StorageImpl::CasEntryWriteLock::~CasEntryWriteLock()
+	{
+		if (active)
+			entry.internalLock.Leave();
+	}
+
+	void StorageImpl::CasEntryWriteLock::Enter()
+	{
+		if (active)
+			return;
+		active = true;
+		entry.internalLock.Enter();
+	}
+
+	void StorageImpl::CasEntryWriteLock::Leave()
+	{
+		if (!active)
+			return;
+		active = false;
+		entry.internalLock.Leave();
+	}
+
 	void StorageImpl::CasEntryAccessed(CasEntry& casEntry)
 	{
 		{
-			SCOPED_READ_LOCK(casEntry.lock, l); // Note, this lock is taken again outside CasEntryAccessed.. so if this takes a long time it won't help to remove this lock
+			CasEntryReadLock casEntryLock(casEntry); // Note, this lock is taken again outside CasEntryAccessed.. so if this takes a long time it won't help to remove this lock
 			if (casEntry.dropped)
 				return;
 			//if (casEntry.mappingHandle.IsValid())
@@ -208,11 +249,11 @@ namespace uba
 		for (CasEntry* it = m_oldestAccessed; it;)
 		{
 			CasEntry& ce = *it;
-			ce.lock.Enter();
+			ce.internalLock.Enter();
 
 			if (ce.verified && !m_allowDeleteVerified) // Can't remove these since they might be in mapping tables and actively being used. It is tempting to delete dropped cas files but we can't
 			{
-				ce.lock.Leave();
+				ce.internalLock.Leave();
 				break;
 			}
 
@@ -220,7 +261,7 @@ namespace uba
 			{
 				if (ce.beingWritten)
 					m_logger.Info(TC("Want to delete file that is begin written. We should never end up here"));
-				ce.lock.Leave();
+				ce.internalLock.Leave();
 				it = ce.prevAccessed;
 				continue;
 			}
@@ -253,39 +294,104 @@ namespace uba
 
 		lock.Leave();
 
-		for (Rec& rec : toDelete)
+		u64 startTime = GetTime();
+
+		const tchar* operationType = TC("delete");
+#if PLATFORM_WINDOWS
+		if (m_useDeferredDeletes)
 		{
-			StringBuffer<> casFile;
-			StorageImpl::GetCasFileName(casFile, rec.casEntry.key);
-
-			if (!DeleteFileW(casFile.data))
+			// On windows, deletefile is stupid slow.. so we move the file somewhere first so we can delete it there instead
+			operationType = TC("move");
+			Vector<u32> toDelete2;
+			toDelete2.reserve(toDelete.size());
+			for (Rec& rec : toDelete)
 			{
-				u32 error = GetLastError();
-				if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
-				{
-					m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
-					rec.casEntry.exists = true;
-					rec.casEntry.size = rec.size;
-					rec.casEntry.lock.Leave();
+				StringBuffer<> casFile;
+				StorageImpl::GetCasFileName(casFile, rec.casEntry.key);
 
-					// TODO: Should this instead set some overflow
-					/*
-					SCOPED_FUTEX(m_accessLock, lock);
-					m_casEvictedBytes -= rec.size;
-					--m_casEvictedCount;
-					m_casTotalBytes += rec.size;
-					AttachEntry(&rec.casEntry); // TODO: This should be re-added in the end
-					*/
-					continue;
+				static Atomic<u32> deleteIndexCounter;
+				u32 deleteIndex = deleteIndexCounter++;
+
+				StringBuffer<> deleteName;
+				deleteName.Append(m_tempPath).AppendValue(deleteIndex).Append(".del");
+
+				if (!MoveFileW(casFile.data, deleteName.data))
+				{
+					u32 error = GetLastError();
+					if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+					{
+						m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
+						rec.casEntry.exists = true;
+						rec.casEntry.size = rec.size;
+						rec.casEntry.internalLock.Leave();
+						continue;
+					}
 				}
+
+				toDelete2.push_back(deleteIndex);
+
+				//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
+
+				casEntry.verified = true; // Verified to be deleted
+
+				rec.casEntry.internalLock.Leave();
 			}
 
-			//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
-
-			casEntry.verified = true; // Verified to be deleted
-
-			rec.casEntry.lock.Leave();
+			m_workManager.AddWork([toDelete2 = std::move(toDelete2), this](const WorkContext&)
+				{
+					u64 startTime = GetTime();
+					for (u32 index : toDelete2)
+					{
+						StringBuffer<> deleteName;
+						deleteName.Append(m_tempPath).AppendValue(index).Append(".del");
+						DeleteFileW(deleteName.data);
+					}
+					u64 time = GetTime() - startTime;
+					if (TimeToMs(time) > 30*1000)
+						m_logger.Info(TC("Took delete job %s to delete %llu files"), TimeToText(time).str, toDelete2.size());
+				}, 1, TC("DeleteCasFiles"));
 		}
+		else
+#endif
+		{
+			for (Rec& rec : toDelete)
+			{
+				StringBuffer<> casFile;
+				StorageImpl::GetCasFileName(casFile, rec.casEntry.key);
+
+				if (!DeleteFileW(casFile.data))
+				{
+					u32 error = GetLastError();
+					if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+					{
+						m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
+						rec.casEntry.exists = true;
+						rec.casEntry.size = rec.size;
+						rec.casEntry.internalLock.Leave();
+
+						// TODO: Should this instead set some overflow
+						/*
+						SCOPED_FUTEX(m_accessLock, lock);
+						m_casEvictedBytes -= rec.size;
+						--m_casEvictedCount;
+						m_casTotalBytes += rec.size;
+						AttachEntry(&rec.casEntry); // TODO: This should be re-added in the end
+						*/
+						continue;
+					}
+				}
+
+				//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
+
+				casEntry.verified = true; // Verified to be deleted
+
+				rec.casEntry.internalLock.Leave();
+			}
+		}
+		u64 time = GetTime() - startTime;
+		if (TimeToMs(time) > 30*1000)
+			m_logger.Info(TC("Took %s to %s %llu files"), TimeToText(time).str, operationType, toDelete.size());
+
 	}
 
 	void StorageImpl::CasEntryDeleted(CasEntry& casEntry, u64 size)
@@ -482,7 +588,7 @@ namespace uba
 		return w.DecompressMemoryToMemory(compressedData, compressedSize, writeData, decompressedSize, readHint, writeHint);
 	}
 
-	bool StorageImpl::VerifyExisting(bool& outReturnValue, ScopedWriteLock& entryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile)
+	bool StorageImpl::VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile)
 	{
 		u64 outFileSize = 0;
 		u32 outAttributes = 0;
@@ -512,7 +618,7 @@ namespace uba
 			UBA_ASSERT(!casEntry.verified || casEntry.size);
 			casEntry.verified = true;
 			casEntry.exists = true;
-			entryLock.Leave();
+			casEntryLock.Leave();
 			CasEntryWritten(casEntry, outFileSize);
 			outReturnValue = true;
 			return true;
@@ -528,7 +634,7 @@ namespace uba
 		CasEntry& casEntry = GetOrCreateCasEntry(casKey);
 		CasEntryAccessed(casEntry);
 
-		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+		CasEntryWriteLock casEntryLock(casEntry);
 
 		if (casEntry.beingWritten)
 		{
@@ -537,9 +643,9 @@ namespace uba
 			while (casEntry.beingWritten)
 			{
 				CasKey key = casEntry.key;
-				entryLock.Leave();
+				casEntryLock.Leave();
 				Sleep(100);
-				entryLock.Enter();
+				casEntryLock.Enter();
 
 				if (++waitCount < 12*60*10)
 					continue;
@@ -561,7 +667,7 @@ namespace uba
 			return false;
 	
 		bool verifyReturnValue;
-		if (!casEntry.verified && VerifyExisting(verifyReturnValue, entryLock, casKey, casEntry, casFile))
+		if (!casEntry.verified && VerifyExisting(verifyReturnValue, casEntryLock, casKey, casEntry, casFile))
 			return verifyReturnValue;
 
 		if (deferCreation)
@@ -616,7 +722,7 @@ namespace uba
 			return false;
 
 		casEntry.exists = true;
-		entryLock.Leave();
+		casEntryLock.Leave();
 		CasEntryWritten(casEntry, res.storedSize);
 		return true;
 	}
@@ -884,6 +990,7 @@ namespace uba
 		m_manuallyHandleOverflow = info.manuallyHandleOverflow;
 		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile;
 		m_allowDeleteVerified = info.allowDeleteVerified;
+		m_useDeferredDeletes = info.useDeferredDeletes;
 		m_writeToDisk = info.writeToDisk;
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;
@@ -1891,7 +1998,7 @@ namespace uba
 		lookupLock.Leave();
 		CasEntryAccessed(casEntry);
 
-		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+		CasEntryWriteLock casEntryLock(casEntry);
 
 		if (casEntry.verified && casEntry.exists)
 		{
@@ -1949,7 +2056,7 @@ namespace uba
 			++casEntry.refCount;
 		}
 
-		entryLock.Leave();
+		casEntryLock.Leave();
 
 		if (!hasMapping)
 			CasEntryWritten(casEntry, res.storedSize);
@@ -1962,7 +2069,7 @@ namespace uba
 		CasEntryAccessed(casEntry);
 
 		{
-			SCOPED_READ_LOCK(casEntry.lock, entryLock);
+			CasEntryReadLock casEntryLock(casEntry);
 			if (casEntry.verified)
 			{
 				if (casEntry.exists)
@@ -1972,7 +2079,7 @@ namespace uba
 			}
 		}
 
-		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+		CasEntryWriteLock casEntryLock(casEntry);
 
 		if (casEntry.verified)
 		{
@@ -1987,7 +2094,7 @@ namespace uba
 			return false;
 
 		bool verifyReturnValue;
-		if (VerifyExisting(verifyReturnValue, entryLock, casKey, casEntry, casFile))
+		if (VerifyExisting(verifyReturnValue, casEntryLock, casKey, casEntry, casFile))
 			return verifyReturnValue;
 
 		casEntry.exists = false;
@@ -1998,7 +2105,7 @@ namespace uba
 		if (!WriteCasFile(res, fileName, casKey))
 			return false;
 		casEntry.exists = true;
-		entryLock.Leave();
+		casEntryLock.Leave();
 		CasEntryWritten(casEntry, res.storedSize);
 		return true;
 	}
@@ -2025,7 +2132,7 @@ namespace uba
 		}
 		CasEntry& casEntry = findIt->second;
 		lookupLock.Leave();
-		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+		CasEntryWriteLock casEntryLock(casEntry);
 		//if (!casEntry.verified)
 		//{
 		//	m_logger.Error(TC("Trying to use unverified mapping of %s (%s)"), CasKeyString(casKey).str, hint);
@@ -2034,7 +2141,7 @@ namespace uba
 		FileMappingHandle handle = casEntry.mappingHandle;
 		u64 offset = casEntry.mappingOffset;
 		u64 size = casEntry.mappingSize;
-		entryLock.Leave();
+		casEntryLock.Leave();
 
 		auto res = m_casDataBuffer.MapView(handle, offset, size, hint);
 		if (!res.memory)
@@ -2071,7 +2178,7 @@ namespace uba
 		CasEntry& casEntry = findIt->second;
 		lookupLock.Leave();
 	
-		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+		CasEntryWriteLock casEntryLock(casEntry);
 
 		UBA_ASSERT(casEntry.refCount == 0);
 
@@ -2111,7 +2218,7 @@ namespace uba
 			casEntry.verified = true;
 			casEntry.exists = false;
 			casEntry.dropped = false;
-			entryLock.Leave();
+			casEntryLock.Leave();
 	
 			CasEntryDeleted(casEntry, sizeDeleted);
 		}
@@ -2182,7 +2289,7 @@ namespace uba
 			}
 
 			CasEntry& casEntry = *casEntryPtr;
-			SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
+			CasEntryReadLock casEntryLock(casEntry);
 			UBA_ASSERT(casEntry.verified);
 			UBA_ASSERT(casEntry.exists);
 			--casEntry.refCount; // Decrease after HasCasFile increase it
@@ -2601,7 +2708,7 @@ namespace uba
 		if  (findIt == m_casLookup.end())
 			return m_logger.Error(TC("GetCasEntry - Couldn't find cas entry for %s"), hint);
 		CasEntry& casEntry = findIt->second;
-		SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
+		CasEntryReadLock casEntryLock(casEntry);
 		if (!casEntry.mappingHandle.IsValid())
 			return m_logger.Error(TC("Code path only supports mapped cas entries"));
 		if (!IsCompressed(casEntry.key))
@@ -2624,7 +2731,7 @@ namespace uba
 		if  (findIt == m_casLookup.end())
 			return m_logger.Error(TC("GetCasEntry - Couldn't find cas entry for %s"), hint);
 		CasEntry& casEntry = findIt->second;
-		SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
+		CasEntryReadLock casEntryLock(casEntry);
 		FileMappingScope scope(m_logger);
 		u8* fileMem = scope.MapView(TC("ReadFileSize"), casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, hint);
 		if (!fileMem)

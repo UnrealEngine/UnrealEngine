@@ -113,6 +113,7 @@ namespace uba
 		bool writeToDisk = true;
 		bool keepTransientDataMapped = true;	// Will keep the transient data mapped in instead of doing map/unmap everytime we access it
 		bool allowDeleteVerified = false;
+		bool useDeferredDeletes = true;
 		MutexHandle exclusiveMutex = InvalidMutexHandle; // Set this to hand over pre-exclusive access to storage. Storage will release mutex on shutdown
 		u8 casCompressor = 0;
 		u8 casCompressionLevel = 0;
@@ -179,6 +180,7 @@ namespace uba
 		virtual void AddStats(StorageStats& stats) override;
 
 		struct CasEntry;
+		struct CasEntryWriteLock;
 
 		virtual bool HasCasFile(const CasKey& casKey, CasEntry** out = nullptr);
 		bool EnsureCasFile(const CasKey& casKey, const tchar* fileName);
@@ -194,7 +196,7 @@ namespace uba
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) final;
 		bool WriteCasFileNoCheck(WriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed);
 		bool WriteCasFile(WriteResult& out, const tchar* fileName, const CasKey& casKey);
-		bool VerifyExisting(bool& outReturnValue, ScopedWriteLock& entryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);
+		bool VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);
 		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize = InvalidValue, u64 lastWriteTime = 0);
 		void CasEntryAccessed(const CasKey& casKey);
 		virtual bool IsDisallowedPath(const tchar* fileName);
@@ -243,10 +245,29 @@ namespace uba
 		UnorderedMap<StringKey, FileEntry> m_fileTableLookup;
 
 		ReaderWriterLock m_casLookupLock;
+
+		struct CasEntryReadLock
+		{
+			CasEntryReadLock(CasEntry& e);
+			~CasEntryReadLock();
+			CasEntry& entry;
+			bool active;
+		};
+
+		struct CasEntryWriteLock
+		{
+			CasEntryWriteLock(CasEntry& e);
+			~CasEntryWriteLock();
+			void Enter();
+			void Leave();
+			CasEntry& entry;
+			bool active;
+		};
+
 		struct CasEntry
 		{
 			CasEntry(const CasKey& k) : key(k) {}
-			ReaderWriterLock lock;
+			ReaderWriterLock internalLock;
 			CasKey key;
 			CasEntry* prevAccessed = nullptr;
 			CasEntry* nextAccessed = nullptr;
@@ -282,6 +303,7 @@ namespace uba
 		bool m_manuallyHandleOverflow = false;
 		bool m_asyncUnmapViewOfFile = true;
 		bool m_allowDeleteVerified = false;
+		bool m_useDeferredDeletes;
 		bool m_writeToDisk;
 
 		MutexHandle m_exclusiveMutex = InvalidMutexHandle;
