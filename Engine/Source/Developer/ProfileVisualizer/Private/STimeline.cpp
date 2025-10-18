@@ -70,7 +70,7 @@ int32 STimeline::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 	
 	for( int32 LineIndex = 0; LineIndex <= NumValues; LineIndex++ )
 	{
-		const float NormalizedX = (float)LineIndex / NumValues;
+		const float NormalizedX = (float)LineIndex / NumValues; //-V609 
 		const float LineX = Offset + NormalizedX * Zoom;
 		if( LineX < 0.0f || LineX > 1.0f )
 		{

@@ -1040,7 +1040,7 @@ bool PrepareCopyFileToPak(const FString& InMountPoint, const FPakInputPair& InFi
 {
 	const int64 FileSize = UncompressedFile.OriginalSize;
 	const int64 PaddedEncryptedFileSize = Align(FileSize, FAES::AESBlockSize); 
-	if (FileSize < 0)
+	if (FileSize <= 0)
 	{
 		return false;
 	}
@@ -4089,7 +4089,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 			const int64 BufferSize = 8 * 1024 * 1024; // 8MB buffer for extracting
 			void* Buffer = FMemory::Malloc(BufferSize);
 			int64 CompressionBufferSize = 0;
-			uint8* PersistantCompressionBuffer = NULL;
+			uint8* PersistentCompressionBuffer = NULL;
 			int32 ErrorCount = 0;
 			int32 FileCount = 0;
 			int32 ExtractedCount = 0;
@@ -4158,7 +4158,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 							}
 							else
 							{
-								UncompressCopyFile(*FileHandle, PakReader.GetArchive(), Entry, PersistantCompressionBuffer, CompressionBufferSize, InKeyChain, PakFile);
+								UncompressCopyFile(*FileHandle, PakReader.GetArchive(), Entry, PersistentCompressionBuffer, CompressionBufferSize, InKeyChain, PakFile);
 							}
 							UE_LOG(LogPakFile, Display, TEXT("Extracted \"%s\" to \"%s\" Offset %lld."), *EntryFileName, *DestFilename, Entry.Offset);
 							ExtractedCount++;
@@ -4197,7 +4197,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 				}
 			}
 			FMemory::Free(Buffer);
-			FMemory::Free(PersistantCompressionBuffer);
+			FMemory::Free(PersistentCompressionBuffer);
 
 			UE_LOG(LogPakFile, Log, TEXT("Finished extracting %d (including %d errors)."), ExtractedCount, ErrorCount);
 		}
@@ -4315,7 +4315,7 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 		const int64 BufferSize = 8 * 1024 * 1024; // 8MB buffer for extracting
 		void* Buffer = FMemory::Malloc(BufferSize);
 		int64 CompressionBufferSize = 0;
-		uint8* PersistantCompressionBuffer = NULL;
+		uint8* PersistentCompressionBuffer = NULL;
 		int32 ErrorCount = 0;
 		int32 FileCount = 0;
 
@@ -4383,7 +4383,7 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 				}
 				else
 				{
-					UncompressCopyFile(PAKWriter1, PakReader1.GetArchive(), Entry1, PersistantCompressionBuffer, CompressionBufferSize, InKeyChain1, PakFile1);
+					UncompressCopyFile(PAKWriter1, PakReader1.GetArchive(), Entry1, PersistentCompressionBuffer, CompressionBufferSize, InKeyChain1, PakFile1);
 				}
 
 				if (EntryInfo2.CompressionMethodIndex == 0)
@@ -4392,7 +4392,7 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 				}
 				else
 				{
-					UncompressCopyFile(PAKWriter2, PakReader2.GetArchive(), Entry2, PersistantCompressionBuffer, CompressionBufferSize, InKeyChain2, PakFile2);
+					UncompressCopyFile(PAKWriter2, PakReader2.GetArchive(), Entry2, PersistentCompressionBuffer, CompressionBufferSize, InKeyChain2, PakFile2);
 				}
 
 				if (FMemory::Memcmp(PAKWriter1.GetData(), PAKWriter2.GetData(), EntryInfo1.UncompressedSize) != 0)
@@ -4510,7 +4510,7 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 			const int64 BufferSize = 8 * 1024 * 1024; // 8MB buffer for extracting
 			void* Buffer = FMemory::Malloc(BufferSize);
 			int64 CompressionBufferSize = 0;
-			uint8* PersistantCompressionBuffer = NULL;
+			uint8* PersistentCompressionBuffer = NULL;
 			int32 ErrorCount = 0;
 			int32 FileCount = 0;
 
@@ -4567,7 +4567,7 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 							}
 							else
 							{
-								UncompressCopyFile(*FileHandle, PakReader.GetArchive(), Entry, PersistantCompressionBuffer, CompressionBufferSize, InKeyChain, PakFile);
+								UncompressCopyFile(*FileHandle, PakReader.GetArchive(), Entry, PersistentCompressionBuffer, CompressionBufferSize, InKeyChain, PakFile);
 							}
 
 							UE_LOG(LogPakFile, Display, TEXT("Generated hash for \"%s\""), *FullFilename);
@@ -4605,7 +4605,7 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 				}
 			}
 			FMemory::Free(Buffer);
-			FMemory::Free(PersistantCompressionBuffer);
+			FMemory::Free(PersistentCompressionBuffer);
 
 			UE_LOG(LogPakFile, Log, TEXT("Finished extracting %d files (including %d errors)."), FileCount, ErrorCount);
 		}

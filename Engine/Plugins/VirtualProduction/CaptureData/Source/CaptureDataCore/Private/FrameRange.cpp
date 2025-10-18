@@ -11,12 +11,10 @@ bool FFrameRange::operator==(const FFrameRange& InOther) const
 
 bool FFrameRange::ContainsFrame(int32 InFrame, const TArray<FFrameRange>& InFrameRangeArray)
 {
-	for (int32 Index = 0; Index < InFrameRangeArray.Num(); ++Index)
+	for (const FFrameRange& FrameRange : InFrameRangeArray)
 	{
-		const FFrameRange& FrameRange = InFrameRangeArray[Index];
-
 		if ((FrameRange.StartFrame >= 0 || FrameRange.EndFrame >= 0) &&
-			(FrameRange.StartFrame < 0 || InFrame >= FrameRange.StartFrame) &&
+			(FrameRange.StartFrame < 0 || InFrame >= FrameRange.StartFrame) && //-V590
 			(FrameRange.EndFrame < 0 || InFrame <= FrameRange.EndFrame))
 		{
 			return true;

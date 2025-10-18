@@ -449,7 +449,7 @@ void FNiagaraEmitterViewModel::OnVMCompiled(FVersionedNiagaraEmitter InEmitter)
 
 				for (int32 i = 0; i < Scripts.Num(); i++)
 				{
-					if (Scripts[i] != nullptr && CompileStatuses.Num() > i && CompileErrors.Num() > i && GPUScript->ContainsUsage(Scripts[i]->Usage))
+					if (CompileStatuses.Num() > i && CompileErrors.Num() > i && Scripts[i] != nullptr && GPUScript->ContainsUsage(Scripts[i]->Usage))
 					{
 						const TArray<FString>& NewErrors = ShaderScript->GetCompileErrors();
 						bool bErrors = false;
