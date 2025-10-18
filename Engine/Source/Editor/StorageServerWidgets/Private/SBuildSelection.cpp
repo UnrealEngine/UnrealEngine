@@ -1722,7 +1722,7 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 					{
 						NewState = ECheckBoxState::Unchecked;
 					}
-					AppendBuildNameCheckbox->SetIsChecked(NewState);
+
 					if (NewState == ECheckBoxState::Checked)
 					{
 						bAppendBuildNameToDestinations[BuildTypeIndex] = true;
