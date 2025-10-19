@@ -107,6 +107,7 @@ namespace uba
 		u64 casCapacityBytes = 20llu * 1024 * 1024 * 1024;
 		u32 fileEntryTableWipeThreshold = 1'000'000;
 		u32 maxParallelCopyOrLink = 1000;
+		u32 deleteCasBatchSize = 10;
 		bool storeCompressed = true;
 		bool manuallyHandleOverflow = false;
 		bool asyncUnmapViewOfFile = true;
@@ -298,12 +299,12 @@ namespace uba
 		u64 m_casDroppedBytes = 0;
 		u32 m_casDroppedCount = 0;
 		u32 m_fileEntryTableWipeThreshold = 0;
+		u32 m_deleteCasBatchSize;
 		bool m_overflowReported = false;
 		bool m_storeCompressed = false;
 		bool m_manuallyHandleOverflow = false;
 		bool m_asyncUnmapViewOfFile = true;
 		bool m_allowDeleteVerified = false;
-		bool m_useDeferredDeletes;
 		bool m_writeToDisk;
 
 		MutexHandle m_exclusiveMutex = InvalidMutexHandle;

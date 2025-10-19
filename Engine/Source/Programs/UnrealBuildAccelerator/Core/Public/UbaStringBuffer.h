@@ -130,7 +130,8 @@ namespace uba
 		bool Equals(const StringView& str, bool ignoreCase = true) const { return count == str.count && uba::Equals(data, str.data, count, ignoreCase); }
 		StringView GetFileName() const { const tchar* str = uba::GetFileName(data); return StringView(str, count - u32(str - data)); }
 		StringView GetPath() const;
-		StringView Skip(u32 skipCount) { return StringView(data + skipCount, count - skipCount); }
+		StringView Skip(u32 skipCount) const { return StringView(data + skipCount, count - skipCount); }
+		StringView SubStr(u32 startOffset, u32 length) const { return StringView(data + startOffset, length); }
 
 		TString ToString() const { return TString(data, data + count); }
 

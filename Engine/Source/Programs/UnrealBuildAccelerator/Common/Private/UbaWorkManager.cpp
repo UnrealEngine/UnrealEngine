@@ -8,6 +8,42 @@
 
 namespace uba
 {
+	thread_local TrackWorkScope* t_trackWorkScope;
+
+	TrackWorkScope::TrackWorkScope()
+	:	tracker(nullptr)
+	,	id(0)
+	{
+		outerScope = t_trackWorkScope;
+		t_trackWorkScope = this;
+	}
+
+	TrackWorkScope::TrackWorkScope(WorkTracker& t, StringView desc, const Color& color)
+	:	tracker(&t)
+	,	id(t.TrackWorkStart(desc, color))
+	{
+		outerScope = t_trackWorkScope;
+		t_trackWorkScope = this;
+	}
+
+	void TrackWorkScope::AddHint(StringView hint, u64 startTime)
+	{
+		if (tracker)
+			tracker->TrackWorkHint(id, hint, startTime);
+	}
+
+	TrackWorkScope::~TrackWorkScope()
+	{
+		t_trackWorkScope = outerScope;
+		if (tracker)
+			tracker->TrackWorkEnd(id);
+	}
+
+	TrackWorkScope* TrackWorkScope::GetActiveScope()
+	{
+		return t_trackWorkScope;
+	}
+
 	u32 WorkManager::TrackWorkStart(const StringView& desc, const Color& color)
 	{
 		if (auto t = m_workTracker.load())

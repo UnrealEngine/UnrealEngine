@@ -87,11 +87,13 @@ namespace uba
 
 	struct TrackWorkScope
 	{
-		TrackWorkScope() : tracker(nullptr), id(0) {}
-		TrackWorkScope(WorkTracker& t, StringView desc, const Color& color = ColorWork) : tracker(&t), id(t.TrackWorkStart(desc, color)) {}
-		void AddHint(StringView hint, u64 startTime = 0) { if (tracker) tracker->TrackWorkHint(id, hint, startTime); }
-		~TrackWorkScope() { if (tracker) tracker->TrackWorkEnd(id); }
+		TrackWorkScope();
+		TrackWorkScope(WorkTracker& t, StringView desc, const Color& color = ColorWork);
+		void AddHint(StringView hint, u64 startTime = 0);
+		~TrackWorkScope();
+		static TrackWorkScope* GetActiveScope();
 		WorkTracker* tracker;
+		TrackWorkScope* outerScope;
 		u32 id;
 	};
 

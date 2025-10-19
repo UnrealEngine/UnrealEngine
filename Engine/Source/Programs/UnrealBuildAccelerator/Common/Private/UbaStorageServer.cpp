@@ -587,13 +587,22 @@ namespace uba
 				casKey = reader.ReadCasKey();
 				reader.ReadString(hint);
 
-				workContext.tracker.AddHint(StringView(hint).GetFileName());
+				StringBuffer<16> temp;
+				StringView logHint = hint;
+				if (hint.Equals(TCV("KnownInput")))
+				{
+					temp.Append(CasKeyString(casKey).SubStr(0, 10));
+					logHint = temp;
+				}
+
+				workContext.tracker.AddHint(logHint.GetFileName());
 
 				casKey = AsCompressed(casKey, m_storeCompressed);
 
 				bool detailedTrace = m_traceFetch;
 				if (detailedTrace)
-					m_trace->FileFetchBegin(connectionInfo.GetId(), casKey, hint);
+					m_trace->FileFetchBegin(connectionInfo.GetId(), casKey, logHint);
+
 				auto traceFetchGuard = MakeGuard([&](){ if (detailedTrace) m_trace->FileFetchEnd(connectionInfo.GetId(), casKey); });
 
 
