@@ -97,6 +97,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPointsToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSpheresToPointsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionInfoDataflowNode);
 
 		// Deprecated
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStringAppendDataflowNode);
@@ -2032,5 +2033,36 @@ void FSpheresToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 
 		SetValue(Context, TArray<FVector>(), &Points);
 		SetValue(Context, TArray<float>(), &Radii);
+	}
+}
+
+void FCollectionInfoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&MaxLevel))
+	{
+		if (IsConnected(&Collection))
+		{
+			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+
+			Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(InCollection);
+			if (HierarchyFacade.IsValid())
+			{
+				if (!HierarchyFacade.HasLevelAttribute())
+				{
+					HierarchyFacade.GenerateLevelAttribute();
+				}
+
+				int32 MaxLevelAttr = HierarchyFacade.ComputeLevelAttributeMax();
+
+				SetValue(Context, MaxLevelAttr, &MaxLevel);
+				return;
+			}
+		}
+
+		SetValue(Context, -1, &MaxLevel);
 	}
 }
