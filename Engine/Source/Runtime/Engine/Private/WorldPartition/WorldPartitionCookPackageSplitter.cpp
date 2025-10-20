@@ -42,6 +42,15 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	return PackagesToGenerate;
 }
 
+TOptional<bool> FWorldPartitionCookPackageSplitter::RequiresEmptyPackageBeforePopulate(const UPackage* Package)
+{
+	if (CookContext.IsGeneratingPackage(Package))
+	{
+		return true;
+	}
+	return TOptional<bool>();
+}
+
 bool FWorldPartitionCookPackageSplitter::PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext)
 {
 	const ICookPackageSplitter::FGeneratedPackageForPopulate& GeneratedPackage = *PopulateContext.GetTargetGeneratedPackage();
@@ -125,6 +134,7 @@ void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICoo
 				GeneratedPackage.RelativePath = CookPackage->RelativePath;
 				GeneratedPackage.GenerationHash = CookPackage->GenerationHash;
 
+				CookContext.RegisterGeneratedPackage(CookPackage->GetFullGeneratedPath());
 				UE_LOG(LogWorldPartition, Log, TEXT("Adding Cell %s with GenerationHash: %s to packages to generate"), *CookPackage->GetFullGeneratedPath(), *LexToString(CookPackage->GenerationHash))
 
 				GeneratedPackage.SetCreateAsMap(CookPackage->Type == FWorldPartitionCookPackage::EType::Level);

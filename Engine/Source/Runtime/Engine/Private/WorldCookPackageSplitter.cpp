@@ -73,6 +73,26 @@ bool FWorldCookPackageSplitter::RequiresGeneratorPackageDestructBeforeResplit()
 	return true;
 }
 
+bool FWorldCookPackageSplitter::RequiresEmptyPackageBeforePopulate(const UPackage* Package)
+{
+	TOptional<bool> Result;
+
+	ForEachCookPackageSubSplitters(
+		[Package, &Result](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
+		{
+			TOptional<bool> SubResult = WorldCookPackageSplitter->RequiresEmptyPackageBeforePopulate(Package);
+			check(!SubResult.IsSet() || !Result.IsSet());
+			Result = SubResult;
+		});
+
+	if (Result.IsSet())
+	{
+		return *Result;
+	}
+
+	return ICookPackageSplitter::RequiresEmptyPackageBeforePopulate(Package);
+}
+
 ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGenerationManifest(
 	const UPackage* OwnerPackage, const UObject* OwnerObject)
 {

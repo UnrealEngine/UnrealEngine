@@ -23,6 +23,7 @@ public:
 	{
 		virtual ~ISubSplitter()	{}
 		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage) = 0;
+		virtual TOptional<bool> RequiresEmptyPackageBeforePopulate(const UPackage* Package) = 0;
 		virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
 		virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
 		virtual void Teardown(ICookPackageSplitter::ETeardown Status) = 0;
@@ -67,6 +68,7 @@ protected:
 	virtual bool UseInternalReferenceToAvoidGarbageCollect() override;
 	virtual EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() override;
 	virtual bool RequiresGeneratorPackageDestructBeforeResplit() override;
+	virtual bool RequiresEmptyPackageBeforePopulate(const UPackage* Package) override;
 	virtual ICookPackageSplitter::FGenerationManifest ReportGenerationManifest(
 		const UPackage* OwnerPackage, const UObject* OwnerObject) override;
 	virtual bool PopulateGeneratedPackage(FPopulateContext& PopulateContext) override;
