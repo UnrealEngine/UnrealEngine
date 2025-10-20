@@ -61,11 +61,11 @@ namespace ElectraDecodersUtil
 				uint32 ue_v()
 				{
 					int32 lz = -1;
-					for(uint32 b = 0; b == 0; ++lz)
+					for(uint32 b=0; b==0 && GetRemainingBits(); ++lz)
 					{
 						b = GetBits(1);
 					}
-					if (lz)
+					if (lz >= 0 && GetRemainingBits() >= lz)
 					{
 						return ((1 << lz) | GetBits(lz)) - 1;
 					}

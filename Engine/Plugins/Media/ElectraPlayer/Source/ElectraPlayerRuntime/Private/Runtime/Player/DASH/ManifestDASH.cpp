@@ -3950,7 +3950,7 @@ void FManifestDASHInternal::FRepresentation::GetAverageSegmentDuration(FTimeValu
 								DurationSum += Selements[nI].D * RCount;
 								NumElements += RCount;
 							}
-							OutAverageSegmentDuration.SetFromND(DurationSum / NumElements, MPDTimescale);
+							OutAverageSegmentDuration.SetFromND(NumElements ? DurationSum / NumElements : 0, MPDTimescale);
 							return;
 						}
 					}
