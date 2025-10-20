@@ -81,12 +81,9 @@ FInputRayHit UBoxSelectInteraction::CanBeginClickDragSequence(const FInputDevice
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		if (IsCurrentModeSupported())
+		if (EditorViewportClient->IsOrtho())
 		{
-			if (EditorViewportClient->IsOrtho())
-			{
-				return FInputRayHit(TNumericLimits<float>::Max());
-			}
+			return FInputRayHit(TNumericLimits<float>::Max());
 		}
 	}
 
@@ -156,6 +153,12 @@ void UBoxSelectInteraction::OnDrag(const FInputDeviceRay& InDragPos)
 
 	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
+	{
+		return;
+	}
+
+	FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools();
+	if (!ModeTools)
 	{
 		return;
 	}
@@ -237,6 +240,12 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	{
 		if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 		{
+			FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools();
+			if (!ModeTools)
+			{
+				return;
+			}
+
 			// Workaround to use while ITF and legacy input coexist.
 			// Editor Viewport Client processes ITF input before anything else.
 			// This means that, while ITF and legacy input coexist, simple clicks will be "stolen" by ITF Box Select, which
@@ -402,7 +411,7 @@ void UBoxSelectInteraction::OnTerminateDragSequence()
 	UDragToolInteraction::OnTerminateDragSequence();
 }
 
-TArray<FEditorModeID> UBoxSelectInteraction::GetUnsupportedModes()
+TArray<FEditorModeID> UBoxSelectInteraction::GetUnsupportedModes() const
 {
 	const TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape, FBuiltinEditorModes::EM_Foliage };
 	return UnsupportedModes;

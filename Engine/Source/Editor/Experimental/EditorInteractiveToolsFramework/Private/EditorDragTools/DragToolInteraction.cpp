@@ -103,7 +103,6 @@ FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolDeactivated()
 
 UDragToolInteraction::UDragToolInteraction()
 	: bConvertDelta(false)
-	, ModeTools(nullptr)
 	, Start()
 	, End()
 	, bUseSnapping(false)
@@ -117,10 +116,12 @@ void UDragToolInteraction::Initialize(UViewportInteractionsBehaviorSource* const
 {
 	UViewportInteraction::Initialize(InViewportInteractionsBehaviorSource);
 
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		ModeTools = EditorViewportClient->GetModeTools();
-		EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(ModeTools->GetInteractiveToolsContext());
+		if (const FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools())
+		{
+			EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(ModeTools->GetInteractiveToolsContext());
+		}
 	}
 }
 
@@ -168,20 +169,4 @@ void UDragToolInteraction::OnTerminateDragSequence()
 	{
 		EditorViewportClient->Invalidate(true, false);
 	}
-}
-
-bool UDragToolInteraction::IsCurrentModeSupported()
-{
-	if (ModeTools)
-	{
-		for (const FEditorModeID UnsupportedMode : GetUnsupportedModes())
-		{
-			if (!ModeTools->EnsureNotInMode(UnsupportedMode))
-			{
-				return false;
-			}
-		}
-	}
-
-	return true;
 }

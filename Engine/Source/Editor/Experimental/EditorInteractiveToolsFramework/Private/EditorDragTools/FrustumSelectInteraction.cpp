@@ -155,9 +155,7 @@ UFrustumSelectInteraction::UFrustumSelectInteraction()
 
 FInputRayHit UFrustumSelectInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
-	return IsCurrentModeSupported()
-			 ? FInputRayHit(TNumericLimits<float>::Max()) // bHit is true. Depth is max to lose the standard tiebreaker.
-			 : FInputRayHit();
+	return FInputRayHit(TNumericLimits<float>::Max()); // bHit is true. Depth is max to lose the standard tiebreaker.
 }
 
 void UFrustumSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
@@ -211,6 +209,12 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 
 	FViewport* Viewport = EditorViewportClient->Viewport;
 	if (!Viewport)
+	{
+		return;
+	}
+
+	FEditorModeTools* ModeTools = EditorViewportClient->GetModeTools();
+	if (!ModeTools)
 	{
 		return;
 	}
@@ -410,7 +414,7 @@ void UFrustumSelectInteraction::OnTerminateDragSequence()
 	Start = End = FVector::ZeroVector;
 }
 
-TArray<FEditorModeID> UFrustumSelectInteraction::GetUnsupportedModes()
+TArray<FEditorModeID> UFrustumSelectInteraction::GetUnsupportedModes() const
 {
 	const TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape, FBuiltinEditorModes::EM_Foliage };
 	return UnsupportedModes;

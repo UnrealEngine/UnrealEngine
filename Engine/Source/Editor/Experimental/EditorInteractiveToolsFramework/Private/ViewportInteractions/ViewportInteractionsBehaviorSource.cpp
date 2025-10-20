@@ -306,12 +306,31 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 		Initialize(EditorInteractiveToolsContextWeak.Get());
 	}
 
-	UViewportInteraction* Interaction = NewObject<UViewportInteraction>(GetTransientPackage(), InInteractionClass);
-
-	if (ViewportInteractions.Contains(Interaction->GetInteractionName()))
+	// Make sure the required interaction should be added
 	{
-		return nullptr;
+		const UViewportInteraction* DefaultInteraction = GetDefault<UViewportInteraction>(InInteractionClass);
+
+		if (ViewportInteractions.Contains(DefaultInteraction->GetInteractionName()))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Viewport Interactions: %s interaction has already been added."), *DefaultInteraction->GetInteractionName().ToString());
+			return nullptr;
+		}
+
+		FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
+		if (!EditorViewportClient)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Viewport Interactions Behavior Source has no Editor Viewport Client available!"));
+			return nullptr;
+		}
+
+		// Current mode does not support this interaction: skip it
+		if (!DefaultInteraction->IsCurrentModeSupported(EditorViewportClient->GetModeTools()))
+		{
+			return nullptr;
+		}
 	}
+
+	UViewportInteraction* Interaction = NewObject<UViewportInteraction>(GetTransientPackage(), InInteractionClass);
 
 	Interaction->Initialize(this);
 

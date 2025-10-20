@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportInteractions/ViewportInteraction.h"
+
+#include "EditorModeManager.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -184,4 +186,20 @@ void UViewportInteraction::RegisterInputBehaviors(TArray<UInputBehavior*> InBeha
 	{
 		RegisterInputBehavior(InputBehavior);
 	}
+}
+
+bool UViewportInteraction::IsCurrentModeSupported(const FEditorModeTools* InModeTools) const
+{
+	if (InModeTools)
+	{
+		for (const FEditorModeID UnsupportedMode : GetUnsupportedModes())
+		{
+			if (InModeTools->IsModeActive(UnsupportedMode))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
 }

@@ -37,7 +37,7 @@ public:
 	//~ End IViewportClickDragBehaviorTarget
 
 protected:
-	virtual TArray<FEditorModeID> GetUnsupportedModes() override;
+	virtual TArray<FEditorModeID> GetUnsupportedModes() const override;
 
 private:
 	/**

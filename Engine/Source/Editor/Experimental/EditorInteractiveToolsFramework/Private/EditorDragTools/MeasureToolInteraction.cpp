@@ -107,13 +107,10 @@ FInputRayHit UMeasureToolInteraction::CanBeginClickDragSequence(const FInputDevi
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		if (IsCurrentModeSupported())
+		// Measure Tool is for Orthographic viewports only
+		if (EditorViewportClient->IsOrtho())
 		{
-			// Measure Tool is for Orthographic viewports only
-			if (EditorViewportClient->IsOrtho())
-			{
-				return FInputRayHit(TNumericLimits<float>::Max());
-			}
+			return FInputRayHit(TNumericLimits<float>::Max());
 		}
 	}
 

@@ -127,7 +127,14 @@ public:
 
 	//~ Begin UObject
 	UE_API virtual void BeginDestroy() override;
-	//~ Edn UObject
+	//~ End UObject
+
+	/**
+	 * Checks if the provided Mode is supported by this interaction.
+	 * Used to know whether this interaction should be added or not to the current Mode.
+	 * Should be called on the class CDO to avoid instantiating interactions which might not be used.
+	 */
+	bool IsCurrentModeSupported(const FEditorModeTools* InModeTools) const;
 
 protected:
 	UE_API FEditorViewportClient* GetEditorViewportClient() const;
@@ -150,6 +157,8 @@ protected:
 
 	UE_API void RegisterInputBehavior(UInputBehavior* InBehavior);
 	UE_API void RegisterInputBehaviors(TArray<UInputBehavior*> InBehaviors);
+
+	virtual TArray<FEditorModeID> GetUnsupportedModes() const { return {}; }
 
 	UPROPERTY()
 	TWeakObjectPtr<UViewportInteractionsBehaviorSource> ViewportInteractionsBehaviorSource;

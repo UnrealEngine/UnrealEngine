@@ -107,12 +107,6 @@ public:
 	}
 
 protected:
-	virtual TArray<FEditorModeID> GetUnsupportedModes() { return {}; }
-
-	bool IsCurrentModeSupported();
-
-	FEditorModeTools* ModeTools;
-
 	/** The start/end location of the current drag. */
 	FVector Start, End;
 
