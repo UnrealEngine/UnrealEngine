@@ -300,14 +300,23 @@ export class LabelOutcomeTableEntry extends OutcomeTableEntry {
 
     /**
      * @inheritdoc
-     * Note: Labels have a smaller stable state domain than Steps. Labels don't have a concept of skip / cancelled (due to complexities & edge cases), so we attempt to use a synthesized step state in such a case.
+     * 
+     * Note: 
+     * Labels have a smaller stable state domain than Steps. Labels don't have a concept of skip / cancelled (due to complexities & edge cases), so we attempt to use a synthesized step state in such a case.
      * This is inferred from other metadata associated with the job, and is provided at construction of the lable outcome entry.
+     * 
+     * Note:
+     * An explicit remapping occurs from @see LabelState.Complete to @see JobStepState.Completed to homogenize frontend experience.
      */
     get state(): LabelState | JobStepState {
         if (this.labelResponse.state === LabelState.Unspecified) {
             return this.synthesizedStepState ?? LabelState.Unspecified;
         }
         if (this.labelResponse.state !== undefined && this.labelResponse.state !== null) {
+            if (this.labelResponse.state === LabelState.Complete) {
+                return JobStepState.Completed;
+            }
+
             return this.labelResponse.state;
         }
         return LabelState.Unspecified;
@@ -757,6 +766,10 @@ export class StepOutcomeTable {
                     continue;
                 }
 
+                if (!this.viewModelOptions.validStates.has(cell.state)) {
+                    continue;
+                }
+
                 summaryTableEntry.steps++;
 
                 if (cell.state === WaitingStr || cell.state === RunningStr) {
@@ -835,8 +848,9 @@ export class StepOutcomeTable {
             }
             else {
                 const colIdx = this.changeColLookup.get(entry.change);
-                yield colIdx !== undefined ? rowEntries[colIdx] : undefined;
-
+                const tableEntry = colIdx !== undefined ? rowEntries[colIdx] : null;
+                
+                yield tableEntry !== null && this.viewModelOptions.validStates.has(tableEntry.state) ? tableEntry : undefined;
             }
         }
     }
@@ -860,7 +874,7 @@ export class StepOutcomeTable {
             }
 
             let tableEntry: (OutcomeTableEntry | null) = this.tableEntries[rowIdx][colIdx];
-            if (tableEntry !== null) {
+            if (tableEntry !== null && this.viewModelOptions.validStates.has(tableEntry.state)) {
                 yield tableEntry;
             }
         }
@@ -937,6 +951,10 @@ export class StepOutcomeTable {
                     continue;
                 }
 
+                if (!this.viewModelOptions.validStates.has(castedEntry.state)) {
+                    continue;
+                }
+
                 if (resultString == undefined) {
                     resultString = castedEntry.getCSVHeader();
                 }
@@ -973,6 +991,10 @@ export class StepOutcomeTable {
                 let castedEntry: OutcomeTableEntry = tableEntry as OutcomeTableEntry;
 
                 if (castedEntry === undefined) {
+                    continue;
+                }
+
+                if (!this.viewModelOptions.validStates.has(castedEntry.state)) {
                     continue;
                 }
 

@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { makeObservable, observable, runInAction } from "mobx";
-import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
-import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { decodeStateKey, decodeStepKey, decodeTemplateKey, encodeStateKeyFromString, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
 import LZString from "lz-string"
 import { BuildHealthOptionsController, IBuildHealthOptionWriter } from "./BuildHealthOptionsController";
+import { JobStepState } from "horde/backend/Api";
 
 // #region -- Options Utilities & Data Types --
 
@@ -33,6 +34,7 @@ type BuildHealthQueryParams = {
     streamIds: string[];
     templateIds: string[];
     stepNames: string[];
+    stateNames: string[];
     timeSpanKey: string;
     includePreflight: boolean;
     querySchemaVersion: number;
@@ -113,17 +115,19 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySc
     let streams: string = "";
     let jobs: string = "";
     let steps: string = "";
+    let states: string = "";
 
     projects = Object.keys(optionsState.enabledProjects).join(",");
     streams = optionsState.stepOutcomeEnabledStreamKeys.join(",");
     const lastTimeRange = optionsState.jobHistoryTimeSpan.key.toString();
     const includePreflight = optionsState.includePreflight;
 
+    // Job & Steps 
     if (querySchemaVersion === 1) {
         jobs = optionsState.stepOutcomeEnabledJobKeys.join(",");
         steps = optionsState.stepOutcomeEnabledStepKeys.join(",");
     }
-    else if (querySchemaVersion === 2) {
+    else if (querySchemaVersion >= 2) {
 
         jobs = compressKeys(optionsState.stepOutcomeEnabledJobKeys, (key: string) => {
             let { streamId, templateId } = decodeTemplateKey(key);
@@ -145,10 +149,16 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySc
             });
     }
 
+    // States
+    if (querySchemaVersion === 3) {
+        states = optionsState.stepOutcomeEnabledsStates.length === Object.keys(JobStepState).length ? STATES_URL_PARAM_ALL_STATES : optionsState.stepOutcomeEnabledsStates.join(",");
+    }
+
     params.set(PROJECTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(projects));
     params.set(STREAMS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(streams));
     params.set(TEMPLATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobs));
     params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
+    params.set(STATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(states));
     params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
     params.set(INCLUDE_PREFLIGHT_PARAM, LZString.compressToEncodedURIComponent(String(includePreflight)));
     params.set(QUERY_SCHEMA_PARAM_NAME, querySchemaVersion.toString());
@@ -193,6 +203,7 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     let streamIds: string[] = [];
     let templateIds: string[] = [];
     let stepNames: string[] = [];
+    let stateNames: string[] = [];
 
     const getList = (key: string) => {
         const raw = searchParams.get(key);
@@ -208,10 +219,11 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     projectIds = getList(PROJECTS_URL_PARAM_NAME);
     streamIds = getList(STREAMS_URL_PARAM_NAME);
 
+    // Job & steps
     if (querySchemaVersion === 1) {
         templateIds = getList(TEMPLATES_URL_PARAM_NAME);
         stepNames = getList(STEPS_URL_PARAM_NAME);
-    } else if (querySchemaVersion === 2) {
+    } else if (querySchemaVersion >= 2) {
         const rawTemplates = searchParams.get(TEMPLATES_URL_PARAM_NAME);
         if (!rawTemplates) {
             templateIds = [];
@@ -237,6 +249,11 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
         }
     }
 
+    // States
+    if (querySchemaVersion === 3) {
+        stateNames = getList(STATES_URL_PARAM_NAME);
+    }
+
     let timeSpanKey: string = (() => {
         const raw = searchParams.get(TIME_SPAN_URL_PARAM);
         return raw ? LZString.decompressFromEncodedURIComponent(raw) ?? "" : "";
@@ -249,7 +266,7 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     // Read from URLSearchParams
     const includePreflight = (searchParams.get(INCLUDE_PREFLIGHT_PARAM) ? LZString.decompressFromEncodedURIComponent(searchParams.get(INCLUDE_PREFLIGHT_PARAM)!) : "false") === "true";
 
-    return { projectIds, streamIds, templateIds: templateIds, stepNames, timeSpanKey, includePreflight, querySchemaVersion };
+    return { projectIds, streamIds, templateIds: templateIds, stepNames, stateNames, timeSpanKey, includePreflight, querySchemaVersion };
 }
 
 /**
@@ -288,6 +305,11 @@ export function upgradeBuildHealthQueryParams(params: BuildHealthQueryParams, cu
         clonedParams.stepNames.push(...upgradedSteps);
     }
 
+    // We must add in the state information, as no such filter existed before
+    if (clonedParams.querySchemaVersion < 3 && currentSchemaVersion >= 3) {
+        clonedParams.stateNames.push(encodeStateKeyFromString(-1, STATES_URL_PARAM_ALL_STATES));
+    }
+
     return clonedParams;
 }
 
@@ -311,6 +333,20 @@ export async function loadBuildHealthOptionsFromParams(
         runInAction(() => {
             optionsWriter.setJobHistoryTimeSpan(JobHistoryTimeSpans.find(ts => ts.key === params.timeSpanKey)!);
         });
+    }
+
+    // Set state
+    if (params.stateNames) {
+        optionsWriter.clearStates();
+
+        if (params.stateNames.length === 1 && params.stateNames[0].includes(STATES_URL_PARAM_ALL_STATES)) {
+            optionsWriter.toggleAllStates(ALL_STATES_TUPLE_LIST.map(entry => entry.key), true);
+        } else if (params.stateNames.length > 0) {
+            for (let idx: number = 0; idx < params.stateNames.length; ++idx) {
+                let { index, stateName } = decodeStateKey(params.stateNames[idx]);
+                optionsWriter.toggleState(params.stateNames[idx], stateName, true);
+            }
+        }
     }
 
     // Get baseline project data first
@@ -393,6 +429,7 @@ export class BuildHealthUIOptionsState {
     @observable includeDateAnchors: boolean = false;
     @observable warningsAsSummaryFailure: boolean = false;
     @observable showLabels: boolean = false;
+    @observable validStates: Set<string> = new Set<string>();
 
     constructor() {
         makeObservable(this);
@@ -425,6 +462,7 @@ export class BuildHealthOptionStateReceipt {
     enabledStreams: ReadonlySet<string>;
     enabledTemplates: ReadonlySet<string>;
     enabledSteps: ReadonlySet<string>;
+    enabledStates: ReadonlySet<string>;
     enabledPreflight: boolean;
     timespan: TimeSpan;
 
@@ -433,6 +471,7 @@ export class BuildHealthOptionStateReceipt {
         streams: Iterable<string> = [],
         templates: Iterable<string> = [],
         steps: Iterable<string> = [],
+        states: Iterable<string> = [],
         enabledPreflight: boolean,
         timespan: TimeSpan
     ) {
@@ -440,6 +479,7 @@ export class BuildHealthOptionStateReceipt {
         this.enabledStreams = new Set(streams);
         this.enabledTemplates = new Set(templates);
         this.enabledSteps = new Set(steps);
+        this.enabledStates = new Set(states);
         this.enabledPreflight = enabledPreflight;
         this.timespan = timespan;
     }
@@ -460,6 +500,7 @@ export class BuildHealthOptionStateReceipt {
             BuildHealthOptionStateReceipt.difference(next.enabledStreams, prev.enabledStreams),
             BuildHealthOptionStateReceipt.difference(next.enabledTemplates, prev.enabledTemplates),
             BuildHealthOptionStateReceipt.difference(next.enabledSteps, prev.enabledSteps),
+            BuildHealthOptionStateReceipt.difference(next.enabledStates, prev.enabledStates),
             next.enabledPreflight,
             next.timespan
         );
@@ -469,6 +510,7 @@ export class BuildHealthOptionStateReceipt {
             BuildHealthOptionStateReceipt.difference(prev.enabledStreams, next.enabledStreams),
             BuildHealthOptionStateReceipt.difference(prev.enabledTemplates, next.enabledTemplates),
             BuildHealthOptionStateReceipt.difference(prev.enabledSteps, next.enabledSteps),
+            BuildHealthOptionStateReceipt.difference(prev.enabledStates, next.enabledStates),
             prev.enabledPreflight,
             prev.timespan
         );
@@ -488,6 +530,13 @@ export class BuildHealthOptionStateReceipt {
     }
 }
 
+export const ALL_STATES_TUPLE_LIST = Object.values(JobStepState).map(
+    (stateName, idx): { key: string; stateName: string } => ({
+        key: encodeStateKeyFromString(idx, stateName),
+        stateName: stateName
+    })
+);
+
 /**
  * Build Health Filter Options.
  */
@@ -498,6 +547,7 @@ export class BuildHealthOptionsState {
     @observable stepOutcomeEnabledStreamKeys: string[] = [];
     @observable stepOutcomeEnabledJobKeys: string[] = [];
     @observable stepOutcomeEnabledStepKeys: string[] = [];
+    @observable stepOutcomeEnabledsStates: string[] = [];
     @observable startDate!: Date;
     @observable endDate?: Date;
 
@@ -509,6 +559,7 @@ export class BuildHealthOptionsState {
     @observable enabledStreams: Record<string, string> = {};
     @observable enabledTemplates: Record<string, string> = {};
     @observable enabledSteps: Record<string, string> = {};
+    @observable enabledStates: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
     @observable includePreflight: boolean = false;
     @observable linkedSelectionModeEnabled: boolean = false;
@@ -540,6 +591,7 @@ export class BuildHealthOptionsState {
             Object.keys(this.enabledStreams),
             Object.keys(this.enabledTemplates),
             Object.keys(this.enabledSteps),
+            Object.values(this.enabledStates),
             this.includePreflight,
             this.jobHistoryTimeSpan
         );

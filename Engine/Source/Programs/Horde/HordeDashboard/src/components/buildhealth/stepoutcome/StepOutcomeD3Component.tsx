@@ -518,6 +518,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                         return;
                     }
                     if (isStepOutcome(entry) || isLabelOutcome(entry)) { // IOutcomeTableEtnry
+
                         // UE-324856 - This is a temporary fix until the horde server is fixed.
                         const original = new Date(entry.changeDate!);
                         const corrected = new Date(original.getTime() - 4 * 60 * 60 * 1000);

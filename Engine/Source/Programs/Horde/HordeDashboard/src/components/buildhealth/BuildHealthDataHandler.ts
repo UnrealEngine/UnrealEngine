@@ -20,6 +20,7 @@ export type DataHandlerRefreshRequest = {
     steps?: boolean;
 }
 
+export const EMPTY_REFRESH_REQUEST: DataHandlerRefreshRequest = { projects: false, streams: false, jobs: false, steps: false };
 export const DEFAULT_REFRESH_REQUEST: DataHandlerRefreshRequest = { projects: true, streams: true, jobs: true, steps: true };
 
 /**

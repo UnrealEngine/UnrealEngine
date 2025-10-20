@@ -1,7 +1,8 @@
 import { action, makeObservable } from "mobx";
 import { BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthOptionStateReceipt, BuildHealthUIOptionsState, TimeSpan } from "./BuildHealthOptions";
-import { decodeStepKey, decodeTemplateKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { decodeStateKey, decodeStepKey, decodeTemplateKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
+import { JobStepState } from "horde/backend/Api";
 
 /**
  * An interface that can provide hierarchy checks on stream, template, and step relationships.
@@ -124,6 +125,20 @@ export interface IBuildHealthOptionWriter {
     toggleStep(id: string, name: string, enabled: boolean): void;
 
     /**
+     * Toggles all provided states.
+     * @param enabled True to enable, false otherwise.
+     */
+    toggleAllStates(states: string[], enabled: boolean): void;
+
+    /**
+     * Toggles the state of the provided JobStepState.
+     * @param id The id of the state to toggle.
+     * @param name The name of the state.
+     * @param enabled Whether it's enabled or not.
+     */
+    toggleState(id: string, state: string, enabled: boolean): void;
+
+    /**
      * Clears all currently selected options.
      */
     clearAll(): void;
@@ -152,6 +167,11 @@ export interface IBuildHealthOptionWriter {
      * @param owningHierarchy Whether to clear an item if it belongs to a stream & template. If not provided, will remove any step.
      */
     clearSteps(owningHierarchy?: { streamId: string; templateId: string }): void;
+
+    /**
+     * Clear all the states tracked by the options.
+     */
+    clearStates(): void;
 }
 
 export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
@@ -182,6 +202,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
             delete this.state.enabledProjects[key];
         });
         this.clearStreams(true);
+        this.clearStates();
     }
 
     /**
@@ -280,6 +301,18 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      * @inheritdoc
      */
     @action
+    toggleState(id: string, state: string, enabled: boolean) {
+        if (enabled) {
+            this.state.enabledStates[id] = state;
+        } else {
+            delete this.state.enabledStates[id];
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
     toggleAllSteps(streamId: string, templateId: string, stepNames: string[], enabled: boolean, cascadeLinkedAction: boolean = true) {
         for (let idx: number = 0; idx < stepNames.length; ++idx) {
             let stepName = stepNames[idx];
@@ -289,6 +322,17 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
             } else {
                 this.toggleStepInternal(toggleAllStepId, stepName, enabled);
             }
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
+    toggleAllStates(states: string[], enabled: boolean) {
+        for (let idx: number = 0; idx < states.length; ++idx) {
+            let { index, stateName } = decodeStateKey(states[idx]);
+            this.toggleState(states[idx], stateName, enabled);
         }
     }
 
@@ -370,6 +414,15 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         });
     }
 
+    /**
+     * @inheritdoc
+     */
+    clearStates() {
+        Object.keys(this.state.enabledStates).forEach(key => {
+            delete this.state.enabledStates[key];
+        });
+    }
+
     // #region -- Private API --
 
     private toggleTemplateInternal(id: string, name: string, enabled: boolean) {
@@ -438,7 +491,7 @@ export class BuildHealthOptionsController {
     // #region -- Public Members --
 
     optionsChangeVersion = 0;
-    querySchemaVersion: number = 2;
+    querySchemaVersion: number = 3;
 
     // #endregion -- Public Members --
 
@@ -545,8 +598,12 @@ export class BuildHealthOptionsController {
             this.state.stepOutcomeEnabledStreamKeys = Object.keys(this.state.enabledStreams);
             this.state.stepOutcomeEnabledJobKeys = Object.keys(this.state.enabledTemplates);
             this.state.stepOutcomeEnabledStepKeys = Object.keys(this.state.enabledSteps);
+            this.state.stepOutcomeEnabledsStates = Object.keys(this.state.enabledStates);
             this.state.startDate = new Date(new Date().valueOf() - (this.state.jobHistoryTimeSpan.minutes * 60000));
             this.state.endDate = new Date();
+
+            this.uiState.validStates.clear();
+            Object.values(this.state.enabledStates).forEach(x => this.uiState.validStates.add(x));
 
             this.lastSynchronize = this.optionsChangeVersion;
         }

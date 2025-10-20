@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, JobStepOutcome, JobStepState } from "horde/backend/Api";
+import { GetJobResponse, JobStepBatchError, JobStepOutcome, JobStepState } from "horde/backend/Api";
 import { OutcomeTableEntry, ReadyStr, RunningStr, WaitingStr } from "./StepOutcomeDataTypes";
 
 export const DURATION_NOT_SET: number = -1;
@@ -40,6 +40,13 @@ export function summarizeJob(job: GetJobResponse): JobStepOutcome {
             } else if (step.outcome === JobStepOutcome.Warnings) {
                 accumulatorOutcome = JobStepOutcome.Warnings;
             }
+        }
+
+        // Check to see if an entire batch has failed, in spite of the steps declaring a success (due to the absence of steps).
+        // This is a common case when a more terminal failure occurs in batch resolution.
+        if (accumulatorOutcome === JobStepOutcome.Success && response.error !== JobStepBatchError.None) {
+            accumulatorOutcome = JobStepOutcome.Failure;
+            return accumulatorOutcome;
         }
     }
 

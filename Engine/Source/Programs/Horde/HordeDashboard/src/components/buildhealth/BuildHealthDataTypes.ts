@@ -7,12 +7,14 @@ export const PROJECTS_URL_PARAM_NAME: string = "projects";
 export const STREAMS_URL_PARAM_NAME: string = "streams";
 export const TEMPLATES_URL_PARAM_NAME: string = "templates";
 export const STEPS_URL_PARAM_NAME: string = "stepNames";
+export const STATES_URL_PARAM_NAME: string = "states";
 export const PARAMETER_KEY_PREFIX: string = "parameter_key";
 export const TIME_SPAN_URL_PARAM: string = "lastTimeRange";
 export const INCLUDE_PREFLIGHT_PARAM: string = "includePreflight";
 export const KEY_SEPARATOR: string = "::";
 
 export const STEPS_URL_PARAM_ALL_STEPS: string = "stepNames_AllKnownValues";
+export const STATES_URL_PARAM_ALL_STATES: string = "stateNames_AllKnownValues";
 
 /**
  * Convenience type to fold in extra metadata relevant for the Template. 

@@ -3,6 +3,23 @@
 import { KEY_SEPARATOR, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
 
 /**
+ * Produces an encoded state key for unique identification.
+ * @returns The key representing the state.
+ */
+export function encodeStateKeyFromString(index: number, stateName: string): string {
+    return `${index}${KEY_SEPARATOR}${stateName}`;
+}
+
+/**
+ * Decodes an encoed state key, providing it's constituent parts.
+ * @returns The constituent parts.
+ */
+export function decodeStateKey(encodedStateKey: string): { index: number; stateName: string } {
+    const [indexStr, stateName] = encodedStateKey.split(KEY_SEPARATOR);
+    return { index: Number(indexStr) || 0, stateName: stateName ?? '' };
+}
+
+/**
  * Produces an encoded template key for unique identification.
  * @param template The template to produce the key for.
  * @returns The key representing the template.
