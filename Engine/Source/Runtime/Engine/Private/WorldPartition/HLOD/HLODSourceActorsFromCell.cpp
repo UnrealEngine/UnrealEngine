@@ -9,6 +9,7 @@
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 
 #include "Editor/UnrealEd/Public/EditorLevelUtils.h" // MoveActorsToLevel
+#include "UObject/Linker.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 
@@ -74,6 +75,15 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 	{
 		TArray<UPackage*> ModifiedPackages;
 		FWorldPartitionLevelHelper::MoveExternalActorsToLevel(ActorsCopy, TargetWorld->PersistentLevel, ModifiedPackages);
+		
+		TArray<UObject*> PackagesToResetLoaders;
+		PackagesToResetLoaders.Reserve(ModifiedPackages.Num());
+		for (UPackage* Package : ModifiedPackages)
+		{
+			PackagesToResetLoaders.Add(Package);
+		}
+		ResetLoaders(PackagesToResetLoaders);
+
 		return true;
 	}
 
