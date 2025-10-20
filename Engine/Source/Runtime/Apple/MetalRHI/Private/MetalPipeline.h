@@ -93,6 +93,8 @@ public:
 	~FMetalPipelineStateCacheManager();
 	
 private:
+	FDelegateHandle ApplicationWillDeactivateDelegateHandle;
+	FDelegateHandle ApplicationHasReactivatedDelegateHandle;
 	FDelegateHandle OnShaderPipelineCachePreOpenDelegate;
 	FDelegateHandle OnShaderPipelineCacheOpenedDelegate;
 	FDelegateHandle OnShaderPipelineCachePrecompilationCompleteDelegate;
