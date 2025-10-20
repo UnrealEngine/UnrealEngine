@@ -281,6 +281,7 @@ namespace JobDriver.Utility
 			const string MaxFileConcurrencyKey = "maxFileConcurrency";
 			const string MinScratchSpaceKey = "minScratchSpace";
 			const string UseHaveTableKey = "useHaveTable";
+			const string UseModTimeKey = "useModTime";
 			const string PreferNativeClientKey = "preferNativeClient";
 
 			ManagedWorkspaceOptions options = new ManagedWorkspaceOptions();
@@ -316,6 +317,10 @@ namespace JobDriver.Utility
 					if (String.Equals(nameValues[PreferNativeClientKey], "true", StringComparison.OrdinalIgnoreCase) && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 					{
 						options = options with { PreferNativeClient = true };
+					}
+					if (String.Equals(nameValues[UseModTimeKey], "true", StringComparison.OrdinalIgnoreCase))
+					{
+						options = options with { UseModTime = true };
 					}
 				}
 			}

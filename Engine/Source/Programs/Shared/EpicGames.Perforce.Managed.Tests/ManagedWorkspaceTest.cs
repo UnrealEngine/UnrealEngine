@@ -244,9 +244,9 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	[DataRow(false, DisplayName = "Without have-table")]
 	public async Task UnshelveAsync(bool useHaveTable)
 	{
-		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
-		await SyncAsync(ws, 7);
-		await ws.UnshelveAsync(PerforceConnection, 8, CancellationToken.None);
+		ManagedWorkspace mw = await CreateManagedWorkspaceAsync(useHaveTable);
+		await SyncAsync(mw, 7);
+		await mw.UnshelveAsync(PerforceConnection, 8, CancellationToken.None);
 		Stream.GetChangelist(8).AssertDepotFiles(SyncDir);
 
 		// Have-table still correspond to CL 7 as CL 8 is shelved, only p4 printed to workspace
@@ -284,6 +284,57 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 
 		// Assert - cache becomes empty
 		PerforceFixture.AssertCacheEquals(CacheDir, Array.Empty<string>());
+	}
+	
+	[TestMethod]
+	[DataRow(true, DisplayName = "With have-table")]
+	[DataRow(false, DisplayName = "Without have-table")]
+	public async Task ModTime_NormalSync_PreservesDepotTimestamp_Async(bool useHaveTable)
+	{
+		// Arrange
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable, true);
+		
+		// Act
+		await SyncAsync(ws, 7);
+		
+		// Assert
+		ChangelistFixture cl = Stream.GetChangelist(7);
+		DepotFileFixture file = cl.GetFile("//Foo/Main/main.cpp")!;
+		Assert.IsNotNull(file);
+		Assert.AreEqual(await GetDepotFileModTimeAsync(file), GetLocalFileModTime(file));
+	}
+	
+	[TestMethod]
+	[DataRow(true, DisplayName = "With have-table")]
+	[DataRow(false, DisplayName = "Without have-table")]
+	public async Task ModTime_CachedSync_PreservesDepotTimestamp_Async(bool useHaveTable)
+	{
+		// Arrange
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable, true);
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+		
+		// Act
+		await SyncAsync(ws, 7);
+		
+		// Assert
+		ChangelistFixture cl = Stream.GetChangelist(7);
+		DepotFileFixture file = cl.GetFile("//Foo/Main/main.cpp")!;
+		Assert.IsNotNull(file);
+		Assert.AreEqual(await GetDepotFileModTimeAsync(file), GetLocalFileModTime(file));
+	}
+
+	private DateTime GetLocalFileModTime(DepotFileFixture file)
+	{
+		FileInfo fi = new (Path.Join(SyncDir, file.ClientFile));
+		return fi.LastWriteTimeUtc;
+	}
+	
+	private async Task<DateTime> GetDepotFileModTimeAsync(DepotFileFixture file)
+	{
+		List<FStatRecord> fstatRecords = await PerforceConnection.FStatAsync($"{file.DepotFile}#{file.Revision}").ToListAsync();
+		Assert.AreEqual(1, fstatRecords.Count);
+		return fstatRecords[0].HeadModTime;
 	}
 
 	[TestMethod]
@@ -350,9 +401,9 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		cl.AssertDepotFiles(SyncDir);
 	}
 
-	private async Task<ManagedWorkspace> CreateManagedWorkspaceAsync(bool useHaveTable)
+	private async Task<ManagedWorkspace> CreateManagedWorkspaceAsync(bool useHaveTable, bool useModTime = false)
 	{
-		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable };
+		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable, UseModTime = useModTime};
 		ManagedWorkspace ws = await ManagedWorkspace.CreateAsync(Environment.MachineName, TempDir, options, TracerProvider.Default.GetTracer("Test"), _mwLogger, CancellationToken.None);
 		await ws.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
 		return ws;

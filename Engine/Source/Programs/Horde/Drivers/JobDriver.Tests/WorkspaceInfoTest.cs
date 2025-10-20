@@ -40,6 +40,7 @@ namespace JobDriver.Tests
 			Assert.AreEqual(new MWO { UseHaveTable = false }, GetMwOptions("name=managedWorkspace&useHaveTable=FalSe"));
 			Assert.AreEqual(new MWO { UseHaveTable = true }, GetMwOptions("name=managedWorkspace&useHaveTable=true"));
 			Assert.AreEqual(new MWO { UseHaveTable = true }, GetMwOptions("name=managedWorkspace&useHaveTable=TrUE"));
+			Assert.AreEqual(new MWO { UseModTime = true }, GetMwOptions("name=managedWorkspace&UseModTime=true"));
 		}
 
 		static ManagedWorkspaceOptions GetMwOptions(string? method, long? minScratchSpace = null)

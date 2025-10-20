@@ -94,6 +94,7 @@ namespace EpicGames.Perforce.Managed
 	///	</param>
 	/// <param name="Partitioned">Whether to allow using partitioned workspaces</param>
 	/// <param name="PreferNativeClient">Whether to prefer the native p4 client</param>
+	/// <param name="UseModTime">Whether to set a synced file's timestamp to match P4 stream/depot timestamp ("modtime" client option)</param>
 	public record ManagedWorkspaceOptions
 	(
 		int NumParallelSyncThreads,
@@ -101,18 +102,20 @@ namespace EpicGames.Perforce.Managed
 		long MinScratchSpace,
 		bool UseHaveTable,
 		bool Partitioned,
-		bool PreferNativeClient
+		bool PreferNativeClient,
+		bool UseModTime
 	)
 	{
-		/// <inheritdoc cref="ManagedWorkspaceOptions(Int32, Int32, Int64, Boolean, Boolean, Boolean)"/>
-		public ManagedWorkspaceOptions(int? numParallelSyncThreads = null, int? maxFileConcurrency = null, long minScratchSpace = 50L * 1024, bool useHaveTable = true, bool partitioned = false, bool preferNativeClient = false)
+		/// <inheritdoc cref="ManagedWorkspaceOptions(Int32, Int32, Int64, Boolean, Boolean, Boolean, Boolean)"/>
+		public ManagedWorkspaceOptions(int? numParallelSyncThreads = null, int? maxFileConcurrency = null, long minScratchSpace = 50L * 1024, bool useHaveTable = true, bool partitioned = false, bool preferNativeClient = false, bool useModTime = false)
 			: this(
 				  numParallelSyncThreads ?? GetDefaultThreadCount(4),
 				  maxFileConcurrency ?? GetDefaultThreadCount(4),
 				  minScratchSpace,
 				  useHaveTable,
 				  partitioned,
-				  preferNativeClient)
+				  preferNativeClient,
+				  useModTime)
 		{ }
 
 		static int GetDefaultThreadCount(int defaultValue)
@@ -1341,6 +1344,11 @@ namespace EpicGames.Perforce.Managed
 			client.Host = _hostName;
 			client.Stream = streamName;
 
+			if (_options.UseModTime)
+			{
+				client.Options = ClientOptions.ModTime;	
+			}
+
 			if (_options.Partitioned)
 			{
 				// Partitioned and read-only types store their have table separately on the server, compared to normal (writeable) clients
@@ -2359,8 +2367,12 @@ namespace EpicGames.Perforce.Managed
 				FileReference.Move(fileToMove._trackedFile.GetLocation(), targetFile);
 				try
 				{
-					FileReference.SetLastWriteTimeUtc(targetFile, DateTime.UtcNow);
-					fileToMove._workspaceFile.UpdateMetadata();
+					DateTime lastWriteTime = _options.UseModTime
+						? new DateTime(fileToMove._workspaceFile._lastModifiedTicks, DateTimeKind.Utc)
+						: DateTime.UtcNow;
+					
+					FileReference.SetLastWriteTimeUtc(targetFile, lastWriteTime);
+					fileToMove._workspaceFile.UpdateMetadata();	
 				}
 				catch
 				{
