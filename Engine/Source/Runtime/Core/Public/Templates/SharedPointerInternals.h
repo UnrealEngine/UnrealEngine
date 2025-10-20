@@ -339,7 +339,7 @@ namespace SharedPointerInternals
 	// it stores the custom deleter as a member to allow a function pointer to be used as a custom deleter (a function pointer can't 
 	// be a base class)
 	template <typename DeleterType, bool bIsZeroSize = std::is_empty_v<DeleterType>>
-	struct TDeleterHolder : private DeleterType
+	struct AUTORTFM_INFER TDeleterHolder : private DeleterType
 	{
 		explicit TDeleterHolder(DeleterType&& Arg)
 			: DeleterType(MoveTemp(Arg))
@@ -354,7 +354,7 @@ namespace SharedPointerInternals
 	};
 
 	template <typename DeleterType>
-	struct TDeleterHolder<DeleterType, false>
+	struct AUTORTFM_INFER TDeleterHolder<DeleterType, false>
 	{
 		explicit TDeleterHolder(DeleterType&& Arg)
 			: Deleter(MoveTemp(Arg))
@@ -372,7 +372,7 @@ namespace SharedPointerInternals
 	};
 
 	template <typename ObjectType, typename DeleterType, ESPMode Mode>
-	class TReferenceControllerWithDeleter : private TDeleterHolder<DeleterType>, public TReferenceControllerBase<Mode>
+	class AUTORTFM_INFER TReferenceControllerWithDeleter : private TDeleterHolder<DeleterType>, public TReferenceControllerBase<Mode>
 	{
 	public:
 		explicit TReferenceControllerWithDeleter(ObjectType* InObject, DeleterType&& Deleter)
@@ -396,7 +396,7 @@ namespace SharedPointerInternals
 	};
 
 	template <typename ObjectType, ESPMode Mode>
-	class TIntrusiveReferenceController : public TReferenceControllerBase<Mode>
+	class AUTORTFM_INFER TIntrusiveReferenceController : public TReferenceControllerBase<Mode>
 	{
 	public:
 		template <typename... ArgTypes>
@@ -447,7 +447,7 @@ namespace SharedPointerInternals
 
 	/** Deletes an object via the standard delete operator */
 	template <typename Type>
-	struct DefaultDeleter
+	struct AUTORTFM_INFER DefaultDeleter
 	{
 		UE_FORCEINLINE_HINT void operator()(Type* Object) const
 		{

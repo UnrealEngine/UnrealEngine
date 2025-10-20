@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/SortedMap.h"
@@ -665,7 +666,9 @@ public:
 	{}
 
 private:
-	void ExecuteLambdaFunc(FRHIComputeCommandList& RHICmdList)
+	// TODO: Replace AUTORTFM_INFER with AUTORTFM_DISABLE on the class.
+	// Will require AutoRTFM-disabling the bulk of RenderCore.
+	AUTORTFM_INFER void ExecuteLambdaFunc(FRHIComputeCommandList& RHICmdList)
 	{
 		if constexpr (ExecuteLambdaTraits::TaskMode == ERDGPassTaskMode::Async)
 		{
@@ -691,7 +694,7 @@ private:
 		}
 	}
 
-	void Execute(FRHIComputeCommandList& RHICmdList) override
+	AUTORTFM_INFER void Execute(FRHIComputeCommandList& RHICmdList) override
 	{
 #if !USE_NULL_RHI
 		DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("FRDGPass Execute"), STAT_FRDGPass_Execute, STATGROUP_RHI, EStatFlags::Verbose);

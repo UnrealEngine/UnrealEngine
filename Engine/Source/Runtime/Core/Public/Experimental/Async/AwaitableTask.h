@@ -4,6 +4,7 @@
 #include "Async/Fundamental/Task.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/ManualResetEvent.h"
+#include "AutoRTFM.h"
 #include "Misc/Launder.h"
 
 template<typename>
@@ -147,7 +148,7 @@ namespace AwaitableTask_Detail
 
 	//the TPromiseVTable is used to type erase the PromiseType and therefore its lambda type
 	template<typename PromiseType>
-	class TPromiseVTable final : public TPromiseVTableBase<typename PromiseType::ReturnType>
+	class AUTORTFM_INFER TPromiseVTable final : public TPromiseVTableBase<typename PromiseType::ReturnType>
 	{
 		using ReturnType = typename PromiseType::ReturnType;
 
@@ -202,7 +203,7 @@ namespace AwaitableTask_Detail
 	};
 
 	template<typename TReturnType, typename CallableType>
-	class TPromise final : public FPromiseBase
+	class AUTORTFM_INFER TPromise final : public FPromiseBase
 	{
 	public:
 		using ReturnType = TReturnType;
@@ -281,7 +282,7 @@ namespace AwaitableTask_Detail
 	};
 
 	template<typename CallableType>
-	class TPromise<void, CallableType> final : public FPromiseBase
+	class AUTORTFM_INFER TPromise<void, CallableType> final : public FPromiseBase
 	{
 	public:
 		using ReturnType = void;

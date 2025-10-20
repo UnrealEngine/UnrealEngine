@@ -86,7 +86,7 @@ bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 	// This helper function requests a small file that exists on Horde and should be reachable from any Epic developer or build machine.
 	// If this file no longer exists in the future, we can update the test to point to a new file.
 	// If this ends up being flaky, we can run a local FHttpServer inside AutoRTFMEngineTests to respond to our test requests instead.
-	auto IssueHttpRequest = [&](FHttpModule& Module) -> void
+	auto IssueHttpRequest = [&] AUTORTFM_ENABLE (FHttpModule& Module) -> void
 	{
 		TSharedRef<IHttpRequest> HttpRequest = Module.CreateRequest();
 		HttpRequest->SetVerb(TEXT("GET"));
@@ -171,7 +171,7 @@ bool FAutoRTFMHttpRequestPreservesSettings::RunTest(const FString& Parameters)
 	// It's important to test that data is preserved both inside the transaction, and after the transaction commits.
 	// While inside the transaction, the data is held in a FClosedHttpRequest.
 	// After the transaction commits, the data is held in a platform-specific FHttpRequest.
-	auto DoCheck = [&](auto SetterFn, auto GetterFn) -> void
+	auto DoCheck = [&](AUTORTFM_IMPLICIT_ENABLE auto&& SetterFn, AUTORTFM_IMPLICIT_ENABLE auto&& GetterFn) -> void
 	{
 		// Test that changes are reflected both before and after a transactional commit.
 		{

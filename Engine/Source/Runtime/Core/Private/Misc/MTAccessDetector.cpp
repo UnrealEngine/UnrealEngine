@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/MTAccessDetector.h"
+#include "AutoRTFM.h"
 
 #if ENABLE_MT_DETECTOR
 
@@ -390,7 +391,7 @@ namespace MTAccessDetector_Private
 	using namespace UE::Tasks;
 
 	// helper for testing concurrent cases
-	class FParallel
+	class AUTORTFM_INFER FParallel
 	{
 	private:
 		FTask Task;

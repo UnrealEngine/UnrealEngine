@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "AutoRTFM.h"
 #include "Logging/LogMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "TaskDelegate.h"
@@ -399,10 +401,10 @@ namespace LowLevelTasks
 		inline bool TryExecute(FTask*& Continuation);
 
 		template<typename TRunnable>
-		inline void Init(const TCHAR* InDebugName, ETaskPriority InPriority, TRunnable&& InRunnable, ETaskFlags Flags = ETaskFlags::DefaultFlags);
+		AUTORTFM_INFER inline void Init(const TCHAR* InDebugName, ETaskPriority InPriority, TRunnable&& InRunnable, ETaskFlags Flags = ETaskFlags::DefaultFlags);
 
 		template<typename TRunnable>
-		inline void Init(const TCHAR* InDebugName, TRunnable&& InRunnable, ETaskFlags Flags = ETaskFlags::DefaultFlags);
+		AUTORTFM_INFER inline void Init(const TCHAR* InDebugName, TRunnable&& InRunnable, ETaskFlags Flags = ETaskFlags::DefaultFlags);
 
 		inline const TCHAR* GetDebugName() const;
 		inline ETaskPriority GetPriority() const;
