@@ -14,12 +14,23 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Algo/RandomShuffle.h"
+#include "ContextualAnimOverrideInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimTypes)
 
 DEFINE_LOG_CATEGORY(LogContextualAnim);
 
 const FContextualAnimSceneBinding FContextualAnimSceneBinding::InvalidBinding;
+
+void FContextualAnimSceneBinding::SetOverrideData(const FContextualAnimationOverrideData& InData)
+{
+	Animation = InData.AnimSequence;
+	MeshToScene = InData.MeshToScene;
+
+	AlignmentData = InData.AlignmentData;
+	IKTargetData = InData.IKTargetData;
+}
+
 const FContextualAnimTrack FContextualAnimTrack::EmptyTrack;
 const FContextualAnimIKTarget FContextualAnimIKTarget::InvalidIKTarget;
 const FContextualAnimIKTargetDefContainer FContextualAnimIKTargetDefContainer::EmptyContainer;
@@ -324,11 +335,25 @@ FContextualAnimSceneBinding::FContextualAnimSceneBinding(const FContextualAnimSc
 	SetAnimTrack(InAnimTrack);
 }
 
-void FContextualAnimSceneBinding::SetAnimTrack(const FContextualAnimTrack& InAnimTrack) 
+FTransform FContextualAnimSceneBinding::GetIKTargetTransform(const FName& TrackName, float Time) const
+{
+	return IKTargetData.ExtractTransformAtTime(TrackName, Time);
+}
+
+FTransform FContextualAnimSceneBinding::GetAlignmentTransform(const FName& TrackName, float Time) const
+{
+	return AlignmentData.ExtractTransformAtTime(TrackName, Time);
+}
+
+void FContextualAnimSceneBinding::SetAnimTrack(const FContextualAnimTrack& InAnimTrack)
 {
 	SectionIdx = InAnimTrack.SectionIdx;
 	AnimSetIdx = InAnimTrack.AnimSetIdx;
 	AnimTrackIdx = InAnimTrack.AnimTrackIdx;
+	Animation = InAnimTrack.Animation;
+	AlignmentData = InAnimTrack.AlignmentData;
+	IKTargetData = InAnimTrack.IKTargetData;
+	MeshToScene = InAnimTrack.MeshToScene;
 }
 
 FAnimMontageInstance* FContextualAnimSceneBinding::GetAnimMontageInstance() const
@@ -510,6 +535,8 @@ bool FContextualAnimSceneBindings::BindActorToRole(AActor& ActorRef, FName Role,
 
 	Data.Add(FContextualAnimSceneBinding(FContextualAnimSceneBindingContext(&ActorRef), *AnimTrackPtr));
 
+	UpdateBindingOverridesIfNeeded();
+
 	return true;
 }
 
@@ -556,6 +583,11 @@ FTransform FContextualAnimSceneBindings::GetIKTargetTransformFromBinding(const F
 		return FTransform::Identity;
 	}
 
+	if (Binding.GetIKTargetData().Tracks.GetNum() > 0)
+	{
+		return Binding.GetIKTargetTransform(TrackName, Time);
+	}
+
 	return GetSceneAsset()->GetIKTargetTransform(Binding.SectionIdx, Binding.AnimSetIdx, Binding.AnimTrackIdx, TrackName, Time);
 }
 
@@ -567,6 +599,11 @@ FTransform FContextualAnimSceneBindings::GetAlignmentTransformFromBinding(const 
 			GetID(), Num(), *GetNameSafe(GetSceneAsset()));
 
 		return FTransform::Identity;
+	}
+
+	if (Binding.GetAlignmentData().Tracks.GetNum() > 0)
+	{
+		return Binding.GetAlignmentTransform(TrackName, Time);
 	}
 
 	return GetSceneAsset()->GetAlignmentTransform(Binding.SectionIdx, Binding.AnimSetIdx, Binding.AnimTrackIdx, TrackName, Time);
@@ -1013,6 +1050,8 @@ void FContextualAnimSceneBindings::TransitionTo(int32 NewSectionIdx, int32 NewAn
 				Binding.AnimTrackIdx = AnimTrack->AnimTrackIdx;
 			}
 		}
+
+		UpdateBindingOverridesIfNeeded();
 	}
 }
 
@@ -1028,4 +1067,49 @@ bool FContextualAnimSceneBindings::RemoveActor(AActor& ActorRef)
 	}
 
 	return false;
+}
+
+void FContextualAnimSceneBindings::SetOverrideProvider(const TScriptInterface <IContextualAnimOverrideInterface>& Provider)
+{
+	OverrideProviderInterface = Provider;	
+	UpdateBindingOverridesIfNeeded();
+}
+
+bool FContextualAnimSceneBindings::UpdateBindingOverridesIfNeeded()
+{
+	if (OverrideProviderInterface == nullptr)
+	{
+		return false;
+	}
+
+	if (SceneAsset == nullptr)
+	{
+		return false;
+	}
+
+	for (FContextualAnimSceneBinding& Binding : Data)
+	{
+		const FContextualAnimTrack* AnimTrack = SceneAsset->GetAnimTrack(Binding.SectionIdx, Binding.AnimSetIdx, GetRoleFromBinding(Binding));
+		if (AnimTrack)
+		{
+			FContextualAnimationOverrideData OverrideData(*AnimTrack);
+			if (OverrideProviderInterface->GetCASAnimationDataOverride(Binding, *this, *AnimTrack, OverrideData))
+			{
+				Binding.SetOverrideData(OverrideData);
+			}
+		}
+	}
+
+	for (FContextualAnimSceneBinding& Binding : Data)
+	{
+		// We need to "Recompute" these tracks with the updated data
+		if (SceneAsset->ShouldPrecomputeAlignmentTracks())
+		{
+			UContextualAnimUtilities::GenerateAlignmentTrack(*SceneAsset, Binding, *this, Binding.GetAlignmentData());
+		}
+
+		UContextualAnimUtilities::GenerateIKTargetTrack(*SceneAsset, Binding, *this, Binding.GetIKTargetData());
+	}
+
+	return true;
 }

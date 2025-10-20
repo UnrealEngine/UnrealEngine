@@ -21,7 +21,10 @@ class UContextualAnimSceneAsset;
 class UContextualAnimSceneActorComponent;
 class UCharacterMovementComponent;
 class UMotionWarpingComponent;
+class IContextualAnimOverrideInterface;
+
 struct FAnimMontageInstance;
+struct FContextualAnimationOverrideData;
 
 namespace UE 
 {
@@ -473,6 +476,9 @@ struct FContextualAnimSceneBinding
 	inline int8 GetSectionIdx() const { return SectionIdx; }
 	inline int8 GetAnimSetIdx() const { return AnimSetIdx; }
 	inline int8 GetAnimTrackIdx() const { return AnimTrackIdx; }
+
+	UE_API FTransform GetIKTargetTransform(const FName& TrackName, float Time) const;
+	UE_API FTransform GetAlignmentTransform(const FName& TrackName, float Time) const;
 	
 	UE_API void SetAnimTrack(const FContextualAnimTrack& InAnimTrack);
 
@@ -487,6 +493,19 @@ struct FContextualAnimSceneBinding
 	UE_API FAnimMontageInstance* GetAnimMontageInstance() const;
 
 	static UE_API const FContextualAnimSceneBinding InvalidBinding;
+
+	UAnimSequenceBase* GetAnimation() const { return Animation; }
+
+	FContextualAnimAlignmentTrackContainer& GetAlignmentData() { return AlignmentData; }
+	const FContextualAnimAlignmentTrackContainer& GetAlignmentData() const { return AlignmentData; }
+
+	FContextualAnimAlignmentTrackContainer& GetIKTargetData() { return IKTargetData; }
+	const FContextualAnimAlignmentTrackContainer& GetIKTargetData() const { return IKTargetData; }
+
+	const FTransform& GetMeshToScene() const { return MeshToScene; }
+	FTransform& GetMeshToScene() { return MeshToScene; }
+
+	void SetOverrideData(const FContextualAnimationOverrideData& InData);
 
 private:
 
@@ -504,6 +523,26 @@ private:
 
 	UPROPERTY()
 	int8 AnimTrackIdx = INDEX_NONE;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceBase> Animation = nullptr;
+
+	/** Container for alignment tracks */
+	UPROPERTY(NotReplicated)
+	FContextualAnimAlignmentTrackContainer AlignmentData;
+
+	/** Container for auto generate IK Target Tracks */
+	UPROPERTY(NotReplicated)
+	FContextualAnimAlignmentTrackContainer IKTargetData;
+	
+	UPROPERTY()
+	FTransform MeshToScene;
+
+	/** Map of WarpTargetNames and Transforms for this set. Generated off line based on warp points defined in the asset */
+	UPROPERTY()
+	TMap<FName, FTransform> WarpPoints;
+
+	friend FContextualAnimSceneBinding;
 };
 
 USTRUCT(BlueprintType)
@@ -594,6 +633,16 @@ struct FContextualAnimSceneBindings
 
 	UE_API bool AreAllBindingsInTheSameSection() const;
 
+	UE_API void SetOverrideProvider(const TScriptInterface <IContextualAnimOverrideInterface>& Provider);
+	
+	UE_API const TScriptInterface <IContextualAnimOverrideInterface>& GetOverrideProvider() const { return OverrideProviderInterface;}
+
+	/*
+	* Updates Each Bindings Overrides, Including Animation, Alignment IK, ETC 
+	* Returns True is there is a valid Scene and Override Provider
+	*/
+	UE_API bool UpdateBindingOverridesIfNeeded();
+
 private:
 
 	friend class UContextualAnimManager;
@@ -615,6 +664,9 @@ private:
 	/** List of actors bound to each role in the SceneAsset */
 	UPROPERTY()
 	TArray<FContextualAnimSceneBinding> Data;
+	
+	UPROPERTY()
+	TScriptInterface<IContextualAnimOverrideInterface> OverrideProviderInterface = nullptr;
 };
 
 // DEPRECATED: Kept around only to do not break existing content. It will go away in the future.

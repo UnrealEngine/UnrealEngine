@@ -658,6 +658,11 @@ FTransform UContextualAnimSceneAsset::GetIKTargetTransform(int32 SectionIdx, int
 	return FTransform::Identity;
 }
 
+FTransform UContextualAnimSceneAsset::GetIKTargetTransform(const FContextualAnimSceneBinding& InBinding, const FName& TrackName, float Time) const
+{
+	return InBinding.GetIKTargetData().ExtractTransformAtTime(TrackName, Time);
+}
+
 FTransform UContextualAnimSceneAsset::GetAlignmentTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, int32 WarpPointIdx, float Time) const
 {
 	if (const FContextualAnimTrack* AnimTrack = GetAnimTrack(SectionIdx, AnimSetIdx, AnimTrackIdx))
@@ -757,6 +762,49 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransformForRoleRelativeToOthe
 	}
 	
 	return FTransform::Identity;
+}
+
+FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAnimSceneBinding& InBinding, const FContextualAnimSceneBindings& InBindings, FName WarpPointName, float Time) const
+{
+	if (InBinding.GetAlignmentData().Tracks.GetNum() > 0)
+	{
+		return InBinding.GetAlignmentData().ExtractTransformAtTime(WarpPointName, Time);
+	}
+
+	const FContextualAnimSceneSection* Section = GetSection(InBinding.GetSectionIdx());
+	if (Section == nullptr)
+	{
+		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSceneSection. Asset: %s Section Idx: %d"), *GetNameSafe(this), InBinding.GetSectionIdx());
+		return FTransform::Identity;
+	}
+
+	const FContextualAnimSet* AnimSet = GetAnimSet(InBinding.GetSectionIdx(), InBinding.GetAnimSetIdx());
+	if (AnimSet == nullptr)
+	{
+		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSet. Asset: %s Section Idx: %d Anim Set Idx: %d"), *GetNameSafe(this), InBinding.GetSectionIdx(), InBinding.GetAnimSetIdx());
+		return FTransform::Identity;
+	}
+
+	const UAnimSequenceBase* Animation = InBinding.GetAnimation();
+
+	if (const FTransform* WarpPointTransformPtr = AnimSet->WarpPoints.Find(WarpPointName))
+	{
+		// TODO: Add possible override the Role Mesh to Component As Well
+		const FName Role = InBindings.GetRoleFromBinding(InBinding);
+		const FTransform MeshToComponentInverse = FTransform(GetMeshToComponentForRole(Role).GetRotation()).Inverse();
+
+		if (Animation)
+		{
+			const FTransform RootTransform = MeshToComponentInverse * (UContextualAnimUtilities::ExtractRootTransformFromAnimation(Animation, Time) * InBinding.GetMeshToScene());
+			return RootTransform.GetRelativeTransform(*WarpPointTransformPtr);
+		}
+		else
+		{
+			const FTransform RootTransform = MeshToComponentInverse * InBinding.GetMeshToScene();
+			return RootTransform.GetRelativeTransform(*WarpPointTransformPtr);
+		}
+	}
+	return  FTransform::Identity;
 }
 
 const FContextualAnimTrack* UContextualAnimSceneAsset::FindAnimTrackForRoleWithClosestEntryLocation(int32 SectionIdx, const FName& Role, const FContextualAnimSceneBindingContext& Primary, const FVector& TestLocation) const
@@ -918,6 +966,11 @@ FTransform UContextualAnimSceneAsset::BP_GetAlignmentTransformForRoleRelativeToW
 FTransform UContextualAnimSceneAsset::BP_GetIKTargetTransformForRoleAtTime(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName TrackName, float Time) const
 {
 	return (Sections.IsValidIndex(SectionIdx)) ? Sections[SectionIdx].GetIKTargetTransformForRoleAtTime(AnimSetIdx, Role, TrackName, Time) : FTransform::Identity;
+}
+
+FTransform UContextualAnimSceneAsset::BP_GetIKTargetTransformForBindingAtTime(const FContextualAnimSceneBinding& InBinding, FName TrackName, float Time) const
+{
+	return InBinding.GetIKTargetData().ExtractTransformAtTime(TrackName, Time);
 }
 
 int32 UContextualAnimSceneAsset::BP_FindAnimSetIndexByAnimation(int32 SectionIdx, const UAnimSequenceBase* Animation) const

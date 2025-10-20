@@ -158,7 +158,8 @@ void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBas
 						if (SyncLeader->GetActor() != GetOwner())
 						{
 							FAnimMontageInstance* LeaderMontageInstance = SyncLeader->GetAnimMontageInstance();
-							if (LeaderMontageInstance && LeaderMontageInstance->Montage == Bindings.GetAnimTrackFromBinding(*SyncLeader).Animation && MontageInstance->GetMontageSyncLeader() == nullptr)
+							const UAnimSequenceBase* AnimSequence = SyncLeader->GetAnimation();
+							if (LeaderMontageInstance && LeaderMontageInstance->Montage == AnimSequence && MontageInstance->GetMontageSyncLeader() == nullptr)
 							{
 								UE_LOG(LogContextualAnim, VeryVerbose, TEXT("%-21s \t\tUContextualAnimSceneActorComponent::PlayAnimation_Internal Syncing Animation. Actor: %s Anim: %s StartTime: %f bSyncPlaybackTime: %d"),
 									*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime, bSyncPlaybackTime);
@@ -209,8 +210,8 @@ void UContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(int32 SectionIdx
 				return;
 			}
 
-			const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*Binding));
-			if (AnimTrack == nullptr || AnimTrack->Animation == nullptr)
+			UAnimSequenceBase* AniamtionSequence = Binding->GetAnimation();
+			if (AniamtionSequence == nullptr)
 			{
 				return;
 			}
@@ -219,8 +220,9 @@ void UContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(int32 SectionIdx
 			{
 				if (WarpPoint.Name != NAME_None)
 				{
-					const float Time = AnimTrack->GetSyncTimeForWarpSection(WarpPoint.Name);
-					const FTransform TransformRelativeToWarpPoint = Asset->GetAlignmentTransform(*AnimTrack, WarpPoint.Name, Time);
+					float StartTime, EndTime;
+					UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(AniamtionSequence, WarpPoint.Name, StartTime, EndTime);
+					const FTransform TransformRelativeToWarpPoint = Asset->GetAlignmentTransform(*Binding, Bindings, WarpPoint.Name, EndTime);
 					const FTransform WarpTargetTransform = TransformRelativeToWarpPoint * WarpPoint.Transform;
 					MotionWarpComp->AddOrUpdateWarpTargetFromTransform(WarpPoint.Name, WarpTargetTransform);
 					WarpTargetNamesCache.AddUnique(WarpPoint.Name);
@@ -338,7 +340,10 @@ void UContextualAnimSceneActorComponent::LateJoinScene(const FContextualAnimScen
 		const FContextualAnimTrack* AnimTrack = Bindings.GetSceneAsset()->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*Binding));
 		check(AnimTrack);
 
-		PlayAnimation_Internal(AnimTrack->Animation, 0.f, false);
+
+		UAnimSequenceBase* AnimSequence = Binding->GetAnimation();
+
+		PlayAnimation_Internal(AnimSequence, 0.f, false);
 
 		AddOrUpdateWarpTargets(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
 
@@ -531,11 +536,12 @@ void UContextualAnimSceneActorComponent::HandleTransitionSelf(int32 NewSectionId
 
 	// Play animation
 	const FContextualAnimSceneBinding& Binding = *Bindings.FindBindingByActor(GetOwner());
-	const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
-	PlayAnimation_Internal(AnimTrack.Animation, 0.f, Bindings.ShouldBindingSyncAnimation(Binding));
+	UAnimSequenceBase* AnimationSequence = Binding.GetAnimation();
+	PlayAnimation_Internal(AnimationSequence, 0.f, Bindings.ShouldBindingSyncAnimation(Binding));
 
 	AddOrUpdateWarpTargets(NewSectionIdx, NewAnimSetIdx, WarpPoints, ExternalWarpTargets);
 
+	const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
 	if (AnimTrack.bChangeMovementMode)
 	{
 		if (UCharacterMovementComponent* MovementComp = Binding.GetCharacterMovementComponent())
@@ -596,7 +602,8 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 				TArray<FContextualAnimWarpPoint> WarpPoints;
 				CalculateWarpPointsForBindings(Bindings, SectionIdx, AnimSetIdx, WarpPoints);
 
-				PlayAnimation_Internal(AnimTrack->Animation, 0.f, false);
+				UAnimSequenceBase* AnimationSequence = OwnerBinding->GetAnimation();
+				PlayAnimation_Internal(AnimationSequence, 0.f, false);
 
 				AddOrUpdateWarpTargets(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
 
@@ -656,7 +663,8 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 				const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
 				if (AnimTrack && AnimTrack->Animation)
 				{
-					PlayAnimation_Internal(AnimTrack->Animation, 0.f, false);
+					UAnimSequenceBase* TrackAnimationSequence = OwnerBinding->GetAnimation();
+					PlayAnimation_Internal(TrackAnimationSequence, 0.f, false);
 
 					AddOrUpdateWarpTargets(RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx, RepTransitionSingleActorData.WarpPoints, RepTransitionSingleActorData.ExternalWarpTargets);
 
@@ -802,7 +810,7 @@ void UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene(bool bStopE
 		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene Actor: %s ActiveMontage: %s bStopEveryone: %d"),
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(ActiveMontage), bStopEveryone);
 
-		if (Bindings.GetAnimTrackFromBinding(*Binding).Animation == ActiveMontage)
+		if (Binding->GetAnimation() == ActiveMontage)
 		{
 			const uint8 BindingsId = Bindings.GetID();
 
@@ -903,6 +911,9 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 	// The owner of this component started an interaction on the server
 	if (RepBindings.Bindings.IsValid())
 	{
+		// Locally Update the Binding Overrides, this may generate IK and ALignment Tracks if Needed
+		RepBindings.Bindings.UpdateBindingOverridesIfNeeded();
+
 		const FContextualAnimSceneBinding* OwnerBinding = RepBindings.Bindings.FindBindingByActor(GetOwner());
 		if (ensureAlways(OwnerBinding))
 		{
@@ -1059,13 +1070,14 @@ void UContextualAnimSceneActorComponent::JoinScene(const FContextualAnimSceneBin
 
 		Bindings = InBindings;
 
-		const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(*Binding);
-		PlayAnimation_Internal(AnimTrack.Animation, 0.f, Bindings.ShouldBindingSyncAnimation(*Binding));
+		UAnimSequenceBase* AnimationSequence = Binding->GetAnimation();
+		PlayAnimation_Internal(AnimationSequence, 0.f, Bindings.ShouldBindingSyncAnimation(*Binding));
 
-		AddOrUpdateWarpTargets(AnimTrack.SectionIdx, AnimTrack.AnimSetIdx, WarpPoints, ExternalWarpTargets);
+		AddOrUpdateWarpTargets(Binding->GetSectionIdx(), Binding->GetAnimSetIdx(), WarpPoints, ExternalWarpTargets);
 
 		SetCollisionState(*Binding);
 
+		const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(*Binding);
 		SetMovementState(*Binding, AnimTrack);
 
 		OnJoinScene(*Binding);
@@ -1433,7 +1445,8 @@ void UContextualAnimSceneActorComponent::UpdateIKTargets()
 		{
 			// Do not update if the target actor should be playing and animation but its not yet. 
 			// This could happen in multi player when the initiator start playing the animation locally
-			const UAnimSequenceBase* TargetAnimation = Bindings.GetAnimTrackFromBinding(*TargetBinding).Animation;
+
+			const UAnimSequenceBase* TargetAnimation = TargetBinding->GetAnimation();
 			if (TargetAnimation)
 			{
 				//@TODO: Add support for dynamic montages

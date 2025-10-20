@@ -77,10 +77,10 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 							// Draw warp target transforms for each actor using this warp point in White. This is where the root should end up at the end of the warping window.
 							for (const FContextualAnimSceneBinding& Binding : Bindings)
 							{
-								const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
-								if(AnimTrack.Animation)
+								const UAnimSequenceBase* AnimationSequence = Binding.GetAnimation();
+								if(AnimationSequence)
 								{
-									const float Time = AnimTrack.GetSyncTimeForWarpSection(WarpPointDef.WarpTargetName);
+									const float Time = UContextualAnimUtilities::GetSyncTimeForWarpSection(AnimationSequence, WarpPointDef.WarpTargetName);
 									const FTransform TransformRelativeToWarpPoint = SceneAsset->GetAlignmentTransform(Binding.GetSectionIdx(), Binding.GetAnimSetIdx(), Binding.GetAnimTrackIdx(), WarpPointDef.WarpTargetName, Time);
 									const FTransform WarpTargetTransform = (TransformRelativeToWarpPoint * WarpPoint.Transform);
 
@@ -195,7 +195,8 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 							const EMultiOptionDrawMode EntryPosesDrawMode = ViewportClient->GetEntryPosesDrawMode();
 							if (EntryPosesDrawMode == EMultiOptionDrawMode::All || (EntryPosesDrawMode == EMultiOptionDrawMode::Single && bIsActiveSet))
 							{
-								if (AnimTrack.Role != PrimaryRole && AnimTrack.Animation)
+								const UAnimSequenceBase* TrackAnimationSequence = Binding->GetAnimation();
+								if (AnimTrack.Role != PrimaryRole && TrackAnimationSequence)
 								{
 									const float Time = 0.f;
 									const FTransform RelativeToPrimary = SceneAsset->GetAlignmentTransformForRoleRelativeToOtherRole(AnimTrack.SectionIdx, AnimTrack.AnimSetIdx, AnimTrack.Role, PrimaryRole, Time);
@@ -207,7 +208,7 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 										Transform.SetLocation(Transform.GetLocation() - (FVector::UpVector * CapsuleHalfHeight));
 									}
 
-									UContextualAnimUtilities::DrawPose(PDI, AnimTrack.Animation, Time, Transform, bPassesSelectionCriteria ? FColor::Green : FColor::White, 1.f);
+									UContextualAnimUtilities::DrawPose(PDI, TrackAnimationSequence, Time, Transform, bPassesSelectionCriteria ? FColor::Green : FColor::White, 1.f);
 								}
 							}
 						}

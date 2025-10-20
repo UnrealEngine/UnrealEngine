@@ -8,6 +8,7 @@
 #include "ContextualAnimMovieSceneTrack.h"
 #include "ContextualAnimMovieSceneSection.h"
 #include "ContextualAnimMovieSceneNotifyTrack.h"
+#include "ContextualAnimOverrideInterface.h"
 #include "ContextualAnimPreviewScene.h"
 #include "Animation/AnimMontage.h"
 #include "EngineUtils.h"
@@ -575,6 +576,11 @@ void FContextualAnimViewModel::RefreshPreviewScene()
 		}
 	}
 
+	if (SceneAsset->PreviewOverrideProvider)
+	{
+		SceneBindings.SetOverrideProvider(TScriptInterface<IContextualAnimOverrideInterface>(SceneAsset->PreviewOverrideProvider->GetDefaultObject()));
+	}
+
 	// Pause all anims and disable auto blend out
 	const FContextualAnimSceneBinding* Leader = SceneBindings.GetSyncLeader();
 	if (Leader && Leader->GetSceneActorComponent()->StartContextualAnimScene(SceneBindings, {}))
@@ -827,7 +833,7 @@ void FContextualAnimViewModel::UpdatePreviewActorTransform(const FContextualAnim
 		// This allows the user to scrub the time line while maintaining the new MeshToScene transform 
 		if(ModifyingActorTransformInSceneState != EModifyActorTransformInSceneState::Inactive && Binding.GetActor() == ModifyingTransformInSceneCachedActor.Get())
 		{
-			const UAnimSequenceBase* Animation = SceneBindings.GetAnimTrackFromBinding(Binding).Animation;
+			const UAnimSequenceBase* Animation = Binding.GetAnimation();
 			if (Animation)
 			{
 				Transform = UContextualAnimUtilities::ExtractRootTransformFromAnimation(Animation, Time);
@@ -837,7 +843,15 @@ void FContextualAnimViewModel::UpdatePreviewActorTransform(const FContextualAnim
 		}
 		else
 		{
-			Transform = SceneBindings.GetAnimTrackFromBinding(Binding).GetRootTransformAtTime(Time);
+			const UAnimSequenceBase* AnimationSequence = Binding.GetAnimation();
+
+			FTransform RootTransform = FTransform::Identity;
+			if (AnimationSequence)
+			{
+				RootTransform = UContextualAnimUtilities::ExtractRootTransformFromAnimation(AnimationSequence, Time);
+			}
+
+			Transform = RootTransform * Binding.GetMeshToScene();
 		}
 
 		// Special case for Character
