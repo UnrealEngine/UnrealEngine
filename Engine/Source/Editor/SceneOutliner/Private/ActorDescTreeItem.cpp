@@ -31,6 +31,12 @@
 
 const FSceneOutlinerTreeItemType FActorDescTreeItem::Type(&IActorBaseTreeItem::Type);
 
+template<>
+struct TWidgetTypeTraits<struct SActorDescTreeLabel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 struct SActorDescTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SActorDescTreeLabel) {}

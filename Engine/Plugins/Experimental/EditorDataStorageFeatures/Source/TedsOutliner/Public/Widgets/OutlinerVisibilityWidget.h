@@ -77,6 +77,12 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
+template<>
+struct TWidgetTypeTraits<class STedsVisibilityWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Widget responsible for managing the visibility for a single item */
 class STedsVisibilityWidget : public SImage
 {

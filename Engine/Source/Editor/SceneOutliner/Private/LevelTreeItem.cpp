@@ -16,6 +16,12 @@
 
 const FSceneOutlinerTreeItemType FLevelTreeItem::Type(&ISceneOutlinerTreeItem::Type);
 
+template<>
+struct TWidgetTypeTraits<struct SLevelTreeLabel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 struct SLevelTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLevelTreeLabel) {}
