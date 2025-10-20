@@ -11,7 +11,7 @@
 #endif
 
 // When loading SSS checkerboard pixel, do not adjust DiffuseColor/SpecularColor to preserve specular and diffuse lighting values for each pixel
-#define ALLOW_SSS_MATERIAL_OVERRIDE 0
+#define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 0
 
 #define USE_IES_PROFILE 1
 #define USE_LIGHT_FUNCTION_ATLAS 1
@@ -428,6 +428,16 @@ void ShadeLightSamplesCS(
 						FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
 						DiffuseLighting /= Factors.Diffuse;
 						SpecularLighting /= Factors.Specular;
+
+						if (DebugContext.bIsActive)
+						{
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("DemodulateDiffuse   : "));
+							Print(DebugContext, Factors.Diffuse, FontValue, 8, 3);
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("DemodulateSpecular  : "));
+							Print(DebugContext, Factors.Specular, FontValue, 8, 3);
+						}
 					}
 					#endif
 				}

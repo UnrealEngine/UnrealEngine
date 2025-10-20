@@ -6,14 +6,14 @@
 #define SUBSTRATE_SINGLEPATH 0
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
 
+// Spatial denoise is the last pass writing to the SceneColor buffer. We allow SSS checkerboard pixel to adjust 
+// DiffuseColor/SpecularColor to write specular & diffuse lighting in checkerboard pattern
+#define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 1
+
 #include "../Common.ush"
 #include "MegaLights.ush"
 #include "MegaLightsMaterial.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
-
-// Spatial denoise is the last pass writing to the SceneColor buffer. We allow SSS checkerboard pixel to adjust 
-// DiffuseColor/SpecularColor to write specular & diffuse lighting in checkerboard pattern
-#define ALLOW_SSS_MATERIAL_OVERRIDE 1
 
 Texture2D<float3> DiffuseLightingTexture;
 Texture2D<float3> SpecularLightingTexture;
@@ -244,6 +244,11 @@ void DenoiserSpatialCS(
 			float3 SpecularLighting = InverseTonemapLighting(SpecularLightingSum / SpecularLightingWeightSum, DisocclusionFactor);
 
 			FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
+			if (Material.bNeedsSeparateSubsurfaceLightAccumulation)
+			{
+				// Subsurface Profile has internal BaseColor demodulation in AdjustBaseColorAndSpecularColorForSubsurfaceProfileLightingCopyHack, which has to be applied before we output final lighting
+				Factors.Diffuse = Material.DiffuseColor;
+			}
 			DiffuseLighting *= Factors.Diffuse;
 			SpecularLighting *= Factors.Specular;
 
@@ -255,6 +260,12 @@ void DenoiserSpatialCS(
 			if (DebugContext.bIsActive)
 			{
 				Print(DebugContext, TEXT("Spatial pass"), FontTitle);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("DemodulateDiffuse     : "));
+				Print(DebugContext, Factors.Diffuse, FontValue, 8, 3);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("DemodulateSpecular    : "));
+				Print(DebugContext, Factors.Specular, FontValue, 8, 3);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("AccumulatedSceneColor : "));
 				Print(DebugContext, AccumulatedSceneColor, FontValue);

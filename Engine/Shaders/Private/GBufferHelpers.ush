@@ -364,9 +364,9 @@ void AdjustBaseColorAndSpecularColorForSubsurfaceProfileLightingCopyHack(inout f
 #if SUBSURFACE_CHANNEL_MODE == 0
 	// If SUBSURFACE_CHANNEL_MODE is 0, we can't support full-resolution lighting, so we 
 	// ignore View.bCheckerboardSubsurfaceProfileRendering
-	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0;
+	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0 && ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE;
 #else
-	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0;
+	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0 && ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE;
 	BaseColor = View.bSubsurfacePostprocessEnabled ? float3(1, 1, 1) : BaseColor;
 #endif
 	if (bCheckerboardRequired)

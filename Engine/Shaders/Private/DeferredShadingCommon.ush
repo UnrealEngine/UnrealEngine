@@ -21,6 +21,10 @@
 #define ALLOW_SSS_MATERIAL_OVERRIDE 1
 #endif
 
+#ifndef ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE
+#define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 1
+#endif
+
 #if SHADING_PATH_DEFERRED
 
 #if !SUPPORTS_INDEPENDENT_SAMPLERS
@@ -953,10 +957,10 @@ bool AdjustBaseColorAndSpecularColorForSubsurfaceProfileLighting(inout float3 Ba
 	// ignore View.bCheckerboardSubsurfaceProfileRendering
 	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0;
 #else
-	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0;
+	const bool bCheckerboardRequired = View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0 && ALLOW_SSS_MATERIAL_OVERRIDE && ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE;
 	BaseColor = (ALLOW_SSS_MATERIAL_OVERRIDE && View.bSubsurfacePostprocessEnabled) ? float3(1, 1, 1) : BaseColor;
 #endif
-	if (bCheckerboardRequired && ALLOW_SSS_MATERIAL_OVERRIDE)
+	if (bCheckerboardRequired)
 	{
 		// because we adjust the BaseColor here, we need StoredBaseColor
 		// we apply the base color later in SubsurfaceRecombinePS()
