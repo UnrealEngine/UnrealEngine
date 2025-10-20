@@ -50,6 +50,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogWorldSettings, Log, All);
 // input is polled for motion controller devices each frame.
 ENGINE_API float GNewWorldToMetersScale = 0.0f;
 
+/** Allows globally disabling world bound checks. */
+static int32 GDisableWorldBoundsChecks = 0;
+static FAutoConsoleVariableRef CVarActorWorldBoundsOverride(
+	TEXT("WorldBounds.DisableChecks"),
+	GDisableWorldBoundsChecks,
+	TEXT("If set to 1, will ignore all worlds bounds checks."));
+
 #if WITH_EDITOR
 AWorldSettings::FOnBookmarkClassChanged AWorldSettings::OnBookmarkClassChanged;
 AWorldSettings::FOnNumberOfBookmarksChanged AWorldSettings::OnNumberOfBoomarksChanged;
@@ -702,6 +709,10 @@ void AWorldSettings::SetNavigationSystemConfigOverride(UNavigationSystemConfig* 
 	}
 }
 
+bool AWorldSettings::AreWorldBoundsChecksEnabled() const
+{
+	return bEnableWorldBoundsChecks && !GDisableWorldBoundsChecks;
+}
 
 #if WITH_EDITOR
 

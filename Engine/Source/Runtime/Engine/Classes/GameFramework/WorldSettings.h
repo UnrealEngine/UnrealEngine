@@ -866,7 +866,7 @@ public:
 	bool IsAISystemEnabled() const { return bEnableAISystem; }
 
 	/** @return whether given world is restricting actors to +-HALF_WORLD_MAX bounds, destroying actors that move below KillZ */
-	bool AreWorldBoundsChecksEnabled() const { return bEnableWorldBoundsChecks; }
+	ENGINE_API bool AreWorldBoundsChecksEnabled() const;
 	
 	/**
 	 * Called from GameStateBase, calls BeginPlay on all actors
