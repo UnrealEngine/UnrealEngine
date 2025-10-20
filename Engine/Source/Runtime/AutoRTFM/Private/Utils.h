@@ -131,7 +131,7 @@ inline void EnsureFailure(const char* File, int Line, void* ProgramCounter, cons
 	va_end(Args);
 }
 
-// Rounds Value up to the next multiple of Alignment.
+// Rounds Value down to the next multiple of Alignment.
 // Alignment must be a power of two.
 template<typename T>
 inline constexpr T AlignDown(T Value, T Alignment)
@@ -140,7 +140,7 @@ inline constexpr T AlignDown(T Value, T Alignment)
 	return Value & ~(Alignment - 1);
 }
 
-// Rounds Value down to the next multiple of Alignment.
+// Rounds Value up to the next multiple of Alignment.
 // Alignment must be a power of two.
 template<typename T>
 inline constexpr T AlignUp(T Value, T Alignment)
@@ -149,7 +149,7 @@ inline constexpr T AlignUp(T Value, T Alignment)
 	return (Value + Alignment - 1) & ~(Alignment - 1);
 }
 
-// Rounds Value up to the next multiple of Multiple.
+// Rounds Value down to the next multiple of Multiple.
 // Unlike AlignDown(), Multiple does not need to be a power of two.
 template<typename T>
 inline constexpr T RoundDown(T Value, T Multiple)
@@ -158,7 +158,7 @@ inline constexpr T RoundDown(T Value, T Multiple)
 	return (Value / Multiple) * Multiple;
 }
 
-// Rounds Value down to the next multiple of Multiple.
+// Rounds Value up to the next multiple of Multiple.
 // Unlike AlignUp(), Multiple does not need to be a power of two.
 template<typename T>
 inline constexpr T RoundUp(T Value, T Multiple)
