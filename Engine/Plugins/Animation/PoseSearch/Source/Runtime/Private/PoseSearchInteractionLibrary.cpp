@@ -128,28 +128,6 @@ void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSea
 	}
 }
 
-void UPoseSearchInteractionLibrary::FindAnimNotifyStateEndTime(const UAnimationAsset* AnimationAsset, const UClass* NotifyStateClass, float& EndTime, bool& IsValid)
-{
-	using namespace UE::PoseSearch;
-
-	const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, false);
-	for (const FAnimNotifyEvent& AnimNotifyEvent : Sampler.GetAllAnimNotifyEvents())
-	{
-		if (const UClass* ThisNotifyStateClass = AnimNotifyEvent.NotifyStateClass->GetClass())
-		{
-			if (ThisNotifyStateClass->IsChildOf(NotifyStateClass))
-			{
-				IsValid = true;
-				EndTime = AnimNotifyEvent.GetEndTriggerTime();
-				return;
-			}
-		}
-	}
-
-	IsValid = false;
-	EndTime = 0.f;
-}
-
 FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinuingProperties(UAnimInstance* AnimInstance)
 {
 	FPoseSearchContinuingProperties ContinuingProperties;
