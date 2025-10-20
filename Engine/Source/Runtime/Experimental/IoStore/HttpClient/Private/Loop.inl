@@ -636,9 +636,7 @@ void FWorkQueue::TickCancels(FTickState& State)
 	check(!List.IsEmpty());
 	ActiveSlots = 0;
 
-	List.Reverse();
 	FActivityNode* Activity = List.Detach();
-
 	for (FActivityNode* Next; Activity != nullptr; Activity = Next)
 	{
 		Next = Activity->Next;
