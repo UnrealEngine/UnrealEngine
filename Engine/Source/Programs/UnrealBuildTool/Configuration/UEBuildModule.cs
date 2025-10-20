@@ -204,6 +204,11 @@ namespace UnrealBuildTool
 		public bool bDependsOnVerse = false;
 
 		/// <summary>
+		/// Set of resource file paths
+		/// </summary>
+		public HashSet<FileItem> ResourceFiles = new();
+
+		/// <summary>
 		/// Set of debug visualizer paths
 		/// </summary>
 		public HashSet<FileItem> NatvisFiles = new();

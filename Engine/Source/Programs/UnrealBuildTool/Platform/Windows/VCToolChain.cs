@@ -36,6 +36,7 @@ namespace UnrealBuildTool
 			Logger.LogDebug("Linker: {Path}", EnvVars.LinkerPath);
 			Logger.LogDebug("Library Manager: {Path}", EnvVars.LibraryManagerPath);
 			Logger.LogDebug("Resource Compiler: {Path}", EnvVars.ResourceCompilerPath);
+			Logger.LogDebug("Resource Converter: {Path}", EnvVars.ResourceToObjectConverterPath);
 
 			if (Target.WindowsPlatform.ObjSrcMapFile != null)
 			{
@@ -2738,19 +2739,31 @@ namespace UnrealBuildTool
 
 		public override CPPOutput CompileRCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new CPPOutput();
+			if (!InputFiles.Any())
+			{
+				return new();
+			}
 
+
+			CPPOutput Result = new();
 			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
 
 			foreach (FileItem RCFile in InputFiles)
 			{
 				Action CompileAction = Graph.CreateAction(ActionType.Compile);
 				CompileAction.RootPaths = CompileEnvironment.RootPaths;
-				CompileAction.CommandDescription = "Resource";
+				CompileAction.CommandDescription = $"Compile Resource [{CompileEnvironment.Architecture.WindowsName}]";
 				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				CompileAction.CommandPath = EnvVars.ResourceCompilerPath;
 				CompileAction.StatusDescription = Path.GetFileName(RCFile.AbsolutePath);
-				CompileAction.PrerequisiteItems.UnionWith(CompileEnvironment.ForceIncludeFiles);
+				CompileAction.PrerequisiteItems.UnionWith([
+					.. CompileEnvironment.ForceIncludeFiles,
+					.. CompileEnvironment.AdditionalPrerequisites,
+					// track known included headers as resource compiler does not support writing input dependencies to a file
+					FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Core", "Public", "HAL", "PreprocessorHelpers.h")),
+					FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Windows", "resource.h")),
+					FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Version.h")),
+				]);
 				CompileAction.PrerequisiteItems.UnionWith(CompileEnvironment.AdditionalPrerequisites);
 				CompileAction.ArtifactMode = ArtifactMode.Enabled;
 				CompileAction.CacheBucket = GetCacheBucket(Target, CompileEnvironment);
@@ -2759,7 +2772,7 @@ namespace UnrealBuildTool
 				CompileAction.bCanExecuteRemotely = true;
 				CompileAction.bCanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
 
-				List<string> Arguments = new List<string>();
+				List<string> Arguments = [];
 
 				// Suppress header spew
 				Arguments.Add("/nologo");
@@ -2797,16 +2810,8 @@ namespace UnrealBuildTool
 				}
 
 				// Figure the icon to use. We can only use a custom icon when compiling to a project-specific intermediate directory (and not for the shared editor executable, for example).
-				FileReference IconFile;
-				if (Target.ProjectFile != null && !CompileEnvironment.bUseSharedBuildEnvironment)
-				{
-					IconFile = GetApplicationIcon(Target.ProjectFile);
-				}
-				else
-				{
-					IconFile = GetApplicationIcon(null);
-				}
-				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(IconFile));
+				FileItem IconFile = FileItem.GetItemByFileReference(GetApplicationIcon(!CompileEnvironment.bUseSharedBuildEnvironment ? Target.ProjectFile : null));
+				CompileAction.PrerequisiteItems.Add(IconFile);
 
 				// Setup the compile environment, setting the icon to use via a macro. This is used in Default.rc2.
 				AddDefinition(Arguments, $"BUILD_ICON_FILE_NAME=\"\\\"{NormalizeCommandLinePath(IconFile, RootPaths).Replace("/", "\\\\")}\\\"\"");
@@ -2836,12 +2841,7 @@ namespace UnrealBuildTool
 				}
 
 				// Add the RES file to the produced item list.
-				FileItem CompiledResourceFile = FileItem.GetItemByFileReference(
-					FileReference.Combine(
-						OutputDir,
-						Path.GetFileName(RCFile.AbsolutePath) + ".res"
-						)
-					);
+				FileItem CompiledResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{Path.GetFileName(RCFile.AbsolutePath)}.res"));
 				CompileAction.ProducedItems.Add(CompiledResourceFile);
 				Arguments.Add($"/fo \"{NormalizeCommandLinePath(CompiledResourceFile, RootPaths)}\"");
 				Result.ObjectFiles.Add(CompiledResourceFile);
@@ -2849,28 +2849,67 @@ namespace UnrealBuildTool
 				// Add the RC file as a prerequisite of the action.
 				Arguments.Add($"\"{NormalizeCommandLinePath(RCFile, RootPaths)}\"");
 
-				// Create a response file for the resource compilier
+				// Create a response file for the resource compilier for informational purposes as it cannot be used
 				FileItem ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(CompileEnvironment, CompiledResourceFile));
 				Graph.CreateIntermediateTextFile(ResponseFile, Arguments);
 				CompileAction.PrerequisiteItems.Add(ResponseFile);
 
-				/* rc.exe currently errors when using a response file
-				string ResponseFileString = NormalizeCommandLinePath(ResponseFile);
-
-				// cl.exe can't handle response files with a path longer than 260 characters, and relative paths can push it over the limit
-				if (!System.IO.Path.IsPathRooted(ResponseFileString) && System.IO.Path.Combine(CompileAction.WorkingDirectory.FullName, ResponseFileString).Length > 260)
-				{
-					ResponseFileString = ResponseFile.FullName;
-				}
-
-				CompileAction.CommandArguments = $"@{Utils.MakePathSafeToUseWithCommandLine(ResponseFileString)}";
-				*/
-				CompileAction.CommandArguments = String.Join(" ", Arguments);
+				CompileAction.CommandArguments = String.Join(' ', Arguments);
 
 				// Add the C++ source file and its included files to the prerequisite item list.
 				CompileAction.PrerequisiteItems.Add(RCFile);
 			}
 
+			return Result;
+		}
+
+		public override CPPOutput ConvertRCFiles(LinkEnvironment LinkEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		{
+			CPPOutput Result = new();
+
+			// Do not convert resource files if the input list is empty, compiling an application, or of shared resource files are not in use
+			// Converting resource files to objects when using the clang linker is not supported
+			if (!InputFiles.Any()
+				|| !(LinkEnvironment.bIsBuildingDLL || LinkEnvironment.bIsBuildingLibrary)
+				|| !Target.WindowsPlatform.bSharedResourceFiles
+				|| (EnvVars.Compiler.IsClang() && EnvVars.bAllowClangLinker))
+			{
+				Result.ObjectFiles.AddRange(InputFiles);
+				return Result;
+			}
+
+			FileItem ConvertedResourceObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{InputFiles.First().Name}.obj"));
+
+			List<string> ConvertArguments = [
+				"/nologo",
+				"/folddups",
+				$"/machine:{LinkEnvironment.Architecture.WindowsName}",
+				$"/out:\"{NormalizeCommandLinePath(ConvertedResourceObjectFile, LinkEnvironment.RootPaths)}\"",
+				.. InputFiles.Select(x => $"\"{NormalizeCommandLinePath(x, LinkEnvironment.RootPaths)}\"")
+			];
+
+			Action ConvertAction = Graph.CreateAction(ActionType.Compile);
+			ConvertAction.RootPaths = LinkEnvironment.RootPaths;
+			ConvertAction.CommandDescription = $"Convert Resource [{LinkEnvironment.Architecture.WindowsName}]";
+			ConvertAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			ConvertAction.CommandPath = EnvVars.ResourceToObjectConverterPath;
+			ConvertAction.CommandArguments = String.Join(' ', ConvertArguments);
+			ConvertAction.StatusDescription = Path.GetFileName(InputFiles.First().AbsolutePath);
+			ConvertAction.PrerequisiteItems.UnionWith(InputFiles);
+			ConvertAction.ProducedItems.Add(ConvertedResourceObjectFile);
+			ConvertAction.ArtifactMode = ArtifactMode.Enabled;
+			ConvertAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
+
+			// Convert Resource tool can run remotely if possible
+			ConvertAction.bCanExecuteRemotely = true;
+			ConvertAction.bCanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
+
+			// Create a response file for the resource converter arguments for informational purposes as it cannot be used
+			FileItem ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(LinkEnvironment, ConvertedResourceObjectFile));
+			Graph.CreateIntermediateTextFile(ResponseFile, ConvertArguments);
+			ConvertAction.PrerequisiteItems.Add(ResponseFile);
+
+			Result.ObjectFiles.Add(ConvertedResourceObjectFile);
 			return Result;
 		}
 
@@ -3042,10 +3081,13 @@ namespace UnrealBuildTool
 		{
 			if (LinkEnvironment.bIsCrossReferenced)
 			{
-				return LinkAllFiles(LinkEnvironment, true, Graph);
+				// Windows Resource files can be excluded from import libraries
+				LinkEnvironment CrossReferencedLinkEnvironment = new(LinkEnvironment);
+				CrossReferencedLinkEnvironment.InputFiles.RemoveAll(x => x.Name.EndsWith(".res", StringComparison.OrdinalIgnoreCase) || x.Name.EndsWith(".res.obj", StringComparison.OrdinalIgnoreCase));
+				return LinkAllFiles(CrossReferencedLinkEnvironment, true, Graph);
 			}
 			// by default do nothing
-			return Array.Empty<FileItem>();
+			return [];
 		}
 
 		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)

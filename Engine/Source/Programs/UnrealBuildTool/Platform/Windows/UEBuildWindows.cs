@@ -255,6 +255,18 @@ namespace UnrealBuildTool
 		private bool? bSetResourceVersionPrivate = null;
 
 		/// <summary>
+		/// If enabled, resource files will be shared between Modular target dlls for non-formal builds rather than linking in different resources to each dll.
+		/// Additionally the build will instead call cvtres.exe to convert a compiled resource .res file into an object up front rather than offloading to link.exe,
+		/// This is an optimization for Modular builds to prevent reprocessing the same resource for every dll which can be slow and spawn two additional processes per link.exe
+		/// </summary>
+		public bool bSharedResourceFiles
+		{
+			get => bSharedResourceFilesPrivate ?? Target.LinkType != TargetLinkType.Monolithic && !Target.bFormalBuild;
+			set => bSharedResourceFilesPrivate = value;
+		}
+		private bool? bSharedResourceFilesPrivate = null;
+
+		/// <summary>
 		/// If -PGOOptimize is specified but the linker flags have changed since the last -PGOProfile, this will emit a warning and build without PGO instead of failing during link with LNK1268. 
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
@@ -958,6 +970,8 @@ namespace UnrealBuildTool
 #pragma warning disable CS1591
 
 		public bool bSetResourceVersions => Inner.bSetResourceVersions;
+
+		public bool bSharedResourceFiles => Inner.bSharedResourceFiles;
 
 		public bool bIgnoreStalePGOData => Inner.bIgnoreStalePGOData;
 
