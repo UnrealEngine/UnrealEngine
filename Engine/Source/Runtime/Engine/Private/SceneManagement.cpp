@@ -375,7 +375,7 @@ void FRayTracingInstanceCollector::AddRayTracingInstance(int32 ViewIndex, FRayTr
 	Tmp.Instance = MoveTemp(Instance);
 	Tmp.ViewIndex = ViewIndex;
 
-	RayTracingInstances.Add(MoveTemp(Tmp));
+	RayTracingInstances.AddElement(MoveTemp(Tmp));
 }
 
 void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup)
@@ -405,7 +405,7 @@ void FRayTracingInstanceCollector::AddRayTracingGeometryUpdate(int32 ViewIndex, 
 	UpdateRequest.Params = MoveTemp(Params);
 	UpdateRequest.ViewIndex = ViewIndex;
 
-	RayTracingGeometriesToUpdate.Add(MoveTemp(UpdateRequest));
+	RayTracingGeometriesToUpdate.AddElement(MoveTemp(UpdateRequest));
 }
 
 #endif

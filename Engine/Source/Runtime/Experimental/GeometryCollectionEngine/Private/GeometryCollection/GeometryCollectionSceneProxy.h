@@ -221,6 +221,7 @@ private:
 	FRWBuffer RayTracingDynamicVertexBuffer;
 
 	TConstArrayView<FRayTracingGeometry> PartRayTracingGeometries;
+	TArray<FMeshBatch> CachedPartRayTracingMaterials;
 #endif
 
 	bool bRenderResourcesCreated = false;

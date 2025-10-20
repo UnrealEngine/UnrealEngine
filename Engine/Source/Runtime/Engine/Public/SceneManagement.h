@@ -1582,9 +1582,9 @@ private:
 	};
 
 	TArray<const FSceneView*> Views;
-	TArray<FRayTracingInstanceAndViewIndex, SceneRenderingAllocator> RayTracingInstances;
 	TArray<TSet<FRDGPooledBuffer*>, TInlineAllocator<2, SceneRenderingAllocator> > RDGPooledBuffers;
-	TArray<FRayTracingDynamicGeometryUpdateRequest, SceneRenderingAllocator> RayTracingGeometriesToUpdate;
+	TChunkedArray<FRayTracingInstanceAndViewIndex, 16384, SceneRenderingAllocator> RayTracingInstances;
+	TChunkedArray<FRayTracingDynamicGeometryUpdateRequest, 16384, SceneRenderingAllocator> RayTracingGeometriesToUpdate;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
 

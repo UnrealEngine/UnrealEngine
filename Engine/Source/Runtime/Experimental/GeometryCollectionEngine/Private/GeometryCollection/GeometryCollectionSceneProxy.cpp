@@ -637,16 +637,24 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 	{
 		check(bUseSubSections);
 
-		for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
+		TArray<FMatrix, SceneRenderingAllocator> PartInstanceTransforms = Collector.AllocateOneFrameResource<TArray<FMatrix, SceneRenderingAllocator>>();
+		PartInstanceTransforms.AddUninitialized(DynamicData->Transforms.Num());
+
+		for (int32 TransformIndex = 0; TransformIndex < DynamicData->Transforms.Num(); ++TransformIndex)
 		{
-			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+			PartInstanceTransforms[TransformIndex] = FMatrix(DynamicData->Transforms[TransformIndex]) * LocalToWorld;
+		}
 
-			FRayTracingInstance RayTracingInstance;
-			RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
-			RayTracingInstance.InstanceTransforms.Emplace(FMatrix(DynamicData->Transforms[Section.TransformIndex]) * LocalToWorld);
+		if (SectionArray.Num() != CachedPartRayTracingMaterials.Num())
+		{
+			CachedPartRayTracingMaterials.Reset();
+			CachedPartRayTracingMaterials.Reserve(SectionArray.Num());
 
+			for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
 			{
-				FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
+				const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+
+				FMeshBatch& Mesh = CachedPartRayTracingMaterials.AddDefaulted_GetRef();
 				Mesh.bWireframe = bWireframe;
 				Mesh.SegmentIndex = 0;
 				Mesh.VertexFactory = &VertexFactory;
@@ -666,8 +674,20 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 				BatchElement.MaxVertexIndex = Section.VertexEnd;
 				BatchElement.NumInstances = 1;
 
-				//#TODO: bone color, bone selection and render bound?
+				// #TODO: bone color, bone selection and render bound?
 			}
+		}
+
+		checkf(PartRayTracingGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), PartRayTracingGeometries.Num(), SectionArray.Num());
+
+		for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
+		{
+			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+
+			FRayTracingInstance RayTracingInstance;
+			RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
+			RayTracingInstance.InstanceTransformsView = MakeConstArrayView(&PartInstanceTransforms[Section.TransformIndex], 1);
+			RayTracingInstance.MaterialsView = MakeConstArrayView(&CachedPartRayTracingMaterials[SectionIndex], 1);
 
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
