@@ -29,11 +29,10 @@ class UMaterial;
 
 
 /**
- *
- * Description for this node
- *
+ * Get a collection from a geometry collecion asset
+ * DEPRECATED 5.7 : use GeometryCollectionToCollection node instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.7"))
 struct FGetCollectionFromAssetDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -54,7 +53,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 
@@ -102,7 +100,7 @@ public:
 /**
  *
  * Description for this node
- * DEPRECATED - use Print node ( core nodes ) 
+ * DEPRECATED 5.5 - use Print node ( core nodes ) 
  */
 USTRUCT(meta = (Deprecated = "5.5"))
 struct FPrintStringDataflowNode : public FDataflowNode

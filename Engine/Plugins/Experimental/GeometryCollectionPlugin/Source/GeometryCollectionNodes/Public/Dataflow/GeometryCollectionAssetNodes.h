@@ -333,14 +333,14 @@ USTRUCT(meta = (DataflowContext = "GeometryCollection", DataflowGeometryCollecti
 struct FGeometryCollectionToCollectionDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FGeometryCollectionToCollectionDataflowNode_v2, "GeometryCollectionToCollection", "GeometryCollection|Asset", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGeometryCollectionToCollectionDataflowNode_v2, "GeometryCollectionToCollection", "GeometryCollection|Asset", "GC Convert")
 
 public:
 	FGeometryCollectionToCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
 	/** Asset input */
-	UPROPERTY(EditAnywhere, Category = "Asset");
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput));
 	TObjectPtr<UGeometryCollection> GeometryCollection;
 
 	/** Geometry collection newly created */
