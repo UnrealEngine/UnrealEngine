@@ -2129,7 +2129,7 @@ private:
 
 	/** MaxLevel */
 	UPROPERTY(meta = (DataflowOutput))
-	int32 MaxLevel;
+	int32 MaxLevel = 0;
 
 public:
 	FCollectionInfoDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
