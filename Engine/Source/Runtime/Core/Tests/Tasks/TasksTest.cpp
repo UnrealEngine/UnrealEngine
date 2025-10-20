@@ -1671,6 +1671,59 @@ namespace UE { namespace TasksTests
 		UE_BENCHMARK(5, TaskConcurrencyLimiter_WaitingStressTest<10'000>);
 	}
 
+	template<uint32 RepeatCount>
+	void TaskConcurrencyLimiter_WaitingRetractionStressTest()
+	{
+		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
+		{
+			// Schedule more blocking work than we have task threads to run them on so we are forced to retract work in the limiter to proceed
+			const uint32 NumWaitingTasks = LowLevelTasks::FScheduler::Get().GetMaxNumWorkers() * 2;
+			TArray<FEventRef> Blockers;
+			TArray<FTask> WaitingTasks;
+			Blockers.SetNum(NumWaitingTasks);
+			WaitingTasks.Reserve(NumWaitingTasks);
+
+			std::atomic<int32> WaitCount = 0;
+			for (uint32 WaitIndex = 0; WaitIndex < NumWaitingTasks; ++WaitIndex)
+			{
+				WaitingTasks.Add(Launch(UE_SOURCE_LOCATION,
+					[&Blockers, WaitIndex, &WaitCount]
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(Waiting);
+						WaitCount.fetch_add(1, std::memory_order_relaxed);
+						Blockers[WaitIndex]->Wait();
+					}));
+			}
+
+			// Ensure we have waited long enough that we have started blocking tasks on all worker threads
+			while (WaitCount.load(std::memory_order_relaxed) < (int32)LowLevelTasks::FScheduler::Get().GetNumWorkers())
+			{
+				FPlatformProcess::Sleep(0.0f);
+			}
+
+			FTaskConcurrencyLimiter TaskConcurrencyLimiter{ 1 };
+			for (uint32 WaitIndex = 0; WaitIndex < NumWaitingTasks; ++WaitIndex)
+			{
+				TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
+					[&Blockers, WaitIndex](uint32)
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(Blocked);
+						Blockers[WaitIndex]->Trigger();
+					}
+				);
+			}
+
+			// Without retractions we will never run any of the queued task work
+			TaskConcurrencyLimiter.Wait();
+			Wait(WaitingTasks);
+		}
+	}
+
+	TEST_CASE_NAMED(FTasksConcurrencyLimiterWaitingRetractionTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::WaitingRetraction", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		UE_BENCHMARK(5, TaskConcurrencyLimiter_WaitingRetractionStressTest<10'000>);
+	}
+
 	void BenchmarkBlockUnblockWorkers(uint32 NumWorkers)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BenchmarkBlockUnblockWorkers);
