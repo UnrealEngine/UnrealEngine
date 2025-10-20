@@ -17,7 +17,7 @@ class TScriptCompactSet : public TCompactSetBase<typename Allocator::template El
 {
 	using Super = TCompactSetBase<typename Allocator::template ElementAllocator<sizeof(uint8)>>;
 public:
-	[[nodiscard]] static FScriptCompactSetLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
+	[[nodiscard]] static constexpr FScriptCompactSetLayout GetScriptLayout(int32 ElementSize, int32 ElementAlignment)
 	{
 		return { ElementSize, FGenericPlatformMath::Max<int32>(ElementAlignment, UE::Core::CompactHashTable::GetMemoryAlignment()) };
 	}
@@ -35,7 +35,7 @@ public:
 	// End - intrusive TOptional<TScriptCompactSet> state //
 	////////////////////////////////////////////////////////
 
-	[[nodiscard]] TScriptCompactSet() = default;
+	[[nodiscard]] constexpr TScriptCompactSet() = default;
 
 	[[nodiscard]] bool IsValidIndex(int32 Index) const
 	{

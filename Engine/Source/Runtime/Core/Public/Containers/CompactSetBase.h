@@ -78,7 +78,7 @@ protected:
 	static_assert(std::is_same_v<SizeType, int32>, "TCompactSet currently only supports 32-bit allocators");
 	static_assert(sizeof(HashCountType) == UE::Core::CompactHashTable::GetMemoryAlignment(), "Hashtable alignment changed, need to make sure HashCountType is stored correctly");
 
-	[[nodiscard]] UE_FORCEINLINE_HINT TCompactSetBase() = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr TCompactSetBase() = default;
 
 	[[nodiscard]] explicit consteval TCompactSetBase(EConstEval)
 	: Elements(ConstEval)
