@@ -624,7 +624,8 @@ class FMetalGPUFence final : public FRHIGPUFence
 {
 public:
 	FMetalGPUFence(FMetalDevice& Device, FName InName);
-
+	~FMetalGPUFence();
+	
 	virtual void Clear() override;
 	virtual bool Poll() const override;
 	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;

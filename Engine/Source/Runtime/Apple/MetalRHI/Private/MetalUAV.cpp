@@ -775,6 +775,14 @@ FMetalGPUFence::FMetalGPUFence(FMetalDevice& InDevice, FName InName)
 	}
 }
 
+FMetalGPUFence::~FMetalGPUFence()
+{
+	if(GMetalUseEventForGPUFence)
+	{
+		FMetalDynamicRHI::Get().DeferredDelete([Event=SharedEvent]{});
+	}
+}
+
 void FMetalGPUFence::Clear()
 {
 	SyncPoint = nullptr;
