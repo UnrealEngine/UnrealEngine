@@ -1447,7 +1447,23 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 
 				if (BuildType == EBuildType::Oplog)
 				{
-					FString ProjectFilePath = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+					FString RootDir = FPaths::RootDir();
+					FString EngineDir = FPaths::EngineDir();
+					FString ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+
+					if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
+					{
+						RootDir = UserSelectedProjectDictionaryRootDir;
+						EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
+						ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+					}
+
+					if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
+					{
+						RootDir = FallbackProjectDictionaryRootDir;
+						EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
+						ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
+					}
 					FString DestinationProjectId = GetEffectiveDestination();
 					FString DestinationOplogId = DestinationPlatformName;
 					if (bAppendBuildNameToDestination)
@@ -1455,7 +1471,7 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 						DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
 					}
 					FBuildServiceInstance::FBuildTransfer BuildTransfer =
-						ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, BuildRecord->BucketId, TargetPlatformName);
+						ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, RootDir, EngineDir, ProjectFilename, SelectedItems[0]->Namespace, BuildRecord->BucketId, TargetPlatformName);
 					OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
 				}
 				else

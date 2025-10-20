@@ -28,6 +28,8 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "SocketSubsystem.h"
 #include "String/LexFromString.h"
 #include "Tasks/Task.h"
@@ -63,6 +65,8 @@ struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode
 	FString Namespace;
 	FString Bucket;
 	FString Destination;
+	FString RootDir;
+	FString EngineDir;
 	FString ProjectFilePath;
 	FString IncludeFilter;
 	FString ExcludeFilter;
@@ -478,6 +482,8 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	FStringView Name,
 	FStringView DestinationProjectId,
 	FStringView DestinationOplogId,
+	FStringView RootDir,
+	FStringView EngineDir,
 	FStringView ProjectFilePath,
 	FStringView Namespace,
 	FStringView Bucket,
@@ -491,6 +497,8 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	NewState->Bucket = Bucket;
 	NewState->Destination = *WriteToString<64>(DestinationProjectId, TEXT("/"), DestinationOplogId);
 	NewState->StartTime = FPlatformTime::Seconds();
+	NewState->RootDir = RootDir;
+	NewState->EngineDir = EngineDir;
 	NewState->ProjectFilePath = ProjectFilePath;
 	NewState->TargetPlatformName = TargetPlatformName;
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
@@ -516,6 +524,8 @@ FBuildServiceInstance::RepeatBuildTransfer(FBuildTransfer BuildTransfer)
 		NewState->Destination = BuildTransfer.State->Destination;
 		NewState->IncludeFilter = BuildTransfer.State->IncludeFilter;
 		NewState->ExcludeFilter = BuildTransfer.State->ExcludeFilter;
+		NewState->RootDir = BuildTransfer.State->RootDir;
+		NewState->EngineDir = BuildTransfer.State->EngineDir;
 		NewState->ProjectFilePath = BuildTransfer.State->ProjectFilePath;
 		NewState->TargetPlatformName = BuildTransfer.State->TargetPlatformName;
 		NewState->StartTime = FPlatformTime::Seconds();
@@ -910,11 +920,16 @@ FBuildServiceInstance::AddZenUtilityBuildServerArguments(const TCHAR* InCommandL
 }
 
 bool
-FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs)
+FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FString* OutputText)
 {
 	FString ZenUtilityPath = UE::Zen::GetLocalInstallUtilityPath();
 
 	FString CommandLineArgs(InCommandLineArgs);
+
+	if (OutputText)
+	{
+		OutputText->Empty();
+	}
 
 	FString AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(ZenUtilityPath);
 	FMonitoredProcess MonitoredUtilityProcess(AbsoluteUtilityPath, *CommandLineArgs, FPaths::GetPath(AbsoluteUtilityPath), true);
@@ -963,6 +978,11 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs)
 		UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for gathering build data: '%s' (%d). Output: '%s'"), *AbsoluteUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *OutputString);
 		RecordZenServerEvent(false, TEXT("Unexpected return code after launch of zen utility for gathering build data"));
 		return false;
+	}
+
+	if (OutputText)
+	{
+		*OutputText = OutputString;
 	}
 
 	return true;
@@ -1062,9 +1082,48 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					}
 				}
 
-				if (!State->ProjectFilePath.IsEmpty())
+				FString RootDir;
+				FString EngineDir;
+				FString ProjectFilePath;
+
+				// Try to derive the project file path from destination project in zenserver if possible
+				FString ProjectInfoText;
+				if (InvokeZenUtilitySync(FString::Printf(TEXT("project-info --project \"%s\""),
+					*DestinationProjectId), &ProjectInfoText))
 				{
-					DestinationDirectory = FPaths::Combine(FPaths::GetPath(State->ProjectFilePath),
+					int32 StartOfJson = INDEX_NONE;
+					if (ProjectInfoText.FindChar(TEXT('{'), StartOfJson))
+					{
+						ProjectInfoText.RightChopInline(StartOfJson);
+
+						TSharedPtr<FJsonObject> ProjectInfoObject;
+						TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ProjectInfoText);
+						if (FJsonSerializer::Deserialize(Reader, ProjectInfoObject) && ProjectInfoObject.IsValid())
+						{
+							ProjectInfoObject->TryGetStringField(TEXT("root"), RootDir);
+							ProjectInfoObject->TryGetStringField(TEXT("engine"), EngineDir);
+							ProjectInfoObject->TryGetStringField(TEXT("projectfile"), ProjectFilePath);
+						}
+					}
+				}
+
+				// Only use the specified root/engine/project file path if we didn't determine one from the destination project in zenserver
+				if (RootDir.IsEmpty())
+				{
+					RootDir = State->RootDir;
+				}
+				if (EngineDir.IsEmpty())
+				{
+					EngineDir = State->EngineDir;
+				}
+				if (ProjectFilePath.IsEmpty())
+				{
+					ProjectFilePath = State->ProjectFilePath;
+				}
+
+				if (!ProjectFilePath.IsEmpty())
+				{
+					DestinationDirectory = FPaths::Combine(FPaths::GetPath(ProjectFilePath),
 														TEXT("Saved"),
 														TEXT("Cooked"),
 														DestinationOplogId);
@@ -1075,22 +1134,20 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
 					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, State->TargetPlatformName);
 
-					FString RootDir = FPaths::RootDir();
-					FString EngineDir = FPaths::EngineDir();
 					FPaths::NormalizeDirectoryName(EngineDir);
-					FString ProjectDir = FPaths::GetPath(State->ProjectFilePath);
+					FString ProjectDir = FPaths::GetPath(ProjectFilePath);
 					FPaths::NormalizeDirectoryName(ProjectDir);
-					FString ProjectPath = State->ProjectFilePath;
+					FString ProjectPath = ProjectFilePath;
 					FPaths::NormalizeFilename(ProjectPath);
 
 					IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 					FString AbsServerRoot = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*RootDir);
 					FString AbsEngineDir = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*EngineDir);
 					FString AbsProjectDir = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectDir);
-					FString ProjectFilePath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectPath);
+					FString AbsProjectFilePath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectPath);
 
 					InvokeZenUtilitySync(FString::Printf(TEXT("project-create --project \"%s\" --rootdir \"%s\" --enginedir \"%s\" --projectdir \"%s\" --projectfile \"%s\""),
-						*DestinationProjectId, *AbsServerRoot, *AbsEngineDir, *AbsProjectDir, *ProjectFilePath));
+						*DestinationProjectId, *AbsServerRoot, *AbsEngineDir, *AbsProjectDir, *AbsProjectFilePath));
 
 					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\" --gcpath \"%s\""),
 						*DestinationProjectId, *DestinationOplogId, *OplogLifetimeMarkerPath));

@@ -152,6 +152,8 @@ public:
 		FStringView Name,
 		FStringView DestinationProjectId,
 		FStringView DestinationOplogId,
+		FStringView RootDir,
+		FStringView EngineDir,
 		FStringView ProjectFilePath,
 		FStringView Namespace,
 		FStringView Bucket,
@@ -167,7 +169,7 @@ private:
 	void SetAccessTokenAndUnlock(FScopeLock &Lock, FStringView Token, double RefreshDelay = 0.0);
 	[[nodiscard]] FString GetAccessToken() const;
 	FString AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const;
-	bool InvokeZenUtilitySync(FStringView CommandlineArgs);
+	bool InvokeZenUtilitySync(FStringView CommandlineArgs, FString* Output = nullptr);
 	void InvokeZenUtility(FStringView CommandlineArgs, FPreZenUtilityInvocation&& PreInvocation, FOnZenUtilityInvocationComplete&& OnComplete);
 	void CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete);
 	
