@@ -130,7 +130,7 @@ public:
 	// selects from any kind of texture the ColorA is mixed with the Color B using Weight
 	static void DumpWeightedColor(TSharedPtr<IDatasmithCompositeTexture>& CompTex, BMM_Color_fl ColorA, BMM_Color_fl ColorB, float Weight, const TCHAR* Prefix);
 	// if we want to export sub-texture but it is void
-	static FString DumpColorOfTexmap(TSharedPtr<IDatasmithCompositeTexture>& CompTex, Texmap* InTexmap, const TCHAR* ColorPrefix, TCHAR* property);
+	static FString DumpColorOfTexmap(TSharedPtr<IDatasmithCompositeTexture>& CompTex, Texmap* InTexmap, const TCHAR* ColorPrefix, const TCHAR* property);
 
 	//---------------------------------------------------------------
 	// SCANLINE DEPENDANT

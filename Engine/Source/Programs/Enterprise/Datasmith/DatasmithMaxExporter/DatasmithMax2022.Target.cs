@@ -42,11 +42,9 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 		else
 		{
 			WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
-			AdditionalCompilerArguments = "/Zc:referenceBinding- /Zc:strictStrings- /Zc:rvalueCast";
 		}
 
-		WindowsPlatform.bStrictConformanceMode = false;
-		WindowsPlatform.bStrictPreprocessorConformance = false;
+		WindowsPlatform.bStrictPreprocessorConformance = true;
 
 		bBuildDeveloperTools = false;
 		bBuildWithEditorOnlyData = true;
