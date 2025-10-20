@@ -62,12 +62,7 @@ public:
 		return Key;
 	}
 
-	UE::Tasks::TTask<void> QueueWorkForToken(TFunction<void(const FString&)> InFunction)
-	{
-		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InFunction]() {
-			InFunction(OIDCToken);
-			}, GetOIDCTask);
-	}
+	UE::Tasks::TTask<void> QueueWorkForToken(TFunction<void(const FString&)> InFunction);
 
 private:
 	static TUniquePtr<FAES::FAESKey> Key;

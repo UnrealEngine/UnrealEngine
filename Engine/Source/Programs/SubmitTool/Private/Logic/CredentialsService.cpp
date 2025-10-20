@@ -39,6 +39,15 @@ FCredentialsService::~FCredentialsService()
 	GetOIDCTask.Wait();
 }
 
+UE::Tasks::TTask<void> FCredentialsService::QueueWorkForToken(TFunction<void(const FString&)> InFunction)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCredentialsService::QueueWorkForToken);
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InFunction]() {
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCredentialsService::DoWorkForToken);
+		InFunction(OIDCToken);
+		}, GetOIDCTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+}
+
 void FCredentialsService::LoadKey()
 {
 	if(!IFileManager::Get().FileExists(*GetKeyFilepath()))
