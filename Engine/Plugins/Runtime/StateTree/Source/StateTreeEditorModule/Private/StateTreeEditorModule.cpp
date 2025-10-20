@@ -91,6 +91,11 @@ void FStateTreeEditorModule::StartupModule()
 			return UStateTreeEditingSubsystem::CalculateStateTreeHash(&InStateTree);
 		});
 	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.BindRaw(this, &FStateTreeEditorModule::HandleRequestAssetRegistryTags);
+	UE::StateTree::Delegates::Private::OnAppendToClassSchema.BindLambda([](FAppendToClassSchemaContext& Context)
+		{
+			FStateTreeCompiler::AppendToClassSchema(Context);
+		});
+
 	UE::StateTree::Compiler::FCompilerManager::Startup();
 
 	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
@@ -172,6 +177,8 @@ void FStateTreeEditorModule::ShutdownModule()
 	NodeClassCache.Reset();
 
 	UE::StateTree::Compiler::FCompilerManager::Shutdown();
+
+	UE::StateTree::Delegates::Private::OnAppendToClassSchema.Unbind();
 	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.Unbind();
 	UE::StateTree::Delegates::OnRequestEditorHash.Unbind();
 }

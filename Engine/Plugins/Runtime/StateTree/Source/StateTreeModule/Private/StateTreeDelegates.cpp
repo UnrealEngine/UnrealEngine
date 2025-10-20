@@ -34,5 +34,6 @@ namespace UE::StateTree::Delegates::Private
 {
 #if WITH_EDITOR
 	FOnStateTreeRequestAssetRegistryTags OnRequestAssetRegistryTags;
+	FOnAppendToClassSchema OnAppendToClassSchema;
 #endif
 } //UE::StateTree::Delegates::Private

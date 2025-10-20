@@ -59,6 +59,11 @@ namespace UE::StateTree
 
 namespace UE::StateTree::Compiler
 {
+	// Version used by AppendToClassSchema. Bump this version number when a recompile of all assets is needed.
+	//Only bump when only the compiler changes.
+	//You do not need to bump the version when the memory layout of UStateTree has changed.
+	static constexpr int32 ClassSchemaVersion = 1;
+
 	FAutoConsoleVariable CVarLogEnableParameterDelegateDispatcherBinding(
 		TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"),
 		false,
@@ -405,6 +410,23 @@ namespace UE::StateTree::Compiler
 	}
 
 }; // UE::StateTree::Compiler
+
+void FStateTreeCompiler::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Context.Update(&UE::StateTree::Compiler::ClassSchemaVersion, sizeof(UE::StateTree::Compiler::ClassSchemaVersion));
+
+	auto UpdateContext = [&Context](const FStringView Name)
+		{
+			const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name.GetData());
+			ensure(Variable != nullptr);
+			const bool Value = Variable == nullptr || !Variable->GetBool();
+			Context.Update(&Value, sizeof(bool));
+		};
+	UpdateContext(TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"));
+	UpdateContext(TEXT("StateTree.Compiler.EnablePropertyFunctionWithEvaluationScopeInstanceData"));
+	UpdateContext(TEXT("StateTree.Compiler.EnableConditionWithEvaluationScopeInstanceData"));
+	UpdateContext(TEXT("StateTree.Compiler.EnableUtilityConsiderationWithEvaluationScopeInstanceData"));
+}
 
 bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 {

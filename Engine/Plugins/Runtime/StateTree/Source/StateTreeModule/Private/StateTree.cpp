@@ -464,18 +464,7 @@ void UStateTree::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstruc
 void UStateTree::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Super::AppendToClassSchema(Context);
-
-	auto UpdateContext = [&Context](const FStringView Name)
-		{
-			const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name.GetData());
-			ensure(Variable != nullptr);
-			const bool Value = Variable == nullptr || !Variable->GetBool();
-			Context.Update(&Value, sizeof(bool));
-		};
-	UpdateContext(TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"));
-	UpdateContext(TEXT("StateTree.Compiler.EnablePropertyFunctionWithEvaluationScopeInstanceData"));
-	UpdateContext(TEXT("StateTree.Compiler.EnableConditionWithEvaluationScopeInstanceData"));
-	UpdateContext(TEXT("StateTree.Compiler.EnableUtilityConsiderationWithEvaluationScopeInstanceData"));
+	UE::StateTree::Delegates::Private::OnAppendToClassSchema.ExecuteIfBound(Context);
 }
 #endif
 

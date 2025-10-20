@@ -6,6 +6,7 @@
 
 #define UE_API STATETREEEDITORMODULE_API
 
+struct FAppendToClassSchemaContext;
 struct FStructView;
 
 enum class EStateTreeExpressionOperand : uint8;
@@ -57,6 +58,8 @@ public:
 
 	UE_API bool Compile(TNotNull<UStateTree*> StateTree);
 	UE_API bool Compile(UStateTree& InStateTree);
+
+	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 
 private:
 	/** Resolves the state a transition points to, and the optional fallback for failing to enter the state. SourceState is nullptr for global tasks. */
