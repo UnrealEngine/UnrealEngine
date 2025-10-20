@@ -161,6 +161,18 @@ namespace UE::Learning::Action
 		GELU = 3,
 	};
 
+	static inline FString GetEncodingActivationAsString(const EEncodingActivationFunction ActivationFunction)
+	{
+		switch (ActivationFunction)
+		{
+		case UE::Learning::Action::EEncodingActivationFunction::ELU: return TEXT("ELU");
+		case UE::Learning::Action::EEncodingActivationFunction::ReLU: return TEXT("ReLU");
+		case UE::Learning::Action::EEncodingActivationFunction::TanH: return TEXT("TanH");
+		case UE::Learning::Action::EEncodingActivationFunction::GELU: return TEXT("GELU");
+		default: checkNoEntry(); return TEXT("");
+		}
+	}
+
 	struct FSchemaEncodingParameters
 	{
 		// The sub-element.
