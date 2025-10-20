@@ -1507,7 +1507,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("virtual ");
 				}
 
-				builder.Append("~").Append(classObj.SourceName);
+				builder.Append('~').Append(classObj.SourceName);
 
 				if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 				{
