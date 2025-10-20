@@ -922,6 +922,25 @@ void FMetalCommandEncoder::WaitForEvent(MTLEventPtr Event, uint32_t SignalCount)
 	CommandBuffer->GetMTLCmdBuffer()->encodeWait(Event.get(), SignalCount);
 }
 
+void FMetalCommandEncoder::SignalSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount)
+{
+	check(CommandBuffer);
+	
+	if(IsAnyCommandEncoderActive())
+	{
+		EndEncoding();
+	}
+	CommandBuffer->GetMTLCmdBuffer()->encodeSignalEvent(Event.get(), SignalCount);
+}
+
+void FMetalCommandEncoder::WaitForSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount)
+{
+	check(!IsAnyCommandEncoderActive());
+	check(CommandBuffer);
+	
+	CommandBuffer->GetMTLCmdBuffer()->encodeWait(Event.get(), SignalCount);
+}
+
 #pragma mark - Public Debug Support -
 
 void FMetalCommandEncoder::InsertDebugSignpost(NS::String* String)

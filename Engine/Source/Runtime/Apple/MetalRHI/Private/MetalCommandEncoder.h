@@ -299,6 +299,12 @@ public:
 	
 	/** Prevent further GPU work until the event is reached. */
 	void WaitForEvent(MTLEventPtr Event, uint32_t SignalCount);
+	
+	/** Update the event to capture all GPU work so far enqueued by this encoder. */
+	void SignalSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
+	
+	/** Prevent further GPU work until the event is reached. */
+	void WaitForSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
 
 #pragma mark - Public Debug Support -
 	

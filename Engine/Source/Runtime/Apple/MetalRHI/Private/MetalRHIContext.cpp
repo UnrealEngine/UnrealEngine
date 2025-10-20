@@ -647,7 +647,7 @@ void FMetalRHICommandContext::SignalSyncPoint(FMetalSyncPoint* SyncPoint)
 	{
 		EndCommandBuffer();
 	}
-	
+ 
 	GetPayload(EPhase::Signal)->SyncPointsToSignal.Add(SyncPoint);
 }
 
@@ -671,6 +671,24 @@ void FMetalRHICommandContext::SignalEvent(MTLEventPtr Event, uint32_t SignalCoun
 }
 
 void FMetalRHICommandContext::WaitForEvent(MTLEventPtr Event, uint32_t SignalCount)
+{
+	if(!CurrentEncoder.GetCommandBuffer())
+	{
+		StartCommandBuffer();
+	}
+	CurrentEncoder.WaitForEvent(Event, SignalCount);
+}
+
+void FMetalRHICommandContext::SignalSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount)
+{
+	if(!CurrentEncoder.GetCommandBuffer())
+	{
+		StartCommandBuffer();
+	}
+	CurrentEncoder.SignalEvent(Event, SignalCount);
+}
+
+void FMetalRHICommandContext::WaitForSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount)
 {
 	if(!CurrentEncoder.GetCommandBuffer())
 	{
@@ -829,17 +847,11 @@ FMetalRHIUploadContext::FMetalRHIUploadContext(FMetalDevice& Device)
 {
 	UploadContext = new FMetalRHICommandContext(Device, nullptr);
 	UploadContext->ResetContext();
-	
-	WaitContext = new FMetalRHICommandContext(Device, nullptr);
-	WaitContext->ResetContext();
-	
-	UploadSyncEvent = Device.CreateEvent();
 }
 
 FMetalRHIUploadContext::~FMetalRHIUploadContext()
 {
 	delete UploadContext;
-	delete WaitContext;
 }
 
 void FMetalRHIUploadContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
@@ -849,18 +861,10 @@ void FMetalRHIUploadContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
 		Function(UploadContext);
 	}
 	
-	UploadSyncCounter++;
-	UploadContext->SignalEvent(UploadSyncEvent, UploadSyncCounter);
-	
 	UploadContext->Finalize(OutPayloads);
 	
 	UploadFunctions.Reset();
 	UploadContext->ResetContext();
-	
-	WaitContext->WaitForEvent(UploadSyncEvent, UploadSyncCounter);
-	WaitContext->Finalize(OutPayloads);
-	
-	WaitContext->ResetContext();
 }
 
 FMetalContextArray::FMetalContextArray(FRHIContextArray const& Contexts)

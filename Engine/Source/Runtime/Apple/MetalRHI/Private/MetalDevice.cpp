@@ -644,6 +644,12 @@ MTLEventPtr FMetalDevice::CreateEvent()
 	return Event;
 }
 
+MTLSharedEventPtr FMetalDevice::CreateSharedEvent()
+{
+	MTLSharedEventPtr Event = NS::TransferPtr(Device->newSharedEvent());
+	return Event;
+}
+
 uint32 FMetalDevice::GetDeviceIndex(void) const
 {
 	return DeviceIndex;

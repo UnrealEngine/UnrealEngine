@@ -623,7 +623,7 @@ public:
 class FMetalGPUFence final : public FRHIGPUFence
 {
 public:
-	FMetalGPUFence(FName InName);
+	FMetalGPUFence(FMetalDevice& Device, FName InName);
 
 	virtual void Clear() override;
 	virtual bool Poll() const override;
@@ -631,6 +631,8 @@ public:
 
 private:
 	FMetalSyncPointRef SyncPoint;
+	MTLSharedEventPtr SharedEvent;
+	FMetalDevice* Device = nullptr;
 	
 	friend class FMetalDynamicRHI;
 };

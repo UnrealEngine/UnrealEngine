@@ -11,6 +11,13 @@
 #include "MetalTransitionData.h"
 #include "MetalBindlessDescriptors.h"
 
+static int32 GMetalUseEventForGPUFence = 1;
+static FAutoConsoleVariableRef CVarMetalUseEventForGPUFence(
+	TEXT("rhi.Metal.UseEventForGPUFence"),
+	GMetalUseEventForGPUFence,
+	TEXT("When enabled use an Event to signal GPUFence completion to save splitting command buffers default: on"));
+
+
 void FMetalViewableResource::UpdateLinkedViews(FMetalRHICommandContext* Context)
 {
 	for (FMetalResourceViewBase* View = LinkedViews; View; View = View->Next())
@@ -758,34 +765,59 @@ void FMetalRHICommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI
     CopyFromBufferToBuffer(SourceBuffer->GetCurrentBuffer(), Offset, ReadbackBuffer, 0, NumBytes);
 }
 
-FMetalGPUFence::FMetalGPUFence(FName InName)
-	: FRHIGPUFence(InName)
+FMetalGPUFence::FMetalGPUFence(FMetalDevice& InDevice, FName InName)
+	: FRHIGPUFence(InName),
+	  Device(&InDevice)
 {
+	if(GMetalUseEventForGPUFence)
+	{
+		SharedEvent = Device->CreateSharedEvent();
+	}
 }
 
 void FMetalGPUFence::Clear()
 {
 	SyncPoint = nullptr;
+
+	if(GMetalUseEventForGPUFence)
+	{
+		FMetalDynamicRHI::Get().DeferredDelete([Event=SharedEvent]{});
+		SharedEvent = Device->CreateSharedEvent();
+	}
 }
 
 bool FMetalGPUFence::Poll() const
 {
 	bool bHasAnySyncPoint = false;
 	
-	if (!SyncPoint || !SyncPoint->IsComplete())
+	if (SyncPoint && SyncPoint->IsComplete())
 	{
-		return false;
+		return true;
 	}
 	
-	return true;
+	if (SharedEvent && SharedEvent->signaledValue() > 0)
+	{
+		return true;
+	}
+		
+	return false;
 }
 
 void FMetalGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 {
-	if (SyncPoint && !SyncPoint->IsComplete())
+	if(!Poll())
 	{
-		SyncPoint->Wait();
-	}
+		bool bSuccess = false;
+		if (SharedEvent)
+		{
+			static const uint64_t FENCE_EVENT_WAIT_TIMEOUT = 100;
+			bSuccess = SharedEvent->waitUntilSignaledValue(1, FENCE_EVENT_WAIT_TIMEOUT);
+		}
+		if(!bSuccess && SyncPoint)
+		{
+			SyncPoint->Wait();
+		}
+	}	
 }
 
 void FMetalDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI)
@@ -794,14 +826,26 @@ void FMetalDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdLis
 	check(Fence);
 
 	checkf(Fence->SyncPoint == nullptr, TEXT("The fence for the current GPU node has already been issued."));
-	Fence->SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+	
+	if(!Fence->SharedEvent)
+	{
+		Fence->SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+	}
 
 	Fence->NumPendingWriteCommands.Increment();
 	RHICmdList.EnqueueLambda([Fence, SyncPoint = Fence->SyncPoint](FRHICommandListBase& CmdList)
 	{
 		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(CmdList);
-		Context.SignalSyncPoint(SyncPoint);
-
+		
+		if(Fence->SharedEvent)
+		{
+			Context.SignalSharedEvent(Fence->SharedEvent, 1);
+		}
+		else
+		{
+			Context.SignalSyncPoint(SyncPoint);
+		}
+		
 		Fence->NumPendingWriteCommands.Decrement();
 	});
 }
@@ -814,5 +858,5 @@ void FMetalRHICommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 FGPUFenceRHIRef FMetalDynamicRHI::RHICreateGPUFence(const FName &Name)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-	return new FMetalGPUFence(Name);
+	return new FMetalGPUFence(*Device, Name);
 }

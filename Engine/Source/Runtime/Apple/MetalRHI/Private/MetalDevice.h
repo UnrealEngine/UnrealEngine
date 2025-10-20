@@ -114,6 +114,7 @@ public:
 	MTLTexturePtr CreateTexture(FMetalSurface* Surface, MTL::TextureDescriptor* Descriptor);
 	FMetalBufferPtr CreatePooledBuffer(FMetalPooledBufferArgs const& Args);
 	MTLEventPtr CreateEvent();
+	MTLSharedEventPtr CreateSharedEvent();
 	
 	void DrainHeap();
 	void GarbageCollect();

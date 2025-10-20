@@ -50,6 +50,7 @@ typedef NS::SharedPtr<MTL::Library> MTLLibraryPtr;
 typedef NS::SharedPtr<MTL::Function> MTLFunctionPtr;
 
 typedef NS::SharedPtr<MTL::Event> MTLEventPtr;
+typedef NS::SharedPtr<MTL::SharedEvent> MTLSharedEventPtr;
 
 namespace NS
 {

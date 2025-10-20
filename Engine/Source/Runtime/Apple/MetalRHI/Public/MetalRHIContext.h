@@ -280,6 +280,12 @@ public:
 	/** Prevent further GPU work until the event is reached. */
 	void WaitForEvent(MTLEventPtr Event, uint32_t SignalCount);
 	
+	/** Update the event to capture all GPU work so far enqueued by this encoder. */
+	void SignalSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
+	
+	/** Prevent further GPU work until the event is reached. */
+	void WaitForSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
+	
 #if PLATFORM_VISIONOS
     void BeginRenderingImmersive(const MetalRHIVisionOS::BeginRenderingImmersiveParams& Params);
     cp_frame_t SwiftFrame = nullptr;
@@ -408,11 +414,7 @@ public:
 	
 private:
 	FMetalRHICommandContext* UploadContext;
-	FMetalRHICommandContext* WaitContext;
 	TArray<UploadContextFunction> UploadFunctions;
-	
-	MTLEventPtr UploadSyncEvent;
-	uint64_t UploadSyncCounter = 0;
 };
 
 struct FMetalContextArray : public TRHIPipelineArray<FMetalRHICommandContext*>
