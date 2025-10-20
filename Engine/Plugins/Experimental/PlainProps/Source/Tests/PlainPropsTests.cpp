@@ -196,10 +196,10 @@ FDeclId FTestBatchBuilder::DeclareStruct(const char* Scope, const char* Name, st
 	return DeclareStruct(MakeType(Scope, Name), MemberNames, MemberTypes, Occupancy, Super);
 }
 
-FEnumId FTestBatchBuilder::DeclareEnum(FType Type, EEnumMode Mode, ELeafWidth, std::initializer_list<const char*> InNames, std::initializer_list<uint64> Constants)
+FEnumId FTestBatchBuilder::DeclareEnum(FType Type, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> InNames, std::initializer_list<uint64> Constants)
 {
 	FEnumId Id = IndexEnum(Type);
-	EnumDeclarations.Declare(Id, Type, Mode, MakeEnumerators(InNames, Constants), EEnumAliases::Fail);
+	EnumDeclarations.Declare(Id, Type, Mode, Width, MakeEnumerators(InNames, Constants), EEnumAliases::Fail);
 	return Id;
 }
 

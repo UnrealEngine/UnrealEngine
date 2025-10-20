@@ -385,7 +385,7 @@ struct TScopedEnumDeclaration
 	using Ids = typename Runtime::Ids;
 
 	FEnumId Id;
-	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Enum, Ids>(Runtime::GetEnums(), Mode)) {}
+	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Enum, Ids>(Runtime::GetEnums(), Mode, LeafWidth<sizeof(Enum)>)) {}
 	~TScopedEnumDeclaration() { Runtime::GetEnums().Drop(Id); }
 };
 
@@ -549,7 +549,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<Enumeration Enum, class Ids>
-FEnumId DeclareNativeEnum(FEnumDeclarations& Out, EEnumMode Mode)
+FEnumId DeclareNativeEnum(FEnumDeclarations& Out, EEnumMode Mode, ELeafWidth Width)
 {
 	using Ctti = CttiOf<Enum>;
 	using UnderlyingType = std::underlying_type_t<typename Ctti::Type>;
@@ -562,7 +562,7 @@ FEnumId DeclareNativeEnum(FEnumDeclarations& Out, EEnumMode Mode)
 		Enumerator.Name = Ids::IndexName(Ctti::Enumerators[&Enumerator - Enumerators].Name);
 		Enumerator.Constant = static_cast<uint64>(static_cast<UnderlyingType>(Ctti::Enumerators[&Enumerator - Enumerators].Constant));
 	}
-	Out.Declare(Id, Type, Mode, Enumerators, EEnumAliases::Fail);
+	Out.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Fail);
 
 	return Id;
 }

@@ -99,7 +99,7 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
+const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnumMode Mode, FOptionalLeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
 {
 	if (static_cast<int32>(Id.Idx) >= Declarations.Num())
 	{
@@ -115,7 +115,7 @@ const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnum
 		Enumerators = StripAliases(/* out */ Tmp, Enumerators, Mode, Debug);
 	}
 
-	FEnumDeclaration Header{Type, Mode, IntCastChecked<uint16>(Enumerators.Num())};
+	FEnumDeclaration Header{Type, Mode, Width, IntCastChecked<uint16>(Enumerators.Num())};
 	void* Data = FMemory::Malloc(sizeof(FEnumDeclaration) + Enumerators.Num() * Enumerators.GetTypeSize());
 	Ptr.Reset(new (Data) FEnumDeclaration(Header));
 	CopyItems(Ptr->Enumerators, Enumerators);
@@ -123,6 +123,20 @@ const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnum
 	ValidateDeclaration(*Ptr);
 
 	return *Ptr;
+}
+
+void FEnumDeclarations::Specify(FEnumId Id, ELeafWidth In)
+{
+	Check(Id);
+	FOptionalLeafWidth& Width = Declarations[Id.Idx]->Width;
+	if (Width)
+	{
+		check(Width.Get() == In);
+	}
+	else
+	{
+		Width = In;
+	}
 }
 
 #if DO_CHECK
@@ -233,6 +247,22 @@ FMemberSpec::FMemberSpec(FMemberType Type, TConstArrayView<FMemberType> InnerRan
 			RangeWrap(Nested);	
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FEnumDeclaration&	IDeclarations::Get(FEnumId Id) const
+{
+	const FEnumDeclaration* Out = Find(Id);
+	check(Out);
+	return *Out;
+}
+
+const FStructDeclaration& IDeclarations::Get(FStructId Id) const
+{
+	const FStructDeclaration* Out = Find(Id);
+	check(Out);
+	return *Out;
 }
 
 } // namespace PlainProps

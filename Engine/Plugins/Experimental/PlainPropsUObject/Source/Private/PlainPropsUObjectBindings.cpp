@@ -970,7 +970,7 @@ static FEnumId DeclareEnum(UEnum* Enum)
 	checkSlow(Enumerators.Num() == Num || Enum->ContainsExistingMax() || Enum->HasMetaData(TEXT("Hidden"), Num));
 #endif
 
-	GUE.Enums.Declare(Id, Type, Mode, Enumerators, EEnumAliases::Strip);
+	GUE.Enums.Declare(Id, Type, Mode, /* size unknown */ {}, Enumerators, EEnumAliases::Strip);
 	return Id;
 }
 
@@ -3185,9 +3185,11 @@ private:
 	inline FMemberBinding BindEnum(FEnumProperty* Property)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		Out.InnermostId = FInnerId(GUE.Names.IndexEnum(IndexType(Property->GetEnum())));
+		FEnumId Id = GUE.Names.IndexEnum(IndexType(Property->GetEnum()));
+		Out.InnermostId = FInnerId(Id);
 		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOf(Property->GetElementSize())};
 		Out.InnermostType = FMemberBindType(Leaf);
+		GUE.Enums.Specify(Id, Leaf.Width); // UEnum doesn't know width/sizeof
 		return Out;
 	}
 

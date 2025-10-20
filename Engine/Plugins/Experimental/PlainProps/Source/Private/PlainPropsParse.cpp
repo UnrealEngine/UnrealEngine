@@ -1089,7 +1089,7 @@ FParsedEnumSchema FEnumSchemaParser::DeclareEnumSchema(
 		Enumerators.Emplace(Names.MakeName(ConstantNames[I]), ConstantValues[I]);
 	}
 
-	const FEnumDeclaration& Decl = Declarations.Declare(Id, Type, Mode, Enumerators, EEnumAliases::Strip);
+	const FEnumDeclaration& Decl = Declarations.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
 
 	return { Id, Width, Decl.GetEnumerators() };
 }
