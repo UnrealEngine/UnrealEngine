@@ -49,7 +49,9 @@ public:
 
 	// Returns the bundle state to use for assets returned by GetPreloadAssetListForGameFeature()
 	// See the Asset Manager documentation for more information about asset bundles
+	// Eventually, we should deprecate GetPreloadBundleStateForGameFeature in favor of GetPreloadBundleStateForPlugin since having the plugin name is useful
 	virtual const TArray<FName> GetPreloadBundleStateForGameFeature() const { return TArray<FName>(); }
+	virtual const TArray<FName> GetPreloadBundleStateForPlugin(const FString& PluginName) const { return GetPreloadBundleStateForGameFeature(); }
 
 	// Called to determine if this should be treated as a client, server, or both for data preloading
 	// Actions can use this to decide what to load at runtime
@@ -129,7 +131,7 @@ public:
 	//~UGameFeaturesProjectPolicies interface
 	UE_API virtual void InitGameFeatureManager() override;
 	UE_API virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const override;
-	UE_API virtual const TArray<FName> GetPreloadBundleStateForGameFeature() const override;
+	UE_API virtual const TArray<FName> GetPreloadBundleStateForPlugin(const FString& PluginName) const override;
 	//~End of UGameFeaturesProjectPolicies interface
 };
 

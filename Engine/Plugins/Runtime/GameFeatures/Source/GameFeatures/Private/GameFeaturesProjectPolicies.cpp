@@ -46,7 +46,7 @@ void UDefaultGameFeaturesProjectPolicies::GetGameFeatureLoadingMode(bool& bLoadC
 	bLoadServerData = !IsRunningClientOnly();
 }
 
-const TArray<FName> UDefaultGameFeaturesProjectPolicies::GetPreloadBundleStateForGameFeature() const
+const TArray<FName> UDefaultGameFeaturesProjectPolicies::GetPreloadBundleStateForPlugin(const FString& PluginName) const
 {
 	// By default, use the bundles corresponding to loading mode
 	bool bLoadClientData, bLoadServerData;

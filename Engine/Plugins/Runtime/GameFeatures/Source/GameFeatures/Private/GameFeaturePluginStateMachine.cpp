@@ -3646,8 +3646,10 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 
 				UpdateStateMachineDeferred();
 			});
-
-			BundleHandle = UAssetManager::Get().LoadPrimaryAssets(AssetIdsToLoad, Policy.GetPreloadBundleStateForGameFeature(), MoveTemp(LoadParams));
+			
+			FString PluginName;
+			GameFeatureToLoad->GetPluginName(PluginName);
+			BundleHandle = UAssetManager::Get().LoadPrimaryAssets(AssetIdsToLoad, Policy.GetPreloadBundleStateForPlugin(PluginName), MoveTemp(LoadParams));
 		}
 		else
 		{
