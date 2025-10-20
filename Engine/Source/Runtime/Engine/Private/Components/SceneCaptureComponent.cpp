@@ -744,7 +744,7 @@ void USceneCaptureComponent2D::TickComponent(float DeltaTime, enum ELevelTick Ti
 		return;
 	}
 
-	if (bCaptureEveryFrame)
+	if (bCaptureEveryFrame && NumTiles > 0)
 	{
 		TileID++;
 		TileID %= NumTiles;
