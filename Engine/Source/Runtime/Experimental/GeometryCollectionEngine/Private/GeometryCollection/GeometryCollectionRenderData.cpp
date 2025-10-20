@@ -790,6 +790,50 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 	if (bHasMeshData)
 	{
 		MeshResource.InitResources(Owner);
+
+#if RHI_RAYTRACING
+		if (IsRayTracingAllowed() && Owner.bSupportRayTracing && MeshDescription.NumVertices != 0)
+		{
+			PartRayTracingGeometries.SetNum(MeshDescription.SubSections.Num());
+
+			FName OwnerName = Owner.GetFName();
+
+			ENQUEUE_RENDER_COMMAND(InitGeometryCollectiomRayTracingGeometry)(
+				[this, OwnerName](FRHICommandListImmediate& RHICmdList)
+				{
+					// TODO: Combine sections using the same transform into a single BLAS
+
+					for (int32 SectionIndex = 0; SectionIndex < MeshDescription.SubSections.Num(); ++SectionIndex)
+					{
+						FRayTracingGeometryInitializer Initializer;
+						Initializer.DebugName = FDebugName(OwnerName, SectionIndex);
+						Initializer.GeometryType = RTGT_Triangles;
+						Initializer.bFastBuild = true;
+						Initializer.bAllowUpdate = false;
+						Initializer.TotalPrimitiveCount = 0;
+						Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
+
+						{
+							const FGeometryCollectionMeshElement& Section = MeshDescription.SubSections[SectionIndex];
+
+							FRayTracingGeometrySegment Segment;
+							Segment.FirstPrimitive = Section.TriangleStart;
+							Segment.VertexBuffer = MeshResource.PositionVertexBuffer.VertexBufferRHI;
+							Segment.NumPrimitives = Section.TriangleCount;
+							Segment.MaxVertices = Section.VertexEnd;
+
+							Initializer.Segments.Add(Segment);
+
+							Initializer.TotalPrimitiveCount += Section.TriangleCount;
+						}
+
+						PartRayTracingGeometries[SectionIndex].SetInitializer(MoveTemp(Initializer));
+						PartRayTracingGeometries[SectionIndex].InitResource(RHICmdList);
+					}
+				}
+				);
+		}
+#endif // RHI_RAYTRACING
 	}
 
 	if (bHasNaniteData)
@@ -809,6 +853,12 @@ void FGeometryCollectionRenderData::ReleaseResources()
 
 	if (bHasMeshData)
 	{
+		for (FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
+		{
+			PartRayTracingGeometry.ReleaseResource();
+		}
+		PartRayTracingGeometries.Empty();
+
 		MeshResource.ReleaseResources();
 	}
 

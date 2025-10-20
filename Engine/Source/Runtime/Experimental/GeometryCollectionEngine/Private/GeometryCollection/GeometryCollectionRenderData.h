@@ -8,6 +8,7 @@
 #include "Rendering/NaniteResources.h"
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
+#include "RayTracingGeometry.h"
 
 class FGeometryCollection;
 class UGeometryCollection;
@@ -155,6 +156,8 @@ public:
 
 	/** Object local bounds before any animation. */
 	FBoxSphereBounds PreSkinnedBounds = FBoxSphereBounds(ForceInitToZero);
+
+	TArray<FRayTracingGeometry> PartRayTracingGeometries;
 
 private:
 	bool bIsInitialized = false;

@@ -113,6 +113,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 	, bUseFullPrecisionUVs(false)
 	, bStripOnCook(false)
 	, bStripRenderDataOnCook(false)
+	, bSupportRayTracing(true)
 	, EnableNanite(false)
 	, bEnableNaniteFallback(false)
 	, NaniteMinimumResidencyInKB(0)
@@ -1941,6 +1942,11 @@ void UGeometryCollection::PostEditChangeProperty(struct FPropertyChangedEvent& P
 			bRebuildRenderData = true;
 		}
 		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UGeometryCollection, NaniteMinimumResidencyInKB))
+		{
+			bDoInvalidateCollection = true;
+			bRebuildRenderData = true;
+		}
+		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UGeometryCollection, bSupportRayTracing))
 		{
 			bDoInvalidateCollection = true;
 			bRebuildRenderData = true;

@@ -145,7 +145,8 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 	, bUseShaderBoneTransform(VertexFactory.UseShaderBoneTransform(Component->GetScene()->GetShaderPlatform()))
 	, bSupportsTripleBufferVertexUpload(GRHISupportsMapWriteNoOverwrite)
 #if RHI_RAYTRACING
-	, bHasRayTracingRepresentation(IsRayTracingEnabled() && Component->GetRestCollection()->RenderData->bHasMeshData && Component->GetRestCollection()->RenderData->MeshDescription.NumVertices != 0)
+	, bHasRayTracingRepresentation(IsRayTracingEnabled() && Component->GetRestCollection()->RenderData->PartRayTracingGeometries.Num() > 0)
+
 #endif
 {
 	if (!bIsNanite || bHasRayTracingRepresentation)
@@ -168,6 +169,13 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 			}
 		}
 	}
+
+#if RHI_RAYTRACING
+	if (bHasRayTracingRepresentation)
+	{
+		PartRayTracingGeometries = Component->GetRestCollection()->RenderData->PartRayTracingGeometries;
+	}
+#endif
 
 	PreSkinnedBounds = Component->GetRestCollection()->RenderData->PreSkinnedBounds;
 
@@ -240,12 +248,6 @@ void FGeometryCollectionSceneProxyBase::DestroyRenderThreadResources()
 #if RHI_RAYTRACING
 	if (bHasRayTracingRepresentation)
 	{
-		for (FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
-		{
-			PartRayTracingGeometry.ReleaseResource();
-		}
-		PartRayTracingGeometries.Empty();
-
 		RayTracingGeometry.ReleaseResource();
 		RayTracingDynamicVertexBuffer.Release();
 	}
@@ -443,51 +445,9 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 	{
 		// release combined geometry since will use part geometries
 		RayTracingGeometry.ReleaseResource();
-
-		// TODO: Combine sections using the same transform into a single BLAS
-
-		if (PartRayTracingGeometries.IsEmpty())
-		{
-			PartRayTracingGeometries.SetNum(InSectionArray.Num());
-
-			for (int32 SectionIndex = 0; SectionIndex < InSectionArray.Num(); ++SectionIndex)
-			{
-				FRayTracingGeometryInitializer Initializer;
-				Initializer.DebugName = FDebugName(FName("GeometryCollectionPart"), SectionIndex);
-				Initializer.GeometryType = RTGT_Triangles;
-				Initializer.bFastBuild = true;
-				Initializer.bAllowUpdate = false;
-				Initializer.TotalPrimitiveCount = 0;
-				Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
-
-				{
-					const FGeometryCollectionMeshElement& Section = InSectionArray[SectionIndex];
-
-					FRayTracingGeometrySegment Segment;
-					Segment.FirstPrimitive = Section.TriangleStart;
-					Segment.VertexBuffer = MeshResource.PositionVertexBuffer.VertexBufferRHI;
-					Segment.NumPrimitives = Section.TriangleCount;
-					Segment.MaxVertices = Section.VertexEnd;
-
-					Initializer.Segments.Add(Segment);
-
-					Initializer.TotalPrimitiveCount += Section.TriangleCount;
-				}
-
-				PartRayTracingGeometries[SectionIndex].SetInitializer(MoveTemp(Initializer));
-				PartRayTracingGeometries[SectionIndex].InitResource(RHICmdList);
-			}
-		}
 	}
 	else
 	{
-		// release part geometries since will use combined geometry
-		for (FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
-		{
-			PartRayTracingGeometry.ReleaseResource();
-		}
-		PartRayTracingGeometries.Empty();
-
 		// initialize combined geometry if necessary
 		if (!RayTracingGeometry.IsInitialized())
 		{
@@ -587,6 +547,8 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 	if (RayTracingGeometry.IsValid())
 	{
+		check(!bUseSubSections);
+
 		// Render dynamic objects
 		if (!VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 		{
@@ -671,47 +633,51 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
 		}
 	}
-
-	for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
+	else
 	{
-		const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+		check(bUseSubSections);
 
-		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
-		RayTracingInstance.InstanceTransforms.Emplace(FMatrix(DynamicData->Transforms[Section.TransformIndex]) * LocalToWorld);
-
+		for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
 		{
-			FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
-			Mesh.bWireframe = bWireframe;
-			Mesh.SegmentIndex = 0;
-			Mesh.VertexFactory = &VertexFactory;
-			Mesh.MaterialRenderProxy = MaterialProxies[SectionIndex];
-			Mesh.LODIndex = LODIndex;
-			Mesh.bDisableBackfaceCulling = true;
-			Mesh.Type = PT_TriangleList;
-			Mesh.DepthPriorityGroup = SDPG_World;
-			Mesh.bCanApplyViewModeOverrides = true;
+			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
 
-			FMeshBatchElement& BatchElement = Mesh.Elements[0];
-			BatchElement.IndexBuffer = &MeshResource.IndexBuffer;
-			BatchElement.PrimitiveUniformBuffer = UniformBuffer;
-			BatchElement.FirstIndex = Section.TriangleStart * 3;
-			BatchElement.NumPrimitives = Section.TriangleCount;
-			BatchElement.MinVertexIndex = Section.VertexStart;
-			BatchElement.MaxVertexIndex = Section.VertexEnd;
-			BatchElement.NumInstances = 1;
+			FRayTracingInstance RayTracingInstance;
+			RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
+			RayTracingInstance.InstanceTransforms.Emplace(FMatrix(DynamicData->Transforms[Section.TransformIndex]) * LocalToWorld);
 
-			//#TODO: bone color, bone selection and render bound?
-		}
-
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-		{
-			if ((VisibilityMap & (1 << ViewIndex)) == 0)
 			{
-				continue;
+				FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
+				Mesh.bWireframe = bWireframe;
+				Mesh.SegmentIndex = 0;
+				Mesh.VertexFactory = &VertexFactory;
+				Mesh.MaterialRenderProxy = MaterialProxies[SectionIndex];
+				Mesh.LODIndex = LODIndex;
+				Mesh.bDisableBackfaceCulling = true;
+				Mesh.Type = PT_TriangleList;
+				Mesh.DepthPriorityGroup = SDPG_World;
+				Mesh.bCanApplyViewModeOverrides = true;
+
+				FMeshBatchElement& BatchElement = Mesh.Elements[0];
+				BatchElement.IndexBuffer = &MeshResource.IndexBuffer;
+				BatchElement.PrimitiveUniformBuffer = UniformBuffer;
+				BatchElement.FirstIndex = Section.TriangleStart * 3;
+				BatchElement.NumPrimitives = Section.TriangleCount;
+				BatchElement.MinVertexIndex = Section.VertexStart;
+				BatchElement.MaxVertexIndex = Section.VertexEnd;
+				BatchElement.NumInstances = 1;
+
+				//#TODO: bone color, bone selection and render bound?
 			}
 
-			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+			{
+				if ((VisibilityMap & (1 << ViewIndex)) == 0)
+				{
+					continue;
+				}
+
+				Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+			}
 		}
 	}
 }

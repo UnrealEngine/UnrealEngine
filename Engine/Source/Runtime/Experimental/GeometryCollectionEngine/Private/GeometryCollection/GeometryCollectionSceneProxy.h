@@ -220,7 +220,7 @@ private:
 	FRayTracingGeometry RayTracingGeometry;
 	FRWBuffer RayTracingDynamicVertexBuffer;
 
-	TArray<FRayTracingGeometry> PartRayTracingGeometries;
+	TConstArrayView<FRayTracingGeometry> PartRayTracingGeometries;
 #endif
 
 	bool bRenderResourcesCreated = false;

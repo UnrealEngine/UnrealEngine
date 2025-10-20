@@ -626,6 +626,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	bool bStripRenderDataOnCook;
 
+	/**
+	 * If true, a ray tracing acceleration structure will be built for this geometry collection and it may be used in ray tracing effects
+	 */
+	UPROPERTY(EditAnywhere, Category = "Rendering")
+	uint8 bSupportRayTracing : 1;
+
 	/** Custom class type that will be used to render the geometry collection instead of using the native rendering. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (MustImplement = "/Script/GeometryCollectionEngine.GeometryCollectionExternalRenderInterface"))
 	TObjectPtr<UClass> CustomRendererType;
