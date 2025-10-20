@@ -1472,6 +1472,7 @@ public:
 
 	inline void ClearErrorFlags()
 	{
+		bIsNotInstalled = false;
 		bIsMissing = false;
 		bHasFailed = false;
 	}
