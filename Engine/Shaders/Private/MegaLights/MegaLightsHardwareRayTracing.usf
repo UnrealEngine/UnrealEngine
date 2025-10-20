@@ -80,35 +80,30 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			NearFieldMaxTraceDistance,
 			NearFieldMaxTraceDistanceDitherScale);
 
+		const bool bRayEntersSurface = dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f;
+		const bool bTransmissionRay = LightSampleRay.IsTransmission() && bRayEntersSurface;
+		const bool bFlipNormalBiasDirection = LightSampleRay.IsTwoSided() && bRayEntersSurface;
+
 		const float MaxTraceDistance = LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData);
 
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.Direction = LightSampleTrace.Direction;
-		Ray.TMin = max(LightSampleRay.RayDistance - RayTracingPullbackBias, RayTracingBias);
+		Ray.TMin = max(LightSampleRay.RayDistance - RayTracingPullbackBias, bTransmissionRay ? 0.0f : RayTracingBias);
 		Ray.TMax = max(Ray.TMin, min(MaxTraceDistance, ClippedNearFieldMaxTraceDistance));
 
-		const bool bRayEntersSurface = dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f;
-
-		// Thin two-sided requires tracing behind the object
-		bool bFlipNormalBiasDirection = false;
-		if (LightSampleRay.IsTwoSided() && bRayEntersSurface)
+		if (bTransmissionRay)
 		{
-			bFlipNormalBiasDirection = true;
-		}
-
-		ApplyPositionBias(Ray.Origin, Ray.Direction, bFlipNormalBiasDirection ? -SceneWorldNormal : SceneWorldNormal, RayTracingNormalBias);
-
-		// Estimating transmission distance requires inverting the ray and tracing from the light source towards the surface
-		bool bTransmissionRay = false;
-		if (LightSampleRay.IsTransmission() && bRayEntersSurface)
-		{
-			bTransmissionRay = true;
-
+			// Estimating transmission distance requires inverting the ray and tracing from the light source towards the surface
 			Ray.Origin = Ray.Origin + LightSampleTrace.Direction * Ray.TMax;
 			Ray.Direction = -Ray.Direction;
 			Ray.TMax = Ray.TMax - Ray.TMin;
 			Ray.TMin = 0.0f;
+		}
+		else
+		{
+			// Thin two-sided requires tracing behind the object
+			ApplyPositionBias(Ray.Origin, Ray.Direction, bFlipNormalBiasDirection ? -SceneWorldNormal : SceneWorldNormal, RayTracingNormalBias);
 		}
 
 		FRayCone RayCone = (FRayCone)0;
@@ -288,6 +283,9 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Print(DebugContext, TEXT("HardwareRayTrace"), FontTitle);
 			Newline(DebugContext);
 
+			Print(DebugContext, TEXT("bFlipNormalBiasDirection: "));
+			Print(DebugContext, bFlipNormalBiasDirection ? 1u : 0u, FontValue);
+			Newline(DebugContext);
 			Print(DebugContext, TEXT("bTransmissionRay   : "));
 			Print(DebugContext, bTransmissionRay ? 1u : 0u, FontValue);
 			Newline(DebugContext);
