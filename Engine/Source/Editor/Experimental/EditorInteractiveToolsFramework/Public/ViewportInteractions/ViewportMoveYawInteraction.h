@@ -32,6 +32,9 @@ public:
 	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
 	UE_API virtual bool CanBeActivated(const FInputDeviceState& InInputDeviceState = FInputDeviceState()) const override;
 	//~ End UViewportDragInteraction
+
+protected:
+	virtual TArray<FEditorModeID> GetUnsupportedModes() const override;
 };
 
 #undef UE_API

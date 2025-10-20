@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportInteractions/ViewportMoveYawInteraction.h"
+
+#include "EditorModes.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -78,4 +80,10 @@ bool UViewportMoveYawInteraction::CanBeActivated(const FInputDeviceState& InInpu
 	}
 
 	return false;
+}
+
+TArray<FEditorModeID> UViewportMoveYawInteraction::GetUnsupportedModes() const
+{
+	const TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape, FBuiltinEditorModes::EM_Foliage };
+	return UnsupportedModes;
 }
