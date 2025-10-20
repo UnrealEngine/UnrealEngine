@@ -5,7 +5,6 @@
 #include <cstdlib>
 
 #include <filesystem>
-#include <ctime>
 #include <chrono>
 
 #ifdef _WIN32
@@ -112,17 +111,8 @@ std::string GetUsername() {
 JsonElement WriteFileinfo() {
     std::string username, currentTime;
     try {
-        auto ctime = std::chrono::system_clock::now();
-        std::time_t timet = std::chrono::system_clock::to_time_t(ctime);
-        #ifdef _MSC_VER
-            #pragma warning(push)
-            #pragma warning(disable:4996)
-        #endif
-        currentTime = std::ctime(&timet);
-        #ifdef _MSC_VER
-            #pragma warning(pop)
-        #endif
-        currentTime.pop_back();
+		const auto now  = floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		currentTime = std::format("{:%a %b %e %H:%M:%S %Y UTC}", now);
         username = GetUsername();
     } catch (std::exception& e) {
         std::string errmsg = "Failure to write camera data to json. Cannot Get username and/or current time. Error: " +
