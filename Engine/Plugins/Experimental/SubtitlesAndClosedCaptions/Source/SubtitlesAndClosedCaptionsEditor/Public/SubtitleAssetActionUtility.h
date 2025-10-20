@@ -15,7 +15,7 @@ class USubtitleAssetActionUtility : public UAssetActionUtility
 public:
 	USubtitleAssetActionUtility();
 
-	UFUNCTION(CallInEditor)
+	UFUNCTION(CallInEditor, Category="Sound Base|Subtitles")
 	void ConvertBasicOverlaysToSubtitles();
 
 

@@ -19,12 +19,12 @@ private:
 public:
 	USubtitleMigrationUtility();
 
-	UFUNCTION(CallInEditor)
+	UFUNCTION(CallInEditor, Category = "Sound Base|Subtitles")
 	void AddBlankSubtitle();
 
-	UFUNCTION(CallInEditor)
+	UFUNCTION(CallInEditor, Category = "Sound Base|Subtitles")
 	void RemoveLegacySubtitles();
 
-	UFUNCTION(CallInEditor)
+	UFUNCTION(CallInEditor, Category = "Sound Base|Subtitles")
 	void ConvertLegacySubtitles();
 };
