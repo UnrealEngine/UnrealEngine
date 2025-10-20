@@ -1646,7 +1646,7 @@ namespace UnrealBuildTool
 		/// remain in their same relative order within the original Nodes sequence.
 		/// </summary>
 		/// <param name="NodeList">The list of nodes to sort.</param>
-		public static List<UEBuildModule> StableTopologicalSort(List<UEBuildModule> NodeList)
+		public static UEBuildModule[] StableTopologicalSort(List<UEBuildModule> NodeList)
 		{
 			int nodeCount = NodeList.Count;
 			if (nodeCount <= 1)
@@ -1655,7 +1655,7 @@ namespace UnrealBuildTool
 			}
 
 			// Use default equality (same as the old code)
-			Dictionary<UEBuildModule, int> indexOf = new (nodeCount);
+			Dictionary<UEBuildModule, int> indexOf = new(nodeCount);
 			for (int i = 0; i < nodeCount; i++)
 			{
 				indexOf[NodeList[i]] = i;
@@ -1677,7 +1677,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			List<int> outIdx = new (nodeCount);
+			List<int> outIdx = new(nodeCount);
 			for (int i = 0; i < nodeCount; i++)
 			{
 				int insertAt = outIdx.Count;
@@ -1709,93 +1709,10 @@ namespace UnrealBuildTool
 				outIdx.Insert(insertAt, i);
 			}
 
-			List<UEBuildModule> ordered = new (nodeCount);
+			UEBuildModule[] ordered = new UEBuildModule[nodeCount];
+			int counter = 0;
 			foreach (int idx in outIdx)
-				ordered.Add(NodeList[idx]);
-
-			#if false
-			// THIS IS THE OLD CODE
-			{
-				int NodeCount = NodeList.Count;
-
-				// For each Node in NodeList, populated with the full circular dependency list from
-				// Node.GetAllDependencyModules()
-				List<Task<HashSet<UEBuildModule>>> NodeDependencies = new List<Task<HashSet<UEBuildModule>>>(NodeCount);
-				// Used to populate an element of NodeDependencies
-				HashSet<UEBuildModule> FetchDependencies(int NodeIndex)
-				{
-					HashSet<UEBuildModule> Dependencies = new HashSet<UEBuildModule>();
-					NodeList[NodeIndex].GetAllDependencyModules(new List<UEBuildModule>(), Dependencies, true, true, false);
-					return Dependencies;
-				}
-
-				// For each Node in NodeList, populated with the nodes with a lower index in NodeList that Node depends on
-				List<Task<HashSet<UEBuildModule>>> PrecedingDependents = new List<Task<HashSet<UEBuildModule>>>(NodeCount);
-				HashSet<UEBuildModule> ComputePrecedingDependents(int NodeIndex)
-				{
-					HashSet<UEBuildModule> Results = new HashSet<UEBuildModule>();
-
-					UEBuildModule Node = NodeList[NodeIndex];
-					HashSet<UEBuildModule> Dependencies = NodeDependencies[NodeIndex].Result;
-
-					for (int I = 0; I < NodeIndex; ++I)
-					{
-						if (NodeDependencies[I].Result.Contains(Node) && !Dependencies.Contains(NodeList[I]))
-						{
-							Results.Add(NodeList[I]);
-						}
-					}
-
-					return Results;
-				}
-
-				for (int I = 0; I < NodeCount; ++I)
-				{
-					int LocalI = I;
-					NodeDependencies.Add(Task.Run(() => FetchDependencies(LocalI)));
-					PrecedingDependents.Add(Task.Run(() => ComputePrecedingDependents(LocalI)));
-				}
-
-				List<UEBuildModule> Out = new List<UEBuildModule>(NodeCount);
-				// Write the ordered output			
-				for (int Index1 = 0; Index1 != NodeCount; ++Index1)
-				{
-					UEBuildModule Node1 = NodeList[Index1];
-					HashSet<UEBuildModule> NodesThatDependOnNode1 = PrecedingDependents[Index1].Result;
-					Out.Add(Node1);
-
-					if (NodesThatDependOnNode1.Count == 0)
-					{
-						continue;
-					}
-
-					for (int Index2 = 0; Index2 != Index1; ++Index2)
-					{
-						UEBuildModule Node2 = Out[Index2];
-
-						if (NodesThatDependOnNode1.Contains(Node2))
-						{
-							// Rotate element at Index1 into position at Index2
-							for (int Index3 = Index1; Index3 != Index2;)
-							{
-								--Index3;
-								Out[Index3 + 1] = Out[Index3];
-							}
-
-							Out[Index2] = Node1;
-
-							// Break out of this loop, because this iteration must have covered all existing cases
-							// involving the node formerly at position Index1
-							break;
-						}
-					}
-				}
-				if (!ordered.SequenceEqual(Out))
-				{
-					throw new Exception("Sorting diff!!!");
-				}
-			}
-			#endif
+				ordered[counter++] = NodeList[idx];
 
 			return ordered;
 		}
