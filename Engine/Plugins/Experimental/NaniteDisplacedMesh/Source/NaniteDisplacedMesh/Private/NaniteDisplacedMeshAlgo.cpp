@@ -271,10 +271,10 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 
 	// START - MESH PREPARE
 	const int32 Map0MaskUV = Parameters.DisplacementMaps.IsValidIndex(0) ? Parameters.DisplacementMaps[0].MaskUVChannel : 1;
-	int32 SanitizedMaskUV = FMath::IsWithin(Map0MaskUV, static_cast<int32>(INDEX_NONE), Verts.UVs.Num()) ? Map0MaskUV : 1;
+	const int32 SanitizedMaskUV = FMath::IsWithin(Map0MaskUV, static_cast<int32>(INDEX_NONE), Verts.UVs.Num()) ? Map0MaskUV : 1;
 
 	TArray<FVector3f> VertDisplacements;
-	if (Verts.UVs.Num() > 1)
+	if (Verts.UVs.IsValidIndex(SanitizedMaskUV) || SanitizedMaskUV == INDEX_NONE)
 	{
 		TArray<uint32> VertSamples;
 		VertSamples.SetNumZeroed(Verts.Position.Num());
