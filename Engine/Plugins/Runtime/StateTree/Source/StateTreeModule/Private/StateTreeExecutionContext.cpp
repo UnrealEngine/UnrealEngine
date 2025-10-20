@@ -2256,6 +2256,9 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 	TArray<FConstStructView, FNonconcurrentLinearArrayAllocator> InstanceStructs;
 	InstanceStructs.Reserve(EstimatedNumStructs);
 
+	// Temporaries that are moved to the new instance data buffer.
+	// Node instance data are moved in EnterState when the ActiveNodeIndex is incremented.
+	// The array is clear at the end of EnterState.
 	TArray<FInstancedStruct*, FNonconcurrentLinearArrayAllocator> TempInstanceStructs;
 	TempInstanceStructs.Reserve(EstimatedNumStructs);
 
@@ -2330,10 +2333,6 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 						const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
 						const FConstStructView EvalInstanceData = CurrentStateTree->DefaultInstanceData.GetStruct(Eval.InstanceTemplateIndex.Get());
 						InstanceStructs[BaseIndex + Eval.InstanceDataHandle.GetIndex()] = EvalInstanceData;
-						if (!bIsFrameCommon)
-						{
-							TempInstanceStructs[BaseIndex + Eval.InstanceDataHandle.GetIndex()] = FindInstanceTempData(CurrentFrameID, Eval.InstanceDataHandle);
-						}
 					}
 
 					// Global tasks
@@ -2342,10 +2341,6 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
 						const FConstStructView TaskInstanceData = CurrentStateTree->DefaultInstanceData.GetStruct(Task.InstanceTemplateIndex.Get());
 						InstanceStructs[BaseIndex + Task.InstanceDataHandle.GetIndex()] = TaskInstanceData;
-						if (!bIsFrameCommon)
-						{
-							TempInstanceStructs[BaseIndex + Task.InstanceDataHandle.GetIndex()] = FindInstanceTempData(CurrentFrameID, Task.InstanceDataHandle);
-						}
 					}
 
 					if (bIsFrameCommon)
@@ -2474,10 +2469,6 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
 						const FConstStructView TaskInstanceData = CurrentStateTree->DefaultInstanceData.GetStruct(Task.InstanceTemplateIndex.Get());
 						InstanceStructs[CurrentFrameBaseIndex + Task.InstanceDataHandle.GetIndex()] = TaskInstanceData;
-						if (!bIsStateCommon)
-						{
-							TempInstanceStructs[CurrentFrameBaseIndex + Task.InstanceDataHandle.GetIndex()] = FindInstanceTempData(CurrentFrameID, Task.InstanceDataHandle);
-						}
 					}
 
 					if (bIsStateCommon)
@@ -2517,8 +2508,57 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 	InstanceData.Append(Owner,
 		MakeArrayView(InstanceStructs.GetData() + NumCommonInstanceData, InstanceStructs.Num() - NumCommonInstanceData),
 		MakeArrayView(TempInstanceStructs.GetData() + NumCommonInstanceData, TempInstanceStructs.Num() - NumCommonInstanceData));
+}
 
-	InstanceData.ResetTemporaryInstances();
+FStateTreeDataView FStateTreeExecutionContext::MoveTemporaryToInstance(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle)
+{
+	check(Handle.GetSource() == EStateTreeDataSourceType::ActiveInstanceData
+		|| Handle.GetSource() == EStateTreeDataSourceType::ActiveInstanceDataObject
+		|| Handle.GetSource() == EStateTreeDataSourceType::GlobalInstanceData
+		|| Handle.GetSource() == EStateTreeDataSourceType::GlobalInstanceDataObject);
+
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::ExecutionContext;
+	using namespace UE::StateTree::ExecutionContext::Private;
+
+	TArrayView<FStateTreeTemporaryInstanceData> TempInstances = Storage.GetMutableTemporaryInstances();
+	auto FindInstanceTempData = [&TempInstances](FActiveFrameID FrameID, FStateTreeDataHandle DataHandle)
+		{
+			FStateTreeTemporaryInstanceData* TempData = TempInstances.FindByPredicate([&FrameID, &DataHandle](const FStateTreeTemporaryInstanceData& Data)
+				{
+					return Data.FrameID == FrameID && Data.DataHandle == DataHandle;
+				});
+			return TempData ? &TempData->Instance : nullptr;
+		};
+
+	FStateTreeDataView Struct = UE::StateTree::InstanceData::GetDataView(Storage, nullptr, nullptr, CurrentFrame, Handle.ToStructSource());
+	FInstancedStruct* Source = FindInstanceTempData(CurrentFrame.FrameID, Handle);
+
+	if (Struct.IsValid())
+	{
+		// ToStructSource should have converted it to FStateTreeInstanceObjectWrapper
+		check(Struct.GetStruct() && Cast<const UClass>(Struct.GetStruct()) == nullptr);
+
+		if (Source && Source->IsValid())
+		{
+			check(Struct.GetStruct() == Source->GetScriptStruct());
+
+			FMemory::Memswap(Struct.GetMutableMemory(), Source->GetMutableMemory(), Struct.GetStruct()->GetStructureSize());
+			Source->Reset();
+		}
+		else if (Struct.GetStruct()->IsChildOf(FStateTreeInstanceObjectWrapper::StaticStruct()))
+		{
+			FStateTreeInstanceObjectWrapper* Wrapper = Struct.GetMutablePtr<FStateTreeInstanceObjectWrapper>();
+			if (Wrapper->InstanceObject)
+			{
+				const bool bDuplicate = true;
+				Wrapper->InstanceObject = UE::StateTree::InstanceData::Private::CopyNodeInstance(Wrapper->InstanceObject, &Owner, bDuplicate);
+			}
+			Struct = FStateTreeDataView(Wrapper->InstanceObject);
+		}
+	}
+
+	return Struct;
 }
 
 FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle)
@@ -3375,6 +3415,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_EnterState);
 
+	ON_SCOPE_EXIT{ InstanceData.ResetTemporaryInstances(); };
+
 	if (!ArgsPtr.IsValid())
 	{
 		TSharedPtr<FSelectStateResult> EmptySelectStateResult;
@@ -3461,17 +3503,27 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 			CurrentFrame.ActiveTasksStatus = FrameInfo ? FStateTreeTasksCompletionStatus(*FrameInfo) : FStateTreeTasksCompletionStatus();
 		}
 
-		if (bIsCurrentFrameNew && !bFrameAdded && !CurrentFrame.bHaveEntered)
+		if (bIsCurrentFrameNew)
 		{
-			// EnterState on Changed global was called during selection with StartTemporaryEvaluatorsAndGlobalTasks
-			CurrentTransition.CurrentState = FStateTreeStateHandle::Invalid;
-			CurrentTransition.ChangeType = EStateTreeStateChangeType::Sustained;
-
-			EStateTreeRunStatus GlobalTaskRunStatus = StartGlobalsForFrameOnActiveInstances(CurrentParentFrame, CurrentFrame, CurrentTransition);
-			Result = GetPriorityRunStatus(Result, GlobalTaskRunStatus);
-			if (Result == EStateTreeRunStatus::Failed)
+			if (!bFrameAdded && !CurrentFrame.bHaveEntered)
 			{
-				break;
+				// EnterState on Changed global was called during selection with StartTemporaryEvaluatorsAndGlobalTasks
+				CurrentTransition.CurrentState = FStateTreeStateHandle::Invalid;
+				CurrentTransition.ChangeType = EStateTreeStateChangeType::Sustained;
+
+				constexpr bool bOnActiveInstances = true;
+				constexpr bool bMoveFromTemporary = true;
+				EStateTreeRunStatus GlobalTaskRunStatus = StartGlobalsForFrameInternal<bOnActiveInstances, bMoveFromTemporary>(CurrentParentFrame, CurrentFrame, CurrentTransition);
+				Result = GetPriorityRunStatus(Result, GlobalTaskRunStatus);
+				if (Result == EStateTreeRunStatus::Failed)
+				{
+					break;
+				}
+			}
+			else
+			{
+				// New frame might have temporaries that need to move.
+				MoveGlobalTemporariesToInstances(CurrentFrame);
 			}
 		}
 
@@ -3535,7 +3587,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 			{
 				const int32 AssetTaskIndex = CurrentState.TasksBegin + StateTaskIndex;
 				const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[AssetTaskIndex].Get<const FStateTreeTaskBase>();
-				const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+				const FStateTreeDataView TaskInstanceView = MoveTemporaryToInstance(CurrentFrame, Task.InstanceDataHandle);
 
 				// Ignore disabled task
 				if (Task.bTaskEnabled == false)
@@ -4014,19 +4066,44 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasksForF
 	return Result;
 }
 
+void FStateTreeExecutionContext::MoveGlobalTemporariesToInstances(FStateTreeExecutionFrame& Frame)
+{
+	TNotNull<const UStateTree*> CurrentStateTree = Frame.StateTree;
+
+	// Move evaluators
+	const int32 EvaluatorsEnd = CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum;
+	for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < EvaluatorsEnd; ++EvalIndex)
+	{
+		const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
+		MoveTemporaryToInstance(Frame, Eval.InstanceDataHandle);
+	}
+
+	// Start Global tasks
+	// Only move data for tasks that successfully create their EnterState.
+	const int32 ActiveNodeIndexMax = Frame.ActiveNodeIndex.IsValid() ? Frame.ActiveNodeIndex.AsInt32() + 1 : 0;
+	const int32 AssetTaskMax = FMath::Min(ActiveNodeIndexMax, static_cast<int32>(CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum));
+	for (int32 AssetTaskIndex = CurrentStateTree->GlobalTasksBegin; AssetTaskIndex < AssetTaskMax; ++AssetTaskIndex)
+	{
+		const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[AssetTaskIndex].Get<const FStateTreeTaskBase>();
+		MoveTemporaryToInstance(Frame, Task.InstanceDataHandle);
+	}
+}
+
 EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition)
 {
 	constexpr bool bOnActiveInstances = true;
-	return StartGlobalsForFrameInternal<bOnActiveInstances>(ParentFrame, Frame, Transition);
+	constexpr bool bMoveFromTemporary = false;
+	return StartGlobalsForFrameInternal<bOnActiveInstances, bMoveFromTemporary>(ParentFrame, Frame, Transition);
 }
 
 EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameWithValidation(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition)
 {
 	constexpr bool bOnActiveInstances = false;
-	return StartGlobalsForFrameInternal<bOnActiveInstances>(ParentFrame, Frame, Transition);
+	constexpr bool bMoveFromTemporary = false;
+	return StartGlobalsForFrameInternal<bOnActiveInstances, bMoveFromTemporary>(ParentFrame, Frame, Transition);
 }
 
-template<bool bOnActiveInstances>
+template<bool bOnActiveInstances, bool bMoveFromTemporary>
 EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame, FStateTreeTransitionResult& Transition)
 {
 	if (!CurrentFrame.bIsGlobalFrame)
@@ -4056,9 +4133,20 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 	for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < EvaluatorsEnd; ++EvalIndex)
 	{
 		const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-		FStateTreeDataView EvalInstanceView = bOnActiveInstances
-			? GetDataView(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle)
-			: GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
+		FStateTreeDataView EvalInstanceView;
+		if constexpr (bMoveFromTemporary)
+		{
+			EvalInstanceView = MoveTemporaryToInstance(CurrentFrame, Eval.InstanceDataHandle);
+		}
+		else if constexpr (bOnActiveInstances)
+		{
+			EvalInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
+		}
+		else
+		{
+			EvalInstanceView = GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
+		}
+
 		if constexpr (!bOnActiveInstances)
 		{
 			if (!EvalInstanceView.IsValid())
@@ -4114,6 +4202,12 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 		const int32 AssetTaskIndex = CurrentStateTree->GlobalTasksBegin + GlobalTaskIndex;
 		const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[AssetTaskIndex].Get<const FStateTreeTaskBase>();
 
+		FStateTreeDataView TaskDataView;
+		if constexpr (bMoveFromTemporary)
+		{
+			TaskDataView = MoveTemporaryToInstance(CurrentFrame, Task.InstanceDataHandle);
+		}
+
 		// Ignore disabled task
 		if (Task.bTaskEnabled == false)
 		{
@@ -4121,9 +4215,12 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 			continue;
 		}
 
-		FStateTreeDataView TaskDataView = bOnActiveInstances
-			? GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle)
-			: GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+		if constexpr (!bMoveFromTemporary)
+		{
+			TaskDataView = bOnActiveInstances
+				? GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle)
+				: GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+		}
 		if constexpr (!bOnActiveInstances)
 		{
 			if (!TaskDataView.IsValid())

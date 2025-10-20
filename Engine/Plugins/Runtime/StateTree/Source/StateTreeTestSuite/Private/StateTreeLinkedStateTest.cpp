@@ -4,6 +4,7 @@
 #include "StateTreeTestBase.h"
 #include "StateTreeTestTypes.h"
 
+#include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeCompiler.h"
@@ -1488,6 +1489,143 @@ struct FStateTreeTest_Linked_GlobalParameter : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Linked_GlobalParameter, "System.StateTree.LinkedAsset.GlobalParameter");
+
+struct FStateTreeTest_Linked_AccessGlobalInstanceData : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//	Root
+		//		State1
+		//			State2 (linked Tree2)
+		//Tree 2 (with global tasks)
+		//	Root
+
+		FSimpleDelegate State1OnEnter;
+		bool bDelegateCalled = false;
+
+		// Tree 2
+		UStateTree& StateTree2 = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
+
+			// Global tasks
+			TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask1 = EditorData2.AddGlobalTask<FTestTask_PrintValue>("Tree2GlobalTask1");
+			{
+				GlobalTask1.GetInstanceData().Value = 77;
+			}
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask2 = EditorData2.AddGlobalTask<FTestTask_PrintValue>("Tree2GlobalTask2");
+				GlobalTask2.GetInstanceData().Value = 88;
+				GlobalTask2.GetNode().CustomEnterStateFunc = [this, &State1OnEnter, &bDelegateCalled](FStateTreeExecutionContext& ExecContext, const FTestTask_PrintValue* Node)
+					{
+						FTestTask_PrintValue::FInstanceDataType& InstanceData = ExecContext.GetInstanceData<FTestTask_PrintValue::FInstanceDataType>(*Node);
+						if (!GetTestRunner().TestTrue(TEXT("Tree2GlobalTask2 instance data is not 88"), InstanceData.Value == 88))
+						{
+							return;
+						}
+						State1OnEnter.BindLambda([this, &bDelegateCalled, WeakContext = ExecContext.MakeWeakExecutionContext()]()
+							{
+								FStateTreeStrongReadOnlyExecutionContext StrongContext = WeakContext.MakeStrongReadOnlyExecutionContext();
+								const FTestTask_PrintValue::FInstanceDataType* InstanceData = StrongContext.GetInstanceDataPtr<const FTestTask_PrintValue::FInstanceDataType>();
+								if (!GetTestRunner().TestTrue(TEXT("Tree2GlobalTask2 instance data is nullptr"), InstanceData != nullptr))
+								{
+									return;
+								}
+								if (!GetTestRunner().TestTrue(TEXT("Tree2GlobalTask2 instance data is not 88"), InstanceData && InstanceData->Value == 88))
+								{
+									return;
+								}
+								bDelegateCalled = true;
+							});
+
+					};
+			}
+
+			UStateTreeState& Root = EditorData2.AddSubTree("Tree2StateRoot");
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root.AddTask<FTestTask_PrintValue>("Tree2StateRootTask1");
+				Task1.GetInstanceData().Value = 99;
+			}
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler2(Log);
+			const bool bResult2 = Compiler2.Compile(StateTree2);
+			AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult2);
+		}
+
+		// Tree 1
+		UStateTree& StateTree1 = NewStateTree();
+		FGuid Tree1GlobalParameter_ValueID_Int;
+		{
+			UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+
+			// Global tasks
+			TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask1 = EditorData1.AddGlobalTask<FTestTask_PrintValue>("Tree1GlobalTask1");
+			{
+				GlobalTask1.GetInstanceData().Value = 11;
+			}
+
+			UStateTreeState& Root = EditorData1.AddSubTree("Tree1StateRoot");
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root.AddTask<FTestTask_PrintValue>("Tree1StateRootTask1");
+				Task1.GetInstanceData().Value = 22;
+			}
+			{
+				UStateTreeState& State1 = Root.AddChildState("Tree1State1");
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Tree1State1Task1");
+				Task1.GetInstanceData().Value = 33;
+				Task1.GetNode().CustomEnterStateFunc = [this, &State1OnEnter](FStateTreeExecutionContext& ExecContext, const FTestTask_PrintValue* Node)
+					{
+						FTestTask_PrintValue::FInstanceDataType& InstanceData = ExecContext.GetInstanceData<FTestTask_PrintValue::FInstanceDataType>(*Node);
+						if (!GetTestRunner().TestTrue(TEXT("Tree1State1Task1 instance data is not 33"), InstanceData.Value == 33))
+						{
+							return;
+						}
+						State1OnEnter.ExecuteIfBound();
+					};
+				{
+					UStateTreeState& State2 = State1.AddChildState("Tree1State2", EStateTreeStateType::LinkedAsset);
+					State2.SetLinkedStateAsset(&StateTree2);
+				}
+			}
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler1(Log);
+			const bool bResult1 = Compiler1.Compile(StateTree1);
+			AITEST_TRUE(TEXT("StateTree1 should get compiled"), bResult1);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		{
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+		}
+		{
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State1", "Tree1State2", "Tree2StateRoot"));
+			AITEST_TRUE(TEXT("Start should enter Tree1GlobalTask1"), Exec.Expect("Tree1GlobalTask1", TEXT("EnterState11")));
+			AITEST_TRUE(TEXT("Start should enter Tree1StateRootTask1"), Exec.Expect("Tree1StateRootTask1", TEXT("EnterState22")));
+			AITEST_TRUE(TEXT("Start should enter Tree1State1Task1"), Exec.Expect("Tree1State1Task1", TEXT("EnterState33")));
+			AITEST_TRUE(TEXT("Start should enter Tree2GlobalTask1"), Exec.Expect("Tree2GlobalTask1", TEXT("EnterState77")));
+			AITEST_TRUE(TEXT("Start should enter Tree2GlobalTask2"), Exec.Expect("Tree2GlobalTask2", TEXT("EnterState88")));
+			AITEST_TRUE(TEXT("Start should enter Tree2StateRootTask1"), Exec.Expect("Tree2StateRootTask1", TEXT("EnterState99")));
+
+			AITEST_TRUE(TEXT("Start should enter bDelegateCalled"), bDelegateCalled);
+			Exec.LogClear();
+		}
+		{
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Linked_AccessGlobalInstanceData, "System.StateTree.LinkedAsset.AccessGlobalInstanceData");
 
 struct FStateTreeTest_Linked_FinishGlobalTasks : FStateTreeTestBase
 {

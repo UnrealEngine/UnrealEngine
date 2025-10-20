@@ -988,7 +988,10 @@ protected:
 	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(float DeltaTime, bool bTickGlobalTasks, int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
 
 private:
-	template<bool bOnActiveInstances>
+	/** Move the temporary data for each evaluators and tasks to instance data. */
+	void MoveGlobalTemporariesToInstances(FStateTreeExecutionFrame& Frame);
+
+	template<bool bOnActiveInstances, bool bMoveFromTemporary>
 	EStateTreeRunStatus StartGlobalsForFrameInternal(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition);
 
 protected:
@@ -1402,6 +1405,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** @return String describing all events that are currently being processed  for logging and debug. */
 	[[nodiscard]] UE_API FString DebugGetEventsAsString() const;
+
+	/**
+	 * Move the data from the temporary buffer to the allocated instance data relative to given frame.
+	 * @return instanced data of the specified handle relative to given frame.
+	 */
+	UE_API FStateTreeDataView MoveTemporaryToInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle Handle);
 
 	/** @return data view of the specified handle relative to given frame. */
 	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);

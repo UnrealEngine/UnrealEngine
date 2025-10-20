@@ -456,6 +456,7 @@ struct FStateTreeDataHandle
 	STATETREEMODULE_API bool IsObjectSource() const;
 
 	STATETREEMODULE_API FStateTreeDataHandle ToObjectSource() const;
+	STATETREEMODULE_API FStateTreeDataHandle ToStructSource() const;
 
 	STATETREEMODULE_API FString Describe() const;
 
