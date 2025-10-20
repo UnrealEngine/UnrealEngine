@@ -465,6 +465,7 @@ public:
 
 		VkPipelineCacheCreateInfo PipelineCacheInfo;
 		ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
+		check(PipelineCacheObj == VK_NULL_HANDLE);
 		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(UE::Vulkan::GetVulkanDeviceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheObj));
 		CacheState = ECacheState::Building;
 		check(LastSaveSize == 0);
@@ -748,6 +749,7 @@ public:
 			ZeroVulkanStruct(PipelineCacheInfo, VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
 			PipelineCacheInfo.pInitialData = CacheBytes.GetData();
 			PipelineCacheInfo.initialDataSize = CacheBytes.Num();
+			check(PipelineCacheObj == VK_NULL_HANDLE);
 			VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineCache(UE::Vulkan::GetVulkanDeviceHandle(), &PipelineCacheInfo, VULKAN_CPU_ALLOCATOR, &PipelineCacheObj));
 		}
 
@@ -995,6 +997,8 @@ private:
 		const FString CacheSubDir = UE::Vulkan::GetPSOBinaryCacheVersionedFolder();
 		const FString CombinedCacheSubDir = FPaths::Combine(RootCacheFolder, CacheSubDir);
 
+		const bool bDeleteAll = FParse::Param(FCommandLine::Get(), TEXT("ClearVulkanBinaryProgramCache")) || FParse::Param(FCommandLine::Get(), TEXT("clearPSODriverCache"));
+
 		// delete anything unexpected from the RHI cache root folder.
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		TArray<FString> FoundFiles;
@@ -1003,7 +1007,7 @@ private:
 		{
 			const FString FullPath = (RootCacheFolder / FoundFile);
 			const bool bIsDir = PlatformFile.DirectoryExists(*FullPath);
-			if (FoundFile != CacheSubDir || !bIsDir)
+			if (FoundFile != CacheSubDir || !bIsDir || bDeleteAll)
 			{
 				bool bSuccess;
 				if (bIsDir)
