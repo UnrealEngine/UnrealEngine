@@ -1656,6 +1656,14 @@ void UNiagaraSystem::PrecachePSOs()
 		);
 	}
 
+	if (bRenderCustomDepth)
+	{
+		for (FMaterialInterfacePSOPrecacheParams& PrecacheParams : MaterialInterfacePSOPrecacheParamsList)
+		{
+			PrecacheParams.PSOPrecacheParams.bRenderCustomDepth = bRenderCustomDepth;
+		}
+	}
+
 	LaunchPSOPrecaching(MaterialInterfacePSOPrecacheParamsList);
 }
 

@@ -756,11 +756,11 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 	TArray<UMaterialInterface*> AllOverlayMaterials;
 	TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
 	GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial);
-	bool bAllMaterialSlotOverride = true;
-	FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial, AllOverlayMaterials, bAllMaterialSlotOverride);
+	bool bHaveNullEntry = true;
+	FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial, AllOverlayMaterials, bHaveNullEntry);
 
-	//If all material slot set an overlay material we wont use the global one
-	if (!bAllMaterialSlotOverride)
+	// always add default overlay material if available
+	if (GetOverlayMaterial())
 	{
 		AllOverlayMaterials.AddUnique(GetOverlayMaterial());
 	}
