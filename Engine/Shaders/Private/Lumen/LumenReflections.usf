@@ -463,7 +463,7 @@ void ReflectionClearUnusedTraceTileDataCS(
 
 			#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 			{
-				RWDownsampledClosureIndex[ReflectionTracingCoord] = SubstratePackClosureIndex(0);
+				RWDownsampledClosureIndex[ReflectionTracingCoord.xy] = SubstratePackClosureIndex(0);
 			}
 			#endif
 		}		
