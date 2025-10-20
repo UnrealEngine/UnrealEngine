@@ -789,31 +789,33 @@ void UClothingAssetCommon::ApplyParameterMasks(bool bUpdateFixedVertData, bool b
 	
 	if (bUpdateFixedVertData && SkeletalMesh)
 	{
-		FSkeletalMeshModel* Resource = SkeletalMesh->GetImportedModel();
-		FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(SkeletalMesh);
-
-		SkeletalMesh->PreEditChange(nullptr);
-
-		for (FSkeletalMeshLODModel& LodModel : Resource->LODModels)
+		if (FSkeletalMeshModel* const Resource = SkeletalMesh->GetImportedModel())
 		{
-			for (FSkelMeshSection& Section : LodModel.Sections)
-			{
-				if (!Section.HasClothingData() || Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid)) != this)
-				{
-					continue;
-				}
-				const FClothLODDataCommon& LodDatum = LodData[Section.ClothingData.AssetLodIndex];
-				const FPointWeightMap* const MaxDistances = LodDatum.PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
+			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(SkeletalMesh);
 
-				for (TArray<FMeshToMeshVertData>& ClothMappingData : Section.ClothMappingDataLODs)
+			SkeletalMesh->PreEditChange(nullptr);
+
+			for (FSkeletalMeshLODModel& LodModel : Resource->LODModels)
+			{
+				for (FSkelMeshSection& Section : LodModel.Sections)
 				{
-					ClothingMeshUtils::ComputeVertexContributions(ClothMappingData, MaxDistances, LodDatum.bSmoothTransition, LodDatum.bUseMultipleInfluences);
+					if (!Section.HasClothingData() || Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid)) != this)
+					{
+						continue;
+					}
+					const FClothLODDataCommon& LodDatum = LodData[Section.ClothingData.AssetLodIndex];
+					const FPointWeightMap* const MaxDistances = LodDatum.PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
+
+					for (TArray<FMeshToMeshVertData>& ClothMappingData : Section.ClothMappingDataLODs)
+					{
+						ClothingMeshUtils::ComputeVertexContributions(ClothMappingData, MaxDistances, LodDatum.bSmoothTransition, LodDatum.bUseMultipleInfluences);
+					}
 				}
 			}
-		}
-		if (bInvalidateDerivedDataCache)  // We must always dirty the DDC key unless previewing
-		{
-			SkeletalMesh->InvalidateDeriveDataCacheGUID();
+			if (bInvalidateDerivedDataCache)  // We must always dirty the DDC key unless previewing
+			{
+				SkeletalMesh->InvalidateDeriveDataCacheGUID();
+			}
 		}
 	}
 }
@@ -1554,6 +1556,33 @@ void UClothingAssetCommon::InvalidateFlaggedCachedData(EClothingCachedDataFlagsC
 int32 UClothingAssetCommon::AddNewLod()
 {
 	return LodData.AddDefaulted();
+}
+
+void UClothingAssetCommon::RemoveLastLod()
+{
+	const int32 LodIndex = LodData.Num() - 1;
+	if (LodIndex > 0)  // Can't remove LOD0
+	{
+		TOptional<FScopedSkeletalMeshPostEditChange> SkeletalMeshPostEditChange;
+		USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter());
+		if (SkeletalMesh)
+		{
+			SkeletalMeshPostEditChange.Emplace(SkeletalMesh);
+		}
+
+		int32 MeshLodIndex;
+		while (LodMap.Find(LodIndex, MeshLodIndex))
+		{
+			LodMap[MeshLodIndex] = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+
+			if (SkeletalMesh)
+			{
+				// Unbind from the Skeletal Mesh
+				ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex);
+			}
+		}
+		LodData.RemoveAt(LodIndex, EAllowShrinking::Yes);
+	}
 }
 
 void UClothingAssetCommon::PostEditChangeChainProperty(FPropertyChangedChainEvent& ChainEvent)

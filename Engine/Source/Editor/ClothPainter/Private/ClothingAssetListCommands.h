@@ -27,7 +27,7 @@ public:
 	virtual void RegisterCommands() override;
 
 	TSharedPtr<FUICommandInfo> DeleteAsset;
-
+	TSharedPtr<FUICommandInfo> DeleteAssetLastLod;
 	TSharedPtr<FUICommandInfo> RebuildAssetParams;
 	TMap<FName, TSharedPtr<FUICommandInfo>> ExportAssets;
 };

@@ -210,8 +210,11 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	/** * Add a new LOD class instance. */
+	/** Add a new LOD class instance. */
 	UE_API virtual int32 AddNewLod() override;
+
+	/** Remove the last clothing LOD (and unbind it). */
+	UE_API void RemoveLastLod();
 
 	/* Called after changes in any of the asset properties. */
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& ChainEvent) override;

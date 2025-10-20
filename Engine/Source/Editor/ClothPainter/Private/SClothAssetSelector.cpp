@@ -200,6 +200,12 @@ public:
 		);
 
 		UICommandList->MapAction(
+			Commands.DeleteAssetLastLod,
+			FExecuteAction::CreateSP(this, &SAssetListRow::DeleteAssetLastLod),
+			FCanExecuteAction::CreateSP(this, &SAssetListRow::CanDeleteAssetLastLod)
+		);
+
+		UICommandList->MapAction(
 			Commands.RebuildAssetParams,
 			FExecuteAction::CreateSP(this, &SAssetListRow::RebuildLODParameters),
 			FCanExecuteAction::CreateSP(this, &SAssetListRow::CanRebuildLODParameters)
@@ -221,12 +227,20 @@ public:
 	{
 		if(Item.IsValid() && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
+			const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get());  // Only the UClothingAssetCommon type have LODs
+			const int32 LastLodIndex = Asset ? Asset->GetNumLods() - 1 : INDEX_NONE;
+
 			const FClothingAssetListCommands& Commands = FClothingAssetListCommands::Get();
 			FMenuBuilder Builder(true, UICommandList);
 
 			Builder.BeginSection(NAME_None, LOCTEXT("AssetActions_SectionName", "Actions"));
 			{
 				Builder.AddMenuEntry(FGenericCommands::Get().Delete);
+				if (LastLodIndex > 0)  // Can't delete LOD0
+				{
+					Builder.AddMenuEntry(Commands.DeleteAssetLastLod, NAME_None,
+						FText::Format(LOCTEXT("DeleteAssetLastLod", "Delete LOD{0}"), LastLodIndex));
+				}
 				Builder.AddMenuEntry(Commands.RebuildAssetParams);
 
 				for (const TPair<FName, TSharedPtr<FUICommandInfo>>& CommandId : Commands.ExportAssets)
@@ -298,6 +312,42 @@ private:
 						}
 					}
 					OnInvalidateList.ExecuteIfBound();
+				}
+			}
+		}
+	}
+
+	bool CanDeleteAssetLastLod()
+	{
+		if (Item.IsValid())
+		{
+			if (UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))  // Only the UClothingAssetCommon type have LODs
+			{
+				return Asset->GetNumLods() > 1;  // Can't delete LOD0
+			}
+		}
+		return false;
+	}
+
+	void DeleteAssetLastLod()
+	{
+		if (Item.IsValid())
+		{
+			if (UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))  // Only the UClothingAssetCommon type have LODs
+			{
+				if (ensure(Asset->GetNumLods() > 1))  // Can't delete LOD0
+				{
+					if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(Asset->GetOuter()))
+					{
+						FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(SkeletalMesh);
+						FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
+						FScopedTransaction CurrTransaction(LOCTEXT("DeleteLastLod_Transaction", "Delete the last Clothing Data LOD."));
+						SkeletalMesh->Modify();
+						Asset->Modify();
+						SkeletalMesh->PreEditChange(nullptr);
+						Asset->RemoveLastLod();
+						OnInvalidateList.ExecuteIfBound();
+					}
 				}
 			}
 		}
@@ -1511,6 +1561,17 @@ void SClothAssetSelector::RefreshAssetList()
 		{
 			AssetList->SetSelection(AssetListItems[SelectedItem]);
 		}
+	}
+
+	// Refresh LOD list
+	constexpr bool bRefreshMasks = false;  // Will be done in RefreshMaskList() running afterwards
+	if (const UClothingAssetCommon* const ClothingAssetCommon = Cast<UClothingAssetCommon>(CurrSelectedAsset))  // Only the UClothingAssetCommon type assets have LODs
+	{
+		SetSelectedLod(FMath::Min(SelectedLod, ClothingAssetCommon->GetNumLods() - 1), bRefreshMasks);
+	}
+	else
+	{
+		SetSelectedLod(INDEX_NONE, bRefreshMasks);
 	}
 }
 
