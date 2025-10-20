@@ -415,6 +415,20 @@ void ACharacter::OnRep_IsCrouched()
 	}
 }
 
+void ACharacter::SetProxyCharacterMovementActive(bool bInActive)
+{
+	bProxyIsCharacterMovementActive = bInActive;
+}
+
+void ACharacter::OnRep_IsCharacterMovementActive()
+{
+	if (CharacterMovement)
+	{
+		CharacterMovement->SetActiveFlag(bProxyIsCharacterMovementActive);
+		CharacterMovement->OnRep_IsActive();
+	}
+}
+
 void ACharacter::SetReplicateMovement(bool bInReplicateMovement)
 {
 	Super::SetReplicateMovement(bInReplicateMovement);
@@ -430,6 +444,8 @@ void ACharacter::SetReplicateMovement(bool bInReplicateMovement)
 			NetworkPrediction->ServerTimeStamp = GetWorld()->GetTimeSeconds();
 		}
 	}
+
+	UpdateMeshAllowAutonomousTickPose();
 }
 
 bool ACharacter::CanCrouch() const
@@ -993,11 +1009,7 @@ void ACharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 
-	// If we are controlled remotely, set animation timing to be driven by client's network updates. So timing and events remain in sync.
-	if (Mesh && IsReplicatingMovement() && (GetRemoteRole() == ROLE_AutonomousProxy && GetNetConnection() != nullptr))
-	{
-		Mesh->bOnlyAllowAutonomousTickPose = true;
-	}
+	UpdateMeshAllowAutonomousTickPose();
 }
 
 void ACharacter::UnPossessed()
@@ -1011,10 +1023,7 @@ void ACharacter::UnPossessed()
 	}
 
 	// We're no longer controlled remotely, resume regular ticking of animations.
-	if (Mesh)
-	{
-		Mesh->bOnlyAllowAutonomousTickPose = false;
-	}
+	UpdateMeshAllowAutonomousTickPose();
 }
 
 
@@ -1029,10 +1038,7 @@ void ACharacter::TornOff()
 	}
 
 	// We're no longer controlled remotely, resume regular ticking of animations.
-	if (Mesh)
-	{
-		Mesh->bOnlyAllowAutonomousTickPose = false;
-	}
+	UpdateMeshAllowAutonomousTickPose();
 }
 
 
@@ -1653,6 +1659,7 @@ void ACharacter::PreReplication( IRepChangedPropertyTracker & ChangedPropertyTra
 	}
 
 	SetProxyIsJumpForceApplied(JumpForceTimeRemaining > 0.0f);
+	SetProxyCharacterMovementActive(CharacterMovement->IsActive());
 	SetReplicatedMovementMode(CharacterMovement->PackNetworkMovementMode());
 	SetReplicatedGravityDirection(CharacterMovement->GetGravityDirection());
 
@@ -1725,6 +1732,7 @@ void ACharacter::GetLifetimeReplicatedProps( TArray< FLifetimeProperty > & OutLi
 	DOREPLIFETIME_CONDITION( ACharacter, ReplicatedServerLastTransformUpdateTimeStamp, COND_SimulatedOnlyNoReplay );
 	DOREPLIFETIME_CONDITION( ACharacter, ReplicatedMovementMode,			COND_SimulatedOnly );
 	DOREPLIFETIME_CONDITION( ACharacter, bIsCrouched,						COND_SimulatedOnly );
+	DOREPLIFETIME_CONDITION( ACharacter, bProxyIsCharacterMovementActive,	COND_SimulatedOnly );
 	DOREPLIFETIME_CONDITION( ACharacter, bProxyIsJumpForceApplied,			COND_SimulatedOnly );
 	DOREPLIFETIME_CONDITION( ACharacter, AnimRootMotionTranslationScale,	COND_SimulatedOnly );
 	DOREPLIFETIME_CONDITION( ACharacter, ReplicatedGravityDirection,		COND_SimulatedOnly );
@@ -2010,6 +2018,18 @@ void ACharacter::ApplyAsyncOutput(const FCharacterAsyncOutput& Output)
 	if (Output.bClearJumpInput)
 	{
 		bPressedJump = false;
+	}
+}
+
+void ACharacter::UpdateMeshAllowAutonomousTickPose()
+{
+	if (Mesh)
+	{
+		// If we are controlled remotely and CharacterMovement is active, set animation timing to be driven by client's network updates. So timing and events remain in sync.
+		const bool bCharacterMovementWillTickPose = IsReplicatingMovement() && (CharacterMovement && CharacterMovement->IsActive());
+		const bool bRemotelyControlled = (GetRemoteRole() == ROLE_AutonomousProxy && GetNetConnection() != nullptr);
+
+		Mesh->bOnlyAllowAutonomousTickPose = bCharacterMovementWillTickPose && bRemotelyControlled;
 	}
 }
 

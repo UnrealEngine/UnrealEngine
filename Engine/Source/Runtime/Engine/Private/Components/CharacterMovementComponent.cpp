@@ -944,6 +944,19 @@ void UCharacterMovementComponent::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UCharacterMovementComponent::Activate(bool bReset /*= false*/)
+{
+	Super::Activate(bReset);
+
+	if (IsActive())
+	{
+		if (CharacterOwner)
+		{
+			CharacterOwner->UpdateMeshAllowAutonomousTickPose();
+		}
+	}
+}
+
 void UCharacterMovementComponent::Deactivate()
 {
 	NavMovementProperties.bStopMovementAbortPaths = false; // Mirrors StopMovementKeepPathing(), because Super calls StopMovement() and we want that handled differently.
@@ -954,6 +967,7 @@ void UCharacterMovementComponent::Deactivate()
 		if (CharacterOwner)
 		{
 			CharacterOwner->ResetJumpState();
+			CharacterOwner->UpdateMeshAllowAutonomousTickPose();
 		}
 	}
 	NavMovementProperties.bStopMovementAbortPaths = true;

@@ -588,6 +588,15 @@ public:
 	uint8 bWasJumping : 1;
 
 protected:
+	/** CharacterMovement bIsActive replicated for simulated proxies. */
+	UPROPERTY(Transient, ReplicatedUsing=OnRep_IsCharacterMovementActive)
+	uint8 bProxyIsCharacterMovementActive : 1;
+
+	ENGINE_API void SetProxyCharacterMovementActive(bool bInActive);
+
+	UFUNCTION()
+	ENGINE_API virtual void OnRep_IsCharacterMovementActive();
+
 	/** CharacterMovement MovementMode (and custom mode) replicated for simulated proxies. Use CharacterMovementComponent::UnpackNetworkMovementMode() to translate it. */
 	UPROPERTY(Replicated)
 	uint8 ReplicatedMovementMode;
@@ -1092,4 +1101,7 @@ public:
 	ENGINE_API void FillAsyncInput(FCharacterAsyncInput& Input) const;
 	ENGINE_API void InitializeAsyncOutput(FCharacterAsyncOutput& Output) const;
 	ENGINE_API void ApplyAsyncOutput(const FCharacterAsyncOutput& Output);
+
+	/** Sets bOnlyAllowAutonomousTickPose based on the character's current state */
+	ENGINE_API void UpdateMeshAllowAutonomousTickPose();
 };

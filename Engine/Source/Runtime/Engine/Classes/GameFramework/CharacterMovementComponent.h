@@ -1295,6 +1295,7 @@ public:
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void BeginPlay() override;
 	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void Activate(bool bReset = false) override;
 	ENGINE_API virtual void Deactivate() override;
 	ENGINE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	ENGINE_API virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
