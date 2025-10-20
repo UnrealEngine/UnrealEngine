@@ -301,6 +301,11 @@ protected:
 
 	/** Determines the joinability of this party for a group of users requesting to join */
 	UE_API virtual FPartyJoinApproval EvaluateJoinRequest(const TArray<IOnlinePartyUserPendingJoinRequestInfoConstRef>& Players, bool bFromJoinRequest) const;
+	/**
+	 * Perform the Away status check for an incoming join request
+	 * @return true if the join request passes the away check
+	 */
+	UE_API virtual bool EvaluateJoinRequestAwayCheck(const TArray<IOnlinePartyUserPendingJoinRequestInfoConstRef>& Players, bool bFromJoinRequest) const;
 
 	/** Determines the reason why, if at all, this party is currently flat-out unjoinable  */
 	UE_API virtual FPartyJoinDenialReason DetermineCurrentJoinability() const;
