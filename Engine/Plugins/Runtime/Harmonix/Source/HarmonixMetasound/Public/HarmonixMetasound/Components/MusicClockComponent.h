@@ -512,10 +512,6 @@ public:
 	UE_API virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const;
 	virtual bool CanAuditionInEditor() const override { return false; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
-
-public:
-	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction);
-	UE_API void TickComponentInternal();
 	
 private:
 	friend class  UMidiClockUpdateSubsystem;
@@ -538,7 +534,7 @@ private:
 	UE_API void ConnectToCustomClock();
 	UE_API void DisconnectFromClockDriver();
 	
-	UE_API void EnsureClockIsValidForGameFrameFromSubsystem();
+	UE_API void UpdateClock();
 	UE_API const FMidiSongPos& GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 	UE_API const FMidiSongPos& GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 };

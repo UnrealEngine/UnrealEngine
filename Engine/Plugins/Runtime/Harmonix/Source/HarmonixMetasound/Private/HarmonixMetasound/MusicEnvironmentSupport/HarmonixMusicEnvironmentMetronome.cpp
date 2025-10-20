@@ -34,10 +34,7 @@ bool UHarmonixMusicEnvironmentMetronome::Initialize(UWorld* InWorld)
 
 void UHarmonixMusicEnvironmentMetronome::Tick(float DeltaSecs)
 {
-	if (MusicClockComponent)
-	{
-		MusicClockComponent->TickComponentInternal();
-	}
+	// MusicClock no longer ticks, this function is empty
 }
 
 void UHarmonixMusicEnvironmentMetronome::Start(double FromSeconds)

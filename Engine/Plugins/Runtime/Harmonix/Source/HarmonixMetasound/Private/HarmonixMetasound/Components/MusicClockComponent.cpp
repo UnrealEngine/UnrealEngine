@@ -16,7 +16,7 @@ DEFINE_LOG_CATEGORY(LogMusicClock)
 UMusicClockComponent::UMusicClockComponent()
 {
 	MakeDefaultSongMap();
-	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bCanEverTick = false;
 	bAutoActivate = false;
 }
 
@@ -147,11 +147,16 @@ void UMusicClockComponent::SetDefaultTimeSignatureDenom(int Denom)
 	DefaultTimeSignatureDenom = Denom;
 }
 
-void UMusicClockComponent::EnsureClockIsValidForGameFrameFromSubsystem()
+void UMusicClockComponent::UpdateClock()
 {
 	if (ClockDriver)
 	{
-		ClockDriver->EnsureClockIsValidForGameFrame();
+		ClockDriver->UpdateClockForGameFrame();
+
+		BroadcastSongPosChanges(TimebaseForBarAndBeatEvents);
+		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::AudioRenderTime);
+		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::ExperiencedTime);
+		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::VideoRenderTime);
 	}
 }
 
@@ -369,23 +374,6 @@ void UMusicClockComponent::BeginDestroy()
 	Super::BeginDestroy();
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
-}
-
-void UMusicClockComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	TickComponentInternal();
-}
-
-void UMusicClockComponent::TickComponentInternal()
-{
-	if (GetState() == EMusicClockState::Running)
-	{
-		BroadcastSongPosChanges(TimebaseForBarAndBeatEvents);
-		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::AudioRenderTime);
-		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::ExperiencedTime);
-		BroadcastSeekLoopDetections(ECalibratedMusicTimebase::VideoRenderTime);
-	}
 }
 
 void UMusicClockComponent::SetTempoMapForWallClock(UMidiFile* InTempoMap)

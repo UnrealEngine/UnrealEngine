@@ -20,7 +20,7 @@ public:
 
 	virtual TOptional<FVector> TryGetAudioSourceLocation() const = 0;
 
-	UE_API void EnsureClockIsValidForGameFrame();
+	UE_API void UpdateClockForGameFrame();
 
 	UE_API virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const;
 

@@ -200,7 +200,7 @@ void UMidiClockUpdateSubsystem::UpdateUMusicClockComponents()
 	{
 		if (UMusicClockComponent* MusicClockPtr = ClockIterator->Get())
 		{
-			MusicClockPtr->EnsureClockIsValidForGameFrameFromSubsystem();
+			MusicClockPtr->UpdateClock();
 		}
 		else
 		{

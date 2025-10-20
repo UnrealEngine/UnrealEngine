@@ -168,7 +168,7 @@ float FMusicClockDriverBase::GetBeatsPerMinute() const
 	return Tempo * TimeSignatureDenom / 4.0f; 
 }
 
-void FMusicClockDriverBase::EnsureClockIsValidForGameFrame()
+void FMusicClockDriverBase::UpdateClockForGameFrame()
 {
 	//	Not for use outside the game thread.
 	if (ensureMsgf(
