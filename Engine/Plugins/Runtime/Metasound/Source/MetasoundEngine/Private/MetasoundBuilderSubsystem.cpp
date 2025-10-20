@@ -411,6 +411,7 @@ void UMetaSoundSourceBuilder::InitDelegates(Metasound::Frontend::FDocumentModify
 
 		OutDocumentDelegates.InterfaceDelegates.OnInputAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnInputAdded);
 		OutDocumentDelegates.InterfaceDelegates.OnInputDataTypeChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnInputDataTypeChanged);
+		OutDocumentDelegates.InterfaceDelegates.OnInputDefaultChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnInputDefaultChanged);
 		OutDocumentDelegates.InterfaceDelegates.OnInputNameChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnInputNameChanged);
 		OutDocumentDelegates.InterfaceDelegates.OnOutputAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnOutputAdded);
 		OutDocumentDelegates.InterfaceDelegates.OnRemovingInput.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingInput);
@@ -541,6 +542,27 @@ void UMetaSoundSourceBuilder::OnInputDataTypeChanged(int32 InputIndex)
 {
 	OnRemovingInput(InputIndex);
 	OnInputAdded(InputIndex);
+}
+
+void UMetaSoundSourceBuilder::OnInputDefaultChanged(int32 InputIndex) const
+{
+	using namespace Metasound::DynamicGraph;
+	using namespace Metasound::Frontend;
+
+	const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
+	const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
+	const FMetasoundFrontendClassInput& InputWithNewDefault = GraphClass.GetDefaultInterface().Inputs[InputIndex];
+
+	UMetaSoundSource& Source = GetMetaSoundSource();
+	Source.RuntimeInputData.InputMap.Remove(InputWithNewDefault.Name);
+
+	if (const FMetasoundFrontendClassInput* Input = GetConstBuilder().FindGraphInput(InputWithNewDefault.Name))
+	{
+		constexpr bool bCreateUObjectProxies = true;
+		Source.RuntimeInputData.InputMap.Add(Input->Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), *Input, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder()));
+	}
+
+	// default value changes to added/removed inputs with dynamic graphs is currently unsupported
 }
 
 void UMetaSoundSourceBuilder::OnInputNameChanged(FName OldName, FName NewName)
