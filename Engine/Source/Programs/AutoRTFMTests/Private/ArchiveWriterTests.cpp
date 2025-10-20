@@ -2,7 +2,7 @@
 
 #include "Catch2Includes.h"
 #include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Misc/NotNull.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/TransactionallySafeArchiveWriter.h"

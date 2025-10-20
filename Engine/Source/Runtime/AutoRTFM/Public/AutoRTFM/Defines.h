@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "AutoRTFMConstants.h"
+#include "AutoRTFM/Constants.h"
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 #define UE_AUTORTFM 1  // Compiler is 'verse-clang'

@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "AutoRTFMDefines.h"
+#include "AutoRTFM/Defines.h"
 
 namespace AutoRTFM
 {

@@ -4,7 +4,7 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFMTestUtils.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 TEST_CASE("API.autortfm_is_transactional")

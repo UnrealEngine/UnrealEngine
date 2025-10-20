@@ -2,7 +2,7 @@
 
 #include "Catch2Includes.h"
 #include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeRWLock.h"

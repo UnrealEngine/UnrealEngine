@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestActor.h"
 #include "Engine/ActorChannel.h"
 #include "Engine/DemoNetDriver.h"

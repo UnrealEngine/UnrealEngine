@@ -6,7 +6,7 @@
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/ParallelFor.h"
 #include "AssetRegistry/AssetDataTagMap.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"

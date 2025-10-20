@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMDefines.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Defines.h"
+#include "AutoRTFM/Testing.h"
 #include "Context.h"
 #include "ContextInlines.h"
 #include "Transaction.h"

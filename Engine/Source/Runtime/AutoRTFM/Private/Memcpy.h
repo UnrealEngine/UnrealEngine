@@ -4,7 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFMDefines.h"
+#include "AutoRTFM/Defines.h"
 
 #include <stdlib.h>
 

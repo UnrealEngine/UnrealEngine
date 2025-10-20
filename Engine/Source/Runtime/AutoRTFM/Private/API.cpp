@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMDefines.h"
+#include "AutoRTFM/Defines.h"
 #include "Context.h"
 #include "ExternAPI.h"
 #include "Transaction.h"
@@ -451,7 +451,7 @@ namespace AutoRTFM
 }
 
 #if (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
-#include "AutoRTFMConstants.h"
+#include "AutoRTFM/Constants.h"
 #include "CallNest.h"
 #include "Context.h"
 #include "ContextInlines.h"

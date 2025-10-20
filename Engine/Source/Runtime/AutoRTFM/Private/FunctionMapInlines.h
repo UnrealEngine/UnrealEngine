@@ -4,8 +4,8 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFMDefines.h"
-#include "AutoRTFMConstants.h"
+#include "AutoRTFM/Defines.h"
+#include "AutoRTFM/Constants.h"
 #include "FunctionMap.h"
 #include "Utils.h"
 

@@ -2,7 +2,7 @@
 
 #include "AutoRTFM.h"
 #include "Catch2Includes.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
 #include "Containers/LockFreeList.h"
 #include "HAL/ThreadSafeCounter.h"

@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "AutoRTFMDefines.h"
+#include "AutoRTFM/Defines.h"
+
 #include <cstdarg> // for va_list
 #include <cstddef> // for size_t
 

@@ -2,7 +2,7 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFMTestUtils.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "MyAutoRTFMTestObject.h"
 #include "Misc/PackageName.h"
 #include "UObject/LinkerInstancingContext.h"

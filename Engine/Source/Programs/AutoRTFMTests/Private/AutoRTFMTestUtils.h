@@ -3,7 +3,7 @@
 #pragma once
 
 #include "AutoRTFM.h"
-#include "AutoRTFMDefines.h"
+#include "AutoRTFM/Defines.h"
 #include "Containers/StringConv.h"
 #include "HAL/Platform.h"
 #include "Misc/FeedbackContext.h"
