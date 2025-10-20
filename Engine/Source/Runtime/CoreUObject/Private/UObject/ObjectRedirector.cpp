@@ -12,6 +12,7 @@
 #include "Templates/Casts.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/RegisterCompiledInObjects.h"
 #include "UObject/UnrealType.h"
 
 /*-----------------------------------------------------------------------------
