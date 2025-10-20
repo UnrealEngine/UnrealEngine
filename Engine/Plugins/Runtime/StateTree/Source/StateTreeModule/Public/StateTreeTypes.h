@@ -479,6 +479,10 @@ namespace UE::StateTree::InstanceData
 		int32 Size = 0;
 		int32 Alignment = 0;
 		int32 NumberOfElements = 0;
+		bool HasMemory() const
+		{
+			return Size > 0;
+		}
 	};
 }
 

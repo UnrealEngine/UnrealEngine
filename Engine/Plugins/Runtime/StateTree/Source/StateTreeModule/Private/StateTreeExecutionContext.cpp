@@ -3145,7 +3145,7 @@ bool FStateTreeExecutionContext::CopyBatchInternal(const FStateTreeExecutionFram
 		check(Batch.PropertyFunctionsBegin.IsValid() && Batch.PropertyFunctionsEnd.IsValid());
 
 		const FEvaluationScopeInstanceContainer::FMemoryRequirement& MemoryRequirement = CurrentFrame.StateTree->PropertyFunctionEvaluationScopeMemoryRequirements[BindingsBatch.Get()];
-		if (MemoryRequirement.Size > 0)
+		if (MemoryRequirement.HasMemory())
 		{
 			void* FunctionBindingMemory = FMemory_Alloca_Aligned(MemoryRequirement.Size, MemoryRequirement.Alignment);
 			EvaluationScopeContainer = FEvaluationScopeInstanceContainer(FunctionBindingMemory, MemoryRequirement);
@@ -4837,7 +4837,7 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 	FEvaluationScopeInstanceContainer EvaluationScopeContainer;
 	bool bEvaluationScopeContainerPushed = false;
 
-	if (MemoryRequirement.Size > 0)
+	if (MemoryRequirement.HasMemory())
 	{
 		void* FunctionBindingMemory = FMemory_Alloca_Aligned(MemoryRequirement.Size, MemoryRequirement.Alignment);
 		EvaluationScopeContainer = FEvaluationScopeInstanceContainer(FunctionBindingMemory, MemoryRequirement);
@@ -4955,7 +4955,7 @@ void FStateTreeExecutionContext::RunAllConditionsInternal(const FStateTreeExecut
 
 		FEvaluationScopeInstanceContainer EvaluationScopeContainer;
 		bool bEvaluationScopeContainerPushed = false;
-		if (CurrentState.EnterConditionEvaluationScopeMemoryRequirement.Size > 0)
+		if (CurrentState.EnterConditionEvaluationScopeMemoryRequirement.HasMemory())
 		{
 			void* ScopedConditionMemory = FMemory_Alloca_Aligned(CurrentState.EnterConditionEvaluationScopeMemoryRequirement.Size, CurrentState.EnterConditionEvaluationScopeMemoryRequirement.Alignment);
 			EvaluationScopeContainer = FEvaluationScopeInstanceContainer(ScopedConditionMemory, CurrentState.EnterConditionEvaluationScopeMemoryRequirement);
@@ -5058,7 +5058,7 @@ float FStateTreeExecutionContext::EvaluateUtilityWithValidation(const FStateTree
 	FEvaluationScopeInstanceContainer EvaluationScopeContainer;
 	bool bEvaluationScopeContainerPushed = false;
 
-	if (MemoryRequirement.Size > 0)
+	if (MemoryRequirement.HasMemory())
 	{
 		void* FunctionBindingMemory = FMemory_Alloca_Aligned(MemoryRequirement.Size, MemoryRequirement.Alignment);
 		EvaluationScopeContainer = FEvaluationScopeInstanceContainer(FunctionBindingMemory, MemoryRequirement);
