@@ -249,7 +249,9 @@ void ULearningAgentsRecorder::OnAgentsRemoved_Implementation(const TArray<int32>
 	{
 		if (!RecordBuffers[AgentId].IsEmpty())
 		{
-			RecordBuffers[AgentId].CopyToRecord(Recording->Records.AddDefaulted_GetRef());
+			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>();
+			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
 	}
@@ -267,7 +269,9 @@ void ULearningAgentsRecorder::OnAgentsReset_Implementation(const TArray<int32>& 
 	{
 		if (!RecordBuffers[AgentId].IsEmpty())
 		{
-			RecordBuffers[AgentId].CopyToRecord(Recording->Records.AddDefaulted_GetRef());
+			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>();
+			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
 	}
@@ -335,7 +339,9 @@ void ULearningAgentsRecorder::EndRecording()
 	{
 		if (!RecordBuffers[AgentId].IsEmpty())
 		{
-			RecordBuffers[AgentId].CopyToRecord(Recording->Records.AddDefaulted_GetRef());
+			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>();
+			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
 	}

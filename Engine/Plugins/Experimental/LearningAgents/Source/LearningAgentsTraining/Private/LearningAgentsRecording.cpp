@@ -180,7 +180,7 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, cons
 		for (int32 RecordIdx = 0; RecordIdx < RecordNum; RecordIdx++)
 		{
 			FLearningAgentsRecord Record;
-			Record.Blob = NewObject<ULearningAgentsRecordBlob>(this);
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>();
 
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Record.StepNum);
 			UE::Learning::DeserializeFromBytes(Offset, RecordingData, Record.ObservationDimNum);
