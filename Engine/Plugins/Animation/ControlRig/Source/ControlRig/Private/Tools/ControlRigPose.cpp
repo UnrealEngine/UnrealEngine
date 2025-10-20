@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "ControlRigPose"
 
-void FControlRigControlPose::SavePose(UControlRig* ControlRig, bool bUseAll)
+void FControlRigControlPose::SavePose(UControlRig* ControlRig, bool bUseAll, bool bSaveValues)
 {
 	TArray<FRigControlElement*> CurrentControls;
 	ControlRig->GetControlsInOrder(CurrentControls);
@@ -22,29 +22,38 @@ void FControlRigControlPose::SavePose(UControlRig* ControlRig, bool bUseAll)
 	{
 		if (ControlRig->GetHierarchy()->IsAnimatable(ControlElement) && (bUseAll || ControlRig->IsControlSelected(ControlElement->GetFName())))
 		{
-			//we store poses in default parent space so if not in that space we need to compensate it
-			bool bHasNonDefaultParent = false;
-			FTransform GlobalTransform;
-			FRigElementKey SpaceKey = ControlRig->GetHierarchy()->GetActiveParent(ControlElement->GetKey());
-			if (SpaceKey != ControlRig->GetHierarchy()->GetDefaultParentKey())
+			if (bSaveValues)
 			{
-				bHasNonDefaultParent = true;
-				//to compensate we get the global, switch space, then reset global in that new space
-				GlobalTransform = ControlRig->GetHierarchy()->GetGlobalTransform(ControlElement->GetKey());
-				ControlRig->GetHierarchy()->SwitchToDefaultParent(ControlElement->GetKey());
-				ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(),GlobalTransform);
+				//we store poses in default parent space so if not in that space we need to compensate it
+				bool bHasNonDefaultParent = false;
+				FTransform GlobalTransform;
+				FRigElementKey SpaceKey = ControlRig->GetHierarchy()->GetActiveParent(ControlElement->GetKey());
+				if (SpaceKey != ControlRig->GetHierarchy()->GetDefaultParentKey())
+				{
+					bHasNonDefaultParent = true;
+					//to compensate we get the global, switch space, then reset global in that new space
+					GlobalTransform = ControlRig->GetHierarchy()->GetGlobalTransform(ControlElement->GetKey());
+					ControlRig->GetHierarchy()->SwitchToDefaultParent(ControlElement->GetKey());
+					ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
 
-				ControlRig->Evaluate_AnyThread();
+					ControlRig->Evaluate_AnyThread();
+				}
+
+				FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
+				CopyOfControls.Add(Copy);
+
+				if (bHasNonDefaultParent == true)
+				{
+					ControlRig->GetHierarchy()->SwitchToParent(ControlElement->GetKey(), SpaceKey);
+					ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
+				}
 			}
-			FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy());
-			CopyOfControls.Add(Copy);
-	
-			if (bHasNonDefaultParent == true) 
+			else
 			{
-				ControlRig->GetHierarchy()->SwitchToParent(ControlElement->GetKey(),SpaceKey);
-				ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
+				FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
+				CopyOfControls.Add(Copy);
+
 			}
-			
 		}
 	}
 	SetUpControlMap();
@@ -354,13 +363,13 @@ void UControlRigPoseAsset::PostLoad()
 	Pose.SetUpControlMap();
 }
 
-void UControlRigPoseAsset::SavePose(UControlRig* InControlRig, bool bUseAll)
+void UControlRigPoseAsset::SavePose(UControlRig* InControlRig, bool bUseAll, bool bSaveValues)
 {
 	if (!InControlRig)
 	{
 		return;
 	}
-	Pose.SavePose(InControlRig,bUseAll);
+	Pose.SavePose(InControlRig,bUseAll, bSaveValues);
 }
 
 void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive)
@@ -404,7 +413,7 @@ void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMir
 	FControlRigControlPose TempPose;
 	if (bDoMirror)
 	{
-		TempPose.SavePose(InControlRig, true);
+		TempPose.SavePose(InControlRig, true , false/*no values*/);
 	}
 	for (const FName& Name : Controls)
 	{

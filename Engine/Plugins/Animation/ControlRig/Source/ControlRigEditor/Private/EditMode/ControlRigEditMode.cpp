@@ -3729,17 +3729,8 @@ TArray<FRigElementKey> FControlRigEditMode::GetRigElementsForSettingTransforms(U
 void FControlRigEditMode::ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels)
 {
 	// Gather up the control rigs for the selected controls
-	TArray<UControlRig*> ControlRigs;
-	for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
-	{
-		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
-		{
-			if (!bSelectionOnly || ControlRig->CurrentControlSelection().Num() > 0)
-			{
-				ControlRigs.Add(ControlRig);
-			}
-		}
-	}
+	TArray<UControlRig*> ControlRigs = GetControlRigsBasedOnSelection(bSelectionOnly);
+	
 	if (ControlRigs.Num() == 0)
 	{
 		return;
@@ -3954,20 +3945,33 @@ void FControlRigEditMode::ZeroTransforms(UControlRig* ControlRig, const FRigCont
 	}
 }
 
-void FControlRigEditMode::InvertInputPose(bool bSelectionOnly, bool bIncludeChannels)
+TArray<UControlRig*> FControlRigEditMode::GetControlRigsBasedOnSelection(bool bSelectionOnly) const
 {
-	// Gather up the control rigs for the selected controls
-	TArray<UControlRig*> ControlRigs;
-	for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+	TArray<UControlRig*> SelectedControlRigs;
+	TArray<UControlRig*> AllControlRigs;
+	for (const TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 	{
 		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
 		{
-			if (!bSelectionOnly || ControlRig->CurrentControlSelection().Num() > 0)
+			if (ControlRig->CurrentControlSelection().Num() > 0)
 			{
-				ControlRigs.Add(ControlRig);
+				SelectedControlRigs.Add(ControlRig);
 			}
+			AllControlRigs.Add(ControlRig);
 		}
 	}
+
+	if (SelectedControlRigs.Num() > 0 || bSelectionOnly)
+	{
+		return SelectedControlRigs;
+	}
+	return AllControlRigs;
+}
+
+void FControlRigEditMode::InvertInputPose(bool bSelectionOnly, bool bIncludeChannels)
+{
+	// Gather up the control rigs for the selected controls
+	TArray<UControlRig*> ControlRigs = GetControlRigsBasedOnSelection(bSelectionOnly);
 	if (ControlRigs.Num() == 0)
 	{
 		return;
@@ -6465,7 +6469,7 @@ void FControlRigEditMode::SelectMirroredControls()
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false);
+			TempPose->SavePose(ControlRig, false, false/*bSaveValues*/);
 			TempPose->SelectControls(ControlRig, true);
 		}
 	}
@@ -6489,7 +6493,7 @@ void FControlRigEditMode::AddMirroredControlsToSelection()
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, false);
+			TempPose->SavePose(ControlRig, false, false/*bSaveValues*/);
 			TempPose->SelectControls(ControlRig, true, false);
 		}
 	}
@@ -6562,7 +6566,7 @@ void FControlRigEditMode::SelectAllControls()
 		if (ControlRig)
 		{
 			ControlRig->Modify();
-			TempPose->SavePose(ControlRig, true); //this will save the whole pose
+			TempPose->SavePose(ControlRig, true, false/*bSaveValues*/); //this will save the whole pose
 			TempPose->SelectControls(ControlRig);
 		}
 	}
