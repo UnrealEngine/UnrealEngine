@@ -115,6 +115,7 @@ public:
 	TSharedPtr<ISkeletalMeshEditor> GetEditor();
 	
 	USkeletalMesh* GetSkeletalMesh() const;
+	void HandleSkeletalMeshPreChange();
 	void HandleSkeletalMeshChanged();
 	
 	bool CanSetEditingLOD();

@@ -1114,6 +1114,7 @@ void USkeletalMeshModelingToolsEditorMode::SetEditorBinding(const TWeakPtr<ISkel
 	Editor.Pin()->OnPreSaveAssetAs().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::ApplyChanges);
 
 	SkeletalMesh = InSkeletalMeshEditor.Pin()->GetPersonaToolkit()->GetMesh();
+	SkeletalMesh->GetOnPreMeshChange().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshPreChange);
 	SkeletalMesh->GetOnMeshChanged().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged);
 	SkeletonReader = NewObject<USkeletonModifier>();
 	SkeletonReader->SetReferenceSkeleton(SkeletalMesh->GetRefSkeleton());
@@ -1152,6 +1153,11 @@ USkeletalMesh* USkeletalMeshModelingToolsEditorMode::GetSkeletalMesh() const
 	return SkeletalMesh.Get();
 }
 
+void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshPreChange()
+{
+	GetCurrentEditingCache()->ApplyChanges();
+}
+
 void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged()
 {
 	if (GetCurrentEditingCache())
@@ -1169,8 +1175,6 @@ void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged()
 			RecreateEditingCache(GetEditingLOD());
 		}
 	}
-	
-
 }
 
 bool USkeletalMeshModelingToolsEditorMode::CanSetEditingLOD()

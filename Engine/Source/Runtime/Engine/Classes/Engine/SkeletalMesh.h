@@ -445,6 +445,8 @@ class USkeletalMesh : public USkinnedAsset, public IInterface_CollisionDataProvi
 	ENGINE_API virtual ~USkeletalMesh() override;
 
 #if WITH_EDITOR
+	/** Notification when something is about to be changed */
+	DECLARE_MULTICAST_DELEGATE(FOnPreMeshChange);
 	/** Notification when anything changed */
 	DECLARE_MULTICAST_DELEGATE(FOnMeshChanged);
 #endif
@@ -2383,7 +2385,9 @@ public:
 		SamplingInfo = InSamplingInfo;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
+	
+	const FOnPreMeshChange& GetOnPreMeshChange() const { return OnPreMeshChange; }
+	FOnPreMeshChange& GetOnPreMeshChange() { return OnPreMeshChange; }
 	const FOnMeshChanged& GetOnMeshChanged() const { return OnMeshChanged; }
 	FOnMeshChanged& GetOnMeshChanged() { return OnMeshChanged; }
 #endif
@@ -2424,6 +2428,7 @@ protected:
 	}
 #endif
 #if WITH_EDITOR
+	FOnPreMeshChange OnPreMeshChange;
 	FOnMeshChanged OnMeshChanged;
 #endif
 

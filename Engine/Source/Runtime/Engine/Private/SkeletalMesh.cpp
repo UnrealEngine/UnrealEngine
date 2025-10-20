@@ -328,6 +328,7 @@ void FScopedSkeletalMeshPostEditChange::SetSkeletalMesh(USkeletalMesh* InSkeleta
 
 		if (bCallPostEditChange)
 		{
+			SkeletalMesh->GetOnPreMeshChange().Broadcast();
 			//Make sure the render ressource use by the skeletalMesh is free, we will reconstruct them when a PostEditChange will be call
 			SkeletalMesh->FlushRenderState();
 		}
