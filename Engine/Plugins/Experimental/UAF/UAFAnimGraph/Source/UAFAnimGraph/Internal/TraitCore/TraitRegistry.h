@@ -106,7 +106,7 @@ namespace UE::UAF
 		uint8							StaticTraitBuffer[STATIC_TRAIT_BUFFER_SIZE] = { 0 };
 		int32							StaticTraitBufferOffset = 0;
 
-		TArray<uintptr_t>				DynamicTraits;
+		TArray<intptr_t>				DynamicTraits;
 		int32							DynamicTraitFreeIndexHead = INDEX_NONE;
 
 		TMap<FTraitUIDRaw, FRegistryEntry>	TraitUIDToEntryMap;
