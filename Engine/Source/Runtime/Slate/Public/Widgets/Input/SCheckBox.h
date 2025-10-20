@@ -22,12 +22,18 @@ class SBorder;
 /** Delegate that is executed when the check box state changes */
 DECLARE_DELEGATE_OneParam( FOnCheckStateChanged, ECheckBoxState );
 
+template<>
+struct TWidgetTypeTraits<class SCheckBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * Check box Slate control
  */
 class SCheckBox : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET_API(SCheckBox, SCompoundWidget, SLATE_API)
 public:
 
 	SLATE_BEGIN_ARGS( SCheckBox )
@@ -177,7 +183,7 @@ public:
 	SLATE_API virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual bool IsInteractable() const override;
-	SLATE_API virtual FSlateColor GetForegroundColor() const;
+	SLATE_API virtual FSlateColor GetForegroundColor() const override;
 #if WITH_ACCESSIBILITY
 	SLATE_API virtual TSharedRef<FSlateAccessibleWidget> CreateAccessibleWidget() override;
 #endif
@@ -190,7 +196,7 @@ public:
 	 */
 	bool IsChecked() const
 	{
-		return ( IsCheckboxChecked.Get() == ECheckBoxState::Checked );
+		return ( GetCheckedState() == ECheckBoxState::Checked );
 	}
 
 	/** @return The current checked state of the checkbox. */
@@ -282,7 +288,42 @@ protected:
 	SLATE_API const FSlateBrush* GetBackgroundHoveredImage() const;
 	SLATE_API const FSlateBrush* GetBackgroundPressedImage() const;
 
-	
+protected:
+	TSlateAttributeRef<ECheckBoxState> GetIsCheckboxCheckedAttribute() const
+	{
+		return TSlateAttributeRef<ECheckBoxState>{SharedThis(this), IsCheckboxCheckedAttribute};
+	}
+
+	SLATE_API void SetPaddingOverride(TAttribute<FMargin> InPaddingOverride);
+	TSlateAttributeRef<FMargin> GetPaddingOverrideAttribute() const
+	{
+		return TSlateAttributeRef<FMargin>{SharedThis(this), PaddingOverrideAttribute};
+	}
+
+	SLATE_API void SetForegroundColorOverride(TAttribute<FSlateColor> InForegroundColorOverride);
+	TSlateAttributeRef<FSlateColor> GetForegroundColorOverrideAttribute() const
+	{
+		return TSlateAttributeRef<FSlateColor>{SharedThis(this), ForegroundColorOverrideAttribute};
+	}
+
+	SLATE_API void SetBorderBackgroundColorOverride(TAttribute<FSlateColor> InBorderBackgroundColorOverride);
+	TSlateAttributeRef<FSlateColor> GetBorderBackgroundColorOverrideAttribute() const
+	{
+		return TSlateAttributeRef<FSlateColor>{SharedThis(this), BorderBackgroundColorOverrideAttribute};
+	}
+
+	/** The Sound to play when the check box is hovered  */
+	void SetHoveredSound(TOptional<FSlateSound> InHoveredSound);
+	FSlateSound GetHoveredSound() const;
+
+	/** The Sound to play when the check box is checked */
+	void SetCheckedSound(TOptional<FSlateSound> InCheckedSound);
+	FSlateSound GetCheckedSound() const;
+
+	/** The Sound to play when the check box is unchecked */
+	void SetUncheckedSound(TOptional<FSlateSound> InUncheckedSound);
+	FSlateSound GetUncheckedSound() const;
+
 protected:
 	
 	const FCheckBoxStyle* Style;
@@ -290,8 +331,11 @@ protected:
 	/** True if this check box is currently in a pressed state */
 	bool bIsPressed;
 
+#if WITH_EDITORONLY_DATA
 	/** Are we checked */
-	TAttribute<ECheckBoxState> IsCheckboxChecked;
+	UE_DEPRECATED(5.8, "Use SetIsChecked / GetCheckedState / GetIsCheckboxCheckedAttribute")
+	TSlateDeprecatedTAttribute<ECheckBoxState> IsCheckboxChecked;
+#endif
 
 	/** Delegate called when the check box changes state */
 	FOnCheckStateChanged OnCheckStateChanged;
@@ -321,12 +365,17 @@ protected:
 	/** Image to use for the checkbox background when pressed*/
 	const FSlateBrush* BackgroundPressedImage;
 
+#if WITH_EDITORONLY_DATA
 	/** Overrides padding in the widget style, if set */
-	TAttribute<FMargin> PaddingOverride;
+	UE_DEPRECATED(5.8, "Use SetPaddingOverride / OnGetPadding / GetPaddingOverrideAttribute")
+	TSlateDeprecatedTAttribute<FMargin> PaddingOverride;
 	/** Overrides foreground color in the widget style, if set */
-	TAttribute<FSlateColor> ForegroundColorOverride;
+	UE_DEPRECATED(5.8, "Use SetForegroundColorOverride / GetForegroundColor / GetForegroundColorOverrideAttribute")
+	TSlateDeprecatedTAttribute<FSlateColor> ForegroundColorOverride;
 	/** Overrides border background color in the widget style, if set */
-	TAttribute<FSlateColor> BorderBackgroundColorOverride;
+	UE_DEPRECATED(5.8, "Use SetBorderBackgroundColorOverride / OnGetBorderBackgroundColor / GetBorderBackgroundColorOverrideAttribute")
+	TSlateDeprecatedTAttribute<FSlateColor> BorderBackgroundColorOverride;
+#endif
 	/** Overrides checkbox type in the widget style, if set */
 	TOptional<ESlateCheckBoxType::Type> CheckBoxTypeOverride;
 
@@ -369,16 +418,44 @@ protected:
 	/** Utility function to determine if the incoming mouse event is for a precise tap or click */
 	SLATE_API bool IsPreciseTapOrClick(const FPointerEvent& MouseEvent) const;
 
+#if WITH_EDITORONLY_DATA
 	/** The Sound to play when the check box is hovered  */
+	UE_DEPRECATED(5.8, "Use GetHoveredSound / SetHoveredSound")
 	FSlateSound HoveredSound;
 
 	/** The Sound to play when the check box is checked */
+	UE_DEPRECATED(5.8, "Use GetCheckedSound / SetCheckedSound")
 	FSlateSound CheckedSound;
 
 	/** The Sound to play when the check box is unchecked */
+	UE_DEPRECATED(5.8, "Use GetUncheckedSound / SetUncheckedSound")
 	FSlateSound UncheckedSound;
+#endif
 
 protected:
 	/** When in toggle button mode, this will hold the pointer to the toggle button's border */
 	TSharedPtr<SBorder> ContentContainer;
+
+private:
+	/** Are we checked */
+	TSlateAttribute<ECheckBoxState> IsCheckboxCheckedAttribute;
+
+	/** Overrides padding in the widget style, if set */
+	TSlateAttribute<FMargin> PaddingOverrideAttribute;
+	bool bIsPaddingAttrSet = false;
+	
+	/** Overrides foreground color in the widget style, if set */
+	TSlateAttribute<FSlateColor> ForegroundColorOverrideAttribute;
+	/** Overrides border background color in the widget style, if set */
+	TSlateAttribute<FSlateColor> BorderBackgroundColorOverrideAttribute;
+	bool bIsBorderBackgroundColorOverrideAttrSet = false;
+
+	/** The Sound to play when the check box is hovered  */
+	TOptional<FSlateSound> HoveredSoundOverride;
+
+	/** The Sound to play when the check box is checked */
+	TOptional<FSlateSound> CheckedSoundOverride;
+
+	/** The Sound to play when the check box is unchecked */
+	TOptional<FSlateSound> UncheckedSoundOverride;
 };

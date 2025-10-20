@@ -67,7 +67,7 @@ FReply SCheckBoxStack::OnMouseButtonDown( const FGeometry& MyGeometry, const FPo
 		if(InputClickMethod == EButtonClickMethod::MouseDown )
 		{
 			ToggleCheckedState();
-			const ECheckBoxState State = IsCheckboxChecked.Get();
+			const ECheckBoxState State = GetCheckedState();
 			if(State == ECheckBoxState::Checked)
 			{
 				PlayCheckedSound();
