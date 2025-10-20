@@ -394,6 +394,7 @@ public class Engine : ModuleRules
 		}
 
 		DynamicallyLoadedModuleNames.Add("MassEntity");
+		DynamicallyLoadedModuleNames.Add("MassSignals");
 
 		if (Target.bBuildEditor == true)
 		{

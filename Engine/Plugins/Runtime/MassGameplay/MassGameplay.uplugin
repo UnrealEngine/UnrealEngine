@@ -29,10 +29,6 @@
 			"Type": "Runtime"
 		},
 		{
-			"Name": "MassSignals",
-			"Type": "Runtime"
-		},
-		{
 			"Name": "MassSpawner",
 			"Type": "Runtime"
 		},
