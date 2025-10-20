@@ -802,7 +802,7 @@ public:
 
 	bool SupportsNavigationGeneration() const { return bSupportRebuilding; }
 
-	bool DirtyNavDataPackageOnNavigationGenerationFinished() const { return bDirtyNavDataPackageOnNavigationGenerationFinished; }
+	bool DirtyNavDataPackageOnNavigationGenerationFinished() const;
 
 	static NAVIGATIONSYSTEM_API bool DoesPathIntersectBox(const FNavigationPath* Path, const FBox& Box, uint32 StartingIndex = 0, FVector* AgentExtent = NULL);
 	static NAVIGATIONSYSTEM_API bool DoesPathIntersectBox(const FNavigationPath* Path, const FBox& Box, const FVector& AgentLocation, uint32 StartingIndex = 0, FVector* AgentExtent = NULL);

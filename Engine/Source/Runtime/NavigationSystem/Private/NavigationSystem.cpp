@@ -5640,6 +5640,11 @@ bool UNavigationSystemV1::CanRebuildDirtyNavigation() const
 	return true;
 }
 
+bool UNavigationSystemV1::DirtyNavDataPackageOnNavigationGenerationFinished() const
+{
+	return bDirtyNavDataPackageOnNavigationGenerationFinished;
+}
+
 bool UNavigationSystemV1::DoesPathIntersectBox(const FNavigationPath* Path, const FBox& Box, uint32 StartingIndex, FVector* AgentExtent)
 {
 	return Path != nullptr && Path->DoesIntersectBox(Box, StartingIndex, nullptr, AgentExtent);
