@@ -449,7 +449,7 @@ namespace Gauntlet
 
 					if (string.IsNullOrEmpty(LogFile))
 					{
-						LogFile = Path.Combine(LogFolder, $"{ProjectName}.log");
+						LogFile = Path.Combine(LogFolder, $"{ProjectName}_{AppConfig.ProcessType.ToString()}.log");
 						CommandArguments += string.Format(" -abslog=\"{0}\"", LogFile);
 					}
 
