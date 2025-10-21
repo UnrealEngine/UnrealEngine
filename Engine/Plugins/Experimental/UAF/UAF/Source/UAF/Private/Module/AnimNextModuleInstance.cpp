@@ -18,6 +18,8 @@
 #include "Misc/EnumerateRange.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleTickFunction.h"
+#include "Module/SystemReference.h"
+#include "Module/UAFWeakSystemReference.h"
 #include "UObject/UObjectIterator.h"
 #include "RewindDebugger/UAFTrace.h"
 #include "Script/UAFScriptComponent.h"
@@ -70,10 +72,9 @@ FAnimNextModuleInstance::~FAnimNextModuleInstance()
 
 	Object = nullptr;
 	Asset = nullptr;
-	Handle.Reset();
 }
 
-void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactoryParams, UE::UAF::TPool<FAnimNextModuleInstance>* InPool)
+void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactoryParams)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_InitializeInstance);
 	
@@ -81,13 +82,11 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 
 	check(IsInGameThread());
 
-	Pool = InPool;
-
-	const UAnimNextModule* Module = GetModule();
-	if (Module)
+	const UAnimNextModule* System = GetSystem();
+	if (System)
 	{
 #if WITH_EDITOR
-		if (Module->CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
+		if (System->CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
 		{
 			return;
 		}
@@ -158,7 +157,7 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 				PrevTickFunction = &TickFunction;
 
 				// Set up dependencies, if any
-				for (const TInstancedStruct<FRigVMTrait_ModuleEventDependency>& DependencyInstance : Module->Dependencies)
+				for (const TInstancedStruct<FRigVMTrait_ModuleEventDependency>& DependencyInstance : System->Dependencies)
 				{
 					const FRigVMTrait_ModuleEventDependency* Dependency = DependencyInstance.GetPtr<FRigVMTrait_ModuleEventDependency>();
 					if (Dependency != nullptr && Dependency->EventName == ModuleEvent.Event.GetEventName())
@@ -261,7 +260,7 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 		// Just pause now if we arent needing an initial update
 		if(InitMethod == EAnimNextModuleInitMethod::None)
 		{
-			Enable(false);
+			SetEnabled(false);
 		}
 #if WITH_EDITOR
 		else if(World)
@@ -336,11 +335,17 @@ bool FAnimNextModuleInstance::IsEnabled() const
 	return RunState == ERunState::Running;
 }
 
-void FAnimNextModuleInstance::Enable(bool bInEnabled)
+void FAnimNextModuleInstance::SetEnabled(bool bInEnabled)
 {
 	using namespace UE::UAF;
 
 	check(IsInGameThread());
+
+	// Ensure that we synchronize activation state with actor component if we are hosted there
+	if (UActorComponent* Component = Cast<UActorComponent>(Object))
+	{
+		Component->SetActiveFlag(bInEnabled);
+	}
 
 	if(RunState == ERunState::Paused || RunState == ERunState::Running)
 	{
@@ -431,7 +436,7 @@ void FAnimNextModuleInstance::Trace()
 }
 #endif
 
-const UAnimNextModule* FAnimNextModuleInstance::GetModule() const
+const UAnimNextModule* FAnimNextModuleInstance::GetSystem() const
 {
 	return CastChecked<UAnimNextModule>(Asset, ECastCheckedType::NullAllowed);
 }
@@ -578,6 +583,13 @@ TArrayView<UE::UAF::FModuleEventTickFunction> FAnimNextModuleInstance::GetTickFu
 	return TickFunctions;
 }
 
+FUAFWeakSystemReference FAnimNextModuleInstance::GetReference() const
+{
+	FUAFWeakSystemReference Handle;
+	Handle.WeakPtr = SharedThis(const_cast<FAnimNextModuleInstance*>(this));
+	return Handle;
+}
+
 UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindFirstUserTickFunction()
 {
 	UE::UAF::FModuleEventTickFunction* FoundTickFunction = TickFunctions.FindByPredicate([](const UE::UAF::FModuleEventTickFunction& InTickFunction)
@@ -636,20 +648,4 @@ void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(
 	{
 		UE_LOGFMT(LogAnimation, Warning, "QueueTask: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, GetAssetName());
 	}
-}
-
-void FAnimNextModuleInstance::QueueTaskOnOtherModule(const UE::UAF::FModuleHandle InOtherModuleHandle, const FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
-{
-	if (Pool == nullptr)
-	{
-		return;
-	}
-
-	FAnimNextModuleInstance* OtherModuleInstance = Pool->TryGet(InOtherModuleHandle);
-	if (OtherModuleInstance == nullptr)
-	{
-		return;
-	}
-
-	OtherModuleInstance->QueueTask(InEventName, MoveTemp(InTaskFunction), InLocation);
 }

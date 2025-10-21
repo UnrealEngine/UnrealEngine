@@ -41,7 +41,6 @@
 
 #include "PrimitiveSceneProxy.h"
 #include "Module/AnimNextModule.h"
-#include "UAF/Private/Component/AnimNextComponentWorldSubsystem.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimNextTargetSystem)
@@ -92,9 +91,9 @@ namespace UE::MovieScene
 					// TODO the animation needs to be updated, or the post needs to be reset to ref pose when restoring to a previous module.
 					// Currently there is no support for this in UAF.
 					// This is most pronounced in the editor, where the mesh stays in the same pose when the sequence is closed.
-					FAnimMixerUtils::UnregisterWithUAFSubsystem(AnimNextComponent);
+					FAnimMixerUtils::UnregisterUAFSystem(AnimNextComponent);
 					FAnimMixerUtils::SetUAFComponentModule(AnimNextComponent, InOutCachedValue.PreAnimatedModule.Get());
-					FAnimMixerUtils::RegisterWithUAFSubsystem(AnimNextComponent);
+					FAnimMixerUtils::RegisterUAFSystem(AnimNextComponent);
 				}
 			}
 			
@@ -103,7 +102,7 @@ namespace UE::MovieScene
 			{
 				if (UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
 				{
-					AnimNextComponent->SetEnabled(false);
+					AnimNextComponent->SetActive(false);
 				}
 			}
 		}
@@ -268,9 +267,9 @@ namespace UE::MovieScene
 				{
 					const UMovieSceneAnimMixerSettings* AnimMixerSettings = GetDefault<UMovieSceneAnimMixerSettings>();
 
-					FAnimMixerUtils::UnregisterWithUAFSubsystem(AnimNextComponent);
+					FAnimMixerUtils::UnregisterUAFSystem(AnimNextComponent);
 					FAnimMixerUtils::SetUAFComponentModule(AnimNextComponent, AnimMixerSettings->DefaultUAFModule.LoadSynchronous());
-					FAnimMixerUtils::RegisterWithUAFSubsystem(AnimNextComponent);
+					FAnimMixerUtils::RegisterUAFSystem(AnimNextComponent);
 
 					bModuleReplaced = true;
 				}
@@ -300,7 +299,7 @@ namespace UE::MovieScene
 					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent, InjectionSite.DesiredSite);
 					PreAnimatedSkelMeshCompStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), SkeletalMeshComponent);
 
-					bool bAnimNextModuleEnabled = AnimNextComponent->IsEnabled();
+					bool bAnimNextModuleEnabled = AnimNextComponent->IsActive();
 
 					auto OnCacheAnimatedState = [this, TargetData, bAnimNextModuleEnabled, bModuleReplaced, PreAnimatedModule](UAnimNextComponent*)
 					{
@@ -319,7 +318,7 @@ namespace UE::MovieScene
 					// Force enable the anim next module if not currently enabled
 					if (!bAnimNextModuleEnabled)
 					{
-						AnimNextComponent->SetEnabled(true);
+						AnimNextComponent->SetActive(true);
 					}
 				}
 				else if(TargetData->Modifier.IsValid())

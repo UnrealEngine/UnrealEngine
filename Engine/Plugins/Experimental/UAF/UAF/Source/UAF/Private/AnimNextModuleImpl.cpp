@@ -14,7 +14,7 @@
 #include "Curves/CurveFloat.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "Module/ModuleHandle.h"
+#include "Module/UAFWeakSystemReference.h"
 #include "Modules/ModuleManager.h"
 #include "Param/AnimNextActorLocatorFragment.h"
 #include "Param/AnimNextComponentLocatorFragment.h"
@@ -78,7 +78,7 @@ namespace UE::UAF
 			FRigVMGraphFunctionHeader::StaticStruct(),
 			TBaseStructure<FGuid>::Get(),
 			FRigVMVariant::StaticStruct(),
-			FAnimNextModuleHandle::StaticStruct(),
+			FUAFWeakSystemReference::StaticStruct(),
 			FAnimNextGraphLODPose::StaticStruct(),
 			FAnimNextGraphReferencePose::StaticStruct(),
 		};

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Module/ModuleHandle.h"
 #include "StructUtils/StructView.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitPtr.h"

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Module/AnimNextModule.h"
+#include "AnimNextPool.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
