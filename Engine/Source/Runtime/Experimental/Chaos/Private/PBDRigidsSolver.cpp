@@ -2193,6 +2193,13 @@ namespace Chaos
 								{
 									SCOPED_NAMED_EVENT(ChaosRewindAndResim_ResetCollisions, FColor::Red);
 									MTime = PushData->StartTime;	//not sure if sub-steps have proper StartTime so just do this once and let solver evolve remaining time
+
+									// @todo(chaos) : replace this temporary fix with a better method of syncing sim times prior to a resimulation
+									for (ISimCallbackObject* Callback : SimCallbackObjects)
+									{
+										Callback->SetSimAndDeltaTime_Internal(MTime, MLastDt);
+									}
+
 									GetEvolution()->ResetCollisions();
 								}
 
