@@ -883,8 +883,9 @@ namespace Metasound
 				check(ReferencedNodeInputVertex);
 				
 				ReferencedNodeInputVertices.Add(ReferencedNodeInputVertex);
-				// If not editor, just make connection directly between input and output node
-				#if !WITH_EDITORONLY_DATA
+
+				// If not editor-only data, just make connection directly between input and output node
+#if !WITH_EDITORONLY_DATA
 				InOutBuilderToTransform.AddEdge(FMetasoundFrontendEdge
 				{
 					InputNodeID,
@@ -892,8 +893,9 @@ namespace Metasound
 					InReferencedNodeID,
 					ReferencedNodeInputVertex->VertexID
 				});
-				// If editor, add template node and connections
-				#else
+
+				// If editor-only data, add template node and connections
+#else // WITH_EDITORONLY_DATA
 				// template node takes on data type of concrete input node's output type
 				const FName DataType = InputNode->Interface.Outputs.Last().TypeName;
 				
@@ -919,7 +921,7 @@ namespace Metasound
 					InReferencedNodeID,
 					ReferencedNodeInputVertex->VertexID
 				});
-				#endif
+#endif  // WITH_EDITORONLY_DATA
 			}
 
 #if WITH_EDITOR

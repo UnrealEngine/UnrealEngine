@@ -11,6 +11,7 @@
 #include "Logging/LogMacros.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontend.h"
+#include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendPages.h"

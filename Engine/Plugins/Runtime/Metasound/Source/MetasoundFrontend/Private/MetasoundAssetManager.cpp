@@ -20,28 +20,6 @@ namespace Metasound::Frontend
 		static TUniquePtr<IMetaSoundAssetManager> Instance;
 	} // AssetManagerPrivate
 
-	namespace AssetTags
-	{
-		// Deprecated Tag Identifiers
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FString ArrayDelim = TEXT(",");
-
-		const FName AssetClassID = "AssetClassID";
-
-#if WITH_EDITORONLY_DATA
-		const FName IsPreset = "bIsPreset";
-#endif // WITH_EDITORONLY_DATA
-
-		const FName RegistryVersionMajor = "RegistryVersionMajor";
-		const FName RegistryVersionMinor = "RegistryVersionMinor";
-
-#if WITH_EDITORONLY_DATA
-		const FName RegistryInputTypes = "RegistryInputTypes";
-		const FName RegistryOutputTypes = "RegistryOutputTypes";
-#endif // WITH_EDITORONLY_DATA
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	} // namespace AssetTags
-
 	namespace AssetTagsPrivate
 	{
 		static const FLazyName AssetClassID = "AssetClassID";

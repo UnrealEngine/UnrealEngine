@@ -28,10 +28,14 @@ namespace Metasound::Frontend
 		FGuid PageID;
 	};
 
-	struct FDocumentPresetStateChangedArgs
-	{
-	};
 
+	struct FDocumentConfigChangedArgs {};
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentConfigurationChanged, const FDocumentConfigChangedArgs& /* Args */);
+
+	// Soft deprecated in 5.8 in favor of FOnDocumentConfigurationChanged.  Once delegate is removed, it can be officially deprecated.
+	struct FDocumentPresetStateChangedArgs {};
+
+	// Soft deprecated in 5.8 as usage is no longer valid (migrated to OnDocumentConfigurationChanged)
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPresetStateChanged, const FDocumentPresetStateChangedArgs& /* Args */);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPageAdded, const FDocumentMutatePageArgs& /* Args */);
@@ -108,14 +112,19 @@ namespace Metasound::Frontend
 		UE_API FDocumentModifyDelegates();
 		UE_API FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		~FDocumentModifyDelegates() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FOnMetaSoundFrontendDocumentMutateMetadata OnDocumentMetadataChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnDependencyAdded;
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingDependency;
 		FOnMetaSoundFrontendDocumentRenameClass OnRenamingDependencyClass;
 
+		// Soft deprecated in 5.8: "Use OnDocumentConfigurationChanged instead"
 		FOnDocumentPresetStateChanged OnPresetStateChanged;
+
+		FOnDocumentConfigurationChanged OnDocumentConfigurationChanged;
 
 		FPageModifyDelegates PageDelegates;
 		FInterfaceModifyDelegates InterfaceDelegates;

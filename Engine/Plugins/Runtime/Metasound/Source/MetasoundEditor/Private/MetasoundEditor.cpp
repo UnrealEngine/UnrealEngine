@@ -159,6 +159,11 @@ namespace Metasound
 
 		bool PageEditorEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues, bool bPresetCanEditPageValues)
 		{
+			if (!Builder.IsValid())
+			{
+				return false;
+			}
+
 			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			if (MetaSoundEditorModule.IsRestrictedMode())
 			{
@@ -583,10 +588,10 @@ namespace Metasound
 						if (GetHoveredGraph() == OwningGraph)
 						{
 							const UMetaSoundBuilderBase& Builder = OwningGraph->GetBuilderChecked();
-							const bool bIsPreset = Builder.IsPreset();
-							if (bIsPreset)
+							const bool bIsEditable = Builder.GetConstBuilder().GetIsGraphEditable();
+							if (!bIsEditable)
 							{
-								Message = FText::Format(LOCTEXT("DropTargetFailIsPreset", "'{0}': Graph is Preset"), GraphMember->GetDisplayName());
+								Message = FText::Format(LOCTEXT("DropTargetFailIsPreset", "'{0}': Graph is not editable"), GraphMember->GetDisplayName());
 							}
 							else if (UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(GraphMember.Get()))
 							{
@@ -1689,12 +1694,11 @@ namespace Metasound
 				.OnActionDragged(this, &FEditor::OnActionDragged)
 				.OnActionMatchesName(this, &FEditor::HandleActionMatchesName)
 				.OnActionSelected(this, &FEditor::OnActionSelected)
-// 				.OnCategoryTextCommitted(this, &FEditor::OnCategoryNameCommitted)
 				.OnCollectAllActions(this, &FEditor::CollectAllActions)
 				.OnCollectStaticSections(this, &FEditor::CollectStaticSections)
- 				.OnContextMenuOpening(this, &FEditor::OnContextMenuOpening)
+				.OnContextMenuOpening(this, &FEditor::OnContextMenuOpening)
 				.OnCreateWidgetForAction(this, &FEditor::OnCreateWidgetForAction)
-  				.OnCanRenameSelectedAction(this, &FEditor::CanRenameOnActionNode)
+				.OnCanRenameSelectedAction(this, &FEditor::CanRenameOnActionNode)
 				.OnGetFilterText(this, &FEditor::GetFilterText)
 				.OnGetSectionTitle(this, &FEditor::OnGetSectionTitle)
 				.OnGetSectionWidget(this, &FEditor::OnGetMenuSectionWidget)
@@ -1747,7 +1751,7 @@ namespace Metasound
 				PagesDetails->SetVisibility(VisibilityAttr);
 			}
 
-			if (Builder.IsValid() && Builder->IsPreset())
+			if (Builder.IsValid() && !Builder->GetConstBuilder().GetIsGraphEditable())
 			{
 				FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 				LevelEditor.OnMapChanged().AddSP(this, &FEditor::ChangeUserPresetWidgetWorld);
@@ -1797,7 +1801,7 @@ namespace Metasound
 		{
 			using namespace Metasound::Frontend;
 
-			if (!Builder.IsValid() || !Builder->IsPreset())
+			if (!Builder.IsValid() || Builder->GetConstBuilder().GetIsGraphEditable())
 			{
 				return nullptr;
 			}
@@ -3047,8 +3051,8 @@ namespace Metasound
 					FCanExecuteAction::CreateLambda([this]() { return CanPromoteToDeferredVariable(); }));
 
 				GraphEditorCommands->MapAction(FGraphEditorCommands::Get().HideNoConnectionPins,
-					FExecuteAction::CreateSP(this, &FEditor::HideUnconnectedPins));				
-				
+					FExecuteAction::CreateSP(this, &FEditor::HideUnconnectedPins));
+
 				GraphEditorCommands->MapAction(FGraphEditorCommands::Get().ShowAllPins,
 					FExecuteAction::CreateSP(this, &FEditor::ShowUnconnectedPins));
 
@@ -3213,7 +3217,7 @@ namespace Metasound
 					}
 				}
 
-				if (NextToSelect)
+				if (NextToSelect && GraphMembersMenu.IsValid())
 				{
 					if (GraphMembersMenu->SelectItemByName(NextToSelect->GetMemberName(), ESelectInfo::Direct, static_cast<int32>(NextToSelect->GetSectionID())))
 					{
@@ -3639,11 +3643,28 @@ namespace Metasound
 			return nullptr;
 		}
 
+		const FMetaSoundFrontendDocumentConfiguration* FEditor::GetConfiguration() const
+		{
+			if (const FMetaSoundFrontendDocumentBuilder* DocBuilder = GetFrontendBuilder())
+			{
+				if (DocBuilder->IsValid())
+				{
+					return DocBuilder->GetConstDocumentConfiguration().GetPtr();
+				}
+			}
+
+			return nullptr;
+		}
+
 		FMetaSoundFrontendDocumentBuilder* FEditor::GetFrontendBuilder() const
 		{
 			if (Builder.IsValid())
 			{
-				return &Builder->GetBuilder();
+				FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+				if (DocBuilder.IsValid())
+				{
+					return &DocBuilder;
+				}
 			}
 
 			return nullptr;
@@ -3673,15 +3694,18 @@ namespace Metasound
 				}
 
 				// Renameable member nodes (inputs/outputs/variables)
-				if (UMetasoundEditorGraphMemberNode* MemberNode = Cast<UMetasoundEditorGraphMemberNode>(*SelectedIter))
+				if (GraphMembersMenu.IsValid())
 				{
-					if (const UMetasoundEditorGraphMember* Member = MemberNode->GetMember()) 
+					if (UMetasoundEditorGraphMemberNode* MemberNode = Cast<UMetasoundEditorGraphMemberNode>(*SelectedIter))
 					{
-						if (Member->CanRename())
+						if (const UMetasoundEditorGraphMember* Member = MemberNode->GetMember())
 						{
-							GraphMembersMenu->SelectItemByName(Member->GetMemberName(), ESelectInfo::Direct, static_cast<int32>(Member->GetSectionID()));
-							GraphMembersMenu->RefreshAllActions(/*bPreserveExpansion=*/ true, /*bHandleOnSelectionEvent=*/ true);
-							GraphMembersMenu->OnRequestRenameOnActionNode();
+							if (Member->CanRename())
+							{
+								GraphMembersMenu->SelectItemByName(Member->GetMemberName(), ESelectInfo::Direct, static_cast<int32>(Member->GetSectionID()));
+								GraphMembersMenu->RefreshAllActions(/*bPreserveExpansion=*/ true, /*bHandleOnSelectionEvent=*/ true);
+								GraphMembersMenu->OnRequestRenameOnActionNode();
+							}
 						}
 					}
 				}
@@ -3801,7 +3825,7 @@ namespace Metasound
 					// Duplicate the Sources Frontend Node and add a new member from it
 					if (const UMetasoundEditorGraphVariable* SourceGraphVariable = Cast<UMetasoundEditorGraphVariable>(SourceGraphMember))
 					{
-						const FName NewName = FGraphBuilder::GenerateUniqueVariableName(DocBuilder, SourceGraphVariable->GetMemberName().ToString());
+						const FName NewName = DocBuilder.GenerateUniqueVariableName(SourceGraphVariable->GetMemberName().ToString());
 						const FMetasoundFrontendVariable* NewFrontendVariable = DocBuilder.DuplicateGraphVariable(SourceGraphVariable->GetMemberName(), NewName);
 						if (ensure(NewFrontendVariable))
 						{
@@ -3813,10 +3837,9 @@ namespace Metasound
 						const FName SourceMemberName = SourceGraphVertex->GetMemberName();
 						const EMetasoundFrontendClassType ClassType = SourceGraphVertex->GetClassType();
 						
-						const FName Name = FGraphBuilder::GenerateUniqueNameByClassType(Graph.GetMetasoundChecked(), ClassType, SourceMemberName.ToString());
-
 						if (ClassType == EMetasoundFrontendClassType::Input)
 						{
+							const FName Name = DocBuilder.GenerateUniqueInputName(SourceMemberName.ToString());
 							if (const FMetasoundFrontendClassInput* NewInput = DocBuilder.DuplicateGraphInput(SourceMemberName, Name))
 							{
 								FGraphBuilder::SynchronizeGraphMembers(DocBuilder, Graph);
@@ -3825,6 +3848,7 @@ namespace Metasound
 						}
 						else if (ClassType == EMetasoundFrontendClassType::Output)
 						{
+							const FName Name = DocBuilder.GenerateUniqueOutputName(SourceMemberName.ToString());
 							if (const FMetasoundFrontendClassOutput* NewOutput = DocBuilder.DuplicateGraphOutput(SourceMemberName, Name))
 							{
 								FGraphBuilder::SynchronizeGraphMembers(DocBuilder, Graph);
@@ -4024,7 +4048,7 @@ namespace Metasound
 				else if (const UMetasoundEditorGraphVariable* SourceGraphVariable = Cast<UMetasoundEditorGraphVariable>(Member))
 				{
 					const FMetasoundEditorGraphVariableBreadcrumb Breadcrumb = SourceGraphVariable->GetBreadcrumb();
-					const FName VariableName = FGraphBuilder::GenerateUniqueVariableName(DocumentBuilder, Breadcrumb.MemberName.ToString());
+					const FName VariableName = DocumentBuilder.GenerateUniqueVariableName(Breadcrumb.MemberName.ToString());
 					const FMetasoundFrontendVariable* FrontendVariable = DocumentBuilder.AddGraphVariable(
 						VariableName,
 						SourceGraphVariable->GetDataType(),
@@ -4337,14 +4361,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		void FEditor::CollectStaticSections(TArray<int32>& StaticSectionIDs)
 		{
-			const bool bIsPreset = Builder.IsValid() ? Builder->IsPreset() : false;
+			const bool bIsReadOnly = Builder.IsValid() ? !Builder->GetConstBuilder().GetIsGraphEditable() : false;
 
 			for (int32 i = 0; i < static_cast<int32>(ENodeSection::COUNT); ++i)
 			{
 				if (static_cast<ENodeSection>(i) != ENodeSection::None)
 				{
-					// Presets do not have variables
-					if (bIsPreset && static_cast<ENodeSection>(i) == ENodeSection::Variables)
+					// ReadOnly graphs do not show variables
+					if (bIsReadOnly && static_cast<ENodeSection>(i) == ENodeSection::Variables)
 					{
 						continue;
 					}
@@ -4588,9 +4612,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TArray<TSharedPtr<FEdGraphSchemaAction>> Actions;
 			GraphMembersMenu->GetSelectedActions(Actions);
 
-			if (Actions.IsEmpty())//Section is selected
+			if (Actions.IsEmpty()) //Section is selected
 			{
-				if (!Builder->IsPreset())
+				if (Builder->GetConstBuilder().GetIsGraphEditable())
 				{
 					MenuBuilder.BeginSection("GraphActionMenuSectionActions", LOCTEXT("SectionActionsMenuHeader", "Section Actions"));
 
@@ -5029,7 +5053,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MetaSound->Modify();
 					Graph.Modify();
 
-					const FName VariableName = FGraphBuilder::GenerateUniqueVariableName(DocBuilder, TEXT("Variable"));
+					const FName VariableName = DocBuilder.GenerateUniqueVariableName(TEXT("Variable"));
 					const FMetasoundFrontendVariable* FrontendVariable = DocBuilder.AddGraphVariable(VariableName, DataTypeName);
 					if (ensure(FrontendVariable))
 					{
@@ -5501,7 +5525,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const FMetasoundFrontendVertex* InputVertex = DocBuilder.FindNodeInput(InputVertexHandle.NodeID, InputVertexHandle.VertexID);
 					check(InputVertex);
 
-					FName Name = FGraphBuilder::GenerateUniqueNameByClassType(ParentMetasound, EMetasoundFrontendClassType::Input, Pin->GetName());
+					FName Name = DocBuilder.GenerateUniqueInputName(Pin->GetName());
 
 					EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 					FMetasoundFrontendLiteral Literal;
@@ -5608,7 +5632,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FName TypeName = Pair.Key.Value;
 				UEdGraphPin* SourcePin = Pair.Value[0];
 				FMetasoundFrontendVertexHandle InputVertexHandle = FGraphBuilder::GetPinVertexHandle(DocBuilder, SourcePin);
-				FName InputName = FGraphBuilder::GenerateUniqueNameByClassType(ParentMetasound, EMetasoundFrontendClassType::Input, PinName.ToString());
+				FName InputName = DocBuilder.GenerateUniqueInputName(PinName.ToString());
 				
 				EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 				FMetasoundFrontendLiteral Literal;

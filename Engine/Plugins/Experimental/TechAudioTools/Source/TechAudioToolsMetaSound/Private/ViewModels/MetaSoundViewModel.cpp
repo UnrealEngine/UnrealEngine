@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/MetaSoundViewModel.h"
 
+#include "DocumentConfigurations/MetasoundPresetDocumentConfiguration.h"
 #include "Logging/StructuredLog.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundFrontendPages.h"
@@ -148,7 +149,7 @@ void UMetaSoundViewModel::SetInputOverridesDefault(const FName& InputName, const
 
 void UMetaSoundViewModel::SetInputIsConstructorPin(const FName& InputName, const bool bIsConstructorPin) const
 {
-	if (const UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(InputName))
+	if (const UMetaSoundInputViewModel* InputViewModel = InputViewModels.FindRef(InputName))
 	{
 		const FName DataType = InputViewModel->GetDataType();
 		if (!UMetaSoundViewModelConversionFunctions::IsConstructorType(DataType))
@@ -209,7 +210,7 @@ void UMetaSoundViewModel::SetOutputDataType(const FName& OutputName, const FName
 
 void UMetaSoundViewModel::SetOutputIsConstructorPin(const FName& OutputName, const bool bIsConstructorPin) const
 {
-	if (const UMetaSoundOutputViewModel* OutputViewModel = *OutputViewModels.Find(OutputName))
+	if (const UMetaSoundOutputViewModel* OutputViewModel = OutputViewModels.FindRef(OutputName))
 	{
 		const FName DataType = OutputViewModel->GetDataType();
 		if (!UMetaSoundViewModelConversionFunctions::IsConstructorType(DataType))
@@ -267,7 +268,7 @@ void UMetaSoundViewModel::OnInputNameChanged(const FName OldName, const FName Ne
 
 void UMetaSoundViewModel::OnInputDataTypeChanged(const FName VertexName, const FName DataType)
 {
-	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	if (UMetaSoundInputViewModel* InputViewModel = InputViewModels.FindRef(VertexName))
 	{
 		InputViewModel->OnInputDataTypeChanged(DataType);
 	}
@@ -275,7 +276,7 @@ void UMetaSoundViewModel::OnInputDataTypeChanged(const FName VertexName, const F
 
 void UMetaSoundViewModel::OnInputDefaultChanged(const FName VertexName, FMetasoundFrontendLiteral LiteralValue, const FName PageName)
 {
-	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	if (UMetaSoundInputViewModel* InputViewModel = InputViewModels.FindRef(VertexName))
 	{
 		InputViewModel->OnInputDefaultChanged(LiteralValue, PageName);
 	}
@@ -283,7 +284,7 @@ void UMetaSoundViewModel::OnInputDefaultChanged(const FName VertexName, FMetasou
 
 void UMetaSoundViewModel::OnInputInheritsDefaultChanged(const FName VertexName, const bool bInheritsDefault)
 {
-	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	if (UMetaSoundInputViewModel* InputViewModel = InputViewModels.FindRef(VertexName))
 	{
 		InputViewModel->OnInputInheritsDefaultChanged(bInheritsDefault);
 	}
@@ -291,7 +292,7 @@ void UMetaSoundViewModel::OnInputInheritsDefaultChanged(const FName VertexName, 
 
 void UMetaSoundViewModel::OnInputIsConstructorPinChanged(const FName VertexName, const bool bIsConstructorPin)
 {
-	if (UMetaSoundInputViewModel* InputViewModel = *InputViewModels.Find(VertexName))
+	if (UMetaSoundInputViewModel* InputViewModel = InputViewModels.FindRef(VertexName))
 	{
 		InputViewModel->OnInputIsConstructorPinChanged(bIsConstructorPin);
 	}
@@ -337,7 +338,7 @@ void UMetaSoundViewModel::OnOutputNameChanged(const FName OldName, const FName N
 
 void UMetaSoundViewModel::OnOutputDataTypeChanged(const FName VertexName, const FName DataType)
 {
-	if (UMetaSoundOutputViewModel* OutputViewModel = *OutputViewModels.Find(VertexName))
+	if (UMetaSoundOutputViewModel* OutputViewModel = OutputViewModels.FindRef(VertexName))
 	{
 		OutputViewModel->OnOutputDataTypeChanged(DataType);
 	}
@@ -345,7 +346,7 @@ void UMetaSoundViewModel::OnOutputDataTypeChanged(const FName VertexName, const 
 
 void UMetaSoundViewModel::OnOutputIsConstructorPinChanged(const FName VertexName, const bool bIsConstructorPin)
 {
-	if (UMetaSoundOutputViewModel* OutputViewModel = *OutputViewModels.Find(VertexName))
+	if (UMetaSoundOutputViewModel* OutputViewModel = OutputViewModels.FindRef(VertexName))
 	{
 		OutputViewModel->OnOutputIsConstructorPinChanged(bIsConstructorPin);
 	}

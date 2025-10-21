@@ -138,59 +138,6 @@ void UMetaSoundPatchBuilder::OnRemovingAssetReference(TScriptInterface<IMetaSoun
 	Patch.ReferencedAssetClassKeys.Remove(RegistryKey.ToString());
 }
 
-UMetaSoundBuilderBase& UMetaSoundBuilderSubsystem::AttachBuilderToAssetChecked(UObject& InObject) const
-{
-	const UClass* BaseClass = InObject.GetClass();
-	if (BaseClass == UMetaSoundSource::StaticClass())
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UMetaSoundSourceBuilder* NewBuilder = AttachSourceBuilderToAsset(CastChecked<UMetaSoundSource>(&InObject));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return *NewBuilder;
-	}
-	else if (BaseClass == UMetaSoundPatch::StaticClass())
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UMetaSoundPatchBuilder* NewBuilder = AttachPatchBuilderToAsset(CastChecked<UMetaSoundPatch>(&InObject));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return *NewBuilder;
-	}
-	else
-	{
-		checkf(false, TEXT("UClass '%s' is not a base MetaSound that supports attachment via the MetaSoundBuilderSubsystem"), *BaseClass->GetFullName());
-		return *NewObject<UMetaSoundPatchBuilder>();
-	}
-}
-
-UMetaSoundPatchBuilder* UMetaSoundBuilderSubsystem::AttachPatchBuilderToAsset(UMetaSoundPatch* InPatch) const
-{
-#if WITH_EDITORONLY_DATA
-	using namespace Metasound::Engine;
-
-	if (InPatch)
-	{
-		return &FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding<UMetaSoundPatchBuilder>(*InPatch);
-	}
-#endif // WITH_EDITORONLY_DATA
-
-	return nullptr;
-}
-
-UMetaSoundSourceBuilder* UMetaSoundBuilderSubsystem::AttachSourceBuilderToAsset(UMetaSoundSource* InSource) const
-{
-#if WITH_EDITORONLY_DATA
-	using namespace Metasound::Engine;
-
-	if (InSource)
-	{
-		UMetaSoundSourceBuilder& SourceBuilder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding<UMetaSoundSourceBuilder>(*InSource);
-		return &SourceBuilder;
-	}
-#endif // WITH_EDITORONLY_DATA
-
-	return nullptr;
-}
-
 void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate CreateGenerator, bool bLiveUpdatesEnabled)
 {
 	using namespace Metasound;
@@ -405,9 +352,10 @@ void UMetaSoundSourceBuilder::InitDelegates(Metasound::Frontend::FDocumentModify
 
 	if (!IsRunningCookCommandlet())
 	{
+		OutDocumentDelegates.OnDocumentConfigurationChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnDocumentConfigurationChanged);
+
 		OutDocumentDelegates.PageDelegates.OnPageAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnPageAdded);
 		OutDocumentDelegates.PageDelegates.OnRemovingPage.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingPage);
-		OutDocumentDelegates.OnPresetStateChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnPresetStateChanged);
 
 		OutDocumentDelegates.InterfaceDelegates.OnInputAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnInputAdded);
 		OutDocumentDelegates.InterfaceDelegates.OnInputDataTypeChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnInputDataTypeChanged);
@@ -488,6 +436,13 @@ void UMetaSoundSourceBuilder::OnAssetReferenceAdded(TScriptInterface<IMetaSoundD
 	Source.ReferencedAssetClassKeys.Add(RegistryKey.ToString());
 }
 
+void UMetaSoundSourceBuilder::OnDocumentConfigurationChanged(const Metasound::Frontend::FDocumentConfigChangedArgs&) const
+{
+	using namespace Metasound::Frontend;
+
+	GetMetaSoundSource().InvalidateCachedRuntimeInputData();
+}
+
 void UMetaSoundSourceBuilder::OnEdgeAdded(int32 EdgeIndex) const
 {
 	using namespace Metasound::DynamicGraph;
@@ -526,7 +481,10 @@ void UMetaSoundSourceBuilder::OnInputAdded(int32 InputIndex)
 				{
 					AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewInputName = NewInput.Name](FActiveSound& ActiveSound)
 					{
-						static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter())->AddAvailableParameter(NewInputName);
+						if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
+						{
+							Transmitter->AddAvailableParameter(NewInputName);
+						}
 					});
 				}
 			}
@@ -591,10 +549,11 @@ void UMetaSoundSourceBuilder::OnInputNameChanged(FName OldName, FName NewName)
 					{
 						AudioDevice->SendCommandToActiveSounds(AudioComponentID, [OldName, NewInputName = Input->Name](FActiveSound& ActiveSound)
 						{
-							FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter());
-							check(Transmitter);
-							Transmitter->RemoveAvailableParameter(OldName);
-							Transmitter->AddAvailableParameter(NewInputName);
+							if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
+							{
+								Transmitter->RemoveAvailableParameter(OldName);
+								Transmitter->AddAvailableParameter(NewInputName);
+							}
 						});
 					}
 				}
@@ -806,13 +765,6 @@ void UMetaSoundSourceBuilder::OnPageAdded(const Metasound::Frontend::FDocumentMu
 	InitTargetPageDelegates(DocDelegates);
 }
 
-void UMetaSoundSourceBuilder::OnPresetStateChanged(const Metasound::Frontend::FDocumentPresetStateChangedArgs& InArgs) const
-{
-	using namespace Metasound::Frontend;
-
-	GetMetaSoundSource().InvalidateCachedRuntimeInputData();
-}
-
 void UMetaSoundSourceBuilder::OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs)
 {
 	using namespace Metasound::Frontend;
@@ -941,9 +893,12 @@ void UMetaSoundSourceBuilder::OnRemovingInput(int32 InputIndex)
 				if (FAudioDevice* AudioDevice = AudioComponent->GetAudioDevice())
 				{
 					AudioDevice->SendCommandToActiveSounds(AudioComponentID, [InputRemoved = InputBeingRemoved.Name](FActiveSound& ActiveSound)
+					{
+						if (FMetaSoundParameterTransmitter* Transmitter = static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter()))
 						{
-							static_cast<FMetaSoundParameterTransmitter*>(ActiveSound.GetTransmitter())->RemoveAvailableParameter(InputRemoved);
-						});
+							Transmitter->RemoveAvailableParameter(InputRemoved);
+						}
+					});
 				}
 			}
 		}
@@ -1385,12 +1340,6 @@ FMetasoundFrontendLiteral UMetaSoundBuilderSubsystem::CreateMetaSoundLiteralFrom
 	return FMetasoundFrontendLiteral { Param };
 }
 
-bool UMetaSoundBuilderSubsystem::DetachBuilderFromAsset(const FMetasoundFrontendClassName& InClassName) const
-{
-	using namespace Metasound::Frontend;
-	return IDocumentBuilderRegistry::GetChecked().FinishBuilding(InClassName);
-}
-
 UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindBuilder(FName BuilderName)
 {
 	return NamedBuilders.FindRef(BuilderName);
@@ -1484,12 +1433,6 @@ UMetaSoundSourceBuilder* UMetaSoundBuilderSubsystem::FindSourceBuilder(FName Bui
 	}
 
 	return nullptr;
-}
-
-void UMetaSoundBuilderSubsystem::InvalidateDocumentCache(const FMetasoundFrontendClassName& InClassName) const
-{
-	using namespace Metasound::Engine;
-	FDocumentBuilderRegistry::GetChecked().ReloadBuilder(InClassName);
 }
 
 bool UMetaSoundBuilderSubsystem::IsInterfaceRegistered(FName InInterfaceName) const

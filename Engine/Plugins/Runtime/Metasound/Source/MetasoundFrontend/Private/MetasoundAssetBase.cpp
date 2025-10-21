@@ -7,6 +7,7 @@
 #include "Algo/ForEach.h"
 #include "Algo/Transform.h"
 #include "Containers/Set.h"
+#include "DocumentConfigurations/MetasoundPresetDocumentConfiguration.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IAudioParameterTransmitter.h"
@@ -210,7 +211,7 @@ namespace Metasound
 			TEXT("au.MetaSound.SampleRate"),
 			AssetBasePrivate::SampleRateOverride,
 			TEXT("Overrides the sample rate of metasounds. Negative values default to audio mixer sample rate.\n")
-			TEXT("Default: 0, Min: 8000, Max: 48000"),
+			TEXT("Default: 0, Min: 8000, Max: 96000"),
 			FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { CVarMetaSoundSampleRateChanged.Broadcast(Var); }),
 			ECVF_Default);
 
@@ -379,7 +380,8 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(const Metasound::Fronten
 		if (Owner->IsAsset())
 		{
 			DocBuilder = &IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Owner);
-			VersionDependencies(*DocBuilder, InRegistrationOptions.bAutoUpdateLogWarningOnDroppedConnection);
+			FAutoUpdateRootGraph AutoUpdateTransform(GetOwningAssetName(), InRegistrationOptions.bAutoUpdateLogWarningOnDroppedConnection);
+			bDidUpdate = AutoUpdateTransform.Transform(*DocBuilder);
 		}
 #else // !WITH_EDITORONLY_DATA
 		constexpr bool bDidUpdate = false;
@@ -470,7 +472,12 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(const Metasound::Fro
 	}
 
 	// Auto update must be done after all referenced asset classes are registered
-	bDidUpdate |= VersionDependencies(DocBuilder, /*bAutoUpdateLogWarningOnDroppedConnection=*/true);
+#if WITH_EDITORONLY_DATA
+	constexpr bool bAutoUpdateLogWarningOnDroppedConnection = true;
+	FAutoUpdateRootGraph AutoUpdateTransform(GetOwningAssetName(), bAutoUpdateLogWarningOnDroppedConnection);
+	bDidUpdate |= AutoUpdateTransform.Transform(DocBuilder);
+#endif // WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
 	if (bDidUpdate)
 	{
@@ -878,23 +885,6 @@ void FMetasoundAssetBase::RegisterAssetDependencies(const Metasound::Frontend::F
 }
 
 #if WITH_EDITORONLY_DATA
-void FMetasoundAssetBase::UpdateAndRegisterReferencesForSerialization(FName InCookPlatformName)
-{
-	using namespace Metasound::Frontend;
-	Metasound::Frontend::FMetaSoundAssetCookOptions CookOptions{ .bStripUnusedPages = !InCookPlatformName.IsNone() };
-
-	if (CookOptions.bStripUnusedPages)
-	{
-		const IDocumentBuilderRegistry& DocBuilderRegistry = IDocumentBuilderRegistry::GetChecked();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		CookOptions.PagesToTarget = DocBuilderRegistry.GetCookedTargetPages(InCookPlatformName);
-		CookOptions.PageOrder = DocBuilderRegistry.GetCookedPageOrder(InCookPlatformName);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UpdateAndRegisterReferencesForSerialization(CookOptions);
-}
-
 void FMetasoundAssetBase::UpdateAndRegisterReferencesForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions)
 {
 	using namespace Metasound::Frontend;
@@ -926,20 +916,6 @@ bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontend
 	}
 
 	return false;
-}
-
-bool FMetasoundAssetBase::VersionDependencies(FMetaSoundFrontendDocumentBuilder& Builder, bool bInLogWarningsOnDroppedConnection)
-{
-	using namespace Metasound::Frontend;
-
-	bool bDocumentModified = false;
-
-#if WITH_EDITORONLY_DATA
-	FAutoUpdateRootGraph AutoUpdateTransform(GetOwningAssetName(), bInLogWarningsOnDroppedConnection);
-	bDocumentModified |= AutoUpdateTransform.Transform(Builder);
-#endif // WITH_EDITORONLY_DATA
-
-	return bDocumentModified;
 }
 
 FMetasoundFrontendVersion FMetasoundAssetBase::GetTargetInterfaceVersion(const FMetasoundFrontendVersion& InterfaceVersion) const

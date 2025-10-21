@@ -222,18 +222,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.7, "Call version of function which accepts FMetaSoundAssetCookOptions.")
-	UE_API void UpdateAndRegisterReferencesForSerialization(FName CookPlatformName);
-
 	UE_API void UpdateAndRegisterReferencesForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions);
 #endif // WITH_EDITORONLY_DATA
 
 	// Checks if version is up-to-date. If so, returns true. If false, updates the interfaces within the given asset's document to the most recent version.
 	UE_API bool TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version, FMetaSoundFrontendDocumentBuilder& Builder);
-
-	// Versions dependencies to most recent version where applicable. If asset is a preset, MetaSound is rebuilt to accommodate any referenced node class interface changes.
-	// Otherwise, automatically updates any nodes and respective dependent classes to accommodate changes to interfaces therein preserving edges/connections where possible.
-	UE_API bool VersionDependencies(FMetaSoundFrontendDocumentBuilder& Builder, bool bInLogWarningsOnDroppedConnection);
 
 	// Returns new interface to be versioned to from the given version. If no interface versioning is
 	// required, returns invalid interface version (no name and invalid version number).

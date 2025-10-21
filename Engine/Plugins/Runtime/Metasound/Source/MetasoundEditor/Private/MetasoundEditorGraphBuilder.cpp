@@ -94,20 +94,6 @@ namespace Metasound
 				return nullptr;
 			}
 
-			FName GenerateUniqueName(const TSet<FName>& InExistingNames, const FString& InBaseName)
-			{
-				int32 PostFixInt = 0;
-				FString NewName = InBaseName;
-
-				while (InExistingNames.Contains(*NewName))
-				{
-					PostFixInt++;
-					NewName = FString::Format(TEXT("{0} {1}"), { InBaseName, PostFixInt });
-				}
-
-				return FName(*NewName);
-			}
-
 			void RecurseClearDocumentModified(FMetasoundAssetBase& InAssetBase)
 			{
 				using namespace Metasound::Frontend;
@@ -628,18 +614,6 @@ namespace Metasound
 			return Categories;
 		}
 
-		FName FGraphBuilder::GenerateUniqueNameByClassType(UObject& InMetaSound, EMetasoundFrontendClassType InClassType, const FString& InBaseName)
-		{
-			using namespace Engine;
-
-			TSet<FName> ExistingNames;
-			FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&InMetaSound);
-			auto GetName = [&](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& Node) { ExistingNames.Add(Node.Name); };
-			Builder.IterateNodesByClassType(GetName, InClassType);
-
-			return GraphBuilderPrivate::GenerateUniqueName(ExistingNames, InBaseName);
-		}
-
 		TSharedPtr<FEditor> FGraphBuilder::GetEditorForMetasound(const UObject& Metasound)
 		{
 			// TODO: FToolkitManager is deprecated. Replace with UAssetEditorSubsystem.
@@ -1010,13 +984,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool FGraphBuilder::IsPreviewingMetaSound(const UObject& InMetaSound)
 		{
 			using namespace Engine;
-			if (const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent())
+
+			if (GEditor)
 			{
-				if (PreviewComponent->IsPlaying())
+				if (const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent())
 				{
-					if (const USoundBase* Sound = PreviewComponent->Sound)
+					if (PreviewComponent->IsPlaying())
 					{
-						return Sound->GetUniqueID() == InMetaSound.GetUniqueID();
+						if (const USoundBase* Sound = PreviewComponent->Sound)
+						{
+							return Sound->GetUniqueID() == InMetaSound.GetUniqueID();
+						}
 					}
 				}
 			}
@@ -1035,9 +1013,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (ExternalNode->GetBreadcrumb().ClassName == FRerouteNodeTemplate::ClassName)
 					{
 						auto IsInput = [](UEdGraphPin* Pin) { check(Pin); return Pin->Direction == EGPD_Input; };
-						if (UEdGraphPin* RerouteInput = *ExternalNode->Pins.FindByPredicate(IsInput))
+						if (UEdGraphPin** RerouteInput = ExternalNode->Pins.FindByPredicate(IsInput); RerouteInput && *RerouteInput)
 						{
-							TArray<UEdGraphPin*>& LinkedTo = RerouteInput->LinkedTo;
+							TArray<UEdGraphPin*>& LinkedTo = (*RerouteInput)->LinkedTo;
 							if (!LinkedTo.IsEmpty())
 							{
 								UEdGraphPin* ReroutedOutput = LinkedTo.Last();
@@ -1062,9 +1040,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (ExternalNode->GetBreadcrumb().ClassName == FRerouteNodeTemplate::ClassName)
 					{
 						auto IsInput = [](const UEdGraphPin* Pin) { check(Pin); return Pin->Direction == EGPD_Input; };
-						if (const UEdGraphPin* RerouteInput = *ExternalNode->Pins.FindByPredicate(IsInput))
+						if (const UEdGraphPin* const* RerouteInput = ExternalNode->Pins.FindByPredicate(IsInput))
 						{
-							const TArray<UEdGraphPin*>& LinkedTo = RerouteInput->LinkedTo;
+							const TArray<UEdGraphPin*>& LinkedTo = (*RerouteInput)->LinkedTo;
 							if (!LinkedTo.IsEmpty())
 							{
 								const UEdGraphPin* ReroutedOutput = LinkedTo.Last();
@@ -1089,9 +1067,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (ExternalNode->GetBreadcrumb().ClassName == FRerouteNodeTemplate::ClassName)
 					{
 						auto IsInput = [](UEdGraphPin* Pin) { check(Pin); return Pin->Direction == EGPD_Input; };
-						if (const UEdGraphPin* RerouteInput = *ExternalNode->Pins.FindByPredicate(IsInput))
+						if (const UEdGraphPin* const* RerouteInput = ExternalNode->Pins.FindByPredicate(IsInput))
 						{
-							const TArray<UEdGraphPin*>& LinkedTo = RerouteInput->LinkedTo;
+							const TArray<UEdGraphPin*>& LinkedTo = (*RerouteInput)->LinkedTo;
 							if (!LinkedTo.IsEmpty())
 							{
 								const UEdGraphPin* ReroutedOutput = LinkedTo.Last();
@@ -1312,8 +1290,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FMetasoundFrontendClassInput FGraphBuilder::CreateUniqueClassInput(UObject& InMetaSound, const FCreateNodeVertexParams& InParams, const TArray<FMetasoundFrontendClassInputDefault>& InDefaultLiterals, const FName* InNameBase)
 		{
+			using namespace Engine;
+
 			FMetasoundFrontendClassInput ClassInput;
-			ClassInput.Name = GenerateUniqueNameByClassType(InMetaSound, EMetasoundFrontendClassType::Input, InNameBase ? InNameBase->ToString() : TEXT("Input"));
+			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
+			ClassInput.Name = Builder.GetConstBuilder().GenerateUniqueInputName(InNameBase ? InNameBase->ToString() : TEXT("Input"));
 			ClassInput.TypeName = InParams.DataType;
 			ClassInput.VertexID = FGuid::NewGuid();
 			ClassInput.NodeID = FGuid::NewGuid();
@@ -1350,8 +1331,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FMetasoundFrontendClassOutput FGraphBuilder::CreateUniqueClassOutput(UObject& InMetaSound, const FCreateNodeVertexParams& InParams, const FName* InNameBase)
 		{
+			using namespace Metasound::Engine;
+
 			FMetasoundFrontendClassOutput ClassOutput;
-			ClassOutput.Name = GenerateUniqueNameByClassType(InMetaSound, EMetasoundFrontendClassType::Output, InNameBase ? InNameBase->ToString() : TEXT("Output"));
+			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
+			ClassOutput.Name = Builder.GetConstBuilder().GenerateUniqueOutputName(InNameBase ? InNameBase->ToString() : TEXT("Output"));
 			ClassOutput.TypeName = InParams.DataType;
 			ClassOutput.VertexID = FGuid::NewGuid();
 			ClassOutput.NodeID = FGuid::NewGuid();
@@ -1360,19 +1344,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ClassOutput.AccessType = InParams.AccessType == EMetasoundFrontendVertexAccessType::Unset ? EMetasoundFrontendVertexAccessType::Reference : InParams.AccessType;
 
 			return ClassOutput;
-		}
-
-		FName FGraphBuilder::GenerateUniqueVariableName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FString& InBaseName)
-		{
-			using namespace Frontend;
-
-			TSet<FName> ExistingVariableNames;
-
-			// Get all the names from the existing variables on
-			// the build graph and place into the ExistingVariableNames array.
-			Algo::Transform(InBuilder.FindConstBuildGraphChecked().Variables, ExistingVariableNames, [](const FMetasoundFrontendVariable& Var) { return Var.Name; });
-
-			return GraphBuilderPrivate::GenerateUniqueName(ExistingVariableNames, InBaseName);
 		}
 
 		FMetasoundAssetBase& FGraphBuilder::GetOutermostMetaSoundChecked(UObject& InSubObject)
@@ -1954,21 +1925,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TSet<FMetasoundAssetBase*> EditedReferencingMetaSounds;
 				if (GEditor)
 				{
-					TArray<UObject*> EditedAssets = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->GetAllEditedAssets();
-					for (UObject* Asset : EditedAssets)
+					if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 					{
-						if (Asset != &MetaSound)
+						TArray<UObject*> EditedAssets = AssetSubsystem->GetAllEditedAssets();
+						for (UObject* Asset : EditedAssets)
 						{
-							if (FMetasoundAssetBase* EditedMetaSound = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Asset))
+							if (Asset != &MetaSound)
 							{
-								if (EditedMetaSound->IsReferencedAsset(*MetaSoundAsset))
+								if (FMetasoundAssetBase* EditedMetaSound = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Asset))
 								{
-									// Ensure the graph has been initialized. Its possible the "edited asset" is a MetaSound
-									// but its transient EdGraph has yet to be initialized due to the active editor not necessarily
-									// being the MetaSound editor (ex. property matrix editor).
-									if (const UEdGraph* EdGraph = EditedMetaSound->GetGraph())
+									if (EditedMetaSound->IsReferencedAsset(*MetaSoundAsset))
 									{
-										EditedReferencingMetaSounds.Add(EditedMetaSound);
+										// Ensure the graph has been initialized. Its possible the "edited asset" is a MetaSound
+										// but its transient EdGraph has yet to be initialized due to the active editor not necessarily
+										// being the MetaSound editor (ex. property matrix editor).
+										if (const UEdGraph* EdGraph = EditedMetaSound->GetGraph())
+										{
+											EditedReferencingMetaSounds.Add(EditedMetaSound);
+										}
 									}
 								}
 							}
@@ -2160,7 +2134,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						case EMetasoundFrontendClassType::External:
 						{
-							NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddExternalNode(MetaSoundObject, NodeID, ClassMetadata, false));
+							NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddExternalNode(MetaSoundObject, NodeID, ClassMetadata, false));
 						}
 						break;
 
@@ -2168,18 +2142,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						{
 							if (Pair.Value->Metadata.GetClassName() == FInputNodeTemplate::ClassName)
 							{
-								NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddInputNode(MetaSoundObject, NodeID, false));
+								NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddInputNode(MetaSoundObject, NodeID, false));
 							}
 							else
 							{
-								NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddTemplateNode(MetaSoundObject, NodeID, ClassMetadata, false));
+								NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddTemplateNode(MetaSoundObject, NodeID, ClassMetadata, false));
 							}
 						}
 						break;
 
 						case EMetasoundFrontendClassType::Output:
 						{
-							NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddOutputNode(MetaSoundObject, NodeID, false));
+							NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddOutputNode(MetaSoundObject, NodeID, false));
 						}
 						break;
 
@@ -2188,7 +2162,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						case EMetasoundFrontendClassType::VariableDeferredAccessor:
 						case EMetasoundFrontendClassType::Variable:
 						{
-							NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddVariableNode(MetaSoundObject, NodeID, false));
+							NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddVariableNode(MetaSoundObject, NodeID, false));
 						}
 						break;
 
