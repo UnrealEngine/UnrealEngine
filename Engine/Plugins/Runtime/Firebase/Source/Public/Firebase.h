@@ -12,7 +12,7 @@ static const char* FIREBASE_MODULE_NAME = "Firebase";
 class IFirebaseModuleInterface : public IModuleInterface
 {
 private:
-#if PLATFORM_IOS
+#if PLATFORM_IOS && WITH_IOS_FIREBASE_INTEGRATION
 	FDelegateHandle ApplicationRegisteredForRemoteNotificationsHandle;
 #endif
 

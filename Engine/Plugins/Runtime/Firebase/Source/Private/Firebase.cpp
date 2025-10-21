@@ -10,7 +10,7 @@ DEFINE_LOG_CATEGORY(LogFirebase);
 
 void IFirebaseModuleInterface::StartupModule()
 {
-#if PLATFORM_IOS
+#if PLATFORM_IOS && WITH_IOS_FIREBASE_INTEGRATION
 	ApplicationRegisteredForRemoteNotificationsHandle = FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.AddLambda([](TArray<uint8> Token){
 		FFirebaseIOSNotifications::OnAPNSTokenReceived(Token);
 	});
@@ -19,7 +19,7 @@ void IFirebaseModuleInterface::StartupModule()
 
 void IFirebaseModuleInterface::ShutdownModule()
 {
-#if PLATFORM_IOS
+#if PLATFORM_IOS && WITH_IOS_FIREBASE_INTEGRATION
 	FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.Remove(ApplicationRegisteredForRemoteNotificationsHandle);
 	ApplicationRegisteredForRemoteNotificationsHandle = {};
 #endif
