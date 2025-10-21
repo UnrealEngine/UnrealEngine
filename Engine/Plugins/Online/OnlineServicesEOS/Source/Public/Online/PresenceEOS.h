@@ -49,6 +49,9 @@ protected:
 	/** Allow derived classes to modify the content of partial presence updates */
 	ONLINESERVICESEOS_API virtual void ModifyPartialPresenceUpdate(FPartialUpdatePresence::Params::FMutations& Mutations);
 
+	ONLINESERVICESEOS_API static EOnlinePlatformType IntegratedPlatform_To_OnlinePlatformType(const FString& IntegratedPlatformStr);
+	ONLINESERVICESEOS_API virtual bool ReadOnlinePlatformType(const EOS_Presence_Info* PresenceInfo, EOnlinePlatformType& OutOnlinePlatformType);
+
 	EOS_HPresence PresenceHandle = nullptr;
 
 	/** Login status changed event handle */

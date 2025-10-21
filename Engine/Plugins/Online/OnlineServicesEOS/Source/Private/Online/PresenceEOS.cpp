@@ -808,7 +808,7 @@ TSharedRef<FUserPresence> FPresenceEOS::FindOrCreatePresence(FAccountId LocalAcc
 	return UserPresence;
 }
 
-EOnlinePlatformType IntegratedPlatform_To_OnlinePlatformType(const FString& IntegratedPlatformStr)
+EOnlinePlatformType FPresenceEOS::IntegratedPlatform_To_OnlinePlatformType(const FString& IntegratedPlatformStr)
 {
 	if (IntegratedPlatformStr == TEXT("EGS"))
 	{
@@ -839,6 +839,24 @@ EOnlinePlatformType IntegratedPlatform_To_OnlinePlatformType(const FString& Inte
 		checkNoEntry();
 		return EOnlinePlatformType::Unknown;
 	}
+}
+
+bool FPresenceEOS::ReadOnlinePlatformType(const EOS_Presence_Info* PresenceInfo, EOnlinePlatformType& OutOnlinePlatformType)
+{
+	// We set the PlatformType by translating the IntegratedPlatform field
+	FString IntegratedPlatformStr = UTF8_TO_TCHAR(PresenceInfo->IntegratedPlatform);
+	if (!IntegratedPlatformStr.IsEmpty() && IntegratedPlatformStr != TEXT("UNKNOWN")) // Integrated platform will show as UNKNOWN when it has not been set in platform builds, so we want to ignore it too
+	{
+		EOnlinePlatformType OnlinePlatformType = IntegratedPlatform_To_OnlinePlatformType(IntegratedPlatformStr);
+		if (OutOnlinePlatformType != OnlinePlatformType)
+		{
+			OutOnlinePlatformType = OnlinePlatformType;
+
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId PresenceAccountId)
@@ -964,17 +982,7 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 			UserPresence->Properties.Reset();
 		}
 
-		// We set the PlatformType by translating the IntegratedPlatform field
-		FString IntegratedPlatformStr = UTF8_TO_TCHAR(PresenceInfo->IntegratedPlatform);
-		if (!IntegratedPlatformStr.IsEmpty())
-		{
-			EOnlinePlatformType OnlinePlatformType = IntegratedPlatform_To_OnlinePlatformType(IntegratedPlatformStr);
-			if (UserPresence->PlatformType != OnlinePlatformType)
-			{
-				bPresenceHasChanged = true;
-				UserPresence->PlatformType = OnlinePlatformType;
-			}
-		}
+		bPresenceHasChanged |= ReadOnlinePlatformType(PresenceInfo, UserPresence->PlatformType);
 
 		EOS_Presence_Info_Release(PresenceInfo);
 	}
