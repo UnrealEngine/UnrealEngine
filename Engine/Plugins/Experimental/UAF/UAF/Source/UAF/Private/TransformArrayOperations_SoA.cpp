@@ -257,6 +257,74 @@ namespace UE::UAF
 		ConvertPoseMeshToLocalRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
 	}
 
+	void BlendWithIdentityAndAccumulatePerBoneWeight(const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive,
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultBlendWeight)
+	{
+		const int32 NumTransforms = Base.Num();
+
+		check(Additive.Num() >= NumTransforms);
+		check(TransformIndexToWeightIndexMap.Num() >= NumTransforms);
+
+		using TransformVectorRegister = FTransform::TransformVectorRegister;
+
+		const TransformVectorRegister Zero = VectorZero();
+		const TransformVectorRegister Const0001 = GlobalVectorConstants::Float0001;
+		const TransformVectorRegister ConstNegative0001 = VectorSubtract(Zero, Const0001);
+		const TransformVectorRegister DefaultScale = GlobalVectorConstants::Float1110;
+
+		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+		{
+			const int32 PerTransformIndex = TransformIndexToWeightIndexMap[TransformIndex];
+			const float ScaleWeight = BoneWeights.IsValidIndex(PerTransformIndex) ? BoneWeights[PerTransformIndex] : DefaultBlendWeight;
+
+			const TransformVectorRegister VBlendWeight(ScalarRegister(ScaleWeight).Value);
+			const TransformVectorRegister VOneMinusAlpha = VectorSubtract(VectorOne(), VBlendWeight);
+
+			// Blend rotation
+			//     To ensure the 'shortest route', we make sure the dot product between the both rotations is positive.
+			//     const float Bias = (|A.B| >= 0 ? 1 : -1)
+			//     BlendedAtom.Rotation = (B * Alpha) + (A * (Bias * (1.f - Alpha)));
+			//     BlendedAtom.Rotation.QuaternionNormalize();
+			//  Note: A = (0,0,0,1), which simplifies things a lot; only care about sign of B.W now, instead of doing a dot product
+			const TransformVectorRegister RotationB = VectorLoadAligned(&Additive.Rotations[TransformIndex]);
+
+			const TransformVectorRegister QuatRotationDirMask = VectorCompareGE(RotationB, Zero);
+			const TransformVectorRegister BiasTimesA = VectorSelect(QuatRotationDirMask, Const0001, ConstNegative0001);
+			const TransformVectorRegister RotateBTimesWeight = VectorMultiply(RotationB, VBlendWeight);
+			const TransformVectorRegister UnnormalizedRotation = VectorMultiplyAdd(BiasTimesA, VOneMinusAlpha, RotateBTimesWeight);
+
+			// Normalize blended rotation ( result = (Q.Q >= 1e-8) ? (Q / |Q|) : (0,0,0,1) )
+			const TransformVectorRegister BlendedRotation = VectorNormalizeSafe(UnnormalizedRotation, Const0001);
+
+			// FinalAtom.Rotation = BlendedAtom.Rotation * FinalAtom.Rotation;
+			Base.Rotations[TransformIndex] = FQuat::MakeFromVectorRegister(VectorQuaternionMultiply2(BlendedRotation, VectorLoadAligned(&Base.Rotations[TransformIndex])));
+
+			// Blend translation and scale
+			//    BlendedAtom.Translation = Lerp(Zero, Additive.Translation, Alpha);
+			//    BlendedAtom.Scale = Lerp(0, Additive.Scale, Alpha);
+			const TransformVectorRegister BlendedTranslation = FMath::Lerp<TransformVectorRegister>(Zero, VectorLoadFloat3_W0(&Additive.Translations[TransformIndex]), VBlendWeight);
+			const TransformVectorRegister BlendedScale3D = FMath::Lerp<TransformVectorRegister>(Zero, VectorLoadFloat3_W0(&Additive.Scales3D[TransformIndex]), VBlendWeight);
+
+			// Apply translation and scale to final atom
+			//     FinalAtom.Translation += BlendedAtom.Translation
+			//     FinalAtom.Scale *= BlendedAtom.Scale
+			VectorStoreFloat3(VectorAdd(VectorLoadFloat3_W0(&Base.Translations[TransformIndex]), BlendedTranslation), &Base.Translations[TransformIndex]);
+			VectorStoreFloat3(VectorMultiply(VectorLoadFloat3_W0(&Base.Scales3D[TransformIndex]), VectorAdd(DefaultScale, BlendedScale3D)), &Base.Scales3D[TransformIndex]);
+		}
+	}
+
+	void BlendWithIdentityAndAccumulatePerBoneWeightMesh(
+		const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, 
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultBlendWeight)
+	{
+		// The additive blend is done in component space for rotations, but local for translation and scale
+		ConvertPoseLocalToMeshRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
+
+		BlendWithIdentityAndAccumulatePerBoneWeight(Base, Additive, TransformIndexToWeightIndexMap, BoneWeights, DefaultBlendWeight);
+
+		ConvertPoseMeshToLocalRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
+	}
+
 	void BlendOverwriteWithScale(const FTransformArraySoAView& Dest, const FTransformArraySoAConstView& Source, const float ScaleWeight)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_AnimNext_BlendOverwrite_SoA);

@@ -133,6 +133,34 @@ namespace UE::UAF
 		ConvertPoseMeshToLocalRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
 	}
 
+	void BlendWithIdentityAndAccumulatePerBoneWeight(const FTransformArrayAoSView& Base, const FTransformArrayAoSConstView& Additive, 
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<float> BoneWeights, const float DefaultBlendWeight)
+	{
+		const int32 NumTransforms = Base.Num();
+		const ScalarRegister VDefaultBlendWeight(DefaultBlendWeight);
+
+		check(Additive.Num() >= NumTransforms);
+		check(TransformIndexToWeightIndexMap.Num() >= NumTransforms);
+
+		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+		{
+			const int32 PerTransformIndex = TransformIndexToWeightIndexMap[TransformIndex];
+			const ScalarRegister VBlendWeight = BoneWeights.IsValidIndex(PerTransformIndex) ? ScalarRegister(BoneWeights[PerTransformIndex]) : VDefaultBlendWeight;
+			FTransform::BlendFromIdentityAndAccumulate(Base[TransformIndex], Additive[TransformIndex], VBlendWeight);
+		}
+	}
+
+	void BlendWithIdentityAndAccumulatePerBoneWeightMesh(
+		const FTransformArrayAoSView& Base, const FTransformArrayAoSConstView& Additive, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, 
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<float> BoneWeights, const float DefaultBlendWeight)
+	{
+		ConvertPoseLocalToMeshRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
+
+		BlendWithIdentityAndAccumulatePerBoneWeight(Base, Additive, TransformIndexToWeightIndexMap, BoneWeights, DefaultBlendWeight);
+
+		ConvertPoseMeshToLocalRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
+	}
+
 	void BlendOverwriteWithScale(const FTransformArrayAoSView& Dest, const FTransformArrayAoSConstView& Source, const float ScaleWeight)
 	{
 		const ScalarRegister VScaleWeight(ScaleWeight);

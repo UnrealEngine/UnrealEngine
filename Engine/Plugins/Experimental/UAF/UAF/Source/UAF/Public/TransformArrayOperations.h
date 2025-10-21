@@ -54,6 +54,22 @@ namespace UE::UAF
 		const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive, 
 		const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, const float BlendWeight);
 
+	// @TODO: AoS version is untested because AoS currently does not compile in UAF.
+	UAF_API void BlendWithIdentityAndAccumulatePerBoneWeight(const FTransformArrayAoSView& Base, const FTransformArrayAoSConstView& Additive,
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultBlendWeight);
+	UAF_API void BlendWithIdentityAndAccumulatePerBoneWeight(const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive,
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultBlendWeight);
+
+	// Performs a BlendWithIdentityAndAccumulatePerBoneWeight in mesh space, result is in local space
+	// @TODO: AoS version is untested because AoS currently does not compile in UAF.
+	UAF_API void BlendWithIdentityAndAccumulatePerBoneWeightMesh(
+		const FTransformArrayAoSView& Base, const FTransformArrayAoSConstView& Additive, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, 
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultBlendWeight);
+	// Performs a BlendWithIdentityAndAccumulatePerBoneWeight in mesh space, result is in local space
+	UAF_API void BlendWithIdentityAndAccumulatePerBoneWeightMesh(
+		const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, 
+		const TArrayView<const int32>& TransformIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultBlendWeight);
+
 	// The source transforms are scaled by the provided weight and the result is written in the destination
 	// Dest = Source * ScaleWeight
 	UAF_API void BlendOverwriteWithScale(const FTransformArrayAoSView& Dest, const FTransformArrayAoSConstView& Source, const float ScaleWeight);
