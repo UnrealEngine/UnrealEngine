@@ -238,6 +238,13 @@ private:
 	TSharedPtr<FConcertWorkspaceUI> WorkspaceFrontend;
 };
 
+
+template<>
+struct TWidgetTypeTraits<class SConcertWorkspaceModifiedByOtherIndicator>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Controls the appearance of the workspace 'modified by other' icon. The icon is displayed on an
  * asset in the editor content browser when the a client different from this workspace client has
