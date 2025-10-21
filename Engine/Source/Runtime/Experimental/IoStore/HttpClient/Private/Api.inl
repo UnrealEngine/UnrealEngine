@@ -8,6 +8,19 @@ namespace UE::IoStore::HTTP
 // {{{1 request ................................................................
 
 ////////////////////////////////////////////////////////////////////////////////
+FRequest::FRequest(FRequest&& Rhs)
+{
+	Swap(Ptr, Rhs.Ptr);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FRequest& FRequest::operator = (FRequest&& Rhs)
+{
+	Swap(Ptr, Rhs.Ptr);
+	return *this;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FRequest::~FRequest()
 {
 	if (Ptr == nullptr)
@@ -19,14 +32,7 @@ FRequest::~FRequest()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FRequest::FRequest(FRequest&& Rhs)
-{
-	this->~FRequest();
-	Swap(Ptr, Rhs.Ptr);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FRequest&& FRequest::Accept(EMimeType MimeType)
+void FRequest::Accept(EMimeType MimeType)
 {
 	switch (MimeType)
 	{
@@ -38,21 +44,18 @@ FRequest&& FRequest::Accept(EMimeType MimeType)
 	case EMimeType::CbPackage:			return Header("Accept", "application/x-ue-pkg");
 	case EMimeType::CompressedBuffer:	return Header("Accept", "application/x-ue-comp");
 	}
-
-	return MoveTemp(*this);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FRequest&& FRequest::Accept(FAnsiStringView MimeType)
+void FRequest::Accept(FAnsiStringView MimeType)
 {
-	return Header("Accept", MimeType);
+	Header("Accept", MimeType);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FRequest&& FRequest::Header(FAnsiStringView Key, FAnsiStringView Value)
+void FRequest::Header(FAnsiStringView Key, FAnsiStringView Value)
 {
 	Ptr->AddHeader(Key, Value);
-	return MoveTemp(*this);
 }
 
 

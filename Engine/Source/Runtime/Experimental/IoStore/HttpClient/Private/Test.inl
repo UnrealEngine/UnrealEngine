@@ -189,7 +189,8 @@ static void ThrottleTest(FAnsiStringView TestUrl)
 		FEventLoop Loop;
 		Loop.Throttle(ThrottleKiB);
 
-		FRequest Request = Loop.Request("GET", Url).Accept("*/*");
+		FRequest Request = Loop.Request("GET", Url);
+		Request.Accept("*/*");
 		Loop.Send(MoveTemp(Request), [&] (const FTicketStatus& Status) {
 			check(Status.GetId() != FTicketStatus::EId::Error);
 			if (Status.GetId() == FTicketStatus::EId::Response)
@@ -667,24 +668,6 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 		WaitForLoopIdle();
 	}
 
-	// convenience
-	{
-		FRequest Request = Loop.Get(BuildUrl("/data"), ReqParams).Accept(EMimeType::Json);
-
-		Loop.Send(Loop.Get(BuildUrl("/data"), ReqParams).Accept(EMimeType::Json), HashSink),
-		Loop.Send(MoveTemp(Request), HashSink),
-		Loop.Send(Loop.Get("http://epicgames.com"), NoErrorSink),
-
-		WaitForLoopIdle();
-	}
-
-	// convenience
-	{
-		FRequest Request = Loop.Get(BuildUrl("/data"), ReqParams).Accept(EMimeType::Json);
-		Loop.Send(MoveTemp(Request), HashSink);
-		WaitForLoopIdle();
-	}
-
 	// pool
 	for (uint16 i = 1; i < 64; ++i)
 	{
@@ -866,7 +849,9 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 				FTicket Tickets[StressLoad];
 				for (FTicket& Ticket : Tickets)
 				{
-					Ticket = Loop.Send(Loop.Get(StressUrl, ReqParams).Header("Accept", "*/*"), Sink);
+					FRequest Request = Loop.Get(StressUrl, ReqParams);
+					Request.Header("Accept", "*/*");
+					Ticket = Loop.Send(MoveTemp(Request), Sink);
 				}
 
 				LoopTickDelay = AddDelay;

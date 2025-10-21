@@ -128,10 +128,13 @@ class FRequest
 public:
 	UE_API 				~FRequest();
 	UE_API 				FRequest(FRequest&& Rhs);
+						FRequest(const FRequest&) = delete;
+	UE_API FRequest&	operator = (FRequest&& Rhs);
+	FRequest&			operator = (const FRequest&) = delete;
 	bool				IsValid() const { return Ptr != nullptr; }
-	UE_API FRequest&&	Accept(EMimeType MimeType);
-	UE_API FRequest&&	Accept(FAnsiStringView MimeType);
-	UE_API FRequest&&	Header(FAnsiStringView Key, FAnsiStringView Value);
+	UE_API void			Accept(EMimeType MimeType);
+	UE_API void			Accept(FAnsiStringView MimeType);
+	UE_API void			Header(FAnsiStringView Key, FAnsiStringView Value);
 	UE_API void			Content(const void* Data, SIZE_T Size, EMimeType MimeType);
 	UE_API void			Content(const void* Data, SIZE_T Size, FAnsiStringView MimeType);
 
@@ -139,11 +142,6 @@ private:
 	friend				class FEventLoop;
 						FRequest() = default;
 	FActivityNode*		Ptr = nullptr;
-
-private:
-						FRequest(const FRequest&) = delete;
-	FRequest&			operator = (const FRequest&) = delete;
-	FRequest&			operator = (FRequest&&) = delete;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
