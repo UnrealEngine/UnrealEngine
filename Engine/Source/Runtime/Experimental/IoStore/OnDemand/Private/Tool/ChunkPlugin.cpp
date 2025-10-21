@@ -589,10 +589,9 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	}
 	else
 	{
-		const EOnDemandTocFlags FallbackFlags = EOnDemandTocFlags::InstallOnDemand;
-		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("No TOC flags was specified, falling back to '%s'"), *LexToString(FallbackFlags));
-		TocFlags = FallbackFlags;
+		TocFlags = EOnDemandTocFlags::InstallOnDemand;
 	}
+
 
 	FS3Params S3Params(Context);
 
