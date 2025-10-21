@@ -79,7 +79,13 @@ bool FPimpl::Wait(FTimespan Timeout)
 			if (FLimiterTask* LimiterTask = ScheduledTasks[SlotIndex].Task.exchange(nullptr, std::memory_order_acquire))
 			{
 				bDidSomething = true;
-				LimiterTask->Task.TryExpedite();
+				// We populate ScheduledTasks before launching the task, as such we may have retracted a task
+				// that hasn't launched yet. To handle that case we TryExecute, and if that fails 
+				// (because we are already scheduled) we then expedite the task
+				if (!LimiterTask->Task.TryExecute())
+				{
+					LimiterTask->Task.TryExpedite();
+				}
 				LimiterTask->Release(); 
 			}
 		}
@@ -107,12 +113,12 @@ void FPimpl::ProcessQueue(uint32 ConcurrencySlot, bool bSkipFirstWakeUp)
 			// the executor can retrieve it.
 			Task.SetUserData((void*)(UPTRINT)ConcurrencySlot);
 
-			// Before we launch the job, increment the task lifetime since the job may run and complete before we assign to ScheduledTasks
+			// Increment the refcount and set the ScheduledTask. As soon as ScheduledTasks is set the task might 
+			// be retracted, including before it has been scheduled here. As a result, TryLaunch may fail but that 
+			// will only occur when TryExecute on the retracting thread has succeeded ensuring our task has been run.
 			LimiterTask->AddRef();
-			LowLevelTasks::TryLaunch(Task, bWakeUpWorker ? LowLevelTasks::EQueuePreference::GlobalQueuePreference : LowLevelTasks::EQueuePreference::LocalQueuePreference, bWakeUpWorker);
-			// TODO: Leaked pointer if the task completes before we call store. We never remove the task from ScheduledTasks in that case,
-			// and never Release it, and we either close the TaskConcurrencyLimiter or we overwrite it with the next task for the same ConcurrencySlot.
 			ScheduledTasks[ConcurrencySlot].Task.store(LimiterTask, std::memory_order_release); // Signal this task has now been scheduled
+			LowLevelTasks::TryLaunch(Task, bWakeUpWorker ? LowLevelTasks::EQueuePreference::GlobalQueuePreference : LowLevelTasks::EQueuePreference::LocalQueuePreference, bWakeUpWorker);
 		}
 		else
 		{
