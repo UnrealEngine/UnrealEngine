@@ -86,6 +86,8 @@ public:
 	UExternalDataLayerInstance* GetRootExternalDataLayerInstance() { return const_cast<UExternalDataLayerInstance*>(RootExternalDataLayerInstance.Get()); }
 	ENGINE_API const UObject* GetLevelMountPointContextObject() const;
 
+	void SetOuterWorld(UWorld* InWorld);
+
 #if WITH_EDITOR
 	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is depreacted and was replaced by OnPopulateGeneratorPackageForCook")
 	ENGINE_API void PopulateGeneratorPackageForCook();
