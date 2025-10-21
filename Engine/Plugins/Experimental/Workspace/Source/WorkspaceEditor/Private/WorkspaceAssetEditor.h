@@ -20,6 +20,7 @@ protected:
 	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 
 private:
+	UPROPERTY()
 	TObjectPtr<UWorkspace> ObjectToEdit;
 };
 

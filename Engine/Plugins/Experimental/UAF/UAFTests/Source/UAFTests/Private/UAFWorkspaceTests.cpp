@@ -6,6 +6,7 @@
 #include "UAFTestsUtilities.h"
 #include "CQTest.h"
 #include "Editor.h"
+#include "IWorkspaceEditor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "WorkspaceEditor/Private/Workspace.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
@@ -16,9 +17,8 @@
 
 TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 {
-	UWorkspace* WorkspaceAsset = nullptr;
-	UWorkspace* WorkspaceSecondaryAsset = nullptr;
 	UAnimNextAnimationGraph* AnimationGraphAsset = nullptr;
+	UAnimNextAnimationGraph* AnimationGraphAsset2 = nullptr;
 	UAnimNextModule* ModuleAsset = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
@@ -29,7 +29,7 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 	}
 
 	// QMetry Test Case:  UE-TC-10700
-	TEST_METHOD(Verify_Add_Animation_Graph_To_Workspace)
+	TEST_METHOD(Verify_Open_Animation_Graph_As_Root_In_Workspace)
 	{
 		TestCommandBuilder
 			.Do(TEXT("Create Animation Graph Asset"), [&]()
@@ -39,51 +39,63 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 				AnimationGraphAsset = CastChecked<UAnimNextAnimationGraph>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 			})
-			.Then(TEXT("Create UAF Workspace Asset"), [&]()
+			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()
 			{
-				const TSubclassOf<UAnimNextWorkspaceFactory> WorkSpaceFactoryClass = UAnimNextWorkspaceFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextWorkspaceFactory>(), UWorkspace::StaticClass(), "NewAnimNextWorkspace");
-				WorkspaceAsset = CastChecked<UWorkspace>(FactoryObject);
-				ASSERT_THAT(IsNotNull(WorkspaceAsset));
-			})
-			.Then(TEXT("Add Animation Graph to Workspace and Open in Editor"), [&]()
-			{
-				ASSERT_THAT(IsTrue(WorkspaceAsset->AddAsset(AnimationGraphAsset)));
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(WorkspaceAsset)));
+				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimationGraphAsset)));
 			});
 	}
-	
-	// QMetry Test Case:  UE-TC-10716
-	TEST_METHOD(Verify_Add_Module_To_Multiple_Workspaces)
+
+	TEST_METHOD(Verify_Cannot_Remove_Workspace_Root_Asset)
 	{
 		TestCommandBuilder
-			.Do(TEXT("Create UAF Module Asset"), [&]()
+			.Do(TEXT("Create Animation Graph Asset"), [&]()
 			{
-				const TSubclassOf<UAnimNextModuleFactory> ModuleFactoryClass = UAnimNextModuleFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextModuleFactory>(), UAnimNextModule::StaticClass(), "NewAnimNextModule");				
-				ModuleAsset = CastChecked<UAnimNextModule>(FactoryObject);
-				ASSERT_THAT(IsNotNull(ModuleAsset));
+				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimationGraphAsset = CastChecked<UAnimNextAnimationGraph>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 			})
-			.Then(TEXT("Create UAF Workspace Asset"), [&]()
+			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()
 			{
-				const TSubclassOf<UAnimNextWorkspaceFactory> WorkSpaceFactoryClass = UAnimNextWorkspaceFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextWorkspaceFactory>(), UWorkspace::StaticClass(), "NewAnimNextWorkspace");
-				WorkspaceAsset = CastChecked<UWorkspace>(FactoryObject);
-				ASSERT_THAT(IsNotNull(WorkspaceAsset));
+				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimationGraphAsset)));
 			})
-			.Then(TEXT("Create Another UAF Workspace Asset"), [&]()
+			.Then(TEXT("Try remove Animation Graph from Workspace"), [&]()
 			{
-				const TSubclassOf<UAnimNextWorkspaceFactory> WorkSpaceFactoryClass = UAnimNextWorkspaceFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextWorkspaceFactory>(), UWorkspace::StaticClass(), "NewAnimNextWorkspace1");
-				WorkspaceSecondaryAsset = CastChecked<UWorkspace>(FactoryObject);
-				ASSERT_THAT(IsNotNull(WorkspaceSecondaryAsset));
-			})		
-			.Then(TEXT("Add Module to Multiple Workspaces and Open in Editor"), [&]()
+				IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(AnimationGraphAsset, false);
+				UE::Workspace::IWorkspaceEditor* WorkspaceEditor = static_cast<UE::Workspace::IWorkspaceEditor*>(AssetEditor);
+				UWorkspace* Workspace = CastChecked<UWorkspace>(WorkspaceEditor->GetWorkspaceAsset());
+
+				TestRunner->AddExpectedError("Cannot remove the root-level asset.", EAutomationExpectedErrorFlags::Contains, -1);
+				ASSERT_THAT(IsFalse(Workspace->RemoveAsset(AnimationGraphAsset)));
+			});
+	}
+
+	TEST_METHOD(Verify_Cannot_Add_Multiple_Assets_To_Workspace)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create Animation Graph Assets"), [&]()
 			{
-				ASSERT_THAT(IsTrue(WorkspaceAsset->AddAsset(ModuleAsset)));
-				ASSERT_THAT(IsTrue(WorkspaceSecondaryAsset->AddAsset(ModuleAsset)));
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(WorkspaceAsset)));
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(WorkspaceSecondaryAsset)));
+				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimationGraphAsset = CastChecked<UAnimNextAnimationGraph>(FactoryObject);
+				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
+
+				UObject* FactoryObject2 = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimationGraphAsset2 = CastChecked<UAnimNextAnimationGraph>(FactoryObject2);
+				ASSERT_THAT(IsNotNull(AnimationGraphAsset2));
+			})
+			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()
+			{
+				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimationGraphAsset)));
+			})
+			.Then(TEXT("Try add second Animation Graph to Workspace"), [&]()
+			{
+				IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(AnimationGraphAsset, false);
+				UE::Workspace::IWorkspaceEditor* WorkspaceEditor = static_cast<UE::Workspace::IWorkspaceEditor*>(AssetEditor);
+				UWorkspace* Workspace = CastChecked<UWorkspace>(WorkspaceEditor->GetWorkspaceAsset());
+
+				TestRunner->AddExpectedError("Schema does not support adding multiple assets.", EAutomationExpectedErrorFlags::Contains, -1);
+				ASSERT_THAT(IsFalse(Workspace->AddAsset(AnimationGraphAsset2)));
 			});
 	}
 };

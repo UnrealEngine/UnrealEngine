@@ -102,7 +102,7 @@ class UWorkspace : public UObject
 	// Removes an asset from the workspace
 	// @return true if the asset was removed
 	UFUNCTION(BlueprintCallable, Category = "Workspace")
-	bool RemoveAsset(UObject* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	WORKSPACEEDITOR_API bool RemoveAsset(UObject* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 	bool RemoveAsset(const FAssetData& InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Removes assets from the workspace
@@ -122,6 +122,11 @@ class UWorkspace : public UObject
 	void ReportError(const TCHAR* InMessage) const;
 
 	void BroadcastModified();
+
+	// Returns the "root asset" that this workspace was created for.
+	// Returns nullptr if the schema does not support a root asset.
+	// Root assets cannot be removed from the workspace.
+	UObject* GetRootAsset() const;
 
 	// Returns all contained Asset objects
 	void GetAssets(TArray<TObjectPtr<UObject>>& OutAssets) const;

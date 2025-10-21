@@ -11,6 +11,7 @@
 #include "SPositiveActionButton.h"
 #include "SSceneOutliner.h"
 #include "WorkspaceAssetRegistryInfo.h"
+#include "WorkspaceSchema.h"
 #include "Outliner/WorkspaceOutlinerColumns.h"
 #include "Outliner/WorkspaceOutlinerHierarchy.h"
 #include "Outliner/WorkspaceOutlinerMode.h"
@@ -24,16 +25,29 @@ namespace UE::Workspace
 class SWorkspaceOutliner : public SSceneOutliner
 {
 public:
+	SLATE_BEGIN_ARGS(SWorkspaceOutliner) {}
+		SLATE_ATTRIBUTE(bool, CanSaveAll)
+		SLATE_EVENT(FOnClicked, OnSaveAll)
+	SLATE_END_ARGS()
+	
 	void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions, UWorkspace* InWorkspace)
 	{
 		AddAssetButton = SNew(SPositiveActionButton)
 				.OnGetMenuContent(this, &SWorkspaceOutliner::GetAddAssetPicker)			 
 				.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 				.Text(LOCTEXT("AddAssetButton", "Add"));
+				
+		SaveAllButton = SNew(SActionButton)
+			.IsEnabled(InArgs._CanSaveAll)
+			.OnClicked(InArgs._OnSaveAll)
+			.Text(LOCTEXT("SaveAll", "Save All"))
+			.Icon(FAppStyle::GetBrush("MainFrame.SaveAll"));
 
 		WeakWorkspace = InWorkspace;
 		
-		SSceneOutliner::Construct(InArgs, InitOptions);
+		SSceneOutliner::FArguments OutlinerArgs;
+		
+		SSceneOutliner::Construct(OutlinerArgs, InitOptions);
 	}
 
 	SWorkspaceOutliner() = default;
@@ -41,12 +55,26 @@ public:
 
 	virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) override
 	{
+		if (UWorkspace* Workspace = WeakWorkspace.Get())
+		{
+			if (Workspace->GetSchema()->SupportsMultipleAssets())
+			{
+				Toolbar->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					AddAssetButton.ToSharedRef()
+				];
+			}
+		}
+		
 		Toolbar->AddSlot()
 		.VAlign(VAlign_Center)
 		.AutoWidth()
 		.Padding(4.f, 0.f, 0.f, 0.f)
 		[
-			AddAssetButton.ToSharedRef()
+			SaveAllButton.ToSharedRef()
 		];
 	}
 
@@ -85,10 +113,11 @@ public:
 		return SNullWidget::NullWidget;	
 	
 	}
-private:
 	
+private:
 	TWeakObjectPtr<UWorkspace> WeakWorkspace;
 	TSharedPtr<SPositiveActionButton> AddAssetButton;
+	TSharedPtr<SActionButton> SaveAllButton;
 };
 
 void SWorkspaceView::Construct(const FArguments& InArgs, UWorkspace* InWorkspace, TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor)
@@ -108,7 +137,9 @@ void SWorkspaceView::Construct(const FArguments& InArgs, UWorkspace* InWorkspace
 			return OutlinerMode;
 		});
 	}
-	SceneWorkspaceOutliner = SNew(SWorkspaceOutliner, InitOptions, Workspace);
+	SceneWorkspaceOutliner = SNew(SWorkspaceOutliner, InitOptions, Workspace)
+		.CanSaveAll(InArgs._CanSaveAll)
+		.OnSaveAll(InArgs._OnSaveAll);
 
 	TWeakObjectPtr<UWorkspace> WeakWorkspace = Workspace;
 	ChildSlot
@@ -122,6 +153,12 @@ void SWorkspaceView::Construct(const FArguments& InArgs, UWorkspace* InWorkspace
 		})
 		.OnAreAssetsAcceptableForDropWithReason_Lambda([this](TArrayView<FAssetData> InAssets, FText& OutText)
 		{
+			if (!Workspace->GetSchema()->SupportsMultipleAssets())
+			{
+				OutText = LOCTEXT("MultipleAssetsUnsupportedInWorkspace", "Multiple assets are not supported by this workspace");
+				return false;
+			}
+			
 			for(const FAssetData& Asset : InAssets)
 			{
 				if(Workspace->IsAssetSupported(Asset))

@@ -17,6 +17,12 @@ REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UWorkspace);
 
 bool UWorkspace::AddAsset(const FAssetData& InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (!GetSchema()->SupportsMultipleAssets() && !AssetEntries.IsEmpty())
+	{
+		ReportError(TEXT("UWorkspace::AddAssets: Schema does not support adding multiple assets."));
+		return false;
+	}
+	
 	if(!IsAssetSupported(InAsset))
 	{
 		ReportError(TEXT("UWorkspace::AddAsset: Unsupported asset supplied."));
@@ -120,6 +126,14 @@ bool UWorkspace::AddAssets(const TArray<UObject*>& InAssets, bool bSetupUndoRedo
 
 bool UWorkspace::RemoveAsset(const FAssetData& InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	const bool bIsRootLevelAsset = GetRootAsset() == InAsset.GetAsset();
+	
+	if (bIsRootLevelAsset)
+	{
+		ReportError(TEXT("UWorkspace::RemoveAsset: Cannot remove the root-level asset."));
+		return false;
+	}
+
 	if(!IsAssetSupported(InAsset))
 	{
 		ReportError(TEXT("UWorkspace::RemoveAsset: Unsupported asset supplied."));
@@ -370,4 +384,19 @@ void UWorkspace::PostDuplicate(bool bDuplicateForPIE)
 	Super::PostDuplicate(bDuplicateForPIE);
 
 	Guid = FGuid::NewGuid();
+}
+
+UObject* UWorkspace::GetRootAsset() const
+{
+	if (!GetSchema()->HasPersistentRootAsset())
+	{
+		return nullptr;
+	}
+
+	check(!AssetEntries.IsEmpty());
+	UWorkspaceAssetEntry* RootAssetEntry = AssetEntries[0];
+	UObject* RootAsset = RootAssetEntry->Asset.LoadSynchronous();
+	check(RootAsset);
+	
+	return RootAsset;
 }

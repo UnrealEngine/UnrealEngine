@@ -4,6 +4,8 @@
 #include "WorkspaceEditor.h"
 #include "WorkspaceSchema.h"
 #include "WorkspaceAssetEditor.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorkspaceAssetDefinition)
 
@@ -36,6 +38,20 @@ EAssetCommandResult UAssetDefinition_Workspace::OpenAssets(const FAssetOpenArgs&
 {
 	for (UWorkspace* Asset : OpenArgs.LoadObjects<UWorkspace>())
 	{
+		if (!Asset->GetSchema()->CanSaveWorkspace())
+		{
+			// Attempting to open a workspace asset that is no longer savable as an asset
+			FNotificationInfo ErrorNotification(LOCTEXT("CannotOpenWorkspaceAsset", "Workspace assets of this schema can no longer be saved as assets. Please delete this asset."));
+			ErrorNotification.bFireAndForget = true;
+			ErrorNotification.bUseLargeFont = false;
+			ErrorNotification.ExpireDuration = 3.0f;
+			
+            FSlateNotificationManager::Get().AddNotification(ErrorNotification)->SetCompletionState(SNotificationItem::CS_Fail);
+			UE_LOG(LogAnimation, Error, TEXT("Workspace assets of this schema can no longer be saved as assets. Please delete this asset."));
+			
+			return EAssetCommandResult::Handled;
+		}
+	
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		UWorkspaceAssetEditor* AssetEditor = NewObject<UWorkspaceAssetEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
 		AssetEditor->SetObjectToEdit(Asset);

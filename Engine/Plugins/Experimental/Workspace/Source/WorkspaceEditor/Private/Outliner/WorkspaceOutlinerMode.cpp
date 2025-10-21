@@ -18,6 +18,7 @@
 #include "WorkspaceEditorCommands.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Algo/ForEach.h"
+#include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "FWorkspaceOutlinerMode"
 
@@ -464,7 +465,12 @@ void FWorkspaceOutlinerMode::OpenItems(TArrayView<const FSceneOutlinerTreeItemPt
 			
 			if(!bHandled)
 			{
-				if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(WeakWorkspaceEditor.Pin()))
+				if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+				{
+					UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+					AssetEditorSubsystem->OpenEditorForAsset(TreeItem->Export.GetFirstAssetPath());
+				}
+				else if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(WeakWorkspaceEditor.Pin()))
 				{
 					SharedWorkspaceEditor->OpenExports({TreeItem->Export});
 				}

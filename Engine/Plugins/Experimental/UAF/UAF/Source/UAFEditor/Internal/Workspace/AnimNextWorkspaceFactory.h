@@ -18,4 +18,5 @@ class UAnimNextWorkspaceFactory : public UWorkspaceFactory
 	virtual FText GetDisplayName() const override;
 	virtual uint32 GetMenuCategories() const override;
 	virtual const TArray<FText>& GetMenuCategorySubMenus() const override;
+	virtual bool ShouldShowInNewMenu() const override;
 };

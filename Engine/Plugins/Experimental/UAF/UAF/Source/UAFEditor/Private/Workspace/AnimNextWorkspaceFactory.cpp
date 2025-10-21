@@ -34,4 +34,9 @@ const TArray<FText>& UAnimNextWorkspaceFactory::GetMenuCategorySubMenus() const
 	return Categories;
 }
 
+bool UAnimNextWorkspaceFactory::ShouldShowInNewMenu() const
+{
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE

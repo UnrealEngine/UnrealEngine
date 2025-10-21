@@ -29,22 +29,6 @@ TEST_CLASS(FAssetCreationTests, "Animation.UAF.Functional")
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
 	}
-
-	TEST_METHOD(Verify_Workspace_Asset_Creation)
-	{		
-		TestCommandBuilder
-			.Do(TEXT("Create AnimNext Workspace Asset"), [&]()
-			{
-				const TSubclassOf<UAnimNextWorkspaceFactory> WorkSpaceFactoryClass = UAnimNextWorkspaceFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextWorkspaceFactory>(), UWorkspace::StaticClass(), "NewAnimNextWorkspace");
-				AnimNextAsset = CastChecked<UWorkspace>(FactoryObject);
-			})
-			.Then(TEXT("Assert AnimNext Workspace Asset Created and Open in Editor"), [&]()
-			{
-				ASSERT_THAT(IsNotNull(AnimNextAsset));
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextAsset)));
-			});
-	}
 	
 	TEST_METHOD(Verify_StateTree_Asset_Creation)
 	{

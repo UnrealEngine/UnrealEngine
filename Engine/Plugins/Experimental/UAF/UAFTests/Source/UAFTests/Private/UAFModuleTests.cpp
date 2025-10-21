@@ -62,34 +62,6 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 			AnimNextModule = nullptr;
 		}
 	}
-	
-	// QMetry Test Case:  UE-TC-10714
-	TEST_METHOD(Save_AnimNext_Module_Without_Workspace)
-	{
-		TestCommandBuilder
-			.Do(TEXT("Create AnimNext Workspaxce Asset"), [&]()
-			{
-				CreateAnimNextWorkspace();
-			})
-			.Then(TEXT("Create AnimNext Module Asset"), [&]()
-			{
-				CreateAnimNextModule();
-			})
-			.Then(TEXT("Assert that UAF Assets were created"), [&]()
-			{
-				ASSERT_THAT(IsNotNull(AnimNextWorkspace));
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextWorkspace)));
-				ASSERT_THAT(IsNotNull(AnimNextModule));
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextModule)));
-			})
-			.Then(TEXT("Assert that UAF Assets were saved"), [&]()
-			{
-				FSavePackageArgs SaveArgs;
-				SaveArgs.TopLevelFlags = RF_Standalone;				
-				ASSERT_THAT(IsTrue(UPackage::SavePackage(AnimNextWorkspacePackage, nullptr, *(AnimNextWorkspacePackageName.ToString()), SaveArgs)));
-				ASSERT_THAT(IsTrue(UPackage::SavePackage(AnimNextModulePackage, nullptr, *(AnimNextModulePackageName.ToString()), SaveArgs)));
-			});
-	}
 		
 	// QMetry Test Case:  UE-TC-18778
 	TEST_METHOD(Undo_Redo_In_AnimNext_Module)
@@ -317,16 +289,6 @@ protected:
 		UObject* FactoryObject = Factory->FactoryCreateNew(UAnimNextModule::StaticClass(), AnimNextModulePackage, AnimNextModulePackageName, RF_Public | RF_Standalone, NULL, GWarn);
 		FAssetRegistryModule::AssetCreated(FactoryObject);
 		AnimNextModule = CastChecked<UAnimNextModule>(FactoryObject);
-	}
-	
-	void CreateAnimNextWorkspace()
-	{
-		UFactory* Factory = NewObject<UAnimNextWorkspaceFactory>();
-		AnimNextWorkspacePackage = CreateUniquePackage("NewAnimNextWorkspace");
-		AnimNextWorkspacePackageName = *FPaths::GetBaseFilename(AnimNextWorkspacePackage->GetName());		
-		UObject* FactoryObject = Factory->FactoryCreateNew(UWorkspace::StaticClass(), AnimNextWorkspacePackage, AnimNextWorkspacePackageName, RF_Public | RF_Standalone, NULL, GWarn);
-		FAssetRegistryModule::AssetCreated(FactoryObject);
-		AnimNextWorkspace = CastChecked<UWorkspace>(FactoryObject);
 	}
 	
 	UPackage* CreateUniquePackage(FString InAssetName)
