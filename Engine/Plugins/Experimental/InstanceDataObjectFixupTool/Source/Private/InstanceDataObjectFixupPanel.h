@@ -6,6 +6,7 @@
 #include "AsyncDetailViewDiff.h"
 #include "UObject/Object.h"
 #include "Templates/SharedPointer.h"
+#include <UObject/InstanceDataTransforms.h>
 
 class SLinkableScrollBar;
 
@@ -26,8 +27,7 @@ public:
 		DefaultRightPanel = HideLooseProperties,
 	};
 	
-	FInstanceDataObjectFixupPanel(
-		const TObjectPtr<UObject>& InstanceDataObject, const TObjectPtr<UObject>& InstanceDataObjectOwner, EViewFlags ViewFlags);
+	FInstanceDataObjectFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms);
 	~FInstanceDataObjectFixupPanel();
 	
 	TSharedPtr<IDetailsView>& GenerateDetailsView(bool bScrollbarOnLeft = false);
@@ -68,12 +68,13 @@ private:
 		bool bWasHidden;
 	};
 
+	UE::FInstanceDataTransformSet* GetStagedTransformsForStruct(UStruct* ClassOrStruct);
+
 	void RedirectProperty(const FPropertyPath& From, const FPropertyPath& To);
 	// pass-by-copy version for delegates. Use RedirectProperty when possible
 	void OnRedirectProperty(FPropertyPath From, FPropertyPath To);
 
 	TObjectPtr<UObject> InstanceDataObject; // stores either InstanceDataObject property bag or just regular objects
-	TObjectPtr<UObject> InstanceDataObjectOwner; // if not null, then it stores the common parent for the instances.
 
 	TMap<FPropertyPath, FRevertInfo> RevertInfo;
 	TSet<FPropertyPath> MarkedForDelete;
@@ -81,4 +82,5 @@ private:
 	TWeakPtr<FAsyncDetailViewDiff> DiffAgainstLeft;
 	TWeakPtr<FAsyncDetailViewDiff> DiffAgainstRight;
 	EViewFlags ViewFlags = EViewFlags::None;
+	TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms;
 };

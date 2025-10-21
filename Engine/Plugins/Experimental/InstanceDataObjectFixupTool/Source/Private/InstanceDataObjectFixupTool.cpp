@@ -72,6 +72,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SInstanceDataObjectFixupTool::Construct(const FArguments& InArgs)
 {
 	SelectedClassPath = InArgs._SelectedClassPath;
+	StagedTransforms = InArgs._StagedTransforms;
 
 	ChildSlot
 	[
@@ -142,15 +143,6 @@ void SInstanceDataObjectFixupTool::SetDockTab(const TSharedRef<SDockTab>& DockTa
 	OwningDockTab = DockTab;
 }
 
-FReply SInstanceDataObjectFixupTool::OnConfirmClicked() const
-{
-	if (const TSharedPtr<SDockTab> DockTab = OwningDockTab.Pin())
-	{
-		DockTab->RequestCloseTab();
-	}
-	return FReply::Handled();
-}
-
 void SInstanceDataObjectFixupTool::ResetDiff()
 {
 	Border->SetContent(SNullWidget::NullWidget);
@@ -178,8 +170,8 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 	constexpr int32 LeftIndex = 0;
 	constexpr int32 RightIndex = 1;
 
-	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, nullptr, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel);
-	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, nullptr, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel);
+	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel, StagedTransforms);
+	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel, StagedTransforms);
 
 	// generate the panels
 	Panels[LeftIndex]->GenerateDetailsView(true);

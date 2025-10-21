@@ -70,11 +70,11 @@ static bool IsPathOverridden(UObject* Object, const FPropertyPath& Path)
 	return (Override != EOverriddenPropertyOperation::None);
 }
 
-FInstanceDataObjectFixupPanel::FInstanceDataObjectFixupPanel(
-	const TObjectPtr<UObject>& InstanceDataObject, const TObjectPtr<UObject>& InstanceDataObjectOwner, EViewFlags InViewFlags)
+
+FInstanceDataObjectFixupPanel::FInstanceDataObjectFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms)
 	: InstanceDataObject(InstanceDataObject)
-	, InstanceDataObjectOwner(InstanceDataObjectOwner)
-	, ViewFlags(InViewFlags)
+	, ViewFlags(ViewFlags)
+	, StagedTransforms(StagedTransforms)
 {
 }
 
@@ -85,19 +85,6 @@ FInstanceDataObjectFixupPanel::~FInstanceDataObjectFixupPanel()
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-
-	if (DataStorageCompatibility != nullptr && DataStorage != nullptr)
-	{
-		if (!Repository.RequiresFixup(Repository.FindInstanceForDataObject(InstanceDataObject)))
-		{
-			static FName AlertName = FName("EntityLoosePropertiesErrorAlert");
-
-			// If a UObject isn't registered with TEDS, there's a chance its parent is registered and is the one
-			// with the alert column on it, so search upward until the nearest registered parent is found.
-			RowHandle Row = DataStorageCompatibility->FindRowWithCompatibleObject(InstanceDataObjectOwner ? InstanceDataObjectOwner.Get() : InstanceDataObject.Get());
-			Alerts::RemoveAlert(*DataStorage, Row, AlertName);
-		}
-	}
 }
 
 static bool RemoveCustomizationsWithLooseProperties(const FFieldVariant& FieldVariant, const TSharedPtr<IDetailsView>& DetailsView)
@@ -422,6 +409,21 @@ static int32 GetLastSharedStructSegment(const UE::FPropertyPathName& PathA, cons
 	return LastStructIndex;
 }
 
+UE::FInstanceDataTransformSet* FInstanceDataObjectFixupPanel::GetStagedTransformsForStruct(UStruct* ClassOrStruct)
+{
+	check(ClassOrStruct);
+	if (TSharedPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> Transforms = StagedTransforms.Pin())
+	{
+		FTopLevelAssetPath Key = ClassOrStruct->GetStructPathName();
+		if (UE::FInstanceDataTransformSet* Found = Transforms->Find(Key))
+		{
+			return Found;
+		}
+		return &Transforms->Add(Key, UE::FInstanceDataTransforms::Get().GetTransformSet(*ClassOrStruct));
+	}
+	return nullptr;
+}
+
 void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, const FPropertyPath& To)
 {
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
@@ -455,15 +457,17 @@ void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, 
 			SrcPath.Push(FromPathNames[0].GetSegment(SegmentIndex));
 		}
 	}
+	
+	if (UE::FInstanceDataTransformSet* Transforms = GetStagedTransformsForStruct(BaseStruct))
+	{
+		TSharedPtr<FJsonObject> Params = MakeShared<FJsonObject>();
+		Params->SetField(TEXT("src"), SrcPath.ToJsonValue());
+		Params->SetField(TEXT("dst"), DstPath.ToJsonValue());
+		Transforms->Operations.Add({ .OpCode = TEXT("RedirectProperty"), .Params = Params });
 
-	TSharedPtr<FJsonObject> Params = MakeShared<FJsonObject>();
-	Params->SetField(TEXT("src"), SrcPath.ToJsonValue());
-	Params->SetField(TEXT("dst"), DstPath.ToJsonValue());
-	UE::FInstanceDataTransforms::Get().WriteInstanceDataTransform(*BaseStruct, TEXT("RedirectProperty"), Params);
-	TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
-
-	// this will likely trigger a IDO reinstance which will cause a details panel refresh for the new object!
-	UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(InstanceDataObject, OwnerObjectPtr);
+		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
+		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
+	}
 }
 
 void FInstanceDataObjectFixupPanel::OnRedirectProperty(FPropertyPath From, FPropertyPath To)
@@ -516,11 +520,16 @@ void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPa
 		return;
 	}
 	const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObject);
-	TSharedPtr<FJsonObject> Params = MakeShared<FJsonObject>();
-	Params->SetField(TEXT("src"), srcPathNames[0].ToJsonValue());
-	UE::FInstanceDataTransforms::Get().WriteInstanceDataTransform(*Owner->GetClass(), TEXT("RemoveProperty"), Params);
-	TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
-	UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(InstanceDataObject, OwnerObjectPtr);
+
+	if (UE::FInstanceDataTransformSet* Transforms = GetStagedTransformsForStruct(Owner->GetClass()))
+	{
+		TSharedPtr<FJsonObject> Params = MakeShared<FJsonObject>();
+		Params->SetField(TEXT("src"), srcPathNames[0].ToJsonValue());
+		Transforms->Operations.Add({ .OpCode = TEXT("RemoveProperty"), .Params = Params });
+
+		TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
+		UE::FInstanceDataTransforms::Get().ApplyTransformSet(*Transforms, InstanceDataObject, OwnerObjectPtr);
+	}
 }
 
 void FInstanceDataObjectFixupPanel::OnMarkForDelete(FPropertyPath Path)

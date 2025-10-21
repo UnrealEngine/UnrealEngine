@@ -228,6 +228,55 @@ namespace UE::Private
 		}
 	}
 
+	void GetTreePathsForStruct(const FPropertyPathNameTree& UnknownPropertyTree, TArray<FPropertyPathName>& OutPaths, FPropertyTypeName StructType, FPropertyPathName& CurPath)
+	{
+		for (FPropertyPathNameTree::FConstIterator Itr = UnknownPropertyTree.CreateConstIterator(); Itr; ++Itr)
+		{
+			CurPath.Push(FPropertyPathNameSegment{ Itr.GetName(), Itr.GetType() });
+
+			FPropertyTypeName Type = Itr.GetType();
+			if (Type.GetName() == NAME_StructProperty && Type.GetParameter(0) == StructType)
+			{
+				OutPaths.Push(CurPath);
+			}
+			else if (Type.GetName() == NAME_ArrayProperty || Type.GetName() == NAME_SetProperty)
+			{
+				FPropertyTypeName InnerType = Type.GetParameter(0);
+				if (InnerType.GetName() == NAME_StructProperty && InnerType.GetParameter(0) == StructType)
+				{
+					OutPaths.Push(CurPath);
+				}
+			}
+			else if (Type.GetName() == NAME_MapProperty)
+			{
+				FPropertyTypeName KeyType = Type.GetParameter(0);
+				if (KeyType.GetName() == NAME_StructProperty && KeyType.GetParameter(0) == StructType)
+				{
+					OutPaths.Push(CurPath);
+				}
+				FPropertyTypeName ValType = Type.GetParameter(1);
+				if (ValType.GetName() == NAME_StructProperty && ValType.GetParameter(0) == StructType)
+				{
+					OutPaths.Push(CurPath);
+				}
+			}
+
+			if (const FPropertyPathNameTree* SubTree = Itr.GetNode().GetSubTree())
+			{
+				GetTreePathsForStruct(*SubTree, OutPaths, StructType, CurPath);
+			}
+			CurPath.Pop();
+		}
+	}
+
+	void GetTreePathsForStruct(const FPropertyPathNameTree& UnknownPropertyTree, TArray<FPropertyPathName>& OutPaths, UScriptStruct* Struct)
+	{
+		FPropertyPathName BasePath;
+		FPropertyTypeNameBuilder Builder;
+		Builder.AddPath(Struct);
+		GetTreePathsForStruct(UnknownPropertyTree, OutPaths, Builder.Build(), BasePath);
+	}
+
 	bool SubPathIsLeaf(const TSharedPtr<FPropertyPathNameTree>& UnknownPropertyTree, FPropertyPathName PathName)
 	{
 		PathName.Pop();
@@ -395,19 +444,79 @@ namespace UE::Private::IDT
 
 namespace UE
 {
+	FInstanceDataTransformSet::ETransformResult UE::FInstanceDataTransformSet::FOperation::operator()(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FPropertyPathName& BasePath) const
+	{
+		if (FInstanceDataTransforms::FTransformFunction* Function = FInstanceDataTransforms::Get().RegisteredOperations.Find(OpCode))
+		{
+			return (*Function)(IDO, Owner, BasePath, Params);
+		}
+		return FInstanceDataTransformSet::ETransformResult::Break;
+	}
+
+	FInstanceDataTransformSet::ETransformResult FInstanceDataTransformSet::FOperation::operator()(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner) const
+	{
+		return this->operator()(IDO, Owner, {});
+	}
+
 	FInstanceDataTransforms& FInstanceDataTransforms::Get()
 	{
 		static FInstanceDataTransforms Instance;
 		return Instance;
 	}
 
-	void FInstanceDataTransforms::WriteInstanceDataTransform(UStruct& ClassOrStruct, const FString& OpCode, const FTransformParams& Params)
+	TObjectPtr<UObject> FInstanceDataTransforms::PatchInstanceDataObject(TNotNull<UObject*> IDO, TNotNull<UObject*> Owner)
 	{
-		FTopLevelAssetPath AssetPath = ClassOrStruct.GetStructPathName();
-		FString ConfigFilepath = Private::InstanceDataTransformDirectory(AssetPath);
+		TObjectPtr<UObject> ResultIdo = IDO;
+		TObjectPtr<UObject> ResultOwner = Owner;
+		PatchClass(ResultIdo, ResultOwner);
+		PatchStructs(ResultIdo, ResultOwner);
+
+		return ResultIdo;
+	}
+
+	FInstanceDataTransformSet FInstanceDataTransforms::GetTransformSet(UStruct& ClassOrStruct)
+	{
+		const FTopLevelAssetPath StructPath = ClassOrStruct.GetStructPathName();
+		if (const FInstanceDataTransformSet* TransformSet = FindTransformsInternal(StructPath))
+		{
+			return *TransformSet;
+		}
+		return FInstanceDataTransformSet{.StructPath= StructPath };
+	}
+
+	TObjectPtr<UObject> FInstanceDataTransforms::ApplyTransformSet(const FInstanceDataTransformSet& TransformSet, TNotNull<UObject*> IDO, TNotNull<UObject*> Owner)
+	{
+		TArray<FPropertyPathName> PathsToStruct;
+		if (TransformSet.StructPath == Owner->GetClass()->GetClassPathName())
+		{
+			PathsToStruct.Emplace();
+		}
+		else if (UScriptStruct* FoundStruct = FindObject<UScriptStruct>(TransformSet.StructPath))
+		{
+			if (TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).Find())
+			{
+				Private::GetTreePathsForStruct(*UnknownPropertyTree, PathsToStruct, FoundStruct);
+			}
+		}
+
+		TObjectPtr<UObject> ResultIdo = IDO;
+		TObjectPtr<UObject> ResultOwner = Owner;
+		for (const FPropertyPathName& BasePath : PathsToStruct)
+		{
+			for (const FInstanceDataTransformSet::FOperation& Operation : TransformSet.Operations)
+			{
+				Operation(ResultIdo, ResultOwner, BasePath);
+			}
+		}
+		return ResultIdo;
+	}
+
+	void FInstanceDataTransforms::SaveTransformSet(const FInstanceDataTransformSet& TransformSet)
+	{
+		FString ConfigFilepath = Private::InstanceDataTransformDirectory(TransformSet.StructPath);
 		if (ConfigFilepath.IsEmpty())
 		{
-			UE_LOG(LogInstanceDataTransforms, Error, TEXT("Couldn't find a valid IDT config path for '%s'. Perhaps it's not mounted?"), *AssetPath.ToString());
+			UE_LOG(LogInstanceDataTransforms, Error, TEXT("Couldn't find a valid IDT config path for '%s'. Perhaps it's not mounted?"), *TransformSet.StructPath.ToString());
 			return;
 		}
 
@@ -425,37 +534,35 @@ namespace UE
 		else
 		{
 			ConfigJson = MakeShared<FJsonObject>();
-			ConfigJson->SetStringField(TEXT("Package"), AssetPath.GetPackageName().ToString());
-			ConfigJson->SetArrayField(TEXT("Transforms"), {});
+			ConfigJson->SetStringField(TEXT("Package"), TransformSet.StructPath.GetPackageName().ToString());
+			ConfigJson->SetObjectField(TEXT("Transforms"), MakeShared<FJsonObject>());
 		}
 
-		const TArray<TSharedPtr<FJsonValue>>* ExistingTransformsPtr = nullptr;
-		if (!ConfigJson->TryGetArrayField(TEXT("Transforms"), ExistingTransformsPtr) || !ExistingTransformsPtr)
+		const TSharedPtr<FJsonObject>* TransformsMapPtr = nullptr;
+		if (!ConfigJson->TryGetObjectField(TEXT("Transforms"), TransformsMapPtr) || !TransformsMapPtr)
 		{
-			UE_LOG(LogInstanceDataTransforms, Error, TEXT("'Transforms' array was missing or malformed in '%s'"), *ConfigFilepath);
+			UE_LOG(LogInstanceDataTransforms, Error, TEXT("'Transforms' object was missing or malformed in '%s'"), *ConfigFilepath);
 			return;
 		}
 
-		// create the new transform operation
-		TArray<TSharedPtr<FJsonValue>> TransformsJson = *ExistingTransformsPtr;
-		TSharedPtr<FJsonObject> NewTransform = MakeShared<FJsonObject>();
-		if (ClassOrStruct.IsA<UClass>())
+		// create a json array for every transform in this struct
+		TArray<TSharedPtr<FJsonValue>> StructTransformsArray;
+		for (const FInstanceDataTransformSet::FOperation& Operation : TransformSet.Operations)
 		{
-			NewTransform->SetStringField(TEXT("Class"), AssetPath.GetAssetName().ToString());
-		}
-		else
-		{
-			NewTransform->SetStringField(TEXT("Struct"), AssetPath.GetAssetName().ToString());
-		}
-		NewTransform->SetStringField(TEXT("OpCode"), OpCode);
-		if (Params)
-		{
-			NewTransform->SetObjectField(TEXT("Params"), Params);
+			// create the new transform operation
+			TSharedPtr<FJsonObject> NewTransform = MakeShared<FJsonObject>();
+			NewTransform->SetStringField(TEXT("OpCode"), Operation.OpCode);
+			if (Operation.Params)
+			{
+				NewTransform->SetObjectField(TEXT("Params"), Operation.Params);
+			}
+
+			// append the new operation to the Transforms list
+			StructTransformsArray.Add(StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueObject>(NewTransform)));
 		}
 
-		// append the new operation to the Transforms list
-		TransformsJson.Add(StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueObject>(NewTransform)));
-		ConfigJson->SetArrayField(TEXT("Transforms"), TransformsJson);
+		// put StructTransformsArray in the map keyed to the struct name
+		(*TransformsMapPtr)->SetArrayField(TransformSet.StructPath.GetAssetName().ToString(), StructTransformsArray);
 
 		// update Json file on disk
 		JsonRaw.Empty();
@@ -473,17 +580,7 @@ namespace UE
 		}
 	}
 
-	TObjectPtr<UObject> FInstanceDataTransforms::PatchInstanceDataObject(TNotNull<UObject*> IDO, TNotNull<UObject*> Owner)
-	{
-		TObjectPtr<UObject> ResultIdo = IDO;
-		TObjectPtr<UObject> ResultOwner = Owner;
-		PatchClass(ResultIdo, ResultOwner);
-		PatchStructs(ResultIdo, ResultOwner);
-
-		return ResultIdo;
-	}
-
-	const TArray<TSharedPtr<FInstanceDataTransforms::FTransform>>* FInstanceDataTransforms::FindTransformsInternal(const FTopLevelAssetPath& ClassPath)
+	const FInstanceDataTransformSet* FInstanceDataTransforms::FindTransformsInternal(const FTopLevelAssetPath& ClassPath)
 	{
 		// the transform config for a class is found in <RootPackageDirectory>/Config/InstanceDataTransforms.json
 		// TODO: I need to some research on wheather any work needs to be done in regards to making sure this file is treated properly by source control and the content worker.
@@ -497,7 +594,6 @@ namespace UE
 				// check if the config file has been updated since the last time we read it
 				if (*LastReadTime < FileModificationTime)
 				{
-					StructPathToIDTs.Empty(); // kill all cache
 					ReadConfigFile(ConfigFilepath);
 				}
 			}
@@ -510,7 +606,7 @@ namespace UE
 		return StructPathToIDTs.Find(ClassPath);
 	}
 
-	const TArray<TSharedPtr<FInstanceDataTransforms::FTransform>>* FInstanceDataTransforms::FindTransformsInternal(const TNotNull<UStruct*> Struct)
+	const FInstanceDataTransformSet* FInstanceDataTransforms::FindTransformsInternal(const TNotNull<UStruct*> Struct)
 	{
 		if(Struct->GetOuter() != Struct->GetPackage())
 		{
@@ -544,59 +640,58 @@ namespace UE
 					return;
 				}
 
-				const TArray<TSharedPtr<FJsonValue>>* TransformsJson = nullptr;
-				if (!ConfigJson->TryGetArrayField(TEXT("Transforms"), TransformsJson) || !TransformsJson)
+				const TSharedPtr<FJsonObject>* TransformsJson = nullptr;
+				if (!ConfigJson->TryGetObjectField(TEXT("Transforms"), TransformsJson) || !TransformsJson)
 				{
-					UE_LOG(LogInstanceDataTransforms, Warning, TEXT("'Transforms' array was missing or malformed in '%s'"), *ConfigFilepath);
+					UE_LOG(LogInstanceDataTransforms, Warning, TEXT("'Transforms' object was missing or malformed in '%s'"), *ConfigFilepath);
 					return;
 				}
 
-				for (const TSharedPtr<FJsonValue>& TransformInfoJson : *TransformsJson)
+				for (TPair<FString, TSharedPtr<FJsonValue>>& TransformSetInfo : (*TransformsJson)->Values)
 				{
-					TSharedPtr<FJsonObject>* TransformInfo;
-					if (!TransformInfoJson->TryGetObject(TransformInfo) || !TransformInfo)
+					FTopLevelAssetPath StructPath(PackagePath.GetPackageFName(), FName(TransformSetInfo.Key));
+
+					FInstanceDataTransformSet ReadTransformSet{ .StructPath = StructPath };
+
+					const TArray<TSharedPtr<FJsonValue>>* TransformOperationsJson;
+					if (!TransformSetInfo.Value->TryGetArray(TransformOperationsJson) || !TransformOperationsJson)
 					{
-						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("Found a malfomed object in the 'Transforms' array in '%s'"), *ConfigFilepath);
-						continue;
+						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("Transform array was malformed for '%s' in '%s'"), *TransformSetInfo.Key, *ConfigFilepath);
+						return;
 					}
 
-					FTopLevelAssetPath StructPath;
-					if (FString ClassNameString; (*TransformInfo)->TryGetStringField(TEXT("Class"), ClassNameString))
+					for (const TSharedPtr<FJsonValue>& TransformOperationJson : *TransformOperationsJson)
 					{
-						FName ClassName = FName(ClassNameString);
-						StructPath = FTopLevelAssetPath(PackagePath.GetPackageFName(), ClassName);
-					}
-					else if (FString StructNameString; (*TransformInfo)->TryGetStringField(TEXT("Struct"), StructNameString))
-					{
-						FName StructName = FName(StructNameString);
-						StructPath = FTopLevelAssetPath(PackagePath.GetPackageFName(), StructName);
-					}
-					else
-					{
-						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("an element of the 'Transforms' array in '%s' was missing a 'Class' or 'Struct' field"), *ConfigFilepath);
-						continue;
-					}
+						TSharedPtr<FJsonObject>* TransformInfo;
+						if (!TransformOperationJson->TryGetObject(TransformInfo) || !TransformInfo)
+						{
+							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("Found a malfomed object in the Transform array for '%s' in '%s'"), *TransformSetInfo.Key, *ConfigFilepath);
+							continue;
+						}
 
-					FString OpCode;
-					if (!(*TransformInfo)->TryGetStringField(TEXT("OpCode"), OpCode))
-					{
-						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("an element of the 'Transforms' array in '%s' was missing a 'OpCode' field"), *ConfigFilepath);
-						continue;
+						FInstanceDataTransformSet::FOperation Operation;
+
+						if (!(*TransformInfo)->TryGetStringField(TEXT("OpCode"), Operation.OpCode))
+						{
+							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("An element of the Transform array for '%s' in '%s' was missing a 'OpCode' field"), *TransformSetInfo.Key, *ConfigFilepath);
+							continue;
+						}
+						const FTransformFunction* Func = RegisteredOperations.Find(Operation.OpCode);
+						if (!Func)
+						{
+							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("The transform OpCode in '%s' was malformed. '%s' is not a valid operation."), *ConfigFilepath, *Operation.OpCode);
+							continue;
+						}
+
+						if (const FTransformParams* ParamsPtr; (*TransformInfo)->TryGetObjectField(TEXT("Params"), ParamsPtr))
+						{
+							Operation.Params = *ParamsPtr;
+						}
+						ReadTransformSet.Operations.Emplace(MoveTemp(Operation));
 					}
-					const FTransformFunction* Func = RegisteredOperations.Find(OpCode);
-					if (!Func)
-					{
-						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("The transform OpCode in '%s' was malformed. '%s' is not a valid operation."), *ConfigFilepath, *OpCode);
-						continue;
-					}
-					FTransformParams Params;
-					if (const FTransformParams* ParamsPtr; (*TransformInfo)->TryGetObjectField(TEXT("Params"), ParamsPtr))
-					{
-						Params = *ParamsPtr;
-					}
-					TArray<TSharedPtr<FTransform>>& Transforms = StructPathToIDTs.FindOrAdd(StructPath);
-					Transforms.Add(MakeShared<FTransform>(Params, *Func));
+					StructPathToIDTs.Add(StructPath, ReadTransformSet);
 				}
+
 			}
 		}
 		ConfigFileLastReadTime.Add(ConfigFilepath, FDateTime::Now());
@@ -610,12 +705,12 @@ namespace UE
 	void FInstanceDataTransforms::PatchClass(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner)
 	{
 		// find and run class IDTs
-		if (const TArray<TSharedPtr<FTransform>>* IDTs = FindTransformsInternal(Owner->GetClass()))
+		if (const FInstanceDataTransformSet* TransformSet = FindTransformsInternal(Owner->GetClass()))
 		{
-			for (const TSharedPtr<FTransform>& IDT : *IDTs)
+			for (const FInstanceDataTransformSet::FOperation& Operation : TransformSet->Operations)
 			{
 				FPropertyPathName RootPath; // class IDTs operate at the root of the class
-				ETransformResult Result = IDT->Func(IDO, Owner, RootPath, IDT->Args);
+				ETransformResult Result = Operation(IDO, Owner);
 				if (Result == ETransformResult::Break)
 				{
 					break;
@@ -626,7 +721,6 @@ namespace UE
 
 	void FInstanceDataTransforms::PatchStructs(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner)
 	{
-
 		// search the unknown property tree for structs. If there are any, look up IDTs associated with that struct type and run them
 		TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).FindOrCreate();
 
@@ -641,16 +735,15 @@ namespace UE
 			FPropertyPathName& Path = Paths[i];
 			FPropertyPathNameSegment LeafSegment = Path.GetSegment(Path.GetSegmentCount() - 1);
 
-			auto PatchStruct = [&Path, &IDO, &Owner](const FPropertyTypeName& StructPath)
+			auto PatchStruct = [&Path, &IDO, &Owner, this](const FPropertyTypeName& StructPath)
 				{
 					if (UStruct* Struct = UE::FindObjectByTypePath<UScriptStruct>(StructPath))
 					{
-
-						if (const TArray<TSharedPtr<FTransform>>* IDTs = FInstanceDataTransforms::Get().FindTransformsInternal(Struct))
+						if (const FInstanceDataTransformSet* TransformSet = FindTransformsInternal(Struct))
 						{
-							for (const TSharedPtr<FTransform>& IDT : *IDTs)
+							for (const FInstanceDataTransformSet::FOperation& Operation : TransformSet->Operations)
 							{
-								ETransformResult Result = IDT->Func(IDO, Owner, Path, IDT->Args);
+								ETransformResult Result = Operation(IDO, Owner, Path);
 								if (Result == ETransformResult::Break)
 								{
 									break;

@@ -30,6 +30,24 @@ namespace UE::Private::IDT
 
 namespace UE
 {
+	// public facing list of operations that can be applied to an object or saved to disk
+	class FInstanceDataTransformSet
+	{
+	public:
+		using FTransformParams = UE::Private::IDT::FTransformParams;
+		using ETransformResult = UE::Private::IDT::ETransformResult;
+		struct FOperation
+		{
+			FString OpCode; // ie RemoveProperty, RedirectProperty, etc
+			FTransformParams Params;
+			ETransformResult operator()(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FPropertyPathName& BasePath) const;
+			ETransformResult operator()(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner) const;
+		};
+
+		FTopLevelAssetPath StructPath;
+		TArray<FOperation> Operations;
+	};
+
 	class FInstanceDataTransforms
 	{
 	public:
@@ -39,18 +57,16 @@ namespace UE
 
 		COREUOBJECT_API static FInstanceDataTransforms& Get();
 
-		COREUOBJECT_API void WriteInstanceDataTransform(UStruct& ClassOrStruct, const FString& OpCode, const FTransformParams& Params);
 		COREUOBJECT_API TObjectPtr<UObject> PatchInstanceDataObject(TNotNull<UObject*> IDO, TNotNull<UObject*> Owner);
 
-	private:
-		struct FTransform
-		{
-			FTransformParams Args;
-			FTransformFunction Func;
-		};
+		COREUOBJECT_API FInstanceDataTransformSet GetTransformSet(UStruct& ClassOrStruct);
+		COREUOBJECT_API TObjectPtr<UObject> ApplyTransformSet(const FInstanceDataTransformSet& TransformSet, TNotNull<UObject*> IDO, TNotNull<UObject*> Owner);
+		COREUOBJECT_API void SaveTransformSet(const FInstanceDataTransformSet& TransformSet);
 
-		const TArray<TSharedPtr<FInstanceDataTransforms::FTransform>>* FindTransformsInternal(const FTopLevelAssetPath& ClassPath);
-		const TArray<TSharedPtr<FInstanceDataTransforms::FTransform>>* FindTransformsInternal(const TNotNull<UStruct*> Struct);
+	private:
+
+		const FInstanceDataTransformSet* FindTransformsInternal(const FTopLevelAssetPath& StructPath);
+		const FInstanceDataTransformSet* FindTransformsInternal(const TNotNull<UStruct*> Struct);
 
 		void ReadConfigFile(const FString& ConfigFilepath);
 
@@ -60,8 +76,10 @@ namespace UE
 		void PatchClass(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner);
 		void PatchStructs(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner);
 
+		friend struct FInstanceDataTransformSet::FOperation;
+
 		TMap<FString, FDateTime> ConfigFileLastReadTime;
-		TMap<FTopLevelAssetPath, TArray<TSharedPtr<FTransform>>> StructPathToIDTs;
+		TMap<FTopLevelAssetPath, FInstanceDataTransformSet> StructPathToIDTs;
 		TMap<FString, FTransformFunction> RegisteredOperations;
 	};
 }

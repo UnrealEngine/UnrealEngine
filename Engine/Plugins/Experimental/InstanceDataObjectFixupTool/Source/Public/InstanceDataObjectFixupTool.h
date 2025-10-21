@@ -14,6 +14,10 @@ class SDetailsSplitter;
 class FInstanceDataObjectFixupPanel;
 struct FPropertySoftPath;
 class IStructureDetailsView;
+namespace UE
+{
+	class FInstanceDataTransformSet;
+}
 
 /**
  * This tool diffs multiple property bags of one format against the same number of property bags of another format.
@@ -22,9 +26,12 @@ class IStructureDetailsView;
 class SInstanceDataObjectFixupTool : public SCompoundWidget
 {
 public:
+	using FStagedTransformMap = TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>;
+
 	SLATE_BEGIN_ARGS(SInstanceDataObjectFixupTool)
 	{}
 		SLATE_ARGUMENT(TWeakPtr<FTopLevelAssetPath>, SelectedClassPath)
+		SLATE_ARGUMENT(TWeakPtr<FStagedTransformMap>, StagedTransforms)
 
 	SLATE_END_ARGS()
 
@@ -39,7 +46,6 @@ public:
 	UE_API FReply OnAutoMarkForDeletion() const;
 	
 private:
-	UE_API FReply OnConfirmClicked() const;
 	void ResetDiff();
 
 	TWeakPtr<SDockTab> OwningDockTab;
@@ -47,6 +53,8 @@ private:
 	TSharedPtr<FAsyncDetailViewDiff> PanelDiff;
 
 	TSharedPtr<SDetailsSplitter> Splitter;
+
+	TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms;
 
 	TSharedPtr<SBorder> Border;
 	TWeakPtr<FTopLevelAssetPath> SelectedClassPath;
