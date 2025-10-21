@@ -207,6 +207,7 @@ protected:
 	bool PlayForward() const;
 
 #if WITH_EDITOR
+	void ConditionalRegisterTimerManager();
 	UMovieSceneFloatTrack* FindPositionTrack(const UMovieSceneSequence* InSequence);
 
 	FTimerHandle SequencerCheckHandle;

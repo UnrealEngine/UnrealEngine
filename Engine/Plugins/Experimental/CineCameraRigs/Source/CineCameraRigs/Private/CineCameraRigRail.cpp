@@ -66,12 +66,22 @@ ACineCameraRigRail::ACineCameraRigRail(const FObjectInitializer& ObjectInitializ
 #endif
 
 #if WITH_EDITOR
-	if (!IsTemplate() && GEditor)
+	if (!IsInAsyncLoadingThread())
 	{
-		GEditor->GetTimerManager()->SetTimer(SequencerCheckHandle, this, &ACineCameraRigRail::OnSequencerCheck, 1.0, true);
+		ConditionalRegisterTimerManager();
 	}
 #endif
 }
+
+#if WITH_EDITOR
+void ACineCameraRigRail::ConditionalRegisterTimerManager()
+{
+	if (!SequencerCheckHandle.IsValid() && !IsTemplate() && GEditor)
+	{
+		GEditor->GetTimerManager()->SetTimer(SequencerCheckHandle, this, &ACineCameraRigRail::OnSequencerCheck, 1.0, true);
+	}
+}
+#endif
 
 void ACineCameraRigRail::UpdateRailComponents()
 {
@@ -370,6 +380,10 @@ void ACineCameraRigRail::PostLoad()
 		UpdateSplineMeshMID();
 		SetMIDParameters();
 	}
+
+#if WITH_EDITOR
+	ConditionalRegisterTimerManager();
+#endif
 }
 
 void ACineCameraRigRail::DriveByParam(float DeltaTime)
