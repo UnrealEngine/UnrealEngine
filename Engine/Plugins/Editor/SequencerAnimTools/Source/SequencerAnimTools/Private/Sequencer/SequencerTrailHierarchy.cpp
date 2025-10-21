@@ -25,10 +25,6 @@
 #include "Selection.h"
 #include "Editor/UnrealEdEngine.h"
 
-
-#include "Editor.h"
-#include "EditorModeManager.h"
-
 namespace UE
 {
 namespace SequencerAnimTools
@@ -320,7 +316,9 @@ void FSequencerTrailHierarchy::CalculateEvalRangeArray()
 
 FFrameNumber FSequencerTrailHierarchy::GetFramesPerSegment() const
 {
-	return GetFramesPerFrame();
+	FFrameNumber FramesPerTick = FFrameRate::TransformTime(FFrameNumber(1), WeakSequencer.Pin()->GetFocusedDisplayRate(), 
+		WeakSequencer.Pin()->GetFocusedTickResolution()).RoundToFrame();
+	return FramesPerTick;
 }
 
 const FCurrentFramesInfo* FSequencerTrailHierarchy::GetCurrentFramesInfo() const
@@ -330,12 +328,9 @@ const FCurrentFramesInfo* FSequencerTrailHierarchy::GetCurrentFramesInfo() const
 
 FFrameNumber FSequencerTrailHierarchy::GetFramesPerFrame() const
 {
-	FFrameNumber FramesPerTick(0);
-	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
-	{
-		FramesPerTick = FFrameRate::TransformTime(FFrameNumber(1), Sequencer->GetFocusedDisplayRate(),
-			Sequencer->GetFocusedTickResolution()).RoundToFrame();
-	}
+	FFrameNumber FramesPerTick = FFrameRate::TransformTime(FFrameNumber(1), WeakSequencer.Pin()->GetFocusedDisplayRate(),
+		WeakSequencer.Pin()->GetFocusedTickResolution()).RoundToFrame();
+
 	return FramesPerTick;
 }
 
@@ -584,9 +579,93 @@ void FSequencerTrailHierarchy::OnBindingVisibilityStateChanged(UObject* BoundObj
 	}
 }
 
+namespace Private
+{
+
+struct FEditorSelection
+{
+	FEditorSelection()
+	{
+		if (USelection* Selection = GEditor ? GEditor->GetSelectedActors() : nullptr)
+		{
+			Selection->GetSelectedObjects<AActor>(SelectedActors);
+			Selection->GetSelectedObjects<USceneComponent>(SelectedSceneComponents);
+		}
+	}
+
+	template<typename ComponentType>
+	TArray<ComponentType*> GetComponents(const TArrayView<TWeakObjectPtr<>>& InBoundObjects) const
+	{
+		TArray<ComponentType*> Components;
+		Components.Reserve(InBoundObjects.Num());
+
+		for (TWeakObjectPtr<> WeakBoundObject : InBoundObjects)
+		{
+			if (UObject* BoundObject = WeakBoundObject.Get())
+			{
+				ComponentType* BoundComponent = Cast<ComponentType>(BoundObject);
+				if (AActor* BoundActor = Cast<AActor>(BoundObject))
+				{
+					if (SelectedActors.Contains(BoundActor) == false)
+					{
+						continue;
+					}
+					BoundComponent = Cast<ComponentType>(BoundActor->GetRootComponent());
+				}
+					
+				if (!BoundComponent || SelectedSceneComponents.Contains(BoundComponent) == false)
+				{
+					continue;
+				}
+					
+				Components.Add(BoundComponent);
+			}
+		}
+
+		return MoveTemp(Components);
+	}
+
+private:
+	TArray<AActor*> SelectedActors;
+	TArray<USceneComponent*> SelectedSceneComponents;
+};
+
+TArray<USkeletalMeshComponent*> GetBoundSkeletalMeshComponents(const TArrayView<TWeakObjectPtr<>>& InBoundObjects)
+{
+	TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
+	SkeletalMeshComponents.Reserve(InBoundObjects.Num());
+
+	for (TWeakObjectPtr<> WeakBoundObject : InBoundObjects)
+	{
+		if (UObject* BoundObject = WeakBoundObject.Get())
+		{
+			USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(BoundObject);
+			if (!BoundComponent)
+			{
+				if (AActor* BoundActor = Cast<AActor>(BoundObject))
+				{
+					BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
+				}
+			}
+
+			if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
+			{
+				continue;
+			}
+
+			SkeletalMeshComponents.Add(BoundComponent);
+		}
+	}
+
+	return MoveTemp(SkeletalMeshComponents);
+}
+
+}
+	
 void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& SequencerBindings, TFunctionRef<void(UObject*, FTrail*, FGuid)> OnUpdated)
 {
 	const FDateTime StartTime = FDateTime::Now();
+
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
 	if (!ensure(Sequencer))
 	{
@@ -598,92 +677,66 @@ void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& Sequ
 	{
 		return;
 	}
+	
+	const Private::FEditorSelection Selection;
 
-	TArray<AActor*> SelectedActors;
-	GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
-	TArray<USceneComponent*> SelectedSceneComponents;
-	GEditor->GetSelectedActors()->GetSelectedObjects<USceneComponent>(SelectedSceneComponents);
-
-	for (FGuid BindingGuid : SequencerBindings)
+	for (const FGuid& BindingGuid : SequencerBindings)
 	{
-		bool bAddedControlRig = false;
-		const TArray<UMovieSceneTrack*> ControlRigTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), BindingGuid);
-		for (UMovieSceneTrack* Track : ControlRigTracks)
+		const TArrayView<TWeakObjectPtr<>> BoundObjects = Sequencer->FindBoundObjects(BindingGuid, Sequencer->GetFocusedTemplateID());
+		if (BoundObjects.IsEmpty())
 		{
-			if (UMovieSceneControlRigParameterTrack* CRParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
+			continue;
+		}
+
+		// try adding from control rig tracks
+		bool bAddedControlRig = false;
+		const TArray<USkeletalMeshComponent*>& SkeletalMeshComponents = Private::GetBoundSkeletalMeshComponents(BoundObjects);
+		const TArray<UMovieSceneTrack*> ControlRigTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), BindingGuid);
+		if (!ControlRigTracks.IsEmpty() && !SkeletalMeshComponents.IsEmpty())
+		{
+			for (UMovieSceneTrack* Track : ControlRigTracks)
 			{
-				for (TWeakObjectPtr<> BoundObject : Sequencer->FindBoundObjects(BindingGuid, Sequencer->GetFocusedTemplateID()))
+				if (UMovieSceneControlRigParameterTrack* CRParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
 				{
-					if (!BoundObject.IsValid())
+					for (USkeletalMeshComponent* BoundComponent: SkeletalMeshComponents)
 					{
-						continue;
-					}
-
-					USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(BoundObject.Get());
-					if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
-					{
-						BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
-					}
-
-					if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
-					{
-						continue;
-					};
-
-					//if we have a selected control rig don't add the transform track also, makes pinning messy
-					if (!ControlRigDelegateHandles.Contains(CRParameterTrack))
-					{
-						RegisterControlRigDelegates(BoundComponent, CRParameterTrack);
-						UControlRig* ControlRig = CRParameterTrack->GetControlRig();
-						if (ControlRig)
+						//if we have a selected control rig don't add the transform track also, makes pinning messy
+						if (!ControlRigDelegateHandles.Contains(CRParameterTrack))
 						{
-							TArray<FName> Selected = ControlRig->CurrentControlSelection();
-							for (const FName& ControlName : Selected)
+							RegisterControlRigDelegates(BoundComponent, CRParameterTrack);
+						
+							if (UControlRig* ControlRig = CRParameterTrack->GetControlRig())
 							{
-								AddControlRigTrail(BoundComponent, ControlRig, CRParameterTrack, ControlName);
-								bAddedControlRig = true;
+								const TArray<FName> Selected = ControlRig->CurrentControlSelection();
+								for (const FName& ControlName : Selected)
+								{
+									AddControlRigTrail(BoundComponent, ControlRig, CRParameterTrack, ControlName);
+									bAddedControlRig = true; 
+								}
 							}
+						}
+					
+						if (bAddedControlRig)
+						{
+							ClearSelection();
 						}
 					}
 				}
 			}
-		} // if ControlRigParameterTrack
+		}
+		// end try adding from control rig tracks
+		
 		if (bAddedControlRig)
 		{
-			ClearSelection();
 			continue;
 		}
-		if (UMovieScene3DTransformTrack* TransformTrack = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(BindingGuid))
+
+		// try adding from transform track
+		UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(BindingGuid);
+		if (TransformTrack)
 		{
-			for (TWeakObjectPtr<> BoundObject : Sequencer->FindBoundObjects(BindingGuid, Sequencer->GetFocusedTemplateID()))
+			for (USceneComponent* BoundComponent: Selection.GetComponents<USceneComponent>(BoundObjects))
 			{
-				if (!BoundObject.IsValid())
-				{
-					continue;
-				}
-
-				/*
-				//if using old trails don't add new ones.
-				if (CVarUseOldSequencerMotionTrails->GetBool() == true)
-				{
-					continue;
-				}
-				*/
-
-				USceneComponent* BoundComponent = Cast<USceneComponent>(BoundObject.Get());
-				if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
-				{
-					if (SelectedActors.Contains(BoundActor) == false)
-					{
-						continue;
-					}
-					BoundComponent = BoundActor->GetRootComponent();
-				}
-				else if (SelectedSceneComponents.Contains(BoundComponent) == false)
-				{
-					continue;
-				}
-
 				if (!ObjectsTracked.Contains(BoundComponent))
 				{
 					AddComponentToHierarchy(BindingGuid, BoundComponent, TransformTrack);
@@ -699,53 +752,31 @@ void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& Sequ
 					OnUpdated(BoundComponent, AllTrails[ObjectsTracked[BoundComponent]].Get(), ObjectsTracked[BoundComponent]);
 				}
 			}
-		} // if TransformTrack
-		if (UMovieSceneSkeletalAnimationTrack* AnimTrack = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieSceneSkeletalAnimationTrack>(BindingGuid))
+		}
+		// end try adding from transform track
+
+		// try adding from anim track
+		if (UMovieSceneSkeletalAnimationTrack* AnimTrack = MovieScene->FindTrack<UMovieSceneSkeletalAnimationTrack>(BindingGuid))
 		{
-			for (TWeakObjectPtr<> BoundObject : Sequencer->FindBoundObjects(BindingGuid, Sequencer->GetFocusedTemplateID()))
+			for (USkeletalMeshComponent* BoundComponent: Selection.GetComponents<USkeletalMeshComponent>(BoundObjects))
 			{
-				if (!BoundObject.IsValid())
-				{
-					continue;
-				}
-				/*
-				if (CVarUseOldSequencerMotionTrails->GetBool() == true)
-				{
-					continue;
-				}
-				*/
-
-				USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(BoundObject.Get());
-				if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
-				{
-					if (SelectedActors.Contains(BoundActor) == false)
-					{
-						continue;
-					}
-					BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
-				}
-				else if (SelectedSceneComponents.Contains(BoundComponent) == false)
-				{
-					continue;
-				}
-
 				if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
 				{
 					continue;
 				}
 
-
-
 				if (!ObjectsTracked.Contains(BoundComponent))
 				{
-					if (UMovieScene3DTransformTrack* TransformTrack = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(BindingGuid))
+					if (TransformTrack)
 					{
 						AddComponentToHierarchy(BindingGuid, BoundComponent, TransformTrack);
 					}
 				}
 			}
 		}
+		// end try adding from anim track
 	}
+	
 	const FTimespan Timespan = FDateTime::Now() - StartTime;
 	TimingStats.Add("FSequencerTrailHierarchy::UpdateSequencerBindings", Timespan);
 }
@@ -1239,28 +1270,19 @@ void FSequencerTrailHierarchy::OnSetLinearColor(FGuid InGuid, FLinearColor Color
 		CurDrawInfo->SetColor(Color);
 	}
 }
-
-
-//put in construction
-//		UE::Widget::EWidgetMode SavedWidgetMode(UE::Widget::WM_Translate), SavedCoordSystem(ECoordSystem::Local);
 void FSequencerTrailHierarchy::OnSetHasOffset(FGuid InGuid, bool bOffset)
 {
 	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
 	{
 		if (bOffset == false)
 		{
-			GLevelEditorModeTools().SetWidgetMode(SavedWidgetMode);
-			GLevelEditorModeTools().SetCoordSystem(SavedCoordSystem);
 			(*Trail)->ClearOffsetTransform();
 		}
 		else
 		{
-			SavedWidgetMode = GLevelEditorModeTools().GetWidgetMode();
-			SavedCoordSystem = GLevelEditorModeTools().GetCoordSystem();
-			GLevelEditorModeTools().SetWidgetMode(UE::Widget::WM_Translate);
-			GLevelEditorModeTools().SetCoordSystem(COORD_Local);
 			(*Trail)->SetOffsetMode();
 		}
+
 	}
 }
 
