@@ -4,12 +4,25 @@
 
 DEFINE_LOG_CATEGORY(LogFirebase);
 
+#if PLATFORM_IOS
+#include "IOS/notifications/EpicFirebaseIOSNotifications.h"
+#endif
+
 void IFirebaseModuleInterface::StartupModule()
 {
+#if PLATFORM_IOS
+	ApplicationRegisteredForRemoteNotificationsHandle = FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.AddLambda([](TArray<uint8> Token){
+		FFirebaseIOSNotifications::OnAPNSTokenReceived(Token);
+	});
+#endif
 }
 
 void IFirebaseModuleInterface::ShutdownModule()
 {
+#if PLATFORM_IOS
+	FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.Remove(ApplicationRegisteredForRemoteNotificationsHandle);
+	ApplicationRegisteredForRemoteNotificationsHandle = {};
+#endif
 }
 
 class FFirebaseModule : public IFirebaseModuleInterface
