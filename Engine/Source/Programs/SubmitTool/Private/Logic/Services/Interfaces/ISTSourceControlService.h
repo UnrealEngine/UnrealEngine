@@ -115,7 +115,7 @@ public:
 
 	virtual TSharedPtr<FUserData> GetUserDataFromCache(const FString& Username) const = 0;
 
-	virtual const TArray<FSCCStream*>& GetClientStreams() const = 0;
+	virtual TArray<FSCCStream*> GetClientStreams() const = 0;
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) = 0;
 	virtual const FString GetRootStreamName() = 0;
 	virtual const FString GetCurrentStreamName() = 0;

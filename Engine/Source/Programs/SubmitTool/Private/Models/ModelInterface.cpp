@@ -18,6 +18,7 @@
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
 #include "Telemetry/TelemetryService.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Logic/Validators/CoreRedirectsValidator.h"
 #include "Logic/Validators/PreflightValidator.h"
@@ -40,6 +41,8 @@ FOnStateChanged FModelInterface::OnStateChanged;
 FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 	Parameters(InParameters)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::FModelInterface);
+
 	// initialize call backs
 	CLReadyCallback = FOnChangeListReadyDelegate::CreateRaw(this, &FModelInterface::OnChangelistReady);
 	CLRefreshCallback = FOnChangelistRefreshDelegate::CreateRaw(this, &FModelInterface::OnChangelistRefresh);
@@ -810,8 +813,9 @@ void FModelInterface::RefreshStateBasedOnFiles()
 			}
 			else
 			{
-				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this] {
-					if (P4LockdownService->ArePathsInLockdown(ChangelistService->GetShelvedFilesDepotPaths(), bIsUserInAllowlist))
+				// Copy the shelved file depot paths on the main thread since they are not safe to reference from other threads
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ShelvedFilesDepotPaths = ChangelistService->GetShelvedFilesDepotPaths()] {
+					if (P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths, bIsUserInAllowlist))
 					{
 						UE_LOG(LogSubmitTool, Log, TEXT("There are no local files in CL %s, Submit is disabled but you can still request an Integration with your shelved files"), *ChangelistService->GetCLID());
 						AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::SubmitLocked); });
@@ -827,7 +831,7 @@ void FModelInterface::RefreshStateBasedOnFiles()
 	}
 	else
 	{
-		const TArray<FSCCStream*>& Streams = SourceControlService->GetClientStreams();
+		TArray<FSCCStream*> Streams = SourceControlService->GetClientStreams();
 		if (!Streams.IsEmpty())
 		{
 			FString StreamsMsg = FString::JoinBy(Streams, TEXT(" -> "), [](const FSCCStream* InStr) { return InStr->Name; });
@@ -860,8 +864,9 @@ void FModelInterface::RefreshStateBasedOnFiles()
 			}
 		}
 
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this] {
-			if (P4LockdownService->ArePathsInLockdown(ChangelistService->GetFilesDepotPaths(), bIsUserInAllowlist))
+		// Copy the file depot paths on the main thread since they are not safe to reference from other threads
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetFilesDepotPaths()] {
+			if (P4LockdownService->ArePathsInLockdown(FilesDepotPaths, bIsUserInAllowlist))
 			{
 				AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::SubmitLocked); });
 			}

@@ -9,6 +9,7 @@
 #include "Containers/Ticker.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Services/Interfaces/ISubmitToolService.h"
+#include "Tasks/Task.h"
 
 struct FSourceControlResultInfo;
 class FSubmitToolServiceProvider;
@@ -31,6 +32,7 @@ public:
 
 	const FString GetCLID() const
 	{
+		check(IsInGameThread());
 		if(ChangelistPtr.IsValid())
 		{
 			return ChangelistPtr->GetIdentifier();
@@ -46,11 +48,13 @@ public:
 
 	const FString& GetCLDescription()
 	{
+		check(IsInGameThread());
 		return CLDescription;
 	}
 
 	bool SetCLDescription(const FString& newDescription, bool bNotifyEvent = false)
 	{
+		check(IsInGameThread());
 		FString lineEndReplaced = newDescription.Replace(TEXT("\r\n"), TEXT("\n"));
 
 		if(CLDescription.Equals(lineEndReplaced, ESearchCase::IgnoreCase))
@@ -70,21 +74,25 @@ public:
 
 	const TArray<FSourceControlStateRef>& GetFilesInCL() const
 	{
+		check(IsInGameThread());
 		return FilesInCL;
 	}
 
 	const TArray<FSourceControlStateRef>& GetShelvedFilesInCL() const
 	{
+		check(IsInGameThread());
 		return ShelvedFilesInCL;
 	}
 
 	bool HasShelvedFiles() const
 	{
+		check(IsInGameThread());
 		return ShelvedFilesInCL.Num() != 0;
 	}
 
 	bool HasP4OperationsRunning() const
 	{
+		check(IsInGameThread());
 		return ActiveP4Operations.Num() > 0;
 	}
 
@@ -104,10 +112,9 @@ public:
 
 	FOnCLDescriptionUpdated OnCLDescriptionUpdated;
 
-	TArray<FSourceControlChangelistStatePtr> GetOtherChangelistsStates();
-
 	const TArray<FString>& GetFilesDepotPaths(bool bForce = false);
 	const TArray<FString>& GetShelvedFilesDepotPaths(bool bForce = false);
+	const TMap<FString, FString>& GetOpenFilesInChangelists(bool bForce = false);
 
 private:
 	mutable FCriticalSection Mutex;
@@ -119,27 +126,38 @@ private:
 	const FOnChangelistRefreshDelegate& CLRefreshCallback;
 
 	const FTSTicker::FDelegateHandle TickHandle;
-
-	TArray<TSharedRef<ISourceControlOperation>> ActiveP4Operations;
-
-	FSourceControlChangelistPtr ChangelistPtr = nullptr;
-	TArray<FSourceControlStateRef> FilesInCL;
-	TArray<FSourceControlStateRef> ShelvedFilesInCL;
-	TArray<FString> FilesDepotPaths;
-	TArray<FString> ShelvedFilesDepotPaths;
-	FSourceControlChangelistStatePtr ChangelistState = nullptr;
-	FText OriginalDescription;
-	FString CLDescription;
 	ISourceControlProvider* CachedSCCProvider;
 	const TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const TSharedPtr<ISTSourceControlService> SourceControlService;
 
+	TArray<TSharedRef<ISourceControlOperation>> ActiveP4Operations;
+	TArray<UE::Tasks::FTask> InitialP4RunTasks;
+
+	FSourceControlChangelistPtr ChangelistPtr = nullptr;
+	FSourceControlChangelistStatePtr ChangelistState = nullptr;
+	// Extracted data cached from ChangelistState by CacheChangelistState/UpdateCachedChangelistState
+	FText OriginalDescription;
+	FString CLDescription;
+	TArray<FSourceControlStateRef> FilesInCL;
+	TArray<FSourceControlStateRef> ShelvedFilesInCL;
+	// Data filled by duplicated queries in GetFilesDepotPaths/GetShelvedFilesDepotPaths since the SourceControl API hides this data
+	TArray<FString> FilesDepotPaths;
+	TArray<FString> ShelvedFilesDepotPaths;
+	// Map filled once by GetOpenFilesInChangelists which is more efficient than a FUpdatePendingChangelistsStatus operation for all states for all pending changelists.
+	TMap<FString, FString> OpenFilesInChangelists;
+
 	void FindInitialChangelistsAsync();
 
+	void WaitForInitialP4RunTasks();
+	UE::Tasks::FTask LaunchGetFilesDepotPaths();
+	UE::Tasks::FTask LaunchGetShelvedFilesDepotPaths();
+	UE::Tasks::FTask LaunchGetOpenFilesInChangelists();
+
 	void FetchChangelistCallback(const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result);
-	void RehydrateDataFromP4State();
+	void CacheChangelistState();
+	void UpdateCachedChangelistState();
 	bool AreCLDescriptionsIdentical() const;
-	void PrintFilesAndShelvedFiles();
+	void PrintFilesAndShelvedFiles() const;
 
 	void PrintMessages(const FSourceControlResultInfo& ResultInfo) const;
 	void PrintErrorMessages(const FSourceControlResultInfo& ResultInfo) const;

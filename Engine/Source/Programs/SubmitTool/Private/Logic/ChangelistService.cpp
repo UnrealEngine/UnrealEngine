@@ -2,6 +2,7 @@
 
 #include "ChangelistService.h"
 
+#include "Algo/Find.h"
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
@@ -13,11 +14,6 @@
 #include "ISourceControlOperation.h"
 #include "SourceControlOperations.h"
 #include "SourceControlResultInfo.h"
-
-THIRD_PARTY_INCLUDES_START
-// used to retrieve the depot paths, UE hides all this p4 specific information under PerforceSourceControl private definitions
-#include <p4/clientapi.h>
-THIRD_PARTY_INCLUDES_END
 
 namespace ChangelistServiceConstants {
 	constexpr float TickDelay = 5.f;
@@ -46,15 +42,12 @@ FChangelistService::~FChangelistService()
 
 void FChangelistService::Init()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::Init);
 	if(SourceControlService->GetProvider().IsValid())
 	{
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this] {
-			GetFilesDepotPaths(true);
-		});
-
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this] {
-			GetShelvedFilesDepotPaths(true);
-		});
+		InitialP4RunTasks.Add(LaunchGetFilesDepotPaths());
+		InitialP4RunTasks.Add(LaunchGetShelvedFilesDepotPaths());
+		InitialP4RunTasks.Add(LaunchGetOpenFilesInChangelists());
 
 		CachedSCCProvider = SourceControlService->GetProvider().Get();
 
@@ -76,6 +69,8 @@ void FChangelistService::Init()
 
 void FChangelistService::FindInitialChangelistsAsync()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FindInitialChangelistsAsync);
+
 	TSharedRef<FUpdatePendingChangelistsStatus> UpdatePendingChangelistsOperation = ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
 	UpdatePendingChangelistsOperation->SetUpdateAllChangelists(true);
 
@@ -85,15 +80,13 @@ void FChangelistService::FindInitialChangelistsAsync()
 
 	CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda([this](const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FindInitialChangelistsAsync_Result);
 			if(Result == ECommandResult::Succeeded)
 			{
 				TArray<FSourceControlChangelistRef> Changelists = CachedSCCProvider->GetChangelists(EStateCacheUsage::Use);
-				for(const FSourceControlChangelistRef& CL : Changelists)
+				if (FSourceControlChangelistRef* Changelist = Algo::FindByPredicate(Changelists, [this](const FSourceControlChangelistRef& CL){ return CL->GetIdentifier() == CLID; }))
 				{
-					if(CL->GetIdentifier() == CLID)
-					{
-						ChangelistPtr = CL;
-					}
+					ChangelistPtr = *Changelist;
 				}
 			}
 			else if(Result == ECommandResult::Cancelled)
@@ -110,21 +103,11 @@ void FChangelistService::FindInitialChangelistsAsync()
 
 			if(ChangelistPtr)
 			{
-				// Get state for our CL
 				FetchChangelistDataAsync();
-
-				// Fire & Forget updating all CLs
-				TSharedRef<FUpdatePendingChangelistsStatus> UpdatePendingChangelistsOperation = ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
-				ActiveP4Operations.Add(UpdatePendingChangelistsOperation);
-				UpdatePendingChangelistsOperation->SetUpdateFilesStates(true);
-				UpdatePendingChangelistsOperation->SetUpdateShelvedFilesStates(true);
-				UpdatePendingChangelistsOperation->SetUpdateAllChangelists(true);
-				CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-				[this, UpdatePendingChangelistsOperation](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) { ActiveP4Operations.Remove(UpdatePendingChangelistsOperation); }));
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("Couldn't retrieve information from CL %s"), *CLID);
+				UE_LOG(LogSubmitToolP4, Error, TEXT("Couldn't retrieve information for CL %s"), *CLID);
 				FModelInterface::SetErrorState();
 			}
 		}));
@@ -132,65 +115,52 @@ void FChangelistService::FindInitialChangelistsAsync()
 
 void FChangelistService::FetchChangelistDataAsync()
 {
+	check(ChangelistPtr.IsValid());
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FetchChangelistDataAsync);
+
+	UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Updating CL %s changes from P4"), *GetCLID());
 	TSharedRef<FUpdatePendingChangelistsStatus> UpdatePendingChangelistsOperation = ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
 	UpdatePendingChangelistsOperation->SetUpdateFilesStates(true);
 	UpdatePendingChangelistsOperation->SetUpdateShelvedFilesStates(true);
-
-	if(ChangelistPtr.IsValid())
-	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Updating CL %s changes from P4"), *GetCLID());
-		UpdatePendingChangelistsOperation.Get().SetChangelistsToUpdate(TArray{ ChangelistPtr.ToSharedRef() });
-	}
-	else
-	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Retrieving CL %s information from P4"), *CLID);
-		UpdatePendingChangelistsOperation->SetUpdateAllChangelists(true);
-	}
+	FSourceControlChangelistRef Changelist = ChangelistPtr.ToSharedRef();
+	UpdatePendingChangelistsOperation.Get().SetChangelistsToUpdate(MakeArrayView(&Changelist, 1));
 
 	ActiveP4Operations.Add(UpdatePendingChangelistsOperation);
-
 	CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateRaw(this, &FChangelistService::FetchChangelistCallback));
 }
 
 
 void FChangelistService::FetchChangelistCallback(const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FetchChangelistCallback);
+
 	if(Result == ECommandResult::Succeeded)
 	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Update operation succeeded."));
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Fetch changelist operation succeeded."));
 		PrintMessages(UpdateOperation->GetResultInfo());
 
-		// If this is the first time we fetch results from perforce, we cache our CL State object and let the app know 
-		if(!ChangelistState.IsValid())
+		TArray<FSourceControlChangelistRef> Changelists = CachedSCCProvider->GetChangelists(EStateCacheUsage::Use);
+		if (Algo::FindByPredicate(Changelists, [this](const FSourceControlChangelistRef& CL){ return CL->GetIdentifier() == CLID; }))
 		{
-			TArray<FSourceControlChangelistRef> Changelists = CachedSCCProvider->GetChangelists(EStateCacheUsage::Use);
-			for(const FSourceControlChangelistRef& CL : Changelists)
+			// If this is the first time we fetch results from perforce, we cache our CL State object and let the app know 
+			if (!ChangelistState.IsValid())
 			{
-				if(CL->GetIdentifier() == CLID)
-				{
-					ChangelistState = CachedSCCProvider->GetState(ChangelistPtr.ToSharedRef(), EStateCacheUsage::Use);
-				}
+				ChangelistState = CachedSCCProvider->GetState(ChangelistPtr.ToSharedRef(), EStateCacheUsage::Use);
+				CacheChangelistState();
+				PrintFilesAndShelvedFiles();
+				CLReadyCallback.ExecuteIfBound(ChangelistState.IsValid());
 			}
-
-			if(!ChangelistPtr.IsValid())
-			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("Failed to fetch CL %s from P4"), *CLID);
-			}
+			// else we simply update our cached stae
 			else
 			{
-				OriginalDescription = ChangelistState->GetDescriptionText();
-				CLDescription = ChangelistState->GetDescriptionText().ToString();
-				FilesInCL = ChangelistState->GetFilesStates();
-				ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
-				PrintFilesAndShelvedFiles();
+				ChangelistState = CachedSCCProvider->GetState(ChangelistPtr.ToSharedRef(), EStateCacheUsage::Use);
+				UpdateCachedChangelistState();
 			}
-
-			CLReadyCallback.ExecuteIfBound(ChangelistState.IsValid());
 		}
 		else
 		{
-			ChangelistState = CachedSCCProvider->GetState(ChangelistPtr.ToSharedRef(), EStateCacheUsage::Use);
-			RehydrateDataFromP4State();
+			UE_LOG(LogSubmitToolP4, Error, TEXT("Failed to fetch and update CL %s from P4"), *CLID);
 		}
 	}
 	else if(Result == ECommandResult::Cancelled)
@@ -245,8 +215,20 @@ void FChangelistService::RevertUnchangedFilesAsync(const FSourceControlOperation
 	));
 }
 
-void FChangelistService::RehydrateDataFromP4State()
+void FChangelistService::CacheChangelistState()
 {
+	check(ChangelistState);
+
+	OriginalDescription = ChangelistState->GetDescriptionText();
+	CLDescription = ChangelistState->GetDescriptionText().ToString();
+	FilesInCL = ChangelistState->GetFilesStates();
+	ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
+}
+
+void FChangelistService::UpdateCachedChangelistState()
+{
+	check(ChangelistState);
+
 	ETaskArea ChangeType = ETaskArea::None;
 
 	if(!AreCLDescriptionsIdentical())
@@ -555,6 +537,8 @@ void FChangelistService::CancelP4Operations(FName OperationName)
 
 void FChangelistService::CreateCLFromDefaultCL()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CreateCLFromDefaultCL);
+
 	// If we try to open submit tool with the default cl: Update all CL Status -> create a new CL -> move files from default to the new CL -> regular flow
 	UE_LOG(LogSubmitToolP4, Log, TEXT("Default changelist is not supported by Submit Tool, creating a new CL and moving files..."));
 
@@ -566,6 +550,8 @@ void FChangelistService::CreateCLFromDefaultCL()
 
 	CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
 		[this](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CreateCLFromDefaultCL_Result);
+
 			ActiveP4Operations.Remove(Operation);
 
 			if(Result == ECommandResult::Failed)
@@ -663,23 +649,7 @@ void FChangelistService::CreateCLFromDefaultCL()
 		}));
 }
 
-TArray<FSourceControlChangelistStatePtr> FChangelistService::GetOtherChangelistsStates()
-{
-	TArray<FSourceControlChangelistStatePtr> Output;
-
-	for(const FSourceControlChangelistRef& CL : CachedSCCProvider->GetChangelists(EStateCacheUsage::Use))
-	{
-		if(CL->GetIdentifier() != CLID)
-		{
-			FSourceControlChangelistPtr ClPtr = CL;
-			Output.Add(CachedSCCProvider->GetState(ClPtr.ToSharedRef(), EStateCacheUsage::Use));
-		}
-	}
-
-	return Output;
-}
-
-void FChangelistService::PrintFilesAndShelvedFiles()
+void FChangelistService::PrintFilesAndShelvedFiles() const
 {
 	if(FilesInCL.Num() > 0)
 	{
@@ -700,39 +670,88 @@ void FChangelistService::PrintFilesAndShelvedFiles()
 	}
 }
 
-const TArray<FString>& FChangelistService::GetFilesDepotPaths(bool bForce)
+UE::Tasks::FTask FChangelistService::LaunchGetFilesDepotPaths()
 {
-	FScopeLock Lock(&Mutex);
-	if(bForce || (FilesDepotPaths.IsEmpty() && !FilesInCL.IsEmpty()))
-	{
-		FilesDepotPaths.Reset();
-		UE::Tasks::TTask<FSCCResultNoRet> OpenedTask = SourceControlService->RunCommand(TEXT("opened"), { "-c", CLID }, FOnSCCCommandCompleteNoRet::CreateLambda(
-			[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+	return SourceControlService->RunCommand(TEXT("opened"), { "-c", CLID }, FOnSCCCommandCompleteNoRet::CreateLambda(
+		[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::LaunchGetFilesDepotPaths_Result);
+			if(bSuccess)
 			{
-				if(bSuccess)
+				for(const TMap<FString, FString>& Record : InResultValues)
 				{
-					for(const TMap<FString, FString>& Record : InResultValues)
+					if(Record.Contains(TEXT("depotFile")))
 					{
-						if(Record.Contains(TEXT("depotFile")))
-						{
-							FilesDepotPaths.Add(Record[TEXT("depotFile")]);
-						}
-						else
-						{
-							const FString Base = TEXT("depotFile");
-							size_t i = 0;
-							FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
-							while(Record.Contains(PathsKey))
-							{
-								FilesDepotPaths.Add(Record[PathsKey]);
-								++i;
-								PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
-							}
-						}
+						FilesDepotPaths.Add(Record[TEXT("depotFile")]);
 					}
 				}
-			}));
-		OpenedTask.Wait();
+			}
+		}));
+}
+
+UE::Tasks::FTask FChangelistService::LaunchGetShelvedFilesDepotPaths()
+{
+	return SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID }, FOnSCCCommandCompleteNoRet::CreateLambda(
+	[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::LaunchGetShelvedFilesDepotPaths_Result);
+		if(bSuccess)
+		{
+			for(const TMap<FString, FString>& Record : InResultValues)
+			{
+				int32 I = 0;
+				FString PathsKey = FString::Printf(TEXT("depotFile%d"), I);
+				while(Record.Contains(PathsKey))
+				{
+					ShelvedFilesDepotPaths.Add(Record[PathsKey]);
+					++I;
+					PathsKey = FString::Printf(TEXT("depotFile%d"), I);
+				}
+			}
+		}
+	}));
+}
+
+UE::Tasks::FTask FChangelistService::LaunchGetOpenFilesInChangelists()
+{
+	return SourceControlService->RunCommand(TEXT("opened"), {}, FOnSCCCommandCompleteNoRet::CreateLambda(
+	[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::LaunchGetOpenFilesInChangelists_Result);
+		if(bSuccess)
+		{
+			OpenFilesInChangelists.Reserve(InResultValues.Num());
+			for(const TMap<FString, FString>& Record : InResultValues)
+			{
+				if (Record.Contains(TEXT("depotFile")) && Record.Contains(TEXT("change")))
+				{
+					OpenFilesInChangelists.Add(Record[TEXT("depotFile")], Record[TEXT("change")]);
+				}
+			}
+		}
+	}));
+}
+
+void FChangelistService::WaitForInitialP4RunTasks()
+{
+	if (InitialP4RunTasks.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::WaitForInitialP4RunTasks);
+		UE::Tasks::Wait(InitialP4RunTasks);
+		InitialP4RunTasks.Empty();
+	}
+}
+
+const TArray<FString>& FChangelistService::GetFilesDepotPaths(bool bForce)
+{
+	check(IsInGameThread());
+	WaitForInitialP4RunTasks();
+
+	if (bForce || (FilesDepotPaths.IsEmpty() && !FilesInCL.IsEmpty()))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetFilesDepotPaths);
+		FilesDepotPaths.Reset();
+		LaunchGetFilesDepotPaths().Wait();
 	}
 
 	return FilesDepotPaths;
@@ -740,44 +759,37 @@ const TArray<FString>& FChangelistService::GetFilesDepotPaths(bool bForce)
 
 const TArray<FString>& FChangelistService::GetShelvedFilesDepotPaths(bool bForce)
 {
+	check(IsInGameThread());
+	WaitForInitialP4RunTasks();
+
 	// Don't bother with the default CL
 	if (CLID.Equals("default", ESearchCase::IgnoreCase))
 	{
 		return ShelvedFilesDepotPaths;
 	}
 
-	FScopeLock Lock(&Mutex);
-	if(bForce || (ShelvedFilesDepotPaths.IsEmpty() && !ShelvedFilesInCL.IsEmpty()))
+	if (bForce || (ShelvedFilesDepotPaths.IsEmpty() && !ShelvedFilesInCL.IsEmpty()))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetShelvedFilesDepotPaths);
 		ShelvedFilesDepotPaths.Reset();
-		UE::Tasks::TTask<FSCCResultNoRet> DescribeTask = SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID }, FOnSCCCommandCompleteNoRet::CreateLambda(
-			[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
-			{
-				if(bSuccess)
-				{
-					for(const TMap<FString, FString>& Record : InResultValues)
-					{
-						if(Record.Contains(TEXT("depotFile")))
-						{
-							ShelvedFilesDepotPaths.Add(Record[TEXT("depotFile")]);
-						}
-						else
-						{
-							const FString Base = TEXT("depotFile");
-							size_t i = 0;
-							FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
-							while(Record.Contains(PathsKey))
-							{
-								ShelvedFilesDepotPaths.Add(Record[PathsKey]);
-								++i;
-								PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
-							}
-						}
-					}
-				}
-			}));
-		DescribeTask.Wait();
+		LaunchGetShelvedFilesDepotPaths().Wait();
 	}
 
 	return ShelvedFilesDepotPaths;
 }
+
+const TMap<FString, FString>& FChangelistService::GetOpenFilesInChangelists(bool bForce)
+{
+	check(IsInGameThread());
+	WaitForInitialP4RunTasks();
+
+	if (bForce || OpenFilesInChangelists.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetOpenFilesInChangelists);
+		OpenFilesInChangelists.Reset();
+		LaunchGetOpenFilesInChangelists().Wait();
+	}
+
+	return OpenFilesInChangelists;
+}
+

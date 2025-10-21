@@ -14,7 +14,7 @@ public:
 	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::CrossChangelistValidator; }
 
 private:
-	bool CheckHeaderAndCppInDifferentChangelist(const TArray<FSourceControlChangelistStatePtr>& OtherChangelistsStates);
+	bool CheckHeaderAndCppInDifferentChangelist();
 	bool CheckForFilesInUncontrolledCLFile(const TSet<FString>& InUProjects, const TSet<FString>& InUEFNProjects);
 	TMap<FString, TArray<FString>> LoadUncontrolledCLs(const FString& InFile) const;
 

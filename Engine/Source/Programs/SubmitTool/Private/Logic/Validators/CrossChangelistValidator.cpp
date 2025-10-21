@@ -2,6 +2,7 @@
 
 #include "CrossChangelistValidator.h"
 #include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/ChangelistService.h"
 #include "CommandLine/CmdLineParameters.h"
@@ -12,10 +13,9 @@
 
 bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
-	const TArray<FSourceControlChangelistStatePtr> OtherChangelistsStates = ServiceProvider.Pin()->GetService<FChangelistService>()->GetOtherChangelistsStates();
-	bool bValid = true;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCrossChangelistValidator::Validate);
 
-	bValid &= CheckHeaderAndCppInDifferentChangelist(OtherChangelistsStates);
+	bool bValid = CheckHeaderAndCppInDifferentChangelist();
 
 	TArray<FString> AssetPaths;
 	const FString UAssetExt(TEXT(".uasset"));
@@ -42,59 +42,134 @@ bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const T
 	return true;
 }
 
-bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist(const TArray<FSourceControlChangelistStatePtr>& OtherChangelistsStates)
+bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist()
 {
-	const FString HeaderExt(TEXT(".h"));
-	const FString CppExt(TEXT(".cpp"));
-	const FString CExt(TEXT(".c"));
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist);
 
-	const TArray<FSourceControlStateRef>& FilesInChangelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL();
+	enum class EExtension : uint8
+	{
+		Unknown,
+		Header,
+		Cpp,
+		C,
+	};
+
+	auto GetExtension = [](FStringView Extension)
+	{
+		if (Extension == TEXTVIEW("h"))
+		{
+			return EExtension::Header;
+		}
+		if (Extension == TEXTVIEW("cpp"))
+		{
+			return EExtension::Cpp;
+		}
+		if (Extension == TEXTVIEW("c"))
+		{
+			return EExtension::C;
+		}
+		return EExtension::Unknown;
+	};
+
+	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	const TArray<FSourceControlStateRef>& FilesInChangelist = ChangelistService->GetFilesInCL();
+	TMap<FString, FString> OpenFilesInChangelists = ChangelistService->GetOpenFilesInChangelists();
+	FString CLID = ChangelistService->GetCLID();
 
 	bool bValid = true;
 
+	struct FOpenFile
+	{
+		FStringView FullFilename;
+		FStringView CleanFilename;
+		FStringView Changelist;
+		EExtension Extension;
+	};
+
+	// Extract all code files in the changelist
+	TMap<FStringView, FOpenFile> CodeFilesInChangelist;
+	CodeFilesInChangelist.Reserve(FilesInChangelist.Num());
 	for (FSourceControlStateRef FileInCL : FilesInChangelist)
 	{
-		const FString& Filename = FileInCL->GetFilename();
-		if (Filename.EndsWith(HeaderExt, ESearchCase::IgnoreCase)
-			|| Filename.EndsWith(CExt, ESearchCase::IgnoreCase)
-			|| Filename.EndsWith(CppExt, ESearchCase::IgnoreCase))
+		EExtension Extension = GetExtension(FPathViews::GetExtension(FileInCL->GetFilename()));
+		if (Extension != EExtension::Unknown)
 		{
-			TArray<FString> FilenamesToCheck;
+			FOpenFile OpenFile;
+			OpenFile.FullFilename = FStringView(FileInCL->GetFilename()); // clientPath
+			OpenFile.CleanFilename = FPathViews::GetCleanFilename(OpenFile.FullFilename);
+			OpenFile.Extension = Extension;
+			OpenFile.Changelist = CLID;
+			CodeFilesInChangelist.Add(OpenFile.CleanFilename, OpenFile);
+		}
+	}
 
-			if (Filename.EndsWith(HeaderExt, ESearchCase::IgnoreCase))
+	if (!CodeFilesInChangelist.Num())
+	{
+		return bValid;
+	}
+
+	// Extract all open code files in other changelists
+	TMap<FStringView, FOpenFile> OtherOpenFiles;
+	OtherOpenFiles.Reserve(OpenFilesInChangelists.Num());
+	for (TPair<FString, FString>& Pair : OpenFilesInChangelists)
+	{
+		if (Pair.Value == CLID)
+		{
+			continue;
+		}
+
+		EExtension Extension = GetExtension(FPathViews::GetExtension(Pair.Key));
+		if (Extension == EExtension::Unknown)
+		{
+			continue;
+		}
+
+		FOpenFile OpenFile;
+		OpenFile.FullFilename = FStringView(Pair.Key); // depotPath
+		OpenFile.CleanFilename = FPathViews::GetCleanFilename(OpenFile.FullFilename);
+		OpenFile.Changelist = Pair.Value;
+		OpenFile.Extension = Extension;
+
+		// Ignore any files that also exist in the current changelist since
+		// the same cleanfilename may exist in multiple folder locations
+		if (CodeFilesInChangelist.Contains(OpenFile.CleanFilename))
+		{
+			continue;
+		}
+
+		OtherOpenFiles.Add(OpenFile.CleanFilename, OpenFile);
+	}
+
+	for (TPair<FStringView, FOpenFile>& FileInCL : CodeFilesInChangelist)
+	{
+		FStringView CleanFilename = FileInCL.Value.CleanFilename;
+
+		TArray<FString, TInlineAllocator<2>> FilenamesToCheck;
+		if (FileInCL.Value.Extension == EExtension::Header)
+		{
+			FilenamesToCheck.Add(FPathViews::ChangeExtension(CleanFilename, TEXT("cpp")));
+			FilenamesToCheck.Add(FPathViews::ChangeExtension(CleanFilename, TEXT("c")));
+		}
+		else
+		{
+			FilenamesToCheck.Add(FPathViews::ChangeExtension(CleanFilename, TEXT("h")));
+		}
+
+		for (const FString& OtherFilename : FilenamesToCheck)
+		{
+			FOpenFile* OtherFile = OtherOpenFiles.Find(FStringView(OtherFilename));
+			if (OtherFile)
 			{
-				FilenamesToCheck.Add(FPaths::GetCleanFilename(Filename.Replace(*HeaderExt, *CppExt)));
-				FilenamesToCheck.Add(FPaths::GetCleanFilename(Filename.Replace(*HeaderExt, *CExt)));
-			}
+				bValid = false;
 
-			if (Filename.EndsWith(CExt, ESearchCase::IgnoreCase))
-			{
-				FilenamesToCheck.Add(FPaths::GetCleanFilename(Filename.Replace(*CExt, *HeaderExt)));
-			}
+				FString Message = FString::Printf(TEXT("[%s] A matching %s file '%.*s' for '%.*s' was found in another open CL '%.*s'."),
+						*GetValidatorName(),
+						OtherFile->Extension == EExtension::Header ? TEXT("Header") : TEXT("CPP | C"),
+						OtherFile->CleanFilename.Len(), OtherFile->CleanFilename.GetData(),
+						FileInCL.Value.FullFilename.Len(), FileInCL.Value.FullFilename.GetData(),
+						OtherFile->Changelist.Len(), OtherFile->Changelist.GetData());
 
-			if (Filename.EndsWith(CppExt, ESearchCase::IgnoreCase))
-			{
-				FilenamesToCheck.Add(FPaths::GetCleanFilename(Filename.Replace(*CppExt, *HeaderExt)));
-			}
-
-			for (const FSourceControlChangelistStatePtr& ChangelistState : OtherChangelistsStates)
-			{
-				for (const FSourceControlStateRef& FileSate : ChangelistState->GetFilesStates())
-				{
-					FString OtherFilename = FPaths::GetCleanFilename(FileSate->GetFilename());
-					if (FilenamesToCheck.Contains(OtherFilename))
-					{
-						bValid = false;
-
-						FString Message = FString::Printf(TEXT("[%s] %s file '%s' is not in the current CL, it is in CL '%s'"),
-							*GetValidatorName(),
-							OtherFilename.EndsWith(HeaderExt) ? TEXT("Header") : TEXT("CPP | C"),
-							*OtherFilename,
-							*(ChangelistState->GetChangelist()->GetIdentifier()));
-
-						LogFailure(Message);
-					}
-				}
+				LogFailure(Message);
 			}
 		}
 	}
@@ -104,6 +179,8 @@ bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist(const TAr
 
 bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile(const TSet<FString>& InUProjects, const TSet<FString>& InUEFNProjects)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile);
+
 	bool bAllValid = true;
 	bool bValid = true;
 	for (const FString& ProjectFile : InUProjects)
@@ -184,6 +261,8 @@ static constexpr const TCHAR* NAME_NAME = TEXT("name");
 static constexpr const TCHAR* DESCRIPTION_NAME = TEXT("description");
 TMap<FString, TArray<FString>> FCrossChangelistValidator::LoadUncontrolledCLs(const FString& InFile) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCrossChangelistValidator::LoadUncontrolledCLs);
+
 	TMap<FString, TArray<FString>> FilesInUncontrolledCL;
 	FString ImportJsonString;
 	TSharedPtr<FJsonObject> RootObject;
@@ -253,6 +332,8 @@ TMap<FString, TArray<FString>> FCrossChangelistValidator::LoadUncontrolledCLs(co
 
 TSet<FString> FCrossChangelistValidator::ExtractUProjectFiles(const TArray<FString>& InFiles)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCrossChangelistValidator::ExtractUProjectFiles);
+
 	TSet<FString> CheckedDirectories;
 	TSet<FString> ProjectFiles;
 
@@ -287,6 +368,8 @@ TSet<FString> FCrossChangelistValidator::ExtractUProjectFiles(const TArray<FStri
 
 TSet<FString> FCrossChangelistValidator::ExtractSubProjectFiles(const TArray<FString>& InFiles)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCrossChangelistValidator::ExtractSubProjectFiles);
+
 	TSet<FString> CheckedDirectories;
 	TSet<FString> ProjectFiles;
 

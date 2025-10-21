@@ -98,7 +98,7 @@ public:
 
 	virtual TSharedPtr<FUserData> GetUserDataFromCache(const FString& Username) const override;
 
-	virtual const TArray<FSCCStream*>& GetClientStreams() const override;
+	virtual TArray<FSCCStream*> GetClientStreams() const override;
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) override;
 	virtual const FString GetRootStreamName() override;
 	virtual const FString GetCurrentStreamName() override;

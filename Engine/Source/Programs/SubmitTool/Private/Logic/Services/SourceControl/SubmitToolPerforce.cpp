@@ -20,7 +20,8 @@ constexpr size_t RecentUsersDatVersion = 1;
 constexpr size_t MaxRecentGroups = 12;
 constexpr size_t RecentGroupsDatVersion = 1;
 constexpr size_t MaxConnections = 7;
-constexpr size_t MaxConnectionsAttempts = 10;
+constexpr size_t MaxConnectionsAttempts = 50; // 50*0.2f => ~10s
+constexpr float ConnectionAttemptWaitTime = 0.2f;
 
 
 FP4Connection::FP4Connection(FClientApiWrapper& InConnection, FCriticalSection& InMutex)
@@ -109,6 +110,8 @@ size_t FConnectionPool::CreateConnection()
 FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParameters)
 : Parameters(InParameters)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::FSubmitToolPerforce);
+
 	FModuleManager::LoadModuleChecked<ISourceControlModule>(FName("PerforceSourceControl"));
 
 	FSourceControlInitSettings SCCSettings(FSourceControlInitSettings::EBehavior::OverrideAll);
@@ -135,7 +138,7 @@ FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParamete
 	{
 		UE_LOG(LogSubmitTool, Log, TEXT("Setting Perforce Connection parameters: %s | User: %s | Workspace: %s"), *PerforceServerAndPort, *PerforceUserName, *PerforceClientName);
 
-		ISourceControlProvider::FInitResult ConnectionResult = SCCProvider->Init(ISourceControlProvider::EInitFlags::AttemptConnection);
+		ISourceControlProvider::FInitResult ConnectionResult = SCCProvider->Init(ISourceControlProvider::EInitFlags::None);
 		if(!ConnectionResult.bIsAvailable)
 		{
 			UE_LOG(LogSubmitTool, Error, TEXT("%s"), *ConnectionResult.Errors.ErrorMessage.ToString());
@@ -184,7 +187,6 @@ UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& 
 	return RunCommand(TEXT("stream"), Args, FOnSCCCommandCompleteNoRet::CreateLambda(
 		[this, bRequestHierarchy, InStream](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
 		{
-			FScopeLock StreamLock(&StreamMutex);
 			if(bSuccess && InResultValues.Num() > 0 && InResultValues[0].Contains(TEXT("Stream")))
 			{
 				TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(InResultValues[0][TEXT("Stream")], InResultValues[0][TEXT("Parent")], InResultValues[0][TEXT("Type")]);
@@ -212,6 +214,7 @@ UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& 
 
 				const FString Parent = Stream->Parent;
 
+				FScopeLock StreamLock(&StreamMutex);
 				if (!Streams.Contains(Stream->Name))
 				{
 					if (bRequestHierarchy)
@@ -230,6 +233,8 @@ UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& 
 			else
 			{
 				TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(TEXT("Invalid"), FString(), TEXT("Invalid"));
+
+				FScopeLock StreamLock(&StreamMutex);
 				if (!InStream.IsEmpty())
 				{
 					if (!Streams.Contains(InStream))
@@ -459,17 +464,19 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 	{
 		GroupTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[this] {
+				TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetGroups);
 				TUniquePtr<FP4Connection> Connection = Connections.GetAvailableConnection();
 				
 				size_t Attempts = 0;
 				while(!Connection.IsValid())
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(WaitForConnection);
 					if(Attempts >= MaxConnectionsAttempts)
 					{
 						return false;
 					}
 
-					FPlatformProcess::Sleep(1.f);
+					FPlatformProcess::Sleep(ConnectionAttemptWaitTime);
 					Connection = Connections.GetAvailableConnection();
 
 					++Attempts;
@@ -740,44 +747,51 @@ bool FSubmitToolPerforce::RunCommandInternal(const FString& InCommand, const TAr
 	return RunP4Command(InCommand, InAdditionalArgs, OutResultValues, OutResultInfo, Flags, OutData);
 }
 
-const TArray<FSCCStream*>& FSubmitToolPerforce::GetClientStreams() const
+TArray<FSCCStream*> FSubmitToolPerforce::GetClientStreams() const
 {
-	FScopeLock Stream(&StreamMutex);
+	FScopeLock StreamLock(&StreamMutex);
 	return StreamHierarchy;
 }
 
 const FSCCStream* FSubmitToolPerforce::GetSCCStream(const FString& InStreamName)
 {
-	if(Streams.Contains(InStreamName))
 	{
-		FScopeLock Stream(&StreamMutex);
-		return Streams[InStreamName].Get();
-	}
-	else
-	{
-		if(GetStream(InStreamName, false).GetResult().bRequestSucceed && Streams.Contains(InStreamName))
+		FScopeLock StreamLock(&StreamMutex);
+		if (TUniquePtr<FSCCStream>* Stream = Streams.Find(InStreamName))
 		{
-			FScopeLock Stream(&StreamMutex);
-			return Streams[InStreamName].Get();
-		}
-		else
-		{
-			return nullptr;
+			return Stream->Get();
 		}
 	}
+
+	if (GetStream(InStreamName, false).GetResult().bRequestSucceed)
+	{
+		FScopeLock StreamLock(&StreamMutex);
+		if (TUniquePtr<FSCCStream>* Stream = Streams.Find(InStreamName))
+		{
+			return Stream->Get();
+		}
+	}
+
+	return nullptr;
 }
 
 const FString FSubmitToolPerforce::GetRootStreamName()
 {
-	if(StreamHierarchy.Num() == 0)
 	{
-		GetStream().GetResult();
+		FScopeLock StreamLock(&StreamMutex);
+		if (StreamHierarchy.Num() > 0)
+		{
+			return StreamHierarchy[0]->Name;
+		}
 	}
 
-	FScopeLock Stream(&StreamMutex);
-	if(StreamHierarchy.Num() > 0)
+	if (GetStream().GetResult().bRequestSucceed)
 	{
-		return StreamHierarchy[0]->Name;
+		FScopeLock StreamLock(&StreamMutex);
+		if (StreamHierarchy.Num() > 0)
+		{
+			return StreamHierarchy[0]->Name;
+		}
 	}
 
 	return FString();
@@ -785,15 +799,21 @@ const FString FSubmitToolPerforce::GetRootStreamName()
 
 const FString FSubmitToolPerforce::GetCurrentStreamName()
 {
-	if(StreamHierarchy.Num() == 0)
 	{
-		GetStream().GetResult();
+		FScopeLock StreamLock(&StreamMutex);
+		if (StreamHierarchy.Num() > 0)
+		{
+			return StreamHierarchy.Last()->Name;
+		}
 	}
 
-	FScopeLock Stream(&StreamMutex);
-	if(StreamHierarchy.Num() > 0)
+	if (GetStream().GetResult().bRequestSucceed)
 	{
-		return StreamHierarchy.Last()->Name;
+		FScopeLock StreamLock(&StreamMutex);
+		if (StreamHierarchy.Num() > 0)
+		{
+			return StreamHierarchy.Last()->Name;
+		}
 	}
 
 	return FString();
@@ -845,6 +865,8 @@ const FAuthTicket& FSubmitToolPerforce::GetAuthTicket()
 
 bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<TMap<FString, FString>>& OutResultValues, FSourceControlResultInfo& OutResults, EP4ClientUserFlags InCmdFlags, TArray<FSharedBuffer>* OutData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FSubmitToolPerforce::RunP4Command_%s"), *InCommand));
+
 	InCmdFlags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
 	InCmdFlags |= OutData != nullptr ? EP4ClientUserFlags::CollectData : EP4ClientUserFlags::None;
 
@@ -853,12 +875,13 @@ bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FS
 	size_t Attempts = 0;
 	while(!Connection.IsValid())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForConnection);
 		if(Attempts >= MaxConnectionsAttempts)
 		{
 			return false;
 		}
 
-		FPlatformProcess::Sleep(1.f);
+		FPlatformProcess::Sleep(ConnectionAttemptWaitTime);
 		Connection = Connections.GetAvailableConnection();
 
 		++Attempts;
