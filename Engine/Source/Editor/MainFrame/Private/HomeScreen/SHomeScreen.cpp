@@ -1023,68 +1023,67 @@ FReply SHomeScreen::OnInternetConnectionRetried()
 
 bool SHomeScreen::HasAlreadyLatestEngineProject() const
 {
-	TArray<FString> ProjectFiles;
-
-	FString RootDir;
 	IDesktopPlatform* DesktopPlatformModule = FDesktopPlatformModule::Get();
 	if (!DesktopPlatformModule)
 	{
 		return false;
 	}
 
-	const FString EngineIdentifier = DesktopPlatformModule->GetCurrentEngineIdentifier();
-
-	DesktopPlatformModule->EnumerateProjectsKnownByEngine(EngineIdentifier, false, ProjectFiles);
-	if (!DesktopPlatformModule->GetEngineRootDirFromIdentifier(EngineIdentifier, RootDir))
+	// Get all engine installation and projects known by them
+	TMap<FString, FString> EngineInstallations;
+	DesktopPlatformModule->EnumerateEngineInstallations(EngineInstallations);
+	
+	for (TMap<FString, FString>::TConstIterator Iter(EngineInstallations); Iter; ++Iter)
 	{
-		// The engine root dir couldn't be found so fake that it's a new user
-		return false;
-	}
+		TArray<FString> ProjectFiles;
 
-	ProjectFiles.RemoveAll([RootDir, DesktopPlatformModule] (const FString& InProjectFile)
+		if (DesktopPlatformModule->EnumerateProjectsKnownByEngine(Iter.Key(), false, ProjectFiles))
 		{
-			FString ProjectFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*InProjectFile);
-			if (!FPaths::FileExists(ProjectFilename))
+			FString RootDir;
+			if (DesktopPlatformModule->GetEngineRootDirFromIdentifier(Iter.Key(), RootDir))
 			{
-				return true;
-			}
-
-			if (ProjectFilename.Contains(RootDir))
-			{
-				return true;
-			}
-			FString Identifier;
-			DesktopPlatformModule->GetEngineIdentifierForProject(ProjectFilename, Identifier);
-
-			FEngineVersion ProjectEngineVersion;
-
-			if (DesktopPlatformModule->IsStockEngineRelease(Identifier))
-			{
-				DesktopPlatformModule->TryParseStockEngineVersion(Identifier, ProjectEngineVersion);
-			}
-
-			if (ProjectEngineVersion.IsEmpty())
-			{
-				FString RootProjectDir;
-				DesktopPlatformModule->GetEngineRootDirFromIdentifier(Identifier, RootProjectDir);
-				if (!DesktopPlatformModule->TryGetEngineVersion(RootProjectDir, ProjectEngineVersion))
+				// Iterate over each found project and return true if one of them is made with this engine version
+				for (const FString& Project : ProjectFiles)
 				{
-					return true;
+					const FString ProjectFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Project);
+					if (!FPaths::FileExists(ProjectFilename) || ProjectFilename.Contains(RootDir))
+					{
+						continue;
+					}
+                    
+                    FString Identifier;
+                    DesktopPlatformModule->GetEngineIdentifierForProject(ProjectFilename, Identifier);
+                    
+                    FEngineVersion ProjectEngineVersion;
+                    
+                    if (DesktopPlatformModule->IsStockEngineRelease(Identifier))
+                    {
+                    	DesktopPlatformModule->TryParseStockEngineVersion(Identifier, ProjectEngineVersion);
+                    }
+                    
+                    if (ProjectEngineVersion.IsEmpty())
+                    {
+                    	FString RootProjectDir;
+                    	DesktopPlatformModule->GetEngineRootDirFromIdentifier(Identifier, RootProjectDir);
+                    	if (!DesktopPlatformModule->TryGetEngineVersion(RootProjectDir, ProjectEngineVersion))
+                    	{
+                    		continue;
+                    	}
+                    }
+                    
+                    const FString EngineVersionString = FEngineVersion::Current().ToString(EVersionComponent::Minor);
+                    const FString ProjectEngineVersionString = ProjectEngineVersion.ToString(EVersionComponent::Minor);
+                    
+                    if (EngineVersionString == ProjectEngineVersionString)
+                    {
+                    	return true;
+                    }
 				}
 			}
+		}
+	}
 
-			const FString EngineVersionString = FEngineVersion::Current().ToString(EVersionComponent::Patch);
-			const FString ProjectEngineVersionString = ProjectEngineVersion.ToString(EVersionComponent::Patch);
-
-			if (EngineVersionString != ProjectEngineVersionString)
-			{
-				return true;
-			}
-
-			return false;
-		});
-
-	return !ProjectFiles.IsEmpty();
+	return false;
 }
 
 FDelayedAutoRegisterHelper SHomeScreen::LoadStartupComboButtonRegistration(
