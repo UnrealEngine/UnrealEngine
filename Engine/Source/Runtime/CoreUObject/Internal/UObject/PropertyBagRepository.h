@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Templates/FunctionFwd.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/UObjectHash.h"
 
 class UObject;
 class FMemoryArchive;
@@ -123,6 +124,8 @@ public:
 	COREUOBJECT_API const UObject* FindInstanceDataObject(const UObject* Owner) const;
 	COREUOBJECT_API void FindNestedInstanceDataObject(const UObject* Owner, bool bRequiresFixupOnly, TFunctionRef<void(UObject*)> Callback);
 	UE_INTERNAL void AddReferencedInstanceDataObject(const UObject* Owner, FReferenceCollector& Collector);
+
+	COREUOBJECT_API UObject* FindFirstInstanceThatNeedsFixup(const UClass* Class);
 
 	COREUOBJECT_API const UObject* FindInstanceForDataObject(const UObject* InstanceDataObject) const;
 

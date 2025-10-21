@@ -42,6 +42,12 @@ struct FDataStorageVerseTypeInfoAccessLevel : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+USTRUCT(meta = (DisplayName = "Row type has unknown properties"))
+struct FDataStorageHasUnknownPropertiesTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FTypeInfoTag = FDataStorageTypeInfoTag;
@@ -50,6 +56,7 @@ namespace UE::Editor::DataStorage
 	using FTypeInfoInterfaceTag = FDataStorageTypeInfoInterfaceTag;
 	using FVerseTypeInfoTag = FDataStorageVerseTypeInfoTag;
 	using FVerseTypeInfoAccessLevel = FDataStorageVerseTypeInfoAccessLevel;
+	using FHasUnknownPropertiesTag = FDataStorageHasUnknownPropertiesTag;
 }
 
 namespace UE::Editor::DataStorage::TypeInfo

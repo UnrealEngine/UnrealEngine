@@ -1083,6 +1083,27 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 	return PlaceholderType;
 }
 
+UObject* FPropertyBagRepository::FindFirstInstanceThatNeedsFixup(const UClass* Class)
+{
+	UObject* FoundInstance = nullptr;
+
+	ForEachObjectOfClass(Class, [this, &FoundInstance](UObject* Instance)
+		{
+			// Quickly return if already found (No breakable version of ForEachObjectOfClass).
+			if (FoundInstance != nullptr)
+			{
+				return;
+			}
+
+			if (RequiresFixup(Instance))
+			{
+				FoundInstance = Instance;
+			}
+		}, /*bIncludeDerivedClasses =*/ false);
+
+	return FoundInstance;
+}
+
 #if STATS
 void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
 {

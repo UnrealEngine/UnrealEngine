@@ -16,6 +16,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #include "HAL/IConsoleManager.h"
+#include "UObject/PropertyBagRepository.h"
 
 #include "UObject/UObjectIterator.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -165,6 +166,8 @@ bool UTypeInfoFactory::TryAddTypeInfoRow(const UStruct* TypeInfo)
 			if (const UVerseClass* VerseClassInfo = Cast<UVerseClass>(ClassInfo))
 			{
 				AddVerseColumns(*DataStorage, TypeRowHandle, VerseClassInfo);
+				
+				AddIdoColumns(*DataStorage, TypeRowHandle, VerseClassInfo);
 			}
 
 			DataStorage->MapRow(TypeInfo::TypeMappingDomain, FMapKey(ClassInfo), TypeRowHandle);
@@ -262,6 +265,19 @@ void UTypeInfoFactory::AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& D
 	else if (InVerseTypeInfo->IsEpicInternal())
 	{
 		DataStorage.AddColumn<FVerseTypeInfoAccessLevel>(TypeRowHandle, TEXT("Epic_Internal"));
+	}
+}
+
+void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo)
+{
+	using namespace UE::Editor::DataStorage;
+
+	checkf(InVerseTypeInfo, TEXT("Attempted to add type info columns with null VerseTypeInfo"));
+
+	// Try find an InstanceDataObject from type
+	if (UE::FPropertyBagRepository::Get().FindFirstInstanceThatNeedsFixup(InVerseTypeInfo) != nullptr)
+	{
+		DataStorage.AddColumn<FHasUnknownPropertiesTag>(TypeRowHandle);
 	}
 }
 
