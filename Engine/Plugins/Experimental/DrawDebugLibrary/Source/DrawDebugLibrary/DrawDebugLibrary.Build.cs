@@ -36,6 +36,7 @@ public class DrawDebugLibrary : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"RigVM",
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);

@@ -11,6 +11,7 @@
 #define UE_API DRAWDEBUGLIBRARY_API
 
 class FPrimitiveDrawInterface;
+struct FRigVMDrawInterface;
 struct FTransformTrajectory;
 struct FAnimInstanceProxy;
 class USkinnedMeshComponent;
@@ -69,13 +70,18 @@ struct FDrawDebugPointStyle
 {
 	GENERATED_BODY()
 
-	/** Thickness of the point. Set to 0.0 for pixel-sized points. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
-	float Thickness = 0.0f;
+	/** Construct a Point Style */
+	UE_API FDrawDebugPointStyle(
+		const FLinearColor InColor = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f),
+		const float InThickness = 0.0f);
 
 	/** Color of the point. Alpha controls the opacity. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
 	FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f);
+
+	/** Thickness of the point. Set to 0.0 for pixel-sized points. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Thickness = 0.0f;
 };
 
 
@@ -100,28 +106,37 @@ struct FDrawDebugLineStyle
 {
 	GENERATED_BODY()
 
-	/** Line style to draw with */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
-	EDrawDebugLineType LineType = EDrawDebugLineType::Solid;
-
-	/** Thickness of the line. Set to 0.0 for pixel-sized lines. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
-	float Thickness = 0.0f;
+	/** Construct a Line Style */
+	UE_API FDrawDebugLineStyle(
+		const FLinearColor InColor = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f),
+		const float InThickness = 0.0f,
+		const EDrawDebugLineType InLineType = EDrawDebugLineType::Solid,
+		const float InDashWidth = 2.5f,
+		const float InDashSpacing = 1.0f,
+		const float InDotSpacing = 1.0f);
 
 	/** Color of the line. Alpha controls the opacity. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
 	FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f);
 
-	/** Width of the dashes when using dashed style. */
+	/** Thickness of the line. Set to 0.0 for pixel-sized lines. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Thickness = 0.0f;
+
+	/** Line style to draw with */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	EDrawDebugLineType LineType = EDrawDebugLineType::Solid;
+
+	/** Width of the dashes when using dashed style. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", AdvancedDisplay, meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
 	float DashWidth = 2.5f;
 
 	/** Spacing of the dashes when using dashed style. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", AdvancedDisplay, meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
 	float DashSpacing = 1.0f;
 
 	/** Spacing of the dots when using dotted style. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", AdvancedDisplay, meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
 	float DotSpacing = 1.0f;
 };
 
@@ -225,6 +240,68 @@ struct FDrawDebugChairSettings
 	/** Tilt of the chair backwards in cm */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (Units = "cm"))
 	float BackTilt = 10.0f;
+};
+
+/** Settings for debug drawing backpacks */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugBackpackSettings
+{
+	GENERATED_BODY()
+
+	/** Width of the backpack */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Width = 30.0f;
+
+	/** Height of the backpack */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Height = 45.0f;
+
+	/** Depth of the backpack */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float Depth = 15.0f;
+
+	/** Distance the straps extend outward */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float StrapDistance = 25.0f;
+
+	/** The height at which the straps are in contact */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (Units = "cm"))
+	float StrapContactHeight = 25.0f;
+
+	/** Width of the straps */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (Units = "cm"))
+	float StrapWidth = 2.5f;
+
+	/** Inset of the straps horizontally */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (Units = "cm"))
+	float StrapHorizontalInset = 5.0f;
+
+	/** Inset of the straps vertically */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (Units = "cm"))
+	float StrapVerticalInset = 2.5f;
+};
+
+/** Settings for debug drawing briefcases */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugBriefcaseSettings
+{
+	GENERATED_BODY()
+
+	/** Half-extents of the briefcase */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	FVector HalfExtents = FVector(20.0f, 5.0f, 15.0f);
+
+	/** Length of the handle */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float HandleLength = 10.0f;
+
+	/** The height of the handle above the briefcase */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float HandleHeight = 5.0f;
+
+	/** Width of the handle */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0", Units = "cm"))
+	float HandleWidth = 2.5f;
 };
 
 /** Settings for debug drawing doors */
@@ -398,6 +475,9 @@ public: // Constructors
 	/** Make a debug drawer for a FPrimitiveDrawInterface */
 	UE_API FDebugDrawer(FPrimitiveDrawInterface* InPrimitiveDrawInterface);
 
+	/** Make a debug drawer for a FRigVMDrawInterface */
+	UE_API FDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
+
 	/** Make a null debug drawer which ignores draw commands */
 	static UE_API FDebugDrawer MakeDebugDrawer();
 
@@ -412,6 +492,9 @@ public: // Constructors
 
 	/** Make a debug drawer for a FPrimitiveDrawInterface */
 	static UE_API FDebugDrawer MakeDebugDrawer(FPrimitiveDrawInterface* PrimitiveDrawInterface);
+
+	/** Make a debug drawer for a FRigVMDrawInterface */
+	static UE_API FDebugDrawer MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
 
 	/** Make a debug drawer for the Visual Logger */
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
@@ -444,6 +527,9 @@ private:
 
 	/** Primitive Draw Interface - used for drawing in editor viewports. */
 	FPrimitiveDrawInterface* PDI = nullptr;
+
+	/** RigVM Draw Interface - used for drawing in a RigVM context. */
+	FRigVMDrawInterface* RigVM = nullptr;
 
 	/** World object - used for normal debug drawing. */
 	UPROPERTY()
@@ -567,9 +653,17 @@ public: // Style Modifiers
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (BlueprintAutocast, CompactNodeTitle = "->"))
 	static UE_API FDrawDebugPointStyle MakeDrawDebugPointStyleFromColor(const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f));
 
+	/** Make a point style from a color and thickness */
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library")
+	static UE_API FDrawDebugPointStyle MakeDrawDebugPointStyleFromColorAndThickness(const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f), const float Thickness = 0.0f);
+
 	/** Make a line style from a color */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (BlueprintAutocast, CompactNodeTitle = "->"))
 	static UE_API FDrawDebugLineStyle MakeDrawDebugLineStyleFromColor(const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f));
+
+	/** Make a line style from a color and thickness */
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library")
+	static UE_API FDrawDebugLineStyle MakeDrawDebugLineStyleFromColorAndThickness(const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f), const float Thickness = 0.0f);
 
 	/** Get a point style from a line style */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (BlueprintAutocast, CompactNodeTitle = "->", AutoCreateRefTerm = "LineStyle"))
@@ -846,6 +940,14 @@ public: // Complex Objects
 	/** Debug draw a camera shape */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
 	static UE_API void DrawDebugCamera(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float Scale = 10.0f, const float FOVDegees = 30.0f);
+
+	/** Debug draw a backpack */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle, Settings"))
+	static UE_API void DrawDebugBackpack(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const FDrawDebugBackpackSettings& Settings = FDrawDebugBackpackSettings());
+
+	/** Debug draw a briefcase */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle, Settings"))
+	static UE_API void DrawDebugBriefcase(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const FDrawDebugBriefcaseSettings& Settings = FDrawDebugBriefcaseSettings());
 
 	/** Debug Draw a trajectory of locations and directions */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Locations, Directions, RelativeTransform, LineStyle"))

@@ -10,6 +10,7 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "RigVM/Public/RigVMCore/RigVMDrawInterface.h"
 
 void FDrawDebugLibraryModule::StartupModule()
 {
@@ -428,6 +429,11 @@ FDebugDrawer::FDebugDrawer(FPrimitiveDrawInterface* InPrimitiveDrawInterface) : 
 	PDI = InPrimitiveDrawInterface;
 }
 
+FDebugDrawer::FDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface) : FDebugDrawer()
+{
+	RigVM = InRigVMDrawInterface;
+}
+
 FDebugDrawer FDebugDrawer::MakeDebugDrawer()
 {
 	return FDebugDrawer();
@@ -451,6 +457,11 @@ FDebugDrawer FDebugDrawer::MakeDebugDrawer(FAnimInstanceProxy* AnimInstanceProxy
 FDebugDrawer FDebugDrawer::MakeDebugDrawer(FPrimitiveDrawInterface* PrimitiveDrawInterface)
 {
 	return FDebugDrawer(PrimitiveDrawInterface);
+}
+
+FDebugDrawer FDebugDrawer::MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface)
+{
+	return FDebugDrawer(InRigVMDrawInterface);
 }
 
 FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(
@@ -492,6 +503,7 @@ FDebugDrawer FDebugDrawer::MakeMergedDebugDrawer(const TArrayView<const FDebugDr
 	for (const FDebugDrawer& SubDrawer : DebugDrawers)
 	{
 		if (SubDrawer.PDI) { Drawer.PDI = SubDrawer.PDI; }
+		if (SubDrawer.RigVM) { Drawer.RigVM = SubDrawer.RigVM; }
 		if (SubDrawer.World) { Drawer.World = SubDrawer.World; }
 		if (SubDrawer.AnimInstanceProxy) { Drawer.AnimInstanceProxy = SubDrawer.AnimInstanceProxy; }
 		if (SubDrawer.VisualLoggerObject)
@@ -517,6 +529,11 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 		{
 			PDI->DrawPoint(Locations[Idx], Color, Thickness, bDepthTest ? SDPG_World : SDPG_Foreground);
 		}
+	}
+
+	if (RigVM)
+	{
+		RigVM->DrawPoints(FTransform::Identity, Locations, Thickness, Color, bDepthTest ? SDPG_World : SDPG_Foreground);
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -610,16 +627,27 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 
 	if (PDI)
 	{
-		for (int32 Idx = 0; Idx < Num; Idx++)
+		if (bDepthTest)
 		{
-			if (bDepthTest)
+			for (int32 Idx = 0; Idx < Num; Idx++)
 			{
 				PDI->DrawTranslucentLine(Segments[Idx].Key, Segments[Idx].Value, Color, SDPG_World, FMath::Max(Thickness, 0.0f), 0.0f, Thickness <= 0.0f);
 			}
-			else
+		}
+		else
+		{
+			for (int32 Idx = 0; Idx < Num; Idx++)
 			{
 				PDI->DrawTranslucentLine(Segments[Idx].Key, Segments[Idx].Value, Color, Thickness == 0.0f ? SDPG_Foreground : SDPG_World, Thickness, Thickness == 0.0f ? 1.0f : UE_MAX_FLT);
 			}
+		}
+	}
+
+	if (RigVM)
+	{
+		for (int32 Idx = 0; Idx < Num; Idx++)
+		{
+			RigVM->DrawLine(FTransform::Identity, Segments[Idx].Key, Segments[Idx].Value, Color, FMath::Max(Thickness, 0.0f), bDepthTest ? SDPG_World : SDPG_Foreground);
 		}
 	}
 
@@ -837,6 +865,28 @@ void UDrawDebugLibrary::AddToVectorHistoryArray(TArray<FVector>& InOutValues, co
 	}
 }
 
+FDrawDebugPointStyle::FDrawDebugPointStyle(
+	const FLinearColor InColor,
+	const float InThickness) 
+	: Color(InColor)
+	, Thickness(InThickness) 
+{}
+
+FDrawDebugLineStyle::FDrawDebugLineStyle(
+	const FLinearColor InColor,
+	const float InThickness,
+	const EDrawDebugLineType InLineType,
+	const float InDashWidth,
+	const float InDashSpacing,
+	const float InDotSpacing)
+	: Color(InColor)
+	, Thickness(InThickness)
+	, LineType(InLineType)
+	, DashWidth(InDashWidth)
+	, DashSpacing(InDashSpacing)
+	, DotSpacing(InDotSpacing)
+{}
+
 FDrawDebugPointStyle UDrawDebugLibrary::MakeDrawDebugPointStyleFromColor(const FLinearColor Color)
 {
 	FDrawDebugPointStyle Out;
@@ -844,10 +894,26 @@ FDrawDebugPointStyle UDrawDebugLibrary::MakeDrawDebugPointStyleFromColor(const F
 	return Out;
 }
 
+FDrawDebugPointStyle UDrawDebugLibrary::MakeDrawDebugPointStyleFromColorAndThickness(const FLinearColor Color, const float Thickness)
+{
+	FDrawDebugPointStyle Out;
+	Out.Color = Color;
+	Out.Thickness = Thickness;
+	return Out;
+}
+
 FDrawDebugLineStyle UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(const FLinearColor Color)
 {
 	FDrawDebugLineStyle Out;
 	Out.Color = Color;
+	return Out;
+}
+
+FDrawDebugLineStyle UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(const FLinearColor Color, const float Thickness)
+{
+	FDrawDebugLineStyle Out;
+	Out.Color = Color;
+	Out.Thickness = Thickness;
 	return Out;
 }
 
@@ -2013,6 +2079,74 @@ void UDrawDebugLibrary::DrawDebugCamera(const FDebugDrawer& Drawer, const FVecto
 		{ C2, C3 },
 		{ C3, C0 },
 		}, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugBackpack(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const FDrawDebugBackpackSettings& Settings)
+{
+	DrawDebugBox(
+		Drawer, 
+		Location + Rotation.RotateVector(FVector(Settings.Depth / 2, 0, 0)), 
+		Rotation, 
+		LineStyle, 
+		bDepthTest, 
+		FVector(Settings.Depth / 2, Settings.Width / 2, Settings.Height / 2));
+
+	const float W = Settings.Width;
+	const float H = Settings.Height;
+	const float SD = Settings.StrapDistance;
+	const float SW = Settings.StrapWidth;
+	const float SHI = Settings.StrapHorizontalInset;
+	const float SVI = Settings.StrapVerticalInset;
+	const float SCH = Settings.StrapContactHeight;
+
+	DrawDebugCatmullRomSplineArrayView(Drawer, {
+		Location + Rotation.RotateVector(FVector(0.0f, -W / 2 + SHI, +H / 2 - SVI)),
+		Location + Rotation.RotateVector(FVector( -SD, -W / 2 + SHI, -H / 2 + SCH)),
+		Location + Rotation.RotateVector(FVector(0.0f, -W / 2 + SHI, -H / 2 + SVI)),
+		}, LineStyle, bDepthTest);
+
+	DrawDebugCatmullRomSplineArrayView(Drawer, {
+		Location + Rotation.RotateVector(FVector(0.0f, -W / 2 + SHI + SW, +H / 2 - SVI)),
+		Location + Rotation.RotateVector(FVector( -SD, -W / 2 + SHI + SW, -H / 2 + SCH)),
+		Location + Rotation.RotateVector(FVector(0.0f, -W / 2 + SHI + SW, -H / 2 + SVI)),
+		}, LineStyle, bDepthTest);
+
+	DrawDebugCatmullRomSplineArrayView(Drawer, {
+		Location + Rotation.RotateVector(FVector(0.0f, +W / 2 - SHI, +H / 2 - SVI)),
+		Location + Rotation.RotateVector(FVector( -SD, +W / 2 - SHI, -H / 2 + SCH)),
+		Location + Rotation.RotateVector(FVector(0.0f, +W / 2 - SHI, -H / 2 + SVI)),
+		}, LineStyle, bDepthTest);
+
+	DrawDebugCatmullRomSplineArrayView(Drawer, {
+		Location + Rotation.RotateVector(FVector(0.0f, +W / 2 - SHI - SW, +H / 2 - SVI)),
+		Location + Rotation.RotateVector(FVector( -SD, +W / 2 - SHI - SW, -H / 2 + SCH)),
+		Location + Rotation.RotateVector(FVector(0.0f, +W / 2 - SHI - SW, -H / 2 + SVI)),
+		}, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugBriefcase(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const FDrawDebugBriefcaseSettings& Settings)
+{
+	DrawDebugBox(
+		Drawer,
+		Location + Rotation.RotateVector(FVector(0, 0, -Settings.HalfExtents.Z - Settings.HandleHeight)),
+		Rotation,
+		LineStyle,
+		bDepthTest,
+		Settings.HalfExtents);
+
+	DrawDebugCatmullRomSplineArrayView(Drawer, {
+		Location + Rotation.RotateVector(FVector(+Settings.HandleLength / 2, -Settings.HandleWidth / 2, -Settings.HandleHeight)),
+		Location + Rotation.RotateVector(FVector(+Settings.HandleLength / 2 - Settings.HandleLength / 8, -Settings.HandleWidth / 2, 0.0f)),
+		Location + Rotation.RotateVector(FVector(-Settings.HandleLength / 2 + Settings.HandleLength / 8, -Settings.HandleWidth / 2, 0.0f)),
+		Location + Rotation.RotateVector(FVector(-Settings.HandleLength / 2, -Settings.HandleWidth / 2, -Settings.HandleHeight)),
+		}, LineStyle, bDepthTest, true);
+
+	DrawDebugCatmullRomSplineArrayView(Drawer, {
+		Location + Rotation.RotateVector(FVector(+Settings.HandleLength / 2, +Settings.HandleWidth / 2, -Settings.HandleHeight)),
+		Location + Rotation.RotateVector(FVector(+Settings.HandleLength / 2 - Settings.HandleLength / 8, +Settings.HandleWidth / 2, 0.0f)),
+		Location + Rotation.RotateVector(FVector(-Settings.HandleLength / 2 + Settings.HandleLength / 8, +Settings.HandleWidth / 2, 0.0f)),
+		Location + Rotation.RotateVector(FVector(-Settings.HandleLength / 2, +Settings.HandleWidth / 2, -Settings.HandleHeight)),
+		}, LineStyle, bDepthTest, true);
 }
 
 void UDrawDebugLibrary::DrawDebugTrajectory(const FDebugDrawer& Drawer, const TArray<FVector>& Locations, const TArray<FVector>& Directions, const FTransform& RelativeTransform, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float DrawArrowLength, const float PointRadius, const float ArrowHeadScale, const int32 Segments, const float VerticalOffset)
