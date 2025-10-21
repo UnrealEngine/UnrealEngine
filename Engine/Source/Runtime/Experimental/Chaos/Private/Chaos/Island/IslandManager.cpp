@@ -83,9 +83,12 @@ namespace Chaos::CVars
 	FRealSingle ChaosSolverMomentumPropagation = 0.3f;
 	FAutoConsoleVariableRef CVarChaosSolverMomentumPropagation(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.MomentumPropagation"), ChaosSolverMomentumPropagation, TEXT("[EXPERIMENTAL] Ratio of the impact momentum transferred from one sleeping particle to another through a constraint during partial wake event (0 to disable, 1 to propagate without dissipation).[def:0.3]"));
 
-	/** Cvar to enable/disable partial sleep for collision constraints only, i.e. the sleep state of particles connect by other constraint types must match (partial island sleeping only) */
-	bool bChaosSolverPartialSleepCollisionConstraintsOnly = true;
-	FAutoConsoleVariableRef CVarChaosSolverPartialSleepCollisionConstraintsOnly(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.CollisionConstraintsOnly"), bChaosSolverPartialSleepCollisionConstraintsOnly, TEXT("[EXPERIMENTAL] Safeguard only: Only collision constraints permit partial sleep, i.e. the sleep state of particles connect by other constraint types must match.[def:true]"));
+	/** Cvar to enable/disable partial sleep for collision constraints only, i.e. the sleep state of particles connect by other constraint types must match (partial island sleeping only)
+	* 0: never prevent partial sleeping for non-collision constraints, i.e. all particles are allowed to sleep independent of their neighbors' sleep state and constraint types. 
+	* 1: propagate partial wake events through non-collision constraints, AND post-solver re-waking of sleeping particles connected to an awake particle by non-collision constraint
+	* -1: propagate partial wake events through non-collision constraints, NO post-solver re-waking of sleeping particles connected to an awake particle by non-collision constraint */
+	int32 ChaosSolverPartialSleepCollisionConstraintsOnly = 1;
+	FAutoConsoleVariableRef CVarChaosSolverPartialSleepCollisionConstraintsOnly(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.CollisionConstraintsOnly"), ChaosSolverPartialSleepCollisionConstraintsOnly, TEXT("[EXPERIMENTAL] Safeguard only: Prevent partial island sleep between non-collision constraints (0: off, 1: re-wake sleeping particles connected to awake particles by non-collision constraints, -1: propagate wake events through non-collision constraints).[def:1]"));
 
 	/** Cvar to enable partial waking pre-integration (UpdateExplicitSleep). */
 	bool bChaosSolverPartialWakePreIntegration = true;
@@ -625,10 +628,10 @@ namespace Chaos::Private
 		return NextVisitEpoch++;
 	}
 
-	bool FPBDIslandManager::ShouldAssignLevels() const
+	bool FPBDIslandManager::ShouldAssignLevels(const FPBDIsland* Island) const
 	{
 		// Partial island sleeping always needs levels
-		return bAssignLevels || CVars::bChaosSolverPartialIslandSleep;
+		return bAssignLevels || Island->IsPartialSleepEnabled();
 	}
 
 	void FPBDIslandManager::SetIsDeterministic(const bool bInIsDeterministic)
@@ -2160,7 +2163,7 @@ namespace Chaos::Private
 			if (!Island->Flags.bIsSleeping && (!!Island->Flags.bItemsAdded || !!Island->Flags.bItemsRemoved))
 			{
 				// We only need to assign levels if shock propagation or partial island sleeping is enabled (but we always sort)
-				if (ShouldAssignLevels())
+				if (ShouldAssignLevels(Island))
 				{
 					AssignIslandLevels(Island);
 				}
@@ -2705,7 +2708,7 @@ namespace Chaos::Private
 		SleepNonMovingParticles(Island, Dt);
 
 		bool bHaveParticlesBeenWokenUp = false;
-		if (CVars::bChaosSolverPartialSleepCollisionConstraintsOnly)
+		if (CVars::ChaosSolverPartialSleepCollisionConstraintsOnly >= 1)
 		{
 			// If this island contains any constraint which don't support partial sleeping,
 			// we need to traverse the constraints to make sure that connected particles are either both sleeping or both awake.
@@ -3308,7 +3311,7 @@ namespace Chaos::Private
 						const bool bIsTriggerNode = NodeIndex < NumNodesInQueue;
 						const bool bIsConfirmedPropagation = bIsTriggerNode && (Edge->Flags.bIsNew || bTriggerNodesAlwaysPropagate);
 						const bool bIsUpwardPropagation = OtherNode->Level >= Edge->Level;	// Propagation upward through the levels, i.e. away from closest kinematic
-						const bool bEdgePropagatesPartialWake = CVars::bChaosSolverPartialSleepCollisionConstraintsOnly && Edge->GetConstraint() && !Edge->GetConstraint()->SupportsPartialIslandSleeping();
+						const bool bEdgePropagatesPartialWake = (CVars::ChaosSolverPartialSleepCollisionConstraintsOnly != 0) && Edge->GetConstraint() && !Edge->GetConstraint()->SupportsPartialIslandSleeping();
 
 						// 1) We process one of the trigger nodes and propagate through a new constraint (if bTriggerNodesAlwaysPropagate == false).
 						// 2) We propagate upward in the constraint graph levels (away from kinematic).

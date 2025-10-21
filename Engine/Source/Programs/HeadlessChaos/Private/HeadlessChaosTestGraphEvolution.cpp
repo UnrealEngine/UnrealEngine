@@ -40,9 +40,9 @@ namespace ChaosTest
 			CVarMomentumPropagation->Set(MomentumPropagation_UnitTestDefault);
 
 			CVarPartialSleepCollisionConstraintsOnly = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.CollisionConstraintsOnly"), false);
-			check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableBool());
-			bPartialSleepCollisionConstraintsOnly_EditorDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
-			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_UnitTestDefault);
+			check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableInt());
+			PartialSleepCollisionConstraintsOnly_EditorDefault = CVarPartialSleepCollisionConstraintsOnly->GetInt();
+			CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly_UnitTestDefault);
 
 			CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.PartialWakePreIntegration"), false);
 			check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
@@ -74,7 +74,7 @@ namespace ChaosTest
 		{
 			CVarPostStepWake->Set(PostStepWake_EditorDefault);
 			CVarMomentumPropagation->Set(MomentumPropagation_EditorDefault);
-			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_EditorDefault);
+			CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly_EditorDefault);
 			CVarPartialWakePreIntegration->Set(bPartialWakePreIntegration_EditorDefault);
 			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_EditorDefault);
 			CVarLinearWakeThresholdMultiplier->Set(LinearWakeThresholdMultiplier_EditorDefault);
@@ -85,7 +85,7 @@ namespace ChaosTest
 		// Default values for unit testing
 		FRealSingle PostStepWake_UnitTestDefault = 0.0f;
 		FRealSingle MomentumPropagation_UnitTestDefault = 0.0f;
-		bool bPartialSleepCollisionConstraintsOnly_UnitTestDefault = false;
+		int32 PartialSleepCollisionConstraintsOnly_UnitTestDefault = 0;
 		bool bPartialWakePreIntegration_UnitTestDefault = false;
 		FRealSingle MinimumMotionlessThreshold_UnitTestDefault = 0.0f;
 		FRealSingle LinearWakeThresholdMultiplier_UnitTestDefault = 1.0f;
@@ -95,7 +95,7 @@ namespace ChaosTest
 		// Storage for default values editor hard-coded in IslandManager.cpp
 		FRealSingle PostStepWake_EditorDefault;
 		FRealSingle MomentumPropagation_EditorDefault;
-		bool bPartialSleepCollisionConstraintsOnly_EditorDefault;
+		int32 PartialSleepCollisionConstraintsOnly_EditorDefault;
 		bool bPartialWakePreIntegration_EditorDefault;
 		FRealSingle MinimumMotionlessThreshold_EditorDefault;
 		FRealSingle LinearWakeThresholdMultiplier_EditorDefault;

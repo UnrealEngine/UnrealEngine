@@ -660,7 +660,7 @@ namespace Chaos::Private
 		CHAOS_API void UpdateAllParticleSleepMetrics(const FRealSingle Dt);
 
 		CHAOS_API int32 GetNextVisitEpoch();
-		CHAOS_API bool ShouldAssignLevels() const;
+		CHAOS_API bool ShouldAssignLevels(const FPBDIsland* Island) const;
 
 		// Ideally the island manager would not know about the particles, materials etc, but
 		// it is currently required for particle sleep management
