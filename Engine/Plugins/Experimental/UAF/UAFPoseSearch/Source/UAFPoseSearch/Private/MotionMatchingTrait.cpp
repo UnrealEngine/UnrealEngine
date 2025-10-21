@@ -441,14 +441,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 #endif // WITH_EDITOR
 		
-		const auto PublishResult = [](FAnimNextModuleInstance* ModuleInstance, const FUAFWeakSystemReference& SystemReference, const FPoseSearchBlueprintResult& SearchResult, FName ResultOutputVariableName)
+		const auto PublishResult = [](FAnimNextModuleInstance* ModuleInstance, const FModuleHandle& ModuleHandle, const FPoseSearchBlueprintResult& SearchResult, FName ResultOutputVariableName)
 			{
 				if (ResultOutputVariableName != NAME_None)
 				{
-					if (SystemReference.IsValid())
+					if (ModuleHandle.IsValid())
 					{
 						// storing SearchResult TObjectPtr(s) as TWeakObjectPtr(s) to avoid referencing deallocated memory 
-						// in case the module containing this trait gets destroyed before the QueueTask lambda execution
+						// in case the module containing this trait gets destroyed before the QueueTaskOnOtherModule lambda execution
 						TWeakObjectPtr<UObject> SelectedAnim = SearchResult.SelectedAnim;
 						float SelectedTime = SearchResult.SelectedTime;
 						bool bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
@@ -463,7 +463,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						TArray<FTransform> ActorRootTransforms = SearchResult.ActorRootTransforms;
 						TArray<FTransform> ActorRootBoneTransforms = SearchResult.ActorRootBoneTransforms;
 
-						SystemReference.QueueTask(
+						ModuleInstance->QueueTaskOnOtherModule(
+							ModuleHandle,
 							FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName,
 							[SelectedAnim, SelectedTime, bIsContinuingPoseSearch, WantedPlayRate, bLoop,
 							bIsMirrored, BlendParameters, SelectedDatabase, SearchCost, bIsInteraction,
@@ -508,11 +509,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
 		check(ModuleInstance);
 
-		const FUAFWeakSystemReference ResultSystemReference = SharedData->GetMotionMatchingResultSystemReference(Binding);
-		PublishResult(ModuleInstance, ResultSystemReference, MotionMatchingState.SearchResult, ResultOutputVariableName);
+		const FAnimNextModuleHandle ResultModuleHandle = SharedData->GetMotionMatchingResultModuleHandle(Binding);
+		PublishResult(ModuleInstance, ResultModuleHandle.ModuleHandle, MotionMatchingState.SearchResult, ResultOutputVariableName);
 		
-		const FUAFWeakSystemReference ResultSystemReferenceAlt = SharedData->GetMotionMatchingResultSystemReferenceAlt(Binding);
-		PublishResult(ModuleInstance, ResultSystemReferenceAlt, MotionMatchingState.SearchResult, ResultOutputVariableNameAlt);
+		const FAnimNextModuleHandle ResultModuleHandleAlt = SharedData->GetMotionMatchingResultModuleHandleAlt(Binding);
+		PublishResult(ModuleInstance, ResultModuleHandleAlt.ModuleHandle, MotionMatchingState.SearchResult, ResultOutputVariableNameAlt);
 	}
 
 	void FMotionMatchingTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const

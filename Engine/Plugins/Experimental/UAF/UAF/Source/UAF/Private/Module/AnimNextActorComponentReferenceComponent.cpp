@@ -4,7 +4,6 @@
 
 #include "Component/AnimNextComponent.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "Module/UAFWeakSystemReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextActorComponentReferenceComponent)
 
@@ -21,7 +20,7 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject());
 
 	FAnimNextModuleInstance::RunTaskOnGameThread(
-		[Reference = ModuleInstance->GetReference(), WeakAnimNextComponent = TWeakObjectPtr<UAnimNextComponent>(AnimNextComponent), ComponentType = ComponentType, InScriptStruct]()
+		[WeakAnimNextComponent = TWeakObjectPtr<UAnimNextComponent>(AnimNextComponent), ComponentType = ComponentType, InScriptStruct]()
 		{
 			UAnimNextComponent* PinnedAnimNextComponent = WeakAnimNextComponent.Get();
 			if(PinnedAnimNextComponent == nullptr)
@@ -36,7 +35,7 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 			}
 
 			UActorComponent* FoundComponent = Owner->FindComponentByClass(ComponentType);
-			Reference.QueueTask(NAME_None, [FoundComponent, InScriptStruct](const UE::UAF::FModuleTaskContext& InContext)
+			PinnedAnimNextComponent->QueueTask(NAME_None, [FoundComponent, InScriptStruct](const UE::UAF::FModuleTaskContext& InContext)
 			{
 				InContext.TryAccessComponent(InScriptStruct, [FoundComponent](FUAFModuleInstanceComponent& InComponent)
 				{

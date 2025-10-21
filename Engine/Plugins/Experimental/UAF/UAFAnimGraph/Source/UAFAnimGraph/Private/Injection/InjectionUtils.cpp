@@ -10,15 +10,15 @@ namespace UE::UAF
 {
 	FInjectionRequestPtr FInjectionUtils::Inject(UAnimNextComponent* InComponent, FInjectionRequestArgs&& InArgs, FInjectionLifetimeEvents&& InLifetimeEvents)
 	{
-		return Inject(InComponent, InComponent->GetSystemReference(), MoveTemp(InArgs), MoveTemp(InLifetimeEvents));
+		return Inject(InComponent, InComponent->GetModuleHandle(), MoveTemp(InArgs), MoveTemp(InLifetimeEvents));
 	}
 
-	FInjectionRequestPtr FInjectionUtils::Inject(UObject* InHost, FUAFWeakSystemReference InSystemReference, FInjectionRequestArgs&& InArgs, FInjectionLifetimeEvents&& InLifetimeEvents)
+	FInjectionRequestPtr FInjectionUtils::Inject(UObject* InHost, FModuleHandle InHandle, FInjectionRequestArgs&& InArgs, FInjectionLifetimeEvents&& InLifetimeEvents)
 	{
 		check(IsInGameThread());
 
 		FInjectionRequestPtr Request = MakeInjectionRequest();
-		if(Request->Inject(MoveTemp(InArgs), MoveTemp(InLifetimeEvents), InHost, InSystemReference))
+		if(Request->Inject(MoveTemp(InArgs), MoveTemp(InLifetimeEvents), InHost, InHandle))
 		{
 			return Request;
 		}
@@ -46,7 +46,7 @@ namespace UE::UAF
 	{
 		return PlayAnimHandle(
 			InComponent,
-			InComponent->GetSystemReference(),
+			InComponent->GetModuleHandle(),
 			InSite,
 			InAnimSequence,
 			{
@@ -69,7 +69,7 @@ namespace UE::UAF
 	{
 		return PlayAnimHandle(
 			InComponent,
-			InComponent->GetSystemReference(),
+			InComponent->GetModuleHandle(),
 			InSite,
 			InAnimSequence,
 			MoveTemp(InArgs),
@@ -80,7 +80,7 @@ namespace UE::UAF
 
 	FInjectionRequestPtr FInjectionUtils::PlayAnimHandle(
 		UObject* InHost,
-		FUAFWeakSystemReference InSystemReference,
+		FModuleHandle InModuleHandle,
 		const FInjectionSite& InSite,
 		UAnimSequence* InAnimSequence,
 		FPlayAnimArgs&& InArgs,
@@ -127,7 +127,7 @@ namespace UE::UAF
 			RequestArgs.FactoryParams = MoveTemp(InArgs.FactoryParams);
 		}
 
-		return Inject(InHost, InSystemReference, MoveTemp(RequestArgs), MoveTemp(InLifetimeEvents));
+		return Inject(InHost, InModuleHandle, MoveTemp(RequestArgs), MoveTemp(InLifetimeEvents));
 	}
 
 	FInjectionRequestPtr FInjectionUtils::InjectAsset(
@@ -141,7 +141,7 @@ namespace UE::UAF
 	{
 		return InjectAsset(
 			InComponent,
-			InComponent->GetSystemReference(),
+			InComponent->GetModuleHandle(),
 			InSite,
 			InAsset,
 			MoveTemp(InFactoryParams),
@@ -152,7 +152,7 @@ namespace UE::UAF
 
 	FInjectionRequestPtr FInjectionUtils::InjectAsset(
 		UObject* InHost,
-		FUAFWeakSystemReference InSystemReference,
+		FModuleHandle InModuleHandle,
 		const FInjectionSite& InSite,
 		UObject* InAsset,
 		FAnimNextFactoryParams&& InFactoryParams,
@@ -170,7 +170,7 @@ namespace UE::UAF
 		RequestArgs.BlendOutSettings = InBlendOutSettings;
 		RequestArgs.FactoryParams = MoveTemp(InFactoryParams);
 
-		return Inject(InHost, InSystemReference, MoveTemp(RequestArgs), MoveTemp(InLifetimeEvents));
+		return Inject(InHost, InModuleHandle, MoveTemp(RequestArgs), MoveTemp(InLifetimeEvents));
 	}
 
 	FInjectionRequestPtr FInjectionUtils::InjectEvaluationModifier(
@@ -180,14 +180,14 @@ namespace UE::UAF
 	{
 		return InjectEvaluationModifier(
 			InComponent,
-			InComponent->GetSystemReference(),
+			InComponent->GetModuleHandle(),
 			InEvaluationModifier,
 			InSite);
 	}
 
 	FInjectionRequestPtr FInjectionUtils::InjectEvaluationModifier(
 		UObject* InHost,
-		FUAFWeakSystemReference InSystemReference,
+		FModuleHandle InModuleHandle,
 		const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
 		const FInjectionSite& InSite)
 	{
@@ -198,6 +198,6 @@ namespace UE::UAF
 		RequestArgs.Type = EAnimNextInjectionType::EvaluationModifier;
 		RequestArgs.EvaluationModifier = InEvaluationModifier;
 
-		return Inject(InHost, InSystemReference, MoveTemp(RequestArgs));
+		return Inject(InHost, InModuleHandle, MoveTemp(RequestArgs));
 	}
 }

@@ -6,13 +6,12 @@
 #include "AnimNextStats.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
+#include "Component/AnimNextWorldSubsystem.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
-#include "Module/SystemReference.h"
-#include "Module/UAFWeakSystemReference.h"
 #include "TraitCore/TraitEventList.h"
 
 namespace UE::UAF
@@ -93,8 +92,16 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 #endif
 		)
 		{
-			// Disable ourselves (deferred)
-			FSystemReference(*ModuleInstance).SetEnabled(false);
+			// Queue task to disable ourselves
+			RunTaskOnGameThread([ModuleHandle = ModuleInstance->Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance->Object)]()
+			{
+				check(IsInGameThread());
+				if (UObject* Object = WeakObject.Get())
+				{
+					UAnimNextWorldSubsystem* WorldSubsystem = UAnimNextWorldSubsystem::Get(Object);
+					WorldSubsystem->EnableHandle(ModuleHandle, false);
+				}
+			});
 		}
 	}
 

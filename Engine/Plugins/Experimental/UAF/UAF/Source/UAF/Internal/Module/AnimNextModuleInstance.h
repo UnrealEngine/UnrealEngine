@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AnimNextModule.h"
-#include "AnimNextPoolHandle.h"
+#include "Module/ModuleHandle.h"
 #include "Variables/UAFInstanceVariableDataProxy.h"
 #include "UAFAssetInstance.h"
 #include "Module/ModuleTickFunction.h"
@@ -16,25 +16,20 @@
 #include "Module/TaskRunLocation.h"
 #include "AnimNextModuleInstance.generated.h"
 
-#define UE_API UAF_API
-
 struct FAnimNextModuleInstance;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
-class UUAFEngineSubsystem;
+class UAnimNextWorldSubsystem;
 struct FRigUnit_AnimNextInitializeEvent;
 struct FRigUnit_CopyModuleProxyVariables;
 struct FAnimNextNotifyDispatcherComponent;
 struct FAnimNextGraphInstance;
 struct FUAFSystemFactoryParams;
-struct FUAFWeakSystemReference;
 
 namespace UE::UAF
 {
 	struct FModuleEventTickFunction;
 	struct FModuleEndTickFunction;
-	struct FSystemReference;
-	struct FCustomSystemDeleter;
 }
 
 namespace UE::UAF::Debug
@@ -53,93 +48,96 @@ namespace UE::UAF::Tests
 	class FVariables_UOLBindings;
 }
 
-// Represents an instance of a UAF system.
+// Root memory owner of a parameterized schedule 
 USTRUCT()
 struct FAnimNextModuleInstance : public FUAFAssetInstance
-#if CPP
-	, TSharedFromThis<FAnimNextModuleInstance>
-#endif
 {
 	GENERATED_BODY()
 
 	FAnimNextModuleInstance();
 
 	// Standalone constructor
-	UE_API FAnimNextModuleInstance(
-		const UAnimNextModule* InModule,
+	UAF_API FAnimNextModuleInstance(
+	const UAnimNextModule* InModule,
 		EAnimNextModuleInitMethod InInitMethod);
 
 	// Standalone constructor, UObject host
-	UE_API FAnimNextModuleInstance(
-		const UAnimNextModule* InModule,
+	UAF_API FAnimNextModuleInstance(
+	const UAnimNextModule* InModule,
 		UObject* InObject,
 		EAnimNextModuleInitMethod InInitMethod);
 
-	UE_API ~FAnimNextModuleInstance();
+	UAF_API ~FAnimNextModuleInstance();
 
 	// Checks to see if this entry is ticking
 	bool IsEnabled() const;
 
 	// Enables/disables the ticking of this entry
-	void SetEnabled(bool bInEnabled);
+	void Enable(bool bInEnabled);
 
 	// Queues an input trait event
 	// Input events will be processed in the next graph update after they are queued
-	UE_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
+	UAF_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
 
 	// Queues an output trait event
 	// Output events will be processed at the end of the schedule tick
-	UE_API void QueueOutputTraitEvent(FAnimNextTraitEventPtr Event);
+	UAF_API void QueueOutputTraitEvent(FAnimNextTraitEventPtr Event);
 
 	// Get the object that this module is bound to
 	UObject* GetObject() const { return Object; }
 
-	// Get the system that this instance represents
-	UAF_API const UAnimNextModule* GetSystem() const;
+	// Get the module that this instance represents
+	UAF_API const UAnimNextModule* GetModule() const;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Get the debug draw interface
-	UE_API FRigVMDrawInterface* GetDebugDrawInterface();
+	UAF_API FRigVMDrawInterface* GetDebugDrawInterface();
 
 	// Set whether to show the module's debug drawing instructions in the viewport
-	UE_API void ShowDebugDrawing(bool bInShowDebugDrawing);
+	UAF_API void ShowDebugDrawing(bool bInShowDebugDrawing);
 #endif
 
 	// Run a simple task on the GT via FFunctionGraphTask::CreateAndDispatchWhenReady
-	UE_API static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
+	UAF_API static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
 	// Find the tick function for the specified event
 	UE::UAF::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName);
 	const UE::UAF::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName) const;
 
 	// Find the first 'user' tick function
-	UE_API UE::UAF::FModuleEventTickFunction* FindFirstUserTickFunction();
+	UAF_API UE::UAF::FModuleEventTickFunction* FindFirstUserTickFunction();
 
 	// Run the specified script event using a module context
-	UE_API void RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime);
+	UAF_API void RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime);
 
 	// Run the specified script event using a module context, using name lookup alone (slower)
-	UE_API void RunScriptEventByName(FName InEventName, float InDeltaTime);
+	UAF_API void RunScriptEventByName(FName InEventName, float InDeltaTime);
 
 	// Get the world type that this module was instantiated within
 	EWorldType::Type GetWorldType() const { return WorldType; }
 
 	// Get tick functions for this module instance
-	UE_API TArrayView<UE::UAF::FModuleEventTickFunction> GetTickFunctions();
+	UAF_API TArrayView<UE::UAF::FModuleEventTickFunction> GetTickFunctions();
 
-	// Get a weak, non-owning reference to this instance
-	UE_API FUAFWeakSystemReference GetReference() const;
+	UE::UAF::FModuleHandle GetHandle() const { return Handle; }
 
-	// Queue a task to run at a particular system event
-	// @param	InEventName			The event in the system to run the supplied task relative to. If this is NAME_None or not found then the first 'user' event will be used.
+	// Queue a task to run at a particular module event
+	// @param	InModuleEvent		The event in the module to run the supplied task relative to. If this is NAME_None or not found then the first 'user' event will be used.
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
-	UE_API void QueueTask(FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
+	UAF_API void QueueTask(FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
+
+	// Queue a task to run at a particular module event on some other module
+	// @param	InModuleHandle		The handle for the module to queue the task on
+	// @param	InModuleEventName	The event in the module to run the supplied task relative to. If this is NAME_None or not found then the first user 'event' will be used.
+	// @param	InTaskFunction		The function to run
+	// @param	InLocation			Where to run the task, before or after
+	UAF_API void QueueTaskOnOtherModule(const UE::UAF::FModuleHandle InOtherModuleHandle, FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
 
 private:
 	// Setup the entry
 	// Note that we perform initialization in two phases because we may need to access weak references to 'this' during initialization
-	UE_API void Initialize(const FUAFSystemFactoryParams& InFactoryParams);
+	UAF_API void Initialize(const FUAFSystemFactoryParams& InFactoryParams, UE::UAF::TPool<FAnimNextModuleInstance>* InPool = nullptr);
 
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();
@@ -152,7 +150,7 @@ private:
 
 #if UAF_TRACE_ENABLED
 	// trace this module if it hasn't already been traced this frame
-	UE_API void Trace();
+	UAF_API void Trace();
 #endif
 
 #if WITH_EDITOR
@@ -174,24 +172,27 @@ private:
 	EPropertyBagResult WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 private:
-	friend UE::UAF::FSystemReference;
-	friend FUAFWeakSystemReference;
 	friend UE::UAF::FModuleEventTickFunction;
 	friend UE::UAF::FModuleEndTickFunction;
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;
-	friend UUAFEngineSubsystem;
+	friend UAnimNextWorldSubsystem;
 	friend FRigUnit_AnimNextInitializeEvent;
 	friend FRigUnit_CopyModuleProxyVariables;
 	friend FAnimNextNotifyDispatcherComponent;
 	friend FAnimNextGraphInstance;
 	friend UE::UAF::Tests::FVariables_Shared;
 	friend UE::UAF::Tests::FVariables_UOLBindings;
-	friend UE::UAF::FCustomSystemDeleter;
 
 	// Object this entry is bound to
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
+
+	// The pool that this module instance exists in
+	UE::UAF::TPool<FAnimNextModuleInstance>* Pool = nullptr;
+
+	// Copy of the handle that represents this entry to client systems
+	UE::UAF::FModuleHandle Handle;
 
 	// Pre-allocated graph of tick functions
 	TArray<UE::UAF::FModuleEventTickFunction> TickFunctions;
@@ -291,5 +292,3 @@ struct TStructOpsTypeTraits<FAnimNextModuleInstance> : public TStructOpsTypeTrai
 #else
 #define TRACE_UAF_MODULE(ModuleInstance)
 #endif
-
-#undef UE_API

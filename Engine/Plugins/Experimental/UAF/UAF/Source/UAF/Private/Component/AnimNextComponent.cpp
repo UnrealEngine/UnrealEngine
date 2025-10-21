@@ -2,14 +2,13 @@
 
 #include "Component/AnimNextComponent.h"
 
+#include "AnimNextComponentWorldSubsystem.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/World.h"
 #include "Module/ModuleTaskContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Module/AnimNextModule.h"
-#include "Module/SystemDependency.h"
-#include "Module/UAFWeakSystemReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
 
@@ -19,13 +18,15 @@ void UAnimNextComponent::OnRegister()
 
 	Super::OnRegister();
 
-	if (Asset)
-	{
-		check(!SystemReference.IsValid());
+	Subsystem = GetWorld()->GetSubsystem<UAnimNextComponentWorldSubsystem>();
 
-		SystemReference = FSystemReference(Asset, this, InitMethod);
+	if (Subsystem && Asset)
+	{
+		check(!ModuleHandle.IsValid());
+
+		Subsystem->Register(this);
 #if UE_ENABLE_DEBUG_DRAWING
-		SystemReference.ShowDebugDrawing(bShowDebugDrawing);
+		Subsystem->ShowDebugDrawing(this, bShowDebugDrawing);
 #endif
 	}
 }
@@ -34,7 +35,11 @@ void UAnimNextComponent::OnUnregister()
 {
 	Super::OnUnregister();
 
-	SystemReference.Reset();
+	if(Subsystem)
+	{
+		Subsystem->Unregister(this);
+		Subsystem = nullptr;
+	}
 }
 
 void UAnimNextComponent::BeginPlay()
@@ -47,7 +52,7 @@ void UAnimNextComponent::BeginPlay()
 	if (InitMethod == EAnimNextModuleInitMethod::InitializeAndRun
 	|| (InitMethod == EAnimNextModuleInitMethod::InitializeAndPauseInEditor && World->WorldType != EWorldType::Editor && World->WorldType != EWorldType::EditorPreview))
 	{
-		Activate();
+		SetEnabled(true);
 	}
 }
 
@@ -55,7 +60,7 @@ void UAnimNextComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
 
-	Deactivate();
+	SetEnabled(false);
 }
 
 void UAnimNextComponent::Serialize(FArchive& Ar)
@@ -270,31 +275,36 @@ DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariableReference)
 
 EPropertyBagResult UAnimNextComponent::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
-	return SystemReference.SetVariable(InVariable, InType, InNewValue);
+	if (Subsystem)
+	{
+		return Subsystem->SetVariable(this, InVariable, InType, InNewValue);
+	}
+	return EPropertyBagResult::PropertyNotFound;
 }
 
 EPropertyBagResult UAnimNextComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	return SystemReference.WriteVariable(InVariable, InType, InFunction);
-}
-
-void UAnimNextComponent::Activate(bool bReset)
-{
-	if (bReset || ShouldActivate())
+	if (Subsystem)
 	{
-		SystemReference.SetEnabled(true);
-		SetActiveFlag(true);
-		OnComponentActivated.Broadcast(this, bReset);
+		return Subsystem->WriteVariable(this, InVariable, InType, InFunction);
 	}
+	return EPropertyBagResult::PropertyNotFound;
 }
 
-void UAnimNextComponent::Deactivate()
+bool UAnimNextComponent::IsEnabled() const
 {
-	if (!ShouldActivate())
+	if (Subsystem)
 	{
-		SystemReference.SetEnabled(false);
-		SetActiveFlag(false);
-		OnComponentDeactivated.Broadcast(this);
+		return Subsystem->IsEnabled(this);
+	}
+	return false;
+}
+
+void UAnimNextComponent::SetEnabled(bool bEnabled)
+{
+	if(Subsystem)
+	{
+		Subsystem->SetEnabled(this, bEnabled);
 	}
 }
 
@@ -302,7 +312,10 @@ void UAnimNextComponent::ShowDebugDrawing(bool bInShowDebugDrawing)
 {
 #if UE_ENABLE_DEBUG_DRAWING
 	bShowDebugDrawing = bInShowDebugDrawing;
-	SystemReference.ShowDebugDrawing(bInShowDebugDrawing);
+	if(Subsystem)
+	{
+		Subsystem->ShowDebugDrawing(this, bInShowDebugDrawing);
+	}
 #endif
 }
 
@@ -310,24 +323,37 @@ void UAnimNextComponent::QueueTask(FName InModuleEventName, TUniqueFunction<void
 {
 	using namespace UE::UAF;
 
-	SystemReference.QueueTask(InModuleEventName, MoveTemp(InTaskFunction), InLocation);
+	if(Subsystem)
+	{
+		Subsystem->QueueTask(this, InModuleEventName, MoveTemp(InTaskFunction), InLocation);
+	}
 }
 
 void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 {
 	using namespace UE::UAF;
 
-	SystemReference.QueueInputTraitEvent(Event);
+	if(Subsystem)
+	{
+		Subsystem->QueueInputTraitEvent(this, Event);
+	}
 }
 
 const FTickFunction* UAnimNextComponent::FindTickFunction(FName InEventName) const
 {
-	return SystemReference.FindTickFunction(InEventName);
+	if(Subsystem)
+	{
+		return Subsystem->FindTickFunction(this, InEventName);
+	}
+	return nullptr;
 }
 
 void UAnimNextComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
-	SystemReference.AddDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Prerequisite);
+	if(Subsystem)
+	{
+		Subsystem->AddDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
+	}
 }
 
 void UAnimNextComponent::AddComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
@@ -340,7 +366,10 @@ void UAnimNextComponent::AddComponentPrerequisite(UActorComponent* InComponent, 
 
 void UAnimNextComponent::AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
-	SystemReference.AddDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Subsequent);
+	if(Subsystem)
+	{
+		Subsystem->AddDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
+	}
 }
 
 void UAnimNextComponent::AddComponentSubsequent(UActorComponent* InComponent, FName InEventName)
@@ -353,7 +382,10 @@ void UAnimNextComponent::AddComponentSubsequent(UActorComponent* InComponent, FN
 
 void UAnimNextComponent::RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
-	SystemReference.RemoveDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Prerequisite);
+	if(Subsystem)
+	{
+		Subsystem->RemoveDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
+	}
 }
 
 void UAnimNextComponent::RemoveComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
@@ -366,7 +398,10 @@ void UAnimNextComponent::RemoveComponentPrerequisite(UActorComponent* InComponen
 
 void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
-	SystemReference.RemoveDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Subsequent);
+	if(Subsystem)
+	{
+		Subsystem->RemoveDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
+	}
 }
 
 void UAnimNextComponent::RemoveComponentSubsequent(UActorComponent* InComponent, FName InEventName)
@@ -387,9 +422,9 @@ void UAnimNextComponent::AddModuleEventPrerequisite(FName InEventName, UAnimNext
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::AddModuleEventPrerequisite called using the same component"));
 	}
-	else
+	else if (Subsystem)
 	{
-		SystemReference.AddSystemEventDependency(InEventName, OtherAnimNextComponent->GetSystemReference(), OtherEventName, UE::UAF::ESystemDependency::Prerequisite);
+		Subsystem->AddModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
 	}
 }
 
@@ -403,9 +438,9 @@ void UAnimNextComponent::AddModuleEventSubsequent(FName InEventName, UAnimNextCo
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::AddModuleEventPrerequisite called using the same component"));
 	}
-	else
+	else if (Subsystem)
 	{
-		SystemReference.AddSystemEventDependency(InEventName, OtherAnimNextComponent->GetSystemReference(), OtherEventName, UE::UAF::ESystemDependency::Subsequent);
+		Subsystem->AddModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
 	}
 }
 
@@ -419,9 +454,9 @@ void UAnimNextComponent::RemoveModuleEventPrerequisite(FName InEventName, UAnimN
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventPrerequisite called using the same component"));
 	}
-	else
+	else if (Subsystem)
 	{
-		SystemReference.RemoveSystemEventDependency(InEventName, OtherAnimNextComponent->GetSystemReference(), OtherEventName, UE::UAF::ESystemDependency::Prerequisite);
+		Subsystem->RemoveModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
 	}
 }
 
@@ -435,15 +470,15 @@ void UAnimNextComponent::RemoveModuleEventSubsequent(FName InEventName, UAnimNex
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventPrerequisite called using the same component"));
 	}
-	else
+	else if (Subsystem)
 	{
-		SystemReference.RemoveSystemEventDependency(InEventName, OtherAnimNextComponent->GetSystemReference(), OtherEventName, UE::UAF::ESystemDependency::Subsequent);
+		Subsystem->RemoveModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
 	}
 }
 
-FUAFWeakSystemReference UAnimNextComponent::GetSystemReference() const
+FAnimNextModuleHandle UAnimNextComponent::BlueprintGetModuleHandle() const
 {
-	return FUAFWeakSystemReference(SystemReference);
+	return FAnimNextModuleHandle(ModuleHandle);
 }
 
 void UAnimNextComponent::SetAsset(TObjectPtr<UObject> InAsset)
@@ -451,25 +486,25 @@ void UAnimNextComponent::SetAsset(TObjectPtr<UObject> InAsset)
 	Asset = InAsset;
 }
 
-void UAnimNextComponent::RegisterSystem()
+void UAnimNextComponent::RegisterWithSubsystem()
 {
-	using namespace UE::UAF;
-
-	if (Asset)
+	if (Subsystem && Asset)
 	{
-		check(!SystemReference.IsValid());
-		SystemReference = FSystemReference(Asset, this, InitMethod);
+		Subsystem->Register(this);
 	}
 }
 
-void UAnimNextComponent::UnregisterSystem()
+void UAnimNextComponent::UnregisterWithSubsystem()
 {
-	SystemReference.Reset();
+	if (Subsystem)
+	{
+		Subsystem->Unregister(this);
+	}
 }
 
 bool UAnimNextComponent::IsModuleValid()
 {
-	return SystemReference.IsValid();
+	return ModuleHandle.IsValid();
 }
 
 TObjectPtr<UObject> UAnimNextComponent::GetAsset() const

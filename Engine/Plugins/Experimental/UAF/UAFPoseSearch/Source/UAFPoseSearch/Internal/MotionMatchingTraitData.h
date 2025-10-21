@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
-#include "Module/UAFWeakSystemReference.h"
+#include "Module/ModuleHandle.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "TraitCore/TraitSharedData.h"
@@ -87,17 +87,17 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FName AlignmentTransformVariableName;
 
-	// If set along with result variable name, the motion matching result will be written to the variable in this system, otherwise the variable will be written in the module containing the MotionMatchingTrait
+	// If set along with result variable name, the motion matching result will be written to the variable in this module, otherwise the variable will be written in the module containing the MotionMatchingTrait
 	UPROPERTY(EditAnywhere, Category = Settings)
-	FUAFWeakSystemReference MotionMatchingResultSystemReference;
+	FAnimNextModuleHandle MotionMatchingResultModuleHandle;
 
 	// Same as MotionMatchingResultVariableName but for an alternative destination variable
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FName MotionMatchingResultVariableNameAlt = NAME_None;
 
-	// Same as MotionMatchingResultSystemReference but for an alternative destination variable
+	// Same as MotionMatchingResultModuleHandle but for an alternative destination variable
 	UPROPERTY(EditAnywhere, Category = Settings)
-	FUAFWeakSystemReference MotionMatchingResultSystemReferenceAlt;
+	FAnimNextModuleHandle MotionMatchingResultModuleHandleAlt;
 
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	TArray<FPoseSearchInteractionAvailability> Availabilities;
@@ -143,9 +143,9 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(NextUpdateInterruptMode) \
 		GeneratorMacro(MotionMatchingResultVariableName) \
 		GeneratorMacro(AlignmentTransformVariableName) \
-		GeneratorMacro(MotionMatchingResultSystemReference) \
+		GeneratorMacro(MotionMatchingResultModuleHandle) \
 		GeneratorMacro(MotionMatchingResultVariableNameAlt) \
-		GeneratorMacro(MotionMatchingResultSystemReferenceAlt) \
+		GeneratorMacro(MotionMatchingResultModuleHandleAlt) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
 		GeneratorMacro(bKeepInteractionAlive) \

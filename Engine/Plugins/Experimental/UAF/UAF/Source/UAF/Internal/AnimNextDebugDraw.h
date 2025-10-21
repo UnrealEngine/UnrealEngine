@@ -11,11 +11,11 @@
 class UObject;
 struct FRigVMDrawInterface;
 struct FAnimNextModuleInstance;
+class UAnimNextWorldSubsystem;
 
 namespace UE::UAF
 {
 	struct FModuleEventTickFunction;
-	struct FSystemReference;
 }
 
 namespace UE::UAF::Debug
@@ -90,7 +90,7 @@ private:
 
 	friend struct ::FAnimNextModuleInstance;
 	friend struct UE::UAF::FModuleEventTickFunction;
-	friend UE::UAF::FSystemReference;
+	friend class ::UAnimNextWorldSubsystem;
 };
 
 #endif

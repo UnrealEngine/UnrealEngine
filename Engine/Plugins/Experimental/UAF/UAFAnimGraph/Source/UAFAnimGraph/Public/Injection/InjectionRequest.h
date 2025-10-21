@@ -12,12 +12,11 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "Injection/InjectionStatus.h"
 #include "Injection/InjectionSite.h"
+#include "Module/ModuleHandle.h"
 #include "Containers/SpscQueue.h"
-#include "Module/UAFWeakSystemReference.h"
 
 #include "InjectionRequest.generated.h"
 
-struct FUAFWeakSystemReference;
 class FReferenceCollector;
 struct FAnimNextModuleInjectionComponent;
 struct FAnimNextGraphInstance;
@@ -261,7 +260,7 @@ namespace UE::UAF
 
 	private:
 		// Sends this request to the specified host and it will attempt to play with the requested arguments
-		bool Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FUAFWeakSystemReference InReference);
+		bool Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FModuleHandle InHandle);
 
 		// Interrupts this request and request that we transition to the source input on the playing injection site
 		void Uninject();
@@ -294,8 +293,11 @@ namespace UE::UAF
 		// The object we are playing on
 		TWeakObjectPtr<UObject> WeakHost;
 
-		// Reference to the system instance
-		FUAFWeakSystemReference Reference;
+		// The world within which we are playing
+		TWeakObjectPtr<UWorld> WeakWorld;
+
+		// Handle to the module instance
+		FModuleHandle Handle;
 
 		// The injection event if we have injected already
 		TWeakPtr<FAnimNextTraitEvent> InjectionEvent;

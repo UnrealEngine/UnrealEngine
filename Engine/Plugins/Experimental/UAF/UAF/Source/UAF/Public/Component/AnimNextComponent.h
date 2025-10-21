@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
-#include "Module/SystemReference.h"
+#include "Module/ModuleHandle.h"
 #include "Param/ParamType.h"
 #include "TraitCore/TraitEvent.h"
 #include "Module/AnimNextModuleInitMethod.h"
@@ -18,11 +18,11 @@ namespace UE::Workspace
 }
 
 struct FAnimNextComponentInstanceData;
+class UAnimNextComponentWorldSubsystem;
 class UAnimNextModule;
 struct AnimNextVariableReference;
 // TODO: if a public API is implemented, the forward declaration of this struct would no longer be needed.
 struct FAnimMixerUtils;
-struct FUAFWeakSystemReference;
 
 namespace UE::UAF::UncookedOnly
 {
@@ -47,8 +47,6 @@ class UAnimNextComponent : public UActorComponent
 	virtual void OnUnregister() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void Activate(bool bReset = false) override;
-	virtual void Deactivate() override;
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
@@ -92,6 +90,14 @@ public:
 		}) == EPropertyBagResult::Success;
 	}
 
+	// Whether this component is currently updating
+	UFUNCTION(BlueprintCallable, Category = "UAF")
+	UAF_API bool IsEnabled() const;
+
+	// Enable or disable this component's update
+	UFUNCTION(BlueprintCallable, Category = "UAF")
+	UAF_API void SetEnabled(bool bEnabled);
+
 	// Enable or disable debug drawing. Note only works in builds with UE_ENABLE_DEBUG_DRAWING enabled
 	UFUNCTION(BlueprintCallable, Category = "UAF")
 	UAF_API void ShowDebugDrawing(bool bShowDebugDrawing);
@@ -103,9 +109,8 @@ public:
 	// Input events will be processed in the next graph update after they are queued
 	UAF_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
 
-	// Get a reference to the registered system
-	UFUNCTION(BlueprintCallable, Category = "UAF")
-	UAF_API FUAFWeakSystemReference GetSystemReference() const;
+	// Get the handle to the registered module
+	UE::UAF::FModuleHandle GetModuleHandle() const { return ModuleHandle; }
 
 	// Find the tick function for the specified event
 	// @param	InEventName			The event associated to the wanted tick function
@@ -189,13 +194,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF")
 	UAF_API void RemoveModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
 
+	UFUNCTION(BlueprintCallable, Category = "UAF", meta=(DisplayName = "Get Module Handle"))
+	UAF_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
+
 	UAF_API TObjectPtr<UObject> GetAsset() const;
 
 private:
 	UAF_API void SetAsset(TObjectPtr<UObject> InAsset);
 
-	UAF_API void RegisterSystem();
-	UAF_API void UnregisterSystem();
+	UAF_API void RegisterWithSubsystem();
+	UAF_API void UnregisterWithSubsystem();
 
 	UAF_API bool IsModuleValid();
 
@@ -211,6 +219,7 @@ private:
 private:
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend struct FAssetBlueprintTests;
+	friend class UAnimNextComponentWorldSubsystem;
 	friend class UE::UAF::Editor::FAssetWizard;
 	// TODO ideally there would be a public API for the things FAnimMixerUtils does, so it wouldn't be necessary.
 	friend struct FAnimMixerUtils;
@@ -227,8 +236,11 @@ private:
 	TObjectPtr<UAnimNextModule> Module_DEPRECATED = nullptr;
 #endif
 
-	// Owning reference to the registered system
-	UE::UAF::FSystemReference SystemReference;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimNextComponentWorldSubsystem> Subsystem = nullptr;
+
+	// Handle to the registered module
+	UE::UAF::FModuleHandle ModuleHandle;
 
 	// How to initialize the system
 	UPROPERTY(EditAnywhere, Category="System")
