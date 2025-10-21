@@ -4,7 +4,7 @@
 export UE_DOTNET_VERSION=net8.0
 
 # Start Redis and MongoDB in the background for tests to use
-redis-server --save "" --appendonly no --daemonize yes || exit 1
+redis-server --save "" --appendonly no --daemonize yes --databases 3000 || exit 1
 mongod --noauth --quiet --fork --dbpath /tmp/mongodb --logpath /tmp/mongod.log || exit 1
 
 testProjects=(

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Runtime.InteropServices;
 using HordeServer.Server;
@@ -126,17 +127,25 @@ namespace HordeServer.Tests
 	{
 		static readonly object s_lockObject = new object();
 
-		const bool UseExistingRedisInstance = true;
-		const int RedisPort = 6379;
-		const int RedisDbNum = 15;
-
+		private static (int min, int max) DatabaseNumbers { get; } = (1000, 2000);
+		private static readonly BlockingCollection<int> s_availableRedisDbs = new ();
 		private static string? s_redisConnectionString;
-		private static int s_redisDbNum;
 		private static RedisProcess? s_redisProcess;
 
 		public string ConnectionString { get; }
 		public int DatabaseNumber { get; }
 
+		private const bool UseExistingRedisInstance = true;
+		private const int RedisPort = 6379;
+		
+		static RedisInstance()
+		{
+			for (int i = DatabaseNumbers.min; i < DatabaseNumbers.max; i++)
+			{
+				s_availableRedisDbs.Add(i);
+			}
+		}
+		
 		public RedisInstance()
 		{
 			lock (s_lockObject)
@@ -145,16 +154,32 @@ namespace HordeServer.Tests
 				{
 					int port = GetRedisPortInternal();
 					s_redisConnectionString = $"127.0.0.1:{port},allowAdmin=true";
-					s_redisDbNum = RedisDbNum;
 				}
 
 				ConnectionString = s_redisConnectionString;
-				DatabaseNumber = s_redisDbNum;
+				DatabaseNumber = CheckoutDatabase();
 			}
 		}
 
 		public void Dispose()
 		{
+			ReturnDatabase(DatabaseNumber);
+		}
+		
+		private static int CheckoutDatabase()
+		{
+			TimeSpan timeoutToUse = TimeSpan.FromMinutes(1);
+			if (s_availableRedisDbs.TryTake(out int dbNumber, timeoutToUse))
+			{
+				return dbNumber;
+			}
+        
+			throw new TimeoutException($"Failed to checkout database within {timeoutToUse}");
+		}
+
+		private static void ReturnDatabase(int dbNumber)
+		{
+			s_availableRedisDbs.Add(dbNumber);
 		}
 
 		static int GetRedisPortInternal()
@@ -180,9 +205,10 @@ namespace HordeServer.Tests
 	public class DatabaseIntegrationTest : ServiceTest
 	{
 		private static readonly object s_lockObject = new object();
+		private static MongoService? s_globalMongoService;
 
 		private MongoInstance? _mongoInstance;
-		private MongoService? _mongoService;
+		private IMongoService? _mongoService;
 		private readonly LoggerFactory _loggerFactory = new LoggerFactory();
 
 		private RedisInstance? _redisInstance;
@@ -215,9 +241,9 @@ namespace HordeServer.Tests
 
 			GC.SuppressFinalize(this);
 
-			if (_mongoService != null)
+			if (_mongoService is IAsyncDisposable ad)
 			{
-				await _mongoService.DisposeAsync();
+				await ad.DisposeAsync();
 			}
 			_mongoInstance?.Dispose();
 
@@ -234,17 +260,24 @@ namespace HordeServer.Tests
 		{
 			lock (s_lockObject)
 			{
-				if (_mongoService == null)
+				if (s_globalMongoService == null)
 				{
 					IRedisService redisService = GetRedisServiceSingleton();
 					_mongoInstance = new MongoInstance();
-
-					ServerSettings ss = new ServerSettings();
-					ss.MongoDatabaseName = _mongoInstance.DatabaseName;
-					ss.MongoConnectionString = _mongoInstance.ConnectionString;
-
+					
+					ServerSettings ss = new()
+					{
+						MongoDatabaseName = _mongoInstance.DatabaseName,
+						MongoConnectionString = _mongoInstance.ConnectionString
+					};
+					
 					MongoCommandTracer mongoTracer = new(OpenTelemetryTracers.MongoDb, _loggerFactory.CreateLogger<MongoCommandTracer>());
-					_mongoService = new MongoService(Options.Create(ss), redisService, mongoTracer, OpenTelemetryTracers.Horde, _loggerFactory.CreateLogger<MongoService>(), _loggerFactory);
+					s_globalMongoService = new MongoService(Options.Create(ss), redisService, mongoTracer, OpenTelemetryTracers.Horde, _loggerFactory.CreateLogger<MongoService>(), _loggerFactory);
+				}
+
+				if (_mongoService == null)
+				{
+					_mongoService = new TestScopedMongoService(s_globalMongoService.GetClient());
 				}
 			}
 			return _mongoService;

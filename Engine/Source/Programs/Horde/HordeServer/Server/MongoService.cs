@@ -561,25 +561,13 @@ namespace HordeServer.Server
 			return _client;
 		}
 
-		/// <summary>
-		/// Get a MongoDB collection from database
-		/// </summary>
-		/// <param name="name">Name of collection</param>
-		/// <typeparam name="T">A MongoDB document</typeparam>
-		/// <returns></returns>
+		/// <inheritdoc/>
 		public IMongoCollection<T> GetCollection<T>(string name)
 		{
 			return GetCollection<T>(name, Enumerable.Empty<MongoIndex<T>>());
 		}
 
-		/// <summary>
-		/// Get a MongoDB collection from database with a single index
-		/// </summary>
-		/// <param name="name">Name of collection</param>
-		/// <param name="keysFunc">Method to configure keys for the collection</param>
-		/// <param name="unique">Whether a unique index is required</param>
-		/// <typeparam name="T">A MongoDB document</typeparam>
-		/// <returns></returns>
+		/// <inheritdoc/>
 		public IMongoCollection<T> GetCollection<T>(string name, Func<IndexKeysDefinitionBuilder<T>, IndexKeysDefinition<T>> keysFunc, bool unique = false)
 		{
 			List<MongoIndex<T>> indexes = new List<MongoIndex<T>>();
@@ -587,13 +575,7 @@ namespace HordeServer.Server
 			return GetCollection(name, indexes);
 		}
 
-		/// <summary>
-		/// Get a MongoDB collection from database
-		/// </summary>
-		/// <param name="name">Name of collection</param>
-		/// <param name="indexes">Indexes for the collection</param>
-		/// <typeparam name="T">A MongoDB document</typeparam>
-		/// <returns></returns>
+		/// <inheritdoc/>
 		public IMongoCollection<T> GetCollection<T>(string name, IEnumerable<MongoIndex<T>> indexes)
 		{
 			IMongoCollection<T> collection = Database.GetCollection<T>(name);
@@ -767,7 +749,7 @@ namespace HordeServer.Server
 				{
 					return false;
 				}
-				if (await TryUpdateSingletonAsync(currentSchema, cancellationToken))
+				if (await TryUpdateSingletonStaticAsync(SingletonsV2, currentSchema, cancellationToken))
 				{
 					return true;
 				}
@@ -789,61 +771,19 @@ namespace HordeServer.Server
 			}
 		}
 
-		/// <summary>
-		/// Gets a singleton document by id
-		/// </summary>
-		/// <returns>The document</returns>
+		/// <inheritdoc/>
 		public Task<T> GetSingletonAsync<T>(CancellationToken cancellationToken) where T : SingletonBase, new()
 		{
-			return GetSingletonAsync(() => new T(), cancellationToken);
+			return GetSingletonStaticAsync(SingletonsV1, SingletonsV2, () => new T(), cancellationToken);
 		}
 
-		/// <summary>
-		/// Gets a singleton document by id
-		/// </summary>
-		/// <param name="constructor">Method to use to construct a new object</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>The document</returns>
-		public async Task<T> GetSingletonAsync<T>(Func<T> constructor, CancellationToken cancellationToken) where T : SingletonBase, new()
+		/// <inheritdoc/>
+		public Task<T> GetSingletonAsync<T>(Func<T> constructor, CancellationToken cancellationToken) where T : SingletonBase, new()
 		{
-			SingletonDocumentAttribute attribute = SingletonInfo<T>.Attribute;
-
-			FilterDefinition<BsonDocument> filter = new BsonDocument(new BsonElement("_id", attribute.Id));
-			for (; ; )
-			{
-				BsonDocument? document = await SingletonsV2.Find(filter).FirstOrDefaultAsync(cancellationToken);
-				if (document != null)
-				{
-					T item = BsonSerializer.Deserialize<T>(document);
-					item.PostLoad();
-					return item;
-				}
-
-				T? newItem = null;
-				if (attribute.LegacyId != null)
-				{
-					BsonDocument? legacyDocument = await SingletonsV1.Find(new BsonDocument(new BsonElement("_id", ObjectId.Parse(attribute.LegacyId)))).FirstOrDefaultAsync(cancellationToken);
-					if (legacyDocument != null)
-					{
-						legacyDocument.Remove("_id");
-						newItem = BsonSerializer.Deserialize<T>(legacyDocument);
-						newItem.PostLoad();
-					}
-				}
-				newItem ??= constructor();
-
-				newItem.Id = new SingletonId(attribute.Id);
-				await SingletonsV2.InsertOneIgnoreDuplicatesAsync(newItem.ToBsonDocument(), cancellationToken);
-			}
+			return GetSingletonStaticAsync(SingletonsV1, SingletonsV2, constructor, cancellationToken);
 		}
 
-		/// <summary>
-		/// Updates a singleton
-		/// </summary>
-		/// <typeparam name="T"></typeparam>
-		/// <param name="updater"></param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns></returns>
+		/// <inheritdoc/>
 		public Task UpdateSingletonAsync<T>(Action<T> updater, CancellationToken cancellationToken) where T : SingletonBase, new()
 		{
 			bool Update(T instance)
@@ -854,43 +794,85 @@ namespace HordeServer.Server
 			return UpdateSingletonAsync<T>(Update, cancellationToken);
 		}
 
-		/// <summary>
-		/// Updates a singleton
-		/// </summary>
-		/// <typeparam name="T"></typeparam>
-		/// <param name="updater"></param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns></returns>
+		/// <inheritdoc/>
 		public async Task UpdateSingletonAsync<T>(Func<T, bool> updater, CancellationToken cancellationToken) where T : SingletonBase, new()
 		{
 			for (; ; )
 			{
-				T document = await GetSingletonAsync(() => new T(), cancellationToken);
+				T document = await GetSingletonStaticAsync(SingletonsV1, SingletonsV2, () => new T(), cancellationToken);
 				if (!updater(document))
 				{
 					break;
 				}
-				if (await TryUpdateSingletonAsync(document, cancellationToken))
+				if (await TryUpdateSingletonStaticAsync(SingletonsV2, document, cancellationToken))
 				{
 					break;
 				}
 			}
 		}
 
+		/// <inheritdoc/>
+		public Task<bool> TryUpdateSingletonAsync<T>(T singletonObject, CancellationToken cancellationToken) where T : SingletonBase
+		{
+			return TryUpdateSingletonStaticAsync(SingletonsV2, singletonObject, cancellationToken);
+		}
+
+		/// <summary>
+		/// Gets a singleton document by id
+		/// </summary>
+		/// <param name="singletonsV1">Collection of Singleton documents V1</param>
+		/// <param name="singletonsV2">Collection of Singleton documents V2</param>
+		/// <param name="constructor">Method to use to construct a new object</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The document</returns>
+		internal static async Task<T> GetSingletonStaticAsync<T>(IMongoCollection<BsonDocument> singletonsV1, IMongoCollection<BsonDocument> singletonsV2, Func<T> constructor, CancellationToken cancellationToken) where T : SingletonBase, new()
+		{
+			SingletonDocumentAttribute attribute = SingletonInfo<T>.Attribute;
+
+			FilterDefinition<BsonDocument> filter = new BsonDocument(new BsonElement("_id", attribute.Id));
+			for (; ; )
+			{
+				BsonDocument? document = await singletonsV2.Find(filter).FirstOrDefaultAsync(cancellationToken);
+				if (document != null)
+				{
+					T item = BsonSerializer.Deserialize<T>(document);
+					item.PostLoad();
+					return item;
+				}
+
+				T? newItem = null;
+				if (attribute.LegacyId != null)
+				{
+					BsonDocument? legacyDocument = await singletonsV1.Find(new BsonDocument(new BsonElement("_id", ObjectId.Parse(attribute.LegacyId)))).FirstOrDefaultAsync(cancellationToken);
+					if (legacyDocument != null)
+					{
+						legacyDocument.Remove("_id");
+						newItem = BsonSerializer.Deserialize<T>(legacyDocument);
+						newItem.PostLoad();
+					}
+				}
+				newItem ??= constructor();
+
+				newItem.Id = new SingletonId(attribute.Id);
+				await singletonsV2.InsertOneIgnoreDuplicatesAsync(newItem.ToBsonDocument(), cancellationToken);
+			}
+		}
+
 		/// <summary>
 		/// Attempts to update a singleton object
 		/// </summary>
+		/// <param name="singletonsV2">Collection of Singleton documents V2</param>
 		/// <param name="singletonObject">The singleton object</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>True if the singleton document was updated</returns>
-		public async Task<bool> TryUpdateSingletonAsync<T>(T singletonObject, CancellationToken cancellationToken) where T : SingletonBase
+		internal static async Task<bool> TryUpdateSingletonStaticAsync<T>(IMongoCollection<BsonDocument> singletonsV2, T singletonObject, CancellationToken cancellationToken) where T : SingletonBase
 		{
 			int prevRevision = singletonObject.Revision++;
 
 			BsonDocument filter = new BsonDocument { new BsonElement("_id", singletonObject.Id.ToString()), new BsonElement(nameof(SingletonBase.Revision), prevRevision) };
 			try
 			{
-				ReplaceOneResult result = await SingletonsV2.ReplaceOneAsync(filter, singletonObject.ToBsonDocument(), new ReplaceOptions { IsUpsert = true }, cancellationToken);
+				ReplaceOneResult result = await singletonsV2.ReplaceOneAsync(filter, singletonObject.ToBsonDocument(), new ReplaceOptions { IsUpsert = true }, cancellationToken);
 				return result.MatchedCount > 0;
 			}
 			catch (MongoWriteException ex)

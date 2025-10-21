@@ -87,13 +87,24 @@ public class FakeHordeWebApp : IAsyncDisposable
 	public RedisInstance RedisInstance { get; }
 	public IServiceProvider ServiceProvider => Factory.Services;
 	private TestWebApplicationFactory<Startup> Factory { get; }
+	private readonly DatabaseIntegrationTest _dbIntegrationTest;
 
 	public FakeHordeWebApp(Action<IServiceCollection>? configureServices = null, Dictionary<string, string>? settings = null)
 	{
 		ServerApp.InitializePluginsForTests();
 		MongoInstance = new MongoInstance();
 		RedisInstance = new RedisInstance();
-		Factory = new TestWebApplicationFactory<Startup>(MongoInstance, RedisInstance, configureServices, settings);
+		_dbIntegrationTest = new DatabaseIntegrationTest();
+
+		void ConfigureServices(IServiceCollection services)
+		{
+			configureServices?.Invoke(services);
+			services.AddSingleton<IMongoService>(_dbIntegrationTest.GetMongoServiceSingleton());
+			services.AddSingleton<IRedisService>(_dbIntegrationTest.GetRedisServiceSingleton());
+		}
+		
+		Factory = new TestWebApplicationFactory<Startup>(MongoInstance, RedisInstance, ConfigureServices, settings);
+		
 	}
 
 	public HttpClient CreateHttpClient(bool allowAutoRedirect = true)
@@ -107,6 +118,7 @@ public class FakeHordeWebApp : IAsyncDisposable
 		try
 		{
 			await Factory.DisposeAsync();
+			await _dbIntegrationTest.DisposeAsync();
 			MongoInstance.Dispose();
 			RedisInstance.Dispose();
 		}
