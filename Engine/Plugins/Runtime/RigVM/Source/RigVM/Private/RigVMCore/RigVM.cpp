@@ -202,17 +202,19 @@ void URigVM::Save(FArchive& Ar)
 
 		const int64 ArchivePosBeforeSerializedRegistry = Ar.Tell();
 
-		int64 ArchivePosAfterSerializedRegistry = 0;
-		Ar << ArchivePosAfterSerializedRegistry;
+		int64 ArchiveOffsetForSerializedRegistry = 0;
+		Ar << ArchiveOffsetForSerializedRegistry;
 
 		LocalizedRegistry->Serialize_NoLock(Ar);
 
 		// store the archive positions after the registry so we
 		// can skip it during load
-		ArchivePosAfterSerializedRegistry = Ar.Tell();
+		const int64 ArchivePosAfterSerializedRegistry = Ar.Tell();
+		ArchiveOffsetForSerializedRegistry = ArchivePosAfterSerializedRegistry - ArchivePosBeforeSerializedRegistry;
 		Ar.Seek(ArchivePosBeforeSerializedRegistry);
-		Ar << ArchivePosAfterSerializedRegistry;
+		Ar << ArchiveOffsetForSerializedRegistry;
 		Ar.Seek(ArchivePosAfterSerializedRegistry);
+
 		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("LocalizedRegistry"));
 	}
 	else
@@ -358,14 +360,22 @@ void URigVM::Load(FArchive& Ar)
 		LocalizedRegistry.Reset();
 		if(bStoredLocalizedRegistry)
 		{
-			int64 ArchivePosAfterSerializedRegistry = 0;
-			Ar << ArchivePosAfterSerializedRegistry;
+			const int64 ArchivePosBeforeSerializedRegistry = Ar.Tell();
+
+			int64 ArchiveOffsetForSerializedRegistry = 0;
+			Ar << ArchiveOffsetForSerializedRegistry;
 
 			if(CVarRigVMEnableLocalizedRegistry.GetValueOnAnyThread() == false)
 			{
-				// disabling warning since it is causing cooking errors.
-				// UE_LOG(LogRigVM, Warning, TEXT("VM '%s' was serialized with a localized registry, but CVarRigVMEnableLocalizedRegistry is disabled."), *GetPathName());
-				Ar.Seek(ArchivePosAfterSerializedRegistry);
+				if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::LocalizedRegistryWithRelativeSeekOffset)
+				{
+					Ar.Seek(ArchivePosBeforeSerializedRegistry + ArchiveOffsetForSerializedRegistry);
+				}
+				else
+				{
+					// in older versions the offset is considered absolute
+					Ar.Seek(ArchiveOffsetForSerializedRegistry);
+				}
 			}
 			else
 			{

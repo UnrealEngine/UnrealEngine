@@ -72,6 +72,9 @@ struct FRigVMObjectVersion
 		// The VM stores a local snapshot registry to use in cooked environments instead of the shared global registry
 		LocalizedRegistry,
 
+		// The VM stores a relative seek offset to be able to skip the registry during load
+		LocalizedRegistryWithRelativeSeekOffset,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
