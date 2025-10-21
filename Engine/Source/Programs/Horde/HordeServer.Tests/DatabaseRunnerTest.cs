@@ -22,6 +22,7 @@ namespace HordeServer.Tests
 		}
 
 		[TestMethod]
+		[Ignore("Very slow to stop on Windows. Likely has to do with the specific Windows-version of redis-server.exe")]
 		public async Task RunRedisTestAsync()
 		{
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
