@@ -1213,7 +1213,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	bool bFoundRequest = false;
 	for (auto It = PendingChunkDownloads.CreateKeyIterator(ChunkHash); It; ++It)
 	{
-		const FChunkDownloadRequest& ChunkRequest = It.Value();
+		FChunkDownloadRequest& ChunkRequest = It.Value();
 		if (ChunkRequest.RequestId != RequestId)
 		{
 			continue;
@@ -1234,9 +1234,9 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		}
 
 		bFoundRequest = true;
-		for (FChunkHttpRequestHandle& ChunkHttpRequestHandle : ChunkRequest.ChunkRequestHttpHandles)
+		while (FChunkHttpRequestHandle* ChunkHttpRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PopHead())
 		{
-			OnProcessDownloadedChunkNotifyRequest(ChunkHttpRequestHandle, Result, bCancelled);
+			OnProcessDownloadedChunkNotifyRequest(*ChunkHttpRequestHandle, Result, bCancelled);
 		}
 
 		It.RemoveCurrent();
