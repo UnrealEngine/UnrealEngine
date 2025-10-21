@@ -70,7 +70,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(2301, Warning, WarnParser_SpaceBetweenEqualsAndUnary,         "") \
     v(2302, Warning, WarnSemantic_UnreachableCases,                 "") \
     v(2303, Warning, WarnSemantic_RedundantAttribute,               "") \
-    v(2304, Warning, WarnSemantic_UseOfExperimentalDefinition,      "") \
+    v(2304, Warning, WarnSemantic_UseOfExperimentalDefinition,      "Please note using experimental features in your project will prevent you from publishing that project.") \
     v(2305, Warning, WarnSemantic_MissingProductDefinition,         "") \
     v(2306, Warning, WarnSemantic_CaseInsensitiveNames,             "") \
     /* Errors (3000+) */ \
