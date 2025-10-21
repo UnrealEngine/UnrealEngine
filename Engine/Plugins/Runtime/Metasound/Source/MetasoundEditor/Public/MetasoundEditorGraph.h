@@ -107,15 +107,15 @@ public:
 		return Value;
 	}
 
-	UE_API virtual void ForceRefresh() override;
+	UE_API virtual void ForceRefresh();
 	UE_API virtual FName GetDataType() const;
-	UE_API virtual EMetasoundFrontendLiteralType GetLiteralType() const override;
+	UE_API virtual EMetasoundFrontendLiteralType GetLiteralType() const;
 	UE_API virtual void InitDefault(const FGuid& InPageID = Metasound::Frontend::DefaultPageID);
 	virtual void Initialize() { };
 	UE_API virtual void IterateDefaults(TFunctionRef<void(const FGuid&, FMetasoundFrontendLiteral)> Iter) const;
 	UE_API virtual bool RemoveDefault(const FGuid& InPageID);
 	UE_API virtual void ResetDefaults();
-	UE_API virtual void SetFromLiteral(const FMetasoundFrontendLiteral& InLiteral, const FGuid& InPageID = Metasound::Frontend::DefaultPageID) override;
+	UE_API virtual void SetFromLiteral(const FMetasoundFrontendLiteral& InLiteral, const FGuid& InPageID = Metasound::Frontend::DefaultPageID);
 	UE_API virtual bool TryFindDefault(FMetasoundFrontendLiteral& OutLiteral, const FGuid* InPageID = nullptr) const;
 
 	virtual void UpdatePreviewInstance(const Metasound::FVertexName& InParameterName, TScriptInterface<IAudioParameterControllerInterface>& InParameterInterface) const

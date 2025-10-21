@@ -376,7 +376,7 @@ bool UMetasoundEditorGraphVertex::SetIsAdvancedDisplay(const bool IsAdvancedDisp
 		return false;
 	}
 
-	const FText TransactionLabel = FText::Format(LOCTEXT("SetGraphVertexIsAdvancedDisplayState", "Set Metasound {0} IsAdvancedDislay"), GetGraphMemberLabel());
+	const FText TransactionLabel = FText::Format(LOCTEXT("SetGraphVertexIsAdvancedDisplayState", "Set Metasound {0} IsAdvancedDisplay"), GetGraphMemberLabel());
 	const FScopedTransaction Transaction(TransactionLabel, true);
 
 	Graph->Modify();
@@ -500,7 +500,7 @@ bool UMetasoundEditorGraphVertex::NameContainsInterfaceNamespace(FMetasoundFront
 bool UMetasoundEditorGraphVertex::CanRename() const
 {
 	FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
-	return !Builder.IsPreset() && !IsInterfaceMember();
+	return Builder.GetIsGraphEditable() && !IsInterfaceMember();
 }
 
 bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutError) const
@@ -533,9 +533,9 @@ bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutEr
 	}
 
 	const FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
-	if (Builder.IsPreset())
+	if (!Builder.GetIsGraphEditable())
 	{
-		OutError = FText::Format(LOCTEXT("GraphVertexRenameInvalid_Preset", "{0} is a vertex in a preset graph and cannot be renamed."), InNewText);
+		OutError = FText::Format(LOCTEXT("GraphVertexRenameInvalid_Preset", "{0} is a vertex in a read-only graph and cannot be renamed."), InNewText);
 		return false;
 	}
 
@@ -2601,12 +2601,14 @@ void UMetasoundEditorGraph::MigrateEditorDocumentData(FMetaSoundFrontendDocument
 		}
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Presets get rebuilt anyway and may have invalid connections (newly referenced vertices)
 		// that need to be rebuilt later in asset load.
-		if (OutBuilder.IsPreset())
+		if (OutBuilder.GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset)
 		{
 			return;
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Cache data to be used in edge swapping below, being careful to not reference the input node pointer
 		// or vertex reference within the lower inner loop as the underlying node array may be reallocated by
@@ -2709,10 +2711,12 @@ void UMetasoundEditorGraph::MigrateEditorDocumentData(FMetaSoundFrontendDocument
 		}
 	});
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// 4. Add comment nodes as builder graph comments to frontend document
 	// (No need to propagate comments for presets)
-	if (!OutBuilder.IsPreset())
+	if (!OutBuilder.GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset)
 	{
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TArray<UEdGraphNode_Comment*> CommentNodes;
 		GetNodesOfClass(CommentNodes);
 		for (UEdGraphNode_Comment* Node : CommentNodes)

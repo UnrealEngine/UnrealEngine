@@ -8,6 +8,7 @@
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Internationalization/Text.h"
 #include "MetasoundAccessPtr.h"
+#include "MetasoundFrontendDocumentConfiguration.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundOperatorData.h"
 #include "MetasoundNodeInterface.h"
@@ -2005,18 +2006,6 @@ class UMetaSoundFrontendMemberMetadata : public UObject
 	GENERATED_BODY()
 
 public:
-	UE_DEPRECATED(5.5, "Implementation moved to child editor class instead of compiled out (not required by Frontend representation")
-	virtual void ForceRefresh() { }
-
-	UE_DEPRECATED(5.5, "Default is no longer required to be stored or represented in metadata and may differ in paged or non-paged implementation")
-	FMetasoundFrontendLiteral GetDefault() const { return FMetasoundFrontendLiteral(); }
-
-	UE_DEPRECATED(5.5, "Implementation moved to child editor class instead of compiled out (not required by Frontend representation")
-	virtual EMetasoundFrontendLiteralType GetLiteralType() const { return EMetasoundFrontendLiteralType::None; }
-
-	UE_DEPRECATED(5.5, "Default is no longer required to be stored or represented in metadata and may differ in paged or non-paged implementation")
-	virtual void SetFromLiteral(const FMetasoundFrontendLiteral& InLiteral, const FGuid& InPageID = Metasound::Frontend::DefaultPageID) { }
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FGuid MemberID;
@@ -2071,6 +2060,11 @@ public:
 
 	UPROPERTY()
 	TArray<FMetasoundFrontendClass> Dependencies;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> Configuration;
+#endif // WITH_EDITORONLY_DATA
 
 	uint32 GetNextIdCounter() const
 	{
