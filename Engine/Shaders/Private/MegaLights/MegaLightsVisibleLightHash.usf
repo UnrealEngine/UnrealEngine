@@ -14,8 +14,8 @@ Texture2D<uint> LightSampleRays;
 
 uint2 VisibleLightHashViewMinInTiles;
 uint2 VisibleLightHashViewSizeInTiles;
-int2 SampleViewMin;
-int2 SampleViewSize;
+uint2 SampleViewMin;
+uint2 SampleViewSize;
 
 /**
  * Prepare visible light list for light guiding in the next frame
