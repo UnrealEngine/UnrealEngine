@@ -779,7 +779,7 @@ void FEditorBulkData::LogRegisterError(UE::BulkDataRegistry::ERegisterResult Val
 		}
 		else if (bOtherExists)
 		{
-			UE_LOG(LogBulkDataRegistry, Warning,
+			UE_LOG(LogBulkDataRegistry, Verbose,
 				TEXT("%s failed to register BulkData %s from %s in the BulkDataRegistry: it already exists with owner %s.\n")
 				TEXT("            Payload: %s\n")
 				TEXT("    ExistingPayload: %s"),
