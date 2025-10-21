@@ -76,12 +76,6 @@ public:
 	}
 #endif
 
-	UE_DEPRECATED(5.6, "Constructing a FWeakObjectPtr from NULL has been deprecated - please use nullptr instead.")
-	UE_FORCEINLINE_HINT FWeakObjectPtr(int)
-	{
-		(*this) = nullptr;
-	}
-
 	/**  
 	 * Construct from an object pointer or something that can be implicitly converted to an object pointer
 	 * @param Object object to create a weak pointer to
@@ -366,13 +360,6 @@ public:
 	 * want to load and save your object.
 	 */
 	COREUOBJECT_API void Serialize(FArchive& Ar);
-
-protected:
-	UE_DEPRECATED(5.1, "GetObjectIndex is now deprecated, and will be removed.")
-	UE_FORCEINLINE_HINT int32 GetObjectIndex() const
-	{
-		return ObjectIndex;
-	}
 
 private:
 	inline int32 GetObjectIndex_Private() const
