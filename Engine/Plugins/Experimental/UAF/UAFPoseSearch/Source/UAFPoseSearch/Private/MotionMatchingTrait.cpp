@@ -671,7 +671,7 @@ void FAnimNextMotionMatchingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	RootMotionProvider->OverrideRootMotion(DeltaAlignmentWithRootMotion, Keyframe->Get()->Attributes);
 
-#if ENABLE_VISUAL_LOG
+#if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())
 	{
 		static const TCHAR* LogName = TEXT("FAnimNextMotionMatchingTask");
@@ -689,5 +689,5 @@ void FAnimNextMotionMatchingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, MeshWithOffset.GetLocation(), MeshWithOffset.GetLocation() + MeshWithOffset.GetRotation().GetForwardVector() * 35, FColorList::Blue, 3.f, TEXT(""));
 		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, MeshWithoutOffset.GetLocation(), MeshWithoutOffset.GetLocation() + MeshWithoutOffset.GetRotation().GetForwardVector() * 40, FColorList::Cyan, 4.f, TEXT(""));
 	}
-#endif
+#endif // ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 }
