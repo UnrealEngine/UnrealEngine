@@ -128,7 +128,7 @@ namespace MediaPlayerFacade
 
 static FTimespan WrappedModulo(FTimespan Time, FTimespan Duration)
 {
-	return (Time >= FTimespan::Zero()) ? (Time % Duration) : (Duration + (Time % Duration));
+	return Duration > FTimespan::Zero() ? (Time >= FTimespan::Zero() ? (Time % Duration) : (Duration + (Time % Duration))) : Time;
 }
 
 static bool IsDurationValidAndFinite(FTimespan Duration)
