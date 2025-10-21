@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "IMediaCaptureSupport.h"
 #include "ILiveLinkSource.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 
