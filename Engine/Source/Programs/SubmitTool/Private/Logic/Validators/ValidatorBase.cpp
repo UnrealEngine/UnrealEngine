@@ -218,7 +218,7 @@ void FValidatorBase::Tick(float InDeltaTime)
 
 	if (Definition->TimeoutLimit > 0 && RunTime >= Definition->TimeoutLimit)
 	{
-		LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), TEXT("Timeout limit has been reached, cancelling task.")));
+		LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), TEXT("Timeout limit has been reached, cancelling task.")));
 
 		StopInternalValidations();
 		SetValidationFinished(EValidationStates::Timeout);
@@ -272,13 +272,13 @@ void FValidatorBase::InvalidateLocalFileModifications()
 				{
 					if (GetIsRunning())
 					{
-						UE_LOG(LogValidators, Warning, TEXT("File %s was modified during %s run, this task needs to be run again"), *Filename, *GetValidatorName());
-						UE_LOG(LogValidatorsResult, Warning, TEXT("File %s was modified during %s run, this task needs to be run again"), *Filename, *GetValidatorName());
+						UE_LOG(LogValidators, Warning, TEXT("[%s] File %s was modified during the run, this task needs to be run again."), *GetValidatorName(), *Filename);
+						UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] File %s was modified during the run, this task needs to be run again."), *GetValidatorName(), *Filename);
 					}
 					else
 					{
-						UE_LOG(LogValidators, Warning, TEXT("File %s has been modified after %s last run, this task needs to be run again."), *Filename, *GetValidatorName());
-						UE_LOG(LogValidatorsResult, Warning, TEXT("File %s has been modified after %s last run, this task needs to be run again."), *Filename, *GetValidatorName());
+						UE_LOG(LogValidators, Warning, TEXT("[%s] File %s has been modified after the last run, this task needs to be run again."), *GetValidatorName(), *Filename);
+						UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] File %s has been modified after the last run, this task needs to be run again."), *GetValidatorName(), *Filename);
 					}
 
 					Invalidate();
@@ -330,7 +330,7 @@ void FValidatorBase::ValidationFinished(const bool bHasPassed)
 {
 	if (bHasPassed)
 	{
-		UE_LOG(LogValidatorsResult, Log, TEXT("[%s]: Task Succeeded! (%s)"), *GetValidatorName(), *FGenericPlatformTime::PrettyTime(RunTime));
+		UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Task Succeeded! (%s)"), *GetValidatorName(), *FGenericPlatformTime::PrettyTime(RunTime));
 
 		if (Definition->bUsesIncrementalCache)
 		{
@@ -339,18 +339,18 @@ void FValidatorBase::ValidationFinished(const bool bHasPassed)
 	}
 	else if (Definition->IsRequired)
 	{
-		UE_LOG(LogValidatorsResult, Error, TEXT("[%s]: Failed on Required Task!"), *GetValidatorName());
+		UE_LOG(LogValidatorsResult, Error, TEXT("[%s] Failed on Required Task!"), *GetValidatorName());
 	}
 	else
 	{
-		UE_LOG(LogValidatorsResult, Warning, TEXT("[%s]: Failed on Optional Task!"), *GetValidatorName());
+		UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] Failed on Optional Task!"), *GetValidatorName());
 	}
 
 	if (!bHasPassed)
 	{
 		for (const FString& ErrorMsg : Definition->AdditionalValidationErrorMessages)
 		{
-			LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *ErrorMsg));
+			LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *ErrorMsg));
 		}
 	}
 

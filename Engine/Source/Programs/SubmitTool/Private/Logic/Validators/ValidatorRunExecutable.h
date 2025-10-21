@@ -3,13 +3,15 @@
 #pragma once
 
 #include "ValidatorBase.h"
+#include "Containers/StringFwd.h"
 
 class FBuildVersion;
 
 struct FProcessTrackingData
 {
-	bool bIgnoringOutputError;
-	bool bIgnoringWarningsAsErrors;
+	TOptional<bool> bSuccess;
+	bool bIgnoringOutputError = false;
+	bool bIgnoringWarningsAsErrors = false;
 	TArray<FString> ErrorList;
 	TArray<FString> WarningList;
 };
@@ -46,9 +48,14 @@ protected:
 
 	void PrepareExecutableOptions();
 
+	static FString GetProcessName(FStringView ExecutablePath);
+
 
 protected:
 	const FString ExecutableOptions = TEXT("SelectedExecutable");
 	TMap<FString, FProcessTrackingData> ProcessesData;
 	TArray<FProcessWrapper> Processes;
+
+private:
+	static int32 ProcessCounter;
 };

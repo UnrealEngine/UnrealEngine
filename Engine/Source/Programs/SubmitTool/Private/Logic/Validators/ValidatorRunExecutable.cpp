@@ -20,6 +20,12 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+int32 FValidatorRunExecutable::ProcessCounter = 0;
+FString FValidatorRunExecutable::GetProcessName(FStringView ExecutablePath)
+{
+	return FString::Format(TEXT("#{0}|{1}"), { ++ProcessCounter, FPathViews::GetCleanFilename(ExecutablePath) });
+}
+
 FValidatorRunExecutable::FValidatorRunExecutable(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorBase(InNameId, InParameters, InServiceProvider, InDefinition)
 {
@@ -99,7 +105,7 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 		ExecutablePath = TypedDefinition->ExecutablePath;
 	}
 
-	return QueueProcess(TEXT("Process #1"), ExecutablePath, FinalArgs);
+	return QueueProcess(GetProcessName(ExecutablePath), ExecutablePath, FinalArgs);
 }
 
 bool FValidatorRunExecutable::Activate()
@@ -220,7 +226,7 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 
 void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
 {
-	const FString& FormattedMessage = FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
+	const FString& FormattedMessage = FString::Printf(TEXT("[%s] [%s] %s"), *GetValidatorName(), *ProcessId, *Line);
 	bool bIsWarning = false;
 	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors))
 	{
@@ -332,11 +338,11 @@ void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 
 
 	if(Success)
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: Task process succeded (Exit code %d)"), *GetValidatorName(), *ProcessId, ReturnCode);
+		UE_LOG(LogValidators, Log, TEXT("[%s] [%s] Task process succeded (Exit code %d)"), *GetValidatorName(), *ProcessId, ReturnCode);
 	}
 	else
 	{
-		LogFailure(FString::Printf(TEXT("[%s (%s)]: Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, ProcessesData[ProcessId].ErrorList.Num()));
+		LogFailure(FString::Printf(TEXT("[%s] [%s] Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, ProcessesData[ProcessId].ErrorList.Num()));
 	}
 }
 
@@ -359,8 +365,14 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 
 			if (Process.bIsComplete)
 			{
-				const bool Success = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || ProcessesData[Process.GetProcessName()].ErrorList.IsEmpty());
-				bAllSucceeded &= Success;
+				FProcessTrackingData& Data = ProcessesData.FindChecked(Process.GetProcessName());
+				if (!Data.bSuccess.IsSet())
+				{
+					bool bSuccess = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || Data.ErrorList.IsEmpty());
+					Data.bSuccess.Emplace(bSuccess);
+					TRACE_END_REGION(*Process.GetProcessName());
+				}
+				bAllSucceeded &= Data.bSuccess.GetValue();
 			}
 		}
 
@@ -380,7 +392,8 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 						bAnyProcessRunning = true;
 						if (ProcessStarted)
 						{
-							UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: %s"), *GetValidatorName(), *Process.GetProcessName(), TEXT("Task process started."));
+							TRACE_BEGIN_REGION(*Process.GetProcessName(), TEXT("Processes"));
+							UE_LOG(LogValidators, Log, TEXT("[%s] [%s] %s"), *GetValidatorName(), *Process.GetProcessName(), TEXT("Task process started."));
 						}
 						else
 						{
@@ -390,7 +403,7 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 									*Process.GetArgs()
 								});
 
-							LogFailure(FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *Process.GetProcessName(),  *ErrorMessage));
+							LogFailure(FString::Printf(TEXT("[%s] [%s] %s"), *GetValidatorName(), *Process.GetProcessName(),  *ErrorMessage));
 						}
 					}
 				}

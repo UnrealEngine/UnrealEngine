@@ -213,7 +213,7 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 
 	const FString AbsoluteExecutablePath = FConfiguration::SubstituteAndNormalizeFilename(ExecutablePath);
 
-	return QueueProcess(TEXT("#1"), AbsoluteExecutablePath, FinalArgs);
+	return QueueProcess(GetProcessName(AbsoluteExecutablePath), AbsoluteExecutablePath, FinalArgs);
 }
 
 bool FUBTValidator::Activate()
