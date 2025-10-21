@@ -17,6 +17,7 @@
 #include "MetasoundTrigger.h"
 #include "MetasoundVertex.h"
 #include "MetasoundWave.h"
+#include "MetasoundWavePlayerNodeV2.h"
 #include "Sound/SoundWaveProxyReader.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundWaveNode"
@@ -329,6 +330,14 @@ namespace Metasound
 		DeinterleaveBlockSizeInFrames,
 		TEXT("Block size in frames used for deinterleaving audio in the MetaSound wave player node.\n")
 		TEXT("Default: 512"),
+		ECVF_Default);
+
+	static bool UseNewWavePlayerOperator = false;
+	FAutoConsoleVariableRef CVarMetaSoundWavePlayerUseNewWavePlayer(
+		TEXT("au.MetaSound.WavePlayer.UseNewOperator"),
+		UseNewWavePlayerOperator,
+		TEXT("Whether to use the new wave player operator\n")
+		TEXT("0: Use the original Wave Player operator\n 1: Use the NEW Wave player Operator"),
 		ECVF_Default);
 
 	namespace WavePlayerOperatorPrivate
@@ -907,6 +916,8 @@ namespace Metasound
 		 */
 		void GenerateSourceAudio(Audio::FMultichannelCircularBuffer& OutBuffer, WavePlayerNodePrivate::FSourceBufferState& OutSourceState)
 		{
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::GenerateSourceAudio);
+			
 			using namespace WavePlayerNodePrivate;
 
 			if (bIsPlaying)
@@ -1094,6 +1105,8 @@ namespace Metasound
 
 		void GeneratePitchedAudio(Audio::FMultichannelBufferView& OutBuffer)
 		{
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FWavePlayerOperator::GeneratePitchedAudio);
+			
 			using namespace Audio;
 
 			// Outside callers should ensure that bIsPlaying is true if calling this function.
@@ -1196,6 +1209,11 @@ namespace Metasound
 
 		virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override
 		{
+			if (UseNewWavePlayerOperator)
+			{
+				return Nodes::WavePlayerV2::CreateOperator(OutputAudioVertices.Num(), InParams, OutResults);	
+			}
+			
 			using namespace Audio;
 			using namespace WavePlayerVertexNames;
 

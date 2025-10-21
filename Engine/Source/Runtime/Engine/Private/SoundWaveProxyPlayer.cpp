@@ -1,0 +1,786 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Sound/SoundWaveProxyPlayer.h"
+
+#include "Audio.h"
+#include "DSP/FloatArrayMath.h"
+#include "Interfaces/IAudioFormat.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Templates/SharedPointer.h"
+
+int32 ConformDecodeSize(int32 InMaxDesiredDecodeSizeInFrames)
+{
+	/** Minimum number of frames to decode per a call to the decoder.  */
+	static constexpr int32 DefaultMinDecodeSizeInFrames = 128;
+
+	/** Some codecs have strict requirements on decode size. In order to be
+	 * functional with all supported codecs, the decode size must be a multiple
+	 * of 128.
+	 */
+	static constexpr int32 DecodeSizeQuantizationInFrames = 128;
+	
+	static_assert(DefaultMinDecodeSizeInFrames >= DecodeSizeQuantizationInFrames, "Min decode size less than decode size quantization");
+	static_assert((DefaultMinDecodeSizeInFrames % DecodeSizeQuantizationInFrames) == 0, "Min decode size must be equally divisible by decode size quantization");
+
+	InMaxDesiredDecodeSizeInFrames = FMath::Max(InMaxDesiredDecodeSizeInFrames, DefaultMinDecodeSizeInFrames);
+	const int32 QuantizedDecodeSizeInFrames = (InMaxDesiredDecodeSizeInFrames / DecodeSizeQuantizationInFrames) * DecodeSizeQuantizationInFrames;
+	const int32 ConformedDecodeSizeInFrames = FMath::Max(QuantizedDecodeSizeInFrames, DefaultMinDecodeSizeInFrames);
+
+	check((ConformedDecodeSizeInFrames % QuantizedDecodeSizeInFrames) == 0);
+	check(ConformedDecodeSizeInFrames > 0);
+
+	return ConformedDecodeSizeInFrames;
+}
+
+FSoundWaveProxyPlayer::FSoundWaveProxyPlayer(const FSettings& InSettings)
+	: Settings(InSettings)
+	, RuntimeResampler(1)
+{
+
+}
+
+bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
+{
+	if (!InWaveProxy.IsValid())
+	{
+		Reset(Settings);
+		return false;
+	}
+	
+	if (!IsValidSoundWaveProxy(InWaveProxy.ToSharedRef()))
+	{
+		UE_LOG(LogAudio, Warning, TEXT("Failed to Set Sound Wave in FSoundWaveProxyPlayer(), Package: %s"), *WriteToString<64>(InWaveProxy->GetPackageName()));
+		Reset(Settings);
+		return false;
+	}
+
+	if (!InitializeDecoder(InWaveProxy.ToSharedRef(), Settings.MaxDecodeSizeFrames))
+	{
+		UE_LOG(LogAudio, Warning, TEXT("Failed to InitializeDecoder in FSoundWaveProxyPlayer(), Package: %s"), *WriteToString<64>(InWaveProxy->GetPackageName()));
+		Reset(Settings);
+		return false;
+	}
+	
+	SoundWave = InWaveProxy;
+	SourceFrameIndex = 0;
+	AudioSyncFrameIndex = 0;
+	// update the loop with the cached loop settings to update the new
+	SetLoop(bIsLooping, CurrentLoopStartTime, CurrentLoopDuration);
+	bFallbackSeekMethodWarningLogged = false;
+	bRequiresResampling = false;
+	bHasNearlyFinished = false;
+	SortedCuePoints = SoundWave->GetCuePointsAndLoopRegions();
+	Algo::SortBy(SortedCuePoints, &FSoundWaveCuePoint::FramePosition);
+
+	RuntimeResampler.Reset(NumChannels);
+	
+	// Create algorithm for channel conversion and deinterleave 
+	Audio::FConvertDeinterleaveParams ConvertDeinterleaveParams;
+	ConvertDeinterleaveParams.NumInputChannels = NumChannels;
+	ConvertDeinterleaveParams.NumOutputChannels = Settings.OutputNumChannels;
+	// Original implementation of MetaSound WavePlayer upmixed 
+	// mono using FullVolume. In the future, the mono upmix 
+	// method may be exposed as a node input to facilitate 
+	// better control.
+	ConvertDeinterleaveParams.MonoUpmixMethod = Audio::EChannelMapMonoUpmixMethod::FullVolume;
+	ConvertDeinterleave = Audio::IConvertDeinterleave::Create(ConvertDeinterleaveParams);
+
+	return true;
+}
+
+int32 FSoundWaveProxyPlayer::GetOutputNumChannels() const
+{
+	return Settings.OutputNumChannels;
+}
+
+float FSoundWaveProxyPlayer::GetOutputSampleRate() const
+{
+	return Settings.OutputSampleRate;
+}
+
+bool FSoundWaveProxyPlayer::IsPlayerValid() const
+{
+	return SoundWave.IsValid() && CompressedAudioInfo.IsValid();
+}
+
+void FSoundWaveProxyPlayer::Reset(const FSettings& NewSettings)
+{
+	SoundWave.Reset();
+	Settings = NewSettings;
+	DecodeBuffer.Reset();
+	CompressedAudioInfo.Reset();
+	ConvertDeinterleave.Reset();
+	SourceAudio.Reset();
+	ResampledAudio.Reset();
+	SourceFrameIndex = 0;
+	AudioSyncFrameIndex = 0;
+	Speed = 1.0f;
+	bIsLooping = false;
+	LoopStartFrameIndex = 0;
+	LoopEndFrameIndex = -1;
+	bRequiresResampling = false;
+	bFallbackSeekMethodWarningLogged = false;
+	bHasNearlyFinished = false;
+
+	SampleRate = -1.0f;
+	NumChannels = -1;
+	NumFramesInWave = -1;
+	DurationSeconds = -1.0f;
+	SortedCuePoints.Reset();
+}
+
+TUniquePtr<FSoundWaveProxyPlayer> FSoundWaveProxyPlayer::Create(const FSettings& InSettings)
+{
+	return TUniquePtr<FSoundWaveProxyPlayer>(new FSoundWaveProxyPlayer(InSettings));
+}
+
+bool FSoundWaveProxyPlayer::IsValidSoundWaveProxy(FSoundWaveProxyRef InWaveProxy)
+{
+	if (InWaveProxy->GetSampleRate() <= 0.f)
+	{
+		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyPlayer due to invalid sample rate (%f). Package: %s"), InWaveProxy->GetSampleRate(), *InWaveProxy->GetPackageName().ToString());
+		return false;
+	}
+
+	if (InWaveProxy->GetNumChannels() <= 0)
+	{
+		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyPlayer due to invalid num channels (%d). Package: %s"), InWaveProxy->GetNumChannels(), *InWaveProxy->GetPackageName().ToString());
+		return false;
+	}
+
+	if (InWaveProxy->GetNumFrames() <= 0)
+	{
+		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyPlayer due to invalid num frames (%d). Package: %s"), InWaveProxy->GetNumFrames(), *InWaveProxy->GetPackageName().ToString());
+		return  false;
+	}
+
+	return true;
+}
+
+void FSoundWaveProxyPlayer::GenerateSourceEvents(int32 BlockFrameIndex, int32 NumFrames, TArray<FSourceEvent>& OutEvents)
+{
+	check(SoundWave.IsValid());
+
+	if (IsFinished())
+	{
+		return;
+	}
+
+	float FrameRatio = GetCurrentFrameRatio();
+	if (bRequiresResampling || !FMath::IsNearlyEqual(FrameRatio, 1.0f))
+	{
+		bRequiresResampling = true;
+		RuntimeResampler.SetFrameRatio(FrameRatio);
+		NumFrames = RuntimeResampler.GetNumInputFramesNeededToProduceOutputFrames(NumFrames);
+	}
+	
+	int32 StartFrameIndex = Settings.bMaintainAudioSync ? AudioSyncFrameIndex : SourceFrameIndex;
+
+	if (!bIsLooping)
+	{
+		if (StartFrameIndex >= NumFramesInWave)
+		{
+			return;
+		}
+		
+		GenerateSourceEventsInternal(StartFrameIndex, BlockFrameIndex, NumFrames, OutEvents);
+
+		// check if we're finished
+		if (StartFrameIndex + NumFrames >= NumFramesInWave)
+		{
+			int32 OutputFrameIndex = NumFramesInWave - StartFrameIndex - 1;
+			if (bRequiresResampling)
+			{
+				OutputFrameIndex = RuntimeResampler.GetNumOutputFramesProducedByInputFrames(OutputFrameIndex);
+			}
+			OutputFrameIndex += BlockFrameIndex;
+			OutEvents.Add(FSourceEvent(FSourceEvent::OnFinished, NumFramesInWave - 1, OutputFrameIndex));
+		}
+
+		// check if we'll finish in the next render, assuming the NumFrames we'll render next time wil be the same
+		// note that we're using the actual number of requested input frames based on the Resampler
+		// so in most cases, this should trigger exactly one block before "OnFinished" is triggered
+		// In some cases, it can render a few blocks before "OnFinished" if the Frame Ratio changes between renders
+		// It's also possible for this event to trigger in the same block as "OnFinished" in cases where the
+		// Sound can be rendered in a single block, due to either a high speed setting or a tiny wave file
+		if (!bHasNearlyFinished && StartFrameIndex + NumFrames * 2 >= NumFramesInWave)
+		{
+			// trigger "On nearly finished" at the beginning of this block
+			OutEvents.Add(FSourceEvent(FSourceEvent::OnNearlyFinished, StartFrameIndex, BlockFrameIndex));
+
+			// set this flag to avoid re-triggering in case the frame ratio changes between now and the next render
+			bHasNearlyFinished = true;
+		}
+
+		return;
+	}
+
+	if (StartFrameIndex >= LoopEndFrameIndex)
+	{
+		StartFrameIndex = LoopStartFrameIndex;
+		OutEvents.Add(FSourceEvent(FSourceEvent::Loop, LoopEndFrameIndex, BlockFrameIndex));
+	}
+
+	bool bLoopingThisBlock = (StartFrameIndex + NumFrames) > LoopEndFrameIndex;
+
+	if (!bLoopingThisBlock)
+	{
+		GenerateSourceEventsInternal(StartFrameIndex, BlockFrameIndex, NumFrames, OutEvents);
+		return;
+	}
+
+	int32 FirstNumFrames = LoopEndFrameIndex - StartFrameIndex;
+	GenerateSourceEventsInternal(StartFrameIndex, BlockFrameIndex, FirstNumFrames, OutEvents);
+
+	int32 OutputFrameIndex = LoopEndFrameIndex - StartFrameIndex - 1;
+	if (bRequiresResampling)
+	{
+		OutputFrameIndex = RuntimeResampler.GetNumOutputFramesProducedByInputFrames(OutputFrameIndex);
+	}
+	OutputFrameIndex += BlockFrameIndex;
+	OutEvents.Add(FSourceEvent(FSourceEvent::Loop, LoopEndFrameIndex, OutputFrameIndex));
+	int32 SecondNumFrames = NumFrames - FirstNumFrames;
+	GenerateSourceEventsInternal(LoopStartFrameIndex, OutputFrameIndex, SecondNumFrames, OutEvents);
+}
+
+void FSoundWaveProxyPlayer::GenerateSourceEventsInternal(int32 InSourceStartFrameIndex, int32 InOutputStartFrameIndex, int32 NumFrames, TArray<FSourceEvent>& OutEvents)
+{
+	if (SortedCuePoints.IsEmpty())
+	{
+		return;
+	}
+	
+	int32 EndFrameIndex = InSourceStartFrameIndex + NumFrames;
+	int32 CuePointIndex = Algo::LowerBoundBy(SortedCuePoints, InSourceStartFrameIndex, &FSoundWaveCuePoint::FramePosition);
+	for ( ;SortedCuePoints.IsValidIndex(CuePointIndex); ++CuePointIndex)
+	{
+		int32 CuePointFrameIndex = SortedCuePoints[CuePointIndex].FramePosition;
+		if (CuePointFrameIndex >= EndFrameIndex)
+		{
+			break;
+		}
+
+		int32 OutputFrameIndex = CuePointFrameIndex - InSourceStartFrameIndex;
+		if (bRequiresResampling)
+		{
+			OutputFrameIndex = RuntimeResampler.GetNumOutputFramesProducedByInputFrames(OutputFrameIndex);
+		}
+		OutputFrameIndex += InOutputStartFrameIndex;
+		OutEvents.Add(FSourceEvent(FSourceEvent::CuePoint, CuePointFrameIndex, OutputFrameIndex, CuePointIndex));
+	}
+}
+
+void FSoundWaveProxyPlayer::RenderMultiChannelAudio(int32 BlockFrameIndex, Audio::FMultichannelBufferView& OutMultiChannelAudio, TArray<FSourceEvent>& OutEvents)
+{
+	const int32 NumFrames = Audio::GetMultichannelBufferNumFrames(OutMultiChannelAudio);
+	GenerateSourceEvents(BlockFrameIndex, NumFrames, OutEvents);
+	RenderMultiChannelAudio(OutMultiChannelAudio);
+}
+
+void FSoundWaveProxyPlayer::RenderMultiChannelAudio(Audio::FMultichannelBufferView& OutMultiChannelAudio)
+{
+	check(SoundWave.IsValid());
+	
+	if (!ensure(Settings.OutputNumChannels == OutMultiChannelAudio.Num()))
+	{
+		return;
+	}
+	
+	if (IsFinished())
+	{
+		for (TArrayView<float>& Audio : OutMultiChannelAudio)
+		{
+			FMemory::Memset(Audio.GetData(), 0, Audio.Num() * Audio.GetTypeSize());
+		}
+		return;
+	}
+	
+	const float FrameRatio = GetCurrentFrameRatio();
+
+	const int32 OutputNumFrames = Audio::GetMultichannelBufferNumFrames(OutMultiChannelAudio);
+	if (!bRequiresResampling && FMath::IsNearlyEqual(FrameRatio, 1.0f))
+	{
+		if (1 == NumChannels && NumChannels == Settings.OutputNumChannels)
+		{
+			GenerateSourceAudio(OutMultiChannelAudio[0]);
+		}
+		else
+		{
+			
+			SourceAudio.SetNum(OutputNumFrames * NumChannels);
+			GenerateSourceAudio(SourceAudio);
+			ConvertDeinterleave->ProcessAudio(SourceAudio, OutMultiChannelAudio);
+		}
+	}
+	else
+	{
+		// once we've started resampling, we'll need to continue resampling to maintain continuity
+		// even when the frame ratio ever goes back to 1
+		bRequiresResampling = true;
+		
+		// resampling requires us to generate the source audio into a separate buffer
+		RuntimeResampler.SetFrameRatio(FrameRatio);
+		int32 SourceNumFrames = RuntimeResampler.GetNumInputFramesNeededToProduceOutputFrames(OutputNumFrames);
+
+		// include the samples we used from the last render
+		int32 LastNumSamples = SourceAudio.Num();
+		SourceAudio.SetNum(SourceNumFrames * NumChannels);
+		GenerateSourceAudio(MakeArrayView(SourceAudio.GetData() + LastNumSamples, SourceAudio.Num() - LastNumSamples));
+
+		int32 NumFramesConsumed = 0;
+		int32 NumFramesProduced = 0;
+		if (1 == NumChannels && NumChannels == Settings.OutputNumChannels)
+		{
+			// Mono -> Mono
+			// write the output of the resampler directly to the output
+			RuntimeResampler.ProcessInterleaved(SourceAudio, OutMultiChannelAudio[0], NumFramesConsumed, NumFramesProduced);
+		}
+		else
+		{
+			// other sources require down/up mixing using the deinterleave converter
+			ResampledAudio.SetNum(OutputNumFrames * NumChannels);
+			RuntimeResampler.ProcessInterleaved(SourceAudio, ResampledAudio, NumFramesConsumed, NumFramesProduced);
+			ConvertDeinterleave->ProcessAudio(ResampledAudio, OutMultiChannelAudio);
+		}
+
+		int32 NumSamplesConsumed = NumFramesConsumed * NumChannels;
+		if (NumSamplesConsumed < SourceAudio.Num())
+		{
+			// move the last frame of samples to the start of the SourceBuffer for future processing
+			int32 NumSamplesCopy = SourceAudio.Num() - NumSamplesConsumed;
+			FMemory::Memcpy(SourceAudio.GetData(), SourceAudio.GetData() + NumSamplesConsumed, NumSamplesCopy * sizeof(float));
+			SourceAudio.SetNum(NumSamplesCopy);
+		}
+		else
+		{
+			SourceAudio.SetNum(0);
+		}
+	}
+}
+
+int32 FSoundWaveProxyPlayer::GenerateSourceAudio(TArrayView<float> OutAudio)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveProxyPlayer::GenerateSourceAudio);
+
+	check(SoundWave.IsValid());
+
+	int32 NumFramesRequested = OutAudio.Num() / NumChannels;
+
+	// check to see if the source audio is in sync 
+	if (Settings.bMaintainAudioSync && AudioSyncFrameIndex != SourceFrameIndex)
+	{
+		// assert that our source frame is never ahead of the sync frame
+		check(AudioSyncFrameIndex > SourceFrameIndex);
+		// try to force the source audio to be in sync
+		int32 NumSyncFrames = AudioSyncFrameIndex - SourceFrameIndex;
+		int32 NumFramesSeeked = SimulateSeekForward(NumSyncFrames);
+		if (NumSyncFrames == NumFramesSeeked)
+		{
+			// it should be in sync now
+			check(AudioSyncFrameIndex == SourceFrameIndex);
+		}
+	}
+
+	if (!bIsLooping)
+	{
+		int32 NumFramesGenerated = GenerateSourceAudioInternal(OutAudio);
+		return NumFramesGenerated;
+	}
+
+	if (SourceFrameIndex >= LoopEndFrameIndex)
+	{
+		SeekToFrame(LoopStartFrameIndex);
+	}
+
+	bool bLoopingThisChunk = (SourceFrameIndex + NumFramesRequested) > LoopEndFrameIndex;
+
+	if (!bLoopingThisChunk)
+	{
+		int32 NumFramesGenerated = GenerateSourceAudioInternal(OutAudio);
+		return NumFramesGenerated;
+	}
+	
+	int32 NumFramesRemaining = NumFramesRequested;
+	int32 SampleOffset = 0;
+	while (NumFramesRemaining > 0)
+	{
+		int32 NumFrames = FMath::Min(LoopEndFrameIndex - SourceFrameIndex, NumFramesRemaining);
+		int32 NumSamples = NumFrames * NumChannels;
+		GenerateSourceAudioInternal(OutAudio.Slice(SampleOffset, NumSamples));
+		SampleOffset += NumSamples;
+		NumFramesRemaining -= NumFrames;
+		if (NumFramesRemaining > 0)
+		{
+			SeekToFrame(LoopStartFrameIndex);
+		}
+	}
+	return NumFramesRequested;
+}
+
+int32 FSoundWaveProxyPlayer::GenerateSourceAudioInternal(TArrayView<float> OutAudio)
+{
+	check(CompressedAudioInfo.IsValid());
+	check(DecodeBuffer.Num() > 0);
+	check(OutAudio.Num() % NumChannels == 0);
+	const int32 NumFramesTotal = FMath::Min(OutAudio.Num() / NumChannels, NumFramesInWave - SourceFrameIndex);
+	int32 NumFramesRemaining = NumFramesTotal;
+	int32 SampleOffset = 0;
+	uint32 MaxBufferSize = DecodeBuffer.Num() * DecodeBuffer.GetTypeSize();
+	uint32 DesiredBufferSize = OutAudio.Num() * DecodeBuffer.GetTypeSize();
+	uint32 BufferSize = FMath::Min(DesiredBufferSize, MaxBufferSize);
+	uint8* ByteBuffer = reinterpret_cast<uint8*>(DecodeBuffer.GetData());
+
+	bool bFinished = false;
+	while (!bFinished && NumFramesRemaining > 0)
+	{
+		int32 NumBytesStreamed = 0;
+		if (SoundWave->IsStreaming())
+		{
+			bFinished = CompressedAudioInfo->StreamCompressedData(ByteBuffer, false, BufferSize, NumBytesStreamed);
+		}
+		else
+		{
+			bFinished = CompressedAudioInfo->ReadCompressedData(ByteBuffer, false, BufferSize);
+			NumBytesStreamed = BufferSize;
+		}
+
+		if (NumBytesStreamed == 0)
+		{
+			break;
+		}
+
+		const int32 NumSamplesStreamed = NumBytesStreamed / sizeof(int16);
+		const int32 NumFramesStreamed = NumSamplesStreamed / NumChannels;
+		
+		Audio::ArrayPcm16ToFloat(MakeArrayView(DecodeBuffer.GetData(), NumSamplesStreamed), MakeArrayView(OutAudio.GetData() + SampleOffset, NumSamplesStreamed));
+		SampleOffset += NumSamplesStreamed;
+		NumFramesRemaining -= NumFramesStreamed;
+		DesiredBufferSize -= NumBytesStreamed;
+		BufferSize = FMath::Min(DesiredBufferSize, MaxBufferSize);
+	}
+
+	// zero unset samples
+	if (SampleOffset < OutAudio.Num())
+	{
+		FMemory::Memset(OutAudio.GetData() + SampleOffset, 0, (OutAudio.Num() - SampleOffset) * sizeof(float));
+	}
+	int32 NumFramesGenerated = NumFramesTotal - NumFramesRemaining;
+	SourceFrameIndex = FMath::Min(SourceFrameIndex + NumFramesGenerated, NumFramesInWave);
+	AudioSyncFrameIndex = FMath::Min(AudioSyncFrameIndex + NumFramesTotal, NumFramesInWave);
+	return NumFramesGenerated;
+}
+
+int32 FSoundWaveProxyPlayer::SimulateSeekForward(int32 NumFrames)
+{
+	int32 NumFramesRemaining = NumFrames;
+	int32 SampleOffset = 0;
+	uint32 MaxBufferSize = NumFrames * NumChannels * DecodeBuffer.GetTypeSize();
+	uint32 BufferSize = FMath::Min(DecodeBuffer.Num() * DecodeBuffer.GetTypeSize(), MaxBufferSize);
+	uint8* ByteBuffer = (uint8*)DecodeBuffer.GetData();
+
+	bool bFinished = false;
+	while (!bFinished && NumFramesRemaining > 0)
+	{
+		int32 NumBytesStreamed = 0;
+		if (SoundWave->IsStreaming())
+		{
+			bFinished = CompressedAudioInfo->StreamCompressedData(ByteBuffer, false, BufferSize, NumBytesStreamed);
+		}
+		else
+		{
+			bFinished = CompressedAudioInfo->ReadCompressedData(ByteBuffer, false, BufferSize);
+			NumBytesStreamed = BufferSize;
+		}
+
+		if (NumBytesStreamed == 0)
+		{
+			break;
+		}
+
+		const int32 NumSamplesStreamed = NumBytesStreamed / sizeof(int16);
+		const int32 NumFramesStreamed = NumSamplesStreamed / NumChannels;
+
+		SampleOffset += NumSamplesStreamed;
+		NumFramesRemaining -= NumFramesStreamed;
+		BufferSize -= NumBytesStreamed;
+	}
+
+	int32 NumFramesGenerated = NumFrames - NumFramesRemaining;
+	SourceFrameIndex = FMath::Min(SourceFrameIndex + NumFramesGenerated, NumFramesInWave);
+	return NumFramesGenerated;
+}
+
+float FSoundWaveProxyPlayer::GetCurrentFrameRatio() const
+{
+	const float SampleRateFrameRatio = SampleRate / Settings.OutputSampleRate;
+	return FMath::Clamp(SampleRateFrameRatio * Speed, Audio::FRuntimeResampler::MinFrameRatio, Audio::FRuntimeResampler::MaxFrameRatio);
+}
+
+void FSoundWaveProxyPlayer::SetSpeed(float InSpeed)
+{
+	ensureMsgf(Speed >= MinSpeed, TEXT("Speed is too slow! Clamping to MinSpeed = %.2f"), MinSpeed);
+	ensureMsgf(Speed <= MaxSpeed, TEXT("Speed is too high! Clamping to MaxSpeed = %.2f"), MaxSpeed);
+	Speed = FMath::Clamp(InSpeed, MinSpeed, MaxSpeed);
+}
+
+float FSoundWaveProxyPlayer::GetSpeed() const
+{
+	return Speed;	
+}
+
+bool FSoundWaveProxyPlayer::SeekToTime(float TimeSeconds)
+{
+	int32 InFrame = FMath::Clamp(static_cast<int32>(TimeSeconds * SampleRate), 0, NumFramesInWave);
+	return SeekToFrame(InFrame);
+}
+
+void FSoundWaveProxyPlayer::SetLoop(bool InIsLooping, float InLoopStartTimeSeconds, float InLoopDurationSeconds)
+{
+	bIsLooping = InIsLooping;
+	CurrentLoopStartTime = InLoopStartTimeSeconds;
+	CurrentLoopDuration = InLoopDurationSeconds;
+
+	if (!SoundWave)
+	{
+		return;
+	}
+	
+	float LoopStartTimeSeconds = FMath::Clamp(CurrentLoopStartTime, 0.0f, DurationSeconds - MinLoopDurationSeconds);
+	float LoopDurationSeconds = CurrentLoopDuration > 0.0f ? CurrentLoopDuration : DurationSeconds - CurrentLoopStartTime;
+	LoopDurationSeconds = FMath::Clamp(LoopDurationSeconds, MinLoopDurationSeconds, DurationSeconds - CurrentLoopStartTime);
+
+	LoopStartFrameIndex = FMath::Clamp(FMath::FloorToInt32(LoopStartTimeSeconds * SampleRate), 0, NumFramesInWave);
+	LoopEndFrameIndex = FMath::Clamp(FMath::FloorToInt32(LoopDurationSeconds * SampleRate) + LoopStartFrameIndex, 0, NumFramesInWave);
+	
+	check(LoopStartFrameIndex >= 0);
+	check(LoopEndFrameIndex > LoopStartFrameIndex);
+	check(LoopEndFrameIndex <= NumFramesInWave);
+}
+
+bool FSoundWaveProxyPlayer::IsLooping() const
+{
+	if (!SoundWave)
+	{
+		return false;
+	}
+	return bIsLooping;
+}
+
+bool FSoundWaveProxyPlayer::IsFinished() const
+{
+	if (!SoundWave)
+	{
+		return false;
+	}
+
+	if (bIsLooping)
+	{
+		return false;
+	}
+	
+	return SourceFrameIndex >= NumFramesInWave;
+}
+
+float FSoundWaveProxyPlayer::GetCurrentPlaybackTimeSeconds() const
+{
+	if (!SoundWave)
+	{
+		return 0.0f;
+	}
+	
+	if (!ensure(SampleRate > 0.0f))
+	{
+		return 0.0f;
+	}
+	return SourceFrameIndex / SampleRate;	
+}
+
+float FSoundWaveProxyPlayer::GetPlaybackProgress() const
+{
+	if (!SoundWave)
+	{
+		return 0.0f;
+	}
+	
+	if (!ensure(NumFramesInWave > 0))
+	{
+		return 0.0f;
+	}
+	return SourceFrameIndex / static_cast<float>(NumFramesInWave);
+}
+
+float FSoundWaveProxyPlayer::GetLoopProgress() const
+{
+	if (!SoundWave)
+	{
+		return 0.0f;
+	}
+	
+	if (!bIsLooping)
+	{
+		return 0.0f;
+	}
+	
+	if (!ensure(NumFramesInWave > 0))
+	{
+		return 0.0f;
+	}
+	check(LoopStartFrameIndex >= 0);
+	check(LoopEndFrameIndex > LoopStartFrameIndex);
+	check(LoopEndFrameIndex <= NumFramesInWave);
+
+	return (SourceFrameIndex - LoopStartFrameIndex) / static_cast<float>(LoopEndFrameIndex - LoopStartFrameIndex);
+}
+
+const TArray<FSoundWaveCuePoint>& FSoundWaveProxyPlayer::GetCuePoints() const
+{
+	return SortedCuePoints;
+}
+
+bool FSoundWaveProxyPlayer::SeekToFrame(int32 InFrame)
+{
+	if (!SoundWave)
+	{
+		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::SeekToFrame, failed to seek - no Sound Wave set!"));
+		return false;
+	}
+	
+	InFrame = FMath::Clamp(InFrame, 0, NumFramesInWave);
+	
+	if (!CompressedAudioInfo.IsValid())
+	{
+		// set the current frame index, but indicate that we've still failed
+		SourceFrameIndex = InFrame;
+		AudioSyncFrameIndex = InFrame;
+		UE_LOG(LogAudio, Verbose, TEXT("FSoundWaveProxyPlayer::SeekToFrame, failed to seek due to the decoder being invalid!: %s"), *SoundWave->GetFName().ToString());
+		return false;
+	}
+
+	// ignore seek request if we're already at the specified time
+	if (InFrame == SourceFrameIndex)
+	{
+		return true;
+	}
+
+	// if we seek, then we should reset the resampler
+	bRequiresResampling = false;
+	RuntimeResampler.Reset(NumChannels);
+	ResampledAudio.Reset();
+
+	// reset the "NearlyFinished" flag
+	bHasNearlyFinished = false;
+
+	if (SoundWave->IsSeekable() && CompressedAudioInfo)
+	{
+		CompressedAudioInfo->SeekToFrame(InFrame);
+		SourceFrameIndex = InFrame;
+		AudioSyncFrameIndex = InFrame;
+		return true;
+	}
+
+	FName Format = SoundWave->GetRuntimeFormat();
+	UE_LOG(LogAudio, Warning, TEXT("Attempt to seek on non-seekable wave: (format:%s) for wave (package:%s) to frame '%d'"),
+		*Format.ToString(),
+		*SoundWave->GetPackageName().ToString(),
+		InFrame);
+	
+	// For non-seekable streaming waves, use a fallback method to seek
+	IConsoleVariable* SimulateSeekCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.SoundWaveProxyReader.SimulateSeek"));
+	const bool bSimulateSeek = SimulateSeekCVar ? SimulateSeekCVar->GetInt() == 1 : false;
+	if (bSimulateSeek)
+	{
+		UE_CLOG(bFallbackSeekMethodWarningLogged == false, LogAudio, Warning, TEXT("Simulating seeking in wave which is not seekable (package:%s). For better performance, set wave to a seekable format"), *SoundWave->GetPackageName().ToString());
+		bFallbackSeekMethodWarningLogged = true;
+
+		if (InFrame < SourceFrameIndex)
+		{
+			// if we're seeking backwards, we need to reset the decoder
+			if (!InitializeDecoder(SoundWave.ToSharedRef(), Settings.MaxDecodeSizeFrames))
+			{
+				SourceFrameIndex = InFrame;
+				AudioSyncFrameIndex = InFrame;
+				UE_LOG(LogAudio, Verbose, TEXT("FSoundWaveProxyPlayer::SeekToFrame, failed to seek due to the decoder being invalid!: %s"), *SoundWave->GetFName().ToString());
+				return false;
+			}
+			SourceFrameIndex = 0;
+		}
+
+		int32 SeekNumFrames = InFrame - SourceFrameIndex;
+		int32 NumFramesGenerated = SimulateSeekForward(SeekNumFrames);
+		SourceFrameIndex = FMath::Min(SourceFrameIndex + NumFramesGenerated, NumFramesInWave);
+		AudioSyncFrameIndex = InFrame;
+		return NumFramesGenerated == SeekNumFrames;
+	}
+
+	return false;
+}
+
+
+bool FSoundWaveProxyPlayer::InitializeDecoder(const FSoundWaveProxyRef& InWaveProxy, int32 MaxDecodeSizeInFrames)
+{
+	using namespace Audio;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveProxyPlayer::InitializeDecoder);
+
+	FName Format = InWaveProxy->GetRuntimeFormat();
+	IAudioInfoFactory* Factory = IAudioInfoFactoryRegistry::Get().Find(Format);
+	if (!ensure(Factory))
+	{
+		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to find AudioInfoFactory for format: %s"),
+			*InWaveProxy->GetPackageName().ToString(), *Format.ToString());
+		return false;
+	}
+
+	TUniquePtr<ICompressedAudioInfo> InfoInstance;
+	InfoInstance.Reset(Factory->Create());
+
+	if (!ensure(InfoInstance.IsValid()))
+	{
+		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to create info from factory for for format: %s"), *InWaveProxy->GetPackageName().ToString(), *Format.ToString());
+		return false;
+	}
+
+	FSoundQualityInfo Info;
+	if (InWaveProxy->IsStreaming())
+	{
+		if (!InfoInstance->StreamCompressedInfo(InWaveProxy, &Info))
+		{
+			UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to stream compressed info for streaming wave"), *InWaveProxy->GetPackageName().ToString());
+			return false;
+		}
+	}
+	else
+	{
+		if (!InfoInstance->ReadCompressedInfo(InWaveProxy->GetResourceData(), InWaveProxy->GetResourceSize(), &Info))
+		{
+			UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to read compressed info for non-streaming wave"), *InWaveProxy->GetPackageName().ToString());
+			return false;
+		}
+	}
+
+	SampleRate = InWaveProxy->GetSampleRate();
+	NumChannels = InWaveProxy->GetNumChannels();
+	NumFramesInWave = InWaveProxy->GetNumFrames();
+	DurationSeconds = InWaveProxy->GetDuration();
+
+	CompressedAudioInfo.Reset(InfoInstance.Release());
+
+	// BEGIN HACK
+	// Read the sample rate and number of frames from the header 
+	// Similar to refreshing the wave data in FMixerBuffer::CreateStreamingBuffer
+	// This is a runtime hack to address incorrect sample rate on soundwaves 
+	// on platforms with Resample for Device enabled (UE-183237)
+	SampleRate = Info.SampleRate;
+	uint32 NumFrames = (uint32)((float)Info.Duration * Info.SampleRate);
+	if (NumFrames > 0)
+	{
+		NumFramesInWave = NumFrames;
+	}
+	// END HACK
+
+	// initialized decode buffers
+	const int32 DecodeSize = ConformDecodeSize(MaxDecodeSizeInFrames);
+	check(DecodeSize > 0);
+	DecodeBuffer.SetNum(DecodeSize * NumChannels, EAllowShrinking::Yes);
+	return true;
+}
