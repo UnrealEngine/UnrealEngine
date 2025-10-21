@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "Editor.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 
 #include "DragToolInteraction.generated.h"
+
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 class IEditorViewportClientProxy;
 struct FWorldSelectionElementArgs;
@@ -31,14 +32,14 @@ DECLARE_MULTICAST_DELEGATE(FOnOnViewportChangeToolToggleDelegate)
  * Returns true if ITF-based drag tools should be used.
  * If an ITF version of a drag tool is not available yet, legacy will be used.
  */
-EDITORINTERACTIVETOOLSFRAMEWORK_API bool UseEditorDragTools();
-EDITORINTERACTIVETOOLSFRAMEWORK_API bool IsViewportChangeToolEnabled();
+UE_API bool UseEditorDragTools();
+UE_API bool IsViewportChangeToolEnabled();
 
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorDragToolsToggleDelegate& OnEditorDragToolsActivated();
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorDragToolsToggleDelegate& OnEditorDragToolsDeactivated();
+UE_API FOnEditorDragToolsToggleDelegate& OnEditorDragToolsActivated();
+UE_API FOnEditorDragToolsToggleDelegate& OnEditorDragToolsDeactivated();
 
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolActivated();
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolDeactivated();
+UE_API FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolActivated();
+UE_API FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolDeactivated();
 
 // In case New TRS Gizmos are enabled, we need Mouse Drag + Key modifier Drag Tools Behaviors to be processed before
 // the Gizmo ones, and also before viewport interactions - otherwise Drag Behaviors will never be triggered. See:
@@ -71,7 +72,7 @@ class UDragToolInteraction : public UViewportInteraction, public IViewportClickD
 public:
 	UDragToolInteraction();
 
-	virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
+	UE_API virtual void Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource) override;
 
 	/** @return true if we are dragging */
 	bool IsDragging() const
@@ -88,12 +89,12 @@ public:
 		return FInputRayHit();
 	}
 
-	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override {}
-	virtual void OnDrag(const FInputDeviceRay& InDragPos) override {}
-	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
-	virtual void OnForceEndCapture() override;
-	virtual void OnTerminateDragSequence() override;
-	virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override;
+	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override {}
+	UE_API virtual void OnDrag(const FInputDeviceRay& InDragPos) override {}
+	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
+	UE_API virtual void OnForceEndCapture() override;
+	UE_API virtual void OnTerminateDragSequence() override;
+	UE_API virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override;
 	//~ End IViewportClickDragBehaviorTarget
 
 	DECLARE_MULTICAST_DELEGATE(FOnToolStateChange);
@@ -121,3 +122,5 @@ protected:
 
 	IEditorViewportClientProxy* EditorViewportClientProxy;
 };
+
+#undef UE_API

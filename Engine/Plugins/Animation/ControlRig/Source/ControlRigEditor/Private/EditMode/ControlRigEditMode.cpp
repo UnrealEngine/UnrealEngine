@@ -88,8 +88,10 @@
 #include "Misc/RigEditModeUtils.h"
 #include "Picker/FloatingSpacePickerManager.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
+#include "Tools/ControlRigFrustumSelectInteraction.h"
 #include "Tools/MotionTrailOptions.h"
 #include "Transform/TransformableHandleUtils.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
 
@@ -109,6 +111,19 @@ namespace UE::ControlRigEditMode::Private
 	IConsoleVariable* GetFocusModeVariable()
 	{
 		return IConsoleManager::Get().FindConsoleVariable(FocusModeName);
+	}
+
+	static ILevelEditor* GetLevelEditor()
+	{
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+		{
+			if (TSharedPtr<ILevelEditor> LevelEditorPtr = LevelEditorModule->GetLevelEditorInstance().Pin())
+			{
+				return LevelEditorPtr.Get();
+			}
+		}
+
+		return nullptr;
 	}
 }
 
@@ -514,6 +529,20 @@ void FControlRigEditMode::Enter()
 		{
 			GEngine->OnActorMoving().AddRaw(this, &FControlRigEditMode::HandleActorMoving);
 		}
+
+		if (const ILevelEditor* const LevelEditor = Private::GetLevelEditor())
+		{
+			if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext =
+					LevelEditor->GetEditorModeManager().GetInteractiveToolsContext())
+			{
+				if (UViewportInteractionsBehaviorSource* const InteractionsBehaviorSource =
+						InteractiveToolsContext->GetViewportInteractionsBehaviorSource())
+				{
+					// Add interactions specific to Control Rig
+					InteractionsBehaviorSource->AddInteraction<UControlRigFrustumSelectInteraction>(true);
+				}
+			}
+		}
 	}
 	
 	RegisterPendingFocusMode();
@@ -531,17 +560,15 @@ void FControlRigEditMode::Enter()
 //todo get working with Persona
 static void ClearOutAnyActiveTools()
 {
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	if (ILevelEditor* LevelEditor = Private::GetLevelEditor())
 	{
-		TSharedPtr<ILevelEditor> LevelEditorPtr = LevelEditorModule->GetLevelEditorInstance().Pin();
-
-		if (LevelEditorPtr.IsValid())
+		FString ActiveToolName =
+			LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);
+		if (ActiveToolName == TEXT("SequencerPivotTool"))
 		{
-			FString ActiveToolName = LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);
-			if (ActiveToolName == TEXT("SequencerPivotTool"))
-			{
-				LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
-			}
+			LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->DeactivateTool(
+				EToolSide::Left, EToolShutdownType::Completed
+			);
 		}
 	}
 }
@@ -3498,26 +3525,26 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 
 static void ToggleTool(const FString& InToolName)
 {
-	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	if (ILevelEditor* LevelEditor = Private::GetLevelEditor())
 	{
-		TSharedPtr<ILevelEditor> LevelEditorPtr = LevelEditorModule->GetLevelEditorInstance().Pin();
-
-		if (LevelEditorPtr.IsValid())
+		FString ActiveToolName =
+			LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);
+		if (ActiveToolName == InToolName)
 		{
-			FString ActiveToolName = LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);
-			if (ActiveToolName == InToolName)
-			{
-				LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
-			}
-			else
-			{
-				LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->SelectActiveToolType(EToolSide::Left, InToolName);
-				LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->ActivateTool(EToolSide::Left);
-			}
+			LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->DeactivateTool(
+				EToolSide::Left, EToolShutdownType::Completed
+			);
+		}
+		else
+		{
+			LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->SelectActiveToolType(
+				EToolSide::Left, InToolName
+			);
+			LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->ActivateTool(EToolSide::Left);
 		}
 	}
-
 }
+
 void FControlRigEditMode::TogglePivotMode()
 {
 	FString Tool = TEXT("SequencerPivotTool");

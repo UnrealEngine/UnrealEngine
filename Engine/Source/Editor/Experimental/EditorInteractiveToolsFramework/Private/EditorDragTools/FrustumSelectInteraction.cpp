@@ -416,7 +416,15 @@ void UFrustumSelectInteraction::OnTerminateDragSequence()
 
 TArray<FEditorModeID> UFrustumSelectInteraction::GetUnsupportedModes() const
 {
-	const TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape, FBuiltinEditorModes::EM_Foliage };
+	// Animation Mode has its own Frustum Select for now (input bindings customizations might change this in the future)
+	const FEditorModeID EM_ControlRig(TEXT("EditMode.ControlRig"));
+
+	const TArray<FEditorModeID> UnsupportedModes = {
+		FBuiltinEditorModes::EM_Landscape,
+		FBuiltinEditorModes::EM_Foliage,
+		EM_ControlRig
+	};
+
 	return UnsupportedModes;
 }
 

@@ -5,6 +5,8 @@
 
 #include "MarqueeSelectInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 class FCanvas;
 class FEditorViewportClient;
 class FSceneView;
@@ -21,7 +23,7 @@ class UMarqueeSelectInteraction : public UDragToolInteraction
 public:
 	UMarqueeSelectInteraction();
 
-	virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState) override;
+	UE_API virtual void Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState) override;
 	
 protected:
 
@@ -32,3 +34,5 @@ protected:
 
 	TWeakObjectPtr<UViewportClickDragBehavior> ClickDragInputBehavior;
 };
+
+#undef UE_API

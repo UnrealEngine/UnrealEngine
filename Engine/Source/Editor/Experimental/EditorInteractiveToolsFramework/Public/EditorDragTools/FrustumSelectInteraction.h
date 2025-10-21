@@ -26,18 +26,18 @@ class UFrustumSelectInteraction : public UMarqueeSelectInteraction
 	GENERATED_BODY()
 
 public:
-	UFrustumSelectInteraction();
+	UE_API UFrustumSelectInteraction();
 
 	//~ Begin IViewportClickDragBehaviorTarget
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
-	virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
-	virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
+	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
+	UE_API virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
+	UE_API virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
+	UE_API virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
+	UE_API virtual void OnTerminateDragSequence() override;
 	//~ End IViewportClickDragBehaviorTarget
 
 protected:
-	virtual TArray<FEditorModeID> GetUnsupportedModes() const override;
+	UE_API virtual TArray<FEditorModeID> GetUnsupportedModes() const override;
 
 private:
 	/**
