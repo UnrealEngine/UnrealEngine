@@ -30,7 +30,7 @@ namespace UE::UserAssetTags::Menus
 	FMultipleAssetsTagInfo GatherInfoAboutTags(const TArray<FAssetData>& Assets);
 	TOptional<FText> DetermineInfoText(const FMultipleAssetsTagSingleTagInfo& SingleTagInfo, const FMultipleAssetsTagInfo& TotalInfo);
 
-	USERASSETTAGSEDITOR_API void AddTagsToAssets(FName InUserAssetTag, const TArray<FAssetData>& InAssetData);
+	void AddTagsToAssets(FName InUserAssetTag, const TArray<FAssetData>& InAssetData);
 	void RemoveTagsFromAssets(FName InUserAssetTag, const TArray<FAssetData>& InAssetData);
 
 	ECheckBoxState DetermineTagUIStatus(FName InUserAssetTag, const TArray<FAssetData>& InAssetData);
