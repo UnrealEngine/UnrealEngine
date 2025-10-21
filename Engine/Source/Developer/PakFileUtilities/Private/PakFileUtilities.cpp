@@ -1040,7 +1040,7 @@ bool PrepareCopyFileToPak(const FString& InMountPoint, const FPakInputPair& InFi
 {
 	const int64 FileSize = UncompressedFile.OriginalSize;
 	const int64 PaddedEncryptedFileSize = Align(FileSize, FAES::AESBlockSize); 
-	if (FileSize <= 0)
+	if (FileSize < 0)
 	{
 		return false;
 	}
