@@ -43,6 +43,14 @@ FAutoConsoleVariableRef CVarQueryPoolDeletionDelay(
 	ECVF_ReadOnly
 );
 
+static int32 GQueryUseControlPrecisionBit = 1;
+FAutoConsoleVariableRef CVarQueryUseControlPrecisionBit(
+	TEXT("r.Vulkan.QueryUseControlPrecisionBit"),
+	GQueryUseControlPrecisionBit,
+	TEXT("Whether to use VK_QUERY_CONTROL_PRECISE_BIT when doing a render query. (Default : 1 (on), 0 (off))\n"),
+	ECVF_ReadOnly
+);
+
 
 FVulkanQueryPool::FVulkanQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries, EVulkanQueryPoolType InQueryType)
 	: Device(InDevice)
@@ -324,7 +332,13 @@ void FVulkanCommandListContext::RHIBeginRenderQuery(FRHIRenderQuery* QueryRHI)
 	{
 		FVulkanQueryPool* CurrentOcclusionQueryPool = GetCurrentOcclusionQueryPool();
 		CurrentOcclusionQueryPool->ReserveQuery(Query);
-		VulkanRHI::vkCmdBeginQuery(GetCommandBuffer().GetHandle(), CurrentOcclusionQueryPool->GetHandle(), Query->IndexInPool, VK_QUERY_CONTROL_PRECISE_BIT);
+
+		VkQueryControlFlags Flags = 0;
+		if (GQueryUseControlPrecisionBit > 0)
+		{
+			Flags |= VK_QUERY_CONTROL_PRECISE_BIT;
+		}
+		VulkanRHI::vkCmdBeginQuery(GetCommandBuffer().GetHandle(), CurrentOcclusionQueryPool->GetHandle(), Query->IndexInPool, Flags);
 	}
 	else if (Query->QueryType == RQT_AbsoluteTime)
 	{

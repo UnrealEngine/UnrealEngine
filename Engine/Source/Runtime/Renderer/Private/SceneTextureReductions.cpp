@@ -105,14 +105,7 @@ IMPLEMENT_GLOBAL_SHADER(FHZBBuildCS, "/Engine/Private/HZB.usf", "HZBBuildCS", SF
 
 static bool HZBBuildUseCompute(EShaderPlatform ShaderPlatform)
 {
-	if (IsMobilePlatform(ShaderPlatform))
-	{
-		return false;
-	}
-	else
-	{
-		return CVarHZBBuildUseCompute.GetValueOnRenderThread() == 1;
-	}
+	return CVarHZBBuildUseCompute.GetValueOnRenderThread() == 1;
 }
 
 void BuildHZB(

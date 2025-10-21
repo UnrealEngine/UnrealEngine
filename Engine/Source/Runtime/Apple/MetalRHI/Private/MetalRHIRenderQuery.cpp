@@ -20,12 +20,19 @@
 #pragma mark - Metal RHI Private Query Buffer Resource Class -
 
 static int32 GMetalMaxQueryBufferSize = 1024 * 256;
-
 static FAutoConsoleVariableRef CVarMetalMaxQueryBufferSize(
 	TEXT("rhi.Metal.MaxQueryBufferSize"),
 	GMetalMaxQueryBufferSize,
 	TEXT("Maximum size of the the query buffer in a single context. Default = 512kb on Mac and 256k on iOS"),
 	ECVF_ReadOnly);
+
+static int32 GQueryUseControlPrecisionBit = 1;
+FAutoConsoleVariableRef CVarQueryUseControlPrecisionBit(
+	TEXT("rhi.Metal.QueryUseControlPrecisionBit"),
+	GQueryUseControlPrecisionBit,
+	TEXT("Whether to use VisibilityResultModeCounting (if supported) when doing a render query. (Default : 1 (on), 0 (off))\n"),
+	ECVF_ReadOnly
+);
 
 FMetalQueryBuffer::FMetalQueryBuffer(FMetalQueryBufferPool* InPool, FMetalBufferPtr InBuffer)
 	: FRHIResource(RRT_TimestampCalibrationQuery)
@@ -345,7 +352,7 @@ void FMetalRHIRenderQuery::Begin(FMetalRHICommandContext* Context)
 
 			Buffer.bCompleted = false;
 
-			if ((GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) && Device.SupportsFeature(EMetalFeaturesCountingQueries))
+			if (Device.SupportsFeature(EMetalFeaturesCountingQueries) && (GQueryUseControlPrecisionBit > 0))
 			{
 				Context->GetStateCache().SetVisibilityResultMode(MTL::VisibilityResultModeCounting, Buffer.Offset);
 			}
