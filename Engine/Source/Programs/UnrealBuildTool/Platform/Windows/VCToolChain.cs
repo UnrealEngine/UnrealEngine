@@ -1954,6 +1954,12 @@ namespace UnrealBuildTool
 				// Use link-time code generation.
 				Arguments.Add("/LTCG");
 			}
+
+			// Always build import libraries in deterministic mode, as no codegen is run this does not add any additional time
+			if (!EnvVars.Compiler.IsClang() || !EnvVars.bAllowClangLinker)
+			{
+				Arguments.Add("/experimental:deterministic");
+			}
 		}
 
 		private VCCompileAction CreateBaseCompileAction(CppCompileEnvironment CompileEnvironment)
@@ -2744,7 +2750,6 @@ namespace UnrealBuildTool
 				return new();
 			}
 
-
 			CPPOutput Result = new();
 			CppRootPaths RootPaths = CompileEnvironment.RootPaths;
 
@@ -2806,6 +2811,23 @@ namespace UnrealBuildTool
 					if (!Definition.Contains("_API"))
 					{
 						AddDefinition(Arguments, Definition);
+					}
+				}
+
+				// Set the other version fields if requested
+				if (Target.WindowsPlatform.bSetResourceVersions)
+				{
+					if (Target.Version.Changelist != 0)
+					{
+						AddDefinition(Arguments, $"BUILT_FROM_CHANGELIST={Target.Version.Changelist}");
+					}
+					if (!String.IsNullOrEmpty(Target.Version.BranchName))
+					{
+						AddDefinition(Arguments, $"BRANCH_NAME={Target.Version.BranchName}");
+					}
+					if (!String.IsNullOrEmpty(Target.BuildVersion))
+					{
+						AddDefinition(Arguments, $"BUILD_VERSION={Target.BuildVersion}");
 					}
 				}
 

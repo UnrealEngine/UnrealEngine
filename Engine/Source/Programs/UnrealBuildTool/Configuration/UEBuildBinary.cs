@@ -909,23 +909,6 @@ namespace UnrealBuildTool
 
 			// Set the original file name macro; used in Default.rc2 to set the binary metadata fields.
 			ResourceCompileEnvironment.Definitions.Add($"ORIGINAL_FILE_NAME=\"{OutputFilePaths[0].GetFileName()}\"");
-
-			// Set the other version fields if requested
-			if (Target.WindowsPlatform.bSetResourceVersions)
-			{
-				if (Target.Version.Changelist != 0)
-				{
-					ResourceCompileEnvironment.Definitions.Add($"BUILT_FROM_CHANGELIST={Target.Version.Changelist}");
-				}
-				if (!String.IsNullOrEmpty(Target.Version.BranchName))
-				{
-					ResourceCompileEnvironment.Definitions.Add($"BRANCH_NAME={Target.Version.BranchName}");
-				}
-				if (!String.IsNullOrEmpty(Target.BuildVersion))
-				{
-					ResourceCompileEnvironment.Definitions.Add($"BUILD_VERSION={Target.BuildVersion}");
-				}
-			}
 			
 			// Compile the resource files
 			List<FileItem> ObjectFiles = ToolChain.CompileRCFiles(ResourceCompileEnvironment, InputFiles, IntermediateDirectory, Graph).ObjectFiles;
