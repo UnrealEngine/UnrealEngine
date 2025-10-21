@@ -463,6 +463,13 @@ bool FOnlinePurchaseIOS::IsAllowedToPurchase(const FUniqueNetId& /*UserId*/)
 	return bCanMakePurchases;
 }
 
+bool FOnlinePurchaseIOS::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error)
+{
+	bool bResult = IsAllowedToPurchase(UserId);
+	Error = FOnlineError(bResult ? EOnlineErrorResult::Success : EOnlineErrorResult::Unknown);
+	return bResult;
+}
+
 void FOnlinePurchaseIOS::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate)
 {
 	bool bStarted = false;
