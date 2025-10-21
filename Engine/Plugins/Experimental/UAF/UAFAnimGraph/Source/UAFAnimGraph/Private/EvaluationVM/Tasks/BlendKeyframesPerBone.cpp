@@ -18,9 +18,19 @@ FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask FAnimNextBlendOverwriteKeyfr
 {
 	FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Task;
 	Task.BlendProfile = BlendProfile;
-	Task.SourceSkeleton = BlendProfile->GetSkeleton();
 	Task.BlendData = &BlendData;
 	Task.ScaleFactor = ScaleFactor;
+
+	return Task;
+}
+
+FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Make(const FBlendSampleData& BlendData, float ScaleFactor, bool bPerBoneDataUsesSkeletonIndex)
+{
+	FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Task;
+	Task.BlendProfile = nullptr;
+	Task.BlendData = &BlendData;
+	Task.ScaleFactor = ScaleFactor;
+	Task.bPerBoneDataUsesSkeletonIndex = bPerBoneDataUsesSkeletonIndex;
 
 	return Task;
 }
@@ -36,9 +46,9 @@ void FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEval
 		return;
 	}
 
-	if (BlendProfile == nullptr)
+	if (BlendProfile == nullptr && BlendData->PerBoneBlendData.Num() == 0)
 	{
-		// If we don't have a blend profile, we blend the whole pose
+		// If we don't have a blend profile and per bone blend data, we blend the whole pose
 		Super::Execute(VM);
 		return;
 	}
@@ -50,35 +60,56 @@ void FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEval
 		return;
 	}
 
-	const USkeleton* TargetSkeleton = Keyframe->Pose.GetSkeletonAsset();
-	TSharedPtr<IInterpolationIndexProvider::FPerBoneInterpolationData> Data = BlendProfile->GetPerBoneInterpolationData(TargetSkeleton);
-
-	const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(BlendProfile->GetSkeleton(), TargetSkeleton);
-
 	const TArrayView<const FBoneIndexType> LODBoneIndexToSkeletonBoneIndexMap = Keyframe->Pose.GetLODBoneIndexToSkeletonBoneIndexMap();
 	const int32 NumLODBones = LODBoneIndexToSkeletonBoneIndexMap.Num();
 
 	TArray<int32> LODBoneIndexToWeightIndexMap;
 	LODBoneIndexToWeightIndexMap.AddUninitialized(NumLODBones);
 
-	if (SkeletonRemapping.IsValid())
+	if (BlendProfile)
 	{
-		for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+		const USkeleton* TargetSkeleton = Keyframe->Pose.GetSkeletonAsset();
+		TSharedPtr<IInterpolationIndexProvider::FPerBoneInterpolationData> Data = BlendProfile->GetPerBoneInterpolationData(TargetSkeleton);
+
+		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(BlendProfile->GetSkeleton(), TargetSkeleton);
+
+		if (SkeletonRemapping.IsValid())
 		{
-			const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
-			const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
-			LODBoneIndexToWeightIndexMap[LODBoneIndex] = SourceSkeletonBoneIndex.IsValid() ? BlendProfile->GetPerBoneInterpolationIndex(SourceSkeletonBoneIndex, TargetSkeleton, Data.Get()) : INDEX_NONE;
+			for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+			{
+				const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
+				const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = SourceSkeletonBoneIndex.IsValid() ? BlendProfile->GetPerBoneInterpolationIndex(SourceSkeletonBoneIndex, TargetSkeleton, Data.Get()) : INDEX_NONE;
+			}
+		}
+		else
+		{
+			for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+			{
+				const FSkeletonPoseBoneIndex SkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = BlendProfile->GetPerBoneInterpolationIndex(SkeletonBoneIndex, TargetSkeleton, Data.Get());
+			}
 		}
 	}
 	else
 	{
+		// If no blend profile is provided, we use the provided blend per bone data under the assumption it covers a full pose
+		// either using LODBone indexing or full skeleton indexing
+		check(BlendData->PerBoneBlendData.Num() >= NumLODBones);
 		for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
 		{
-			const FSkeletonPoseBoneIndex SkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
-			LODBoneIndexToWeightIndexMap[LODBoneIndex] = BlendProfile->GetPerBoneInterpolationIndex(SkeletonBoneIndex, TargetSkeleton, Data.Get());
+			if (bPerBoneDataUsesSkeletonIndex)
+			{
+				const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = TargetSkeletonBoneIndex.GetInt();
+			}
+			else
+			{
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = LODBoneIndex;
+			}
 		}
 	}
-
+	
 	const float BlendWeight = BlendData->GetClampedWeight();
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
@@ -118,6 +149,18 @@ FAnimNextBlendAddKeyframePerBoneWithScaleTask FAnimNextBlendAddKeyframePerBoneWi
 	return Task;
 }
 
+FAnimNextBlendAddKeyframePerBoneWithScaleTask FAnimNextBlendAddKeyframePerBoneWithScaleTask::Make(const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor, bool bPerBoneDataUsesSkeletonIndex)
+{
+	FAnimNextBlendAddKeyframePerBoneWithScaleTask Task;
+	Task.BlendProfile = nullptr;
+	Task.BlendDataA = &BlendDataA;
+	Task.BlendDataB = &BlendDataB;
+	Task.ScaleFactor = ScaleFactor;
+	Task.bPerBoneDataUsesSkeletonIndex = bPerBoneDataUsesSkeletonIndex;
+
+	return Task;
+}
+
 void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
@@ -129,7 +172,9 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluation
 		return;
 	}
 
-	if (BlendProfile == nullptr)
+	if (BlendProfile == nullptr 
+		&& ((BlendDataA->PerBoneBlendData.Num() == 0 || BlendDataB->PerBoneBlendData.Num() == 0)
+			|| (BlendDataA->PerBoneBlendData.Num() != BlendDataB->PerBoneBlendData.Num())))
 	{
 		// If we don't have a blend profile, we blend the whole pose
 		Super::Execute(VM);
@@ -153,32 +198,53 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluation
 		return;
 	}
 
-	const USkeleton* TargetSkeleton = KeyframeB->Pose.GetSkeletonAsset();
-	TSharedPtr<IInterpolationIndexProvider::FPerBoneInterpolationData> Data = BlendProfile->GetPerBoneInterpolationData(TargetSkeleton);
-
-	const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(BlendProfile->GetSkeleton(), TargetSkeleton);
-
 	const TArrayView<const FBoneIndexType> LODBoneIndexToSkeletonBoneIndexMap = KeyframeB->Pose.GetLODBoneIndexToSkeletonBoneIndexMap();
 	const int32 NumLODBones = LODBoneIndexToSkeletonBoneIndexMap.Num();
 
 	TArray<int32> LODBoneIndexToWeightIndexMap;
 	LODBoneIndexToWeightIndexMap.AddUninitialized(NumLODBones);
 
-	if (SkeletonRemapping.IsValid())
+	if (BlendProfile)
 	{
-		for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+		const USkeleton* TargetSkeleton = KeyframeB->Pose.GetSkeletonAsset();
+		TSharedPtr<IInterpolationIndexProvider::FPerBoneInterpolationData> Data = BlendProfile->GetPerBoneInterpolationData(TargetSkeleton);
+
+		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(BlendProfile->GetSkeleton(), TargetSkeleton);
+
+		if (SkeletonRemapping.IsValid())
 		{
-			const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
-			const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
-			LODBoneIndexToWeightIndexMap[LODBoneIndex] = SourceSkeletonBoneIndex.IsValid() ? BlendProfile->GetPerBoneInterpolationIndex(SourceSkeletonBoneIndex, TargetSkeleton, Data.Get()) : INDEX_NONE;
+			for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+			{
+				const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
+				const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = SourceSkeletonBoneIndex.IsValid() ? BlendProfile->GetPerBoneInterpolationIndex(SourceSkeletonBoneIndex, TargetSkeleton, Data.Get()) : INDEX_NONE;
+			}
+		}
+		else
+		{
+			for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+			{
+				const FSkeletonPoseBoneIndex SkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = BlendProfile->GetPerBoneInterpolationIndex(SkeletonBoneIndex, TargetSkeleton, Data.Get());
+			}
 		}
 	}
 	else
 	{
+		// If no blend profile is provided, we assume the provided bone data encompasses a full pose to be blended together 
+		// either using LOD based indexing or full skeleton indexing
+		check(BlendDataA->PerBoneBlendData.Num() >= NumLODBones);
 		for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
 		{
-			const FSkeletonPoseBoneIndex SkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
-			LODBoneIndexToWeightIndexMap[LODBoneIndex] = BlendProfile->GetPerBoneInterpolationIndex(SkeletonBoneIndex, TargetSkeleton, Data.Get());
+			if (bPerBoneDataUsesSkeletonIndex)
+			{
+				const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = TargetSkeletonBoneIndex.GetInt();
+			}
+			else
+			{
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = LODBoneIndex;
+			}
 		}
 	}
 
@@ -209,7 +275,7 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluation
 			{ 0, 1 },
 			{ OutputAttributes });
 
-		KeyframeA->Attributes.MoveFrom(OutputAttributes);
+		KeyframeB->Attributes.MoveFrom(OutputAttributes);
 	}
 
 	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));

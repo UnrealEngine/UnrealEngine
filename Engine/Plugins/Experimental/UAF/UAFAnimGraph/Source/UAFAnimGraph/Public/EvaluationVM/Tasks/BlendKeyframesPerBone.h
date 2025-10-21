@@ -25,7 +25,9 @@ class USkeleton;
  * back the result onto the stack.
  * Top = Top * ScaleFactor
  * 
- * If no blend profile is provided, this task behaves like FAnimNextBlendOverwriteKeyframeWithScaleTask
+ * If no blend profile is provided but the blend data contains valid per bone blend weights,
+ * it will try to use that data to blend each bone together with the assumption the provided data encompasses the full pose.
+ * If neither is provided. this task behaves like FAnimNextBlendOverwriteKeyframeWithScaleTask
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
@@ -36,6 +38,7 @@ struct FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask : public FAnimNextBle
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask)
 
 	static UE_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendData, float ScaleFactor);
+	static UE_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const FBlendSampleData& BlendData, float ScaleFactor, bool bPerBoneDataUsesSkeletonIndex);
 
 	// Task entry point
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
@@ -49,7 +52,9 @@ struct FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask : public FAnimNextBle
 	// An optional blend profile provides a blend weight per bone
 	const IBlendProfileInterface* BlendProfile = nullptr;
 
-	const USkeleton* SourceSkeleton = nullptr;
+	// True if the provided bone weight data uses the full skeleton bone set of the target skeleton for indexing instead of the current LOD's
+	// This is used to build the weight lookup map if no blend profile is used 
+	bool bPerBoneDataUsesSkeletonIndex = false;
 };
 
 /*
@@ -60,7 +65,10 @@ struct FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask : public FAnimNextBle
  * The result is pushed back onto the stack.
  * Top = Top + (Top-1 * ScaleFactor)
  * 
- * If no blend profile is provided, this task behaves like FAnimNextBlendAddKeyframeWithScaleTask
+ * If no blend profile is provided but the blend data contains valid per bone blend weights, 
+ * it will try to use that data to blend each bone together with the assumption the provided data encompasses the full pose. 
+ * If neither is provided, this task behaves like FAnimNextBlendAddKeyframeWithScaleTask
+ * 
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
@@ -71,6 +79,7 @@ struct FAnimNextBlendAddKeyframePerBoneWithScaleTask : public FAnimNextBlendAddK
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendAddKeyframePerBoneWithScaleTask)
 
 	static UE_API FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor);
+	static UE_API FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor, bool bPerBoneDataUsesSkeletonIndex);
 
 	// Task entry point
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
@@ -88,6 +97,10 @@ struct FAnimNextBlendAddKeyframePerBoneWithScaleTask : public FAnimNextBlendAddK
 	// The blend profile to use
 	// An optional blend profile provides a blend weight per bone
 	const IBlendProfileInterface* BlendProfile = nullptr;
+
+	// True if the provided bone weight data uses the full skeleton bone set of the target skeleton for indexing instead of the current LOD's
+	// This is used to build the weight lookup map if no blend profile is used 
+	bool bPerBoneDataUsesSkeletonIndex = false;
 };
 
 
