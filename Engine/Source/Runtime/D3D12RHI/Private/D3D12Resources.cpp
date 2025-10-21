@@ -1697,11 +1697,13 @@ void FD3D12DynamicRHI::RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdL
 				{
 					unimplemented();
 				}
+#if D3D12_RHI_RAYTRACING
 				else if (Resource->GetType() == RRT_RayTracingGeometry)
 				{
 					const FD3D12RayTracingGeometry* RayTracingGeometry = ResourceCast(static_cast<const FRHIRayTracingGeometry*>(Resource));
 					AddressesPtr[ResourceIndex] = RayTracingGeometry->GetGPUVirtualAddress(GPUIndex);
 				}
+#endif
 				else
 				{
 					checkNoEntry();
