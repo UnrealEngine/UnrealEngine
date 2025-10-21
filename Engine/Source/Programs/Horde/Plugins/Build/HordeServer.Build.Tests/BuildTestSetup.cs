@@ -123,6 +123,7 @@ namespace HordeServer.Tests
 
 			IConfiguration config = new ConfigurationBuilder().Build();
 			services.Configure<ServerSettings>(ConfigureSettings);
+			services.Configure<BuildServerConfig>(x => x.EnableJobTaskConformCheck = true);
 			services.AddSingleton<IConfiguration>(config);
 
 			services.AddHttpClient<RpcService>();

@@ -170,6 +170,11 @@ namespace HordeServer.Jobs
 			public TaskCompletionSource<CreateLeaseOptions?> LeaseSource { get; } = new TaskCompletionSource<CreateLeaseOptions?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			/// <summary>
+			/// Ignore the waiting agent when trying to assign a new queue item
+			/// </summary>
+			public bool Skip { get; set; }
+
+			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="agent">The agent waiting for a task</param>
@@ -610,7 +615,7 @@ namespace HordeServer.Jobs
 		/// <returns></returns>
 		bool TryAssignItemToWaiter(QueueItem item, QueueWaiter waiter)
 		{
-			if (item._assignTask == null && item.Batch.SessionId == null && waiter.Agent.Enabled && waiter.Agent.Leases.Count == 0 && waiter.Agent.IsInPool(item._poolId))
+			if (item._assignTask == null && item.Batch.SessionId == null && waiter.Agent.Enabled && waiter.Agent.Leases.Count == 0 && waiter.Agent.IsInPool(item._poolId) && !waiter.Skip)
 			{
 				Task startTask = new Task<Task>(() => TryCreateLeaseAsync(item, waiter, CancellationToken.None));
 				Task executeTask = startTask.ContinueWith(task => task, TaskScheduler.Default);
@@ -760,6 +765,29 @@ namespace HordeServer.Jobs
 			return CancelLeaseAsync(agent, JobId.Parse(task.JobId), JobStepBatchId.Parse(task.BatchId), cancellationToken);
 		}
 
+		private async Task<bool> AutoConformAgentAsync(IAgent agent, CancellationToken cancellationToken)
+		{
+			if (!_settings.CurrentValue.EnableJobTaskConformCheck)
+			{
+				return false;
+			}
+
+			if (!(_settings.CurrentValue.EnableConformTasks && _buildConfig.CurrentValue.EnableConformTasks))
+			{
+				return false;
+			}
+
+			// When a call to JobTaskSource.AssignLeaseAsync by the AgentService requests conform it will not be actioned
+			// by ConformTaskSource until the next iteration of AgentService.WaitForLeaseAsync. Make sure a job/batch is
+			// not assigned on that next iteration because it could take priority over the conform task.
+			if (agent.ConformAttemptCount is null or 0 && agent.RequestFullConform)
+			{
+				return true;
+			}
+
+			return await ConformUtilities.AutoConformAgentAsync(agent, _poolService, _buildConfig.CurrentValue, _logger, cancellationToken);
+		}
+
 		/// <summary>
 		/// Assign a new batch to be executed by the given agent
 		/// </summary>
@@ -780,6 +808,27 @@ namespace HordeServer.Jobs
 				.WithProperty("AgentId", agent.Id.ToString())
 				.WithProperty("LeaseId", leaseId.ToString())
 				.BeginScope();
+
+			bool conformRequested = await AutoConformAgentAsync(waiter.Agent, cancellationToken);
+			if (conformRequested)
+			{
+				// Won't be assigning a lease to this waiter
+				if (waiter.LeaseSource.TrySetResult(null))
+				{
+					_logger.LogInformation("Failed to assign job/batch to agent. Conform requested");
+
+					// Don't try to assign another item to this waiter to avoid duplicating a conform request
+					waiter.Skip = true;
+
+					// Clear out the assignment for this item, and try to reassign it
+					item._assignTask = null;
+					if (!item._removed)
+					{
+						AssignQueueItemToAnyWaiter(item);
+					}
+					return null;
+				}
+			}
 
 			_logger.LogInformation("Assigning job to waiter");
 

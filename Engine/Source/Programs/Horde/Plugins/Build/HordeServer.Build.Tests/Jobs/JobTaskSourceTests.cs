@@ -176,5 +176,41 @@ namespace HordeServer.Tests.Jobs
 
 			return fixture;
 		}
+
+		[TestMethod]
+		[DataRow(0, true, DisplayName = "Conform is requested when assigning JobTask and agent has low disk free space")]
+		[DataRow(1000, false, DisplayName = "Conform is not requested when assigning JobTask and agent has enough disk free space")]
+		public async Task AgentAssignLeaseWithConformCheckAsync(long diskFreeSpaceInMb, bool expectingConform)
+		{
+			// TODO Make workspace conform size an input parameter rather than be hardcoded in Fixture.PopulateAsync
+			// TODO Make setting EnableJobTaskConformCheck part of the test rather than set feature flag globally for all in BuildTestSetup.cs
+
+			Fixture fixture = await CreateFixtureAsync();
+			IPool pool = await CreatePoolAsync(new PoolConfig { Name = Fixture.PoolName, EnableAutoscaling = false, MinAgents = 0, NumReserveAgents = 0 });
+
+			IAgent agent = fixture.Agent1;
+			agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions { Enabled = true, ExplicitPools = [pool.Id] }));
+
+			List<string> properties = [$"{KnownPropertyNames.DiskFreeSpace}={diskFreeSpaceInMb * 1024 * 1024}"];
+			agent = Deref(await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(properties), null));
+
+			await JobTaskSource.TickAsync(CancellationToken.None);
+
+			Task<CreateLeaseOptions?> lease = Deref(await JobTaskSource.AssignLeaseAsync(agent, CancellationToken.None));
+			CreateLeaseOptions? leaseResult = await lease.WaitAsync(CancellationToken.None);
+
+			agent = Deref(await AgentService.GetAgentAsync(agent.Id));
+
+			if (expectingConform)
+			{
+				Assert.IsTrue(agent.RequestFullConform);
+				Assert.IsNull(leaseResult);
+			}
+			else
+			{
+				Assert.IsFalse(agent.RequestFullConform);
+				Assert.IsNotNull(leaseResult);
+			}
+		}
 	}
 }

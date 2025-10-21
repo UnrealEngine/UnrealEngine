@@ -65,11 +65,16 @@ namespace HordeServer.Tests
 
 			Dictionary<string, AgentConfig> agentTypes = new()
 			{
-				{ "Win64", new() { Pool = new PoolId(PoolName) } }
+				{ "Win64", new() { Pool = new PoolId(PoolName), Workspace = "Workspace1"} }
+			};
+
+			Dictionary<string, WorkspaceConfig> workspaceTypes = new()
+			{
+				{ "Workspace1", new () { Identifier = "Workspace1", ConformDiskFreeSpace = 500 } }
 			};
 
 			StreamId streamId = new StreamId("ue5-main");
-			StreamConfig streamConfig = new StreamConfig { Id = streamId, Name = "//UE5/Main", Tabs = tabs, Templates = templates, AgentTypes = agentTypes };
+			StreamConfig streamConfig = new StreamConfig { Id = streamId, Name = "//UE5/Main", Tabs = tabs, Templates = templates, AgentTypes = agentTypes, WorkspaceTypes = workspaceTypes };
 
 			ProjectId projectId = new ProjectId("ue5");
 			ProjectConfig projectConfig = new ProjectConfig { Id = projectId, Name = "UE5", Streams = new List<StreamConfig> { streamConfig } };
