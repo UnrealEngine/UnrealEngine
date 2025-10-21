@@ -350,7 +350,7 @@ void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::UAF::FKeyframeS
 		}
 	}
 
-#if ENABLE_VISUAL_LOG
+#if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())
 	{
 		constexpr float DebugDrawScale = 1.f;
@@ -414,7 +414,7 @@ void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::UAF::FKeyframeS
 				FColor::Green.WithAlpha(DebugAlpha), TEXT(""));
 		}
 	}
-#endif // ENABLE_VISUAL_LOG
+#endif // ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 }
 
 void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>& Keyframe, const FVector& RotationAxisVector) const
@@ -512,7 +512,7 @@ void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>&
 					PoseTransforms[LegRootIndex].Rotation = PoseTransforms[LegRootIndex].Rotation * LocalRootRotationDiff;
 					
 
-#if ENABLE_VISUAL_LOG
+#if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 					if (FVisualLogger::IsRecording())
 					{
 						const float DebugDrawScale = 10.0f;
@@ -527,7 +527,7 @@ void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>&
 						UE_VLOG_ARROW(InstanceData->HostObject, "OrientationWarping", Display, FootWorldTransformOriginal.GetLocation(), FootWorldTransformTarget.GetLocation(), FColor::Magenta, TEXT(""));
 						UE_VLOG_SPHERE(InstanceData->HostObject, "OrientationWarping", Display, FootWorldTransformSolved.GetTranslation(), DebugDrawSpehereRadius, FColor::Yellow, TEXT(""));
 					}
-#endif
+#endif // ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 				}
 			}
 		}
