@@ -30,6 +30,12 @@ bool FOnlinePurchaseSteam::IsAllowedToPurchase(const FUniqueNetId& UserId)
 	return true;
 }
 
+bool FOnlinePurchaseSteam::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error)
+{	
+	Error = FOnlineError(EOnlineErrorResult::Success);
+	return true;
+}
+
 void FOnlinePurchaseSteam::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate)
 {
 	if(!ServerLink.IsValid())

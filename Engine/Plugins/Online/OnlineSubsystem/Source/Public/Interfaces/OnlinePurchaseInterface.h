@@ -264,6 +264,17 @@ public:
 	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId) = 0;
 
 	/**
+	 * Determine if user is allowed to purchase from store
+	 *
+	 * @param UserId user initiating the request
+	 * 
+	 * @param Error an error result indicating why the the user isn't allowed when relevant and avaialable.
+	 *
+	 * @return true if user can make a purchase
+	 */
+	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error) = 0;
+
+	/**
 	 * Initiate the checkout process for purchasing offers via payment
 	 *
 	 * @param UserId user initiating the request
