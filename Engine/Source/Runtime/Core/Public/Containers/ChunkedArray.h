@@ -190,6 +190,18 @@ public:
 	 * @param Item	The item to add
 	 * @return		Index to the new item
 	 */
+	int32 AddElement(ElementType&& Item)
+	{
+		new(*this) ElementType(MoveTempIfPossible(Item));
+		return this->NumElements - 1;
+	}
+
+	/**
+	 * Adds a new item to the end of the chunked array.
+	 *
+	 * @param Item	The item to add
+	 * @return		Index to the new item
+	 */
 	int32 AddElement( const ElementType& Item )
 	{
 		new(*this) ElementType(Item);
