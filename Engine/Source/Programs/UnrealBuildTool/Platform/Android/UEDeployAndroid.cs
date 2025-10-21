@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -1715,10 +1716,11 @@ namespace UnrealBuildTool
 
 			string PlatformHostName = GetPlatformNDKHostName();
 
-			string VersionFileName = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "toolchains", "llvm", "prebuilt", PlatformHostName, "AndroidVersion.txt");
-			System.IO.StreamReader VersionFile = new System.IO.StreamReader(VersionFileName);
-			string LibsVersion = VersionFile.ReadLine()!;
-			VersionFile.Close();
+			string LibsVersion = ToolChain.GetClangVersionString();
+			if (ToolChain.GetNdkVersionInt() >= 270000)
+			{
+				LibsVersion = ToolChain.GetClangVersionMajor().ToString(CultureInfo.InvariantCulture);
+			}
 
 			string SanitizerLib = String.IsNullOrEmpty(SanitizerFullLibName) ?
 				String.Empty :
@@ -1732,12 +1734,12 @@ namespace UnrealBuildTool
 					Directory.CreateDirectory(LibDestDir);
 
 					string LibDestFilePath = Path.Combine(LibDestDir, SanitizerFullLibName);
-					Logger.LogInformation("Copying asan lib from {SanitizerLib} to {LibDestFilePath}", SanitizerLib, LibDestFilePath);
+					Logger.LogInformation("Copying {LibName} lib from {SanitizerLib} to {LibDestFilePath}", LibName, SanitizerLib, LibDestFilePath);
 					File.Copy(SanitizerLib, LibDestFilePath, true);
 				}
 				else
 				{
-					throw new BuildException("No asan lib found in {0}", SanitizerLib);
+					throw new BuildException("No {0} lib found in {1}", LibName, SanitizerLib);
 				}
 			}
 

@@ -347,10 +347,10 @@ namespace UnrealBuildTool
 			return NDKVersionInt;
 		}
 
-		public ulong GetNdkVersionInt()
-		{
-			return NDKVersionInt;
-		}
+		public ulong GetNdkVersionInt() => NDKVersionInt;
+
+		public int GetClangVersionMajor() => ClangVersionMajor;
+
 
 		class MinMax
 		{
@@ -359,6 +359,7 @@ namespace UnrealBuildTool
 			internal int MaxPlatform = -1;
 		}
 		static ConcurrentDictionary<string, Lazy<MinMax>> CachedMinMax = [];
+
 
 		private bool ReadMinMaxPlatforms(string PlatformsFilename, out int MinPlatform, out int MaxPlatform)
 		{
