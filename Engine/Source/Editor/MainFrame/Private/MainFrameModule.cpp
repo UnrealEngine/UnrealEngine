@@ -51,11 +51,6 @@
 DEFINE_LOG_CATEGORY(LogMainFrame);
 #define LOCTEXT_NAMESPACE "FMainFrameModule"
 
-TStrongObjectPtr<UHomeScreenWeb> FMainFrameModule::WebObject = nullptr;
-TSharedPtr<IWebBrowserWindow> FMainFrameModule::WebBrowserWindow = nullptr;
-TSharedPtr<SWebBrowser> FMainFrameModule::WebBrowser = nullptr;
-TSharedPtr<FTabManager> FMainFrameModule::HomeScreenTabManager = nullptr;
-
 namespace UE::Editor::HomeScreen
 {
 	static FAutoConsoleVariable CVarEnableHomeScreen(
@@ -100,14 +95,19 @@ const FText StaticGetApplicationTitle( const bool bIncludeGameName )
 /* FProjectDialogProvider
  *****************************************************************************/
 
-void FProjectDialogProvider::Register()
+void FProjectDialogProvider::Register(FMainFrameModule* InMainFrameModule)
 {
 	IModularFeatures::Get().RegisterModularFeature(IEditorMainFrameProvider::GetModularFeatureName(), this);
+	if (InMainFrameModule != nullptr)
+	{
+		MainFrameModulePtr = InMainFrameModule;
+	}
 }
 
 void FProjectDialogProvider::UnRegister()
 {
 	IModularFeatures::Get().UnregisterModularFeature(IEditorMainFrameProvider::GetModularFeatureName(), this);
+	MainFrameModulePtr = nullptr;
 }
 
 bool FProjectDialogProvider::IsRequestingMainFrameControl() const
@@ -150,7 +150,10 @@ TSharedRef<SWidget> FProjectDialogProvider::CreateMainFrameContentWidget() const
 {
 	if (UE::Editor::HomeScreen::IsHomeScreenEnabled())
 	{
-		return FMainFrameModule::CreateHomeScreenWidget({});
+		if (MainFrameModulePtr != nullptr)
+		{
+			return MainFrameModulePtr->CreateHomeScreenWidget({});
+		}
 	}
 
 	return FGameProjectGenerationModule::Get().CreateGameProjectDialog(/*bAllowProjectOpening=*/true, /*bAllowProjectCreate=*/true);
@@ -636,7 +639,7 @@ void FMainFrameModule::StartupModule( )
 
 	MRUFavoritesList = NULL;
 
-	ProjectDialogProvider.Register();
+	ProjectDialogProvider.Register(this);
 
 	ensureMsgf(!IsRunningGame(), TEXT("The MainFrame module should only be loaded when running the editor.  Code that extends the editor, adds menu items, etc... should not run when running in -game mode or in a non-WITH_EDITOR build"));
 	MainFrameHandler = MakeShareable(new FMainFrameHandler);
@@ -664,7 +667,7 @@ void FMainFrameModule::StartupModule( )
 	if (UE::Editor::HomeScreen::IsHomeScreenEnabled())
 	{
 		FGlobalTabmanager::Get()->RegisterTabSpawner(
-			"HomeScreen", FOnSpawnTab::CreateStatic(&FMainFrameModule::SpawnHomeScreenWindow))
+			"HomeScreen", FOnSpawnTab::CreateRaw(this, &FMainFrameModule::SpawnHomeScreenWindow))
 			.SetAutoGenerateMenuEntry(false)
 			.SetMenuType(ETabSpawnerMenuType::Hidden)
 			.SetDisplayName(FText::GetEmpty());
@@ -930,12 +933,12 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 	HomeScreenTabManager->SetAllowWindowMenuBar(true);
 	FToolMenuContext EmptyContext;
 	FMainFrameModule::Get().MakeMainMenu(HomeScreenTabManager, "HomeScreen.MainMenu", EmptyContext);
-	HomeScreenTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateStatic([] (TSharedRef<SDockTab>) { HomeScreenTabManager.Reset(); }));
+	HomeScreenTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this] (TSharedRef<SDockTab>) { HomeScreenTabManager.Reset(); }));
 
 	HomeScreenTab->SetTabIcon(FAppStyle::Get().GetBrush("HomeScreen.Home"));
 
 	// This will create the necessary object and widgets needed for the HomeScreen and return a newly created one or NullWidget if something went wrong
-	HomeScreenTab->SetContent(FMainFrameModule::CreateHomeScreenWidget(HomeScreenTab));
+	HomeScreenTab->SetContent(CreateHomeScreenWidget(HomeScreenTab));
 
 	return HomeScreenTab;
 }

@@ -24,7 +24,7 @@ class UHomeScreenWeb;
 class FProjectDialogProvider : public IEditorMainFrameProvider
 {
 public:
-	void Register();
+	void Register(class FMainFrameModule* InMainFrameModule);
 	void UnRegister();
 
 	//~ Begin IEditorMainFrameProvider interface
@@ -32,6 +32,9 @@ public:
 	virtual FMainFrameWindowOverrides GetDesiredWindowConfiguration() const override;
 	virtual TSharedRef<SWidget> CreateMainFrameContentWidget() const override;
 	//~ End IEditorMainFrameProvider interface
+	
+private:
+	FMainFrameModule* MainFrameModulePtr = nullptr;
 };
 
 /**
@@ -224,13 +227,13 @@ public:
 	/** Get the size of the project browser window */
 	static FVector2D GetProjectBrowserWindowSize() { return FVector2D(1206, 822); }
 
-	// Spawns the home screen tab
-	static TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
-
 	// Create the home screen widget
-	static TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab);
+	TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab);
 
 private:
+
+	// Spawns the home screen tab
+	TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
 
 	// Handles the level editor module starting to recompile.
 	void HandleLevelEditorModuleCompileStarted( bool bIsAsyncCompile );
@@ -330,15 +333,15 @@ private:
 	bool bIsReCreatingDefaultLayoutAsFallback = false;
 
 	// Bridge object for browser navigation
-	static TStrongObjectPtr<UHomeScreenWeb> WebObject;
+	TStrongObjectPtr<UHomeScreenWeb> WebObject = nullptr;
 
 	// Web browser window instance
-	static TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = nullptr;
 
 	// Web browser widget instance
-	static TSharedPtr<SWebBrowser> WebBrowser;
+	TSharedPtr<SWebBrowser> WebBrowser = nullptr;
 
 	// Holds the tab manager that manages the HomeScreen tab.
-    static TSharedPtr<FTabManager> HomeScreenTabManager;
+	TSharedPtr<FTabManager> HomeScreenTabManager = nullptr;
 
 };
