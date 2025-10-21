@@ -297,7 +297,7 @@ void DenoiserTemporalCS(
 	{
 	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1 && !NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING
 		// We can load directly from LDS when downsampling is disabled
-		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
+		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.y + SHARED_TILE_BORDER][GroupThreadId.x + SHARED_TILE_BORDER];
 		ResolvedLighting = UnpackDiffuseAndSpecular(PackedLighting);
 	#else
 		half3 CenterDiffuse = ResolvedDiffuseLighting[ScreenCoord];
