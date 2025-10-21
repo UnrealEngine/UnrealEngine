@@ -7,6 +7,8 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
+
+#include "FastGeoStreamingModule.h"
 #include "PrimitiveSceneInfo.h"
 #include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "Compute/PCGComputeCommon.h"
@@ -74,6 +76,12 @@ void FPCGPrimitiveFactoryFastGeoPISMC::Initialize(FParameters&& InParameters)
 
 bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 {
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
+	{
+		UE_LOG(LogPCG, Warning, TEXT("FPCGPrimitiveFactoryFastGeoPISMC: FastGeoStreaming plugin is not enabled, no primitives will be spawned."));
+		return true;
+	}
+
 	IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
 	if (!ExecutionSource)
 	{

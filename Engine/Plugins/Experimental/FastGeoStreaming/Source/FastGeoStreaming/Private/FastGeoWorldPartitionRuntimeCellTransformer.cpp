@@ -2,6 +2,7 @@
 
 #include "FastGeoWorldPartitionRuntimeCellTransformer.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "FastGeoStreamingModule.h"
 
 #if WITH_EDITOR
 #include "CoreMinimal.h"
@@ -182,11 +183,11 @@ FAutoConsoleVariableRef UFastGeoWorldPartitionRuntimeCellTransformer::CVarIsDebu
 	TEXT("Set to true to enable FastGeoStreaming transformer debug mode (used in PIE and at cook time)."),
 	ECVF_Default);
 
-bool UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoEnabled = true;
-FAutoConsoleVariableRef UFastGeoWorldPartitionRuntimeCellTransformer::CVarIsFastGeoEnabled(
-	TEXT("FastGeo.Enable"),
-	UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoEnabled,
-	TEXT("Set to false to disable FastGeoStreaming (used in PIE and at cook time)."),
+bool UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled = true;
+FAutoConsoleVariableRef UFastGeoWorldPartitionRuntimeCellTransformer::CVarIsFastGeoTransformerEnabled(
+	TEXT("FastGeo.EnableTransformer"),
+	UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled,
+	TEXT("Set to false to disable FastGeo cell transformer (used in PIE and at cook time). Has no effect if FastGeo.Enable is false."),
 	ECVF_Default);
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::BeginDestroy()
@@ -282,7 +283,7 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 {
 	TGuardValue<bool> Guard(FFastGeoTransformResult::ShouldReport, IsDebugMode());
 
-	if (!UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoEnabled)
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled() || !UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled)
 	{
 		return;
 	}

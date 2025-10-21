@@ -4,6 +4,7 @@
 #include "FastGeoComponentCluster.h"
 #include "FastGeoHLOD.h"
 #include "FastGeoComponent.h"
+#include "FastGeoStreamingModule.h"
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoLog.h"
@@ -168,6 +169,11 @@ void UFastGeoContainer::Register()
 		return;
 	}
 #endif
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
+	{
+		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Register() ignored because FastGeo is disabled."));
+		return;
+	}
 
 	if (!bIsRegistered)
 	{

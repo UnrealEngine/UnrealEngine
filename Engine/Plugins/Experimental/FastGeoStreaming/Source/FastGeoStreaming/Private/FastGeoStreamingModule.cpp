@@ -5,10 +5,18 @@
 #include "FastGeoStaticMeshComponent.h"
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoWorldSubsystem.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "Engine/World.h"
 
 IMPLEMENT_MODULE(FFastGeoStreamingModule, FastGeoStreaming);
+
+bool FFastGeoStreamingModule::bIsFastGeoEnabled = true;
+FAutoConsoleVariableRef FFastGeoStreamingModule::CVarIsEnabled(
+	TEXT("FastGeo.Enable"),
+	FFastGeoStreamingModule::bIsFastGeoEnabled,
+	TEXT("Set to false to disable FastGeo (used in PIE and at cook time)."),
+	ECVF_Default | ECVF_ReadOnly);
 
 void FFastGeoStreamingModule::StartupModule()
 {
@@ -31,6 +39,11 @@ void FFastGeoStreamingModule::ShutdownModule()
 	IStaticMeshComponent::RemoveImplementer(UFastGeoContainer::StaticClass());
 
 	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(Handle_OnWorldPreSendAllEndOfFrameUpdates);
+}
+
+bool FFastGeoStreamingModule::IsFastGeoEnabled()
+{
+	return bIsFastGeoEnabled;
 }
 
 void FFastGeoStreamingModule::OnWorldPreSendAllEndOfFrameUpdates(UWorld* InWorld)

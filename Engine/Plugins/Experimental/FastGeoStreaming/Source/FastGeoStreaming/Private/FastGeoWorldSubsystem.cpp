@@ -3,6 +3,7 @@
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoContainer.h"
 #include "FastGeoPrimitiveComponent.h"
+#include "FastGeoStreamingModule.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Streaming/LevelStreamingDelegates.h"
 #include "Engine/Engine.h"
@@ -82,6 +83,11 @@ bool UFastGeoWorldSubsystem::IsFastGeoVisible()
 
 UFastGeoWorldSubsystem::UFastGeoWorldSubsystem()
 {
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
+	{
+		return;
+	}
+
 #if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
 
 	auto UpdatePrimitivesColor = []()
@@ -142,6 +148,11 @@ UFastGeoWorldSubsystem::UFastGeoWorldSubsystem()
 
 UFastGeoWorldSubsystem::~UFastGeoWorldSubsystem()
 {
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
+	{
+		return;
+	}
+
 #if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
 	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<UFastGeoWorldSubsystem>(this))
 	{
@@ -152,7 +163,7 @@ UFastGeoWorldSubsystem::~UFastGeoWorldSubsystem()
 
 bool UFastGeoWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
-	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+	return FFastGeoStreamingModule::IsFastGeoEnabled() && (WorldType == EWorldType::Game || WorldType == EWorldType::PIE);
 }
 
 void UFastGeoWorldSubsystem::PostInitialize()

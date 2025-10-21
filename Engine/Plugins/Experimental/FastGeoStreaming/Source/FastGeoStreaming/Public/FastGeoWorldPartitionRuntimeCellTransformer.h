@@ -218,9 +218,9 @@ protected:
 
 #if WITH_EDITOR
 	static bool IsDebugModeEnabled;
-	static bool IsFastGeoEnabled;
+	static bool IsFastGeoTransformerEnabled;
 	static FAutoConsoleVariableRef CVarIsDebugModeEnabled;
-	static FAutoConsoleVariableRef CVarIsFastGeoEnabled;
+	static FAutoConsoleVariableRef CVarIsFastGeoTransformerEnabled;
 #endif
 
 #if WITH_EDITORONLY_DATA

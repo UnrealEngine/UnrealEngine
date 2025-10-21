@@ -5,6 +5,7 @@
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
+class FAutoConsoleVariableRef;
 class UWorld;
 
 class FFastGeoStreamingModule : public IModuleInterface
@@ -16,9 +17,14 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
+	FASTGEOSTREAMING_API static bool IsFastGeoEnabled();
+
 private:
 	void OnWorldPreSendAllEndOfFrameUpdates(UWorld* InWorld);
 
 private:
 	FDelegateHandle Handle_OnWorldPreSendAllEndOfFrameUpdates;
+
+	static bool bIsFastGeoEnabled;
+	static FAutoConsoleVariableRef CVarIsEnabled;
 };
