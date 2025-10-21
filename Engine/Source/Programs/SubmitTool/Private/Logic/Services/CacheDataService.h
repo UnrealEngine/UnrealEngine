@@ -19,8 +19,8 @@ public:
 
 	virtual FString GetIntegrationFieldValue(const FString& InCLId, const FString& InIntegrationFieldId) const override { return FString(); }
 	virtual void SetIntegrationFieldValue(const FString& InCLId, const FString& InIntegrationFieldId, const FString& InValue) { }
-	virtual FDateTime GetLastShelveOperationTime(const FString& InCLId) const { return FDateTime::MinValue(); }
-	virtual void SetLastShelveOperationTime(const FString& InCLId, const FDateTime& InDateTime) { }
+	virtual FDateTime GetLastKnownShelfUpToDate(const FString& InCLId) const { return FDateTime::MinValue(); }
+	virtual void SetLastShelfKnownUpToDate(const FString& InCLId, const FDateTime& InDateTime) { }
 
 	virtual void SaveCacheToDisk() { }
 
@@ -39,8 +39,8 @@ public:
 
 	virtual FString GetIntegrationFieldValue(const FString& InCLId, const FString& InIntegrationFieldId) const override;
 	virtual void SetIntegrationFieldValue(const FString& InCLId, const FString& InIntegrationFieldId, const FString& InValue);
-	virtual FDateTime GetLastShelveOperationTime(const FString& InCLId) const;
-	virtual void SetLastShelveOperationTime(const FString& InCLId, const FDateTime& InDateTime);
+	virtual FDateTime GetLastKnownShelfUpToDate(const FString& InCLId) const;
+	virtual void SetLastShelfKnownUpToDate(const FString& InCLId, const FDateTime& InDateTime);
 
 	virtual void SaveCacheToDisk();
 

@@ -24,6 +24,7 @@
 #include "Models/SubmitToolUserPrefs.h"
 #include "Telemetry/TelemetryService.h"
 #include "Parameters/SubmitToolParameters.h"
+#include "SubmitToolUtils.h"
 
 FPreflightService::FPreflightService(
 	const FHordeParameters& InSettings,
@@ -37,9 +38,6 @@ FPreflightService::FPreflightService(
 	LastErrorMessage(TEXT(""))
 {
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPreflightService::Tick));
-
-	DeleteShelveCallback = FSourceControlOperationComplete::CreateRaw(this, &FPreflightService::OnDeleteShelveOperationComplete);
-	CreateShelveCallback = FSourceControlOperationComplete::CreateRaw(this, &FPreflightService::OnCreateShelveOperationComplete);
 
 	PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTagOfSubtype(TEXT("preflight"));
 }
@@ -60,57 +58,11 @@ bool FPreflightService::Tick(float DeltaTime)
 			// Do nothing, wait for someone to press the "Start" preflight button
 			break;
 
-			//////////////////////////////////////////////////
-		case EPreflightServiceState::RequestDeleteShelve:
-
-			if(ChangelistService->GetFilesInCL().Num() == 0)
+		case EPreflightServiceState::WaitingForShelf:
+			if (ChangelistService->IsShelfReady())
 			{
-				LastErrorMessage = TEXT("Missing local files!  We can't update the shelved files!");
-				State = EPreflightServiceState::Error;
+				State = EPreflightServiceState::StartPreflight;
 			}
-			else if(ChangelistService->HasShelvedFiles())
-			{
-				EDialogFactoryResult DialogResult = static_cast<EDialogFactoryResult>(ShowRecreateShelveDialog());
-				if(DialogResult == EDialogFactoryResult::FirstButton)
-				{
-					UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Deleting shelved files"));
-					State = EPreflightServiceState::WaitingForDeleteShelve;
-					bCheckShelveInstead = false;
-					ChangelistService->DeleteShelvedFiles(DeleteShelveCallback);
-				}
-				else if(DialogResult == EDialogFactoryResult::SecondButton)
-				{
-					UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Using existing shelved files"));
-					bCheckShelveInstead = true;
-					State = EPreflightServiceState::StartPreflight;
-				}
-				else
-				{
-					UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Request cancelled"));
-					State = EPreflightServiceState::Idle;
-				}
-			}
-			else
-			{
-				State = EPreflightServiceState::RequestCreateShelve;
-			}
-			break;
-
-			//////////////////////////////////////////////////
-		case EPreflightServiceState::WaitingForDeleteShelve:
-			// Do nothing, wait for the delete shelve callback
-			break;
-
-			//////////////////////////////////////////////////
-		case EPreflightServiceState::RequestCreateShelve:
-			UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Creating shelved files..."));
-			State = EPreflightServiceState::WaitingForCreateShelve;
-			ChangelistService->CreateShelvedFiles(CreateShelveCallback);
-			break;
-
-			//////////////////////////////////////////////////
-		case EPreflightServiceState::WaitingForCreateShelve:
-			// Do nothing, wait for the create shelve callback
 			break;
 
 			//////////////////////////////////////////////////
@@ -167,7 +119,11 @@ void FPreflightService::RequestPreflight(const FString InTemplate)
 		{
 			TemplateId = InTemplate;
 			UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Requesting..."));
-			State = EPreflightServiceState::RequestDeleteShelve;
+			
+			TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+			
+			ChangelistService->EnsureShelfIsCurrent();
+			State = EPreflightServiceState::WaitingForShelf;
 		}
 		else
 		{
@@ -549,7 +505,6 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 	UnlinkedPFRequest->ProcessRequest();
 }
 
-
 void FPreflightService::StartPreflight()
 {
 	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths(true);
@@ -585,48 +540,6 @@ void FPreflightService::StartPreflight()
 	else
 	{
 		LastErrorMessage = TEXT("Missing INI preflight settings");
-		State = EPreflightServiceState::Error;
-	}
-}
-
-void FPreflightService::OnDeleteShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
-{
-	if(State == EPreflightServiceState::WaitingForDeleteShelve)
-	{
-		if(Result == ECommandResult::Type::Succeeded)
-		{
-			State = EPreflightServiceState::RequestCreateShelve;
-		}
-		else
-		{
-			LastErrorMessage = TEXT("Unable to delete shelve for preflight");
-			State = EPreflightServiceState::Error;
-		}
-	}
-	else
-	{
-		LastErrorMessage = TEXT("Received delete shelve callback when not waiting for it");
-		State = EPreflightServiceState::Error;
-	}
-}
-
-void FPreflightService::OnCreateShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
-{
-	if(State == EPreflightServiceState::WaitingForCreateShelve)
-	{
-		if(Result == ECommandResult::Type::Succeeded)
-		{
-			State = EPreflightServiceState::StartPreflight;
-		}
-		else
-		{
-			LastErrorMessage = TEXT("Unable to create shelve for preflight");
-			State = EPreflightServiceState::Error;
-		}
-	}
-	else
-	{
-		LastErrorMessage = TEXT("Received create shelve callback when not waiting for it");
 		State = EPreflightServiceState::Error;
 	}
 }
@@ -778,19 +691,6 @@ void FPreflightService::RefreshStreamName()
 	}
 }
 
-EDialogFactoryResult FPreflightService::ShowRecreateShelveDialog() const
-{
-	if(ModelInterface->GetMainTab().IsValid() && ModelInterface->GetMainTab().Pin()->GetParentWindow().IsValid())
-	{
-		ModelInterface->GetMainTab().Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
-	}
-
-	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Recreate shelved files?"), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()));
-	const FText TextDescription = FText::FromString(TEXT("There are already shelved files in this changelist.\n\nDo you want to delete and recreate your shelf from the latest changes in your local files for use in the preflight?"));
-
-	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Re-shelve files"), TEXT("Use existing Shelve"), TEXT("Cancel") });
-}
-
 EDialogFactoryResult FPreflightService::ShowUpdatePreflightTagDialog() const
 {
 	if(ModelInterface->GetMainTab().IsValid() && ModelInterface->GetMainTab().Pin()->GetParentWindow().IsValid())
@@ -801,33 +701,5 @@ EDialogFactoryResult FPreflightService::ShowUpdatePreflightTagDialog() const
 	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Newer preflight available"), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()));
 	const FText TextDescription = FText::FromString(FString::Printf(TEXT("There is a newer preflight for this changelist:\n<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s - %s</>\n\nDo you want to update the #preflight tag?"), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID, *HordePreflights->PreflightList[0].Name, *HordePreflights->PreflightList[0].ID));
 
-	TSharedPtr<SHorizontalBox> AutoUpdate = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SCheckBox)
-				.IsChecked_Lambda([]() { return FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([](ECheckBoxState InNewState)
-					{
-						FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight = InNewState == ECheckBoxState::Checked;
-					})
-		]
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-				.IsFocusable(false)
-				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight = !FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight; return FReply::Handled(); })
-				[
-					SNew(STextBlock)
-						.Justification(ETextJustify::Left)
-						.MinDesiredWidth(60)
-						.Text(FText::FromString(TEXT("Always update, Don't ask again")))
-				]
-		];
-
-	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") }, AutoUpdate);
+	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") }, FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight, FText::FromString(TEXT("Always update, Don't ask again"))));
 }

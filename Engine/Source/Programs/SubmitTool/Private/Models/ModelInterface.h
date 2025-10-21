@@ -265,7 +265,7 @@ private:
 
 		ValidationService->InvalidateForChanges(InChangeType);
 	}
-	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators, TFunction<void(void)> ValidationFunc) const;
+	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const;
 	void RefreshStateBasedOnFiles();
 	void OnChangelistReady(bool bIsValid);
 	void RevertUnchangedAndSubmit();

@@ -29,6 +29,12 @@ struct FSubmitToolUserPrefs
 
 	UPROPERTY()
 	bool bAutoUpdatePreflight = false;
+	
+	UPROPERTY()
+	bool bAutoCreateShelf = false;
+	
+	UPROPERTY()
+	bool bAutoStompShelf = false;
 
 	UPROPERTY()
 	FVector2D WindowPosition = FVector2D();

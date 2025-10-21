@@ -64,18 +64,18 @@ void FCacheDataService::SaveCacheToDisk()
 	SaveToFile(FConfiguration::SubstituteAndNormalizeFilename(Parameters.CacheFile));
 }
 
-FDateTime FCacheDataService::GetLastShelveOperationTime(const FString& InCLId) const
+FDateTime FCacheDataService::GetLastKnownShelfUpToDate(const FString& InCLId) const
 {
 	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
 	Data.LastAccessed = FDateTime::UtcNow();
-	return Data.LastShelveOperation;
+	return Data.LastShelfIsUpToDate;
 }
 
-void FCacheDataService::SetLastShelveOperationTime(const FString& InCLId, const FDateTime& InDateTime)
+void FCacheDataService::SetLastShelfKnownUpToDate(const FString& InCLId, const FDateTime& InDateTime)
 {
 	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
 	Data.LastAccessed = FDateTime::UtcNow();
-	Data.LastShelveOperation = InDateTime;
+	Data.LastShelfIsUpToDate = InDateTime;
 }
 
 void FCacheDataService::LoadFromFile(const FString& InFilePath)

@@ -121,7 +121,7 @@ public:
 	virtual const FString GetCurrentStreamName() = 0;
 	virtual const size_t GetDepotStreamLength(const FString& InDepotName) = 0;
 	virtual const FAuthTicket& GetAuthTicket() = 0;
-
+	virtual bool IsBusy() const = 0;
 
 	template<typename T>
 	UE::Tasks::TTask<FSCCResultRetVal<T>> RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FOnSCCCommandCompleteRetVal<T> InCompleteCallback, TArray<FSharedBuffer>* OutData = nullptr)

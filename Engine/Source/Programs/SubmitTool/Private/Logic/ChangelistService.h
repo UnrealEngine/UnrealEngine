@@ -96,6 +96,10 @@ public:
 		return ActiveP4Operations.Num() > 0;
 	}
 
+	bool IsShelfReady() const
+	{
+		return bIsShelfReady;
+	}
 
 	void Init();
 	void Submit(const FString& InDescriptionAddendum = TEXT(""), const FSourceControlOperationComplete& OnSubmitComplete = FSourceControlOperationComplete());
@@ -105,6 +109,9 @@ public:
 	void SendCLDescriptionToP4(EConcurrency::Type Concurrency = EConcurrency::Asynchronous, FOnP4OperationCompleteDelegate InCallback = nullptr);
 	void DeleteShelvedFiles(const FSourceControlOperationComplete& OnDeleteComplete);
 	void CreateShelvedFiles(const FSourceControlOperationComplete& OnCreateComplete);
+	void UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(bool)> OnComplete = nullptr);
+	void CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete);
+	void EnsureShelfIsCurrent();
 	bool P4Tick(float DeltaTime);
 
 	bool IsP4OperationRunning(FName OperationName = FName());
@@ -145,7 +152,8 @@ private:
 	TArray<FString> ShelvedFilesDepotPaths;
 	// Map filled once by GetOpenFilesInChangelists which is more efficient than a FUpdatePendingChangelistsStatus operation for all states for all pending changelists.
 	TMap<FString, FString> OpenFilesInChangelists;
-
+	bool bIsShelfReady = false;
+	UE::Tasks::FTask DiffTask;
 	void FindInitialChangelistsAsync();
 
 	void WaitForInitialP4RunTasks();

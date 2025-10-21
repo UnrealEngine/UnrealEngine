@@ -138,12 +138,12 @@ void FValidatorBase::StartValidation()
 					Message.Append(Definition->NotEnoughMemoryMessage);
 					Message.Appendf(TEXT("\nAvailable memory: %llu GB\nRequired memory: %d GB"), MemoryStats.AvailablePhysical / 1024 / 1024 / 1024, Definition->MinMemoryGBRequired);
 					const FString FinalMessage = FString::Format(Message.ToString(), PreflightService->GetFormatParameters(Definition->PreflightTemplate));
-					LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *FinalMessage));
 
 					TArray<FString> Buttons{ TEXT("Request Preflight"), TEXT("Try anyway"), TEXT("Close") };
 					EDialogFactoryResult Result = FDialogFactory::ShowDialog(FText::FromString(GetValidatorName() + TEXT(" - Not Enough Memory")), FText::FromString(FinalMessage), Buttons, nullptr, [this](size_t InIdx) { return InIdx != 0 || !Definition->PreflightTemplate.IsEmpty(); });
 					if (Result != EDialogFactoryResult::SecondButton)
 					{
+						LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *FinalMessage));
 						if (Result == EDialogFactoryResult::FirstButton)
 						{
 							PreflightService->RequestPreflight(Definition->PreflightTemplate);
@@ -227,12 +227,18 @@ void FValidatorBase::Tick(float InDeltaTime)
 
 bool FValidatorBase::CanStartTask() const
 {
-	if (!Definition->PreflightTemplate.IsEmpty())
-	{
-		return ServiceProvider.Pin()->GetService<FPreflightService>()->GetIsHordeInformationReady();
+	bool bCanRun = true;
+	if (Definition->bRequireShelveOperation)
+	{		
+		bCanRun &= ServiceProvider.Pin()->GetService<FChangelistService>()->IsShelfReady();
 	}
 
-	return true;
+	if (!Definition->PreflightTemplate.IsEmpty())
+	{
+		bCanRun &= ServiceProvider.Pin()->GetService<FPreflightService>()->GetIsHordeInformationReady();
+	}
+
+	return bCanRun;
 }
 
 bool FValidatorBase::Activate()
@@ -294,20 +300,39 @@ const FString FValidatorBase::GetStatusText() const
 	const FString StateStr = StaticEnum<EValidationStates>()->GetNameStringByValue(static_cast<int64>(State))
 		.Replace(TEXT("_"), TEXT(" "));
 
-	if (State == EValidationStates::Skipped || State == EValidationStates::Not_Run || State == EValidationStates::Not_Applicable)
+	FString AdditionalInformation;
+
+	if (State == EValidationStates::Queued)
 	{
-		return StateStr;
+		if (Definition->bRequireShelveOperation && !ServiceProvider.Pin()->GetService<FChangelistService>()->IsShelfReady())
+		{
+			AdditionalInformation = TEXT("Waiting Shelf");
+		}
+
+		if (!Definition->PreflightTemplate.IsEmpty() && !ServiceProvider.Pin()->GetService<FPreflightService>()->GetIsHordeInformationReady())
+		{
+			AdditionalInformation = TEXT("Waiting Horde");
+		}
 	}
 
 	// do not clutter the UI with uninteresting information
-	if (RunTime < 0.5f)
+	if (State == EValidationStates::Failed || State == EValidationStates::Valid || State == EValidationStates::Running || State == EValidationStates::Timeout)
+	{
+		if (RunTime >= 0.5f)
+		{
+			AdditionalInformation = FGenericPlatformTime::PrettyTime(RunTime);
+		}		
+	}
+
+	if (AdditionalInformation.IsEmpty())
 	{
 		return StateStr;
 	}
+	else
+	{
+		return FString::Printf(TEXT("%s (%s)"), *StateStr,	*AdditionalInformation);
+	}
 
-	return FString::Printf(TEXT("%s (%s)"),
-		*StateStr,
-		*FGenericPlatformTime::PrettyTime(RunTime));
 }
 
 const TArray<FAnalyticsEventAttribute> FValidatorBase::GetTelemetryAttributes() const

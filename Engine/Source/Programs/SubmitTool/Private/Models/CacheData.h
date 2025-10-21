@@ -33,7 +33,7 @@ struct FChangelistCacheData
 	GENERATED_BODY()
 	
 	UPROPERTY()
-	FDateTime LastShelveOperation = FDateTime::UtcNow();
+	FDateTime LastShelfIsUpToDate = FDateTime::MinValue();
 
 	UPROPERTY()
 	FDateTime LastAccessed = FDateTime::UtcNow();

@@ -104,6 +104,7 @@ public:
 	virtual const FString GetCurrentStreamName() override;
 	virtual const size_t GetDepotStreamLength(const FString& InDepotName) override;
 	virtual const FAuthTicket& GetAuthTicket() override;
+	virtual bool IsBusy() const override;
 			
 protected:
 	virtual bool RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData = nullptr) override;
@@ -123,6 +124,7 @@ private:
 	FOnUsersGet OnUsersGetCallbacks;
 	FOnGroupsGet OnGroupsGetCallbacks;
 	FOnUsersAndGroupsGet OnUsersAndGroupsGetCallbacks;
+	std::atomic<uint64> ActiveCommands = 0;
 	
 	FTSTicker::FDelegateHandle TickHandle;
 	TUniquePtr<ISourceControlProvider> SCCProvider;

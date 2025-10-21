@@ -206,7 +206,7 @@ void FTasksService::InvalidateForChanges(ETaskArea InChangeType)
 		const TSharedPtr<FValidatorBase>& Task = TaskPair.Value;
 		if((Task->Definition->TaskArea & InChangeType) != ETaskArea::None)
 		{
-			Task->Invalidate();
+			Task->Invalidate(true);
 		}
 	}
 }

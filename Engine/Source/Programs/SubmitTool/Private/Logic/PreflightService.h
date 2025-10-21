@@ -18,10 +18,7 @@ class IHttpRequest;
 enum class EPreflightServiceState
 {
 	Idle,
-	RequestDeleteShelve,
-	WaitingForDeleteShelve,
-	RequestCreateShelve,
-	WaitingForCreateShelve,
+	WaitingForShelf,
 	StartPreflight,
 	Error,
 };
@@ -88,12 +85,7 @@ private:
 
 	void FetchUnlinkedPreflight(const FString& InPreflightId, bool bRequeue, const FString& InOAuthToken);
 
-	EDialogFactoryResult ShowRecreateShelveDialog() const;
 	EDialogFactoryResult ShowUpdatePreflightTagDialog() const;
-
-	void OnDeleteShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
-	void OnCreateShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
-
 	bool Tick(float DeltaTime);
 
 	// Definitions from the ini
@@ -117,10 +109,6 @@ private:
 
 	FString StreamName;
 	FString TemplateId;
-
-	// delete/create shelve callbacks
-	FSourceControlOperationComplete DeleteShelveCallback;
-	FSourceControlOperationComplete CreateShelveCallback;
 
 	// get stream data process
 	TUniquePtr<FProcessWrapper> GetStreamDataProcess;

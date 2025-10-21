@@ -863,6 +863,11 @@ const FAuthTicket& FSubmitToolPerforce::GetAuthTicket()
 	return P4Ticket;
 }
 
+bool FSubmitToolPerforce::IsBusy() const
+{
+	return ActiveCommands != 0;
+}
+
 bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<TMap<FString, FString>>& OutResultValues, FSourceControlResultInfo& OutResults, EP4ClientUserFlags InCmdFlags, TArray<FSharedBuffer>* OutData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FSubmitToolPerforce::RunP4Command_%s"), *InCommand));
@@ -886,6 +891,7 @@ bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FS
 
 		++Attempts;
 	}
+	ActiveCommands++;
 
 	ClientApi& P4Client = Connection->GetConnection();
 	FString FullCommand = TEXT("p4 -p ");
@@ -968,5 +974,7 @@ bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FS
 	}
 	delete[] ArgV;
 
+
+	ActiveCommands--;
 	return !OutResults.HasErrors();
 }

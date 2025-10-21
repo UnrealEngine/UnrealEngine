@@ -18,6 +18,8 @@ public:
 
 	static bool IsFileInHierarchy(const FString& InWildcard, const FString& InPath);
 
+	static TSharedRef<SHorizontalBox> BuildUserPrefCheckboxUI(bool& InUserPrefOption, const FText&& InText);
+
 private:
 	static TMap<FString, TMap<bool, TSet<FString>>> HierarchyWildcardsCache;
 };

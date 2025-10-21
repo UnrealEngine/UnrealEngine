@@ -14,7 +14,6 @@
 #include "Configuration/Configuration.h"
 #include "SourceControlOperations.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "HAL/FileManagerGeneric.h"
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
 #include "Telemetry/TelemetryService.h"
@@ -704,7 +703,6 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			const TArray<FString>& ShelvedFiles = ChangelistService->GetShelvedFilesDepotPaths();
 			const TArray<FString>& LocalFiles = ChangelistService->GetFilesDepotPaths();
 
-			EDialogFactoryResult DialogResult;
 			if (ShelvedFiles != LocalFiles)
 			{
 				const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "ShelveConflictTitle", "Shelve - Local conflict");
@@ -735,40 +733,10 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				{
 					ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
 				}
-
-				if (bSkipShelfDialog)
-				{
-					DialogResult = EDialogFactoryResult::Confirm;
-				}
-				else
-				{
-					const FString Description =
-						FString::Printf(TEXT("The shelve filelist does not match the local filelist, due to p4 restrictions submit tool can only submit local content do you want to continue with the submit?\nLocal Files:\n - %s\n\nShelved Files:\n - %s"),
-							*LocalListString,
-							*ShelveListString);
-					DialogResult = FDialogFactory::ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")});
-				}
-			}
-			else
-			{
-				if (bSkipShelfDialog)
-				{
-					DialogResult = EDialogFactoryResult::Confirm;
-				}
-				else
-				{
-					const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogTitle", "Delete shelved files?");
-					const FText TextDescription = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogDescription", "There are shelved files in this changelist. Do you want to delete your shelf?\nIf you do not, the submit will be cancelled.");
-
-					DialogResult = FDialogFactory::ShowConfirmDialog(TextTitle, TextDescription);
-				}
 			}
 
-			if (DialogResult == EDialogFactoryResult::Confirm)
-			{
-				ChangeState(ESubmitToolAppState::Submitting, SubmitToolState == ESubmitToolAppState::SubmitLocked && bIsUserInAllowlist);
-				DeleteShelvedFiles();
-			}
+			ChangeState(ESubmitToolAppState::Submitting, SubmitToolState == ESubmitToolAppState::SubmitLocked && bIsUserInAllowlist);
+			DeleteShelvedFiles();
 		}
 		else
 		{
@@ -1238,7 +1206,8 @@ void FModelInterface::ValidateChangelist() const
 		}
 	}
 
-	PreValidate(Validators, [this](){ ValidationService->QueueAll(); });
+	PreValidate(Validators);
+	ValidationService->QueueAll();
 }
 
 void FModelInterface::ValidateSingle(const FName& ValidatorId, bool bForce) const
@@ -1253,7 +1222,8 @@ void FModelInterface::ValidateSingle(const FName& ValidatorId, bool bForce) cons
 		}
 	}
 
-	PreValidate(Validators, [this, ValidatorId, bForce]() { ValidationService->QueueSingle(ValidatorId, bForce); });
+	PreValidate(Validators);
+	ValidationService->QueueSingle(ValidatorId, bForce);
 }
 
 void FModelInterface::ValidateByArea(const ETaskArea InValidateArea) const
@@ -1267,67 +1237,27 @@ void FModelInterface::ValidateByArea(const ETaskArea InValidateArea) const
 			Validators.Add(Validator);
 		}
 	}
-	PreValidate(Validators, [this, InValidateArea]() { ValidationService->QueueByArea(InValidateArea); });
+	PreValidate(Validators);
+	ValidationService->QueueByArea(InValidateArea);
 }
 
-void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators, TFunction<void(void)> ValidationFunc) const
+void FModelInterface::PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const
 {
-	bool bRequiresShelve = false;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::PreValidate);
+	bool bRequiresShelf = false;
 	for (const TWeakPtr<const FValidatorBase>& Validator : InValidators)
 	{
 		const TSharedPtr<const FValidatorBase> SharedValidator = Validator.Pin();
 		if (SharedValidator != nullptr && !SharedValidator->Definition->bIsDisabled && SharedValidator->IsRelevantToCL())
 		{
-			bRequiresShelve |= Validator.Pin()->Definition->bRequireShelveOperation;
+			bRequiresShelf |= SharedValidator->Definition->bRequireShelveOperation;
 		}
 	}
 
-	if (bRequiresShelve)
+	if (bRequiresShelf)
 	{
-		if (ChangelistService->GetShelvedFilesDepotPaths().Num() != 0)
-		{
-			FDateTime LastModifiedFile;
-			FFileManagerGeneric FileManager;
-			for (const FSourceControlStateRef& File : ChangelistService->GetFilesInCL())
-			{
-				FString Filename = File->GetFilename();
-				FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
-				if (FileModifiedDate.bIsValid && FileModifiedDate.ModificationTime > LastModifiedFile)
-				{
-					LastModifiedFile = FileModifiedDate.ModificationTime;
-				}
-			}
-
-			TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Last modified file: %s, Last Shelve operation: %s"), *LastModifiedFile.ToString(), *CacheService->GetLastShelveOperationTime(ChangelistService->GetCLID()).ToString());
-			if (ChangelistService->GetFilesInCL().Num() != ChangelistService->GetShelvedFilesInCL().Num() || !CacheService.IsValid() || CacheService->GetLastShelveOperationTime(ChangelistService->GetCLID()) < LastModifiedFile)
-			{
-				const FText TextTitle = FText::FromString(TEXT("Shelf Refresh"));
-				const FText TextDescription = FText::FromString(TEXT("Some validations require a shelf, your local files do not match the shelved ones.\n\nDo you want to refresh your shelf from the latest changes in your local files?"));
-
-				EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Re-shelve files"), TEXT("Use existing shelf")});
-
-				if (DialogResult == EDialogFactoryResult::FirstButton)
-				{
-					ChangelistService->DeleteShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc, this](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-						ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) { ValidationFunc(); }));
-						}));
-					return;
-				}
-				else if (CacheService.IsValid())
-				{
-					CacheService->SetLastShelveOperationTime(GetCLID(), FDateTime::UtcNow());
-				}
-			}			
-		}
-		else
-		{
-			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([ValidationFunc](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) { ValidationFunc(); }));
-			return;
-		}
+		ChangelistService->EnsureShelfIsCurrent();
 	}
-
-	ValidationFunc();
 }
 
 void FModelInterface::ToggleValidator(const FName& ValidatorId)

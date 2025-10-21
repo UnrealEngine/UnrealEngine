@@ -5,6 +5,9 @@
 #include "Misc/Paths.h"
 #include "Logging/SubmitToolLog.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManagerGeneric.h"
 
@@ -95,13 +98,13 @@ void FSubmitToolUtils::EnsureWindowIsInView(TSharedRef<SWindow> InWindow, bool b
 	const FPlatformRect& VirtualDisplayRect = bSingleWindow ? DisplayMetrics.PrimaryDisplayWorkAreaRect : DisplayMetrics.VirtualDisplayRect;
 
 	if(WinPos.X < VirtualDisplayRect.Left ||
-		WinPos.X <= VirtualDisplayRect.Right ||
+		WinPos.X >= VirtualDisplayRect.Right ||
 		WinPos.Y < VirtualDisplayRect.Top ||
 		WinPos.Y >= VirtualDisplayRect.Bottom)
 	{
 		FDeprecateSlateVector2D ClampedPosition;
-		ClampedPosition.X = FMath::Clamp(WinPos.X, 0.f, VirtualDisplayRect.Right - InWindow->GetSizeInScreen().X);
-		ClampedPosition.Y = FMath::Clamp(WinPos.Y, 0.f, VirtualDisplayRect.Bottom - InWindow->GetSizeInScreen().Y);
+		ClampedPosition.X = FMath::Clamp(WinPos.X, VirtualDisplayRect.Left, VirtualDisplayRect.Right - InWindow->GetSizeInScreen().X);
+		ClampedPosition.Y = FMath::Clamp(WinPos.Y, VirtualDisplayRect.Top, VirtualDisplayRect.Bottom - InWindow->GetSizeInScreen().Y);
 		InWindow->MoveWindowTo(ClampedPosition);
 	}	
 }
@@ -162,6 +165,37 @@ bool FSubmitToolUtils::IsFileInHierarchy(const FString& InWildcard, const FStrin
 	}
 
 	return bFound;
+}
+
+TSharedRef<SHorizontalBox> FSubmitToolUtils::BuildUserPrefCheckboxUI(bool& InUserPrefOption, const FText&& InText)
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SCheckBox)
+				.IsChecked_Lambda([&InUserPrefOption]() { return InUserPrefOption ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([&InUserPrefOption](ECheckBoxState InNewState)
+					{
+						InUserPrefOption = InNewState == ECheckBoxState::Checked;
+					})
+		]
+	+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+				.IsFocusable(false)
+				.OnClicked_Lambda([&InUserPrefOption, MoveTemp(InText)]() { InUserPrefOption = !InUserPrefOption; return FReply::Handled(); })
+				[
+					SNew(STextBlock)
+						.Justification(ETextJustify::Left)
+						.MinDesiredWidth(60)
+						.Text(InText)
+				]
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

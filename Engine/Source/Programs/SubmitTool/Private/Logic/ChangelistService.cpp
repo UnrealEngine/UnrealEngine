@@ -8,7 +8,10 @@
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Models/ModelInterface.h"
+#include "Models/SubmitToolUserPrefs.h"
+#include "HAL/FileManagerGeneric.h"
 #include "CommandLine/CmdLineParameters.h"
+#include "SubmitToolUtils.h"
 
 #include "ISourceControlProvider.h"
 #include "ISourceControlOperation.h"
@@ -476,8 +479,9 @@ void FChangelistService::CreateShelvedFiles(const FSourceControlOperationComplet
 
 				if (CacheService.IsValid())
 				{
-					CacheService->SetLastShelveOperationTime(GetCLID(), FDateTime::UtcNow());
+					CacheService->SetLastShelfKnownUpToDate(GetCLID(), FDateTime::UtcNow());
 				}
+				bIsShelfReady = true;
 				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s create shelved operation succeeded"), *GetCLID());
 			}
 			else if(Result == ECommandResult::Cancelled)
@@ -489,6 +493,39 @@ void FChangelistService::CreateShelvedFiles(const FSourceControlOperationComplet
 			OnCreateComplete.ExecuteIfBound(CreateShelvedOp, Result);
 		}
 	));
+}
+
+void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(bool)> OnComplete)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateShelvedFiles);
+	InFiles.Insert(TEXT("-f"), 0);
+	InFiles.Insert(TEXT("-c"), 0);
+	InFiles.Insert(CLID, 1);
+
+	SourceControlService->RunCommand(TEXT("shelve"), InFiles, FOnSCCCommandCompleteNoRet::CreateLambda(
+		[OnComplete, this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateShelvedFiles_Result);
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [OnComplete, bSuccess, this]() {
+				TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateShelvedFiles_ResultInnerTask);
+				if (bSuccess)
+				{
+					TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+
+					if (CacheService.IsValid())
+					{
+						CacheService->SetLastShelfKnownUpToDate(GetCLID(), FDateTime::UtcNow());
+					}
+					UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s shelved files have been updated"), *GetCLID());
+					bIsShelfReady = true;
+				}
+
+				if(OnComplete != nullptr)
+				{
+					OnComplete(bSuccess);
+				}
+			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);			
+		}));
 }
 
 bool FChangelistService::P4Tick(float DeltaTime)
@@ -506,7 +543,7 @@ bool FChangelistService::IsP4OperationRunning(FName OperationName)
 {
 	if(OperationName == FName())
 	{
-		return ActiveP4Operations.Num() > 0;
+		return ActiveP4Operations.Num() > 0 || SourceControlService->IsBusy();
 	}
 
 	for(const TSharedRef<ISourceControlOperation>& Operation : ActiveP4Operations)
@@ -793,3 +830,172 @@ const TMap<FString, FString>& FChangelistService::GetOpenFilesInChangelists(bool
 	return OpenFilesInChangelists;
 }
 
+void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete)
+{
+	check(OnComplete);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate);
+
+	TArray<FString> FilePathsOutOfDate;
+
+	if (GetFilesDepotPaths() != GetShelvedFilesDepotPaths())
+	{
+		OnComplete(false, MoveTemp(FilePathsOutOfDate));
+		return;
+	}
+	
+	// If submit tool has ever known the shelf state for this CL, use that instead of running a full diff which might take too long.
+	// This unfortunately will be incorrect in the cases that files were manually shelved in p4v and will do an unnecessary re-shelve but 
+	// still better than paying for a diff every time just to avoid this edge case
+	TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+	if (CacheService)
+	{
+		FDateTime LastShelf = CacheService->GetLastKnownShelfUpToDate(GetCLID());
+		if (LastShelf != FDateTime::MinValue())
+		{
+			FFileManagerGeneric FileManager;
+			for (const FSourceControlStateRef& File : FilesInCL)
+			{
+				FString Filename = File->GetFilename();
+				FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
+				if (FileModifiedDate.bIsValid && FileModifiedDate.ModificationTime > LastShelf)
+				{
+					UE_LOG(LogSubmitToolDebug, Log, TEXT("Modified file: %s at %s, Last Shelve operation: %s"), *Filename, *FileModifiedDate.ModificationTime.ToString(), *LastShelf.ToString());
+					FilePathsOutOfDate.Add(Filename);
+				}
+			}
+			
+			bIsShelfReady = FilePathsOutOfDate.Num() == 0;
+			OnComplete(bIsShelfReady, MoveTemp(FilePathsOutOfDate));
+			return;
+		}
+	}
+
+	// Only do a real p4 diff if shelf state is unknown to submit tool 
+	UE_LOG(LogSubmitToolP4, Log, TEXT("Checking Shelf diff with local files..."));
+	TArray<FString> DiffArgs = GetFilesDepotPaths();
+	for (FString& FilePath : DiffArgs)
+	{
+		FilePath.Appendf(TEXT("@=%s"), *CLID);
+	}
+	DiffArgs.Insert(TEXT("-ds"), 0);
+	DiffArgs.Insert(TEXT("-Od"), 0);
+	if (!DiffTask.IsValid() || DiffTask.IsCompleted())
+	{
+		DiffTask = SourceControlService->RunCommand(TEXT("diff"), DiffArgs, FOnSCCCommandCompleteNoRet::CreateLambda(
+			[OnComplete, this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate_DiffResult);
+
+				TArray<FString> FilesWithChanges;
+				if (bSuccess)
+				{
+					for (const TMap<FString, FString>& Record : InResultValues)
+					{
+						if (Record.Contains(TEXT("clientFile")))
+						{
+							FilesWithChanges.Add(Record[TEXT("clientFile")]);
+						}
+						else
+						{
+							const FString Base = TEXT("clientFile");
+							size_t i = 0;
+							FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+							while (Record.Contains(PathsKey))
+							{
+								FilesWithChanges.Add(Record[PathsKey]);
+								++i;
+								PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+							}
+						}
+					}
+				}
+
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [OnComplete, FilesWithChanges = MoveTemp(FilesWithChanges), this]() {
+					bIsShelfReady = FilesWithChanges.Num() == 0;
+					// If we've checked that there are no diffs, register it to avoid future diffs
+					if (bIsShelfReady)
+					{
+						ServiceProvider->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
+					}
+
+					OnComplete(bIsShelfReady, FilesWithChanges);
+				}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+			}));
+	}
+}
+
+void FChangelistService::EnsureShelfIsCurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::EnsureShelfIsCurrent);
+
+	bIsShelfReady = false;
+	if (GetShelvedFilesDepotPaths().Num() != 0)
+	{
+		CheckShelfIsUpToDate([this](bool bIsUpToDate, TArray<FString> InFilesOutOfDate) {
+			// if shelf is not up to date, we need to refresh it
+			if (!bIsUpToDate)
+			{
+
+				EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
+				if (!FSubmitToolUserPrefs::Get()->bAutoStompShelf)
+				{
+					const FText TextTitle = FText::FromString(TEXT("Shelf Refresh"));
+					FText TextDescription;
+					if (InFilesOutOfDate.IsEmpty())
+					{
+						TextDescription = FText::FromString(TEXT("Your shelf does not match your local files. Do you want to recreate your shelf with the local files in the CL?"));
+					}
+					else
+					{
+						TextDescription = FText::FromString(FString::Printf(TEXT("The following files are not up to date in the shelf. They need to be re-shelved:\n\n%s"), *FString::Join(InFilesOutOfDate, TEXT("\n"))));
+					}
+
+					DialogResult = FDialogFactory::ShowDialog(
+						TextTitle, 
+						TextDescription,
+						TArray<FString>{ TEXT("Re-shelve files"), TEXT("Cancel")},
+						FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoStompShelf, FText::FromString(TEXT("Always stomp a shelf when it doesn't match local state, don't ask again"))));
+				}
+
+				if (DialogResult == EDialogFactoryResult::Confirm)
+				{
+					// if we get an empty list, it means the whole shelf needs to be refreshed (it has different files)
+					if (InFilesOutOfDate.IsEmpty())
+					{
+						UE_LOG(LogSubmitToolP4, Log, TEXT("Recreating shelf"));
+						DeleteShelvedFiles(FSourceControlOperationComplete::CreateLambda([this](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
+							CreateShelvedFiles(FSourceControlOperationComplete());
+							}));
+					}
+					else
+					{
+						// If we get a list of files out of date, we can just reshelve those instead
+						UE_LOG(LogSubmitToolP4, Log, TEXT("Refreshing shelved files that are out of date:\n%s"), *FString::Join(InFilesOutOfDate, TEXT("\n")));
+						UpdateShelvedFiles(InFilesOutOfDate);
+					}
+				}
+			}});
+			return;
+	}
+	else
+	{
+		EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
+		if (!FSubmitToolUserPrefs::Get()->bAutoCreateShelf)
+		{
+			const FText TextTitle = FText::FromString(TEXT("Create Shelf"));
+			const FText TextDescription = FText::FromString(TEXT("Submit tool needs a shelf. Do you want to create your shelf?"));
+		
+			DialogResult = FDialogFactory::ShowDialog(
+				TextTitle, 
+				TextDescription, 
+				TArray<FString>{ TEXT("Create shelf"), TEXT("Cancel")}, 
+				FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoCreateShelf, FText::FromString(TEXT("Always create a shelf when it's empty, don't ask again"))));
+		}
+
+		if (DialogResult == EDialogFactoryResult::Confirm)
+		{
+			UE_LOG(LogSubmitToolP4, Log, TEXT("Creating shelf"));
+			CreateShelvedFiles(FSourceControlOperationComplete());
+		}
+	}
+}
