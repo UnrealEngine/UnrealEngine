@@ -11,7 +11,7 @@
 // HEADER_UNIT_SKIP - unused warnings
 
 #include "AutoRTFM/Constants.h"
-#include "AutoRTFM/Defines.h" // IWYU pragma: export
+#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/CAPI.h"
 
 #ifdef __cplusplus

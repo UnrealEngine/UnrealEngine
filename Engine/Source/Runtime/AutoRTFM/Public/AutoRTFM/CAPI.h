@@ -7,6 +7,18 @@
 #include <cstdarg> // for va_list
 #include <cstddef> // for size_t
 
+// Define UE_AUTORTFM_API (DLL export / import attributes)
+#if defined(__cplusplus) && defined(__UNREAL__) && !(defined(UE_AUTORTFM_DO_NOT_INCLUDE_PLATFORM_H) && UE_AUTORTFM_DO_NOT_INCLUDE_PLATFORM_H)
+	// Include HAL/Platform.h for DLLIMPORT / DLLEXPORT definitions, which
+	// UBT can use as a definition for AUTORTFM_API.
+	#include <HAL/Platform.h>
+	#define UE_AUTORTFM_API AUTORTFM_API
+#else
+	#ifndef UE_AUTORTFM_API
+		#define UE_AUTORTFM_API
+	#endif
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
