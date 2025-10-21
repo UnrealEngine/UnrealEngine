@@ -139,5 +139,4 @@ public sealed class TestScopedMongoService : IMongoService, IDisposable
 	{
 		return Task.FromResult(HealthCheckResult.Healthy());
 	}
-
 }
