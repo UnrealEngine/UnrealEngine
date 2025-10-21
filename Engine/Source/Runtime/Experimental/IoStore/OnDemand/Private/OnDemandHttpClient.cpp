@@ -693,6 +693,10 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 		Params.ConnectionCount = 1; // rfc9113 conformance
 		Params.VerifyCert = HTTP::FCertRoots::Default();
 	}
+	else
+	{
+		Params.MaxInflight = 1;
+	}
 
 	return MakeUnique<HTTP::FConnectionPool>(Params);
 }
