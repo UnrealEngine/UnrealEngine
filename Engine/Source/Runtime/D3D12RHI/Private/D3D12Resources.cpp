@@ -1677,3 +1677,35 @@ void FD3D12DynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArr
 		}
 	);
 }
+
+void FD3D12DynamicRHI::RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr)
+{
+	RHICmdList.EnqueueLambda([AddressesPtr, Resources, GPUIndex](FRHICommandListBase&)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(RHIWriteResourceGPUAddresses);
+
+			for (int32 ResourceIndex = 0; ResourceIndex < Resources.Num(); ++ResourceIndex)
+			{
+				const FRHIResource* Resource = Resources[ResourceIndex];
+
+				if (Resource->GetType() == RRT_Buffer)
+				{
+					const FD3D12Buffer* Buffer = ResourceCast(static_cast<const FRHIBuffer*>(Resource), GPUIndex);
+					AddressesPtr[ResourceIndex] = Buffer->GetGPUVirtualAddress();
+				}
+				else if (Resource->GetType() == RRT_Texture)
+				{
+					unimplemented();
+				}
+				else if (Resource->GetType() == RRT_RayTracingGeometry)
+				{
+					const FD3D12RayTracingGeometry* RayTracingGeometry = ResourceCast(static_cast<const FRHIRayTracingGeometry*>(Resource));
+					AddressesPtr[ResourceIndex] = RayTracingGeometry->GetGPUVirtualAddress(GPUIndex);
+				}
+				else
+				{
+					checkNoEntry();
+				}
+			}
+		});
+}

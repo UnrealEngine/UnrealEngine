@@ -894,6 +894,11 @@ public:
 		}
 	}
 
+	D3D12_GPU_VIRTUAL_ADDRESS GetGPUVirtualAddress() const
+	{
+		return ResourceLocation.GetGPUVirtualAddress();
+	}
+
 	FD3D12ResourceLocation ResourceLocation;
 
 public:

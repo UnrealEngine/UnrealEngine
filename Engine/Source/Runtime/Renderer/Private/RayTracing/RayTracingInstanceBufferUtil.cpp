@@ -991,7 +991,7 @@ void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(
 	{
 		// Round to PoT to avoid resizing too often
 		const uint32 NumGeometriesAligned = FMath::RoundUpToPowerOfTwo(NumGeometries);
-		const uint32 AccelerationStructureAddressesBufferSize = NumGeometriesAligned * sizeof(FRayTracingAccelerationStructureAddress);
+		const uint32 AccelerationStructureAddressesBufferSize = NumGeometriesAligned * sizeof(uint64);
 
 		if (AccelerationStructureAddressesBuffer.NumBytes < AccelerationStructureAddressesBufferSize)
 		{
@@ -1000,28 +1000,10 @@ void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(
 		}
 	}
 
-	for (uint32 GPUIndex : RHICmdList.GetGPUMask())
-	{
-		FRayTracingAccelerationStructureAddress* AddressesPtr = (FRayTracingAccelerationStructureAddress*)RHICmdList.LockBufferMGPU(
-			AccelerationStructureAddressesBuffer.Buffer,
-			GPUIndex,
-			0,
-			NumGeometries * sizeof(FRayTracingAccelerationStructureAddress), RLM_WriteOnly);
+	TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(reinterpret_cast<FRHIResource**>(Data.ReferencedGeometries.GetData()), Data.ReferencedGeometries.Num());
+	
 
-		const TArrayView<FRHIRayTracingGeometry*> ReferencedGeometries = RHICmdList.AllocArray(MakeConstArrayView(Data.ReferencedGeometries));
-
-		RHICmdList.EnqueueLambda([AddressesPtr, ReferencedGeometries, GPUIndex](FRHICommandListBase&)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(GetAccelerationStructuresAddresses);
-
-				for (int32 GeometryIndex = 0; GeometryIndex < ReferencedGeometries.Num(); ++GeometryIndex)
-				{
-					AddressesPtr[GeometryIndex] = ReferencedGeometries[GeometryIndex]->GetAccelerationStructureAddress(GPUIndex);
-				}
-			});
-
-		RHICmdList.UnlockBufferMGPU(AccelerationStructureAddressesBuffer.Buffer, GPUIndex);
-	}
+	RHICmdList.WriteResourceGPUAddresses(ReferencedResources, AccelerationStructureAddressesBuffer.Buffer);
 }
 
 void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(

@@ -3730,29 +3730,39 @@ class FRHIRayTracingAccelerationStructure
 #endif
 {
 public:
-	FRHIRayTracingAccelerationStructure() : FRHIResource(RRT_RayTracingAccelerationStructure) {}
-
 	FRayTracingAccelerationStructureSize GetSizeInfo() const
 	{
 		return SizeInfo;
 	};
 
 protected:
+	FRHIRayTracingAccelerationStructure(bool bIsRayTracingScene)
+		: FRHIResource(bIsRayTracingScene ? RRT_RayTracingScene : RRT_RayTracingGeometry)
+	{}
+
 	FRayTracingAccelerationStructureSize SizeInfo = {};
 };
 
-using FRayTracingAccelerationStructureAddress = uint64;
+using FRayTracingAccelerationStructureAddress UE_DEPRECATED(5.7, "FRayTracingAccelerationStructureAddress is deprecated and should no longer be used.") = uint64;
 
 /** Bottom level ray tracing acceleration structure (contains triangles). */
 class FRHIRayTracingGeometry : public FRHIRayTracingAccelerationStructure
 {
 public:
-	FRHIRayTracingGeometry() = default;
-	FRHIRayTracingGeometry(const FRayTracingGeometryInitializer& InInitializer)
-		: Initializer(InInitializer)
+	FRHIRayTracingGeometry()
+		: FRHIRayTracingAccelerationStructure(false)
 	{}
 
+	FRHIRayTracingGeometry(const FRayTracingGeometryInitializer& InInitializer)
+		: FRHIRayTracingAccelerationStructure(false)
+		, Initializer(InInitializer)
+	{}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Use RHICmdList.WriteResourceGPUAddresses(...) instead.")
 	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const = 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	virtual bool IsCompressed() const { return false; }
 
 	const FRayTracingGeometryInitializer& GetInitializer() const
@@ -3773,6 +3783,10 @@ class FRHIRayTracingScene
 	: public FRHIRayTracingAccelerationStructure
 {
 public:
+	FRHIRayTracingScene()
+		: FRHIRayTracingAccelerationStructure(true)
+	{}
+
 	virtual const FRayTracingSceneInitializer& GetInitializer() const = 0;
 };
 

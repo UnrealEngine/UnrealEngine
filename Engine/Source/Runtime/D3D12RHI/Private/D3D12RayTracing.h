@@ -130,12 +130,19 @@ public:
 
 	FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdList, FD3D12Adapter* Adapter, const FRayTracingGeometryInitializer& Initializer);
 	~FD3D12RayTracingGeometry();
-
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override
+	
+	D3D12_GPU_VIRTUAL_ADDRESS GetGPUVirtualAddress(uint64 GPUIndex) const
 	{
-		checkf(AccelerationStructureBuffers[GPUIndex], 
+		checkf(AccelerationStructureBuffers[GPUIndex],
 			TEXT("Trying to get address of acceleration structure '%s' without allocated memory."), *DebugName.ToString());
 		return AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetGPUVirtualAddress();
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		return GetGPUVirtualAddress(GPUIndex);
 	}
 
 	void SetupHitGroupSystemParameters(uint32 InGPUIndex);

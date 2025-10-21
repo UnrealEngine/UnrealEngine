@@ -187,7 +187,11 @@ public:
 	FVulkanRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer, FVulkanDevice* InDevice);
 	~FVulkanRayTracingGeometry();
 
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return Address; }
+	virtual VkDeviceAddress GetDeviceAddress() const { return Address; }
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetDeviceAddress(); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void Swap(FVulkanRayTracingGeometry& Other);
 

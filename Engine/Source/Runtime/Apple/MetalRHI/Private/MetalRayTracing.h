@@ -28,9 +28,13 @@ public:
 
 	void ReleaseUnderlyingResource();
 	void ReleaseDescriptors();
+
+	uint64 GetGPUAddress() const;
 	
 	/** FRHIRayTracingGeometry Interface */
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetGPUAddress(); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** FRHIRayTracingGeometry Interface */
 
 	void Swap(FMetalRayTracingGeometry& Other);

@@ -1050,6 +1050,11 @@ public:
 		return nullptr;
 	}
 
+	virtual void RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr)
+	{
+		checkNoEntry();
+	}
+
 protected:
 	TArray<uint32> PixelFormatBlockBytes;
 	friend class FValidationRHI;

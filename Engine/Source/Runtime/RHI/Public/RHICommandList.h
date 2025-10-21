@@ -1238,6 +1238,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return new (MemManager) FRHIBatchedShaderParametersAllocator(ShaderParameterState.AllocatorsRoot, *this, PageSize);
 	}
 
+	/*
+	* Writes the GPU addresses of the provided resources into a GPU buffer that can be accessed in shaders.
+	* Addresses should be queried immediately before use, as certain RHI operations such as lock/update/defragment may move the resources in memory.
+	*/
+	void WriteResourceGPUAddresses(TConstArrayView<FRHIResource*> Resources, FRHIBuffer* OutputBuffer)
+	{
+		if (!Bypass())
+		{
+			Resources = AllocArray(Resources);
+		}
+
+		for (uint32 GPUIndex : GetGPUMask())
+		{
+			uint64* AddressesPtr = (uint64*)LockBufferMGPU(
+				OutputBuffer,
+				GPUIndex,
+				0,
+				Resources.Num() * sizeof(uint64), RLM_WriteOnly);
+
+			GDynamicRHI->RHIWriteResourceGPUAddresses(*this, GPUIndex, Resources, AddressesPtr);
+
+			UnlockBufferMGPU(OutputBuffer, GPUIndex);
+		}
+	}
+
 protected:
 	FMemStackBase& GetAllocator() { return MemManager; }
 

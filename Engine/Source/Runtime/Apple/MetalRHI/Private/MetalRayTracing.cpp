@@ -866,9 +866,9 @@ void FMetalRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 	}
 }
 
-FRayTracingAccelerationStructureAddress FMetalRayTracingGeometry::GetAccelerationStructureAddress(uint64 GPUIndex) const
+uint64 FMetalRayTracingGeometry::GetGPUAddress() const
 {
-	return AccelerationStructure->GetAccelerationStructure()->gpuResourceID()._impl; 
+	return AccelerationStructure->GetAccelerationStructure()->gpuResourceID()._impl;
 }
 
 void FMetalRHICommandContext::BuildAccelerationStructure(FMetalBufferPtr CurInstanceBuffer, uint32 InstanceBufferOffset, 
