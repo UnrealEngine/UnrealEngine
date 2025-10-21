@@ -14,24 +14,11 @@
 
 #define UE_API HARMONIXMETASOUND_API
 
+class UMusicClockComponent;
+
 namespace HarmonixMetasound
 {
 	class FMidiClock;
-}
-class UMusicClockComponent;
-namespace MidiClockUpdateSubsystem
-{
-	// TODO: Cleanup task - UE-205069 - Settle on one of these methods while testing Fortnite
-	// and then delete this enum, the int32, and the CVar as they will no longer need to be switchable.
-	enum class EUpdateMethod : uint8
-	{
-		EngineTickableObjectAndTickComponent = 0,
-		EngineSubsystemCoreDelegatesOnBeginFrame = 1,
-		EngineTickableObject = 2,
-		EngineSubsystemCoreDelegatesOnSamplingInput = 3,
-		NumMethods = 4
-	};
-	extern EUpdateMethod UpdateMethod;
 }
 
 /**
@@ -47,18 +34,11 @@ namespace MidiClockUpdateSubsystem
  * This subsystem solves for those problems. 
  */
 UCLASS(MinimalAPI)
-class UMidiClockUpdateSubsystem final : public UEngineSubsystem, public FTickableGameObject
+class UMidiClockUpdateSubsystem final : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	// Begin FTickableGameObject
-	UE_API virtual bool IsTickable() const override;
-	UE_API virtual void Tick(float DeltaTime) override;
-	virtual ETickableTickType GetTickableTickType() const override { return (IsTemplate() ? ETickableTickType::Never : ETickableTickType::Conditional); }
-	UE_API virtual TStatId GetStatId() const override;
-	// End FTickableGameObject
-
 	// Begin USubsystem
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
@@ -103,9 +83,6 @@ private:
 	UE_API void TrackMusicClockComponentImpl(UMusicClockComponent* Clock);
 	UE_API void StopTrackingMusicClockComponentImpl(UMusicClockComponent* Clock);
 	UE_API void UpdateUMusicClockComponents();
-
-	FDelegateHandle EngineBeginFrameDelegate;
-	UE_API void CoreDelegatesBeginFrame();
 
 	FDelegateHandle EngineSamplingInputDelegate;
 	UE_API void CoreDelegatesSamplingInput();
