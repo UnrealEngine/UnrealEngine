@@ -30,6 +30,20 @@ void UMassSignalSubsystem::Deinitialize()
 
 void UMassSignalSubsystem::Tick(float DeltaTime)
 {
+	// If we're in an AutoRTFM Transaction, exit the TickableObject Tick (which is top-level) and run again outside the transaction
+	if (AutoRTFM::IsTransactional())
+	{
+		AutoRTFM::OnCommit([WeakThis = TWeakObjectPtr(this), DeltaTime]()
+		{
+			if (ensure(WeakThis.IsValid()))
+			{
+				WeakThis->Tick(DeltaTime);
+			}
+		});
+
+		return;
+	}
+
 	CA_ASSUME(CachedWorld);
 	const double CurrentTime = CachedWorld->GetTimeSeconds();
 
