@@ -4570,6 +4570,18 @@ namespace AutomationScripts
 					AdditionalArgs += " -AlphaSortClusterPackageLists";
 				}
 
+				List<string> PerContainerAlphaSortClusterPackageLists;
+				if (PlatformGameConfig.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "PerContainerAlphaSortClusterPackageLists", out PerContainerAlphaSortClusterPackageLists))
+				{
+					AdditionalArgs += string.Format(" -PerContainerAlphaSortClusterPackageLists={0}", string.Join(',', PerContainerAlphaSortClusterPackageLists));
+				}
+
+				List<string> PerContainerFallbackOrdering;
+				if (PlatformGameConfig.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "PerContainerFallbackOrdering", out PerContainerFallbackOrdering))
+				{
+					AdditionalArgs += string.Format(" -PerContainerFallbackOrdering={0}", string.Join(',', PerContainerFallbackOrdering));
+				}
+
 				AdditionalArgs += $" -platform={ConfigHierarchy.GetIniPlatformName(SC.StageTargetPlatform.IniPlatformType)}";
 
 				AdditionalArgs += " " + Params.AdditionalIoStoreOptions;
