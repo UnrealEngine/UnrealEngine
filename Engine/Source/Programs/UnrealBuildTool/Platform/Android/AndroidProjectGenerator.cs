@@ -22,7 +22,7 @@ namespace UnrealBuildTool
 		/// Whether Android Game Development Extension is installed in the system. See https://developer.android.com/games/agde for more details.
 		/// May be disabled by using -noagde on commandline
 		/// </summary>
-		private bool AGDEInstalled { get => AGDEInstalledTask.Result; }
+		private bool AGDEInstalled => AGDEInstalledTask.Result;
 
 		private Task<bool> AGDEInstalledTask;
 

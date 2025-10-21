@@ -95,7 +95,7 @@ namespace UnrealBuildTool
 		protected AppleToolChainSettings(string OSPrefix, string? SimulatorOSPrefix, string TargetOSName, string TargetOSVersion, bool bVerbose, ILogger Logger)
 		{
 			this.TargetOSName = TargetOSName;
-			this.TargetSDKName = OSPrefix;
+			TargetSDKName = OSPrefix;
 			PlatformDirName = OSPrefix.ToLower();
 
 			// set up directories
@@ -674,7 +674,7 @@ namespace UnrealBuildTool
 			// pass the UE definitions to C++ land for the imported obj-c header
 			Arguments.AddRange(CompileEnvironment.Definitions.Select(x => $"-Xcc -D{x}"));
 
-			Console.WriteLine("Arguments: {0}", string.Join(", ", Arguments));
+			Console.WriteLine("Arguments: {0}", String.Join(", ", Arguments));
 		}
 
 		private Action CompileSwiftFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph, CPPOutput CompileResult)
@@ -723,7 +723,7 @@ namespace UnrealBuildTool
 				string ReadableArch = ArchConfig.ConvertToReadableArchitecture(CompileEnvironment.Architecture);
 				CompileAction.CommandDescription += $" [{ReadableArch}]";
 			}
-			CompileAction.StatusDescription = string.Join(" ", InputFiles.Select(x => x.Name));
+			CompileAction.StatusDescription = String.Join(" ", InputFiles.Select(x => x.Name));
 			CompileAction.bIsClangCompiler = true;
 			CompileAction.bCanExecuteRemotely = true;
 			CompileAction.bCanExecuteInUBA = false;
@@ -1015,7 +1015,7 @@ namespace UnrealBuildTool
 					else
 					{
 						string DestPlatform = AppleExports.GetDestinationPlatform(Platform, Architectures);
-						DestinationParam = string.Join(" ", DestinationIds.Select(x => $"-destination \"platform={DestPlatform},{IdOrNameParam(x)}\""));
+						DestinationParam = String.Join(" ", DestinationIds.Select(x => $"-destination \"platform={DestPlatform},{IdOrNameParam(x)}\""));
 					}
 					List<string> Arguments = new()
 					{

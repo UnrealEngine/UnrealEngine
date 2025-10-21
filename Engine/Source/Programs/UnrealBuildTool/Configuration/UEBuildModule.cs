@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 			// disable AutoRTFM on this function the compiler would spit nails. But it'll happily consume the C-style attribute at that location and do
 			// the right thing, so we use that instead.
 			// Caution: Hard coded constant '1' in this string must be kept in sync with Engine\Source\Runtime\AutoRTFM\Public\AutoRTFMConstants.h.
-			String AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.bDisableAutoRTFMInstrumentation && Rules.bInjectAutoRTFMAttributeDisables) ?
+			string AutoRTFMDisable = (Rules.Target.bUseAutoRTFMCompiler && Rules.bDisableAutoRTFMInstrumentation && Rules.bInjectAutoRTFMAttributeDisables) ?
 				"__attribute__((autortfm(/*autortfm_mode_disable*/ 1)))" : String.Empty;
 
 			// We precalculate these because they are reused over and over again and causing tons of allocations

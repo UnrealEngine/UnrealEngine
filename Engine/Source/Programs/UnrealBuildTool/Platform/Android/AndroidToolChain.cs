@@ -728,7 +728,7 @@ namespace UnrealBuildTool
 
 		protected virtual string GetLinkArguments(LinkEnvironment LinkEnvironment, UnrealArch Architecture, IActionGraphBuilder Graph)
 		{
-			string Result = string.Join(' ', AdditionalPaths(LinkEnvironment.RootPaths));
+			string Result = String.Join(' ', AdditionalPaths(LinkEnvironment.RootPaths));
 
 			//Result += " -nostdlib";
 			Result += " -static-libstdc++";

@@ -4220,7 +4220,7 @@ namespace UnrealBuildTool
 					{
 						if (dependency.Key.Modules.Any())
 						{
-							Logger.LogDebug("{0}: unmergeable (dependency of: {1})", dependency.Key, string.Join(",", dependency.Value));
+							Logger.LogDebug("{0}: unmergeable (dependency of: {1})", dependency.Key, String.Join(",", dependency.Value));
 						}
 					}
 				}

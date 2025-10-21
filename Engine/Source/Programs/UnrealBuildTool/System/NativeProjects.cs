@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 					string? InnerReason;
 					if (RequiresTempTarget(UProjectFile, bHasCode, Platform, Configuration, TargetType.Game, out InnerReason, Logger))
 					{
-						string PlatformNames = string.Join(", ", Platforms.Select(x => x.ToString()));
+						string PlatformNames = String.Join(", ", Platforms.Select(x => x.ToString()));
 						Reason = $"{UProjectFile.GetFileName()} is has no code, but is being treated as a code-based project for platforms {PlatformNames} because: {InnerReason}.";
 						return true;
 					}

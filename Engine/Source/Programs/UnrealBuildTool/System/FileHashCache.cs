@@ -215,7 +215,7 @@ namespace UnrealBuildTool
 						{
 							ReadOnlySpan<char> last = lastFullName;
 							ReadOnlySpan<char> curr = pair.Key.FullName.AsSpan();
-							UInt16 matchLength = (UInt16)MemoryExtensions.CommonPrefixLength(last, curr);
+							ushort matchLength = (ushort)MemoryExtensions.CommonPrefixLength(last, curr);
 							writer.Write(matchLength);
 							writer.Write(curr.Slice(matchLength).ToString());
 							lastFullName = pair.Key.FullName;

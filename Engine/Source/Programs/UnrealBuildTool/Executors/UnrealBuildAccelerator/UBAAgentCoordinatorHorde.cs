@@ -194,7 +194,7 @@ namespace UnrealBuildTool
 				Thread.Sleep(10);
 			}
 
-			var clusterId = new ClusterId(UnrealBuildAcceleratorHordeConfig.ClusterDefault);
+			ClusterId clusterId = new(UnrealBuildAcceleratorHordeConfig.ClusterDefault);
 			using ITimelineEvent timelineEvent = Timeline.ScopeEvent($"HordeGetCache");
 			UbaConfig ubaConfig = _client.AllocateUbaCacheServerAsync(clusterId, cancellationToken).Result;
 			timelineEvent.Finish();

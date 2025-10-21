@@ -1063,7 +1063,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 			MiscItems.Add($");");
 
-			//			string Script = string.Join("&#10", ScriptLines);
+			//			string Script = String.Join("&#10", ScriptLines);
 			string Script = String.Join("\\n", ScriptLines);
 			MiscItems.Add($"shellPath = /bin/sh;");
 			MiscItems.Add($"shellScript = \"{Script}\";");
@@ -1450,7 +1450,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 							// is it an extension we support? Grab the Plist file for it and check
 							// Also, only some AppExtensions need to embed
-							String AppExtPlist = DI.FullName + "/Info.plist";
+							string AppExtPlist = DI.FullName + "/Info.plist";
 							PListHelper PlistDoc = PListHelper.CreateFromFile(AppExtPlist);
 							
 							XcodeCopyAppExtFilesBuildPhase EmbedAppExt = new XcodeCopyAppExtFilesBuildPhase(Project.FileCollection, ExtConfig);

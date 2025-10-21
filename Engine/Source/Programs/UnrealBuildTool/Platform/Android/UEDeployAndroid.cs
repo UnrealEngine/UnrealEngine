@@ -4344,7 +4344,7 @@ namespace UnrealBuildTool
 			GradleBuildAdditionsContent.AppendLine("\t}");
 			GradleBuildAdditionsContent.AppendLine("}");
 
-			String BuildGradleAdditionsDefault = "";
+			string BuildGradleAdditionsDefault = "";
 			if (bJavaPerfettoMarkers)
 			{
 				BuildGradleAdditionsDefault = @"
