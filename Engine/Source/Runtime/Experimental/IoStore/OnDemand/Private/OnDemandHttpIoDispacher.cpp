@@ -68,6 +68,7 @@ extern float GIaxInvalidUrlChance;
 #if UE_ALLOW_CACHE_POISONING
 extern bool GIasPoisonCache;
 #endif // UE_ALLOW_CACHE_POISONING
+int32 CalculateRequestQueueLengthMax();
 
 /** Matches the priority set up found in Engine/Source/Runtime/Online/HTTP/Private/HttpThread.cpp */
 static constexpr int32 GThreadPriorities[5] =
@@ -1362,7 +1363,8 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 	RecreateHttpClientIfNeeded();
 
-	const int32 MaxConcurrentRequests = FMath::Min(GIasHttpConcurrentRequests, 32);
+	int32		QueueLength = CalculateRequestQueueLengthMax();
+	const int32 MaxConcurrentRequests = FMath::Min(QueueLength, 32);
 	int32		NumConcurrentRequests = 0;
 
 	FHttpRequest* NextHttpRequest = DequeueHttpRequests();

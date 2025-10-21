@@ -200,6 +200,16 @@ static FAutoConsoleVariableRef CVar_GIaxInvalidUrlChance(
 );
 #endif // UE_ALLOW_INVALID_URL_DEBUGGING
 
+int32 CalculateRequestQueueLengthMax()
+{
+	// Keeping the loop loaded with work to do is important to cover round-trip
+	// latency and the effect of CDN cache misses. Reducing what is in the queue
+	// DOES NOT have any effect on throughput throttling.
+	int32 ConnNum = (GIaxHttpVersion == 2) ? 1 : GIasHttpConnectionCount;
+	int32 InflightNum = (GIaxHttpVersion == 2) ? GIaxHttpMaxInflight : 1;
+	return (ConnNum * InflightNum) + 2;
+}
+
 const int32 GOnDemandBackendThreadPriorities[5] =
 {
 	EThreadPriority::TPri_Lowest,
@@ -474,7 +484,8 @@ void FOnDemandHttpThread::TickRequests()
 	}
 
 	// We can't limit cvars so add a hard coded cap to prevent concurrent requests from getting out of hand.
-	const int32 MaxConcurrentRequests = FMath::Min(GIasHttpConcurrentRequests, 32);
+	int32 QueueLength = CalculateRequestQueueLengthMax();
+	const int32 MaxConcurrentRequests = FMath::Min(QueueLength, 32);
 
 	int32 NumConcurrentRequests = 0;
 	FHttpRequest* NextHttpRequest = HttpRequests.Dequeue(MaxConcurrentRequests);

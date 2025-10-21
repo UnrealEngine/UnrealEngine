@@ -30,6 +30,8 @@ namespace UE::IoStore
 extern int32 GIaxHttpVersion;
 extern int32 GHttpIoDispatcherMaxRangeKiB;
 
+int32 CalculateRequestQueueLengthMax();
+
 float GIasStatisticsLogInterval = 60.f;
 static FAutoConsoleVariableRef CVar_StatisticsLogInterval(
 	TEXT("ias.StatisticsLogInterval"),
@@ -871,8 +873,9 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			Builder << TEXT(" - TTFB: ") << TtfbMs << TEXT("ms");
 
 			const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
-			Builder << TEXT(" - Queue: ") << NumConcurrentRequests << TEXT("/") << GIasHttpConcurrentRequests;
-			if (NumConcurrentRequests >= GIasHttpConcurrentRequests)
+			const int32 MaxConcurrentRequests = CalculateRequestQueueLengthMax();
+			Builder << TEXT(" - Queue: ") << NumConcurrentRequests << TEXT("/") << MaxConcurrentRequests;
+			if (NumConcurrentRequests > MaxConcurrentRequests)
 			{
 				Builder << TEXT("(saturated)");
 			}
