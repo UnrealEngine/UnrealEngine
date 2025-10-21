@@ -24,7 +24,9 @@ enum class ENeighborSelectionMethod
 	// Merge to the neighbor with the largest volume
 	LargestNeighbor,
 	// Merge to the neighbor with the closest center
-	NearestCenter
+	NearestCenter,
+	// Merge to the neighbor with the largest contact surface area
+	LargestContactArea
 };
 
 UENUM()

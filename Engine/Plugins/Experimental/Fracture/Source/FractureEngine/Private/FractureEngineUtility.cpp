@@ -264,6 +264,10 @@ void FFractureEngineUtility::FixTinyGeo(FManagedArrayCollection& InOutCollection
 			{
 				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::NearestCenter;
 			}
+			else if (InNeighborSelection == EFixTinyGeoNeighborSelectionMethod::LargestContactArea)
+			{
+				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::LargestContactArea;
+			}
 
 			// Make sure we have non-stale proximity data if we will use it
 			if (bUseCollectionProximity)

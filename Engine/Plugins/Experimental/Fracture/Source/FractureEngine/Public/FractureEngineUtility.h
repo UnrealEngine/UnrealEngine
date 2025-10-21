@@ -27,6 +27,8 @@ enum class EFixTinyGeoNeighborSelectionMethod : uint8
 	LargestNeighbor UMETA(DisplayName = "Largest Neighbor"),
 	// Merge to the neighbor with the closest center
 	NearestCenter UMETA(DisplayName = "Nearest Center"),
+	// Merge to the neighbor with the largest contact surface area
+	LargestContactArea
 };
 
 UENUM(BlueprintType)

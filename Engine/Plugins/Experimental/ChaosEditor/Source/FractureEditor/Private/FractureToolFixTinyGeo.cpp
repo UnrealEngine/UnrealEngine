@@ -296,6 +296,10 @@ void UFractureToolFixTinyGeo::Execute(TWeakPtr<FFractureEditorModeToolkit> InToo
 			{
 				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::NearestCenter;
 			}
+			else if (TinyGeoSettings->NeighborSelection == ENeighborSelectionMethod::LargestContactArea)
+			{
+				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::LargestContactArea;
+			}
 
 			if (TinyGeoSettings->MergeType == EMergeType::MergeGeometry)
 			{

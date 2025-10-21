@@ -386,7 +386,8 @@ namespace UE
 		enum ENeighborSelectionMethod
 		{
 			LargestNeighbor,
-			NearestCenter
+			NearestCenter,
+			LargestContactArea
 		};
 	}
 }
