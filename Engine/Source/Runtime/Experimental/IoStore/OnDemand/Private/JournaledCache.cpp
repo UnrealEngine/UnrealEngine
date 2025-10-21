@@ -157,7 +157,7 @@ FMemCache::FMemCache(uint32 InMaxSize)
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FMemCache::GetDemand() const
 {
-	return (GetUsed() * 100) / MaxSize;
+	return MaxSize > 0 ? (GetUsed() * 100) / MaxSize : 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -818,6 +818,11 @@ EIoErrorCode FDiskCache::Materialize(uint64 Key, FIoBuffer& Out, uint32 Offset) 
 		if (Entry == nullptr)
 		{
 			return EIoErrorCode::NotFound;
+		}
+
+		if (Offset > uint32(Entry->Size))
+		{
+			return EIoErrorCode::InvalidParameter;
 		}
 
 		ReadSize = uint32(Entry->Size) - Offset;
