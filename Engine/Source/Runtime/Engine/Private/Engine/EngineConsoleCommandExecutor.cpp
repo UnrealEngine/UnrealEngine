@@ -98,7 +98,11 @@ bool FEngineConsoleCommandExecutor::ExecInternal(const TCHAR* Input) const
 {
 	if (ULocalPlayer* Player = GameEngine->GetDebugLocalPlayer())
 	{
-		return Player->Exec(Player->GetWorld(), Input, *GLog);
+		const bool bHandled = Player->Exec(Player->GetWorld(), Input, *GLog);
+		if (bHandled)
+		{
+			return true;
+		}
 	}
 
 	return GameEngine->Exec(GameEngine->GetGameWorld(), Input, *GLog);
