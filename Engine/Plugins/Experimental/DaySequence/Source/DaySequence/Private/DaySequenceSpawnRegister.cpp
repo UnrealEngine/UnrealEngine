@@ -6,6 +6,7 @@
 #include "IMovieSceneObjectSpawner.h"
 #include "Modules/ModuleManager.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
+#include "Engine/NetDriver.h"
 
 FDaySequenceSpawnRegister::FDaySequenceSpawnRegister()
 {
@@ -43,6 +44,7 @@ void FDaySequenceSpawnRegister::DestroySpawnedObject(UObject& Object, UMovieScen
 		{
 			if (Object.IsA(MovieSceneObjectSpawner->GetSupportedTemplateType()))
 			{
+				UE::Net::FScopedIgnoreStaticActorDestruction ScopedIgnoreDestruction; // net addressable actors normally have a destruction info created for them, we don't want that as these actors were spawned at runtime
 				MovieSceneObjectSpawner->DestroySpawnedObject(Object);
 				return;
 			}

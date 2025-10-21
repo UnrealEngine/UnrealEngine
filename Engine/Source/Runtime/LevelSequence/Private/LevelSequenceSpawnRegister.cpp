@@ -2,6 +2,7 @@
 
 #include "LevelSequenceSpawnRegister.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/NetDriver.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "LevelSequenceModule.h"
@@ -47,6 +48,7 @@ void FLevelSequenceSpawnRegister::DestroySpawnedObject(UObject& Object, UMovieSc
 		{
 			if (Object.IsA(MovieSceneObjectSpawner->GetSupportedTemplateType()))
 			{
+				UE::Net::FScopedIgnoreStaticActorDestruction ScopedIgnoreDestruction; // net addressable actors normally have a destruction info created for them, we don't want that as these actors were spawned at runtime
 				MovieSceneObjectSpawner->DestroySpawnedObject(Object);
 				return;
 			}

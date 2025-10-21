@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Engine/NetDriver.h"
 #include "IMovieSceneObjectSpawner.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -211,6 +212,7 @@ void UMovieSceneSpawnableActorBindingBase::DestroySpawnedObjectInternal(UObject*
 	UWorld* World = Actor->GetWorld();
 	if (World)
 	{
+		UE::Net::FScopedIgnoreStaticActorDestruction ScopedIgnoreDestruction; // net addressable actors normally have a destruction info created for them, we don't want that as these actors were spawned at runtime
 		const bool bNetForce = false;
 		const bool bShouldModifyLevel = false;
 		World->DestroyActor(Actor, bNetForce, bShouldModifyLevel);

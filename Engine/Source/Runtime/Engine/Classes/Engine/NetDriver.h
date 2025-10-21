@@ -363,8 +363,8 @@ namespace UE::Net
 	class FScopedIgnoreStaticActorDestruction
 	{
 	public:
-		FScopedIgnoreStaticActorDestruction();
-		~FScopedIgnoreStaticActorDestruction();
+		ENGINE_API FScopedIgnoreStaticActorDestruction();
+		ENGINE_API ~FScopedIgnoreStaticActorDestruction();
 
 		UE_NONCOPYABLE(FScopedIgnoreStaticActorDestruction);
 
