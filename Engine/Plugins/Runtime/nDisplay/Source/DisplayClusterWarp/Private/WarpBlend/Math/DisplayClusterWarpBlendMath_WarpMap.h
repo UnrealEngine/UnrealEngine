@@ -44,11 +44,11 @@ public:
 		// Generate valid points for texturebox method:
 		for (int32 low_y = 0; low_y < DivY; low_y++)
 		{
-			int32 y = (Height - 1) * (float(low_y) / (DivY - 1));
+			int32 y = (Height - 1) * (float(low_y) / (DivY - 1)); //-V609 UE-349513 
 
 			for (int32 low_x = 0; low_x < DivX; low_x++)
 			{
-				int32 x = (Width - 1) * (float(low_x) / (DivX - 1));
+				int32 x = (Width - 1) * (float(low_x) / (DivX - 1)); //-V609 UE-349513 
 
 				if (IsValidPoint(x, y))
 				{
