@@ -541,6 +541,14 @@ export type StepNameHeader = {
 // #region -- Table Header Types --
 
 /**
+ * Utility type that contains metadata about the stream.
+ */
+export type StreamMetadata = {
+    stepCount: number;
+    labelCount: number;
+};
+
+/**
  * Model for the StepOutcomeTable.
  */
 export class StepOutcomeTable {
@@ -577,7 +585,7 @@ export class StepOutcomeTable {
      */
     summaryLookup: Map<string, SummaryTableEntry> = new Map<string, SummaryTableEntry>();
 
-    tableStreamMetadata: Map<string, number> = new Map<string, number>();
+    tableStreamMetadata: Map<string, StreamMetadata> = new Map<string, StreamMetadata>();
 
     @observable
     viewModelOptions: StepOutcomeViewOptions;
@@ -601,13 +609,16 @@ export class StepOutcomeTable {
         }
     }
 
-    private annotateStreamRow(streamId: string) {
-        let priorCount: number = this.tableStreamMetadata.get(streamId) ?? 0;
-        if (priorCount) {
-            this.tableStreamMetadata.set(streamId, priorCount);
+    private annotateStreamRow(streamId: string, isLabelOutcome: boolean) {
+        const metadata = this.tableStreamMetadata.get(streamId) ?? { stepCount: 0, labelCount: 0 };
+
+        if (isLabelOutcome) {
+            metadata.labelCount++;
+        } else {
+            metadata.stepCount++;
         }
-        priorCount = priorCount + 1;
-        this.tableStreamMetadata.set(streamId, priorCount);
+
+        this.tableStreamMetadata.set(streamId, metadata);
     }
 
     /**
@@ -681,7 +692,8 @@ export class StepOutcomeTable {
         // Resolve or create row index
         let insertionRow = this.stepRowLookup.get(normalizedStepName);
         if (insertionRow === undefined) {
-            this.annotateStreamRow(tableEntry.streamId);
+
+            this.annotateStreamRow(tableEntry.streamId, isLabelOutcome(tableEntry));
             insertionRow = this.stepNameRowHeaders.length;
             this.stepRowLookup.set(normalizedStepName, insertionRow); // cache the normalized step name -> row number
             this.stepRowNumberLookup.set(insertionRow, normalizedStepName); // cache the row number -> normalized step name
@@ -849,7 +861,7 @@ export class StepOutcomeTable {
             else {
                 const colIdx = this.changeColLookup.get(entry.change);
                 const tableEntry = colIdx !== undefined ? rowEntries[colIdx] : null;
-                
+
                 yield tableEntry !== null && this.viewModelOptions.validStates.has(tableEntry.state) ? tableEntry : undefined;
             }
         }

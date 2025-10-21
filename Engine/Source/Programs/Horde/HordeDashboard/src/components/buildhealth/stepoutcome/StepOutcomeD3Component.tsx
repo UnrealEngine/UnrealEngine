@@ -360,19 +360,21 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
         rows.each(function (rowData: StepNameHeader) {
             const tr = d3.select(this);
             const stream = rowData.streamId;
+            let metadata = stepOutcomeTable.tableStreamMetadata.get(stream) ?? { stepCount: 1, labelCount: 0 };
+            let rowSpan = stepOutcomeTable.viewModelOptions.showLabels ? metadata?.labelCount! + metadata?.stepCount! : metadata?.stepCount;
 
-            // Only add a TH for the first row of each stream
+            // Only add a TH for the first row of each stream   
             const streamData = !streamTracker.has(stream)
                 ? [{
                     streamId: stream,
-                    rowspan: stepOutcomeTable.tableStreamMetadata.get(stream) ?? 1
+                    rowspan: rowSpan
                 }]
                 : [];
 
             tr.selectAll("th.stream")
                 .data(streamData)
                 .join(
-                    enter => enter.append("th")
+                    enter => enter.insert("th", ":first-child")
                         .attr("class", "stream")
                         .attr("rowspan", d => d.rowspan)
                         .style("position", "sticky")
@@ -393,7 +395,9 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                         .style("border-bottom", "1px solid")
                         .style("border-top", "1px solid")
                         .text(d => d.streamId),
-                    update => update.text(d => d.streamId),
+                    update => update
+                        .attr("rowspan", d => d.rowspan)
+                        .text(d => d.streamId),
                     exit => exit.remove()
                 );
 
