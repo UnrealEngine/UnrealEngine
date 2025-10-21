@@ -227,7 +227,7 @@ void TActorDescList<DescType>::RemoveActorDescriptor(DescType* ActorDesc)
 	check(!bIsProxy);
 	check(ActorDesc);
 	
-	if (!ensure((ActorsByGuid.Remove(ActorDesc->GetGuid()))))
+	if (!ActorsByGuid.Remove(ActorDesc->GetGuid()))
 	{
 		UE_LOG(LogWorldPartition, Error, TEXT("Removing unknown actor descriptor: %s"), *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Full));
 	}
