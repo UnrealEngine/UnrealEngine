@@ -71,9 +71,9 @@ static bool IsPathOverridden(UObject* Object, const FPropertyPath& Path)
 }
 
 FInstanceDataObjectFixupPanel::FInstanceDataObjectFixupPanel(
-	TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, TObjectPtr<UObject> InstanceDataObjectsOwner, EViewFlags InViewFlags)
-	: Instances(InstanceDataObjects)
-	, InstancesOwner(InstanceDataObjectsOwner)
+	const TObjectPtr<UObject>& InstanceDataObject, const TObjectPtr<UObject>& InstanceDataObjectOwner, EViewFlags InViewFlags)
+	: InstanceDataObject(InstanceDataObject)
+	, InstanceDataObjectOwner(InstanceDataObjectOwner)
 	, ViewFlags(InViewFlags)
 {
 }
@@ -88,24 +88,16 @@ FInstanceDataObjectFixupPanel::~FInstanceDataObjectFixupPanel()
 
 	if (DataStorageCompatibility != nullptr && DataStorage != nullptr)
 	{
-		for (UObject* Instance : Instances)
+		if (!Repository.RequiresFixup(Repository.FindInstanceForDataObject(InstanceDataObject)))
 		{
-			if (!Repository.RequiresFixup(Repository.FindInstanceForDataObject(Instance)))
-			{
-				static FName AlertName = FName("EntityLoosePropertiesErrorAlert");
+			static FName AlertName = FName("EntityLoosePropertiesErrorAlert");
 
-				// If a UObject isn't registered with TEDS, there's a chance its parent is registered and is the one
-				// with the alert column on it, so search upward until the nearest registered parent is found.
-				RowHandle Row = DataStorageCompatibility->FindRowWithCompatibleObject(InstancesOwner ? InstancesOwner.Get() : Instance);
-				Alerts::RemoveAlert(*DataStorage, Row, AlertName);
-			}
+			// If a UObject isn't registered with TEDS, there's a chance its parent is registered and is the one
+			// with the alert column on it, so search upward until the nearest registered parent is found.
+			RowHandle Row = DataStorageCompatibility->FindRowWithCompatibleObject(InstanceDataObjectOwner ? InstanceDataObjectOwner.Get() : InstanceDataObject.Get());
+			Alerts::RemoveAlert(*DataStorage, Row, AlertName);
 		}
 	}
-}
-
-int32 FInstanceDataObjectFixupPanel::Find(UObject* Value) const
-{
-	return Instances.Find(Value);
 }
 
 static bool RemoveCustomizationsWithLooseProperties(const FFieldVariant& FieldVariant, const TSharedPtr<IDetailsView>& DetailsView)
@@ -197,35 +189,25 @@ TSharedPtr<IDetailsView>& FInstanceDataObjectFixupPanel::GenerateDetailsView(boo
 	{
 		DetailsViewArgs.ShouldForceHideProperty.BindLambda([this](const TSharedRef<FPropertyNode>& PropertyNode)->bool
 		{
-			return !IsPathOverridden(Instances[0], *FPropertyNode::CreatePropertyPath(PropertyNode));
+			return !IsPathOverridden(InstanceDataObject, *FPropertyNode::CreatePropertyPath(PropertyNode));
 		});
 	}
 	
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-	for (const UObject* Instance : Instances)
-	{
-		RemoveCustomizationsWithLooseProperties(Instance->GetClass(), DetailsView);
-	}
+
+	RemoveCustomizationsWithLooseProperties(InstanceDataObject->GetClass(), DetailsView);
 	
-	DetailsView->SetObjects(Instances, true);
+	
+	DetailsView->SetObject(InstanceDataObject, true);
 
 	FCoreUObjectDelegates::OnObjectsReinstanced.AddSPLambda(this,
 		[this](const TMap<UObject*, UObject*>& ObjectMap)
 		{
-			bool bFound = false;
-			for (TObjectPtr<UObject>& Ido : Instances)
+			if (UObject* const* Found = ObjectMap.Find(InstanceDataObject))
 			{
-				if (UObject* const* Found = ObjectMap.Find(Ido))
-				{
-					Ido = TObjectPtr<UObject>(*Found);
-					bFound = true;
-				}
-			}
-
-			if (bFound)
-			{
-				DetailsView->SetObjects(Instances, true);
+				InstanceDataObject = TObjectPtr<UObject>(*Found);
+				DetailsView->SetObject(InstanceDataObject, true);
 			}
 		});
 	return DetailsView;
@@ -269,14 +251,8 @@ bool FInstanceDataObjectFixupPanel::ShouldSplitterIgnoreRow(const TWeakPtr<FDeta
 bool FInstanceDataObjectFixupPanel::AreAllConflictsRedirected() const
 {
 	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-	for (UObject* Instance : Instances)
-	{
-		if (Repository.RequiresFixup(Repository.FindInstanceForDataObject(Instance)))
-		{
-			return false;
-		}
-	}
-	return true;
+
+	return !Repository.RequiresFixup(Repository.FindInstanceForDataObject(InstanceDataObject));
 }
 
 void FInstanceDataObjectFixupPanel::AutoApplyMarkDeletedActions()
@@ -462,7 +438,7 @@ void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, 
 	// So that this IDT operation can be used on as many struct instances as possible, find the inner-most struct that's shared by both paths and chop them to be relative
 	// to that struct. So for example 'From' is "Foo (MyFooStruct) -> Bar (MyBarStruct) -> X (Float)" and 'To' is "Foo (MyFooStruct) -> Bar (MyBarStruct) -> Y (Float)"
 	// then we'll create an IDT for ALL instances of MyBarStruct that remaps "X (Float)" to "Y (Float)" instead of only remapping the full path.
-	const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Instances[0]);
+	const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObject);
 	UStruct* BaseStruct = Owner->GetClass();
 	int32 StructIndex = GetLastSharedStructSegment(FromPathNames[0], ToPathNames[0], BaseStruct);
 
@@ -487,7 +463,7 @@ void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, 
 	TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
 
 	// this will likely trigger a IDO reinstance which will cause a details panel refresh for the new object!
-	UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Instances[0], OwnerObjectPtr);
+	UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(InstanceDataObject, OwnerObjectPtr);
 }
 
 void FInstanceDataObjectFixupPanel::OnRedirectProperty(FPropertyPath From, FPropertyPath To)
@@ -502,7 +478,7 @@ bool FInstanceDataObjectFixupPanel::PropertyNeedsRedirect(const FPropertyPath& P
 		return false;
 	}
 
-	if (!IsPathOverridden(Instances[0], Path))
+	if (!IsPathOverridden(InstanceDataObject, Path))
 	{
 		return false;
 	}
@@ -515,7 +491,7 @@ bool FInstanceDataObjectFixupPanel::PropertyNeedsRedirect(const FPropertyPath& P
 		return false;
 	}
 
-	const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Instances[0]);
+	const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObject);
 	return UE::FPropertyBagRepository::Get().RequiresFixup(Owner, PathNames[0]);
 }
 
@@ -539,12 +515,12 @@ void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPa
 		ensureMsgf(false, TEXT("out of subobjects is not supported yet!"));
 		return;
 	}
-	const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Instances[0]);
+	const UObject* Owner = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObject);
 	TSharedPtr<FJsonObject> Params = MakeShared<FJsonObject>();
 	Params->SetField(TEXT("src"), srcPathNames[0].ToJsonValue());
 	UE::FInstanceDataTransforms::Get().WriteInstanceDataTransform(*Owner->GetClass(), TEXT("RemoveProperty"), Params);
 	TObjectPtr<UObject> OwnerObjectPtr = const_cast<UObject*>(Owner);
-	UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Instances[0], OwnerObjectPtr);
+	UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(InstanceDataObject, OwnerObjectPtr);
 }
 
 void FInstanceDataObjectFixupPanel::OnMarkForDelete(FPropertyPath Path)

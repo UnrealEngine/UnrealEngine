@@ -17,8 +17,8 @@ public:
 		None = 0,
 		HideLooseProperties = (1 << 0), // hide properties with isLoose metadata set to true
 		IncludeOnlySetBySerialization = (1 << 1), // hide properties that weren't set by serialization
-		AllowRemapLooseProperties = (1 << 3),
 		ReadonlyValues = (1 << 2),
+		AllowRemapLooseProperties = (1 << 3),
 
 		// displays only properties found in the property bag, allow remapping, and disallow value edits
 		DefaultLeftPanel = IncludeOnlySetBySerialization | AllowRemapLooseProperties | ReadonlyValues,
@@ -27,10 +27,9 @@ public:
 	};
 	
 	FInstanceDataObjectFixupPanel(
-		TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, TObjectPtr<UObject> InstanceDataObjectsOwner, EViewFlags ViewFlags);
+		const TObjectPtr<UObject>& InstanceDataObject, const TObjectPtr<UObject>& InstanceDataObjectOwner, EViewFlags ViewFlags);
 	~FInstanceDataObjectFixupPanel();
 	
-	int32 Find(UObject* Value) const;
 	TSharedPtr<IDetailsView>& GenerateDetailsView(bool bScrollbarOnLeft = false);
 	
 	void SetDiffAgainstLeft(const TSharedPtr<FAsyncDetailViewDiff>& DiffAgainstLeft);
@@ -72,9 +71,9 @@ private:
 	void RedirectProperty(const FPropertyPath& From, const FPropertyPath& To);
 	// pass-by-copy version for delegates. Use RedirectProperty when possible
 	void OnRedirectProperty(FPropertyPath From, FPropertyPath To);
-	
-	TArray<TObjectPtr<UObject>> Instances; // stores either InstanceDataObject property bag or just regular objects
-	TObjectPtr<UObject> InstancesOwner; // if not null, then it stores the common parent for the instances.
+
+	TObjectPtr<UObject> InstanceDataObject; // stores either InstanceDataObject property bag or just regular objects
+	TObjectPtr<UObject> InstanceDataObjectOwner; // if not null, then it stores the common parent for the instances.
 
 	TMap<FPropertyPath, FRevertInfo> RevertInfo;
 	TSet<FPropertyPath> MarkedForDelete;

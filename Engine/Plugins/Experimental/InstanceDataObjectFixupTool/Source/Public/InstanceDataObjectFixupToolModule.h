@@ -11,21 +11,15 @@ class FInstanceDataObjectFixupToolModule : public FDefaultModuleImpl
 public:
 	UE_API virtual void StartupModule() override;
 	UE_API virtual void ShutdownModule() override;
-	UE_API bool OpenInstanceDataObjectFixupTool() const;
+
 	static FInstanceDataObjectFixupToolModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool");
 	}
-
-	// opens the fixup tool 
-	UE_API TSharedRef<SDockTab> CreateInstanceDataObjectFixupTab(
-		const FSpawnTabArgs& TabArgs, 
-		TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, 
-		TObjectPtr<UObject> InstanceDataObjectsOwner = nullptr) const;
 	
-	UE_API void CreateInstanceDataObjectFixupDialog(
-		TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, 
-		TObjectPtr<UObject> InstanceDataObjectsOwner = nullptr) const;
+	UE_API TSharedRef<SDockTab> CreateDataRecoveryToolTab(TOptional<FTopLevelAssetPath> ClassPath = {}) const;
+
+	UE_API void CreateDataRecoveryToolDialog(const UObject* Instance, const UObject* Owner = nullptr) const;
 };
 
 #undef UE_API

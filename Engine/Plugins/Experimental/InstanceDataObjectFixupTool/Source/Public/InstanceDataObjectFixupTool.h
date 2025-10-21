@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AsyncDetailViewDiff.h"
+#include "UObject/InstanceDataTransforms.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -23,8 +24,8 @@ class SInstanceDataObjectFixupTool : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SInstanceDataObjectFixupTool)
 	{}
-		SLATE_ARGUMENT(TConstArrayView<TObjectPtr<UObject>>, InstanceDataObjects)
-		SLATE_ARGUMENT(TObjectPtr<UObject>, InstanceDataObjectsOwner)
+		SLATE_ARGUMENT(TWeakPtr<FTopLevelAssetPath>, SelectedClassPath)
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -39,12 +40,16 @@ public:
 	
 private:
 	UE_API FReply OnConfirmClicked() const;
-	
+	void ResetDiff();
+
 	TWeakPtr<SDockTab> OwningDockTab;
 	TStaticArray<TSharedPtr<FInstanceDataObjectFixupPanel>, 2> Panels;
 	TSharedPtr<FAsyncDetailViewDiff> PanelDiff;
 
 	TSharedPtr<SDetailsSplitter> Splitter;
+
+	TSharedPtr<SBorder> Border;
+	TWeakPtr<FTopLevelAssetPath> SelectedClassPath;
 };
 
 #undef UE_API

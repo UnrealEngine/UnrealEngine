@@ -246,9 +246,9 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 	MenuBuilder.EndSection();
 
 	TSet<FPropertyPath> RedirectOptions;
-	if (!Panel->Instances.IsEmpty())
+	if (Panel->InstanceDataObject)
 	{
-		UObject* FirstInstanceDataObject = Panel->Instances[0];
+		UObject* FirstInstanceDataObject = Panel->InstanceDataObject;
 		RedirectOptions = GetRedirectOptions(FirstInstanceDataObject->GetClass(), FirstInstanceDataObject);
 	}
 

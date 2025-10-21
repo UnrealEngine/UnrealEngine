@@ -23,7 +23,15 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 					"TedsAlerts",
 					"TypedElementFramework",
-					"Json"
+					"Json",
+					"TedsTypeInfo",
+					"TedsQueryStack",
+					"TedsTableViewer",
+					"InputCore",
+					"ToolWidgets",
+					"TedsOutliner",
+					"SceneOutliner",
+					"EditorWidgets",
 				}
 			);
 		}

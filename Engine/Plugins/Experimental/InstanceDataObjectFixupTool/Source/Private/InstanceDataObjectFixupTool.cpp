@@ -9,9 +9,13 @@
 #include "SDetailsSplitter.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "Widgets/Input/SButton.h"
-
+#include "DataRecoveryToolStyleSheet.h"
+#include "DataRecoveryToolUtils.h"
+#include "Widgets/Layout/SScrollBox.h"
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupTool"
+
+using namespace UE::DataRecoveryTool::StyleSheet;
 
 class FInstanceDataObjectFixupSpecification : public TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>
 {
@@ -67,47 +71,68 @@ public:
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SInstanceDataObjectFixupTool::Construct(const FArguments& InArgs)
 {
-	Panels[0] = MakeShared<FInstanceDataObjectFixupPanel>(InArgs._InstanceDataObjects, InArgs._InstanceDataObjectsOwner, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel);
-	Panels[1] = MakeShared<FInstanceDataObjectFixupPanel>(InArgs._InstanceDataObjects, InArgs._InstanceDataObjectsOwner, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel);
-	
+	SelectedClassPath = InArgs._SelectedClassPath;
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.VAlign(VAlign_Top)
+		+ SVerticalBox::Slot()
+		.Padding(Padding::None, Padding::Small)
+		.FillHeight(1.f)
 		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
+			SNew(SScrollBox)
+			.Orientation(EOrientation::Orient_Vertical)
+			+SScrollBox::Slot()
 			[
-				SNew(SButton)
-				.Text(LOCTEXT("AutoMarkForDeletion", "Mark remaining conflicts for deletion"))
-				.OnClicked(this, &SInstanceDataObjectFixupTool::OnAutoMarkForDeletion)
+				SAssignNew(Border, SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+				.Padding(Padding::None)
 			]
 		]
 		+SVerticalBox::Slot()
-		[
-			SAssignNew(Splitter, SDetailsSplitter)
-			.RowHighlightColor_Static(&SInstanceDataObjectFixupTool::GetRowHighlightColor)
-		]
-		+SVerticalBox::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
 		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(Padding::Small)
 		[
 			SNew(SButton)
-			.Text(LOCTEXT("ConfirmButton","Confirm"))
-			.OnClicked(this, &SInstanceDataObjectFixupTool::OnConfirmClicked)
-			.IsEnabled(this, &SInstanceDataObjectFixupTool::IsResolved)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ContentPadding(Padding::Normal)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ToolTipText(LOCTEXT("AutoMarkForDeletion_Tooltip", "Mark remaining conflicts for deletion"))
+			.OnClicked(this, &SInstanceDataObjectFixupTool::OnAutoMarkForDeletion)
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.Delete"))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(Padding::Small, Padding::Small, Padding::Small, Padding::Small)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("AutoMarkForDeletion", "Delete remaining conflicts"))
+				]
+			]
 		]
 	];
+
+	// TODO: Could remove this for optimizations
+	GenerateDetailsViews();
 }
 
 void SInstanceDataObjectFixupTool::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	PanelDiff->Tick();
+	if (PanelDiff != nullptr)
+	{ 
+		PanelDiff->Tick();
+	}
 }
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -126,11 +151,36 @@ FReply SInstanceDataObjectFixupTool::OnConfirmClicked() const
 	return FReply::Handled();
 }
 
+void SInstanceDataObjectFixupTool::ResetDiff()
+{
+	Border->SetContent(SNullWidget::NullWidget);
+	PanelDiff.Reset();
+}
+
 void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 {
+	TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
+
+	if (!ClassPath)
+	{
+		ResetDiff();
+		return;
+	}
+
+	TObjectPtr<UObject> InstanceDataObject = UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelectedClassPath(*ClassPath);
+
+	if (InstanceDataObject == nullptr)
+	{
+		ResetDiff();
+		return;
+	}
+
 	constexpr int32 LeftIndex = 0;
 	constexpr int32 RightIndex = 1;
-	
+
+	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, nullptr, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel);
+	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, nullptr, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel);
+
 	// generate the panels
 	Panels[LeftIndex]->GenerateDetailsView(true);
 	Panels[RightIndex]->GenerateDetailsView(false);
@@ -139,24 +189,34 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 	PanelDiff = MakeShared<FAsyncDetailViewDiff>(
 		Panels[LeftIndex]->DetailsView.ToSharedRef(), Panels[RightIndex]->DetailsView.ToSharedRef());
 	PanelDiff->SetDiffSpecification<FInstanceDataObjectFixupSpecification>(Panels[LeftIndex], Panels[RightIndex]);
-    
+
 	SLinkableScrollBar::LinkScrollBars(Panels[LeftIndex]->LinkableScrollBar.ToSharedRef(), Panels[RightIndex]->LinkableScrollBar.ToSharedRef(),
 		TAttribute<TArray<FVector2f>>::CreateRaw(PanelDiff.Get(), &FAsyncDetailViewDiff::GenerateScrollSyncRate)); // TODO: Make work w/ CreateShared
 	Panels[LeftIndex]->SetDiffAgainstRight(PanelDiff);
 	Panels[RightIndex]->SetDiffAgainstLeft(PanelDiff);
 
+
+	Border->SetContent(
+		SAssignNew(Splitter, SDetailsSplitter)
+		.RowHighlightColor_Static(&SInstanceDataObjectFixupTool::GetRowHighlightColor)
+	);
+
 	// add the panels to the splitter
-	for (TSharedPtr<FInstanceDataObjectFixupPanel> Panel : Panels)
+	for (TSharedPtr Panel : Panels)
 	{
 		Splitter->AddSlot(
 			SDetailsSplitter::Slot()
 			.DetailsView(Panel->DetailsView.ToSharedRef())
 			.DifferencesWithRightPanel(Panel.Get(), &FInstanceDataObjectFixupPanel::GetDiffAgainstRight)
-			.IsReadonly_Lambda([Panel = Panel.ToWeakPtr()](){return Panel.IsValid() ? Panel.Pin()->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::ReadonlyValues) : true;})
+			.IsReadonly_Lambda([Panel = Panel.ToWeakPtr()]() { return Panel.IsValid() ? 
+				Panel.Pin()->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::ReadonlyValues) : true; })
 			.ShouldIgnoreRow(Panel.Get(), &FInstanceDataObjectFixupPanel::ShouldSplitterIgnoreRow)
 		);
 	}
+	
 }
+
+	
 
 FLinearColor SInstanceDataObjectFixupTool::GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode)
 {
