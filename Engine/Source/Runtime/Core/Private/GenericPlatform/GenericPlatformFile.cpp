@@ -879,7 +879,19 @@ bool IPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFileRe
 	TUniquePtr<IFileHandle> ToFile(OpenWrite(To, false, (WriteFlags & EPlatformFileWrite::AllowRead) != EPlatformFileWrite::None));
 	if (!ToFile)
 	{
-		return false;
+		bool bFailed = true;
+		if ((WriteFlags & EPlatformFileWrite::AttemptDeleteAndCreate) != EPlatformFileWrite::None)
+		{
+			if (DeleteFile(To))
+			{
+				ToFile = TUniquePtr<IFileHandle>(OpenWrite(To, false, (WriteFlags & EPlatformFileWrite::AllowRead) != EPlatformFileWrite::None));
+				bFailed = (!ToFile);
+			}
+		}
+		if (bFailed)
+		{
+			return false;
+		}
 	}
 	int64 Size = FromFile->Size();
 	if (Size < 1)

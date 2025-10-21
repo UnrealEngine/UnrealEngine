@@ -735,7 +735,7 @@ bool FConcertSandboxPlatformFile::CopyFileWithSCC(
 
 	// Copy the on-disk sandbox file
 	FString ToFileDir = FPaths::GetPath(InToFilename);
-	if (!CreateDirectoryTree(*ToFileDir) || !LowerLevel->CopyFile(InToFilename, InFromFilename))
+	if (!CreateDirectoryTree(*ToFileDir) || !LowerLevel->CopyFile(InToFilename, InFromFilename, EPlatformFileRead::None, EPlatformFileWrite::AttemptDeleteAndCreate))
 	{
 		FText Failure = FText::Format(
 			NSLOCTEXT("Concert", "CopyFileFailure", "Failed to copy file '{0}' (from '{1}') when persiting sandbox state!"),

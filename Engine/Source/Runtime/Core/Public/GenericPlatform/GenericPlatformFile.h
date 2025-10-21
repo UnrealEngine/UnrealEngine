@@ -69,7 +69,8 @@ ENUM_CLASS_FLAGS(EPlatformFileRead);
 enum class EPlatformFileWrite : uint8
 {
 	None = 0x0,
-	AllowRead = 0x01	// attempts to open for write while allowing others to read
+	AllowRead = 0x01,	// attempts to open for write while allowing others to read
+	AttemptDeleteAndCreate = 0x02 // if the target file cannot be open for write, attempt to delete it and create a new one in it splace
 };
 
 ENUM_CLASS_FLAGS(EPlatformFileWrite);
