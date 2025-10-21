@@ -38,6 +38,8 @@ public:
 		, _DisplayTokenIcon(true)
 		, _DisplayErrorMessage(true)
 		, _DisplayBorderImage(true)
+		, _TextBoxPadding()
+		, _SupportInlineEdit(false)
 		, _EnableSuggestionDropdown(true)
 		, _FullyQualifyGlobalTokenSuggestions(false)
 	{}
@@ -83,8 +85,14 @@ public:
 		/** If we should use the border image. */
 		SLATE_ATTRIBUTE(bool, DisplayBorderImage)
 
-		/** Allows custom validation. */
+		/** Padding for the editable textbox (overrides the textbox style)*/
+		SLATE_ATTRIBUTE(FMargin, TextBoxPadding)
+
+		/** Allows custom validation before committing the tokenized text. */
 		SLATE_EVENT(FOnVerifyTextChanged, OnValidateTokenizedText)
+
+		/** Allows custom validation after the text has been resolved. */
+		SLATE_EVENT(FOnVerifyTextChanged, OnValidateResolvedText)
 
 		/** Called whenever the (tokenized) text is changed interactively by the user. */
 		SLATE_EVENT(FOnTextChanged, OnTextChanged)
@@ -103,6 +111,12 @@ public:
 
 		/** Contexts to provide to evaluation. */
 		SLATE_ARGUMENT(TArray<TObjectPtr<UObject>>, Contexts)
+
+		/** 
+		 * If true, the look and feel of the editable textbox will be treated like an inline editable textbox.
+		 * This overrides the DisplayTokenIcon and DisplayBorderImage attributes, as well as the visibility of the child editable textbox widget
+		 */
+		SLATE_ARGUMENT(bool, SupportInlineEdit)
 
 		/** If drop down suggestions should be enabled. */
 		SLATE_ARGUMENT(bool, EnableSuggestionDropdown)
@@ -136,6 +150,9 @@ public:
 	/** Sets the argument style to use. */
 	NAMINGTOKENSUI_API void SetArgumentStyle(const FTextBlockStyle* InArgumentStyle);
 
+	/** If the textbox should look and behave like an inline editable textbox */
+	NAMINGTOKENSUI_API void SetSupportInlineEdit(bool bInSupportInlineEdit);
+
 	/** If the suggestion box should be enabled. */
 	NAMINGTOKENSUI_API void SetEnableSuggestionDropdown(bool bInEnableSuggestionDropdown);
 	
@@ -148,6 +165,12 @@ public:
 	/** Evaluate the token text and update the resolved text. */
 	NAMINGTOKENSUI_API void EvaluateNamingTokens();
 	
+	/** If inline editing is supported, gives focus to the editable text, and sets the visibility and display options to resemble an editable textbox */
+	NAMINGTOKENSUI_API void EnterEditingMode();
+
+	/** If inline editing is supported, sets the visibility and display options to resemble a read-only textblock */
+	NAMINGTOKENSUI_API void ExitEditingMode();
+
 private:
 	/** @return Text contents based on current state */
 	FText GetText() const;
@@ -159,6 +182,7 @@ private:
 
 	void SetError(const FText& InError) const;
 
+	NAMINGTOKENSUI_API virtual bool SupportsKeyboardFocus() const override;
 	NAMINGTOKENSUI_API virtual bool HasKeyboardFocus() const override;
 	NAMINGTOKENSUI_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	NAMINGTOKENSUI_API virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
@@ -280,12 +304,18 @@ private:
 	/** If the border image is used. */
 	TAttribute<bool> DisplayBorderImage;
 	
+	/** Textbox padding (overrides style) */
+	TAttribute<FMargin> TextBoxPaddingOverride;
+
 	/** Attribute checking if we can display the resolved text. */
 	TAttribute<bool> CanDisplayResolvedText;
 	TAttribute<TConstArrayView<FString>> ValidArguments;
 	
 	/** Callback to verify tokenized text when changed. Will return an error message to denote problems. */
     FOnVerifyTextChanged OnValidateTokenizedText;
+
+	/** Callback to verify resolved text when changed. Will return an error message to denote problems. */
+	FOnVerifyTextChanged OnValidateResolvedText;
 
 	/** Callback when tokenized text is changed. */
 	FOnTextChanged OnTokenizedTextChanged;
@@ -301,6 +331,9 @@ private:
 
 	/** If global tokens should have their namespace inserted too from suggestions. */
 	bool bFullyQualifyGlobalTokenSuggestions = false;
+
+	/** If the widget supports inline editing */
+	bool bSupportInlineEdit = true;
 
 	/** If suggestions are enabled by default. */
 	bool bEnableSuggestionDropdown = true;

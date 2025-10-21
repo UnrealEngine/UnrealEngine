@@ -54,6 +54,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	ValidArguments = InArgs._ValidArguments;
 
 	OnValidateTokenizedText = InArgs._OnValidateTokenizedText;
+	OnValidateResolvedText = InArgs._OnValidateResolvedText;
 	OnTokenizedTextChanged = InArgs._OnTextChanged;
 	OnTokenizedTextCommitted = InArgs._OnTextCommitted;
 	OnPreEvaluateTokens = InArgs._OnPreEvaluateNamingTokens;
@@ -66,7 +67,9 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	DisplayTokenIcon = InArgs._DisplayTokenIcon;
 	DisplayErrorMessage = InArgs._DisplayErrorMessage;
 	DisplayBorderImage = InArgs._DisplayBorderImage;
+	TextBoxPaddingOverride = InArgs._TextBoxPadding;
 
+	bSupportInlineEdit = InArgs._SupportInlineEdit;
 	bEnableSuggestionDropdown = InArgs._EnableSuggestionDropdown;
 	bFullyQualifyGlobalTokenSuggestions = InArgs._FullyQualifyGlobalTokenSuggestions;
 	
@@ -88,7 +91,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 
 	BoundText = MakeAttributeSP(this, &SNamingTokensEditableTextBox::GetText);
 	
-	const FMargin BorderPadding = InArgs._IsReadOnly.Get() ? FMargin(8.0f, 0.0f) : TextBoxStyle->Padding;
+	const FMargin TextBoxPadding = TextBoxPaddingOverride.IsSet() ? TextBoxPaddingOverride.Get() : TextBoxStyle->Padding;
 
 	ChildSlot
 	[
@@ -96,8 +99,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 		.BorderImage(this, &SNamingTokensEditableTextBox::GetBorderImage)
 		.BorderBackgroundColor(this, &SNamingTokensEditableTextBox::GetBorderBackgroundColor)
 		.ForegroundColor(this, &SMultiLineEditableTextBox::GetForegroundColor)
-		.VAlign(VAlign_Center)
-		.Padding(BorderPadding)
+		.Padding(0)
 		[
 			SAssignNew(Box, SHorizontalBox)
 
@@ -105,7 +107,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
 			.AutoWidth()
-			.Padding(0, 0, 4, 0)
+			.Padding(4, 0, 0, 0)
 			[
 				SNew(SImage)
 					.Image(FAppStyle::Get().GetBrush("Icons.TokenTextBox"))
@@ -125,6 +127,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot()
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Fill)
+				.Padding(TextBoxPadding)
 				.FillHeight(1.0f)
 				[
 					SAssignNew(DropdownAnchor, SMenuAnchor)
@@ -253,6 +256,11 @@ void SNamingTokensEditableTextBox::SetArgumentStyle(const FTextBlockStyle* InArg
 	}
 }
 
+void SNamingTokensEditableTextBox::SetSupportInlineEdit(bool bInSupportInlineEdit)
+{
+	bSupportInlineEdit = bInSupportInlineEdit;
+}
+
 void SNamingTokensEditableTextBox::SetEnableSuggestionDropdown(bool bInEnableSuggestionDropdown)
 {
 	bEnableSuggestionDropdown = bInEnableSuggestionDropdown;
@@ -279,6 +287,17 @@ void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 			NamingTokenFilterArgs, NamingTokenContexts);
 
 		ResolvedText.Set(EvaluationData.EvaluatedText);
+
+		if (OnValidateResolvedText.IsBound())
+		{
+			FText ErrorMessage;
+			const bool bIsValid = OnValidateResolvedText.Execute(ResolvedText.Get(), ErrorMessage);
+
+			if (!HasKeyboardFocus())
+			{
+				SetError(bIsValid ? FText::GetEmpty() : ErrorMessage);
+			}
+		}
 
 		OnTokenizedTextEvaluated.ExecuteIfBound(ResolvedText.Get());
 	}
@@ -351,6 +370,11 @@ void SNamingTokensEditableTextBox::SetError(const FText& InError) const
 	ErrorReporting->SetError(InError);
 }
 
+bool SNamingTokensEditableTextBox::SupportsKeyboardFocus() const
+{
+	return true;
+}
+
 bool SNamingTokensEditableTextBox::HasKeyboardFocus() const
 {
 	// Since keyboard focus is forwarded to our editable text, we will test it instead
@@ -392,36 +416,55 @@ FReply SNamingTokensEditableTextBox::OnKeyDown(const FGeometry& MyGeometry, cons
 	return FReply::Unhandled();
 }
 
+void SNamingTokensEditableTextBox::EnterEditingMode()
+{
+	if (bSupportInlineEdit && !EditableText->IsTextReadOnly())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(EditableText.ToSharedRef());
+		EditableText->SelectAllText();
+
+		EditableText->SetVisibility(EVisibility::Visible);
+		DisplayTokenIcon = true;
+		DisplayBorderImage = true;
+	}
+}
+
+void SNamingTokensEditableTextBox::ExitEditingMode()
+{
+	if (bSupportInlineEdit)
+	{
+		// Update the visibility to more closely match that of a normal read-only text block
+		EditableText->SetVisibility(EVisibility::HitTestInvisible);
+		DisplayTokenIcon = false;
+		DisplayBorderImage = false;
+	}
+}
+
 bool SNamingTokensEditableTextBox::ValidateTokenizedText(const FText& InTokenizedText)
 {
-	FTextBuilder ErrorMessageBuilder;
 	FText ErrorMessage;
 
+	if (!ValidateTokenArgs(InTokenizedText, ErrorMessage))
+	{
+		SetError(ErrorMessage);
+		return false;
+	}
+
+	if (OnValidateTokenizedText.IsBound() && !OnValidateTokenizedText.Execute(InTokenizedText, ErrorMessage))
+	{
+		SetError(ErrorMessage);
+		return false;
+	}
+
+	// Validate this last because unbalanced braces should not prevent the text from being committed
 	if (!ValidateTokenBraces(InTokenizedText, ErrorMessage))
 	{
-		ErrorMessageBuilder.AppendLine(ErrorMessage);
+		SetError(ErrorMessage);
+		return true;
 	}
 
-	// Only validate tokens if there were no other errors - it's expensive
-	if (ErrorMessage.IsEmpty() && !ValidateTokenArgs(InTokenizedText, ErrorMessage))
-	{
-		ErrorMessageBuilder.AppendLine(ErrorMessage);
-	}
-
-	if (!ErrorMessageBuilder.IsEmpty())
-	{
-		ErrorMessage = ErrorMessageBuilder.ToText();
-	}
-
-	if (!ErrorMessage.IsEmpty()	&& OnValidateTokenizedText.IsBound())
-	{
-		OnValidateTokenizedText.Execute(InTokenizedText, ErrorMessage);
-	}
-
-	SetError(ErrorMessage);
-
-	// If the error message is empty, the tokenized text is valid
-	return ErrorMessage.IsEmpty();
+	SetError(FText::GetEmpty());
+	return true;
 }
 
 bool SNamingTokensEditableTextBox::ValidateTokenBraces(const FText& InTokenizedText, FText& OutError)
@@ -508,11 +551,11 @@ bool SNamingTokensEditableTextBox::ParseArgs(const FString& InTokenizedTextStrin
 
 void SNamingTokensEditableTextBox::OnEditableTextChanged(const FText& InTokenizedText)
 {
+	OnTokenizedTextChanged.ExecuteIfBound(InTokenizedText);
+
 	ValidateTokenizedText(InTokenizedText);
 
 	UpdateFilters();
-	
-	OnTokenizedTextChanged.ExecuteIfBound(InTokenizedText);
 }
 
 void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokenizedText, ETextCommit::Type InCommitType)
@@ -527,7 +570,10 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 		}
 	}
 	
-	ValidateTokenizedText(InTokenizedText);
+	if (!ValidateTokenizedText(InTokenizedText))
+	{
+		return;
+	}
 
 	if (!TokenizedText.IsBound())
 	{
@@ -537,6 +583,8 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 	OnTokenizedTextCommitted.ExecuteIfBound(InTokenizedText, InCommitType);
 
 	EvaluateNamingTokens();
+
+	ExitEditingMode();
 }
 
 void SNamingTokensEditableTextBox::UpdateFilters() const
