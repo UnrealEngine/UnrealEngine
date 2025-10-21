@@ -11365,7 +11365,7 @@ private:
                     AppendGlitch(
                         VstNode, 
                         EDiagnostic::WarnSemantic_UseOfExperimentalDefinition,
-                        CUTF8String("'%s' is experimental, and its use will prevent you from publishing your project. To silence this message, enable experimental features via the settings panel.", GetQualifiedNameString(Definition).AsCString()));
+                        CUTF8String("'%s' is experimental, and its use will prevent you from publishing your project.", GetQualifiedNameString(Definition).AsCString()));
                 }
 
                 // Track uses of experimental definitions in user packages.
