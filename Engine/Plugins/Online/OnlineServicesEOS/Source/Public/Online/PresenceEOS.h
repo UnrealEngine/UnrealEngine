@@ -21,7 +21,7 @@ public:
 	using Super = FPresenceCommon;
 
 	ONLINESERVICESEOS_API FPresenceEOS(FOnlineServicesEpicCommon& InServices);
-	ONLINESERVICESEOS_API virtual ~FPresenceEOS() = default;
+	ONLINESERVICESEOS_API virtual ~FPresenceEOS();
 
 	ONLINESERVICESEOS_API virtual void Initialize() override;
 	ONLINESERVICESEOS_API virtual void PreShutdown() override;

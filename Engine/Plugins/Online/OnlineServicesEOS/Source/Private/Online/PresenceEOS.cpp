@@ -79,6 +79,8 @@ FPresenceEOS::FPresenceEOS(FOnlineServicesEpicCommon& InServices)
 {
 }
 
+FPresenceEOS::~FPresenceEOS() = default;
+
 void FPresenceEOS::Initialize()
 {
 	Super::Initialize();
