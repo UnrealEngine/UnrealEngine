@@ -59,6 +59,7 @@ EOS_ENUM_FORWARD_DECL(EOS_UI_EInputStateButtonFlags);
 #undef EOS_ENUM_FORWARD_DECL
 
 #define EOS_STRUCT_FORWARD_DECL(name) extern "C" typedef struct _tag ## name name;
+EOS_STRUCT_FORWARD_DECL(EOS_UserInfo);
 EOS_STRUCT_FORWARD_DECL(EOS_UserInfo_BestDisplayName);
 EOS_STRUCT_FORWARD_DECL(EOS_RTC_Option);
 #undef EOS_STRUCT_FORWARD_DECL
@@ -107,6 +108,8 @@ EOSSHARED_API EOS_OnlinePlatformType EOSOnlinePlatformTypeFromString(const FStri
 
 /** Extracts the display name FString from a EOS_UserInfo_BestDisplayName using the following logic: Nickname > DisplayNameSanitized > DisplayName */
 EOSSHARED_API FString GetBestDisplayNameStr(const EOS_UserInfo_BestDisplayName& BestDisplayName);
+/** Extracts the display name FString from a EOS_UserInfo using the following logic: Nickname > DisplayNameSanitized > DisplayName */
+EOSSHARED_API FString GetUserInfoDisplayNameStr(const EOS_UserInfo& UserInfo);
 
 EOSSHARED_API FString LexToString(const EOS_RTC_Option& Option);
 

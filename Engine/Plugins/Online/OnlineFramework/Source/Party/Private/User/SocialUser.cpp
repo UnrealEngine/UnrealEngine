@@ -730,30 +730,43 @@ FString USocialUser::GetDisplayName() const
 
 					if (IOnlineServicesPtr OnlineServices = CommonConfig.GetServices(PresenceFrameworkInstance))
 					{
-						// We get the user platform
-						EOnlinePlatformType OnlinePlatformType = EOnlinePlatformType::Unknown;
-						if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
-						{
-							TOnlineResult<FGetCachedPresence> GetCachedPresenceResult = Presence->GetCachedPresence({ LocalUserAccountId, SocialUserAccountId });
-							if (GetCachedPresenceResult.IsOk())
-							{
-								OnlinePlatformType = GetCachedPresenceResult.GetOkValue().Presence->PlatformType;
-							}
-						}
-
 						if (IUserInfoPtr UserInfo = OnlineServices->GetUserInfoInterface())
 						{
 							FString DisplayNameV2;
 
-							TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId, OnlinePlatformType });
-							if (GetUserInfoResult.IsOk())
+							if (ShouldSpecifyDisplayNameServicesProvider(SubsystemInfo))
 							{
-								DisplayNameV2 = GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+								// We try to get the user platform from presence
+								EOnlinePlatformType OnlinePlatformType = EOnlinePlatformType::Unknown;
+								if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+								{
+									TOnlineResult<FGetCachedPresence> GetCachedPresenceResult = Presence->GetCachedPresence({ LocalUserAccountId, SocialUserAccountId });
+									if (GetCachedPresenceResult.IsOk())
+									{
+										OnlinePlatformType = GetCachedPresenceResult.GetOkValue().Presence->PlatformType;
+									}
+								}
+								
+								TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId, OnlinePlatformType });
+								if (GetUserInfoResult.IsOk())
+								{
+									DisplayNameV2 = GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+								}
 							}
-							else
+
+							// If we don't get a valid result after specifying the services provider for DisplayName, we'll call again to iterate through Epic and all available platforms
+							if (DisplayNameV2.IsEmpty())
 							{
-								// We don't have primary user info (so we're not even initialized yet!), but a good-faith effort is to see if we have a platform name
-								DisplayNameV2 = GetDisplayName(ESocialSubsystem::Platform);
+								TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId });
+								if (GetUserInfoResult.IsOk())
+								{
+									DisplayNameV2 = GetUserInfoResult.GetOkValue().UserInfo->DisplayName;
+								}
+								else
+								{
+									// We don't have primary user info (so we're not even initialized yet!), but a good-faith effort is to see if we have a platform name
+									DisplayNameV2 = GetDisplayName(ESocialSubsystem::Platform);
+								}
 							}
 #if !UE_BUILD_SHIPPING
 							// Temporary redundancy check
@@ -2090,6 +2103,12 @@ void USocialUser::SetUserInfo(ESocialSubsystem SubsystemType, const TSharedRef<F
 TFuture<void> USocialUser::SetupCommonAccount()
 {
 	return MakeFulfilledPromise<void>().GetFuture();
+}
+
+bool USocialUser::ShouldSpecifyDisplayNameServicesProvider(const FSubsystemUserInfo* SubsystemInfo) const
+{
+	// To be implemented in derived classes
+	return true;
 }
 
 void USocialUser::HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TSharedPtr<FOnlineUser>& UserInfo)

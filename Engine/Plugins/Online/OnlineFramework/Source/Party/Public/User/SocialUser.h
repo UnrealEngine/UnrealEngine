@@ -251,6 +251,8 @@ protected:
 
 	// This method should be extended in derived classes to asynchronously set up the correct CommonAccount state for the given social user.
 	UE_API virtual TFuture<void> SetupCommonAccount();
+	// This method should be extended in derived classes to make any additional subsystem user info checks needed that might modify the services provider used in GetDisplayName
+	UE_API virtual bool ShouldSpecifyDisplayNameServicesProvider(const FSubsystemUserInfo* SubsystemInfo) const;
 
 	UE_API bool ShouldReadUserInfoFromOnlineServices() const;
 
