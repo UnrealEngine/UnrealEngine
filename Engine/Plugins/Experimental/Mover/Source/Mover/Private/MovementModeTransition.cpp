@@ -80,14 +80,16 @@ void UImmediateMovementModeTransition::Trigger_Implementation(const FSimulationT
 	Clear();
 }
 
-void UImmediateMovementModeTransition::SetNextMode(FName DesiredModeName, bool bShouldReenter)
+void UImmediateMovementModeTransition::SetNextMode(FName DesiredModeName, bool bShouldReenter, bool bIsFromRollback)
 {
 	NextMode = DesiredModeName;
 	bAllowModeReentry = bShouldReenter;
+	bIsCausedByRollback = bIsFromRollback;
 }
 
 void UImmediateMovementModeTransition::Clear()
 {
 	NextMode = NAME_None;
 	bAllowModeReentry = false;
+	bIsCausedByRollback = false;
 }

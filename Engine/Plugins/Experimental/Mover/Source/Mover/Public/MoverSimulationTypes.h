@@ -517,8 +517,8 @@ struct FMoverSimulationEventData
 
 	FMoverSimulationEventData(double InEventTimeMs, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
 		: EventProcessedCallback(InEventProcessedCallback)
-		, EventTimeMs(InEventTimeMs)
 	{
+		Context.EventTimeMs = InEventTimeMs;
 	}
 	FMoverSimulationEventData() {}
 	virtual ~FMoverSimulationEventData() {}
@@ -557,7 +557,7 @@ private:
 	FEventProcessedCallbackPtr EventProcessedCallback = nullptr;
 
 public:
-	double EventTimeMs = 0.0;
+	FMoverEventContext Context;
 };
 
 USTRUCT()

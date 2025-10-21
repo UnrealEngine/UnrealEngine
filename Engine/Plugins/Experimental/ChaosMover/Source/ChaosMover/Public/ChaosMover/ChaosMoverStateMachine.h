@@ -74,6 +74,9 @@ namespace UE::ChaosMover
 
 	protected:
 
+		CHAOSMOVER_API void QueueNextModeInternal(FName DesiredNextModeName, bool bShouldReenter = false, bool bIsFromRollback=false);
+
+
 		TMap<FName, TWeakObjectPtr<UBaseMovementMode>> Modes;
 		TArray<TWeakObjectPtr<UBaseMovementModeTransition>> GlobalTransitions;
 

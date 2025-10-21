@@ -125,6 +125,7 @@ namespace UE::ChaosMover
 		{
 			OutMoverTimeStep.ServerFrame = AsyncInput->PhysicsSolver->GetCurrentFrame() + AsyncInput->NetworkPhysicsTickOffset;
 			OutMoverTimeStep.bIsResimulating = AsyncInput->PhysicsSolver->GetEvolution()->IsResimming();
+			OutMoverTimeStep.bIsFirstResimFrame = OutMoverTimeStep.bIsResimulating && (AsyncInput->PhysicsSolver->GetCurrentFrame() == AsyncInput->PhysicsSolver->GetRewindData()->GetResimFrame());
 		}
 	}
 

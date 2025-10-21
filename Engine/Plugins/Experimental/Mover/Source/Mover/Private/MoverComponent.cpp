@@ -529,13 +529,15 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 	// Send mover info to the Chaos Visual Debugger (this will do nothing if CVD is not recording, or the mover info data channel not enabled)
 	UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(this, &SimInput.InputCmd, &SimInput.SyncState);
 
+	// TODO: Determination of bIsResimulating and bIsFirstResimFrame should be the responsibility of the liaison / backend
 	const bool bIsResimulating = InTimeStep.BaseSimTimeMs <= CachedNewestSimTickTimeStep.BaseSimTimeMs;
 
 	FMoverTimeStep MoverTimeStep(InTimeStep);
 	MoverTimeStep.bIsResimulating = bIsResimulating;
 
-	if (bHasRolledBack)
+	if (bHasJustRolledBack)
 	{
+		MoverTimeStep.bIsFirstResimFrame = MoverTimeStep.bIsResimulating;
 		ProcessFirstSimTickAfterRollback(InTimeStep);
 	}
 
@@ -1128,14 +1130,14 @@ void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, con
 	ModeFSM->OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
 
 	RollbackBlackboard_InternalWrapper->EndRollback();
-	bHasRolledBack = true;
+	bHasJustRolledBack = true;
 }
 
 
 void UMoverComponent::ProcessFirstSimTickAfterRollback(const FMoverTimeStep& TimeStep)
 {
 	OnPostSimulationRollback.Broadcast(TimeStep, CachedLastSimTickTimeStep);
-	bHasRolledBack = false;
+	bHasJustRolledBack = false;
 }
 
 
@@ -2706,7 +2708,7 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 				UBaseMovementMode* PrevMode = PrevModePtr->Get();
 				if (PrevMode && PrevMode->bSupportsAsync)
 				{
-					PrevMode->Deactivate_External();
+					PrevMode->Deactivate_External(EventData.Context);
 				}
 			}
 		}
@@ -2718,7 +2720,7 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 				UBaseMovementMode* NewMode = NewModePtr->Get();
 				if (NewMode && NewMode->bSupportsAsync)
 				{
-					NewMode->Activate_External();
+					NewMode->Activate_External(EventData.Context);
 				}
 			}
 		}

@@ -77,20 +77,20 @@ public:
 
 	/** Whether this transition should reenter a mode if it evaluates true and wants to transition into a mode the actor is already in */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
-	bool bAllowModeReentry = false;
+	uint8 bAllowModeReentry : 1 = 0;
 
 	/** Whether this transition should only apply to the first step of the update. If true, modes reached after transitions or mode changes
 	* in the current update will not consider this transition
 	*/
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
-	bool bFirstSubStepOnly = false;
+	uint8 bFirstSubStepOnly : 1 = 0;
 
 	/** 
 	 * Whether this movement mode transition supports being part of an asynchronous movement simulation (running concurrently with the gameplay thread) 
 	 * Specifically for the Evaluate and Trigger functions
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Mover)
-	bool bSupportsAsync = false;
+	uint8 bSupportsAsync : 1 = 0;
 
 protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = MovementModeTransition, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
@@ -118,14 +118,16 @@ public:
 	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	bool IsSet() const { return !NextMode.IsNone(); }
-	UE_API void SetNextMode(FName DesiredModeName, bool bShouldReenter = false);
+	UE_API void SetNextMode(FName DesiredModeName, bool bShouldReenter=false, bool bIsFromRollback=false);
 	UE_API void Clear();
 
 	FName GetNextModeName() const { return NextMode; }
 	bool ShouldReenter() const { return bAllowModeReentry; }
+	bool IsCausedByRollback() const { return bIsCausedByRollback; }
 
 private:
 	FName NextMode = NAME_None;
+	uint8 bIsCausedByRollback : 1 = 0;
 };
 
 

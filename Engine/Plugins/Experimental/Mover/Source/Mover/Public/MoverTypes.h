@@ -81,6 +81,20 @@ struct FMoverOnImpactParams
 	FVector AttemptedMoveDelta;
 };
 
+// Struct containing additional context about an event occurrence, such as what led to it
+USTRUCT(BlueprintType)
+struct FMoverEventContext
+{
+	GENERATED_BODY()
+
+	// Simulation time that this event occurred (in server simulation timespace)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	double EventTimeMs = -1.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	uint8 bIsCausedByRollback : 1 = 0;
+};
+
 
 USTRUCT(BlueprintType)
 struct FMoverTimeStep
@@ -101,8 +115,12 @@ struct FMoverTimeStep
 	float StepMs=1.0;
 
 	// Indicates whether this time step is re-simulating based on prior inputs, such as during a correction
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
 	uint8 bIsResimulating : 1 = 0;
 
+	// If resimulating, is this the first frame after the rollback?
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
+	uint8 bIsFirstResimFrame : 1 = 0;
 };
 
 

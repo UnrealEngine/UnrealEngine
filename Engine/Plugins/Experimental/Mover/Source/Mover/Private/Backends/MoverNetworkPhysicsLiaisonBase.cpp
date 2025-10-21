@@ -823,7 +823,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 	const FMoverTimeStep TimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_Internal() : GetCurrentMoverTimeStep(TickParams.DeltaTimeSeconds);
 
 	// Update movement state machine
-	if (MoverComp.bHasRolledBack)
+	if (MoverComp.bHasJustRolledBack)
 	{
 		MoverComp.ProcessFirstSimTickAfterRollback(TimeStep);
 	}

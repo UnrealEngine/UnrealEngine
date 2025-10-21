@@ -76,6 +76,9 @@ protected:
 	void ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents);
 	UE_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
 
+	UE_API void QueueNextModeInternal(FName DesiredNextModeName, bool bShouldReenter=false, bool bIsFromRollback=false);
+	UE_API void SetModeImmediatelyInternal(FName DesiredModeName, bool bShouldReenter=false, bool bIsFromRollback=false);
+
 	UE_API virtual void PostInitProperties() override;
 
 	UPROPERTY()

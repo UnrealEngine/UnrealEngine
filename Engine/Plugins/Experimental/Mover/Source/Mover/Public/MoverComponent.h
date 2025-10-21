@@ -889,7 +889,7 @@ private:
 	bool bInInitializeComponent = false;
 
 	// Transient flag indicating we've had a rollback and haven't started simulating forward again yet
-	bool bHasRolledBack = false;
+	bool bHasJustRolledBack = false;
 
 	/**
 	 * A cached quaternion representing the rotation from world space to gravity relative space defined by GravityAccelOverride.

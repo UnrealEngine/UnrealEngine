@@ -119,6 +119,11 @@ void UMovementModeStateMachine::ClearAllGlobalTransitions()
 
 void UMovementModeStateMachine::QueueNextMode(FName DesiredNextModeName, bool bShouldReenter)
 {
+	QueueNextModeInternal(DesiredNextModeName, bShouldReenter, /*bIsFromRollback*/ false);
+}
+
+void UMovementModeStateMachine::QueueNextModeInternal(FName DesiredNextModeName, bool bShouldReenter, bool bIsFromRollback)
+{
 	if (DesiredNextModeName != NAME_None)
 	{ 
 		const FName NextModeName          = QueuedModeTransition->GetNextModeName();
@@ -132,7 +137,7 @@ void UMovementModeStateMachine::QueueNextMode(FName DesiredNextModeName, bool bS
 
 		if (Modes.Contains(DesiredNextModeName))
 		{
-			QueuedModeTransition->SetNextMode(DesiredNextModeName, bShouldReenter);
+			QueuedModeTransition->SetNextMode(DesiredNextModeName, bShouldReenter, bIsFromRollback);
 		}
 		else
 		{
@@ -144,7 +149,13 @@ void UMovementModeStateMachine::QueueNextMode(FName DesiredNextModeName, bool bS
 
 void UMovementModeStateMachine::SetModeImmediately(FName DesiredModeName, bool bShouldReenter)
 {
-	QueueNextMode(DesiredModeName, bShouldReenter);
+	SetModeImmediatelyInternal(DesiredModeName, bShouldReenter, /*bIsFromRollback*/ false);
+}
+
+
+void UMovementModeStateMachine::SetModeImmediatelyInternal(FName DesiredModeName, bool bShouldReenter, bool bIsFromRollback)
+{
+	QueueNextModeInternal(DesiredModeName, bShouldReenter, bIsFromRollback);
 	AdvanceToNextMode();
 }
 
@@ -480,7 +491,7 @@ void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* Sync
 
 	if (CurrentModeName != SyncState->MovementMode)
 	{
-		SetModeImmediately(SyncState->MovementMode);
+		SetModeImmediatelyInternal(SyncState->MovementMode, /*bShouldReenter*/ false, /*bIsFromRollback*/ true);
 	}
 
 	{

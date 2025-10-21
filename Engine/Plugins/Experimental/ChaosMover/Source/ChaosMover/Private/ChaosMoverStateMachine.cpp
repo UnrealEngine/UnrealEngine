@@ -127,6 +127,11 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::QueueNextMode(FName DesiredNextModeName, bool bShouldReenter)
 	{
+		QueueNextModeInternal(DesiredNextModeName, bShouldReenter, /*bIsFromRollback*/ false);
+	}
+
+	void FMoverStateMachine::QueueNextModeInternal(FName DesiredNextModeName, bool bShouldReenter, bool bIsFromRollback)
+	{
 		TStrongObjectPtr<UImmediateMovementModeTransition> QueuedModeTransition = QueuedModeTransitionWeakPtr.Pin();
 		if (QueuedModeTransition)
 		{
@@ -143,7 +148,7 @@ namespace UE::ChaosMover
 
 				if (Modes.Contains(DesiredNextModeName))
 				{
-					QueuedModeTransition->SetNextMode(DesiredNextModeName, bShouldReenter);
+					QueuedModeTransition->SetNextMode(DesiredNextModeName, bShouldReenter, bIsFromRollback);
 				}
 				else
 				{
@@ -155,7 +160,7 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::SetModeImmediately(FName DesiredModeName, bool bShouldReenter)
 	{
-		QueueNextMode(DesiredModeName, bShouldReenter);
+		QueueNextModeInternal(DesiredModeName, bShouldReenter, /*bIsFromRollback*/ false);
 		AdvanceToNextMode();
 	}
 
@@ -636,7 +641,7 @@ namespace UE::ChaosMover
 
 		if (CurrentModeName != NewSyncState.MovementMode)
 		{
-			QueueNextMode(NewSyncState.MovementMode);
+			QueueNextModeInternal(NewSyncState.MovementMode, /*bShouldReenter*/ false, /*bIsFromRollback*/ true);
 		}
 
 		QueuedLayeredMoves.Empty();
@@ -809,7 +814,10 @@ namespace UE::ChaosMover
 						// Notify the simulation of a mode change so it can react accordingly
 						if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
 						{
-							SimStrongObjPtr->AddEvent(MakeShared<FMovementModeChangedEventData>(InternalSimTimeMs, PreviousModeName, NextModeName));
+							TSharedPtr<FMovementModeChangedEventData> ModeChangedEventPtr = MakeShared<FMovementModeChangedEventData>(InternalSimTimeMs, PreviousModeName, NextModeName);
+							ModeChangedEventPtr->Context.bIsCausedByRollback = QueuedModeTransition->IsCausedByRollback();
+
+							SimStrongObjPtr->AddEvent(ModeChangedEventPtr);
 						}
 					}
 				}

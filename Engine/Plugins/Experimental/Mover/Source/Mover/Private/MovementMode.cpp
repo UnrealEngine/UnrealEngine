@@ -77,7 +77,7 @@ void UBaseMovementMode::Deactivate()
 	}
 }
 
-void UBaseMovementMode::Activate_External()
+void UBaseMovementMode::Activate_External(const FMoverEventContext& Context)
 {
 	if (bSupportsAsync)
 	{
@@ -85,7 +85,7 @@ void UBaseMovementMode::Activate_External()
 	}
 }
 
-void UBaseMovementMode::Deactivate_External()
+void UBaseMovementMode::Deactivate_External(const FMoverEventContext& Context)
 {
 	if (bSupportsAsync)
 	{

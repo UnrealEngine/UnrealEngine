@@ -100,7 +100,7 @@ namespace UE::Mover
 
 			// If resimulating find any events stored after the time step and remove
 			Events.RemoveAll([&InTimeStep](const TSharedPtr<FMoverSimulationEventData> Event) {
-				return !Event.IsValid() || (Event->EventTimeMs >= InTimeStep.BaseSimTimeMs);
+				return !Event.IsValid() || (Event->Context.EventTimeMs >= InTimeStep.BaseSimTimeMs);
 				});
 		}
 
@@ -144,7 +144,7 @@ namespace UE::Mover
 
 		for (TSharedPtr<FMoverSimulationEventData>& Event : Events)
 		{
-			if (Event->EventTimeMs <= AtBaseTimeMs)
+			if (Event->Context.EventTimeMs <= AtBaseTimeMs)
 			{
 				OutData.Events.Add(MoveTemp(Event));
 			}

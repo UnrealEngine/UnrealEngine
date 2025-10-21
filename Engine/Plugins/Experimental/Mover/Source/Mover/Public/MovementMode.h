@@ -52,8 +52,8 @@ public:
 
 	// These functions are called when the sync state is changed on the game thread
 	// and a new mode is activated/deactivated
-	UE_API virtual void Activate_External();
-	UE_API virtual void Deactivate_External();
+	UE_API virtual void Activate_External(const FMoverEventContext& Context);
+	UE_API virtual void Deactivate_External(const FMoverEventContext& Context);
 	
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Move", ForceAsFunction))
 	UE_API void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UPARAM(ref) FProposedMove& OutProposedMove) const;
