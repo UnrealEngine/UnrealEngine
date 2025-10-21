@@ -360,6 +360,9 @@ public:
 	 */
 	virtual void NotifyCustomizationModuleChanged();
 
+	UE_EXPERIMENTAL(5.8, "This function may be removed and replaced with some other signaling mechanism.")
+	virtual void RequestRefreshOfAllDetailsPanels();
+
 	/**
 	 * Creates a new detail view
 	 *

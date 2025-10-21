@@ -136,6 +136,21 @@ void FPropertyEditorModule::NotifyCustomizationModuleChanged()
 	}
 }
 
+void FPropertyEditorModule::RequestRefreshOfAllDetailsPanels()
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		for (int32 ViewIndex = 0; ViewIndex < AllDetailViews.Num(); ++ViewIndex)
+		{
+			if (AllDetailViews[ViewIndex].IsValid())
+			{
+				TSharedPtr<SDetailsView> DetailViewPin = AllDetailViews[ViewIndex].Pin();
+				DetailViewPin->RequestForceRefresh();
+			}
+		}
+	}
+}
+
 static bool ShouldShowProperty(const FPropertyAndParent& PropertyAndParent, bool bHaveTemplate)
 {
 	const FProperty& Property = PropertyAndParent.Property;
