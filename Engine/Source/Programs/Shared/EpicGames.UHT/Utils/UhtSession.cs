@@ -1014,7 +1014,6 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-
 		/// <summary>
 		/// After headers are parsed, returns the UInterface class.
 		/// </summary>

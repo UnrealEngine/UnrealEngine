@@ -175,8 +175,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-
-
 		/// <summary>
 		/// Append an expression to reference a singleton. i.e. the name of a factory function, or an address-of expression for a constinit variable ref. 
 		/// </summary>

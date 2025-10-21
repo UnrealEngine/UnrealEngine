@@ -55,7 +55,7 @@ namespace EpicGames.Serialization
 		public ulong TotalCompressedSize { get; set; }
 
 		/** The hash of the uncompressed data. */
-		public byte[] RawHash { get; set; } = Array.Empty<byte>();
+		public byte[] RawHash { get; set; } = [];
 
 		public void ByteSwap()
 		{
@@ -116,7 +116,7 @@ namespace EpicGames.Serialization
 			byte[] crcData = new byte[blocksByteUsed + headerData.Length];
 			Array.Copy(headerData, crcData, headerData.Length);
 
-			uint[] blocks = Array.Empty<uint>();
+			uint[] blocks = [];
 
 			if (blocksByteUsed != 0)
 			{
@@ -275,7 +275,7 @@ namespace EpicGames.Serialization
 			long blockSize = DefaultBlockSize;
 			long blockCount = (rawContents.LongLength + blockSize - 1) / blockSize;
 			Span<byte> contentsSpan = new Span<byte>(rawContents);
-			List<byte[]> blocks = new List<byte[]>();
+			List<byte[]> blocks = [];
 
 			for (int i = 0; i < blockCount; i++)
 			{
@@ -301,7 +301,7 @@ namespace EpicGames.Serialization
 			const long DefaultBlockSize = 256 * 1024;
 			long blockSize = DefaultBlockSize;
 			long blockCount = (sourceStream.Length + blockSize - 1) / blockSize;
-			List<byte[]> blocks = new List<byte[]>();
+			List<byte[]> blocks = [];
 
 			for (int i = 0; i < blockCount; i++)
 			{
@@ -321,7 +321,7 @@ namespace EpicGames.Serialization
 
 			byte blockSizeExponent = (byte)Math.Floor(Math.Log2(blockSize));
 
-			List<byte[]> compressedBlocks = new List<byte[]>();
+			List<byte[]> compressedBlocks = [];
 			using Hasher hasher = Hasher.New();
 
 			ulong uncompressedContentLength = (ulong)blocks.Sum(b => b.LongLength);
@@ -366,7 +366,7 @@ namespace EpicGames.Serialization
 				RawHash = hashData
 			};
 
-			byte[] headerAndBlocks = WriteHeaderToBuffer(header, compressedBlocks.Select(b => (uint)b.Length).ToArray());
+			byte[] headerAndBlocks = WriteHeaderToBuffer(header, [.. compressedBlocks.Select(b => (uint)b.Length)]);
 
 			using BinaryWriter writer = new BinaryWriter(s, Encoding.Default, leaveOpen: true);
 

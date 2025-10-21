@@ -1835,7 +1835,7 @@ namespace EpicGames.Core
 				if (File.Exists(HookExe))
 				{
 					Logger.LogDebug("Running {Hook} hook {HookExe}", Hook, HookExe);
-					using var _ = Timeline.ScopeEvent("RunAutoSDKHooks");
+					using ITimelineEvent _ = Timeline.ScopeEvent("RunAutoSDKHooks");
 
 					// run it
 					Process HookProcess = new Process();

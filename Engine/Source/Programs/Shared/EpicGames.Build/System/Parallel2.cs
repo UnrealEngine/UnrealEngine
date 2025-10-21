@@ -83,7 +83,7 @@ namespace UnrealBuildBase
 					}
 					finished = 1;
 				}
-			};
+			}
 
 			if (helperCount == -1)
 			{

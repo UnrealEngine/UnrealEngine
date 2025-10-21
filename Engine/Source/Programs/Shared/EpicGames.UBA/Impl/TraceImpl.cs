@@ -54,7 +54,6 @@ namespace EpicGames.UBA
 				{
 				}
 			}
-
 		}
 
 		internal static TraceImpl? GlobalTraceImpl { set; get; }

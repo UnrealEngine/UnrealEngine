@@ -129,7 +129,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("#endif\r\n");
 				}
 
-
 				if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 				{
 					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);

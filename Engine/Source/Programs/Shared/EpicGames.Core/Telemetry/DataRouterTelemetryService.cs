@@ -119,7 +119,7 @@ namespace EpicGames.Core.Telemetry
 		/// <param name="appId"></param>
 		public void OverrideAppId(string appId)
 		{
-			this.AppId = appId;
+			AppId = appId;
 		}
 	}
 

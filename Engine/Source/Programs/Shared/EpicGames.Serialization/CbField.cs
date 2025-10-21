@@ -1930,7 +1930,7 @@ namespace EpicGames.Serialization
 					}
 					break;
 				default:
-					throw new NotImplementedException($"Unhandled type '{field.GetType().ToString()}' in cb-json converter");
+					throw new NotImplementedException($"Unhandled type '{field.GetType()}' in cb-json converter");
 			}
 		}
 	}
@@ -2212,7 +2212,7 @@ namespace EpicGames.Serialization
 	class CbArrayDebugView(CbArray array)
 	{
 		[DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
-		public object?[] Value => array.Select(x => x.Value).ToArray();
+		public object?[] Value => [.. array.Select(x => x.Value)];
 	}
 
 	/// <summary>
@@ -2408,7 +2408,7 @@ namespace EpicGames.Serialization
 		}
 
 		[DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
-		public Property[] Properties => obj.Select(x => new Property { Name = x.Name.ToString(), Value = x.Value }).ToArray();
+		public Property[] Properties => [.. obj.Select(x => new Property { Name = x.Name.ToString(), Value = x.Value })];
 	}
 
 	/// <summary>
