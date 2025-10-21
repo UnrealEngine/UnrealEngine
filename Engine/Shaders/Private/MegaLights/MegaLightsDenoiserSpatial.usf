@@ -244,7 +244,7 @@ void DenoiserSpatialCS(
 			float3 SpecularLighting = InverseTonemapLighting(SpecularLightingSum / SpecularLightingWeightSum, DisocclusionFactor);
 
 			FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
-			if (Material.bNeedsSeparateSubsurfaceLightAccumulation)
+			if (Material.bNeedsSeparateSubsurfaceLightAccumulation && View.bSubsurfacePostprocessEnabled)
 			{
 				// Subsurface Profile has internal BaseColor demodulation in AdjustBaseColorAndSpecularColorForSubsurfaceProfileLightingCopyHack, which has to be applied before we output final lighting
 				Factors.Diffuse = Material.DiffuseColor;

@@ -14,7 +14,8 @@ Texture2D<uint> LightSampleRays;
 
 uint2 VisibleLightHashViewMinInTiles;
 uint2 VisibleLightHashViewSizeInTiles;
-uint2 SampleViewSize;
+int2 SampleViewMin;
+int2 SampleViewSize;
 
 /**
  * Prepare visible light list for light guiding in the next frame
@@ -36,8 +37,8 @@ void VisibleLightHashCS(
 	const uint2 DownsampledTileSize = uint2(VISIBLE_LIGHT_HASH_TILE_SIZE, VISIBLE_LIGHT_HASH_TILE_SIZE) / GetDownsampleFactor();
 	const uint2 TileSize = DownsampledTileSize * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y);
 	const uint2 TileCoord = VisibleLightHashViewMinInTiles + GroupId.xy;
-	const uint2 TileSampleCoord = TileCoord * TileSize;
-	const uint2 TileSampleCoordMax = min((TileCoord + 1) * TileSize, SampleViewSize);
+	const uint2 TileSampleCoord = max(TileCoord * TileSize, SampleViewMin);
+	const uint2 TileSampleCoordMax = min((TileCoord + 1) * TileSize, SampleViewMin + SampleViewSize);
 	const uint NumSamplesPerThreadX = DivideAndRoundUp(TileSize.x, THREADGROUP_SIZE);
 	const uint NumSamplesPerThreadY = DivideAndRoundUp(TileSize.y, THREADGROUP_SIZE);
 
