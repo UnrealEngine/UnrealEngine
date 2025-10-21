@@ -290,7 +290,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(ConnectedNode->GetGraph());
 			FMetaSoundFrontendDocumentBuilder& DocBuilder = MetaSoundGraph->GetBuilderChecked().GetBuilder();
-			const FName NodeName = DocBuilder.GenerateUniqueVariableName(BaseName.ToString());
+			const FName NodeName = FGraphBuilder::GenerateUniqueVariableName(DocBuilder, BaseName.ToString());
 
 			const FScopedTransaction Transaction(FText::Format(
 				LOCTEXT("PromoteNodeVertexToGraphVariableFormat", "Promote MetaSound Node {0} to {1}"),
@@ -1649,7 +1649,7 @@ void UMetasoundEditorGraphSchema::GetContextMenuActions(class UToolMenu* Menu, c
 		const UMetasoundEditorGraph* EdGraph = CastChecked<UMetasoundEditorGraph>(Context->Graph);
 		UMetaSoundBuilderBase& Builder = Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(EdGraph->GetMetasoundChecked());
 
-		if (Builder.GetConstBuilder().GetIsGraphEditable())
+		if (!Builder.IsPreset())
 		{
 			FToolMenuSection& Section = Menu->FindOrAddSection("Pin Actions");
 
@@ -2807,7 +2807,7 @@ void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<
 
 	// Gather all loaded classes
 	{
-		constexpr bool bIncludeUnloadedAssets = true;
+		static bool bIncludeUnloadedAssets = true;
 		const ISearchEngine::EResultVersion Options = SchemaPrivate::EnableAllVersionsMetaSoundNodeClassCreationCVar == 0
 			? ISearchEngine::EResultVersion::Highest
 			: ISearchEngine::EResultVersion::All;

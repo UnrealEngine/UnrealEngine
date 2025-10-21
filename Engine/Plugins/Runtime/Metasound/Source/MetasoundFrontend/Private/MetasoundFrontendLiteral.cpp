@@ -251,15 +251,12 @@ void FMetasoundFrontendLiteral::Set(FDefault InValue)
 	AsNumDefault = 1;
 }
 
-void FMetasoundFrontendLiteral::Set(FDefaultArray InValue)
+void FMetasoundFrontendLiteral::Set(const FDefaultArray& InValue)
 {
-	AsBoolean.Empty();
-	AsInteger.Empty();
-	AsFloat.Empty();
-	AsString.Empty();
-	AsUObject.Empty();
+	Empty();
 
 	Type = EMetasoundFrontendLiteralType::NoneArray;
+
 	AsNumDefault = FMath::Max(0, InValue.Num);
 }
 
@@ -272,16 +269,13 @@ void FMetasoundFrontendLiteral::Set(bool InValue)
 	AsBoolean.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(TArray<bool> InValue)
+void FMetasoundFrontendLiteral::Set(const TArray<bool>& InValue)
 {
-	AsNumDefault = 0;
-	AsInteger.Empty();
-	AsFloat.Empty();
-	AsString.Empty();
-	AsUObject.Empty();
+	Empty();
 
 	Type = EMetasoundFrontendLiteralType::BooleanArray;
-	AsBoolean = MoveTemp(InValue);
+
+	AsBoolean = InValue;
 }
 
 void FMetasoundFrontendLiteral::Set(int32 InValue)
@@ -293,16 +287,13 @@ void FMetasoundFrontendLiteral::Set(int32 InValue)
 	AsInteger.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(TArray<int32> InValue)
+void FMetasoundFrontendLiteral::Set(const TArray<int32>& InValue)
 {
-	AsNumDefault = 0;
-	AsBoolean.Empty();
-	AsFloat.Empty();
-	AsString.Empty();
-	AsUObject.Empty();
+	Empty();
 
 	Type = EMetasoundFrontendLiteralType::IntegerArray;
-	AsInteger = MoveTemp(InValue);
+
+	AsInteger = InValue;
 }
 
 void FMetasoundFrontendLiteral::Set(float InValue)
@@ -314,40 +305,31 @@ void FMetasoundFrontendLiteral::Set(float InValue)
 	AsFloat.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(TArray<float> InValue)
+void FMetasoundFrontendLiteral::Set(const TArray<float>& InValue)
 {
-	AsNumDefault = 0;
-	AsBoolean.Empty();
-	AsInteger.Empty();
-	AsString.Empty();
-	AsUObject.Empty();
+	Empty();
 
 	Type = EMetasoundFrontendLiteralType::FloatArray;
-	AsFloat = MoveTemp(InValue);
+
+	AsFloat = InValue;
 }
 
-void FMetasoundFrontendLiteral::Set(FString InValue)
+void FMetasoundFrontendLiteral::Set(const FString& InValue)
 {
-	AsNumDefault = 0;
-	AsBoolean.Empty();
-	AsInteger.Empty();
-	AsFloat.Empty();
-	AsUObject.Empty();
+	Empty();
 
 	Type = EMetasoundFrontendLiteralType::String;
-	AsString = { MoveTemp(InValue) };
+
+	AsString.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(TArray<FString> InValue)
+void FMetasoundFrontendLiteral::Set(const TArray<FString>& InValue)
 {
-	AsNumDefault = 0;
-	AsBoolean.Empty();
-	AsInteger.Empty();
-	AsFloat.Empty();
-	AsUObject.Empty();
+	Empty();
 
 	Type = EMetasoundFrontendLiteralType::StringArray;
-	AsString = MoveTemp(InValue);
+
+	AsString = InValue;
 }
 
 void FMetasoundFrontendLiteral::Set(UObject* InValue)
@@ -359,16 +341,13 @@ void FMetasoundFrontendLiteral::Set(UObject* InValue)
 	AsUObject.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(TArray<UObject*> InValue)
+void FMetasoundFrontendLiteral::Set(const TArray<UObject*>& InValue)
 {
-	AsNumDefault = 0;
-	AsBoolean.Empty();
-	AsInteger.Empty();
-	AsFloat.Empty();
-	AsString.Empty();
+	Empty();
 
 	Type = EMetasoundFrontendLiteralType::UObjectArray;
-	AsUObject = MoveTemp(InValue);
+
+	AsUObject = InValue;
 }
 
 void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLiteral)
@@ -475,7 +454,7 @@ void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLite
 
 void FMetasoundFrontendLiteral::SetType(EMetasoundFrontendLiteralType InType)
 {
-	switch (InType)
+	switch (Type)
 	{
 		case EMetasoundFrontendLiteralType::NoneArray:
 		{

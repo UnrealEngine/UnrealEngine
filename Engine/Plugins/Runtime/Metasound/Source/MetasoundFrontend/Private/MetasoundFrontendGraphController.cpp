@@ -781,11 +781,7 @@ namespace Metasound
 				Graph.Edges.Reset();
 				GraphClass->GetDefaultInterface().Inputs.Reset();
 				GraphClass->GetDefaultInterface().Outputs.Reset();
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				GraphClass->PresetOptions.InputsInheritingDefault.Reset();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 				OwningDocument->ClearInterfaceVersions();
 				OwningDocument->RemoveUnreferencedDependencies();
 

@@ -143,6 +143,9 @@ namespace Metasound
 			// Adds an output node to the editor graph that corresponds to the provided output node ID.
 			static UMetasoundEditorGraphOutputNode* AddOutputNode(UObject& InMetaSound, const FGuid& InNodeID, bool bInSelectNewNode = true);
 
+			// Create a unique name for the variable.
+			static FName GenerateUniqueVariableName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FString& InBaseName);
+
 			// Convenience method for walking to the outermost object and transforming to a base MetaSound
 			static FMetasoundAssetBase& GetOutermostMetaSoundChecked(UObject& InSubObject);
 			static const FMetasoundAssetBase& GetOutermostConstMetaSoundChecked(const UObject& InSubObject);
@@ -169,6 +172,9 @@ namespace Metasound
 			// or output nodes, and reflects change in the Frontend graph. Does *not*
 			// disconnect the EdGraph pins.
 			static void DisconnectPinVertex(UEdGraphPin& InPin);
+
+			// Generates a unique output name for the given MetaSound object
+			static FName GenerateUniqueNameByClassType(UObject& InMetaSound, EMetasoundFrontendClassType InClassType, const FString& InBaseName);
 
 			static UMetaSoundBuilderBase& GetBuilderFromPinChecked(const UEdGraphPin& InPin);
 

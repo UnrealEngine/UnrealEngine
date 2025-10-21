@@ -583,6 +583,12 @@ protected:
 	virtual void OnAssetReferenceAdded(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) PURE_VIRTUAL(UMetaSoundBuilderBase::OnAssetReferenceAdded, );
 	virtual void OnRemovingAssetReference(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) PURE_VIRTUAL(UMetaSoundBuilderBase::OnRemovingAssetReference, );
 
+	UE_DEPRECATED(5.5, "Moved to internal implementation")
+	virtual void CreateTransientBuilder() { };
+
+	UE_DEPRECATED(5.5, "Moved to 'Reload', to enforce generation of new delegates")
+	UE_API void InvalidateCache(bool bPrimeCache = false);
+
 	// Runs build, conforming the document and corresponding object data on a MetaSound UObject to that managed by this builder.
 	template <typename UClassType>
 	UClassType& BuildInternal(UObject* Parent, const FMetaSoundBuilderOptions& BuilderOptions) const
@@ -643,6 +649,9 @@ protected:
 		UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSound '%s' built from '%s'"), *BuilderOptions.Name.ToString(), *GetFullName());
 		return *MetaSound;
 	}
+
+	UE_DEPRECATED(5.4, "Use UMetaSoundBuilderDocument::Create instead")
+	UE_API UMetaSoundBuilderDocument* CreateTransientDocumentObject() const;
 
 	// Only registers provided MetaSound's graph class and referenced graphs recursively if
 	// it has yet to be registered or if it has an attached builder reporting outstanding

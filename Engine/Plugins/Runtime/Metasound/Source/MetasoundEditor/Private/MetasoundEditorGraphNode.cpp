@@ -774,7 +774,7 @@ void UMetasoundEditorGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGrap
 
 	if (Context->Node)
 	{
-		if (GetBuilderChecked().GetConstBuilder().GetIsGraphEditable())
+		if (!GetBuilderChecked().IsPreset())
 		{
 			{
 				FToolMenuSection& Section = Menu->FindOrAddSection("MetasoundGraphNodeActionsOrganization", LOCTEXT("NodeActionsOrganizationMenuHeader", "Organization"));

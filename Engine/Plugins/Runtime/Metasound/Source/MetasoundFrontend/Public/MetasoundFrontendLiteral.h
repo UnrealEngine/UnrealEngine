@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Algo/Transform.h"
 #include "AudioParameterControllerInterface.h"
 #include "MetasoundLiteral.h"
 
@@ -75,7 +74,6 @@ struct FMetasoundFrontendLiteral
 	struct FDefaultArray { int32 Num = 0; };
 
 	FMetasoundFrontendLiteral() = default;
-
 	UE_API FMetasoundFrontendLiteral(const FAudioParameter& InParameter);
 
 private:
@@ -127,17 +125,17 @@ public:
 	UE_API void SetType(EMetasoundFrontendLiteralType InType);
 
 	UE_API void Set(FDefault InValue);
-	UE_API void Set(FDefaultArray InValue);
+	UE_API void Set(const FDefaultArray& InValue);
 	UE_API void Set(bool InValue);
-	UE_API void Set(TArray<bool> InValue);
+	UE_API void Set(const TArray<bool>& InValue);
 	UE_API void Set(int32 InValue);
-	UE_API void Set(TArray<int32> InValue);
+	UE_API void Set(const TArray<int32>& InValue);
 	UE_API void Set(float InValue);
-	UE_API void Set(TArray<float> InValue);
-	UE_API void Set(FString InValue);
-	UE_API void Set(TArray<FString> InValue);
+	UE_API void Set(const TArray<float>& InValue);
+	UE_API void Set(const FString& InValue);
+	UE_API void Set(const TArray<FString>& InValue);
 	UE_API void Set(UObject* InValue);
-	UE_API void Set(TArray<UObject*> InValue);
+	UE_API void Set(const TArray<UObject*>& InValue);
 
 	UE_API void SetFromLiteral(const Metasound::FLiteral& InLiteral);
 
@@ -171,38 +169,22 @@ public:
 		return A.IsEqual(B);
 	}
 
+
 private:
 	// Remove all values.
 	UE_API void Empty();
 };
 
-namespace Metasound::Frontend
+namespace Metasound
 {
-	template <typename ObjectType = UObject>
-	FMetasoundFrontendLiteral MakeFrontendLiteral(TConstArrayView<TObjectPtr<ObjectType>> ObjectPtrs)
+	namespace Frontend
 	{
-		TArray<UObject*> Objects;
-		Algo::Transform(ObjectPtrs, Objects,
-			[](const TObjectPtr<ObjectType> Obj) { return Obj.Get(); });
+		// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType.
+		METASOUNDFRONTEND_API EMetasoundFrontendLiteralType GetMetasoundFrontendLiteralType(ELiteralType InLiteralType);
 
-		FMetasoundFrontendLiteral Value;
-		Value.Set(MoveTemp(Objects));
-		return Value;
+		// Convenience function to convert EMetasoundFrontendLiteralType to Metasound::ELiteralType.
+		METASOUNDFRONTEND_API ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType);
 	}
-
-	template <typename LiteralType>
-	FMetasoundFrontendLiteral MakeFrontendLiteral(LiteralType InitValue)
-	{
-		FMetasoundFrontendLiteral Value;
-		Value.Set(MoveTemp(InitValue));
-		return Value;
-	}
-
-	// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType.
-	UE_API EMetasoundFrontendLiteralType GetMetasoundFrontendLiteralType(ELiteralType InLiteralType);
-
-	// Convenience function to convert EMetasoundFrontendLiteralType to Metasound::ELiteralType.
-	UE_API ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType);
 }
 
 #undef UE_API

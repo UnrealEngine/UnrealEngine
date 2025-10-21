@@ -11,7 +11,6 @@
 #include "IAudioParameterTransmitter.h"
 #include "IDetailGroup.h"
 #include "Input/Events.h"
-#include "InstancedStructDetails.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -40,7 +39,6 @@
 #include "Styling/StyleColors.h"
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -109,11 +107,6 @@ namespace Metasound::Editor
 	{
 	}
 
-	FName FMetasoundDetailCustomization::GetDocConfigPropertyPath() const
-	{
-		return BuildChildPath(DocumentPropertyName, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, Configuration));
-	}
-
 	FName FMetasoundDetailCustomization::GetInterfaceVersionsPropertyPath() const
 	{
 		return BuildChildPath(DocumentPropertyName, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, Interfaces));
@@ -139,7 +132,7 @@ namespace Metasound::Editor
 
 		// Only support modifying a single MetaSound at a time (Multiple
 		// MetaSound editing will be covered most likely by separate tool).
-		if (Objects.Num() != 1 || !Objects.Last().IsValid())
+		if (Objects.Num() > 1 || !Objects.Last().IsValid())
 		{
 			return;
 		}
@@ -179,6 +172,8 @@ namespace Metasound::Editor
 				const FName MajorVersionPropertyPath = BuildChildPath(VersionPropertyPath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendVersionNumber, Major));
 				const FName MinorVersionPropertyPath = BuildChildPath(VersionPropertyPath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendVersionNumber, Minor));
 
+				const FName InterfaceVersionsPropertyPath = GetInterfaceVersionsPropertyPath();
+
 				TSharedPtr<IPropertyHandle> AccessFlagsHandle = DetailLayout.GetProperty(AccessFlagsPropertyPath);
 				TSharedPtr<IPropertyHandle> AuthorHandle = DetailLayout.GetProperty(AuthorPropertyPath);
 				TSharedPtr<IPropertyHandle> CategoryHierarchyHandle = DetailLayout.GetProperty(CategoryHierarchyPropertyPath);
@@ -186,48 +181,9 @@ namespace Metasound::Editor
 				TSharedPtr<IPropertyHandle> DisplayNameHandle = DetailLayout.GetProperty(DisplayNamePropertyPath);
 				TSharedPtr<IPropertyHandle> DescHandle = DetailLayout.GetProperty(DescPropertyPath);
 				TSharedPtr<IPropertyHandle> KeywordsHandle = DetailLayout.GetProperty(KeywordsPropertyPath);
-				TSharedPtr<IPropertyHandle> InterfaceVersionsHandle = DetailLayout.GetProperty(GetInterfaceVersionsPropertyPath());
+				TSharedPtr<IPropertyHandle> InterfaceVersionsHandle = DetailLayout.GetProperty(InterfaceVersionsPropertyPath);
 				TSharedPtr<IPropertyHandle> MajorVersionHandle = DetailLayout.GetProperty(MajorVersionPropertyPath);
 				TSharedPtr<IPropertyHandle> MinorVersionHandle = DetailLayout.GetProperty(MinorVersionPropertyPath);
-
-				// Disabled as currently experimental and in local development.
-// 				{
-// 					TSharedPtr<IPropertyHandle> DocConfigHandle = DetailLayout.GetProperty(GetDocConfigPropertyPath());
-// 					if (DocConfigHandle.IsValid())
-// 					{
-// 						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateLambda([this]()
-// 						{
-// 							if (Builder.IsValid())
-// 							{
-// 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-// 								if (DocBuilder.IsValid())
-// 								{
-// 									DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ });
-// 									DocBuilder.ConfigureDocument();
-// 								}
-// 							}
-// 						});
-// 						DocConfigHandle->SetOnPropertyValueChanged(OnConfigChanged);
-// 
-// 						const auto OnConfigPropChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSPLambda(AsShared(), [this](const FPropertyChangedEvent& InEvent)
-// 						{
-// 							if (Builder.IsValid())
-// 							{
-// 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-// 								if (DocBuilder.IsValid())
-// 								{
-// 									if (const FMetaSoundFrontendDocumentConfiguration* Config = DocBuilder.GetConstDocumentConfiguration().GetPtr())
-// 									{
-// 										const_cast<FMetaSoundFrontendDocumentConfiguration*>(Config)->OnPropertyChanged(InEvent, DocBuilder);
-// 									}
-// 								}
-// 							}
-// 						});
-// 						DocConfigHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
-// 					}
-// 
-// 					GeneralCategoryBuilder.AddProperty(DocConfigHandle);
-// 				}
 
 				// Invalid for UMetaSounds
 				TSharedPtr<IPropertyHandle> OutputFormat = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, OutputFormat));
@@ -410,7 +366,7 @@ namespace Metasound::Editor
 
 		// Only support modifying a single MetaSound at a time (Multiple
 		// MetaSound editing will be covered most likely by separate tool).
-		if (Objects.Num() != 1 || !Objects.Last().IsValid())
+		if (Objects.Num() > 1)
 		{
 			return;
 		}
@@ -438,9 +394,9 @@ namespace Metasound::Editor
 				using namespace Engine;
 				using namespace Frontend;
 
-				if (InSelectInfo != ESelectInfo::OnNavigation && IsBuilderValid())
+				if (InSelectInfo != ESelectInfo::OnNavigation)
 				{
-					UObject& MetaSound = GetMetaSoundChecked();
+					UObject& MetaSound = GetMetaSound();
 
 					const FScopedTransaction Transaction(FText::Format(LOCTEXT("AddPageTransactionFormat", "Add MetaSound Page Graph '{0}'"), FText::FromString(*NameToAdd)));
 					MetaSound.Modify();
@@ -454,13 +410,11 @@ namespace Metasound::Editor
 					EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 					Builder->AddGraphPage(FName(*NameToAdd.Get()), bDuplicateLastGraph, bSetAsBuildGraph, Result);
 
-					if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+					IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSound(), /*bFocusIfOpen=*/false);
+					FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor);
+					if (MetaSoundEditor)
 					{
-						IAssetEditorInstance* AssetEditor = AssetSubsystem->FindEditorForAsset(&MetaSound, /*bFocusIfOpen=*/false);
-						if (FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor))
-						{
-							MetaSoundEditor->RefreshDetails();
-						}
+						MetaSoundEditor->RefreshDetails();
 					}
 				}
 			})
@@ -489,7 +443,7 @@ namespace Metasound::Editor
 				PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this]()
 				{
 					using namespace Frontend;
-					UObject& MetaSound = GetMetaSoundChecked();
+					UObject& MetaSound = GetMetaSound();
 
 					const FScopedTransaction Transaction(LOCTEXT("ResetGraphPagesTransaction", "Reset MetaSound Graph Pages"));
 					MetaSound.Modify();
@@ -527,32 +481,18 @@ namespace Metasound::Editor
 		}
 	}
 
-	const FMetasoundFrontendDocument& FMetasoundPagesDetailCustomization::GetConstDocumentChecked() const
-	{
-		return Builder->GetBuilder().GetConstDocumentChecked();
-	}
-
-	UObject& FMetasoundPagesDetailCustomization::GetMetaSoundChecked() const
+	UObject& FMetasoundPagesDetailCustomization::GetMetaSound() const
 	{
 		return Builder->GetBuilder().CastDocumentObjectChecked<UObject>();
-	}
-
-	bool FMetasoundPagesDetailCustomization::IsBuilderValid() const
-	{
-		return Builder->GetBuilder().IsValid();
 	}
 
 	void FMetasoundPagesDetailCustomization::RebuildImplemented()
 	{
 		EntryWidgets->ClearChildren();
 
-		if (!IsBuilderValid())
-		{
-			return;
-		}
-
 		TSet<FGuid> ImplementedGuids;
-		GetConstDocumentChecked().RootGraph.IterateGraphPages([&ImplementedGuids](const FMetasoundFrontendGraph& Graph)
+		const FMetasoundFrontendDocument& Document = Builder->GetBuilder().GetConstDocumentChecked();
+		Document.RootGraph.IterateGraphPages([&ImplementedGuids](const FMetasoundFrontendGraph& Graph)
 		{
 			ImplementedGuids.Add(Graph.PageID);
 		});
@@ -570,7 +510,7 @@ namespace Metasound::Editor
 					{
 						constexpr bool bOpenEditor = false; // Already focused by user action
 						UMetaSoundEditorSubsystem::GetConstChecked().SetFocusedPage(*Builder.Get(), PageID, bOpenEditor);
-						IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSoundChecked(), /*bFocusIfOpen=*/false);
+						IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSound(), /*bFocusIfOpen=*/false);
 						FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor);
 						if (MetaSoundEditor)
 						{
@@ -617,7 +557,7 @@ namespace Metasound::Editor
 					{
 						using namespace Frontend;
 						const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemovePageTransactionFormat", "Remove MetaSound Page '{0}'"), FText::FromName(InName)));
-						UObject& MetaSound = GetMetaSoundChecked();
+						UObject& MetaSound = GetMetaSound();
 						MetaSound.Modify();
 
 						// Removal may modify the builder's build page ID if it is the currently set value
@@ -733,16 +673,11 @@ namespace Metasound::Editor
 		AddableItems.Reset();
 		ImplementedNames.Reset();
 
-		if (!IsBuilderValid())
-		{
-			return;
-		}
-
 		const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
 		check(Settings);
 
 		TSet<FGuid> ImplementedGuids;
-		const FMetasoundFrontendDocument& Document = GetConstDocumentChecked();
+		const FMetasoundFrontendDocument& Document = Builder->GetBuilder().GetConstDocumentChecked();
 		Document.RootGraph.IterateGraphPages([&ImplementedGuids](const FMetasoundFrontendGraph& Graph)
 		{
 			ImplementedGuids.Add(Graph.PageID);
@@ -793,7 +728,7 @@ namespace Metasound::Editor
 				if (PageSettings->Name != ParentPtr->BuildPageName)
 				{
 					ParentPtr->BuildPageName = PageSettings->Name;
-					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSoundChecked());
+					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSound());
 				}
 
 				ParentPtr->AddableItems.RemoveAll([&PageSettings](const TSharedPtr<FString>& Item) { return Item->Compare(PageSettings->Name.ToString()) == 0; });
@@ -830,7 +765,7 @@ namespace Metasound::Editor
 				if (PageSettings->Name != ParentPtr->BuildPageName)
 				{
 					ParentPtr->BuildPageName = PageSettings->Name;
-					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSoundChecked());
+					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSound());
 				}
 
 				ParentPtr->AddableItems.Add(MakeShared<FString>(PageSettings->Name.ToString()));
@@ -848,7 +783,7 @@ namespace Metasound::Editor
 
 		// Only support modifying a single MetaSound at a time (Multiple
 		// MetaSound editing will be covered most likely by separate tool).
-		if (Objects.Num() != 1 || !Objects.Last().IsValid())
+		if (Objects.Num() > 1)
 		{
 			return;
 		}

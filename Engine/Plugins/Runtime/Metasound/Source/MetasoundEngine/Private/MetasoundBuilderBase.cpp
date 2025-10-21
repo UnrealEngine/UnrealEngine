@@ -488,15 +488,9 @@ TArray<FMetaSoundBuilderNodeInputHandle> UMetaSoundBuilderBase::ConnectNodeOutpu
 	TArray<FMetaSoundBuilderNodeInputHandle> ConnectedVertices;
 	Algo::Transform(NewEdges, ConnectedVertices, [this](const FMetasoundFrontendEdge* NewEdge)
 	{
-#if DO_CHECK
-		{
-			check(NewEdge);
-			const FMetasoundFrontendVertex* Vertex = Builder.FindNodeInput(NewEdge->ToNodeID, NewEdge->ToVertexID);
-			checkf(Vertex, TEXT("Edge node output to interface output connection reported success but vertex not found."));
-		}
-#endif // DO_CHECK
-
-		return FMetaSoundBuilderNodeInputHandle(NewEdge->ToNodeID, NewEdge->ToVertexID);
+		const FMetasoundFrontendVertex* Vertex = Builder.FindNodeInput(NewEdge->ToNodeID, NewEdge->ToVertexID);
+		checkf(Vertex, TEXT("Edge connection reported success but vertex not found."));
+		return FMetaSoundBuilderNodeInputHandle(NewEdge->ToNodeID, Vertex->VertexID);
 	});
 
 	return ConnectedVertices;
@@ -511,15 +505,9 @@ TArray<FMetaSoundBuilderNodeOutputHandle> UMetaSoundBuilderBase::ConnectNodeInpu
 	TArray<FMetaSoundBuilderNodeOutputHandle> ConnectedVertices;
 	Algo::Transform(NewEdges, ConnectedVertices, [this](const FMetasoundFrontendEdge* NewEdge)
 	{
-#if DO_CHECK
-		{
-			check(NewEdge);
-			const FMetasoundFrontendVertex* Vertex = Builder.FindNodeOutput(NewEdge->FromNodeID, NewEdge->FromVertexID);
-			checkf(Vertex, TEXT("Edge node input to interface input connection reported success but vertex not found."));
-		}
-#endif // DO_CHECK
-
-		return FMetaSoundBuilderNodeOutputHandle(NewEdge->FromNodeID, NewEdge->FromVertexID);
+		const FMetasoundFrontendVertex* Vertex = Builder.FindNodeOutput(NewEdge->FromNodeID, NewEdge->FromVertexID);
+		checkf(Vertex, TEXT("Edge connection reported success but vertex not found."));
+		return FMetaSoundBuilderNodeOutputHandle(NewEdge->ToNodeID, Vertex->VertexID);
 	});
 
 	return ConnectedVertices;
@@ -929,6 +917,13 @@ UMetaSoundFrontendMemberMetadata* UMetaSoundBuilderBase::FindMemberMetadata(cons
 }
 #endif // WITH_EDITOR
 
+UMetaSoundBuilderDocument* UMetaSoundBuilderBase::CreateTransientDocumentObject() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return &UMetaSoundBuilderDocument::Create(GetBaseMetaSoundUClass());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 FMetaSoundFrontendDocumentBuilder& UMetaSoundBuilderBase::GetBuilder()
 {
 	return Builder;
@@ -975,8 +970,6 @@ TArray<FName> UMetaSoundBuilderBase::GetGraphInputNames(EMetaSoundBuilderResult&
 	{
 		GraphInputNames.Emplace(Input.Name);
 	}
-
-	OutResult = EMetaSoundBuilderResult::Succeeded;
 	return GraphInputNames;
 }
 
@@ -988,8 +981,6 @@ TArray<FName> UMetaSoundBuilderBase::GetGraphOutputNames(EMetaSoundBuilderResult
 	{
 		GraphOutputNames.Emplace(Output.Name);
 	}
-
-	OutResult = EMetaSoundBuilderResult::Succeeded;
 	return GraphOutputNames;
 }
 
@@ -1058,6 +1049,11 @@ void UMetaSoundBuilderBase::InjectInputTemplateNodes(bool bForceNodeCreation, EM
 bool UMetaSoundBuilderBase::InterfaceIsDeclared(FName InterfaceName) const
 {
 	return Builder.IsInterfaceDeclared(InterfaceName);
+}
+
+void UMetaSoundBuilderBase::InvalidateCache(bool bPrimeCache)
+{
+	Reload({ }, bPrimeCache);
 }
 
 bool UMetaSoundBuilderBase::IsPreset() const

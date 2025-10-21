@@ -2,7 +2,6 @@
 #pragma once
 
 #include "IDetailCustomization.h"
-#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "SGraphActionMenu.h"
 #include "SSearchableComboBox.h"
@@ -48,7 +47,6 @@ namespace Metasound
 			// End of IDetailCustomization interface
 
 		private:
-			FName GetDocConfigPropertyPath() const;
 			FName GetInterfaceVersionsPropertyPath() const;
 			FName GetRootClassPropertyPath() const;
 			FName GetMetadataPropertyPath() const;
@@ -66,9 +64,7 @@ namespace Metasound
 			// End of IDetailCustomization interface
 
 		private:
-			const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
-			UObject& GetMetaSoundChecked() const;
-			bool IsBuilderValid() const;
+			UObject& GetMetaSound() const;
 			void RebuildImplemented();
 			void RefreshView();
 			void UpdateItemNames();

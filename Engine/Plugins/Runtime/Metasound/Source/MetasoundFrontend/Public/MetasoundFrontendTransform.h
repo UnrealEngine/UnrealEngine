@@ -15,7 +15,6 @@
 
 // Forward Declarations
 struct FMetaSoundFrontendDocumentBuilder;
-struct FMetaSoundFrontendPresetDocumentConfiguration;
 
 
 namespace Metasound::Frontend

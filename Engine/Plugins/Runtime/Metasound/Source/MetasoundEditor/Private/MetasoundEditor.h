@@ -49,7 +49,6 @@ class IToolkitHost;
 class UUserWidget;
 
 struct FMetaSoundFrontendDocumentBuilder;
-struct FMetaSoundFrontendDocumentConfiguration;
 
 namespace Metasound::Editor
 {
@@ -136,7 +135,6 @@ namespace Metasound::Editor
 
 		UAudioComponent* GetAudioComponent() const;
 
-		const FMetaSoundFrontendDocumentConfiguration* GetConfiguration() const;
 		FMetaSoundFrontendDocumentBuilder* GetFrontendBuilder() const;
 
 		/** IMetasoundEditor interface */
@@ -347,7 +345,7 @@ namespace Metasound::Editor
 		bool CanCopySelectedMemberItems() const;
 
 		/** Copy selected Member items. */
-		void CopySelectedMemberItems();
+		void CopySelectedMemberItems();		
 		
 		/** Whether the currently selected Member item(s) can be cut. */
 		bool CanCutSelectedMemberItems() const;
@@ -495,7 +493,7 @@ namespace Metasound::Editor
 		/** Converts the MetaSound from a preset to a fully modifiable MetaSound. */
 		void ConvertFromPreset();
 
-		/* Whether or not page details should be visible/enabled. */
+		/* Whether or not page details should be visible. */
 		bool ShowPageGraphDetails() const;
 
 		/** Creates audition menu options */

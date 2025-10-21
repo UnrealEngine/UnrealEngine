@@ -9,16 +9,11 @@
 namespace Metasound::Frontend
 {
 	FDocumentModifyDelegates::FDocumentModifyDelegates()
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: OnPresetStateChanged()
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	}
 
 	FDocumentModifyDelegates::FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: OnPresetStateChanged()
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		: FDocumentModifyDelegates()
 	{
 		Document.RootGraph.IterateGraphPages([this](const FMetasoundFrontendGraph& Graph)
 		{

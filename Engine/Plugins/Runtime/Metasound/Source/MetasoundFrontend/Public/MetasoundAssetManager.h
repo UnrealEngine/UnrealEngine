@@ -5,7 +5,6 @@
 #include "MetasoundAssetManagerTransaction.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
-#include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundVertex.h"
@@ -59,6 +58,36 @@ struct FMetaSoundDocumentInfo
 
 namespace Metasound::Frontend
 {
+	namespace AssetTags
+	{
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
+		extern const FString UE_API ArrayDelim;
+
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
+		extern const FName UE_API IsPreset;
+#endif // WITH_EDITORONLY_DATA
+
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
+		extern const FName UE_API AssetClassID;
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
+		extern const FName UE_API RegistryVersionMajor;
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
+		extern const FName UE_API RegistryVersionMinor;
+
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
+		extern const FName UE_API RegistryInputTypes;
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
+		extern const FName UE_API RegistryOutputTypes;
+#endif // WITH_EDITORONLY_DATA
+	} // namespace AssetTags
+
+
 	struct FMetaSoundAssetRegistrationOptions
 	{
 		// If true, forces a re-register of this class (and all class dependencies

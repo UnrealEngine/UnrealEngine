@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetasoundFrontendDocumentBuilderRegistry.h"
-
+#include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundOperatorBuilder.h"
 #include "MetasoundOperatorBuilderSettings.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundDocumentInterface)
 
 
 namespace Metasound::Frontend
@@ -23,7 +24,6 @@ namespace Metasound::Frontend
 
 	IDocumentBuilderRegistry& IDocumentBuilderRegistry::GetChecked()
 	{
-		check(DocumentInterfacePrivate::Instance.IsValid());
 		return *DocumentInterfacePrivate::Instance.Get();
 	}
 
@@ -35,7 +35,6 @@ namespace Metasound::Frontend
 
 	void IDocumentBuilderRegistry::Initialize(TUniquePtr<IDocumentBuilderRegistry>&& InInstance)
 	{
-		check(InInstance.IsValid());
 		check(!DocumentInterfacePrivate::Instance.IsValid());
 		DocumentInterfacePrivate::Instance = MoveTemp(InInstance);
 	}
