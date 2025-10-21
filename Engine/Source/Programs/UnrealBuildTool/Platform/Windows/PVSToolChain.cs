@@ -404,7 +404,7 @@ namespace UnrealBuildTool
 
 		private readonly JsonSerializerOptions _jsonSerializerOptions = new()
 		{
-			// PVS-Studio output is camelCased, so we require insensitive property names to serialize to our
+			// PVS-Studio output is camelCased, so we require insensitive property names to deserialize to our
 			// standard C# property names.
 			PropertyNameCaseInsensitive = true,
 		};
