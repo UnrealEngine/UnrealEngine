@@ -146,6 +146,17 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenScreenSpaceBentNormalParameters, )
 	SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
 	SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
 	SHADER_PARAMETER(uint32, ShortRangeAOMode)
+	SHADER_PARAMETER(uint32, ShortRangeAODownsampleFactor)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenUpsampleParameters, )
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
+	SHADER_PARAMETER(uint32, DownsampleFactor)
+	SHADER_PARAMETER(FIntPoint, IntegrateViewMin)
+	SHADER_PARAMETER(FIntPoint, IntegrateViewSize)
+	SHADER_PARAMETER(FVector2f, DownsampledBufferInvSize)
+	SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 END_SHADER_PARAMETER_STRUCT()
 
 extern void CullHeightfieldObjectsForView(
@@ -193,11 +204,10 @@ extern FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures);
 
-extern int32 GLumenIrradianceFieldGather;
-
 namespace LumenIrradianceFieldGather
 {
 	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs();
+	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
 }
 
 namespace LumenDiffuseIndirect

@@ -291,7 +291,7 @@ void CalculateAOHorizonSearch(
 	// Used by horizon angle search to reject samples in the foreground 
 	float InvForegroundDistance = 1.0f / (SceneDepth * ForegroundSampleRejectDistanceFraction);
 	// Used by bitmask search to give thickness to depth buffer samples
-	float SampleThickness = SceneDepth * ForegroundSampleRejectDistanceFraction * .3f;
+	float SampleThickness = SceneDepth * ForegroundSampleRejectDistanceFraction * .5f;
 
 	float3 ViewSpacePosition = ScreenToViewPos(ScreenUV, SceneDepth);
 	float DistanceToCamera = length(ViewSpacePosition);
@@ -314,6 +314,7 @@ void CalculateAOHorizonSearch(
 	float Visibility = 0;
     float3 ViewBentNormal = 0;
 	float3 Lighting = 0;
+	float Correction = 0;
 
 	float EffectiveSliceCount = SliceCount;
 
@@ -326,13 +327,14 @@ void CalculateAOHorizonSearch(
         float SinPhi = sin(Phi);
 		float3 SliceDirection = float3(CosPhi, SinPhi, 0);
 			
-        float3 OrthogonalSliceDirection = SliceDirection - (dot(SliceDirection, ViewVector) * ViewVector);
+        float3 OrthogonalSliceDirection = SliceDirection - dot(SliceDirection, ViewVector) * ViewVector;
         float3 AxisVector = normalize( cross(OrthogonalSliceDirection, ViewVector) );
         float3 ProjectedNormal = ViewNormal - AxisVector * dot(ViewNormal, AxisVector);
         float SignNorm = sign(dot(OrthogonalSliceDirection, ProjectedNormal));
         float ProjectedNormalLength = length(ProjectedNormal);
         float CosNormal = (float)saturate(dot(ProjectedNormal, ViewVector) / ProjectedNormalLength);
         float NormalAngle = SignNorm * acosFast(CosNormal);
+		float SinNormal = sin(NormalAngle);
 
 		float StepsPerSlice = SHORT_RANGE_GI ? StepsPerSliceForGI : StepsPerSliceForAO;
 		float FadeMulForGI = 5.0f / MaxScreenFractionForGI;
@@ -340,6 +342,7 @@ void CalculateAOHorizonSearch(
 
 		float LowHorizonCos0  = cos(NormalAngle + .5f * PI);
         float LowHorizonCos1  = cos(NormalAngle - .5f * PI);
+
         float HorizonCos0 = LowHorizonCos0; 
         float HorizonCos1 = LowHorizonCos1; 
 		float HorizonCos0ForGI = LowHorizonCos0; 
@@ -349,11 +352,8 @@ void CalculateAOHorizonSearch(
 
         for (float StepIndex = 0; StepIndex < StepsPerSlice; StepIndex++)
         {
-            // R1 sequence
-            float StepBaseNoise = float(SliceIndex + StepIndex * StepsPerSlice) * 0.6180339887498948482f;
-            float StepNoise = frac(UniformRandom.y + StepBaseNoise);
+			float StepFraction = (StepIndex + UniformRandom.y) / StepsPerSliceForAO; 
 
-            float StepFraction = (StepIndex + StepNoise) / StepsPerSliceForAO; 
 			// More samples near the start, scale to sample radius as a fraction of the viewport
             float2 StepRadius = StepFraction * StepFraction * MaxScreenFractionForAO;
 
@@ -397,15 +397,15 @@ void CalculateAOHorizonSearch(
 		#else
 			float H0 = -acosFast(HorizonCos1);
 			float H1 = acosFast(HorizonCos0);
-				
+
 			// Analytical integral of the cosine weighted visibility between horizon angles
-			float IntegralArc0 = (CosNormal + 2 * H0 * sin(NormalAngle) - cos(2 * H0 - NormalAngle)) / 4.0f;
-			float IntegralArc1 = (CosNormal + 2 * H1 * sin(NormalAngle) - cos(2 * H1 - NormalAngle)) / 4.0f;
+			float IntegralArc0 = (CosNormal + 2 * H0 * SinNormal - cos(2 * H0 - NormalAngle)) / 4.0f;
+			float IntegralArc1 = (CosNormal + 2 * H1 * SinNormal - cos(2 * H1 - NormalAngle)) / 4.0f;
 			SliceVisibility = ProjectedNormalLength * (IntegralArc0 + IntegralArc1);
-				
+
 			#if OUTPUT_BENT_NORMAL
 				// "Algorithm 2" in "Practical Real-Time Strategies for Accurate Indirect Occlusion"
-				float t0 = (6 * sin(H0 - NormalAngle) - sin(3 * H0 - NormalAngle) + 6 * sin(H1 - NormalAngle) - sin(3 * H1 - NormalAngle) + 16 * sin(NormalAngle) - 3 * (sin(H0 + NormalAngle) + sin(H1 + NormalAngle))) / 12.0f;
+				float t0 = (6 * sin(H0 - NormalAngle) - sin(3 * H0 - NormalAngle) + 6 * sin(H1 - NormalAngle) - sin(3 * H1 - NormalAngle) + 16 * SinNormal - 3 * (sin(H0 + NormalAngle) + sin(H1 + NormalAngle))) / 12.0f;
 				float t1 = (-cos(3 * H0 - NormalAngle) - cos(3 * H1 - NormalAngle) + 8 * cos(NormalAngle) - 3 * (cos(H0 + NormalAngle) + cos(H1 + NormalAngle))) / 12.0f;
 				float3 LocalBentNormal = float3(SliceDirection.x * t0, SliceDirection.y * t0, -t1);
 				LocalBentNormal = mul(BuildRotationMatrix(float3(0, 0, -1), ViewVector), LocalBentNormal) * ProjectedNormalLength;
@@ -414,10 +414,17 @@ void CalculateAOHorizonSearch(
 		#endif
 
 		Visibility += SliceVisibility;
+		// Correction factor for integrating the projected normal over the hemisphere
+		// Without this, surfaces at a grazing angle to the view cannot reach full unocclusion, and final Visibility can be > 1 with SliceCount==1, which gets clamped, causing darkening
+		Correction += ProjectedNormalLength * (NormalAngle * SinNormal + CosNormal);
     }
 
-    Visibility = max(Visibility / EffectiveSliceCount, 0.03f);
-
+	#if HORIZON_SEARCH_VISIBILITY_BITMASK
+		Visibility = max(Visibility / EffectiveSliceCount, 0.03f);
+	#else
+		Visibility = max(Visibility / Correction, 0.03f);
+	#endif
+		
 	#if USE_HAIRSTRANDS_VOXEL
 	if (VirtualVoxel.NodeDescCount > 0)
 	{

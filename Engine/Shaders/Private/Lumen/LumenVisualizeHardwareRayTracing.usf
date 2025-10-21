@@ -575,6 +575,14 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 
 			Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
 
+			#define DEBUG_VISUALIZE_BACKFACE_HITS 0
+			#if DEBUG_VISUALIZE_BACKFACE_HITS
+			if (Result.bIsHit)
+			{
+				Result.Radiance = (Result.bFrontface || Result.bHitTwoSided) ? 0 : float3(1, 0, 0);
+			}
+			#endif
+
 			#if ENABLE_FAR_FIELD_TRACING
 			if (!Result.bIsHit)
 			{
@@ -629,7 +637,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 			ApplySkylightToTraceResult(Ray.Direction, TraceResult);
 		}
 
-		//TraceResult.Lighting += GetSkylightLeaking(Ray.Direction, TraceResult.OpaqueHitDistance);
+		#define DEBUG_VISUALIZE_SKYLIGHT_LEAKING 0
+		#if DEBUG_VISUALIZE_SKYLIGHT_LEAKING
+		TraceResult.Lighting += GetSkylightLeaking(Ray.Direction, TraceResult.OpaqueHitDistance);
+		#endif
 
 		TraceResult.Lighting *= View.PreExposure;
 

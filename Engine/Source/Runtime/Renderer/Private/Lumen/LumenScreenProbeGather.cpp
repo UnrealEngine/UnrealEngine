@@ -655,6 +655,13 @@ FAutoConsoleVariableRef CVarRadianceCacheProbeReprojectionRadiusScale(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarRadianceCacheNumFramesToKeepCachedProbes(
+	TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumFramesToKeepCachedProbes"),
+	8,
+	TEXT("Number of frames to keep unused probes in cache. Higher values enable more reuse between frames, but too high values will cause filtering from stale probes."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GRadianceCacheStats = 0;
 FAutoConsoleVariableRef CVarRadianceCacheStats(
 	TEXT("r.Lumen.ScreenProbeGather.RadianceCache.Stats"),
@@ -738,6 +745,8 @@ namespace LumenScreenProbeGatherRadianceCache
 		Parameters.NumProbesToTraceBudget = FMath::RoundToInt(CVarRadianceCacheNumProbesToTraceBudget.GetValueOnRenderThread() * LightingUpdateSpeed * EditingBudgetScale);
 		Parameters.RadianceCacheStats = GRadianceCacheStats;
 		Parameters.UseSkyVisibility = LumenScreenProbeGather::UseRadianceCacheSkyVisibility() ? 1 : 0;
+		// We need to keep radiance cache probes for many frames since they are only placed on screen probes which are jittered, to avoid invalidating the cache constantly
+		Parameters.NumFramesToKeepCachedProbes = CVarRadianceCacheNumFramesToKeepCachedProbes.GetValueOnRenderThread();
 		return Parameters;
 	}
 };
@@ -1064,7 +1073,7 @@ class FScreenProbeIntegrateClearUnusedTileDataCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWLightIsMoving)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWBackfaceDiffuseIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWRoughSpecularIndirect)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeIntegrateParameters, ScreenProbeIntegrateParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ClearUnusedIntegrateTileData)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1094,7 +1103,7 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, IntegrateTileData)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeGatherParameters, GatherParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeIntegrateParameters, ScreenProbeIntegrateParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -1212,7 +1221,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeIntegrateParameters, ScreenProbeIntegrateParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DiffuseIndirectHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, BackfaceDiffuseIndirectHistory)
@@ -1439,7 +1448,7 @@ void InterpolateAndIntegrate(
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FScreenProbeParameters& ScreenProbeParameters,
 	const FScreenProbeGatherParameters& GatherParameters,
-	FScreenProbeIntegrateParameters& IntegrateParameters,
+	FLumenUpsampleParameters& UpsampleParameters,
 	const FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	EReflectionsMethod ReflectionsMethod,
 	FRDGTextureRef DiffuseIndirect,
@@ -1593,7 +1602,7 @@ void InterpolateAndIntegrate(
 			PassParameters->RWBackfaceDiffuseIndirect = BackfaceDiffuseIndirectUAV;
 			PassParameters->RWRoughSpecularIndirect = RoughSpecularIndirectUAV;
 			PassParameters->ClearUnusedIntegrateTileData = GraphBuilder.CreateSRV(ClearUnusedIntegrateTileData, PF_R32_UINT);
-			PassParameters->ScreenProbeIntegrateParameters = IntegrateParameters;
+			PassParameters->UpsampleParameters = UpsampleParameters;
 			PassParameters->IndirectArgs = ClearUnusedIntegrateTileIndirectArgs;
 
 			FScreenProbeIntegrateClearUnusedTileDataCS::FPermutationDomain PermutationVector;
@@ -1622,7 +1631,7 @@ void InterpolateAndIntegrate(
 				PassParameters->RWRoughSpecularIndirect = RoughSpecularIndirectUAV;
 				PassParameters->IntegrateTileData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(IntegrateTileData));
 				PassParameters->GatherParameters = GatherParameters;
-				PassParameters->ScreenProbeIntegrateParameters = IntegrateParameters;
+				PassParameters->UpsampleParameters = UpsampleParameters;
 				PassParameters->ScreenProbeParameters = ScreenProbeParameters;
 				PassParameters->View = View.ViewUniformBuffer;
 				PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
@@ -1699,7 +1708,7 @@ void InterpolateAndIntegrate(
 			}
 
 			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
-			PassParameters->ScreenProbeIntegrateParameters = IntegrateParameters;
+			PassParameters->UpsampleParameters = UpsampleParameters;
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 			PassParameters->FullResolutionJitterWidth = LumenScreenProbeGather::GetScreenProbeFullResolutionJitterWidth(View);
@@ -1752,7 +1761,7 @@ void UpdateHistoryScreenProbeGather(
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FScreenProbeGatherCommonParameters& ScreenProbeGatherCommonParameters,
-	const FScreenProbeIntegrateParameters& IntegrateParameters,
+	const FLumenUpsampleParameters& UpsampleParameters,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	bool bPropagateGlobalLightingChange,
 	FRDGTextureRef& DiffuseIndirect,
@@ -1904,7 +1913,7 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-		PassParameters->ScreenProbeIntegrateParameters = IntegrateParameters;
+		PassParameters->UpsampleParameters = UpsampleParameters;
 		PassParameters->BlueNoise = BlueNoiseUniformBuffer;
 
 		PassParameters->DiffuseIndirectHistory = OldDiffuseIndirectHistory;
@@ -2119,6 +2128,15 @@ static void HairStrandsMarkUsedProbes(
 
 DECLARE_GPU_STAT(LumenScreenProbeGather);
 
+namespace Lumen
+{
+	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View)
+	{
+		return GetFinalGatherMethod(*View.Family, View.GetShaderPlatform()) == ELumenFinalGatherMethod::IrradianceFieldGather
+			? LumenIrradianceFieldGather::IsUsingDownsampledDepthAndNormal(View)
+			: LumenScreenProbeGather::IsUsingDownsampledDepthAndNormal(View);
+	}
+}
 
 FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	FRDGBuilder& GraphBuilder,
@@ -2130,6 +2148,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
+	FLumenUpsampleParameters& UpsampleParameters,
 	ERDGPassFlags ComputePassFlags)
 {
 	LLM_SCOPE_BYTAG(Lumen);
@@ -2139,15 +2158,28 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	ScreenSpaceBentNormalParameters.ShortRangeAOTexture = SystemTextures.Black;
 	ScreenSpaceBentNormalParameters.ShortRangeGITexture = nullptr;
 	RadianceCacheParameters.RadianceProbeIndirectionTexture = nullptr;
+	UpsampleParameters.DownsampleFactor = 1;
+	UpsampleParameters.DownsampledSceneDepth = nullptr;
+	UpsampleParameters.DownsampledSceneWorldNormal = nullptr;
 
 	FSSDSignalTextures Outputs;
 	LumenRadianceCache::FRadianceCacheInterpolationParameters TranslucencyVolumeRadianceCacheParameters;
+	const ELumenFinalGatherMethod FinalGatherMethod = Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform);
 
-	if (GLumenIrradianceFieldGather != 0)
+	if (FinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather)
 	{
-		Outputs = RenderLumenIrradianceFieldGather(GraphBuilder, SceneTextures, FrameTemporaries, View, TranslucencyVolumeRadianceCacheParameters, ComputePassFlags);
+		Outputs = RenderLumenIrradianceFieldGather(
+			GraphBuilder, 
+			SceneTextures, 
+			FrameTemporaries, 
+			LightingChannelsTexture, 
+			View, 
+			ScreenSpaceBentNormalParameters, 
+			UpsampleParameters,
+			TranslucencyVolumeRadianceCacheParameters, 
+			ComputePassFlags);
 	}
-	else if (Lumen::UseReSTIRGather(*View.Family, ShaderPlatform))
+	else if (FinalGatherMethod == ELumenFinalGatherMethod::ReSTIRGather)
 	{
 		Outputs = RenderLumenReSTIRGather(
 			GraphBuilder,
@@ -2175,7 +2207,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 			ComputePassFlags);
 	}
 
-	ComputeLumenTranslucencyGIVolume(GraphBuilder, View, FrameTemporaries, TranslucencyVolumeRadianceCacheParameters, ComputePassFlags);
+	ComputeLumenTranslucencyGIVolume(GraphBuilder, View, SceneTextures, FrameTemporaries, TranslucencyVolumeRadianceCacheParameters, ComputePassFlags);
 
 	return Outputs;
 }
@@ -2555,6 +2587,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				OutputArray,
 				Scene,
 				ViewFamily,
+				SceneTextures,
 				LumenCardRenderer.bPropagateGlobalLightingChange,
 				ComputePassFlags);
 
@@ -2617,8 +2650,9 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	if (LumenScreenProbeGather::UseShortRangeAmbientOcclusion(ViewFamily.EngineShowFlags))
 	{
-		FVector2f MaxScreenTraceFraction = FVector2f(ScreenProbeParameters.ScreenProbeDownsampleFactor * 2.0f) / FVector2f(View.ViewRect.Size());
-		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, MaxScreenTraceFraction, ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale, ComputePassFlags);
+		const FVector2f MaxScreenTraceFraction = FVector2f(ScreenProbeParameters.ScreenProbeDownsampleFactor * 2.0f) / FVector2f(View.ViewRect.Size());
+		const uint32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
+		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, MaxScreenTraceFraction, DownsampleFactor, ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale, ComputePassFlags);
 	}
 
 	const FIntPoint EffectiveResolution = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
@@ -2649,17 +2683,17 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	FRDGTextureDesc RoughSpecularIndirectDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
 	FRDGTextureRef RoughSpecularIndirect = FrameTemporaries.RoughSpecularIndirect.CreateSharedRT(GraphBuilder, RoughSpecularIndirectDesc, EffectiveViewExtent, TEXT("Lumen.ScreenProbeGather.RoughSpecularIndirect"));
 
-	FScreenProbeIntegrateParameters IntegrateParameters;
+	FLumenUpsampleParameters UpsampleParameters;
 	{
 		const int32 IntegrateDownsampleFactor = LumenScreenProbeGather::GetIntegrateDownsampleFactor(View);
 		const int32 ShortRangeAODownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 
-		IntegrateParameters.DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.GetRenderTarget();
-		IntegrateParameters.DownsampledSceneWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.GetRenderTarget();
-		IntegrateParameters.IntegrateViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, IntegrateDownsampleFactor);
-		IntegrateParameters.IntegrateViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), IntegrateDownsampleFactor);
-		IntegrateParameters.DownsampledBufferInvSize = FVector2f(1.0f) / FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FMath::Max(IntegrateDownsampleFactor, ShortRangeAODownsampleFactor));
-		IntegrateParameters.ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
+		UpsampleParameters.DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.GetRenderTarget();
+		UpsampleParameters.DownsampledSceneWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.GetRenderTarget();
+		UpsampleParameters.IntegrateViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, IntegrateDownsampleFactor);
+		UpsampleParameters.IntegrateViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), IntegrateDownsampleFactor);
+		UpsampleParameters.DownsampledBufferInvSize = FVector2f(1.0f) / FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FMath::Max(IntegrateDownsampleFactor, ShortRangeAODownsampleFactor));
+		UpsampleParameters.ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 	}
 
 	InterpolateAndIntegrate(
@@ -2669,7 +2703,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		FrameTemporaries,
 		ScreenProbeParameters,
 		GatherParameters,
-		IntegrateParameters,
+		UpsampleParameters,
 		ScreenSpaceBentNormalParameters,
 		GetViewPipelineState(View).ReflectionsMethod,
 		DiffuseIndirect,
@@ -2691,7 +2725,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		SceneTextures,
 		FrameTemporaries,
 		ScreenProbeGatherCommonParameters,
-		IntegrateParameters,
+		UpsampleParameters,
 		ScreenSpaceBentNormalParameters,
 		LumenCardRenderer.bPropagateGlobalLightingChange,
 		DiffuseIndirect,

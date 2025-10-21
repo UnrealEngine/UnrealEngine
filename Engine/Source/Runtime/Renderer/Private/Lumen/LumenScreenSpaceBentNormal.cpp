@@ -394,13 +394,13 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FRDGTextureRef LightingChannelsTexture,
 	const FBlueNoise& BlueNoise,
 	FVector2f MaxScreenTraceFraction,
+	uint32 DownsampleFactor,
 	float ScreenTraceNoFallbackThicknessScale,
 	ERDGPassFlags ComputePassFlags)
 {
 	const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
 	// When Substrate is enabled, increase the resolution for multi-layer tile overflowing (tile containing multi-BSDF data)
-	const int32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 	FIntPoint ShortRangeAOBufferSize = Substrate::GetSubstrateTextureResolution(View, FIntPoint::DivideAndRoundUp(View.GetSceneTexturesConfig().Extent, DownsampleFactor));
 	FIntPoint ShortRangeAOViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, DownsampleFactor);
 	FIntPoint ShortRangeAOViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
@@ -550,5 +550,6 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	OutParameters.ShortRangeAOTexture = ShortRangeAO;
 	OutParameters.ShortRangeGITexture = bShortRangeGI ? ShortRangeGI : nullptr;
 	OutParameters.ShortRangeAOMode = LumenShortRangeAO::UseBentNormal() ? 2 : 1;
+	OutParameters.ShortRangeAODownsampleFactor = DownsampleFactor;
 	return OutParameters;
 }

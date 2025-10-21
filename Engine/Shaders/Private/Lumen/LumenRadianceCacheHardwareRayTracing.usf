@@ -31,26 +31,6 @@ uint2 GetTraceTileAtlasCoord(uint TraceTileIndex, uint2 CoordInTraceTile)
 	return TraceAtlasCoord;
 }
 
-float EncodeRayDistance(float HitDistance, bool bHit)
-{
-	HitDistance = max(HitDistance, 0.0f);
-	return HitDistance * (bHit ? -1.0f : 1.0f);
-}
-
-struct FRayDistance
-{
-	float HitDistance;
-	bool bHit;
-};
-
-FRayDistance DecodeRayDistance(float Encoded)
-{
-	FRayDistance RayDistance;
-	RayDistance.bHit = asuint(Encoded) & 0x80000000;
-	RayDistance.HitDistance = abs(Encoded);
-	return RayDistance;
-}
-
 uint EncodeRadianceCacheTraceTexel(uint TraceTileIndex, uint2 TraceTexelCoord)
 {
 	uint Encoded = TraceTileIndex & 0xFFFFFF;
@@ -104,6 +84,7 @@ void LumenRadianceCacheHardwareRayTracingIndirectArgsCS()
 #endif
 
 Buffer<float4> RadianceCache_0_ProbeTraceData;
+Buffer<float4> RadianceCache_0_ProbeWorldOffset;
 Buffer<uint2> RadianceCache_0_ProbeTraceTileData;
 Buffer<uint> RadianceCache_0_ProbeTraceTileAllocator;
 Buffer<uint> RadianceCache_0_CompactedTraceTexelAllocator;
@@ -114,9 +95,11 @@ uint RadianceCache_0_ProbeAtlasResolutionDivideShift;
 float4 RadianceCache_0_RadianceProbeSettings[RADIANCE_PROBE_MAX_CLIPMAPS];
 uint RadianceCache_0_FarField;
 uint RadianceCache_0_SkyVisibility;
+uint RadianceCache_0_SkylightLeaking;
 
 #if RADIANCE_CACHE_BATCH_SIZE > 1
 	Buffer<float4> RadianceCache_1_ProbeTraceData;
+	Buffer<float4> RadianceCache_1_ProbeWorldOffset;
 	Buffer<uint2> RadianceCache_1_ProbeTraceTileData;
 	Buffer<uint> RadianceCache_1_ProbeTraceTileAllocator;
 	Buffer<uint> RadianceCache_1_CompactedTraceTexelAllocator;
@@ -127,6 +110,7 @@ uint RadianceCache_0_SkyVisibility;
 	float4 RadianceCache_1_RadianceProbeSettings[RADIANCE_PROBE_MAX_CLIPMAPS];
 	uint RadianceCache_1_FarField;
 	uint RadianceCache_1_SkyVisibility;
+	uint RadianceCache_1_SkylightLeaking;
 #endif
 
 struct FRadianceCache
@@ -135,7 +119,7 @@ struct FRadianceCache
 	uint TraceTileLevel;
 	uint ProbeTraceIndex;
 
-	float3 ProbeWorldCenter;
+	float3 ProbeTranslatedWorldCenter;
 	uint ClipmapIndex;
 	uint ProbeIndex;
 
@@ -146,6 +130,7 @@ struct FRadianceCache
 
 	bool bFarField;
 	bool bSkyVisibility;
+	bool bSkylightLeaking;
 };
 
 FRadianceCache LoadRadianceCache(uint RadianceCacheIndex, uint LocalTraceTileIndex)
@@ -157,8 +142,8 @@ FRadianceCache LoadRadianceCache(uint RadianceCacheIndex, uint LocalTraceTileInd
 	{
 		UnpackTraceTileInfo(RadianceCache_1_ProbeTraceTileData[LocalTraceTileIndex], RadianceCache.TraceTileCoord, RadianceCache.TraceTileLevel, RadianceCache.ProbeTraceIndex);	
 
-		FProbeTraceData ProbeTraceData = GetProbeTraceData(RadianceCache_1_ProbeTraceData[RadianceCache.ProbeTraceIndex]);
-		RadianceCache.ProbeWorldCenter = ProbeTraceData.ProbeWorldCenter;
+		FProbeTraceData ProbeTraceData = GetProbeTraceDataNoOffset(RadianceCache_1_ProbeTraceData[RadianceCache.ProbeTraceIndex]);
+		RadianceCache.ProbeTranslatedWorldCenter = ProbeTraceData.ProbeTranslatedWorldCenter + RadianceCache_1_ProbeWorldOffset[ProbeTraceData.ProbeIndex].xyz;
 		RadianceCache.ClipmapIndex = ProbeTraceData.ClipmapIndex;
 		RadianceCache.ProbeIndex = ProbeTraceData.ProbeIndex;
 
@@ -168,14 +153,15 @@ FRadianceCache LoadRadianceCache(uint RadianceCacheIndex, uint LocalTraceTileInd
 		RadianceCache.ProbeAtlasResolutionDivideShift = RadianceCache_1_ProbeAtlasResolutionDivideShift;
 		RadianceCache.bFarField = RadianceCache_1_FarField != 0;
 		RadianceCache.bSkyVisibility = RadianceCache_1_SkyVisibility != 0;
+		RadianceCache.bSkylightLeaking = RadianceCache_1_SkylightLeaking;
 	}
 	else
 	#endif
 	{
 		UnpackTraceTileInfo(RadianceCache_0_ProbeTraceTileData[LocalTraceTileIndex], RadianceCache.TraceTileCoord, RadianceCache.TraceTileLevel, RadianceCache.ProbeTraceIndex);	
 
-		FProbeTraceData ProbeTraceData = GetProbeTraceData(RadianceCache_0_ProbeTraceData[RadianceCache.ProbeTraceIndex]);
-		RadianceCache.ProbeWorldCenter = ProbeTraceData.ProbeWorldCenter;
+		FProbeTraceData ProbeTraceData = GetProbeTraceDataNoOffset(RadianceCache_0_ProbeTraceData[RadianceCache.ProbeTraceIndex]);
+		RadianceCache.ProbeTranslatedWorldCenter = ProbeTraceData.ProbeTranslatedWorldCenter + RadianceCache_0_ProbeWorldOffset[ProbeTraceData.ProbeIndex].xyz;
 		RadianceCache.ClipmapIndex = ProbeTraceData.ClipmapIndex;
 		RadianceCache.ProbeIndex = ProbeTraceData.ProbeIndex;
 
@@ -184,7 +170,8 @@ FRadianceCache LoadRadianceCache(uint RadianceCacheIndex, uint LocalTraceTileInd
 		RadianceCache.ProbeAtlasResolutionModuloMask = RadianceCache_0_ProbeAtlasResolutionModuloMask;
 		RadianceCache.ProbeAtlasResolutionDivideShift = RadianceCache_0_ProbeAtlasResolutionDivideShift;
 		RadianceCache.bFarField = RadianceCache_0_FarField != 0;
-		RadianceCache.bSkyVisibility = RadianceCache_0_SkyVisibility != 0;
+		RadianceCache.bSkyVisibility = RadianceCache_0_SkyVisibility != 0;	
+		RadianceCache.bSkylightLeaking = RadianceCache_0_SkylightLeaking;
 	}
 
 	return RadianceCache;
@@ -215,12 +202,13 @@ float FarFieldMaxTraceDistance;
 float PullbackBias;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
+uint SkylightLeaking;
 
 RWTexture2D<float3> RWTraceRadianceTexture;
 #if RADIANCE_CACHE_SKY_VISIBILITY
 	RWTexture2D<float3> RWTraceSkyVisibilityTexture;
 #endif
-RWTexture2D<float> RWTraceHitTexture;
+RWTexture2D<uint> RWTraceHitTexture;
 
 void TraceRadianceCacheProbeTexel(
 	uint RadianceCacheIndex,
@@ -244,7 +232,7 @@ void TraceRadianceCacheProbeTexel(
 		float ConeHalfAngle = acosFast(1.0f - 1.0f / (float)(TraceResolution * TraceResolution));
 
 		FRayDesc Ray;
-		Ray.Origin = RadianceCache.ProbeWorldCenter + DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
+		Ray.Origin = RadianceCache.ProbeTranslatedWorldCenter;
 		Ray.Direction = WorldConeDirection;
 
 		float ClippedNearFieldMaxTraceDistance = ClipAndDitherNearFieldMaxTraceDistance(
@@ -255,7 +243,7 @@ void TraceRadianceCacheProbeTexel(
 			NearFieldMaxTraceDistance,
 			/*NearFieldMaxTraceDistanceDitherScale*/ 0.0f);
 
-		Ray.TMin = max(max(MinTraceDistance, RadianceCache.ProbeTMin), TraceHitDistance - PullbackBias);
+		Ray.TMin = max(RadianceCache.ProbeTMin, TraceHitDistance - PullbackBias);
 		Ray.TMax = max(ClippedNearFieldMaxTraceDistance - PullbackBias, Ray.TMin);
 		#if ENABLE_FAR_FIELD_TRACING
 		{
@@ -315,10 +303,15 @@ void TraceRadianceCacheProbeTexel(
 			Result.Radiance = TraceResult.Lighting;
 		}
 
+		if (RadianceCache.bSkylightLeaking > 0)
+		{
+			Result.Radiance += GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance);
+		}
+
 		#define DEBUG_VISUALIZE_SAMPLING_RESOLUTION 0
 		#if DEBUG_VISUALIZE_SAMPLING_RESOLUTION
 			// Set r.Lumen.RadianceCache.SpatialFilterProbes 0 for raw output
-			Result.Radiance = TraceTileLevel == 0 ? float3(0, 1, 0) : (TraceTileLevel == 1 ? float3(1, 0, 0) : float3(1, 0, 1));
+			Result.Radiance = RadianceCache.TraceTileLevel == 0 ? float3(0, 1, 0) : (RadianceCache.TraceTileLevel == 1 ? float3(1, 0, 0) : float3(1, 0, 1));
 		#endif
 
 		if (GlobalTraceTileIndex < TempAtlasNumTraceTiles)
@@ -328,7 +321,7 @@ void TraceRadianceCacheProbeTexel(
 #if RADIANCE_CACHE_SKY_VISIBILITY
 			RWTraceSkyVisibilityTexture[TraceAtlasCoord] = Result.bIsHit ? 0.0f : 1.0f;
 #endif
-			RWTraceHitTexture[TraceAtlasCoord] = EncodeRayDistance(min(Result.TraceHitDistance, MaxHalfFloat), Result.bIsHit);
+			RWTraceHitTexture[TraceAtlasCoord] = EncodeProbeDepth(InitProbeDepth(Result.TraceHitDistance, Result.bIsHit, Result.bFrontface, Result.bHitTwoSided));
 		}
 	}
 }
@@ -410,7 +403,7 @@ void LumenRadianceCacheHardwareRayTracingCommon(uint GroupId, uint GroupThreadId
 			}
 
 			uint2 TraceAtlasCoord = GetTraceTileAtlasCoord(GlobalTraceTileIndex, TexelCoord);
-			float TraceHitDistance = DecodeRayDistance(RWTraceHitTexture[TraceAtlasCoord].x).HitDistance;			
+			float TraceHitDistance = DecodeProbeDepth(RWTraceHitTexture[TraceAtlasCoord].x).HitDistance;			
 
 			TraceRadianceCacheProbeTexel(
 				RadianceCacheIndex,
@@ -461,7 +454,7 @@ RAY_TRACING_ENTRY_RAYGEN(LumenRadianceCacheHardwareRayTracingRGS)
 
 Texture2D<float3> TraceRadianceTexture;
 Texture2D<float> TraceSkyVisibilityTexture;
-Texture2D<float> TraceHitTexture;
+Texture2D<uint> TraceHitTexture;
 
 #ifdef RadianceCacheCompactTracesCS
 
@@ -518,7 +511,7 @@ void RadianceCacheCompactTracesCS(
 		if (RadianceCache.bFarField && all(ProbeTexelCoord < TraceResolution))
 		{
 			const uint2 RadianceTextureCoord = GetTraceTileAtlasCoord(GlobalTraceTileIndex, GroupThreadId.xy);
-			const bool bHit = DecodeRayDistance(TraceHitTexture[RadianceTextureCoord].x).bHit;
+			const bool bHit = DecodeProbeDepth(TraceHitTexture[RadianceTextureCoord].x).bHit;
 
 			if (!bHit)
 			{
@@ -571,14 +564,14 @@ RWTexture2D<float3> RWRadianceProbeAtlasTexture_0;
 #if RADIANCE_CACHE_SKY_VISIBILITY_0
 	RWTexture2D<float> RWSkyVisibilityProbeAtlasTexture_0;
 #endif
-RWTexture2D<float> RWDepthProbeAtlasTexture_0;
+RWTexture2D<uint> RWDepthProbeAtlasTexture_0;
 
 #if RADIANCE_CACHE_BATCH_SIZE > 1
 	RWTexture2D<float3> RWRadianceProbeAtlasTexture_1;
 	#if RADIANCE_CACHE_SKY_VISIBILITY_1
 		RWTexture2D<float> RWSkyVisibilityProbeAtlasTexture_1;
 	#endif
-	RWTexture2D<float> RWDepthProbeAtlasTexture_1;
+	RWTexture2D<uint> RWDepthProbeAtlasTexture_1;
 #endif
 
 [numthreads(RADIANCE_CACHE_TRACE_TILE_SIZE_2D, RADIANCE_CACHE_TRACE_TILE_SIZE_2D, 1)]
@@ -619,7 +612,7 @@ void SplatRadianceCacheIntoAtlasCS(
 
 			float3 Lighting = 0.0f;
 			float SkyVisibility = 0.0f;
-			float HitDistance = MaxHalfFloat;
+			uint EncodedProbeDepth = 0xFFFF;
 
 			if (GlobalTraceTileIndex < TempAtlasNumTraceTiles)
 			{
@@ -629,8 +622,7 @@ void SplatRadianceCacheIntoAtlasCS(
 #if RADIANCE_CACHE_SKY_VISIBILITY_0 || RADIANCE_CACHE_SKY_VISIBILIY_1
 				SkyVisibility = TraceSkyVisibilityTexture[RadianceTextureCoord].x;
 #endif
-
-				HitDistance = DecodeRayDistance(TraceHitTexture[RadianceTextureCoord].x).HitDistance;
+				EncodedProbeDepth = TraceHitTexture[RadianceTextureCoord].x;
 			}
 
 			for (uint Y = 0; Y < UpsampleFactor; Y++)
@@ -644,7 +636,7 @@ void SplatRadianceCacheIntoAtlasCS(
 #if RADIANCE_CACHE_SKY_VISIBILIY_1
 						RWSkyVisibilityProbeAtlasTexture_1[ProbeAtlasBaseCoord + uint2(X, Y)] = SkyVisibility;
 #endif
-						RWDepthProbeAtlasTexture_1[ProbeAtlasBaseCoord + uint2(X, Y)] = HitDistance;
+						RWDepthProbeAtlasTexture_1[ProbeAtlasBaseCoord + uint2(X, Y)] = EncodedProbeDepth;
 					}
 					else
 					#endif
@@ -653,7 +645,7 @@ void SplatRadianceCacheIntoAtlasCS(
 #if RADIANCE_CACHE_SKY_VISIBILIY_0
 						RWSkyVisibilityProbeAtlasTexture_0[ProbeAtlasBaseCoord + uint2(X, Y)] = SkyVisibility;
 #endif
-						RWDepthProbeAtlasTexture_0[ProbeAtlasBaseCoord + uint2(X, Y)] = HitDistance;
+						RWDepthProbeAtlasTexture_0[ProbeAtlasBaseCoord + uint2(X, Y)] = EncodedProbeDepth;
 					}
 				}
 			}
@@ -667,8 +659,12 @@ void SplatRadianceCacheIntoAtlasCS(
 			{
 				float3 Lighting = 0;
 				float SkyVisibility = 0.0f;
-				float HitDistance = MaxHalfFloat;
-
+				FProbeDepth ProbeDepth;
+				ProbeDepth.HitDistance = MaxHalfFloat;
+				ProbeDepth.bHit = false;
+				ProbeDepth.bFrontface = false;
+				ProbeDepth.bTwoSided = false;
+				
 				for (uint Y = 0; Y < DownsampleFactor; Y++)
 				{
 					for (uint X = 0; X < DownsampleFactor; X++)
@@ -680,7 +676,11 @@ void SplatRadianceCacheIntoAtlasCS(
 #if RADIANCE_CACHE_SKY_VISIBILITY_0 || RADIANCE_CACHE_SKY_VISIBILIY_1
 							SkyVisibility += TraceSkyVisibilityTexture[RadianceTextureCoord].x;
 #endif
-							HitDistance = min(HitDistance, DecodeRayDistance(TraceHitTexture[RadianceTextureCoord].x).HitDistance);
+							FProbeDepth OtherProbeDepth = DecodeProbeDepth(TraceHitTexture[RadianceTextureCoord].x);
+							ProbeDepth.HitDistance = min(ProbeDepth.HitDistance, OtherProbeDepth.HitDistance);
+							ProbeDepth.bHit = ProbeDepth.bHit || OtherProbeDepth.bHit;
+							ProbeDepth.bFrontface = ProbeDepth.bFrontface || OtherProbeDepth.bFrontface;
+							ProbeDepth.bTwoSided = ProbeDepth.bTwoSided || OtherProbeDepth.bTwoSided;
 						}
 					}
 				}
@@ -694,7 +694,7 @@ void SplatRadianceCacheIntoAtlasCS(
 #if RADIANCE_CACHE_SKY_VISIBILITY_1
 					RWSkyVisibilityProbeAtlasTexture_1[ProbeAtlasCoord] = SkyVisibility / (float)(DownsampleFactor * DownsampleFactor);
 #endif
-					RWDepthProbeAtlasTexture_1[ProbeAtlasCoord] = HitDistance;
+					RWDepthProbeAtlasTexture_1[ProbeAtlasCoord] = EncodeProbeDepth(ProbeDepth);
 				}
 				else
 				#endif
@@ -703,7 +703,7 @@ void SplatRadianceCacheIntoAtlasCS(
 #if RADIANCE_CACHE_SKY_VISIBILITY_0
 					RWSkyVisibilityProbeAtlasTexture_0[ProbeAtlasCoord] = SkyVisibility / (float)(DownsampleFactor * DownsampleFactor);
 #endif
-					RWDepthProbeAtlasTexture_0[ProbeAtlasCoord] = HitDistance;
+					RWDepthProbeAtlasTexture_0[ProbeAtlasCoord] = EncodeProbeDepth(ProbeDepth);
 				}
 			}
 		}

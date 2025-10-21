@@ -41,7 +41,7 @@ static TAutoConsoleVariable<float> CVarLumenSceneCardCaptureMargin(
 );
 
 static TAutoConsoleVariable<int32> CVarLumenSceneStats(
-	TEXT("r.LumenScene.Stats"),
+	TEXT("r.LumenScene.GPUDrivenUpdate.Stats"),
 	0,
 	TEXT("Display various Lumen GPU Scene stats for debugging."),
 	ECVF_Scalability | ECVF_RenderThreadSafe

@@ -32,6 +32,13 @@ inline double BoxSurfaceArea(FVector Extent)
 	return 2.0 * (Extent.X * Extent.Y + Extent.Y * Extent.Z + Extent.Z * Extent.X);
 }
 
+enum class ELumenFinalGatherMethod
+{
+	ScreenProbeGather,
+	IrradianceFieldGather,
+	ReSTIRGather
+};
+
 namespace Lumen
 {
 	// Must match usf
@@ -56,6 +63,9 @@ namespace Lumen
 		MAX
 	};
 
+	ELumenFinalGatherMethod GetFinalGatherMethod(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform);
+	bool UseIrradianceFieldGather();
+
 	void DebugResetSurfaceCache();
 
 	float GetMaxTraceDistance(const FViewInfo& View);
@@ -66,6 +76,7 @@ namespace Lumen
 
 	bool ShouldUpdateLumenSceneViewOrigin();
 	FVector GetLumenSceneViewOrigin(const FViewInfo& View, int32 ClipmapIndex);
+	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
 
 	// Global Distance Field
 	int32 GetGlobalDFResolution();

@@ -79,6 +79,7 @@ namespace LumenRadianceCache
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FRadianceCacheTracingParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeTraceData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeWorldOffset)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeTraceTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, ProbeTraceTileData)
 		SHADER_PARAMETER_ARRAY(FVector4f, RadianceProbeSettings, [LumenRadianceCache::MaxClipmaps])
@@ -87,6 +88,7 @@ namespace LumenRadianceCache
 		SHADER_PARAMETER(uint32, ProbeAtlasResolutionDivideShift)
 		SHADER_PARAMETER(uint32, FarField)
 		SHADER_PARAMETER(uint32, SkyVisibility)
+		SHADER_PARAMETER(uint32, SkylightLeaking)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
 	END_SHADER_PARAMETER_STRUCT()
@@ -108,7 +110,7 @@ class FLumenRadianceCacheHardwareRayTracing : public FLumenHardwareRayTracingSha
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWTraceRadianceTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWTraceSkyVisibilityTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWTraceHitTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTraceHitTexture)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FBatchRadianceCacheTracingParameters, BatchTracingParameters)
 		SHADER_PARAMETER(uint32, HitLightingForceOpaque)
@@ -505,6 +507,7 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 	const TInlineArray<FRDGBufferRef>& ProbeTraceTileAllocatorArray,
 	const TInlineArray<FRDGBufferRef>& ProbeTraceTileDataArray,
 	const TInlineArray<FRDGBufferRef>& ProbeTraceDataArray,
+	const TInlineArray<FRDGBufferRef>& ProbeWorldOffsetArray,
 	const TInlineArray<FRDGBufferRef>& HardwareRayTracingRayAllocatorBufferArray,
 	const TInlineArray<FRDGBufferRef>& TraceProbesIndirectArgsArray,
 	ERDGPassFlags ComputePassFlags)
@@ -549,22 +552,24 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 		for (uint32 IndexInBatch = 0; IndexInBatch < BatchSize; ++IndexInBatch)
 		{
 			const uint32 RadianceCacheIndex = BaseRadianceCacheIndex + IndexInBatch;
+			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
+			const FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
 
 			FRadianceCacheTracingParameters& RadianceCacheParameters = BatchTracingParameters.RadianceCache[RadianceCacheIndex];
 			RadianceCacheParameters.ProbeTraceData = GraphBuilder.CreateSRV(ProbeTraceDataArray[RadianceCacheIndex], PF_A32B32G32R32F);
+			RadianceCacheParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(ProbeWorldOffsetArray[RadianceCacheIndex], Outputs.RadianceCacheState.ProbeWorldOffsetFormat);
 			RadianceCacheParameters.CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(HardwareRayTracingRayAllocatorBufferArray[RadianceCacheIndex], PF_R32_UINT);
 			RadianceCacheParameters.CompactedTraceTexelData = nullptr;
 			RadianceCacheParameters.ProbeTraceTileAllocator = GraphBuilder.CreateSRV(ProbeTraceTileAllocatorArray[RadianceCacheIndex], PF_R32_UINT);
 			RadianceCacheParameters.ProbeTraceTileData = GraphBuilder.CreateSRV(ProbeTraceTileDataArray[RadianceCacheIndex], PF_R32G32_UINT);
 
-			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
-			const FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
 			const FRadianceCacheInterpolationParameters& InterpolationParameters = Outputs.RadianceCacheParameters;
 			RadianceCacheParameters.ProbeAtlasResolutionModuloMask = InterpolationParameters.ProbeAtlasResolutionModuloMask;
 			RadianceCacheParameters.ProbeAtlasResolutionDivideShift = InterpolationParameters.ProbeAtlasResolutionDivideShift;
 			RadianceCacheParameters.RadianceProbeResolution = Inputs.RadianceCacheInputs.RadianceProbeResolution;
 			RadianceCacheParameters.FarField = 0;
 			RadianceCacheParameters.SkyVisibility = Inputs.Configuration.bSkyVisibility ? 1 : 0;
+			RadianceCacheParameters.SkylightLeaking = Inputs.RadianceCacheInputs.CalculateIrradiance;
 
 			if (UseFarFieldForRadianceCache(*View.Family) && Inputs.Configuration.bFarField)
 			{
@@ -597,7 +602,7 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 		}
 
 		FRDGTextureRef TraceHitTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(TempTraceAtlasResolution, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			FRDGTextureDesc::Create2D(TempTraceAtlasResolution, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("Lumen.RadianceCache.TraceHit"));
 
 		const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, DiffuseIndirectMethod);

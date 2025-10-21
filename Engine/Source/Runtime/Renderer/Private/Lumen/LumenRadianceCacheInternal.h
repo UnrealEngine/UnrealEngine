@@ -18,11 +18,15 @@ namespace LumenRadianceCache
 		FRDGTextureRef DepthProbeAtlasTexture;
 		FRDGTextureRef FinalIrradianceAtlas;
 		FRDGTextureRef ProbeOcclusionAtlas;
+		FRDGTextureRef BlendedIrradianceAtlas;
+		FRDGBufferRef BlendedProbeWorldOffset;
+		FRDGTextureRef BlendedOcclusionAtlas;
 		FRDGTextureRef FinalRadianceAtlas;
 		FRDGTextureRef FinalSkyVisibilityAtlas;
 		FRDGTextureRef RadianceProbeAtlasTextureSource;
 		FRDGTextureRef SkyVisibilityProbeAtlasTextureSource;
 		bool bPersistentCache;
+		bool bEnabledProbeBlendingThisFrame;
 	};
 
 	void RenderLumenHardwareRayTracingRadianceCache(
@@ -35,27 +39,8 @@ namespace LumenRadianceCache
 		const TInlineArray<FRDGBufferRef>& ProbeTraceTileAllocatorArray,
 		const TInlineArray<FRDGBufferRef>& ProbeTraceTileDataArray,
 		const TInlineArray<FRDGBufferRef>& ProbeTraceDataArray,
+		const TInlineArray<FRDGBufferRef>& ProbeWorldOffsetArray,
 		const TInlineArray<FRDGBufferRef>& HardwareRayTracingRayAllocatorBufferArray,
 		const TInlineArray<FRDGBufferRef>& TraceProbesIndirectArgsArray,
-		ERDGPassFlags ComputePassFlags);
-
-	void RenderLumenHardwareRayTracingRadianceCache_REMOVE(
-		FRDGBuilder& GraphBuilder,
-		const FScene* Scene,
-		const FSceneTextureParameters& SceneTextures,
-		const FViewInfo& View,
-		const FLumenCardTracingParameters& TracingParameters,
-		const LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
-		FRadianceCacheConfiguration Configuration,
-		int32 MaxNumProbes,
-		int32 MaxProbeTraceTileResolution,
-		FRDGBufferRef ProbeTraceData,
-		FRDGBufferRef ProbeTraceTileData,
-		FRDGBufferRef ProbeTraceTileAllocator,
-		FRDGBufferRef TraceProbesIndirectArgs,
-		FRDGBufferRef HardwareRayTracingRayAllocatorBuffer,
-		FRDGBufferRef RadianceCacheHardwareRayTracingIndirectArgs,
-		FRDGTextureUAVRef RadianceProbeAtlasTextureUAV,
-		FRDGTextureUAVRef DepthProbeTextureUAV,
 		ERDGPassFlags ComputePassFlags);
 };

@@ -17,6 +17,7 @@
 #include "ShaderPrint.h"
 #include "Substrate/Substrate.h"
 #include "LumenReflections.h"
+#include "LumenShortRangeAO.h"
 #include "DepthCopy.h"
 
 #if RHI_RAYTRACING
@@ -392,7 +393,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingRGS, "/Engine/Private/Lumen/LumenRe
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIRLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseReSTIRGather(*View.Family, ShaderPlatform))
+	if (Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform) == ELumenFinalGatherMethod::ReSTIRGather)
 	{
 		{
 			FLumenValidateReservoirsRGS::FPermutationDomain PermutationVector;
@@ -412,7 +413,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIRLumenMat
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIR(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseReSTIRGather(*View.Family, ShaderPlatform))
+	if (Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform) == ELumenFinalGatherMethod::ReSTIRGather)
 	{
 		const bool bUseHitLighting = LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
 
@@ -1305,7 +1306,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	if (GLumenReSTIRGatherShortRangeAmbientOcclusion != 0 && ViewFamily.EngineShowFlags.LumenShortRangeAmbientOcclusion)
 	{
 		float MaxScreenTraceFraction = GLumenReSTIRGatherShortRangeAOMaxScreenTraceFraction;
-		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, FVector2f(MaxScreenTraceFraction), 1.0f, ComputePassFlags);
+		const uint32 DownsampleFactor = LumenShortRangeAO::GetRequestedDownsampleFactor();
+		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, FVector2f(MaxScreenTraceFraction), DownsampleFactor, 1.0f, ComputePassFlags);
 	}
 
 	return DenoiserOutputs;

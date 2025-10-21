@@ -38,6 +38,14 @@ static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingLightingMode(
 	TEXT("0 - Use Lumen Surface Cache for ray hit lighting. This method gives the best GI and reflection performance, but quality will be limited by how well surface cache represents given scene.\n")
 	TEXT("1 - Calculate lighting at a ray hit point for GI and reflections. This will improve both GI and reflection quality, but greatly increases GPU cost, as full material and lighting will be evaluated at every hit point. Lumen Surface Cache will still be used for secondary bounces.\n")
 	TEXT("2 - Calculate lighting at a ray hit point for reflections. This will improve reflection quality, but increases GPU cost, as full material needs to be evaluated and shadow rays traced. Lumen Surface Cache will still be used for GI and secondary bounces, including GI seen in reflections."),
+	ECVF_RenderThreadSafe
+);
+
+// Scalability control which can disable HitLighting
+static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingHitLightingAllowed(
+	TEXT("r.Lumen.HardwareRayTracing.HitLighting.Allowed"),
+	1,
+	TEXT("Whether to allow HitLighting"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
@@ -261,7 +269,9 @@ LumenHardwareRayTracing::EHitLightingMode LumenHardwareRayTracing::GetHitLightin
 	int32 LightingModeInt = CVarLumenHardwareRayTracingLightingMode.GetValueOnAnyThread();
 
 	// Without ray tracing shaders (RayGen) support we can only use Surface Cache mode.
-	if (View.FinalPostProcessSettings.LumenRayLightingMode == ELumenRayLightingModeOverride::SurfaceCache || !LumenHardwareRayTracing::IsRayGenSupported())
+	if (View.FinalPostProcessSettings.LumenRayLightingMode == ELumenRayLightingModeOverride::SurfaceCache 
+		|| !LumenHardwareRayTracing::IsRayGenSupported()
+		|| CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() == 0)
 	{
 		LightingModeInt = static_cast<int32>(LumenHardwareRayTracing::EHitLightingMode::SurfaceCache);
 	}

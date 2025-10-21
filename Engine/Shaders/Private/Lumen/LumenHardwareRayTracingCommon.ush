@@ -255,6 +255,7 @@ struct FRayTracedLightingResult
 	bool bIsCompleted; // Was ray tracing completed or stopped due to reaching MaxTraversalIterations
 	bool bIsFarField;
 	bool bHitTwoSided;
+	bool bFrontface;
 	float TraceHitDistance;
 
 	float3 BackgroundVisibility;
@@ -277,6 +278,7 @@ FRayTracedLightingResult CreateRayTracedLightingResult(FRayDesc Ray)
 	Result.bIsCompleted = true;
 	Result.bIsFarField = false;
 	Result.bHitTwoSided = false;
+	Result.bFrontface = true;
 	Result.TraceHitDistance = Ray.TMax;
 	Result.BackgroundVisibility = 1;
 	Result.bIsRadianceCompleted = true;
@@ -303,6 +305,7 @@ FRayTracedLightingResult CreateRayTracedLightingResult(
 	Result.bIsCompleted = MinimalRayResult.bCompleted;
 	Result.bIsFarField = Context.bIsFarFieldRay;
 	Result.bHitTwoSided = MinimalRayResult.bTwoSided;
+	Result.bFrontface = MinimalRayResult.bFrontFace;
 
 	if (MinimalRayResult.bHit)
 	{
@@ -1021,6 +1024,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				Result.bIsHit = true;
 				Result.TraceHitDistance = Payload.HitT;
 				Result.GeometryWorldNormal = Payload.GetGeometryNormal();
+				Result.bFrontface = Payload.IsFrontFace();
 			}
 			else if (Payload.IsHit())
 			{
@@ -1054,6 +1058,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 					Result.bIsHit = true;
 					Result.TraceHitDistance = Payload.HitT;
 					Result.GeometryWorldNormal = Payload.GetGeometryNormal();
+					Result.bFrontface = Payload.IsFrontFace();
 
 				#if RECURSIVE_REFRACTION_TRACES
 					// Prepare next refraction event

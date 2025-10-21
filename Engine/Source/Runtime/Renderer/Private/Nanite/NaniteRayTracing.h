@@ -173,7 +173,7 @@ namespace Nanite
 #endif // UE_BUILD_SHIPPING
 	};
 
-	extern TGlobalResource<FRayTracingManager> GRayTracingManager;
+	extern RENDERER_API TGlobalResource<FRayTracingManager> GRayTracingManager;
 
 } // namespace Nanite
 

@@ -91,7 +91,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 		{
 			float3 LocalFrameJitterOffset = FrameJitterOffset.xyz;
 			ApplyDepthconstraintsToOffset(GridCoordinate, LocalFrameJitterOffset);
-			float3 WorldPosition = ComputeCellWorldPosition(GridCoordinate, LocalFrameJitterOffset);
+			float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset);
 
 			float2 ProbeUV;
 			float ConeHalfAngle;
@@ -105,7 +105,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			Coverage.bValid = false;
 
 			#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
-				Coverage = GetRadianceCacheCoverage(WorldPosition, WorldConeDirection, .5f);
+				Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, WorldConeDirection, .5f);
 				
 				if (Coverage.bValid)
 				{
@@ -114,7 +114,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			#endif
 
 			FRayDesc Ray;
-			Ray.Origin = WorldPosition + DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
+			Ray.Origin = TranslatedWorldPosition;
 			Ray.Direction = WorldConeDirection;
 			Ray.TMin = 0;
 			Ray.TMax = TraceDistance;
@@ -154,7 +154,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			#if PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
 				if (Coverage.bValid)
 				{
-					SampleRadianceCacheAndApply(Coverage, WorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceLightingResult.Radiance, Transparency);
+					SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceLightingResult.Radiance, Transparency);
 				}
 				else
 			#endif

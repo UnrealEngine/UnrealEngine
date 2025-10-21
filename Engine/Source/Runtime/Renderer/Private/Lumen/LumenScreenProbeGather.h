@@ -52,6 +52,7 @@ namespace LumenScreenProbeGather
 	extern bool UseProbeSpatialFilter();
 	extern bool UseProbeTemporalFilter();
 	extern bool UseRadianceCache();
+	bool UseShortRangeAmbientOcclusion(const FEngineShowFlags& ShowFlags);
 	bool UseRadianceCacheSkyVisibility();
 	bool UseRejectBasedOnNormal();
 	EScreenProbeIrradianceFormat GetScreenProbeIrradianceFormat(const FEngineShowFlags& ShowFlags);
@@ -152,15 +153,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeGatherParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ScreenProbeMoving)
 END_SHADER_PARAMETER_STRUCT()
 
-BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeIntegrateParameters, )
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
-	SHADER_PARAMETER(FIntPoint, IntegrateViewMin)
-	SHADER_PARAMETER(FIntPoint, IntegrateViewSize)
-	SHADER_PARAMETER(FVector2f, DownsampledBufferInvSize)
-	SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
-END_SHADER_PARAMETER_STRUCT()
-
 BEGIN_SHADER_PARAMETER_STRUCT(FCompactedTraceParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
@@ -253,6 +245,7 @@ extern FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FRDGTextureRef LightingChannelsTexture,
 	const FBlueNoise& BlueNoise,
 	FVector2f MaxScreenTraceFraction,
+	uint32 DownsampleFactor,
 	float ScreenTraceNoFallbackThicknessScale,
 	ERDGPassFlags ComputePassFlags);
 

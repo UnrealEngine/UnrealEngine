@@ -135,7 +135,7 @@ void ScreenProbeTraceScreenTexturesCS(
 				bool bValidRadianceCacheCoverage = false;
 				#if RADIANCE_CACHE
 				{
-					FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation), RayWorldDirection, 0);
+					FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, RayWorldDirection, 0);
 					if (Coverage.bValid)
 					{
 						TraceDistance = min(TraceDistance, Coverage.MinTraceDistanceBeforeInterpolation);
@@ -734,7 +734,6 @@ void TraceVoxels(
 
 		{
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-			float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation);
 
 			float3 RayWorldDirection = 0;
 			float TraceDistance = MaxTraceDistance;
@@ -757,7 +756,7 @@ void TraceVoxels(
 			FRadianceCacheCoverage Coverage;
 			Coverage.bValid = false;
 #if RADIANCE_CACHE
-			Coverage = GetRadianceCacheCoverage(WorldPosition, RayWorldDirection, 0);
+			Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, RayWorldDirection, 0);
 
 			if (Coverage.bValid)
 			{
@@ -831,7 +830,7 @@ void TraceVoxels(
 				float TransparencyBeforeRadianceCache = TraceResult.Transparency;
 				// Extra AO, Skylight Leaking and fogging need hit distances further than what screen probes trace
 				float RadianceCacheHitDistance = TraceHitDistance;
-				SampleRadianceCacheAndApply(Coverage, WorldPosition, RayWorldDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, RadianceCacheHitDistance);
+				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, RayWorldDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, RadianceCacheHitDistance);
 
 				if (TransparencyBeforeRadianceCache > 0.0f)
 				{
