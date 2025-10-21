@@ -414,6 +414,13 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 				}
 				return bSomeTrackNodeUsedBySkeletalMesh;
 			};
+
+		bool bAllowSceneRootAsJoint = true;
+		if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(BaseNodeContainer))
+		{
+			SourceNode->GetCustomAllowSceneRootAsJoint(bAllowSceneRootAsJoint);
+		}
+
 		//Support rigid mesh animation animation data  (UAnimSequence for rigid mesh)
 		for (UInterchangeAnimationTrackSetNode* TrackSetNode : TrackSetNodes)
 		{
@@ -471,12 +478,24 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 										{
 											if (const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
 											{
+												bool bIsSceneRoot = false;
+												ParentNode->GetCustomIsSceneRoot(bIsSceneRoot);
+												if (!bAllowSceneRootAsJoint && bIsSceneRoot)
+												{
+													//Do not include scene root node in Skeleton.
+													break;
+												}
+
 												if(ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
 												{
 													SkeletonRootUid = ParentUid;
 												}
 												LastSceneNode = ParentUid;
 												ParentUid = ParentNode->GetParentUid();
+											}
+											else
+											{
+												break;
 											}
 										}
 										if (SkeletonRootUid.IsEmpty())
