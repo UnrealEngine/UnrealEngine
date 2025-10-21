@@ -37,14 +37,15 @@ struct FMetaHumanImportOptions
 /**
  * Describes the types of MetaHuman Assets that can be managed and packaged
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EMetaHumanAssetType : uint8
 {
 	Character,
 	CharacterAssembly,
 	SkeletalClothing,
 	OutfitClothing,
-	Groom
+	Groom,
+	None
 };
 
 

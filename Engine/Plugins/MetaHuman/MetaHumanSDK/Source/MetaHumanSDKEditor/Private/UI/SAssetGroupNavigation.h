@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Internationalization/Text.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -30,19 +31,24 @@ private:
 	FMargin GetMarginForItem() const;
 };
 
+DECLARE_DELEGATE(FOnUpdateItems);
+
 // Data class for each section in the navigation list. Represents a collapsible section of the navigation pane
 class FSectionItem final
 {
 public:
 	FSectionItem() = default;
-	FSectionItem(const FText& InName);
+	FSectionItem(const EMetaHumanAssetType Type);
 	void SetItems(const TArray<FMetaHumanAssetDescription>& SourceItems);
 	const TArray<TSharedRef<FMetaHumanAssetDescription>>& GetItems() const;
+	const EMetaHumanAssetType GetType() const;
 	const FText& GetName() const;
+	void SetOnUpdateItems(const FOnUpdateItems& Callback);
 
 private:
-	FText Name;
+	EMetaHumanAssetType Type = EMetaHumanAssetType::None;
 	TArray<TSharedRef<FMetaHumanAssetDescription>> Items;
+	FOnUpdateItems OnUpdateItems;
 };
 
 DECLARE_DELEGATE_OneParam(FOnNavigate, const TArray<TSharedRef<FMetaHumanAssetDescription>>&);
@@ -87,9 +93,10 @@ public:
 
 	void Construct(const FArguments& InArgs);
 	void OnExpansionChanged(TSharedPtr<FSectionItem> Section, bool bIsExpanded);
+	void Refresh();
 
 private:
-	void AddSection(const FText& Title, EMetaHumanAssetType Type);
+	int UpdateSection(int32 DesiredIndex, EMetaHumanAssetType Type);
 	TArray<TSharedRef<FSectionItem>> Sections;
 	TSharedPtr<SSplitter> SectionsSplitter;
 	FOnNavigate NavigateCallback;

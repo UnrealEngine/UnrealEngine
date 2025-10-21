@@ -76,7 +76,7 @@ public:
 					.FillContentWidth(0)
 					.VAlign(VAlign_Fill)
 					[
-						SNew(SAssetGroupNavigation)
+						SAssignNew(Navigation, SAssetGroupNavigation)
 						.OnNavigate(FOnNavigate::CreateSP(this, &SMetaHumanManagerWindow::SelectItems))
 					]
 					+ SHorizontalBox::Slot()
@@ -94,13 +94,19 @@ public:
 			]
 		);
 
-		Refresh();
+		// No need to refresh Navigation as it has just been created
+		RefreshItemView();
 	}
 
-	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
+	virtual bool OnIsActiveChanged(const FWindowActivateEvent& ActivateEvent) override
 	{
-		Refresh();
-		return FReply::Handled();
+		// IsActive is updated after this function is called, so this catches only events which change us from
+		// a non-active to an active state. This avoids too much churn.
+		if (!IsActive() && ActivateEvent.GetActivationType() != FWindowActivateEvent::EA_Deactivate)
+		{
+			Refresh();
+		}
+		return SWindow::OnIsActiveChanged(ActivateEvent);
 	}
 
 private:
@@ -119,17 +125,31 @@ private:
 
 	void Refresh()
 	{
-		if (ItemView.IsValid() && !CurrentSelection.IsEmpty())
+		Navigation->Refresh();
+		RefreshItemView();
+	}
+
+	void RefreshItemView()
+	{
+		if (ItemView.IsValid())
 		{
-			ItemView->SetItem(CurrentSelection[0]);
+			TSharedPtr<FMetaHumanAssetDescription> SelectedItem = CurrentSelection.IsEmpty() ? nullptr : CurrentSelection[0].ToSharedPtr();
+			ItemView->SetItem(SelectedItem);
 		}
 	}
 
 	void SelectItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems)
 	{
-		CurrentSelection = SelectedItems;
 		bHasItems = true;
-		Refresh();
+
+		const TSharedPtr<FMetaHumanAssetDescription> OldSelection = CurrentSelection.IsEmpty() ? nullptr : CurrentSelection[0].ToSharedPtr();
+		CurrentSelection = SelectedItems;
+		const TSharedPtr<FMetaHumanAssetDescription> NewSelection = CurrentSelection.IsEmpty() ? nullptr : CurrentSelection[0].ToSharedPtr();
+
+		if (NewSelection != OldSelection)
+		{
+			RefreshItemView();
+		}
 	}
 
 	void VerifyItems()
@@ -207,7 +227,7 @@ private:
 		VerifyingTask.EnterProgressFrame();
 
 		// Refresh the UI
-		Refresh();
+		RefreshItemView();
 	}
 
 	void PackageItems()
@@ -217,8 +237,9 @@ private:
 			return;
 		}
 
+		IDesktopPlatform* DesktopPlatformModule = FDesktopPlatformModule::Get();
 		TArray<FString> SelectedFilenames;
-		if (!FDesktopPlatformModule::Get()->SaveFileDialog(
+		if (!DesktopPlatformModule || !DesktopPlatformModule->SaveFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 			TEXT("Save as MetaHuman Package file..."),
 			TEXT(""),
@@ -254,6 +275,7 @@ private:
 	}
 
 	TSharedPtr<SAssetGroupItemView> ItemView;
+	TSharedPtr<SAssetGroupNavigation> Navigation;
 
 	// Required to stop Reports being GC'd as lifetime management within Slate does not use UE GC-aware pointers
 	TArray<TStrongObjectPtr<UMetaHumanAssetReport>> Reports;
@@ -277,18 +299,7 @@ class FMetaHumanManagerImpl
 						MetaHumanManagerToolTip,
 						FSlateIcon(FMetaHumanStyleSet::Get().GetStyleSetName(), "MenuIcon"),
 						FUIAction(
-							FExecuteAction::CreateLambda([]()
-							{
-								IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-								if (MainFrameModule.GetParentWindow().IsValid())
-								{
-									FSlateApplication::Get().AddWindowAsNativeChild(SNew(SMetaHumanManagerWindow), MainFrameModule.GetParentWindow().ToSharedRef());
-								}
-								else
-								{
-									FSlateApplication::Get().AddWindow(SNew(SMetaHumanManagerWindow));
-								}
-							})
+							FExecuteAction::CreateStatic(&FMetaHumanManager::CreateWindow)
 						)
 					);
 		}
@@ -313,6 +324,9 @@ class FMetaHumanManagerImpl
 	// UI element names
 	static const FName MetaHumanManagerMenuItemName;
 
+	// Handle to UI instance
+	TWeakPtr<SWindow> MaybeCurrentWindow;
+
 public:
 	void Initialize()
 	{
@@ -330,6 +344,29 @@ public:
 		{
 			// Clean up UI
 			DestroyStyle();
+		}
+	}
+
+	void CreateWindow()
+	{
+		TSharedPtr<SWindow> CurrentWindow = MaybeCurrentWindow.Pin();
+		if (CurrentWindow.IsValid())
+		{
+			CurrentWindow->BringToFront();
+		}
+		else
+		{
+			IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+			TSharedRef<SWindow> NewWindow = SNew(SMetaHumanManagerWindow);
+			if (MainFrameModule.GetParentWindow().IsValid())
+			{
+				FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, MainFrameModule.GetParentWindow().ToSharedRef());
+			}
+			else
+			{
+				FSlateApplication::Get().AddWindow(NewWindow);
+			}
+			MaybeCurrentWindow = NewWindow.ToWeakPtr();
 		}
 	}
 };
@@ -355,6 +392,14 @@ void FMetaHumanManager::Initialize()
 void FMetaHumanManager::Shutdown()
 {
 	Instance.Reset();
+}
+
+void FMetaHumanManager::CreateWindow()
+{
+	if (Instance.IsValid())
+	{
+		Instance->CreateWindow();
+	}
 }
 } // namespace UE::MetaHuman
 

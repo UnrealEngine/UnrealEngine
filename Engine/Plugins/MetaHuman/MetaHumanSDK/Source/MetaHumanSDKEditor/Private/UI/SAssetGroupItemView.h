@@ -26,12 +26,14 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	void SetItem(TSharedRef<FMetaHumanAssetDescription> AssetDescription);
+	void SetItem(TSharedPtr<FMetaHumanAssetDescription> AssetDescription);
 
 private:
 	// UI Handlers
 	FReply OnVerify() const;
 	FReply OnPackage() const;
+
+	bool EnableVerifyButton() const;
 
 	// Data
 	TSharedPtr<SAssetGroupItemDetails> ItemDetails;

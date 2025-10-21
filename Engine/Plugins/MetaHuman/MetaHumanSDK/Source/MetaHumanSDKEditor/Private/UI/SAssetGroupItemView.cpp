@@ -109,7 +109,7 @@ public:
 	FString Name;
 	FText Type = LOCTEXT("UnknownType", "Unknown");
 	FLinearColor TypeColor = FLinearColor::White;
-	int Size = 0;
+	int64 Size = 0;
 };
 
 // Represents a row in the details table
@@ -352,6 +352,11 @@ class SAssetGroupItemDetails : public SCompoundWidget
 		];
 	}
 
+	TSharedPtr<FMetaHumanAssetDescription> GetItem()
+	{
+		return CurrentAssetGroup;
+	}
+
 	void SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription)
 	{
 		if (CurrentAssetGroup == AssetDescription)
@@ -371,7 +376,8 @@ class SAssetGroupItemDetails : public SCompoundWidget
 		{
 			// Ensure that all asset info is up to date
 			FScopedSlowTask LoadingTask(1, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
-			LoadingTask.MakeDialog();
+			constexpr float Delay = 2.0f;
+			LoadingTask.MakeDialogDelayed(Delay);
 			LoadingTask.EnterProgressFrame();
 			UMetaHumanAssetManager::UpdateAssetDependencies(*AssetDescription);
 
@@ -391,13 +397,15 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				const int Comp = A->Type.ToString().Compare(B->Type.ToString());
 				if (Comp == 0)
 				{
-					return A->Name.ToLower().Compare(B->Name.ToLower()) <= 0;
+					return A->Name.ToLower().Compare(B->Name.ToLower()) < 0;
 				}
 				return Comp < 0;
 			});
 		}
 		else
 		{
+			AssetThumbnail->SetAsset({});
+			LargeAssetThumbnail->SetAsset({});
 			ReportView->SetReport(nullptr);
 		}
 		ListView->RebuildList();
@@ -544,6 +552,7 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 					SNew(SButton)
 					.HAlign(HAlign_Center)
 					.Text(LOCTEXT("VerifyButtonText", "Verify"))
+					.IsEnabled(this, &SAssetGroupItemView::EnableVerifyButton)
 					.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
 				]
 			]
@@ -551,9 +560,9 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 	];
 }
 
-void SAssetGroupItemView::SetItem(TSharedRef<FMetaHumanAssetDescription> AssetDescription)
+void SAssetGroupItemView::SetItem(TSharedPtr<FMetaHumanAssetDescription> AssetDescription)
 {
-	ItemDetails->SetItem(AssetDescription.ToSharedPtr());
+	ItemDetails->SetItem(AssetDescription);
 }
 
 FReply SAssetGroupItemView::OnVerify() const
@@ -566,6 +575,11 @@ FReply SAssetGroupItemView::OnPackage() const
 {
 	OnPackageCallback.ExecuteIfBound();
 	return FReply::Handled();
+}
+
+bool SAssetGroupItemView::EnableVerifyButton() const
+{
+	return ItemDetails->GetItem().IsValid();
 }
 }
 

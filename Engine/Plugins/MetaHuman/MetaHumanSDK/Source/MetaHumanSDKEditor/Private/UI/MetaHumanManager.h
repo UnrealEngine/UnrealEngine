@@ -18,6 +18,7 @@ public:
 	 */
 	static void Initialize();
 	static void Shutdown();
+	static void CreateWindow();
 
 private:
 	FMetaHumanManager() = default;
