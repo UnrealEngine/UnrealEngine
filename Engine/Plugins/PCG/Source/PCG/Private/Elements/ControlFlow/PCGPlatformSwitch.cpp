@@ -3,11 +3,9 @@
 #include "Elements/ControlFlow/PCGPlatformSwitch.h"
 
 #include "PCGContext.h"
-#include "PCGGraph.h"
 #include "PCGModule.h"
 #include "Elements/PCGGather.h"
 #include "Helpers/PCGHelpers.h"
-#include "Subsystems/PCGSubsystem.h"
 
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
@@ -29,9 +27,9 @@ namespace PCGPlatformSwitch
 	static const FName DefaultLabel = TEXT("Default");
 
 #if WITH_EDITOR
-	bool GetCurrentPlatformInfoFromEditor(FName& OutPlatform, FName& OutPlatformGroup)
+	static bool GetCurrentPlatformInfoFromEditor(FName& OutPlatform, FName& OutPlatformGroup)
 	{
-		// Ask the editor for the active preview platform (PS5, XSX, etc.)
+		// Ask the editor for the active preview platform
 		FName IniPlatform;
 		if (GEditor && GEditor->GetPreviewPlatformName(IniPlatform))
 		{
@@ -42,7 +40,7 @@ namespace PCGPlatformSwitch
 
 		// Single active target platform selected by the user (Project Launcher / Platforms UI)
 		const TArray<ITargetPlatform*>& ActiveTPs = GetTargetPlatformManagerRef().GetActiveTargetPlatforms();
-		if (ActiveTPs.Num() == 1)
+		if (ActiveTPs.Num() == 1 && ActiveTPs[0])
 		{
 			OutPlatform = ActiveTPs[0]->GetPlatformInfo().IniPlatformName;
 			OutPlatformGroup = ActiveTPs[0]->GetPlatformInfo().PlatformGroupName;
@@ -52,7 +50,7 @@ namespace PCGPlatformSwitch
 		// Device Profile (covers Mobile Preview / device-specific previews in-editor)
 		if (UDeviceProfile* ActiveProfile = UDeviceProfileManager::Get().GetActiveProfile())
 		{
-			// DeviceType typically matches the Ini platform name ("Windows", "Android", "PS5", ...)
+			// DeviceType typically matches the Ini platform name
 			OutPlatform = *ActiveProfile->DeviceType;
 			OutPlatformGroup = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(OutPlatform).PlatformGroupName;
 			return true;
@@ -124,34 +122,6 @@ FString UPCGPlatformSwitchSettings::GetAdditionalTitleInformation() const
 }
 
 #if WITH_EDITOR
-void UPCGPlatformSwitchSettings::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	SetupPreviewPlatformChangeEvents();
-}
-
-void UPCGPlatformSwitchSettings::PostLoad()
-{
-	Super::PostLoad();
-
-	SetupPreviewPlatformChangeEvents();
-}
-
-void UPCGPlatformSwitchSettings::PostDuplicate(bool bDuplicateForPIE)
-{
-	Super::PostDuplicate(bDuplicateForPIE);
-
-	SetupPreviewPlatformChangeEvents();
-}
-
-void UPCGPlatformSwitchSettings::PostEditImport()
-{
-	Super::PostEditImport();
-
-	SetupPreviewPlatformChangeEvents();
-}
-
 void UPCGPlatformSwitchSettings::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -160,13 +130,6 @@ void UPCGPlatformSwitchSettings::PreSave(FObjectPreSaveContext ObjectSaveContext
 	{
 		ensure(PCGPlatformSwitch::GetCurrentPlatformInfoFromEditor(CookedPlatform, CookedPlatformGroup));
 	}
-}
-
-void UPCGPlatformSwitchSettings::BeginDestroy()
-{
-	TearDownPreviewPlatformChangeEvents();
-
-	Super::BeginDestroy();
 }
 
 FText UPCGPlatformSwitchSettings::GetNodeTooltipText() const
@@ -185,50 +148,6 @@ EPCGChangeType UPCGPlatformSwitchSettings::GetChangeTypeForProperty(const FName&
 	}
 
 	return ChangeType;
-}
-
-void UPCGPlatformSwitchSettings::SetupPreviewPlatformChangeEvents()
-{
-	if (GEditor)
-	{
-		if (!PreviewPlatformChangedHandle.IsValid())
-		{
-			PreviewPlatformChangedHandle = GEditor->OnPreviewPlatformChanged().AddUObject(this, &UPCGPlatformSwitchSettings::OnPreviewPlatformChanged);
-		}
-
-		if (!PreviewFeatureLevelChangedHandle.IsValid())
-		{
-			PreviewFeatureLevelChangedHandle = GEditor->OnPreviewFeatureLevelChanged().AddUObject(this, &UPCGPlatformSwitchSettings::OnPreviewFeatureLevelChanged);
-		}
-	}
-}
-
-void UPCGPlatformSwitchSettings::TearDownPreviewPlatformChangeEvents()
-{
-	if (GEditor)
-	{
-		if (PreviewPlatformChangedHandle.IsValid())
-		{
-			GEditor->OnPreviewPlatformChanged().Remove(PreviewPlatformChangedHandle);
-		}
-
-		if (PreviewFeatureLevelChangedHandle.IsValid())
-		{
-			GEditor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
-		}
-	}
-}
-
-void UPCGPlatformSwitchSettings::OnPreviewPlatformChanged()
-{
-	// We don't broadcast structural from here. The PCGSubsystem will refresh all runtime gen components when preview platform changes.
-	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Cosmetic);
-}
-
-void UPCGPlatformSwitchSettings::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type)
-{
-	// We don't broadcast structural from here. The PCGSubsystem will refresh all runtime gen components when preview platform changes.
-	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Cosmetic);
 }
 
 TArray<FName> UPCGPlatformSwitchSettings::GetPlatformOptions() const
@@ -270,7 +189,7 @@ TArray<FPCGPinProperties> UPCGPlatformSwitchSettings::OutputPinProperties() cons
 {
 	TArray<FPCGPinProperties> PinProperties;
 
-	PinProperties.Emplace(TEXT("Default"), EPCGDataType::Any);
+	PinProperties.Emplace(PCGPlatformSwitch::DefaultLabel, EPCGDataType::Any);
 
 	for (FName Platform : GetSanitizedPlatforms())
 	{
@@ -300,9 +219,8 @@ bool UPCGPlatformSwitchSettings::IsPlatformSelected(FName InPlatform) const
 bool UPCGPlatformSwitchSettings::IsPlatformSelected(FName InPlatform, FName InCurrentPlatform, FName InCurrentPlatformGroup) const
 {
 	ensure(!InCurrentPlatform.IsNone());
-	ensure(!InCurrentPlatformGroup.IsNone());
 
-	return InPlatform == InCurrentPlatform || InPlatform == InCurrentPlatformGroup;
+	return InPlatform == InCurrentPlatform || (InPlatform == InCurrentPlatformGroup && !InCurrentPlatformGroup.IsNone());
 }
 
 bool UPCGPlatformSwitchSettings::GetCurrentPlatformInfo(FName& OutPlatform, FName& OutPlatformGroup) const
@@ -332,16 +250,6 @@ TArray<FName> UPCGPlatformSwitchSettings::GetSanitizedPlatforms() const
 	return Platforms;
 }
 
-bool UPCGPlatformSwitchSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
-{
-	if (!InPin->IsOutputPin())
-	{
-		return Super::IsPinUsedByNodeExecution(InPin);
-	}
-
-	return IsPinStaticallyActive(InPin->Properties.Label);
-}
-
 bool FPCGPlatformSwitchElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGPlatformSwitchElement::ExecuteInternal);
@@ -360,7 +268,7 @@ bool FPCGPlatformSwitchElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	bool bAnyPlatformSelected = false;
+	bool bAnyOutputSelected = false;
 
 	// Copy of data for each platform output.
 	for (FName Platform : Platforms)
@@ -373,11 +281,11 @@ bool FPCGPlatformSwitchElement::ExecuteInternal(FPCGContext* InContext) const
 				InContext->OutputData.TaggedData.Add(TaggedData);
 			}
 
-			bAnyPlatformSelected = true;
+			bAnyOutputSelected = true;
 		}
 	}
 
-	if (!bAnyPlatformSelected)
+	if (!bAnyOutputSelected)
 	{
 		// Fall back to Default pin.
 		InContext->OutputData.TaggedData.Append(InputData.TaggedData);
