@@ -823,7 +823,14 @@ void FWidgetNavigationCustomization::SetNavigationMethodStruct(UWidget* Widget, 
 		}
 	}
 
-	WidgetNavigation->NavigationMethod.InitializeAsScriptStruct(NavigationMethodStruct);
+	if (NavigationMethodStruct == nullptr)
+	{
+		WidgetNavigation->NavigationMethod.Reset();
+	}
+	else
+	{
+		WidgetNavigation->NavigationMethod.InitializeAsScriptStruct(NavigationMethodStruct);
+	}
 
 	if ( WidgetNavigation->IsDefaultNavigation() )
 	{
