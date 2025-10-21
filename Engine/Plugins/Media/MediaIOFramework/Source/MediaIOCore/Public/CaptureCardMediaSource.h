@@ -97,7 +97,7 @@ public:
 	bool bOverrideSourceColorSpace = true;
 
 	/** Color space of the source texture. */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Video", meta = (EditCondition = "bOverrideSourceColorSpace"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Video", meta = (EditCondition = "bOverrideSourceColorSpace", InvalidEnumValues = "ETextureColorSpace::TCS_Custom"))
 	ETextureColorSpace OverrideSourceColorSpace = ETextureColorSpace::TCS_sRGB;
 
 	/**
