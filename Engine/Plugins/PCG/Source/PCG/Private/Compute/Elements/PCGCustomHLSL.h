@@ -150,8 +150,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::PointGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int NumElements = 256;
 
-	UPROPERTY(EditAnywhere, DisplayName = "Num Elements", Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides))
-	FIntPoint NumElements2D = FIntPoint(64, 64);
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	int NumElementsX = 64;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	int NumElementsY = 64;
 
 	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom", EditConditionHides))
 	EPCGDispatchThreadCount DispatchThreadCount = EPCGDispatchThreadCount::FromFirstOutputPin;
@@ -216,6 +219,9 @@ protected:
 
 	UPROPERTY()
 	int PointCount_DEPRECATED = 0;
+
+	UPROPERTY()
+	FIntPoint NumElements2D_DEPRECATED = FIntPoint(0, 0);
 #endif
 
 	friend class UPCGCustomHLSLKernel;

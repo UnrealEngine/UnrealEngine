@@ -270,12 +270,22 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 	}
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
+		const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(this);
+
+		if (!ensure(KernelParams))
+		{
+			return nullptr;
+		}
+
 		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
+		const int NumElementsX = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX));
+		const int NumElementsY = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY));
+
 		// Generators always produce a single texture data with known size.
-		OutDataDesc->GetDataDescriptionsMutable().Emplace(EPCGDataType::BaseTexture, FIntVector4(CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y, 0, 0));
+		OutDataDesc->GetDataDescriptionsMutable().Emplace(EPCGDataType::BaseTexture, FIntVector4(NumElementsX, NumElementsY, 0, 0));
 	}
-	else if (ensure(OutputPinProperties))
+	else
 	{
 		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
@@ -532,7 +542,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 	}
 	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
-		KernelSpecificPreamble += FString::Format(TEXT("    const uint2 NumElements = uint2({0}, {1});\n"), { CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y });
+		KernelSpecificPreamble += TEXT("    const uint2 NumElements = uint2(NumElementsX_GetOverridableValue(), NumElementsY_GetOverridableValue());\n");
 
 		if (const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin())
 		{
@@ -636,8 +646,11 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 	}
 	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
+		const int NumElementsX = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX));
+		const int NumElementsY = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY));
+
 		// Texture generator has fixed thread count.
-		ThreadCount = CustomHLSLSettings->NumElements2D.X * CustomHLSLSettings->NumElements2D.Y;
+		ThreadCount = NumElementsX * NumElementsY;
 	}
 	else if (CustomHLSLSettings->IsProcessorKernel())
 	{

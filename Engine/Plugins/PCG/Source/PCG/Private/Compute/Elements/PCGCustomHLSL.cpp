@@ -56,6 +56,13 @@ void UPCGCustomHLSLSettings::PostLoad()
 		NumElements = PointCount_DEPRECATED;
 		PointCount_DEPRECATED = 0;
 	}
+
+	if (NumElements2D_DEPRECATED.X > 0 || NumElements2D_DEPRECATED.Y > 0)
+	{
+		NumElementsX = NumElements2D_DEPRECATED.X;
+		NumElementsY = NumElements2D_DEPRECATED.Y;
+		NumElements2D_DEPRECATED = FIntPoint(0, 0);
+	}
 #endif
 
 	// Note: We update here so that Custom HLSL nodes will have the correct pin settings & declarations on load.

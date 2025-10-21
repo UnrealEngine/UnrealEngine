@@ -48,8 +48,8 @@ public:
 	struct FCustomHLSLData
 	{
 		int32 NumElements = 0;
-		// @todo_pcg: Support param override for NumElements2D. Requires struct support for GPU overridable params.
-		//FIntPoint NumElements2D = FIntPoint::ZeroValue;
+		int32 NumElementsX = 0;
+		int32 NumElementsY = 0;
 		int32 ThreadCountMultiplier = 0;
 		int32 FixedThreadCount = 0;
 	};
