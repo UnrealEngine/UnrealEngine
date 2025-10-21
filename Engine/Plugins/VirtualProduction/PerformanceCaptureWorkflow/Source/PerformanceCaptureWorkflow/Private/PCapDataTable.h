@@ -19,7 +19,7 @@ public:
 	virtual ~UPCapDataTable() override;
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDatatableModified);
-	UPROPERTY(BlueprintAssignable, Category="Performance Capture|Database")
+	UPROPERTY(BlueprintAssignable, Transient, Category="Performance Capture|Database")
 	FOnDatatableModified OnDatatableModified;
 
 	/** Emit a callback each time the datatable is modified*/
