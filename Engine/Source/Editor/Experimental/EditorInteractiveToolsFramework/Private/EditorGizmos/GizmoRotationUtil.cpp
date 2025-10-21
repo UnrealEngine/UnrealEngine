@@ -136,7 +136,10 @@ IRelativeTransformInterface* FRelativeTransformInterfaceRegistry::FindRelativeTr
 IRelativeTransformInterface* FRelativeTransformInterfaceRegistry::FindRelativeTransformInterface(const UClass* InClass) const
 {
 	const TUniquePtr<IRelativeTransformInterface>* Interface = WorldInterfaceToRelativeTransformInterface.Find(InClass);
-	ensureMsgf(Interface, TEXT("No relative transform interface found for class %s. Did you call RegisterRelativeTransformInterface<> for that class?"), *InClass->GetName());
+	if (!Interface)
+	{
+		LogOnce(InClass);		
+	}
 	return Interface ? Interface->Get() : nullptr;
 }
 
@@ -150,6 +153,17 @@ void FRelativeTransformInterfaceRegistry::RegisterDefaultInterfaces()
 	Registry.RegisterRelativeTransformInterface<UComponentElementWorldInterface>(MakeUnique<FComponentRelativeTransformInterface>());
 	Registry.RegisterRelativeTransformInterface<UComponentElementEditorWorldInterface>(MakeUnique<FComponentRelativeTransformInterface>());
 }
+
+void FRelativeTransformInterfaceRegistry::LogOnce(const UClass* InClass) const
+{
+	if (InClass && !QueriedUnregisteredClass.Contains(InClass))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("No relative transform interface found for class %s. Did you call RegisterRelativeTransformInterface<> for that class?"), *InClass->GetName());
+		QueriedUnregisteredClass.Add(InClass);
+	}
+}
+	
+	
 
 bool GetRelativeTransform(const TTypedElement<ITypedElementWorldInterface>& InElement, FTransform& OutTransform, FRotationContext& InOutRotationContext)
 {
