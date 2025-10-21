@@ -740,7 +740,7 @@ void FElectraPlayer::CloseInternal()
 		if (MediaPlayerEventReceiver.IsValid())
 		{
 			MediaPlayerEventReceiver->GetEventReceivedDelegate().Unbind();
-			Player->AdaptivePlayer->RemoveAEMSReceiver(MediaPlayerEventReceiver, TEXT("*"), TEXT(""), IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode::OnStart);
+			Player->AdaptivePlayer->RemoveAEMSReceiver(MediaPlayerEventReceiver, TEXT("*"), TEXT(""), IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode::OnReceive);
 			MediaPlayerEventReceiver.Reset();
 		}
 		Player->AdaptivePlayer->SetStaticResourceProviderCallback(nullptr);
