@@ -1911,7 +1911,7 @@ void FMetalDynamicRHI::RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdL
 				else if (Resource->GetType() == RRT_RayTracingGeometry)
 				{
 					const FMetalRayTracingGeometry* RayTracingGeometry = ResourceCast(static_cast<const FRHIRayTracingGeometry*>(Resource));
-					AddressesPtr[ResourceIndex] = RayTracingGeometry->GetGPUVirtualAddress();
+					AddressesPtr[ResourceIndex] = RayTracingGeometry->GetGPUAddress();
 				}
 #endif
 				else

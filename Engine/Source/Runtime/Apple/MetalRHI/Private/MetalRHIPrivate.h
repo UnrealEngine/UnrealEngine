@@ -210,9 +210,21 @@ static FORCEINLINE typename TMetalResourceTraits<TRHIType>::TConcreteType* Resou
 	return static_cast<typename TMetalResourceTraits<TRHIType>::TConcreteType*>(Resource);
 }
 
+template<typename TRHIType>
+static FORCEINLINE const typename TMetalResourceTraits<TRHIType>::TConcreteType* ResourceCast(const TRHIType* Resource)
+{
+	return static_cast<const typename TMetalResourceTraits<TRHIType>::TConcreteType*>(Resource);
+}
+
 static FORCEINLINE FMetalSurface* ResourceCast(FRHITexture* Texture)
 {
 	return GetMetalSurfaceFromRHITexture(Texture);
+}
+
+static FORCEINLINE const FMetalSurface* ResourceCast(const FRHITexture* Texture)
+{
+	unimplemented();
+	return nullptr;
 }
 
 MTL::LanguageVersion ValidateVersion(uint32 Version);
