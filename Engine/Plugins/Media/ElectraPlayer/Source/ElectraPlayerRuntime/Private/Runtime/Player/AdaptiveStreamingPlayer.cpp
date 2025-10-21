@@ -49,8 +49,15 @@ FAdaptiveStreamingPlayer::FAdaptiveStreamingPlayer(const IAdaptiveStreamingPlaye
 {
 	Electra::AddActivePlayerInstance();
 
-	VideoOutput.OutputHandler = InCreateParameters.VideoOutputHandler;
-	AudioOutput.OutputHandler = InCreateParameters.AudioOutputHandler;
+	CurrentMediaSamples = MakeShared<FMediaSamples, ESPMode::ThreadSafe>();
+	EmptyMediaSamples = MakeShared<FMediaSamples, ESPMode::ThreadSafe>();
+	VideoOutput.OutputHandler = MakeShared<FOutputHandlerVideo, ESPMode::ThreadSafe>();
+	VideoOutput.OutputHandler->SetOutputTexturePool(InCreateParameters.OutputTexturePool);
+	VideoOutput.OutputHandler->SetMediaSamples(CurrentMediaSamples);
+	AudioOutput.OutputHandler = MakeShared<FOutputHandlerAudio, ESPMode::ThreadSafe>();
+	AudioOutput.OutputHandler->SetOutputAudioSamplePool(InCreateParameters.OutputAudioSamplePool);
+	AudioOutput.OutputHandler->SetMediaSamples(CurrentMediaSamples);
+
 	ExternalPlayerGUID = InCreateParameters.ExternalPlayerGUID;
 	UseSharedWorkerThreads = InCreateParameters.WorkerThreads;
 	ManifestType = EMediaFormatType::Unknown;
@@ -241,6 +248,74 @@ void FAdaptiveStreamingPlayer::UpdateDiagnostics()
 	DiagnosticsCriticalSection.Unlock();
 }
 
+void FAdaptiveStreamingPlayer::UpdateFrameStats(bool bFinal)
+{
+	bool bSendReport = bFinal;
+	// Track frame stats only while playing.
+	if (CurrentState == EPlayerState::eState_Paused)
+	{
+		if (DroppedFrameStats.LastProcessedTime >= 0 && DroppedFrameStats.PausedDelta < 0)
+		{
+			DroppedFrameStats.PausedDelta = MEDIAutcTime::CurrentMSec() - DroppedFrameStats.LastProcessedTime;
+		}
+	}
+	else if (CurrentState == EPlayerState::eState_Playing)
+	{
+		// Check if any video frames have been dropped.
+		uint64 NumNewDroppedVideoFrames = VideoOutput.PeekNewlyNumDroppedSamples();
+		bSendReport |= NumNewDroppedVideoFrames != 0;
+		if (DroppedFrameStats.ReportingIntervalMs > 0)
+		{
+			// Add an entry to the dropped frame stats.
+			if (NumNewDroppedVideoFrames)
+			{
+				FDroppedFrameStats::FEntry& NewEntry = DroppedFrameStats.Entries.Emplace_GetRef();
+				NewEntry.DropCount = NumNewDroppedVideoFrames;
+			}
+			int64 tNow = MEDIAutcTime::CurrentMSec();
+			// First time init?
+			if (DroppedFrameStats.LastProcessedTime < 0)
+			{
+				DroppedFrameStats.LastProcessedTime = tNow;
+			}
+			// Back to playing from previously paused?
+			if (DroppedFrameStats.PausedDelta > 0)
+			{
+				DroppedFrameStats.LastProcessedTime = tNow - DroppedFrameStats.PausedDelta;
+				DroppedFrameStats.PausedDelta = -1;
+			}
+			int64 tElapsed = tNow - DroppedFrameStats.LastProcessedTime;
+			if (bFinal || tElapsed >= DroppedFrameStats.ReportingIntervalMs)
+			{
+				// Sum up and remove entries up to the end of the current reporting interval.
+				uint64 DropsInInterval = 0;
+				for(auto& e : DroppedFrameStats.Entries)
+				{
+					DropsInInterval += e.DropCount;
+				}
+				DroppedFrameStats.Entries.Empty();
+				if (DropsInInterval)
+				{
+					DroppedFrameStats.AverageDropsPerInterval.AddValue((int64)DropsInInterval);
+					++DroppedFrameStats.NumIntervalsWithDrops;
+				}
+				DroppedFrameStats.LastProcessedTime = tNow;
+				++DroppedFrameStats.NumIntervals;
+				bSendReport = true;
+			}
+		}
+	}
+	if (bSendReport)
+	{
+		DispatchEvent(FMetricEvent::ReportVideoFrameStats(VideoOutput.GetTotalAddedSamples(), VideoOutput.GetTotalNumDroppedSamples(), VideoOutput.GetNewlyNumDroppedSamples(), DroppedFrameStats));
+	}
+	// When this is the final report we stop the interval
+	if (bFinal)
+	{
+		DroppedFrameStats.ReportingIntervalMs = -1;
+	}
+}
+
 
 
 
@@ -303,50 +378,6 @@ void FAdaptiveStreamingPlayer::RemoveAEMSReceiver(TWeakPtrTS<IAdaptiveStreamingP
 }
 
 
-void FAdaptiveStreamingPlayer::AddSubtitleReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> InReceiver)
-{
-	if (InReceiver.IsValid())
-	{
-		FScopeLock lock(&SubtitleReceiversCriticalSection);
-		SubtitleReceivers.Add(InReceiver);
-	}
-}
-
-void FAdaptiveStreamingPlayer::RemoveSubtitleReceiver(TWeakPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> InReceiver)
-{
-	if (InReceiver.IsValid())
-	{
-		FScopeLock lock(&SubtitleReceiversCriticalSection);
-		SubtitleReceivers.Remove(InReceiver);
-	}
-}
-
-void FAdaptiveStreamingPlayer::OnDecodedSubtitleReceived(ISubtitleDecoderOutputPtr Subtitle)
-{
-	FScopeLock lock(&SubtitleReceiversCriticalSection);
-	for(auto &Receiver : SubtitleReceivers)
-	{
-		TSharedPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> Recv = Receiver.Pin();
-		if (Recv.IsValid())
-		{
-			Recv->OnMediaPlayerSubtitleReceived(Subtitle);
-		}
-	}
-}
-
-void FAdaptiveStreamingPlayer::OnFlushSubtitleReceivers()
-{
-	FScopeLock lock(&SubtitleReceiversCriticalSection);
-	for(auto &Receiver : SubtitleReceivers)
-	{
-		TSharedPtrTS<IAdaptiveStreamingPlayerSubtitleReceiver> Recv = Receiver.Pin();
-		if (Recv.IsValid())
-		{
-			Recv->OnMediaPlayerFlushSubtitles();
-		}
-	}
-}
-
 
 
 
@@ -387,9 +418,6 @@ void FAdaptiveStreamingPlayer::FireSyncEvent(TSharedPtrTS<FMetricEvent> Event)
 				break;
 			case FMetricEvent::EType::TracksChanged:
 				Listeners[i]->ReportTracksChanged();
-				break;
-			case FMetricEvent::EType::CleanStart:
-				Listeners[i]->ReportCleanStart();
 				break;
 			case FMetricEvent::EType::BufferingStart:
 				Listeners[i]->ReportBufferingStart(Event->Param.BufferingReason);
@@ -459,6 +487,9 @@ void FAdaptiveStreamingPlayer::FireSyncEvent(TSharedPtrTS<FMetricEvent> Event)
 				break;
 			case FMetricEvent::EType::LogMessage:
 				Listeners[i]->ReportLogMessage(Event->Param.LogMessage.Level, Event->Param.LogMessage.Message, Event->Param.LogMessage.AtMillis);
+				break;
+			case FMetricEvent::EType::VideoFrameStats:
+				Listeners[i]->ReportVideoFrameStats(Event->Param.FrameStats);
 				break;
 		}
 	}
@@ -560,6 +591,17 @@ double FAdaptiveStreamingPlayer::GetPlayRate() const
 void FAdaptiveStreamingPlayer::LoadManifest(const FString& InManifestURL)
 {
 	WorkerThread.SendLoadManifestMessage(InManifestURL, FString());
+}
+
+//-----------------------------------------------------------------------------
+/**
+ * Returns the pointer to the current media samples. Because this will get
+ * dereferenced and used _as a reference_(!!) it must never be a nullptr.
+ */
+TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> FAdaptiveStreamingPlayer::GetMediaSamples()
+{
+	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> ms(CurrentMediaSamples);
+	return ms.IsValid() ? ms : EmptyMediaSamples;
 }
 
 
@@ -1388,9 +1430,10 @@ void FAdaptiveStreamingPlayer::InternalHandleOnce()
 
 		// Handle state changes to match the user request.
 		HandlePlayStateChanges();
-
-		// Update diag buffers
+		// Update diag buffers.
 		UpdateDiagnostics();
+		// Update frame statistics.
+		UpdateFrameStats(false);
 		// Handle seek requests.
 		HandleSeeking();
 		// Check for end of stream.
@@ -4284,6 +4327,7 @@ void FAdaptiveStreamingPlayer::InternalStartAt(const FSeekParam& NewPosition, co
 	VideoBufferStats.Clear();
 	AudioBufferStats.Clear();
 	TextBufferStats.Clear();
+	DroppedFrameStats.Clear();
 
 #if NOTIFY_DATA_AVAILABILITY_AT_START_AND_END
 	// Update data availability states in case this wasn't done yet.
@@ -4354,14 +4398,6 @@ void FAdaptiveStreamingPlayer::InternalStartAt(const FSeekParam& NewPosition, co
 
 	// From this point on any further start will not be the very first one any more.
 	SeekVars.bIsPlayStart = false;
-
-	// Starting with a clean slate. Fire this event synchronously directly to the receivers.
-	// This is intended to release any upper layer blocks of passing decoded output to sinks
-	// that may be in place to prevent receiving decoder output that may be "stale" from the
-	// perspective of the upper layer.
-	// It is IMPERATIVE for the receiver of this event to do NO BLOCKING tasks OR call in
-	// any of the player API!
-	FireSyncEvent(FMetricEvent::ReportCleanStart());
 }
 
 
@@ -4398,6 +4434,8 @@ void FAdaptiveStreamingPlayer::InternalSetPlaybackEnded()
 
 	// Go to pause mode now.
 	InternalPause();
+	// Report the frame stats.
+	UpdateFrameStats(true);
 	DispatchEvent(FMetricEvent::ReportPlaybackEnded());
 	// In case a seek back into the stream will happen we reset the first start state.
 	PrerollVars.bIsVeryFirstStart = true;
@@ -4625,6 +4663,8 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 		}
 	}
 
+	// Set the interval to aggregate (dropped) frame statistics and report them.
+	DroppedFrameStats.ReportingIntervalMs = GetOptionValue(OptionKeyFrameStatInterval).SafeGetInt64(4000);
 
 	// Initialize decoder limits.
 	// NOTE: This is to be deprecated as soon as possible.
@@ -4640,6 +4680,7 @@ void FAdaptiveStreamingPlayer::InternalClose()
 
 	DestroyDecoders();
 	DestroyRenderers();
+	CurrentMediaSamples.Reset();
 
 	// Do not clear the playback state to allow GetPlayPosition() to query the last play position.
 	// This also means queries like IsBuffering() will return the last state but calling those
@@ -4696,6 +4737,7 @@ void FAdaptiveStreamingPlayer::InternalClose()
 	AudioBufferStats.Clear();
 	TextBufferStats.Clear();
 	DiagnosticsCriticalSection.Unlock();
+	DroppedFrameStats.Clear();
 }
 
 

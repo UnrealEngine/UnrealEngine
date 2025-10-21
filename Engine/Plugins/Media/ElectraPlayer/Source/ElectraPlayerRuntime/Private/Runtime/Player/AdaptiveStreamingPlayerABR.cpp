@@ -53,7 +53,6 @@ namespace Electra
 		void ReportReceivedMainPlaylist(const FString& EffectiveURL) override {}
 		void ReportReceivedPlaylists() override {}
 		void ReportTracksChanged() override {}
-		void ReportCleanStart() override {};
 		void ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& PlaylistDownloadStats) override {}
 		void ReportBandwidth(int64 EffectiveBps, int64 ThroughputBps, double LatencyInSeconds) override {}
 		void ReportBufferUtilization(const Metrics::FBufferStats& BufferStats) override {}
@@ -75,8 +74,8 @@ namespace Electra
 		void ReportMediaMetadataChanged(TSharedPtrTS<UtilsMP4::FMetadataParser> Metadata) override {}
 		void ReportError(const FString& ErrorReason) override {}
 		void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& LogMessage, int64 PlayerWallclockMilliseconds) override {}
-		void ReportDroppedVideoFrame() override {}
-		void ReportDroppedAudioFrame() override {}
+		void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) override {}
+		void ReportAudioFrameStats(const Metrics::FFrameStats& InFrameStats) override {}
 
 	private:
 		bool HaveOptionValue(const FName& InOption) override

@@ -70,6 +70,7 @@ namespace Electra
 
 	const FName OptionKeyCMCDConfiguration(TEXT("cmcd_configuration"));
 
+	const FName OptionKeyFrameStatInterval(TEXT("framestat_interval"));
 
 	namespace CustomOptions
 	{

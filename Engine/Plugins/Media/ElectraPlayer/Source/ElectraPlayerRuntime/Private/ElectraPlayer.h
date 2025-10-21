@@ -41,8 +41,6 @@
 
 class IMetaDataDecoderOutput;
 using IMetaDataDecoderOutputPtr = TSharedPtr<IMetaDataDecoderOutput, ESPMode::ThreadSafe>;
-class ISubtitleDecoderOutput;
-using ISubtitleDecoderOutputPtr = TSharedPtr<ISubtitleDecoderOutput, ESPMode::ThreadSafe>;
 
 using namespace Electra;
 
@@ -142,7 +140,6 @@ public:
 	void ReportReceivedPlaylists() override;
 	void ReportTracksChanged() override;
 	void ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& InPlaylistDownloadStats) override;
-	void ReportCleanStart() override;
 	void ReportBufferingStart(Metrics::EBufferingReason InBufferingReason) override;
 	void ReportBufferingEnd(Metrics::EBufferingReason InBufferingReason) override;
 	void ReportBandwidth(int64 InEffectiveBps, int64 InThroughputBps, double InLatencyInSeconds) override;
@@ -165,21 +162,13 @@ public:
 	void ReportMediaMetadataChanged(TSharedPtrTS<Electra::UtilsMP4::FMetadataParser> InMetadata) override;
 	void ReportError(const FString& InErrorReason) override;
 	void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds) override;
-	void ReportDroppedVideoFrame() override;
-	void ReportDroppedAudioFrame() override;
+	void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) override;
+	void ReportAudioFrameStats(const Metrics::FFrameStats& InFrameStats) override;
 
 
 	//-------------------------------------------------------------------------
 	// Implementation methods
 	//
-	void OnVideoDecoded(FElectraTextureSamplePtr InSample);
-	void OnVideoFlush();
-	void OnAudioDecoded(FElectraAudioSamplePtr InSample);
-	void OnAudioFlush();
-	void OnSubtitleDecoded(ISubtitleDecoderOutputPtr InDecoderOutput);
-	void OnSubtitleFlush();
-	bool CanPresentVideoFrames(uint64 InNumFrames);
-	bool CanPresentAudioFrames(uint64 InNumFrames);
 	void PlatformSuspendOrResumeDecoders(bool bInSuspend, const Electra::FParamDict& InOptions);
 
 	void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider, const FGuid& InPlayerGuid);
@@ -234,17 +223,15 @@ private:
 	void HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra::UtilsMP4::FMetadataParser>& InMetadata);
 	void HandlePlayerEventError(const FString& InErrorReason);
 	void HandlePlayerEventLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds);
-	void HandlePlayerEventDroppedVideoFrame();
-	void HandlePlayerEventDroppedAudioFrame();
+	void HandlePlayerEventDroppedVideoFrame(const Metrics::FFrameStats& InFrameStats);
+	void HandlePlayerEventDroppedAudioFrame(const Metrics::FFrameStats& InFrameStats);
 	void MediaStateOnPreparingFinished();
 	bool MediaStateOnPlay();
 	bool MediaStateOnPause();
 	void MediaStateOnEndReached();
 	void MediaStateOnSeekFinished();
 
-//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-//+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-
+	//********************************************************************************************************************
 private:
 	DECLARE_DELEGATE_TwoParams(FOnMediaPlayerEventReceivedDelegate, TSharedPtrTS<IAdaptiveStreamingPlayerAEMSEvent> /*InEvent*/, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode /*InDispatchMode*/);
 	class FAEMSEventReceiver : public IAdaptiveStreamingPlayerAEMSReceiver
@@ -257,25 +244,6 @@ private:
 		virtual void OnMediaPlayerEventReceived(TSharedPtrTS<IAdaptiveStreamingPlayerAEMSEvent> InEvent, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode) override
 		{ EventReceivedDelegate.ExecuteIfBound(InEvent, InDispatchMode); }
 		FOnMediaPlayerEventReceivedDelegate EventReceivedDelegate;
-	};
-
-	DECLARE_DELEGATE_OneParam(FOnMediaPlayerSubtitleReceivedDelegate, ISubtitleDecoderOutputPtr);
-	DECLARE_DELEGATE(FOnMediaPlayerSubtitleFlushDelegate);
-	class FSubtitleEventReceiver : public IAdaptiveStreamingPlayerSubtitleReceiver
-	{
-	public:
-		virtual ~FSubtitleEventReceiver() = default;
-		FOnMediaPlayerSubtitleReceivedDelegate& GetSubtitleReceivedDelegate()
-		{ return SubtitleReceivedDelegate; }
-		FOnMediaPlayerSubtitleFlushDelegate& GetSubtitleFlushDelegate()
-		{ return SubtitleFlushDelegate; }
-	private:
-		virtual void OnMediaPlayerSubtitleReceived(ISubtitleDecoderOutputPtr Subtitle) override
-		{ SubtitleReceivedDelegate.ExecuteIfBound(Subtitle); }
-		virtual void OnMediaPlayerFlushSubtitles() override
-		{ SubtitleFlushDelegate.ExecuteIfBound(); }
-		FOnMediaPlayerSubtitleReceivedDelegate SubtitleReceivedDelegate;
-		FOnMediaPlayerSubtitleFlushDelegate SubtitleFlushDelegate;
 	};
 
 	class FAdaptiveStreamingPlayerResourceProvider : public IAdaptiveStreamingPlayerResourceProvider
@@ -300,13 +268,6 @@ private:
 	public:
 		/** The media player itself **/
 		TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> AdaptivePlayer;
-
-		/** Output buffer handlers */
-		TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> VideoOutputHandler;
-		TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> AudioOutputHandler;
-
-		/** Media samples to delete when closing */
-		TUniquePtr<FMediaSamples> MediaSamplesToDelete;
 
 		static void DoCloseAsync(TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe>&& InPlayer, uint32 InPlayerID, TSharedPtr<IAsyncResourceReleaseNotification, ESPMode::ThreadSafe> InAsyncResourceReleaseNotification);
 	};
@@ -334,6 +295,12 @@ private:
 
 	struct FVideoStreamFormat
 	{
+		void Reset()
+		{
+			Resolution = FIntPoint::ZeroValue;
+			FrameRate = 0.0;
+			Bitrate = 0;
+		}
 		FIntPoint Resolution {};
 		double FrameRate = 0.0;
 		int32 Bitrate = 0;
@@ -373,7 +340,6 @@ private:
 			ReceivedPlaylists,
 			TracksChanged,
 			PlaylistDownload,
-			CleanStart,
 			BufferingStart,
 			BufferingEnd,
 			Bandwidth,
@@ -497,6 +463,11 @@ private:
 		IInfoLog::ELevel LogLevel;
 		FString LogMessage;
 		int64 PlayerWallclockMilliseconds;
+	};
+	struct FPlayerMetricEvent_DroppedFrame : public FPlayerMetricEventBase
+	{
+		FPlayerMetricEvent_DroppedFrame(EType InType, const Metrics::FFrameStats& InFrameStats)	: FPlayerMetricEventBase(InType), FrameStats(InFrameStats) {}
+		Metrics::FFrameStats FrameStats;
 	};
 
 
@@ -652,6 +623,14 @@ private:
 			NumErrTimeouts = 0;
 			NumErrConnDrops = 0;
 			NumErrOther = 0;
+			NumTotalAddedVideoFrames = 0;
+			NumTotalDroppedVideoFrames = 0;
+			AvgVideoDropsPerInterval = 0;
+			MinVideoDropsPerInterval = 0;
+			MaxVideoDropsPerInterval = 0;
+			VideoDropIntervalMs = 0;
+			VideoNumIntervals = 0;
+			VideoNumIntervalsWithDrops = 0;
 		}
 		void AddMessageToHistory(FString InMessage);
 
@@ -709,11 +688,16 @@ private:
 		uint32					NumErrTimeouts;
 		uint32					NumErrConnDrops;
 		uint32					NumErrOther;
+		uint64					NumTotalAddedVideoFrames;
+		uint64					NumTotalDroppedVideoFrames;
+		uint32					AvgVideoDropsPerInterval;
+		uint32					MinVideoDropsPerInterval;
+		uint32					MaxVideoDropsPerInterval;
+		uint32					VideoDropIntervalMs;
+		uint32					VideoNumIntervals;
+		uint32					VideoNumIntervalsWithDrops;
 	};
 
-
-	/** Critical section protecting some members used by both the game and worker threads. */
-	FCriticalSection ParentObjectLock;
 
 	/** Media event sink */
 	IMediaEventSink* EventSink = nullptr;
@@ -724,10 +708,8 @@ private:
 	FElectraPlayerReportVideoStreamingErrorDelegate& ReportVideoStreamingErrorDelegate;
 	FElectraPlayerReportSubtitlesMetricsDelegate& ReportSubtitlesMetricsDelegate;
 
-	/** Media sample queues */
-	mutable FCriticalSection MediaSamplesLock;
+	/** Empty sample queue */
 	TUniquePtr<FMediaSamples> EmptyMediaSamples;
-	TUniquePtr<FMediaSamples> MediaSamples;
 
 	/** Option interface */
 	TWeakPtr<IElectraSafeMediaOptionInterface, ESPMode::ThreadSafe> OptionInterface;
@@ -773,9 +755,8 @@ private:
 
 	TQueue<TSharedPtrTS<FPlayerMetricEventBase>> DeferredPlayerEvents;
 	TQueue<EMediaEvent> DeferredMediaEvents;
-	FCriticalSection VideoFormatLock;
-	TOptional<FVideoStreamFormat> CurrentlyActiveVideoStreamFormat;
-	FIntPoint LastPresentedFrameDimension;
+	mutable FCriticalSection VideoFormatLock;
+	FVideoStreamFormat CurrentlyActiveVideoStreamFormat;
 	int32 NumTracksAudio = 0;
 	int32 NumTracksVideo = 0;
 	int32 NumTracksSubtitle = 0;
@@ -792,7 +773,6 @@ private:
 
 	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> CurrentPlayer;
 	TSharedPtr<FAEMSEventReceiver, ESPMode::ThreadSafe> MediaPlayerEventReceiver;
-	TSharedPtr<FSubtitleEventReceiver, ESPMode::ThreadSafe> MediaPlayerSubtitleReceiver;
 	TSharedPtr<IAsyncResourceReleaseNotification, ESPMode::ThreadSafe> AsyncResourceReleaseNotification;
 
 	TRange<FTimespan> CurrentPlaybackRange;

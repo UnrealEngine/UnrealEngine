@@ -3,12 +3,10 @@
 #pragma once
 
 #include "PlayerCore.h"
+#include "MediaSamples.h"
 
 #include "StreamAccessUnitBuffer.h"
 #include "Decoder/DecoderBase.h"
-
-class ISubtitleDecoderOutput;
-using ISubtitleDecoderOutputPtr = TSharedPtr<ISubtitleDecoderOutput, ESPMode::ThreadSafe>;
 
 
 namespace Electra
@@ -32,6 +30,7 @@ namespace Electra
 		// State methods
 		//
 		virtual void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) = 0;
+		virtual void SetMediaSamples(TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> InMediaSamples) = 0;
 		virtual void Open(const FParamDict& Options) = 0;
 		virtual void Close() = 0;
 		virtual void Start() = 0;
@@ -42,14 +41,6 @@ namespace Electra
 		//! Returns a time offset at which streamed subtitles should be delivered ahead of their actual timestamp (if they are available earlier)
 		virtual FTimeValue GetStreamedDeliveryTimeOffset() = 0;
 
-
-		//-------------------------------------------------------------------------
-		// Decoded subtitle receiver
-		//
-		DECLARE_DELEGATE_OneParam(FDecodedSubtitleReceivedDelegate, ISubtitleDecoderOutputPtr /* DecodedSubtitle */);
-		virtual FDecodedSubtitleReceivedDelegate& GetDecodedSubtitleReceiveDelegate() = 0;
-		DECLARE_DELEGATE(FDecodedSubtitleFlushDelegate);
-		virtual FDecodedSubtitleFlushDelegate& GetDecodedSubtitleFlushDelegate() = 0;
 
 		//-------------------------------------------------------------------------
 		// Methods from IAccessUnitBufferInterface

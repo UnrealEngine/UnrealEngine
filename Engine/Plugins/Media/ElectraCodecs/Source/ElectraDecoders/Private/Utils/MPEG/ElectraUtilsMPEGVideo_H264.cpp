@@ -379,9 +379,19 @@ namespace ElectraDecodersUtil
 			}
 			FFractionalValue FSequenceParameterSet::GetTiming() const
 			{
-				if (vui_parameters_present_flag && timing_info_present_flag && fixed_frame_rate_flag)
+				if (vui_parameters_present_flag && timing_info_present_flag)
 				{
-					return FFractionalValue(time_scale, num_units_in_tick * 2 /* rate per field, we assume progressive frames, so 2 fields */);
+					// Having just the SPS is not necessarily all that is needed to get the framerate as this
+					// may require the pic_struct (from buffering SEI message) and field_pic_flag (from the slice).
+					// Since we do not handle field encoded video we assume field_pic_flag to be 0.
+					// If pic_struct_present_flag is zero then we use the timing info as it is given with a DeltaTfiDivisor of 2.
+					// Otherwise, if pic_struct_present_flag is one then DeltaTfiDivisor is 2 only for pic_struct values of 0, 3 and 4.
+					// Anyway, that is what we assume to handle, so there...
+					const int32 DeltaTfiDivisor = 2;
+					if (/*pic_struct_present_flag == 0 &&*/ time_scale && num_units_in_tick)
+					{
+						return FFractionalValue(time_scale, num_units_in_tick * DeltaTfiDivisor);
+					}
 				}
 				return FFractionalValue();
 			}

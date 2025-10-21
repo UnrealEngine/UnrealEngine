@@ -10,24 +10,26 @@
  * Extension of the media overlay sample to carry Electra
  * specific values.
  */
-class IElectraSubtitleSample : public IMediaOverlaySample
+class FElectraSubtitleSample : public IMediaOverlaySample
 {
 public:
-	static FGuid GetSampleTypeGUID()
-	{
-		static FGuid SampleTypeGUID(0xC94C9B6F, 0x07DF4B88, 0xACE0B08A, 0x9EF6AA39);
-		return SampleTypeGUID;
-	}
+	virtual ~FElectraSubtitleSample() = default;
 
-	virtual ~IElectraSubtitleSample() = default;
+	FGuid GetGUID() const override						
+	{ static FGuid SampleTypeGUID(0xC94C9B6F, 0x07DF4B88, 0xACE0B08A, 0x9EF6AA39); return SampleTypeGUID; }
+	FMediaTimeStamp GetTime() const override			
+	{ return Timestamp; }
+	FTimespan GetDuration() const override				
+	{ return Duration; }
+	TOptional<FVector2D> GetPosition() const override
+	{ return TOptional<FVector2D>(); }
+	EMediaOverlaySampleType GetType() const override	
+	{ return EMediaOverlaySampleType::Subtitle; }
+	FText GetText() const override
+	{ return FText::FromString(Text); }
 
-	virtual FTimespan GetDuration() const = 0;
-	virtual TOptional<FVector2D> GetPosition() const = 0;
-	virtual FText GetText() const = 0;
-	virtual FMediaTimeStamp GetTime() const = 0;
-	//virtual TOptional<FTimecode> GetTimecode() const { return TOptional<FTimecode>(); }
-	virtual EMediaOverlaySampleType GetType() const = 0;
-
-	virtual FGuid GetGUID() const = 0;
-
+	FString Text;
+	FMediaTimeStamp Timestamp;
+	FTimespan Duration;
 };
+

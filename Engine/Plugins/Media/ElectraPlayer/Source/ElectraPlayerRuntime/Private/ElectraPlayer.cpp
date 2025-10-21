@@ -16,9 +16,7 @@
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
 #include "Utilities/StringHelpers.h"
-#include "MediaSubtitleDecoderOutput.h"
 #include "MediaMetaDataDecoderOutput.h"
-#include "IElectraSubtitleSample.h"
 #include "IElectraMetadataSample.h"
 #include "IMediaMetadataItem.h"
 
@@ -234,24 +232,6 @@ public:
 	TOptional<FDecoderTimeStamp> TrackBaseTime;
 };
 
-class FElectraSubtitleSample : public IElectraSubtitleSample
-{
-public:
-	FGuid GetGUID() const override						{ return IElectraSubtitleSample::GetSampleTypeGUID(); }
-	FMediaTimeStamp GetTime() const override			{ FDecoderTimeStamp ts = Subtitle->GetTime(); return FMediaTimeStamp(ts.Time, ts.SequenceIndex); }
-	FTimespan GetDuration() const override				{ return Subtitle->GetDuration(); }
-	TOptional<FVector2D> GetPosition() const override	{ return TOptional<FVector2D>(); }
-	EMediaOverlaySampleType GetType() const override	{ return EMediaOverlaySampleType::Subtitle; }
-	FText GetText() const override
-	{
-		FUTF8ToTCHAR cnv((const ANSICHAR*)Subtitle->GetData().GetData(), Subtitle->GetData().Num());
-		FString UTF8Text = FString::ConstructFromPtrSize(cnv.Get(), cnv.Length());
-		return FText::FromString(UTF8Text);
-	}
-	ISubtitleDecoderOutputPtr Subtitle;
-};
-
-
 class FElectraBinarySample : public IElectraBinarySample
 {
 public:
@@ -441,7 +421,6 @@ void FElectraPlayer::ClearToDefaultState()
 	bSubtitleTrackIndexDirty = true;
 	bInitialSeekPerformed = false;
 	bIsFirstBuffering = true;
-	LastPresentedFrameDimension = FIntPoint::ZeroValue;
 	CurrentStreamMetadata.Reset();
 	CurrentlyActiveVideoStreamFormat.Reset();
 	DeferredPlayerEvents.Empty();
@@ -451,7 +430,6 @@ void FElectraPlayer::ClearToDefaultState()
 
 void FElectraPlayer::SendMediaSinkEvent(EMediaEvent InEventToSend)
 {
-	FScopeLock lock(&ParentObjectLock);
 	if (EventSink)
 	{
 		EventSink->ReceiveMediaEvent(InEventToSend);
@@ -471,9 +449,6 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	FGuid SessionID = FGuid::NewGuid();
 
 	PlayerUniqueID = ++NextPlayerUniqueID;
-	MediaSamplesLock.Lock();
-	MediaSamples.Reset(new FMediaSamples);
-	MediaSamplesLock.Unlock();
 
 	// Check that we have a valid option interface.
 	if (InOptions == nullptr)
@@ -483,9 +458,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		return false;
 	}
 	// Get the safe option interface to poll for changes during playback.
-	ParentObjectLock.Lock();
 	OptionInterface = StaticCastSharedPtr<IElectraSafeMediaOptionInterface>(InOptions->GetMediaOption(ElectraMediaOptions::GetSafeMediaOptions, TSharedPtr<IElectraSafeMediaOptionInterface, ESPMode::ThreadSafe>()));
-	ParentObjectLock.Unlock();
 	UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open"), PlayerUniqueID);
 
 	// Create the static resource provider using the safe media option interface.
@@ -677,62 +650,10 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	// Create a new empty player structure. This contains the actual player instance, its associated renderers and sample queues.
 	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> NewPlayer = MakeShared<FInternalPlayerImpl, ESPMode::ThreadSafe>();
 
-	// Create the output handlers for audio and video.
-	NewPlayer->AudioOutputHandler = MakeShared<FOutputHandlerAudio, ESPMode::ThreadSafe>();
-	NewPlayer->AudioOutputHandler->SetOutputAudioSamplePool(OutputAudioSamplePool);
-	NewPlayer->AudioOutputHandler->CanOutputQueueReceiveDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](bool& bOutCanReceive, int32 InNumSamples)
-	{
-		bOutCanReceive = false;
-		if (auto Pl = Player.Pin())
-		{
-			bOutCanReceive = This->CanPresentAudioFrames(InNumSamples);
-		}
-	});
-	NewPlayer->AudioOutputHandler->OutputQueueReceiveSampleDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](FElectraAudioSamplePtr InSample)
-	{
-		if (auto Pl = Player.Pin())
-		{
-			This->OnAudioDecoded(InSample);
-		}
-	});
-	NewPlayer->AudioOutputHandler->OutputQueueFlushSamplesDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this]()
-	{
-		if (auto Pl = Player.Pin())
-		{
-			This->OnAudioFlush();
-		}
-	});
-
-	NewPlayer->VideoOutputHandler = MakeShared<FOutputHandlerVideo, ESPMode::ThreadSafe>();
-	NewPlayer->VideoOutputHandler->SetOutputTexturePool(OutputTexturePool);
-	NewPlayer->VideoOutputHandler->CanOutputQueueReceiveDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](bool& bOutCanReceive, int32 InNumSamples)
-	{
-		bOutCanReceive = false;
-		if (auto Pl = Player.Pin())
-		{
-			bOutCanReceive = This->CanPresentVideoFrames(InNumSamples);
-		}
-	});
-	NewPlayer->VideoOutputHandler->OutputQueueReceiveSampleDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this](FElectraTextureSamplePtr InSample)
-	{
-		if (auto Pl = Player.Pin())
-		{
-			This->OnVideoDecoded(InSample);
-		}
-	});
-	NewPlayer->VideoOutputHandler->OutputQueueFlushSamplesDelegate().BindLambda([Player=NewPlayer.ToWeakPtr(), This=this]()
-	{
-		if (auto Pl = Player.Pin())
-		{
-			This->OnVideoFlush();
-		}
-	});
-
-
 	// Create the internal player and register ourselves as metrics receiver and static resource provider.
 	IAdaptiveStreamingPlayer::FCreateParam CreateParams;
-	CreateParams.VideoOutputHandler = NewPlayer->VideoOutputHandler;
-	CreateParams.AudioOutputHandler = NewPlayer->AudioOutputHandler;
+	CreateParams.OutputTexturePool = OutputTexturePool;
+	CreateParams.OutputAudioSamplePool = OutputAudioSamplePool;
 	CreateParams.ExternalPlayerGUID = PlayerGuid;
 	FString WorkerThreadOption = PlayerOptions.GetValue(Electra::OptionKeyWorkerThreads).SafeGetFString(TEXT("shared"));
 	CreateParams.WorkerThreads = WorkerThreadOption.Equals(TEXT("worker"), ESearchCase::IgnoreCase) ? IAdaptiveStreamingPlayer::FCreateParam::EWorkerThreads::DedicatedWorker :
@@ -741,12 +662,6 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	NewPlayer->AdaptivePlayer = IAdaptiveStreamingPlayer::Create(CreateParams);
 	NewPlayer->AdaptivePlayer->AddMetricsReceiver(this);
 	NewPlayer->AdaptivePlayer->SetStaticResourceProviderCallback(StaticResourceProvider);
-
-	// Create the subtitle receiver and register it with the player.
-	MediaPlayerSubtitleReceiver = MakeSharedTS<FSubtitleEventReceiver>();
-	MediaPlayerSubtitleReceiver->GetSubtitleReceivedDelegate().BindRaw(this, &FElectraPlayer::OnSubtitleDecoded);
-	MediaPlayerSubtitleReceiver->GetSubtitleFlushDelegate().BindRaw(this, &FElectraPlayer::OnSubtitleFlush);
-	NewPlayer->AdaptivePlayer->AddSubtitleReceiver(MediaPlayerSubtitleReceiver);
 
 	// Create a new media player event receiver and register it to receive all non player internal events as soon as they are received.
 	MediaPlayerEventReceiver = MakeSharedTS<FAEMSEventReceiver>();
@@ -765,14 +680,15 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		NewPlayer->AdaptivePlayer->SetBitrateCeiling(PlaystartOptions.MaxBandwidthForStreaming.GetValue());
 	}
 
-    // Set the player member variable to the new player so we can use our internal configuration methods on the new player.
-    CurrentPlayer = MoveTemp(NewPlayer);
 	// Apply options that may have been set prior to calling Open().
 	// Set these only if they have defined values as to not override what might have been set in the PlayerOptions.
 	if (bFrameAccurateSeeking.IsSet())
 	{
 		NewPlayer->AdaptivePlayer->EnableFrameAccurateSeeking(bFrameAccurateSeeking.GetValue());
 	}
+
+    // Set the player member variable to the new player so we can use our internal configuration methods on the new player.
+    CurrentPlayer = MoveTemp(NewPlayer);
 	if (bEnableLooping.IsSet())
 	{
 		SetLooping(bEnableLooping.GetValue());
@@ -797,9 +713,7 @@ void FElectraPlayer::CloseInternal()
 {
 	LLM_SCOPE(ELLMTag::ElectraPlayer);
 
-	ParentObjectLock.Lock();
 	OptionInterface.Reset();
-	ParentObjectLock.Unlock();
 
 	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
 	if (!Player.IsValid())
@@ -820,15 +734,6 @@ void FElectraPlayer::CloseInternal()
 	bFrameAccurateSeeking.Reset();
 	bEnableLooping.Reset();
 
-	// Detach the output handlers so we do not receive any new output.
-	if (Player->AudioOutputHandler.IsValid())
-	{
-		Player->AudioOutputHandler->DetachPlayer();
-	}
-	if (Player->VideoOutputHandler.IsValid())
-	{
-		Player->VideoOutputHandler->DetachPlayer();
-	}
 	// Detach ourselves from receiving any player events.
 	if (Player->AdaptivePlayer.IsValid())
 	{
@@ -837,13 +742,6 @@ void FElectraPlayer::CloseInternal()
 			MediaPlayerEventReceiver->GetEventReceivedDelegate().Unbind();
 			Player->AdaptivePlayer->RemoveAEMSReceiver(MediaPlayerEventReceiver, TEXT("*"), TEXT(""), IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode::OnStart);
 			MediaPlayerEventReceiver.Reset();
-		}
-		if (MediaPlayerSubtitleReceiver.IsValid())
-		{
-			Player->AdaptivePlayer->RemoveSubtitleReceiver(MediaPlayerSubtitleReceiver);
-			MediaPlayerSubtitleReceiver->GetSubtitleReceivedDelegate().Unbind();
-			MediaPlayerSubtitleReceiver->GetSubtitleFlushDelegate().Unbind();
-			MediaPlayerSubtitleReceiver.Reset();
 		}
 		Player->AdaptivePlayer->SetStaticResourceProviderCallback(nullptr);
 		Player->AdaptivePlayer->RemoveMetricsReceiver(this);
@@ -861,11 +759,6 @@ void FElectraPlayer::CloseInternal()
 	// Clear out the player instance now.
 	CurrentPlayer.Reset();
 
-	// Swap out the media sample queue.
-	MediaSamplesLock.Lock();
-	Player->MediaSamplesToDelete = MoveTemp(MediaSamples);
-	MediaSamplesLock.Unlock();
-
 	// Kick off asynchronous closing now.
 	FInternalPlayerImpl::DoCloseAsync(MoveTemp(Player), PlayerUniqueID, AsyncResourceReleaseNotification);
 }
@@ -877,9 +770,6 @@ void FElectraPlayer::FInternalPlayerImpl::DoCloseAsync(TSharedPtr<FInternalPlaye
 		double TimeCloseBegan = FPlatformTime::Seconds();
 		InPlayer->AdaptivePlayer->Stop();
 		InPlayer->AdaptivePlayer.Reset();
-		InPlayer->AudioOutputHandler.Reset();
-		InPlayer->VideoOutputHandler.Reset();
-		InPlayer->MediaSamplesToDelete.Reset();
 		double TimeCloseEnded = FPlatformTime::Seconds();
 		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] DoCloseAsync() finished after %.3f msec!"), InPlayerID, (TimeCloseEnded - TimeCloseBegan) * 1000.0);
 		if (InAsyncResourceReleaseNotification.IsValid())
@@ -1019,127 +909,6 @@ void FElectraPlayer::TickInternal(FTimespan DeltaTime, FTimespan Timecode)
 		SendMediaSinkEvent(Event);
 	}
 }
-
-
-
-bool FElectraPlayer::CanPresentVideoFrames(uint64 InNumFrames)
-{
-	SendMediaSinkEvent(EMediaEvent::Internal_PurgeVideoSamplesHint);
-	FScopeLock SampleLock(&MediaSamplesLock);
-	return MediaSamples.IsValid() && MediaSamples->CanReceiveVideoSamples(InNumFrames);
-}
-
-void FElectraPlayer::OnVideoDecoded(FElectraTextureSamplePtr InSample)
-{
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnVideoDecoded(%#.4f, %d,%d)"), PlayerUniqueID, InSample->GetTime().GetTime().GetTotalSeconds(), InSample->GetTime().GetSequenceIndex(), InSample->GetTime().GetLoopIndex());
-
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid() && PlayerState.State != EMediaState::Closed)
-	{
-		LastPresentedFrameDimension = InSample->GetOutputDim();
-		FScopeLock SampleLock(&MediaSamplesLock);
-		if (MediaSamples.IsValid())
-		{
-			MediaSamples->AddVideo(InSample.ToSharedRef());
-		}
-	}
-}
-
-void FElectraPlayer::OnVideoFlush()
-{
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnVideoFlush()"), PlayerUniqueID);
-
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid())
-	{
-		FScopeLock SampleLock(&MediaSamplesLock);
-		if (MediaSamples.IsValid())
-		{
-			TRange<FTimespan> AllTime(FTimespan::MinValue(), FTimespan::MaxValue());
-			TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> FlushSample;
-			while(MediaSamples->FetchVideo(AllTime, FlushSample))
-			{ }
-		}
-	}
-}
-
-bool FElectraPlayer::CanPresentAudioFrames(uint64 InNumFrames)
-{
-	FScopeLock lock(&MediaSamplesLock);
-	return MediaSamples.IsValid() && MediaSamples->CanReceiveAudioSamples(InNumFrames);
-}
-
-void FElectraPlayer::OnAudioDecoded(FElectraAudioSamplePtr InSample)
-{
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnAudioDecoded(%#.4f, %d,%d)"), PlayerUniqueID, InSample->GetTime().Time.GetTotalSeconds(), (int32)InSample->GetTime().SequenceIndex, (int32)(InSample->GetTime().SequenceIndex >> 32));
-
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid() && InSample.IsValid() && PlayerState.State != EMediaState::Closed)
-	{
-		FScopeLock SampleLock(&MediaSamplesLock);
-		if (MediaSamples.IsValid())
-		{
-			MediaSamples->AddAudio(InSample.ToSharedRef());
-		}
-	}
-}
-
-void FElectraPlayer::OnAudioFlush()
-{
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnAudioFlush()"), PlayerUniqueID);
-
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid())
-	{
-		FScopeLock SampleLock(&MediaSamplesLock);
-		if (MediaSamples.IsValid())
-		{
-			TRange<FTimespan> AllTime(FTimespan::MinValue(), FTimespan::MaxValue());
-			TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe> FlushSample;
-			while(MediaSamples->FetchAudio(AllTime, FlushSample))
-			{ }
-		}
-	}
-}
-
-void FElectraPlayer::OnSubtitleDecoded(ISubtitleDecoderOutputPtr InDecoderOutput)
-{
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnSubtitleDecoded(%#.4f, %d,%d)"), PlayerUniqueID, InDecoderOutput->GetTime().Time.GetTotalSeconds(), (int32)InDecoderOutput->GetTime().SequenceIndex, (int32)(InDecoderOutput->GetTime().SequenceIndex >> 32));
-
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid() && InDecoderOutput.IsValid() && PlayerState.State != EMediaState::Closed)
-	{
-		FScopeLock SampleLock(&MediaSamplesLock);
-		if (MediaSamples.IsValid())
-		{
-			TSharedRef<FElectraSubtitleSample, ESPMode::ThreadSafe> SubtitleSample = MakeShared<FElectraSubtitleSample, ESPMode::ThreadSafe>();
-			SubtitleSample->Subtitle = InDecoderOutput;
-			MediaSamples->AddSubtitle(SubtitleSample);
-		}
-	}
-}
-
-void FElectraPlayer::OnSubtitleFlush()
-{
-	//UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] OnSubtitleFlush()"), PlayerUniqueID);
-
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid())
-	{
-		FScopeLock SampleLock(&MediaSamplesLock);
-		if (MediaSamples.IsValid())
-		{
-			TRange<FTimespan> AllTime(FTimespan::MinValue(), FTimespan::MaxValue());
-			TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe> FlushSample;
-			while(MediaSamples->FetchSubtitle(AllTime, FlushSample))
-			{ }
-		}
-	}
-}
-
-
-
-
 
 bool FElectraPlayer::IsLive()
 {
@@ -1330,10 +1099,6 @@ void FElectraPlayer::HandleDeferredPlayerEvents()
 				HandlePlayerEventPlaylistDownload(Ev->PlaylistDownloadStats);
 				break;
 			}
-			case FPlayerMetricEventBase::EType::CleanStart:
-			{
-				break;
-			}
 			case FPlayerMetricEventBase::EType::BufferingStart:
 			{
 				FPlayerMetricEvent_BufferingStart* Ev = static_cast<FPlayerMetricEvent_BufferingStart*>(Event.Get());
@@ -1460,12 +1225,14 @@ void FElectraPlayer::HandleDeferredPlayerEvents()
 			}
 			case FPlayerMetricEventBase::EType::DroppedVideoFrame:
 			{
-				HandlePlayerEventDroppedVideoFrame();
+				FPlayerMetricEvent_DroppedFrame* Ev = static_cast<FPlayerMetricEvent_DroppedFrame*>(Event.Get());
+				HandlePlayerEventDroppedVideoFrame(Ev->FrameStats);
 				break;
 			}
 			case FPlayerMetricEventBase::EType::DroppedAudioFrame:
 			{
-				HandlePlayerEventDroppedAudioFrame();
+				FPlayerMetricEvent_DroppedFrame* Ev = static_cast<FPlayerMetricEvent_DroppedFrame*>(Event.Get());
+				HandlePlayerEventDroppedAudioFrame(Ev->FrameStats);
 				break;
 			}
 			default:
@@ -2178,15 +1945,11 @@ void FElectraPlayer::HandlePlayerEventCodecFormatChange(const Electra::FStreamCo
 {
 	if (NewDecodingFormat.IsVideoCodec())
 	{
-		FVideoStreamFormat fmt;
-		fmt.Bitrate = NewDecodingFormat.GetBitrate();
-		fmt.Resolution.X = NewDecodingFormat.GetResolution().Width;
-		fmt.Resolution.Y = NewDecodingFormat.GetResolution().Height;
-		fmt.FrameRate = NewDecodingFormat.GetFrameRate().IsValid() ? NewDecodingFormat.GetFrameRate().GetAsDouble() : 0.0;
-		{
 		FScopeLock lock(&VideoFormatLock);
-		CurrentlyActiveVideoStreamFormat = fmt;
-		}
+		CurrentlyActiveVideoStreamFormat.Bitrate = NewDecodingFormat.GetBitrate();
+		CurrentlyActiveVideoStreamFormat.Resolution.X = NewDecodingFormat.GetResolution().Width;
+		CurrentlyActiveVideoStreamFormat.Resolution.Y = NewDecodingFormat.GetResolution().Height;
+		CurrentlyActiveVideoStreamFormat.FrameRate = NewDecodingFormat.GetFrameRate().IsValid() ? NewDecodingFormat.GetFrameRate().GetAsDouble() : 0.0;
 	}
 }
 
@@ -2503,14 +2266,21 @@ void FElectraPlayer::HandlePlayerEventLogMessage(Electra::IInfoLog::ELevel InLog
 	}
 }
 
-void FElectraPlayer::HandlePlayerEventDroppedVideoFrame()
+void FElectraPlayer::HandlePlayerEventDroppedVideoFrame(const Metrics::FFrameStats& InFrameStats)
 {
+	Statistics.NumTotalAddedVideoFrames = InFrameStats.NumTotal;
+	Statistics.NumTotalDroppedVideoFrames = InFrameStats.NumDropped;
+	Statistics.AvgVideoDropsPerInterval = InFrameStats.AvgDropsPerInterval;
+	Statistics.MinVideoDropsPerInterval = InFrameStats.MinDropsPerInterval;
+	Statistics.MaxVideoDropsPerInterval = InFrameStats.MaxDropsPerInterval;
+	Statistics.VideoDropIntervalMs = InFrameStats.DropIntervalMs;
+	Statistics.VideoNumIntervals = InFrameStats.NumIntervals;
+	Statistics.VideoNumIntervalsWithDrops = InFrameStats.NumIntervalsWithDrops;
 }
 
-void FElectraPlayer::HandlePlayerEventDroppedAudioFrame()
+void FElectraPlayer::HandlePlayerEventDroppedAudioFrame(const Metrics::FFrameStats& InFrameStats)
 {
 }
-
 
 void FElectraPlayer::FStatistics::AddMessageToHistory(FString InMessage)
 {
@@ -2600,10 +2370,11 @@ void FElectraPlayer::LogStatistics()
 		"Number of audio quality upswitches: %d\n"\
 		"Number of audio quality downswitches: %d\n"\
 		"Number of audio drastic downswitches: %d\n"\
-		"Bytes of video data streamed: %lld\n"\
-		"Bytes of audio data streamed: %lld\n"\
+		"Bytes of video data streamed: %lld from %lld segments\n"\
+		"Bytes of audio data streamed: %lld from %lld segments\n"\
 		"Video quality percentage:\n%s"\
 		"Audio quality percentage:\n%s"\
+		"Video frames dropped: %lld of %lld total, %u avg (%u max) per %u ms interval (drops in %.1f%% of all intervals)\n"\
 		"Currently active playlist URL: %s\n"\
 		"Currently active resolution: %d * %d\n" \
 		"Current state: %s\n" \
@@ -2647,9 +2418,17 @@ void FElectraPlayer::LogStatistics()
 		Statistics.NumAudioQualityDownswitches,
 		Statistics.NumAudioQualityDrasticDownswitches,
 		(long long int)Statistics.NumVideoDatabytesStreamed,
+		(long long int)Statistics.NumVideoSegmentsStreamed,
 		(long long int)Statistics.NumAudioDatabytesStreamed,
+		(long long int)Statistics.NumAudioSegmentsStreamed,
 		*VideoSegsPercentage,
 		*AudioSegsPercentage,
+		(long long int)Statistics.NumTotalDroppedVideoFrames,
+		(long long int)Statistics.NumTotalAddedVideoFrames,
+		Statistics.AvgVideoDropsPerInterval,
+		Statistics.MaxVideoDropsPerInterval,
+		Statistics.VideoDropIntervalMs,
+		Statistics.VideoNumIntervals ? ((int64)Statistics.VideoNumIntervalsWithDrops * 10000 / Statistics.VideoNumIntervals) / 100.0 : 0.0,
 		*SanitizeMessage(Statistics.CurrentlyActivePlaylistURL),
 		Statistics.CurrentlyActiveResolutionWidth,
 		Statistics.CurrentlyActiveResolutionHeight,
@@ -2768,6 +2547,18 @@ void FElectraPlayer::SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>&
 	{
 		ParamArray.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("qp%d"), qbIdx++), (int32) qbIt.Value));
 	}
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumVideoSegmentsFetched"), (uint32) Statistics.NumVideoSegmentsStreamed));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumAudioSegmentsFetched"), (uint32) Statistics.NumAudioSegmentsStreamed));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumTotalSegmentsFetched"), (uint32) Statistics.NumVideoSegmentsStreamed + Statistics.NumAudioSegmentsStreamed));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumVideoFramesAddedTotal"), (uint32) Statistics.NumTotalAddedVideoFrames));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumVideoFramesDroppedTotal"), (uint32) Statistics.NumTotalDroppedVideoFrames));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("VideoDropIntervalMs"), (uint32) Statistics.VideoDropIntervalMs));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("AvgVideoDropsPerInterval"), (uint32) Statistics.AvgVideoDropsPerInterval));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("MinVideoDropsPerInterval"), (uint32) Statistics.MinVideoDropsPerInterval));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("MaxVideoDropsPerInterval"), (uint32) Statistics.MaxVideoDropsPerInterval));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("VideoNumIntervals"), (uint32) Statistics.VideoNumIntervals));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("VideoNumIntervalsWithDrops"), (uint32) Statistics.VideoNumIntervalsWithDrops));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("VideoIntervalsWithDropsPercentage"), (double)(Statistics.VideoNumIntervals ? ((int64)Statistics.VideoNumIntervalsWithDrops * 10000 / Statistics.VideoNumIntervals) / 100.0 : 0.0)));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("Num404"), (uint32) Statistics.NumErr404));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("Num4xx"), (uint32) Statistics.NumErr4xx));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("Num5xx"), (uint32) Statistics.NumErr5xx));
@@ -3100,10 +2891,9 @@ void FElectraPlayer::OnMediaPlayerEventReceived(TSharedPtrTS<IAdaptiveStreamingP
 		// timeline will be fixed.
 		Meta->TrackBaseTime = FDecoderTimeStamp(MediaTimeline.Start.GetAsTimespan(), MediaTimeline.Start.GetSequenceIndex());
 
-		FScopeLock SampleLock(&MediaSamplesLock);
 		TSharedRef<FElectraBinarySample, ESPMode::ThreadSafe> MetaDataSample = MakeShared<FElectraBinarySample, ESPMode::ThreadSafe>();
 		MetaDataSample->Metadata = Meta;
-		MediaSamples->AddMetadata(MetaDataSample);
+		Player->AdaptivePlayer->GetMediaSamples()->AddMetadata(MetaDataSample);
 	}
 }
 
@@ -3131,8 +2921,8 @@ FGuid FElectraPlayer::GetPlayerPluginGUID() const
 
 IMediaSamples& FElectraPlayer::GetSamples()
 {
-	FScopeLock lock(&MediaSamplesLock);
-	return MediaSamples.IsValid() ? *MediaSamples : *EmptyMediaSamples;
+	auto Player = CurrentPlayer;
+	return Player.IsValid() ? *Player->AdaptivePlayer->GetMediaSamples() : *EmptyMediaSamples;
 }
 
 FString FElectraPlayer::GetStats() const
@@ -3245,22 +3035,21 @@ bool FElectraPlayer::QueryCacheState(EMediaCacheState InState, TRangeSet<FTimesp
 		case EMediaCacheState::Loading:
 		case EMediaCacheState::Pending:
 		{
-			// When asked to provide what's already loaded we look at what we have in the sample queue
-			// and add that to the result. These samples have already left the player but are ready
-			// for use.
-			if (InState == EMediaCacheState::Loaded)
-			{
-				TArray<TRange<FMediaTimeStamp>> QueuedRange;
-				FScopeLock SampleLock(&MediaSamplesLock);
-				if (MediaSamples.IsValid() && MediaSamples->PeekVideoSampleTimeRanges(QueuedRange) && QueuedRange.Num())
-				{
-					OutTimeRanges.Add(TRange<FTimespan>(QueuedRange[0].GetLowerBoundValue().Time, QueuedRange.Last().GetUpperBoundValue().Time));
-				}
-			}
-
 			auto Player = CurrentPlayer;
 			if (Player.IsValid())
 			{
+				// When asked to provide what's already loaded we look at what we have in the sample queue
+				// and add that to the result. These samples have already left the player but are ready
+				// for use.
+				if (InState == EMediaCacheState::Loaded)
+				{
+					TArray<TRange<FMediaTimeStamp>> QueuedRange;
+					if (Player->AdaptivePlayer->GetMediaSamples()->PeekVideoSampleTimeRanges(QueuedRange) && QueuedRange.Num())
+					{
+						OutTimeRanges.Add(TRange<FTimespan>(QueuedRange[0].GetLowerBoundValue().Time, QueuedRange.Last().GetUpperBoundValue().Time));
+					}
+				}
+
 				IAdaptiveStreamingPlayer::FStreamBufferInfo bi;
 				// Query video first.
 				Player->AdaptivePlayer->QueryStreamBufferInfo(bi, Electra::EStreamType::Video);
@@ -3754,7 +3543,17 @@ bool FElectraPlayer::GetVideoTrackFormat(int32 InTrackIndex, int32 InFormatIndex
 			const Electra::FStreamCodecInformation& ci = Meta->HighestBandwidthCodec;
 			OutFormat.Dim.X = ci.GetResolution().Width;
 			OutFormat.Dim.Y = ci.GetResolution().Height;
-			OutFormat.FrameRate = (float)ci.GetFrameRate().GetAsDouble();
+
+			OutFormat.FrameRate = 0.0f;
+			if (ci.GetFrameRate().IsValid())
+			{
+				OutFormat.FrameRate = (float)ci.GetFrameRate().GetAsDouble();
+			}
+			else
+			{
+				FScopeLock lock(&VideoFormatLock);
+				OutFormat.FrameRate = CurrentlyActiveVideoStreamFormat.FrameRate;
+			}
 			OutFormat.FrameRates = TRange<float>{ OutFormat.FrameRate };
 			OutFormat.TypeName = ci.GetHumanReadableCodecName();
 			return true;
@@ -3897,11 +3696,6 @@ void FElectraPlayer::ReportPlaylistDownload(const Metrics::FPlaylistDownloadStat
 	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_PlaylistDownload>(InPlaylistDownloadStats));
 }
 
-void FElectraPlayer::ReportCleanStart()
-{
-	/*DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::CleanStart));*/
-}
-
 void FElectraPlayer::ReportBufferingStart(Metrics::EBufferingReason InBufferingReason)
 {
 	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_BufferingStart>(InBufferingReason));
@@ -4012,14 +3806,14 @@ void FElectraPlayer::ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString
 	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_LogMessage>(InLogLevel, InLogMessage, InPlayerWallclockMilliseconds));
 }
 
-void FElectraPlayer::ReportDroppedVideoFrame()
+void FElectraPlayer::ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats)
 {
-	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::DroppedVideoFrame));
+	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_DroppedFrame>(FPlayerMetricEventBase::EType::DroppedVideoFrame, InFrameStats));
 }
 
-void FElectraPlayer::ReportDroppedAudioFrame()
+void FElectraPlayer::ReportAudioFrameStats(const Metrics::FFrameStats& InFrameStats)
 {
-	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::DroppedAudioFrame));
+	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_DroppedFrame>(FPlayerMetricEventBase::EType::DroppedAudioFrame, InFrameStats));
 }
 
 // ------------------------------------------------------------------------------------------------------------------

@@ -11,7 +11,6 @@ namespace Electra
 
 	FOutputHandlerVideo::~FOutputHandlerVideo()
 	{
-		// TBD: Would there be a reason to explicitly unbind the delegates or reset the output texture pool?
 	}
 
 	bool FOutputHandlerVideo::PreparePool(const FParamDict& InParameters)
@@ -67,10 +66,14 @@ namespace Electra
 		}
 		PendingOutputSamplesLock.Unlock();
 
-		// Notify the registered sample flush delegate.
-		if (!bIsDetached)
+		// Flush any samples in the media queue.
+		auto MediaSamples = CurrentMediaSamples;
+		if (MediaSamples.IsValid())
 		{
-			OutputQueueFlushSamplesDelegate().ExecuteIfBound();
+			TRange<FTimespan> AllTime(FTimespan::MinValue(), FTimespan::MaxValue());
+			TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> FlushSample;
+			while(MediaSamples->FetchVideo(AllTime, FlushSample))
+			{ }
 		}
 
 		// Anything that has not been returned by now we drop from the sample info stats.
@@ -81,6 +84,33 @@ namespace Electra
 
 		// Allow sending the next first frame right away again.
 		bDidSendFirst = false;
+	}
+
+
+	uint64 FOutputHandlerVideo::GetTotalAddedSamples()
+	{
+		return NumTotalSamplesAdded;
+	}
+
+	uint64 FOutputHandlerVideo::GetTotalNumDroppedSamples()
+	{
+		auto MediaSamples = CurrentMediaSamples;
+		if (MediaSamples.IsValid())
+		{
+			NumTotalSamplesDropped = MediaSamples->GetNumDroppedVideoSamples(false);
+		}
+		return NumTotalSamplesDropped;
+	}
+
+	uint64 FOutputHandlerVideo::GetNewlyNumDroppedSamples(bool bInClear)
+	{
+		uint64 nd = GetTotalNumDroppedSamples();
+		uint64 Diff = (uint64)(nd - TotalSamplesDroppedAtLastCall);
+		if (bInClear)
+		{
+			TotalSamplesDroppedAtLastCall = nd;
+		}
+		return Diff;
 	}
 
 	FTimespan FOutputHandlerVideo::GetEnqueuedSampleDuration()
@@ -100,29 +130,10 @@ namespace Electra
 		OutputTexturePool = MoveTemp(InOutputTexturePool);
 	}
 
-	void FOutputHandlerVideo::DetachPlayer()
-	{
-		bIsDetached = true;
-	}
-
-	FOutputHandlerVideo::FCanOutputQueueReceive& FOutputHandlerVideo::CanOutputQueueReceiveDelegate()
-	{
-		return CanOutputQueueReceiveDlg;
-	}
-
-	FOutputHandlerVideo::FOutputQueueReceiveSample& FOutputHandlerVideo::OutputQueueReceiveSampleDelegate()
-	{
-		return OutputQueueReceiveSampleDlg;
-	}
-
-	FOutputHandlerVideo::FOutputQueueFlushSamples& FOutputHandlerVideo::OutputQueueFlushSamplesDelegate()
-	{
-		return OutputQueueFlushSamplesDlg;
-	}
-
 	bool FOutputHandlerVideo::CanReceiveOutputSample()
 	{
-		if (bIsDetached)
+		auto MediaSamples = CurrentMediaSamples;
+		if (!MediaSamples.IsValid())
 		{
 			return false;
 		}
@@ -134,7 +145,7 @@ namespace Electra
 		{
 			return false;
 		}
-		CanOutputQueueReceiveDelegate().ExecuteIfBound(bCanRcv, 1 + NumPendingOutputSamples);
+		bCanRcv = MediaSamples->CanReceiveVideoSamples(1 + NumPendingOutputSamples);
 		return bCanRcv;
 	}
 
@@ -150,7 +161,8 @@ namespace Electra
 
 	void FOutputHandlerVideo::ReturnOutputSample(FElectraTextureSamplePtr InTextureSampleToReturn, EReturnSampleType InSendToOutputQueueType)
 	{
-		if (InTextureSampleToReturn && InSendToOutputQueueType != EReturnSampleType::DontSendToQueue && !bIsDetached)
+		auto MediaSamples = CurrentMediaSamples;
+		if (InTextureSampleToReturn && InSendToOutputQueueType != EReturnSampleType::DontSendToQueue && MediaSamples.IsValid())
 		{
 			uint64 SampleID = ++NextSampleID;
 
@@ -177,7 +189,8 @@ namespace Electra
 				// to ensure the pipeline is not running dry.
 				if (!si.bIsDummy)
 				{
-					OutputQueueReceiveSampleDelegate().ExecuteIfBound(InTextureSampleToReturn);
+					MediaSamples->AddVideo(InTextureSampleToReturn.ToSharedRef());
+					++NumTotalSamplesAdded;
 				}
 			}
 			else
@@ -194,15 +207,17 @@ namespace Electra
 
 	void FOutputHandlerVideo::SendAllPendingSamples()
 	{
+		auto MediaSamples = CurrentMediaSamples;
 		PendingOutputSamplesLock.Lock();
 		while(PendingOutputSamples.Num())
 		{
 			FPendingSample ps = PendingOutputSamples[0];
 			PendingOutputSamples.RemoveAt(0);
 			PendingOutputSamplesLock.Unlock();
-			if (!bIsDetached && !ps.SampleInfo.bIsDummy)
+			if (MediaSamples.IsValid() && !ps.SampleInfo.bIsDummy)
 			{
-				OutputQueueReceiveSampleDelegate().ExecuteIfBound(MoveTemp(ps.Sample));
+				MediaSamples->AddVideo(ps.Sample.ToSharedRef());
+				++NumTotalSamplesAdded;
 			}
 			ps.Sample.Reset();
 			PendingOutputSamplesLock.Lock();

@@ -373,18 +373,16 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 					SubtitleDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
 					DispatchEvent(FMetricEvent::ReportCodecFormatChange(SubtitleDecoder.CurrentCodecInfo));
 				}
-				FAccessUnit::Release(AccessUnit);
-
 				// Create subtitle decoder for this type of AU.
 				SubtitleDecoder.Decoder = ISubtitleDecoder::Create(AccessUnit);
+				FAccessUnit::Release(AccessUnit);
 				if (SubtitleDecoder.Decoder)
 				{
 					FParamDict Options;
 					Options.Set(DecoderOptionKeys::SendEmptySubtitleDuringGaps, Electra::FVariantValue(true));
 
 					SubtitleDecoder.Decoder->SetPlayerSessionServices(this);
-					SubtitleDecoder.Decoder->GetDecodedSubtitleReceiveDelegate().BindRaw(this, &FAdaptiveStreamingPlayer::OnDecodedSubtitleReceived);
-					SubtitleDecoder.Decoder->GetDecodedSubtitleFlushDelegate().BindRaw(this, &FAdaptiveStreamingPlayer::OnFlushSubtitleReceivers);
+					SubtitleDecoder.Decoder->SetMediaSamples(CurrentMediaSamples);
 					SubtitleDecoder.Decoder->Open(Options);
 					// Start the decoder, if decoding is currently running.
 					if (DecoderState == EDecoderState::eDecoder_Running)

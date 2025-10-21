@@ -249,6 +249,19 @@ namespace Metrics
 		EAvailability	Availability;
 	};
 
+	struct FFrameStats
+	{
+		uint64 NumTotal = 0;
+		uint64 NumDropped = 0;
+		uint32 NumNewDrops = 0;
+		uint32 AvgDropsPerInterval = 0;
+		uint32 MinDropsPerInterval = 0;
+		uint32 MaxDropsPerInterval = 0;
+		uint32 DropIntervalMs = 0;
+		uint32 NumIntervals = 0;
+		uint32 NumIntervalsWithDrops = 0;
+	};
+
 } // namespace Metrics
 
 
@@ -288,11 +301,6 @@ public:
 	 * Called at the end of every downloaded playlist.
 	 */
 	virtual void ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& PlaylistDownloadStats) = 0;
-
-	/**
-	 * Called when the player starts over from a clean state.
-	 */
-	virtual void ReportCleanStart() = 0;
 
 	/**
 	 * Called when buffering of data begins.
@@ -418,8 +426,8 @@ public:
 	// Methods called from the renderers.
 	//
 
-	virtual void ReportDroppedVideoFrame() = 0;
-	virtual void ReportDroppedAudioFrame() = 0;
+	virtual void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) = 0;
+	virtual void ReportAudioFrameStats(const Metrics::FFrameStats& InFrameStats) = 0;
 };
 
 
