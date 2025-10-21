@@ -1447,6 +1447,21 @@ bool Writer_Stop()
 	return true;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+void Writer_Panic()
+{
+	AtomicStoreRelease(&GWorkerThreadQuit, true);
+	if (GWorkerThread && GWorkerThread != Writer_GetThreadId())
+	{
+		ThreadDestroy(GWorkerThread);
+		// Set the update in progress to make sure updates cannot be executed
+		// and snapshots cannot be written.
+		AtomicStoreRelease(&GUpdateInProgress, 1u);
+		GWorkerThread = 0;
+	}
+	UE_TRACE_MESSAGE(PanicError, "Trace has encountered a catastrophic failure. Tracing will be unavailable for the rest of the process lifetime.");
+}
+
 } // namespace Private
 } // namespace Trace
 } // namespace UE

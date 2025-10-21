@@ -9,19 +9,52 @@ namespace Trace {
 namespace Private {
 
 ////////////////////////////////////////////////////////////////////////////////
+/**
+ * Structure for managing event data buffers. Most fields are only accessed by the
+ * one thread; consuming thread (e.g. worker thread) or producing thread (e.g. any 
+ * thread tracing data). Volatile fields are used to safely communicate commited data
+ * and buffer usage.
+ */
 struct FWriteBuffer
 {
-	uint8						Overflow[8];
+	void						MoveCursor(uint16 Bytes);
+	void						SetCursor(uint8* Ptr);
+	uint8*						ReadCursor() const;
+
+	uint8						Overflow[6];
+	uint16						CursorMaskInv;
 	uint64						PrevTimestamp;
-	FWriteBuffer* __restrict	NextThread;
-	FWriteBuffer* volatile		NextBuffer;
-	uint8* __restrict			Cursor;
-	uint8* __restrict volatile	Committed;
-	uint8* __restrict			Reaped;
-	int32 volatile				EtxOffset;
 	uint16						Size;
 	uint16						ThreadId;
+	int32 volatile				EtxOffset; // Shared access (producer and consumer)
+	FWriteBuffer* __restrict	NextThread;
+	FWriteBuffer* volatile		NextBuffer; //Shared access
+	uint8* __restrict volatile	Committed; //Shared access
+	uint8* __restrict			Reaped;
+	uint8* __restrict			Cursor;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+inline void FWriteBuffer::MoveCursor(uint16 Bytes)
+{
+	Cursor += (Bytes & ~CursorMaskInv);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+inline void FWriteBuffer::SetCursor(uint8* Ptr)
+{
+	if (CursorMaskInv != 0)
+	{
+		return;
+	}
+	Cursor = Ptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+inline uint8* FWriteBuffer::ReadCursor() const
+{
+	return Cursor;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 TRACELOG_API uint64				TimeGetTimestamp();

@@ -26,7 +26,7 @@ extern TRACELOG_API uint32 volatile	GLogSerial;
 UE_AUTORTFM_ALWAYS_OPEN
 inline void FLogScope::Commit() const
 {
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -35,7 +35,7 @@ inline void FLogScope::Commit(FWriteBuffer* __restrict LatestBuffer) const
 {
 	if (LatestBuffer != Buffer)
 	{
-		AtomicStoreRelease((uint8**) &(LatestBuffer->Committed), LatestBuffer->Cursor);
+		AtomicStoreRelease((uint8**) &(LatestBuffer->Committed), LatestBuffer->ReadCursor());
 	}
 
 	Commit();
@@ -66,7 +66,7 @@ inline void FLogScope::EnterPrelude(uint32 Size)
 	uint32 AllocSize = sizeof(HeaderType) + Size;
 
 	Buffer = Writer_GetBuffer();
-	if (UNLIKELY(Buffer->Cursor + AllocSize > (uint8*)Buffer))
+	if (UNLIKELY(Buffer->ReadCursor() + AllocSize > (uint8*)Buffer))
 	{
 		Buffer = Writer_NextBuffer();
 	}
@@ -81,8 +81,8 @@ inline void FLogScope::EnterPrelude(uint32 Size)
 	}
 #endif
 
-	Ptr = Buffer->Cursor + sizeof(HeaderType);
-	Buffer->Cursor += AllocSize;
+	Ptr = Buffer->ReadCursor() + sizeof(HeaderType);
+	Buffer->MoveCursor((uint16)AllocSize);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -120,8 +120,8 @@ inline void TLogScope<bMaybeHasAux>::operator += (const FLogScope&) const
 	if constexpr (bMaybeHasAux)
 	{
 		FWriteBuffer* LatestBuffer = Writer_GetBuffer();
-		LatestBuffer->Cursor[0] = uint8(EKnownEventUids::AuxDataTerminal << EKnownEventUids::_UidShift);
-		LatestBuffer->Cursor++;
+		*LatestBuffer->ReadCursor() = uint8(EKnownEventUids::AuxDataTerminal << EKnownEventUids::_UidShift);
+		LatestBuffer->MoveCursor(1u);
 
 		Commit(LatestBuffer);
 	}
@@ -152,15 +152,15 @@ inline void FScopedLogScope::Deinit()
 	uint8 LeaveUid = uint8(EKnownEventUids::LeaveScope << EKnownEventUids::_UidShift);
 
 	FWriteBuffer* Buffer = Writer_GetBuffer();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < int32(sizeof(LeaveUid))))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < int32(sizeof(LeaveUid))))
 	{
 		Buffer = Writer_NextBuffer();
 	}
 
-	Buffer->Cursor[0] = LeaveUid;
-	Buffer->Cursor += sizeof(LeaveUid);
+	*Buffer->ReadCursor() = LeaveUid;
+	Buffer->MoveCursor(sizeof(LeaveUid));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -212,17 +212,17 @@ inline void FScopedStampedLogScope::Deinit()
 	uint64 Stamp = TimeGetTimestamp() - GStartCycle;
 
 	FWriteBuffer* Buffer = Writer_GetBuffer();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < int32(sizeof(Stamp))))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < int32(sizeof(Stamp))))
 	{
 		Buffer = Writer_NextBuffer();
 	}
 
 	Stamp <<= 8;
 	Stamp += uint8(EKnownEventUids::LeaveScope_TB) << EKnownEventUids::_UidShift;
-	memcpy((uint64*)(Buffer->Cursor), &Stamp, sizeof(Stamp));
-	Buffer->Cursor += sizeof(Stamp);
+	memcpy(Buffer->ReadCursor(), &Stamp, sizeof(Stamp));
+	Buffer->MoveCursor(sizeof(Stamp));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -273,15 +273,15 @@ FORCENOINLINE auto FLogScope::ScopedEnter()
 	FWriteBuffer* Buffer = Writer_GetBuffer();
 	constexpr int32 EventHeaderSize = (EventType::EventFlags & FEventInfo::Flag_NoSync) != 0 ? sizeof(FEventHeader) : sizeof(FEventHeaderSync);
 	constexpr int32 RequiredSize = sizeof(EnterUid) + EventHeaderSize + EventType::GetSize();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < RequiredSize))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < RequiredSize))
 	{
 		Buffer = Writer_NextBuffer();
 	}
 
-	Buffer->Cursor[0] = EnterUid;
-	Buffer->Cursor += sizeof(EnterUid);
+	*Buffer->ReadCursor() = EnterUid;
+	Buffer->MoveCursor(sizeof(EnterUid));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 
 	return Enter<EventType>();
 }
@@ -296,7 +296,7 @@ FORCENOINLINE auto FLogScope::ScopedStampedEnter()
 	FWriteBuffer* Buffer = Writer_GetBuffer();
 	constexpr int32 EventHeaderSize = (EventType::EventFlags & FEventInfo::Flag_NoSync) != 0 ? sizeof(FEventHeader) : sizeof(FEventHeaderSync);
 	constexpr int32 RequiredSize = sizeof(Stamp) + EventHeaderSize + EventType::GetSize();
-	if (UNLIKELY(int32((uint8*)Buffer - Buffer->Cursor) < RequiredSize))
+	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < RequiredSize))
 	{
 		Buffer = Writer_NextBuffer();
 	}
@@ -304,10 +304,10 @@ FORCENOINLINE auto FLogScope::ScopedStampedEnter()
 	Stamp = TimeGetTimestamp() - GStartCycle;
 	Stamp <<= 8;
 	Stamp += uint8(EKnownEventUids::EnterScope_TB) << EKnownEventUids::_UidShift;
-	memcpy((uint64*)(Buffer->Cursor), &Stamp, sizeof(Stamp));
-	Buffer->Cursor += sizeof(Stamp);
+	memcpy(Buffer->ReadCursor(), &Stamp, sizeof(Stamp));
+	Buffer->MoveCursor(sizeof(Stamp));
 
-	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->Cursor);
+	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 
 	return Enter<EventType>();
 }

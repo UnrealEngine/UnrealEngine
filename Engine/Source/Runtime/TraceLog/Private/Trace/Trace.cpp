@@ -33,6 +33,7 @@ bool	Writer_IsTracing();
 bool	Writer_IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4]);
 bool	Writer_Stop();
 uint32	Writer_GetThreadId();
+void	Writer_Panic();
 
 extern FStatistics GTraceStatistics;
 
@@ -109,7 +110,11 @@ void Shutdown()
 ////////////////////////////////////////////////////////////////////////////////
 void Panic()
 {
-	FChannel::PanicDisableAll();
+	static bool bHasPanicked = []() { 
+		FChannel::PanicDisableAll();
+		Private::Writer_Panic();
+		return true;
+	}();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -116,6 +116,7 @@ enum class EMessageType : uint8
 	FileOpenError,
 	WriterError,
 	CompressionError,
+	PanicError,
 	// Fatal errors should cause application to stop
 	FatalStart			= 0x40,
 	GenericFatal,
@@ -128,7 +129,7 @@ struct FMessageEvent
 	EMessageType		Type;
 	/** Type of message stringified */
 	const char*			TypeStr;
-	/** Clarifying message, may be null for some message types. Pointer only valide during callback. */
+	/** Clarifying message, may be null for some message types. Pointer only valid during callback. */
 	const char*			Description;
 };
 
@@ -249,25 +250,25 @@ UE_TRACE_API void	SetMemoryHooks(AllocFunc Alloc, FreeFunc Free) UE_TRACE_IMPL()
 UE_TRACE_API void	SetMessageCallback(OnMessageFunc* MessageFunc) UE_TRACE_IMPL();
 
 /**
- * Set optional on update callbacks. If set issued after every update and once after initalization.
+ * Set optional on update callbacks. If set issued after every update and once after initialization.
  * @param UpdateFunc Function to call after every update
  */
 UE_TRACE_API void	SetUpdateCallback(OnUpdateFunc* UpdateFunc) UE_TRACE_IMPL();
 
 /**
- * Initalize TraceLog library.
- * @param Desc Initalization options
+ * Initialize TraceLog library.
+ * @param Desc Initialization options
  */
 UE_TRACE_API void	Initialize(const FInitializeDesc& Desc) UE_TRACE_IMPL();
 
 /**
- * Manually start worker thread if library is initalized without worker thread.
+ * Manually start worker thread if library is initialized without worker thread.
  */
 UE_TRACE_API void	StartWorkerThread() UE_TRACE_IMPL();
 
 /**
  * Call when application is exiting. Notifies TraceLog that the worker thread can 
- * dissapear at any time and clears block pool limits. Tracing is still possible.
+ * disappear at any time and clears block pool limits. Tracing is still possible.
  */
 UE_TRACE_API void	Exit() UE_TRACE_IMPL();
 
@@ -278,7 +279,8 @@ UE_TRACE_API void	Exit() UE_TRACE_IMPL();
 UE_TRACE_API void	Shutdown() UE_TRACE_IMPL();
 
 /**
- * Notifies TraceLog about a critical failure. Disables all tracing by muting all channels.
+ * Puts TraceLog in a critical failure stats. Disables all tracing by muting all channels.
+ * Tracing will be totally disabled for the remainder of the process lifetime.
  */
 UE_TRACE_API void	Panic() UE_TRACE_IMPL();
 
@@ -361,14 +363,14 @@ UE_TRACE_API bool	Stop() UE_TRACE_IMPL(false);
 
 /**
  * Checks if a string is valid channel name.
- * @param ChanelName String to check
+ * @param ChannelName String to check
  * @return True if there is a registered channel object with the same name.
  */
 UE_TRACE_API bool	IsChannel(const TCHAR* ChannelName) UE_TRACE_IMPL(false);
 
 /**
  * Toggles channel to control output of events.
- * @param ChanelName Name of channel to control
+ * @param ChannelName Name of channel to control
  * @param bEnabled Set if channel should be enabled or disabled
  * @return Final channel state. If the channel name was not found return false.
  */
@@ -389,7 +391,7 @@ UE_TRACE_API void	EnumerateChannels(ChannelIterFunc IterFunc, void* User) UE_TRA
 UE_TRACE_API void	EnumerateChannels(ChannelIterCallback IterFunc, void* User) UE_TRACE_IMPL();
 
 /**
- * Register a new thread in Trace. This is a requirement before tracing anything from the thrad.
+ * Register a new thread in Trace. This is a requirement before tracing anything from the thread.
  * @param Name Display name of thread
  * @param SystemId Platform specific thread id
  * @param SortHint Suggestion on how to order thread in presentation
@@ -465,9 +467,9 @@ UE_TRACE_API FChannel* FindChannel(FChannelId ChannelId) UE_TRACE_IMPL(nullptr);
 #define UE_TRACE_MINIMAL_EVENT_END()																	TRACE_IMPL_MINIMAL(EVENT_END)
 #define UE_TRACE_MINIMAL_LOG(LoggerName, EventName, ChannelsExpr, ...)									TRACE_IMPL_MINIMAL(LOG, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_LOG_SCOPED(LoggerName, EventName, ChannelsExpr, ...)							TRACE_IMPL_MINIMAL(LOG_SCOPED, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__)
-#define UE_TRACE_MINIMAL_LOG_SCOPED_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL(LOG_SCOPED_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
+#define UE_TRACE_MINIMAL_LOG_SCOPED_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL_MINIMAL(LOG_SCOPED_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_LOG_SCOPED_T(LoggerName, EventName, ChannelsExpr, ...)							TRACE_IMPL_MINIMAL(LOG_SCOPED_T, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__)
-#define UE_TRACE_MINIMAL_LOG_SCOPED_T_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL(LOG_SCOPED_T_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
+#define UE_TRACE_MINIMAL_LOG_SCOPED_T_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...)	TRACE_IMPL_MINIMAL(LOG_SCOPED_T_CONDITIONAL, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_GET_DEFINITION_TYPE_ID(LoggerName, EventName)									TRACE_IMPL_MINIMAL(GET_DEFINITION_TYPE_ID, LoggerName, EventName)
 #define UE_TRACE_MINIMAL_LOG_DEFINITION(LoggerName, EventName, Id, ChannelsExpr, ...)					TRACE_IMPL_MINIMAL(LOG_DEFINITION, LoggerName, EventName, Id, ChannelsExpr, ##__VA_ARGS__)
 #define UE_TRACE_MINIMAL_CHANNEL(ChannelName, ...)														TRACE_IMPL_MINIMAL(CHANNEL, ChannelName, ##__VA_ARGS__)

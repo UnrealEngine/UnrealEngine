@@ -45,7 +45,7 @@ struct FThreadBuffer
 
 ////////////////////////////////////////////////////////////////////////////////
 #define T_ALIGN alignas(PLATFORM_CACHE_LINE_SIZE)
-static FWriteBuffer						GNullWriteBuffer	= { {}, 0, nullptr, nullptr, (uint8*)&GNullWriteBuffer, nullptr, nullptr, 0, 0, 0 };
+static FWriteBuffer						GNullWriteBuffer	= { {}, static_cast<uint16>(~0u), 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, (uint8*)&GNullWriteBuffer };
 thread_local FWriteBuffer*				GTlsWriteBuffer		= &GNullWriteBuffer;
 static FWriteBuffer* __restrict			GActiveThreadList;	// = nullptr;
 T_ALIGN static FWriteBuffer* volatile	GNewThreadList;		// = nullptr;
@@ -85,23 +85,23 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 #endif
 
 	FWriteBuffer* NextBuffer = Writer_AllocateBlockFromPool();
-	NextBuffer->Cursor = (uint8*)NextBuffer - NextBuffer->Size;
-	NextBuffer->Reaped = NextBuffer->Cursor;
+	NextBuffer->SetCursor((uint8*)NextBuffer - NextBuffer->Size);
+	NextBuffer->Reaped = NextBuffer->ReadCursor();
 	NextBuffer->EtxOffset = 0 - int32(sizeof(FWriteBuffer));
 	AtomicStoreRelaxed(&(NextBuffer->NextBuffer), (FWriteBuffer*)nullptr);
 
 	// Add any capture events into the buffer.
 	if (uint32 RedirectSize = TraceData.GetSize())
 	{
-		memcpy(NextBuffer->Cursor, TraceData.GetData(), RedirectSize);
-		NextBuffer->Cursor += RedirectSize;
+		memcpy(NextBuffer->ReadCursor(), TraceData.GetData(), RedirectSize);
+		NextBuffer->MoveCursor((uint16)RedirectSize);
 	}
 
 	TraceData.Abandon();
 
 	GTlsWriteBuffer = NextBuffer;
 
-	NextBuffer->Committed = NextBuffer->Cursor;
+	NextBuffer->Committed = NextBuffer->ReadCursor();
 
 	if (CurrentBuffer == &GNullWriteBuffer)
 	{
@@ -126,7 +126,7 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 	#if TRACE_PRIVATE_STATISTICS
 		// Note that we only track the emitted bytes when a buffer is filled as the overhead
 		// of doing on every event would be too large.
-		const uint64 Used = CurrentBuffer->Cursor - ((uint8*)CurrentBuffer - CurrentBuffer->Size);
+		const uint64 Used = CurrentBuffer->ReadCursor() - ((uint8*)CurrentBuffer - CurrentBuffer->Size);
 		AtomicAddRelaxed(&GTraceStatistics.BytesEmitted, Used);
 	#endif
 
@@ -135,7 +135,7 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 		AtomicStoreRelease(&(CurrentBuffer->NextBuffer), NextBuffer);
 
 		// Retire current buffer.
-		int32 EtxOffset = int32(PTRINT((uint8*)(CurrentBuffer) - CurrentBuffer->Cursor));
+		int32 EtxOffset = int32(PTRINT((uint8*)(CurrentBuffer) - CurrentBuffer->ReadCursor()));
 		AtomicStoreRelease(&(CurrentBuffer->EtxOffset), EtxOffset);
 	}
 
@@ -388,7 +388,7 @@ void Writer_EndThreadBuffer()
 		return;
 	}
 
-	const PTRINT CurrentCursor = AtomicLoadRelaxed(GTlsWriteBuffer->Cursor);
+	const PTRINT CurrentCursor = (PTRINT)GTlsWriteBuffer->ReadCursor();
 	int32 EtxOffset = int32(PTRINT((uint8*)GTlsWriteBuffer - CurrentCursor));
 	AtomicStoreRelease(&(GTlsWriteBuffer->EtxOffset), EtxOffset);
 }

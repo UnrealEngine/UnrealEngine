@@ -98,9 +98,10 @@ inline uint32 TWriteBufferRedirect<BufferSize>::GetCapacity() const
 template <int BufferSize>
 inline void TWriteBufferRedirect<BufferSize>::Reset()
 {
-	Buffer.Cursor = Data + sizeof(uint32);
-	Buffer.Committed = Buffer.Cursor;
-	Buffer.Reaped = Buffer.Cursor;
+	Buffer.CursorMaskInv = 0;
+	Buffer.SetCursor(Data + sizeof(uint32));
+	Buffer.Committed = Buffer.ReadCursor();
+	Buffer.Reaped = Buffer.ReadCursor();
 }
 
 } // namespace Private
