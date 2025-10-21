@@ -529,17 +529,19 @@ namespace Metasound::Editor
 
 	const FMetasoundFrontendDocument& FMetasoundPagesDetailCustomization::GetConstDocumentChecked() const
 	{
+		check(IsBuilderValid());
 		return Builder->GetBuilder().GetConstDocumentChecked();
 	}
 
 	UObject& FMetasoundPagesDetailCustomization::GetMetaSoundChecked() const
 	{
+		check(IsBuilderValid());
 		return Builder->GetBuilder().CastDocumentObjectChecked<UObject>();
 	}
 
 	bool FMetasoundPagesDetailCustomization::IsBuilderValid() const
 	{
-		return Builder->GetBuilder().IsValid();
+		return Builder.IsValid() && Builder->GetBuilder().IsValid();
 	}
 
 	void FMetasoundPagesDetailCustomization::RebuildImplemented()

@@ -159,7 +159,7 @@ namespace Metasound
 				const TArray<FMetasoundFrontendClassInputDefault>& InDefaultLiterals = { },
 				const FName* InNameBase = nullptr);
 
-			// Creates a unique class output with the given default data. Output is not assigned a NodeID.
+			// Creates a unique class output with the given default data.
 			static FMetasoundFrontendClassOutput CreateUniqueClassOutput(
 				UObject& InMetaSound,
 				const FCreateNodeVertexParams& InVertexParams,
