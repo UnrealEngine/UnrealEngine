@@ -18,9 +18,15 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 	{
 		return nullptr;
 	}
-	
-	FAvaMaskMaterialPermutations& MaterialPermutations = MaterialInstanceCache.FindOrAdd(InParentMaterial, { InParentMaterial, {} });
-	if (const TWeakObjectPtr<UMaterialInstanceDynamic>* WeakMaterialInstance = MaterialPermutations.Instances.Find(InInstanceKey))
+
+	FAvaMaskMaterialPermutations* MaterialPermutations = MaterialInstanceCache.Find(InParentMaterial);
+	if (!MaterialPermutations)
+	{
+		MaterialPermutations = &MaterialInstanceCache.Add(InParentMaterial, { InParentMaterial, {} });
+	}
+	check(MaterialPermutations);
+
+	if (const TWeakObjectPtr<UMaterialInstanceDynamic>* WeakMaterialInstance = MaterialPermutations->Instances.Find(InInstanceKey))
 	{
 		if (WeakMaterialInstance->IsValid())
 		{
@@ -35,7 +41,7 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 		if (UMaterialInstanceDynamic* ResultFromParentProvider = Parent->FindOrAddMID(InParentMaterial, InInstanceKey))
 		{
 			// If found in parent, duplicate with this as outer
-			MaterialPermutations.Instances.Emplace(InInstanceKey, DuplicateObject(ResultFromParentProvider, this));
+			MaterialPermutations->Instances.Emplace(InInstanceKey, DuplicateObject(ResultFromParentProvider, this));
 			return ResultFromParentProvider;
 		}
 	}
@@ -58,7 +64,7 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 		MaterialInstance = UMaterialInstanceDynamic::Create(InParentMaterial, this);
 	}
 
-	MaterialPermutations.Instances.Emplace(InInstanceKey, MaterialInstance);
+	MaterialPermutations->Instances.Emplace(InInstanceKey, MaterialInstance);
 
 	return MaterialInstance;
 }

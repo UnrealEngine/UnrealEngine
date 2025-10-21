@@ -151,8 +151,14 @@ bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InA
 			ApplyParameters.MaterialParameters.OuterFeatherRadius = OuterFeatherRadius;
 			ApplyParameters.MaterialParameters.InnerFeatherRadius = InnerFeatherRadius;
 
-			FInstancedStruct& MaterialCollectionData = MaterialCollectionHandleData.FindOrAdd(InActor, MaterialCollectionHandle->MakeDataStruct());
-			MaterialCollectionHandle->ApplyModifiedState(ApplyParameters, MaterialCollectionData);
+			FInstancedStruct* MaterialCollectionData = MaterialCollectionHandleData.Find(InActor);
+			if (!MaterialCollectionData)
+			{
+				MaterialCollectionData = &MaterialCollectionHandleData.Add(InActor, MaterialCollectionHandle->MakeDataStruct());
+			}
+			check(MaterialCollectionData);
+
+			MaterialCollectionHandle->ApplyModifiedState(ApplyParameters, *MaterialCollectionData);
 		}
 
 		if (UGeometryMaskReadComponent* ReadComponent = FindOrAddMaskComponent<UGeometryMaskReadComponent>(InActor))

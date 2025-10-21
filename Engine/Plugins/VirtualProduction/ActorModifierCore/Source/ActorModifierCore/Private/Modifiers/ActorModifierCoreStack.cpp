@@ -2,10 +2,12 @@
 
 #include "Modifiers/ActorModifierCoreStack.h"
 
+#include "ActorModifierCoreLog.h"
 #include "Algo/RemoveIf.h"
 #include "Components/SceneComponent.h"
 #include "Modifiers/ActorModifierCoreComponent.h"
 #include "Modifiers/Blueprints/ActorModifierCoreBlueprintBase.h"
+#include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "ActorModifierCoreStack"
@@ -85,7 +87,12 @@ bool UActorModifierCoreStack::IsModifierStackInitialized() const
 void UActorModifierCoreStack::SetModifierProfiling(bool bInProfiling)
 {
 	bModifierProfiling = bInProfiling;
-	LogModifier(FString::Printf(TEXT("Profiling %s"), bInProfiling ? TEXT("enabled") : TEXT("disabled")), true);
+
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Profiling %s")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, bInProfiling ? TEXT("enabled") : TEXT("disabled"));
 }
 
 void UActorModifierCoreStack::PostLoad()
@@ -659,7 +666,11 @@ UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCor
 		}
 	}
 
-	LogModifier(FString::Printf(TEXT("Clone modifier %s"), *InCloneOp.CloneModifier->GetModifierName().ToString()), true);
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Clone modifier %s")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InCloneOp.CloneModifier->GetModifierName().ToString());
 
 	// Refresh the stack
 	MarkModifierDirty();
@@ -838,7 +849,11 @@ UActorModifierCoreBase* UActorModifierCoreStack::InsertModifier(FActorModifierCo
 		}
 	}
 
-	LogModifier(FString::Printf(TEXT("Insert modifier %s"), *InInsertOp.NewModifierName.ToString()), true);
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Insert modifier %s")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InInsertOp.NewModifierName.ToString());
 
 	// Refresh the stack
 	MarkModifierDirty();
@@ -1097,7 +1112,11 @@ bool UActorModifierCoreStack::MoveModifier(FActorModifierCoreStackMoveOp& InMove
 
 	Modifiers.Insert(InMoveOp.MoveModifier, MoveIdx);
 
-	LogModifier(FString::Printf(TEXT("Move modifier %s"), *InMoveOp.MoveModifier->GetModifierName().ToString()), true);
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Move modifier %s")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InMoveOp.MoveModifier->GetModifierName().ToString());
 
 	OnModifierMovedDelegate.Broadcast(InMoveOp.MoveModifier);
 
@@ -1211,7 +1230,11 @@ bool UActorModifierCoreStack::RemoveModifier(FActorModifierCoreStackRemoveOp& In
 		}
 	}
 
-	LogModifier(FString::Printf(TEXT("Remove modifier %s"), *InRemoveOp.RemoveModifier->GetModifierName().ToString()), true);
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Remove modifier %s")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *InRemoveOp.RemoveModifier->GetModifierName().ToString());
 
 	// update the stack to restore to initial state
 	MarkModifierDirty();
@@ -1517,7 +1540,12 @@ void UActorModifierCoreStack::CheckModifierOptimization(bool bInInvalidateAll)
 					// Only log when we invalidate all and recheck optimization
 					if (bInInvalidateAll)
 					{
-						LogModifier(FString::Printf(TEXT("Optimisation possible for modifier %s : %s"), *Modifier->GetModifierName().ToString(), *Message.ToString()), true);
+						UE_LOG(LogActorModifierCore, Log, TEXT("[%s][%s][%s] Optimization possible for modifier %s : %s")
+							, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+							, *GetNameSafe(GetClass())
+							, *GetModifierName().ToString()
+							, *Modifier->GetModifierName().ToString()
+							, *Message.ToString());
 					}
 
 					break;
@@ -1547,7 +1575,12 @@ void UActorModifierCoreStack::CheckModifierOptimization(bool bInInvalidateAll)
 					// Only log when we invalidate all and recheck optimization
 					if (bInInvalidateAll)
 					{
-						LogModifier(FString::Printf(TEXT("Optimisation possible for modifier %s : %s"), *Modifier->GetModifierName().ToString(), *Message.ToString()), true);
+						UE_LOG(LogActorModifierCore, Log, TEXT("[%s][%s][%s] Optimization possible for modifier %s : %s")
+							, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+							, *GetNameSafe(GetClass())
+							, *GetModifierName().ToString()
+							, *Modifier->GetModifierName().ToString()
+							, *Message.ToString());
 					}
 
 					break;
@@ -1704,7 +1737,11 @@ void UActorModifierCoreStack::OnModifierDirty(UActorModifierCoreBase* DirtyModif
 		return;
 	}
 
-	LogModifier(FString::Printf(TEXT("Modifier %s marked dirty"), *DirtyModifier->GetModifierName().ToString()));
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Modifier %s marked dirty")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString()
+		, *DirtyModifier->GetModifierName().ToString());
 
 	if (!bExecute
 		|| DirtyModifier->IsModifierExecutionLocked()
@@ -1717,7 +1754,10 @@ void UActorModifierCoreStack::OnModifierDirty(UActorModifierCoreBase* DirtyModif
 		return;
 	}
 
-	LogModifier(TEXT("Executing modifier root stack"));
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Executing modifier root stack")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString());
 
 	// Execute root stack as standalone modifier
 	RootExecutionTask = FActorModifierCoreExecutionTask();

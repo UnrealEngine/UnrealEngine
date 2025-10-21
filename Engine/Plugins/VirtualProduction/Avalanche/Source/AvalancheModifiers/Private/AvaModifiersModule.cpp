@@ -1,12 +1,15 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaModifiersModule.h"
 
+#include "AvaModifiersLog.h"
 #include "AvaModifiersSceneTreeResolver.h"
 #include "Engine/Level.h"
 #include "Extensions/ActorModifierSceneTreeUpdateExtension.h"
 #include "GameFramework/Actor.h"
 #include "Modules/ModuleManager.h"
+
+DEFINE_LOG_CATEGORY(LogAvaModifier);
 
 IMPLEMENT_MODULE(FAvalancheModifiersModule, AvalancheModifiers)
 

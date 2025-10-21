@@ -339,9 +339,8 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ValidateMaterials(FText& 
 		TArray<FString> MissingParameterNames;
 		if (!InMaterialHandle->HasRequiredParameters(MissingParameterNames))
 		{
-			FailedMaterialNames.Emplace(InMaterialHandle->GetMaterialName(), MissingParameterNames);
+			FailedMaterialNames.Emplace(InMaterialHandle->GetMaterialName(), MoveTemp(MissingParameterNames));
 			bAllMaterialsValid = false;
-			
 			return false;
 		}
 

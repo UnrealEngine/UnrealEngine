@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modifiers/Blueprints/ActorModifierCoreBlueprintBase.h"
+#include "ActorModifierCoreLog.h"
+#include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
 
 #define LOCTEXT_NAMESPACE "ActorModifierCoreBlueprintBase"
 
@@ -8,7 +10,10 @@ void UActorModifierCoreBlueprintBase::FlagModifierDirty()
 {
 	if (!IsTemplate())
 	{
-		LogModifier(TEXT("Blueprint modifier flagged dirty"));
+		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier flagged dirty")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString());
 
 		MarkModifierDirty(/** Execute */true);
 	}
@@ -34,14 +39,20 @@ void UActorModifierCoreBlueprintBase::OnModifierCDOSetup(FActorModifierCoreMetad
 {
 	Super::OnModifierCDOSetup(InMetadata);
 
-	LogModifier(TEXT("Blueprint modifier setup"));
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier setup")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString());
 
 	// Since the blueprint utility functions returns a copy of the struct, make sure we get a result
 	OnModifierSetupEvent(InMetadata, /** OutMetadata */InMetadata);
 
 	if (InMetadata.GetName().IsNone())
 	{
-		LogModifier(TEXT("Blueprint modifier setup failed : Name was not defined"), true);
+		UE_LOG(LogActorModifierCore, Warning, TEXT("[%s][%s][%s] Blueprint modifier setup failed : Name was not defined")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString());
 	}
 }
 
@@ -53,7 +64,11 @@ void UActorModifierCoreBlueprintBase::OnModifierAdded(EActorModifierCoreEnableRe
 
 	if (IsValid(TargetActor))
 	{
-		LogModifier(FString::Printf(TEXT("Blueprint modifier added with reason %i"), InReason));
+		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier added with reason %i")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString()
+			, InReason);
 
 		OnModifierAddedEvent(TargetActor, InReason);
 	}
@@ -67,7 +82,11 @@ void UActorModifierCoreBlueprintBase::OnModifierEnabled(EActorModifierCoreEnable
 
 	if (IsValid(TargetActor))
 	{
-		LogModifier(FString::Printf(TEXT("Blueprint modifier enabled with reason %i"), InReason));
+		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier enabled with reason %i")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString()
+			, InReason);
 
 		OnModifierEnabledEvent(TargetActor, InReason);
 	}
@@ -81,7 +100,11 @@ void UActorModifierCoreBlueprintBase::OnModifierDisabled(EActorModifierCoreDisab
 
 	if (IsValid(TargetActor))
 	{
-		LogModifier(FString::Printf(TEXT("Blueprint modifier disabled with reason %i"), InReason));
+		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier disabled with reason %i")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString()
+			, InReason);
 
 		OnModifierDisabledEvent(TargetActor, InReason);
 	}
@@ -95,7 +118,11 @@ void UActorModifierCoreBlueprintBase::OnModifierRemoved(EActorModifierCoreDisabl
 
 	if (IsValid(TargetActor))
 	{
-		LogModifier(FString::Printf(TEXT("Blueprint modifier removed with reason %i"), InReason));
+		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier removed with reason %i")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString()
+			, InReason);
 
 		OnModifierRemovedEvent(TargetActor, InReason);
 	}
@@ -109,7 +136,10 @@ void UActorModifierCoreBlueprintBase::SavePreState()
 
 	if (IsValid(TargetActor))
 	{
-		LogModifier(TEXT("Blueprint modifier save pre state"));
+		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier save pre state")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString());
 
 		OnModifierSaveStateEvent(TargetActor);
 	}
@@ -123,7 +153,10 @@ void UActorModifierCoreBlueprintBase::RestorePreState()
 
 	if (IsValid(TargetActor))
 	{
-		LogModifier(TEXT("Blueprint modifier restore pre state"));
+		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier restore pre state")
+			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+			, *GetNameSafe(GetClass())
+			, *GetModifierName().ToString());
 
 		OnModifierRestoreStateEvent(TargetActor);
 	}
@@ -134,7 +167,10 @@ void UActorModifierCoreBlueprintBase::Apply()
 	FText FailReason = FText::GetEmpty();
 	AActor* TargetActor = GetModifiedActor();
 
-	LogModifier(TEXT("Blueprint modifier apply"));
+	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Blueprint modifier apply")
+		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
+		, *GetNameSafe(GetClass())
+		, *GetModifierName().ToString());
 
 	if (IsValid(TargetActor) && OnModifierApplyEvent(TargetActor, FailReason))
 	{

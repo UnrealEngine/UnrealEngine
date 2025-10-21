@@ -351,7 +351,7 @@ protected:
 	/** Removes an extension of this type from this modifier */
 	ACTORMODIFIERCORE_API bool RemoveExtension(const FName& InExtensionType);
 
-	/** Logs modifier message if in profiling mode or forced */
+	UE_DEPRECATED(5.8, "LogModifier deprecated. Prefer using UE_LOG instead.")
 	ACTORMODIFIERCORE_API void LogModifier(const FString& InLog, bool bInForce = false, EActorModifierCoreStatus InType = EActorModifierCoreStatus::Success) const;
 
 	void DeferInitializeModifier();
