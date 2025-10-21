@@ -964,7 +964,9 @@ bool FIOSPlatformFile::IterateDirectoryCommon(const TCHAR* Directory, const TFun
 FString FIOSPlatformFile::ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite)
 {
 	FString Result = Filename;
-	if (Result.Contains(TEXT("/OnDemandResources/")) || Result.StartsWith(TEXT("/var/")))
+	if (Result.Contains(TEXT("/OnDemandResources/")) || 
+		Result.StartsWith(TEXT("/private/var/")) || 
+		Result.StartsWith(TEXT("/var/")))
 	{
 		return Result;
 	}
@@ -1038,7 +1040,7 @@ FString FIOSPlatformFile::ConvertToPlatformPath(const FString& Filename, bool bF
 	return Result;
 }
 
-FString FIOSPlatformFile::GetSharedContainerURL(const TCHAR* AppGroupID)
+FString FIOSPlatformFile::GetSharedContainerPath(const TCHAR* AppGroupID)
 {
 	SCOPED_AUTORELEASE_POOL;
 	
@@ -1048,11 +1050,10 @@ FString FIOSPlatformFile::GetSharedContainerURL(const TCHAR* AppGroupID)
 	
 	if (ContainerUrl != nil)
 	{
-		NSLog(@"SharedContainer:%@", [ContainerUrl path]);
 		return FString([ContainerUrl path]);
 	}
 	
-	NSLog(@"No SharedContainer with AppGroupID:%@", GroupID);
+	NSLog(@"[IOSPlatformFile] No SharedContainer with AppGroupID:%@", GroupID);
 	return ""; 
 }
 

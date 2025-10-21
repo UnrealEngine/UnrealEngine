@@ -54,8 +54,8 @@ public:
 	virtual void SetCreatePublicFiles(bool bCreatePublicFilesIn) override;
 	
 	// If app has a Shared File Container via the AppGroups capability, return the
-	// absolute url path or an empty string if it's not found
-	static FString GetSharedContainerURL(const TCHAR* AppGroupID);
+	// path or an empty string if it's not found
+	static FString GetSharedContainerPath(const TCHAR* AppGroupID);
 	
 private:
 	bool IterateDirectoryCommon(const TCHAR* Directory, const TFunctionRef<bool(struct dirent*)>& Visitor);
