@@ -124,6 +124,8 @@ public:
 	{
 		if (!AnnotationMap.IsEmpty())
 		{
+			AnnotationCacheKey = nullptr;
+			AnnotationCacheValue = TAnnotation();
 			for (typename TMap<const UObjectBase*, TAnnotation>::TIterator It(AnnotationMap); It; ++It)
 			{
 				if (It.Value().ClearMarks(Annotation))
