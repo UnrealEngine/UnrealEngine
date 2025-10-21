@@ -32,6 +32,7 @@ class FPCGPolygon2DOperationElement : public IPCGElement
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 };
 
 /**

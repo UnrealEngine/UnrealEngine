@@ -500,11 +500,14 @@ namespace PCGGraphExecutor
 		}
 
 		//~Begin IPCGElement interface
+	public:
 		virtual bool IsGridLinkage() const override { return true; }
+	protected:
 		virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override;
 		virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 		//~End IPCGElement interface
 
+	public:
 		const UPCGPin* GetUpstreamPin() const { return UpstreamPin.Get(); }
 
 #if WITH_EDITOR

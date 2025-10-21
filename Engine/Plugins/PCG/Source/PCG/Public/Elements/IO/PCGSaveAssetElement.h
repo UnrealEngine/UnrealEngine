@@ -86,6 +86,7 @@ public:
 
 protected:
 	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 };
 
 #undef UE_API
