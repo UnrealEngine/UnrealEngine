@@ -17,7 +17,8 @@
 	"EnabledByDefault": false,
 	"SupportedTargetPlatforms": [
 		"Win64",
-		"Linux"
+		"Linux",
+		"Mac"
 	],
 	"Modules": [
 		{
