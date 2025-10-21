@@ -408,6 +408,8 @@ struct FRigUnit_SphericalPoseReader: public FRigUnit_HighlevelBaseMutable
 	UPROPERTY()
 	FVector CachedRotationOffset;
 	UPROPERTY()
+	FRigElementKey CachedParentElementKey;
+	UPROPERTY()
 	bool bCachedInitTransforms;
 };
 
