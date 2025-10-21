@@ -114,6 +114,13 @@ namespace UE::GameFeatures
 		TEXT("When call LoadBuiltInGameFeaturePlugins should only the plugins that were built by this target exe be considered built in."),
 		ECVF_Default);
 
+	static bool bAllowDownloadingAfterFirstDownloadRequest = true;
+	static FAutoConsoleVariableRef CVarAllowDownloadingAfterFirstRequest(
+		TEXT("GameFeaturePlugin.AllowDownloadingAfterFirstRequest"),
+		bAllowDownloadingAfterFirstDownloadRequest,
+		TEXT("Allow downloading a GFP when requested through LoadBuiltinGameFeaturePlugins after the first time it's set to be downloaded."),
+		ECVF_Default);
+
 	static FAutoConsoleVariable CVarTrackLoadStats(
 		TEXT("GameFeaturePlugin.TrackLoadStats"),
 		false,
@@ -2405,6 +2412,18 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 		}
 		else
 		{
+			if (UE::GameFeatures::bAllowDownloadingAfterFirstDownloadRequest)
+			{
+				if (const UGameFeaturePluginStateMachine* GFSM = FindGameFeaturePluginStateMachine(PluginURL))
+				{
+					FGameFeatureProtocolOptions CurrentProtocolOptions = GFSM->GetProtocolOptions();
+					if (CurrentProtocolOptions.HasSubtype<FInstallBundlePluginProtocolOptions>())
+					{
+						const FInstallBundlePluginProtocolOptions& CurrentInstallBundleOptions = CurrentProtocolOptions.GetSubtype<FInstallBundlePluginProtocolOptions>();
+						BehaviorOptions.bDoNotDownload &= CurrentInstallBundleOptions.bDoNotDownload; // already allowed to be downloaded.
+					}
+				}
+			}
 			FGameFeatureProtocolOptions ProtocolOptions;
 			if (UGameFeaturesSubsystem::GetPluginURLProtocol(PluginURL) == EGameFeaturePluginProtocol::InstallBundle)
 			{
