@@ -1186,7 +1186,7 @@ void FEditorTelemetry::StartSession()
 				{ TEXT("NumWarnings"), Data.NumWarnings },
 				{ TEXT("NumUnableToValidate"), Data.NumUnableToValidate },
 				{ TEXT("AssetLimitReached"), Data.bAssetLimitReached },
-				{ TEXT("ValidatorStatistics"), ValidatorStats },
+				{ TEXT("ValidatorStatistics"), FJsonFragment(MoveTemp(ValidatorStats)) },
 			});
 		});
 	}
