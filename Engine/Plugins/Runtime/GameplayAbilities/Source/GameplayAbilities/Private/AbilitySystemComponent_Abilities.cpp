@@ -1895,20 +1895,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else if (Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::LocalPredicted)
 	{
-		// Flush server moves that occurred before this ability activation so that the server receives the RPCs in the correct order
-		// Necessary to prevent abilities that trigger animation root motion or impact movement from causing network corrections
-		if (!ActorInfo->IsNetAuthority())
-		{
-			ACharacter* AvatarCharacter = Cast<ACharacter>(ActorInfo->AvatarActor.Get());
-			if (AvatarCharacter)
-			{
-				UCharacterMovementComponent* AvatarCharMoveComp = Cast<UCharacterMovementComponent>(AvatarCharacter->GetMovementComponent());
-				if (AvatarCharMoveComp)
-				{
-					AvatarCharMoveComp->FlushServerMoves();
-				}
-			}
-		}
+		PrePredictionActivation(Ability);
 
 		// This execution is now officially EGameplayAbilityActivationMode:Predicting and has a PredictionKey
 		FScopedPredictionWindow ScopedPredictionWindow(this, true);
@@ -1975,6 +1962,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_LOG(LogAbilitySystem, Log, TEXT("%s: Activated [%s] %s. Level: %d. PredictionKey: %s."), *GetNameSafe(GetOwner()), *Spec->Handle.ToString(), *GetNameSafe(AbilitySource), Spec->Level, *ActivationInfo.GetActivationPredictionKey().ToString());
 	UE_VLOG(GetOwner(), VLogAbilitySystem, Log, TEXT("Activated [%s] %s. Level: %d. PredictionKey: %s."), *Spec->Handle.ToString(), *GetNameSafe(AbilitySource), Spec->Level, *ActivationInfo.GetActivationPredictionKey().ToString());
 	return true;
+}
+
+void UAbilitySystemComponent::PrePredictionActivation(const UGameplayAbility* Ability)
+{
+	// Flush server moves that occurred before this ability activation so that the server receives the RPCs in the correct order
+	// Necessary to prevent abilities that trigger animation root motion or impact movement from causing network corrections
+	if (Ability && Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::LocalPredicted)
+    {
+		const FGameplayAbilityActorInfo* ActorInfo = AbilityActorInfo.Get();
+		if (ActorInfo && !ActorInfo->IsNetAuthority())
+		{
+			if (ACharacter* AvatarCharacter = Cast<ACharacter>(ActorInfo->AvatarActor.Get()))
+			{
+				if (UCharacterMovementComponent* AvatarCharMoveComp = Cast<UCharacterMovementComponent>(AvatarCharacter->GetMovementComponent()))
+				{
+					AvatarCharMoveComp->FlushServerMoves();
+				}
+			}
+		}
+	}
 }
 
 void UAbilitySystemComponent::ServerTryActivateAbility_Implementation(FGameplayAbilitySpecHandle Handle, bool InputPressed, FPredictionKey PredictionKey)

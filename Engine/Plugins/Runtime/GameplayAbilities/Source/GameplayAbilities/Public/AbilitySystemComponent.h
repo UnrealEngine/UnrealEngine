@@ -1987,6 +1987,11 @@ protected:
 
 private:
 	UE_API float PlayMontageInternal(UGameplayAbility* AnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimMontage* Montage, float InPlayRate, FName StartSectionName, float StartTimeSeconds, TFunctionRef<void(FGameplayAbilityRepAnimMontage&)> MutateRepAnimMontageFunction);
+
+protected:
+	/** Called before activation for LocalPredicted Ability to execute CharacterMovementComponent->FlushServerMoves 
+	 * When overriding make sure to include Super::PrePredictionActivation(Ability) */
+	UE_API virtual void PrePredictionActivation(const UGameplayAbility* Ability);
 	
 };
 
