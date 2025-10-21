@@ -43,6 +43,17 @@ public:
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	/**
+	 * Calls Callback for each data layer instance that an actor belongs to.
+	 *
+	 * @param InDataLayerManager If provided, we'll try to fetch the data layer instances for the current world
+	 * @param InActorDesc The actor for which we check the assigned instances
+	 * @param InWorldDataLayersActorDescs List of Data Layers to consider when Data Layer Manager is not available
+	 * @param Callback The function to call for each instance; only one of the two pointers will be valid
+	 * @return false if we failed to resolve data layer instances
+	 */
+	static ENGINE_API bool ForEachDataLayerInstance(const UDataLayerManager* InDataLayerManager, const FWorldPartitionActorDesc* InActorDesc, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs, TFunctionRef<void(const UDataLayerInstance*, const FDataLayerInstanceDesc*, bool /** bExternal */)> Callback);
+
 	static ENGINE_API FDataLayerInstanceNames ResolveDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const FWorldPartitionActorDesc* InActorDesc, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs = TArray<const FWorldDataLayersActorDesc*>());
 
 	static ENGINE_API bool ResolveRuntimeDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const IWorldPartitionActorDescInstanceView& InActorDescView, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs, FDataLayerInstanceNames& OutRuntimeDataLayerInstanceNames);

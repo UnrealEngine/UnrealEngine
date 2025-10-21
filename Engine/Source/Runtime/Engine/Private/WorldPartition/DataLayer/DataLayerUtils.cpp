@@ -13,14 +13,16 @@
 
 #define LOCTEXT_NAMESPACE "DataLayer"
 
-FDataLayerInstanceNames FDataLayerUtils::ResolveDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const FWorldPartitionActorDesc* InActorDesc, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs)
+bool FDataLayerUtils::ForEachDataLayerInstance(const UDataLayerManager* InDataLayerManager,
+	const FWorldPartitionActorDesc* InActorDesc,
+	const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs,
+	TFunctionRef<void(const UDataLayerInstance*, const FDataLayerInstanceDesc*, bool)> Callback)
 {
-	const bool bIncludeExternalDataLayer = false;
 	const FName ActorDescExternalDataLayer = InActorDesc->GetExternalDataLayer();
-	const TArray<FName> ActorDescNonExternalDataLayers = InActorDesc->GetDataLayers(bIncludeExternalDataLayer);
+	const TArray<FName>& ActorDescNonExternalDataLayers = InActorDesc->GetNonExternalDataLayers();
 	if (ActorDescNonExternalDataLayers.IsEmpty() && ActorDescExternalDataLayer.IsNone())
 	{
-		return FDataLayerInstanceNames();
+		return true;
 	}
 	
 	// DataLayers not using DataLayer Assets represent DataLayerInstanceNames
@@ -28,28 +30,26 @@ FDataLayerInstanceNames FDataLayerUtils::ResolveDataLayerInstanceNames(const UDa
 	{
 		if (InDataLayerManager && InDataLayerManager->CanResolveDataLayers())
 		{
-			TArray<FName> Result;
 			for (const FName& DataLayerInstanceName : ActorDescNonExternalDataLayers)
 			{
 				if (const UDataLayerInstance* DataLayerInstance = InDataLayerManager->GetDataLayerInstance(DataLayerInstanceName))
 				{
-					Result.Add(DataLayerInstanceName);
+					Callback(DataLayerInstance, nullptr, false);
 				}
 			}
-			return FDataLayerInstanceNames(Result, false);
+			return true;
 		}
 		// Fallback on FWorldDataLayersActorDesc
 		else if (!InWorldDataLayersActorDescs.IsEmpty() && AreWorldDataLayersActorDescsSane(InWorldDataLayersActorDescs))
 		{
-			TArray<FName> Result;
 			for (const FName& DataLayerInstanceName : ActorDescNonExternalDataLayers)
 			{
-				if (GetDataLayerInstanceDescFromInstanceName(InWorldDataLayersActorDescs, DataLayerInstanceName) != nullptr)
+				if (const FDataLayerInstanceDesc* DataLayerInstanceDesc = GetDataLayerInstanceDescFromInstanceName(InWorldDataLayersActorDescs, DataLayerInstanceName))
 				{
-					Result.Add(DataLayerInstanceName);
+					Callback(nullptr, DataLayerInstanceDesc, false);
 				}
 			}
-			return FDataLayerInstanceNames(Result, false);
+			return true;
 		}
 	}
 	// ActorDesc DataLayers represents DataLayer Asset Paths
@@ -57,45 +57,79 @@ FDataLayerInstanceNames FDataLayerUtils::ResolveDataLayerInstanceNames(const UDa
 	{
 		if (InDataLayerManager && InDataLayerManager->CanResolveDataLayers())
 		{
-			TArray<FName> ResolvedDLINames;
-			ResolvedDLINames.Reserve(ActorDescNonExternalDataLayers.Num() + 1);
-			const UDataLayerInstance* ExternalDataLayerInstance = InDataLayerManager->GetDataLayerInstanceFromAssetName(ActorDescExternalDataLayer);
-			FName ExternalDataLayer = ExternalDataLayerInstance ? ExternalDataLayerInstance->GetDataLayerFName() : NAME_None;
-			bool bIsFirstDataLayerExternal = !ExternalDataLayer.IsNone();
-			if (bIsFirstDataLayerExternal)
+			if (const UDataLayerInstance* ExternalDataLayerInstance = InDataLayerManager->GetDataLayerInstanceFromAssetName(ActorDescExternalDataLayer))
 			{
-				ResolvedDLINames.Add(ExternalDataLayer);
+				Callback(ExternalDataLayerInstance, nullptr, true);
 			}
 			for (const FName& DataLayerAssetPath : ActorDescNonExternalDataLayers)
 			{
 				if (const UDataLayerInstance* DataLayerInstance = InDataLayerManager->GetDataLayerInstanceFromAssetName(DataLayerAssetPath))
 				{
-					ResolvedDLINames.Add(DataLayerInstance->GetDataLayerFName());
+					Callback(DataLayerInstance, nullptr, false);
 				}
 			}
-			return FDataLayerInstanceNames(ResolvedDLINames, bIsFirstDataLayerExternal);
+			return true;
 		}
 		// Fallback on FWorldDataLayersActorDesc
 		else if (!InWorldDataLayersActorDescs.IsEmpty() && AreWorldDataLayersActorDescsSane(InWorldDataLayersActorDescs))
 		{
-			TArray<FName> ResolvedDLINames;
-			ResolvedDLINames.Reserve(ActorDescNonExternalDataLayers.Num() + 1);
-			const FDataLayerInstanceDesc* ExternalDataLayerInstanceDesc = GetDataLayerInstanceDescFromAssetPath(InWorldDataLayersActorDescs, ActorDescExternalDataLayer);
-			FName ExternalDataLayer = ExternalDataLayerInstanceDesc ? ExternalDataLayerInstanceDesc->GetName() : NAME_None;
-			bool bIsFirstDataLayerExternal = !ExternalDataLayer.IsNone();
-			if (bIsFirstDataLayerExternal)
+			if (const FDataLayerInstanceDesc* ExternalDataLayerInstanceDesc = GetDataLayerInstanceDescFromAssetPath(InWorldDataLayersActorDescs, ActorDescExternalDataLayer))
 			{
-				ResolvedDLINames.Add(ExternalDataLayer);
+				Callback(nullptr, ExternalDataLayerInstanceDesc, true);
 			}
 			for (const FName& DataLayerAssetPath : ActorDescNonExternalDataLayers)
 			{
 				if (const FDataLayerInstanceDesc* DataLayerInstanceDesc = GetDataLayerInstanceDescFromAssetPath(InWorldDataLayersActorDescs, DataLayerAssetPath))
 				{
-					ResolvedDLINames.Add(DataLayerInstanceDesc->GetName());
+					Callback(nullptr, DataLayerInstanceDesc, false);
 				}
 			}
-			return FDataLayerInstanceNames(ResolvedDLINames, bIsFirstDataLayerExternal);
+			return true;
 		}
+	}
+	return false;
+}
+
+FDataLayerInstanceNames FDataLayerUtils::ResolveDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const FWorldPartitionActorDesc* InActorDesc, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs)
+{
+	const FName ActorDescExternalDataLayer = InActorDesc->GetExternalDataLayer();
+	const TArray<FName>& ActorDescNonExternalDataLayers = InActorDesc->GetNonExternalDataLayers();
+	if (ActorDescNonExternalDataLayers.IsEmpty() && ActorDescExternalDataLayer.IsNone())
+	{
+		return FDataLayerInstanceNames();
+	}
+
+	TArray<FName> ResolvedDLINames;
+
+	bool bIsFirstDataLayerExternal = false;
+	const bool bSuccess = ForEachDataLayerInstance(InDataLayerManager, InActorDesc, InWorldDataLayersActorDescs,
+		[&ResolvedDLINames, &bIsFirstDataLayerExternal, &ActorDescNonExternalDataLayers](
+			const UDataLayerInstance* Instance, const FDataLayerInstanceDesc* InstanceDesc, const bool bExternal)
+	{
+		if (ResolvedDLINames.Num() == 0)
+		{
+			bIsFirstDataLayerExternal = bExternal;
+			ResolvedDLINames.Reserve(ActorDescNonExternalDataLayers.Num() + 1);
+		}
+		else
+		{
+		    check(!bExternal);
+		}
+
+		if (Instance)
+		{
+			ResolvedDLINames.Add(Instance->GetDataLayerFName());
+		}
+		else
+		{
+			check(InstanceDesc);
+			ResolvedDLINames.Add(InstanceDesc->GetName());
+		}
+	});
+
+	if (bSuccess)
+	{
+		return FDataLayerInstanceNames(ResolvedDLINames, bIsFirstDataLayerExternal);
 	}
 	return FDataLayerInstanceNames(ActorDescNonExternalDataLayers, ActorDescExternalDataLayer);
 }

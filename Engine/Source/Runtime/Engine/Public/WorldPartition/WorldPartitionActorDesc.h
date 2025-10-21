@@ -330,6 +330,7 @@ public:
 	inline bool GetActorIsHLODRelevant() const { return bActorIsHLODRelevant; }
 	inline FSoftObjectPath GetHLODLayer() const { return HLODLayer; }
 	ENGINE_API TArray<FName> GetDataLayers(bool bIncludeExternalDataLayer = true) const;
+	inline const TArray<FName>& GetNonExternalDataLayers() const { return DataLayers; }
 	ENGINE_API FName GetExternalDataLayer() const;
 	inline const FSoftObjectPath& GetExternalDataLayerAsset() const { return ExternalDataLayerAsset; }
 
