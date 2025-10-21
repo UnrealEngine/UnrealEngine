@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <type_traits>
+#include "DataStorage/CommonTypes.h"
 
 namespace UE::Editor::DataStorage::Queries
 {
@@ -60,8 +61,8 @@ namespace UE::Editor::DataStorage::Queries
 	} \
 	else \
 	{ \
-		checkf(false, TEXT("Function '" #FunctionName "' in capability '" #Capability"' is not supported by the current query context implementation.")); \
-		return ReturnValue {} ; \
+		checkf(false, TEXT("Function '" #FunctionName "' in capability '" #Capability "' is not supported by the current query context implementation.")); \
+		return UE::type_identity_t< ReturnValue >{}; \
 	}
 
 #define ArgTypeName(Type, Name) Type Name

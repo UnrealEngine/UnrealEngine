@@ -103,7 +103,7 @@ namespace UE::Editor::DataStorage::Queries
 	 * Contract between context and implementation to be able to communicate.
 	 * The contract contains all functions for all capabilities that are available. Based on the supported capabilities
 	 * an implementation may opt to only partially implement the contract, with the remaining functions asserting. On 
-	 * the opposite side a context may restrict what funtions on the contract can be called based on the requested
+	 * the opposite side a context may restrict what functions on the contract can be called based on the requested
 	 * capabilities. Through the query function the capabilities on both sides are kept aligned, resulting in no
 	 * function on the contract being callable if they're not implemented.
 	 */

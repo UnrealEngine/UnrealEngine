@@ -42,6 +42,12 @@ namespace UE
 	template<typename Derived, typename Base>
 	concept derived_from = std::is_base_of_v<Base, Derived> && std::is_convertible_v<const volatile Derived*, const volatile Base*>;
 
+	template<class T>
+	struct type_identity { using type = T; };
+
+	template< class T >
+	using type_identity_t = type_identity<T>::type;
+
 	namespace Editor::DataStorage
 	{
 		using FColumn = FEditorDataStorageColumn;

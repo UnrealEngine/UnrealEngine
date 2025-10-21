@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "Elements/Framework/TypedElementQueryContextImplementation.h"
 #include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
@@ -132,7 +133,7 @@ namespace UE::Editor::DataStorage::Queries
 #undef WithWrappers
 
 #define MockFunctionImplementation(Capability, Return, Function) \
-		checkf(false, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); return Return{};
+		checkf(false, TEXT( "Context function " #Function " in capability " #Capability " was unexpectedly called." )); return UE::type_identity_t<Return>{};
 #define Function0(Capability, Return, Function) \
 		MockFunction(Capability, Function) = []() { MockFunctionImplementation(Capability, Return, Function) };
 #define Function1(Capability, Return, Function, Arg1) \
