@@ -178,6 +178,15 @@ public:
 		OutData = Data->Get<T>();
 	}
 
+	const FString& GetFilterDataAsString(int32 Key) const
+	{
+		const ContextData* Data = DataMap.Find(Key);
+		check(Data);
+
+		check(Data->IsType<FString>());
+		return Data->Get<FString>();
+	}
+
 	bool HasFilterData(int32 Key) const
 	{
 		return DataMap.Contains(Key);

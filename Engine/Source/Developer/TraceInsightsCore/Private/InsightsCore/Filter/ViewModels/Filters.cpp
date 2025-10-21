@@ -43,10 +43,10 @@ FFilterStorage::FFilterStorage()
 	IntegerOperators->Add(MakeShared<FFilterOperator<int64>>(EFilterOperator::Gte, TEXT("\u2265"), std::greater_equal<>()));
 
 	StringOperators = MakeShared<TArray<TSharedPtr<IFilterOperator>>>();
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::Eq, TEXT("IS"), [](const FString& lhs, const FString& rhs) { return lhs.Equals(rhs); }));
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::NotEq, TEXT("IS NOT"), [](const FString& lhs, const FString& rhs) { return !lhs.Equals(rhs); }));
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::Contains, TEXT("CONTAINS"), [](const FString& lhs, const FString& rhs) { return lhs.Contains(rhs); }));
-	StringOperators->Add(MakeShared<FFilterOperator<FString>>(EFilterOperator::NotContains, TEXT("NOT CONTAINS"), [](const FString& lhs, const FString& rhs) { return !lhs.Contains(rhs); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::Eq, TEXT("IS"), [](FStringView lhs, FStringView rhs) { return lhs.Equals(rhs); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::NotEq, TEXT("IS NOT"), [](FStringView lhs, FStringView rhs) { return !lhs.Equals(rhs); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::Contains, TEXT("CONTAINS"), [](FStringView lhs, FStringView rhs) { return lhs.Contains(rhs); }));
+	StringOperators->Add(MakeShared<FFilterOperator<FStringView>>(EFilterOperator::NotContains, TEXT("NOT CONTAINS"), [](FStringView lhs, FStringView rhs) { return !lhs.Contains(rhs); }));
 
 	FilterGroupOperators.Add(MakeShared<FFilterGroupOperator>(EFilterGroupOperator::And, LOCTEXT("AllOf", "All Of (AND)"), LOCTEXT("AllOfDesc", "All of the children must be true for the group to return true. Equivalent to an AND operation.")));
 	FilterGroupOperators.Add(MakeShared<FFilterGroupOperator>(EFilterGroupOperator::Or, LOCTEXT("AnyOf", "Any Of (OR)"), LOCTEXT("AnyOfDesc", "Any of the children must be true for the group to return true. Equivalent to an OR operation.")));
@@ -242,7 +242,6 @@ bool FFilterState::ApplyFilter(const FFilterContext& Context) const
 		FFilterOperator<double>* Operator = (FFilterOperator<double>*) SelectedOperator.Get();
 		double Value = 0.0;
 		Context.GetFilterData<double>(Filter->GetKey(), Value);
-
 		Ret = Operator->Apply(Value, FilterValue.Get<double>());
 		break;
 	}
@@ -252,16 +251,13 @@ bool FFilterState::ApplyFilter(const FFilterContext& Context) const
 		FFilterOperator<int64>* Operator = (FFilterOperator<int64>*) SelectedOperator.Get();
 		int64 Value = 0;
 		Context.GetFilterData<int64>(Filter->GetKey(), Value);
-
 		Ret = Operator->Apply(Value, FilterValue.Get<int64>());
 		break;
 	}
 	case EFilterDataType::String:
 	{
-		FFilterOperator<FString>* Operator = (FFilterOperator<FString>*) SelectedOperator.Get();
-		FString Value;
-		Context.GetFilterData<FString>(Filter->GetKey(), Value);
-
+		FFilterOperator<FStringView>* Operator = (FFilterOperator<FStringView>*) SelectedOperator.Get();
+		const FString& Value = Context.GetFilterDataAsString(Filter->GetKey());
 		Ret = Operator->Apply(Value, FilterValue.Get<FString>());
 		break;
 	}

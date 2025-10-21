@@ -117,9 +117,9 @@ FTimerNameFilter::FTimerNameFilter()
 {
 	SupportedOperators = MakeShared<TArray<TSharedPtr<IFilterOperator>>>();
 	SupportedOperators->Add(StaticCastSharedRef<IFilterOperator>(MakeShared<FFilterOperator<int64>>(
-		EFilterOperator::Eq, TEXT("Is"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
+		EFilterOperator::Eq, TEXT("IS"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
 	SupportedOperators->Add(StaticCastSharedRef<IFilterOperator>(MakeShared<FFilterOperator<int64>>(
-		EFilterOperator::Contains, TEXT("Contains"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
+		EFilterOperator::Contains, TEXT("CONTAINS"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
 
 	SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
 		{
@@ -193,11 +193,11 @@ void FMetadataFilterState::AddCustomUI(TSharedRef<SHorizontalBox> Box)
 		.Padding(FMargin(4.0f, 0.0f, 4.0f, 0.0f))
 		[
 			SNew(SEditableTextBox)
-			.MinDesiredWidth(200.0f)
+			.MinDesiredWidth(50.0f)
 			.OnTextCommitted(this, &FMetadataFilterState::OnKeyTextBoxValueCommitted)
 			.Text(this, &FMetadataFilterState::GetKeyTextBoxValue)
 			.ToolTipText(LOCTEXT("MetadataKeyTooltipText", "The key value for the metadata."))
-			.HintText(LOCTEXT("MetadataKeyHint", "The key value for the metadata."))
+			.HintText(LOCTEXT("MetadataKeyHint", "The metadata field name"))
 		];
 
 	Box->AddSlot()
@@ -260,7 +260,7 @@ void FMetadataFilterState::Update()
 	}
 
 	ConvertedData = ConvertedDataVariant();
-	
+
 	ensure(SelectedDataType.IsValid());
 	switch (SelectedDataType->Type)
 	{
@@ -383,7 +383,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 			{
 				return true;
 			}
-			
+
 			continue;
 		}
 
@@ -396,7 +396,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 
 			FString Value = Context.AsString();
 
-			using FFilterOperatorString = FFilterOperator<FString>;
+			using FFilterOperatorString = FFilterOperator<FStringView>;
 			FFilterOperatorString* Operator = (FFilterOperatorString*)SelectedOperator.Get();
 			if (Operator->Apply(Value, Term))
 			{
@@ -416,7 +416,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 			FAnsiStringView Value(Context.AsCString(), static_cast<int32>(Context.AsLength()));
 			FString ValueStr(Value);
 
-			using FFilterOperatorString = FFilterOperator<FString>;
+			using FFilterOperatorString = FFilterOperator<FStringView>;
 			FFilterOperatorString* Operator = (FFilterOperatorString*)SelectedOperator.Get();
 			if (Operator->Apply(ValueStr, Term))
 			{
@@ -650,7 +650,7 @@ bool FMetadataFilterState::Equals(const FFilterState& Other) const
 	bool bIsEqual = true;
 
 	const FMetadataFilterState& OtherMetadataFilter = StaticCast<const FMetadataFilterState&>(Other);
-	
+
 	bIsEqual &= Key.Equals(OtherMetadataFilter.Key);
 	bIsEqual &= Term.Equals(OtherMetadataFilter.Term);
 	bIsEqual &= SelectedDataType == OtherMetadataFilter.SelectedDataType;
@@ -663,7 +663,7 @@ bool FMetadataFilterState::Equals(const FFilterState& Other) const
 TSharedRef<FFilterState> FMetadataFilterState::DeepCopy() const
 {
 	TSharedRef<FMetadataFilterState> Copy = MakeShared<FMetadataFilterState>(*this);
-	
+
 	return Copy;
 }
 
