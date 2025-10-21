@@ -21,6 +21,7 @@ using Microsoft.Extensions.Options;
 namespace HordeServer.Tests.Fleet
 {
 	[TestClass]
+	[DoNotParallelize] // Possibly due to ConfigService being global
 	public class JobQueueStrategyTest : BuildTestSetup
 	{
 		[TestMethod]
