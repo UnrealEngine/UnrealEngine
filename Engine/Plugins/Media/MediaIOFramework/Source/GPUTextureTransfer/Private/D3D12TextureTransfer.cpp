@@ -4,18 +4,20 @@
 
 #if DVP_SUPPORTED_PLATFORM
 #include "Windows/AllowWindowsPlatformTypes.h"
-
-#include "dvpapi_d3d12.h"
-
+	#include "dvpapi_d3d12.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#include "ID3D12DynamicRHI.h"
 
 namespace UE::GPUTextureTransfer::Private
 {
-	DVPStatus FD3D12TextureTransfer::Init_Impl(const FInitializeDMAArgs& InArgs)
+	DVPStatus FD3D12TextureTransfer::Init_Impl()
 	{
-		D3DDevice = (ID3D12Device*)InArgs.RHIDevice;
-		D3DCommandQueue = (ID3D12CommandQueue*)InArgs.RHICommandQueue;
+		ID3D12DynamicRHI* D3D12RHI = GetID3D12DynamicRHI();
+
+		D3DDevice = D3D12RHI->RHIGetDevice(0);
+		D3DCommandQueue = D3D12RHI->RHIGetCommandQueue();
+
 		return dvpInitD3D12Device(D3DDevice, 0);
 	}
 

@@ -35,7 +35,7 @@ namespace UE::GPUTextureTransfer::Private
 		virtual void UnlockTexture(FRHITexture* InRHITexture) override;
 		// End ITextureTransfer interface
 
-		virtual bool Initialize(const FInitializeDMAArgs& Args) override;
+		virtual bool Initialize() override;
 		virtual bool Uninitialize() override;
 
 	protected:
@@ -78,7 +78,7 @@ namespace UE::GPUTextureTransfer::Private
 		};
 
 	protected:
-		virtual DVPStatus Init_Impl(const FInitializeDMAArgs& InArgs) = 0;
+		virtual DVPStatus Init_Impl() = 0;
 		virtual DVPStatus GetConstants_Impl(uint32* OutBufferAddrAlignment, uint32* OutBufferGPUStrideAlignment, uint32* OutSemaphoreAddrAlignment, uint32* OutSemaphoreAllocSize, uint32* OutSemaphorePayloadOffset, uint32* OutSemaphorePayloadSize) const = 0;
 		virtual DVPStatus BindBuffer_Impl(DVPBufferHandle InBufferHandle) const = 0;
 		virtual DVPStatus CreateGPUResource_Impl(const FRegisterDMATextureArgs& InArgs, FTextureInfo* OutTextureInfo) const = 0;

@@ -12,11 +12,17 @@
 
 namespace UE::GPUTextureTransfer::Private
 {
-	DVPStatus FVulkanTextureTransfer::Init_Impl(const FInitializeDMAArgs& InArgs)
+	DVPStatus FVulkanTextureTransfer::Init_Impl()
 	{
-		VulkanDevice = (VkDevice)InArgs.RHIDevice;
-		VulkanQueue = (VkQueue)InArgs.RHICommandQueue;
-		return dvpInitVkDevice(VulkanDevice, 0, (void*)InArgs.RHIDeviceUUID);
+		IVulkanDynamicRHI* VulkanRHI = GetIVulkanDynamicRHI();
+
+		VulkanDevice = VulkanRHI->RHIGetVkDevice();
+		VulkanQueue = VulkanRHI->RHIGetGraphicsVkQueue();
+
+		uint8 RHIDeviceUUID[16] {};
+		FMemory::Memcpy(RHIDeviceUUID, VulkanRHI->RHIGetVulkanDeviceUUID(), 16);
+
+		return dvpInitVkDevice(VulkanDevice, 0, RHIDeviceUUID);
 	}
 
 	DVPStatus FVulkanTextureTransfer::GetConstants_Impl(uint32* OutBufferAddrAlignment, uint32* OutBufferGPUStrideAlignment, uint32* OutSemaphoreAddrAlignment, uint32* OutSemaphoreAllocSize, uint32* OutSemaphorePayloadOffset, uint32* OutSemaphorePayloadSize) const

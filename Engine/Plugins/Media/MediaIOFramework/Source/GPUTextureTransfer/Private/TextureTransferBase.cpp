@@ -60,7 +60,7 @@ namespace UE::GPUTextureTransfer::Private
 		*(volatile uint32*)(Semaphore) = Value;
 	}
 
-	bool FTextureTransferBase::Initialize(const FInitializeDMAArgs& Args)
+	bool FTextureTransferBase::Initialize()
 	{
 		FScopeLock ScopeLock{ &CriticalSection };
 
@@ -69,7 +69,7 @@ namespace UE::GPUTextureTransfer::Private
 			return false;
 		}
 
-		if (Init_Impl(Args) != DVP_STATUS_OK)
+		if (Init_Impl() != DVP_STATUS_OK)
 		{
 			UE_LOG(LogGPUTextureTransfer, Display, TEXT("GPU Direct failed to initialize."));
 			return false;

@@ -252,22 +252,9 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 			break;
 		}
 
-		UE::GPUTextureTransfer::FInitializeDMAArgs InitializeArgs;
-		InitializeArgs.RHI = RHI;
-		InitializeArgs.RHIDevice = GDynamicRHI->RHIGetNativeDevice();
-		InitializeArgs.RHICommandQueue = GDynamicRHI->RHIGetNativeGraphicsQueue();
-#if VULKAN_PLATFORM
-		if (RHI == UE::GPUTextureTransfer::ERHI::Vulkan)
-		{
-			IVulkanDynamicRHI* DynRHI = GetIVulkanDynamicRHI();
-			InitializeArgs.VulkanInstance = DynRHI->RHIGetVkInstance();
-			FMemory::Memcpy(InitializeArgs.RHIDeviceUUID, DynRHI->RHIGetVulkanDeviceUUID(), 16);
-		}
-#endif
-
 		const uint8 RHIIndex = static_cast<uint8>(RHI);
 		UE_LOG(LogGPUTextureTransfer, Display, TEXT("Initializing GPU Texture transfer"));
-		if (TextureTransfer->Initialize(InitializeArgs))
+		if (TextureTransfer->Initialize())
 		{
 			TransferObjects[RHIIndex] = TextureTransfer;
 		}
@@ -297,57 +284,5 @@ void FGPUTextureTransferModule::OnEnableGPUDirectCVarChange(IConsoleVariable* Co
 		Initialize();
 	}
 }
-
-namespace UE::GPUTextureTransfer
-{
-	struct FTextureTransfersWrapper
-	{
-		static constexpr uint8_t RHI_MAX = static_cast<uint8_t>(ERHI::RHI_MAX);
-		TArray<ITextureTransfer*> Transfers;
-
-		FTextureTransfersWrapper()
-		{
-			Transfers.SetNumUninitialized(RHI_MAX);
-
-			for (uint8_t RhiIt = 0; RhiIt < RHI_MAX; RhiIt++)
-			{
-				Transfers[RhiIt] = nullptr;
-			}
-		}
-
-		~FTextureTransfersWrapper()
-		{
-			// 0 is Invalid RHI
-			for (uint8_t RhiIt = 1; RhiIt < RHI_MAX; RhiIt++)
-			{
-				ITextureTransfer* TextureTransfer = Transfers[RhiIt];
-				if (TextureTransfer)
-				{
-					TextureTransfer->Uninitialize();
-					delete TextureTransfer;
-					Transfers[RhiIt] = nullptr;
-				}
-			}
-		}
-
-		void CleanupTextureTransfer(ITextureTransfer* TextureTransfer)
-		{
-			if (TextureTransfer)
-			{
-				for (uint8_t RhiIt = 1; RhiIt < RHI_MAX; RhiIt++)
-				{
-					if (Transfers[RhiIt] && Transfers[RhiIt] == TextureTransfer)
-					{
-						Transfers[RhiIt]->Uninitialize();
-						delete Transfers[RhiIt];
-						Transfers[RhiIt] = nullptr;
-					}
-				}
-			}
-		}
-
-	} TextureTransfersWrapper;
-}
-
 
 IMPLEMENT_MODULE(FGPUTextureTransferModule, GPUTextureTransfer);

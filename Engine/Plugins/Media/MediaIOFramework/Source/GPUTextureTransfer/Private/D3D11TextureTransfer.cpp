@@ -4,16 +4,16 @@
 
 #if DVP_SUPPORTED_PLATFORM
 #include "Windows/AllowWindowsPlatformTypes.h"
-
-#include "dvpapi_d3d11.h"
-
+	#include "dvpapi_d3d11.h"
 #include "Windows/HideWindowsPlatformTypes.h"
+
+#include "ID3D11DynamicRHI.h"
 
 namespace UE::GPUTextureTransfer::Private
 {
-DVPStatus FD3D11TextureTransfer::Init_Impl(const FInitializeDMAArgs& InArgs)
+DVPStatus FD3D11TextureTransfer::Init_Impl()
 {
-	D3DDevice = (ID3D11Device*)InArgs.RHIDevice;
+	D3DDevice = GetID3D11DynamicRHI()->RHIGetDevice();
 	return dvpInitD3D11Device(D3DDevice, 0);
 }
 
