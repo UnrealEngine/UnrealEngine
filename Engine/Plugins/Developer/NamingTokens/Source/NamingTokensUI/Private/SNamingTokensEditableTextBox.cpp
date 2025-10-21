@@ -200,6 +200,11 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 		]
 	];
 	
+	if (bSupportInlineEdit)
+	{
+		SetVisibility(EVisibility::HitTestInvisible);
+	}
+
 	OnEditableTextCommitted(TokenizedText.Get(), ETextCommit::Default);
 }
 
@@ -423,7 +428,7 @@ void SNamingTokensEditableTextBox::EnterEditingMode()
 		FSlateApplication::Get().SetKeyboardFocus(EditableText.ToSharedRef());
 		EditableText->SelectAllText();
 
-		EditableText->SetVisibility(EVisibility::Visible);
+		SetVisibility(EVisibility::Visible);
 		DisplayTokenIcon = true;
 		DisplayBorderImage = true;
 	}
@@ -434,7 +439,7 @@ void SNamingTokensEditableTextBox::ExitEditingMode()
 	if (bSupportInlineEdit)
 	{
 		// Update the visibility to more closely match that of a normal read-only text block
-		EditableText->SetVisibility(EVisibility::HitTestInvisible);
+		SetVisibility(EVisibility::HitTestInvisible);
 		DisplayTokenIcon = false;
 		DisplayBorderImage = false;
 	}
@@ -569,9 +574,13 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 			CloseSuggestionDropdown();
 		}
 	}
-	
+
+	ExitEditingMode();
+
 	if (!ValidateTokenizedText(InTokenizedText))
 	{
+		// The invalid text will not be committed, so clear the error message
+		SetError(FText::GetEmpty());
 		return;
 	}
 
@@ -583,13 +592,11 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 	OnTokenizedTextCommitted.ExecuteIfBound(InTokenizedText, InCommitType);
 
 	EvaluateNamingTokens();
-
-	ExitEditingMode();
 }
 
 void SNamingTokensEditableTextBox::UpdateFilters() const
 {
-	if (EditableText.IsValid() && FilterWidget.IsValid() && DropdownAnchor->IsOpen())
+	if (EditableText.IsValid() && FilterWidget.IsValid() && DropdownAnchor.IsValid() && DropdownAnchor->IsOpen())
 	{
 		// Find the text we're typing in between brackets and pass that as a filter to our suggestion drop down.
 

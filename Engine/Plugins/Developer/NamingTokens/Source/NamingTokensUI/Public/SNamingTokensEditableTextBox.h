@@ -114,7 +114,7 @@ public:
 
 		/** 
 		 * If true, the look and feel of the editable textbox will be treated like an inline editable textbox.
-		 * This overrides the DisplayTokenIcon and DisplayBorderImage attributes, as well as the visibility of the child editable textbox widget
+		 * This overrides the DisplayTokenIcon and DisplayBorderImage attributes, as well as the visibility
 		 */
 		SLATE_ARGUMENT(bool, SupportInlineEdit)
 
@@ -333,7 +333,7 @@ private:
 	bool bFullyQualifyGlobalTokenSuggestions = false;
 
 	/** If the widget supports inline editing */
-	bool bSupportInlineEdit = true;
+	bool bSupportInlineEdit = false;
 
 	/** If suggestions are enabled by default. */
 	bool bEnableSuggestionDropdown = true;
