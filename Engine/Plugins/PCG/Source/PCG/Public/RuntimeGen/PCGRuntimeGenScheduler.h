@@ -3,7 +3,6 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "PCGComponent.h"
 #include "Grid/PCGGridDescriptor.h"
 #include "RuntimeGen/PCGRuntimeGenChangeDetection.h"
 
@@ -58,7 +57,7 @@ struct FPCGVirtualTexturePrimingInfo
  * APCGPartitionActors can be created/destroyed on demand or provided by a dynamically growing pool of actors. If
  * enabled, the pool will double in capacity anytime the number of available PAs reaches zero.
  * 
- * Components and PartitionActors created by the Runtime Generation Scheduler should be managed exclusively by the
+ * Execution sources and partition actors created by the Runtime Generation Scheduler should be managed exclusively by the
  * runtime gen scheduling system.
  */
 class FPCGRuntimeGenScheduler
@@ -87,7 +86,7 @@ public:
 #endif
 
 protected:
-	// Grid size, grid coords, original component, local componnent
+	// Grid size, grid coords, original component, local source
 	struct FGridGenerationKey
 	{
 		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent)
@@ -95,7 +94,7 @@ protected:
 		{
 		}
 
-		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent, UPCGComponent* InLocalComponent)
+		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent, IPCGGraphExecutionSource* InLocalComponent)
 			: GridSize(InGridSize)
 			, GridCoords(InGridCoords)
 			, OriginalComponent(InOriginalComponent)
@@ -119,8 +118,8 @@ protected:
 		FIntVector GetGridCoords() const { return GridCoords; }
 		UPCGComponent* GetOriginalComponent() const { return OriginalComponent.ResolveObjectPtr(); }
 
-		UPCGComponent* GetCachedLocalComponent() const { return CachedLocalComponent.Get(); }
-		void SetCachedLocalComponent(UPCGComponent* InComponent) const { CachedLocalComponent = InComponent; }
+		IPCGGraphExecutionSource* GetCachedLocalComponent() const { return CachedLocalComponent.Get(); }
+		void SetCachedLocalComponent(IPCGGraphExecutionSource* InLocalComponent) const { CachedLocalComponent = InLocalComponent; }
 
 		FPCGGridDescriptor GetGridDescriptor() const;
 
@@ -129,8 +128,8 @@ protected:
 		FIntVector GridCoords = FIntVector(0);
 		TObjectKey<UPCGComponent> OriginalComponent;
 
-		// Optional/opportunistic cached local component if one has been created.
-		mutable TWeakObjectPtr<UPCGComponent> CachedLocalComponent;
+		// Optional/opportunistic cached local execution source if one has been created.
+		mutable TWeakInterfacePtr<IPCGGraphExecutionSource> CachedLocalComponent;
 
 		friend uint32 GetTypeHash(const FGridGenerationKey& In)
 		{
@@ -152,9 +151,7 @@ protected:
 	};
 
 	/** Queue nearby components for generation. */
-	void TickQueueComponentsForGeneration(
-		const FTickQueueComponentsForGenerationInputs& Inputs,
-		TMap<FGridGenerationKey, double>& OutComponentsToGenerate);
+	void TickQueueComponentsForGeneration(const FTickQueueComponentsForGenerationInputs& Inputs, TMap<FGridGenerationKey, double>& OutComponentsToGenerate);
 
 	/** Perform immediate cleanup on components that become out of range. */
 	void TickCleanup(const TSet<IPCGGenSourceBase*>& GenSources, const APCGWorldActor* InPCGWorldActor, double InEndTime);
@@ -172,13 +169,13 @@ protected:
 	void CleanupLocalComponents(const APCGWorldActor* InPCGWorldActor);
 
 	/** Cleanup a component and remove it from the GeneratedComponents set. */
-	void CleanupComponent(const FGridGenerationKey& GenerationKey, UPCGComponent* GeneratedComponent);
+	void CleanupComponent(const FGridGenerationKey& GenerationKey, IPCGGraphExecutionSource* GeneratedComponent);
 
 	/** Remove components from the GeneratedComponents set that have been marked for delayed refresh. Fully cleanup any that would be leaked otherwise. */
 	void CleanupDelayedRefreshComponents();
 
 	/** Refresh a generated component. bRemovePartitionActors will also perform a full cleanup of PAs and local components. */
-	void RefreshComponent(UPCGComponent* InComponent, bool bRemovePartitionActors = false);
+	void RefreshComponent(IPCGGraphExecutionSource* InComponent, bool bRemovePartitionActors = false);
 	
 	/** Grabs an empty RuntimeGen PA from the PartitionActorPool and initializes it at the given GridSize and GridCoords. If no PAs are available in the pool,
 	* the pool capacity will double and new PAs will be created.
@@ -198,10 +195,10 @@ private:
 	/** Called on world streaming events. */
 	void OnLevelStreamingStateChanged(UWorld* InWorld, const ULevelStreaming* InLevelStreaming, ULevel* InLevelIfLoaded, ELevelStreamingState InPreviousState, ELevelStreamingState InNewState);
 
-	/** Cleanup a local compnent from the Partition actor. */
-	void CleanupLocalComponent(APCGPartitionActor* PartitionActor, UPCGComponent* LocalComponent);
+	/** Cleanup a local component from the Partition actor. */
+	void CleanupLocalComponent(APCGPartitionActor* PartitionActor, IPCGGraphExecutionSource* LocalComponent);
 
-	/** Cleanup the remaining comopnents that are not part of the GeneratedComponents */
+	/** Cleanup the remaining components that are not part of the GeneratedComponents */
 	void CleanupRemainingComponents(UPCGComponent* InOriginalComponent);
 
 	/** Tracks the generated components managed by the RuntimeGenScheduler. For local components, this generation key will hold the original component.

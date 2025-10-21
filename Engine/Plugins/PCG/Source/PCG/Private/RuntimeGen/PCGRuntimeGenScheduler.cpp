@@ -5,6 +5,7 @@
 
 #include "PCGActorAndComponentMapping.h"
 #include "PCGCommon.h"
+#include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
@@ -912,7 +913,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	const int32 NumGeneratedComponents = GeneratedComponentsArray.Num();
 
 	// Generated Entry Key, Local/Generated Component
-	using PCGComponentToClean = TTuple<FGridGenerationKey, UPCGComponent*>;
+	using PCGComponentToClean = TTuple<FGridGenerationKey, IPCGGraphExecutionSource*>;
 	TArray<PCGComponentToClean, TInlineAllocator<256>> ComponentsToClean;
 	TArray<FGridGenerationKey, TInlineAllocator<16>> InvalidKeys;
 
@@ -971,13 +972,13 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 		// Otherwise, we have a local component.
 		else
 		{
-			UPCGComponent* LocalComponent = GenerationKey.GetCachedLocalComponent();
+			IPCGGraphExecutionSource* LocalComponent = GenerationKey.GetCachedLocalComponent();
 			if (!LocalComponent)
 			{
 				LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
 			}
 
-			APCGPartitionActor* PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(LocalComponent->GetOwner()) : nullptr;
+			APCGPartitionActor* PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(CastChecked<UPCGComponent>(LocalComponent)->GetOwner()) : nullptr;
 			if (!PartitionActor || !OriginalComponent->bActivated)
 			{
 				// Attempt to clean even in failure case to avoid leaking resources.
@@ -986,7 +987,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 				return;
 			}
 
-			const FBox GridBounds = LocalComponent->GetGridBounds();
+			const FBox GridBounds = LocalComponent->GetExecutionState().GetBounds();
 
 			// Only clean up if all generation sources agreed to clean up.
 			if (CheckIfAllGenSourcesWantToCleanup(Policy, GridDescriptor, GridBounds, CleanupRadiusSquared))
@@ -1037,9 +1038,9 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 				continue;
 			}
 
-			UPCGComponent* Component = (Key.GetGridDescriptor().GetHiGenGrid() == EPCGHiGenGrid::Unbounded) ? Key.GetOriginalComponent() : Key.GetCachedLocalComponent();
+			const IPCGGraphExecutionSource* ExecutionSource = (Key.GetGridDescriptor().GetHiGenGrid() == EPCGHiGenGrid::Unbounded) ? Key.GetOriginalComponent() : Key.GetCachedLocalComponent();
 
-			if (Component && Component->IsGenerating())
+			if (ExecutionSource && ExecutionSource->GetExecutionState().IsGenerating())
 			{
 				++NumGenerating;
 			}
@@ -1110,8 +1111,8 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 		else
 		{
 			// Grab local component and PA if they exist already.
-			UPCGComponent* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
-			TObjectPtr<APCGPartitionActor> PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(LocalComponent->GetOwner()) : nullptr;
+			IPCGGraphExecutionSource* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
+			TObjectPtr<APCGPartitionActor> PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(CastChecked<UPCGComponent>(LocalComponent)->GetOwner()) : nullptr;
 
 			if (!LocalComponent || !ensure(PartitionActor))
 			{
@@ -1177,7 +1178,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 				LocalComponent = PartitionActor->GetLocalComponent(OriginalComponent);
 			}
 
-			if (ensure(LocalComponent) && !LocalComponent->IsGenerating())
+			if (ensure(LocalComponent) && !LocalComponent->GetExecutionState().IsGenerating())
 			{
 				if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 				{
@@ -1202,7 +1203,10 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 #endif
 
 				// Force to refresh if the component is already generated.
-				LocalComponent->GenerateLocal(EPCGComponentGenerationTrigger::GenerateAtRuntime, /*bForce=*/true, LocalComponent->GetGenerationGrid(), Dependencies);
+				IPCGGraphExecutionState::FGenerateParams GenerateParams;
+				GenerateParams.Dependencies = MoveTemp(Dependencies);
+
+				LocalComponent->GetExecutionState().Generate(GenerateParams);
 
 				Key.SetCachedLocalComponent(LocalComponent);
 			}
@@ -1504,7 +1508,7 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 		const bool bIsOriginalComponent = GridDescriptor.GetGridSize() == PCGHiGenGrid::UnboundedGridSize();
 
 		// Get the generated component for this key (might be a local component).
-		UPCGComponent* ComponentToCleanup = bIsOriginalComponent ? InOriginalComponent : ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GenerationKey.GetGridCoords(), InOriginalComponent);
+		IPCGGraphExecutionSource* ComponentToCleanup = bIsOriginalComponent ? InOriginalComponent : ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GenerationKey.GetGridCoords(), InOriginalComponent);
 
 		// It is possible for a PartitionActor's LocalComponent to have been cleaned up by the APCGPartitionActor::EndPlay call depending on the order in which actors get called
 		if (ComponentToCleanup)
@@ -1554,7 +1558,7 @@ void FPCGRuntimeGenScheduler::CleanupRemainingComponents(UPCGComponent* InOrigin
 		TSet<TObjectPtr<APCGPartitionActor>> PartitionActors = ActorAndComponentMapping->GetPCGComponentPartitionActorMappings(InOriginalComponent);
 		for (TObjectPtr<APCGPartitionActor> PartitionActor : PartitionActors)
 		{
-			if (UPCGComponent* ComponentToCleanup = PartitionActor->GetLocalComponent(InOriginalComponent))
+			if (IPCGGraphExecutionSource* ComponentToCleanup = PartitionActor->GetLocalComponent(InOriginalComponent))
 			{
 				CleanupLocalComponent(PartitionActor, ComponentToCleanup);
 			}
@@ -1569,7 +1573,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponents(const APCGWorldActor* InPCG
 	check(ActorAndComponentMapping && InPCGWorldActor);
 
 	// Generated Entry Key, Local/Generated Component
-	using PCGComponentToClean = TTuple<FGridGenerationKey, UPCGComponent*>;
+	using PCGComponentToClean = TTuple<FGridGenerationKey, IPCGGraphExecutionSource*>;
 	TArray<PCGComponentToClean, TInlineAllocator<16>> ComponentsToClean;
 
 	TSet<UPCGComponent*> OriginalComponents;
@@ -1596,7 +1600,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponents(const APCGWorldActor* InPCG
 		// Only operate on LocalComponents.
 		if (Grid != EPCGHiGenGrid::Unbounded)
 		{
-			UPCGComponent* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
+			IPCGGraphExecutionSource* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
 			ComponentsToClean.Add({ GenerationKey, LocalComponent });
 		}
 	}
@@ -1626,14 +1630,17 @@ void FPCGRuntimeGenScheduler::OnLevelStreamingStateChanged(UWorld* InWorld, cons
 	}
 }
 
-void FPCGRuntimeGenScheduler::CleanupLocalComponent(APCGPartitionActor* PartitionActor, UPCGComponent* LocalComponent)
+void FPCGRuntimeGenScheduler::CleanupLocalComponent(APCGPartitionActor* PartitionActor, IPCGGraphExecutionSource* LocalComponent)
 {
 	if (!PartitionActor)
 	{
 		return;
 	}
 
-	if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(LocalComponent))
+	IPCGGraphExecutionSource* OriginalExecutionSource = LocalComponent ? LocalComponent->GetExecutionState().GetOriginalSource() : nullptr;
+	UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalExecutionSource);
+
+	if (OriginalComponent)
 	{
 		if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 		{
@@ -1697,7 +1704,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponent(APCGPartitionActor* Partitio
 	}
 }
 
-void FPCGRuntimeGenScheduler::CleanupComponent(const FGridGenerationKey& GenerationKey, UPCGComponent* GeneratedComponent)
+void FPCGRuntimeGenScheduler::CleanupComponent(const FGridGenerationKey& GenerationKey, IPCGGraphExecutionSource* GeneratedComponent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::CleanupComponent);
 
@@ -1719,21 +1726,26 @@ void FPCGRuntimeGenScheduler::CleanupComponent(const FGridGenerationKey& Generat
 	}
 	else // If the GeneratedComponent does exist, we can clean it up.
 	{
-		PartitionActor = Cast<APCGPartitionActor>(GeneratedComponent->GetOwner());
+		PartitionActor = Cast<APCGPartitionActor>(CastChecked<UPCGComponent>(GeneratedComponent)->GetOwner());
 		ensure(PartitionActor || Grid == EPCGHiGenGrid::Unbounded);
 
 		if (Grid == EPCGHiGenGrid::Unbounded)
 		{
-			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread() && GeneratedComponent->GetOwner())
+			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread() && PartitionActor)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] CLEANUP: '%s'"), *GeneratedComponent->GetOwner()->GetActorNameOrLabel());
+				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] CLEANUP: '%s'"), *PartitionActor->GetActorNameOrLabel());
 			}
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
 			++PCGRuntimeGenSchedulerHelpers::Stats.CleanupCallCounter;
 #endif
 
-			GeneratedComponent->CleanupLocalImmediate(/*bRemoveComponents=*/true);
+			IPCGGraphExecutionState::FCleanupParams CleanupParams;
+			CleanupParams.bCleanupLocalSources = false; // Allow local sources to clean up themselves.
+			CleanupParams.bReleaseManagedResources = true;
+			CleanupParams.bImmediate = true;
+
+			GeneratedComponent->GetExecutionState().Cleanup(CleanupParams);
 		}
 	}
 
@@ -1773,8 +1785,8 @@ void FPCGRuntimeGenScheduler::CleanupDelayedRefreshComponents()
 			continue;
 		}
 
-		UPCGComponent* LocalComponent = OriginalComponent ? ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent) : nullptr;
-		APCGPartitionActor* PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(LocalComponent->GetOwner()) : nullptr;
+		IPCGGraphExecutionSource* LocalComponent = OriginalComponent ? ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent) : nullptr;
+		APCGPartitionActor* PartitionActor = LocalComponent ? Cast<APCGPartitionActor>(CastChecked<UPCGComponent>(LocalComponent)->GetOwner()) : nullptr;
 
 		if (LocalComponent && PartitionActor)
 		{
@@ -1798,16 +1810,17 @@ void FPCGRuntimeGenScheduler::CleanupDelayedRefreshComponents()
 	GeneratedComponentsToRemove.Empty();
 }
 
-void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool bRemovePartitionActors)
+void FPCGRuntimeGenScheduler::RefreshComponent(IPCGGraphExecutionSource* InComponent, bool bRemovePartitionActors)
 {
 	if (!InComponent || !ensure(IsInGameThread()))
 	{
 		return;
 	}
 
-	APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(InComponent->GetOwner());
+	IPCGGraphExecutionState& ExecutionState = InComponent->GetExecutionState();
+	APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(CastChecked<UPCGComponent>(InComponent)->GetOwner());
 	const bool bIsLocalComponent = PartitionActor != nullptr;
-	UPCGComponent* OriginalComponent = bIsLocalComponent ? PartitionActor->GetOriginalComponent(InComponent) : InComponent;
+	UPCGComponent* OriginalComponent = Cast<UPCGComponent>(ExecutionState.GetOriginalSource());
 
 	// If we are mid way through setting up an original component, early out from this refresh.
 	if (!OriginalComponent || OriginalComponent == OriginalComponentBeingGenerated)
@@ -1821,9 +1834,9 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 	const bool bLoggingEnabled = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread();
 
 	// Useful because we can run into generation order issues if components are left to continue generating.
-	if (InComponent->IsGenerating())
+	if (ExecutionState.IsGenerating())
 	{
-		InComponent->CancelGeneration();
+		ExecutionState.Cancel();
 	}
 
 	if (!bRemovePartitionActors)
@@ -1840,7 +1853,12 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 			}
 
 			GeneratedComponentsToRemove.Emplace({ PartitionActor->GetPCGGridSize(), PartitionActor->GetGridCoord(), OriginalComponent, bIsLocalComponent ? InComponent : nullptr });
-			InComponent->CleanupLocalImmediate(/*bRemoveComponents=*/false);
+
+			IPCGGraphExecutionState::FCleanupParams CleanupParams;
+			CleanupParams.bReleaseManagedResources = false;
+			CleanupParams.bImmediate = true;
+
+			ExecutionState.Cleanup(CleanupParams);
 		}
 		else
 		{
@@ -1855,22 +1873,29 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 					const FPCGGridDescriptor GridDescriptor = Key.GetGridDescriptor();
 					
 					// TODO - clean up local immediate will have a flag in the future to clean up the local components on its own, so this call to CleanupLocalImmediate will not be required
-					UPCGComponent* LocalComponent = ActorAndComponentMapping->GetLocalComponent(
+					IPCGGraphExecutionSource* LocalComponent = ActorAndComponentMapping->GetLocalComponent(
 						GridDescriptor,
 						Key.GetGridCoords(),
 						OriginalComponent);
 
-					if (bLoggingEnabled && LocalComponent && LocalComponent->GetOwner())
-					{
-						UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] SHALLOW REFRESH LOCAL COMPONENT: '%s'"), *LocalComponent->GetOwner()->GetActorNameOrLabel());
-					}
-
 					if (LocalComponent)
 					{
-						LocalComponent->CleanupLocalImmediate(/*bRemoveComponents=*/false);
+						IPCGGraphExecutionState& LocalExecutionState = LocalComponent->GetExecutionState();
 
+						if (bLoggingEnabled && CastChecked<UPCGComponent>(LocalComponent)->GetOwner())
+						{
+							UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] SHALLOW REFRESH LOCAL COMPONENT: '%s'"), *CastChecked<UPCGComponent>(LocalComponent)->GetOwner()->GetActorNameOrLabel());
+						}
+
+						IPCGGraphExecutionState::FCleanupParams CleanupParams;
+						CleanupParams.bReleaseManagedResources = false;
+						CleanupParams.bImmediate = true;
+
+						LocalExecutionState.Cleanup(CleanupParams);
+
+						// @todo_pcg: Instead of casting to PCGComponent, we should be able to cast to a RuntimeGenExecutionSource which provides this behavior.
 						// We need to make sure that the next time this is generated that it matches the original
-						LocalComponent->SetPropertiesFromOriginal(OriginalComponent);
+						CastChecked<UPCGComponent>(LocalComponent)->SetPropertiesFromOriginal(OriginalComponent);
 					}
 
 					GeneratedComponentsToRemove.Add(Key);
@@ -1884,17 +1909,21 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 					OriginalComponent->IsPartitioned() ? 1 : 0);
 			}
 
-			InComponent->CleanupLocalImmediate(/*bRemoveComponents=*/false);
+			IPCGGraphExecutionState::FCleanupParams CleanupParams;
+			CleanupParams.bReleaseManagedResources = false;
+			CleanupParams.bImmediate = true;
+
+			ExecutionState.Cleanup(CleanupParams);
 		}
 	}
 	else
 	{
 		// Full cleanout path - cleanup existing components and return actors to the pool.
 
-		auto RefreshLocalComponent = [this, OriginalComponent, bLoggingEnabled](UPCGComponent* LocalComponent)
+		auto RefreshLocalComponent = [this, OriginalComponent, bLoggingEnabled](IPCGGraphExecutionSource* LocalComponent)
 		{
 			check(LocalComponent);
-			APCGPartitionActor* PartitionActor = CastChecked<APCGPartitionActor>(LocalComponent->GetOwner());
+			APCGPartitionActor* PartitionActor = CastChecked<APCGPartitionActor>(Cast<UPCGComponent>(LocalComponent)->GetOwner());
 
 			// Find the specific generation key for this component, if it exists, cleanup and generate.
 			FGridGenerationKey LocalComponentKey(PartitionActor->GetPCGGridSize(), PartitionActor->GetGridCoord(), OriginalComponent, LocalComponent);
@@ -1949,7 +1978,7 @@ void FPCGRuntimeGenScheduler::RefreshComponent(UPCGComponent* InComponent, bool 
 				{
 					const FIntVector GridCoords = GenerationKey.GetGridCoords();
 
-					if (UPCGComponent* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent))
+					if (IPCGGraphExecutionSource* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent))
 					{
 						RefreshLocalComponent(LocalComponent);
 					}

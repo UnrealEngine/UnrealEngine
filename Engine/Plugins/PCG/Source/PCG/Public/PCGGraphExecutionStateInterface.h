@@ -33,6 +33,30 @@ using FPCGDynamicTrackingPriority = double;
 class IPCGGraphExecutionState
 {
 public:
+	struct FGenerateParams
+	{
+		/** If the execution source is partitioned, will forward the generate call to its registered local execution sources. */
+		bool bGenerateLocalSources = true;
+
+		/** Dependencies to wait on before the generation can execute. */
+		TArray<FPCGTaskId> Dependencies = {};
+	};
+
+	struct FCleanupParams
+	{
+		/** If the execution source is partitioned, will forward the clean up call to its registered local execution sources. */
+		bool bCleanupLocalSources = true;
+
+		/** Performs a hard release (no re-use) of generated managed resources. */
+		bool bReleaseManagedResources = true;
+
+		/** Performs the cleanup immediately without scheduling. Ignores dependencies. */
+		bool bImmediate = false;
+
+		/** Dependencies to wait on before the cleanup can execute. */
+		TArray<FPCGTaskId> Dependencies = {};
+	};
+
 	virtual ~IPCGGraphExecutionState() = default;
 
 	/** Returns a UPCGData representation of the ExecutionState. */
@@ -86,8 +110,16 @@ public:
 	/** Gets the task ID for the current generation task if it exists. */
 	virtual FPCGTaskId GetGenerationTaskId() const { return InvalidPCGTaskId; }
 
-	/** Requests the execution source to generate only on the specified grid level (all grid levels if EPCGHiGenGrid::Uninitialized). */
+	/** Requests the execution source to generate. */
+	virtual FPCGTaskId Generate(const FGenerateParams& InGenerateParams) { return InvalidPCGTaskId; }
+	FPCGTaskId Generate() { return Generate(FGenerateParams()); }
+
+	UE_DEPRECATED(5.8, "Call/Implement Generate instead.")
 	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) { return InvalidPCGTaskId; }
+
+	/** Requests the execution source to clean up. */
+	virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams) { return InvalidPCGTaskId; }
+	FPCGTaskId Cleanup() { return Cleanup(FCleanupParams()); }
 
 	/** Store data with a resource key that identifies the pin. */
 	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const {}
@@ -150,6 +182,9 @@ public:
 
 	/** Returns a GridDescriptor based on this execution source for the specified grid size. */
 	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const;
+
+	/** Get the HiGen grid this execution source executes on. */
+	virtual EPCGHiGenGrid GetGenerationGrid() const { return EPCGHiGenGrid::Uninitialized; }
 
 	/** Get the size for the HiGen grid this execution source executes on. */
 	virtual uint32 GetGenerationGridSize() const { return PCGHiGenGrid::UninitializedGridSize(); }

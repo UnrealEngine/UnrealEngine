@@ -163,6 +163,12 @@ FPCGGridDescriptor FPCGComponentExecutionState::GetGridDescriptor(uint32 InGridS
 	return Component->GetGridDescriptor(InGridSize);
 }
 
+EPCGHiGenGrid FPCGComponentExecutionState::GetGenerationGrid() const
+{
+	check(Component);
+	return (IsPartitioned() || IsLocalSource()) ? Component->GetGenerationGrid() : EPCGHiGenGrid::Uninitialized;
+}
+
 uint32 FPCGComponentExecutionState::GetGenerationGridSize() const
 {
 	check(Component);
@@ -193,12 +199,43 @@ void FPCGComponentExecutionState::AddToManagedResources(UPCGManagedResource* InR
 	return Component->AddToManagedResources(InResource);
 }
 
+FPCGTaskId FPCGComponentExecutionState::Generate(const FGenerateParams& InGenerateParams)
+{
+	check(Component);
+
+	const EPCGHiGenGrid Grid = InGenerateParams.bGenerateLocalSources ? EPCGHiGenGrid::Uninitialized : GetGenerationGrid();
+	const EPCGComponentGenerationTrigger GenTrigger = IsManagedByRuntimeGenSystem() ? EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
+	return Component->GenerateLocalGetTaskId(GenTrigger, /*bForce=*/true, Grid, InGenerateParams.Dependencies);
+}
+
+// UE_DEPRECATED(5.8)
 FPCGTaskId FPCGComponentExecutionState::GenerateLocalGetTaskId(EPCGHiGenGrid Grid)
 {
-	check(Component)
+	FGenerateParams GenerateParams;
+	GenerateParams.bGenerateLocalSources = Grid == EPCGHiGenGrid::Uninitialized;
 
-	const EPCGComponentGenerationTrigger GenTrigger = IsManagedByRuntimeGenSystem() ? EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
-	return Component->GenerateLocalGetTaskId(GenTrigger, /*bForce=*/true, Grid);
+	return Generate(GenerateParams);
+}
+
+FPCGTaskId FPCGComponentExecutionState::Cleanup(const FCleanupParams& InCleanupParams)
+{
+	check(Component);
+
+	if (InCleanupParams.bImmediate)
+	{
+		Component->CleanupLocalImmediate(InCleanupParams.bReleaseManagedResources, InCleanupParams.bCleanupLocalSources);
+		return InvalidPCGTaskId;
+	}
+
+	// @todo_pcg: There is a difference in behavior for CleanupLocal vs CleanupLocalImmediate, where CleanupLocal cannot be
+	// called on local components directly, and will ALWAYS cleanup local components when called on an original component.
+	if (InCleanupParams.bCleanupLocalSources || IsLocalSource())
+	{
+		UE_LOG(LogPCG, Warning, TEXT("Tried to schedule cleanup on a local execution source. This is not supported, call Cleanup() with bImmediate=true instead."))
+		return InvalidPCGTaskId;
+	}
+
+	return Component->CleanupLocal(InCleanupParams.bReleaseManagedResources, InCleanupParams.Dependencies);
 }
 
 #if WITH_EDITOR
