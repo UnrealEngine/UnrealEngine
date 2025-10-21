@@ -59,7 +59,7 @@ namespace UE::Editor::DataStorage
 		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("HierarchyViewer", InstanceCounter++), TopLevelRowsNode);
 		
 		HeaderRowWidget = SNew( SHeaderRow )
-							.CanSelectGeneratedColumn(true);
+							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
 		
 		TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
 			
