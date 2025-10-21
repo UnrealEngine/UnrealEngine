@@ -39,6 +39,8 @@ void APlatformingPlayerController::BeginPlay()
 
 void APlatformingPlayerController::SetupInputComponent()
 {
+	Super::SetupInputComponent();
+
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
 	{
