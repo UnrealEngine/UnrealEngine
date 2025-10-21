@@ -12,6 +12,8 @@
 class UNiagaraDataChannelHandler_MapBase;
 struct FNDCMapKey;
 
+#define UE_API NIAGARA_API
+
 /*
 Base class for Map entries for NDC Map. 
 Child classes of the NDC Map type should implement their own entry type and implement any needed overrides. 
@@ -235,6 +237,9 @@ class UNiagaraDataChannelHandler_MapBase : public UNiagaraDataChannelHandler
 	virtual void EndFrame(float DeltaTime)override;
 	virtual void Tick(float DeltaTime, ETickingGroup TickGroup) override;
 
+	// TEMP: workaround to avoid dangling components in pool
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 	[[nodiscard]] virtual FNiagaraDataChannelDataPtr FindData(FNDCAccessContextInst& AccessContext, ENiagaraResourceAccess AccessType)override;
 
 	[[nodiscard]] UWorld* GetWorld()const { return OwningWorld->GetWorld(); }
@@ -269,3 +274,5 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UObject> DefaultSystemToSpawn;
 };
+
+#undef UE_API

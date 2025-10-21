@@ -2,6 +2,7 @@
 
 #include "NiagaraDataChannel_Map.h"
 
+#include "HAL/IConsoleManager.h"
 #include "NiagaraDataChannelCommon.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
@@ -18,6 +19,12 @@ namespace NDCMapLocal
 
 	float EntryPoolUnusedCleanTime = 60.0f;
 	static FAutoConsoleVariableRef CVarEntryPoolUnusedCleanTime(TEXT("fx.Niagara.DataChannels.NDCMapBase.FreeUnusedTime"), EntryPoolUnusedCleanTime, TEXT("Time in seconds we keep unused entires in the pool."), ECVF_Default);
+
+	static bool CollectReferencesFromEntryPool = false;
+	static FAutoConsoleVariableRef CollectReferencesFromEntryPoolCVar(
+		TEXT("fx.Niagara.DataChannels.NDCMapBase.CollectReferencesFromEntryPool"),
+		CollectReferencesFromEntryPool,
+		TEXT("Whether to use a workaround to prevent components from being garbage collected while referenced by entry pool"));
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -139,6 +146,19 @@ void UNiagaraDataChannelHandler_MapBase::Tick(float DeltaTime, ETickingGroup Tic
 	{
 		FNDCMapEntry& Entry = EntryPool[It.Value()];
 		Entry.Get().Tick(DeltaTime, TickGroup, OwningWorld, It.Key());
+	}
+}
+
+void UNiagaraDataChannelHandler_MapBase::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+	UNiagaraDataChannelHandler_MapBase* This = static_cast<UNiagaraDataChannelHandler_MapBase*>(InThis);
+	if (NDCMapLocal::CollectReferencesFromEntryPool)
+	{
+		for (FNDCMapEntry& Entry : This->EntryPool)
+		{
+			Collector.AddPropertyReferencesWithStructARO(FNDCMapEntry::StaticStruct(), &Entry, This);
+		}
 	}
 }
 
