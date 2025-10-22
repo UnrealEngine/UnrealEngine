@@ -45,14 +45,19 @@ namespace UE::UAF
 		GeneratorMacro(IUpdate) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendStackTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+	#undef TRAIT_INTERFACE_ENUMERATOR
+
+	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
+		GeneratorMacro(IUpdate) \
+		GeneratorMacro(IGarbageCollection) \
 
 		// Trait required interfaces implementation boilerplate
-#define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
+	#define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
 		GeneratorMacroRequired(IBlendStack) \
 
 		GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendStackRequesterTrait, TRAIT_INTERFACE_ENUMERATOR, TRAIT_REQUIRED_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
-#undef TRAIT_INTERFACE_ENUMERATOR
-#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
+	#undef TRAIT_INTERFACE_ENUMERATOR
+	#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
 
 
 	
@@ -562,5 +567,15 @@ namespace UE::UAF
 				}
 			}
 		}
+	}
+
+	void FBlendStackRequesterTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
+	{
+		IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
+
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+
+		TObjectPtr<const UObject> Object = SharedData->GetObject(Binding);
+		Collector.AddReferencedObject(Object);
 	}
 }

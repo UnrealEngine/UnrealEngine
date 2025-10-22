@@ -238,7 +238,7 @@ namespace UE::UAF
 	 * Example additive trait used to push graphs to a Blend Stack base trait.
 	 * Same behavior as FBlendStackTrait, but as additive (i.e. FBlendStackCoreTrait base + FBlendStackRequesterTrait as additive).
 	 */	
-	struct FBlendStackRequesterTrait : FAdditiveTrait, IUpdate
+	struct FBlendStackRequesterTrait : FAdditiveTrait, IUpdate, IGarbageCollection
 	{
 		DECLARE_ANIM_TRAIT(FBlendStackRequesterTrait, FAdditiveTrait)
 
@@ -246,5 +246,8 @@ namespace UE::UAF
 
 		// IUpdate impl
 		virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
+
+		// IGarbageCollection impl
+		virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
 	};
 }
