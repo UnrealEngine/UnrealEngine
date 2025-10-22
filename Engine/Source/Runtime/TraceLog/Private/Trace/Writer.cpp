@@ -82,6 +82,22 @@ UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, Important | NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(double, StartDateTime)
 UE_TRACE_MINIMAL_EVENT_END()
 
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, BandwidthStats)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, DeltaBytesSent)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, DeltaBytesEmitted)
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, MemoryStats)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(float,	 BlockPoolUsage)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, MemoryUsed)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, BlockPoolAllocated)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, FixedBufferAllocated)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, CacheAllocated)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SharedAllocated)
+UE_TRACE_MINIMAL_EVENT_END()
+
 ////////////////////////////////////////////////////////////////////////////////
 static volatile bool			GInitialized;		// = false;
 FStatistics						GTraceStatistics;	// = {};
@@ -629,7 +645,61 @@ static OnConnectFunc*	GOnConnection = nullptr;
 static OnUpdateFunc*	GOnUpdate = nullptr;
 static FTraceGuid		GSessionGuid; // = {0, 0, 0, 0};
 static FTraceGuid		GTraceGuid; // = {0, 0, 0, 0};
+static const float		GMemoryStatsFrequencySeconds = 1.0f; // Every second
 
+////////////////////////////////////////////////////////////////////////////////
+static void Writer_TraceStats(const FStatistics& InStats)
+{
+#if UE_TRACE_EMIT_STATISTICS
+	static uint64 LastMemoryStatsCycle = 0;
+	static uint64 LastSent = InStats.BytesSent;
+	static uint64 LastTraced = InStats.BytesTraced;
+	static uint64 LastEmitted = InStats.BytesEmitted;
+
+	// Only send stats when there is an actual connection, so we
+	// don't use the tail buffer unnecessarily.
+	if (GDataHandle)
+	{
+		const uint64 CurrentTimeCycle = TimeGetRelativeTimestamp();
+		const float BlockPoolFreeFraction = InStats.BlockPoolAllocatedBlocks ? 
+			float(InStats.BlockPoolFreeBlocks) / float(InStats.BlockPoolAllocatedBlocks) : 1.0f;
+		const float BlockPoolUsage = 1.0f - BlockPoolFreeFraction;
+		const uint32 DeltaEmitted = uint32(InStats.BytesEmitted - LastEmitted);
+		uint32 DeltaSent = uint32(InStats.BytesSent - LastSent);
+		if (InStats.BytesSent < LastSent)
+		{
+			// BytesSent is reset on every new connection
+			DeltaSent = uint32(InStats.BytesSent);
+		}
+
+		// Send bandwidth stats every update
+		UE_TRACE_MINIMAL_LOG($Trace, BandwidthStats, TraceLogChannel)
+			<< BandwidthStats.Cycle(CurrentTimeCycle)
+			<< BandwidthStats.DeltaBytesSent(DeltaSent)
+			<< BandwidthStats.DeltaBytesEmitted(DeltaEmitted);
+
+		// Only send memory stats on configured frequency
+		const float MemoryStatDeltaSeconds = float(CurrentTimeCycle - LastMemoryStatsCycle) / float(TimeGetFrequency());
+		if (MemoryStatDeltaSeconds > GMemoryStatsFrequencySeconds)
+		{
+			UE_TRACE_MINIMAL_LOG($Trace, MemoryStats, TraceLogChannel)
+				<< MemoryStats.Cycle(CurrentTimeCycle)
+				<< MemoryStats.MemoryUsed(InStats.MemoryUsed)
+				<< MemoryStats.BlockPoolAllocated(InStats.BlockPoolAllocated)
+				<< MemoryStats.FixedBufferAllocated(InStats.FixedBufferAllocated)
+				<< MemoryStats.CacheAllocated(InStats.CacheAllocated)
+				<< MemoryStats.SharedAllocated(InStats.SharedBufferAllocated)
+				<< MemoryStats.BlockPoolUsage(BlockPoolUsage);
+
+			LastMemoryStatsCycle = CurrentTimeCycle;
+		}
+	}
+
+	LastSent = InStats.BytesSent;
+	LastTraced = InStats.BytesTraced;
+	LastEmitted = InStats.BytesEmitted;
+#endif
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static void Writer_SendSync()
@@ -852,6 +922,7 @@ static void Writer_WorkerUpdateInternal()
 	Writer_DescribeAnnounce();
 	Writer_UpdateSharedBuffers();
 	Writer_DrainBuffers();
+	Writer_TraceStats(GTraceStatistics);
 	Writer_SendSync();
 
 #if TRACE_PRIVATE_BUFFER_SEND

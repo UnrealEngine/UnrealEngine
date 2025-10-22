@@ -142,3 +142,18 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 #ifndef UE_TRACE_PACKET_VERIFICATION
 #	define UE_TRACE_PACKET_VERIFICATION 0
 #endif
+
+/**
+ * Enable tracking of memory and bandwidth statistics.
+ */
+#ifndef UE_TRACE_STATISTICS_ENABLED
+#	define UE_TRACE_STATISTICS_ENABLED (!(UE_BUILD_SHIPPING || USING_THREAD_SANITISER)) 
+#endif
+
+/**
+ * Enable built in events to send statistics. Enabled by default
+ * when statistics tracking is enabled.
+ */
+#ifndef UE_TRACE_EMIT_STATISTICS
+#	define UE_TRACE_EMIT_STATISTICS UE_TRACE_STATISTICS_ENABLED
+#endif
