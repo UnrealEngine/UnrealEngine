@@ -511,6 +511,8 @@ namespace HordeServer.Compute
 			}
 			catch (AgentRelayException are)
 			{
+				span.SetStatus(Status.Error);
+				span.RecordException(are);
 				throw new ComputeServiceException(are.Message, are) { ShowToUser = true };
 			}
 		}
