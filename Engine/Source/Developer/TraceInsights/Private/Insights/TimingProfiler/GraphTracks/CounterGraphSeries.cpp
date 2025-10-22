@@ -40,8 +40,19 @@ void FCounterGraphSeries::InitFromProvider()
 					{
 						SetName(CounterName);
 					}
-					//bIsTime = (Counter.GetDisplayHint() == TraceServices::CounterDisplayHint_Time);
-					bIsMemory = (Counter.GetDisplayHint() == TraceServices::CounterDisplayHint_Memory);
+					switch(Counter.GetDisplayHint())
+					{
+					case TraceServices::CounterDisplayHint_Memory: 
+						Type = EGraphType::Memory; break;
+					case TraceServices::CounterDisplayHint_Bandwidth: 
+						Type = EGraphType::Bandwidth; break;
+					case TraceServices::CounterDisplayHint_Percent: 
+						Type = EGraphType::Percent; break;
+					// case TraceServices::CounterDisplayHint_Time: 
+					// 	Type = EGraphType::Time; break;
+					default:
+						Type = EGraphType::Dimensionless;
+					}
 					bIsFloatingPoint = Counter.IsFloatingPoint();
 				});
 		}
@@ -52,52 +63,66 @@ void FCounterGraphSeries::InitFromProvider()
 
 FString FCounterGraphSeries::FormatValue(double Value) const
 {
-	if (bIsTime)
+	switch(Type)
 	{
-		return FormatTimeAuto(Value);
-	}
-	else if (bIsMemory)
-	{
-		const int64 MemValue = static_cast<int64>(Value);
-		if (MemValue > 0)
-		{
-			if (MemValue < 1024)
+		case EGraphType::Time:
+			return FormatTimeAuto(Value);
+			break;
+
+		case EGraphType::Memory:
 			{
-				return FString::Printf(TEXT("%s bytes"), *FText::AsNumber(MemValue).ToString());
+				const int64 MemValue = static_cast<int64>(Value);
+				if (MemValue == 0)
+				{
+					return TEXT("0");
+				}
+				if (MemValue < 1024)
+				{
+					return FString::Printf(TEXT("%s bytes"), *FText::AsNumber(MemValue).ToString());
+				}
+				else
+				{
+					FNumberFormattingOptions FormattingOptions;
+					FormattingOptions.MaximumFractionalDigits = 2;
+					return FString::Printf(TEXT("%s (%s bytes)"), *FText::AsMemory(MemValue, &FormattingOptions).ToString(), *FText::AsNumber(MemValue).ToString());
+				}
 			}
-			else
+			break;
+
+		case EGraphType::Bandwidth:
+			{
+				if (Value > 1024.0)
+				{
+					FNumberFormattingOptions FormattingOptions;
+					FormattingOptions.MaximumFractionalDigits = 2;
+					return FString::Printf(TEXT("%s/s"), *FText::AsMemory(static_cast<int64>(Value), &FormattingOptions).ToString());
+				}
+				else
+				{
+					return FString::Printf(TEXT("%s bytes/s"), *FText::AsNumber(Value).ToString());
+				}
+			}
+			break;
+
+		case EGraphType::Percent:
 			{
 				FNumberFormattingOptions FormattingOptions;
 				FormattingOptions.MaximumFractionalDigits = 2;
-				return FString::Printf(TEXT("%s (%s bytes)"), *FText::AsMemory(MemValue, &FormattingOptions).ToString(), *FText::AsNumber(MemValue).ToString());
+				return FText::AsPercent(Value).ToString();
 			}
-		}
-		else if (MemValue == 0)
-		{
-			return TEXT("0");
-		}
-		else
-		{
-			if (-MemValue < 1024)
+			break;
+
+		default:
+			if (bIsFloatingPoint)
 			{
-				return FString::Printf(TEXT("-%s bytes"), *FText::AsNumber(-MemValue).ToString());
+				return FString::Printf(TEXT("%g"), Value);
 			}
 			else
 			{
-				FNumberFormattingOptions FormattingOptions;
-				FormattingOptions.MaximumFractionalDigits = 2;
-				return FString::Printf(TEXT("-%s (-%s bytes)"), *FText::AsMemory(-MemValue, &FormattingOptions).ToString(), *FText::AsNumber(-MemValue).ToString());
+				const int64 Int64Value = static_cast<int64>(Value);
+				return FText::AsNumber(Int64Value).ToString();
 			}
-		}
-	}
-	else if (bIsFloatingPoint)
-	{
-		return FString::Printf(TEXT("%g"), Value);
-	}
-	else
-	{
-		const int64 Int64Value = static_cast<int64>(Value);
-		return FText::AsNumber(Int64Value).ToString();
+			break;
 	}
 }
 

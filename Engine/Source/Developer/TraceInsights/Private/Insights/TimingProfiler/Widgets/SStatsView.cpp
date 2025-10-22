@@ -2014,21 +2014,36 @@ void SStatsView::RebuildTree(bool bResync)
 			StatsNodes.Reserve(CounterCount);
 			StatsNodesIdMap.Reserve(CounterCount);
 
-			const FName MemoryGroup(TEXT("Memory"));
-			const FName MiscFloatGroup(TEXT("Misc_double"));
-			const FName MiscInt64Group(TEXT("Misc_int64"));
 
 			// Add nodes only for new counters.
 			uint32 CounterIndex = PreviousNodeCount;
-			CountersProvider.EnumerateCounters([this, &CounterIndex, MemoryGroup, MiscFloatGroup, MiscInt64Group](uint32 CounterId, const TraceServices::ICounter& Counter)
+			CountersProvider.EnumerateCounters([this, &CounterIndex](uint32 CounterId, const TraceServices::ICounter& Counter)
 			{
+				auto DeduceGroup = [](const TraceServices::ICounter& Counter)
+				{
+					static const FName MemoryGroup(TEXT("Memory"));
+					static const FName BandwidthGroup(TEXT("Bandwidth"));
+					static const FName PercentGroup(TEXT("Percent"));
+					static const FName MiscFloatGroup(TEXT("Misc_double"));
+					static const FName MiscInt64Group(TEXT("Misc_int64"));
+
+					switch (Counter.GetDisplayHint())	
+					{
+					case TraceServices::CounterDisplayHint_Memory:
+						return MemoryGroup;
+					case TraceServices::CounterDisplayHint_Bandwidth:
+						return BandwidthGroup;
+					case TraceServices::CounterDisplayHint_Percent:
+						return PercentGroup;
+					}
+					return Counter.IsFloatingPoint() ? MiscFloatGroup : MiscInt64Group;
+				};
+
 				FStatsNodePtr NodePtr = StatsNodesIdMap.FindRef(CounterId);
 				if (!NodePtr)
 				{
 					FName Name(Counter.GetName());
-					const FName Group = Counter.GetGroup() ? Counter.GetGroup() :
-										((Counter.GetDisplayHint() == TraceServices::CounterDisplayHint_Memory) ? MemoryGroup :
-										  Counter.IsFloatingPoint() ? MiscFloatGroup : MiscInt64Group);
+					const FName Group = Counter.GetGroup() ? Counter.GetGroup() : DeduceGroup(Counter);
 					const EStatsNodeType Type = EStatsNodeType::Counter;
 					const EStatsNodeDataType DataType = Counter.IsFloatingPoint() ? EStatsNodeDataType::Double : EStatsNodeDataType::Int64;
 					NodePtr = MakeShared<FStatsNode>(CounterId, Name, Group, Type, DataType);

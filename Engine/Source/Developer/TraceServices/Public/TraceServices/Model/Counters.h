@@ -14,6 +14,8 @@ enum ECounterDisplayHint
 {
 	CounterDisplayHint_None,
 	CounterDisplayHint_Memory,
+	CounterDisplayHint_Bandwidth,
+	CounterDisplayHint_Percent,
 };
 
 enum class ECounterOpType : uint8

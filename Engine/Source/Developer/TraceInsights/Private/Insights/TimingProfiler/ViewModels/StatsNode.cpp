@@ -97,107 +97,151 @@ struct FStatsNodeMetaGroupName
 {
 	static const FName Time;
 	static const FName Memory;
+	static const FName Bandwidth;
+	static const FName Percent;
 };
 
 const FName FStatsNodeMetaGroupName::Time(TEXT("Time"));
 const FName FStatsNodeMetaGroupName::Memory(TEXT("Memory"));
+const FName FStatsNodeMetaGroupName::Bandwidth(TEXT("Bandwidth"));
+const FName FStatsNodeMetaGroupName::Percent(TEXT("Percent"));
+static const FText NAText = LOCTEXT("AggregatedStatsNA", "N/A");
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const FText FStatsNode::FormatAggregatedStatsValue(double ValueDbl, int64 ValueInt, bool bForTooltip) const
 {
-	if (AggregatedStats.Count > 0)
+	if (AggregatedStats.Count == 0)
 	{
-		if (GetDataType() == EStatsNodeDataType::Double)
+		return NAText;
+	}
+
+	if (GetDataType() == EStatsNodeDataType::Double)
+	{
+		//TODO: if (GetDisplayHint() == FStatsNodeDisplayHint::Seconds)
+		if (GetMetaGroupName() == FStatsNodeMetaGroupName::Time)
 		{
-			//TODO: if (GetDisplayHint() == FStatsNodeDisplayHint::Seconds)
-			if (GetMetaGroupName() == FStatsNodeMetaGroupName::Time)
+			if (bForTooltip)
 			{
-				if (bForTooltip)
-				{
-					return FText::FromString(FormatTimeAuto(ValueDbl, 2));
-				}
-				else
-				{
-					return FText::FromString(FormatTimeAuto(ValueDbl, 1));
-				}
+				return FText::FromString(FormatTimeAuto(ValueDbl, 2));
 			}
 			else
 			{
-				FNumberFormattingOptions FormattingOptions;
-				FormattingOptions.MaximumFractionalDigits = bForTooltip ? 12 : 6;
-				return FText::AsNumber(ValueDbl, &FormattingOptions);
+				return FText::FromString(FormatTimeAuto(ValueDbl, 1));
+			}
+		}
+		else if (GetMetaGroupName() == FStatsNodeMetaGroupName::Percent)
+		{
+			FNumberFormattingOptions FormattingOptions;
+			FormattingOptions.MaximumFractionalDigits = 2;
+			return FText::Format(LOCTEXT("Counter_FractionValueFmt", "{0}"), FText::AsPercent(ValueDbl, &FormattingOptions));
+		}
+		else if (GetMetaGroupName() == FStatsNodeMetaGroupName::Bandwidth)
+		{
+			FNumberFormattingOptions FormattingOptions;
+			FormattingOptions.MaximumFractionalDigits = 2;
+			if (ValueInt < 1024)
+			{
+				return FText::Format(LOCTEXT("Counter_BwValueFmt1", "{0} B/s"), FText::AsNumber(ValueDbl, &FormattingOptions));
+			}
+			else
+			{
+				// @note AsMemory only support integer values
+				return FText::Format(LOCTEXT("Counter_BwValueFmt2", "{0}/s"), FText::AsMemory(ValueInt, &FormattingOptions));
 			}
 		}
 		else
-		if (GetDataType() == EStatsNodeDataType::Int64)
 		{
-			//TODO: if (GetDisplayHint() == FStatsNodeDisplayHint::Bytes)
-			if (GetMetaGroupName() == FStatsNodeMetaGroupName::Memory)
+			FNumberFormattingOptions FormattingOptions;
+			FormattingOptions.MaximumFractionalDigits = bForTooltip ? 12 : 6;
+			return FText::AsNumber(ValueDbl, &FormattingOptions);
+		}
+	} // EStatsNodeDataType::Double
+	else if (GetDataType() == EStatsNodeDataType::Int64)
+	{
+		//TODO: if (GetDisplayHint() == FStatsNodeDisplayHint::Bytes)
+		if (GetMetaGroupName() == FStatsNodeMetaGroupName::Memory)
+		{
+			if (ValueInt > 0)
 			{
-				if (ValueInt > 0)
+				if (bForTooltip)
 				{
-					if (bForTooltip)
+					if (ValueInt < 1024)
 					{
-						if (ValueInt < 1024)
-						{
-							return FText::Format(LOCTEXT("Counter_MemValueFmt1", "{0} bytes"), FText::AsNumber(ValueInt));
-						}
-						else
-						{
-							FNumberFormattingOptions FormattingOptions;
-							FormattingOptions.MaximumFractionalDigits = 2;
-							return FText::Format(LOCTEXT("Counter_MemValueFmt2", "{0} ({1} bytes)"), FText::AsMemory(ValueInt, &FormattingOptions), FText::AsNumber(ValueInt));
-						}
+						return FText::Format(LOCTEXT("Counter_MemValueFmt1", "{0} bytes"), FText::AsNumber(ValueInt));
 					}
 					else
 					{
 						FNumberFormattingOptions FormattingOptions;
-						FormattingOptions.MaximumFractionalDigits = 1;
-						return FText::AsMemory(ValueInt, &FormattingOptions);
+						FormattingOptions.MaximumFractionalDigits = 2;
+						return FText::Format(LOCTEXT("Counter_MemValueFmt2", "{0} ({1} bytes)"), FText::AsMemory(ValueInt, &FormattingOptions), FText::AsNumber(ValueInt));
 					}
-				}
-				else if (ValueInt == 0)
-				{
-					return FText::FromString(TEXT("0"));
 				}
 				else
 				{
-					if (bForTooltip)
+					FNumberFormattingOptions FormattingOptions;
+					FormattingOptions.MaximumFractionalDigits = 1;
+					return FText::AsMemory(ValueInt, &FormattingOptions);
+				}
+			}
+			else if (ValueInt == 0)
+			{
+				return FText::FromString(TEXT("0"));
+			}
+			else
+			{
+				if (bForTooltip)
+				{
+					if (-ValueInt < 1024)
 					{
-						if (-ValueInt < 1024)
-						{
-							return FText::Format(LOCTEXT("Counter_NegMemValueFmt1", "-{0} bytes"), FText::AsNumber(-ValueInt));
-						}
-						else
-						{
-							FNumberFormattingOptions FormattingOptions;
-							FormattingOptions.MaximumFractionalDigits = 2;
-							return FText::Format(LOCTEXT("Counter_NegMemValueFmt2", "-{0} (-{1} bytes)"), FText::AsMemory(-ValueInt, &FormattingOptions), FText::AsNumber(-ValueInt));
-						}
+						return FText::Format(LOCTEXT("Counter_NegMemValueFmt1", "-{0} bytes"), FText::AsNumber(-ValueInt));
 					}
 					else
 					{
 						FNumberFormattingOptions FormattingOptions;
-						FormattingOptions.MaximumFractionalDigits = 1;
-						return FText::Format(LOCTEXT("Counter_NegMemValueFmt3", "-{0}"), FText::AsMemory(-ValueInt, &FormattingOptions));
+						FormattingOptions.MaximumFractionalDigits = 2;
+						return FText::Format(LOCTEXT("Counter_NegMemValueFmt2", "-{0} (-{1} bytes)"), FText::AsMemory(-ValueInt, &FormattingOptions), FText::AsNumber(-ValueInt));
 					}
 				}
+				else
+				{
+					FNumberFormattingOptions FormattingOptions;
+					FormattingOptions.MaximumFractionalDigits = 1;
+					return FText::Format(LOCTEXT("Counter_NegMemValueFmt3", "-{0}"), FText::AsMemory(-ValueInt, &FormattingOptions));
+				}
+			}
+		}
+		else if (GetMetaGroupName() == FStatsNodeMetaGroupName::Bandwidth)
+		{
+			FNumberFormattingOptions FormattingOptions;
+			FormattingOptions.MaximumFractionalDigits = 2;
+			if (ValueInt < 1024)
+			{
+				return FText::Format(LOCTEXT("Counter_BwValueFmt1", "{0} B/s"), FText::AsNumber(ValueInt));
 			}
 			else
 			{
-				return FText::AsNumber(ValueInt);
+				return FText::Format(LOCTEXT("Counter_BwValueFmt2", "{0}/s"), FText::AsMemory(ValueInt, &FormattingOptions));
 			}
 		}
-	}
+		else
+		{
+			return FText::AsNumber(ValueInt);
+		}
+	} // EStatsNodeDataType::Int64
 
-	return LOCTEXT("AggregatedStatsNA", "N/A");
+	return NAText;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const FText FStatsNode::GetTextForAggregatedStatsSum(bool bForTooltip) const
 {
+	// It doesn't make sense to print sum values for bandwidth or fractional values
+	if (GetMetaGroupName() == FStatsNodeMetaGroupName::Bandwidth || GetMetaGroupName() == FStatsNodeMetaGroupName::Percent)
+	{
+		return NAText;
+	}
 	return FormatAggregatedStatsValue(AggregatedStats.DoubleStats.Sum, AggregatedStats.Int64Stats.Sum, bForTooltip);
 }
 
