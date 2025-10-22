@@ -89,7 +89,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	}
 
 	UWorld* World = InContext->ExecutionSource->GetExecutionState().GetWorld();
-	ULevel* Level = World ? World->PersistentLevel : nullptr;
+	ULevel* Level = World ? World->PersistentLevel.Get() : nullptr;
 
 	if (!Level)
 	{
