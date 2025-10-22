@@ -89,7 +89,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 	}
 
 	UWorld* World = InContext->ExecutionSource->GetExecutionState().GetWorld();
-	ULevel* Level = World ? World->GetCurrentLevel() : nullptr;
+	ULevel* Level = World ? World->PersistentLevel : nullptr;
 
 	if (!Level)
 	{
@@ -97,13 +97,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 		return true;
 	}
 
-	// Currently only support transient editor world.
-	if (!ensure(InContext->ExecutionSource->GetExecutionState().GetWorld()->IsGameWorld()))
-	{
-		return true;
-	}
-
-	// Must be outer'd to level - so pick same level as pcg component.
+	// Must be outer'd to level - so pick world persistent level.
 	UFastGeoContainer* FastGeo = FPCGContext::NewObject_AnyThread<UFastGeoContainer>(InContext, Level);
 
 	const FString DebugName = ExecutionSource->GetExecutionState().GetDebugName();

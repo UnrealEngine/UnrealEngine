@@ -956,7 +956,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		{
 			if (UWorld* World = InContext->ExecutionSource.IsValid() ? InContext->ExecutionSource->GetExecutionState().GetWorld() : nullptr)
 			{
-				bCreateComponentless = World->IsGameWorld();
+				bCreateComponentless = true;
 			}
 		}
 

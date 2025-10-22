@@ -163,7 +163,7 @@ UFastGeoWorldSubsystem::~UFastGeoWorldSubsystem()
 
 bool UFastGeoWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
-	return FFastGeoStreamingModule::IsFastGeoEnabled() && (WorldType == EWorldType::Game || WorldType == EWorldType::PIE);
+	return FFastGeoStreamingModule::IsFastGeoEnabled() && Super::DoesSupportWorldType(WorldType);
 }
 
 void UFastGeoWorldSubsystem::PostInitialize()
@@ -171,7 +171,7 @@ void UFastGeoWorldSubsystem::PostInitialize()
 	Super::PostInitialize();
 
 	UWorld* World = GetWorld();
-	if (World->IsPartitionedWorld())
+	if (World->IsPartitionedWorld() && World->IsGameWorld())
 	{
 		World->OnAllLevelsChanged().AddUObject(this, &UFastGeoWorldSubsystem::OnUpdateLevelStreaming);
 		World->OnAddLevelToWorldExtension().AddUObject(this, &UFastGeoWorldSubsystem::OnAddLevelToWorldExtension);
@@ -193,24 +193,31 @@ void UFastGeoWorldSubsystem::PostInitialize()
 void UFastGeoWorldSubsystem::Deinitialize()
 {
 	UWorld* World = GetWorld();
-	World->OnAllLevelsChanged().RemoveAll(this);
-	World->OnAddLevelToWorldExtension().RemoveAll(this);
-	World->OnRemoveLevelFromWorldExtension().RemoveAll(this);
-	FWorldDelegates::LevelComponentsUpdated.RemoveAll(this);
-	FWorldDelegates::LevelComponentsCleared.RemoveAll(this);
-#if DO_CHECK
-	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
-	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
-#endif
-	FLevelStreamingDelegates::OnLevelStreamingStateChanged.Remove(Handle_OnLevelStreamingStateChanged);
-	FLevelStreamingDelegates::OnLevelBeginMakingVisible.Remove(Handle_OnLevelBeginAddToWorld);
-	FLevelStreamingDelegates::OnLevelBeginMakingInvisible.Remove(Handle_OnLevelBeginRemoveFromWorld);
-	Handle_OnLevelStreamingStateChanged.Reset();
-	Handle_OnLevelBeginAddToWorld.Reset();
-	Handle_OnLevelBeginRemoveFromWorld.Reset();
 
-	World->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->GetForEachHLODObjectInCellEvent().Remove(Handle_OnForEachHLODObjectInCell);
-	Handle_OnForEachHLODObjectInCell.Reset();
+	if (World->IsGameWorld())
+	{
+		World->OnAllLevelsChanged().RemoveAll(this);
+		World->OnAddLevelToWorldExtension().RemoveAll(this);
+		World->OnRemoveLevelFromWorldExtension().RemoveAll(this);
+		FWorldDelegates::LevelComponentsUpdated.RemoveAll(this);
+		FWorldDelegates::LevelComponentsCleared.RemoveAll(this);
+#if DO_CHECK
+		FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+		FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
+#endif
+		FLevelStreamingDelegates::OnLevelStreamingStateChanged.Remove(Handle_OnLevelStreamingStateChanged);
+		FLevelStreamingDelegates::OnLevelBeginMakingVisible.Remove(Handle_OnLevelBeginAddToWorld);
+		FLevelStreamingDelegates::OnLevelBeginMakingInvisible.Remove(Handle_OnLevelBeginRemoveFromWorld);
+		Handle_OnLevelStreamingStateChanged.Reset();
+		Handle_OnLevelBeginAddToWorld.Reset();
+		Handle_OnLevelBeginRemoveFromWorld.Reset();
+
+		if (Handle_OnForEachHLODObjectInCell.IsValid())
+		{
+			World->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->GetForEachHLODObjectInCellEvent().Remove(Handle_OnForEachHLODObjectInCell);
+			Handle_OnForEachHLODObjectInCell.Reset();
+		}
+	}
 
 	Super::Deinitialize();
 }

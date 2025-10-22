@@ -122,6 +122,14 @@ void FFastGeoAsyncRenderStateJobQueue::Tick(bool bForceWaitCompletion)
 	// Flush all queued jobs
 	Launch();
 
+#if WITH_EDITOR
+	// In non-game worlds make sure event is triggered as OnUpdateLevelStreamingDone isn't called
+	if (!Scene->GetWorld()->IsGameWorld())
+	{
+		TriggerIsReadyToRunAsyncTasksEvent();
+	}
+#endif
+
 	// Wait for tasks if the world is inside a blocking load
 	if (bForceWaitCompletion || Scene->GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>()->IsWaitingForCompletion())
 	{

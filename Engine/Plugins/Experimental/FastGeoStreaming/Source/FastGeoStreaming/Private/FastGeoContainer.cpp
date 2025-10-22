@@ -180,7 +180,6 @@ void UFastGeoContainer::Register()
 		++RegistrationEpoch;
 		PendingCreate.Reset();
 
-		check(GetWorld()->IsGameWorld());
 #if WITH_EDITOR
 		// In PIE we need to initialize dynamic properties as there's no serialization
 		InitializeDynamicProperties(true);
