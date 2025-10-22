@@ -83,6 +83,15 @@ namespace Chaos
 		// Set Object State.
 		CHAOS_API EObjectStateType GetObjectState_External() const;
 		CHAOS_API void SetObjectState_External(EObjectStateType State);
+		
+		CHAOS_API ESleepType GetSleepType_External() const;
+		CHAOS_API void SetSleepType_External(const ESleepType SleepType);
+
+		CHAOS_API bool GetDisabled_External() const;
+		CHAOS_API void SetDisabled_External(const bool Disabled);
+
+		CHAOS_API bool GetGravityEnabled_External() const;
+		CHAOS_API void SetGravityEnabled_External(const bool Enabled);
 
 		// Explicitly wake the physics object. The wakes the physics object if it is sleeping and resets any sleep state (whether awake or sleeping)
 		CHAOS_API void Wake_External();

@@ -286,6 +286,109 @@ namespace Chaos
 		);
 	}
 
+	ESleepType FClusterUnionPhysicsProxy::GetSleepType_External() const
+	{
+		if (!ensure(Particle_External))
+		{
+			return ESleepType::MaterialSleep;
+		}
+
+		return Particle_External->SleepType();
+	}
+
+	void FClusterUnionPhysicsProxy::SetSleepType_External(const ESleepType SleepType)
+	{
+		if (!Solver || !ensure(Particle_External))
+		{
+			return;
+		}
+
+		Solver->EnqueueCommandImmediate(
+			[this, SleepType]() mutable
+			{
+				if (Particle_Internal)
+				{
+					if (Particle_Internal->SleepType() != SleepType)
+					{
+						if (FPBDRigidsEvolutionGBF* Evolution = GetEvolution(this))
+						{
+							Evolution->SetParticleSleepType(Particle_Internal, SleepType);
+						}
+					}
+				}
+			}
+		);
+	}
+
+	bool FClusterUnionPhysicsProxy::GetDisabled_External() const
+	{
+		if (!ensure(Particle_External))
+		{
+			return false;
+		}
+				
+		return Particle_External->Disabled();
+	}
+
+	void FClusterUnionPhysicsProxy::SetDisabled_External(const bool Disabled)
+	{
+		if (!Solver || !ensure(Particle_External))
+		{
+			return;
+		}
+
+		Solver->EnqueueCommandImmediate(
+			[this, Disabled]() mutable
+			{
+				if (Particle_Internal)
+				{
+					if (Particle_Internal->Disabled() != Disabled)
+					{
+						if (FPBDRigidsEvolutionGBF* Evolution = GetEvolution(this))
+						{
+							if (Disabled)
+							{
+								Evolution->DisableParticle(Particle_Internal);
+							}
+							else
+							{
+								Evolution->EnableParticle(Particle_Internal);
+							}
+						}
+					}
+				}
+			}
+		);
+	}
+
+	bool FClusterUnionPhysicsProxy::GetGravityEnabled_External() const
+	{
+		if (!ensure(Particle_External))
+		{
+			return false;
+		}
+
+		return Particle_External->GravityEnabled();
+	}
+
+	void FClusterUnionPhysicsProxy::SetGravityEnabled_External(const bool Enabled)
+	{
+		if (!Solver || !ensure(Particle_External))
+		{
+			return;
+		}
+
+		Solver->EnqueueCommandImmediate(
+			[this, Enabled]() mutable
+			{
+				if (Particle_Internal)
+				{
+					Particle_Internal->SetGravityEnabled(Enabled);
+				}
+			}
+		);
+	}
+	
 	void FClusterUnionPhysicsProxy::Wake_External()
 	{
 		if (!Solver || !ensure(Particle_External))

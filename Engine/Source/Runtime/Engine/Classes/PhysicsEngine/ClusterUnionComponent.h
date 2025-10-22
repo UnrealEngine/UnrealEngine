@@ -366,6 +366,18 @@ public:
 
 	virtual void OnChildToParentUpdated(UPrimitiveComponent* ChangedComponent, const FLocalBonesToTransformMap& PerBoneChildToParent, const FTransform& NewTransform, TArray<TTuple<UPrimitiveComponent*, FTransform>>* OutNewComponents) {}
 
+	ENGINE_API virtual void SetDisabled(const bool Disabled);
+	ENGINE_API virtual bool GetDisabled() const;
+	
+	ENGINE_API virtual void SetSleepType(const Chaos::ESleepType SleepType);
+	ENGINE_API virtual Chaos::ESleepType GetSleepType() const;
+	
+	ENGINE_API virtual void SetRigidState(const Chaos::EObjectStateType ObjectState);
+	ENGINE_API virtual Chaos::EObjectStateType GetRigidState() const;
+
+	ENGINE_API virtual void SetGravityEnabled(const bool Enabled);
+	ENGINE_API virtual bool GetGravityEnabled() const;
+	
 protected:
 
 	ENGINE_API void BroadcastComponentAddedEvents(UPrimitiveComponent* ChangedComponent, const TArray<FClusterUnionBoneData>& BoneIds, bool bIsNew, const TArray<FClusterUnionBoneData>& RemovedBoneIDs);
@@ -373,8 +385,6 @@ protected:
 
 	Chaos::FClusterUnionPhysicsProxy* GetPhysicsProxy() const { return PhysicsProxy; }
 	Chaos::FClusterUnionPhysicsProxy* GetPhysicsProxy() { return PhysicsProxy; }
-
-	ENGINE_API virtual void SetRigidState(Chaos::EObjectStateType ObjectState);
 
 	// We need to keep track of the mapping of primitive components to physics objects.
 	// This way we know the right physics objects to pass when removing the component (because
