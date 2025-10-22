@@ -237,9 +237,6 @@ class UNiagaraDataChannelHandler_MapBase : public UNiagaraDataChannelHandler
 	virtual void EndFrame(float DeltaTime)override;
 	virtual void Tick(float DeltaTime, ETickingGroup TickGroup) override;
 
-	// TEMP: workaround to avoid dangling components in pool
-	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-
 	[[nodiscard]] virtual FNiagaraDataChannelDataPtr FindData(FNDCAccessContextInst& AccessContext, ENiagaraResourceAccess AccessType)override;
 
 	[[nodiscard]] UWorld* GetWorld()const { return OwningWorld->GetWorld(); }
@@ -260,6 +257,7 @@ protected:
 	/** The index of the currently initializing entry to help handle re-entrant calls to FindData from spawned systems. */
 	FNDCMapEntry* CurrentlyInitializingEntry = nullptr;
 
+	UPROPERTY(transient)
 	TArray<FNDCMapEntry> EntryPool;
 	
 	/** Currently Active Entries in EntryPool. Map of Entries by FNDCKey that we generate from an Access Context inside GenerateKey. Child classes can generate the key however they need and so we can easily subdivide the NDC internal data with this single map. */
@@ -269,7 +267,8 @@ protected:
 	TArray<int32> FreeEntries;
 
 	/** Mapping from spawned handler systems back to their owning entry. Allows faster access when handler systems are accessing the NDC. */
-	TMap<UNiagaraComponent*, int32> SpawnedComponentsToActiveEntry;
+	UPROPERTY(transient)
+	TMap<TObjectPtr<UNiagaraComponent>, int32> SpawnedComponentsToActiveEntry;
 
 	UPROPERTY()
 	TObjectPtr<UObject> DefaultSystemToSpawn;
