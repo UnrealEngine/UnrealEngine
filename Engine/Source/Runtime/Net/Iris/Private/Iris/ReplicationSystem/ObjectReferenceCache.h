@@ -31,6 +31,13 @@ namespace UE::Net
 namespace UE::Net::Private
 {
 
+struct FObjectReferenceCacheParams
+{
+	bool bAuthority = false;
+	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
+	FNetRefHandleSerialToObject NetRefHandleSerialToObject;
+};
+
 // A lot of code in this class is extracted from the re-factored GUIDCache/ClientPackageMap and must be kept up to sync once they are submitted
 // Hopefully we can merge parts of this back together later on
 
@@ -40,7 +47,7 @@ public:
 
 	FObjectReferenceCache();
 
-	void Init(bool bAuthority);
+	void Init(const FObjectReferenceCacheParams& Params);
 
 	// Determine if the object is dynamic
 	bool IsDynamicObject(const UObject* Object) const;
@@ -263,6 +270,9 @@ private:
 
 	/** Set of packages that are currently pending async loads, referenced by package name. */
 	TMap<FName, FPendingAsyncLoadRequest> PendingAsyncLoadRequests;
+
+	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
+	FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 
 	// $TODO: $IRIS: Stats support
 #if 0

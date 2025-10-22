@@ -33,7 +33,7 @@ struct FGameplayAbilityTargetingLocationInfoNetSerializer
 	struct FQuantizedData
 	{
 		// Keep TargetingLocationInfo first. It simplifies things.
-		alignas(16) uint8 TargetingLocationInfo[192 - 1];
+		alignas(16) uint8 TargetingLocationInfo[208];
 
 		uint8 LocationType;
 	};

@@ -192,12 +192,9 @@ void FNetRefHandleManager::GrowNetChunkedArrayBuffers(FInternalNetRefIndex Inter
 	OnNetChunkedArrayIncrease.Broadcast(HighestNetChunkedArrayInternalIndex);
 }
 
-uint64 FNetRefHandleManager::GetNextNetRefHandleId(uint64 HandleId) const
+uint64 FNetRefHandleManager::GetNextNetRefHandleSerial(uint64 HandleId) const
 {
-	// Since we use the lowest bit in the index to indicate if the handle is static or dynamic we cannot use all bits as the index
-	constexpr uint64 NetHandleIdIndexBitMask = (1ULL << (FNetRefHandle::IdBits - 1)) - 1;
-
-	uint64 NextHandleId = (HandleId + 1) & NetHandleIdIndexBitMask;
+	uint64 NextHandleId = (HandleId + 1) % FNetRefHandle::MaxSerial;
 	if (NextHandleId == 0)
 	{
 		++NextHandleId;
@@ -338,10 +335,19 @@ bool FNetRefHandleManager::HasInstanceProtocol(FInternalNetRefIndex InternalInde
 
 FNetRefHandle FNetRefHandleManager::AllocateNetRefHandle(bool bIsStatic)
 {
-	uint64& NextHandleId = bIsStatic ? NextStaticHandleIndex : NextDynamicHandleIndex;
+	uint64& NextHandleSerial = bIsStatic ? NextStaticHandleIndex : NextDynamicHandleIndex;
 
-	const uint64 NewHandleId = MakeNetRefHandleId(NextHandleId, bIsStatic);
-	FNetRefHandle NewHandle = MakeNetRefHandle(NewHandleId, ReplicationSystemId);
+	FNetRefHandle NewHandle = AllocateNetRefHandleFromSerial(NextHandleSerial, bIsStatic);
+
+	// Bump NextHandleSerial
+	NextHandleSerial = GetNextNetRefHandleSerial(NextHandleSerial);
+
+	return NewHandle;
+}
+
+FNetRefHandle FNetRefHandleManager::AllocateNetRefHandleFromSerial(uint64 Serial, bool bIsStatic)
+{
+	FNetRefHandle NewHandle = MakeNetRefHandleFromSerial(Serial, bIsStatic, ReplicationSystemId);
 
 	// Verify that the handle is free
 	if (RefHandleToInternalIndex.Contains(NewHandle))
@@ -350,9 +356,6 @@ FNetRefHandle FNetRefHandleManager::AllocateNetRefHandle(bool bIsStatic)
 
 		return FNetRefHandle();
 	}
-
-	// Bump NextHandleId
-	NextHandleId = GetNextNetRefHandleId(NextHandleId);
 
 	return NewHandle;
 }
@@ -1165,20 +1168,16 @@ void FNetRefHandleManager::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 }
 
-uint64 FNetRefHandleManager::MakeNetRefHandleId(uint64 Id, bool bIsStatic)
-{
-	return (Id << 1U) | (bIsStatic ? 1U : 0U);
-}
-
 FNetRefHandle FNetRefHandleManager::MakeNetRefHandle(uint64 Id, uint32 ReplicationSystemId)
 {
-	check((Id & FNetRefHandle::IdMask) == Id);
+	check(Id <= FNetRefHandle::MaxId);
 	check(ReplicationSystemId < FNetRefHandle::MaxReplicationSystemId);
 
 	FNetRefHandle Handle;
 
-	Handle.Id = Id;
-	Handle.ReplicationSystemId = ReplicationSystemId + 1U;
+	Handle.Fields.Static = Id & 1;
+	Handle.Fields.Serial = Id >> 1;
+	Handle.Fields.ReplicationSystemId = ReplicationSystemId + 1U;
 
 	return Handle;
 }
@@ -1186,12 +1185,26 @@ FNetRefHandle FNetRefHandleManager::MakeNetRefHandle(uint64 Id, uint32 Replicati
 FNetRefHandle FNetRefHandleManager::MakeNetRefHandleFromId(uint64 Id)
 {
 	// This is called on the receiving end when deserializing replicated objects. We don't want to crash on bit stream errors leading to invalid handle IDs being read.
-	ensure((Id & FNetRefHandle::IdMask) == Id);
+	ensure(Id <= FNetRefHandle::MaxId);
 
 	FNetRefHandle Handle;
 
-	Handle.Id = Id;
-	Handle.ReplicationSystemId = 0U;
+	Handle.Fields.Static = Id & 1;
+	Handle.Fields.Serial = Id >> 1;
+	Handle.Fields.ReplicationSystemId = 0U;
+
+	return Handle;
+}
+
+FNetRefHandle FNetRefHandleManager::MakeNetRefHandleFromSerial(uint64 Serial, bool bIsStatic, uint32 ReplicationSystemId)
+{
+	check(Serial <= FNetRefHandle::MaxSerial);
+
+	FNetRefHandle Handle;
+
+	Handle.Fields.Static = bIsStatic;
+	Handle.Fields.Serial = Serial;
+	Handle.Fields.ReplicationSystemId = ReplicationSystemId + 1U;
 
 	return Handle;
 }

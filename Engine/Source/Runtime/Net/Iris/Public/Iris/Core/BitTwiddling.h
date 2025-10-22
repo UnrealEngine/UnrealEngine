@@ -105,4 +105,20 @@ T GetLeastSignificantBit(const T Value)
 	return LeastSignificantBit;
 }
 
+/** Return the largest unsigned value that can be stored in BitCount numbers of bits. */
+constexpr inline uint64 LargestBitValueForBits(uint64 BitCount)
+{
+	if (BitCount == 0)
+	{
+		return 0ULL;
+	}
+
+	if (BitCount > 64)
+	{
+		return ~0ULL;
+	}
+
+	return ~0ULL >> (64 - BitCount);
+}
+
 }

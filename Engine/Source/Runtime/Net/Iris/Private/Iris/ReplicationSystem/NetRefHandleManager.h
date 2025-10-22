@@ -177,8 +177,12 @@ public:
 
 	static FNetRefHandle MakeNetRefHandle(uint64 Id, uint32 ReplicationSystemId);
 	static FNetRefHandle MakeNetRefHandleFromId(uint64 Id);
+	static FNetRefHandle MakeNetRefHandleFromSerial(uint64 Serial, bool bIsStatic, uint32 ReplicationSystemId);
 
-	// Returns a valid handle if the wanted handle can be allocated
+	// Returns a valid handle using a bespoke identifier.
+	FNetRefHandle AllocateNetRefHandleFromSerial(uint64 Serial, bool bIsStatic);
+
+	// Returns a valid handle using an internally generated identifier.
 	FNetRefHandle AllocateNetRefHandle(bool bIsStatic);
 
 	// Create local Net Object
@@ -420,8 +424,7 @@ private:
 	/** Clear the status of all internal bit arrays when an internal index is put back in the free list */
 	void ClearStateForFreedInternalIndex(FInternalNetRefIndex FreedInternalIndex);
 
-	static uint64 MakeNetRefHandleId(uint64 Seed, bool bIsStatic);
-	uint64 GetNextNetRefHandleId(uint64 HandleIndex) const;
+	uint64 GetNextNetRefHandleSerial(uint64 HandleIndex) const;
 
 	// Get the next free internal index, returns InvalidInternalIndex if a free one cannot be found
 	FInternalNetRefIndex GetNextFreeInternalIndex() const;

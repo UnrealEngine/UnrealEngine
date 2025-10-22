@@ -7503,6 +7503,28 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 			Params.InitialNetRefHandleIndex = GInitialNetworkId;
 		}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		Params.ObjectToNetRefHandleSerial.BindLambda([](const TObjectPtr<const UObject>& ObjectPtr)
+		{
+			const FRemoteObjectId RemoteObjectId = ObjectPtr.GetRemoteId();
+			const uint64 RemoteObjectIdValue = RemoteObjectId.GetIdNumber();
+
+			// Shift away the reserved bit in FRemoteObjectId so we're just left with the server id and serial number
+			// which will be embedded in the NetRefHandle serial.
+			const uint64 Serial = (RemoteObjectIdValue >> 1);
+
+			return Serial;
+		});
+
+		// Disabled until the calling code in Iris has been transactionalized.
+		/*Params.NetRefHandleSerialToObject.BindLambda([](const uint64 Serial)
+		{
+			const FRemoteObjectId RemoteObjectId = FRemoteObjectId::CreateFromInt(Serial).GetLocalized();
+			TObjectPtr<UObject> RemoteObjectPtr = TObjectPtr<UObject>(FObjectPtr(RemoteObjectId));
+			return RemoteObjectPtr;
+		});*/
+#endif
+
 		SetReplicationSystem(UE::Net::FReplicationSystemFactory::CreateReplicationSystem(Params));
 	}
 	else

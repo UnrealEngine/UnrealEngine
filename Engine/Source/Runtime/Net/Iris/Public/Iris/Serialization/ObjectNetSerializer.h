@@ -58,7 +58,7 @@ UE_NET_DECLARE_SERIALIZER(FScriptInterfaceNetSerializer, IRISCORE_API);
 // in specific cases of forwarding net serializers.
 struct FObjectNetSerializerQuantizedReferenceStorage
 {
-	alignas(8) uint8 Storage[24];
+	alignas(8) uint8 Storage[32];
 };
 
 }

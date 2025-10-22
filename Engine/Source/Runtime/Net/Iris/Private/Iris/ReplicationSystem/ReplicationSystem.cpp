@@ -292,7 +292,13 @@ public:
 		// Init replication bridge
 		ReplicationSystemInternal.GetReplicationBridge()->Initialize(ReplicationSystem);
 
-		ReplicationSystemInternal.GetObjectReferenceCache().Init(ReplicationSystem->IsServer());
+		{
+			FObjectReferenceCacheParams InitParams;
+			InitParams.bAuthority = ReplicationSystem->IsServer();
+			InitParams.ObjectToNetRefHandleSerial = Params.ObjectToNetRefHandleSerial;
+			InitParams.NetRefHandleSerialToObject = Params.NetRefHandleSerialToObject;
+			ReplicationSystemInternal.GetObjectReferenceCache().Init(InitParams);
+		}
 
 		// Init custom packagemap we use for capturing references for backwards compatible NetSerializers
 		{
@@ -2172,7 +2178,8 @@ TSharedPtr<UE::Net::Private::FObjectReferenceCache> FReplicationSystemFactory::G
 		SharedObjectReferenceCache = MakeShared<UE::Net::Private::FObjectReferenceCache>();
 
 		// It's assumed that the shared object reference cache will be used by client replication systems.
-		SharedObjectReferenceCache->Init(false);
+		UE::Net::Private::FObjectReferenceCacheParams InitParams;
+		SharedObjectReferenceCache->Init(InitParams);
 	}
 
 	return SharedObjectReferenceCache;

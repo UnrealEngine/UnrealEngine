@@ -170,6 +170,28 @@ public:
 
 		/** Configure the replication system as a proxy. */
 		UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
+
+		/** 
+		 * Map a UObject pointer to the unique serial field in a NetRefHandle. 
+		 *
+		 * This delegate is called when assigning a NetRefHandle to an object being
+		 * registered for replication.
+		 *
+		 * Assumes there's a one-to-one mapping between UObjects registered
+		 * for replication and the serial field in NetRefHandle.
+		 * 
+		 * If left unset, Iris uses an internal incrementing counter to assign
+		 * a value to the NetRefHandle serial field.
+		 */
+		UE::Net::FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
+
+		/** 
+		 * Map a unique serial field from a NetRefHandle to a UObject pointer.
+		 *
+		 * Assumes there's a one-to-one mapping between UObjects registered
+		 * for replication and the serial field in NetRefHandle.
+		 */
+		UE::Net::FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 	};
 
 	/** @return The unique ID of the ReplicationSystem. */

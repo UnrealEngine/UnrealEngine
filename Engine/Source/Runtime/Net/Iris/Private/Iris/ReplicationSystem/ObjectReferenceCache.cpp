@@ -120,9 +120,11 @@ FObjectReferenceCache::FObjectReferenceCache()
 	SetAsyncLoadMode(EAsyncLoadMode::UseCVar);
 }
 
-void FObjectReferenceCache::Init(bool bAuthority)
+void FObjectReferenceCache::Init(const FObjectReferenceCacheParams& Params)
 {
-	bIsAuthority = bAuthority;
+	bIsAuthority = Params.bAuthority;
+	ObjectToNetRefHandleSerial = Params.ObjectToNetRefHandleSerial;
+	NetRefHandleSerialToObject = Params.NetRefHandleSerialToObject;
 }
 
 bool FObjectReferenceCache::SupportsObjectInternal(const UObject* Object) const
@@ -425,7 +427,16 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	}
 	else
 	{
-		NetRefHandle = NetRefHandleManager.AllocateNetRefHandle(bIsStatic);
+		if (ObjectToNetRefHandleSerial.IsBound())
+		{
+			TObjectPtr<const UObject> ObjectPtr(Object);
+			const uint64 Serial = ObjectToNetRefHandleSerial.Execute(ObjectPtr);
+			NetRefHandle = NetRefHandleManager.AllocateNetRefHandleFromSerial(Serial, bIsStatic);
+		}
+		else
+		{
+			NetRefHandle = NetRefHandleManager.AllocateNetRefHandle(bIsStatic);
+		}
 	}
 
 	check(NetRefHandle.IsValid());
@@ -1173,8 +1184,18 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 			// If both path and handle is valid this is a reference to an object with a relative path.
 			if (Reference.GetRefHandle().IsValid())
 			{
-				bool bLocalMustBeMapped = false;
-				UObject* ReplicatedOuter = ResolveObjectReferenceHandleInternal(Reference.GetRefHandle(), ResolveContext, bLocalMustBeMapped);
+				UObject* ReplicatedOuter = nullptr;
+
+				if (NetRefHandleSerialToObject.IsBound())
+				{
+					ReplicatedOuter = NetRefHandleSerialToObject.Execute(Reference.GetRefHandle().GetSerial());
+				}
+
+				if (ReplicatedOuter == nullptr)
+				{
+					bool bLocalMustBeMapped = false;
+					ReplicatedOuter = ResolveObjectReferenceHandleInternal(Reference.GetRefHandle(), ResolveContext, bLocalMustBeMapped);
+				}
 				ResolvedObject = ReplicatedOuter ? StaticFindObject(UObject::StaticClass(), ReplicatedOuter, ToCStr(ObjectPath), EFindObjectFlags::None) : nullptr;
 
 				if (ResolvedObject == nullptr)

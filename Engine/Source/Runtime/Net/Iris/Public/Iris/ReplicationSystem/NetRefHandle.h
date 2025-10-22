@@ -4,8 +4,13 @@
 
 #include "CoreTypes.h"
 #include "Iris/IrisConfig.h"
+#include "Iris/Core/BitTwiddling.h"
 #include "Containers/StringFwd.h"
 #include "Templates/TypeHash.h"
+
+#ifndef UE_NET_IRIS_NETREFHANDLE_SERIAL_SIZE
+	#define UE_NET_IRIS_NETREFHANDLE_SERIAL_SIZE 53
+#endif
 
 // Forward declarations
 class FString;
@@ -28,55 +33,59 @@ public:
 	inline static FNetRefHandle GetInvalid() { return FNetRefHandle(); }
 
 private:
-	enum { InvalidValue = 0 };
-	enum { IdBits = 54 };
-	enum { ReplicationSystemIdBits = 10 };
+	static constexpr uint64 InvalidValue = 0;
+	static constexpr uint64 StaticBits = 1;
+	static constexpr uint64 SerialBits = UE_NET_IRIS_NETREFHANDLE_SERIAL_SIZE;
+	static constexpr uint64 IdBits = (StaticBits + SerialBits);
+	static constexpr uint64 ReplicationSystemIdBits = 10;
+
+	static_assert(IdBits <= 64, "The number of bits representing the FNetRefHandle id cannot be greater than 64-bits");
 
 public:
 
-	static constexpr uint64 MaxReplicationSystemId = (1ULL << ReplicationSystemIdBits) - 1;
+	static constexpr uint64 MaxReplicationSystemId = UE::Net::LargestBitValueForBits(ReplicationSystemIdBits);
 	static constexpr uint64 MaxReplicationSystemCount = MaxReplicationSystemId + 1;
+	static constexpr uint64 MaxId = UE::Net::LargestBitValueForBits(IdBits);
+	static constexpr uint64 MaxSerial = UE::Net::LargestBitValueForBits(SerialBits);
 
-	FNetRefHandle() : Value(InvalidValue) {}
-
-	uint64 GetId() const { return Id; }
-	uint32 GetReplicationSystemId() const { check(ReplicationSystemId != 0); return (uint32)(ReplicationSystemId - 1); }
-	bool IsValid() const { return Value != InvalidValue; }
+	uint64 GetId() const { return (Fields.Serial << 1) | (Fields.Static & 1); }
+	uint64 GetSerial() const { return Fields.Serial; }
+	uint32 GetReplicationSystemId() const { check(Fields.ReplicationSystemId != 0); return (uint32)(Fields.ReplicationSystemId - 1); }
+	bool IsValid() const { return Fields.Serial != InvalidValue; }
 
 	/** Does the handle know which ReplicationSystem it is related to. */
-	bool IsCompleteHandle() const { return Value != InvalidValue && ReplicationSystemId != 0U; }
+	bool IsCompleteHandle() const { return Fields.Serial != InvalidValue && Fields.ReplicationSystemId != 0U; }
 
 	/** Static handles have ODD Id's */
-	bool IsStatic() const { return Id & StaticIdMask; }
+	bool IsStatic() const { return Fields.Static; }
 
 	/** Dynamic handles have EVEN Id's */
 	bool IsDynamic() const { return IsValid() && !IsStatic(); }
 
-	bool operator==(const FNetRefHandle& Other)const { return Id == Other.Id; }
-	bool operator<(const FNetRefHandle& Other)const { return Id < Other.Id; }
-	bool operator!=(const FNetRefHandle& Other)const { return Id != Other.Id; }
+	bool operator==(const FNetRefHandle& Other)const { return GetId() == Other.GetId(); }
+	bool operator<(const FNetRefHandle& Other)const { return GetId() < Other.GetId(); }
+	bool operator!=(const FNetRefHandle& Other)const { return GetId() != Other.GetId(); }
 
 	IRISCORE_API FString ToString() const;
 	IRISCORE_API FString ToCompactString() const;
 
-	static bool FullCompare(FNetRefHandle A, FNetRefHandle B) { return A.Value == B.Value; }
+	static bool FullCompare(FNetRefHandle A, FNetRefHandle B) 
+	{
+		return A.Fields.Static == B.Fields.Static &&
+			A.Fields.Serial == B.Fields.Serial &&
+			A.Fields.ReplicationSystemId == B.Fields.ReplicationSystemId;
+	}
 	
 private:
 	friend uint32 GetTypeHash(const FNetRefHandle& Handle);
 	friend Private::FNetRefHandleManager;
 
-	static constexpr uint64 StaticIdMask = 1;
-	static constexpr uint64 IdMask = (1ULL << IdBits) - 1;
-
-	union 
+	struct
 	{
-		struct
-		{
-			uint64 Id : IdBits;										// Id, lowest bit indicates if the handle is static or dynamic
-			uint64 ReplicationSystemId : ReplicationSystemIdBits;	// ReplicationSystemId, when running in pie, we track the owning instance
-		};
-		uint64 Value;
-	};
+		uint64 Static : StaticBits = InvalidValue;
+		uint64 Serial : SerialBits = InvalidValue;
+		uint64 ReplicationSystemId : ReplicationSystemIdBits = InvalidValue;
+	} Fields;
 };
 
 inline uint32 GetTypeHash(const FNetRefHandle& Handle)

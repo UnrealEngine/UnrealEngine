@@ -365,7 +365,8 @@ public:
 	friend struct UE::Net::FRemoteObjectIdNetSerializer;
 	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
 	friend struct FUObjectItem;
-	friend class FNetGUIDCache;	
+	friend class FNetGUIDCache;
+	friend class UNetDriver;
 private:
 	
 	static bool IsAssetInternal(UObjectBase* InObject, EInternalObjectFlags InInitialFlags);

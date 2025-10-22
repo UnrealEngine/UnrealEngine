@@ -15,7 +15,7 @@ namespace UE::Net
 {
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-constexpr SIZE_T GetGameplayEffectContextNetSerializerSafeQuantizedSize() { return 512; }
+constexpr SIZE_T GetGameplayEffectContextNetSerializerSafeQuantizedSize() { return 528; }
 #else
 constexpr SIZE_T GetGameplayEffectContextNetSerializerSafeQuantizedSize() { return 496; }
 #endif

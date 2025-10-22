@@ -39,7 +39,7 @@ struct FFieldPathNetSerializer
 	// Types
 	struct FQuantizedType
 	{
-		alignas(8) uint8 QuantizedStruct[40];
+		alignas(8) uint8 QuantizedStruct[48];
 	};
 
 	typedef FFieldPathForNetSerializer SourceType;
