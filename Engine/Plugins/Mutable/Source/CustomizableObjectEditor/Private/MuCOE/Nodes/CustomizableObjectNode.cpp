@@ -15,7 +15,6 @@
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 #include "Toolkits/ToolkitManager.h"
-#include "EDGraph/EdGraph.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNode)
 

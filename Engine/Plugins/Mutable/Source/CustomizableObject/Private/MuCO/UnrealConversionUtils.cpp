@@ -1008,7 +1008,7 @@ namespace UnrealConversionUtils
 
 				if (!SkeletalMesh->NeedCPUData(LODIndex))
 				{
-					UE_LOG(LogMutable, Error, TEXT("Unabel to read LOD %d Data from the CPU. Enable bAllowCPUAccess on the Skeletal Mesh %s."), LODIndex, *SkeletalMesh->GetName());
+					UE_LOG(LogMutable, Error, TEXT("Unable to read LOD %d Data from the CPU. Enable bAllowCPUAccess on the Skeletal Mesh %s."), LODIndex, *SkeletalMesh->GetName());
 					return;
 				}
 					
