@@ -109,6 +109,7 @@ namespace UE::StateTree::ExecutionContext::Private
 			return Number;
 	}
 
+	// @todo: should use const TConstArrayView instead
 	template<typename FrameType>
 	FrameType* FindExecutionFrame(FActiveFrameID FrameID, const TArrayView<FrameType> Frames, const TArrayView<FrameType> TemporaryFrames)
 	{
@@ -952,9 +953,31 @@ FStateTreeExecutionFrame& FStateTreeExecutionContext::FSelectStateResult::MakeAn
 
 	constexpr bool bIsGlobalFrame = true;
 	FStateTreeExecutionFrame& ExecFrame = MakeAndAddTemporaryFrame(FrameID, FrameHandle, bIsGlobalFrame);
+	check(ExecFrame.StateTree == OtherFrame.StateTree);
+
 	ExecFrame.ExternalDataBaseIndex = OtherFrame.ExternalDataBaseIndex;
-	ExecFrame.GlobalParameterDataHandle = OtherFrame.GlobalParameterDataHandle;
+
+	// new frame is global frame
+	ExecFrame.GlobalInstanceDataFrameID = ExecFrame.FrameID;
 	ExecFrame.GlobalInstanceIndexBase = OtherFrame.GlobalInstanceIndexBase;
+
+	ExecFrame.GlobalParameterDataHandle = OtherFrame.GlobalParameterDataHandle;
+	if (ExecFrame.GlobalParameterDataHandle.HasValidIndex())
+	{
+		// Global Parameter is a state parameter living within parent frame with different state tree
+		ExecFrame.GlobalParameterDataFrameID = OtherFrame.GlobalParameterDataFrameID;
+	}
+	else
+	{
+		// Global Parameter is root global parameter and new frame is global frame
+		ExecFrame.GlobalParameterDataFrameID = ExecFrame.FrameID;
+	}
+	ExecFrame.GlobalParameterIndexBase = OtherFrame.GlobalParameterIndexBase;
+
+	// new frame could be a subtree, but it's always standalone.
+	ExecFrame.StateParameterDataHandle = ExecFrame.StateTree->GetStateFromHandle(ExecFrame.RootState)->ParameterDataHandle;
+	ExecFrame.StateParameterDataFrameID = ExecFrame.FrameID;
+	
 	// Don't stop globals.
 	ExecFrame.bHaveEntered = OtherFrame.bHaveEntered;
 	OtherFrame.bHaveEntered = false;
@@ -1437,7 +1460,14 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	constexpr bool bIsGlobalFrame = true;
 	FStateTreeExecutionFrame& InitFrame = SelectStateResult->MakeAndAddTemporaryFrame(InitFrameID, InitFrameHandle, bIsGlobalFrame);
 	InitFrame.ExecutionRuntimeIndexBase = FStateTreeIndex16(Storage.AddExecutionRuntimeData(GetOwner(), InitFrameHandle));
+
 	InitFrame.GlobalParameterDataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::GlobalParameterData);
+	InitFrame.GlobalParameterDataFrameID = InitFrameID;
+
+	InitFrame.GlobalInstanceDataFrameID = InitFrameID;
+
+	InitFrame.StateParameterDataHandle = InitFrame.StateTree->GetStateFromHandle(InitFrame.RootState)->ParameterDataHandle;
+	InitFrame.StateParameterDataFrameID = InitFrameID;
 
 	if (!CollectActiveExternalData(SelectStateResult->TemporaryFrames))
 	{
@@ -2282,7 +2312,8 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 	const UStruct* NextStateParameterDataStruct = nullptr;
 	FStateTreeDataHandle NextStateParameterDataHandle = FStateTreeDataHandle::Invalid;
 
-	FStateTreeDataHandle CurrentGlobalParameterDataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::GlobalParameterData);
+	// start from Root Global Parameter. Update to state parameter if we encounter any linked asset state.
+	FStateTreeIndex16 CurrentGlobalParameterIndexBase = FStateTreeIndex16::Invalid;
 	if (Args)
 	{
 		FActiveFrameID CurrentFrameID;
@@ -2292,10 +2323,11 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 		for (int32 SelectedStateIndex = 0; SelectedStateIndex < Args->SelectedStates.Num(); ++SelectedStateIndex)
 		{
 			const FActiveState& SelectedState = Args->SelectedStates[SelectedStateIndex];
-
+			const FStateTreeExecutionFrame* ParentFrame = nullptr;
 			// Global
 			if (SelectedState.GetFrameID() != CurrentFrameID)
 			{
+				ParentFrame = FindExecutionFrame(CurrentFrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(Args->TemporaryFrames));
 				CurrentFrameID = SelectedState.GetFrameID();
 				CurrentFrame = Exec.FindActiveFrame(CurrentFrameID);
 
@@ -2317,8 +2349,10 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 					{
 						// Point to the parameter block set by linked state.
 						check(NextStateParameterDataStruct == CurrentStateTree->GetDefaultParameters().GetPropertyBagStruct());
-						CurrentGlobalParameterDataHandle = NextStateParameterDataHandle;
 						NextStateParameterDataHandle = FStateTreeDataHandle::Invalid; // Mark as used.
+
+						check(ParentFrame);
+						CurrentGlobalParameterIndexBase = ParentFrame->ActiveInstanceIndexBase;
 					}
 
 					const int32 BaseIndex = InstanceStructs.Num();
@@ -2351,9 +2385,11 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 
 				CurrentFrameBaseIndex = InstanceStructs.Num();
 
-				CurrentFrame->GlobalParameterDataHandle = CurrentGlobalParameterDataHandle;
-				CurrentFrame->GlobalInstanceIndexBase = FStateTreeIndex16(CurrentGlobalInstanceIndexBase);
 				CurrentFrame->ActiveInstanceIndexBase = FStateTreeIndex16(CurrentFrameBaseIndex);
+
+				CurrentFrame->GlobalInstanceIndexBase = FStateTreeIndex16(CurrentGlobalInstanceIndexBase);
+				CurrentFrame->GlobalParameterIndexBase = CurrentGlobalParameterIndexBase;
+				CurrentFrame->StateParameterIndexBase = CurrentFrame->ActiveInstanceIndexBase;
 			}
 
 			// State Params and Nodes
@@ -2380,7 +2416,6 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 						{
 							// Parameters are not set by a linked state, create instance data.
 							InstanceStructs[CurrentFrameBaseIndex + CurrentState->ParameterDataHandle.GetIndex()] = ParamsInstanceData;
-							CurrentFrame->StateParameterDataHandle = CurrentState->ParameterDataHandle;
 							bCanHaveTempData = true;
 						}
 						else
@@ -2390,7 +2425,9 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 							const UStruct* StateParameterDataStruct = Params ? Params->Parameters.GetPropertyBagStruct() : nullptr;
 							check(NextStateParameterDataStruct == StateParameterDataStruct);
 
-							CurrentFrame->StateParameterDataHandle = NextStateParameterDataHandle;
+							check(ParentFrame);
+							CurrentFrame->StateParameterIndexBase = ParentFrame->ActiveInstanceIndexBase;
+
 							NextStateParameterDataHandle = FStateTreeDataHandle::Invalid; // Mark as used.
 
 							// This state will not instantiate parameter data, so we don't care about the temp data either.
@@ -2531,7 +2568,7 @@ FStateTreeDataView FStateTreeExecutionContext::MoveTemporaryToInstance(const FSt
 			return TempData ? &TempData->Instance : nullptr;
 		};
 
-	FStateTreeDataView Struct = UE::StateTree::InstanceData::GetDataView(Storage, nullptr, nullptr, CurrentFrame, Handle.ToStructSource());
+	FStateTreeDataView Struct = UE::StateTree::InstanceData::GetDataView(Storage, nullptr, CurrentFrame, Handle.ToStructSource());
 	FInstancedStruct* Source = FindInstanceTempData(CurrentFrame.FrameID, Handle);
 
 	if (Struct.IsValid())
@@ -2622,7 +2659,7 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 
 		if (UE::StateTree::InstanceData::Private::IsActiveInstanceHandleSourceValid(Storage, CurrentFrame, Handle))
 		{
-			return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+			return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, CurrentFrame, Handle);
 		}
 	}
 
@@ -2631,7 +2668,7 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 		return nullptr;
 
 	default:
-		return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+		return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, CurrentFrame, Handle);
 	}
 }
 
@@ -2947,7 +2984,7 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 	}
 
 	default:
-		return UE::StateTree::InstanceData::Private::IsHandleSourceValid(Storage, ParentFrame, CurrentFrame, Handle);
+		return UE::StateTree::InstanceData::Private::IsHandleSourceValid(Storage, CurrentFrame, Handle);
 	}
 
 	return false;
@@ -3001,7 +3038,7 @@ FStateTreeDataView FStateTreeExecutionContext::GetTemporaryDataView(const FState
 		return {};
 
 	default:
-		return UE::StateTree::InstanceData::Private::GetTemporaryDataView(Storage, ParentFrame, CurrentFrame, Handle);
+		return UE::StateTree::InstanceData::Private::GetTemporaryDataView(Storage, CurrentFrame, Handle);
 	}
 }
 
@@ -7363,25 +7400,28 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 	const bool bIsNewFrame = SelectedFrame == nullptr;
 	if (bIsNewFrame)
 	{
-		// Note. Adding to TemporaryFrame can invalidate TargetFrame.
-		FStateTreeIndex16 ExternalDataBaseIndex;
-		FStateTreeDataHandle GlobalParameterDataHandle;
-		FStateTreeIndex16 GlobalInstanceIndexBase;
-		{
-			const FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
-			check(NextFrame);
-			ExternalDataBaseIndex = NextFrame->ExternalDataBaseIndex;
-			GlobalParameterDataHandle = NextFrame->GlobalParameterDataHandle;
-			GlobalInstanceIndexBase = NextFrame->GlobalInstanceIndexBase;
-		}
-
 		constexpr bool bIsGlobalFrame = false;
 		FStateTreeExecutionFrame& NewFrame = OutSelectionResult->MakeAndAddTemporaryFrame(FActiveFrameID(Storage.GenerateUniqueId()), LinkStateFrameHandle, bIsGlobalFrame);
-		NewFrame.ExternalDataBaseIndex = ExternalDataBaseIndex;
-		NewFrame.GlobalInstanceIndexBase = GlobalInstanceIndexBase;
+
+		// Note. Adding to TemporaryFrame can invalidate ParentFrame.
+		const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+		check(NextParentFrame);
+
+		NewFrame.ExternalDataBaseIndex = NextParentFrame->ExternalDataBaseIndex;
+
+		NewFrame.GlobalInstanceDataFrameID = NextParentFrame->GlobalInstanceDataFrameID;
+		NewFrame.GlobalInstanceIndexBase = NextParentFrame->GlobalInstanceIndexBase;
+
+		NewFrame.GlobalParameterDataHandle = NextParentFrame->GlobalParameterDataHandle;
+		NewFrame.GlobalParameterDataFrameID = NextParentFrame->GlobalParameterDataFrameID;
+		NewFrame.GlobalParameterIndexBase = NextParentFrame->GlobalParameterIndexBase;
+
+		// Points to the linked state's state parameter
+		NewFrame.StateParameterDataHandle = TargetState.ParameterDataHandle;
+		NewFrame.StateParameterDataFrameID = NextParentFrame->FrameID;
+		NewFrame.StateParameterIndexBase = NextParentFrame->ActiveInstanceIndexBase;
+
 		NewFrame.ExecutionRuntimeIndexBase = FStateTreeIndex16(Storage.AddExecutionRuntimeData(GetOwner(), LinkStateFrameHandle));
-		NewFrame.StateParameterDataHandle = TargetState.ParameterDataHandle; // Temporary allocated earlier if did not exists.
-		NewFrame.GlobalParameterDataHandle = GlobalParameterDataHandle;
 
 		SelectedFrame = &NewFrame;
 	}
@@ -7542,14 +7582,26 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 			return false;
 		}
 
-		FStateTreeExecutionFrame& NewFrame = OutSelectionResult->MakeAndAddTemporaryFrame(FActiveFrameID(Storage.GenerateUniqueId()), LinkStateFrameHandle, true);
+		constexpr bool bIsGlobalFrame = true;
+		FStateTreeExecutionFrame& NewFrame = OutSelectionResult->MakeAndAddTemporaryFrame(FActiveFrameID(Storage.GenerateUniqueId()), LinkStateFrameHandle, bIsGlobalFrame);
+
+		// Adding to TemporaryFrame can invalidate ParentFrame.
+		const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+		check(NextParentFrame);
+
 		NewFrame.ExternalDataBaseIndex = ExternalDataBaseIndex;
 		NewFrame.ExecutionRuntimeIndexBase = FStateTreeIndex16(Storage.AddExecutionRuntimeData(GetOwner(), LinkStateFrameHandle));
+
 		// Pass the linked state's parameters as global parameters to the linked asset.
 		NewFrame.GlobalParameterDataHandle = NextState.ParameterDataHandle;
-		// The state parameters will be from the root state.
-		const FCompactStateTreeState& NewFrameRootState = LinkStateFrameHandle.GetStateTree()->States[NewFrame.RootState.Index];
-		NewFrame.StateParameterDataHandle = NewFrameRootState.ParameterDataHandle;
+		NewFrame.GlobalParameterDataFrameID = NextParentFrame->FrameID;
+		NewFrame.GlobalParameterIndexBase = NextParentFrame->ActiveInstanceIndexBase;
+
+		// Global Frame
+		NewFrame.GlobalInstanceDataFrameID = NewFrame.FrameID;
+
+		NewFrame.StateParameterDataHandle = NewFrame.StateTree->GetStateFromHandle(NewFrame.RootState)->ParameterDataHandle;
+		NewFrame.StateParameterDataFrameID = NewFrame.FrameID;
 
 		SelectedFrame = &NewFrame;
 	}
@@ -7558,12 +7610,14 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 
 	if (bIsNewFrame)
 	{
-		// Start global tasks and evaluators temporarily, so that their data is available already during select.
+		// Adding to TemporaryFrame can invalidate ParentFrame.
 		const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
-		FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextParentFrame);
-		check(SelectedFrame == NextFrame);
 
+		FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(SelectedFrame->FrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+		check(NextFrame && SelectedFrame == NextFrame);
+
+		// Start global tasks and evaluators temporarily, so that their data is available already during select.
 		const EStateTreeRunStatus StartResult = StartTemporaryEvaluatorsAndGlobalTasks(NextParentFrame, *NextFrame);
 		if (StartResult != EStateTreeRunStatus::Running)
 		{
@@ -7599,10 +7653,9 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	{
 		if (bIsNewFrame)
 		{
-			const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+			// Adding to TemporaryFrame can invalidate ParentFrame
+			const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
 			FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
-			check(NextParentFrame);
-			check(NextFrame);
 
 			constexpr EStateTreeRunStatus CompletionStatus = EStateTreeRunStatus::Stopped;
 			StopTemporaryEvaluatorsAndGlobalTasks(NextParentFrame, *NextFrame, CompletionStatus);

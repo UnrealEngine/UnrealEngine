@@ -15,14 +15,12 @@ namespace UE::StateTree::InstanceData::Private
 	/** @return whether the handle is valid relative to the given frame. */
 	[[nodiscard]] bool IsHandleSourceValid(
 		const FStateTreeInstanceStorage& InstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle);
 
 	/** @return data view of the specified handle in temporary instance. */
 	[[nodiscard]] FStateTreeDataView GetTemporaryDataView(
 		FStateTreeInstanceStorage& InstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle);
 

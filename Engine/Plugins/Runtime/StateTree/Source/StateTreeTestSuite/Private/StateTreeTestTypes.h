@@ -405,6 +405,49 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomTickFunc;
 };
 
+USTRUCT(meta = (Hidden))
+struct FTestCondition_PrintValue : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestTask_PrintValueInstanceData;
+	using FExecutionRuntimeDataType = FTestTask_PrintValueExecutionRuntimeData;
+
+	FTestCondition_PrintValue() = default;
+	FTestCondition_PrintValue(const FName InName)
+	{
+		Name = InName;
+	}
+	virtual ~FTestCondition_PrintValue() override {}
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual const UStruct* GetExecutionRuntimeDataType() const override { return FExecutionRuntimeDataType::StaticStruct(); }
+
+	virtual bool Link(FStateTreeLinker& Linker) override
+	{
+		Linker.LinkExternalData(LogHandle);
+		return true;
+	}
+
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override
+	{
+		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
+		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+		TestLog.Log(Name, FString::Printf(TEXT("TestCondition%d"), InstanceData.Value));
+		TestLog.Log(Name, FString::Printf(TEXT("TestCondition:%s"), *InstanceData.GetArrayDescription()));
+
+		if (CustomTestConditionFunc)
+		{
+			return CustomTestConditionFunc(Context, this);
+		}
+
+		return true;
+	}
+
+	TFunction<bool(FStateTreeExecutionContext&, const FTestCondition_PrintValue*)> CustomTestConditionFunc;
+	TStateTreeExternalDataHandle<FStateTreeTestLog> LogHandle;
+};
+
 USTRUCT()
 struct FTestTask_PrintAndResetValue : public FTestTask_PrintValue
 {

@@ -33,17 +33,37 @@ namespace UE::StateTree::InstanceData
 	[[nodiscard]] UE_API FStateTreeDataView GetDataView(
 		FStateTreeInstanceStorage& InstanceStorage,
 		FStateTreeInstanceStorage* SharedInstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle);
+
+	UE_DEPRECATED(5.8, "Use the version without Parent Frame instead")
+	[[nodiscard]] inline FStateTreeDataView GetDataView(
+		FStateTreeInstanceStorage& InstanceStorage,
+		FStateTreeInstanceStorage* SharedInstanceStorage,
+		const FStateTreeExecutionFrame* ParentFrame,
+		const FStateTreeExecutionFrame& CurrentFrame,
+		const FStateTreeDataHandle& Handle)
+	{
+		return GetDataView(InstanceStorage, SharedInstanceStorage, CurrentFrame, Handle);
+	}
 
 	/** @return data view of the specified handle relative to the given frame, or tries to find a matching temporary instance. */
 	[[nodiscard]] UE_API FStateTreeDataView GetDataViewOrTemporary(
 		FStateTreeInstanceStorage& InstanceStorage,
 		FStateTreeInstanceStorage* SharedInstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle);
+
+	UE_DEPRECATED(5.8, "Use the version without Parent Frame instead")
+	[[nodiscard]] inline FStateTreeDataView GetDataViewOrTemporary(
+		FStateTreeInstanceStorage& InstanceStorage,
+		FStateTreeInstanceStorage* SharedInstanceStorage,
+		const FStateTreeExecutionFrame* ParentFrame,
+		const FStateTreeExecutionFrame& CurrentFrame,
+		const FStateTreeDataHandle& Handle)
+	{
+		return GetDataViewOrTemporary(InstanceStorage, SharedInstanceStorage, CurrentFrame, Handle);
+	}
 }
 
 /**
@@ -269,12 +289,18 @@ struct FStateTreeInstanceStorage
 	 * @returns mutable struct view to the instance.
 	 */
 	UE_API FStructView AddTemporaryInstance(UObject& InOwner, const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData);
-	
+
+	UE_DEPRECATED(5.7, "Use the version with FrameID instead.")
+	FStructView GetMutableTemporaryStruct(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle) { return GetMutableTemporaryStruct(Frame.FrameID, DataHandle); }
+
 	/** @returns mutable view to the specified instance data, or invalid view if not found. */
-	UE_API FStructView GetMutableTemporaryStruct(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle);
+	UE_API FStructView GetMutableTemporaryStruct(UE::StateTree::FActiveFrameID FrameID, const FStateTreeDataHandle DataHandle);
+
+	UE_DEPRECATED(5.7, "Use the version with FrameID instead.")
+	UObject* GetMutableTemporaryObject(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle) { return GetMutableTemporaryObject(Frame.FrameID, DataHandle); }
 
 	/** @returns mutable pointer to the specified instance data object, or invalid view if not found. Will check() if called on non-object data. */
-	UE_API UObject* GetMutableTemporaryObject(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle);
+	UE_API UObject* GetMutableTemporaryObject(UE::StateTree::FActiveFrameID FrameID, const FStateTreeDataHandle DataHandle);
 
 	/** Empties the temporary instances. */
 	UE_API void ResetTemporaryInstances();
@@ -552,13 +578,13 @@ struct FStateTreeInstanceData
 	/** @returns mutable view to the specified instance data, or invalid view if not found. */
 	FStructView GetMutableTemporaryStruct(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle)
 	{
-		return GetMutableStorage().GetMutableTemporaryStruct(Frame, DataHandle);
+		return GetMutableStorage().GetMutableTemporaryStruct(Frame.FrameID, DataHandle);
 	}
 
 	/** @returns mutable pointer to the specified instance data object, or invalid view if not found. Will check() if called on non-object data. */
 	UObject* GetMutableTemporaryObject(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle)
 	{
-		return GetMutableStorage().GetMutableTemporaryObject(Frame, DataHandle);
+		return GetMutableStorage().GetMutableTemporaryObject(Frame.FrameID, DataHandle);
 	}
 
 	/** Empties the temporary instances. */
@@ -681,7 +707,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				Struct = Storage.GetMutableTemporaryStruct(*CurrentFrame, DataHandle);
+				Struct = Storage.GetMutableTemporaryStruct(CurrentFrame->FrameID, DataHandle);
 			}
 
 			check(Struct.GetScriptStruct() == TBaseStructure<T>::Get());

@@ -1020,20 +1020,45 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TObjectPtr<const UStateTree> StateTree = nullptr;
 
-	/** The root state of the frame (e.g. Root state or a subtree). */
-	UPROPERTY()
-	FStateTreeStateHandle RootState = FStateTreeStateHandle::Root;
-	
-	/** Active states in this frame */
-	UPROPERTY()
-	FStateTreeActiveStates ActiveStates;
-
 	/** Flag to track the completion of a global task or a task from a state in the ActiveStates. */
 	UPROPERTY(Transient)
 	FStateTreeTasksCompletionStatus ActiveTasksStatus;
 
+	/** Active states in this frame */
+	UPROPERTY()
+	FStateTreeActiveStates ActiveStates;
+
+	/**
+	 * Handle to the root state parameter data.
+	 * Exists in parent frame if this frame is entered by a linked state,
+	 * Otherwise it exists in the current frame.
+	 */
+	UPROPERTY()
+	FStateTreeDataHandle StateParameterDataHandle = FStateTreeDataHandle::Invalid;
+
+	/**
+	 * Handle to the global parameter data,
+	 * Exists in parent frame if it is a state parameter.
+	 * Exists in root frame if it is the root global parameter.
+	 */
+	UPROPERTY()
+	FStateTreeDataHandle GlobalParameterDataHandle = FStateTreeDataHandle::Invalid;
+
 	/** Unique frame ID for this frame. Can be used to identify the frame. */
 	UE::StateTree::FActiveFrameID FrameID;
+
+	/** current or parent frame ID that holds global instance data this frame can have access to. */
+	UE::StateTree::FActiveFrameID GlobalInstanceDataFrameID;
+
+	/** current or parent frame ID that holds global parameter data this frame can have access to. */
+	UE::StateTree::FActiveFrameID GlobalParameterDataFrameID;
+
+	/** current or parent frame ID that holds root state parameter this frame can have access to. */
+	UE::StateTree::FActiveFrameID StateParameterDataFrameID;
+
+	/** The root state of the frame (e.g. Root state or a subtree). */
+	UPROPERTY()
+	FStateTreeStateHandle RootState = FStateTreeStateHandle::Root;
 
 	/**
 	 * The evaluator or task node index that was "entered".
@@ -1050,6 +1075,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FStateTreeIndex16 GlobalInstanceIndexBase = FStateTreeIndex16::Invalid;
 
+	/**
+	 * Index within the instance data that GlobalParameterDataHandle is relative to,
+	 * if it is state parameter it lives within the parent frame
+	 * Invalid means GlobalParameterDataHandle points to the root global parameter.
+	 */
+	UPROPERTY()
+	FStateTreeIndex16 GlobalParameterIndexBase = FStateTreeIndex16::Invalid;
+
+	/**
+	 * Index within the instance data that StateParameterDataHandle is relative to,
+	 * if it lives as state parameter in the parent frame
+	 * Invalid means GlobalParameterDataHandle points to the root global parameter.
+	 */
+	UPROPERTY()
+	FStateTreeIndex16 StateParameterIndexBase = FStateTreeIndex16::Invalid;
+
 	/** Index within the instance data to the first active state's instance data (e.g. tasks) */
 	UPROPERTY()
 	FStateTreeIndex16 ActiveInstanceIndexBase = FStateTreeIndex16::Invalid;
@@ -1058,14 +1099,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FStateTreeIndex16 ExecutionRuntimeIndexBase = FStateTreeIndex16::Invalid;
 
-	/** Handle to the state parameter data, exists in ParentFrame. */
-	UPROPERTY()
-	FStateTreeDataHandle StateParameterDataHandle = FStateTreeDataHandle::Invalid; 
-
-	/** Handle to the global parameter data, exists in ParentFrame. */
-	UPROPERTY()
-	FStateTreeDataHandle GlobalParameterDataHandle = FStateTreeDataHandle::Invalid;
-	
 	/** If true, the global tasks of the State Tree should be handle in this frame. */
 	UPROPERTY()
 	uint8 bIsGlobalFrame : 1 = false;

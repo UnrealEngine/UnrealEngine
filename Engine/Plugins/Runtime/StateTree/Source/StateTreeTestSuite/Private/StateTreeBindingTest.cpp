@@ -808,8 +808,6 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_CopyObjects, "System.StateTree.Binding.CopyObjects");
 
-//@todo: Add test coverage for propertyrefs across frames
-
 struct FStateTreeTest_References : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
@@ -1463,8 +1461,6 @@ struct FStateTreeTest_OutputBinding : FStateTreeTestBase
 		//	Root: OutputTaskB
 
 		FStateTreeCompilerLog Log;
-		FStateTreePropertyBindings Bindings;
-		FStateTreePropertyBindingCompiler BindingCompiler;
 
 		int32 Value = 0;
 		UStateTree& StateTree = NewStateTree();
@@ -1635,6 +1631,320 @@ struct FStateTreeTest_OutputBinding : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_OutputBinding, "System.StateTree.Binding.OutputBinding");
+
+struct FStateTreeTest_SubtreeParameter : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Root
+		//   LinkedState -> SubtreeA
+		// SubtreeA (EnterConditionA, TaskA)
+
+		auto AddIntPropertyToPropertyBag = [](FInstancedPropertyBag& PropertyBag, FName VarName, int32 DefaultValue)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Int32);
+				PropertyBag.SetValueInt32(VarName, DefaultValue);
+				return PropertyBag.FindPropertyDescByName(VarName)->ID;
+			};
+
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			{
+				auto& RootState = EditorData.AddSubTree(TEXT("Root"));
+
+				FGuid SubtreeAIntID;
+				auto& SubtreeA = EditorData.AddSubTree(TEXT("SubtreeA"));
+				{
+					SubtreeA.Type = EStateTreeStateType::Subtree;
+					SubtreeAIntID = AddIntPropertyToPropertyBag(SubtreeA.Parameters.Parameters, TEXT("SubtreeAInt"), 10);
+					TStateTreeEditorNode<FTestCondition_PrintValue>& ConditionANode = SubtreeA.AddEnterCondition<FTestCondition_PrintValue>(TEXT("ConditionA"));
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeA.Parameters.ID, TEXT("SubtreeAInt")),
+						FPropertyBindingPath(ConditionANode.ID, TEXT("Value"))
+					);
+					TStateTreeEditorNode<FTestTask_PrintValue>& TaskANode = SubtreeA.AddTask<FTestTask_PrintValue>(TEXT("TaskA"));
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeA.Parameters.ID, TEXT("SubtreeAInt")),
+						FPropertyBindingPath(TaskANode.ID, TEXT("Value"))
+					);
+				}
+
+				auto& LinkedState = RootState.AddChildState(TEXT("LinkedState"), EStateTreeStateType::Linked);
+				LinkedState.SetLinkedState(SubtreeA.GetLinkToState());
+				constexpr bool bIsOverridden = true;
+				LinkedState.SetParametersPropertyOverridden(SubtreeAIntID, bIsOverridden);
+				LinkedState.Parameters.Parameters.SetValueInt32(TEXT("SubtreeAInt"), 30);
+			}
+
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+				Status = Exec.Start();
+
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Root", "LinkedState", "SubtreeA"));
+
+				AITEST_TRUE(TEXT("Conditions should correctly update bindings from temporary data"),
+					Exec.Expect("ConditionA", TEXT("TestCondition30")));
+
+				AITEST_TRUE(TEXT("Tasks should correctly update bindings from instance data"),
+					Exec.Expect("TaskA", TEXT("EnterState30")));
+
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SubtreeParameter, "System.StateTree.Binding.SubtreeParameter");
+
+struct FStateTreeTest_GlobalInstanceData : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Tree1(Global Task)
+		//	Root(EnterCondition, Task)
+		//    LinkedStateA -> SubtreeA
+		//  SubtreeA(ConditionA, TaskA)
+		//    LinkedStateB -> SubtreeB
+		//  SubtreeB(ConditionB, TaskB)
+
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData.AddGlobalTask<FTestTask_PrintValue>(TEXT("GlobalTask"));
+				GlobalTask.GetInstanceData().Value = 10;
+
+				auto AddStateConditionAndTask = [&EditorData, &GlobalTask](UStateTreeState& InState, const FName InConditionName, const FName InTaskName)
+				{
+					TStateTreeEditorNode<FTestCondition_PrintValue>& ConditionNode = InState.AddEnterCondition<FTestCondition_PrintValue>(InConditionName);
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(GlobalTask.ID, TEXT("Value")),
+						FPropertyBindingPath(ConditionNode.ID, TEXT("Value"))
+					);
+					TStateTreeEditorNode<FTestTask_PrintValue>& TaskNode = InState.AddTask<FTestTask_PrintValue>(InTaskName);
+					EditorData.AddPropertyBinding(
+						FPropertyBindingPath(GlobalTask.ID, TEXT("Value")),
+						FPropertyBindingPath(TaskNode.ID, TEXT("Value"))
+					);
+				};
+
+				auto& RootState = EditorData.AddSubTree(TEXT("Root"));
+				{
+					AddStateConditionAndTask(RootState, TEXT("RootCondition"), TEXT("RootTask"));
+				}
+				auto& SubtreeA = EditorData.AddSubTree(TEXT("SubtreeA"));
+				{
+					SubtreeA.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(SubtreeA, TEXT("ConditionA"), TEXT("TaskA"));
+				}
+				auto& SubtreeB = EditorData.AddSubTree(TEXT("SubtreeB"));
+				{
+					SubtreeB.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(SubtreeB, TEXT("ConditionB"), TEXT("TaskB"));
+				}
+
+				auto& LinkedStateA = RootState.AddChildState(TEXT("LinkedStateA"), EStateTreeStateType::Linked);
+				LinkedStateA.SetLinkedState(SubtreeA.GetLinkToState());
+
+				auto& LinkedStateB = SubtreeA.AddChildState(TEXT("LinkedStateB"), EStateTreeStateType::Linked);
+				LinkedStateB.SetLinkedState(SubtreeB.GetLinkToState());
+			}
+
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+				Status = Exec.Start();
+
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Root", "LinkedStateA", "SubtreeA", "LinkedStateB", "SubtreeB"));
+
+				AITEST_TRUE(TEXT("Conditions should correctly update bindings from temporary data"),
+					Exec.Expect("RootCondition", TEXT("TestCondition10"))
+					.Then("ConditionA", TEXT("TestCondition10"))
+					.Then("ConditionB", TEXT("TestCondition10")));
+
+				AITEST_TRUE(TEXT("Tasks should correctly update bindings from instance data"),
+					Exec.Expect("RootTask", TEXT("EnterState10"))
+					.Then("TaskA", TEXT("EnterState10"))
+					.Then("TaskB", TEXT("EnterState10")));
+
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_GlobalInstanceData, "System.StateTree.Binding.GlobalInstanceData");
+
+struct FStateTreeTest_GlobalParameter : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// TreeA(Global Parameter: 10)
+		//	RootA(ConditionA, TaskA)
+		//    LinkedStateB -> SubtreeB
+		//  SubtreeB(ConditionB, TaskB)
+		//    LinkedAssetStateC -> TreeC
+		// TreeC(Global Parameter: 20)
+		//  RootC(ConditionC, TaskC)
+		//   LinkedStateD -> SubtreeD
+		//  SubtreeD(ConditionD, TaskD)
+
+		auto AddIntPropertyToPropertyBag = [](FInstancedPropertyBag& PropertyBag, FName VarName, int32 DefaultValue)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Int32);
+				PropertyBag.SetValueInt32(VarName, DefaultValue);
+				return PropertyBag.FindPropertyDescByName(VarName)->ID;
+			};
+
+		auto AddStateConditionAndTask = [](UStateTreeEditorData& InEditorData, UStateTreeState& InState, const FName InConditionName, const FName InTaskName, const FName InRootParameterName)
+			{
+				TStateTreeEditorNode<FTestCondition_PrintValue>& ConditionNode = InState.AddEnterCondition<FTestCondition_PrintValue>(InConditionName);
+				InEditorData.AddPropertyBinding(
+					FPropertyBindingPath(InEditorData.GetRootParametersGuid(), InRootParameterName),
+					FPropertyBindingPath(ConditionNode.ID, TEXT("Value"))
+				);
+				TStateTreeEditorNode<FTestTask_PrintValue>& TaskNode = InState.AddTask<FTestTask_PrintValue>(InTaskName);
+				InEditorData.AddPropertyBinding(
+					FPropertyBindingPath(InEditorData.GetRootParametersGuid(), InRootParameterName),
+					FPropertyBindingPath(TaskNode.ID, TEXT("Value"))
+				);
+			};
+
+		UStateTree& StateTreeC = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataC = *Cast<UStateTreeEditorData>(StateTreeC.EditorData);
+			{
+				AddIntPropertyToPropertyBag(const_cast<FInstancedPropertyBag&>(EditorDataC.GetRootParametersPropertyBag()), TEXT("TreeCInt32"), 20);
+
+				auto& RootCState = EditorDataC.AddSubTree(TEXT("RootC"));
+				{
+					AddStateConditionAndTask(EditorDataC, RootCState, TEXT("ConditionC"), TEXT("TaskC"), TEXT("TreeCInt32"));
+				}
+
+				auto& SubtreeDState = EditorDataC.AddSubTree(TEXT("SubtreeD"));
+				{
+					SubtreeDState.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(EditorDataC, SubtreeDState, TEXT("ConditionD"), TEXT("TaskD"), TEXT("TreeCInt32"));
+				}
+
+				auto& LinkedStateD = RootCState.AddChildState(TEXT("LinkedStateD"), EStateTreeStateType::Linked);
+				LinkedStateD.SetLinkedState(SubtreeDState.GetLinkToState());
+			}
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeC);
+			AITEST_TRUE(TEXT("StateTreeC should get compiled"), bResult);
+		}
+
+		UStateTree& StateTreeA = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataA = *Cast<UStateTreeEditorData>(StateTreeA.EditorData);
+			{
+				AddIntPropertyToPropertyBag(const_cast<FInstancedPropertyBag&>(EditorDataA.GetRootParametersPropertyBag()), TEXT("TreeAInt32"), 10);
+
+				auto& RootAState = EditorDataA.AddSubTree(TEXT("RootA"));
+				{
+					AddStateConditionAndTask(EditorDataA, RootAState, TEXT("ConditionA"), TEXT("TaskA"), TEXT("TreeAInt32"));
+				}
+
+				auto& SubtreeB = EditorDataA.AddSubTree(TEXT("SubtreeB"));
+				{
+					SubtreeB.Type = EStateTreeStateType::Subtree;
+					AddStateConditionAndTask(EditorDataA, SubtreeB, TEXT("ConditionB"), TEXT("TaskB"), TEXT("TreeAInt32"));
+				}
+
+				auto& LinkedAssetStateC = SubtreeB.AddChildState(TEXT("LinkedAssetStateC"), EStateTreeStateType::LinkedAsset);
+				{
+					LinkedAssetStateC.SetLinkedStateAsset(&StateTreeC);
+				}
+
+				auto& LinkedStateB = RootAState.AddChildState(TEXT("LinkedStateB"), EStateTreeStateType::Linked);
+				{
+					LinkedStateB.SetLinkedState(SubtreeB.GetLinkToState());
+				}
+			}
+		}
+		
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeA);
+			AITEST_TRUE(TEXT("StateTreeA should get compiled"), bResult);
+		}
+
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTreeA, StateTreeA, InstanceData);
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+			Status = Exec.Start();
+
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("RootA", "LinkedStateB", "SubtreeB", "LinkedAssetStateC", "RootC", "LinkedStateD", "SubtreeD"));
+
+			AITEST_TRUE(TEXT("Conditions should correctly update bindings from temporary data"),
+				Exec.Expect("ConditionA", TEXT("TestCondition10"))
+				.Then("ConditionB", TEXT("TestCondition10"))
+				.Then("ConditionC", TEXT("TestCondition20"))
+				.Then("ConditionD", TEXT("TestCondition20")));
+
+			AITEST_TRUE(TEXT("Tasks should correctly update bindings from instance data"),
+				Exec.Expect("TaskA", TEXT("EnterState10"))
+				.Then("TaskB", TEXT("EnterState10"))
+				.Then("TaskC", TEXT("EnterState20"))
+				.Then("TaskD", TEXT("EnterState20")));
+
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_GlobalParameter, "System.StateTree.Binding.GlobalParameter");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

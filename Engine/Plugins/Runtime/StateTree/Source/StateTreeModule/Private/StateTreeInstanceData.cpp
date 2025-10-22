@@ -160,7 +160,6 @@ namespace UE::StateTree::InstanceData::Private
 
 	bool IsHandleSourceValid(
 		const FStateTreeInstanceStorage& InstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle)
 	{
@@ -194,23 +193,40 @@ namespace UE::StateTree::InstanceData::Private
 			return true;
 
 		case EStateTreeDataSourceType::GlobalParameterData:
-			return ParentFrame
-				? IsHandleSourceValid(InstanceStorage, nullptr, *ParentFrame, CurrentFrame.GlobalParameterDataHandle)
-				: CurrentFrame.GlobalParameterDataHandle.IsValid();
+		{
+			// Defined as State Parameter in one of its parent frame
+			if (CurrentFrame.GlobalParameterDataHandle.HasValidIndex())
+			{
+				check(CurrentFrame.GlobalParameterDataHandle.GetSource() == EStateTreeDataSourceType::StateParameterData);
+
+				if (const FStateTreeExecutionFrame* ActiveGlobalParameterFrame = InstanceStorage.GetExecutionState().FindActiveFrame(CurrentFrame.GlobalParameterDataFrameID))
+				{
+					check(ActiveGlobalParameterFrame->ActiveInstanceIndexBase == CurrentFrame.GlobalParameterIndexBase);
+
+					return IsActiveInstanceHandleSourceValid(InstanceStorage, *ActiveGlobalParameterFrame, CurrentFrame.GlobalParameterDataHandle);
+				}
+
+				// Parent Frame is temporary, the state parameter can't be active.
+				return false;
+			}
+
+			// Root Global Parameter should always be valid.
+			check(CurrentFrame.GlobalParameterDataHandle.GetSource() == EStateTreeDataSourceType::GlobalParameterData);
+			return true;
+		}
 
 		case EStateTreeDataSourceType::SubtreeParameterData:
-			if (ParentFrame)
+		{
+			if (const FStateTreeExecutionFrame* ActiveParameterFrame = InstanceStorage.GetExecutionState().FindActiveFrame(CurrentFrame.StateParameterDataFrameID))
 			{
-				// If the current subtree state is not instantiated yet, we cannot assume that the parameter data is instantiated in the parent frame either. 
-				if (!CurrentFrame.ActiveInstanceIndexBase.IsValid())
-				{
-					return false;
-				}
-				// Linked subtree, params defined in parent scope.
-				return IsHandleSourceValid(InstanceStorage, nullptr, *ParentFrame, CurrentFrame.StateParameterDataHandle);
+				check(ActiveParameterFrame->ActiveInstanceIndexBase == CurrentFrame.StateParameterIndexBase);
+
+				return IsActiveInstanceHandleSourceValid(InstanceStorage, *ActiveParameterFrame, CurrentFrame.StateParameterDataHandle);
 			}
-			// Standalone subtree, params define as state params.
-			return IsActiveInstanceHandleSourceValid(InstanceStorage, CurrentFrame, Handle);
+
+			// Frame hosting the parameter is not active
+			return false;
+		}
 
 		default:
 			checkf(false, TEXT("Unhandled case or unsupported type for InstanceDataStorage %s"), *UEnum::GetValueAsString(Handle.GetSource()));
@@ -221,52 +237,66 @@ namespace UE::StateTree::InstanceData::Private
 
 	FStateTreeDataView GetTemporaryDataView(
 		FStateTreeInstanceStorage& InstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle)
 	{
 		switch (Handle.GetSource())
 		{
 		case EStateTreeDataSourceType::GlobalInstanceData:
+			return InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.GlobalInstanceDataFrameID, Handle);
 		case EStateTreeDataSourceType::ActiveInstanceData:
-			return InstanceStorage.GetMutableTemporaryStruct(CurrentFrame, Handle);
-
+			return InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.FrameID, Handle);
+			
 		case EStateTreeDataSourceType::GlobalInstanceDataObject:
+			return InstanceStorage.GetMutableTemporaryObject(CurrentFrame.GlobalInstanceDataFrameID, Handle);
 		case EStateTreeDataSourceType::ActiveInstanceDataObject:
-			return InstanceStorage.GetMutableTemporaryObject(CurrentFrame, Handle);
+			return InstanceStorage.GetMutableTemporaryObject(CurrentFrame.FrameID, Handle);
 
 		case EStateTreeDataSourceType::GlobalParameterData:
-			if (ParentFrame)
+		{
+			// Defined as State Parameter in one of its parent frame
+			if (CurrentFrame.GlobalParameterDataHandle.HasValidIndex())
 			{
-				if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.GlobalParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
+				check(CurrentFrame.GlobalParameterDataHandle.GetSource() == EStateTreeDataSourceType::StateParameterData);
+
+				if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.GlobalParameterDataFrameID, CurrentFrame.GlobalParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
 				{
 					return Params->Parameters.GetMutableValue();
 				}
 			}
+
+			// Root global parameter is never stored in temporary
 			break;
+		}
 
 		case EStateTreeDataSourceType::SubtreeParameterData:
-			if (ParentFrame)
-			{
-				// Linked subtree, params defined in parent scope.
-				if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.StateParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
-				{
-					return Params->Parameters.GetMutableValue();
-				}
-			}
-			// Standalone subtree, params define as state params.
-			if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
+		{
+			check(Handle == CurrentFrame.StateTree->GetStateFromHandle(CurrentFrame.RootState)->ParameterDataHandle);
+
+			// A subtree could be either linked or standalone.
+			check((CurrentFrame.StateParameterDataHandle.GetSource() == EStateTreeDataSourceType::SubtreeParameterData 
+					&& CurrentFrame.FrameID == CurrentFrame.StateParameterDataFrameID
+					&& CurrentFrame.StateParameterDataHandle == Handle)
+				|| (CurrentFrame.StateParameterDataHandle.GetSource() == EStateTreeDataSourceType::StateParameterData 
+					&& CurrentFrame.FrameID != CurrentFrame.StateParameterDataFrameID));
+
+			if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.StateParameterDataFrameID, CurrentFrame.StateParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
 			{
 				return Params->Parameters.GetMutableValue();
 			}
+
 			break;
+		}
 
 		case EStateTreeDataSourceType::StateParameterData:
-			if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
+		{
+			if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.FrameID, Handle).GetPtr<FCompactStateTreeParameters>())
 			{
 				return Params->Parameters.GetMutableValue();
 			}
+
 			break;
+		}
 
 		default:
 			checkf(false, TEXT("Unhandled case or unsupported type for InstanceDataStorage %s"), *UEnum::GetValueAsString(Handle.GetSource()));
@@ -282,7 +312,6 @@ namespace UE::StateTree::InstanceData
 	FStateTreeDataView GetDataView(
 		FStateTreeInstanceStorage& InstanceStorage,
 		FStateTreeInstanceStorage* SharedInstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle)
 	{
@@ -306,24 +335,35 @@ namespace UE::StateTree::InstanceData
 			return SharedInstanceStorage->GetMutableObject(Handle.GetIndex());
 
 		case EStateTreeDataSourceType::GlobalParameterData:
-			// Defined in parent frame or is root state tree parameters
-			if (ParentFrame)
+		{
+			if (CurrentFrame.GlobalParameterDataHandle.HasValidIndex())
 			{
-				return GetDataView(InstanceStorage, SharedInstanceStorage, nullptr, *ParentFrame, CurrentFrame.GlobalParameterDataHandle);
+				// Defined as State Parameter in one of its parent frame, we must have a valid cached Index base for active instances
+				check(CurrentFrame.GlobalParameterIndexBase.IsValid());
+
+				FCompactStateTreeParameters& StateParams = InstanceStorage.GetMutableStruct(CurrentFrame.GlobalParameterIndexBase.Get() + CurrentFrame.GlobalParameterDataHandle.GetIndex()).Get<FCompactStateTreeParameters>();
+				return StateParams.Parameters.GetMutableValue();
 			}
+
+			// Root Global Parameters
 			return InstanceStorage.GetMutableGlobalParameters();
+		}
 
 		case EStateTreeDataSourceType::SubtreeParameterData:
 		{
-			// Defined in parent frame.
-			if (ParentFrame)
-			{
-				// Linked subtree, params defined in parent scope.
-				return GetDataView(InstanceStorage, SharedInstanceStorage, nullptr, *ParentFrame, CurrentFrame.StateParameterDataHandle);
-			}
-			// Standalone subtree, params define as state params.
-			FCompactStateTreeParameters& SubtreeParams = InstanceStorage.GetMutableStruct(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()).Get<FCompactStateTreeParameters>();
-			return SubtreeParams.Parameters.GetMutableValue();
+			check(CurrentFrame.StateParameterIndexBase.IsValid() && CurrentFrame.StateParameterDataHandle.HasValidIndex());
+
+			check(Handle == CurrentFrame.StateTree->GetStateFromHandle(CurrentFrame.RootState)->ParameterDataHandle);
+
+			// A subtree could be either linked or standalone.
+			check((CurrentFrame.StateParameterDataHandle.GetSource() == EStateTreeDataSourceType::SubtreeParameterData
+					&& CurrentFrame.FrameID == CurrentFrame.StateParameterDataFrameID
+					&& CurrentFrame.StateParameterDataHandle == Handle)
+				|| (CurrentFrame.StateParameterDataHandle.GetSource() == EStateTreeDataSourceType::StateParameterData
+					&& CurrentFrame.FrameID != CurrentFrame.StateParameterDataFrameID));
+
+			FCompactStateTreeParameters& StateParams = InstanceStorage.GetMutableStruct(CurrentFrame.StateParameterIndexBase.Get() + CurrentFrame.StateParameterDataHandle.GetIndex()).Get<FCompactStateTreeParameters>();
+			return StateParams.Parameters.GetMutableValue();
 		}
 
 		case EStateTreeDataSourceType::StateParameterData:
@@ -354,16 +394,15 @@ namespace UE::StateTree::InstanceData
 	FStateTreeDataView GetDataViewOrTemporary(
 		FStateTreeInstanceStorage& InstanceStorage,
 		FStateTreeInstanceStorage* SharedInstanceStorage,
-		const FStateTreeExecutionFrame* ParentFrame,
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeDataHandle& Handle)
 	{
-		if (Private::IsHandleSourceValid(InstanceStorage, ParentFrame, CurrentFrame, Handle))
+		if (Private::IsHandleSourceValid(InstanceStorage, CurrentFrame, Handle))
 		{
-			return GetDataView(InstanceStorage, SharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+			return GetDataView(InstanceStorage, SharedInstanceStorage, CurrentFrame, Handle);
 		}
 
-		return Private::GetTemporaryDataView(InstanceStorage, ParentFrame, CurrentFrame, Handle);
+		return Private::GetTemporaryDataView(InstanceStorage, CurrentFrame, Handle);
 	}
 } // namespace
 
@@ -575,23 +614,23 @@ FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, co
 	return TempInstance->Instance;
 }
 
-FStructView FStateTreeInstanceStorage::GetMutableTemporaryStruct(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle)
+FStructView FStateTreeInstanceStorage::GetMutableTemporaryStruct(UE::StateTree::FActiveFrameID FrameID, const FStateTreeDataHandle DataHandle)
 {
-	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
-	{
-		return TempInstance.FrameID == Frame.FrameID
+	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([FrameID, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
+		{
+			return TempInstance.FrameID == FrameID
 				&& TempInstance.DataHandle == DataHandle;
-	});
+		});
 	return ExistingInstance ? FStructView(ExistingInstance->Instance) : FStructView();
 }
 
-UObject* FStateTreeInstanceStorage::GetMutableTemporaryObject(const FStateTreeExecutionFrame& Frame, const FStateTreeDataHandle DataHandle)
+UObject* FStateTreeInstanceStorage::GetMutableTemporaryObject(UE::StateTree::FActiveFrameID FrameID, const FStateTreeDataHandle DataHandle)
 {
-	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
-	{
-		return TempInstance.FrameID == Frame.FrameID
+	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([FrameID, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
+		{
+			return TempInstance.FrameID == FrameID
 				&& TempInstance.DataHandle == DataHandle;
-	});
+		});
 	if (ExistingInstance)
 	{
 		const FStateTreeInstanceObjectWrapper& Wrapper = ExistingInstance->Instance.Get<FStateTreeInstanceObjectWrapper>();

@@ -380,6 +380,11 @@ struct FStateTreeDataHandle
 		return Index >= 0 && Index < (int32)InvalidIndex;
 	}
 
+	bool HasValidIndex() const
+	{
+		return IsValidIndex(Index);
+	}
+
 	friend inline uint32 GetTypeHash(const FStateTreeDataHandle& Handle)
 	{
 		uint32 Hash = GetTypeHash(Handle.Index);

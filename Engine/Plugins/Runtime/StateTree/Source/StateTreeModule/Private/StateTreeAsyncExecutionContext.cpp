@@ -332,7 +332,6 @@ FStateTreeDataView TStateTreeStrongExecutionContext<bWithWriteAccess>::GetInstan
 		FStateTreeDataView InstanceDataView = InstanceData::GetDataViewOrTemporary(
 			*Storage,
 			/* SharedInstanceStorage */ nullptr,
-			ActivePath.ParentFrame,
 			*ActivePath.Frame,
 			ActivePath.GetNode().InstanceDataHandle);
 
