@@ -28,7 +28,6 @@ void FCustomizableObjectNodeExternalPinDetails::CustomizeDetails( IDetailLayoutB
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
 	Node = nullptr;
-	DetailBuilderPtr = &DetailBuilder;
 	
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView && DetailsView->GetSelectedObjects().Num())
@@ -110,10 +109,7 @@ void FCustomizableObjectNodeExternalPinDetails::ParentObjectSelectionChanged(con
 	Node->ExternalObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(AssetData));
 	Node->SetExternalObjectNodeId(FGuid());
 
-	if (DetailBuilderPtr)
-	{
-		DetailBuilderPtr->ForceRefreshDetails();
-	}
+	RefreshDetails();
 }
 
 

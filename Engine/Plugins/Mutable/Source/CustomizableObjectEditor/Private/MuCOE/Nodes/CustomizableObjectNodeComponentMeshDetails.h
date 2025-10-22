@@ -10,7 +10,7 @@ class UCustomizableObjectNodeComponentMesh;
 class SWidget;
 
 
-/** Copy Material node details panel. Hides all properties from the inheret Material node. */
+/** Copy Material node details panel. Hides all properties from the inherited Material node. */
 class FCustomizableObjectNodeComponentMeshDetails : public FCustomizableObjectNodeDetails
 {
 public:
@@ -18,7 +18,6 @@ public:
 
 	// ILayoutDetails interface
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
-	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
 
 	// Own interface
 	
@@ -33,5 +32,4 @@ public:
 private:
 	TWeakObjectPtr<UCustomizableObjectNodeComponentMesh> NodeComponentMesh;
 	
-	TWeakPtr<IDetailLayoutBuilder> WeakDetailsBuilder;
 };

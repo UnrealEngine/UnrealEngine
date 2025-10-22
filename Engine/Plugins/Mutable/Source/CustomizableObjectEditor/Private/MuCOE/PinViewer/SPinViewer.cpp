@@ -2,10 +2,8 @@
 
 #include "MuCOE/PinViewer/SPinViewer.h"
 
-#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "Framework/Views/TableViewMetadata.h"
-#include "IDetailsView.h"
+#include "GraphEditAction.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/PinViewer/SPinViewerListRow.h"
 #include "ScopedTransaction.h"
@@ -186,11 +184,17 @@ void SPinViewer::PinsRemapped(const TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRema
 
 void SPinViewer::Construct(const FArguments& InArgs)
 {
-	Node = InArgs._Node;
-	Node->PostReconstructNodeDelegate.AddSP(this, &SPinViewer::UpdateWidget);
-	Node->NodeConnectionListChangedDelegate.AddSP(this, &SPinViewer::UpdateWidget);
+	Node = TStrongObjectPtr<UCustomizableObjectNode>{InArgs._Node};
 	Node->RemapPinsDelegate.AddSP(this, &SPinViewer::PinsRemapped);
+	Node->NodeConnectionListChangedDelegate.AddSP(this, &SPinViewer::UpdateWidget);
 	GeneratePinInfoList();
+
+	Graph = TStrongObjectPtr(Node->GetGraph());
+	if (Graph)
+	{
+		// bind the node refresh to a change in the graph
+		Graph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateSP(this, &SPinViewer::OnGraphChanged));
+	}
 	
 	ChildSlot
 	[
@@ -224,7 +228,7 @@ void SPinViewer::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.Text(LOCTEXT("HideAllText", "Hide All"))
 				.HAlign(HAlign_Center)
-				.ToolTipText(LOCTEXT("ShowLinkedTooltip", "Hide all non connnected pins"))
+				.ToolTipText(LOCTEXT("ShowLinkedTooltip", "Hide all non connected pins"))
 				.OnClicked(this, &SPinViewer::OnHideAllPressed)
 			]
 		]
@@ -264,16 +268,19 @@ void SPinViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SPinViewer::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedObject(Node);
-}
-
-
 void SPinViewer::UpdateWidget()
 {
 	GeneratePinInfoList();
 	ListView->RequestListRefresh();
+}
+
+
+void SPinViewer::OnGraphChanged(const FEdGraphEditAction& EdGraphEditAction)
+{
+	if (EdGraphEditAction.Action == GRAPHACTION_EditNode && EdGraphEditAction.Nodes.Contains(Node.Get()))
+	{
+		UpdateWidget();
+	}
 }
 
 

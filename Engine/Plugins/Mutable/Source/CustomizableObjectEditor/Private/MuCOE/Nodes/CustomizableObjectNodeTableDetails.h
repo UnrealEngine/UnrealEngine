@@ -130,10 +130,6 @@ private:
 	// Pointer to the node represented in this details
 	TWeakObjectPtr<UCustomizableObjectNodeTable> Node;
 
-	// Pointer to the Detail Builder to force the refresh on recontruct the node
-	TWeakPtr<IDetailLayoutBuilder> DetailBuilderPtr = nullptr;
-
-
 	// Anim -------------
 	// ComboBox widget to select a column from the NodeTable
 	TSharedPtr<STextComboBox> AnimMeshColumnComboBox;

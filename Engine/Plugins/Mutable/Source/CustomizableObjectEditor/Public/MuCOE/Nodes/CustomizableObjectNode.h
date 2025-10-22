@@ -24,6 +24,22 @@ class ICustomizableObjectEditor;
 
 struct FPropertyChangedEvent;
 
+/**
+ * Determines where the "Add Pin" button should be added within the node.
+ */
+enum class EAddPinNodeButtonLocation : uint8
+{
+	/** No "Add Pin" option will be added to the node UI. */
+	NONE = 0,
+
+	/** An option to add pins on the INPUT side of the node will be added. */
+	INPUT,
+
+	/** An option to add pins on the OUTPUT side of the node will be added. */
+	OUTPUT
+};
+
+
 /** Abstract base class for all pin data. */
 UCLASS(Abstract)
 class UCustomizableObjectNodePinData : public UObject
@@ -134,7 +150,7 @@ public:
 	virtual void PostBackwardsCompatibleFixup() {}
 
 	/** Virtual implementation of RemovePin. Allows to do work before removing a pin.
-	 * Use this function instead of RemovePin. RemovePin does not removes possible attached PinData. */
+	 * Use this function instead of RemovePin. RemovePin does not remove possible attached PinData. */
 	UE_API virtual bool CustomRemovePin(UEdGraphPin& Pin);
 
 	/**
@@ -281,11 +297,29 @@ public:
 	/** @return true if the details should spawn a Pin Viewer. */
 	UE_API virtual bool HasPinViewer() const;
 
-	/** @return true if the pin viewer's category should spawn a button to add new pins */
-	UE_API virtual bool CanCreatePinsFromPinViewer() const;
+	/** Determines to which side the "Add Pin" button should be added to*/
+	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const;
 
-	UE_API virtual void CreatePinFromPinViewer() {};
+	/**
+	 * Will request the generation of a new pin and, if successful, will notify the graph of the change.
+	 * @note Method called when the Add Pins button is pressed.
+	 */
+	UE_API virtual void AddPinFromUI();
 
+	/**
+	 * Determines if a pin of this node can or can not be removed.
+	 * Override this method to handle the removal of your node pins.
+	 * @return True if the pin can be removed, false otherwise.
+	 */
+	UE_API virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const;
+	
+	/**
+	 * Removes one pin that is known to have been added by the Node "Add Pin" UI button.
+	 * @param Pin The pin that you want to get removed.
+	 * @return Will return true if the removal could be performed, false otherwise.
+	 */
+	UE_API bool TryRemovePin(UEdGraphPin& Pin);
+	
 	/** Returns pin custom details. Override if required. */
 	UE_API virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const;
 
@@ -304,7 +338,7 @@ public:
 		return *CastChecked<T>(PinsDataId[Pin.PinId]);
 	}
 
-	/** returs true if this node can be added to a COMacro Graph */
+	/** Returns true if this node can be added to a COMacro Graph */
 	UE_API virtual bool IsNodeSupportedInMacros() const;
 
 	/** Returns true if this node is inside a Macro Graph */

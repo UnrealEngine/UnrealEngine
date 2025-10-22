@@ -53,15 +53,14 @@ public:
 	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	UE_API virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
 	UE_API virtual bool HasPinViewer() const override;
-	UE_API virtual bool CanCreatePinsFromPinViewer() const override;
-	UE_API virtual void CreatePinFromPinViewer() override;
+	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	UE_API virtual void AddPinFromUI() override;
+	UE_API virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const override;
 
 	// Own interface
 	FName GetPinParameterName(const UEdGraphPin& Pin) const;
-
-public: 
 
 	UPROPERTY()
 	FEdGraphPinReference MaterialPinRef;

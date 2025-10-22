@@ -11,12 +11,11 @@
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 #include "Toolkits/ToolkitManager.h"
+#include "EDGraph/EdGraph.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNode)
 
@@ -320,7 +319,7 @@ void UCustomizableObjectNode::FixupReconstructPins(UCustomizableObjectNodeRemapP
 			.Log();
 		}
 
-		Graph->NotifyGraphChanged();
+		Graph->NotifyNodeChanged(this);
 	}
 	
 	PostReconstructNodeDelegate.Broadcast();
@@ -796,8 +795,45 @@ bool UCustomizableObjectNode::HasPinViewer() const
 }
 
 
-bool UCustomizableObjectNode::CanCreatePinsFromPinViewer() const
+EAddPinNodeButtonLocation UCustomizableObjectNode::GetAddPinButtonNodeSide() const
 {
+	return EAddPinNodeButtonLocation::NONE;
+}
+
+
+void UCustomizableObjectNode::AddPinFromUI()
+{
+	// You are not expected to call this method if not part of the "Add pin" in-node button operation. Use "CustomAddPin()" method instead.
+	ensure(GetAddPinButtonNodeSide() != EAddPinNodeButtonLocation::NONE);
+	
+	FScopedTransaction Transaction(LOCTEXT("AddPinFromNodeUITransaction", "Add Pin from Node UI"));
+	Modify();
+}
+
+
+bool UCustomizableObjectNode::CanPinBeRemoved(const UEdGraphPin& Pin) const
+{
+	return false;
+}
+
+
+bool UCustomizableObjectNode::TryRemovePin(UEdGraphPin& Pin)
+{
+	FScopedTransaction Transaction(LOCTEXT("TryRemovePinTransaction", "Try removing a Pin"));
+	Modify();
+
+	// Make sure the pin that is requested for removal was actually added by the UI.
+	if (CanPinBeRemoved(Pin) && CustomRemovePin(Pin))
+	{
+		// Notify that a pin has been removed so the PinViewer reacts to the new pin layout
+		if (UEdGraph* Graph = GetGraph())
+		{
+			Graph->NotifyNodeChanged(this);
+		}
+
+		return true;
+	}
+
 	return false;
 }
 
@@ -843,7 +879,7 @@ bool UCustomizableObjectNode::IsNodeSupportedInMacros() const
 
 bool UCustomizableObjectNode::IsInMacro() const
 {
-	if (UCustomizableObjectGraph* Graph = Cast<UCustomizableObjectGraph>(GetGraph()))
+	if (const UCustomizableObjectGraph* Graph = Cast<UCustomizableObjectGraph>(GetGraph()))
 	{
 		return Graph->IsMacro();
 	}

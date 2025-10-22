@@ -2,10 +2,14 @@
 
 #include "SCustomizableObjectNode.h"
 
+#include "CustomizableObjectNodeDetails.h"
+#include "DetailLayoutBuilder.h"
+#include "GraphEditorSettings.h"
 #include "SCustomizableObjectNodePin.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "Widgets/SBoxPanel.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -56,6 +60,73 @@ void SCustomizableObjectNode::CreateBelowPinControls(TSharedPtr<SVerticalBox> Ma
 			];
 		}
 	}
+}
+
+void SCustomizableObjectNode::CreateInputSideAddButton(TSharedPtr<SVerticalBox> OutputBox)
+{
+	SGraphNode::CreateInputSideAddButton(OutputBox);
+
+	if (const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GraphNode))
+	{
+		if (Node->GetAddPinButtonNodeSide() == EAddPinNodeButtonLocation::INPUT)
+		{
+			TSharedRef<SWidget> AddPinButton = AddPinButtonContent(
+			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton", "Add pin"),
+			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton_ToolTip", "Add new pin"));
+
+			FMargin AddPinPadding = Settings->GetOutputPinPadding();
+			AddPinPadding.Top += 6.0f;
+
+			OutputBox->AddSlot()
+			.AutoHeight()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(AddPinPadding)
+			[
+				AddPinButton
+			];
+		}
+	}
+}
+
+
+void SCustomizableObjectNode::CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox)
+{
+	SGraphNode::CreateOutputSideAddButton(OutputBox);
+
+	if (const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GraphNode))
+	{
+		if (Node->GetAddPinButtonNodeSide() == EAddPinNodeButtonLocation::OUTPUT)
+		{
+			TSharedRef<SWidget> AddPinButton = AddPinButtonContent(
+			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton", "Add pin"),
+			NSLOCTEXT("SequencerNode", "SequencerNodeAddPinButton_ToolTip", "Add new pin"));
+
+			FMargin AddPinPadding = Settings->GetOutputPinPadding();
+			AddPinPadding.Top += 6.0f;
+
+			OutputBox->AddSlot()
+			.AutoHeight()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(AddPinPadding)
+			[
+				AddPinButton
+			];
+		}
+	}
+}
+
+
+FReply SCustomizableObjectNode::OnAddPin()
+{
+	if (UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GraphNode))
+	{
+		Node->AddPinFromUI();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 

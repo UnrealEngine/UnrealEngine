@@ -5,20 +5,19 @@
 #include "DetailLayoutBuilder.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
-#include "IDetailsView.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SWidget.h"
 
 
-TSharedRef<IPropertyTypeCustomization> FCOVariableCustomzation::MakeInstance()
+TSharedRef<IPropertyTypeCustomization> FCOVariableCustomization::MakeInstance()
 {
-	return MakeShared<FCOVariableCustomzation>();
+	return MakeShared<FCOVariableCustomization>();
 }
 
 
-void FCOVariableCustomzation::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FCOVariableCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
 	// Get the property handles to edit the variable values
 	NamePropertyHandle = StructPropertyHandle->GetChildHandle("Name");
@@ -32,6 +31,9 @@ void FCOVariableCustomzation::CustomizeHeader(TSharedRef<IPropertyHandle> Struct
 	if (OuterObjects.Num())
 	{
 		BaseObjectNode = Cast<UCustomizableObjectNode>(OuterObjects[0]->GetTypedOuter(UCustomizableObjectNode::StaticClass()));
+
+		BaseObjectPinData = Cast<UCustomizableObjectNodePinData>(OuterObjects[0]);
+		ensure(BaseObjectPinData.IsValid());
 
 		//You can add more types here. This class is not meant to work just with nodes.
 	}
@@ -49,9 +51,9 @@ void FCOVariableCustomzation::CustomizeHeader(TSharedRef<IPropertyHandle> Struct
 	InHeaderRow.NameContent()
 	[
 		SNew(SEditableTextBox)
-		.Text(this, &FCOVariableCustomzation::GetVariableName)
-		.OnTextChanged(this, &FCOVariableCustomzation::OnVariableNameChanged)
-		.OnTextCommitted(this, &FCOVariableCustomzation::OnVariableNameCommitted)
+		.Text(this, &FCOVariableCustomization::GetVariableName)
+		.OnTextChanged(this, &FCOVariableCustomization::OnVariableNameChanged)
+		.OnTextCommitted(this, &FCOVariableCustomization::OnVariableNameCommitted)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 	]
 	.ValueContent()
@@ -59,7 +61,8 @@ void FCOVariableCustomzation::CustomizeHeader(TSharedRef<IPropertyHandle> Struct
 		// Combo button that summons the dropdown menu
 		SNew(SComboBox<FName>)
 		.OptionsSource(&AllowedVariableTypes)
-		.OnGenerateWidget(this, &FCOVariableCustomzation::OnGenerateVariableTypeRow)
+		.IsEnabled(this, &FCOVariableCustomization::ShouldVariableTypePropertyBeEnabled)
+		.OnGenerateWidget(this, &FCOVariableCustomization::OnGenerateVariableTypeRow)
 		.OnSelectionChanged_Lambda
 		([this](FName Item, ESelectInfo::Type)
 			{
@@ -73,14 +76,30 @@ void FCOVariableCustomzation::CustomizeHeader(TSharedRef<IPropertyHandle> Struct
 		)
 		.Content()
 		[
-			GenerateCurrentSelectectedTypeWidget()
+			GenerateCurrentSelectedTypeWidget()
 		]
 	]
-	.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCOVariableCustomzation::ResetToDefault)));
+	.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCOVariableCustomization::ResetToDefault)));
 }
 
 
-FText FCOVariableCustomzation::GetVariableName() const
+bool FCOVariableCustomization::ShouldVariableTypePropertyBeEnabled() const
+{
+	if (const TStrongObjectPtr<UCustomizableObjectNodePinData> NodePinData = BaseObjectPinData.Pin())
+	{
+		if (const TStrongObjectPtr<UCustomizableObjectNode> Node = BaseObjectNode.Pin())
+		{
+			if (const UEdGraphPin* RelatedPin = Node->GetPin(*NodePinData.Get()))
+			{
+				return RelatedPin->LinkedTo.Num() == 0;
+			}
+		}
+	}
+
+	return false;
+}
+
+FText FCOVariableCustomization::GetVariableName() const
 {
 	FName VariableName;
 	NamePropertyHandle->GetValue(VariableName);
@@ -89,14 +108,14 @@ FText FCOVariableCustomzation::GetVariableName() const
 }
 
 
-void FCOVariableCustomzation::ResetToDefault()
+void FCOVariableCustomization::ResetToDefault()
 {
 	NamePropertyHandle->SetValue(FName("NewVar"));
 	TypePropertyHandle->SetValue(AllowedVariableTypes.Num() ? AllowedVariableTypes[0] : NAME_None);
 }
 
 
-void FCOVariableCustomzation::OnVariableNameChanged(const FText& InNewText)
+void FCOVariableCustomization::OnVariableNameChanged(const FText& InNewText)
 {
 	FName NewName = FName(InNewText.ToString());
 
@@ -109,7 +128,7 @@ void FCOVariableCustomzation::OnVariableNameChanged(const FText& InNewText)
 }
 
 
-void FCOVariableCustomzation::OnVariableNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)
+void FCOVariableCustomization::OnVariableNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)
 {
 	FName NewName = FName(InNewText.ToString());
 
@@ -127,7 +146,7 @@ void FCOVariableCustomzation::OnVariableNameCommitted(const FText& InNewText, ET
 }
 
 
-TSharedRef<SWidget> FCOVariableCustomzation::OnGenerateVariableTypeRow(FName Type)
+TSharedRef<SWidget> FCOVariableCustomization::OnGenerateVariableTypeRow(FName Type)
 {
 	const FSlateBrush* IconBrush = FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
 
@@ -152,7 +171,7 @@ TSharedRef<SWidget> FCOVariableCustomzation::OnGenerateVariableTypeRow(FName Typ
 }
 
 
-TSharedRef<SWidget> FCOVariableCustomzation::GenerateCurrentSelectectedTypeWidget()
+TSharedRef<SWidget> FCOVariableCustomization::GenerateCurrentSelectedTypeWidget()
 {
 	FName CurrentType;
 	TypePropertyHandle->GetValue(CurrentType);

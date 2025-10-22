@@ -20,11 +20,13 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
 
-	//
-	FReply AddNewPin(UCustomizableObjectNode* Node);
+protected:
 
-private: 
-
-	// Pointer to the DetailBuilder. Needed to refresh the details when we create a new pin from the pin viewer.
-	TSharedPtr<IDetailLayoutBuilder> DetailBuilderPtr;
+	/** Force the refreshing of this details view. Only use if you are sure this will not pose a performance issue. */
+	void RefreshDetails();
+	
+private:
+	
+	// Pointer to the DetailBuilder.
+	TWeakPtr<IDetailLayoutBuilder> DetailBuilderPtr;
 };

@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Widgets/Views/SHeaderRow.h"
+#include "GraphEditAction.h"
 
 template <typename ItemType> class SListView;
 
-class FReferenceCollector;
 class IDetailLayoutBuilder;
 class ITableRow;
 class STableViewBase;
@@ -22,7 +22,7 @@ struct FGuid;
  * 
  * This widget will work as long as pins are only created and destroyed during the node reconstruction.
  */
-class SPinViewer : public SCompoundWidget, public FGCObject
+class SPinViewer : public SCompoundWidget
 {
 	friend class SPinViewerListRow;
 
@@ -37,17 +37,13 @@ public:
 	
 	void Construct(const FArguments& InArgs);
 
-	// FGCObject interface
-	void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override
-	{
-		return TEXT("SCustomizableObjectNodePinViewer");
-	}
-
 	/** Regenerate the list contents and update the widget. */
 	void UpdateWidget();
 
-	/** Callback to Generate a Nodfe Material Pin row */
+	/** Callback executed each time a graph node does change. */
+	void OnGraphChanged(const FEdGraphEditAction& EdGraphEditAction);
+
+	/** Callback to Generate a Node Material Pin row */
 	TSharedRef<ITableRow> GenerateNodePinRow(TSharedPtr<FEdGraphPinReference> PinReference, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** SearchBox callback. */
@@ -71,9 +67,11 @@ private:
 
 	void PinsRemapped(const TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap);
 
-	/** Pointer to the Node Material */
-	TObjectPtr<UCustomizableObjectNode> Node = nullptr;
+	/** Pointer to the Node */
+	TStrongObjectPtr<UCustomizableObjectNode> Node = nullptr;
 
+	TStrongObjectPtr<UEdGraph> Graph = nullptr;
+	
 	/** ListView elements. */
 	TArray<TSharedPtr<FEdGraphPinReference>> PinReferences;
 

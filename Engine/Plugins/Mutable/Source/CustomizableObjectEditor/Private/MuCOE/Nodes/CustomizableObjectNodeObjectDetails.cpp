@@ -161,7 +161,6 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
 	BaseObjectNode = nullptr;
-	DetailBuilderPtr = &DetailBuilder;
 
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView && DetailsView->GetSelectedObjects().Num())
@@ -321,10 +320,7 @@ void FCustomizableObjectNodeObjectDetails::ParentObjectSelectionChanged(const FA
 		}
 	}
 
-	if (DetailBuilderPtr)
-	{
-		DetailBuilderPtr->ForceRefreshDetails();
-	}
+	RefreshDetails();
 }
 
 
@@ -350,10 +346,7 @@ void FCustomizableObjectNodeObjectDetails::OnGroupNodeComboBoxSelectionChanged(T
 
 void FCustomizableObjectNodeObjectDetails::OnStatesPropertyChanged()
 {
-	if (DetailBuilderPtr)
-	{
-		DetailBuilderPtr->ForceRefreshDetails();
-	}
+	RefreshDetails();
 }
 
 

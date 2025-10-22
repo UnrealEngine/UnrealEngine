@@ -8,7 +8,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SComboButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
 
@@ -62,19 +61,11 @@ void FCustomizableObjectNodeComponentMeshDetails::CustomizeDetails(IDetailLayout
 
 	DetailBuilder.HideProperty("LODReductionSettings");
 
-	FName BonesToRemovePropertyPath = FName("LODReductionSettings[" + FString::FromInt(NodeComponentMesh.Get()->SelectedLOD) + "].BonesToRemove");
+	const FName BonesToRemovePropertyPath = FName("LODReductionSettings[" + FString::FromInt(NodeComponentMesh.Get()->SelectedLOD) + "].BonesToRemove");
 	TSharedRef<IPropertyHandle> BonesToRemoveProperty = DetailBuilder.GetProperty(BonesToRemovePropertyPath);
 	
 	// Bones to remove widget
 	LODCustomSettings.AddProperty(BonesToRemoveProperty);
-}
-
-
-void FCustomizableObjectNodeComponentMeshDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
-{
-	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
-
-	WeakDetailsBuilder = DetailBuilder;
 }
 
 
@@ -117,7 +108,7 @@ void FCustomizableObjectNodeComponentMeshDetails::OnSelectedLODChanged(int32 New
 {
 	NodeComponentMesh.Get()->SelectedLOD = NewLODIndex;
 
-	WeakDetailsBuilder.Pin()->ForceRefreshDetails();
+	RefreshDetails();
 }
 
 

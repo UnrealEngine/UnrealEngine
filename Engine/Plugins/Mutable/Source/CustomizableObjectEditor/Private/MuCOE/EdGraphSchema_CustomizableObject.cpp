@@ -1108,10 +1108,32 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 						FSlateIcon(),
 						FUIAction(FExecuteAction::CreateLambda([Node = const_cast<UCustomizableObjectNode*>(Node), Pin]()
 						{
+							if (!Node || !Pin)
+							{
+								return;
+							}
+								
 							Node->SetPinHidden(*const_cast<UEdGraphPin*>(Pin), true);
 						})));
 				}
-				
+
+				if (Node->CanPinBeRemoved(*Pin))
+				{
+					FToolMenuSection& Section = Menu->FindOrAddSection("EdGraphSchemaPinActions");
+					Section.AddMenuEntry("RemovePin",
+						LOCTEXT("RemovePin_Label", "Remove Pin"),
+						LOCTEXT("RemovePin_Tooltip", "Removes the selected pin."),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([Node = const_cast<UCustomizableObjectNode*>(Node), Pin]()
+						{
+							if (!Node || !Pin)
+							{
+								return;
+							}
+								
+							Node->TryRemovePin(*const_cast<UEdGraphPin*>(Pin));
+						})));
+				}
 				
 				if (TSharedPtr<IDetailsView> Widget = Node->CustomizePinDetails(*Pin))
 				{

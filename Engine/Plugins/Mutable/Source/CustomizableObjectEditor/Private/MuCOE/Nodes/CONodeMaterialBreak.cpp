@@ -105,9 +105,21 @@ bool UCONodeMaterialBreak::HasPinViewer() const
 }
 
 
-bool UCONodeMaterialBreak::CanCreatePinsFromPinViewer() const
+bool UCONodeMaterialBreak::CanPinBeRemoved(const UEdGraphPin& Pin) const
 {
-	return true;
+	const bool bCanPinBeRemoved = !Pin.LinkedTo.Num() && !Pin.bOrphanedPin;
+	if (!bCanPinBeRemoved)
+	{
+		return false;
+	}
+	
+	return Pin.Direction == EGPD_Output;
+}
+
+
+EAddPinNodeButtonLocation UCONodeMaterialBreak::GetAddPinButtonNodeSide() const
+{
+	return EAddPinNodeButtonLocation::OUTPUT;
 }
 
 
@@ -123,18 +135,21 @@ TArray<FName> UCONodeMaterialBreak::GetAllowedPinViewerCreationTypes() const
 }
 
 
-void UCONodeMaterialBreak::CreatePinFromPinViewer()
+void UCONodeMaterialBreak::AddPinFromUI()
 {
-	FName NewPinCategorery = UEdGraphSchema_CustomizableObject::PC_Float;
+	Super::AddPinFromUI();
+	
+	const FName NewPinCategory = UEdGraphSchema_CustomizableObject::PC_Float;
 	
 	UCONodeMaterialBreakPinData* PinData = NewObject<UCONodeMaterialBreakPinData>(this);
 	PinData->VariableData.Name = "NewPin";
-	PinData->VariableData.Type = NewPinCategorery;
+	PinData->VariableData.Type = NewPinCategory;
 	PinData->VariableData.Id = FGuid::NewGuid();
 
-	CustomCreatePin(EEdGraphPinDirection::EGPD_Output, NewPinCategorery, "NewPin", PinData);
-
-	GetGraph()->NotifyGraphChanged();
+	if (CustomCreatePin(EEdGraphPinDirection::EGPD_Output, NewPinCategory, "NewPin", PinData))
+	{
+		GetGraph()->NotifyNodeChanged(this);
+	}
 }
 
 

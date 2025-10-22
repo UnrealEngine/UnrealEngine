@@ -39,7 +39,6 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 	IDetailCustomization::CustomizeDetails(DetailBuilder);
 
 	Node = 0;
-	DetailBuilderPtr = DetailBuilder;
 
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder->GetDetailsViewSharedPtr();
 
@@ -341,10 +340,7 @@ void FCustomizableObjectNodeTableDetails::GenerateMeshSectionOptions(TArray<FLay
 
 void FCustomizableObjectNodeTableDetails::OnNodePinValueChanged()
 {
-	if (IDetailLayoutBuilder* DetailBuilder = DetailBuilderPtr.Pin().Get()) // Raw because we don't want to keep alive the details builder when calling the force refresh details
-	{
-		DetailBuilder->ForceRefreshDetails();
-	}
+	RefreshDetails();
 }
 
 
