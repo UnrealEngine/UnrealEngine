@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
 using MongoDB.Bson;
 
 namespace HordeServer.Jobs.TestData
@@ -250,6 +252,25 @@ namespace HordeServer.Jobs.TestData
 		Task<IReadOnlyList<ITestPhaseSession>> FindTestPhaseSessionsAsync(StreamId[] streamIds, TestPhaseId[] phaseIds, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Add test audit entry
+		/// </summary>
+		/// <param name="userId"></param>
+		/// <param name="testId"></param>
+		/// <param name="options"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<ITestAudit> AddTestAuditAsync(UserId userId, TestId testId, TestAuditOptions options, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Find audits related to tests
+		/// </summary>
+		/// <param name="testIds"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestAudit>> FindTestAuditsAsync(TestId[] testIds, DateTime? minCreateTime = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Prune test data from collection
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
@@ -263,5 +284,26 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		Task<bool> UpdateAsync(int retainMonths, CancellationToken cancellationToken = default);
+	}
+
+	public class TestNotificationSettingsOptions
+	{
+		public StreamId Stream { get; set; }
+
+		public WorkflowId Workflow { get; set; }
+	}
+
+	public class TestAuditOptions
+	{
+		public bool EnableSchedule { get; set; } = true;
+		public DateTime? LastAuditDate { get; set; }
+		public UserId? Owner { get; set; }
+		public List<UserId>? Customers { get; set; }
+		public List<TestNotificationSettingsOptions>? Notifications { get; set; }
+		public string? Team { get; set; }
+		public string? Harness { get; set; }
+		public string? Intent { get; set; }
+		public string? Profile { get; set; }
+		public string? Notes { get; set; }
 	}
 }

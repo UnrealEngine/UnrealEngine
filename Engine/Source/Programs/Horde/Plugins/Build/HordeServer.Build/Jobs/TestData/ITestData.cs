@@ -6,6 +6,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
 using MongoDB.Bson;
 
 namespace HordeServer.Jobs.TestData
@@ -433,6 +434,103 @@ namespace HordeServer.Jobs.TestData
 		/// The test params
 		/// </summary>
 		IReadOnlyList<ITestParamEntry>? Params { get; }
+	}
+
+	/// <summary>
+	/// A test notification settings
+	/// </summary>
+	public interface ITestNotificationSettings
+	{
+		/// <summary>
+		/// The Stream associated with this entry
+		/// </summary>
+		StreamId Stream { get; }
+
+		/// <summary>
+		/// The Workflow associated with this entry
+		/// </summary>
+		WorkflowId Workflow { get; }
+	}
+
+	/// <summary>
+	/// A test audit entry
+	/// </summary>
+	public interface ITestAudit
+	{
+		/// <summary>
+		/// The test audit id
+		/// </summary>
+		TestAuditId Id { get; }
+
+		/// <summary>
+		/// The test name id associated with this audit
+		/// </summary>
+		TestId TestId { get; }
+
+		/// <summary>
+		/// The date at which this audit was filed
+		/// </summary>
+		DateTime UserInputDate { get; }
+
+		/// <summary>
+		/// Whether or not this entry is archived
+		/// </summary>
+		bool Archived { get; }
+
+		/// <summary>
+		/// The user id that updated the audit
+		/// </summary>
+		UserId UserId { get; }
+
+		/// <summary>
+		/// Whether or not the associated test should be run on the schedule
+		/// </summary>
+		bool EnableSchedule { get; }
+
+		/// <summary>
+		/// The date at which the audit was last officially taken place
+		/// </summary>
+		DateTime? LastAuditDate { get; }
+
+		/// <summary>
+		/// The owner user id of the associated test
+		/// </summary>
+		UserId? Owner { get; }
+
+		/// <summary>
+		/// The customer user ids of the associated test
+		/// </summary>
+		IReadOnlyList<UserId>? Customers { get; }
+
+		/// <summary>
+		/// The workflow notification settings associated with this test
+		/// </summary>
+		IReadOnlyList<ITestNotificationSettings>? Notifications { get; }
+
+		/// <summary>
+		/// The team associated with this test
+		/// </summary>
+		string? Team { get; }
+
+		/// <summary>
+		/// The harness associated with this test
+		/// </summary>
+		string? Harness { get; }
+
+		/// <summary>
+		/// The intent associated with this test
+		/// </summary>
+		string? Intent { get; }
+
+		/// <summary>
+		/// The profile associated with this test
+		/// </summary>
+		string? Profile { get; }
+
+		/// <summary>
+		/// Notes associated with this test
+		/// </summary>
+		string? Notes { get; }
 	}
 
 	/// <summary>

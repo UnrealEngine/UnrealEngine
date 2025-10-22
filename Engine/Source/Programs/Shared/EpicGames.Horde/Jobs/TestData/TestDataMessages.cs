@@ -406,6 +406,149 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Add an audit entry for a test
+	/// </summary>
+	public class AddTestAuditRequest
+	{
+		/// <summary>
+		/// The test name reference id
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Whether the test schedules should be enabled
+		/// </summary>
+		public bool? EnableSchedule { get; set; } = true;
+
+		/// <summary>
+		/// The date of the last audit
+		/// </summary>
+		public DateTimeOffset? LastAuditDate { get; set; }
+
+		/// <summary>
+		/// The owner id of the related test
+		/// </summary>
+		public string? Owner { get; set; }
+
+		/// <summary>
+		/// The customer ids of the related test
+		/// </summary>
+		public List<string>? Customers { get; set; }
+
+		/// <summary>
+		/// key/value pairs of stream id mapping to workflow id
+		/// </summary>
+		public Dictionary<string, string>? Notifications { get; set; }
+
+		/// <summary>
+		/// The team for which the test was intended for
+		/// </summary>
+		public string? Team { get; set; }
+
+		/// <summary>
+		/// The test harness
+		/// </summary>
+		public string? Harness { get; set; }
+
+		/// <summary>
+		/// The intent of the test
+		/// </summary>
+		public string? Intent { get; set; }
+
+		/// <summary>
+		/// The test profile
+		/// </summary>
+		public string? Profile { get; set; }
+
+		/// <summary>
+		/// Additional notes attached to the test audit
+		/// </summary>
+		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// Get test audit entries for test ids
+	/// </summary>
+	public class GetTestAuditRequest
+	{
+		/// <summary>
+		/// The test ids
+		/// </summary>
+		public List<string> TestIds { get; set; } = new List<string>();
+	}
+	
+	/// <summary>
+	/// A test audit entry
+	/// </summary>
+	public class GetTestAuditResponse
+	{
+		/// <summary>
+		/// The test id
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The user id that send the test audit
+		/// </summary>
+		public string UserId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The date at which this audit entry was done
+		/// </summary>
+		public DateTime UserInputDate { get; set; }
+
+		/// <summary>
+		/// Whether the test schedules should be enabled
+		/// </summary>
+		public bool? EnableSchedule { get; set; } = true;
+
+		/// <summary>
+		/// The date of the last audit
+		/// </summary>
+		public DateTime? LastAuditDate { get; set; }
+
+		/// <summary>
+		/// The owner id of the related test
+		/// </summary>
+		public string? Owner { get; set; }
+
+		/// <summary>
+		/// The customer ids of the related test
+		/// </summary>
+		public List<string>? Customers { get; set; }
+
+		/// <summary>
+		/// key/value pairs of stream id mapping to workflow id
+		/// </summary>
+		public Dictionary<string, string>? Notifications { get; set; }
+
+		/// <summary>
+		/// The team for which the test was intended for
+		/// </summary>
+		public string? Team { get; set; }
+
+		/// <summary>
+		/// The test harness
+		/// </summary>
+		public string? Harness { get; set; }
+
+		/// <summary>
+		/// The intent of the test
+		/// </summary>
+		public string? Intent { get; set; }
+
+		/// <summary>
+		/// The test profile
+		/// </summary>
+		public string? Profile { get; set; }
+
+		/// <summary>
+		/// Additional notes attached to the test audit
+		/// </summary>
+		public string? Notes { get; set; }
+	}
+
+	/// <summary>
 	/// A test suite that runs in a stream, contain subtests
 	/// </summary>
 	public class GetTestSuiteResponse

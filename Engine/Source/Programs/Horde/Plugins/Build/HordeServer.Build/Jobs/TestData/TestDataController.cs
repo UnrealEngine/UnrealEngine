@@ -3,9 +3,11 @@
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
 using HordeServer.Streams;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
@@ -905,6 +907,89 @@ namespace HordeServer.Jobs.TestData
 			}
 
 			return responses;
+		}
+
+		/// <summary>
+		/// Post a test audit
+		/// </summary>
+		/// <param name="request"></param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/audit/post")]
+		[ProducesResponseType(typeof(GetTestAuditResponse), 200)]
+		public async Task<ActionResult<GetTestAuditResponse>> AddTestAuditV2Async([FromBody] AddTestAuditRequest request)
+		{
+			GetTestAuditResponse responses = new GetTestAuditResponse();
+
+			UserId? userId = User.GetUserId();
+			if (userId == null)
+			{
+				return BadRequest("No user logged in.");
+			}
+
+			if (request.TestId == null || request.TestId.Length == 0)
+			{
+				return BadRequest("Invalid test id.");
+			}
+
+			TestAuditOptions options = new TestAuditOptions()
+			{
+				LastAuditDate = request.LastAuditDate?.UtcDateTime,
+				EnableSchedule = request.EnableSchedule ?? true,
+				Owner = request.Owner == null || request.Owner.Length == 0? null : UserId.Parse(request.Owner),
+				Customers = request.Customers?.Where(u => u.Length > 0).Select(u => UserId.Parse(u)).ToList(),
+				Notifications = request.Notifications?.Select(
+					n => new TestNotificationSettingsOptions()
+					{
+						Stream = new StreamId(n.Key),
+						Workflow = new WorkflowId(n.Value)
+					}).ToList(),
+				Team = request.Team,
+				Harness = request.Harness,
+				Intent = request.Intent,
+				Profile = request.Profile,
+				Notes = request.Notes
+			};
+
+			ITestAudit audit = await _testDataService.AddTestAuditAsync(userId!.Value, TestId.Parse(request.TestId), options);
+
+			return GetNewTestAutditResponse(audit);
+		}
+
+		[HttpPost]
+		[Route("/api/v3/testdata/audit/history")]
+		[ProducesResponseType(typeof(List<GetTestAuditResponse>), 200)]
+		public async Task<ActionResult<List<GetTestAuditResponse>>> GetTestAuditsV2Async(
+			[FromBody] GetTestAuditRequest request,
+			[FromQuery] DateTimeOffset? minCreateTime = null)
+		{
+			TestId[] testIds = request.TestIds.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
+
+			IReadOnlyList<ITestAudit> audits = await _testDataService.FindTestAuditsV2Async(testIds, minCreateTime?.UtcDateTime);
+
+			return audits.Select(a => GetNewTestAutditResponse(a)).ToList();
+		}
+
+		private GetTestAuditResponse GetNewTestAutditResponse(ITestAudit audit)
+		{
+			return new GetTestAuditResponse()
+			{
+				TestId = audit.TestId.ToString(),
+				EnableSchedule = audit.EnableSchedule,
+				UserId = audit.UserId.ToString(),
+				UserInputDate = audit.UserInputDate,
+				LastAuditDate = audit.LastAuditDate,
+				Owner = audit.Owner?.ToString(),
+				Customers = audit.Customers == null ? null : audit.Customers.Select(c => c.ToString()).ToList(),
+				Notifications = audit.Notifications?.Where(
+						n => _buildConfig.Value.TryGetStream(n.Stream, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User)
+					).ToDictionary(n => n.Stream.ToString(), n => n.Workflow.ToString()),
+				Team = audit.Team?.ToString(),
+				Harness = audit.Harness?.ToString(),
+				Intent = audit.Intent?.ToString(),
+				Profile = audit.Profile?.ToString(),
+				Notes = audit.Notes?.ToString()
+			};
 		}
 	}
 }

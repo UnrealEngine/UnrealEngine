@@ -6,6 +6,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
 using HordeServer.Commits;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -509,6 +510,102 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Store test notification settings for a stream
+		/// </summary>
+		class TestNotificationSettingsEntry : ITestNotificationSettings
+		{
+			[BsonRequired, BsonElement("s")]
+			public StreamId Stream { get; set; }
+
+			[BsonRequired, BsonElement("w")]
+			public WorkflowId Workflow { get; set; }
+		}
+
+		/// <summary>
+		/// Store a test audit entry
+		/// </summary>
+		class TestAuditDocument : ITestAudit
+		{
+			[BsonRequired, BsonId]
+			public TestAuditId Id { get; set; }
+
+			[BsonRequired, BsonElement("tid")]
+			public TestId TestId { get; set; }
+
+			[BsonRequired, BsonElement("ui")]
+			public DateTime UserInputDate { get; set; }
+
+			[BsonRequired, BsonElement("a")]
+			public bool Archived { get; set; }
+
+			[BsonRequired, BsonElement("uid")]
+			public UserId UserId { get; set; }
+
+			[BsonRequired, BsonElement("e")]
+			public bool EnableSchedule { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("la")]
+			public DateTime? LastAuditDate { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("o")]
+			public UserId? Owner { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("c")]
+			public IReadOnlyList<UserId>? Customers { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("ns")]
+			public IReadOnlyList<TestNotificationSettingsEntry>? Notifications { get; set; }
+			IReadOnlyList<ITestNotificationSettings>? ITestAudit.Notifications => Notifications;
+
+			[BsonIgnoreIfNull, BsonElement("t")]
+			public string? Team { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("h")]
+			public string? Harness { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("i")]
+			public string? Intent { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("p")]
+			public string? Profile { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("n")]
+			public string? Notes { get; set; }
+
+			private TestAuditDocument() { }
+
+			public TestAuditDocument(UserId userId, TestId testId)
+			{
+				Id = TestAuditId.GenerateNewId();
+				TestId = testId;
+				UserId = userId;
+				UserInputDate = DateTime.UtcNow;
+				Archived = false;
+				EnableSchedule = true;
+			}
+
+			public void UpdateOptions(TestAuditOptions options)
+			{
+				EnableSchedule = options.EnableSchedule;
+				LastAuditDate = options.LastAuditDate;
+				Owner = options.Owner;
+				Customers = options.Customers;
+				Notifications = options.Notifications?.Select(
+					n => new TestNotificationSettingsEntry()
+					{
+						Stream = n.Stream,
+						Workflow = n.Workflow
+					}
+				).ToList();
+				Team = options.Team;
+				Harness = options.Harness;
+				Intent = options.Intent;
+				Profile = options.Profile;
+				Notes = options.Notes;
+			}
+		}
+
+		/// <summary>
 		/// Information about a test data document
 		/// </summary>
 		class TestDataDocument : ITestData
@@ -572,6 +669,7 @@ namespace HordeServer.Jobs.TestData
 		readonly IMongoCollection<TestSessionDocument> _testSessions;
 		readonly IMongoCollection<TestPhaseSessionDocument> _testPhaseSessions;
 		readonly IMongoCollection<TestSessionStreamDocument> _testStreams;
+		readonly IMongoCollection<TestAuditDocument> _testAudits;
 		readonly ICommitService _commitService;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
@@ -620,6 +718,10 @@ namespace HordeServer.Jobs.TestData
 			List<MongoIndex<TestSessionStreamDocument>> streamIndexes = new List<MongoIndex<TestSessionStreamDocument>>();
 			streamIndexes.Add(keys => keys.Ascending(x => x.StreamId), unique: true);
 			_testStreams = mongoService.GetCollection<TestSessionStreamDocument>("TestDataV2.TestStreams", streamIndexes);
+
+			List<MongoIndex<TestAuditDocument>> auditIndexes = new List<MongoIndex<TestAuditDocument>>();
+			auditIndexes.Add(keys => keys.Ascending(x => x.TestId).Descending(x => x.Archived));
+			_testAudits = mongoService.GetCollection<TestAuditDocument>("TestDataV2.TestAudits", auditIndexes);
 		}
 
 		/// <inheritdoc/>
@@ -1318,6 +1420,49 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
+		public async Task<ITestAudit> AddTestAuditAsync(UserId userId, TestId testId, TestAuditOptions options, CancellationToken cancellationToken = default)
+		{
+			// update previous one(s) and flag them as archive
+			UpdateDefinitionBuilder<TestAuditDocument> updateBuilder = Builders<TestAuditDocument>.Update;
+			List<UpdateDefinition<TestAuditDocument>> updates = new List<UpdateDefinition<TestAuditDocument>>();
+			updates.Add(updateBuilder.Set(x => x.Archived, true));
+
+			await _testAudits.UpdateManyAsync(x => x.TestId == testId && x.Archived == false, updateBuilder.Combine(updates), null, cancellationToken);
+
+			// add new entry
+			TestAuditDocument audit = new TestAuditDocument(userId, testId);
+			audit.UpdateOptions(options);
+
+			await _testAudits.InsertOneAsync(audit, null, cancellationToken);
+
+			return audit;
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestAudit>> FindTestAuditsAsync(TestId[] testIds, DateTime? minCreateTime = null, CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<TestAuditDocument> filter = FilterDefinition<TestAuditDocument>.Empty;
+			FilterDefinitionBuilder<TestAuditDocument> filterBuilder = Builders<TestAuditDocument>.Filter;
+			SortDefinition<TestAuditDocument> sortDefinition = Builders<TestAuditDocument>.Sort.Descending(x => x.Id);
+
+			filter &= filterBuilder.In(x => x.TestId, testIds);
+
+			if (minCreateTime != null)
+			{
+				TestAuditId minTime = TestAuditId.GenerateNewId(minCreateTime.Value);
+				filter &= filterBuilder.Eq(x => x.Archived, false) | filterBuilder.Gte(x => x.Id, minTime);
+			}
+			else
+			{
+				filter &= filterBuilder.Eq(x => x.Archived, false);
+			}
+
+			List<TestAuditDocument> results = await _testAudits.Find(filter).Sort(sortDefinition).ToListAsync(cancellationToken);
+
+			return results.ConvertAll<ITestAudit>(x => x);
+		}
+
+		/// <inheritdoc/>
 		public async Task<bool> UpdateAsync(int retainMonths, CancellationToken cancellationToken)
 		{
 			await ExpireTestDataAsync(retainMonths, cancellationToken);
@@ -1396,6 +1541,20 @@ namespace HordeServer.Jobs.TestData
 				if (result.DeletedCount > 0)
 				{
 					_logger.LogInformation("Expired {NumDeleted} test phase session documents", result.DeletedCount);
+				}
+			}
+
+			// expire test audits
+			{
+				TestAuditId auditExpireTime = TestAuditId.GenerateNewId(expireTime);
+				FilterDefinition<TestAuditDocument> filter = FilterDefinition<TestAuditDocument>.Empty;
+				FilterDefinitionBuilder<TestAuditDocument> filterBuilder = Builders<TestAuditDocument>.Filter;
+				filter &= filterBuilder.Eq(x => x.Archived, true);
+				filter &= filterBuilder.Lte(x => x.Id!, auditExpireTime);
+				DeleteResult result = await _testAudits.DeleteManyAsync(filter, cancellationToken);
+				if (result.DeletedCount > 0)
+				{
+					_logger.LogInformation("Expired {NumDeleted} test audit documents", result.DeletedCount);
 				}
 			}
 		}

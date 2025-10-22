@@ -570,6 +570,159 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(testRecipes[0].Id, sessions[0].RecipeId);
 		}
 
+		[TestMethod]
+		public async Task SessionReportTestV2AuditAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			string[] streamIds = new string[] { _mainStreamId.ToString(), _releaseStreamId.ToString() };
+
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJobStep step = job.Batches[0].Steps[0];
+			IJob job2 = CreateJob(_releaseStreamId, 105, "Test Build", _graph);
+			IJobStep step2 = job2.Batches[0].Steps[0];
+			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
+			IJobStep step3 = job3.Batches[0].Steps[0];
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument testData2 = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines2));
+			List<(string key, BsonDocument)> data2 = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData2.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data2.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value;
+			Assert.AreNotEqual(0, streams.Count);
+			Assert.AreEqual(2, streams[0].Tests.Count);
+
+			GetTestAuditRequest testRequestAll = new GetTestAuditRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestAuditResponse>> testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestAll);
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			List<GetTestAuditResponse> testaudits = testauditResult.Value;
+			Assert.AreEqual(0, testaudits.Count);
+
+			string? userIdString = TestDataController.HttpContext.User.GetUserId()?.ToString();
+
+			// Add one entry for a test id
+			DateTime auditDate = DateTime.UtcNow;
+			string testId1 = streams[0].Tests.FirstOrDefault()!.Id;
+			AddTestAuditRequest testAuditPostRequest = new AddTestAuditRequest()
+			{
+				TestId = testId1,
+				Notes = "Some audit notes",
+				LastAuditDate = auditDate,
+			};
+			ActionResult<GetTestAuditResponse> testauditPostResult = await TestDataController.AddTestAuditV2Async(testAuditPostRequest);
+			Assert.IsNotNull(testauditPostResult);
+			Assert.IsNotNull(testauditPostResult.Value);
+			GetTestAuditResponse testauditPost = testauditPostResult.Value;
+			Assert.AreEqual(testId1, testauditPost.TestId);
+			Assert.AreEqual("Some audit notes", testauditPost.Notes);
+			Assert.AreEqual(auditDate, testauditPost.LastAuditDate);
+			Assert.AreEqual(true, testauditPost.EnableSchedule);
+			Assert.AreEqual(userIdString, testauditPost.UserId);
+			Assert.IsTrue(testauditPost.UserInputDate > auditDate);
+			Assert.IsNull(testauditPost.Intent);
+
+			// Add a second entry for another test id
+			string testId2 = streams[0].Tests[1].Id;
+			AddTestAuditRequest testAuditPostRequest2 = new AddTestAuditRequest()
+			{
+				TestId = testId2,
+				Notes = "Some audit notes 2",
+				LastAuditDate = auditDate,
+			};
+			testauditPostResult = await TestDataController.AddTestAuditV2Async(testAuditPostRequest2);
+			Assert.IsNotNull(testauditPostResult);
+			Assert.IsNotNull(testauditPostResult.Value);
+			GetTestAuditResponse testauditPost2 = testauditPostResult.Value;
+			Assert.AreEqual(testId2, testauditPost2.TestId);
+			Assert.AreEqual("Some audit notes 2", testauditPost2.Notes);
+			Assert.AreEqual(auditDate, testauditPost2.LastAuditDate);
+			Assert.AreEqual(true, testauditPost2.EnableSchedule);
+			Assert.IsNull(testauditPost2.Intent);
+
+			// Check history output
+			GetTestAuditRequest testRequestOne = new GetTestAuditRequest() { TestIds = [testId1] };
+			testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestOne);
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			testaudits = testauditResult.Value;
+			Assert.AreEqual(1, testaudits.Count);
+			testauditPost = testaudits[0];
+			Assert.AreEqual(testId1, testauditPost.TestId);
+			Assert.AreEqual("Some audit notes", testauditPost.Notes);
+			Assert.AreEqual(auditDate.ToString(), testauditPost.LastAuditDate.ToString());
+			Assert.AreEqual(true, testauditPost.EnableSchedule);
+			Assert.IsNull(testauditPost.Intent);
+			Assert.AreEqual(userIdString, testauditPost.UserId);
+			Assert.IsTrue(testauditPost.UserInputDate > auditDate);
+
+			// Add one more entry for first test id
+			testAuditPostRequest = new AddTestAuditRequest()
+			{
+				TestId = testId1,
+				Notes = "Some audit notes updated",
+				Intent = "Test intent",
+				Owner = userIdString,
+				Customers = [userIdString],
+				Notifications = new Dictionary<string, string>(){ { _mainStreamId.ToString(), "test-workflow1" } , { _releaseStreamId.ToString(), "test-workflow2" } }
+			};
+			testauditPostResult = await TestDataController.AddTestAuditV2Async(testAuditPostRequest);
+			Assert.IsNotNull(testauditPostResult);
+			Assert.IsNotNull(testauditPostResult.Value);
+			testauditPost = testauditPostResult.Value;
+			Assert.AreEqual(testId1, testauditPost.TestId);
+			Assert.AreEqual("Some audit notes updated", testauditPost.Notes);
+			Assert.AreEqual("Test intent", testauditPost.Intent);
+
+			// Check history output with time range for one test
+			testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestOne, DateTimeOffset.UtcNow.AddHours(-1));
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			testaudits = testauditResult.Value;
+			Assert.AreEqual(2, testaudits.Count);
+			Assert.IsNull(testaudits[0].LastAuditDate);
+			Assert.AreEqual(auditDate.ToString(), testaudits[1].LastAuditDate.ToString());
+
+			// Check history output for latest for 2 tests
+			testRequestOne = new GetTestAuditRequest() { TestIds = [testId1, testId2] };
+			testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestOne);
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			testaudits = testauditResult.Value;
+			Assert.AreEqual(2, testaudits.Count);
+			Assert.IsTrue(testRequestOne.TestIds.All(t => testaudits.Any( a => a.TestId == t)));
+			testauditPost = testaudits[0];
+			Assert.AreEqual("Some audit notes updated", testauditPost.Notes);
+			Assert.AreEqual(userIdString, testauditPost.Owner);
+			Assert.IsTrue(testauditPost.Customers?.All(c => c == userIdString));
+			Assert.IsTrue(streamIds.All(s => testauditPost.Notifications?.Any(n => n.Key == s) ?? false));
+			Assert.IsTrue(new List<string>(["test-workflow1", "test-workflow2"]).All(w => testauditPost.Notifications?.Any(n => n.Value == w) ?? false));
+			Assert.IsNull(testauditPost.LastAuditDate);
+			Assert.AreEqual("Test intent", testauditPost.Intent);
+		}
+
 		private readonly string[] _simpleTestDataLines =
 		{
 			@"{",
