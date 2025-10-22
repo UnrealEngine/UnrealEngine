@@ -1551,7 +1551,6 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 	FBlendProfileScratchData& BlendProfileScratchData = FBlendProfileScratchData::Get();
 	TArray<TArray<float>>& PerBoneWeights = BlendProfileScratchData.PerBoneWeights;
 	TArray<float>& PerBoneWeightTotals = BlendProfileScratchData.PerBoneWeightTotals;
-	TArray<float>& PerBoneWeightTotalsAdditive = BlendProfileScratchData.PerBoneWeightTotalsAdditive;
 	TArray<float>& BoneBlendProfileScales = BlendProfileScratchData.BoneBlendProfileScales;
 	check(BlendProfileScratchData.IsEmpty());
 
@@ -1561,7 +1560,6 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 	{
 		PerBoneWeightTotals[BoneIndex] = 0.0f;
 	}
-	PerBoneWeightTotalsAdditive = PerBoneWeightTotals;
 	PerBoneWeights.Reset(GetMontageEvaluationData().Num());
 
 	//------------------------------------------
@@ -1647,19 +1645,12 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 				}
 			}
 
-			// Sum up the total weights per bone.
+			// Sum up the total weights per bone for non-additive poses.
 			if (AdditiveAnimType == AAT_None)
 			{
 				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 				{
 					PerBoneWeightTotals[BoneIndex] += PerBoneWeights[CurrentPoseIndex][BoneIndex];
-				}
-			}
-			else
-			{
-				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-				{
-					PerBoneWeightTotalsAdditive[BoneIndex] += PerBoneWeights[CurrentPoseIndex][BoneIndex];
 				}
 			}
 			

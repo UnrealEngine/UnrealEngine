@@ -21,7 +21,6 @@ struct FBlendProfileScratchData : public TThreadSingleton<FBlendProfileScratchDa
 
 	TArray<TArray<float>> PerBoneWeights;		// A set of bone weights, per montage instance. Index this like [PoseIndex][CompactPoseBoneIndex].
 	TArray<float> PerBoneWeightTotals;			// The bone weight totals for non-additive poses, used for normalizing weights.
-	TArray<float> PerBoneWeightTotalsAdditive;	// The bone weight totals for additive poses, used for normalizing weights.
 	TArray<float> BoneBlendProfileScales;		// The bone profile scale values.
 
 	TArray<FSlotEvaluationPose> Poses;			// Non additive poses.
@@ -39,7 +38,6 @@ struct FBlendProfileScratchData : public TThreadSingleton<FBlendProfileScratchDa
 	{
 		PerBoneWeights.Reset();
 		PerBoneWeightTotals.Reset();
-		PerBoneWeightTotalsAdditive.Reset();
 		BoneBlendProfileScales.Reset();
 		Poses.Reset();
 		AdditivePoses.Reset();
@@ -55,7 +53,6 @@ struct FBlendProfileScratchData : public TThreadSingleton<FBlendProfileScratchDa
 	{
 		return PerBoneWeights.IsEmpty() &&
 			PerBoneWeightTotals.IsEmpty() &&
-			PerBoneWeightTotalsAdditive.IsEmpty() &&
 			BoneBlendProfileScales.IsEmpty() &&
 			Poses.IsEmpty() &&
 			AdditivePoses.IsEmpty() &&
