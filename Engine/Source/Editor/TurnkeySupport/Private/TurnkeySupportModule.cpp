@@ -208,7 +208,7 @@ protected:
 		}
 		else if (PackagingSettings->Build == EProjectPackagingBuild::IfEditorWasBuiltLocally)
 		{
-			bBuild = !FApp::GetEngineIsPromotedBuild();
+			bBuild = !FApp::GetEngineIsPromotedBuild() && !FApp::IsEngineInstalled();
 		}
 
 		return bBuild;

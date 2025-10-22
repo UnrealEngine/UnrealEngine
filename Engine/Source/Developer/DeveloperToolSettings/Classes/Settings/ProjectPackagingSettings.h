@@ -73,7 +73,7 @@ enum class EProjectPackagingBuild
 	/** Default (if the never build.) */
 	IfProjectHasCode UMETA(DisplayName="If project has code, or running a locally built editor"),
 
-	/** If we're not packaging from a promoted build. */
+	/** If we're not packaging from a promoted or installed build. */
 	IfEditorWasBuiltLocally UMETA(DisplayName="If running a locally built editor")
 };
 
