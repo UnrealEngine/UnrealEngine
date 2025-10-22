@@ -1781,8 +1781,7 @@ UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& P
 	return NewObj;
 }
 
-bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory,
-	FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext)
+bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext)
 {
 	// Verify the factory class
 	if (!ensure(AssetClass && Factory))
@@ -1827,9 +1826,9 @@ bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& 
 	TStrongObjectPtr<UPackage> DontGCPackage(Pkg);
 
 	return Factory->ConfigurePropertiesAsync(
-		FFactoryConfigurePropertiesComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetAsync_OnComplete, DontGCPackage, ClassToUse, 
+		FOnFactoryConfigurePropertiesAsyncComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetAsync_OnComplete, DontGCPackage, ClassToUse, 
 			AssetName, Flags, CallingContext, PackageName, OnComplete, OnCancelled),
-		FFactoryConfigurePropertiesCancelled()
+		FOnFactoryConfigurePropertiesAsyncCancelled()
 	);
 }
 
@@ -2078,9 +2077,9 @@ bool UAssetToolsImpl::CreateAssetWithDialogAsync(const FString& AssetName, const
 	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
 
 	return Factory->ConfigurePropertiesAsync(
-		FFactoryConfigurePropertiesComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetWithDialogAsync_OnComplete,
+		FOnFactoryConfigurePropertiesAsyncComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetWithDialogAsync_OnComplete,
 			AssetClass, CallingContext, SaveObjectPath, OnComplete, OnCancelled),
-		FFactoryConfigurePropertiesCancelled()
+		FOnFactoryConfigurePropertiesAsyncCancelled()
 	);
 }
 

@@ -4019,28 +4019,8 @@ void UContentBrowserAssetDataSource::OnBeginCreateAsset(const FName InDefaultAss
 
 	FContentBrowserItemPath AssetPathToUse = ContentBrowserModule->Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(InPackagePath, EContentBrowserPathType::Internal));
 
-	const bool bUseAsyncCreate = InFactory && EnumHasAnyFlags(InFactory->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous);
-	const bool bShowDialogToPickPath = !AssetPathToUse.HasInternalPath() || (AssetPathToUse.GetInternalPathName() != InPackagePath);
-	if (bShowDialogToPickPath)
-	{
-		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		const FString InitialInternalPath = AssetPathToUse.HasInternalPath() ? AssetPathToUse.GetInternalPathString() : TEXT("/Game");
-
-		if (bUseAsyncCreate)
-		{
-			AssetToolsModule.Get().CreateAssetWithDialogAsync(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, FAssetCreateComplete(), FAssetCreateCancelled(), NAME_None);
-		}
-		else
-		{
-			AssetToolsModule.Get().CreateAssetWithDialog(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, NAME_None, /*bCallConfigureProperties*/ false);
-		}
-	}
-	else if (bUseAsyncCreate)
-	{
-		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		AssetToolsModule.Get().CreateAssetAsync(InDefaultAssetName.ToString(), InPackagePath.ToString(), ClassToUse, InFactory);
-	}
-	else
+	// This will create a content browser item, which will trigger the factory to create the actual object upon rename completion
+	auto CreateContentBrowserItemWithCreationPayload = [this, InDefaultAssetName, InPackagePath, InAssetClass, InFactory, ClassToUse, InOnBeginItemCreation]()
 	{
 		FAssetData NewAssetData(*(InPackagePath.ToString() / InDefaultAssetName.ToString()), InPackagePath, InDefaultAssetName, ClassToUse->GetClassPathName());
 
@@ -4066,6 +4046,38 @@ void UContentBrowserAssetDataSource::OnBeginCreateAsset(const FName InDefaultAss
 				this, &UContentBrowserAssetDataSource::OnValidateItemName),
 			FContentBrowserItemDataTemporaryContext::FOnFinalizeItem::CreateUObject(
 				this, &UContentBrowserAssetDataSource::OnFinalizeCreateAsset)));
+	};
+
+	const bool bUseAsyncCreate = InFactory && EnumHasAnyFlags(InFactory->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous);
+	const bool bShowDialogToPickPath = !AssetPathToUse.HasInternalPath() || (AssetPathToUse.GetInternalPathName() != InPackagePath);
+	if (bShowDialogToPickPath)
+	{
+		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		const FString InitialInternalPath = AssetPathToUse.HasInternalPath() ? AssetPathToUse.GetInternalPathString() : TEXT("/Game");
+
+		if (bUseAsyncCreate)
+		{
+			AssetToolsModule.Get().CreateAssetWithDialogAsync(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, FAssetCreateComplete(), FAssetCreateCancelled(), NAME_None);
+		}
+		else
+		{
+			AssetToolsModule.Get().CreateAssetWithDialog(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, NAME_None, /*bCallConfigureProperties*/ false);
+		}
+	}
+	else if (bUseAsyncCreate)
+	{
+		FOnFactoryConfigurePropertiesAsyncComplete OnConfigurePropertiesComplete = FOnFactoryConfigurePropertiesAsyncComplete::CreateLambda([CreateContentBrowserItemWithCreationPayload](UFactory* Factory)
+		{
+			CreateContentBrowserItemWithCreationPayload();
+		});
+
+		// At this point, the configuration process is completely handed off to the factory. It's the factory's responsibility to call Complete or Cancel.
+		// Complete will call the regular content browser creation code path.
+		InFactory->ConfigurePropertiesAsync(OnConfigurePropertiesComplete, FOnFactoryConfigurePropertiesAsyncCancelled());
+	}
+	else
+	{
+		CreateContentBrowserItemWithCreationPayload();
 	}
 }
 

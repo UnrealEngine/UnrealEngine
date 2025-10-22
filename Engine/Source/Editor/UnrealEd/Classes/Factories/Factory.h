@@ -33,8 +33,8 @@ enum class EFactoryCreateWorkflow : uint8
 };
 ENUM_CLASS_FLAGS(EFactoryCreateWorkflow);
 
-DECLARE_DELEGATE_OneParam(FFactoryConfigurePropertiesComplete, UFactory* /* this */);
-DECLARE_DELEGATE_OneParam(FFactoryConfigurePropertiesCancelled, UFactory* /* this */);
+DECLARE_DELEGATE_OneParam(FOnFactoryConfigurePropertiesAsyncComplete, UFactory* /* this */);
+DECLARE_DELEGATE_OneParam(FOnFactoryConfigurePropertiesAsyncCancelled, UFactory* /* this */);
 
 /**
  * Base class for all factories
@@ -208,7 +208,7 @@ public:
 	 * @param OnCancelled Called when the asynchronous process was cancelled.
 	 * @return true if the async process was successfully started.
 	 */
-	virtual bool ConfigurePropertiesAsync(FFactoryConfigurePropertiesComplete OnComplete, FFactoryConfigurePropertiesCancelled OnCancelled)
+	virtual bool ConfigurePropertiesAsync(FOnFactoryConfigurePropertiesAsyncComplete OnComplete, FOnFactoryConfigurePropertiesAsyncCancelled OnCancelled)
 	{
 		OnCancelled.Execute(this);
 		return false;
