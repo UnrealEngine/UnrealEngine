@@ -39,3 +39,9 @@ struct FDuplicatedObject
 
 template <> struct TIsPODType<FDuplicatedObject> { enum { Value = true }; };
 
+struct FDuplicatedCell
+{
+	Verse::VCell* DuplicatedCell = nullptr;
+	int32 SerializedIndex = INDEX_NONE;
+};
+

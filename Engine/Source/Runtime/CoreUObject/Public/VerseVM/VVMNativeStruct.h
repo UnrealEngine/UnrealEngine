@@ -51,6 +51,7 @@ protected:
 	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 	static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
 	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	static constexpr bool InstancedCell = true;
 };
 
 } // namespace Verse

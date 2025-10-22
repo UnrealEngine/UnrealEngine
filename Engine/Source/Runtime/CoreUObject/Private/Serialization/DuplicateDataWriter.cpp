@@ -6,6 +6,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
+#include "VerseVM/Inline/VVMCellInline.h"
 #include "Serialization/DuplicatedObject.h"
 #include "Serialization/DuplicatedDataWriter.h"
 
@@ -46,6 +47,11 @@ FDuplicateDataWriter::FDuplicateDataWriter( FUObjectAnnotationSparse<FDuplicated
 	AddDuplicate(SourceObject,DestObject);
 }
 
+void FDuplicateDataWriter::SetDuplicatedCells(TMap<Verse::VCell*, FDuplicatedCell>& InDuplicatedCells)
+{
+	DuplicatedCells = &InDuplicatedCells;
+}
+
 /**
  * I/O function
  */
@@ -78,6 +84,26 @@ FArchive& FDuplicateDataWriter::operator<<(UObject*& Object)
 	}
 	return *this;
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FDuplicateDataWriter::operator<<(Verse::VCell*& Cell)
+{
+	if (Cell && Cell->GetCppClassInfo()->InstancedCell)
+	{
+		if (!DuplicatedCells->Contains(Cell))
+		{
+			// Unlike UObjects, allocating a duplicate VCell requires serialization via VCell::SerializeLayout.
+			DuplicatedCells->Add(Cell, FDuplicatedCell());
+			UnserializedCells.Add(Cell);
+		}
+
+		ReferencedCells.Add(Cell);
+	}
+
+	Serialize(&Cell, sizeof(Verse::VCell*));
+	return *this;
+}
+#endif
 
 
 FArchive& FDuplicateDataWriter::operator<<(FObjectPtr& ObjectPtr)

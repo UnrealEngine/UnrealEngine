@@ -1767,23 +1767,20 @@ void GetCellsWithOuter(Verse::FAllocationContext Context, FSaveContext& SaveCont
 
 		virtual FArchive& operator<<(Verse::VCell*& InCell) override
 		{
-			if (InCell != nullptr)
+			if (InCell && InCell->GetCppClassInfo()->InstancedCell)
 			{
-				if (InCell->IsA<Verse::VRef>() ||
-					InCell->IsA<Verse::VNativeStruct>() ||
-					InCell->IsA<Verse::VValueObject>() ||
-					InCell->IsA<Verse::VArrayBase>() ||
-					InCell->IsA<Verse::VMapBase>() ||
-					InCell->IsA<Verse::VOption>() ||
-					InCell->IsA<Verse::VFunction>() ||
-					InCell->IsA<Verse::VNativeFunction>())
+				// VObjects representing class instances are not currently instanced from CDOs,
+				// so there is no need to traverse into them here. See VValueObject::InstancedCell.
+				if (Verse::VObject* Object = InCell->DynamicCast<Verse::VObject>(); Object && !Object->IsStruct())
 				{
-					bool bIsAlreadyInSet = false;
-					SubCells.Add(InCell, &bIsAlreadyInSet);
-					if (!bIsAlreadyInSet)
-					{
-						SubCellStack.Push(InCell);
-					}
+					return *this;
+				}
+
+				bool bIsAlreadyInSet = false;
+				SubCells.Add(InCell, &bIsAlreadyInSet);
+				if (!bIsAlreadyInSet)
+				{
+					SubCellStack.Push(InCell);
 				}
 			}
 			return *this;
@@ -2184,7 +2181,8 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				SerializationBeforeSerializationDependencies.Reset();
 				if (Verse::VMapBase* Map = Export.Cell->DynamicCast<Verse::VMapBase>())
 				{
-					// Map keys are compared during insertion.
+					// Map keys are hashed and compared during insertion.
+					// TODO: Recursively add the elements of composite keys (structs, tuples, arrays, maps, options, rationals).
 					for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
 					{
 						if (Verse::VCell* Key = Pair.Key.ExtractCell())

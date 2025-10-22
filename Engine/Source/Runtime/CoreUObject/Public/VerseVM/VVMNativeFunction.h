@@ -61,6 +61,8 @@ struct VNativeFunction : VHeapValue
 	static void SerializeLayout(FAllocationContext Context, VNativeFunction*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	static constexpr bool InstancedCell = true;
+
 private:
 	VNativeFunction(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName, VValue InSelf)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))

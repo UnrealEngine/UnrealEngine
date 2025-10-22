@@ -1845,7 +1845,8 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else
 		{
-			V_DIE("Unexpected ref type %s", *RefValue.AsCell().DebugName());
+			VCell* Cell = RefValue.ExtractCell();
+			V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
 		}
 		DEF(Op.Dest, Result);
 		return {FOpResult::Return};
@@ -1960,7 +1961,8 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE_IF(CurrentLiveTask);
 			return CallSetter(*AccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
 		}
-		V_DIE("Unexpected ref type %s", *RefValue.AsCell().DebugName());
+		VCell* Cell = RefValue.ExtractCell();
+		V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
 	}
 
 	template <typename OpType, typename GetFailureContextType>

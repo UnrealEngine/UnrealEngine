@@ -39,6 +39,11 @@ FDuplicateDataReader::FDuplicateDataReader( class FUObjectAnnotationSparse<FDupl
 #endif // USE_STABLE_LOCALIZATION_KEYS
 }
 
+void FDuplicateDataReader::SetDuplicatedCells(TMap<Verse::VCell*, FDuplicatedCell>& InDuplicatedCells)
+{
+	DuplicatedCells = &InDuplicatedCells;
+}
+
 void FDuplicateDataReader::SerializeFail()
 {
 	UE_LOG(LogObj, Fatal, TEXT("FDuplicateDataReader Overread. SerializedObject = %s SerializedProperty = %s"), *GetFullNameSafe(FUObjectThreadContext::Get().GetSerializeContext()->SerializedObject), *GetFullNameSafe(GetSerializedProperty()));
@@ -74,6 +79,25 @@ FArchive& FDuplicateDataReader::operator<<( UObject*& Object )
 
 	return *this;
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FDuplicateDataReader::operator<<( Verse::VCell*& Cell )
+{
+	Verse::VCell* SourceCell = Cell;
+	Serialize(&SourceCell, sizeof(Verse::VCell*));
+
+	if (FDuplicatedCell* CellInfo = DuplicatedCells->Find(SourceCell))
+	{
+		Cell = CellInfo->DuplicatedCell;
+	}
+	else
+	{
+		Cell = SourceCell;
+	}
+
+	return *this;
+}
+#endif
 
 FArchive& FDuplicateDataReader::operator<<(FObjectPtr& ObjectPtr)
 {

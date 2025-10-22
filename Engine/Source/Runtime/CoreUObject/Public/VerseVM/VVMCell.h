@@ -101,6 +101,7 @@ struct VCell
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
 	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
 	COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar);
 	COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 	COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
 
@@ -201,6 +202,11 @@ protected:
 	}
 
 	COREUOBJECT_API void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+
+	// True if cells of this type should be cloned by APIs like InstanceSubobjects or StaticDuplicateObject.
+	// May be necessary because the cell is mutable, or because it may point to other objects that should be cloned.
+	// This will need to be made more precise in the future, e.g. via `own`.
+	static constexpr bool InstancedCell = false;
 
 	// VCell() and SetEmergentType(..) are used during setup when creating some cyclic dependencies.
 	VCell()

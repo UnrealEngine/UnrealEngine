@@ -83,6 +83,13 @@ void VCell::VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor)
 	GetEmergentType()->CppClassInfo->VisitMembers(Context, this, Visitor);
 }
 
+void VCell::SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar)
+{
+	FStructuredArchiveFromArchive StructuredArchive(Ar);
+	FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+	CppClassInfo->SerializeLayout(Context, This, Visitor);
+}
+
 void VCell::Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	GetEmergentType()->CppClassInfo->Serialize(Context, this, Visitor);

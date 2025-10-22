@@ -146,6 +146,8 @@ void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 		int32 ScratchNumElements = 0;
 		Visitor.Visit(ScratchNumElements, TEXT("NumElements"));
 		Visitor.VisitArray(TEXT("Elements"), [this, Context, &Visitor, ScratchNumElements] {
+			FCellUniqueLock Lock(Mutex);
+
 			Reserve(Context, ScratchNumElements * 2);
 			for (uint64 I = 0; I < ScratchNumElements; ++I)
 			{

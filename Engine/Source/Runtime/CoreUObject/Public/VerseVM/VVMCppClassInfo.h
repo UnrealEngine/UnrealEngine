@@ -136,7 +136,8 @@ public:                                                                         
 			/* TODO(SOL-8589): Serialize is currently reachable from the closed. */                                                                                                                                                                                    \
 			This->StaticCast<CellType>().SerializeImpl(Context, Visitor);                                                                                                                                                                                              \
 		},                                                                                                                                                                                                                                                             \
-		CellType::SerializeIdentity};                                                                                                                                                                                                                                  \
+		CellType::SerializeIdentity,                                                                                                                                                                                                                                   \
+		CellType::InstancedCell};                                                                                                                                                                                                                                      \
 	::Verse::VCppClassInfoRegister CellType##_Register(&CellType::StaticCppClassInfo);
 
 #define DEFINE_BASE_VCPPCLASSINFO(CellType)                                                     \
@@ -202,6 +203,7 @@ struct VCppClassInfo
 	void (*SerializeLayout)(FAllocationContext Context, VCell*& This, FStructuredArchiveVisitor& Visitor);
 	void (*Serialize)(FAllocationContext Context, VCell* This, FStructuredArchiveVisitor& Visitor);
 	bool SerializeIdentity;
+	bool InstancedCell;
 
 	bool IsA(const VCppClassInfo* Other) const
 	{

@@ -197,6 +197,8 @@ public:
 
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	static constexpr bool InstancedCell = true;
+
 	RangedForIterator begin() const
 	{
 		RangedForIterator it(this, 0);

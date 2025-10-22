@@ -464,6 +464,8 @@ public:
 	static void SerializeLayoutImpl(FAllocationContext Context, ArrayType*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	static constexpr bool InstancedCell = true;
+
 	// C++ ranged-based iteration
 	class FConstIterator
 	{

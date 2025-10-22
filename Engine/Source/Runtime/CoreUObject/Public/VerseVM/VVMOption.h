@@ -46,6 +46,8 @@ struct VOption : VType
 	static void SerializeLayout(FAllocationContext Context, VOption*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	static constexpr bool InstancedCell = true;
+
 private:
 	VOption(FAllocationContext Context, VValue InValue)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
