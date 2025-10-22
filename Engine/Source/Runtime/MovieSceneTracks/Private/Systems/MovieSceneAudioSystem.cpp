@@ -265,13 +265,6 @@ struct FEvaluateAudio
 			return EAudioEvaluationType::Skip;
 		}
 
-		if (Context.HasJumped())
-		{
-			// If the status says we jumped, we always stop all sounds, then allow them to be played again 
-			// naturally if status == Playing (for example)
-			return EAudioEvaluationType::StopAndPlay;
-		}
-
 		if (
 			(Context.GetStatus() != EMovieScenePlayerStatus::Playing && 
 			 Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing && 
@@ -281,6 +274,13 @@ struct FEvaluateAudio
 		{
 			// stopped, recording, etc
 			return EAudioEvaluationType::Stop;
+		}
+
+		if (Context.HasJumped())
+		{
+			// If the status says we jumped, we always stop all sounds, then allow them to be played again 
+			// naturally if status == Playing (for example)
+			return EAudioEvaluationType::StopAndPlay;
 		}
 
 		return EAudioEvaluationType::Play;
@@ -659,14 +659,22 @@ private:
 		// If the audio component is not playing we (may) need a state change. If the audio component is playing
 		// the wrong sound then we need a state change. If the audio playback time is significantly out of sync 
 		// with the desired time then we need a state change.
-		const bool bAudioComponentIsPaused = AudioComponent.GetPlayState() == EAudioComponentPlayState::Paused;
+		const EAudioComponentPlayState AudioComponentPlayState = AudioComponent.GetPlayState();
+		const bool bAudioComponentIsPaused = (AudioComponentPlayState == EAudioComponentPlayState::Paused);
 		const bool bSoundsNeedPlaying = !AudioComponent.IsPlaying() || bAudioComponentIsPaused;
 		const bool bSoundNeedsStateChange =  AudioComponent.Sound != Sound;
 		bool bSoundNeedsTimeSync = false;
 
-		// Sync only if there is no time dilation because otherwise the system will constantly resync because audio 
+		// Sync only if:
+		// - We are playing, and
+		// - There is no time dilation because otherwise the system will constantly resync because audio 
 		// playback is not dilated and will never match the expected playback time.
 		const bool bDoTimeSync = 
+			(
+				AudioComponentPlayState == EAudioComponentPlayState::Playing ||
+				AudioComponentPlayState == EAudioComponentPlayState::FadingIn ||
+				AudioComponentPlayState == EAudioComponentPlayState::FadingOut
+			) &&
 			World && WorldSettings &&
 			(FMath::IsNearlyEqual(WorldSettings->GetEffectiveTimeDilation(), 1.f) ||
 			 !bIgnoreAudioSyncDuringWorldTimeDilationCVar);
