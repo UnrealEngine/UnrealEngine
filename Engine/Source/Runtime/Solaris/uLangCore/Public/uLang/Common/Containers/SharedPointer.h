@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Memory/Allocator.h"
@@ -73,7 +74,7 @@ private:
  * The AllocatorType must provide the methods void * Allocate(size_t) and void Deallocate(void *)
  */
 template<class ObjectType, bool AllowNull, class AllocatorType, typename... AllocatorArgsType>
-class TSPtrG
+class AUTORTFM_INFER TSPtrG
 {
 public:
 

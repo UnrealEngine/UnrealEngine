@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include <string.h>
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Templates/Invoke.h"
 #include "uLang/Common/Templates/Storage.h"
 
+#include <string.h>
 
 // Disable visualization hack for shipping builds.
 #if !ULANG_BUILD_SHIPPING && ULANG_DO_CHECK
@@ -447,7 +448,7 @@ namespace Private
     template <typename Functor, typename Ret, typename... ParamTypes>
     struct TFunctionRefCaller<Functor, Ret (ParamTypes...)>
     {
-        static Ret Call(void* Obj, ParamTypes&... Params)
+        AUTORTFM_INFER static Ret Call(void* Obj, ParamTypes&... Params)
         {
             return uLang::Invoke(*(Functor*)Obj, ForwardArg<ParamTypes>(Params)...);
         }
@@ -456,7 +457,7 @@ namespace Private
     template <typename Functor, typename... ParamTypes>
     struct TFunctionRefCaller<Functor, void (ParamTypes...)>
     {
-        static void Call(void* Obj, ParamTypes&... Params)
+        AUTORTFM_INFER static void Call(void* Obj, ParamTypes&... Params)
         {
             uLang::Invoke(*(Functor*)Obj, ForwardArg<ParamTypes>(Params)...);
         }

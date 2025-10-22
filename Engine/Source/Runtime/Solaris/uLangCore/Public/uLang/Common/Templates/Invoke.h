@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Templates/References.h"
 #include "uLang/Common/Templates/TypeTraits.h"
@@ -44,7 +45,7 @@ namespace Private
  * See: http://en.cppreference.com/w/cpp/utility/functional/invoke
  */
 template <typename FuncType, typename... ArgTypes>
-ULANG_FORCEINLINE auto Invoke(FuncType&& Func, ArgTypes&&... Args)
+AUTORTFM_INFER ULANG_FORCEINLINE auto Invoke(FuncType&& Func, ArgTypes&&... Args)
     -> decltype(uLang::ForwardArg<FuncType>(Func)(uLang::ForwardArg<ArgTypes>(Args)...))
 {
     return uLang::ForwardArg<FuncType>(Func)(uLang::ForwardArg<ArgTypes>(Args)...);
