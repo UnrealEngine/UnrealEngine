@@ -956,6 +956,12 @@ namespace HordeServer.Jobs.TestData
 			return GetNewTestAutditResponse(audit);
 		}
 
+		/// <summary>
+		/// Get test audit history
+		/// </summary>
+		/// <param name="request"></param>
+		/// <param name="minCreateTime"></param>
+		/// <returns></returns>
 		[HttpPost]
 		[Route("/api/v3/testdata/audit/history")]
 		[ProducesResponseType(typeof(List<GetTestAuditResponse>), 200)]
