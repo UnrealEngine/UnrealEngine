@@ -103,9 +103,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	FGeometryScriptWeightMapDensity QuadricErrorWeightMap;
 
-	/** Setting a very small RegularizeWeight value (e.g., .00001) can improve triangle quality and the effect of the QuadricErrorWeightMap in flat regions */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0.0", ClampMax = "100.0", UIMax = ".01"))
-	float RegularizeWeight = 0.f;
+	/** Setting a very small RegularizeWeight value (e.g., 0.000001) can improve triangle quality and the effect of the QuadricErrorWeightMap in flat regions */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0.0", ClampMax = "10.0", UIMax = ".01"))
+	float RegularizeWeight = 0.000001f;
 
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
