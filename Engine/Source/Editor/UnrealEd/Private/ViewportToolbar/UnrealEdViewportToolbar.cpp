@@ -1063,7 +1063,7 @@ FToolMenuEntry CreateTransformsSubmenu()
 													);
 													UnnamedSection.AddEntry(LocalCoords);
 
-													if (TSharedPtr<FEditorViewportClient> Client = UUnrealEdViewportToolbarContext::GetEditorViewportClient(InSubmenu))
+													if (TSharedPtr<FEditorViewportClient> Client = UUnrealEdViewportToolbarContext::GetEditorViewportClient(InSubmenu->Context))
 													{
 														if (FEditorModeTools* ModeTools = Client->GetModeTools(); ModeTools && ModeTools->UsesViewportITF())
 														{
