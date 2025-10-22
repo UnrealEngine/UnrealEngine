@@ -45,24 +45,24 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkClickEvent, FUIFrameworkClickEve
  *
  */
 USTRUCT(BlueprintType)
-struct FUIFrameworkFocusEventArgument : public FUIFrameworkSimpleEventArgument
+struct FUIFrameworkHighlightEventArgument : public FUIFrameworkSimpleEventArgument
 {
 	GENERATED_BODY()
 
-	FUIFrameworkFocusEventArgument() = default;
+	FUIFrameworkHighlightEventArgument() = default;
 };
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkFocusEvent, FUIFrameworkFocusEventArgument);
+DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkHighlightEvent, FUIFrameworkHighlightEventArgument);
 
 /**
  *
  */
 USTRUCT(BlueprintType)
-struct FUIFrameworkHoverEventArgument : public FUIFrameworkSimpleEventArgument
+struct FUIFrameworkUnhighlightEventArgument : public FUIFrameworkSimpleEventArgument
 {
 	GENERATED_BODY()
 
-	FUIFrameworkHoverEventArgument() = default;
+	FUIFrameworkUnhighlightEventArgument() = default;
 };
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkHoverEvent, FUIFrameworkHoverEventArgument);
+DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkUnhighlightEvent, FUIFrameworkUnhighlightEventArgument);

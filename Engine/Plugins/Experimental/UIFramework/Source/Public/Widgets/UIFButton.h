@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Components/Button.h"
 #include "Types/UIFSlotBase.h"
 #include "Types/UIFEvents.h"
 #include "UIFWidget.h"
@@ -12,6 +11,7 @@
 #define UE_API UIFRAMEWORK_API
 
 struct FUIFrameworkWidgetId;
+enum class ECommonInputType : uint8;
 
 /**
  *
@@ -48,28 +48,22 @@ private:
 	UE_API void ServerClick(APlayerController* PlayerController);
 
 	UFUNCTION()
-	UE_API void HandleFocusReceived();
+	UE_API void HandleHighlight();
 
 	UFUNCTION(Server, Reliable)
-	UE_API void ServerFocusReceived(APlayerController* PlayerController);
+	UE_API void ServerHighlight(APlayerController* PlayerController);
 
 	UFUNCTION()
-	UE_API void HandleFocusLost();
+	UE_API void HandleUnhighlight();
 
 	UFUNCTION(Server, Reliable)
-	UE_API void ServerFocusLost(APlayerController* PlayerController);
+	UE_API void ServerUnhighlight(APlayerController* PlayerController);
 
 	UFUNCTION()
-	UE_API void HandleHovered();
-
-	UFUNCTION(Server, Reliable)
-	UE_API void ServerHovered(APlayerController* PlayerController);
+	UE_API void HandleHover();
 
 	UFUNCTION()
-	UE_API void HandleUnhovered();
-
-	UFUNCTION(Server, Reliable)
-	UE_API void ServerUnhovered(APlayerController* PlayerController);
+	UE_API void HandleUnhover();
 
 	UFUNCTION()
 	UE_API void OnRep_Slot();
@@ -77,25 +71,15 @@ private:
 public:
 	FUIFrameworkClickEvent OnClick;
 
-	FUIFrameworkFocusEvent OnFocusReceived;
+	FUIFrameworkHighlightEvent OnHighlight;
 
-	FUIFrameworkFocusEvent OnFocusLost;
+	FUIFrameworkUnhighlightEvent OnUnhighlight;
 
-	FUIFrameworkHoverEvent OnHovered;
-
-	FUIFrameworkHoverEvent OnUnhovered;
 private:
 	UPROPERTY(/*ExposeOnSpawn, */ReplicatedUsing = OnRep_Slot)
 	FUIFrameworkSimpleSlot Slot;
-};
 
-UCLASS(MinimalAPI)
-class UUIFrameworkButtonWidget : public UButton
-{
-	GENERATED_BODY()
-
-public:
-	UE_API UUIFrameworkButtonWidget();
+	bool bIsHighlighted = false;
 };
 
 #undef UE_API

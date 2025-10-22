@@ -31,6 +31,8 @@ public class UIFramework : ModuleRules
 			new string[]
 			{
 				"NetCore",
+				"CommonInput",
+				"CommonUI",
 			}
 		);
 
