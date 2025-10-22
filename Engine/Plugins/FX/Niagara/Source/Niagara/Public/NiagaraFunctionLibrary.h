@@ -60,6 +60,12 @@ struct FNiagaraMinimalEmitterInfo
 	// A list of all materials referenced by renderers in this emitter. Could actually be less on the cooked target platform, depending on scalability settings.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
 	TArray<TObjectPtr<UMaterialInterface>> UsedRendererMaterials;
+
+	// A list of all meshes referenced by renderers in this emitter. Could actually be less on the cooked target platform, depending on scalability settings.
+	// This list does NOT include meshes from user parameters or data interfaces, which are resolved at runtime. Also, this covers only the meshes reported by
+	// renderers, the emitter itself might use more meshes in other places, for example for skeletal mesh sampling.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Niagara)
+	TArray<TObjectPtr<UObject>> UsedRendererMeshes;
 };
 
 /**

@@ -905,6 +905,20 @@ void UNiagaraMeshRendererProperties::GetUsedMaterials(const FNiagaraEmitterInsta
 	);
 }
 
+void UNiagaraMeshRendererProperties::GetUsedMeshes(const FNiagaraEmitterInstance* InEmitter, TArray<UObject*>& OutMeshes) const
+{
+	for (const FNiagaraMeshRendererMeshProperties& Property : Meshes)
+	{
+		INiagaraRenderableMeshInterface* RenderableMeshInterface = nullptr;
+		UStaticMesh* StaticMesh = nullptr;
+		NiagaraMeshRendererPropertiesInternal::ResolveRenderableMeshInternal(Property, InEmitter, RenderableMeshInterface, StaticMesh);
+		if (StaticMesh)
+		{
+			OutMeshes.AddUnique(StaticMesh);
+		}
+	}
+}
+
 void UNiagaraMeshRendererProperties::CollectPSOPrecacheData(const FNiagaraEmitterInstance* InEmitter, FPSOPrecacheParamsList& OutParams) const
 {
 	const FVertexFactoryType* VFType = GetVertexFactoryType();

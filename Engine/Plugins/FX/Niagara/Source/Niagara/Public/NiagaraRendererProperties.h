@@ -322,6 +322,10 @@ public:
 	virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) PURE_VIRTUAL ( UNiagaraRendererProperties::CreateEmitterRenderer, return nullptr;);
 	virtual class FNiagaraBoundsCalculator* CreateBoundsCalculator() PURE_VIRTUAL(UNiagaraRendererProperties::CreateBoundsCalculator, return nullptr;);
 	virtual void GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const PURE_VIRTUAL(UNiagaraRendererProperties::GetUsedMaterials,);
+
+	/** Returns a list of meshes used by this renderer. What type of object meets the definition of a mesh is up to the renderer to decide, so this might return more than just static meshes (e.g. geometry caches or skel meshes).
+	 * If the emitter instance is not given then the values returned might not be representative of the meshes used at runtime. */
+	virtual void GetUsedMeshes(const FNiagaraEmitterInstance* InEmitter, TArray<UObject*>& OutMeshes) const {}
 	virtual const FVertexFactoryType* GetVertexFactoryType() const { return nullptr; }
 	virtual bool IsBackfaceCullingDisabled() const { return false; }
 
@@ -460,11 +464,11 @@ public:
 	/** By default, emitters are drawn in the order that they are added to the system. This value will allow you to control the order in a more fine-grained manner.
 	Materials of the same type (i.e. Transparent) will draw in order from lowest to highest within the system. The default value is 0.*/
 	UPROPERTY(EditAnywhere, Category = "Rendering")
-	int32 SortOrderHint;
+	int32 SortOrderHint = 0;
 
 	/** Hint about how to generate motion (velocity) vectors for this renderer. */
 	UPROPERTY(EditAnywhere, Category = "Rendering")
-	ENiagaraRendererMotionVectorSetting MotionVectorSetting;
+	ENiagaraRendererMotionVectorSetting MotionVectorSetting = ENiagaraRendererMotionVectorSetting::AutoDetect;
 
 	UPROPERTY()
 	bool bIsEnabled;

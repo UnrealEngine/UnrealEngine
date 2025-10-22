@@ -293,6 +293,17 @@ void UNiagaraGeometryCacheRendererProperties::GetUsedMaterials(const FNiagaraEmi
 	}
 }
 
+void UNiagaraGeometryCacheRendererProperties::GetUsedMeshes(const FNiagaraEmitterInstance* InEmitter, TArray<UObject*>& OutMeshes) const
+{
+	for (const FNiagaraGeometryCacheReference& Cache : GeometryCaches)
+	{
+		if (UGeometryCache* GeometryCache = ResolveGeometryCache(Cache, InEmitter))
+		{
+			OutMeshes.AddUnique(GeometryCache);
+		}
+	}
+}
+
 void UNiagaraGeometryCacheRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
 {
 	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);

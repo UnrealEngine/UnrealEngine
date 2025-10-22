@@ -688,6 +688,10 @@ TArray<FNiagaraMinimalEmitterInfo> UNiagaraFunctionLibrary::GetAllEmitters(UNiag
 					TArray<UMaterialInterface*> Materials;
 					Properties->GetUsedMaterials(nullptr, Materials);
 					EmitterInfo.UsedRendererMaterials.Append(Materials);
+
+					TArray<UObject*> Meshes;
+					Properties->GetUsedMeshes(nullptr, Meshes);
+					EmitterInfo.UsedRendererMeshes.Append(Meshes);
 				});
 		}
 	}

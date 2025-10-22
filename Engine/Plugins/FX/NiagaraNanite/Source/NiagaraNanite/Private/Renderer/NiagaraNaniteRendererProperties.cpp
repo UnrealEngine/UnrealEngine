@@ -239,6 +239,17 @@ void UNiagaraNaniteRendererProperties::GetUsedMaterials(const FNiagaraEmitterIns
 	}
 }
 
+void UNiagaraNaniteRendererProperties::GetUsedMeshes(const FNiagaraEmitterInstance* InEmitter, TArray<UObject*>& OutMeshes) const
+{
+	for (const FNiagaraNaniteMeshRendererMeshProperties& Mesh : Meshes)
+	{
+		if (UStaticMesh* ResolvedMesh = Mesh.GetResolvedMesh(InEmitter))
+		{
+			OutMeshes.AddUnique(ResolvedMesh);
+		}
+	}
+}
+
 void UNiagaraNaniteRendererProperties::CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData)
 {
 	UpdateSourceModeDerivates(SourceMode);
