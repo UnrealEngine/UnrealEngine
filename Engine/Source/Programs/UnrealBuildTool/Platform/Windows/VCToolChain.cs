@@ -734,15 +734,6 @@ namespace UnrealBuildTool
 				Arguments.Add("/Zc:checkGwOdr");
 			}
 
-			// @todo HoloLens: UE is non-compliant when it comes to use of %s and %S
-			// Previously %s meant "the current character set" and %S meant "the other one".
-			// Now %s means multibyte and %S means wide. %Ts means "natural width".
-			// Reverting this behaviour until the UE source catches up.
-			AddDefinition(Arguments, "_CRT_STDIO_LEGACY_WIDE_SPECIFIERS=1");
-
-			// @todo HoloLens: Silence the hash_map deprecation errors for now. This should be replaced with unordered_map for the real fix.
-			AddDefinition(Arguments, "_SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS=1");
-
 			// Ignore secure CRT warnings on Clang
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{

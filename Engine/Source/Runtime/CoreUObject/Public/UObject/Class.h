@@ -470,6 +470,12 @@ ENUM_CLASS_FLAGS(EStructPropertyLinkFlags)
 /**
  * Base class for all UObject types that contain fields.
  */
+#ifdef _MSC_VER
+//error C4091: '__declspec(empty_bases)': ignored on left of 'UStruct' when no variable is declared
+// In some configurations FStructBaseChain is empty, but in some it is not which will result in warning 4091.  empty_bases does nothing if there are no empty bases, so we can just suppress the warning.
+#pragma warning(push) // 4091
+#pragma warning(disable:4091)
+#endif //#ifdef _MSC_VER
 PLATFORM_EMPTY_BASES // FStructBaseChain may be empty
 UCLASS(MinimalAPI, Config = Engine)
 class UStruct : public UField
@@ -1003,6 +1009,9 @@ private:
 
 	void SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const;
 };
+#ifdef _MSC_VER
+#pragma warning(pop) // 4091
+#endif
 
 #if UE_WITH_CONSTINIT_UOBJECT
 // Private access to protected base class for UHT generated code
