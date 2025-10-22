@@ -9,8 +9,8 @@
 #define MSAA_SAMPLE_COUNT 1
 #endif
 
-#ifndef EDITOR_STENCIL_FLAG_FOREGROUND
-#define EDITOR_STENCIL_FLAG_FOREGROUND 0
+#ifndef EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING
+#define EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING 0
 #endif
 
 
@@ -361,8 +361,8 @@ void MainCompositePostProcessPrimitivesPS(
 		uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, TargetSampleIndex).g;
 		float SampleSceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
 
-		bool bIsForegroundSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND;
-		if (bIsForegroundSample)
+		bool bIsForegroundNoDitheringSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING;
+		if (bIsForegroundNoDitheringSample)
 		{
 			SampleEditorDeviceZ = NearDepthValue;
 		}
@@ -396,8 +396,8 @@ void MainCompositePostProcessPrimitivesPS(
 			float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, SampleIndex).r;
 			uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, SampleIndex).g;
 
-			bool bIsForegroundSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND;
-			if (bIsForegroundSample)
+			bool bIsForegroundNoDitheringSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING;
+			if (bIsForegroundNoDitheringSample)
 			{
 				SampleEditorDeviceZ = NearDepthValue;
 			}
@@ -443,8 +443,8 @@ void MainCompositePostProcessPrimitivesPS(
 		float EditorDeviceZ = EditorPrimitivesDepth.Load(int3(EditorPrimitivesPixelPos, 0)).r;
 		uint EditorStencil = EditorPrimitivesStencil.Load(int3(EditorPrimitivesPixelPos, 0)).g;
 
-		bool bIsForegroundSample = EditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND;
-		if (bIsForegroundSample)
+		bool bIsForegroundNoDitheringSample = EditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING;
+		if (bIsForegroundNoDitheringSample)
 		{
 			EditorDeviceZ = NearDepthValue;
 		}

@@ -157,10 +157,11 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 	// Draw a second time the foreground primitive with depth test to have proper depth test between foreground primitives.
 	{
 		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, 0, 0xFF>::GetRHI());
-		DrawRenderState.SetStencilRef(FCompositePostProcessPrimitivesPS::EditorStencilFlagForeground);
 
+		DrawRenderState.SetStencilRef(FCompositePostProcessPrimitivesPS::EditorStencilFlagForegroundNoDithering);
 		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
 
+		DrawRenderState.SetStencilRef(0);
 		DrawDynamicMeshPass(View, RHICmdList,
 			[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 		{

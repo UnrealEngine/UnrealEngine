@@ -152,7 +152,9 @@ public:
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
-	static constexpr uint32 EditorStencilFlagForeground = 0x1;
+	// SDPG_World means "with occlusion", SDPG_Foreground means "without occlusion". But, SDPG_Foreground can be drawn fully opaque, or with dithering on 'occluded' areas (e.g. gizmos).
+	// The stencil flag marks which areas should *not* receive dithering.
+	static constexpr uint32 EditorStencilFlagForegroundNoDithering = 0x1;
 
 	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
 	{
@@ -182,7 +184,7 @@ public:
 	{
 		FCompositePrimitiveShaderBase::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		OutEnvironment.SetDefine(TEXT("EDITOR_STENCIL_FLAG_FOREGROUND"), EditorStencilFlagForeground);
+		OutEnvironment.SetDefine(TEXT("EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING"), EditorStencilFlagForegroundNoDithering);
 	}
 };
 
