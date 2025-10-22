@@ -71,6 +71,7 @@ namespace PhysicsReplicationCVars
 		extern int32 RedundantInputs;
 		extern int32 RedundantRemoteInputs;
 		extern int32 RedundantStates;
+		extern bool bDynamicInputBufferScalingEnabled;
 		extern bool bCompareStateToTriggerRewind;
 		extern bool bCompareStateToTriggerRewindIncludeSimProxies;
 		extern bool bCompareInputToTriggerRewind;
@@ -495,6 +496,7 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 		: bOverrideRedundantInputs(0)
 		, bOverrideRedundantRemoteInputs(0)
 		, bOverrideRedundantStates(0)
+		, bOverrideDynamicInputBufferScalingEnabled(0)
 		, bOverrideCompareStateToTriggerRewind(0)
 		, bOverridebCompareStateToTriggerRewindIncludeSimProxies(0)
 		, bOverrideCompareInputToTriggerRewind(0)
@@ -532,6 +534,8 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideRedundantStates : 1;
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
+	uint32 bOverrideDynamicInputBufferScalingEnabled : 1;
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideCompareStateToTriggerRewind : 1;
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverridebCompareStateToTriggerRewindIncludeSimProxies : 1;
@@ -563,7 +567,7 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	uint32 bOverrideInputDecaySetTime : 1;
 
 	/* Overrides CVar : np2.Resim.RedundantInputs -- How many extra inputs to send with each unreliable network message, to account for packetloss.From owning client to server and server to owning client.
-	 * NOTE: This is disabled while np2.Resim.DynamicInputScaling.Enabled is enabled. */
+	 * NOTE: This is disabled while np2.Resim.DynamicInputReplicationScaling.Enabled is enabled. */
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideRedundantInputs"))
 	uint16 RedundantInputs = (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantInputs;
 	const uint16 GetRedundantInputs() const { return bOverrideRedundantInputs ? RedundantInputs : (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantInputs; }
@@ -577,6 +581,11 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideRedundantStates"))
 	uint16 RedundantStates = (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantStates;
 	const uint16 GetRedundantStates() const { return bOverrideRedundantStates ? RedundantStates : (uint16)PhysicsReplicationCVars::ResimulationCVars::RedundantStates; }
+
+	// Overrides CVar: np2.Resim.DynamicInputBufferScaling.Enabled -- Enable dynmic scaling of input buffer on the server.
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideDynamicInputBufferScalingEnabled"))
+	bool bDynamicInputBufferScalingEnabled = PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingEnabled;
+	const bool GetDynamicInputBufferScalingEnabled() const { return bOverrideDynamicInputBufferScalingEnabled ? bDynamicInputBufferScalingEnabled : PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingEnabled; }
 
 	// Overrides CVar: np2.Resim.CompareStateToTriggerRewind -- When true, cache local FNetworkPhysicsData state in rewind history and compare the predicted state with incoming server state to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData.
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideCompareStateToTriggerRewind"))

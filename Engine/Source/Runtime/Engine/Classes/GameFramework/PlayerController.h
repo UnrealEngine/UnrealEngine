@@ -2281,6 +2281,9 @@ private:
 	/** Tick Offset sync interval timer */
 	float TickOffsetSyncCountdown = 0.f;
 
+	/** Time to add to the tick offset, works as a buffer on the server to handle fluctuating network conditions */
+	float TickOffsetBufferTime;
+
 	/** Time that tick offset has been desynced for since it was last in sync, used to trigger a correction */
 	float NetworkPhysicsTickOffsetDesyncAccumulatedTime = 0.0f;
 
@@ -2320,6 +2323,12 @@ public:
 
 	/** True if the NetworkPhysicsTickOffset is setup, before this is setup the GetNetworkPhysicsTickOffset() and GetPhysicsTimestamp() functions will not return valid results */
 	bool GetNetworkPhysicsTickOffsetAssigned() const { return bNetworkPhysicsTickOffsetAssigned; }
+
+	/** Get the current buffer added to the physics tick-offset */
+	float GetTickOffsetBufferTime() const { return TickOffsetBufferTime; }
+
+	/** Set a new buffer time to add to the physics tick-offset */
+	void SetTickOffsetBufferTime(float NewBufferTime);
 
 	/** Return the handshake cookie of the connection this player controller is associated. */
 	ENGINE_API uint32 GetClientHandshakeId() const;

@@ -21,26 +21,45 @@ namespace PhysicsReplicationCVars
 	namespace ResimulationCVars
 	{
 		int32 RedundantInputs = 2;
-		static FAutoConsoleVariableRef CVarResimRedundantInputs(TEXT("np2.Resim.RedundantInputs"), RedundantInputs, TEXT("How many extra inputs to send with each unreliable network message, to account for packetloss. From owning client to server and back to owning client. NOTE: This is disabled while np2.Resim.DynamicInputScaling.Enabled is enabled."));
+		static FAutoConsoleVariableRef CVarResimRedundantInputs(TEXT("np2.Resim.RedundantInputs"), RedundantInputs, TEXT("How many extra inputs to send with each unreliable network message, to account for packetloss. From owning client to server and back to owning client. NOTE: This is disabled while np2.Resim.DynamicInputReplicationScaling.Enabled is enabled."));
 		int32 RedundantRemoteInputs = 1;
 		static FAutoConsoleVariableRef CVarResimRedundantRemoteInputs(TEXT("np2.Resim.RedundantRemoteInputs"), RedundantRemoteInputs, TEXT("How many extra inputs to send with each unreliable network message, to account for packetloss. From server to remote clients."));
 		int32 RedundantStates = 0;
 		static FAutoConsoleVariableRef CVarResimRedundantStates(TEXT("np2.Resim.RedundantStates"), RedundantStates, TEXT("How many extra states to send with each unreliable network message, to account for packetloss."));
 
-		bool bDynamicInputScalingEnabled = true;
-		static FAutoConsoleVariableRef CVarDynamicInputScalingEnabled(TEXT("np2.Resim.DynamicInputScaling.Enabled"), bDynamicInputScalingEnabled, TEXT("Enable dynmic scaling of number of inputs sent from owning client to the server to account for packet loss. The server will control the value based on how often the server has a hole in its input buffer. NOTE: This overrides np2.Resim.RedundantInputs"));
-		float DynamicInputScalingMaxInputsPercent = 0.1f;
-		static FAutoConsoleVariableRef CVarDynamicInputScalingMaxInputsPercent(TEXT("np2.Resim.DynamicInputScaling.MaxInputsPercent"), DynamicInputScalingMaxInputsPercent, TEXT("Default 0.1 (= 10%, value in percent as multiplier). Sets the max scalable number of inputs to network from owning client to server as a percentage of the physics fixed tick-rate. 10% of 30Hz = 3 inputs at max."));
-		int32 DynamicInputScalingMinInputs = 2;
-		static FAutoConsoleVariableRef CVarDynamicInputScalingMinInputs(TEXT("np2.Resim.DynamicInputScaling.MinInputs"), DynamicInputScalingMinInputs, TEXT("Default 2. Sets the minimum scalable number of inputs to network from owning client to server."));
-		float DynamicInputScalingIncreaseAverageMultiplier = 0.2f;
-		static FAutoConsoleVariableRef CVarDynamicInputScalingIncreaseAverageMultiplier(TEXT("np2.Resim.DynamicInputScaling.IncreaseAverageMultiplier"), DynamicInputScalingIncreaseAverageMultiplier, TEXT("Default 0.2 (= 20%). Multiplier for how fast the average input scaling value increases. NOTE it's recommended to have a higher value than np2.Resim.DynamicInputScaling.DecreaseAverageMultiplier so the average can grow quick when network conditions gets worse."));
-		float DynamicInputScalingDecreaseAverageMultiplier = 0.1f;
-		static FAutoConsoleVariableRef CVarDynamicInputScalingDecreaseAverageMultiplier(TEXT("np2.Resim.DynamicInputScaling.DecreaseAverageMultiplier"), DynamicInputScalingDecreaseAverageMultiplier, TEXT("Default 0.1 (= 10%). Multiplier for how fast the average input scaling value decreases. NOTE it's recommended to have a lower value than np2.Resim.DynamicInputScaling.IncreaseAverageMultiplier so the average doesn't try to decrease too quickly which can cause repeated desyncs."));
-		float DynamicInputScalingIncreaseTimeInterval = 2.0f;
-		static FAutoConsoleVariableRef CVarDynamicInputScalingIncreaseTimeInterval(TEXT("np2.Resim.DynamicInputScaling.IncreaseTimeInterval"), DynamicInputScalingIncreaseTimeInterval, TEXT("Default 2.0 (value in seconds). How often dynamic scaling can increase the number of inputs to send." ));
-		float DynamicInputScalingDecreaseTimeInterval = 10.0f;
-		static FAutoConsoleVariableRef CVarDynamicInputScalingDecreaseTimeInterval(TEXT("np2.Resim.DynamicInputScaling.DecreaseTimeInterval"), DynamicInputScalingDecreaseTimeInterval, TEXT("Default 10.0 (value in seconds). How often dynamic scaling can decrease the number of inputs to send."));
+		bool bDynamicInputReplicationScalingEnabled = true;
+		static FAutoConsoleVariableRef CVarDynamicInputReplicationScalingEnabled(TEXT("np2.Resim.DynamicInputReplicationScaling.Enabled"), bDynamicInputReplicationScalingEnabled, TEXT("Enable dynmic scaling of number of inputs sent from owning client to the server to account for packet loss. The server will control the value based on how often the server has a hole in its input buffer. NOTE: This overrides np2.Resim.RedundantInputs"));
+		float DynamicInputReplicationScalingMaxInputsPercent = 0.1f;
+		static FAutoConsoleVariableRef CVarDynamicInputReplicationScalingMaxInputsPercent(TEXT("np2.Resim.DynamicInputReplicationScaling.MaxInputsPercent"), DynamicInputReplicationScalingMaxInputsPercent, TEXT("Default 0.1 (= 10%, value in percent as multiplier). Sets the max scalable number of inputs to network from owning client to server as a percentage of the physics fixed tick-rate. 10% of 30Hz = 3 inputs at max."));
+		int32 DynamicInputReplicationScalingMinInputs = 2;
+		static FAutoConsoleVariableRef CVarDynamicInputReplicationScalingMinInputs(TEXT("np2.Resim.DynamicInputReplicationScaling.MinInputs"), DynamicInputReplicationScalingMinInputs, TEXT("Default 2. Sets the minimum scalable number of inputs to network from owning client to server."));
+		float DynamicInputReplicationScalingIncreaseAverageMultiplier = 0.2f;
+		static FAutoConsoleVariableRef CVarDynamicInputReplicationScalingIncreaseAverageMultiplier(TEXT("np2.Resim.DynamicInputReplicationScaling.IncreaseAverageMultiplier"), DynamicInputReplicationScalingIncreaseAverageMultiplier, TEXT("Default 0.2 (= 20%). Multiplier for how fast the average input scaling value increases. NOTE it's recommended to have a higher value than np2.Resim.DynamicInputReplicationScaling.DecreaseAverageMultiplier so the average can grow quick when network conditions gets worse."));
+		float DynamicInputReplicationScalingDecreaseAverageMultiplier = 0.1f;
+		static FAutoConsoleVariableRef CVarDynamicInputReplicationScalingDecreaseAverageMultiplier(TEXT("np2.Resim.DynamicInputReplicationScaling.DecreaseAverageMultiplier"), DynamicInputReplicationScalingDecreaseAverageMultiplier, TEXT("Default 0.1 (= 10%). Multiplier for how fast the average input scaling value decreases. NOTE it's recommended to have a lower value than np2.Resim.DynamicInputReplicationScaling.IncreaseAverageMultiplier so the average doesn't try to decrease too quickly which can cause repeated desyncs."));
+		float DynamicInputReplicationScalingIncreaseTimeInterval = 2.0f;
+		static FAutoConsoleVariableRef CVarDynamicInputReplicationScalingIncreaseTimeInterval(TEXT("np2.Resim.DynamicInputReplicationScaling.IncreaseTimeInterval"), DynamicInputReplicationScalingIncreaseTimeInterval, TEXT("Default 2.0 (value in seconds). How often dynamic scaling can increase the number of inputs to send." ));
+		float DynamicInputReplicationScalingDecreaseTimeInterval = 10.0f;
+		static FAutoConsoleVariableRef CVarDynamicInputReplicationScalingDecreaseTimeInterval(TEXT("np2.Resim.DynamicInputReplicationScaling.DecreaseTimeInterval"), DynamicInputReplicationScalingDecreaseTimeInterval, TEXT("Default 10.0 (value in seconds). How often dynamic scaling can decrease the number of inputs to send."));
+
+		bool bDynamicInputBufferScalingEnabled = true;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingEnabled(TEXT("np2.Resim.DynamicInputBufferScaling.Enabled"), bDynamicInputBufferScalingEnabled, TEXT("Enable dynmic scaling of input buffer on the server."));
+		float DynamicInputBufferScalingMinBufferMs = 30.0f;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingMinBufferMs(TEXT("np2.Resim.DynamicInputBufferScaling.MinBufferTime"), DynamicInputBufferScalingMinBufferMs, TEXT("Time in milliseconds for the lowest allowed input buffer size, when below this the buffer will scale up over time."));
+		float DynamicInputBufferScalingMaxBufferMs = 150.0f;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingMaxBufferMs(TEXT("np2.Resim.DynamicInputBufferScaling.MaxBufferTime"), DynamicInputBufferScalingMaxBufferMs, TEXT("Time in milliseconds to cap out the input buffer size."));
+		float DynamicInputBufferScalingAverageTime = 0.5f;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingAverageTime(TEXT("np2.Resim.DynamicInputBufferScaling.AverageTime"), DynamicInputBufferScalingAverageTime, TEXT("Time in seconds to keep a running average of the input buffer size over."));
+		float DynamicInputBufferScalingBumpUpMultiplier = 1.0f;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingBumpUpMultiplier(TEXT("np2.Resim.DynamicInputBufferScaling.BumpUpMultiplier"), DynamicInputBufferScalingBumpUpMultiplier, TEXT("Multiplier for how much of a fixed delta time should be added to the target input buffer size instantly."));
+		float DynamicInputBufferScalingScaleUpMultiplier = 1.0f;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingScaleUpMultiplier(TEXT("np2.Resim.DynamicInputBufferScaling.ScaleUpMultiplier"), DynamicInputBufferScalingScaleUpMultiplier, TEXT("How fast the input buffer scales up when too low. Default 1.0 = one fixed delta time per second."));
+		float DynamicInputBufferScalingScaleDownMinMultiplier = 0.01f;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingScaleDownMinMultiplier(TEXT("np2.Resim.DynamicInputBufferScaling.ScaleDownMinMultiplier"), DynamicInputBufferScalingScaleDownMinMultiplier, TEXT("How fast the input buffer scales down when buffer is slightly too large."));
+		float DynamicInputBufferScalingScaleDownMaxMultiplier = 0.1f;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingScaleDownMaxMultiplier(TEXT("np2.Resim.DynamicInputBufferScaling.ScaleDownMaxMultiplier"), DynamicInputBufferScalingScaleDownMaxMultiplier, TEXT("How fast the input buffer scales down when buffer is slightly too large."));
+		bool bDynamicInputBufferScalingDebugLogs = false;
+		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingDebugLogs(TEXT("np2.Resim.DynamicInputBufferScaling.DebugLogs"), bDynamicInputBufferScalingDebugLogs, TEXT("Print logs for debugging."));
 
 		bool bAllowRewindToClosestState = true;
 		static FAutoConsoleVariableRef CVarResimAllowRewindToClosestState(TEXT("np2.Resim.AllowRewindToClosestState"), bAllowRewindToClosestState, TEXT("When rewinding to a specific frame, if the client doens't have state data for that frame, use closest data available. Only affects the first rewind frame, when FPBDRigidsEvolution is set to Reset."));
@@ -742,6 +761,15 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 		{
 			// Only marshaled from PT to GT on the server, InputsToNetwork_Owner is a replicated property towards the owner
 			InputsToNetwork_Owner = *AsyncOutput->InputsToNetwork_Owner;
+		}
+
+		if (AsyncOutput->TargetBufferSizeMs.IsSet())
+		{
+			// Only marshaled from PT to GT on the server
+			if (APlayerController* PC = GetPlayerController())
+			{
+				PC->SetTickOffsetBufferTime(*AsyncOutput->TargetBufferSizeMs);
+			}
 		}
 
 		// Unimportant / Unreliable
@@ -1797,7 +1825,18 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			}
 			if (AsyncInput->NetworkPhysicsTickOffset.IsSet())
 			{
-				NetworkPhysicsTickOffset = *AsyncInput->NetworkPhysicsTickOffset;
+				if (NetworkPhysicsTickOffset != *AsyncInput->NetworkPhysicsTickOffset)
+				{
+					NetworkPhysicsTickOffset = *AsyncInput->NetworkPhysicsTickOffset;
+
+					if (ComponentSettings.GetDynamicInputBufferScalingEnabled())
+					{
+						// Also reset dynamic input buffer if tick offset was altered
+						const float MinInputBufferMs = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingMinBufferMs;
+						const float MaxInputBufferMs = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingMaxBufferMs;
+						InputBufferTargetSizeMs = FMath::Min(InputBufferTargetSizeMs, MaxInputBufferMs - ((MaxInputBufferMs - MinInputBufferMs) * 0.5f));
+					}
+				}
 			}
 			if (AsyncInput->InputsToNetwork_Owner.IsSet())
 			{
@@ -2350,16 +2389,21 @@ void FAsyncNetworkPhysicsComponent::SendInputData_Internal(FAsyncNetworkPhysicsC
 {
 	const bool bIsServer = IsServer();
 
-	if (bIsServer)
-	{
-		UpdateDynamicInputScaling();
-		AsyncOutput.InputsToNetwork_Owner = InputsToNetwork_Owner;
-	}
-
 	// Inputs are sent from the server or locally controlled actors/pawns
 	if (AsyncOutput.InputData && InputHistory && (IsLocallyControlled() || bIsServer))
 	{
 		const FNetworkPhysicsSettingsNetworkPhysicsComponent& ComponentSettings = GetComponentSettings();
+
+		if (bIsServer)
+		{
+			UpdateDynamicInputReplicationScaling();
+			AsyncOutput.InputsToNetwork_Owner = InputsToNetwork_Owner;
+
+			if (ComponentSettings.GetDynamicInputBufferScalingEnabled())
+			{
+				AsyncOutput.TargetBufferSizeMs = UpdateDynamicInputBufferScaling();
+			}
+		}
 
 		// Send latest N frames from history
 		const int32 ToFrame = FMath::Max(0, PhysicsStep);
@@ -2566,9 +2610,9 @@ const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay() const
 	return InputDecay;
 }
 
-void FAsyncNetworkPhysicsComponent::UpdateDynamicInputScaling()
+void FAsyncNetworkPhysicsComponent::UpdateDynamicInputReplicationScaling()
 {
-	if (!PhysicsReplicationCVars::ResimulationCVars::bDynamicInputScalingEnabled)
+	if (!PhysicsReplicationCVars::ResimulationCVars::bDynamicInputReplicationScalingEnabled)
 	{
 		InputsToNetwork_Owner = InputsToNetwork_OwnerDefault;
 		return;
@@ -2585,41 +2629,161 @@ void FAsyncNetworkPhysicsComponent::UpdateDynamicInputScaling()
 		return;
 	}
 
-	const float TimeSinceLastDynamicScaling = RigidSolver->GetSolverTime() - TimeOfLastDynamicInputScaling;
+	const float TimeSinceLastDynamicScaling = RigidSolver->GetSolverTime() - TimeOfLastDynamicInputReplicationScaling;
 
 	if (MissingInputCount > 0)
 	{
-		if (TimeSinceLastDynamicScaling > PhysicsReplicationCVars::ResimulationCVars::DynamicInputScalingIncreaseTimeInterval)
+		if (TimeSinceLastDynamicScaling > PhysicsReplicationCVars::ResimulationCVars::DynamicInputReplicationScalingIncreaseTimeInterval)
 		{
-			const uint16 MaxInputsValue = static_cast<uint16>(FMath::CeilToInt32(PhysicsReplicationCVars::ResimulationCVars::DynamicInputScalingMaxInputsPercent / (RigidSolver->GetAsyncDeltaTime())));
+			const uint16 MaxInputsValue = static_cast<uint16>(FMath::CeilToInt32(PhysicsReplicationCVars::ResimulationCVars::DynamicInputReplicationScalingMaxInputsPercent / (RigidSolver->GetAsyncDeltaTime())));
 
 			// Increase the amount of inputs the owner sends
 			InputsToNetwork_Owner++;
 
 			// Update the average value for minimum clamping
-			DynamicInputScalingAverageInputs += (static_cast<float>(InputsToNetwork_Owner) - DynamicInputScalingAverageInputs) * PhysicsReplicationCVars::ResimulationCVars::DynamicInputScalingIncreaseAverageMultiplier;
+			DynamicInputReplicationScalingAverageInputs += (static_cast<float>(InputsToNetwork_Owner) - DynamicInputReplicationScalingAverageInputs) * PhysicsReplicationCVars::ResimulationCVars::DynamicInputReplicationScalingIncreaseAverageMultiplier;
 			
 			// Clamp to maximum valid value
 			InputsToNetwork_Owner = FMath::Min(InputsToNetwork_Owner, MaxInputsValue);
 
-			TimeOfLastDynamicInputScaling = RigidSolver->GetSolverTime();
+			TimeOfLastDynamicInputReplicationScaling = RigidSolver->GetSolverTime();
 			MissingInputCount = 0;
 		}
 	}
-	else if (TimeSinceLastDynamicScaling > PhysicsReplicationCVars::ResimulationCVars::DynamicInputScalingDecreaseTimeInterval)
+	else if (TimeSinceLastDynamicScaling > PhysicsReplicationCVars::ResimulationCVars::DynamicInputReplicationScalingDecreaseTimeInterval)
 	{
 		// Decrease the amount of inputs the owner sends
 		InputsToNetwork_Owner--;
 
 		// Update the average value for minimum clamping, perform before clamping to allow for decreasing average even if the clamp might still round up.
-		DynamicInputScalingAverageInputs += (static_cast<float>(InputsToNetwork_Owner) - DynamicInputScalingAverageInputs) * PhysicsReplicationCVars::ResimulationCVars::DynamicInputScalingDecreaseAverageMultiplier;
+		DynamicInputReplicationScalingAverageInputs += (static_cast<float>(InputsToNetwork_Owner) - DynamicInputReplicationScalingAverageInputs) * PhysicsReplicationCVars::ResimulationCVars::DynamicInputReplicationScalingDecreaseAverageMultiplier;
 
 		// Clamp to minimum valid value
-		const uint16 MinInputsValue = static_cast<uint16>(FMath::Max(static_cast<uint16>(FMath::RoundToInt(DynamicInputScalingAverageInputs)), static_cast<uint16>(PhysicsReplicationCVars::ResimulationCVars::DynamicInputScalingMinInputs)));
+		const uint16 MinInputsValue = static_cast<uint16>(FMath::Max(static_cast<uint16>(FMath::RoundToInt(DynamicInputReplicationScalingAverageInputs)), static_cast<uint16>(PhysicsReplicationCVars::ResimulationCVars::DynamicInputReplicationScalingMinInputs)));
 		InputsToNetwork_Owner = FMath::Max(InputsToNetwork_Owner, MinInputsValue);
 
-		TimeOfLastDynamicInputScaling = RigidSolver->GetSolverTime();
+		TimeOfLastDynamicInputReplicationScaling = RigidSolver->GetSolverTime();
 	}
+}
+
+float FAsyncNetworkPhysicsComponent::UpdateDynamicInputBufferScaling()
+{
+	if (!IsServer() || !InputHistory)
+	{
+		return InputBufferTargetSizeMs;
+	}
+
+	Chaos::FPBDRigidsSolver* RigidSolver = GetRigidSolver();
+	if (!RigidSolver || FMath::IsNearlyZero(RigidSolver->GetAsyncDeltaTime()))
+	{
+		return InputBufferTargetSizeMs;
+	}
+
+	const float Dt = RigidSolver->GetAsyncDeltaTime();
+	if (FMath::IsNearlyZero(Dt))
+	{
+		return InputBufferTargetSizeMs;
+	}
+
+	const int32 InputBufferSize = InputHistory->GetLatestFrame() - RigidSolver->GetCurrentFrame();
+	if (InputBufferSize < 0)
+	{
+		// If buffer is negative, we are not yet setup
+		return InputBufferTargetSizeMs;
+	}
+
+	// Cache fixed delta time as milliseconds (used for input buffer size calculations while Dt in seconds is used for time scaling / s
+	const float FixedDeltaTimeMs = Dt * 1000.0f;
+
+	const float MinInputBufferMs = FMath::Max(PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingMinBufferMs, FixedDeltaTimeMs);
+	const float MaxInputBufferMs = FMath::Max(PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingMaxBufferMs, MinInputBufferMs + (FixedDeltaTimeMs * 2.0f));
+
+	// Current input buffer size
+	const float InputBufferTimeMs = static_cast<float>(InputBufferSize) * FixedDeltaTimeMs;
+
+	// Running average input buffer size
+	const float AverageOverSeconds = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingAverageTime > 0.0f ? PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingAverageTime : 0.5f;
+	const float AverageAlpha = FMath::Clamp(Dt / (Dt + AverageOverSeconds), 0.0f, 1.0f);
+	InputBufferAverageMs += (InputBufferTimeMs - InputBufferAverageMs) * AverageAlpha;
+
+	// Calculate what's currently considered the max good input buffer
+	const float GoodInputBufferSize = MinInputBufferMs + FixedDeltaTimeMs + InputBufferDynamicMinSizeMs;
+
+	// The input buffer is empty
+	if (InputBufferSize <= 0)
+	{
+		// Bump up the target input buffer size
+		const float BumpUpMultiplier = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingBumpUpMultiplier > 0.0f ? PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingBumpUpMultiplier : 0.25f;
+		InputBufferTargetSizeMs += FixedDeltaTimeMs * BumpUpMultiplier;
+
+		// Bump up the dynamic minimum size
+		InputBufferDynamicMinSizeMs += (InputBufferTargetSizeMs - InputBufferDynamicMinSizeMs) * BumpUpMultiplier;
+
+#if !(UE_BUILD_SHIPPING)
+		if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingDebugLogs)
+		{
+			UE_LOG(LogChaos, Log, TEXT("Dynamic Input Buffer - EMPTY     InputBufferTargetSizeMs: %f - Added: %f - BumpUpMultiplier: %f")
+				, InputBufferTargetSizeMs, (FixedDeltaTimeMs * BumpUpMultiplier), BumpUpMultiplier);
+		}
+#endif
+	}
+	// The input buffer is low
+	else if(InputBufferTimeMs <= MinInputBufferMs)
+	{
+		// Scale up the target input buffer size
+		const float ScaleUpMultiplier = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingScaleUpMultiplier > 0.0f ? PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingScaleUpMultiplier : 1.0f;
+		InputBufferTargetSizeMs += (ScaleUpMultiplier * FixedDeltaTimeMs * Dt);
+
+		// Scale up the dynamic minimum size
+		InputBufferDynamicMinSizeMs += (InputBufferTargetSizeMs - InputBufferDynamicMinSizeMs) * (ScaleUpMultiplier * Dt);
+
+#if !(UE_BUILD_SHIPPING)
+		if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingDebugLogs)
+		{
+			UE_LOG(LogChaos, Log, TEXT("Dynamic Input Buffer - TOO LOW   InputBufferTimeMs: %f - InputBufferAverageMs %f - InputBufferTargetSizeMs: %f - ScaleUpMultiplier: %f")
+				, InputBufferTimeMs, InputBufferAverageMs, InputBufferTargetSizeMs, ScaleUpMultiplier);
+		}
+#endif
+	}
+	// The input buffer is too large
+	else if (InputBufferTimeMs > GoodInputBufferSize && InputBufferAverageMs > GoodInputBufferSize)
+	{
+		// Scale down the target input buffer size
+		const float ScaleDownMinMultiplier = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingScaleDownMinMultiplier > 0.0f ? PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingScaleDownMinMultiplier : 0.01f;
+		const float ScaleDownMaxMultiplier = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingScaleDownMaxMultiplier > 0.0f ? PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingScaleDownMaxMultiplier : 0.1f;
+
+		const float OvershootMs = InputBufferAverageMs - MinInputBufferMs;
+		const float OvershootAlpha = FMath::Clamp(OvershootMs / (MaxInputBufferMs - MinInputBufferMs), 0.0f, 1.0f);
+		const float DecayRate = FMath::Lerp(ScaleDownMinMultiplier, ScaleDownMaxMultiplier, OvershootAlpha);
+		InputBufferTargetSizeMs -= InputBufferTargetSizeMs * DecayRate * Dt;
+
+#if !(UE_BUILD_SHIPPING)
+		if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingDebugLogs)
+		{
+			UE_LOG(LogChaos, Log, TEXT("Dynamic Input Buffer - TOO LARGE InputBufferTimeMs: %f - InputBufferAverageMs %f - GoodInputBufferSize: %f - InputBufferTargetSizeMs: %f - InputBufferDynamicMinSizeMs: %f - DecayRate: %f")
+				, InputBufferTimeMs, InputBufferAverageMs, GoodInputBufferSize, InputBufferTargetSizeMs, InputBufferDynamicMinSizeMs, DecayRate);
+		}
+#endif
+	}
+	// The input buffer is good
+	else
+	{
+		// Scale down the dynamic minimum size
+		InputBufferDynamicMinSizeMs -= InputBufferDynamicMinSizeMs * Dt;
+
+#if !(UE_BUILD_SHIPPING)
+		if (PhysicsReplicationCVars::ResimulationCVars::bDynamicInputBufferScalingDebugLogs)
+		{
+			UE_LOG(LogChaos, Log, TEXT("Dynamic Input Buffer - GOOD      InputBufferTimeMs: %f - InputBufferAverageMs %f - GoodInputBufferSize: %f - InputBufferTargetSizeMs: %f - InputBufferDynamicMinSizeMs: %f")
+				, InputBufferTimeMs, InputBufferAverageMs, GoodInputBufferSize, InputBufferTargetSizeMs, InputBufferDynamicMinSizeMs);
+		}
+#endif
+	}
+
+	// Clamp input buffer target size between min and max
+	InputBufferTargetSizeMs = FMath::Clamp(InputBufferTargetSizeMs, MinInputBufferMs, MaxInputBufferMs);
+
+	return InputBufferTargetSizeMs;
 }
 
 void FAsyncNetworkPhysicsComponent::RegisterDataHistoryInRewindData()

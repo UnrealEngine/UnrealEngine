@@ -239,6 +239,8 @@ APlayerController::APlayerController(const FObjectInitializer& ObjectInitializer
 
 	ClickEventKeys.Add(EKeys::LeftMouseButton);
 
+	TickOffsetBufferTime = NetworkPhysicsCvars::TickOffsetBufferTime;
+
 	if (RootComponent)
 	{
 		// We want to drive rotation with ControlRotation regardless of attachment state.
@@ -6538,6 +6540,11 @@ void APlayerController::SetClientHandshakeId(uint32 InClientHandshakeId)
 	ClientHandshakeId = InClientHandshakeId;
 }
 
+void APlayerController::SetTickOffsetBufferTime(float NewBufferTime)
+{
+	TickOffsetBufferTime = FMath::Max(0.0f, NewBufferTime);
+};
+
 void APlayerController::UpdateServerAsyncPhysicsTickOffset()
 {
 	if (NetworkPhysicsCvars::TickOffsetUpdateIntervalTime <= 0 || TickOffsetSyncCountdown < (NetworkPhysicsCvars::TickOffsetUpdateIntervalTime * 0.001f))
@@ -6570,9 +6577,14 @@ void APlayerController::ServerSendLatestAsyncPhysicsTimestamp_Implementation(FAs
 		}
 	}
 
+	if (FMath::IsNearlyZero(AsyncFixedTimeStepSize))
+	{
+		return;
+	}
+
 	// Get current server timestamp and add the frame buffer to the ServerFrame
 	FAsyncPhysicsTimestamp ActualTimestamp = GetPhysicsTimestamp();
-	const int32 BufferTickSize = FMath::CeilToInt((NetworkPhysicsCvars::TickOffsetBufferTime * 0.001f) / AsyncFixedTimeStepSize);
+	const int32 BufferTickSize = FMath::CeilToInt((TickOffsetBufferTime * 0.001f) / AsyncFixedTimeStepSize);
 	ActualTimestamp.ServerFrame += BufferTickSize;
 
 	// Mark offset as assigned when we get a valid predicted server frame.

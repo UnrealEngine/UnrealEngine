@@ -1532,7 +1532,7 @@ private:
 
 	/** Set default number of inputs to send over the network with each message, clamped to 1 as minimum 
 	* From owning client to server.
-	* NOTE: this will be overridden if np2.Resim.DynamicInputScaling.Enabled is enabled. */
+	* NOTE: this will be overridden if np2.Resim.DynamicInputReplicationScaling.Enabled is enabled. */
 	void SetNumberOfInputsToNetwork(const uint16 NumInputs)
 	{
 		InputsToNetwork_OwnerDefault = FMath::Max(NumInputs, static_cast<uint16>(1));
@@ -1638,7 +1638,7 @@ private:
 	// Local default state data in legacy type
 	TUniquePtr<FNetworkPhysicsData> StateDataDefault_Legacy;
 
-	// The number of inputs the owning client should send to the server with each RPC, replicated from the server. This is dynamically scaled based on when there are holes in the inputs buffer if np2.Resim.DynamicInputScaling.Enabled is enabled
+	// The number of inputs the owning client should send to the server with each RPC, replicated from the server. This is dynamically scaled based on when there are holes in the inputs buffer if np2.Resim.DynamicInputReplicationScaling.Enabled is enabled
 	UPROPERTY( Replicated )
 	uint16 InputsToNetwork_Owner = 3;
 
@@ -1858,6 +1858,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 {
 	TOptional<uint16> InputsToNetwork_Owner;
+	TOptional<float> TargetBufferSizeMs;
 
 	TUniquePtr<Chaos::FBaseRewindHistory> InputData;
 	TUniquePtr<Chaos::FBaseRewindHistory> StateData;
@@ -1868,6 +1869,7 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 	void Reset()
 	{
 		InputsToNetwork_Owner.Reset();
+		TargetBufferSizeMs.Reset();
 
 		if (InputData)
 		{
@@ -1969,7 +1971,10 @@ private:
 	void SendStateData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep);
 
 	/** Update function on the server to manage how many inputs the owning client should send with each RPC */
-	void UpdateDynamicInputScaling();
+	void UpdateDynamicInputReplicationScaling();
+
+	/** Update the dynamic input buffer and return the new size */
+	float UpdateDynamicInputBufferScaling();
 
 private:
 	bool bIsLocallyControlled;
@@ -2023,13 +2028,18 @@ private:
 	uint16 InputsToNetwork_Owner = 3; // From owning client, i.e. autonomous proxy or client owning an actor with bIsRelayingLocalInputs enabled
 	uint16 InputsToNetwork_Simulated = 2; // To simulated proxies
 	
-	// Properties for dynamic scaling of inputs
-	float TimeOfLastDynamicInputScaling = 0.0f;
-	float DynamicInputScalingAverageInputs = 0.0f;
+	// Properties for dynamic scaling of number of inputs to replicate
+	float TimeOfLastDynamicInputReplicationScaling = 0.0f;
+	float DynamicInputReplicationScalingAverageInputs = 0.0f;
 	int32 MissingInputCount = 0;
 
 	// Send last N number of states each replication call
 	uint16 StatesToNetwork = 1;
+
+	// Properties for dynamic scaling of buffered inputs
+	float InputBufferAverageMs = 90.0;
+	float InputBufferTargetSizeMs = 90.0;
+	float InputBufferDynamicMinSizeMs = 0.0f;
 
 	// Cache predicted states and then compare incoming states via FNetworkPhysicsData::CompareData to trigger a resim if they desync
 	bool bCompareStateToTriggerRewind;
