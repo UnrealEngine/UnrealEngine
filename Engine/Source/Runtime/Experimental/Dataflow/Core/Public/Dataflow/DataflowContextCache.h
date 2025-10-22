@@ -99,6 +99,9 @@ namespace UE::Dataflow
 		virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const = 0;
 		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const = 0;
 
+		// Get the matching const struct view if available, otherwise return an invalid one 
+		virtual FConstStructView GetConstStructView(const IContextCacheStore& Context) const { return {}; }
+
 		EType GetType() const {	return Type; }
 
 		const FProperty* GetProperty() const { return Property; }
@@ -231,6 +234,8 @@ namespace UE::Dataflow
 		virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
 
 		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
+
+		virtual FConstStructView GetConstStructView(const IContextCacheStore& Context) const;
 
 		virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
 
@@ -418,6 +423,9 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const override;
 		DATAFLOWCORE_API virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
 		DATAFLOWCORE_API virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
+
+		// Get the matching const struct view if available, otherwise return an invalid one 
+		DATAFLOWCORE_API virtual FConstStructView GetConstStructView(const IContextCacheStore& Context) const;
 
 		DATAFLOWCORE_API virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
 
@@ -646,9 +654,16 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API FContextValue GetAt(int32 Index) const;
 		DATAFLOWCORE_API FContextValue ToArray() const;
 
+		DATAFLOWCORE_API FConstStructView GetConstStructView() const;
+
+		UE_DEPRECATED(5.8, "From release 5.10, this method is going to be private, direct access to the cache element is not authorized and the rest of the API of this class should be used instead to get data from the cache")
 		DATAFLOWCORE_API const FContextCacheElementBase* GetCacheEntry() const;
 
 	private:
+		friend class FContext; // to access GetCacheEntry when it's private
+
+		DATAFLOWCORE_API const FContextCacheElementBase* GetCacheEntryPrivate() const;
+
 		IContextCacheStore& Context;
 		FContextCacheKey CacheKey; // only set when CacheElement is null
 		TUniquePtr<FContextCacheElementBase> CacheElement; // when CacheKey is define this should be null

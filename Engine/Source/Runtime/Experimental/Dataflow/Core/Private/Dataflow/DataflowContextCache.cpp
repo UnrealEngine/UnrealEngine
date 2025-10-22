@@ -52,6 +52,15 @@ namespace UE::Dataflow
 		return {};
 	}
 
+	FConstStructView FContextCacheElementReference::GetConstStructView(const IContextCacheStore& Context) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* Cache = Context.FindCacheElement(DataKey))
+		{
+			return (*Cache)->GetConstStructView(Context);
+		}
+		return {};
+	}
+
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementReference::Clone(const IContextCacheStore& Context) const
 	{
 		if (const TUniquePtr<FContextCacheElementBase>* ReferencedCacheEntry = Context.FindCacheElement(DataKey))
@@ -131,6 +140,11 @@ namespace UE::Dataflow
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStruct::CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
 	{
 		return MakeUnique<FContextCacheElementUStructArray>(InNodeGuid, InProperty, FConstStructView(InstancedStruct), InNodeHash, InTimestamp);
+	}
+
+	FConstStructView FContextCacheElementUStruct::GetConstStructView(const IContextCacheStore& Context) const
+	{
+		return FConstStructView(InstancedStruct);
 	}
 
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementUStruct::Clone(const IContextCacheStore& Context) const
@@ -289,7 +303,7 @@ namespace UE::Dataflow
 
 	int32 FContextValue::Num() const
 	{
-		if (const FContextCacheElementBase* CacheEntry = GetCacheEntry())
+		if (const FContextCacheElementBase* CacheEntry = GetCacheEntryPrivate())
 		{
 			return CacheEntry->GetNumArrayElements(Context);
 		}
@@ -298,7 +312,7 @@ namespace UE::Dataflow
 
 	FContextValue FContextValue::GetAt(int32 Index) const
 	{
-		if (const FContextCacheElementBase* CacheEntry = GetCacheEntry())
+		if (const FContextCacheElementBase* CacheEntry = GetCacheEntryPrivate())
 		{
 			TUniquePtr<FContextCacheElementBase> NewCacheElement = CacheEntry->CreateFromArrayElement(Context, Index, CacheEntry->GetProperty(), CacheEntry->GetNodeGuid(), CacheEntry->GetNodeHash(), CacheEntry->GetTimestamp());
 			return FContextValue(Context, MoveTemp(NewCacheElement));
@@ -308,7 +322,7 @@ namespace UE::Dataflow
 
 	FContextValue FContextValue::ToArray() const
 	{
-		if (const FContextCacheElementBase* CacheEntry = GetCacheEntry())
+		if (const FContextCacheElementBase* CacheEntry = GetCacheEntryPrivate())
 		{
 			// arrays return themselves
 			if (CacheEntry->IsArray(Context))
@@ -328,7 +342,21 @@ namespace UE::Dataflow
 		return FContextValue(Context, 0);
 	}
 
+	FConstStructView FContextValue::GetConstStructView() const
+	{
+		if (const FContextCacheElementBase* CacheEntry = GetCacheEntryPrivate())
+		{
+			return CacheEntry->GetConstStructView(Context);
+		}
+		return {};
+	}
+
 	const FContextCacheElementBase* FContextValue::GetCacheEntry() const
+	{
+		return GetCacheEntryPrivate();
+	}
+
+	const FContextCacheElementBase* FContextValue::GetCacheEntryPrivate() const
 	{
 		if (CacheElement)
 		{

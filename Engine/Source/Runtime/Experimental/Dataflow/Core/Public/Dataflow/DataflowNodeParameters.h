@@ -201,7 +201,7 @@ namespace UE::Dataflow
 
 			if constexpr (std::is_same_v<T, FContextValue>)
 			{
-				if (const FContextCacheElementBase* CacheEntryToClone = InValue.GetCacheEntry())
+				if (const FContextCacheElementBase* CacheEntryToClone = InValue.GetCacheEntryPrivate())
 				{
 					DataStoreEntry = CacheEntryToClone->Clone(*this);
 					if (DataStoreEntry)
