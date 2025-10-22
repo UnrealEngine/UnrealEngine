@@ -616,6 +616,8 @@ static void GatherSpirvReflectionBindings(
 					Reflection.ChangeDescriptorBindingNumbers(pBinding, BindingOffset + pBinding->binding, VulkanBindless::BindlessSingleUseUniformBufferSet);
 				}
 			}
+
+			checkf(OutBindings.UniformBuffers.Num() < VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
 		}
 	}
 }
@@ -703,7 +705,7 @@ static bool BuildShaderOutputFromSpirv(
 	// Final descriptor binding numbers for all other resource types
 	{
 		const ShaderStage::EStage UEStage = ShaderStage::GetStageForFrequency(InternalState.GetShaderFrequency());
-		const int32 StageOffset = InternalState.bSupportsBindless ? (UEStage * VulkanBindless::MaxUniformBuffersPerStage) : 0;
+		const int32 StageOffset = InternalState.bSupportsBindless ? VulkanBindless::GetOffsetForFrequency(InternalState.GetShaderFrequency()) : 0;
 		const uint32_t DescSetNumber = InternalState.bSupportsBindless ? (uint32_t)VulkanBindless::BindlessSingleUseUniformBufferSet : (uint32_t)UEStage;
 
 		auto AddShaderValidationType = [](uint32_t VulkanBindingIndex, const FShaderParameterParser::FParsedShaderParameter* ParsedParam, FShaderCompilerOutput& Output) 
@@ -737,7 +739,7 @@ static bool BuildShaderOutputFromSpirv(
 				}
 
 				const int32 BindingSlot = SerializedOutput.Header.Bindings.Num();
-				const int32 BindingIndex = StageOffset + BindingSlot;
+				const int32 BindingIndex = (StageOffset < 0) ? VulkanBindless::MaxUniformBuffersTotal - BindingSlot - 1 : StageOffset + BindingSlot;
 				FVulkanShaderHeader::FBindingInfo& BindingInfo = SerializedOutput.Header.Bindings.AddZeroed_GetRef();
 				BindingInfo.DescriptorType = DescriptorType;
 
@@ -895,6 +897,7 @@ static bool BuildShaderOutputFromSpirv(
 		const int32 UBOBindings = AddReflectionInfos(Bindings.UniformBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, GlobalUBCount);
 		SerializedOutput.Header.NumBoundUniformBuffers = UBOBindings;
 		SerializedOutput.PackedResourceCounts.NumCBs = (uint8)UBOBindings;
+		checkf(UBOBindings < VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
 
 		AddReflectionInfos(Bindings.InputAttachments, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 0);
 

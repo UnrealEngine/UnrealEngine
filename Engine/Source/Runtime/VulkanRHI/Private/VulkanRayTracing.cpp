@@ -979,7 +979,7 @@ void FVulkanRayTracingShaderTable::SetLocalShaderParameters(EShaderFrequency Fre
 
 	checkfSlow(OffsetWithinRecord % 4 == 0, TEXT("SBT record parameters must be written on DWORD-aligned boundary"));
 	checkfSlow(InDataSize % 4 == 0, TEXT("SBT record parameters must be DWORD-aligned"));
-	checkf(OffsetWithinRecord + InDataSize <= Alloc.Region.stride ? Alloc.Region.stride : Alloc.Region.size, TEXT("SBT record write request is out of bounds"));
+	checkf((OffsetWithinRecord + InDataSize) <= (Alloc.Region.stride ? Alloc.Region.stride : Alloc.Region.size), TEXT("SBT record write request is out of bounds"));
 	checkf((RecordIndex == 0) || (Alloc.Region.stride != 0), TEXT("Attempting to index a record in a region without stride"));
 
 	const uint32 WriteOffset = HandleSizeAligned + (Alloc.Region.stride * RecordIndex) + OffsetWithinRecord;
@@ -1916,41 +1916,32 @@ static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandListContext&
 
 	// Uniform buffers
 	{
-		uint32 NumSkippedSlots = 0;
-		FVulkanBindlessDescriptorManager::FUniformBufferDescriptorArrays StageUBs;
+		TArray<VkWriteDescriptorSet, TInlineAllocator<VulkanBindless::MaxUniformBuffersPerStage>> UBWrites;
+		TArray<VkDescriptorBufferInfo, TInlineAllocator<VulkanBindless::MaxUniformBuffersPerStage>> UBBufferInfos;
+
 		const uint32 MaxUniformBuffers = UE_ARRAY_COUNT(InGlobalResourceBindings.UniformBuffers);
 		for (uint32 UBIndex = 0; UBIndex < MaxUniformBuffers; ++UBIndex)
 		{
 			const FVulkanUniformBuffer* UniformBuffer = ResourceCast(InGlobalResourceBindings.UniformBuffers[UBIndex]);
 			if (UniformBuffer)
 			{
-				if (NumSkippedSlots > 0)
-				{
-					UE_LOG(LogRHI, Warning, TEXT("Skipping %u Uniform Buffer bindings, this isn't normal!"), NumSkippedSlots);
+				VkDescriptorBufferInfo& BufferInfo = UBBufferInfos.AddZeroed_GetRef();
+				BufferInfo.buffer = UniformBuffer->GetBufferHandle();
+				BufferInfo.offset = UniformBuffer->GetOffset();
+				BufferInfo.range = UniformBuffer->GetSize();
 
-					for (uint32 SkipIndex = 0; SkipIndex < NumSkippedSlots; ++SkipIndex)
-					{
-						VkDescriptorAddressInfoEXT& DescriptorAddressInfo = StageUBs[ShaderStage::EStage::RayGen].AddZeroed_GetRef();
-						DescriptorAddressInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT;
-					}
-
-					NumSkippedSlots = 0;
-				}
-				
-				VkDescriptorAddressInfoEXT& DescriptorAddressInfo = StageUBs[ShaderStage::EStage::RayGen].AddZeroed_GetRef();
-				DescriptorAddressInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT;
-				DescriptorAddressInfo.address = UniformBuffer->GetDeviceAddress();
-				DescriptorAddressInfo.range = UniformBuffer->GetSize();
+				VkWriteDescriptorSet& Write = UBWrites.AddZeroed_GetRef();
+				Write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				Write.dstBinding = UBIndex;
+				Write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+				Write.descriptorCount = 1;
+				Write.pBufferInfo = &BufferInfo;
 
 				UniformBuffers.AddUnique(UniformBuffer);
 			}
-			else
-			{
-				// :todo-jn: There might be unused indices (see USE_INSTANCE_CULLING_DATA issue), just skip them with a warning for now.
-				NumSkippedSlots++;
-			}
 		}
-		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, StageUBs);
+
+		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, VK_SHADER_STAGE_RAYGEN_BIT_KHR, UBWrites);
 	}
 
 	// Static uniform buffers

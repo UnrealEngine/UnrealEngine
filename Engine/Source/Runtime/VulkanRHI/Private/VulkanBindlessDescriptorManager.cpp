@@ -69,15 +69,6 @@ static FAutoConsoleVariableRef CVarVulkanBindlessMaxAccelerationStructureCount(
 	ECVF_ReadOnly
 );
 
-int32 GVulkanBindlessBlockSize = 1024 * 1024;
-static FAutoConsoleVariableRef CVarVulkanBindlessBlockSize(
-	TEXT("r.Vulkan.Bindless.BlockSize"),
-	GVulkanBindlessBlockSize,
-	TEXT("Block size to use for single use ub. (default: 1MB)"),
-	ECVF_RenderThreadSafe
-);
-
-
 DECLARE_STATS_GROUP(TEXT("Vulkan Bindless"), STATGROUP_VulkanBindless, STATCAT_Advanced);
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Descriptors Allocated"), STAT_VulkanBindlessDescriptorsAllocated, STATGROUP_VulkanBindless);
@@ -361,9 +352,6 @@ void FVulkanBindlessDescriptorManager::Deinit()
 
 		VulkanRHI::vkDestroyDescriptorSetLayout(DeviceHandle, EmptyDescriptorSetLayout, VULKAN_CPU_ALLOCATOR);
 		EmptyDescriptorSetLayout = VK_NULL_HANDLE;
-
-		delete SingleUseUBAllocator;
-		SingleUseUBAllocator = nullptr;
 	}
 }
 
@@ -378,7 +366,6 @@ void FVulkanBindlessDescriptorManager::Init()
 	const VkPhysicalDeviceDescriptorBufferPropertiesEXT& DescriptorBufferProperties = Device.GetOptionalExtensionProperties().DescriptorBufferProps;
 
 	const VkBufferUsageFlags BufferUsageFlags = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT;
-	SingleUseUBAllocator = new VulkanRHI::FTempBlockAllocator(Device, GVulkanBindlessBlockSize, DescriptorBufferProperties.descriptorBufferOffsetAlignment, BufferUsageFlags);
 
 	// Create the dummy layout for unsupported descriptor types
 	{
@@ -478,6 +465,11 @@ void FVulkanBindlessDescriptorManager::Init()
 
 				VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
 				VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &DescriptorSetLayout));
+
+				VkDeviceSize BindingOffset = 0;
+				VulkanRHI::vkGetDescriptorSetLayoutBindingOffsetEXT(DeviceHandle, DescriptorSetLayout, 0u, &BindingOffset);
+				check(BindingOffset == 0);
+
 				return DescriptorSetLayout;
 			}
 		};
@@ -591,9 +583,9 @@ void FVulkanBindlessDescriptorManager::Init()
 
 		// Fill in the state for single-use UB
 		// Uniform buffer descriptor set layout differ from the other resources, we reserve a fixed number of descriptors per stage for each draw/dispatch
-		// todo-jn: this could be compacted..
 		{
-			const uint32 NumTotalBindings = VulkanBindless::MaxUniformBuffersPerStage * ShaderStage::MaxNumStages;
+			// Guaranteed to be min 32 by Vulkan 1.4
+			constexpr uint32 NumTotalBindings = VulkanBindless::MaxUniformBuffersTotal;
 
 			TArray<VkDescriptorSetLayoutBinding> DescriptorSetLayoutBindings;
 			DescriptorSetLayoutBindings.SetNumZeroed(NumTotalBindings);
@@ -609,7 +601,7 @@ void FVulkanBindlessDescriptorManager::Init()
 			ZeroVulkanStruct(DescriptorSetLayoutCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
 			DescriptorSetLayoutCreateInfo.pBindings = DescriptorSetLayoutBindings.GetData();
 			DescriptorSetLayoutCreateInfo.bindingCount = NumTotalBindings;
-			DescriptorSetLayoutCreateInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+			DescriptorSetLayoutCreateInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT | VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
 			DescriptorSetLayoutCreateInfo.pNext = nullptr;
 
 			checkSlow(SingleUseUBDescriptorSetLayout == VK_NULL_HANDLE);
@@ -644,7 +636,7 @@ void FVulkanBindlessDescriptorManager::Init()
 				TEXT("StaticShaderBindingLayoutSupport is currently only supported for ray gen shaders in Vulkan."));
 			PushConstants.offset = 0;
 			PushConstants.size = FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32);
-			PushConstants.stageFlags = VK_SHADER_STAGE_RAYGEN_BIT_KHR;
+			PushConstants.stageFlags = VK_SHADER_STAGE_ALL;
 			PipelineLayoutCreateInfo.pushConstantRangeCount = 1;
 			PipelineLayoutCreateInfo.pPushConstantRanges = &PushConstants;
 		}
@@ -676,62 +668,23 @@ void FVulkanBindlessDescriptorManager::BindDescriptorBuffers(VkCommandBuffer Com
 	}
 }
 
-void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandListContext& Context, VkPipelineBindPoint BindPoint, const FUniformBufferDescriptorArrays& StageUBs)
+void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandListContext& Context, VkShaderStageFlags StageFlags, TConstArrayView<VkWriteDescriptorSet> UBDescriptors)
 {
 	checkf(bIsSupported, TEXT("Trying to RegisterUniformBuffers but bindless is not supported!"));
+	check(UBDescriptors.Num() < VulkanBindless::MaxUniformBuffersTotal);
 
-	// :todo-jn: Current uniform buffer layout is a bit wasteful with all the skipped bindings...
-	const uint32 UBDescriptorSize = GetDescriptorTypeSize(Device, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-	const uint32 BlockDescriptorCount = VulkanBindless::MaxUniformBuffersPerStage * ShaderStage::MaxNumStages;
-	const uint32 BlockSize = BlockDescriptorCount * UBDescriptorSize;
-
-	VkDescriptorBufferBindingInfoEXT LocalBufferBindingInfo[VulkanBindless::MaxNumSets];
-	FMemory::Memcpy(LocalBufferBindingInfo, BufferBindingInfo, VulkanBindless::NumBindlessSets * sizeof(VkDescriptorBufferBindingInfoEXT));
-
-	VkDeviceSize BufferOffsets[VulkanBindless::MaxNumSets];
-	FMemory::Memzero(BufferOffsets);
-
-	uint8* MappedPointer = SingleUseUBAllocator->Alloc(BlockSize, Context,
-		LocalBufferBindingInfo[VulkanBindless::BindlessSingleUseUniformBufferSet], BufferOffsets[VulkanBindless::BindlessSingleUseUniformBufferSet]);
-
-	for (int32 StageIndex = 0; StageIndex < ShaderStage::MaxNumStages; ++StageIndex)
+	VkPushDescriptorSetInfo PushDescriptorSetInfo =
 	{
-		const TArray<VkDescriptorAddressInfoEXT>& DescriptorAddressInfos = StageUBs[StageIndex];
+		.sType = VK_STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_INFO,
+		.pNext = nullptr,
+		.stageFlags = StageFlags,
+		.layout = BindlessPipelineLayout,
+		.set = VulkanBindless::BindlessSingleUseUniformBufferSet,
+		.descriptorWriteCount = (uint32)UBDescriptors.Num(),
+		.pDescriptorWrites = UBDescriptors.GetData()
+	};
 
-		if (DescriptorAddressInfos.Num())
-		{
-			checkSlow(StageIndex < GetNumStagesForBindPoint(BindPoint));
-			check(DescriptorAddressInfos.Num() <= VulkanBindless::MaxUniformBuffersPerStage);
-			const int32 StageOffset = StageIndex * VulkanBindless::MaxUniformBuffersPerStage;
-
-			for (int32 DescriptorAddressInfoIndex = 0; DescriptorAddressInfoIndex < DescriptorAddressInfos.Num(); DescriptorAddressInfoIndex++)
-			{
-				const VkDescriptorAddressInfoEXT& DescriptorAddressInfo = DescriptorAddressInfos[DescriptorAddressInfoIndex];
-				checkSlow(DescriptorAddressInfo.sType != 0);  // make sure it was filled
-				checkSlow((DescriptorAddressInfo.range % 16) == 0);  // :todo-jn: make sure we don't trip on driver bug, to be removed on next release
-
-				const int32 BindingIndex = StageOffset + DescriptorAddressInfoIndex;
-				VkDeviceSize BindingByteOffset = 0;
-#if UE_BUILD_DEBUG
-				VulkanRHI::vkGetDescriptorSetLayoutBindingOffsetEXT(Device.GetHandle(), SingleUseUBDescriptorSetLayout, BindingIndex, &BindingByteOffset);
-				check(BindingByteOffset == BindingIndex * UBDescriptorSize);
-#else
-				BindingByteOffset = (BindingIndex * UBDescriptorSize);
-#endif
-
-				VkDescriptorGetInfoEXT Info;
-				ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT);
-				Info.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-				Info.data.pUniformBuffer = &DescriptorAddressInfo;
-				VulkanRHI::vkGetDescriptorEXT(Device.GetHandle(), &Info, UBDescriptorSize, &MappedPointer[BindingByteOffset]);
-			}
-		}
-	}
-
-	// todo-jn: cache these states and only repeat when necessary
-	const VkCommandBuffer CommandBufferHandle = Context.GetCommandBuffer().GetHandle();
-	VulkanRHI::vkCmdBindDescriptorBuffersEXT(CommandBufferHandle, VulkanBindless::MaxNumSets, LocalBufferBindingInfo);
-	VulkanRHI::vkCmdSetDescriptorBufferOffsetsEXT(CommandBufferHandle, BindPoint, BindlessPipelineLayout, 0u, VulkanBindless::MaxNumSets, BufferIndices, BufferOffsets);
+	VulkanRHI::vkCmdPushDescriptorSet2KHR(Context.GetCommandBuffer().GetHandle(), &PushDescriptorSetInfo);
 }
 
 FRHIDescriptorHandle FVulkanBindlessDescriptorManager::AllocateDescriptor(VkDescriptorType DescriptorType)
@@ -957,13 +910,5 @@ void FVulkanBindlessDescriptorManager::UpdateAccelerationStructure(const FVulkan
 		VkDescriptorDataEXT DescriptorData;
 		DescriptorData.accelerationStructure = BufferAddress;
 		UpdateDescriptor(Contexts, DescriptorHandle, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, DescriptorData, bImmediateUpdate);
-	}
-}
-
-void FVulkanBindlessDescriptorManager::UpdateUBAllocator()
-{
-	if (bIsSupported && SingleUseUBAllocator)
-	{
-		SingleUseUBAllocator->UpdateBlocks();
 	}
 }

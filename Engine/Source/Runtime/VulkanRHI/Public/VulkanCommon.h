@@ -102,6 +102,7 @@ namespace ShaderStage
 namespace VulkanBindless
 {
 	static constexpr uint32 MaxUniformBuffersPerStage = 16;
+	static constexpr uint32 MaxUniformBuffersTotal = 32;  // Guaranteed to be min 32 by Vulkan 1.4
 
 	enum EDescriptorSets
 	{
@@ -138,6 +139,38 @@ namespace VulkanBindless
 		// Total number of descriptor sets used in a bindless pipeline
 		MaxNumSets = NumBindlessSets + 1
 	};
+
+	inline int32 GetOffsetForFrequency(EShaderFrequency Frequency)
+	{
+		// Stages that run alone or that are likely to contain more UBs start at 0
+		// The second stage follows starting at +MaxUniformBuffersPerStage
+		// The third stage returns -1 to signal descriptors are allocated from the end 
+		// The sum of second and third stage must never go beyond MaxUniformBuffersPerStage
+
+		switch (Frequency)
+		{
+		case SF_Pixel:			return 0;
+
+		case SF_Vertex:			return MaxUniformBuffersPerStage;
+		case SF_Geometry:		return -1;
+
+		case SF_Mesh:			return MaxUniformBuffersPerStage;
+		case SF_Amplification:	return -1;
+
+		case SF_Compute:		return 0;
+
+		case SF_RayGen:			
+		case SF_RayMiss:
+		case SF_RayHitGroup:
+		case SF_RayCallable:	return 0;
+		default:
+			checkf(false, TEXT("Invalid shader frequency %d"), (int32)Frequency);
+			break;
+		}
+
+		return 0;
+	}
+
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVulkan, Display, All);
