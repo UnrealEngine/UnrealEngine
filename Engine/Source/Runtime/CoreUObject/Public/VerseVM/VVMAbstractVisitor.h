@@ -68,12 +68,6 @@ struct FAbstractVisitor
 	}
 
 	template <typename T>
-	void Visit(TObjectPtr<T>& Value, const TCHAR* ElementName)
-	{
-		Visit(Value.Get(), ElementName);
-	}
-
-	template <typename T>
 	void Visit(T& Value, const TCHAR* ElementName);
 
 	// Simple arrays

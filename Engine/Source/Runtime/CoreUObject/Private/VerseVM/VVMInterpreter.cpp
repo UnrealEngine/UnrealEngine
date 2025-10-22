@@ -2446,10 +2446,7 @@ class AUTORTFM_DISABLE FInterpreter
 				return GetOperand(Attrs[Index]);
 			});
 		}
-
-		VValue ImportStructValue = GetOperand(Op.ImportStruct);
-		REQUIRE_CONCRETE(ImportStructValue);
-		UStruct* ImportStruct = Cast<UStruct>(ImportStructValue.ExtractUObject());
+		UStruct* ImportStruct = Cast<UStruct>(Op.ImportStruct.Get().ExtractUObject());
 
 		bool bNativeRepresentation = Op.bNativeBound;
 		bool bPredicts = false;
@@ -2501,6 +2498,10 @@ class AUTORTFM_DISABLE FInterpreter
 			InheritedClasses,
 			*Op.Archetype,
 			*Op.ConstructorBody);
+		if (ImportStruct)
+		{
+			GlobalProgram->AddImport(Context, NewClass, ImportStruct);
+		}
 
 		DEF(Op.ClassDest, NewClass);
 		DEF(Op.ArchetypeDest, NewClass.GetArchetype());
