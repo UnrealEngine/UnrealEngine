@@ -73,16 +73,20 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 
 	if (FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params)))
 	{
+		TArray<UObject*> ActorsToResetLoaders;
+		ActorsToResetLoaders.Reserve(ActorsCopy.Num());
+		for (const FWorldPartitionRuntimeCellObjectMapping& ActorMapping : ActorsCopy)
+		{
+			AActor* Actor = FindObject<AActor>(nullptr, *ActorMapping.LoadedPath.ToString());
+			if (Actor)
+			{
+				ActorsToResetLoaders.Add(Actor);
+			}
+		}
+		ResetLoaders(ActorsToResetLoaders);
+	
 		TArray<UPackage*> ModifiedPackages;
 		FWorldPartitionLevelHelper::MoveExternalActorsToLevel(ActorsCopy, TargetWorld->PersistentLevel, ModifiedPackages);
-		
-		TArray<UObject*> PackagesToResetLoaders;
-		PackagesToResetLoaders.Reserve(ModifiedPackages.Num());
-		for (UPackage* Package : ModifiedPackages)
-		{
-			PackagesToResetLoaders.Add(Package);
-		}
-		ResetLoaders(PackagesToResetLoaders);
 
 		return true;
 	}
