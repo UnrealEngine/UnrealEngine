@@ -4496,7 +4496,7 @@ namespace AutomationScripts
 				int CompressionMinPercentSaved = 0;
 				if (PlatformGameConfig.GetInt32("/Script/UnrealEd.ProjectPackagingSettings", "PackageCompressionMinPercentSaved", out CompressionMinPercentSaved))
 				{
-					if (CompressionMinBytesSaved > 0)
+					if (CompressionMinPercentSaved > 0)
 					{
 						AdditionalArgs += String.Format(" -compressionMinPercentSaved={0}", CompressionMinPercentSaved);
 					}
