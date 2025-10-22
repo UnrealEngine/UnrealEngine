@@ -4281,7 +4281,7 @@ void FWrapLayer::CmdTraceRaysIndirectKHR(VkResult Result, VkCommandBuffer Comman
 	}
 }
 
-void FWrapLayer::CmdTraceRaysIndirect2KHR(VkResult Result, VkDeviceAddress IndirectDeviceAddress)
+void FWrapLayer::CmdTraceRaysIndirect2KHR(VkResult Result, VkCommandBuffer CommandBuffer, VkDeviceAddress IndirectDeviceAddress)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
 	{
