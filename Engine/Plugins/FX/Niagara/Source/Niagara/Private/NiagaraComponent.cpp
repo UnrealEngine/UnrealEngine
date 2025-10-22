@@ -54,6 +54,8 @@ DEFINE_LOG_CATEGORY(LogNiagara);
 
 DEFINE_RENDER_COMMAND_PIPE(NiagaraDynamicData, ERenderCommandPipeFlags::None);
 
+extern int32 GNiagaraPSOPrecachingTime;
+
 namespace NiagaraComponentPrivate
 {
 	static bool GParallelGDMEEnabled = true;
@@ -1234,7 +1236,10 @@ bool UNiagaraComponent::InitializeSystem()
 			}
 		}
 
-		PrecachePSOs();
+		if (GNiagaraPSOPrecachingTime > 1)
+		{
+			PrecachePSOs();
+		}
 
 #if WITH_EDITORONLY_DATA
 		OnSystemInstanceChangedDelegate.Broadcast();
@@ -1746,7 +1751,10 @@ void UNiagaraComponent::PostSystemTick_GameThread()
 
 	if (bRecachePSOs)
 	{
-		PrecachePSOs();
+		if (GNiagaraPSOPrecachingTime > 1)
+		{
+			PrecachePSOs();
+		}
 		bRecachePSOs = false;
 	}
 }
@@ -2425,12 +2433,18 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 #if UE_WITH_PSO_PRECACHING
 	if (Asset != nullptr)
 	{
+		// If we are relying on proxy creation PSOs only then call precache PSOs here because asset doesn't have collected PSO precache data
+		if (GNiagaraPSOPrecachingTime == 1)
+		{
+			PrecachePSOs();
+		}
+
 		// If PSOs not precached yet then rely on PSOs reuqested by the shared asset itself - this will make sure
 		// those pending requests are boosted if still pending
 		if (!bPSOPrecacheCalled)
 		{
 			PrecacheAssetPSOs(Asset);
-		}
+		} 		
 
 		EPSOPrecachePriority PSOPrecachePriority = NiagaraComponentPrivate::GBoostPSOPrecacheHighest ? EPSOPrecachePriority::Highest : EPSOPrecachePriority::High;
 		if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
@@ -2451,6 +2465,14 @@ void UNiagaraComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePre
 	if (SystemInstanceController.IsValid())
 	{
 		SystemInstanceController->CollectPSOPrecacheData(BasePrecachePSOParams, OutParams);
+		
+		if (bRenderCustomDepth)
+		{
+			for (FMaterialInterfacePSOPrecacheParams& PrecacheParams : OutParams)
+			{
+				PrecacheParams.PSOPrecacheParams.bRenderCustomDepth = bRenderCustomDepth;
+			}
+		}
 	}
 }
 

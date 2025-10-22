@@ -193,11 +193,15 @@ static FAutoConsoleVariableRef CVarNiagaraCompileWaitLoggingTerminationCap(
 	ECVF_Default
 );
 
-int32 GNiagaraPrecachePSOAtAssetLoadingTime = 1;
-FAutoConsoleVariableRef CVarNiagaraPrecachePSOAtAssetLoadingTime(
-	TEXT("r.PSOPrecache.NiagaraPrecachePSOAtAssetLoadingTime"),
-	GNiagaraPrecachePSOAtAssetLoadingTime,
-	TEXT("Controls whether Niagara systems start PSO precaching at asset loading time (1 = default) or only when activated (0)."),
+int32 GNiagaraPSOPrecachingTime = 3;
+FAutoConsoleVariableRef CVarNiagaraPSOPrecachingTime(
+	TEXT("r.PSOPrecache.NiagaraPrecachingTime"),
+	GNiagaraPSOPrecachingTime,
+	TEXT("Controls when PSO precaching happens for Niagara systems:\n")
+	TEXT("	0: no precaching\n")
+	TEXT("	1: precaching at component proxy creation time only\n")
+	TEXT("	2: precaching at component loading time\n")
+	TEXT("	3: precaching at asset loading time and component time (default)"),
 	ECVF_Default);
 
 #if WITH_EDITORONLY_DATA
@@ -1573,7 +1577,7 @@ void UNiagaraSystem::PostLoad()
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	if (GNiagaraPrecachePSOAtAssetLoadingTime)
+	if (GNiagaraPSOPrecachingTime >= 3)
 	{
 		PrecachePSOs();
 	}
