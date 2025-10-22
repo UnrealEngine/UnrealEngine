@@ -196,6 +196,27 @@ bool FHLODActorDesc::Equals(const FWorldPartitionActorDesc* Other) const
 	return false;
 }
 
+bool FHLODActorDesc::EqualsUnbuilt(const FHLODActorDesc& Other) const
+{
+	return Guid == Other.Guid &&
+		BaseClass == Other.BaseClass &&
+		NativeClass == Other.NativeClass &&
+		ActorLabel == Other.ActorLabel &&
+		RuntimeGrid == Other.RuntimeGrid &&
+		bIsSpatiallyLoaded == Other.bIsSpatiallyLoaded &&
+		bActorIsRuntimeOnly == Other.bActorIsRuntimeOnly &&
+		bActorIsMainWorldOnly == Other.bActorIsMainWorldOnly &&
+		bIsUsingDataLayerAsset == Other.bIsUsingDataLayerAsset &&
+		HLODLayer == Other.HLODLayer &&
+		ContentBundleGuid == Other.ContentBundleGuid &&
+		ComponentDescs == Other.ComponentDescs &&
+		CompareUnsortedArrays(DataLayers, Other.DataLayers) &&
+		CompareUnsortedArrays(Tags, Other.Tags) &&
+		Properties == Other.Properties &&
+		ExternalDataLayerAsset == Other.ExternalDataLayerAsset &&
+		SourceHLODLayer == Other.SourceHLODLayer;
+}
+
 bool FHLODActorDesc::IsRuntimeRelevant(const FWorldPartitionActorDescInstance* InActorDescInstance) const
 {
 	return !InActorDescInstance->GetForceNonSpatiallyLoaded();

@@ -1626,35 +1626,9 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	// Retrieve the parent hash
 	TOptional<uint32> ParentHash;
 
-	// Option #1 (faster): Retrieve the HLOD hash from the asset registry tag
-	if (!ParentHash.IsSet())
 	{
-		// There's a possibility that the package we are about to process was saved with a newer version of the engine.
-		// This will be gracefully handled by the asset registry (package will fail to load).
-		// Suppress asset registry errors, as this is not a problem for our use case.
-		FScopedLogSuppression VerbosityScope(TEXT("LogAssetRegistry"));
-
-		IAssetRegistry::FLoadPackageRegistryData LoadedData;
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		AssetRegistry.LoadPackageRegistryData(LocalFilePathParent, LoadedData);
-		if (!LoadedData.Data.IsEmpty())
-		{
-			FString HLODActorHashString;
-			if (LoadedData.Data[0].GetTagValue(AWorldPartitionHLOD::NAME_HLODHash_AssetTag, HLODActorHashString))
-			{
-				uint32 HLODActorHash;
-				if (LexTryParseString(HLODActorHash, *HLODActorHashString))
-				{
-					ParentHash = HLODActorHash;
-				}
-			}
-		}
-	}
-
-	// Option #2 (slower): Load the package, find the actor and retrieve the hash
-	if (!ParentHash.IsSet())
-	{
-		// There's a possibility that the package we are about to load was saved with a newer version of the engine.
+		// Since we are copying the package from another (parent) branch, there's always the possibility that the package 
+		// we are about to load was saved with a newer version of the engine (a paused auto integration for example).
 		// This will be gracefully handled by the engine (package will fail to load).
 		// Suppress linker errors, as this is not a problem for our use case.
 		FScopedLogSuppression VerbosityScope(TEXT("LogLinker"));
@@ -1677,7 +1651,14 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 
 			if (FoundActor)
 			{
-				ParentHash = FoundActor->GetHLODHash();
+				TUniquePtr<FWorldPartitionActorDesc> CurrentActorDesc = HLODActor->CreateActorDesc();
+				TUniquePtr<FWorldPartitionActorDesc> ParentActorDesc = FoundActor->CreateActorDesc();
+				const FHLODActorDesc& CurrentHLODActorDesc = *(static_cast<FHLODActorDesc*>(CurrentActorDesc.Get()));
+				const FHLODActorDesc& ParentHLODActorDesc = *(static_cast<FHLODActorDesc*>(ParentActorDesc.Get()));
+				if (CurrentHLODActorDesc.EqualsUnbuilt(ParentHLODActorDesc))
+				{
+					ParentHash = FoundActor->GetHLODHash();
+				}
 			}
 
 			ResetLoaders(TempPackage);
