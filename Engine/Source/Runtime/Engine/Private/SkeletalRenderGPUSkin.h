@@ -629,6 +629,7 @@ private:
 
 		/** Skin weight buffer to use, could be from asset or component override */
 		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer = nullptr;
+		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer_RenderThread = nullptr;
 
 		/** Color buffer to user, could be from asset or component override */
 		FColorVertexBuffer* MeshObjectColorBuffer = nullptr;
