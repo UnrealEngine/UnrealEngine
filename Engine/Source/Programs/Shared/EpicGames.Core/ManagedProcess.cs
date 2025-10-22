@@ -1401,6 +1401,37 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Returns true if the process has exited
+		/// </summary>
+		public bool HasExited
+		{
+			get
+			{
+				if (_frameworkProcess != null)
+				{
+					try
+					{
+						// throws exception if the process is still running
+						return _frameworkProcess.HasExited;
+					}
+					catch (Exception)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					// returns non-zero on success and success means the process has exited
+					if(GetExitCodeProcess(_processHandle!, out _) != 0)
+					{
+						return true;
+					}
+					return false;
+				}
+			}
+		}
+
+		/// <summary>
 		/// Gets all the current environment variables
 		/// </summary>
 		/// <returns></returns>
@@ -1417,6 +1448,39 @@ namespace EpicGames.Core
 				}
 			}
 			return newEnvironment;
+		}
+
+		/// <summary>
+		/// Kill the process if it's still running, optionally kill child processes
+		/// </summary>
+		/// <param name="killDescendants"></param>
+		public void Kill(bool killDescendants = true)
+		{
+			if(_frameworkProcess != null)
+			{
+				if (_frameworkProcess.HasExited)
+				{
+					return;
+				}
+
+				// Kill entire process tree
+				try
+				{
+					_frameworkProcess.Kill(killDescendants);
+				}
+				catch { }
+
+				try
+				{
+					_frameworkProcess.WaitForExit();
+				}
+				catch { }
+			}
+			else
+			{
+				_ = TerminateProcess(_processHandle!, 0);
+				_ = WaitForSingleObject(_processHandle!, INFINITE);
+			}
 		}
 	}
 }

@@ -12,6 +12,8 @@ using EpicGames.Horde;
 using OpenTracing.Util;
 using UnrealBuildBase;
 using System.Threading.Tasks;
+using AutomationUtils;
+using EpicGames.ProjectStore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -268,6 +270,22 @@ namespace AutomationTool
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
 			serviceCollection.AddHorde(options => options.AllowAuthPrompt = !CommandUtils.IsBuildMachine);
 
+			serviceCollection.AddScoped<BuildCommandContainer>();
+			serviceCollection.AddCloudStorage((CloudStorageOptions options) =>
+			{
+				BuildCommandContainer currentBuildCommand = CommandUtils.ServiceScope.ServiceProvider.GetService<BuildCommandContainer>();
+				
+				string projectFile = currentBuildCommand.CurrentCommand.ParseParamValue("Project");
+				options.ReadFromIni(projectFile != null ? new FileReference(projectFile) : null /* no project file specified, only engine inis will be applied */);
+
+				options.AllowAuthPrompt = !CommandUtils.IsBuildMachine;
+				options.FindExecutablesFromUnrealRoot();
+				options.EchoZenCliToStdout = true;
+
+				options.OnProcessCreated += process => ProcessManager.AddProcess(ZenUATProcessUtil.GetUATProcessStub(process));
+				options.OnProcessExited += process => ProcessManager.RemoveProcess(ZenUATProcessUtil.GetUATProcessStub(process));
+			});
+
 			await using ServiceProvider serviceProvider = serviceCollection.BuildServiceProvider();
 			try
 			{
@@ -284,7 +302,17 @@ namespace AutomationTool
 						throw new AutomationException("Failed to find command {0}", CommandInfo.CommandName);
 					}
 
+					// each command is considered a "request" in the DI framework e.g. owns scoped providers
+					// allows for systems that require per command configuration
+					using IServiceScope serviceScope = serviceProvider.CreateScope();
+					CommandUtils.ServiceScope = serviceScope;
+
 					BuildCommand Command = (BuildCommand)Activator.CreateInstance(CommandType);
+
+					// make the current build command available in the scope
+					BuildCommandContainer buildCommandContainer = serviceScope.ServiceProvider.GetService<BuildCommandContainer>();
+					buildCommandContainer.CurrentCommand = Command;
+
 					Command.Params = CommandInfo.Arguments.ToArray();
 					try
 					{
@@ -313,6 +341,7 @@ namespace AutomationTool
 			finally
 			{
 				CommandUtils.ServiceProvider = null!;
+				CommandUtils.ServiceScope = null!;
 			}
 		}
 
@@ -411,6 +440,11 @@ AutomationTool.exe [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -
 			}
 		}
 		private static bool bShouldKillProcesses = true;
+	}
+
+	public class BuildCommandContainer
+	{
+		public BuildCommand CurrentCommand { get; set; }
 	}
 
 

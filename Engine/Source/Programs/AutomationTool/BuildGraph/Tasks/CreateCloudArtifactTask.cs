@@ -14,6 +14,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
+using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -137,12 +138,6 @@ namespace AutomationTool.Tasks
 		public string BaselineBranch { get; set; } = null!;
 
 		/// <summary>
-        /// Set to upload more blobs in parallel, defaults to number of cores. Set to -1 to go as wide as possible.
-        /// </summary>
-        [TaskParameter(Optional = true)]
-        public int MaxBlobUploadParallelism { get; set; } = Environment.ProcessorCount;
-
-		/// <summary>
 		/// Enable to use multipart endpoints if valuable
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -208,12 +203,12 @@ namespace AutomationTool.Tasks
 
 			string name = String.IsNullOrEmpty(_parameters.Name) ? _parameters.HordeArtifactID : _parameters.Name;
 			ArtifactType type = new ArtifactType(_parameters.Type);
-			string sanitizedHordeArtifactParam = SanitizeBucketValue(String.IsNullOrEmpty(_parameters.HordeArtifactID) ? name : _parameters.HordeArtifactID);
+			string sanitizedHordeArtifactParam = ICloudStorage.SanitizeBucketValue(String.IsNullOrEmpty(_parameters.HordeArtifactID) ? name : _parameters.HordeArtifactID);
 			ArtifactName hordeArtifactID = new ArtifactName(sanitizedHordeArtifactParam);
 			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			Dictionary<string, object> metadata = new Dictionary<string, object>();
-			string platform = SanitizeBucketValue(_parameters.Platform);
+			string platform = ICloudStorage.SanitizeBucketValue(_parameters.Platform);
 			
 			FileReference? projectPath = _parameters.Project;
 			string project = projectPath != null ? projectPath.GetFileNameWithoutExtension() : "";
@@ -319,7 +314,7 @@ namespace AutomationTool.Tasks
 					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
 				}
 			}
-			string streamId = SanitizeBucketValue(streamIdTyped.ToString());
+			string streamId = ICloudStorage.SanitizeBucketValue(streamIdTyped.ToString());
 			metadata.Add("stream", streamId);
 			
 			string baselineBranch =_parameters.BaselineBranch;
@@ -334,7 +329,7 @@ namespace AutomationTool.Tasks
 				baselineBranch = streamId;
 			}
 
-			baselineBranch = SanitizeBucketValue(baselineBranch);
+			baselineBranch = ICloudStorage.SanitizeBucketValue(baselineBranch);
 
 			CommitId commitId = CommitId.Empty;
 
@@ -613,15 +608,6 @@ namespace AutomationTool.Tasks
 			return (engineConfigs, gameConfigs);
 		}
 
-		internal static string SanitizeBucketValue(string s)
-		{
-			// trim starting + and then replace any + and . with -
-			s = s.TrimStart('+');
-			s = s.Replace("+", "-", StringComparison.OrdinalIgnoreCase);
-			// . have special meaning in the bucket names, its used as a separator between components, as such component can not themselves contain .
-			return s.Replace(".", "-", StringComparison.OrdinalIgnoreCase);
-		}
-		
 		async Task RegisterHordeArtifactAsync(Uri buildUri, ArtifactName name, ArtifactType type, StreamId streamId, CommitId commitId, Dictionary<string, object> metadata)
 		{		
 			// Add keys used to collate and find builds

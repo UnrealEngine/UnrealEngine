@@ -8,7 +8,9 @@ using EpicGames.Serialization;
 using IdentityModel.OidcClient;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -706,6 +708,38 @@ namespace AutomationUtils
 			EngineConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bEnablePakStreaming", out bool EnablePakStreaming);
 
 			return UseZenStore && EnablePakStreaming;
+		}
+	}
+
+	public static class ZenUATProcessUtil
+	{
+		private static readonly ConcurrentDictionary<ManagedProcess, ZenUatProcessStub> ProcessStubs = new ConcurrentDictionary<ManagedProcess, ZenUatProcessStub>();
+		public static IProcess GetUATProcessStub(ManagedProcess process)
+		{
+			return ProcessStubs.GetOrAdd(process, p => new ZenUatProcessStub(p));
+		}
+	}
+
+	public class ZenUatProcessStub(ManagedProcess process) : IProcess
+	{
+		public void StopProcess(bool killDescendants = true)
+		{
+			process.Kill(killDescendants: killDescendants);
+		}
+
+		public bool HasExited => process.HasExited;
+
+		public string GetProcessName()
+		{
+			try
+			{
+				return Process.GetProcessById(process.Id).ProcessName;
+			}
+			catch (ArgumentException)
+			{
+				// process is not running anymore
+				return null;
+			}
 		}
 	}
 }

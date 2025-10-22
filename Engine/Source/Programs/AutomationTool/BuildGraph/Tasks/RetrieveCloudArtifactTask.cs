@@ -4,21 +4,20 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Net.Mime;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
-using AutomationTool.Tasks.CloudDDC;
+using AutomationUtils;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Storage;
 using EpicGames.Horde.Streams;
+using EpicGames.ProjectStore;
 using EpicGames.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
-using UnrealBuildTool;
 
 #nullable enable
 
@@ -84,10 +83,10 @@ namespace AutomationTool.Tasks
 		public string Platform { get; set; } = null!;
 
 		/// <summary>
-		/// The path to the uproject this artifact is created for
+		/// The path to the uproject this artifact is created for, this is optional if UAT is run with the -project option
 		/// </summary>
-		[TaskParameter]
-		public FileReference Project { get; set; } = null!;
+		[TaskParameter(Optional = true)]
+		public FileReference? Project { get; set; } = null!;
 
 		/// <summary>
 		/// The platform the artifact is created for
@@ -135,6 +134,18 @@ namespace AutomationTool.Tasks
 		/// Enable to create an Unreal Insights trace of the download process
 		/// </summary>
 		public bool EnableTracing { get; set; } = true;
+
+		/// <summary>
+		/// Optional pattern(s) to download from the artifact, if omitted the entire artifact is downloaded
+		/// </summary>
+		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.FileSpec)]
+		public string? Include { get; set; } = null;
+
+		/// <summary>
+		/// Optional pattern(s) to exclude from the copy for example, Engine/NoCopy*.txt)
+		/// </summary>
+		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.FileSpec)]
+		public string? Exclude { get; set; } = null;
 	}
 
 	/// <summary>
@@ -160,25 +171,36 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			string project = _parameters.Project.GetFileNameWithoutExtension();
-			FileReference? projectPath = _parameters.Project;
-			if (!File.Exists(_parameters.Project.FullName))
+			string? defaultProject = job.OwnerCommand.ParseParamValue("Project");
+			FileReference? defaultProjectFile = null;
+			if (defaultProject != null && File.Exists(defaultProject))
 			{
-				// if the project is not an uproject that exists we do the scanning for engine inis without the project specific overrides
+				defaultProjectFile = new FileReference(defaultProject);
+			}
+
+			FileReference? projectPath = _parameters.Project != null ? _parameters.Project : defaultProjectFile;
+			string? project = projectPath != null ? projectPath.GetFileNameWithoutExtension() : null;
+			if (projectPath == null || !File.Exists(projectPath.FullName))
+			{
+				// if the project is not an uproject that exists we can not scan for inis
 				projectPath = null;
-				Logger.LogInformation("\'{Project}\' is not a valid file. Loading engine configs without project overrides.", _parameters.Project);
+				Logger.LogInformation("\'{Project}\' is not a valid file. Not parsing ini files, config needs to be explicitly provided.", project);
+			}
+
+			if (project == null)
+			{
+				Logger.LogError("Project is null and no ProjectFile set for build graph. Unable to determine project for this upload.");
+				return;
 			}
 			string platform = _parameters.Platform;
 
-			bool foundConfig = false;
-			CloudConfiguration? cloudConfig = null;
+			ICloudStorage? cloudStorage = CommandUtils.ServiceScope.ServiceProvider.GetService<ICloudStorage>();
+			CloudBuildOptionsOverride optionsOverride = new CloudBuildOptionsOverride();
 
-			if (projectPath != null)
+			if (cloudStorage == null)
 			{
-				(Dictionary<UnrealTargetPlatform, ConfigHierarchy> engineConfigs, Dictionary<UnrealTargetPlatform, ConfigHierarchy> _) = CreateCloudArtifactTask.GetIniConfigs(projectPath);
-				ConfigHierarchy config = engineConfigs[HostPlatform.Current.HostEditorPlatform];
-				foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration foundCloudConfig);
-				cloudConfig = foundCloudConfig;
+				// TODO: If this actually happens we could likely initialize cloud storage ourselves
+				throw new NotImplementedException("Failed to retrieve ICloudStorage from service provider, unable to continue");
 			}
 
 			// Figure out the current change and stream id
@@ -202,50 +224,26 @@ namespace AutomationTool.Tasks
 
 			string? cloudHostEnvVar = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "UE-CloudPublishHost" : "UE_CloudPublishHost");
 			
-			string host;
 			if (!String.IsNullOrEmpty(_parameters.Host))
 			{
-				host = _parameters.Host;
+				optionsOverride.OverrideHost = _parameters.Host;
 			}
 			else if (!String.IsNullOrEmpty(cloudHostEnvVar))
 			{
-				host = cloudHostEnvVar;
-			}
-			else if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.Host))
-			{
-				string cloudConfigHost = cloudConfig.Value.Host;
-				if (cloudConfigHost.Contains(';', StringComparison.OrdinalIgnoreCase))
-				{
-					// if its a list pick the first element
-					cloudConfigHost = cloudConfigHost.Split(";").First();
-				}
-
-				host = cloudConfigHost;
-			}
-			else
-			{
-				throw new AutomationException("Missing UE-CloudPublishHost environment variable; unable to determine cloud host. Specify the environment variable or define it in your StorageServer section in your engine ini");
+				optionsOverride.OverrideHost = cloudHostEnvVar;
 			}
 
-			string ns;
 			string? cloudDefaultNamespaceEnv = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "UE-CloudPublishNamespace" : "UE_CloudPublishNamespace");
 				
 			if (!String.IsNullOrEmpty(_parameters.Namespace))
 			{
-				ns = _parameters.Namespace;
+				optionsOverride.NamespaceId = new NamespaceId(_parameters.Namespace);
 			}
 			else if (!String.IsNullOrEmpty(cloudDefaultNamespaceEnv))
 			{
-				ns = cloudDefaultNamespaceEnv;
+				optionsOverride.NamespaceId = new NamespaceId(cloudDefaultNamespaceEnv);
 			}
-			else if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.BuildsNamespace))
-			{
-				ns = cloudConfig.Value.BuildsNamespace;
-			}
-			else
-			{
-				throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini.");
-			}
+
 			string httpVersion = _parameters.HttpVersion;
 			if (String.IsNullOrEmpty(httpVersion) || httpVersion == "None")
 			{
@@ -256,21 +254,16 @@ namespace AutomationTool.Tasks
 				}
 			}
 
-			string accessToken;
 			if (!String.IsNullOrEmpty(_parameters.AccessToken))
 			{
-				accessToken = _parameters.AccessToken;
+				optionsOverride.AccessToken = _parameters.AccessToken;
 			}
 			else
 			{
 				string? cloudAccessTokenEnvVar = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "UE-CloudDataCacheAccessToken" : "UE_CloudDataCacheAccessToken");
 				if (!String.IsNullOrEmpty(cloudAccessTokenEnvVar))
 				{
-					accessToken = cloudAccessTokenEnvVar;
-				}
-				else
-				{
-					throw new AutomationException("Missing UE-CloudDataCacheAccessToken environment variable; unable to find access token to use.");
+					optionsOverride.AccessToken = cloudAccessTokenEnvVar;
 				}
 			}
 
@@ -300,6 +293,17 @@ namespace AutomationTool.Tasks
 				}
 			}
 
+			await cloudStorage.Reconfigure(options =>
+			{
+				if (projectPath != null && File.Exists(projectPath.FullName))
+				{
+					// initialize from the explicitly defined project name property for backwards compatibility reasons, this is usually read by the -ProjectFile argument to UAT
+					options.ReadFromIni(projectPath);
+				}
+			});
+
+			await cloudStorage.LoginAsync(unattended: true, optionsOverride);
+
 			string? name = null;
 			if (!String.IsNullOrEmpty(_parameters.Name))
 			{
@@ -309,122 +313,92 @@ namespace AutomationTool.Tasks
 			ArtifactType type = new ArtifactType(_parameters.Type);
 			List<string> keys = (_parameters.Keys ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
-			CbWriter queryWriter = new CbWriter();
-			queryWriter.BeginObject(); // root
-			queryWriter.BeginObject("query"); // query
-			
-			queryWriter.BeginObject("stream");
-			queryWriter.WriteString("$eq", CreateCloudArtifactTask.SanitizeBucketValue(streamId.ToString()));
-			queryWriter.EndObject();
+			CloudStorageQueryBuilder queryBuilder = new();
 
+			string branch = ICloudStorage.SanitizeBucketValue(streamId.ToString());
+			queryBuilder.Equals("platform", ICloudStorage.SanitizeBucketValue(platform));
+			
 			if (requiredCommitId != null)
 			{
-				queryWriter.BeginObject("commit");
-				queryWriter.WriteString("$eq", requiredCommitId.ToString());
-				queryWriter.EndObject();
+				queryBuilder.Equals("commit", requiredCommitId.ToString());
 			}
 
 			if (name != null)
 			{
-				queryWriter.BeginObject("name");
-				queryWriter.WriteString("$eq", name);
-				queryWriter.EndObject();
+				queryBuilder.Equals("name", name);
 			}
 
 			if (!String.IsNullOrEmpty(_parameters.BuildGroup))
 			{
-				queryWriter.BeginObject("buildgroup");
-				queryWriter.WriteString("$eq", _parameters.BuildGroup);
-				queryWriter.EndObject();
+				queryBuilder.Equals("buildgroup", _parameters.BuildGroup);
 			}
 
-			queryWriter.BeginObject("type");
-			queryWriter.WriteString("$eq", type.ToString());
-			queryWriter.EndObject();
+			queryBuilder.Equals("type", type.ToString());
 
 			if (keys.Count > 0)
 			{
-				queryWriter.BeginObject("keys");
-				queryWriter.BeginUniformArray("$in", CbFieldType.String);
-				foreach (string key in keys)
-				{
-					queryWriter.WriteStringValue(key);
-				}
-				queryWriter.EndUniformArray();
-				queryWriter.EndObject();
+				queryBuilder.In("keys", keys);
 			}
-			
-			queryWriter.EndObject(); // end query
-			queryWriter.BeginObject("options");
-			queryWriter.WriteInteger("limit", 1); // we only care about the first match
-			queryWriter.EndObject(); // options
-			queryWriter.EndObject(); // end root object
 
-			CbObject queryObject = queryWriter.ToObject();
 			DirectoryReference outputDir = ResolveDirectory(_parameters.OutputDir);
-			string bucketId = $"{CreateCloudArtifactTask.SanitizeBucketValue(project)}.{CreateCloudArtifactTask.SanitizeBucketValue(type.ToString())}.{CreateCloudArtifactTask.SanitizeBucketValue(streamId.ToString())}.{CreateCloudArtifactTask.SanitizeBucketValue(platform)}".ToLowerInvariant();
-			using HttpClient httpClient = BuildHttpClient(host, ns, bucketId, accessToken);
 
-			List<CbObjectId> artifactIds = await SearchArtifactsAsync(httpClient, queryObject);
-
-			if (artifactIds.Count == 0)
+			List<FilePattern>? includeFilter = null;
+			if (!String.IsNullOrEmpty(_parameters.Include))
 			{
-				throw new AutomationException($"Unable to find any artifact matching given criteria in namespace {ns} and bucket {bucketId} criteria: {queryObject.ToJson()}");
+				includeFilter = new List<FilePattern>();
+
+				foreach (string filter in SplitDelimitedList(_parameters.Include))
+				{
+					includeFilter.Add(new FilePattern(outputDir, filter));
+				}
 			}
 
-			if (!_parameters.AllowMultipleMatches && artifactIds.Count != 1)
+			List<FilePattern>? excludeFilter = null;
+			if (!String.IsNullOrEmpty(_parameters.Exclude))
 			{
-				throw new AutomationException("More then one matching artifact given criteria, set \"AllowMultipleMatches\" option if you want to use the newest matching artifact or refine the search");
+				excludeFilter = new List<FilePattern>();
+				foreach (string filter in SplitDelimitedList(_parameters.Exclude))
+				{
+					excludeFilter.Add(new FilePattern(outputDir, filter));
+				}
 			}
+
+			CbObjectId artifact;
+			FindBuildResponse foundBuild;
 			
-			CbObjectId artifact = artifactIds.First();
-			Logger.LogInformation("Found artifact {ArtifactId}", artifact);
+			{
+				CbObject queryObject = queryBuilder.Done();
+				List<FindBuildResponse> matchingBuilds = await cloudStorage.FindBuildsAsync(project.ToLower(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit  = 2}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
+
+				if (matchingBuilds.Count == 0)
+				{
+					throw new AutomationException($"Unable to find any artifact matching given criteria in namespace {cloudStorage.GetCurrentNamespace(optionsOverride)} for project \"{project}\" and type \"{type}\" using criteria: {queryObject.ToJson()}");
+				}
+
+				if (!_parameters.AllowMultipleMatches && matchingBuilds.Count != 1)
+				{
+					throw new AutomationException("More then one matching artifact given criteria, set \"AllowMultipleMatches\" option if you want to use the newest matching artifact or refine the search");
+				}
+
+				foundBuild = matchingBuilds.First();
+				artifact = foundBuild.BuildId;
+			}
 
 			FileReference? traceFile = null;
 			if (_parameters.EnableTracing)
 			{
-				// this is automatically uploaded as it's in the Saved folder
+				// this is automatically uploaded by Horde as it's in the Saved folder
 				traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-download-{artifact}.utrace");
 			}
 
-			BuildDownload.DownloadBuild(host, outputDir, ns, bucketId, artifact.ToString(), accessToken, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), boostWorkers: _parameters.BoostWorkers, traceFile: traceFile);
-		}
-
-		static HttpClient BuildHttpClient(string host, string ns, string bucketId, string accessToken)
-		{
-			HttpClient httpClient = new HttpClient();
-			string url = $"{host}/api/v2/builds/{ns}/{bucketId}/";
-			try
-			{
-				httpClient.BaseAddress = new Uri(url);
-			}
-			catch (UriFormatException)
-			{
-				throw new AutomationException($"{url} is not a valid url. Make sure host, namespace and bucket have been specified");
-			}
-
-			CbObjectId sessionId = CbObjectId.NewObjectId();
-			Logger.LogInformation("Using SessionId {SessionId} please include this in any error reports.", sessionId);
-			string authScheme = "Bearer"; // TODO: for a proper implementation this should be configurable
-			httpClient.DefaultRequestHeaders.Add("Authorization", $"{authScheme} {accessToken}");
-			httpClient.DefaultRequestHeaders.Add("UE-Session", sessionId.ToString());
-			httpClient.DefaultRequestHeaders.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
-			httpClient.Timeout = TimeSpan.FromMinutes(5.0); // bump timeout for each request as we sometimes have larger files
-			return httpClient;
-		}
-		static async Task<List<CbObjectId>> SearchArtifactsAsync(HttpClient httpClient, CbObject queryObject)
-		{
-			using StringContent content = new StringContent(queryObject.ToJson());
-			content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
-
-			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"search", UriKind.Relative));
-			request.Content = content;
-			request.Headers.Add("Accept", MediaTypeNames.Application.Json);
-			using HttpResponseMessage result = await httpClient.SendAsync(request);
-			result.EnsureSuccessStatusCode();
-
-			SearchResult? searchResult = await result.Content.ReadFromJsonAsync<SearchResult>();
-			return searchResult!.Results.Select(r => r.BuildId).ToList();
+			Logger.LogInformation("Downloading artifact {BuildId} from bucket {BucketId}", foundBuild.BuildId, foundBuild.BucketId);
+			await cloudStorage.DownloadBuildAsync(foundBuild.BucketId, foundBuild.BuildId, outputDir, includeFilter, excludeFilter, new CloudBuildDownloadOptions
+				{
+					AllowMultipart = _parameters.AllowMultipart, 
+					AssumeHttp2 = String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase),
+					BoostWorkers = _parameters.BoostWorkers,
+					TraceFile = traceFile
+				}, optionsOverride: optionsOverride);
 		}
 
 		/// <inheritdoc/>
@@ -438,42 +412,5 @@ namespace AutomationTool.Tasks
 		/// <inheritdoc/>
 		public override IEnumerable<string> FindProducedTagNames()
 			=> Enumerable.Empty<string>();
-	}
-
-	class BuildSearchResult
-	{
-		[CbField("buildId")]
-		public CbObjectId BuildId { get; set; }
-	}
-
-	class SearchResult
-	{
-		[CbField("results")] public List<BuildSearchResult> Results { get; set; } = new List<BuildSearchResult>();
-
-		[CbField("partialResult")] public bool PartialResult { get; set; }
-
-		public SearchResult()
-		{
-			Results = new List<BuildSearchResult>();
-			PartialResult = false;
-		}
-	}
-
-	static class BuildDownload
-	{
-		public static void DownloadBuild(string host, DirectoryReference targetDir, string namespaceId, string bucketId, string buildId, string accessToken, bool allowMultipart = false, bool assumeHttp2 = false, bool boostWorkers = false, FileReference? traceFile = null)
-		{
-			FileInfo zenExe = new FileInfo("Engine/Binaries/Win64/zen.exe");
-
-			string http2Options = assumeHttp2 ? "--assume-http2" : "";
-			string boostWorkersOption = boostWorkers ? "--boost-workers" : "";
-			// trace file option needs to be passed before other arguments including the verbs
-			string traceOption = traceFile != null ? $"--tracefile={traceFile.FullName} " : "";
-			// pass the access token via environment variable to avoid showing it on the cli
-			string cmdline =
-				$"{traceOption}builds download --url {host} --namespace {namespaceId} --bucket {bucketId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} \"{targetDir}\" {buildId}";
-			CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default,
-				EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
-		}
 	}
 }
