@@ -307,6 +307,11 @@ TArray<FNamingTokenData> UNamingTokens::GetAllTokens() const
 	return AllTokens;
 }
 
+bool UNamingTokens::IsPrivateNamespace() const
+{
+	return bIsPrivateNamespace;
+}
+
 FDateTime UNamingTokens::GetCurrentDateTime_Implementation() const
 {
 	return CurrentEvaluationData.CurrentDateTime;

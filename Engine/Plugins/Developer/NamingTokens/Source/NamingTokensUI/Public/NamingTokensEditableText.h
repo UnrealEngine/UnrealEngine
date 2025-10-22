@@ -13,7 +13,7 @@ struct FEditableTextBoxStyle;
 /**
  * Editable text for displaying tokenized strings in either their unevaluated or resolved form.
  */
-UCLASS(MinimalAPI, Config = NamingTokens, DefaultConfig, ClassGroup = UI, meta = (Category = "NamingTokens UI", DisplayName = "Naming Tokens Editable Text Box", PrioritizeCategories = "Content"))
+UCLASS(MinimalAPI, Config = NamingTokens, DefaultConfig, ClassGroup = UI, PrioritizeCategories = ("NamingTokens", "Content", "Appearance", "Behavior"), meta = (Category = "NamingTokens UI", DisplayName = "Naming Tokens Editable Text Box"))
 class UNamingTokensEditableText : public UMultiLineEditableText
 {
 	GENERATED_BODY()
@@ -104,6 +104,10 @@ protected:
 	/** If the dropdown suggestion box should be enabled. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior)
 	bool bEnableSuggestionDropdown = true;
+
+	/** If namespaces included in the FilterArgs.AdditionalNamespacesToInclude should autocomplete. If false, only the token is inserted. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior, meta = (EditCondition="bEnableSuggestionDropdown", EditConditionHides))
+	bool bFullyQualifyFilteredNamespaces = false;
 	
 	/** If this text box is configured for multiline. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)

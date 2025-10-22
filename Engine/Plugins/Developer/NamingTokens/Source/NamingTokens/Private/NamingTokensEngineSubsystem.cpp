@@ -16,7 +16,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NamingTokensEngineSubsystem)
 
-TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces() const
+TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces(bool bIncludePrivateNamespaces) const
 {
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -29,6 +29,14 @@ TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces() const
 	TSet<FString> DiscoveredNamespaces;
 	for (const FAssetData& NamingTokenAssetData : NamingTokenAssets)
 	{
+		bool bIsPrivateNamespace = false;
+		NamingTokenAssetData.GetTagValue(UNamingTokens::GetIsPrivateNamespacePropertyName(), bIsPrivateNamespace);
+
+		if (bIsPrivateNamespace && !bIncludePrivateNamespaces)
+		{
+			continue;
+		}
+		
 		FString FoundNamespace;
 		NamingTokenAssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace);
 
@@ -43,8 +51,14 @@ TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces() const
 		constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
 		if (DerivedClass->IsNative() && !DerivedClass->HasAnyClassFlags(InvalidClassFlags))
 		{
-			FString Namepsace = DerivedClass->GetDefaultObject<UNamingTokens>()->GetNamespace();
-			DiscoveredNamespaces.Add(Namepsace);
+			const UNamingTokens* NamingTokens = CastChecked<UNamingTokens>(DerivedClass->GetDefaultObject());
+			if (NamingTokens->IsPrivateNamespace() && !bIncludePrivateNamespaces)
+			{
+				continue;
+			}
+			
+			FString Namespace = NamingTokens->GetNamespace();
+			DiscoveredNamespaces.Add(Namespace);
 		}
 	}
 
@@ -238,6 +252,11 @@ FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FTe
 
 		if (UNamingTokens* NamingTokens = GetNamingTokensFunction.Execute(Namespace))
 		{
+			if (NamingTokens->IsPrivateNamespace() && !InFilter.AdditionalNamespacesToInclude.Contains(Namespace))
+			{
+				continue;
+			}
+			
 			Result = NamingTokens->EvaluateTokenText(ProcessedTokenText, EvaluationData);
 
 			// Properly record individual token evaluation data. The order should be consistent with the order

@@ -144,7 +144,7 @@ public:
 
 	/** Retrieve all discovered namespaces. */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	UE_API TArray<FString> GetAllNamespaces() const;
+	UE_API TArray<FString> GetAllNamespaces(bool bIncludePrivateNamespaces = false) const;
 
 	/** Register a delegate to filter the list of namespaces that can be used to evaluate tokens */
 	UE_API void RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate);

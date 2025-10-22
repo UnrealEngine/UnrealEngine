@@ -148,7 +148,7 @@ void SNamingTokenDataTreeViewWidget::Construct(const FArguments& InArgs)
 		HeaderRow->AddColumn(ColumnArgs);
 	}
 
-	PopulateTreeItems();
+	PopulateTreeItems(InArgs._FilterArgs);
 
 	ChildSlot
 	[
@@ -171,14 +171,14 @@ void SNamingTokenDataTreeViewWidget::Construct(const FArguments& InArgs)
 	FilterTreeItems(FString());
 }
 
-void SNamingTokenDataTreeViewWidget::PopulateTreeItems()
+void SNamingTokenDataTreeViewWidget::PopulateTreeItems(const FNamingTokenFilterArgs& InFilterArgs)
 {
 	RootTreeItems.Reset();
 	if (GEngine)
 	{
 		if (const UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>())
 		{
-			const TArray<FString> Namespaces = NamingTokensSubsystem->GetAllNamespaces();
+			const TArray<FString> Namespaces = NamingTokensSubsystem->GetAllNamespaces(/*bIncludePrivateNamespaces*/ true);
 			RootTreeItems.Reserve(Namespaces.Num());
 
 			int32 TotalCount = 0;
@@ -192,6 +192,13 @@ void SNamingTokenDataTreeViewWidget::PopulateTreeItems()
 				
 				if (const UNamingTokens* NamingTokens = NamingTokensSubsystem->GetNamingTokens(Namespace))
 				{
+					const bool bIsPrivate = NamingTokens->IsPrivateNamespace();
+					// Filter out any private namespaces unless specified.
+					if (bIsPrivate && !InFilterArgs.AdditionalNamespacesToInclude.Contains(Namespace))
+					{
+						continue;
+					}
+
 					NamespaceTreeItem->NamespaceDisplayName = NamingTokens->GetNamespaceDisplayName();
 					
 					const TArray<FNamingTokenData> Tokens = NamingTokens->GetAllTokens();

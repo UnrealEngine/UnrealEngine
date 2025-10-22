@@ -160,6 +160,7 @@ void UNamingTokensEditableText::SynchronizeProperties()
 	MyNamingTokensEditableText->SetNormalStyle(&*EditableTextBoxStyle);
 	MyNamingTokensEditableText->SetArgumentStyle(&ArgumentStyle);
 	MyNamingTokensEditableText->SetEnableSuggestionDropdown(bEnableSuggestionDropdown);
+	MyNamingTokensEditableText->SetFullyQualifyFilteredNamespaces(bFullyQualifyFilteredNamespaces);
 	
 	MyMultiLineEditableText->SetText(MyNamingTokensEditableText->GetBoundText());
 	MyMultiLineEditableText->SetHintText(HintTextBinding);

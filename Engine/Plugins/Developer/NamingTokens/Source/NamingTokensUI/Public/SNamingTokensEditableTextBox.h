@@ -42,6 +42,7 @@ public:
 		, _SupportInlineEdit(false)
 		, _EnableSuggestionDropdown(true)
 		, _FullyQualifyGlobalTokenSuggestions(false)
+		, _FullyQualifyFilteredNamespaces(false)
 	{}
 		/** The styling of the textbox. */
 		SLATE_STYLE_ARGUMENT(FEditableTextBoxStyle, Style)
@@ -124,6 +125,9 @@ public:
 		/** If the namespace should be inserted when selecting a global suggestion. */
 		SLATE_ARGUMENT(bool, FullyQualifyGlobalTokenSuggestions)
 
+		/** If namespaces included in FilterArgs.AdditionalNamespacesToInclude should be autocompleted. */
+		SLATE_ARGUMENT(bool, FullyQualifyFilteredNamespaces)
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -159,6 +163,9 @@ public:
 	/** Provide filter args to use during evaluation. */
 	NAMINGTOKENSUI_API void SetFilterArgs(const FNamingTokenFilterArgs& InFilterArgs);
 
+	/** Set whether namespaces under FilterArgs.AdditionalNamespacesToInclude should autocomplete. */
+	NAMINGTOKENSUI_API void SetFullyQualifyFilteredNamespaces(bool bNewValue);
+	
 	/** Provide contexts to naming token evaluation. */
 	NAMINGTOKENSUI_API void SetContexts(const TArray<UObject*>& InContexts);
 
@@ -332,6 +339,9 @@ private:
 	/** If global tokens should have their namespace inserted too from suggestions. */
 	bool bFullyQualifyGlobalTokenSuggestions = false;
 
+	/** If namespaces under FilterArgs.AdditionalNamespacesToInclude should autocomplete. */
+	bool bFullyQualifyFilteredNamespaces = false;
+	
 	/** If the widget supports inline editing */
 	bool bSupportInlineEdit = false;
 

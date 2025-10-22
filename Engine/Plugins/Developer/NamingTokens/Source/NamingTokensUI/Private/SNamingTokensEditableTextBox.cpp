@@ -72,6 +72,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	bSupportInlineEdit = InArgs._SupportInlineEdit;
 	bEnableSuggestionDropdown = InArgs._EnableSuggestionDropdown;
 	bFullyQualifyGlobalTokenSuggestions = InArgs._FullyQualifyGlobalTokenSuggestions;
+	bFullyQualifyFilteredNamespaces = InArgs._FullyQualifyFilteredNamespaces;
 	
 	SetFilterArgs(InArgs._FilterArgs);
 	SetContexts(InArgs._Contexts);
@@ -274,6 +275,11 @@ void SNamingTokensEditableTextBox::SetEnableSuggestionDropdown(bool bInEnableSug
 void SNamingTokensEditableTextBox::SetFilterArgs(const FNamingTokenFilterArgs& InFilterArgs)
 {
 	NamingTokenFilterArgs = InFilterArgs;
+}
+
+void SNamingTokensEditableTextBox::SetFullyQualifyFilteredNamespaces(bool bNewValue)
+{
+	bFullyQualifyFilteredNamespaces = bNewValue;
 }
 
 void SNamingTokensEditableTextBox::SetContexts(const TArray<UObject*>& InContexts)
@@ -740,7 +746,8 @@ TSharedRef<SWidget> SNamingTokensEditableTextBox::OnGetDropdownContent()
 	}
 	TSharedRef<SNamingTokenDataTreeViewWidget> Widget = SAssignNew(FilterWidget, SNamingTokenDataTreeViewWidget)
 		.OnItemSelected(this, &SNamingTokensEditableTextBox::OnSuggestionDoubleClicked)
-		.OnFocused(this, &SNamingTokensEditableTextBox::OnSuggestionDropdownReceivedFocus);
+		.OnFocused(this, &SNamingTokensEditableTextBox::OnSuggestionDropdownReceivedFocus)
+		.FilterArgs(NamingTokenFilterArgs);
 	return Widget;
 }
 
@@ -829,7 +836,11 @@ void SNamingTokensEditableTextBox::OnSuggestionSelected(TSharedPtr<FNamingTokenD
 		if (const TSharedPtr<FCursorTokenData> TokenLocation = GetCurrentCursorTokenData())
 		{
 			// Either insert just the token, or the namespace:token.
-			const bool bIsFullyQualified = !SelectedItem->bIsGlobal || bFullyQualifyGlobalTokenSuggestions;
+			bool bIsFullyQualified = !SelectedItem->bIsGlobal || bFullyQualifyGlobalTokenSuggestions;
+			if (!bFullyQualifyFilteredNamespaces && NamingTokenFilterArgs.AdditionalNamespacesToInclude.Contains(SelectedItem->Namespace))
+			{
+				bIsFullyQualified = false;
+			}
 		
 			FString TextToInsert = SelectedItem->ToString(bIsFullyQualified);
 			if (SelectedItem->IsNamespace())
