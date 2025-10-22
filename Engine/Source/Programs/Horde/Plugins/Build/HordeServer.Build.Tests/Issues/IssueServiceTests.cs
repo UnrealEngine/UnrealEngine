@@ -827,6 +827,90 @@ namespace HordeServer.Tests.Issues
 		}
 
 		[TestMethod]
+		public async Task RaceDetectorSanitizerIssuesTestAsync()
+		{
+			// We have three unique errors reported, but we key issues on the file since file lines change over time without fixes, so only two unique issues should be found
+			string[] lines =
+			{
+				@"=========================================",
+				@"WARNING: RaceDetector: data race detected",
+				@"Read of size 8 at 00007549CACE3090 made at clock 103 by thread FAssetDataDiscovery (38316) which is now at clock 103:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1648):     [Inline Frame] UE::AssetDataGather::Private::FAssetDataDiscovery::IsSynchronous() 0x00007FFD6F6801B7",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (2272):     UE::AssetDataGather::Private::FAssetDataDiscovery::SetIsIdle() 0x00007FFD6F6801B7",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1969):     UE::AssetDataGather::Private::FAssetDataDiscovery::TickInternal() 0x00007FFD6F67A451",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1677):     UE::AssetDataGather::Private::FAssetDataDiscovery::Run() 0x00007FFD6F676CDB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsRunnableThread.cpp (156):   FRunnableThreadWin::Run() 0x00007FFD7E52B4A9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsRunnableThread.cpp (79):    FRunnableThreadWin::GuardedRun() 0x00007FFD7E52B2BB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Microsoft\MicrosoftRunnableThread.h (38):  FRunnableThreadWin::_ThreadProc() 0x00007FFD7E51F476",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Sanitizer\RaceDetectorWindows.cpp (165):   InstrumentedStartThread() 0x00007FFD7E299704",
+				@"Previous Write of size 8 at 00007549CACE3090 at clock 2766722 by thread GameThread (26476 alive) which is now at clock 2767117:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1641):     [Inline Frame] UE::AssetDataGather::Private::FAssetDataDiscovery::StartAsync() 0x00007FFD6F72096F",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (3740):     UE::AssetDataGather::Private::FPreloader::DelayedInitialize() 0x00007FFD6F72096F",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (3695):     [Inline Frame] UE::AssetDataGather::Private::FPreloader::FPreloader::<lambda_1>::operator()() 0x00007FFD6F7206C9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Invoke.h (47):                    [Inline Frame] Invoke() 0x00007FFD6F7206C9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Function.h (292):                 UE::Core::Private::Function::TFunctionRefCaller<`lambda at .\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp:3695:73',void>::Call() 0x00007FFD6F7206C9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Function.h (414):                 [Inline Frame] UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<0>,void ()>::operator()() 0x00007FFD7E0D9D1C",
+				@"Last known sync clock between both threads is 2766693:",
+				@"C:\WINDOWS\System32\KERNEL32.DLL:                                                                      [Unknown Function] 0x00007FFDC87F4ED0",
+				@"=========================================",
+				@"=========================================",
+				@"WARNING: RaceDetector: data race detected",
+				@"Write of size 8 at 00007FFD7F64CCA8 made at clock 6266164 by thread GameThread (26476) which is now at clock 6266164:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Misc\CoreMisc.cpp (177):                              GetTargetPlatformManager() 0x00007FFD7DFCB11E",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\RenderCore\Private\RenderUtils.cpp (819):                          RenderUtilsInit() 0x00007FFD814EE045",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\LaunchEngineLoop.cpp (3148):                        FEngineLoop::PreInitPreStartupScreen() 0x00007FF7D0901838",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\LaunchEngineLoop.cpp (4369):                        [Inline Frame] FEngineLoop::PreInit() 0x00007FF7D08F1DAB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Launch.cpp (40):                                    [Inline Frame] EnginePreInit() 0x00007FF7D08F1DAB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Launch.cpp (146):                                   GuardedMain() 0x00007FF7D08F1DAB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Windows\LaunchWindows.cpp (123):                    GuardedMainWrapper() 0x00007FF7D092255B",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Windows\LaunchWindows.cpp (277):                    LaunchWindowsStartup() 0x00007FF7D0923046",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Windows\LaunchWindows.cpp (334):                    WinMain() 0x00007FF7D0923272",
+				@"D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl (102):                                        [Inline Frame] invoke_main() 0x00007FF7D094CC72",
+				@"D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl (288):                                        __scrt_common_main_seh() 0x00007FF7D094CC72",
+				@"Previous Read of size 8 at 00007FFD7F64CCA8 at clock 44 by thread FIOSDeviceHelper.QueryTask_1 (3956 alive) which is now at clock 44:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Misc\CoreMisc.cpp (186):                              GetTargetPlatformManager() 0x00007FFD7DFCB1E6",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Developer\IOS\IOSTargetPlatformControls\Private\IOSDeviceHelper.cpp (362): FDeviceQueryTask::Run() 0x00007FFD3A5875FA",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsRunnableThread.cpp (156):              FRunnableThreadWin::Run() 0x00007FFD7E52B4A9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsRunnableThread.cpp (79):               FRunnableThreadWin::GuardedRun() 0x00007FFD7E52B2BB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Microsoft\MicrosoftRunnableThread.h (38):             FRunnableThreadWin::_ThreadProc() 0x00007FFD7E51F476",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Sanitizer\RaceDetectorWindows.cpp (165):              InstrumentedStartThread() 0x00007FFD7E299704",
+				@"Last known sync clock between both threads is 43:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Microsoft\MinimalWindowsApi.cpp (60):                 Windows::EnterCriticalSection() 0x00007FFD7DED131D",
+				@"=========================================",
+				@"=========================================",
+				@"WARNING: RaceDetector: data race detected",
+				@"Write of size 8 at 00007FFD7F64CCA8 made at clock 6266164 by thread GameThread (26476) which is now at clock 6266164:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Misc\CoreMisc.cpp (120):                              GetTargetPlatformManager() 0x00007FFD7DFCB11E",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\RenderCore\Private\RenderUtils.cpp (819):                          RenderUtilsInit() 0x00007FFD814EE045",
+				@"Previous Read of size 8 at 00007FFD7F64CCA8 at clock 44 by thread FIOSDeviceHelper.QueryTask_1 (3956 alive) which is now at clock 44:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Misc\CoreMisc.cpp (186):                              GetTargetPlatformManager() 0x00007FFD7DFCB1E6",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Developer\IOS\IOSTargetPlatformControls\Private\IOSDeviceHelper.cpp (362): FDeviceQueryTask::Run() 0x00007FFD3A5875FA",
+				@"Last known sync clock between both threads is 43:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Microsoft\MinimalWindowsApi.cpp (60):                 Windows::EnterCriticalSection() 0x00007FFD7DED131D",
+				@"=========================================",
+			};
+
+			IJob job = CreateJob(MainStreamId, 56, "Sanitizer Report for 'SomeJob'", Graph);
+			await ParseEventsAsync(job, 0, 0, lines);
+			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+
+			IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+			Assert.AreEqual(2, issues.Count);
+
+			IIssue issue1 = issues[0];
+			Assert.AreEqual(issue1.Fingerprints.Count, 1);
+			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("RaceDetector", StringComparison.OrdinalIgnoreCase));
+			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("data race detected", StringComparison.OrdinalIgnoreCase));
+			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("CoreMisc.cpp", StringComparison.OrdinalIgnoreCase));
+
+			IIssue issue2 = issues[1];
+			Assert.AreEqual(issue2.Fingerprints.Count, 1);
+			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("RaceDetector", StringComparison.OrdinalIgnoreCase));
+			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("data race detected", StringComparison.OrdinalIgnoreCase));
+			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("AssetDataGatherer.cpp", StringComparison.OrdinalIgnoreCase));
+		}
+
+		[TestMethod]
 		public async Task AddressSanitizerDeduplicateSimilarIssuesTestAsync()
 		{
 			// We have three unique errors reported, but we key issues on the file since file lines change over time without fixes, so only two unique issues should be found

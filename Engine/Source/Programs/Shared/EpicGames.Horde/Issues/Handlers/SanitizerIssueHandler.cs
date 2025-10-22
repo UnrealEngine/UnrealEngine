@@ -53,8 +53,9 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <inheritdoc/>
 		public override bool HandleEvent(IssueEvent issueEvent)
 		{
-			EventId? eventId = issueEvent.EventId;
-			if (eventId == KnownLogEvents.Sanitizer_Thread || eventId == KnownLogEvents.Sanitizer_Address)
+			int eventIdValue = (issueEvent.EventId.HasValue ? issueEvent.EventId.Value.Id : 0) - KnownLogEvents.Sanitizer.Id;
+			bool bIsSanitizerEvent = eventIdValue >= 0 && eventIdValue < 100; // 100 is the max range for unique events within a category
+			if (bIsSanitizerEvent)
 			{
 				string summaryReason = "error";
 				string summaryFile = "";
@@ -65,7 +66,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				FindAnnotation(issueEvent, s_sanitizerNameAnnotation, ref sanitizerName);
 				string fingerprint = $"{sanitizerName}Sanitizer:{summaryReason}:{summaryFile}";
 
-				IssueEventGroup issue = new IssueEventGroup(fingerprint, $"{{Meta:{s_sanitizerNameAnnotation}}}Sanitizer found '{{Meta:{s_summaryReasonAnnotation}}}' in {{Meta:{s_summarySourceFileAnnotation}}}", IssueChangeFilter.Code);
+				IssueEventGroup issue = new IssueEventGroup(fingerprint, $"{{Meta:{s_sanitizerNameAnnotation}}} found '{{Meta:{s_summaryReasonAnnotation}}}' in {{Meta:{s_summarySourceFileAnnotation}}}", IssueChangeFilter.Code);
 				issue.Keys.Add(sanitizerName, IssueKeyType.None);
 				issue.Metadata.Add(s_sanitizerNameAnnotation.ToString(), sanitizerName);
 				issue.Keys.Add(summaryReason, IssueKeyType.Note);

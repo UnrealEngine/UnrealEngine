@@ -918,6 +918,66 @@ namespace AutomationTool.Tests
 		}
 
 		[TestMethod]
+		public void RaceDetectorSanitizerErrorMatcher()
+		{
+			string[] lines =
+			{
+				@"=========================================",
+				@"WARNING: RaceDetector: data race detected",
+				@"Read of size 8 at 00007506CACF3510 made at clock 103 by thread FAssetDataDiscovery (36672) which is now at clock 103:",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1648):     [Inline Frame] UE::AssetDataGather::Private::FAssetDataDiscovery::IsSynchronous() 0x00007FFD6F7501B7",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (2272):     UE::AssetDataGather::Private::FAssetDataDiscovery::SetIsIdle() 0x00007FFD6F7501B7",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1969):     UE::AssetDataGather::Private::FAssetDataDiscovery::TickInternal() 0x00007FFD6F74A451",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1677):     UE::AssetDataGather::Private::FAssetDataDiscovery::Run() 0x00007FFD6F746CDB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsRunnableThread.cpp (156):   FRunnableThreadWin::Run() 0x00007FFD8100B4A9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Windows\WindowsRunnableThread.cpp (79):    FRunnableThreadWin::GuardedRun() 0x00007FFD8100B2BB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Microsoft\MicrosoftRunnableThread.h (38):  FRunnableThreadWin::_ThreadProc() 0x00007FFD80FFF476",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Sanitizer\RaceDetectorWindows.cpp (165):   InstrumentedStartThread() 0x00007FFD80D79704",
+				@"Previous Write of size 8 at 00007506CACF3510 at clock 2768446 by thread GameThread (5288 alive) which is now at clock 2768848:",
+				@"/build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1641):     [Inline Frame] UE::AssetDataGather::Private::FAssetDataDiscovery::StartAsync() 0x00007FFD6F7F096F",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (3740):     UE::AssetDataGather::Private::FPreloader::DelayedInitialize() 0x00007FFD6F7F096F",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (3695):     [Inline Frame] UE::AssetDataGather::Private::FPreloader::FPreloader::<lambda_1>::operator()() 0x00007FFD6F7F06C9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Invoke.h (47):                    [Inline Frame] Invoke() 0x00007FFD6F7F06C9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Function.h (292):                 UE::Core::Private::Function::TFunctionRefCaller<`lambda at .\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp:3695:73',void>::Call() 0x00007FFD6F7F06C9",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Function.h (414):                 [Inline Frame] UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<0>,void ()>::operator()() 0x00007FFD80BB9D1C",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Misc\DelayedAutoRegister.cpp (26):         [Inline Frame] FDelayedAutoRegisterHelper::FDelayedAutoRegisterHelper::<lambda_18>::operator()() 0x00007FFD80BB9D1C",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Invoke.h (47):                    [Inline Frame] Invoke() 0x00007FFD80BB9D1C",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Function.h (292):                 UE::Core::Private::Function::TFunctionRefCaller<`lambda at .\Runtime\Core\Private\Misc\DelayedAutoRegister.cpp:26:3',void,EDelayedRegisterRunPhase>::Call() 0x00007FFD80BB9D1C",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Function.h (414):                 [Inline Frame] UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<0>,void (EDelayedRegisterRunPhase)>::operator()() 0x00007FFD80BBA88D",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Invoke.h (47):                    [Inline Frame] Invoke() 0x00007FFD80BBA88D",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Templates\Tuple.h (256):                    [Inline Frame] UE::Core::Private::Tuple::TTupleBase<TIntegerSequence<unsigned int> >::ApplyAfter() 0x00007FFD80BBA88D",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Delegates\DelegateInstancesImpl.h (805):    TBaseFunctorDelegateInstance<void (EDelayedRegisterRunPhase),FDefaultDelegateUserPolicy,TFunction<void (EDelayedRegisterRunPhase)> >::ExecuteIfSafe() 0x00007FFD80BBA88D",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Delegates\MulticastDelegateBase.h (286):    TMulticastDelegateBase<FDefaultDelegateUserPolicy>::Broadcast<IBaseDelegateInstance<void (EDelayedRegisterRunPhase),FDefaultDelegateUserPolicy>,EDelayedRegisterRunPhase>() 0x00007FFD80BBAA26",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Public\Delegates\DelegateSignatureImpl.inl (1134): [Inline Frame] TMulticastDelegate<void (EDelayedRegisterRunPhase),FDefaultDelegateUserPolicy>::Broadcast() 0x00007FFD80B272F4",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Misc\DelayedAutoRegister.cpp (64):         FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates() 0x00007FFD80B272F4",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\LaunchEngineLoop.cpp (6537):             FEngineLoop::AppInit() 0x00007FF6002ABB5C",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\LaunchEngineLoop.cpp (2752):             FEngineLoop::PreInitPreStartupScreen() 0x00007FF60029FA14",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\LaunchEngineLoop.cpp (4369):             [Inline Frame] FEngineLoop::PreInit() 0x00007FF600291DAB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Launch.cpp (40):                         [Inline Frame] EnginePreInit() 0x00007FF600291DAB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Launch.cpp (146):                        GuardedMain() 0x00007FF600291DAB",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Windows\LaunchWindows.cpp (123):         GuardedMainWrapper() 0x00007FF6002C255B",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Windows\LaunchWindows.cpp (277):         LaunchWindowsStartup() 0x00007FF6002C3046",
+				@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\Launch\Private\Windows\LaunchWindows.cpp (334):         WinMain() 0x00007FF6002C3272",
+				@"D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl (102):                             [Inline Frame] invoke_main() 0x00007FF6002ECC72",
+				@"D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl (288):                             __scrt_common_main_seh() 0x00007FF6002ECC72",
+				@"C:\WINDOWS\System32\KERNEL32.DLL:                                                                      [Unknown Function] 0x00007FFDC87F4ED0",
+				@"========================================"
+			};
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(40, logEvents[0].LineCount);
+			CheckEventGroup(logEvents, 0, 40, LogLevel.Warning, KnownLogEvents.Sanitizer_RaceDetector);
+
+			Assert.AreEqual(@"D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp", logEvents[3].GetProperty("SourceFile").ToString());
+			Assert.AreEqual("1648", logEvents[3].GetProperty("Line").ToString());
+			Assert.AreEqual("[Inline Frame] UE::AssetDataGather::Private::FAssetDataDiscovery::IsSynchronous()", logEvents[3].GetProperty("Symbol").ToString());
+			Assert.AreEqual("data race detected", logEvents[1].GetProperty("SummaryReason").ToString());
+
+			Assert.AreEqual(@"C:\WINDOWS\System32\KERNEL32.DLL", logEvents[38].GetProperty("SourceFile").ToString());
+			Assert.AreEqual("[Unknown Function]", logEvents[38].GetProperty("Symbol").ToString());
+		}
+
+		[TestMethod]
 		public void AddressSanitizerErrorMatcher()
 		{
 			string[] lines =

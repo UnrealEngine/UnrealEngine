@@ -372,6 +372,11 @@ namespace EpicGames.Core
 		public static EventId Sanitizer_Address { get; } = new EventId(802);
 
 		/// <summary>
+		/// RaceDetector Sanitizer Error
+		/// </summary>
+		public static EventId Sanitizer_RaceDetector { get; } = new EventId(803);
+
+		/// <summary>
 		/// World Leak Error
 		/// </summary>
 		public static EventId WorldLeak { get; } = new EventId(900);
