@@ -1462,7 +1462,7 @@ namespace MemPro
 
 	//------------------------------------------------------------------------
 	CMemPro::CMemPro()
-	:	m_RingBuffer(m_RingBufferMem, g_RingBufferSize),
+	:	m_RingBuffer(m_RingBufferMem, g_RingBufferSize), //-V670
 		m_Connected(false),
 		m_ReadyToSend(false),
 		m_InEvent(false),
@@ -2078,7 +2078,7 @@ namespace MemPro
 		Platform::MemProEnumerateLoadedModules(StaticEnumerateLoadedModulesCallback, this);
 
 		uint64 terminator = 0xffffffffffffffffULL;
-		Send(terminator);
+		Send(terminator); //-V569
 	}
 
 	//------------------------------------------------------------------------

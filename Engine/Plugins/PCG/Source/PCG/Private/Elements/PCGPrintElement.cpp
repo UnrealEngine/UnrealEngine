@@ -129,7 +129,7 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 				PCGE_LOG_C(Error, GraphAndLog, Context, FText::FromString(FinalString));
 			}
 			else
-			{
+			{ //-V523
 				PCGE_LOG_C(Error, LogOnly, Context, FText::FromString(FinalString));
 			}
 			break;
@@ -139,7 +139,7 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 				PCGE_LOG_C(Warning, GraphAndLog, Context, FText::FromString(FinalString));
 			}
 			else
-			{
+			{ //-V523
 				PCGE_LOG_C(Warning, LogOnly, Context, FText::FromString(FinalString));
 			}
 			break;

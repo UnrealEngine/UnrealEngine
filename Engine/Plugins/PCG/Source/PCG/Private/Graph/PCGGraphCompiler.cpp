@@ -94,7 +94,7 @@ UPCGComputeGraph* FPCGGraphCompilerCache::GetCompiledComputeGraph(const UPCGGrap
 	}
 #else
 	// Cannot compile compute graphs outside of editor, so we always look for cooked compute graphs.
-	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData() : nullptr;
+	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData().Get() : nullptr;
 
 	if (CookedData)
 	{
@@ -411,7 +411,7 @@ void FPCGGraphCompiler::Compile(UPCGGraph* InGraph)
 
 #if !WITH_EDITOR
 	// Don't need to compile if the tasks are already cooked.
-	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData() : nullptr;
+	const UPCGGraphCompilationData* CookedData = InGraph ? InGraph->GetCookedCompilationData().Get() : nullptr;
 
 	if (CookedData)
 	{

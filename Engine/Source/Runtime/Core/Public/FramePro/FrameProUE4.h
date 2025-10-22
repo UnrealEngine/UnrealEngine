@@ -77,7 +77,7 @@
 		#if FRAMEPRO_LINUX_BASED_PLATFORM
 			#define MULTI_STATEMENT(s) do { s } while(false)
 		#else
-			#define MULTI_STATEMENT(s) do { s } while(true,false)
+			#define MULTI_STATEMENT(s) do { s } while(false)
 		#endif
 	
 		#if !defined(__clang__)

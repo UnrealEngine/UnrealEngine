@@ -3803,7 +3803,7 @@ UObject* StaticAllocateObject
 					// table is not instrumented by AutoRTFM.
 					char* ObjectStart = reinterpret_cast<char*>(Obj);
 					char* InternalIndexStart = reinterpret_cast<char*>(&Obj->GetObjectHashInternalIndex());
-					char* InternalIndexEnd = InternalIndexStart + sizeof(Obj->GetObjectHashInternalIndex());
+					char* InternalIndexEnd = InternalIndexStart + sizeof(std::remove_reference_t<decltype(Obj->GetObjectHashInternalIndex())>);
 					char* ObjectEnd = ObjectStart + TotalSize;
 					AutoRTFM::RecordOpenWriteNoMemoryValidation(ObjectStart, InternalIndexStart - ObjectStart);
 					AutoRTFM::RecordOpenWriteNoMemoryValidation(InternalIndexEnd, ObjectEnd - InternalIndexEnd);

@@ -6925,7 +6925,7 @@ namespace FramePro
 
 		m_InitialisedCustomStats.SetAllocator(p_allocator);
 
-		memset(m_FalseSharingSpacerBuffer, g_FrameProTLSBufferMarker, sizeof(m_FalseSharingSpacerBuffer));
+		memset(m_FalseSharingSpacerBuffer, g_FrameProTLSBufferMarker, sizeof(m_FalseSharingSpacerBuffer)); //-V575
 
 		m_HiResTimers.SetAllocator(p_allocator);
 		m_PausedHiResTimerStack.SetAllocator(p_allocator);
