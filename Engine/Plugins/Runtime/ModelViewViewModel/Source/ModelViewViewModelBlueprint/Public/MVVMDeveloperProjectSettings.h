@@ -80,8 +80,8 @@ public:
 #endif
 
 	UE_API bool PropertyHasFiltering(const UStruct* ObjectStruct, const FProperty* Property) const;
-	UE_API bool IsPropertyAllowed(const UBlueprint* Context, const UStruct* ObjectStruct, const FProperty* Property, bool bCheckEditorPermissions = true) const;
-	UE_API bool IsFunctionAllowed(const UBlueprint* Context, const UClass* ObjectClass, const UFunction* Function, bool bCheckEditorPermissions = true) const;
+	UE_API bool IsPropertyAllowed(const UBlueprint* Context, const UStruct* ObjectStruct, const FProperty* Property) const;
+	UE_API bool IsFunctionAllowed(const UBlueprint* Context, const UClass* ObjectClass, const UFunction* Function) const;
 	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const UFunction* Function) const;
 	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const TSubclassOf<UK2Node> Function) const;
 
