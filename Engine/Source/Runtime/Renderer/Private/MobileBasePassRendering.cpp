@@ -258,7 +258,7 @@ bool TMobileBasePassPSPolicyParamType<LightMapPolicyType>::ModifyCompilationEnvi
 	return true;
 }
 
-extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform);
+extern void SetForwardLightUniformParametersFromView(FRDGBuilder& GraphBuilder, const FViewInfo& View, FForwardLightUniformParameters& ForwardLightUniformParameters);
 
 void SetupMobileBasePassUniformParameters(
 	FRDGBuilder& GraphBuilder,
@@ -282,14 +282,7 @@ void SetupMobileBasePassUniformParameters(
 		BasePassParameters.FogMMV = BasePassParameters.Fog;
 	}
 
-	if (View.ForwardLightingResources.ForwardLightUniformParameters)
-	{
-		BasePassParameters.Forward = *View.ForwardLightingResources.ForwardLightUniformParameters;
-	}
-	else
-	{
-		SetupDummyForwardLightUniformParameters(GraphBuilder, BasePassParameters.Forward, View.GetShaderPlatform());
-	}
+	SetForwardLightUniformParametersFromView(GraphBuilder, View, BasePassParameters.Forward);
 
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
 	const FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene ? Scene->GetForwardPassGlobalPlanarReflection() : nullptr;

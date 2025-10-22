@@ -813,7 +813,7 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	}
 }
 
-extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform);
+extern void SetForwardLightUniformParametersFromView(FRDGBuilder& GraphBuilder, const FViewInfo& View, FForwardLightUniformParameters& ForwardLightUniformParameters);
 
 void SetupSharedBasePassParameters(
 	FRDGBuilder& GraphBuilder,
@@ -823,14 +823,7 @@ void SetupSharedBasePassParameters(
 	FSharedBasePassUniformParameters& SharedParameters,
 	bool bForRealtimeSkyCapture)
 {
-	if (View.ForwardLightingResources.ForwardLightUniformParameters)
-	{
-		SharedParameters.Forward = *View.ForwardLightingResources.ForwardLightUniformParameters;
-	}
-	else
-	{
-		SetupDummyForwardLightUniformParameters(GraphBuilder, SharedParameters.Forward, View.GetShaderPlatform());
-	}
+	SetForwardLightUniformParametersFromView(GraphBuilder, View, SharedParameters.Forward);
 
 	SetupFogUniformParameters(GraphBuilder, View, SharedParameters.Fog, bForRealtimeSkyCapture);
 

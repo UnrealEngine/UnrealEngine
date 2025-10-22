@@ -268,6 +268,18 @@ void SetDummyForwardLightUniformBufferOnViews(FRDGBuilder& GraphBuilder, EShader
 	}
 }
 
+void SetForwardLightUniformParametersFromView(FRDGBuilder& GraphBuilder, const FViewInfo& View, FForwardLightUniformParameters& ForwardLightUniformParameters)
+{
+	if (View.ForwardLightingResources.ForwardLightUniformParameters)
+	{
+		ForwardLightUniformParameters = *View.ForwardLightingResources.ForwardLightUniformParameters;
+	}
+	else
+	{
+		SetupDummyForwardLightUniformParameters(GraphBuilder, ForwardLightUniformParameters, View.GetShaderPlatform());
+	}
+}
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FForwardLightUniformParameters, "ForwardLightStruct");
 
 FForwardLightUniformParameters::FForwardLightUniformParameters()

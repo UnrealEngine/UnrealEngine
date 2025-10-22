@@ -2488,7 +2488,7 @@ bool UpdateGlobalLightingState(const FScene* Scene, const FViewInfo& View, FLume
 	return bPropagateGlobalLightingChange;
 }
 
-extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform);
+extern void SetForwardLightUniformParametersFromView(FRDGBuilder& GraphBuilder, const FViewInfo& View, FForwardLightUniformParameters& ForwardLightUniformParameters);
 
 void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
 {
@@ -2729,14 +2729,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			SetupSceneTextureUniformParameters(GraphBuilder, &GetActiveSceneTextures(), Scene->GetFeatureLevel(), /*SceneTextureSetupMode*/ ESceneTextureSetupMode::None, PassUniformParameters->SceneTextures);
 			PassUniformParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, Views[0]));
 			PassUniformParameters->CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
-			if (Views[0].ForwardLightingResources.ForwardLightUniformParameters)
-			{
-				PassUniformParameters->Forward = *Views[0].ForwardLightingResources.ForwardLightUniformParameters;
-			}
-			else
-			{
-				SetupDummyForwardLightUniformParameters(GraphBuilder, PassUniformParameters->Forward, Views[0].GetShaderPlatform());
-			}
+
+			SetForwardLightUniformParametersFromView(GraphBuilder, Views[0], PassUniformParameters->Forward);
 
 			{
 				uint32 NumPages = 0;
