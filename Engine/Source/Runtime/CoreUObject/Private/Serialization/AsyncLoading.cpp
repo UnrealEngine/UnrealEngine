@@ -4330,6 +4330,8 @@ struct FScopedRecursionNotAllowed
 EAsyncPackageState::Type FAsyncLoadingThread::ProcessAsyncLoading(int32& OutPackagesProcessed, bool bUseTimeLimit /*= false*/, bool bUseFullTimeLimit /*= false*/, float TimeLimit /*= 0.0f*/, FFlushRequest& FlushRequest)
 {
 	SCOPED_LOADTIMER(AsyncLoadingTime);
+	CSV_SCOPED_TIMING_STAT(FileIO, AsyncLoadingTime);
+
 	check(!IsInGameThread() || !IsMultithreaded());
 
 	// If we're not multithreaded and flushing async loading, update the thread heartbeat

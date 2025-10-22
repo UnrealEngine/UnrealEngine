@@ -14,6 +14,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherInternal.h"
 #include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "AutoRTFM.h"
 
 static bool GUseOldLoaderAsFallback = false;
@@ -29,7 +30,6 @@ static FAutoConsoleVariableRef CVarGUseOldLoaderAsFallback(
 #if DO_TRACK_ASYNC_LOAD_REQUESTS
 #include "Containers/StackTracker.h"
 #include "Misc/OutputDeviceFile.h"
-#include "ProfilingDebugging/CsvProfiler.h"
 #endif
 
 volatile int32 GIsLoaderCreated;
@@ -325,6 +325,7 @@ void FlushAsyncLoading(int32 RequestId /* = INDEX_NONE */)
 void FlushAsyncLoading(TConstArrayView<int32> RequestIds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FlushAsyncLoading);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FlushAsyncLoading);
 
 #if defined(WITH_CODE_GUARD_HANDLER) && WITH_CODE_GUARD_HANDLER
 	void CheckImageIntegrityAtRuntime();

@@ -9795,6 +9795,7 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool& bDidSomething)
 {
 	SCOPED_LOADTIMER(AsyncLoadingTime);
+	CSV_SCOPED_TIMING_STAT(FileIO, AsyncLoadingTime);
 
 	check(IsInGameThread());
 
@@ -10391,6 +10392,7 @@ uint32 FAsyncLoadingThread2::Run()
 		else if (CurrentState == EMainState::Loading)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AsyncLoadingTime);
+			CSV_SCOPED_TIMING_STAT(FileIO, AsyncLoadingTime);
 
 #if USING_INSTRUMENTATION
 			if (GDetectRaceDuringLoading)
