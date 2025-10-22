@@ -3602,15 +3602,14 @@ void UOptimusDeformer::PostLoad()
 				// so in some case it is not possible make sure they are fully loaded during PostLoad.
 				// Delaying the compilation here such that it is performed after all dependencies are fully loaded (hopefully)
 				// It is best to resave the asset to avoid going down this path
-				FFunctionGraphTask::CreateAndDispatchWhenReady(
+				ExecuteOnGameThread(UE_SOURCE_LOCATION,
 					[WeakThis = TWeakObjectPtr(this)]()
-					{
-						if (WeakThis.IsValid())
 						{
-							WeakThis->Compile();
-						}
-					}
-				, TStatId(), NULL, ENamedThreads::GameThread);	
+							if (WeakThis.IsValid())
+							{
+								WeakThis->Compile();
+							}
+						});
 
 				UE_LOG(LogOptimusCore, Warning, TEXT("Deformer Graph should be recompiled and resaved to avoid issues in the packaged build, Asset: %s"),  *GetPackage()->GetName());
 			}

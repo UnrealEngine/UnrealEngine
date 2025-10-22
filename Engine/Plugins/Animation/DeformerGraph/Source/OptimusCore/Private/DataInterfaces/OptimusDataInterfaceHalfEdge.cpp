@@ -191,13 +191,13 @@ FComputeDataProviderRenderProxy* UOptimusHalfEdgeDataProvider::GetRenderProxy()
 #if WITH_EDITOR
 	if (Optimus::IsAssetValidationEnabled())
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([WeakThis = TWeakObjectPtr(this)]()
-		{
-			if (UOptimusHalfEdgeDataProvider* DataProvider = Cast<UOptimusHalfEdgeDataProvider>(WeakThis))
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = TWeakObjectPtr(this)]()
 			{
-				DataProvider->ValidateSkinnedAsset();
-			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+				if (UOptimusHalfEdgeDataProvider* DataProvider = Cast<UOptimusHalfEdgeDataProvider>(WeakThis))
+				{
+					DataProvider->ValidateSkinnedAsset();
+				}
+			});
 	}
 #endif
 		

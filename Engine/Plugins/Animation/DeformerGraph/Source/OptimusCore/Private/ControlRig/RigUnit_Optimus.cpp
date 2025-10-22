@@ -362,15 +362,14 @@ FRigUnit_AddOptimusDeformer_Execute()
 
 					if (UOptimusDeformer* DeformerGraph = DeformerTrait->DeformerGraph.Get())
 					{
-						FFunctionGraphTask::CreateAndDispatchWhenReady([
-							AddDeformerToComponentsIfNeeded,
-							WeakDeformer = TWeakObjectPtr<UOptimusDeformer>(DeformerGraph)]()
-							{
-								if (WeakDeformer.IsValid())
+						ExecuteOnGameThread(UE_SOURCE_LOCATION,
+							[AddDeformerToComponentsIfNeeded, WeakDeformer = TWeakObjectPtr<UOptimusDeformer>(DeformerGraph)]()
 								{
-									AddDeformerToComponentsIfNeeded(WeakDeformer.Get());
-								}
-							}, TStatId(), NULL, ENamedThreads::GameThread);	
+									if (WeakDeformer.IsValid())
+									{
+										AddDeformerToComponentsIfNeeded(WeakDeformer.Get());
+									}
+								});
 					}
 					else
 					{

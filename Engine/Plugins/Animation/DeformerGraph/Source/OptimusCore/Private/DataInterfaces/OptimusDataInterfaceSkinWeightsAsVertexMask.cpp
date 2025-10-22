@@ -387,29 +387,29 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 			if (bDebugDrawIncludedBones)
 			{
 #if WITH_EDITOR
-				FFunctionGraphTask::CreateAndDispatchWhenReady([ WeakThis = TWeakObjectPtr(this)]()
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [ WeakThis = TWeakObjectPtr(this)]()
 					{
 						if (WeakThis.IsValid())
 						{
 							if (USkeletalMeshComponent* Mesh = WeakThis->SkeletalMesh.Get())
 							{
 								const FReferenceSkeleton& RefSkeleton = Mesh->GetSkinnedAsset()->GetRefSkeleton();
-					
+
 								const TArray<FTransform>& CurrentComponentSpaceBoneMatrix = Mesh->GetComponentSpaceTransforms();
 
-								for (int32 Index = 0 ; Index < CurrentComponentSpaceBoneMatrix.Num(); Index++)
+								for (int32 Index = 0; Index < CurrentComponentSpaceBoneMatrix.Num(); Index++)
 								{
 									int32 ParentIndex = RefSkeleton.GetParentIndex(Index);
-									if (ParentIndex!=INDEX_NONE && WeakThis->CachedSelectedBones.Contains(ParentIndex))
+									if (ParentIndex != INDEX_NONE && WeakThis->CachedSelectedBones.Contains(ParentIndex))
 									{
-										const FTransform& Child =  CurrentComponentSpaceBoneMatrix[Index] * Mesh->GetComponentTransform();
+										const FTransform& Child = CurrentComponentSpaceBoneMatrix[Index] * Mesh->GetComponentTransform();
 										const FTransform& Parent = CurrentComponentSpaceBoneMatrix[ParentIndex] * Mesh->GetComponentTransform();
-										DrawDebugLine(Mesh->GetWorld(), Child.GetLocation(), Parent.GetLocation(), WeakThis->DebugDrawColor, false, -1, SDPG_Foreground);	
+										DrawDebugLine(Mesh->GetWorld(), Child.GetLocation(), Parent.GetLocation(), WeakThis->DebugDrawColor, false, -1, SDPG_Foreground);
 									}
-								}	
+								}
 							}
 						}
-					}, TStatId(), NULL, ENamedThreads::GameThread);	
+					});	
 #endif
 			}
 			
