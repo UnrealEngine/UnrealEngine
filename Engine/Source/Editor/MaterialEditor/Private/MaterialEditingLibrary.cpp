@@ -1545,7 +1545,12 @@ bool UMaterialEditingLibrary::GetStaticSwitchParameterSource(UMaterialInterface*
 
 int32 UMaterialEditingLibrary::GetNumShaderTypes(UMaterialInterface* Material)
 {
-	int NumShaders = 0;
+	return UMaterialEditingLibrary::ListShaders(Material).Num();
+}
+
+TArray<FDebugShaderInfo> UMaterialEditingLibrary::ListShaders(UMaterialInterface* Material)
+{
+	TArray<FDebugShaderInfo> OutShaderInfos;
 
 	if (Material != nullptr)
 	{
@@ -1554,15 +1559,34 @@ int32 UMaterialEditingLibrary::GetNumShaderTypes(UMaterialInterface* Material)
 
 		for (FDebugShaderTypeInfo const& ShaderInfo : ShaderInfos)
 		{
-			NumShaders += ShaderInfo.ShaderTypes.Num();
+			for (FShaderType* ShaderType : ShaderInfo.ShaderTypes)
+			{
+				if (ShaderType)
+				{
+					OutShaderInfos.Add({
+						ShaderInfo.VFType ? ShaderInfo.VFType->GetFName() : NAME_None,
+						ShaderType->GetFName()
+					});
+				}
+			}
+
 			for (FDebugShaderPipelineInfo const& PipelineInfo : ShaderInfo.Pipelines)
 			{
-				NumShaders += PipelineInfo.ShaderTypes.Num();
+				for (FShaderType* ShaderType : PipelineInfo.ShaderTypes)
+				{
+					if (ShaderType)
+					{
+						OutShaderInfos.Add({
+							ShaderInfo.VFType ? ShaderInfo.VFType->GetFName() : NAME_None,
+							ShaderType->GetFName()
+						});
+					}
+				}
 			}
 		}
 	}
 
-	return NumShaders;
+	return OutShaderInfos;
 }
 
 FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterface* Material)

@@ -55,6 +55,21 @@ struct FMaterialStatistics
 	int32 NumInterpolatorScalars = 0;
 };
 
+/** This struct represents a single shader in a material. */
+USTRUCT(BlueprintType)
+struct FDebugShaderInfo
+{
+	GENERATED_BODY()
+
+	/** Name of the vertex factory that this shader belongs to.  Could be NAME_None for material-only shaders. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Statistics)
+	FName VertexFactoryName;
+
+	/** Name of the shader type for this shader */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Statistics)
+	FName ShaderTypeName;
+};
+
 /** Blueprint library for creating/editing Materials */
 UCLASS(MinimalAPI)
 class UMaterialEditingLibrary : public UBlueprintFunctionLibrary
@@ -455,6 +470,10 @@ public:
 	/** Returns the number of shader types (including pipeline shader types) for the given material. */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API int32 GetNumShaderTypes(UMaterialInterface* Material);
+
+	/** Returns a list of all the shaders contained in this material. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API TArray<FDebugShaderInfo> ListShaders(UMaterialInterface* Material);
 	
 	/** Returns statistics about the given material */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
