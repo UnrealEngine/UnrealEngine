@@ -115,6 +115,7 @@ public:
 		, bExportDepthMesh(false)
 		, bExportCamera(true)
 		, bApplyLensDistortion(false)
+		, bMatchCameraAspectRatioToOriginalFootage(false)
 		, bExportIdentity(true)
 		, bExportControlRigTrack(true)
 		, bEnableControlRigHeadMovement(true)
@@ -164,6 +165,10 @@ public:
 	// Whether or not camera lens distortion should be applied to exported camera
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", meta = (EditCondition = "bExportCamera"))
 	uint8 bApplyLensDistortion : 1;
+	
+	// Whether or not to use the aspect ratio of the original camera footage for the exported camera. Default to false
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", meta = (EditCondition = "bExportCamera"))
+	uint8 bMatchCameraAspectRatioToOriginalFootage : 1;
 
 	// Whether or not export the Identity mesh. Default to true
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Export MetaHuman Identity", Category = "MetaHuman Identity Tracks")

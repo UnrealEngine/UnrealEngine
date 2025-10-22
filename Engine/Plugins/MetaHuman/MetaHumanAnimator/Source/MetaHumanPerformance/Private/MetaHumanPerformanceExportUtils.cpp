@@ -597,6 +597,7 @@ UMetaHumanPerformanceExportLevelSequenceSettings* UMetaHumanPerformanceExportUti
 	ExportLevelSequenceSettings->AssetName = TEXT("LS_") + FPackageName::GetShortName(InPerformance->GetName());
 	ExportLevelSequenceSettings->bExportCamera = true;
 	ExportLevelSequenceSettings->bApplyLensDistortion = false;
+	ExportLevelSequenceSettings->bMatchCameraAspectRatioToOriginalFootage = false;
 	ExportLevelSequenceSettings->bExportDepthMesh = false;
 	ExportLevelSequenceSettings->ExportRange = EPerformanceExportRange::WholeSequence;
 	ExportLevelSequenceSettings->bKeepFrameRange = true;
@@ -1592,12 +1593,24 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		if (FootageCaptureData && TempFootageComponent)
 		{
 			// Calculate the field of view to set in the camera component based on the camera sensor size so we can fit the footage in the viewport when viewed through the camera
+			if (InExportSettings->bMatchCameraAspectRatioToOriginalFootage)
+			{
+				int32 CameraViewIndex = FootageCaptureData->CameraCalibrations[0]->GetCalibrationIndexByName(InPerformance->Camera);
+				const FCameraCalibration& DistortionVals = Calibrations[CameraViewIndex];
+
+				float ImageSizeY = DistortionVals.ImageSize.Y;
+				float ImageSizeX = DistortionVals.ImageSize.X;
+				float SensorHeight = CameraComponent->Filmback.SensorWidth * ImageSizeY / ImageSizeX;
+				CameraComponent->Filmback.SensorHeight = SensorHeight;
+			}
+
 			const FVector2D ViewportSize{ CameraComponent->Filmback.SensorWidth, CameraComponent->Filmback.SensorHeight };
 			float FieldOfView = 0.0f;
 			FBox2D ScreenRect;
 			FTransform Transform;
 			TempFootageComponent->GetFootageScreenRect(ViewportSize, FieldOfView, ScreenRect, Transform);
 			CameraComponent->SetFieldOfView(FieldOfView);
+
 		}
 		else
 		{
@@ -1610,6 +1623,17 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 		// Set the maximum aperture possible so everything is in focus
 		CameraComponent->SetCurrentAperture(CameraActor->GetCineCameraComponent()->LensSettings.MaxFStop);
+
+		// Shift the principal point on the camera component if applicable
+		FVector2D PrincipalPointNormalized{ 0.5f, 0.5f };
+		if (FootageCaptureData && !FootageCaptureData->CameraCalibrations.IsEmpty())
+		{
+			int32 CameraViewIndex = FootageCaptureData->CameraCalibrations[0]->GetCalibrationIndexByName(InPerformance->Camera);
+			const FCameraCalibration& DistortionVals = Calibrations[CameraViewIndex];
+			PrincipalPointNormalized = DistortionVals.PrincipalPoint / DistortionVals.ImageSize;
+			CameraComponent->Filmback.SensorHorizontalOffset = (0.5f - PrincipalPointNormalized.X) * CameraComponent->Filmback.SensorWidth;
+			CameraComponent->Filmback.SensorVerticalOffset = (PrincipalPointNormalized.Y - 0.5f) * CameraComponent->Filmback.SensorHeight; // OpenCV image Y axis is down
+		}
 
 
 		AddFloatTrackToBinding(NewMovieScene, CameraComponentGuid, "CurrentAperture", "CurrentAperture");
@@ -1638,9 +1662,9 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K2);
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K3);
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P1);
- 			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P2);
+			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P2);
  
- 			ManualDistortion.ImageCenter.PrincipalPoint = DistortionVals.PrincipalPoint / DistortionVals.ImageSize;
+ 			ManualDistortion.ImageCenter.PrincipalPoint = PrincipalPointNormalized;
  			ManualDistortion.FocalLengthInfo.FxFy = DistortionVals.FocalLength / DistortionVals.ImageSize;
  
  			LensComponent->SetDistortionState(ManualDistortion);
