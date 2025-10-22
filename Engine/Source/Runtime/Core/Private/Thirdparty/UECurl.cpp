@@ -89,8 +89,7 @@ void CurlDisallowMultithreadedLockLock(void* In)
 				HumanReadableString.Reset();
 			}
 
-			checkf(false, TEXT("%s"), Text.ToString());
-			//UE_LOG(LogCore, Warning, TEXT("%s"), Text.ToString());
+			UE_LOG(LogCore, Warning, TEXT("%s"), Text.ToString());
 		}
 	}
 	++Lock->EnteredCount;
