@@ -10,6 +10,7 @@
 #include "Chaos/Utilities.h"
 #include "Modules/ModuleManager.h"
 #include "HAL/ConsoleManager.h"
+#include "Chaos/Framework/Parallel.h"
 
 namespace ChaosTest
 {
@@ -2805,6 +2806,44 @@ namespace ChaosTest
 		}
 
 		CVarMinMotionlessRatio->Set(MinMotionlessRatioDefault);
+	}
+
+	// Multithreaded access to the island manager is not supported.
+	// This test attempts to remove particles from the constraint graph in parallel
+	// which will corrupt the data stored in the island manager.
+	// This is triggers similar crashes as in UE-215521, UE-296295, UE-296297, UE-297690, UE-314497.
+	// The test needs to be disabled by default and helps testing the debug access detectors added to the island manager.
+	TEST_P(GraphEvolutionTests, DISABLED_TestConstraintGraph_MultithreadedAccess)
+	{
+		const bool bEnablePartialSleep = true;
+		const bool bInParallel = GetParam();
+
+		FGraphEvolutionTest Test(10, bEnablePartialSleep);
+		Test.MakeChain();
+		Test.Advance();
+
+		auto IslandManagerRemoveParticle = [](FPBDIslandManager* IslandManager,
+			FGeometryParticleHandle* ParticleHandle)
+			{
+				IslandManager->RemoveParticle(ParticleHandle);
+			};
+
+		if (bInParallel)
+		{
+			// Multithreaded access not supported, this will crash in debug but pass in development.
+			PhysicsParallelFor(Test.ParticleHandles.Num(),
+				[&](const int32 Index)
+				{
+					IslandManagerRemoveParticle(Test.IslandManager, Test.ParticleHandles[Index]);
+				});
+		}
+		else
+		{
+			for (int32 Index = 0; Index < Test.ParticleHandles.Num(); ++Index)
+			{
+				IslandManagerRemoveParticle(Test.IslandManager, Test.ParticleHandles[Index]);
+			}
+		}
 	}
 
 	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());
