@@ -426,16 +426,7 @@ void UNiagaraStackStatelessModuleItem::RefreshChildrenInternal(const TArray<UNia
 			if (StatelessModule->CanDebugDraw())
 			{
 				// Debug draw is handled separately here since it's visibility needs to be determined by the results of the CanDebugDraw function, rather than by property metadata.
-				FBoolProperty* DebugDrawProperty = nullptr;
-				for (TFieldIterator<FProperty> PropertyIt(StatelessModule->GetClass(), EFieldIteratorFlags::SuperClassFlags::IncludeSuper, EFieldIteratorFlags::DeprecatedPropertyFlags::ExcludeDeprecated); PropertyIt; ++PropertyIt)
-				{
-					if (PropertyIt->GetFName() == UNiagaraStatelessModule::PrivateMemberNames::bDebugDrawEnabled)
-					{
-						DebugDrawProperty = CastField<FBoolProperty>(*PropertyIt);
-						break;
-					}
-				}
-				if (DebugDrawProperty != nullptr)
+				if ( FBoolProperty* DebugDrawProperty = GetDebugDrawProperty() )
 				{
 					HeaderValueHandlers.Add(MakeShared<FNiagaraStackItemPropertyHeaderValue>(
 						*StatelessModule, nullptr, *DebugDrawProperty, 
@@ -480,6 +471,46 @@ void UNiagaraStackStatelessModuleItem::GetHeaderValueHandlers(TArray<TSharedRef<
 	if (StatelessModule != nullptr)
 	{
 		OutHeaderValueHandlers.Append(HeaderValueHandlers);
+	}
+}
+
+bool UNiagaraStackStatelessModuleItem::SupportsDebugDraw() const
+{
+	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
+	return StatelessModule ? StatelessModule->CanDebugDraw() : false;
+}
+
+TOptional<FText> UNiagaraStackStatelessModuleItem::GetDebugDrawTooltip() const
+{
+	TOptional<FText> Tooltip;
+	if (FBoolProperty* DebugDrawProperty = GetDebugDrawProperty())
+	{
+		Tooltip = DebugDrawProperty->GetToolTipText();
+	}
+	return Tooltip;
+}
+
+bool UNiagaraStackStatelessModuleItem::IsDebugDrawEnabled() const
+{
+	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
+	return StatelessModule ? StatelessModule->IsDebugDrawEnabled() : false;
+}
+
+void UNiagaraStackStatelessModuleItem::SetDebugDrawEnabled(bool bInEnabled)
+{
+	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
+	FBoolProperty* DebugDrawProperty = GetDebugDrawProperty();
+	if (StatelessModule && DebugDrawProperty)
+	{
+		FScopedTransaction ScopedTransaction(FText::Format(LOCTEXT("SetDebugDrawEnabled", "Change {0}"), DebugDrawProperty->GetDisplayNameText()));
+		StatelessModule->Modify();
+
+		DebugDrawProperty->SetPropertyValue(DebugDrawProperty->ContainerPtrToValuePtr<void>(StatelessModule), bInEnabled);
+		
+		FPropertyChangedEvent PropertyChangedEvent(DebugDrawProperty);
+		StatelessModule->PostEditChangeProperty(PropertyChangedEvent);
+
+		OnHeaderValueChanged();
 	}
 }
 
@@ -538,6 +569,18 @@ void UNiagaraStackStatelessModuleItem::OnHeaderValueChanged()
 		ChangedObjects.Add(StatelessModule);
 		OnDataObjectModified().Broadcast(ChangedObjects, ENiagaraDataObjectChange::Changed);
 	}
+}
+
+FBoolProperty* UNiagaraStackStatelessModuleItem::GetDebugDrawProperty() const
+{
+	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
+	if (StatelessModule == nullptr)
+	{
+		return nullptr;
+	}
+
+	UClass* ModuleClass = StatelessModule->GetClass();
+	return CastField<FBoolProperty>(ModuleClass->FindPropertyByName(UNiagaraStatelessModule::PrivateMemberNames::bDebugDrawEnabled));
 }
 
 #undef LOCTEXT_NAMESPACE

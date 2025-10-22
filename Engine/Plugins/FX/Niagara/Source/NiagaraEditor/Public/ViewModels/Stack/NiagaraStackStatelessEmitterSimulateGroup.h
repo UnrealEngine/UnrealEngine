@@ -80,6 +80,11 @@ public:
 	virtual bool SupportsHeaderValues() const override { return true; }
 	virtual void GetHeaderValueHandlers(TArray<TSharedRef<INiagaraStackItemHeaderValueHandler>>& OutHeaderValueHandlers) const override;
 
+	virtual bool SupportsDebugDraw() const override;
+	virtual TOptional<FText> GetDebugDrawTooltip() const override;
+	virtual bool IsDebugDrawEnabled() const override;
+	virtual void SetDebugDrawEnabled(bool bInEnabled) override;
+
 	virtual const FCollectedUsageData& GetCollectedUsageData() const override;
 
 	UNiagaraStatelessModule* GetStatelessModule() const { return StatelessModuleWeak.Get(); }
@@ -94,6 +99,8 @@ private:
 	static void FilterDetailNodes(const TArray<TSharedRef<IDetailTreeNode>>& InSourceNodes, TArray<TSharedRef<IDetailTreeNode>>& OutFilteredNodes);
 
 	void OnHeaderValueChanged();
+
+	FBoolProperty* GetDebugDrawProperty() const;
 
 private:
 	TWeakObjectPtr<UNiagaraStatelessModule> StatelessModuleWeak;
