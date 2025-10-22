@@ -34,9 +34,6 @@ UProjectPackagingSettings::UProjectPackagingSettings(const FObjectInitializer& O
 
 void UProjectPackagingSettings::PostInitProperties()
 {
-	// Build code projects by default
-	Build = EProjectPackagingBuild::IfProjectHasCode;
-
 	FixCookingPaths();
 
 	Super::PostInitProperties();
