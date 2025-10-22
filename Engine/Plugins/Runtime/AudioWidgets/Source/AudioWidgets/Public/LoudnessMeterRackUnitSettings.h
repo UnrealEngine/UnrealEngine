@@ -30,6 +30,12 @@ struct FLoudnessMeterRackUnitSettings
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "-10", ClampMax = "30", UIMin = "-10", UIMax = "30"))
 	int LoudnessScaleOffset = 0;
 
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "-60", ClampMax = "30", UIMin = "-60", UIMax = "30"))
+	int LoudnessScaleTarget = -23;
+
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
+	bool bUseRelativeLoudnessScale = false;
+
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	bool bDisplayAnalysisTimer = true;
 

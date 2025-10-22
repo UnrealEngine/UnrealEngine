@@ -221,6 +221,22 @@ namespace AudioWidgets
 						SettingsHelper.SaveConfig();
 					});
 
+				LoudnessScaleParams.Target.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().LoudnessScaleTarget; });
+				LoudnessScaleParams.OnTargetValueChanged.BindLambda([=](int Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleTarget = Value; });
+				LoudnessScaleParams.OnTargetValueCommitted.BindLambda([=](int Value, ETextCommit::Type CommitType)
+					{
+						SettingsHelper.GetRackUnitSettings().LoudnessScaleTarget = Value;
+						SettingsHelper.SaveConfig();
+					});
+
+				LoudnessScaleParams.bRelativeScale.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().bUseRelativeLoudnessScale; });
+				LoudnessScaleParams.OnRelativeScaleToggleRequested.BindLambda([=]()
+					{
+						FLoudnessMeterRackUnitSettings& LoudnessMeterSettings = SettingsHelper.GetRackUnitSettings();
+						LoudnessMeterSettings.bUseRelativeLoudnessScale = !LoudnessMeterSettings.bUseRelativeLoudnessScale;
+						SettingsHelper.SaveConfig();
+					});
+
 				for (FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
 				{
 					if (const FProperty* DisplayOptionsProperty = FLoudnessMeterRackUnitSettings::StaticStruct()->FindPropertyByName(LoudnessMetric.Name))

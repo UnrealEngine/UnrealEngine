@@ -53,6 +53,13 @@ namespace AudioWidgets
 			TAttribute<int> Offset = 0;
 			FOnIntValueChanged OnOffsetValueChanged;
 			FOnIntValueCommitted OnOffsetValueCommitted;
+
+			TAttribute<int> Target = -23;
+			FOnIntValueChanged OnTargetValueChanged;
+			FOnIntValueCommitted OnTargetValueCommitted;
+
+			TAttribute<bool> bRelativeScale = false;
+			FSimpleDelegate OnRelativeScaleToggleRequested;
 		};
 
 		FLoudnessMeterWidgetView();
