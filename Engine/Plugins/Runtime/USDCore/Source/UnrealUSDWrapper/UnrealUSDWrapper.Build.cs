@@ -8,6 +8,29 @@ namespace UnrealBuildTool.Rules
 {
 	public class UnrealUSDWrapper : ModuleRules
 	{
+		// Attention: When you include UnrealUSDWrapper as a dependency and include USDMemory.h, use the USD scoped allocs or IMPLEMENT_MODULE_USD
+		// within your module, make sure that you call CheckAndSetupUsdSdk so that your module is properly setup for USD use.
+		public static bool CheckAndSetupUsdSdk(ReadOnlyTargetRules Target, ModuleRules Module)
+		{
+			// Currently disabled but will be enabled in a future release
+			bool bUseUsdMemoryOverloadsIfSupported = false;
+			bool bIsUsdSdkEnabled = EnableUsdSdk(Target, Module);
+			bool bEnableUsdMemoryOverloads = (bIsUsdSdkEnabled && bUseUsdMemoryOverloadsIfSupported) &&
+				((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
+				//Target.Platform == UnrealTargetPlatform.Mac ||
+				//Target.Platform == UnrealTargetPlatform.Linux
+				);
+			Module.PublicDefinitions.Add("ENABLE_USD_MEMORY_OVERLOADS=" + (bEnableUsdMemoryOverloads ? "1" : "0"));
+
+			Module.PublicDefinitions.Add("USD_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
+			if (!Target.bMergeModules && !bEnableUsdMemoryOverloads)
+			{
+				Module.PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
+			}
+
+			return bIsUsdSdkEnabled;
+		}
+
 		public UnrealUSDWrapper(ReadOnlyTargetRules Target) : base(Target)
 		{
 			bUseRTTI = true;
@@ -24,16 +47,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			bool bUseUsdMemoryOverloadsIfSupported = true;
-			bool bEnableUsdMemoryOverloads = (EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported) && 
-				((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
-				//Target.Platform == UnrealTargetPlatform.Mac ||
-				//Target.Platform == UnrealTargetPlatform.Linux
-				);
-			PublicDefinitions.Add("ENABLE_USD_MEMORY_OVERLOADS=" + (bEnableUsdMemoryOverloads ? "1" : "0"));
+			bool bIsUsdSdkEnabled = CheckAndSetupUsdSdk(Target, this);
 
 			// Temporarily disabled runtime USD support until Mac and Linux dynamic linking issues are resolved
-			if (EnableUsdSdk(Target) && (Target.Type == TargetType.Editor || Target.Platform == UnrealTargetPlatform.Win64))
+			if (bIsUsdSdkEnabled && (Target.Type == TargetType.Editor || Target.Platform == UnrealTargetPlatform.Win64))
 			{
 				PublicDependencyModuleNames.Add("Python3");
 
@@ -171,15 +188,9 @@ namespace UnrealBuildTool.Rules
 				PublicDefinitions.Add("USE_USD_SDK=0");
 				PublicDefinitions.Add("USD_USES_SYSTEM_MALLOC=0");
 			}
-
-			PublicDefinitions.Add("USD_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
-			if (!Target.bMergeModules && !bEnableUsdMemoryOverloads)
-			{
-				PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
-			}
 		}
 
-		bool EnableUsdSdk(ReadOnlyTargetRules Target)
+		static bool EnableUsdSdk(ReadOnlyTargetRules Target, ModuleRules Module)
 		{
 			// USD SDK has been built against Python 3 and won't launch if the editor is using Python 2
 
@@ -230,12 +241,12 @@ namespace UnrealBuildTool.Rules
 				((Target.StaticAllocator != StaticAllocatorType.Ansi) || !Target.GlobalDefinitions.Contains("UE_USE_MALLOC_FILL_BYTES=0"))
 			)
 			{
-				PublicDefinitions.Add("USD_FORCE_DISABLED=1");
+				Module.PublicDefinitions.Add("USD_FORCE_DISABLED=1");
 				bEnableUsdSdk = false;
 			}
 			else
 			{
-				PublicDefinitions.Add("USD_FORCE_DISABLED=0");
+				Module.PublicDefinitions.Add("USD_FORCE_DISABLED=0");
 			}
 
 			return bEnableUsdSdk;

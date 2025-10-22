@@ -52,11 +52,7 @@ namespace PXR_NS {
 #define PXR_PREFER_SAFETY_OVER_SPEED
 #endif
 
-// XXX(Epic Games):
-// The machinery is in the OpenUSD CMake build to allow enabling or disabling
-// memory overloads at OpenUSD build time, but for now they are currently
-// only enabled in UE for Windows.
-#if PLATFORM_WINDOWS
+#if 0
 #define PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
 #endif
 

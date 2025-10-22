@@ -88,6 +88,7 @@ mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
 set NUM_CPU=8
+set BUILD_TYPE=Release
 
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %OPENUSD_SOURCE_LOCATION%^
@@ -110,16 +111,15 @@ cmake -G "Visual Studio 17 2022" %OPENUSD_SOURCE_LOCATION%^
     -DPXR_BUILD_IMAGING=ON^
     -DPXR_BUILD_USD_IMAGING=ON^
     -DPXR_BUILD_USDVIEW=OFF^
-    -DPXR_ENABLE_RUNTIME_MEMORY_OVERLOADS=ON^
     -DCMAKE_CXX_FLAGS="/Zm150"
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Building %LIBRARY_NAME% for Release...
-cmake --build . --config Release -j%NUM_CPU%
+echo Building %LIBRARY_NAME% for %BUILD_TYPE%...
+cmake --build . --config %BUILD_TYPE% -j%NUM_CPU%
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Installing %LIBRARY_NAME% for Release...
-cmake --install . --config Release
+echo Installing %LIBRARY_NAME% for %BUILD_TYPE%...
+cmake --install . --config %BUILD_TYPE%
 if %errorlevel% neq 0 exit /B %errorlevel%
 
 popd
