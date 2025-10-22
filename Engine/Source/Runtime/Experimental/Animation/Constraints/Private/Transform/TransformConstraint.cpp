@@ -387,12 +387,6 @@ void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld
 	}
 }
 
-void UTickableTransformConstraint::OnActiveStateChanged() const
-{
-	// tick dependencies might need to be updated when dealing with cycles (than can be created between two controls for example) 
-	FConstraintCycleChecker::CheckAndFixCycles(this);
-}
-
 void UTickableTransformConstraint::PostLoad()
 {
 	Super::PostLoad();
@@ -478,13 +472,7 @@ void UTickableTransformConstraint::Evaluate(bool bTickHandlesAlso) const
 
 void UTickableTransformConstraint::SetActive(const bool bIsActive)
 {
-	const bool bNeedsUpdate = (Active != bIsActive);
 	Super::SetActive(bIsActive);
-	
-	if (bNeedsUpdate)
-	{
-		OnActiveStateChanged();
-	}
 }
 
 void UTickableTransformConstraint::SetChildGlobalTransform(const FTransform& InGlobal) const

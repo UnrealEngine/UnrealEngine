@@ -103,6 +103,9 @@ public:
 	/** Check for direct dependencies (ie hierarchy + skeletal mesh) with InOther. */
 	UE_API virtual bool HasDirectDependencyWith(const UTransformableHandle& InOther) const override;
 
+	/** Check for indirect dependencies with InOther. */
+	UE_API virtual bool HasIndirectDependencyWith(const UTransformableHandle& InOther) const override;
+
 	/** Look for a possible tick function that can be used as a prerequisite. */
 	UE_API virtual FTickPrerequisite GetPrimaryPrerequisite(const bool bAllowThis = true) const override;
 

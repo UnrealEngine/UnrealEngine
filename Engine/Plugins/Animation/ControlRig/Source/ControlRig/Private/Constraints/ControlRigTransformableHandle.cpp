@@ -351,6 +351,65 @@ UControlRigComponent* UTransformableControlHandle::GetControlRigComponent() cons
 	return ObjectBinding ? Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) : nullptr;
 }
 
+bool UTransformableControlHandle::HasIndirectDependencyWith(const UTransformableHandle& InOther) const
+{
+	const uint32 OtherHash = InOther.GetHash();
+	if (OtherHash == 0 || OtherHash == GetHash())
+	{
+		return false;
+	}
+	
+	FRigControlElement* ControlElement = GetControlElement();
+	if (!ControlElement)
+	{
+		return false;
+	}
+	
+	const UTransformableControlHandle* OtherCtrlHandle = InOther.IsValid() ? Cast<UTransformableControlHandle>(&InOther) : nullptr;
+	const FRigControlElement* OtherControlElement = OtherCtrlHandle ? OtherCtrlHandle->GetControlElement() : nullptr;
+	if (!OtherCtrlHandle || !OtherControlElement || OtherCtrlHandle->ControlRig != ControlRig)
+	{
+		return false;
+	}
+
+	// look for common ancestor
+	const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	static constexpr bool bRecursive = true;	
+	const FRigBaseElementParentArray& Parents = Hierarchy->GetParents(ControlElement, bRecursive);
+	const FRigBaseElementParentArray& OtherParents = Hierarchy->GetParents(OtherControlElement, bRecursive);
+
+	int32 Index = Parents.Num(), OtherIndex = OtherParents.Num();
+	auto HasCommonAncestor = [&Index, &Parents, &OtherIndex, &OtherParents, OtherControlElement, ControlElement]()
+	{
+		if (!Parents.IsEmpty() && !OtherParents.IsEmpty())
+		{
+			FRigBaseElement* CommonAncestor = nullptr;
+			while (Index > 0 && OtherIndex > 0 && Parents[Index-1] == OtherParents[OtherIndex-1])
+			{
+				CommonAncestor = Parents[Index-1];
+				--Index;
+				--OtherIndex;
+			}
+			return CommonAncestor != nullptr;
+		}
+		return false;
+	};
+
+	// if common ancestor, compare depths
+	if (HasCommonAncestor() && Index != OtherIndex)
+	{
+		return OtherIndex < Index; 
+	}
+
+	// otherwise, compare indices
+	if (OtherControlElement->GetIndex() < ControlElement->GetIndex())
+	{
+		return true;
+	}
+
+	return false;
+}
+
 bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHandle& InOther) const
 {
 	const uint32 OtherHash = InOther.GetHash();
