@@ -325,9 +325,20 @@ void FHLODSceneNode::UpdateVisibility(const FVector& InCameraLocation, double In
 		// Perform distance culling
 		if (bNodeShouldBeVisible)
 		{
-			// Do not perform near culling if this HLOD has no child HLOD or none of them is loaded
-			const bool bHasLoadedChildrenHLODs = Algo::AnyOf(ChildrenHLODs, [](FHLODSceneNode* ChildHLODNode) { return ChildHLODNode->HLODActorHandle.IsLoaded(); });
-			if (bHasLoadedChildrenHLODs)
+			// Do not perform near culling if this HLOD has no child HLOD or none of them is loaded and has all components registered
+			const bool bHasLoadedAndRegisteredChildrenHLODs = Algo::AnyOf(ChildrenHLODs, [](FHLODSceneNode* ChildHLODNode)
+			{
+				if(AActor* HLODActor = ChildHLODNode->HLODActorHandle.GetActor())
+				{
+					if (HLODActor->HasActorRegisteredAllComponents())
+					{
+						return true;
+					}
+				}
+				return false;
+			});
+
+			if (bHasLoadedAndRegisteredChildrenHLODs)
 			{
 				const double DistanceSquared = Bounds.ComputeSquaredDistanceFromBoxToPoint(InCameraLocation);
 				const bool bNearCulled = DistanceSquared < FMath::Square(HLODActor->GetMinVisibleDistance());
