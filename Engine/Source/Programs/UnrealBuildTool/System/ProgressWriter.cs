@@ -34,7 +34,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The current progress message
 		/// </summary>
-		int CurrentProgressValue = 0;
+		int CurrentProgressValue = -1;
 
 		/// <summary>
 		/// Constructor
