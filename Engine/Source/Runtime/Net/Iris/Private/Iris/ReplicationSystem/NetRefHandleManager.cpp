@@ -194,6 +194,11 @@ void FNetRefHandleManager::GrowNetChunkedArrayBuffers(FInternalNetRefIndex Inter
 
 uint64 FNetRefHandleManager::GetNextNetRefHandleSerial(uint64 HandleId) const
 {
+	if constexpr (FNetRefHandle::MaxSerial == 0)
+	{
+		return 0;
+	}
+
 	uint64 NextHandleId = (HandleId + 1) % FNetRefHandle::MaxSerial;
 	if (NextHandleId == 0)
 	{

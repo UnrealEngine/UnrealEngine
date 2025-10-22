@@ -39,6 +39,7 @@ private:
 	static constexpr uint64 IdBits = (StaticBits + SerialBits);
 	static constexpr uint64 ReplicationSystemIdBits = 10;
 
+	static_assert(SerialBits > 0, "The number of bits representing the FNetRefHandle serial must be greater than zero");
 	static_assert(IdBits <= 64, "The number of bits representing the FNetRefHandle id cannot be greater than 64-bits");
 
 public:
