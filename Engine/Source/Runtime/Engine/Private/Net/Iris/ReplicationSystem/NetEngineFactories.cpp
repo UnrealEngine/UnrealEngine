@@ -4,9 +4,9 @@
 
 #include "Net/Iris/ReplicationSystem/NetActorFactory.h"
 #include "Net/Iris/ReplicationSystem/NetSubObjectFactory.h"
+#include "Net/Iris/ReplicationSystem/NetRootObjectFactory.h"
 
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
-
 
 namespace UE::Net
 {
@@ -24,6 +24,7 @@ void InitEngineNetObjectFactories()
 	{
 		FNetObjectFactoryRegistry::RegisterFactory(UNetActorFactory::StaticClass(), UNetActorFactory::GetFactoryName());
 		FNetObjectFactoryRegistry::RegisterFactory(UNetSubObjectFactory::StaticClass(), UNetSubObjectFactory::GetFactoryName());
+		FNetObjectFactoryRegistry::RegisterFactory(UNetRootObjectFactory::StaticClass(), UNetRootObjectFactory::GetFactoryName());
 		bAreFactoriesRegistered = true;
 	}
 }
@@ -36,6 +37,7 @@ void ShutdownEngineNetObjectFactories()
 	{
 		FNetObjectFactoryRegistry::UnregisterFactory(UNetActorFactory::GetFactoryName());
 		FNetObjectFactoryRegistry::UnregisterFactory(UNetSubObjectFactory::GetFactoryName());
+		FNetObjectFactoryRegistry::UnregisterFactory(UNetRootObjectFactory::GetFactoryName());
 		bAreFactoriesRegistered = false;
 	}
 }
