@@ -448,7 +448,7 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 	// did we find one to use?
 	if (!BestVoice)
 	{
-		UE_LOG(LogFusionVoicePool, Warning, TEXT("Can't get free voice! Failed to find an available voice."));
+		UE_LOG(LogFusionVoicePool, Verbose, TEXT("Can't get free voice! Failed to find an available voice."));
 		return nullptr;
 	}
 
