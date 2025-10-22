@@ -236,7 +236,7 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 
 	// Init Component Data
 	FCustomizableInstanceComponentData TemplateComponentData;
-	TemplateComponentData.LastMeshIdPerLOD.Init({}, MAX_MESH_LOD_COUNT);
+	TemplateComponentData.LastComponentDescriptor.MeshDescriptors.Init({}, MAX_MESH_LOD_COUNT);
 	ComponentsData.Init(TemplateComponentData, ComponentsData.Num());
 
 	GeneratedMaterials.Empty();
@@ -254,7 +254,7 @@ void UCustomizableInstancePrivate::InitCustomizableObjectData(const UCustomizabl
 	
 	// Init Component Data
 	FCustomizableInstanceComponentData TemplateComponentData;
-	TemplateComponentData.LastMeshIdPerLOD.Init({}, MAX_MESH_LOD_COUNT);
+	TemplateComponentData.LastComponentDescriptor.MeshDescriptors.Init({}, MAX_MESH_LOD_COUNT);
 	ComponentsData.Init(TemplateComponentData, InCustomizableObject->GetComponentCount());
 
 	ExtensionInstanceData.Empty();
@@ -302,8 +302,8 @@ void UCustomizableInstancePrivate::ClearInstanceComponentData(const FName& Compo
 
 	if (ComponentData)
 	{
-		ComponentData->LastMeshIdPerLOD.Reset(MAX_MESH_LOD_COUNT);
-		ComponentData->LastMeshIdPerLOD.AddDefaulted(MAX_MESH_LOD_COUNT);
+		ComponentData->LastComponentDescriptor.MeshDescriptors.Reset(MAX_MESH_LOD_COUNT);
+		ComponentData->LastComponentDescriptor.MeshDescriptors.AddDefaulted(MAX_MESH_LOD_COUNT);
 
 		ComponentData->AnimSlotToBP.Empty();
 		ComponentData->AssetUserDataArray.Empty();
@@ -1982,47 +1982,58 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 			Context->FirstLODAvailable[ComponentName] :
 			Context->GetFirstRequestedLOD()[ComponentName];
 
-		// Look for invalid meshes
-		for (int32 LODIndex = FirstLOD; LODIndex < Component.LODCount; ++LODIndex)
-		{
-			const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
-
-			if (!LOD.Mesh)
-			{
-				bHasInvalidMesh |= bComponentWithMesh; // Mesh will be invalid if the UE::Mutable::Private::mesh is missing on higher LODs.
-				continue;
-			}
-
-			if (LOD.SurfaceCount == 0 && !LOD.Mesh->IsReference())
-			{
-				continue;
-			}
-
-			if (!LOD.Mesh->IsReference() && LOD.Mesh->GetVertexCount() == 0)
-			{
-				UE_LOG(LogMutable, Error, TEXT("Failed to generate SkeletalMesh for CO Instance [%s]. CO [%s] has invalid geometry for LOD [%d] Component [%d]."),
-					*Instance->GetName(), *CustomizableObject->GetName(),
-					LODIndex, InstanceComponentIndex);
-				bHasInvalidMesh = true; // Unreal does not support empty LODs.
-			}
-
-			check(LOD.SurfaceCount > 0);
-			bComponentWithMesh = true;
-		}
-
 		bool bMeshChanged = true;
-
-		// Compare Mesh IDs 
-		const TArray<UE::Mutable::Private::FMeshId>* MeshIDs = Context->GetMeshDescriptors(ObjectComponentIndex);
-		if (ensure(MeshIDs))
+		
+		if (Component.SkeletalMesh->PassthroughObject)
 		{
 			if (const FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(ObjectComponentIndex)) // Could be nullptr if the component has not been generated.
 			{
-				bMeshChanged = *MeshIDs != ComponentData->LastMeshIdPerLOD;
+				bMeshChanged = Component.SkeletalMeshId != ComponentData->LastComponentDescriptor.SkeletalMeshDescriptor;
 			}
 		}
+		else
+		{
+			// Look for invalid meshes
+			for (int32 LODIndex = FirstLOD; LODIndex < Component.LODCount; ++LODIndex)
+			{
+				const FInstanceUpdateData::FLOD& LOD = Context->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
 
-		Context->MeshChangedPerInstanceComponent[InstanceComponentIndex] = bMeshChanged;
+				if (!LOD.Mesh)
+				{
+					bHasInvalidMesh |= bComponentWithMesh; // Mesh will be invalid if the UE::Mutable::Private::mesh is missing on higher LODs.
+					continue;
+				}
+
+				if (LOD.SurfaceCount == 0 && !LOD.Mesh->IsReference())
+				{
+					continue;
+				}
+
+				if (!LOD.Mesh->IsReference() && LOD.Mesh->GetVertexCount() == 0)
+				{
+					UE_LOG(LogMutable, Error, TEXT("Failed to generate SkeletalMesh for CO Instance [%s]. CO [%s] has invalid geometry for LOD [%d] Component [%d]."),
+						*Instance->GetName(), *CustomizableObject->GetName(),
+						LODIndex, InstanceComponentIndex);
+					bHasInvalidMesh = true; // Unreal does not support empty LODs.
+				}
+
+				check(LOD.SurfaceCount > 0);
+				bComponentWithMesh = true;
+			}
+			
+			// Compare Mesh IDs 
+			const FComponentDescriptor* ComponentDescriptor = Context->GetComponentDescriptor(ObjectComponentIndex);
+			if (ensure(ComponentDescriptor))
+			{
+				if (const FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(ObjectComponentIndex)) // Could be nullptr if the component has not been generated.
+				{
+					bMeshChanged = ComponentDescriptor->MeshDescriptors != ComponentData->LastComponentDescriptor.MeshDescriptors;
+				}
+			}
+
+			Context->MeshChangedPerInstanceComponent[InstanceComponentIndex] = bMeshChanged;
+		}
+		
 		bNeedsUpdate |= bMeshChanged;
 	}
 
@@ -2245,11 +2256,21 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			return false;
 		}
 
-		TArray<UE::Mutable::Private::FMeshId>* MeshDescriptors = Context->GetMeshDescriptors(ObjectComponentIndex);
-		check(MeshDescriptors);
-		check(MeshDescriptors->Num() == MAX_MESH_LOD_COUNT);
-		ComponentData->LastMeshIdPerLOD = *MeshDescriptors;
+		FComponentDescriptor* ComponentDescriptor = Context->GetComponentDescriptor(ObjectComponentIndex);
+		check(ComponentDescriptor);
+		check(ComponentDescriptor->MeshDescriptors.Num() == MAX_MESH_LOD_COUNT);
+		ComponentData->LastComponentDescriptor = *ComponentDescriptor;
 
+		if (Component->SkeletalMesh->PassthroughObject)
+		{
+			if (USkeletalMesh* SkeletalMesh = Component->SkeletalMesh->PassthroughObject.Get())
+			{
+				SkeletalMeshes.Add(ComponentName, SkeletalMesh);
+			}
+			
+			continue;
+		}
+		
 		// If the component doesn't need an update copy the previously generated mesh.
 		if (!Context->MeshChangedPerInstanceComponent[InstanceComponentIndex.GetValue()])
 		{
@@ -2267,7 +2288,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		
 		if (Context->bUseMeshCache)
 		{
-			if (USkeletalMesh* CachedMesh = CustomizableObject->GetPrivate()->MeshCache.Get(*MeshDescriptors))
+			if (USkeletalMesh* CachedMesh = CustomizableObject->GetPrivate()->MeshCache.Get(ComponentDescriptor->MeshDescriptors))
 			{
 				SkeletalMeshes.Add(ComponentName, CachedMesh);
 				continue;
@@ -2291,17 +2312,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			continue;
 		}
 
-		// If it is a referenced resource, only the first LOD is relevant.
-		if (ComponentMesh->IsReference())
-        {
-	        if (USkeletalMesh* SkeletalMesh = ComponentMesh->PassthroughObject.Get())
-			{
-				SkeletalMeshes.Add(ComponentName, SkeletalMesh);
-			}
-			
-        	continue;
-        }
-
 		if (!ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
 			InvalidateGeneratedData();
@@ -2316,7 +2326,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			uint32 MeshHash = INDEX_NONE;
 			for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount && LODIndex < MAX_MESH_LOD_COUNT; ++LODIndex)
 			{
-				const UE::Mutable::Private::FMeshId& MeshId = (*MeshDescriptors)[LODIndex];
+				const UE::Mutable::Private::FMeshId& MeshId = ComponentDescriptor->MeshDescriptors[LODIndex];
 				const uint32 MeshIDHash = UE::Mutable::Private::GetTypeHashPersistent(MeshId);
 
 				if (!Context->bBake)
@@ -2457,11 +2467,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		
 		if (Context->bUseMeshCache)
 		{
-			const TArray<UE::Mutable::Private::FMeshId>* MeshId = Context->GetMeshDescriptors(ObjectComponentIndex);
-			if (MeshId)
-			{
-				CustomizableObject->GetPrivate()->MeshCache.Add(*MeshId, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
-			}
+			CustomizableObject->GetPrivate()->MeshCache.Add(ComponentDescriptor->MeshDescriptors, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
 		}
 
 		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))
@@ -5033,12 +5039,8 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 		{
 			const FInstanceUpdateData::FComponent& Component = Components[InstanceComponentIndex];
 			FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(Component.Id);
-
-			TSharedPtr<const UE::Mutable::Private::FMesh> FirstComponentMesh = Context->InstanceUpdateData.LODs.IsValidIndex(Component.FirstLOD) ?
-				Context->InstanceUpdateData.LODs[Component.FirstLOD].Mesh :
-				nullptr;
-
-			if (FirstComponentMesh && FirstComponentMesh->IsReference())
+			
+			if (Component.SkeletalMesh->PassthroughObject)
 			{
 				// Pass-through components don't have a Reference Mesh so don't access it
 				continue;
@@ -5723,6 +5725,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 	UpdateContext->MeshIdRegistry = CustomizableObject->GetPrivate()->MeshIdRegistry;
 	UpdateContext->ImageIdRegistry = CustomizableObject->GetPrivate()->ImageIdRegistry;
     UpdateContext->MaterialIdRegistry = CustomizableObject->GetPrivate()->MaterialIdRegistry,
+    UpdateContext->SkeletalMeshIdRegistry = CustomizableObject->GetPrivate()->SkeletalMeshIdRegistry,
 	UpdateContext->ExternalResourceProvider = Context->ExternalResourceProvider;
 	UpdateContext->ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
 	UpdateContext->Parameters = Context->Parameters;

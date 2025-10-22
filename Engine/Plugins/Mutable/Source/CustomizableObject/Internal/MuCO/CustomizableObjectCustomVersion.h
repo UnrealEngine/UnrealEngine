@@ -208,6 +208,8 @@ struct FCustomizableObjectCustomVersion
 
 		NodeTextureParameterPassthroughPin,
 
+		PinSkeletalMesh,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

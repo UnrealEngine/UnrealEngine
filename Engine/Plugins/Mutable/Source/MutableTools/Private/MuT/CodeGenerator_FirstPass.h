@@ -91,6 +91,7 @@ namespace UE::Mutable::Private
 	};
 
 	using FLODTask = UE::Tasks::TTask<FGenericGenerationResult>;
+	using FSkeletalMeshTask = UE::Tasks::TTask<FGenericGenerationResult>;
 	using FComponentTask = UE::Tasks::TTask<FGenericGenerationResult>;
 
 	/** First pass of the code generation process.
@@ -115,6 +116,7 @@ namespace UE::Mutable::Private
 		void Generate_ComponentEdit(const NodeComponentEdit*);
 		void Generate_ComponentSwitch(const NodeComponentSwitch*);
 		void Generate_ComponentVariation(const NodeComponentVariation*);
+		void Generate_SkeletalMeshNew(const NodeSkeletalMeshNew*);
 		void Generate_LOD(const NodeLOD*);
 		void Generate_ObjectNew(const NodeObjectNew*);
 		void Generate_ObjectGroup(const NodeObjectGroup*);

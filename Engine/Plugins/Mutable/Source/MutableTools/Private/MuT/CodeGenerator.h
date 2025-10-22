@@ -194,6 +194,18 @@ namespace UE::Mutable::Private
 			Ptr<ASTOp> BaseInstance;
 		};
 
+    	struct FSkeletalMeshGenerationOptions : public FGenericGenerationOptions
+    	{
+    		FSkeletalMeshGenerationOptions(const FGenericGenerationOptions& BaseOptions, const NodeComponentNew* InComponent)
+    		{
+    			Component = InComponent;
+    			State = BaseOptions.State;
+    			ActiveTags = BaseOptions.ActiveTags;
+    		}
+
+    		const NodeComponentNew* Component = nullptr;
+    	};
+    	
 		struct FLODGenerationOptions : public FGenericGenerationOptions
 		{
 			FLODGenerationOptions(const FGenericGenerationOptions& BaseOptions, int32 InLODIndex, const NodeComponentNew* InComponent)
@@ -847,7 +859,8 @@ namespace UE::Mutable::Private
     	
     	struct FSkeletalMeshGenerationResult
     	{
-    		Ptr<ASTOp> Op;
+    		Ptr<ASTOp> InstanceOp;
+    		Ptr<ASTOp> SkeletalMeshOp;
     	};
 
     	typedef TMap<FGeneratedCacheKey, FSkeletalMeshGenerationResult> FGeneratedSkeletalMeshesMap;
@@ -859,8 +872,9 @@ namespace UE::Mutable::Private
     	};
     	FGeneratedSkeletalMeshes GeneratedSkeletalMeshes;
     	
-    	void GenerateSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FGenericGenerationOptions&, const Ptr<const NodeSkeletalMesh>&);
-    	void GenerateSkeletalMesh_Parameter(FSkeletalMeshGenerationResult& OutResult, const FGenericGenerationOptions&, const NodeSkeletalMeshParameter*);
+    	void GenerateSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMesh>&);
+    	void GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshNew*);
+    	void GenerateSkeletalMesh_Parameter(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshParameter*);
     	
     	//-----------------------------------------------------------------------------------------
     	

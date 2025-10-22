@@ -3,6 +3,10 @@
 #include "GenerateMutableSourceSkeletalMesh.h"
 
 #include "GenerateMutableSource.h"
+#include "GenerateMutableSourceSurface.h"
+#include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshParameter.h"
@@ -21,17 +25,17 @@ namespace UE::Mutable::Private
 	
 		UCustomizableObjectNodeParameter* ParameterNode = CastChecked<UCustomizableObjectNodeParameter>(Pin->GetOwningNode());
 
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter> Result;
+		Ptr<NodeSkeletalMeshParameter> Result;
 
 		const FGuid NodeGUID = ParameterNode->NodeGuid;
-		if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter>* GeneratedSkeletalMeshParameter = GenerationContext.GeneratedSkeletalMeshParameters.Find(NodeGUID))
+		if (const Ptr<NodeSkeletalMeshParameter>* GeneratedSkeletalMeshParameter = GenerationContext.GeneratedSkeletalMeshParameters.Find(NodeGUID))
 		{
 			return GeneratedSkeletalMeshParameter->get();
 		}
 	
 		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(ParameterNode))
 		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter> SkeletalMeshNode = new UE::Mutable::Private::NodeSkeletalMeshParameter();
+			Ptr<NodeSkeletalMeshParameter> SkeletalMeshNode = new NodeSkeletalMeshParameter();
 
 			SkeletalMeshNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
 			SkeletalMeshNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
@@ -60,7 +64,94 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
-	
+
+	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+	{
+		UEdGraphNode* Node = Pin->GetOwningNode();
+		
+		if (const ICustomizableObjectNodeComponentMeshInterface* TypedComponentMesh = Cast<ICustomizableObjectNodeComponentMeshInterface>(Node))
+		{
+			Ptr<NodeSkeletalMeshNew> SkeletalMeshNode = new NodeSkeletalMeshNew();
+
+			int32 FirstLOD = -1;
+
+			const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
+			for (int32 CurrentLOD = 0; CurrentLOD < NumLODsInRoot; ++CurrentLOD)
+			{
+				GenerationContext.CurrentLOD = CurrentLOD;
+
+				if (!SkeletalMeshNode->LODs.IsValidIndex(CurrentLOD))
+				{
+					SkeletalMeshNode->LODs.Add(new NodeLOD());
+				}
+
+				Ptr<NodeLOD> LODNode = SkeletalMeshNode->LODs[CurrentLOD];
+
+				LODNode->SetMessageContext(&TypedComponentMesh);
+
+				const int32 NumLODs = TypedComponentMesh->GetLODPins().Num();
+
+				const bool bUseAutomaticLods = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
+				FirstLOD = (CurrentLOD < NumLODs) && (FirstLOD == INDEX_NONE || !bUseAutomaticLods) ? CurrentLOD : FirstLOD;
+
+				if (FirstLOD < 0)
+				{
+					continue;
+				}
+
+				if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent])
+				{
+					continue;
+				} 
+			
+				// Generate all relevant LODs for this object up until the current LODIndex.
+				for (int32 LODIndex = FirstLOD; LODIndex <= CurrentLOD; ++LODIndex)
+				{
+					if (!TypedComponentMesh->GetLODPins().IsValidIndex(LODIndex))
+					{
+						continue;
+					}
+					
+					const UEdGraphPin* LODPin = TypedComponentMesh->GetLODPins()[LODIndex].Get();
+					check(LODPin);
+					
+					GenerationContext.FromLOD = LODIndex;
+
+					TArray<UEdGraphPin*> ConnectedLODPins = FollowInputPinArray(*LODPin);
+
+					// Process non modifier nodes.
+					for (UEdGraphPin* const ChildNodePin : ConnectedLODPins)
+					{
+						// Modifiers are shared for all components and are processed per LOD and not component.
+						if (Cast<UCustomizableObjectNodeModifierBase>(ChildNodePin->GetOwningNode()))
+						{
+							FString Msg = FString::Printf(TEXT("The object has legacy modifier connections that cannot be generated. Their connections should be updated."));
+							GenerationContext.Log(FText::FromString(Msg), TypedComponentMesh->GetOwningNode(), EMessageSeverity::Warning);
+							continue;
+						}
+						
+						Ptr<NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ChildNodePin, GenerationContext);
+						LODNode->Surfaces.Add(SurfaceNode);
+					}
+				}
+			}
+
+			// Clear the context state for LODs
+			GenerationContext.CurrentLOD = 0;
+			GenerationContext.FromLOD = 0;
+
+			return SkeletalMeshNode;
+		}
+		
+		else
+		{
+			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
+		}
+
+		return {};
+	}
+
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMesh);
@@ -87,6 +178,19 @@ namespace UE::Mutable::Private
 			Result = GenerateMutableSourceSkeletalMeshParameter(Pin, GenerationContext);
 		}
 
+		else if (const UCustomizableObjectNodeComponentMesh* ComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshNew(Pin, GenerationContext);
+		}
+
+		else if (const UCustomizableObjectNodeComponentPassthroughMesh* ComponentPassthroughMesh = Cast<UCustomizableObjectNodeComponentPassthroughMesh>(Node))
+		{
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ComponentPassthroughMesh->SkeletalMeshPin.Get()))
+			{
+				Result = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+			}
+		}
+		
 		else
 		{
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);

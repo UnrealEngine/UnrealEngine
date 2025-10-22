@@ -30,6 +30,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	MeshIdRegistry = CustomizableObject.GetPrivate()->MeshIdRegistry;
 	ImageIdRegistry = CustomizableObject.GetPrivate()->ImageIdRegistry;
 	MaterialIdRegistry = CustomizableObject.GetPrivate()->MaterialIdRegistry;
+	SkeletalMeshIdRegistry = CustomizableObject.GetPrivate()->SkeletalMeshIdRegistry;
 	ExternalResourceProvider = InOperationData->ExternalResourceProvider;
 
 	Parameters = InOperationData->Parameters;

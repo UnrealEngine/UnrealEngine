@@ -30,6 +30,7 @@
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeScalarEnumParameter.h"
+#include "MuT/NodeSkeletalMeshNew.h"
 
 namespace UE::Mutable::Private
 {
@@ -184,6 +185,14 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeModifier::GetStaticType())
 		{
 			Generate_Modifier(static_cast<const NodeModifier*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshNew::GetStaticType())
+		{
+			Generate_SkeletalMeshNew(static_cast<const NodeSkeletalMeshNew*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshParameter::GetStaticType())
+		{
+			// Do nothing.
 		}
 		else
 		{
@@ -432,16 +441,7 @@ namespace UE::Mutable::Private
 
         CurrentComponent = InNode;
 
-		CurrentLOD = 0;
-		for (const Ptr<NodeLOD>& c : InNode->LODs)
-		{
-			if (c)
-			{
-				Generate_LOD(c.get());
-			}
-			++CurrentLOD;
-		}
-		CurrentLOD = -1;
+		Generate_Generic(InNode->SkeletalMesh.get());
 
 		CurrentComponent = nullptr;
 	}
@@ -452,16 +452,7 @@ namespace UE::Mutable::Private
 	{
 		CurrentComponent = InNode->GetParentComponentNew();
 
-		CurrentLOD = 0;
-		for (const Ptr<NodeLOD>& c : InNode->LODs)
-		{
-			if (c)
-			{
-				Generate_LOD(c.get());
-			}
-			++CurrentLOD;
-		}
-		CurrentLOD = -1;
+		Generate_Generic(InNode->SkeletalMesh.get());
 
 		CurrentComponent = nullptr;
 	}
@@ -493,6 +484,21 @@ namespace UE::Mutable::Private
 		}
 
 		CurrentNegativeTags = OldNegativeTags;
+	}
+
+	
+	void FirstPassGenerator::Generate_SkeletalMeshNew(const NodeSkeletalMeshNew* InNode)
+	{
+		CurrentLOD = 0;
+		for (const Ptr<NodeLOD>& c : InNode->LODs)
+		{
+			if (c)
+			{
+				Generate_LOD(c.get());
+			}
+			++CurrentLOD;
+		}
+		CurrentLOD = -1;
 	}
 
 

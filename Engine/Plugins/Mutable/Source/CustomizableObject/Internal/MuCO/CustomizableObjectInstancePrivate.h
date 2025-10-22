@@ -144,10 +144,7 @@ struct FCustomizableInstanceComponentData
 	/** Clothing PhysicsAssets required by the current generated instance. PhysicsAssets to be loaded and merged.*/
 	TArray<TPair<int32, int32>> ClothingPhysicsAssetsToStream;
 
-	/** Array of generated MeshIds per each LOD, used to decide if the mesh should be updated or not.
-	 *  Size == NumLODsAvailable
-	 *  LODs without mesh will be set to the maximum value of FResourceID (Max_uint64). */
-	TArray<UE::Mutable::Private::FMeshId> LastMeshIdPerLOD;
+	FComponentDescriptor LastComponentDescriptor;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;

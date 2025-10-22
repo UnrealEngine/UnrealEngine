@@ -134,6 +134,7 @@ namespace UE::Mutable::Private
 			LOD,
 
 			SkeletalMesh,
+			SkeletalMeshNew,
 			SkeletalMeshParameter,
 			
 			Component,

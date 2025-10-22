@@ -2687,29 +2687,6 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::ME_REFERENCE:
-		{
-			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
-
-			// We only convert references to meshes if indicated in the operation.
-			if (Args.ForceLoad)
-			{
-				check(Item.Stage == 0);
-
-				FExternalResourceId FullId;
-				FullId.ReferenceResourceId = Args.ID;
-
-				// TODO
-				int32 LODIndex = 0;
-				int32 SectionIndex = 0;
-				int32 MeshID = 0;
-
-				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, MeshID);
-			}
-
-			break;
-		}
-
 		case EOpType::IM_PIXELFORMAT:
 		{
 			if (Item.Stage == 1)

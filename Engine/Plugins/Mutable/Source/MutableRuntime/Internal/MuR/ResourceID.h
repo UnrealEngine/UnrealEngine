@@ -17,6 +17,8 @@ namespace UE::Mutable::Private
 		TMemoryTrackedArray<uint8> ParameterValuesBlob;
 		
 		bool operator==(const FGeneratedMeshKey&) const = default;
+
+		bool operator!=(const FGeneratedMeshKey&) const = default;
 	};
 
 	struct FGeneratedMeshData
@@ -40,7 +42,6 @@ namespace UE::Mutable::Private
 
 		bool operator==(const FGeneratedImageKey&) const = default;
 	};
-
 	
 	struct FGeneratedImageData
 	{
@@ -52,7 +53,7 @@ namespace UE::Mutable::Private
 
 	typedef TRegistry<FGeneratedImageKey, FGeneratedImageData> FImageIdRegistry;
 
-	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FImageId& Key);
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FImageId& Id);
 
 	// Material
 	struct FGeneratedMaterialKey
@@ -63,7 +64,6 @@ namespace UE::Mutable::Private
 
 		bool operator==(const FGeneratedMaterialKey&) const = default;
 	};
-
 	
 	struct FGeneratedMaterialData
 	{
@@ -75,5 +75,28 @@ namespace UE::Mutable::Private
 
 	typedef TRegistry<FGeneratedMaterialKey, FGeneratedMaterialData> FMaterialIdRegistry;
 
-	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FMaterialId& Key);
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FMaterialId& Id);
+
+
+	// SkeletalMesh
+	struct FGeneratedSkeletalMeshKey
+	{
+		OP::ADDRESS Address = 0;
+
+		TMemoryTrackedArray<uint8> ParameterValuesBlob;
+
+		bool operator==(const FGeneratedSkeletalMeshKey&) const = default;
+	};
+
+	struct FGeneratedSkeletalMeshData
+	{
+	};
+	
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedSkeletalMeshKey& Key);
+	
+	typedef TRegistry<FGeneratedSkeletalMeshKey, FGeneratedSkeletalMeshData>::FHandle FSkeletalMeshId;
+
+	typedef TRegistry<FGeneratedSkeletalMeshKey, FGeneratedSkeletalMeshData> FSkeletalMeshIdRegistry;
+
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FSkeletalMeshId& Id);
 }

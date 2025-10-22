@@ -61,6 +61,7 @@
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeModifierMeshTransformInMesh.h"
 #include "MuT/NodeModifierMeshTransformWithBone.h"
+#include "MuT/NodeSkeletalMeshNew.h"
 #include "Widgets/MutableExpanderArrow.h"
 
 class FExtender;
@@ -102,8 +103,8 @@ static const char* MutableNodeNames[] =
 	"MeshVariation",
 	"MeshReshape",
 	"MeshClipDeform",
-	"MeshParameter",
 	"MeshExternal",
+	"MeshSkeletalMeshBreak",
 
 	"Image",
 	"ImageConstant",
@@ -188,8 +189,9 @@ static const char* MutableNodeNames[] =
 	"LOD",
 
 	"SkeletalMesh",
+	"SkeletalMeshNew",
 	"SkeletalMeshParameter",
-	
+
 	"Component",
 	"ComponentNew",
 	"ComponentEdit",
@@ -554,22 +556,15 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNode->GetType() == UE::Mutable::Private::NodeComponentNew::GetStaticType())
 	{
 		UE::Mutable::Private::NodeComponentNew* ComponentVar = StaticCast<UE::Mutable::Private::NodeComponentNew*>(ParentNode);
-		for (int32 LODIndex = 0; LODIndex < ComponentVar->LODs.Num(); LODIndex++)
-		{
-			AddChildFunc(ComponentVar->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
-		}
-
+		AddChildFunc(ComponentVar->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
 		AddChildFunc(ComponentVar->OverlayMaterial.get(), TEXT("OVERLAY MATERIAL"));
 	}
 
 	else if (ParentNode->GetType() == UE::Mutable::Private::NodeComponentEdit::GetStaticType())
 	{
 		UE::Mutable::Private::NodeComponentEdit* ComponentVar = StaticCast<UE::Mutable::Private::NodeComponentEdit*>(ParentNode);
-		for (int32 LODIndex = 0; LODIndex < ComponentVar->LODs.Num(); LODIndex++)
-		{
-			AddChildFunc(ComponentVar->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
-		}
-		}
+		AddChildFunc(ComponentVar->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
+	}
 
 	else if (ParentNode->GetType() == UE::Mutable::Private::NodeComponentSwitch::GetStaticType())
 	{
@@ -581,6 +576,24 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeSkeletalMeshParameter::GetStaticType())
+	{
+		UE::Mutable::Private::NodeSkeletalMeshParameter* SkeletalMeshVar = StaticCast<UE::Mutable::Private::NodeSkeletalMeshParameter*>(ParentNode);
+		for (int32 RangeIndex = 0; RangeIndex < SkeletalMeshVar->Ranges.Num(); RangeIndex++)
+		{
+			AddChildFunc(SkeletalMeshVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
+		}
+	}
+	
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeSkeletalMeshNew::GetStaticType())
+	{
+		UE::Mutable::Private::NodeSkeletalMeshNew* SkeletalMeshVar = StaticCast<UE::Mutable::Private::NodeSkeletalMeshNew*>(ParentNode);
+		for (int32 LODIndex = 0; LODIndex < SkeletalMeshVar->LODs.Num(); LODIndex++)
+		{
+			AddChildFunc(SkeletalMeshVar->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
+		}
+	}
+	
 	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMeshConstant::GetStaticType())
 	{
 		UE::Mutable::Private::NodeMeshConstant* MeshConstantVar = StaticCast<UE::Mutable::Private::NodeMeshConstant*>(ParentNode);

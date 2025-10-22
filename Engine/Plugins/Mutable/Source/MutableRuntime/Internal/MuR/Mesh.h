@@ -214,10 +214,6 @@ namespace UE::Mutable::Private
 
 		/** The mesh is formatted to be used for wrapping projection */
 		ProjectWrappingFormat = 1 << 1,
-
-		/** The mesh is a reference to an external resource mesh and must be loaded when first referenced. */
-		IsResourceForceLoad = 1 << 3,
-
 	};
 
 
@@ -239,7 +235,7 @@ namespace UE::Mutable::Private
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static UE_API TSharedPtr<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr, bool bForceLoad);
+		static UE_API TSharedPtr<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr);
 
         /** Deep clone this mesh. */
         UE_API TSharedPtr<FMesh> Clone() const;
@@ -263,9 +259,6 @@ namespace UE::Mutable::Private
 
 		/** Return true if this is a reference to an engine image. */
 		UE_API bool IsReference() const;
-
-		/** If true, this is a reference that must be resolved at compile time. */
-		UE_API bool IsForceLoad() const;
     	
 		/** Mesh references can actually reference a morphed mesh. In that case you can set and get the morph with these functions. */
 		UE_API void SetReferencedMorph(const FString& MorphName);
@@ -441,7 +434,7 @@ namespace UE::Mutable::Private
 		TArray<TStrongObjectPtr<USkeletalMesh>> SkeletalMeshes;
 
 		/** Passthrough Id or TStrongObjectPtr. */
-		TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
+		TPassthroughObjectPtr<USkeletalMesh> PassthroughObject; // TODO GMT It should not be a TPassthroughObject but instead directly UObject.
 
 		/** If the mesh is a reference the referenced morph name is stored here. Otherwise it is an empty string. */
 		FString ReferencedMorph;

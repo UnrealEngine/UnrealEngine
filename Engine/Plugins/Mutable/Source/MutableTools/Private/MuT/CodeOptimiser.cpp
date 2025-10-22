@@ -414,7 +414,7 @@ namespace UE::Mutable::Private
 			Model->GetPrivate()->Program.States.Add(state);
 
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
-			System->GetPrivate()->BeginBuild(Model, nullptr, nullptr, nullptr);
+			System->GetPrivate()->BeginBuild(Model, nullptr, nullptr, nullptr, nullptr);
 
 			// Calculate the value and replace this op by a constant
 			switch( DataType )
@@ -606,7 +606,6 @@ namespace UE::Mutable::Private
 						break;
 					}
 
-					case EOpType::ME_REFERENCE:
 					case EOpType::IM_REFERENCE:
 						// If we are in a reference-resolution optimization phase, then the ops are not special.
 						if (Pass < 2)
@@ -789,19 +788,11 @@ namespace UE::Mutable::Private
 
 					}
 
-					if (SubgraphType == EOpType::ME_REFERENCE
-						||
-						SubgraphType == EOpType::ME_CONSTANT)
+					if (SubgraphType == EOpType::ME_CONSTANT)
 					{
 						PASSTHROUGH_ID MeshID = PASSTHROUGH_ID_INVALID;
 						FString MeshMorph;
-						if (SubgraphType == EOpType::ME_REFERENCE)
-						{
-							bIsReference = true;
-							const ASTOpReferenceResource* Typed = static_cast<const ASTOpReferenceResource*>(SubgraphRoot.get());
-							MeshID = Typed->ID;
-						}
-						else if (SubgraphType == EOpType::ME_CONSTANT)
+						if (SubgraphType == EOpType::ME_CONSTANT)
 						{
 							const ASTOpConstantResource* Typed = static_cast<const ASTOpConstantResource*>(SubgraphRoot.get());
 							const FMesh* Value = static_cast<const FMesh*>(Typed->GetValue().Get());

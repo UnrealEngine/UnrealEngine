@@ -2893,16 +2893,8 @@ TSharedPtr<UE::Mutable::Private::FMesh> GenerateMutableSkeletalMesh(FMutableSour
 		return MutableMesh;
 	}
 
-	// At some point we will want all meshes to be references at compile-time. For now, just create the actual pass-through meshes.
-	if (Source.bIsPassthrough)
-	{
-		MutableMesh = GenerateMeshConstant(Source, GenerationContext);
-	}
-	else
-	{
-		Source.bOnlyConnectedLOD = bOnlyConnectedLOD;
-		MutableMesh = ConvertSkeletalMeshToMutable(Source, LODIndexConnected, SectionIndexConnected, GenerationContext, CurrentNode);
-	}
+	Source.bOnlyConnectedLOD = bOnlyConnectedLOD;
+	MutableMesh = ConvertSkeletalMeshToMutable(Source, LODIndexConnected, SectionIndexConnected, GenerationContext, CurrentNode);
 
 	if (MutableMesh)
 	{

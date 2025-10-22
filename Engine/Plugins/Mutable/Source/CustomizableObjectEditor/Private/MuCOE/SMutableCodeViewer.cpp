@@ -1692,13 +1692,22 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 	case UE::Mutable::Private::EOpType::IN_ADDSTRING:
 	case UE::Mutable::Private::EOpType::IN_ADDCOMPONENT:
 	case UE::Mutable::Private::EOpType::IN_ADDSURFACE:
+	case UE::Mutable::Private::EOpType::IN_ADDSKELETALMESH:
 	{
 		UE::Mutable::Private::OP::InstanceAddArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(InParentAddress);
 		AddOpFunc(Args.instance, TEXT("instance "));
 		AddOpFunc(Args.value, TEXT("value "));
 		break;
 	}
-		
+
+	case UE::Mutable::Private::EOpType::IN_ADDMATERIAL:
+	{
+		UE::Mutable::Private::OP::InstanceAddMaterialArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddMaterialArgs>(InParentAddress);
+		AddOpFunc(Args.Instance, TEXT("instance "));
+		AddOpFunc(Args.Material, TEXT("material "));
+		break;
+	}
+	
 	case UE::Mutable::Private::EOpType::IM_COMPOSE:
 	{
 		UE::Mutable::Private::OP::ImageComposeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageComposeArgs>(InParentAddress);
@@ -2854,7 +2863,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	UE::Mutable::Private::FSettings Settings;
 	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
 
-	System->GetPrivate()->BeginBuild(MutableModel, Object->GetPrivate()->MeshIdRegistry, Object->GetPrivate()->ImageIdRegistry, Object->GetPrivate()->MaterialIdRegistry);
+	System->GetPrivate()->BeginBuild(MutableModel, Object->GetPrivate()->MeshIdRegistry, Object->GetPrivate()->ImageIdRegistry, Object->GetPrivate()->MaterialIdRegistry, Object->GetPrivate()->SkeletalMeshIdRegistry);
 	
 	switch (OperationDataType)
 	{

@@ -152,7 +152,8 @@ UEdGraphPin* UCustomizableObjectNodeSkeletalMeshParameter::GetMeshPin(const int3
 	{
 		if (const UCustomizableObjectNodeSkeletalMeshParameterPinDataSection* PinData = Cast<UCustomizableObjectNodeSkeletalMeshParameterPinDataSection>(GetPinData(*Pin)))
 		{
-			if (PinData->GetSectionIndex() == SectionIndex)
+			if (PinData->GetLODIndex() == LODIndex &&
+				PinData->GetSectionIndex() == SectionIndex)
 			{
 				return Pin;
 			}

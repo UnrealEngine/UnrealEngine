@@ -345,6 +345,9 @@ namespace UE::Mutable::Private
         //! Add all LODs to an instance. This operation can only appear once in a model.
         IN_ADDLOD,
 
+    	//! Add a Skeletal Mesh to an instance.
+		IN_ADDSKELETALMESH,
+
 		//! Add extension data to an instance
 		IN_ADDEXTENSIONDATA,
 

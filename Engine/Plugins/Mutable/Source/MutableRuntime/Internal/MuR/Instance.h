@@ -74,6 +74,8 @@ namespace UE::Mutable::Private
 
 		FMaterialId OverlayMaterialId;
 
+		FSkeletalMeshId SkeletalMeshId;
+
 		TArray<FInstanceLOD, TInlineAllocator<1>> LODs;
 	};
 
@@ -246,10 +248,12 @@ namespace UE::Mutable::Private
         //! \param StringIndex Index of the string, from 0 to GetStringCount()-1
         UE_API FName GetStringName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const;
 
+		UE_API FSkeletalMeshId GetSkeletalMeshId(int32 ComponentIndex) const;
+		
 		//! Get the index of the overlay material.
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		UE_API FMaterialId GetOverlayMaterialId(int32 ComponentIndex) const;
-
+		
 		UE_API FMaterialId GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
 		//! Get the number of ExtensionData values in a component
@@ -280,6 +284,8 @@ namespace UE::Mutable::Private
 		int32 AddString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
 
 		void SetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FMaterialId& MaterialId);
+
+		void SetSkeletalMeshId(int32 ComponentIndex, const FSkeletalMeshId& SkeletalMeshId);
 
 		void SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId);
 

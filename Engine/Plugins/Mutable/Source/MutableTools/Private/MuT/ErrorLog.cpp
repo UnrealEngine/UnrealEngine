@@ -334,6 +334,7 @@ namespace UE::Mutable::Private
         TEXT("IN_ADDSURFACE    "),
         TEXT("IN_ADDCOMPONENT  "),
         TEXT("IN_ADDLOD        "),
+        TEXT("IN_ADDSKELETALMESH"),
 		TEXT("IN_ADDEXTENSIDATA"),
 		TEXT("IN_ADDOVERLAYMATERIAL"),
 		TEXT("IN_ADDMATERIAL   "),

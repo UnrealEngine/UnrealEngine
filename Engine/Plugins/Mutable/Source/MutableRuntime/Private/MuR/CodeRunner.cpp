@@ -1109,6 +1109,55 @@ namespace UE::Mutable::Private
         		break;
         	}
 
+		case EOpType::IN_ADDSKELETALMESH:
+        	{
+        		OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
+        		switch (Item.Stage)
+        		{
+        		case 0:
+        			{
+        				AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.instance, Item),
+							FScheduledOp(Args.value, Item));
+						
+        				break;
+        			}
+
+        		case 1:
+        			{
+        				TSharedPtr<const FInstance> InInstance;
+        				if (Args.instance)
+        				{
+        					InInstance = LoadInstance(FCacheAddress(Args.instance, Item));
+        				}
+
+        				TSharedPtr<FInstance> Instance;
+        				if (InInstance)
+        				{
+        					Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+        				}
+        				else
+        				{
+        					Instance = MakeShared<FInstance>();
+        				}
+
+
+        				if (Args.value)
+        				{
+        					FSkeletalMeshId SkeletalMeshId = System->WorkingMemoryManager.GetSkeletalMeshId(Model, InParams, Args.RelevantParametersListIndex, Args.value);
+        					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
+        				}
+						
+        				StoreInstance( Item, Instance);
+        				break;
+        			}
+
+        		default:
+        			unimplemented();
+        		}
+
+        		break;
+        	}
         	
         default:
 			check(false);
@@ -1223,36 +1272,7 @@ namespace UE::Mutable::Private
 
         switch (type)
         {
-
-		case EOpType::ME_REFERENCE:
-		{
-			OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
-			switch (Item.Stage)
-			{
-			case 0:
-			{
-				TSharedPtr<FMesh> Result;
-				if (Args.ForceLoad)
-				{
-					// This should never be reached because it should have been caught as a Task in IssueOp
-					check(false);
-				}
-				else
-				{
-					TPassthroughObjectPtr<USkeletalMesh> ExternalObject = FindPassthrough<USkeletalMesh>(Args.ID);
-					Result = FMesh::CreateAsReference(ExternalObject, false);
-				}
-				StoreMesh(Item, Result);
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
-
+        
         case EOpType::ME_APPLYLAYOUT:
         {
 			OP::MeshApplyLayoutArgs Args = Program.GetOpArgs<OP::MeshApplyLayoutArgs>(Item.At);
@@ -6799,6 +6819,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_ADDIMAGE:
         case EOpType::IN_ADDMATERIAL:
         case EOpType::IN_ADDOVERLAYMATERIAL:
+    	case EOpType::IN_ADDSKELETALMESH:
             RunCode_InstanceAddResource(Item, InModel, pParams);
             break;
 

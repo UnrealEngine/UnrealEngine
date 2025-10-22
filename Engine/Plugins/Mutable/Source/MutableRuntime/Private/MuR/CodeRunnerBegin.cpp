@@ -1204,6 +1204,55 @@ namespace UE::Mutable::Private
 		            break;
 		        }
 				
+			case EOpType::IN_ADDSKELETALMESH:
+				{
+					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
+					switch (Item.Stage)
+					{
+					case 0:
+						{
+							PushOp(FScheduledOpInline(Item, 1));
+							PushOp(FScheduledOpInline(Args.instance, Item));
+							PushOp(FScheduledOpInline(Args.value, Item));
+							
+							break;
+						}
+
+					case 1:
+						{
+							TSharedPtr<const FInstance> InInstance;
+							if (Args.instance)
+							{
+								InInstance = LoadInstance(Args.instance);
+							}
+
+							TSharedPtr<FInstance> Instance;
+							if (InInstance)
+							{
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+							}
+							else
+							{
+								Instance = MakeShared<FInstance>();
+							}
+							
+							if (Args.value)
+							{
+								FSkeletalMeshId SkeletalMeshId = System.GetPrivate()->WorkingMemoryManager.GetSkeletalMeshId(Model, Params.Get(), Args.RelevantParametersListIndex, Args.value);
+								Instance->SetSkeletalMeshId(0, SkeletalMeshId);
+							}
+							
+							StoreInstance( Item, Instance);
+							break;
+						}
+
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
+				
 			case EOpType::IN_ADDEXTENSIONDATA:
 				{
 					OP::InstanceAddExtensionDataArgs Args = Program.GetOpArgs<OP::InstanceAddExtensionDataArgs>(Item.At);
@@ -1627,20 +1676,7 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
-				
-			case EOpType::ME_REFERENCE:
-				{
-					OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
-
-					if (!Args.ForceLoad) // Not a passthrough. Only happens with None optimization.
-					{
-						GetMemory().CurrentPassthroughObjectLoader->Add<USkeletalMesh>(Args.ID);
-					}
-
-					StoreNone(Item);
-					break;
-				}
-
+			
 			case EOpType::ME_APPLYLAYOUT:
 				{
 					OP::MeshApplyLayoutArgs Args = Program.GetOpArgs<OP::MeshApplyLayoutArgs>(Item.At);

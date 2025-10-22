@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
+#include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
 
@@ -22,7 +22,7 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeComponent> Parent;
 
-	public:
+		Ptr<NodeSkeletalMeshNew> SkeletalMesh;
 
 		// Node interface
 		virtual const FNodeType* GetType() const override { return GetStaticType(); }

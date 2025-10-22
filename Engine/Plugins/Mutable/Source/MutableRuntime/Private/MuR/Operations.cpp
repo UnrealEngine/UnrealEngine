@@ -152,6 +152,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Instance,		},	// IN_ADDSURFACE
 		{ EDataType::Instance,		},	// IN_ADDCOMPONENT
 		{ EDataType::Instance,		},	// IN_ADDLOD
+		{ EDataType::Instance,		},	// IN_ADDSKELETALMESH
 		{ EDataType::Instance,		},	// IN_ADDEXTENSIONDATA
 		{ EDataType::Instance,		},	// IN_ADDOVERLAYMATERIAL
 		{ EDataType::Instance,		},	// IN_ADDMATERIAL
@@ -901,6 +902,16 @@ namespace UE::Mutable::Private
 
 			break;
 		}
+
+        case EOpType::IN_ADDSKELETALMESH:
+        {
+        	const OP::InstanceAddArgs Args = program.GetOpArgs<OP::InstanceAddArgs>(at);
+
+        	f(Args.instance);
+        	f(Args.value);
+
+        	break;
+        }
 
         //-------------------------------------------------------------------------------------
         case EOpType::LA_PACK:

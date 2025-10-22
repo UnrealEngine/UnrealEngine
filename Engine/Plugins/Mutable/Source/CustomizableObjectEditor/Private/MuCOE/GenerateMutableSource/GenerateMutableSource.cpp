@@ -1770,51 +1770,22 @@ TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 		return nullptr;
 	}
 
-	bool bForceLoad = false;
-	bool bIsCompileTime = false;
-	if (!Source.bIsPassthrough)
-	{
-		bForceLoad = true;
-		// TODO: For now, even in none, we turn them into compile-time references, since runtime meshes are not
-		// supported yet.
-		//if (GenerationContext.CompilationContext->Options.OptimizationLevel == 0)
-		//{
-		//	bIsCompileTime = false;
-		//}
-		//else
-		{
-			bIsCompileTime = true;
-		}
-	}
-
 	UE::Mutable::Private::PASSTHROUGH_ID Id;
 
-	if (Source.bIsPassthrough)
-	{
-		Id = GenerationContext.AddPassthroughObject(*Source.Mesh);
-	}
-	else if (bIsCompileTime)
-	{
-		FMutableGraphGenerationContext::FGeneratedReferencedMesh InvalidEntry;
-		InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
+	FMutableGraphGenerationContext::FGeneratedReferencedMesh InvalidEntry;
+	InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
 
-		FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Source, InvalidEntry);
-		int32 Num = GenerationContext.CompileTimeMeshMap.Num();
+	FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Source, InvalidEntry);
+	int32 Num = GenerationContext.CompileTimeMeshMap.Num();
 
-		if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
-		{
-			Entry->ID = Num - 1;
-		}
-
-		Id = Entry->ID;
-	}
-	else
+	if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
 	{
-		Id = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
-		unimplemented();
+		Entry->ID = Num - 1;
 	}
 
-	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<USkeletalMesh>(Id), bForceLoad); // TODO GMT If bIsCompileTime it should not create a TPassthroughObjectPtr since it is not a Passthrough
+	Id = Entry->ID;
+
+	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<USkeletalMesh>(Id));
 	return Result;
 }
 

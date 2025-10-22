@@ -1970,6 +1970,8 @@ public:
 
 	TSharedRef<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry = MakeShared<UE::Mutable::Private::FMaterialIdRegistry>();
 
+	TSharedRef<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry = MakeShared<UE::Mutable::Private::FSkeletalMeshIdRegistry>();
+
 	TSharedPtr<UE::Mutable::Private::FModel> SerializedModel;
 	
 	// See UCustomizableObjectSystem::LockObject. Must only be modified from the game thread

@@ -456,6 +456,10 @@ struct FInstanceUpdateData
 		/** Overlay material. Only one per mesh, if any. */
 		UE::Mutable::Private::FMaterialId OverlayMaterialId;
 		TSharedPtr<const UE::Mutable::Private::FMaterial> OverlayMaterial;
+
+		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
+		
+		TSharedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
 	};
 
 	TArray<FComponent> Components;
@@ -519,6 +523,13 @@ struct FInstanceUpdateData
 		SkeletonsPerInstanceComponent.Empty();
 		ExtendedInputPins.Empty();
 	}
+};
+
+
+struct FComponentDescriptor
+{
+	TArray<UE::Mutable::Private::FMeshId> MeshDescriptors;
+	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshDescriptor;
 };
 
 
@@ -626,6 +637,7 @@ public:
 	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
 
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
@@ -662,15 +674,12 @@ public:
 	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 
 private:
-
-	/** Mutable Meshes required for each component. Outermost index is the object component index, inner index is the LOD. */
-	TArray<TArray<UE::Mutable::Private::FMeshId>> MeshDescriptors;
+	TArray<FComponentDescriptor> ComponentDescriptors;
 
 public:
-
-	void InitMeshDescriptors(int32 Size);
-	const TArray<TArray<UE::Mutable::Private::FMeshId>>& GetMeshDescriptors() const;
-	TArray<UE::Mutable::Private::FMeshId>* GetMeshDescriptors(FCustomizableObjectComponentIndex Index);
+	void InitComponentDescriptors(int32 Size);
+	const TArray<FComponentDescriptor>& GetComponentDescriptors() const;
+	FComponentDescriptor* GetComponentDescriptor(FCustomizableObjectComponentIndex Index);
 
 	/** Used to know if the updated instances' meshes are different from the previous ones. 
 	  * The index of the array is the instance component's index.

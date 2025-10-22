@@ -29,6 +29,7 @@ struct FMutableUpdateMeshContext
 	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
 	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
+	TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 	TSharedPtr<const UE::Mutable::Private::FParameters> Parameters;
 

@@ -2,6 +2,7 @@
 
 #include "MuT/CodeGenerator.h"
 
+#include "ASTOpAddSkeletalMesh.h"
 #include "Containers/Array.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -574,44 +575,27 @@ namespace UE::Mutable::Private
 
 	void CodeGenerator::GenerateComponent_New(const FComponentGenerationOptions& Options, FGenericGenerationResult& Result, const NodeComponentNew* InNode)
 	{
-		TArray<FLODTask> LODTasks;
-		LODTasks.Reserve(InNode->LODs.Num());
+		FSkeletalMeshGenerationResult SkeletalMeshResult;
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
+		GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMesh.get());
 
-		// Launch tasks for each lod, making sure each LOD depends on the previous one.
-		FLODTask LastLODTask;
-		for (int32 LODIndex = 0; LODIndex < InNode->LODs.Num(); ++LODIndex)
-		{
-			if (const NodeLOD* LODNode = InNode->LODs[LODIndex].get())
-			{
-				FLODGenerationOptions LODOptions(Options, LODIndex, InNode );
-				
-				bool bWasEmpty = false;
-				LastLODTask = GenerateLOD(LODOptions, LODNode, LastLODTask);
-				LODTasks.Add(LastLODTask);
-			}
-		}
+		Ptr<ASTOpAddSkeletalMesh> AddSkeletalMeshOp = new ASTOpAddSkeletalMesh();
+		AddSkeletalMeshOp->Instance = SkeletalMeshResult.InstanceOp;
+		AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
+		
+		Ptr<ASTOp> LastInstOp = AddSkeletalMeshOp;
 
 		// Launch the task that generates the component
 		// There could be more concurrency here, but it doesn't look like it is relevant yet.
 		FComponentTask ComponentTask = LocalPipe.Launch(TEXT("MutableComponentNew"),
 			[
-				LODTasks, InNode, Options,
+				LastInstOp, InNode, Options,
 				this
 			]
 			() mutable
 			{
 				FGenericGenerationResult Result;
-
-				// Create the expression for each component in this object
-				Ptr<ASTOpAddLOD> LODsOp = new ASTOpAddLOD();
-				for (FLODTask& LODTask : LODTasks)
-				{
-					FGenericGenerationResult LODResult = LODTask.GetResult();
-					LODsOp->lods.Emplace(LODsOp, LODResult.Op);
-				}
-
-				Ptr<ASTOp> LastInstOp = LODsOp;
-
+					
 				if (Ptr<NodeMaterial> MaterialNode = InNode->OverlayMaterial)
 				{
 					Ptr<ASTOpAddMaterial> AddOverlayMaterialOp = new ASTOpAddMaterial();
@@ -661,9 +645,7 @@ namespace UE::Mutable::Private
 				}
 
 				return Result;
-			},
-			LODTasks
-			);
+			});
 
 		// Sync point: we currently don't support task-based generation beyond components so we wait here.
 		// Otherwise we could return the component task to be chained with higher level tasks.

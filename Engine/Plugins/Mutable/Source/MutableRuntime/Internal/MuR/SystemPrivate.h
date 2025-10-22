@@ -591,6 +591,10 @@ namespace UE::Mutable::Private
 					MeshResults[DataTypeIndex].Value = nullptr;
 					break;
 
+				case EDataType::SkeletalMesh:
+					SkeletalMeshResults[DataTypeIndex] = nullptr;
+					break;
+
 				case EDataType::Instance:
 					InstanceResults[DataTypeIndex] = nullptr;
 					break;
@@ -1337,7 +1341,9 @@ namespace UE::Mutable::Private
 		FImageId GetImageId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
 
     	FMaterialId GetMaterialId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
-    	
+
+    	FSkeletalMeshId GetSkeletalMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
+
 		/** Maximum working memory that mutable should be using. */
 		int64 BudgetBytes = 0;
 
@@ -1361,6 +1367,8 @@ namespace UE::Mutable::Private
 		TSharedPtr<FImageIdRegistry> CurrentImageIdRegistry;
 
     	TSharedPtr<FMaterialIdRegistry> CurrentMaterialIdRegistry;
+
+    	TSharedPtr<FSkeletalMeshIdRegistry> CurrentSkeletalMeshIdRegistry;
 
     	/** Only valid in initial generation. We can not load UObjects while streaming. */
     	TSharedPtr<FPassthroughObjectLoader> CurrentPassthroughObjectLoader;
@@ -1628,6 +1636,14 @@ namespace UE::Mutable::Private
 
 			return Result;
 		}
+
+
+    	/** */
+    	[[nodiscard]] TSharedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From)
+		{
+			return CurrentInstanceCache->GetSkeletalMesh(From);
+		}
+    	
 
 		/** */
 		[[nodiscard]] TSharedPtr<const FImage> LoadImage(const FCacheAddress& From, bool bTakeOwnership = false)
@@ -1918,16 +1934,20 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+				case EDataType::SkeletalMesh:
+				{
+					CurrentInstanceCache->SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
+					break;
+				}
+
 				case EDataType::Layout:
 				{
-					TSharedPtr<const FLayout> Value = CurrentInstanceCache->LayoutResults[Data.DataTypeIndex];
 					CurrentInstanceCache->LayoutResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
 				case EDataType::Instance:
 				{
-					TSharedPtr<const FInstance> Value = CurrentInstanceCache->InstanceResults[Data.DataTypeIndex];
 					CurrentInstanceCache->InstanceResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
@@ -1976,16 +1996,20 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+				case EDataType::SkeletalMesh:
+				{
+					CurrentInstanceCache->SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
+					break;
+				}
+
 				case EDataType::Layout:
 				{
-					TSharedPtr<const FLayout> Value = CurrentInstanceCache->LayoutResults[Data.DataTypeIndex];
 					CurrentInstanceCache->LayoutResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
 				case EDataType::Instance:
 				{
-					TSharedPtr<const FInstance> Value = CurrentInstanceCache->InstanceResults[Data.DataTypeIndex];
 					CurrentInstanceCache->InstanceResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
@@ -2106,7 +2130,8 @@ namespace UE::Mutable::Private
 		MUTABLERUNTIME_API void BeginBuild(const TSharedPtr<const FModel>&,
 			const TSharedPtr<FMeshIdRegistry>&,
 			const TSharedPtr<FImageIdRegistry>&,
-			const TSharedPtr<FMaterialIdRegistry>&);
+			const TSharedPtr<FMaterialIdRegistry>&,
+			const TSharedPtr<FSkeletalMeshIdRegistry>&);
     	
 		MUTABLERUNTIME_API void EndBuild();
 

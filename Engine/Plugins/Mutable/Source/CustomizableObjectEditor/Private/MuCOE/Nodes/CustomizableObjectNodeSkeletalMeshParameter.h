@@ -89,6 +89,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
 	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
+
+	UPROPERTY()
+	FEdGraphPinReference PassthroughPin;
 };
 
 #undef UE_API

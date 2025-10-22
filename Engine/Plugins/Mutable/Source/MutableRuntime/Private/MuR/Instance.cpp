@@ -319,12 +319,21 @@ namespace UE::Mutable::Private
         return NAME_None;
     }
 
+	
+	FSkeletalMeshId FInstance::GetSkeletalMeshId(int32 ComponentIndex) const
+	{
+    	check(Components.IsValidIndex(ComponentIndex));
+    	return Components[ComponentIndex].SkeletalMeshId;
+	}
+
+	
 	FMaterialId FInstance::GetOverlayMaterialId(int32 ComponentIndex) const
 	{
 		check(Components.IsValidIndex(ComponentIndex));
 		return Components[ComponentIndex].OverlayMaterialId;
 	}
 
+	
 	FMaterialId FInstance::GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
 	{
 		check(Components.IsValidIndex(ComponentIndex));
@@ -527,6 +536,17 @@ namespace UE::Mutable::Private
 		
 		Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].MaterialId = MaterialId;
 	}
+
+	
+	void FInstance::SetSkeletalMeshId(int32 ComponentIndex, const FSkeletalMeshId& SkeletalMeshId)
+    {
+    	while (ComponentIndex >= Components.Num())
+    	{
+    		AddComponent();
+    	}
+
+    	Components[ComponentIndex].SkeletalMeshId = SkeletalMeshId;
+    }
 
 
 	void FInstance::SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId)

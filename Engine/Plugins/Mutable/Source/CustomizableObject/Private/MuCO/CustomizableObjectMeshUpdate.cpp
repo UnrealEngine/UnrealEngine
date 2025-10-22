@@ -53,6 +53,7 @@ FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
 	OperationData->MeshIdRegistry = InMesh->MeshIdRegistry;
 	OperationData->ImageIdRegistry = InMesh->ImageIdRegistry;
 	OperationData->MaterialIdRegistry = InMesh->MaterialIdRegistry;
+	OperationData->SkeletalMeshIdRegistry = InMesh->SkeletalMeshIdRegistry;
 	OperationData->ExternalResourceProvider = InMesh->ExternalResourceProvider;
 	OperationData->State = InMesh->State;
 
@@ -254,6 +255,7 @@ namespace impl
 			OperationData->MeshIdRegistry,
 			OperationData->ImageIdRegistry,
 			OperationData->MaterialIdRegistry,
+			OperationData->SkeletalMeshIdRegistry,
 			OperationData->State,
 			LODMask);
 		

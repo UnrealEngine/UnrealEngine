@@ -593,23 +593,23 @@ const FInstanceUpdateData::FComponent* FUpdateContextPrivate::GetComponentUpdate
 }
 
 
-void FUpdateContextPrivate::InitMeshDescriptors(int32 Size)
+void FUpdateContextPrivate::InitComponentDescriptors(int32 Size)
 {
-	MeshDescriptors.SetNum(Size);
+	ComponentDescriptors.SetNum(Size);
 }
 
 
-const TArray<TArray<UE::Mutable::Private::FMeshId>>& FUpdateContextPrivate::GetMeshDescriptors() const
+const TArray<FComponentDescriptor>& FUpdateContextPrivate::GetComponentDescriptors() const
 {
-	return MeshDescriptors;
+	return ComponentDescriptors;
 }
 
 
-TArray<UE::Mutable::Private::FMeshId>* FUpdateContextPrivate::GetMeshDescriptors(FCustomizableObjectComponentIndex Index)
+FComponentDescriptor* FUpdateContextPrivate::GetComponentDescriptor(FCustomizableObjectComponentIndex Index)
 {
-	if (MeshDescriptors.IsValidIndex(Index.GetValue()))
+	if (ComponentDescriptors.IsValidIndex(Index.GetValue()))
 	{
-		return &MeshDescriptors[Index.GetValue()];
+		return &ComponentDescriptors[Index.GetValue()];
 	}
 	return nullptr;
 }
@@ -2664,6 +2664,7 @@ namespace impl
 				OperationData->MeshIdRegistry,
 				OperationData->ImageIdRegistry,
 				OperationData->MaterialIdRegistry,
+				OperationData->SkeletalMeshIdRegistry,
 				OperationData->GetCapturedDescriptor().GetState(),
 				UE::Mutable::Private::FSystem::AllLODs);
 
@@ -2693,17 +2694,22 @@ namespace impl
 				FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
 				const FName ComponentName = OperationData->ComponentNames[ObjectComponentIndex.GetValue()];
 
-				Component.LODCount = OperationData->NumLODsAvailable[ComponentName];
-				if (!Component.LODCount)
-				{
-					// It happens in degenerated cases with empty components.
-					continue;
-				}
+				Component.SkeletalMeshId = Instance->GetSkeletalMeshId(InstanceComponentIndex);
+
+				UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FSkeletalMesh>> Task = OperationData->MutableSystem->GetSkeletalMesh(OperationData->InstanceID, Component.SkeletalMeshId, UE::Mutable::Private::EMeshContentFlags::AllFlags);
+				Component.SkeletalMesh = Task.GetResult(); // TODO GMT Remove. We can do this since now FSkeletalMesh will always be passthrough.
 
 				Component.OverlayMaterialId = Instance->GetOverlayMaterialId(InstanceComponentIndex);
 				if (Component.OverlayMaterialId)
 				{
 					GetMaterialOverrideComponent.Add(InstanceComponentIndex);
+				}
+
+				Component.LODCount = OperationData->NumLODsAvailable[ComponentName];
+				if (!Component.LODCount)
+				{
+					// It happens in degenerated cases with empty components.
+					continue;
 				}
 				
 				const uint8 FirstResidentLOD = OperationData->FirstResidentLOD[ComponentName];
@@ -3530,6 +3536,7 @@ namespace impl
 		Operation->MeshIdRegistry = ObjectPrivate->MeshIdRegistry;
 		Operation->ImageIdRegistry = ObjectPrivate->ImageIdRegistry;
 		Operation->MaterialIdRegistry = ObjectPrivate->MaterialIdRegistry;
+		Operation->SkeletalMeshIdRegistry = ObjectPrivate->SkeletalMeshIdRegistry;
 
 		UE::Tasks::FTask CacheRuntimeTexturesEvent = UE::Tasks::MakeCompletedTask<void>();
 
@@ -3689,6 +3696,7 @@ namespace impl
 				Operation->MeshIdRegistry,
 				Operation->ImageIdRegistry,
 				Operation->MaterialIdRegistry,
+				Operation->SkeletalMeshIdRegistry,
 				Operation->GetCapturedDescriptor().GetState(),
 				UE::Mutable::Private::FSystem::AllLODs);
 			
@@ -3697,22 +3705,22 @@ namespace impl
 		
 		FixLODs(Operation);
 		
-		Operation->InitMeshDescriptors(Operation->NumObjectComponents);
+		Operation->InitComponentDescriptors(Operation->NumObjectComponents);
 
 		const TMap<FName, uint8>& NumLODsAvailable = Operation->NumLODsAvailable;
 
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Operation->NumInstanceComponents; ++InstanceComponentIndex)
 		{
 			FCustomizableObjectComponentIndex ObjectComponentIndex(Operation->MutableInstance->GetComponentId(InstanceComponentIndex));
-			TArray<UE::Mutable::Private::FMeshId>* MeshId = Operation->GetMeshDescriptors(ObjectComponentIndex);
-			check(MeshId);
+			FComponentDescriptor* ComponentDescriptor = Operation->GetComponentDescriptor(ObjectComponentIndex);
+			check(ComponentDescriptor);
 
-			if (!MeshId)
+			if (!ComponentDescriptor)
 			{
 				continue;
 			}
 
-			MeshId->Init({}, MAX_MESH_LOD_COUNT);
+			ComponentDescriptor->MeshDescriptors.Init({}, MAX_MESH_LOD_COUNT);
 
 			const FName& ComponentName = Operation->ComponentNames[ObjectComponentIndex.GetValue()];
 
@@ -3722,15 +3730,15 @@ namespace impl
 
 			for (int32 LODIndex = FirstLOD; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
 			{
-				(*MeshId)[LODIndex] = Operation->MutableInstance->GetMeshId(InstanceComponentIndex, LODIndex);
+				ComponentDescriptor->MeshDescriptors[LODIndex] = Operation->MutableInstance->GetMeshId(InstanceComponentIndex, LODIndex);
 			}
 		}
 
 		if (Operation->bUseMeshCache)
 		{
-			for (const TArray<UE::Mutable::Private::FMeshId>& MeshId : Operation->GetMeshDescriptors())
+			for (const FComponentDescriptor& ComponentDescriptor : Operation->GetComponentDescriptors())
 			{
-				if (UCustomizableObjectSkeletalMesh* CachedMesh = ObjectPrivate->MeshCache.Get(MeshId))
+				if (UCustomizableObjectSkeletalMesh* CachedMesh = ObjectPrivate->MeshCache.Get(ComponentDescriptor.MeshDescriptors))
 				{
 					Operation->Objects.Emplace(CachedMesh);
 				}

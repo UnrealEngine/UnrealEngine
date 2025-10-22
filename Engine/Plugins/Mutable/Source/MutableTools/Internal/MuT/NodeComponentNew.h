@@ -4,7 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
+#include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeMaterial.h"
@@ -23,8 +23,8 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeMaterial> OverlayMaterial;
 
-	public:
-
+		Ptr<NodeSkeletalMesh> SkeletalMesh;
+		
 		//-----------------------------------------------------------------------------------------
         // Node interface
 		//-----------------------------------------------------------------------------------------		

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SkeletalMesh.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/Instance.h"
@@ -158,6 +159,7 @@ namespace UE::Mutable::Private
 			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
 			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+			const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
 			int32 StateIndex,
 			uint32 LodMask);
 
@@ -167,6 +169,7 @@ namespace UE::Mutable::Private
 			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
 			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+			const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
 			int32 InStateIndex,
 			uint32 InLodMask);
 		
@@ -180,8 +183,10 @@ namespace UE::Mutable::Private
 		//! the image will still contain a minimum number of mips specified at model compile time.
 		UE_API UE::Tasks::TTask<TSharedPtr<const FImage>> GetImage(FInstance::FID InstanceID, const FImageId& ImageId, int32 MipsToSkip = 0, int32 LOD = 0);
 
-        //! Only valid between BeginUpdate and EndUpdate
+		//! Only valid between BeginUpdate and EndUpdate
 		UE_API UE::Tasks::TTask<TSharedPtr<const FMesh>> GetMesh(FInstance::FID InstanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
+		
+		UE_API UE::Tasks::TTask<TSharedPtr<const FSkeletalMesh>> GetSkeletalMesh(FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags MeshContentFilter);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
@@ -194,7 +199,7 @@ namespace UE::Mutable::Private
 		UE_API TSharedPtr<const FImage> GetImageInline(FInstance::FID InstanceID, const FImageId& ImageId, int32 MipsToSkip = 0, int32 LOD = 0);
 
         //! Only valid between BeginUpdate and EndUpdate
-		UE_API TSharedPtr<const FMesh> GetMeshInline(FInstance::FID InstanceID, const FImageId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
+		UE_API TSharedPtr<const FMesh> GetMeshInline(FInstance::FID InstanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
 		
 		UE_API UE::Tasks::TTask<TSharedPtr<const FMaterial>> GetMaterial(FInstance::FID InstanceID, const FMaterialId& MaterialId);
 		

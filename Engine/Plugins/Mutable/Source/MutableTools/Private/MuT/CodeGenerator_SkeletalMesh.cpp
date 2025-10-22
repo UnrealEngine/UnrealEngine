@@ -10,7 +10,7 @@
 
 namespace UE::Mutable::Private
 {
-    void CodeGenerator::GenerateSkeletalMesh(FSkeletalMeshGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeSkeletalMesh>& Node)
+    void CodeGenerator::GenerateSkeletalMesh(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const Ptr<const NodeSkeletalMesh>& Node)
 	{
     	if (!Node)
     	{
@@ -32,10 +32,13 @@ namespace UE::Mutable::Private
     		}
 	    }
 
-
 	    // Generate for each different type of node
 		switch (Node->GetType()->Type)
 		{
+	    case Node::EType::SkeletalMeshNew:
+			GenerateSkeletalMesh_New(Result, Options, static_cast<const NodeSkeletalMeshNew*>(Node.get()));
+			break;
+
 		case Node::EType::SkeletalMeshParameter:
 			GenerateSkeletalMesh_Parameter(Result, Options, static_cast<const NodeSkeletalMeshParameter*>(Node.get()));
 			break;
@@ -52,7 +55,46 @@ namespace UE::Mutable::Private
 	}
 
 
-	void CodeGenerator::GenerateSkeletalMesh_Parameter(FSkeletalMeshGenerationResult& Result, const FGenericGenerationOptions& Options, const NodeSkeletalMeshParameter* Node)
+    void CodeGenerator::GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshNew* Node)
+    {
+    	TArray<FLODTask> LODTasks;
+    	LODTasks.Reserve(Node->LODs.Num());
+    	
+    	// Launch tasks for each lod, making sure each LOD depends on the previous one.
+    	FLODTask LastLODTask;
+    	for (int32 LODIndex = 0; LODIndex < Node->LODs.Num(); ++LODIndex)
+    	{
+    		if (const NodeLOD* LODNode = Node->LODs[LODIndex].get())
+    		{
+    			FLODGenerationOptions LODOptions(Options, LODIndex, Options.Component);
+				
+    			bool bWasEmpty = false;
+    			LastLODTask = GenerateLOD(LODOptions, LODNode, LastLODTask);
+    			LODTasks.Add(LastLODTask);
+    		}
+    	}
+
+    	// Create the expression for each component in this object
+    	Ptr<ASTOpAddLOD> LODsOp = new ASTOpAddLOD();
+    	for (FLODTask& LODTask : LODTasks)
+    	{
+    		if (WaitCallback.IsSet())
+			{
+				while (!LODTask.IsCompleted())
+				{
+					WaitCallback();
+				}
+			}
+			
+    		FGenericGenerationResult LODResult = LODTask.GetResult();
+    		LODsOp->lods.Emplace(LODsOp, LODResult.Op);
+    	}
+
+    	Result.InstanceOp = LODsOp;
+    }
+
+
+    void CodeGenerator::GenerateSkeletalMesh_Parameter(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshParameter* Node)
 	{
 		Ptr<ASTOpParameter> op;
 
@@ -90,6 +132,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		Result.Op = op;
+		Result.SkeletalMeshOp = op;
 	}
 }

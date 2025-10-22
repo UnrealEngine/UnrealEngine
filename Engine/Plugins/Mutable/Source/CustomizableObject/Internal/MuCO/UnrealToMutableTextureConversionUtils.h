@@ -92,10 +92,7 @@ struct FMutableSourceMeshData
 	TSoftObjectPtr<UStreamableRenderAsset> TableReferenceSkeletalMesh;
 
 	FName Component = NAME_None;
-
-	/** */
-	bool bIsPassthrough = false;
-
+	
 	/** Required for SurfaceMetadataID */
 
 	FMutableSourceSurfaceMetadata Metadata;

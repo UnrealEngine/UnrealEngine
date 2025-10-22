@@ -750,24 +750,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMesh_Constant);
 
 		TSharedPtr<FMesh> Mesh = Node->Value;
-
-		// True passthrough?
-		if (Mesh && Mesh->IsReference() && !Mesh->IsForceLoad())
-		{
-			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
-			ReferenceOp->Type = EOpType::ME_REFERENCE;
-			ReferenceOp->ID = Mesh->PassthroughObject.GetId();
-			ReferenceOp->bForceLoad = false;
-
-			FMeshGenerationResult Result;
-			Result.BaseMeshOp = ReferenceOp;
-			Result.MeshOp = ReferenceOp;
-
-			// We won't be able to do anything with the passthrough mesh at compile time.
-			//check(InOptions.OverrideLayouts.IsEmpty());
-			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
-		}
-
+		
 		if (!Mesh)
 		{
 			Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
@@ -795,7 +778,7 @@ namespace UE::Mutable::Private
 		TSharedPtr< TSharedPtr<FMesh> > ResolveMesh = MakeShared<TSharedPtr<FMesh>>();
 
 		// Compile-time reference? Add task to resolve as requisite.
-		if (Mesh->IsReference() && Mesh->IsForceLoad())
+		if (Mesh->IsReference())
 		{
 			PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
 
@@ -1391,7 +1374,7 @@ namespace UE::Mutable::Private
 		TSharedPtr<FMesh> Mesh = Node->ReferenceMesh;
 		if (Mesh)
 		{
-			if (Mesh->IsReference() && Mesh->IsForceLoad())
+			if (Mesh->IsReference())
 			{
 				PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
 
@@ -1407,9 +1390,10 @@ namespace UE::Mutable::Private
 		}
 
 		FSkeletalMeshGenerationResult SkeletalMeshResult;
-		GenerateSkeletalMesh(SkeletalMeshResult, StaticOptions, Node->SkeletalMeshParameter);
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions(StaticOptions, nullptr);
+		GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, Node->SkeletalMeshParameter);
 
-		Ptr<ASTOp> SkeletalMeshParameter = SkeletalMeshResult.Op;
+		Ptr<ASTOp> SkeletalMeshParameter = SkeletalMeshResult.SkeletalMeshOp;
 		
 		// Local pipe because we call GenerateRange in there.
 		FMeshTask MeshParamTask = this->LocalPipe.Launch(TEXT("MutableMeshParameter"),

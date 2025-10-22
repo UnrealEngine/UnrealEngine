@@ -2,6 +2,7 @@
 
 #include "GenerateMutableSourceComponent.h"
 
+#include "GenerateMutableSourceSkeletalMesh.h"
 #include "Factories/FbxMeshImportData.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 
@@ -25,92 +26,16 @@
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
-#include "MuT/NodeLOD.h"
 #include "MuT/NodeScalar.h"
-#include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMaterialConstant.h"
 
 #include "Rendering/SkeletalMeshLODModel.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Interfaces/ITargetPlatform.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
-
-/** Generate LOD pins of the given NodeComponentBase (NodeComponent, NodeComponentExtend...).
- * @param TypedComponentMesh Given component node.
- * @param NodeComponent Core node to connect LOD generated pins. */
-void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& GenerationContext, const ICustomizableObjectNodeComponentMeshInterface& TypedComponentMesh, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> NodeComponent)
-{
-	int32 FirstLOD = -1;
-
-	const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
-	for (int32 CurrentLOD = 0; CurrentLOD < NumLODsInRoot; ++CurrentLOD)
-	{
-		GenerationContext.CurrentLOD = CurrentLOD;
-
-		if (!NodeComponent->LODs.IsValidIndex(CurrentLOD))
-		{
-			NodeComponent->LODs.Add(new UE::Mutable::Private::NodeLOD());
-		}
-
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = NodeComponent->LODs[CurrentLOD];
-
-		LODNode->SetMessageContext(&TypedComponentMesh);
-
-		const int32 NumLODs = TypedComponentMesh.GetLODPins().Num();
-
-		const bool bUseAutomaticLods = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
-		FirstLOD = (CurrentLOD < NumLODs) && (FirstLOD == INDEX_NONE || !bUseAutomaticLods) ? CurrentLOD : FirstLOD;
-
-		if (FirstLOD < 0)
-		{
-			continue;
-		}
-
-		if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent])
-		{
-			continue;
-		} 
-	
-		// Generate all relevant LODs for this object up until the current LODIndex.
-		for (int32 LODIndex = FirstLOD; LODIndex <= CurrentLOD; ++LODIndex)
-		{
-			if (!TypedComponentMesh.GetLODPins().IsValidIndex(LODIndex))
-			{
-				continue;
-			}
-			
-			const UEdGraphPin* LODPin = TypedComponentMesh.GetLODPins()[LODIndex].Get();
-			check(LODPin);
-			
-			GenerationContext.FromLOD = LODIndex;
-
-			TArray<UEdGraphPin*> ConnectedLODPins = FollowInputPinArray(*LODPin);
-
-			// Process non modifier nodes.
-			for (UEdGraphPin* const ChildNodePin : ConnectedLODPins)
-			{
-				// Modifiers are shared for all components and are processed per LOD and not component.
-				if (Cast<UCustomizableObjectNodeModifierBase>(ChildNodePin->GetOwningNode()))
-				{
-					FString Msg = FString::Printf(TEXT("The object has legacy modifier connections that cannot be generated. Their connections should be updated."));
-					GenerationContext.Log(FText::FromString(Msg), TypedComponentMesh.GetOwningNode(), EMessageSeverity::Warning);
-					continue;
-				}
-				
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ChildNodePin, GenerationContext);
-				LODNode->Surfaces.Add(SurfaceNode);
-			}
-		}
-	}
-
-	// Clear the context state for LODs
-	GenerationContext.CurrentLOD = 0;
-	GenerationContext.FromLOD = 0;
-}
 
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
@@ -169,7 +94,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		GenerationContext.CurrentMeshComponent = ComponentName;
 		GenerationContext.CurrentAutoLODStrategy = TypedComponentMesh->AutoLODStrategy;
 		
-		GenerateMutableSourceComponentMesh(GenerationContext, *TypedComponentMesh, NodeComponentNew);
+		NodeComponentNew->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
 
 		GenerationContext.CurrentMeshComponent = {};
 		GenerationContext.CurrentAutoLODStrategy = {};
@@ -212,7 +137,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 				TypedParentComponentMesh->AutoLODStrategy :
 				TypedComponentMeshExtend->AutoLODStrategy;
 			
-			GenerateMutableSourceComponentMesh(GenerationContext, *TypedComponentMeshExtend, NodeComponentEdit);
+			NodeComponentEdit->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshNew(Pin, GenerationContext);
 
 			GenerationContext.CurrentMeshComponent = {};
 			GenerationContext.CurrentAutoLODStrategy = {};
@@ -237,35 +162,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
 			return nullptr;
 		}
-
-		if (TypedComponentPassthroughMesh->SkeletalMesh.IsNull())
-		{
-			FString Msg = FString::Printf(TEXT("No mesh set for component node."));
-			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
-			return nullptr;
-		}
 		
-		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GenerationContext.LoadObject(TSoftObjectPtr<USkeletalMesh>(TypedComponentPassthroughMesh->SkeletalMesh)));
-		if (!SkeletalMesh)
-		{
-			FString Msg = FString::Printf(TEXT("Only SkeletalMeshes are supported in this node, for now."));
-			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
-			return nullptr;
-		}
-
-		// Create the referenced mesh node.
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> MeshNode;
-		{
-			MeshNode = new UE::Mutable::Private::NodeMeshConstant();
-
-			FMutableSourceMeshData Source;
-			Source.Mesh = SkeletalMesh;
-			Source.bIsPassthrough = true;
-			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, 0, 0, {}, GenerationContext, Node, false);
-
-			MeshNode->Value = MutableMesh;
-		}
-
 		// Create the component node
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> ComponentNode = new UE::Mutable::Private::NodeComponentNew;
 		if (GenerationContext.ComponentNames.Contains(ComponentName))
@@ -274,53 +171,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
 		}
 		ComponentNode->Id = GenerationContext.ComponentNames.Add(ComponentName);
-
-		// Create a LOD for each pass-through mesh LOD.
-		const FSkeletalMeshModel* Model = SkeletalMesh->GetImportedModel();
-		int32 SkeletalMeshLODCount = Model->LODModels.Num();
-		for (int32 LODIndex=0; LODIndex<SkeletalMeshLODCount; ++LODIndex)
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = new UE::Mutable::Private::NodeLOD;
-			ComponentNode->LODs.Add(LODNode);
-
-			const FSkeletalMeshLODModel& LODModel = Model->LODModels[LODIndex];
-			int32 SectionCount = LODModel.Sections.Num();
-			for (int32 SectionIndex = 0; SectionIndex < SectionCount; ++SectionIndex)
-			{
-				// Is there a pin in the unreal node for this section?
-				if (UEdGraphPin* InMaterialPin = TypedComponentPassthroughMesh->GetMaterialPin(LODIndex,SectionIndex))
-				{
-					if (UEdGraphPin* ConnectedMaterialPin = FollowInputPin(*InMaterialPin))
-					{
-						GenerationContext.ComponentMeshOverride = MeshNode;
-					
-						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> SurfaceNode = GenerateMutableSourceSurface(ConnectedMaterialPin, GenerationContext);
-						LODNode->Surfaces.Add(SurfaceNode);
-
-						GenerationContext.ComponentMeshOverride = nullptr;
-					}
-					else
-					{
-						// Add an empty surface node anyway.
-						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfaceNode = new UE::Mutable::Private::NodeSurfaceNew;
-						SurfaceNode->Mesh = MeshNode;
-						SurfaceNode->SurfaceGuid = GenerationContext.GetNodeIdUnique(TypedComponentPassthroughMesh);
-						LODNode->Surfaces.Add(SurfaceNode);
-					}
-				}
-				else
-				{
-					// The SKM has changed but the node has not been refreshed
-					// This may happen if the node was saved without pins but with a SKM set (old bug)
-					
-					// Add an empty surface node anyway.
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfaceNode = new UE::Mutable::Private::NodeSurfaceNew;
-					SurfaceNode->Mesh = MeshNode;
-					SurfaceNode->SurfaceGuid = GenerationContext.GetNodeIdUnique(TypedComponentPassthroughMesh);
-					LODNode->Surfaces.Add(SurfaceNode);
-				}
-			}
-		}
+		ComponentNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
 
 		GenerationContext.CurrentMeshComponent = FName();
 		Result = ComponentNode;

@@ -43,16 +43,11 @@ TSharedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 }
 
 
-TSharedPtr<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr,  bool bForceLoad)
+TSharedPtr<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr)
 {
 	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
 	Result->PassthroughObject = PasstroughObjectPtr;
-
-	if (bForceLoad)
-	{
-		EnumAddFlags(Result->Flags, EMeshFlags::IsResourceForceLoad);
-	}
-
+	
 	return Result;
 }
 
@@ -60,12 +55,6 @@ TSharedPtr<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletal
 bool FMesh::IsReference() const
 {
 	return PassthroughObject.IsValid();
-}
-
-
-bool FMesh::IsForceLoad() const
-{
-	return EnumHasAnyFlags(Flags, EMeshFlags::IsResourceForceLoad);
 }
 	
 

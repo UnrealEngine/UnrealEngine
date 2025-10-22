@@ -239,6 +239,7 @@ namespace UE::Mutable::Private
                                      const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 									 const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
 									 const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+									 const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
 									 int32 InStateIndex,
                                      uint32 InLodMask)
     {
@@ -264,6 +265,7 @@ namespace UE::Mutable::Private
 		m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
+    	m_pD->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
     	
     	
 		OP::ADDRESS RootAt = LiveInstance->Model->GetPrivate()->Program.States[InStateIndex].Root;
@@ -283,7 +285,8 @@ namespace UE::Mutable::Private
     	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = nullptr;
     	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = nullptr;
     	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = nullptr;
-    	
+    	m_pD->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = nullptr;
+
 		return Result;
 	}
 
@@ -293,6 +296,7 @@ namespace UE::Mutable::Private
 		const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
 		const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+		const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
 		int32 InStateIndex,
 		uint32 InLodMask)
     {
@@ -319,6 +323,7 @@ namespace UE::Mutable::Private
     	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
+    	m_pD->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
 
 		FProgram& Program = LiveInstance->Model->GetPrivate()->Program;
 
@@ -383,7 +388,8 @@ namespace UE::Mutable::Private
     	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = nullptr;
     	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = nullptr;
     	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = nullptr;
-    	
+    	m_pD->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = nullptr;
+
 		return Result;
 	}
 
@@ -648,7 +654,8 @@ namespace UE::Mutable::Private
 
 	}	
 
-    TSharedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, const FImageId& MeshId, EMeshContentFlags MeshContentFilter)
+	
+    TSharedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
@@ -742,6 +749,75 @@ namespace UE::Mutable::Private
 					if (!Runner->bUnrecoverableError)
 					{
 						Result = SystemPrivate->WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, ExecutionOptions), true);
+					}
+					
+						SystemPrivate->WorkingMemoryManager.EndRunnerThread();
+						SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+						SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+					
+						return Result;
+					},
+					UE::Tasks::Prerequisites(RunnerCompletionEvent),
+					UE::Tasks::ETaskPriority::Inherit,
+					UE::Tasks::EExtendedTaskPriority::Inline);
+    }
+
+
+	UE::Tasks::TTask<TSharedPtr<const FSkeletalMesh>> FSystem::GetSkeletalMesh(FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
+    {
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
+		
+		if (!SkeletalMeshId)
+		{
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FSkeletalMesh>>(new FSkeletalMesh());
+		}
+		
+		// Find the live instance
+		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceID);
+		check(LiveInstance);
+		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
+		m_pD->WorkingMemoryManager.BeginRunnerThread();
+		
+		OP::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
+			
+		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
+		{
+			m_pD->WorkingMemoryManager.EndRunnerThread();
+			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FSkeletalMesh>>(new FSkeletalMesh());
+		}
+	
+		uint8 ExecutionOptions = static_cast<uint8>(SkeletalMeshContentFilter);
+		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
+				m_pD->Settings,
+				m_pD, 
+				EExecutionStrategy::MinimizeMemory, 
+				LiveInstance->Model, 
+				LiveInstance->OldParameters.Get(), 
+				RootAddress, 
+				FSystem::AllLODs, 
+				ExecutionOptions, 
+				0, 
+				FScheduledOp::EType::Full,
+				LiveInstance->ExternalResourceProvider);
+		
+		constexpr bool bForceInlineExecution = false;
+		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
+
+		return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshResultTask"),
+				[SystemPrivate = m_pD, Runner, RootAddress, ExecutionOptions]() -> TSharedPtr<const FSkeletalMesh>
+				{
+					TSharedPtr<const FSkeletalMesh> Result;
+
+					SystemPrivate->bUnrecoverableError = Runner->bUnrecoverableError;
+					if (!Runner->bUnrecoverableError)
+					{
+						Result = SystemPrivate->WorkingMemoryManager.LoadSkeletalMesh(FCacheAddress(RootAddress, 0, ExecutionOptions));
 					}
 					
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
@@ -1051,7 +1127,8 @@ namespace UE::Mutable::Private
 	void FSystem::Private::BeginBuild(const TSharedPtr<const FModel>& InModel,
 		const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
-		const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry)
+		const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+		const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry)
 	{
 		// We don't have a FLiveInstance, let's create the memory
 		// \TODO: There is no clear moment to remove this... EndBuild?
@@ -1063,6 +1140,7 @@ namespace UE::Mutable::Private
     	WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
     	WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
+    	WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
     	
 		// Ensure the model cache has been created
 		WorkingMemoryManager.FindOrAddModelCache(InModel);
@@ -1079,6 +1157,7 @@ namespace UE::Mutable::Private
     	WorkingMemoryManager.CurrentMeshIdRegistry = nullptr;
     	WorkingMemoryManager.CurrentImageIdRegistry = nullptr;
     	WorkingMemoryManager.CurrentMaterialIdRegistry = nullptr;
+    	WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = nullptr;
 	}
 
 
@@ -2285,4 +2364,15 @@ namespace UE::Mutable::Private
 
     	return CurrentMaterialIdRegistry->Add(NewKey, {});
     }
+
+	
+	FSkeletalMeshId FWorkingMemoryManager::GetSkeletalMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+	{
+    	FGeneratedSkeletalMeshKey NewKey;
+    	NewKey.Address = RootAt;
+
+    	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
+
+    	return CurrentSkeletalMeshIdRegistry->Add(NewKey, {});
+	}
 }

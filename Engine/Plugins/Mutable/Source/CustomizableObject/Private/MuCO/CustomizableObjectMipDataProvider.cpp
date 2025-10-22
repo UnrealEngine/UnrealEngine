@@ -146,6 +146,7 @@ namespace Impl
 				OperationData->UpdateContext->MeshIdRegistry,
 				OperationData->UpdateContext->ImageIdRegistry,
 				OperationData->UpdateContext->MaterialIdRegistry,
+				OperationData->UpdateContext->SkeletalMeshIdRegistry,
 				OperationData->UpdateContext->State,
 				LODMask);
 			
