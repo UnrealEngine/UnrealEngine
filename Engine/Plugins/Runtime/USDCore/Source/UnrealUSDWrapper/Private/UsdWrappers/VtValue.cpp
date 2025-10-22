@@ -819,6 +819,8 @@ namespace UE
 	void FVtValue::Set(const T& Value)
 	{
 #if USE_USD_SDK
+		FScopedUsdAllocs UsdAllocs;
+
 		pxr::VtValue& VtValue = GetUsdValue();
 
 		if constexpr (std::is_same_v<T, int64>)

@@ -6940,6 +6940,8 @@ bool UsdUtils::GetPointInstancerTransforms(
 
 void UsdUtils::GetPointInstancerInstancesData(const pxr::UsdPrim& Prim, FUsdPointInstancerInstancesData& InstancesData)
 {
+	FScopedUsdAllocs Allocs;
+
 	pxr::UsdGeomPointInstancer PointInstancer(Prim);
 	if (!PointInstancer)
 	{
