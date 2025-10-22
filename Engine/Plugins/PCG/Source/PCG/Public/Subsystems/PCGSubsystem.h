@@ -111,6 +111,9 @@ public:
 
 	UE_API void SetConstructionScriptSourceComponent(UPCGComponent* InComponent);
 	UE_API bool RemoveAndCopyConstructionScriptSourceComponent(AActor* InComponentOwner, FName InComponentName, UPCGComponent*& OutSourceComponent);
+
+	/** Returns true if the Component is being unloaded through World Partition editor unloading or if the level the component is part of is being removed from world */
+	UE_API bool IsComponentBeingUnloaded(UActorComponent* InActorComponent) const;
 #endif
 
 	UE_API APCGWorldActor* GetPCGWorldActor();
@@ -372,6 +375,10 @@ private:
 	UE_API void SetChainedDispatchToLocalComponents(bool bInChainedDispatch);
 
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
+	void OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld);
+	void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
+	void OnLoadedActorRemovedFromLevelPreEvent(const TArray<AActor*>& InActors);
+	void OnLoadedActorRemovedFromLevelPostEvent(const TArray<AActor*>& InActors);
 #endif // WITH_EDITOR
 	
 private:
@@ -413,6 +420,8 @@ private:
 	PCG::FLock PCGWorldActorLock;
 
 #if WITH_EDITOR
+	int32 NumLevelUnloadingActors = 0;
+
 	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;
 	TMap<TObjectKey<AActor>, FConstructionScriptSourceComponents> PerActorConstructionScriptSourceComponents;
 

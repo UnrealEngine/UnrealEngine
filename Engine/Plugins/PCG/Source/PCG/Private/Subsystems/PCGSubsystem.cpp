@@ -217,6 +217,15 @@ void UPCGSubsystem::Deinitialize()
 		GEditor->OnPreviewPlatformChanged().RemoveAll(this);
 		GEditor->OnPreviewFeatureLevelChanged().RemoveAll(this);
 	}
+
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		// Unregister persistent level events
+		OnLevelRemovedFromWorld(World->PersistentLevel, World);
+
+		FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+		FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
+	}
 #endif
 
 	Super::Deinitialize();
@@ -256,6 +265,16 @@ void UPCGSubsystem::PostInitialize()
 	{
 		GEditor->OnPreviewPlatformChanged().AddUObject(this, &UPCGSubsystem::OnPreviewPlatformChanged);
 		GEditor->OnPreviewFeatureLevelChanged().AddUObject(this, &UPCGSubsystem::OnPreviewFeatureLevelChanged);
+	}
+
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		// Register persistent level events
+		OnLevelAddedToWorld(World->PersistentLevel, World);
+
+		// Listen for sub-levels being added/removed to register per-level events (ex: Level Instances)
+		FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UPCGSubsystem::OnLevelAddedToWorld);
+		FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UPCGSubsystem::OnLevelRemovedFromWorld);
 	}
 #endif
 }
@@ -1949,6 +1968,61 @@ void UPCGSubsystem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNew
 	{
 		RuntimeGenScheduler->OnObjectsReplaced(InOldToNewInstances);
 	}
+}
+
+void UPCGSubsystem::OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld)
+{
+	if (InLevel && InWorld == GetWorld())
+	{
+		InLevel->OnLoadedActorRemovedFromLevelPreEvent.AddUObject(this, &UPCGSubsystem::OnLoadedActorRemovedFromLevelPreEvent);
+		InLevel->OnLoadedActorRemovedFromLevelPostEvent.AddUObject(this, &UPCGSubsystem::OnLoadedActorRemovedFromLevelPostEvent);
+	}
+}
+
+void UPCGSubsystem::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
+{
+	if (InLevel && InWorld == GetWorld())
+	{
+		InLevel->OnLoadedActorRemovedFromLevelPreEvent.RemoveAll(this);
+		InLevel->OnLoadedActorRemovedFromLevelPostEvent.RemoveAll(this);
+	}
+}
+
+void UPCGSubsystem::OnLoadedActorRemovedFromLevelPreEvent(const TArray<AActor*>& InActors)
+{
+	check(IsInGameThread());
+	++NumLevelUnloadingActors;
+}
+
+void UPCGSubsystem::OnLoadedActorRemovedFromLevelPostEvent(const TArray<AActor*>& InActors)
+{
+	check(IsInGameThread());
+	check(NumLevelUnloadingActors > 0);
+	--NumLevelUnloadingActors;
+}
+
+bool UPCGSubsystem::IsComponentBeingUnloaded(UActorComponent* InComponent) const
+{
+	// World Partition actor unload
+	if (NumLevelUnloadingActors > 0)
+	{
+		return true;
+	}
+
+	// Sub-level being removed 
+	ULevel* OuterLevel = InComponent ? InComponent->GetTypedOuter<ULevel>() : nullptr;
+	if (OuterLevel && OuterLevel->bIsBeingRemoved)
+	{
+		return true;
+	}
+
+	// World being unloaded (map change)
+	if (UWorld* World = GetWorld(); World && World->IsBeingCleanedUp())
+	{
+		return true;
+	}
+
+	return false;
 }
 
 void UPCGSubsystem::OnPCGGraphCancelled(UPCGComponent* InComponent)

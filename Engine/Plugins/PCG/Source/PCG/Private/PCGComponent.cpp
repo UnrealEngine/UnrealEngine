@@ -1952,27 +1952,29 @@ void UPCGComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UPCGComponent::OnUnregister()
 {
 #if WITH_EDITOR
-	// Track that we were unregistered through loading to avoid clean up
-	bUnregisteredThroughLoading = UE::GetIsEditorLoadingPackage();
-
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
+		// Track if Component got unregistered through unloading (not property changes / blueprint construction)
+		bUnregisteredThroughLoading = Subsystem->IsComponentBeingUnloaded(this);
+
 		if (!PCGHelpers::IsRuntimeOrPIE())
 		{
 			Subsystem->CancelGeneration(this);
 		}
 
 		Subsystem->OnPCGComponentUnregistered.Broadcast(IsValidChecked(this) ? this : nullptr);
+
+		// If Original Component is managed by runtime and being unloaded, unregister immediatly so that runtime generated Local components also get cleaned up. (BeginDestroy is too late)
+		if (bUnregisteredThroughLoading && IsManagedByRuntimeGenSystem() && !IsLocalComponent())
+		{
+			Subsystem->UnregisterPCGComponent(this, /*bForce=*/true);
+		}
 	}
 
-	// We shouldn't cleanup resources in OnUnregister in most cases.
+	// We shouldn't cleanup resources in OnUnregister in most persistent cases.
 	// This specific case is to handle World Partition unloading of actors where our actor might have a PCG Component which generated some Preview Resources.
 	// In this case we do want to release those resources and the actors they might hold on to. If we don't those actors become orphaned and we might end up with duplicates when reloading the component.
-	if (PCGComponent::CVarDeletePreviewResourcesWhenUnloading.GetValueOnAnyThread() &&
-		CurrentEditingMode == EPCGEditorDirtyMode::Preview && // We have preview resources
-		UE::GetIsEditorLoadingPackage() && // We are loading (we don't want to release resources if we are getting unregistered outside of a loading scope)
-		(!IsCreatedByConstructionScript() || !GIsReconstructingBlueprintInstances) && // But not inside a construction script
-		(GetWorld() && GetWorld()->IsPartitionedWorld())) // and in a Partitioned World because if not the preview resources will get unloaded with us (no partial unloading of levels)
+	if (bUnregisteredThroughLoading && PCGComponent::CVarDeletePreviewResourcesWhenUnloading.GetValueOnAnyThread() && CurrentEditingMode == EPCGEditorDirtyMode::Preview)
 	{
 		TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
 		for (UPCGManagedResource* ManagedResource : GeneratedResources)
