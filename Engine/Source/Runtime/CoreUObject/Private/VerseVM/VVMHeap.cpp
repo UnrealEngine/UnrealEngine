@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMHeap.h"
 #include "Async/UniqueLock.h"
+#include "AutoRTFM.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -296,6 +297,8 @@ void FHeap::RunCollectionCycle(FIOContext Context)
 
 void FHeap::RunPreMarking(FIOContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
+
 	V_DIE_UNLESS(State == EState::Idle);
 
 	TimeOfPreMarking = FPlatformTime::Seconds();
@@ -492,6 +495,8 @@ void FHeap::CancelTermination()
 
 bool FHeap::AttemptToTerminate(FIOContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
+
 	using namespace UE;
 	V_DIE_IF(bIsTerminated);
 	V_DIE_UNLESS(State == EState::Marking);

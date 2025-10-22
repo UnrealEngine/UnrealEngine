@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Async/EventCount.h"
+#include "AutoRTFM/Defines.h"
 #include "Containers/Set.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -62,7 +63,7 @@ inline uint32 GetTypeHash(const FVerseSample& Sample)
 // - TODO: No longer assume a single mutator. Maybe this is OK in a UEFN context, but it quickly becomes
 //   not OK if we end up running the VM with multiple mutators
 // - TODO: Redact non-user visible callstacks
-struct FSamplingProfiler final : FRunnable
+struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 {
 	COREUOBJECT_API void Start();
 	void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }

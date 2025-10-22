@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Misc/ScopeExit.h"
 #include "VVMContextImpl.h"
 #include "VVMHeap.h"
@@ -202,10 +203,10 @@ struct FIOContext : FContext
 	// Create the context for this thread and run some code in it without heap access. You can only have one
 	// context created per thread.
 	template <typename TFunc>
-	static decltype(auto) Create(const TFunc& Func, EContextHeapRole HeapRole = EContextHeapRole::Mutator);
+	static decltype(auto) Create(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func, EContextHeapRole HeapRole = EContextHeapRole::Mutator);
 
 	template <typename TFunc>
-	void AcquireAccess(const TFunc& Func) const;
+	void AcquireAccess(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func) const;
 
 	// Create the context for this thread, and enable manual stack scanning.
 	// Makes sense in places like the UE game thread that manage their own GC marking without conservative stack.
@@ -226,13 +227,13 @@ struct FIOContext : FContext
 
 	// Wait until the target context runs the given function. If that context doesn't have access, the action
 	// runs immediately and on the calling thread.
-	COREUOBJECT_API void PairHandshake(FContext Context, TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
+	COREUOBJECT_API void PairHandshake(FContext Context, AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
 
 	// Wait until all currently running contexts run the given function. For contexts that don't have access,
 	// the action runs immediately and on the calling thread. Also calls the function for the calling thread.
 	//
 	// The soft handshake is the basis for the Verse concurrent GC.
-	COREUOBJECT_API void SoftHandshake(TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
+	COREUOBJECT_API void SoftHandshake(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
 
 	// This is the structured stop-the-world API. Threads are stopped before HandshakeAction runs and resumed
 	// after it returns. HandshakeAction is a FHardHandshakeContext, which is a subclass of FIOContext - so you
@@ -250,7 +251,7 @@ struct FIOContext : FContext
 	//
 	// FIXME: We should allow hard handshaking a subset of threads. For example, we want to be able to hard
 	// handshake all but the GC threads.
-	COREUOBJECT_API void HardHandshake(TFunctionRef<void(FHardHandshakeContext)> HandshakeAction) const;
+	COREUOBJECT_API void HardHandshake(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(FHardHandshakeContext)> HandshakeAction) const;
 
 	// This is the unstructured stop-the-world API. Threads are resumed whenever the FStoppedWorld object dies. It
 	// has move semantics, so you can keep it alive by moving it around. Additionally, the FStoppedWorld can tell
@@ -843,6 +844,7 @@ inline FIOContext::FIOContext(const FRunningContext& Other)
 template <typename TFunc>
 decltype(auto) FIOContext::Create(const TFunc& Func, EContextHeapRole HeapRole)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	FIOContextScope Scope{HeapRole};
 	return Func(Scope.Context);
 }
@@ -850,6 +852,7 @@ decltype(auto) FIOContext::Create(const TFunc& Func, EContextHeapRole HeapRole)
 template <typename TFunc>
 void FIOContext::AcquireAccess(const TFunc& Func) const
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	GetImpl()->AcquireAccess();
 	GetImpl()->EnterConservativeStack([this, &Func]() {
 		Func(FRunningContext(*this));

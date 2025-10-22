@@ -7,6 +7,7 @@
 #include "Async/EventCount.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Experimental/Async/ConditionVariable.h"
@@ -88,7 +89,7 @@ enum class EEnterVMMode
 };
 
 // A frame which we execute C++ from in the VM
-struct FNativeFrame
+struct AUTORTFM_DISABLE FNativeFrame
 {
 	VFailureContext* FailureContext = nullptr;
 	VTask* Task = nullptr;
@@ -127,8 +128,8 @@ struct FContextImpl
 {
 	typedef uint8 TState;
 
-	COREUOBJECT_API void EnterConservativeStack(TFunctionRef<void()>);
-	COREUOBJECT_API void ExitConservativeStack(TFunctionRef<void()>);
+	COREUOBJECT_API void EnterConservativeStack(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void()>);
+	COREUOBJECT_API void ExitConservativeStack(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void()>);
 
 	bool InConservativeStack() const
 	{
