@@ -60,7 +60,8 @@ public class TraceInsights : ModuleRules
 			new string[] {
 				"ImageCore",
 				"SlateCore",
-				"ToolWidgets"
+				"ToolWidgets",
+				"ToolMenus",
 			}
 		);
 

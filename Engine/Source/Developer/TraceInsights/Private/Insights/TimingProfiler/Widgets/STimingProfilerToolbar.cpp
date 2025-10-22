@@ -4,12 +4,16 @@
 
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Modules/ModuleManager.h"
+#include "ToolMenus.h"
+#include "ToolMenuDelegates.h"
 #include "Widgets/SBoxPanel.h"
 
 // TraceInsights
 #include "Insights/InsightsCommands.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
+#include "Insights/IUnrealInsightsModule.h"
 #include "Insights/TimingProfiler/TimingProfilerCommands.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -37,102 +41,133 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 {
 	struct Local
 	{
-		static void FillViewToolbar(FToolBarBuilder& ToolbarBuilder, const FArguments &InArgs, const FInsightsMajorTabConfig& Config)
+		static void MakeTabSpawnerMenu(FToolMenuSection& Section, const FInsightsMajorTabConfig& Config)
 		{
-			if (InArgs._ToolbarExtender.IsValid())
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::FramesTrackID))
 			{
-				InArgs._ToolbarExtender->Apply("BeforeMainToolbar", EExtensionHook::First, ToolbarBuilder);
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleFramesTrackVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack.ToolBar"));
 			}
-
-			ToolbarBuilder.BeginSection("View");
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimingViewID))
 			{
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::FramesTrackID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleFramesTrackVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack.ToolBar"));
-				}
-
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimingViewID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleTimingViewVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView.ToolBar"));
-				}
-
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimersID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleTimersViewVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView.ToolBar"));
-				}
-
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::CallersID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleCallersTreeViewVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CallersView.ToolBar"));
-				}
-
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::CalleesID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleCalleesTreeViewVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CalleesView.ToolBar"));
-				}
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::StatsCountersID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleStatsCountersViewVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CountersView.ToolBar"));
-				}
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::LogViewID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleLogViewVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView.ToolBar"));
-				}
-				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::ModulesViewID))
-				{
-					ToolbarBuilder.AddToolBarButton(FTimingProfilerCommands::Get().ToggleModulesViewVisibility,
-						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView.ToolBar"));
-				}
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleTimingViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView.ToolBar"));
 			}
-			ToolbarBuilder.EndSection();
-
-			if (InArgs._ToolbarExtender.IsValid())
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimersID))
 			{
-				InArgs._ToolbarExtender->Apply("MainToolbar", EExtensionHook::First, ToolbarBuilder);
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleTimersViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView.ToolBar"));
+			}
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::CallersID))
+			{
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleCallersTreeViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CallersView.ToolBar"));
+			}
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::CalleesID))
+			{
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleCalleesTreeViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CalleesView.ToolBar"));
+			}
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::StatsCountersID))
+			{
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleStatsCountersViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CountersView.ToolBar"));
+			}
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::LogViewID))
+			{
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleLogViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView.ToolBar"));
+			}
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::ModulesViewID))
+			{
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleModulesViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView.ToolBar"));
 			}
 		}
 
-		static void FillRightSideToolbar(FToolBarBuilder& ToolbarBuilder, const FArguments &InArgs)
+		static void FillViewToolbar(UToolMenu* MainToolBar, const FArguments& InArgs, const FInsightsMajorTabConfig& Config)
 		{
-			ToolbarBuilder.BeginSection("Debug");
+			if (Config.bUseCompactTabSpawners)
 			{
-				ToolbarBuilder.AddToolBarButton(FInsightsCommands::Get().ToggleDebugInfo,
-					NAME_None, FText(), TAttribute<FText>(),
-					FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Debug.ToolBar"));
-			}
-			ToolbarBuilder.EndSection();
+				const FName MenuName = FName("TimingProfiler.MainToolBar.PanelSelectorMenu");
+				const UToolMenus* ToolMenus = UToolMenus::Get();
 
-			if (InArgs._ToolbarExtender.IsValid())
-			{
-				InArgs._ToolbarExtender->Apply("RightSideToolbar", EExtensionHook::First, ToolbarBuilder);
+				if (ToolMenus->IsMenuRegistered(MenuName))
+				{
+					return;
+				}
+
+				UToolMenu* PanelsMenu = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
+				if (PanelsMenu == nullptr)
+				{
+					return;
+				}
+				FToolMenuSection& Section = PanelsMenu->AddSection("InsightsTabs");
+				Local::MakeTabSpawnerMenu(Section, Config);
+
+				FToolMenuSection& ToolbarSection = MainToolBar->AddSection(FName("Main"));
+				ToolbarSection.AddEntry(FToolMenuEntry::InitComboButton(
+					"PanelSelector",
+					FUIAction(),
+					FNewToolMenuChoice(FNewToolMenuWidget::CreateLambda([MenuName](const FToolMenuContext& Ctx) {
+						return UToolMenus::Get()->GenerateWidget(MenuName, Ctx);
+						})),
+					LOCTEXT("PanelsText", "Panels"),
+					LOCTEXT("PanelsToolTip", "Open/Close the available panels."),
+					FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PanelMenu.Toolbar"),
+					false));
+
+				FSlimHorizontalToolBarBuilder ToolbarBuilder(nullptr, FMultiBoxCustomization::None);
+				ToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "LegacyExtendersToolbarStyle");
+
+				if (InArgs._ToolbarExtender.IsValid())
+				{
+					InArgs._ToolbarExtender->Apply("MainToolbar", EExtensionHook::First, ToolbarBuilder);
+				}
+
+				ToolbarSection.AddEntry(FToolMenuEntry::InitWidget(
+					"LegacyExtenders",
+					ToolbarBuilder.MakeWidget(),
+					FText()));
 			}
+			else
+			{
+				FToolMenuSection& ToolbarSection = MainToolBar->AddSection(FName("Main"));
+				Local::MakeTabSpawnerMenu(ToolbarSection, Config);
+
+				FSlimHorizontalToolBarBuilder ToolbarBuilder(nullptr, FMultiBoxCustomization::None);
+				ToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "LegacyExtendersToolbarStyle");
+
+				if (InArgs._ToolbarExtender.IsValid())
+				{
+					InArgs._ToolbarExtender->Apply("MainToolbar", EExtensionHook::First, ToolbarBuilder);
+				}
+
+				ToolbarSection.AddEntry(FToolMenuEntry::InitWidget(
+					"LegacyExtenders",
+					ToolbarBuilder.MakeWidget(),
+					FText()));
+			}
+		}
+
+		static void FillRightSideToolbar(UToolMenu* ToolBar, const FArguments& InArgs, const FInsightsMajorTabConfig& Config)
+		{
+			FToolMenuSection& Section = ToolBar->AddSection("Debug");
+
+			Section.AddEntry(FToolMenuEntry::InitToolBarButton(FInsightsCommands::Get().ToggleDebugInfo,
+				FText(), FText(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Debug.ToolBar")));
 		}
 	};
 
 	TSharedPtr<FUICommandList> CommandList = FInsightsManager::Get()->GetCommandList();
 
-	FSlimHorizontalToolBarBuilder ToolbarBuilder(CommandList.ToSharedRef(), FMultiBoxCustomization::None);
-	ToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "PrimaryToolbar");
-	Local::FillViewToolbar(ToolbarBuilder, InArgs, Config);
+	const FName ToolBarName = FName("TimingProfiler.MainToolBar");
+	const FName RightSideToolBarName = FName("TimingProfiler.RightToolBar");
+	const UToolMenus* ToolMenus = UToolMenus::Get();
+		
+	if (!ToolMenus->IsMenuRegistered(ToolBarName))
+	{
+		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+		UToolMenu* MainToolBar = UToolMenus::Get()->RegisterMenu(ToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		Local::FillViewToolbar(MainToolBar, InArgs, Config);
 
-	FSlimHorizontalToolBarBuilder RightSideToolbarBuilder(CommandList.ToSharedRef(), FMultiBoxCustomization::None);
-	RightSideToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "PrimaryToolbar");
-	Local::FillRightSideToolbar(RightSideToolbarBuilder, InArgs);
+		UToolMenu* RightSideToolBar = UToolMenus::Get()->RegisterMenu(RightSideToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		Local::FillRightSideToolbar(RightSideToolBar, InArgs, Config);
+	}
+
+	FToolMenuContext MenuContext(CommandList, InArgs._ToolbarExtender);
 
 	ChildSlot
 	[
@@ -144,7 +179,7 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 		.FillWidth(1.0)
 		.Padding(0.0f)
 		[
-			ToolbarBuilder.MakeWidget()
+			UToolMenus::Get()->GenerateWidget(ToolBarName, MenuContext)
 		]
 
 		+ SHorizontalBox::Slot()
@@ -153,7 +188,7 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 		.AutoWidth()
 		.Padding(0.0f)
 		[
-			RightSideToolbarBuilder.MakeWidget()
+			UToolMenus::Get()->GenerateWidget(RightSideToolBarName, MenuContext)
 		]
 	];
 }

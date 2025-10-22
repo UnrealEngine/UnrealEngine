@@ -145,6 +145,9 @@ struct FInsightsMajorTabConfig
 	/** A denylist that can be used to suppress default minor tabs. */
 	TSet<FName> DisabledMinorTabIds;
 
+	/** If true, show the tab spawner entries in a submenu. Otherwise show them as individual buttons in the toolbar. */
+	bool bUseCompactTabSpawners = false;
+
 	/** Whether the tab is available for selection (i.e. registered with the tab manager) */
 	bool bIsAvailable;
 };
