@@ -17,6 +17,7 @@ class FCountersAnalyzer
 {
 public:
 	FCountersAnalyzer(IAnalysisSession& Session, IEditableCounterProvider& EditableCounterProvider);
+	~FCountersAnalyzer();
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
@@ -26,11 +27,17 @@ private:
 		RouteId_Spec,
 		RouteId_SetValueInt,
 		RouteId_SetValueFloat,
+		RouteId_TraceBwStats,
+		RouteId_TraceMemStats,
 	};
+
+	class FTraceStatsHelper;
 
 	IAnalysisSession& Session;
 	IEditableCounterProvider& EditableCounterProvider;
 	TMap<uint16, IEditableCounter*> EditableCountersMap;
+	TUniquePtr<FTraceStatsHelper> TraceStatsHelper;
+	uint64 LastStatTimeCycle = 0;
 };
 
 } // namespace TraceServices
