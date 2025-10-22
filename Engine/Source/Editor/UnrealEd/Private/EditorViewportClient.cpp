@@ -2376,7 +2376,6 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			CameraUserImpulseData->RotateRollVelocityModifier = 0.0f;
 		}
 
-
 		// Check for rotation difference within a small tolerance, ignoring winding
 		if( !GetViewRotation().GetDenormalized().Equals( FRotator::MakeFromEuler( NewViewEuler ).GetDenormalized(), SMALL_NUMBER ) )
 		{
@@ -2389,7 +2388,9 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		const bool bFOVDifferent = !FMath::IsNearlyEqual( NewViewFOV, ViewFOV, float(SMALL_NUMBER) );
 
 		// If something has changed, tell the actor
-		if(bTransformDifferent || bFOVDifferent)
+		// However, don't move the actor if input is disabled: the only reason for transform or FOV changes to be reproduced on the actor
+		// is if the user is piloting the actor directly or indirectly, which requires input.
+		if ((bTransformDifferent || bFOVDifferent) && !bDisableInput)
 		{
 			// Something has changed!
 			const bool bInvalidateChildViews=true;
