@@ -22,6 +22,7 @@
 #include "Logging/StructuredLogFormat.h"
 #include "Memory/VirtualStackAllocator.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/ArchiveObjectCrc32.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/DynamicallyTypedValue.h"
@@ -2349,6 +2350,28 @@ TEST_CASE("UECore.UnifiedError")
 			UE::UnifiedError::FError Err = UE::UnifiedError::Core::CancellationError::MakeError();
 			FText Text = Err.GetErrorMessage(/*bIncludeContext*/ false);
 			AutoRTFM::AbortTransaction();
+		});
+	}
+}
+
+TEST_CASE("UECore.ArchiveObjectCrc32")
+{
+	SECTION("Constructed in a transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FArchiveObjectCrc32 Archive;
+			Archive.Crc32(NewObject<UMyAutoRTFMTestObject>());
+		});
+	}
+
+	SECTION("Constructed outwith a transaction")
+	{
+		FArchiveObjectCrc32 Archive;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Archive.Crc32(NewObject<UMyAutoRTFMTestObject>());
 		});
 	}
 }

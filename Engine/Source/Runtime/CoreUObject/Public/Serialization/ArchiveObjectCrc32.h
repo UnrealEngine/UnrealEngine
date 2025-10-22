@@ -52,7 +52,7 @@ protected:
 	/** Internal archive used for serialization */
 	FMemoryWriter MemoryWriter;
 	/** Internal queue of object references awaiting serialization */
-	TQueue<UObject*> ObjectsToSerialize;
+	TQueue<UObject*, EQueueMode::SingleThreaded> ObjectsToSerialize;
 	/** Internal currently serialized object */
 	const UObject* ObjectBeingSerialized;
 	/** Internal root object */
