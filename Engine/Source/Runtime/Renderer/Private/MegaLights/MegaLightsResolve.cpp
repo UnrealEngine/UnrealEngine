@@ -143,7 +143,7 @@ class FShadeLightSamplesCS : public FGlobalShader
 			return false;
 		}
 
-		if (PermutationVector.Get<FReferenceMode>() && !MegaLights::ShouldCompileShadersForReferenceMode(Parameters.Platform))
+		if (PermutationVector.Get<FReferenceMode>() && !MegaLights::ShouldCompileShadersForReferenceMode(Parameters.Platform, EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData)))
 		{
 			return false;
 		}

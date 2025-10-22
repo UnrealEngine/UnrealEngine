@@ -624,15 +624,15 @@ namespace MegaLights
 		return EMegaLightsMode::Disabled;
 	}
 
-	bool ShouldCompileShadersForReferenceMode(EShaderPlatform InPlatform)
+	bool ShouldCompileShadersForReferenceMode(EShaderPlatform InPlatform, bool bHasEditorOnlyData)
 	{
 		// Only compile reference mode on PC platform
-		return IsPCPlatform(InPlatform);
+		return IsPCPlatform(InPlatform) && bHasEditorOnlyData;
 	}
 
 	uint32 GetReferenceShadingPassCount(EShaderPlatform InPlatform)
 	{
-		return ShouldCompileShadersForReferenceMode(InPlatform) ? (uint32)FMath::Clamp<int32>(CVarMegaLightsReferenceShadingPassCount.GetValueOnRenderThread(), 1, 10*1024) : 1u;
+		return ShouldCompileShadersForReferenceMode(InPlatform, WITH_EDITORONLY_DATA) ? (uint32)FMath::Clamp<int32>(CVarMegaLightsReferenceShadingPassCount.GetValueOnRenderThread(), 1, 10*1024) : 1u;
 	}
 
 	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform)
