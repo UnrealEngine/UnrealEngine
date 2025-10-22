@@ -996,15 +996,23 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 	// Transform used to position the camera's height to focus on the Identity Actor and the footage plane.
 	// This is updated based on the height of the nose bone of the Identity Actor or is updated based on the MetaHuman if chosen for export
+	FTransform ReferenceFramePose = InPerformance->CalculateReferenceFramePose();
+
 	FTransform OffsetTransform;
 	FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
+	float IdentityNosePositionZ = 0.0;
 	if (CanExportIdentity(InPerformance))
 	{
 		UMetaHumanIdentityFace* Face = InPerformance->Identity->FindPartOfClass<UMetaHumanIdentityFace>();
 		IdentityFaceComponent = Face->RigComponent;
 
 		FVector IdentityNosePosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(IdentityFaceComponent, NoseBoneName);
-		OffsetTransform.SetTranslation(FVector{0.0, 0.0, IdentityNosePosition.Z});
+		IdentityNosePositionZ = IdentityNosePosition.Z;
+		// set the offset transform to the identity nose position z, in the local frame of reference
+		const FVector LocalOffset(0.0, 0.0, IdentityNosePositionZ);
+		OffsetTransform.SetTranslation(
+			ReferenceFramePose.TransformVectorNoScale(LocalOffset)
+		);
 	}
 	else
 	{
@@ -1012,7 +1020,6 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 	}
 
 	// Reference frame transform from performance.
-	FTransform ReferenceFramePose = InPerformance->CalculateReferenceFramePose();
 	if (ReferenceFramePose.Equals(FTransform::Identity))
 	{
 		// Set default reference frame pose if there isn't one in the performance to position things in level sensibly
@@ -1160,9 +1167,13 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				// Update offset transform
 				if (USkeletalMeshComponent* FaceComponent = GetComponentByNameOrClass<USkeletalMeshComponent>(SpawnedMetaHuman, MetaHumanFaceComponentName))
 				{
-					// Get the difference between the MetaHuman nose bone position and the current offset transform
+					// Get the difference between the MetaHuman nose bone position and the current offset transform, in the local frame of reference
 					FVector MHNosePosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(FaceComponent, NoseBoneName);
-					FTransform MHNoseOffset = FTransform{FVector{ 0, 0, MHNosePosition.Z - OffsetTransform.GetTranslation().Z}};
+					const FVector Offset(0.0, 0.0, MHNosePosition.Z - IdentityNosePositionZ);
+					FTransform MHNoseOffset;
+					MHNoseOffset.SetTranslation(
+						ReferenceFramePose.TransformVectorNoScale(Offset)
+					);
 
 					// Update the offset transform with the MetaHuman offset
 					OffsetTransform = OffsetTransform * MHNoseOffset;
