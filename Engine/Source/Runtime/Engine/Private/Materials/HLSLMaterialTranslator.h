@@ -1327,8 +1327,9 @@ protected:
 	virtual int32 SkyAtmosphereViewLuminance(int32 WorldDirectionOverrideCodeChunk) override;
 	virtual int32 SkyAtmosphereAerialPerspective(int32 WorldPosition, EPositionOrigin PositionOrigin) override;
 	virtual int32 SkyAtmosphereDistantLightScatteredLuminance() override;
-
 	virtual int32 SkyLightEnvMapSample(int32 DirectionCodeChunk, int32 RoughnessCodeChunk) override;
+	virtual int32 MainDirectionalLightIlluminance() override;
+	virtual int32 MainDirectionalLightDirection() override;
 
 	// Water
 	virtual int32 SceneDepthWithoutWater(int32 Offset, int32 ViewportUV, bool bUseOffset, float FallbackDepth) override;

@@ -136,6 +136,7 @@ MaterialFloat StoreTexSample(in out FTexCoordScalesParams Params, float4 C, int 
 }
 
 #include "/Engine/Generated/Material.ush"
+#include "BasePassCommonFunctions.ush"
 #include "DebugViewModeCommon.ush"
 
 float3 AccuracyColorLookup(float Accuracy)

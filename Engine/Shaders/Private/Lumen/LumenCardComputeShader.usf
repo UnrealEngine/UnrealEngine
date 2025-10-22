@@ -7,9 +7,11 @@
 
 #define SceneTexturesStruct LumenCardPass.SceneTextures 
 #define EyeAdaptationStruct LumenCardPass
+#define ForwardLightStruct	LumenCardPass.Forward 
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
+#include "../BasePassCommonFunctions.ush"
 
 #include "../VariableRateShading/VRSShadingRateCommon.ush"
 #include "../Nanite/NaniteShadeCommon.ush"

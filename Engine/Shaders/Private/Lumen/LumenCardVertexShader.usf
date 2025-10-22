@@ -4,9 +4,11 @@
 
 // Reroute SceneTexturesStruct uniform buffer references to the appropriate pass uniform buffer
 #define SceneTexturesStruct LumenCardPass.SceneTextures
+#define ForwardLightStruct	LumenCardPass.Forward 
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
+#include "../BasePassCommonFunctions.ush"
 
 struct FLumenCardInterpolantsVSToPS
 {

@@ -12709,6 +12709,16 @@ int32 FHLSLMaterialTranslator::SkyLightEnvMapSample(int32 DirectionCodeChunk, in
 	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionSkyLightEnvMapSample(%s, %s)"), *GetParameterCode(DirectionCodeChunk), *GetParameterCode(RoughnessCodeChunk));
 }
 
+int32 FHLSLMaterialTranslator::MainDirectionalLightIlluminance()
+{
+	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionMainDirectionalLightIlluminance()"));
+}
+
+int32 FHLSLMaterialTranslator::MainDirectionalLightDirection()
+{
+	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionMainDirectionalLightDirection()"));
+}
+
 int32 FHLSLMaterialTranslator::SceneDepthWithoutWater(int32 Offset, int32 ViewportUV, bool bUseOffset, float FallbackDepth)
 {
 	if (ShaderFrequency == SF_Vertex)

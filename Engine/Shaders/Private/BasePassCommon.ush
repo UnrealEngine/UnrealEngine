@@ -262,3 +262,5 @@ FShadingOcclusion ApplyBentNormal(
 #endif
 	return Out;
 }
+
+#include "BasePassCommonFunctions.ush"

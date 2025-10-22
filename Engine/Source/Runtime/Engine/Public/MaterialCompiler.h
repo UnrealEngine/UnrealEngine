@@ -625,6 +625,8 @@ public:
 	virtual int32 SkyAtmosphereAerialPerspective(int32 WorldPosition, EPositionOrigin PositionOrigin) = 0;
 	virtual int32 SkyAtmosphereDistantLightScatteredLuminance() = 0;
 	virtual int32 SkyLightEnvMapSample(int32 DirectionCodeChunk, int32 RoughnessCodeChunk) = 0;
+	virtual int32 MainDirectionalLightIlluminance() = 0;
+	virtual int32 MainDirectionalLightDirection() = 0;
 
 	virtual int32 GetCloudSampleAltitude() = 0;
 	virtual int32 GetCloudSampleAltitudeInLayer() = 0;
@@ -1269,6 +1271,16 @@ public:
 	virtual int32 SkyLightEnvMapSample(int32 DirectionCodeChunk, int32 RoughnessCodeChunk) override
 	{
 		return Compiler->SkyLightEnvMapSample(DirectionCodeChunk, RoughnessCodeChunk);
+	}
+
+	virtual int32 MainDirectionalLightIlluminance() override
+	{
+		return Compiler->MainDirectionalLightIlluminance();
+	}
+
+	virtual int32 MainDirectionalLightDirection() override
+	{
+		return Compiler->MainDirectionalLightDirection();
 	}
 
 	virtual int32 GetCloudSampleAltitude() override

@@ -8,7 +8,7 @@
 
 #include "RenderGraphResources.h"
 #include "SceneTexturesConfig.h"
-#include "Math/LFSR.h"
+#include "SceneRendering.h"
 
 const static int32 NumLumenDiffuseIndirectTextures = 2;
 // Must match shader
@@ -403,6 +403,7 @@ public:
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardPassUniformParameters, RENDERER_API)
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER_STRUCT(FForwardLightUniformParameters, Forward)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 	SHADER_PARAMETER(float, CachedLightingPreExposure)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()

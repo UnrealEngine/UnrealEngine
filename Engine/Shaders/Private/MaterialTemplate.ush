@@ -2437,6 +2437,11 @@ float3 MaterialExpressionSkyAtmosphereDistantLightScatteredLuminance(FMaterialPi
 #endif
 }
 
+// Forward declaration for function defined in BasePassCommonFunctions.ush relying on ForwardLightStruct.
+// This is needed because BasePassCommon.ush is dependent on MaterialTemplate.ush, so it must included after, but those functions needs to know about ForwardLightStruct.
+float3 MaterialExpressionMainDirectionalLightIlluminance();
+float3 MaterialExpressionMainDirectionalLightDirection();
+
 #if POST_PROCESS_MATERIAL
 uint bSceneDepthWithoutWaterTextureAvailable;
 Texture2D SceneDepthWithoutSingleLayerWaterTexture;

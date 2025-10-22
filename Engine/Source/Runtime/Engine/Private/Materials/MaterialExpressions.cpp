@@ -312,6 +312,7 @@
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -20400,6 +20401,65 @@ void UMaterialExpressionSkyAtmosphereDistantLightScatteredLuminance::GetCaption(
 {
 	OutCaptions.Add(TEXT("SkyAtmosphereDistantLightScatteredLuminance"));
 }
+#endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionMainDirectionalLight
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionMainDirectionalLight::UMaterialExpressionMainDirectionalLight(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	struct FConstructorStatics
+	{
+		FText NAME_MainDirectionalLight;
+		FConstructorStatics() : NAME_MainDirectionalLight(LOCTEXT("Forward Selected Directional Light", "Forward Selected Directional Light")) {}
+	};
+	static FConstructorStatics ConstructorStatics;
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_MainDirectionalLight);
+#endif
+
+	bShowOutputNameOnPin = true;
+
+#if WITH_EDITORONLY_DATA
+	Outputs.Reset();
+	Outputs.Add(FExpressionOutput(TEXT("Illuminance")));
+	Outputs.Add(FExpressionOutput(TEXT("Direction")));
+#endif
+}
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionMainDirectionalLight::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (OutputIndex == 0)
+	{
+		return Compiler->MainDirectionalLightIlluminance();
+	}
+	else if (OutputIndex == 1)
+	{
+		return Compiler->MainDirectionalLightDirection();
+	}
+	check(false);
+	return INDEX_NONE;
+}
+
+void UMaterialExpressionMainDirectionalLight::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Forward Selected Directional Light"));
+}
+
+EMaterialValueType UMaterialExpressionMainDirectionalLight::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_Float3; // Direction and illuminance are float3
+}
+
+void UMaterialExpressionMainDirectionalLight::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	OutToolTip.Add(FText(LOCTEXT("MainDirectionalLightTT", "This node returns attributes from the selected main directional light used for the forward shading and lighting of translucent, fog or single layer water. It accounts for ForwardShadingPriority then intensity.")).ToString());
+}
+
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
