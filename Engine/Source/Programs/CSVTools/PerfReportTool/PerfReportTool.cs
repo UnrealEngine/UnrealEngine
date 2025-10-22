@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.254.0";
+        private static string VersionString = "4.255.0";
 
         public static string Get() { return VersionString; }
     };
@@ -1873,6 +1873,7 @@ namespace PerfReportTool
 			int height = graphSettings.height.value;
 			bool stacked = graphSettings.stacked.value;
 			bool showAverages = graphSettings.showAverages.value;
+			bool showTotals = graphSettings.showTotals.value;
 			bool filterOutZeros = graphSettings.filterOutZeros.value;
 			bool snapToPeaks = false;
 			if (graphSettings.snapToPeaks.isSet)
@@ -1976,6 +1977,7 @@ namespace PerfReportTool
 			AddConditionalFlag("stacked", stacked);
 			AddConditionalFlag("forceLegendSort", stacked); // based on the stacked flag
 			AddConditionalFlag("showAverages", showAverages);
+			AddConditionalFlag("showTotals", showTotals);
 			AddConditionalFlag("nosnap", !snapToPeaks);
 			AddConditionalFlag("filterOutZeros", filterOutZeros);
 			AddConditionalArg("maxHierarchyDepth", maxHierarchyDepth > 0, maxHierarchyDepth);
@@ -2079,6 +2081,10 @@ namespace PerfReportTool
 			if (graphSettings.showAverages.isSet)
 			{
 				graphParams.showAverages = graphSettings.showAverages.value;
+			}
+			if (graphSettings.showTotals.isSet)
+			{
+				graphParams.showTotals = graphSettings.showTotals.value;
 			}
 			if (graphSettings.filterOutZeros.isSet)
 			{
