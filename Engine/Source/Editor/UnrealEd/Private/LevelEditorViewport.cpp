@@ -3852,6 +3852,8 @@ void FLevelEditorViewportClient::TrackingStopped()
 		bIsTrackingBrushModification = false;
 		if ( bDidAnythingActuallyChange && bWidgetAxisControlledByDrag )
 		{
+			// Note that while the brush is now rebuilt in FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped,
+			// we still call it here as the call above has different conditions to this one. There's a re-entrant guard in RebuildAlteredBSP to prevent a second rebuild. 
 			GEditor->RebuildAlteredBSP();
 		}
 	}

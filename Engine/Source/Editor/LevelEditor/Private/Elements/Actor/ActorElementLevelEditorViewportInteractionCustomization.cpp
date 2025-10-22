@@ -78,6 +78,11 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Actor, PropertyChangedEvent);
 	}
 
+	if (Actor->IsA(ABrush::StaticClass()))
+	{
+		GEditor->RebuildAlteredBSP();
+	} 
+
 	Actor->PostEditMove(true);
 	GEditor->BroadcastEndObjectMovement(*Actor);
 }
