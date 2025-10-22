@@ -100630,6 +100630,7 @@
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/trace_snapshot.svg" Hash="3d89cbeb40c59b497f991e3f001029867aa195cf" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/viewport.svg" Hash="f8bf776f805ebdf67d077bc18f4ffe5dd3a08f09" />
     <File Name="Engine/Plugins/AudioInsights/Resources/Icon128.png" Hash="0d3ef0ce6a25439bf3a73707eea17b6a91a108d3" />
+    <File Name="Engine/Plugins/AudioInsightsRuntime/Resources/Icon128.png" Hash="0d3ef0ce6a25439bf3a73707eea17b6a91a108d3" />
     <File Name="Engine/Plugins/BaseMaterial/Content/Materials/Blends/MLB_DirectionalMask.uasset" Hash="fcac7a1fcd80025ed549fe77f22c62b675e31aa8" />
     <File Name="Engine/Plugins/BaseMaterial/Content/Materials/Blends/MLB_MeshPaint.uasset" Hash="c32cda793db6294b55bce2997efd85808f6bac9a" />
     <File Name="Engine/Plugins/BaseMaterial/Content/Materials/Blends/MLB_ShapeMask.uasset" Hash="dd4ac55ba14f5bb128a5d5712857cc2ce67bce8a" />
