@@ -538,7 +538,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 	if (bHasJustRolledBack)
 	{
 		MoverTimeStep.bIsFirstResimFrame = MoverTimeStep.bIsResimulating;
-		ProcessFirstSimTickAfterRollback(InTimeStep);
+		ProcessFirstSimTickAfterRollback(MoverTimeStep);
 	}
 
 	PreSimulationTick(MoverTimeStep, SimInput.InputCmd);
