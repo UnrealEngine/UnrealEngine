@@ -5,7 +5,7 @@
 #if WITH_EDITOR
 #include "Engine/World.h"
 #include "Editor.h"
-#include "WorldPartition/WorldPartitionSettings.h"
+#include "WorldPartition/WorldPartitionLog.h"
 
 REGISTER_COOKPACKAGE_SPLITTER(FWorldCookPackageSplitter, UWorld);
 
@@ -115,8 +115,10 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 	check(CookPackageSubSplitters.Num());
 
 	ICookPackageSplitter::FGenerationManifest Manifest;
+	TOptional<bool> SkipSaveGeneratorPackage;
+
 	ForEachCookPackageSubSplitters(
-		[this, &Manifest, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
+		[this, &Manifest, &SkipSaveGeneratorPackage, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
 			const TArray<ICookPackageSplitter::FGeneratedPackage> GenerateList = WorldCookPackageSplitter->GetGenerateList(OwnerPackage);
 			
@@ -136,12 +138,27 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 				check(!SplittersGenerateListMap.Contains(FullPackageName));
 				SplittersGenerateListMap.Add(FullPackageName, WorldCookPackageSplitter);
 			}
+
+			// Any sub-splitter can disable save of the map
+			TOptional<bool> SkipSave = WorldCookPackageSplitter->SkipSaveGeneratorPackage();
+			if (SkipSave.IsSet())
+			{
+				if (SkipSaveGeneratorPackage.IsSet() && SkipSave.GetValue() != SkipSaveGeneratorPackage.GetValue())
+				{
+					UE_LOG(LogWorldPartition, Error, TEXT("[Cook][ReportGenerationManifest] At least 2 sub-splitters disagree on whether to skip the generator package save, which also means 2 sub-splitters are attempting to handle the same package. It will stay enabled as a consequence."));
+					SkipSaveGeneratorPackage = false; // Do not skip, as this will avoid missing packages and be easier to debug for unconcerned users.
+				}
+				else
+				{
+					SkipSaveGeneratorPackage = SkipSave.GetValue();
+				}
+			}
 		});
 
-	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
+	// If any sub-splitter requested that we skip the generator package save, and none requested that we keep it, disable the save. Otherwise the default is to save.
+	Manifest.bCookSaveGeneratorPackage = !SkipSaveGeneratorPackage.Get(false);
 
-	// If we have EDL cook filters, we are trying to cook the EDLs in isolation. Do not save the map even though it was loaded.
-	Manifest.bCookSaveGeneratorPackage = UWorldPartitionSettings::GetEDLCookFilters().IsEmpty();
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
 
 	return Manifest;
 }

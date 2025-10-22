@@ -15,6 +15,7 @@ public:
 	virtual TOptional<bool> RequiresEmptyPackageBeforePopulate(const UPackage* Package) override;
 	virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) override;
 	virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) override;
+	virtual TOptional<bool> SkipSaveGeneratorPackage() override;
 	virtual void Teardown(ICookPackageSplitter::ETeardown Status) override;
 	//~End FWorldCookPackageSplitter::ISubSplitter interface
 

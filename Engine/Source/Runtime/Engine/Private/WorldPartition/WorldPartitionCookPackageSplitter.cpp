@@ -104,6 +104,16 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(ICookPackageSp
 	return bIsSuccess;
 }
 
+TOptional<bool> FWorldPartitionCookPackageSplitter::SkipSaveGeneratorPackage()
+{
+	// If we have EDL cook filters, we are trying to cook the EDLs in isolation. Do not save the map even though it was loaded.
+	if (UWorldPartitionSettings::GetEDLCookFilters().Num() > 0)
+	{
+		return true;
+	}
+	return TOptional<bool>();
+}
+
 void FWorldPartitionCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 {
 	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(TearDown): OwnerWorld=%s"), *GetFullNameSafe(World));
