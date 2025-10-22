@@ -222,7 +222,7 @@ groupshared uint WorkBoundary[ THREADGROUP_SIZE ];
 template< typename FTask >
 void DistributeWork( FTask Task, uint GroupIndex, uint NumWorkItems )
 {
-	const uint LaneCount	= WaveGetLaneCount();
+	const uint LaneCount	= min(WaveGetLaneCount(), THREADGROUP_SIZE);
 	const uint LaneIndex	= GroupIndex &  ( LaneCount - 1 );
 	const uint QueueOffset	= GroupIndex & ~( LaneCount - 1 );
 
