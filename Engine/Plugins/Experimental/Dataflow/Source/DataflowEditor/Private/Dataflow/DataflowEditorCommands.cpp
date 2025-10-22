@@ -332,6 +332,8 @@ void FDataflowEditorCommands::OnNotifyPropertyPreChange(TSharedPtr<IStructureDet
 	// Find the associated UDataflowEdNode(s) and call Modify on them for Undo/Redo.
 	if (PropertiesEditor && Graph)
 	{
+		Graph->Modify();  // Modify must be called even without Dataflow nodes because of comment nodes' properties
+
 		if (TSharedPtr<const IStructureDataProvider> StructProvider = PropertiesEditor->GetStructureProvider())
 		{
 			const UStruct* const BaseStruct = StructProvider->GetBaseStructure();
@@ -396,8 +398,6 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 	{
 		if (ensure(OutDataflow && InPropertyChangedEvent.Property && InPropertyChangedEvent.Property->GetOwnerUObject()))
 		{
-			OutDataflow->Modify();  // Modify must be called even if SelectedNodes is empty because comment nodes aren't part of the selection set but still have properties
-
 			for (UDataflowEdNode* const SelectedNode : SelectedNodes)
 			{
 				if (TSharedPtr<FDataflowNode> DataflowNode = SelectedNode->GetDataflowNode())

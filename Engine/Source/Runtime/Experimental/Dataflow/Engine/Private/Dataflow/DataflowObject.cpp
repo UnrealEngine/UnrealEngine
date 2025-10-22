@@ -17,6 +17,9 @@
 FDataflowAssetDelegates::FOnVariablesChanged FDataflowAssetDelegates::OnVariablesChanged;
 FDataflowAssetDelegates::FOnSubGraphsChanged FDataflowAssetDelegates::OnSubGraphsChanged;
 FDataflowAssetDelegates::FOnNodeInvalidated FDataflowAssetDelegates::OnNodeInvalidated;
+#if WITH_EDITOR
+FDataflowAssetDelegates::FOnDataflowPostEditUndo FDataflowAssetDelegates::OnDataflowPostEditUndo;
+#endif
 FDataflowAssetDelegates::FOnVariablesOverrideStateChanged FDataflowAssetDelegates::OnVariablesOverrideStateChanged;
 
 namespace UE::Dataflow::CVars
@@ -171,6 +174,12 @@ void UDataflow::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 void UDataflow::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UDataflow::PostEditUndo()
+{
+	Super::PostEditUndo();
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.Broadcast(*this);
 }
 
 #endif

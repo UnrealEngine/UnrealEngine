@@ -4,6 +4,7 @@
 
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneModule.h"
+#include "Algo/Transform.h"
 #include "AssetEditorModeManager.h"
 #include "AssetViewerSettings.h"
 #include "DataflowEditorStyle.h"
@@ -557,6 +558,16 @@ void FDataflowEditorToolkit::RegisterContextHandlers()
 	}
 
 	FDataflowAssetDelegates::OnNodeInvalidated.AddSP(this, &FDataflowEditorToolkit::OnNodeInvalidated);
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.AddSPLambda(this, [this](UDataflow& DataflowAsset)
+		{
+			if (NodeDetailsEditor.IsValid())
+			{
+				// Bug in SStructureDetailsView (UE-349909) causes the UI to get out of sync and requires the view to be recreated
+				TSet<TObjectPtr<UObject>> SelectionSet;
+				Algo::Transform(SelectedDataflowNodes, SelectionSet, [](const TObjectPtr<UDataflowEdNode>& EdNode) { return Cast<UObject>(EdNode); });
+				FDataflowEditorCommands::OnSelectedNodesChanged(NodeDetailsEditor, &DataflowAsset, &DataflowAsset, SelectionSet);
+			}
+		});
 }
 
 void FDataflowEditorToolkit::UnregisterContextHandlers()
@@ -575,6 +586,7 @@ void FDataflowEditorToolkit::UnregisterContextHandlers()
 	}
 
 	FDataflowAssetDelegates::OnNodeInvalidated.RemoveAll(this);
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.RemoveAll(this);
 }
 
 void FDataflowEditorToolkit::CreateEditorModeManager()
@@ -1290,7 +1302,7 @@ void FDataflowEditorToolkit::CreateWidgets()
 	{
 		if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
 		{
-			NodeDetailsEditor = CreateNodeDetailsEditorWidget(EditorContent->GetDataflowOwner());
+			NodeDetailsEditor = CreateNodeDetailsEditorWidget(EditorContent->GetDataflowAsset());
 			if(EditorContent->GetDataflowOwner() != EditorContent->GetDataflowAsset())
 			{
 				AssetDetailsEditor = CreateAssetDetailsEditorWidget({EditorContent->GetDataflowOwner(),EditorContent->GetDataflowAsset()});

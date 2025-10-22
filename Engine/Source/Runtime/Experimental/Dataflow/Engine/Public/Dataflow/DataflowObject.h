@@ -56,6 +56,11 @@ struct FDataflowAssetDelegates
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNodeInvalidated, UDataflow&, FDataflowNode&);
 	static DATAFLOWENGINE_API FOnNodeInvalidated OnNodeInvalidated;
+
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDataflowPostEditUndo, UDataflow&);
+	static DATAFLOWENGINE_API FOnDataflowPostEditUndo OnDataflowPostEditUndo;
+#endif
 };
 
 /**
@@ -161,6 +166,7 @@ public:
 #if WITH_EDITOR
 	DATAFLOWENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	DATAFLOWENGINE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
 #endif
 	DATAFLOWENGINE_API virtual void PostLoad() override;
 	/** End UObject Interface */
