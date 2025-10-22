@@ -32,7 +32,7 @@ void VIntrinsics::Initialize(FAllocationContext Context)
 	FUtf8StringView VersePackageName = "$BuiltIn";
 	FUtf8StringView RootPath = "/Verse.org/Verse";
 	VPackage& BuiltInPackage = VPackage::New(Context, VUniqueString::New(Context, VersePackageName), VUniqueString::New(Context, RootPath), 4);
-	GlobalProgram->AddPackage(Context, BuiltInPackage.GetName(), BuiltInPackage, false);
+	GlobalProgram->AddPackage(Context, BuiltInPackage.GetName(), BuiltInPackage);
 
 	// This only affects the cooker.
 	// Disabling it elsewhere enables VM tests to assume there are no UObject references.

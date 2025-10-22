@@ -312,6 +312,7 @@ private:
 	friend class FInterpreter;
 	friend ::UVerseClass;
 	friend ::UVerseStruct;
+	friend struct VProgram;
 };
 
 ENUM_CLASS_FLAGS(VClass::EFlags)
