@@ -160,6 +160,8 @@ private:
 	/** When true, does not modify ChildActorName during spawn such as removing _UAID_ */
 	uint8 bChildActorNameIsExact:1;
 
+	void DeleteCachedInstanceData();
+
 #if WITH_EDITOR
 	ENGINE_API virtual void SetPackageExternal(bool bExternal, bool bShouldDirty) override;
 #endif

@@ -108,6 +108,11 @@ void UChildActorComponent::OnRegister()
 	{
 		CreateChildActor();
 	}
+	else
+	{
+		DeleteCachedInstanceData();
+		CachedInstanceData = new FChildActorComponentInstanceData(this);
+	}
 }
 
 void UChildActorComponent::Serialize(FArchive& Ar)
@@ -194,6 +199,15 @@ void UChildActorComponent::Serialize(FArchive& Ar)
 #endif
 }
 
+void UChildActorComponent::DeleteCachedInstanceData()
+{
+	if (CachedInstanceData)
+	{
+		delete CachedInstanceData;
+		CachedInstanceData = nullptr;
+	}
+}
+
 #if WITH_EDITOR
 void UChildActorComponent::SetPackageExternal(bool bExternal, bool bShouldDirty)
 {
@@ -226,11 +240,7 @@ void UChildActorComponent::PostEditImport()
 	}
 
 	// Any cached instance data is invalid if we've had data imported in to us
-	if (CachedInstanceData)
-	{
-		delete CachedInstanceData;
-		CachedInstanceData = nullptr;
-	}
+	DeleteCachedInstanceData();
 }
 
 void UChildActorComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -448,11 +458,7 @@ void UChildActorComponent::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	if (CachedInstanceData)
-	{
-		delete CachedInstanceData;
-		CachedInstanceData = nullptr;
-	}
+	DeleteCachedInstanceData();
 }
 
 TStructOnScope<FActorComponentInstanceData> UChildActorComponent::GetComponentInstanceData() const
@@ -881,12 +887,7 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 		}
 	}
 
-	// This is no longer needed
-	if (CachedInstanceData)
-	{
-		delete CachedInstanceData;
-		CachedInstanceData = nullptr;
-	}
+	DeleteCachedInstanceData();
 
 	if (ChildActor)
 	{
@@ -933,11 +934,7 @@ void UChildActorComponent::DestroyChildActor()
 			if (!bIsChildActorPendingKillOrUnreachable)
 			{
 #if WITH_EDITOR
-				if (CachedInstanceData)
-				{
-					delete CachedInstanceData;
-					CachedInstanceData = nullptr;
-				}
+				DeleteCachedInstanceData();
 #else
 				check(!CachedInstanceData);
 #endif
