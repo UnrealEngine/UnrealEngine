@@ -54,6 +54,7 @@ enum class ESocialRelationship : uint8
 	SuggestedFriend,
 	RecentPlayer,
 	JoinRequest,
+	AnyWithLocal,
 	// Follower, (?)
 };
 
@@ -62,6 +63,7 @@ inline const TCHAR* LexToString(ESocialRelationship Relationship)
 	switch (Relationship)
 	{
 	case ESocialRelationship::Any: return TEXT("Any");
+	case ESocialRelationship::AnyWithLocal: return TEXT("AnyWithLocal");
 	case ESocialRelationship::FriendInviteReceived: return TEXT("FriendInviteReceived");
 	case ESocialRelationship::FriendInviteSent: return TEXT("FriendInviteSent");
 	case ESocialRelationship::PartyInvite: return TEXT("PartyInvite");

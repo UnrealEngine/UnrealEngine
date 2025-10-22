@@ -20,6 +20,7 @@ FSocialUserList::FSocialUserList(const USocialToolkit& InOwnerToolkit, const FSo
 {
 	if (HasPresenceFilters() && ListConfig.RequiredPresenceFlags != ESocialUserStateFlags::SameParty && ListConfig.ForbiddenPresenceFlags != ESocialUserStateFlags::SameParty &&
 		ListConfig.RelationshipType != ESocialRelationship::Any &&
+		ListConfig.RelationshipType != ESocialRelationship::AnyWithLocal &&
 		ListConfig.RelationshipType != ESocialRelationship::Friend &&
 		ListConfig.RelationshipType != ESocialRelationship::PartyInvite)
 	{

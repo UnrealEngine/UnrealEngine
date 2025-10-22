@@ -440,7 +440,8 @@ TArray<ESocialSubsystem> USocialUser::GetRelationshipSubsystems(ESocialRelations
 			switch (Relationship)
 			{
 			case ESocialRelationship::Any:
-				if (!IsLocalUser())
+			case ESocialRelationship::AnyWithLocal:
+				if (Relationship == ESocialRelationship::AnyWithLocal || !IsLocalUser())
 				{
 					RelationshipSubsystems.Add(SubsystemInfoPair.Key);
 				}
