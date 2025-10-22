@@ -632,6 +632,7 @@ UFoliageType::UFoliageType(const FObjectInitializer& ObjectInitializer)
 	bVisibleInRayTracing = true;
 	bEvaluateWorldPositionOffset = true;
 	WorldPositionOffsetDisableDistance = 0;
+	NanitePixelProgrammableDistance = 0.f;
 
 	ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Auto;
 
@@ -1730,6 +1731,12 @@ void FFoliageStaticMesh::UpdateComponentSettings(const UFoliageType_InstancedSta
 		if (Component->WorldPositionOffsetDisableDistance != FoliageType->WorldPositionOffsetDisableDistance)
 		{
 			Component->WorldPositionOffsetDisableDistance = FoliageType->WorldPositionOffsetDisableDistance;
+			bNeedsMarkRenderStateDirty = true;
+		}
+
+		if(Component->NanitePixelProgrammableDistance != FoliageType->NanitePixelProgrammableDistance)
+		{
+			Component->NanitePixelProgrammableDistance = FoliageType->NanitePixelProgrammableDistance;
 			bNeedsMarkRenderStateDirty = true;
 		}
 
