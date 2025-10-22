@@ -31,6 +31,7 @@ struct FNiagaraDataChannelDataProxy : public TSharedFromThis<FNiagaraDataChannel
 	FNiagaraDataBufferRef CurrFrameData = nullptr;
 	FNiagaraDataBufferRef PrevFrameData = nullptr;
 	bool bNeedsPrevFrameData = false;
+	bool bHasPendingCpuUpdate = false;
 
 	//Keeping layout info ref to ensure lifetime for GPUDataSet.
 	FNiagaraDataChannelLayoutInfoPtr LayoutInfo;
