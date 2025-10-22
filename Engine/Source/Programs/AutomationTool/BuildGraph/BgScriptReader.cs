@@ -1461,6 +1461,7 @@ namespace AutomationTool
 				string[] afterNames = ReadListAttribute(element, "After");
 				string[] tokenFileNames = ReadListAttribute(element, "Token");
 				bool runEarly = ReadBooleanAttribute(element, "RunEarly", false);
+				bool allowRetry = ReadBooleanAttribute(element, "AllowRetry", true);
 				bool notifyOnWarnings = ReadBooleanAttribute(element, "NotifyOnWarnings", true);
 				Dictionary<string, string> annotations = ReadAnnotationsAttribute(element, "Annotations");
 				string[] ignoreModified = ReadListAttribute(element, "IgnoreModified");
@@ -1530,6 +1531,7 @@ namespace AutomationTool
 					// Add it to the node lookup
 					BgScriptNode newNode = new BgScriptNode(name, inputs.ToArray(), validOutputNames.ToArray(), inputDependencies.ToArray(), orderDependencies.ToArray(), requiredTokens.ToArray(), ignoreModified.ToArray());
 					newNode.RunEarly = runEarly;
+					newNode.AllowRetry = allowRetry;
 					newNode.NotifyOnWarnings = notifyOnWarnings;
 					foreach ((string key, string value) in annotations)
 					{

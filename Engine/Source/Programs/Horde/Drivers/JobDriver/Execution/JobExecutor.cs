@@ -77,6 +77,7 @@ namespace JobDriver.Execution
 		{
 			public string Name { get; set; } = String.Empty;
 			public bool RunEarly { get; set; }
+			public bool? AllowRetry { get; set; }
 			public bool? Warnings { get; set; }
 			public List<string> Inputs { get; set; } = new List<string>();
 			public List<string> Outputs { get; set; } = new List<string>();
@@ -950,6 +951,7 @@ namespace JobDriver.Execution
 						createNode.OrderDependencies.Add(exportedNode.OrderDependencies);
 					}
 					createNode.RunEarly = exportedNode.RunEarly;
+					createNode.AllowRetry = exportedNode.AllowRetry;
 					createNode.Warnings = exportedNode.Warnings;
 					createNode.Priority = (int)Priority.Normal;
 					createNode.Annotations.Add(exportedNode.Annotations);

@@ -153,6 +153,11 @@ namespace EpicGames.BuildGraph
 		public bool RunEarly { get; set; } = false;
 
 		/// <summary>
+		/// Whether this node can be retried.
+		/// </summary>
+		public bool AllowRetry { get; set; } = true;
+
+		/// <summary>
 		/// Whether to ignore warnings produced by this node
 		/// </summary>
 		public bool NotifyOnWarnings { get; set; } = true;

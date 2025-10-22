@@ -359,6 +359,7 @@ namespace EpicGames.BuildGraph
 							jsonWriter.WriteValue("Name", node.Name);
 							jsonWriter.WriteValue("DependsOn", String.Join(";", node.GetDirectOrderDependencies().Where(x => nodesToExecute.Contains(x))));
 							jsonWriter.WriteValue("RunEarly", node.RunEarly);
+							jsonWriter.WriteValue("AllowRetry", node.AllowRetry);
 							jsonWriter.WriteObjectStart("Notify");
 							jsonWriter.WriteValue("Default", String.Join(";", node.NotifyUsers));
 							jsonWriter.WriteValue("Submitters", String.Join(";", node.NotifySubmitters));
@@ -510,6 +511,7 @@ namespace EpicGames.BuildGraph
 						jsonWriter.WriteObjectStart();
 						jsonWriter.WriteValue("Name", node.Name);
 						jsonWriter.WriteValue("RunEarly", node.RunEarly);
+						jsonWriter.WriteValue("AllowRetry", node.AllowRetry);
 						jsonWriter.WriteValue("Warnings", node.NotifyOnWarnings);
 
 						jsonWriter.WriteArrayStart("Inputs");
@@ -709,7 +711,7 @@ namespace EpicGames.BuildGraph
 				logger.LogInformation("        Agent: {Name} ({Types})", agent.Name, String.Join(";", agent.PossibleTypes));
 				foreach (BgNodeDef node in agent.Nodes)
 				{
-					logger.LogInformation("            Node: {Name}{Type}", node.Name, completedNodes.Contains(node) ? " (completed)" : node.RunEarly ? " (early)" : "");
+					logger.LogInformation("            Node: {Name}{Type}{Retry}", node.Name, completedNodes.Contains(node) ? " (completed)" : node.RunEarly ? " (early)" : "", !node.AllowRetry ? " (retry disabled)" : "");
 					if (printOptions.HasFlag(GraphPrintOptions.ShowDependencies))
 					{
 						HashSet<BgNodeDef> inputDependencies = new HashSet<BgNodeDef>(node.GetDirectInputDependencies());

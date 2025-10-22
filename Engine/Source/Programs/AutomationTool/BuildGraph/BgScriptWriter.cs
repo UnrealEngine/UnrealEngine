@@ -168,6 +168,11 @@ namespace AutomationTool
 				writer.WriteAttributeString("RunEarly", node.RunEarly.ToString());
 			}
 
+			if (!node.AllowRetry)
+			{
+				writer.WriteAttributeString("AllowRetry", node.AllowRetry.ToString());
+			}
+
 			if (node.IgnoreModified.Count > 0)
 			{
 				writer.WriteAttributeString("IgnoreModified", String.Join(";", node.IgnoreModified));
