@@ -49,6 +49,9 @@ public:
 	//~ Begin FArchive Interface
 	COREUOBJECT_API virtual FArchive& operator<<(FName& N) override;
 	COREUOBJECT_API virtual FArchive& operator<<(UObject*& Res) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	COREUOBJECT_API virtual FArchive& operator<<(Verse::VCell*& Res) override;
+#endif
 	COREUOBJECT_API virtual FArchive& operator<<(FObjectPtr& Value) override;
 	COREUOBJECT_API virtual FArchive& operator<<(FLazyObjectPtr& Value) override;
 	COREUOBJECT_API virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
