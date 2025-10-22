@@ -134,7 +134,7 @@ public:
 	bool ImplementsLoopingTestBuffer() { return bIsLoopingTestInputBuffer; }
 	TArray<FModuleInputContainer> TestInputBuffer;
 	TArray<Chaos::FSimTreeUpdates> NextTreeUpdatesInternal;
-	TArray<Chaos::FCreatedModules> NewlyCreatedModuleGuids;
+	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
 	

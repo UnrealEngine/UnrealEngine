@@ -940,7 +940,7 @@ void UModularVehicleBaseComponent::SetClusterComponent(UClusterUnionComponent* I
 /***************************************************************************/
 /* READ OUTPUT DATA - Access the async output data from the Physics Thread */
 /***************************************************************************/
-void UModularVehicleBaseComponent::ParallelUpdate(float DeltaTime)
+void UModularVehicleBaseComponent::ParallelUpdate(const float DeltaTime, const Chaos::FCreatedModules& ModuleEvents)
 {
 	if (FModularVehicleAsyncOutput* CurrentOutput = static_cast<FModularVehicleAsyncOutput*>(CurAsyncOutput))
 	{
@@ -948,7 +948,7 @@ void UModularVehicleBaseComponent::ParallelUpdate(float DeltaTime)
 		{
 			PVehicleOutput->Clean();
 
-			PVehicleOutput->NewlyCreatedModuleGuids = CurrentOutput->VehicleSimOutput.NewlyCreatedModuleGuids;
+			PVehicleOutput->NewlyCreatedModuleGuids = ModuleEvents.ModuleEvents;
 
 			int NumItems = CurrentOutput->VehicleSimOutput.SimTreeOutputData.Num();
 			PVehicleOutput->SimTreeOutputData.Reserve(NumItems);
@@ -1098,10 +1098,13 @@ void UModularVehicleBaseComponent::PostUpdate()
 {
 	ensure(PVehicleOutput);
 
-	// broadcast events
-	for (Chaos::FCreatedModules AddedModule : PVehicleOutput->NewlyCreatedModuleGuids)
+	if (PVehicleOutput)
 	{
-		BroadcastModuleAddedEvent(AddedModule.SimType, AddedModule.Guid, AddedModule.TreeIndex);
+		// broadcast events
+		for (Chaos::FCreatedModule AddedModule : PVehicleOutput->NewlyCreatedModuleGuids)
+		{
+			BroadcastModuleAddedEvent(AddedModule.SimType, AddedModule.Guid, AddedModule.TreeIndex);
+		}
 	}
 
 	// Update replication structures

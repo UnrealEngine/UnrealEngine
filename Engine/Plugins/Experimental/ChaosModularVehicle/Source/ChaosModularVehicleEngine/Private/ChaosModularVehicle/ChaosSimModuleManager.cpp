@@ -76,15 +76,16 @@ void FChaosSimModuleManager::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const F
 	static const FName NAME_ModularVehicle("ModularVehicle");
 	if (Canvas && HUD->ShouldDisplayDebug(NAME_ModularVehicle))
 	{
-		FChaosSimModuleManager* Manager = FChaosSimModuleManager::GetManagerFromScene(HUD->GetWorld()->GetPhysicsScene());
-
-		int ShowVehicleIndex = 0;
-		if (!Manager->CUVehicles.IsEmpty())
+		if (FChaosSimModuleManager* Manager = FChaosSimModuleManager::GetManagerFromScene(HUD->GetWorld()->GetPhysicsScene()))
 		{
-			TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Manager->CUVehicles[ShowVehicleIndex].Pin();
-			if (StrongPtr.IsValid())
+			int ShowVehicleIndex = 0;
+			if (!Manager->CUVehicles.IsEmpty())
 			{
-				StrongPtr->ShowDebugInfo(HUD, Canvas, DisplayInfo, YL, YPos);
+				TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Manager->CUVehicles[ShowVehicleIndex].Pin();
+				if (StrongPtr.IsValid())
+				{
+					StrongPtr->ShowDebugInfo(HUD, Canvas, DisplayInfo, YL, YPos);
+				}
 			}
 		}
 	}
@@ -179,7 +180,6 @@ FChaosSimModuleManager* FChaosSimModuleManager::GetManagerFromScene(FPhysScene* 
 void FChaosSimModuleManager::AddVehicle(TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle)
 {
 	check(Vehicle != NULL);
-	check(Vehicle->PhysicsVehicleOutput());
 	check(AsyncCallback);
 	CUVehicles.Add(Vehicle);
 }
@@ -274,7 +274,7 @@ void FChaosSimModuleManager::ParallelUpdateVehicles(float DeltaSeconds)
 
 	{
 		// We pass pointers from TArray so this reserve is critical. Otherwise realloc happens
-		AsyncInput->VehicleInputs.Reserve(CUVehicles.Num() + GCVehicles.Num());
+		AsyncInput->VehicleInputs.Reserve(CUVehicles.Num());
 		AsyncInput->Timestamp = Timestamp;
 		AsyncInput->World = Scene.GetOwningWorld();
 	}
@@ -285,6 +285,27 @@ void FChaosSimModuleManager::ParallelUpdateVehicles(float DeltaSeconds)
 		while ((AsyncOutputLatest = AsyncCallback->PopFutureOutputData_External()))
 		{
 			PendingOutputs.Emplace(MoveTemp(AsyncOutputLatest));
+		}
+	}
+
+	// ensure we don't miss any module creation events
+	TArray<Chaos::FCreatedModules> CombinedNewlyCreatedModuleGuids;
+	Chaos::FCreatedModules ModulesEventData;
+	CombinedNewlyCreatedModuleGuids.Init(ModulesEventData, CUVehicles.Num());
+
+	for (int32 OutIdx = 0; OutIdx < PendingOutputs.Num(); ++OutIdx)
+	{
+		if (FChaosSimModuleManagerAsyncOutput* AsyncOutput = PendingOutputs[OutIdx].Get())
+		{
+			for (int32 VehicleIdx = 0; VehicleIdx < AsyncOutput->VehicleOutputs.Num(); ++VehicleIdx)
+			{
+				TArray<Chaos::FCreatedModule>& NewlyCreatedModuleGuids = AsyncOutput->VehicleOutputs[VehicleIdx]->VehicleSimOutput.NewlyCreatedModuleGuids;
+
+				if (NewlyCreatedModuleGuids.Num() > 0 && VehicleIdx < CombinedNewlyCreatedModuleGuids.Num())
+				{
+					CombinedNewlyCreatedModuleGuids[VehicleIdx].ModuleEvents.Append(NewlyCreatedModuleGuids);
+				}
+			}
 		}
 	}
 
@@ -356,18 +377,18 @@ void FChaosSimModuleManager::ParallelUpdateVehicles(float DeltaSeconds)
 	bool ForceSingleThread = !GSimModuleDebugParams.EnableMultithreading;
 
 	{
-		const auto& AwakeVehiclesBatch = CUVehicles;
-		auto LambdaParallelUpdate2 = [DeltaSeconds, &AwakeVehiclesBatch](int32 Idx)
-		{
-			TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle = AwakeVehiclesBatch[Idx];
-			TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Vehicle.Pin();
-			if (StrongPtr.IsValid())
+		const TArray<TWeakObjectPtr<UModularVehicleBaseComponent>>& AwakeVehiclesBatch = CUVehicles;
+		const TArray<Chaos::FCreatedModules>& ModuleEvents = CombinedNewlyCreatedModuleGuids;
+		auto LambdaParallelUpdate2 = [DeltaSeconds, &AwakeVehiclesBatch, &ModuleEvents](int32 Idx)
 			{
-				StrongPtr->ParallelUpdate(DeltaSeconds); // gets output state from PT
-			}
-		};
+				TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle = AwakeVehiclesBatch[Idx];
+				TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Vehicle.Pin();
+				if (StrongPtr.IsValid())
+				{
+					StrongPtr->ParallelUpdate(DeltaSeconds, ModuleEvents[Idx]); // gets output state from PT
+				}
+			};
 
 		ParallelFor(AwakeVehiclesBatch.Num(), LambdaParallelUpdate2, ForceSingleThread);
 	}
-
 }

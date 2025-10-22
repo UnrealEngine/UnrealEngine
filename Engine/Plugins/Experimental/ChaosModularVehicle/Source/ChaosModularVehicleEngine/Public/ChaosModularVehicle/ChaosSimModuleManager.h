@@ -83,9 +83,6 @@ private:
 
 	static UE_API bool GInitialized;
 
-	// All instanced vehicles
-	TArray<TWeakObjectPtr<UModularVehicleComponent>> GCVehicles;
-
 	// Test out new vehicle bass class
 	TArray<TWeakObjectPtr<UModularVehicleBaseComponent>> CUVehicles;
 

@@ -73,18 +73,41 @@ namespace Chaos
 		bool bKeepVehicleAwake = false;
 	};
 
-	struct FCreatedModules
+	struct FCreatedModule
 	{
-		FCreatedModules(const FName InSimType, const int InGuid, const int InTreeIndex)
-			: SimType(InSimType)
-			, Guid(InGuid)
-			, TreeIndex(InTreeIndex)
+		FCreatedModule() : SimType("Empty"), Guid(INDEX_NONE), TreeIndex(INDEX_NONE)
 		{
 		}
 
-		const FName SimType;
+		FCreatedModule(const FName& InSimType, int InGuid, int InTreeIndex)
+			: SimType(InSimType), Guid(InGuid), TreeIndex(InTreeIndex)
+		{
+		}
+
+		FCreatedModule(const FCreatedModule& Other)
+			: SimType(Other.SimType), Guid(Other.Guid), TreeIndex(Other.TreeIndex)
+		{
+		}
+		FCreatedModule& operator=(const FCreatedModule& Other)
+		{
+			SimType = Other.SimType;
+			Guid = Other.Guid;
+			TreeIndex = Other.TreeIndex;
+			return *this;
+		}
+
+		FName SimType;
 		int Guid = INDEX_NONE;
-		int TreeIndex = INDEX_NONE;
+		int32 TreeIndex = INDEX_NONE;
+	};
+
+	struct FCreatedModules
+	{
+		FCreatedModules()
+		{
+		}
+
+		TArray<Chaos::FCreatedModule> ModuleEvents;
 	};
 
 	struct FSimModuleAnimationData

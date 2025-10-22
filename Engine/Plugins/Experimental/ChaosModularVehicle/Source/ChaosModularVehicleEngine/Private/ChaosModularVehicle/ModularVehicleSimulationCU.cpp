@@ -498,7 +498,7 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 			{
 				if (ModuleAdd.NewSimModule)
 				{
-					NewlyCreatedModuleGuids.Add(Chaos::FCreatedModules(
+					NewlyCreatedModuleGuids.Add(Chaos::FCreatedModule(
 						ModuleAdd.NewSimModule->GetSimType(),
 						ModuleAdd.NewSimModule->GetGuid(),
 						ModuleAdd.NewSimModule->GetTreeIndex()));

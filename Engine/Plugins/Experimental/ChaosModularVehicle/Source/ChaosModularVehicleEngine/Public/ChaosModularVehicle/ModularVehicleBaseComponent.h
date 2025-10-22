@@ -154,7 +154,7 @@ public:
 	UE_API void UpdateState(float DeltaTime);
 	UE_API TUniquePtr<FModularVehicleAsyncInput> SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
 
-	UE_API void ParallelUpdate(float DeltaTime);
+	UE_API void ParallelUpdate(const float DeltaTime, const Chaos::FCreatedModules& ModuleEvents);
 	UE_API void Update(float DeltaTime);
 	UE_API void PostUpdate();
 	UE_API void FinalizeSimCallbackData(FChaosSimModuleManagerAsyncInput& Input);
