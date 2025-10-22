@@ -19,9 +19,17 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
-	UVerseClass* Class = CastChecked<UVerseClass>(Object->GetClass());
-	VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
-	const VShape::VEntry* Field = Shape.GetField(FieldName);
+	VShape* Shape;
+	UClass* UEClass = Object->GetClass();
+	if (UVerseClass* Class = Cast<UVerseClass>(UEClass))
+	{
+		Shape = &Class->Shape.Get(Context).StaticCast<VShape>();
+	}
+	else
+	{
+		Shape = GlobalProgram.Get()->LookupShape(Context, UEClass);
+	}
+	const VShape::VEntry* Field = Shape->GetField(FieldName);
 
 	switch (Field->Type)
 	{

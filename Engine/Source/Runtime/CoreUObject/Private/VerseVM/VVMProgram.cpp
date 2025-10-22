@@ -2,12 +2,12 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMProgram.h"
-#include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMPackageInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMIntrinsics.h"
-#include "VerseVM/VVMMap.h"
+#include "VerseVM/VVMVerseClass.h"
 
 namespace Verse
 {
@@ -15,22 +15,19 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VProgram);
 TGlobalTrivialEmergentTypePtr<&VProgram::StaticCppClassInfo> VProgram::GlobalTrivialEmergentType;
 
-void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package, bool bRegisterUsedTypes)
+void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package)
 {
 	PackageMap.AddValue(Context, Name, VValue(Package));
 
-	if (bRegisterUsedTypes)
-	{
-		// Register tuple types used by the added package
-		Package.ForEachUsedTupleType([Context, this](VTupleType* UsedTupleType) {
-			AddTupleType(Context, UsedTupleType->GetMangledName(), *UsedTupleType);
-		});
+	// Register tuple types used by the added package
+	Package.ForEachUsedTupleType([Context, this](VTupleType* UsedTupleType) {
+		AddTupleType(Context, UsedTupleType->GetMangledName(), *UsedTupleType);
+	});
 
-		// Register imports used by the added package
-		Package.ForEachUsedImport([Context, this](VNamedType* TypeWithImport) {
-			AddImport(Context, *TypeWithImport, TypeWithImport->GetUETypeChecked<UField>()); // Will overwrite existing entry if exists
-		});
-	}
+	// Register imports used by the added package
+	Package.ForEachUsedImport([Context, this](VNamedType* TypeWithImport) {
+		AddImport(Context, *TypeWithImport); // Will overwrite existing entry if exists
+	});
 }
 
 void VProgram::RemovePackage(FUtf8StringView VersePackageName)
@@ -38,13 +35,17 @@ void VProgram::RemovePackage(FUtf8StringView VersePackageName)
 	TOptional<VValue> RemovedValue = PackageMap.RemoveValue(VersePackageName);
 	if (RemovedValue)
 	{
-		RemovedValue->StaticCast<VPackage>().ResetRedirects();
-	}
+		VPackage& RemovedPackage = RemovedValue->StaticCast<VPackage>();
+		RemovedPackage.ResetRedirects();
 
-	// Note: The TupleTypeMap will weed out now unused tuple types during the next GC census
-	// We leave the ImportMap unchanged as it would be expensive to determine which can be removed
-	// There are usually very few imports so leaking them won't do much harm
-	// They will get reused if a new package gets added that needs them
+		// Note: The TupleTypeMap will weed out now unused tuple types during the next GC census
+		// TODO(SOL-8667): The import and shape maps should be a weak maps so we don't have to iterate through every import and remove them.
+		RemovedPackage.ForEachUsedImport([this](VNamedType* TypeWithImport) {
+			UField* ImportedType = TypeWithImport->GetUETypeChecked<UField>();
+			ImportMap.Remove(ImportedType);
+			ShapeMap.Remove(ImportedType);
+		});
+	}
 }
 
 void VProgram::AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType)
@@ -71,42 +72,54 @@ void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(PackageMap, TEXT("PackageMap"));
 	Visitor.Visit(TupleTypeMap, TEXT("TupleTypeMap"));
-	Visitor.Visit(ImportMap, TEXT("ImportMap"));
+	Visitor.Visit(ImportMap.begin(), ImportMap.end(), TEXT("ImportMap"));
+	Visitor.Visit(ShapeMap.begin(), ShapeMap.end(), TEXT("ShapeMap"));
 	Visitor.Visit(Intrinsics, TEXT("Intrinsics"));
 	Visitor.Visit(UpdatePersistentWeakMapPlayer, TEXT("UpdatePersistentWeakMapPlayer"));
+	Visitor.Visit(Unify, TEXT("Unify"));
 }
 
 void VProgram::Reset(FAllocationContext Context)
 {
 	PackageMap.Reset(Context);
 	TupleTypeMap.Reset();
-	ImportMap.Reset();
+	ImportMap.Empty();
+	ShapeMap.Empty();
 }
 
-void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport, UField* ImportedType)
+void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport)
 {
-	if (!ImportMap)
+	UField* ImportedType = TypeWithImport.GetUETypeChecked<UField>();
+	if (UStruct* Struct = Cast<UStruct>(ImportedType); Struct && !Cast<UVerseClass>(ImportedType))
 	{
-		ImportMap.Set(Context, &VMapBase::New<VMutableMap>(Context, 32));
+		VClass& Class = TypeWithImport.StaticCast<VClass>();
+		VShape* StructShape = Class.CreateShapeForExistingUStruct(Context);
+		ShapeMap.Add(ImportedType, VValue(*StructShape));
 	}
 
-	ImportMap->Add(Context, VValue(ImportedType), VValue(TypeWithImport));
+	ImportMap.Add(ImportedType, VValue(TypeWithImport));
 }
 
 VNamedType* VProgram::LookupImport(FAllocationContext Context, UField* ImportedType) const
 {
-	if (!ImportMap)
-	{
-		return nullptr;
-	}
-
-	VValue FoundImport = ImportMap->Find(Context, VValue(ImportedType));
+	const VValue* FoundImport = ImportMap.Find(ImportedType);
 	if (!FoundImport)
 	{
 		return nullptr;
 	}
 
-	return &FoundImport.StaticCast<VNamedType>();
+	return &FoundImport->StaticCast<VNamedType>();
+}
+
+VShape* VProgram::LookupShape(FAllocationContext Context, UField* ImportedType) const
+{
+	const VValue* FoundShape = ShapeMap.Find(ImportedType);
+	if (!FoundShape)
+	{
+		return nullptr;
+	}
+
+	return &FoundShape->StaticCast<VShape>();
 }
 
 VPackage* VProgram::LookupPackage(FAllocationContext Context, UPackage* Package)

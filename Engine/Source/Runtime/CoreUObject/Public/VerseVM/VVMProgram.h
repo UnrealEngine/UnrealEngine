@@ -23,7 +23,7 @@ struct VProgram : VCell
 	uint32 NumPackages() const { return PackageMap.Num(); }
 	const VUniqueString& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
-	COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package, bool bRegisterUsedTypes);
+	COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
 	COREUOBJECT_API void RemovePackage(FUtf8StringView VersePackageName);
 	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
 	VPackage* LookupPackageByFName(FName VersePackageName) const { return PackageMap.LookupCellByFName<VPackage>(VersePackageName); }
@@ -33,8 +33,9 @@ struct VProgram : VCell
 	COREUOBJECT_API VTupleType* LookupTupleType(FAccessContext Context, VUniqueString& MangledName) const;
 
 	// Will overwrite existing entry if exists
-	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport, UField* ImportedType);
+	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
 	COREUOBJECT_API VNamedType* LookupImport(FAllocationContext Context, UField* ImportedType) const;
+	COREUOBJECT_API VShape* LookupShape(FAllocationContext Context, UField* ImportedType) const;
 	VPackage* LookupPackage(FAllocationContext Context, UPackage* Package);
 
 	VIntrinsics& GetIntrinsics() const { return *Intrinsics.Get(); }
@@ -42,12 +43,14 @@ struct VProgram : VCell
 
 	VFunction& GetUpdatePersistentWeakMapPlayer() const { return *UpdatePersistentWeakMapPlayer.Get(); }
 	void AddUpdatePersistentWeakMapPlayer(FAllocationContext Context, VFunction& InUpdatePersistentWeakMapPlayer) { UpdatePersistentWeakMapPlayer.Set(Context, InUpdatePersistentWeakMapPlayer); }
+	VFunction& GetUnify() const { return *Unify.Get(); }
+	void AddUnify(FAllocationContext Context, VFunction& InUnify) { Unify.Set(Context, InUnify); }
 
 	COREUOBJECT_API void Reset(FAllocationContext Context);
 
 	static VProgram& New(FAllocationContext Context, uint32 Capacity)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VProgram))) VProgram(Context, Capacity);
+		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VProgram))) VProgram(Context, Capacity);
 	}
 
 private:
@@ -59,9 +62,11 @@ private:
 
 	VNameValueMap PackageMap;
 	TWriteBarrier<VWeakCellMap> TupleTypeMap;
-	TWriteBarrier<VMapBase> ImportMap; // For reverse lookup UField -> VNamedType
+	TMap<TObjectPtr<UField>, VValue> ImportMap; // For reverse lookup UField -> VNamedType
+	TMap<TObjectPtr<UField>, VValue> ShapeMap;  // For reverse lookup UStruct -> VShape
 	TWriteBarrier<VIntrinsics> Intrinsics;
 	TWriteBarrier<VFunction> UpdatePersistentWeakMapPlayer;
+	TWriteBarrier<VFunction> Unify;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM
