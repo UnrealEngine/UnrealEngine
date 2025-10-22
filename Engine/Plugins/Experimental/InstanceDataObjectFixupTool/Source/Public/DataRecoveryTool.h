@@ -8,16 +8,14 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SCompoundWidget.h"
 #include "DataRecoveryToolUtils.h"
-#include "UObject/InstanceDataTransforms.h"
 
 #define UE_API INSTANCEDATAOBJECTFIXUPTOOL_API
 
-namespace UE::Editor::DataStorage::QueryStack
-{
-	class FRowQueryResultsNode;
-}
-
 class SInstanceDataObjectFixupTool;
+namespace UE
+{
+	class FInstanceDataTransformSet;
+}
 
 class SDataRecoveryTool : public SCompoundWidget
 {
@@ -43,24 +41,21 @@ private:
 	UE_API TSharedRef<SWidget> MakeClassesPanel();
 	UE_API TSharedRef<SWidget> MakeTEDSTableViewer();
 	UE_API void OnListSelectionChanged(UE::Editor::DataStorage::RowHandle RowItem);
-	void SetSelectedClass();
 
 	UE_API TSharedRef<SWidget> MakeRightPanel();
 
-	UE_API FReply OnSaveClicked();
-
 	UE_API TSharedRef<SWidget> MakeDiffSection();
 
-	UE_API FReply OnConfirmClicked() const;
+	FReply OnApplyClicked() const;
+	FReply OnSaveAndApplyClicked() const;
 
 
 	TWeakPtr<SDockTab> OwningDockTab;
 
 	TSharedPtr<FTopLevelAssetPath> SelectedClassPath;
+	TSharedPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms;
 
 	TSharedPtr<UE::Editor::DataStorage::STedsTableViewer> ClassesTableViewer;
-
-	TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowQueryResultsNode> ReferenceQueryResultsNode;
 
 	TSharedPtr<SInstanceDataObjectFixupTool> DiffView;
 };
