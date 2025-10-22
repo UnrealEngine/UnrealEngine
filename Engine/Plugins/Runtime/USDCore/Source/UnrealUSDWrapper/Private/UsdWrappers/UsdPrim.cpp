@@ -204,6 +204,8 @@ namespace UE
 		// avoid issues due to casing differences
 		TMap<FString, UE::FVtValue> Result;
 #if USE_USD_SDK
+		FScopedUsdAllocs Allocs;
+
 		std::map<pxr::TfToken, pxr::VtValue, pxr::TfDictionaryLessThan> UsdMetadata = Impl->PxrUsdPrim.Get().GetAllMetadata();
 		Result.Reserve(UsdMetadata.size());
 
@@ -220,6 +222,8 @@ namespace UE
 	{
 		TMap<FString, UE::FVtValue> Result;
 #if USE_USD_SDK
+		FScopedUsdAllocs Allocs;
+
 		std::map<pxr::TfToken, pxr::VtValue, pxr::TfDictionaryLessThan> UsdMetadata = Impl->PxrUsdPrim.Get().GetAllAuthoredMetadata();
 		Result.Reserve(UsdMetadata.size());
 
