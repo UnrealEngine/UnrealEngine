@@ -28,7 +28,7 @@ namespace HordeServer.Jobs
 		public string JobName { get; }
 
 		/// <summary>
-		/// Name of the name
+		/// Name of the node
 		/// </summary>
 		public string NodeName { get; }
 
@@ -61,6 +61,11 @@ namespace HordeServer.Jobs
 		/// The agent id
 		/// </summary>
 		public AgentId? AgentId { get; }
+
+		/// <summary>
+		/// State of the step.
+		/// </summary>
+		public JobStepState? State{ get; }
 
 		/// <summary>
 		/// Outcome of the step, once complete.

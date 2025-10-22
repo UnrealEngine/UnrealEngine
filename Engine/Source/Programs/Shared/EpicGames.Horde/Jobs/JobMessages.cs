@@ -1500,6 +1500,11 @@ namespace EpicGames.Horde.Jobs
 		public JobId JobId { get; set; }
 
 		/// <summary>
+		/// The step name.
+		/// </summary>
+		public string? StepName { get; set; }
+
+		/// <summary>
 		/// The batch containing the step
 		/// </summary>
 		public JobStepBatchId BatchId { get; set; }
@@ -1544,6 +1549,11 @@ namespace EpicGames.Horde.Jobs
 		/// The agent id
 		/// </summary>
 		public string? AgentId { get; set; }
+
+		/// <summary>
+		/// The step state.
+		/// </summary>
+		public JobStepState? State { get; set; }
 
 		/// <summary>
 		/// Outcome of the step, once complete.
