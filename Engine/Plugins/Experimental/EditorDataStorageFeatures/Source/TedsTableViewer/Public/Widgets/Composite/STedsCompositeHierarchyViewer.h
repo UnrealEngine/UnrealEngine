@@ -96,6 +96,12 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 
+		// Recursively Expand all rows currently present in the viewer
+		TEDSTABLEVIEWER_API void ExpandAll() const;
+
+		// Recursively Collapse all rows currently present in the viewer
+		TEDSTABLEVIEWER_API void CollapseAll() const;
+
 	private:
 		// Row Node passed to the SearchBox that receives the searched result
 		TSharedPtr<QueryStack::IRowNode> SearchNode;

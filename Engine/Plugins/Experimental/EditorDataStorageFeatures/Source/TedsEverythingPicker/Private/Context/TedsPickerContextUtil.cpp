@@ -89,9 +89,10 @@ namespace UE::Editor::DataStorage::Picker
 			.AllNodeProvider(FinalNode)
 			.Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			.CellWidgetPurpose(PurposeId)
-			.OnSelectionChanged(InArgs._OnSelectionChanged)
-			.DefaultExpansionState(SHierarchyViewer::EExpansionState::Expanded);
+			.OnSelectionChanged(InArgs._OnSelectionChanged);
 
+		ReferenceView->ExpandAll();
+		
 		ChildSlot
 			[
 				SNew(SVerticalBox)

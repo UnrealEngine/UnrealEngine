@@ -111,7 +111,6 @@ namespace UE::Editor::DataStorage
 			.HeaderWidgetPurpose(HierarchyViewerArgs._HeaderWidgetPurpose)
 			.ColumnMetaData(HierarchyViewerArgs._ColumnMetaData)
 			.ListSelectionMode(HierarchyViewerArgs._ListSelectionMode)
-			.DefaultExpansionState(HierarchyViewerArgs._DefaultExpansionState)
 			.OnSelectionChanged(HierarchyViewerArgs._OnSelectionChanged);
 		
 		ContentWidget->AddSlot()
@@ -180,4 +179,13 @@ namespace UE::Editor::DataStorage
 		return HierarchyViewer->IsSelectedExclusively(InRow);
 	}
 
+	void STedsCompositeHierarchyViewer::ExpandAll() const
+	{
+		HierarchyViewer->ExpandAll();
+	}
+
+	void STedsCompositeHierarchyViewer::CollapseAll() const
+	{
+		HierarchyViewer->CollapseAll();
+	}
 } // namespace UE::Editor::DataStorage

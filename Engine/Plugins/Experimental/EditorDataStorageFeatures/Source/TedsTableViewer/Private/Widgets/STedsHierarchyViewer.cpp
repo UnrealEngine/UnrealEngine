@@ -27,7 +27,6 @@ namespace UE::Editor::DataStorage
 		HierarchyInterface = MoveTemp(InHierarchyInterface);
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
-		DefaultExpansionState = InArgs._DefaultExpansionState;
 		
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -108,9 +107,27 @@ namespace UE::Editor::DataStorage
 				TopLevelRows.Add(TedsRowHandle);
 			}
 		}
+
+		if (bExpansionStateChangeRequested.IsSet())
+		{
+			if (TSharedPtr<QueryStack::IRowNode> AllRowsNode = Model->GetRowNode())
+			{
+				SetExpansionState_Internal(AllRowsNode->GetRows(), bExpansionStateChangeRequested.GetValue());
+			}
+			bExpansionStateChangeRequested.Reset();
+		}
 		
 		TreeView->RequestListRefresh();
 		CreateInternalWidget();
+	}
+
+	void SHierarchyViewer::SetExpansionState_Internal(FRowHandleArrayView Rows, bool bExpanded) const
+	{
+		for (RowHandle Row : Rows)
+		{
+			FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+			TreeView->SetItemExpansion(TedsRowHandle, bExpanded);
+		}
 	}
 
 	void SHierarchyViewer::AddWidgetColumns()
@@ -271,6 +288,39 @@ namespace UE::Editor::DataStorage
 		return IsSelected(InRow) && TreeView->GetNumItemsSelected() == 1;
 	}
 
+	void SHierarchyViewer::ExpandAll() const
+	{
+		if (TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+		{
+			// If the query stack hasn't been initialized yet, defer the expansion until next refresh
+			if (RowNode->GetRevision() == QueryStack::INode::UninitializedRevisionId)
+			{
+				bExpansionStateChangeRequested = true;
+			}
+			else
+			{
+				SetExpansionState_Internal(RowNode->GetRows(), true);
+			}
+			
+		}
+	}
+
+	void SHierarchyViewer::CollapseAll() const
+	{
+		// If the query stack hasn't been initialized yet, defer the expansion until next refresh
+		if (TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+		{
+			if (RowNode->GetRevision() == QueryStack::INode::UninitializedRevisionId)
+			{
+				bExpansionStateChangeRequested = false;
+			}
+			else
+			{
+				SetExpansionState_Internal(RowNode->GetRows(), false);
+			}
+		}
+	}
+
 	bool SHierarchyViewer::IsItemVisible(TableViewerItemPtr InItem) const
 	{
 		return TreeView->IsItemVisible(InItem);
@@ -278,8 +328,6 @@ namespace UE::Editor::DataStorage
 
 	TSharedRef<ITableRow> SHierarchyViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
-		TreeView->SetItemExpansion(InItem, DefaultExpansionState.Get() == EExpansionState::Expanded);
-
 		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef(), SharedThis(this))
 				.Padding(FMargin(0))
 				.ParentWidgetRowHandle(GetWidgetRowHandle())

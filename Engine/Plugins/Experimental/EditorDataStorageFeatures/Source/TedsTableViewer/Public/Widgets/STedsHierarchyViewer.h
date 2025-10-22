@@ -86,9 +86,6 @@ namespace UE::Editor::DataStorage
 		// Empty = simply show the column headers instead of a message
 		SLATE_ATTRIBUTE(FText, EmptyRowsMessage)
 
-		// Whether all rows start as collapsed or expanded by default
-		SLATE_ARGUMENT(EExpansionState, DefaultExpansionState)
-		
 		SLATE_END_ARGS()
 
 	public:
@@ -129,6 +126,12 @@ namespace UE::Editor::DataStorage
 		// Get if a specific row is selected exclusively
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 
+		// Recursively Expand all rows currently present in the viewer
+		TEDSTABLEVIEWER_API void ExpandAll() const;
+
+		// Recursively Collapse all rows currently present in the viewer
+		TEDSTABLEVIEWER_API void CollapseAll() const;
+
 	protected:
 		
 		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -146,6 +149,8 @@ namespace UE::Editor::DataStorage
 		TableViewerItemPtr GetParentRow(TableViewerItemPtr InItem) const;
 
 		void OnModelChanged();
+
+		void SetExpansionState_Internal(FRowHandleArrayView Rows, bool bExpanded) const;
 
 	private:
 
@@ -167,8 +172,6 @@ namespace UE::Editor::DataStorage
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		TAttribute<FText> EmptyRowsMessage;
 
-		TAttribute<EExpansionState> DefaultExpansionState;
-
 		// A specialized query stack node to only contain the top level rows present in the actual query stack we are using.
 		TSharedPtr<QueryStack::IRowNode> TopLevelRowsNode;
 
@@ -180,6 +183,9 @@ namespace UE::Editor::DataStorage
 
 		// Hierarchy data that is used to extract information about the parent of a row
 		TSharedPtr<IHierarchyViewerDataInterface> HierarchyInterface;
+
+		// If we need to update the expansion state of all rows the next time the model changes
+		mutable TOptional<bool> bExpansionStateChangeRequested;
 
 	};
 }
