@@ -85,6 +85,7 @@
     defined(VK_KHR_compute_shader_derivatives) && \
     defined(VK_KHR_maintenance4) && \
     defined(VK_KHR_pipeline_library) && \
+    defined(VK_KHR_push_descriptor) && \
     defined(VK_KHR_separate_depth_stencil_layouts) && \
     defined(VK_KHR_shader_atomic_int64) && \
     defined(VK_KHR_synchronization2) && \
@@ -111,6 +112,7 @@
     defined(VK_KHR_deferred_host_operations) && \
     defined(VK_KHR_maintenance4) && \
     defined(VK_KHR_pipeline_library) && \
+    defined(VK_KHR_push_descriptor) && \
     defined(VK_KHR_ray_query) && \
     defined(VK_KHR_ray_tracing_pipeline) && \
     defined(VK_KHR_ray_tracing_position_fetch) && \
@@ -1583,6 +1585,7 @@ static const VkStructureType featureStructTypes[] = {
 static const VkStructureType propertyStructTypes[] = {
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2_KHR,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES,
 };
 
 static const VkStructureType formatStructTypes[] = {
@@ -1602,6 +1605,7 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SEPARATE_DEPTH_STENCIL_LAYOUTS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, 1 },
@@ -1776,7 +1780,8 @@ static const VpStructChainerDesc chainerDesc = {
     },
     [](VkBaseOutStructure* p, void* pUser, PFN_vpStructChainerCb pfnCb) {
         VkPhysicalDeviceMeshShaderPropertiesEXT physicalDeviceMeshShaderPropertiesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT, nullptr };
-        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDeviceMeshShaderPropertiesEXT));
+        VkPhysicalDevicePushDescriptorProperties physicalDevicePushDescriptorProperties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES, &physicalDeviceMeshShaderPropertiesEXT };
+        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDevicePushDescriptorProperties));
         pfnCb(p, pUser);
     },
     [](uint32_t count, VkBaseOutStructure* p, void* pUser, PFN_vpStructArrayChainerCb pfnCb) {
@@ -1830,7 +1835,8 @@ static const VpStructChainerDesc chainerDesc = {
     },
     [](VkBaseOutStructure* p, void* pUser, PFN_vpStructChainerCb pfnCb) {
         VkPhysicalDeviceMeshShaderPropertiesEXT physicalDeviceMeshShaderPropertiesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT, nullptr };
-        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDeviceMeshShaderPropertiesEXT));
+        VkPhysicalDevicePushDescriptorProperties physicalDevicePushDescriptorProperties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES, &physicalDeviceMeshShaderPropertiesEXT };
+        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDevicePushDescriptorProperties));
         pfnCb(p, pUser);
     },
     [](uint32_t count, VkBaseOutStructure* p, void* pUser, PFN_vpStructArrayChainerCb pfnCb) {
@@ -1857,6 +1863,7 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SEPARATE_DEPTH_STENCIL_LAYOUTS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, 1 },
@@ -2014,6 +2021,10 @@ static const VpPropertyDesc propertyDesc = {
                     VkPhysicalDeviceMeshShaderPropertiesEXT* s = static_cast<VkPhysicalDeviceMeshShaderPropertiesEXT*>(static_cast<void*>(p));
                     s->maxMeshWorkGroupInvocations = 128;
                 } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES: {
+                    VkPhysicalDevicePushDescriptorProperties* s = static_cast<VkPhysicalDevicePushDescriptorProperties*>(static_cast<void*>(p));
+                    s->maxPushDescriptors = 32;
+                } break;
                 default: break;
             }
     },
@@ -2028,6 +2039,10 @@ static const VpPropertyDesc propertyDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT: {
                     VkPhysicalDeviceMeshShaderPropertiesEXT* prettify_VkPhysicalDeviceMeshShaderPropertiesEXT = static_cast<VkPhysicalDeviceMeshShaderPropertiesEXT*>(static_cast<void*>(p));
                     ret = ret && (prettify_VkPhysicalDeviceMeshShaderPropertiesEXT->maxMeshWorkGroupInvocations >= 128); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMeshShaderPropertiesEXT->maxMeshWorkGroupInvocations >= 128), "Unsupported properties condition: VkPhysicalDeviceMeshShaderPropertiesEXT::maxMeshWorkGroupInvocations >= 128");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES: {
+                    VkPhysicalDevicePushDescriptorProperties* prettify_VkPhysicalDevicePushDescriptorProperties = static_cast<VkPhysicalDevicePushDescriptorProperties*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDevicePushDescriptorProperties->maxPushDescriptors >= 32); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDevicePushDescriptorProperties->maxPushDescriptors >= 32), "Unsupported properties condition: VkPhysicalDevicePushDescriptorProperties::maxPushDescriptors >= 32");
                 } break;
                 default: break;
             }
@@ -2081,7 +2096,8 @@ static const VpStructChainerDesc chainerDesc = {
     },
     [](VkBaseOutStructure* p, void* pUser, PFN_vpStructChainerCb pfnCb) {
         VkPhysicalDeviceMeshShaderPropertiesEXT physicalDeviceMeshShaderPropertiesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT, nullptr };
-        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDeviceMeshShaderPropertiesEXT));
+        VkPhysicalDevicePushDescriptorProperties physicalDevicePushDescriptorProperties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES, &physicalDeviceMeshShaderPropertiesEXT };
+        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDevicePushDescriptorProperties));
         pfnCb(p, pUser);
     },
     [](uint32_t count, VkBaseOutStructure* p, void* pUser, PFN_vpStructArrayChainerCb pfnCb) {
@@ -2126,6 +2142,7 @@ static const VkStructureType featureStructTypes[] = {
 static const VkStructureType propertyStructTypes[] = {
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2_KHR,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES,
 };
 
 static const VkStructureType formatStructTypes[] = {
@@ -2148,6 +2165,7 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_RAY_QUERY_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME, 1 },
@@ -2376,7 +2394,8 @@ static const VpStructChainerDesc chainerDesc = {
     },
     [](VkBaseOutStructure* p, void* pUser, PFN_vpStructChainerCb pfnCb) {
         VkPhysicalDeviceMeshShaderPropertiesEXT physicalDeviceMeshShaderPropertiesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT, nullptr };
-        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDeviceMeshShaderPropertiesEXT));
+        VkPhysicalDevicePushDescriptorProperties physicalDevicePushDescriptorProperties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES, &physicalDeviceMeshShaderPropertiesEXT };
+        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDevicePushDescriptorProperties));
         pfnCb(p, pUser);
     },
     [](uint32_t count, VkBaseOutStructure* p, void* pUser, PFN_vpStructArrayChainerCb pfnCb) {
@@ -2435,7 +2454,8 @@ static const VpStructChainerDesc chainerDesc = {
     },
     [](VkBaseOutStructure* p, void* pUser, PFN_vpStructChainerCb pfnCb) {
         VkPhysicalDeviceMeshShaderPropertiesEXT physicalDeviceMeshShaderPropertiesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT, nullptr };
-        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDeviceMeshShaderPropertiesEXT));
+        VkPhysicalDevicePushDescriptorProperties physicalDevicePushDescriptorProperties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES, &physicalDeviceMeshShaderPropertiesEXT };
+        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDevicePushDescriptorProperties));
         pfnCb(p, pUser);
     },
     [](uint32_t count, VkBaseOutStructure* p, void* pUser, PFN_vpStructArrayChainerCb pfnCb) {
@@ -2462,6 +2482,7 @@ static const VkExtensionProperties deviceExtensions[] = {
     VkExtensionProperties{ VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_MAINTENANCE_4_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME, 1 },
+    VkExtensionProperties{ VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SEPARATE_DEPTH_STENCIL_LAYOUTS_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME, 1 },
     VkExtensionProperties{ VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, 1 },
@@ -2619,6 +2640,10 @@ static const VpPropertyDesc propertyDesc = {
                     VkPhysicalDeviceMeshShaderPropertiesEXT* s = static_cast<VkPhysicalDeviceMeshShaderPropertiesEXT*>(static_cast<void*>(p));
                     s->maxMeshWorkGroupInvocations = 128;
                 } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES: {
+                    VkPhysicalDevicePushDescriptorProperties* s = static_cast<VkPhysicalDevicePushDescriptorProperties*>(static_cast<void*>(p));
+                    s->maxPushDescriptors = 32;
+                } break;
                 default: break;
             }
     },
@@ -2633,6 +2658,10 @@ static const VpPropertyDesc propertyDesc = {
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT: {
                     VkPhysicalDeviceMeshShaderPropertiesEXT* prettify_VkPhysicalDeviceMeshShaderPropertiesEXT = static_cast<VkPhysicalDeviceMeshShaderPropertiesEXT*>(static_cast<void*>(p));
                     ret = ret && (prettify_VkPhysicalDeviceMeshShaderPropertiesEXT->maxMeshWorkGroupInvocations >= 128); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDeviceMeshShaderPropertiesEXT->maxMeshWorkGroupInvocations >= 128), "Unsupported properties condition: VkPhysicalDeviceMeshShaderPropertiesEXT::maxMeshWorkGroupInvocations >= 128");
+                } break;
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES: {
+                    VkPhysicalDevicePushDescriptorProperties* prettify_VkPhysicalDevicePushDescriptorProperties = static_cast<VkPhysicalDevicePushDescriptorProperties*>(static_cast<void*>(p));
+                    ret = ret && (prettify_VkPhysicalDevicePushDescriptorProperties->maxPushDescriptors >= 32); VP_DEBUG_COND_MSG(!(prettify_VkPhysicalDevicePushDescriptorProperties->maxPushDescriptors >= 32), "Unsupported properties condition: VkPhysicalDevicePushDescriptorProperties::maxPushDescriptors >= 32");
                 } break;
                 default: break;
             }
@@ -2691,7 +2720,8 @@ static const VpStructChainerDesc chainerDesc = {
     },
     [](VkBaseOutStructure* p, void* pUser, PFN_vpStructChainerCb pfnCb) {
         VkPhysicalDeviceMeshShaderPropertiesEXT physicalDeviceMeshShaderPropertiesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT, nullptr };
-        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDeviceMeshShaderPropertiesEXT));
+        VkPhysicalDevicePushDescriptorProperties physicalDevicePushDescriptorProperties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES, &physicalDeviceMeshShaderPropertiesEXT };
+        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDevicePushDescriptorProperties));
         pfnCb(p, pUser);
     },
     [](uint32_t count, VkBaseOutStructure* p, void* pUser, PFN_vpStructArrayChainerCb pfnCb) {
@@ -2833,7 +2863,8 @@ static const VpStructChainerDesc chainerDesc = {
     },
     [](VkBaseOutStructure* p, void* pUser, PFN_vpStructChainerCb pfnCb) {
         VkPhysicalDeviceMeshShaderPropertiesEXT physicalDeviceMeshShaderPropertiesEXT{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT, nullptr };
-        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDeviceMeshShaderPropertiesEXT));
+        VkPhysicalDevicePushDescriptorProperties physicalDevicePushDescriptorProperties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES, &physicalDeviceMeshShaderPropertiesEXT };
+        p->pNext = static_cast<VkBaseOutStructure*>(static_cast<void*>(&physicalDevicePushDescriptorProperties));
         pfnCb(p, pUser);
     },
     [](uint32_t count, VkBaseOutStructure* p, void* pUser, PFN_vpStructArrayChainerCb pfnCb) {
@@ -6570,3 +6601,8 @@ VPAPI_ATTR VkResult vpGetProfileVideoFormatStructureTypes(
     return result;
 }
 #endif  // VK_KHR_video_queue#pragma warning(push)
+#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
+
+
+
+#pragma warning(pop) // restore 4191

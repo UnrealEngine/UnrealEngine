@@ -617,7 +617,7 @@ static void GatherSpirvReflectionBindings(
 				}
 			}
 
-			checkf(OutBindings.UniformBuffers.Num() < VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
+			checkf(OutBindings.UniformBuffers.Num() <= VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
 		}
 	}
 }
@@ -897,7 +897,7 @@ static bool BuildShaderOutputFromSpirv(
 		const int32 UBOBindings = AddReflectionInfos(Bindings.UniformBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, GlobalUBCount);
 		SerializedOutput.Header.NumBoundUniformBuffers = UBOBindings;
 		SerializedOutput.PackedResourceCounts.NumCBs = (uint8)UBOBindings;
-		checkf(UBOBindings < VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
+		checkf(UBOBindings <= VulkanBindless::MaxUniformBuffersPerStage, TEXT("Too many UB bindings in shader."));
 
 		AddReflectionInfos(Bindings.InputAttachments, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 0);
 

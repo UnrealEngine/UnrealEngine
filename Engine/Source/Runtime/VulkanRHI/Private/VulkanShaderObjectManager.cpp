@@ -89,6 +89,12 @@ VkShaderEXT FVulkanShaderObjectManager::CreateShaderObject(FVulkanShader& Vulkan
 
 	VkShaderEXT ShaderObjectHandle = VK_NULL_HANDLE;
 	VERIFYVULKANRESULT(VulkanRHI::vkCreateShadersEXT(Device.GetHandle(), 1, &ShaderCreateInfo, VULKAN_CPU_ALLOCATOR, &ShaderObjectHandle));
+
+	if (!VulkanShader.GetCodeHeader().DebugName.IsEmpty())
+	{
+		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_EXT, ShaderObjectHandle, TEXT("%s"), *VulkanShader.GetCodeHeader().DebugName);
+	}
+
 	return ShaderObjectHandle;
 }
 

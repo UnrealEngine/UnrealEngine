@@ -67,6 +67,7 @@
 | [VK_KHR_maintenance4](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_maintenance4.html) | :x: | :x: | :x: | :x: | :heavy_check_mark: | :heavy_check_mark: |
 | [VK_KHR_multiview](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_multiview.html) | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core |
 | [VK_KHR_pipeline_library](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_pipeline_library.html) | :x: | :x: | :x: | :x: | :heavy_check_mark: | :heavy_check_mark: |
+| [VK_KHR_push_descriptor](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_push_descriptor.html) | :x: | :x: | :x: | :x: | :heavy_check_mark: | :heavy_check_mark: |
 | [VK_KHR_ray_query](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_ray_query.html) | :x: | :x: | :x: | :heavy_check_mark: | :x: | :heavy_check_mark: |
 | [VK_KHR_ray_tracing_pipeline](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_ray_tracing_pipeline.html) | :x: | :x: | :x: | :x: | :x: | :heavy_check_mark: |
 | [VK_KHR_ray_tracing_position_fetch](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_ray_tracing_position_fetch.html) | :x: | :x: | :x: | :x: | :x: | :heavy_check_mark: |
@@ -205,6 +206,10 @@
 | **Vulkan 1.0** |
 | [maxBoundDescriptorSets (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceLimits.html) | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">4</span> | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">7</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">9</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">9</span> |
 | [timestampComputeAndGraphics (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceLimits.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> |
+| **Vulkan 1.4** |
+| [maxPushDescriptors (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDevicePushDescriptorProperties.html) | - | - | - | - | <span title="defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">32</span> | <span title="defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">32</span> |
+| **VK_KHR_push_descriptor** |
+| [maxPushDescriptors (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDevicePushDescriptorProperties.html) | - | - | - | - | <span title="equivalent defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">_32_</span> | <span title="equivalent defined in VkPhysicalDevicePushDescriptorProperties (Vulkan 1.4)">_32_</span> |
 | **VK_EXT_mesh_shader** |
 | [maxMeshWorkGroupInvocations (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceMeshShaderPropertiesEXT.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> |
 

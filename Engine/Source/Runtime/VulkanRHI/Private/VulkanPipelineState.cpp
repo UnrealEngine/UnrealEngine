@@ -239,7 +239,7 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 	check(DSWriteContainer.DescriptorImageInfo.Num() == 0);
 
 	const FVulkanShaderHeader& Header = ComputePipeline->GetShaderCodeHeader();
-	checkf(Header.NumBoundUniformBuffers < VulkanBindless::MaxUniformBuffersPerStage, TEXT("Compute shader has more uniform buffers than is permitted in bindless."));
+	checkf(Header.NumBoundUniformBuffers <= VulkanBindless::MaxUniformBuffersPerStage, TEXT("Compute shader has more uniform buffers than is permitted in bindless."));
 	check(Header.NumBoundUniformBuffers == DSWriter[ShaderStage::EStage::Compute].NumWrites);
 
 	if (Header.NumBoundUniformBuffers == 0)

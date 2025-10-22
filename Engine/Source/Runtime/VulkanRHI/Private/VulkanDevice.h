@@ -68,6 +68,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasKHRMaintenance7 : 1;
 			uint64 HasEXTShaderObject : 1;
 			uint64 HasEXTGraphicsPipelineLibrary : 1;
+			uint64 HasEXTDeviceGeneratedCommands : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;

@@ -118,6 +118,15 @@ TAutoConsoleVariable<int32> GVulkanAllowHostImageCopyCVar(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GVulkanAllowRobustness2CVar(
+	TEXT("r.Vulkan.AllowRobustness2"),
+	0,
+	TEXT("Enables the use of VK_EXT_Robustness2. \n")
+	TEXT("0: Do not enable support for Robustness2 (default)\n")
+	TEXT("1: Enable Robustness2 if available"),
+	ECVF_ReadOnly
+);
+
 TAutoConsoleVariable<int32> GVulkanVariableRateShadingFormatCVar(
 	TEXT("r.Vulkan.VRSFormat"),
 	0,
@@ -2266,6 +2275,121 @@ public:
 	VkPhysicalDeviceHostImageCopyProperties HostImageCopyProperties;
 };
 
+
+// ***** VK_EXT_device_generated_commands
+class FVulkanEXTDeviceGeneratedCommandsExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTDeviceGeneratedCommandsExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_4)
+	{
+		bEnabledInCode = bEnabledInCode && FDataDrivenShaderPlatformInfo::GetSupportsShaderBundleDispatch(GMaxRHIShaderPlatform);
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(DeviceGeneratedCommandsFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, DeviceGeneratedCommandsFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (DeviceGeneratedCommandsFeatures.deviceGeneratedCommands == VK_TRUE);
+	}
+
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		if (bRequirementsPassed)
+		{
+			ZeroVulkanStruct(DeviceGeneratedCommandsProperties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_PROPERTIES_EXT);
+			AddToPNext(PhysicalDeviceProperties2, DeviceGeneratedCommandsProperties);
+		}
+	}
+
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = bRequirementsPassed && (DeviceGeneratedCommandsProperties.maxIndirectCommandsTokenCount >= 32);
+		ExtensionFlags.HasEXTDeviceGeneratedCommands = bRequirementsPassed;
+		if (bRequirementsPassed)
+		{
+			UE_LOG(LogVulkanRHI, Display, TEXT("Device Generated Commands Enabled (PipelineCount=%d, SequenceCount=%d)"),
+				DeviceGeneratedCommandsProperties.maxIndirectPipelineCount, DeviceGeneratedCommandsProperties.maxIndirectSequenceCount);
+
+			GRHISupportsShaderBundleDispatch = true;
+			GRHISupportsShaderBundleParallel = false;
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, DeviceGeneratedCommandsFeatures);
+		}
+	}
+
+	VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT DeviceGeneratedCommandsFeatures;
+	VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT DeviceGeneratedCommandsProperties;
+};
+
+
+// ***** VK_EXT_robustness2
+class FVulkanEXTRobustness2Extension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTRobustness2Extension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+		bEnabledInCode = bEnabledInCode && (GVulkanAllowRobustness2CVar.GetValueOnAnyThread() != 0);
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(Robustness2Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, Robustness2Features);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = Robustness2Features.robustBufferAccess2 || Robustness2Features.robustImageAccess2 || Robustness2Features.nullDescriptor;
+	}
+
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		if (bRequirementsPassed)
+		{
+			ZeroVulkanStruct(Robustness2Properties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_PROPERTIES_EXT);
+			AddToPNext(PhysicalDeviceProperties2, Robustness2Properties);
+		}
+	}
+
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		if (bRequirementsPassed)
+		{
+			UE_LOG(LogVulkanRHI, Display, TEXT("Robustness2 Enabled: Buffer=%d (Align SB/UB=%d/%d), Image=%d, NullDescriptor=%d"),
+				Robustness2Features.robustBufferAccess2, 
+				Robustness2Properties.robustStorageBufferAccessSizeAlignment, Robustness2Properties.robustUniformBufferAccessSizeAlignment,
+				Robustness2Features.robustImageAccess2, Robustness2Features.nullDescriptor);
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, Robustness2Features);
+		}
+	}
+
+	VkPhysicalDeviceRobustness2FeaturesEXT Robustness2Features;
+	VkPhysicalDeviceRobustness2PropertiesEXT Robustness2Properties;
+};
+
+
+
 template <typename ExtensionType>
 static void FlagExtensionSupport(const TArray<VkExtensionProperties>& ExtensionProperties, TArray<TUniquePtr<ExtensionType>>& UEExtensions, uint32 ApiVersion, const TCHAR* ExtensionTypeName)
 {
@@ -2370,6 +2494,8 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTVertexInputDynamicStateExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTHostImageCopyExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceGeneratedCommandsExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTRobustness2Extension);
 
 	// Needed for Raytracing
 	ADD_CUSTOM_EXTENSION(FVulkanKHRBufferDeviceAddressExtension);
