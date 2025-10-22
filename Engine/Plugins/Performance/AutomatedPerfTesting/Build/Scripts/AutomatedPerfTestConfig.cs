@@ -15,9 +15,25 @@ namespace AutomatedPerfTest
 	public class AutomatedPerfTestConfigBase : EpicGameTestConfig
 	{
 		/// <summary>
+		/// Used to override the project name portion of the data source name
+		/// Will be inserted into Automation.{dataSourceProjectName}.{dataSourceType} to construct the full data source name for the test. 
+		/// This is useful when the actual project differs from the name displayed downstream in dashboards.
+		/// 
+		/// Values must follow rules similar to standard ProjectNames: 
+		///  1. Must start with a letter.
+		///  2. Can only use alpha numeric characters and _.
+		///  3. Must be 20 characters or less.
+		///  
+		/// The full string can be overridden with AutomatedPerfTest.DataSourceNameOverride 
+		/// </summary>
+		[AutoParamWithNames("AutomatedPerfTest.DataSourceProjectNameOverride")]
+		public string DataSourceProjectNameOverride = "";
+		
+		/// <summary>
 		/// Used to override the test controller portion of the data source name
 		/// Will be appended to Automation.ProjectName to construct the full data source name for the test
-		/// can be overridden with AutomatedPerfTest.DataSourceNameOverride 
+		/// 
+		/// The full string can be overridden with AutomatedPerfTest.DataSourceNameOverride 
 		/// </summary>
 		[AutoParamWithNames("AutomatedPerfTest.DataSourceTypeOverride")]
 		public string DataSourceTypeOverride = "";
@@ -235,10 +251,22 @@ namespace AutomatedPerfTest
 				Log.Logger.LogError("No DataSourceType or DataSourceTypeOverride has been provided.");
 				return null;
 			}
+
+			// If DataSourceProjectNameOverride is set, ensure it is sufficiently similar to a ProjectName.
+			if (!string.IsNullOrWhiteSpace(DataSourceProjectNameOverride))
+			{
+				string reason;
+				if (!IsProjectNameLike(DataSourceProjectNameOverride, out reason))
+				{
+					Log.Logger.LogError($"Invalid DataSourceProjectNameOverride: {reason}");
+					return null;
+				}
+			}
 			
+			string dataSourceProjectName = string.IsNullOrWhiteSpace(DataSourceProjectNameOverride) ? ProjectName : DataSourceProjectNameOverride;
 			string dataSourceType = string.IsNullOrEmpty(DataSourceTypeOverride) ? DataSourceType : DataSourceTypeOverride;
 			
-			return $"Automation.{ProjectName}.{dataSourceType}";
+			return $"Automation.{dataSourceProjectName}.{dataSourceType}";
 		}
 
 		public override void ApplyToConfig(UnrealAppConfig AppConfig, UnrealSessionRole ConfigRole, IEnumerable<UnrealSessionRole> OtherRoles)
@@ -252,6 +280,57 @@ namespace AutomatedPerfTest
 			// Let the app know if we need to use extra debug memory before we 
 			// instantiate it. 
 			AppConfig.UsePlatformExtraDebugMemory = UsePlatformExtraDebugMemory;
+		}
+
+
+		/// <summary>
+		///  Validation function to ensure a project name override is valid. This mirrors relevant validation in 
+		///  GameProjectUtils::IsValidProjectFileForCreation valid overrides should follow the same set of constraints.
+		/// </summary>
+		/// <returns></returns>
+		private bool IsProjectNameLike(string ProjectName, out string OutFailReason)
+		{
+			// Mirroring MAX_PROJECT_NAME_LENGTH
+			const int maxProjectNameLength = 20;
+
+			if ( string.IsNullOrEmpty(ProjectName) )
+			{
+				OutFailReason = "You must specify a project name.";
+				return false;
+			}
+
+			if ( ProjectName.Length > maxProjectNameLength )
+			{
+				OutFailReason = $"Project names must not be longer than {maxProjectNameLength} characters.";
+				return false;
+			}
+
+			if ( !char.IsLetter(ProjectName[0]) )
+			{
+				OutFailReason = "Project names must begin with an alphabetic character.";
+				return false;
+			}
+
+			// Constrain allowed characters to alpha numeric and '_' to match NameContainsOnlyLegalCharacters.
+			HashSet<char> illegalNameCharacters = new HashSet<char>();
+			foreach (char c in ProjectName)
+			{
+				if ( char.IsLetterOrDigit(c) || c == '_')
+				{
+					continue;
+				}
+
+				illegalNameCharacters.Add(c);
+			}
+			if ( illegalNameCharacters.Count > 0)
+			{
+				string uniqueCharacters = string.Join("", illegalNameCharacters.OrderBy( c => c));
+				OutFailReason = $"Project names may not contain the following characters: '{uniqueCharacters}'";
+				return false;
+			}
+
+			OutFailReason = "";
+			return true;
 		}
 	}
 
