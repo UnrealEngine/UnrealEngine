@@ -194,7 +194,7 @@ namespace uba
 		UnorderedMap<StringKey, CustomCasKey> m_customCasKeys;
 
 		UnorderedMap<StringKey, CasKey> m_nameToHashLookup;
-		ReaderWriterLock m_nameToHashLookupLock;
+		Futex m_nameToHashLookupLock;
 		Atomic<bool> m_nameToHashInitialized;
 
 		ReaderWriterLock m_receivedFilesLock;
