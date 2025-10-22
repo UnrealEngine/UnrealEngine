@@ -548,6 +548,10 @@ public:
 		}
 
 		const FProperty* Property = GetWorkMemory(Context)->FindPropertyByName(InWorkMemoryPropertyName);
+		if (Property == nullptr)
+		{
+			return FRigVMParameter();
+		}
 		const int32 PropertyIndex = GetWorkMemory(Context)->GetPropertyIndex(Property);
 
 		UScriptStruct* Struct = nullptr;
@@ -568,12 +572,15 @@ public:
 	int32 GetParameterArraySize(FRigVMExtendedExecuteContext& Context, const FRigVMParameter& InParameter)
 	{
 		const int32 PropertyIndex = InParameter.GetRegisterIndex();
-		const FProperty* Property = GetWorkMemory(Context)->GetProperties()[PropertyIndex];
-		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-		if(ArrayProperty)
+		if (PropertyIndex != INDEX_NONE)
 		{
-			FScriptArrayHelper ArrayHelper(ArrayProperty, GetWorkMemory(Context)->GetData<uint8>(PropertyIndex));
-			return ArrayHelper.Num();
+			const FProperty* Property = GetWorkMemory(Context)->GetProperties()[PropertyIndex];
+			const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+			if (ArrayProperty)
+			{
+				FScriptArrayHelper ArrayHelper(ArrayProperty, GetWorkMemory(Context)->GetData<uint8>(PropertyIndex));
+				return ArrayHelper.Num();
+			}
 		}
 		return 1;
 	}
@@ -618,8 +625,6 @@ public:
 			{
 				return *GetWorkMemory(Context)->GetData<T>(InParameter.GetRegisterIndex());
 			}
-			
-			return *GetWorkMemory(Context)->GetData<T>(InParameter.GetRegisterIndex());
 		}
 		return DefaultValue;
 	}
@@ -961,12 +966,14 @@ private:
 		const TFunctionRef<void(
 			FRigVMExtendedExecuteContext& /*Context*/,
 			FRigVMRegistryHandle& /*RegistryHandle*/,
+			int32 /*InstructionIndex*/,
 			int32 /*InHandleIndex*/,
 			const FRigVMBranchInfoKey& /*InBranchInfoKey*/,
 			const FRigVMOperand& /*InArg*/
 		)>& InOpFunc);
 	RIGVM_API void PrepareMemoryForExecution(FRigVMExtendedExecuteContext& Context);
-	RIGVM_API void CacheMemoryHandlesIfRequired(FRigVMExtendedExecuteContext& Context);
+	RIGVM_API void CacheMemoryHandles(FRigVMExtendedExecuteContext& Context);
+	RIGVM_API void PatchMemoryHandles(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void RebuildByteCodeOnLoad();
 
 	UPROPERTY(transient)
@@ -1018,6 +1025,12 @@ private:
 
 	int32 MemoryHandleCount = 0;
 
+	TArray<FRigVMMemoryHandle> PreCachedMemoryHandles;
+	TArray<ERigVMMemoryType> PreCachedMemoryHandlesMemoryType;
+	TArray<int32> InstructionsIndexesWithExternalMemory;
+	int32 NumHandlesWithExternalMemory = 0;
+	std::atomic<int32> CurrenntInstructionWithExternalMemory = 0;
+
 	TArray<FRigVMExternalVariableDef> ExternalVariables;
 	TArray<FRigVMLazyBranch> LazyBranches;
 	
@@ -1039,7 +1052,9 @@ private:
 	// debug watch register memory needs to be cleared for each execution
 	RIGVM_API void ClearDebugMemory(FRigVMExtendedExecuteContext& Context);
 
-	RIGVM_API void CacheSingleMemoryHandle(FRigVMExtendedExecuteContext& Context, const FRigVMRegistryHandle& InRegistry, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
+	RIGVM_API void PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, int32 InInstructionIndex, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
+	RIGVM_API void PatchExternalMemoryHandles(FRigVMExtendedExecuteContext& Context, const FRigVMRegistryHandle& InRegistry, int32 InHandleIndex, const FRigVMOperand& InArg);
+
 
 	void CopyOperandForDebuggingIfNeeded(FRigVMExtendedExecuteContext& Context, const FRigVMOperand& InArg, const FRigVMMemoryHandle& InHandle)
 	{

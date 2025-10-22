@@ -1091,6 +1091,8 @@ public:
 	TArray<FRigVMInstruction>::RangedForConstIteratorType begin() const { return Instructions.begin(); }
 	TArray<FRigVMInstruction>::RangedForConstIteratorType end() const { return Instructions.end(); }
 
+	const FRigVMInstruction* GetData() const { return Instructions.GetData(); }
+
 private:
 
 	// hide utility constructor

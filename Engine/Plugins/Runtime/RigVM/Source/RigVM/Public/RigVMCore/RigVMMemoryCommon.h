@@ -43,7 +43,8 @@ enum class ERigVMMemoryType: uint8
 	Literal = 1, // Const / fixed state
 	External = 2, // Unowned external memory
 	Debug = 3, // Owned memory used for debug watches
-	Invalid
+	Invalid,
+	Num = Invalid
 };
 
 namespace RigVM
