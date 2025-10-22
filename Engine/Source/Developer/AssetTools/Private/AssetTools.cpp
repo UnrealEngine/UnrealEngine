@@ -1841,7 +1841,7 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 			if (UFactory* Factory = FactoryConstructor(SourceObject))
 			{
 				// Create an appropriate and unique name 
-				const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType);
+				TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClassFromSource(CreateAssetType, SourceObject);
 
 				const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
 				const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
@@ -1868,7 +1868,7 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 				if (UFactory* Factory = FactoryConstructor(SourceObject))
 				{
 					// Determine an appropriate name
-					const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType);
+					const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClassFromSource(CreateAssetType, SourceObject);
 
 					const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
 					const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
@@ -7087,6 +7087,22 @@ TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Cl
 	if (FString* AssetName = DefaultNewAssetNames.Find(Class))
 	{
 		FString DefaultAssetName = *AssetName;
+		SanitizeName(DefaultAssetName);
+
+		FString SantizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
+		return SantizedDefaultName;
+	}
+
+	return TOptional<FString>();
+}
+
+TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClassFromSource(const UClass* Class, const UObject* SourceObject)
+{
+	if (FString* AssetName = DefaultNewAssetNames.Find(Class))
+	{
+		FString DefaultAssetName = *AssetName;
+		DefaultAssetName = DefaultAssetName.Replace(TEXT("{source}"), *SourceObject->GetName(), ESearchCase::IgnoreCase);
+
 		SanitizeName(DefaultAssetName);
 
 		FString SantizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);

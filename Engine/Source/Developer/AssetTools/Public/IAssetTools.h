@@ -844,6 +844,8 @@ public:
 
 	/** Get the default name for the supplied class (if one is registered) to use when creating new assets of that type */
 	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) = 0;
+	/** Get the default name for the supplied class (if one is registered) to use when creating a new asset of that type from the input source object */
+	virtual TOptional<FString> GetDefaultAssetNameForClassFromSource(const UClass* Class, const UObject* SourceObject) = 0;
 	/** Register a default name for the supplied class to use when creating new assets of that type */
 	virtual void RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName) = 0;
 	/** Remove any previously registered name for the supplied class */
