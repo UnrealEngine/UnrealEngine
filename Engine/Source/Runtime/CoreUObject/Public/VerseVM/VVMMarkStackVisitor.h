@@ -90,12 +90,6 @@ struct FMarkStackVisitor
 	}
 
 	template <typename T>
-	void Visit(TObjectPtr<T>& Value, const TCHAR*)
-	{
-		Visit(Value.Get(), TEXT(""));
-	}
-
-	template <typename T>
 	void Visit(T& Value, const TCHAR*);
 
 	template <typename T>

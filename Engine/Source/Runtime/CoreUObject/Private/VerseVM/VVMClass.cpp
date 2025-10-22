@@ -839,12 +839,10 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	UStruct* NativeStruct = GetUETypeChecked<UStruct>();
 	UVerseStruct* VerseStruct = Cast<UVerseStruct>(NativeStruct);
 	UVerseClass* VerseClass = Cast<UVerseClass>(NativeStruct);
-
 	if (IsStruct())
 	{
 		if (bImported)
 		{
-			GlobalProgram->AddImport(Context, *this);
 			if (VerseStruct == nullptr)
 			{
 				// We don't currently validate imported non-Verse types.
@@ -867,7 +865,6 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	{
 		if (bImported)
 		{
-			GlobalProgram->AddImport(Context, *this);
 			if (VerseClass == nullptr)
 			{
 				// We don't currently validate imported non-Verse types.
