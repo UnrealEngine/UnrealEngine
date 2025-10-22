@@ -7337,12 +7337,28 @@ void UGeometryCollectionComponent::SetLinearDamping(float InDamping)
 	}
 }
 
+void UGeometryCollectionComponent::SetLinearDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping)
+{
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetLinearDampingPerTransform_External(TransformIndices, InDamping);
+	}
+}
+
 void UGeometryCollectionComponent::SetAngularDamping(float InDamping)
 {
 	Super::SetAngularDamping(InDamping);
 	if (PhysicsProxy)
 	{
 		PhysicsProxy->SetAngularDamping_External(InDamping);
+	}
+}
+
+void UGeometryCollectionComponent::SetAngularDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping)
+{
+	if (PhysicsProxy)
+	{
+		PhysicsProxy->SetAngularDampingPerTransform_External(TransformIndices, InDamping);
 	}
 }
 

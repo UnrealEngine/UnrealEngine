@@ -673,6 +673,11 @@ protected:
 	GEOMETRYCOLLECTIONENGINE_API virtual bool CanBeUsedInPhysicsReplication(const FName BoneName = NAME_None) const override;
 	//~ End UPrimitiveComponent Interface.
 
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API void SetLinearDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping);
+
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API void SetAngularDampingPerTransform(const TArray<int32>& TransformIndices, float InDamping);
 
 	//~ Begin UMeshComponent Interface.	
 public:

@@ -3792,6 +3792,30 @@ void FGeometryCollectionPhysicsProxy::SetLinearDamping_Internal(float InDamping)
 	}
 }
 
+void FGeometryCollectionPhysicsProxy::SetLinearDampingPerTransform_External(const TArray<int32>& TransformIndices, float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping, TransformIndices]()
+		{
+			SetLinearDampingPerTransform_Internal(TransformIndices, InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetLinearDampingPerTransform_Internal(const TArray<int32>& TransformIndices, float InDamping)
+{
+	for (const int32 TransformIndex: TransformIndices)
+	{
+		if (FromTransformToParticleIndex.IsValidIndex(TransformIndex))
+		{
+			const int32 ParticleIndex = FromTransformToParticleIndex[TransformIndex];
+			if (Chaos::FPBDRigidClusteredParticleHandle* Handle = SolverParticleHandles.IsValidIndex(ParticleIndex) ? SolverParticleHandles[ParticleIndex] : nullptr)
+			{
+				Handle->SetLinearEtherDrag(InDamping);
+			}
+		}
+	}
+}
+
 void FGeometryCollectionPhysicsProxy::SetAngularDamping_External(float InDamping)
 {
 	// update physics thread
@@ -3810,6 +3834,30 @@ void FGeometryCollectionPhysicsProxy::SetAngularDamping_Internal(float InDamping
 		if (Handle)
 		{
 			Handle->SetAngularEtherDrag(Parameters.AngularDamping);
+		}
+	}
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDampingPerTransform_External(const TArray<int32>& TransformIndices, float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping, TransformIndices]()
+		{
+			SetAngularDampingPerTransform_Internal(TransformIndices, InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDampingPerTransform_Internal(const TArray<int32>& TransformIndices, float InDamping)
+{
+	for (const int32 TransformIndex : TransformIndices)
+	{
+		if (FromTransformToParticleIndex.IsValidIndex(TransformIndex))
+		{
+			const int32 ParticleIndex = FromTransformToParticleIndex[TransformIndex];
+			if (Chaos::FPBDRigidClusteredParticleHandle* Handle = SolverParticleHandles.IsValidIndex(ParticleIndex) ? SolverParticleHandles[ParticleIndex] : nullptr)
+			{
+				Handle->SetAngularEtherDrag(InDamping);
+			}
 		}
 	}
 }
