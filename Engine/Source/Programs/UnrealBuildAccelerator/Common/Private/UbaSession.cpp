@@ -4002,7 +4002,7 @@ namespace uba
 				if (fa.OpenMemoryRead(0, false))
 					return func(fa.GetData(), fa.GetSize());
 				else
-					return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+					return m_logger.Warning(TC("Failed to open %s (%s)"), out.fileName.data, LastErrorToText().data);
 			};
 
 		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut) { return DevirtualizePath(inOut, rootsHandle, false); };

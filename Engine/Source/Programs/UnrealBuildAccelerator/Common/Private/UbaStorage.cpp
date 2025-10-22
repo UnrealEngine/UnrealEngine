@@ -94,6 +94,7 @@ namespace uba
 		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(keepTransientDataMapped, TC("KeepTransientDataMapped"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
+		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
 		table.GetValueAsU32(fileEntryTableWipeThreshold, TC("FileEntryTableWipeThreshold"));
 		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
 		table.GetValueAsU32(deleteCasBatchSize, TC("DeleteCasBatchSize"));
@@ -297,44 +298,58 @@ namespace uba
 		}
 		lock.Leave();
 
-		for (auto& batch : toDelete)
-		{
-			m_workManager.AddWork([toDelete = std::move(batch), this](const WorkContext&)
+		static auto deleteBatch = [](StorageImpl& storage, const Vector<Rec>& toDelete)
+			{
+				for (const Rec& rec : toDelete)
 				{
-					for (const Rec& rec : toDelete)
+					StringBuffer<> casFile;
+					storage.StorageImpl::GetCasFileName(casFile, rec.casEntry.key);
+
+					if (!DeleteFileW(casFile.data))
 					{
-						StringBuffer<> casFile;
-						StorageImpl::GetCasFileName(casFile, rec.casEntry.key);
-
-						if (!DeleteFileW(casFile.data))
+						u32 error = GetLastError();
+						if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
 						{
-							u32 error = GetLastError();
-							if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
-							{
-								m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
-								rec.casEntry.exists = true;
-								rec.casEntry.size = rec.size;
-								rec.casEntry.internalLock.Leave();
+							storage.m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
+							rec.casEntry.exists = true;
+							rec.casEntry.size = rec.size;
+							rec.casEntry.internalLock.Leave();
 
-								// TODO: Should this instead set some overflow
-								/*
-								SCOPED_FUTEX(m_accessLock, lock);
-								m_casEvictedBytes -= rec.size;
-								--m_casEvictedCount;
-								m_casTotalBytes += rec.size;
-								AttachEntry(&rec.casEntry); // TODO: This should be re-added in the end
-								*/
-								continue;
-							}
+							// TODO: Should this instead set some overflow
+							/*
+							SCOPED_FUTEX(m_accessLock, lock);
+							m_casEvictedBytes -= rec.size;
+							--m_casEvictedCount;
+							m_casTotalBytes += rec.size;
+							AttachEntry(&rec.casEntry); // TODO: This should be re-added in the end
+							*/
+							continue;
 						}
-
-						//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
-
-						rec.casEntry.verified = true; // Verified to be deleted
-
-						rec.casEntry.internalLock.Leave();
 					}
-				}, 1, TC("DeleteCasFiles"));
+
+					//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
+
+					rec.casEntry.verified = true; // Verified to be deleted
+
+					rec.casEntry.internalLock.Leave();
+				}
+			};
+
+		// TODO: Defer deletes can cause deadlocks if all active jobs are sitting on locks of the cas that is being deleted
+		// .. since they are now in a locked state but queued... need to make a solution for this
+		bool deferDeletes = m_allowDeferredDeletes;
+
+		if (deferDeletes)
+		{
+			for (auto& batch : toDelete)
+				m_workManager.AddWork([toDelete = std::move(batch), this](const WorkContext&) { deleteBatch(*this, toDelete); }, 1, TC("DeleteCasFiles"));
+		}
+		else
+		{
+			m_workManager.ParallelFor(u32(toDelete.size()), toDelete, [this](const WorkContext&, auto& it)
+				{
+					deleteBatch(*this, *it);
+				}, TCV("DeleteCasFiles"));
 		}
 	}
 
@@ -935,6 +950,7 @@ namespace uba
 		m_manuallyHandleOverflow = info.manuallyHandleOverflow;
 		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile;
 		m_allowDeleteVerified = info.allowDeleteVerified;
+		m_allowDeferredDeletes = info.allowDeferredDeletes;
 		m_writeToDisk = info.writeToDisk;
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;

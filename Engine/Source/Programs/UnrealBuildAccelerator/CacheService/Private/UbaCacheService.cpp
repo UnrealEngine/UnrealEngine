@@ -513,6 +513,7 @@ namespace uba
 		storageInfo.allowHintAsFallback = false;
 		storageInfo.writeReceivedCasFilesToDisk = true;
 		storageInfo.allowDeleteVerified = true;
+		storageInfo.allowDeferredDeletes = false;
 		StorageServer storageServer(storageInfo);
 
 		Trace trace(logger.m_writer);
