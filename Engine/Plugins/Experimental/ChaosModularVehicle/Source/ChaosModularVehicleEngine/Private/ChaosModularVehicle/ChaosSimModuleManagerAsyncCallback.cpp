@@ -102,6 +102,7 @@ void FChaosSimModuleManagerAsyncCallback::OnPreSimulate_Internal()
 	// beware running the vehicle simulation in parallel, code must remain threadsafe
 	auto LambdaParallelUpdate = [World, DeltaTime, SimTime, &InputVehiclesBatch, &OutputVehiclesBatch](int32 Idx)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(Stat_LambdaParallelUpdate);
 		const FModularVehicleAsyncInput& VehicleInput = *InputVehiclesBatch[Idx];
 
 		if (VehicleInput.Proxy == nullptr)
@@ -184,6 +185,7 @@ void FChaosSimModuleManagerAsyncCallback::OnContactModification_Internal(Chaos::
 
 TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut) const
 {
+	QUICK_SCOPE_CYCLE_COUNTER(Stat_FModularVehicleAsyncInput_Simulate);
 	TUniquePtr<FModularVehicleAsyncOutput> Output = MakeUnique<FModularVehicleAsyncOutput>();
 
 	//support nullptr because it allows us to go wide on filling the async inputs
@@ -199,8 +201,20 @@ TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorl
 			// FILL OUTPUT DATA HERE THAT WILL GET PASSED BACK TO THE GAME THREAD
 			Sim->Simulate(World, DeltaSeconds, *this, *Output.Get(), Proxy);
 
-			FModularVehicleAsyncOutput& OutputData = *Output.Get();
-			Sim->FillOutputState(OutputData);
+			Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
+			if (Solver && Solver->GetEvolution())
+			{
+				if (!Solver->GetEvolution()->IsResimming())
+				{
+					FModularVehicleAsyncOutput& OutputData = *Output.Get();
+					Sim->FillOutputState(OutputData);
+				}
+			}
+			else
+			{
+				FModularVehicleAsyncOutput& OutputData = *Output.Get();
+				Sim->FillOutputState(OutputData);
+			}
 		}
 	}
 

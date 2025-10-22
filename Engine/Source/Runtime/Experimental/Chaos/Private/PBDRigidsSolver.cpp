@@ -2309,10 +2309,12 @@ namespace Chaos
 	{
 		LLM_SCOPE(ELLMTag::Chaos);
 		SCOPE_CYCLE_COUNTER(STAT_BufferPhysicsResults);
-
-		EventPreBuffer.Broadcast(MLastDt);
-		GetDirtyParticlesBuffer()->CaptureSolverData(this);
-		BufferPhysicsResults();
+		if (!IsResimming() || (GetRewindData() && GetRewindData()->IsFinalResim()))
+		{
+			EventPreBuffer.Broadcast(MLastDt);
+			GetDirtyParticlesBuffer()->CaptureSolverData(this);
+			BufferPhysicsResults();
+		}
 	}
 
 
