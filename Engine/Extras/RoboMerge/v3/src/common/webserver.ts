@@ -113,11 +113,13 @@ export class WebServer {
 	protected serverLogger: ContextualLogger
 
 	public secure = false
+	protected behindLoadBalancer = false
 
 	temp_debug_id: number
 
-	constructor(parentLogger: ContextualLogger) {
+	constructor(parentLogger: ContextualLogger, behindLoadBalancer?: boolean) {
 		this.serverLogger = parentLogger.createChild('WebServer')
+		this.behindLoadBalancer = behindLoadBalancer || false
 	}
 
 	addApp(appType: AppConstructor, inMakeApp?: MakeApp) {
@@ -149,11 +151,12 @@ export class WebServer {
 		}
 
 		protocol = protocol || 'https'
-		this.secure = protocol.toLowerCase() !== 'http'
+		const isSelfSecure = protocol.toLowerCase() !== 'http'
+		this.secure = this.behindLoadBalancer || isSelfSecure
 		const port = optPort || (this.secure ? 443 : 80)
 
 
-		if (this.secure) {
+		if (this.secure && isSelfSecure) {
 			// cast because @types/node doesn't seem to know about this constructor
 			this.server = new (https.Server as any)(certFiles!)
 		}

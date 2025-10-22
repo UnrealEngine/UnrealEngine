@@ -63,6 +63,12 @@ let ENVIRONMENT: {[param: string]: any}
 			parse: str => str === "false" ? false : true,
 			env: 'LDAP_SIGN_IN',
 			dflt: true
+		},
+		behindLoadBalancer: {
+			match: /^(-behindLoadBalancer)$/,
+			parse: _str => true,
+			env: 'ROBO_BEHIND_LOAD_BALANCER',
+			dflt: false
 		}
 	}
 
@@ -123,8 +129,8 @@ interface BackendFunctions {
 export class RoboServer {
 
 	constructor(externalUrl: string, sendMessage: (msg: string, args?: any[]) => any, getLogTail: Function | null, 
-		getLastCrash: Function, stopBot: Function, startBot: Function) {
-		this.server = new WebServer(this.roboserverLogger)
+		getLastCrash: Function, stopBot: Function, startBot: Function, behindLoadBalancer?: boolean) {
+		this.server = new WebServer(this.roboserverLogger, behindLoadBalancer)
 		this.functions = {
 			sendMessage: sendMessage,
 			getLogTail: getLogTail,
@@ -624,7 +630,7 @@ class RoboWebApp implements AppInterface {
 
 	// Simple test message which assumes user has an email address taking the form of user@companyname.com
 	// Example usage:
-	// curl -X POST -k -v --cookie "auth=AUTH_COOKIE_FROM_BROWSER" https://robomerge.companyname.net/api/test/directmessage/jake.romigh
+	// curl -X POST -k -v --cookie "auth=AUTH_COOKIE_FROM_BROWSER" https://robomerge.companyname.net/api/test/directmessage/user
 	@SecureHandler('POST', '/api/test/directmessage/*', {requiredTags: ['admin']})
 	sendTestDirectMessage(user : string) {
 		this.webAppLogger.verbose('Received request for direct message')

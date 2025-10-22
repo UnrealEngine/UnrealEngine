@@ -62,6 +62,12 @@ const COMMAND_LINE_ARGS: {[param: string]: (Arg<any>)} = {
 		},
 		dflt: 'unknown'
 	},
+	noTLS: {
+		match: /^(-noTLS)$/,
+		parse: _str => true,
+		env: 'ROBO_NO_TLS',
+		dflt: false
+	},
 	watchdogPort: {
 		match: /^-watchdogPort=(\d+)$/,
 		env: 'ROBO_WATCHDOG_PORT',
@@ -75,6 +81,12 @@ const COMMAND_LINE_ARGS: {[param: string]: (Arg<any>)} = {
 		match: /^-sentryDsn=(.+)$/,
 		env: 'SENTRY_DSN',
 		dflt: 'https://f68a5bce117743a595d871f3ddac26bf@sentry.io/1432517' // Robomerge sentry project: https://sentry.io/organizations/to/issues/?project=1432517
+	},
+	behindLoadBalancer: {
+		match: /^(-behindLoadBalancer)$/,
+		parse: _str => true,
+		env: 'ROBO_BEHIND_LOADBALANCER',
+		dflt: false
 	}
 }
 
@@ -119,7 +131,7 @@ class Watchdog {
 		// expose a webserver that can be used to check status
 		this.statusServer = new RoboServer(args.externalUrl,
 			(name: string, args?: any[]) => this.sendMessage(name, args), 
-			() => this.watchdogLogger.getLogTail(), () => this.getLastCrash(), () => this.stopBot(), () => this.startBot()
+			() => this.watchdogLogger.getLogTail(), () => this.getLastCrash(), () => this.stopBot(), () => this.startBot(), args.behindLoadBalancer
 		)
 
 		setImmediate(() => this.spawnEntryPoint())
@@ -198,14 +210,23 @@ class Watchdog {
 	startServer() {
 		// for now, require HTTPS vault settings - eventually have a proper dev
 		// setting that can allow local testing without
-		try {
-			this.watchdogLogger.info('Checking for files in ' + Session.VAULT_PATH)
-			fs.readdirSync(Session.VAULT_PATH)
-		}
-		catch (err) {
-			console.log(err)
-			this.statusServer.open(8877, 'http').then(() => 
-				this.watchdogLogger.warn(`HTTP web server opened on port 8877`)
+		if (!args.noTLS) {
+			try {
+				this.watchdogLogger.info(`Checking for files in ${Session.VAULT_PATH}`)
+				fs.readdirSync(Session.VAULT_PATH)
+			}
+			catch (err) {
+				console.log(err)
+				this.statusServer.open(8877, 'http').then(() => 
+					this.watchdogLogger.warn(`HTTP web server opened on port 8877`)
+				)
+				return
+			}
+		} 
+		else {
+			// We are running with no certs, presumabily behind a load balancer, just open as http and carry on..
+			this.statusServer.open(args.watchdogPort, 'http').then(() => 
+				this.watchdogLogger.warn(`HTTP web server opened on port ${args.watchdogPort}`)
 			)
 			return
 		}

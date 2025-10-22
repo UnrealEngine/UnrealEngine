@@ -119,6 +119,13 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
+	behindLoadBalancer: {
+		match: /^(-behindLoadBalancer)$/,
+		parse: _str => true,
+		env: 'ROBO_BEHIND_LOAD_BALANCER',
+		dflt: false
+	},
+
 	useSlackInDev: {
 		match: /^(-useSlackInDev)$/,
 		parse: _str => true,
@@ -239,6 +246,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 			return parseInt(str)
 		},
 		dflt: 60
+	},
+	webserverPort: {
+		match: /^-webServerPort=(\d+)$/,
+		env: 'ROBO_WEB_SERVER_PORT',
+		parse: (str: string) => {
+			const val = parseInt(str)
+			return isNaN(val) ? -1 : val
+		},
+		dflt: -1
 	}
 };
 
@@ -535,8 +551,12 @@ else {
 	const ws = new RoboServer(args.externalUrl, sendMessage, () => roboStartupLogger.getLogTail(),
 		() => roboStartupLogger.info('Received: getLastCrash'),
 		() => roboStartupLogger.info('Received: stopBot'),
-		() => roboStartupLogger.info('Received: startBot'));
+		() => roboStartupLogger.info('Received: startBot'),
+		args.behindLoadBalancer);
 
+	if (args.noTLS) {
+		roboStartupLogger.info(`Server will start in non-secure mode...`)
+	}
 
 	// TODO: Please make this better
 	const certFiles = {
@@ -545,7 +565,7 @@ else {
 	}
 
 	const protocol = args.noTLS ? 'http' : 'https'
-	const port = args.noTLS ? 8877 : 4433
+	const port = args.webserverPort != -1 ? args.webserverPort : args.noTLS ? 8877 : 4433
 	ws.open(port, protocol, certFiles as CertFiles).then(() =>
 		roboStartupLogger.info(`Running in-process web server (${protocol}) on port ${port}`)
 	);
