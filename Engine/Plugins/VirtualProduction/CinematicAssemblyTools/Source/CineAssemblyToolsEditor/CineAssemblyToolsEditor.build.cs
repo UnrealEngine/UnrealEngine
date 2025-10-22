@@ -38,6 +38,7 @@ namespace UnrealBuildTool.Rules
 					"MovieScene",
 					"MovieSceneTools",
 					"NamingTokens",
+					"NamingTokensUI",
 					"Projects",
 					"PropertyEditor",
 					"SharedSettingsWidgets",

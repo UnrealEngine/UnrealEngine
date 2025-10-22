@@ -16,7 +16,6 @@
 #include "UI/SActiveProductionCombo.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SAssetNamingPanel"
 
@@ -208,6 +207,7 @@ void SAssetNamingPanel::Construct(const FArguments& InArgs)
 									SAssignNew(AssetNamingListView, SListView<TSharedPtr<FAssetNamingRowData>>)
 										.ListItemsSource(&AssetNamingListItems)
 										.OnGenerateRow(this, &SAssetNamingPanel::OnGenerateAssetNamingRow)
+										.OnMouseButtonDoubleClick(this, &SAssetNamingPanel::OnListViewDoubleClick)
 										.SelectionMode(ESelectionMode::None)
 										.HeaderRow
 										(
@@ -268,6 +268,14 @@ TSharedRef<ITableRow> SAssetNamingPanel::OnGenerateAssetNamingRow(TSharedPtr<FAs
 		.OnDeleteRow(this, &SAssetNamingPanel::UpdateAssetNamingList);
 }
 
+void SAssetNamingPanel::OnListViewDoubleClick(TSharedPtr<FAssetNamingRowData> InAssetNaming)
+{
+	if (TSharedPtr<SAssetNamingRow> Widget = StaticCastSharedPtr<SAssetNamingRow>(AssetNamingListView->WidgetFromItem(InAssetNaming)))
+	{
+		Widget->EditableTextBlock->EnterEditingMode();
+	}
+}
+
 void SAssetNamingRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FAssetNamingRowData>& InAssetNaming)
 {
 	AssetNaming = InAssetNaming;
@@ -303,6 +311,17 @@ TSharedRef<SWidget> SAssetNamingRow::GenerateWidgetForColumn(const FName& Column
 	}
 	else if (ColumnName == NamingColumnName)
 	{
+		EditableTextBlock = SNew(SNamingTokensEditableTextBox)
+			.SupportInlineEdit(true)
+			.ShouldEvaluateTokens(false)
+			.DisplayTokenIcon(false)
+			.DisplayBorderImage(false)
+			.IsReadOnly_Lambda([this]() { return (AssetNaming->Class == nullptr); })
+			.DisplayErrorMessage_Lambda([this]() { return (AssetNaming->Class != nullptr); })
+			.Text_Lambda([this]() { return FText::FromString(AssetNaming->DefaultName); })
+			.OnTextCommitted(this, &SAssetNamingRow::SetDefaultAssetName)
+			.OnValidateTokenizedText(this, &SAssetNamingRow::ValidateDefaultAssetName);
+
 		return SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
@@ -313,11 +332,7 @@ TSharedRef<SWidget> SAssetNamingRow::GenerateWidgetForColumn(const FName& Column
 					.Padding(FMargin(4.0, 1.0f))
 					.OnMouseButtonDown(this, &SAssetNamingRow::SummonEditMenu)
 					[
-						SAssignNew(EditableTextBlock, SInlineEditableTextBlock)
-							.Text_Lambda([this]() { return FText::FromString(AssetNaming->DefaultName); })
-							.IsEnabled_Lambda([this]() { return (AssetNaming->Class != nullptr); })
-							.OnVerifyTextChanged(this, &SAssetNamingRow::ValidateDefaultAssetName)
-							.OnTextCommitted(this, &SAssetNamingRow::SetDefaultAssetName)
+						EditableTextBlock.ToSharedRef()
 					]
 			];
 	}
@@ -424,7 +439,6 @@ FReply SAssetNamingRow::SummonEditMenu(const FGeometry& MyGeometry, const FPoint
 			FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
 			FUIAction(FExecuteAction::CreateLambda([this]()
 				{
-					FSlateApplication::Get().SetKeyboardFocus(EditableTextBlock.ToSharedRef());
 					EditableTextBlock->EnterEditingMode();
 				}
 			)),

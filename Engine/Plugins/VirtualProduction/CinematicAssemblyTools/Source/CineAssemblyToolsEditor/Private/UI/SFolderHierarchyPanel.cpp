@@ -29,7 +29,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SFolderHierarchyPanel"
 
@@ -271,7 +270,7 @@ TSharedRef<ITableRow> SFolderHierarchyPanel::OnGenerateRow(TSharedPtr<FTemplateF
 
 	return SNew(STableRow<TSharedPtr<FTemplateFolderTreeItem>>, OwnerTable)
 		.ShowSelection(true)
-		.Padding(FMargin(8.0f, 2.0f, 8.0f, 0.0f))
+		.Padding(FMargin(8.0f, 0.0f, 8.0f, 0.0f))
  		.OnCanAcceptDrop_Lambda([this](const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FTemplateFolderTreeItem> InItem)
  			{
  				return (InItem != PluginRootItem) ? EItemDropZone::OntoItem : TOptional<EItemDropZone>();
@@ -295,14 +294,20 @@ TSharedRef<ITableRow> SFolderHierarchyPanel::OnGenerateRow(TSharedPtr<FTemplateF
 			+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
 				[
-					SAssignNew(TreeItem->NameWidget, SInlineEditableTextBlock)
+					SAssignNew(TreeItem->NameWidget, SNamingTokensEditableTextBox)
+						.SupportInlineEdit(true)
+						.ShouldEvaluateTokens(false)
+						.TextBoxPadding(FMargin(4, 2, 0, 2))
+						.DisplayTokenIcon(false)
+						.DisplayBorderImage(false)
+						.IsReadOnly(TreeItem->bIsReadOnly)
+						.DisplayErrorMessage(!TreeItem->bIsReadOnly)
 						.Text_Lambda([TreeItem]() -> FText
 							{
 								const FString ItemName = !TreeItem->FriendlyName.IsEmpty() ? TreeItem->FriendlyName : FPaths::GetPathLeaf(TreeItem->Path.GetInternalPathString());
 								return FText::FromString(ItemName);
 							})
-						.IsReadOnly(TreeItem->bIsReadOnly)
-						.OnVerifyTextChanged(this, &SFolderHierarchyPanel::IsValidFolderName, TreeItem)
+						.OnValidateTokenizedText(this, &SFolderHierarchyPanel::IsValidFolderName, TreeItem)
 						.OnTextCommitted(this, &SFolderHierarchyPanel::SetTemplateFolderName, TreeItem)
 				]
 
@@ -328,7 +333,6 @@ void SFolderHierarchyPanel::OnItemsRebuilt()
 	// Upon regenerating the tree view, allow the user to immediately interact with the name widget of the newly added template folder in order to rename it
 	if (MostRecentlyAddedItem && MostRecentlyAddedItem->NameWidget)
 	{
-		FSlateApplication::Get().SetKeyboardFocus(MostRecentlyAddedItem->NameWidget.ToSharedRef());
 		MostRecentlyAddedItem->NameWidget->EnterEditingMode();
 		MostRecentlyAddedItem.Reset();
 	}
@@ -402,7 +406,6 @@ TSharedPtr<SWidget> SFolderHierarchyPanel::OnContextMenuOpening()
 				FUIAction(
 					FExecuteAction::CreateLambda([SelectedTreeItem]()
 						{
-							FSlateApplication::Get().SetKeyboardFocus(SelectedTreeItem->NameWidget.ToSharedRef());
 							SelectedTreeItem->NameWidget->EnterEditingMode();
 						})),
 				NAME_None,
@@ -448,7 +451,6 @@ void SFolderHierarchyPanel::OnTreeViewDoubleClick(TSharedPtr<FTemplateFolderTree
 	// Put the textblock for the input tree item into edit mode so the user can rename the item
 	if (TreeItem && TreeItem->NameWidget)
 	{
-		FSlateApplication::Get().SetKeyboardFocus(TreeItem->NameWidget.ToSharedRef());
 		TreeItem->NameWidget->EnterEditingMode();
 	}
 }
@@ -719,7 +721,12 @@ bool SFolderHierarchyPanel::IsValidFolderName(const FText& InText, FText& OutErr
 
 void SFolderHierarchyPanel::SetTemplateFolderName(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<FTemplateFolderTreeItem> TreeItem)
 {
-	// Early-out if the folder name has not actually changed
+	// Early-out if the folder is read-only, or if the name has not actually changed
+	if (TreeItem->bIsReadOnly)
+	{
+		return;
+	}
+
 	const FString OldPath = TreeItem->Path.GetInternalPathString();
 	const FString OldFolderName = FPaths::GetPathLeaf(OldPath);
 	if (OldFolderName.Equals(InText.ToString()))

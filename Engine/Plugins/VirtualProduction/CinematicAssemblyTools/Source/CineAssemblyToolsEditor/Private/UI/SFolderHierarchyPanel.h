@@ -6,7 +6,7 @@
 
 #include "ContentBrowserItemPath.h"
 #include "ProductionSettings.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Views/STreeView.h"
 
 /** States in which a template folder can exist */
@@ -44,7 +44,7 @@ struct FTemplateFolderTreeItem
 	ETemplateFolderStatus Status = ETemplateFolderStatus::None;
 
 	/** The text widget that display this item's name and supports renaming */
-	TSharedPtr<SInlineEditableTextBlock> NameWidget;
+	TSharedPtr<SNamingTokensEditableTextBox> NameWidget;
 
 	/** If true, this item cannot be renamed or deleted */
 	bool bIsReadOnly = false;
