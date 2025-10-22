@@ -392,6 +392,7 @@ public:
 
 	/** Returns task ids to do internal chaining */
 	FPCGTaskId GetGenerationTaskId() const { return CurrentGenerationTask; }
+	FPCGTaskId GetCleanupTaskId() const { return CurrentCleanupTask; }
 
 #if WITH_EDITOR
 	/** Schedules refresh of the component. If bCancelExistingRefresh is true, any existing refresh is cancelled and a new one is scheduled. */
