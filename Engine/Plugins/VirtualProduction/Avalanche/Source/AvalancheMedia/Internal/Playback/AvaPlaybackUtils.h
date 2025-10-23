@@ -17,7 +17,7 @@ public:
 	/**
 	 * Reset the loaders of any loaded packages so the client can overwrite the files.
 	*/
-	static void FlushPackageLoading(UPackage* InPackage);
+	static void FlushPackageLoading(UPackage* InPackage, bool bInResetLoaders=false);
 
 	/**
 	 * Checks if the given packages has been deleted on disk.

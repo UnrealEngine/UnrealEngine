@@ -21,14 +21,37 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #endif
 
-void FAvaPlaybackUtils::FlushPackageLoading(UPackage* InPackage)
+namespace UE::AvaPlayback::Utils::Private
+{
+	static TAutoConsoleVariable<bool> CVarForceResetLoadersInPackageFlush(
+		TEXT("MotionDesignPlayback.ForceResetLoadersInPackageFlush"),
+		false,
+		TEXT("Forces to ResetLoaders instead of DetachLoader during FlushPackageLoading")
+	);
+}
+
+void FAvaPlaybackUtils::FlushPackageLoading(UPackage* InPackage, bool bInResetLoaders)
 {
 	if (!InPackage->IsFullyLoaded())
 	{
 		FlushAsyncLoading();
 		InPackage->FullyLoad();
 	}
-	ResetLoaders(InPackage);
+
+	if (bInResetLoaders || UE::AvaPlayback::Utils::Private::CVarForceResetLoadersInPackageFlush.GetValueOnGameThread())
+	{
+		ResetLoaders(InPackage);
+	}
+	else if (FLinkerLoad* LinkerLoad = FLinkerLoad::FindExistingLinkerForPackage(InPackage))
+	{
+		if (!LinkerLoad->IsDestroyingLoader())
+		{
+			// Ideally there should be an option for the Linker to not lock the package files preventing saves.
+			// Resetting the loader will cause the level to be reloaded via ConditionalFlushAsyncLoadingForLinkers, hitching the rundown playback.
+			// DetachLoader allows releasing the lock on the file handle so the package can be saved.
+			LinkerLoad->DetachLoader();
+		}
+	}
 }
 
 bool FAvaPlaybackUtils::IsPackageDeleted(const UPackage* InExistingPackage)
