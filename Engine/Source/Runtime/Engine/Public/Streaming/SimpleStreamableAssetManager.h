@@ -5,6 +5,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Misc/SpinLock.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Containers/ConsumeAllMpmcQueue.h"
 
 class FPrimitiveSceneProxy;
 class IPrimitiveComponent;
@@ -18,111 +19,26 @@ struct FBounds4;
 
 #define SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER !(UE_BUILD_SHIPPING)
 
-template<typename T, uint32 N>
-struct TLocklessStaticStorage
-{
-public:
-	constexpr static uint32 MaxElements = N;
-	uint32 Reserve() { return ReservedIndex.fetch_add(1, std::memory_order_acq_rel); }
-		
-	void Store(T&& In, uint32 ItemReservedIndex)
-	{
-		// can assert if Relased is equal ReservedIndex and lower than N
-		Storage[ItemReservedIndex] = MoveTemp(In);
-	}
-
-	void Release(uint32 ToRelease)
-	{
-		uint32 Expected = ToRelease;
-		while (!ReleasedIndex.compare_exchange_weak(Expected, ToRelease + 1, std::memory_order_acq_rel)) 
-		{ 
-			Expected = ToRelease; 
-		}
-	}
-
-	void WaitForWrites() const
-	{
-		while(ReleasedIndex.load(std::memory_order_acquire) < std::min(MaxElements, ReservedIndex.load(std::memory_order_acquire))){}
-	}
-
-	TArrayView<T> GetData() { return TArrayView<T>(Storage, ReleasedIndex.load()); };
-	
-private:
-	std::atomic_uint32_t ReservedIndex = 0;
-	std::atomic_uint32_t ReleasedIndex = 0;
-	T Storage[MaxElements]{};
-};
-
 template<typename T>
 class TLocklessGrowingStorage
 {
 public:
-	using FStorageShard = TLocklessStaticStorage<T, 512>;
-
+	
 	void Push(T&& In)
 	{
-		while (true)
-		{
-			FStorageShard* Storage = Shard.load(std::memory_order_acquire);
-			if (Storage)
-			{
-				const uint32 StorageIndex = Storage->Reserve();
-				if (StorageIndex < FStorageShard::MaxElements)
-				{
-					Storage->Store(MoveTemp(In), StorageIndex);
-					Storage->Release(StorageIndex);
-					return;
-				}
-			}
-			uint32 Expected = 0;
-			if (StorageAllocatorGuard.compare_exchange_strong(Expected, 1, std::memory_order_acq_rel))
-			{
-				FStorageShard* NewStorage = new FStorageShard();
-				if (Shard.compare_exchange_strong(Storage, NewStorage, std::memory_order_acq_rel))
-				{
-					if (Storage)
-					{
-						LockedStorage.Add(Storage);
-					}
-				}
-				else
-				{
-					delete NewStorage;
-				}
-				StorageAllocatorGuard.store(0, std::memory_order_release);
-			}
-		}
-	}
-	TArray<FStorageShard*> ExtractShards()
-	{
-		TArray<FStorageShard*> Shards;
-		uint32 Expected = 0;
-		while (!StorageAllocatorGuard.compare_exchange_strong(Expected, 1, std::memory_order_acq_rel)){ Expected =  0; }
-		Shards = MoveTemp(LockedStorage);
-		FStorageShard* GrabbedStorage = Shard.exchange(nullptr);
-		StorageAllocatorGuard.store(0, std::memory_order_release);
-		if (GrabbedStorage)
-		{
-			GrabbedStorage->WaitForWrites();
-			Shards.Add(GrabbedStorage);
-		}
-			
-		return Shards;
+		Queue.ProduceItem(MoveTemp(In));
 	}
 
-	~TLocklessGrowingStorage()
+	void ExtractAll(TArray<T>& Out)
 	{
-		TArray<FStorageShard*> Shards = ExtractShards();
-		for (FStorageShard* ShardElement : Shards)
+		Queue.ConsumeAllFifo([&Out](T Item)
 		{
-			delete ShardElement;
-		}
+			Out.Add(MoveTemp(Item));
+		});
 	}
+
 private:
-		
-	std::atomic_uint32_t StorageAllocatorGuard = 0;
-	std::atomic<FStorageShard*> Shard = nullptr;
-	TArray<FStorageShard*> LockedStorage;
+	UE::TConsumeAllMpmcQueue<T> Queue;
 };
 
 class FSimpleStreamableAssetManager
@@ -373,6 +289,12 @@ private:
 	TLocklessGrowingStorage<FUnregister> UnregisterRecords;
 	TLocklessGrowingStorage<FUpdate> UpdateRecords;
 	TLocklessGrowingStorage<FUpdateLastRenderTime> UpdateLastRenderTimeRecords;
+
+	TArray<FUpdate> Pending_UpdateRecords;
+	TArray<FUpdateLastRenderTime> Pending_UpdateLastRenderTimeRecords;
+	TArray<FRegister> Pending_RegisterRecords;
+	TArray<FUnregister> Pending_UnregisterRecords;
+	TArray<FRemovedAssetRecord> Pending_RemovedAssetRecords;
 
 	// ** Variables to manage Object registration ** //
 	int32 RegisteredObjectCount = 0;
