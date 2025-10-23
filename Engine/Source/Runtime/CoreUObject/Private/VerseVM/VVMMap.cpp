@@ -33,7 +33,13 @@ void VMapBase::VisitReferencesImpl(TVisitor& Visitor)
 
 	Visitor.VisitAux(Data.Get().GetPtr(), TEXT("Data")); // Visit the buffer we allocated for the array as Aux memory
 	Visitor.VisitAux(SequenceData.Get().GetPtr(), TEXT("SequenceData"));
-	Visitor.Visit(begin(), end(), TEXT("Elements"));
+
+	// Visit elements without RangedForIterator. The iterator follows placeholders, but the GC needs to mark them.
+	for (int32 Index = 0; Index < NumElements; ++Index)
+	{
+		PairType& Pair = GetPairTable()[GetSequenceTable()[Index]];
+		Visitor.Visit(Pair, TEXT(""));
+	}
 }
 
 ECompares VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
