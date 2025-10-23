@@ -616,7 +616,12 @@ namespace GameFeatureVersePathMapper
 			FString InstallBundleName;
 			if (!ChunkOrBundle.BundleName.IsEmpty())
 			{
-				InstallBundleName = ChunkOrBundle.BundleName;
+				// Allow a specific bundle to be defined for a plugin.
+				InstallBundleName = UGameFeaturesSubsystem::Get().GetInstallBundleName(PluginNameView);
+				if (InstallBundleName.IsEmpty())
+				{
+					InstallBundleName = ChunkOrBundle.BundleName;
+				}
 			}
 			else
 			{
