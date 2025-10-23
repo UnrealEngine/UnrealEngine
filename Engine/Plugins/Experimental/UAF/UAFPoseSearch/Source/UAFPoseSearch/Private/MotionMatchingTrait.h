@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
-#include "Module/ModuleHandle.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "TraitCore/Trait.h"

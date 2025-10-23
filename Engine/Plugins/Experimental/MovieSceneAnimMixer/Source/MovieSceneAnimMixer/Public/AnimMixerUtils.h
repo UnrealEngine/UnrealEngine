@@ -7,19 +7,19 @@
 struct FAnimMixerUtils
 {
 
-	static void RegisterWithUAFSubsystem(UAnimNextComponent* InComponent)
+	static void RegisterUAFSystem(UAnimNextComponent* InComponent)
 	{
 		if (InComponent)
 		{
-			InComponent->RegisterWithSubsystem();
+			InComponent->RegisterSystem();
 		}
 	}
 
-	static void UnregisterWithUAFSubsystem(UAnimNextComponent* InComponent)
+	static void UnregisterUAFSystem(UAnimNextComponent* InComponent)
 	{
 		if (InComponent)
 		{
-			InComponent->UnregisterWithSubsystem();
+			InComponent->UnregisterSystem();
 		}
 	}
 

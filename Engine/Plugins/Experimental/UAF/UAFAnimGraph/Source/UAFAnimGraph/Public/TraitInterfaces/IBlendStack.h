@@ -8,7 +8,6 @@
 #include "AlphaBlend.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Module/ModuleHandle.h"
 #include "Animation/BlendProfile.h"
 
 #define UE_API UAFANIMGRAPH_API

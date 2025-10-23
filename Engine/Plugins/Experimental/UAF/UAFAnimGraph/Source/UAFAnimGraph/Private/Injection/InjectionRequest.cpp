@@ -4,19 +4,20 @@
 
 #include "Injection/InjectionEvents.h"
 #include "Component/AnimNextComponent.h"
-#include "Component/AnimNextWorldSubsystem.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/StructuredLog.h"
 #include "Engine/World.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFWeakSystemReference.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InjectionRequest)
 
 namespace UE::UAF
 {
-	bool FInjectionRequest::Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FModuleHandle InHandle)
+	bool FInjectionRequest::Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FUAFWeakSystemReference InReference)
 	{
 		check(IsInGameThread());
-		if (InHost == nullptr || !InHandle.IsValid())
+		if (InHost == nullptr || !InReference.IsValid())
 		{
 			return false;	// Nothing to play
 		}
@@ -40,16 +41,13 @@ namespace UE::UAF
 		RequestArgs = MoveTemp(InRequestArgs);
 		LifetimeEvents = MoveTemp(InLifetimeEvents);
 		WeakHost = InHost;
-		WeakWorld = World;
-		Handle = InHandle;
+		Reference = InReference;
 		Status = EInjectionStatus::Pending;
 
 		auto InjectEvent = MakeTraitEvent<FInjection_InjectEvent>();
 		InjectEvent->Request = AsShared();
 
-		UAnimNextWorldSubsystem* Subsystem = World->GetSubsystem<UAnimNextWorldSubsystem>();
-		check(Subsystem);
-		Subsystem->QueueInputTraitEventHandle(InHandle, InjectEvent);
+		Reference.QueueInputTraitEvent(InjectEvent);
 
 		InjectionEvent = InjectEvent;
 
@@ -78,12 +76,7 @@ namespace UE::UAF
 		auto UninjectEvent = MakeTraitEvent<FInjection_UninjectEvent>();
 		UninjectEvent->Request = AsShared();
 
-		if (UWorld* World = WeakWorld.Get())
-		{
-			UAnimNextWorldSubsystem* Subsystem = World->GetSubsystem<UAnimNextWorldSubsystem>();
-			check(Subsystem);
-			Subsystem->QueueInputTraitEventHandle(Handle, UninjectEvent);
-		}
+		Reference.QueueInputTraitEvent(UninjectEvent);
 	}
 
 	bool FInjectionRequest::ValidateArgs(const FInjectionRequestArgs& InRequestArgs)

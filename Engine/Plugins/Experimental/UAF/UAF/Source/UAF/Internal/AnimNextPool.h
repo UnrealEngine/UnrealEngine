@@ -22,6 +22,9 @@ private:
 
 	TPagedArray<FEntry> Entries;
 
+	// The number of active entries allocasted from the pool
+	uint32 NumAllocatedEntries = 0;
+
 	uint32 HeadFreeIndex = MAX_uint32;
 
 	// Serial number is global to reduce collisions with multiple pools
@@ -60,6 +63,8 @@ public:
 			NewEntry.ValueOrNextFreeIndex.template Emplace<ElementType>(Forward<ArgsType>(InArgs)...);
 		}
 
+		NumAllocatedEntries++;
+
 		return Handle;
 	}
 
@@ -80,6 +85,9 @@ public:
 				Entry.SerialNumber = 0;
 				HeadFreeIndex = InHandle.Index;
 			}
+
+			check(NumAllocatedEntries != 0);
+			NumAllocatedEntries--;
 		}
 	}
 
@@ -111,6 +119,11 @@ public:
 			return &Entries[InHandle.Index].ValueOrNextFreeIndex.template Get<ElementType>();
 		}
 		return nullptr;
+	}
+
+	uint32 Num() const
+	{
+		return NumAllocatedEntries;
 	}
 
 	bool IsValidHandle(TPoolHandle<ElementType> InHandle) const

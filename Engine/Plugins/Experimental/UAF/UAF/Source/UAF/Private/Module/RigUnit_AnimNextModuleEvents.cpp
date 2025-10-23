@@ -2,7 +2,6 @@
 
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 
-#include "Component/AnimNextWorldSubsystem.h"
 #include "Engine/World.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Script/ScriptEventTickFunctionBindings.h"

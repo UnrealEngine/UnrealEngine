@@ -59,7 +59,7 @@ namespace UE::UAF
 		// Injects an animation sequence into a running AnimNext module
 		// @param InComponent          The UAnimNextComponent that hosts the module being played on
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being played on
-		// @param InModuleHandle       The module handle being injected into
+		// @param InSystemReference    The system reference being injected into
 		// @param InSite               The injection site to 'play' the animation sequence on
 		// @param InAnimSequence       The animation sequence to play
 		// @param InArgs               Optional args to use
@@ -79,7 +79,7 @@ namespace UE::UAF
 		// @see PlayAnim
 		UAFANIMGRAPH_API static FInjectionRequestPtr PlayAnimHandle(
 			UObject* InHost,
-			FModuleHandle InModuleHandle,
+			FUAFWeakSystemReference InSystemReference,
 			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
 			FPlayAnimArgs&& InArgs = FPlayAnimArgs(),
@@ -90,12 +90,10 @@ namespace UE::UAF
 		// Injects an asset into a running AnimNext module
 		// @param InComponent          The UAnimNextComponent that hosts the module being played on
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being played on
-		// @param InHandle             The module handle being injected into
+		// @param InSystemReference    The system reference being injected into
 		// @param InSite               The injection site to 'play' the asset on
 		// @param InAsset              The asset to 'play'
 		// @param InFactoryParams      The params used to manufacture a graph to run the injected object 
-		// @param InBindingComponent   A component to use to supply additional data interface bindings at the injection site
-		// @param InBindingModuleHandle A module to use to supply additional data interface bindings at the injection site
 		// @param InBlendInSettings    The blend in settings
 		// @param InBlendOutSettings   The blend in settings
 		// @param InLifetimeEvents     Delegates called for various request lifetime events
@@ -112,7 +110,7 @@ namespace UE::UAF
 		// @see InjectAsset
 		UAFANIMGRAPH_API static FInjectionRequestPtr InjectAsset(
 			UObject* InHost,
-			FModuleHandle InModuleHandle,
+			FUAFWeakSystemReference InSystemReference,
 			const FInjectionSite& InSite,
 			UObject* InAsset,
 			FAnimNextFactoryParams&& InFactoryParams = FAnimNextFactoryParams(),
@@ -124,7 +122,7 @@ namespace UE::UAF
 		// Does not require that injection sites are publicly visible.
 		// @param InComponent          The UAnimNextComponent that hosts the module being injected into
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being injected into
-		// @param InModuleHandle       The module handle being injected into
+		// @param InSystemReference    The system reference being injected into
 		// @param InEvaluationModifier The evaluation modifier to inject
 		// @param InSite               The injection site to use. If this is NAME_None, then the first site will be used.
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
@@ -133,17 +131,17 @@ namespace UE::UAF
 			const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
 			const FInjectionSite& InSite = FInjectionSite());
 
-		// @see InjectExternalGraph
+		// @see InjectEvaluationModifier
 		UAFANIMGRAPH_API static FInjectionRequestPtr InjectEvaluationModifier(
 			UObject* InHost,
-			FModuleHandle InModuleHandle,
+			FUAFWeakSystemReference InSystemReference,
 			const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
 			const FInjectionSite& InSite = FInjectionSite());
 
 		// Inject into a running AnimNext module (raw custom args)
 		// @param InComponent          The UAnimNextComponent that hosts the module being injected into
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being injected into
-		// @param InHandle             The module handle being injected into
+		// @param InSystemReference    The system reference being injected into
 		// @param InArgs               Arguments to the injection request
 		// @param InLifetimeEvents     Delegates called for various request lifetime events
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
@@ -155,7 +153,7 @@ namespace UE::UAF
 		// @see Inject
 		UAFANIMGRAPH_API static FInjectionRequestPtr Inject(
 			UObject* InHost,
-			FModuleHandle InHandle,
+			FUAFWeakSystemReference InSystemReference,
 			FInjectionRequestArgs&& InArgs,
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
 
