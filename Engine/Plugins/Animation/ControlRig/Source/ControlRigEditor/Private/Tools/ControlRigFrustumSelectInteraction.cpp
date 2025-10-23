@@ -29,9 +29,10 @@ UControlRigFrustumSelectInteraction::UControlRigFrustumSelectInteraction()
 	InteractionName = TEXT("Control Rig Frustum Select");
 }
 
-UControlRigFrustumSelectInteraction::~UControlRigFrustumSelectInteraction()
+void UControlRigFrustumSelectInteraction::BeginDestroy()
 {
 	UControlRigEditorSettings::Get()->OnSettingChanged().RemoveAll(this);
+	Super::BeginDestroy();	
 }
 
 void UControlRigFrustumSelectInteraction::OnControlRigEditorSettingChanged(

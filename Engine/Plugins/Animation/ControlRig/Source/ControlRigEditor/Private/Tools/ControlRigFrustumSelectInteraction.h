@@ -17,7 +17,7 @@ class UControlRigFrustumSelectInteraction : public UFrustumSelectInteraction
 public:
 	UControlRigFrustumSelectInteraction();
 
-	~UControlRigFrustumSelectInteraction();
+	virtual void BeginDestroy() override;
 
 	virtual TArray<FEditorModeID> GetUnsupportedModes() const override {return {};}
 
