@@ -84,9 +84,7 @@ namespace UE::Audio::Insights
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
 		const bool bIsValidTime = InTimeMarker >= 0.0 && InTimeMarker <= AnalysisSession->GetDurationSeconds();
-
-		// Scrub Audio Insights when all data is loaded in non-live sessions
-		if (AnalysisSession->IsAnalysisComplete() && bIsValidTime)
+		if (bIsValidTime)
 		{
 			if (!bUserInputDetected)
 			{
