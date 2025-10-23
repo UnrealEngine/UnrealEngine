@@ -189,7 +189,7 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 			for (UPackage* Package : Packages)
 			{
 				FCoreUObjectInternalDelegates::GetOnLeakedPackageRenameDelegate().Broadcast(Package);
-				TrashPackage(Package);
+				TrashObject(Package);
 			}
 
 #if !WITH_EDITOR
@@ -260,9 +260,5 @@ int32 FLevelStreamingGCHelper::GetNumLevelsPendingPurge()
 
 void FLevelStreamingGCHelper::TrashPackage(UPackage* InPackage)
 {
-	const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
-	InPackage->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-
-	// Mark it transient to be sure it is not seen as relevant by various systems
-	InPackage->SetFlags(RF_Transient);
+	TrashObject(InPackage);
 }

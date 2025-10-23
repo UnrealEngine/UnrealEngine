@@ -247,6 +247,32 @@ FCoreUObjectInternalDelegates::FPackageRename& FCoreUObjectInternalDelegates::Ge
 	return Delegate;
 }
 
+void TrashObject(TNotNull<UObject* const> Object)
+{
+	// We should *never* trash an object that is in the process of being loaded.
+	// TODO: This should probably degrade to a `check` longer term, but out of
+	// an abundance of caution we'll start it as an `ensure`.
+
+	const bool bIsBeingLoaded = Object->HasAnyFlags(EObjectFlags::RF_WillBeLoaded) ||
+		Object->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading);
+
+	if (ensure(!bIsBeingLoaded))
+	{
+		const bool bIsAPackage = Object->IsA<UPackage>();
+
+		const FName BaseName = bIsAPackage ? NAME_TrashedPackage : NAME_None;
+
+		const FName NewName = MakeUniqueObjectName(nullptr, Object->GetClass(), BaseName);
+		Object->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+		if (bIsAPackage)
+		{
+			// Mark it transient to be sure it is not seen as relevant by various systems.
+			Object->SetFlags(RF_Transient);
+		}
+	}
+}
+
 FSimpleMulticastDelegate FCoreUObjectDelegates::PostReachabilityAnalysis;
 
 FSimpleMulticastDelegate FCoreUObjectDelegates::PreGarbageCollectConditionalBeginDestroy;

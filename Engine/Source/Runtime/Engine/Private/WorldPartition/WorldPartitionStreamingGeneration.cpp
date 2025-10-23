@@ -46,6 +46,7 @@
 #include "WorldPartition/WorldPartitionRuntimeContainerResolving.h"
 #include "HAL/FileManager.h"
 #include "Misc/EditorPathHelper.h"
+#include "UObject/UObjectGlobalsInternal.h"
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
 
@@ -954,8 +955,7 @@ class FWorldPartitionStreamingGenerator
 
 					// Destroy placeholder actor since we only need its actor descriptor.
 					WorldPartitionContext->GetWorld()->DestroyActor(CustomHLODPlaceholderActor, false, false);
-					FName UniqueTrashName = MakeUniqueObjectName(CustomHLODPlaceholderActor->GetOuter(), CustomHLODPlaceholderActor->GetClass(), NAME_TrashedPackage);
-					CustomHLODPlaceholderActor->Rename(*UniqueTrashName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+					TrashObject(CustomHLODPlaceholderActor);
 				}
 
 				// If Custom HLOD actor is used with some HLOD layer different than CustomHLODActor layer don't register its actor descriptor

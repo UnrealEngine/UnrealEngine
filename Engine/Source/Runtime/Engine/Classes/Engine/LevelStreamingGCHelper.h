@@ -43,6 +43,7 @@ struct FLevelStreamingGCHelper
 	/**
 	 * Trash a package, making sure it will be reloaded if needed again by level streaming
 	 */
+	UE_DEPRECATED(5.8, "TrashPackage is deprecated.")
 	static ENGINE_API void TrashPackage(UPackage* InPackage);
 
 	/**
