@@ -93,7 +93,7 @@ void FFastGeoStaticMeshComponentBase::NotifyRenderStateChanged()
 {
 	Super::NotifyRenderStateChanged();
 
-	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(GetStaticMeshComponentInterface());
+	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
 }
 #endif
 
@@ -325,6 +325,11 @@ const TArray<TObjectPtr<UMaterialInterface>>& FFastGeoStaticMeshComponentBase::G
 UStaticMesh* FFastGeoStaticMeshComponentBase::GetStaticMesh() const
 {
 	return GetStaticMeshSceneProxyDesc().StaticMesh;
+}
+
+IPrimitiveComponent* FFastGeoStaticMeshComponentBase::GetPrimitiveComponentInterface()
+{
+	return this;
 }
 
 UObject const* FFastGeoStaticMeshComponentBase::AdditionalStatObject() const

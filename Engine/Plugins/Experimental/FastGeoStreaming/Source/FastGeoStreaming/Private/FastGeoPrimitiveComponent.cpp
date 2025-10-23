@@ -279,7 +279,7 @@ void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.CustomPrimitiveData = &CustomPrimitiveData;
 	SceneProxyDesc.Scene = GetScene();
 #if WITH_EDITOR
-	SceneProxyDesc.PrimitiveComponentInterface = GetPrimitiveComponentInterface();
+	SceneProxyDesc.PrimitiveComponentInterface = this;
 #endif
 	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene->GetFeatureLevel();
 	TArray<URuntimeVirtualTexture*> const& VirtualTextures = GetRuntimeVirtualTextures();
@@ -345,6 +345,16 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	}
 }
 
+FString FFastGeoPrimitiveComponent::GetName() const
+{
+	return GetNameSafe(GetOwnerContainer());
+}
+
+FString FFastGeoPrimitiveComponent::GetFullName() const
+{
+	return GetFullNameSafe(GetOwnerContainer());
+}
+
 void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateContext* Context)
 {
 	FWriteScopeLock WriteLock(*Lock.Get());
@@ -377,7 +387,7 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 #if WITH_EDITOR
 void FFastGeoPrimitiveComponent::NotifyRenderStateChanged()
 {
-	FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(GetPrimitiveComponentInterface());
+	FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(this);
 }
 #endif
 
@@ -473,6 +483,16 @@ void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsState()
 	Super::OnAsyncDestroyPhysicsState();
 }
 
+bool FFastGeoPrimitiveComponent::IsRenderStateDirty() const
+{
+	return Super::IsRenderStateDirty();
+}
+
+bool FFastGeoPrimitiveComponent::IsRenderStateCreated() const
+{
+	return Super::IsRenderStateCreated();
+}
+
 bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 {
 	if (!FApp::CanEverRender())
@@ -492,6 +512,27 @@ bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 	return bShouldCreateRenderState;
 }
 
+bool FFastGeoPrimitiveComponent::IsRegistered() const
+{
+	return Super::IsRegistered();
+}
+
+bool FFastGeoPrimitiveComponent::IsUnreachable() const
+{
+	const UObject* OwnerPtr = GetOwnerContainer();
+	return !OwnerPtr || OwnerPtr->IsUnreachable();
+}
+
+UWorld* FFastGeoPrimitiveComponent::GetWorld() const
+{
+	return Super::GetWorld();
+}
+
+FSceneInterface* FFastGeoPrimitiveComponent::GetScene() const
+{
+	return Super::GetScene();
+}
+
 bool FFastGeoPrimitiveComponent::IsFirstPersonRelevant() const
 {
 	return GetSceneProxyDesc().IsFirstPersonRelevant();
@@ -507,14 +548,42 @@ FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::GetSceneProxy() const
 	return PrimitiveSceneData.SceneProxy;
 }
 
-const FTransform& FFastGeoPrimitiveComponent::GetTransform() const
+void FFastGeoPrimitiveComponent::GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>&) const
+{
+}
+
+void FFastGeoPrimitiveComponent::MarkRenderStateDirty()
+{
+	Super::MarkRenderStateDirty();
+}
+
+void FFastGeoPrimitiveComponent::DestroyRenderState()
+{
+	DestroyRenderState(nullptr);
+}
+
+FTransform FFastGeoPrimitiveComponent::GetTransform() const
 {
 	return WorldTransform;
 }
 
-const FBoxSphereBounds& FFastGeoPrimitiveComponent::GetBounds() const
+FBoxSphereBounds FFastGeoPrimitiveComponent::GetBounds() const
 {
 	return WorldBounds;
+}
+
+void FFastGeoPrimitiveComponent::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const
+{
+}
+
+UObject* FFastGeoPrimitiveComponent::GetUObject()
+{
+	return GetOwnerContainer();
+}
+
+const UObject* FFastGeoPrimitiveComponent::GetUObject() const
+{
+	return GetOwnerContainer();
 }
 
 FMatrix FFastGeoPrimitiveComponent::GetRenderMatrix() const
@@ -680,6 +749,33 @@ void FFastGeoPrimitiveComponent::PrecachePSOs()
 	RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
 	bPSOPrecacheRequired = false;
 #endif
+}
+
+UObject* FFastGeoPrimitiveComponent::GetOwner() const
+{
+	return GetOwnerContainer();
+}
+
+FString FFastGeoPrimitiveComponent::GetOwnerName() const
+{
+	return GetNameSafe(GetOwnerContainer());
+}
+
+FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::CreateSceneProxy()
+{
+	return CreateSceneProxy(/*OutError*/nullptr);
+}
+
+#if WITH_EDITOR
+HHitProxy* FFastGeoPrimitiveComponent::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex)
+{
+	return nullptr;
+}
+#endif // WITH_EDITOR
+
+HHitProxy* FFastGeoPrimitiveComponent::CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
+{
+	return nullptr;
 }
 
 bool FFastGeoPrimitiveComponent::IsNavigationRelevant() const

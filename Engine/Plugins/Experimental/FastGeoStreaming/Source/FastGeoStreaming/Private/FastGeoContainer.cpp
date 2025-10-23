@@ -328,12 +328,12 @@ FFastGeoComponentCluster* UFastGeoContainer::GetComponentCluster(uint32 InCompon
 	return nullptr;
 }
 
-TArray<void*> UFastGeoContainer::GetPrimitiveComponents() const
+TArray<IPrimitiveComponent*> UFastGeoContainer::GetPrimitiveComponents() const
 {
 	return PrimitiveComponents;
 }
 
-TArray<void*> UFastGeoContainer::GetStaticMeshComponents() const
+TArray<IStaticMeshComponent*> UFastGeoContainer::GetStaticMeshComponents() const
 {
 	return StaticMeshComponents;
 }
@@ -775,11 +775,11 @@ void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
 
 				if (FFastGeoPrimitiveComponent* PrimitiveComponent = Component.CastTo<FFastGeoPrimitiveComponent>())
 				{
-					PrimitiveComponents.Add(PrimitiveComponent->GetPrimitiveComponentInterface());
+					PrimitiveComponents.Add(PrimitiveComponent);
 				}
 				if (FFastGeoStaticMeshComponent* StaticMeshComponent = Component.CastTo<FFastGeoStaticMeshComponent>())
 				{
-					StaticMeshComponents.Add(StaticMeshComponent->GetStaticMeshComponentInterface());
+					StaticMeshComponents.Add(StaticMeshComponent);
 				}
 			});
 		});

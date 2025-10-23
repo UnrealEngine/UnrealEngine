@@ -20,12 +20,12 @@ FAutoConsoleVariableRef FFastGeoStreamingModule::CVarIsEnabled(
 
 void FFastGeoStreamingModule::StartupModule()
 {
-	IPrimitiveComponent::AddImplementer(FComponentInterfaceImplementation(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
+	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
 	{
 		return CastChecked<UFastGeoContainer>(Obj)->GetPrimitiveComponents();
 	}));
 
-	IStaticMeshComponent::AddImplementer(FComponentInterfaceImplementation(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
+	IStaticMeshComponent::AddImplementer(TComponentInterfaceImplementation<IStaticMeshComponent>(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
 	{
 		return CastChecked<UFastGeoContainer>(Obj)->GetStaticMeshComponents();
 	}));

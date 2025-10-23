@@ -50,22 +50,24 @@ struct FPrimitiveStats
 	TArray<FPrimitiveLODStats> LODStats;
 };
 
-struct FComponentInterfaceImplementation
+template<typename T>
+struct TComponentInterfaceImplementation
 {
-	FComponentInterfaceImplementation(UClass* InClass, TFunction<void* (UObject*)> InResolver)
+	TComponentInterfaceImplementation(UClass* InClass, TFunction<T* (UObject*)> InResolver)
 		: Class(InClass)
 		, Resolver(InResolver)
 	{}
 
-	FComponentInterfaceImplementation(UClass* InClass, TFunction<TArray<void*>(UObject*)> InCollectionResolver)
+	TComponentInterfaceImplementation(UClass* InClass, TFunction<TArray<T*>(UObject*)> InCollectionResolver)
 		: Class(InClass)
 		, CollectionResolver(InCollectionResolver)
 	{}
 
 	UClass*	Class = nullptr;
-	TFunction<void*(UObject*)> Resolver;
-	TFunction<TArray<void*> (UObject*)> CollectionResolver;
+	TFunction<T*(UObject*)> Resolver;
+	TFunction<TArray<T*> (UObject*)> CollectionResolver;
 };
+typedef TComponentInterfaceImplementation<void> FComponentInterfaceImplementation;
 
 class IPrimitiveComponent
 {
@@ -113,14 +115,18 @@ public:
 #endif
 	virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) = 0;
 	
-	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
+	ENGINE_API static void AddImplementer(const TComponentInterfaceImplementation<IPrimitiveComponent>& Implementer);
 	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
+
+	UE_DEPRECATED(5.8, "Use templated version")
+	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
+
 protected:
 
 	template<class T> 
 	friend class TComponentInterfaceIterator;
 
-	ENGINE_API static TArray<FComponentInterfaceImplementation> Implementers;
+	ENGINE_API static TArray<TComponentInterfaceImplementation<IPrimitiveComponent>> Implementers;
 };
 
 class IStaticMeshComponent
@@ -140,15 +146,18 @@ public:
 		return (const_cast<IStaticMeshComponent*>(this))->GetPrimitiveComponentInterface();
 	}
 	
-	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
+	ENGINE_API static void AddImplementer(const TComponentInterfaceImplementation<IStaticMeshComponent>& Implementer);
 	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
+
+	UE_DEPRECATED(5.8, "Use templated version")
+	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
 
 protected:
 
 	template<class T> 
 	friend class TComponentInterfaceIterator;
 
-	ENGINE_API static TArray<FComponentInterfaceImplementation> Implementers;
+	ENGINE_API static TArray<TComponentInterfaceImplementation<IStaticMeshComponent>> Implementers;
 	
 };
 
@@ -168,14 +177,16 @@ public:
 		return (const_cast<ISkinnedMeshComponent*>(this))->GetPrimitiveComponentInterface();
 	}
 	
-	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
+	ENGINE_API static void AddImplementer(const TComponentInterfaceImplementation<ISkinnedMeshComponent>& Implementer);
 	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
 
+	UE_DEPRECATED(5.8, "Use templated version")
+	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
 protected:
 	template<class T> 
 	friend class TComponentInterfaceIterator;
 
-	ENGINE_API static TArray<FComponentInterfaceImplementation> Implementers;
+	ENGINE_API static TArray<TComponentInterfaceImplementation<ISkinnedMeshComponent>> Implementers;
 };
 
 #pragma region HelperMacros

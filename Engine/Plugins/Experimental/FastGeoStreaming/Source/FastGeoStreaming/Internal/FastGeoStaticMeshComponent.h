@@ -4,7 +4,6 @@
 
 #include "FastGeoMeshComponent.h"
 #include "StaticMeshSceneProxyDesc.h"
-#include "FastGeoStaticMeshComponentInterface.h"
 
 class UBodySetup;
 class UMaterialInterface;
@@ -20,10 +19,8 @@ namespace Nanite
 	class FNaniteResourcesHelper;
 }
 
-class FASTGEOSTREAMING_API FFastGeoStaticMeshComponentBase : public FFastGeoMeshComponent
+class FASTGEOSTREAMING_API FFastGeoStaticMeshComponentBase : public FFastGeoMeshComponent, public IStaticMeshComponent
 {
-	FASTGEO_DECLARE_COMPONENT_INTERFACE(StaticMeshComponent, Base)
-
 public:
 	typedef FFastGeoMeshComponent Super;
 
@@ -36,7 +33,6 @@ public:
 	const FCollisionResponseContainer& GetCollisionResponseToChannels() const;
 	UMaterialInterface* GetNaniteAuditMaterial(int32 MaterialIndex) const;
 	const Nanite::FResources* GetNaniteResources() const;
-	UStaticMesh* GetStaticMesh() const;
 	bool HasValidNaniteData() const;
 	bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;
 	bool ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const;
@@ -61,6 +57,16 @@ public:
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 #endif
 	//~ End FFastGeoComponent interface
+
+	//~ Begin IStaticMeshComponent interface
+#if WITH_EDITOR
+	virtual void OnMeshRebuild(bool bRenderDataChanged) override {}
+	virtual void PreStaticMeshCompilation() override {}
+	virtual void PostStaticMeshCompilation() override {}
+#endif
+	virtual UStaticMesh* GetStaticMesh() const override;
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
+	//~ End IStaticMeshComponent interface
 
 	//~ Begin FFastGeoPrimitiveComponent interface
 	virtual bool IsNavigationRelevant() const override;

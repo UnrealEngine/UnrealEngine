@@ -20,7 +20,7 @@ public:
 	{
 		TArray<UObject*>	ObjectArray;
 
-		for (FComponentInterfaceImplementation& Implementation : T::Implementers)
+		for (TComponentInterfaceImplementation<T>& Implementation : T::Implementers)
 		{
 			if (Implementation.Class)
 			{
@@ -31,7 +31,7 @@ public:
 					Interfaces.Reserve(ObjectArray.Num() + Interfaces.Num());
 					for (UObject* Object : ObjectArray)
 					{
-						T* Interface = reinterpret_cast<T*>(Implementation.Resolver(Object));
+						T* Interface = Implementation.Resolver(Object);
 						check(Interface);
 						Interfaces.Add(Interface);
 					}
@@ -43,11 +43,11 @@ public:
 					GetObjectsOfClass(Implementation.Class, ObjectArray, bIncludeDerivedClasses, AdditionalExclusionFlags, GetObjectIteratorDefaultInternalExclusionFlags(InInternalExclusionFlags));
 					for (UObject* Object : ObjectArray)
 					{
-						TArray<void*> ContainerInterfaces = Implementation.CollectionResolver(Object);
+						TArray<T*> ContainerInterfaces = Implementation.CollectionResolver(Object);
 						Interfaces.Reserve(ContainerInterfaces.Num() + Interfaces.Num());
-						for (void* ContainerInterface : ContainerInterfaces)
+						for (T* ContainerInterface : ContainerInterfaces)
 						{
-							T* Interface = reinterpret_cast<T*>(ContainerInterface);
+							T* Interface = ContainerInterface;
 							check(Interface);
 							Interfaces.Add(Interface);
 						}

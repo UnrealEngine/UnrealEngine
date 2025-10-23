@@ -116,8 +116,8 @@ public:
 	ULevel* GetLevel() const;
 	FFastGeoComponentCluster* GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex);
 
-	TArray<void*> GetPrimitiveComponents() const;
-	TArray<void*> GetStaticMeshComponents() const;
+	TArray<IPrimitiveComponent*> GetPrimitiveComponents() const;
+	TArray<IStaticMeshComponent*> GetStaticMeshComponents() const;
 
 	//~ Begin UObject Interface
 	virtual void BeginDestroy() override;
@@ -286,8 +286,8 @@ private:
 #endif
 
 	// Transient data
-	TArray<void*> PrimitiveComponents;
-	TArray<void*> StaticMeshComponents;
+	TArray<IPrimitiveComponent*> PrimitiveComponents;
+	TArray<IStaticMeshComponent*> StaticMeshComponents;
 	TArray<FFastGeoComponent*> CollisionComponents;
 	TArray<FNavigationElementHandle> NavigationElementHandles;
 
