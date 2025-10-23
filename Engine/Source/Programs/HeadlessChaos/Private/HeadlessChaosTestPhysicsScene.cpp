@@ -138,8 +138,9 @@ namespace ChaosTest {
 	{
 		FChaosSQAccelerator SQAccelerator(*Scene.GetSpacialAcceleration());
 		FSQHitBuffer<ChaosInterface::FOverlapHit> HitBuffer;
-		FOverlapAllQueryCallback QueryCallback;
-		SQAccelerator.Overlap(Chaos::FSphere(FVec3(0), Radius), InTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
+		FOverlapAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
+		SQAccelerator.Overlap(Chaos::FSphere(FVec3(0), Radius), InTM, HitBuffer, CommonParams);
 		return HitBuffer;
 	}
 
@@ -1957,14 +1958,15 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FOverlapHit> HitBuffer;
-		FOverlapAllQueryCallback QueryCallback;
+		FOverlapAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		// Here we query from a position under the box, but using a shape that has an offset. This tests
 		// a failure case that was previously present where the query system assumed that the QueryTM
 		// was inside the geometry being used to query.
 		const FTransform QueryTM{ FVec3{0.0f, 0.0f, -110.0f} };
 		constexpr FReal SphereRadius = static_cast<FReal>(50.0);
-		SQ.Overlap(Chaos::FSphere(FVec3(0.0f, 0.0f, 100.0f), SphereRadius), QueryTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Overlap(Chaos::FSphere(FVec3(0.0f, 0.0f, 100.0f), SphereRadius), QueryTM, HitBuffer, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 	}
@@ -2007,7 +2009,8 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FSweepHit> HitBuffer;
-		FBlockAllQueryCallback QueryCallback;
+		FBlockAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		// Another box of same size that is offset from origin by 200.
 		FVec3 Offset(200.f,0,0);
@@ -2017,7 +2020,7 @@ namespace ChaosTest {
 		const FTransform QueryTM{ FVec3{-200.f, 0, 100.0f} };
 		const FVec3 Dir(0,0,-1);
 		const FReal Length = 200;
-		SQ.Sweep(QueryBox, QueryTM, Dir, Length, HitBuffer, EHitFlags::None, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QueryBox, QueryTM, Dir, Length, HitBuffer, EHitFlags::None, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 	}
@@ -2053,7 +2056,8 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FSweepHit> HitBuffer;
-		FBlockAllQueryCallback QueryCallback;
+		FBlockAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		const FReal SphereRadius = 25;
 		const Chaos::FSphere QuerySphere(FVec3::ZeroVector, SphereRadius);
@@ -2062,7 +2066,7 @@ namespace ChaosTest {
 		FTransform QueryTM{ FVec3{-5, 0, 50} };
 		const FVec3 Dir(0,0,-1);
 		const FReal Length = 200;
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		const FSweepHit* BlockingHit = HitBuffer.GetBlock(); 
@@ -2073,7 +2077,7 @@ namespace ChaosTest {
 
 		// Now do a second sweep down, this time over shape 1 more.
 		QueryTM = FTransform{ FVec3{5, 0, 50} };
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		BlockingHit = HitBuffer.GetBlock();
@@ -2118,7 +2122,8 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FSweepHit> HitBuffer;
-		FBlockAllQueryCallback QueryCallback;
+		FBlockAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		const FReal SphereRadius = 25;
 		const Chaos::FSphere QuerySphere(FVec3::ZeroVector, SphereRadius);
@@ -2127,7 +2132,7 @@ namespace ChaosTest {
 		FTransform QueryTM{ FVec3{-5, 0, 50} };
 		const FVec3 Dir(0, 0, -1);
 		const FReal Length = 200;
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		const FSweepHit* BlockingHit = HitBuffer.GetBlock();
@@ -2138,7 +2143,7 @@ namespace ChaosTest {
 
 		// Now do a second sweep down, this time over shape 1 more.
 		QueryTM = FTransform{ FVec3{5, 0, 50} };
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		BlockingHit = HitBuffer.GetBlock();

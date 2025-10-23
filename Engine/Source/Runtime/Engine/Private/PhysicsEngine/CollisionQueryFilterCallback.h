@@ -16,9 +16,14 @@ typedef FCollisionQueryParams::IgnoreComponentsArrayType FilterIgnoreComponentsA
 /** TArray typedef of actors to ignore. */
 typedef FCollisionQueryParams::IgnoreActorsArrayType FilterIgnoreActorsArrayType;
 
-class FCollisionQueryFilterCallback : public ICollisionQueryFilterCallbackBase
+class FCollisionQueryFilterCallback : public ICollisionQueryFilterCallback
 {
 public:
+	using FInstanceData = Chaos::Filter::FInstanceData;
+	using FQueryFilterData = Chaos::Filter::FQueryFilterData;
+	using FShapeFilterData = Chaos::Filter::FShapeFilterData;
+	using FCombinedShapeFilterData = Chaos::Filter::FCombinedShapeFilterData;
+
 	/** Result of PreFilter callback. */
 	ECollisionQueryHitType PreFilterReturnValue;
 
@@ -55,38 +60,13 @@ public:
 	}
 	~FCollisionQueryFilterCallback() {}
 
-
 	static ECollisionQueryHitType CalcQueryHitType(const FCollisionFilterData& QueryFilter, const FCollisionFilterData& ShapeFilter, bool bPreFilter = false);
 
-	ECollisionQueryHitType PreFilterImp(const FCollisionFilterData& FilterData, const FCollisionFilterData& ShapeFilterData, uint32 ComponentID, const FBodyInstance* BodyInstance);
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) override;
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) override;
 
-	ECollisionQueryHitType PostFilterImp(const FCollisionFilterData& FilterData, bool bIsOverlap);
-
-	ECollisionQueryHitType PreFilterImp(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor);
-	ECollisionQueryHitType PreFilterImp(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor);
-
-	ECollisionQueryHitType PostFilterImp(const FCollisionFilterData& FilterData, const ChaosInterface::FQueryHit& Hit);
-	ECollisionQueryHitType PostFilterImp(const FCollisionFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit);
-
-	virtual ECollisionQueryHitType PostFilter(const FCollisionFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) override
-	{
-		return PostFilterImp(FilterData, Hit);
-	}
-
-	virtual ECollisionQueryHitType PostFilter(const FCollisionFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) override
-	{
-		return PostFilterImp(FilterData, Hit);
-	}
-
-	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) override
-	{
-		return PreFilterImp(FilterData, Shape, Actor);
-	}
-
-	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) override
-	{
-		return PreFilterImp(FilterData, Shape, Actor);
-	}
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) override;
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) override;
 
 #if DETECT_SQ_HITCHES
 	// Util struct to record what preFilter was called with
@@ -104,6 +84,14 @@ public:
 
 private:
 	template <typename TParticle>
-	ECollisionQueryHitType PreFilterBaseImp(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const TParticle& Actor);
+	ECollisionQueryHitType PreFilterBaseImp(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const TParticle& Actor);
+
+	ECollisionQueryHitType PreFilterImp(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor);
+	ECollisionQueryHitType PreFilterImp(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor);
+	ECollisionQueryHitType PreFilterImp(const FQueryFilterData& FilterData, const FCombinedShapeFilterData& CombinedShapeFilterData, const FBodyInstance* BodyInstance);
+
+	ECollisionQueryHitType PostFilterImp(const FQueryFilterData& FilterData, bool bIsOverlap);
+	ECollisionQueryHitType PostFilterImp(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit);
+	ECollisionQueryHitType PostFilterImp(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit);
 };
 

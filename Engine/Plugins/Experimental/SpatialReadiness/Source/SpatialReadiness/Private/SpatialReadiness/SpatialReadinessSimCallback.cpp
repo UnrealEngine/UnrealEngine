@@ -244,11 +244,9 @@ bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<
 	QueryParams.bTraceComplex = false;
 	FCollisionObjectQueryParams ObjectParams(static_cast<uint8>(Channel));
 	FCollisionResponseContainer ResponseContainer;
-	FCollisionFilterData CollisionFilterData = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(CreateChaosQueryFilterData(ChannelBit, bComplex, ResponseContainer, QueryParams, ObjectParams, bMulti));
-	FOverlapAllQueryCallback QueryCallback;
+	const Chaos::Filter::FQueryFilterData CollisionFilterData = CreateChaosQueryFilterData(ChannelBit, bComplex, ResponseContainer, QueryParams, ObjectParams, bMulti);
+	FOverlapAllCollisionQueryFilterCallback QueryCallback;
 	EQueryFlags QueryFlags = EQueryFlags::PreFilter;// | EQueryFlags::SkipNarrowPhase;
-	ChaosInterface::FQueryFilterData QueryFilterData = ChaosInterface::MakeQueryFilterData(CollisionFilterData, QueryFlags, QueryParams);
-	ChaosInterface::FQueryDebugParams DebugParams = { };
 
 	// Create the geometry needed for the query
 	Chaos::FImplicitBox3 Geom = Chaos::FImplicitBox3(Bounds.Min, Bounds.Max, 0);
@@ -256,9 +254,10 @@ bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<
 	// Do the query
 	FPhysicsHitCallback<ChaosInterface::FOverlapHit> HitBuffer;
 	FPhysicsCommand::ExecuteRead(&PhysicsScene,
-	[this, &Geom, &HitBuffer, &QueryFlags, &CollisionFilterData, &QueryFilterData, &QueryCallback, &DebugParams]()
+	[this, &Geom, &HitBuffer, &QueryFlags, &CollisionFilterData, &QueryCallback]()
 	{
-		Chaos::Private::LowLevelOverlap(PhysicsScene, Geom, FTransform::Identity, HitBuffer, QueryFlags, CollisionFilterData, QueryFilterData, &QueryCallback, DebugParams);
+		const ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback, CollisionFilterData, QueryFlags);
+		Chaos::Private::LowLevelOverlap(PhysicsScene, Geom, FTransform::Identity, HitBuffer, CommonParams);
 	});
 
 	// Make sure the hits from the buffer are actually in our list of unready volumes,

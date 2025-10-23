@@ -21,7 +21,46 @@ namespace Chaos
 	class FImplicitObject;
 }
 
-class ICollisionQueryFilterCallbackBase
+class ICollisionQueryFilterCallback
+{
+public:
+	using FQueryFilterData = Chaos::Filter::FQueryFilterData;
+
+	virtual ~ICollisionQueryFilterCallback() = default;
+	
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) = 0;
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) = 0;
+
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) = 0;
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) = 0;
+};
+
+class FBlockAllCollisionQueryFilterCallback : public ICollisionQueryFilterCallback
+{
+public:
+	virtual ~FBlockAllCollisionQueryFilterCallback() = default;
+
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) { return ECollisionQueryHitType::Block; }
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) { return ECollisionQueryHitType::Block; }
+
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) { return ECollisionQueryHitType::Block; }
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) { return ECollisionQueryHitType::Block; }
+};
+
+class FOverlapAllCollisionQueryFilterCallback : public ICollisionQueryFilterCallback
+{
+public:
+	virtual ~FOverlapAllCollisionQueryFilterCallback() = default;
+
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) { return ECollisionQueryHitType::Touch; }
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) { return ECollisionQueryHitType::Touch; }
+
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) { return ECollisionQueryHitType::Touch; }
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) { return ECollisionQueryHitType::Touch; }
+};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.8, "Use ICollisionQueryFilterCallback instead") ICollisionQueryFilterCallbackBase : public ICollisionQueryFilterCallback
 {
 public:
 	
@@ -31,9 +70,35 @@ public:
 
 	virtual ECollisionQueryHitType PostFilter(const FCollisionFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) = 0;
 	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) = 0;
+
+private:
+	static FCollisionFilterData GetLegacyFilterData(const FQueryFilterData& FilterData)
+	{
+		return Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(FilterData);
+	}
+
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FQueryHit& Hit) override
+	{
+		return PostFilter(GetLegacyFilterData(FilterData), Hit);
+	}
+
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticle& Actor) override
+	{
+		return PreFilter(GetLegacyFilterData(FilterData), Shape, Actor);
+	}
+
+	virtual ECollisionQueryHitType PostFilter(const FQueryFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) override
+	{
+		return PostFilter(GetLegacyFilterData(FilterData), Hit);
+	}
+
+	virtual ECollisionQueryHitType PreFilter(const FQueryFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) override
+	{
+		return PreFilter(GetLegacyFilterData(FilterData), Shape, Actor);
+	}
 };
 
-class FBlockAllQueryCallback : public ICollisionQueryFilterCallbackBase
+class UE_DEPRECATED(5.8, "Use FBlockAllCollisionQueryFilterCallback instead") FBlockAllQueryCallback : public ICollisionQueryFilterCallbackBase
 {
 public:
 	virtual ~FBlockAllQueryCallback() {}
@@ -44,7 +109,7 @@ public:
 	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) override { return ECollisionQueryHitType::Block; }
 };
 
-class FOverlapAllQueryCallback : public ICollisionQueryFilterCallbackBase
+class UE_DEPRECATED(5.8, "Use FOverlapAllCollisionQueryFilterCallback instead") FOverlapAllQueryCallback : public ICollisionQueryFilterCallbackBase
 {
 public:
 	virtual ~FOverlapAllQueryCallback() {}
@@ -54,3 +119,4 @@ public:
 	virtual ECollisionQueryHitType PostFilter(const FCollisionFilterData& FilterData, const ChaosInterface::FPTQueryHit& Hit) override { return ECollisionQueryHitType::Touch; }
 	virtual ECollisionQueryHitType PreFilter(const FCollisionFilterData& FilterData, const Chaos::FPerShapeData& Shape, const Chaos::FGeometryParticleHandle& Actor) override { return ECollisionQueryHitType::Touch; }
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

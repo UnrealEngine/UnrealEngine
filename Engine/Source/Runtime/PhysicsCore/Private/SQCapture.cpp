@@ -10,6 +10,7 @@
 #include "PhysicsPublicCore.h"
 #include "PhysTestSerializer.h" 
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FSQCaptureFilterCallback : public ICollisionQueryFilterCallbackBase
 {
 public:
@@ -35,11 +36,9 @@ FSQCapture::FSQCapture(FPhysTestSerializer& InPhysSerializer)
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FSQCapture::~FSQCapture()
 {
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void SerializeQueryFilterData(FArchive& Ar, ChaosInterface::FQueryFilterData& QueryFilterData)
 {
@@ -311,3 +310,4 @@ ECollisionQueryHitType FSQCapture::GetFilterResult(const Chaos::FPerShapeData* S
 {
 	return GetFilterResultHelper(Shape, Actor, ChaosActorToShapeHitsArray);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -131,6 +131,11 @@ namespace Chaos::Filter
 		ComponentId = InComponentId;
 	}
 
+	FString FInstanceData::ToString() const
+	{
+		return FString::Format(TEXT("OwnerId(%d) ComponentId(%d)"), { GetOwnerId(), GetComponentId() });
+	}
+
 	bool FShapeFilterData::IsValid() const
 	{
 		return QueryBlockChannels != 0 || QueryOverlapChannels != 0 || SimBlockChannels != 0 || Word3 != 0 || SimWord3 != 0;
@@ -186,6 +191,11 @@ namespace Chaos::Filter
 	uint64 FShapeFilterData::GetSimBlockChannels() const
 	{
 		return SimBlockChannels;
+	}
+
+	FString FShapeFilterData::ToString() const
+	{
+		return FString::Format(TEXT("SimBlock(%x) QueryBlock(%x) QueryOverlap(%x) CollisionChannel(%x) MaskFilter(%x) Flags(%x)"), { GetSimBlockChannels(), GetQueryBlockChannels(), GetQueryOverlapChannels(), GetCollisionChannelIndex(), GetMaskFilter(), (uint8)GetFlags() });
 	}
 
 	uint32 FShapeFilterData::GetLegacyWord3() const
@@ -252,6 +262,18 @@ namespace Chaos::Filter
 	{
 		const uint32 MultiTrace = GetCollisionChannelIndex();
 		return MultiTrace != 0;
+	}
+
+	CHAOS_API FString FQueryFilterData::ToString() const
+	{
+		if (GetQueryType() == EQueryType::Channel)
+		{
+			return FString::Format(TEXT("Type(Channel) Block(%x) Overlap(%x) ChannelIndex(%x) IgnoreMask(%d) Flags(%x)"), { GetBlockChannels(), GetOverlapChannels(), GetCollisionChannelIndex(), GetIgnoreMask(), (uint8)GetFlags() });
+		}
+		else
+		{
+			return FString::Format(TEXT("Type(Object) IsMulti(%d) ObjectTypes(%x) IgnoreMask(%d) Flags(%x)"), { IsMultiQuery(), GetObjectTypesToQueryMask(), GetIgnoreMask(), (uint8)GetFlags() });
+		}
 	}
 
 	void FQueryFilterData::SetMaskChannelAndFlags(const uint8 IgnoreMask, const uint8 ChannelIndex, const EFilterFlags FilterFlags)

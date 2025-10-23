@@ -37,6 +37,7 @@ namespace Chaos
 }
 
 //Allows us to capture a scene query with either physx or chaos and then load it into either format for testing purposes
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct UE_INTERNAL FSQCapture
 {
 	PHYSICSCORE_API ~FSQCapture();
@@ -114,3 +115,4 @@ private:
 	bool bChaosDataReady;
 	bool bPhysXDataReady;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -263,7 +263,7 @@ template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FPhysicsObject*
 template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FChaosUserEntityAppend* Payload) { check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::ChaosUserEntity; ((FChaosUserData*)UserData)->Payload = Payload; }
 template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FCustomChaosPayload* Payload) { check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::CustomPayload; ((FChaosUserData*)UserData)->Payload = Payload; }
 
-struct FChaosFilterData
+struct UE_DEPRECATED(5.8, "Use Chaos::Filter::FQueryFilterData instead") FChaosFilterData
 {
 	FORCEINLINE FChaosFilterData()
 	{
@@ -403,7 +403,8 @@ inline FChaosQueryFlags U2CQueryFlags(FQueryFlags Flags)
 	return (FChaosQueryFlags)Result;
 }
 
-struct FChaosQueryFilterData
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+struct UE_DEPRECATED(5.8, "Use ChaosInterface::FSceneQueryCommonParams instead.") FChaosQueryFilterData
 {
 	explicit FORCEINLINE FChaosQueryFilterData() : flags(FChaosQueryFlag::eDYNAMIC | FChaosQueryFlag::eSTATIC), clientId(0) {}
 
@@ -415,6 +416,7 @@ struct FChaosQueryFilterData
 	FChaosQueryFlags	flags;
 	uint8 clientId;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 template <typename enumtype, typename storagetype>
 FORCEINLINE ChaosFlags<enumtype, storagetype>::ChaosFlags(void)

@@ -7,6 +7,7 @@
 #include "PhysicsInterfaceUtilsCore.h"
 #include "CollisionQueryFilterCallbackCore.h"
 #include "Chaos/PBDRigidsEvolutionFwd.h"
+#include "SceneQueryCommonParams.h"
 
 class FPhysScene_Chaos;
 class UPhysicalMaterial;
@@ -34,12 +35,13 @@ struct FScopedSceneReadLock
 	Chaos::FPBDRigidsSolver* Solver;
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UE_DEPRECATED(5.8, "Use ChaosInterface::FSceneQueryCommonParams constructor instead.")
 inline FQueryFilterData MakeQueryFilterData(const FCollisionFilterData& FilterData, EQueryFlags QueryFlags, const FCollisionQueryParams& Params)
 {
-	PRAGMA_DISABLE_INTERNAL_WARNINGS
 	return FChaosQueryFilterData(U2CFilterData(FilterData), U2CQueryFlags(QueryFlags));
-	PRAGMA_ENABLE_INTERNAL_WARNINGS
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FBodyInstance* GetUserData(const Chaos::FGeometryParticle& Actor);
 UPhysicalMaterial* GetUserData(const Chaos::FChaosPhysicsMaterial& Material);
@@ -51,12 +53,61 @@ bool HasValidUserData(const Chaos::FGeometryParticle& Actor);
 namespace Chaos::Private
 {
 	template<typename TContainer, typename THit>
+	UE_INTERNAL void LowLevelRaycast(const TContainer& Container, const FVector& Start, const FVector& Dir, float DeltaMag, FPhysicsHitCallback<THit>& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FSceneQueryCommonParams& CommonParams);
+
+	template<typename TContainer, typename THit>
+	UE_INTERNAL void LowLevelSweep(const TContainer& Container, const FPhysicsGeometry& Geom, const FTransform& StartTM, const FVector& Dir, float DeltaMag, FPhysicsHitCallback<THit>& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FSceneQueryCommonParams& CommonParams);
+
+	template<typename TContainer, typename THit>
+	UE_INTERNAL void LowLevelOverlap(const TContainer& Container, const FPhysicsGeometry& Geom, const FTransform& GeomPose, FPhysicsHitCallback<THit>& HitBuffer, const ChaosInterface::FSceneQueryCommonParams& CommonParams);
+
+	// Export raycast functions
+#define DECLARE_LOW_LEVEL_RAYCAST_ACCEL_HIT(TACCEL, THIT) template<> UE_INTERNAL ENGINE_API void LowLevelRaycast(const TACCEL& Container, const FVector& Start, const FVector& Dir, float DeltaMag, FPhysicsHitCallback<THIT>& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FSceneQueryCommonParams& CommonParams);
+#define DECLARE_LOW_LEVEL_RAYCAST_ACCEL(TACCEL) \
+DECLARE_LOW_LEVEL_RAYCAST_ACCEL_HIT(TACCEL, FHitRaycast); \
+DECLARE_LOW_LEVEL_RAYCAST_ACCEL_HIT(TACCEL, ChaosInterface::FPTRaycastHit);
+DECLARE_LOW_LEVEL_RAYCAST_ACCEL(Chaos::IDefaultChaosSpatialAcceleration)
+DECLARE_LOW_LEVEL_RAYCAST_ACCEL(IExternalSpatialAcceleration)
+DECLARE_LOW_LEVEL_RAYCAST_ACCEL(FPhysScene)
+#undef DECLARE_LOW_LEVEL_RAYCAST_ACCEL
+#undef DECLARE_LOW_LEVEL_RAYCAST_ACCEL_HIT
+
+// Export sweep functions
+#define DECLARE_LOW_LEVEL_SWEEP_ACCEL_HIT(TACCEL, THIT) template<> UE_INTERNAL ENGINE_API void LowLevelSweep(const TACCEL& Container, const FPhysicsGeometry& QueryGeom, const FTransform& StartTM, const FVector& Dir, float DeltaMag, FPhysicsHitCallback<THIT>& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FSceneQueryCommonParams& CommonParams);
+#define DECLARE_LOW_LEVEL_SWEEP_ACCEL(TACCEL) \
+DECLARE_LOW_LEVEL_SWEEP_ACCEL_HIT(TACCEL, FHitSweep); \
+DECLARE_LOW_LEVEL_SWEEP_ACCEL_HIT(TACCEL, ChaosInterface::FPTSweepHit);
+DECLARE_LOW_LEVEL_SWEEP_ACCEL(Chaos::IDefaultChaosSpatialAcceleration)
+DECLARE_LOW_LEVEL_SWEEP_ACCEL(IExternalSpatialAcceleration)
+DECLARE_LOW_LEVEL_SWEEP_ACCEL(FPhysScene)
+#undef DECLARE_LOW_LEVEL_SWEEP_ACCEL
+#undef DECLARE_LOW_LEVEL_SWEEP_ACCEL_HIT
+
+// Export overlap functions
+#define DECLARE_LOW_LEVEL_OVERLAP_ACCEL_HIT(TACCEL, THIT) template<> UE_INTERNAL ENGINE_API void LowLevelOverlap(const TACCEL& Container, const FPhysicsGeometry& QueryGeom, const FTransform& GeomPose, FPhysicsHitCallback<THIT>& HitBuffer, const ChaosInterface::FSceneQueryCommonParams& CommonParams)
+#define DECLARE_LOW_LEVEL_OVERLAP_ACCEL(TACCEL) \
+DECLARE_LOW_LEVEL_OVERLAP_ACCEL_HIT(TACCEL, FHitOverlap); \
+DECLARE_LOW_LEVEL_OVERLAP_ACCEL_HIT(TACCEL, ChaosInterface::FPTOverlapHit);
+DECLARE_LOW_LEVEL_OVERLAP_ACCEL(Chaos::IDefaultChaosSpatialAcceleration)
+DECLARE_LOW_LEVEL_OVERLAP_ACCEL(IExternalSpatialAcceleration)
+DECLARE_LOW_LEVEL_OVERLAP_ACCEL(FPhysScene)
+#undef DECLARE_LOW_LEVEL_OVERLAP_ACCEL
+#undef DECLARE_LOW_LEVEL_OVERLAP_ACCEL_HIT
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+namespace Chaos::Private
+{
+	template<typename TContainer, typename THit>
+	UE_DEPRECATED(5.8, "This is meant to be internal only")
 	void LowLevelRaycast(const TContainer& Container, const FVector& Start, const FVector& Dir, float DeltaMag, FPhysicsHitCallback<THit>& HitBuffer, EHitFlags OutputFlags, FQueryFlags QueryFlags, const FCollisionFilterData& Filter, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase* QueryCallback, const ChaosInterface::FQueryDebugParams& DebugParams = {});
 
 	template<typename TContainer, typename THit>
+	UE_DEPRECATED(5.8, "This is meant to be internal only")
 	void LowLevelSweep(const TContainer& Container, const FPhysicsGeometry& Geom, const FTransform& StartTM, const FVector& Dir, float DeltaMag, FPhysicsHitCallback<THit>& HitBuffer, EHitFlags OutputFlags, FQueryFlags QueryFlags, const FCollisionFilterData& Filter, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase* QueryCallback, const ChaosInterface::FQueryDebugParams& DebugParams = {});
 
 	template<typename TContainer, typename THit>
+	UE_DEPRECATED(5.8, "This is meant to be internal only")
 	void LowLevelOverlap(const TContainer& Container, const FPhysicsGeometry& Geom, const FTransform& GeomPose, FPhysicsHitCallback<THit>& HitBuffer, FQueryFlags QueryFlags, const FCollisionFilterData& Filter, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase* QueryCallback, const ChaosInterface::FQueryDebugParams& DebugParams = {});
 }
 
@@ -86,3 +137,5 @@ DECLARE_LOW_LEVEL_OVERLAP_ACCEL_HIT(TACCEL, ChaosInterface::FPTOverlapHit);
 DECLARE_LOW_LEVEL_OVERLAP_ACCEL(Chaos::IDefaultChaosSpatialAcceleration)
 DECLARE_LOW_LEVEL_OVERLAP_ACCEL(IExternalSpatialAcceleration)
 DECLARE_LOW_LEVEL_OVERLAP_ACCEL(FPhysScene)
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -31,7 +31,9 @@ struct FDummyPhysActor {};
 template<typename DummyT>
 struct FDummyCallback {};
 
-using FQueryFilterData = FChaosQueryFilterData;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+using FQueryFilterData UE_DEPRECATED(5.8, "Use ChaosInterface::FSceneQueryCommonParams instead.") = FChaosQueryFilterData;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** We use this struct so that if no conversion is needed in another API, we can avoid the copy (if we think that's critical) */
 struct FPhysicsRaycastInputAdapater

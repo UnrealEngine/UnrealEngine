@@ -95,6 +95,8 @@ namespace Chaos::Filter
 		UE_INTERNAL CHAOS_API uint32 GetComponentId() const;
 		UE_INTERNAL CHAOS_API void SetComponentId(const uint32 InComponentId);
 
+		CHAOS_API FString ToString() const;
+
 	private:
 		friend class FShapeFilterBuilder;
 		friend FCombinedShapeFilterData;
@@ -127,6 +129,8 @@ namespace Chaos::Filter
 		CHAOS_API uint64 GetQueryBlockChannels() const;
 		CHAOS_API uint64 GetQueryOverlapChannels() const;
 		CHAOS_API uint64 GetSimBlockChannels() const;
+
+		CHAOS_API FString ToString() const;
 
 		UE_INTERNAL uint32 GetLegacyWord3() const;
 
@@ -175,6 +179,8 @@ namespace Chaos::Filter
 		// ObjectType API
 		CHAOS_API uint64 GetObjectTypesToQueryMask() const;
 		CHAOS_API bool IsMultiQuery() const;
+
+		CHAOS_API FString ToString() const;
 
 	private:
 		friend class FQueryFilterBuilder;

@@ -6,6 +6,7 @@
 
 #include "Chaos/ParticleHandle.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FCollisionFilterData C2UFilterData(const FChaosFilterData& PFilterData)
 {
 	FCollisionFilterData FilterData;
@@ -25,6 +26,7 @@ FCollisionFilterData ToUnrealFilterData(const FChaosFilterData& FilterData)
 {
 	return C2UFilterData(FilterData);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 template <typename THitLocation>
 uint32 FindFaceIndexImp(const THitLocation& PHit, const FVector& UnitDir)
