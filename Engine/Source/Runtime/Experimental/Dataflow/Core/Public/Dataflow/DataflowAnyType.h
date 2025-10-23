@@ -37,6 +37,16 @@ struct FDataflowArrayTypes : public FDataflowAnyType
 	GENERATED_BODY()
 };
 
+/** UStruct based types */
+USTRUCT()
+struct FDataflowUStructTypes : public FDataflowAnyType
+{
+	using FPolicyType = FDataflowUStructTypePolicy;
+	using FStorageType = void;
+	GENERATED_BODY()
+};
+
+
 /**
 * Numeric types
 * (double, float, int64, uint64, int32, uint32, int16, uint16, int8, uint8)"
