@@ -57,17 +57,6 @@ namespace GizmoLocals
 // NOTE these variables are not intended to remain here indefinitely.
 // Their purpose is to experiment the new behavior of rotation gizmos.
 
-static float DotThreshold = 0.2f;
-static FAutoConsoleVariableRef CVarDotThreshold(
-	TEXT("Gizmos.DotThreshold"),
-	DotThreshold,
-	TEXT("Dot threshold for determining whether the rotation plane is perpendicular to the camera view [0.2, 1.0]"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-	{
-		DotThreshold = FMath::Clamp(DotThreshold, 0.2f, 1.0f);
-	})
-);
-
 static bool DoDebugDraw()
 {
 	constexpr const TCHAR* CVarName = TEXT("Gizmos.DebugDraw");
@@ -78,20 +67,6 @@ static bool DoDebugDraw()
 
 	return false;
 }
-
-static bool	ProjectIndirect = true;
-static FAutoConsoleVariableRef CVarProjectIndirect(
-	TEXT("Gizmos.ProjectIndirect"),
-	ProjectIndirect,
-	TEXT("Project to the nearest point of the curve when handling indirect rotation.")
-	);
-
-static bool bPlanarArcball = false;
-static FAutoConsoleVariableRef CVarPlanarArcball(
-	TEXT("Gizmos.PlanarArcball"),
-	bPlanarArcball,
-	TEXT("Use a fixed plane for arcball rotation, determined by the initial click.")
-	);
 
 }
 
@@ -5784,7 +5759,9 @@ bool UEditorTRSGizmo::OnClickPressRotateArc(
 	const FVector ViewDirection = GizmoViewContext->IsPerspectiveProjection() ?
 		(WorldOrigin - GizmoViewContext->ViewLocation).GetSafeNormal() :
 		GizmoViewContext->GetViewDirection();
-	const bool bAxisPerpendicularToView = FMath::Abs(FVector::DotProduct(InPlaneNormal, ViewDirection)) < GizmoLocals::DotThreshold;
+
+	constexpr double DotThreshold = 0.2;
+	const bool bAxisPerpendicularToView = FMath::Abs(FVector::DotProduct(InPlaneNormal, ViewDirection)) < DotThreshold;
 	const bool bRayPerpendicularToAxis = FMath::IsNearlyZero(FVector::DotProduct(InPlaneNormal, Ray.Direction));
 
 	// Can we project?
