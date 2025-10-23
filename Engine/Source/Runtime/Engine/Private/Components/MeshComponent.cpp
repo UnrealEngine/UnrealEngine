@@ -382,13 +382,13 @@ void UMeshComponent::PrestreamTextures( float Seconds, bool bPrioritizeCharacter
 void UMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& Callback, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn)
 {
 	check(IsInGameThread());
-	Callback(this, nullptr, ELODStreamingCallbackResult::NotImplemented);
+	Callback(GetPrimitiveComponentInterface(), nullptr, ELODStreamingCallbackResult::NotImplemented);
 }
 
 void UMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& CallbackStreamingStart, FLODStreamingCallback&& CallbackStreamingDone, float TimeoutStartSecs, float TimeoutDoneSecs)
 {
 	check(IsInGameThread());
-	CallbackStreamingDone(this, nullptr, ELODStreamingCallbackResult::NotImplemented);
+	CallbackStreamingDone(GetPrimitiveComponentInterface(), nullptr, ELODStreamingCallbackResult::NotImplemented);
 }
 
 void UMeshComponent::SetTextureForceResidentFlag( bool bForceMiplevelsToBeResident )

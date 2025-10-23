@@ -1,14 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-DynamicTextureInstanceManager.h: Definitions of classes used for texture streaming.
-=============================================================================*/
-
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Streaming/TextureInstanceTask.h"
-#include "ContentStreaming.h"
 
 /** 
  * A texture/mesh instance manager to manage dynamic components. 
@@ -20,7 +14,7 @@ public:
 
 	using FOnSyncDoneDelegate = TFunction<void (const FRemovedRenderAssetArray&)>;
 
-	/** Contructor. */
+	/** Constructor. */
 	FDynamicRenderAssetInstanceManager(FOnSyncDoneDelegate&& InOnSyncDoneDelegate);
 	~FDynamicRenderAssetInstanceManager();
 
@@ -28,7 +22,7 @@ public:
 
 	void IncrementalUpdate(FRemovedRenderAssetArray& RemovedRenderAssets, float Percentage);
 
-	// Iterate all (non removed) components refered by the manager. Debug only.
+	// Iterate all (non removed) components referred by the manager. Debug only.
 	template<typename CallableT>
 	void ForEachReferencedComponent(CallableT&& Callable)
 	{
@@ -39,16 +33,16 @@ public:
 	void OnPreGarbageCollect(FRemovedRenderAssetArray& RemovedRenderAssets);
 
 	/** Return whether this component can be managed by this manager. */
-	bool IsReferenced(const UPrimitiveComponent* Component) const;
+	bool IsReferenced(const IPrimitiveComponent* Component) const;
 
 	/** Return whether this component is be managed by this manager. */
-	bool CanManage(const UPrimitiveComponent* Component) const;
+	bool CanManage(const IPrimitiveComponent* Component) const;
 
 	/** Add a component streaming data, the LevelContext gives support for precompiled data. */
-	EAddComponentResult Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity = 0);
+	EAddComponentResult Add(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity = 0);
 
 	/** Remove a component, the RemovedRenderAssets is the list of textures or meshes not referred anymore. */
-	 void Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets);
+	 void Remove(const IPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets);
 
 	/** Notify the manager that an async view will be requested on the next frame. */
 	void PrepareAsyncView();
@@ -104,5 +98,5 @@ private:
 	int32 PendingDefragDstBoundIndex;
 
 	/** The list of components to be processed (could have duplicates). */
-	TArray<const UPrimitiveComponent*> PendingComponents;
+	TArray<const IPrimitiveComponent*> PendingComponents;
 };

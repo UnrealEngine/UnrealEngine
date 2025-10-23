@@ -34,7 +34,7 @@ public:
 
 	FORCEINLINE void RemoveActorReferences(const AActor* Actor) {}
 
-	void RemoveComponentReferences(const UPrimitiveComponent* Component, FRemovedRenderAssetArray& RemovedRenderAssets)
+	void RemoveComponentReferences(const IPrimitiveComponent* Component, FRemovedRenderAssetArray& RemovedRenderAssets)
 	{ 
 		// Check everywhere as the mobility can change in game.
 		StaticInstances.Remove(Component, &RemovedRenderAssets);
@@ -84,9 +84,9 @@ private:
 	// The current step of the incremental build.
 	EStaticBuildStep BuildStep;
 	// The components left to be processed in ProcessComponents
-	TArray<const UPrimitiveComponent*> UnprocessedComponents;
+	TArray<const IPrimitiveComponent*> UnprocessedComponents;
 	// The components that could not be processed by the incremental build.
-	TArray<const UPrimitiveComponent*> PendingComponents;
+	TArray<const IPrimitiveComponent*> PendingComponents;
 	// Reversed lookup for ULevel::StreamingTextureGuids.
 	TMap<FGuid, int32> TextureGuidToLevelIndex;
 	// Used when SetAsStatic and/or SetAsDynamic are called concurrently
@@ -95,6 +95,6 @@ private:
 	bool NeedsIncrementalBuild(int32 NumStepsLeftForIncrementalBuild) const;
 	void IncrementalBuild(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, bool bForceCompletion, int64& NumStepsLeft);
 
-	FORCEINLINE_DEBUGGABLE void SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const UPrimitiveComponent* Primitive, bool bIsConcurrent = false);
-	FORCEINLINE_DEBUGGABLE void SetAsDynamic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, const UPrimitiveComponent* Primitive, bool bIsConcurrent = false);
+	FORCEINLINE_DEBUGGABLE void SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const IPrimitiveComponent* Primitive, bool bIsConcurrent = false);
+	FORCEINLINE_DEBUGGABLE void SetAsDynamic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, const IPrimitiveComponent* Primitive, bool bIsConcurrent = false);
 };

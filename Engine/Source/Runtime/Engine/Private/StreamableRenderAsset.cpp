@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/StreamableRenderAsset.h"
+#include "Components/PrimitiveComponent.h"
 #include "Containers/Ticker.h"
 #include "RenderAssetUpdate.h"
 #include "Rendering/NaniteCoarseMeshStreamingManager.h"
@@ -40,7 +41,7 @@ UStreamableRenderAsset::UStreamableRenderAsset(const FObjectInitializer& ObjectI
 
 UStreamableRenderAsset::~UStreamableRenderAsset() = default;
 
-void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, int32 LODIndex, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback)
+void UStreamableRenderAsset::RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, int32 LODIndex, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback)
 {
 	check(IsInGameThread());
 
@@ -61,7 +62,7 @@ void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent*
 	}
 }
 
-void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone)
+void UStreamableRenderAsset::RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone)
 {
 	check(IsInGameThread());
 
@@ -81,7 +82,7 @@ void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent*
 	}
 }
 
-void UStreamableRenderAsset::RemoveMipLevelChangeCallback(UPrimitiveComponent* Component)
+void UStreamableRenderAsset::RemoveMipLevelChangeCallback(IPrimitiveComponent* Component)
 {
 	check(IsInGameThread());
 
@@ -92,6 +93,14 @@ void UStreamableRenderAsset::RemoveMipLevelChangeCallback(UPrimitiveComponent* C
 			MipChangeCallbacks[Idx].CallbackDone(Component, this, ELODStreamingCallbackResult::ComponentRemoved);
 			MipChangeCallbacks.RemoveAtSwap(Idx--);
 		}
+	}
+}
+
+void UStreamableRenderAsset::RemoveMipLevelChangeCallback(UPrimitiveComponent* Component)
+{
+	if (Component)
+	{
+		RemoveMipLevelChangeCallback(Component->GetPrimitiveComponentInterface());
 	}
 }
 

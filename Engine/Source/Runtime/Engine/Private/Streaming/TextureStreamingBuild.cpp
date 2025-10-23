@@ -19,6 +19,8 @@ TextureStreamingBuild.cpp : Contains definitions to build texture streaming data
 #include "UObject/UObjectIterator.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #if WITH_EDITOR
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
@@ -457,6 +459,24 @@ FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLev
 	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, Level);
 }
 
+FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, const IPrimitiveComponent* Primitive)
+	: TextureGuidToLevelIndex(nullptr)
+	, bUseRelativeBoxes(false)
+	, BuildDataTimestamp(0)
+	, ComponentBuildData(nullptr)
+	, bForceNoUseBuiltData(false)
+{
+	ULevel* Level = nullptr;
+	if (UObject* Owner = Primitive ? Primitive->GetOwner() : nullptr)
+	{
+		if (AActor* OwnerActor = Cast<AActor>(Owner))
+		{
+			Level = OwnerActor->GetLevel();
+		}
+	}
+	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, Level);
+}
+
 FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, ERHIFeatureLevel::Type InFeatureLevel, bool InUseRelativeBoxes)
 	: TextureGuidToLevelIndex(nullptr)
 	, bUseRelativeBoxes(InUseRelativeBoxes)
@@ -548,6 +568,51 @@ void FStreamingTextureLevelContext::UpdateQualityAndFeatureLevel(EMaterialQualit
 #endif
 	}
 }
+
+TArray<FStreamingRenderAssetPrimitiveInfo> FStreamingTextureLevelContext::GetStreamingRenderAssetInfoWithNULLRemoval(const IPrimitiveComponent* Component)
+{
+	TArray<FStreamingRenderAssetPrimitiveInfo> StreamingRenderAssets;
+
+	const bool bRegistered = Component->IsRegistered();
+
+	// Ignore components that are fully initialized but have no scene proxy (hidden primitive or non game primitive)
+	if (!bRegistered || !Component->IsRenderStateCreated() || Component->GetSceneProxy())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingTextureLevelContext::GetStreamingRenderAssetInfoWithNULLRemoval);
+
+		const bool bForceMipStreaming = Component->IsMipStreamingForced();
+
+		Component->GetStreamingRenderAssetInfo(*this, StreamingRenderAssets);
+		for (int32 Index = 0; Index < StreamingRenderAssets.Num(); Index++)
+		{
+			const FStreamingRenderAssetPrimitiveInfo& Info = StreamingRenderAssets[Index];
+			if (!Info.RenderAsset || !Info.RenderAsset->IsStreamable())
+			{
+				StreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
+			}
+			else
+			{
+#if DO_CHECK
+				ensure(Info.TexelFactor >= 0.f
+					|| Info.RenderAsset->IsA<UStaticMesh>()
+					|| Info.RenderAsset->IsA<USkeletalMesh>()
+					|| (Info.RenderAsset->IsA<UTexture>() && Info.RenderAsset->GetLODGroupForStreaming() == TEXTUREGROUP_Terrain_Heightmap));
+#endif
+
+				// Other wise check that everything is setup right. If the component is not yet registered, then the bound data is irrelevant.
+				const bool bCanBeStreamedByDistance = Info.CanBeStreamedByDistance(bRegistered);
+
+				if (!bForceMipStreaming && !bCanBeStreamedByDistance && Info.TexelFactor >= 0.f)
+				{
+					StreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
+				}
+			}
+		}
+	}
+
+	return StreamingRenderAssets;
+}
+
 
 bool FStreamingTextureLevelContext::CanUseTextureStreamingBuiltData() const
 {

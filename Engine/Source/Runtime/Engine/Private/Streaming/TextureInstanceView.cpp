@@ -36,7 +36,7 @@ void FBounds4::Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPacke
 	LastRenderTime.Component(Index) = InLastRenderTime;
 }
 
-void FBounds4::UnpackBounds(int32 Index, const UPrimitiveComponent* Component)
+void FBounds4::UnpackBounds(int32 Index, const IPrimitiveComponent* Component)
 {
 	check(Component);
 	check(Index >= 0 && Index < 4);
@@ -133,7 +133,7 @@ void FRenderAssetInstanceView::FRenderAssetLinkConstIterator::OutputToLog(float 
 #endif
 }
 
-void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const UPrimitiveComponent* Component)
+void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const IPrimitiveComponent* Component)
 {
 #if !UE_BUILD_SHIPPING
 	// Log the component reference.
@@ -237,7 +237,7 @@ float FRenderAssetInstanceView::GetMaxDrawDistSqWithLODParent(const FVector& Ori
 	return Result * Result;
 }
 
-void FRenderAssetInstanceView::GetDistanceAndRange(const UPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq)
+void FRenderAssetInstanceView::GetDistanceAndRange(const IPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq)
 {
 	check(Component && Component->IsRegistered());
 
@@ -247,7 +247,7 @@ void FRenderAssetInstanceView::GetDistanceAndRange(const UPrimitiveComponent* Co
 	// The fact that the primitive will disappear is not so relevant as this will be handled by the visibility logic, normally streaming one less mip than requested.
 	// The important mater is to control the requested mip by limiting the distance, since at close up, the distance becomes very small and all mips are streamer (even after the 1 mip bias).
 
-	const UPrimitiveComponent* LODParent = Component->GetLODParentPrimitive();
+	const IPrimitiveComponent* LODParent = Component->GetLODParentPrimitive();
 
 	MinDistanceSq = FMath::Max<float>(0, Component->GetMinDrawDistance() - (RenderAssetInstanceBounds.Origin - Component->GetBounds().Origin).Size() - RenderAssetInstanceBounds.SphereRadius);
 	MinDistanceSq *= MinDistanceSq;

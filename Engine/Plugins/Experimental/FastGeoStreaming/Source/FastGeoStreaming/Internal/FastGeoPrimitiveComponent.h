@@ -97,17 +97,18 @@ public:
 	virtual bool ShouldCreateRenderState() const override;
 	virtual bool IsRegistered() const override;
 	virtual bool IsUnreachable() const override;
+	virtual bool IsStaticMobility() const override;
+	virtual bool IsMipStreamingForced() const override;
 	virtual UWorld* GetWorld() const override;
 	virtual FSceneInterface* GetScene() const override;
 	virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
-	virtual void GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>&) const override;
 	virtual void MarkRenderStateDirty() override;
 	virtual void DestroyRenderState() override;
 	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
 	virtual FString GetName() const override;
 	virtual FString GetFullName() const override;
 	virtual FTransform GetTransform() const override;
-	virtual FBoxSphereBounds GetBounds() const override;
+	virtual const FBoxSphereBounds& GetBounds() const override;
 	float GetLastRenderTimeOnScreen() const override;
 	virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
 	virtual UObject* GetUObject() override;
@@ -116,6 +117,15 @@ public:
 	virtual UObject* GetOwner() const override;
 	virtual FString GetOwnerName() const override;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	virtual FRenderAssetOwnerStreamingState& GetStreamingState() const override;
+	virtual ULevel* GetComponentLevel() const override;
+	virtual IPrimitiveComponent* GetLODParentPrimitive() const override;
+	virtual float GetMinDrawDistance() const override;
+	virtual float GetStreamingScale() const override;
+	virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex) override;
+	virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const override;
+	virtual void GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const override;
+	virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
 #if WITH_EDITOR
 	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) override;
 #endif // WITH_EDITOR

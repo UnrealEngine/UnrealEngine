@@ -3,6 +3,7 @@
 #include "Components/ActorPrimitiveComponentInterface.h"
 #include "Components/PrimitiveComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Components/StaticMeshComponent.h"
 
 bool FActorPrimitiveComponentInterface::IsRenderStateCreated() const
 {
@@ -29,6 +30,16 @@ bool FActorPrimitiveComponentInterface::IsUnreachable() const
 	return UPrimitiveComponent::GetPrimitiveComponent(this)->IsUnreachable();
 }
 
+bool FActorPrimitiveComponentInterface::IsStaticMobility() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetMobility() == EComponentMobility::Static;
+}
+
+bool FActorPrimitiveComponentInterface::IsMipStreamingForced() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->IsMipStreamingForced();
+}
+
 UWorld* FActorPrimitiveComponentInterface::GetWorld() const
 {
 	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetWorld();
@@ -49,15 +60,14 @@ void FActorPrimitiveComponentInterface::GetUsedMaterials(TArray<UMaterialInterfa
 	UPrimitiveComponent::GetPrimitiveComponent(this)->GetUsedMaterials(OutMaterials, bGetDebugMaterials);
 }
 
-void FActorPrimitiveComponentInterface::GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
-{
-	FStreamingTextureLevelContext LevelContext{ GetCurrentMaterialQualityLevelChecked(),UPrimitiveComponent::GetPrimitiveComponent(this) };
-	UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingRenderAssetInfo(LevelContext, StreamableRenderAssets);
-}
-
 void FActorPrimitiveComponentInterface::MarkRenderStateDirty()
 {
 	UPrimitiveComponent::GetPrimitiveComponent(this)->MarkRenderStateDirty();
+}
+
+void FActorPrimitiveComponentInterface::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
+{
+	UPrimitiveComponent::GetPrimitiveComponent(this)->OnRenderAssetFirstLodChange(RenderAsset, FirstLodIndex);
 }
 
 void FActorPrimitiveComponentInterface::DestroyRenderState()
@@ -85,7 +95,7 @@ FTransform FActorPrimitiveComponentInterface::GetTransform() const
 	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetComponentTransform();
 }
 
-FBoxSphereBounds FActorPrimitiveComponentInterface::GetBounds() const
+const FBoxSphereBounds& FActorPrimitiveComponentInterface::GetBounds() const
 {
 	return UPrimitiveComponent::GetPrimitiveComponent(this)->Bounds;
 }
@@ -135,6 +145,48 @@ FPrimitiveSceneProxy* FActorPrimitiveComponentInterface::CreateSceneProxy()
 	FPrimitiveSceneProxy* SceneProxy = Component->CreateSceneProxy();
 	Component->AssignSceneProxy(SceneProxy);
 	return SceneProxy;
+}
+
+FRenderAssetOwnerStreamingState& FActorPrimitiveComponentInterface::GetStreamingState() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingState();
+}
+
+ULevel* FActorPrimitiveComponentInterface::GetComponentLevel() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetComponentLevel();
+}
+
+IPrimitiveComponent* FActorPrimitiveComponentInterface::GetLODParentPrimitive() const
+{
+	UPrimitiveComponent* LodParent = UPrimitiveComponent::GetPrimitiveComponent(this)->GetLODParentPrimitive();
+	return LodParent ? LodParent->GetPrimitiveComponentInterface() : nullptr;
+}
+
+float FActorPrimitiveComponentInterface::GetMinDrawDistance() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetMinDrawDistance();
+}
+
+float FActorPrimitiveComponentInterface::GetStreamingScale() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingScale();
+}
+
+UStreamableRenderAsset* FActorPrimitiveComponentInterface::GetStreamableNaniteAsset() const
+{
+	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamableNaniteAsset();
+}
+
+void FActorPrimitiveComponentInterface::GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
+{
+	FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), this);
+	UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingRenderAssetInfo(LevelContext, StreamableRenderAssets);
+}
+
+void FActorPrimitiveComponentInterface::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
+{
+	UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingRenderAssetInfo(LevelContext, OutStreamingRenderAssets);
 }
 
 void FActorPrimitiveComponentInterface::PrecachePSOs()

@@ -51,20 +51,6 @@ void FStaticRenderAssetInstanceManager::OnRefreshVisibilityDone(int32 InBeginInd
 	}
 }
 
-bool FStaticRenderAssetInstanceManager::CanManage(const UPrimitiveComponent* Component) const
-{
-	// This manager only manages static components from static actors.
-	// Note that once the view has been shared, no other modifications are allowed.
-	// Also, the manager allows to add unregistered components until the first shared view is required.
-	if (!AsyncView && Component && Component->GetMobility() == EComponentMobility::Static)
-	{
-		// !IsValid(Primitive) || Primitive->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed)
-		const AActor* Owner = Component->GetOwner();
-		return Owner && Owner->IsRootComponentStatic();
-	}
-	return false;
-}
-
 void FStaticRenderAssetInstanceManager::Refresh(float Percentage)
 {
 	// Since this is only managing static components, only visibility needs to be refreshed.
@@ -92,7 +78,7 @@ EAddComponentResult FStaticRenderAssetInstanceManager::Add(const TArray<FRenderA
 	return EAddComponentResult::Fail;
 }
 
-EAddComponentResult FStaticRenderAssetInstanceManager::Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity)
+EAddComponentResult FStaticRenderAssetInstanceManager::Add(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity)
 {
 	if (!AsyncView)
 	{
@@ -102,7 +88,7 @@ EAddComponentResult FStaticRenderAssetInstanceManager::Add(const UPrimitiveCompo
 	return EAddComponentResult::Fail;
 }
 
-void FStaticRenderAssetInstanceManager::Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets)
+void FStaticRenderAssetInstanceManager::Remove(const IPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets)
 {
 	FRenderAssetInstanceState* State = StateSync.SyncAndGetState();
 	// If the view is shared, we are limited to clearing the references (no realloc)

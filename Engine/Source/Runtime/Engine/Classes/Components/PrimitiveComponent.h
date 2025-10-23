@@ -34,6 +34,8 @@
 #include "PipelineStateCache.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "PrimitiveSceneInfoData.h"
+#include "Streaming/RenderAssetOwnerStreamingState.h"
+
 #include "PrimitiveComponent.generated.h"
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("BeginComponentOverlap"), STAT_BeginComponentOverlap, STATGROUP_Game, ENGINE_API);
@@ -255,7 +257,7 @@ DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentEndTouchOverSigna
  * ShapeComponents generate geometry that is used for collision detection but are not rendered, while StaticMeshComponents and SkeletalMeshComponents contain pre-built geometry that is rendered, but can also be used for collision detection.
  */
 UCLASS(abstract, HideCategories=(Mobility, VirtualTexture), ShowCategories=(PhysicsVolume), MinimalAPI)
-class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent
+class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent, public FRenderAssetOwnerStreamingState
 {
 	GENERATED_BODY()
 	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(PrimitiveComponent)
@@ -338,38 +340,13 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD)
 	uint8 bNeverDistanceCull : 1;
 
-	/** Whether this primitive is referenced by a FLevelRenderAssetManager  */
-	mutable uint8 bAttachedToStreamingManagerAsStatic : 1;
-	/** Whether this primitive is referenced by a FDynamicRenderAssetInstanceManager */
-	mutable uint8 bAttachedToStreamingManagerAsDynamic : 1;
-	/** Whether this primitive is handled as dynamic, although it could have no references */
-	mutable uint8 bHandledByStreamingManagerAsDynamic : 1;
-	/** When true, texture streaming manager won't update the component state. Used to perform early exits when updating component. */
-	mutable uint8 bIgnoreStreamingManagerUpdate : 1;
-
-	/** Whether this primitive is referenced by a Nanite::FCoarseMeshStreamingManager  */
-	mutable uint8 bAttachedToCoarseMeshStreamingManager : 1;
-
 	/** Primitive is part of a batch being bulk reregistered. Applies to UStaticMeshComponent, see FStaticMeshComponentBulkReregisterContext for details. */
 	mutable uint8 bBulkReregister : 1;
 
-	void SetAttachedToStreamingManagerAsStatic(bool bValue) const { bAttachedToStreamingManagerAsStatic = bValue; }
-	bool IsAttachedToStreamingManagerAsStatic() const { return bAttachedToStreamingManagerAsStatic; }
-
-	void SetAttachedToStreamingManagerAsDynamic(bool bValue) const { bAttachedToStreamingManagerAsDynamic = bValue; }
-	bool IsAttachedToStreamingManagerAsDynamic() const { return bAttachedToStreamingManagerAsDynamic; }
-
-	void SetHandledByStreamingManagerAsDynamic(bool bValue) const { bHandledByStreamingManagerAsDynamic = bValue; }
-	bool IsHandledByStreamingManagerAsDynamic() const { return bHandledByStreamingManagerAsDynamic; }
-
-	void SetIgnoreStreamingManagerUpdate(bool bValue) const { bIgnoreStreamingManagerUpdate = bValue; }
-	bool IsIgnoreStreamingManagerUpdate() const { return bIgnoreStreamingManagerUpdate; }
-
-	void SetAttachedToCoarseMeshStreamingManager(bool bValue) const { bAttachedToCoarseMeshStreamingManager = bValue; }
-	bool IsAttachedToCoarseMeshStreamingManager() const { return bAttachedToCoarseMeshStreamingManager; }
-
-	/** Whether this primitive is referenced by the streaming manager and should sent callbacks when detached or destroyed */
-	bool IsAttachedToStreamingManager() const { return IsAttachedToStreamingManagerAsStatic() || IsAttachedToStreamingManagerAsDynamic(); }
+	FRenderAssetOwnerStreamingState& GetStreamingState() const
+	{
+		return static_cast<FRenderAssetOwnerStreamingState&>(const_cast<UPrimitiveComponent&>(*this));
+	}
 
 	/** 
 	 * Indicates if we'd like to create physics state all the time (for collision and simulation). 
@@ -2186,6 +2163,11 @@ public:
 	virtual ELightMapInteractionType GetStaticLightingType() const	{ return LMIT_None;	}
 
 	/**
+	 * Returns the streamable Nanite asset owned by this primitive.
+	 */
+	ENGINE_API virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const;
+
+	/**
 	 * Enumerates the streaming textures/meshes used by the primitive.
 	 * @param LevelContext - Level scope context used to process texture streaming build data.
 	 * @param OutStreamingRenderAssets - Upon return, contains a list of the streaming textures/meshes used by the primitive.
@@ -2196,6 +2178,7 @@ public:
 	 * Call GetStreamingRenderAssetInfo and remove the elements with a NULL texture
 	 * @param OutStreamingRenderAssets - Upon return, contains a list of the non-null streaming textures or meshes used by the primitive.
 	 */
+	UE_DEPRECATED(5.8, "This has been replaced with LevelContext.GetStreamingRenderAssetInfoWithNULLRemoval")
 	ENGINE_API void GetStreamingRenderAssetInfoWithNULLRemoval(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const;
 
 	/**
@@ -2571,6 +2554,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Collision")
 	ENGINE_API virtual ECollisionChannel GetCollisionObjectType() const override;
 	
+	ENGINE_API virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex);
 	ENGINE_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport = ETeleportType::None) override;
 	ENGINE_API virtual void OnAttachmentChanged() override;
 	ENGINE_API virtual bool IsSimulatingPhysics(FName BoneName = NAME_None) const override;

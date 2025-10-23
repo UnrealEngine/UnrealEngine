@@ -158,13 +158,13 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	virtual void NotifyActorDestroyed( AActor* Actor ) override;
 
 	/** Called when a primitive is detached from an actor or another component. */
-	virtual void NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveDetached( const IPrimitiveComponent* Primitive ) override;
 
 	/** Called when a primitive streaming data needs to be updated. */
-	virtual void NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive ) override;
 
 	/**  Called when a primitive streaming data needs to be updated in the last stage of the frame. */
-	virtual void NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveUpdated_Concurrent( const IPrimitiveComponent* Primitive ) override;
 
 	/** Returns the corresponding FStreamingRenderAsset for a texture or mesh. */
 	FStreamingRenderAsset* GetStreamingRenderAsset( const UStreamableRenderAsset* RenderAsset );
@@ -178,7 +178,7 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	/** Return all bounds related to the ref object */
 	virtual void GetObjectReferenceBounds(const UObject* RefObject, TArray<FBox>& AssetBoxes) override;
 
-	virtual void GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const UPrimitiveComponent*>& OutComps, TFunction<bool(const UPrimitiveComponent*)> ShouldChoose) override;
+	virtual void GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const IPrimitiveComponent*>& OutComps, TFunction<bool(const IPrimitiveComponent*)> ShouldChoose) override;
 
 	/** Propagates a change to the active lighting scenario. */
 	void PropagateLightingScenarioChange() override;
@@ -204,7 +204,7 @@ private:
 		friend class FUpdateStreamingRenderAssetsTask;
 
 		/** Remove any references in level managers to this component */
-		void RemoveStaticReferences(const UPrimitiveComponent* Primitive);
+		void RemoveStaticReferences(const IPrimitiveComponent* Primitive);
 
 		/**
 		 * Not thread-safe: Updates a portion (as indicated by 'StageIndex') of all streaming textures/meshes,

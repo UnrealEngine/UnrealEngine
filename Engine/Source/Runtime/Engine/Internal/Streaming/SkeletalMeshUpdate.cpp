@@ -274,21 +274,11 @@ void FSkeletalMeshStreamOut::ConditionalMarkComponentsDirty(const FContext& Cont
 	{
 		RenderData->PendingFirstLODIdx = ResourceState.LODCountToAssetFirstLODIdx(ResourceState.NumRequestedLODs);
 
-		TArray<const UPrimitiveComponent*> Comps;
-		IStreamingManager::Get().GetTextureStreamingManager().GetAssetComponents(Mesh, Comps, [](const UPrimitiveComponent* Comp)
+		TArray<const IPrimitiveComponent*> Comps;
+		IStreamingManager::Get().GetRenderAssetStreamingManager().GetAssetComponents(Mesh, Comps);
+		for (const IPrimitiveComponent* Component : Comps)
 		{
-			return !Comp->IsComponentTickEnabled();
-		});
-		for (int32 Idx = 0; Idx < Comps.Num(); ++Idx)
-		{
-			check(Comps[Idx]->IsA<USkinnedMeshComponent>());
-			USkinnedMeshComponent* Comp = (USkinnedMeshComponent*)Comps[Idx];
-			if (Comp->GetPredictedLODLevel() < RenderData->PendingFirstLODIdx)
-			{
-				Comp->SetPredictedLODLevel(RenderData->PendingFirstLODIdx);
-				Comp->bForceMeshObjectUpdate = true;
-				Comp->MarkRenderDynamicDataDirty();
-			}
+			const_cast<IPrimitiveComponent*>(Component)->OnRenderAssetFirstLodChange(Mesh, RenderData->PendingFirstLODIdx);
 		}
 	}
 	else

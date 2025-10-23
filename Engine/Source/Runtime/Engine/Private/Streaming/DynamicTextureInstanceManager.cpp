@@ -50,9 +50,9 @@ FDynamicRenderAssetInstanceManager::~FDynamicRenderAssetInstanceManager()
 	StateSync.Sync();
 }
 
-bool FDynamicRenderAssetInstanceManager::IsReferenced(const UPrimitiveComponent* Component) const
+bool FDynamicRenderAssetInstanceManager::IsReferenced(const IPrimitiveComponent* Component) const
 { 
-	return Component && Component->IsAttachedToStreamingManagerAsDynamic() && (StateSync.GetState()->HasComponentReferences(Component) || PendingComponents.Contains(Component));
+	return Component && Component->GetStreamingState().IsAttachedToStreamingManagerAsDynamic() && (StateSync.GetState()->HasComponentReferences(Component) || PendingComponents.Contains(Component));
 }
 
 void FDynamicRenderAssetInstanceManager::RegisterTasks(RenderAssetInstanceTask::FDoWorkTask& AsyncTask)
@@ -79,14 +79,14 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 	}
 	
 	// Because PendingComponents could have duplicates, we first do a pass to remove everything.
-	for (const UPrimitiveComponent* Component : PendingComponents)
+	for (const IPrimitiveComponent* Component : PendingComponents)
 	{
 		check(Component);
 
 		State->RemoveComponent(Component, &RemovedRenderAssets);
-		Component->SetAttachedToStreamingManagerAsDynamic(false);
+		Component->GetStreamingState().SetAttachedToStreamingManagerAsDynamic(false);
 		// Re-enable updates now that the component is out of the pending list.
-		Component->SetIgnoreStreamingManagerUpdate(false);
+		Component->GetStreamingState().SetIgnoreStreamingManagerUpdate(false);
 	}
 
 	// Now insert everything, checking for duplicates through bAttachedToStreamingManagerAsDynamic
@@ -101,9 +101,9 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 			ParallelFor(TEXT("PreAddComponentsIgnoreBounds"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				const UPrimitiveComponent* Component = PendingComponents[Index];
+				const IPrimitiveComponent* Component = PendingComponents[Index];
 				check(Component);
-				if (!Component->IsAttachedToStreamingManagerAsDynamic() && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->GetSceneProxy()))
+				if (!Component->GetStreamingState().IsAttachedToStreamingManagerAsDynamic() && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->GetSceneProxy()))
 				{
 					FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), Component);
 					// Because LevelContext is not thread-safe when ComponentBuildData is valid, we force not to use built data
@@ -120,24 +120,24 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 				{
 					if (State->AddComponentIgnoreBounds(Payload) == EAddComponentResult::Success)
 					{
-						Payload.Component->SetAttachedToStreamingManagerAsDynamic(true);
+						Payload.Component->GetStreamingState().SetAttachedToStreamingManagerAsDynamic(true);
 					}
 				}
 			}
 		}
 		else
 		{
-			for (const UPrimitiveComponent* Component : PendingComponents)
+			for (const IPrimitiveComponent* Component : PendingComponents)
 			{
 				check(Component);
 
 				// Check bAttachedToStreamingManagerAsDynamic here to prevent handling the component twice.
-				if (!Component->IsAttachedToStreamingManagerAsDynamic() && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->GetSceneProxy()))
+				if (!Component->GetStreamingState().IsAttachedToStreamingManagerAsDynamic() && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->GetSceneProxy()))
 				{
 					FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked(), Component);
 					if (State->AddComponentIgnoreBounds(Component, LevelContext) == EAddComponentResult::Success)
 					{
-						Component->SetAttachedToStreamingManagerAsDynamic(true);
+						Component->GetStreamingState().SetAttachedToStreamingManagerAsDynamic(true);
 					}
 				}
 			}
@@ -189,16 +189,16 @@ void FDynamicRenderAssetInstanceManager::OnPreGarbageCollect(FRemovedRenderAsset
 {
 	for (int32 Index = 0; Index < PendingComponents.Num(); ++Index)
 	{
-		const UPrimitiveComponent* Primitive = PendingComponents[Index];
+		const IPrimitiveComponent* Primitive = PendingComponents[Index];
 		check(Primitive);
 
 		// If the component is not registered anymore, remove it. If it gets registered again it will be reinserted in the pending list.
 		// This allows to remove all unregistered components at once without having to handle each of them in FDynamicRenderAssetInstanceManager::Remove().
 		// The goal here is to bypass the possibly slow search in PendingComponents.
-		if (!Primitive->IsRegistered() || !IsValid(Primitive) || Primitive->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed))
+		if (!Primitive->IsRegistered() || !CanManage(Primitive))
 		{
 			PendingComponents.RemoveAtSwap(Index);
-			Primitive->SetIgnoreStreamingManagerUpdate(false);
+			Primitive->GetStreamingState().SetIgnoreStreamingManagerUpdate(false);
 			--Index;
 
 			if (StateSync.GetState()->HasComponentReferences(Primitive))
@@ -215,14 +215,19 @@ void FDynamicRenderAssetInstanceManager::OnPreGarbageCollect(FRemovedRenderAsset
 					StateSync.SyncAndGetState()->RemoveComponent(Primitive, &RemovedRenderAssets);
 				}
 			}
-			Primitive->SetAttachedToStreamingManagerAsDynamic(false);
+			Primitive->GetStreamingState().SetAttachedToStreamingManagerAsDynamic(false);
 		}
 	}
 }
 
-bool FDynamicRenderAssetInstanceManager::CanManage(const UPrimitiveComponent* Component) const
+bool FDynamicRenderAssetInstanceManager::CanManage(const IPrimitiveComponent* Component) const
 {
-	return IsValid(Component) && !Component->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed);
+	if (!Component)
+	{
+		return false;
+	}
+	const UObject* ComponentObject = Component->GetUObject();
+	return IsValid(ComponentObject) && !ComponentObject->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed);
 }
 
 void FDynamicRenderAssetInstanceManager::Refresh(float Percentage)
@@ -241,26 +246,28 @@ void FDynamicRenderAssetInstanceManager::Refresh(float Percentage)
 	}
 }
 
-EAddComponentResult FDynamicRenderAssetInstanceManager::Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity)
+EAddComponentResult FDynamicRenderAssetInstanceManager::Add(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity)
 {
 	// Don't cull out primitives with no SceneProxy because they need to be removed first (ex: if the primitive got hidden).
 	if (CanManage(Component))
 	{
+		FRenderAssetOwnerStreamingState& StreamingState = Component->GetStreamingState();
+
 		// This flag stays true forever to notify that this will always be handled as dynamic from now on.
 		// To is to allow the update (on render state changes) to work, which handles only dynamic primitives
-		Component->SetHandledByStreamingManagerAsDynamic(true);
+		StreamingState.SetHandledByStreamingManagerAsDynamic(true);
 
 		// If the update is disabled, it's either already in the pending list or this component has no streaming data.
-		if (!Component->IsIgnoreStreamingManagerUpdate())
+		if (!StreamingState.IsIgnoreStreamingManagerUpdate())
 		{
 			// Ignore any further updates while the component is in the pending list.
-			Component->SetIgnoreStreamingManagerUpdate(true);
+			StreamingState.SetIgnoreStreamingManagerUpdate(true);
 
 			// Postpone so that we don't have to sync the state.
 			PendingComponents.Add(Component);
 
 			// Notify attached since it is now referred in PendingComponents
-			Component->SetAttachedToStreamingManagerAsDynamic(true);
+			StreamingState.SetAttachedToStreamingManagerAsDynamic(true);
 		}
 
 		return EAddComponentResult::Success;
@@ -269,13 +276,13 @@ EAddComponentResult FDynamicRenderAssetInstanceManager::Add(const UPrimitiveComp
 	return EAddComponentResult::Fail;
 }
 
-void FDynamicRenderAssetInstanceManager::Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets)
+void FDynamicRenderAssetInstanceManager::Remove(const IPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets)
 {
-	check(!Component || Component->IsValidLowLevelFast());
-	if (Component && Component->IsAttachedToStreamingManagerAsDynamic())
+	check(!Component || !Component->GetUObject() || Component->GetUObject()->IsValidLowLevelFast());
+	if (Component && Component->GetStreamingState().IsAttachedToStreamingManagerAsDynamic())
 	{
 		PendingComponents.RemoveSwap(Component);
-		Component->SetIgnoreStreamingManagerUpdate(false);
+		Component->GetStreamingState().SetIgnoreStreamingManagerUpdate(false);
 
 		// If the component is used, stop any task possibly indirecting it, and clear references.
 		if (StateSync.GetState()->HasComponentReferences(Component))
@@ -290,7 +297,7 @@ void FDynamicRenderAssetInstanceManager::Remove(const UPrimitiveComponent* Compo
 				StateSync.SyncAndGetState()->RemoveComponent(Component, RemovedRenderAssets);
 			}
 		}
-		Component->SetAttachedToStreamingManagerAsDynamic(false);
+		Component->GetStreamingState().SetAttachedToStreamingManagerAsDynamic(false);
 	}
 }
 

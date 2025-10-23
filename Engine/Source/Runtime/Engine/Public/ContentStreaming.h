@@ -15,6 +15,7 @@
 
 class AActor;
 class FSoundSource;
+class IPrimitiveComponent;
 class UPrimitiveComponent;
 class FCanvas;
 class FViewport;
@@ -286,19 +287,23 @@ struct IStreamingManager
 	}
 
 	/** Called when a primitive is detached from an actor or another component. */
-	virtual void NotifyPrimitiveDetached(const UPrimitiveComponent* Primitive)
+	virtual void NotifyPrimitiveDetached(const IPrimitiveComponent* Primitive)
 	{
 	}
 
 	/** Called when a primitive streaming data needs to be updated. */
-	virtual void NotifyPrimitiveUpdated(const UPrimitiveComponent* Primitive)
+	virtual void NotifyPrimitiveUpdated(const IPrimitiveComponent* Primitive)
 	{
 	}
 
 	/**  Called when a primitive streaming data needs to be updated in the last stage of the frame. */
-	virtual void NotifyPrimitiveUpdated_Concurrent(const UPrimitiveComponent* Primitive)
+	virtual void NotifyPrimitiveUpdated_Concurrent(const IPrimitiveComponent* Primitive)
 	{
 	}
+
+	ENGINE_API void NotifyPrimitiveDetached(const UPrimitiveComponent* Primitive);
+	ENGINE_API void NotifyPrimitiveUpdated(const UPrimitiveComponent* Primitive);
+	ENGINE_API void NotifyPrimitiveUpdated_Concurrent(const UPrimitiveComponent* Primitive);
 
 	/** Returns the number of view infos. */
 	int32 GetNumViews() const
@@ -477,13 +482,13 @@ struct IRenderAssetStreamingManager : public IStreamingManager
 	/** Return all bounds related to the ref object */
 	virtual void GetObjectReferenceBounds(const UObject* RefObject, TArray<FBox>& AssetBoxes) = 0;
 
-	constexpr static auto ShouldChooseDefault = [](const UPrimitiveComponent*) { return true; };
+	constexpr static auto ShouldChooseDefault = [](const IPrimitiveComponent*) { return true; };
 
 	/** Return all components referencing the asset */
 	virtual void GetAssetComponents(
 		const UStreamableRenderAsset* RenderAsset,
-		TArray<const UPrimitiveComponent*>& OutComps,
-		TFunction<bool(const UPrimitiveComponent*)> ShouldChoose = +ShouldChooseDefault) = 0;
+		TArray<const IPrimitiveComponent*>& OutComps,
+		TFunction<bool(const IPrimitiveComponent*)> ShouldChoose = +ShouldChooseDefault) = 0;
 
 	//BEGIN: APIs for backward compatibility
 	ENGINE_API void UpdateIndividualTexture(UTexture2D* Texture);
@@ -825,13 +830,17 @@ struct FStreamingManagerCollection : public IStreamingManager
 	virtual void NotifyActorDestroyed( AActor* Actor ) override;
 
 	/** Called when a primitive is detached from an actor or another component. */
-	virtual void NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveDetached( const IPrimitiveComponent* Primitive ) override;
 
 	/** Called when a primitive streaming data needs to be updated. */
-	virtual void NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive ) override;
 
 	/**  Called when a primitive streaming data needs to be updated in the last stage of the frame. */
-	virtual void NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive ) override;
+	virtual void NotifyPrimitiveUpdated_Concurrent( const IPrimitiveComponent* Primitive ) override;
+
+	using IStreamingManager::NotifyPrimitiveDetached;
+	using IStreamingManager::NotifyPrimitiveUpdated;
+	using IStreamingManager::NotifyPrimitiveUpdated_Concurrent;
 
 	/** Propagates a change to the active lighting scenario. */
 	void PropagateLightingScenarioChange() override;

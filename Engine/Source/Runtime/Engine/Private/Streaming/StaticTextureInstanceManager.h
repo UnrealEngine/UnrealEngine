@@ -1,12 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-StaticTextureInstanceManager.h: Definitions of classes used for texture streaming.
-=============================================================================*/
-
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Streaming/TextureInstanceTask.h"
 
 /** 
@@ -26,13 +21,13 @@ public:
 	void NormalizeLightmapTexelFactor();
 
 	FORCEINLINE int32 CompileElements() { return StateSync.SyncAndGetState()->CompileElements(); }
-	FORCEINLINE int32 CheckRegistrationAndUnpackBounds(TArray<const UPrimitiveComponent*>& RemovedComponents) { return StateSync.SyncAndGetState()->CheckRegistrationAndUnpackBounds(RemovedComponents); }
+	FORCEINLINE int32 CheckRegistrationAndUnpackBounds(TArray<const IPrimitiveComponent*>& RemovedComponents) { return StateSync.SyncAndGetState()->CheckRegistrationAndUnpackBounds(RemovedComponents); }
 	FORCEINLINE FRenderAssetInstanceState::FRenderAssetIterator GetRenderAssetIterator( ) {  return StateSync.SyncAndGetState()->GetRenderAssetIterator(); }
 
 	FORCEINLINE bool HasRenderAssetReferences() const { return StateSync.GetState()->NumBounds() > 0; }
 
 	/** Return whether this component can be managed by this manager. */
-	FORCEINLINE bool IsReferenced(const UPrimitiveComponent* Component) const { return StateSync.GetState()->HasComponentReferences(Component); }
+	FORCEINLINE bool IsReferenced(const IPrimitiveComponent* Component) const { return StateSync.GetState()->HasComponentReferences(Component); }
 
 	/** Invoke a callable for each referenced component. */
 	template<typename CallableT>
@@ -41,20 +36,17 @@ public:
 		StateSync.GetState()->ForEachReferencedComponent(Forward<CallableT>(Callable));
 	}
 
-	/** Return whether this component is be managed by this manager. */
-	bool CanManage(const UPrimitiveComponent* Component) const;
-
 	/** Refresh component data (bounds, last render time, min and max view distance) - see RenderAssetInstanceView. */
 	void Refresh(float Percentage);
 
 	/** Add a component streaming data, the LevelContext gives support for precompiled data. */
-	EAddComponentResult Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity);
+	EAddComponentResult Add(const IPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity);
 
 	/** Add a batch of components streaming data. */
 	EAddComponentResult Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TFunctionRef<void(const FRenderAssetInstanceState::FPreAddComponentPayload&, EAddComponentResult)> OnAddFailedFunc);
 
-	/** Remove a component, the RemoveTextures is the list of textures not referred anymore. */
-	 void Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets);
+	/** Remove a component, the RemovedRenderAssets is the list of assets not referred anymore. */
+	 void Remove(const IPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets);
 
 	/** Return a view of the data that has to be 100% thread safe. The content is allowed to be updated, but not memory must be reallocated. */
 	const FRenderAssetInstanceView* GetAsyncView(bool bCreateIfNull);

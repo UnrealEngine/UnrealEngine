@@ -23,9 +23,9 @@ public:
 	virtual void CancelForcedResources() override;
 
 	virtual void NotifyActorDestroyed(AActor* Actor) override;
-	virtual void NotifyPrimitiveDetached(const UPrimitiveComponent* Primitive) override;
-	virtual void NotifyPrimitiveUpdated(const UPrimitiveComponent* Primitive) override;
-	virtual void NotifyPrimitiveUpdated_Concurrent(const UPrimitiveComponent* Primitive) override;
+	virtual void NotifyPrimitiveDetached(const IPrimitiveComponent* Primitive) override;
+	virtual void NotifyPrimitiveUpdated(const IPrimitiveComponent* Primitive) override;
+	virtual void NotifyPrimitiveUpdated_Concurrent(const IPrimitiveComponent* Primitive) override;
 
 	virtual void AddLevel(class ULevel* Level) override;
 	virtual void RemoveLevel(class ULevel* Level) override;
@@ -64,9 +64,9 @@ private:
 	void ProcessNotifiedActor(const AActor* Actor, ENotifyMode NotifyMode);
 
 	/** Register/Unregister a primitive component */
-	void RegisterComponent(const UPrimitiveComponent* Primitive, bool bCheckStaticMeshChanged);
-	void UnregisterComponent(const UPrimitiveComponent* Primitive);
-	void UnregisterComponentInternal(const UPrimitiveComponent* Primitive, UStreamableRenderAsset* RenderAsset);
+	void RegisterComponent(const IPrimitiveComponent* Primitive, bool bCheckStaticMeshChanged);
+	void UnregisterComponent(const IPrimitiveComponent* Primitive);
+	void UnregisterComponentInternal(const IPrimitiveComponent* Primitive, UStreamableRenderAsset* RenderAsset);
 
 	/** Helper function for forces stream in/out of all assets */
 	void ForceStreamIn();
@@ -118,9 +118,9 @@ private:
 	TArray<CoarseMeshStreamingHandle> TmpHandleArray;
 
 	TArray<ULevel*> RegisteredLevels;
-	TMap<UStreamableRenderAsset*, TSet<const UPrimitiveComponent*>> RequestReleaseComponentsMap;
-	TMap<UStreamableRenderAsset*, TSet<const UPrimitiveComponent*>> RegisteredComponentsMap;
-	TMap<const UPrimitiveComponent*, UStreamableRenderAsset*> ComponentToRenderAssetLookUpMap;
+	TMap<UStreamableRenderAsset*, TSet<const IPrimitiveComponent*>> RequestReleaseComponentsMap;
+	TMap<UStreamableRenderAsset*, TSet<const IPrimitiveComponent*>> RegisteredComponentsMap;
+	TMap<const IPrimitiveComponent*, UStreamableRenderAsset*> ComponentToRenderAssetLookUpMap;
 
 	uint64 TotalRequestedRenderAssetSize = 0;
 	uint64 TotalLoadedRenderAssetSize = 0;

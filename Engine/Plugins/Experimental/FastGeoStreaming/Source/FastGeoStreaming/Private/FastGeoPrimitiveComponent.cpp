@@ -523,6 +523,16 @@ bool FFastGeoPrimitiveComponent::IsUnreachable() const
 	return !OwnerPtr || OwnerPtr->IsUnreachable();
 }
 
+bool FFastGeoPrimitiveComponent::IsStaticMobility() const
+{
+	return true;
+}
+
+bool FFastGeoPrimitiveComponent::IsMipStreamingForced() const
+{
+	return false;
+}
+
 UWorld* FFastGeoPrimitiveComponent::GetWorld() const
 {
 	return Super::GetWorld();
@@ -548,10 +558,6 @@ FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::GetSceneProxy() const
 	return PrimitiveSceneData.SceneProxy;
 }
 
-void FFastGeoPrimitiveComponent::GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>&) const
-{
-}
-
 void FFastGeoPrimitiveComponent::MarkRenderStateDirty()
 {
 	Super::MarkRenderStateDirty();
@@ -567,7 +573,7 @@ FTransform FFastGeoPrimitiveComponent::GetTransform() const
 	return WorldTransform;
 }
 
-FBoxSphereBounds FFastGeoPrimitiveComponent::GetBounds() const
+const FBoxSphereBounds& FFastGeoPrimitiveComponent::GetBounds() const
 {
 	return WorldBounds;
 }
@@ -764,6 +770,51 @@ FString FFastGeoPrimitiveComponent::GetOwnerName() const
 FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::CreateSceneProxy()
 {
 	return CreateSceneProxy(/*OutError*/nullptr);
+}
+
+//
+// Functions below here added for use in streamer, which is not used by FastGeo. These functions may not get used.
+static FRenderAssetOwnerStreamingState GFastGeoStreamingStateStub;
+FRenderAssetOwnerStreamingState& FFastGeoPrimitiveComponent::GetStreamingState() const
+{
+	return GFastGeoStreamingStateStub;
+}
+
+ULevel* FFastGeoPrimitiveComponent::GetComponentLevel() const
+{
+	return nullptr;
+}
+
+IPrimitiveComponent* FFastGeoPrimitiveComponent::GetLODParentPrimitive() const
+{
+	return nullptr;
+}
+
+float FFastGeoPrimitiveComponent::GetMinDrawDistance() const
+{
+	return 0.0f;
+}
+
+float FFastGeoPrimitiveComponent::GetStreamingScale() const
+{
+	return 1.0f;
+}
+
+void FFastGeoPrimitiveComponent::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
+{
+}
+
+UStreamableRenderAsset* FFastGeoPrimitiveComponent::GetStreamableNaniteAsset() const
+{
+	return nullptr;
+}
+
+void FFastGeoPrimitiveComponent::GetStreamableRenderAssetInfo(TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
+{
+}
+
+void FFastGeoPrimitiveComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
+{
 }
 
 #if WITH_EDITOR

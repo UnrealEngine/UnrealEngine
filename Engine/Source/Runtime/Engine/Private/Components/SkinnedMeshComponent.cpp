@@ -1956,6 +1956,21 @@ void USkinnedMeshComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCo
 	}
 }
 
+void USkinnedMeshComponent::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
+{
+	if (!IsComponentTickEnabled())
+	{
+		check(RenderAsset == GetSkinnedAsset());
+
+		if (GetPredictedLODLevel() < FirstLodIndex)
+		{
+			SetPredictedLODLevel(FirstLodIndex);
+			bForceMeshObjectUpdate = true;
+			MarkRenderDynamicDataDirty();
+		}
+	}
+}
+
 bool USkinnedMeshComponent::ShouldUpdateBoneVisibility() const
 {
 	// do not update if it has LeaderPoseComponent
@@ -4792,7 +4807,7 @@ void USkinnedMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&&
 		{
 			LODIdx = GetSkinnedAsset()->GetMinLodIdx(true);
 		}
-		GetSkinnedAsset()->RegisterMipLevelChangeCallback(this, LODIdx, TimeoutSecs, bOnStreamIn, MoveTemp(Callback));
+		GetSkinnedAsset()->RegisterMipLevelChangeCallback(GetPrimitiveComponentInterface(), LODIdx, TimeoutSecs, bOnStreamIn, MoveTemp(Callback));
 		bMipLevelCallbackRegistered = true;
 	}
 }
@@ -4801,7 +4816,7 @@ void USkinnedMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&&
 {
 	if (GetSkinnedAsset())
 	{
-		GetSkinnedAsset()->RegisterMipLevelChangeCallback(this, TimeoutStartSecs, MoveTemp(CallbackStreamingStart), TimeoutDoneSecs, MoveTemp(CallbackStreamingDone));
+		GetSkinnedAsset()->RegisterMipLevelChangeCallback(GetPrimitiveComponentInterface(), TimeoutStartSecs, MoveTemp(CallbackStreamingStart), TimeoutDoneSecs, MoveTemp(CallbackStreamingDone));
 		bMipLevelCallbackRegistered = true;
 	}
 }

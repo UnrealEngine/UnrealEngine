@@ -12,21 +12,21 @@
 #include "SceneTypes.h"
 #include "TextureStreamingTypes.generated.h"
 
+class IPrimitiveComponent;
 class ULevel;
 class UMaterialInterface;
 class UPrimitiveComponent;
+class UStreamableRenderAsset;
 class UTexture;
+class UTexture;
+struct FMaterialTextureInfo;
 struct FMaterialTextureInfo;
 struct FMeshUVChannelInfo;
 struct FSlowTask;
 struct FStreamingTextureBuildInfo;
+struct FStreamingTextureBuildInfo;
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(TextureStreamingBuild, Log, All);
-
-class UTexture;
-class UStreamableRenderAsset;
-struct FStreamingTextureBuildInfo;
-struct FMaterialTextureInfo;
 
 // The PackedRelativeBox value that return the bound unaltered
 inline constexpr uint32 PackedRelativeBox_Identity = 0xffff0000;
@@ -270,9 +270,13 @@ public:
 	ENGINE_API FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, const ULevel* InLevel = nullptr, const TMap<FGuid, int32>* InTextureGuidToLevelIndex = nullptr);
 	ENGINE_API FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, ERHIFeatureLevel::Type InFeatureLevel, bool InUseRelativeBoxes);
 	ENGINE_API FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, const UPrimitiveComponent* Primitive);
+	ENGINE_API FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, const IPrimitiveComponent* Primitive);
 	ENGINE_API ~FStreamingTextureLevelContext();
 
 	void SetForceNoUseBuiltData(bool bValue) { bForceNoUseBuiltData = bValue; }
+
+	ENGINE_API TArray<FStreamingRenderAssetPrimitiveInfo> GetStreamingRenderAssetInfoWithNULLRemoval(const IPrimitiveComponent* Component);
+
 	ENGINE_API void UpdateContext(EMaterialQualityLevel::Type InQualityLevel, const ULevel* InLevel, const TMap<FGuid, int32>* InTextureGuidToLevelIndex);
 	ENGINE_API void BindBuildData(const TArray<FStreamingTextureBuildInfo>* PreBuiltData);
 	ENGINE_API void ProcessMaterial(const FBoxSphereBounds& ComponentBounds, const FPrimitiveMaterialInfo& MaterialData, float ComponentScaling, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures, bool bIsComponentBuildDataValid = false);
@@ -298,7 +302,7 @@ enum class ELODStreamingCallbackResult
 	NotImplemented
 };
 
-typedef TFunction<void(UPrimitiveComponent*, UStreamableRenderAsset*, ELODStreamingCallbackResult)> FLODStreamingCallback;
+typedef TFunction<void(IPrimitiveComponent*, UStreamableRenderAsset*, ELODStreamingCallbackResult)> FLODStreamingCallback;
 
 /**
  * A Map that gives the (smallest) texture coordinate scale used when sampling each texture register of a shader.

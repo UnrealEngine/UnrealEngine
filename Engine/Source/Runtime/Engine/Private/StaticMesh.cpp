@@ -4763,22 +4763,22 @@ void UStaticMesh::InitResources()
 	UpdateUVChannelData(false);
 
 	CachedSRRState.Clear();
-	if (GetRenderData())
+	if (FStaticMeshRenderData* RenderDataLocal = GetRenderData())
 	{
 		{
 			const int32 NumLODs = GetNumLODs();
 			const int32 MinFirstLOD = GetMinLODIdx(true);
 
-			CachedSRRState.NumNonStreamingLODs = GetRenderData()->NumInlinedLODs;
-			CachedSRRState.NumNonOptionalLODs = GetRenderData()->GetNumNonOptionalLODs();
+			CachedSRRState.NumNonStreamingLODs = RenderDataLocal->NumInlinedLODs;
+			CachedSRRState.NumNonOptionalLODs = RenderDataLocal->GetNumNonOptionalLODs();
 			// Limit the number of LODs based on MinLOD value.
-			CachedSRRState.MaxNumLODs = FMath::Clamp<int32>(NumLODs - MinFirstLOD, GetRenderData()->NumInlinedLODs, NumLODs);
+			CachedSRRState.MaxNumLODs = FMath::Clamp<int32>(NumLODs - MinFirstLOD, RenderDataLocal->NumInlinedLODs, NumLODs);
 			CachedSRRState.AssetLODBias = MinFirstLOD;
-			CachedSRRState.LODBiasModifier = GetRenderData()->LODBiasModifier;
+			CachedSRRState.LODBiasModifier = RenderDataLocal->LODBiasModifier;
 			// The optional LOD might be culled now.
 			CachedSRRState.NumNonOptionalLODs = FMath::Min(CachedSRRState.NumNonOptionalLODs, CachedSRRState.MaxNumLODs);
 			// Set LOD count to fit the current state.
-			CachedSRRState.NumResidentLODs = NumLODs - GetRenderData()->CurrentFirstLODIdx;
+			CachedSRRState.NumResidentLODs = NumLODs - RenderDataLocal->CurrentFirstLODIdx;
 			CachedSRRState.NumRequestedLODs = CachedSRRState.NumResidentLODs;
 			// Set whether the mips can be streamed.
 			CachedSRRState.bSupportsStreaming = !NeverStream && CachedSRRState.NumNonStreamingLODs != CachedSRRState.MaxNumLODs;
@@ -4788,7 +4788,7 @@ void UStaticMesh::InitResources()
 		// TODO : This will require to refactor code in FStaticMeshLODResources::Serialize() and FStaticMeshRenderData::Cache() around bBuffersInlined (in cooked).
 
 		UWorld* World = GetWorld();
-		GetRenderData()->InitResources(World ? World->GetFeatureLevel() : ERHIFeatureLevel::Num, this);
+		RenderDataLocal->InitResources(World ? World->GetFeatureLevel() : ERHIFeatureLevel::Num, this);
 		CachedSRRState.bHasPendingInitHint = true;
 	}
 

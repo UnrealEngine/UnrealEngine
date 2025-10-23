@@ -678,7 +678,7 @@ void FRenderAssetStreamingManager::ConditionalUpdateStaticData()
 
 			// Reinsert dynamic components
 			DynamicComponentManager.ForEachReferencedComponent(
-				[this](const UPrimitiveComponent* PrimitiveComponent)
+				[this](const IPrimitiveComponent* PrimitiveComponent)
 				{
 					NotifyPrimitiveUpdated_Concurrent(PrimitiveComponent);
 				});
@@ -1113,7 +1113,7 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 			LevelManager->RemoveActorReferences(Actor);
 			for (UPrimitiveComponent* Component : Components)
 			{
-				LevelManager->RemoveComponentReferences(Component, RemovedRenderAssets);
+				LevelManager->RemoveComponentReferences(Component->GetPrimitiveComponentInterface(), RemovedRenderAssets);
 			}
 		}
 	}
@@ -1121,7 +1121,7 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 	for (UPrimitiveComponent* Component : Components)
 	{
 		// Remove any references in the dynamic component manager.
-		DynamicComponentManager.Remove(Component, &RemovedRenderAssets);
+		DynamicComponentManager.Remove(Component->GetPrimitiveComponentInterface(), &RemovedRenderAssets);
 
 		// Reset this now as we have finished iterating over the levels
 		Component->SetAttachedToStreamingManagerAsStatic(false);
@@ -1131,7 +1131,7 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 	STAT(GatheredStats.CallbacksCycles += FPlatformTime::Cycles();)
 }
 
-void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveComponent* Primitive)
+void FRenderAssetStreamingManager::RemoveStaticReferences(const IPrimitiveComponent* Primitive)
 {
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
@@ -1141,8 +1141,9 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
 	FScopeLock ScopeLock(&CriticalSection);
 
 	check(Primitive);
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
 
-	if (Primitive->IsAttachedToStreamingManagerAsStatic())
+	if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 	{
 		FRemovedRenderAssetArray RemovedRenderAssets;
 		ULevel* Level = Primitive->GetComponentLevel();
@@ -1154,7 +1155,7 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
 				LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
 			}
 		}
-		Primitive->SetAttachedToStreamingManagerAsStatic(false);
+		StreamingState.SetAttachedToStreamingManagerAsStatic(false);
 		// Nothing to do with removed textures/meshes as we are about to reinsert
 	}
 }
@@ -1163,7 +1164,7 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
  * Called when a primitive is detached from an actor or another component.
  * Note: We should not be accessing the primitive or the UTexture after this call!
  */
-void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive )
+void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const IPrimitiveComponent* Primitive )
 {
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
@@ -1172,7 +1173,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComp
 	
 	FScopeLock ScopeLock(&CriticalSection);
 
-	if (!Primitive || !Primitive->IsAttachedToStreamingManager())
+	if (!Primitive || !Primitive->GetStreamingState().IsAttachedToStreamingManager())
 	{
 		return;
 	}
@@ -1184,7 +1185,9 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComp
 		UE_LOG(LogContentStreaming, Log, TEXT("NotifyPrimitiveDetached(0x%08x \"%s\"), IsRegistered=%d"), SIZE_T(Primitive), *Primitive->GetReadableName(), Primitive->IsRegistered());
 #endif
 
-	if (Primitive->IsAttachedToStreamingManagerAsStatic())
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
+
+	if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 	{
 		// Here we assume that level can not be changed in game, to allow an optimized path.
 		// If there is not level, then we assume it could be in any level.
@@ -1194,18 +1197,22 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComp
 			// Do a batch remove to prevent handling each component individually.
 			RemoveLevel(Level);
 		}
-		// Unless in editor, we don't want to remove reference in static level data when toggling visibility.
-		else if (GIsEditor || !IsValid(Primitive) || Primitive->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed))
+		else
 		{
-			check(!LevelRenderAssetManagersLock);
-			for (FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
+			const UObject* PrimitiveObject = Primitive->GetUObject();
+			// Unless in editor, we don't want to remove reference in static level data when toggling visibility.
+			if (GIsEditor || !IsValid(PrimitiveObject) || PrimitiveObject->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 			{
-				if (LevelManager != nullptr && (!Level || LevelManager->GetLevel() == Level))
+				check(!LevelRenderAssetManagersLock);
+				for (FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
 				{
-					LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
+					if (LevelManager != nullptr && (!Level || LevelManager->GetLevel() == Level))
+					{
+						LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
+					}
 				}
+				StreamingState.SetAttachedToStreamingManagerAsStatic(false);
 			}
-			Primitive->SetAttachedToStreamingManagerAsStatic(false);
 		}
 	}
 	
@@ -1241,18 +1248,20 @@ void FRenderAssetStreamingManager::SetRenderAssetsRemovedTimestamp(const FRemove
 }
 
 
-void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive )
+void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive )
 {
-	if (FSimpleStreamableAssetManager::IsEnabled())
+	if (FSimpleStreamableAssetManager::IsEnabled() || !Primitive)
 	{
 		return;
 	}
 	
 	STAT(GatheredStats.CallbacksCycles = -(int32)FPlatformTime::Cycles();)
 
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
+
 	// This can sometime be called from async threads if actor constructor ends up calling SetStaticMesh, for example.
 	// When this happens, the states will be initialized when the components render states will be set.
-	if (IsInGameThread() && bUseDynamicStreaming && Primitive && !Primitive->IsIgnoreStreamingManagerUpdate())
+	if (IsInGameThread() && bUseDynamicStreaming && Primitive && !StreamingState.IsIgnoreStreamingManagerUpdate())
 	{
 		FScopeLock ScopeLock(&CriticalSection);
 
@@ -1261,18 +1270,18 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveCompo
 		const bool bHasRenderStateUpdateScheduled = !Primitive->IsRegistered() || !Primitive->IsRenderStateCreated() || Primitive->IsRenderStateDirty();
 		bool bUpdatePrimitive = false;
 
-		if (Primitive->IsHandledByStreamingManagerAsDynamic())
+		if (StreamingState.IsHandledByStreamingManagerAsDynamic())
 		{
 			// If an update is already scheduled and it is already handled as dynamic, nothing to do.
 			bUpdatePrimitive = !bHasRenderStateUpdateScheduled;
 		}
-		else if (Primitive->IsAttachedToStreamingManagerAsStatic())
+		else if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 		{
 			// Change this primitive from being handled as static to being handled as dynamic.
 			// This is required because the static data can not be updated.
 			RemoveStaticReferences(Primitive);
 
-			Primitive->SetHandledByStreamingManagerAsDynamic(true);
+			StreamingState.SetHandledByStreamingManagerAsDynamic(true);
 			bUpdatePrimitive = !bHasRenderStateUpdateScheduled;
 		}
 		else
@@ -1296,7 +1305,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveCompo
  * Only affects primitives that were already attached.
  * Replaces previous info.
  */
-void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive )
+void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const IPrimitiveComponent* Primitive )
 {
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
@@ -2183,14 +2192,14 @@ static bool IsLevelManagerValid(const FLevelRenderAssetManager* LevelManager)
 static void GatherComponentsFromView(
 	const UStreamableRenderAsset* RenderAsset,
 	const FRenderAssetInstanceView* View,
-	const TFunction<bool(const UPrimitiveComponent*)>& ShouldChoose,
-	TArray<const UPrimitiveComponent*>& OutComps)
+	const TFunction<bool(const IPrimitiveComponent*)>& ShouldChoose,
+	TArray<const IPrimitiveComponent*>& OutComps)
 {
 	if (View)
 	{
 		for (FRenderAssetInstanceView::FRenderAssetLinkConstIterator It = View->GetElementIterator(RenderAsset); It; ++It)
 		{
-			const UPrimitiveComponent* Comp = It.GetComponent();
+			const IPrimitiveComponent* Comp = It.GetComponent();
 			if (Comp && ShouldChoose(Comp))
 			{
 				OutComps.Add(Comp);
@@ -2199,7 +2208,7 @@ static void GatherComponentsFromView(
 	}
 }
 
-void FRenderAssetStreamingManager::GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const UPrimitiveComponent*>& OutComps, TFunction<bool(const UPrimitiveComponent*)> ShouldChoose)
+void FRenderAssetStreamingManager::GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const IPrimitiveComponent*>& OutComps, TFunction<bool(const IPrimitiveComponent*)> ShouldChoose)
 {
 	checkSlow(IsInGameThread());
 	

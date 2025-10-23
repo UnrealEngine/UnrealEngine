@@ -503,6 +503,11 @@ bool UPrimitiveComponent::HasStaticLighting() const
 	return ((Mobility == EComponentMobility::Static) || GetLightmapType() == ELightmapType::ForceSurface) && SupportsStaticLighting();
 }
 
+UStreamableRenderAsset* UPrimitiveComponent::GetStreamableNaniteAsset() const
+{
+	return {};
+}
+
 void UPrimitiveComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	if (CanSkipGetTextureStreamingRenderAssetInfo())
@@ -578,38 +583,7 @@ bool UPrimitiveComponent::BuildTextureStreamingData(ETextureStreamingBuildType B
 
 void UPrimitiveComponent::GetStreamingRenderAssetInfoWithNULLRemoval(FStreamingTextureLevelContext& LevelContext, TArray<struct FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
-	// Ignore components that are fully initialized but have no scene proxy (hidden primitive or non game primitive)
-	if (!IsRegistered() || !IsRenderStateCreated() || SceneProxy)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::GetStreamingRenderAssetInfoWithNULLRemoval);
-
-		GetStreamingRenderAssetInfo(LevelContext, OutStreamingRenderAssets);
-		for (int32 Index = 0; Index < OutStreamingRenderAssets.Num(); Index++)
-		{
-			const FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingRenderAssets[Index];
-			if (!Info.RenderAsset || !Info.RenderAsset->IsStreamable())
-			{
-				OutStreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
-			}
-			else
-			{
-#if DO_CHECK
-				ensure(Info.TexelFactor >= 0.f
-					|| Info.RenderAsset->IsA<UStaticMesh>()
-					|| Info.RenderAsset->IsA<USkeletalMesh>()
-					|| (Info.RenderAsset->IsA<UTexture>() && Info.RenderAsset->GetLODGroupForStreaming() == TEXTUREGROUP_Terrain_Heightmap));
-#endif
-
-				// Other wise check that everything is setup right. If the component is not yet registered, then the bound data is irrelevant.
-				const bool bCanBeStreamedByDistance = Info.CanBeStreamedByDistance(IsRegistered());
-
-				if (!bForceMipStreaming && !bCanBeStreamedByDistance && Info.TexelFactor >= 0.f)
-				{
-					OutStreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
-				}
-			}
-		}
-	}
+	OutStreamingRenderAssets = LevelContext.GetStreamingRenderAssetInfoWithNULLRemoval(GetPrimitiveComponentInterface());
 }
 
 void UPrimitiveComponent::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel)
@@ -1022,6 +996,11 @@ void UPrimitiveComponent::ConditionalNotifyStreamingPrimitiveUpdated_Concurrent(
 bool UPrimitiveComponent::IsWelded() const
 {
 	return BodyInstance.WeldParent != nullptr;
+}
+
+void UPrimitiveComponent::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
+{
+	// Implementation not required.
 }
 
 void UPrimitiveComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)

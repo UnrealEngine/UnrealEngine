@@ -6,14 +6,19 @@
 #include "Templates/RefCounting.h"
 #include "Templates/Function.h"
 
+class ULevel;
 class UWorld;
 class FSceneInterface;
 class FRegisterComponentContext;
 class UStaticMesh;
+class UStreamableRenderAsset;
 class USkinnedAsset;
 class FPrimitiveSceneProxy;
 class UMaterialInterface;
 class HHitProxy;
+class FStreamingTextureLevelContext;
+struct FRenderAssetOwnerStreamingState;
+struct FStreamingRenderAssetPrimitiveInfo;
 
 struct FPrimitiveLODStats
 {
@@ -77,6 +82,9 @@ public:
 	virtual bool ShouldCreateRenderState() const = 0;
 	virtual bool IsRegistered() const = 0;
 	virtual bool IsUnreachable() const = 0;
+	virtual bool IsStaticMobility() const = 0;
+	virtual bool IsMipStreamingForced() const = 0;
+
 	virtual UWorld* GetWorld() const = 0;
 	virtual FSceneInterface* GetScene() const = 0;
 	virtual FPrimitiveSceneProxy* GetSceneProxy() const = 0;
@@ -87,10 +95,10 @@ public:
 	virtual FString GetName() const = 0;
 	virtual FString GetFullName() const = 0;
 	virtual FTransform GetTransform() const = 0;
-	virtual FBoxSphereBounds GetBounds() const = 0;
+	virtual const FBoxSphereBounds& GetBounds() const = 0;
 	virtual float GetLastRenderTimeOnScreen() const = 0;
 	virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const = 0;
-	virtual UObject*	GetUObject() = 0;
+	virtual UObject* GetUObject() = 0;
 	virtual const UObject*	GetUObject() const = 0;
 	virtual void PrecachePSOs() = 0;
 
@@ -109,7 +117,26 @@ public:
 
 	virtual FString GetOwnerName() const = 0;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() = 0;
-	virtual void GetStreamableRenderAssetInfo(TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const = 0;
+
+	// Streaming utilities
+	virtual FRenderAssetOwnerStreamingState& GetStreamingState() const = 0;
+	virtual ULevel* GetComponentLevel() const = 0;
+	virtual IPrimitiveComponent* GetLODParentPrimitive() const = 0;
+	virtual float GetMinDrawDistance() const = 0;
+	virtual float GetStreamingScale() const = 0;
+
+	virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex) = 0;
+
+	// Get the streamable Nanite asset if one exists for this type. Nanite streaming only supports one asset per primitive, so this isn't an array.
+	// Nanite assets are managed differently from all other assets, so we return a pointer directly instead of using FStreamingRenderAssetPrimitiveInfo.
+	virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const = 0;
+
+	// Get all streamable render assets. This method is specifically for the "simple" streaming manager.
+	virtual void GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const = 0;
+
+	// Get all streamable render assets for the given level context. This method is for the legacy static/dynamic streaming managers.
+	virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const = 0;
+
 #if WITH_EDITOR
 	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) = 0;
 #endif

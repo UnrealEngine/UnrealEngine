@@ -443,13 +443,13 @@ void FCustomizableObjectMeshStreamIn::MarkRenderStateDirty(const FContext& Conte
 	
 	if (!IsCancelled() && Mesh && RenderData)
 	{
-		TArray<const UPrimitiveComponent*> Components;
+		TArray<const IPrimitiveComponent*> Components;
 		IStreamingManager::Get().GetRenderAssetStreamingManager().GetAssetComponents(Mesh, Components);
 
-		for (const UPrimitiveComponent* ConstComponent : Components)
+		for (const IPrimitiveComponent* ConstComponent : Components)
 		{
-			UPrimitiveComponent* Component = const_cast<UPrimitiveComponent*>(ConstComponent);
-			CastChecked<USkinnedMeshComponent>(Component)->MarkRenderStateDirty();
+			IPrimitiveComponent* Component = const_cast<IPrimitiveComponent*>(ConstComponent);
+			Component->MarkRenderStateDirty();
 		}
 	}
 	else

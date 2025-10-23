@@ -64,7 +64,7 @@ struct FBounds4
 
 	void Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPackedRelativeBox, float InLastRenderTime, const FVector& InRangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq);
 	void Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPackedRelativeBox, float InRadiusOrComponentScale, float InLastRenderTime, const FVector& InRangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq);
-	void UnpackBounds(int32 Index, const UPrimitiveComponent* Component);
+	void UnpackBounds(int32 Index, const IPrimitiveComponent* Component);
 	void FullUpdate(int32 Index, const FVector& NewOrigin, const FVector& NewBoxExtent, float NewSphereRadius, float LastRenderTime);
 	FORCEINLINE void UpdateLastRenderTime(int32 Index, float LastRenderTime);
 	FORCEINLINE void UpdateMaxDrawDistanceSquared(int32 Index, float InMaxRangeSq);
@@ -116,13 +116,14 @@ public:
 			, RenderAsset(nullptr)
 			, BoundsIndex(INDEX_NONE)
 			, TexelFactor(0)
+			, bForceLoad(false)
 			, PrevRenderAssetLink(INDEX_NONE)
 			, NextRenderAssetLink(INDEX_NONE)
 			, NextComponentLink(INDEX_NONE)
 		{
 		}
 
-		const UPrimitiveComponent* Component; // Which component this relates too
+		const IPrimitiveComponent* Component; // Which component this relates too
 		const UStreamableRenderAsset* RenderAsset;	// Texture or mesh, never dereferenced.
 
 		int32 BoundsIndex;		// The Index associated to this component (static component can have several bounds).
@@ -180,7 +181,7 @@ public:
 
 		FBoxSphereBounds GetBounds() const;
 
-		FORCEINLINE const UPrimitiveComponent* GetComponent() const { return State.Elements[CurrElementIndex].Component; }
+		FORCEINLINE const IPrimitiveComponent* GetComponent() const { return State.Elements[CurrElementIndex].Component; }
 
 		const FRenderAssetInstanceView& State;
 		int32 CurrElementIndex;
@@ -240,9 +241,9 @@ public:
 
 	static float GetMaxDrawDistSqWithLODParent(const FVector& Origin, const FVector& ParentOrigin, float ParentMinDrawDist, float ParentBoundingSphereRadius);
 
-	static void GetDistanceAndRange(const UPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq);
+	static void GetDistanceAndRange(const IPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq);
 
-	static void OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const UPrimitiveComponent* Component = nullptr);
+	static void OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const IPrimitiveComponent* Component = nullptr);
 
 protected:
 

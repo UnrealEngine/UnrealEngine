@@ -133,7 +133,7 @@ public:
 	* @param bOnStreamIn Whether to get notified when the specified level is resident or evicted
 	* @param Callback The callback to call
 	*/
-	ENGINE_API void RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback);
+	ENGINE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback);
 
 	/**
 	* Register a set of callbacks to get notified when new mips/LODs start streaming in and when streaming is complete.
@@ -144,12 +144,13 @@ public:
 	* @param TimeoutDoneSecs Timeout in seconds for streaming to be done
 	* @param CallbackStreamingDone The callback to call when the desired mip/LOD level has been streamed in or when the timeout period has elapsed. This callback will not be called if the start timeout has expired.
 	*/
-	ENGINE_API void RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone);
+	ENGINE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone);
 
 	/**
 	* Remove mip level change callbacks registered by a component.
 	* @param Component The context component
 	*/
+	ENGINE_API void RemoveMipLevelChangeCallback(IPrimitiveComponent* Component);
 	ENGINE_API void RemoveMipLevelChangeCallback(UPrimitiveComponent* Component);
 
 	/**
@@ -237,7 +238,7 @@ protected:
 
 	struct FLODStreamingCallbackPayload
 	{
-		UPrimitiveComponent* Component;
+		IPrimitiveComponent* Component;
 		double DeadlineStart;
 		double DeadlineDone;
 		int32 ExpectedResidentMips;
@@ -246,7 +247,7 @@ protected:
 		FLODStreamingCallback CallbackStart;
 		FLODStreamingCallback CallbackDone;
 
-		FLODStreamingCallbackPayload(UPrimitiveComponent* InComponent, double InDeadlineDone, int32 ExpectedResidentMips, bool bInOnStreamIn, FLODStreamingCallback&& InCallbackStreamingDone)
+		FLODStreamingCallbackPayload(IPrimitiveComponent* InComponent, double InDeadlineDone, int32 ExpectedResidentMips, bool bInOnStreamIn, FLODStreamingCallback&& InCallbackStreamingDone)
 			: Component(InComponent)
 			, DeadlineStart(InDeadlineDone)
 			, DeadlineDone(InDeadlineDone)
@@ -257,7 +258,7 @@ protected:
 			, CallbackDone(MoveTemp(InCallbackStreamingDone))
 		{}
 
-		FLODStreamingCallbackPayload(UPrimitiveComponent* InComponent, double InDeadlineStart, FLODStreamingCallback&& InCallbackStreamingStart, double InDeadlineDone, FLODStreamingCallback&& InCallbackStreamingDone)
+		FLODStreamingCallbackPayload(IPrimitiveComponent* InComponent, double InDeadlineStart, FLODStreamingCallback&& InCallbackStreamingStart, double InDeadlineDone, FLODStreamingCallback&& InCallbackStreamingDone)
 			: Component(InComponent)
 			, DeadlineStart(InDeadlineStart)
 			, DeadlineDone(InDeadlineDone)

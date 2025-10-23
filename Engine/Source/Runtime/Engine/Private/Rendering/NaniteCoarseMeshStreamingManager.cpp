@@ -81,18 +81,18 @@ namespace Nanite
 		ProcessNotifiedActor(Actor, ENotifyMode::Unregister);
 	}
 
-	void FCoarseMeshStreamingManager::NotifyPrimitiveDetached(const UPrimitiveComponent* Primitive)
+	void FCoarseMeshStreamingManager::NotifyPrimitiveDetached(const IPrimitiveComponent* Primitive)
 	{
 		UnregisterComponent(Primitive);
 	}
 
-	void FCoarseMeshStreamingManager::NotifyPrimitiveUpdated(const UPrimitiveComponent* Primitive)
+	void FCoarseMeshStreamingManager::NotifyPrimitiveUpdated(const IPrimitiveComponent* Primitive)
 	{
 		bool bCheckStaticMeshChanged = true;
 		RegisterComponent(Primitive, bCheckStaticMeshChanged);
 	}
 
-	void FCoarseMeshStreamingManager::NotifyPrimitiveUpdated_Concurrent(const UPrimitiveComponent* Primitive)
+	void FCoarseMeshStreamingManager::NotifyPrimitiveUpdated_Concurrent(const IPrimitiveComponent* Primitive)
 	{
 		bool bCheckStaticMeshChanged = false;
 		RegisterComponent(Primitive, bCheckStaticMeshChanged);
@@ -196,20 +196,20 @@ namespace Nanite
 
 		FRegisteredRenderAsset& RenderAssetInfo = RegisteredRenderAssets[RenderAsset->StreamingIndex];
 
-		TSet<const UPrimitiveComponent*>* RegisteredComponents = RegisteredComponentsMap.Find(RenderAsset);
+		TSet<const IPrimitiveComponent*>* RegisteredComponents = RegisteredComponentsMap.Find(RenderAsset);
 
 		// If there are still components registered then mark them as unattached and remove from map
 		// (this can happen because of different order of destruction during garbage collection)
 		if (RegisteredComponents)
 		{
 			// If already marked for release then don't touch the component anymore (could have already been destroyed and bool was already set to false)
-			TSet<const UPrimitiveComponent*>* ComponentsToRelease = RequestReleaseComponentsMap.Find(RenderAsset);
-			for (const UPrimitiveComponent* Component : *RegisteredComponents)
+			TSet<const IPrimitiveComponent*>* ComponentsToRelease = RequestReleaseComponentsMap.Find(RenderAsset);
+			for (const IPrimitiveComponent* Component : *RegisteredComponents)
 			{
 				bool bRequestReleased = ComponentsToRelease && ComponentsToRelease->Contains(Component);
 				if (!bRequestReleased)
 				{
-					Component->SetAttachedToCoarseMeshStreamingManager(false);
+					Component->GetStreamingState().SetAttachedToCoarseMeshStreamingManager(false);
 				}
 			}
 		}
@@ -245,28 +245,30 @@ namespace Nanite
 			if (NotifyMode == ENotifyMode::Register)
 			{
 				bool bCheckStaticMeshChanged = true;
-				RegisterComponent(Primitive, bCheckStaticMeshChanged);
+				RegisterComponent(Primitive->GetPrimitiveComponentInterface(), bCheckStaticMeshChanged);
 			}
 			else if (NotifyMode == ENotifyMode::Unregister)
 			{
-				UnregisterComponent(Primitive);
+				UnregisterComponent(Primitive->GetPrimitiveComponentInterface());
 			}
 		}
 	}
 
-	void FCoarseMeshStreamingManager::RegisterComponent(const UPrimitiveComponent* Primitive, bool bCheckStaticMeshChanged)
+	void FCoarseMeshStreamingManager::RegisterComponent(const IPrimitiveComponent* Primitive, bool bCheckStaticMeshChanged)
 	{		
+		UStreamableRenderAsset* Asset = Primitive->GetStreamableNaniteAsset();
+
+		UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset);
 		// Not a static mesh or no nanite data
-		if (!Primitive->IsA<UStaticMeshComponent>())
+		if (!StaticMesh)
 		{
 			return;
 		}
 
-		UStaticMesh* StaticMesh = ((UStaticMeshComponent*)Primitive)->GetStaticMesh();
-
 		FScopeLock ScopeLock(&UpdateCS);
-						
-		if (bCheckStaticMeshChanged && Primitive->IsAttachedToCoarseMeshStreamingManager())
+		FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
+
+		if (bCheckStaticMeshChanged && StreamingState.IsAttachedToCoarseMeshStreamingManager())
 		{
 			UStreamableRenderAsset** RegisteredAsset = ComponentToRenderAssetLookUpMap.Find(Primitive);
 			check(RegisteredAsset);
@@ -279,7 +281,7 @@ namespace Nanite
 		}
 
 		// Still/already registered, then done
-		if (Primitive->IsAttachedToCoarseMeshStreamingManager())
+		if (StreamingState.IsAttachedToCoarseMeshStreamingManager())
 		{
 			return;
 		}
@@ -292,13 +294,13 @@ namespace Nanite
 
 		// Make sure it's not requested for release anymore
 		bool bNeedToAdd = true;
-		TSet<const UPrimitiveComponent*>* ComponentsToRelease = RequestReleaseComponentsMap.Find(StaticMesh);
+		TSet<const IPrimitiveComponent*>* ComponentsToRelease = RequestReleaseComponentsMap.Find(StaticMesh);
 		if (ComponentsToRelease && ComponentsToRelease->Contains(Primitive))
 		{
 			ComponentsToRelease->Remove(Primitive);
 			bNeedToAdd = false;
 		}
-		TSet<const UPrimitiveComponent*>& RegisteredComponents = RegisteredComponentsMap.FindOrAdd(StaticMesh);
+		TSet<const IPrimitiveComponent*>& RegisteredComponents = RegisteredComponentsMap.FindOrAdd(StaticMesh);
 		if (bNeedToAdd)
 		{
 			check(!RegisteredComponents.Contains(Primitive));
@@ -313,18 +315,16 @@ namespace Nanite
 		ComponentToRenderAssetLookUpMap.Add(Primitive, StaticMesh);
 
 		// Mark tracked
-		Primitive->SetAttachedToCoarseMeshStreamingManager(true);
+		StreamingState.SetAttachedToCoarseMeshStreamingManager(true);
 	}
 
-	void FCoarseMeshStreamingManager::UnregisterComponent(const UPrimitiveComponent* Primitive)
+	void FCoarseMeshStreamingManager::UnregisterComponent(const IPrimitiveComponent* Primitive)
 	{
+		UStreamableRenderAsset* Asset = Primitive->GetStreamableNaniteAsset();
+
+		UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset);
+
 		// Not a static mesh or no nanite data
-		if (!Primitive->IsA<UStaticMeshComponent>())
-		{
-			return;
-		}
-		
-		UStaticMesh* StaticMesh = ((UStaticMeshComponent*)Primitive)->GetStaticMesh();
 		if (StaticMesh == nullptr || !StaticMesh->HasValidNaniteData())
 		{
 			return;
@@ -339,7 +339,7 @@ namespace Nanite
 		FScopeLock ScopeLock(&UpdateCS);
 
 		// Not tracked then early out
-		if (!Primitive->IsAttachedToCoarseMeshStreamingManager())
+		if (!Primitive->GetStreamingState().IsAttachedToCoarseMeshStreamingManager())
 		{
 			return;
 		}
@@ -347,16 +347,16 @@ namespace Nanite
 		UnregisterComponentInternal(Primitive, StaticMesh);
 	}
 
-	void FCoarseMeshStreamingManager::UnregisterComponentInternal(const UPrimitiveComponent* Primitive, UStreamableRenderAsset* RenderAsset)
+	void FCoarseMeshStreamingManager::UnregisterComponentInternal(const IPrimitiveComponent* Primitive, UStreamableRenderAsset* RenderAsset)
 	{
-		TSet<const UPrimitiveComponent*>& Components = RequestReleaseComponentsMap.FindOrAdd(RenderAsset);
+		TSet<const IPrimitiveComponent*>& Components = RequestReleaseComponentsMap.FindOrAdd(RenderAsset);
 		check(!Components.Contains(Primitive));
 		Components.Add(Primitive);
 
 		verify(ComponentToRenderAssetLookUpMap.Remove(Primitive) == 1);
 
 		// Mark untracked
-		Primitive->SetAttachedToCoarseMeshStreamingManager(false);
+		Primitive->GetStreamingState().SetAttachedToCoarseMeshStreamingManager(false);
 	}
 
 	void FCoarseMeshStreamingManager::RequestUpdateCachedRenderState(const UStreamableRenderAsset* RenderAsset)
@@ -368,15 +368,15 @@ namespace Nanite
 		// For safety - perhaps only required because another component could be added/removed here?
 		FScopeLock ScopeLock(&UpdateCS);
 
-		TSet<const UPrimitiveComponent*>* Components = RegisteredComponentsMap.Find(RenderAsset);
+		TSet<const IPrimitiveComponent*>* Components = RegisteredComponentsMap.Find(RenderAsset);
 		if (Components)
 		{
-			for (const UPrimitiveComponent* Component : *Components)
+			for (const IPrimitiveComponent* Component : *Components)
 			{
-				if (Component->SceneProxy)
+				if (FPrimitiveSceneProxy* SceneProxy = Component->GetSceneProxy())
 				{
-					Component->SceneProxy->GetScene().UpdateCachedRayTracingState(Component->SceneProxy);
-					//Component->SceneProxy->GetPrimitiveSceneInfo()->bCachedRaytracingDataDirty = true;
+					SceneProxy->GetScene().UpdateCachedRayTracingState(SceneProxy);
+					//SceneProxy->GetPrimitiveSceneInfo()->bCachedRaytracingDataDirty = true;
 				}
 			}
 		}
@@ -393,11 +393,11 @@ namespace Nanite
 		for (auto Iter = RequestReleaseComponentsMap.CreateIterator(); Iter ; ++Iter)
 		{
 			UStreamableRenderAsset* RenderAsset = Iter.Key();			
-			TSet<const UPrimitiveComponent*>* RegisteredComponents = RegisteredComponentsMap.Find(RenderAsset);
+			TSet<const IPrimitiveComponent*>* RegisteredComponents = RegisteredComponentsMap.Find(RenderAsset);
 			if (RegisteredComponents) 
 			{
-				TSet<const UPrimitiveComponent*>& ComponentsToRelease = Iter.Value();
-				for (const UPrimitiveComponent* Component : ComponentsToRelease)
+				TSet<const IPrimitiveComponent*>& ComponentsToRelease = Iter.Value();
+				for (const IPrimitiveComponent* Component : ComponentsToRelease)
 				{
 					verify(RegisteredComponents->Remove(Component) == 1);
 				}

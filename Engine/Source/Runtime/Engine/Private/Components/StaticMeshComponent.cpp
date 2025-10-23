@@ -1234,6 +1234,16 @@ float UStaticMeshComponent::GetTextureStreamingTransformScale() const
 	return GetComponentTransform().GetMaximumAxisScale();
 }
 
+UStreamableRenderAsset* UStaticMeshComponent::GetStreamableNaniteAsset() const
+{
+	if (StaticMesh == nullptr || !StaticMesh->HasValidNaniteData() || !StaticMesh->GetStreamableResourceState().bSupportsStreaming)
+	{
+		return nullptr;
+	}
+
+	return StaticMesh;
+}
+
 void UStaticMeshComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	if (bIgnoreInstanceForTextureStreaming || !GetStaticMesh() || GetStaticMesh()->IsCompiling() || !(GetStaticMesh()->HasValidRenderData() || GetStaticMesh()->HasValidNaniteData()))
@@ -3122,7 +3132,7 @@ void UStaticMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& 
 		{
 			LODIdx = Mesh->GetMinLODIdx(true);
 		}
-		Mesh->RegisterMipLevelChangeCallback(this, LODIdx, TimeoutSecs, bOnStreamIn, MoveTemp(Callback));
+		Mesh->RegisterMipLevelChangeCallback(GetPrimitiveComponentInterface(), LODIdx, TimeoutSecs, bOnStreamIn, MoveTemp(Callback));
 		bMipLevelCallbackRegistered = true;
 	}
 }
@@ -3131,7 +3141,7 @@ void UStaticMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& 
 {
 	if (UStaticMesh* Mesh = GetStaticMesh())
 	{
-		Mesh->RegisterMipLevelChangeCallback(this, TimeoutStartSecs, MoveTemp(CallbackStreamingStart), TimeoutDoneSecs, MoveTemp(CallbackStreamingDone));
+		Mesh->RegisterMipLevelChangeCallback(GetPrimitiveComponentInterface(), TimeoutStartSecs, MoveTemp(CallbackStreamingStart), TimeoutDoneSecs, MoveTemp(CallbackStreamingDone));
 		bMipLevelCallbackRegistered = true;
 	}
 }

@@ -1182,7 +1182,7 @@ void FStreamingManagerCollection::NotifyActorDestroyed( AActor* Actor )
 }
 
 /** Called when a primitive is detached from an actor or another component. */
-void FStreamingManagerCollection::NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive )
+void FStreamingManagerCollection::NotifyPrimitiveDetached( const IPrimitiveComponent* Primitive )
 {
 	// Route to streaming managers.
 	for( int32 ManagerIndex=0; ManagerIndex<StreamingManagers.Num(); ManagerIndex++ )
@@ -1193,7 +1193,7 @@ void FStreamingManagerCollection::NotifyPrimitiveDetached( const UPrimitiveCompo
 }
 
 /** Called when a primitive streaming data needs to be updated. */
-void FStreamingManagerCollection::NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive )
+void FStreamingManagerCollection::NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive )
 {
 	// Route to streaming managers.
 	for( int32 ManagerIndex=0; ManagerIndex<StreamingManagers.Num(); ManagerIndex++ )
@@ -1204,7 +1204,7 @@ void FStreamingManagerCollection::NotifyPrimitiveUpdated( const UPrimitiveCompon
 }
 
 /**  Called when a primitive streaming data needs to be updated in the last stage of the frame. */
-void FStreamingManagerCollection::NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive )
+void FStreamingManagerCollection::NotifyPrimitiveUpdated_Concurrent( const IPrimitiveComponent* Primitive )
 {
 	// Route to streaming managers.
 	for( int32 ManagerIndex=0; ManagerIndex<StreamingManagers.Num(); ManagerIndex++ )
@@ -1575,4 +1575,19 @@ FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, 
 void IAudioStreamingManager::LogWarning()
 {
 	UE_LOG(LogContentStreaming, Warning, TEXT("This function is now deprecated on IAudioStreamingManager and no-ops."));
+}
+
+void IStreamingManager::NotifyPrimitiveDetached(const UPrimitiveComponent* Primitive)
+{
+	NotifyPrimitiveDetached(Primitive->GetPrimitiveComponentInterface());
+}
+
+void IStreamingManager::NotifyPrimitiveUpdated(const UPrimitiveComponent* Primitive)
+{
+	NotifyPrimitiveUpdated(Primitive->GetPrimitiveComponentInterface());
+}
+
+void IStreamingManager::NotifyPrimitiveUpdated_Concurrent(const UPrimitiveComponent* Primitive)
+{
+	NotifyPrimitiveUpdated_Concurrent(Primitive->GetPrimitiveComponentInterface());
 }
