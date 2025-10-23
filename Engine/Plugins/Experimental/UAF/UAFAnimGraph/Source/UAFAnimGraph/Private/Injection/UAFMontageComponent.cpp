@@ -36,10 +36,13 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 	if (ensureMsgf(ModuleInstance != nullptr, TEXT("UAF TickMontages: Module Instance was not valid during tick, cannot send notify trait events!")))
 	{
 		// Queue up montage notifies, these will be fired no matter the slot weight. 
-		TSharedPtr<UE::UAF::FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<UE::UAF::FNotifyDispatchEvent>();
-		NotifyDispatchEvent->Notifies = WeakAnimInstance->NotifyQueue.AnimNotifies;
-		NotifyDispatchEvent->Weight = 1.0f;
-		ModuleInstance->QueueOutputTraitEvent(NotifyDispatchEvent);
+		if (WeakAnimInstance->NotifyQueue.AnimNotifies.Num() > 0)
+		{
+			TSharedPtr<UE::UAF::FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<UE::UAF::FNotifyDispatchEvent>();
+			NotifyDispatchEvent->Notifies = WeakAnimInstance->NotifyQueue.AnimNotifies;
+			NotifyDispatchEvent->Weight = 1.0f;
+			ModuleInstance->QueueOutputTraitEvent(NotifyDispatchEvent);
+		}
 	}
 	
 	// Cache montage animation notifies, these will be fired only if the animation has weight. 
@@ -60,8 +63,10 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 				(
 					MontageInstance->Montage,
 					MontageInstance->GetPosition(),
+					MontageInstance->GetPlayRate(),
+					MontageInstance->GetBlendStartAlpha(),
 					MontageInstance->GetBlend(),
-					MontageInstance->GetPlayRate()
+					MontageInstance->GetActiveBlendProfile()
 				));
 		}
 	}

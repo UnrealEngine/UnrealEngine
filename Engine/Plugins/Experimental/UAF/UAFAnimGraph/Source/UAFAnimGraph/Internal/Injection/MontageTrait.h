@@ -62,19 +62,35 @@ namespace UE::UAF
 
 		struct FMontageEvalTaskData
 		{
-			float AnimPosition = 0.0f;
-			TWeakObjectPtr<UAnimSequence> WeakAnimationSequence = nullptr;
-
 			FMontageEvalTaskData(float InAnimPosition, UAnimSequence* InAnimSequence)
 				: AnimPosition(InAnimPosition)
 				, WeakAnimationSequence(InAnimSequence)
-			{ }
+			{
+			}
+
+			float AnimPosition = 0.0f;
+			TWeakObjectPtr<UAnimSequence> WeakAnimationSequence = nullptr;
 		};
 
 		struct FInstanceData : FTrait::FInstanceData
 		{
-			/** Input node from which we receive the source pose to blend montages against during blend windows */
-			FTraitPtr Source;
+			/** If the pre-update or post-update state should be returned on GetState() */
+			bool bReturnPreUpdateState = true;
+
+			/**
+			 * If any of the active montages are using blend profiles,
+			 * this will affect what blend is performed and what blend data is created
+			 */
+			bool bUsesBlendProfiles = false;
+
+			/** Cached Ptr to the montage component */
+			FUAFMontageComponent* MontageComponent = nullptr;
+
+			/** The eval data index into the montage component for the active synchronization candidate */
+			int32 SyncCandidateIndex = INDEX_NONE;
+
+			/** Delta in seconds between updates, populated during PreUpdate */
+			float DeltaTime = 0.f;
 
 			/** The current blend weight of the source input */
 			float SourceWeight = 1.0f;
@@ -82,8 +98,17 @@ namespace UE::UAF
 			/** The source weight of the previous update, used to calculate if the source is blending out */
 			float LastUpdateSourceWeight = 0.0f;
 
-			/** Delta in seconds between updates, populated during PreUpdate */
-			float DeltaTime = 0.f;
+			/** Input node from which we receive the source pose to blend montages against during blend windows */
+			FTraitPtr Source;
+
+			/** The state representing the timeline before the montage update */
+			FTimelineState PreMontageUpdateState = FTimelineState();
+
+			/** The state representing the timeline after the montage update */
+			FTimelineState PostMontageUpdateState = FTimelineState();
+
+			/** The sync group params used to participate in synchronization */
+			FSyncGroupParameters SyncGroupParams;
 
 			/** The individual weights for each montage animation, plus source if relevant */
 			TArray<float> PoseWeights;
@@ -97,25 +122,14 @@ namespace UE::UAF
 			/** The additive anim data needed for the evaluation task for this slot */
 			TArray<FMontageEvalTaskData> AdditiveEvalTaskDataForSlot;
 
-			/** The state representing the timeline before the montage update */
-			FTimelineState PreMontageUpdateState = FTimelineState();
+			/** Blend data for non-additive poses if blend profiles are used */
+			TArray<FBlendSampleData> BlendDataForBlendProfiles;
 
-			/** The state representing the timeline after the montage update */
-			FTimelineState PostMontageUpdateState = FTimelineState();
-
-			/** If the pre-update or post-update state should be returned on GetState() */
-			bool bReturnPreUpdateState = true;
-
-			/** The sync group params used to participate in synchronization */
-			FSyncGroupParameters SyncGroupParams;
-
-			/** The eval data index into the montage component for the active synchronization candidate */
-			int32 SyncCandidateIndex = INDEX_NONE;
-
-			/** Cached Ptr to the montage component */
-			FUAFMontageComponent* MontageComponent = nullptr;
+			/** Blend data for additive poses if blend profiles are used */
+			TArray<FBlendSampleData> AdditiveBlendDataForBlendProfiles;
 
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
+			void ResetData();
 		};
 
 		using FSharedData = FUAFMontageTraitSharedData;

@@ -36,11 +36,13 @@ struct FUAFMontageEvalData
 
 public:
 	FUAFMontageEvalData() = default;
-	FUAFMontageEvalData(UAnimMontage* InMontage, float InPosition, const FAlphaBlend& InBlendInfo, float InPlayRate)
+	FUAFMontageEvalData(UAnimMontage* InMontage, float InPosition, float InPlayRate, float InBlendStartAlpha, const FAlphaBlend& InBlendInfo, const UBlendProfile* InBlendProfile)
 		: Montage(InMontage)
 		, BlendInfo(InBlendInfo)
+		, ActiveBlendProfile(InBlendProfile)
 		, MontagePosition(InPosition)
 		, MontagePlayRate(InPlayRate)
+		, BlendStartAlpha(InBlendStartAlpha)
 	{
 	}
 
@@ -51,8 +53,12 @@ private:
 	UPROPERTY(Transient)
 	FAlphaBlend BlendInfo = FAlphaBlend();
 
+	UPROPERTY(Transient)
+	TObjectPtr<const UBlendProfile> ActiveBlendProfile = nullptr;
+
 	float MontagePosition = 0.0f;
 	float MontagePlayRate = 1.0f;
+	float BlendStartAlpha = 0.0f;
 
 	friend struct UE::UAF::FMontageTrait;
 };
