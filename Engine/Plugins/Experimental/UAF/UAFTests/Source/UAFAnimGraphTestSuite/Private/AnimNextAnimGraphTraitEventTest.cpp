@@ -413,12 +413,6 @@ bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InPar
 				AddErrorIfFalse(EventA->VisitedTraits[0] == NodeTemplateTraitListB[0], "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected trait visited");
 			}
 		}
-
-		Registry.Unregister(NodeTemplateA);
-		Registry.Unregister(NodeTemplateB);
-		Registry.Unregister(NodeTemplateC);
-
-		AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Registry should contain 0 templates");
 	}
 
 	Tests::FUtils::CleanupAfterTests();

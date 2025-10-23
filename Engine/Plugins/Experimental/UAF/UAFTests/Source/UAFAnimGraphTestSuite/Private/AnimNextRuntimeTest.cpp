@@ -16,10 +16,26 @@ namespace UE::UAF
 {
 	FScopedClearNodeTemplateRegistry::FScopedClearNodeTemplateRegistry()
 	{
-		OriginalRegistry = FNodeTemplateRegistry::Swap(&TmpRegistry);
+		FNodeTemplateRegistry& NodeRegistry = FNodeTemplateRegistry::Get();
+
+		OldTemplateBufferSize = NodeRegistry.TemplateBuffer.Num();
+		OldTemplateUIDToHandleMap = NodeRegistry.TemplateUIDToHandleMap;
 	}
 
 	FScopedClearNodeTemplateRegistry::~FScopedClearNodeTemplateRegistry()
+	{
+		FNodeTemplateRegistry& NodeRegistry = FNodeTemplateRegistry::Get();
+
+		NodeRegistry.TemplateBuffer.SetNum(OldTemplateBufferSize, EAllowShrinking::No);
+		NodeRegistry.TemplateUIDToHandleMap = OldTemplateUIDToHandleMap;
+	}
+
+	FScopedNewNodeTemplateRegistry::FScopedNewNodeTemplateRegistry()
+	{
+		OriginalRegistry = FNodeTemplateRegistry::Swap(&TmpRegistry);
+	}
+
+	FScopedNewNodeTemplateRegistry::~FScopedNewNodeTemplateRegistry()
 	{
 		FNodeTemplateRegistry* PrevRegistry = FNodeTemplateRegistry::Swap(OriginalRegistry);
 		checkf(PrevRegistry == &TmpRegistry, TEXT("Unexpected node template registry instance found"));

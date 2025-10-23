@@ -445,7 +445,7 @@ bool FAnimationAnimNextRuntimeTest_NodeTemplateRegistry::RunTest(const FString& 
 	AUTO_REGISTER_ANIM_TRAIT(FTraitAB_Add)
 	AUTO_REGISTER_ANIM_TRAIT(FTraitAC_Add)
 
-	FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
+	FScopedNewNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
 	FNodeTemplateRegistry& Registry = FNodeTemplateRegistry::Get();
 
 	TArray<FTraitUID> NodeTemplateTraitList;
@@ -714,11 +714,6 @@ bool FAnimationAnimNextRuntimeTest_NodeLifetime::RunTest(const FString& InParame
 			Private::ConstructedTraits = nullptr;
 			Private::DestructedTraits = nullptr;
 		}
-
-		// Unregister our templates
-		Registry.Unregister(NodeTemplate0);
-
-		AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_NodeLifetime -> Registry should contain 0 templates");
 	}
 	Tests::FUtils::CleanupAfterTests();
 	
@@ -1136,10 +1131,6 @@ bool FAnimationAnimNextRuntimeTest_TraitStackBinding::RunTest(const FString& InP
 				}
 			}
 		}
-
-		Registry.Unregister(NodeTemplate0);
-
-		AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_TraitStackBinding -> Registry should contain 0 templates");
 	}
 
 	Tests::FUtils::CleanupAfterTests();
@@ -1362,7 +1353,7 @@ bool FAnimationAnimNextRuntimeTest_TraitSerialization::RunTest(const FString& In
 
 		// Clear out the node template registry to test registration on load
 		{
-			FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistryForLoad;
+			FScopedNewNodeTemplateRegistry ScopedClearNodeTemplateRegistryForLoad;
 
 			AddErrorIfFalse(FNodeTemplateRegistry::Get().GetNum() == 0, "FAnimationAnimNextRuntimeTest_TraitSerialization -> Registry should contain 0 templates");
 
@@ -1571,7 +1562,7 @@ bool FAnimationAnimNextRuntimeTest_SimpleGraphBuilder::RunTest(const FString& In
 
 			// Clear out the node template registry to test registration on load
 			{
-				FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistryForLoad;
+				FScopedNewNodeTemplateRegistry ScopedClearNodeTemplateRegistryForLoad;
 				FNodeTemplateRegistry& Registry = FNodeTemplateRegistry::Get();
 
 				AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Registry should contain 0 templates");

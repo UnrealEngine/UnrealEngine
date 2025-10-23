@@ -624,13 +624,6 @@ bool FAnimationAnimNextRuntimeTest_IHierarchy::RunTest(const FString& InParamete
 				}
 			}
 		}
-
-		Registry.Unregister(NodeTemplateA);
-		Registry.Unregister(NodeTemplateB);
-		Registry.Unregister(NodeTemplateC);
-		Registry.Unregister(NodeTemplateD);
-
-		AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_IHierarchy -> Registry should contain 0 templates");
 	}
 
 	Tests::FUtils::CleanupAfterTests();
@@ -768,12 +761,6 @@ bool FAnimationAnimNextRuntimeTest_IUpdate::RunTest(const FString& InParameters)
 
 			Private::UpdatedTraits = nullptr;
 		}
-
-		Registry.Unregister(NodeTemplateA);
-		Registry.Unregister(NodeTemplateB);
-		Registry.Unregister(NodeTemplateC);
-
-		AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_IUpdate -> Registry should contain 0 templates");
 	}
 	Tests::FUtils::CleanupAfterTests();
 
@@ -909,12 +896,6 @@ bool FAnimationAnimNextRuntimeTest_IEvaluate::RunTest(const FString& InParameter
 
 			Private::EvaluatedTraits = nullptr;
 		}
-
-		Registry.Unregister(NodeTemplateA);
-		Registry.Unregister(NodeTemplateB);
-		Registry.Unregister(NodeTemplateC);
-
-		AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_IEvaluate -> Registry should contain 0 templates");
 	}
 	Tests::FUtils::CleanupAfterTests();
 
@@ -1069,11 +1050,6 @@ bool FAnimationAnimNextRuntimeTest_IScopedInterface::RunTest(const FString& InPa
 
 			Private::UpdatedTraits = nullptr;
 		}
-
-		Registry.Unregister(NodeTemplate0);
-		Registry.Unregister(NodeTemplate1);
-
-		AddErrorIfFalse(Registry.GetNum() == 0, "FAnimationAnimNextRuntimeTest_IScopedInterface -> Registry should contain 0 templates");
 	}
 	Tests::FUtils::CleanupAfterTests();
 
