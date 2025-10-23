@@ -412,7 +412,7 @@ void FVulkanBindlessDescriptorManager::Init()
 		}
 
 		// Fill the DescriptorSetLayout for a BindlessSetState
-		auto CreateDescriptorSetLayout = [&](const BindlessSetState& State)
+		auto CreateDescriptorSetLayout = [&, &DeviceRef=Device](const BindlessSetState& State)
 		{
 			if (State.DescriptorTypes.Num() == 0)
 			{
@@ -469,6 +469,8 @@ void FVulkanBindlessDescriptorManager::Init()
 				VkDeviceSize BindingOffset = 0;
 				VulkanRHI::vkGetDescriptorSetLayoutBindingOffsetEXT(DeviceHandle, DescriptorSetLayout, 0u, &BindingOffset);
 				check(BindingOffset == 0);
+
+				VULKAN_SET_DEBUG_NAME(DeviceRef, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, DescriptorSetLayout, TEXT("BindlessArray(%s)"), VK_TYPE_TO_STRING(VkDescriptorType, DescriptorSetLayoutBinding.descriptorType));
 
 				return DescriptorSetLayout;
 			}
@@ -606,6 +608,7 @@ void FVulkanBindlessDescriptorManager::Init()
 
 			checkSlow(SingleUseUBDescriptorSetLayout == VK_NULL_HANDLE);
 			VERIFYVULKANRESULT(VulkanRHI::vkCreateDescriptorSetLayout(DeviceHandle, &DescriptorSetLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &SingleUseUBDescriptorSetLayout));
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, SingleUseUBDescriptorSetLayout, TEXT("UBPushDescriptors(%d)"), NumTotalBindings);
 		}
 
 		checkf(TotalResourceDescriptorBufferSize < DescriptorBufferProperties.resourceDescriptorBufferAddressSpaceSize,
