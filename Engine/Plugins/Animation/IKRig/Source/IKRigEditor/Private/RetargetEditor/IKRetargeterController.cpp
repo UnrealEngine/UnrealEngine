@@ -812,14 +812,19 @@ FName UIKRetargeterController::GetPelvisBone(const ERetargetSourceOrTarget Sourc
 
 void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const
 {
-	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
-	if (!IKRig)
+	USkeletalMesh* SkeletalMesh = GetPreviewMesh(SourceOrTarget);
+	if (!SkeletalMesh)
+	{
+		return;
+	}
+
+	const TWeakPtr<const FIKRigSkeleton> IKRigSkeleton = GetCachedIKRigSkeleton(SkeletalMesh);
+	if (!IKRigSkeleton.IsValid())
 	{
 		return;
 	}
 	
 	// remove all bone offsets that are no longer part of the skeleton
-	const TArray<FName> AllowedBoneNames = IKRig->GetSkeleton().BoneNames;
 	TMap<FName, FIKRetargetPose>& RetargetPoses = GetRetargetPoses(SourceOrTarget);
 	for (TTuple<FName, FIKRetargetPose>& Pose : RetargetPoses)
 	{
@@ -827,7 +832,7 @@ void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget Source
 		TArray<FName> BonesToRemove;
 		for (TTuple<FName, FQuat>& BoneOffset : Pose.Value.BoneRotationOffsets)
 		{
-			if (!AllowedBoneNames.Contains(BoneOffset.Key))
+			if (!IKRigSkeleton.Pin()->BoneNames.Contains(BoneOffset.Key))
 			{
 				BonesToRemove.Add(BoneOffset.Key);
 			}
@@ -840,7 +845,7 @@ void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget Source
 		}
 
 		// sort the pose offset from leaf to root
-		Pose.Value.SortHierarchically(IKRig->GetSkeleton());
+		Pose.Value.SortHierarchically(*IKRigSkeleton.Pin().Get());
 	}
 }
 
@@ -1307,10 +1312,20 @@ void UIKRetargeterController::SetRotationOffsetForRetargetPoseBone(
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	FScopeLock Lock(&ControllerLock);
+
+	// add bone offset to pose
 	FIKRetargetPose& Pose = GetCurrentRetargetPose(SourceOrTarget);
 	Pose.SetDeltaRotationForBone(BoneName, RotationOffset);
-	const UIKRigDefinition* IKRig = GetAsset()->GetIKRig(SourceOrTarget);
-	Pose.SortHierarchically(IKRig->GetSkeleton());
+
+	// sort the pose hierarchically based on skeleton
+	if (USkeletalMesh* SkeletalMesh = GetAsset()->GetPreviewMesh(SourceOrTarget))
+	{
+		TWeakPtr<const FIKRigSkeleton> IKRigSkeleton = GetCachedIKRigSkeleton(SkeletalMesh);
+		if (IKRigSkeleton.IsValid())
+		{
+			Pose.SortHierarchically(*IKRigSkeleton.Pin().Get());
+		}
+	}
 }
 
 FQuat UIKRetargeterController::GetRotationOffsetForRetargetPoseBone(
@@ -1412,6 +1427,24 @@ FName UIKRetargeterController::MakePoseNameUnique(const FString& PoseName, const
 		++Suffix;
 	}
 	return FName(UniqueName);
+}
+
+TWeakPtr<const FIKRigSkeleton> UIKRetargeterController::GetCachedIKRigSkeleton(const USkeletalMesh* InSkeletalMesh) const
+{
+	if (!InSkeletalMesh)
+	{
+		return nullptr;
+	}
+
+	if (TSharedPtr<FIKRigSkeleton>* IKRigSkeleton = CachedSkeletons.Find(InSkeletalMesh))
+	{
+		return IKRigSkeleton->ToWeakPtr();
+	}
+
+	TSharedPtr<FIKRigSkeleton>& NewIKRigSkeleton = CachedSkeletons.Add(InSkeletalMesh);
+	NewIKRigSkeleton = MakeShared<FIKRigSkeleton>();
+	NewIKRigSkeleton->SetInputSkeleton(InSkeletalMesh, TArray<FName>() /*ExcludedBones*/);
+	return NewIKRigSkeleton.ToWeakPtr();
 }
 
 //

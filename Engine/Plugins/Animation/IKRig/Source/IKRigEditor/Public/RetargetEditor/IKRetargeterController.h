@@ -446,6 +446,8 @@ public:
 	UE_API FName MakePoseNameUnique(
 		const FString& PoseName,
 		const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	TWeakPtr<const FIKRigSkeleton> GetCachedIKRigSkeleton(const USkeletalMesh* InSkeletalMesh) const;
 	
 private:
 	
@@ -536,6 +538,9 @@ private:
 	// a dummy UObject to wrap UStructs for the details panel
 	UPROPERTY(transient)
 	TObjectPtr<UIKRigStructViewer> StructViewer = nullptr;
+
+	// transient cache used for duration of editing
+	mutable TMap<const USkeletalMesh*, TSharedPtr<FIKRigSkeleton>> CachedSkeletons;
 	
 public:
 
