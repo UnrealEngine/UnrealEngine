@@ -1103,6 +1103,9 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 			}
 		}
 
+		// Allow subsystems one last opportunity to adjust ParseParams
+		AudioDevice->SubsystemsAdjustParseParams(*this, ParseParams);
+
 		Sound->Parse(AudioDevice, 0, *this, ParseParams, ThisSoundsWaveInstances);
 
 		// Track this active sound's min pitch value. This is used to scale it's possible duration value.
