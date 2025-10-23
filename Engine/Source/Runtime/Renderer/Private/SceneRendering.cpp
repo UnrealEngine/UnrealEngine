@@ -2465,12 +2465,12 @@ IPooledRenderTarget* FViewInfo::GetTonemappingLUT() const
 	return nullptr;
 };
 
-IPooledRenderTarget* FViewInfo::GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bUseVolumeLUT, const bool bNeedUAV, const bool bNeedFloatOutput) const 
+IPooledRenderTarget* FViewInfo::GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput) const 
 {
 	FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState();
 	if (EffectiveViewState)
 	{
-		return EffectiveViewState->GetTonemappingLUT(RHICmdList, LUTSize, bUseVolumeLUT, bNeedUAV, bNeedFloatOutput);
+		return EffectiveViewState->GetTonemappingLUT(RHICmdList, LUTSize, bNeedFloatOutput);
 	}
 	return nullptr;
 }

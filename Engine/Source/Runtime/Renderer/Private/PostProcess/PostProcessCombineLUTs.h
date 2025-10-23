@@ -10,6 +10,4 @@ END_SHADER_PARAMETER_STRUCT()
 
 FColorRemapParameters GetColorRemapParameters();
 
-bool PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(EShaderPlatform Platform);
-
 FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View);

@@ -73,15 +73,6 @@ struct FColorTransform
 };
 } //! namespace
 
-// false:use 1024x32 texture / true:use volume texture (faster, requires geometry shader)
-// USE_VOLUME_LUT: needs to be the same for C++ and HLSL.
-// Safe to use at pipeline and run time.
-bool PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(EShaderPlatform Platform)
-{
-	// This is used to know if the target shader platform does not support required volume texture features we need for sure (read, render to).
-	return RHIVolumeTextureRenderingSupportGuaranteed(Platform) && (RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform));
-}
-
 FVector3f GetMappingPolynomial()
 {
 	FColorTransform ColorTransform;
@@ -182,16 +173,14 @@ struct FCachedLUTSettings
 	EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
 	FCombineLUTParameters Parameters;
 	FWorkingColorSpaceShaderParameters WorkingColorSpaceShaderParameters;
-	bool bUseCompute = false;
 	int32 AcesVersion = 0;
 
-	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTexture* const* Textures, const float* Weights, uint32 BlendCount, bool bInUseCompute)
+	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTexture* const* Textures, const float* Weights, uint32 BlendCount)
 	{
 		bool bHasChanged = false;
 		GetCombineLUTParameters(GraphBuilder, View, Textures, Weights, BlendCount, bHasChanged);
 		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
-		UPDATE_CACHE_SETTINGS(bUseCompute, bInUseCompute, bHasChanged);
 		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 		UPDATE_CACHE_SETTINGS(AcesVersion, CVarAcesVersion->GetValueOnRenderThread(), bHasChanged);
 
@@ -324,77 +313,29 @@ struct FCachedLUTSettings
 	}
 };
 
-class FLUTBlenderShader : public FGlobalShader
+class FLUTBlenderCS : public FGlobalShader
 {
 public:
+	static constexpr int32 GroupSize = 4;
+
 	class FBlendCount : SHADER_PERMUTATION_RANGE_INT("BLENDCOUNT", 1, 5);
 	class FOutputDeviceSRGB : SHADER_PERMUTATION_BOOL("OUTPUT_DEVICE_SRGB");
 	class FUseACES2 : SHADER_PERMUTATION_BOOL("USE_ACES_2");
 	using FPermutationDomain = TShaderPermutationDomain<FBlendCount, FOutputDeviceSRGB, FUseACES2>;
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return true;
-	}
+	DECLARE_GLOBAL_SHADER(FLUTBlenderCS);
+	SHADER_USE_PARAMETER_STRUCT(FLUTBlenderCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FCombineLUTParameters, CombineLUT)
+		SHADER_PARAMETER(float, InvLUTSizeMinusOne)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWOutputTexture)
+	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		const int32 UseVolumeLUT = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(Parameters.Platform) ? 1 : 0;
-		OutEnvironment.SetDefine(TEXT("USE_VOLUME_LUT"), UseVolumeLUT);
-	}
-
-	FLUTBlenderShader() = default;
-	FLUTBlenderShader(const CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{}
-};
-
-class FLUTBlenderPS : public FLUTBlenderShader
-{
-public:
-	DECLARE_GLOBAL_SHADER(FLUTBlenderPS);
-	SHADER_USE_PARAMETER_STRUCT(FLUTBlenderPS, FLUTBlenderShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FCombineLUTParameters, CombineLUT)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return true;
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FLUTBlenderPS, "/Engine/Private/PostProcessCombineLUTs.usf", "MainPS", SF_Pixel);
-
-class FLUTBlenderCS : public FLUTBlenderShader
-{
-public:
-	static constexpr int32 GroupSize2D = 8;
-	static constexpr int32 GroupSize3D = 4;
-
-	DECLARE_GLOBAL_SHADER(FLUTBlenderCS);
-	SHADER_USE_PARAMETER_STRUCT(FLUTBlenderCS, FLUTBlenderShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FCombineLUTParameters, CombineLUT)
-		SHADER_PARAMETER(FVector2f, OutputExtentInverse)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FLUTBlenderShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		const int32 GroupSize = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(Parameters.Platform) ? GroupSize3D : GroupSize2D;
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GroupSize);
 	}
 };
@@ -518,9 +459,6 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 		LocalCount = GenerateFinalTable(View.FinalPostProcessSettings, LocalTextures, LocalWeights, GMaxLUTBlendCount);
 	}
 
-	const bool bUseVolumeTextureLUT = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(View.GetShaderPlatform());
-	const bool bUseComputePass = bUseVolumeTextureLUT || View.bUseComputePasses;
-
 	const EDisplayOutputFormat OutputDevice = ViewFamily.RenderTarget->GetDisplayOutputFormat();
 	// Note: We also enforce floats with HDR ScRGB (editor only) to preserve negative values.
 	const bool bUseFloatOutput = ViewFamily.SceneCaptureSource == SCS_FinalColorHDR ||
@@ -531,11 +469,11 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	// Attempt to register the persistent view LUT texture.
 	const int32 LUTSize = CVarLUTSize->GetInt();
 	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder,
-		View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseVolumeTextureLUT, bUseComputePass, bUseFloatOutput));
+		View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
 
 	View.SetValidTonemappingLUT();
 
-	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, LocalTextures, LocalWeights, LocalCount, bUseComputePass);
+	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, LocalTextures, LocalWeights, LocalCount);
 	if (!bHasChanged && OutputTexture && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
 	{
 		return OutputTexture;
@@ -545,109 +483,33 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	if (!OutputTexture)
 	{
 		OutputTexture = GraphBuilder.CreateTexture(
-			Translate(FSceneViewState::CreateLUTRenderTarget(LUTSize, bUseVolumeTextureLUT, bUseComputePass, bUseFloatOutput)),
+			Translate(FSceneViewState::CreateLUTRenderTarget(LUTSize, bUseFloatOutput)),
 			TEXT("CombineLUT"));
 	}
 
 	check(OutputTexture);
 
-	// For a 3D texture, the viewport defaults to 32x32 (per slice); for a 2D texture, it's unwrapped to 1024x32.
-	const FIntPoint OutputViewSize(bUseVolumeTextureLUT ? LUTSize : LUTSize * LUTSize, LUTSize);
+	FLUTBlenderCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FLUTBlenderCS::FBlendCount>(LocalCount);
+	PermutationVector.Set<FLUTBlenderCS::FUseACES2>(CachedLUTSettings.AcesVersion > 1);
 
-	FLUTBlenderShader::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FLUTBlenderShader::FBlendCount>(LocalCount);
-	PermutationVector.Set<FLUTBlenderShader::FUseACES2>(CachedLUTSettings.AcesVersion > 1);
+	FLUTBlenderCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderCS::FParameters>();
+	PassParameters->CombineLUT = CachedLUTSettings.Parameters;
+	PassParameters->InvLUTSizeMinusOne = 1.f / (LUTSize - 1);
+	PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(OutputTexture);
 
-	if (bUseComputePass)
-	{
-		FLUTBlenderCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderCS::FParameters>();
-		PassParameters->CombineLUT = CachedLUTSettings.Parameters;
-		PassParameters->OutputExtentInverse = FVector2f(1.0f, 1.0f) / FVector2f(OutputViewSize);
-		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(OutputTexture);
+	const bool bOutputDeviceSRGB = (PassParameters->CombineLUT.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
 
-		const bool bOutputDeviceSRGB = (PassParameters->CombineLUT.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
+	PermutationVector.Set<FLUTBlenderCS::FOutputDeviceSRGB>(bOutputDeviceSRGB);
+	TShaderMapRef<FLUTBlenderCS> ComputeShader(View.ShaderMap, PermutationVector);
 
-		PermutationVector.Set<FLUTBlenderShader::FOutputDeviceSRGB>(bOutputDeviceSRGB);
-		TShaderMapRef<FLUTBlenderCS> ComputeShader(View.ShaderMap, PermutationVector);
-
-		const int32 GroupSize = bUseVolumeTextureLUT ? FLUTBlenderCS::GroupSize3D : FLUTBlenderCS::GroupSize2D;
-		const uint32 GroupSizeXY = FMath::DivideAndRoundUp(OutputViewSize.X, GroupSize);
-		const uint32 GroupSizeZ = bUseVolumeTextureLUT ? GroupSizeXY : 1;
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("CombineLUTs %d (CS)", LUTSize),
-			ComputeShader,
-			PassParameters,
-			FIntVector(GroupSizeXY, GroupSizeXY, GroupSizeZ));
-	}
-	else
-	{
-		FLUTBlenderPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderPS::FParameters>();
-		PassParameters->CombineLUT = CachedLUTSettings.Parameters;
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ENoAction);
-
-		const bool bOutputDeviceSRGB = (PassParameters->CombineLUT.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
-
-		PermutationVector.Set<FLUTBlenderShader::FOutputDeviceSRGB>(bOutputDeviceSRGB);
-		TShaderMapRef<FLUTBlenderPS> PixelShader(View.ShaderMap, PermutationVector);
-
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("CombineLUTS %d (PS)", LUTSize),
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[&View, PixelShader, PassParameters, bUseVolumeTextureLUT, LUTSize] (FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-
-			if (bUseVolumeTextureLUT)
-			{
-				const FVolumeBounds VolumeBounds(LUTSize);
-
-				TShaderMapRef<FWriteToSliceVS> VertexShader(View.ShaderMap);
-				TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(View.ShaderMap);
-
-				GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
-				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GScreenVertexDeclaration.VertexDeclarationRHI;
-				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-				GraphicsPSOInit.BoundShaderState.SetGeometryShader(GeometryShader.GetGeometryShader());
-				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-				SetShaderParametersLegacyVS(RHICmdList, VertexShader, VolumeBounds, FIntVector(VolumeBounds.MaxX - VolumeBounds.MinX));
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
-
-				RasterizeToVolumeTexture(RHICmdList, VolumeBounds);
-			}
-			else
-			{
-				TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-
-				GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
-
-				DrawRectangle(
-					RHICmdList,
-					0, 0,										// XY
-					LUTSize * LUTSize, LUTSize,				// SizeXY
-					0, 0,										// UV
-					LUTSize * LUTSize, LUTSize,				// SizeUV
-					FIntPoint(LUTSize * LUTSize, LUTSize),	// TargetSize
-					FIntPoint(LUTSize * LUTSize, LUTSize),	// TextureSize
-					VertexShader,
-					EDRF_UseTriangleOptimization);
-			}
-		});
-	}
+	const uint32 GroupSize = FMath::DivideAndRoundUp(LUTSize, FLUTBlenderCS::GroupSize);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("CombineLUTs %d (CS)", LUTSize),
+		ComputeShader,
+		PassParameters,
+		FIntVector(GroupSize, GroupSize, GroupSize));
 
 	return OutputTexture;
 }

@@ -156,37 +156,8 @@ float BlueCorrection;
 float ExpandGamut;
 float ToneCurveAmount;
 
-float4 CombineLUTsCommon(float2 InUV, uint InLayerIndex)
+float4 CombineLUTsCommon(float3 LUTEncodedColor)
 {
-#if USE_VOLUME_LUT == 1
-	// construct the neutral color from a 3d position volume texture	
-	float4 Neutral;
-	{
-		float2 UV = InUV - float2(0.5f / LUTSize, 0.5f / LUTSize);
-
-		Neutral = float4(UV * LUTSize / (LUTSize - 1), InLayerIndex / (LUTSize - 1), 0);
-	}
-#else
-	// construct the neutral color from a 2d position in 256x16
-	float4 Neutral;
-	{ 
-		float2 UV = InUV;
-
-		// 0.49999f instead of 0.5f to avoid getting into negative values
-		UV -= float2(0.49999f / (LUTSize * LUTSize), 0.49999f / LUTSize);
-
-		float Scale = LUTSize / (LUTSize - 1);
-
-		float3 RGB;
-		
-		RGB.r = frac(UV.x * LUTSize);
-		RGB.b = UV.x - RGB.r / LUTSize;
-		RGB.g = UV.y;
-
-		Neutral = float4(RGB * Scale, 0);
-	}
-#endif
-
 	float4 OutColor = 0;
 	
 	const float3x3 AP1_2_sRGB = mul( XYZ_2_sRGB_MAT, mul( D60_2_D65_CAT, AP1_2_XYZ_MAT ) );
@@ -195,7 +166,6 @@ float4 CombineLUTsCommon(float2 InUV, uint InLayerIndex)
 
 	const float3x3 AP1_2_Output  = OuputGamutMappingMatrix( OutputGamut );
 
-	float3 LUTEncodedColor = Neutral.rgb;
 	float3 LinearColor;
 	// Decode texture values as ST-2084 (Dolby PQ)
 	BRANCH
@@ -443,50 +413,16 @@ float4 CombineLUTsCommon(float2 InUV, uint InLayerIndex)
 	return OutColor;
 }
 
-// todo: Weight[0] should be used for neutral, Texture* name should start with 1, color correction should apply on top of that
-#if USE_VOLUME_LUT == 1
-void MainPS(FWriteToSliceGeometryOutput Input, out float4 OutColor : SV_Target0)
-{
-	OutColor = CombineLUTsCommon(Input.Vertex.UV, Input.LayerIndex);
-}
-#else
-void MainPS(noperspective float4 InUV : TEXCOORD0, out float4 OutColor : SV_Target0)
-{
-	OutColor = CombineLUTsCommon(InUV.xy, 0);
-}
-#endif
+float InvLUTSizeMinusOne;
 
-#if COMPUTESHADER
-// xy: Unused, zw: ThreadToUVScale
-float2 OutputExtentInverse;
-
-#if USE_VOLUME_LUT == 1
 RWTexture3D<float4> RWOutputTexture;
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID) 
 {
-	float2 UV = ((float2)DispatchThreadId.xy + 0.5f) * OutputExtentInverse;
-	uint LayerIndex = DispatchThreadId.z;
-	
-	float4 OutColor = CombineLUTsCommon(UV, LayerIndex);
+	float3 LUTEncodedColor = (float3)DispatchThreadId * InvLUTSizeMinusOne;
+	float4 OutColor = CombineLUTsCommon(LUTEncodedColor);
 
 	uint3 PixelPos = DispatchThreadId;
 	RWOutputTexture[PixelPos] = OutColor;
 }
-#else
-RWTexture2D<float4> RWOutputTexture;
-
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
-{
-	float2 UV = ((float2)DispatchThreadId + 0.5f) * OutputExtentInverse;
-	uint LayerIndex = 0;
-	
-	float4 OutColor = CombineLUTsCommon(UV, LayerIndex);
-
-	uint2 PixelPos = DispatchThreadId;
-	RWOutputTexture[PixelPos] = OutColor;
-}
-#endif
-#endif

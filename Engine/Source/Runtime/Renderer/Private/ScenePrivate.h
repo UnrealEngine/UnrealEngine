@@ -13,6 +13,7 @@
 #include "Math/RandomStream.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"
+#include "RendererModule.h"
 #include "RHI.h"
 #include "RenderResource.h"
 #include "UniformBuffer.h"
@@ -1346,11 +1347,11 @@ public:
 		bValidTonemappingLUT = bValid;
 	}
 
-	static FPooledRenderTargetDesc CreateLUTRenderTarget(const int32 LUTSize, const bool bUseVolumeLUT, const bool bNeedUAV, const bool bNeedFloatOutput)
+	static FPooledRenderTargetDesc CreateLUTRenderTarget(const int32 LUTSize, const bool bNeedFloatOutput)
 	{
 		// Create the texture needed for the tonemapping LUT in one place
 		EPixelFormat LUTPixelFormat = PF_A2B10G10R10;
-		if (!GPixelFormats[LUTPixelFormat].Supported)
+		if (!UE::PixelFormat::HasCapabilities(LUTPixelFormat, EPixelFormatCapabilities::UAV))
 		{
 			LUTPixelFormat = PF_R8G8B8A8;
 		}
@@ -1358,33 +1359,31 @@ public:
 		{
 			LUTPixelFormat = PF_FloatRGBA;
 		}
+		UE_LOG(LogRenderer, Log, TEXT("Pixel format for LUT is %s"), GetPixelFormatString(LUTPixelFormat));
 
-		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::Create2DDesc(FIntPoint(LUTSize * LUTSize, LUTSize), LUTPixelFormat, FClearValueBinding::Transparent, TexCreate_None, TexCreate_ShaderResource, false);
-		Desc.Flags |= bNeedUAV ? TexCreate_UAV : TexCreate_RenderTargetable;
-
-		if (bUseVolumeLUT)
-		{
-			Desc.Extent = FIntPoint(LUTSize, LUTSize);
-			Desc.Depth = LUTSize;
-		}
-
+		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::CreateVolumeDesc(
+			LUTSize,
+			LUTSize,
+			LUTSize,
+			LUTPixelFormat,
+			FClearValueBinding::Transparent,
+			GFastVRamConfig.CombineLUTs,
+			TexCreate_ShaderResource | TexCreate_UAV,
+			false);
 		Desc.DebugName = TEXT("CombineLUTs");
-		Desc.Flags |= GFastVRamConfig.CombineLUTs;
 
 		return Desc;
 	}
 
 	// Returns a reference to the render target used for the LUT.  Allocated on the first request.
-	IPooledRenderTarget* GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bUseVolumeLUT, const bool bNeedUAV, const bool bNeedFloatOutput)
+	IPooledRenderTarget* GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput)
 	{
 		if (CombinedLUTRenderTarget.IsValid() == false || 
 			CombinedLUTRenderTarget->GetDesc().Extent.Y != LUTSize ||
-			((CombinedLUTRenderTarget->GetDesc().Depth != 0) != bUseVolumeLUT) ||
-			!!(CombinedLUTRenderTarget->GetDesc().Flags & TexCreate_UAV) != bNeedUAV ||
 			(CombinedLUTRenderTarget->GetDesc().Format == PF_FloatRGBA) != bNeedFloatOutput)
 		{
 			// Create the texture needed for the tonemapping LUT
-			FPooledRenderTargetDesc Desc = CreateLUTRenderTarget(LUTSize, bUseVolumeLUT, bNeedUAV, bNeedFloatOutput);
+			FPooledRenderTargetDesc Desc = CreateLUTRenderTarget(LUTSize, bNeedFloatOutput);
 
 			GRenderTargetPool.FindFreeElement(RHICmdList, Desc, CombinedLUTRenderTarget, Desc.DebugName);
 		}
