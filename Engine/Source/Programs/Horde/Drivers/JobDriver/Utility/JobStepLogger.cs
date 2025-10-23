@@ -57,14 +57,21 @@ namespace JobDriver.Utility
 		/// <inheritdoc/>
 		public async ValueTask DisposeAsync()
 		{
-			if (!_updateOutcomeTask.IsCompleted)
+			try
 			{
-				await _cancellationSource.CancelAsync();
-				await _updateOutcomeTask;
-				_cancellationSource.Dispose();
-			}
+				if (!_updateOutcomeTask.IsCompleted)
+				{
+					await _cancellationSource.CancelAsync();
+					await _updateOutcomeTask;
+					_cancellationSource.Dispose();
+				}
 
-			await _serverLogger.DisposeAsync();
+				await _serverLogger.DisposeAsync();
+			}
+			catch (Exception e)
+			{
+				_internalLogger.LogError(e, "Error while disposing job step logger");
+			}
 		}
 
 		/// <inheritdoc/>

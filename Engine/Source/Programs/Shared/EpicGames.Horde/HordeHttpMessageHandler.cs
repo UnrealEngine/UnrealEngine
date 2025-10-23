@@ -92,8 +92,11 @@ namespace EpicGames.Horde
 		{
 			return HttpPolicyExtensions
 				.HandleTransientHttpError()
+				.Or<TaskCanceledException>(ex => 
+					ex.InnerException is TimeoutException && 
+					ex.InnerException.Message.Contains("ConnectTimeout", StringComparison.Ordinal))
 				.OrResult(response => response.StatusCode == HttpStatusCode.ServiceUnavailable)
-				.WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
+				.WaitAndRetryAsync(6, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
 		}
 	}
 }
