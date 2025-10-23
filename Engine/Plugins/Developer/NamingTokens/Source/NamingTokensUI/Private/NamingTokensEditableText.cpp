@@ -132,6 +132,7 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 		.FilterArgs(FilterArgs)
 		.Contexts(Contexts)
 		.EnableSuggestionDropdown(bEnableSuggestionDropdown)
+		.NamespaceSuggestionPriority(NamespaceSuggestionPriority)
 		.DisplayTokenIcon_UObject(this, &UNamingTokensEditableText::GetDisplayTokenIcon)
 		.DisplayErrorMessage_UObject(this, &UNamingTokensEditableText::GetDisplayErrorMessage)
 		.DisplayBorderImage_UObject(this, &UNamingTokensEditableText::GetDisplayBorderImage)
@@ -161,6 +162,7 @@ void UNamingTokensEditableText::SynchronizeProperties()
 	MyNamingTokensEditableText->SetArgumentStyle(&ArgumentStyle);
 	MyNamingTokensEditableText->SetEnableSuggestionDropdown(bEnableSuggestionDropdown);
 	MyNamingTokensEditableText->SetFullyQualifyFilteredNamespaces(bFullyQualifyFilteredNamespaces);
+	MyNamingTokensEditableText->SetNamespaceSuggestionPriority(NamespaceSuggestionPriority);
 	
 	MyMultiLineEditableText->SetText(MyNamingTokensEditableText->GetBoundText());
 	MyMultiLineEditableText->SetHintText(HintTextBinding);

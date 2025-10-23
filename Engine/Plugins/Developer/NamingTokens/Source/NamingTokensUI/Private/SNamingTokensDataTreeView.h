@@ -174,6 +174,8 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnFocused)
 		/** Additional filter args to apply. */
 		SLATE_ARGUMENT(FNamingTokenFilterArgs, FilterArgs)
+		/** Display priority of namespaces. */
+		SLATE_ARGUMENT(TArray<FString>, NamespacePriority)
 	SLATE_END_ARGS()
 
 	virtual ~SNamingTokenDataTreeViewWidget() override;
@@ -252,6 +254,9 @@ private:
 
 	/** Items filtered in a search. */
 	TArray<FNamingTokenDataTreeItemPtr> FilteredRootTreeItems;
+
+	/** Order to display namespaces. */
+	TArray<FString> NamespacePriority;
 
 	/** The last filter applied. */
 	FString LastFilterText;

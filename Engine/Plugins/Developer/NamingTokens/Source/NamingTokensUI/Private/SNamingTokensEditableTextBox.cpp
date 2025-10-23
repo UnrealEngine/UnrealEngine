@@ -73,6 +73,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	bEnableSuggestionDropdown = InArgs._EnableSuggestionDropdown;
 	bFullyQualifyGlobalTokenSuggestions = InArgs._FullyQualifyGlobalTokenSuggestions;
 	bFullyQualifyFilteredNamespaces = InArgs._FullyQualifyFilteredNamespaces;
+	SetNamespaceSuggestionPriority(InArgs._NamespaceSuggestionPriority);
 	
 	SetFilterArgs(InArgs._FilterArgs);
 	SetContexts(InArgs._Contexts);
@@ -280,6 +281,11 @@ void SNamingTokensEditableTextBox::SetFilterArgs(const FNamingTokenFilterArgs& I
 void SNamingTokensEditableTextBox::SetFullyQualifyFilteredNamespaces(bool bNewValue)
 {
 	bFullyQualifyFilteredNamespaces = bNewValue;
+}
+
+void SNamingTokensEditableTextBox::SetNamespaceSuggestionPriority(const TArray<FString>& InNamespaces)
+{
+	NamespaceSuggestionPriority = InNamespaces;
 }
 
 void SNamingTokensEditableTextBox::SetContexts(const TArray<UObject*>& InContexts)
@@ -747,7 +753,8 @@ TSharedRef<SWidget> SNamingTokensEditableTextBox::OnGetDropdownContent()
 	TSharedRef<SNamingTokenDataTreeViewWidget> Widget = SAssignNew(FilterWidget, SNamingTokenDataTreeViewWidget)
 		.OnItemSelected(this, &SNamingTokensEditableTextBox::OnSuggestionDoubleClicked)
 		.OnFocused(this, &SNamingTokensEditableTextBox::OnSuggestionDropdownReceivedFocus)
-		.FilterArgs(NamingTokenFilterArgs);
+		.FilterArgs(NamingTokenFilterArgs)
+		.NamespacePriority(NamespaceSuggestionPriority);
 	return Widget;
 }
 

@@ -133,6 +133,7 @@ void SNamingTokenDataTreeViewWidget::Construct(const FArguments& InArgs)
 	ItemSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	ItemSelectedDelegate = InArgs._OnItemSelected;
 	OnFocusedDelegate = InArgs._OnFocused;
+	NamespacePriority = InArgs._NamespacePriority;
 	
 	TSharedPtr<SHeaderRow> HeaderRow;
 	// Setup the columns.
@@ -178,9 +179,41 @@ void SNamingTokenDataTreeViewWidget::PopulateTreeItems(const FNamingTokenFilterA
 	{
 		if (const UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>())
 		{
-			const TArray<FString> Namespaces = NamingTokensSubsystem->GetAllNamespaces(/*bIncludePrivateNamespaces*/ true);
+			TArray<FString> Namespaces = NamingTokensSubsystem->GetAllNamespaces(/*bIncludePrivateNamespaces*/ true);
 			RootTreeItems.Reserve(Namespaces.Num());
 
+			// Sort namespaces so any matching the priority list are displayed first, in that order.
+			// Any other namespaces preserve their order. It's better to do this before building out final lists
+			// so we can record the proper index order for navigation next.
+			if (!NamespacePriority.IsEmpty())
+			{
+				TMap<FString, int32> NamespaceOrder;
+				NamespaceOrder.Reserve(NamespacePriority.Num());
+				for (int32 Idx = 0; Idx < NamespacePriority.Num(); ++Idx)
+				{
+					NamespaceOrder.Add(NamespacePriority[Idx], Idx);
+				}
+
+				Namespaces.StableSort([&](const FString& A, const FString& B)
+				{
+					const int32* IndexA = NamespaceOrder.Find(A);
+					const int32* IndexB = NamespaceOrder.Find(B);
+
+					if (IndexA && IndexB)
+					{
+						return *IndexA < *IndexB;
+					}
+
+					if (IndexA)
+					{
+						return true;
+					}
+
+					// Keep the original order.
+					return false;
+				});
+			}
+			
 			int32 TotalCount = 0;
 			
 			for (const FString& Namespace : Namespaces)

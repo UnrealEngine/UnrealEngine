@@ -128,6 +128,9 @@ public:
 		/** If namespaces included in FilterArgs.AdditionalNamespacesToInclude should be autocompleted. */
 		SLATE_ARGUMENT(bool, FullyQualifyFilteredNamespaces)
 
+		/** Set the namespace priority to use when sorting dropdown suggestions. */
+		SLATE_ARGUMENT(TArray<FString>, NamespaceSuggestionPriority)
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -165,6 +168,9 @@ public:
 
 	/** Set whether namespaces under FilterArgs.AdditionalNamespacesToInclude should autocomplete. */
 	NAMINGTOKENSUI_API void SetFullyQualifyFilteredNamespaces(bool bNewValue);
+
+	/** Set the namespace priority to use when sorting dropdown suggestions. */
+	NAMINGTOKENSUI_API void SetNamespaceSuggestionPriority(const TArray<FString>& InNamespaces);
 	
 	/** Provide contexts to naming token evaluation. */
 	NAMINGTOKENSUI_API void SetContexts(const TArray<UObject*>& InContexts);
@@ -259,6 +265,9 @@ private:
 
 	/** Contexts to provide to evaluation. */
 	TArray<TObjectPtr<UObject>> NamingTokenContexts;
+
+	/** A list prioritizing namespaces to show first in the dropdown. */
+	TArray<FString> NamespaceSuggestionPriority;
 	
 	/** Editable text widget. */
 	TSharedPtr<SMultiLineEditableText> EditableText;

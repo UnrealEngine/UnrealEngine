@@ -100,6 +100,10 @@ protected:
 	/** Set naming token filter args to use during token evaluation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	FNamingTokenFilterArgs FilterArgs;
+
+	/** A list prioritizing namespaces to show first in the dropdown. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior, meta = (EditCondition="bEnableSuggestionDropdown", EditConditionHides, DisplayAfter=bFullyQualifyFilteredNamespaces))
+	TArray<FString> NamespaceSuggestionPriority;
 	
 	/** If the dropdown suggestion box should be enabled. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Behavior)
