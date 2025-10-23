@@ -1006,7 +1006,7 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL_EXPR(UserData);
 	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Archetype DNA is valid", DNAReader);
 	// Map vertices by creating map from skeletal mesh user asset.
 	TSharedPtr<FDNAToSkelMeshMap> FaceArchetypeDnaToSkelMeshMap = TSharedPtr<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceArchetypeMesh));
@@ -1060,7 +1060,7 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL_EXPR(UserData);
 	DNAAsset = Cast<UDNAAsset>(UserData);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
 
 	// Map joints explicitly.
@@ -1143,7 +1143,7 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL_EXPR(UserData);
 	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Archetype DNA is valid", DNAReader);
 	// Map vertices by creating map from skeletal mesh user asset.
 	TSharedPtr<FDNAToSkelMeshMap> BodyArchetypeDnaToSkelMeshMap = TSharedPtr<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyArchetypeMesh));
@@ -1198,7 +1198,7 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL_EXPR(UserData);
 	DNAAsset = Cast<UDNAAsset>(UserData);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
 
 	UTEST_EQUAL("DNA number of LODs", DNAReader->GetLODCount(), UpdatedDNAReader->GetLODCount());

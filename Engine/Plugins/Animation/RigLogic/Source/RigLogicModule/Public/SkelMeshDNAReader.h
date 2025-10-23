@@ -10,6 +10,7 @@
 #include "HAL/FileManager.h"
 #include "Serialization/Archive.h"
 #include "UObject/NoExportTypes.h"
+#include "DNAReaderAdapter.h"
 
 #define UE_API RIGLOGICMODULE_API
 
@@ -17,7 +18,8 @@ class UDNAAsset;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkelMeshDNAReader, Log, All);
 
-class FSkelMeshDNAReader: public IDNAReader
+
+class UE_DEPRECATED(5.8, "FSkelMeshDNAReader is obsolete and will be removed. FDNAReader can be used instead. Delete any usages.") FSkelMeshDNAReader: public IDNAReader
 {
 public:
 	UE_API explicit FSkelMeshDNAReader(UDNAAsset* DNAAsset);
@@ -186,17 +188,11 @@ public:
 	UE_API void Unload(EDNADataLayer /*unused*/) override;
 
 private:
-	UE_API dna::Reader* Unwrap() const override;
+	UE_API dna::Reader* Unwrap() const override { return nullptr; };
 
 private:
-	/** Both BehaviorReader and GeometryReader are StreamReaders from DNAAsset
-	  * split out into run-time and in-editor parts from a full DNA that is either:
-	  * 1) imported manually into SkeletalMesh asset through ContentBrowser
-	  *	2) overwritten by GeneSplicer (GeneSplicerDNAReader) in a transient SkeletalMesh copy
-	  * They both just borrow DNAAsset's readers and are not owned by SkelMeshDNAReader
-	 **/
-	TSharedPtr<IDNAReader> BehaviorReader = nullptr;
-	TSharedPtr<IDNAReader> GeometryReader = nullptr;
+	
+	TSharedPtr<IDNAReader> DNAReader = nullptr;
 };
 
 #undef UE_API

@@ -1518,13 +1518,9 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 							});
 			FDNACalibSetLODsCommand SetLODsCommand{ LODsToSet };
 
-			TSharedPtr<FDNACalibDNAReader> OutputDNABehaviourReader = MakeShared<FDNACalibDNAReader>(DNAAsset->GetBehaviorReader().Get());
-			SetLODsCommand.Run(OutputDNABehaviourReader.Get());
-			DNAAsset->SetBehaviorReader(OutputDNABehaviourReader);
-
-			TSharedPtr<FDNACalibDNAReader> OutputDNAGeometryReader = MakeShared<FDNACalibDNAReader>(DNAAsset->GetGeometryReader().Get());
-			SetLODsCommand.Run(OutputDNAGeometryReader.Get());
-			DNAAsset->SetGeometryReader(OutputDNAGeometryReader);
+			TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAAsset->GetDNAReader().Get());
+			SetLODsCommand.Run(OutputDNAReader.Get());
+			DNAAsset->SetDNAReader(OutputDNAReader);
 		}
 
 		// Finally remove the LODs from the skeletal mesh

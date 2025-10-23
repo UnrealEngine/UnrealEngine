@@ -141,7 +141,7 @@ void FRigUnit_RigLogic_Data::MapInputCurveIndices(const URigHierarchy* InHierarc
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapInputCurveIndices);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint32 ControlCount = DNABehavior->GetRawControlCount();
 	InputCurveIndices.Reset(ControlCount);
 	for (uint32_t ControlIndex = 0; ControlIndex < ControlCount; ++ControlIndex)
@@ -163,7 +163,7 @@ void FRigUnit_RigLogic_Data::MapNeuralNetMaskCurveIndices(const URigHierarchy* I
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapInputCurveIndices);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint16 NeuralNetworkCount = DNABehavior->GetNeuralNetworkCount();
 	NeuralNetMaskCurveIndices.SetNum(NeuralNetworkCount);
 
@@ -191,7 +191,7 @@ void FRigUnit_RigLogic_Data::MapJoints(const URigHierarchy* Hierarchy)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapJoints);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint16 JointCount = DNABehavior->GetJointCount();
 	HierarchyBoneIndices.Reset(JointCount);
 	for (uint16 JointIndex = 0; JointIndex < JointCount ; ++JointIndex)
@@ -208,7 +208,7 @@ void FRigUnit_RigLogic_Data::MapDriverJoints(const URigHierarchy* Hierarchy)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapDriverJoints);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 
 	auto FindJointIndex = [DNABehavior](const FString& JointName)
 		{
@@ -285,7 +285,7 @@ void FRigUnit_RigLogic_Data::MapMorphTargets(const URigHierarchy* InHierarchy)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapMorphTargets);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint16 LODCount = DNABehavior->GetLODCount();
 
 	MorphTargetCurveIndices.Reset();
@@ -320,7 +320,7 @@ void FRigUnit_RigLogic_Data::MapMaskMultipliers(const URigHierarchy* InHierarchy
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapMaskMultipliers);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint16 LODCount = DNABehavior->GetLODCount();
 	CurveElementIndicesForAnimMaps.Reset();
 	CurveElementIndicesForAnimMaps.AddDefaulted(LODCount);

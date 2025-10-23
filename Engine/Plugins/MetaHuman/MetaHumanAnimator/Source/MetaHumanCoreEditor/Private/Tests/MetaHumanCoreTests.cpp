@@ -120,11 +120,6 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 							UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Asset '%s' has %d source files in its DNAAsset user data. This needs to be removed"), *AssetData.PackageName.ToString(), SourceFileCount);
 						}
 					}
-
-					if (!DNAAsset->DnaFileName.IsEmpty())
-					{
-						UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Asset '%s' has DNAAsset user data set with DNA File Name '%s'. This needs to be removed"), *AssetData.PackageName.ToString(), *DNAAsset->DnaFileName);
-					}
 				}
 			}
 		}

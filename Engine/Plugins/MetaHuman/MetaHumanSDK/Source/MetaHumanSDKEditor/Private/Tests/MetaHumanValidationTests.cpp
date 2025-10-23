@@ -1351,36 +1351,32 @@ bool FValidateMetaHumanCommand::Update()
 
 			UDNAAsset* DNAAsset = Cast<UDNAAsset>(FaceSkelMesh->GetAssetUserData<UDNAAsset>());
 			TEST_NOT_NULL(GetTestName(TEXT("DNA Asset")), DNAAsset);
-			TEST_TRUE(GetTestName(TEXT("DNA Asset Filename")), DNAAsset->DnaFileName.IsEmpty());
 			TEST_NULL(GetTestName(TEXT("DNA Asset Asset Import Data")), DNAAsset->AssetImportData.Get());
 			TEST_FALSE(GetTestName(TEXT("DNA Asset bKeepDNAAfterInitialization")), DNAAsset->bKeepDNAAfterInitialization);
 			TEST_TRUE(GetTestName(TEXT("DNA Asset Has Body Type Index")), DNAAsset->MetaData.Contains(TEXT("BodyTypeIndex")));
 
 			const int32 BodyTypeIndex = FCString::Atoi(*DNAAsset->MetaData[TEXT("BodyTypeIndex")]);
 
-			TSharedPtr<IDNAReader> BehaviourReader = DNAAsset->GetBehaviorReader();
-			TSharedPtr<IDNAReader> GeometryReader = DNAAsset->GetGeometryReader();
+			TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 
 			// Verify fields in the DNA's Descriptor Header
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Name")), BehaviourReader->GetName(), MetaHumanName);
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Age")), BehaviourReader->GetAge(), 0);
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Archetype")), BehaviourReader->GetArchetype(), EArchetype::Other);
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Gender")), BehaviourReader->GetGender(), TestUtils::GetGenderFromIndex(BodyTypeIndex));
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor")), BehaviourReader->GetMetaDataCount(), 0);
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Name")), DNAReader->GetName(), MetaHumanName);
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Age")), DNAReader->GetAge(), 0);
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Archetype")), DNAReader->GetArchetype(), EArchetype::Other);
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor Gender")), DNAReader->GetGender(), TestUtils::GetGenderFromIndex(BodyTypeIndex));
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset Descriptor")), DNAReader->GetMetaDataCount(), 0);
 
 			// Both readers should be valid, but the Geometry part should be mostly empty
-			TEST_NOT_NULL(GetTestName(TEXT("DNA Asset Behaviour")), BehaviourReader.Get());
-			TEST_NOT_NULL(GetTestName(TEXT("DNA Asset Geometry")), GeometryReader.Get());
+			TEST_NOT_NULL(GetTestName(TEXT("DNA Asset")), DNAReader.Get());
 
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset Behaviour Num LODs")), BehaviourReader->GetLODCount(), FaceSkelMesh->GetLODNum());
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset Geometry Num LODs")), GeometryReader->GetLODCount(), 0);
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset Num LODs")), DNAReader->GetLODCount(), FaceSkelMesh->GetLODNum());
 
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset File Behaviour Generation")), BehaviourReader->GetFileFormatGeneration(), 2);
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset File Behaviour Version")), BehaviourReader->GetFileFormatVersion(), 1);
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset File Generation")), DNAReader->GetFileFormatGeneration(), 2);
+			TEST_EQUAL(GetTestName(TEXT("DNA Asset File Version")), DNAReader->GetFileFormatVersion(), 1);
 
 			// TODO: See if Greater Equal is a valid test here: https://jira.it.epicgames.com/browse/MH-12329
 			const TArray<UMorphTarget*>& FaceSkelMeshMorphTargets = FaceSkelMesh->GetMorphTargets();
-			TEST_GREATER_EQUAL(GetTestName(TEXT("DNA Asset File Behaviour Blend Shapes")), BehaviourReader->GetMeshBlendShapeChannelMappingCount(), FaceSkelMeshMorphTargets.Num());
+			TEST_GREATER_EQUAL(GetTestName(TEXT("DNA Asset File Blend Shapes")), DNAReader->GetMeshBlendShapeChannelMappingCount(), FaceSkelMeshMorphTargets.Num());
 
 			if (!FaceSkelMeshMorphTargets.IsEmpty())
 			{
@@ -1388,11 +1384,11 @@ bool FValidateMetaHumanCommand::Update()
 
 				// Collect the DNA blend shape names in a set for quick access
 				TSet<FString> DNABlendShapes;
-				for (uint16 BlendShapeMappingIndex = 0; BlendShapeMappingIndex < BehaviourReader->GetMeshBlendShapeChannelMappingCount(); ++BlendShapeMappingIndex)
+				for (uint16 BlendShapeMappingIndex = 0; BlendShapeMappingIndex < DNAReader->GetMeshBlendShapeChannelMappingCount(); ++BlendShapeMappingIndex)
 				{
-					const FMeshBlendShapeChannelMapping BlendShapeChannelMapping = BehaviourReader->GetMeshBlendShapeChannelMapping(BlendShapeMappingIndex);
-					const FString MeshName = BehaviourReader->GetMeshName(BlendShapeChannelMapping.MeshIndex);
-					const FString BlendShapeName = BehaviourReader->GetBlendShapeChannelName(BlendShapeChannelMapping.BlendShapeChannelIndex);
+					const FMeshBlendShapeChannelMapping BlendShapeChannelMapping = DNAReader->GetMeshBlendShapeChannelMapping(BlendShapeMappingIndex);
+					const FString MeshName = DNAReader->GetMeshName(BlendShapeChannelMapping.MeshIndex);
+					const FString BlendShapeName = DNAReader->GetBlendShapeChannelName(BlendShapeChannelMapping.BlendShapeChannelIndex);
 					DNABlendShapes.Add(FString::Format(TEXT("{0}__{1}"), {MeshName, BlendShapeName}));
 				}
 
@@ -1417,14 +1413,12 @@ bool FValidateMetaHumanCommand::Update()
 
 			// Advanced DNA Tests
 
-			TEST_EQUAL(GetTestName(TEXT("DNA Asset File Geometry Blend Shapes")), GeometryReader->GetMeshBlendShapeChannelMappingCount(), 0);
+			TEST_GREATER(GetTestName(TEXT("DNA has GUI Controls")), DNAReader->GetGUIControlCount(), 0);
+			TEST_GREATER(GetTestName(TEXT("DNA has Raw Controls")), DNAReader->GetRawControlCount(), 0);
 
-			TEST_GREATER(GetTestName(TEXT("DNA has GUI Controls")), BehaviourReader->GetGUIControlCount(), 0);
-			TEST_GREATER(GetTestName(TEXT("DNA has Raw Controls")), BehaviourReader->GetRawControlCount(), 0);
-
-			for (uint16 RawControlIndex = 0; RawControlIndex < BehaviourReader->GetRawControlCount(); ++RawControlIndex)
+			for (uint16 RawControlIndex = 0; RawControlIndex < DNAReader->GetRawControlCount(); ++RawControlIndex)
 			{
-				FString RawControlName = BehaviourReader->GetRawControlName(RawControlIndex);
+				FString RawControlName = DNAReader->GetRawControlName(RawControlIndex);
 				RawControlName.ReplaceCharInline(TEXT('.'), TEXT('_'));
 
 				auto GetRawControlTestName = [&GetTestName, FaceSkeleton, &RawControlName](const FString& InBaseTestName)
@@ -1448,14 +1442,14 @@ bool FValidateMetaHumanCommand::Update()
 			TEST_FALSE(GetTestName(TEXT("Face Board ControlRig has controls")), FaceBoardControls.IsEmpty());
 
 			TSet<FString> GUIControls;
-			for (uint16 GUIControlIndex = 0; GUIControlIndex < BehaviourReader->GetGUIControlCount(); ++GUIControlIndex)
+			for (uint16 GUIControlIndex = 0; GUIControlIndex < DNAReader->GetGUIControlCount(); ++GUIControlIndex)
 			{
-				GUIControls.Add(BehaviourReader->GetGUIControlName(GUIControlIndex));
+				GUIControls.Add(DNAReader->GetGUIControlName(GUIControlIndex));
 			}
 
-			for (uint16 GUIControlIndex = 0; GUIControlIndex < BehaviourReader->GetGUIControlCount(); ++GUIControlIndex)
+			for (uint16 GUIControlIndex = 0; GUIControlIndex < DNAReader->GetGUIControlCount(); ++GUIControlIndex)
 			{
-				FString GUIControlFullName = BehaviourReader->GetGUIControlName(GUIControlIndex);
+				FString GUIControlFullName = DNAReader->GetGUIControlName(GUIControlIndex);
 
 				FString GUIControlName;
 				FString GUIControlHandle;
@@ -1497,9 +1491,9 @@ bool FValidateMetaHumanCommand::Update()
 				}
 			}
 
-			for (uint16 AnimatedMapIndex = 0; AnimatedMapIndex < BehaviourReader->GetAnimatedMapCount(); ++AnimatedMapIndex)
+			for (uint16 AnimatedMapIndex = 0; AnimatedMapIndex < DNAReader->GetAnimatedMapCount(); ++AnimatedMapIndex)
 			{
-				FString AnimatedMapName = BehaviourReader->GetAnimatedMapName(AnimatedMapIndex);
+				FString AnimatedMapName = DNAReader->GetAnimatedMapName(AnimatedMapIndex);
 				AnimatedMapName.ReplaceCharInline(TEXT('.'), TEXT('_'));
 
 				auto GetAnimatedMapTestName = [&GetTestName, FaceSkeleton, &AnimatedMapName](const FString& InBaseTestName)
@@ -1513,12 +1507,12 @@ bool FValidateMetaHumanCommand::Update()
 				TEST_FALSE(GetAnimatedMapTestName(TEXT("Curve is not of type Morph Target")), FaceSkeletonCurveMetadata->Type.bMorphtarget);
 			}
 
-			for (uint16 JointIndex = 0; JointIndex < BehaviourReader->GetJointCount(); ++JointIndex)
+			for (uint16 JointIndex = 0; JointIndex < DNAReader->GetJointCount(); ++JointIndex)
 			{
-				const uint16 ParentJointIndex = BehaviourReader->GetJointParentIndex(JointIndex);
+				const uint16 ParentJointIndex = DNAReader->GetJointParentIndex(JointIndex);
 
-				const FString JointName = BehaviourReader->GetJointName(JointIndex);
-				const FString ParentJointName = BehaviourReader->GetJointName(ParentJointIndex);
+				const FString JointName = DNAReader->GetJointName(JointIndex);
+				const FString ParentJointName = DNAReader->GetJointName(ParentJointIndex);
 
 				const FReferenceSkeleton& RefSkeleton = FaceSkeleton->GetReferenceSkeleton();
 				const TArray<FMeshBoneInfo>& RawMeshBoneInfo = RefSkeleton.GetRawRefBoneInfo();

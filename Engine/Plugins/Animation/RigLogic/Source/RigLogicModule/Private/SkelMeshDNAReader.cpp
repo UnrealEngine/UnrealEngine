@@ -17,459 +17,451 @@
 
 DEFINE_LOG_CATEGORY(LogSkelMeshDNAReader);
 
-FSkelMeshDNAReader::FSkelMeshDNAReader(UDNAAsset* DNAAsset) : GeometryReader{nullptr}
+FSkelMeshDNAReader::FSkelMeshDNAReader(UDNAAsset* DNAAsset) : DNAReader{nullptr}
 {
-	BehaviorReader = DNAAsset->GetBehaviorReader();
-#if WITH_EDITORONLY_DATA
-	GeometryReader = DNAAsset->GetGeometryReader();
-#endif
-}
-
-dna::Reader* FSkelMeshDNAReader::Unwrap() const
-{
-	return nullptr;  // Unused in SkelMeshDNAReader
+	DNAReader = DNAAsset->GetDNAReader();
 }
 
 /** HEADER READER **/
 uint16 FSkelMeshDNAReader::GetFileFormatGeneration() const
 {
-	return BehaviorReader->GetFileFormatGeneration();
+	return DNAReader->GetFileFormatGeneration();
 }
 
 uint16 FSkelMeshDNAReader::GetFileFormatVersion() const
 {
-	return BehaviorReader->GetFileFormatVersion();
+	return DNAReader->GetFileFormatVersion();
 }
 
 /** DESCRIPTOR READER **/
 
 FString FSkelMeshDNAReader::GetName() const
 {
-	return BehaviorReader->GetName();
+	return DNAReader->GetName();
 }
 
 EArchetype FSkelMeshDNAReader::GetArchetype() const
 {
-	return BehaviorReader->GetArchetype();
+	return DNAReader->GetArchetype();
 }
 
 EGender FSkelMeshDNAReader::GetGender() const
 {
-	return BehaviorReader->GetGender();
+	return DNAReader->GetGender();
 }
 
 uint16 FSkelMeshDNAReader::GetAge() const
 {
-	return BehaviorReader->GetAge();
+	return DNAReader->GetAge();
 }
 
 uint32 FSkelMeshDNAReader::GetMetaDataCount() const
 {
-	return BehaviorReader->GetMetaDataCount();
+	return DNAReader->GetMetaDataCount();
 }
 
 FString FSkelMeshDNAReader::GetMetaDataKey(uint32 Index) const
 {
-	return BehaviorReader->GetMetaDataKey(Index);
+	return DNAReader->GetMetaDataKey(Index);
 }
 
 FString FSkelMeshDNAReader::GetMetaDataValue(const FString& Key) const
 {
-	return BehaviorReader->GetMetaDataValue(Key);
+	return DNAReader->GetMetaDataValue(Key);
 }
 
 ETranslationUnit FSkelMeshDNAReader::GetTranslationUnit() const
 {
-	return BehaviorReader->GetTranslationUnit();
+	return DNAReader->GetTranslationUnit();
 }
 
 ERotationUnit FSkelMeshDNAReader::GetRotationUnit() const
 {
-	return BehaviorReader->GetRotationUnit();
+	return DNAReader->GetRotationUnit();
 }
 
 FCoordinateSystem FSkelMeshDNAReader::GetCoordinateSystem() const
 {
-	return BehaviorReader->GetCoordinateSystem();
+	return DNAReader->GetCoordinateSystem();
 }
 
 uint16 FSkelMeshDNAReader::GetLODCount() const
 {
-	return BehaviorReader->GetLODCount();
+	return DNAReader->GetLODCount();
 }
 
 uint16 FSkelMeshDNAReader::GetDBMaxLOD() const
 {
-	return BehaviorReader->GetDBMaxLOD();
+	return DNAReader->GetDBMaxLOD();
 }
 
 FString FSkelMeshDNAReader::GetDBComplexity() const
 {
-	return BehaviorReader->GetDBComplexity();
+	return DNAReader->GetDBComplexity();
 }
 
 FString FSkelMeshDNAReader::GetDBName() const
 {
-	return BehaviorReader->GetDBName();
+	return DNAReader->GetDBName();
 }
 
 /** DEFINITION READER **/
 
 uint16 FSkelMeshDNAReader::GetGUIControlCount() const
 {
-	return BehaviorReader->GetGUIControlCount();
+	return DNAReader->GetGUIControlCount();
 }
 
 FString FSkelMeshDNAReader::GetGUIControlName(uint16 Index) const
 {
-	return BehaviorReader->GetGUIControlName(Index);
+	return DNAReader->GetGUIControlName(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetRawControlCount() const
 {
-	return BehaviorReader->GetRawControlCount();
+	return DNAReader->GetRawControlCount();
 }
 
 FString FSkelMeshDNAReader::GetRawControlName(uint16 Index) const
 {
-	return BehaviorReader->GetRawControlName(Index);
+	return DNAReader->GetRawControlName(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetJointCount() const
 {
-	return BehaviorReader->GetJointCount();
+	return DNAReader->GetJointCount();
 }
 
 FString FSkelMeshDNAReader::GetJointName(uint16 Index) const
 {
-	return BehaviorReader->GetJointName(Index);
+	return DNAReader->GetJointName(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetJointIndexListCount() const
 {
-	return BehaviorReader->GetJointIndexListCount();
+	return DNAReader->GetJointIndexListCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetJointIndicesForLOD(uint16 LOD) const
 {
-	return BehaviorReader->GetJointIndicesForLOD(LOD);
+	return DNAReader->GetJointIndicesForLOD(LOD);
 }
 
 uint16 FSkelMeshDNAReader::GetBlendShapeChannelCount() const
 {
-	return BehaviorReader->GetBlendShapeChannelCount();
+	return DNAReader->GetBlendShapeChannelCount();
 }
 
 FString FSkelMeshDNAReader::GetBlendShapeChannelName(uint16 Index) const
 {
-	return BehaviorReader->GetBlendShapeChannelName(Index);
+	return DNAReader->GetBlendShapeChannelName(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetBlendShapeChannelIndexListCount() const
 {
-	return BehaviorReader->GetBlendShapeChannelIndexListCount();
+	return DNAReader->GetBlendShapeChannelIndexListCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetBlendShapeChannelIndicesForLOD(uint16 LOD) const
 {
-	return BehaviorReader->GetBlendShapeChannelIndicesForLOD(LOD);
+	return DNAReader->GetBlendShapeChannelIndicesForLOD(LOD);
 }
 
 uint16 FSkelMeshDNAReader::GetAnimatedMapCount() const
 {
-	return BehaviorReader->GetAnimatedMapCount();
+	return DNAReader->GetAnimatedMapCount();
 }
 
 FString FSkelMeshDNAReader::GetAnimatedMapName(uint16 Index) const
 {
-	return BehaviorReader->GetAnimatedMapName(Index);
+	return DNAReader->GetAnimatedMapName(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetAnimatedMapIndexListCount() const
 {
-	return BehaviorReader->GetAnimatedMapIndexListCount();
+	return DNAReader->GetAnimatedMapIndexListCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetAnimatedMapIndicesForLOD(uint16 LOD) const
 {
-	return BehaviorReader->GetAnimatedMapIndicesForLOD(LOD);
+	return DNAReader->GetAnimatedMapIndicesForLOD(LOD);
 }
 
 uint16 FSkelMeshDNAReader::GetMeshCount() const
 {
-	return BehaviorReader->GetMeshCount();
+	return DNAReader->GetMeshCount();
 }
 
 FString FSkelMeshDNAReader::GetMeshName(uint16 Index) const
 {
-	return BehaviorReader->GetMeshName(Index);
+	return DNAReader->GetMeshName(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetMeshIndexListCount() const
 {
-	return BehaviorReader->GetMeshIndexListCount();
+	return DNAReader->GetMeshIndexListCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetMeshIndicesForLOD(uint16 LOD) const
 {
-	return BehaviorReader->GetMeshIndicesForLOD(LOD);
+	return DNAReader->GetMeshIndicesForLOD(LOD);
 }
 
 uint16 FSkelMeshDNAReader::GetMeshBlendShapeChannelMappingCount() const
 {
-	return BehaviorReader->GetMeshBlendShapeChannelMappingCount();
+	return DNAReader->GetMeshBlendShapeChannelMappingCount();
 }
 
 FMeshBlendShapeChannelMapping FSkelMeshDNAReader::GetMeshBlendShapeChannelMapping(uint16 Index) const
 {
-	return BehaviorReader->GetMeshBlendShapeChannelMapping(Index);
+	return DNAReader->GetMeshBlendShapeChannelMapping(Index);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetMeshBlendShapeChannelMappingIndicesForLOD(uint16 LOD) const
 {
-	return BehaviorReader->GetMeshBlendShapeChannelMappingIndicesForLOD(LOD);
+	return DNAReader->GetMeshBlendShapeChannelMappingIndicesForLOD(LOD);
 }
 
 FVector FSkelMeshDNAReader::GetNeutralJointTranslation(uint16 Index) const
 {
-	return BehaviorReader->GetNeutralJointTranslation(Index);
+	return DNAReader->GetNeutralJointTranslation(Index);
 }
 
 FVector FSkelMeshDNAReader::GetNeutralJointRotation(uint16 Index) const
 {
-	return BehaviorReader->GetNeutralJointRotation(Index);
+	return DNAReader->GetNeutralJointRotation(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetJointParentIndex(uint16 Index) const
 {
-	return BehaviorReader->GetJointParentIndex(Index);
+	return DNAReader->GetJointParentIndex(Index);
 }
 
 /** BEHAVIOR READER **/
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetGUIToRawInputIndices() const
 {
-	return BehaviorReader->GetGUIToRawInputIndices();
+	return DNAReader->GetGUIToRawInputIndices();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetGUIToRawOutputIndices() const
 {
-	return BehaviorReader->GetGUIToRawOutputIndices();
+	return DNAReader->GetGUIToRawOutputIndices();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetGUIToRawFromValues() const
 {
-	return BehaviorReader->GetGUIToRawFromValues();
+	return DNAReader->GetGUIToRawFromValues();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetGUIToRawToValues() const
 {
-	return  BehaviorReader->GetGUIToRawToValues();
+	return  DNAReader->GetGUIToRawToValues();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetGUIToRawSlopeValues() const
 {
-	return BehaviorReader->GetGUIToRawSlopeValues();
+	return DNAReader->GetGUIToRawSlopeValues();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetGUIToRawCutValues() const
 {
-	return BehaviorReader->GetGUIToRawCutValues();
+	return DNAReader->GetGUIToRawCutValues();
 }
 
 uint16 FSkelMeshDNAReader::GetPSDCount() const
 {
-	return BehaviorReader->GetPSDCount();
+	return DNAReader->GetPSDCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetPSDRowIndices() const
 {
-	return BehaviorReader->GetPSDRowIndices();
+	return DNAReader->GetPSDRowIndices();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetPSDColumnIndices() const
 {
-	return BehaviorReader->GetPSDColumnIndices();
+	return DNAReader->GetPSDColumnIndices();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetPSDValues() const
 {
-	return BehaviorReader->GetPSDValues();
+	return DNAReader->GetPSDValues();
 }
 
 uint16 FSkelMeshDNAReader::GetJointRowCount() const
 {
-	return BehaviorReader->GetJointRowCount();
+	return DNAReader->GetJointRowCount();
 }
 
 uint16 FSkelMeshDNAReader::GetJointColumnCount() const
 {
-	return BehaviorReader->GetJointColumnCount();
+	return DNAReader->GetJointColumnCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetJointGroupJointIndices(uint16 JointGroupIndex) const
 {
-	return BehaviorReader->GetJointGroupJointIndices(JointGroupIndex);
+	return DNAReader->GetJointGroupJointIndices(JointGroupIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetJointVariableAttributeIndices(uint16 LOD) const
 {
-	return BehaviorReader->GetJointVariableAttributeIndices(LOD);
+	return DNAReader->GetJointVariableAttributeIndices(LOD);
 }
 
 uint16 FSkelMeshDNAReader::GetJointGroupCount() const
 {
-	return BehaviorReader->GetJointGroupCount();
+	return DNAReader->GetJointGroupCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetJointGroupLODs(uint16 JointGroupIndex) const
 {
-	return BehaviorReader->GetJointGroupLODs(JointGroupIndex);
+	return DNAReader->GetJointGroupLODs(JointGroupIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetJointGroupInputIndices(uint16 JointGroupIndex) const
 {
-	return BehaviorReader->GetJointGroupInputIndices(JointGroupIndex);
+	return DNAReader->GetJointGroupInputIndices(JointGroupIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetJointGroupOutputIndices(uint16 JointGroupIndex) const
 {
-	return BehaviorReader->GetJointGroupOutputIndices(JointGroupIndex);
+	return DNAReader->GetJointGroupOutputIndices(JointGroupIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetJointGroupValues(uint16 JointGroupIndex) const
 {
-	return BehaviorReader->GetJointGroupValues(JointGroupIndex);
+	return DNAReader->GetJointGroupValues(JointGroupIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetBlendShapeChannelLODs() const
 {
-	return BehaviorReader->GetBlendShapeChannelLODs();
+	return DNAReader->GetBlendShapeChannelLODs();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetBlendShapeChannelInputIndices() const
 {
-	return BehaviorReader->GetBlendShapeChannelInputIndices();
+	return DNAReader->GetBlendShapeChannelInputIndices();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetBlendShapeChannelOutputIndices() const
 {
-	return BehaviorReader->GetBlendShapeChannelOutputIndices();
+	return DNAReader->GetBlendShapeChannelOutputIndices();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetAnimatedMapLODs() const
 {
-	return BehaviorReader->GetAnimatedMapLODs();
+	return DNAReader->GetAnimatedMapLODs();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetAnimatedMapInputIndices() const
 {
-	return BehaviorReader->GetAnimatedMapInputIndices();
+	return DNAReader->GetAnimatedMapInputIndices();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetAnimatedMapOutputIndices() const
 {
-	return BehaviorReader->GetAnimatedMapOutputIndices();
+	return DNAReader->GetAnimatedMapOutputIndices();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetAnimatedMapFromValues() const
 {
-	return BehaviorReader->GetAnimatedMapFromValues();
+	return DNAReader->GetAnimatedMapFromValues();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetAnimatedMapToValues() const
 {
-	return BehaviorReader->GetAnimatedMapToValues();
+	return DNAReader->GetAnimatedMapToValues();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetAnimatedMapSlopeValues() const
 {
-	return BehaviorReader->GetAnimatedMapSlopeValues();
+	return DNAReader->GetAnimatedMapSlopeValues();
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetAnimatedMapCutValues() const
 {
-	return BehaviorReader->GetAnimatedMapCutValues();
+	return DNAReader->GetAnimatedMapCutValues();
 }
 
 /** GEOMETRY READER **/
 uint32 FSkelMeshDNAReader::GetVertexPositionCount(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexPositionCount(MeshIndex);
+		return DNAReader->GetVertexPositionCount(MeshIndex);
 	}
 	return {};
 }
 
 FVector FSkelMeshDNAReader::GetVertexPosition(uint16 MeshIndex, uint32 PositionIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexPosition(MeshIndex, PositionIndex);
+		return DNAReader->GetVertexPosition(MeshIndex, PositionIndex);
 	}
 	return {};
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetVertexPositionXs(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexPositionXs(MeshIndex);
+		return DNAReader->GetVertexPositionXs(MeshIndex);
 	}
 	return {};
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetVertexPositionYs(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexPositionYs(MeshIndex);
+		return DNAReader->GetVertexPositionYs(MeshIndex);
 	}
 	return {};
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetVertexPositionZs(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexPositionZs(MeshIndex);
+		return DNAReader->GetVertexPositionZs(MeshIndex);
 	}
 	return {};
 }
 
 uint32 FSkelMeshDNAReader::GetVertexTextureCoordinateCount(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexTextureCoordinateCount(MeshIndex);
+		return DNAReader->GetVertexTextureCoordinateCount(MeshIndex);
 	}
 	return {};
 }
 
 FTextureCoordinate FSkelMeshDNAReader::GetVertexTextureCoordinate(uint16 MeshIndex, uint32 TextureCoordinateIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexTextureCoordinate(MeshIndex, TextureCoordinateIndex);
+		return DNAReader->GetVertexTextureCoordinate(MeshIndex, TextureCoordinateIndex);
 	}
 	return {};
 }
 
 uint32 FSkelMeshDNAReader::GetVertexNormalCount(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexNormalCount(MeshIndex);
+		return DNAReader->GetVertexNormalCount(MeshIndex);
 	}
 	return {};
 }
 
 FVector FSkelMeshDNAReader::GetVertexNormal(uint16 MeshIndex, uint32 NormalIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexNormal(MeshIndex, NormalIndex);
+		return DNAReader->GetVertexNormal(MeshIndex, NormalIndex);
 	}
 	return {};
 }
@@ -477,9 +469,9 @@ FVector FSkelMeshDNAReader::GetVertexNormal(uint16 MeshIndex, uint32 NormalIndex
 /* not needed for gene splicer */
 uint32 FSkelMeshDNAReader::GetVertexLayoutCount(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexLayoutCount(MeshIndex);
+		return DNAReader->GetVertexLayoutCount(MeshIndex);
 	}
 	return {};
 }
@@ -487,9 +479,9 @@ uint32 FSkelMeshDNAReader::GetVertexLayoutCount(uint16 MeshIndex) const
 /* not needed for gene splicer */
 FVertexLayout FSkelMeshDNAReader::GetVertexLayout(uint16 MeshIndex, uint32 VertexIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetVertexLayout(MeshIndex, VertexIndex);
+		return DNAReader->GetVertexLayout(MeshIndex, VertexIndex);
 	}
 	return {};
 }
@@ -497,9 +489,9 @@ FVertexLayout FSkelMeshDNAReader::GetVertexLayout(uint16 MeshIndex, uint32 Verte
 /* not needed for gene splicer */
 uint32 FSkelMeshDNAReader::GetFaceCount(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetFaceCount(MeshIndex);
+		return DNAReader->GetFaceCount(MeshIndex);
 	}
 	return {};
 }
@@ -507,117 +499,117 @@ uint32 FSkelMeshDNAReader::GetFaceCount(uint16 MeshIndex) const
 /* not needed for gene splicer */
 TArrayView<const uint32> FSkelMeshDNAReader::GetFaceVertexLayoutIndices(uint16 MeshIndex, uint32 FaceIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetFaceVertexLayoutIndices(MeshIndex, FaceIndex);
+		return DNAReader->GetFaceVertexLayoutIndices(MeshIndex, FaceIndex);
 	}
 	return {};
 }
 
 uint16 FSkelMeshDNAReader::GetMaximumInfluencePerVertex(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetMaximumInfluencePerVertex(MeshIndex);
+		return DNAReader->GetMaximumInfluencePerVertex(MeshIndex);
 	}
 	return {};
 }
 
 uint32 FSkelMeshDNAReader::GetSkinWeightsCount(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetSkinWeightsCount(MeshIndex);
+		return DNAReader->GetSkinWeightsCount(MeshIndex);
 	}
 	return {};
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetSkinWeightsValues(uint16 MeshIndex, uint32 VertexIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetSkinWeightsValues(MeshIndex, VertexIndex);
+		return DNAReader->GetSkinWeightsValues(MeshIndex, VertexIndex);
 	}
 	return {};
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetSkinWeightsJointIndices(uint16 MeshIndex, uint32 VertexIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetSkinWeightsJointIndices(MeshIndex, VertexIndex);
+		return DNAReader->GetSkinWeightsJointIndices(MeshIndex, VertexIndex);
 	}
 	return {};
 }
 
 uint16 FSkelMeshDNAReader::GetBlendShapeTargetCount(uint16 MeshIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeTargetCount(MeshIndex);
+		return DNAReader->GetBlendShapeTargetCount(MeshIndex);
 	}
 	return {};
 }
 
 uint16 FSkelMeshDNAReader::GetBlendShapeChannelIndex(uint16 MeshIndex, uint16 BlendShapeTargetIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeChannelIndex(MeshIndex, BlendShapeTargetIndex);
+		return DNAReader->GetBlendShapeChannelIndex(MeshIndex, BlendShapeTargetIndex);
 	}
 	return {};
 }
 
 uint32 FSkelMeshDNAReader::GetBlendShapeTargetDeltaCount(uint16 MeshIndex, uint16 BlendShapeIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeTargetDeltaCount(MeshIndex, BlendShapeIndex);
+		return DNAReader->GetBlendShapeTargetDeltaCount(MeshIndex, BlendShapeIndex);
 	}
 	return {};
 }
 
 FVector FSkelMeshDNAReader::GetBlendShapeTargetDelta(uint16 MeshIndex, uint16 BlendShapeIndex, uint32 DeltaIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeTargetDelta(MeshIndex, BlendShapeIndex, DeltaIndex);
+		return DNAReader->GetBlendShapeTargetDelta(MeshIndex, BlendShapeIndex, DeltaIndex);
 	}
 	return {};
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetBlendShapeTargetDeltaXs(uint16 MeshIndex, uint16 BlendShapeTargetIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeTargetDeltaXs(MeshIndex, BlendShapeTargetIndex);
+		return DNAReader->GetBlendShapeTargetDeltaXs(MeshIndex, BlendShapeTargetIndex);
 	}
 	return {};
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetBlendShapeTargetDeltaYs(uint16 MeshIndex, uint16 BlendShapeTargetIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeTargetDeltaYs(MeshIndex, BlendShapeTargetIndex);
+		return DNAReader->GetBlendShapeTargetDeltaYs(MeshIndex, BlendShapeTargetIndex);
 	}
 	return {};
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetBlendShapeTargetDeltaZs(uint16 MeshIndex, uint16 BlendShapeTargetIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeTargetDeltaZs(MeshIndex, BlendShapeTargetIndex);
+		return DNAReader->GetBlendShapeTargetDeltaZs(MeshIndex, BlendShapeTargetIndex);
 	}
 	return {};
 }
 
 TArrayView<const uint32> FSkelMeshDNAReader::GetBlendShapeTargetVertexIndices(uint16 MeshIndex, uint16 BlendShapeIndex) const
 {
-	if (GeometryReader)
+	if (DNAReader)
 	{
-		return GeometryReader->GetBlendShapeTargetVertexIndices(MeshIndex, BlendShapeIndex);
+		return DNAReader->GetBlendShapeTargetVertexIndices(MeshIndex, BlendShapeIndex);
 	}
 	return {};
 }
@@ -625,277 +617,277 @@ TArrayView<const uint32> FSkelMeshDNAReader::GetBlendShapeTargetVertexIndices(ui
 /** MACHINE LEARNED BEHAVIOR READER **/
 uint16 FSkelMeshDNAReader::GetMLControlCount() const
 {
-	return BehaviorReader->GetMLControlCount();
+	return DNAReader->GetMLControlCount();
 }
 
 FString FSkelMeshDNAReader::GetMLControlName(uint16 Index) const
 {
-	return BehaviorReader->GetMLControlName(Index);
+	return DNAReader->GetMLControlName(Index);
 }
 
 uint16 FSkelMeshDNAReader::GetNeuralNetworkCount() const
 {
-	return BehaviorReader->GetNeuralNetworkCount();
+	return DNAReader->GetNeuralNetworkCount();
 }
 
 uint16 FSkelMeshDNAReader::GetNeuralNetworkIndexListCount() const
 {
-	return BehaviorReader->GetNeuralNetworkIndexListCount();
+	return DNAReader->GetNeuralNetworkIndexListCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetNeuralNetworkIndicesForLOD(uint16 LOD) const
 {
-	return BehaviorReader->GetNeuralNetworkIndicesForLOD(LOD);
+	return DNAReader->GetNeuralNetworkIndicesForLOD(LOD);
 }
 
 uint16 FSkelMeshDNAReader::GetMeshRegionCount(uint16 MeshIndex) const
 {
-	return BehaviorReader->GetMeshRegionCount(MeshIndex);
+	return DNAReader->GetMeshRegionCount(MeshIndex);
 }
 
 FString FSkelMeshDNAReader::GetMeshRegionName(uint16 MeshIndex, uint16 RegionIndex) const
 {
-	return BehaviorReader->GetMeshRegionName(MeshIndex, RegionIndex);
+	return DNAReader->GetMeshRegionName(MeshIndex, RegionIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetNeuralNetworkIndicesForMeshRegion(uint16 MeshIndex, uint16 RegionIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkIndicesForMeshRegion(MeshIndex, RegionIndex);
+	return DNAReader->GetNeuralNetworkIndicesForMeshRegion(MeshIndex, RegionIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetNeuralNetworkInputIndices(uint16 NetIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkInputIndices(NetIndex);
+	return DNAReader->GetNeuralNetworkInputIndices(NetIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetNeuralNetworkOutputIndices(uint16 NetIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkOutputIndices(NetIndex);
+	return DNAReader->GetNeuralNetworkOutputIndices(NetIndex);
 }
 
 uint16 FSkelMeshDNAReader::GetNeuralNetworkLayerCount(uint16 NetIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkLayerCount(NetIndex);
+	return DNAReader->GetNeuralNetworkLayerCount(NetIndex);
 }
 
 EActivationFunction FSkelMeshDNAReader::GetNeuralNetworkLayerActivationFunction(uint16 NetIndex, uint16 LayerIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkLayerActivationFunction(NetIndex, LayerIndex);
+	return DNAReader->GetNeuralNetworkLayerActivationFunction(NetIndex, LayerIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetNeuralNetworkLayerActivationFunctionParameters(uint16 NetIndex, uint16 LayerIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkLayerActivationFunctionParameters(NetIndex, LayerIndex);
+	return DNAReader->GetNeuralNetworkLayerActivationFunctionParameters(NetIndex, LayerIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetNeuralNetworkLayerBiases(uint16 NetIndex, uint16 LayerIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkLayerBiases(NetIndex, LayerIndex);
+	return DNAReader->GetNeuralNetworkLayerBiases(NetIndex, LayerIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetNeuralNetworkLayerWeights(uint16 NetIndex, uint16 LayerIndex) const
 {
-	return BehaviorReader->GetNeuralNetworkLayerWeights(NetIndex, LayerIndex);
+	return DNAReader->GetNeuralNetworkLayerWeights(NetIndex, LayerIndex);
 }
 
 ETranslationRepresentation FSkelMeshDNAReader::GetJointTranslationRepresentation(uint16 JointIndex) const
 {
-	return BehaviorReader->GetJointTranslationRepresentation(JointIndex);
+	return DNAReader->GetJointTranslationRepresentation(JointIndex);
 }
 
 ERotationRepresentation FSkelMeshDNAReader::GetJointRotationRepresentation(uint16 JointIndex) const
 {
-	return BehaviorReader->GetJointRotationRepresentation(JointIndex);
+	return DNAReader->GetJointRotationRepresentation(JointIndex);
 }
 
 EScaleRepresentation FSkelMeshDNAReader::GetJointScaleRepresentation(uint16 JointIndex) const
 {
-	return BehaviorReader->GetJointScaleRepresentation(JointIndex);
+	return DNAReader->GetJointScaleRepresentation(JointIndex);
 }
 
 uint16 FSkelMeshDNAReader::GetRBFPoseCount() const
 {
-	return BehaviorReader->GetRBFPoseCount();
+	return DNAReader->GetRBFPoseCount();
 }
 
 FString FSkelMeshDNAReader::GetRBFPoseName(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseName(PoseIndex);
+	return DNAReader->GetRBFPoseName(PoseIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFPoseJointOutputIndices(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseJointOutputIndices(PoseIndex);
+	return DNAReader->GetRBFPoseJointOutputIndices(PoseIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFPoseBlendShapeChannelOutputIndices(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseBlendShapeChannelOutputIndices(PoseIndex);
+	return DNAReader->GetRBFPoseBlendShapeChannelOutputIndices(PoseIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFPoseAnimatedMapOutputIndices(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseAnimatedMapOutputIndices(PoseIndex);
+	return DNAReader->GetRBFPoseAnimatedMapOutputIndices(PoseIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetRBFPoseJointOutputValues(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseJointOutputValues(PoseIndex);
+	return DNAReader->GetRBFPoseJointOutputValues(PoseIndex);
 }
 
 float FSkelMeshDNAReader::GetRBFPoseScale(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseScale(PoseIndex);
+	return DNAReader->GetRBFPoseScale(PoseIndex);
 }
 
 uint16 FSkelMeshDNAReader::GetRBFPoseControlCount() const
 {
-	return BehaviorReader->GetRBFPoseControlCount();
+	return DNAReader->GetRBFPoseControlCount();
 }
 
 FString FSkelMeshDNAReader::GetRBFPoseControlName(uint16 PoseControlIndex) const
 {
-	return BehaviorReader->GetRBFPoseControlName(PoseControlIndex);
+	return DNAReader->GetRBFPoseControlName(PoseControlIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFPoseInputControlIndices(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseInputControlIndices(PoseIndex);
+	return DNAReader->GetRBFPoseInputControlIndices(PoseIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFPoseOutputControlIndices(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseOutputControlIndices(PoseIndex);
+	return DNAReader->GetRBFPoseOutputControlIndices(PoseIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetRBFPoseOutputControlWeights(uint16 PoseIndex) const
 {
-	return BehaviorReader->GetRBFPoseOutputControlWeights(PoseIndex);
+	return DNAReader->GetRBFPoseOutputControlWeights(PoseIndex);
 }
 
 uint16 FSkelMeshDNAReader::GetRBFSolverCount() const
 {
-	return BehaviorReader->GetRBFSolverCount();
+	return DNAReader->GetRBFSolverCount();
 }
 
 uint16 FSkelMeshDNAReader::GetRBFSolverIndexListCount() const
 {
-	return BehaviorReader->GetRBFSolverIndexListCount();
+	return DNAReader->GetRBFSolverIndexListCount();
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFSolverIndicesForLOD(uint16 LOD) const
 {
-	return BehaviorReader->GetRBFSolverIndicesForLOD(LOD);
+	return DNAReader->GetRBFSolverIndicesForLOD(LOD);
 }
 
 FString FSkelMeshDNAReader::GetRBFSolverName(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverName(SolverIndex);
+	return DNAReader->GetRBFSolverName(SolverIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFSolverRawControlIndices(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverRawControlIndices(SolverIndex);
+	return DNAReader->GetRBFSolverRawControlIndices(SolverIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetRBFSolverPoseIndices(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverPoseIndices(SolverIndex);
+	return DNAReader->GetRBFSolverPoseIndices(SolverIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetRBFSolverRawControlValues(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverRawControlValues(SolverIndex);
+	return DNAReader->GetRBFSolverRawControlValues(SolverIndex);
 }
 
 ERBFSolverType FSkelMeshDNAReader::GetRBFSolverType(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverType(SolverIndex);
+	return DNAReader->GetRBFSolverType(SolverIndex);
 }
 
 float FSkelMeshDNAReader::GetRBFSolverRadius(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverRadius(SolverIndex);
+	return DNAReader->GetRBFSolverRadius(SolverIndex);
 }
 
 EAutomaticRadius FSkelMeshDNAReader::GetRBFSolverAutomaticRadius(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverAutomaticRadius(SolverIndex);
+	return DNAReader->GetRBFSolverAutomaticRadius(SolverIndex);
 }
 
 float FSkelMeshDNAReader::GetRBFSolverWeightThreshold(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverWeightThreshold(SolverIndex);
+	return DNAReader->GetRBFSolverWeightThreshold(SolverIndex);
 }
 
 ERBFDistanceMethod FSkelMeshDNAReader::GetRBFSolverDistanceMethod(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverDistanceMethod(SolverIndex);
+	return DNAReader->GetRBFSolverDistanceMethod(SolverIndex);
 }
 
 ERBFNormalizeMethod FSkelMeshDNAReader::GetRBFSolverNormalizeMethod(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverNormalizeMethod(SolverIndex);
+	return DNAReader->GetRBFSolverNormalizeMethod(SolverIndex);
 }
 
 ERBFFunctionType FSkelMeshDNAReader::GetRBFSolverFunctionType(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverFunctionType(SolverIndex);
+	return DNAReader->GetRBFSolverFunctionType(SolverIndex);
 }
 
 ETwistAxis FSkelMeshDNAReader::GetRBFSolverTwistAxis(uint16 SolverIndex) const
 {
-	return BehaviorReader->GetRBFSolverTwistAxis(SolverIndex);
+	return DNAReader->GetRBFSolverTwistAxis(SolverIndex);
 }
 
 uint16 FSkelMeshDNAReader::GetTwistCount() const
 {
-	return BehaviorReader->GetTwistCount();
+	return DNAReader->GetTwistCount();
 }
 
 ETwistAxis FSkelMeshDNAReader::GetTwistSetupTwistAxis(uint16 TwistIndex) const
 {
-	return BehaviorReader->GetTwistSetupTwistAxis(TwistIndex);
+	return DNAReader->GetTwistSetupTwistAxis(TwistIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetTwistInputControlIndices(uint16 TwistIndex) const
 {
-	return BehaviorReader->GetTwistInputControlIndices(TwistIndex);
+	return DNAReader->GetTwistInputControlIndices(TwistIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetTwistOutputJointIndices(uint16 TwistIndex) const
 {
-	return BehaviorReader->GetTwistOutputJointIndices(TwistIndex);
+	return DNAReader->GetTwistOutputJointIndices(TwistIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetTwistBlendWeights(uint16 TwistIndex) const
 {
-	return BehaviorReader->GetTwistBlendWeights(TwistIndex);
+	return DNAReader->GetTwistBlendWeights(TwistIndex);
 }
 
 uint16 FSkelMeshDNAReader::GetSwingCount() const
 {
-	return BehaviorReader->GetSwingCount();
+	return DNAReader->GetSwingCount();
 }
 
 ETwistAxis FSkelMeshDNAReader::GetSwingSetupTwistAxis(uint16 SwingIndex) const
 {
-	return BehaviorReader->GetSwingSetupTwistAxis(SwingIndex);
+	return DNAReader->GetSwingSetupTwistAxis(SwingIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetSwingInputControlIndices(uint16 SwingIndex) const
 {
-	return BehaviorReader->GetSwingInputControlIndices(SwingIndex);
+	return DNAReader->GetSwingInputControlIndices(SwingIndex);
 }
 
 TArrayView<const uint16> FSkelMeshDNAReader::GetSwingOutputJointIndices(uint16 SwingIndex) const
 {
-	return BehaviorReader->GetSwingOutputJointIndices(SwingIndex);
+	return DNAReader->GetSwingOutputJointIndices(SwingIndex);
 }
 
 TArrayView<const float> FSkelMeshDNAReader::GetSwingBlendWeights(uint16 SwingIndex) const
 {
-	return BehaviorReader->GetSwingBlendWeights(SwingIndex);
+	return DNAReader->GetSwingBlendWeights(SwingIndex);
 }
 
 void FSkelMeshDNAReader::Unload(EDNADataLayer Layer)

@@ -77,13 +77,14 @@ int32 FMetaHumanCharacterIdentity::GetNumLOD0MeshVertices(EHeadFitToTargetMeshes
 
 bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
+
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
 	Impl = MakePimpl<FImpl>();
 
 	// define which conversion is needed to render properly in UE
 	Impl->InputDatabaseOrient = InDNAAssetOrient;
 
-	dna::Reader* BinaryDnaReader = InDNAAsset->GetGeometryReader()->Unwrap();
+	dna::Reader* BinaryDnaReader = InDNAAsset->GetDNAReader()->Unwrap();
 	Impl->InternalDnaReader = BinaryDnaReader;	
 
 	// Load combined head and body dna
@@ -1119,10 +1120,7 @@ TSharedRef<class IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(cla
 	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
 	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
 
-	DnaWriter->setFrom(InFaceDNA->GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
-#if WITH_EDITORONLY_DATA
-	DnaWriter->setFrom(InFaceDNA->GetGeometryReader()->Unwrap(), dna::DataLayer::Geometry);
-#endif
+	DnaWriter->setFrom(InFaceDNA->GetDNAReader()->Unwrap(), dna::DataLayer::All);
 	DnaWriter->write();
 
 	pma::ScopedPtr<dna::BinaryStreamReader> BinaryDnaReader = pma::makeScoped<dna::BinaryStreamReader>(MemoryStream.get());

@@ -711,22 +711,13 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNARead
 		USkelMeshDNAUtils::UpdateSkinWeights(OutSkeletalMesh, &InDNAReader.Get(), &InOutDNAToSkelMeshMap.Get(), ELodUpdateOption::All);
 	}
 
-	if (EnumHasAnyFlags(InUpdateFlags, EUpdateFlags::DNABehavior | EUpdateFlags::DNAGeometry))
+	if (EnumHasAnyFlags(InUpdateFlags, EUpdateFlags::DNA))
 	{
-		// Set the Behavior part of DNA in skeletal mesh AssetUserData
+		// Set the Reader of DNA in skeletal mesh AssetUserData
 		if (UAssetUserData* UserData = OutSkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
 		{
 			UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-
-			if (EnumHasAllFlags(InUpdateFlags, EUpdateFlags::DNABehavior))
-			{
-				DNAAsset->SetBehaviorReader(InDNAReader);
-			}
-
-			if (EnumHasAllFlags(InUpdateFlags, EUpdateFlags::DNAGeometry))
-			{
-				DNAAsset->SetGeometryReader(InDNAReader);
-			}
+			DNAAsset->SetDNAReader(InDNAReader);
 		}
 	}
 

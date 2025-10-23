@@ -60,8 +60,7 @@ FInterchangeDnaModule& FInterchangeDnaModule::GetModule()
 void FInterchangeDnaModule::SetSkelMeshDNAData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader)
 {
 	TObjectPtr<UDNAAsset> DNAAsset = NewObject<UDNAAsset>(InSkelMesh);
-	DNAAsset->SetBehaviorReader(InDNAReader);
-	DNAAsset->SetGeometryReader(InDNAReader);
+	DNAAsset->SetDNAReader(InDNAReader);
 	if (DNAAsset)
 	{
 		InSkelMesh->AddAssetUserData(DNAAsset);

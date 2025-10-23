@@ -477,7 +477,7 @@ UDNAAsset* USkelMeshDNAUtils::GetMeshDNA(USkeletalMesh* InSkelMesh)
 			if (UserData && UserData->IsA<UDNAAsset>())
 			{
 				UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-				if (DNAAsset->GetBehaviorReader() && DNAAsset->GetGeometryReader())
+				if (DNAAsset->GetDNAReader())
 				{
 					return DNAAsset;
 				}

@@ -821,9 +821,7 @@ bool UMetaHumanIdentityFace::CheckRigCompatible(FString& OutCompatibilityMsg) co
 	{
 		if (UDNAAsset* SkelMeshDnaAsset = USkelMeshDNAUtils::GetMeshDNA(RigComponent->GetSkeletalMeshAsset()))
 		{
-			FSkelMeshDNAReader SkelMeshDnaReader{ SkelMeshDnaAsset };
-
-			return CheckDNACompatible(&SkelMeshDnaReader, OutCompatibilityMsg);
+			return CheckDNACompatible(SkelMeshDnaAsset->GetDNAReader().Get(), OutCompatibilityMsg);
 		}
 	}
 
@@ -1470,10 +1468,9 @@ void UMetaHumanIdentityFace::ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>
 		DNAToSkelMeshMap->MapJoints(InDNAReader.Get());
 		DNAToSkelMeshMap->MapMorphTargets(InDNAReader.Get());
 
-		// Set the Behavior part of DNA in skeletal mesh AssetUserData
+		// Set the DNA in skeletal mesh AssetUserData
 		UDNAAsset* DNAAsset = NewObject<UDNAAsset>(RigComponent->GetSkeletalMeshAsset());
-		DNAAsset->SetBehaviorReader(InDNAReader);
-		DNAAsset->SetGeometryReader(InDNAReader);
+		DNAAsset->SetDNAReader(InDNAReader);
 		RigComponent->GetSkeletalMeshAsset()->AddAssetUserData(DNAAsset);
 
 		UpdateJoints(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap);

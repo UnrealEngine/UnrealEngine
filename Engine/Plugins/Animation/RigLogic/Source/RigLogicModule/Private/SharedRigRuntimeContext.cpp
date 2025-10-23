@@ -11,13 +11,13 @@ void FSharedRigRuntimeContext::CacheVariableJointIndices()
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-	const uint16 LODCount = BehaviorReader->GetLODCount();
+	const uint16 LODCount = DNAReader->GetLODCount();
 	VariableJointIndicesPerLOD.Reset();
 	VariableJointIndicesPerLOD.AddDefaulted(LODCount);
 	TSet<uint16> DistinctVariableJointIndices;
 	for (uint16 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 	{
-		TArrayView<const uint16> VariableAttributeIndices = BehaviorReader->GetJointVariableAttributeIndices(LODIndex);
+		TArrayView<const uint16> VariableAttributeIndices = DNAReader->GetJointVariableAttributeIndices(LODIndex);
 		DistinctVariableJointIndices.Reset();
 		DistinctVariableJointIndices.Reserve(VariableAttributeIndices.Num());
 		for (const uint16 AttrIndex : VariableAttributeIndices)

@@ -14,13 +14,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-static dna::Reader* GetDnaBehaviorReader()
+static dna::Reader* GetDnaReader()
 {
 	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 	TObjectPtr<UDNAAsset> DNAAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
 	
-	dna::Reader* BehaviorReader = DNAAsset->GetBehaviorReader()->Unwrap();
-	return BehaviorReader;
+	dna::Reader* Reader = DNAAsset->GetDNAReader()->Unwrap();
+	return Reader;
 }
 
 static TSharedPtr<FJsonObject> GetSolverDefinitionsJson()
@@ -35,7 +35,7 @@ static TSharedPtr<FJsonObject> GetSolverDefinitionsJson()
 
 void WriteMappingsInfoFromDnaToFile(const FString& InFilepath)
 {
-	dna::Reader* BehaviorReader = GetDnaBehaviorReader();
+	dna::Reader* BehaviorReader = GetDnaReader();
 	
 	int32 NumGuiControls = BehaviorReader->getGUIControlCount();
 	int32 NumRawControls = BehaviorReader->getRawControlCount();

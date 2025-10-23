@@ -98,8 +98,7 @@ TObjectPtr<class UDNAAsset> GetDNAAssetFromFile(const FString& InFilePath, UObje
 		if (TSharedPtr<IDNAReader> DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer, InLayer))
 		{
 			DNAAsset = NewObject<UDNAAsset>(InOuter);
-			DNAAsset->SetBehaviorReader(DNAReader);
-			DNAAsset->SetGeometryReader(DNAReader);
+			DNAAsset->SetDNAReader(DNAReader);
 		}
 	}
 

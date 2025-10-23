@@ -88,9 +88,10 @@ bool CheckValues(const TArray<FVector3f> & InNewPositions, const TArray<FVector3
 
 TArray<FVector3f> GetHeadMeshVertices(UDNAAsset* InDNAAsset)
 {
+
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
 	TArray<FVector3f> HeadMeshVertices;
-	TSharedPtr<IDNAReader> GeometryReader = InDNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> GeometryReader = InDNAAsset->GetDNAReader();
 	HeadMeshVertices.SetNum(GeometryReader->GetVertexPositionCount(0));
 	for (int32 I = 0; I < static_cast<int32>(GeometryReader->GetVertexPositionCount(0)); ++I)
 	{
@@ -277,7 +278,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								// test FitToTarget from DNA
 								UDNAAsset* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
 								check(FaceDNAAsset);
-								TSharedRef<IDNAReader> FaceDNAReader = FaceDNAAsset->GetDnaReaderFromAsset();
+								TSharedRef<IDNAReader> FaceDNAReader = FaceDNAAsset->GetDNAReader().ToSharedRef();
 
 								bResult &= State->FitToFaceDna(FaceDNAReader, FitToTargetOptions);
 
@@ -457,7 +458,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								// smoke test CopyBodyJointsToFace
 								UDNAAsset* BodyDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
 								check(BodyDNAAsset);
-								TSharedRef<IDNAReader> BodyDNAReader = BodyDNAAsset->GetDnaReaderFromAsset();
+								TSharedRef<IDNAReader> BodyDNAReader = BodyDNAAsset->GetDNAReader().ToSharedRef();
 								TSharedPtr<IDNAReader> FaceDNAReader4 = MetaHumanCharacterIdentity.CopyBodyJointsToFace(BodyDNAReader->Unwrap(), FaceDNAReader->Unwrap());
 
 								// simple test of Get and SetSettings
@@ -905,8 +906,8 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 				if (BodyDNAAsset && FaceDNAAsset)
 				{
-					TSharedRef<IDNAReader> FaceDNAReader = FaceDNAAsset->GetDnaReaderFromAsset();
-					TSharedRef<IDNAReader> BodyDNAReader = BodyDNAAsset->GetDnaReaderFromAsset();
+					TSharedRef<IDNAReader> FaceDNAReader = FaceDNAAsset->GetDNAReader().ToSharedRef();
+					TSharedRef<IDNAReader> BodyDNAReader = BodyDNAAsset->GetDNAReader().ToSharedRef();
 
 					// test GetMeasurementsForFaceAndBody
 					TMap<FString, float> Measurements;

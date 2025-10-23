@@ -3,7 +3,6 @@
 #include "DNAToSkelMeshMap.h"
 
 #include "DNAAsset.h"
-#include "SkelMeshDNAReader.h"
 
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
@@ -46,8 +45,7 @@ bool FDNAToSkelMeshMap::InitFromDNAAsset(USkeletalMesh* InSkelMesh)
 		return false;
 	}
 	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-	FSkelMeshDNAReader SkelMeshDNAReader{ DNAAsset };
-	InitBaseMesh(&SkelMeshDNAReader, InSkelMesh);
+	InitBaseMesh(DNAAsset->GetDNAReader().Get(), InSkelMesh);
 
 	return true;
 #else

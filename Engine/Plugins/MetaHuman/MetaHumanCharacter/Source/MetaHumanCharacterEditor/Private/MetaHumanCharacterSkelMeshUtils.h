@@ -37,8 +37,7 @@ struct FMetaHumanCharacterSkelMeshUtils
 		BaseMesh = 1 << 0,
 		Joints = 1 << 1,
 		SkinWeights = 1 << 2,
-		DNABehavior = 1 << 3,
-		DNAGeometry = 1 << 4,
+		DNA = 1 << 3,
 		//MorphTargets = 1 << 6, // TODO
 		All = MAX_uint32
 	};

@@ -40,7 +40,7 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 	
 	// Get the dna asset from the user asset data
 	UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-	const TSharedPtr<IDNAReader> BehaviorReader = DNAAsset->GetBehaviorReader();
+	const TSharedPtr<IDNAReader> BehaviorReader = DNAAsset->GetDNAReader();
 
 	// Convert from the dna coordinate space (right-handed Y-Up) to UE coordinate space (left-handed Z-Up) with the UESpaceWrapper
 	RigLogicDNAReader BehaviorReaderInUESpace{BehaviorReader->Unwrap()};
@@ -399,7 +399,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 	}
 
 	UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-	TSharedPtr<IDNAReader> BehaviorReader = DNAAsset->GetBehaviorReader();
+	TSharedPtr<IDNAReader> BehaviorReader = DNAAsset->GetDNAReader();
 
 	RigLogicDNAReader BehaviorReaderInUESpace{BehaviorReader->Unwrap()};
 	FDNAReader BehaviorReaderInUESpaceWrapper{&BehaviorReaderInUESpace};

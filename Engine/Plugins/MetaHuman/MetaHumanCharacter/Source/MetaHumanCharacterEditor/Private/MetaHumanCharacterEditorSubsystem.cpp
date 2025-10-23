@@ -132,7 +132,7 @@ namespace UE::MetaHuman
 		}
 
 		UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-		return DNAAsset->GetGeometryReader();
+		return DNAAsset->GetDNAReader();
 	}
 
 	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState, float InExpireDuration = 3.5f)
@@ -1038,8 +1038,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA ;
 	
 		FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
 			BodyDnaReader.ToSharedRef(),
@@ -2307,8 +2306,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 			// For now test updating only the new data since the base mesh should match and the skinning may not be correct
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags SkelMeshUpdateFlags =
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(Dna.ToSharedRef(), SkelMeshUpdateFlags, CharacterData->FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceSkeletalMesh);
@@ -2714,7 +2712,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
 	// Revert the map to match archetype DNA.
-	TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDnaReaderFromAsset();
+	TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDNAReader();
 	CharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->FaceMesh));
 	ApplyFaceDNA(InCharacter, ArchetypeDNAReader, ELodUpdateOption::All, /*bInResettingToArchetypeDNA*/ true);
 
@@ -2759,10 +2757,10 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 	UDNAAsset* BodyArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
 	check(BodyArchetypeDNA);
 	// Revert the map to match archetype DNA.
-	TSharedPtr<IDNAReader> ArchetypeDNAReader = BodyArchetypeDNA->GetDnaReaderFromAsset();
+	TSharedPtr<IDNAReader> ArchetypeDNAReader = BodyArchetypeDNA->GetDNAReader();
 	CharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->BodyMesh));
 	constexpr bool bImportingAsFixedBodyType = false;
-	ApplyBodyDNA(InCharacter, BodyArchetypeDNA->GetDnaReaderFromAsset(), bImportingAsFixedBodyType);
+	ApplyBodyDNA(InCharacter, BodyArchetypeDNA->GetDNAReader().ToSharedRef(), bImportingAsFixedBodyType);
 	
 	CharacterData->BodyMesh->PostEditChange();
 	CharacterData->BodyMesh->MarkPackageDirty();
@@ -3002,7 +3000,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 			USkeletalMesh* BodySkeletalMesh = CharacterData->BodyMesh;
 			if (UDNAAsset* BodyDNA = BodySkeletalMesh->GetAssetUserData<UDNAAsset>())
 			{
-				BodyDna = BodyDNA->GetGeometryReader();
+				BodyDna = BodyDNA->GetDNAReader();
 			}
 
 			WriteDNAToFile(InResponse.Dna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterAutorig.dna"))));
@@ -4510,8 +4508,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA ;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
 				InBodyDNAReader,
@@ -4719,7 +4716,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 			if (UDNAAsset* ArchetypeDna = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, SkelMesh))
 			{
 				TArray<int32> RLJointToUEBoneIndices;
-				const dna::Reader* DNAReader = ArchetypeDna->GetBehaviorReader()->Unwrap();
+				const dna::Reader* DNAReader = ArchetypeDna->GetDNAReader()->Unwrap();
 				UE::MetaHuman::MapJoints(SkelMesh, DNAReader, RLJointToUEBoneIndices);
 
 				ComponentJointTranslations.AddUninitialized(DNAReader->getJointCount());
@@ -4887,8 +4884,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA ;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
 				StateDnaReader,
@@ -4912,7 +4908,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 		{
 			USkeletalMesh* InSkelMesh = InCharacterData->BodyMesh;
 			TArray<int32> RLJointToUEBoneIndices;
-			const dna::Reader* DNAReader = BodyDNA->GetBehaviorReader()->Unwrap();
+			const dna::Reader* DNAReader = BodyDNA->GetDNAReader()->Unwrap();
 			UE::MetaHuman::MapJoints(InSkelMesh, DNAReader, RLJointToUEBoneIndices);
 
 			TArray<FTransform> RawBonePose;
@@ -5832,12 +5828,11 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s: Failed to read body DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
 		}
-		// Set the Behavior part of DNA in skeletal mesh AssetUserData
+		// Set the DNA in skeletal mesh AssetUserData
 		if (UAssetUserData* UserData = CharacterData->BodyMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
 		{
 			UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-			DNAAsset->SetBehaviorReader(BodyDNAReader);
-			DNAAsset->SetGeometryReader(BodyDNAReader);
+			DNAAsset->SetDNAReader(BodyDNAReader);
 			InMetaHumanCharacter->SetBodyDNABuffer(ReadStreamFromDNA(BodyDNAReader.Get(), EDNADataLayer::All));
 			InMetaHumanCharacter->MarkPackageDirty();
 		}
@@ -6182,7 +6177,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 
 	if (InHeadDna.IsValid())
 	{
-		TSharedPtr<IDNAReader> HeadArchetypeReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetGeometryReader();
+		TSharedPtr<IDNAReader> HeadArchetypeReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetDNAReader();
 		if (InHeadDna->GetVertexPositionCount(0) == HeadArchetypeReader->GetVertexPositionCount(0))
 		{
 			
@@ -6208,7 +6203,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 	OutJointRotations.Empty();
 	OutJointWorldTranslations.Empty();
 #if WITH_EDITOR
-	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
 	if (ArchetypeDnaReader->GetJointCount() != InBodyDna->GetJointCount())
 	{
 		return  EImportErrorCode::InvalidInputBones;
@@ -6237,7 +6232,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 		return EImportErrorCode::GeneralError;
 	}
 	TArray<int32> RLJointToUEBoneIndices;
-	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
 	UE::MetaHuman::MapJoints(InSkelMesh, ArchetypeDnaReader->Unwrap(), RLJointToUEBoneIndices);
 	TArray<FVector3f> TemplateMeshComponentJointTranslations = FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(InSkelMesh);
 	const TArray<FTransform>& RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
@@ -6275,9 +6270,9 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Metahuman character or body template not provided."));
 		return EImportErrorCode::GeneralError;
 	}
-	TSharedPtr<IDNAReader> BodyDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
-	TSharedPtr<IDNAReader> CombinedDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Combined, GetTransientPackage())->GetGeometryReader();
-	TSharedPtr<IDNAReader> HeadDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> BodyDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	TSharedPtr<IDNAReader> CombinedDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Combined, GetTransientPackage())->GetDNAReader();
+	TSharedPtr<IDNAReader> HeadDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetDNAReader();
 	if (!BodyDnaReader || !CombinedDnaReader)
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));

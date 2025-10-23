@@ -919,10 +919,7 @@ TSharedRef<IDNAReader> FMetaHumanCharacterBodyIdentity::FState::StateToDna(UDNAA
 	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
 	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
 
-	DnaWriter->setFrom(InBodyDna->GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
-#if WITH_EDITORONLY_DATA
-	DnaWriter->setFrom(InBodyDna->GetGeometryReader()->Unwrap(), dna::DataLayer::Geometry);
-#endif
+	DnaWriter->setFrom(InBodyDna->GetDNAReader()->Unwrap(), dna::DataLayer::All);
 	DnaWriter->write();
 
 	pma::ScopedPtr<dna::BinaryStreamReader> BinaryDnaReader = pma::makeScoped<dna::BinaryStreamReader>(MemoryStream.get());
