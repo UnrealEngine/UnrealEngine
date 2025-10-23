@@ -318,10 +318,7 @@ AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 	check(FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters <= Procedure.NumRegisters);
 
 	Frame.Registers[FRegisterIndex::SELF].Set(Context, Self);
-	if (Scope)
-	{
-		Frame.Registers[FRegisterIndex::SCOPE].Set(Context, *Scope);
-	}
+	Frame.Registers[FRegisterIndex::SCOPE].Set(Context, Scope ? VValue(*Scope) : VValue(GlobalFalse()));
 
 	UnboxArguments(
 		Context, Procedure.NumPositionalParameters, Procedure.NumNamedParameters, NumArgs, Procedure.GetNamedParamsBegin(), NamedArgs,
@@ -3338,8 +3335,8 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult NewScopeImpl(OpType& Op)
 	{
-		VRestValue& ParentScopeValue = State.Registers[FRegisterIndex::SCOPE];
-		VScope* ParentScope = ParentScopeValue.IsRoot() ? nullptr : &ParentScopeValue.Get(Context).StaticCast<VScope>();
+		VValue ParentScopeValue = GetOperand(Op.ParentScope);
+		VScope* ParentScope = ParentScopeValue.DynamicCast<VScope>();
 		auto Captures = GetOperands(Op.Captures);
 		VScope& Scope = VScope::New(Context, ParentScope, Captures.Num());
 		auto J = Scope.Captures;

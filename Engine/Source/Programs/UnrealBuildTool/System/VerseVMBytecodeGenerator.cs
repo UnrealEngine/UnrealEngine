@@ -1283,6 +1283,7 @@ namespace UnrealBuildTool
 
 			Inst("NewScope")
 				.Arg("Dest", Role.UnifyDef)
+				.Arg("ParentScope", Role.Use)
 				.Arg("Captures", Role.Use, Arity.Variadic)
 				.Suspends();
 
