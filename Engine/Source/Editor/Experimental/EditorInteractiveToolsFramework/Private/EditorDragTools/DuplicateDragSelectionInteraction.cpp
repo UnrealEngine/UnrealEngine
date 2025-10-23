@@ -2,6 +2,7 @@
 
 #include "EditorDragTools/DuplicateDragSelectionInteraction.h"
 #include "ContextObjectStore.h"
+#include "Editor/UnrealEdEngine.h"
 #include "EditorDragTools/DragToolInteraction.h"
 #include "EditorGizmos/EditorTransformGizmo.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
@@ -15,6 +16,7 @@
 #include "LevelEditorViewport.h"
 #include "ScopedTransaction.h"
 #include "Tools/AssetEditorContextInterface.h"
+#include "UnrealEdGlobals.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "EditorDuplicateDragSelection"
@@ -160,6 +162,12 @@ void UDuplicateDragSelectionInteraction::OnGizmoMovementEnd(UTransformProxy* InT
 
 void UDuplicateDragSelectionInteraction::DuplicateSelection(bool bInSelectNewElements) const
 {
+	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
+	if (GUnrealEd->ComponentVisManager.IsActive())
+	{
+		return;
+	}
+
 	if (GCurrentLevelEditingViewportClient)
 	{
 		if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
