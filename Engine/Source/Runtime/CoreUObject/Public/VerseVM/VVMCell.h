@@ -41,6 +41,15 @@ struct VCellMutexParams
 } // namespace Private
 
 /// An object managed by the Verse GC. Represents both Verse VM-internal data structures and user-facing values.
+///
+/// The Verse GC and UObject GC are integrated, so both kinds of objects can point at each other.
+///
+/// UObject properties of type FVRestValueProperty may point to VCells representing Verse values, including
+/// objects, structs, arrays, maps, etc. UObject APIs thus tend to treat these VCells similarly to subobjects,
+/// though VCells do not have an Outer or a name so this is not an exact comparison.
+///
+/// Outside of the Verse VM and CoreUObject, most code should not need to interact with VCells directly.
+/// Instead, there are higher level APIs for interacting with Verse values from C++.
 struct VCell
 {
 	// If set in GCData, means that this object has an object in the libpas verse_heap client_data for the verse_heap_page_header
