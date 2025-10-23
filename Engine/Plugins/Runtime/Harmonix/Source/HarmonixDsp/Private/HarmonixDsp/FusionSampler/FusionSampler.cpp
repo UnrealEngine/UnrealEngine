@@ -674,7 +674,7 @@ void FFusionSampler::AllNotesOffWithFrameOffset(int32 InNumFrames)
 	NoteOffWithFrameOffset(FMidiVoiceId::Any(), 0, 0, InNumFrames);
 }
 
-void FFusionSampler::SetPatch(FFusionPatchData* PatchData)
+void FFusionSampler::SetPatch(FFusionPatchDataProxy::NodePtr PatchData)
 {
 	if (PatchData == FusionPatchData)
 	{
