@@ -259,7 +259,7 @@ public:
 	// determine if bone in the specified skeleton is part of the retarget (in a mapped chain)
 	bool IsBoneRetargeted(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const;
 	// get the name of the chain that contains this bone
-	FName GetChainNameFromBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const;
+	FName GetChainDisplayNameForBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// factory to get/create bone details UObject
 	TObjectPtr<UIKRetargetBoneDetails> GetOrCreateBoneDetailsObject(const FName& BoneName);

@@ -35,7 +35,7 @@ FName FIKRetargetHierarchyElement::GetChainName() const
 		return NAME_None;
 	}
 
-	return Controller->GetChainNameFromBone(Name, Controller->GetSourceOrTarget());
+	return Controller->GetChainDisplayNameForBone(Name, Controller->GetSourceOrTarget());
 }
 
 TSharedRef<SWidget> SIKRetargetHierarchyRow::GenerateWidgetForColumn(const FName& ColumnName)
@@ -446,7 +446,7 @@ void SIKRetargetHierarchy::RefreshTreeView(bool IsInitialSetup)
 		BoneTreeElementIndices.Add(BoneName, BoneElementIndex);
 
 		// get the chain this bone belongs to
-		FName ChainName = Controller->GetChainNameFromBone(BoneName, Controller->GetSourceOrTarget());
+		FName ChainName = Controller->GetChainDisplayNameForBone(BoneName, Controller->GetSourceOrTarget());
 		
 		// apply text filter to items
 		if (!(TextFilter->GetFilterText().IsEmpty() ||

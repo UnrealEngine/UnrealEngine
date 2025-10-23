@@ -1515,7 +1515,7 @@ bool FIKRetargetProcessor::WasInitializedWithTheseAssets(
 
 #if WITH_EDITOR
 
-bool FIKRetargetProcessor::IsBoneInAMappedChain(
+bool FIKRetargetProcessor::IsBoneMapped(
 	const FName BoneName,
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
@@ -1524,39 +1524,29 @@ bool FIKRetargetProcessor::IsBoneInAMappedChain(
 	// NOTE: cannot use Skeleton.IsBoneRetargeted because that only exists
 	// on the target skeleton and this function needs to work for either skeleton
 
-	// bone must exist
-	const FRetargetSkeleton& Skeleton = GetSkeleton(SourceOrTarget);
-	const int32 BoneIndex = Skeleton.FindBoneIndexByName(BoneName);
-	if (BoneIndex == INDEX_NONE)
+	if (BoneName == NAME_None)
 	{
 		return false;
 	}
 
-	// pelvis is always retargeted
+	// special case: if the bone is a pelvis, check if it's mapped to a pelvis on the other side
 	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
 	if (BoneName == PelvisBoneName)
 	{
-		return true;
-	}
-	
-	// bones must be in at least one resolved chain
-	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
-	if (ChainsThatContainBone.IsEmpty())
-	{
-		return false;
-	}
-
-	// bone's chain must be mapped to alternate chain (source-to-target or vice versa)
-	for (const FName ChainContainingBone : ChainsThatContainBone)
-	{
-		const FName MappedChain = GetFirstChainMappedToChain(ChainContainingBone, SourceOrTarget);
-		if (MappedChain != NAME_None)
+		const ERetargetSourceOrTarget OtherSide = SourceOrTarget == ERetargetSourceOrTarget::Source ? ERetargetSourceOrTarget::Target : ERetargetSourceOrTarget::Source;
+		const FName OtherPelvisBoneName = GetPelvisBone(OtherSide, ERetargetOpsToSearch::AssetOps);
+		if (OtherPelvisBoneName != NAME_None)
 		{
 			return true;
 		}
 	}
 	
-	return false;
+	// find chains on both sides
+	FName ChainWithBone;
+	FName MappedChain;
+	const bool bFoundMapping = GetFirstChainMappingForBone(BoneName, SourceOrTarget, ChainWithBone, MappedChain);
+
+	return bFoundMapping;
 }
 
 int32 FIKRetargetProcessor::GetBoneIndexFromName(
@@ -1572,47 +1562,56 @@ const FRetargeterBoneChains& FIKRetargetProcessor::GetBoneChains()
 	return AllBoneChains;
 }
 
-FName FIKRetargetProcessor::GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
+FName FIKRetargetProcessor::GetFirstChainForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
 {
-	const bool bUseSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
-	const FRetargetSkeleton& Skeleton = bUseSource ? SourceSkeleton : TargetSkeleton;
 	const int32 BoneIndex = GetBoneIndexFromName(BoneName, SourceOrTarget);
-	const FName RootBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
-	if (BoneName == RootBoneName)
-	{
-		return FName("Retarget Pelvis");
-	}
-
-	auto GetCombinedName = [](const TSet<FName>& NameSet) -> FName
-	{
-		if (NameSet.Num() == 0)
-		{
-			return NAME_None;
-		}
-    
-		if (NameSet.Num() == 1)
-		{
-			return NameSet.Array()[0];
-		}
-    
-		FString Result;
-		bool bFirst = true;
-    
-		for (const FName& Name : NameSet)
-		{
-			if (!bFirst)
-			{
-				Result += TEXT(", ");
-			}
-			Result += Name.ToString();
-			bFirst = false;
-		}
-    
-		return FName(Result);
-	};
-	
 	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
-	return GetCombinedName(ChainsThatContainBone);
+	return !ChainsThatContainBone.IsEmpty() ? *ChainsThatContainBone.begin() : NAME_None;
+}
+
+TSet<FName> FIKRetargetProcessor::GetAllChainNamesForBone(
+	const FName BoneName,
+	const ERetargetSourceOrTarget SourceOrTarget) const
+{
+	const int32 BoneIndex = GetBoneIndexFromName(BoneName, SourceOrTarget);
+	return AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
+}
+
+bool FIKRetargetProcessor::GetFirstChainMappingForBone(
+	const FName BoneName,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	FName& OutChainContainingBone,
+	FName& OutMappedChain) const
+{
+	if (!ensure(bIsInitialized))
+	{
+		return false;
+	}
+	
+	OutChainContainingBone = NAME_None;
+	OutMappedChain = NAME_None;
+
+	// bone must exist
+	const int32 BoneIndex = GetBoneIndexFromName(BoneName, SourceOrTarget);
+	if (BoneIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	
+	// bone must be in a chain that is mapped to alternate chain (source-to-target or vice versa)
+	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
+	for (const FName ChainContainingBone : ChainsThatContainBone)
+	{
+		const FName MappedChain = GetFirstChainMappedToChain(ChainContainingBone, SourceOrTarget);
+		if (MappedChain != NAME_None)
+		{
+			OutChainContainingBone = ChainContainingBone;
+			OutMappedChain = MappedChain;
+			return true;
+		}
+	}
+	
+	return false;
 }
 
 FTransform FIKRetargetProcessor::GetGlobalRetargetPoseAtParam(
@@ -1648,9 +1647,15 @@ FTransform FIKRetargetProcessor::GetRetargetPoseBoneTransform(
 
 float FIKRetargetProcessor::GetParamOfBoneInChain(
 	const FName InBoneName,
-	const ERetargetSourceOrTarget SourceOrTarget) const
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FName InChainName) const
 {
-	const FName ChainName = GetChainNameForBone(InBoneName, SourceOrTarget);
+	FName ChainName = InChainName;
+	if (ChainName == NAME_None)
+	{
+		ChainName = GetFirstChainForBone(InBoneName, SourceOrTarget);
+	}
+	
 	const FResolvedBoneChain* Chain = GetBoneChains().GetResolvedBoneChainByName(ChainName, SourceOrTarget);
 	if (!Chain)
 	{
@@ -1659,7 +1664,13 @@ float FIKRetargetProcessor::GetParamOfBoneInChain(
 
 	const int32 BoneIndexInSkeleton = GetBoneIndexFromName(InBoneName, SourceOrTarget);
 	const int32 BoneIndexInChain =  Chain->BoneIndices.Find(BoneIndexInSkeleton);
-	return Chain->Params[BoneIndexInChain];
+	if (Chain->Params.IsValidIndex(BoneIndexInChain))
+	{
+		return Chain->Params[BoneIndexInChain];	
+	}
+
+	ensureMsgf(false, TEXT("Should never fail to find a chain index if bone exists in chain."));
+	return INDEX_NONE;
 }
 
 FName FIKRetargetProcessor::GetClosestBoneToParam(

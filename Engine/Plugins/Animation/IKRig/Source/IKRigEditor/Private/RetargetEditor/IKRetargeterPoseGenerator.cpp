@@ -72,7 +72,7 @@ void FRetargetAutoPoseGenerator::AlignBones(
 		// warn user if they tried to align a non-retargeted bone (doesn't work)
 		for (const FName Bone : BonesToAlign)
 		{
-			if (!Processor->IsBoneInAMappedChain(Bone, SourceOrTarget))
+			if (!Processor->IsBoneMapped(Bone, SourceOrTarget))
 			{
 				Processor->Log.LogWarning(FText::Format(LOCTEXT("SkipAutoAlignNonRetargeted", "Skipped aligning {0}. The bone is not retargeted and therefore has no 'matching' equivalent on other skeleton."), FText::FromName(Bone)));
 			}
@@ -92,7 +92,7 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	}
 	
 	// can't auto-align if the bone is not retargeted  (warning is elsewhere)
-	if (!Processor->IsBoneInAMappedChain(BoneToAlign, SourceOrTarget))
+	if (!Processor->IsBoneMapped(BoneToAlign, SourceOrTarget))
 	{
 		return;
 	}
@@ -113,12 +113,16 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	const ERetargetSourceOrTarget SideToMatch = SideToAlign == ERetargetSourceOrTarget::Source ? ERetargetSourceOrTarget::Target : ERetargetSourceOrTarget::Source;
 	
 	// find chains on both sides
-	const FName ChainToAlign = Processor->GetChainNameForBone(BoneToAlign, SideToAlign);
-	const FName ChainToMatch = Processor->GetFirstChainMappedToChain(ChainToAlign, SideToAlign);
-	checkf(ChainToMatch != NAME_None != 0, TEXT("Bone should never be retargeted and not in a mapped chain."));
+	FName ChainToAlign;
+	FName ChainToMatch;
+	if (!Processor->GetFirstChainMappingForBone(BoneToAlign, SideToAlign, ChainToAlign, ChainToMatch))
+	{
+		ensureMsgf(false, TEXT("Bone should never pass IsBoneMapped but not have both chains."));
+		return;
+	}
 	
 	// get the normalized chain parameter to match
-	const float Param = Processor->GetParamOfBoneInChain(BoneToAlign, SideToAlign);
+	const float Param = Processor->GetParamOfBoneInChain(BoneToAlign, SideToAlign, ChainToAlign);
 
 	// find tangents to align between source/target
 	FVector DirectionToAlign;
@@ -302,7 +306,7 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 		// find the lowest bone in the current retarget pose
 		for (int32 BoneIndex=0; BoneIndex<Skeleton.BoneNames.Num(); ++BoneIndex)
 		{
-			if (!Processor->IsBoneInAMappedChain(Skeleton.BoneNames[BoneIndex], SourceOrTarget))
+			if (!Processor->IsBoneMapped(Skeleton.BoneNames[BoneIndex], SourceOrTarget))
 			{
 				continue;
 			}
@@ -600,7 +604,7 @@ bool FRetargetAutoPoseGenerator::IsARetargetLeaf(
 	GetAllChildrenOfBone(BoneName, SourceOrTarget, AllChildren);
 	for (const FName Child : AllChildren)
 	{
-		if (Processor->IsBoneInAMappedChain(Child, SourceOrTarget))
+		if (Processor->IsBoneMapped(Child, SourceOrTarget))
 		{
 			return false;
 		}

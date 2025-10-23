@@ -547,11 +547,11 @@ bool FIKRetargetEditorController::IsBoneRetargeted(const FName& BoneName, ERetar
 		return false;
 	}
 
-	// return if it's a retargeted bone
-	return Processor->IsBoneInAMappedChain(BoneName, SourceOrTarget);
+	// return true if the bone is mapped to another bone on the source/target
+	return Processor->IsBoneMapped(BoneName, SourceOrTarget);
 }
 
-FName FIKRetargetEditorController::GetChainNameFromBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const
+FName FIKRetargetEditorController::GetChainDisplayNameForBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const
 {
 	// get an initialized processor
 	const FIKRetargetProcessor* Processor = GetRetargetProcessor();
@@ -559,8 +559,44 @@ FName FIKRetargetEditorController::GetChainNameFromBone(const FName& BoneName, E
 	{
 		return NAME_None;
 	}
+
+	// special case, retarget pelvis should always display as such
+	const FName RootBoneName = Processor->GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
+	if (BoneName == RootBoneName)
+	{
+		return FName("Retarget Pelvis");
+	}
+
+	auto GetCombinedName = [](const TSet<FName>& Names) -> FName
+		{
+			if (Names.IsEmpty())
+			{
+				return NAME_None;
+			}
+    
+			if (Names.Num() == 1)
+			{
+				return *Names.begin();
+			}
+    
+			FString Result;
+			bool bFirst = true;
+    
+			for (const FName& Name : Names)
+			{
+				if (!bFirst)
+				{
+					Result += TEXT(", ");
+				}
+				Result += Name.ToString();
+				bFirst = false;
+			}
+    
+			return FName(Result);
+		};
 	
-	return Processor->GetChainNameForBone(BoneName, SourceOrTarget);
+	const TSet<FName> ChainsThatContainBone = Processor->GetAllChainNamesForBone(BoneName, SourceOrTarget);
+	return GetCombinedName(ChainsThatContainBone);
 }
 
 TObjectPtr<UIKRetargetBoneDetails> FIKRetargetEditorController::GetOrCreateBoneDetailsObject(const FName& BoneName)
