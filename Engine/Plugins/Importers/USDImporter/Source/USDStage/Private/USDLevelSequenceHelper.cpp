@@ -3918,8 +3918,12 @@ void FUsdLevelSequenceHelperImpl::RemoveSequenceForPrim(ULevelSequence& Sequence
 				RemoveSubSequenceSection(*ParentSequence, Sequence);
 			}
 
-			LevelSequencesByIdentifier.Remove(PrimTwin.PrimPath);
-			IdentifierByLevelSequence.Remove(&Sequence);
+			FString OldIdentifier;
+			if (IdentifierByLevelSequence.RemoveAndCopyValue(&Sequence, OldIdentifier) && !OldIdentifier.IsEmpty())
+			{
+				LevelSequencesByIdentifier.Remove(OldIdentifier);
+			}
+
 			DirtySequenceHierarchyCache();
 		}
 	}
