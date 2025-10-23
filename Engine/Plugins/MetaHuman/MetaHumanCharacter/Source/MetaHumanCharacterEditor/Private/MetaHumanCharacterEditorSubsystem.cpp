@@ -2131,27 +2131,51 @@ bool UMetaHumanCharacterEditorSubsystem::CompareFaceState(const UMetaHumanCharac
 	bool bValidVertices = true;
 	bool bValidNormals = true;
 
+	int32 MaxDiffInd = -1;
+	float MaxDiff = 0;
 	for (int32 V = 0; V < VerticesAndNormals1.Vertices.Num(); ++V)
 	{
 		const bool bVerticesEqual = VerticesAndNormals1.Vertices[V].Equals(VerticesAndNormals2.Vertices[V], InTolerance);
 		if (!bVerticesEqual)
 		{
 			const float Diff = (VerticesAndNormals1.Vertices[V] - VerticesAndNormals2.Vertices[V]).Length();
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
+			if (Diff >= MaxDiff)
+			{
+				MaxDiffInd = V;
+				MaxDiff = Diff;
+			}
 			bValidVertices = false;
 		}
 	}
 
+	if (!bValidVertices)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertices do not match between current data and gold data. Max difference = {Difference} for vertex {VertexIndex}", MaxDiff, MaxDiffInd);
+	}
+
+	MaxDiffInd = -1;
+	MaxDiff = 0;
 	for (int32 V = 0; V < VerticesAndNormals1.VertexNormals.Num(); ++V)
 	{
 		const bool bNormalsEqual = VerticesAndNormals1.VertexNormals[V].Equals(VerticesAndNormals2.VertexNormals[V], InTolerance);
 		if (!bNormalsEqual)
 		{
 			const float Diff = (VerticesAndNormals1.VertexNormals[V] - VerticesAndNormals2.VertexNormals[V]).Length();
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex Normal {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
+			if (Diff >= MaxDiff)
+			{
+				MaxDiffInd = V;
+				MaxDiff = Diff;
+			}
 			bValidNormals = false;
 		}
 	}
+
+
+	if (!bValidNormals)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex normals do not match between current data and gold data. Max difference = {Difference} for vertex normal {VertexIndex}", MaxDiff, MaxDiffInd);
+	}
+
 
 	return bValidVertices && bValidNormals;
 }
