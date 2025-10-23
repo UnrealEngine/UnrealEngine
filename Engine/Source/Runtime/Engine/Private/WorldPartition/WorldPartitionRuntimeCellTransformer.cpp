@@ -8,6 +8,19 @@ UWorldPartitionRuntimeCellTransformer::UWorldPartitionRuntimeCellTransformer(con
 	: Super(ObjectInitializer)
 {}
 
+void UWorldPartitionRuntimeCellTransformer::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	// Fix old objects that were created without RF_Transactional
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_Transactional))
+	{
+		SetFlags(RF_Transactional);
+	}
+#endif
+}
+
 #if WITH_EDITOR
 bool UWorldPartitionRuntimeCellTransformer::IsLevelTransformable(ULevel* InLevel) const
 {

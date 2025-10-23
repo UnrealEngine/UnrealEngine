@@ -535,7 +535,7 @@ void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 		
 		UWorldPartitionRuntimeCellTransformer* OldTransformerInstance = TransformerInstance.Instance;
 
-		TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None) : nullptr;
+		TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None, RF_Transactional) : nullptr;
 
 		if (OldTransformerInstance && TransformerInstance.Instance)
 		{
@@ -1224,7 +1224,7 @@ UWorldPartition* UWorldPartition::CreateOrRepairWorldPartition(AWorldSettings* W
 
 	if (!WorldPartition)
 	{
-		WorldPartition = NewObject<UWorldPartition>(WorldSettings);
+		WorldPartition = NewObject<UWorldPartition>(WorldSettings, NAME_None, RF_Transactional);
 		WorldSettings->SetWorldPartition(WorldPartition);
 
 		// New maps should include GridSize in name
@@ -1700,6 +1700,19 @@ void UWorldPartition::Serialize(FArchive& Ar)
 			DataLayersLogicOperator = EWorldPartitionDataLayersLogicOperator::Or;
 		}
 	}
+}
+
+void UWorldPartition::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	// Fix old objects that were created without RF_Transactional
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_Transactional))
+	{
+		SetFlags(RF_Transactional);
+	}
+#endif
 }
 
 UWorld* UWorldPartition::GetWorld() const
@@ -2632,7 +2645,7 @@ void UWorldPartition::AddRuntimeCellTransformerOfType(TSubclassOf<UWorldPartitio
 			RuntimeCellsTransformerStack.InsertDefaulted(Index);
 			FRuntimeCellTransformerInstance& TransformerInstance = RuntimeCellsTransformerStack[Index];
 			TransformerInstance.Class = CellTransformerClass;
-			TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None) : nullptr;
+			TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None, RF_Transactional) : nullptr;
 		}
 	}
 }

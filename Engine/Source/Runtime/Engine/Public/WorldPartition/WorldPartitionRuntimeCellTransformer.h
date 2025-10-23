@@ -27,8 +27,12 @@ class UWorldPartitionRuntimeCellTransformer : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-#if WITH_EDITOR
 public:
+	//~ Begin UObject Interface.
+	UE_API virtual void PostLoad() override;
+	//~ End UObject Interface.
+
+#if WITH_EDITOR
 	/** Whether the level can be processed by the transformer. */
 	UE_API virtual bool IsLevelTransformable(ULevel* InLevel) const;
 	UE_API virtual void PreTransform(ULevel* InLevel);

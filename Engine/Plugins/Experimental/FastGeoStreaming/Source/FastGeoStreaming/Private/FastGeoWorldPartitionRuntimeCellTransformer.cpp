@@ -129,6 +129,19 @@ namespace FastGeo
 }
 #endif
 
+void UFastGeoTransformerSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	// Fix old objects that were created when the transformer was missing RF_Transactional
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_Transactional))
+	{
+		SetFlags(RF_Transactional);
+	}
+#endif
+}
+
 UFastGeoWorldPartitionRuntimeCellTransformer::UFastGeoWorldPartitionRuntimeCellTransformer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

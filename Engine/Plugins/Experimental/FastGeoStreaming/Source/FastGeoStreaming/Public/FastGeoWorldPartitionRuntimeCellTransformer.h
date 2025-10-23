@@ -54,6 +54,10 @@ class UFastGeoTransformerSettings : public UDataAsset
 	GENERATED_BODY()
 	
 public:
+	//~ Begin UObject Interface.
+	virtual void PostLoad() override;
+	//~ End UObject Interface.
+
 	/** Allowed actor classes (recursive) to convert to FastGeo */
 	UPROPERTY(EditAnywhere, Category="Settings", meta= (AllowAbstract = "true"))
 	TArray<TSubclassOf<AActor>> AllowedActorClasses;
