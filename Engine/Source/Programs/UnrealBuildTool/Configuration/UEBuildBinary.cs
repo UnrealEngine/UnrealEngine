@@ -654,7 +654,7 @@ namespace UnrealBuildTool
 					{
 						foreach (RestrictedFolder Folder in RestrictedFolder.GetValues())
 						{
-							if (Folder.ToString().Equals(Alias))
+							if (Folder.ToString().Equals(Alias, StringComparison.Ordinal))
 							{
 								AliasedBinaryFolders.Add(Folder);
 							}

@@ -1000,7 +1000,7 @@ namespace UnrealBuildTool
 						}
 						OutFile.EndObject();
 
-						if (BuildProduct.Platform == UnrealTargetPlatform.Android && BaseCommand.Equals("Build"))
+						if (BuildProduct.Platform == UnrealTargetPlatform.Android && BaseCommand.Equals("Build", StringComparison.Ordinal))
 						{
 							WriteNativeTaskDeployAndroid(InProject, OutFile, Target, BuildProduct);
 						}

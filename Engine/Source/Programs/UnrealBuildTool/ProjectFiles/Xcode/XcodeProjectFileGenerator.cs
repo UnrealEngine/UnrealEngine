@@ -536,7 +536,7 @@ namespace UnrealBuildTool
 			Parallel.ForEach(Targets, Options, TargetPair =>
 			{
 				// don't bother if we aren't interested in this target
-				if (SingleTargetName != null && !TargetPair.Item2.Name.Equals(SingleTargetName, StringComparison.InvariantCultureIgnoreCase))
+				if (SingleTargetName != null && !TargetPair.Item2.Name.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase))
 				{
 					return;
 				}

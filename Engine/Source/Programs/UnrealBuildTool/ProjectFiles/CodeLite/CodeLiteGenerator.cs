@@ -171,10 +171,10 @@ namespace UnrealBuildTool
 							(CurrentTarget.TargetRules.Type == TargetType.Editor) ||
 							(CurrentTarget.TargetRules.Type == TargetType.Game))
 						{
-							if (ProjectName.Equals("UnrealClient") ||
-								ProjectName.Equals("UnrealServer") ||
-								ProjectName.Equals("UnrealGame") ||
-								ProjectName.Equals("UnrealEditor"))
+							if (ProjectName.Equals("UnrealClient", StringComparison.Ordinal) ||
+								ProjectName.Equals("UnrealServer", StringComparison.Ordinal) ||
+								ProjectName.Equals("UnrealGame", StringComparison.Ordinal) ||
+								ProjectName.Equals("UnrealEditor", StringComparison.Ordinal))
 							{
 								if (CodeLiteWorkspaceTargetEngine == null)
 								{

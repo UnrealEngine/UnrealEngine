@@ -515,16 +515,16 @@ namespace UnrealBuildTool
 		/// Checks the Additional properties for one with the given name that matches the given value
 		/// </summary>
 		/// <param name="PropertyName">Property name to search for</param>
-		/// <param name="Value">Value to compare against (with StringComparison.InvariantCultureIgnoreCase)</param>
+		/// <param name="Value">Value to compare against (with StringComparison.OrdinalIgnoreCase)</param>
 		/// <returns>True if any property with PropertyName has a value matching Value</returns>
 		public bool HasValueForAdditionalProperty(string PropertyName, string Value)
 		{
 			// get all properties with the given name?
-			IEnumerable<ReceiptProperty> Results = AdditionalProperties.Where(x => x.Name == PropertyName);
+			IEnumerable<ReceiptProperty> Results = AdditionalProperties.Where(x => PropertyName.Equals(x.Name, StringComparison.Ordinal));
 			foreach (ReceiptProperty Property in Results)
 			{
 				// does the property value match?
-				if (Property.Value.Equals(Value, StringComparison.InvariantCultureIgnoreCase))
+				if (Property.Value.Equals(Value, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}

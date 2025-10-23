@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 			bool AlreadyExists = false;
 			foreach (PrimaryProjectFolder ExistingFolder in SubFolders)
 			{
-				if (ExistingFolder.FolderName.Equals(FirstFolderName, StringComparison.InvariantCultureIgnoreCase))
+				if (ExistingFolder.FolderName.Equals(FirstFolderName, StringComparison.OrdinalIgnoreCase))
 				{
 					// Already exists!
 					ResultFolder = ExistingFolder;
@@ -1079,7 +1079,7 @@ namespace UnrealBuildTool
 			FileReference PrimaryProjectPathLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
 			_fileHashCache.WriteFileIfChanged(FileItem.GetItemByFileReference(PrimaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectPath, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), Logger, false);
 
-			bool bCleanProjectFiles = Arguments.Any(x => x.Equals("-CleanProjects", StringComparison.InvariantCultureIgnoreCase));
+			bool bCleanProjectFiles = Arguments.Any(x => x.Equals("-CleanProjects", StringComparison.OrdinalIgnoreCase));
 			if (bCleanProjectFiles)
 			{
 				using ITimelineEvent CleanTimer = Timeline.ScopeEvent("CleanProjectFiles");
@@ -2111,7 +2111,7 @@ namespace UnrealBuildTool
 						SubFolder.SubFolders.Count == 0)
 					{
 						// 3)
-						if (SubFolder.FolderName.Equals(SubFolder.ChildProjects[0].ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.InvariantCultureIgnoreCase))
+						if (SubFolder.FolderName.Equals(SubFolder.ChildProjects[0].ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.OrdinalIgnoreCase))
 						{
 							CanCollapseFolder = true;
 						}
@@ -2120,11 +2120,11 @@ namespace UnrealBuildTool
 
 				if (!bKeepSourceSubDirectories)
 				{
-					if (SubFolder.FolderName.Equals("Source", StringComparison.InvariantCultureIgnoreCase))
+					if (SubFolder.FolderName.Equals("Source", StringComparison.OrdinalIgnoreCase))
 					{
 						// Avoid collapsing the Engine's Source directory, since there are so many other solution folders in
 						// the parent directory.
-						if (!Folder.FolderName.Equals("Engine", StringComparison.InvariantCultureIgnoreCase))
+						if (!Folder.FolderName.Equals("Engine", StringComparison.OrdinalIgnoreCase))
 						{
 							CanCollapseFolder = true;
 						}
@@ -2184,7 +2184,7 @@ namespace UnrealBuildTool
 				{
 					if (CurChildProject != OtherChildProject)
 					{
-						if (CurChildProject.ProjectFilePath.GetFileName().Equals(OtherChildProject.ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.InvariantCultureIgnoreCase))
+						if (CurChildProject.ProjectFilePath.GetFileName().Equals(OtherChildProject.ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.OrdinalIgnoreCase))
 						{
 							throw new BuildException("Detected collision between two project files with the same path in the same primary project folder, " + OtherChildProject.ProjectFilePath.FullName + " and " + CurChildProject.ProjectFilePath.FullName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 						}
@@ -2199,14 +2199,14 @@ namespace UnrealBuildTool
 				// with project file names or file items, as that's not supported in Visual Studio.)
 				foreach (ProjectFile CurChildProject in Folder.ChildProjects)
 				{
-					if (CurChildProject.ProjectFilePath.GetFileNameWithoutExtension().Equals(SubFolder.FolderName, StringComparison.InvariantCultureIgnoreCase))
+					if (CurChildProject.ProjectFilePath.GetFileNameWithoutExtension().Equals(SubFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 					{
 						throw new BuildException("Detected collision between a primary project sub-folder " + SubFolder.FolderName + " and a project within the outer folder " + CurChildProject.ProjectFilePath + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 					}
 				}
 				foreach (string CurFile in Folder.Files)
 				{
-					if (Path.GetFileName(CurFile).Equals(SubFolder.FolderName, StringComparison.InvariantCultureIgnoreCase))
+					if (Path.GetFileName(CurFile).Equals(SubFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 					{
 						throw new BuildException("Detected collision between a primary project sub-folder " + SubFolder.FolderName + " and a file within the outer folder " + CurFile + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 					}
@@ -2215,7 +2215,7 @@ namespace UnrealBuildTool
 				{
 					if (CurFolder != SubFolder)
 					{
-						if (CurFolder.FolderName.Equals(SubFolder.FolderName, StringComparison.InvariantCultureIgnoreCase))
+						if (CurFolder.FolderName.Equals(SubFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 						{
 							throw new BuildException("Detected collision between a primary project sub-folder " + SubFolder.FolderName + " and a sibling folder " + CurFolder.FolderName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
 						}
@@ -3129,7 +3129,7 @@ namespace UnrealBuildTool
 					if (CheckProjectFile == null && TargetFilePath.ContainsName("Programs", 0))
 					{
 						string BaseName = TargetFilePath.GetFileNameWithoutAnyExtensions();
-						CheckProjectFile = AllGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(BaseName, StringComparison.InvariantCultureIgnoreCase));
+						CheckProjectFile = AllGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(BaseName, StringComparison.OrdinalIgnoreCase));
 					}
 
 					if (CheckProjectFile == null)
@@ -3543,7 +3543,7 @@ namespace UnrealBuildTool
 						{
 							string LanguageSuffix = Path.GetExtension(Path.GetFileNameWithoutExtension(DocumentationFile.FullName));
 							if (!String.IsNullOrEmpty(LanguageSuffix) &&
-								!LanguageSuffix.Equals(".int", StringComparison.InvariantCultureIgnoreCase))
+								!LanguageSuffix.Equals(".int", StringComparison.OrdinalIgnoreCase))
 							{
 								bPassesFilter = false;
 							}
@@ -4119,7 +4119,7 @@ namespace UnrealBuildTool
 			//StrB = StripGUIDs(StrB);
 
 			// Use simple ordinal comparison.
-			return String.Compare(StrA, StrB, StringComparison.InvariantCultureIgnoreCase);
+			return String.Compare(StrA, StrB, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>

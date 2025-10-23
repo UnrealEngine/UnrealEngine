@@ -705,7 +705,7 @@ namespace UnrealBuildTool
 			string Extension = Path.GetExtension(SourceFile.AbsolutePath).ToUpperInvariant();
 			if (Extension == ".C")
 			{
-				if (SourceFile.AbsolutePath.Equals(GetNativeGluePath()))
+				if (SourceFile.AbsolutePath.Equals(GetNativeGluePath(), StringComparison.Ordinal))
 				{
 					// Remove visibility settings for android native glue. Since it doesn't decorate with visibility attributes.
 					Arguments.RemoveAll(x => x.StartsWith("-fvisibility"));
@@ -1033,7 +1033,7 @@ namespace UnrealBuildTool
 		void GenerateEmptyLinkFunctionsForRemovedModules(List<FileItem> SourceFiles, UnrealArch Arch, string ModuleName, DirectoryReference OutputDirectory, IActionGraphBuilder Graph, ILogger Logger)
 		{
 			// Only add to Launch module
-			if (!ModuleName.Equals("Launch"))
+			if (!ModuleName.Equals("Launch", StringComparison.Ordinal))
 			{
 				return;
 			}
@@ -1113,7 +1113,7 @@ namespace UnrealBuildTool
 			List<FileItem> ModifiedInputFiles = new(InputFiles);
 
 			// Deal with Launch module special if first time seen
-			if (!HasHandledLaunchModule.Contains(CompileEnvironment.Architecture) && (ModuleName.Equals("Launch") || ModuleName.Equals("AndroidLauncher")))
+			if (!HasHandledLaunchModule.Contains(CompileEnvironment.Architecture) && (ModuleName.Equals("Launch", StringComparison.Ordinal) || ModuleName.Equals("AndroidLauncher", StringComparison.Ordinal)))
 			{
 				// Directly added NDK files for NDK extensions
 				ModifiedInputFiles.Add(FileItem.GetItemByPath(GetNativeGluePath()));
@@ -1123,7 +1123,7 @@ namespace UnrealBuildTool
 				HasHandledLaunchModule.Add(CompileEnvironment.Architecture);
 			}
 
-			if (!HasHandledCoreModule.Contains(CompileEnvironment.Architecture) && ModuleName.Equals("Core") && (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.None))
+			if (!HasHandledCoreModule.Contains(CompileEnvironment.Architecture) && ModuleName.Equals("Core", StringComparison.Ordinal) && (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.None))
 			{
 				// This is used by Crypto code in Core
 				ModifiedInputFiles.Add(FileItem.GetItemByPath(GetCpuFeaturesPath()));

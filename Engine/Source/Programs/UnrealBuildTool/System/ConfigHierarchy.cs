@@ -106,7 +106,7 @@ namespace UnrealBuildTool
 						}
 						else if (Line.Action == ConfigLineAction.RemoveKeyValue)
 						{
-							Values.RemoveAll(x => x.Equals(Line.Value, StringComparison.InvariantCultureIgnoreCase));
+							Values.RemoveAll(x => x.Equals(Line.Value, StringComparison.OrdinalIgnoreCase));
 						}
 					}
 					else
@@ -486,12 +486,12 @@ namespace UnrealBuildTool
 		public static bool TryParse(string Text, out bool Value)
 		{
 			// C# Boolean type expects "False" or "True" but since we're not case sensitive, we need to suppor that manually
-			if (Text == "1" || Text.Equals("true", StringComparison.InvariantCultureIgnoreCase))
+			if (Text == "1" || Text.Equals("true", StringComparison.OrdinalIgnoreCase))
 			{
 				Value = true;
 				return true;
 			}
-			else if (Text == "0" || Text.Equals("false", StringComparison.InvariantCultureIgnoreCase))
+			else if (Text == "0" || Text.Equals("false", StringComparison.OrdinalIgnoreCase))
 			{
 				Value = false;
 				return true;

@@ -489,7 +489,7 @@ namespace UnrealBuildTool
 			bool bLogIsMapped = false;
 			foreach (RemoteMapping Mapping in Mappings)
 			{
-				if (RemoteLogFile.Directory.FullName.Equals(Mapping.LocalDirectory.FullName, StringComparison.InvariantCultureIgnoreCase))
+				if (RemoteLogFile.Directory.FullName.Equals(Mapping.LocalDirectory.FullName, StringComparison.OrdinalIgnoreCase))
 				{
 					bLogIsMapped = true;
 					break;
@@ -697,12 +697,12 @@ namespace UnrealBuildTool
 				string Key = LocalArgument[..EqualsIdx];
 				string Value = LocalArgument[(EqualsIdx + 1)..];
 
-				if (Key.Equals("-Log", StringComparison.InvariantCultureIgnoreCase))
+				if (Key.Equals("-Log", StringComparison.OrdinalIgnoreCase))
 				{
 					// We are already writing to the local log file. The remote will produce a different log (RemoteLogFile)
 					continue;
 				}
-				if (Key.Equals("-Manifest", StringComparison.InvariantCultureIgnoreCase) && LocalManifestFiles != null)
+				if (Key.Equals("-Manifest", StringComparison.OrdinalIgnoreCase) && LocalManifestFiles != null)
 				{
 					LocalManifestFiles.Add(new FileReference(Value));
 					continue;
@@ -711,7 +711,7 @@ namespace UnrealBuildTool
 				string RemoteArgument = LocalArgument;
 				foreach (RemoteMapping Mapping in Mappings)
 				{
-					if (Value.StartsWith(Mapping.LocalDirectory.FullName, StringComparison.InvariantCultureIgnoreCase))
+					if (Value.StartsWith(Mapping.LocalDirectory.FullName, StringComparison.OrdinalIgnoreCase))
 					{
 						RemoteArgument = String.Format("{0}={1}", Key, GetRemotePath(Value));
 						break;

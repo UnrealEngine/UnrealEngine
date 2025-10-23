@@ -229,7 +229,7 @@ namespace UnrealBuildTool
 
 			string Extension = Path.GetExtension(SourceFile.AbsolutePath).ToUpperInvariant();
 
-			if (!Extension.Equals(".C") && !Extension.Equals(".SWIFT"))
+			if (!Extension.Equals(".C", StringComparison.Ordinal) && !Extension.Equals(".SWIFT", StringComparison.Ordinal))
 			{
 				Arguments.Add(GetObjCExceptionsFlag(CompileEnvironment));
 			}
@@ -794,7 +794,7 @@ namespace UnrealBuildTool
 
 					// Check to see if this 
 					bool bIsExecutable = false;
-					if (Path.GetFileNameWithoutExtension(E.FileName).Equals(GameName, StringComparison.InvariantCultureIgnoreCase))
+					if (Path.GetFileNameWithoutExtension(E.FileName).Equals(GameName, StringComparison.OrdinalIgnoreCase))
 					{
 						bIsExecutable = true;
 					}

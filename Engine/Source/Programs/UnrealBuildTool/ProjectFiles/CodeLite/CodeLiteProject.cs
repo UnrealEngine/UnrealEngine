@@ -125,10 +125,10 @@ namespace UnrealBuildTool
 						(ProjectTargetType == TargetType.Game) ||
 						(ProjectTargetType == TargetType.Server))
 					{
-						if (TargetName.Equals("UnrealClient") ||
-							TargetName.Equals("UnrealServer") ||
-							TargetName.Equals("UnrealGame") ||
-							TargetName.Equals("UnrealEditor"))
+						if (TargetName.Equals("UnrealClient", StringComparison.Ordinal) ||
+							TargetName.Equals("UnrealServer", StringComparison.Ordinal) ||
+							TargetName.Equals("UnrealGame", StringComparison.Ordinal) ||
+							TargetName.Equals("UnrealEditor", StringComparison.Ordinal))
 						{
 							int Idx = Unreal.EngineDirectory.FullName.Length;
 							CurrentFilePath = Path.GetDirectoryName(Path.GetFullPath(CurrentFile.Reference.FullName))!.Substring(Idx);
@@ -341,7 +341,7 @@ namespace UnrealBuildTool
 							XAttribute GeneralExecutableToRunArguments = new XAttribute("CommandArguments", commandArguments);
 							CodeLiteConfigurationGeneral.Add(GeneralExecutableToRunArguments);
 						}
-						if (TargetName.Equals("UnrealGame"))
+						if (TargetName.Equals("UnrealGame", StringComparison.Ordinal))
 						{
 							XAttribute GeneralExecutableWorkingDirectory = new XAttribute("WorkingDirectory", UnrealEngineEditorWorkingDirectory);
 							CodeLiteConfigurationGeneral.Add(GeneralExecutableWorkingDirectory);

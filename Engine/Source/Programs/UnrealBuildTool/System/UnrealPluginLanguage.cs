@@ -603,7 +603,7 @@ namespace UnrealBuildTool
 			}
 			TargetPlatform = InTargetPlatform;
 
-			string PathPrefix = Path.GetFileName(Directory.GetCurrentDirectory()).Equals("Source") ? ".." : "Engine";
+			string PathPrefix = Path.GetFileName(Directory.GetCurrentDirectory()).Equals("Source", StringComparison.Ordinal) ? ".." : "Engine";
 
 			XDoc = XDocument.Parse("<root " + XMLRootDefinition + "></root>");
 			foreach (string Basename in InXMLFiles)
@@ -896,8 +896,12 @@ namespace UnrealBuildTool
 			{
 				return false;
 			}
-			Input = Input.ToLower();
-			return !(Input.Equals("0") || Input.Equals("false") || Input.Equals("off") || Input.Equals("no"));
+			return !(
+				Input.Equals("0", StringComparison.OrdinalIgnoreCase) ||
+				Input.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+				Input.Equals("off", StringComparison.OrdinalIgnoreCase) ||
+				Input.Equals("no", StringComparison.OrdinalIgnoreCase)
+			);
 		}
 
 		private int StringToInt(UPLContext Context, XElement Node, string? Input)
@@ -1208,7 +1212,7 @@ namespace UnrealBuildTool
 					case "isArch":
 						{
 							string? arch = GetAttribute(CurrentContext, Node, "arch");
-							if (arch != null && arch.Equals(Architecture))
+							if (arch != null && arch.Equals(Architecture, StringComparison.Ordinal))
 							{
 								foreach (XElement instruction in Node.Elements().Reverse())
 								{
@@ -1287,7 +1291,7 @@ namespace UnrealBuildTool
 							while (ExecutionStack.Count > 0)
 							{
 								Node = ExecutionStack.Pop();
-								if (Node.Name.ToString().Equals("while"))
+								if (Node.Name.ToString().Equals("while", StringComparison.Ordinal))
 								{
 									break;
 								}
@@ -1301,7 +1305,7 @@ namespace UnrealBuildTool
 							while (ExecutionStack.Count > 0)
 							{
 								Node = ExecutionStack.Pop();
-								if (Node.Name.ToString().Equals("while"))
+								if (Node.Name.ToString().Equals("while", StringComparison.Ordinal))
 								{
 									ExecutionStack.Push(Node);
 									break;
@@ -1363,7 +1367,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										AddAttribute(CurrentElement, Name, Value);
 									}
@@ -1400,7 +1404,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										RemoveAttribute(CurrentElement, Name);
 									}
@@ -1649,7 +1653,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										CurrentElement.Add(new XElement(Element));
 									}
@@ -1697,7 +1701,7 @@ namespace UnrealBuildTool
 								}
 								else
 								{
-									if (CurrentElement.Name.ToString().Equals(Tag))
+									if (CurrentElement.Name.ToString().Equals(Tag, StringComparison.Ordinal))
 									{
 										AddElements(CurrentElement, Node);
 									}
@@ -1954,7 +1958,7 @@ namespace UnrealBuildTool
 										Value = false;
 										foreach (string Entry in StringList)
 										{
-											if (Entry.Equals(Contains))
+											if (Entry.Equals(Contains, StringComparison.Ordinal))
 											{
 												Value = true;
 												break;
@@ -2045,7 +2049,7 @@ namespace UnrealBuildTool
 							string Arg2 = GetAttribute(CurrentContext, Node, "arg2", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Arg1.Equals(Arg2);
+								CurrentContext.BoolVariables[Result] = Arg1.Equals(Arg2, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -3041,11 +3045,11 @@ namespace UnrealBuildTool
 			if (Result)
 			{
 				// C# Boolean type expects "False" or "True" but since we're not case sensitive, we need to suppor that manually
-				if (String.Equals(TextValue, "true", StringComparison.CurrentCultureIgnoreCase) || String.Equals(TextValue, "1"))
+				if (String.Equals(TextValue, "true", StringComparison.OrdinalIgnoreCase) || String.Equals(TextValue, "1", StringComparison.Ordinal))
 				{
 					Value = true;
 				}
-				else if (String.Equals(TextValue, "false", StringComparison.CurrentCultureIgnoreCase) || String.Equals(TextValue, "0"))
+				else if (String.Equals(TextValue, "false", StringComparison.OrdinalIgnoreCase) || String.Equals(TextValue, "0", StringComparison.Ordinal))
 				{
 					Value = false;
 				}
@@ -3419,7 +3423,7 @@ namespace UnrealBuildTool
 						IniValues? Value;
 						if (CurrentSection.TryGetValue(Key, out Value))
 						{
-							int ExistingIndex = Value.FindIndex(X => (String.Equals(SingleValue, X, StringComparison.CurrentCultureIgnoreCase)));
+							int ExistingIndex = Value.FindIndex(X => (String.Equals(SingleValue, X, StringComparison.OrdinalIgnoreCase)));
 							if (ExistingIndex >= 0)
 							{
 								Value.RemoveAt(ExistingIndex);

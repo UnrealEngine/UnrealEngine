@@ -572,7 +572,7 @@ namespace UnrealBuildTool
 						{
 							// find one with a matching name
 							TargetProjectFile = NativeProjects.EnumerateProjectFiles(Logger)
-								.Where(x => x.GetFileNameWithoutAnyExtensions().Equals(TargetName, StringComparison.InvariantCultureIgnoreCase))
+								.Where(x => x.GetFileNameWithoutAnyExtensions().Equals(TargetName, StringComparison.OrdinalIgnoreCase))
 								.FirstOrDefault();
 						}
 

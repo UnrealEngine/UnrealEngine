@@ -131,7 +131,7 @@ namespace UnrealBuildTool
 		{
 			foreach (ConfigLine Line in Lines)
 			{
-				if (Line.Key.Equals(Name))
+				if (Line.Key.Equals(Name, StringComparison.Ordinal))
 				{
 					OutLine = Line;
 					return true;
@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 			foreach (KeyValuePair<string, ConfigFileSection> Pair in Sections)
 			{
 				// remember a remap for section names
-				if (Pair.Key.Equals("SectionNameRemap", StringComparison.InvariantCultureIgnoreCase))
+				if (Pair.Key.Equals("SectionNameRemap", StringComparison.OrdinalIgnoreCase))
 				{
 					foreach (ConfigLine Line in Pair.Value.Lines)
 					{
@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 				else
 				{
 					// any other section is rmembered by the section name here, and each key/value pair is a remap for the given section
-					Dictionary<string, string> KeyRemap = new(StringComparer.InvariantCultureIgnoreCase);
+					Dictionary<string, string> KeyRemap = new(StringComparer.OrdinalIgnoreCase);
 					SectionKeyRemap.Add(Pair.Key, KeyRemap);
 					foreach (ConfigLine Line in Pair.Value.Lines)
 					{
@@ -452,7 +452,7 @@ namespace UnrealBuildTool
 			string NewKey = RemapSectionOrKey(KeyRemap, Key, $"which is a config key in section [{Section.Name}], in '{Filename}'");
 
 			// look for a section:name remap
-			if (!NewKey.Equals(Key) && NewKey.Contains(":", StringComparison.CurrentCulture))
+			if (!NewKey.Equals(Key, StringComparison.Ordinal) && NewKey.Contains(":", StringComparison.Ordinal))
 			{
 				string SectionName = NewKey.Substring(0, NewKey.IndexOf(':'));
 				ConfigFileSection? CurrentSection;

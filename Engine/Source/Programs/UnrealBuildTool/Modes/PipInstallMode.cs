@@ -478,15 +478,15 @@ namespace UnrealBuildTool.Modes
 		private static bool CompatiblePlatform(string? PlatformField, UnrealTargetPlatform Platform)
 		{
 			return (PlatformField == null)
-				|| String.Equals(PlatformField, Platform.ToString(), StringComparison.InvariantCultureIgnoreCase)
-				|| String.Equals(PlatformField, "All", StringComparison.InvariantCultureIgnoreCase);
+				|| String.Equals(PlatformField, Platform.ToString(), StringComparison.OrdinalIgnoreCase)
+				|| String.Equals(PlatformField, "All", StringComparison.OrdinalIgnoreCase);
 		}
 
 		private static bool CompatibleArch(string? ArchField, UnrealArch Arch)
 		{
 			return (ArchField == null)
-				|| String.Equals(ArchField, MakeArchString(Arch), StringComparison.InvariantCultureIgnoreCase)
-				|| String.Equals(ArchField, "All", StringComparison.InvariantCultureIgnoreCase);
+				|| String.Equals(ArchField, MakeArchString(Arch), StringComparison.OrdinalIgnoreCase)
+				|| String.Equals(ArchField, "All", StringComparison.OrdinalIgnoreCase);
 		}
 
 		private static string MakeArchString(UnrealArch Arch)

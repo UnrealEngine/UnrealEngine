@@ -581,7 +581,7 @@ namespace UnrealBuildTool
 					string CurPlatformString = CurPlatform.ToString();
 					foreach (UnrealPlatformGroup Group in UnrealPlatformGroup.GetValidGroups())
 					{
-						if (Group.ToString().Equals(CurPlatformString))
+						if (Group.ToString().Equals(CurPlatformString, StringComparison.Ordinal))
 						{
 							ShouldConsider = false;
 							break;
@@ -1622,7 +1622,7 @@ namespace UnrealBuildTool
 					// check native project paths (uprojectdirs)
 					IEnumerable<FileReference> NativeProjectFiles = NativeProjects.EnumerateProjectFiles(Logger);
 
-					CandidateProjectFile = NativeProjectFiles.Where(F => F.GetFileName().Equals(ProjectName, StringComparison.InvariantCultureIgnoreCase)).FirstOrDefault();
+					CandidateProjectFile = NativeProjectFiles.Where(F => F.GetFileName().Equals(ProjectName, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
 				}
 
 				if (CandidateProjectFile == null || !FileReference.Exists(CandidateProjectFile))

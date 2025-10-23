@@ -259,7 +259,7 @@ namespace UnrealBuildTool
 				foreach (string CpuSuffix in AndroidToolChain.AllCpuSuffixes.Values)
 				{
 					int CpuIdx = ExtensionEndIdx - CpuSuffix.Length;
-					if (CpuIdx > 0 && String.Compare(Name, CpuIdx, CpuSuffix, 0, CpuSuffix.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+					if (CpuIdx > 0 && String.Compare(Name, CpuIdx, CpuSuffix, 0, CpuSuffix.Length, StringComparison.OrdinalIgnoreCase) == 0)
 					{
 						return IsBuildProductName(Name, 0, CpuIdx, NamePrefixes, NameSuffixes);
 					}

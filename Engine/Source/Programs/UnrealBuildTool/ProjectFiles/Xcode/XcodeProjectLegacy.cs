@@ -977,8 +977,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			IOSRunTimeVersion = null;
 			TVOSRunTimeVersion = null;
 
-			bool bIsUnrealGame = TargetName.Equals("UnrealGame", StringComparison.InvariantCultureIgnoreCase);
-			bool bIsUnrealClient = TargetName.Equals("UnrealClient", StringComparison.InvariantCultureIgnoreCase);
+			bool bIsUnrealGame = TargetName.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase);
+			bool bIsUnrealClient = TargetName.Equals("UnrealClient", StringComparison.OrdinalIgnoreCase);
 			DirectoryReference? GameDir = ProjectFile?.Directory;
 			string? GamePath = GameDir != null ? ConvertPath(GameDir.FullName) : null;
 
@@ -1129,8 +1129,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			string? IOSRunTimeVersion, TVOSRunTimeVersion;
 			AppendPlatformConfiguration(Content, Config, Config.BuildTarget, ProjectFile, true, !bMacOnly, !bMacOnly, Logger, out IOSRunTimeVersion, out TVOSRunTimeVersion);
 
-			bool bIsUnrealGame = Config.BuildTarget.Equals("UnrealGame", StringComparison.InvariantCultureIgnoreCase);
-			bool bIsUnrealClient = Config.BuildTarget.Equals("UnrealClient", StringComparison.InvariantCultureIgnoreCase);
+			bool bIsUnrealGame = Config.BuildTarget.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase);
+			bool bIsUnrealClient = Config.BuildTarget.Equals("UnrealClient", StringComparison.OrdinalIgnoreCase);
 
 			DirectoryReference? GameDir = ProjectFile?.Directory;
 			string? GamePath = GameDir != null ? ConvertPath(GameDir.FullName) : null;

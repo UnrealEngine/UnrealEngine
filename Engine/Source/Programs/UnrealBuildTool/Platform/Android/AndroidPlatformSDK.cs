@@ -304,7 +304,7 @@ namespace UnrealBuildTool
 			// convert r<num>[letter] to hex
 			if (!String.IsNullOrEmpty(StringValue))
 			{
-				if (String.Compare(Hint, "Software", true) == 0)
+				if (String.Compare(Hint, "Software", StringComparison.OrdinalIgnoreCase) == 0)
 				{
 					// returning a version with a format similar to the ndk version.
 					string VersionString = String.Format("{0}{1:00}{2:00}", StringValue, 0, 0);

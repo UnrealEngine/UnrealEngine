@@ -94,7 +94,7 @@ namespace UnrealBuildTool
 					}
 
 					Console.WriteLine("Found entitlement node:" + KeyElement.InnerText);
-					if (!KeyElement.InnerText.Equals("application-identifier"))
+					if (!KeyElement.InnerText.Equals("application-identifier", StringComparison.Ordinal))
 					{
 						continue;
 					}
@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 			for (int i = 0; i < elemList.Count; i++)
 			{
 				XmlNode? Node = elemList[i];
-				if (Node != null && Node.InnerXml.Equals(InValue))
+				if (Node != null && Node.InnerXml.Equals(InValue, StringComparison.Ordinal))
 				{
 					XmlNode? valueNode = Node.NextSibling;
 
@@ -220,12 +220,12 @@ namespace UnrealBuildTool
 			for (int i = 0; i < elemList.Count; i++)
 			{
 				XmlNode? Node = elemList[i];
-				if (Node != null && Node.InnerXml.Equals(InValue))
+				if (Node != null && Node.InnerXml.Equals(InValue, StringComparison.Ordinal))
 				{
 					XmlNode? valueNode = Node.NextSibling;
 					if (valueNode != null)
 					{
-						if (valueNode.Name.Equals("array"))
+						if (valueNode.Name.Equals("array", StringComparison.Ordinal))
 						{
 							XmlNode? firstChildNode = valueNode.FirstChild;
 							if (firstChildNode != null)

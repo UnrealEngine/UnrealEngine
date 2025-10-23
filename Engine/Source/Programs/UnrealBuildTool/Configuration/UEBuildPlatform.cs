@@ -552,7 +552,7 @@ namespace UnrealBuildTool
 		public static bool IsBuildProductName(string FileName, int Index, int Count, string[] NamePrefixes, string[] NameSuffixes, string Extension)
 		{
 			// Check if the extension matches, and forward on to the next IsBuildProductName() overload without it if it does.
-			if (Count > Extension.Length && String.Compare(FileName, Index + Count - Extension.Length, Extension, 0, Extension.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+			if (Count > Extension.Length && String.Compare(FileName, Index + Count - Extension.Length, Extension, 0, Extension.Length, StringComparison.OrdinalIgnoreCase) == 0)
 			{
 				return IsBuildProductName(FileName, Index, Count - Extension.Length, NamePrefixes, NameSuffixes);
 			}
@@ -572,13 +572,13 @@ namespace UnrealBuildTool
 		{
 			foreach (string NamePrefix in NamePrefixes)
 			{
-				if (Count >= NamePrefix.Length && String.Compare(FileName, Index, NamePrefix, 0, NamePrefix.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+				if (Count >= NamePrefix.Length && String.Compare(FileName, Index, NamePrefix, 0, NamePrefix.Length, StringComparison.OrdinalIgnoreCase) == 0)
 				{
 					int MinIdx = Index + NamePrefix.Length;
 					foreach (string NameSuffix in NameSuffixes)
 					{
 						int MaxIdx = Index + Count - NameSuffix.Length;
-						if (MaxIdx >= MinIdx && String.Compare(FileName, MaxIdx, NameSuffix, 0, NameSuffix.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+						if (MaxIdx >= MinIdx && String.Compare(FileName, MaxIdx, NameSuffix, 0, NameSuffix.Length, StringComparison.OrdinalIgnoreCase) == 0)
 						{
 							if (MinIdx < MaxIdx && FileName[MinIdx] == '-')
 							{

@@ -828,7 +828,7 @@ namespace UnrealBuildTool
 				// Find the CoreUObject module
 				foreach (UHTModuleInfo Module in UObjectModules)
 				{
-					if (Module.ModuleName.Equals("CoreUObject", StringComparison.InvariantCultureIgnoreCase))
+					if (Module.ModuleName.Equals("CoreUObject", StringComparison.OrdinalIgnoreCase))
 					{
 						CoreGeneratedTimestampUtc = GetCoreGeneratedTimestampUtc(Module.ModuleName, Path.GetDirectoryName(Module.GeneratedCPPFilenameBase)!);
 						break;

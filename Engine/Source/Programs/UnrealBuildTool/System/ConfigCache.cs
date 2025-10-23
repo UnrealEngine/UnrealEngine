@@ -341,15 +341,15 @@ namespace UnrealBuildTool
 			bool bDumpIniLoads = false;
 			foreach (string CmdLineArg in CmdLineArgs)
 			{
-				if (CmdLineArg.StartsWith(IniConfigArgPrefix, StringComparison.InvariantCultureIgnoreCase))
+				if (CmdLineArg.StartsWith(IniConfigArgPrefix, StringComparison.OrdinalIgnoreCase))
 				{
 					OverrideStrings.Add(CmdLineArg.Substring(IniConfigArgPrefix.Length));
 				}
-				if (CmdLineArg.StartsWith(CustomConfigPrefix, StringComparison.InvariantCultureIgnoreCase))
+				if (CmdLineArg.StartsWith(CustomConfigPrefix, StringComparison.OrdinalIgnoreCase))
 				{
 					CustomConfig = CmdLineArg.Substring(CustomConfigPrefix.Length);
 				}
-				if (CmdLineArg.Equals("-dumpiniloads", StringComparison.InvariantCultureIgnoreCase))
+				if (CmdLineArg.Equals("-dumpiniloads", StringComparison.OrdinalIgnoreCase))
 				{
 					bDumpIniLoads = true;
 				}
@@ -753,7 +753,7 @@ namespace UnrealBuildTool
 			int SectionIndex = -1;
 			for (int Index = 0; Index < Lines.Count; Index++)
 			{
-				if (Lines[Index].Trim().Equals(SectionString, StringComparison.InvariantCultureIgnoreCase))
+				if (Lines[Index].Trim().Equals(SectionString, StringComparison.OrdinalIgnoreCase))
 				{
 					SectionIndex = Index;
 					break;

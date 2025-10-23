@@ -623,7 +623,7 @@ namespace UnrealBuildTool
 		public static void DeleteDirectory(string InPath, ILogger Logger, string SubDirectoryToKeep = "")
 		{
 			// skip the dir we want to
-			if (String.Equals(Path.GetFileName(InPath), SubDirectoryToKeep, StringComparison.CurrentCultureIgnoreCase))
+			if (String.Equals(Path.GetFileName(InPath), SubDirectoryToKeep, StringComparison.OrdinalIgnoreCase))
 			{
 				return;
 			}
@@ -2037,18 +2037,18 @@ namespace UnrealBuildTool
 
 					if (Parts.Count > 1)
 					{
-						if (Parts[0].Equals("S"))
+						if (Parts[0].Equals("S", StringComparison.Ordinal))
 						{
 							ActiveStdOutFilter.Add(new FilterOperation(FilterAction.Skip, Parts[1], "", ""));
 						}
-						else if (Parts[0].Equals("R"))
+						else if (Parts[0].Equals("R", StringComparison.Ordinal))
 						{
 							if (Parts.Count == 4)
 							{
 								ActiveStdOutFilter.Add(new FilterOperation(FilterAction.Replace, Parts[1], Parts[2], Parts[3]));
 							}
 						}
-						else if (Parts[0].Equals("E"))
+						else if (Parts[0].Equals("E", StringComparison.Ordinal))
 						{
 							if (Parts.Count == 4)
 							{
@@ -2239,7 +2239,7 @@ namespace UnrealBuildTool
 				foreach (string Key in Section.KeyNames)
 				{
 					// filter out NDK and SDK override since actual resolved versions already written above
-					if (Key.Equals("SDKAPILevelOverride") || Key.Equals("NDKAPILevelOverride"))
+					if (Key.Equals("SDKAPILevelOverride", StringComparison.Ordinal) || Key.Equals("NDKAPILevelOverride", StringComparison.Ordinal))
 					{
 						continue;
 					}
@@ -2260,7 +2260,7 @@ namespace UnrealBuildTool
 				foreach (string Key in Section.KeyNames)
 				{
 					// filter out NDK and SDK levels since actual resolved versions already written above
-					if (Key.Equals("SDKAPILevel") || Key.Equals("NDKAPILevel"))
+					if (Key.Equals("SDKAPILevel", StringComparison.Ordinal) || Key.Equals("NDKAPILevel", StringComparison.Ordinal))
 					{
 						continue;
 					}
@@ -2289,8 +2289,8 @@ namespace UnrealBuildTool
 			{
 				foreach (string Key in Section.KeyNames)
 				{
-					if (!Key.Equals("GameDefaultMap") &&
-						!Key.Equals("GlobalDefaultGameMode"))
+					if (!Key.Equals("GameDefaultMap", StringComparison.Ordinal) &&
+						!Key.Equals("GlobalDefaultGameMode", StringComparison.Ordinal))
 					{
 						continue;
 					}
@@ -3903,7 +3903,7 @@ namespace UnrealBuildTool
 				SourceReader.BaseStream.Read(Extra, 0, ExtraLen);
 
 				string FilenameStr = Encoding.UTF8.GetString(Filename, 0, FilenameLen);
-				if (!FilenameStr.Equals(DestSOFile))
+				if (!FilenameStr.Equals(DestSOFile, StringComparison.Ordinal))
 				{
 					TotalEntries++;
 					uint Location = (uint)DestWriter.BaseStream.Position;
@@ -4603,7 +4603,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				{
 					const string Key = "bEnableBundle=";
 					string? Line = File.ReadAllLines(BuildSettingsCacheFile).FirstOrDefault(Line => Line.StartsWith(Key));
-					if (Line != null && !Line[Key.Length..].Equals(bEnableBundle ? "True" : "False"))
+					if (Line != null && !Line[Key.Length..].Equals(bEnableBundle ? "True" : "False", StringComparison.Ordinal))
 					{
 						bCreateFromScratch = true;
 					}

@@ -341,7 +341,7 @@ namespace UnrealBuildTool
 					}
 
 					// special case for Mode
-					if (String.Equals(Att.Prefix, "-Mode="))
+					if (String.Equals(Att.Prefix, "-Mode=", StringComparison.Ordinal))
 					{
 						Console.WriteLine($"  {Att.Prefix!.PadRight(LongestPrefix)} :  Select tool mode. One of the following (default tool mode is \"Build\"):");
 						string Indent = "".PadRight(LongestPrefix + 8);

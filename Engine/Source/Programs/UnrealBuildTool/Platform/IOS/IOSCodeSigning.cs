@@ -575,7 +575,7 @@ namespace UnrealBuildTool
 			string[] FileList = Directory.GetFiles(BasePath);
 			foreach (string Filename in FileList)
 			{
-				if (Path.GetExtension(Filename).Equals(FileExt, StringComparison.InvariantCultureIgnoreCase))
+				if (Path.GetExtension(Filename).Equals(FileExt, StringComparison.OrdinalIgnoreCase))
 				{
 					return Filename;
 				}
@@ -959,7 +959,7 @@ namespace UnrealBuildTool
 
 					// make sure the file is not managed by Xcode
 					if (TestProvision.FileName != null && TestProvision.UUID != null &&
-					Path.GetFileName(TestProvision.FileName).ToLower().Equals(TestProvision.UUID.ToLower() + ".mobileprovision"))
+					Path.GetFileName(TestProvision.FileName).Equals($"{TestProvision.UUID}.mobileprovision", StringComparison.OrdinalIgnoreCase))
 					{
 						continue;
 					}
@@ -1371,7 +1371,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string TestUDID in ProvisionedDeviceIDs)
 				{
-					if (TestUDID.Equals(UDID, StringComparison.InvariantCultureIgnoreCase))
+					if (TestUDID.Equals(UDID, StringComparison.OrdinalIgnoreCase))
 					{
 						bFound = true;
 						break;

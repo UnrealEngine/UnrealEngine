@@ -888,7 +888,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the variable name matches</returns>
 		private bool MatchVariableName(string Path, int StartIdx, int EndIdx, string Name)
 		{
-			return Name.Length == EndIdx - StartIdx && String.Compare(Path, StartIdx, Name, 0, EndIdx - StartIdx) == 0;
+			return Name.Length == EndIdx - StartIdx && String.Compare(Path, StartIdx, Name, 0, EndIdx - StartIdx, StringComparison.Ordinal) == 0;
 		}
 
 		/// <summary>

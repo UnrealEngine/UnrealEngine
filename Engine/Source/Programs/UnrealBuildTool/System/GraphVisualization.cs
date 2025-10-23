@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 						{
 							AllAttributes[AttributeName] = new GraphAttribute(AllAttributes.Count, AttributeName, AttributeType);
 						}
-						else if (!Attribute.TypeName.Equals(AttributeType))
+						else if (!Attribute.TypeName.Equals(AttributeType, StringComparison.Ordinal))
 						{
 							throw new InvalidOperationException("Multiple graph nodes with the same attribute name but different types encountered!");
 						}
