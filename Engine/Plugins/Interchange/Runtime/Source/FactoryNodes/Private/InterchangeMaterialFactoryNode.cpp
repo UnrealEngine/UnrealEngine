@@ -496,6 +496,16 @@ bool UInterchangeMaterialInstanceFactoryNode::SetCustomBlendMode(TEnumAsByte<EBl
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, TEnumAsByte<EBlendMode>);
 }
 
+bool UInterchangeMaterialInstanceFactoryNode::GetCustomTwoSided(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(TwoSided, bool);
+}
+
+bool UInterchangeMaterialInstanceFactoryNode::SetCustomTwoSided(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TwoSided, bool);
+}
+
 FString UInterchangeMaterialReferenceFactoryNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("MaterialReferenceFactoryNode");

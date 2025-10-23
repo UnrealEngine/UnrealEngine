@@ -435,10 +435,10 @@ namespace UE::Interchange::MaterialFactory::Internal
 			FSoftObjectPath AssetPath(PathString);
 			OutAsset = Cast<AssetType>(AssetPath.TryLoad());
 		}
-		else if (const AssetFactoryType* TextureFactoryNode = Cast<AssetFactoryType>(NodeContainer.GetNode(PathString)))
+		else if (const AssetFactoryType* FactoryNode = Cast<AssetFactoryType>(NodeContainer.GetNode(PathString)))
 		{
 			FSoftObjectPath ReferenceObject;
-			TextureFactoryNode->GetCustomReferenceObject(ReferenceObject);
+			FactoryNode->GetCustomReferenceObject(ReferenceObject);
 			OutAsset = Cast<AssetType>(ReferenceObject.TryLoad());
 		}
 
@@ -816,6 +816,20 @@ namespace UE::Interchange::MaterialFactory::Internal
 			MaterialInstance.BasePropertyOverrides.bOverride_BlendMode = false;
 		}
 	}
+
+	void OverrideTwoSided(UMaterialInstance& MaterialInstance, const UInterchangeMaterialInstanceFactoryNode& FactoryNode)
+	{
+		if (bool bTwoSided; FactoryNode.GetCustomTwoSided(bTwoSided))
+		{
+			MaterialInstance.BasePropertyOverrides.bOverride_TwoSided = true;
+			MaterialInstance.BasePropertyOverrides.TwoSided = bTwoSided;
+			MaterialInstance.TwoSided = bTwoSided;
+		}
+		else
+		{
+			MaterialInstance.BasePropertyOverrides.bOverride_TwoSided = false;
+		}
+	}
 }
 
 namespace UE::Interchange::Materials::HashUtils
@@ -951,6 +965,20 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 		}
 	}
 
+	auto GetParentMaterial = [&Arguments](const UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode) -> UMaterialInterface*
+	{
+		using namespace UE::Interchange::MaterialFactory::Internal;
+		UMaterialInterface* ParentMaterialAsset = nullptr;
+
+		FString PathOrUid;
+		if (!MaterialInstanceFactoryNode->GetCustomParent(PathOrUid))
+		{
+			return nullptr;
+		}
+
+		return TryLoadAsset<UMaterialInterface, UInterchangeFactoryBaseNode>(*Arguments.NodeContainer, PathOrUid);
+	};
+
 	bool bCanImportMaterial = true;
 	MaterialFactoryNode->GetCustomIsMaterialImportEnabled(bCanImportMaterial);
 	// create a new material or overwrite existing asset, if possible
@@ -960,11 +988,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 		{
 			if (const UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(MaterialFactoryNode))
 			{
-				FString ParentPath;
-				if (MaterialInstanceFactoryNode->GetCustomParent(ParentPath))
+				if(UMaterialInterface* ParentMaterial = GetParentMaterial(MaterialInstanceFactoryNode))				
 				{
-					FSoftObjectPath ParentMaterial(ParentPath);
-					Material = UMaterialInstanceDynamic::Create(Cast<UMaterialInterface>(ParentMaterial.TryLoad()), Arguments.Parent, *Arguments.AssetName);
+					Material = UMaterialInstanceDynamic::Create(ParentMaterial, Arguments.Parent, *Arguments.AssetName);
 				}
 			}
 		}
@@ -1049,21 +1075,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 #if WITH_EDITOR
 				if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(MaterialInstance))
 				{
-					using namespace UE::Interchange::MaterialFactory::Internal;
-
-					FString ParentPath;
-					FSoftObjectPath ParentMaterialPath;
-					if (MaterialInstanceFactoryNode->GetCustomParent(ParentPath))
+					if (UMaterialInterface* ParentMaterialAsset = GetParentMaterial(MaterialInstanceFactoryNode))
 					{
-						if (UMaterialInterface* ParentMaterialAsset = TryLoadAsset<UMaterialInterface, UInterchangeFactoryBaseNode>(*Arguments.NodeContainer, ParentPath))
-						{
-							MaterialInstanceConstant->SetParentEditorOnly(ParentMaterialAsset);
-							MaterialInstanceConstant->PostEditChange();
-						}
-						else
-						{
-							UE_LOG(LogInterchangeImport, Error, TEXT("No parent material was found."))
-						}
+						MaterialInstanceConstant->SetParentEditorOnly(ParentMaterialAsset);
+						MaterialInstanceConstant->PostEditChange();
+					}
+					else
+					{
+						UE_LOG(LogInterchangeImport, Error, TEXT("No parent material was found."))
 					}
 				}
 #endif
@@ -2023,6 +2042,7 @@ void UInterchangeMaterialFactory::SetupMaterialInstance(UMaterialInstance& Mater
 	}
 
 	OverrideBlendMode(MaterialInstance, FactoryNode);
+	OverrideTwoSided(MaterialInstance, FactoryNode);
 }
 
 void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInstance& MaterialInstance, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMaterialInstanceFactoryNode& FactoryNode, const UInterchangeMaterialInstanceFactoryNode& PreviousFactoryNode)
@@ -2127,25 +2147,34 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 		}
 	}
 
-	bool bUpdateParameter = ReimportStrategy == EReimportStrategyFlags::ApplyPipelineProperties;
-	// If previous factory node has a blend mode, check whether it is the same as the material instance's one
-	if (TEnumAsByte<EBlendMode> BlendMode; PreviousFactoryNode.GetCustomBlendMode(BlendMode))
+	auto OverrideProperty = [&MaterialInstance, &FactoryNode, &PreviousFactoryNode, ReimportStrategy]
+	(auto GetCustomProperty, auto OverrideValue, auto OverrideFlag, auto Override)
 	{
-		if (MaterialInstance.BasePropertyOverrides.bOverride_BlendMode)
-		{
-			bUpdateParameter |= MaterialInstance.BasePropertyOverrides.BlendMode == BlendMode;
-		}
-	}
-	// If there was no BlendMode override in previous import and things have not changed, update is allowed
-	else if(!MaterialInstance.BasePropertyOverrides.bOverride_BlendMode)
-	{
-		bUpdateParameter |= true;
-	}
+		using T = std::remove_cv_t<std::remove_reference_t<decltype(OverrideValue)>>;
 
-	if(bUpdateParameter)
-	{
-		OverrideBlendMode(MaterialInstance, FactoryNode);
-	}
+		bool bUpdateParameter = ReimportStrategy == EReimportStrategyFlags::ApplyPipelineProperties;
+		// If previous factory node has a property (blend mode, twosided, etc.), check whether it is the same as the material instance's one
+		if (T Property{}; (PreviousFactoryNode.*GetCustomProperty)(Property))
+		{
+			if (OverrideFlag)
+			{
+				bUpdateParameter |= (T(OverrideValue) == Property);
+			}
+		}
+		// If there was no property override in previous import and things have not changed, update is allowed
+		else if (!OverrideFlag)
+		{
+			bUpdateParameter |= true;
+		}
+
+		if (bUpdateParameter)
+		{
+			Override(MaterialInstance, FactoryNode);
+		}
+	};
+
+	OverrideProperty(&UInterchangeMaterialInstanceFactoryNode::GetCustomBlendMode, MaterialInstance.BasePropertyOverrides.BlendMode, MaterialInstance.BasePropertyOverrides.bOverride_BlendMode, OverrideBlendMode);
+	OverrideProperty(&UInterchangeMaterialInstanceFactoryNode::GetCustomTwoSided, bool(MaterialInstance.BasePropertyOverrides.TwoSided), MaterialInstance.BasePropertyOverrides.bOverride_TwoSided, OverrideTwoSided);
 }
 
 UClass* UInterchangeMaterialFunctionFactory::GetFactoryClass() const

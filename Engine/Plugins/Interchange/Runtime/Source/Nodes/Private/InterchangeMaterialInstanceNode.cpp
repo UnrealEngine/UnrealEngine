@@ -89,12 +89,22 @@ bool UInterchangeMaterialInstanceNode::GetStaticSwitchParameterValue(const FStri
 	return GetBooleanAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(ParameterName), AttributeValue);
 }
 
-bool UInterchangeMaterialInstanceNode::GetCustomBlendMode(int& AttributeValue) const
+bool UInterchangeMaterialInstanceNode::GetCustomBlendMode(int32& AttributeValue) const
 {
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(BlendMode, int);
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(BlendMode, int32);
 }
 
-bool UInterchangeMaterialInstanceNode::SetCustomBlendMode(int AttributeValue)
+bool UInterchangeMaterialInstanceNode::SetCustomBlendMode(int32 AttributeValue)
 {
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, int);
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, int32);
+}
+
+bool UInterchangeMaterialInstanceNode::GetCustomTwoSided(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(TwoSided, bool);
+}
+
+bool UInterchangeMaterialInstanceNode::SetCustomTwoSided(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TwoSided, bool);
 }

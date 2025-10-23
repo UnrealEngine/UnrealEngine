@@ -48,6 +48,7 @@
 #include "Materials/MaterialExpressionTangent.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2DArray.h"
@@ -970,11 +971,19 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 
 	for (UInterchangeMaterialInstanceNode* MaterialNode : MaterialInstanceNodes)
 	{
-		FString ParentPath;
-		if (!MaterialNode->GetCustomParent(ParentPath) || ParentPath.IsEmpty())
-		{
-			continue;
-		}
+		FString ParentPathOrMaterialUid;
+        if (!MaterialNode->GetCustomParent(ParentPathOrMaterialUid) || ParentPathOrMaterialUid.IsEmpty())
+        {
+            continue;
+        }
+
+        // the parent path can either be the path to an existing Material or the UID of a ShaderGraphNode
+        const FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ParentPathOrMaterialUid);
+		const bool bIsMaterialFactoryUid = Cast<UInterchangeMaterialFactoryNode>(BaseNodeContainer->GetFactoryNode(MaterialFactoryNodeUid)) != nullptr;
+        if (bIsMaterialFactoryUid)
+        {
+            ParentPathOrMaterialUid = MaterialFactoryNodeUid;
+        }
 
 		UInterchangeMaterialInstanceFactoryNode* MaterialFactoryNode = nullptr;
 		FString DisplayLabel = MaterialNode->GetDisplayLabel();
@@ -1007,14 +1016,23 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		// Set MaterialFactoryNode's display label to MaterialNode's uniqueID
 		// to reconcile mesh's slot names and material assets
 		MaterialFactoryNode->SetDisplayLabel(MaterialNode->GetAssetName());
-		MaterialFactoryNode->SetCustomParent(ParentPath);
+		MaterialFactoryNode->SetCustomParent(ParentPathOrMaterialUid);
+		if (bIsMaterialFactoryUid)
+		{
+			MaterialFactoryNode->AddFactoryDependencyUid(ParentPathOrMaterialUid);
+		}
 
 		const UClass* MaterialClass = (EditorUtilities && EditorUtilities->IsRuntimeOrPIE()) ? UMaterialInstanceDynamic::StaticClass() : UMaterialInstanceConstant::StaticClass();
 		MaterialFactoryNode->SetCustomInstanceClassName(MaterialClass->GetPathName());
 
-		if (EBlendMode BlendMode; MaterialNode->GetCustomBlendMode(reinterpret_cast<int&>(BlendMode)))
+		if (int BlendMode; MaterialNode->GetCustomBlendMode(BlendMode))
 		{
-			MaterialFactoryNode->SetCustomBlendMode(BlendMode);
+			MaterialFactoryNode->SetCustomBlendMode(EBlendMode{ BlendMode });
+		}
+
+		if (bool bTwoSided; MaterialNode->GetCustomTwoSided(bTwoSided))
+		{
+			MaterialFactoryNode->SetCustomTwoSided(bTwoSided);
 		}
 
 		UE::Interchange::InterchangeGenericMaterialPipeline::Private::AddSpecularProfileToFactoryNode(MaterialNode, MaterialFactoryNode, BaseNodeContainer);
@@ -2237,14 +2255,15 @@ void UInterchangeGenericMaterialPipeline::HandleTextureObjectNode(const UInterch
 	FString TextureUid = GetTextureUidAttributeFromShaderNode(ShaderNode, Inputs::Texture, bIsAParameter);
 	FString ExpressionClassName;
 	FString TextureFactoryUid;
+	FString TextureObjectClassName = bIsAParameter ? UMaterialExpressionTextureObjectParameter::StaticClass()->GetName() : UMaterialExpressionTextureObject::StaticClass()->GetName();
 
 	if(const UInterchangeTextureNode* TextureNode = Cast<const UInterchangeTextureNode>(BaseNodeContainer->GetNode(TextureUid)))
 	{
-		HandleTextureNode(TextureNode, MaterialFactoryNode, TextureObjectFactoryNode, UMaterialExpressionTextureObject::StaticClass()->GetName(), bIsAParameter);
+		HandleTextureNode(TextureNode, MaterialFactoryNode, TextureObjectFactoryNode, TextureObjectClassName, bIsAParameter);
 	}
 	else
 	{
-		TextureObjectFactoryNode->SetCustomExpressionClassName(UMaterialExpressionTextureObject::StaticClass()->GetName());
+		TextureObjectFactoryNode->SetCustomExpressionClassName(TextureObjectClassName);
 		TextureObjectFactoryNode->AddStringAttribute(CreateInputKey(Inputs::Texture.ToString(), bIsAParameter), TextureFactoryUid);
 	}
 }

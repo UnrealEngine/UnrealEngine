@@ -25,15 +25,16 @@ public:
 
 
 	/**
-	 * Build and return a UID name for a shader node.
+	 * Build and return a UID name for a material instance node.
 	 */
 	static UE_API FString MakeNodeUid(const FStringView NodeName, const FStringView ParentNodeUid);
 
 	/**
-     * Creates a new UInterchangeShaderGraphNode and adds it to NodeContainer as a translated node.
+     * Creates a new UInterchangeMaterialInstanceNode and adds it to NodeContainer as a translated node.
      */
 	static UE_API UInterchangeMaterialInstanceNode* Create(UInterchangeBaseNodeContainer* NodeContainer, const FStringView NodeName, const FStringView ParentNodeUid);
 
+	/** Path to an existing Material or the UID of a ShaderGraphNode*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material Instance")
 	UE_API bool SetCustomParent(const FString& AttributeValue) const;
 
@@ -65,16 +66,22 @@ public:
 	UE_API bool GetStaticSwitchParameterValue(const FString& ParameterName, bool& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	UE_API bool GetCustomBlendMode(int& AttributeValue) const;
+	UE_API bool GetCustomBlendMode(int32& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	UE_API bool SetCustomBlendMode(int AttributeValue);
+	UE_API bool SetCustomBlendMode(int32 AttributeValue);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool GetCustomTwoSided(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool SetCustomTwoSided(bool AttributeValue);
 
 private:
 
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Parent);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode);
-
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSided);
 };
 
 #undef UE_API

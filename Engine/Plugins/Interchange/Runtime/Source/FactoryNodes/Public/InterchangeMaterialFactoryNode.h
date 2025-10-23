@@ -334,11 +334,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
 	INTERCHANGEFACTORYNODES_API bool SetCustomBlendMode(TEnumAsByte<EBlendMode> AttributeValue, bool bAddApplyDelegate = true);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
+	INTERCHANGEFACTORYNODES_API bool GetCustomTwoSided(bool& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
+	INTERCHANGEFACTORYNODES_API bool SetCustomTwoSided(bool AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(InstanceClassName)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Parent)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode)
-
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSided)
 };
 
 /**
