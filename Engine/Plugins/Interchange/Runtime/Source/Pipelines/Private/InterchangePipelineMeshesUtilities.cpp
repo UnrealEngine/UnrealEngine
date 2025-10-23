@@ -113,7 +113,7 @@ namespace UE::Private::InterchangeMeshPipeline
 				const UInterchangeSceneNode* SceneNodeConst = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(LodPrefixNodePair.Key));
 				if (UInterchangeSceneNode* SceneNode = const_cast<UInterchangeSceneNode*>(SceneNodeConst))
 				{
-					SceneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+					SceneNode->RegisterAttribute<bool>(UE::Interchange::FAttributeKey(FString(TEXT("LODGroup_WithoutLODSpecialization"))), true);
 				}
 			}
 		}
