@@ -317,7 +317,8 @@ void FMeshSimpleShapeApproximation::Generate_ConvexHulls(FSimpleShapeSet3d& Shap
 		FMeshConvexHull Hull(&SourceMesh);
 
 		Hull.bPostSimplify = bSimplifyHulls;
-		Hull.MaxTargetFaceCount = HullTargetFaceCount;
+		Hull.SimplifyOptions.MaxTargetFaceCount = HullTargetFaceCount;
+		Hull.SimplifyOptions.GeometricToleranceAfterTarget = HullGeometricToleranceAfterTarget;
 		Hull.MinDimension = MinDimension;
 
 		if (Hull.Compute(Progress))
@@ -445,7 +446,10 @@ void FMeshSimpleShapeApproximation::Generate_ConvexHullDecompositions(FSimpleSha
 		for (int32 HullIdx = 0; HullIdx < Decomposition.NumHulls(); HullIdx++)
 		{
 			FDynamicMesh3 HullMesh = Decomposition.GetHullMesh(HullIdx);
-			if (bSimplifyHulls && FMeshConvexHull::SimplifyHull(HullMesh, HullTargetFaceCount, Progress) == false)
+			FMeshConvexHull::FSimplifyOptions SimplifyOptions;
+			SimplifyOptions.MaxTargetFaceCount = HullTargetFaceCount;
+			SimplifyOptions.GeometricToleranceAfterTarget = HullGeometricToleranceAfterTarget;
+			if (bSimplifyHulls && FMeshConvexHull::SimplifyHull(HullMesh, SimplifyOptions, Progress) == false)
 			{
 				return;
 			}

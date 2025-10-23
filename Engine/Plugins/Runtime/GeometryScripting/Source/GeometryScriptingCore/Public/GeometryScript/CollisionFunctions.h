@@ -70,6 +70,9 @@ public:
 	int ConvexHullTargetFaceCount = 25;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ConvexHullGeometricTolerance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	int MaxConvexHullsPerMesh = 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)

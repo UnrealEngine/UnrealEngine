@@ -67,7 +67,10 @@ public:
 	bool bSimplifyHulls = true;
 	/** target number of triangles when simplifying 3D convex hulls */
 	int32 HullTargetFaceCount = 50;
-	/** simplification tolerance when simplifying 2D convex hulls, eg for swept/projected hulls */
+	/** simplification tolerance for 3D convex hulls, if > 0, applies *after* hull target face count is reached to futher simplify */
+	double HullGeometricToleranceAfterTarget = 0.;
+
+	/** simplification tolerance when simplifying 2D (swept/projected) convex hulls; note HullGeometricToleranceAfterTarget is used instead for 3D hulls */
 	double HullSimplifyTolerance = 1.0;
 
 	/** Whether to use apply an edge-length based simplification to the input before running convex decompositions. Useful for very dense input meshes where the decomposition will be slow to compute. */

@@ -116,6 +116,7 @@ void ComputeCollisionFromMesh(
 	case EGeometryScriptCollisionGenerationMethod::ConvexHulls:
 		ShapeGenerator.bSimplifyHulls = Options.bSimplifyHulls;
 		ShapeGenerator.HullTargetFaceCount = Options.ConvexHullTargetFaceCount;
+		ShapeGenerator.HullGeometricToleranceAfterTarget = (double)Options.ConvexHullGeometricTolerance;
 		if (Options.MaxConvexHullsPerMesh > 1)
 		{
 			ShapeGenerator.ConvexDecompositionMaxPieces = Options.MaxConvexHullsPerMesh;

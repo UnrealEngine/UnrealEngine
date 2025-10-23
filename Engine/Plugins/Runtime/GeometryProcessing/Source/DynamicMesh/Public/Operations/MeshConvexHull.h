@@ -31,7 +31,19 @@ public:
 
 	/** If true, output convex hull is simplified down to MaxTargetFaceCount */
 	bool bPostSimplify = false;
-	/** Target triangle count of the output Convex Hull */
+
+	struct FSimplifyOptions
+	{
+		/** Target triangle count of the simplified output Convex Hull; hull will be simplified to at most this triangle count if possible */
+		int32 MaxTargetFaceCount = 0;
+		/** If greater than zero, hull will be futher simplified below target face count where doing so remains within this error tolerance */
+		double GeometricToleranceAfterTarget = 0.;
+	};
+
+	/** IF bPostSimplify, options controlling the simplification */
+	FSimplifyOptions SimplifyOptions;
+
+	UE_DEPRECATED(5.8, "Use SimplifyOptions.MaxTargetFaceCount instead")
 	int32 MaxTargetFaceCount = 0;
 
 	/** Minimum extent along the shortest dimension; if greater than zero, the hull may be expanded if it would be too thin */
@@ -75,7 +87,18 @@ public:
 	 * Simplify the output convex hull. Assumes ConvexHull is already computed.
 	 * @return true on success
 	 */
-	static UE_API bool SimplifyHull(FDynamicMesh3& HullMesh, int32 MaxTargetFaceCount, FProgressCancel* Progress = nullptr);
+	static bool SimplifyHull(FDynamicMesh3& HullMesh, int32 MaxTargetFaceCount, FProgressCancel* Progress = nullptr)
+	{
+		FSimplifyOptions Options;
+		Options.MaxTargetFaceCount = MaxTargetFaceCount;
+		return SimplifyHull(HullMesh, Options, Progress);
+	}
+
+	/**
+	 * Simplify the output convex hull. Assumes ConvexHull is already computed.
+	 * @return true on success
+	 */
+	static UE_API bool SimplifyHull(FDynamicMesh3& HullMesh, FSimplifyOptions SimplifyOptions, FProgressCancel* Progress = nullptr);
 
 protected:
 	UE_API bool Compute_FullMesh(FProgressCancel* Progress);

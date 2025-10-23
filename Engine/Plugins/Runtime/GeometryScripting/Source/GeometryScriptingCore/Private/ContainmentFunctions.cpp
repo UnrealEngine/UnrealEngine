@@ -54,8 +54,9 @@ UDynamicMesh* UGeometryScriptLibrary_ContainmentFunctions::ComputeMeshConvexHull
 			FMeshConvexHull::GridSample(EditMesh, FMath::Max(32, Options.PrefilterGridResolution), Hull.VertexSet);
 		}
 
-		Hull.bPostSimplify = (Options.SimplifyToFaceCount > 4);
-		Hull.MaxTargetFaceCount = Options.SimplifyToFaceCount;
+		Hull.bPostSimplify = (Options.SimplifyToFaceCount > 0);
+		Hull.SimplifyOptions.MaxTargetFaceCount = Options.SimplifyToFaceCount;
+		Hull.SimplifyOptions.GeometricToleranceAfterTarget = Options.GeometricToleranceAfterTarget;
 		if (Hull.Compute(nullptr))
 		{
 			HullMesh = MoveTemp(Hull.ConvexHull);
