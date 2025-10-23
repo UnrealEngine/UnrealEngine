@@ -3395,7 +3395,11 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 						{
 							MontageInstance->UpdateWeight(DeltaTime);
 							MontageInstance->HandleEvents(CurrentPosition, ConstRepAnimMontageInfo.Position, nullptr);
-							AnimInstance->TriggerAnimNotifies(DeltaTime);
+							
+							// @todo: Not sure how we haven't noticed missed notifies, since we are queueing AND firing notifies from the UAnimInstance we need to manually handle the unfiltered notifies.
+							
+							// To keep the anim graph notify states alive, we force to only trigger montage notifies.
+							AnimInstance->TriggerAnimNotifies(DeltaTime, UAnimInstance::ENotifyTriggerMode::ForceMontageOnly);
 						}
 					}
 					AnimInstance->Montage_SetPosition(LocalAnimMontageInfo.AnimMontage, ConstRepAnimMontageInfo.Position);

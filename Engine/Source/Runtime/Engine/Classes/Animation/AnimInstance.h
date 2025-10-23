@@ -380,6 +380,7 @@ class UAnimInstance : public UObject
 	uint8 bUsingCopyPoseFromMesh : 1;
 
 	/** Flag to check back on the game thread that indicates we need to run PostUpdateAnimation() in the post-eval call */
+	UE_DEPRECATED(5.7, "Public access to bNeedsUpdate is deprecated, and it will become private in a future release. Please update code to use the NeedsUpdate() getter instead.")
 	uint8 bNeedsUpdate : 1;
 
 	/** Flag to check if created by LinkedAnimGraph in ReinitializeLinkedAnimInstance */
@@ -414,12 +415,18 @@ private:
 	uint8 bInitializing : 1;
 
 	/** Used to guard against recursive calls to UpdateAnimation */
-	bool bPostUpdatingAnimation;
+	uint8 bPostUpdatingAnimation : 1;
 
 	/** Used to guard against recursive calls to UpdateAnimation */
-	bool bUpdatingAnimation;
+	uint8 bUpdatingAnimation : 1;
 #endif
 
+	/** Used to prevent firing notifies queued from the anim graph if we have already done the animation update this tick (non-autonomous). */
+	uint8 bHasDispatchedAnimGraphNotifiesThisTick : 1;
+
+	/** Used to prevent firing notifies queued from montages if we have already done the montage animation update this tick (non-autonomous). */
+	uint8 bHasDispatchedMontageNotifiesThisTick : 1;
+	
 public:
 
 	// @todo document
@@ -1012,10 +1019,10 @@ public:
 
 #if DO_CHECK
 	/** Is this animation currently running post update */
-	bool IsPostUpdatingAnimation() const { return bPostUpdatingAnimation; }
+	bool IsPostUpdatingAnimation() const { return static_cast<bool>(bPostUpdatingAnimation); }
 
 	/** Is this animation currently running update */
-	bool IsUpdatingAnimation() const { return bUpdatingAnimation; }
+	bool IsUpdatingAnimation() const { return static_cast<bool>(bUpdatingAnimation); }
 #endif
 
 	/** Set RootMotionMode */
@@ -1331,6 +1338,26 @@ public:
 		Default
 	};
 
+	/** Controls which notifies are triggered (used by TriggerAnimNotifies()). Useful mainly when handling active anim notify state lifetimes. */
+	enum class ENotifyTriggerMode : uint8
+	{
+		/**
+		 * Uses the global dispatch policy (a.Notifies.DispatchPolicy) for eligibility:
+		 *   1: only trigger notifies from sources (anim graph or montage) that updated before the trigger request.
+		 *   0: trigger notifies from all sources.
+		 */
+		Default,
+
+		/** Override: Only trigger notifies queued by the anim graph. Ignores global dispatch policy. */
+		ForceAnimGraphOnly,
+
+		/** Override: Only trigger notifies queued by montages. Ignores global dispatch policy. */
+		ForceMontageOnly,
+
+		/** Override: Trigger notifies from all sources (anim graph/montages). Ignores global dispatch policy. */
+		ForceAllSources,
+	};
+	
 	// Animation phase trigger
 	// start with initialize
 	// update happens in every tick. Can happen in parallel with others if conditions are right.
@@ -1552,7 +1579,7 @@ public:
 	ENGINE_API virtual UWorld* GetWorld() const override;
 
 	/** Trigger AnimNotifies **/
-	ENGINE_API void TriggerAnimNotifies(float DeltaSeconds);
+	ENGINE_API void TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode Mode = ENotifyTriggerMode::Default);
 
 	/** Trigger an AnimNotify.  Note that this version does not provide any context for the event **/ 
 	ENGINE_API void TriggerSingleAnimNotify(const FAnimNotifyEvent* AnimNotifyEvent);

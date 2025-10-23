@@ -10505,8 +10505,6 @@ bool UCharacterMovementComponent::ServerMoveOld_Validate(float OldTimeStamp, FVe
 	return true;
 }
 
-
-
 void UCharacterMovementComponent::MoveAutonomous
 	(
 	float ClientTimeStamp,
@@ -10544,7 +10542,7 @@ void UCharacterMovementComponent::MoveAutonomous
 	}
 
 	// If not playing root motion, tick animations after physics. We do this here to keep events, notifies, states and transitions in sync with client updates.
-	if( CharacterOwner && !CharacterOwner->bClientUpdating && !CharacterOwner->IsPlayingRootMotion() && CharacterOwner->GetMesh() )
+	if (CharacterOwner && !CharacterOwner->bClientUpdating && !CharacterOwner->IsPlayingRootMotion() && CharacterOwner->GetMesh())
 	{
 		if (!bWasPlayingRootMotion) // If we were playing root motion before PerformMovement but aren't anymore, we're on the last frame of anim root motion and have already ticked character
 		{
@@ -10555,25 +10553,8 @@ void UCharacterMovementComponent::MoveAutonomous
 		USkeletalMeshComponent* OwnerMesh = CharacterOwner->GetMesh();
 		check(OwnerMesh != nullptr)
 		
-		if (CharacterMovementCVars::EnableQueuedAnimEventsOnServer)
-		{
-			if (UAnimInstance* AnimInstance = OwnerMesh->GetAnimInstance())
-			{
-				if (OwnerMesh->VisibilityBasedAnimTickOption <= EVisibilityBasedAnimTickOption::AlwaysTickPose && AnimInstance->NeedsUpdate())
-				{
-					// If we are doing a full graph update on the server but its doing a parallel update,
-					// trigger events right away since these are notifies queued from the montage update, and we could be receiving multiple ServerMoves per frame.
-					OwnerMesh->ConditionallyDispatchQueuedAnimEvents();
-
-					// We need to manually clear the anim notify queue (since normally its only is cleared in PreUpdateAnimation()) otherwise if animation ticks, the notifies queued from the ServerMove would fire twice.
-					AnimInstance->ClearQueuedAnimEvents(false);
-
-					// When animation ticks, we want its queued events to be triggered.
-					OwnerMesh->AllowQueuedAnimEventsNextDispatch();
-				}
-			}
-		}
-		else
+		// Fallback to old behaviour if needed. Otherwise, event are dispatched in TickCharacterPose().
+		if (!CharacterMovementCVars::EnableQueuedAnimEventsOnServer)
 		{
 			// Revert back to old behavior if wanted/needed.
 			if (OwnerMesh->ShouldOnlyTickMontages(DeltaTime) || OwnerMesh->ShouldOnlyTickMontagesAndRefreshBones(DeltaTime))
@@ -11879,6 +11860,38 @@ void UCharacterMovementComponent::TickCharacterPose(float DeltaTime)
 					);
 			}
 #endif // !(UE_BUILD_SHIPPING)
+		}
+
+		// We need to dispatch any queued events, since these can affect the next move request, after we ticked the character pose.
+		if (CharacterMovementCVars::EnableQueuedAnimEventsOnServer)
+		{
+			UAnimInstance* AnimInstance = CharacterMesh->GetAnimInstance();
+			UAnimInstance* PostProcessAnimInstance = CharacterMesh->GetPostProcessInstance();
+			
+			if (AnimInstance || PostProcessAnimInstance)
+			{
+				const bool bIsAnimGraphUpdateEnabled = CharacterMesh->VisibilityBasedAnimTickOption <= EVisibilityBasedAnimTickOption::AlwaysTickPose;
+				const bool bIsMainAnimGraphUpdatePending = AnimInstance ? AnimInstance->NeedsUpdate() : false;
+				const bool bIsPostProcessAnimGraphUpdatePending =  PostProcessAnimInstance ? PostProcessAnimInstance->NeedsUpdate() : false;
+				const bool bIsAnimGraphUpdatePending = bIsMainAnimGraphUpdatePending || bIsPostProcessAnimGraphUpdatePending;
+				
+				if (bIsAnimGraphUpdateEnabled && bIsAnimGraphUpdatePending)
+				{
+					// If we are doing a full graph update on the server but its doing a parallel update,
+					// trigger events right away since these are notifies queued from the montage update, and we could be receiving multiple ServerMoves per frame.
+					CharacterMesh->ConditionallyDispatchQueuedAnimEvents();
+
+					// We need to manually clear the anim notify queue (since normally its only is cleared in PreUpdateAnimation()) otherwise if animation ticks, the notifies queued from the ServerMove would fire twice.
+					CharacterMesh->ForEachAnimInstance([](UAnimInstance* InAnimInstance)
+					{
+						check(InAnimInstance);
+						InAnimInstance->ClearQueuedAnimEvents(false);
+					});
+
+					// When animation ticks, we want its queued events to be triggered.
+					CharacterMesh->AllowQueuedAnimEventsNextDispatch();
+				}
+			}
 		}
 	}
 

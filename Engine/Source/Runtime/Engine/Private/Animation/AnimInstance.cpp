@@ -117,6 +117,31 @@ namespace MontageCVars
 		TEXT("Whether we should flush all completed montages IMMEDIATELY when a new montage stomps the group. Use this to prevent accumulating montages when animation tick is paused, and firing all at once when we unpause."));
 }
 
+/** Used to determine notify dispatch behaviour when sources (montage, anim graph) may tick at different times within a frame. */
+enum class EAnimNotifyDispatchPolicy : int32
+{
+	/** Previous behavior - update active notify buffers and dispatch from any source, even if that source hasn't updated before the dispatch request. */
+	AllSources = 0,
+	
+	/**
+	 *  Only dispatch from sources that HAVE updated before the dispatch request.
+	 *  
+	 *  Anim graph notifies/states are not triggered/ticked if the anim graph hasn't updated yet this tick.
+	 *  Active notify states from skipped sources remain valid (useful in MoveAutonomous / multi-tick scenarios).
+	 */
+	UpdatedSourcesOnly = 1,
+};
+
+int32 GAnimNotifyDispatchPolicy = static_cast<int32>(EAnimNotifyDispatchPolicy::UpdatedSourcesOnly);
+static FAutoConsoleVariableRef CVarNotifiesDispatchPolicy(
+	TEXT("a.Notifies.DispatchPolicy"),
+	GAnimNotifyDispatchPolicy,
+	TEXT("Controls notify dispatch behavior when it's source (montage, anim graph) may tick at different times within a frame.\n")
+		TEXT("  0 = AllSources: Update active notify buffers and dispatch from any source, even if that source has not updated yet this tick (previous behavior).\n")
+		TEXT("  1 = UpdatedSourcesOnly: Only dispatch from sources that have updated this tick. Anim graph notifies/states are not triggered/ticked if the graph has not updated yet, ")
+		TEXT("but active notify states from skipped sources remain valid. Useful for multi-tick scenarios such as MoveAutonomous."),
+	ECVF_Default);
+
 /////////////////////////////////////////////////////
 // UAnimInstance
 /////////////////////////////////////////////////////
@@ -129,8 +154,11 @@ UAnimInstance::UAnimInstance(const FObjectInitializer& ObjectInitializer)
 #endif
 {
 	RootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
-	bNeedsUpdate = false;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bNeedsUpdate = false;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	// Default to using threaded animation update.
 	bUseMultiThreadedAnimationUpdate = true;
 	bCreatedByLinkedAnimGraph = false;
@@ -145,8 +173,13 @@ UAnimInstance::UAnimInstance(const FObjectInitializer& ObjectInitializer)
 	bUpdateAnimationEnabled = true;
 #if DO_CHECK
 	bInitializing = false;
+	bPostUpdatingAnimation = false;
+	bUpdatingAnimation = false;
 #endif
 
+	bHasDispatchedAnimGraphNotifiesThisTick = false;
+	bHasDispatchedMontageNotifiesThisTick = false;
+	
 #if WITH_EDITOR
 	if(!HasAnyFlags(RF_ClassDefaultObject) && !GetClass()->HasAnyClassFlags(CLASS_Native))
 	{
@@ -581,7 +614,7 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 
 #if DO_CHECK
 	checkf(!bUpdatingAnimation, TEXT("UpdateAnimation already in progress, circular detected for SkeletalMeshComponent [%s], AnimInstance [%s]"), *GetNameSafe(GetOwningComponent()),  *GetName());
-	TGuardValue<bool> CircularGuard(bUpdatingAnimation, true);
+	FGuardValue_Bitfield(bUpdatingAnimation, true);
 #endif
 
 	if (!IsUpdateAnimationEnabled())
@@ -736,8 +769,16 @@ void UAnimInstance::PreUpdateAnimation(float DeltaSeconds)
 	LLM_SCOPE(ELLMTag::Animation);
 	SCOPE_CYCLE_COUNTER(STAT_PreUpdateAnimation);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bNeedsUpdate = true;
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	if (USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent(); SkelMeshComp && !SkelMeshComp->PoseTickedThisFrame())
+	{
+		bHasDispatchedMontageNotifiesThisTick = false;
+		bHasDispatchedAnimGraphNotifiesThisTick = false;
+	}
+	
 	ClearQueuedAnimEvents(true);
 
 	RootMotionBlendQueue.Reset();
@@ -750,7 +791,7 @@ void UAnimInstance::PostUpdateAnimation()
 	LLM_SCOPE(ELLMTag::Animation);
 #if DO_CHECK
 	checkf(!bPostUpdatingAnimation, TEXT("PostUpdateAnimation already in progress, recursion detected for SkeletalMeshComponent [%s], AnimInstance [%s]"), *GetNameSafe(GetOwningComponent()), *GetName());
-	TGuardValue<bool> CircularGuard(bPostUpdatingAnimation, true);
+	FGuardValue_Bitfield(bPostUpdatingAnimation, true);
 #endif
 
 	SCOPE_CYCLE_COUNTER(STAT_PostUpdateAnimation);
@@ -777,13 +818,15 @@ void UAnimInstance::PostUpdateAnimation()
 	}
 
 	// Early out here if we are not set to needing an update
-	if(!bNeedsUpdate)
+	if(!NeedsUpdate())
 	{
 		return;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bNeedsUpdate = false;
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	// acquire the proxy as we need to update
 	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
 
@@ -866,6 +909,14 @@ void UAnimInstance::DispatchQueuedAnimEvents()
 			}
 		}
 	}
+
+	// We need to determine which anim update path's notifies have we triggered in the case we get multiple dispatch request per frame
+	// (from the pose being ticked in CharacterMovementComponent) to avoid clearing the ActiveNotify arrays after parallel anim eval is done.
+	if (USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent())
+	{
+		bHasDispatchedMontageNotifiesThisTick = SkelMeshComp->bIsAutonomousTickPose && SkelMeshComp->PoseTickedThisFrame();
+		bHasDispatchedAnimGraphNotifiesThisTick = SkelMeshComp->bIsAutonomousTickPose && !NeedsUpdate() && SkelMeshComp->PoseTickedThisFrame();
+	}
 }
 
 void UAnimInstance::ClearQueuedAnimEvents(bool bShouldUpdateActiveAnimNotifiesSinceLastTick)
@@ -919,7 +970,9 @@ bool UAnimInstance::NeedsImmediateUpdate(float DeltaSeconds, bool bNeedsValidRoo
 
 bool UAnimInstance::NeedsUpdate() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return bNeedsUpdate;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UAnimInstance::IsInitialized() const
@@ -1641,7 +1694,7 @@ float UAnimInstance::GetDeltaSeconds() const
 	return GetProxyOnAnyThread<FAnimInstanceProxy>().GetDeltaSeconds();
 }
 
-void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
+void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode Mode)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimTriggerAnimNotifies);
 	USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent();
@@ -1653,6 +1706,38 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 	TArray<FAnimNotifyEventReference> NewActiveAnimNotifyEventReference;
 	NewActiveAnimNotifyEventReference.Reserve(NotifyQueue.AnimNotifies.Num());
 
+	// Override modes (filters).
+	const bool bForceMontageOnly = Mode == ENotifyTriggerMode::ForceMontageOnly;
+	const bool bForceAnimGraphOnly = Mode == ENotifyTriggerMode::ForceAnimGraphOnly;
+
+	// Filter based on override selection
+	if (bForceMontageOnly || bForceAnimGraphOnly)
+	{
+		TArray<FAnimNotifyEventReference, FAnimStackAllocator> FilteredAnimNotifies;
+		FilteredAnimNotifies.Reserve(NotifyQueue.AnimNotifies.Num());
+		
+		for (FAnimNotifyEventReference& Notify : NotifyQueue.AnimNotifies)
+		{
+			const bool bIsFromMontage = Notify.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>() != nullptr;
+			const bool bFilterGraphNotify = !bIsFromMontage && bForceMontageOnly;
+			const bool bFilterMontageNotify = bIsFromMontage && bForceAnimGraphOnly;
+
+			if (bFilterGraphNotify || bFilterMontageNotify)
+			{
+				continue;
+			}
+
+			FilteredAnimNotifies.Push(Notify);
+		}
+
+		NotifyQueue.AnimNotifies = MoveTemp(FilteredAnimNotifies);
+	}
+	
+	const bool bDispatchFromSourcesOnly = static_cast<EAnimNotifyDispatchPolicy>(GAnimNotifyDispatchPolicy) == EAnimNotifyDispatchPolicy::UpdatedSourcesOnly && Mode == ENotifyTriggerMode::Default;
+
+	// We need to skip triggering notifies if we haven't updated the source (due to parallel update) or if we have already processed the notifies this tick (multiple anim updates/dispatches only allowed from autonomous tick/move requests). 
+	const bool bSkipNotifiesSourcedFromAnimGraph = bDispatchFromSourcesOnly && (NeedsUpdate() || (bHasDispatchedAnimGraphNotifiesThisTick && !SkelMeshComp->bIsAutonomousTickPose));
+	const bool bSkipNotifiesSourcedFromMontages = bDispatchFromSourcesOnly && (bHasDispatchedMontageNotifiesThisTick && !SkelMeshComp->bIsAutonomousTickPose);
 	
 	// AnimNotifyState freshly added that need their 'NotifyBegin' event called.
 	TArray<const FAnimNotifyEvent *> NotifyStateBeginEvent;
@@ -1660,14 +1745,14 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 
 	for (int32 Index=0; Index<NotifyQueue.AnimNotifies.Num(); Index++)
 	{
-		if(const FAnimNotifyEvent* AnimNotifyEvent = NotifyQueue.AnimNotifies[Index].GetNotify())
+		if (const FAnimNotifyEvent* AnimNotifyEvent = NotifyQueue.AnimNotifies[Index].GetNotify())
 		{
-			// AnimNotifyState
+			// Filter any notify states that are still active from the old tracking arrays to avoid triggering their respective being/end events.
 			if (AnimNotifyEvent->NotifyStateClass)
 			{
 				int32 ExistingItemIndex = INDEX_NONE;
-
-				if (ActiveAnimNotifyState.Find(*AnimNotifyEvent, ExistingItemIndex))
+				
+				if (const bool bIsNotifyStateAlreadyActive = ActiveAnimNotifyState.Find(*AnimNotifyEvent, ExistingItemIndex))
 				{
 					check(ActiveAnimNotifyState.Num() == ActiveAnimNotifyEventReference.Num());
 					ActiveAnimNotifyState.RemoveAtSwap(ExistingItemIndex, EAllowShrinking::No);
@@ -1695,24 +1780,39 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 	{
 		const FAnimNotifyEvent& AnimNotifyEvent = ActiveAnimNotifyState[Index];
 		const FAnimNotifyEventReference& EventReference = ActiveAnimNotifyEventReference[Index];
-		if (AnimNotifyEvent.NotifyStateClass && ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass))
+
+		const bool bIsFromMontage = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>() != nullptr;
+		const bool bShouldSkipAnimGraphNotify = bSkipNotifiesSourcedFromAnimGraph && !bIsFromMontage;
+		const bool bShouldSkipMontageNotify = bSkipNotifiesSourcedFromMontages && bIsFromMontage;
+		
+		// Any notify state we skip from being considered as ended needs to be re-added to our new notify array to be able to properly keep track of its lifetime.
+		if (bShouldSkipAnimGraphNotify || bShouldSkipMontageNotify)
 		{
-#if WITH_EDITOR
-			// Prevent firing notifies in animation editors if requested 
-			if((SkelMeshComp && !SkelMeshComp->IsA<UDebugSkelMeshComponent>()) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
-#endif
-			{
-				TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
-				AnimNotifyEvent.NotifyStateClass->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(AnimNotifyEvent.NotifyStateClass->GetOuter()), EventReference);
-			}
+			NewActiveAnimNotifyState.Add(AnimNotifyEvent);
+			FAnimNotifyEventReference& NewEventRef = NewActiveAnimNotifyEventReference.Add_GetRef(EventReference);
+			NewEventRef.SetNotify(&NewActiveAnimNotifyState.Top());
 		}
-		// The NotifyEnd callback above may have triggered actor destruction and the tear down
-		// of this instance via UninitializeAnimation which empties ActiveAnimNotifyState.
-		// If that happened, we should stop iterating the ActiveAnimNotifyState array
-		if (ActiveAnimNotifyState.IsValidIndex(Index) == false)
+		else
 		{
-			ensureMsgf(false, TEXT("UAnimInstance::ActiveAnimNotifyState has been invalidated by NotifyEnd. AnimInstance: %s, Owning Component: %s, Owning Actor: %s "), *GetNameSafe(this), *GetNameSafe(GetOwningComponent()), *GetNameSafe(GetOwningActor()));
-			return;
+			if (AnimNotifyEvent.NotifyStateClass && ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass))
+			{
+#if WITH_EDITOR
+				// Prevent firing notifies in animation editors if requested 
+				if((SkelMeshComp && !SkelMeshComp->IsA<UDebugSkelMeshComponent>()) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
+#endif
+				{
+					TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
+					AnimNotifyEvent.NotifyStateClass->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(AnimNotifyEvent.NotifyStateClass->GetOuter()), EventReference);
+				}
+			}
+			// The NotifyEnd callback above may have triggered actor destruction and the tear down
+			// of this instance via UninitializeAnimation which empties ActiveAnimNotifyState.
+			// If that happened, we should stop iterating the ActiveAnimNotifyState array
+			if (ActiveAnimNotifyState.IsValidIndex(Index) == false)
+			{
+				ensureMsgf(false, TEXT("UAnimInstance::ActiveAnimNotifyState has been invalidated by NotifyEnd. AnimInstance: %s, Owning Component: %s, Owning Actor: %s "), *GetNameSafe(this), *GetNameSafe(GetOwningComponent()), *GetNameSafe(GetOwningActor()));
+				return;
+			}
 		}
 	}
 
@@ -1737,12 +1837,20 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 	// Switch our arrays.
 	ActiveAnimNotifyState = MoveTemp(NewActiveAnimNotifyState);
 	ActiveAnimNotifyEventReference = MoveTemp(NewActiveAnimNotifyEventReference);
+	
 	// Tick currently active AnimNotifyState
 	for (int32 Index = 0; Index < ActiveAnimNotifyState.Num(); Index++)
 	{
 		const FAnimNotifyEvent& AnimNotifyEvent = ActiveAnimNotifyState[Index];
 		const FAnimNotifyEventReference& EventReference = ActiveAnimNotifyEventReference[Index];
-		if (ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass))
+
+		// Only tick notifies states if their source is active.
+		const bool bIsFromMontage = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>() != nullptr;
+		const bool bShouldSkipAnimGraphNotify = bSkipNotifiesSourcedFromAnimGraph && !bIsFromMontage;
+		const bool bShouldSkipMontageNotify = bSkipNotifiesSourcedFromMontages && bIsFromMontage;
+		const bool bShouldTickNotifyState = !bShouldSkipMontageNotify || !bShouldSkipAnimGraphNotify; 
+
+		if (ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass) && bShouldTickNotifyState)
 		{
 #if WITH_EDITOR
 			// Prevent firing notifies in animation editors if requested 
