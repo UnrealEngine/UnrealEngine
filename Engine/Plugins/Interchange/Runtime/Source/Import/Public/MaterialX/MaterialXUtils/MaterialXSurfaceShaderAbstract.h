@@ -406,9 +406,25 @@ protected:
 				else
 				{
 					Filepath = InputFile->hasValue() ? InputFile->getValueString().c_str() : InputFile->getInterfaceInput()->getValueString().c_str();
-					Filepath.ReplaceInline(TEXT(".<UDIM>."), TEXT(".1001."));
 					const FString FilePrefix = GetFilePrefix(InputFile);
 					Filepath = FPaths::Combine(FilePrefix, Filepath);
+					
+					// replace <UDIM> by a wildcard instead of just 1001, because the UDIM can only be for example one single texture like blabla.1003.png, which end up in a non VT
+					if (Filepath.ReplaceInline(TEXT("<UDIM>"), TEXT("*")))
+					{
+						TArray<FString> FileNames;
+						// we want to preserve the path given by the FilePrefix
+						FString SubPath = FPaths::GetPath(Filepath);
+						IFileManager::Get().FindFiles(FileNames, *FPaths::ConvertRelativePathToFull(FPaths::GetPath(Node->getActiveSourceUri().c_str()), Filepath), true, false);
+						if (!FileNames.IsEmpty())
+						{
+							Filepath = FPaths::Combine(SubPath, FileNames[0]);
+						}
+						else
+						{
+							MTLX_LOG("MaterialXUDIM", "Couldn't find any UDIM textures in the folder {0}", *SubPath);
+						}
+					}
 				}
 
 				const FString Filename = FPaths::GetCleanFilename(Filepath);

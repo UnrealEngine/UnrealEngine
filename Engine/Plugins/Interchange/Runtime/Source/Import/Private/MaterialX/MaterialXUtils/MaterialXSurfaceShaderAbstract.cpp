@@ -1070,31 +1070,25 @@ void FMaterialXSurfaceShaderAbstract::ConnectHeightToNormalInputToOutput(const F
 		if(mx::NodePtr ConnectedNode = Input->getConnectedNode();
 		   ConnectedNode && ConnectedNode->getCategory() == mx::Category::Image)
 		{
-			//we need to copy the content of the image node to this node
-			Connect.UpstreamNode->copyContentFrom(ConnectedNode);
-
-			// the copy overwrite every attribute of the node, so we need to get them back, essentially the type and the renaming
-			// the output is always a vec3
-			Connect.UpstreamNode->setType(mx::Type::Vector3);
-
-			SetMatchingInputsNames(Connect.UpstreamNode);
-
-			mx::GraphElementPtr Graph = Connect.UpstreamNode->getParent()->asA<mx::GraphElement>();
-			Graph->removeNode(ConnectedNode->getName());
-
 			using namespace UE::Interchange::Materials::Standard::Nodes;
 
-			if(UInterchangeTextureNode* TextureNode = CreateTextureNode<UInterchangeTexture2DNode>(Connect.UpstreamNode))
+			if(UInterchangeTextureNode* TextureNode = CreateTextureNode<UInterchangeTexture2DNode>(ConnectedNode))
 			{
 				UInterchangeShaderNode* HeightMapNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), NormalFromHeightMap::Name.ToString());
 				UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, HeightMapNode->GetUniqueID());
 
 				const FString TextureNodeName = Connect.UpstreamNode->getName().c_str() + FString{ "_texture" };
 				UInterchangeShaderNode* TextureShaderNode = CreateShaderNode(Connect.UpstreamNode, TextureNodeName, TextureObject::Name.ToString());
-				TextureShaderNode->AddStringAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(TextureObject::Inputs::Texture.ToString()), TextureNode->GetUniqueID());
+				const FString TextureObjectInputKey = UInterchangeShaderPortsAPI::MakeInputParameterKey(TextureObject::Inputs::Texture.ToString());
+				TextureShaderNode->AddStringAttribute(TextureObjectInputKey, TextureNode->GetUniqueID());
 				UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(HeightMapNode, NormalFromHeightMap::Inputs::HeightMap.ToString(), TextureShaderNode->GetUniqueID());
 
-				AddAttributeFromValueOrInterface(Connect.UpstreamNode->getInput("scale"), NormalFromHeightMap::Inputs::Intensity.ToString(), HeightMapNode);
+				// The default value in the material function is 8, but the default value for the node is 1
+				if (!AddAttributeFromValueOrInterface(Connect.UpstreamNode->getInput("scale"), NormalFromHeightMap::Inputs::Intensity.ToString(), HeightMapNode))
+				{
+					const FString IntensityInputKey = UInterchangeShaderPortsAPI::MakeInputValueKey(NormalFromHeightMap::Inputs::Intensity.ToString());
+					HeightMapNode->AddFloatAttribute(IntensityInputKey, 1.f);
+				}
 			}
 			else
 			{
@@ -1558,21 +1552,7 @@ FString FMaterialXSurfaceShaderAbstract::GetInputName(MaterialX::InputPtr Input)
 
 FString FMaterialXSurfaceShaderAbstract::GetFilePrefix(MaterialX::ElementPtr Element) const
 {
-	FString FilePrefix;
-
-	if(Element)
-	{
-		if(Element->hasFilePrefix())
-		{
-			return FString(Element->getFilePrefix().c_str());
-		}
-		else
-		{
-			return GetFilePrefix(Element->getParent());
-		}
-	}
-
-	return FilePrefix;
+	return UTF8_TO_TCHAR(Element->getActiveFilePrefix().c_str());
 }
 
 FLinearColor FMaterialXSurfaceShaderAbstract::GetVector(MaterialX::InputPtr Input) const
