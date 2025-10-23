@@ -50,10 +50,17 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipFo
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits(
+static TAutoConsoleVariable<bool> GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipHairHits"),
-	0,
-	TEXT("Whether to allow screen traces to hit hair shading models.  Can be used to work around aliasing from high frequency hair cards geometry."),
+	false,
+	TEXT("Whether to allow screen traces to hit hair shading model.  Can be used to work around aliasing from high frequency hair cards geometry."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipUnlitHits(
+	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipUnlitHits"),
+	false,
+	TEXT("Whether to allow screen traces to hit unlit shading model. Can be used to work around strong emissives causing noise."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -129,9 +136,12 @@ FAutoConsoleVariableRef CVarLumenScreenProbeGatherScreenTraceMinimumOccupancy(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-bool SupportsHairScreenTraces()
+namespace LumenScreenProbeGather
 {
-	return GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread() == 0;
+	bool SupportsHairScreenTraces()
+	{
+		return GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread();
+	}
 }
 
 class FClearTracesCS : public FGlobalShader
@@ -176,6 +186,7 @@ class FScreenProbeTraceScreenTexturesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
 		SHADER_PARAMETER(uint32, SkipFoliageHits)
 		SHADER_PARAMETER(uint32, SkipHairHits)
+		SHADER_PARAMETER(uint32, SkipUnlitHits)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenIndirectTracingParameters, IndirectTracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
@@ -714,7 +725,8 @@ void TraceScreenProbes(
 			PassParameters->NumThicknessStepsToDetermineCertainty = GLumenScreenProbeGatherHierarchicalScreenTracesSkipFoliageHits ? 0 : GLumenScreenProbeGatherNumThicknessStepsToDetermineCertainty;
 			PassParameters->MinimumTracingThreadOccupancy = GLumenScreenProbeGatherScreenTracesMinimumOccupancy;
 			PassParameters->SkipFoliageHits = GLumenScreenProbeGatherHierarchicalScreenTracesSkipFoliageHits;
-			PassParameters->SkipHairHits = !SupportsHairScreenTraces();
+			PassParameters->SkipHairHits = GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread() ? 1 : 0;
+			PassParameters->SkipUnlitHits = GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipUnlitHits.GetValueOnRenderThread() ? 1 : 0;
 			PassParameters->BiasForTracesFromHairPixels = CVarLumenScreenProbeGatherScreenTracesHairBias.GetValueOnRenderThread();
 			PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 

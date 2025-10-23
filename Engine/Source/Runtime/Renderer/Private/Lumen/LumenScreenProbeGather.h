@@ -62,6 +62,7 @@ namespace LumenScreenProbeGather
 	uint32 GetRequestedIntegrateDownsampleFactor();
 	void SetupTileClassifyParameters(const FViewInfo& View, LumenScreenProbeGather::FTileClassifyParameters& OutParameters);
 	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
+	bool SupportsHairScreenTraces();
 
 	// Must match LumenScreenProbeCommon.ush
 	constexpr uint32 IrradianceProbeRes = 6;

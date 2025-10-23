@@ -377,8 +377,6 @@ static TAutoConsoleVariable<int32> GVarLumenScreenProbeGatherDebugProbePlacement
 	TEXT("Whether visualize screen probe placement."),
 	ECVF_RenderThreadSafe);
 
-bool SupportsHairScreenTraces();
-
 namespace LumenScreenProbeGather 
 {
 	// Keep in sync with LumenScreenProbeGather.usf
@@ -2295,7 +2293,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		StateFrameIndex = ScreenProbeParameters.FixedJitterIndex;
 	}
 	ScreenProbeParameters.ScreenProbeRayDirectionFrameIndex = StateFrameIndex % FMath::Max(CVarLumenScreenProbeTemporalMaxRayDirections.GetValueOnRenderThread(), 1);
-	ScreenProbeParameters.bSupportsHairScreenTraces = SupportsHairScreenTraces() ? 1u : 0u;
+	ScreenProbeParameters.bSupportsHairScreenTraces = LumenScreenProbeGather::SupportsHairScreenTraces() ? 1u : 0u;
 	ScreenProbeParameters.TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
 	FRDGTextureDesc DownsampledDepthDesc(FRDGTextureDesc::Create2D(ScreenProbeParameters.ScreenProbeAtlasBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
