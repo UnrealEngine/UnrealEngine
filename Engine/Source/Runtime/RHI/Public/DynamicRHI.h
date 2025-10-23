@@ -842,15 +842,6 @@ public:
 	// FlushType: Flush RHI Thread
 	virtual void* RHIGetNativeInstance() = 0;
 
-	/**
-	* Provides access to the native command buffer. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Not Thread Safe!
-	virtual void* RHIGetNativeCommandBuffer() 
-	{
-		return nullptr;
-	}
-
 
 	// FlushType: Thread safe
 	virtual IRHICommandContext* RHIGetDefaultContext() = 0;

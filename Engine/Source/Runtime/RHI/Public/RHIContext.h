@@ -531,7 +531,9 @@ public:
 		return Resource->TrackedAccess.Pipelines != ERHIPipeline::None ? Resource->TrackedAccess.Pipelines : ERHIPipeline::Graphics;
 	}
 
+	UE_DEPRECATED(5.8, "RHIGetNativeCommandBuffer has been deprecated. Use RHI platform-specific interfaces to retrieve the native command buffer from a bottom-of-pipe RHI command list in a typesafe way.")
 	virtual void* RHIGetNativeCommandBuffer() { return nullptr; }
+
 	virtual void RHIPostExternalCommandsReset() { }
 
 private:

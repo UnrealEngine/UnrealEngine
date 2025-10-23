@@ -5025,9 +5025,20 @@ public:
 		return GDynamicRHI->RHIGetNativeInstance();
 	}
 	
+	UE_DEPRECATED(5.8,
+		"GetNativeCommandBuffer is dangerous, and has been deprecated. "
+		"Command buffers are owned by RHI contexts, and can therefore only be retrieved by bottom-of-pipe threads (the RHI thread, or parallel translate tasks). "
+		"Use RHI platform-specific interfaces to retrieve the native command buffer from a bottom-of-pipe RHI command list in a typesafe way.")
 	inline void* GetNativeCommandBuffer()
 	{
-		return GDynamicRHI->RHIGetNativeCommandBuffer();
+		if (ensure(IsBottomOfPipe()))
+		{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return GetContext().RHIGetNativeCommandBuffer();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
+		return nullptr;
 	}
 
 	//UE_DEPRECATED(5.1, "SubmitCommandsHint is deprecated. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) instead.")
@@ -5697,9 +5708,15 @@ inline void* RHIGetNativeInstance()
 	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeInstance();
 }
 
+UE_DEPRECATED(5.8,
+	"GetNativeCommandBuffer is dangerous, and has been deprecated. "
+	"Command buffers are owned by RHI contexts, and can therefore only be retrieved by bottom-of-pipe threads (the RHI thread, or parallel translate tasks). "
+	"Use RHI platform-specific interfaces to retrieve the native command buffer from a bottom-of-pipe RHI command list in a typesafe way.")
 inline void* RHIGetNativeCommandBuffer()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeCommandBuffer();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 inline FRHIShaderLibraryRef RHICreateShaderLibrary(EShaderPlatform Platform, FString const& FilePath, FString const& Name)

@@ -966,15 +966,6 @@ public:
 		return RHI->RHIGetNativeInstance();
 	}
 
-	/**
-	* Provides access to the native device's command buffer. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Not Thread Safe!!
-	virtual void* RHIGetNativeCommandBuffer() override final
-	{
-		return RHI->RHIGetNativeCommandBuffer();
-	}
-
 	virtual IRHICommandContext* RHIGetDefaultContext() override final;
 	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) override final;
 	virtual IRHIUploadContext* RHIGetUploadContext() final override

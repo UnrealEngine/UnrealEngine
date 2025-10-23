@@ -677,7 +677,9 @@ public:
 
 	virtual void* RHIGetNativeCommandBuffer() override final
 	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RHIContext->RHIGetNativeCommandBuffer();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override final
