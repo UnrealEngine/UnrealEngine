@@ -102,11 +102,15 @@ const FText AvailableMemoryKPIText = LOCTEXT("AvailableMemory", "Available Memor
 const FName MemoryPressureKPIName = TEXT("Memory Pressure");
 const FText MemoryPressureKPIText = LOCTEXT("MemoryPressure", "Memory Pressure");
 
+const FName DynamicInvalidationKPIName = TEXT("Dynamic Invalidation");
+const FText DynamicInvalidationKPIText = LOCTEXT("DynamicInvalidation", "Dynamic Invalidation");
+
 // Thresholds
 TOptional<float> NoSetLimit;
 float LocalDDCEffciencyKPILimit = 85.f;
 float VirtualAssetEfficiencyKPILimit = 95.f;
 float MemoryPressureKPILimit = (float)FGenericPlatformMemoryStats::EMemoryPressureStatus::Warning;
+float DynamicInvalidationKPILimit = 1.0f;
  
 static const FName EditorDiagnosticsTabName = FName(TEXT("EditorDiagnosticsTab"));
 
@@ -241,7 +245,12 @@ void FEditorPerformanceModule::InitializeKPIs()
 	MemoryPressureKPIValue.CustomDisplayValueGetter.BindRaw(this, &FEditorPerformanceModule::GetMemoryPressureDisplayValue);
 
 	MemoryPressureKPI			= KPIRegistry.DeclareKPIValue(MoveTemp(MemoryPressureKPIValue));
-	
+
+	FKPIValue DynamicInvalidationKPIValue = FKPIValue(EditorCategoryName, EditorCategoryText, DynamicInvalidationKPIName,
+		DynamicInvalidationKPIText, 0.0, DynamicInvalidationKPILimit, FKPIValue::GreaterThanOrEqual, FKPIValue::Custom);
+	DynamicInvalidationKPIValue.CustomDisplayValueGetter.BindRaw(this, &FEditorPerformanceModule::GetDynamicInvalidationDisplayValue);
+	DynamicInvalidationKPI		= KPIRegistry.DeclareKPIValue(MoveTemp(DynamicInvalidationKPIValue));
+
 	// Declare the KPI Hints
 	KPIRegistry.DeclareKPIHint(EditorBootKPI, LOCTEXT("EditorBootHintMessage", "The Editor boot time is slow.\nCheck you have enabled a Game Feature Plugin profile for your project and that the expected local cache efficiency is met.\nIf you are booting the Editor in the background then disable the Use Less CPU in Background option in the settings."), LOCTEXT("EditorBootHintURL","https://docs.unrealengine.com/5.0/en-US/"));
 	KPIRegistry.DeclareKPIHint(TotalTimeToEditorKPI, LOCTEXT("EditorStartupHintMessage", "The Editor start-up time is slow.\nCheck you have enabled a Game Feature Plugin profile for your project and that the expected local cache efficiency is met.\nIf you are booting the Editor in the background then disable the Use Less CPU in Background option in the settings."), LOCTEXT("EditorBootHintURL","https://docs.unrealengine.com/5.0/en-US/"));
@@ -254,6 +263,7 @@ void FEditorPerformanceModule::InitializeKPIs()
 	KPIRegistry.DeclareKPIHint(AvailableMemoryKPI, LOCTEXT("LowAvailableMemoryHintMessage", "Your hardware is running low on memory.\nTry closing applications that are no longer needed to recover available memory."), LOCTEXT("LowAvailableMemoryHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
 	KPIRegistry.DeclareKPIHint(MemoryPressureKPI, LOCTEXT("MemoryPressureHintMessage", "Your system is running low on memory.\nTry closing applications that are no longer needed to recover available memory."), LOCTEXT("LowAvailableMemoryHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
 
+	KPIRegistry.DeclareKPIHint(DynamicInvalidationKPI, LOCTEXT("DynamicInvalidationHintMessage", "Some Dynamic Invalidation Panels contain widgets that do not support invalidation."), LOCTEXT("DynamicInvalidationHintURL", "https://docs.unrealengine.com/5.0/en-US/"));
 
 	// Load the KPI profiles
 	KPIRegistry.LoadKPIProfiles(TEXT("EditorPerformance.Profile"), GEditorIni);
@@ -608,6 +618,37 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 		KPIRegistry.SetKPIValue(PIEStallRateKPI, StallRate);
 	}
 
+#if WITH_SLATE_DEBUGGING && UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	{
+		IConsoleVariable* DynamicInvalidationOptionsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.DynamicInvalidation.Options"));
+		ensure(DynamicInvalidationOptionsVar);
+		const int32 DynamicInvalidationOptions = DynamicInvalidationOptionsVar ? DynamicInvalidationOptionsVar->GetInt() : 0;
+
+		const int NoPanels = FSlateDebugging::GetNoInvalidationPanels();
+		const int NoDynPanels = FSlateDebugging::GetNoDynamicInvalidationPanels();
+		const int NoDynPanelsSupportingInvalidation = FSlateDebugging::GetNoDynamicInvalidationPanelsSupportingInvalidation();
+
+		if (DynamicInvalidationOptions == 0) // Dynamic Invalidation Disabled
+		{
+			KPIRegistry.InvalidateKPIValue(DynamicInvalidationKPI);
+		}
+		else if (DynamicInvalidationOptions == 1 && NoPanels > 0) // Dynamic Invalidation Panels acting like Invalidation Panels
+		{
+			KPIRegistry.SetKPIValue(DynamicInvalidationKPI, 1.0); // all of them are invalidating
+		}
+		else if (DynamicInvalidationOptions > 1 && NoDynPanels > 0) // Dynamic Invalidation enabled or forced
+		{
+			KPIRegistry.SetKPIValue(DynamicInvalidationKPI, (float)NoDynPanelsSupportingInvalidation / (float)NoDynPanels);
+		}
+		else
+		{
+			KPIRegistry.InvalidateKPIValue(DynamicInvalidationKPI);
+		}
+	}
+#else
+	KPIRegistry.InvalidateKPIValue(DynamicInvalidationKPI);
+#endif
+
 	DebugForceKPIIntoBadStateIfNeeded();
 
 	static TArray<FGuid> RecordedKPIEvent;
@@ -688,6 +729,38 @@ FText FEditorPerformanceModule::GetMemoryPressureDisplayValue(const float InValu
 		default:
 			return LOCTEXT("MemoryPressureNormal", "Normal");
 	}
+}
+
+FText FEditorPerformanceModule::GetDynamicInvalidationDisplayValue(const float InValue) const
+{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	IConsoleVariable* DynamicInvalidationOptionsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.DynamicInvalidation.Options"));
+	ensure(DynamicInvalidationOptionsVar);
+	const int32 DynamicInvalidationOptions = DynamicInvalidationOptionsVar ? DynamicInvalidationOptionsVar->GetInt() : 0;
+	
+	if (DynamicInvalidationOptions == 0) // Dynamic Invalidation Disabled
+	{
+		return LOCTEXT("DynamicInvalidationDisabled", "Disabled");
+	}
+
+	const FText Percent = InValue < 0 ? FText::FromString("...") : FText::AsPercent(InValue);
+	if (DynamicInvalidationOptions == 1) // Dynamic Invalidation Panels acting like regular invalidation panels
+	{
+		return FText::Format(LOCTEXT("DynamicInvalidationForcedStatic", "{0} (Forced Static)"), Percent);
+	}
+	else if (DynamicInvalidationOptions == 2) // Dynamic Invalidation enabled
+	{
+		return Percent;
+	}
+	else if (DynamicInvalidationOptions == 3) // Invalidation Panels acting like regular Dynamic Invalidation Panels
+	{
+		return FText::Format(LOCTEXT("DynamicInvalidationForcedDynamic", "{0} (Forced Dynamic)"), Percent);
+	}
+
+	return LOCTEXT("DynamicInvalidationUnknown", "Unknown");
+#else
+	return LOCTEXT("DynamicInvalidationDisabled", "Disabled");
+#endif
 }
 
 bool FEditorPerformanceModule::IsHotLocalCacheCase() const

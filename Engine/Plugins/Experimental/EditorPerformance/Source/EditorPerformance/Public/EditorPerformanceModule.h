@@ -78,6 +78,7 @@ private:
 	void DebugForceKPIIntoBadStateIfNeeded();
 
 	FText GetMemoryPressureDisplayValue(const float) const;
+	FText GetDynamicInvalidationDisplayValue(const float) const;
 
 	FKPIRegistry					KPIRegistry;
 	TMap<FString,FKPIProfile>		KPIProfiles;
@@ -131,6 +132,7 @@ private:
 	FGuid							VirtualAssetEfficiencyKPI;
 	FGuid							AvailableMemoryKPI;
 	FGuid							MemoryPressureKPI;
+	FGuid							DynamicInvalidationKPI;
 };
 
 

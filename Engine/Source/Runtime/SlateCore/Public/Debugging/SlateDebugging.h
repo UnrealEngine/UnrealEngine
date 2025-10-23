@@ -436,6 +436,13 @@ public:
 	static SLATECORE_API const TArray<const SWidget*>& GetAllWidgets();
 	static SLATECORE_API void ExportWidgetList(FStringView Filename);
 
+public:
+	static SLATECORE_API void IncrementInvalidationPanelCount(bool bCanCache, bool bCanUseDynamic, bool bSupportsInvalidation);
+	static SLATECORE_API void ResetInvalidationPanelCount();
+	static uint32 GetNoInvalidationPanels() { return NoInvalidationPanels; }
+	static uint32 GetNoDynamicInvalidationPanels() { return NoDynamicInvalidationPanels; }
+	static uint32 GetNoDynamicInvalidationPanelsSupportingInvalidation() { return NoDynamicInvalidationPanelsSupportingInvalidation; }
+
 private:
 
 	// This class is only for namespace use
@@ -450,6 +457,10 @@ private:
 	static FLastCursorQuery LastCursorQuery;
 
 	static TArray<IWidgetInputRoutingEvent*> RoutingEvents;
+
+	static SLATECORE_API uint32 NoInvalidationPanels;
+	static SLATECORE_API uint32 NoDynamicInvalidationPanels;
+	static SLATECORE_API uint32 NoDynamicInvalidationPanelsSupportingInvalidation;
 };
 
 #endif
