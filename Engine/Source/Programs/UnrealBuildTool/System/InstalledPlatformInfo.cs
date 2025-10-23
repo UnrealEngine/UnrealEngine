@@ -37,7 +37,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// The state of a downloaded platform
 	/// </summary>
-	[Flags]
 	public enum InstalledPlatformState
 	{
 		/// <summary>
