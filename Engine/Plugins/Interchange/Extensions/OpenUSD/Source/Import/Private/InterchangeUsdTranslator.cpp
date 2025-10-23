@@ -5216,7 +5216,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString DisplayLabel;
 		if (Prim.IsPseudoRoot())
 		{
-			DisplayLabel = Prim.GetStage().GetRootLayer().GetDisplayName();
+			DisplayLabel = FPaths::GetBaseFilename(Prim.GetStage().GetRootLayer().GetDisplayName());
 		}
 		else
 		{
