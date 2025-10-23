@@ -1,0 +1,705 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GizmoElementTranslateGroup.h"
+
+#include "BaseGizmos/GizmoElementBox.h"
+#include "BaseGizmos/GizmoElementCircle.h"
+#include "BaseGizmos/GizmoElementCylinder.h"
+#include "BaseGizmos/GizmoElementSphere.h"
+#include "EditorGizmoElementSharedPrivate.h"
+#include "GizmoElementRotateAxis.h"
+#include "GizmoElementTranslateAxis.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGizmoElementTranslateAxisSet, Log, All);
+
+namespace UE::Editor::InteractiveToolsFramework::Private
+{
+	namespace GizmoElementTranslateAxisSetLocals
+	{
+		UGizmoElementTranslateAxis::FDeltaParameters MakeAxisDeltaParameters(const UGizmoElementTranslateGroup::FDeltaParameters& InGroupParameters, const EAxis::Type InAxis)
+		{			
+			UGizmoElementTranslateAxis::FDeltaParameters AxisDeltaParameters;
+			AxisDeltaParameters.Transform = InGroupParameters.Transform;
+			AxisDeltaParameters.TransformLocation2D = InGroupParameters.TransformLocation2D;
+			AxisDeltaParameters.Translation = InGroupParameters.Transform.GetLocation();
+			AxisDeltaParameters.CoordinateSystem = InGroupParameters.CoordinateSystem;
+			AxisDeltaParameters.PlaneNormal = InGroupParameters.PlaneNormal;
+			AxisDeltaParameters.bIsIndirectInteraction = InGroupParameters.bIsIndirectInteraction;
+			AxisDeltaParameters.AxisList = InGroupParameters.AxisList;
+
+			AxisDeltaParameters.AxisDirection =
+				InGroupParameters.CoordinateSystem == EToolContextCoordinateSystem::Local
+				? InGroupParameters.Transform.GetUnitAxis(InAxis)
+				: GetAxisVector(InAxis);
+
+			return AxisDeltaParameters;
+		}
+	}
+}
+
+void FGizmoElementTranslateAxisStyleOverride::ApplyTo(FGizmoElementTranslateAxisStyle& InOutStyle) const
+{
+	using namespace UE::Editor::InteractiveToolsFramework;
+
+	if (Colors.IsSet())
+	{
+		ApplyColorOverrides(InOutStyle.Colors, Colors.GetValue());
+	}
+
+	if (Materials.IsSet())
+	{
+		ApplyMaterialOverrides(InOutStyle.Materials, Materials.GetValue());
+	}
+
+	if (VertexColorMaterial.IsSet())
+	{
+		InOutStyle.VertexColorMaterial = VertexColorMaterial.GetValue();
+	}
+}
+
+void FGizmoElementTranslatePlanarStyleOverride::ApplyTo(FGizmoElementTranslatePlanarStyle& InOutStyle) const
+{
+	using namespace UE::Editor::InteractiveToolsFramework;
+
+	if (Colors.IsSet())
+	{
+		ApplyColorOverrides(InOutStyle.Colors, Colors.GetValue());
+	}
+
+	if (Materials.IsSet())
+	{
+		ApplyMaterialOverrides(InOutStyle.Materials, Materials.GetValue());
+	}
+
+	if (VertexColorMaterial.IsSet())
+	{
+		InOutStyle.VertexColorMaterial = VertexColorMaterial.GetValue();
+	}
+}
+
+void UGizmoElementTranslateGroup::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
+{
+	if (!ensure(RenderAPI))
+	{
+		return;
+	}
+
+	// Non-Delta Elements
+	FRenderTraversalState CurrentRenderState(RenderState);
+	if (UpdateRenderState(RenderAPI, FVector::ZeroVector, CurrentRenderState))
+	{
+		ApplyUniformConstantScaleToTransform(CurrentRenderState.PixelToWorldScale, CurrentRenderState.LocalToWorldTransform);
+
+		ForEachAxisElement([&](UGizmoElementTranslateAxis* InAxisElement)
+		{
+			if (InAxisElement)
+			{
+				InAxisElement->Render(RenderAPI, CurrentRenderState);
+			}
+		});
+
+		if (OriginElement)
+		{
+			OriginElement->Render(RenderAPI, CurrentRenderState);
+		}
+	}
+
+	if (IsInteracting())
+	{
+		// Delta Elements are based on the Start Transform, not current
+		FRenderTraversalState DeltaRenderState(RenderState);
+		if (UpdateDeltaRenderState(RenderAPI, FVector::ZeroVector, DeltaRenderState))
+		{
+			FRenderTraversalState UnscaledDeltaRenderState = DeltaRenderState;
+			UnscaledDeltaRenderState.LocalToWorldTransform.SetScale3D(UnscaledDeltaRenderState.LocalToWorldTransform.GetScale3D() / DeltaRenderState.PixelToWorldScale);
+
+			ApplyUniformConstantScaleToTransform(DeltaRenderState.PixelToWorldScale, DeltaRenderState.LocalToWorldTransform, true);
+
+			auto RenderDeltaElement = [&](UGizmoElementBase* InElement)
+			{
+				if (InElement)
+				{
+					InElement->Render(RenderAPI, DeltaRenderState);
+				}
+			};
+
+			RenderDeltaElement(DeltaOriginElement);
+
+			const float DeltaLineLength = static_cast<float>(CurrentState.DistanceFromStart) / static_cast<float>(DeltaRenderState.PixelToWorldScale);
+			if (!FMath::IsNearlyZero(DeltaLineLength))
+			{
+				DeltaLineElement->SetHeight(DeltaLineLength);
+				RenderDeltaElement(DeltaLineElement);
+			}
+		}
+	}
+}
+
+bool UGizmoElementTranslateGroup::IsInteracting() const
+{
+	for (const UGizmoElementBase* Element : Elements)
+	{
+		if (Element)
+		{
+			if (Element->GetElementInteractionState() == EGizmoElementInteractionState::Interacting)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void UGizmoElementTranslateGroup::FState::Initialize(const FDeltaParameters& InParameters)
+{
+	Transform = InParameters.Transform;
+	TransformLocation2D = InParameters.TransformLocation2D;
+	Translation = InParameters.Transform.GetLocation();
+	PlaneNormal = InParameters.PlaneNormal;
+	AxisList = InParameters.AxisList;
+	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Private::IsAxisSingular(AxisList);
+}
+
+void UGizmoElementTranslateGroup::FState::Update(const FDeltaParameters& InParameters)
+{
+	Transform = InParameters.Transform;
+	TransformLocation2D = InParameters.TransformLocation2D;
+	Translation = InParameters.Transform.GetLocation();
+}
+
+void UGizmoElementTranslateGroup::DrawDebug(IToolsContextRenderAPI* RenderAPI, const FGizmoDebugSettings& InSettings, const uint32 InPartId)
+{
+	if (InPartId == 0)
+	{
+		ForEachAxisElement([&](UGizmoElementTranslateAxis* InAxisElement)
+		{
+			if (InAxisElement)
+			{
+				InAxisElement->DrawDebug(RenderAPI, InSettings);
+			}
+		});
+	}
+	else
+	{
+		ForEachSubElementRecursive([&](UGizmoElementBase* InElement)
+		{
+			if (UGizmoElementTranslateAxis* TranslateAxisElement = Cast<UGizmoElementTranslateAxis>(InElement))
+			{
+				TranslateAxisElement->DrawDebug(RenderAPI, InSettings);
+			}
+		},
+		InPartId);
+	}
+}
+
+void UGizmoElementTranslateGroup::SetGizmoViewContext(UGizmoViewContext* InGizmoViewContext)
+{
+	GizmoViewContext = InGizmoViewContext;
+
+	if (!bIsValid)
+	{
+		return;
+	}
+
+	ForEachAxisElement([&](UGizmoElementTranslateAxis* InAxisElement)
+	{
+		InAxisElement->SetGizmoViewContext(GizmoViewContext);
+	});
+}
+
+void UGizmoElementTranslateGroup::SetWidgetHost(IToolkitHost* const InWidgetHost)
+{
+	if (!bIsValid)
+	{
+		return;
+	}
+
+	ForEachAxisElement([&](UGizmoElementTranslateAxis* InAxisElement)
+	{
+		InAxisElement->SetWidgetHost(InWidgetHost);
+	});
+}
+
+void UGizmoElementTranslateGroup::SetAxisEnabled(const EAxisList::Type InAxisListToEnable)
+{
+	auto SetAxisEnabled = [&](UGizmoElementTranslateAxis* InAxisElement, const EAxisList::Type InSingleAxis) -> bool
+	{
+		const bool bEnableAxis = static_cast<uint8>(InAxisListToEnable) & static_cast<uint8>(InSingleAxis);
+		InAxisElement->SetEnabled(bEnableAxis);
+
+		return bEnableAxis;
+	};
+
+	const bool bEnableX = SetAxisEnabled(AxisXElement, EAxisList::X);
+	const bool bEnableY = SetAxisEnabled(AxisYElement, EAxisList::Y);
+	const bool bEnableZ = SetAxisEnabled(AxisZElement, EAxisList::Z);
+	const bool bEnableAny = bEnableX || bEnableY || bEnableZ;
+
+	OriginElement->SetEnabled(bEnableAny);
+}
+
+const FGizmoElementTranslateStyle& UGizmoElementTranslateGroup::GetStyle() const
+{
+	return Style;
+}
+
+void UGizmoElementTranslateGroup::SetStyle(const FGizmoElementTranslateStyle& InStyle, const FGizmoElementTranslateAxisStyleOverride& InAxisStyleX, const FGizmoElementTranslateAxisStyleOverride& InAxisStyleY, const FGizmoElementTranslateAxisStyleOverride& InAxisStyleZ)
+{
+	Style = InStyle;
+	StyleX = InAxisStyleX;
+	StyleY = InAxisStyleY;
+	StyleZ = InAxisStyleZ;
+
+	ApplyStyle();
+}
+
+UE::Geometry::FFrame3d UGizmoElementTranslateGroup::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const
+{
+	using namespace UE::Editor::InteractiveToolsFramework::Private;
+	
+	return MakeTransformedPlaneForAxisList(
+		InTransform,
+		InViewContext,
+		InCoordinateSystem,
+		InAxisList,
+		[this](const EAxisList::Type InAxisList) -> const UGizmoElementBox*
+		{
+			return GetPlanarElement(InAxisList);
+		},
+		[this](const EAxisList::Type InAxisList) -> const IPlaneProvider*
+		{
+			return GetAxisElement(EAxis::FromAxisList(InAxisList));
+		});
+}
+
+void UGizmoElementTranslateGroup::Setup(
+	const uint32 InPartId,
+	const EAxisList::Type InAxisList,
+	const FGizmoElementTranslateStyle& InStyle,
+	const FAxisParameters& InAxisX,
+	const FAxisParameters& InAxisY,
+	const FAxisParameters& InAxisZ)
+{
+	using namespace UE::Editor::InteractiveToolsFramework::Private::GizmoElementTranslateAxisSetLocals;
+
+	if (AxisXElement && AxisYElement && AxisZElement)
+	{
+		return;
+	}
+
+	auto MakeAxisElement = [&](const FAxisParameters& InParameters)
+	{
+		FGizmoElementTranslateAxisStyle AxisStyle = InStyle.AxisStyle;
+		InParameters.StyleOverride.ApplyTo(AxisStyle);
+
+		UGizmoElementTranslateAxis* AxisElement = NewObject<UGizmoElementTranslateAxis>();
+		AxisElement->Setup(
+			InParameters.PartId,
+			InParameters.Axis,
+			AxisStyle);
+
+		AxisElement->SetGizmoViewContext(GizmoViewContext);
+
+		return AxisElement;
+	};
+
+	AxisXElement = MakeAxisElement(InAxisX);
+	AxisYElement = MakeAxisElement(InAxisY);
+	AxisZElement = MakeAxisElement(InAxisZ);
+
+	Add(AxisXElement);
+	Add(AxisYElement);
+	Add(AxisZElement);
+
+	// Origin Sphere Element
+	if (!OriginElement)
+	{
+		OriginElement = NewObject<UGizmoElementCircle>();
+		OriginElement->SetCenter(FVector::ZeroVector);
+		OriginElement->SetAxis0(FVector::RightVector);
+		OriginElement->SetAxis1(FVector::UpVector);
+		OriginElement->SetViewAlignType(EGizmoElementViewAlignType::PointScreen);
+		OriginElement->SetViewAlignAxis(FVector::UpVector);
+		OriginElement->SetViewAlignNormal(-FVector::ForwardVector);
+
+		OriginElement->SetDrawMesh(true);
+		OriginElement->SetHitMesh(false);
+		OriginElement->SetVertexColor(FLinearColor::Transparent);
+
+		OriginElement->SetDrawLine(false);
+		OriginElement->SetHitLine(false);
+
+		Add(OriginElement);
+	}
+
+	// Apply common delta element settings
+	auto ApplyDeltaElementSettings = [&](UGizmoElementBase* InElement)
+	{
+		InElement->SetHittableState(false);
+		InElement->SetEnabledForDefaultState(false);
+		InElement->SetEnabledForHoveringState(false);
+		InElement->SetEnabledForInteractingState(true);
+		InElement->SetEnabledForSelectedState(false);
+		InElement->SetEnabledForSubduedState(false);
+	};
+
+	// Delta Origin Circle Element - this appears as the original "left behind" origin when moving the gizmo
+	if (!DeltaOriginElement)
+	{
+		DeltaOriginElement = NewObject<UGizmoElementCircle>();
+		DeltaOriginElement->SetCenter(FVector::ZeroVector);
+		DeltaOriginElement->SetAxis0(FVector::RightVector);
+		DeltaOriginElement->SetAxis1(FVector::UpVector);
+		DeltaOriginElement->SetViewAlignType(EGizmoElementViewAlignType::PointScreen);
+		DeltaOriginElement->SetViewAlignNormal(-FVector::ForwardVector);
+
+		DeltaOriginElement->SetDrawMesh(true);
+		DeltaOriginElement->SetHitMesh(false);
+		DeltaOriginElement->SetVertexColor(FLinearColor::Transparent);
+
+		DeltaOriginElement->SetDrawLine(true);
+		DeltaOriginElement->SetHitLine(false);
+
+		constexpr float OtherStateLineThickness = 1.0f;
+		DeltaOriginElement->SetHoverLineThicknessMultiplier(OtherStateLineThickness);
+		DeltaOriginElement->SetInteractLineThicknessMultiplier(OtherStateLineThickness);
+
+		ApplyDeltaElementSettings(DeltaOriginElement);
+
+		Add(DeltaOriginElement);
+	}
+
+	if (!DeltaLineElement)
+	{
+		DeltaLineElement = NewObject<UGizmoElementCylinder>();
+		DeltaLineElement->SetBase(FVector::ZeroVector);
+
+		ApplyDeltaElementSettings(DeltaLineElement);
+
+		Add(DeltaLineElement);
+	}
+
+	SetPartIdentifier(InPartId, true);
+
+	bIsValid = true;
+
+	SetStyle(InStyle, StyleX, StyleY, StyleZ);
+
+	UpdateElements();
+}
+
+void UGizmoElementTranslateGroup::UpdateElements()
+{
+	if (!bIsValid)
+	{
+		return;
+	}
+
+	auto UpdateAxisElement = [&](UGizmoElementTranslateAxis* InAxisElement)
+	{
+		if (!ensure(InAxisElement))
+		{
+			return;
+		}
+
+		InAxisElement->UpdateElements();
+	};
+
+	UpdateAxisElement(AxisXElement);
+	UpdateAxisElement(AxisYElement);
+	UpdateAxisElement(AxisZElement);
+
+	// Origin Circle Element
+	if (OriginElement)
+	{
+		OriginElement->SetViewDepthOffset(-10.0f); // Ensure the origin is always on top
+	}
+
+	// Origin Pivot Element
+	if (DeltaOriginElement)
+	{
+		DeltaOriginElement->SetViewDepthOffset(-10.0f); // Ensure the origin is always on top
+	}
+
+	// Delta Line Element
+	if (DeltaLineElement)
+	{
+	}
+}
+
+UGizmoElementTranslateAxis* UGizmoElementTranslateGroup::GetAxisElement(const EAxis::Type InAxis) const
+{
+	switch (InAxis)
+	{
+	case EAxis::X:
+	if (ensure(AxisXElement))
+	{
+		return AxisXElement;
+	}
+	break;
+
+	case EAxis::Y:
+	if (ensure(AxisYElement))
+	{
+		return AxisYElement;
+	}
+	break;
+
+	case EAxis::Z:
+	if (ensure(AxisZElement))
+	{
+		return AxisZElement;
+	}
+	break;
+
+	default:
+		return nullptr;
+	}
+
+	return nullptr;
+}
+
+UGizmoElementBox* UGizmoElementTranslateGroup::GetPlanarElement(const EAxisList::Type InAxis) const
+{
+	switch (InAxis)
+	{
+	case EAxisList::XY:
+		if (ensure(PlanarXYElement))
+		{
+			return PlanarXYElement;
+		}
+		break;
+
+	case EAxisList::YZ:
+		if (ensure(PlanarYZElement))
+		{
+			return PlanarYZElement;
+		}
+		break;
+
+	case EAxisList::XZ:
+		if (ensure(PlanarXZElement))
+		{
+			return PlanarXZElement;
+		}
+		break;
+
+	default:
+		return nullptr;
+	}
+
+	return nullptr;
+}
+
+void UGizmoElementTranslateGroup::ApplyStyle()
+{
+	if (!bIsValid)
+	{
+		return;
+	}
+
+	if (Style.Colors.Default.IsSet())
+	{
+		SetVertexColor(Style.Colors.Default.GetValue());
+	}
+
+	auto UpdateAxisElement = [&](UGizmoElementTranslateAxis* InAxisElement, const FGizmoElementTranslateAxisStyleOverride& InAxisStyleOverride)
+	{
+		if (!ensure(InAxisElement))
+		{
+			return;
+		}
+
+		FGizmoElementTranslateAxisStyle AxisStyle = Style.AxisStyle;
+		InAxisStyleOverride.ApplyTo(AxisStyle);
+
+		InAxisElement->SetStyle(AxisStyle);
+	};
+
+	UpdateAxisElement(AxisXElement, StyleX);
+	UpdateAxisElement(AxisYElement, StyleY);
+	UpdateAxisElement(AxisZElement, StyleZ);
+
+	const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
+
+	// Origin Circle Element
+	if (OriginElement)
+	{
+		UE::Editor::InteractiveToolsFramework::ApplyColorsToElement(OriginElement, Style.AxisStyle.Colors);
+
+		OriginElement->SetMaterial(Style.AxisStyle.VertexColorMaterial);
+		OriginElement->SetHoverMaterial(Style.AxisStyle.VertexColorMaterial);
+		OriginElement->SetInteractMaterial(Style.AxisStyle.VertexColorMaterial);
+
+		OriginElement->SetRadius(Style.OriginRadius * SizeCoefficient);
+		OriginElement->SetVertexColor(Style.UniformStyle.Colors.Default.Get(FLinearColor::White));
+
+		OriginElement->SetLineColor(FLinearColor::Transparent); // Effectively hides line for the default state
+		OriginElement->SetHoverLineColor(FLinearColor::Black);
+		OriginElement->SetInteractLineColor(FLinearColor::Black);
+
+		constexpr float OtherStateRadiusMultiplier = 2.0f;
+		OriginElement->SetHoverRadiusMultiplier(OtherStateRadiusMultiplier);
+		OriginElement->SetInteractRadiusMultiplier(OtherStateRadiusMultiplier);
+	}
+
+	// Apply common delta element settings
+	auto ApplyDeltaElementSettings = [&](UGizmoElementBase* InElement)
+	{
+		UE::Editor::InteractiveToolsFramework::ApplyMaterialsToElement(InElement, Style.AxisStyle.Materials);
+		UE::Editor::InteractiveToolsFramework::ApplyColorsToElement(InElement, Style.AxisStyle.Colors);
+	};
+
+	// Origin Pivot Element
+	if (DeltaOriginElement)
+	{
+		ApplyDeltaElementSettings(DeltaOriginElement);
+
+		DeltaOriginElement->SetRadius(Style.OriginRadius * 2.0f * SizeCoefficient);
+
+		DeltaOriginElement->SetMaterial(Style.AxisStyle.VertexColorMaterial);
+		DeltaOriginElement->SetHoverMaterial(Style.AxisStyle.VertexColorMaterial);
+		DeltaOriginElement->SetInteractMaterial(Style.AxisStyle.VertexColorMaterial);
+
+		DeltaOriginElement->SetLineColor(FLinearColor::Transparent); // Effectively hides line for the default state
+		DeltaOriginElement->SetHoverLineColor(FLinearColor::Black);
+		DeltaOriginElement->SetInteractLineColor(FLinearColor::Black);
+
+		DeltaOriginElement->SetLineThickness(FMath::Max(Style.MinLineThickness, Style.OriginLineThickness * SizeCoefficient));
+	}
+
+	// Delta Line Element
+	if (DeltaLineElement)
+	{
+		DeltaLineElement->SetDirection(FVector::RightVector);
+		DeltaLineElement->SetHeight(100.0f * SizeCoefficient);
+
+		DeltaLineElement->SetRadius(FMath::Max(Style.MinLineThickness * 0.5f, Style.DeltaLineThickness.Get(Style.AxisStyle.LineThickness) * 0.5f * Style.AxisStyle.LineThicknessMultiplier) * SizeCoefficient);
+
+		DeltaLineElement->SetIsDashed(true);
+		DeltaLineElement->SetDashParameters(Style.DeltaLineDashSpacing, Style.DeltaLineDashGapSpacing);
+
+		DeltaLineElement->SetScreenSpace(true);
+
+		ApplyDeltaElementSettings(DeltaLineElement);
+	}
+}
+
+void UGizmoElementTranslateGroup::BeginDelta(const FDeltaParameters& InParameters)
+{
+	bIsShowingDelta = true;
+	StartState.Initialize(InParameters);
+	CurrentState = StartState;
+
+	ForEachAxisElementByList([&](UGizmoElementTranslateAxis* InAxisElement, const EAxis::Type InAxis)
+	{
+		if (InAxisElement)
+		{
+			using namespace UE::Editor::InteractiveToolsFramework::Private::GizmoElementTranslateAxisSetLocals;
+			const UGizmoElementTranslateAxis::FDeltaParameters AxisDeltaParameters = MakeAxisDeltaParameters(InParameters, InAxis);
+
+			InAxisElement->BeginDelta(AxisDeltaParameters);
+		}
+	},
+	StartState.AxisList);
+
+	// Update State
+	UpdateDelta(InParameters);
+}
+
+void UGizmoElementTranslateGroup::UpdateDelta(const FDeltaParameters& InParameters)
+{
+	CurrentState.Update(InParameters);
+
+	const FVector StartTranslation = StartState.Translation;
+	const FVector CurrentTranslation = CurrentState.Translation;
+
+	const FVector StartToCurrent = CurrentTranslation - StartTranslation;
+	const double Length = StartToCurrent.Length();
+
+	// Delta Line Element
+	if (DeltaLineElement)
+	{
+		CurrentState.DistanceFromStart = Length;
+		DeltaLineElement->SetHeight(static_cast<float>(Length));
+		DeltaLineElement->SetDirection(StartToCurrent.GetSafeNormal());
+	}
+
+	ForEachAxisElementByList([&](UGizmoElementTranslateAxis* InAxisElement, const EAxis::Type InAxis)
+	{
+		if (InAxisElement)
+		{
+			using namespace UE::Editor::InteractiveToolsFramework::Private::GizmoElementTranslateAxisSetLocals;
+			const UGizmoElementTranslateAxis::FDeltaParameters AxisDeltaParameters = MakeAxisDeltaParameters(InParameters, InAxis);
+
+			InAxisElement->UpdateDelta(AxisDeltaParameters);
+		}
+	},
+	StartState.AxisList);
+}
+
+void UGizmoElementTranslateGroup::EndDelta()
+{
+	bIsShowingDelta = false;
+	StartState = CurrentState;
+	
+	if (StartState.bIsSingleAxis)
+	{
+		ForEachAxisElementByList([&](UGizmoElementTranslateAxis* InAxisElement, const EAxis::Type InAxis)
+		{
+			if (InAxisElement)
+			{
+				InAxisElement->EndDelta();
+			}
+		},
+		StartState.AxisList);
+	}
+}
+
+void UGizmoElementTranslateGroup::ForEachAxisElement(const TFunctionRef<void(UGizmoElementTranslateAxis* InElement)>& InFunc) const
+{
+	if (AxisXElement)
+	{
+		InFunc(AxisXElement);
+	}
+
+	if (AxisYElement)
+	{
+		InFunc(AxisYElement);
+	}
+
+	if (AxisZElement)
+	{
+		InFunc(AxisZElement);
+	}
+}
+
+void UGizmoElementTranslateGroup::ForEachAxisElementByList(
+	const TFunctionRef<void(UGizmoElementTranslateAxis* InElement, const EAxis::Type InAxis)>& InFunc,
+	const EAxisList::Type InAxisList) const
+{
+	auto CallOnElement = [&](UGizmoElementTranslateAxis* InElement, const EAxis::Type InAxis, const EAxisList::Type InAxisXYZ, const EAxisList::Type InAxisLUF)
+	{
+		if ((EnumHasAnyFlags(InAxisList, InAxisXYZ)
+			|| EnumHasAnyFlags(InAxisList, InAxisLUF))
+			&& InElement)
+		{
+			InFunc(InElement, InAxis);
+		}
+	};
+
+	CallOnElement(AxisXElement, EAxis::X, EAxisList::X, EAxisList::Forward);
+	CallOnElement(AxisYElement, EAxis::Y, EAxisList::Y, EAxisList::Left);
+	CallOnElement(AxisZElement, EAxis::Z, EAxisList::Z, EAxisList::Up);
+}
+
+bool UGizmoElementTranslateGroup::UpdateDeltaRenderState(IToolsContextRenderAPI* RenderAPI, const FVector& InLocalOrigin, FRenderTraversalState& InOutRenderState)
+{
+	InOutRenderState.PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, StartState.Translation);
+	InOutRenderState.LocalToWorldTransform.SetRotation(FQuat::Identity);
+	InOutRenderState.LocalToWorldTransform.SetTranslation(StartState.Translation);
+	InOutRenderState.LocalToWorldTransform.SetScale3D(FVector::OneVector);
+
+	return UpdateRenderState(RenderAPI, InLocalOrigin, InOutRenderState);
+}

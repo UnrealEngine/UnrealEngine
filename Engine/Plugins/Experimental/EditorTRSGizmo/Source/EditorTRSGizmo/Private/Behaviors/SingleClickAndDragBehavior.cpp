@@ -1,0 +1,131 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Behaviors/SingleClickAndDragBehavior.h"
+
+void USingleClickAndDragBehavior::Initialize(ISingleClickAndDragBehaviorTarget* InTarget)
+{
+	ensure(InTarget);
+
+	Target = InTarget;
+}
+
+FInputCaptureRequest USingleClickAndDragBehavior::WantsCapture(const FInputDeviceState& InInputState)
+{
+	if (IsPressed(InInputState) && (ModifierCheckFunc == nullptr || ModifierCheckFunc(InInputState)))
+	{
+		FInputRayHit HitResult = Target->CanBeginSingleClickAndDragSequence(GetDeviceRay(InInputState));
+
+		if (HitResult.bHit)
+		{
+			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
+		}
+	}
+
+	return FInputCaptureRequest::Ignore();
+}
+
+FInputCaptureUpdate USingleClickAndDragBehavior::BeginCapture(const FInputDeviceState& InInputState, EInputCaptureSide InCaptureSide)
+{
+	if (Target)
+	{
+		Modifiers.UpdateModifiers(InInputState, Target);	
+	}
+
+	OnClickPressInternal(InInputState, InCaptureSide);
+	bIsDragging = false;
+	InitialMouseDownRay = GetDeviceRay(InInputState);
+
+	return FInputCaptureUpdate::Begin(this, EInputCaptureSide::Any);
+}
+
+FInputCaptureUpdate USingleClickAndDragBehavior::UpdateCapture(const FInputDeviceState& InInputState, const FInputCaptureData& InData)
+{
+	// We have to check the device before going further because we get passed captures from 
+	// keyboard for modifier key press/releases, and those don't have valid ray data.
+	if ((GetSupportedDevices() & InInputState.InputDevice) == EInputDevices::None)
+	{
+		return FInputCaptureUpdate::Continue();
+	}
+
+	if (!bIsDragging)
+	{
+		const float DistanceSquared = (InInputState.Mouse.Position2D - InitialMouseDownRay.ScreenPosition).SizeSquared();
+		const bool bBeyondClickDistance = DistanceSquared >= (ClickDistanceThreshold * ClickDistanceThreshold);
+
+		if (bBeyondClickDistance)
+		{
+			bIsDragging = true;
+			OnDragStartedInternal(InInputState, InData);
+			return FInputCaptureUpdate::Continue();
+		}
+		else if (IsReleased(InInputState))
+		{
+			if (bBeyondClickDistance)
+			{
+				return FInputCaptureUpdate::End();
+			}
+
+			OnClickReleaseInternal(InInputState, InData);
+			return FInputCaptureUpdate::End();
+		}
+
+		return FInputCaptureUpdate::Continue();
+	}
+
+	// @todo: ????
+	// if (bUpdateModifiersDuringDrag)
+	// {
+	// 	Modifiers.UpdateModifiers(InInputState, Target);
+	// }
+
+	if (IsReleased(InInputState))
+	{
+		OnClickReleaseInternal(InInputState, InData);
+		return FInputCaptureUpdate::End();
+	}
+	else
+	{
+		OnClickDragInternal(InInputState, InData);
+		return FInputCaptureUpdate::Continue();
+	}		
+}
+
+void USingleClickAndDragBehavior::ForceEndCapture(const FInputCaptureData& InData)
+{
+	if (Target)
+	{
+		Target->OnTerminateSingleClickAndDragSequence();
+	}
+}
+
+void USingleClickAndDragBehavior::OnClickPressInternal(const FInputDeviceState& InInput, EInputCaptureSide InSide)
+{
+	if (Target)
+	{
+		Target->OnClickPress(GetDeviceRay(InInput));
+	}
+}
+
+void USingleClickAndDragBehavior::OnDragStartedInternal(const FInputDeviceState& InInput, const FInputCaptureData& InData)
+{
+	if (Target)
+	{
+		Target->OnDragStart(GetDeviceRay(InInput));
+	}
+}
+
+void USingleClickAndDragBehavior::OnClickDragInternal(const FInputDeviceState& InInput, const FInputCaptureData& InData)
+{
+	if (Target)
+	{
+		Target->OnClickDrag(GetDeviceRay(InInput));
+	}
+}
+
+void USingleClickAndDragBehavior::OnClickReleaseInternal(const FInputDeviceState& InInput, const FInputCaptureData& InData)
+{
+	if (Target)
+	{
+		Target->OnClickRelease(GetDeviceRay(InInput), bIsDragging);
+	}
+}
