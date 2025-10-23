@@ -140,7 +140,7 @@ namespace LumenScreenProbeGather
 {
 	bool SupportsHairScreenTraces()
 	{
-		return GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread();
+		return !GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread();
 	}
 }
 
