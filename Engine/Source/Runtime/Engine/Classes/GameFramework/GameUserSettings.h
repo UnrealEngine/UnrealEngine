@@ -261,6 +261,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	ENGINE_API int32 GetShadingQuality() const;
 
+	// Sets the landscape quality (0..4, higher is better)
+	// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetLandscapeQuality(int32 Value);
+
+	// Returns the landscape quality (0..4, higher is better)
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API int32 GetLandscapeQuality() const;
+
 	/** Checks if any user settings is different from current */
 	UFUNCTION(BlueprintPure, Category=Settings)
 	ENGINE_API virtual bool IsDirty() const;

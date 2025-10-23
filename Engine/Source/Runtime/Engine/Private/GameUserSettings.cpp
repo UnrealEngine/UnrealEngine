@@ -1021,6 +1021,16 @@ int32 UGameUserSettings::GetShadingQuality() const
 	return ScalabilityQuality.ShadingQuality;
 }
 
+void UGameUserSettings::SetLandscapeQuality(int32 Value)
+{
+	ScalabilityQuality.SetLandscapeQuality(Value);
+}
+
+int32 UGameUserSettings::GetLandscapeQuality() const
+{
+	return ScalabilityQuality.LandscapeQuality;
+}
+
 UGameUserSettings* UGameUserSettings::GetGameUserSettings()
 {
 	return GEngine->GetGameUserSettings();
