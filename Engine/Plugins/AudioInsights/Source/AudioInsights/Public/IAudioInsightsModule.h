@@ -30,9 +30,7 @@ public:
 
 	UE_API virtual IAudioInsightsTraceModule& GetTraceModule() override;
 
-#if WITH_EDITOR
 	UE_API virtual UE::Audio::Insights::FAudioInsightsCacheManager& GetCacheManager() override;
-#endif
 
 	virtual TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) = 0;
 

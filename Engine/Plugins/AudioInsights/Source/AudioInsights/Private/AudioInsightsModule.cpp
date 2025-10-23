@@ -42,21 +42,20 @@ namespace UE::Audio::Insights
 			IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 			IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 
-			DashboardFactory = MakeShared<FDashboardFactory>();
-			
-			FDashboardAssetCommands::Register();
-
-#if WITH_EDITOR
-			CacheManager = MakeUnique<FAudioInsightsCacheManager>();
-#endif // WITH_EDITOR
-
 #if !WITH_EDITOR
-			IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
-
 			AudioInsightsComponent = FAudioInsightsComponent::CreateInstance();
 
 			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 			UnrealInsightsModule.RegisterComponent(AudioInsightsComponent);
+#endif // !WITH_EDITOR
+
+			DashboardFactory = MakeShared<FDashboardFactory>();
+			FDashboardAssetCommands::Register();
+
+			CacheManager = MakeUnique<FAudioInsightsCacheManager>();
+
+#if !WITH_EDITOR
+			IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
 
 			TSharedRef<FSoundDashboardViewFactory> SoundsDashboard = MakeShared<FSoundDashboardViewFactory>();
 			TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
@@ -98,7 +97,7 @@ namespace UE::Audio::Insights
 
 			AudioInsightsComponent.Reset();
 
-			IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &AudioInsightsTimingViewExtender);
+			IModularFeatures::Get().UnregisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
 #endif // !WITH_EDITOR
 
 			FDashboardAssetCommands::Unregister();
@@ -111,24 +110,34 @@ namespace UE::Audio::Insights
 			IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 			RewindDebuggerExtension.Reset();
 
-#if WITH_EDITOR
 			CacheManager.Reset();
-#endif // WITH_EDITOR
 		}
 	}
 
 	void FAudioInsightsModule::RegisterDashboardViewFactory(TSharedRef<IDashboardViewFactory> InDashboardFactory)
 	{
-		DashboardFactory->RegisterViewFactory(InDashboardFactory);
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
+		if (DashboardFactory.IsValid())
+		{
+			DashboardFactory->RegisterViewFactory(InDashboardFactory);
+		}
 	}
 
 	void FAudioInsightsModule::UnregisterDashboardViewFactory(FName InName)
 	{
-		DashboardFactory->UnregisterViewFactory(InName);
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
+		if (DashboardFactory.IsValid())
+		{
+			DashboardFactory->UnregisterViewFactory(InName);
+		}
 	}
 
 	::Audio::FDeviceId FAudioInsightsModule::GetDeviceId() const
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->GetDeviceId();
 	}
 
@@ -154,28 +163,36 @@ namespace UE::Audio::Insights
 
 	TSharedRef<FDashboardFactory> FAudioInsightsModule::GetDashboardFactory()
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->AsShared();
 	}
 
 	const TSharedRef<FDashboardFactory> FAudioInsightsModule::GetDashboardFactory() const
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->AsShared();
 	}
 
 	IAudioInsightsTraceModule& FAudioInsightsModule::GetTraceModule()
 	{
+		check(!IsRunningCommandlet() && TraceModule.IsValid());
+
 		return *TraceModule;
 	}
 
-#if WITH_EDITOR
 	FAudioInsightsCacheManager& FAudioInsightsModule::GetCacheManager()
 	{
+		check(!IsRunningCommandlet() && CacheManager.IsValid());
+
 		return *CacheManager;
 	}
-#endif // WITH_EDITOR
 
 	TSharedRef<SDockTab> FAudioInsightsModule::CreateDashboardTabWidget(const FSpawnTabArgs& Args)
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->MakeDockTabWidget(Args);
 	}
 } // namespace UE::Audio::Insights

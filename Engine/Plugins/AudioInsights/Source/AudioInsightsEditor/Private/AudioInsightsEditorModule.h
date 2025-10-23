@@ -35,10 +35,7 @@ namespace UE::Audio::Insights
 		static bool IsModuleLoaded();
 		static FAudioInsightsEditorModule& GetChecked();
 		virtual IAudioInsightsTraceModule& GetTraceModule() override;
-
-#if WITH_EDITOR
 		virtual class FAudioInsightsCacheManager& GetCacheManager() override;
-#endif // WITH_EDITOR
 
 	private:
 		void RegisterMenus();

@@ -305,10 +305,8 @@ namespace UE::Audio::Insights
 			InSession.AddAnalyzer(Provider->ConstructAnalyzer(InSession));
 		}
 
-#if WITH_EDITOR
 		FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
 		CacheManager.ClearCache();
-#endif // WITH_EDITOR
 
 		OnAnalysisStarting.Broadcast(FPlatformTime::Seconds());
 	}

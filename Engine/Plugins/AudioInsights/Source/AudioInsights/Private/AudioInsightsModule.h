@@ -40,10 +40,7 @@ namespace UE::Audio::Insights
 		static FAudioInsightsModule& GetChecked();
 		static FAudioInsightsModule* GetModulePtr();
 		virtual IAudioInsightsTraceModule& GetTraceModule() override;
-
-#if WITH_EDITOR
 		virtual class FAudioInsightsCacheManager& GetCacheManager() override;
-#endif // WITH_EDITOR
 
 #if !WITH_EDITOR
 		TSharedPtr<FAudioInsightsComponent> GetAudioInsightsComponent() { return AudioInsightsComponent; };
@@ -61,10 +58,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<FDashboardFactory> DashboardFactory;
 		TUniquePtr<FTraceModule> TraceModule;
 		TUniquePtr<FRewindDebuggerAudioInsightsRuntime> RewindDebuggerExtension;
-
-#if WITH_EDITOR
 		TUniquePtr<class FAudioInsightsCacheManager> CacheManager;
-#endif // WITH_EDITOR
 
 #if !WITH_EDITOR
 		TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent;

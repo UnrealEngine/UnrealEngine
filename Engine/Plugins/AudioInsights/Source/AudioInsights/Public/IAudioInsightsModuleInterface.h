@@ -24,8 +24,5 @@ public:
 	virtual ::Audio::FDeviceId GetDeviceId() const = 0;
 
 	virtual IAudioInsightsTraceModule& GetTraceModule() = 0;
-
-#if WITH_EDITOR
 	virtual UE::Audio::Insights::FAudioInsightsCacheManager& GetCacheManager() = 0;
-#endif // WITH_EDITOR
 };
