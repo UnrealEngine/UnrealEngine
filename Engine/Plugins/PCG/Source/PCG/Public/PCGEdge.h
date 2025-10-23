@@ -52,10 +52,10 @@ public:
 	const UPCGNode* GetOutputNode() const;
 
 	UFUNCTION(BlueprintCallable, Category = Properties)
-	FName GetInputPinLabel() const;
+	UE_API FName GetInputPinLabel() const;
 
 	UFUNCTION(BlueprintCallable, Category = Properties)
-	FName GetOutputPinLabel() const;
+	UE_API FName GetOutputPinLabel() const;
 
 };
 

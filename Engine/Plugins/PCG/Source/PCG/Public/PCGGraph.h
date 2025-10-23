@@ -388,7 +388,7 @@ public:
 
 	/** Returns all the edges of the graph */
 	UFUNCTION(BlueprintCallable, Category = Graph)
-	TArray<UPCGEdge*> GetAllEdges() const;
+	UE_API TArray<UPCGEdge*> GetAllEdges() const;
 
 	/** Duplicate a given node by creating a new node with the same settings and properties, but without any edges and add it to the graph */
 	UE_API TObjectPtr<UPCGNode> ReconstructNewNode(const UPCGNode* InNode);
