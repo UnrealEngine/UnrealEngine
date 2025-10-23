@@ -391,7 +391,7 @@ namespace UnrealBuildTool
 			}
 			catch (Exception e)
 			{
-				Logger.LogError("Caught exception setting up target: {0}", e);
+				Logger.LogError(e, "Failed to set up target");
 			}
 
 			CurrentBrowseConfiguration.Paths = BrowseConfigurationFolders.ToList();

@@ -4101,7 +4101,7 @@ namespace UnrealBuildTool
 						pluginGroups.Add(name, self);
 						pluginGroupDependencies.Add(name, dependencies);
 
-						Logger.LogInformation("{Name}: setup for merging with {0} total dependencies", name, dependencies.Count());
+						Logger.LogInformation("{Name}: setup for merging with {NumDependencies} total dependencies", name, dependencies.Count());
 					}
 				}
 
@@ -4117,7 +4117,7 @@ namespace UnrealBuildTool
 				{
 					void AddPluginToGroup(UEBuildPlugin plugin, string groupName)
 					{
-						Logger.LogDebug("{0}: added to plugin group {1}", plugin.Name, groupName);
+						Logger.LogDebug("{PluginName}: added to plugin group {GroupName}", plugin.Name, groupName);
 
 						pluginGroups[groupName].Add(plugin);
 
@@ -4158,7 +4158,7 @@ namespace UnrealBuildTool
 									}
 									else
 									{
-										Logger.LogDebug("{0}: unmergeable", plugin.Name);
+										Logger.LogDebug("{PluginName}: unmergeable", plugin.Name);
 									}
 								}
 							}
@@ -4220,12 +4220,12 @@ namespace UnrealBuildTool
 					{
 						if (dependency.Key.Modules.Any())
 						{
-							Logger.LogDebug("{0}: unmergeable (dependency of: {1})", dependency.Key, String.Join(",", dependency.Value));
+							Logger.LogDebug("{PluginName}: unmergeable (dependency of: {DependantPluginNames})", dependency.Key, String.Join(",", dependency.Value));
 						}
 					}
 				}
 
-				Logger.LogInformation("Found a total of {0} plugins to merge", pluginGroups.SelectMany(x => x.Value).Count());
+				Logger.LogInformation("Found a total of {NumPlugins} plugins to merge", pluginGroups.SelectMany(x => x.Value).Count());
 
 				// Remove unmergable plugin modules from plugin modules and create a set of all plugin modules
 				HashSet<UEBuildModuleCPP> allPluginModules = new HashSet<UEBuildModuleCPP>();
@@ -5844,7 +5844,7 @@ namespace UnrealBuildTool
 						// Ignore any plugin dependency which is programmatically filtered out by the target
 						if (Rules.ShouldIgnorePluginDependency(Info, NextReference))
 						{
-							Logger.LogDebug("Ignoring plugin '{0}' (referenced via {1}) due to it being filtered out by the target rules.", NextReference.Name, Info.Name);
+							Logger.LogDebug("Ignoring plugin '{PluginName}' (referenced via {ReferencingPluginName}) due to it being filtered out by the target rules.", NextReference.Name, Info.Name);
 							continue;
 						}
 

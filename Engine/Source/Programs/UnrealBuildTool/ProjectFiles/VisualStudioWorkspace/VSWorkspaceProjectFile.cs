@@ -164,8 +164,12 @@ namespace UnrealBuildTool
 					}
 					catch (Exception Ex)
 					{
-						Logger.LogWarning("Exception while generating include data for Target:{0}, Platform: {1}, Configuration: {2}", TargetDesc.Name, Platform.ToString(), Configuration.ToString());
-						Logger.LogWarning("{0}", Ex.ToString());
+						Logger.LogWarning(
+							Ex,
+							"Failed to generate include data for Target:{TargetName}, Platform: {Platform}, Configuration: {Configuration}",
+							TargetDesc.Name,
+							Platform.ToString(),
+							Configuration.ToString());
 					}
 				}));
 

@@ -559,11 +559,11 @@ namespace UnrealBuildTool
 				{
 					if (!Info.Exists)
 					{
-						Logger.LogWarning("Warning: PGO file '{0}' does not exist, disabling optimization", PGOFilePath);
+						Logger.LogWarning("Warning: PGO file '{PGOFilePath}' does not exist, disabling optimization", PGOFilePath);
 					}
 					else
 					{
-						Logger.LogInformation("PGO file '{0}' exists but has 0 length. Assuming that PGO data is temporarily missing, disabling optimization without a warning.", PGOFilePath);
+						Logger.LogInformation("PGO file '{PGOFilePath}' exists but has 0 length. Assuming that PGO data is temporarily missing, disabling optimization without a warning.", PGOFilePath);
 					}
 					CompileEnvironment.bPGOOptimize = false;
 					LinkEnvironment.bPGOOptimize = false;

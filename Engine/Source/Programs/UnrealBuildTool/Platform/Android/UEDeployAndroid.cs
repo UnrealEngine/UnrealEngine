@@ -2620,7 +2620,7 @@ namespace UnrealBuildTool
 				{
 					if (!File.Exists(LandscapeFilename))
 					{
-						Logger.LogWarning("Warning: Landscape splash screen source image {0} not available, Oculus splash screen will not function properly!", LandscapeFilename);
+						Logger.LogWarning("Warning: Landscape splash screen source image {LandscapeFilename} not available, Oculus splash screen will not function properly!", LandscapeFilename);
 					}
 					else if (FilesAreDifferent(LandscapeFilename, OculusSplashTargetPath))
 					{
@@ -2628,7 +2628,7 @@ namespace UnrealBuildTool
 						MakeDirectoryIfRequired(OculusSplashTargetPath);
 						File.Copy(LandscapeFilename, OculusSplashTargetPath, true);
 						File.SetLastWriteTimeUtc(OculusSplashTargetPath, File.GetLastWriteTimeUtc(LandscapeFilename));
-						Logger.LogInformation("Copying {0} to {1} for Oculus splash", LandscapeFilename, OculusSplashTargetPath);
+						Logger.LogInformation("Copying {LandscapeFilename} to {OculusSplashTargetPath} for Oculus splash", LandscapeFilename, OculusSplashTargetPath);
 					}
 				}
 				else

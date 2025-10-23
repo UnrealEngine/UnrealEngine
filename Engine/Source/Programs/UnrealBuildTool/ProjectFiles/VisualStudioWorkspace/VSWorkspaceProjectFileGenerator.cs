@@ -330,7 +330,7 @@ namespace UnrealBuildTool
 			}
 			catch (Exception Ex)
 			{
-				Logger.LogWarning("Exception while writing root project file: {0}", Ex.ToString());
+				Logger.LogWarning(Ex, "Failed to write root project file");
 				return false;
 			}
 
@@ -610,9 +610,9 @@ namespace UnrealBuildTool
 					throw new BuildException("Failed to create workspace project file {0}", Output.FullName);
 				}
 			}
-			catch (Exception)
+			catch (Exception Ex)
 			{
-				Logger.LogWarning("Failed to create workspace project files. Disabling Visual Studio workspace MSBuild integration for target {0}.", Target.Name);
+				Logger.LogWarning(Ex, "Failed to create workspace project files. Disabling Visual Studio workspace MSBuild integration for target {TargetName}.", Target.Name);
 				if (File.Exists(Output.FullName))
 				{
 					File.Delete(Output.FullName);
@@ -712,9 +712,9 @@ namespace UnrealBuildTool
 
 				Utils.WriteFileIfChanged(Output, VCCommonTargetFileContent.ToString(), Logger);
 			}
-			catch (Exception)
+			catch (Exception Ex)
 			{
-				Logger.LogWarning("Failed to create workspace project file {0}.", Output.FullName);
+				Logger.LogWarning(Ex, "Failed to create workspace project file {ProjectFilePath}.", Output.FullName);
 			}
 		}
 
