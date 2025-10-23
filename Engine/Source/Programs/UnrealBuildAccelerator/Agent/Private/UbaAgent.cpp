@@ -1469,6 +1469,9 @@ namespace uba
 					u32 clientCount = proxyServer->GetClientCount();
 					if (clientCount > 1) // when having a proxy the agent itself is always connected to it
 					{
+						if (maxIdleSeconds < 30) // A bit hacky solution.. but we really want to try preventing idling out the proxy if possible when other agents are connected
+							sessionClient->SetMaxIdleTime(maxIdleSeconds*2);
+
 						u32 processToFree = (clientCount - 1)/3 + 1; // Always free one, and then one per three helpers.. (so 16 helpers connected will remove 6 process count)
 						u32 newProcessCount;
 						if (processToFree < maxProcessCount)
@@ -1481,6 +1484,11 @@ namespace uba
 							logger.Info(TC("Changed max process count to %u"), newProcessCount);
 							sessionClient->SetMaxProcessCount(newProcessCount);
 						}
+					}
+					else
+					{
+						// Restore idle time if reaching 0 connections.
+						sessionClient->SetMaxIdleTime(maxIdleSeconds);
 					}
 				}
 				// This is an estimation based on tcp limitations (ack and sliding windows).

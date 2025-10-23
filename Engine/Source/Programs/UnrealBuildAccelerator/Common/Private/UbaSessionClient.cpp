@@ -212,6 +212,11 @@ namespace uba
 		m_maxProcessCount = count;
 	}
 
+	void SessionClient::SetMaxIdleTime(u32 seconds)
+	{
+		m_maxIdleSeconds = seconds;
+	}
+
 	void SessionClient::SetAllowSpawn(bool allow)
 	{
 		m_allowSpawn = allow;
@@ -1919,7 +1924,7 @@ namespace uba
 				u32 idleTime = u32(TimeToS(GetTime() - idleStartTime));
 				if (idleTime > m_maxIdleSeconds)
 				{
-					m_logger.Info(TC("Session has been idle longer than max idle time (%u seconds). Disconnecting (Did %u process requests during idle)"), m_maxIdleSeconds, processRequestCount);
+					m_logger.Info(TC("Session has been idle longer than max idle time (%u seconds). Disconnecting (Did %u process requests during idle)"), m_maxIdleSeconds.load(), processRequestCount);
 					SendNotification(AsView(TC("Idle time timeout")));
 
 					m_waitToSendEvent.Set();
@@ -1951,7 +1956,8 @@ namespace uba
 					SCOPED_FUTEX(rec.lock, lock);
 					if (rec.isDone)
 						continue;
-					rec.handle.Cancel();
+					if (!rec.handle.Cancel())
+						continue;
 					rec.isKilled = true;
 					SendReturnProcess(rec.handle.GetId(), TC("Running out of memory"));
 					++m_stats.killCount;

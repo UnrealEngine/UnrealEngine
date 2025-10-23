@@ -45,6 +45,7 @@ namespace uba
 		void SendSummary(const Function<void(Logger&)>& extraInfo);
 		void SetIsTerminating(const tchar* reason = TC("Terminating"), u64 delayMs = 0); // Session stores pointer directly. Can't be temporary
 		void SetMaxProcessCount(u32 count);
+		void SetMaxIdleTime(u32 seconds);
 		void SetAllowSpawn(bool allow);
 
 		u64 GetBestPing();
@@ -120,7 +121,7 @@ namespace uba
 		u32 m_sessionId = 0;
 		u32 m_uiLanguage = 0;
 		u32 m_defaultPriorityClass;
-		u32 m_maxIdleSeconds = ~0u;
+		Atomic<u32> m_maxIdleSeconds = ~0u;
 		u32 m_osVersion = 0;
 		u32 m_killRandomIndex = ~0u;
 		u32 m_killRandomCounter = 0;
