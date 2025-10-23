@@ -16,10 +16,8 @@ namespace UE::UAF::Editor
 		static void Launch();
 		
 	private:
-		static TObjectPtr<UWorkspace> ShowWorkspacePicker();
-
 		static void ShowTemplatePicker();
 		
-		static void HandleTemplateSelected(const TObjectPtr<const UUAFTemplateDataAsset> Template, const TObjectPtr<const UUAFTemplateConfig> TemplateConfig, const TObjectPtr<UWorkspace> Workspace);
+		static void HandleTemplateSelected(const TObjectPtr<const UUAFTemplateDataAsset> Template, const TObjectPtr<const UUAFTemplateConfig> TemplateConfig);
 	};
 }
