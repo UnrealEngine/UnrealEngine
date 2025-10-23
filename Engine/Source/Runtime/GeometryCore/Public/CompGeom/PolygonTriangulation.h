@@ -26,9 +26,15 @@ namespace PolygonTriangulation
 	template<typename RealType>
 	void GEOMETRYCORE_API TriangulateSimplePolygon(const TArray<TVector2<RealType>>& VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill = true);
 
-
+	/**
+	* Computes a plane centroid and plane normal from an input 3D polygon.
+	* @param VertexPositions ordered vertices of 3D polygon.
+	* @param PlaneNormalOut normal of the computed plane. Will be normalized.
+	* @param PlanePointOut centroid of the computed plane.
+	* @return Area of the polygon.
+	*/
 	template<typename RealType>
-	void GEOMETRYCORE_API ComputePolygonPlane(const TArray<TVector<RealType>>& VertexPositions, TVector<RealType>& PlaneNormalOut, TVector<RealType>& PlanePointOut );
+	RealType GEOMETRYCORE_API ComputePolygonPlane(const TArray<TVector<RealType>>& VertexPositions, TVector<RealType>& PlaneNormalOut, TVector<RealType>& PlanePointOut );
 
 
 	/**
