@@ -634,26 +634,7 @@ namespace Chaos
 			bGameThreadFrozen = InGameThreadFrozen;
 		}
 
-		virtual void ApplyCallbacks_Internal()
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(ApplySimCallbacks);
-
-			//if delta time is 0 we are flushing data, user callbacks should not be triggered because there is no sim
-			if(MLastDt > 0)
-			{
-				const FReal SimTime = GetSolverTime();
-				for (ISimCallbackObject* Callback : SimCallbackObjects)
-				{
-					if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
-					{
-						FScopedTraceSolverCallback TraceCallback(Callback);
-
-						Callback->SetSimAndDeltaTime_Internal(SimTime, MLastDt);
-						Callback->PreSimulate_Internal();
-					}
-				}
-			}
-		}
+		virtual void ApplyCallbacks_Internal();
 
 		void FinalizeCallbackData_Internal()
 		{

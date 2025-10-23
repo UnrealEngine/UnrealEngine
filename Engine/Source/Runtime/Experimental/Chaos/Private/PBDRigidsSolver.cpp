@@ -2051,25 +2051,24 @@ namespace Chaos
 		//so for example if the user deletes a floor surface, we want all sub-steps to see that in the same way
 		//also note, the commands run after data is marshalled over. This is important because data marshalling ensures any GT property changes are seen by command
 		//for example a particle may not be created until marshalling occurs, and then a command could explicitly modify something like a collision setting
-
-		// If we are not resimulating, insert scheduled commands for this step into the current PushData to be executed
-		if (!IsResimming())
-		{
-			TArray<FSimCallbackCommandObject*>& ScheduledSimCommands = MarshallingManager.GetSimCommandsScheduled_Internal();
-			for (int32 Idx = ScheduledSimCommands.Num() - 1; Idx >= 0; Idx--)
-			{
-				FSimCallbackCommandObject* SimCallbackObject = ScheduledSimCommands[Idx];
-				if (SimCallbackObject->ShouldExecute(CurrentFrame, /*bIsResim*/false))
-				{
-					// If this scheduled command should get processed this step, inject it into the start of PushData:SimCommands to preserve call order and to cache the SimCommand in rewind history via PushData
-					PushData.SimCommands.Insert(SimCallbackObject, 0);
-					ScheduledSimCommands.RemoveAt(Idx, EAllowShrinking::No);
-				}
-			}
-		}
-
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(Chaos_ProcessPushedData_SimCommands);
+			// If we are not resimulating, insert scheduled commands for this step into the current PushData to be executed
+			if (!IsResimming())
+			{
+				TArray<FSimCallbackCommandObject*>& ScheduledSimCommands = MarshallingManager.GetSimCommandsScheduled_Internal();
+				for (int32 Idx = ScheduledSimCommands.Num() - 1; Idx >= 0; Idx--)
+				{
+					FSimCallbackCommandObject* SimCallbackObject = ScheduledSimCommands[Idx];
+					if (SimCallbackObject->ShouldExecute(CurrentFrame, /*bIsResim*/false))
+					{
+						// If this scheduled command should get processed this step, inject it into the start of PushData:SimCommands to preserve call order and to cache the SimCommand in rewind history via PushData
+						PushData.SimCommands.Insert(SimCallbackObject, 0);
+						ScheduledSimCommands.RemoveAt(Idx, EAllowShrinking::No);
+					}
+				}
+			}
+
 			for (FSimCallbackCommandObject*& SimCallbackObject : PushData.SimCommands)
 			{
 				if (!SimCallbackObject)
@@ -2090,16 +2089,14 @@ namespace Chaos
 					SimCallbackObject = nullptr; // Stop tracking the command in this PushData
 				}
 			}
-		
-			for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
-			{
-				SimCallbackObject->PostInitialize_Internal();
-			}
+		}
 
-			if (MRewindCallback && !IsShuttingDown())
+		for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
+		{
+			if (SimCallbackObject->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
-				MRewindCallback->ProcessInputs_Internal(GetCurrentFrame(), PushData.SimCallbackInputs);
+				SimCallbackObject->SetSimAndDeltaTime_Internal(GetSolverTime(), MLastDt);
+				SimCallbackObject->PostInitialize_Internal();
 			}
 		}
 	}
@@ -2193,12 +2190,6 @@ namespace Chaos
 								{
 									SCOPED_NAMED_EVENT(ChaosRewindAndResim_ResetCollisions, FColor::Red);
 									MTime = PushData->StartTime;	//not sure if sub-steps have proper StartTime so just do this once and let solver evolve remaining time
-
-									// @todo(chaos) : replace this temporary fix with a better method of syncing sim times prior to a resimulation
-									for (ISimCallbackObject* Callback : SimCallbackObjects)
-									{
-										Callback->SetSimAndDeltaTime_Internal(MTime, MLastDt);
-									}
 
 									GetEvolution()->ResetCollisions();
 								}

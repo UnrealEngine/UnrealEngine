@@ -351,6 +351,44 @@ namespace Chaos
 		delete &InSolver;
 	}
 
+	void FPhysicsSolverBase::ApplyCallbacks_Internal()
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(ApplySimCallbacks);
+
+		//if delta time is 0 we are flushing data, user callbacks should not be triggered because there is no sim
+		if (MLastDt > 0)
+		{
+			const FReal SimTime = GetSolverTime();
+
+			for (ISimCallbackObject* Callback : SimCallbackObjects)
+			{
+				if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
+				{
+					Callback->SetSimAndDeltaTime_Internal(SimTime, MLastDt);
+				}
+			}
+
+			if (FPushPhysicsData* PushData = MarshallingManager.GetConsumerData_Internal())
+			{
+				if (MRewindCallback && !IsShuttingDown() && !bGameThreadFrozen)
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
+					MRewindCallback->ProcessInputs_Internal(PushData->InternalStep, PushData->SimCallbackInputs);
+				}
+			}
+
+			for (ISimCallbackObject* Callback : SimCallbackObjects)
+			{
+				if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
+				{
+					FScopedTraceSolverCallback TraceCallback(Callback);
+
+					Callback->PreSimulate_Internal();
+				}
+			}
+		}
+	}
+
 	void FPhysicsSolverBase::UpdateParticleInAccelerationStructure_External(FGeometryParticle* Particle, EPendingSpatialDataOperation InOperation)
 	{
 		//mark it as pending for async structure being built
