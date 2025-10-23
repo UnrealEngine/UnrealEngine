@@ -944,10 +944,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 					FullUpdateList.Emplace(PrimitiveIndex);
 				}
-				else
-				{
-					AddHeaderUpdate(HeaderData, PrimitiveIndex);
-				}
+
+				AddHeaderUpdate(HeaderData, PrimitiveIndex);
 			};
 
 			TConstArrayView<FSkeletalMeshUpdateEvent> UpdateEvents = SkeletalMeshSubmitData->GetUpdateEvents();

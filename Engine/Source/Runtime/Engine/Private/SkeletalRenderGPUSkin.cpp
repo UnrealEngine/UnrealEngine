@@ -130,7 +130,7 @@ EBoneTransformStorageMode GetBoneTransformStorageMode()
 #endif
 }
 
-bool GGPUSkinSceneExtensionEnabled = false;
+bool GGPUSkinSceneExtensionEnabled = true;
 static FAutoConsoleVariableRef CVarGPUSkinUseSceneExtension(
 	TEXT("r.GPUSkin.UseSceneExtension"),
 	GGPUSkinSceneExtensionEnabled,
