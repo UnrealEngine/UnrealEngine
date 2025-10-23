@@ -23,9 +23,6 @@ namespace UE::Audio::Insights
 		
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 
-#if !WITH_EDITOR
-		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#endif // !WITH_EDITOR
 		void RequestEntriesUpdate();
 
 		DECLARE_DELEGATE_OneParam(FOnAudioBusChanged, const uint32 /*AudioBusId*/);
@@ -51,8 +48,6 @@ namespace UE::Audio::Insights
 		void HandleOnAudioBusAssetAdded(const FString& InAssetPath);
 		void HandleOnAudioBusAssetRemoved(const FString& InAssetPath);
 		void HandleOnAudioBusAssetListUpdated(const TArray<FString>& InAssetPaths);
-#else
-		TUniquePtr<FAudioBusSessionCachedMessages> SessionCachedMessages;
 #endif // WITH_EDITOR
 
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;

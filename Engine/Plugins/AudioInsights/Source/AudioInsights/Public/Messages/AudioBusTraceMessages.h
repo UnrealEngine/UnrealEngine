@@ -107,27 +107,6 @@ namespace UE::Audio::Insights
 		friend class FAudioBusTraceProvider;
 	};
 
-#if !WITH_EDITOR
-	struct FAudioBusSessionCachedMessages
-	{
-		FAudioBusSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: StartCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeFollowerEnabledCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FAudioBusStartMessage> StartCachedMessages;
-		TraceServices::TPagedArray<FAudioBusHasActivityMessage> HasActivityCachedMessages;
-		TraceServices::TPagedArray<FAudioBusEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledCachedMessages;
-		TraceServices::TPagedArray<FAudioBusEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
-		TraceServices::TPagedArray<FAudioBusStopMessage> StopCachedMessages;
-	};
-#endif // !WITH_EDITOR
-
 	struct FAudioBusDashboardEntry : public IObjectDashboardEntry
 	{
 		FAudioBusDashboardEntry();

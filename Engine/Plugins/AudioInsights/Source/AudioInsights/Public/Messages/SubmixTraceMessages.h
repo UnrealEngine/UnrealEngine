@@ -117,29 +117,6 @@ namespace UE::Audio::Insights
 		friend class FSubmixTraceProvider;
 	};
 
-#if !WITH_EDITOR
-	struct FSubmixSessionCachedMessages
-	{
-		FSubmixSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: LoadedCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, AlivePingCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeFollowerEnabledCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, UnloadedCachedMessages(InSession.GetLinearAllocator(), 4096)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FSubmixLoadedMessage> LoadedCachedMessages;
-		TraceServices::TPagedArray<FSubmixAlivePingMessage> AlivePingCachedMessages;
-		TraceServices::TPagedArray<FSubmixHasActivityMessage> HasActivityCachedMessages;
-		TraceServices::TPagedArray<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledCachedMessages;
-		TraceServices::TPagedArray<FSubmixEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
-		TraceServices::TPagedArray<FSubmixUnloadedMessage> UnloadedCachedMessages;
-	};
-#endif // !WITH_EDITOR
-
 	struct FSubmixDashboardEntry : public IObjectDashboardEntry
 	{
 		FSubmixDashboardEntry();
