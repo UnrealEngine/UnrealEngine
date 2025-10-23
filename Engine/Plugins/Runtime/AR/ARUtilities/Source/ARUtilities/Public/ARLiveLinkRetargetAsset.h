@@ -60,7 +60,7 @@ public:
 
 
 /** Interface that allows each platform to implement its own retarting logic */
-class ARUTILITIES_API IARLiveLinkRetargetingLogic : public IModularFeature
+class IARLiveLinkRetargetingLogic : public IModularFeature
 {
 public:
 	static const FName& GetModularFeatureName()
