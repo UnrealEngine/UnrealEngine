@@ -2186,7 +2186,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_CreateProcess);
 		writer.WriteString(path); // Application
-		writer.WriteLongString(cmdLineWithoutApplication);
+		writer.WriteLongString(cmdLineWithoutApplication, CommunicationMemSize - 4096);
 		writer.WriteString(pwd); // Current dir
 		writer.WriteBool(false); // Start suspended
 		writer.WriteBool(true); // Is child

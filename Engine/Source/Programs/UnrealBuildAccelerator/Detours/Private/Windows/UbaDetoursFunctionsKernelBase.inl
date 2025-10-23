@@ -3226,7 +3226,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	{
 		RPC_MESSAGE(CreateProcess, createProcess)
 		writer.WriteString(application);
-		writer.WriteLongString(commandLineWithoutApplication);
+		writer.WriteLongString(commandLineWithoutApplication, CommunicationMemSize - 4096); // don't compress if there is room in the writer memory
 		writer.WriteString(workingDir);
 		writer.WriteBool(startSuspended);
 		writer.WriteBool(isChild);
