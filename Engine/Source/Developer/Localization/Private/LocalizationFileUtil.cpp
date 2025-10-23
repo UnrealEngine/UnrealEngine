@@ -32,7 +32,7 @@ bool WriteFileIfModified(const FString& Filename, TFunctionRef<bool(const FStrin
 	const uint64 CurrentHash = HashFunc(Filename);
 	const uint64 NewHash = HashFunc(TempFilename);
 
-	if (CurrentHash == NewHash)
+	if (CurrentHash == NewHash && FileManager.FileExists(*Filename))
 	{
 		return true;
 	}
