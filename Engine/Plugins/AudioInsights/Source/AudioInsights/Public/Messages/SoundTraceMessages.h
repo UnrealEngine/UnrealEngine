@@ -207,46 +207,6 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FSoundStopMessage> StopMessages;
 	};
 
-#if !WITH_EDITOR
-	struct FSoundSessionCachedMessages
-	{
-		FSoundSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: StartCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, SoundWaveStartCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, SoundIsAlivePingCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, SoundWaveIsAlivePingCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, PriorityCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, DistanceCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, DistanceAttenuationCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, HPFFreqCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, LPFFreqCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, AmplitudeCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, VolumeCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, PitchCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, RelativeRenderCostCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FSoundStartMessage> StartCachedMessages;
-		TraceServices::TPagedArray<FSoundWaveStartMessage> SoundWaveStartCachedMessages;
-		TraceServices::TPagedArray<FSoundIsAlivePingMessage> SoundIsAlivePingCachedMessages;
-		TraceServices::TPagedArray<FSoundWaveIsAlivePingMessage> SoundWaveIsAlivePingCachedMessages;
-		TraceServices::TPagedArray<FSoundPriorityMessage> PriorityCachedMessages;
-		TraceServices::TPagedArray<FSoundDistanceMessage> DistanceCachedMessages;
-		TraceServices::TPagedArray<FSoundDistanceAttenuationMessage> DistanceAttenuationCachedMessages;
-		TraceServices::TPagedArray<FSoundHPFFreqMessage> HPFFreqCachedMessages;
-		TraceServices::TPagedArray<FSoundLPFFreqMessage> LPFFreqCachedMessages;
-		TraceServices::TPagedArray<FSoundEnvelopeMessage> AmplitudeCachedMessages;
-		TraceServices::TPagedArray<FSoundVolumeMessage> VolumeCachedMessages;
-		TraceServices::TPagedArray<FSoundPitchMessage> PitchCachedMessages;
-		TraceServices::TPagedArray<FSoundRelativeRenderCostMessage> RelativeRenderCostCachedMessages;
-		TraceServices::TPagedArray<FSoundStopMessage> StopCachedMessages;
-	};
-#endif // !WITH_EDITOR
-
-
 	// Dashboard entry
 	using FDataPoint = TPair<double, float>; // (Timestamp, Value)
 

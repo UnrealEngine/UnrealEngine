@@ -109,14 +109,13 @@ namespace UE::Audio::Insights
 		void OnReadEditorSettings(const FAudioEventLogSettings& InSettings);
 		void OnWriteEditorSettings(FAudioEventLogSettings& OutSettings);
 
-		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
-
 		void RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
 		void AddNewCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
 
 		void RefreshFilterBarFromSettings(const TSet<FString>& EventFilters);
 #endif // WITH_EDITOR
 
+		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 
 		void UpdateCacheMessageProcessMethod();
@@ -151,7 +150,6 @@ namespace UE::Audio::Insights
 		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;
 
-#if WITH_EDITOR
 		enum class EAutoStopCachingMode
 		{
 			WhenInLastChunk,
@@ -160,7 +158,6 @@ namespace UE::Audio::Insights
 		};
 
 		EAutoStopCachingMode AutoStopCachingMode = EAutoStopCachingMode::WhenInLastChunk;
-#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 

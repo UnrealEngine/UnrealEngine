@@ -8,9 +8,11 @@
 
 #if WITH_EDITOR
 #include "AudioInsightsLog.h"
-#else
-#include "Common/PagedArray.h"
-#include "Async/ParallelFor.h"
+#endif 
+
+#if !WITH_EDITOR
+#include "AudioInsightsComponent.h"
+#include "AudioInsightsModule.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -20,21 +22,17 @@ namespace UE::Audio::Insights
 	FAudioEventLogTraceProvider::FAudioEventLogTraceProvider()
 		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FAudioEventLogDashboardEntry>>(GetName_Static())
 	{
-#if WITH_EDITOR
 		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
 		CacheManager.OnChunkOverwritten.AddRaw(this, &FAudioEventLogTraceProvider::OnCacheChunkOverwritten);
-#endif // WITH_EDITOR
 	}
 
 	FAudioEventLogTraceProvider::~FAudioEventLogTraceProvider()
 	{
-#if WITH_EDITOR
 		if (FModuleManager::Get().IsModuleLoaded("AudioInsights"))
 		{
 			FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
 			CacheManager.OnChunkOverwritten.RemoveAll(this);
 		}
-#endif // WITH_EDITOR
 	}
 
 	UE::Trace::IAnalyzer* FAudioEventLogTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
@@ -69,11 +67,7 @@ namespace UE::Audio::Insights
 					case RouteId_SoundStart:
 					case RouteId_SoundStop:
 					{
-#if WITH_EDITOR
 						CacheMessage<FAudioEventLogMessage>(Context, Messages.AudioEventLogMessages);
-#else
-						Messages.AudioEventLogMessages.Enqueue(FAudioEventLogMessage(Context));
-#endif // WITH_EDITOR
 						break;
 					}
 
@@ -164,11 +158,21 @@ namespace UE::Audio::Insights
 
 	bool FAudioEventLogTraceProvider::ProcessManuallyUpdatedEntries()
 	{
-#if WITH_EDITOR
 		if (!bCacheChunksUpdated)
 		{
 			return false;
 		}
+
+#if !WITH_EDITOR
+		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+		if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
+		{
+			// Don't update the caching and processing status if the cache isn't limited (i.e. loading in a .urace file)
+			bCacheChunksUpdated = false;
+			return false;
+		}
+#endif // !WITH_EDITOR
+
 
 		const double AboutToBeDeletedTimestamp = GetAboutToBeDeletedFromCacheTimeThreshold();
 
@@ -214,9 +218,6 @@ namespace UE::Audio::Insights
 
 		bCacheChunksUpdated = false;
 		return bAnyEntriesRemoved;
-#else
-		return false;
-#endif // WITH_EDITOR
 	}
 
 	TSharedPtr<FAudioEventLogDashboardEntry> FAudioEventLogTraceProvider::CreateNewEntry(const FAudioEventLogMessage& Msg)
@@ -268,7 +269,6 @@ namespace UE::Audio::Insights
 		return Entry;
 	}
 
-#if WITH_EDITOR
 	void FAudioEventLogTraceProvider::OnCacheChunkOverwritten(const double NewCacheStartTimestamp)
 	{
 		CacheStartTimestamp = NewCacheStartTimestamp;
@@ -302,7 +302,6 @@ namespace UE::Audio::Insights
 
 		return NextToBeDeletedChunk ? NextToBeDeletedChunk->GetChunkTimeRangeEnd() : TNumericLimits<double>::Lowest();
 	}
-#endif // WITH_EDITOR
 
 	void FAudioEventLogTraceProvider::ClearActiveAudioDeviceEntries()
 	{

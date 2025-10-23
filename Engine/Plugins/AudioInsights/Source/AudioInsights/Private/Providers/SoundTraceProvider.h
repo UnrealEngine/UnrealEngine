@@ -28,10 +28,6 @@ namespace UE::Audio::Insights
 
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 
-#if !WITH_EDITOR
-		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#endif // !WITH_EDITOR
-
 		virtual bool ProcessMessages() override;
 		virtual bool ProcessManuallyUpdatedEntries() override;
 
@@ -52,18 +48,10 @@ namespace UE::Audio::Insights
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 		virtual void OnTimeControlMethodReset() override;
 
-#if WITH_EDITOR
 		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker);
-#else
-		void CollectParamsForTimestamp(const double TimeMarker);
-#endif // WITH_EDITOR
 
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		void ResetDataBuffersRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
-
-#if !WITH_EDITOR
-		TUniquePtr<FSoundSessionCachedMessages> SessionCachedMessages;
-#endif // !WITH_EDITOR
 
 		FSoundMessages TraceMessages;
 

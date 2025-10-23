@@ -8,11 +8,6 @@
 #include "Trace/Analyzer.h"
 #include "Views/TableDashboardViewFactory.h"
 
-#if !WITH_EDITOR
-#include "Common/PagedArray.h"
-#include "TraceServices/Model/AnalysisSession.h"
-#endif // !WITH_EDITOR
-
 namespace UE::Audio::Insights
 {
 	enum class EAudioEventLogSoundCategory : uint8
@@ -25,13 +20,11 @@ namespace UE::Audio::Insights
 		SoundCueTemplate
 	};
 
-#if WITH_EDITOR
 	enum class EAudioEventCacheState : uint8
 	{
 		Cached,
 		NextToBeDeleted
 	};
-#endif // WITH_EDITOR
 
 	struct FAudioEventLogMessage : public IAudioCachedMessage
 	{
@@ -74,11 +67,8 @@ namespace UE::Audio::Insights
 		FString CategoryName;
 
 		EAudioEventLogSoundCategory Category = EAudioEventLogSoundCategory::None;
-
-#if WITH_EDITOR
 		EAudioEventCacheState CachedState = EAudioEventCacheState::Cached;
 		bool bCacheStatusIsDirty = false;
-#endif // WITH_EDITOR
 	};
 
 	class FAudioEventLogMessages
