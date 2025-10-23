@@ -731,7 +731,7 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		PCGEditorModule->OnGraphPreSave(this, ObjectSaveContext);
 	}
 
-	if (ObjectSaveContext.IsCooking())
+	if (ObjectSaveContext.IsCooking() && !IsEditorOnly())
 	{
 		FPCGGraphCompiler GraphCompiler(/*bIsCooking=*/true);
 
