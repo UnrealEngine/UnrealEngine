@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.255.0";
+        private static string VersionString = "4.256.0";
 
         public static string Get() { return VersionString; }
     };
@@ -1639,6 +1639,8 @@ namespace PerfReportTool
 				bool bLinkTemplates = GetBoolArg("linkTemplates");
 				summaries.Insert(0, new ExtraLinksSummary(null, reportTypeInfo.vars, null, bLinkTemplates));
 			}
+			// Add the standard summary last
+			summaries.Add(new StandardSummary());
 
 			// If the reporttype has summary info, then write out the summary]
 			foreach (Summary summary in summaries)
