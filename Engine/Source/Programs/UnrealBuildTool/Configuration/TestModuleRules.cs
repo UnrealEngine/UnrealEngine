@@ -504,12 +504,12 @@ namespace UnrealBuildTool
 			public bool Deactivated { get; set; }
 
 			/// <summary>
-			/// Depercated, use GauntletArgs or ExtraArgs instead to help indicate arguments to launch the test under.
+			/// Deprecated, use GauntletArgs or ExtraArgs instead to help indicate arguments to launch the test under.
 			/// </summary>
 			public string InitialExtraArgs
 			{
 				get;
-				[Obsolete]
+				[Obsolete("Deprecated in UE5.3 - use GauntletArgs or ExtraArgs")]
 				set;
 			}
 
