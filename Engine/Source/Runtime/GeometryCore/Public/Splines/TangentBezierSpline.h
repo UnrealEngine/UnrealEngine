@@ -1040,8 +1040,7 @@ public:
 		// special case for handling the last point and second last point
 		if (NumPoints == 1)
 		{
-			// Removing the only point
-			InternalSpline.RemoveValue(0);
+			InternalSpline.Clear();
 			TangentModes.Reset();
 			return;
 		}
