@@ -1536,8 +1536,10 @@ namespace uba
 		return result;
 	}
 
-	u32 GetCrawlerBottleneck(int linkCrawlerMaxParallel)
+	u32 GetCrawlerBottleneck(bool runningRemote, int linkCrawlerMaxParallel)
 	{
+		if (runningRemote)
+			return ~0u;
 		if (linkCrawlerMaxParallel <= 0)
 			return u32(Max(0, int(GetLogicalProcessorCount()) + linkCrawlerMaxParallel));
 		else
@@ -1557,7 +1559,7 @@ namespace uba
 	,	m_writeFilesBottleneck(info.writeFilesBottleneck)
 	,	m_writeFilesFileMapMax(u64(info.writeFilesFileMapMaxMb)*1024*1024)
 	,	m_writeFilesNoBufferingMin(u64(info.writeFilesNoBufferingMinMb)*1024*1024)
-	,	m_dependencyCrawler(m_logger, workManager, GetCrawlerBottleneck(info.linkCrawlerMaxParallel))
+	,	m_dependencyCrawler(m_logger, workManager, GetCrawlerBottleneck(runningRemote, info.linkCrawlerMaxParallel))
 	{
 		UBA_ASSERTF(info.rootDir && *info.rootDir, TC("No root dir set when creating session"));
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
