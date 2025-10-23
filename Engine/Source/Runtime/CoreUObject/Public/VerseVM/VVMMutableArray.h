@@ -4,7 +4,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VVMArray.h"
 #include "VVMArrayBase.h"
 #include "VVMEmergentTypeCreator.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
@@ -23,8 +22,21 @@ struct VMutableArray : VArrayBase
 public:
 	void Reset(FAllocationContext Context);
 
+	void ResetTransactionally(FAllocationContext Context);
+
 	/** Adds `Value` at the end of the array. */
-	void AddValue(FAllocationContext Context, VValue Value);
+	void AddValue(FAllocationContext Context, VValue Value)
+	{
+		AddValue<false>(Context, Value);
+	}
+
+	void AddValueTransactionally(FAllocationContext Context, VValue Value)
+	{
+		AddValue<true>(Context, Value);
+	}
+
+	template <bool bTransactional>
+	void AddValue(FAllocationContext, VValue);
 
 	/** Removes `Count` array elements, starting from `StartIndex`, keeping all other array elements in order. */
 	COREUOBJECT_API void RemoveRange(uint32 StartIndex, uint32 Count);
@@ -38,12 +50,7 @@ public:
 
 	static VMutableArray& Concat(FAllocationContext Context, VArrayBase& Lhs, VArrayBase& Rhs);
 
-	void InPlaceMakeImmutable(FAllocationContext Context)
-	{
-		static_assert(std::is_base_of_v<VArrayBase, VArray>);
-		static_assert(sizeof(VArray) == sizeof(VArrayBase));
-		SetEmergentType(Context, &VArray::GlobalTrivialEmergentType.Get(Context));
-	}
+	void InPlaceMakeImmutable(FAllocationContext);
 
 	static VMutableArray& New(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity, EArrayType ArrayType)
 	{

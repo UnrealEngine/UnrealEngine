@@ -86,7 +86,7 @@ struct VBuffer : TAux<void>
 
 		if (IsNullTerminatedString(Type))
 		{
-			SetNullTerminator();
+			SetNullTerminator<false>();
 		}
 	}
 
@@ -138,34 +138,43 @@ struct VBuffer : TAux<void>
 		return 0;
 	}
 
+	template <bool bTransactional>
 	void SetNullTerminator()
 	{
-		SetChar(Num(), static_cast<UTF8CHAR>(0));
+		SetChar<bTransactional>(Num(), static_cast<UTF8CHAR>(0));
 	}
 
 	template <bool bTransactional>
-	void SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
-	{
-		checkSlow(GetArrayType() == EArrayType::VValue);
-		if constexpr (bTransactional)
-		{
-			GetData<TWriteBarrier<VValue>>()[Index].SetTransactionally(Context, Value);
-		}
-		else
-		{
-			new (&GetData<TWriteBarrier<VValue>>()[Index]) TWriteBarrier<VValue>(Context, Value);
-		}
-	}
+	void SetVValue(FAllocationContext, uint32 Index, VValue);
+
 	void SetInt32(uint32 Index, int32 Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Int32);
 		GetData<int32>()[Index] = Value;
 	}
+
+	void SetChar(uint32 Index, UTF8CHAR Value)
+	{
+		SetChar<false>(Index, Value);
+	}
+
+	void SetCharTransactionally(uint32 Index, UTF8CHAR Value)
+	{
+		SetChar<true>(Index, Value);
+	}
+
+	template <bool bTransactional>
 	void SetChar(uint32 Index, UTF8CHAR Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Char8);
-		GetData<UTF8CHAR>()[Index] = Value;
+		UTF8CHAR& Element = GetData<UTF8CHAR>()[Index];
+		if constexpr (bTransactional)
+		{
+			AutoRTFM::RecordOpenWrite(&Element);
+		}
+		Element = Value;
 	}
+
 	void SetChar32(uint32 Index, UTF32CHAR Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Char32);
@@ -328,9 +337,10 @@ protected:
 		}
 	}
 
+	template <bool bTransactional>
 	void SetNullTerminator()
 	{
-		Buffer.Get().SetNullTerminator();
+		Buffer.Get().SetNullTerminator<bTransactional>();
 	}
 
 	template <bool bTransactional = false>
@@ -344,11 +354,8 @@ public:
 	VValue GetValue(uint32 Index);
 	const VValue GetValue(uint32 Index) const;
 
-protected:
 	template <bool bTransactional>
-	void SetValueImpl(FAllocationContext Context, uint32 Index, VValue Value);
-
-public:
+	void SetValue(FAllocationContext, uint32 Index, VValue);
 	void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
 	void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
 	template <bool bTransactional = false>

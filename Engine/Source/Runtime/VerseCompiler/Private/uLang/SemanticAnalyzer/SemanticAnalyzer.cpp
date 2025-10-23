@@ -491,6 +491,7 @@ void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
     case EAstNodeType::Invoke_ArchetypeInstantiation:
     case EAstNodeType::Invoke_MakeNamed:
     case EAstNodeType::Concurrent_Await:
+    case EAstNodeType::Concurrent_Batch:
     case EAstNodeType::Concurrent_Upon:
     case EAstNodeType::Concurrent_When:
     case EAstNodeType::Definition_Module:
@@ -10073,6 +10074,7 @@ private:
             case EAstNodeType::Concurrent_Branch: goto analysis_error;
             case EAstNodeType::Concurrent_Spawn: goto analysis_error;
             case EAstNodeType::Concurrent_Await: goto analysis_error;
+            case EAstNodeType::Concurrent_Batch: goto analysis_error;
             case EAstNodeType::Concurrent_Upon: goto analysis_error;
             case EAstNodeType::Concurrent_When: goto analysis_error;
 
@@ -12509,6 +12511,7 @@ private:
         else if (Identifier._Symbol == _InnateMacros._assert_keep
             || Identifier._Symbol == _InnateMacros._array
             || (Identifier._Symbol == _InnateMacros._await && VerseFN::UploadedAtFNVersion::EnableAwaitMacro(_Context._Package->_UploadedAtFNVersion))
+            || (Identifier._Symbol == _InnateMacros._batch && VerseFN::UploadedAtFNVersion::EnableBatchMacro(_Context._Package->_UploadedAtFNVersion))
             || Identifier._Symbol == _InnateMacros._block
             || Identifier._Symbol == _InnateMacros._let
             || Identifier._Symbol == _InnateMacros._branch
@@ -16599,6 +16602,43 @@ private:
         return ReplaceMapping(MacroCall, Move(Await));
     }
 
+    TSRef<CExpressionBase> AnalyzeMacroCall_Batch(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
+    {
+        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        {
+            AppendGlitch(
+                MacroCall,
+                EDiagnostic::ErrSemantic_UnknownIdentifier,
+                CUTF8String("Unknown identifier `batch`."));
+            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
+        }
+        if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCall))
+        {
+            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
+        }
+        const TArray<TSRef<CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
+        TSRef<CExprBatch> Batch = TSRef<CExprBatch>::New(SubExprs.Num());
+        const CTypeBase* ResultType = &_Program->_voidType;
+        SExprCtx SubExprCtx = ExprCtx
+            .WithResultIsIgnored()
+            .With(ExprCtx.AllowedEffects & (EffectSets::NoRollback | EffectSets::Transacts | EffectSets::Decides));
+        {
+            TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+            for (TSRef<CExpressionBase> SubExpr : SubExprs)
+            {
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, SubExprCtx))
+                {
+                    SubExpr = NewSubExpr.AsRef();
+                }
+                ResultType = SubExpr->GetResultType(*_Program);
+                Batch->AppendSubExpr(Move(SubExpr));
+            }
+        }
+        Batch->SetResultType(ResultType);
+        return ReplaceMapping(MacroCall, Move(Batch));
+    }
+
     template <typename T, typename TCreateDomainControlScope, typename TTransformRangeResultType>
     TSRef<CExpressionBase> AnalyzeBinaryAwaitMacro(
         CExprMacroCall& MacroCall,
@@ -16959,6 +16999,7 @@ private:
                 if   (MacroName == _InnateMacros._assert_keep ) { return AnalyzeMacroCall_AssertKeep(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._array    ) { return AnalyzeMacroCall_Array(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._await    ) { return AnalyzeMacroCall_Await(*MacroCallAst, ExprCtx); }
+                else if (MacroName == _InnateMacros._batch    ) { return AnalyzeMacroCall_Batch(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._block    ) { return AnalyzeMacroCall_Block(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._branch   ) { return AnalyzeMacroCall_Branch(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._case     ) { return AnalyzeMacroCall_Case(MacroCallAst, ExprCtx); }
@@ -20594,6 +20635,7 @@ private:
             : _assert_keep(InProgram->GetSymbols()->AddChecked(CUTF8String("assert keep")))
             , _array(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Array)))
             , _await(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Await)))
+            , _batch(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Batch)))
             , _block(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Block)))
             , _branch(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Branch)))
             , _break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
@@ -20627,6 +20669,7 @@ private:
         CSymbol _assert_keep;
         CSymbol _array;
         CSymbol _await;
+        CSymbol _batch;
         CSymbol _block;
         CSymbol _branch;
         CSymbol _break;

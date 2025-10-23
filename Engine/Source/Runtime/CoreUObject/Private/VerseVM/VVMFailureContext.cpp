@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMTask.h"
 
 namespace Verse
@@ -22,6 +24,7 @@ void VFailureContext::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Task, TEXT("Task"));
 	Visitor.Visit(Frame, TEXT("Frame"));
 	Visitor.Visit(IncomingEffectToken, TEXT("IncomingEffectToken"));
+	Visitor.Visit(BatchedRefs, TEXT("BatchedRefs"));
 	Visitor.Visit(BeforeThenEffectToken, TEXT("BeforeThenEffectToken"));
 	Visitor.Visit(DoneEffectToken, TEXT("DoneEffectToken"));
 }

@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMType.h"
 
@@ -21,6 +22,7 @@ struct FRefAwaiterHeader
 	FSetElementId Prev;
 	FSetElementId Next;
 
+	// Reentrant
 	template <typename FunctionType>
 	bool AnyOf(const TSet<FRefAwaiter>&, FunctionType) const;
 };
@@ -197,5 +199,68 @@ VValue UnwrapTransparentRef(
 	}
 	return Value;
 }
+
+struct VBatchedRefs : VHeapValue
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	static VBatchedRefs& New(FAllocationContext Context)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VBatchedRefs))) VBatchedRefs(Context);
+	}
+
+	void Add(FAllocationContext Context, VRef& BatchedRef)
+	{
+		V_DIE_IF(BatchNestingDepth == 0);
+		BatchedRefs->AddValueTransactionally(Context, BatchedRef);
+	}
+
+	void BeginBatch()
+	{
+		AutoRTFM::RecordOpenWrite(&BatchNestingDepth);
+		++BatchNestingDepth;
+	}
+
+	void EndBatch()
+	{
+		V_DIE_IF(BatchNestingDepth == 0);
+		AutoRTFM::RecordOpenWrite(&BatchNestingDepth);
+		--BatchNestingDepth;
+	}
+
+	bool Batched()
+	{
+		return BatchNestingDepth != 0;
+	}
+
+	template <typename UnaryFunction>
+	bool AnyOf(UnaryFunction F)
+	{
+		for (VValue RefValue : *BatchedRefs)
+		{
+			if (F(RefValue.StaticCast<VRef>()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void Reset(FAllocationContext Context)
+	{
+		BatchedRefs->ResetTransactionally(Context);
+	}
+
+private:
+	explicit VBatchedRefs(FAllocationContext Context)
+		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}
+		, BatchedRefs{Context, VMutableArray::New(Context)}
+	{
+	}
+
+	TWriteBarrier<VMutableArray> BatchedRefs;
+	uint64 BatchNestingDepth{0};
+};
 } // namespace Verse
 #endif // WITH_VERSE_VM

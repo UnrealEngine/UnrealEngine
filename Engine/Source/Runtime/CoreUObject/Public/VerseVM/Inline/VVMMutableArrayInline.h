@@ -6,12 +6,13 @@
 
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMutableArray.h"
 
 namespace Verse
 {
-
+template <bool bTransactional>
 inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 {
 	if (!GetData())
@@ -19,7 +20,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		uint32 Num = 0;
 		uint32 Capacity = 4;
 		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, DetermineArrayType(Value));
-		SetBufferWithStoreBarrier(Context, NewBuffer);
+		SetBufferWithStoreBarrier<bTransactional>(Context, NewBuffer);
 	}
 	else if (GetArrayType() != EArrayType::VValue && GetArrayType() != DetermineArrayType(Value))
 	{
@@ -28,7 +29,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		{
 			Capacity = Capacity * 2;
 		}
-		ConvertDataToVValues(Context, Capacity);
+		ConvertDataToVValues<bTransactional>(Context, Capacity);
 	}
 	else if (Num() == Capacity())
 	{
@@ -39,18 +40,23 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 			FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
 		}
 		// We might be copying around a VValue buffer, so we gotta barrier before we expose this buffer to the GC.
-		SetBufferWithStoreBarrier(Context, NewBuffer);
+		SetBufferWithStoreBarrier<bTransactional>(Context, NewBuffer);
 	}
 
 	uint32 Index = Num();
 	V_DIE_UNLESS(Index < Capacity());
-	SetValue(Context, Index, Value);
+	SetValue<bTransactional>(Context, Index, Value);
 	// The above store needs to happen before the GC sees an updated NumValues.
 	StoreStoreFence();
-	++Buffer.Get().GetHeader()->NumValues;
+	uint32& NumValues = Buffer.Get().GetHeader()->NumValues;
+	if constexpr (bTransactional)
+	{
+		AutoRTFM::RecordOpenWrite(&NumValues);
+	}
+	++NumValues;
 	if (::Verse::IsNullTerminatedString(GetArrayType()))
 	{
-		SetNullTerminator();
+		SetNullTerminator<bTransactional>();
 	}
 }
 
@@ -79,7 +85,7 @@ inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 		Buffer.Get().GetHeader()->NumValues = NewNumValues;
 		if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
-			SetNullTerminator();
+			SetNullTerminator<false>();
 		}
 	}
 }
@@ -102,5 +108,11 @@ inline VMutableArray& VMutableArray::Concat(FAllocationContext Context, VArrayBa
 	return NewArray;
 }
 
+inline void VMutableArray::InPlaceMakeImmutable(FAllocationContext Context)
+{
+	static_assert(std::is_base_of_v<VArrayBase, VArray>);
+	static_assert(sizeof(VArray) == sizeof(VArrayBase));
+	SetEmergentType(Context, &VArray::GlobalTrivialEmergentType.Get(Context));
+}
 } // namespace Verse
 #endif // WITH_VERSE_VM

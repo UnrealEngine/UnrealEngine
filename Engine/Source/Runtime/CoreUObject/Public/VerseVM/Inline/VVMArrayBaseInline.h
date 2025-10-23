@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMArrayBase.h"
 #include "VerseVM/VVMInt.h"
@@ -14,6 +15,19 @@
 
 namespace Verse
 {
+template <bool bTransactional>
+void VBuffer::SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
+{
+	checkSlow(GetArrayType() == EArrayType::VValue);
+	if constexpr (bTransactional)
+	{
+		GetData<TWriteBarrier<VValue>>()[Index].SetTransactionally(Context, Value);
+	}
+	else
+	{
+		new (&GetData<TWriteBarrier<VValue>>()[Index]) TWriteBarrier<VValue>(Context, Value);
+	}
+}
 
 inline bool VArrayBase::IsInBounds(uint32 Index) const
 {
@@ -92,7 +106,7 @@ inline void VArrayBase::ConvertDataToVValues(FAllocationContext Context, uint32 
 }
 
 template <bool bTransactional>
-inline void VArrayBase::SetValueImpl(FAllocationContext Context, uint32 Index, VValue Value)
+inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
 	checkSlow(Index < Capacity());
 	EArrayType ArrayType = GetArrayType();
@@ -139,12 +153,12 @@ inline void VArrayBase::SetValueImpl(FAllocationContext Context, uint32 Index, V
 
 inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
-	SetValueImpl<false>(Context, Index, Value);
+	SetValue<false>(Context, Index, Value);
 }
 
 inline void VArrayBase::SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value)
 {
-	SetValueImpl<true>(Context, Index, Value);
+	SetValue<true>(Context, Index, Value);
 }
 
 template <typename TArray>

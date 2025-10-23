@@ -21,7 +21,12 @@ TGlobalTrivialEmergentTypePtr<&VMutableArray::StaticCppClassInfo> VMutableArray:
 
 void VMutableArray::Reset(FAllocationContext Context)
 {
-	SetBufferWithStoreBarrier(Context, VBuffer());
+	SetBufferWithStoreBarrier<false>(Context, VBuffer());
+}
+
+void VMutableArray::ResetTransactionally(FAllocationContext Context)
+{
+	SetBufferWithStoreBarrier<true>(Context, VBuffer());
 }
 
 void VMutableArray::CopyRange(uint32 SrcIndex, uint32 DstIndex, uint32 NumElements)

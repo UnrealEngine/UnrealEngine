@@ -18,6 +18,7 @@
     DECLARE_RESERVED_SYMBOL(Await, u8"await", EIsReservedSymbolResult::ReservedFuture, Verse::Version::Primordial, 3700)                                                  \
     DECLARE_RESERVED_SYMBOL(Backslash, u8"backslash", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)            \
     DECLARE_RESERVED_SYMBOL(Bag, u8"bag", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                        \
+    DECLARE_RESERVED_SYMBOL(Batch, u8"batch", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, 4000)                                                        \
     DECLARE_RESERVED_SYMBOL(Block, u8"block", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
     DECLARE_RESERVED_SYMBOL(Branch, u8"branch", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \
     DECLARE_RESERVED_SYMBOL(Break, u8"break", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
@@ -77,7 +78,7 @@
     DECLARE_RESERVED_SYMBOL(Known, u8"known", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
     DECLARE_RESERVED_SYMBOL(Last, u8"last", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                      \
     DECLARE_RESERVED_SYMBOL(Let, u8"let", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                        \
-    DECLARE_RESERVED_SYMBOL(Local, u8"local", EIsReservedSymbolResult::ReservedFuture, Verse::Version::LocalQualifiers, VerseFN::UploadedAtFNVersion::Primordial)      \
+    DECLARE_RESERVED_SYMBOL(Local, u8"local", EIsReservedSymbolResult::ReservedFuture, Verse::Version::LocalQualifiers, VerseFN::UploadedAtFNVersion::Primordial)         \
     DECLARE_RESERVED_SYMBOL(Logic, u8"logic", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
     DECLARE_RESERVED_SYMBOL(Loop, u8"loop", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                      \
     DECLARE_RESERVED_SYMBOL(Map, u8"map", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                        \

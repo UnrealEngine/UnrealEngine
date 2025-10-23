@@ -15,6 +15,7 @@
 namespace Verse
 {
 struct FOp;
+struct VBatchedRefs;
 struct VFrame;
 struct VTask;
 
@@ -38,6 +39,8 @@ struct VFailureContext : VCell
 	TWriteBarrier<VTask> Task;
 	TWriteBarrier<VFrame> Frame;
 	TWriteBarrier<VValue> IncomingEffectToken; // Used to restore the effect token when failure is encountered. Used both during lenient and non-lenient execution.
+	FOp* AwaitPC;
+	TWriteBarrier<VBatchedRefs> BatchedRefs;
 	FOp* FailurePC;
 
 	// These fields are used during lenient execution.
@@ -52,9 +55,25 @@ struct VFailureContext : VCell
 	FTrail Trail;
 	FTransaction Transaction;
 
-	static VFailureContext& New(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
+	static VFailureContext& New(
+		FAllocationContext Context,
+		VTask* Task,
+		VFailureContext* Parent,
+		VFrame& Frame,
+		VValue IncomingEffectToken,
+		FOp* AwaitPC,
+		VBatchedRefs* BatchedRefs,
+		FOp* FailurePC)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFailureContext))) VFailureContext(Context, Task, Parent, Frame, IncomingEffectToken, FailurePC);
+		return *new (Context.AllocateFastCell(sizeof(VFailureContext))) VFailureContext(
+			Context,
+			Task,
+			Parent,
+			Frame,
+			IncomingEffectToken,
+			AwaitPC,
+			BatchedRefs,
+			FailurePC);
 	}
 
 	void FinishedExecuting(FAllocationContext Context)
@@ -102,12 +121,21 @@ struct VFailureContext : VCell
 		Trail.Abort(Context);
 	}
 
-	VFailureContext(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
+	VFailureContext(
+		FAllocationContext Context,
+		VTask* Task,
+		VFailureContext* Parent,
+		VFrame& Frame,
+		VValue IncomingEffectToken,
+		FOp* AwaitPC, VBatchedRefs* BatchedRefs,
+		FOp* FailurePC)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, TIntrusiveTree(Context, Parent)
 		, Task(Context, Task)
 		, Frame(Context, Frame)
 		, IncomingEffectToken(Context, IncomingEffectToken)
+		, AwaitPC(AwaitPC)
+		, BatchedRefs(Context, BatchedRefs)
 		, FailurePC(FailurePC)
 	{
 	}

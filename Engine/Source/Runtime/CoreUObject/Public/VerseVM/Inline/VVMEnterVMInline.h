@@ -70,7 +70,15 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 			// (However, it's valid for the interpreter to just stay in this task and never BeginTask,
 			// if we're just running non-task-y code that never uses spawn/sync/race/etc.)
 			VTask* Task = &VTask::New(*this, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-			VFailureContext* FailureContext = &VFailureContext::New(*this, Task, nullptr, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
+			VFailureContext* FailureContext = &VFailureContext::New(
+				*this,
+				Task,
+				/*Parent*/ nullptr,
+				*VFrame::GlobalEmptyFrame.Get(),
+				/*IncomingEffectToken*/ {},
+				/*AwaitPC*/ nullptr,
+				/*BatchedRefs*/ nullptr,
+				&StopInterpreterSentry);
 			FNativeFrame NewNativeFrame{
 				.FailureContext = FailureContext,
 				.Task = Task,
@@ -84,7 +92,15 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 		else if (Mode == EEnterVMMode::NewTransaction)
 		{
 			const FNativeFrame* NativeFrame = GetImpl()->NativeFrame();
-			VFailureContext* NewFailureContext = &VFailureContext::New(*this, NativeFrame->Task, NativeFrame->FailureContext, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
+			VFailureContext* NewFailureContext = &VFailureContext::New(
+				*this,
+				NativeFrame->Task,
+				NativeFrame->FailureContext,
+				*VFrame::GlobalEmptyFrame.Get(),
+				/*IncomingEffectToken*/ {},
+				/*AwaitPC*/ nullptr,
+				/*BatchedRefs*/ nullptr,
+				&StopInterpreterSentry);
 			TGuardValue<VFailureContext*> FailureContextGuard(Impl->_NativeFrame->FailureContext, NewFailureContext);
 
 			Impl->_NativeFrame->Start(*this);

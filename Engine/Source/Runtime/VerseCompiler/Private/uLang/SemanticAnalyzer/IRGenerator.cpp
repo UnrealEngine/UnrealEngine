@@ -437,6 +437,8 @@ private:
             return GenSpawn(static_cast<CExprSpawn&>(AstNode));
         case EAstNodeType::Concurrent_Await:         // CExprAwait        - await {X}
             return GenAwait(static_cast<CExprAwait&>(AstNode));
+        case EAstNodeType::Concurrent_Batch:         // CExprBatch        - batch {X}
+            return GenBatch(static_cast<CExprBatch&>(AstNode));
         case EAstNodeType::Concurrent_Upon:         // CExprUpon          - upon(E1) {E2}
             return GenBinaryAwaitOp(static_cast<CExprUpon&>(AstNode));
         case EAstNodeType::Concurrent_When:         // CExprWhen          - when(E1) {E2}
@@ -2284,6 +2286,17 @@ private:
     {
         const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprAwait> IrNode = NewIrNode<CExprAwait>(SubExprs.Num());
+        for (const TSPtr<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
+        {
+            IrNode->AppendSubExpr(GenNode(*SubExpr));
+        }
+        return IrNode;
+    }
+
+    TSRef<CExprBatch> GenBatch(CExprBatch& AstNode)
+    {
+        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        TSRef<CExprBatch> IrNode = NewIrNode<CExprBatch>(SubExprs.Num());
         for (const TSPtr<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
         {
             IrNode->AppendSubExpr(GenNode(*SubExpr));

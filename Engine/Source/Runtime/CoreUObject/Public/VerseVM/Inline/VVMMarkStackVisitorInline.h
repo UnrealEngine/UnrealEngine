@@ -6,6 +6,7 @@
 
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
+#include "VerseVM/VVMRef.h"
 
 namespace Verse
 {
@@ -24,6 +25,22 @@ inline void FMarkStackVisitor::Visit(T Begin, T End, const TCHAR*)
 	{
 		auto&& Element = *Begin;
 		Visit(Element, TEXT(""));
+	}
+}
+
+inline void FMarkStackVisitor::Visit(VValue Value, const TCHAR*)
+{
+	if (VCell* Cell = Value.ExtractCell())
+	{
+		Visit(Cell, TEXT(""));
+	}
+	else if (VRef* Ref = Value.ExtractTransparentRef())
+	{
+		Visit(static_cast<VCell*>(Ref), TEXT(""));
+	}
+	else if (UObject* Object = Value.ExtractUObject())
+	{
+		Visit(Object, TEXT(""));
 	}
 }
 

@@ -1756,6 +1756,7 @@ private:
         case EAstNodeType::Concurrent_Branch:
         case EAstNodeType::Concurrent_Spawn:
         case EAstNodeType::Concurrent_Await:
+        case EAstNodeType::Concurrent_Batch:
         case EAstNodeType::Concurrent_Upon:
         case EAstNodeType::Concurrent_When:
         case EAstNodeType::Definition_Module:

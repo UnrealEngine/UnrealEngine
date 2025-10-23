@@ -44,6 +44,7 @@ struct FStoppedWorld;
 struct FThreadLocalContextHolder;
 struct FTrail;
 struct FTransaction;
+struct VBatchedRefs;
 struct VCell;
 struct VFailureContext;
 struct VFrame;
@@ -94,6 +95,7 @@ struct AUTORTFM_DISABLE FNativeFrame
 	VFailureContext* FailureContext = nullptr;
 	VTask* Task = nullptr;
 	FOp* AwaitPC = nullptr;
+	VBatchedRefs* BatchedRefs = nullptr;
 
 	VValue EffectToken;
 
@@ -476,6 +478,7 @@ struct FContextImpl
 		VFailureContext* FailureContext,
 		VTask* Task,
 		FOp* AwaitPC,
+		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
 		const VNativeFunction* Callee,
 		const FOp* CallerPC,

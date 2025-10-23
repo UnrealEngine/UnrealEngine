@@ -145,6 +145,7 @@ class CTypeVariable;
     v(Concurrent_Branch, CExprBranch)              /* branch {Coro1(); Coro2()} */ \
     v(Concurrent_Spawn, CExprSpawn)                /* spawn {Coro()} */ \
     v(Concurrent_Await, CExprAwait)                /* await {E} */ \
+    v(Concurrent_Batch, CExprBatch)                /* batch {E} */ \
     v(Concurrent_Upon, CExprUpon)                  /* upon(E1) {E2} */ \
     v(Concurrent_When, CExprWhen)                  /* when(E1) {E2} */ \
     \
@@ -2674,6 +2675,23 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return false; }
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return this; }
+};
+
+class CExprBatch : public CExprCompoundBase
+{
+public:
+    explicit CExprBatch(int32_t ReserveSubExprNum)
+        : CExprCompoundBase(ReserveSubExprNum)
+    {
+    }
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_Batch; }
+
+    virtual CUTF8String  GetErrorDesc() const override { return "batch"; }
+
+    virtual bool MayHaveAttributes() const override { return false; }
+
+    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram&) const override { return nullptr; }
 };
 
 class CExprBinaryAwaitOp : public CExpressionBase

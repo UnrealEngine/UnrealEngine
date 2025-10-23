@@ -35,8 +35,9 @@ struct FAllocationContext;
 struct FHandshakeContext;
 struct FStopRequest;
 struct FHardHandshakeContext;
-struct VValue;
+struct VBatchedRefs;
 struct VFailureContext;
+struct VValue;
 
 enum class ERuntimeDiagnostic : uint16_t;
 
@@ -490,6 +491,7 @@ struct FAccessContext : FContext
 		VFailureContext* FailureContext,
 		VTask* Task,
 		FOp* AwaitPC,
+		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
 		const VNativeFunction* Callee,
 		const FOp* CallerPC,
@@ -497,7 +499,15 @@ struct FAccessContext : FContext
 		const TFunctor& F)
 	{
 		return GetImpl()->PushNativeFrame(
-			FailureContext, Task, AwaitPC, EffectToken, Callee, CallerPC, CallerFrame, F);
+			FailureContext,
+			Task,
+			AwaitPC,
+			BatchedRefs,
+			EffectToken,
+			Callee,
+			CallerPC,
+			CallerFrame,
+			F);
 	}
 
 	[[nodiscard]] FPackageScope SetCurrentPackage(VPackage* Package)
@@ -872,6 +882,7 @@ auto FContextImpl::PushNativeFrame(
 	VFailureContext* FailureContext,
 	VTask* Task,
 	FOp* AwaitPC,
+	VBatchedRefs* BatchedRefs,
 	VValue& EffectToken,
 	const VNativeFunction* Callee,
 	const FOp* CallerPC,
@@ -883,6 +894,7 @@ auto FContextImpl::PushNativeFrame(
 		.FailureContext = FailureContext,
 		.Task = Task,
 		.AwaitPC = AwaitPC,
+		.BatchedRefs = BatchedRefs,
 		.EffectToken = EffectToken,
 		.Callee = Callee,
 		.CallerPC = CallerPC,

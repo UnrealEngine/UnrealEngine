@@ -8,7 +8,6 @@
 #include "Misc/AssertionMacros.h"
 #include "UObject/GarbageCollection.h"
 #include "VerseVM/VVMMarkStack.h"
-#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 
 namespace Verse
@@ -65,21 +64,7 @@ struct FMarkStackVisitor
 		}
 	}
 
-	void Visit(VValue Value, const TCHAR*)
-	{
-		if (VCell* Cell = Value.ExtractCell())
-		{
-			Visit(Cell, TEXT(""));
-		}
-		else if (VRef* Ref = Value.ExtractTransparentRef())
-		{
-			Visit(static_cast<VCell*>(Ref), TEXT(""));
-		}
-		else if (UObject* Object = Value.ExtractUObject())
-		{
-			Visit(Object, TEXT(""));
-		}
-	}
+	void Visit(VValue, const TCHAR*);
 
 	// NOTE: The Value parameter can not be passed by value.
 
@@ -90,7 +75,7 @@ struct FMarkStackVisitor
 	}
 
 	template <typename T>
-	void Visit(T& Value, const TCHAR*);
+	void Visit(T&, const TCHAR*);
 
 	template <typename T>
 	void Visit(T* Values, uint64 Count, const TCHAR*)

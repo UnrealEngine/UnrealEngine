@@ -168,6 +168,15 @@ void VRef::SetLiveTask(FAllocationContext Context, VTask* Task)
 	}
 	RareData->SetLiveTask(Context, Task);
 }
+
+DEFINE_DERIVED_VCPPCLASSINFO(VBatchedRefs);
+TGlobalTrivialEmergentTypePtr<&VBatchedRefs::StaticCppClassInfo> VBatchedRefs::GlobalTrivialEmergentType;
+
+template <typename TVisitor>
+void VBatchedRefs::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(BatchedRefs, TEXT("BatchedRefs"));
+}
 } // namespace Verse
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
