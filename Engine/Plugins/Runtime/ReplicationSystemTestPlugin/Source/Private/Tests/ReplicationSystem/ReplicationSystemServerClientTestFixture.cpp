@@ -160,6 +160,8 @@ void FReplicationSystemTestNode::Setup(bool bIsServer, const TCHAR* Name, const 
 		{
 			Params.bAllowMinimalUpdateIfNoConnections = ParamsOverride->bAllowMinimalUpdateIfNoConnections.GetValue();
 		}
+		Params.InitialNetRefHandleIndex = ParamsOverride->InitialNetRefHandleIndex;
+		Params.ProxyType = ParamsOverride->ProxyType;
 	}
 
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
@@ -496,8 +498,8 @@ float FReplicationSystemTestNode::ConvertPollPeriodIntoFrequency(uint32 PollPeri
 // Class FReplicationSystemTestClient
 //*****************************************************************************
 
-FReplicationSystemTestClient::FReplicationSystemTestClient(const TCHAR* Name)
-: FReplicationSystemTestNode(false, Name)
+FReplicationSystemTestClient::FReplicationSystemTestClient(const TCHAR* Name, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride)
+: FReplicationSystemTestNode(false, Name, ParamsOverride)
 , ConnectionIdOnServer(~0U)
 {
 }

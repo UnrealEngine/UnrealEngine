@@ -103,6 +103,8 @@ public:
 		bool bUseRemoteObjectReferences = false;
 		bool bAllowParallelTasks = false;
 		TOptional<bool> bAllowMinimalUpdateIfNoConnections;
+		uint32 InitialNetRefHandleIndex = 1;
+		UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
 	};
 
 	enum EDelaySetup { DelaySetup=0 };
@@ -229,7 +231,7 @@ private:
 class FReplicationSystemTestClient : public FReplicationSystemTestNode
 {
 public:
-	FReplicationSystemTestClient(const TCHAR* Name);
+	explicit FReplicationSystemTestClient(const TCHAR* Name, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride = nullptr);
 	explicit FReplicationSystemTestClient(FReplicationSystemTestNode::EDelaySetup Delay) : FReplicationSystemTestNode(Delay) {}
 
 	// Tick and send packets to the server
