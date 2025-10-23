@@ -39,6 +39,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "UObject/RemoteExecutor.h"
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReplicationSystem)
@@ -559,6 +560,24 @@ public:
 		UE_NET_TRACE_FRAME_STATSCOUNTER(ReplicationSystemId, ReplicationSystem.QuantizedObjectCount, QuantizedObjectCount, ENetTraceVerbosity::Trace);
 	}
 
+	void ExecuteQuantizeDirtyStateData(bool bTransact)
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+		if (bTransact)
+		{
+			static FName TransactionalWorkName("Iris FReplicationSystemImpl::QuantizeDirtyStateData");
+			UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this]()
+				{
+					QuantizeDirtyStateData();
+				});
+		}
+		else
+#endif
+		{
+			QuantizeDirtyStateData();
+		}
+	}
+
 	void ResetObjectStateDirtiness()
 	{
 		IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_ResetObjectStateDirtiness);
@@ -835,6 +854,7 @@ UReplicationSystem::UReplicationSystem()
 , bIsServer(0)
 , bAllowObjectReplication(0)
 , bDoCollectGarbage(0)
+, bReplicateTransactionally(0)
 {
 }
 
@@ -846,6 +866,7 @@ void UReplicationSystem::Init(uint32 InId, const FReplicationSystemParams& Param
 	bAllowExecuteRPC = Params.bAllowExecuteRPC;
 	bAllowExecuteRepNotify = Params.bAllowExecuteRepNotifies;
 	bAlwaysSwapRolesOnReplication = Params.bAlwaysSwapRolesOnReplication;
+	bReplicateTransactionally = Params.bReplicateTransactionally;
 	ProxyType = Params.ProxyType;
 
 	ReplicationBridge = Params.ReplicationBridge;
@@ -955,7 +976,7 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 			Impl->UpdateConditionals();
 
 			// Quantize dirty state data. We need this to happen before both filtering and prioritization
-			Impl->QuantizeDirtyStateData();
+			Impl->ExecuteQuantizeDirtyStateData(bReplicateTransactionally);
 
 			// We must process all attachments to objects going out of scope before we update the scope
 			Impl->ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode::ProcessObjectsGoingOutOfScope);

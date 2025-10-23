@@ -138,6 +138,12 @@ public:
 		/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not TObjectPtr or TWeakObjectPtr properties are serialized as FRemoteObjectReferences */
 		bool bUseRemoteObjectReferences = false;
 
+		/**
+		 * If true, when using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, runs code that may dereference remote UObjects inside of a transaction.
+		 * If the replication system is being used by a NetDriver, the NetDriver should set this flag if the NetDriver is also replicating transactionally.
+		 */
+		bool bReplicateTransactionally = false;
+
 		/** 
 		*   When true, allow subsystems to run parallel workloads, such as the PollAndCopy step running several asynchronous tasks to speed up game thread execution time.
 		*   Only supported when bIsServer = true and bAllowObjectReplication = true
@@ -834,6 +840,7 @@ private:
 	uint32 bAllowExecuteRepNotify : 1;
 	uint32 bAlwaysSwapRolesOnReplication : 1;
 	uint32 bDoCollectGarbage : 1;
+	uint32 bReplicateTransactionally : 1;
 
 	UE::Net::EProxyType ProxyType = UE::Net::EProxyType::None;
 };

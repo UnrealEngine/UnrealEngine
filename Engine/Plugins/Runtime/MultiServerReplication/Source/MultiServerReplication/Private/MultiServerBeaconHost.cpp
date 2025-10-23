@@ -37,6 +37,7 @@ bool AMultiServerBeaconHost::InitHost()
 
 			// This flag has to be set before InitListen and the ReplicationSystem is created if using Iris
 			NetDriver->SetUsingRemoteObjectReferences(!!UE_WITH_REMOTE_OBJECT_HANDLE && GMultiServerAllowRemoteObjectReferences);
+			NetDriver->SetReplicateTransactionally(false);
 
 			FString Error;
 			if (NetDriver->InitListen(this, URL, bReuseAddressAndPort, Error))
@@ -46,7 +47,6 @@ bool AMultiServerBeaconHost::InitHost()
 				NetDriver->Notify = this;
 				NetDriver->InitialConnectTimeout = BeaconConnectionInitialTimeout;
 				NetDriver->ConnectionTimeout = BeaconConnectionTimeout;
-				NetDriver->SetReplicateTransactionally(false);
 				return true;
 			}
 			else

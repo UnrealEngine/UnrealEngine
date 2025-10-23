@@ -5112,6 +5112,9 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 				ensure(PrevNetPlayerIndex == NetPlayerIndex);
 				ensure(PrevHandshakeTransactionId == GetClientHandshakeId());
 
+				// Update Iris with the new Player/NetConnection
+				UpdateOwningNetConnection();
+
 				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Binding %s to connection %s"), 
 					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), 
 					   *GetName(), *NetConnection->GetName());
@@ -5154,11 +5157,12 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 				PrevNetConnection->PlayerController->SetRole(ROLE_Authority);
 				PrevNetConnection->PlayerController->SetReplicates(true);
 				PrevNetConnection->PlayerController->SetAutonomousProxy(true);
+				// Set the NetConnection before FinishSpawning so that the AActor::UpdateOwningNetConnection call properly updates the Iris conection owner.
+				PrevNetConnection->PlayerController->NetConnection = PrevNetConnection;
 				PrevNetConnection->PlayerController->FinishSpawning(FTransform());
 				PrevNetConnection->PlayerController->CachedConnectionPlayerId = CachedConnectionPlayerId;
 				PrevNetConnection->PlayerController->NetPlayerIndex = NetPlayerIndex;
 				PrevNetConnection->PlayerController->SetClientHandshakeId(PrevNetConnection->GetClientHandshakeId());
-				PrevNetConnection->PlayerController->NetConnection = PrevNetConnection;
 
 				PrevNetConnection->OwningActor = PrevNetConnection->PlayerController;
 					

@@ -7490,6 +7490,7 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 		Params.bIsServer = !bInitAsClient;
 		Params.bAllowObjectReplication = !bInitAsClient;
 		Params.bUseRemoteObjectReferences = IsUsingRemoteObjectReferences();
+		Params.bReplicateTransactionally = ShouldReplicateTransactionally();
 		Params.ForwardNetRPCCallDelegate.BindUObject(this, &UNetDriver::ForwardRemoteFunction);
 		UE::Net::Private::ApplyReplicationSystemConfig(RepSystemConfig, Params);
 		Params.bAllowExecuteRPC = IsExecuteRPCFunctionsEnabled();
