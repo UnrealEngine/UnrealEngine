@@ -4,6 +4,7 @@
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
 #include "Misc/EngineVersion.h"
+#include "Serialization/CompactBinaryWriter.h"
 
 namespace UE::Zen::Build
 {
@@ -153,7 +154,16 @@ void FBuildListRetriever::IssueBuildQueries()
 
 		for (const FNamespacePlatformBucketTuple& NamespacePlatformBucket : NamespacePlatformBucketTuples)
 		{
-			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket, FCbObject(),
+			FCbWriter QueryWriter;
+			QueryWriter.BeginObject();
+			QueryWriter.BeginObject("query");
+			QueryWriter.BeginObject("isPreflight");
+			QueryWriter.AddString("$eq", "false");
+			QueryWriter.EndObject();// isPreflight
+			QueryWriter.EndObject();// query
+			QueryWriter.EndObject();
+
+			ServiceInstance->ListBuilds(NamespacePlatformBucket.Namespace, NamespacePlatformBucket.Bucket, QueryWriter.Save().AsObject(),
 				[this, QueryIndex, Namespace = NamespacePlatformBucket.Namespace, Platform = NamespacePlatformBucket.Platform,
 				PendingQueryState]
 				(TArray<FBuildServiceInstance::FBuildRecord>&& Results) mutable
