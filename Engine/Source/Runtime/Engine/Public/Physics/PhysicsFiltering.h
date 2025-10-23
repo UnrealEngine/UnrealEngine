@@ -41,6 +41,7 @@ struct FPhysicsFilterBuilder
 	FPhysicsFilterBuilder(const FPhysicsFilterBuilder&) = default;
 	FPhysicsFilterBuilder(FPhysicsFilterBuilder&&) = default;
 	ENGINE_API FPhysicsFilterBuilder(const FChaosScene* InScene);
+	UE_INTERNAL ENGINE_API FPhysicsFilterBuilder(const Chaos::Filter::FShapeFilterData& InShapeFilter, const Chaos::Filter::FInstanceData& InInstanceData);
 	ENGINE_API FPhysicsFilterBuilder(const FChaosScene* InScene, const Chaos::Filter::FShapeFilterData& InShapeFilter, const Chaos::Filter::FInstanceData& InInstanceData);
 	UE_DEPRECATED(5.8, "Use The constructor that takes a scene instead")
 	ENGINE_API FPhysicsFilterBuilder(TEnumAsByte<enum ECollisionChannel> InObjectType, FMaskFilter MaskFilter, const struct FCollisionResponseContainer& ResponseToChannels);

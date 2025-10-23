@@ -169,12 +169,22 @@ public:
 		FGuid InCollectorGuid = FGuid::NewGuid(),
 		const Chaos::EMultiBufferMode BufferMode=Chaos::EMultiBufferMode::TripleGuarded);
 
+	UE_DEPRECATED(5.8, "Use the constructor that takes FShapeFilterData and FInstanceData instead")
 	CHAOS_API FGeometryCollectionPhysicsProxy(
 		UObject* InOwner,
 		TSharedRef<FGeometryDynamicCollection> GameThreadCollection,
 		const FSimulationParameters& SimulationParameters,
 		FCollisionFilterData InSimFilter,
 		FCollisionFilterData InQueryFilter,
+		FGuid InCollectorGuid = FGuid::NewGuid(),
+		const Chaos::EMultiBufferMode BufferMode = Chaos::EMultiBufferMode::TripleGuarded);
+
+	CHAOS_API FGeometryCollectionPhysicsProxy(
+		UObject* InOwner,
+		TSharedRef<FGeometryDynamicCollection> GameThreadCollection,
+		const FSimulationParameters& SimulationParameters,
+		const Chaos::Filter::FShapeFilterData& InShapeFilterData,
+		const Chaos::Filter::FInstanceData& InShapeInstanceData,
 		FGuid InCollectorGuid = FGuid::NewGuid(),
 		const Chaos::EMultiBufferMode BufferMode = Chaos::EMultiBufferMode::TripleGuarded);
 
@@ -523,12 +533,26 @@ public:
 
 	struct FParticleCollisionFilterData
 	{
+		// These must be explicitly declared to get rid of deprecation warnings.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FParticleCollisionFilterData() = default;
+		FParticleCollisionFilterData(const FParticleCollisionFilterData&) = default;
+		FParticleCollisionFilterData(FParticleCollisionFilterData&&) = default;
+
+		FParticleCollisionFilterData& operator=(const FParticleCollisionFilterData&) = default;
+		FParticleCollisionFilterData& operator=(FParticleCollisionFilterData&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		int32 ParticleIndex = INDEX_NONE;
 		bool bIsValid = false;
 		bool bQueryEnabled = false;
 		bool bSimEnabled = false;
+		UE_DEPRECATED(5.8, "Use ShapeFilterData and FilterInstanceData")
 		FCollisionFilterData QueryFilter;
+		UE_DEPRECATED(5.8, "Use ShapeFilterData and FilterInstanceData")
 		FCollisionFilterData SimFilter;
+		Chaos::Filter::FShapeFilterData ShapeFilterData;
+		Chaos::Filter::FInstanceData FilterInstanceData;
 	};
 
 	CHAOS_API void UpdatePerParticleFilterData_External(const TArray<FParticleCollisionFilterData>& Data);
@@ -756,8 +780,8 @@ private:
 	TMap<int32, TArray<int32>> InternalClusterUniqueIdxToChildrenTransformIndices;
 
 	// These are read on both threads and should not be changed
-	const FCollisionFilterData SimFilter;
-	const FCollisionFilterData QueryFilter;
+	Chaos::Filter::FShapeFilterData ShapeFilterData;
+	Chaos::Filter::FInstanceData ShapeInstanceData;
 
 	// todo(chaos): Remove this and move to a cook time approach of the SM data based on the GC property
 	FCreateTraceCollisionGeometryCallback CreateTraceCollisionGeometryCallback;

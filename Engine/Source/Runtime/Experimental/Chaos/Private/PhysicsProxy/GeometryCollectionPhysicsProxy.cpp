@@ -290,8 +290,8 @@ void SetImplicitToPTParticles(Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3>* H
 	const FSharedSimulationParameters& SharedParams,
 	const FCollisionStructureManager::FSimplicial* Simplicial,
 	Chaos::FImplicitObjectPtr Implicit,
-	const FCollisionFilterData SimFilterIn,
-	const FCollisionFilterData QueryFilterIn,
+	const Chaos::Filter::FShapeFilterData& ShapeFilterDataIn,
+	const Chaos::Filter::FInstanceData& ShapeInstanceDataIn,
 	const FTransform& WorldTransform,
 	float CollisionParticlesPerObjectFraction)
 {
@@ -390,10 +390,10 @@ void SetImplicitToPTParticles(Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3>* H
 	}
 	else
 	{
-		const Chaos::Filter::FCombinedShapeFilterData CombinedFilterData = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryFilterIn, SimFilterIn);
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Handle->ShapesArray())
 		{
-			Shape->SetCombinedShapeFilterData(CombinedFilterData);
+			Shape->SetShapeFilterData(ShapeFilterDataIn);
+			Shape->SetFilterInstanceData(ShapeInstanceDataIn);
 		}
 	}
 }
@@ -404,8 +404,8 @@ void PopulateSimulatedParticle(
 	const FSharedSimulationParameters& SharedParams,
 	const FCollisionStructureManager::FSimplicial* Simplicial,
 	Chaos::FImplicitObjectPtr Implicit,
-	const FCollisionFilterData SimFilterIn,
-	const FCollisionFilterData QueryFilterIn,
+	const Chaos::Filter::FShapeFilterData& ShapeFilterDataIn,
+	const Chaos::Filter::FInstanceData& ShapeInstanceDataIn,
 	Chaos::FReal MassIn,
 	Chaos::TVec3<Chaos::FRealSingle> InertiaTensorVec,
 	const FTransform& WorldTransform, 
@@ -463,7 +463,7 @@ void PopulateSimulatedParticle(
 
 	Handle->SetCollisionGroup(CollisionGroup);
 
-	SetImplicitToPTParticles(Handle, SharedParams, Simplicial, Implicit, SimFilterIn, QueryFilterIn, WorldTransform, CollisionParticlesPerObjectFraction);
+	SetImplicitToPTParticles(Handle, SharedParams, Simplicial, Implicit, ShapeFilterDataIn, ShapeInstanceDataIn, WorldTransform, CollisionParticlesPerObjectFraction);
 
 	//
 	//  Manage Object State
@@ -516,14 +516,16 @@ FGeometryCollectionPhysicsProxy::FGeometryCollectionPhysicsProxy(
 	, IsObjectLoading(true)
 	, IsObjectDeleting(false)
 	, bSkipChildToParentUpdateWhenInClusterUnion(false)
-	, SimFilter(InSimFilter)
-	, QueryFilter(InQueryFilter)
 	, PhysicsThreadCollection(Parameters.RestCollectionShared)
 	, GameThreadCollection(GameThreadCollectionIn)
 #if WITH_EDITORONLY_DATA
 	, CollectorGuid(InCollectorGuid)
 #endif
 {
+	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InQueryFilter, InSimFilter);
+	ShapeFilterData = CombinedShapeFilter.GetShapeFilterData();
+	ShapeInstanceData = CombinedShapeFilter.GetInstanceData();
+
 	// We rely on a guarded buffer.
 	check(BufferMode == Chaos::EMultiBufferMode::TripleGuarded);
 	InterpolationData = MakeUnique<FProxyInterpolationBase>();
@@ -552,8 +554,46 @@ FGeometryCollectionPhysicsProxy::FGeometryCollectionPhysicsProxy(
 	, IsObjectLoading(true)
 	, IsObjectDeleting(false)
 	, bSkipChildToParentUpdateWhenInClusterUnion(false)
-	, SimFilter(InSimFilter)
-	, QueryFilter(InQueryFilter)
+	, PhysicsThreadCollection(Parameters.RestCollectionShared)
+	, GameThreadCollection(GameThreadCollectionSharedRefIn.Get())
+	, GameThreadCollectionSharedPtr(GameThreadCollectionSharedRefIn.ToSharedPtr())
+#if WITH_EDITORONLY_DATA
+	, CollectorGuid(InCollectorGuid)
+#endif
+{
+	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InQueryFilter, InSimFilter);
+	ShapeFilterData = CombinedShapeFilter.GetShapeFilterData();
+	ShapeInstanceData = CombinedShapeFilter.GetInstanceData();
+
+	// We rely on a guarded buffer.
+	check(BufferMode == Chaos::EMultiBufferMode::TripleGuarded);
+	InterpolationData = MakeUnique<FProxyInterpolationBase>();
+}
+
+FGeometryCollectionPhysicsProxy::FGeometryCollectionPhysicsProxy(
+	UObject* InOwner,
+	TSharedRef<FGeometryDynamicCollection> GameThreadCollectionSharedRefIn,
+	const FSimulationParameters& SimulationParameters,
+	const Chaos::Filter::FShapeFilterData& InShapeFilterData,
+	const Chaos::Filter::FInstanceData& InShapeInstanceData,
+	FGuid InCollectorGuid,
+	const Chaos::EMultiBufferMode BufferMode)
+	: Base(InOwner)
+	, Parameters(SimulationParameters)
+	, WorldTransform_External(FTransform::Identity)
+	, NumTransforms(INDEX_NONE)
+	, NumEffectiveParticles(INDEX_NONE)
+	, BaseParticleIndex(INDEX_NONE)
+	, CollisionParticlesPerObjectFraction(CollisionParticlesPerObjectFractionDefault)
+	, bIsGameThreadWorldTransformDirty(false)
+	, bHasBuiltGeometryOnPT(false)
+	, bHasBuiltGeometryOnGT(false)
+	, IsObjectDynamic(false)
+	, IsObjectLoading(true)
+	, IsObjectDeleting(false)
+	, bSkipChildToParentUpdateWhenInClusterUnion(false)
+	, ShapeFilterData(InShapeFilterData)
+	, ShapeInstanceData(InShapeInstanceData)
 	, PhysicsThreadCollection(Parameters.RestCollectionShared)
 	, GameThreadCollection(GameThreadCollectionSharedRefIn.Get())
 	, GameThreadCollectionSharedPtr(GameThreadCollectionSharedRefIn.ToSharedPtr())
@@ -966,8 +1006,8 @@ void FGeometryCollectionPhysicsProxy::CreateGTParticles(TManagedArray<Chaos::FIm
 			for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ++ShapeIndex)
 			{
 				Chaos::FPerShapeData* Shape = Shapes[ShapeIndex].Get();
-				const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(QueryFilter, SimFilter);
-				Shape->SetCombinedShapeFilterData(CombinedShapeFilter);
+				Shape->SetShapeFilterData(ShapeFilterData);
+				Shape->SetFilterInstanceData(ShapeInstanceData);
 				Shape->SetProxy(this);
 				Shape->SetMaterial(Parameters.PhysicalMaterialHandle);
 			}
@@ -1330,8 +1370,8 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 					Parameters.Shared,
 					Simplicials? (*Simplicials)[TransformGroupIndex].Get(): nullptr,
 					bUseImplicit? (*Implicits)[TransformGroupIndex] : nullptr,
-					SimFilter,
-					QueryFilter,
+					ShapeFilterData,
+					ShapeInstanceData,
 					ScaledMass,
 					ScaledInertia,
 					Transforms[TransformGroupIndex],
@@ -1775,7 +1815,7 @@ void FGeometryCollectionPhysicsProxy::CreateChildrenGeometry_Internal()
 					{
 						const FTransform WorldTransform = MassToLocal[TransformIndex] * Transform[TransformIndex] * Parameters.WorldTransform;
 						const FCollisionStructureManager::FSimplicial* Simplicial = Simplicials ? (*Simplicials)[TransformIndex].Get() : nullptr;
-						SetImplicitToPTParticles(Handle, Parameters.Shared, Simplicial, Implicits? (*Implicits)[TransformIndex]: nullptr, SimFilter, QueryFilter, WorldTransform, CollisionParticlesPerObjectFraction);
+						SetImplicitToPTParticles(Handle, Parameters.Shared, Simplicial, Implicits? (*Implicits)[TransformIndex]: nullptr, ShapeFilterData, ShapeInstanceData, WorldTransform, CollisionParticlesPerObjectFraction);
 						check(Handle->GetGeometry() != nullptr);
 					}
 				}
@@ -2014,8 +2054,8 @@ Chaos::TPBDGeometryCollectionParticleHandle<Chaos::FReal, 3>* FGeometryCollectio
 		Parameters.Shared,
 		Simplicials? (*Simplicials)[CollectionClusterIndex].Get(): nullptr,
 		bUseImplicit? (*Implicits)[CollectionClusterIndex] : nullptr,
-		SimFilter,
-		QueryFilter,
+		ShapeFilterData, 
+		ShapeInstanceData, 
 		Mass,
 		Inertia,
 		ParticleTM,
@@ -2152,8 +2192,8 @@ FGeometryCollectionPhysicsProxy::BuildClusters_Internal(
 		Parameters.Shared, 
 		nullptr, // CollisionParticles is optionally set from CreateClusterParticle()
 		nullptr, // Parent->Geometry() ? Parent->Geometry() : Implicits[CollectionClusterIndex], 
-		SimFilter,
-		QueryFilter,
+		ShapeFilterData, 
+		ShapeInstanceData, 
 		ScaledMass,
 		ScaledInertia,
 		ParticleTM, 
@@ -4810,7 +4850,8 @@ void FGeometryCollectionPhysicsProxy::SetFilterData_Internal(const Chaos::Filter
 {
 	using namespace Chaos;
 
-	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(NewShapeFilter, Parameters.QueryFilterData, Parameters.SimulationFilterData);
+	Parameters.ShapeFilterData = NewShapeFilter.GetShapeFilterData();
+	Parameters.ShapeInstanceData = NewShapeFilter.GetInstanceData();
 
 	TArray<FClusterHandle*> ProcessedInternalClusters;
 	if (Chaos::FPhysicsSolver* RigidSolver = GetSolver<Chaos::FPhysicsSolver>())
@@ -4877,7 +4918,7 @@ void FGeometryCollectionPhysicsProxy::SetPerParticleFilterData_Internal(const TA
 					check(Object != nullptr);
 					TArrayView<Chaos::FPhysicsObjectHandle> ParticleView{ &Object, 1 };
 					Interface.UpdateShapeCollisionFlags(ParticleView, Data.bSimEnabled, Data.bQueryEnabled);
-					Interface.UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(Data.QueryFilter, Data.SimFilter));
+					Interface.UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FCombinedShapeFilterData(Data.ShapeFilterData, Data.FilterInstanceData));
 					// todo(chaos): It's not ideal but the geometry collection needs to request the cluster union update its
 					// cached shape data if the particle is in a cluster union. This is because we don't share shape
 					// data between the GC shapes and the cluster union shapes.
@@ -5615,8 +5656,8 @@ void FGeometryCollectionPhysicsProxy::InitializeSharedCollisionStructures(
  					SharedParams, 
  					CollectionSimplicials[TransformGroupIndex].Get(),
  					CollectionImplicits[TransformGroupIndex],
- 					FCollisionFilterData(),		// SimFilter
- 					FCollisionFilterData(),		// QueryFilter
+ 					Chaos::Filter::FShapeFilterData(),
+ 					Chaos::Filter::FInstanceData(),
  					CollectionMass[TransformGroupIndex],
  					CollectionInertiaTensor[TransformGroupIndex], 
 					CollectionSpaceParticleTransform,

@@ -1694,8 +1694,8 @@ private:
 
 	uint32 NavmeshInvalidationTimeSliceIndex;
 
-	FCollisionFilterData InitialSimFilter;
-	FCollisionFilterData InitialQueryFilter;
+	Chaos::Filter::FShapeFilterData InitialShapeFilterData;
+	Chaos::Filter::FInstanceData InitialFilterInstanceData;
 	float CurrentCacheTime;
 	FChaosUserData PhysicsUserData;
 

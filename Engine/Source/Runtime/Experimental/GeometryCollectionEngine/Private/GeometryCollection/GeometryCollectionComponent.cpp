@@ -3986,7 +3986,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FRuntimeDataCollector::GetInstance().RemoveCollector(CollectorGuid);
 	}
 #endif
-	PhysicsProxy = new FGeometryCollectionPhysicsProxy(this, DynamicCollection.ToSharedRef(), SimulationParameters, InitialSimFilter, InitialQueryFilter, CollectorGuid);
+	PhysicsProxy = new FGeometryCollectionPhysicsProxy(this, DynamicCollection.ToSharedRef(), SimulationParameters, InitialShapeFilterData, InitialFilterInstanceData, CollectorGuid);
 
 	PhysicsProxy->SetPostPhysicsSyncCallback(
 		[WeakThis = MakeWeakObjectPtr(this)]()
@@ -4803,8 +4803,8 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 
 		if (ProfileName == DefaultCollisionProfileName)
 		{
-			Cache.QueryFilter = InitialQueryFilter;
-			Cache.SimFilter = InitialSimFilter;
+			Cache.ShapeFilterData = InitialShapeFilterData;
+			Cache.FilterInstanceData = InitialFilterInstanceData;
 
 			Cache.bQueryEnabled = true;
 			Cache.bSimEnabled = true;
@@ -4826,8 +4826,8 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 			FilterBuilder.SetFlags(Chaos::EFilterFlags::CCD, BodyInstance.bUseCCD);
 			FilterBuilder.SetFlags(Chaos::EFilterFlags::ContactNotify, bNotifyCollisions || bNotifyGlobalCollisions);
 
-			const Chaos::Filter::FCombinedShapeFilterData CombinedFilter(FilterBuilder.BuildShapeFilterData(), FilterBuilder.BuildInstanceData());
-			Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedFilter, Cache.QueryFilter, Cache.SimFilter);
+			Cache.FilterInstanceData = FilterBuilder.BuildInstanceData();
+			Cache.ShapeFilterData = FilterBuilder.BuildShapeFilterData();
 		
 			Cache.bQueryEnabled = CollisionEnabledHasQuery(Template.CollisionEnabled);
 			Cache.bSimEnabled = CollisionEnabledHasPhysics(Template.CollisionEnabled);
@@ -4881,7 +4881,7 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 
 				// Need to update on the GT too (physics proxy will just enqueue to do it on the PT) or else the changes won't take effect for GT SQ queries.
 				Interface->UpdateShapeCollisionFlags(ParticleView, ParticleData.bSimEnabled, ParticleData.bQueryEnabled);
-				Interface->UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(ParticleData.QueryFilter, ParticleData.SimFilter));
+				Interface->UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FCombinedShapeFilterData(ParticleData.ShapeFilterData, ParticleData.FilterInstanceData));
 			}
 		}
 	}
@@ -4977,7 +4977,7 @@ void UGeometryCollectionComponent::SetCollisionObjectType(ECollisionChannel Chan
 	// Update filters stored on proxy
 	if (PhysicsProxy)
 	{
-		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InitialQueryFilter, InitialSimFilter));
+		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FCombinedShapeFilterData(InitialShapeFilterData, InitialFilterInstanceData));
 	}
 }
 
@@ -4986,13 +4986,13 @@ void UGeometryCollectionComponent::OnActorEnableCollisionChanged()
 	// Update filters on BI
 	BodyInstance.UpdatePhysicsFilterData();
 
-	// Update InitialSimFilter and InitialQueryFilter
+	// Update Shape Filter and Instance data
 	BuildInitialFilterData();
 
 	// Update filters stored on proxy
 	if (PhysicsProxy)
 	{
-		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InitialQueryFilter, InitialSimFilter));
+		PhysicsProxy->UpdateFilterData_External(Chaos::Filter::FCombinedShapeFilterData(InitialShapeFilterData, InitialFilterInstanceData));
 	}
 
 }
@@ -5000,21 +5000,19 @@ void UGeometryCollectionComponent::OnActorEnableCollisionChanged()
 void UGeometryCollectionComponent::BuildInitialFilterData()
 {
 	FBodyCollisionFilterData FilterData;
-	FMaskFilter FilterMask = BodyInstance.GetMaskFilter();
 	BodyInstance.BuildBodyFilterData(FilterData);
-
-	Chaos::Filter::FCombinedShapeFilterData CombinedFilter(FilterData.SimpleShapeFilterData, FilterData.FilterInstanceData);
-	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedFilter, InitialQueryFilter, InitialSimFilter);
-
+	
+	FPhysicsFilterBuilder Builder(FilterData.SimpleShapeFilterData, FilterData.FilterInstanceData);
 	// Enable for complex and simple (no dual representation currently like other meshes)
-	InitialQueryFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
-	InitialSimFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
-
+	Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision | Chaos::EFilterFlags::ComplexCollision, true);	
+	// Should this actually clear the flag if the body is true but the geometry component is false?
 	if (bNotifyCollisions || bNotifyGlobalCollisions)
 	{
-		InitialQueryFilter.Word3 |= EPDF_ContactNotify;
-		InitialSimFilter.Word3 |= EPDF_ContactNotify;
+		Builder.SetFlags(Chaos::EFilterFlags::ContactNotify, true);
 	}
+
+	InitialFilterInstanceData = Builder.BuildInstanceData();
+	InitialShapeFilterData = Builder.BuildShapeFilterData();
 }
 
 void UGeometryCollectionComponent::ApplyAssetDefaults()
