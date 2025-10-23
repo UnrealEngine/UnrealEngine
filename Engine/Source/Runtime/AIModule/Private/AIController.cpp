@@ -540,22 +540,22 @@ void AAIController::OnPossess(APawn* InPawn)
 
 void AAIController::OnUnPossess()
 {
-	APawn* CurrentPawn = GetPawn();
+	const bool bGameplayTaskCleanupRequired = (CachedGameplayTasksComponent && (CachedGameplayTasksComponent->GetOwner() == GetPawn()));
+
+	// End all tasks owned by the controller before calling OnUnPossess on the base class
+	// since those tasks might require access to the pawn's associated controller to exit properly.
+	// Also called before cleaning up the BrainComponent
+	// since it might need to update its resource lock (see OnGameplayTaskResourcesClaimed)
+	if (bGameplayTaskCleanupRequired)
+	{
+		CachedGameplayTasksComponent->EndAllResourceConsumingTasksOwnedBy(*this);
+	}
 
 	Super::OnUnPossess();
 
 	if (PathFollowingComponent)
 	{
 		PathFollowingComponent->Cleanup();
-	}
-
-	const bool bGameplayTaskCleanupRequired = (CachedGameplayTasksComponent && (CachedGameplayTasksComponent->GetOwner() == CurrentPawn));
-
-	// End all tasks owned by the controller before cleaning up the BrainComponent
-	// since it might need to update its resource lock (see OnGameplayTaskResourcesClaimed)
-	if (bGameplayTaskCleanupRequired)
-	{
-		CachedGameplayTasksComponent->EndAllResourceConsumingTasksOwnedBy(*this);
 	}
 
 	if (bStopAILogicOnUnposses)
