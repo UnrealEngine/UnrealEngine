@@ -25,8 +25,17 @@ inline void VRestValue::SetTrailed(FAllocationContext Context, VValue NewValue)
 	Value.SetTrailed(Context, NewValue);
 }
 
-template <typename FunctionType>
-bool FRefAwaiterHeader::AnyOf(const TSet<FRefAwaiter>& Set, FunctionType F) const
+template <typename UnaryFunction>
+void FRefAwaiterHeader::ForEach(const TSet<FRefAwaiter>& Set, UnaryFunction F) const
+{
+	for (FSetElementId I = Next; I.IsValidId(); I = Set.Get(I).Next)
+	{
+		F(Set[I]);
+	}
+}
+
+template <typename UnaryFunction>
+bool FRefAwaiterHeader::AnyOf(const TSet<FRefAwaiter>& Set, UnaryFunction F) const
 {
 	TArray<FSetElementId> ElementIds;
 	ElementIds.Reserve(Set.Num());
@@ -58,16 +67,25 @@ inline uint32 GetTypeHash(const FRefAwaiter& Arg)
 }
 
 template <typename UnaryFunction>
-inline bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
+void VRefRareData::ForEachAwaitTask(UnaryFunction F) const
+{
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+	AwaiterHeader.ForEach(AwaiterBuffer, [&](const FRefAwaiter& Awaiter) {
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		if (ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC))
+		{
+			F(*Awaiter.Task);
+		}
+	});
+}
+
+template <typename UnaryFunction>
+bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return AwaiterHeader.AnyOf(AwaiterBuffer, [&](const FRefAwaiter& Awaiter) {
 		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-		if (!ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC))
-		{
-			return false;
-		}
-		return F(*Awaiter.Task);
+		return ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC) && F(*Awaiter.Task);
 	});
 }
 

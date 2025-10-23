@@ -1873,19 +1873,18 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			return true;
 		}
-		bool bRuntimeError = CurrentBatchedRefs.AnyOf([&](VRef& BatchedRef) {
-			return BatchedRef.AnyAwaitTask([&](VTask& AwaitTask) {
-				return !SignalAwaiter(
-					VValue::EffectDoneMarker(),
-					GetFailureContext,
-					CurrentTask,
-					AwaitTask,
-					&CurrentBatchedRefs);
+		TSet<VTask*> AwaitTasks;
+		CurrentBatchedRefs.ForEach([&](VRef& BatchedRef) {
+			BatchedRef.ForEachAwaitTask([&](VTask& AwaitTask) {
+				AwaitTasks.Add(&AwaitTask);
 			});
 		});
-		if (bRuntimeError)
+		for (VTask* AwaitTask : AwaitTasks)
 		{
-			return false;
+			if (!SignalAwaiter(VValue::EffectDoneMarker(), GetFailureContext, CurrentTask, *AwaitTask, &CurrentBatchedRefs))
+			{
+				return false;
+			}
 		}
 		CurrentBatchedRefs.Reset(Context);
 		return true;

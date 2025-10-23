@@ -22,9 +22,13 @@ struct FRefAwaiterHeader
 	FSetElementId Prev;
 	FSetElementId Next;
 
+	// Non-reentrant
+	template <typename UnaryFunction>
+	void ForEach(const TSet<FRefAwaiter>&, UnaryFunction) const;
+
 	// Reentrant
-	template <typename FunctionType>
-	bool AnyOf(const TSet<FRefAwaiter>&, FunctionType) const;
+	template <typename UnaryFunction>
+	bool AnyOf(const TSet<FRefAwaiter>&, UnaryFunction) const;
 };
 
 struct FRefAwaiter : FRefAwaiterHeader
@@ -82,6 +86,9 @@ struct VRefRareData : VCell
 	void SetLiveTask(FAllocationContext, VTask*);
 
 	void AddAwaitTask(FAccessContext, VTask&, const FOp&);
+
+	template <typename UnaryFunction>
+	void ForEachAwaitTask(UnaryFunction) const;
 
 	template <typename UnaryFunction>
 	bool AnyAwaitTask(UnaryFunction) const;
@@ -151,6 +158,15 @@ struct VRef : VHeapValue
 	void SetLiveTask(FAllocationContext, VTask*);
 
 	void AddAwaitTask(FAllocationContext, VTask&, const FOp&);
+
+	template <typename UnaryFunction>
+	void ForEachAwaitTask(UnaryFunction F) const
+	{
+		if (RareData)
+		{
+			RareData->ForEachAwaitTask(F);
+		}
+	}
 
 	template <typename UnaryFunction>
 	bool AnyAwaitTask(UnaryFunction F) const
@@ -235,7 +251,16 @@ struct VBatchedRefs : VHeapValue
 	}
 
 	template <typename UnaryFunction>
-	bool AnyOf(UnaryFunction F)
+	void ForEach(UnaryFunction F) const
+	{
+		for (VValue RefValue : *BatchedRefs)
+		{
+			F(RefValue.StaticCast<VRef>());
+		}
+	}
+
+	template <typename UnaryFunction>
+	bool AnyOf(UnaryFunction F) const
 	{
 		for (VValue RefValue : *BatchedRefs)
 		{
