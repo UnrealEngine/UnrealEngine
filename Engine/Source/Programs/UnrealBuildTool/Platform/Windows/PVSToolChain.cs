@@ -13,6 +13,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Serialization;
 using UnrealBuildBase;
 
@@ -176,7 +177,8 @@ namespace UnrealBuildTool
 				{
 					XmlSerializer Serializer = new(typeof(PVSApplicationSettings));
 					using FileStream Stream = new(SettingsPath.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
-					return (PVSApplicationSettings?)Serializer.Deserialize(Stream);
+					using XmlReader XmlReader = XmlReader.Create(Stream);
+					return (PVSApplicationSettings?)Serializer.Deserialize(XmlReader);
 				}
 				catch (Exception Ex)
 				{

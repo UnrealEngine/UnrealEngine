@@ -9,6 +9,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -842,7 +843,8 @@ namespace UnrealBuildTool
 				Serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
 
 				// Create an object graph from the XML data
-				Instance = (T)Serialiser.Deserialize(XmlStream)!;
+				using XmlReader XmlReader = XmlReader.Create(XmlStream);
+				Instance = (T)Serialiser.Deserialize(XmlReader)!;
 			}
 			catch (Exception E)
 			{
