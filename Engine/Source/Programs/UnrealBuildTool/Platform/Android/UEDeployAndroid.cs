@@ -6299,7 +6299,9 @@ popd
 				return "badpath";
 			}
 
+#pragma warning disable CA5351 // Not used for cryptography, would be disruptive to users to change hash algo
 			MD5 md5 = MD5.Create();
+#pragma warning restore CA5351
 			byte[]? TotalHashBytes = null;
 
 			string[] SourceFiles = Directory.GetFiles(SourceDirectory, "*.*", SearchOption.AllDirectories);
