@@ -2176,7 +2176,15 @@ EMontageSubStepResult FMontageSubStepper::Advance(float& InOut_P_Original, const
 		bPlayingForward = (DeltaMove >= 0.f);
 		TimeStretchMarkerIndex = INDEX_NONE;
 	}
-	else 
+	else if (MontageInstance->OnComputeDeltaFrameTime.IsBound())
+	{
+		// Note that the compute delta frame time ignores play rate, at least for now.
+		DeltaMove = MontageInstance->OnComputeDeltaFrameTime.Execute(MontageInstance->GetInstanceID(), InOut_P_Original, TimeRemaining);
+		// we only set playrate for a sign check later, otherwise unused.
+		PlayRate = DeltaMove / TimeRemaining;
+		bPlayingForward = (DeltaMove >= 0.f); // *could* go backwards a bit. since music clock is not purely coupled with gameclock. 
+	}
+	else
 	{
 		PlayRate = MontageInstance->PlayRate * Montage->RateScale;
 

@@ -203,6 +203,14 @@ DECLARE_DELEGATE_OneParam(FOnMontageBlendedInEnded, class UAnimMontage*)
  */
 DECLARE_DELEGATE_ThreeParams( FOnMontageSectionChanged, class UAnimMontage*, FName /*SectionName*/ , bool /*bInterrupted*/)
 
+/* Delegate allows a c++ client to get a callback when it's time to advance the montage frame time.
+ * It then returns the DeltaTime to use. Currently used to drive montages according to a music clock timeline
+ * rather than advancing through world time. Note that playrate both at the montage and segment level
+ * are basically ignored by this system, because the current use does not require it.
+ */
+// Experimental 5.8, FComputeDeltaFrameTime is experimental, and may change in the future.
+DECLARE_DELEGATE_RetVal_ThreeParams(float, FComputeDeltaFrameTime, int32 /*InstanceId*/, float /*CurrentTime*/, float /*DeltaTime*/)
+
 /**
 	Helper struct to sub step through Montages when advancing time.
 	These require stopping at sections and branching points to potential jumps and loops.
@@ -346,7 +354,10 @@ struct FAnimMontageInstance
 	FOnMontageBlendingOutStarted OnMontageBlendingOutStarted;
 	FOnMontageBlendedInEnded OnMontageBlendedInEnded;
 	FOnMontageSectionChanged OnMontageSectionChanged;
-	
+
+	UE_EXPERIMENTAL(5.8, "FComputeDeltaFrameTime is experimental, and may change in the future.")
+	FComputeDeltaFrameTime OnComputeDeltaFrameTime;
+
 	UPROPERTY()
 	bool bPlaying;
 

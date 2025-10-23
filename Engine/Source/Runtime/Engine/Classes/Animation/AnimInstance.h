@@ -78,6 +78,9 @@ DECLARE_DELEGATE_TwoParams(FOnMontageBlendingOutStarted, UAnimMontage*, bool /*b
 DECLARE_DELEGATE_OneParam(FOnMontageBlendedInEnded, UAnimMontage*)
 DECLARE_DELEGATE_ThreeParams(FOnMontageSectionChanged, UAnimMontage*, FName /*SectionName*/ , bool /*bLooped*/)
 
+// Experimental 5.8, FComputeDeltaFrameTime is experimental, and may change in the future.
+DECLARE_DELEGATE_RetVal_ThreeParams(float, FComputeDeltaFrameTime, int32 /*InstanceId*/, float /*CurrentTime*/, float /*DeltaTime*/)
+
 /**
 * Delegate for when Montage is started
 */
@@ -789,6 +792,10 @@ public:
 	If Montage reference is NULL, it will pick the first active montage found. */
 	ENGINE_API FOnMontageBlendingOutStarted* Montage_GetBlendingOutDelegate(UAnimMontage* Montage = NULL);
 
+	/**  Experimental: Returns the delegate if Montage is found, otherwise returns first one found */
+	UE_EXPERIMENTAL(5.8, "Experimental custom way to drive the montage frame time forward, API may change in the future")
+	ENGINE_API FComputeDeltaFrameTime* Montage_GetComputeFrameDeltaTimeDelegate(const UAnimMontage* Montage = nullptr);
+	
 	ENGINE_API void Montage_SetSectionChangedDelegate(FOnMontageSectionChanged& InOnMontageSectionChanged, UAnimMontage* Montage = NULL);
 	
 	/** Get pointer to SectionChanged delegate for Montage.
