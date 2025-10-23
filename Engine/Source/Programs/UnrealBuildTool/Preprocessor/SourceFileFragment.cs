@@ -8,7 +8,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Represents an fragment of a source file consisting of a sequence of includes followed by some arbitrary directives or source code.
 	/// </summary>
-	[Serializable]
 	class SourceFileFragment
 	{
 		/// <summary>

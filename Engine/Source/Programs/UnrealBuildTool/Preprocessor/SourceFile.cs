@@ -12,7 +12,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Encapsulates metadata for a C++ source file
 	/// </summary>
-	[Serializable]
 	class SourceFile
 	{
 		/// <summary>
