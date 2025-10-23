@@ -15,5 +15,7 @@ namespace Metasound
 		extern const FText METASOUNDFRONTEND_API Inputs;
 		extern const FText METASOUNDFRONTEND_API Outputs;
 		extern const FText METASOUNDFRONTEND_API Variables;
+		extern const FText METASOUNDFRONTEND_API Favorites;
+		extern const FText METASOUNDFRONTEND_API Recents;
 	} // namespace NodeCategories
 } // namespace Metasound

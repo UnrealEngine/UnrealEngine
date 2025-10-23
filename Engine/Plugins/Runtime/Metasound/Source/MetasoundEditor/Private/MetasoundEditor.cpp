@@ -366,6 +366,8 @@ namespace Metasound
 
 				if (UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(GraphMember.Get()))
 				{
+					GetMutableDefault<UMetasoundEditorSettings>()->AddRecentlyUsedMetaSoundsGraphAction(GraphMember->GetMemberID().ToString());
+					
 					const FScopedTransaction Transaction(LOCTEXT("DropAddNewInputNode", "Drop New MetaSound Input Node"));
 					ParentMetaSound.Modify();
 					MetasoundGraph->Modify();
@@ -388,6 +390,10 @@ namespace Metasound
 
 				if (UMetasoundEditorGraphOutput* Output = Cast<UMetasoundEditorGraphOutput>(GraphMember.Get()))
 				{
+					// Note: Purposedly not registering Output nodes usage into Recently Used nodes.
+					// Indeed, once placed in a graph, they don't appear in the graph action menu anymore, so they would be hidden in the
+					// Recently Used list too anyway.
+					
 					TArray<UMetasoundEditorGraphMemberNode*> Nodes = Output->GetNodes();
 					if (Nodes.IsEmpty())
 					{
@@ -425,6 +431,8 @@ namespace Metasound
 
 				if (UMetasoundEditorGraphVariable* Variable = Cast<UMetasoundEditorGraphVariable>(GraphMember.Get()))
 				{
+					GetMutableDefault<UMetasoundEditorSettings>()->AddRecentlyUsedMetaSoundsGraphAction(GraphMember->GetMemberID().ToString());
+					
 					const FScopedTransaction Transaction(LOCTEXT("DropAddNewVariableNode", "Drop New MetaSound Variable Node"));
 					ParentMetaSound.Modify();
 					MetasoundGraph->Modify();
@@ -597,7 +605,7 @@ namespace Metasound
 							{
 								bDropTargetValid = true;
 
-								Style::GetSlateBrushSafe("MetasoundEditor.Graph.Node.Class.Input");
+								PrimarySymbol = &Style::GetSlateBrushSafe("MetasoundEditor.Graph.Node.Class.Input");
 								SecondarySymbol = nullptr;
 
 								UEdGraphPin* PinUnderCursor = GetHoveredPin();

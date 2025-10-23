@@ -8,12 +8,10 @@
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "Editor/EditorEngine.h"
-#include "Engine/Selection.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditor.h"
 #include "GraphEditorActions.h"
-#include "GraphEditorSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Layout/SlateRect.h"
 #include "Metasound.h"
@@ -22,7 +20,6 @@
 #include "MetasoundAssetManager.h"
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundBuilderSubsystem.h"
-#include "MetasoundDataReference.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditor.h"
@@ -32,32 +29,22 @@
 #include "MetasoundEditorGraphCommentNode.h"
 #include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorGraphNode.h"
-#include "MetasoundEditorGraphValidation.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendGraphLinter.h"
-#include "MetasoundFrontendNodesCategories.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
-#include "MetasoundFrontendRegistries.h"
+#include "MetasoundFrontendNodesCategories.h"
 #include "MetasoundFrontendRegistryContainer.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLiteral.h"
-#include "MetasoundNodeInterface.h"
-#include "MetasoundStandardNodesCategories.h"
-#include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundUObjectRegistry.h"
-#include "MetasoundVariableNodes.h"
-#include "MetasoundVertex.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateAudioAnalyzer.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateReroute.h"
 #include "ScopedTransaction.h"
 #include "Settings/EditorStyleSettings.h"
-#include "Styling/SlateStyleRegistry.h"
-#include "Toolkits/ToolkitManager.h"
 #include "ToolMenus.h"
-#include "UObject/NoExportTypes.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 
@@ -68,6 +55,11 @@
 
 namespace Metasound::Editor
 {
+	// If this fires (very unlikely), find usages on the Common category, and make sure those actions have their Grouping set to a larger number than
+	// Recent + UMetasoundEditorSettings::MaxRecentEntriesEver.
+	static_assert(static_cast<int32>(EPrimaryContextGroup::Common) - static_cast<int32>(EPrimaryContextGroup::Recents) > UMetasoundEditorSettings::MaxRecentEntriesEver,
+		"Common graph actions could be going under the most recently used actions!");
+
 	const FText& GetContextGroupDisplayName(EPrimaryContextGroup InContextGroup)
 	{
 		switch (InContextGroup)
@@ -90,12 +82,30 @@ namespace Metasound::Editor
 			case EPrimaryContextGroup::Variables:
 				return NodeCategories::Variables;
 
+			case EPrimaryContextGroup::Favorites:
+				return NodeCategories::Favorites;
+
+			case EPrimaryContextGroup::Recents:
+				return NodeCategories::Recents;
+
 			case EPrimaryContextGroup::Common:
 			default:
 			{
 				return FText::GetEmpty();
 			}
 		}
+	}
+
+	template<typename TAction UE_REQUIRES(TIsDerivedFrom<TAction, FMetasoundGraphSchemaAction_NewVariableNode>::Value)>
+	TSharedPtr<TAction> MakeVariableAction(const FText& InCategory, int32 Grouping, const FText& InDisplayName, FGuid InVariableID, const FText& InToolTip)
+	{
+		TSharedPtr<TAction> NewAction = MakeShared<TAction>(
+			InCategory,
+			InDisplayName,
+			InVariableID,
+			InToolTip);
+		NewAction->Grouping = Grouping;
+		return NewAction;
 	}
 
 	namespace SchemaPrivate
@@ -241,6 +251,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			using namespace Editor;
 			using namespace Frontend;
 
+			const UMetasoundEditorSettings* Settings = GetDefault<UMetasoundEditorSettings>();
+
 			for (const FConstNodeHandle& NodeHandle : InQuery.NodeHandles)
 			{
 				if (!InQuery.Filter || InQuery.Filter(NodeHandle))
@@ -253,6 +265,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const FText DisplayName = FText::Format(InQuery.DisplayNameFormat, NodeDisplayName);
 					TSharedPtr<TAction> NewNodeAction = MakeShared<TAction>(GroupName, DisplayName, NodeHandle->GetID(), Tooltip, InQuery.ContextGroup);
 					InQuery.ActionMenuBuilder.AddAction(NewNodeAction);
+
+					{
+						const FString Key = NewNodeAction->GetUniqueStableFavoriteKey();
+						const int32 RecentIndex = Settings->FindRecentlyUsedMetaSoundsGraphAction(Key);
+						if (RecentIndex != INDEX_NONE)
+						{
+							TSharedPtr<TAction> NewRecentAction = MakeShared<TAction>(
+								NodeCategories::Recents,
+								DisplayName,
+								NodeHandle->GetID(),
+								Tooltip,
+								EPrimaryContextGroup::Recents);
+							NewRecentAction->Grouping = static_cast<int32>(EPrimaryContextGroup::Recents) + RecentIndex;
+							InQuery.ActionMenuBuilder.AddAction(NewRecentAction);
+						}
+
+						if (Settings->IsFavoriteMetaSoundsGraphAction(Key))
+						{
+							TSharedPtr<TAction> NewFavAction = MakeShared<TAction>(
+								FText::FormatOrdered(INVTEXT("{0}|{1}"), NodeCategories::Favorites, GroupName),
+								DisplayName,
+								NodeHandle->GetID(),
+								Tooltip,
+								EPrimaryContextGroup::Favorites);
+							InQuery.ActionMenuBuilder.AddAction(NewFavAction);
+						}
+					}
 				}
 			}
 		}
@@ -882,6 +921,11 @@ const FLinearColor& FMetasoundGraphSchemaAction_NewNode::GetIconColor() const
 	}
 
 	return Super::GetIconColor();
+}
+
+FString FMetasoundGraphSchemaAction_NewNode::GetUniqueStableFavoriteKey() const
+{
+	return QueryResult->GetAssetKey().ClassName.ToString();
 }
 
 UEdGraphNode* FMetasoundGraphSchemaAction_NewNode::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode /* = true */)
@@ -2158,6 +2202,27 @@ FText UMetasoundEditorGraphSchema::GetPinDisplayName(const UEdGraphPin* Pin) con
 	return Super::GetPinDisplayName(Pin);
 }
 
+float UMetasoundEditorGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms,
+	const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const
+{
+	using namespace Metasound::Editor;
+
+	// Search will surface results following the priority order of EPrimaryContextGroup (highest value == highest priority)
+	// Then, for items having the same priority order, we offset their weight by their actual lexical match (BaseWeight)
+	// Exception for Recently Used section: their priority order (before BaseWeight offset) is such that more recently used items have higher prio
+	
+	const float BaseWeight = Super::GetActionFilteredWeight(InCurrentAction, InFilterTerms, InSanitizedFilterTerms, DraggedFromPins);
+	if (static_cast<int32>(EPrimaryContextGroup::Recents) <= InCurrentAction.GetGrouping() && InCurrentAction.GetGrouping() < static_cast<int32>(EPrimaryContextGroup::Common))
+	{
+		// Highest weight matches for Recent actions should follow most recently used order
+		constexpr int32 RecentsOffset = static_cast<int32>(EPrimaryContextGroup::Recents);
+		return BaseWeight + RecentsOffset * 100000.0f + (InCurrentAction.GetGrouping() - RecentsOffset) * 10000.0f;
+	}
+	
+	// Highest weight matches should follow the display order of their categories
+	return BaseWeight + InCurrentAction.GetGrouping() * 100000.0f;
+}
+
 FLinearColor UMetasoundEditorGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
 	return Metasound::Editor::FGraphBuilder::GetPinCategoryColor(PinType);
@@ -2590,6 +2655,8 @@ void UMetasoundEditorGraphSchema::GetFunctionActions(FGraphActionMenuBuilder& Ac
 	using namespace Metasound::Engine;
 	using namespace Metasound::Frontend;
 
+	const UMetasoundEditorSettings* Settings = GetDefault<UMetasoundEditorSettings>();
+
 	const FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
 	const FMetaSoundAssetKey ParentAssetKey(InGraphHandle->GetGraphMetadata());
 	QueryNodeClasses([&](TUniquePtr<ISchemaQueryResult>&& Result)
@@ -2654,6 +2721,35 @@ void UMetasoundEditorGraphSchema::GetFunctionActions(FGraphActionMenuBuilder& Ac
 
 		NewNodeAction->QueryResult = TSharedPtr<ISchemaQueryResult>(Result.Release());
 		ActionMenuBuilder.AddAction(NewNodeAction);
+		
+		{
+			const FString Key = NewNodeAction->GetUniqueStableFavoriteKey();
+			const int32 RecentIndex = Settings->FindRecentlyUsedMetaSoundsGraphAction(Key);
+			if (RecentIndex != INDEX_NONE)
+			{
+				TSharedPtr<FMetasoundGraphSchemaAction_NewNode> NewRecentAction = MakeShared<FMetasoundGraphSchemaAction_NewNode>(
+					Metasound::NodeCategories::Recents,
+					NewNodeAction->GetMenuDescription(),
+					NewNodeAction->GetTooltipDescription(),
+					EPrimaryContextGroup::Recents,
+					NewNodeAction->GetKeywords());
+				NewRecentAction->Grouping = static_cast<int32>(EPrimaryContextGroup::Recents) + RecentIndex;
+				NewRecentAction->QueryResult = NewNodeAction->QueryResult;
+				ActionMenuBuilder.AddAction(NewRecentAction);
+			}
+
+			if (Settings->IsFavoriteMetaSoundsGraphAction(Key))
+			{
+				TSharedPtr<FMetasoundGraphSchemaAction_NewNode> NewFavAction = MakeShared<FMetasoundGraphSchemaAction_NewNode>(
+					FText::FormatOrdered(INVTEXT("{0}|{1}"), Metasound::NodeCategories::Favorites, NewNodeAction->GetCategory()),
+					NewNodeAction->GetMenuDescription(),
+					NewNodeAction->GetTooltipDescription(),
+					EPrimaryContextGroup::Favorites,
+					NewNodeAction->GetKeywords());
+				NewFavAction->QueryResult = NewNodeAction->QueryResult;
+				ActionMenuBuilder.AddAction(NewFavAction);
+			}
+		}
 	});
 }
 
@@ -2702,11 +2798,17 @@ void UMetasoundEditorGraphSchema::GetVariableActions(FGraphActionMenuBuilder& Ac
 	}
 
 	// Create actions for each variable.
-	const FText& GroupName = GetContextGroupDisplayName(EPrimaryContextGroup::Variables);
+	static const FText& BaseGroupName = GetContextGroupDisplayName(EPrimaryContextGroup::Variables);
+	static const FText& RecentGroupName = GetContextGroupDisplayName(EPrimaryContextGroup::Recents);
+	static const FText& FavoriteGroupName = FText::FormatOrdered(INVTEXT("{0}|{1}"), GetContextGroupDisplayName(EPrimaryContextGroup::Favorites), BaseGroupName);
+	const UMetasoundEditorSettings* Settings = GetDefault<UMetasoundEditorSettings>();
 	for (FConstVariableHandle& Variable : Variables)
 	{
 		const FText VariableDisplayName = FGraphBuilder::GetDisplayName(*Variable);
 		const FGuid VariableID = Variable->GetID();
+
+		const int32 VariableRecentIndex = Settings->FindRecentlyUsedMetaSoundsGraphAction(VariableID.ToString());
+		const bool bIsVariableFavorited = Settings->IsFavoriteMetaSoundsGraphAction(VariableID.ToString());
 
 		if (bGetAccessor)
 		{
@@ -2715,7 +2817,23 @@ void UMetasoundEditorGraphSchema::GetVariableActions(FGraphActionMenuBuilder& Ac
 			{
 				FText ActionDisplayName = FText::Format(SchemaPrivate::VariableAccessorDisplayNameFormat, VariableDisplayName);
 				FText ActionTooltip = FText::Format(SchemaPrivate::VariableAccessorTooltipFormat, VariableDisplayName);
-				ActionMenuBuilder.AddAction(MakeShared<FMetasoundGraphSchemaAction_NewVariableAccessorNode>(GroupName, ActionDisplayName, VariableID, ActionTooltip));
+				TSharedPtr<FMetasoundGraphSchemaAction_NewVariableAccessorNode> NewNodeAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableAccessorNode>(
+					BaseGroupName, static_cast<int32>(EPrimaryContextGroup::Variables), ActionDisplayName, VariableID, ActionTooltip);
+				ActionMenuBuilder.AddAction(NewNodeAction);
+				
+				if (VariableRecentIndex != INDEX_NONE)
+				{
+					TSharedPtr<FMetasoundGraphSchemaAction_NewVariableAccessorNode> NewRecentAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableAccessorNode>(
+						RecentGroupName, static_cast<int32>(EPrimaryContextGroup::Recents) + VariableRecentIndex, ActionDisplayName, VariableID, ActionTooltip);
+					ActionMenuBuilder.AddAction(NewRecentAction);
+				}
+
+				if (bIsVariableFavorited)
+				{
+					TSharedPtr<FMetasoundGraphSchemaAction_NewVariableAccessorNode> NewFavAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableAccessorNode>(
+						FavoriteGroupName, static_cast<int32>(EPrimaryContextGroup::Favorites), ActionDisplayName, VariableID, ActionTooltip);
+					ActionMenuBuilder.AddAction(NewFavAction);
+				}
 			}
 		}
 
@@ -2723,7 +2841,23 @@ void UMetasoundEditorGraphSchema::GetVariableActions(FGraphActionMenuBuilder& Ac
 		{
 			FText ActionDisplayName = FText::Format(SchemaPrivate::VariableDeferredAccessorDisplayNameFormat, VariableDisplayName);
 			FText ActionTooltip = FText::Format(SchemaPrivate::VariableDeferredAccessorTooltipFormat, VariableDisplayName);
-			ActionMenuBuilder.AddAction(MakeShared<FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode>(GroupName, ActionDisplayName, VariableID, ActionTooltip));
+			TSharedPtr<FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode> NewNodeAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode>(
+				BaseGroupName, static_cast<int32>(EPrimaryContextGroup::Variables), ActionDisplayName, VariableID, ActionTooltip);
+			ActionMenuBuilder.AddAction(NewNodeAction);
+				
+			if (VariableRecentIndex != INDEX_NONE)
+			{
+				TSharedPtr<FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode> NewRecentAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode>(
+					RecentGroupName, static_cast<int32>(EPrimaryContextGroup::Recents) + VariableRecentIndex, ActionDisplayName, VariableID, ActionTooltip);
+				ActionMenuBuilder.AddAction(NewRecentAction);
+			}
+
+			if (bIsVariableFavorited)
+			{
+				TSharedPtr<FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode> NewFavAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode>(
+					FavoriteGroupName, static_cast<int32>(EPrimaryContextGroup::Favorites), ActionDisplayName, VariableID, ActionTooltip);
+				ActionMenuBuilder.AddAction(NewFavAction);
+			}
 		}
 
 		if (bGetMutator)
@@ -2738,7 +2872,23 @@ void UMetasoundEditorGraphSchema::GetVariableActions(FGraphActionMenuBuilder& Ac
 				{
 					FText ActionDisplayName = FText::Format(SchemaPrivate::VariableMutatorDisplayNameFormat, VariableDisplayName);
 					FText ActionTooltip = FText::Format(SchemaPrivate::VariableMutatorTooltipFormat, VariableDisplayName);
-					ActionMenuBuilder.AddAction(MakeShared<FMetasoundGraphSchemaAction_NewVariableMutatorNode>(GroupName, ActionDisplayName, VariableID, ActionTooltip));
+					TSharedPtr<FMetasoundGraphSchemaAction_NewVariableMutatorNode> NewNodeAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableMutatorNode>(
+						BaseGroupName, static_cast<int32>(EPrimaryContextGroup::Variables), ActionDisplayName, VariableID, ActionTooltip);
+					ActionMenuBuilder.AddAction(NewNodeAction);
+					
+					if (VariableRecentIndex != INDEX_NONE)
+					{
+						TSharedPtr<FMetasoundGraphSchemaAction_NewVariableMutatorNode> NewRecentAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableMutatorNode>(
+							RecentGroupName, static_cast<int32>(EPrimaryContextGroup::Recents) + VariableRecentIndex, ActionDisplayName, VariableID, ActionTooltip);
+						ActionMenuBuilder.AddAction(NewRecentAction);
+					}
+
+					if (bIsVariableFavorited)
+					{
+						TSharedPtr<FMetasoundGraphSchemaAction_NewVariableMutatorNode> NewFavAction = MakeVariableAction<FMetasoundGraphSchemaAction_NewVariableMutatorNode>(
+							FavoriteGroupName, static_cast<int32>(EPrimaryContextGroup::Favorites), ActionDisplayName, VariableID, ActionTooltip);
+						ActionMenuBuilder.AddAction(NewFavAction);
+					}
 				}
 			}
 		}
@@ -2838,4 +2988,3 @@ TSharedPtr<IAssetReferenceFilter> UMetasoundEditorGraphSchema::MakeAssetReferenc
 }
 
 #undef LOCTEXT_NAMESPACE
-
