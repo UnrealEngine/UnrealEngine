@@ -5,6 +5,7 @@ using EpicGames.Serialization;
 using System.Collections.Generic;
 using System;
 using System.Collections;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -199,17 +200,55 @@ namespace Jupiter.Implementation.Builds
 			throw new UnsupportedOperationException($"Field {field.Name} not convertible to a type that supports operation: {op} against type {expectedField.ValueKind}");
 		}
 
-		private static bool CbFieldEquals(CbField cbField, CbField field)
+		private static bool CbFieldEquals(CbField cbField, CbField expectedField)
 		{
-			if (cbField.IsString() && field.IsString())
+			if (cbField.IsString() && expectedField.IsString())
 			{
 				// special case handle string comparisons so that they are not case-sensitive
 				string a = cbField.AsString();
-				string b = field.AsString();
+				string b = expectedField.AsString();
 				return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 			}
 
-			return cbField.ValueEquals(field);
+			// check for string and number comparisons to allow mixing string and number representation of fields
+			bool? CheckStringAndNumberEquality(CbField p0, CbField p1)
+			{
+				if (p0.IsString())
+				{
+					string s = p0.AsString();
+					if (p1.IsInteger())
+					{
+						long a = p1.AsInt64();
+						if (long.TryParse(s, CultureInfo.InvariantCulture, out long b))
+						{
+							return a.Equals(b);
+						}
+					}
+					if (p1.IsFloat())
+					{
+						double a = p1.AsDouble();
+						if (double.TryParse(s, CultureInfo.InvariantCulture, out double b))
+						{
+							return a.Equals(b);
+						}
+					}
+				}
+
+				return null;
+			}
+
+			bool? equality = CheckStringAndNumberEquality(cbField, expectedField);
+			if (equality.HasValue)
+			{
+				return equality.Value;
+			}
+			equality = CheckStringAndNumberEquality(expectedField, cbField);
+			if (equality.HasValue)
+			{
+				return equality.Value;
+			}
+
+			return cbField.ValueEquals(expectedField);
 		}
 
 		private static bool FieldEquals(CbField field, JsonElement jsonElement, ILogger logger)

@@ -2266,6 +2266,54 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(_searchBuild0Id, searchResult.Results[1].BuildId);
 			}
 
+			// Equal search integer cast
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.BeginObject("query");
+				writer.BeginObject("changelist");
+				writer.WriteString("$eq", "40091037");
+				writer.EndObject(); // changelist
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+				Assert.AreEqual(_searchBuild0Id, searchResult.Results[0].BuildId);
+			}
+
+			// Equal search double cast
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.BeginObject("query");
+				writer.BeginObject("changelist");
+				writer.WriteString("$eq", "40091040");
+				writer.EndObject(); // changelist
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[0].BuildId);
+			}
+
 			// Equal search
 			{
 				CbWriter writer = new CbWriter();
@@ -2650,6 +2698,30 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(_searchBuild2Id, searchResult.Results[2].BuildId);
 				Assert.AreEqual(_searchBuild1Id, searchResult.Results[3].BuildId);
 				Assert.AreEqual(_searchBuild0Id, searchResult.Results[4].BuildId);
+			}
+
+			// Equal search integer
+			{
+				CbWriter writer = new CbWriter();
+				writer.BeginObject();
+				writer.BeginObject("query");
+				writer.BeginObject("changelist");
+				writer.WriteString("$eq", "40091040");
+				writer.EndObject(); // changelist
+				writer.EndObject(); // query
+				writer.EndObject();
+
+				using ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+				content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[0].BuildId);
 			}
 
 			// Not Equals search
