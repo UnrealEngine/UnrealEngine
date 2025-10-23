@@ -72,6 +72,22 @@ struct FTextureLODGroup
 	UPROPERTY()
 	int32 MaxLODSize_Smallest = -1;
 
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_Low = -1;
+
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_Medium = -1;
+
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_High = -1;
+
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_Epic = -1;
+
 	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used for virtual textures. */
 	UPROPERTY()
 	int32 MaxLODSize_VT = 0;
@@ -126,6 +142,8 @@ struct FTextureLODGroup
 	ENGINE_API void SetupGroup();
 
 	ENGINE_API bool operator==(const FTextureLODGroup& Other) const;
+
+	ENGINE_API void ComputeMaxSizesForQualityLevels(int32 OutMaxSizes[4]) const;
 };
 
 /**
@@ -159,9 +177,10 @@ public:
 	 * @param	NumCinematicMipLevels		The texture cinematic mip levels to include in the calculation
 	 * @param	MipGenSetting				Mip generation setting
 	 * @param	bVirtualTexture				If VT is enabled (in this case group's max LOD is ignored)
+	* @param	bCurrentlyStreamableTexture	If texture is currently streamable (if it's not, then quality levels don't apply to it)
 	 * @return	LOD bias
 	 */
-	ENGINE_API int32 CalculateLODBias( int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture ) const;
+	ENGINE_API int32 CalculateLODBias( int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture = false) const;
 
 	/**
 	 * Calculate num optional mips

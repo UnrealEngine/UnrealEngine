@@ -750,7 +750,7 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 											const UTextureLODSettings* LODSettings = (UTextureLODSettings*)UDeviceProfileManager::Get().FindProfile(TargetPlatform->PlatformName());
 											int32 FirstMipToSerialize = LODSettings->CalculateLODBias(
 												TextureDescription.TopMipSizeX, TextureDescription.TopMipSizeY, Texture->MaxTextureSize, 
-												Texture->LODGroup, Texture->LODBias, 0, Texture->MipGenSettings, false);
+												Texture->LODGroup, Texture->LODBias, 0, Texture->MipGenSettings, false, Texture->IsStreamable());
 
 											int32 StrippedNumMips = TextureDescription.NumMips;
 											const int32 LastMip = FMath::Max(StrippedNumMips - 1, 0);

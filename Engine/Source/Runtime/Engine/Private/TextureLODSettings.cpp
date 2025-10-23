@@ -36,6 +36,29 @@ FAutoConsoleVariableRef CVarGlobalTextureLODBias(
 	ECVF_Scalability
 );
 
+int32 TextureGroupMaxQualityLevel = -1;
+FAutoConsoleVariableRef CVarTextureGroupMaxQualityLevel(
+	TEXT("r.TextureGroup.MaxQualityLevel"),
+	TextureGroupMaxQualityLevel,
+	TEXT("Used to apply texture quality bias to all textures and to limit TextureGroupQualityLevel. (default=-1)"),
+	ECVF_Default
+);
+
+int32 TextureGroupQualityLevel = -1;
+FAutoConsoleVariableRef CVarTextureGroupQualityLevel(
+	TEXT("r.TextureGroup.QualityLevel"),
+	TextureGroupQualityLevel,
+	TEXT("Used to apply texture quality bias to streamable textures at runtime. Clamped by r.TextureGroup.MaxQualityLevel. (default=-1)"),
+	ECVF_Default
+);
+
+int32 TextureGroupOptionalQualityLevel = -1;
+FAutoConsoleVariableRef CVarTextureGroupOptionalQualityLevel(
+	TEXT("r.TextureGroup.OptionalQualityLevel"),
+	TextureGroupOptionalQualityLevel,
+	TEXT("If set, it will use MaxLODSize for the given quality instead of OptionalMaxLODSize during cook time. (default=-1)"),
+	ECVF_Default
+);
 
 void FTextureLODGroup::SetupGroup()
 {
@@ -77,6 +100,13 @@ void FTextureLODGroup::SetupGroup()
 				break;
 			default:
 				break;
+		}
+
+		if (TextureGroupMaxQualityLevel >= 0 && TextureGroupMaxQualityLevel < 4)
+		{
+			int32 MaxSizes[4];
+			ComputeMaxSizesForQualityLevels(MaxSizes);
+			MaxLODSize = MaxSizes[TextureGroupMaxQualityLevel];
 		}
 	}
 
@@ -121,6 +151,25 @@ bool FTextureLODGroup::operator==(const FTextureLODGroup& Other) const
 	UScriptStruct* ScriptStruct = FTextureLODGroup::StaticStruct();
 	
 	return ScriptStruct->CompareScriptStruct(this, &Other, 0);
+}
+
+void FTextureLODGroup::ComputeMaxSizesForQualityLevels(int32 OutMaxSizes[4]) const
+{
+	// Copy or compute fallbacks for sizes
+	OutMaxSizes[0] = MaxLODSize_Low == -1 ? OptionalMaxLODSize : MaxLODSize_Low;
+	// In case none of the values are set
+	if (OutMaxSizes[0] == -1)
+	{
+		OutMaxSizes[0] = 128;
+	}
+	OutMaxSizes[1] = MaxLODSize_Medium == -1 ? OutMaxSizes[0] << 1 : MaxLODSize_Medium;
+	OutMaxSizes[2] = MaxLODSize_High == -1 ? OutMaxSizes[1] << 1 : MaxLODSize_High;
+	OutMaxSizes[3] = MaxLODSize_Epic == -1 ? MaxLODSize : FMath::Min(MaxLODSize_Epic, MaxLODSize);
+
+	// Ensure size[n] is not higher than size[n + 1]
+	OutMaxSizes[2] = FMath::Min(OutMaxSizes[2], OutMaxSizes[3]);
+	OutMaxSizes[1] = FMath::Min(OutMaxSizes[1], OutMaxSizes[2]);
+	OutMaxSizes[0] = FMath::Min(OutMaxSizes[0], OutMaxSizes[1]);
 }
 
 UTextureLODSettings::UTextureLODSettings(const FObjectInitializer& ObjectInitializer)
@@ -170,10 +219,10 @@ int32 UTextureLODSettings::CalculateLODBias(const UTexture* Texture, bool bIncCi
 	float Width = Texture->GetSurfaceWidth();
 	float Height = Texture->GetSurfaceHeight();
 
-	return CalculateLODBias( FMath::RoundToInt(Width), FMath::RoundToInt(Height), TextureMaxSize, Texture->LODGroup, Texture->LODBias, bIncCinematicMips ? Texture->NumCinematicMipLevels : 0, MipGenSetting, Texture->IsCurrentlyVirtualTextured());
+	return CalculateLODBias( FMath::RoundToInt(Width), FMath::RoundToInt(Height), TextureMaxSize, Texture->LODGroup, Texture->LODBias, bIncCinematicMips ? Texture->NumCinematicMipLevels : 0, MipGenSetting, Texture->IsCurrentlyVirtualTextured(), Texture->IsStreamable());
 }
 
-int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings InMipGenSetting, bool bVirtualTexture ) const
+int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings InMipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture) const
 {	
 	checkf(LODGroup < TextureLODGroups.Num(), TEXT("A texture had passed a bad LODGroup to UTextureLODSettings::CalculateLODBias (%d, out of %d groups). This code does not have the texture name. The LODSettings object is '%s'"), LODGroup, TextureLODGroups.Num(), *GetPathName());
 
@@ -234,8 +283,26 @@ int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 Max
 	//	MaxLODSize caps the largest mip size.
 	//	MinLODSize prevents LODBias from making the largest mip smaller than the given value. Does *not*
 	//	affect the size of the smallest mip. Almost never used.
+	int32 MaxLODSize = LODGroupInfo.MaxLODSize;
+	if (!GIsEditor)
+	{
+		// Non-streamable textures effectively bake in the bias once created and don't respond to changes, which means we can't apply bias that can change at runtime
+		if (bCurrentlyStreamableTexture && !bVirtualTexture && TextureGroupQualityLevel >= 0 && TextureGroupQualityLevel < 4)
+		{
+			int32 QualityLevel = TextureGroupQualityLevel;
+			if (TextureGroupMaxQualityLevel >= 0)
+			{
+				QualityLevel = FMath::Min(QualityLevel, TextureGroupMaxQualityLevel);
+			}
+
+			int32 MaxSizes[4];
+			LODGroupInfo.ComputeMaxSizesForQualityLevels(MaxSizes);
+			MaxLODSize = MaxSizes[QualityLevel];
+		}
+	}
+
 	int32 MinLOD = FMath::CeilLogTwo(LODGroupInfo.MinLODSize);
-	int32 MaxLOD = FMath::CeilLogTwo(LODGroupInfo.MaxLODSize);
+	int32 MaxLOD = FMath::CeilLogTwo(MaxLODSize);
 
 	if (bVirtualTexture)
 	{
@@ -264,7 +331,19 @@ int32 UTextureLODSettings::CalculateNumOptionalMips(int32 LODGroup, const int32 
 		return 0;
 	}
 
-	int32 OptionalLOD = FMath::Min<int32>(FMath::CeilLogTwo(LODGroupInfo.OptionalMaxLODSize) + 1, NumMips);
+	int32 OptionalMaxLODSize;
+	if (TextureGroupOptionalQualityLevel >= 0 && TextureGroupOptionalQualityLevel < 4)
+	{
+		int32 MaxSizes[4];
+		LODGroupInfo.ComputeMaxSizesForQualityLevels(MaxSizes);
+		OptionalMaxLODSize = MaxSizes[TextureGroupOptionalQualityLevel];
+	}
+	else
+	{
+		OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+	}
+
+	int32 OptionalLOD = FMath::Min<int32>(FMath::CeilLogTwo(OptionalMaxLODSize) + 1, NumMips);
 
 	// "MinMipToInline" actually comes from NumNonStreaming
 	//  this ensures that optional mips are always streaming mips
