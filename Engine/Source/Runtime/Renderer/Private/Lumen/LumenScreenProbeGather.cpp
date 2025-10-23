@@ -708,26 +708,6 @@ namespace LumenScreenProbeGatherRadianceCache
 		return FIntVector(GetClipmapGridResolution() * GRadianceCacheNumClipmaps, GetClipmapGridResolution(), GetClipmapGridResolution());
 	}
 
-	int32 GetProbeAtlasResolutionInProbes()
-	{
-		return FMath::RoundUpToPowerOfTwo(FMath::Clamp(CVarRadianceCacheProbeAtlasResolutionInProbes.GetValueOnRenderThread(), 1, 1024));
-	}
-
-	FIntPoint GetProbeAtlasTextureSize()
-	{
-		return FIntPoint(GetProbeAtlasResolutionInProbes() * GetProbeResolution());
-	}
-
-	FIntPoint GetFinalRadianceAtlasTextureSize()
-	{
-		return FIntPoint(GetProbeAtlasResolutionInProbes() * GetFinalProbeResolution(), GetProbeAtlasResolutionInProbes() * GetFinalProbeResolution());
-	}
-
-	int32 GetMaxNumProbes()
-	{
-		return GetProbeAtlasResolutionInProbes() * GetProbeAtlasResolutionInProbes();
-	}
-
 	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View)
 	{
 		LumenRadianceCache::FRadianceCacheInputs Parameters = LumenRadianceCache::GetDefaultRadianceCacheInputs();
@@ -735,7 +715,7 @@ namespace LumenScreenProbeGatherRadianceCache
 		Parameters.ClipmapWorldExtent = GLumenRadianceCacheClipmapWorldExtent;
 		Parameters.ClipmapDistributionBase = GLumenRadianceCacheClipmapDistributionBase;
 		Parameters.RadianceProbeClipmapResolution = GetClipmapGridResolution();
-		Parameters.ProbeAtlasResolutionInProbes = FIntPoint(GetProbeAtlasResolutionInProbes(), GetProbeAtlasResolutionInProbes());
+		Parameters.ProbeAtlasResolutionInProbes = LumenRadianceCache::GetProbeAtlasResolutionInProbes(CVarRadianceCacheProbeAtlasResolutionInProbes.GetValueOnRenderThread());;
 		Parameters.NumRadianceProbeClipmaps = GetNumClipmaps();
 		Parameters.RadianceProbeResolution = FMath::Max(GetProbeResolution(), LumenRadianceCache::MinRadianceProbeResolution);
 		Parameters.FinalProbeResolution = GetFinalProbeResolution();

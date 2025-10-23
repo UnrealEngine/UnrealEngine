@@ -215,6 +215,21 @@ namespace LumenRadianceCache
 
 		return MarkParameters;
 	}
+
+	FIntPoint GetProbeAtlasResolutionInProbes(uint32 RequestedResolution)
+	{
+		RequestedResolution = FMath::Clamp(RequestedResolution, 1, 1024);
+
+		FIntPoint AtlasRes;
+
+		// Align up width to next power of two, so that ModuloMask and DivideShift works correctly
+		AtlasRes.X = FMath::RoundUpToPowerOfTwo(RequestedResolution);
+
+		// Set Y to match requested resolution
+		AtlasRes.Y = FMath::DivideAndRoundUp<uint32>(RequestedResolution * RequestedResolution, AtlasRes.X);
+
+		return AtlasRes;
+	}
 };
 
 class FMarkRadianceProbesUsedByVisualizeCS : public FGlobalShader
