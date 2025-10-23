@@ -2307,7 +2307,9 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 	const FLightSceneInfo* LightSceneInfo,
 	bool bSupportShadowMaps,
 	FTranslucentLightInjectionCollector& Collector)
-{	
+{
+	FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
+
 	bool bInjectedShadowedLight = false;
 	if (bSupportShadowMaps)
 	{
@@ -2335,7 +2337,9 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 						const FViewInfo* DependentView = ProjectedShadowInfo->DependentView;
 						if (DependentView == nullptr || DependentView == &View)
 						{
-							Collector.AddLightForInjection(View, ViewIndex, VisibleLightInfos, *LightSceneInfo, ProjectedShadowInfo);
+							FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
+
+							Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo, ProjectedShadowInfo);
 							bInjectedShadowedLight = true;
 						}
 					}
@@ -2352,7 +2356,9 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 			FViewInfo& View = Views[ViewIndex];
 			if (View.IsPrimarySceneView() && LightSceneInfo->ShouldRenderLight(View))
 			{
-				Collector.AddLightForInjection(View, ViewIndex, VisibleLightInfos, *LightSceneInfo);
+				FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
+
+				Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo);
 			}
 		}
 	}

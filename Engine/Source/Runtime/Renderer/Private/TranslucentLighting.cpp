@@ -38,6 +38,7 @@
 #include "ClearQuad.h"
 #include "ScenePrivate.h"
 #include "OneColorShader.h"
+#include "LightGrid.h"
 #include "LightFunctionRendering.h"
 #include "LightRendering.h"
 #include "ScreenRendering.h"
@@ -1599,6 +1600,7 @@ FTranslucentLightInjectionCollector::FTranslucentLightInjectionCollector(
 void FTranslucentLightInjectionCollector::AddLightForInjection(
 	const FViewInfo& View,
 	const uint32 ViewIndex,
+	FLightGridSceneExtension::FViewData* LightGridViewData,
 	TArrayView<const FVisibleLightInfo> VisibleLightInfos,
 	const FLightSceneInfo& LightSceneInfo,
 	const FProjectedShadowInfo* InProjectedShadowInfo)
@@ -1659,13 +1661,17 @@ void FTranslucentLightInjectionCollector::AddLightForInjection(
 			!bUseAdaptiveVolumetricShadowMap;
 
 		// If it would otherwise be supported, see if we can find the local light index in the light grid
-		if (bSupportsBatching && View.ForwardLightingResources.ForwardLightUniformBuffer && View.ViewState)
+		if (bSupportsBatching && View.ForwardLightingResources.ForwardLightUniformBuffer && LightGridViewData)
 		{
-			const int32* Value = View.ViewState->LightSceneIdToForwardLightIndex.Find(LightSceneInfo.Id);
-			if (Value)
+			int32 ForwardLightIndex = INDEX_NONE;
+			
+			if (LightGridViewData->LightSceneIdToForwardLightIndex.IsValidIndex(LightSceneInfo.Id))
 			{
-				const int32 ForwardLightIndex = *Value;
+				ForwardLightIndex = LightGridViewData->LightSceneIdToForwardLightIndex[LightSceneInfo.Id];
+			}
 
+			if (ForwardLightIndex != INDEX_NONE)
+			{
 				FPerViewData& InjectionData = InjectionDataPerView[ViewIndex];
 				// There shouldn't be any duplication here
 				++InjectionData.BatchedLocalLightCount;

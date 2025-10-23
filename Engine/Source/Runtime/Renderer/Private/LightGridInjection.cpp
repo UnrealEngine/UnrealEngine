@@ -34,6 +34,7 @@ LightGridInjection.cpp
 #include "ShaderPrintParameters.h"
 #include "RenderUtils.h"
 #include "MegaLights/MegaLights.h"
+#include "LightGrid.h"
 #include "LightGridDefinitions.h"
 #include "VolumetricFog.h"
 #include "LightViewData.h"
@@ -288,6 +289,84 @@ FForwardLightUniformParameters::FForwardLightUniformParameters()
 	ShadowmapSampler = TStaticSamplerState<SF_Point,AM_Clamp,AM_Clamp,AM_Clamp>::GetRHI();
 	DirectionalLightStaticShadowmap = GBlackTexture->TextureRHI;
 	StaticShadowmapSampler = TStaticSamplerState<SF_Bilinear,AM_Clamp,AM_Clamp,AM_Clamp>::GetRHI();
+}
+
+IMPLEMENT_SCENE_EXTENSION(FLightGridSceneExtension);
+
+class FLightGridSceneExtensionUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FLightGridSceneExtensionUpdater, FLightGridSceneExtension);
+
+public:
+	FLightGridSceneExtensionUpdater(FLightGridSceneExtension& InSceneExtension) : SceneExtension(InSceneExtension) {}
+
+	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) override;
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+
+private:
+	FLightGridSceneExtension& SceneExtension;
+
+	const FScenePostUpdateChangeSet* PostUpdateChangeSet = nullptr;
+};
+
+void FLightGridSceneExtensionUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+{
+	if (LightSceneChangeSet.RemovedLightIds.Num() > 0)
+	{
+		for (FLightGridSceneExtension::FViewData& ViewData : SceneExtension.ViewDatas)
+		{
+			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
+			{
+				if (ViewData.LightSceneIdToForwardLightIndex.IsValidIndex(Id))
+				{
+					ViewData.LightSceneIdToForwardLightIndex[Id] = INDEX_NONE;
+				}
+			}
+		}
+	}
+}
+
+void FLightGridSceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+{
+	if (ChangeSet.ViewUpdateChangeSet)
+	{
+		for (FPersistentViewId ViewId : ChangeSet.ViewUpdateChangeSet->RemovedViewIds)
+		{
+			check(SceneExtension.ViewDatas.IsAllocated(ViewId.Index));
+			SceneExtension.ViewDatas.RemoveAt(ViewId.Index);
+		}
+	}
+}
+
+void FLightGridSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
+{
+	if (ChangeSet.ViewUpdateChangeSet)
+	{
+		for (FPersistentViewId ViewId : ChangeSet.ViewUpdateChangeSet->AddedViewIds)
+		{
+			if (!SceneExtension.ViewDatas.IsValidIndex(ViewId.Index))
+			{
+				SceneExtension.ViewDatas.EmplaceAt(ViewId.Index);
+			}
+		}
+	}
+}
+
+ISceneExtensionUpdater* FLightGridSceneExtension::CreateUpdater()
+{
+	return new FLightGridSceneExtensionUpdater(*this);
+}
+
+FLightGridSceneExtension::FViewData* FLightGridSceneExtension::GetViewData(const FViewInfo& View)
+{
+	if (View.PersistentViewId.IsValid())
+	{
+		check(ViewDatas.IsAllocated(View.PersistentViewId.Index));
+		return &ViewDatas[View.PersistentViewId.Index];
+	}
+	
+	return nullptr;
 }
 
 int32 NumCulledLightsGridStride = 2;
@@ -847,9 +926,13 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	static const auto RayEndBiasCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.MegaLights.HardwareRayTracing.EndBias"));
 	const float GlobalRayEndBias = RayEndBiasCVar ? RayEndBiasCVar->GetValueOnRenderThread() : 0.0f;
 
+	FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& View = Views[ViewIndex];
+
+		FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
 
 		// Get the associated secondary view if this is an instanced primary view, or vice/versa
 		const FViewInfo* AssociatedSecondaryView = nullptr;
@@ -926,9 +1009,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			DirectionalMegaLightsSupportedStart = MAX_int32;
 
 			TMap<FSimpleLightId, int32> NewSimpleLightIdToForwardLightIndex;
-			if (View.ViewState)
+			if (LightGridViewData)
 			{
-				NewSimpleLightIdToForwardLightIndex.Reserve(View.ViewState->SimpleLightIdToForwardLightIndex.Num());
+				NewSimpleLightIdToForwardLightIndex.Reserve(LightGridViewData->SimpleLightIdToForwardLightIndex.Num());
 			}
 
 			// Next add all the other lights, track the end index for clustered supporting lights
@@ -966,9 +1049,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					const FSimpleLightPerViewEntry& SimpleLightPerViewData = SortedLightSet.SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, Views.Num());
 
 					int32 PrevForwardLightIndex = INDEX_NONE;
-					if (View.ViewState && SimpleLight.LightId.IsValid())
+					if (LightGridViewData && SimpleLight.LightId.IsValid())
 					{
-						PrevForwardLightIndex = View.ViewState->SimpleLightIdToForwardLightIndex.FindRef(SimpleLight.LightId, INDEX_NONE);
+						PrevForwardLightIndex = LightGridViewData->SimpleLightIdToForwardLightIndex.FindRef(SimpleLight.LightId, INDEX_NONE);
 						NewSimpleLightIdToForwardLightIndex.Add(SimpleLight.LightId, IndexInBuffer);
 					}
 
@@ -1024,10 +1107,25 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						FForwardLightData& LightData = ForwardLightData[IndexInBuffer];
 
 						int32 PrevForwardLightIndex = INDEX_NONE;
-						if (View.ViewState)
+						if (LightGridViewData)
 						{
-							PrevForwardLightIndex = View.ViewState->LightSceneIdToForwardLightIndex.FindOrAdd(LightSceneInfo->Id, INDEX_NONE);
-							View.ViewState->LightSceneIdToForwardLightIndex[LightSceneInfo->Id] = IndexInBuffer;
+							if (LightGridViewData->LightSceneIdToForwardLightIndex.IsValidIndex(LightSceneInfo->Id))
+							{
+								PrevForwardLightIndex = LightGridViewData->LightSceneIdToForwardLightIndex[LightSceneInfo->Id];
+							}
+							else
+							{
+								PrevForwardLightIndex = INDEX_NONE;
+
+								const int32 OldSize = LightGridViewData->LightSceneIdToForwardLightIndex.Num();
+								LightGridViewData->LightSceneIdToForwardLightIndex.SetNumUninitialized(LightSceneInfo->Id + 1);
+
+								for (int32 Index = OldSize; Index < LightGridViewData->LightSceneIdToForwardLightIndex.Num(); ++Index)
+								{
+									LightGridViewData->LightSceneIdToForwardLightIndex[Index] = INDEX_NONE;
+								}
+							}
+							LightGridViewData->LightSceneIdToForwardLightIndex[LightSceneInfo->Id] = IndexInBuffer;
 						}
 
 						if (SortedLightInfo.SortKey.Fields.LightType != LightType_Directional) // only local lights go into the grid
@@ -1252,9 +1350,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				}
 			}
 
-			if (View.ViewState)
+			if (LightGridViewData)
 			{
-				View.ViewState->SimpleLightIdToForwardLightIndex = MoveTemp(NewSimpleLightIdToForwardLightIndex);
+				LightGridViewData->SimpleLightIdToForwardLightIndex = MoveTemp(NewSimpleLightIdToForwardLightIndex);
 			}
 
 			// 3. add simple lights into ForwardLightData and fill uninitialized ViewSpacePosAndRadiusData/IndirectionIndices

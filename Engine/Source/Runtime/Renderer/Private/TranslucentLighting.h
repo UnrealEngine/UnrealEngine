@@ -5,6 +5,7 @@
 #include "SceneRendering.h"
 #include "RenderGraph.h"
 #include "VolumeRendering.h"
+#include "LightGrid.h"
 
 struct FSortedLightSceneInfo;
 struct FCloudShadowAOData;
@@ -105,6 +106,7 @@ public:
 	void AddLightForInjection(
 		const FViewInfo& View,
 		const uint32 ViewIndex,
+		FLightGridSceneExtension::FViewData* LightGridViewData,
 		TArrayView<const FVisibleLightInfo> VisibleLightInfos,
 		const FLightSceneInfo& LightSceneInfo,
 		const FProjectedShadowInfo* InProjectedShadowInfo = nullptr);
