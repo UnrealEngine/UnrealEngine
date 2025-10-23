@@ -12,20 +12,23 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUdpMessageSegmenterTest, "System.Core.Messaging.Transports.Udp.UdpMessageSegmenter", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 
-void RunSegmentationTest(FAutomationTestBase& Test, uint32 MessageSize, uint16 SegmentSize, bool WithReliableMessages)
+void RunSegmentationTest(FAutomationTestBase& Test, uint32 MessageSize, uint16 SegmentPayloadSize, bool WithReliableMessages)
 {
-	check(MessageSize < 255u * SegmentSize);
+	check(MessageSize < (uint32)255 * SegmentPayloadSize);
 
-	uint16 NumSegments = (MessageSize + SegmentSize - 1) / SegmentSize;
-	Test.AddInfo(FString::Printf(TEXT("Segmenting message of size %i with %i segments of size %i (Reliable=%d)..."), MessageSize, NumSegments, SegmentSize, WithReliableMessages));
+	uint16 NumSegments = (MessageSize + SegmentPayloadSize - 1) / SegmentPayloadSize;
+	Test.AddInfo(FString::Printf(TEXT("Segmenting message of size %i with %i payloads of size %i (Reliable=%d)..."),
+		MessageSize, NumSegments, SegmentPayloadSize, WithReliableMessages));
 
 	// create a large message to segment
-	TSharedRef<FUdpSerializedMessage, ESPMode::ThreadSafe> Message = MakeShared<FUdpSerializedMessage, ESPMode::ThreadSafe>(EUdpMessageFormat::CborPlatformEndianness, UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION, WithReliableMessages ? EMessageFlags::Reliable : EMessageFlags::None);
+	TSharedRef<FUdpSerializedMessage> Message = MakeShared<FUdpSerializedMessage>(
+		EUdpMessageFormat::CborPlatformEndianness, UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION,
+		WithReliableMessages ? EMessageFlags::Reliable : EMessageFlags::None);
 
 	for (uint8 SegmentIndex = 0; SegmentIndex < NumSegments; ++SegmentIndex)
 	{
 		// write segment index into each byte of the current segment
-		for (uint16 Offset = 0; (Offset < SegmentSize) && (Message->TotalSize() < MessageSize); ++Offset)
+		for (uint16 Offset = 0; (Offset < SegmentPayloadSize) && (Message->TotalSize() < MessageSize); ++Offset)
 		{
 			*Message << SegmentIndex;
 		}
@@ -34,6 +37,7 @@ void RunSegmentationTest(FAutomationTestBase& Test, uint32 MessageSize, uint16 S
 	Message->UpdateState(EUdpSerializedMessageState::Complete);
 
 	// create and initialize segmenter
+	const uint16 SegmentSize = IntCastChecked<uint16>((uint32)SegmentPayloadSize + FUdpMessageSegmenter::GetDataSegmentHeaderSize());
 	FUdpMessageSegmenter Segmenter = FUdpMessageSegmenter(Message, SegmentSize);
 	Segmenter.Initialize();
 
@@ -102,12 +106,12 @@ void RunSegmentationTest(FAutomationTestBase& Test, uint32 MessageSize, uint16 S
 
 			// verify segment size
 			int32 ExpectedSegmentSize = (OutSegmentNumber == (NumSegments - 1))
-				? MessageSize % SegmentSize
-				: SegmentSize;
+				? MessageSize % SegmentPayloadSize
+				: SegmentPayloadSize;
 
 			if (ExpectedSegmentSize == 0)
 			{
-				ExpectedSegmentSize = SegmentSize;
+				ExpectedSegmentSize = SegmentPayloadSize;
 			}
 
 			if (OutData.Num() != ExpectedSegmentSize)

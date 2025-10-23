@@ -417,6 +417,16 @@ public:
 	SOCKETS_API virtual bool SetRetrieveTimestamp(bool bRetrieveTimestamp=true);
 
 	/**
+	 * Attempt to enable UDP segmentation offload (USO). Where supported, this
+	 * reduces overhead by automatically splitting "superpackets" which exceed
+	 * the specified segment size into multiple datagrams.
+	 *
+	 * @param InSegmentPayloadBytes Number of payload bytes for each split segment.
+	 * @return True if the call succeeded, false otherwise.
+	 */
+	SOCKETS_API virtual bool SetSendSegmentationOffloadSize(uint16 InSegmentPayloadBytes);
+
+	/**
 	 * Reads the port this socket is bound to.
 	 *
 	 * @return Port number.

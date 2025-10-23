@@ -44,7 +44,7 @@ class FUdpDeserializedMessageDetails
 public:
 	static bool DeserializeV10(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader);
 	static bool DeserializeV11_15(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader, bool bIsLWCBackwardCompatibilityMode);
-	static bool DeserializeV16_17(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader);
+	static bool DeserializeV16_18(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader);
 	static bool Deserialize(FUdpDeserializedMessage& DeserializedMessage, const FUdpReassembledMessage& ReassembledMessage);
 
 	template <typename ReturnType>
@@ -395,7 +395,7 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 	}
 }
 
-bool FUdpDeserializedMessageDetails::DeserializeV16_17(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader)
+bool FUdpDeserializedMessageDetails::DeserializeV16_18(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader)
 {
 	// message type info
 	{
@@ -544,6 +544,8 @@ FNameOrFTopLevel FUdpDeserializedMessage::PeekMessageTypeInfoName(const FUdpReas
 	case 16:
 		// fallthrough
 	case 17:
+		// fallthrough
+	case 18:
 	{
 		FTopLevelAssetPath AssetPath = FUdpDeserializedMessageDetails::GetMessageType<FTopLevelAssetPath>(MessageReader);
 		Path.Set<FTopLevelAssetPath>(AssetPath);
@@ -611,8 +613,10 @@ bool FUdpDeserializedMessageDetails::Deserialize(FUdpDeserializedMessage& Deseri
 	case 16:
 		// fallthrough
 	case 17:
+		// fallthrough
+	case 18:
 	{
-		return DeserializeV16_17(DeserializedMessage, MessageReader);
+		return DeserializeV16_18(DeserializedMessage, MessageReader);
 	}
 
 	default:
@@ -621,4 +625,3 @@ bool FUdpDeserializedMessageDetails::Deserialize(FUdpDeserializedMessage& Deseri
 	}
 	return false;
 }
-

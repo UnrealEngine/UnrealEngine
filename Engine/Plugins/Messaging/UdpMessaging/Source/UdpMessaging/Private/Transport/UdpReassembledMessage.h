@@ -22,9 +22,6 @@ public:
 		PendingDelivery,
 		Delivered
 	};
-		
-	/** Default constructor. */
-	FUdpReassembledMessage() = default;
 
 	/**
 	 * Creates and initializes a new inbound message info.
@@ -207,14 +204,15 @@ public:
 	}
 
 	/**
-	 * Get the list of pending Acknowledgments up to the size of one segment size and clear them
+	 * Gets at most the specified number of pending acknowledgments and clears them.
 	 *
-	 * @return The array of pending acknowledgments removed
+	 * @return The array of pending acknowledgments removed.
 	 */
-	TArray<uint32> GetPendingAcknowledgments() 
+	TArray<uint32> TakePendingAcknowledgments(int32 MaxAckNum)
 	{
+		check(MaxAckNum > 0);
+
 		TArray<uint32> Temp;
-		const int32 MaxAckNum = (UDP_MESSAGING_SEGMENT_SIZE / sizeof(uint32));
 		if (PendingAcknowledgments.Num() < MaxAckNum)
 		{
 			Swap(Temp, PendingAcknowledgments);

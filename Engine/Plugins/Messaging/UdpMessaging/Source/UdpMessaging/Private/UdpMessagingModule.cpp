@@ -629,7 +629,6 @@ protected:
 			FParse::Bool(CommandLine, TEXT("-UDPMESSAGING_SHARE_KNOWN_NODES="), Settings->bShareKnownNodesWithActiveConnections);
 			FParse::Value(CommandLine, TEXT("-UDPMESSAGING_TRANSPORT_UNICAST="), Settings->UnicastEndpoint);
 			FParse::Value(CommandLine, TEXT("-UDPMESSAGING_TRANSPORT_MULTICAST="), Settings->MulticastEndpoint);
-			FParse::Value(CommandLine, TEXT("-UDPMESSAGING_WORK_QUEUE_SIZE="), Settings->WorkQueueSize);
 
 			FString StaticEndpoints;
 			FParse::Value(CommandLine, TEXT("-UDPMESSAGING_TRANSPORT_STATIC="), StaticEndpoints, false);
@@ -639,7 +638,7 @@ protected:
 			{
 				Settings->StaticEndpoints.AddUnique(CmdStaticEndpoint);
 			}
-			UE_LOG(LogUdpMessaging, Display, TEXT("Work queue size set to %d."), Settings->WorkQueueSize);
+
 			if (Settings->bShareKnownNodesWithActiveConnections)
 			{
 				UE_LOG(LogUdpMessaging, Display, TEXT("Sharing known nodes with endpoints is enabled."));

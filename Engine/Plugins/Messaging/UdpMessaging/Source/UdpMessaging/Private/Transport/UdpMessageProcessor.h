@@ -18,6 +18,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include "Shared/UdpMessagingSettings.h"
 #include "UdpMessageSegmenter.h"
 #include "UdpMessagingPrivate.h"
 
@@ -75,6 +76,7 @@ struct FSentSegmentInfo
 	int32 MessageId;
 	uint64 SequenceNumber = 0;
 	uint32 BytesSent = 0;
+	uint32 SegmentsSent = 0;
 
 	bool bIsReliable = false;
 	bool bRequiresRequeue = false;
@@ -82,18 +84,6 @@ struct FSentSegmentInfo
 	bool bFullySent = false;
 	bool bIsTraced = false;
 	bool bIsReady = false;
-
-	/** Converts FSentSegmentInfo into a FSentData struct. */
-	FSentData AsSentData(int32 InMessageId, uint32 SegmentNumber, const FDateTime& CurrentTime)
-	{
-		return {
-			InMessageId,
-			SegmentNumber,
-			SequenceNumber,
-			bIsReliable,
-			CurrentTime
-		};
-	}
 
 	bool WasSent() const
 	{
@@ -149,6 +139,9 @@ class FUdpMessageProcessor
 		/** Holds the protocol version this node is communicating with */
 		uint8 ProtocolVersion;
 
+		/** The maximum datagram payload (UDP SDU) this node is capable of receiving. Clamped to USO size if enabled. */
+		uint16 MaxSegmentSize;
+
 		/** Holds the collection of reassembled messages. */
 		TMap<int32, TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>> ReassembledMessages;
 
@@ -203,11 +196,11 @@ class FUdpMessageProcessor
 			//
 			if (MessageId >= SegmentId)
 			{
-				return MessageId * MessageId + MessageId + SegmentId;
+				return (uint64)MessageId * MessageId + MessageId + SegmentId;
 			}
 			else
 			{
-				return SegmentId * SegmentId + MessageId;
+				return (uint64)SegmentId * SegmentId + MessageId;
 			}
 		}
 
@@ -379,7 +372,7 @@ class FUdpMessageProcessor
 				return bIsLost;
 			});
 
-			Statistics.TotalBytesLost += SegmentsLost * UDP_MESSAGING_SEGMENT_SIZE;
+			Statistics.TotalBytesLost += SegmentsLost * MaxSegmentSize;
 			Statistics.PacketsLost += SegmentsLost;
 			return SegmentsLost;
 		}
@@ -468,18 +461,17 @@ class FUdpMessageProcessor
 		{ }
 	};
 
-	FUdpMessageSegment::FDataChunk GetDataChunk(FNodeInfo& NodeInfo, TSharedPtr<FUdpMessageSegmenter>& Segmenter, int32 MessageId);
+	bool FillDataChunk(FUdpMessageSegment::FDataChunk& OutDataChunk, FNodeInfo& NodeInfo, TSharedPtr<FUdpMessageSegmenter>& Segmenter, int32 MessageId);
 
 	/** Returns an initialized segment ready for sending or ready to receive ack. */
 	TSharedPtr<FUdpMessageSegmenter>* GetInitializedSegmenter(FNodeInfo& NodeInfo, int32 MessageId);
 
-	/** Get a Sent Data structure for the outbound datachunk. */
-	FSentData GetSentDataFromInfo(const FSentSegmentInfo &Info, const FUdpMessageSegment::FDataChunk& Chunk);
+	int32 ClampMaxSegments(int32 MaxSegments, const TSharedPtr<FUdpMessageSegmenter>& Segmenter, const FNodeInfo& NodeInfo) const;
 
-	/** Send one segment out for the given message id.  Send state is provided by the return value. */
-	FSentSegmentInfo SendNextSegmentForMessageId(FNodeInfo& NodeInfo, FUdpMessageSegment::FHeader& Header, int32 MessageId);
+	/** Send one or more segments out for the given message id. Send state is provided by the return value. */
+	FSentSegmentInfo SendNextSegmentsForMessageId(FNodeInfo& NodeInfo, FUdpMessageSegment::FHeader& Header, int32 MessageId, int32 MaxSegments = 1);
 
-	/** Remove any nodes we have not heard from in  while. */
+	/** Remove any nodes we have not heard from in a while. */
 	void RemoveDeadNodes();
 
 	/** Update network statistics table that callers can use to gather info about running connections. */
@@ -811,7 +803,7 @@ protected:
 	/**
 	 * Lookup the reassembled message type and try to determine the source struct type.
 	 */
-	void LookupAndCacheMessageType(TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage);
+	bool LookupAndCacheMessageType(TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage);
 
 	/**
 	 * Removes the specified node from the list of known remote endpoints.
@@ -1022,6 +1014,9 @@ private:
 
 	/** Stores a cache of discovered UScriptStruct types found during message processing. */
 	TMap<FString, TWeakObjectPtr<UScriptStruct>> CachedTypeInfoMap;
+
+	/** Stores messages pending type lookup. */
+	TSet<FUdpReassembledMessageSharedPtr> PendingTypeLookup;
 
 	/** How much memory (MB) should be used before periodically logging information about nodes' memory usage. */
 	float MemoryLoggingThresholdMB = -1;

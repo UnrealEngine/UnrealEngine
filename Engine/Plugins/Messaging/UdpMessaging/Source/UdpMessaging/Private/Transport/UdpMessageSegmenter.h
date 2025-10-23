@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Shared/UdpMessageSegment.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/DateTime.h"
 
@@ -23,25 +24,19 @@ class FUdpSerializedMessage;
 class FUdpMessageSegmenter
 {
 public:
-
-	/** Default constructor. */
-	FUdpMessageSegmenter()
-		: MessageReader(nullptr)
-		, SentNumber(0)
-	{ }
-
 	/**
 	 * Creates and initializes a new message segmenter.
 	 *
+	 * Segment size includes UdpMessaging headers (\see GetDataSegmentHeaderSize),
+	 * but not UDP/IP headers.
+	 *
 	 * @param InMessage The serialized message to segment.
+	 * @param InSegmentSize The target total segment size to divide messages into.
 	 */
-	FUdpMessageSegmenter(const TSharedRef<FUdpSerializedMessage, ESPMode::ThreadSafe>& InSerializedMessage, uint16 InSegmentSize)
-		: MessageReader(nullptr)
-		, SegmentSize(InSegmentSize)
-		, SentNumber(0)
-		, LastSentTime(0)
-		, SerializedMessage(InSerializedMessage)
-	{ }
+	FUdpMessageSegmenter(
+		const TSharedRef<FUdpSerializedMessage>& InSerializedMessage,
+		uint16 InSegmentSize
+	);
 
 	/** Destructor. */
 	~FUdpMessageSegmenter();
@@ -120,6 +115,37 @@ public:
 	uint32 GetSegmentCount() const
 	{
 		return PendingSendSegments.Num();
+	}
+
+	/**
+	 * Gets the total segment size including headers.
+	 *
+	 * @return Segment size in bytes.
+	 */
+	uint16 GetTotalSegmentSize() const
+	{
+		return SegmentSize;
+	}
+
+	/**
+	 * Gets the size of the headers that are prepended to each segment.
+	 *
+	 * @return Header size in bytes.
+	 */
+	static constexpr uint16 GetDataSegmentHeaderSize()
+	{
+		return FUdpMessageSegment::FHeader::SerializedBytes
+			+ FUdpMessageSegment::FDataChunk::FixedSerializedBytes;
+	}
+
+	/**
+	 * Gets the number of actual message data bytes per segment, excluding headers (goodput).
+	 *
+	 * @return Segment payload size in bytes.
+	 */
+	uint16 GetSegmentPayloadSize() const
+	{
+		return SegmentSize - GetDataSegmentHeaderSize();
 	}
 
 	/** Initializes the segmenter. */
@@ -239,8 +265,8 @@ public:
 	bool IsMessageSerializationDone() const;
 
 private:
-	/** temp hack to support new transport API. */
-	FArchive* MessageReader;
+	/** Used to seek and output portions of SerializedMessage. */
+	FArchive* MessageReader = nullptr;
 
 	/** Holds an array of bits where true indicates which segments still need to be sent. */
 	TBitArray<> PendingSendSegments;
@@ -249,16 +275,19 @@ private:
 	TBitArray<> AcknowledgeSegments;
 
 	/** Holds the number of segments that haven't been sent yet. */
-	uint32 PendingSendSegmentsCount;
+	uint32 PendingSendSegmentsCount = 0;
 
 	/** Holds the number of segments that haven't been acknowledged yet. Will always be zero for an unreliable message */
-	uint32 AcknowledgeSegmentsCount;
+	uint32 AcknowledgeSegmentsCount = 0;
 
-	/** Holds the segment size. */
-	uint16 SegmentSize;
+	/** Holds the earliest segment for which we have not received an acknowledgment. Useful to narrow search. */
+	int32 EarliestUnackedSegmentId = 0;
+
+	/** Holds the segment size (including the FHeader and FDataChunk fields). */
+	uint16 SegmentSize = 0;
 
 	/** Holds the number of time we sent the segments */
-	uint16 SentNumber;
+	uint16 SentNumber = 0;
 
 	/** Holds the time at which we last sent */
 	FDateTime LastSentTime;

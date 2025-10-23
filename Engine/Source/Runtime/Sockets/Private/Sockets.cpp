@@ -89,6 +89,11 @@ bool FSocket::SetRetrieveTimestamp(bool bRetrieveTimestamp/*=true*/)
 	return false;
 }
 
+bool FSocket::SetSendSegmentationOffloadSize(uint16 InSegmentPayloadBytes)
+{
+	return false;
+}
+
 bool FSocket::SetIpPktInfo(bool bEnable)
 {
 	return false;

@@ -9,6 +9,17 @@
 /* FUdpMessageSegmenter structors
  *****************************************************************************/
 
+FUdpMessageSegmenter::FUdpMessageSegmenter(
+	const TSharedRef<FUdpSerializedMessage>& InSerializedMessage,
+	uint16 InSegmentSize
+)
+	: SegmentSize(InSegmentSize)
+	, SerializedMessage(InSerializedMessage)
+{
+	check(InSegmentSize > GetDataSegmentHeaderSize());
+}
+
+
 FUdpMessageSegmenter::~FUdpMessageSegmenter()
 {
 	if (MessageReader != nullptr)
@@ -39,16 +50,16 @@ bool FUdpMessageSegmenter::GetNextPendingSegment(TArray<uint8>& OutData, uint32&
 		return false;
 	}
 
-	if (TConstSetBitIterator<> It(PendingSendSegments); It)
+	if (TConstSetBitIterator<> It(PendingSendSegments, EarliestUnackedSegmentId); It)
 	{
 		OutSegment = It.GetIndex();
 
-		uint64 SegmentOffset = static_cast<uint64>(OutSegment) * SegmentSize;
+		uint64 SegmentOffset = static_cast<uint64>(OutSegment) * GetSegmentPayloadSize();
 		uint64 ActualSegmentSize = MessageReader->TotalSize() - SegmentOffset;
 
-		if (ActualSegmentSize > SegmentSize)
+		if (ActualSegmentSize > GetSegmentPayloadSize())
 		{
-			ActualSegmentSize = SegmentSize;
+			ActualSegmentSize = GetSegmentPayloadSize();
 		}
 
 		OutData.Reset(ActualSegmentSize);
@@ -76,12 +87,12 @@ bool FUdpMessageSegmenter::GetPendingSegment(uint32 InSegment, TArray<uint8>& Ou
 	// Max segment number for protocol 12 is INT32_MAX, if increased, this will need changing
 	if (InSegment < (uint32)PendingSendSegments.Num() && PendingSendSegments[InSegment])
 	{
-		uint64 SegmentOffset = static_cast<uint64>(InSegment) * SegmentSize;
+		uint64 SegmentOffset = static_cast<uint64>(InSegment) * GetSegmentPayloadSize();
 		uint64 ActualSegmentSize = MessageReader->TotalSize() - SegmentOffset;
 
-		if (ActualSegmentSize > SegmentSize)
+		if (ActualSegmentSize > GetSegmentPayloadSize())
 		{
-			ActualSegmentSize = SegmentSize;
+			ActualSegmentSize = GetSegmentPayloadSize();
 		}
 
 		OutData.Reset(ActualSegmentSize);
@@ -107,7 +118,7 @@ void FUdpMessageSegmenter::Initialize()
 	if (SerializedMessage->GetState() == EUdpSerializedMessageState::Complete)
 	{
 		MessageReader = SerializedMessage->CreateReader();
-		PendingSendSegmentsCount = (MessageReader->TotalSize() + SegmentSize - 1) / SegmentSize;
+		PendingSendSegmentsCount = (MessageReader->TotalSize() + GetSegmentPayloadSize() - 1) / GetSegmentPayloadSize();
 		PendingSendSegments.Init(true, PendingSendSegmentsCount);
 		if (EnumHasAnyFlags(GetMessageFlags(), EMessageFlags::Reliable))
 		{
@@ -173,6 +184,12 @@ void FUdpMessageSegmenter::MarkAsAcknowledged(uint32 Segment)
 		++AcknowledgeSegmentsCount;
 		AcknowledgeSegments[Segment] = true;
 		UE_LOG(LogUdpMessaging, Verbose, TEXT("Marked segment %d of %d as acknowledged (%d outstanding)"), Segment + 1, AcknowledgeSegments.Num(), AcknowledgeSegments.Num() - AcknowledgeSegmentsCount);
+
+		if (Segment == EarliestUnackedSegmentId)
+		{
+			const int32 NextUnackedId = AcknowledgeSegments.FindFrom(false, EarliestUnackedSegmentId);
+			EarliestUnackedSegmentId = (NextUnackedId == INDEX_NONE) ? AcknowledgeSegments.Num() : NextUnackedId;
+		}
 	}
 
 	// We may have queued a segment to be resent, if so there's now no need to resend it
@@ -270,7 +287,7 @@ bool FUdpMessageSegmenter::NeedSending(const FDateTime& CurrentTime)
 	{
 		// We have gone through a period of time where packets or acks may have been lost,
 		// so resend any segments that have yet to be acknowledged
-		for (TBitArray<>::FConstIterator BIt(AcknowledgeSegments); BIt; ++BIt)
+		for (TBitArray<>::FConstIterator BIt(AcknowledgeSegments, EarliestUnackedSegmentId); BIt; ++BIt)
 		{
 			const int32 Index = BIt.GetIndex();
 			if (BIt.GetValue() == false && !PendingSendSegments[Index])

@@ -79,15 +79,33 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Transport, AdvancedDisplay)
 	uint32 AutoRepairAttemptLimit = 10;
 
-	/**
-	 * The buffer size for the working send queues. Each node connections
-	 * gets a send queue and new messages to send are put on that queue.  The send
-	 * scheduler will fairly send data on this queue and re-queue when partial data is
-	 * sent or waiting for a reliable message. Can be specified on the command line with
-	 * `-UDPMESSAGING_WORK_QUEUE_SIZE=`
-	 */
-	UPROPERTY(config, EditAnywhere, Category = Transport, meta = (ClampMin="1024"), AdvancedDisplay)
+	UE_DEPRECATED(5.8, "UDP Messaging work queues are no longer fixed size.")
+	UPROPERTY(meta=(DeprecatedProperty))
 	uint16 WorkQueueSize = 1024;
+
+	/**
+	 * The maximum packet size to use for message segments (including presumed 20 byte IPv4 + 8 byte UDP headers).
+	 * This should be less than or equal to your path maximum transmission unit (PMTU) to avoid fragmentation.
+	 * Previous versions of UDP Messaging were hard-coded to 1130, which is a conservative, internet-safe value.
+	 *
+	 * If your traffic is restricted to the local network, support for an MTU of 1500 is common.
+	 * This can be increased further by enabling jumbo frames on supported hardware.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Transport, meta = (ClampMin="576", ClampMax="65535"), AdvancedDisplay)
+	uint16 MaxPacketSize = 1130;
+
+	static constexpr uint16 MaxPacketSize_Min = 576;
+	static constexpr uint16 MaxPacketSize_Max = 65535;
+
+	/** Accessor that ensures MaxPacketSize is clamped to the expected bounds. */
+	uint16 GetMaxPacketSize() const
+	{
+		return FMath::Clamp<uint16>(MaxPacketSize, MaxPacketSize_Min, MaxPacketSize_Max);
+	}
+
+	/** Enable UDP segmentation offload. */
+	UPROPERTY(config, EditAnywhere, Category = Transport, AdvancedDisplay)
+	bool bSegmentationOffload = false;
 
 	/**
 	 * Reliable queue priority specified as a percentage with a range from 5-95%. Setting values above or below

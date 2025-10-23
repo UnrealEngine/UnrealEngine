@@ -646,6 +646,16 @@ bool FSocketBSD::SetReceiveBufferSize(int32 Size,int32& NewSize)
 	return bOk;
 }
 
+bool FSocketBSD::SetSendSegmentationOffloadSize(uint16 InSegmentPayloadBytes)
+{
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+	uint32 OptSegmentSize = InSegmentPayloadBytes;
+	return 0 == setsockopt(Socket, IPPROTO_UDP, UDP_SEND_MSG_SIZE, (char*)&OptSegmentSize, sizeof(OptSegmentSize));
+#else
+	return false;
+#endif
+}
+
 int32 FSocketBSD::GetPortNo(void)
 {
 	sockaddr_storage Addr;

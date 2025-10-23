@@ -272,6 +272,8 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 
 bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 {
+	const UUdpMessagingSettings* CurrentSettings = GetDefault<UUdpMessagingSettings>();
+
 	// Set the handler even if initialization fails. This allows tries for reinitialization using the same handler.
 	TransportHandler = &Handler;
 
@@ -295,7 +297,7 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 		UE_LOG(LogUdpMessaging, Display, TEXT("Unicast socket bound to '%s:%d'."), *UnicastEndpoint.Address.ToString(), PortNo);
 	}
 #endif
-	
+
 	// create & initialize multicast socket (optional)
 	MulticastSocket = FUdpSocketBuilder(TEXT("UdpMessageMulticastSocket"))
 		.AsNonBlocking()
@@ -341,7 +343,6 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 	MessageProcessor = new FUdpMessageProcessor(*MulticastSocket, FGuid::NewGuid(), MulticastEndpoint);
 #endif
 	{
-		UUdpMessagingSettings const* CurrentSettings = GetDefault<UUdpMessagingSettings>();
 		if (CurrentSettings->MaxConcurrentDeserializationTasks > 1)
 		{
 			UE_LOG(LogUdpMessaging, Display, TEXT("Using asynchronous task graph for message deserialization."));
@@ -367,7 +368,7 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 	{
 		MulticastReceiver = new FUdpSocketReceiver(MulticastSocket, ThreadWaitTime, TEXT("UdpMessageMulticastReceiver"));
 		MulticastReceiver->OnDataReceived().BindRaw(this, &FUdpMessageTransport::HandleMulticastSocketDataReceived);
-		MulticastReceiver->SetMaxReadBufferSize(2048);
+		MulticastReceiver->SetMaxReadBufferSize(65535);
 		MulticastReceiver->Start();
 	}
 	else
@@ -379,7 +380,7 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 	UnicastReceiver = new FUdpSocketReceiver(UnicastSocket, ThreadWaitTime, TEXT("UdpMessageUnicastReceiver"));
 	{
 		UnicastReceiver->OnDataReceived().BindRaw(this, &FUdpMessageTransport::HandleSocketDataReceived);
-		UnicastReceiver->SetMaxReadBufferSize(2048);
+		UnicastReceiver->SetMaxReadBufferSize(65535);
 		UnicastReceiver->Start();
 	}
 	MessageLogger = MakeUnique<FUdpMessageProcessorLogger>(UnicastEndpoint, UnicastSocket ? UnicastSocket->GetPortNo() : 0, MessageProcessor);

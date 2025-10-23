@@ -76,6 +76,13 @@ namespace FUdpMessageSegment
 		 */
 		EUdpMessageSegments SegmentType;
 
+		static constexpr uint32 SerializedBytes = (
+			sizeof(ProtocolVersion) +
+			sizeof(RecipientNodeId) +
+			sizeof(SenderNodeId) +
+			sizeof(SegmentType)
+		);
+
 	public:
 
 		/**
@@ -181,6 +188,11 @@ namespace FUdpMessageSegment
 
 		/** List of Acknowledged segments */
 		TArray<uint32> Segments;
+
+		static constexpr uint32 FixedSerializedBytes = (
+			sizeof(MessageId) +
+			sizeof(decltype(Segments)::SizeType)
+		);
 
 	public:
 		FAcknowledgeSegmentsChunk() = default;
@@ -296,6 +308,17 @@ namespace FUdpMessageSegment
 
 		/** Holds the segment data. */
 		TArray<uint8> Data;
+
+		static constexpr uint32 FixedSerializedBytes = (
+			sizeof(MessageId) +
+			sizeof(MessageSize) +
+			sizeof(MessageFlags) +
+			sizeof(SegmentNumber) +
+			sizeof(SegmentOffset) +
+			sizeof(TotalSegments) +
+			sizeof(Sequence) +
+			sizeof(decltype(Data)::SizeType)
+		);
 
 	public:
 		FDataChunk() = default;

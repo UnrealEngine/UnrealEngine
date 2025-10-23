@@ -34,7 +34,6 @@ public:
 	 * @param InSocketSender The network socket sender used to send Hello segments.
 	 * @param InSocketId The network socket identifier (used to detect unicast endpoint).
 	 * @param InMulticastEndpoint The multicast group endpoint to transport messages to.
-	 * @param InStaticEndpoints The static nodes to broadcast to alongside the multicast.
 	 */
 	FUdpMessageBeacon(
 		UE::UdpMessaging::FSocketSender* InSocketSender,
