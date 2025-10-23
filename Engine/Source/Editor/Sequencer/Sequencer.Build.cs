@@ -25,6 +25,7 @@ public class Sequencer : ModuleRules
 				"CurveEditor",
 				"InputCore",
 				"Engine", 
+				"EditorInteractiveToolsFramework",
 				"Slate", 
 				"SlateCore",
 				"SceneOutliner",

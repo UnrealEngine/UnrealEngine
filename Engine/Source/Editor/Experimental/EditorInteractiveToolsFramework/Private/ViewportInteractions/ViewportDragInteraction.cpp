@@ -56,7 +56,10 @@ void UViewportDragInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos
 
 	bIsDragging = true;
 
-	GetViewportInteractionsBehaviorSource()->SetMouseCursorOverride(EMouseCursor::None);
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		BehaviorSource->SetMouseCursorOverride(EMouseCursor::None);
+	}
 }
 
 void UViewportDragInteraction::OnDrag(const FInputDeviceRay& InDragPos)
@@ -84,6 +87,11 @@ void UViewportDragInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 	MouseY = static_cast<int32>(InDragEndPos.ScreenPosition.Y);
 
 	bIsDragging = false;
+	
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		BehaviorSource->ClearMouseCursorOverride();
+	}
 }
 
 void UViewportDragInteraction::OnForceEndCapture()

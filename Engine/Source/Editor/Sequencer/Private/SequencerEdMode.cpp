@@ -49,6 +49,9 @@
 #include "IMovieScenePlaybackClient.h"
 #include "Components/PrimitiveComponent.h"
 #include "SequencerSelectabilityTool.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/MoveSequencerTimeSliderViewportInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 const FEditorModeID FSequencerEdMode::EM_SequencerMode(TEXT("EM_SequencerMode"));
 
@@ -205,6 +208,13 @@ void FSequencerEdMode::Enter()
 	bIsTracking = false;
 	NextPlayerStatus = EMovieScenePlayerStatus::Stopped;
 	StartXValue.Reset();
+	
+	if (UViewportInteractionsBehaviorSource* InteractionSource = GetModeManager()->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+	{
+		UMoveSequencerTimeSliderViewportInteraction* MoveInteraction = InteractionSource->AddInteraction<UMoveSequencerTimeSliderViewportInteraction>(true);
+		MoveInteraction->EdMode = this;
+	}
+	
 	FEdMode::Enter();
 }
 
