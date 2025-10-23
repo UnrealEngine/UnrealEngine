@@ -32,16 +32,6 @@
 
 #define LOCTEXT_NAMESPACE "ExternalDataLayerManager"
 
-namespace ExternalDataLayerManagerPrivate
-{
-	static bool bShouldForceSetExternalStreamingObjectOuterWorldIfNull = false;
-	static FAutoConsoleVariableRef CVarShouldForceSetExternalStreamingObjectOuterWorldIfNull(
-		TEXT("ExternalDataLayerManager.ShouldForceSetExternalStreamingObjectOuterWorldIfNull"),
-		bShouldForceSetExternalStreamingObjectOuterWorldIfNull,
-		TEXT("Whether to assign the current world as the outer world of an external streaming object if it does not have a valid outer world"),
-		ECVF_Default);
-}
-
 UExternalDataLayerManager::UExternalDataLayerManager()
 	: bIsInitialized(false)
 	, bIsRunningGameOrInstancedWorldPartition(false)
@@ -168,8 +158,7 @@ bool UExternalDataLayerManager::CanInjectExternalDataLayerAsset(const UExternalD
 
 bool UExternalDataLayerManager::RegisterExternalStreamingObjectForGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset)
 {
-	UWorld* OuterWorld = GetTypedOuter<UWorld>();
-	check(OuterWorld && OuterWorld->IsGameWorld());
+	check(GetTypedOuter<UWorld>()->IsGameWorld());
 #if !WITH_EDITOR
 	check(InExternalDataLayerAsset);
 	if (ExternalStreamingObjects.Contains(InExternalDataLayerAsset))
@@ -190,7 +179,7 @@ bool UExternalDataLayerManager::RegisterExternalStreamingObjectForGameWorld(cons
 	UPackage* DestPackage = nullptr;
 	FLinkerInstancingContext InstancingContext;
 	FString SourceWorldPath, RemappedWorldPath;
-	if (OuterWorld->GetSoftObjectPathMapping(SourceWorldPath, RemappedWorldPath))
+	if (GetTypedOuter<UWorld>()->GetSoftObjectPathMapping(SourceWorldPath, RemappedWorldPath))
 	{
 		FString Source = FTopLevelAssetPath(SourceWorldPath).GetPackageName().ToString();
 		FString Remapped = FTopLevelAssetPath(RemappedWorldPath).GetPackageName().ToString();
@@ -219,14 +208,8 @@ bool UExternalDataLayerManager::RegisterExternalStreamingObjectForGameWorld(cons
 		return false;
 	}
 
-	if (ExternalDataLayerManagerPrivate::bShouldForceSetExternalStreamingObjectOuterWorldIfNull && !ExternalStreamingObject->GetOuterWorld())
-	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("[EDL: %s] Outer world is invalid, force setting with current world"), *InExternalDataLayerAsset->GetName());
-		ExternalStreamingObject->SetOuterWorld(OuterWorld);
-	}
-
 	// Do some validation on ExternalStreamingObject's OuterWorld and OwningWorld
-	check(ExternalStreamingObject->GetOuterWorld() == OuterWorld);
+	check(ExternalStreamingObject->GetOuterWorld() == GetTypedOuter<UWorld>());
 	check(ExternalStreamingObject->GetOwningWorld() == GetOuterUWorldPartition()->GetWorld());
 
 	ExternalStreamingObjects.Emplace(InExternalDataLayerAsset, ExternalStreamingObject);

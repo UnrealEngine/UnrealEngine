@@ -105,11 +105,6 @@ UWorld* URuntimeHashExternalStreamingObjectBase::GetOwningWorld() const
 	return OwningWorld.IsSet() ? OwningWorld.GetValue().Get() : GetOuterWorld()->GetWorldPartition()->GetWorld();
 }
 
-void URuntimeHashExternalStreamingObjectBase::SetOuterWorld(UWorld* InWorld)
-{
-	OuterWorld = InWorld;
-}
-
 void URuntimeHashExternalStreamingObjectBase::OnStreamingObjectLoaded(UWorld* InjectedWorld)
 {
 #if !WITH_EDITOR
