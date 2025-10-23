@@ -110,6 +110,8 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	this->OnDoubleClicked = InArgs._OnDoubleClicked;
 	this->OnClicked = InArgs._OnMouseButtonDown;
 	this->OnNodeSingleClicked = InArgs._OnNodeSingleClicked;
+	this->bAllowZoom = InArgs._AllowZoom;
+	this->bAllowPanning = InArgs._AllowPanning;
 
 	this->bPreservePinPreviewConnection = false;
 	this->PinVisibility = SGraphEditor::Pin_Show;
@@ -132,6 +134,8 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	
 	ShowGraphStateOverlay = InArgs._ShowGraphStateOverlay;
 	AllowConnectionSlicing = InArgs._AllowConnectionSlicing;
+	ShouldDrawBackground = InArgs._ShouldDrawBackground;
+	ShouldDrawSurroundingShadow = InArgs._ShouldDrawSurroundingShadow;
 
 	SavedMousePosForOnPaintEventLocalSpace = FVector2f::ZeroVector;
 	PreviousFrameSavedMousePosForSplineOverlap = FVector2f::ZeroVector;
@@ -168,10 +172,13 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 	// First paint the background
 	const UEditorExperimentalSettings& Options = *GetDefault<UEditorExperimentalSettings>();
 
-	const FSlateBrush* DefaultBackground = FAppStyle::GetBrush(TEXT("Graph.Panel.SolidBackground"));
-	const FSlateBrush* CustomBackground = &GetDefault<UEditorStyleSettings>()->GraphBackgroundBrush;
-	const FSlateBrush* BackgroundImage = CustomBackground->HasUObject() ? CustomBackground : DefaultBackground;
-	PaintBackgroundAsLines(BackgroundImage, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId);
+	if (ShouldDrawBackground.Get(true))
+	{
+		const FSlateBrush* DefaultBackground = FAppStyle::GetBrush(TEXT("Graph.Panel.SolidBackground"));
+		const FSlateBrush* CustomBackground = &GetDefault<UEditorStyleSettings>()->GraphBackgroundBrush;
+		const FSlateBrush* BackgroundImage = CustomBackground->HasUObject() ? CustomBackground : DefaultBackground;
+		PaintBackgroundAsLines(BackgroundImage, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId);
+	}
 
 	const float ZoomFactor = AllottedGeometry.Scale * GetZoomAmount();
 
@@ -664,9 +671,12 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 		delete ConnectionDrawingPolicy;
 	}
 
-	// Draw a shadow overlay around the edges of the graph
-	++MaxLayerId;
-	PaintSurroundSunkenShadow(FAppStyle::GetBrush(TEXT("Graph.Shadow")), AllottedGeometry, MyCullingRect, OutDrawElements, MaxLayerId);
+	if (ShouldDrawSurroundingShadow.Get(true))
+	{
+		// Draw a shadow overlay around the edges of the graph
+		++MaxLayerId;
+		PaintSurroundSunkenShadow(FAppStyle::GetBrush(TEXT("Graph.Shadow")), AllottedGeometry, MyCullingRect, OutDrawElements, MaxLayerId);
+	}
 
 	if (ShowGraphStateOverlay.Get())
 	{

@@ -419,6 +419,8 @@ void SNodePanel::Construct()
 	ZoomTargetBottomRight = FVector2f::ZeroVector;
 	ZoomPadding = NodePanelDefs::DefaultZoomPadding;
 
+	bAllowZoom = true;
+	bAllowPanning = true;
 	bAllowContinousZoomInterpolation = false;
 	bTeleportInsteadOfScrollingWhenZoomingToFit = false;
 
@@ -490,6 +492,10 @@ FVector2f SNodePanel::ComputeEdgePanAmount(const FGeometry& MyGeometry, const FV
 
 void SNodePanel::UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& TargetPosition)
 {
+	if (!bAllowPanning)
+	{
+		return;
+	}
 	const FVector2f PanAmount = ComputeEdgePanAmount( MyGeometry, TargetPosition ) / GetZoomAmount();
 	ViewOffset += PanAmount;
 }
@@ -550,6 +556,12 @@ const FNodeSnappingManager* SNodePanel::GetSnappingManager() const
 
 EActiveTimerReturnType SNodePanel::HandleZoomToFit(double InCurrentTime, float InDeltaTime)
 {
+	// don't run this timer if we don't allow pan or zoom
+	if (!bAllowPanning || !bAllowZoom)
+	{
+		return EActiveTimerReturnType::Stop;
+	}
+	
 	const FVector2f DesiredViewCenter = ( ZoomTargetTopLeft + ZoomTargetBottomRight ) * 0.5f;
 	const bool bDoneScrolling = ScrollToLocation(CachedGeometry, DesiredViewCenter, bTeleportInsteadOfScrollingWhenZoomingToFit ? 1000.0f : InDeltaTime);
 	bool bDoneZooming = ZoomToLocation(CachedGeometry.GetLocalSize(), ZoomTargetBottomRight - ZoomTargetTopLeft, bDoneScrolling);
@@ -665,6 +677,11 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 
 	auto PerformMousePan = [this, &MyGeometry, &MouseEvent]()
 	{
+		if (!bAllowPanning)
+		{
+			return FReply::Unhandled();
+		}
+			
 		// Cache current cursor position as zoom origin and software cursor position
 		ZoomStartOffset = MyGeometry.AbsoluteToLocal( MouseEvent.GetLastScreenSpacePosition() );
 		SoftwareCursorPosition = PanelCoordToGraphCoord( ZoomStartOffset );
@@ -1758,6 +1775,11 @@ bool SNodePanel::ScrollToLocation(const FGeometry& MyGeometry, FVector2f Desired
 
 bool SNodePanel::ZoomToLocation(const FVector2f& CurrentSizeWithoutZoom, const FVector2f& InDesiredSize, bool bDoneScrolling)
 {
+	if (!bAllowZoom)
+	{
+		return false;
+	}
+
 	if (bAllowContinousZoomInterpolation && ZoomLevelGraphFade.IsPlaying())
 	{
 		return false;
@@ -1819,6 +1841,11 @@ bool SNodePanel::ZoomToLocation(const FVector2f& CurrentSizeWithoutZoom, const F
 
 void SNodePanel::ZoomToFit(bool bOnlySelection)
 {
+	if (!bAllowZoom)
+	{
+		return;
+	}
+
 	bDeferredZoomToNodeExtents = true;
 	bDeferredZoomToSelection = bOnlySelection;
 	ZoomPadding = NodePanelDefs::DefaultZoomPadding;
@@ -1826,6 +1853,11 @@ void SNodePanel::ZoomToFit(bool bOnlySelection)
 
 void SNodePanel::ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomRight)
 {
+	if (!bAllowZoom)
+	{
+		return;
+	}
+	
 	bDeferredZoomToNodeExtents = false;
 
 	ZoomTargetTopLeft = TopLeft;
@@ -1836,6 +1868,11 @@ void SNodePanel::ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomR
 
 void SNodePanel::ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2f& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting)
 {
+	if (!bAllowZoom)
+	{
+		return;
+	}
+	
 	// We want to zoom into this point; i.e. keep it the same fraction offset into the panel
 	const FVector2f PointToMaintainGraphSpace = PanelCoordToGraphCoord( WidgetSpaceZoomOrigin );
 
@@ -1873,6 +1910,19 @@ void SNodePanel::ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2f& WidgetSp
 
 	// Re-center the screen so that it feels like zooming around the cursor.
 	this->ViewOffset = PointToMaintainGraphSpace - WidgetSpaceZoomOrigin / GetZoomAmount();
+}
+
+void SNodePanel::SetZoomLevel(int32 InZoomLevel)
+{
+	if (!ZoomLevels)
+	{
+		return;
+	}
+	if (InZoomLevel >= 0 && InZoomLevel < ZoomLevels->GetNumZoomLevels())
+	{
+		ZoomLevel = InZoomLevel;
+		PostChangedZoom();
+	}
 }
 
 bool SNodePanel::GetBoundsForSelectedNodes( class FSlateRect& Rect, float Padding )

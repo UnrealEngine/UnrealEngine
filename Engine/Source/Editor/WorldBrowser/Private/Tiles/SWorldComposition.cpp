@@ -109,7 +109,7 @@ public:
 
 	void Construct(const FArguments& InArgs)
 	{
-		ZoomLevels = MakeUnique<FWorldZoomLevelsContainer>();
+		SetZoomLevelsContainer<FWorldZoomLevelsContainer>();
 
 		SNodePanel::Construct();
 

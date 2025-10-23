@@ -839,6 +839,9 @@ public:
 	/** @return the view offset in graph space */
 	UE_API UE::Slate::FDeprecateVector2DResult GetViewOffset() const;
 
+	/** Sets the current view offset */
+	void SetViewOffset(const UE::Slate::FDeprecateVector2DResult& InViewOffset) { ViewOffset = InViewOffset; }
+
 	/** 
 	 * when a panel is scrolling/zooming to a target, this can be called to get it's destination
 	 * @param TopLeft top left corner of the destination
@@ -848,6 +851,12 @@ public:
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	UE_API bool GetZoomTargetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
 	UE_API bool GetZoomTargetRect(FVector2f& TopLeft, FVector2f& BottomRight) const;
+
+	/** @return the current zoom level */
+	int32 GetZoomLevel() const { return ZoomLevel; }
+
+	/** Sets the current zoom level */
+	UE_API void SetZoomLevel(int32 InZoomLevel);
 
 	/** @return the current view bookmark ID */
 	const FGuid& GetViewBookmarkId() const { return CurrentBookmarkGuid; }
@@ -1048,11 +1057,18 @@ public:
 	template<typename T>
 	void SetZoomLevelsContainer()
 	{
-		ZoomLevels = MakeUnique<T>();
-		OldZoomAmount = ZoomLevels->GetZoomAmount(ZoomLevel);
-		ZoomLevel = PreviousZoomLevel = ZoomLevels->GetNearestZoomLevel(OldZoomAmount);
+		SetZoomLevelsContainer(MakeShared<T>());
+	}
+
+	void SetZoomLevelsContainer(const TSharedPtr<FZoomLevelsContainer>& InZoomLevels)
+	{
+		ZoomLevels = InZoomLevels;
+		OldZoomAmount = InZoomLevels->GetZoomAmount(ZoomLevel);
+		ZoomLevel = PreviousZoomLevel = InZoomLevels->GetNearestZoomLevel(OldZoomAmount);
 		PostChangedZoom();
 	}
+
+	const TSharedPtr<FZoomLevelsContainer>& GetZoomLevels() const { return ZoomLevels; }
 
 	void SetCurrentHoveredNode(UObject* InNode) { CurrentHoveredNode = InNode; }
 	UObject* GetCurrentHoveredNode() { return CurrentHoveredNode; }
@@ -1060,7 +1076,7 @@ public:
 protected:
 	
 	// The interface for mapping ZoomLevel values to actual node scaling values
-	TUniquePtr<FZoomLevelsContainer> ZoomLevels;
+	TSharedPtr<FZoomLevelsContainer> ZoomLevels;
 
 	/** The position within the graph at which the user is looking */
 	FDeprecateSlateVector2D ViewOffset;
@@ -1134,6 +1150,12 @@ protected:
 
 	/** Zoom selection padding */
 	float ZoomPadding;
+
+	/** Allow Zoom overall */
+	bool bAllowZoom;
+
+	/** Allow Panning overall */
+	bool bAllowPanning;
 
 	/** Allow continous zoom interpolation? */
 	bool bAllowContinousZoomInterpolation;

@@ -1862,6 +1862,10 @@ void SGraphNode::DrawChildrenNodeShadow( const FGraphPanelSelectionSet& Selectio
 {
 	const FVector2f NodeShadowSize = UE::Slate::CastToVector2f(GetDefault<UGraphEditorSettings>()->GetShadowDeltaSize());
 	const FSlateBrush* ShadowBrush = GetShadowBrush(SelectionSet.Contains(GraphNode));
+	if (ShadowBrush == nullptr)
+	{
+		return;
+	}
 	FGeometry ChildGeometry = GetNodeGeometry(Geometry);
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,

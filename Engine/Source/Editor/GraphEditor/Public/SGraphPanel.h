@@ -102,7 +102,11 @@ public:
 		, _DisplayAsReadOnly( false )
 		, _ShowGraphStateOverlay(true)
 		, _AllowConnectionSlicing(true)
+		, _ShouldDrawBackground(true)
+		, _ShouldDrawSurroundingShadow(true)
 		, _OnUpdateGraphPanel()
+		, _AllowZoom(true)
+		, _AllowPanning(true)
 		{
 			_Clipping = EWidgetClipping::ClipToBounds;
 		}
@@ -155,6 +159,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
 		SLATE_ATTRIBUTE(bool, AllowConnectionSlicing)
+		SLATE_ATTRIBUTE(bool, ShouldDrawBackground)
+		SLATE_ATTRIBUTE(bool, ShouldDrawSurroundingShadow)
 		SLATE_EVENT( FOnNodeVerifyTextCommit, OnVerifyTextCommit )
 		SLATE_EVENT( FOnNodeTextCommitted, OnTextCommitted )
 		
@@ -182,6 +188,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SLATE_EVENT( SGraphEditor::FOnMouseButtonDown, OnMouseButtonDown )
 		SLATE_EVENT( SGraphEditor::FOnNodeSingleClicked, OnNodeSingleClicked )
 		//SLATE_ATTRIBUTE( FGraphAppearanceInfo, Appearance )
+		SLATE_ARGUMENT(bool, AllowZoom)
+		SLATE_ARGUMENT(bool, AllowPanning)
 	SLATE_END_ARGS()
 
 	/**
@@ -423,6 +431,12 @@ protected:
 
 	/** Whether to allow slicing of connections in this graph panel */
 	TAttribute<bool> AllowConnectionSlicing;
+
+	/** Whether this panel should be drawing a background */
+	TAttribute<bool> ShouldDrawBackground;
+
+	/** Whether this panel should be drawing a sunken shadow on its borders */
+	TAttribute<bool> ShouldDrawSurroundingShadow;
 
 private:
 	/** Set of nodes selected by the user, tracked while a visual update is pending */
