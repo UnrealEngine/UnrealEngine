@@ -368,37 +368,16 @@ namespace UnrealBuildTool
 				{
 					Module.PlatformArchitectureDenyList = ParsePlatformArchitectureList(PlatformArchitectureDenyList);
 				}
+
+				Module.TargetAllowList = InObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
+				Module.TargetDenyList = InObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
+				Module.TargetConfigurationAllowList = InObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
+				Module.TargetConfigurationDenyList = InObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
 			}
 			catch (BuildException Ex)
 			{
 				ExceptionUtils.AddContext(Ex, "while parsing module descriptor '{0}'", Module.Name);
 				throw;
-			}
-
-
-
-			TargetType[]? TargetAllowList;
-			if (InObject.TryGetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets", out TargetAllowList))
-			{
-				Module.TargetAllowList = TargetAllowList;
-			}
-
-			TargetType[]? TargetDenyList;
-			if (InObject.TryGetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets", out TargetDenyList))
-			{
-				Module.TargetDenyList = TargetDenyList;
-			}
-
-			UnrealTargetConfiguration[]? TargetConfigurationAllowList;
-			if (InObject.TryGetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations", out TargetConfigurationAllowList))
-			{
-				Module.TargetConfigurationAllowList = TargetConfigurationAllowList;
-			}
-
-			UnrealTargetConfiguration[]? TargetConfigurationDenyList;
-			if (InObject.TryGetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations", out TargetConfigurationDenyList))
-			{
-				Module.TargetConfigurationDenyList = TargetConfigurationDenyList;
 			}
 
 			string[]? ProgramAllowList;

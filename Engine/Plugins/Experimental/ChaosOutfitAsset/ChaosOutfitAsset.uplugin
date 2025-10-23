@@ -49,7 +49,7 @@
 		{
 			"Name": "ChaosClothAssetEditor",
 			"Enabled": true,
-			"TargetAllowList" : "Editor"
+			"TargetAllowList" : [ "Editor" ]
 		}
 	]
 }

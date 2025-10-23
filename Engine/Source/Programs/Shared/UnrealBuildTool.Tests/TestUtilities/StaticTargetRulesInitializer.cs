@@ -10,15 +10,12 @@ namespace UnrealBuildTool.Tests.TestUtilities
 	[TestClass]
 	public static class StaticTargetRulesInitializer
 	{
-		internal const string UBTTestFolderPrefix = "UBT-Test-";
-		internal static readonly string UBTTestFolderRoot = Path.GetTempPath();
-
 		[AssemblyInitialize]
 		public static void InitializeBuildEnvironment(TestContext context)
 		{
 			// Clean any previous runs linger temp folder
 			// Remarks: this is due to target rules modules dll being held by the test process; full cleanup not feasible on existing run
-			string[] subfolders = Directory.GetDirectories(UBTTestFolderRoot, $"{UBTTestFolderPrefix}*", SearchOption.TopDirectoryOnly);
+			string[] subfolders = Directory.GetDirectories(TestDirs.UBTTestFolderRoot, $"{TestDirs.UBTTestFolderPrefix}*", SearchOption.TopDirectoryOnly);
 
 			foreach (string folder in subfolders)
 			{

@@ -605,29 +605,60 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="fieldName">Name of the field to get</param>
 		/// <param name="result">On success, receives the field value</param>
+		/// <param name="errors">On failure, details the error(s) that occurred</param>
 		/// <returns>True if the field could be read, false otherwise</returns>
-		public bool TryGetEnumArrayField<T>(string fieldName, [NotNullWhen(true)] out T[]? result) where T : struct
+		public bool TryGetEnumArrayField<T>(string fieldName, [NotNullWhen(true)] out T[]? result, [NotNullWhen(false)] out string? errors) where T : struct
 		{
+			if (!ContainsField(fieldName))
+			{
+				result = null;
+				errors = $"Field '{fieldName}' not found";
+				return false;
+			}
+
 			string[]? stringValues;
 			if (!TryGetStringArrayField(fieldName, out stringValues))
 			{
 				result = null;
+				errors = $"Field '{fieldName}' has an incorrect type - it must be an array of strings";
 				return false;
 			}
 
 			T[] enumValues = new T[stringValues.Length];
+			bool success = true;
+			StringBuilder? errorBuilder = null;
 			for (int idx = 0; idx < stringValues.Length; idx++)
 			{
-				if (!Enum.TryParse<T>(stringValues[idx], true, out enumValues[idx]))
+				if (!Enum.TryParse(stringValues[idx], true, out enumValues[idx]))
 				{
-					result = null;
-					return false;
+					success = false;
+					errorBuilder ??= new StringBuilder();
+					errorBuilder.AppendLine($"Field '{fieldName}' entry at index {idx} '{stringValues[idx]}' is not a valid {typeof(T).Name}");
 				}
 			}
 
+			if (!success)
+			{
+				result = null;
+#pragma warning disable CS8602 // If !success then errorBuilder != null
+				errors = errorBuilder.ToString();
+#pragma warning restore CS8602
+				return false;
+			}
+
 			result = enumValues;
+			errors = null;
 			return true;
 		}
+
+		/// <summary>
+		/// Tries to read an enum array field by the given name from the object
+		/// </summary>
+		/// <param name="fieldName">Name of the field to get</param>
+		/// <param name="result">On success, receives the field value</param>
+		/// <returns>True if the field could be read, false otherwise</returns>
+		public bool TryGetEnumArrayField<T>(string fieldName, [NotNullWhen(true)] out T[]? result) where T : struct
+			=> TryGetEnumArrayField(fieldName, out result, out _);
 
 		/// <summary>
 		/// Gets an object field by the given name from the object, throwing an exception if it is not there or cannot be parsed.

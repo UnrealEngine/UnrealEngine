@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using EpicGames.Core;
 
 namespace UnrealBuildTool.Tests.TestUtilities
 {
@@ -33,5 +34,8 @@ namespace UnrealBuildTool.Tests.TestUtilities
 				File.Delete(TemporaryFile);
 			}
 		}
+
+		public static implicit operator FileReference(SafeTestFile file)
+			=> new FileReference(file.TemporaryFile);
 	}
 }
