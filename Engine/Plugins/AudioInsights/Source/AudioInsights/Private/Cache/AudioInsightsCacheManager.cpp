@@ -116,6 +116,10 @@ namespace UE::Audio::Insights
 			else
 			{
 				ReadIndex = Cache.GetNextIndex(ReadIndex);
+				if (ReadIndex >= Cache.Capacity())
+				{
+					break;
+				}
 			}
 		}
 
@@ -134,6 +138,11 @@ namespace UE::Audio::Insights
 		for (uint32 Index = 0u; Index < NumChunksFromStart; ++Index)
 		{
 			ReadIndex = Cache.GetNextIndex(ReadIndex);
+		}
+
+		if (ReadIndex >= Cache.Capacity())
+		{
+			return nullptr;
 		}
 
 		if (!Cache[ReadIndex].HasAnyData())
