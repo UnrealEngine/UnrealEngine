@@ -6,6 +6,7 @@
 #include "Objects/USDSchemaTranslator.h"
 #include "UnrealUSDWrapper.h"
 #include "USDConversionUtils.h"
+#include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDGroomConversion.h"
 #include "USDLayerUtils.h"
@@ -416,6 +417,8 @@ namespace UE::InterchangeUsdTranslator::Private
 			UInterchangeBaseNodeContainer& NodeContainer
 		);
 
+		void DisplayUsdLogMessages(const TArray<TSharedRef<FTokenizedMessage>>& Messages) const;
+
 	public:
 		// We have to keep a stage reference so that we can parse the payloads after Translate() complete.
 		// ReleaseSource() clears this member, once translation is complete.
@@ -464,6 +467,8 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		// We stash the info we collected from each Volume prim path here, as we'll reuse it between translation and retrieving the payloads
 		TMap<FString, TArray<UsdUtils::FVolumePrimInfo>> PrimPathToVolumeInfo;
+
+		TUniquePtr<FScopedUsdMessageLog> ScopedUsdMessageLog;
 
 	private:
 		TMap<FString, TArray<FUsdMaterialXShaderGraph::FGeomProp>> MaterialUidToGeomProps;
@@ -3327,6 +3332,39 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 	}
 
+	void UInterchangeUSDTranslatorImpl::DisplayUsdLogMessages(const TArray<TSharedRef<FTokenizedMessage>>& Messages) const
+	{
+		for (const TSharedRef<FTokenizedMessage>& Message : Messages)
+		{
+			switch (Message->GetSeverity())
+			{
+				case EMessageSeverity::Error:
+				{
+					UInterchangeResultError_Generic* Result = ResultsContainer->Add<UInterchangeResultError_Generic>();
+					Result->Text = Message->ToText();
+					Result->SourceAssetName = UsdStage.GetRootLayer().GetRealPath();
+					break;
+				}
+				case EMessageSeverity::Warning:
+				case EMessageSeverity::PerformanceWarning:
+				{
+					UInterchangeResultWarning_Generic* Result = ResultsContainer->Add<UInterchangeResultWarning_Generic>();
+					Result->Text = Message->ToText();
+					Result->SourceAssetName = UsdStage.GetRootLayer().GetRealPath();
+					break;
+				}
+				case EMessageSeverity::Info:
+				default:
+				{
+					UInterchangeResultDisplay_Generic* Result = ResultsContainer->Add<UInterchangeResultDisplay_Generic>();
+					Result->Text = Message->ToText();
+					Result->SourceAssetName = UsdStage.GetRootLayer().GetRealPath();
+					break;
+				}
+			}
+		}
+	}
+
 	FString AddLightNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddLightNode)
@@ -3543,13 +3581,11 @@ namespace UE::InterchangeUsdTranslator::Private
 					FileAttribute.Get(RawFilePath);
 				}
 
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to find the file '%s' specified by DomeLight prim '%s'"),
-					*RawFilePath,
-					*Prim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("MissingLightTexture", "Failed to find the file '{0}' specified by DomeLight prim '{1}'"),
+					FText::FromString(RawFilePath),
+					FText::FromString(Prim.GetPrimPath().GetString())
+				));
 			}
 		}
 
@@ -5278,27 +5314,23 @@ namespace UE::InterchangeUsdTranslator::Private
 			}
 			else
 			{
-				UInterchangeResultWarning_Generic* Message = TranslatorImpl.ResultsContainer->Add<UInterchangeResultWarning_Generic>();
-				Message->SourceAssetName = TranslatorImpl.UsdStage.GetRootLayer().GetRealPath();
-				Message->Text = FText::Format(
+				USD_LOG_USERWARNING(FText::Format(
 					LOCTEXT("UnsupportedSchemaType", "Prim '{0}' has schema '{1}', which is not yet supported via USD Interchange."),
 					FText::FromString(SceneNodeUid),
 					FText::FromName(TypeName)
-				);
+				));
 			}
 		}
 
 		if (Prim.IsA(TEXT("Gprim")) && Prim.GetParent().IsA(TEXT("Gprim")))
 		{
-			UInterchangeResultWarning_Generic* Message = TranslatorImpl.ResultsContainer->Add<UInterchangeResultWarning_Generic>();
-			Message->SourceAssetName = TranslatorImpl.UsdStage.GetRootLayer().GetRealPath();
-			Message->Text = FText::Format(
+			USD_LOG_USERWARNING(FText::Format(
 				LOCTEXT(
 					"NestedGprims",
 					"Prim '{0}' is a Gprim child of another Gprim. This configuration is not recommended or supported very well, and may lead to unexpected results."
 				),
 				FText::FromString(Prim.GetPrimPath().GetString())
-			);
+			));
 		}
 
 		// Only prims that require rendering (and have a renderable parent) get a scene node.
@@ -6623,6 +6655,13 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		return false;
 	}
 
+	ImplPtr->ScopedUsdMessageLog = MakeUnique<FScopedUsdMessageLog>(
+		[ImplPtr](const TArray<TSharedRef<FTokenizedMessage>>& Messages)
+		{
+			ImplPtr->DisplayUsdLogMessages(Messages);
+		}
+	);
+
 	// Setup context
 	UObject* ContextObject = SourceData->GetContextObjectByTag(UE::Interchange::USD::USDContextTag);
 	UInterchangeUsdContext* Context = Cast<UInterchangeUsdContext>(ContextObject);
@@ -6671,12 +6710,10 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 
 		if (!StageToImport)
 		{
-			UInterchangeResultError_Generic* Message = ImplPtr->ResultsContainer->Add<UInterchangeResultError_Generic>();
-			Message->SourceAssetName = SourceData->GetFilename();
-			Message->Text = FText::Format(
+			USD_LOG_USERERROR(FText::Format(
 				LOCTEXT("FailedToOpenStage", "Failed to get a valid stage from file '{0}'. Does the file exist and is it a valid USD file?"),
 				FText::FromString(SourceData->GetFilename())
-			);
+			));
 
 			return false;
 		}
@@ -6743,9 +6780,23 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		Traverse(ImplPtr->UsdStage.GetPseudoRoot(), *ImplPtr, NodeContainer, TranslatorSettings, Info);
 	}
 
+	
+
 	return true;
 #else
 	return false;
+#endif	  // USE_USD_SDK
+}
+
+void UInterchangeUSDTranslator::ReleaseSource()
+{
+#if USE_USD_SDK
+	// We need to do this here because by the time ImportFinish is called it's too late to add new messages to the results container
+	UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
+	if (ImplPtr)
+	{
+		ImplPtr->ScopedUsdMessageLog.Reset();
+	}
 #endif	  // USE_USD_SDK
 }
 

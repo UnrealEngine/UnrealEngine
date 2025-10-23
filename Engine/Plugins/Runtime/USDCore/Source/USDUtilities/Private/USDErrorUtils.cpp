@@ -189,7 +189,8 @@ namespace UE::USDErrorUtils::Private
 		FUsdCombinedMessages& operator=(const FUsdCombinedMessages& Other) = delete;
 		FUsdCombinedMessages& operator=(FUsdCombinedMessages&& Other) = default;
 
-		FUsdCombinedMessages()
+		FUsdCombinedMessages(FUsdLogManager::FMessageDisplayCallback InCallback)
+			: MessageDisplayCallback(InCallback)
 		{
 			const UUsdProjectSettings* ProjectSettings = GetDefault<UUsdProjectSettings>();
 			bOptimizeUsdLog = ProjectSettings->bOptimizeUsdLog;
@@ -258,23 +259,9 @@ namespace UE::USDErrorUtils::Private
 				}
 			}
 
-			if (TokenizedMessages.Num() > 0)
+			if (MessageDisplayCallback)
 			{
-				FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-				TSharedRef<IMessageLogListing> LogListing = MessageLogModule.GetLogListing(TEXT("USD"));
-
-				// We'll output the messages to the output log ourselves from LogMessageInternal()
-				const bool bMirrorToOutputLog = false;
-				LogListing->AddMessages(TokenizedMessages, bMirrorToOutputLog);
-
-				// Force display even if all we have are info level messages.
-				// This is also handy because it also outputs them on the output log for us
-				const bool bForce = true;
-				LogListing->NotifyIfAnyMessages(	//
-					LOCTEXT("Log", "The previous USD operation produced some log messages."),
-					EMessageSeverity::Info,
-					bForce
-				);
+				MessageDisplayCallback(TokenizedMessages);
 			}
 #endif	  // WITH_EDITOR
 		}
@@ -344,6 +331,7 @@ namespace UE::USDErrorUtils::Private
 		bool bHasSkippedMessages = false;
 		TMap<FName, FMessageInfo> LoggedMessagesByID;
 		TArray<FMessageInfo> UncollapsedLoggedMessages;
+		FUsdLogManager::FMessageDisplayCallback MessageDisplayCallback;
 	};
 
 	void LogMessageInternal(const TSharedRef<FTokenizedMessage>& Message, bool bUserFacing)
@@ -447,7 +435,33 @@ void FUsdLogManager::UnregisterDiagnosticDelegate()
 #endif	  // USE_USD_SDK
 }
 
-FScopedUsdMessageLog::FScopedUsdMessageLog()
+void FUsdLogManager::DisplayMessagesOnMessageLog(const TArray<TSharedRef<FTokenizedMessage>>& Messages)
+{
+#if WITH_EDITOR
+	if (Messages.Num() == 0)
+	{
+		return;
+	}
+
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	TSharedRef<IMessageLogListing> LogListing = MessageLogModule.GetLogListing(TEXT("USD"));
+
+	// We'll output the messages to the output log ourselves from LogMessageInternal()
+	const bool bMirrorToOutputLog = false;
+	LogListing->AddMessages(Messages, bMirrorToOutputLog);
+
+	// Force display even if all we have are info level messages.
+	// This is also handy because it also outputs them on the output log for us
+	const bool bForce = true;
+	LogListing->NotifyIfAnyMessages(	//
+		LOCTEXT("Log", "The previous USD operation produced some log messages."),
+		EMessageSeverity::Info,
+		bForce
+	);
+#endif	  // USE_USD_SDK
+}
+
+FScopedUsdMessageLog::FScopedUsdMessageLog(FUsdLogManager::FMessageDisplayCallback InCallback)
 {
 #if USE_USD_SDK
 	using namespace UE::USDErrorUtils::Private;
@@ -456,7 +470,7 @@ FScopedUsdMessageLog::FScopedUsdMessageLog()
 
 	if (++CombinedMessagesRefCount == 1)
 	{
-		CombinedMessages = MakeUnique<FUsdCombinedMessages>();
+		CombinedMessages = MakeUnique<FUsdCombinedMessages>(InCallback);
 		PushErrorMark();
 	}
 
