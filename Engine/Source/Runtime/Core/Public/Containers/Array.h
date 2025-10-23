@@ -2365,6 +2365,50 @@ public:
 	}
 
 	/**
+	 * Pad the array with default values to ensure that it is at least the specified length. Does nothing if Num() >= DesiredNum.
+	 *
+	 * @param DesiredNum The desired number of elements that should exist in the array.
+	 * @return The number of elements that were added to the array, or 0 if Num() >= DesiredNum.
+	 */
+	SizeType PadToNumDefaulted(SizeType DesiredNum)
+	{
+		SizeType Diff = DesiredNum - Num();
+		if (Diff <= 0)
+		{
+			return 0;
+		}
+
+		AddDefaulted(Diff);
+
+		return Diff;
+	}
+
+	/**
+	 * Pad the array with the specified value to ensure that it is at least the specified length. Does nothing if Num() >= DesiredNum.
+	 *
+	 * @param DesiredNum The desired number of elements that should exist in the array.
+	 * @param PadValue  The value to pad with
+	 * @return The number of elements that were added to the array, or 0 if Num() >= DesiredNum.
+	 */
+	SizeType PadToNum(SizeType DesiredNum, const ElementType& PadValue)
+	{
+		SizeType Diff = DesiredNum - Num();
+		if (Diff <= 0)
+		{
+			return 0;
+		}
+
+		SizeType Pos = AddUninitialized(Diff);
+		ElementType* Data = GetData() + Pos;
+		for (SizeType Index = 0; Index != Diff; ++Index, ++Data)
+		{
+			(void)new ((void*)Data) ElementType(PadValue);
+		}
+
+		return Diff;
+	}
+
+	/**
 	 * Appends the specified array to this array.
 	 *
 	 * AllocatorType changing version.
