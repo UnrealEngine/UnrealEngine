@@ -74,6 +74,8 @@ namespace UE::Audio::Insights
 
 		void UpdatePlotVisibilityRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
+		void UpdatePlot();
+
 		// Column information used by plot widgets, keyed by column name. These keys should be a subset of the keys in GetColumns(). 
 		const TFunction<const ::Audio::TCircularAudioBuffer<FDataPoint>& (const IDashboardDataTreeViewEntry& InEntry)> GetPlotColumnDataFunc(const FName& ColumnName);
 		const TFunction<float (const float)> GetPlotColumnUnitConversionFunc(const FName& ColumnName);
