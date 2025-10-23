@@ -37,7 +37,7 @@ struct VNativeConstructorWrapper : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VNativeStruct& ObjectToWrap);
 	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, UObject& ObjectToWrap);

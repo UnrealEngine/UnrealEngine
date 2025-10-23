@@ -106,7 +106,7 @@ struct VCell
 	COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask*, FOp* AwaitPC);
 	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
 	COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
-	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
 	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
 	COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
@@ -183,7 +183,7 @@ protected:
 	COREUOBJECT_API void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
 
 	// Override this to customize how your cell is displayed, in the debugger and elsewhere.
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	// Override this to customize how your cell is printed for JSON formats [Analytics, Persistence, Persona]
 	// Note: This runs in the closed! So any allocations / most Ref accesses will require an AutoRTFM::Open

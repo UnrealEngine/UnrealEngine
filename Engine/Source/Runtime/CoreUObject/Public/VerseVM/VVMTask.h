@@ -243,7 +243,7 @@ struct VTask : VValueObject
 
 	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
 
-	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
 	static void SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 

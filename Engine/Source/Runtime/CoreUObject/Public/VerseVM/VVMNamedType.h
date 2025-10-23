@@ -39,7 +39,7 @@ struct VNamedType : VType
 
 	void AddRedirect(ECoreRedirectFlags Kind);
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 

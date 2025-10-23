@@ -222,22 +222,15 @@ void VCell::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBas
 	Builder << UTF8TEXT("\{}\"");
 }
 
-void AppendToString(VCell* Cell, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
-{
-	Cell->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
-}
-
-void AppendToString(VValue Value, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
-{
-	Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
-}
-
 FUtf8String VValue::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
 {
-	TUtf8StringBuilder<64> Builder;
-	TSet<const void*> VisitedObjects;
-	AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
-	return FUtf8String(Builder);
+	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
+	return AutoRTFM::Open([&] {
+		TUtf8StringBuilder<64> Builder;
+		TSet<const void*> VisitedObjects;
+		AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
+		return FUtf8String(Builder);
+	});
 }
 
 FUtf8String VRestValue::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
@@ -247,27 +240,37 @@ FUtf8String VRestValue::ToString(FAllocationContext Context, EValueStringFormat 
 
 FUtf8String VCell::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	TUtf8StringBuilder<64> Builder;
-	TSet<const void*> VisitedObjects;
-	AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
-	return FUtf8String(Builder);
+	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
+	return AutoRTFM::Open([&] {
+		TUtf8StringBuilder<64> Builder;
+		TSet<const void*> VisitedObjects;
+		AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
+		return FUtf8String(Builder);
+	});
 }
 
 FUtf8String ToString(VCell* Cell, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	TUtf8StringBuilder<64> Builder;
-	TSet<const void*> VisitedObjects;
-	Cell->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
-	return FUtf8String(Builder);
+	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
+	return AutoRTFM::Open([&] {
+		TUtf8StringBuilder<64> Builder;
+		TSet<const void*> VisitedObjects;
+		Cell->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
+		return FUtf8String(Builder);
+	});
 }
 
 FUtf8String ToString(VValue Value, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	TUtf8StringBuilder<64> Builder;
-	TSet<const void*> VisitedObjects;
-	Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
-	return FUtf8String(Builder);
+	// This Open block relies on an AssignFromOpenToClosed conversion, so we can't use the AUTORTFM_OPEN annotation here.
+	return AutoRTFM::Open([&] {
+		TUtf8StringBuilder<64> Builder;
+		TSet<const void*> VisitedObjects;
+		Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
+		return FUtf8String(Builder);
+	});
 }
+
 } // namespace Verse
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
