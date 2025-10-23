@@ -278,6 +278,12 @@ public:
 		return ObjectKey >= Other.ObjectKey;
 	}
 
+	/** @return the object key */
+	UE_REWRITE operator FObjectKey() const
+	{
+		return ObjectKey;
+	}
+
 	//** Hash function */
 	[[nodiscard]] friend uint32 GetTypeHash(const TObjectKey& Key)
 	{
