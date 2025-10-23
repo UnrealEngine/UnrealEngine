@@ -300,7 +300,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		// In debug mode, let's log all the SDL warnings + errors, etc.
 #if UE_BUILD_DEBUG		
 		SDL_SetLogPriorities(SDL_LOG_PRIORITY_VERBOSE);
-#endif		
+#endif
 
 
 
@@ -311,6 +311,9 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			UE_LOG(LogInit, Log, TEXT("Hinting SDL to choose EGL device '%s'"), *EglDeviceHint);
 			SDL_SetHint("SDL_HINT_EGL_DEVICE", TCHAR_TO_UTF8(*EglDeviceHint));
 		}
+
+		// Initially-unfocused windows should not ignore clicks.
+		SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
 		// The following hints are needed when FLinuxApplication::SetHighPrecisionMouseMode is called and Enable = true.
 		// SDL_SetRelativeMouseMode when enabled is warping the mouse in default mode but we don't want that. 
