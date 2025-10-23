@@ -23,17 +23,9 @@ namespace UE::Audio::Insights
 
 		static FName GetName_Static();
 
-#if !WITH_EDITOR
-		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#endif // !WITH_EDITOR
-
 	private:
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 		void CollectParamsForTimestamp(const double InTimeMarker);
-
-#if !WITH_EDITOR
-		TUniquePtr<FVirtualLoopSessionCachedMessages> SessionCachedMessages;
-#endif // !WITH_EDITOR
 
 		virtual bool ProcessMessages() override;
 
