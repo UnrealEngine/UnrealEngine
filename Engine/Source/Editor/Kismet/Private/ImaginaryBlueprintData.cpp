@@ -10,6 +10,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Blueprint.h"
+#include "EdGraphSchema_K2.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/StringTableCore.h"
@@ -228,7 +229,18 @@ void FImaginaryFiBData::ParseAllChildData_Internal(ESearchableValueStatus InSear
 			if (!TrySpecialHandleJsonValue(KeyText, JsonValue))
 			{
 				TArray<FSearchableValueInfo> ParsedValues;
+
+				// Parse the value making it searchable
 				ParseJsonValue(KeyText, KeyText, JsonValue, ParsedValues, false, InSearchabilityOverride);
+
+				// For some property types like TMaps we want KeyText to be a search candidate since it's entered by the user.
+				// In most other cases KeyText represents property or category names which we don't want to return as search results.
+				if (AreKeysSearchable())
+				{
+					FSearchableValueInfo& ParsedValue = ParsedValues.AddDefaulted_GetRef();
+					ParsedValue = FSearchableValueInfo(FText::FromString("Key"), KeyText, InSearchabilityOverride);
+					ParsedTagsAndValues.Add(FindInBlueprintsHelpers::FSimpleFTextKeyStorage(KeyText), ParsedValue);
+				}
 
 				if (FFindInBlueprintSearchManager::Get().ShouldEnableSearchResultTemplates())
 				{
@@ -283,7 +295,7 @@ void FImaginaryFiBData::ParseJsonValue(FText InKey, FText InDisplayKey, TSharedP
 	ESearchableValueStatus SearchabilityStatus = (InSearchabilityOverride == ESearchableValueStatus::Searchable)? GetSearchabilityStatus(InKey.ToString()) : InSearchabilityOverride;
 	if( InJsonValue->Type == EJson::Array)
 	{
-		TSharedPtr< FCategorySectionHelper, ESPMode::ThreadSafe > ArrayCategory = MakeShareable(new FCategorySectionHelper(AsShared(), LookupTablePtr, InKey, true));
+		TSharedPtr< FCategorySectionHelper, ESPMode::ThreadSafe > ArrayCategory = MakeShareable(new FCategorySectionHelper(AsShared(), LookupTablePtr, InKey, /*bIsTagAndValueCategory=*/true));
 		ParsedChildData.Add(ArrayCategory);
 		TArray<TSharedPtr< FJsonValue > > ArrayList = InJsonValue->AsArray();
 		for( int32 ArrayIdx = 0; ArrayIdx < ArrayList.Num(); ++ArrayIdx)
@@ -298,10 +310,28 @@ void FImaginaryFiBData::ParseJsonValue(FText InKey, FText InDisplayKey, TSharedP
 		// bIsTagAndValueCategory represents whether a match with the category's contents should return its parent as a search result.
 		// Let the following category return this as search result when:
 		// - The following category represents an array element, return this (the array)
+		// - The following category represents a map entry, return this (the map)
 		// - The following category represents the default value for a struct or object, return this (the default value)
 		// - The following category represents a nested element for one of the above
-		const bool bIsTagAndValueCategory = bIsInArray || IsTagAndValueCategory() || InDisplayKey.EqualTo(FFindInBlueprintSearchTags::FiB_DefaultValue);
-		TSharedPtr< FCategorySectionHelper, ESPMode::ThreadSafe > SubObjectCategory = MakeShareable(new FCategorySectionHelper(AsShared(), InJsonValue->AsObject(), LookupTablePtr, InDisplayKey, bIsTagAndValueCategory));
+		const bool bIsDefaultValueKey = InDisplayKey.EqualTo(FFindInBlueprintSearchTags::FiB_DefaultValue);
+		const bool bIsTagAndValueCategory = bIsInArray || IsTagAndValueCategory() || bIsDefaultValueKey;
+
+		// Evaluate now whether this child's keys should be searchable. Currently this requires peeking at the value syntax 
+		// because we don't store metadata to detect that we're processing a TMap. It's detectable from value though.
+		TSharedPtr<FJsonObject> JsonValueObject = InJsonValue->AsObject();
+		const bool bAreChildKeysSearchable = bIsDefaultValueKey && ShouldSearchChildKeys(JsonValueObject);
+
+		ECategorySectionHelperFlags CategoryFlags = ECategorySectionHelperFlags::None;
+		if (bIsTagAndValueCategory)
+		{
+			CategoryFlags |= ECategorySectionHelperFlags::IsTagAndValue;
+		}
+		if (bAreChildKeysSearchable)
+		{
+			CategoryFlags |= ECategorySectionHelperFlags::AreKeysSearchable;
+		}
+
+		TSharedPtr< FCategorySectionHelper, ESPMode::ThreadSafe > SubObjectCategory = MakeShareable(new FCategorySectionHelper(AsShared(), JsonValueObject, LookupTablePtr, InDisplayKey, CategoryFlags));
 		SubObjectCategory->ParseAllChildData(SearchabilityStatus);
 		ParsedChildData.Add(SubObjectCategory);
 	}
@@ -472,6 +502,7 @@ FCategorySectionHelper::FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter,
 	: FImaginaryFiBData(InOuter, nullptr, InLookupTablePtr)
 	, CategoryName(InCategoryName)
 	, bIsTagAndValue(bInTagAndValueCategory)
+	, bAreKeysSearchable(false)
 {
 }
 
@@ -479,6 +510,7 @@ FCategorySectionHelper::FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter,
 	: FImaginaryFiBData(InOuter, InUnparsedJsonObject, InLookupTablePtr)
 	, CategoryName(InCategoryName)
 	, bIsTagAndValue(bInTagAndValueCategory)
+	, bAreKeysSearchable(false)
 {
 }
 
@@ -487,8 +519,16 @@ FCategorySectionHelper::FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter,
 	, SpecialHandlingCallback(InSpecialHandlingCallback)
 	, CategoryName(InCategoryName)
 	, bIsTagAndValue(bInTagAndValueCategory)
+	, bAreKeysSearchable(false)
 {
+}
 
+FCategorySectionHelper::FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter, TSharedPtr< FJsonObject > InUnparsedJsonObject, TMap<int32, FText>* InLookupTablePtr, FText InCategoryName, ECategorySectionHelperFlags Flags)
+	: FImaginaryFiBData(InOuter, InUnparsedJsonObject, InLookupTablePtr)
+	, CategoryName(InCategoryName)
+	, bIsTagAndValue((Flags & ECategorySectionHelperFlags::IsTagAndValue) != ECategorySectionHelperFlags::None)
+	, bAreKeysSearchable((Flags & ECategorySectionHelperFlags::AreKeysSearchable) != ECategorySectionHelperFlags::None)
+{
 }
 
 bool FCategorySectionHelper::CanCallFilter(ESearchQueryFilter InSearchQueryFilter) const
@@ -580,7 +620,7 @@ FImaginaryBlueprint::FImaginaryBlueprint(const FString& InBlueprintName, const F
 	ParsedTagsAndValues.Add(FindInBlueprintsHelpers::FSimpleFTextKeyStorage(FFindInBlueprintSearchTags::FiB_Path), FSearchableValueInfo(FFindInBlueprintSearchTags::FiB_Path, FText::FromString(InBlueprintPath), ESearchableValueStatus::ExplicitySearchable));
 	ParsedTagsAndValues.Add(FindInBlueprintsHelpers::FSimpleFTextKeyStorage(FFindInBlueprintSearchTags::FiB_ParentClass), FSearchableValueInfo(FFindInBlueprintSearchTags::FiB_ParentClass, FText::FromString(InBlueprintParentClass), ESearchableValueStatus::ExplicitySearchable));
 
-	TSharedPtr< FCategorySectionHelper, ESPMode::ThreadSafe > InterfaceCategory = MakeShareable(new FCategorySectionHelper(nullptr, &LookupTable, FFindInBlueprintSearchTags::FiB_Interfaces, true));
+	TSharedPtr< FCategorySectionHelper, ESPMode::ThreadSafe > InterfaceCategory = MakeShareable(new FCategorySectionHelper(nullptr, &LookupTable, FFindInBlueprintSearchTags::FiB_Interfaces, /*bIsTagAndValueCategory=*/true));
 	for( int32 InterfaceIdx = 0; InterfaceIdx < InInterfaces.Num(); ++InterfaceIdx)
 	{
 		const FString& Interface = InInterfaces[InterfaceIdx];
@@ -682,7 +722,7 @@ bool FImaginaryBlueprint::TrySpecialHandleJsonValue(FText InKey, TSharedPtr< FJs
 		TArray<TSharedPtr< FJsonValue > > ComponentList = InJsonValue->AsArray();
 		TSharedPtr< FJsonObject > ComponentsWrapperObject(new FJsonObject);
 		ComponentsWrapperObject->Values.Add(FFindInBlueprintSearchTags::FiB_Components.ToString(), InJsonValue);
-		ParsedChildData.Add(MakeShareable(new FCategorySectionHelper(AsShared(), ComponentsWrapperObject, &LookupTable, FFindInBlueprintSearchTags::FiB_Components, false, FCategorySectionHelper::FCategorySectionHelperCallback::CreateRaw(this, &FImaginaryBlueprint::ParseComponents))));
+		ParsedChildData.Add(MakeShareable(new FCategorySectionHelper(AsShared(), ComponentsWrapperObject, &LookupTable, FFindInBlueprintSearchTags::FiB_Components, /*bIsTagAndValueCategory=*/false, FCategorySectionHelper::FCategorySectionHelperCallback::CreateRaw(this, &FImaginaryBlueprint::ParseComponents))));
 		bResult = true;
 	}
 
@@ -904,6 +944,7 @@ void FImaginaryGraphNode::ParseAllChildData_Internal(ESearchableValueStatus InSe
 
 FImaginaryProperty::FImaginaryProperty(FImaginaryFiBDataWeakPtr InOuter, TSharedPtr< FJsonObject > InUnparsedJsonObject, TMap<int32, FText>* InLookupTablePtr)
 	: FImaginaryFiBData(InOuter, InUnparsedJsonObject, InLookupTablePtr)
+	, bIsStructProperty(false)
 {
 }
 
@@ -912,6 +953,48 @@ bool FImaginaryProperty::IsCompatibleWithFilter(ESearchQueryFilter InSearchQuery
 	return InSearchQueryFilter == ESearchQueryFilter::AllFilter || 
 		InSearchQueryFilter == ESearchQueryFilter::PropertiesFilter || 
 		InSearchQueryFilter == ESearchQueryFilter::VariablesFilter;
+}
+
+void FImaginaryProperty::ParseAllChildData_Internal(ESearchableValueStatus InSearchabilityOverride)
+{
+	// Detect and cache whether PinCategory == PC_Struct. If so, it can represent:
+	// a) a struct, or
+	// b) a TMap whose key type is a struct
+	// The purpose for caching this is to detect TMap with struct keys, which must be searchable.
+	// We don't explicitly save whether some search metadata represents a TMap default value.
+	for (auto MapValues : UnparsedJsonObject->Values)
+	{
+		FText KeyText = FindInBlueprintsHelpers::AsFText(FCString::Atoi(*MapValues.Key), *LookupTablePtr);
+		if (KeyText.EqualTo(FFindInBlueprintSearchTags::FiB_PinCategory))
+		{
+			const FText PinCategoryText = FindInBlueprintsHelpers::AsFText(FCString::Atoi(*MapValues.Value->AsString()), *LookupTablePtr);
+			static FText PinCategoryStructValue = FText::FromName(UEdGraphSchema_K2::PC_Struct);
+			bIsStructProperty = PinCategoryText.EqualTo(PinCategoryStructValue);
+		}
+	}
+
+	FImaginaryFiBData::ParseAllChildData_Internal(InSearchabilityOverride);
+}
+
+bool FImaginaryProperty::ShouldSearchChildKeys(TSharedPtr<FJsonObject> ChildNode) const
+{
+	// There are two scenarios where we want to search child keys:
+	// - This is a TMap with a struct key type
+	// - This is a TMap with a plain-old-data (POD) key type
+	// In both cases ChildNode represents a key-value pair where we want to search the keys.
+	if (bIsStructProperty)
+	{
+		// Entering here implies this FProperty is either a struct or a TMap with a struct key. Then:
+		// - For structs, child nodes represent member properties where the key is the member name like 'MyMemberProperty'.
+		// - For TMaps, child nodes represent key-value pairs where the keys store the struct's FStructProperty::ExportText output like '(MyMemberProperty=111)'.
+		// Detect the latter case by peaking at the first element's syntax. This is not great, but implementing
+		// TMap key searchability isn't worth changing the metadata format for.
+		return !ChildNode->Values.IsEmpty() && FindInBlueprintsHelpers::AsFText(FCString::Atoi(*ChildNode->Values.Array()[0].Key), *LookupTablePtr).ToString().StartsWith("(");
+	}
+
+	// Entering here implies this is a TMap with a POD key type, because actual 
+	// POD FProperties don't have FJsonObject child nodes.
+	return true;
 }
 
 FSearchResult FImaginaryProperty::CreateSearchResult_Internal(FSearchResult InTemplate) const

@@ -140,6 +140,12 @@ public:
 	/** Returns TRUE if this item is considered a Tag and Value category, where it's contents should be considered no different than the parent owner */
 	virtual bool IsTagAndValueCategory() const { return false; }
 
+	/** Returns TRUE if the child item's keys should be searchable. */
+	virtual bool ShouldSearchChildKeys(TSharedPtr<FJsonObject> ChildNode) const { return false; }
+
+	/** Returns TRUE if this item's keys should be searchable. For example if they don't represent property names, but values. Introduced for TMap keys. */
+	virtual bool AreKeysSearchable() const { return false; }
+
 	/** Checks if the filter is compatible with the current object, returns TRUE by default */
 	virtual bool IsCompatibleWithFilter(ESearchQueryFilter InSearchQueryFilter) const;
 
@@ -295,6 +301,16 @@ private:
 	bool bIsExplicit;
 };
 
+/** Flags to control the UX while caching */
+enum class ECategorySectionHelperFlags : uint8
+{
+	None = 0,
+	IsTagAndValue		= 1 << 0,	// See bIsTagAndValue
+	AreKeysSearchable	= 1 << 1,	// See bAreKeysSearchable
+};
+
+ENUM_CLASS_FLAGS(ECategorySectionHelperFlags);
+
 class FCategorySectionHelper : public FImaginaryFiBData
 {
 public:
@@ -304,9 +320,11 @@ public:
 	FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter, TMap<int32, FText>* InLookupTablePtr, FText InCategoryName, bool bInTagAndValueCategory);
 	FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter, TSharedPtr< FJsonObject > InUnparsedJsonObject, TMap<int32, FText>* InLookupTablePtr, FText InCategoryName, bool bInTagAndValueCategory);
 	FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter, TSharedPtr< FJsonObject > InUnparsedJsonObject, TMap<int32, FText>* InLookupTablePtr, FText InCategoryName, bool bInTagAndValueCategory, FCategorySectionHelperCallback InSpecialHandlingCallback);
+	FCategorySectionHelper(FImaginaryFiBDataWeakPtr InOuter, TSharedPtr< FJsonObject > InUnparsedJsonObject, TMap<int32, FText>* InLookupTablePtr, FText InCategoryName, ECategorySectionHelperFlags Flags);
 
 	/** FImaginaryFiBData Interface */
 	virtual bool IsCategory() const override { return true; }
+	virtual bool AreKeysSearchable() const { return bAreKeysSearchable; }
 	virtual bool IsTagAndValueCategory() const override { return bIsTagAndValue; }
 	virtual bool CanCallFilter(ESearchQueryFilter InSearchQueryFilter) const override;
 	/** End FImaginaryFiBData Interface */
@@ -336,7 +354,10 @@ protected:
 	FText CategoryName;
 
 	/** TRUE if this category should be considered no different than a normal Tag and Value in it's parent */
-	bool bIsTagAndValue;
+	uint8 bIsTagAndValue:1;
+
+	/** TRUE if this category's keys should be searchable */
+	uint8 bAreKeysSearchable:1;
 };
 
 /** An "imaginary" representation of a UBlueprint, featuring raw strings or other imaginary objects in the place of more structured substances */
@@ -432,6 +453,8 @@ public:
 
 	/** FImaginaryFiBData Interface */
 	virtual bool IsCompatibleWithFilter(ESearchQueryFilter InSearchQueryFilter) const override;
+	virtual void ParseAllChildData_Internal(ESearchableValueStatus InSearchabilityOverride) override;
+	virtual bool ShouldSearchChildKeys(TSharedPtr<FJsonObject> ChildNode) const override;
 	/** End FImaginaryFiBData Interface */
 	
 protected:
@@ -440,6 +463,10 @@ protected:
 	virtual FSearchResult CreateSearchResult_Internal(FSearchResult InTemplate) const override;
 	virtual void DumpParsedObject_Internal(FArchive& Ar) const override;
 	/** End FImaginaryFiBData Interface */
+
+private:
+	/** TRUE if this property's metadata's PinCategory was PC_Struct. If so, it can represent a struct, or a TMap whose key type is a struct. */
+	uint8 bIsStructProperty:1;
 };
 
 /** An "imaginary" representation of a FProperty of an instanced component, featuring raw strings or other imaginary objects in the place of more structured substances */
