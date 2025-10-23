@@ -1629,7 +1629,7 @@ bool FGenericPlatformMisc::UseRenderThread()
 #endif
 
 	// allow if not overridden
-	return true;
+	return FApp::CanEverRender();
 }
 
 bool FGenericPlatformMisc::AllowThreadHeartBeat()
