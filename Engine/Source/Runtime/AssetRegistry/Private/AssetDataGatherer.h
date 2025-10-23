@@ -184,7 +184,18 @@ public:
 	void UpdateCacheForSaving();
 	void OnInitialSearchCompleted();
 	void OnAdditionalMountSearchCompleted();
+	/** Requests a save of the cache as soon as possible. */
 	void RequestAsyncCacheSave();
+	/** Requests a delayed save of the cache. If a delayed save has already been requested, the delayed save timer is not reset. */
+	void RequestDelayedAsyncCacheSave();
+	/** Removes any existing request to save the cache. */
+	void ClearRequestAsyncCacheSave();
+	/** 
+	* Returns true if an immediate or delayed save has been requested. 
+	* Sets OutSaveRequestTime to the time the save was requested (value may 
+	* be negative to indicate a save should occur immediately), zero otherwise.
+	*/
+	bool IsSaveRequested(double* OutSaveRequestTime = nullptr) const;
 
 	// Controlling Async behavior
 
@@ -498,10 +509,12 @@ private:
 	 * Pointer is constant during threading. Object pointed to internally provides threadsafety.
 	 */
 	TUniquePtr<UE::AssetDataGather::Private::FAssetDataDiscovery> Discovery;
-	/** Start time a delayed request to save the async cache was made. */
+	/** 
+	* Start time a delayed request to save the async cache was made. 
+	* A save will be triggered after FGatherSettings::MinSecondsToElapseBeforeCacheWrite have elapsed. 
+	* When an immediate save request is made this time will be negative.
+	*/
 	std::atomic<double> DelayedSaveAsyncCacheStartTime;
-	/** True when TickInternal requests periodic or final save of the async cache. */
-	std::atomic<bool> bSaveAsyncCacheTriggered;
 	/** True if the current process allows reading of AssetDataGatherer cache files. */
 	std::atomic<bool> bCacheReadEnabled;
 	/** True if the current process allows writing of AssetDataGatherer cache files. */
@@ -612,9 +625,32 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
+inline bool FAssetDataGatherer::IsSaveRequested(double* OutSaveRequestTime) const
+{
+	double LocalSaveAsyncCacheStartTime = DelayedSaveAsyncCacheStartTime.load(std::memory_order_relaxed);
+	if (OutSaveRequestTime)
+	{
+		*OutSaveRequestTime = LocalSaveAsyncCacheStartTime;
+	}
+	return LocalSaveAsyncCacheStartTime != 0.0;
+}
+
 inline void FAssetDataGatherer::RequestAsyncCacheSave()
 {
-	bSaveAsyncCacheTriggered = true;
+	DelayedSaveAsyncCacheStartTime.store(-UE_DOUBLE_BIG_NUMBER, std::memory_order_relaxed);
+}
+
+inline void FAssetDataGatherer::RequestDelayedAsyncCacheSave()
+{
+	if (DelayedSaveAsyncCacheStartTime.load(std::memory_order_relaxed) == 0.0)
+	{
+		DelayedSaveAsyncCacheStartTime.store(FPlatformTime::Seconds(), std::memory_order_relaxed);
+	}
+}
+
+inline void FAssetDataGatherer::ClearRequestAsyncCacheSave()
+{
+	DelayedSaveAsyncCacheStartTime.store(0.0, std::memory_order_relaxed);
 }
 
 inline FGatheredResultsEvent& FAssetDataGatherer::GetGatheredResultsEvent()
