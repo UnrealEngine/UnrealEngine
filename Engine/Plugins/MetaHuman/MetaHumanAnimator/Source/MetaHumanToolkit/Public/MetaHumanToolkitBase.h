@@ -12,6 +12,7 @@
 #define UE_API METAHUMANTOOLKIT_API
 
 enum class EMapChangeType : uint8;
+enum class EMovieSceneDataChangeType;
 
 /**
  * A base toolkit class with common functionality of the MetaHuman asset editors.
@@ -113,7 +114,7 @@ protected:
 	UE_API virtual void HandleSequencerGlobalTimeChanged();
 
 	/** Called when sequencer triggers a movie scene data changed event */
-	virtual void HandleSequencerMovieSceneDataChanged(enum class EMovieSceneDataChangeType InDataChangeType) {}
+	virtual void HandleSequencerMovieSceneDataChanged(EMovieSceneDataChangeType InDataChangeType) {}
 
 	/** Called when a key is added through the sequencer UI */
 	virtual void HandleSequencerKeyAdded(struct FMovieSceneChannel* InChannel, const TArray<struct FKeyAddOrDeleteEventItem>& InItems) {}

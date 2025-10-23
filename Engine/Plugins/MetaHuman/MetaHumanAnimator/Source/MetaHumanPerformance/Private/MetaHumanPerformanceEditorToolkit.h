@@ -17,6 +17,8 @@
 enum class EDataInputType : uint8;
 enum class EPerformanceExportRange : uint8;
 enum class EPerformanceHeadMovementMode : uint8;
+enum class EABImageViewMode;
+enum class EMovieSceneDataChangeType;
 
 class FMetaHumanPerformanceEditorToolkit
 	: public FMetaHumanToolkitBase
@@ -48,8 +50,8 @@ protected:
 	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
 	virtual void BindCommands() override;
 	virtual void PostInitAssetEditor() override;
-	virtual void HandleGetViewABMenuContents(enum class EABImageViewMode InViewMode, class FMenuBuilder& InMenuBuilder) override;
-	virtual void HandleSequencerMovieSceneDataChanged(enum class EMovieSceneDataChangeType InDataChangeType) override;
+	virtual void HandleGetViewABMenuContents(EABImageViewMode InViewMode, class FMenuBuilder& InMenuBuilder) override;
+	virtual void HandleSequencerMovieSceneDataChanged(EMovieSceneDataChangeType InDataChangeType) override;
 	virtual void HandleSequencerGlobalTimeChanged() override;
 	virtual void HandleFootageDepthDataChanged(float InNear, float InFar) override;
 	//~End FMetaHumanToolkitBase interface

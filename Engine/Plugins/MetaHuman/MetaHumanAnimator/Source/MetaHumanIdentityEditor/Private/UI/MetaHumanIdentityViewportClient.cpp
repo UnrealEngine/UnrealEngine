@@ -36,7 +36,7 @@ TArray<UPrimitiveComponent*> FMetaHumanIdentityViewportClient::GetHiddenComponen
 			{
 				if (UMetaHumanIdentityPose* NeutralPose = Face->FindPoseByType(EIdentityPoseType::Neutral))
 				{
-					if (SelectedPoseType != EIdentityPoseType::Neutral || !IsCurrentPoseVisible(InViewMode) && NeutralPose->IsCaptureDataValid())
+					if (SelectedPoseType != EIdentityPoseType::Neutral || (!IsCurrentPoseVisible(InViewMode) && NeutralPose->IsCaptureDataValid()))
 					{
 						if (UPrimitiveComponent* Component = Cast<UPrimitiveComponent>(NeutralPose->CaptureDataSceneComponent))
 						{
@@ -47,7 +47,7 @@ TArray<UPrimitiveComponent*> FMetaHumanIdentityViewportClient::GetHiddenComponen
 
 				if (UMetaHumanIdentityPose* TeethPose = Face->FindPoseByType(EIdentityPoseType::Teeth))
 				{
-					if (SelectedPoseType != EIdentityPoseType::Teeth || !IsCurrentPoseVisible(InViewMode) && TeethPose->IsCaptureDataValid())
+					if (SelectedPoseType != EIdentityPoseType::Teeth || (!IsCurrentPoseVisible(InViewMode) && TeethPose->IsCaptureDataValid()))
 					{
 						if (UPrimitiveComponent* Component = Cast<UPrimitiveComponent>(TeethPose->CaptureDataSceneComponent))
 						{

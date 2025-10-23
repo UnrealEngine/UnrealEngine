@@ -7,7 +7,7 @@
 
 #include "CameraCalibration.h"
 
-#include "MetaHumanGenerateDepthWindowOptions.Generated.h"
+#include "MetaHumanGenerateDepthWindowOptions.generated.h"
 
 UCLASS(BlueprintType)
 class UMetaHumanGenerateDepthWindowOptions

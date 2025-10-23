@@ -13,10 +13,12 @@
 
 #define UE_API METAHUMANTOOLKIT_API
 
+enum class EABImageViewMode;
+
 /** A delegate that is executed when adding menu content. */
 DECLARE_DELEGATE_OneParam(FOnCamSpeedChanged, int32);
 DECLARE_DELEGATE_OneParam(FOnCamSpeedScalarChanged, float);
-DECLARE_DELEGATE_TwoParams(FOnGetABMenuContents, enum class EABImageViewMode InABViewMode, FMenuBuilder& InMenuBuilder)
+DECLARE_DELEGATE_TwoParams(FOnGetABMenuContents, EABImageViewMode InABViewMode, FMenuBuilder& InMenuBuilder)
 
 class SMetaHumanEditorViewportToolBar
 	: public SViewportToolBar
@@ -40,11 +42,11 @@ public:
 	UE_API EVisibility GetShowBVisibility() const;
 
 private:
-	UE_API TSharedRef<SWidget> CreateViewMenuWidget(enum class EABImageViewMode InViewMode);
+	UE_API TSharedRef<SWidget> CreateViewMenuWidget(EABImageViewMode InViewMode);
 	UE_API TSharedRef<SWidget> CreateViewMixToggleWidget();
 	UE_API TSharedRef<SWidget> CreateABToggleWidget();
 	UE_API TSharedRef<SWidget> CreateCameraOptionsToolbarButtonWidget();
-	UE_API TSharedRef<SWidget> FillDisplayOptionsForViewMenu(enum class EABImageViewMode InViewMode);
+	UE_API TSharedRef<SWidget> FillDisplayOptionsForViewMenu(EABImageViewMode InViewMode);
 
 	/** View Mix */
 	void EnterSingleScreenView() {}

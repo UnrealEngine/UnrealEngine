@@ -10,6 +10,10 @@
 
 #include "MetaHumanToolkitBase.h"
 
+enum class EABImageViewMode;
+enum class EMovieSceneDataChangeType;
+enum class EIdentityTreeNodeIdentifier;
+
 class FMetaHumanIdentityAssetEditorToolkit
 	: public FMetaHumanToolkitBase
 {
@@ -42,7 +46,7 @@ public:
 	//~ End FAssetEditorToolkit interface
 
 	/** Updates which objects is being displayed in the details panel */
-	void HandleIdentityTreeSelectionChanged(UObject* InObject, enum class EIdentityTreeNodeIdentifier InNodeIdentifier);
+	void HandleIdentityTreeSelectionChanged(UObject* InObject, EIdentityTreeNodeIdentifier InNodeIdentifier);
 
 	/** Handle to a newly created promoted frame to initialize curve and group data */
 	void HandlePromotedFrameAdded(class UMetaHumanIdentityPromotedFrame* InPromotedFrame);
@@ -63,8 +67,8 @@ protected:
 	virtual void PostInitAssetEditor() override;
 	virtual void BindCommands() override;
 	virtual TSharedRef<SWidget> GetViewportExtraContentWidget() override;
-	virtual void HandleGetViewABMenuContents(enum class EABImageViewMode InViewMode, class FMenuBuilder& InMenuBuilder) override;
-	virtual void HandleSequencerMovieSceneDataChanged(enum class EMovieSceneDataChangeType InDataChangeType) override;
+	virtual void HandleGetViewABMenuContents(EABImageViewMode InViewMode, class FMenuBuilder& InMenuBuilder) override;
+	virtual void HandleSequencerMovieSceneDataChanged(EMovieSceneDataChangeType InDataChangeType) override;
 	virtual void HandleSequencerKeyAdded(struct FMovieSceneChannel* InChannel, const TArray<struct FKeyAddOrDeleteEventItem>& InItems) override;
 	virtual void HandleSequencerKeyRemoved(struct FMovieSceneChannel* InChannel, const TArray<struct FKeyAddOrDeleteEventItem>& InItems) override;
 	virtual void HandleFootageDepthDataChanged(float InNear, float InFar) override;

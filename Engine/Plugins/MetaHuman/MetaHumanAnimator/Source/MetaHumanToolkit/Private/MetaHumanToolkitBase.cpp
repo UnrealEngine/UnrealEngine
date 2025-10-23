@@ -36,7 +36,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
-#include "Framework/Commands/Genericcommands.h"
+#include "Framework/Commands/GenericCommands.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanToolkitBase"
 
