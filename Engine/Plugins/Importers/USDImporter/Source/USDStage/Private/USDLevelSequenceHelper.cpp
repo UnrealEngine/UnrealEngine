@@ -3924,6 +3924,8 @@ void FUsdLevelSequenceHelperImpl::RemoveSequenceForPrim(ULevelSequence& Sequence
 				LevelSequencesByIdentifier.Remove(OldIdentifier);
 			}
 
+			LayerIdentifierByLevelSequenceName.Remove(Sequence.GetName());
+
 			DirtySequenceHierarchyCache();
 		}
 	}

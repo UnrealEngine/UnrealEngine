@@ -458,7 +458,7 @@ void FUsdLogManager::DisplayMessagesOnMessageLog(const TArray<TSharedRef<FTokeni
 		EMessageSeverity::Info,
 		bForce
 	);
-#endif	  // USE_USD_SDK
+#endif	  // WITH_EDITOR
 }
 
 FScopedUsdMessageLog::FScopedUsdMessageLog(FUsdLogManager::FMessageDisplayCallback InCallback)
