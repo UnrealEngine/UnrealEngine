@@ -29,14 +29,12 @@
 #include "Misc/EmbeddedCommunication.h"
 #include "Containers/Ticker.h"
 #include "UObject/GarbageCollection.h"
-#include "Templates/Function.h"
 #if USE_MUTE_SWITCH_DETECTION
 #include "SharkfoodMuteSwitchDetector.h"
 #include "SharkfoodMuteSwitchDetector.m"
 #endif
 
 #include <AudioToolbox/AudioToolbox.h>
-#include <AVFAudio/AVAudioApplication.h>
 #include <AVFoundation/AVAudioSession.h>
 #import <AVFoundation/AVFoundation.h>
 #include "HAL/IConsoleManager.h"
@@ -827,24 +825,6 @@ static IOSAppDelegate* CachedDelegate = nil;
     return [[AVAudioApplication sharedInstance] recordPermission] == AVAudioApplicationRecordPermissionGranted;
 #else
     return [[AVAudioSession sharedInstance] recordPermission] == AVAudioSessionRecordPermissionGranted;
-#endif
-}
-
--(void)RequestRecordPermission:(TFunction<void(bool)>)OnComplete
-{
-#if PLATFORM_TVOS || PLATFORM_VISIONOS
-	// TVOS does not have sound recording capabilities.
-	return;
-#elif (defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0)
-	[AVAudioApplication requestRecordPermissionWithCompletionHandler:^(BOOL bGranted)
-	{
-		OnComplete(bGranted);
-	}];
-#else
-	[[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL bGranted)
-	{
-		OnComplete(bGranted);
-	}];
 #endif
 }
 

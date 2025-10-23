@@ -282,7 +282,6 @@ APPLICATIONCORE_API
 - (void)ToggleAudioSession:(bool)bActive;
 - (bool)IsBackgroundAudioPlaying;
 - (bool)HasRecordPermission;
-- (void)RequestRecordPermission:(TFunction<void(bool)>)OnComplete;
 - (void)EnableVoiceChat:(bool)bEnable;
 - (void)EnableHighQualityVoiceChat:(bool)bEnable;
 - (bool)IsVoiceChatEnabled;
