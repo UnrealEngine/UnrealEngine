@@ -3,6 +3,8 @@
 
 #include <atomic>
 #include "AudioDefines.h"
+#include "Cache/AudioInsightsCacheManager.h"
+#include "Cache/IAudioCachedMessage.h"
 #include "Containers/Ticker.h"
 #include "IAudioInsightsModule.h"
 #include "IAudioInsightsTraceModule.h"
@@ -15,8 +17,6 @@
 
 #if WITH_EDITOR
 #include "AudioDeviceManager.h"
-#include "Cache/AudioInsightsCacheManager.h"
-#include "Cache/IAudioCachedMessage.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #endif // WITH_EDITOR
 
@@ -119,13 +119,33 @@ namespace UE::Audio::Insights
 				return *StaticCastSharedRef<TProviderType>(Provider);
 			}
 
-#if WITH_EDITOR
 			template <TIsCacheableMessage T>
 			void CacheMessage(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
 			{
-				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-
 				TSharedPtr<T> Message = MakeShared<T>(Context);
+				AddMessageToCache(MoveTemp(Message), OutMessageQueue);
+			}
+
+			template <TIsCacheableMessage T>
+			void CacheMessageIfLatest(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
+			{
+				TSharedPtr<T> Message = MakeShared<T>(Context);
+				const T* LastMessage = CacheManager.FindClosestMessage<T>(Message->GetMessageName(), CacheManager.GetCacheEndTimeStamp(), Message->GetID(), Message->Timestamp);
+				if (LastMessage == nullptr || LastMessage->Timestamp < Message->Timestamp)
+				{
+					AddMessageToCache(MoveTemp(Message), OutMessageQueue);
+				}
+			}
+
+		private:
+			AUDIOINSIGHTS_API virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
+
+			bool HandleChannelAnnounceEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+			bool HandleChannelToggleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+
+			template <TIsCacheableMessage T>
+			void AddMessageToCache(TSharedPtr<T>&& Message, TAnalyzerMessageQueue<T>& OutMessageQueue)
+			{
 				CacheManager.AddMessageToCache(Message);
 
 				if (ShouldProcessNewEvents())
@@ -134,13 +154,6 @@ namespace UE::Audio::Insights
 					OutMessageQueue.Enqueue(MoveTemp(MessageCopy));
 				}
 			}
-#endif // WITH_EDITOR
-
-		private:
-			AUDIOINSIGHTS_API virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
-
-			bool HandleChannelAnnounceEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
-			bool HandleChannelToggleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
 
 			TSharedRef<FTraceProviderBase> Provider;
 
@@ -149,6 +162,8 @@ namespace UE::Audio::Insights
 				RouteID_ChannelAnnounce = TNumericLimits<uint16>::Max() - 1u,
 				RouteID_ChannelToggle = TNumericLimits<uint16>::Max()
 			};
+
+			FAudioInsightsCacheManager& CacheManager;
 
 			TOptional<uint32> AudioChannelID;
 			TOptional<uint32> AudioMixerChannelID;

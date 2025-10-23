@@ -35,6 +35,7 @@ namespace UE::Audio::Insights
 
 	FTraceProviderBase::FTraceAnalyzerBase::FTraceAnalyzerBase(TSharedRef<FTraceProviderBase> InProvider)
 		: Provider(InProvider)
+		, CacheManager(IAudioInsightsModule::GetChecked().GetCacheManager())
 	{
 	}
 
@@ -49,12 +50,10 @@ namespace UE::Audio::Insights
 
 	bool FTraceProviderBase::FTraceAnalyzerBase::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 	{
-#if WITH_EDITOR
 		if (ShouldIgnoreNewEvents())
 		{
 			return true;
 		}
-#endif // WITH_EDITOR
 
 		switch (RouteId)
 		{
@@ -164,11 +163,7 @@ namespace UE::Audio::Insights
 
 	bool FTraceProviderBase::IsMessageProcessingPaused() const
 	{
-#if WITH_EDITOR
 		return GetMessageCacheAndProcessingStatus() != ECacheAndProcess::Latest;
-#else
-		return false;
-#endif // WITH_EDITOR
 	}
 
 	ECacheAndProcess FTraceProviderBase::GetMessageCacheAndProcessingStatus() const
