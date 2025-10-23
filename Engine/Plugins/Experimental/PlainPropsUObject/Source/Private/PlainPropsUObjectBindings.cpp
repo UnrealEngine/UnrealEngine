@@ -3447,6 +3447,10 @@ bool ShouldBind(const UStruct* Struct)
 			return true;
 		}
 	}
+	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	{
+		return static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative;
+	}
 	return false;
 }
 
@@ -3528,7 +3532,7 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	}
 }
 
-EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
+static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 {
 	switch (Mode)
 	{
@@ -3538,8 +3542,36 @@ EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 	}
 }
 
-void SchemaBindAllTypes(EBindMode Mode)
+static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 {
+	switch (BatchType)
+	{
+	case EBatchType::Plain:		return { GUE.Structs.VerseFunction };
+	case EBatchType::Linker:	return { GUE.Structs.VerseFunction, GUE.Structs.SoftObjectPath };
+	default:					return {};
+	}
+}
+
+static void InitBatchedProperties(EBatchType BatchType)
+{
+	GUE.Defaults.BindZeroes(GUE.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
+	GUE.Defaults.BindZeroes(GUE.Structs.Name, sizeof(FName), alignof(FName));
+	GUE.Defaults.BindStatic(GUE.Structs.Text, &FText::GetEmpty());
+	GUE.Defaults.BindZeroes(GUE.Structs.ClassPtr, sizeof(TSubclassOf<UClass>), alignof(TSubclassOf<UClass>));
+	GUE.Defaults.BindZeroes(GUE.Structs.ObjectPtr, sizeof(FObjectPtr), alignof(FObjectPtr));
+	GUE.Defaults.BindZeroes(GUE.Structs.WeakObjectPtr, sizeof(FWeakObjectPtr), alignof(FWeakObjectPtr));
+	GUE.Defaults.BindZeroes(GUE.Structs.SoftObjectPtr, sizeof(FSoftObjectPtr), alignof(FSoftObjectPtr));
+	GUE.Defaults.BindZeroes(GUE.Structs.LazyObjectPtr, sizeof(FLazyObjectPtr), alignof(FLazyObjectPtr));
+	if (BatchType == EBatchType::Linker)
+	{
+		GUE.Defaults.BindZeroes(GUE.Structs.SoftObjectPath, sizeof(FSoftObjectPath), alignof(FSoftObjectPath));
+	}
+}
+
+void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
+{
+	InitBatchedProperties(BatchType);
+
 	GDontBind = GetPropertiesToSkip(Mode);
 	
 	// Declare all UEnums
@@ -3549,7 +3581,7 @@ void SchemaBindAllTypes(EBindMode Mode)
 	}
 
 	// Bind all UScriptStruct/UClass/UFunction
-	static const FBindId SkipStructs[] = { GUE.Structs.VerseFunction };
+	TArray<FBindId> SkipStructs = GetStructsToSkip(BatchType);
 	for (TObjectIterator<UStruct> It; It; ++It)
 	{
 		const UStruct* Struct = *It;
@@ -3562,18 +3594,6 @@ void SchemaBindAllTypes(EBindMode Mode)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-
-static void InitBatchedProperties()
-{
-	GUE.Defaults.BindZeroes(GUE.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
-	GUE.Defaults.BindZeroes(GUE.Structs.Name, sizeof(FName), alignof(FName));
-	GUE.Defaults.BindStatic(GUE.Structs.Text, &FText::GetEmpty());
-	GUE.Defaults.BindZeroes(GUE.Structs.ClassPtr, sizeof(TSubclassOf<UClass>), alignof(TSubclassOf<UClass>));
-	GUE.Defaults.BindZeroes(GUE.Structs.ObjectPtr, sizeof(FObjectPtr), alignof(FObjectPtr));
-	GUE.Defaults.BindZeroes(GUE.Structs.WeakObjectPtr, sizeof(FWeakObjectPtr), alignof(FWeakObjectPtr));
-	GUE.Defaults.BindZeroes(GUE.Structs.SoftObjectPtr, sizeof(FSoftObjectPtr), alignof(FSoftObjectPtr));
-	GUE.Defaults.BindZeroes(GUE.Structs.LazyObjectPtr, sizeof(FLazyObjectPtr), alignof(FLazyObjectPtr));
-}
 
 struct FPlainPropsBindingScope
 {
@@ -3632,7 +3652,6 @@ void FPlainPropsUObjectModule::StartupModule()
 	using namespace PlainProps::UE;
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
 	BindingScopePtr = MakeUnique<FPlainPropsBindingScope>();
-	InitBatchedProperties();
 }
 
 void FPlainPropsUObjectModule::ShutdownModule()

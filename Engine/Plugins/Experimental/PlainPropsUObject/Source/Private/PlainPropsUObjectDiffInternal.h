@@ -1,9 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// Temporary custom UObject diffing code that allows for comparing two object graphs by treating
+// internal object references as equal if their relative object paths are equal.
+// This is currently only used by RoundtripViaLinkerBatch which will be updated to use a more robust
+// and scalable approach that also captures custom bound data.
+
 #pragma once
 
 #include "Containers/Array.h"
 #include "Containers/StringFwd.h"
+#include "Templates/Function.h"
 
 class FProperty;
 class UClass;
@@ -47,9 +53,12 @@ struct FDiffObjectNode
 
 struct FDiffObjectContext
 {
+	using FIgnoreFilter = TFunction<bool(const void* A, const void* B, const FProperty*)>;
+
 	// in
 	const UObject* const RootA = nullptr;
 	const UObject* const RootB = nullptr;
+	FIgnoreFilter IgnoreDiff;
 
 	// out
 	TArray<FDiffObjectNode> Diffs;

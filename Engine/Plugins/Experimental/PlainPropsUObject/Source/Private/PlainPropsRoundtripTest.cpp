@@ -143,6 +143,7 @@ struct FMemoryPropertyBatch
 inline bool DiffProperty(FName A, FName B) { return !A.IsEqual(B, ENameCase::CaseSensitive); }
 inline bool DiffProperty(const FText& A, const FText& B) { return !FTextProperty::Identical_Implementation(A, B, 0); }
 inline bool DiffProperty(FObjectHandle A, FObjectHandle B) { return A != B; }
+inline bool DiffProperty(const FSoftObjectPath& A, const FSoftObjectPath& B) { return A != B; }
 inline bool DiffProperty(const FWeakObjectPtr& A, const FWeakObjectPtr& B) { return A != B; }
 inline bool DiffProperty(const FSoftObjectPtr& A, const FSoftObjectPtr& B) { return A != B; }
 inline bool DiffProperty(const FLazyObjectPtr& A, const FLazyObjectPtr& B) { return A != B; }
@@ -1140,7 +1141,7 @@ struct FLinkerPropertyBatch
 
 	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
 	{
-		// Save ObjectSerialNumber + ObjectIndex a single uint64
+		// Save ObjectSerialNumber + ObjectIndex as a single uint64
 		UObject* Object = In.Get(true);
 		Save(Out, ::UE::CoreUObject::Private::MakeObjectHandle(Object), Ctx);
 	}
@@ -1152,21 +1153,52 @@ struct FLinkerPropertyBatch
 		Out = ::UE::CoreUObject::Private::ResolveObjectHandle(Handle);
 	}
 
+	static FSoleMemberSpec Spec(FSoftObjectPath*, FDeclId Id)
+	{
+		return {Id, GUE.Members.Id, Specify<int32>()};
+	}
+
+	void Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx)
+	{
+		// see FLinkerSave::MapSoftObjectPath
+		int32 Idx = LinkerSave->SoftObjectPathIndices.FindRef(In, INDEX_NONE);
+		if (Idx == INDEX_NONE)
+		{
+			UE_LOGFMT(LogPlainPropsUObject, Warning, "SoftObjectPath {Path} is not mapped.", In);
+		}
+		Out.Add(GUE.Members.Id, Idx);
+	}
+
+	void Load(FSoftObjectPath& Out, FStructLoadView In)
+	{
+		int32 Idx;
+		LoadSole<int32>(&Idx, In);
+		if (Idx != INDEX_NONE)
+		{
+			check(Idx < LinkerLoad->SoftObjectPathList.Num());
+			Out = LinkerLoad->SoftObjectPathList[Idx];
+		}
+		else
+		{
+			Out.Reset();
+		}
+	}
+
 	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
 	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.SoftObjectPath)};
+		return Spec((FSoftObjectPath*)nullptr, Id);
 	}
 
-	static void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
+	void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
 	{
-		FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GUE.Structs.SoftObjectPath, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.SoftObjectPath, SoftPath);
+		return Save(Out, In.ToSoftObjectPath(), Ctx);
 	}
 
-	static void Load(FSoftObjectPtr& Out, FStructLoadView In)
+	void Load(FSoftObjectPtr& Out, FStructLoadView In)
 	{
-		Out.ResetWeakPtr();
-		LoadSoleStruct(&Out.GetUniqueID(), In);
+		FSoftObjectPath Temp;
+		Load(Temp, In);
+		Out = Temp;
 	}
 
 	static FSoleMemberSpec Spec(FLazyObjectPtr*, FDeclId Id)
@@ -1195,6 +1227,18 @@ private:
 	};
 
 	TArray<FText> Texts; // Tricky to serialize non-intrusively
+};
+
+struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>
+{
+	FLinkerPropertyBindings(FLinkerPropertyBatch& Batch, const FCustomBindings& Underlay)
+	: TCustomPropertyBindings<FLinkerPropertyBatch>(Batch, Underlay)
+	, SoftObjectPath(Batch)
+	{
+		Bind(GUE.Structs.SoftObjectPath, SoftObjectPath);
+	}
+	
+	TCustomPropertyBinding<FSoftObjectPath, FLinkerPropertyBatch> SoftObjectPath;
 };
 
 struct FPlainPropsLinkerSandbox
@@ -1251,7 +1295,7 @@ struct FPlainPropsLinkerSandbox
 		FLinkerLoadInstance Base;
 		FLinkerLoadInstance PP;
 		FLinkerPropertyBatch Properties;
-		TCustomPropertyBindings<FLinkerPropertyBatch> Customs;
+		FLinkerPropertyBindings Customs;
 		FMemoryView BatchView;
 		FPersistentBatchLoader BatchLoader;
 	};
@@ -1278,7 +1322,7 @@ struct FPlainPropsLinkerSandbox
 
 		UE_LOGFMT(LogPlainPropsUObject, Log, " Saving PlainProps for {PackageName}...", PackageName);
 		FLinkerPropertyBatch Properties(LinkerSave);
-		TCustomPropertyBindings<FLinkerPropertyBatch> Customs(Properties, GUE.Customs);
+		FLinkerPropertyBindings Customs(Properties, GUE.Customs);
 		FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
 		for (const FObjectExport& Export : LinkerSave.ExportMap)
 		{
@@ -1369,7 +1413,7 @@ struct FPlainPropsLinkerSandbox
 		}
 	}
 
-	static FDiffObjectContext DiffPackagesLoadedFromMemory(FName PackageName)
+	static FDiffObjectContext DiffPackagesLoadedFromMemory(FName PackageName, FDiffObjectContext::FIgnoreFilter IgnoreDiffFilter)
 	{
 		PackageName = FoldNameNumber(PackageName);
 		if (TUniquePtr<FMountedPackage>* LinkerBatchPtr = MountedPackages.Find(PackageName))
@@ -1377,6 +1421,7 @@ struct FPlainPropsLinkerSandbox
 			FMountedPackage& LinkerBatch = **LinkerBatchPtr;
 
 			FDiffObjectContext Ctx = { LinkerBatch.Base.Package, LinkerBatch.PP.Package };
+			Ctx.IgnoreDiff = IgnoreDiffFilter;
 			DiffObjects(Ctx);
 			return MoveTemp(Ctx);
 		}
@@ -1447,30 +1492,43 @@ TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedPackage>> FPlainPropsLi
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static FString GetSavePackageFilename(UPackage* Package)
+{
+	const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+	return FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
+}
+
 static bool IsNativeCDO(UObject* Object)
 {
 	return Object->HasAllFlags(RF_ClassDefaultObject) && Object->GetClass()->HasAllClassFlags(CLASS_Native);
 }
 
-int32 RoundtripViaBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
+int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaBatch);
+	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaPlainBatch);
 
 	TArray<FInstance> Instances;
 	if (Objects.Num())
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering UObjects in Assets...");
-		for (const UObject* Object : Objects)
+		for (UObject* Object : Objects)
 		{
-			ForEachObjectWithPackage(Object->GetPackage(), [&Instances](UObject* Obj)
+			if (Object->IsA<UPackage>())
 			{
-				UClass* Class = Obj->GetClass();
-				if (ShouldBind(Class) && IncludeClass(Class))
+				ForEachObjectWithPackage(Object->GetPackage(), [&Instances](UObject* Obj)
 				{
-					Instances.Emplace(Obj->GetPathName(), Obj);
-				}
-				return true;
-			});
+					UClass* Class = Obj->GetClass();
+					if (ShouldBind(Class) && IncludeClass(Class))
+					{
+						Instances.Emplace(Obj->GetPathName(), Obj);
+					}
+					return true;
+				});
+			}
+			else
+			{
+				Instances.Emplace(Object->GetPathName(), Object);
+			}
 		}
 	}
 	else
@@ -1690,9 +1748,9 @@ int32 RoundtripViaBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
 
 ////////////////////////////////////////////////////////////////////////////////
 
-int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options)
+int32 RoundtripViaLinkerBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options, FLinkerDiffIgnoreFilter DiffIgnoreFilter)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaPackages);
+	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaLinkerBatch);
 
 	TArray<UPackage*> Packages;
 	TArray<UObject*> AllPackages;
@@ -1710,7 +1768,7 @@ int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options
 		GetObjectsOfClass(UPackage::StaticClass(), AllPackages);
 	}
 
-	// Filter out in-memory and BP packages
+	// Filter out in-memory packages
 	for (UObject* PackageObj : AllPackages)
 	{
 		if (!PackageObj->HasAnyFlags(RF_WasLoaded))
@@ -1719,21 +1777,6 @@ int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options
 		}
 		UPackage* Package = Cast<UPackage>(PackageObj);
 		if (Package->HasAnyPackageFlags(PKG_CompiledIn))
-		{
-			continue;
-		}
-		bool bExclude = false;
-		ForEachObjectWithPackage(Package, [&bExclude](UObject* Object)
-		{
-			UClass* Class = Object->GetClass();
-			if (Class->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
-			{
-				bExclude = true;
-				return false;
-			}
-			return true;
-		});
-		if (bExclude)
 		{
 			continue;
 		}
@@ -1766,11 +1809,8 @@ int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options
 			{
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
-			const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-			FString TempFilename = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
-			// FString ActualFilename = FPackageName::LongPackageNameToFilename(Asset->GetPackage()->GetName(), Extension);
-
-			UPackage::Save(Package, Asset, *TempFilename, SaveArgs);
+			FString SaveFilename = GetSavePackageFilename(Package);
+			UPackage::Save(Package, Asset, *SaveFilename, SaveArgs);
 		}
 	}
 
@@ -1823,7 +1863,7 @@ int32 RoundtripViaPackages(TConstArrayView<UObject*> Objects, ERoundtrip Options
 			uint32 NumDiffs = 0;
 			for (UPackage* Package : Packages)
 			{
-				FDiffObjectContext Ctx = FPlainPropsLinkerSandbox::DiffPackagesLoadedFromMemory(Package->GetFName());
+				FDiffObjectContext Ctx = FPlainPropsLinkerSandbox::DiffPackagesLoadedFromMemory(Package->GetFName(), DiffIgnoreFilter);
 				if (Ctx.Diffs.Num())
 				{
 					PrintDiff(Diffs, Ctx);

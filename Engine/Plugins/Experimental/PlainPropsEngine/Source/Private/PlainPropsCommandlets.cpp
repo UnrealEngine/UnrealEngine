@@ -14,6 +14,125 @@ UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& I
 : Super(Init)
 {}
 
+// Slow FName based IsChildOf implementation that avoids additional dependencies
+static bool IsChildOf(const UStruct* Struct, FName Base)
+{
+	for (const UStruct* It : Struct->GetSuperStructIterator())
+	{
+		if (It->GetFName() == Base)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Temporary maintained filter to ignore diffs reported by RoundtripViaLinkerBatch
+// that currently relies on IsIdentical property comparisons of loaded objects.
+// This will be replaced with a more robust and scalable approach that also captures custom bound data.
+static bool IgnoreLinkerDiff(const void* A, const void* B, const FProperty* Property)
+{
+	const static FName GameplayEffectVersion{"GameplayEffectVersion"};
+	const static FName GraphGuid{"GraphGuid"};
+	const static FName LandscapeLayerInfoObject{"LandscapeLayerInfoObject"};
+	const static FName LayerUsageDebugColor{"LayerUsageDebugColor"};
+	const static FName NiagaraParameterDefinitionsBase{"NiagaraParameterDefinitionsBase"};
+	const static FName NodeGuid{"NodeGuid"};
+	const static FName OptimusDeformer{"OptimusDeformer"};
+	const static FName Status{"Status"};
+	const static FName UniqueId{"UniqueId"};
+
+
+	const static TSet<FName> MissingStructBindings
+	{
+		"InstancedStruct",			// FInstancedStruct in CoreUObject
+		"MovieSceneFrameRange",		// FMovieSceneFrameRange in MovieScene,
+									// requires Math bindings for TRange<T> and TRangeBound<T>
+		"ShaderValueTypeHandle",	// FShaderValueTypeHandle in ComputeFramework
+		"Spline",					// FSpline in Engine,
+									// requires GeometryCore binding for TMultiSpline
+	};
+
+	const uint64 CastFlags = Property->GetCastFlags();
+	const FName PropertyName = Property->GetFName();
+	const UStruct* OwnerStruct = Property->GetOwnerStruct();
+
+	// 1. Silence diffs for known missing custom bindings for custom serialized structs.
+	// These exceptions should be removed one by one as we implement these custom bindings.
+
+	if (CastFlags & CASTCLASS_FTextProperty) // FText is tricky to bind non-intrusively
+	{
+		return true;
+	}
+	else if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
+	{
+		// check missing bindings for struct properties
+		FName StructName = StructProp->Struct->GetFName();
+		if (MissingStructBindings.Contains(StructName))
+		{
+			return true;
+		}
+		else if (StructName == GameplayEffectVersion)
+		{
+			// FGameplayEffectVersion::Identical always return false to disable UE delta serialization,
+			// don't report this as a diff when the data is actually identical
+			return FMemory::Memcmp(A, B, StructProp->Struct->GetCppStructOps()->GetSize()) == 0;
+		}
+	}
+	else if (const FMapProperty* MapProp = CastField<FMapProperty>(Property))
+	{
+		// check missing bindings for struct properties inside map properties
+		if (const FStructProperty* KeyProp = CastField<FStructProperty>(MapProp->GetKeyProperty()))
+		{
+			if (MissingStructBindings.Contains(KeyProp->Struct->GetFName()))
+			{
+				return true;
+			}
+		}
+		if (const FStructProperty* ValueProp = CastField<FStructProperty>(MapProp->GetValueProperty()))
+		{
+			if (MissingStructBindings.Contains(ValueProp->Struct->GetFName()))
+			{
+				return true;
+			}
+		}
+	}
+	else if (OwnerStruct->GetFName() == OptimusDeformer)
+	{
+		// Symptom from the missing FText binding.
+		// UOptimusNode::PostLoad() calls UOptimusNode_CustomComputeKernel::PostLoadNodeSpecificData()
+		// which is doing SetDisplayName()/UOptimusNodeGraph::Notify()/Deformer->MarkModified()
+		// that sets status based on a modified FText
+		return PropertyName == Status;
+	}
+
+	// 2. Ignore diffs for runtime mutated properties, e.g. properties were
+	// generation is non-deterministic, session uniqueness is enforced, generation is dependent on path name, etc
+
+	if (PropertyName == GraphGuid)
+	{
+		// UEdGraph::PostInitProperties() calls FGuid::NewGuid();
+		return IsChildOf(OwnerStruct, "EdGraph");
+	}
+	else if (PropertyName == NodeGuid)
+	{
+		// UEdGraphNode::CreateDeterministicGuid() calls FGuid::NewDeterministicGuid(GetPathName());
+		return IsChildOf(OwnerStruct, "EdGraphNode");
+	}
+	else if (PropertyName == LayerUsageDebugColor)
+	{
+		// ULandscapeLayerInfoObject constructor is calls GenerateLayerUsageDebugColor() that depends on GetPathName()
+		return OwnerStruct->GetFName() == LandscapeLayerInfoObject;
+	}
+	else if (OwnerStruct->GetFName() == NiagaraParameterDefinitionsBase)
+	{
+		// UNiagaraParameterDefinitions::PostLoad() is doing FNiagaraEditorModule::EnsureReservedDefinitionUnique() to force a new unique id
+		return PropertyName == UniqueId;
+	}
+
+	return false;
+};
+
 int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 {
 	using namespace PlainProps;
@@ -100,9 +219,15 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		Mode = EBindMode::Runtime;
 	}
 
+	EBatchType BatchType = EBatchType::Plain;
+	if (Params.Find("-batch=linker") != INDEX_NONE)
+	{
+		BatchType = EBatchType::Linker;
+	}
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BindAllTypes);
-		SchemaBindAllTypes(Mode);
+		SchemaBindAllTypes(Mode, BatchType);
 		CustomBindEngineTypes(Mode);
 		CustomBindAnimationTypes(Mode);
 		CustomBindNiagaraTypes(Mode);
@@ -111,9 +236,8 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	// Default roundtrip options
 	ERoundtrip Options = ERoundtrip::PP | ERoundtrip::UPS | ERoundtrip::TPS;
 
-	// Parse package option and if found always load PP with either one of TPS or UPS as a base
-	bool bPackages = Params.Find("-package") != INDEX_NONE;
-	if (bPackages)
+	// For linker batches always load PP with either one of TPS or UPS as a base
+	if (BatchType == EBatchType::Linker)
 	{
 		Options = (Params.Find("-ups") != INDEX_NONE) ?
 			ERoundtrip::PP | ERoundtrip::UPS :
@@ -131,13 +255,13 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	}
 
 	// Roundtrip
-	if (bPackages)
+	if (BatchType == EBatchType::Linker)
 	{
-		RoundtripViaPackages(Objects, Options);
+		RoundtripViaLinkerBatch(Objects, Options, IgnoreLinkerDiff);
 	}
 	else
 	{ 
-		RoundtripViaBatch(Objects, Options);
+		RoundtripViaPlainBatch(Objects, Options);
 	}
 	
 	TRACE_CPUPROFILER_EVENT_FLUSH();

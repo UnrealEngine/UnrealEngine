@@ -9,6 +9,7 @@
 #include "PlainPropsVisualize.h"
 #include "Algo/Compare.h"
 #include "Engine/Texture2D.h"
+#include "GameplayEffect.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 
@@ -140,15 +141,66 @@ struct FTexture2DCook : ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+static FScopeId GetAbilitiesScope()
+{
+	static FScopeId Scope(UE::FRuntimeIds::IndexScope("/Script/GameplayAbilities"));
+	return Scope;
+}
+
+struct FGameplayEffectVersionBinding : ICustomBinding
+{
+	using Type = FGameplayEffectVersion;
+	using Ids = FRuntimeIds;
+
+	const FEnumId GameplayEffectVersionId;
+	const FMemberId MemberIds[1];
+	
+	FGameplayEffectVersionBinding(TPropertySpecifier<1>& Spec)
+	: GameplayEffectVersionId(Ids::IndexEnum(GetAbilitiesScope(), "EGameplayEffectVersion"))
+	, MemberIds{Ids::IndexMember("CurrentVersion")}
+	{
+		Spec.Members[0] = Specify<EGameplayEffectVersion>(GameplayEffectVersionId);
+	}
+
+	void Save(FMemberBuilder& Dst, const FGameplayEffectVersion& Src, const FGameplayEffectVersion* Default, const FSaveContext& Ctx) const
+	{
+		Dst.AddEnum(MemberIds[0], GameplayEffectVersionId, Src.CurrentVersion);
+	}
+
+	inline static void Plan(FMemcpyLoadPlan& Out)
+	{
+		check(sizeof(FGameplayEffectVersion) == sizeof(EGameplayEffectVersion));
+		Out.Size = sizeof(FGameplayEffectVersion);
+	}
+	
+	inline static bool Diff(FGameplayEffectVersion A, FGameplayEffectVersion B, const FBindContext&)
+	{
+		// TODO: do we need support for opting out of delta serialization?
+		// The existing custom serialize implementation always returns false from Identical as a hack to disable delta serialization.
+		check(A.Identical(&B, /*PortFlags*/0) == false); // detect if the existing code is changed
+		return A.CurrentVersion != B.CurrentVersion;
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 void CustomBindEngineTypes(EBindMode Mode)
 {
 	{ DbgVis::FLoadStructPlan _; DbgVis::FIdVisualizer{}.KeepDebugInfo(&_); }
 
+	// Todo: Ownership / memory leak
+	new TScopedStructBinding<FGameplayEffectVersion, FDefaultRuntime, FGameplayEffectVersionBinding>();
 	if (Mode == EBindMode::Runtime)
 	{
-		// Todo: Ownership / memory leak
 		new TScopedStructBinding<UTexture2D, FDeltaRuntime, FTexture2DCook>(FDualStructId(IndexEngineStruct("Texture2D")));
 	}
 }
 
 } // namespace PlainProps::UE
+
+namespace PlainProps
+{
+template<> struct TOccupancyOf<FGameplayEffectVersion> : FRequireAll {};
+template<> struct TTypename<FGameplayEffectVersion> { inline static constexpr std::string_view DeclName = "GameplayEffectVersion"; }; 
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FGameplayEffectVersion>>() { return UE::GetAbilitiesScope(); }
+}
