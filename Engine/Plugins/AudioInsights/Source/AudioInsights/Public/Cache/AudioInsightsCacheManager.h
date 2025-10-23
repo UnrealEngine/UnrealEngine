@@ -13,6 +13,56 @@
 
 namespace UE::Audio::Insights
 {
+	// Helper class that provides a similar API in Editor and Standalone builds to the cache container
+	// In Editor, the cache is a limited circular buffer
+	// In standalone, the cache is an array that may or may not be limited in size
+	// - When connected to a live session (either via direct or live trace), the array will be behave like a circular buffer
+	// - When loading in a .utrace file, the array will grow to hold all of the trace file data in memory
+	class FAudioInsightsCache
+	{
+	public:
+		FAudioInsightsCache();
+		virtual ~FAudioInsightsCache();
+
+		FAudioCachedMessageChunk& operator[](uint32 Index)
+		{
+#if WITH_EDITOR
+			return *EditorCache[Index].Get();
+#else
+			return *StandaloneCache[Index].Get();
+#endif // WITH_EDITOR
+		}
+
+		const FAudioCachedMessageChunk& operator[](uint32 Index) const
+		{
+#if WITH_EDITOR
+			return *EditorCache[Index].Get();
+#else
+			return *StandaloneCache[Index].Get();
+#endif // WITH_EDITOR
+		}
+
+		void ResetCache(TraceServices::FSlabAllocator& Allocator);
+		void ReserveNewChunks(TraceServices::FSlabAllocator& Allocator, const uint32 NumToReserve);
+
+		uint32 Capacity() const;
+		uint32 GetNextIndex(uint32 ReadIndex) const;
+		uint32 GetPreviousIndex(uint32 ReadIndex) const;
+
+	private:
+#if !WITH_EDITOR
+		void InitCacheIsLimited();
+		void OnSessionChangedEvent();
+#endif // !WITH_EDITOR
+
+#if WITH_EDITOR
+		TCircularBuffer<TUniquePtr<FAudioCachedMessageChunk>> EditorCache;
+#else
+		TArray<TUniquePtr<FAudioCachedMessageChunk>> StandaloneCache;
+		bool bLimitStandaloneCacheSize = false;
+#endif // WITH_EDITOR
+	};
+
 	class FAudioInsightsCacheManager
 	{
 	public:
@@ -50,13 +100,15 @@ namespace UE::Audio::Insights
 		// Will look backwards from the chosen timestamp until a message is found
 		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.
 		//			  If left at INDEX_NONE, the search algorithm will return the closest message irrespective of ID
+		// @param BackOutTimestamp: When iterating backwards, if a chunk is detected with an end timestamp less than
+		//							the backout timestamp, the search is canceled and this returns nullptr
 		template<TIsCacheableMessage T>
-		const T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint64 ID = INDEX_NONE) const
+		const T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint64 ID = INDEX_NONE, const double BackOutTimestamp = -1.0) const
 		{
 			uint32 ReadIndex = INDEX_NONE;
 			for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
 			{
-				const FAudioCachedMessageChunk& Chunk = *Cache[Index].Get();
+				const FAudioCachedMessageChunk& Chunk = Cache[Index];
 
 				if (Chunk.TimestampIsInChunkRange(Timestamp))
 				{
@@ -74,7 +126,12 @@ namespace UE::Audio::Insights
 			// Iterate backwards until we find a matching message
 			for (uint32 Index = ReadIndex; ; )
 			{
-				const FAudioCachedMessageChunk& Chunk = *Cache[Index].Get();
+				const FAudioCachedMessageChunk& Chunk = Cache[Index];
+				if (Chunk.GetChunkTimeRangeEnd() <= BackOutTimestamp)
+				{
+					break;
+				}
+
 				if (const T* FoundMessage = Chunk.FindClosestMessage<T>(MessageID, Timestamp, ID))
 				{
 					return FoundMessage;
@@ -86,6 +143,12 @@ namespace UE::Audio::Insights
 				else
 				{
 					Index = Cache.GetPreviousIndex(Index);
+#if !WITH_EDITOR
+					if (Index == INDEX_NONE)
+					{
+						break;
+					}
+#endif // !WITH_EDITOR
 				}
 			}
 
@@ -103,7 +166,7 @@ namespace UE::Audio::Insights
 			double LatestChunkStartTimestamp = -1.0;
 			for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
 			{
-				const FAudioCachedMessageChunk& Chunk = *Cache[ReadIndex].Get();
+				const FAudioCachedMessageChunk& Chunk = Cache[ReadIndex];
 
 				const double ChunkStartTime = Chunk.GetChunkTimeRangeStart();
 				if (ChunkStartTime > End)
@@ -197,8 +260,8 @@ namespace UE::Audio::Insights
 		void ProcessPendingMessages(float DeltaTime);
 
 		TraceServices::FSlabAllocator Allocator;
-		TCircularBuffer<TUniquePtr<FAudioCachedMessageChunk>> Cache;
 
+		FAudioInsightsCache Cache;
 		TAnalyzerMessageQueue<TSharedPtr<IAudioCachedMessage>> NewMessageQueue;
 
 		uint32 WriteIndex = 0u;
