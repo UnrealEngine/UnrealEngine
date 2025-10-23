@@ -28,7 +28,6 @@
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/UniquePtr.h"
 
 static_assert(CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE || UE_TRACE_MINIMAL_ENABLED || UE_TRACE_ENABLED, "Chaos Visual Debugger support requires Trace or Trace minimal support. Please enable trace support with the Unreal Build Tool flag bEnableTrace, disable cvd support with bCompileChaosVisualDebuggerSupport or allows CVD support without trace by defining CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE to 1");
@@ -52,6 +51,7 @@ UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverTransform)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDNetworkTickOffset)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDRolledBackDataID)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDUsesAutoRTFM)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDMiscHeaderData)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
 
 namespace Chaos::VisualDebugger::Cvars
@@ -66,14 +66,20 @@ namespace Chaos::VisualDebugger::Cvars
 	FAutoConsoleVariableRef CVarChaosVDCompressionMode(
 	TEXT("p.Chaos.VD.CompressionMode"),
 	CompressionMode,
-	TEXT("Oodle compression mode to use, 4 is by default which equsals to ECompressionLevel::VeryFast"));
+	TEXT("Oodle compression mode to use, 4 is by default which equals to ECompressionLevel::VeryFast"));
+
+	static bool bUsesSharedGeometryArchiveContext = true;
+	FAutoConsoleVariableRef CVarChaosVDUsesSharedGeometryArchiveContext(
+	TEXT("p.Chaos.VD.UseSharedGeometryArchiveContext"),
+	bUsesSharedGeometryArchiveContext,
+	TEXT("If set to true, CVD will serialize collision geometry using a shared archive context to de-duplicate geometry during serialization instead of during deserialization"));
 }
 
 namespace Chaos::VD
 {
 	FRecordingSessionState::FRecordingSessionState() : CVDNameTable(MakeShared<FChaosVDSerializableNameTable>()),
 	TraceRelevancyVolume(FBox(EForceInit::ForceInitToZero)),
-	bIsTracing(false)
+	bIsTracing(false), ArchiveContext(MakeShared<FChaosArchiveContext>())
 	{
 	}
 
@@ -839,9 +845,27 @@ uint32 FChaosVisualDebuggerTrace::TraceImplicitObject(Chaos::FImplicitObject* Ge
 	GeometryDataWrapper.ImplicitObject = GeometryPtr;
 
 	FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
-	Chaos::VisualDebugger::WriteDataToBuffer<FChaosVDImplicitObjectWrapper, Chaos::FChaosArchive>(TLSDataBuffer.BufferRef, GeometryDataWrapper);
 
-	TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDImplicitObjectWrapper::WrapperTypeName);
+	if (SessionState.UsingSharedGeometryArchiveContext)
+	{
+		// When we use the shared archive, geometry serialization happens essentially in serial
+		// And we need to make sure we unlock the context only after the geometry data was written to the trace stream, otherwise
+		// during deserialization we might try to deserialize it before it is loaded. The reason is that if we read an object tag in the context but we don't have the object
+		// Chaos Archive context assumes the data that follows is the serialized object.
+
+		// The perf impact of doing this serially is mitigated by serializing way less data (as everything that is instanced is serialized only once)
+		// and by the fact whe only attempt to serialize a ptr once. Every subsequent attempt earlies out as this geometry hash will be already cached in TracedGeometryHashCache
+		// and that cache can be accessed in parallel
+
+		UE::TScopeLock ScopeLock(SessionState.ArchiveContextLock);
+		Chaos::VisualDebugger::WriteDataToBuffer<FChaosVDImplicitObjectWrapper>(TLSDataBuffer.BufferRef, GeometryDataWrapper, SessionState.ArchiveContext);
+		TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDImplicitObjectWrapper::WrapperTypeName);
+	}
+	else
+	{
+		Chaos::VisualDebugger::WriteDataToBuffer<FChaosVDImplicitObjectWrapper, Chaos::FChaosArchive>(TLSDataBuffer.BufferRef, GeometryDataWrapper);
+		TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDImplicitObjectWrapper::WrapperTypeName);
+	}
 
 	return GeometryHash;
 }
@@ -892,6 +916,13 @@ void FChaosVisualDebuggerTrace::InvalidateGeometryFromCache(const Chaos::FImplic
 		return;
 	}
 
+	{
+		UE::TScopeLock ContextScopeLock(SessionState.ArchiveContextLock);
+
+		// TODO: Should we walk the object hierarchy and remove all inner objects?
+		SessionState.ArchiveContext->ObjToTag.Remove(CachedGeometryToInvalidate);
+	}
+	
 	SessionState.TracedGeometryHashCache.RemoveCachedTraceObjectID(CachedGeometryToInvalidate);
 }
 
@@ -1362,6 +1393,8 @@ void FChaosVisualDebuggerTrace::Reset()
 
 	SessionState.TracedGeometryHashCache.Reset();
 	SessionState.ParticleMetadataIDsCache.Reset();
+	SessionState.ArchiveContext = MakeShared<Chaos::FChaosArchiveContext>();
+	SessionState.UsingSharedGeometryArchiveContext = Chaos::VisualDebugger::Cvars::bUsesSharedGeometryArchiveContext;
 }
 
 void FChaosVisualDebuggerTrace::HandleRecordingStop()
@@ -1435,6 +1468,9 @@ void FChaosVisualDebuggerTrace::HandleRecordingStart()
 
 	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDUsesAutoRTFM, ChaosVDChannel)
 			<< ChaosVDUsesAutoRTFM.bUsingAutoRTFM(static_cast<bool>(UE_AUTORTFM));
+
+	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDMiscHeaderData, ChaosVDChannel)
+		<< ChaosVDMiscHeaderData.bUsesSharedGeometryContextArchive(SessionState.UsingSharedGeometryArchiveContext);
 
 	SessionState.bIsTracing = true;
 }

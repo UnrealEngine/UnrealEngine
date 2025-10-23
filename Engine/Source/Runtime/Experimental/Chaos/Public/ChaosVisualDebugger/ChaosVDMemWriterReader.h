@@ -2,6 +2,7 @@
 
 #pragma once
 #include "ChaosVDSerializedNameTable.h"
+#include "Chaos/ChaosArchive.h"
 #include "HAL/Platform.h"
 #include "Misc/EngineVersion.h"
 #include "Serialization/CustomVersion.h"
@@ -86,5 +87,15 @@ namespace Chaos::VisualDebugger
 		}
 
 		TSharedRef<FChaosVDSerializableNameTable> NameTableInstance;
+	};
+
+	/** Version of Chaos Archive that allows CVD to provide its own shared context instance */
+	class FChaosVDSharedContextArchive : public FChaosArchive
+	{
+	public:
+		explicit FChaosVDSharedContextArchive(FArchive& ArIn, const TSharedRef<FChaosArchiveContext>& InExternalSharedContext)
+			: FChaosArchive(ArIn, InExternalSharedContext)
+		{
+		}
 	};
 }

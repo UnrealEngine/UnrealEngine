@@ -10,6 +10,11 @@
 #include "Templates/SharedPointer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
+namespace Chaos
+{
+	class FChaosArchiveContext;
+}
+
 class FChaosVDDataProcessorBase;
 
 namespace Chaos::VisualDebugger
@@ -173,6 +178,13 @@ public:
 	void AddParticleMetadata(uint64 MetadaId, const TSharedPtr<FChaosVDParticleMetadata>& InMetadata);
 	TSharedPtr<FChaosVDParticleMetadata> GetParticleMetadata(uint64 MetadataId);
 
+	void CreateGeometryArchiveContext();
+
+	TSharedPtr<Chaos::FChaosArchiveContext> GetGeometryArchiveContext()
+	{
+		return GeometryArchiveContext;
+	}
+
 private:
 	
 	int32 GetCurrentGameThreadTrackID() const
@@ -227,6 +239,8 @@ private:
 	int32 MaxGameFramesToQueueNum = 10;
 
 	TMap<uint64, TSharedPtr<FChaosVDParticleMetadata>> SerializedParticleMetadata;
+
+	TSharedPtr<Chaos::FChaosArchiveContext> GeometryArchiveContext;
 
 	friend class FChaosVDTraceAnalyzer;
 

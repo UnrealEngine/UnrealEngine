@@ -181,6 +181,11 @@ TSharedPtr<FChaosVDParticleMetadata> FChaosVDTraceProvider::GetParticleMetadata(
 	return MetadataInstance ? *MetadataInstance : nullptr;
 }
 
+void FChaosVDTraceProvider::CreateGeometryArchiveContext()
+{
+	GeometryArchiveContext = MakeShared<Chaos::FChaosArchiveContext>();
+}
+
 void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
 {
 	TArray<int32, TInlineAllocator<16>> SolverIDs;

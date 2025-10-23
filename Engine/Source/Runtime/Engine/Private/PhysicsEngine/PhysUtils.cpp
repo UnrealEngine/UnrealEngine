@@ -4,6 +4,7 @@
 
 #include "Engine/World.h"
 #include "Model.h"
+#include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/ConvexElem.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -354,6 +355,20 @@ bool FPhysicsInterface::ExecPhysCommands(const TCHAR* Cmd, FOutputDevice* Output
 #if CHAOS_MEMORY_TRACKING
 	if (FParse::Command(&Cmd, TEXT("ChaosMemoryDistribution")))
 	{
+		class FChaosArchiveExternalContext : public Chaos::FChaosArchive
+		{
+		public:
+			FChaosArchiveExternalContext(FArchive& ArIn)
+				: FChaosArchive(ArIn)
+			{
+			}
+
+			explicit FChaosArchiveExternalContext(FArchive& ArIn, const TSharedRef<Chaos::FChaosArchiveContext>& InExternalSharedContext)
+				: FChaosArchive(ArIn, InExternalSharedContext)
+			{
+			}
+		};
+
 		//
 		// NOTE: This is an awful, awful way to do this.
 		//
@@ -363,19 +378,19 @@ bool FPhysicsInterface::ExecPhysCommands(const TCHAR* Cmd, FOutputDevice* Output
 		FArchive BaseAr;
 		BaseAr.SetIsLoading(false);
 		BaseAr.SetIsSaving(true);
-		Chaos::FChaosArchive Ar(BaseAr);
+		TSharedRef<Chaos::FChaosArchiveContext> ArchiveContext = MakeShared<Chaos::FChaosArchiveContext>();
+		FChaosArchiveExternalContext Ar(BaseAr, ArchiveContext);
 		FPhysScene* PhysScene = InWorld->GetPhysicsScene();
 		Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver();
-		auto* Evolution = Solver->GetEvolution();
+		Chaos::FPBDRigidsEvolution* Evolution = Solver->GetEvolution();
 		Evolution->Serialize(Ar);
-		TUniquePtr<Chaos::FChaosArchiveContext> ArchiveContext = Ar.StealContext();
 
 		// Grab the memory tracking map from the archive context
 		const TMap<FName, Chaos::FChaosArchiveSectionData>& MemoryMap = ArchiveContext->SectionMap;
 
 		OutputDevice->Logf(TEXT("Chaos serialized memory distribution:"));
 		int64 TotalBytes = 0;
-		for (auto It : MemoryMap)
+		for (const TPair<FName, Chaos::FChaosArchiveSectionData>& It : MemoryMap)
 		{
 			const FName SectionName = It.Key;
 			const Chaos::FChaosArchiveSectionData SectionData = It.Value;

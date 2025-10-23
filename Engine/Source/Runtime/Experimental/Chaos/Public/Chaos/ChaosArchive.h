@@ -9,6 +9,8 @@
 #include "UObject/DestructionObjectVersion.h"
 #include "Templates/Models.h"
 
+class FChaosVisualDebuggerTrace;
+
 namespace Chaos
 {
 
@@ -44,13 +46,13 @@ public:
 	TMap<FName, FChaosArchiveSectionData> SectionMap;
 	TArray<FChaosArchiveSection> SectionStack;
 
-	void PushSection(const FName& SectionName, const int64 MemoryLocation, const bool bAbsorbChildren);
+	CHAOS_API void PushSection(const FName& SectionName, const int64 MemoryLocation, const bool bAbsorbChildren);
 
-	void PopSection(const int64 MemoryLocation);
+	CHAOS_API void PopSection(const int64 MemoryLocation);
 
-	void BeginSerialize(const int64 MemoryLocation);
+	CHAOS_API void BeginSerialize(const int64 MemoryLocation);
 
-	void EndSerialize(const int64 MemoryLocation);
+	CHAOS_API void EndSerialize(const int64 MemoryLocation);
 
 private:
 
@@ -168,9 +170,18 @@ class FChaosArchive : public FArchiveProxy
 public:
 	FChaosArchive(FArchive& ArIn)
 		: FArchiveProxy(ArIn)
-		, Context(MakeUnique<FChaosArchiveContext>())
+		, Context(MakeShared<FChaosArchiveContext>())
 	{
 	}
+
+protected:
+	FChaosArchive(FArchive& ArIn, const TSharedRef<FChaosArchiveContext>& InExternalSharedContext)
+	: FArchiveProxy(ArIn)
+	, Context(InExternalSharedContext)
+	{
+	}
+	
+public:
 
 	template <typename T>
 	void SerializePtr(TSerializablePtr<T>& Obj)
@@ -308,21 +319,21 @@ public:
 #if CHAOS_MEMORY_TRACKING
 	virtual void Serialize(void* V, int64 Length) override
 	{
-		if (Context) { Context->BeginSerialize(Tell()); }
+		Context->BeginSerialize(Tell());
 		FArchiveProxy::Serialize(V, Length);
-		if (Context) { Context->EndSerialize(Tell()); }
+		Context->EndSerialize(Tell());
 	}
 #endif
 
+	UE_DEPRECATED(5.8, "This method is no longer supported and there is no replacement")
 	void SetContext(TUniquePtr<FChaosArchiveContext>&& InContext)
 	{
-		Context = MoveTemp(InContext);
 	}
 
+	UE_DEPRECATED(5.8, "This method is no longer supported and there is no replacement")
 	TUniquePtr<FChaosArchiveContext> StealContext()
 	{
-		TUniquePtr<FChaosArchiveContext> Ret = MoveTemp(Context);
-		return Ret;
+		return MakeUnique<FChaosArchiveContext>();
 	}
 
 private:
@@ -353,7 +364,7 @@ private:
 		RawPtr->Serialize(Ar);
 	}
 
-	TUniquePtr<FChaosArchiveContext> Context;
+	TSharedRef<FChaosArchiveContext> Context;
 
 #if CHAOS_MEMORY_TRACKING
 	friend class FChaosArchiveScopedMemory;
@@ -366,9 +377,14 @@ public:
 	FChaosArchiveScopedMemory(FChaosArchive& ArIn, const FName& SectionName, const bool bAbsorbChildren = true)
 #if CHAOS_MEMORY_TRACKING
 	: Ar(ArIn)
-	{ if (Ar.Context) { Ar.Context->PushSection(SectionName, Ar.Tell(), bAbsorbChildren); } }
+	{
+		Ar.Context->PushSection(SectionName, Ar.Tell(), bAbsorbChildren);
+	}
+
 	~FChaosArchiveScopedMemory()
-	{ if (Ar.Context) { Ar.Context->PopSection(Ar.Tell()); } }
+	{
+		Ar.Context->PopSection(Ar.Tell());
+	}
 private:
 	FChaosArchive& Ar;
 #else

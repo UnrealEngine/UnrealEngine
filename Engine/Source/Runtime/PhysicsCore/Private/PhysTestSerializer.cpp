@@ -20,7 +20,8 @@
 FPhysTestSerializer::FPhysTestSerializer()
 	: bDiskDataIsChaos(false)
 	, bChaosDataReady(false)
-	, Particles(UniqueIndices)
+	, Particles(UniqueIndices),
+	ChaosContext(MakeShared<Chaos::FChaosArchiveContext>())
 {
 }
 
@@ -39,9 +40,8 @@ void FPhysTestSerializer::Serialize(const TCHAR* FilePrefix)
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileWriter(*UseFileName));
 	if (File)
 	{
-		Chaos::FChaosArchive Ar(*File);
 		UE_LOG(LogPhysicsCore, Log, TEXT("PhysTestSerialize File: %s"), *UseFileName);
-		Serialize(Ar);
+		Serialize(*File);
 	}
 	else
 	{
@@ -49,18 +49,20 @@ void FPhysTestSerializer::Serialize(const TCHAR* FilePrefix)
 	}
 }
 
-void FPhysTestSerializer::Serialize(Chaos::FChaosArchive& Ar)
+void FPhysTestSerializer::Serialize(FArchive& Ar)
 {
+	TUniquePtr<Chaos::FChaosArchive> ChaosAr = MakeUnique<Chaos::FChaosArchive>(Ar);
+	
 	if (!Ar.IsLoading())
 	{
 		//make sure any context we had set is restored before writing out sqcapture
-		Ar.SetContext(MoveTemp(ChaosContext));
+		ChaosAr = MakeUnique<FArchiveWithExternalContext>(Ar, ChaosContext);
 	}
 
 	static const FName TestSerializerName = "PhysTestSerializer";
 
 	{
-		Chaos::FChaosArchiveScopedMemory ScopedMemory(Ar, TestSerializerName, false);
+		Chaos::FChaosArchiveScopedMemory ScopedMemory(*ChaosAr, TestSerializerName, false);
 		int Version = 1;
 		Ar << Version;
 		Ar << bDiskDataIsChaos;
@@ -88,13 +90,13 @@ void FPhysTestSerializer::Serialize(Chaos::FChaosArchive& Ar)
 		CreateChaosData();
 #endif
 
-		Ar.SetContext(MoveTemp(ChaosContext));	//make sure any context we created during load is used for sqcapture
+		ChaosAr = MakeUnique<FArchiveWithExternalContext>(Ar, ChaosContext);	//make sure any context we created during load is used for sqcapture
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool bHasSQCapture = !!SQCapture;
 	{
-		Chaos::FChaosArchiveScopedMemory ScopedMemory(Ar, TestSerializerName, false);
+		Chaos::FChaosArchiveScopedMemory ScopedMemory(*ChaosAr, TestSerializerName, false);
 		Ar << bHasSQCapture;
 	}
 	if(bHasSQCapture)
@@ -103,10 +105,15 @@ void FPhysTestSerializer::Serialize(Chaos::FChaosArchive& Ar)
 		{
 			SQCapture = TUniquePtr<FSQCapture>(new FSQCapture(*this));
 		}
-		SQCapture->Serialize(Ar);
+		SQCapture->Serialize(*ChaosAr);
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	ChaosContext = Ar.StealContext();
+}
+
+void FPhysTestSerializer::Serialize(Chaos::FChaosArchive& Ar)
+{
+	// No longer supported
+	ensure(false);
 }
 
 void FPhysTestSerializer::SetPhysicsData(Chaos::FPBDRigidsEvolution& Evolution)
@@ -114,9 +121,11 @@ void FPhysTestSerializer::SetPhysicsData(Chaos::FPBDRigidsEvolution& Evolution)
 	bDiskDataIsChaos = true;
 	Data.Empty();
 	FMemoryWriter Ar(Data);
-	Chaos::FChaosArchive ChaosAr(Ar);
+
+	TSharedRef<Chaos::FChaosArchiveContext> NewExternalContext = MakeShared<Chaos::FChaosArchiveContext>();
+	FArchiveWithExternalContext ChaosAr(Ar, NewExternalContext);
 	Evolution.Serialize(ChaosAr);
-	ChaosContext = ChaosAr.StealContext();
+	ChaosContext = NewExternalContext;
 	ArchiveVersion = Ar.GetCustomVersions();
 }
 
@@ -241,12 +250,13 @@ void FPhysTestSerializer::CreateChaosData()
 		ChaosEvolution = MakeUnique<Chaos::FPBDRigidsEvolution>(Particles, PhysicalMaterials);
 
 		FMemoryReader Ar(Data);
-		Chaos::FChaosArchive ChaosAr(Ar);
+		TSharedRef<Chaos::FChaosArchiveContext> NewExternalContext = MakeShared<Chaos::FChaosArchiveContext>();
+		FArchiveWithExternalContext ChaosAr(Ar, NewExternalContext);
 
 		Ar.SetCustomVersions(ArchiveVersion);
 
 		ChaosEvolution->Serialize(ChaosAr);
-		ChaosContext = ChaosAr.StealContext();
+		ChaosContext = NewExternalContext;
 	}
 	bChaosDataReady = true;
 }

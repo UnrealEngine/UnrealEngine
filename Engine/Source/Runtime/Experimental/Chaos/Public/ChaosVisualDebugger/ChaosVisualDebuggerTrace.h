@@ -136,6 +136,10 @@ UE_TRACE_MINIMAL_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDUsesAutoRTFM)
 	UE_TRACE_MINIMAL_EVENT_FIELD(bool, bUsingAutoRTFM)
 UE_TRACE_MINIMAL_EVENT_END()
 
+UE_TRACE_MINIMAL_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDMiscHeaderData)
+	UE_TRACE_MINIMAL_EVENT_FIELD(bool, bUsesSharedGeometryContextArchive)
+UE_TRACE_MINIMAL_EVENT_END()
+
 UE_TRACE_MINIMAL_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
 	CVD_DEFINE_TRACE_VECTOR(Chaos::FReal, BoxMin)
 	CVD_DEFINE_TRACE_VECTOR(Chaos::FReal, BoxMax)
@@ -281,7 +285,12 @@ namespace Chaos::VD
 			return NewID;
 		}
 
-		static constexpr uint64 InvalidUniqueID = 0; 
+		static constexpr uint64 InvalidUniqueID = 0;
+
+		TSharedRef<FChaosArchiveContext> ArchiveContext;
+		FTransactionallySafeMutex ArchiveContextLock;
+
+		bool UsingSharedGeometryArchiveContext = true;
 
 		private:
 		std::atomic<uint64> InternalGenericIDCounter;
@@ -796,6 +805,16 @@ namespace Chaos::VisualDebugger
 	{
 		FChaosVDMemoryWriter MemWriterAr(InOutDataBuffer, FChaosVisualDebuggerTrace::GetNameTableInstance());
 		TArchive Ar(MemWriterAr);
+		Ar.SetShouldSkipUpdateCustomVersion(true);
+
+		Data.Serialize(Ar);
+	}
+
+	template<typename TDataToSerialize>
+	void WriteDataToBuffer(TArray<uint8>& InOutDataBuffer, TDataToSerialize& Data, const TSharedRef<FChaosArchiveContext>& InSharedArchiveContext)
+	{
+		FChaosVDMemoryWriter MemWriterAr(InOutDataBuffer, FChaosVisualDebuggerTrace::GetNameTableInstance());
+		FChaosVDSharedContextArchive Ar(MemWriterAr, InSharedArchiveContext);
 		Ar.SetShouldSkipUpdateCustomVersion(true);
 
 		Data.Serialize(Ar);

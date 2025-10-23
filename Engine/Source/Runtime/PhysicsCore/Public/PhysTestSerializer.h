@@ -42,7 +42,9 @@ public:
 	FPhysTestSerializer& operator=(const FPhysTestSerializer&) = delete;
 	FPhysTestSerializer& operator=(FPhysTestSerializer&&) = delete;
 
+	UE_DEPRECATED(5.8, "Use the Serializer that takes an FArchive")
 	PHYSICSCORE_API void Serialize(Chaos::FChaosArchive& Ar);
+	PHYSICSCORE_API void Serialize(FArchive& Ar);
 	PHYSICSCORE_API void Serialize(const TCHAR* FilePrefix);
 
 	//Set the data from an external source. This will obliterate any existing data. Make sure you are not holding on to old internal data as it will go away
@@ -50,10 +52,11 @@ public:
 
 	const Chaos::FChaosArchiveContext* GetChaosContext() const
 	{
-		return ChaosContext.Get();
+		return &ChaosContext.Get();
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "FSQCapture is unused and will be removed")
 	FSQCapture& CaptureSQ()
 	{
@@ -75,7 +78,8 @@ public:
 		}
 		return SQCapture.Get();
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Chaos::FPBDRigidsEvolution* GetChaosData()
 	{
@@ -98,14 +102,31 @@ private:
 
 private:
 
+	class FArchiveWithExternalContext : public Chaos::FChaosArchive
+	{
+	public:
+		FArchiveWithExternalContext(FArchive& ArIn)
+			: FChaosArchive(ArIn)
+		{
+		}
+
+		explicit FArchiveWithExternalContext(FArchive& ArIn, const TSharedRef<Chaos::FChaosArchiveContext>& InExternalSharedContext)
+			: FChaosArchive(ArIn, InExternalSharedContext)
+		{
+		}
+	};
+
 	TArray<uint8> Data;	//how the data is stored before going to disk
 	bool bDiskDataIsChaos;
 	bool bChaosDataReady;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	UE_DEPRECATED(5.8, "FSQCapture is unused and will be removed")
 	TUniquePtr<FSQCapture> SQCapture;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TUniquePtr<Chaos::FPBDRigidsEvolution> ChaosEvolution;
 	Chaos::FParticleUniqueIndicesMultithreaded UniqueIndices;
@@ -113,7 +134,7 @@ private:
 	Chaos::THandleArray<Chaos::FChaosPhysicsMaterial> PhysicalMaterials;
 	TArray <TUniquePtr<Chaos::FGeometryParticle>> GTParticles;
 
-	TUniquePtr<Chaos::FChaosArchiveContext> ChaosContext;
+	TSharedRef<Chaos::FChaosArchiveContext> ChaosContext;
 
 	FCustomVersionContainer ArchiveVersion;
 };
