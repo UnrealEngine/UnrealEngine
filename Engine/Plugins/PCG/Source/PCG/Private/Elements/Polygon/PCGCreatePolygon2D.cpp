@@ -135,12 +135,22 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 		// Project the positions so they lie on a plane. Note that we'll assume at this point that the polygon is always closed, regardless of whether that's true or not, without loss of generality.
 		FVector PlaneNormal = FVector::UpVector;
 		FVector PlaneCentroid = FVector::ZeroVector;
-		PolygonTriangulation::ComputePolygonPlane(Positions, PlaneNormal, PlaneCentroid);
+		double PolygonArea = PolygonTriangulation::ComputePolygonPlane(Positions, PlaneNormal, PlaneCentroid);
 
-		// If the polygon is a point/line or otherwise has a null area, assume normal
-		if (PlaneNormal.SquaredLength() < UE_KINDA_SMALL_NUMBER)
+		// Compute bounds for the input points so we have a comparison basis vs the polygon area
+		FBox PolygonBounds(EForceInit::ForceInit);
+
+		for (const FVector& Position : Positions)
 		{
-			PlaneNormal = FVector::UpVector;
+			PolygonBounds += Position;
+		}
+
+		const double LargestDimension = PolygonBounds.GetSize().GetMax();
+
+		// If the polygon is a point/line or otherwise has a very small area, use the provided default up axis.
+		if (PolygonArea <= UE_SMALL_NUMBER * FMath::Square(LargestDimension))
+		{
+			PlaneNormal = Settings->DefaultPolygonNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
 		}
 
 		FTransform PlaneTransform;

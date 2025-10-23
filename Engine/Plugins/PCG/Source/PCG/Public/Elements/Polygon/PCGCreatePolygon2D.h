@@ -76,4 +76,8 @@ public:
 	/** Maximum squared distance before we need to subdivide a segment again as part of the spline discretization to a polygon. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (ClampMin = 0.001, PCG_Overridable))
 	double SplineMaxDiscretizationError = 1.0;
+
+	/** Default axis to use when the input has an ambiguous shape (lines, collinear polygons, etc.) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
+	FVector DefaultPolygonNormal = FVector::ZAxisVector;
 };
