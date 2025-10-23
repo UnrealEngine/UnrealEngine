@@ -266,48 +266,6 @@ namespace UE::Editor::InteractiveToolsFramework
 
 		struct FTransformGizmoAccessorPrivate
 		{
-			template <bool Recurse = true>
-			static void InvokeHover(UEditorTRSGizmo& InGizmo, const ETransformGizmoPartIdentifier InPartId, const TFunctionRef<void(IHoverBehaviorTarget*)>& InFunc)
-			{
-				const int32 PartIndex = static_cast<int32>(InPartId);
-				if (InGizmo.HoverElements[PartIndex])
-				{
-					InFunc(InGizmo.HoverElements[PartIndex]);
-
-					if constexpr (Recurse)
-					{
-						if (UEditorTRSGizmo::FGizmoElementInteraction::FPartSet* PartsToHover = InGizmo.GizmoElementInteraction.HoverParts.Find(InPartId))
-						{
-							PartsToHover->ForEachPart([&](const ETransformGizmoPartIdentifier& PartId)
-							{
-								InvokeHover<false>(InGizmo, PartId, InFunc);
-							});
-						}
-					}
-				}
-			}
-
-			template <bool Recurse = true>
-			static void InvokeClick(UEditorTRSGizmo& InGizmo, const ETransformGizmoPartIdentifier InPartId, const TFunctionRef<void(IClickDragBehaviorTarget*)>& InFunc)
-			{
-				const int32 PartIndex = static_cast<int32>(InPartId);
-				if (InGizmo.ClickDragElements[PartIndex])
-				{
-					InFunc(InGizmo.ClickDragElements[PartIndex]);
-				}
-
-				if constexpr (Recurse)
-				{
-					if (UEditorTRSGizmo::FGizmoElementInteraction::FPartSet* PartsToClickDrag = InGizmo.GizmoElementInteraction.ClickDragParts.Find(InPartId))
-					{
-						PartsToClickDrag->ForEachPart([&](const ETransformGizmoPartIdentifier& PartId)
-						{
-							InvokeClick<false>(InGizmo, PartId, InFunc);
-						});
-					}
-				}
-			}
-
 #pragma region Translate
 			static FGizmoElementTranslateAxisStyleOverride MakeTranslateAxisStyleOverride(UEditorTRSGizmo& InGizmo, const EAxis::Type InAxis)
 			{
@@ -2122,16 +2080,6 @@ void UEditorTRSGizmo::OnBeginHover(const FInputDeviceRay& DevicePos)
 
 	if (RayHit.bHit)
 	{
-		using namespace UE::Editor::InteractiveToolsFramework::Private;
-		
-		FTransformGizmoAccessorPrivate::InvokeHover(
-			*this,
-			LastHitPart,
-			[&](IHoverBehaviorTarget* InTarget)
-			{
-				InTarget->OnBeginHover(DevicePos);
-			});
-
 		UpdateCursor(EGizmoElementInteractionState::Hovering, LastHitPart, false);
 	}
 }
@@ -2142,16 +2090,6 @@ bool UEditorTRSGizmo::OnUpdateHover(const FInputDeviceRay& DevicePos)
 
 	if (RayHit.bHit)
 	{
-		using namespace UE::Editor::InteractiveToolsFramework::Private;
-		
-		FTransformGizmoAccessorPrivate::InvokeHover(
-			*this,
-			LastHitPart,
-			[&](IHoverBehaviorTarget* InTarget)
-			{
-				InTarget->OnUpdateHover(DevicePos);
-			});
-
 		UpdateCursorRotation(DevicePos);
 	}
 
@@ -2164,16 +2102,6 @@ void UEditorTRSGizmo::OnEndHover()
 	{
 		if (LastHitPart != ETransformGizmoPartIdentifier::Default)
 		{
-			using namespace UE::Editor::InteractiveToolsFramework::Private;
-		
-			FTransformGizmoAccessorPrivate::InvokeHover(
-				*this,
-				LastHitPart,
-				[&](IHoverBehaviorTarget* InTarget)
-				{
-					InTarget->OnEndHover();
-				});
-
 			UpdateHoverState(false, LastHitPart);
 		}
 
@@ -4515,16 +4443,6 @@ void UEditorTRSGizmo::OnClickPress(const FInputDeviceRay& PressPos)
 
 		UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart, false);
 
-		using namespace UE::Editor::InteractiveToolsFramework::Private;
-
-		FTransformGizmoAccessorPrivate::InvokeClick(
-			*this,
-			LastHitPart,
-			[&](IClickDragBehaviorTarget* InTarget)
-			{
-				InTarget->OnClickPress(PressPos);
-			});
-
 		// Ensure any new cursor has the correct rotation before displaying
 		UpdateCursorRotation(PressPos);
 	}
@@ -4556,32 +4474,11 @@ void UEditorTRSGizmo::OnClickDrag(const FInputDeviceRay& DragPos)
 			// defer drag function on next tick
 			PendingDragFunction = [this, DragPos, HitPartIndex]()
 			{
-				using namespace UE::Editor::InteractiveToolsFramework::Private;
-		
-				FTransformGizmoAccessorPrivate::InvokeClick(
-					*this,
-					LastHitPart,
-					[&](IClickDragBehaviorTarget* InTarget)
-					{
-						InTarget->OnClickDrag(DragPos);
-					});
-
 				Invoke(OnClickDragFunctions[HitPartIndex], this, DragPos);
 			};
 		}
 		else
 		{
-			using namespace UE::Editor::InteractiveToolsFramework::Private;
-
-			// do drag function
-			FTransformGizmoAccessorPrivate::InvokeClick(
-				*this,
-				LastHitPart,
-				[&](IClickDragBehaviorTarget* InTarget)
-				{
-					InTarget->OnClickDrag(DragPos);
-				});
-
 			Invoke(OnClickDragFunctions[HitPartIndex], this, DragPos);
 		}
 	}
@@ -4604,16 +4501,6 @@ void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool b
 {
 	const int HitPartIndex = static_cast<int>(LastHitPart);
 	check(HitPartIndex < OnClickReleaseFunctions.Num());
-
-	using namespace UE::Editor::InteractiveToolsFramework::Private;
-		
-	FTransformGizmoAccessorPrivate::InvokeClick(
-		*this,
-		LastHitPart,
-		[&](IClickDragBehaviorTarget* InTarget)
-		{
-			InTarget->OnClickRelease(InReleasePos);
-		});
 
 	if (OnClickReleaseFunctions[HitPartIndex])
 	{
