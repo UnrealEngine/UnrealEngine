@@ -468,7 +468,6 @@ namespace uba
 			thread_suspend(thread);
 			auto g = MakeGuard([&] { thread_resume(thread); });
 
-			kern_return_t kr;
 			uint64_t pc = 0, fp = 0;
 
 			#if defined(__x86_64__)
