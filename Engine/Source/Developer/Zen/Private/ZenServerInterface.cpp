@@ -3078,7 +3078,7 @@ UpdateInstalledPluginInfo(TArray<FInstalledPluginInfo>& InstalledPluginInfo, TAr
 
 					if (Info.Version >= Begin && Info.Version <= End)
 					{
-						UE_LOG(LogZenServiceInstance, Display, TEXT("Removing blacklisted plugin version '%d'"), Info.Version);
+						UE_LOG(LogZenServiceInstance, Display, TEXT("Removing denylisted plugin version '%d'"), Info.Version);
 						PluginsToRemove.Add(Info.Name);
 
 						bNeedsUpdate = true;
