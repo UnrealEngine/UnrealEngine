@@ -289,11 +289,6 @@ protected:
 	SLATE_API const FSlateBrush* GetBackgroundPressedImage() const;
 
 protected:
-	TSlateAttributeRef<ECheckBoxState> GetIsCheckboxCheckedAttribute() const
-	{
-		return TSlateAttributeRef<ECheckBoxState>{SharedThis(this), IsCheckboxCheckedAttribute};
-	}
-
 	SLATE_API void SetPaddingOverride(TAttribute<FMargin> InPaddingOverride);
 	TSlateAttributeRef<FMargin> GetPaddingOverrideAttribute() const
 	{
@@ -331,11 +326,8 @@ protected:
 	/** True if this check box is currently in a pressed state */
 	bool bIsPressed;
 
-#if WITH_EDITORONLY_DATA
 	/** Are we checked */
-	UE_DEPRECATED(5.8, "Use SetIsChecked / GetCheckedState / GetIsCheckboxCheckedAttribute")
-	TSlateDeprecatedTAttribute<ECheckBoxState> IsCheckboxChecked;
-#endif
+	TAttribute<ECheckBoxState> IsCheckboxChecked;
 
 	/** Delegate called when the check box changes state */
 	FOnCheckStateChanged OnCheckStateChanged;
@@ -437,9 +429,6 @@ protected:
 	TSharedPtr<SBorder> ContentContainer;
 
 private:
-	/** Are we checked */
-	TSlateAttribute<ECheckBoxState> IsCheckboxCheckedAttribute;
-
 	/** Overrides padding in the widget style, if set */
 	TSlateAttribute<FMargin> PaddingOverrideAttribute;
 	bool bIsPaddingAttrSet = false;

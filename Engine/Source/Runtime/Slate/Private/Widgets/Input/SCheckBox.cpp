@@ -15,15 +15,13 @@
 SLATE_IMPLEMENT_WIDGET(SCheckBox)
 void SCheckBox::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, IsCheckboxCheckedAttribute, EInvalidateWidgetReason::None);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, PaddingOverrideAttribute, EInvalidateWidgetReason::None);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ForegroundColorOverrideAttribute, EInvalidateWidgetReason::None);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BorderBackgroundColorOverrideAttribute, EInvalidateWidgetReason::None);
 }
 
 SCheckBox::SCheckBox()
-	: IsCheckboxCheckedAttribute(*this, ECheckBoxState::Unchecked)
-	, PaddingOverrideAttribute(*this)
+	: PaddingOverrideAttribute(*this)
 	, ForegroundColorOverrideAttribute(*this, FSlateColor::UseStyle())
 	, BorderBackgroundColorOverrideAttribute(*this)
 {
@@ -365,7 +363,7 @@ const FSlateBrush* SCheckBox::OnGetBackgroundImage() const
 
 ECheckBoxState SCheckBox::GetCheckedState() const
 {
-	return IsCheckboxCheckedAttribute.Get();
+	return IsCheckboxChecked.Get();
 }
 
 /**
@@ -378,7 +376,7 @@ void SCheckBox::ToggleCheckedState()
 	// If the current check box state is checked OR undetermined we set the check box to unchecked.
 	if( State == ECheckBoxState::Checked || State == ECheckBoxState::Undetermined )
 	{
-		if ( !IsCheckboxCheckedAttribute.IsBound(*this) )
+		if ( !IsCheckboxChecked.IsBound() )
 		{
 			// When we are not bound, just toggle the current state.
 			SetIsChecked( ECheckBoxState::Unchecked );
@@ -389,7 +387,7 @@ void SCheckBox::ToggleCheckedState()
 	}
 	else if( State == ECheckBoxState::Unchecked )
 	{
-		if ( !IsCheckboxCheckedAttribute.IsBound(*this) )
+		if ( !IsCheckboxChecked.IsBound() )
 		{
 			// When we are not bound, just toggle the current state.
 			SetIsChecked( ECheckBoxState::Checked );
@@ -413,7 +411,7 @@ void SCheckBox::ToggleCheckedState()
 
 void SCheckBox::SetIsChecked(TAttribute<ECheckBoxState> InIsChecked)
 {
-	IsCheckboxCheckedAttribute.Assign(*this, MoveTemp(InIsChecked));
+	IsCheckboxChecked = MoveTemp(InIsChecked);
 }
 
 TEnumAsByte<EButtonClickMethod::Type> SCheckBox::GetClickMethodFromInputType(const FPointerEvent& MouseEvent) const
