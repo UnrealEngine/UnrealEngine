@@ -710,7 +710,10 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 
 	if(WindowHandle)
 	{
-		WindowHandle->bZoomed = WindowHandle.zoomed;
+		MainThreadCall(^{
+			SCOPED_AUTORELEASE_POOL;
+			WindowHandle->bZoomed = WindowHandle.zoomed;
+		});
 	}
 
 	if (FadeReservationToken != 0)
