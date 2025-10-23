@@ -41,6 +41,7 @@ struct FServicePluginSettings
 	FString Name;
 	FString AbsPath;
 	TMap<FName, FString> Options;
+	bool bNeedsInstall = false;
 
 	UE_API bool ReadFromConfig(const FString& InPluginName);
 	UE_API bool ReadFromCompactBinary(FCbFieldView Field);
