@@ -28,7 +28,23 @@ namespace UE::Editor::ContentBrowser::Private
 {
 	class SContentBrowserSourceTree;
 	class SContentBrowserSourceTreeArea;
+}
 
+template<>
+struct TWidgetTypeTraits<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTree>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template<>
+struct TWidgetTypeTraits<UE::Editor::ContentBrowser::Private::SContentBrowserSourceTreeArea>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+
+namespace UE::Editor::ContentBrowser::Private
+{
 	/** The Content Browser Source Tree, containing "Favorites", etc. */
 	class SContentBrowserSourceTree : public SCompoundWidget
 	{

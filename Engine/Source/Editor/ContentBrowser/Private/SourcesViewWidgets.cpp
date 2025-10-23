@@ -176,7 +176,10 @@ void SAssetTreeItem::Construct( const FArguments& InArgs )
 
 	if( InlineRenameWidget.IsValid() )
 	{
-		EnterEditingModeDelegateHandle = TreeItem.Pin()->OnRenameRequested().AddSP( InlineRenameWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode );
+		if ( const TSharedPtr<FTreeItem> TreeItemPtr = TreeItem.Pin() )
+		{
+			EnterEditingModeDelegateHandle = TreeItemPtr->OnRenameRequested().AddSP( InlineRenameWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode );
+		}
 	}
 }
 
@@ -224,7 +227,10 @@ SAssetTreeItem::~SAssetTreeItem()
 {
 	if( InlineRenameWidget.IsValid() )
 	{
-		TreeItem.Pin()->OnRenameRequested().Remove( EnterEditingModeDelegateHandle );
+		if ( const TSharedPtr<FTreeItem> TreeItemPtr = TreeItem.Pin() )
+		{
+			TreeItemPtr->OnRenameRequested().Remove( EnterEditingModeDelegateHandle );
+		}
 	}
 }
 
@@ -271,9 +277,8 @@ FReply SAssetTreeItem::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent
 
 bool SAssetTreeItem::VerifyNameChanged(const FText& InName, FText& OutError) const
 {
-	if ( TreeItem.IsValid() )
+	if ( TSharedPtr<FTreeItem> TreeItemPtr = TreeItem.Pin() )
 	{
-		TSharedPtr<FTreeItem> TreeItemPtr = TreeItem.Pin();
 		if(OnVerifyNameChanged.IsBound())
 		{
 			return OnVerifyNameChanged.Execute(TreeItemPtr, InName.ToString(), OutError);
@@ -285,10 +290,8 @@ bool SAssetTreeItem::VerifyNameChanged(const FText& InName, FText& OutError) con
 
 void SAssetTreeItem::HandleNameCommitted( const FText& NewText, ETextCommit::Type CommitInfo )
 {
-	if ( TreeItem.IsValid() )
+	if ( const TSharedPtr<FTreeItem> TreeItemPtr = TreeItem.Pin() )
 	{
-		TSharedPtr<FTreeItem> TreeItemPtr = TreeItem.Pin();
-
 		if ( TreeItemPtr->IsNamingFolder() )
 		{
 			TreeItemPtr->SetNamingFolder(false);
@@ -305,9 +308,9 @@ void SAssetTreeItem::HandleNameCommitted( const FText& NewText, ETextCommit::Typ
 
 bool SAssetTreeItem::IsReadOnly() const
 {
-	if ( TreeItem.IsValid() )
+	if ( const TSharedPtr<FTreeItem> TreeItemPtr = TreeItem.Pin() )
 	{
-		return !TreeItem.Pin()->IsNamingFolder();
+		return !TreeItemPtr->IsNamingFolder();
 	}
 	else
 	{
@@ -317,10 +320,11 @@ bool SAssetTreeItem::IsReadOnly() const
 
 const FSlateBrush* SAssetTreeItem::GetFolderIcon() const
 {
+	const bool bIsItemExpanded = IsItemExpanded.Get(false);
 	// First see if this item has a custom implementation
 	if (TSharedPtr<FTreeItem> TreeItemPin = TreeItem.Pin())
 	{
-		FContentBrowserItemDataAttributeValue FolderAttributeValue = TreeItemPin->GetItem().GetItemAttribute(IsItemExpanded.Get() ? ContentBrowserItemAttributes::ItemAssetTreeFolderOpenBrush : ContentBrowserItemAttributes::ItemAssetTreeFolderClosedBrush);
+		FContentBrowserItemDataAttributeValue FolderAttributeValue = TreeItemPin->GetItem().GetItemAttribute(bIsItemExpanded ? ContentBrowserItemAttributes::ItemAssetTreeFolderOpenBrush : ContentBrowserItemAttributes::ItemAssetTreeFolderClosedBrush);
 		if (FolderAttributeValue.IsValid())
 		{
 			FName BrushName = FolderAttributeValue.GetValue<FName>();
@@ -335,18 +339,18 @@ const FSlateBrush* SAssetTreeItem::GetFolderIcon() const
 	switch( FolderType )
 	{
 	case EFolderType::Code:
-		return IsItemExpanded.Get() ? Brushes.FolderOpenCodeBrush : Brushes.FolderClosedCodeBrush;
+		return bIsItemExpanded ? Brushes.FolderOpenCodeBrush : Brushes.FolderClosedCodeBrush;
 
 	case EFolderType::Developer:
-		return IsItemExpanded.Get() ? Brushes.FolderOpenDeveloperBrush : Brushes.FolderClosedDeveloperBrush;
+		return bIsItemExpanded ? Brushes.FolderOpenDeveloperBrush : Brushes.FolderClosedDeveloperBrush;
 
 	case EFolderType::CustomVirtual:
-		return IsItemExpanded.Get() ? Brushes.FolderOpenVirtualBrush : Brushes.FolderClosedVirtualBrush;
+		return bIsItemExpanded ? Brushes.FolderOpenVirtualBrush : Brushes.FolderClosedVirtualBrush;
 	case EFolderType::PluginRoot:
-		return (IsItemExpanded.Get()) ? Brushes.FolderOpenPluginRootBrush : Brushes.FolderClosedPluginRootBrush;
+		return bIsItemExpanded ? Brushes.FolderOpenPluginRootBrush : Brushes.FolderClosedPluginRootBrush;
 
 	default:
-		return IsItemExpanded.Get() ? Brushes.FolderOpenBrush : Brushes.FolderClosedBrush;
+		return bIsItemExpanded ? Brushes.FolderOpenBrush : Brushes.FolderClosedBrush;
 	}
 }
 

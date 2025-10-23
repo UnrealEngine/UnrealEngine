@@ -48,6 +48,12 @@ struct FKeyEvent;
 struct FPointerEvent;
 struct FSlateBrush;
 
+template<>
+struct TWidgetTypeTraits<class SCollectionView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * The list view of collections.
  */

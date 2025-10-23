@@ -297,7 +297,8 @@ struct FPathViewData
 {
 public:
 	FPathViewData(FName InContentBrowserName, bool InFlat)
-		: OwningContentBrowserName(InContentBrowserName)
+		: Version(0)
+		, OwningContentBrowserName(InContentBrowserName)
 		, bFlat(InFlat)
 		, FolderPathTextFilter(decltype(FolderPathTextFilter)::FItemToStringArray::CreateStatic(
 			  [](FStringView Input, TArray<FString>& Out) { Out.Emplace(FString(Input)); }))
@@ -896,6 +897,49 @@ void FPathViewData::RemoveFolderItem(const TSharedRef<FTreeItem>& TreeItem)
 	Version++;
 }
 
+
+SLATE_IMPLEMENT_WIDGET(SPathView)
+void SPathView::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void HandleShowRedirectorsChanged(SWidget& OwningWidget)
+		{
+			SPathView& PathView = static_cast<SPathView&>(OwningWidget);
+			UE_LOG(LogPathView, Verbose, TEXT("PathView bShowRedirectors changed to %d"), PathView.bShowRedirectorsAttribute.Get());
+			PathView.HandleSettingChanged("ShowRedirectors");
+		}
+		static void RequestTreeRefresh(SWidget& OwningWidget)
+		{
+			SPathView& PathView = static_cast<SPathView&>(OwningWidget);
+			if (ensure(PathView.TreeViewPtr))
+			{
+				PathView.TreeViewPtr->RequestTreeRefresh();
+			}
+		}
+	};
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bShowRedirectorsAttribute, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::HandleShowRedirectorsChanged));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, TreeDataVersionAttribute, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::RequestTreeRefresh));
+
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bPopulationRequestedAttribute, [](const SWidget& OwningWidget)
+	{
+		// Invalidate Paint only if value changed to true as this is where we process the Populate
+		return static_cast<const SPathView&>(OwningWidget).bPopulationRequestedAttribute.Get() ? EInvalidateWidgetReason::Paint : EInvalidateWidgetReason::None;
+	});
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bInitialPopulationRequestedAttribute, [](const SWidget& OwningWidget)
+	{
+		// Invalidate Paint only if value changed to true as this is where we process the Populate
+		return static_cast<const SPathView&>(OwningWidget).bInitialPopulationRequestedAttribute.Get() ? EInvalidateWidgetReason::Paint : EInvalidateWidgetReason::None;
+	});
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bPopulationForSettingChangeRequestedAttribute, [](const SWidget& OwningWidget)
+	{
+		// Invalidate Paint only if value changed to true as this is where we process the Populate
+		return static_cast<const SPathView&>(OwningWidget).bPopulationForSettingChangeRequestedAttribute.Get() ? EInvalidateWidgetReason::Paint : EInvalidateWidgetReason::None;
+	});
+}
+
 SPathView::FScopedSelectionChangedEvent::FScopedSelectionChangedEvent(const TSharedRef<SPathView>& InPathView, const bool InShouldEmitEvent)
 	: PathView(InPathView)
 	, bShouldEmitEvent(InShouldEmitEvent)
@@ -936,6 +980,15 @@ TSet<FName> SPathView::FScopedSelectionChangedEvent::GetSelectionSet() const
 	return SelectionSet;
 }
 
+SPathView::SPathView()
+	: bShowRedirectorsAttribute(*this, false)
+	, TreeDataVersionAttribute(*this, 0)
+	, bPopulationRequestedAttribute(*this, false)
+	, bInitialPopulationRequestedAttribute(*this, false)
+	, bPopulationForSettingChangeRequestedAttribute(*this, false)
+{
+}
+
 SPathView::~SPathView()
 {
 	UE::PathView::AllPathViews.RemoveAllSwap([this](const TWeakPtr<SPathView> Weak) { return Weak.Pin().Get() == this; });
@@ -955,6 +1008,8 @@ SPathView::~SPathView()
 
 void SPathView::Construct( const FArguments& InArgs )
 {
+	SetCanTick(false);
+
 	UE::PathView::AllPathViews.Add(SharedThis(this));
 
 	OwningContentBrowserName = InArgs._OwningContentBrowserName;
@@ -964,11 +1019,9 @@ void SPathView::Construct( const FArguments& InArgs )
 	InitialCategoryFilter = InArgs._InitialCategoryFilter;
 	bAllowClassesFolder = InArgs._AllowClassesFolder;
 	bAllowReadOnlyFolders = InArgs._AllowReadOnlyFolders;
-	bShowRedirectors = InArgs._ShowRedirectors;
 	bCanShowDevelopersFolder = InArgs._CanShowDevelopersFolder;
 	bForceShowEngineContent = InArgs._ForceShowEngineContent;
 	bForceShowPluginContent = InArgs._ForceShowPluginContent;
-	bLastShowRedirectors = bShowRedirectors.Get(false);
 	PreventTreeItemChangedDelegateCount = 0;
 	TreeTitle = LOCTEXT("AssetTreeTitle", "Asset Tree");
 	if ( InArgs._FocusSearchBoxWhenOpened )
@@ -1162,8 +1215,11 @@ void SPathView::Construct( const FArguments& InArgs )
 
 	CustomFolderPermissionList = InArgs._CustomFolderPermissionList;
 
+	bShowRedirectorsAttribute.Assign(*this, InArgs._ShowRedirectors);
+	TreeDataVersionAttribute.Assign(*this, TAttribute<uint64>::CreateLambda([this](){return TreeData->GetVersion();}));
+
 	// Add all paths currently gathered from the asset registry
-	bInitialPopulationRequested = true;
+	bInitialPopulationRequestedAttribute.Assign(*this, true);
 
 	DefaultPath = InArgs._DefaultPath;
 	bCreateDefaultPath = InArgs._CreateDefaultPath;
@@ -1179,33 +1235,18 @@ void SPathView::ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArguments& 
 		.HighlightParentNodesForSelection(true);
 }
 
-void SPathView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+int32 SPathView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	Super::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	SPathView* MutableThis = const_cast<SPathView*>(this);
 
 	if (IsPopulationRequested())
 	{
-		Populate();
+		MutableThis->Populate();
 	}
 
-	if (LastTreeDataVersion != TreeData->GetVersion())
-	{
-		LastTreeDataVersion = TreeData->GetVersion();
-		TreeViewPtr->RequestTreeRefresh();
-	}
+	MutableThis->UpdateLastExpandedPathsIfDirty();
 
-	const bool bNewShowRedirectors = bShowRedirectors.Get(false);
-	if (bNewShowRedirectors != bLastShowRedirectors)
-	{
-		UE_LOG(LogPathView, Verbose, TEXT("PathView bShowRedirectors changed to %d"), bNewShowRedirectors);
-		bLastShowRedirectors = bNewShowRedirectors;
-		HandleSettingChanged("ShowRedirectors");
-	}
-
-	if (bLastExpandedPathsDirty)
-	{
-		UpdateLastExpandedPathsIfDirty();
-	}
+	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
 
 FReply SPathView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -1260,7 +1301,7 @@ void SPathView::PluginPathFilterClicked(TSharedRef<FContentBrowserPluginFilter> 
 {
 	SetPluginPathFilterActive(Filter, !IsPluginPathFilterInUse(Filter));
 	
-	bPopulationRequested = true;
+	bPopulationRequestedAttribute.Assign(*this, true);
 
 	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
 	Populate();
@@ -1298,7 +1339,7 @@ void SPathView::ResetPluginPathFilters()
 		SetPluginPathFilterActive(Filter, false);
 	}
 
-	bPopulationRequested = true;
+	bPopulationRequestedAttribute.Assign(*this, true);
 	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
 	Populate();
 }
@@ -1618,7 +1659,7 @@ EContentBrowserItemCategoryFilter SPathView::GetContentBrowserItemCategoryFilter
 		ItemCategoryFilter &= ~EContentBrowserItemCategoryFilter::IncludeClasses;
 	}
 	ItemCategoryFilter &= ~EContentBrowserItemCategoryFilter::IncludeCollections;
-	if (bShowRedirectors.Get(false))
+	if (bShowRedirectorsAttribute.Get())
 	{
 		ItemCategoryFilter |= EContentBrowserItemCategoryFilter::IncludeRedirectors;
 	}
@@ -2237,7 +2278,7 @@ FText SPathView::GetHighlightText() const
 
 void SPathView::RequestPopulation(FSimpleMulticastDelegate::FDelegate&& AfterPopulation)
 {
-	bPopulationRequested = true;
+	bPopulationRequestedAttribute.Assign(*this, true);
 
 	if (AfterPopulation.IsBound())
 	{
@@ -2259,17 +2300,17 @@ void SPathView::Populate(const bool bIsRefreshingFilter)
 	// Batch the selection changed event
 	// Only emit events when the user isn't filtering or doing the first population.
 	FScopedSelectionChangedEvent ScopedSelectionChangedEvent(SharedThis(this),
-		!bFilteringByText && !bIsRefreshingFilter && !bInitialPopulationRequested);
+		!bFilteringByText && !bIsRefreshingFilter && !bInitialPopulationRequestedAttribute.Get());
 	TreeData->PopulateFullFolderTree(CreateCompiledFolderFilter());
 	TreeData->FilterFullFolderTree();
 	TreeData->SortRootItems();
 
-	if (bPopulationForSettingChangeRequested)
+	if (bPopulationForSettingChangeRequestedAttribute.Get())
 	{
 		PostPopulateHandleSettingChanged(!ScopedSelectionChangedEvent.IsInitialSelectionEmpty());
 	}
 
-	if (bInitialPopulationRequested)
+	if (bInitialPopulationRequestedAttribute.Get())
 	{
 		PostInitialPopulation();
 	}
@@ -2291,9 +2332,9 @@ void SPathView::SharedPostPopulate()
 	OnNextPopulate.Broadcast();
 	OnNextPopulate.Clear();
 
-	bPopulationRequested = false;
-	bInitialPopulationRequested = false;
-	bPopulationForSettingChangeRequested = false;
+	bPopulationRequestedAttribute.Assign(*this, false);
+	bInitialPopulationRequestedAttribute.Assign(*this, false);
+	bPopulationForSettingChangeRequestedAttribute.Assign(*this, false);
 }
 
 
@@ -2479,7 +2520,7 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 
 void SPathView::HandleItemDataRefreshed()
 {
-	bPopulationRequested = true;
+	bPopulationRequestedAttribute.Assign(*this, true);
 
 	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
 	Populate();
@@ -2512,7 +2553,7 @@ void SPathView::HandleSettingChanged(FName PropertyName)
 		const bool bHadSelectedPath = TreeViewPtr->GetNumItemsSelected() > 0;
 
 		// Update our path view so that it can include/exclude the permitted folder
-		bPopulationForSettingChangeRequested = true;
+		bPopulationForSettingChangeRequestedAttribute.Assign(*this, true);
 
 		// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
 		Populate();
@@ -2609,7 +2650,7 @@ void SPathView::PostInitialPopulation()
 
 bool SPathView::IsPopulationRequested() const
 {
-	return bPopulationRequested || bPopulationForSettingChangeRequested || bInitialPopulationRequested;
+	return bPopulationRequestedAttribute.Get() || bPopulationForSettingChangeRequestedAttribute.Get() || bInitialPopulationRequestedAttribute.Get();
 }
 
 TArray<FName> SPathView::GetDefaultPathsToSelect() const
@@ -2654,6 +2695,7 @@ TArray<FName> SPathView::GetDefaultPathsToExpand() const
 void SPathView::DirtyLastExpandedPaths()
 {
 	bLastExpandedPathsDirty = true;
+	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 void SPathView::UpdateLastExpandedPathsIfDirty()

@@ -32,6 +32,12 @@ struct FCollectionItem;
 struct FSlateBrush;
 struct FSlateFontInfo;
 
+template <>
+struct TWidgetTypeTraits<class SAssetTreeItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A single item in the asset tree. Represents a folder. */
 class SAssetTreeItem : public SCompoundWidget
 {
@@ -133,6 +139,13 @@ private:
 
 	/** Handle to the registered EnterEditingMode delegate. */
 	FDelegateHandle EnterEditingModeDelegateHandle;
+};
+
+
+template <>
+struct TWidgetTypeTraits<class SCollectionTreeItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** A single item in the collection tree. */

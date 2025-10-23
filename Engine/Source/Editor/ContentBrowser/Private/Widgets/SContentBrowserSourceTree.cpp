@@ -14,6 +14,7 @@
 #include "Widgets/Layout/SScrollBorder.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
@@ -417,12 +418,16 @@ namespace UE::Editor::ContentBrowser::Private
 					+ SVerticalBox::Slot()
 					.Padding(FMargin(0, 1))
 					[
-						// Surround scrollable with a scrollbox (adds drop shadows)
-						SNew(SScrollBorder, InBody)
+						SNew(SInvalidationPanel)
+						.UseDynamicInvalidation(true)
 						[
-							BodyScrollableWidget->GetScrollWidget()
+							// Surround scrollable with a scrollbox (adds drop shadows)
+							SNew(SScrollBorder, InBody)
+							[
+								BodyScrollableWidget->GetScrollWidget()
+							]
+							.Style(InArgs._bEnableShadowBoxStyle ? InArgs._ShadowBoxStyle : &FCoreStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorder"))
 						]
-						.Style(InArgs._bEnableShadowBoxStyle ? InArgs._ShadowBoxStyle : &FCoreStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorder"))
 					]
 				]
 

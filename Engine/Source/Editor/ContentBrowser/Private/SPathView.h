@@ -58,6 +58,12 @@ struct FPathViewData;
 struct FPointerEvent;
 struct FContentBrowserInstanceConfig;
 
+template<>
+struct TWidgetTypeTraits<class SPathView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * The tree view of folders which contain content.
  */
@@ -65,7 +71,7 @@ class SPathView
 	: public SCompoundWidget
 	, public IScrollableWidget
 {
-	using Super = SCompoundWidget;
+	SLATE_DECLARE_WIDGET(SPathView, SCompoundWidget)
 
 public:
 	/** Delegate for when plugin filters have changed */
@@ -169,14 +175,16 @@ public:
 
 	SLATE_END_ARGS()
 
+	SPathView();
+
 	/** Destructor */
 	~SPathView();
 
 	/** Constructs this widget with InArgs */
 	virtual void Construct( const FArguments& InArgs );
 
-	/** Tick to poll attributes */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	/** Paint to poll attributes. This avoids the need for the widget to tick each frame */
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	/** Process the Commands of the PathView */
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
@@ -258,7 +266,7 @@ public:
 	/** Sets an alternate tree title*/
 	void SetTreeTitle(FText InTitle)
 	{
-		TreeTitle = InTitle;
+		TreeTitle = MoveTemp(InTitle);
 	};
 
 	FText GetTreeTitle() const
@@ -488,9 +496,6 @@ protected:
 	/** Items in the tree and associated data. Shared ptr for easy binding to delegates/attributes */
 	TSharedPtr<FPathViewData> TreeData;
 
-	// Last version number retrieved from TreeData so we can decide if the tree view need rebuilding
-	uint64 LastTreeDataVersion = 0;
-
 	/** Should this path tree be flat like the favorites tree */
 	bool bFlat = false;
 
@@ -517,9 +522,6 @@ protected:
 	/** Custom Folder permissions */
 	TSharedPtr<FPathPermissionList> CustomFolderPermissionList;
 
-	TAttribute<bool> bShowRedirectors;
-	bool bLastShowRedirectors = false;
-
 	/** The config instance to use. */
 	FName OwningContentBrowserName;
 
@@ -527,6 +529,10 @@ protected:
 	FSimpleMulticastDelegate OnNextPopulate;
 
 private:
+	TSlateAttribute<bool> bShowRedirectorsAttribute;
+	/** Last version number retrieved from TreeData so we can decide if the tree view need rebuilding */
+	TSlateAttribute<uint64> TreeDataVersionAttribute;
+
 	/** Used to track if the list of last expanded path should be updated */
 	bool bLastExpandedPathsDirty = false;
 
@@ -564,13 +570,13 @@ private:
 	bool bForceShowPluginContent : 1;
 	
 	/** Request a population of the path view */
-	bool bPopulationRequested : 1;
+	TSlateAttribute<bool> bPopulationRequestedAttribute;
 
 	/** Request the initial population of the path view */
-	bool bInitialPopulationRequested : 1;
+	TSlateAttribute<bool> bInitialPopulationRequestedAttribute;
 
 	/** Request a population of the path view but because of a setting change */
-	bool bPopulationForSettingChangeRequested : 1;
+	TSlateAttribute<bool> bPopulationForSettingChangeRequestedAttribute;
 
 	bool bCreateDefaultPath : 1;
 	FString DefaultPath;
@@ -592,6 +598,11 @@ private:
 };
 
 
+template<>
+struct TWidgetTypeTraits<class SFavoritePathView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
 * The tree view of folders which contain favorited folders.

@@ -367,14 +367,6 @@ EActiveTimerReturnType STableViewBase::UpdateInertialScroll(double InCurrentTime
 	return bKeepTicking ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
 }
 
-EActiveTimerReturnType STableViewBase::EnsureTickToRefresh(double InCurrentTime, float InDeltaTime)
-{
-	// Actual refresh isn't implemented here as it can be needed in response to changes in the panel geometry.
-	// Since that isn't known until Tick (called after this when registered), refreshing here could result in two refreshes in one frame.
-
-	return EActiveTimerReturnType::Stop;
-}
-
 void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(STableViewBase::Tick);
@@ -488,7 +480,6 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			if (ScrollIntoViewResult == EScrollIntoViewResult::Deferred || CurrentScrollOffset != TargetScrollOffset)
 			{
 				// Either we haven't made the item yet or we still have scrolling to do, so we'll need another refresh next frame
-				// We call this rather than just leave bItemsNeedRefresh as true to ensure that EnsureTickToRefresh is registered
 				RequestLayoutRefresh();
 			}
 			else if (CurrentScrollOffset == TargetScrollOffset
@@ -1005,7 +996,7 @@ void STableViewBase::UpdateSmoothDeltaTime(float InDeltaTime)
 float STableViewBase::ScrollBy(const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll)
 {
 	const int32 NumItemsBeingObserved = GetNumItemsBeingObserved();
-	const float FractionalScrollOffsetInItems = (DesiredScrollOffset + GetScrollRateInItems() * ScrollByAmountInSlateUnits) / NumItemsBeingObserved;
+	const float FractionalScrollOffsetInItems = NumItemsBeingObserved == 0 ? 0.f : (DesiredScrollOffset + GetScrollRateInItems() * ScrollByAmountInSlateUnits) / NumItemsBeingObserved;
 	const double ClampedScrollOffsetInItems = FMath::Clamp<double>( FractionalScrollOffsetInItems*NumItemsBeingObserved, -10.0f, NumItemsBeingObserved+10.0f ) * NumItemsBeingObserved;
 	if (InAllowOverscroll == EAllowOverscroll::Yes)
 	{
@@ -1323,11 +1314,7 @@ float STableViewBase::GetScrollRateInItems() const
 
 void STableViewBase::RequestLayoutRefresh()
 {
-	if (!bItemsNeedRefresh)
-	{
-		bItemsNeedRefresh = true;
-		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &STableViewBase::EnsureTickToRefresh));
-	}
+	bItemsNeedRefresh = true;
 
 	if (ItemsPanel.IsValid())
 	{

@@ -625,9 +625,6 @@ protected:
 	/** Active timer to update the inertial scroll */
 	SLATE_API EActiveTimerReturnType UpdateInertialScroll(double InCurrentTime, float InDeltaTime);
 
-	/** One-off active timer to refresh the contents of the table as needed */
-	SLATE_API EActiveTimerReturnType EnsureTickToRefresh(double InCurrentTime, float InDeltaTime);
-
 	/** Whether the active timer to update the inertial scrolling is currently registered */
 	bool bIsScrollingActiveTimerRegistered;
 
