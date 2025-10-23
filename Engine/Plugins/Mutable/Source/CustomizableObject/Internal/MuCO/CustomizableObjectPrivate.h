@@ -2043,7 +2043,7 @@ public:
 
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x290ba346;
+	static constexpr int32 DerivedDataVersion = 0x059cf92d;
 };
 
 #if WITH_EDITOR
