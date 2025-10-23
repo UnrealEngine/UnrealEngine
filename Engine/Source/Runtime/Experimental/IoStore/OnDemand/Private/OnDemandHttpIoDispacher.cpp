@@ -1363,8 +1363,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 	RecreateHttpClientIfNeeded();
 
-	int32		QueueLength = CalculateRequestQueueLengthMax();
-	const int32 MaxConcurrentRequests = FMath::Min(QueueLength, 32);
+	const int32 MaxConcurrentRequests = CalculateRequestQueueLengthMax();
 	int32		NumConcurrentRequests = 0;
 
 	FHttpRequest* NextHttpRequest = DequeueHttpRequests();
