@@ -50,7 +50,7 @@ struct FPlatformSocketSystem
 		{
 			// If WSACleanup fails it returns SOCKET_ERROR and WSAGetLastError must be called instead
 			const int SystemError = WSAGetLastError();
-			LogError(TEXT("WSAGetLastError"), SystemError);
+			LogError(TEXT("WSACleanup"), SystemError);
 		}
 	}
 
