@@ -155,6 +155,7 @@ public:
 	 * @param InOwnerActor Actor owning Motion Warping Component to which this switch off condition will be added.
 	 * @param InEffect What should happen if switch off condition is true
 	 * @param InOperator Distance comparison operator
+	 * @param InAxesType Specifier of the axes the distance should be calculated for
 	 * @param InDistance Distance to compare to
 	 * @param InbUseWarpTargetAsTargetLocation Should use corresponding warp target as context for this Switch Off Condition.
 	 * If set to false, will use TargetActor parameter
@@ -166,6 +167,7 @@ public:
 		UPARAM(DisplayName = "Owner Actor", ref)		AActor* InOwnerActor,
 		UPARAM(DisplayName = "Effect")					ESwitchOffConditionEffect InEffect,
 		UPARAM(DisplayName = "Operator")				ESwitchOffConditionDistanceOp InOperator,
+		UPARAM(DisplayName = "AxesType")				ESwitchOffConditionDistanceAxesType InAxesType,
 		UPARAM(DisplayName = "Distance")				float InDistance,
 		UPARAM(DisplayName = "UseWarpTargetAsLocation") bool InbUseWarpTargetAsTargetLocation = true,
 		UPARAM(DisplayName = "TargetActor")				AActor* InTargetActor = nullptr);

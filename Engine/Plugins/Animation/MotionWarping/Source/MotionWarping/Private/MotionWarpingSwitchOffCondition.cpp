@@ -89,12 +89,13 @@ bool UMotionWarpingSwitchOffCondition::IsConditionValid() const
 	return true;
 }
 
-UMotionWarpingSwitchOffDistanceCondition* UMotionWarpingSwitchOffDistanceCondition::CreateSwitchOffDistanceCondition(AActor* InOwnerActor, ESwitchOffConditionEffect InEffect, ESwitchOffConditionDistanceOp InOperator, float InDistance, bool InbUseWarpTargetAsTargetLocation, AActor* InTargetActor)
+UMotionWarpingSwitchOffDistanceCondition* UMotionWarpingSwitchOffDistanceCondition::CreateSwitchOffDistanceCondition(AActor* InOwnerActor, ESwitchOffConditionEffect InEffect, ESwitchOffConditionDistanceOp InOperator, ESwitchOffConditionDistanceAxesType InAxesType, float InDistance, bool InbUseWarpTargetAsTargetLocation, AActor* InTargetActor)
 {
 	UMotionWarpingSwitchOffDistanceCondition* SwitchOffDistanceCondition = NewObject<UMotionWarpingSwitchOffDistanceCondition>();
 	SwitchOffDistanceCondition->OwnerActor = InOwnerActor;
 	SwitchOffDistanceCondition->Effect = InEffect;
 	SwitchOffDistanceCondition->Operator = InOperator;
+	SwitchOffDistanceCondition->AxesType = InAxesType;
 	SwitchOffDistanceCondition->Distance = InDistance;
 	SwitchOffDistanceCondition->bUseWarpTargetAsTargetLocation = InbUseWarpTargetAsTargetLocation;
 	SwitchOffDistanceCondition->TargetActor = InTargetActor;
