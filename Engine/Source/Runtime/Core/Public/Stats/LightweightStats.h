@@ -409,11 +409,15 @@ namespace UE::Stats::Private
 #define UE_INTERNAL_GET_QUICK_STAT_WITH_GROUP_IF_ENABLED(Stat, Group)\
 	UE::Stats::Private::GetStatIfEnabled<UE_INTERNAL_GET_STATDATA_ALLOW_DEFAULT(Stat), UE_INTERNAL_GET_STATGROUP_TYPE(Group)>(ANSI_TO_PROFILING(#Stat), UE_STATS_HASH_NAME(Stat), UE_STATS_HASH_NAME(Group))
 
-
 #elif !STATS // UE_USE_LIGHTWEIGHT_STATS
 
 struct TStatId
 {
+	inline constexpr bool IsValidStat() const
+	{
+		return false;
+	}
+
 	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
 	{
 		Closed = Open;
@@ -430,4 +434,5 @@ public:
 	{
 	}
 };
+
 #endif // UE_USE_LIGHTWEIGHT_STATS

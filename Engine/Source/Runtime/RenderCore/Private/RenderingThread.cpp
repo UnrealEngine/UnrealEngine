@@ -1518,11 +1518,8 @@ void FCommandList::Release()
 
 //////////////////////////////////////////////////////////////////////////
 
-static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunctionVariant& Function, const FRenderCommandTag& Tag)
+static void ExecuteCommand_NoMarker(FRHICommandList* RHICmdList, const FRenderCommandFunctionVariant& Function)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, true);
-	FScopeCycleCounter Scope(Tag.GetStatId(), true);
-
 	switch (Function.GetIndex())
 	{
 	case FRenderCommandFunctionVariant::IndexOfType<TUniqueFunction<void(FRHICommandListImmediate&)>>():
@@ -1538,6 +1535,20 @@ static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunc
 		break;
 
 	default: checkNoEntry();
+	}
+}
+
+static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunctionVariant& Function, const FRenderCommandTag& Tag)
+{
+	if (Tag.GetStatId().IsValidStat())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, !GCycleStatsShouldEmitNamedEvents);
+		FScopeCycleCounter Scope(Tag.GetStatId(), true);
+		ExecuteCommand_NoMarker(RHICmdList, Function);
+	}
+	else
+	{
+		ExecuteCommand_NoMarker(RHICmdList, Function);
 	}
 }
 

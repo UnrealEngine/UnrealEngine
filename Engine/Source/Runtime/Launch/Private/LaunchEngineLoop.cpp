@@ -5493,13 +5493,13 @@ static inline void BeginFrameRenderThread(FRHICommandListImmediate& RHICmdList, 
 		));
 	}
 	else
-#endif
+#endif // CSV_PROFILER
 	{
 		GRHIFrameBreadcrumb.Emplace(RHICmdList, RHI_BREADCRUMB_DESC_FORWARD_VALUES(TEXT("Frame"), TEXT("Frame %d"), RHI_GPU_STAT_ARGS_NONE)(
 			RHI_BREADCRUMB_FIELD("Frame Number", CurrentFrameCounter)
 		));
 	}
-#endif
+#endif // WITH_RHI_BREADCRUMBS
 
 	GPU_STATS_BEGINFRAME(RHICmdList);
 
@@ -5632,7 +5632,7 @@ void FEngineLoop::Tick()
 	bTraceCpuChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel);
 	static FAutoNamedEventsToggler TraceNamedEventsToggler;
 	TraceNamedEventsToggler.Update(bTraceCpuChannelEnabled && UE::Trace::IsTracing());
-#endif
+#endif // CPUPROFILERTRACE_ENABLED
 
 	// Generate the Frame event string
 	TCHAR IndexedFrameString[32] = { 0 };
@@ -5643,7 +5643,7 @@ void FEngineLoop::Tick()
 		FCString::Snprintf(IndexedFrameString, 32, TEXT("Csv%s%d"), FrameStringPrefix, FCsvProfiler::Get()->GetCaptureFrameNumber());
 	}
 	else
-#endif
+#endif // CSV_PROFILER
 	{
 		FCString::Snprintf(IndexedFrameString, 32, TEXT("%s%d"), FrameStringPrefix, CurrentFrameCounter);
 	}
@@ -5656,8 +5656,8 @@ void FEngineLoop::Tick()
 #if PLATFORM_LIMIT_PROFILER_UNIQUE_NAMED_EVENTS
 	FrameString = TEXT("FEngineLoop");
 #endif
-	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(FrameString, FrameColor, !bTraceCpuChannelEnabled); 
-#endif //ENABLE_NAMED_EVENTS
+	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(FrameString, FrameColor, !bTraceCpuChannelEnabled);
+#endif // ENABLE_NAMED_EVENTS
 
 	// execute callbacks for cvar changes
 	{
@@ -5717,10 +5717,19 @@ void FEngineLoop::Tick()
 		// beginning of RHI frame
 		{
 			SCOPED_NAMED_EVENT(Render_BeginFrame, SystemColor);
+
+#if WITH_RHI_BREADCRUMBS
+			// Uses _NOMARKER to avoid intersecting "BeginFrame" scope with the "Frame" breadcrumb from BeginFrameRenderThread().
+			ENQUEUE_RENDER_COMMAND_NOMARKER(BeginFrame)([CurrentFrameCounter](FRHICommandListImmediate& RHICmdList)
+			{
+				BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
+			});
+#else // WITH_RHI_BREADCRUMBS
 			ENQUEUE_RENDER_COMMAND(BeginFrame)([CurrentFrameCounter](FRHICommandListImmediate& RHICmdList)
 			{
 				BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
 			});
+#endif // WITH_RHI_BREADCRUMBS
 
 			for (FSceneInterface* Scene : GetRendererModule().GetAllocatedScenes())
 			{

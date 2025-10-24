@@ -236,6 +236,25 @@ private:
 	{}
 };
 
+/** Type that contains profiler data necessary to mark up render commands for various profilers. */
+template <typename TSTR>
+class TRenderCommandTagNoMarker : public FRenderCommandTag
+{
+public:
+	static const TRenderCommandTagNoMarker& Get()
+	{
+		static TRenderCommandTagNoMarker Tag(TSTR::TStr(), TStatId());
+		return Tag;
+	}
+
+private:
+	TRenderCommandTagNoMarker(const TCHAR* InName, TStatId InStatId)
+		: FRenderCommandTag(InName, TStatId())
+	{
+	}
+};
+
+
 /** Declares a new render command tag type from a name. */
 #define DECLARE_RENDER_COMMAND_TAG(Type, Name) \
 	struct UE_JOIN(TSTR_, Name, __LINE__) \
@@ -244,6 +263,14 @@ private:
 		static const TCHAR* TStr() { return TEXT(#Name); } \
 	}; \
 	using Type = TRenderCommandTag<UE_JOIN(TSTR_, Name, __LINE__)>;
+
+#define DECLARE_RENDER_COMMAND_TAG_NOMARKER(Type, Name) \
+	struct UE_JOIN(TSTR_, Name, __LINE__) \
+	{  \
+		static const char* CStr() { return #Name; } \
+		static const TCHAR* TStr() { return TEXT(#Name); } \
+	}; \
+	using Type = TRenderCommandTagNoMarker<UE_JOIN(TSTR_, Name, __LINE__)>;
 
 /** Describes which pipes are configured to use the render command pipe system. */
 enum class ERenderCommandPipeMode : uint8
@@ -594,7 +621,6 @@ public:
 	static void Enqueue(LambdaType&& Lambda)
 	{
 		const FRenderCommandTag& Tag = RenderCommandTag::Get();
-		TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, true);
 
 		if (!IsInRenderingThread() && ShouldExecuteOnRenderThread())
 		{
@@ -609,9 +635,14 @@ public:
 				TGraphTask<TRenderCommandTask<LambdaType>>::CreateTask().ConstructAndDispatchWhenReady(MoveTemp(Lambda), Tag);
 			}
 		}
+		else if (Tag.GetStatId().IsValidStat())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, !GCycleStatsShouldEmitNamedEvents);
+			FScopeCycleCounter CycleScope(Tag.GetStatId());
+			Lambda(GetImmediateCommandList_ForRenderCommand());
+		}
 		else
 		{
-			FScopeCycleCounter CycleScope(Tag.GetStatId());
 			Lambda(GetImmediateCommandList_ForRenderCommand());
 		}
 	}
@@ -1168,6 +1199,10 @@ public:
  */
 #define ENQUEUE_RENDER_COMMAND(Type) \
 	DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type) \
+	FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Type, __LINE__)>
+
+#define ENQUEUE_RENDER_COMMAND_NOMARKER(Type) \
+	DECLARE_RENDER_COMMAND_TAG_NOMARKER(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type) \
 	FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Type, __LINE__)>
 
 ////////////////////////////////////
