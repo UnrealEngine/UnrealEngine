@@ -81,6 +81,15 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 			if (Actor)
 			{
 				ActorsToResetLoaders.Add(Actor);
+
+				// Mark levels' packages as transient, so that they don't get dirtied during MoveExternalActorsToLevel
+				if (ULevel* ActorLevel = Actor->GetLevel())
+				{
+					if (UPackage* ActorLevelPackage = ActorLevel->GetPackage())
+					{
+						ActorLevelPackage->SetFlags(RF_Transient);
+					}
+				}
 			}
 		}
 		ResetLoaders(ActorsToResetLoaders);
