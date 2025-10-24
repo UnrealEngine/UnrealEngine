@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, ComboBox, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, IDropdownProps, ISelectableOption, Label, mergeStyleSets, PrimaryButton, SearchBox, Stack, TooltipHost } from "@fluentui/react";
-import { GetProjectResponse, GetStreamResponse, JobStepState } from "horde/backend/Api";
+import { Checkbox, ComboBox, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, IDropdownProps, ISelectableOption, Label, mergeStyleSets, PrimaryButton, SearchBox, SelectableOptionMenuItemType, Stack, TooltipHost } from "@fluentui/react";
+import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -11,9 +11,9 @@ import { Breadcrumbs } from "../Breadcrumbs";
 import { TopNav } from "../TopNav";
 import { StepOutcomeView } from "../buildhealth/stepoutcome/StepOutcome";
 import { BuildHealthDataHandler, DataHandlerRefreshRequest, EMPTY_REFRESH_REQUEST, expandRefreshRequest } from "./BuildHealthDataHandler";
-import { KEY_SEPARATOR, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
+import { KEY_SEPARATOR, LabelRefData, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
 import { ALL_STATES_TUPLE_LIST, BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthUIOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan, toNavigationQuery, upgradeBuildHealthQueryParams } from "./BuildHealthOptions";
-import { decodeStepKey, decodeTemplateKey, encodeStateKeyFromString, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
+import { decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
 import { runInAction } from "mobx";
 import { BuildHealthOptionsController } from "./BuildHealthOptionsController";
@@ -355,9 +355,9 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 
             // Select & Clear all for the given filtered list.
             if (option.itemType === DropdownMenuItemType.Header && option.text === SELECT_CLEAR_ALL_SPECIAL_GROUP) {
-                let fitleredOptionList = filteredOptionsRef.current.length == doptions.length ? undefined : filteredOptionsRef.current;
+                let fitleredOptionList = filteredOptionsRef.current.length == doptions.length ? undefined : filteredOptionsRef.current.filter(x => x.itemType == undefined || x.itemType != SelectableOptionMenuItemType.Header);
                 let selectAllLabel = (fitleredOptionList !== undefined && fitleredOptionList.length > 0) ? "Select Filtered" : "Select All";
-
+                let showButton = fitleredOptionList == undefined || fitleredOptionList.length;
                 return (
                     <Stack horizontal tokens={{ childrenGap: 8 }} styles={{
                         root:
@@ -369,20 +369,22 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         }
                     }}>
                         {/* We have opted to use buttons here as we: 1. don't want to persist the state of a select all option; 2. the semantics of storing a "Select/Clear All" value gets complicated when the action is applied to a filtered set; */}
-                        <DefaultButton title="Selects all options (or currently filtered) within the group." styles={{ root: { flex: 1, height: 20 } }} text={selectAllLabel}
-                            onClick={() => {
-                                if (!option) return;
+                        {showButton &&
+                            <DefaultButton title="Selects all options (or currently filtered) within the group." styles={{ root: { flex: 1, height: 20 } }} text={selectAllLabel}
+                                onClick={() => {
+                                    if (!option) return;
 
-                                const synthesizedOption: IDropdownOption<BuildHealthOptionData> = {
-                                    ...option,
-                                    selected: true,
-                                };
+                                    const synthesizedOption: IDropdownOption<BuildHealthOptionData> = {
+                                        ...option,
+                                        selected: true,
+                                    };
 
-                                // Only send a suggested list if we actually have filtered something.
-                                let fitleredOptionList = filteredOptionsRef.current.length == doptions.length ? undefined : filteredOptionsRef.current;
-                                option && onSelectAll?.(synthesizedOption, fitleredOptionList)
-                            }}
-                        />
+                                    // Only send a suggested list if we actually have filtered something.
+                                    let fitleredOptionList = filteredOptionsRef.current.length == doptions.length ? undefined : filteredOptionsRef.current;
+                                    option && onSelectAll?.(synthesizedOption, fitleredOptionList)
+                                }}
+                            />
+                        }
                         <DefaultButton title="Clears all options within the group." styles={{ root: { flex: 1, height: 20 } }} text="Clear All"
                             onClick={() => {
                                 if (!option) return;
@@ -406,7 +408,7 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                 // Due to some load testing, when we get 1000s of entires we don't want to bloat the load time with ToolTipHost construction.
                 <div title={`Group: ${option.data?.group || ""}\n${option.text}`} className={dropdownOptions.base}>{option.text}</div>
             );
-        }, []);
+        }, [filteredOptionsRef.current]);
 
     const handleDropdownChange = useCallback((_ev, option) => {
         if (option && option.itemType !== DropdownMenuItemType.Header) {
@@ -593,15 +595,17 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
     // #region -- Data Memos --
 
     const items = useMemo<BuildHealthOptionData[]>(
-        () =>
-            handler.stepData
+        () => {
+            let transformedStepData = handler.stepData
                 .map((step: StepRefData) => ({
                     id: encodeStepKey(step),
                     text: step.name,
                     group: `${step.streamId} - ${step.templateId}`,
-                }))
-                .sort((a, b) => a.text.localeCompare(b.text)),
-        [handler.stepData]
+                })).sort((a, b) => a.text.localeCompare(b.text));
+
+            return transformedStepData;
+        },
+        [handler.stepData, handler.labelData]
     );
 
     // #endregion -- Data Memos --
@@ -686,6 +690,121 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
                     (
                         <TooltipHost
                             content={"Link steps: Apply selected steps across selected templates."}
+                            calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
+                            <IconButton
+                                iconProps={{ iconName: 'Link' }}
+                                styles={{ root: { width: 15, minWidth: 15, padding: 0 } }}
+                                onClick={handleLinkSteps} />
+                        </TooltipHost>
+                    )
+                }
+            </Stack>
+        </Stack>
+    );
+});
+
+const LabelDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+    let selectedLabelKeys: string[] = Object.keys(buildHealthOptions.state.enabledLabels);
+    let request: DataHandlerRefreshRequest = { steps: false };
+
+    // #region -- Data Memos --
+
+    const items = useMemo<BuildHealthOptionData[]>(
+        () => {
+            let transformedLabelData = handler.labelData
+                .map((label: LabelRefData) => ({
+                    id: encodeLabelKey(label),
+                    text: encodeFullyQualifiedLabelName(label.dashboardCategory, label.dashboardName),
+                    group: `${label.streamId} - ${label.templateId}`,
+                })).sort((a, b) => a.text.localeCompare(b.text));
+
+            return transformedLabelData;
+        },
+        [handler.labelData]
+    );
+
+    // #endregion -- Data Memos --
+
+    // #region -- Callbacks --
+
+    const handleChange = useCallback(
+        (option: IDropdownOption<BuildHealthOptionData>) => {
+            const key = option.key as string;
+            const isSelected = !!option.selected;
+            buildHealthOptions
+                .getTransactionSession()
+                .toggleLabel(key, option.text, isSelected);
+        },
+        [buildHealthOptions]
+    );
+
+    const handleSelectAll = useCallback(
+        (
+            option: IDropdownOption<BuildHealthOptionData>,
+            optionSelectAllContext?: IDropdownOption<BuildHealthOptionData>[]
+        ) => {
+            const key = option.key as string;
+            const [, data] = key.split(KEY_SEPARATOR);
+            const [streamId, templateId] = data.split(" - ");
+            const isSelected = !!option.selected;
+
+            // If there is no provided context, simply obtain all the known steps of the (stream, template).
+            const labelNames: string[] =
+                optionSelectAllContext === undefined
+                    ? handler.getCachedTemplateLabelNames(streamId, templateId)
+                    : optionSelectAllContext
+                        .filter((opt) => {
+                            if (!opt.data) return false;
+                            const decoded = decodeStepKey(opt.data.id!);
+                            return (
+                                decoded.streamId === streamId &&
+                                decoded.templateId === templateId
+                            );
+                        })
+                        .map((x) => x.data!.text!);
+
+            // Do not close the transaction session; the user still has the modal open
+            buildHealthOptions
+                .getTransactionSession()
+                .toggleAllLabels(streamId, templateId, labelNames, isSelected);
+        },
+        [buildHealthOptions, handler]
+    );
+
+    const handleLinkSteps = useCallback(
+        () => {
+            // Close the transaction session; the modal is not open so there will be no such transaction completion otherwise.
+            buildHealthOptions.getTransactionSession().toggleAllLinkableLabels(true);
+            buildHealthOptions.commitTransactionSession();
+            handler.requestHierarchicalRefresh(request);
+        },
+        [buildHealthOptions, handler]
+    );
+
+    // #endregion -- Callbacks --
+
+    const labelDropdownParams: BuildHealthOptionList = {
+        label: "Select Label(s)",
+        items: [
+        ],
+        toolTip: "Select an option from the dropdown."
+    };
+
+    labelDropdownParams.items = items;
+
+    return labelDropdownParams.items.length > 0 && (
+        <Stack id={`label_dropdown`}>
+            <Label>Label(s)</Label>
+            <Stack horizontal tokens={{ childrenGap: 8 }} verticalAlign="end">
+                <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={labelDropdownParams} selectedKeys={selectedLabelKeys} request={request}
+                    onChange={handleChange}
+                    enabledSelectAll={true}
+                    onSelectAll={handleSelectAll} />
+                {
+                    buildHealthOptions.state.linkedSelectionModeEnabled &&
+                    (
+                        <TooltipHost
+                            content={"Link labels: Apply selected labels across selected templates."}
                             calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
                             <IconButton
                                 iconProps={{ iconName: 'Link' }}
@@ -835,7 +954,6 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 
     const [hideDateAnchors, setHideDateAnchors] = useState(() => buildHealthOptions.uiState.includeDateAnchors)
     const [warningsAsSummaryFailure, setWarningsAsSummaryFailure] = useState(() => buildHealthOptions.uiState.warningsAsSummaryFailure)
-    const [showLabels, setShowLabels] = useState(() => buildHealthOptions.uiState.showLabels)
 
     // #ednregion -- Visual Options --
 
@@ -865,11 +983,6 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const updateWarningsAsSummaryFailure = (isChecked) => {
         setWarningsAsSummaryFailure(isChecked);
         buildHealthOptions.setWarningsAsSummaryFailure(isChecked);
-    }
-
-    const updateShowLabels = (isChecked) => {
-        setShowLabels(isChecked);
-        buildHealthOptions.setShowLabels(isChecked);
     }
 
     // #endregion -- Property Callbacks --
@@ -920,6 +1033,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
                         <StreamDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                        <LabelDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <StateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <TooltipHost content={
@@ -1025,23 +1139,6 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                     <TooltipHost content={
                         <div style={{ maxWidth: 300 }}>
                             <div>
-                                Shows labels (e.g. Win64) as entries in the table.
-                            </div>
-                        </div>
-                    }
-                        calloutProps={{
-                            directionalHint: DirectionalHint.rightCenter
-                        }}
-                    >
-                        <Checkbox
-                            label="Show Labels"
-                            checked={showLabels}
-                            onChange={(_, isChecked) => updateShowLabels(!!isChecked)}
-                        />
-                    </TooltipHost>
-                    <TooltipHost content={
-                        <div style={{ maxWidth: 300 }}>
-                            <div>
                                 Include presubmits in the job history results, or not.
                             </div>
                         </div>
@@ -1091,6 +1188,7 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         streams: buildHealthState.stepOutcomeEnabledStreamKeys,
         jobs: buildHealthState.stepOutcomeEnabledJobKeys,
         steps: buildHealthState.stepOutcomeEnabledStepKeys,
+        labels: buildHealthState.stepOutcomeEnabledLabelKeys,
         jobHistorySpan,
         includePreflights: buildHealthState.includePreflight,
     }),
@@ -1106,12 +1204,10 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
     const uiOptions = useMemo(() => ({
         includeDateAnchors: buildHealthUIState.includeDateAnchors,
         warningsAsSummaryFailure: buildHealthUIState.warningsAsSummaryFailure,
-        showLabels: buildHealthUIState.showLabels,
         validStates: buildHealthUIState.validStates
     }),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [
-            buildHealthUIState.showLabels,
             buildHealthUIState.includeDateAnchors,
             buildHealthUIState.warningsAsSummaryFailure,
             buildHealthUIState.validStates

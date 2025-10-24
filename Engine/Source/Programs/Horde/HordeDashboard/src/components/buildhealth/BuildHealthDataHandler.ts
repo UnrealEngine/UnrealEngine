@@ -4,8 +4,8 @@ import backend from "horde/backend";
 import { JobData, JobStreamQuery, ProjectData, StreamData } from "horde/backend/Api";
 import { makeObservable, observable, runInAction } from "mobx";
 import { BuildHealthOptionsState } from "./BuildHealthOptions";
-import { StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
-import { decodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { LabelRefData, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
+import { decodeTemplateKey, encodeFullyQualifiedLabelName, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { BuildHealthOptionsController, IHierarchyValidator } from "./BuildHealthOptionsController";
 
 // #region -- API Data Types & Utilities --
@@ -56,11 +56,19 @@ interface StepCacheEntry {
 }
 
 /**
+ * Represents a cache entry for label ref data.
+ */
+interface LabelCacheEntry {
+    timestamp: number;
+    labels: LabelRefData[];
+}
+
+/**
  * Data handler for all build health data used for dropdowns.
  * @todo Data sharing & caching would ideally occur between the BuildHealth View & Step Outcome.
  */
 export class BuildHealthDataHandler implements IHierarchyValidator {
-    private readonly STREAMS_FILTER = "id,state,streamId,name";
+    private readonly STREAMS_FILTER = "id,state,streamId,name,labels";
     private readonly STREAM_JOBS_BATCH_STEP_FILTER = "batches.steps.id,batches.steps.name,batches.steps.state,batches.steps.outcome,batches.steps.finishTime"
     private readonly STEP_DATA_SAMPLE_SIZE = 5;
 
@@ -71,6 +79,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
     private buildHealthOptionsController: BuildHealthOptionsController;
     private cachedStreamToTemplatesData: Map<string, TemplateRefData[]> = new Map<string, TemplateRefData[]>();
     private cachedStreamTempalteIdToSteps: Map<string, StepCacheEntry> = new Map<string, StepCacheEntry>();
+    private cachedStreamTemplateIdToLabels: Map<string, LabelCacheEntry> = new Map<string, LabelCacheEntry>();
 
     // #endregion -- Private Members --
 
@@ -87,6 +96,9 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
 
     @observable.shallow
     stepData: StepRefData[] = [];
+
+    @observable.shallow
+    labelData: LabelRefData[] = [];
 
     // #endregion -- Public Members --
 
@@ -216,7 +228,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
     async getStepData(request: DataHandlerRefreshRequest) {
         const entries = Object.entries(this.buildHealthOptions.enabledTemplates);
         if (request.steps && entries.length > 0) {
-            const enabledIds = new Set(entries.map(([id]) => id));
+            const enabledTemplateKey = new Set(entries.map(([enabledTemplateKey]) => enabledTemplateKey));
 
             await Promise.all(entries.filter(([key, _value]) => !this.cachedStreamTempalteIdToSteps.has(key)).map(async ([key]) => {
                 const templateData = decodeTemplateKey(key);
@@ -230,6 +242,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
                 const jobDatas: JobData[] = await backend.getStreamJobs(templateData.streamId, query);
                 const recentJobs = jobDatas.filter(job => job.batches);
                 const stepMap = new Map<string, StepRefData>();
+                const labelMap = new Map<string, LabelRefData>();
 
                 for (const job of recentJobs) {
                     for (const batch of job.batches!) {
@@ -240,24 +253,37 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
                             }
                         }
                     }
+                    for (const label of job.labels!) {
+                        const labelKey = encodeFullyQualifiedLabelName(label.dashboardCategory, label.dashboardName);
+                        if (!labelMap.has(labelKey)) {
+                            labelMap.set(labelKey, { ...label, streamId: templateData.streamId, templateId: decodeTemplateKey(key).templateId })
+                        }
+                    }
                 }
 
                 const distinctSteps = [...stepMap.values()];
+                const distintcLabels = [...labelMap.values()];
 
                 this.cachedStreamTempalteIdToSteps.set(key, { timestamp: Date.now(), steps: distinctSteps });
+                this.cachedStreamTemplateIdToLabels.set(key, { timestamp: Date.now(), labels: distintcLabels });
 
                 return distinctSteps;
             }));
 
             runInAction(() => {
                 this.stepData = Array.from(this.cachedStreamTempalteIdToSteps.entries())
-                    .filter(([templateId]) => enabledIds.has(templateId))
+                    .filter(([templateId]) => enabledTemplateKey.has(templateId))
                     .flatMap(([_, entry]) => entry.steps);
+
+                this.labelData = Array.from(this.cachedStreamTemplateIdToLabels.entries())
+                    .filter(([templateId]) => enabledTemplateKey.has(templateId))
+                    .flatMap(([_, entry]) => entry.labels);
             });
         } else if (request.steps) { // We have no enabled templates, so we should have no step data showing.
 
             runInAction(() => {
                 this.stepData = [];
+                this.labelData = [];
             });
         }
     }
@@ -275,6 +301,24 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
 
         if (this.cachedStreamTempalteIdToSteps.has(encodedTemplateKey)) {
             returnArray = this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)!.steps.map(x => x.name);
+        }
+
+        return returnArray;
+    }
+
+    /**
+     * Obtains all the currently known labels for a given stream & template.
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @returns An array representing all the known labels for a given stream & template pair.
+     */
+    getCachedTemplateLabelNames(streamId: string, templateId: string): string[] {
+        let returnArray: string[] = [];
+
+        let encodedTemplateKey: string = encodeTemplateKeyFromStrings(streamId, templateId);
+
+        if (this.cachedStreamTemplateIdToLabels.has(encodedTemplateKey)) {
+            returnArray = this.cachedStreamTemplateIdToLabels.get(encodedTemplateKey)!.labels.map(x => encodeFullyQualifiedLabelName(x.dashboardCategory, x.dashboardName));
         }
 
         return returnArray;
@@ -318,8 +362,31 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
         if (template === undefined) {
             return false;
         }
+
         let encodedTemplateKey: string = encodeTemplateKeyFromStrings(streamId, templateId);
-        if (!this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)?.steps.find(x => x.name == stepName)) {
+        if (!this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)?.steps.find(x => x.name.toLocaleLowerCase() == stepName.toLocaleLowerCase())) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+    * @inheritdoc
+    */
+    isValidLabel(streamId: string, templateId: string, fullyQualifiedLabelName: string): boolean {
+        if (!this.cachedStreamToTemplatesData.has(streamId)) {
+            return false;
+        }
+
+        let template = this.cachedStreamToTemplatesData.get(streamId)?.find(x => x.id === templateId)
+
+        if (template === undefined) {
+            return false;
+        }
+
+        let encodedTemplateKey: string = encodeTemplateKeyFromStrings(streamId, templateId);
+        if (!this.cachedStreamTemplateIdToLabels.get(encodedTemplateKey)?.labels.find(x => encodeFullyQualifiedLabelName(x.dashboardCategory, x.dashboardName).toLocaleLowerCase() === fullyQualifiedLabelName.toLocaleLowerCase())) {
             return false;
         }
 

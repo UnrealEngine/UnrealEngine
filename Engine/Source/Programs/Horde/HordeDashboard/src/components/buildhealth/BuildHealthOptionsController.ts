@@ -1,8 +1,7 @@
 import { action, makeObservable } from "mobx";
 import { BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthOptionStateReceipt, BuildHealthUIOptionsState, TimeSpan } from "./BuildHealthOptions";
-import { decodeStateKey, decodeStepKey, decodeTemplateKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKeyFromStrings, encodeStepNameFromStringsPreserveCase, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
-import { JobStepState } from "horde/backend/Api";
 
 /**
  * An interface that can provide hierarchy checks on stream, template, and step relationships.
@@ -17,13 +16,22 @@ export interface IHierarchyValidator {
     isValidTemplate(streamId: string, templateId: string): boolean;
 
     /**
-         * Determines whether a stream, template, and step combination is valid (in that it exists).
-         * @param streamId The stream.
-         * @param templateId The template.
-         * @param stepName The step name.
-         * @returns True if this stream has a template of the given id, which has a step of the given name, false otherwise.
-         */
+     * Determines whether a stream, template, and step combination is valid (in that it exists).
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @param stepName The step name.
+     * @returns True if this stream has a template of the given id, which has a step of the given name, false otherwise.
+     */
     isValidStep(streamId: string, templateId: string, stepName: string): boolean;
+
+    /**
+     * Determines whether a stream, template, and label combination is valid (in that it exists).
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @param fullyQualifiedLabelName The fully qualified label name.
+     * @returns True if this stream has a template of the given id, which has a label of the given name, false otherwise.
+     */
+    isValidLabel(streamId: string, templateId: string, fullyQualifiedLabelName: string): boolean;
 }
 
 /**
@@ -87,7 +95,7 @@ export interface IBuildHealthOptionWriter {
     toggleSingleStream(id: string, name: string): void;
 
     /**
-     * Toggles all linkedable templates, for all active streams.
+     * Toggles all linkable templates, for all active streams.
      * @param enabled True if we want to enable, false otherwise.
      */
     toggleAllLinkableTemplates(enabled: boolean): void;
@@ -101,7 +109,7 @@ export interface IBuildHealthOptionWriter {
     toggleTemplate(id: string, name: string, enabled: boolean): void;
 
     /**
-     * Toggles all linkedable steps, for all active templates.
+     * Toggles all linkable steps, for all active templates.
      * @param enabled True if we want to enable, false otherwise.
      */
     toggleAllLinkableSteps(enabled: boolean): void;
@@ -117,12 +125,36 @@ export interface IBuildHealthOptionWriter {
     toggleAllSteps(streamId: string, templateId: string, stepNames: string[], enabled: boolean, cascadeLinkedAction?: boolean): void;
 
     /**
+     * Toggles all linkable labels, for all active templates.
+     * @param enabled True if we want to enable, false otherwise.
+     */
+    toggleAllLinkableLabels(enabled: boolean): void;
+
+    /**
+     * Toggles all provided labels for a given stream & template, given they are valid.
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @param labels The list of labels to toggle.
+     * @param enabled True to enable, false otherwise.
+     * @param cascadeLinkedAction True to enable linked action propagation (default behaviour), false or otherwise.
+     */
+    toggleAllLabels(streamId: string, templateId: string, labels: string[], enabled: boolean, cascadeLinkedAction?: boolean): void;
+
+    /**
      * Toggles the state of the provided step.
      * @param id The id of the step to toggle.
      * @param name The name of the step.
      * @param enabled Whether it's enabled or not.
      */
     toggleStep(id: string, name: string, enabled: boolean): void;
+
+    /**
+     * Toggles the state of the provided label.
+     * @param id The id of the label to toggle.
+     * @param name The fully qualified name of the label.
+     * @param enabled Whether it's enabled or not.
+     */
+    toggleLabel(id: string, name: string, enabled: boolean): void;
 
     /**
      * Toggles all provided states.
@@ -161,6 +193,12 @@ export interface IBuildHealthOptionWriter {
       * @param owningStreamId Whether to clear an item if it belongs to a stream. If not provided, will remove any template.
       */
     clearTemplates(cascade?: boolean, owningStreamId?: string): void;
+
+    /**
+     * Clear all the labels tracked by the options.
+     * @param owningHierarchy Whether to clear an item if it belongs to a stream & template. If not provided, will remove any label.
+     */
+    clearLabels(owningHierarchy?: { streamId: string; templateId: string }): void;
 
     /**
      * Clear all the steps tracked by the options.
@@ -277,12 +315,36 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      * @inheritdoc
      */
     @action
+    toggleAllLinkableLabels(enabled: boolean) {
+        if (this.state.linkedSelectionModeEnabled) {
+            Object.keys(this.state.enabledLabels).forEach(labelKey => {
+                let fullyQualifiedLabelName = this.state.enabledLabels[labelKey];
+                this.toggleLinkedLabels(labelKey, fullyQualifiedLabelName, enabled);
+            });
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
     toggleAllLinkableSteps(enabled: boolean) {
         if (this.state.linkedSelectionModeEnabled) {
             Object.keys(this.state.enabledSteps).forEach(stepKey => {
                 let stepName = this.state.enabledSteps[stepKey];
                 this.toggleLinkedSteps(stepKey, stepName, enabled);
             });
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
+    toggleLabel(id: string, name: string, enabled: boolean) {
+        this.toggleLabelInternal(id, name, enabled);
+        if (this.state.linkedSelectionModeEnabled) {
+            this.toggleLinkedLabels(id, name, enabled);
         }
     }
 
@@ -322,6 +384,19 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
             } else {
                 this.toggleStepInternal(toggleAllStepId, stepName, enabled);
             }
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
+    toggleAllLabels(streamId: string, templateId: string, labels: string[], enabled: boolean, cascadeLinkedAction: boolean = true) {
+        for (let idx: number = 0; idx < labels.length; ++idx) {
+            let label = labels[idx];
+            let decodedFullyQualifiedLabelName = decodeFullyQualifiedLabelName(label);
+            let toggleAllStepId = encodeLabelKeyFromStrings(streamId, templateId, decodedFullyQualifiedLabelName.labelCategory, decodedFullyQualifiedLabelName.label);
+            this.toggleLabelInternal(toggleAllStepId, label, enabled);
         }
     }
 
@@ -396,8 +471,21 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
                 delete this.state.enabledTemplates[key];
 
                 if (cascade) {
+                    this.clearLabels(owningStreamId ? { streamId: owningStreamId!, templateId: templateId } : undefined);
                     this.clearSteps(owningStreamId ? { streamId: owningStreamId!, templateId: templateId } : undefined);
                 }
+            }
+        });
+    }
+
+    /**
+     * @inheritdoc
+     */
+    clearLabels(owningHierarchy?: { streamId: string; templateId: string }) {
+        Object.keys(this.state.enabledLabels).forEach(key => {
+            let { streamId, templateId, dashboardCategory, dashboardName } = decodeLabelKey(key);
+            if ((!owningHierarchy) || (streamId === owningHierarchy.streamId && templateId === owningHierarchy.templateId)) {
+                delete this.state.enabledLabels[key];
             }
         });
     }
@@ -431,6 +519,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         } else {
             delete this.state.enabledTemplates[id];
             let { streamId, templateId } = decodeTemplateKey(id);
+            this.clearLabels({ streamId, templateId });
             this.clearSteps({ streamId, templateId });
         }
     }
@@ -442,6 +531,28 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
                 let linkedTempalteId = encodeTemplateKeyFromStrings(streamKey, templateId);
                 if (this.hierarchyValidator?.isValidTemplate(streamKey, templateId)) { // we need to see if this is a valid pair?
                     this.toggleTemplateInternal(linkedTempalteId, name, enabled);
+                }
+            }
+        });
+    }
+
+    private toggleLabelInternal(id: string, name: string, enabled: boolean) {
+        if (enabled) {
+            this.state.enabledLabels[id] = name;
+        } else {
+            delete this.state.enabledLabels[id];
+        }
+    }
+
+    private toggleLinkedLabels(sourceId: string, name: string, enabled: boolean) {
+        let sourceDecodedLabelKey = decodeLabelKey(sourceId);
+        Object.keys(this.state.enabledTemplates).forEach(key => {
+            let targetDecodedTempalteKey = decodeTemplateKey(key);
+            // Set this step on every other enabled template, except the narrow case of the stream-template-step - we've just come from there.
+            if (targetDecodedTempalteKey.templateId !== sourceDecodedLabelKey.templateId || targetDecodedTempalteKey.streamId !== sourceDecodedLabelKey.streamId) {
+                let linkedEncodedStepId = encodeLabelKeyFromStrings(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedLabelKey.dashboardCategory, sourceDecodedLabelKey.dashboardName);
+                if (this.hierarchyValidator?.isValidLabel(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, name)) {
+                    this.toggleLabelInternal(linkedEncodedStepId, name, enabled);
                 }
             }
         });
@@ -491,7 +602,7 @@ export class BuildHealthOptionsController {
     // #region -- Public Members --
 
     optionsChangeVersion = 0;
-    querySchemaVersion: number = 3;
+    querySchemaVersion: number = 4;
 
     // #endregion -- Public Members --
 
@@ -535,15 +646,6 @@ export class BuildHealthOptionsController {
     @action
     setWarningsAsSummaryFailure(warningsAsSummaryFailure: boolean) {
         this.uiState.warningsAsSummaryFailure = warningsAsSummaryFailure;
-    }
-
-    /**
-     * Sets whether the step outcome table shows label values.
-     * @param showLabels True to show label step data.
-     */
-    @action
-    setShowLabels(showLabels: boolean) {
-        this.uiState.showLabels = showLabels;
     }
 
     /**
@@ -597,6 +699,7 @@ export class BuildHealthOptionsController {
         if (this.lastSynchronize < this.optionsChangeVersion) {
             this.state.stepOutcomeEnabledStreamKeys = Object.keys(this.state.enabledStreams);
             this.state.stepOutcomeEnabledJobKeys = Object.keys(this.state.enabledTemplates);
+            this.state.stepOutcomeEnabledLabelKeys = Object.keys(this.state.enabledLabels);
             this.state.stepOutcomeEnabledStepKeys = Object.keys(this.state.enabledSteps);
             this.state.stepOutcomeEnabledsStates = Object.keys(this.state.enabledStates);
             this.state.startDate = new Date(new Date().valueOf() - (this.state.jobHistoryTimeSpan.minutes * 60000));

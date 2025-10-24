@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { makeObservable, observable, runInAction } from "mobx";
-import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { INCLUDE_PREFLIGHT_PARAM, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, LABELS_URL_PARAM_ALL_LABELS, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
-import { decodeStateKey, decodeStepKey, decodeTemplateKey, encodeStateKeyFromString, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeLabelKeyFromStrings, encodeStateKeyFromString, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
 import LZString from "lz-string"
 import { BuildHealthOptionsController, IBuildHealthOptionWriter } from "./BuildHealthOptionsController";
@@ -33,6 +33,7 @@ type BuildHealthQueryParams = {
     projectIds: string[];
     streamIds: string[];
     templateIds: string[];
+    labels: string[];
     stepNames: string[];
     stateNames: string[];
     timeSpanKey: string;
@@ -114,6 +115,7 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySc
     let projects: string = "";
     let streams: string = "";
     let jobs: string = "";
+    let labels: string = "";
     let steps: string = "";
     let states: string = "";
 
@@ -150,13 +152,30 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySc
     }
 
     // States
-    if (querySchemaVersion === 3) {
+    if (querySchemaVersion >= 3) {
         states = optionsState.stepOutcomeEnabledsStates.length === Object.keys(JobStepState).length ? STATES_URL_PARAM_ALL_STATES : optionsState.stepOutcomeEnabledsStates.join(",");
+    }
+
+    // Labels
+    if (querySchemaVersion >= 4) {
+        labels = compressKeys(optionsState.stepOutcomeEnabledLabelKeys,
+            (key: string) => {
+                let { streamId, templateId, dashboardCategory, dashboardName } = decodeLabelKey(key);
+
+                return { prefix: encodeTemplateKeyFromStrings(streamId, templateId), suffix: encodeFullyQualifiedLabelName(dashboardCategory, dashboardName) };
+            },
+            (prefix: string, suffixes: string[]) => {
+                let { streamId, templateId } = decodeTemplateKey(prefix);
+                let summarized = buildHealthDataHandler.getCachedTemplateLabelNames(streamId, templateId)?.length == suffixes.length ? LABELS_URL_PARAM_ALL_LABELS : undefined;
+
+                return summarized;
+            });
     }
 
     params.set(PROJECTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(projects));
     params.set(STREAMS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(streams));
     params.set(TEMPLATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobs));
+    params.set(LABELS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(labels));
     params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
     params.set(STATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(states));
     params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
@@ -202,6 +221,7 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     let projectIds: string[] = [];
     let streamIds: string[] = [];
     let templateIds: string[] = [];
+    let labels: string[] = [];
     let stepNames: string[] = [];
     let stateNames: string[] = [];
 
@@ -250,8 +270,24 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     }
 
     // States
-    if (querySchemaVersion === 3) {
+    if (querySchemaVersion >= 3) {
         stateNames = getList(STATES_URL_PARAM_NAME);
+    }
+
+    // Labels
+    if (querySchemaVersion >= 4) {
+        const rawLabels = searchParams.get(LABELS_URL_PARAM_NAME);
+        if (!rawLabels) {
+            labels = [];
+        }
+        else {
+            let decompressedLabels = LZString.decompressFromEncodedURIComponent(rawLabels);
+            labels = expandKeys(decompressedLabels, (prefix, suffix) => {
+                let { streamId, templateId } = decodeTemplateKey(prefix);
+                let { labelCategory, label } = decodeFullyQualifiedLabelName(suffix);
+                return encodeLabelKeyFromStrings(streamId, templateId, labelCategory, label);
+            });
+        }
     }
 
     let timeSpanKey: string = (() => {
@@ -266,7 +302,7 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     // Read from URLSearchParams
     const includePreflight = (searchParams.get(INCLUDE_PREFLIGHT_PARAM) ? LZString.decompressFromEncodedURIComponent(searchParams.get(INCLUDE_PREFLIGHT_PARAM)!) : "false") === "true";
 
-    return { projectIds, streamIds, templateIds: templateIds, stepNames, stateNames, timeSpanKey, includePreflight, querySchemaVersion };
+    return { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, timeSpanKey, includePreflight, querySchemaVersion };
 }
 
 /**
@@ -407,12 +443,33 @@ export async function loadBuildHealthOptionsFromParams(
             const step = handler.stepData.find(s => s.name.toLowerCase() === stepData.stepName.toLowerCase() && s.streamId == stepData.streamId && s.templateId == stepData.templateId);
             if (step) {
                 optionsWriter.toggleStep(encodeStepKey(step), step.name, true);
-            } else if (stepData.stepName === STEPS_URL_PARAM_ALL_STEPS) {
+            } else if (stepData.stepName.toLocaleLowerCase() === STEPS_URL_PARAM_ALL_STEPS.toLocaleLowerCase()) {
                 let stepNames = handler.getCachedTemplateStepNames(stepData.streamId, stepData.templateId)
                 optionsWriter.toggleAllSteps(stepData.streamId, stepData.templateId, stepNames, true);
             }
             else {
                 console.warn(`Step name parameter provided in URL query (${stepData.stepName}) that could not be matched to underlying data - discarding.`);
+            }
+        });
+    });
+
+    runInAction(() => {
+        optionsWriter.clearLabels();
+        const decodedLabels = params.labels.map(labelKey => decodeLabelKey(labelKey));
+
+        decodedLabels.forEach(labelData => {
+            const label = handler.labelData.find(l => l.streamId == labelData.streamId
+                && l.templateId == labelData.templateId
+                && l.dashboardCategory?.toLowerCase() === labelData.dashboardCategory.toLowerCase()
+                && l.dashboardName?.toLowerCase() === labelData.dashboardName.toLowerCase());
+            if (label) {
+                optionsWriter.toggleLabel(encodeLabelKey(label), encodeFullyQualifiedLabelName(labelData.dashboardCategory, labelData.dashboardName), true);
+            } else if (labelData.dashboardCategory?.toLocaleLowerCase() === LABELS_URL_PARAM_ALL_LABELS.toLocaleLowerCase()) {
+                let labelNames = handler.getCachedTemplateLabelNames(labelData.streamId, labelData.templateId)
+                optionsWriter.toggleAllLabels(labelData.streamId, labelData.templateId, labelNames, true);
+            }
+            else {
+                console.warn(`Label parameter provided in URL query (${encodeFullyQualifiedLabelName(labelData.dashboardCategory, labelData.dashboardName)}) that could not be matched to underlying data - discarding.`);
             }
         });
     });
@@ -428,7 +485,6 @@ export async function loadBuildHealthOptionsFromParams(
 export class BuildHealthUIOptionsState {
     @observable includeDateAnchors: boolean = false;
     @observable warningsAsSummaryFailure: boolean = false;
-    @observable showLabels: boolean = false;
     @observable validStates: Set<string> = new Set<string>();
 
     constructor() {
@@ -461,6 +517,7 @@ export class BuildHealthOptionStateReceipt {
     enabledProjects: ReadonlySet<string>;
     enabledStreams: ReadonlySet<string>;
     enabledTemplates: ReadonlySet<string>;
+    enabledLabels: ReadonlySet<string>;
     enabledSteps: ReadonlySet<string>;
     enabledStates: ReadonlySet<string>;
     enabledPreflight: boolean;
@@ -470,6 +527,7 @@ export class BuildHealthOptionStateReceipt {
         projects: Iterable<string> = [],
         streams: Iterable<string> = [],
         templates: Iterable<string> = [],
+        labels: Iterable<string> = [],
         steps: Iterable<string> = [],
         states: Iterable<string> = [],
         enabledPreflight: boolean,
@@ -478,6 +536,7 @@ export class BuildHealthOptionStateReceipt {
         this.enabledProjects = new Set(projects);
         this.enabledStreams = new Set(streams);
         this.enabledTemplates = new Set(templates);
+        this.enabledLabels = new Set(labels);
         this.enabledSteps = new Set(steps);
         this.enabledStates = new Set(states);
         this.enabledPreflight = enabledPreflight;
@@ -499,6 +558,7 @@ export class BuildHealthOptionStateReceipt {
             BuildHealthOptionStateReceipt.difference(next.enabledProjects, prev.enabledProjects),
             BuildHealthOptionStateReceipt.difference(next.enabledStreams, prev.enabledStreams),
             BuildHealthOptionStateReceipt.difference(next.enabledTemplates, prev.enabledTemplates),
+            BuildHealthOptionStateReceipt.difference(next.enabledLabels, prev.enabledLabels),
             BuildHealthOptionStateReceipt.difference(next.enabledSteps, prev.enabledSteps),
             BuildHealthOptionStateReceipt.difference(next.enabledStates, prev.enabledStates),
             next.enabledPreflight,
@@ -509,6 +569,7 @@ export class BuildHealthOptionStateReceipt {
             BuildHealthOptionStateReceipt.difference(prev.enabledProjects, next.enabledProjects),
             BuildHealthOptionStateReceipt.difference(prev.enabledStreams, next.enabledStreams),
             BuildHealthOptionStateReceipt.difference(prev.enabledTemplates, next.enabledTemplates),
+            BuildHealthOptionStateReceipt.difference(prev.enabledLabels, next.enabledLabels),
             BuildHealthOptionStateReceipt.difference(prev.enabledSteps, next.enabledSteps),
             BuildHealthOptionStateReceipt.difference(prev.enabledStates, next.enabledStates),
             prev.enabledPreflight,
@@ -546,6 +607,7 @@ export class BuildHealthOptionsState {
 
     @observable stepOutcomeEnabledStreamKeys: string[] = [];
     @observable stepOutcomeEnabledJobKeys: string[] = [];
+    @observable stepOutcomeEnabledLabelKeys: string[] = [];
     @observable stepOutcomeEnabledStepKeys: string[] = [];
     @observable stepOutcomeEnabledsStates: string[] = [];
     @observable startDate!: Date;
@@ -558,6 +620,7 @@ export class BuildHealthOptionsState {
     @observable enabledProjects: Record<string, string> = {};
     @observable enabledStreams: Record<string, string> = {};
     @observable enabledTemplates: Record<string, string> = {};
+    @observable enabledLabels: Record<string, string> = {};
     @observable enabledSteps: Record<string, string> = {};
     @observable enabledStates: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
@@ -590,6 +653,7 @@ export class BuildHealthOptionsState {
             Object.keys(this.enabledProjects),
             Object.keys(this.enabledStreams),
             Object.keys(this.enabledTemplates),
+            Object.keys(this.enabledLabels),
             Object.keys(this.enabledSteps),
             Object.values(this.enabledStates),
             this.includePreflight,

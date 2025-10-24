@@ -1,6 +1,67 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { KEY_SEPARATOR, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
+import { KEY_SEPARATOR, LabelRefData, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
+
+/**
+ * Produces an encoded fully qualified label name.
+ * @param labelCategory The label category.
+ * @param label The label name.
+ * @returns The fully qualified label name.
+ */
+export function encodeFullyQualifiedLabelName(labelCategory: string | undefined, label: string | undefined) {
+    return `${labelCategory}${KEY_SEPARATOR}${label}`;
+}
+
+/**
+ * Decodes a fully qualified label name to it's constituent parts.
+ * @param fullyQualifiedLabelName 
+ * @returns The constituent parts.
+ */
+export function decodeFullyQualifiedLabelName(fullyQualifiedLabelName: string): { labelCategory: string, label: string } {
+    let [labelCategory, label] = fullyQualifiedLabelName.split(KEY_SEPARATOR);
+    return { labelCategory, label };
+}
+
+/**
+ * Produces an encoded label key for unique identification
+ * @param streamId The streamId to encode.
+ * @param templateId The templateId to encode.
+ * @param labelCategory 
+ * @param labelName 
+ * @returns The key representing the label.
+ */
+export function encodeLabelKeyFromStrings(streamId: string, templateId: string, labelCategory: string | undefined, labelName: string | undefined) {
+    return `${streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${templateId}${KEY_SEPARATOR}${labelCategory?.toLocaleLowerCase()}${KEY_SEPARATOR}${labelName?.toLocaleLowerCase()}`;
+}
+
+/**
+ * Produces an encoded label key for unique identification
+ * @param streamId The streamId to encode.
+ * @param templateId The templateId to encode.
+ * @param labelCategory 
+ * @param labelName 
+ * @returns The key representing the label.
+ */
+export function encodeLabelKeyFromStringsPreserveCase(streamId: string, templateId: string, labelCategory: string | undefined, labelName: string | undefined) {
+    return `${streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${templateId}${KEY_SEPARATOR}${labelCategory}${KEY_SEPARATOR}${labelName}`;
+}
+
+/**
+ * Produces an encoded label key for unique identification.
+ * @returns The key representing the state.
+ */
+export function encodeLabelKey(lableStateReponse: LabelRefData): string {
+    return `${lableStateReponse.streamId}${KEY_SEPARATOR}${lableStateReponse.templateId}${KEY_SEPARATOR}${lableStateReponse.dashboardCategory?.toLocaleLowerCase()}${KEY_SEPARATOR}${lableStateReponse.dashboardName?.toLocaleLowerCase()}`;
+}
+
+/**
+ * Decodes an encoded label key, providing it's constituent parts.
+ * @returns The constituent parts.
+ */
+export function decodeLabelKey(encodedStateKey: string): { streamId: string, templateId: string, dashboardCategory: string, dashboardName: string } {
+    const [streamId, templateId, dashboardCategory, dashboardName] = encodedStateKey.split(KEY_SEPARATOR);
+    return { streamId, templateId, dashboardCategory, dashboardName };
+}
 
 /**
  * Produces an encoded state key for unique identification.
@@ -11,7 +72,7 @@ export function encodeStateKeyFromString(index: number, stateName: string): stri
 }
 
 /**
- * Decodes an encoed state key, providing it's constituent parts.
+ * Decodes an encoded state key, providing it's constituent parts.
  * @returns The constituent parts.
  */
 export function decodeStateKey(encodedStateKey: string): { index: number; stateName: string } {

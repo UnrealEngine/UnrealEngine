@@ -562,11 +562,6 @@ export class StepOutcomeTable {
     supportsDateAnchoredChanges: boolean = true;
 
     /**
-     * Sets whether @see getStepRowHeaders returns label table entries for the given data.
-     */
-    supportsLabelEntries: boolean = false;
-
-    /**
      * Change column headers.
      */
     changeColLookup: Map<number, number> = new Map<number, number>();
@@ -931,9 +926,6 @@ export class StepOutcomeTable {
      */
     *getStepRowHeaders(): Generator<StepNameHeader> {
         for (let idx: number = 0; idx < this.stepNameRowHeaders.length; ++idx) {
-            if (!this.supportsLabelEntries && this.stepNameRowHeaders[idx].isLabel) {
-                continue;
-            }
             yield this.stepNameRowHeaders[idx];
         }
     }
@@ -1029,7 +1021,6 @@ export class StepOutcomeTable {
     @action
     setViewModelOptions(viewModelOptions: StepOutcomeViewOptions) {
         this.viewModelOptions = viewModelOptions;
-        this.supportsLabelEntries = viewModelOptions.showLabels;
         this.supportsDateAnchoredChanges = viewModelOptions.includeDateAnchors;
     }
 

@@ -62,13 +62,11 @@ function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable, handler:
     saveFile(stepOrderedCsvContent, `${filename}-StepOrderedData-${defaultName}.csv`);
     saveFile(changeOrderedCsvContent, `${filename}-ChangeOrderedData-${defaultName}.csv`);
 
-    if (stepOutcomeTable.supportsLabelEntries) {
-        const labelOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV(handler, isLabelOutcome);
-        const labelchangeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV(handler, isLabelOutcome);
+    const labelOrderedCsvContent = stepOutcomeTable.toRowOrderedCSV(handler, isLabelOutcome);
+    const labelchangeOrderedCsvContent = stepOutcomeTable.toColOrderedCSV(handler, isLabelOutcome);
 
-        saveFile(labelOrderedCsvContent, `${filename}-LabelOrderedData-${defaultName}.csv`);
-        saveFile(labelchangeOrderedCsvContent, `${filename}-LabelChangeOrderedData-${defaultName}.csv`);
-    }
+    saveFile(labelOrderedCsvContent, `${filename}-LabelOrderedData-${defaultName}.csv`);
+    saveFile(labelchangeOrderedCsvContent, `${filename}-LabelChangeOrderedData-${defaultName}.csv`);
 }
 
 // #endregion -- Step Outcome Table Download Handlers --
@@ -368,7 +366,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             const tr = d3.select(this);
             const stream = rowData.streamId;
             let metadata = stepOutcomeTable.tableStreamMetadata.get(stream) ?? { stepCount: 1, labelCount: 0 };
-            let rowSpan = stepOutcomeTable.viewModelOptions.showLabels ? metadata?.labelCount! + metadata?.stepCount! : metadata?.stepCount;
+            let rowSpan = metadata?.labelCount! + metadata?.stepCount!;
 
             // Only add a TH for the first row of each stream   
             const streamData = !streamTracker.has(stream)
