@@ -107,12 +107,9 @@ protected:
 template<typename AgentArrayItem>
 void TMassClientBubbleTransformHandler<AgentArrayItem>::SetBubblePositionYawFromTransform(const FMassReplicatedAgentHandle Handle, const FTransform& Transform)
 {
-	check(OwnerHandler.AgentHandleManager.IsValidHandle(Handle));
-
-	const int32 AgentsIdx = OwnerHandler.AgentLookupArray[Handle.GetIndex()].AgentsIdx;
 	bool bMarkDirty = false;
-
-	AgentArrayItem& Item = (*OwnerHandler.Agents)[AgentsIdx];
+	
+	AgentArrayItem& Item = OwnerHandler.GetAgentItem(Handle);
 
 	checkf(Item.Agent.GetNetID().IsValid(), TEXT("Pos should not be updated on FCrowdFastArrayItem's that have an Invalid ID! First Add the Agent!"));
 
@@ -138,7 +135,7 @@ void TMassClientBubbleTransformHandler<AgentArrayItem>::SetBubblePositionYawFrom
 
 	if (bMarkDirty)
 	{
-		OwnerHandler.Serializer->MarkItemDirty(Item);
+		OwnerHandler.MarkItemDirty(Item);
 	}
 
 }

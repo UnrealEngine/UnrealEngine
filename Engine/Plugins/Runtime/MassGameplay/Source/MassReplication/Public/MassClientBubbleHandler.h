@@ -129,12 +129,6 @@ template<typename AgentArrayItem>
 class TClientBubbleHandlerBase : public IClientBubbleHandlerInterface
 {
 public:
-	template<typename T>
-	friend class TMassClientBubblePathHandler;
-
-	template<typename T>
-	friend class TMassClientBubbleTransformHandler;
-
 	typedef TFunctionRef<void(FMassEntityQuery&)> FAddRequirementsForSpawnQueryFunction;
 	typedef TFunctionRef<void(FMassExecutionContext&)> FCacheFragmentViewsForSpawnQueryFunction;
 	typedef TFunctionRef<void(const FMassEntityView&, const typename AgentArrayItem::FReplicatedAgentType&, const int32)> FSetSpawnedEntityDataFunction;
@@ -144,6 +138,7 @@ public:
 	virtual void Initialize(TArray<AgentArrayItem>& InAgents, FMassClientBubbleSerializerBase& InSerializer);
 
 	virtual void InitializeForWorld(UWorld& InWorld) override;
+	UWorld* GetWorld() const;
 
 #if UE_REPLICATION_COMPILE_SERVER_CODE
 	FMassReplicatedAgentHandle AddAgent(FMassEntityHandle Entity, typename AgentArrayItem::FReplicatedAgentType& Agent);
@@ -151,6 +146,8 @@ public:
 	bool RemoveAgent(FMassNetworkID NetID);
 	bool RemoveAgent(FMassReplicatedAgentHandle AgentHandle);
 	void RemoveAgentChecked(FMassReplicatedAgentHandle AgentHandle);
+	void MarkItemDirty(FFastArraySerializerItem& Item) const;
+	AgentArrayItem& GetAgentItem(const FMassReplicatedAgentHandle Handle) const;
 
 	/** Gets an agent safely */
 	const typename AgentArrayItem::FReplicatedAgentType* GetAgent(FMassReplicatedAgentHandle Handle) const;
@@ -238,6 +235,12 @@ void TClientBubbleHandlerBase<AgentArrayItem>::InitializeForWorld(UWorld& InWorl
 	Serializer->InitializeForWorld(InWorld);
 }
 
+template <typename AgentArrayItem>
+UWorld* TClientBubbleHandlerBase<AgentArrayItem>::GetWorld() const
+{
+	return Serializer->GetWorld();
+}
+
 #if UE_REPLICATION_COMPILE_SERVER_CODE
 template<typename AgentArrayItem>
 FMassReplicatedAgentHandle TClientBubbleHandlerBase<AgentArrayItem>::AddAgent(FMassEntityHandle Entity, typename AgentArrayItem::FReplicatedAgentType& Agent)
@@ -299,6 +302,12 @@ void TClientBubbleHandlerBase<AgentArrayItem>::RemoveAgentChecked(FMassReplicate
 	RemoveAgentImpl(Handle);
 }
 
+template <typename AgentArrayItem>
+void TClientBubbleHandlerBase<AgentArrayItem>::MarkItemDirty(FFastArraySerializerItem& Item) const
+{
+	Serializer->MarkItemDirty(Item);
+}
+
 template<typename AgentArrayItem>
 void TClientBubbleHandlerBase<AgentArrayItem>::RemoveAgentImpl(FMassReplicatedAgentHandle Handle)
 {
@@ -325,6 +334,16 @@ void TClientBubbleHandlerBase<AgentArrayItem>::RemoveAgentImpl(FMassReplicatedAg
 	AgentHandleManager.RemoveHandle(Handle);
 
 	LookUpData.Invalidate();
+}
+
+template <typename AgentArrayItem>
+AgentArrayItem& TClientBubbleHandlerBase<AgentArrayItem>::GetAgentItem(const FMassReplicatedAgentHandle Handle) const
+{
+	check(AgentHandleManager.IsValidHandle(Handle));
+        
+	const int32 AgentsIdx = AgentLookupArray[Handle.GetIndex()].AgentsIdx;
+	
+	return (*Agents)[AgentsIdx];
 }
 
 template<typename AgentArrayItem>

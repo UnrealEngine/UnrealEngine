@@ -120,10 +120,7 @@ void TMassClientBubblePathHandler<AgentArrayItem>::SetBubblePathData(const FMass
 	const FMassMoveTargetFragment& MoveTargetFragment,
 	const FMassZoneGraphLaneLocationFragment& LaneLocationFragment)
 {
-	check(OwnerHandler.AgentHandleManager.IsValidHandle(Handle));
-
-	const int32 AgentsIdx = OwnerHandler.AgentLookupArray[Handle.GetIndex()].AgentsIdx;
-	AgentArrayItem& Item = (*OwnerHandler.Agents)[AgentsIdx];
+	AgentArrayItem& Item = OwnerHandler.GetAgentItem(Handle);
 
 	checkf(Item.Agent.GetNetID().IsValid(), TEXT("Pos should not be updated on FCrowdFastArrayItem's that have an Invalid ID! First Add the Agent!"));
 
@@ -134,7 +131,7 @@ void TMassClientBubblePathHandler<AgentArrayItem>::SetBubblePathData(const FMass
 	{
 		ReplicatedPath = FReplicatedAgentPathData(PathRequestFragment, MoveTargetFragment, LaneLocationFragment);
 
-		OwnerHandler.Serializer->MarkItemDirty(Item);
+		OwnerHandler.MarkItemDirty(Item);
 	}
 }
 #endif //UE_REPLICATION_COMPILE_SERVER_CODE
@@ -173,7 +170,7 @@ void TMassClientBubblePathHandler<AgentArrayItem>::ClearFragmentViewsForSpawnQue
 template<typename AgentArrayItem>
 void TMassClientBubblePathHandler<AgentArrayItem>::SetSpawnedEntityData(const FMassEntityView& EntityView, const FReplicatedAgentPathData& ReplicatedPathData, const int32 EntityIdx) const
 {
-	UWorld* World = OwnerHandler.Serializer->GetWorld();
+	UWorld* World = OwnerHandler.GetWorld();
 	check(World);
 	ReplicatedPathData.InitEntity(*World, EntityView, LaneLocationList[EntityIdx], MoveTargetList[EntityIdx], PathRequestList[EntityIdx]);
 }
@@ -183,7 +180,7 @@ void TMassClientBubblePathHandler<AgentArrayItem>::SetSpawnedEntityData(const FM
 template<typename AgentArrayItem>
 void TMassClientBubblePathHandler<AgentArrayItem>::SetModifiedEntityData(const FMassEntityView& EntityView, const FReplicatedAgentPathData& ReplicatedPathData) const
 {
-	UWorld* World = OwnerHandler.Serializer->GetWorld();
+	UWorld* World = OwnerHandler.GetWorld();
 	check(World);
 	ReplicatedPathData.ApplyToEntity(*World, EntityView);
 }

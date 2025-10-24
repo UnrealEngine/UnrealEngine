@@ -45,15 +45,15 @@ public:
 	UE_API void ShutDown();
 
 private:
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	TObjectPtr<UWorld> World = nullptr;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	TObjectPtr<UMassSpawnerSubsystem> SpawnerSubsystem = nullptr;
 
 	TSharedPtr<FMassEntityManager> EntityManager;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NotReplicated)
 	TObjectPtr<UMassReplicationSubsystem> ReplicationSubsystem = nullptr;
 
 	/** Pointer to the IClientBubbleHandlerInterface derived class in the class derived from this one */
