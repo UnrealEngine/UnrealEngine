@@ -139,6 +139,7 @@ namespace UnrealBuildTool
 			Consolidate = 8,
 		}
 
+#pragma warning disable CA1069 // Enums should not have duplicate values - must match https://learn.microsoft.com/en-us/windows/win32/stg/stgm-constants
 		[Flags]
 		public enum STGM : int
 		{
@@ -161,6 +162,7 @@ namespace UnrealBuildTool
 			NoSnapshot = 0x00200000,
 			DirectSWMR = 0x00400000,
 		}
+#pragma warning restore CA1069
 
 		[ComImport, Guid("0000000c-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 		interface IOleStream
