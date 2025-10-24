@@ -499,7 +499,10 @@ void SActorDetails::RefreshTopLevelElements(TArrayView<const TTypedElement<IType
 	{
 		// Enable the selection guard to prevent OnTreeSelectionChanged() from altering the editor's component selection
 		TGuardValue<bool> SelectionGuard(bSelectionGuard, true);
+		SubobjectEditor->PrePotentialTargetChange();
+		// Make our subobject tree correspond to our selected top-level elements (e.g. rebuild from current actor)
 		SubobjectEditor->UpdateTree();
+		// Adjust the selection of subobjects based on editor selection (e.g. based on actor component selection)
 		UpdateComponentTreeFromEditorSelection();
 	}
 
@@ -842,7 +845,7 @@ void SActorDetails::UpdateComponentTreeFromEditorSelection()
 	TArray<FSubobjectEditorTreeNodePtrType> SelectedNodes = SubobjectEditor->GetSelectedNodes();
 	if (SelectedNodes.Num() == 0)
 	{
-		SubobjectEditor->SelectRoot();
+		SubobjectEditor->SelectDefaultSubobject();
 		SelectedNodes = SubobjectEditor->GetSelectedNodes();
 	}
 

@@ -492,6 +492,17 @@ public:
 	/** Clears the current selection */
 	UE_API void ClearSelection();
 
+	/** 
+	 * Called before a potential change of subobject editor target, so that customizations can be
+	 *  given a chance to gather context they might need for a subsequent SelectDefaultSubobject call.
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	UE_API void PrePotentialTargetChange();
+
+	/** Select the default subobject, which is typically the root, but may be adjusted by a customization*/
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	UE_API void SelectDefaultSubobject();
+
 	/** Select the root of the tree */
 	UE_API void SelectRoot();
 

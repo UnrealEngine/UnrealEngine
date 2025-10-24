@@ -12,6 +12,7 @@
 class UActorComponent;
 struct FSubobjectData;
 struct FSubobjectDataHandle;
+class SSubobjectEditor;
 namespace UE::Editor
 {
 	struct FSubobjectEditorContext;
@@ -93,6 +94,21 @@ public:
 	/** Optionally sorts the given SubobjectDataHandles for the tree view as appropriate for this editor.
 	 * @return Whether any sorting was attempted */
 	virtual bool SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) { return false; }
+
+	/**
+	 * Called before events that might change the targets of the subobject editor, particularly
+	 *  useful for gathering data to use in a subsequent SelectDefaultSubobject call.
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	virtual void PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor) {};
+
+	/**
+	 * Gives a customization the opportunity to control what the "default" subobject selection is.
+	 * @return true if custom selection was performed, false if subobject editor should perform its
+	 *  own default selection (typically selecting root).
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	virtual bool SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor) { return false; }
 
 	/** Decides if this UI Customization provides an overlay for the tree view */
 	virtual bool SupportsTreeViewOverlay(TArrayView<UObject*> Context) const { return false; }

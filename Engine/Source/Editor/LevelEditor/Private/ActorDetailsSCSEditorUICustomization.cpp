@@ -137,6 +137,26 @@ bool FActorDetailsSCSEditorUICustomization::FilterSubobjectData(TArray<FSubobjec
 	return bChanged;
 }
 
+void FActorDetailsSCSEditorUICustomization::PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor)
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		Customization->PrePotentialTargetChange(SubobjectEditor);
+	}
+}
+
+bool FActorDetailsSCSEditorUICustomization::SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor)
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		if (Customization->SelectDefaultSubobject(SubobjectEditor))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FActorDetailsSCSEditorUICustomization::AddCustomization(TSharedPtr<ISCSEditorUICustomization> Customization)
 {
 	Customizations.AddUnique(Customization);

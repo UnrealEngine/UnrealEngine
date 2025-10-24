@@ -31,6 +31,9 @@ public:
 	
 	virtual bool FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const override;
 
+	virtual void PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor) override;
+	virtual bool SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor) override;
+
 	virtual bool SupportsTreeViewOverlay(TArrayView<UObject*> Context) const override;
 	virtual TSharedRef<SWidget> ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const override;
 

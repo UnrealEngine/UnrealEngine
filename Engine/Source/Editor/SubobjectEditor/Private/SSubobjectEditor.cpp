@@ -2654,6 +2654,14 @@ void SSubobjectEditor::RefreshSelectionDetails()
 	UpdateSelectionFromNodes(TreeWidget->GetSelectedItems());
 }
 
+void SSubobjectEditor::PrePotentialTargetChange()
+{
+	if (UICustomization)
+	{
+		UICustomization->PrePotentialTargetChange(*this);
+	}
+}
+
 void SSubobjectEditor::ClearSelection()
 {
 	if (bUpdatingSelection == false)
@@ -2661,6 +2669,18 @@ void SSubobjectEditor::ClearSelection()
 		check(TreeWidget.IsValid());
 		TreeWidget->ClearSelection();
 	}
+}
+
+void SSubobjectEditor::SelectDefaultSubobject()
+{
+	if (UICustomization)
+	{
+		if (UICustomization->SelectDefaultSubobject(*this))
+		{
+			return;
+		}
+	}
+	SelectRoot();
 }
 
 void SSubobjectEditor::RestoreSelectionState(TArray<FSubobjectEditorTreeNodePtrType>& SelectedTreeNodes, bool bFallBackToVariableName)
