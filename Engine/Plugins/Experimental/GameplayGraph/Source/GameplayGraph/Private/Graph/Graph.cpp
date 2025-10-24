@@ -182,7 +182,7 @@ bool UGraph::CreateEdge(FGraphVertexHandle Node1, FGraphVertexHandle Node2, bool
 			{
 				Island1->AddVertex(Node2);
 			}
-			else if (UGraphIsland* Island2 = IslandHandle1.GetIsland())
+			else if (UGraphIsland* Island2 = IslandHandle2.GetIsland())
 			{
 				Island2->AddVertex(Node1);
 			}
