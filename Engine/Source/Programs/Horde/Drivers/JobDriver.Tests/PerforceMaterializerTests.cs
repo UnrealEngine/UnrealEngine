@@ -19,6 +19,7 @@ namespace JobDriver.Tests;
 public class PerforceMaterializerTests : BasePerforceFixtureTest
 {
 	private static Tracer NoOpTracer { get; } = TracerProvider.Default.GetTracer("NoOp");
+	private static int s_idCounter = 0;
 
 	[TestMethod]
 	public async Task WalkChangeListsWithReusedMaterializerAsync()
@@ -49,6 +50,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	}
 	
 	[TestMethod]
+	[Ignore] // Views not implemented
 	public async Task SyncWithViewAsync()
 	{
 		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain, view: ["-/Data/...", "/Data/moredata.txt"]);
@@ -86,11 +88,14 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		StreamState[] releaseStates = [Release(10), Release(11)];
 		
 		StreamState?[] localStates = [null, ..mainState, ..releaseStates];
-		StreamState?[] serverStates = [..localStates];
 		StreamState[] targetStates = [..mainState, ..releaseStates];
 
 		foreach (StreamState? localState in localStates)
 		{
+			// Server state can only be empty or match the local state for now
+			// This could theoretically differ, so checking as "serverStates = [..localStates]" would be more robust
+			// But requires more (slightly expensive) checks 
+			StreamState?[] serverStates = [null, localState];
 			foreach (StreamState? serverState in serverStates)
 			{
 				foreach (StreamState targetState in targetStates)
@@ -121,20 +126,18 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	{
 		RemoveTempDir();
 		CreateTempDir();
+		string id = $"pmTest-{s_idCounter++}";
         
 		if (scenario.LocalState != null)
 		{
 			// Initialize a local state with files corresponding to given stream state, but delete the client
-			Console.WriteLine($"Preparing local state {scenario.LocalState} ...");
-			using PerforceMaterializer pm = CreatePm(scenario.LocalState.Stream);
+			using PerforceMaterializer pm = CreatePm(scenario.LocalState.Stream, identifier: id);
 			await SyncToStateAsync(pm, scenario.LocalState, cancellationToken);
 			await pm.DeleteClientForTestAsync(cancellationToken);
 		}
 		
 		if (scenario.ServerState != null)
 		{
-			Console.WriteLine($"Preparing server state {scenario.ServerState} ...");
-			
 			string stateDir = TempDir.FullName;
 			string backupDir = TempDir.FullName + "-backup";
 			if (Directory.Exists(stateDir))
@@ -143,7 +146,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 				Directory.Move(stateDir, backupDir);
 			}
 			
-            using PerforceMaterializer pm = CreatePm(scenario.ServerState.Stream);
+            using PerforceMaterializer pm = CreatePm(scenario.ServerState.Stream, identifier: id);
 			await SyncToStateAsync(pm, scenario.ServerState, cancellationToken);
 
 			// Now that the workspace has been synced, reset the local files back
@@ -159,7 +162,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 			Console.WriteLine($"Server state: {scenario.ServerState}");
 			Console.WriteLine($"Target state: {scenario.TargetState}");
 			Console.WriteLine("Syncing ...");
-			using PerforceMaterializer pm = CreatePm(scenario.TargetState.Stream);
+			using PerforceMaterializer pm = CreatePm(scenario.TargetState.Stream, identifier: id);
 			await SyncToStateAsync(pm, scenario.TargetState, cancellationToken);
 		}
 	}

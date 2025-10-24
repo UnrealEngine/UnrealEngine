@@ -167,18 +167,19 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		
 		State? state = await LoadStateAsync(cancellationToken);
 		
-		_logger.LogInformation("Status: {Status}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}",
+		bool isDirty = state == null || state.Status == TransactionStatus.Dirty || state.Identifier != Identifier || state.Stream != _options.AgentWorkspace.Stream;
+		_logger.LogInformation("Status: {Status}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nDirty: {Dirty}",
 			state?.Status,
 			state?.Client, _perforceSettings.ClientName,
 			state?.Identifier, Identifier,
 			state?.Stream, _options.AgentWorkspace.Stream,
 			state?.Changelist, changeNum,
-			state?.ShelvedChangelist, shelveChangeNum);
+			state?.ShelvedChangelist, shelveChangeNum,
+			isDirty);
 		
-		bool mustRecreateClient = state == null || state.Status == TransactionStatus.Dirty || state.Identifier != Identifier || state.Stream != _options.AgentWorkspace.Stream;
-		if (mustRecreateClient)
+		
+		if (isDirty)
 		{
-			_logger.LogInformation("Re-creating Perforce client...");
 			using TelemetrySpan deleteSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Delete");
 			using ILoggerProgress status = _logger.BeginProgressScope("Deleting local workspace files...");
 			Stopwatch deleteTimer = Stopwatch.StartNew();
@@ -186,10 +187,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			status.Progress = $"({deleteTimer.Elapsed.TotalSeconds:0.0}s)";
 		}
 
-		ClientRecord client = await CreateOrUpdateClientAsync(mustRecreateClient, cancellationToken);
+		(ClientRecord client, bool clientWasCreated) = await CreateOrUpdateClientAsync(isDirty, cancellationToken);
 		
-		_logger.LogInformation("Using client {ClientName} (Host: {HostName}, Stream: {StreamName}, Type: {Type}, Root: {Path})",
-			client.Name, client.Host, client.Stream, client.Type, client.Root);
+		_logger.LogInformation("Using client {ClientName} (Host: {HostName}, Stream: {StreamName}, Type: {Type}, Root: {Path}, Recreated: {Recreated})",
+			client.Name, client.Host, client.Stream, client.Type, client.Root, clientWasCreated);
 
 		// Variables expected to be set for UAT/BuildGraph when Perforce is enabled (-P4 flag is set) 
 		EnvironmentVariables = new Dictionary<string, string>()
@@ -205,7 +206,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		_perforceWithClient = await PerforceConnection.CreateAsync(_perforceSettings, _logger);
 		await RevertInternalAsync(_perforceWithClient, cancellationToken);
 
-		if (state != null && !mustRecreateClient)
+		if (clientWasCreated && !isDirty && state != null)
 		{
 			using TelemetrySpan deleteSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Flush");
 			using ILoggerProgress status = _logger.BeginProgressScope($"Flushing client to CL {state.Changelist} (p4 sync -k)");
@@ -282,7 +283,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
 	}
 	
-	private async Task<ClientRecord> CreateOrUpdateClientAsync(bool forceCreate, CancellationToken cancellationToken)
+	private async Task<(ClientRecord client, bool wasRecreated)> CreateOrUpdateClientAsync(bool forceCreate, CancellationToken cancellationToken)
 	{
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(CreateOrUpdateClientAsync)}");
 		if (_perforceSettings == null || _perforceWithoutClient == null)
@@ -318,25 +319,45 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		using ILoggerProgress status = _logger.BeginProgressScope(forceCreate ? "Force creating client ..." : "Updating client ...");
 		Stopwatch timer = Stopwatch.StartNew();
 		
+		bool wasRecreated = false;
 		if (forceCreate)
 		{
 			await _perforceWithoutClient.TryDeleteClientAsync(DeleteClientOptions.None, clientName, cancellationToken);
 			await _perforceWithoutClient.CreateClientAsync(newClient, cancellationToken);
+			wasRecreated = true;
 		}
 		else
 		{
-			// Create or update the client
-			PerforceResponse createRes = await _perforceWithoutClient.TryCreateClientAsync(newClient, cancellationToken);
-			if (!createRes.Succeeded)
+			// Check if an existing and matching client exists.
+			// There's no good way of doing this except checking if client's "Update" timestamp is unset or not
+			ClientRecord existingClient = await _perforceWithoutClient.GetClientAsync(clientName, cancellationToken);
+			bool clientExists = existingClient.Update != DateTime.MinValue;
+			if (clientExists &&
+				existingClient.Owner == newClient.Owner &&
+				existingClient.Root == newClient.Root &&
+				existingClient.Host == newClient.Host &&
+				existingClient.Type == newClient.Type &&
+				existingClient.Root == newClient.Root)
 			{
-				_logger.LogInformation("Deleting and creating client...");
-				await _perforceWithoutClient.TryDeleteClientAsync(DeleteClientOptions.None, clientName, cancellationToken);
-				await _perforceWithoutClient.CreateClientAsync(newClient, cancellationToken);
+				_logger.LogInformation("Found existing and matching client!");
+				newClient = existingClient;
+			}
+			else
+			{
+				wasRecreated = true;
+				_logger.LogInformation("Creating new client...");
+				PerforceResponse createRes = await _perforceWithoutClient.TryCreateClientAsync(newClient, cancellationToken);
+				if (!createRes.Succeeded)
+				{
+					_logger.LogInformation("Deleting and creating client...");
+					await _perforceWithoutClient.TryDeleteClientAsync(DeleteClientOptions.None, clientName, cancellationToken);
+					await _perforceWithoutClient.CreateClientAsync(newClient, cancellationToken);
+				}
 			}
 		}
 		
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
-		return newClient;
+		return (newClient, wasRecreated);
 	}
 	
 	internal static string ConvertHordeViewToClientView(string hordeView, string stream, string clientName)
