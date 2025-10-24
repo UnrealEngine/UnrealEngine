@@ -17,6 +17,12 @@
 class STextBlock;
 class FCategoryDrivenContentBuilder;
 
+template <>
+struct TWidgetTypeTraits<class SPlacementAssetEntry>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A tile representation of the class or the asset.  These are embedded into the views inside
  * of each tab.

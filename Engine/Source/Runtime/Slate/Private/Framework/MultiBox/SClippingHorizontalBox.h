@@ -41,6 +41,13 @@ void PrioritizedResize(
 
 }; // namespace UE::Slate
 
+
+template <>
+struct TWidgetTypeTraits<class SClippingHorizontalBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Specialized control for handling the clipping of toolbars and menubars */
 class SClippingHorizontalBox : public SHorizontalBox
 {

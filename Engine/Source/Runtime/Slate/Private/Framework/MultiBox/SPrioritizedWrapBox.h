@@ -21,6 +21,13 @@ namespace UE::Slate::PrioritizedWrapBox
 	class FChildArranger;
 }; // namespace UE::Slate
 
+
+template <>
+struct TWidgetTypeTraits<class SPrioritizedWrapBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * An extension of SHorizontalBox that adds wrapping behavior (similar to SWrapBox), primarily for use with MultiBox.
  * Wrapping candidates are determined by priority, so it doesn't necessarily occur sequentially.

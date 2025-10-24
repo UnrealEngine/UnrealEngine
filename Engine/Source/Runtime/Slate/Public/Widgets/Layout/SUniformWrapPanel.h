@@ -14,6 +14,12 @@
 
 class FArrangedChildren;
 
+template <>
+struct TWidgetTypeTraits<class SUniformWrapPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A panel that evenly divides up available space between all of its children. */
 class SUniformWrapPanel : public SPanel
 {

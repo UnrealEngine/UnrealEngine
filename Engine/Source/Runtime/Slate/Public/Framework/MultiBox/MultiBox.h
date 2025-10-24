@@ -608,6 +608,11 @@ public:
 };
 
 
+template <>
+struct TWidgetTypeTraits<class SMultiBlockBaseWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * MultiBlock Slate base widget (pure virtual).  You'll derive your own MultiBlock class from this base class.
@@ -653,6 +658,13 @@ protected:
 	bool bSectionContainsIcons;
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SMultiBoxWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * MultiBox Slate widget
  */
@@ -683,7 +695,7 @@ public:
 	 *
 	 * @param	InMultiBox	The MultiBox we'll be associated with
 	 */
-	void SetMultiBox( TSharedRef< FMultiBox > InMultiBox )
+	void SetMultiBox( const TSharedRef< FMultiBox >& InMultiBox )
 	{
 		MultiBox = InMultiBox;
 	}
@@ -693,7 +705,7 @@ public:
 	*
 	* @param	InContent	The new content to place in the ChildSlot
 	*/
-	void SetContent( TSharedRef< SWidget > InContent )
+	void SetContent( const TSharedRef< SWidget >& InContent )
 	{	
 		ChildSlot
 		[
@@ -730,7 +742,7 @@ public:
 	/**
 	* Sets optional maximum height of widget
 	*/
-	void SetMaxHeight(TAttribute<float> InMaxHeight) { MaxHeight = InMaxHeight; }
+	void SetMaxHeight(TAttribute<float> InMaxHeight) { MaxHeight = MoveTemp(InMaxHeight); }
 
 	/**
 	 * Builds this MultiBox widget up from the MultiBox associated with it

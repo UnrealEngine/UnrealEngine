@@ -91,6 +91,13 @@ namespace PlacementViewFilter
 	}
 } // namespace PlacementViewFilter
 
+
+template <>
+struct TWidgetTypeTraits<class SPlacementAssetThumbnail>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * These are the asset thumbnails.
  */
