@@ -742,6 +742,20 @@ FControlRigValueView FControlRigParameterValues::Find(FName Name) const
 	return FControlRigValueView();
 }
 
+FControlRigValueView FControlRigParameterValues::Find(FName Name, EControlRigControlType ControlRigType) const
+{
+	if (ControlRigType < EControlRigControlType::Num)
+	{
+		const FControlRigParameterValueHeader& Header = GetHeader(ControlRigType);
+		const int32 Index = Header.Find(Name);
+		if (Index != INDEX_NONE)
+		{
+			return FControlRigValueView(Header.GetParameter(Index), Header.GetType());
+		}
+	}
+	return FControlRigValueView();
+}
+	
 FControlRigValueView FControlRigParameterValues::FindParameter(FName Name) const
 {
 	TArrayView<const FControlRigParameterValueHeader> ParameterHeaders(Headers);

@@ -273,6 +273,7 @@ struct FControlRigParameterValues
 	}
 
 	UE_API FControlRigValueView Find(FName Name) const;
+	UE_API FControlRigValueView Find(FName Name, EControlRigControlType ControlRigType) const;
 	UE_API FControlRigValueView FindParameter(FName Name) const;
 
 	UE_API ~FControlRigParameterValues();

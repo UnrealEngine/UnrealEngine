@@ -5104,7 +5104,7 @@ void FControlRigParameterTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, 
 				continue;
 			}
 
-			FControlRigValueView DesiredValue = RecomposedValues.Find(ChannelMetaData.GetControlName());
+			FControlRigValueView DesiredValue = RecomposedValues.Find(ChannelMetaData.GetControlName(), ChannelMetaData.GetType());
 			if (DesiredValue.GetType() == EControlRigControlType::Space)
 			{
 
@@ -5270,8 +5270,8 @@ UE::MovieScene::FControlRigParameterValues FControlRigParameterTrackEditor::GetR
 	// Recompose Scalars
 	for (const FScalarParameterNameAndCurve& Scalar : Section->GetScalarParameterNamesAndCurves())
 	{
-		FControlRigValueView Value = CurrentValues.Find(Scalar.ParameterName);
-		if (Value && Value.GetType() == EControlRigControlType::Parameter_Scalar)
+		FControlRigValueView Value = CurrentValues.Find(Scalar.ParameterName, EControlRigControlType::Parameter_Scalar);
+		if (Value)
 		{
 			FControlRigChannelMetaData ChannelMetaData = Section->GetChannelMetaData(&Scalar.ParameterCurve);
 			check(ChannelMetaData);
@@ -5289,8 +5289,8 @@ UE::MovieScene::FControlRigParameterValues FControlRigParameterTrackEditor::GetR
 	// Recompose Vectors
 	for (const FVectorParameterNameAndCurves& Vector : Section->GetVectorParameterNamesAndCurves())
 	{
-		FControlRigValueView Value = CurrentValues.Find(Vector.ParameterName);
-		if (Value && Value.GetType() == EControlRigControlType::Parameter_Vector)
+		FControlRigValueView Value = CurrentValues.Find(Vector.ParameterName, EControlRigControlType::Parameter_Vector);
+		if (Value)
 		{
 			FControlRigChannelMetaData ChannelMetaData = Section->GetChannelMetaData(&Vector.XCurve);
 			check(ChannelMetaData);
@@ -5313,8 +5313,8 @@ UE::MovieScene::FControlRigParameterValues FControlRigParameterTrackEditor::GetR
 	// Recompose Vectors
 	for (const FTransformParameterNameAndCurves& Transform : Section->GetTransformParameterNamesAndCurves())
 	{
-		FControlRigValueView Value = CurrentValues.Find(Transform.ParameterName);
-		if (Value && Value.GetType() == EControlRigControlType::Parameter_Transform)
+		FControlRigValueView Value = CurrentValues.Find(Transform.ParameterName, EControlRigControlType::Parameter_Transform);
+		if (Value)
 		{
 			FControlRigChannelMetaData ChannelMetaData = Section->GetChannelMetaData(&Transform.Translation[0]);
 			check(ChannelMetaData);
