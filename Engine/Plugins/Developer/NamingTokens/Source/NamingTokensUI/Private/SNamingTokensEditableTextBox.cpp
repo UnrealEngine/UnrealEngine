@@ -207,7 +207,10 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 		SetVisibility(EVisibility::HitTestInvisible);
 	}
 
-	OnEditableTextCommitted(TokenizedText.Get(), ETextCommit::Default);
+	// Evaluate the initial text, validate it, and evaluate tokens
+	const FText InitialText = TokenizedText.Get();
+	ValidateTokenizedText(InitialText);
+	EvaluateNamingTokens();
 }
 
 void SNamingTokensEditableTextBox::SetTokenizedText(const FText& InText)
