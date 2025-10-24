@@ -152,6 +152,11 @@ struct FSoftDataRegistryOrTable
 	 */
 	DATAREGISTRY_API void LoadAsync(FStreamableDelegate DelegateToCall);	
 
+	/**
+	 * Returns the script struct used by this data registry or table
+	 */
+	DATAREGISTRY_API const UScriptStruct* GetStruct() const;
+
 	/** Method to get a FDataRegistryOrTableRow from the given row name */
 	DATAREGISTRY_API FDataRegistryOrTableRow GetRegistryOrTableRow(FName RowName) const;
 

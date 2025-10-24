@@ -167,6 +167,28 @@ const UDataRegistry* FSoftDataRegistryOrTable::GetDataRegistry() const
 	return RegistrySystem->GetRegistryForType(RegistryType);
 }
 
+const UScriptStruct* FSoftDataRegistryOrTable::GetStruct() const
+{
+	if (bUseDataRegistry)
+	{
+		const UDataRegistry* EventRegistry = GetDataRegistry();
+		if (!EventRegistry)
+		{
+			UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry found  Registry:%s"), __FUNCTION__, *RegistryType.GetName().ToString());
+			return nullptr;
+		}
+
+		return EventRegistry->GetItemStruct();
+	}
+
+	if (UDataTable* TablePtr = Table.LoadSynchronous())
+	{
+		return TablePtr->GetRowStruct();
+	}
+
+	return nullptr;
+}
+
 bool FDataRegistryOrTableRow::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
 	static const FLazyName DataTableRowHandleName("DataTableRowHandle");
