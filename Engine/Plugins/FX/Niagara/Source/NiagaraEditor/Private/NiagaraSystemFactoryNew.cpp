@@ -11,16 +11,12 @@
 #include "EditorDirectories.h"
 #include "ImageUtils.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
-#include "Misc/MessageDialog.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
-#include "Modules/ModuleManager.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraSettings.h"
 #include "ObjectTools.h"
-#include "UserAssetTagEditorUtilities.h"
 #include "Assets/TaggedAssetBrowserConfiguration.h"
 #include "Widgets/STaggedAssetBrowser.h"
 #include "Widgets/STaggedAssetBrowserAssetFactoryWindow.h"
@@ -30,25 +26,26 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemFactory"
 
-UNiagaraSystemFactoryNew::UNiagaraSystemFactoryNew(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
+UNiagaraSystemFactoryNew::UNiagaraSystemFactoryNew()
 {
 	SupportedClass = UNiagaraSystem::StaticClass();
 	bEditAfterNew = true;
 	bCreateNew = true;
+	SupportedWorkflows = (uint8) (EFactoryCreateWorkflow::Default | EFactoryCreateWorkflow::Asynchronous);
 }
 
 bool UNiagaraSystemFactoryNew::ConfigureProperties()
 {
-	TArray<FAssetData> SelectedAssetData;
-	
+	// Needs to return true to allow async path
+	return true;
+}
+
+bool UNiagaraSystemFactoryNew::ConfigurePropertiesAsync(FOnFactoryConfigurePropertiesAsyncComplete OnComplete, FOnFactoryConfigurePropertiesAsyncCancelled OnCancelled)
+{	
 	FSoftObjectPath Path = GetDefault<UNiagaraEditorSettings>()->SystemAssetWizardConfiguration;
 	UObject* ConfigUObject = Path.TryLoad();
 	if(UTaggedAssetBrowserConfiguration* ConfigurationAsset = Cast<UTaggedAssetBrowserConfiguration>(ConfigUObject))
-	{
-		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-		TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
-		
+	{		
 		STaggedAssetBrowser::FInterfaceOverrideProfiles OverrideProfiles;
 		OverrideProfiles.AssetViewOptionsProfileName = FName("TaggedAssetBrowser");
 		OverrideProfiles.DefaultFilterMenuExpansion = EAssetTypeCategories::FX;
@@ -88,36 +85,24 @@ bool UNiagaraSystemFactoryNew::ConfigureProperties()
 		STaggedAssetBrowserWindow::FArguments AssetBrowserWindowArgs;
 		AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs);
 		AssetBrowserWindowArgs.WindowArgs(WindowArgs);
+
+		STaggedAssetBrowserAssetFactoryWindow::FAsyncFactoryArguments AsyncArguments;
+		AsyncArguments.Factory.Reset(this);
+		AsyncArguments.OnAssetsActivated = FOnAssetsActivated::CreateUObject(this, &UNiagaraSystemFactoryNew::OnAssetsActivated);
+		AsyncArguments.OnFactoryConfigurePropertiesComplete = OnComplete;
+		AsyncArguments.OnFactoryConfigurePropertiesCancelled = OnCancelled;
 		
 		TSharedRef<STaggedAssetBrowserAssetFactoryWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserAssetFactoryWindow, *ConfigurationAsset, *UNiagaraSystem::StaticClass())
-			.AssetBrowserWindowArgs(AssetBrowserWindowArgs);
+			.AssetBrowserWindowArgs(AssetBrowserWindowArgs)
+			.AsyncFactoryArguments(AsyncArguments);
 
-		FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);
+		FSlateApplication::Get().AddWindow(CreateAssetBrowserWindow, true);
 
-		if(CreateAssetBrowserWindow->ShouldProceedWithAction() == false)
-		{
-			return false;
-		}
-
-		SelectedAssetData = CreateAssetBrowserWindow->GetSelectedAssets();
+		return true;
 	}
-	
-	if(SelectedAssetData.Num() == 1)
-	{
-		FAssetData AssetData = SelectedAssetData[0];
-		if(AssetData.GetClass() == UNiagaraSystem::StaticClass())
-		{
-			SystemToCopy = Cast<UNiagaraSystem>(AssetData.GetAsset());
-		}
-		else if(AssetData.GetClass() == UNiagaraEmitter::StaticClass())
-		{
-			UNiagaraEmitter* EmitterAsset = Cast<UNiagaraEmitter>(AssetData.GetAsset());
-			FVersionedNiagaraEmitter VersionedNiagaraEmitter(EmitterAsset, EmitterAsset->GetExposedVersion().VersionGuid);
-			
-			EmittersToAddToNewSystem.Add(VersionedNiagaraEmitter);
-		}
-	}
-	
+
+	// If no browser configuration was found, we call OnComplete immediately, creating our asset
+	OnComplete.ExecuteIfBound(this);
 	return true;
 }
 
@@ -130,7 +115,7 @@ UObject* UNiagaraSystemFactoryNew::FactoryCreateNew(UClass* Class, UObject* InPa
 
 	UNiagaraSystem* NewSystem;
 	
-	if (SystemToCopy != nullptr)
+	if (SystemToCopy.IsValid())
 	{
 		if (SystemToCopy->IsReadyToRun() == false)
 		{
@@ -139,7 +124,7 @@ UObject* UNiagaraSystemFactoryNew::FactoryCreateNew(UClass* Class, UObject* InPa
 		
 		FNiagaraEditorModule::Get().GetRecentsManager()->SystemUsed(*SystemToCopy);
 
-		NewSystem = Cast<UNiagaraSystem>(StaticDuplicateObject(SystemToCopy, InParent, Name, Flags, Class));
+		NewSystem = Cast<UNiagaraSystem>(StaticDuplicateObject(SystemToCopy.Get(), InParent, Name, Flags, Class));
 		NewSystem->TemplateAssetDescription = FText();
 		NewSystem->Category = FText();
 		//NewSystem->AssetTags.Empty();
@@ -234,6 +219,25 @@ void UNiagaraSystemFactoryNew::TryAssignDefaultEffectType(UNiagaraSystem* System
 	{
 		UNiagaraEffectType* DefaultEffectType = Settings->GetDefaultEffectType();
 		System->SetEffectType(DefaultEffectType);
+	}
+}
+
+void UNiagaraSystemFactoryNew::OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationMethod)
+{
+	if(AssetData.Num() == 1)
+	{
+		const FAssetData& FirstAssetData = AssetData[0];
+		if(FirstAssetData.GetClass() == UNiagaraSystem::StaticClass())
+		{
+			SystemToCopy = Cast<UNiagaraSystem>(FirstAssetData.GetAsset());
+		}
+		else if(FirstAssetData.GetClass() == UNiagaraEmitter::StaticClass())
+		{
+			UNiagaraEmitter* EmitterAsset = Cast<UNiagaraEmitter>(FirstAssetData.GetAsset());
+			FVersionedNiagaraEmitter VersionedNiagaraEmitter(EmitterAsset, EmitterAsset->GetExposedVersion().VersionGuid);
+				
+			EmittersToAddToNewSystem.Add(VersionedNiagaraEmitter);
+		}
 	}
 }
 

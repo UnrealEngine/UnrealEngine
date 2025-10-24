@@ -17,11 +17,7 @@
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraRecentAndFavoritesManager.h"
-#include "UserAssetTagEditorUtilities.h"
 #include "Assets/TaggedAssetBrowserConfiguration.h"
-#include "Misc/MessageDialog.h"
-#include "Modules/ModuleManager.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/STaggedAssetBrowser.h"
 #include "Widgets/STaggedAssetBrowserAssetFactoryWindow.h"
@@ -31,8 +27,7 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraEmitterFactory"
 
-UNiagaraEmitterFactoryNew::UNiagaraEmitterFactoryNew(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+UNiagaraEmitterFactoryNew::UNiagaraEmitterFactoryNew()
 {
 	SupportedClass = UNiagaraEmitter::StaticClass();
 	bEditAfterNew = true;
@@ -40,12 +35,34 @@ UNiagaraEmitterFactoryNew::UNiagaraEmitterFactoryNew(const FObjectInitializer& O
 	EmitterToCopy = nullptr;
 	bUseInheritance = false;
 	bAddDefaultModulesAndRenderersToEmptyEmitter = true;
+	SupportedWorkflows = (uint8) (EFactoryCreateWorkflow::Default | EFactoryCreateWorkflow::Asynchronous);
 }
 
 bool UNiagaraEmitterFactoryNew::ConfigureProperties()
-{	
-	TArray<FAssetData> SelectedAssetData;
+{
+	// By default, we use the default empty emitter, or a truly empty emitter.
+	// This gets potentially overridden in ConfigurePropertiesAsync
+	FSoftObjectPath MinimalEmitterPath = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
+	if(MinimalEmitterPath.IsValid() && MinimalEmitterPath.IsAsset())
+	{
+		if(UNiagaraEmitter* MinimalEmitter = Cast<UNiagaraEmitter>(MinimalEmitterPath.TryLoad()))
+		{
+			EmitterToCopy = MinimalEmitter;
+			bUseInheritance = MinimalEmitter->bIsInheritable;
+		}
+	}
 	
+	if(EmitterToCopy.IsExplicitlyNull())
+	{
+		bUseInheritance = true;
+		bAddDefaultModulesAndRenderersToEmptyEmitter = false;
+	}
+	
+	return true;
+}
+
+bool UNiagaraEmitterFactoryNew::ConfigurePropertiesAsync(FOnFactoryConfigurePropertiesAsyncComplete OnComplete,	FOnFactoryConfigurePropertiesAsyncCancelled OnCancelled)
+{	
 	FSoftObjectPath Path = GetDefault<UNiagaraEditorSettings>()->EmitterAssetWizardConfiguration;
     UObject* ConfigUObject = Path.TryLoad();
 	if(UTaggedAssetBrowserConfiguration* ConfigurationAsset = Cast<UTaggedAssetBrowserConfiguration>(ConfigUObject))
@@ -53,9 +70,6 @@ bool UNiagaraEmitterFactoryNew::ConfigureProperties()
 		FDefaultDetailsTabConfiguration DefaultDetailsTabConfiguration;
 		DefaultDetailsTabConfiguration.bUseDefaultDetailsTab = true;
 		DefaultDetailsTabConfiguration.EmptySelectionMessage = LOCTEXT("EmptyEmitterFactorySelectionMessage", "Select an emitter as a starting point for your new emitter.\n");
- 
-		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-		TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
 
 		STaggedAssetBrowser::FInterfaceOverrideProfiles OverrideProfiles;
 		OverrideProfiles.AssetViewOptionsProfileName = FName("TaggedAssetBrowser");
@@ -93,51 +107,24 @@ bool UNiagaraEmitterFactoryNew::ConfigureProperties()
 		STaggedAssetBrowserWindow::FArguments AssetBrowserWindowArgs;
 		AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs);
 		AssetBrowserWindowArgs.WindowArgs(WindowArgs);
+
+		STaggedAssetBrowserAssetFactoryWindow::FAsyncFactoryArguments AsyncArguments;
+		AsyncArguments.Factory.Reset(this);
+		AsyncArguments.OnAssetsActivated = FOnAssetsActivated::CreateUObject(this, &UNiagaraEmitterFactoryNew::OnAssetsActivated);
+		AsyncArguments.OnFactoryConfigurePropertiesComplete = OnComplete;
+		AsyncArguments.OnFactoryConfigurePropertiesCancelled = OnCancelled;
 		
 		TSharedRef<STaggedAssetBrowserAssetFactoryWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserAssetFactoryWindow, *ConfigurationAsset, *UNiagaraEmitter::StaticClass())
-			.AssetBrowserWindowArgs(AssetBrowserWindowArgs);
+			.AssetBrowserWindowArgs(AssetBrowserWindowArgs)
+			.AsyncFactoryArguments(AsyncArguments);
 		
-		FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);
-
-		if(CreateAssetBrowserWindow->ShouldProceedWithAction() == false)
-		{
-			return false;	
-		}
-
-		SelectedAssetData = CreateAssetBrowserWindow->GetSelectedAssets();
-	}
-	
-	// Give the minimal emitter a chance to be selected if the user chose 'Minimal Emitter'
-	if(SelectedAssetData.Num() == 0)
-	{
-		FSoftObjectPath MinimalEmitterPath = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
-		if(MinimalEmitterPath.IsValid() && MinimalEmitterPath.IsAsset())
-		{
-			if(UObject* MinimalEmitter = MinimalEmitterPath.TryLoad())
-			{
-				SelectedAssetData.Add(FAssetData(MinimalEmitter));
-			}
-		}
-	}
-
-	if(SelectedAssetData.Num() == 1)
-	{
-		FAssetData SelectedAsset = SelectedAssetData[0];
-		ensure(SelectedAsset.GetClass() == UNiagaraEmitter::StaticClass());
+		FSlateApplication::Get().AddWindow(CreateAssetBrowserWindow, true);
 		
-		UNiagaraEmitter* EmitterAsset = Cast<UNiagaraEmitter>(SelectedAsset.GetAsset());
-			
-		EmitterToCopy = EmitterAsset;
-		bUseInheritance = EmitterAsset->bIsInheritable;
+		return true;
 	}
-	else
-	{
-		// If we haven't selected an emitter asset, nor had a valid default empty emitter, we add a truly empty emitter
-		EmitterToCopy = nullptr;
-		bUseInheritance = true;
-		bAddDefaultModulesAndRenderersToEmptyEmitter = false;
-	}
-	
+
+	// If no browser configuration was found, we call OnComplete immediately, creating our asset
+	OnComplete.ExecuteIfBound(this);
 	return true;
 }
 
@@ -289,6 +276,42 @@ void UNiagaraEmitterFactoryNew::InitializeEmitter(UNiagaraEmitter* NewEmitter, b
 		EmitterData->InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::Interpolation;
 		EmitterData->bDeterminism = false; // NOTE: Default to non-determinism
 		EmitterData->SpawnScriptProps.Script->SetUsage(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
+	}
+}
+
+void UNiagaraEmitterFactoryNew::OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type Method)
+{
+	TArray<FAssetData> AssetDataCpy = AssetData;
+	
+	// Give the minimal emitter a chance to be selected if the user chose 'Minimal Emitter'
+	if(AssetDataCpy.Num() == 0)
+	{
+		FSoftObjectPath MinimalEmitterPath = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
+		if(MinimalEmitterPath.IsValid() && MinimalEmitterPath.IsAsset())
+		{
+			if(UObject* MinimalEmitter = MinimalEmitterPath.TryLoad())
+			{
+				AssetDataCpy.Add(FAssetData(MinimalEmitter));
+			}
+		}
+	}
+
+	if(AssetDataCpy.Num() == 1)
+	{
+		FAssetData SelectedAsset = AssetDataCpy[0];
+		ensure(SelectedAsset.GetClass() == UNiagaraEmitter::StaticClass());
+		
+		UNiagaraEmitter* EmitterAsset = Cast<UNiagaraEmitter>(SelectedAsset.GetAsset());
+			
+		EmitterToCopy = EmitterAsset;
+		bUseInheritance = EmitterAsset->bIsInheritable;
+	}
+	else
+	{
+		// If we haven't selected an emitter asset, nor had a valid default empty emitter, we add a truly empty emitter
+		EmitterToCopy = nullptr;
+		bUseInheritance = true;
+		bAddDefaultModulesAndRenderersToEmptyEmitter = false;
 	}
 }
 

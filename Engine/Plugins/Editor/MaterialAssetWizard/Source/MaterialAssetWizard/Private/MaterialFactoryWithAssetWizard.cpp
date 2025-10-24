@@ -21,15 +21,16 @@ bool UMaterialFactoryWithAssetWizardBase::ConfigureProperties()
 		return false;
 	}
 	
-	TArray<FAssetData> SelectedAssetData;
-	
+	// Needs to return true to allow async path
+	return true;
+}
+
+bool UMaterialFactoryWithAssetWizardBase::ConfigurePropertiesAsync(FOnFactoryConfigurePropertiesAsyncComplete OnComplete, FOnFactoryConfigurePropertiesAsyncCancelled OnCancelled)
+{	
 	FSoftObjectPath Path = GetDefault<UMaterialEditorSettings>()->MaterialWizardConfiguration;
 	UObject* ConfigUObject = Path.TryLoad();
 	if(UTaggedAssetBrowserConfiguration* ConfigurationAsset = Cast<UTaggedAssetBrowserConfiguration>(ConfigUObject))
-	{ 
-		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-		TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
-
+	{
 		SWindow::FArguments WindowArgs = CreateWindowArguments();
 		STaggedAssetBrowser::FArguments AssetBrowserArgs = CreateTaggedAssetBrowserArguments();
 		
@@ -37,30 +38,36 @@ bool UMaterialFactoryWithAssetWizardBase::ConfigureProperties()
 		AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs);
 		AssetBrowserWindowArgs.WindowArgs(WindowArgs);
 		
-		TSharedRef<STaggedAssetBrowserAssetFactoryWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserAssetFactoryWindow, *ConfigurationAsset, *SupportedClass.Get())
-			.AssetBrowserWindowArgs(AssetBrowserWindowArgs);
+		STaggedAssetBrowserAssetFactoryWindow::FAsyncFactoryArguments AsyncArguments;
+		AsyncArguments.Factory.Reset(this);
+		AsyncArguments.OnAssetsActivated = FOnAssetsActivated::CreateUObject(this, &UMaterialFactoryWithAssetWizardBase::OnAssetsActivated);
+		AsyncArguments.OnFactoryConfigurePropertiesComplete = OnComplete;
+		AsyncArguments.OnFactoryConfigurePropertiesCancelled = OnCancelled;
 		
-		FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);
+		TSharedRef<STaggedAssetBrowserAssetFactoryWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserAssetFactoryWindow, *ConfigurationAsset, *SupportedClass.Get())
+			.AssetBrowserWindowArgs(AssetBrowserWindowArgs)
+			.AsyncFactoryArguments(AsyncArguments);
+		
+		FSlateApplication::Get().AddWindow(CreateAssetBrowserWindow, true);
 
-		if(CreateAssetBrowserWindow->ShouldProceedWithAction() == false)
-		{
-			return false;	
-		}
-
-		SelectedAssetData = CreateAssetBrowserWindow->GetSelectedAssets();
+		return true;
 	}
 
-	if(SelectedAssetData.Num() == 1)
+	OnComplete.ExecuteIfBound(this);
+	return true;
+}
+
+void UMaterialFactoryWithAssetWizardBase::OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type Method)
+{
+	if(AssetData.Num() == 1)
 	{
-		FAssetData SelectedAsset = SelectedAssetData[0];
+		FAssetData SelectedAsset = AssetData[0];
 		ensure(SelectedAsset.GetClass() == UMaterial::StaticClass());
 		
 		UMaterial* MaterialAsset = Cast<UMaterial>(SelectedAsset.GetAsset());
 			
 		BaseMaterial = MaterialAsset;
 	}
-	
-	return true;
 }
 
 SWindow::FArguments UMaterialFactoryWithAssetWizardBase::CreateWindowArguments() const

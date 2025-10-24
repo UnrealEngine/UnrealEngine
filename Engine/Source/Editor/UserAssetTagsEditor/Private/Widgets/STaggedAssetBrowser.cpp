@@ -1245,11 +1245,6 @@ TArray<FAssetData> STaggedAssetBrowserWindow::GetSelectedAssets() const
 	return AssetBrowser->GetSelectedAssets();
 }
 
-void STaggedAssetBrowserWindow::OnFocusLost(const FFocusEvent& InFocusEvent)
-{
-	SWindow::OnFocusLost(InFocusEvent);
-}
-
 FReply STaggedAssetBrowserWindow::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	FReply Reply = SWindow::OnKeyDown(MyGeometry, InKeyEvent);

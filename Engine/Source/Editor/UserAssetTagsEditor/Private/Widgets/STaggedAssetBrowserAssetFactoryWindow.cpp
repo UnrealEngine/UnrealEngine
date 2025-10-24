@@ -23,6 +23,8 @@ void STaggedAssetBrowserAssetFactoryWindow::Construct(const FArguments& InArgs, 
 	{
 		AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(CreatedClass.Get());
 	}
+
+	FSlateApplication::Get().OnFocusChanging().AddSP(this, &STaggedAssetBrowserAssetFactoryWindow::CloseIfOtherWindowFocused);
 	
 	AsyncFactoryArguments = InArgs._AsyncFactoryArguments;
 	AdditionalFactorySettingsClass = InArgs._AdditionalFactorySettingsClass;
@@ -114,6 +116,11 @@ void STaggedAssetBrowserAssetFactoryWindow::Construct(const FArguments& InArgs, 
 	}
 	
 	STaggedAssetBrowserWindow::Construct(Args._AssetBrowserWindowArgs, Configuration);
+}
+
+STaggedAssetBrowserAssetFactoryWindow::~STaggedAssetBrowserAssetFactoryWindow()
+{
+	FSlateApplication::Get().OnFocusChanging().RemoveAll(this);
 }
 
 bool STaggedAssetBrowserAssetFactoryWindow::CheckValidArguments(const FArguments& InArgs) const
@@ -214,6 +221,15 @@ void STaggedAssetBrowserAssetFactoryWindow::AddReferencedObjects(FReferenceColle
 	if(FactorySettingsObject)
 	{
 		Collector.AddReferencedObject(FactorySettingsObject);
+	}
+}
+
+void STaggedAssetBrowserAssetFactoryWindow::CloseIfOtherWindowFocused(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldWidgetPath,	const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget)
+{
+	// If the focus path no longer contains our window, close it
+	if (!NewWidgetPath.ContainsWidget(this))
+	{
+		Cancel();
 	}
 }
 

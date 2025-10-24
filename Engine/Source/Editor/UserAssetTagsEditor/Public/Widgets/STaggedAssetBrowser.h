@@ -316,9 +316,7 @@ public:
 	
 	UE_API TArray<FAssetData> GetSelectedAssets() const;
 	
-protected:
-	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
-	
+protected:	
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
 protected:

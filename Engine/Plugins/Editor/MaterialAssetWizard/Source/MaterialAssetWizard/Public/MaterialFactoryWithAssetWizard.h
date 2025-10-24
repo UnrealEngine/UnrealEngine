@@ -20,9 +20,12 @@ public:
 	UMaterialFactoryWithAssetWizardBase() = default;
 	
 	virtual bool ConfigureProperties() override;
+	virtual bool ConfigurePropertiesAsync(FOnFactoryConfigurePropertiesAsyncComplete OnComplete, FOnFactoryConfigurePropertiesAsyncCancelled OnCancelled) override;
 	virtual bool ShouldShowInNewMenu() const override { return false; }
 
 private:
+	void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type Method);
+	
 	SWindow::FArguments CreateWindowArguments() const;
 	STaggedAssetBrowser::FArguments CreateTaggedAssetBrowserArguments() const;
 	

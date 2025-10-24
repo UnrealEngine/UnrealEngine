@@ -41,7 +41,7 @@ public:
 	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, UClass& CreatedClass);
 
 	STaggedAssetBrowserAssetFactoryWindow() {}
-	virtual ~STaggedAssetBrowserAssetFactoryWindow() override {}
+	UE_API virtual ~STaggedAssetBrowserAssetFactoryWindow() override;
 
 	/** For use in a modal context: retrieve whether the user activated assets or clicked a Proceed button, or closed the window.*/
 	bool ShouldProceedWithAction() const { return bProceedWithAction; }
@@ -66,6 +66,9 @@ private:
 
 	UE_API virtual FString GetReferencerName() const override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	
+	void CloseIfOtherWindowFocused(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
+
 private:
 	TWeakObjectPtr<UClass> CreatedClass;
 	TWeakObjectPtr<UClass> AdditionalFactorySettingsClass;
