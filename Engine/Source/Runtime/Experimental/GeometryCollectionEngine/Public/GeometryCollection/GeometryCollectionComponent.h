@@ -1336,6 +1336,20 @@ public:
 
 	GEOMETRYCOLLECTIONENGINE_API const TArray<FTransform3f>& GetComponentSpaceTransforms3f();
 
+	/**
+	* Get current transforms
+	* The transforms are representing the center of mass of each piece and are in component space 
+	*/
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API TArray<FTransform> GetCurrentTransforms();
+
+	/**
+	* Get current transforms from a specific list of indices
+	* The transforms are representing the center of mass of each piece and are in component space
+	*/
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	GEOMETRYCOLLECTIONENGINE_API TArray<FTransform> GetCurrentTransformsFromIndices(const TArray<int32>& TransformIndices);
+
 	GEOMETRYCOLLECTIONENGINE_API const FGeometryDynamicCollection* GetDynamicCollection() const;
 	GEOMETRYCOLLECTIONENGINE_API FGeometryDynamicCollection* GetDynamicCollection();  // TEMP HACK?
 
