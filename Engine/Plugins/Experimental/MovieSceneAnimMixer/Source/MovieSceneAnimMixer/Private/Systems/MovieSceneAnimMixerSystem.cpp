@@ -59,11 +59,14 @@ namespace UE::MovieScene
 			const FMovieSceneRootMotionSettings* RootMotionSettings,
 			const double* WeightAndEasings)
 		{
-			MixerEntry->EvalTask = Task;
-			MixerEntry->PoseWeight = WeightAndEasings ? *WeightAndEasings : 1.0;
-			if (RootMotionSettings)
+			if (MixerEntry)
 			{
-				MixerEntry->RootMotionSettings = *RootMotionSettings;
+				MixerEntry->EvalTask = Task;
+				MixerEntry->PoseWeight = WeightAndEasings ? *WeightAndEasings : 1.0;
+				if (RootMotionSettings)
+				{
+					MixerEntry->RootMotionSettings = *RootMotionSettings;
+				}
 			}
 		}
 	};
