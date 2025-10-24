@@ -328,10 +328,11 @@ void TranslucencyVolumeIntegrateCS(
 		FTwoBandSHVectorRGB NewHistoryLighting = Lighting;
 
 	#if USE_TEMPORAL_REPROJECTION
-		float3 HistoryUV = ComputeTranslucencyGIVolumeUV(ComputeCellWorldPosition(GridCoordinate, .5f), UnjitteredPrevWorldToClip);
+          float3 ScreenSpaceUV;
+		float3 HistoryUV = ComputeTranslucencyGIVolumeUV(ComputeCellWorldPosition(GridCoordinate, .5f), UnjitteredPrevWorldToClip, ScreenSpaceUV);
 		float HistoryAlpha = bNewLightingValid ? HistoryWeight : 1.0f;
 
-		if (any(HistoryUV < 0) || any(HistoryUV >= 1))
+		if (any(ScreenSpaceUV < 0) || any(ScreenSpaceUV >= 1))
 		{
 			HistoryAlpha = 0;
 		}

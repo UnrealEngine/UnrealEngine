@@ -358,6 +358,8 @@ public:
 	FReflectionTemporalState WaterReflectionState;
 
 	// Translucency
+	FIntVector PrevTranslucencyGridSize = FIntVector::ZeroValue;
+
 	TRefCountPtr<IPooledRenderTarget> TranslucencyVolume0;
 	TRefCountPtr<IPooledRenderTarget> TranslucencyVolume1;
 
@@ -377,6 +379,7 @@ public:
 
 		RadianceCacheState.ReleaseTextures();
 		TranslucencyVolumeRadianceCacheState.ReleaseTextures();
+		PrevTranslucencyGridSize = FIntVector::ZeroValue;
 	}
 
 #if WITH_MGPU

@@ -18,6 +18,9 @@ uint3 TranslucencyGIGridSize;
 float3 TranslucencyGIGridZParams;
 uint TranslucencyGIGridPixelSizeShift;
 
+float2 TranslucencyGIScreenToResourceUV;
+float2 TranslucencyGIScreenToResourceMaxUV;
+
 int FroxelDirectionJitterFrameIndex;
 float3 FrameJitterOffset;
 float4x4 UnjitteredClipToTranslatedWorld;
@@ -59,13 +62,19 @@ float3 ComputeCellWorldPosition(uint3 GridCoordinate, float3 CellOffset)
 	return ComputeCellTranslatedWorldPosition(GridCoordinate, CellOffset) - DFHackToFloat(PrimaryView.PreViewTranslation);
 }
 
-float3 ComputeTranslucencyGIVolumeUV(float3 WorldPosition, float4x4 WorldToClip)
-{
-	float4 NDCPosition = mul(float4(WorldPosition, 1), WorldToClip);
-	NDCPosition.xy /= NDCPosition.w;
-	float NormalizedZSlice = log2(NDCPosition.w * TranslucencyGIGridZParams.x + TranslucencyGIGridZParams.y) * TranslucencyGIGridZParams.z / (float)TranslucencyGIGridSize.z;
-	return float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, NormalizedZSlice);
-}
+float3 ComputeTranslucencyGIVolumeUV(float3 WorldPosition, float4x4 WorldToClip, out float3 ScreenUV )
+ {
+    float4 NDCPosition = mul(float4(WorldPosition, 1), WorldToClip);
+    NDCPosition.xy /= NDCPosition.w;
+    // Apply dynamic resolution scaling to the UV coordinates
+    ScreenUV.xy = NDCPosition.xy * float2(.5f, -.5f) + .5f;
+    float2 ResourceUV = min(ScreenUV.xy * TranslucencyGIScreenToResourceUV, TranslucencyGIScreenToResourceMaxUV);
+
+    float NormalizedZSlice = log2(NDCPosition.w * TranslucencyGIGridZParams.x + TranslucencyGIGridZParams.y) * TranslucencyGIGridZParams.z / (float)TranslucencyGIGridSize.z;
+    ScreenUV.z = NormalizedZSlice;
+
+    return float3(ResourceUV, NormalizedZSlice);
+ }
 
 void GetProbeTracingUV(
 	float2 TracingTexelCoord,

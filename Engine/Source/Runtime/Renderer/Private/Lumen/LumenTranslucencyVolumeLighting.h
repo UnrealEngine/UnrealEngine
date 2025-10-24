@@ -27,6 +27,9 @@ public:
 	FVector GridZParams            = FVector::ZeroVector;
 	uint32 GridPixelSizeShift      = 0;
 	FIntVector GridSize            = FIntVector::ZeroValue;
+	FVector2f ScreenToResourceUV   = FVector2f(1.0f, 1.0f);
+	FVector2f ScreenToResourceMaxUV = FVector2f(1.0f, 1.0f);
+
 };
 
 // Used by translucent BasePass
@@ -41,6 +44,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyLightingParameters, )
 	SHADER_PARAMETER(FVector3f, TranslucencyGIGridZParams)
 	SHADER_PARAMETER(uint32, TranslucencyGIGridPixelSizeShift)
 	SHADER_PARAMETER(FIntVector, TranslucencyGIGridSize)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceUV)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceMaxUV)
+
 END_SHADER_PARAMETER_STRUCT()
 
 // Used by VolumetricFog and HeterogeneousVolumes
@@ -60,6 +66,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyLightingVolumeParameters, )
 	SHADER_PARAMETER(FVector3f, TranslucencyGIGridZParams)
 	SHADER_PARAMETER(uint32, TranslucencyGIGridPixelSizeShift)
 	SHADER_PARAMETER(FIntVector, TranslucencyGIGridSize)
+	SHADER_PARAMETER(FIntVector, TranslucencyGIGridResourceSize)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceUV)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceMaxUV)
 	SHADER_PARAMETER(int32, FroxelDirectionJitterFrameIndex)
 	SHADER_PARAMETER(FVector3f, FrameJitterOffset)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredClipToTranslatedWorld)
