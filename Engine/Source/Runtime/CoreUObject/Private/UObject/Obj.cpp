@@ -4055,10 +4055,13 @@ static void StaticShutdownAfterError()
 		bShutdown = true;
 		UE_LOG(LogExit, Log, TEXT("Executing StaticShutdownAfterError") );
 
-		for( FRawObjectIterator It; It; ++It )
+		for( FThreadSafeObjectIterator It; It; ++It )
 		{
-			UObject* Object = static_cast<UObject*>(It->GetObject());
-			Object->ShutdownAfterError();
+			UObject* Object = *It;
+			if(Object)
+			{
+				Object->ShutdownAfterError();
+			}
 		}
 	}
 }
