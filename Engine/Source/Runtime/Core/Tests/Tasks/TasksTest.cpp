@@ -376,6 +376,22 @@ namespace UE { namespace TasksTests
 			GTTask.Wait();
 		}
 
+		{	// a basic test for multiple named thread tasks
+			// This will exercise retraction on named thread
+			TArray<FTask> GTTasks;
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				GTTasks.Add(Launch
+				(
+					UE_SOURCE_LOCATION,
+					[] { check(IsInGameThread()); },
+					ETaskPriority::Default,
+					EExtendedTaskPriority::GameThreadNormalPri
+				));
+			}
+			UE::Tasks::Wait(GTTasks);
+		}
+
 		//{	// Cancelled task is completed only after nested
 		//	FTaskEvent ParentBlocker{ UE_SOURCE_LOCATION };
 		//	FTaskEvent NestedBlocker{ UE_SOURCE_LOCATION };

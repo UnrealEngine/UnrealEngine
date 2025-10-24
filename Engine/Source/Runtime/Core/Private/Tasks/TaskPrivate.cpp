@@ -81,10 +81,30 @@ namespace UE::Tasks
 				return false;
 			}
 
-			// task retraction is not supported for named thread tasks
 			if (IsNamedThreadTask())
 			{
-				return false;
+				if (ExtendedPriority >= EExtendedTaskPriority::GameThreadNormalPri &&
+					ExtendedPriority <= EExtendedTaskPriority::GameThreadHiPriLocalQueue &&
+					IsInGameThread())
+				{
+					// Allow task retraction of game thread tasks on the game thread
+				}
+				else if (ExtendedPriority >= EExtendedTaskPriority::RenderThreadNormalPri &&
+					ExtendedPriority <= EExtendedTaskPriority::RenderThreadHiPriLocalQueue &&
+					IsInRenderingThread())
+				{
+					// Allow task retraction of rendering tasks on the rendering thread
+				}
+				else if (ExtendedPriority >= EExtendedTaskPriority::RHIThreadNormalPri &&
+					ExtendedPriority <= EExtendedTaskPriority::RHIThreadHiPriLocalQueue &&
+					IsInRHIThread())
+				{
+					// Allow task retraction of RHI tasks on the RHI thread
+				}
+				else
+				{
+					return false;
+				}
 			}
 
 			// avoid stack overflow. is not expected in a real-life cases but happens in stress tests

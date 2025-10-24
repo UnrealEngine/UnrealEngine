@@ -492,7 +492,7 @@ public:
 		checkSlow(NewTasks.Num() == 0);
 		checkSlow(bDeleteOnCompletion);
 		checkSlow(IsNamedThreadTask());
-		verify(TryExecuteTask());
+		TryExecuteTask(); // It's possible retraction already executed this task
 		ReleaseInternalReference(); // named tasks are executed by named threads, outside of the scheduler
 	}
 
