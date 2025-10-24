@@ -36,7 +36,7 @@ namespace AudioModulation
 
 		bool operator==(const FControlBusMixDebugInfo& Other) const
 		{
-			return this->Id == Other.Id;
+			return this->Id == Other.Id && this->Name == Other.Name;
 		}
 	};
 
@@ -58,7 +58,7 @@ namespace AudioModulation
 
 		bool operator==(const FControlBusDebugInfo& Other) const
 		{
-			return this->Id == Other.Id;
+			return this->Id == Other.Id && this->Name == Other.Name;
 		}
 	};
 
