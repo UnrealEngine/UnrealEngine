@@ -128,6 +128,45 @@ void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSea
 	}
 }
 
+void UPoseSearchInteractionLibrary::CalculateNoAlignedTransform(const FPoseSearchBlueprintResult& Result, float TimeOffset, bool bWarpUsingRootBone, FTransform& OutNoAlignedTransform)
+{
+	using namespace UE::PoseSearch;
+
+	if (!Result.ActorRootTransforms.IsValidIndex(Result.RoleIndex))
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!"));
+		OutNoAlignedTransform.SetIdentity();
+		return;
+	}
+
+	const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Result.SelectedAnim);
+	if (!MultiAnimAsset)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!"));
+		OutNoAlignedTransform.SetIdentity();
+		return;
+	}
+
+	const UAnimationAsset* AnimationAsset = MultiAnimAsset->GetAnimationAsset(Result.Role);
+	if (!AnimationAsset)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateNoAlignedTransform failed!"));
+		OutNoAlignedTransform.SetIdentity();
+		return;
+	}
+
+	check(Result.ActorRootBoneTransforms.Num() == Result.ActorRootTransforms.Num());
+
+	const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, Result.BlendParameters);
+	const FTransform SelectedTimeRootTransform = Sampler.ExtractRootTransform(Result.SelectedTime);
+	const FTransform OffsettedTimeRootTransform = Sampler.ExtractRootTransform(Result.SelectedTime + TimeOffset);
+
+	const FTransform DeltaRootTransform = OffsettedTimeRootTransform.GetRelativeTransform(SelectedTimeRootTransform);
+	const FTransform ActorRootTransform = bWarpUsingRootBone ? Result.ActorRootBoneTransforms[Result.RoleIndex] * Result.ActorRootTransforms[Result.RoleIndex] : Result.ActorRootTransforms[Result.RoleIndex];
+
+	OutNoAlignedTransform = DeltaRootTransform * ActorRootTransform;
+}
+
 FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinuingProperties(UAnimInstance* AnimInstance)
 {
 	FPoseSearchContinuingProperties ContinuingProperties;
