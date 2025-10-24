@@ -284,6 +284,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		private readonly IActionArtifactCache? _actionArtifactCache;
 
+		private bool _disposedValue;
+
 		/// <summary>
 		/// Construct a new instance of the action queue
 		/// </summary>
@@ -771,17 +773,22 @@ namespace UnrealBuildTool
 			}
 		}
 
-		/// <summary>
-		/// Dispose the object
-		/// </summary>
-		public void Dispose()
+		protected override void Dispose(bool disposing)
 		{
-			Console.CancelKeyPress -= CancelKeyPress;
-			_cpuUtilizationTimer?.Dispose();
-			_cpuUtilizationTimer = null;
-			CancellationTokenSource.Dispose();
-			ProcessGroup.Dispose();
-			ProgressWriter.Dispose();
+			base.Dispose(disposing);
+
+			if (!_disposedValue)
+			{
+				if (disposing)
+				{
+					Console.CancelKeyPress -= CancelKeyPress;
+					_cpuUtilizationTimer?.Dispose();
+					_cpuUtilizationTimer = null;
+					CancellationTokenSource.Dispose();
+				}
+
+				_disposedValue = true;
+			}
 		}
 
 		/// <summary>

@@ -194,13 +194,14 @@ namespace UnrealBuildTool
 		}
 	}
 
-	internal class TelemetryEndpoint
+	internal sealed class TelemetryEndpoint : IDisposable
 	{
 		readonly DataRouterTelemetryService _service;
 		readonly HttpClient _httpClient;
 		readonly Uri _baseAddress;
 		readonly string _appId;
 		readonly Lazy<TelemetryMetadata> _metadata;
+		bool _disposedValue;
 
 		public TelemetryEndpoint(HttpClient httpClient, Uri baseAddress, string appId, Lazy<TelemetryMetadata> metadata)
 		{
@@ -214,6 +215,17 @@ namespace UnrealBuildTool
 		public async Task FlushEventsAsync() => await _service.FlushEventsAsync();
 
 		public void RecordEvent(TelemetryEvent eventData) => _service.RecordEvent(eventData.CloneWithMetadata(_appId, _metadata.Value));
+
+		public void Dispose()
+		{
+			if (!_disposedValue)
+			{
+				_service.Dispose();
+				_disposedValue = true;
+			}
+
+			GC.SuppressFinalize(this);
+		}
 	}
 
 	internal readonly struct TelemetryMetadata
@@ -436,15 +448,19 @@ namespace UnrealBuildTool
 		{
 			if (!_disposed)
 			{
+				FlushEvents();
+
 				if (disposing)
 				{
-					// dispose managed state (managed objects)
+					foreach (TelemetryEndpoint endpoint in _endpoints.Values)
+					{
+						endpoint.Dispose();
+					}
 				}
 
 				// free unmanaged resources (unmanaged objects) and override finalizer
 				// set large fields to null
 
-				FlushEvents();
 				_disposed = true;
 			}
 		}

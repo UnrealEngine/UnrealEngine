@@ -22,7 +22,7 @@ namespace UnrealBuildTool
 	/// <param name="AdditionalDescription">Additional description of action</param>
 	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, long PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null);
 
-	class ActionLogger
+	class ActionLogger : IDisposable
 	{
 		/// <summary>
 		/// Add target names for each action executed
@@ -114,6 +114,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected readonly ExecuteResults?[] Results;
 
+		private bool _disposedValue;
+
 		public ActionLogger(int actionCount, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
 		{
 			Results = new ExecuteResults[actionCount];
@@ -135,7 +137,6 @@ namespace UnrealBuildTool
 				_actionsToLogTask ??= Task.Run(LogActions2);
 			}
 		}
-
 
 		private static int s_previousLineLength = -1;
 
@@ -381,6 +382,26 @@ namespace UnrealBuildTool
 					}
 				}
 				Logger.Log(LogLevel, "");
+			}
+		}
+
+		public void Dispose()
+		{
+			Dispose(disposing: true);
+			GC.SuppressFinalize(this);
+		}
+
+		protected virtual void Dispose(bool disposing)
+		{
+			if (!_disposedValue)
+			{
+				if (disposing)
+				{
+					ProgressWriter.Dispose();
+					ProcessGroup.Dispose();
+				}
+
+				_disposedValue = true;
 			}
 		}
 
