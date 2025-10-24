@@ -4473,7 +4473,7 @@ FString FCsvProfiler::GetDefaultDirectory()
 	return FPaths::ProfilingDir() + TEXT("CSV/");
 }
 
-void FCsvProfiler::RecordEventfInternal(int32 CategoryIndex, const TCHAR* Fmt, ...)
+void FCsvProfiler::RecordEventfInternal(int32 CategoryIndex, bool bLog, const TCHAR* Fmt, ...)
 {
 	bool bIsCsvRecording = GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex];
 	if (bIsCsvRecording || GStartOnEvent)
@@ -4486,13 +4486,16 @@ void FCsvProfiler::RecordEventfInternal(int32 CategoryIndex, const TCHAR* Fmt, .
 
 		if (bIsCsvRecording)
 		{
-			RecordEvent(CategoryIndex, Str);
+			RecordEvent(CategoryIndex, Str, bLog);
 
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 			if (GStopOnEvent && GStopOnEvent->Equals(Str, ESearchCase::IgnoreCase))
 			{
 				FCsvProfiler::Get()->EndCapture();
 			}
+#endif
 		}
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 		else
 		{
 			if (GStartOnEvent && GStartOnEvent->Equals(Str, ESearchCase::IgnoreCase))
@@ -4500,10 +4503,11 @@ void FCsvProfiler::RecordEventfInternal(int32 CategoryIndex, const TCHAR* Fmt, .
 				FCsvProfiler::Get()->BeginCapture(FCsvProfiler::Get()->GetNumFrameToCaptureOnEvent());
 			}
 		}
+#endif
 	}
 }
 
-void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText)
+void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText, bool bLog)
 {
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
@@ -4517,11 +4521,17 @@ void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText)
 		if (CategoryIndex != CSV_CATEGORY_INDEX_GLOBAL)
 		{
 			CategoryName = FCsvCategoryData::Get()->GetCategoryNameByIndex(CategoryIndex);
-			FullEventText = FString::Printf(TEXT("%s/%s"), *CategoryName, *EventText);
+			if (bLog || GCsvEventExecCmds)
+			{
+				FullEventText = FString::Printf(TEXT("%s/%s"), *CategoryName, *EventText);
+			}			
 		}
-		UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent \"%s\" [Frame %d]"), *FullEventText, FCsvProfiler::Get()->GetCaptureFrameNumber());
+		if (bLog)
+		{
+			UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent \"%s\" [Frame %d]"), *FullEventText, FCsvProfiler::Get()->GetCaptureFrameNumber());
+		}
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 		FCsvProfiler::Get()->OnCSVProfileEvent().Broadcast(CategoryName, EventText);
-
 		if (GCsvEventExecCmds)
 		{
 			FStringView Match(FullEventText);
@@ -4533,12 +4543,14 @@ void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText)
 				}
 			}
 		}
+#endif 
+
 	}
 }
 
-void FCsvProfiler::RecordEventAtFrameStart(int32 CategoryIndex, const FString& EventText)
+void FCsvProfiler::RecordEventAtFrameStart(int32 CategoryIndex, const FString& EventText, bool bLog)
 {
-	RecordEventAtTimestamp(CategoryIndex, EventText, FCsvProfiler::Get()->LastEndFrameTimestamp);
+	RecordEventAtTimestamp(CategoryIndex, EventText, FCsvProfiler::Get()->LastEndFrameTimestamp, bLog);
 }
 
 void FCsvProfiler::SetMetadata(const TCHAR* Key, const TCHAR* Value)
@@ -4599,12 +4611,15 @@ void FCsvProfiler::SetMetadataInternal(const TCHAR* Key, const TCHAR* Value, boo
 	}
 }
 
-void FCsvProfiler::RecordEventAtTimestamp(int32 CategoryIndex, const FString& EventText, uint64 Cycles64)
+void FCsvProfiler::RecordEventAtTimestamp(int32 CategoryIndex, const FString& EventText, uint64 Cycles64, bool bLog)
 {
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
 		LLM_SCOPE(ELLMTag::CsvProfiler);
-		UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent [Frame %d] : \"%s\""), FCsvProfiler::Get()->GetCaptureFrameNumber(), *EventText);
+		if (bLog)
+		{
+			UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent [Frame %d] : \"%s\""), FCsvProfiler::Get()->GetCaptureFrameNumber(), *EventText);
+		}
 		FCsvProfilerThreadData::Get().AddEventWithTimestamp(EventText, CategoryIndex,Cycles64);
 
 		if (IsContinuousWriteEnabled(false))
