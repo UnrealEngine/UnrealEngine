@@ -733,20 +733,19 @@ namespace uba
 		{
 			while (true)
 			{
-				Work work;
-				if (!additionalWorkQueue.Dequeue(work))
+				Work* work = additionalWorkQueue.Dequeue(ticket);
+				if (!work)
 					break;
 
 				#if UBA_TRACK_WORK
-				TrackWorkScope tws(server, work.desc, ColorWork);
+				TrackWorkScope tws(server, work->desc, ColorWork);
 				#else
 				TrackWorkScope tws;
 				#endif
 
-				work.func({tws});
+				work->func({tws});
 
-				if (work.bottleneck)
-					work.bottleneck->Leave(ticket);
+				additionalWorkQueue.Finish(work, ticket);
 			}
 
 			// Both locks needs to be taken to verify if additional work
@@ -1173,15 +1172,19 @@ namespace uba
 
 	bool NetworkServer::DoAdditionalWork()
 	{
-		Work work;
-		if (m_additionalWorkQueue.Dequeue(work))
+		BottleneckTicket ticket;
+
+		Work* work = m_additionalWorkQueue.Dequeue(ticket);
+		if (work)
 		{
 			#if UBA_TRACK_WORK
-			TrackWorkScope tws(*this, work.desc, ColorWork);
+			TrackWorkScope tws(*this, work->desc, ColorWork);
 			#else
 			TrackWorkScope tws;
 			#endif
-			work.func({tws});
+			work->func({tws});
+
+			m_additionalWorkQueue.Finish(work, ticket);
 			return true;
 		}
 

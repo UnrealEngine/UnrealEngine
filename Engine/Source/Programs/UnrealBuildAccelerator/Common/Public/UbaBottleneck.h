@@ -35,7 +35,7 @@ namespace uba
 			m_last = &ticket;
 
 			if (!ticket.ev.IsCreated())
-				ticket.ev.Create(true);
+				ticket.ev.Create(false);
 
 			lock.Leave();
 

@@ -12,6 +12,7 @@ namespace uba
 {
 	class Thread;
 	struct Bottleneck;
+	struct BottleneckTicket;
 	struct StringView;
 	struct TrackWorkScope;
 
@@ -71,10 +72,10 @@ namespace uba
 	{
 		~WorkQueue();
 		void Enqueue(const WorkFunction& func, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck, bool trackWork);
-		bool Dequeue(Work& out);
+		Work* Dequeue(BottleneckTicket& ticket);
+		void Finish(Work* work, BottleneckTicket& ticket);
 		bool IsEmpty();
 
-		bool DequeueNoLock(Work& out);
 		bool IsEmptyNoLock();
 
 		Futex lock;

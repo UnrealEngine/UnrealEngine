@@ -118,20 +118,9 @@ namespace uba
 		}
 	}
 
-	bool WorkQueue::Dequeue(Work& out)
+	Work* WorkQueue::Dequeue(BottleneckTicket& ticket)
 	{
 		SCOPED_FUTEX(lock, l);
-		return DequeueNoLock(out);
-	}
-
-	bool WorkQueue::IsEmpty()
-	{
-		SCOPED_FUTEX(lock, l);
-		return IsEmptyNoLock();
-	}
-
-	bool WorkQueue::DequeueNoLock(Work& out)
-	{
 		for (u32 i=0; i != sizeof_array(first); ++i)
 		{
 			Work* p = nullptr;
@@ -158,13 +147,32 @@ namespace uba
 					first[i] = w->next;
 				}
 
-				w->next = free;
-				free = w;
-				out = *w;
-				return true;
+				return w;
 			}
 		}
-		return false;
+		return nullptr;
+	}
+
+	void WorkQueue::Finish(Work* work, BottleneckTicket& ticket)
+	{
+		Bottleneck* bottleneck = work->bottleneck;
+		work->bottleneck = nullptr;
+		work->func = {};
+		work->desc.clear();
+
+		SCOPED_FUTEX(lock, l);
+		work->next = free;
+		free = work;
+		l.Leave();
+
+		if (bottleneck)
+			bottleneck->Leave(ticket);
+	}
+
+	bool WorkQueue::IsEmpty()
+	{
+		SCOPED_FUTEX(lock, l);
+		return IsEmptyNoLock();
 	}
 
 	bool WorkQueue::IsEmptyNoLock()
@@ -210,19 +218,17 @@ namespace uba
 				{
 					while (true)
 					{
-						Work work;
-						if (!workQueue.Dequeue(work))
+						Work* work = workQueue.Dequeue(ticket);
+						if (!work)
 							break;
 
 						#if UBA_TRACK_WORK
-						TrackWorkScope tws(manager, work.desc);
+						TrackWorkScope tws(manager, work->desc);
 						#else
 						TrackWorkScope tws;
 						#endif
-						work.func({tws, &m_thread});
-
-						if (work.bottleneck)
-							work.bottleneck->Leave(ticket);
+						work->func({tws, &m_thread});
+						workQueue.Finish(work, ticket);
 					}
 
 					SCOPED_FUTEX(manager.m_availableWorkersLock, lock1);
@@ -294,17 +300,21 @@ namespace uba
 
 	void WorkManagerImpl::DoWork(u32 count)
 	{
+		BottleneckTicket ticket;
+
 		while (count--)
 		{
-			Work work;
-			if (!m_workQueue.Dequeue(work))
+			Work* work = m_workQueue.Dequeue(ticket);
+			if (!work)
 				break;
 			#if UBA_TRACK_WORK
-			TrackWorkScope tws(*this, work.desc);
+			TrackWorkScope tws(*this, work->desc);
 			#else
 			TrackWorkScope tws;
 			#endif
-			work.func({tws});
+			work->func({tws});
+
+			m_workQueue.Finish(work, ticket);
 		}
 	}
 
