@@ -24,7 +24,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/STaggedAssetBrowser.h"
-#include "Widgets/STaggedAssetBrowserCreateAssetWindow.h"
+#include "Widgets/STaggedAssetBrowserAssetFactoryWindow.h"
 #include "Widgets/AssetBrowser/SNiagaraAddEmitterToSystemWindow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEmitterFactoryNew)
@@ -94,7 +94,7 @@ bool UNiagaraEmitterFactoryNew::ConfigureProperties()
 		AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs);
 		AssetBrowserWindowArgs.WindowArgs(WindowArgs);
 		
-		TSharedRef<STaggedAssetBrowserCreateAssetWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserCreateAssetWindow, *ConfigurationAsset, *UNiagaraEmitter::StaticClass())
+		TSharedRef<STaggedAssetBrowserAssetFactoryWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserAssetFactoryWindow, *ConfigurationAsset, *UNiagaraEmitter::StaticClass())
 			.AssetBrowserWindowArgs(AssetBrowserWindowArgs);
 		
 		FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);
@@ -110,10 +110,13 @@ bool UNiagaraEmitterFactoryNew::ConfigureProperties()
 	// Give the minimal emitter a chance to be selected if the user chose 'Minimal Emitter'
 	if(SelectedAssetData.Num() == 0)
 	{
-		FSoftObjectPath MinimalEmitter = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
-		if(MinimalEmitter.IsValid() && MinimalEmitter.IsAsset())
+		FSoftObjectPath MinimalEmitterPath = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
+		if(MinimalEmitterPath.IsValid() && MinimalEmitterPath.IsAsset())
 		{
-			SelectedAssetData.Add(FAssetData(MinimalEmitter.TryLoad()));
+			if(UObject* MinimalEmitter = MinimalEmitterPath.TryLoad())
+			{
+				SelectedAssetData.Add(FAssetData(MinimalEmitter));
+			}
 		}
 	}
 

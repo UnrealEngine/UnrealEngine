@@ -1211,9 +1211,7 @@ EVisibility STaggedAssetBrowser::FDefaultDetailsTabMembers::OnGetThumbnailVisibi
 }
 
 void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration)
-{
-	OnAssetsActivatedDelegate = InArgs._AssetBrowserArgs._OnAssetsActivated;
-	
+{	
 	SWindow::Construct(InArgs._WindowArgs);
 
 	SAssignNew(AssetBrowser, STaggedAssetBrowser, Configuration)
@@ -1227,7 +1225,7 @@ void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTagge
 		.OnAdditionalShouldFilterAsset(InArgs._AssetBrowserArgs._OnAdditionalShouldFilterAsset)
 		.AssetSelectionMode(InArgs._AssetBrowserArgs._AssetSelectionMode)
 		.OnAssetSelected(InArgs._AssetBrowserArgs._OnAssetSelected)
-		.OnAssetsActivated(this, &STaggedAssetBrowserWindow::OnAssetsActivated)
+		.OnAssetsActivated(InArgs._AssetBrowserArgs._OnAssetsActivated)
 		.OnGenerateAssetTooltipWidget(InArgs._AssetBrowserArgs._OnGenerateAssetTooltipWidget)
 		.OnIsAssetValidForCustomToolTip(InArgs._AssetBrowserArgs._OnIsAssetValidForCustomToolTip)
 		.AdditionalBottomWidget(InArgs._AssetBrowserArgs._AdditionalBottomWidget)
@@ -1235,14 +1233,6 @@ void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTagge
 		.AdditionalReferencingAssets(InArgs._AssetBrowserArgs._AdditionalReferencingAssets);
 	
 	SetContent(AssetBrowser.ToSharedRef());
-}
-
-STaggedAssetBrowserWindow::STaggedAssetBrowserWindow()
-{
-}
-
-STaggedAssetBrowserWindow::~STaggedAssetBrowserWindow()
-{
 }
 
 bool STaggedAssetBrowserWindow::HasSelectedAssets() const
@@ -1253,14 +1243,6 @@ bool STaggedAssetBrowserWindow::HasSelectedAssets() const
 TArray<FAssetData> STaggedAssetBrowserWindow::GetSelectedAssets() const
 {
 	return AssetBrowser->GetSelectedAssets();
-}
-
-void STaggedAssetBrowserWindow::OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationType)
-{
-	if(OnAssetsActivatedDelegate.ExecuteIfBound(AssetData, ActivationType))
-	{
-		RequestDestroyWindow();
-	}
 }
 
 void STaggedAssetBrowserWindow::OnFocusLost(const FFocusEvent& InFocusEvent)

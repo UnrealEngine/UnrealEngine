@@ -98,21 +98,36 @@ bool FFrontendFilter_NiagaraSystemEffectType::PassesFilter(const FContentBrowser
 	return false;
 }
 
-SNiagaraAddEmitterToSystemWindow::~SNiagaraAddEmitterToSystemWindow() = default;
+bool SNiagaraAddEmitterToSystemWindow::CheckValidArguments(const FArguments& InArgs) const
+{
+	if(!ensureMsgf(!InArgs._AssetBrowserWindowArgs._AssetBrowserArgs._OnAssetsActivated.IsBound(), TEXT("OnAssetsActivated should not be bound.")))
+	{
+		return false;
+	}
+
+	return true;
+}
 
 void SNiagaraAddEmitterToSystemWindow::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, TSharedRef<FNiagaraSystemViewModel> SystemViewModel)
 {
 	WeakSystemViewModel = SystemViewModel;
 
+	if(!CheckValidArguments(InArgs))
+	{
+		SWindow::FArguments WindowArguments;
+		SWindow::Construct(WindowArguments);
+		return;
+	}
+	
 	FDefaultDetailsTabConfiguration DefaultDetailsTabConfiguration;
 	DefaultDetailsTabConfiguration.bUseDefaultDetailsTab = true;
 	DefaultDetailsTabConfiguration.EmptySelectionMessage = LOCTEXT("EmptyEmitterSelectionUserText", "Select an emitter to add it to your system, or add a new minimal emitter");
 	
 	STaggedAssetBrowser::FArguments AssetBrowserArgs;
-	AssetBrowserArgs._AvailableClasses = {UNiagaraEmitter::StaticClass()};
+	AssetBrowserArgs._AvailableClasses = { UNiagaraEmitter::StaticClass() };
 	AssetBrowserArgs._AssetSelectionMode = ESelectionMode::Single;
 	AssetBrowserArgs._DefaultDetailsTabConfiguration = DefaultDetailsTabConfiguration;
-	AssetBrowserArgs._OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &SNiagaraAddEmitterToSystemWindow::OnAssetsActivatedInternal);
+	AssetBrowserArgs._OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &SNiagaraAddEmitterToSystemWindow::OnAssetsActivated);
 	AssetBrowserArgs._RecentAndFavoritesList = FNiagaraEditorModule::Get().GetRecentsManager()->GetRecentEmitterAndSystemsList();
 	AssetBrowserArgs._AdditionalReferencingAssets = { FAssetData(&SystemViewModel->GetSystem()) };
 
@@ -190,7 +205,7 @@ void SNiagaraAddEmitterToSystemWindow::Construct(const FArguments& InArgs, const
 	STaggedAssetBrowserWindow::Construct(TaggedAssetBrowserWindowArgs, Configuration);
 }
 
-void SNiagaraAddEmitterToSystemWindow::OnAssetsActivatedInternal(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type) const
+void SNiagaraAddEmitterToSystemWindow::OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type)
 {
 	if(WeakSystemViewModel.IsValid())
 	{
@@ -206,6 +221,8 @@ void SNiagaraAddEmitterToSystemWindow::OnAssetsActivatedInternal(const TArray<FA
 			}
 		}
 	}
+
+	RequestDestroyWindow();
 }
 
 FReply SNiagaraAddEmitterToSystemWindow::AddMinimalEmitter()

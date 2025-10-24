@@ -7,7 +7,7 @@
 #include "Widgets/STaggedAssetBrowser.h"
 #include "MaterialFactoryWithAssetWizard.generated.h"
 
-class STaggedAssetBrowserCreateAssetWindow;
+class STaggedAssetBrowserAssetFactoryWindow;
 class UMaterial;
 
 /** Abstract base factory that summons material wizard. */

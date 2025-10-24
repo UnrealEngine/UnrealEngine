@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/STaggedAssetBrowserCreateAssetWindow.h"
+#include "Widgets/STaggedAssetBrowserAssetFactoryWindow.h"
 
 #include "ContentBrowserModule.h"
 #include "EditorDirectories.h"
@@ -8,19 +8,23 @@
 
 #define LOCTEXT_NAMESPACE "TaggedAssetBrowser"
 
-void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, UClass& InCreatedClass)
+void STaggedAssetBrowserAssetFactoryWindow::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration, UClass& InCreatedClass)
 {
 	CreatedClass = &InCreatedClass;
-	
+
+	if(!CheckValidArguments(InArgs))
+	{
+		SWindow::FArguments WindowArguments;
+		SWindow::Construct(WindowArguments);
+		return;
+	}
+
 	if(InArgs._bUseAssetDefinition)
 	{
 		AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(CreatedClass.Get());
-		if(!ensureMsgf(AssetDefinition.IsValid(), TEXT("AssetDefinition should be valid if bUseAssetDefinition is true.")))
-		{
-			return;
-		}
 	}
 	
+	AsyncFactoryArguments = InArgs._AsyncFactoryArguments;
 	AdditionalFactorySettingsClass = InArgs._AdditionalFactorySettingsClass;
 	bAllowEmptyAssetCreation = InArgs._bAllowEmptyAssetCreation;
 
@@ -36,7 +40,7 @@ void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, c
 			.HAlign(HAlign_Left)
 			[
 				SNew(SButton)
-				.OnClicked(this, &STaggedAssetBrowserCreateAssetWindow::Proceed)
+				.OnClicked(this, &STaggedAssetBrowserAssetFactoryWindow::Proceed)
 				.Visibility(bAllowEmptyAssetCreation ? EVisibility::Visible : EVisibility::Hidden)
 				[
 					SNew(SHorizontalBox)
@@ -69,9 +73,9 @@ void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, c
 				.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("PrimaryButtonText"))
 				.HAlign(HAlign_Center)
 				.Text(LOCTEXT("CreatePrimaryButtonLabel", "Create"))
-				.OnClicked(this, &STaggedAssetBrowserCreateAssetWindow::Proceed)
-				.IsEnabled(this, &STaggedAssetBrowserCreateAssetWindow::HasSelectedAssets)
-				.ToolTipText(this, &STaggedAssetBrowserCreateAssetWindow::GetCreateButtonTooltip)
+				.OnClicked(this, &STaggedAssetBrowserAssetFactoryWindow::Proceed)
+				.IsEnabled(this, &STaggedAssetBrowserAssetFactoryWindow::HasSelectedAssets)
+				.ToolTipText(this, &STaggedAssetBrowserAssetFactoryWindow::GetCreateButtonTooltip)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -82,7 +86,7 @@ void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, c
 				.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("PrimaryButtonText"))
 				.HAlign(HAlign_Center)
 				.Text(LOCTEXT("CancelButtonLabel", "Cancel"))
-				.OnClicked(this, &STaggedAssetBrowserCreateAssetWindow::Cancel)
+				.OnClicked(this, &STaggedAssetBrowserAssetFactoryWindow::Cancel)
 			]
 		];
 
@@ -91,63 +95,94 @@ void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, c
 		FTaggedAssetBrowserCustomTabInfo FactoryTabInfo;
 		FactoryTabInfo.Title = LOCTEXT("FactoryTabTitle", "Settings");
 		FactoryTabInfo.Icon = FAppStyle::GetBrush("Icons.Settings");
-		FactoryTabInfo.OnGetTabContent = FOnGetContent::CreateSP(this, &STaggedAssetBrowserCreateAssetWindow::CreateFactorySettingsTab);
+		FactoryTabInfo.OnGetTabContent = FOnGetContent::CreateSP(this, &STaggedAssetBrowserAssetFactoryWindow::CreateFactorySettingsTab);
 
 		Args._AssetBrowserWindowArgs._AssetBrowserArgs._CustomTabInfos = { FactoryTabInfo };
 	}
 	
 	Args._AssetBrowserWindowArgs._AssetBrowserArgs._AdditionalBottomWidget = CreateAssetControls;
-	Args._AssetBrowserWindowArgs._AssetBrowserArgs._OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &STaggedAssetBrowserCreateAssetWindow::OnAssetsActivatedInternal);
+	Args._AssetBrowserWindowArgs._AssetBrowserArgs._OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &STaggedAssetBrowserAssetFactoryWindow::OnAssetsActivated);
 
 	// If we haven't specified any referencing assets, we assume the context is the last "save asset" editor path, which should be set before this is called
 	if(Args._AssetBrowserWindowArgs._AssetBrowserArgs._AdditionalReferencingAssets.Num() == 0)
 	{
-		Args._AssetBrowserWindowArgs._AssetBrowserArgs._AdditionalReferencingAssets = { FAssetData("TmpAsset", FName(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET)), "TmpAsset", UObject::StaticClass()->GetClassPathName()) };  
+		FString PackagePath = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET);
+		FString AssetName = "TmpAsset";
+		FName PackageName = FName(PackagePath + "/" + AssetName);
+		FAssetData PseudoReferencingAsset(PackageName, FName(PackagePath), FName(AssetName), UObject::StaticClass()->GetClassPathName());
+		Args._AssetBrowserWindowArgs._AssetBrowserArgs._AdditionalReferencingAssets = { PseudoReferencingAsset };  
 	}
 	
 	STaggedAssetBrowserWindow::Construct(Args._AssetBrowserWindowArgs, Configuration);
 }
 
-STaggedAssetBrowserCreateAssetWindow::STaggedAssetBrowserCreateAssetWindow()
+bool STaggedAssetBrowserAssetFactoryWindow::CheckValidArguments(const FArguments& InArgs) const
 {
+	if(!ensureMsgf(!InArgs._AssetBrowserWindowArgs._AssetBrowserArgs._OnAssetsActivated.IsBound(), TEXT("OnAssetsActivated should not be bound.")))
+	{
+		return false;
+	}
+
+	if(InArgs._bUseAssetDefinition)
+	{		
+		if(!ensureMsgf(UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(CreatedClass.Get()) != nullptr, TEXT("AssetDefinition should be valid if bUseAssetDefinition is true.")))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
-STaggedAssetBrowserCreateAssetWindow::~STaggedAssetBrowserCreateAssetWindow()
+void STaggedAssetBrowserAssetFactoryWindow::OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationMethod)
 {
-}
-
-void STaggedAssetBrowserCreateAssetWindow::OnAssetsActivatedInternal(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type)
-{
+	// Asset activation will close this window, and resume the factory path to call UFactory::FactoryCreateNew.
+	
+	// If modal, the factory can check this bool for proceeding/canceling right within the ConfigureProperties function after the window closes.
 	bProceedWithAction = true;
+
+	// If non-modal, this will allow the factory to configure its properties based on asset activation.
+	if(AsyncFactoryArguments.IsSet())
+	{
+		AsyncFactoryArguments->OnAssetsActivated.ExecuteIfBound(AssetData, ActivationMethod);
+		AsyncFactoryArguments->OnFactoryConfigurePropertiesComplete.ExecuteIfBound(AsyncFactoryArguments->Factory.Get());
+	}
+	
+	RequestDestroyWindow();
 }
 
-FReply STaggedAssetBrowserCreateAssetWindow::Proceed()
+FReply STaggedAssetBrowserAssetFactoryWindow::Proceed()
 {
-	// The assets don't matter here as the factories making use of this window will retrieve the selected assets afterwards
-	OnAssetsActivated({}, EAssetTypeActivationMethod::Opened);
+	OnAssetsActivated(GetSelectedAssets(), EAssetTypeActivationMethod::Opened);
 	return FReply::Handled();
 }
 
-FReply STaggedAssetBrowserCreateAssetWindow::Cancel()
+FReply STaggedAssetBrowserAssetFactoryWindow::Cancel()
 {
 	bProceedWithAction = false;
+
+	if(AsyncFactoryArguments.IsSet())
+	{
+		AsyncFactoryArguments->OnFactoryConfigurePropertiesCancelled.ExecuteIfBound(AsyncFactoryArguments->Factory.Get());
+	}
+	
 	RequestDestroyWindow();
 	return FReply::Handled();
 }
 
-FText STaggedAssetBrowserCreateAssetWindow::GetAssetTypeName() const
+FText STaggedAssetBrowserAssetFactoryWindow::GetAssetTypeName() const
 {
 	return AssetDefinition.IsValid() ? AssetDefinition->GetAssetDisplayName() : CreatedClass->GetDisplayNameText();
 }
 
-FText STaggedAssetBrowserCreateAssetWindow::GetCreateButtonTooltip() const
+FText STaggedAssetBrowserAssetFactoryWindow::GetCreateButtonTooltip() const
 {
 	return HasSelectedAssets()
 	? FText::FormatOrdered(LOCTEXT("CreateAssetButtonTooltip_Enabled", "Create a new {0} with selected asset {1}"), GetAssetTypeName(), FText::FromName(GetSelectedAssets()[0].AssetName))
 	: FText::FormatOrdered(LOCTEXT("CreateAssetButtonTooltip_Disabled", "Please select an asset as a base for your new effect.{0}"), bAllowEmptyAssetCreation ? LOCTEXT("CreateAssetButtonTooltip_Disabled_AllowsEmptyCreation", " Alternatively, create an empty asset.") : FText::GetEmpty());
 }
 
-TSharedRef<SWidget> STaggedAssetBrowserCreateAssetWindow::CreateFactorySettingsTab()
+TSharedRef<SWidget> STaggedAssetBrowserAssetFactoryWindow::CreateFactorySettingsTab()
 {
 	if(AdditionalFactorySettingsClass.IsValid())
 	{
@@ -167,12 +202,12 @@ TSharedRef<SWidget> STaggedAssetBrowserCreateAssetWindow::CreateFactorySettingsT
 	return SNullWidget::NullWidget;
 }
 
-FString STaggedAssetBrowserCreateAssetWindow::GetReferencerName() const
+FString STaggedAssetBrowserAssetFactoryWindow::GetReferencerName() const
 {
 	return TEXT("STaggedAssetBrowserCreateAsset");
 }
 
-void STaggedAssetBrowserCreateAssetWindow::AddReferencedObjects(FReferenceCollector& Collector)
+void STaggedAssetBrowserAssetFactoryWindow::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	FSlateInvalidationRoot::AddReferencedObjects(Collector);
 	

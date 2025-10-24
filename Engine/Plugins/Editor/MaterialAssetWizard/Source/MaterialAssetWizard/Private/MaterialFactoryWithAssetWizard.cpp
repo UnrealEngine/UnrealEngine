@@ -8,7 +8,7 @@
 #include "Assets/TaggedAssetBrowserConfiguration.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Widgets/STaggedAssetBrowser.h"
-#include "Widgets/STaggedAssetBrowserCreateAssetWindow.h"
+#include "Widgets/STaggedAssetBrowserAssetFactoryWindow.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 
@@ -37,7 +37,7 @@ bool UMaterialFactoryWithAssetWizardBase::ConfigureProperties()
 		AssetBrowserWindowArgs.AssetBrowserArgs(AssetBrowserArgs);
 		AssetBrowserWindowArgs.WindowArgs(WindowArgs);
 		
-		TSharedRef<STaggedAssetBrowserCreateAssetWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserCreateAssetWindow, *ConfigurationAsset, *SupportedClass.Get())
+		TSharedRef<STaggedAssetBrowserAssetFactoryWindow> CreateAssetBrowserWindow = SNew(STaggedAssetBrowserAssetFactoryWindow, *ConfigurationAsset, *SupportedClass.Get())
 			.AssetBrowserWindowArgs(AssetBrowserWindowArgs);
 		
 		FSlateApplication::Get().AddModalWindow(CreateAssetBrowserWindow, ParentWindow);

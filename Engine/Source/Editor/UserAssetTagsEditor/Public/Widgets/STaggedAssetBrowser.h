@@ -105,8 +105,13 @@ public:
 		/** If supplied, determines whether an asset should get a custom tooltip. Requires OnGenerateAssetTooltipWidget to be bound. */
 		SLATE_EVENT(FOnIsAssetValidForCustomToolTip, OnIsAssetValidForCustomToolTip)
 
+		/** Determines the asset selection mode; single asset selection by default. */
 		SLATE_ARGUMENT(ESelectionMode::Type, AssetSelectionMode)
+
+		/** The event that triggers when an asset has been selected. */
 		SLATE_EVENT(FOnAssetSelected, OnAssetSelected)
+
+		/** The event that triggers when an asset has been activated (double clicked, custom buttons to proceed etc.). */
 		SLATE_EVENT(FOnAssetsActivated, OnAssetsActivated)
 		
 		/** An additional widget to attach below the asset browser. */
@@ -304,21 +309,20 @@ public:
 
 	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration);
 
-	UE_API STaggedAssetBrowserWindow();
-	UE_API virtual ~STaggedAssetBrowserWindow() override;
+	STaggedAssetBrowserWindow() {}
+	virtual ~STaggedAssetBrowserWindow() override {}
 	
 	UE_API bool HasSelectedAssets() const;
+	
 	UE_API TArray<FAssetData> GetSelectedAssets() const;
 	
-protected:	
-	UE_API void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationType);
-
+protected:
 	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+	
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	
 protected:
 	TSharedPtr<STaggedAssetBrowser> AssetBrowser;
-private:
-	FOnAssetsActivated OnAssetsActivatedDelegate;
 };
 
 #undef UE_API
