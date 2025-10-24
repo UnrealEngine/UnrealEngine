@@ -2,6 +2,7 @@
 
 #include "SCalibrationDiagnosticsImageViewer.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
+#include "Utils/MetaHumanCalibrationFrameResolver.h"
 
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -61,13 +62,18 @@ void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 	{
 		FMetaHumanCalibrationDiagnosticsCommands::Register();
 
+		TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(CaptureData.Get());
+		check(ResolverOpt.IsSet());
+
+		FMetaHumanCalibrationFrameResolver Resolver = MoveTemp(ResolverOpt.GetValue());
 		for (int32 Index = 0; Index < UE::MetaHuman::Private::ExpectedNumberOfCameras; ++Index)
 		{
-			TArray<FString> ImagePaths = UE::MetaHuman::Image::GetImagePaths(CaptureData->ImageSequences[Index]);
+			TArray<FString> CameraImagePaths;
+			Resolver.GetFramePathsForCameraIndex(Index, CameraImagePaths);
 
 			TSharedPtr<SMetaHumanCalibrationSingleImageViewer> CameraImageViewer =
 				SNew(SMetaHumanCalibrationSingleImageViewer)
-				.Images(MoveTemp(ImagePaths))
+				.Images(MoveTemp(CameraImagePaths))
 				.OnAddOverlays(this, &SCalibrationDiagnosticsImageViewer::OnAddOverlays, Index)
 				.OnImageClick(this, &SCalibrationDiagnosticsImageViewer::OnImageClicked, Index);
 

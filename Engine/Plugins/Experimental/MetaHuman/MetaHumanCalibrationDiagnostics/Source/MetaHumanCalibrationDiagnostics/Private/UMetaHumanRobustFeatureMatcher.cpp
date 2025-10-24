@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 
 #include "Utils/MetaHumanCalibrationUtils.h"
+#include "Utils/MetaHumanCalibrationFrameResolver.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanRobustFeatureMatcher, Log, All);
 
@@ -80,10 +81,18 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 		return false;
 	};
 
+	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(InCaptureData);
+	check(ResolverOpt.IsSet());
+
+	FMetaHumanCalibrationFrameResolver Resolver = MoveTemp(ResolverOpt.GetValue());
+	if (!Resolver.HasFrames())
+	{
+		UE_LOG(LogMetaHumanRobustFeatureMatcher, Error, TEXT("No matching frames found."));
+		return false;
+	}
+
 	FIntVector2 ImageDimensions(0);
-
 	static constexpr int32 ExpectedNumberOfCameras = 2;
-
 	for (int32 Index = 0; Index < ExpectedNumberOfCameras; ++Index)
 	{
 		UImgMediaSource* View = InCaptureData->ImageSequences[Index];
@@ -91,16 +100,8 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 		int32 NumberOfImages = 0;
 		FImageSequenceUtils::GetImageSequenceInfoFromAsset(View, ImageDimensions, NumberOfImages);
 
-		FString FullPath;
-		TArray<FString> FileNames;
-		FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(View, FullPath, FileNames);
-
 		TArray<FString>& ImagePath = StereoPairImagePaths.Add(View->GetName());
-
-		for (const FString& FileName : FileNames)
-		{
-			ImagePath.Add(FullPath / FileName);
-		}
+		Resolver.GetFramePathsForCameraIndex(Index, ImagePath);
 
 		FeatureMatcher->AddCamera(Calibrations[Index].CameraId, ImageDimensions.X, ImageDimensions.Y);
 	}
