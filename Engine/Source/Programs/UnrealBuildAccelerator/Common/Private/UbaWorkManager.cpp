@@ -68,6 +68,114 @@ namespace uba
 		m_workTracker = workTracker;
 	}
 
+	WorkQueue::~WorkQueue()
+	{
+		for (u32 i=0; i != sizeof_array(first); ++i)
+		{
+			Work* w = first[i];
+			while (w)
+			{
+				Work* n = w->next;
+				delete w;
+				w = n;
+			}
+		}
+	}
+
+	void WorkQueue::Enqueue(const WorkFunction& func, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck, bool trackWork)
+	{
+		UBA_ASSERT(*desc);
+		SCOPED_FUTEX(lock, lk);
+		for (u32 i = 0; i != count; ++i)
+		{
+			Work* work;
+			if (free)
+			{
+				work = free;
+				free = free->next;
+			}
+			else
+				work = new Work();
+		
+			work->next = nullptr;
+			work->func = func;
+			work->bottleneck = bottleneck;
+			if (trackWork)
+				work->desc = desc;
+
+			Work*& l = last[priority];
+
+			if (!l)
+			{
+				l = work;
+				first[priority] = work;
+			}
+			else
+			{
+				l->next = work;
+				l = work;
+			}
+		}
+	}
+
+	bool WorkQueue::Dequeue(Work& out)
+	{
+		SCOPED_FUTEX(lock, l);
+		return DequeueNoLock(out);
+	}
+
+	bool WorkQueue::IsEmpty()
+	{
+		SCOPED_FUTEX(lock, l);
+		return IsEmptyNoLock();
+	}
+
+	bool WorkQueue::DequeueNoLock(Work& out)
+	{
+		for (u32 i=0; i != sizeof_array(first); ++i)
+		{
+			Work* p = nullptr;
+			Work* w = first[i];
+			while (w)
+			{
+				if (w->bottleneck && !w->bottleneck->TryEnter())
+				{
+					p = w;
+					w = w->next;
+					continue;
+				}
+
+				if (!w->next)
+				{
+					last[i] = p;
+				}
+				if (p)
+				{
+					p->next = w->next;
+				}
+				else
+				{
+					first[i] = w->next;
+				}
+
+				w->next = free;
+				free = w;
+				out = *w;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool WorkQueue::IsEmptyNoLock()
+	{
+		for (u32 i=0; i != sizeof_array(first); ++i)
+			if (first[i])
+				return false;
+		return true;
+	}
+
+
 	struct WorkManagerImpl::Worker
 	{
 		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(false)
@@ -89,6 +197,7 @@ namespace uba
 		void ThreadWorker(WorkManagerImpl& manager)
 		{
 			BottleneckTicket ticket;
+			WorkQueue& workQueue = manager.m_workQueue;
 
 			while (true)
 			{
@@ -102,17 +211,7 @@ namespace uba
 					while (true)
 					{
 						Work work;
-						SCOPED_FUTEX(manager.m_workLock, lock);
-						for (auto i=manager.m_work.begin(), e=manager.m_work.end(); i!=e; ++i)
-						{
-							if (i->bottleneck && !i->bottleneck->TryEnter())
-								continue;
-							work = std::move(*i);
-							manager.m_work.erase(i);
-							break;
-						}
-						lock.Leave();
-						if (!work.func)
+						if (!workQueue.Dequeue(work))
 							break;
 
 						#if UBA_TRACK_WORK
@@ -127,8 +226,8 @@ namespace uba
 					}
 
 					SCOPED_FUTEX(manager.m_availableWorkersLock, lock1);
-					SCOPED_FUTEX_READ(manager.m_workLock, lock2);
-					if (!manager.m_work.empty())
+					SCOPED_FUTEX_READ(workQueue.lock, lock2);
+					if (!workQueue.IsEmptyNoLock())
 						continue;
 
 					manager.PushWorkerNoLock(this);
@@ -166,25 +265,7 @@ namespace uba
 
 	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
 	{
-		UBA_ASSERT(*desc);
-		SCOPED_FUTEX(m_workLock, lock);
-		bool trackWork = m_workTracker.load();
-		for (u32 i = 0; i != count; ++i)
-		{
-			if (priority == WorkPriority_High)
-			{
-				m_work.push_front({ work, bottleneck });
-				if (trackWork)
-					m_work.front().desc = desc;
-			}
-			else
-			{
-				m_work.push_back({ work, bottleneck });
-				if (trackWork)
-					m_work.back().desc = desc;
-			}
-		}
-		lock.Leave();
+		m_workQueue.Enqueue(work, count, desc, color, priority, bottleneck, m_workTracker.load());
 
 		SCOPED_FUTEX(m_availableWorkersLock, lock2);
 		while (count--)
@@ -215,13 +296,9 @@ namespace uba
 	{
 		while (count--)
 		{
-			SCOPED_FUTEX(m_workLock, lock);
-			if (m_work.empty())
+			Work work;
+			if (!m_workQueue.Dequeue(work))
 				break;
-			Work work = m_work.front();
-			m_work.pop_front();
-			lock.Leave();
-
 			#if UBA_TRACK_WORK
 			TrackWorkScope tws(*this, work.desc);
 			#else
@@ -238,11 +315,10 @@ namespace uba
 
 		while (true)
 		{
-			SCOPED_FUTEX_READ(m_workLock, lock);
-			bool workEmpty = m_work.empty();
-			lock.Leave();
-			if (workEmpty)
+			SCOPED_FUTEX_READ(m_workQueue.lock, lock);
+			if (m_workQueue.IsEmptyNoLock())
 				break;
+			lock.Leave();
 			if (hasTimedOut())
 				return false;
 			Sleep(5);

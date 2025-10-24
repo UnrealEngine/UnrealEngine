@@ -726,27 +726,15 @@ namespace uba
 
 	void NetworkServer::Worker::DoAdditionalWorkAndSignalAvailable(NetworkServer& server)
 	{
-		auto& additionalWork = server.m_additionalWork;
-		auto& additionalWorkLock = server.m_additionalWorkLock;
+		auto& additionalWorkQueue = server.m_additionalWorkQueue;
 		BottleneckTicket ticket;
 
 		while (true)
 		{
 			while (true)
 			{
-				AdditionalWork work;
-				SCOPED_FUTEX(additionalWorkLock, lock);
-				for (auto i=additionalWork.begin(), e=additionalWork.end(); i!=e; ++i)
-				{
-					if (i->bottleneck && !i->bottleneck->TryEnter())
-						continue;
-					work = std::move(*i);
-					additionalWork.erase(i);
-					break;
-				}
-				lock.Leave();
-
-				if (!work.func)
+				Work work;
+				if (!additionalWorkQueue.Dequeue(work))
 					break;
 
 				#if UBA_TRACK_WORK
@@ -766,10 +754,10 @@ namespace uba
 			// a race where AddWork would not see this thread in the
 			// available list after adding some work.
 			SCOPED_FUTEX(server.m_availableWorkersLock, lock1);
-			SCOPED_FUTEX_READ(additionalWorkLock, lock2);
+			SCOPED_FUTEX_READ(additionalWorkQueue.lock, lock2);
 			// Verify there is not additional work while we hold both lock
 			// and only add ourself as available if no additional work is present.
-			if (!additionalWork.empty())
+			if (!additionalWorkQueue.IsEmptyNoLock())
 				continue;
 			server.PushWorkerNoLock(this);
 			break;
@@ -1053,24 +1041,7 @@ namespace uba
 
 	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
 	{
-		UBA_ASSERT(*desc);
-		SCOPED_FUTEX(m_additionalWorkLock, lock);
-		for (u32 i = 0; i != count; ++i)
-		{
-			if (priority == WorkPriority_High)
-			{
-				m_additionalWork.push_front({ work, bottleneck });
-				if (m_workTracker)
-					m_additionalWork.front().desc = desc;
-			}
-			else
-			{
-				m_additionalWork.push_back({ work, bottleneck });
-				if (m_workTracker)
-					m_additionalWork.back().desc = desc;
-			}
-		}
-		lock.Leave();
+		m_additionalWorkQueue.Enqueue(work, count, desc, color, priority, bottleneck, m_workTracker != nullptr);
 
 		SCOPED_FUTEX(m_availableWorkersLock, lock2);
 		if (!m_workersEnabled)
@@ -1106,9 +1077,7 @@ namespace uba
 
 		while (true)
 		{
-			SCOPED_FUTEX_READ(m_additionalWorkLock, lock1);
-			bool noAdditionalWork = m_additionalWork.empty();
-			lock1.Leave();
+			bool noAdditionalWork = m_additionalWorkQueue.IsEmpty();
 
 			SCOPED_FUTEX_READ(m_availableWorkersLock, lock2);
 			bool noActiveWorkers = !m_firstActiveWorker;
@@ -1204,67 +1173,60 @@ namespace uba
 
 	bool NetworkServer::DoAdditionalWork()
 	{
-		SCOPED_FUTEX(m_additionalWorkLock, lock);
-		if (m_additionalWork.empty())
+		Work work;
+		if (m_additionalWorkQueue.Dequeue(work))
 		{
-			lock.Leave();
-
-			SCOPED_FUTEX(m_availableWorkersLock, lock2);
-			if (m_createdWorkerCount != m_maxWorkerCount)
-				return false;
-			lock2.Leave();
-
-			auto worker = t_worker;
-			if (!worker)
-				return false;
-
-			auto oldContext = worker->m_context;
-			WorkerContext context(*this);
-			worker->m_context = &context;
-
-			PushWorker(worker);
-			bool workAvail = context.workAvailable.IsSet(10);
-			lock2.Enter();
-			if (worker->m_inUse)
-			{
-				lock2.Leave();
-				if (!workAvail)
-					context.workAvailable.IsSet(~0u);
-				worker->Update(context);
-				UBA_ASSERT(worker->m_inUse);
-			}
-			else
-			{
-				// Take worker back from free list
-				if (m_firstAvailableWorker == worker)
-					m_firstAvailableWorker = worker->m_nextWorker;
-				else
-					worker->m_prevWorker->m_nextWorker = worker->m_nextWorker;
-				if (worker->m_nextWorker)
-					worker->m_nextWorker->m_prevWorker = worker->m_prevWorker;
-				worker->m_prevWorker = nullptr;
-				worker->m_nextWorker = m_firstActiveWorker;
-				if (m_firstActiveWorker)
-					m_firstActiveWorker->m_prevWorker = worker;
-				m_firstActiveWorker = worker;
-				worker->m_inUse = true;
-			}
-			
-			worker->m_context = oldContext;
+			#if UBA_TRACK_WORK
+			TrackWorkScope tws(*this, work.desc, ColorWork);
+			#else
+			TrackWorkScope tws;
+			#endif
+			work.func({tws});
 			return true;
 		}
-		AdditionalWork work = std::move(m_additionalWork.front());
-		m_additionalWork.pop_front();
+
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
+		if (m_createdWorkerCount != m_maxWorkerCount)
+			return false;
 		lock.Leave();
 
-		#if UBA_TRACK_WORK
-		TrackWorkScope tws(*this, work.desc, ColorWork);
-		#else
-		TrackWorkScope tws;
-		#endif
+		auto worker = t_worker;
+		if (!worker)
+			return false;
 
-		work.func({tws});
+		auto oldContext = worker->m_context;
+		WorkerContext context(*this);
+		worker->m_context = &context;
 
+		PushWorker(worker);
+		bool workAvail = context.workAvailable.IsSet(10);
+		lock.Enter();
+		if (worker->m_inUse)
+		{
+			lock.Leave();
+			if (!workAvail)
+				context.workAvailable.IsSet(~0u);
+			worker->Update(context);
+			UBA_ASSERT(worker->m_inUse);
+		}
+		else
+		{
+			// Take worker back from free list
+			if (m_firstAvailableWorker == worker)
+				m_firstAvailableWorker = worker->m_nextWorker;
+			else
+				worker->m_prevWorker->m_nextWorker = worker->m_nextWorker;
+			if (worker->m_nextWorker)
+				worker->m_nextWorker->m_prevWorker = worker->m_prevWorker;
+			worker->m_prevWorker = nullptr;
+			worker->m_nextWorker = m_firstActiveWorker;
+			if (m_firstActiveWorker)
+				m_firstActiveWorker->m_prevWorker = worker;
+			m_firstActiveWorker = worker;
+			worker->m_inUse = true;
+		}
+			
+		worker->m_context = oldContext;
 		return true;
 	}
 

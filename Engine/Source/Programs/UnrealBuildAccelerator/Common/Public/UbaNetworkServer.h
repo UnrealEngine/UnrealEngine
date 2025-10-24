@@ -158,9 +158,7 @@ namespace uba
 
 		u32 m_maxWorkerCount = 0;
 
-		Futex m_additionalWorkLock;
-		struct AdditionalWork { WorkFunction func; Bottleneck* bottleneck; TString desc; };
-		List<AdditionalWork> m_additionalWork;
+		WorkQueue m_additionalWorkQueue;
 
 		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;

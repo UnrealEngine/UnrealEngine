@@ -34,17 +34,18 @@ namespace uba
 		Thread* thread = nullptr;
 	};
 
+	using WorkFunction = Function<void(const WorkContext& context)>;
+
 	enum WorkPriority : u8
 	{
-		WorkPriority_Normal,
 		WorkPriority_High,
+		WorkPriority_Normal,
 		WorkPriority_Low,
 	};
 
 	class WorkManager : public WorkTracker
 	{
 	public:
-		using WorkFunction = Function<void(const WorkContext& context)>;
 		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr) = 0;
 		virtual u32 GetWorkerCount() = 0;
 		virtual void DoWork(u32 count = 1) = 0;
@@ -62,6 +63,24 @@ namespace uba
 
 	protected:
 		Atomic<WorkTracker*> m_workTracker;
+	};
+
+	struct Work { WorkFunction func; Bottleneck* bottleneck; TString desc; Work* next; };
+
+	struct WorkQueue
+	{
+		~WorkQueue();
+		void Enqueue(const WorkFunction& func, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck, bool trackWork);
+		bool Dequeue(Work& out);
+		bool IsEmpty();
+
+		bool DequeueNoLock(Work& out);
+		bool IsEmptyNoLock();
+
+		Futex lock;
+		Work* first[3] = { 0 };
+		Work* last[3] = { 0 };
+		Work* free = nullptr;
 	};
 
 
@@ -83,9 +102,7 @@ namespace uba
 		u32 m_maxWorkerCount;
 		TString m_workerDesc;
 		List<Worker> m_workers;
-		struct Work { WorkFunction func; Bottleneck* bottleneck; TString desc; };
-		Futex m_workLock;
-		List<Work> m_work;
+		WorkQueue m_workQueue;
 		Atomic<u32> m_activeWorkerCount;
 
 		Futex m_availableWorkersLock;
