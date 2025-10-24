@@ -4,6 +4,8 @@ using Microsoft.Extensions.ObjectPool;
 using System;
 using System.Collections.Generic;
 
+namespace UnrealBuildTool;
+
 // Usage:
 //
 // using var rented = HashSetPool<string>.Rent(estimate);
