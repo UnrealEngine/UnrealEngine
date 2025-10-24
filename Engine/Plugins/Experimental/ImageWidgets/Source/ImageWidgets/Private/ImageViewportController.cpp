@@ -83,7 +83,7 @@ namespace UE::ImageWidgets
 	FImageViewportController::FImageViewportController(const EZoomMode DefaultZoomMode)
 		: DefaultZoomMode(DefaultZoomMode)
 	{
-		Reset({0, 0}, {0, 0});
+		Reset(FIntPoint::ZeroValue, FVector2d::Zero());
 	}
 
 	void FImageViewportController::Pan(const FVector2d ViewportDeltaWithDPIScaling)
