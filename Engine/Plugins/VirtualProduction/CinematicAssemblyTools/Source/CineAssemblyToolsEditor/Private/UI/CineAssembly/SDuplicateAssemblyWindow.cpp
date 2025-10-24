@@ -14,7 +14,7 @@
 #include "ObjectTools.h"
 #include "SCineAssemblyConfigPanel.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "STemplateStringEditableTextBox.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -144,25 +144,6 @@ TSharedRef<SWidget> SDuplicateAssemblyWindow::MakeSubsequencesPanel()
 		});
 
 	TSharedRef<SWidget> PathPicker = ContentBrowserModule.Get().CreatePathPicker(PathPickerConfig);
-
-	// Register a Slate timer that runs at a set frequency to evaluate all of the tokens in the tree view.
-	// This will automatically be unregistered when this window is destroyed.
-	constexpr float TimerFrequency = 1.0f;
-	RegisterActiveTimer(TimerFrequency, FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
-		{
-			for (TSharedPtr<FSequenceTreeItem>& Item : TreeItems)
-			{
-				ResolveSubsequenceNameRecursive(Item);
-			}
-
-			return EActiveTimerReturnType::Continue;
-		}));
-
-	// Resolve the subsequence names once, immediately, so they appear correctly when the window first opens
-	for (TSharedPtr<FSequenceTreeItem>& Item : TreeItems)
-	{
-		ResolveSubsequenceNameRecursive(Item);
-	}
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
@@ -317,7 +298,7 @@ FReply SDuplicateAssemblyWindow::OnCancelClicked()
 
 TSharedRef<ITableRow> SDuplicateAssemblyWindow::OnGenerateTreeRow(TSharedPtr<FSequenceTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SSubsequenceDuplicationRow, OwnerTable, TreeItem);
+	return SNew(SSubsequenceDuplicationRow, OwnerTable, TreeItem, DuplicateAssembly.Get());
 }
 
 void SDuplicateAssemblyWindow::OnGetChildren(TSharedPtr<FSequenceTreeItem> TreeItem, TArray<TSharedPtr<FSequenceTreeItem>>& OutNodes)
@@ -539,18 +520,6 @@ void SDuplicateAssemblyWindow::BuildDuplicationMapRecursive(const TSharedPtr<FSe
 	}
 }
 
-void SDuplicateAssemblyWindow::ResolveSubsequenceNameRecursive(TSharedPtr<FSequenceTreeItem> InItem)
-{
-	// Evaluate the token template string for this tree item
-	FSubsequenceDuplicationData& DuplicationData = InItem->DuplicationData;
-	DuplicationData.SubsequenceName.Resolved = UCineAssemblyNamingTokens::GetResolvedText(DuplicationData.SubsequenceName.Template, DuplicateAssembly.Get());
-
-	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
-	{
-		ResolveSubsequenceNameRecursive(Child);
-	}
-}
-
 void SDuplicateAssemblyWindow::ExpandTreeItem(TSharedPtr<FSequenceTreeItem> InItem) const
 {
 	TreeView->SetItemExpansion(InItem, true);
@@ -603,9 +572,14 @@ ECineAssemblyDuplicationMode SDuplicateAssemblyWindow::GetDuplicationPreference(
 	return ECineAssemblyDuplicationMode::DuplicateOriginal;
 }
 
-void SSubsequenceDuplicationRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FSequenceTreeItem>& InTreeItem)
+void SSubsequenceDuplicationRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FSequenceTreeItem>& InTreeItem, UCineAssembly* DuplicateAssembly)
 {
 	TreeItem = InTreeItem;
+
+	NamingTokenContext = TStrongObjectPtr<UCineAssemblyNamingTokensContext>(NewObject<UCineAssemblyNamingTokensContext>());
+	NamingTokenContext->Assembly = DuplicateAssembly;
+
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
 	FSuperRowType::FArguments StyleArguments = FSuperRowType::FArguments()
 		.Padding(FMargin(4.0f, 8.0f))
@@ -715,9 +689,18 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicateNameWidget()
 		.FillWidth(1.0f)
 		.Padding(10.0f, 0.0f, 16.0f, 0.0f)
 		[
-			// TODO: STemplateStringEditableTextBox does not currently support input validation because SMultiLineEditableText does not support it.
-			// Once we add support to that widget, add some input validation here to ensure that the input is a valid object name
-			SNew(STemplateStringEditableTextBox)
+			SNew(SNamingTokensEditableTextBox)
+				.Contexts({ NamingTokenContext.Get() })
+				.FilterArgs(FilterArgs)
+				.EvaluationFrequency(1.0f)
+				.IsReadOnly_Lambda([this]()
+					{
+						return TreeItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal;
+					})
+				.Visibility_Lambda([this]()
+					{
+						return (TreeItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::Remove) ? EVisibility::Visible : EVisibility::Hidden;
+					})
 				.Text_Lambda([this]()
 					{
 						if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
@@ -727,24 +710,10 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicateNameWidget()
 						}
 						return TreeItem->Subsequence->GetDisplayName();
 					})
-				.ResolvedText_Lambda([this]()
-					{
-						if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
-						{
-							const FString SubsequenceName = FPaths::GetBaseFilename(TreeItem->DuplicationData.SubsequenceName.Resolved.ToString());
-							return FText::FromString(SubsequenceName);
-						}
-						return TreeItem->Subsequence->GetDisplayName();
-					})
 				.OnTextCommitted(this, &SSubsequenceDuplicationRow::OnSubsequenceNameCommitted)
-				.IsReadOnly_Lambda([this]()
-					{
-						return TreeItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::DuplicateOriginal;
-					})
-				.Visibility_Lambda([this]()
-					{
-						return (TreeItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::Remove) ? EVisibility::Visible : EVisibility::Hidden;
-					})
+				.OnTokenizedTextEvaluated(this, &SSubsequenceDuplicationRow::OnSubsequenceTokenTextEvaluated)
+				.OnValidateTokenizedText(this, &SSubsequenceDuplicationRow::ValidateSubsequenceName)
+				.OnValidateResolvedText(this, &SSubsequenceDuplicationRow::ValidateSubsequenceName)
 		];
 }
 
@@ -778,9 +747,41 @@ void SSubsequenceDuplicationRow::SetDuplicationModeRecursive(TSharedPtr<FSequenc
 
 void SSubsequenceDuplicationRow::OnSubsequenceNameCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
-	const FString OldPath = TreeItem->DuplicationData.SubsequenceName.Template;
-	const FString NewPath = FPaths::GetPath(OldPath) / InText.ToString();
-	TreeItem->DuplicationData.SubsequenceName.Template = NewPath;
+	if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
+	{
+		const FString OldPath = TreeItem->DuplicationData.SubsequenceName.Template;
+		const FString NewPath = FPaths::GetPath(OldPath) / InText.ToString();
+		TreeItem->DuplicationData.SubsequenceName.Template = NewPath;
+	}
+}
+
+void SSubsequenceDuplicationRow::OnSubsequenceTokenTextEvaluated(const FText& InText)
+{
+	if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
+	{
+		const FString OldPath = TreeItem->DuplicationData.SubsequenceName.Template;
+		const FString NewPath = FPaths::GetPath(OldPath) / InText.ToString();
+		TreeItem->DuplicationData.SubsequenceName.Resolved = FText::FromString(NewPath);
+	}
+}
+
+bool SSubsequenceDuplicationRow::ValidateSubsequenceName(const FText& InText, FText& OutErrorMessage) const
+{
+	// Ensure that the name does not contain any characters that would be invalid for an asset name
+	// This matches the validation that would happen if the user was renaming an asset in the content browser
+	FString InvalidCharacters = INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS;
+
+	// These characters are actually valid, because we want to support naming tokens
+	InvalidCharacters = InvalidCharacters.Replace(TEXT("{}"), TEXT(""));
+	InvalidCharacters = InvalidCharacters.Replace(TEXT(":"), TEXT(""));
+
+	const FString PotentialName = InText.ToString();
+	if (!FName::IsValidXName(PotentialName, InvalidCharacters, &OutErrorMessage))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

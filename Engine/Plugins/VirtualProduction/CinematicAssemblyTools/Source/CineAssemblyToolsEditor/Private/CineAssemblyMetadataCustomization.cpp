@@ -6,11 +6,12 @@
 #include "Algo/IndexOf.h"
 #include "CineAssembly.h"
 #include "CineAssemblyNamingTokens.h"
+#include "CineAssemblyToolsStyle.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "PropertyCustomizationHelpers.h"
-#include "STemplateStringEditableTextBox.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -74,17 +75,12 @@ TSharedRef<SWidget> FCineAssemblyMetadataCustomization::MakeStringDefaultValueWi
 
 	StringValueWidget->AddSlot(EvalTrueIndex)
 		[
-			SNew(STemplateStringEditableTextBox)
+			SNew(SNamingTokensEditableTextBox)
 				.AllowMultiLine(true)
+				.Style(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBox")
+				.ArgumentStyle(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBoxArguments")
+				.ShouldEvaluateTokens(false)
 				.Text_Lambda([&MetadataDesc]() -> FText
-					{
-						if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
-						{
-							return FText::FromString(*Value);
-						}
-						return FText::GetEmpty();
-					})
-				.ResolvedText_Lambda([&MetadataDesc]()
 					{
 						if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
 						{

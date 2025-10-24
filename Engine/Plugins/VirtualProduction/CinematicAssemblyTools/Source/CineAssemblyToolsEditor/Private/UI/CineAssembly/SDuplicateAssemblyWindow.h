@@ -5,7 +5,9 @@
 #include "Widgets/SWindow.h"
 
 #include "CineAssembly.h"
+#include "CineAssemblyNamingTokens.h"
 #include "MovieSceneSequence.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Widgets/Views/STreeView.h"
 
 class UMovieSceneFolder;
@@ -55,7 +57,7 @@ public:
 	SLATE_BEGIN_ARGS(SSubsequenceDuplicationRow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FSequenceTreeItem>& InTreeItem);
+	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FSequenceTreeItem>& InTreeItem, UCineAssembly* DuplicateAssembly);
 
 	/** Creates the widget for this row for the specified column */
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
@@ -69,8 +71,14 @@ private:
 	/** Updates the duplication mode for the input tree item, and potentially its children */
 	void SetDuplicationModeRecursive(TSharedPtr<FSequenceTreeItem> InItem, ECineAssemblyDuplicationMode Mode);
 
-	/** Updates the subsequence name associated with this tree row */
+	/** Updates the subsequence template name associated with this tree row */
 	void OnSubsequenceNameCommitted(const FText& InText, ETextCommit::Type InCommitType);
+
+	/** Updates the subsequence resolved name after the token text was evaluated */
+	void OnSubsequenceTokenTextEvaluated(const FText& InText);
+
+	/** Validates the user input text for the subsequence name */
+	bool ValidateSubsequenceName(const FText& InText, FText& OutErrorMessage) const;
 
 	/** Get the display name of the input duplication mode */
 	FText GetDuplicationModeDisplayName(ECineAssemblyDuplicationMode DuplicationMode) const;
@@ -78,6 +86,12 @@ private:
 private:
 	/** The tree view item displayed by this row widget */
 	TSharedPtr<FSequenceTreeItem> TreeItem;
+
+	/** Naming Token Context object, with a pointer to the duplicate assembly */
+	TStrongObjectPtr<UCineAssemblyNamingTokensContext> NamingTokenContext;
+
+	/** Naming Token filter properties */
+	FNamingTokenFilterArgs FilterArgs;
 };
 
 /** A window to configure how a Cine Assembly asset should be duplicated */
@@ -129,9 +143,6 @@ private:
 
 	/** Converts the subsequence tree into a map of subsequences to their associated duplication data */
 	void BuildDuplicationMapRecursive(const TSharedPtr<FSequenceTreeItem> InTreeItem);
-
-	/** Resolves any tokens present in the subsequence name of the input tree item, then resolves its children */
-	void ResolveSubsequenceNameRecursive(TSharedPtr<FSequenceTreeItem> InTreeItem);
 
 	/** Expands the input item in the subsequence tree view */
 	void ExpandTreeItem(TSharedPtr<FSequenceTreeItem> InTreeItem) const;

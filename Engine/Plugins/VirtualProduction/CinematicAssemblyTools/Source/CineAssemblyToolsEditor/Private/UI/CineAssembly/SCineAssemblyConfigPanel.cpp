@@ -3,12 +3,11 @@
 #include "SCineAssemblyConfigPanel.h"
 
 #include "AssetToolsModule.h"
-#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsStyle.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "STemplateStringEditableTextBox.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 
 #define LOCTEXT_NAMESPACE "SCineAssemblyConfigPanel"
@@ -32,6 +31,11 @@ void SCineAssemblyConfigPanel::Construct(const FArguments& InArgs, UCineAssembly
 		DetailsView->SetIsCustomRowVisibleDelegate(FIsCustomRowVisible::CreateSP(this, &SCineAssemblyConfigPanel::IsCustomRowVisible));
 		DetailsView->SetObject(CineAssemblyToConfigure, true);
 	}
+
+	NamingTokenContext = TStrongObjectPtr<UCineAssemblyNamingTokensContext>(NewObject<UCineAssemblyNamingTokensContext>());
+	NamingTokenContext->Assembly = InAssembly;
+
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
 		ChildSlot
 		[
@@ -88,22 +92,24 @@ void SCineAssemblyConfigPanel::Construct(const FArguments& InArgs, UCineAssembly
 								.FillWidth(1.0f)
 								.VAlign(VAlign_Center)
 								[
-									SNew(STemplateStringEditableTextBox)
-										.Text_Lambda([this]() -> FText
-											{
-												return FText::FromString(CineAssemblyToConfigure->AssemblyName.Template);
-											})
-										.ResolvedText_Lambda([this]()
-											{
-												EvaluateTokenString(CineAssemblyToConfigure->AssemblyName);
-												return CineAssemblyToConfigure->AssemblyName.Resolved;
-											})
-										.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
-											{
-												CineAssemblyToConfigure->Modify();
-												CineAssemblyToConfigure->AssemblyName.Template = InText.ToString();
-											})
+									SNew(SNamingTokensEditableTextBox)
+										.Contexts({ NamingTokenContext.Get() })
+										.FilterArgs(FilterArgs)
+										.EvaluationFrequency(1.0f)
 										.OnValidateTokenizedText(this, &SCineAssemblyConfigPanel::ValidateAssemblyName)
+										.OnValidateResolvedText(this, &SCineAssemblyConfigPanel::ValidateAssemblyName)
+										.Text_Lambda([&Assembly = CineAssemblyToConfigure]() -> FText
+											{
+												return FText::FromString(Assembly->AssemblyName.Template);
+											})
+										.OnTextCommitted_Lambda([&Assembly = CineAssemblyToConfigure](const FText& InText, ETextCommit::Type InCommitType)
+											{
+												Assembly->AssemblyName.Template = InText.ToString();
+											})
+										.OnTokenizedTextEvaluated_Lambda([&Assembly = CineAssemblyToConfigure](const FText& InText)
+											{
+												Assembly->AssemblyName.Resolved = InText;
+											})
 								]
 						]
 				]
@@ -143,16 +149,6 @@ void SCineAssemblyConfigPanel::Refresh()
 
 	// Recreate the hierarchy tree items based on the selected schema
 	PopulateHierarchyTree();
-}
-
-void SCineAssemblyConfigPanel::EvaluateTokenString(FTemplateString& StringToEvaluate)
-{
-	FDateTime CurrentTime = FDateTime::Now();
-	if ((CurrentTime - LastTokenUpdateTime).GetSeconds() >= 1.0f)
-	{
-		StringToEvaluate.Resolved = UCineAssemblyNamingTokens::GetResolvedText(StringToEvaluate.Template, CineAssemblyToConfigure);
-		LastTokenUpdateTime = CurrentTime;
-	}
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeDetailsWidget()
@@ -287,17 +283,6 @@ TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeHierarchyWidget()
 
 	PopulateHierarchyTree();
 
-	// Register a Slate timer that runs at a set frequency to evaluate all of the tokens in the tree view.
-	// This will automatically be unregistered when this window is destroyed.
-	constexpr float TimerFrequency = 1.0f;
-	RegisterActiveTimer(TimerFrequency, FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
-		{
-			EvaluateHierarchyTokensRecursive(RootItem);
-			HierarchyTreeView->RequestTreeRefresh();
-
-			return EActiveTimerReturnType::Continue;
-		}));
-
 	return SNew(SVerticalBox)
 
 		+ SVerticalBox::Slot()
@@ -380,38 +365,10 @@ void SCineAssemblyConfigPanel::PopulateHierarchyTree()
 
 			ParentItem->ChildAssets.Add(NewItem);
 		}
-
-		EvaluateHierarchyTokensRecursive(RootItem);
 	}
 
 	HierarchyTreeView->RequestTreeRefresh();
 	ExpandTreeRecursive(RootItem);
-}
-
-void SCineAssemblyConfigPanel::EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem)
-{
-	// Evaluate the token template string for this tree item
-	TreeItem->Path.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TreeItem->Path.Template, CineAssemblyToConfigure);
-	if (TreeItem->Path.Resolved.IsEmpty())
-	{
-		TreeItem->Path.Resolved = FText::FromString(TreeItem->Path.Template);
-	}
-
-	// Evaluate the tokens for all of the child assets, then resort them alphabetically based on the resolved paths
-	for (const TSharedPtr<FHierarchyTreeItem>& Asset : TreeItem->ChildAssets)
-	{
-		EvaluateHierarchyTokensRecursive(Asset);
-	}
-
-	TreeItem->ChildAssets.Sort([](const TSharedPtr<FHierarchyTreeItem>& A, const TSharedPtr<FHierarchyTreeItem>& B) { return A->Path.Resolved.ToString() < B->Path.Resolved.ToString(); });
-
-	// Evaluate the tokens for all of the child folders, then resort them alphabetically based on the resolved paths
-	for (const TSharedPtr<FHierarchyTreeItem>& Child : TreeItem->ChildFolders)
-	{
-		EvaluateHierarchyTokensRecursive(Child);
-	}
-
-	TreeItem->ChildFolders.Sort([](const TSharedPtr<FHierarchyTreeItem>& A, const TSharedPtr<FHierarchyTreeItem>& B) { return A->Path.Resolved.ToString() < B->Path.Resolved.ToString(); });
 }
 
 void SCineAssemblyConfigPanel::ExpandTreeRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem) const
@@ -477,10 +434,23 @@ TSharedRef<ITableRow> SCineAssemblyConfigPanel::OnGenerateTreeRow(TSharedPtr<FHi
 			+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
 				[
-					SNew(STextBlock)
+					SNew(SNamingTokensEditableTextBox)
+						.Contexts({ NamingTokenContext.Get() })
+						.FilterArgs(FilterArgs)
+						.EvaluationFrequency(1.0f)
+						.IsReadOnly(true)
+						.DisplayBorderImage(false)
+						.DisplayTokenIcon(false)
 						.Text_Lambda([this, TreeItem]() -> FText
 							{
-								return (TreeItem == RootItem) ? LOCTEXT("RootPathName", "Root Folder") : FText::FromString(FPaths::GetPathLeaf(TreeItem->Path.Resolved.ToString()));
+								return (TreeItem == RootItem) ? LOCTEXT("RootPathName", "Root Folder") : FText::FromString(FPaths::GetPathLeaf(TreeItem->Path.Template));
+							})
+						.OnTokenizedTextEvaluated_Lambda([this, TreeItem](const FText& InText)
+							{
+								if (TreeItem != RootItem)
+								{
+									TreeItem->Path.Resolved = InText;
+								}
 							})
 				]
 		];

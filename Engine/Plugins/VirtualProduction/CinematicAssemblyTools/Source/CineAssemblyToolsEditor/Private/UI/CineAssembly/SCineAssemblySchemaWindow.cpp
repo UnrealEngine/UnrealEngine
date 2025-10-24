@@ -739,16 +739,18 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateAssetRow(TSharedPtr<F
 		.ToolTipText(LOCTEXT("AssetRowTooltip", "Set the name and template subsequence (optional) for this subsequence, then add it to the content tree on the right."));
 
 	// Store a reference to the editable textblock in the row to easily set it to edit mode for renaming
-	Row->TextBlock = SNew(SInlineEditableTextBlock)
-		.Text_Lambda([InItem]() 
+	Row->TextBlock = SNew(SNamingTokensEditableTextBox)
+		.SupportInlineEdit(true)
+		.ShouldEvaluateTokens(false)
+		.Text_Lambda([InItem]()
 		{ 
 			return FText::FromString(InItem->Name); 
 		})
-		.OnVerifyTextChanged(this, &SCineAssemblySchemaWindow::ValidateAssetName)
-		.OnTextCommitted_Lambda([this, InItem](const FText& InText, ETextCommit::Type InCommitType) 
-		{ 
+		.OnTextCommitted_Lambda([this, InItem](const FText& InText, ETextCommit::Type InCommitType)
+		{
 			InItem->Name = InText.ToString();
-		});
+		})
+		.OnValidateTokenizedText(this, &SCineAssemblySchemaWindow::ValidateAssetName);
 
 	Row->SetContent(SNew(SBorder)
 		.Padding(8.0f)
@@ -890,9 +892,11 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateTreeRow(TSharedPtr<FS
 		Icon->SetColorAndOpacity(FLinearColor::White);
 	}
 
+	const bool bIsRootItem = (TreeItem == RootItem);
+
 	return SNew(STableRow<TSharedPtr<FSchemaTreeItem>>, OwnerTable)
 		.ShowSelection(true)
-		.Padding(FMargin(8.0f, 2.0f, 8.0f, 0.0f))
+		.Padding(FMargin(8.0f, 0.0f, 8.0f, 0.0f))
 		.OnCanAcceptDrop_Lambda([](const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FSchemaTreeItem> InItem)
 			{
 				// Only folder items can accept drops, and only onto to th item (not above or below)
@@ -915,16 +919,19 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateTreeRow(TSharedPtr<FS
 			+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
 				[
-					SAssignNew(TreeItem->NameWidget, SInlineEditableTextBlock)
+					SAssignNew(TreeItem->NameWidget, SNamingTokensEditableTextBox)
+						.SupportInlineEdit(true)
+						.ShouldEvaluateTokens(false)
+						.TextBoxPadding(FMargin(4, 2, 0, 2))
+						.IsReadOnly(bIsRootItem)
+						.DisplayTokenIcon(false)
+						.DisplayBorderImage(false)
+						.DisplayErrorMessage(!bIsRootItem)
 						.Text_Lambda([this, TreeItem]() -> FText
 							{
 								return (TreeItem == RootItem) ? LOCTEXT("RootPathName", "Root Folder") : FText::FromString(FPaths::GetPathLeaf(TreeItem->Path));
 							})
-						.IsReadOnly_Lambda([this, TreeItem]() -> bool
-							{
-								return (TreeItem == RootItem);
-							})
-						.OnVerifyTextChanged_Lambda([this, TreeItem](const FText& InText, FText& OutErrorMessage) -> bool
+						.OnValidateTokenizedText_Lambda([this, TreeItem](const FText& InText, FText& OutErrorMessage) -> bool
 							{
 								if (TreeItem->Type == FSchemaTreeItem::EItemType::Folder)
 								{
@@ -971,7 +978,6 @@ void SCineAssemblySchemaWindow::OnTreeItemsRebuilt()
 	// Upon regenerating the tree view, allow the user to immediately interact with the name widget of the newly added folder in order to rename it
 	if (MostRecentlyAddedItem && MostRecentlyAddedItem->NameWidget)
 	{
-		FSlateApplication::Get().SetKeyboardFocus(MostRecentlyAddedItem->NameWidget.ToSharedRef());
 		MostRecentlyAddedItem->NameWidget->EnterEditingMode();
 		MostRecentlyAddedItem.Reset();
 	}
@@ -1009,7 +1015,6 @@ TSharedPtr<SWidget> SCineAssemblySchemaWindow::MakeContentTreeContextMenu()
 				FUIAction(
 					FExecuteAction::CreateLambda([SelectedTreeItem]()
 						{
-							FSlateApplication::Get().SetKeyboardFocus(SelectedTreeItem->NameWidget.ToSharedRef());
 							SelectedTreeItem->NameWidget->EnterEditingMode();
 						})),
 				NAME_None,
@@ -1037,9 +1042,8 @@ void SCineAssemblySchemaWindow::OnTreeViewDoubleClick(TSharedPtr<FSchemaTreeItem
 	// Get the row for the input item and put its textblock in edit mode so the user can rename the item
 	if (TreeItem && TreeItem->NameWidget)
 	{
-		if (TreeItem != TopLevelAssemblyItem)
+		if (TreeItem != RootItem && TreeItem != TopLevelAssemblyItem)
 		{
-			FSlateApplication::Get().SetKeyboardFocus(TreeItem->NameWidget.ToSharedRef());
 			TreeItem->NameWidget->EnterEditingMode();
 		}
 	}
@@ -1207,7 +1211,6 @@ void SCineAssemblySchemaWindow::EnterEditMode(TSharedPtr<FSchemaAssetParameters>
 	{
 		if (Widget->TextBlock)
 		{
-			FSlateApplication::Get().SetKeyboardFocus(Widget->TextBlock.ToSharedRef());
 			Widget->TextBlock->EnterEditingMode();
 		}
 	}

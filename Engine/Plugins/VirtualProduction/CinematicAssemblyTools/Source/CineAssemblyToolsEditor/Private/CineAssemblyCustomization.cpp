@@ -13,6 +13,7 @@
 #include "MovieSceneMetaData.h"
 #include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "STemplateStringEditableTextBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -42,6 +43,11 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 	CustomizedCineAssembly = Cast<UCineAssembly>(CustomizedObjects[0]);
 
 	LeadingZeroTypeInterface = MakeShared<FLeadingZeroNumericTypeInterface>();
+
+	NamingTokenContext = TStrongObjectPtr<UCineAssemblyNamingTokensContext>(NewObject<UCineAssemblyNamingTokensContext>());
+	NamingTokenContext->Assembly = CustomizedCineAssembly;
+
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
 
 	CustomizeDefaultCategory(DetailBuilder);
 	CustomizeMetadataCategory(DetailBuilder);
@@ -337,10 +343,22 @@ void FCineAssemblyCustomization::CustomizeSubsequenceCategory(IDetailLayoutBuild
 			.ValueContent()
 			.HAlign(HAlign_Fill)
 			[
-				SNew(STemplateStringEditableTextBox)
-					.Text_Raw(this, &FCineAssemblyCustomization::GetTemplateText, Index)
-					.ResolvedText_Lambda([this, Index]() { return GetResolvedText(Index); })
-					.OnTextCommitted_Raw(this, &FCineAssemblyCustomization::OnTemplateTextCommitted, Index)
+				SNew(SNamingTokensEditableTextBox)
+					.Contexts({ NamingTokenContext.Get() })
+					.FilterArgs(FilterArgs)
+					.EvaluationFrequency(1.0f)
+					.Text_Lambda([this, Index]()
+						{
+							return GetSubAssemblyTemplateName(Index);
+						})
+					.OnTextCommitted_Lambda([this, Index](const FText& InText, ETextCommit::Type InCommitType)
+						{
+							SetSubAssemblyTemplateName(Index, InText, ETemplateStringType::Template);
+						})
+					.OnTokenizedTextEvaluated_Lambda([this, Index](const FText& InText)
+						{
+							SetSubAssemblyTemplateName(Index, InText, ETemplateStringType::Resolved);
+						})
 			];
 	}
 }
@@ -369,49 +387,23 @@ TSharedRef<SWidget> FCineAssemblyCustomization::MakeStringValueWidget(const FAss
 	}
 	else
 	{
-		StringValueWidget = SNew(STemplateStringEditableTextBox)
+		StringValueWidget = SNew(SNamingTokensEditableTextBox)
 			.AllowMultiLine(true)
-			.Text_Lambda([this, MetadataDesc]() -> FText
+			.Contexts({ NamingTokenContext.Get() })
+			.FilterArgs(FilterArgs)
+			.EvaluationFrequency(1.0f)
+			.Text_Lambda([this, &MetadataDesc]() -> FText
 				{
-					FTemplateString Value;
-					if (!CustomizedCineAssembly->GetMetadataAsTokenString(MetadataDesc.Key, Value))
-					{
-						Value.Template = MetadataDesc.DefaultValue.Get<FString>();
-					}
-					return FText::FromString(Value.Template);
+					return GetMetadataTokenStringValue(MetadataDesc.Key);
 				})
-			.ResolvedText_Lambda([this, MetadataDesc]()
+			.OnTextCommitted_Lambda([this, &MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
 				{
-					FString Value;
-					if (!CustomizedCineAssembly->GetMetadataAsString(MetadataDesc.Key, Value))
-					{
-						return FText::GetEmpty();
-					}
-					return FText::FromString(Value);
+					SetMetadataTokenStringValue(MetadataDesc.Key, InText, ETemplateStringType::Template);
 				})
-			.OnTextCommitted_Lambda([this, MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
+			.OnTokenizedTextEvaluated_Lambda([this, &MetadataDesc](const FText& InText)
 				{
-					FTemplateString TemplateString;
-					CustomizedCineAssembly->GetMetadataAsTokenString(MetadataDesc.Key, TemplateString);
-					TemplateString.Template = InText.ToString();
-					CustomizedCineAssembly->SetMetadataAsTokenString(MetadataDesc.Key, TemplateString);
+					SetMetadataTokenStringValue(MetadataDesc.Key, InText, ETemplateStringType::Resolved);
 				});
-
-		constexpr float TimerFrequency = 1.0f;
-		StringValueWidget->RegisterActiveTimer(TimerFrequency, FWidgetActiveTimerDelegate::CreateLambda([this, MetadataDesc](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
-			{
-				FTemplateString Value;
-				if (!CustomizedCineAssembly->GetMetadataAsTokenString(MetadataDesc.Key, Value))
-				{
-					Value.Template = MetadataDesc.DefaultValue.Get<FString>();
-				}
-
-				EvaluateTokenString(Value);
-				CustomizedCineAssembly->SetMetadataAsTokenString(MetadataDesc.Key, Value);
-
-				return EActiveTimerReturnType::Continue;
-			}));
-
 	}
 
 	return StringValueWidget.ToSharedRef();
@@ -460,67 +452,6 @@ void FCineAssemblyCustomization::SubAssemblyCheckStateChanged(ECheckBoxState Che
 	}
 }
 
-FText FCineAssemblyCustomization::GetTemplateText(int32 Index) const
-{
-	if (SubAssemblyNames.IsValidIndex(Index))
-	{
-		const FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
-		return FText::FromString(FPaths::GetBaseFilename(SubAssemblyName.Template));
-	}
-	return FText::GetEmpty();
-}
-
-FText FCineAssemblyCustomization::GetResolvedText(int32 Index)
-{
-	EvaluateTokenStrings();
-
-	if (SubAssemblyNames.IsValidIndex(Index))
-	{
-		const FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
-		return FText::FromString(FPaths::GetBaseFilename(SubAssemblyName.Resolved.ToString()));
-	}
-	return FText::GetEmpty();
-}
-
-void FCineAssemblyCustomization::OnTemplateTextCommitted(const FText& InText, ETextCommit::Type InCommitType, int32 Index)
-{
-	if (SubAssemblyNames.IsValidIndex(Index))
-	{
-		FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
-
-		FTemplateString* TemplateString = Algo::FindBy(CustomizedCineAssembly->SubAssemblyNames, SubAssemblyName.Template, &FTemplateString::Template);
-
-		const FString Path = FPaths::GetPath(SubAssemblyName.Template);
-		SubAssemblyName.Template = Path / InText.ToString();
-
-		if (TemplateString)
-		{
-			TemplateString->Template = SubAssemblyName.Template;
-		}
-
-		EvaluateTokenString(SubAssemblyName);
-	}
-}
-
-void FCineAssemblyCustomization::EvaluateTokenStrings()
-{
-	FDateTime CurrentTime = FDateTime::Now();
-	if ((CurrentTime - LastTokenUpdateTime).GetSeconds() >= 1.0f)
-	{
-		for (FTemplateString& SubAssemblyName : SubAssemblyNames)
-		{
-			EvaluateTokenString(SubAssemblyName);
-		}
-
-		LastTokenUpdateTime = CurrentTime;
-	}
-}
-
-void FCineAssemblyCustomization::EvaluateTokenString(FTemplateString& TokenString)
-{
-	TokenString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TokenString.Template, CustomizedCineAssembly);
-}
-
 TSharedRef<SWidget> FCineAssemblyCustomization::BuildProductionNameMenu()
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
@@ -563,6 +494,66 @@ TSharedRef<SWidget> FCineAssemblyCustomization::BuildProductionNameMenu()
 	}
 
 	return MenuBuilder.MakeWidget();
+}
+
+FText FCineAssemblyCustomization::GetSubAssemblyTemplateName(int32 Index) const
+{
+	if (SubAssemblyNames.IsValidIndex(Index))
+	{
+		const FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
+		return FText::FromString(FPaths::GetBaseFilename(SubAssemblyName.Template));
+	}
+	return FText::GetEmpty();
+}
+
+void FCineAssemblyCustomization::SetSubAssemblyTemplateName(int32 Index, const FText& InText, ETemplateStringType InTemplateStringType)
+{
+	if (SubAssemblyNames.IsValidIndex(Index))
+	{
+		FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
+		if (FTemplateString* TemplateString = Algo::FindBy(CustomizedCineAssembly->SubAssemblyNames, SubAssemblyName.Template, &FTemplateString::Template))
+		{
+			const FString Path = FPaths::GetPath(SubAssemblyName.Template);
+
+			if (InTemplateStringType == ETemplateStringType::Template)
+			{
+				SubAssemblyName.Template = Path / InText.ToString();
+				TemplateString->Template = SubAssemblyName.Template;
+			}
+			else if (InTemplateStringType == ETemplateStringType::Resolved)
+			{
+				SubAssemblyName.Resolved = FText::FromString(Path / InText.ToString());
+				TemplateString->Resolved = SubAssemblyName.Resolved;
+			}
+		}
+	}
+}
+
+FText FCineAssemblyCustomization::GetMetadataTokenStringValue(const FString& InMetadataKey) const
+{
+	FTemplateString Value;
+	if (CustomizedCineAssembly->GetMetadataAsTokenString(InMetadataKey, Value))
+	{
+		return FText::FromString(Value.Template);
+	}
+	return FText::GetEmpty();
+}
+
+void FCineAssemblyCustomization::SetMetadataTokenStringValue(const FString& InMetadataKey, const FText& InValue, ETemplateStringType InTemplateStringType)
+{
+	FTemplateString TemplateString;
+	CustomizedCineAssembly->GetMetadataAsTokenString(InMetadataKey, TemplateString);
+
+	if (InTemplateStringType == ETemplateStringType::Template)
+	{
+		TemplateString.Template = InValue.ToString();
+	}
+	else if (InTemplateStringType == ETemplateStringType::Resolved)
+	{
+		TemplateString.Resolved = InValue;
+	}
+
+	CustomizedCineAssembly->SetMetadataAsTokenString(InMetadataKey, TemplateString);
 }
 
 #undef LOCTEXT_NAMESPACE

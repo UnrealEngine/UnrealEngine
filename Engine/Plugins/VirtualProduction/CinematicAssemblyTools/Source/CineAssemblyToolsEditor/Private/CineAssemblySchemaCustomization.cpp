@@ -6,8 +6,10 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssemblySchema.h"
+#include "CineAssemblyToolsStyle.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyCustomizationHelpers.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblySchemaCustomization"
@@ -89,18 +91,20 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 		]
 		.ValueContent()
 		[
-			SNew(SEditableTextBox)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
+			SNew(SNamingTokensEditableTextBox)
+				.Style(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBox")
+				.ArgumentStyle(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBoxArguments")
+				.DisplayTokenIcon(false)
+				.ShouldEvaluateTokens(false)
 				.Text_Lambda([this]() -> FText
 					{
 						return FText::FromString(CustomizedSchema->DefaultAssemblyName);
 					})
 				.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 					{
-						CustomizedSchema->Modify();
 						CustomizedSchema->DefaultAssemblyName = InText.ToString();
 					})
-				.OnVerifyTextChanged_Raw(this, &FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName)
+				.OnValidateTokenizedText_Raw(this, &FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName)
 		];
 }
 

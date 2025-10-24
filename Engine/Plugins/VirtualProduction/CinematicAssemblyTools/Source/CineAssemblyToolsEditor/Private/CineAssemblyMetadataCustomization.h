@@ -21,7 +21,7 @@ public:
 
 private:
 	/**
-	* Given a FAssemblyMetadataDesc, makes a STemplateStringEditableTextBox for a string default value that has bEvaluateTokens set to true,
+	* Given a FAssemblyMetadataDesc, makes a SNamingTokensEditableTextBox for a string default value that has bEvaluateTokens set to true,
 	* and a SMultiLineEditableTextBox for a string default value that has bEvaluateTokens set to false.
 	*/
 	TSharedRef<SWidget> MakeStringDefaultValueWidget(FAssemblyMetadataDesc& MetadataDesc, TSharedRef<IPropertyHandle> PropertyHandle);

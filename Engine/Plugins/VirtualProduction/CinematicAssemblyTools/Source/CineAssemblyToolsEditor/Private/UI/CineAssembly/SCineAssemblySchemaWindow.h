@@ -6,8 +6,8 @@
 
 #include "CineAssemblySchema.h"
 #include "Input/DragAndDrop.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -35,7 +35,7 @@ class SSchemaAssetTableRow : public STableRow<TSharedPtr<FSchemaAssetParameters>
 {
 public:
 	/** Editable text widget stored in this row to easily trigger edit mode */
-	TSharedPtr<SInlineEditableTextBlock> TextBlock;
+	TSharedPtr<SNamingTokensEditableTextBox> TextBlock;
 };
 
 /** An entry in the content folder tree view with knowledge of its path, children, and parent */
@@ -67,7 +67,7 @@ struct FSchemaTreeItem
 	FSoftObjectPath AssetTemplate;
 
 	/** The text widget that displays this item's name and supports renaming */
-	TSharedPtr<SInlineEditableTextBlock> NameWidget;
+	TSharedPtr<SNamingTokensEditableTextBox> NameWidget;
 };
 
 /** Drag and Drop operation to handle dragging schema assets and folders  */

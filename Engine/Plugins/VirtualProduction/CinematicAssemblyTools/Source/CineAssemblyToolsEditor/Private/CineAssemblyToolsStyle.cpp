@@ -112,6 +112,19 @@ FCineAssemblyToolsStyle::FCineAssemblyToolsStyle()
 		.SetUniformPadding(FMargin(1))
 	);
 
+	// Textbox styles
+	FEditableTextBoxStyle DetailsEditableTextBoxStyle = FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+	DetailsEditableTextBoxStyle.SetFont(DEFAULT_FONT("Regular", 8));
+
+	Set("DetailsEditableTextBox", DetailsEditableTextBoxStyle);
+
+	FTextBlockStyle DetailsArgumentStyle = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>(TEXT("NormalText"));
+	DetailsArgumentStyle
+		.SetFont(DEFAULT_FONT("Bold", 8))
+		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f));
+
+	Set("DetailsEditableTextBoxArguments", DetailsArgumentStyle);
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 

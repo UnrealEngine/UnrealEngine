@@ -5,7 +5,9 @@
 #include "Widgets/SCompoundWidget.h"
 
 #include "CineAssembly.h"
+#include "CineAssemblyNamingTokens.h"
 #include "IDetailsView.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -79,17 +81,8 @@ private:
 	/** Recursively expands every item in the tree view */
 	void ExpandTreeRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem) const;
 
-	/** Recursively evaluates the tokens in the path of each item in the tree view */
-	void EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem);
-
 	/** Validates the user input text for the assembly name */
 	bool ValidateAssemblyName(const FText& InText, FText& OutErrorMessage) const;
-
-	/**
-	 * Evaluates the input template string with the naming tokens subsystem, and stores the result in the Resolved text.
-	 * This function is throttled to only run at a set frequency, to avoid the potential to constantly query the naming tokens subsystem.
-	 */
-	void EvaluateTokenString(FTemplateString& StringToEvaluate);
 
 	/** Filter used by the Details View to determine which custom rows to show */
 	bool IsCustomRowVisible(FName RowName, FName ParentName);
@@ -116,6 +109,9 @@ private:
 	/** A read-only tree view of folders and assets that will be created based on the selected schema */
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyTreeItem>>> HierarchyTreeView;
 
-	/** The last time the naming tokens were updated */
-	FDateTime LastTokenUpdateTime;
+	/** Naming Token Context object, with a pointer to the assembly being configured */
+	TStrongObjectPtr<UCineAssemblyNamingTokensContext> NamingTokenContext;
+
+	/** Naming Token filter properties */
+	FNamingTokenFilterArgs FilterArgs;
 };
