@@ -47,7 +47,10 @@ enum class EModuleInputBufferActionType : uint8
 	Override = 0,
 
 	// Adds new value to current value in buffer
-	Combine
+	Combine,
+	
+	// A running average of the inputs.
+	Average
 };
 
 namespace ModularQuantize
@@ -197,14 +200,14 @@ public:
 	FModuleInputValue() = default;
 	FModuleInputValue(const FModuleInputValue&) = default;
 	FModuleInputValue& operator= (const FModuleInputValue&) = default;
-
+	
 	// Specialized constructors for supported types
 	// Converting a value to a different type (e.g. Val = FVector(1, 1, 1); Val = true;) zeroes out any unused components to ensure getters continue to function correctly.
-	FModuleInputValue(bool bInValue) : Value(FVector::ZeroVector), ValueInt(bInValue), ValueType(EModuleInputValueType::MBoolean) {}
-	FModuleInputValue(MInteger InValue) : Value(FVector::ZeroVector), ValueInt(InValue), ValueType(EModuleInputValueType::MInteger) {}
-	FModuleInputValue(MAxis1D InValue) : Value(InValue, 0.f, 0.f), ValueInt(0), ValueType(EModuleInputValueType::MAxis1D) {}
-	FModuleInputValue(MAxis2D InValue) : Value(InValue.X, InValue.Y, 0.f), ValueInt(0), ValueType(EModuleInputValueType::MAxis2D) {}
-	FModuleInputValue(MAxis3D InValue) : Value(InValue), ValueInt(0), ValueType(EModuleInputValueType::MAxis3D) {}
+	FModuleInputValue(bool bInValue) : bHasValue(true), Value(FVector::ZeroVector), ValueInt(bInValue), ValueType(EModuleInputValueType::MBoolean)  {}
+	FModuleInputValue(MInteger InValue) : bHasValue(true), Value(FVector::ZeroVector), ValueInt(InValue), ValueType(EModuleInputValueType::MInteger) {}
+	FModuleInputValue(MAxis1D InValue) : bHasValue(true), Value(InValue, 0.f, 0.f), ValueInt(0), ValueType(EModuleInputValueType::MAxis1D) {}
+	FModuleInputValue(MAxis2D InValue) : bHasValue(true), Value(InValue.X, InValue.Y, 0.f), ValueInt(0), ValueType(EModuleInputValueType::MAxis2D) {}
+	FModuleInputValue(MAxis3D InValue) : bHasValue(true), Value(InValue), ValueInt(0), ValueType(EModuleInputValueType::MAxis3D) {}
 
 	FModuleInputValue ReturnQuantized(EModuleInputQuantizationType InInputQuantizationType) const;
 
@@ -212,34 +215,12 @@ public:
 	
 	static bool SerializeQuantized(double& InOutValue, FArchive& Ar, EModuleInputQuantizationType InInputQuantizationType);
 	
-	// Build a specific type with an arbitrary Axis3D value
-	FModuleInputValue(EModuleInputValueType InValueType, MAxis3D InValue) : Value(InValue), ValueType(InValueType)
+	// Build a specific type with no value
+	FModuleInputValue(EModuleInputValueType InValueType)
 	{
+		ValueType = InValueType;
 		ValueInt = 0.0f; // not used in this case
-
-		// Clear out value components to match type
-		switch (ValueType)
-		{
-		case EModuleInputValueType::MBoolean:
-		case EModuleInputValueType::MAxis1D:
-			Value.Y = 0.f;
-			//[[fallthrough]];
-		case EModuleInputValueType::MAxis2D:
-			Value.Z = 0.f;
-			//[[fallthrough]];
-		case EModuleInputValueType::MAxis3D:
-		default:
-			return;
-		}
-	}
-
-	// Build a specific type with an Integer value
-	FModuleInputValue(EModuleInputValueType InValueType, MInteger InValue) : ValueInt(InValue), ValueType(InValueType)
-	{
-		// not used in thos case clear for good measure
-		Value.X = 0.f;
-		Value.Y = 0.f;
-		Value.Z = 0.f;
+		Value = FVector::ZeroVector;
 	}
 
 	// Resets Value without affecting ValueType
@@ -247,6 +228,7 @@ public:
 	{
 		Value = FVector::ZeroVector;
 		ValueInt = 0;
+		bHasValue = false;
 	}
 
 	FModuleInputValue& operator+=(const FModuleInputValue& Rhs)
@@ -339,7 +321,8 @@ public:
 	{
 		if (ValueType != Type)
 		{
-			*this = FModuleInputValue(Type, Value);
+			Reset();
+			ValueType = Type;
 		}
 		return *this;
 	}
@@ -361,8 +344,8 @@ public:
 	UE_API void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha);
 
 	UE_API void Merge(const FModuleInputValue& From);
-
 	UE_API void Combine(const FModuleInputValue& With);
+	UE_API void Average(const FModuleInputValue& With);
 
 	UE_API void Decay(const float DecayAmount);
 
@@ -380,6 +363,9 @@ public:
 protected:
 	void SetMagnitude(float NewSize);
 
+	UPROPERTY(Transient)
+	bool bHasValue = false;
+	
 	UPROPERTY()
 	FVector Value = FVector::ZeroVector;
 
@@ -611,6 +597,10 @@ public:
 		}
 	}
 
+	void AverageValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
+	{
+		InputValues[Index].Average(InValue.ReturnQuantized(InInputQuantizationType));
+	}
 	void MergeValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
 	{
 		InputValues[Index].Merge(InValue.ReturnQuantized(InInputQuantizationType));
@@ -681,6 +671,7 @@ public:
 
 	UE_API void SetValue(const FName& InName, const FModuleInputValue& InValue, bool Quantize = true);
 	UE_API void CombineValue(const FName& InName, const FModuleInputValue& InValue);
+	UE_API void AverageValue(const FName& InName, const FModuleInputValue& InValue);
 	UE_API void MergeValue(const FName& InName, const FModuleInputValue& InValue);
 	UE_API FModuleInputValue GetValue(const FName& InName) const;
 	UE_API EModuleInputValueType GetValueType(const FName& InName) const;
@@ -718,7 +709,7 @@ public:
 	void SetBool(const FName& InName, bool InBool)
 	{
 		ensure(GetValueType(InName) == EModuleInputValueType::MBoolean);
-		FModuleInputValue Value(EModuleInputValueType::MBoolean, InBool);
+		FModuleInputValue Value(InBool);
 		SetValue(InName, Value);
 	}
 	void SetInteger(const FName& InName, int32 InInteger)

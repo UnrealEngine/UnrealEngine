@@ -32,6 +32,12 @@ void UVehicleDefaultInputProducer::BufferInput(const FInputNameMap& InNameMap, c
 			Inputs.CombineValue(InName, InValue);
 			break;
 		}
+	case EModuleInputBufferActionType::Average:
+		{
+			FInputInterface Inputs(InNameMap, MergedInput, InputQuantizationType);
+			Inputs.AverageValue(InName, InValue);
+			break;
+		}
 	default:
 		break;
 	}
