@@ -1742,14 +1742,15 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 
 	// Check validity of current virtual texture
 	FString TextureValidityError;
-	const bool bIsVirtualTextureValid = ValidateVirtualTextureParameters(TextureValidityError);
-	if (!bIsVirtualTextureValid)
+	bool bIsVirtualTextureValid = false;
+	if (!ValidateVirtualTextureParameters(TextureValidityError, bIsVirtualTextureValid))
 	{
 		Em.Error(*TextureValidityError);
-		if (!VirtualTexture)
-		{
-			return;
-		}
+		return;
+	}
+	else if (!TextureValidityError.IsEmpty())
+	{
+		Em.Error(*TextureValidityError);
 	}
 
 	// Compile the texture object references

@@ -3334,9 +3334,10 @@ bool UMaterialExpressionRuntimeVirtualTextureSample::IsParameter() const
 	return HasAParameterName() && GetParameterName().IsValid() && !GetParameterName().IsNone();
 }
 
-bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParameters(FString& OutError) const
+bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParameters(FString& OutError, bool& bOutIsVirtualTextureValid) const
 {
-	if (!VirtualTexture)
+	bOutIsVirtualTextureValid = VirtualTexture != nullptr;
+	if (!bOutIsVirtualTextureValid)
 	{
 		if (IsParameter())
 		{
@@ -3355,7 +3356,7 @@ bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParam
 			*TextureTypeDisplayName,
 			*VirtualTexture->GetName());
 
-		return false;
+		bOutIsVirtualTextureValid = false;
 	}
 	else if (VirtualTexture->GetSinglePhysicalSpace() != bSinglePhysicalSpace)
 	{
@@ -3364,7 +3365,7 @@ bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParam
 			VirtualTexture->GetSinglePhysicalSpace() ? 1 : 0,
 			*VirtualTexture->GetName());
 
-		return false;
+		bOutIsVirtualTextureValid = false;
 	}
 	else if ((VirtualTexture->GetAdaptivePageTable()) != bAdaptive)
 	{
@@ -3373,7 +3374,7 @@ bool UMaterialExpressionRuntimeVirtualTextureSample::ValidateVirtualTextureParam
 			VirtualTexture->GetAdaptivePageTable() ? 1 : 0,
 			*VirtualTexture->GetName());
 
-		return false;
+		bOutIsVirtualTextureValid = false;
 	}
 
 	return true;
@@ -3513,14 +3514,15 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 
 	// Check validity of current virtual texture
 	FString TextureValidityError;
-	const bool bIsVirtualTextureValid = ValidateVirtualTextureParameters(TextureValidityError);
-	if (!bIsVirtualTextureValid)
+	bool bIsVirtualTextureValid = false;
+	if (!ValidateVirtualTextureParameters(TextureValidityError, bIsVirtualTextureValid))
 	{
 		Compiler->Error(*TextureValidityError);
-		if (!VirtualTexture)
-		{
-			return INDEX_NONE;
-		}
+		return INDEX_NONE;
+	}
+	else if (!TextureValidityError.IsEmpty())
+	{
+		Compiler->Error(*TextureValidityError);
 	}
 
 	// Calculate the virtual texture layer and sampling/unpacking functions for this output
