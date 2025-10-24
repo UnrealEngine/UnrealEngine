@@ -116,3 +116,12 @@ struct FMutableTransformParameter : public FMutableParameterBase
 	FTransform Transform;
 };
 
+
+USTRUCT(BlueprintType, meta = (Experimental))
+struct FMutableInstancedStructParameter : public FMutableParameterBase
+{
+	GENERATED_USTRUCT_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = "Mutable")
+	FInstancedStruct InstancedStruct; 
+};

@@ -111,6 +111,10 @@ private:
 	TArray<FMutableTransformParameter> TransformParameters;
 	TArray<FMutableTransformParameter> CachedTransformParameters;
 	
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableInstancedStructParameter> InstancedStructParameters;
+	TArray<FMutableInstancedStructParameter> CachedInstancedStructParameters;
+	
 	// Outputs
 
 	// First option : an array of structures that contain the pair of data Component name + Skeletal Mesh

@@ -10,6 +10,7 @@
 #include "Nodes/MakeMutableBoolParametersArrayNode.h"
 #include "Nodes/MakeMutableEnumParametersArrayNode.h"
 #include "Nodes/MakeMutableFloatParametersArrayNode.h"
+#include "Nodes/MakeMutableInstancedStructParametersArrayNode.h"
 #include "Nodes/MutableMaterialParameterNode.h"
 #include "Nodes/MutableSkeletalMeshParameterNode.h"
 #include "Nodes/MutableTextureParameterNode.h"
@@ -25,6 +26,7 @@
 #include "Nodes/MutableProjectorParameterNode.h"
 #include "Nodes/MutableTransformParameterNode.h"
 #include "Nodes/MutableVectorParameterNode.h"
+#include "Nodes/MutableInstancedStructParameterNode.h"
 
 IMPLEMENT_MODULE(FMutableDataflowEditorModule, MutableDataflowEditor);
 
@@ -50,7 +52,8 @@ void FMutableDataflowEditorModule::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMutableTransformParameterNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMutableVectorParameterNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMutableEnumParameterNode);
-	
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMutableInstancedStructParameterNode);
+
 	// Parameter array generation nodes
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeMutableSkeletalMeshParametersArrayNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeMutableMaterialParametersArrayNode);
@@ -61,7 +64,8 @@ void FMutableDataflowEditorModule::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeMutableTransformParametersArrayNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeMutableVectorParametersArrayNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeMutableEnumParametersArrayNode);
-	
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeMutableInstancedStructParametersArrayNode);
+
 	// Parameter node to array automatic conversion nodes
 	UE_DATAFLOW_REGISTER_AUTOCONVERT(FMutableSkeletalMeshParameter, TArray<FMutableSkeletalMeshParameter>, FMakeMutableSkeletalMeshParametersArrayNode);
 	UE_DATAFLOW_REGISTER_AUTOCONVERT(FMutableMaterialParameter, TArray<FMutableMaterialParameter>, FMakeMutableMaterialParametersArrayNode);
@@ -72,4 +76,6 @@ void FMutableDataflowEditorModule::StartupModule()
 	UE_DATAFLOW_REGISTER_AUTOCONVERT(FMutableTransformParameter, TArray<FMutableTransformParameter>, FMakeMutableTransformParametersArrayNode);
 	UE_DATAFLOW_REGISTER_AUTOCONVERT(FMutableVectorParameter, TArray<FMutableVectorParameter>, FMakeMutableVectorParametersArrayNode);
 	UE_DATAFLOW_REGISTER_AUTOCONVERT(FMutableEnumParameter, TArray<FMutableEnumParameter>, FMakeMutableEnumParametersArrayNode);
+	UE_DATAFLOW_REGISTER_AUTOCONVERT(FMutableInstancedStructParameter, TArray<FMutableInstancedStructParameter>, FMakeMutableInstancedStructParametersArrayNode);
+
 }
