@@ -208,7 +208,6 @@ UStaticMeshComponent::UStaticMeshComponent(const FObjectInitializer& ObjectIniti
 	WireframeColorOverride = FColor(255, 255, 255, 255);
 
 	MinLOD = 0;
-	bPrecachedPSOs = false;
 	bOverrideLightMapRes = false;
 	OverriddenLightMapRes = 64;
 	SubDivisionStepSize = 32;
@@ -895,13 +894,11 @@ void UStaticMeshComponent::OnUnregister()
 
 	Super::OnUnregister();
 	ReleaseMaterialCacheTextures();
-	bPrecachedPSOs = false;
 }
 
 void UStaticMeshComponent::PrecachePSOs()
 {
 	Super::PrecachePSOs();
-	bPrecachedPSOs = true;
 }
 
 void UStaticMeshComponent::BeginPlay()

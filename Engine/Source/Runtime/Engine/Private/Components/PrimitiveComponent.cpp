@@ -409,6 +409,8 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 #if UE_WITH_PSO_PRECACHING
 	bPSOPrecacheCalled = false;
 	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
+	bSkipPSOPrecaching = false;
+	bPrecachedPSOs = false;
 #endif // UE_WITH_PSO_PRECACHING
 	
 	bApplyImpulseOnDamage = true;
@@ -721,6 +723,10 @@ void UPrimitiveComponent::OnUnregister()
 
 #if WITH_EDITOR
 	FStaticLightingSystemInterface::OnPrimitiveComponentUnregistered.Broadcast(this);
+#endif
+
+#if UE_WITH_PSO_PRECACHING
+	bPrecachedPSOs = false;
 #endif
 }
 
@@ -5097,7 +5103,7 @@ void UPrimitiveComponent::PrecachePSOs()
 	// Also only request PSOs from game thread because TStrongObjectPtr is used on the material to make
 	// it's not deleted via garbage collection when PSO precaching is still busy. TStrongObjectPtr can only
 	// be constructed on the GameThread
-	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
+	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled() || bSkipPSOPrecaching)
 	{
 		return;
 	}
@@ -5116,6 +5122,8 @@ void UPrimitiveComponent::PrecachePSOs()
 	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, GraphEvents);
 
 	RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
+
+	bPrecachedPSOs = true;
 #endif
 }
 

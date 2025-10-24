@@ -698,11 +698,19 @@ protected:
 
 	uint8 bIgnoreBoundsForEditorFocus : 1;
 
+#if UE_WITH_PSO_PRECACHING
+	/** Whether PrecachedPSOs was called. */
+	uint8 bPrecachedPSOs : 1;
+#endif
+
 public:
 #if UE_WITH_PSO_PRECACHING
 	/** PSOs requested priority */
 	EPSOPrecachePriority PSOPrecacheRequestPriority : 2;
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
+
+	/** Whether the PrecachePSOs call in SetStaticMesh should be skipped. */
+	uint8 bSkipPSOPrecaching : 1;
 #endif
 
 #if WITH_EDITOR
