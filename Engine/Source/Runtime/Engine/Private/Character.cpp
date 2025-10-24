@@ -314,7 +314,9 @@ bool ACharacter::JumpIsAllowedInternal() const
 		// Ensure JumpHoldTime and JumpCount are valid.
 		if (!bWasJumping || GetJumpMaxHoldTime() <= 0.0f)
 		{
-			if (JumpCurrentCount == 0 && CharacterMovement->IsFalling())
+			// If this would be our first jump, but we're falling, normally we don't allow first jump to happen (we go right to second jump if available) 
+			// One exception is if our subclass overrides and allows first jump to still happen while falling under certain conditions 
+			if (JumpCurrentCount == 0 && CharacterMovement->IsFalling() && !CanJumpWhileFalling())
 			{
 				bJumpIsAllowed = JumpCurrentCount + 1 < JumpMaxCount;
 			}
@@ -1172,6 +1174,11 @@ void ACharacter::StopJumping()
 	ResetJumpState();
 }
 
+bool ACharacter::CanJumpWhileFalling() const
+{
+	return false;
+}
+
 void ACharacter::CheckJumpInput(float DeltaTime)
 {
 	JumpCurrentCountPreJump = JumpCurrentCount;
@@ -1180,10 +1187,10 @@ void ACharacter::CheckJumpInput(float DeltaTime)
 	{
 		if (bPressedJump)
 		{
-			// If this is the first jump and we're already falling,
-			// then increment the JumpCount to compensate.
+			// If this is the first jump and we're already falling, normally we deny that first jump from happening (by skipping right to the second jump, if available)
+			// One exception is if our subclass overrides this to allow first jump to still happen while falling under circumstances they care about
 			const bool bFirstJump = JumpCurrentCount == 0;
-			if (bFirstJump && CharacterMovement->IsFalling())
+			if (bFirstJump && CharacterMovement->IsFalling() && !CanJumpWhileFalling())
 			{
 				JumpCurrentCount++;
 			}

@@ -986,6 +986,12 @@ public:
 	 */
 	ENGINE_API virtual float GetJumpMaxHoldTime() const;
 
+	/** 
+	 * By default this function returns false, which prevents jumping while in falling state (in many cases, we use this to consume the first jump), 
+     * but subclasses can override this behavior to allow jump to happen while falling under specific conditions they may care about 
+	 */
+	ENGINE_API virtual bool CanJumpWhileFalling() const;
+
 	UFUNCTION(Reliable, Client)
 	ENGINE_API void ClientCheatWalk();
 	ENGINE_API virtual void ClientCheatWalk_Implementation();
