@@ -33,6 +33,7 @@ struct SCollectionInfo
 struct FCollectionSpreadSheetHeader
 {
 	static const FName IndexColumnName;
+	static const FName NoColumnName;
 
 	TArray<FName> ColumnNames;
 };
