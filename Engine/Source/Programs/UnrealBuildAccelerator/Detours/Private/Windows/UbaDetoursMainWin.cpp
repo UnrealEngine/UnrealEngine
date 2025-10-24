@@ -54,8 +54,17 @@ namespace uba
 		}
 
 		u8* mem = (u8*)::MapViewOfFile(g_messageMappingHandle, FILE_MAP_READ | FILE_MAP_WRITE, ToHigh(payload.communicationOffset), ToLow(payload.communicationOffset), CommunicationMemSize);
+		if (!mem)
+		{
+			return -5;
+		}
+		
 		g_readMessageMappingMem = mem;
 		g_writeMessageMappingMem = mem;// +CommunicationMemSize / 2;
+
+		SetMemoryWorkingSet(CommunicationMemSize*2);
+
+		VirtualLock(mem, CommunicationMemSize);
 
 		return 0;
 	}
