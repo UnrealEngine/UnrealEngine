@@ -117,6 +117,12 @@ namespace AutomatedPerfTest
 		public string GPUReshapeWorkspace;
 
 		/// <summary>
+		/// Whether to run Zen Streaming Import tests with -dobuildzenstreaming
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.DoBuildZenStreaming")]
+		public bool DoBuildZenStreaming;
+
+		/// <summary>
 		/// Whether to lock dynamic resolution. This is applied automatically when GPUPerf test is run.
 		/// </summary>
 		[AutoParamWithNames(false,"AutomatedPerfTest.LockDynamicRes")]

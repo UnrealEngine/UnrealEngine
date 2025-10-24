@@ -511,10 +511,26 @@ namespace AutomatedPerfTest
 				IsPRSAdded = true;
 			}
 
-			if(Report != null)
+			if (Report != null)
 			{
 				Report.SetMetadata("PerfType", GetSubtestName(Config));
-				Report.SetMetadata("PerfTest", string.IsNullOrEmpty(Config.TestID)? "Default" : Config.TestID);
+				if (!string.IsNullOrEmpty(Config.TestID))
+				{
+					if (GetCachedConfiguration().DoBuildZenStreaming)
+					{
+						Log.Info($"TestID: {Config.TestID}");
+						Report.SetMetadata("PerfTest", "APTZen");
+					}
+					else
+					{
+						Report.SetMetadata("PerfTest", Config.TestID);
+					}
+				}
+				else
+				{
+					Report.SetMetadata("PerfTest", "Default");
+				}
+				
 			}
 
 			return Report;
@@ -522,6 +538,8 @@ namespace AutomatedPerfTest
 
 		/// <inheritdoc/>
 		protected override string HordeReportTestKey => base.HordeReportTestKey + (string.IsNullOrEmpty(GetCachedConfiguration().TestID) ? "" : $".{GetCachedConfiguration().TestID}");
+		
+		
 
 		/// <summary>
 		/// Get report type for current configuration
@@ -540,6 +558,11 @@ namespace AutomatedPerfTest
 				ReportType = "LLM";
 				SummaryTableType = "autoPerfReportLlm";
 				HistoricalReportType = "autoPerfReportLlm";
+			}
+
+			if(GetCachedConfiguration().DoBuildZenStreaming)
+			{
+				// Using defaults for now, but added here as a stub for incoming Zen Streaming Summary View.
 			}
 		}
 
@@ -879,7 +902,11 @@ namespace AutomatedPerfTest
 
 			Log.Info("AutomatedPerfTestNode<>.GetConfiguration(): Config.DoFPSChart={0}, Config.DoCSVProfiler={1}, Config.DoVideoCapture={2}, Config.DoInsightsTrace={3}, Config.DoLLM={4}", 
 				Config.DoFPSChart, Config.DoCSVProfiler, Config.DoVideoCapture, Config.DoInsightsTrace, Config.DoLLM);
-			
+
+			if (Config.DoBuildZenStreaming)
+			{
+				Config.TestID = "APTZen";
+			}
 			ClientRole.CommandLineParams.AddOrAppendParamValue("AutomatedPerfTest.TestID", Config.TestID);
 
 			if (Config.DeviceProfileOverride != String.Empty)
@@ -901,6 +928,11 @@ namespace AutomatedPerfTest
 			{
 				ClientRole.CommandLineParams.Add("llm");
 				ClientRole.CommandLineParams.Add("llmcsv");
+			}
+
+			if (Config.DoBuildZenStreaming)
+			{
+				ClientRole.CommandLineParams.Add("DoBuildZenStreaming");
 			}
 
 			if (Config.WaitForAttach)
