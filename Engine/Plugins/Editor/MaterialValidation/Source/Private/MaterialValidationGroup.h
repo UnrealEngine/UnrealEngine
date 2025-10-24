@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Material)
 	TArray<FDirectoryPath> MaterialPaths;
 
+	/** Array of explicit directory paths that we exclude when searching for UMaterial packages that need validating. */
+	UPROPERTY(EditAnywhere, Category = Material)
+	TArray<FDirectoryPath> MaterialExcludePaths;
+
 	/** Use the project content path in addition to MaterialPaths when searching for UMaterials. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Include All Project Content"))
 	bool bAddProjectPath;
@@ -58,7 +62,7 @@ public:
 
 	/** 
 	 * Update current state of all Materials.
-	 * For each material this will traverse the material instance hierachy and add all existing permutations to the approved permutation list.
+	 * For each material this will traverse the material instance hierarchy and add all existing permutations to the approved permutation list.
 	 */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Update Approved Lists"))
 	void Update();

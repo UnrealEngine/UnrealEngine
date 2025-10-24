@@ -7,23 +7,32 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialValidationGroup)
 
+// Path picker returns absolute paths. Convert to package paths such as /Game/...
+static void ConvertPaths(TArrayView<FDirectoryPath> Paths)
+{
+	for (FDirectoryPath& Path : Paths)
+	{
+		FString PackagePath;
+		if (FPackageName::TryConvertFilenameToLongPackageName(Path.Path, PackagePath))
+		{
+			Path.Path = PackagePath;
+		}
+	}
+}
+
 void UMaterialValidationGroup::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.Property)
+	if (PropertyChangedEvent.Property && PropertyChangedEvent.MemberProperty)
 	{
-		if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialValidationGroup, MaterialPaths))
+		if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialValidationGroup, MaterialPaths))
 		{
-			for (FDirectoryPath& MaterialPath : MaterialPaths)
-			{
-				// Picker returns absolute paths. Convert to package paths such as /Game/...
-				FString PackagePath;
-				if (FPackageName::TryConvertFilenameToLongPackageName(MaterialPath.Path, PackagePath))
-				{
-					MaterialPath.Path = PackagePath;
-				}
-			}
+			ConvertPaths(MaterialPaths);
+		}
+		else if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialValidationGroup, MaterialExcludePaths))
+		{
+			ConvertPaths(MaterialExcludePaths);
 		}
 	}
 }

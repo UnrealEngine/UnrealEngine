@@ -61,6 +61,11 @@ static void GetSearchPaths(UMaterialValidationGroup const& InGroup, TArray<FStri
 		OutPaths.Add(Path.Path);
 	}
 
+	for (FDirectoryPath Path : InGroup.MaterialExcludePaths)
+	{
+		OutExcludePaths.Add(Path.Path);
+	}
+
 	if (InGroup.bAddProjectPath)
 	{
 		OutPaths.Add(TEXT("/Game/"));
@@ -84,6 +89,19 @@ static void GetSearchPaths(UMaterialValidationGroup const& InGroup, TArray<FStri
 			}
 		}
 	}
+}
+
+/** Returns true if the PackagePath is found under any of the paths in the InPaths array. */
+static bool IsPackageInPaths(FString const& PackagePath, TConstArrayView<FString> InPaths)
+{
+	for (FString const& Path : InPaths)
+	{
+		if (PackagePath.StartsWith(Path))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 /** Gather all assets of a given class using the given search and exclued paths. */
@@ -116,13 +134,9 @@ static void GetAssetsFromSearchPaths(UClass* InClass, TConstArrayView<FString> I
 			{
 				FAssetData const& AssetData = OutAssetDatas[Index];
 				FString PackagePath = AssetData.PackagePath.ToString();
-				for (FString const& ExcludePath : RelevantExcludePaths)
+				if (IsPackageInPaths(PackagePath, RelevantExcludePaths))
 				{
-					if (PackagePath.StartsWith(ExcludePath))
-					{
-						OutAssetDatas.RemoveAtSwap(Index, 1, EAllowShrinking::No);
-						break;
-					}
+					OutAssetDatas.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 				}
 			}
 		}
@@ -130,7 +144,7 @@ static void GetAssetsFromSearchPaths(UClass* InClass, TConstArrayView<FString> I
 }
 
 /** 
- * Load the instance hierachy for a material and add all permutations to the FMaterialValidationDesc. 
+ * Load the instance hierarchy for a material and add all permutations to the FMaterialValidationDesc. 
  * This is potentially very slow for a material with many references that may also load/compile textures etc.
  */
 static void LoadMaterialInstanceConstants(UMaterial const& InMaterial, TArray<UMaterialInstanceConstant*>& OutMaterialInstances)
@@ -214,7 +228,7 @@ static void LoadMaterialInstanceConstants(UMaterial const& InMaterial, TArray<UM
 	}
 }
 
-/** Load the instance hierachy for a material and add all permutations to the FMaterialValidationDesc. */
+/** Load the instance hierarchy for a material and add all permutations to the FMaterialValidationDesc. */
 static void UpdateValidMaterialInstances(UMaterial const& InMaterial, FMaterialValidationDesc& OutDesc)
 {
 	TArray<UMaterialInstanceConstant*> MaterialInstances;
@@ -236,7 +250,7 @@ static void UpdateValidMaterialInstances(UMaterial const& InMaterial, FMaterialV
  	}
 }
 
-/** Load the instance hierachy for a material and find permutations that are not in the FMaterialValidationDesc. */
+/** Load the instance hierarchy for a material and find permutations that are not in the FMaterialValidationDesc. */
 static void GetNonValidMaterialInstances(UMaterial const& InMaterial, FMaterialValidationDesc const& InDesc, TArray<UMaterialInstance*>& OutMaterialInstances)
 {
 	TArray<UMaterialInstanceConstant*> MaterialInstances;
@@ -394,11 +408,27 @@ void UMaterialValidationLibrary::RemoveMissingMaterialsFromGroup(UMaterialValida
 		return;
 	}
 
+	TArray<FString> SearchPaths;
+	TArray<FString> ExcludePaths;
+	MaterialValidationLibrary::GetSearchPaths(*InGroup, SearchPaths, ExcludePaths);
+
 	TArray<TSoftObjectPtr<UMaterial>> ToRemove;
 	for (TPair<TSoftObjectPtr<UMaterial>, FMaterialValidationDesc>& It : InGroup->Materials)
 	{
 		FString PackageName = It.Key.ToSoftObjectPath().GetLongPackageName();
 		if (!FPackageName::DoesPackageExist(PackageName))
+		{
+			ToRemove.Add(It.Key);
+			continue;
+		}
+
+		if (MaterialValidationLibrary::IsPackageInPaths(PackageName, ExcludePaths))
+		{
+			ToRemove.Add(It.Key);
+			continue;
+		}
+
+		if (!MaterialValidationLibrary::IsPackageInPaths(PackageName, SearchPaths))
 		{
 			ToRemove.Add(It.Key);
 		}
@@ -518,20 +548,14 @@ bool UMaterialValidationLibrary::ValidateMaterialInGroup(UMaterialValidationGrou
 	TArray<FString> ExcludePaths;
 	MaterialValidationLibrary::GetSearchPaths(*InGroup, SearchPaths, ExcludePaths);
 
-	for (FString const& Path : ExcludePaths)
+	if (MaterialValidationLibrary::IsPackageInPaths(PackagePath, ExcludePaths))
 	{
-		if (PackagePath.StartsWith(Path))
-		{
-			return true;
-		}
+		return true;
 	}
 
-	for (FString const& Path : SearchPaths)
+	if (MaterialValidationLibrary::IsPackageInPaths(PackagePath, SearchPaths))
 	{
-		if (PackagePath.StartsWith(Path))
-		{
-			return false;
-		}
+		return false;
 	}
 
 	return true;
