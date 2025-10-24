@@ -93,7 +93,7 @@ namespace uba
 		return AllocateNoLock(bytes, alignment, hint);
 	}
 
-	void* MemoryBlock::AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint)
+	void* MemoryBlock::AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint, bool lockMemory)
 	{
 		u64 startPos = AlignUp(writtenSize, alignment);
 		u64 newPos = startPos + bytes;
@@ -107,8 +107,11 @@ namespace uba
 			u64 toCommit = AlignUp(newPos - committedSize, MemoryBlock_ReserveAlign);
 			if (committedSize + toCommit > reserveSize)
 				toCommit = reserveSize - committedSize;
-			if (!VirtualAlloc(memory + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
+			void* addr = memory + committedSize;
+			if (!VirtualAlloc(addr, toCommit, MEM_COMMIT, PAGE_READWRITE))
 				FatalError(9883, TC("Failed to commit virtual memory for memory block. Total size %llu (%u) (%s)"), committedSize + toCommit, GetLastError(), hint);
+			if (lockMemory)
+				VirtualLock(addr, toCommit);
 			committedSize += toCommit;
 		}
 		#endif

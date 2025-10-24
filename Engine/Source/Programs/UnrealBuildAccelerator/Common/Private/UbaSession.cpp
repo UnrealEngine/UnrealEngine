@@ -1704,6 +1704,7 @@ namespace uba
 		m_fileMappingTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, FileMappingTableMemSize, nullptr, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableHandle.IsValid());
 		m_fileMappingTableMem = MapViewOfFile(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMemSize, m_allowDiscardVirtualMemory);
+		LockMemory(m_logger, m_fileMappingTableMem, FileMappingTableMemSize, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableMem);
 
 		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, DirTableMemSize, nullptr, TC("DirMappings"));
@@ -3726,6 +3727,7 @@ namespace uba
 		if (!MapViewCommit(m_logger, address, toCommit, m_allowDiscardVirtualMemory))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		m_directoryTableMemCommitted += toCommit;
+		LockMemory(m_logger, address, toCommit, TC("DirectoryTable"));
 	}
 
 	void Session::GetSessionInfo(StringBufferBase& out)

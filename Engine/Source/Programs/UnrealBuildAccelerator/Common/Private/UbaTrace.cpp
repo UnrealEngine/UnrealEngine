@@ -110,7 +110,9 @@ namespace uba
 		if (!m_memoryHandle.IsValid())
 			return false;
 		if (GetLastError() != ERROR_ALREADY_EXISTS)
+		{
 			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
+		}
 
 		if (!m_memoryBegin)
 		{
@@ -318,8 +320,11 @@ namespace uba
 		if (m_memoryCommitted >= committedMemoryNeeded)
 			return true;
 
-		if (MapViewCommit(m_logger, m_memoryBegin + m_memoryCommitted, committedMemoryNeeded - m_memoryCommitted))
+		void* address = m_memoryBegin + m_memoryCommitted;
+		u64 toCommit = committedMemoryNeeded - m_memoryCommitted;
+		if (MapViewCommit(m_logger, address, toCommit))
 		{
+			LockMemory(m_logger, address, toCommit, TC("Trace"));
 			m_memoryCommitted = committedMemoryNeeded;
 			return true;
 		}

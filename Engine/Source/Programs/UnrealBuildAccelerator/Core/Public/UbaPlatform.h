@@ -111,6 +111,7 @@ namespace uba
 
 	void AddExceptionHandler();
 	void InitMemory();
+	bool SetMemoryWorkingSet(u64 minWorkingSet);
 
 #if PLATFORM_WINDOWS
 	inline constexpr bool CaseInsensitiveFs = true;

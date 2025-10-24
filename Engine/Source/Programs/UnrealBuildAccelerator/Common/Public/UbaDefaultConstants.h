@@ -17,4 +17,6 @@ namespace uba
 
 	static constexpr u32 ProcessPriority_Normal = 0x00000020;
 	static constexpr u32 ProcessPriority_BelowNormal = 0x00004000;
+
+	static constexpr u32 DefaultMemoryWorkingSet = 512*1024*1024;
 }

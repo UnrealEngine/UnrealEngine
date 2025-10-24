@@ -26,6 +26,7 @@ namespace uba
 	UnorderedMap<const void*, HANDLE> g_viewMappings;
 	#endif
 
+	bool g_memoryLockEnabled;
 
 #if PLATFORM_WINDOWS
 	Bottleneck& g_createFileHandleBottleneck = *new Bottleneck(8); // Allocated and leaked just to prevent shutdown asserts in debug
@@ -421,6 +422,40 @@ namespace uba
 		ExtendedTimerScope ts(stats.memoryCopy);
 		stats.memoryCopy.bytes += size;
 		memcpy(dest, source, size);
+	}
+
+	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet)
+	{
+		if (!SetMemoryWorkingSet(minWorkingSet))
+		{
+			LogEntryType type = LogEntryType_Detail;
+			#if UBA_DEBUG
+			type = LogEntryType_Error;
+			#endif
+			logger.Logf(type, TC("Failed to set memory working set (%s)"), LastErrorToText().data);
+			return;
+		}
+
+		logger.Detail(TC("MemoryWorkingSet min set to %s"), BytesToText(minWorkingSet).str);
+		g_memoryLockEnabled = true;
+	}
+
+	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint)
+	{
+		if (!g_memoryLockEnabled)
+			return;
+
+		#if PLATFORM_WINDOWS
+		if (!VirtualLock(dest, size))
+		{
+			g_memoryLockEnabled = false;
+			LogEntryType type = LogEntryType_Detail;
+			#if UBA_DEBUG
+			type = LogEntryType_Error;
+			#endif
+			logger.Logf(type, TC("LockMemory of %s failed for %s (%s)"), BytesToText(size).str, hint, LastErrorToText().data);
+		}
+		#endif
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -904,13 +939,15 @@ namespace uba
 				return { {}, 0, 0 };
 			}
 		}
+		LockMemory(m_logger, data, m_blockSize, hint);
+
 		return {m_mappingHandle, offset, data};
 	}
 
 	void FileMappingAllocator::Free(Allocation allocation)
 	{
 		UBA_ASSERT(allocation.handle == m_mappingHandle);
-		if (!UnmapViewOfFile(m_logger, allocation.memory, m_blockSize, m_name))
+		if (!UnmapViewOfFile(m_logger, allocation.memory, m_blockSize, m_name, true))
 			m_logger.Error(TC("%s - Failed to unmap view of file (%s)"), m_name, LastErrorToText().data);
 		u64 index = allocation.offset / m_blockSize;
 		SCOPED_FUTEX(m_mappingLock, lock);

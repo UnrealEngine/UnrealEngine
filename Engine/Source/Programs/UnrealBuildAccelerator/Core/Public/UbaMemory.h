@@ -99,7 +99,7 @@ namespace uba
 		bool Init(u64 reserveSize_, void* baseAddress_ = nullptr, bool useHugePages = false);
 		void Deinit();
 		void* Allocate(u64 bytes, u64 alignment, const tchar* hint);
-		void* AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint);
+		void* AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint, bool lockMemory = false);
 		void* CommitNoLock(u64 bytes, const tchar* hint);
 		void Free(void* p);
 		StringView Strdup(const StringView& str);

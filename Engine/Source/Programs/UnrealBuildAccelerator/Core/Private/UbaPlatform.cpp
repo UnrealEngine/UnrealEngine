@@ -635,6 +635,21 @@ namespace uba
 		#endif
 	}
 
+	bool SetMemoryWorkingSet(u64 minWorkingSet)
+	{
+		#if PLATFORM_WINDOWS
+		SIZE_T minWS, maxWS;
+		DWORD flags;
+		if (!GetProcessWorkingSetSizeEx(GetCurrentProcess(), &minWS, &maxWS, &flags))
+			return false;
+		if (minWorkingSet < minWS)
+			return true;
+		if (!SetProcessWorkingSetSizeEx(GetCurrentProcess(), minWorkingSet, SIZE_T(-1), flags))
+			return false;
+		#endif
+		return true;
+	}
+
 
 #if !PLATFORM_WINDOWS
 	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source)

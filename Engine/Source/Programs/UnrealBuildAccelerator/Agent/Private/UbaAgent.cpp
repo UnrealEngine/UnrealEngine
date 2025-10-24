@@ -744,6 +744,7 @@ namespace uba
 		}
 
 		InitMemory();
+		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
 		if (useExceptionHandler)
 			AddExceptionHandler();

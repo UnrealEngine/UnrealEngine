@@ -48,6 +48,7 @@ extern "C"
 	UBA_API uba::LogWriter* LogWriter_GetDefault();
 	UBA_API uba::LogWriter* LogWriter_GetNull();
 	UBA_API uba::LogWriter* LogWriter_CreateCallback(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log);
+	UBA_API void LogWriter_SetGlobal(uba::LogWriter* writer);
 	UBA_API void LogWriter_DestroyCallback(uba::LogWriter* writer);
 
 	// Config

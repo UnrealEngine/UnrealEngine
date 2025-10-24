@@ -148,6 +148,7 @@ namespace uba
 
 		AddExceptionHandler();
 		InitMemory();
+		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
 		u32 storageCapacityGb = DefaultCapacityGb;
 		StringBuffer<256> workDir;

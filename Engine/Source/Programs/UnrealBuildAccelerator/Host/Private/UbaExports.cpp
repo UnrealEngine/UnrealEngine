@@ -126,6 +126,7 @@ namespace uba
 	MutexHandle g_exclusiveMutex = InvalidMutexHandle;
 
 	Trace* g_globalTrace;
+	LogWriter* g_globalLogWriter;
 }
 
 extern "C"
@@ -142,12 +143,23 @@ extern "C"
 
 	uba::LogWriter* LogWriter_CreateCallback(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log)
 	{
+		using namespace uba;
 		#if !PLATFORM_LINUX
-		uba::AddExceptionHandler();
+		AddExceptionHandler();
 		#endif
-		uba::InitMemory();
+		InitMemory();
 
-		return new uba::CallbackLogWriter(begin, end, log);
+		LogWriter* writer = new CallbackLogWriter(begin, end, log);
+
+		LoggerWithWriter logger(*writer, TC(""));
+		SetMemoryWorkingSet(logger, DefaultMemoryWorkingSet);
+
+		return writer;
+	}
+
+	void LogWriter_SetGlobal(uba::LogWriter* writer)
+	{
+		uba::g_globalLogWriter = writer;
 	}
 
 	void LogWriter_DestroyCallback(uba::LogWriter* writer)
@@ -1059,7 +1071,7 @@ extern "C"
 	uba::Trace* Trace_Create(const uba::tchar* name, const uba::tchar* channel)
 	{
 		using namespace uba;
-		auto trace = new Trace(g_consoleLogWriter);
+		auto trace = new Trace(g_globalLogWriter ? *g_globalLogWriter : g_consoleLogWriter);
 
 		StringBuffer<256> fullName;
 
