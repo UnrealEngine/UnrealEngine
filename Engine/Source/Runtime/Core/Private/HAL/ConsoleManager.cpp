@@ -2840,16 +2840,20 @@ static void SetUnsetCVar(const TMap<FString, IConsoleObject*>& ConsoleObjects, c
 		return;
 	}
 	
-#if ALLOW_OTHER_PLATFORM_CONFIG
 	// get platform version
 	if (PlatformName.Len())
 	{
+#if ALLOW_OTHER_PLATFORM_CONFIG
 		CVar = CVar->GetPlatformValueVariable(*PlatformName, *DeviceProfileName).Get();
 		if (CVar == nullptr)
 		{
 			Ar.Logf(TEXT("Failed to get CVar for platform %s"), *PlatformName);
 			return;
 		}
+#else
+		Ar.Logf(TEXT("Unable to lookup a CVar value on another platform in this build"));
+		return;
+#endif
 	}
 	
 	FString Value;
@@ -2885,10 +2889,6 @@ static void SetUnsetCVar(const TMap<FString, IConsoleObject*>& ConsoleObjects, c
 			CVar->Unset(SetBy, Tag);
 		}
 	}
-#else
-	Ar.Logf(TEXT("Unable to lookup a CVar value on another platform in this build"));
-	return;
-#endif
 }
 
 void UnsetCVarTag(const TCHAR* Params, FOutputDevice& Ar)
