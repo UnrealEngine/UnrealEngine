@@ -145,7 +145,7 @@ int64 ParseSizeParam(FStringView Value)
 {
 	Value = Value.TrimStartAndEnd();
 
-	int64 Size = -1;
+	int64 Size = 0;
 	LexFromString(Size, Value);
 
 	if (Size > 0)
