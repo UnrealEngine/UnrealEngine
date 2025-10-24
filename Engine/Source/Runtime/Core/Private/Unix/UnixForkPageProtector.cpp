@@ -3,8 +3,11 @@
 #include "Unix/UnixForkPageProtector.h"
 
 #if COMPILE_FORK_PAGE_PROTECTOR
+#include "CoreGlobals.h"
 #include "HAL/PlatformStackWalk.h"
+#include "Hash/CityHash.h"
 #include "Misc/Fork.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Unix/UnixPlatformFile.h"
