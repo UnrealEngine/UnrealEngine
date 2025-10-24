@@ -188,8 +188,13 @@ bool UTypedElementSelectionSet::CanDeselectElement(const FTypedElementHandle& In
 	return SelectionSetElement && SelectionSetElement.CanDeselectElement(InSelectionOptions);
 }
 
-bool UTypedElementSelectionSet::SelectElement(const FTypedElementHandle& InElementHandle, const FTypedElementSelectionOptions InSelectionOptions)
+bool UTypedElementSelectionSet::SelectElement(const FTypedElementHandle& InElementHandle, FTypedElementSelectionOptions InSelectionOptions)
 {
+	if (InSelectionOptions.GetNameForTEDSIntegration().IsNone())
+	{
+		InSelectionOptions.SetNameForTEDSIntegration(ListNameForTedsIntegration);
+	}
+
 	bool bSelectionChanged = false;
 
 	if (FTypedElementSelectionSetElement SelectionSetElement = ResolveSelectionSetElement(InElementHandle))
@@ -255,8 +260,13 @@ bool UTypedElementSelectionSet::SelectElements(FTypedElementListConstRef InEleme
 	return bSelectionChanged;
 }
 
-bool UTypedElementSelectionSet::DeselectElement(const FTypedElementHandle& InElementHandle, const FTypedElementSelectionOptions InSelectionOptions)
+bool UTypedElementSelectionSet::DeselectElement(const FTypedElementHandle& InElementHandle, FTypedElementSelectionOptions InSelectionOptions)
 {
+	if (InSelectionOptions.GetNameForTEDSIntegration().IsNone())
+	{
+		InSelectionOptions.SetNameForTEDSIntegration(ListNameForTedsIntegration);
+	}
+
 	bool bSelectionChanged = false;
 
 	if (FTypedElementSelectionSetElement SelectionSetElement = ResolveSelectionSetElement(InElementHandle))
