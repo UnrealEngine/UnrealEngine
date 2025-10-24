@@ -317,7 +317,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 						}
 						else
 						{
-							// Move objects in the destination level package if not outerred to the Actor (and thus wouldn't follow)
+							// Move objects in the destination level package
 							// We handle name clashes in a custom way by increasing a suffix on the already existing base name instead
 							// of using the default behavior of having the class name be the base name, this is to maximally preserve
 							// information present in the object name in case somebody is using the name as significant information 
@@ -713,9 +713,13 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 			if (bConsiderActorEditorOnly || PackageObjectMapping.ContainerPackage != ContainerPackageInstanceName)
 			{
 				const FName ActorPackageName = *FPackageName::ObjectPathToPackageName(PackageObjectMapping.Package.ToString());
-				const FName ActorPackageInstanceName = bConsiderActorEditorOnly ? NAME_None : FName(*ULevel::GetExternalActorPackageInstanceName(ContainerPackageInstanceName.ToString(), ActorPackageName.ToString()));
 
-				Context->AddPackageMapping(ActorPackageName, ActorPackageInstanceName);
+				// Only add PackageMappings for ExternalPackage Actors, otherwise they're invalid mappings
+				if (ActorPackageName != PackageObjectMapping.ContainerPackage)
+				{
+					const FName ActorPackageInstanceName = bConsiderActorEditorOnly ? NAME_None : FName(*ULevel::GetExternalActorPackageInstanceName(ContainerPackageInstanceName.ToString(), ActorPackageName.ToString()));
+					Context->AddPackageMapping(ActorPackageName, ActorPackageInstanceName);
+				}
 			}
 
 			if (!bConsiderActorEditorOnly)
@@ -744,7 +748,7 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 	for (FWorldPartitionRuntimeCellObjectMapping* PackageObjectMapping : ActorPackagesToLoad)
 	{
 		const FName PackageToLoad(*FPackageName::ObjectPathToPackageName(PackageObjectMapping->Package.ToString()));
-		const FLinkerInstancingContext ContainerInstancingContext = FLinkerInstancingContext::DuplicateContext(LinkerInstancingContexts.FindChecked(PackageObjectMapping->ContainerID));
+		const FLinkerInstancingContext& ContainerInstancingContext = LinkerInstancingContexts.FindChecked(PackageObjectMapping->ContainerID);
 		const FName PackageName = ContainerInstancingContext.RemapPackage(PackageToLoad);
 
 		if (!PackageObjectMapping->ContainerID.IsMainContainer())

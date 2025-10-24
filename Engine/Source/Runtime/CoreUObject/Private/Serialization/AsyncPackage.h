@@ -66,7 +66,7 @@ struct FAsyncPackageDesc
 		, PackageFlags(OldPackage.PackageFlags)
 		, Priority(OldPackage.Priority)
 		, PIEInstanceID(OldPackage.PIEInstanceID)
-		, InstancingContext(OldPackage.InstancingContext)
+		, InstancingContext(OldPackage.InstancingContext, FLinkerInstancingContext::EContextSharingMode::Link)
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
 		, ReferencerPackageName(OldPackage.ReferencerPackageName)
 		, ReferencerPackageOp(OldPackage.ReferencerPackageOp)

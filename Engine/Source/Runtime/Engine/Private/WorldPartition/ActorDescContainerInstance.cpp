@@ -144,7 +144,10 @@ void UActorDescContainerInstance::Initialize(const FInitializeParams& InParams)
 			const FString LongActorPackageName = It->GetActorPackage().ToString();
 			const FString InstancedName = ULevel::GetExternalActorPackageInstanceName(OuterWorldPackageNameStr, LongActorPackageName);
 
-			InstancingContext->AddPackageMapping(*LongActorPackageName, *InstancedName);
+			if (LongActorPackageName != OuterWorldContainerPackageName)
+			{
+				InstancingContext->AddPackageMapping(*LongActorPackageName, *InstancedName);
+			}
 			ActorDescInstance.ActorPath = It->GetActorSoftPath().ToString().Replace(*SourceWorldPath, *RemappedWorldPath);
 		}
 

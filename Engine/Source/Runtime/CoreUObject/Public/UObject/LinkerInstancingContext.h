@@ -60,6 +60,8 @@ public:
 
 	COREUOBJECT_API bool FixupSoftObjectPath(FSoftObjectPath& InOutSoftObjectPath) const;
 
+	bool ValidateAgainst(FLinkerInstancedPackageMap& OtherPackageMap) const;
+
 private:
 	friend class FLinkerInstancingContext;
 	friend class FLinkerInstancingContextTests;
@@ -98,7 +100,36 @@ private:
 class FLinkerInstancingContext
 {
 public:
+	enum class EContextSharingMode
+	{
+		Copy,
+		Link,
+		Share
+	};
+
 	COREUOBJECT_API FLinkerInstancingContext();
+
+	/** Construct an FLinkerInstancingContext from another and share it's data */
+	COREUOBJECT_API FLinkerInstancingContext(const FLinkerInstancingContext&);
+
+	/** Construct an FLinkerInstancingContext from another and specifying the sharing mode: 
+	* 
+	*	Copy:  This will copy the ptr to the shared immutable data from the Source context, and duplicate the shared data of the Source context 
+	* 
+	*	Link: * If the Source context has no shared immutable data it'll construct this context by using the Source context shared data as the 
+	*		     immutable data for this context and create a new share data object to use for mutations specific to this context. 
+	* 
+	*		   * If the Source context has shared immutable data we copy the ptr to share it as our shared immutable data , and we copy the 
+	*			 the shared data ptr to share it. This means the context has been linked more than 1 time. 
+	* 
+	*	Share: We copy both the shared data and immutable share data ptrs. 
+	* 
+	*	The Link context is intended to be used internally in the loader/linker to ensure that mappings that occur during loading have no side
+	*	effects on further loads done with the same FLinkerInstancingContext thus allowing them to be resued. 
+	* 
+	*/	
+	COREUOBJECT_API FLinkerInstancingContext(const FLinkerInstancingContext& Source, EContextSharingMode Mode);
+
 	COREUOBJECT_API explicit FLinkerInstancingContext(TSet<FName> InTags);
 	COREUOBJECT_API explicit FLinkerInstancingContext(bool bInSoftObjectPathRemappingEnabled);
 
@@ -160,4 +191,5 @@ private:
 	class FSharedLinkerInstancingContextData;
 
 	TSharedPtr<FSharedLinkerInstancingContextData> SharedData;
+	TSharedPtr<FSharedLinkerInstancingContextData> ImmutableData;
 };
