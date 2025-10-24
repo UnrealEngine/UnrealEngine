@@ -164,14 +164,14 @@ namespace uba
 	}
 
 
-	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority, Bottleneck* bottleneck)
+	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
 	{
 		UBA_ASSERT(*desc);
 		SCOPED_FUTEX(m_workLock, lock);
 		bool trackWork = m_workTracker.load();
 		for (u32 i = 0; i != count; ++i)
 		{
-			if (highPriority)
+			if (priority == WorkPriority_High)
 			{
 				m_work.push_front({ work, bottleneck });
 				if (trackWork)

@@ -431,7 +431,7 @@ namespace uba
 				StringBuffer<MaxPath> temp;
 				if (!WriteBinFile(temp, ToView(moduleName), newCasKey, keyStr, m.attributes))
 					success = false;
-			}, AsView(TC("FetchModule")), true);
+			}, AsView(TC("FetchModule")), WorkPriority_High);
 
 		if (!success)
 			return false;

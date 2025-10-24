@@ -399,7 +399,7 @@ namespace uba
 								w.WriteStringKey(fileNameKey);
 								w.WriteCasKey(lookupCasKey);
 							}
-						}, AsView(TC("KnownInputsLoop")), true);
+						}, AsView(TC("KnownInputsLoop")), WorkPriority_High);
 
 					remoteProcess->m_knownInputsCount = keysIndex;
 					remoteProcess->m_knownInputsDone.Set();

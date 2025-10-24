@@ -195,7 +195,7 @@ namespace uba
 							{
 								bool stopCrawling = false;
 								ref.instance.createFileFunc(context.tracker, codeFile, {}, stopCrawling);
-							}, 1, TC("CrawlForDecomp"), ColorWork, false, &m_bottleneck);
+							}, 1, TC("CrawlForDecomp"), ColorWork, WorkPriority_Low, &m_bottleneck);
 					}
 					else
 					{
@@ -231,7 +231,7 @@ namespace uba
 					}
 				}
 
-			}, 1, TC("CrawlRsp"), ColorWork, false, &m_bottleneck);
+			}, 1, TC("CrawlRsp"), ColorWork, WorkPriority_Low, &m_bottleneck);
 		return true;
 	}
 
@@ -811,7 +811,7 @@ namespace uba
 						if (parseDefines)
 							work({tracker});
 						else
-							m_workManager.AddWork(work, 1, TC("CrawlIncludes"), ColorWork, false, &m_bottleneck);
+							m_workManager.AddWork(work, 1, TC("CrawlIncludes"), ColorWork, WorkPriority_Low, &m_bottleneck);
 					}
 				}
 				else if (parseDefines && strncmp(it, "define", 6) == 0)
@@ -907,7 +907,7 @@ namespace uba
 					m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = codeFilePath.ToString()](const WorkContext& context)
 						{
 							TraverseInclude(context.tracker, ref.instance, codeFile);
-						}, 1, TC("CrawlBiDir"), ColorWork, false, &m_bottleneck);
+						}, 1, TC("CrawlBiDir"), ColorWork, WorkPriority_Low, &m_bottleneck);
 				}
 				else
 				{
@@ -922,7 +922,7 @@ namespace uba
 							if (!ref.instance.createFileFunc(context.tracker, codeFile, {}, stopCrawling))
 								if (!stopCrawling)
 									m_logger.Warning(TC("Failed to open file %s from builtindir"), codeFile.c_str());
-						}, 1, TC("CrawlBiFile"), ColorWork, false, &m_bottleneck);
+						}, 1, TC("CrawlBiFile"), ColorWork, WorkPriority_Low, &m_bottleneck);
 				}
 			});
 		return true;

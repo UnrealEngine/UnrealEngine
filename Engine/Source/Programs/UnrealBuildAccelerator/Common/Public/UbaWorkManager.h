@@ -34,11 +34,18 @@ namespace uba
 		Thread* thread = nullptr;
 	};
 
+	enum WorkPriority : u8
+	{
+		WorkPriority_Normal,
+		WorkPriority_High,
+		WorkPriority_Low,
+	};
+
 	class WorkManager : public WorkTracker
 	{
 	public:
 		using WorkFunction = Function<void(const WorkContext& context)>;
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false, Bottleneck* bottleneck = nullptr) = 0;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr) = 0;
 		virtual u32 GetWorkerCount() = 0;
 		virtual void DoWork(u32 count = 1) = 0;
 		virtual bool FlushWork(u32 timeoutMs = 0) = 0;
@@ -51,7 +58,7 @@ namespace uba
 		WorkTracker* GetWorkTracker() { return m_workTracker; }
 
 		template<u32 BatchSize = 1, typename TContainer, typename TFunc>
-		void ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description = AsView(TC("")), bool highPriority = false, Bottleneck* bottleneck = nullptr);
+		void ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description = AsView(TC("")), WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr);
 
 	protected:
 		Atomic<WorkTracker*> m_workTracker;
@@ -63,7 +70,7 @@ namespace uba
 	public:
 		WorkManagerImpl(u32 maxWorkerCount, const tchar* workerDesc = TC("UbaWrk"), u32 precreateWorkerCount = 1);
 		virtual ~WorkManagerImpl();
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false, Bottleneck* bottleneck = nullptr) override final;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr) override final;
 		virtual u32 GetWorkerCount() override final;
 		virtual void DoWork(u32 count = 1) override final;
 		virtual bool FlushWork(u32 timeoutMs = 0) override final;
@@ -107,7 +114,7 @@ namespace uba
 	};
 
 	template<u32 BatchSize, typename TContainer, typename TFunc>
-	void WorkManager::ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description, bool highPriority, Bottleneck* bottleneck)
+	void WorkManager::ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description, WorkPriority priority, Bottleneck* bottleneck)
 	{
 		#if !defined( __clang_analyzer__ ) // Static analyzer claims context can leak but it can only leak when process terminates (and then it doesn't matter)
 
@@ -193,7 +200,7 @@ namespace uba
 				}
 			};
 		
-		AddWork(work, workCount, description.data, ColorWork, highPriority, bottleneck);
+		AddWork(work, workCount, description.data, ColorWork, priority, bottleneck);
 
 		{
 			#if UBA_TRACK_WORK

@@ -1134,7 +1134,7 @@ namespace uba
 					bucket.m_cacheEntryLookup.erase(key);
 
 				totalEntryCount += bucket.totalEntryCount;
-			}, TCV("ParallelForBucket1"), true);
+			}, TCV("ParallelForBucket1"), WorkPriority_High);
 
 			// Reset deleted cas files and update it again..
 			deletedCasFiles.clear();
@@ -1388,7 +1388,7 @@ namespace uba
 			if (bucket.oldestUsedTime)
 				longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
 			m_logger.Info(TC("    Bucket %u Done (%s). CacheEntries: %s (%s) PathTable: %s CasTable: %s LongestUnused: %s"), bucket.index, TimeToText(GetTime() - bucketStartTime).str, CountToText(bucket.totalEntryCount).str, BytesToText(bucket.totalEntrySize).str, BytesToText(bucket.m_pathTable.GetSize()).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(MsToTime(longestUnusedSeconds*1000), true).str);
-		}, TCV("ParallelForBucket2"), true);
+		}, TCV("ParallelForBucket2"), WorkPriority_High);
 
 		// Need to make sure all cas entries are dropped before saving cas table
 		u64 dropStartTime = GetTime();

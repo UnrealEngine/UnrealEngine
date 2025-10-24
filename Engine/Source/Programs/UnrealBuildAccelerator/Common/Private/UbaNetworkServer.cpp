@@ -1051,13 +1051,13 @@ namespace uba
 		}
 	}
 
-	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority, Bottleneck* bottleneck)
+	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
 	{
 		UBA_ASSERT(*desc);
 		SCOPED_FUTEX(m_additionalWorkLock, lock);
 		for (u32 i = 0; i != count; ++i)
 		{
-			if (highPriority)
+			if (priority == WorkPriority_High)
 			{
 				m_additionalWork.push_front({ work, bottleneck });
 				if (m_workTracker)
