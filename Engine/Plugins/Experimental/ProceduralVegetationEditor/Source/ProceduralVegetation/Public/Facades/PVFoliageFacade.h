@@ -36,7 +36,7 @@ namespace PV::Facades
 
 		bool IsValid() const;
 
-		int32 NumFoliageEntries() const { return NameIdsAttribute.Num(); };
+		int32 NumFoliageEntries() const { return NameIdsAttribute.Num(); }
 
 		FFoliageEntryData GetFoliageEntry(const int32 Index) const;
 
@@ -95,6 +95,8 @@ namespace PV::Facades
 		FTransform GetFoliageTransform(const int32 Id) const;
 
 		const TManagedArray<FVector3f>& GetPivotPositions() const;
+		
+		TManagedArray<FVector3f>& ModifyPivotPositions();
 
 	protected:
 		void DefineSchema(const int32 InitialSize = 0);

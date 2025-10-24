@@ -428,4 +428,9 @@ namespace PV::Facades
 	{
 		return PivotPointsAttribute.Get();
 	}
+
+	TManagedArray<FVector3f>& FFoliageFacade::ModifyPivotPositions()
+	{
+		return PivotPointsAttribute.Modify();
+	}
 }

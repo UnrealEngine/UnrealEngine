@@ -7,7 +7,7 @@ namespace UnrealBuildTool.Rules
 		public ProceduralVegetation(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-			
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -17,16 +17,19 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Chaos",
 					"Core",
 					"CoreUObject",
-					"Chaos",
 					"Engine",
-					"RenderCore",
 					"GeometryCore",
 					"GeometryFramework",
 					"Json",
 					"JsonUtilities",
+					"MeshDescription",
+					"ModelingComponents",
 					"PCG",
+					"RenderCore",
+					"StaticMeshDescription"
 				}
 			);
 		}

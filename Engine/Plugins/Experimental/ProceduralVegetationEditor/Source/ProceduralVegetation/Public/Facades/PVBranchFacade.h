@@ -27,9 +27,13 @@ namespace PV::Facades
 
 		const TArray<int32>& GetPoints(const int32 Index) const;
 
+		int32 GetRootPoint(const int32 Index) const;
+
 		void SetPoints(const int32 Index, const TArray<int32>& InPoints);
 
 		const TArray<int32>& GetChildren(const int32 Index) const;
+
+		TArray<int32> GetImmediateChildren(const int32 Index) const;
 
 		void SetChildren(const int32 Index, const TArray<int32>& InChildren);
 

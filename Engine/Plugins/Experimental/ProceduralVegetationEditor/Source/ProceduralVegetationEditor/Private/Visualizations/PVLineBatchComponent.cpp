@@ -97,12 +97,12 @@ void UPVLineBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface
 
 		if (Line.PointDrawSettings == EPointDrawSettings::Start || Line.PointDrawSettings == EPointDrawSettings::Both)
 		{
-			PDI->DrawPoint(Line.StartPos, FLinearColor::White, PointSize, SDPG_Foreground);
+			PDI->DrawPoint(Line.StartPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
 		}
 
 		if (Line.PointDrawSettings == EPointDrawSettings::End || Line.PointDrawSettings == EPointDrawSettings::Both)
 		{
-			PDI->DrawPoint(Line.EndPos, FLinearColor::White, PointSize, SDPG_Foreground);
+			PDI->DrawPoint(Line.EndPos, FLinearColor::White, PointSize, Line.DepthPriorityGroup);
 		}
 	}
 }

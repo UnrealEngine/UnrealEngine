@@ -20,8 +20,7 @@ namespace PV::Facades
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
 		, PlantNumbers(InCollection, AttributeNames::PlantNumber, GroupNames::BranchGroup)
-	{
-	}
+	{}
 
 	FBranchFacade::FBranchFacade(const FManagedArrayCollection& InCollection)
 		: Collection(nullptr)
@@ -38,8 +37,7 @@ namespace PV::Facades
 		, TrunkURangeAttribute(InCollection, AttributeNames::TrunkURange, GroupNames::DetailsGroup)
 		, BranchParentNumbers(InCollection, AttributeNames::BranchParentNumber, GroupNames::BranchGroup)
 		, PlantNumbers(InCollection, AttributeNames::PlantNumber, GroupNames::BranchGroup)
-	{
-	}
+	{}
 
 	bool FBranchFacade::IsValid() const
 	{
@@ -69,6 +67,12 @@ namespace PV::Facades
 		return EmptyPoints;
 	}
 
+	int32 FBranchFacade::GetRootPoint(const int32 Index) const
+	{
+		const TArray<int32>& Points = GetPoints(Index);
+		return Points.Num() ? Points[0] : INDEX_NONE;
+	}
+
 	void FBranchFacade::SetPoints(const int32 Index, const TArray<int32>& InPoints)
 	{
 		if (BranchPoints.IsValid() && BranchPoints.IsValidIndex(Index))
@@ -86,6 +90,22 @@ namespace PV::Facades
 
 		static const TArray<int32> EmptyChildren;
 		return EmptyChildren;
+	}
+
+	TArray<int32> FBranchFacade::GetImmediateChildren(const int32 Index) const
+	{
+		const int32 ParentBranchNumber = GetBranchNumber(Index);
+		return GetChildren(Index).FilterByPredicate(
+			[&, this](const int32 Child)
+				{
+					const int32 ChildIndex = GetBranchNumbers().Find(Child);
+					if (ChildIndex != INDEX_NONE && GetParentBranchNumber(ChildIndex) == ParentBranchNumber)
+					{
+						return true;
+					}
+					return false;
+				}
+		);
 	}
 
 	void FBranchFacade::SetChildren(const int32 Index, const TArray<int32>& InChildren)
@@ -354,8 +374,8 @@ namespace PV::Facades
 
 		OutSortedIndices.Sort([&](int32 Index1, int32 Index2)
 			{
-				int32 Index1Hierarchy = GetBranchHierarchyNumber(Index1);
-				int32 Index2Hierarchy = GetBranchHierarchyNumber(Index2);
+				int32 Index1Hierarchy = GetHierarchyGenerationNumber(Index1);
+				int32 Index2Hierarchy = GetHierarchyGenerationNumber(Index2);
 
 				if (Index1Hierarchy == Index2Hierarchy)
 				{
