@@ -9,7 +9,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Names of restricted folders. Note: The name of each entry is used to search for/create folders
 	/// </summary>
-	public partial struct RestrictedFolder
+	public partial struct RestrictedFolder : IEquatable<RestrictedFolder>
 	{
 		/// <summary>
 		/// Unique Id for this folder
@@ -86,6 +86,9 @@ namespace UnrealBuildTool
 		{
 			return Other is RestrictedFolder folder && Id == folder.Id;
 		}
+
+		/// <inheritdoc/>
+		public readonly bool Equals(RestrictedFolder other) => this == other;
 
 		/// <summary>
 		/// Gets a hash code for this object
