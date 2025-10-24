@@ -199,9 +199,6 @@ protected:
 	/** Whether mesh painting is supported. This is can be set by derived component types that don't support mesh painting. */
 	uint8 bSupportMeshPainting : 1;
 
-	/** Whether PrecachedPSOs was called. */
-	uint8 bPrecachedPSOs : 1;
-
 public:
 
 #if WITH_EDITORONLY_DATA
