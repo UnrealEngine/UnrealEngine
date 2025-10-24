@@ -21,25 +21,36 @@ namespace AutomationUtils.Matchers
 		/// Regex pattern that matches Report Start
 		/// </summary>
 		// e.g.
-		// ASAN: =================================================================
-		// TSAN: ==================
+		// ASAN:		 =================================================================
+		// TSAN:		 ==================
+		// RaceDetector: =========================================
 		public static readonly Regex ReportStartPattern = new Regex(@"(^=+$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Report End
 		/// </summary>
 		// e.g.
-		// ASAN: ==30562==ABORTING
-		// TSAN: ==================
+		// ASAN:		 ==30562==ABORTING
+		// TSAN:		 ==================
+		// RaceDetector: =========================================
 		public static readonly Regex ReportEndPattern = new Regex(@"(End of Address Sanitizer report)|(^==\d+==(\s*\w+)?$)|(^=+$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Report Level
 		/// </summary>
 		// e.g.
-		// ASAN: ==30562==ERROR: AddressSanitizer: heap-use-after-free on address 0x617002aa8418 at pc 0x7f98a08bd090 bp 0x7ffc30203af0 sp 0x7ffc30203ae8
-		// TSAN: WARNING: ThreadSanitizer: data race (pid=6049)
-		public static readonly Regex ReportLevelPattern = new Regex(@"^[\s\t]*(==\d+(?:\[0x\w+\])?==\s*)?(?<ReportLevel>WARNING|ERROR):\s+(?<SanitizerName>\w+):\s*(?<SummaryReason>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		// ASAN:		 ==30562==ERROR: AddressSanitizer: heap-use-after-free on address 0x617002aa8418 at pc 0x7f98a08bd090 bp 0x7ffc30203af0 sp 0x7ffc30203ae8
+		// TSAN:		 WARNING: ThreadSanitizer: data race (pid=6049)
+		// RaceDetector: WARNING: RaceDetector: data race detected
+		// Note, non-LLVM formats capture a SummaryReason group instead of Summary since we can't be sure if a separate summary line will exist
+		public static readonly Regex ReportLevelPattern = new Regex(
+			@"^[\s\t]*(==\d+(?:\[0x\w+\])?==\s*)?" +
+			@"(?<ReportLevel>WARNING|ERROR):\s+" +
+			@"(" +
+				@"((?<SanitizerName>\w+)Sanitizer:\s*(?<Summary>.+))" + // LLVM report format
+				@"|" +
+				@"((?<SanitizerName>\w+):\s*(?<SummaryReason>.+))" +   // Non-LLVM report format
+			@")$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Stack Trace
@@ -59,6 +70,8 @@ namespace AutomationUtils.Matchers
 		/// <summary>
 		/// Regex pattern that matches Stack Trace used by RaceDetector
 		/// </summary>
+		// e.g. This ordering is used to support VisualStudio logline hyperlinks
+		// RaceDetector: D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1648):     [Inline Frame] UE::AssetDataGather::Private::FAssetDataDiscovery::IsSynchronous() 0x00007FFD6F6801B7",
 		public static readonly Regex RaceDetectorStackTracePattern = new Regex(
 			@"^(?<SourceFile>(\/|\w:)[^\(]+)" +
 			@"(\s\((?<Line>\d+)\))?:\s+" +
@@ -71,8 +84,9 @@ namespace AutomationUtils.Matchers
 		// e.g.
 		// ASAN: SUMMARY: AddressSanitizer: heap-use-after-free /some/path.cpp:169:33 in UObjectBase::GetFName() const
 		// TSAN: SUMMARY: ThreadSanitizer: data race /some/path.cpp:169:33 in MyType::Foo()
+		// RaceDetector: Doesn't provide a summary line so we must infer one from the whole report
 		public static readonly Regex SummaryPattern = new Regex(
-			@"^[\s\t]*SUMMARY:\s+(?<SanitizerName>\w+):\s*" +
+			@"^[\s\t]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
 			@"(?<SummaryReason>[\w\s\-\(\)]+)\s" +
 			@"\(?(?<SourceFile>(\/|\w:)?.+?)(\+0[xX][a-fA-F0-9]+)?\)?" +
 			@"(:(?<Line>\d+?))?" +
@@ -89,8 +103,8 @@ namespace AutomationUtils.Matchers
 		{
 			switch (sanitizerName)
 			{
-				case "ThreadSanitizer": return KnownLogEvents.Sanitizer_Thread;
-				case "AddressSanitizer": return KnownLogEvents.Sanitizer_Address;
+				case "Thread": return KnownLogEvents.Sanitizer_Thread;
+				case "Address": return KnownLogEvents.Sanitizer_Address;
 				case "RaceDetector": return KnownLogEvents.Sanitizer_RaceDetector;
 			}
 
@@ -208,8 +222,13 @@ namespace AutomationUtils.Matchers
 							reportLevel = ConvertReportLevel(match.Groups["ReportLevel"].Value);
 							bIsRaceDetectorTrace = sanitizerId == KnownLogEvents.Sanitizer_RaceDetector;
 
-							// Used by IssueHandler
-							builder.Annotate(match.Groups["SummaryReason"], SanitizerIssueHandler.SummaryReason);
+							// These annotations are used by IssueHandler
+							Group SummaryReason = match.Groups["SummaryReason"];
+							if (SummaryReason.Success)
+							{
+								// SummaryReason is only set on ReportLevel lines for non-LLVM sanitizers
+								builder.Annotate(SummaryReason, SanitizerIssueHandler.SummaryReason);
+							}
 							builder.Annotate(match.Groups["SanitizerName"], SanitizerIssueHandler.SanitizerName);
 						}
 

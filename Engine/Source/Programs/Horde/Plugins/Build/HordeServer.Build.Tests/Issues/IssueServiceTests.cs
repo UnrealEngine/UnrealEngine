@@ -763,16 +763,12 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(2, issues.Count);
 
 			IIssue issue1 = issues[0];
-			Assert.AreEqual(issue1.Fingerprints.Count, 1);
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("ThreadSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("data race", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("CoreGlobals.cpp", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
+			Assert.AreEqual(@"ThreadSanitizer:data race:/mnt/horde/++UE5/Sync/Engine/Source/./Runtime/Core/Private/Misc/CoreGlobals.cpp", issue1.Fingerprints[0].Type);
 
 			IIssue issue2 = issues[1];
-			Assert.AreEqual(issue2.Fingerprints.Count, 1);
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("ThreadSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("data race", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("Paths.cpp", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue2.Fingerprints.Count);
+			Assert.AreEqual(@"ThreadSanitizer:data race:/mnt/horde/++UE5/Sync/Engine/Source/./Runtime/Core/Private/Misc/Paths.cpp", issue2.Fingerprints[0].Type);
 		}
 
 		[TestMethod]
@@ -814,16 +810,12 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(2, issues.Count);
 
 			IIssue issue1 = issues[0];
-			Assert.AreEqual(issue1.Fingerprints.Count, 1);
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("ThreadSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("lock-order-inversion", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("Paths.cpp", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
+			Assert.AreEqual(@"ThreadSanitizer:lock-order-inversion (potential deadlock):/mnt/horde/++UE5/Sync/Engine/Source/./Runtime/Core/Private/Misc/Paths.cpp", issue1.Fingerprints[0].Type);
 
 			IIssue issue2 = issues[1];
-			Assert.AreEqual(issue2.Fingerprints.Count, 1);
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("ThreadSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("data race", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("Paths.cpp", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue2.Fingerprints.Count);
+			Assert.AreEqual(@"ThreadSanitizer:data race:/mnt/horde/++UE5/Sync/Engine/Source/./Runtime/Core/Private/Misc/Paths.cpp", issue2.Fingerprints[0].Type);
 		}
 
 		[TestMethod]
@@ -898,16 +890,12 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(2, issues.Count);
 
 			IIssue issue1 = issues[0];
-			Assert.AreEqual(issue1.Fingerprints.Count, 1);
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("RaceDetector", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("data race detected", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("CoreMisc.cpp", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
+			Assert.AreEqual(@"RaceDetectorSanitizer:data race detected:D:\build\++Fortnite\Sync\Engine\Source\Runtime\Core\Private\Misc\CoreMisc.cpp", issue1.Fingerprints[0].Type);
 
 			IIssue issue2 = issues[1];
-			Assert.AreEqual(issue2.Fingerprints.Count, 1);
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("RaceDetector", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("data race detected", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("AssetDataGatherer.cpp", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue2.Fingerprints.Count);
+			Assert.AreEqual(@"RaceDetectorSanitizer:data race detected:D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp", issue2.Fingerprints[0].Type);
 		}
 
 		[TestMethod]
@@ -948,16 +936,12 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(2, issues.Count);
 
 			IIssue issue1 = issues[0];
-			Assert.AreEqual(issue1.Fingerprints.Count, 1);
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("AddressSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("heap-use-after-free", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("SomeOtherFile.h", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
+			Assert.AreEqual(@"AddressSanitizer:heap-use-after-free:/mnt/horde/FNR+Main+Inc/Sync/Engine/Source/Runtime/CoreUObject/Public/UObject/SomeOtherFile.h", issue1.Fingerprints[0].Type);
 
 			IIssue issue2 = issues[1];
-			Assert.AreEqual(issue2.Fingerprints.Count, 1);
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("AddressSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("heap-use-after-free", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("UObjectBase.h", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue2.Fingerprints.Count);
+			Assert.AreEqual(@"AddressSanitizer:heap-use-after-free:/mnt/horde/FNR+Main+Inc/Sync/Engine/Source/Runtime/CoreUObject/Public/UObject/UObjectBase.h", issue2.Fingerprints[0].Type);
 		}
 
 		[TestMethod]
@@ -994,16 +978,12 @@ namespace HordeServer.Tests.Issues
 			Assert.AreEqual(2, issues.Count);
 
 			IIssue issue1 = issues[0];
-			Assert.AreEqual(issue1.Fingerprints.Count, 1);
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("AddressSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("stack-buffer-overflow", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue1.Fingerprints[0].Type.Contains("UObjectBase.h", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue1.Fingerprints.Count);
+			Assert.AreEqual(@"AddressSanitizer:stack-buffer-overflow:/mnt/horde/FNR+Main+Inc/Sync/Engine/Source/Runtime/CoreUObject/Public/UObject/UObjectBase.h", issue1.Fingerprints[0].Type);
 
 			IIssue issue2 = issues[1];
-			Assert.AreEqual(issue2.Fingerprints.Count, 1);
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("AddressSanitizer", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("heap-use-after-free", StringComparison.OrdinalIgnoreCase));
-			Assert.IsTrue(issue2.Fingerprints[0].Type.Contains("UObjectBase.h", StringComparison.OrdinalIgnoreCase));
+			Assert.AreEqual(1, issue2.Fingerprints.Count);
+			Assert.AreEqual(@"AddressSanitizer:heap-use-after-free:/mnt/horde/FNR+Main+Inc/Sync/Engine/Source/Runtime/CoreUObject/Public/UObject/UObjectBase.h", issue2.Fingerprints[0].Type);
 		}
 
 		[TestMethod]
