@@ -275,6 +275,8 @@ void FNiagaraSystemViewModel::Cleanup()
 		System->OnSystemPostEditChange().Remove(SystemChangedDelegateHandle);
 	}
 
+	UNiagaraEditorSettings::OnSettingsChanged().RemoveAll(this);
+	
 	// Make sure that we clear out all of our event handlers
 	UnregisterViewModelWithMap(RegisteredHandle);
 
