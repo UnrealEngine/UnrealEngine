@@ -103,7 +103,7 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <summary>
-		/// Perform the specify parsing
+		/// Perform the specifier parsing
 		/// </summary>
 		/// <returns>The parser</returns>
 		public UhtSpecifierParser ParseSpecifiers()

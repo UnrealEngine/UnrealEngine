@@ -281,6 +281,10 @@ namespace EpicGames.UHT.Tokenizer
 					tokenReader.ConsumeToken();
 					attributeAction?.Invoke("no_unique_address");
 				}
+				else if (token.IsIdentifier("AUTORTFM_DISABLE") || token.IsIdentifier("AUTORTFM_ENABLE") || token.IsIdentifier("AUTORTFM_INFER") || token.IsIdentifier("AUTORTFM_OPEN") || token.IsIdentifier("AUTORTFM_OPEN_NO_VALIDATION"))
+				{
+					tokenReader.ConsumeToken();
+				}
 				else if (token.IsSymbol("[["))
 				{
 					tokenReader.ConsumeToken();
