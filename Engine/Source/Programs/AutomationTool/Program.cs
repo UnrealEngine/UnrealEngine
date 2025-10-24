@@ -466,9 +466,9 @@ namespace AutomationToolDriver
 				// If there was an error before a log writer was attached, do so now
 				if (!Log.HasFileWriter() && ReturnCode != ExitCode.Success)
 				{
-					FileReference errorLogFile = FileReference.Combine(Unreal.WritableEngineDirectory, "Programs/AutomationTool/Saved/Logs/ErrorLog.txt");
+					FileReference errorLogFile = FileReference.Combine(Unreal.WritableEngineDirectory, "Programs", "AutomationTool", "Saved", "Logs", "ErrorLog.txt");
 					Log.AddFileWriterWithoutBackup("UnhandledFileLogListener", errorLogFile);
-					Logger.LogError("AutomationTool encountered an error before a log file was set, see '{File}' for more details", errorLogFile);
+					Logger.LogInformation("AutomationTool encountered an error before a log file was set, see '{File}' for more details", errorLogFile.FullName);
 				}
 
 				// Write the exit code
