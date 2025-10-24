@@ -50,7 +50,6 @@ class SBuildSelection : public SCompoundWidget
 		FString Namespace;
 		FString DisplayName;
 		FString CommitIdentifier;
-		FString Suffix;
 		FDateTime CreatedAt;
 		FString Category;
 		FString Job;
