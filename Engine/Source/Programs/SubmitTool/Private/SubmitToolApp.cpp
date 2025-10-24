@@ -5,6 +5,7 @@
 #include "SubmitToolUtils.h"
 #include "Models/SubmitToolUserPrefs.h"
 
+#include "GenericPlatform/GenericPlatformMisc.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "StandaloneRenderer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -200,6 +201,10 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 	// initialize the configuration system
 	FConfiguration::Init();
+
+	// allow running multiple parallel instances of UAT
+	FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("1"));
+	UE_LOG(LogSubmitToolDebug, Log, TEXT("Set environment variable uebp_UATMutexNoWait=1 to allow running multiple parallel instances of UAT."));
 
 	// App Scope
 	{
