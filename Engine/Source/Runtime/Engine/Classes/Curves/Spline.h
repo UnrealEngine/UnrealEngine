@@ -28,7 +28,7 @@ struct FSpline
 	ENGINE_API FSpline(const FSpline& Other);
 	ENGINE_API FSpline& operator=(const FSpline& Other);
 	ENGINE_API FSpline& operator=(const FSplineCurves& Other);
-	ENGINE_API ~FSpline() = default;
+	ENGINE_API ~FSpline();
 	
 	/* Control Point Index Interface */
 	
@@ -199,7 +199,9 @@ private:
 	bool WasLegacy() const { return PreviousImplementation == 1; }
 	bool WasNew() const { return PreviousImplementation == 2; }
 
+	/** Called when the implementation is changed at editor time due to a console command. */
 	void OnSplineImplementationChanged();
+	FDelegateHandle OnSplineImplementationChangedHandle;
 #endif
 
 public:
