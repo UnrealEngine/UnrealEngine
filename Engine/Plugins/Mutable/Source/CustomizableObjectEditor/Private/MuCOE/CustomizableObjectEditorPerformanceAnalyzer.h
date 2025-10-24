@@ -45,13 +45,12 @@ public:
 class SInstanceUpdateDataRow : public SMultiColumnTableRow<TSharedPtr<FInstanceUpdateDataElement>>
 {
 public:
-	
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FInstanceUpdateDataElement> Element);
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<FInstanceUpdateDataElement>& Element, const TSharedPtr<FInstanceUpdateStatistics>& Statistics);
 	
 private:
-	
 	/** Backend object whose data we are drawing */
 	TSharedPtr<FInstanceUpdateDataElement> InstanceUpdateElement;
+	TSharedPtr<FInstanceUpdateStatistics> InstanceUpdateStatistics;
 
 	/** Method invoked when the hyperlink showing the name of the instance is clicked */
 	void OnInstanceNameNavigation() const;
@@ -130,8 +129,8 @@ private:
 	/** Determines if there are updates to wait for. Checks not only the queue but also the current instnace being udpated*/
 	bool AreUpdatesPending() const;
 	
-private:
-
+	void ComputeStatistics();
+	
 	/** Delegate pointing to the LogBenchmarkUtil on Mesh Updated event */
 	FDelegateHandle OnMeshUpdatePerfReportDelegateHandle;
 
@@ -153,6 +152,8 @@ private:
 	/** Instance update elements (size == RandomInstancesToGenerate) at the time of the update request */
 	TArray<TSharedPtr<FInstanceUpdateDataElement>> InstanceUpdateElements;
 
+	TSharedPtr<FInstanceUpdateStatistics> InstanceUpdateStatistics = MakeShared<FInstanceUpdateStatistics>();
+	
 	/** The name of the last column the user wanted to sort */
 	FName CurrentSortColumn;
 	/** The sort type applied to the last column that got sorted */

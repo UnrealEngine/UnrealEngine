@@ -53,9 +53,10 @@ namespace InstanceUpdatesMainDataColumns
 
 #pragma region SInstanceUpdateDataRow
 
-void SInstanceUpdateDataRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FInstanceUpdateDataElement> Element)
+void SInstanceUpdateDataRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<FInstanceUpdateDataElement>& Element, const TSharedPtr<FInstanceUpdateStatistics>& Statistics)
 {
 	InstanceUpdateElement = Element;
+	InstanceUpdateStatistics = Statistics;
 	
 	SMultiColumnTableRow<TSharedPtr<FInstanceUpdateDataElement>>::Construct(
 		STableRow::FArguments()
@@ -71,6 +72,15 @@ void SInstanceUpdateDataRow::OnInstanceNameNavigation() const
 	{
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(InstanceUpdateElement->Instance.Get());
 	}
+}
+
+
+FSlateColor TextColor(double Value, const FStatistic& Statistic)
+{
+	const float Normalized = FMath::Clamp((Value - Statistic.Avg) / (Statistic.Max - Statistic.Avg), 0.0, 1.0);
+	const FLinearColor Color = FLinearColor::LerpUsingHSV(FLinearColor::Green, FLinearColor::Red, Normalized);
+	
+	return FSlateColor(Color);
 }
 
 
@@ -96,7 +106,8 @@ TSharedRef<SWidget> SInstanceUpdateDataRow::GenerateWidgetForColumn(const FName&
 	else if (InColumnName == InstanceUpdatesMainDataColumns::InstanceTriangleCount)
 	{
 		return SNew(STextBlock)
-			.Text( FText::AsNumber(InstanceUpdateElement->UpdateStats.TriangleCount));
+			.Text( FText::AsNumber(InstanceUpdateElement->UpdateStats.TriangleCount))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TriangleCount, InstanceUpdateStatistics->TriangleCount));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::InstanceDescriptorColumnID)
 	{
@@ -109,17 +120,17 @@ TSharedRef<SWidget> SInstanceUpdateDataRow::GenerateWidgetForColumn(const FName&
 		switch (InstanceUpdateElement->UpdateStats.UpdateResult)
 		{
 		case EUpdateResult::Success:
-			TextColor = FSlateColor(FColor(70,207,120));
+			TextColor = FSlateColor(FLinearColor::Green);
 			break;
 		case EUpdateResult::Warning:
-			TextColor = FSlateColor(FColor(250,226,7));
+			TextColor = FSlateColor(FLinearColor::Yellow);
 			break;
 		case EUpdateResult::Error:
 		case EUpdateResult::ErrorOptimized:
 		case EUpdateResult::ErrorReplaced:
 		case EUpdateResult::ErrorDiscarded:
 		case EUpdateResult::Error16BitBoneIndex:
-			TextColor = FSlateColor(FColor(197,0,7));
+			TextColor = FSlateColor(FLinearColor::Red);
 			break;
 		}
 		
@@ -130,47 +141,58 @@ TSharedRef<SWidget> SInstanceUpdateDataRow::GenerateWidgetForColumn(const FName&
 	else if (InColumnName == InstanceUpdatesMainDataColumns::QueueTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.QueueTime)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.QueueTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.QueueTime, InstanceUpdateStatistics->QueueTime));
+
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::UpdateTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.UpdateTime)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.UpdateTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.UpdateTime, InstanceUpdateStatistics->UpdateTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::GetMeshTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskGetMeshTime)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskGetMeshTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskGetMeshTime, InstanceUpdateStatistics->TaskGetMeshTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::LockCacheTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.4f"),InstanceUpdateElement->UpdateStats.TaskLockCacheTime)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.4f"),InstanceUpdateElement->UpdateStats.TaskLockCacheTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskLockCacheTime, InstanceUpdateStatistics->TaskLockCacheTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::GetImagesTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.4f"),InstanceUpdateElement->UpdateStats.TaskGetImagesTime)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.4f"),InstanceUpdateElement->UpdateStats.TaskGetImagesTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskGetImagesTime, InstanceUpdateStatistics->TaskGetImagesTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::ConvertResourcesTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskConvertResourcesTime)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskConvertResourcesTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskConvertResourcesTime, InstanceUpdateStatistics->TaskConvertResourcesTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::CallbacksTimeColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskCallbacksTime)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.TaskCallbacksTime)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.TaskCallbacksTime, InstanceUpdateStatistics->TaskCallbacksTime));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::UpdatePeakMemoryColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.UpdatePeakMemory)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.UpdatePeakMemory)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.UpdatePeakMemory, InstanceUpdateStatistics->UpdatePeakMemory));
 	}
 	else if (InColumnName == InstanceUpdatesMainDataColumns::UpdateRealPeakMemoryColumnID)
 	{
 		return SNew(STextBlock)
-			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.UpdateRealPeakMemory)));
+			.Text(FText::FromString(FString::Printf(TEXT("%.2f"),InstanceUpdateElement->UpdateStats.UpdateRealPeakMemory)))
+			.ColorAndOpacity(TextColor(InstanceUpdateElement->UpdateStats.UpdateRealPeakMemory, InstanceUpdateStatistics->UpdateRealPeakMemory));
+
 	}
 
 	// Invalid column name so no widget will be produced 
@@ -649,7 +671,7 @@ EColumnSortMode::Type SCustomizableObjectEditorPerformanceAnalyzer::GetColumnSor
 
 TSharedRef<ITableRow> SCustomizableObjectEditorPerformanceAnalyzer::OnGenerateInstanceUpdateRow(TSharedPtr<FInstanceUpdateDataElement> InstanceUpdateDataElement, const TSharedRef<STableViewBase>& TableViewBase)
 {
-	TSharedRef<SInstanceUpdateDataRow> Row = SNew(SInstanceUpdateDataRow, TableViewBase, InstanceUpdateDataElement);
+	TSharedRef<SInstanceUpdateDataRow> Row = SNew(SInstanceUpdateDataRow, TableViewBase, InstanceUpdateDataElement, InstanceUpdateStatistics);
 	return Row;
 }
 
@@ -876,13 +898,15 @@ void SCustomizableObjectEditorPerformanceAnalyzer::OnBenchmarkMeshUpdated(TShare
 	// 3) Store the element to keep the instance alive
 	check(InstanceElement);
 	InstanceUpdateElements.Push(InstanceElement);
+
+	ComputeStatistics();
 	
 	// Reset control flags for the next instance
 	CurrentInstance = nullptr;
 	
 	// And once the updates have completed update the list view
 	check(InstanceUpdatesListView);
-	InstanceUpdatesListView->RequestListRefresh();
+	InstanceUpdatesListView->RebuildList();
 	
 	// Stop listening for instance update reported data
 	System->GetPrivate()->LogBenchmarkUtil.OnMeshUpdateReported.Remove(OnMeshUpdatePerfReportDelegateHandle);
@@ -921,6 +945,55 @@ void SCustomizableObjectEditorPerformanceAnalyzer::ScheduleNextInstanceUpdate()
 bool SCustomizableObjectEditorPerformanceAnalyzer::AreUpdatesPending() const
 {
 	return CurrentInstance || !InstancesToUpdate.IsEmpty();
+}
+
+
+void SCustomizableObjectEditorPerformanceAnalyzer::ComputeStatistics()
+{
+	const int32 Num = InstanceUpdateElements.Num();
+
+	auto ComputeMax = [this, Num](FStatistic& Statistic, const TFunction<double(int32)>& GetValue)
+	{
+		Statistic = {};
+
+		if (!Num)
+		{
+			return;
+		}
+			
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			Statistic.Max = FMath::Max(Statistic.Max, GetValue(Index));
+		}
+
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			Statistic.Avg += GetValue(Index);
+		}
+
+		Statistic.Avg /= Num;
+			
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			Statistic.SD += FMath::Square(GetValue(Index) - Statistic.Avg);
+		}
+
+		Statistic.SD = FMath::Sqrt(Statistic.SD / Num);
+	};
+	
+	ComputeMax(InstanceUpdateStatistics->TriangleCount, [&](int32 Index){	return InstanceUpdateElements[Index]->UpdateStats.TriangleCount; });
+	ComputeMax(InstanceUpdateStatistics->QueueTime, [&](int32 Index){	return InstanceUpdateElements[Index]->UpdateStats.QueueTime; });
+	ComputeMax(InstanceUpdateStatistics->UpdateTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.UpdateTime; });
+	ComputeMax(InstanceUpdateStatistics->TaskGetMeshTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskGetMeshTime; });
+	ComputeMax(InstanceUpdateStatistics->TaskLockCacheTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskLockCacheTime; });
+	ComputeMax(InstanceUpdateStatistics->TaskGetImagesTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskGetImagesTime; });
+	ComputeMax(InstanceUpdateStatistics->TaskConvertResourcesTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskConvertResourcesTime; });
+	ComputeMax(InstanceUpdateStatistics->TaskCallbacksTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskCallbacksTime; });
+	ComputeMax(InstanceUpdateStatistics->UpdatePeakMemory, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.UpdatePeakMemory; });
+	ComputeMax(InstanceUpdateStatistics->UpdateRealPeakMemory, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.UpdateRealPeakMemory; });
+	ComputeMax(InstanceUpdateStatistics->TaskUpdateImageTime, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskUpdateImageTime; });
+	ComputeMax(InstanceUpdateStatistics->TaskUpdateImagePeakMemory, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskUpdateImagePeakMemory; });
+	ComputeMax(InstanceUpdateStatistics->TaskUpdateImageRealPeakMemory, [&](int32 Index) { return InstanceUpdateElements[Index]->UpdateStats.TaskUpdateImageRealPeakMemory; });
 }
 
 #undef LOCTEXT_NAMESPACE

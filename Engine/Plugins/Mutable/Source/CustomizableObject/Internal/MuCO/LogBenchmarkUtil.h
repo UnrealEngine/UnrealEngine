@@ -102,6 +102,32 @@ struct FInstanceUpdateStats
 };
 
 
+struct FStatistic
+{
+	double SD = 0.0f;
+	double Avg = 0.0f;
+	double Max = -TNumericLimits<double>::Max();
+};
+
+
+struct FInstanceUpdateStatistics
+{
+	FStatistic TriangleCount;
+	FStatistic QueueTime;
+	FStatistic UpdateTime;
+	FStatistic TaskGetMeshTime;
+	FStatistic TaskLockCacheTime;
+	FStatistic TaskGetImagesTime;
+	FStatistic TaskConvertResourcesTime;
+	FStatistic TaskCallbacksTime;
+	FStatistic UpdatePeakMemory;
+	FStatistic UpdateRealPeakMemory;
+	FStatistic TaskUpdateImageTime;
+	FStatistic TaskUpdateImagePeakMemory;
+	FStatistic TaskUpdateImageRealPeakMemory;
+};
+
+
 // Delegate signature
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMeshUpdateReportedSignature, const TSharedRef<FUpdateContextPrivate> /* Context */, FInstanceUpdateStats)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnImageUpdateReportedSignature, FInstanceUpdateStats)
