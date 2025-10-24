@@ -50,6 +50,7 @@
 	PARTICLE_MODULE(Null) /* CurlNoiseForce */ \
 	PARTICLE_MODULE(Null) /* Drag */ \
 	PARTICLE_MODULE(Null) /* GravityForce */ \
+	PARTICLE_MODULE(Null) /* ApplyOwnerScaleToAttributes */ \
 	PARTICLE_MODULE(SolveVelocitiesAndForces) \
 	/* Post Solve */ \
 	PARTICLE_MODULE(CameraOffset) \

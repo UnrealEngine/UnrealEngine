@@ -13,6 +13,7 @@
 
 #include "Stateless/Modules/NiagaraStatelessModule_AddVelocity.h"
 #include "Stateless/Modules/NiagaraStatelessModule_AccelerationForce.h"
+#include "Stateless/Modules/NiagaraStatelessModule_ApplyOwnerScaleToAttributes.h"
 #include "Stateless/Modules/NiagaraStatelessModule_CalculateAccurateVelocity.h"
 #include "Stateless/Modules/NiagaraStatelessModule_CameraOffset.h"
 #include "Stateless/Modules/NiagaraStatelessModule_CurlNoiseForce.h"
@@ -238,6 +239,7 @@ void UNiagaraStatelessEmitterDefault::InitModulesAndAttributes()
 		UNiagaraStatelessModule_CurlNoiseForce::StaticClass(),
 		UNiagaraStatelessModule_Drag::StaticClass(),
 		UNiagaraStatelessModule_GravityForce::StaticClass(),
+		UNiagaraStatelessModule_ApplyOwnerScaleToAttributes::StaticClass(),
 		UNiagaraStatelessModule_SolveVelocitiesAndForces::StaticClass(),
 		// Post Solve
 		UNiagaraStatelessModule_CameraOffset::StaticClass(),

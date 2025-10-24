@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+float3	SolveVelocitiesAndForces_OwnerAccelerationScale;
+//float	SolveVelocitiesAndForces_OwnerDragScale;
+float3	SolveVelocitiesAndForces_OwnerVelocityScale;
 float	SolveVelocitiesAndForces_MassScale;
 float	SolveVelocitiesAndForces_MassBias;
 float	SolveVelocitiesAndForces_DragScale;
@@ -134,7 +137,13 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.NormalizedAge, Particle.Age, NosieFieldBias, Particle.Position);
 		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.PreviousNormalizedAge, Particle.PreviousAge, NosieFieldBias, Particle.PreviousPosition);
 	}
-	
+
+	// Apply Owner Scaling to data
+	//ModuleData.Drag			*= SolveVelocitiesAndForces_OwnerDragScale;
+	ModuleData.Velocity		*= SolveVelocitiesAndForces_OwnerVelocityScale;
+	ModuleData.Wind			*= SolveVelocitiesAndForces_OwnerAccelerationScale;
+	ModuleData.Acceleration *= SolveVelocitiesAndForces_OwnerAccelerationScale;
+
 	// Simulate
 	// Note we need to ensure velocity aligned sprites work we need to make sure Age & PreviousAge != 0.0
 	SolveVelocitiesAndForces_IntegratePosition(ModuleData, max(Particle.Age, UE_KINDA_SMALL_NUMBER), Particle.Position);

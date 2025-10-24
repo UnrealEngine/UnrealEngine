@@ -11,7 +11,7 @@ class FNiagaraStatelessSetShaderParameterContext
 public:
 	UE_NONCOPYABLE(FNiagaraStatelessSetShaderParameterContext);
 
-	explicit FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters);
+	explicit FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, TConstArrayView<uint8> InSharedBuiltData, TConstArrayView<TPair<FName, uint32>> InSharedBuiltDataOffsets, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters);
 
 	const FNiagaraStatelessSpaceTransforms& GetSpaceTransforms() const { return SpaceTransforms; }
 
@@ -33,6 +33,20 @@ public:
 		BuiltDataOffset = Offset + sizeof(T);
 		check(BuiltDataOffset <= BuiltData.Num());
 		return reinterpret_cast<const T*>(BuiltData.GetData() + Offset);
+	}
+
+	template<typename T>
+	const T* ReadSharedBuiltData() const
+	{
+		const FName DataName = T::GetName();
+		for (const TPair<FName, uint32>& Pair : SharedBuiltDataOffsets)
+		{
+			if (Pair.Key == DataName)
+			{
+				return reinterpret_cast<const T*>(SharedBuiltData.GetData() + Pair.Value);
+			}
+		}
+		return nullptr;
 	}
 
 	template<typename TValueType>
@@ -78,6 +92,8 @@ private:
 	TConstArrayView<uint8>					RendererParameterData;
 	TConstArrayView<uint8>					BuiltData;
 	mutable int32							BuiltDataOffset = 0;
+	TConstArrayView<uint8>					SharedBuiltData;
+	TConstArrayView<TPair<FName, uint32>>	SharedBuiltDataOffsets;
 	uint8*									ShaderParametersBase = nullptr;
 	mutable uint32							ParameterOffset = 0;
 	const FShaderParametersMetadata*		ShaderParametersMetadata = nullptr;

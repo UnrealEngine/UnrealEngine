@@ -2,10 +2,12 @@
 
 #include "Stateless/NiagaraStatelessSetShaderParameterContext.h"
 
-FNiagaraStatelessSetShaderParameterContext::FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters)
+FNiagaraStatelessSetShaderParameterContext::FNiagaraStatelessSetShaderParameterContext(const FNiagaraStatelessSpaceTransforms& InSpaceTransforms, TConstArrayView<uint8> InRendererParameterData, TConstArrayView<uint8> InBuiltData, TConstArrayView<uint8> InSharedBuiltData, TConstArrayView<TPair<FName, uint32>> InSharedBuiltDataOffsets, const FShaderParametersMetadata* InShaderParametersMetadata, uint8* InShaderParameters)
 	: SpaceTransforms(InSpaceTransforms)
 	, RendererParameterData(InRendererParameterData)
 	, BuiltData(InBuiltData)
+	, SharedBuiltData(InSharedBuiltData)
+	, SharedBuiltDataOffsets(InSharedBuiltDataOffsets)
 	, ShaderParametersBase(InShaderParameters)
 	, ParameterOffset(0)
 	, ShaderParametersMetadata(InShaderParametersMetadata)

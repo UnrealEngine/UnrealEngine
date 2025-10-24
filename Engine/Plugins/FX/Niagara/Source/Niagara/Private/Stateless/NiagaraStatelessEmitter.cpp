@@ -440,15 +440,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			StatelessEmitterData->ParticleSimExecData = new NiagaraStateless::FParticleSimulationExecData(*StatelessEmitterData->ParticleDataSetCompiledData.Get());
 		}
 
-		FNiagaraStatelessEmitterDataBuildContext EmitterBuildContext(
-			*StatelessEmitterData->ParticleDataSetCompiledData.Get(),
-			StatelessEmitterData->RendererBindings,
-			StatelessEmitterData->Expressions,
-			StatelessEmitterData->BuiltData,
-			StatelessEmitterData->StaticDataBufferCpu,
-			StatelessEmitterData->ParticleSimExecData
-		);
-
+		FNiagaraStatelessEmitterDataBuildContext EmitterBuildContext(*StatelessEmitterData);
 		FNiagaraStatelessShaderParametersBuilder ShaderParametersBuilder;
 		ShaderParametersBuilder.AddParameterNestedStruct<NiagaraStateless::FCommonShaderParameters>();
 
@@ -696,6 +688,8 @@ NiagaraStateless::FCommonShaderParameters* UNiagaraStatelessEmitter::AllocateSha
 		SpaceTransforms,
 		RendererBindings.GetParameterDataArray(),
 		StatelessEmitterData->BuiltData,
+		StatelessEmitterData->SharedBuiltData,
+		StatelessEmitterData->SharedBuiltDataOffsets,
 		ShaderParametersMetadata,
 		static_cast<uint8*>(UntypedShaderParameters)
 	);

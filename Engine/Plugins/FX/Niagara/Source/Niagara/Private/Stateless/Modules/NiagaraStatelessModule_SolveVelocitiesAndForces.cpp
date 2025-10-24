@@ -92,10 +92,10 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
-			const float Mass				= ParticleSimulationContext.RandomScaleBiasFloat(i, 0, Parameters->SolveVelocitiesAndForces_MassScale, Parameters->SolveVelocitiesAndForces_MassBias);
-			const float Drag				= ParticleSimulationContext.RandomScaleBiasFloat(i, 1, Parameters->SolveVelocitiesAndForces_DragScale, Parameters->SolveVelocitiesAndForces_DragBias);
-			FVector3f InitialVelocity		= ParticleSimulationContext.RandomScaleBiasFloat(i, 2, Parameters->SolveVelocitiesAndForces_VelocityScale, Parameters->SolveVelocitiesAndForces_VelocityBias);
-			const FVector3f Wind			= ParticleSimulationContext.RandomScaleBiasFloat(i, 3, Parameters->SolveVelocitiesAndForces_WindScale, Parameters->SolveVelocitiesAndForces_WindBias);
+			const float Mass			= ParticleSimulationContext.RandomScaleBiasFloat(i, 0, Parameters->SolveVelocitiesAndForces_MassScale, Parameters->SolveVelocitiesAndForces_MassBias);
+			float Drag					= ParticleSimulationContext.RandomScaleBiasFloat(i, 1, Parameters->SolveVelocitiesAndForces_DragScale, Parameters->SolveVelocitiesAndForces_DragBias);
+			FVector3f InitialVelocity	= ParticleSimulationContext.RandomScaleBiasFloat(i, 2, Parameters->SolveVelocitiesAndForces_VelocityScale, Parameters->SolveVelocitiesAndForces_VelocityBias);
+			FVector3f Wind				= ParticleSimulationContext.RandomScaleBiasFloat(i, 3, Parameters->SolveVelocitiesAndForces_WindScale, Parameters->SolveVelocitiesAndForces_WindBias);
 
 			const float MassFactor	= 1 / (FMath::Max(Mass, UE_KINDA_SMALL_NUMBER)); // factor in mass for acceleration force
 			FVector3f Acceleration	= MassFactor * ParticleSimulationContext.RandomScaleBiasFloat(i, 4, Parameters->SolveVelocitiesAndForces_AccelerationScale, Parameters->SolveVelocitiesAndForces_AccelerationBias);
@@ -138,6 +138,12 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], NormalizedAgeData[i], NoiseFieldOffset, Position);
 				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], PreviousNormalizedAgeData[i], NoiseFieldOffset, PreviousPosition);
 			}
+
+			// Apply owner scale before integration
+			//Drag			*= Parameters->SolveVelocitiesAndForces_OwnerDragScale;
+			InitialVelocity	*= Parameters->SolveVelocitiesAndForces_OwnerVelocityScale;
+			Wind			*= Parameters->SolveVelocitiesAndForces_OwnerAccelerationScale;
+			Acceleration	*= Parameters->SolveVelocitiesAndForces_OwnerAccelerationScale;
 
 			Position += IntegratePosition(FMath::Max(AgeData[i], UE_KINDA_SMALL_NUMBER), Drag, InitialVelocity, Wind, Acceleration);
 			PreviousPosition += IntegratePosition(PreviousAgeData[i], Drag, InitialVelocity, Wind, Acceleration);
@@ -194,6 +200,30 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 	const FNiagaraStatelessSpaceTransforms& SpaceTransforms = SetShaderParameterContext.GetSpaceTransforms();
 
 	FParameters* Parameters = SetShaderParameterContext.GetParameterNestedStruct<FParameters>();
+	Parameters->SolveVelocitiesAndForces_OwnerAccelerationScale	= FVector3f::OneVector;
+	//Parameters->SolveVelocitiesAndForces_OwnerDragScale			= 1.0f;
+	Parameters->SolveVelocitiesAndForces_OwnerVelocityScale		= FVector3f::OneVector;
+	if (const FNiagaraStatelessSystemScaleBuildData* SystemScaleBuildData = SetShaderParameterContext.ReadSharedBuiltData<FNiagaraStatelessSystemScaleBuildData>())
+	{
+		if (SystemScaleBuildData->bScaleForces)
+		{
+			const FVector3f ComponentScale = SpaceTransforms.GetLocalToWorld().GetScale3D();
+			const FVector3f U = SystemScaleBuildData->bScaleForcesInverseScaling ? NiagaraStateless::FParticleSimulationContext::SafeRcpSqrt(SystemScaleBuildData->ScaleForcesScaleAmount) : SystemScaleBuildData->ScaleForcesScaleAmount;
+			Parameters->SolveVelocitiesAndForces_OwnerAccelerationScale = FMath::Lerp(FVector3f::OneVector, ComponentScale, U);
+		}
+		//if (SystemScaleBuildData->bScaleDrag)
+		//{
+		//	const float ComponentScale = SpaceTransforms.GetLocalToWorld().GetScale3D().GetMax();
+		//	const float U = SystemScaleBuildData->bInverseDragScaling ? NiagaraStateless::FParticleSimulationContext::SafeRcpSqrt(SystemScaleBuildData->ScaleDragScaleAmount) : SystemScaleBuildData->ScaleDragScaleAmount;
+		//	Parameters->SolveVelocitiesAndForces_OwnerDragScale = FMath::Lerp(1.0f, ComponentScale, U);
+		//}
+		if (SystemScaleBuildData->bScaleInitialVelocity)
+		{
+			const FVector3f ComponentScale = SpaceTransforms.GetLocalToWorld().GetScale3D();
+			Parameters->SolveVelocitiesAndForces_OwnerVelocityScale = FMath::Lerp(FVector3f::OneVector, ComponentScale, SystemScaleBuildData->ScaleInitialVelocityScaleAmount);
+		}
+	}
+
 	SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.MassRange, Parameters->SolveVelocitiesAndForces_MassScale, Parameters->SolveVelocitiesAndForces_MassBias);
 	SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.DragRange, Parameters->SolveVelocitiesAndForces_DragScale, Parameters->SolveVelocitiesAndForces_DragBias);
 

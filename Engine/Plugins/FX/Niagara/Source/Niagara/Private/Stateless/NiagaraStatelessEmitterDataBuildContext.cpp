@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
+#include "Stateless/NiagaraStatelessEmitterData.h"
 #include "Stateless/NiagaraStatelessExpression.h"
 #include "Stateless/NiagaraStatelessParticleSimExecData.h"
 
 #include "NiagaraDataSetCompiledData.h"
 #include "NiagaraParameterBinding.h"
-#include "NiagaraParameterStore.h"
 #include "NiagaraParameterStore.h"
 
 namespace NiagaraStatelessEmitterDataBuildContextPrivate
@@ -40,46 +40,81 @@ namespace NiagaraStatelessEmitterDataBuildContextPrivate
 	}
 };
 
+
+FNiagaraStatelessEmitterDataBuildContext::FNiagaraStatelessEmitterDataBuildContext(FNiagaraStatelessEmitterData& InEmitterData)
+	: EmitterData(InEmitterData)
+{
+	check(EmitterData.ParticleDataSetCompiledData.IsValid());
+}
+
+FNiagaraStatelessEmitterDataBuildContext::~FNiagaraStatelessEmitterDataBuildContext()
+{
+	EmitterData.Expressions.Shrink();
+	EmitterData.BuiltData.Shrink();
+	EmitterData.SharedBuiltData.Shrink();
+	EmitterData.StaticDataBufferCpu.Shrink();
+	//EmitterData.ParticleSimExecData.Shrink();
+}
+
 void FNiagaraStatelessEmitterDataBuildContext::PreModuleBuild(int32 InShaderParameterOffset)
 {
-	ModuleBuiltDataOffset = BuiltData.Num();
+	ModuleBuiltDataOffset = EmitterData.BuiltData.Num();
 	ShaderParameterOffset = InShaderParameterOffset;
 	++RandomSeedOffest;
 }
 
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<uint32> StaticData) const
 {
-	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<int32> StaticData) const
 {
-	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<float> StaticData) const
 {
-	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector2f> StaticData) const
 {
-	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector3f> StaticData) const
 {
-	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FVector4f> StaticData) const
 {
-	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
 uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<FLinearColor> StaticData) const
 {
-	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(StaticDataBuffer, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
+}
+
+void* FNiagaraStatelessEmitterDataBuildContext::AllocateBuiltData(uint32 Size, uint32 Alingment) const
+{
+	const int32 Offset = Align(EmitterData.BuiltData.Num(), Alingment);
+	EmitterData.BuiltData.AddZeroed(Offset + Size - EmitterData.BuiltData.Num());
+	return EmitterData.BuiltData.GetData() + Offset;
+}
+
+void* FNiagaraStatelessEmitterDataBuildContext::AllocateSharedBuiltData(FName DataName, uint32 Size, uint32 Alingment) const
+{
+	check(EmitterData.SharedBuiltDataOffsets.ContainsByPredicate([DataName](const TPair<FName, uint32>& Pair) { return Pair.Key == DataName; }) == false);
+
+	const int32 Offset = Align(EmitterData.SharedBuiltData.Num(), Alingment);
+	EmitterData.SharedBuiltData.AddZeroed(Offset + Size - EmitterData.SharedBuiltData.Num());
+	void* NewData = EmitterData.SharedBuiltData.GetData() + Offset;
+
+	EmitterData.SharedBuiltDataOffsets.Emplace(DataName, reinterpret_cast<uintptr_t>(NewData) - reinterpret_cast<uintptr_t>(EmitterData.SharedBuiltData.GetData()));
+	return NewData;
 }
 
 int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBinding(const FNiagaraVariableBase& Variable) const
@@ -88,7 +123,7 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBinding(const FNiagar
 	if (Variable.IsValid())
 	{
 		FNiagaraVariable Var(Variable);
-		RendererBindings.AddParameter(Var, false, false, &DataOffset);
+		EmitterData.RendererBindings.AddParameter(Var, false, false, &DataOffset);
 		DataOffset /= sizeof(uint32);
 	}
 
@@ -101,7 +136,7 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBinding(const FNiagar
 	if (Binding.ResolvedParameter.IsValid())
 	{
 		FNiagaraVariable Var(Binding.ResolvedParameter);
-		RendererBindings.AddParameter(Var, false, false, &DataOffset);
+		EmitterData.RendererBindings.AddParameter(Var, false, false, &DataOffset);
 		DataOffset /= sizeof(uint32);
 	}
 
@@ -114,14 +149,14 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBinding(const FNiagar
 	if (Binding.ResolvedParameter.IsValid())
 	{
 		FNiagaraVariable Var(Binding.ResolvedParameter);
-		RendererBindings.AddParameter(Var, false, false, &DataOffset);
+		EmitterData.RendererBindings.AddParameter(Var, false, false, &DataOffset);
 
 		TConstArrayView<uint8> DefaultValue = Binding.GetDefaultValueArray();
 		if (DefaultValue.Num() > 0)
 		{
 			check(DataOffset != INDEX_NONE);
 			check(DefaultValue.Num() == Var.GetSizeInBytes());
-			RendererBindings.SetParameterData(DefaultValue.GetData(), DataOffset, DefaultValue.Num());
+			EmitterData.RendererBindings.SetParameterData(DefaultValue.GetData(), DataOffset, DefaultValue.Num());
 		}
 
 		DataOffset /= sizeof(uint32);
@@ -136,11 +171,11 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddExpression(const FInstancedSt
 	int32 DataOffset = INDEX_NONE;
 	if (const FNiagaraStatelessExpression* Expression = ExpressionStruct.GetPtr<FNiagaraStatelessExpression>())
 	{
-		const FName ExpressionName("__StatelessInternal__.Expression", Expressions.Num());
+		const FName ExpressionName("__StatelessInternal__.Expression", EmitterData.Expressions.Num());
 		const FNiagaraVariable ExpressionVariable(Expression->GetOutputTypeDef(), ExpressionName);
-		RendererBindings.AddParameter(ExpressionVariable, false, false, &DataOffset);
+		EmitterData.RendererBindings.AddParameter(ExpressionVariable, false, false, &DataOffset);
 
-		Expressions.Emplace(DataOffset, Expression->Build(*this));
+		EmitterData.Expressions.Emplace(DataOffset, Expression->Build(*this));
 		DataOffset /= sizeof(uint32);
 	}
 	return DataOffset;
@@ -148,15 +183,15 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddExpression(const FInstancedSt
 
 void FNiagaraStatelessEmitterDataBuildContext::AddParticleSimulationExecSimulate(TFunction<void(const NiagaraStateless::FParticleSimulationContext&)> Func) const
 {
-	if (!ParticleExecData)
+	if (!EmitterData.ParticleSimExecData)
 	{
 		return;
 	}
 
-	ParticleExecData->SimulateFunctions.Emplace(MoveTemp(Func), ModuleBuiltDataOffset, ShaderParameterOffset, RandomSeedOffest);
+	EmitterData.ParticleSimExecData->SimulateFunctions.Emplace(MoveTemp(Func), ModuleBuiltDataOffset, ShaderParameterOffset, RandomSeedOffest);
 }
 
 int32 FNiagaraStatelessEmitterDataBuildContext::FindParticleVariableIndex(const FNiagaraVariableBase& Variable) const
 {
-	return ParticleDataSet.Variables.IndexOfByKey(Variable);
+	return EmitterData.ParticleDataSetCompiledData->Variables.IndexOfByKey(Variable);
 }

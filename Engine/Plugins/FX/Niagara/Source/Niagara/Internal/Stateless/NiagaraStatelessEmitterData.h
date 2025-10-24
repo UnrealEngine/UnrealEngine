@@ -23,6 +23,8 @@ struct FInstancedStruct;
 
 struct FNiagaraStatelessEmitterData
 {
+	friend class FNiagaraStatelessEmitterDataBuildContext;
+
 	UE_NONCOPYABLE(FNiagaraStatelessEmitterData);
 
 	FNiagaraStatelessEmitterData() = default;
@@ -58,6 +60,8 @@ struct FNiagaraStatelessEmitterData
 	const UNiagaraStatelessEmitterTemplate*			EmitterTemplate = nullptr;	// Used to access shader information
 
 	TArray<uint8>									BuiltData;					// Built data, generally allocated by modules if any
+	TArray<uint8>									SharedBuiltData;			// Shared built data, allocated by modules generally used during parameter setting
+	TArray<TPair<FName, uint32>>					SharedBuiltDataOffsets;		// Shared build data offsets, used to find the data
 	TArray<uint8>									StaticDataBufferCpu;		// Used with CPU generation, must be valid if ParticleSimExecData is also valid
 	FByteAddressBuffer								StaticDataBufferGpu;		// Used with GPU generation, guaranteed to be minimum safe size
 

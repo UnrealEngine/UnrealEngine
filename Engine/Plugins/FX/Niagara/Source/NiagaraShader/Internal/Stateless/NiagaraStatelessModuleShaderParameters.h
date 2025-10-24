@@ -69,6 +69,7 @@ namespace NiagaraStateless
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FCameraOffsetModule_ShaderParameters, NIAGARASHADER_API)
 		SHADER_PARAMETER(FNiagaraStatelessBuiltDistributionType,	CameraOffset_Distribution)
+		SHADER_PARAMETER(float,										CameraOffset_Scale)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FScaleColorModule_ShaderParameters, NIAGARASHADER_API)
@@ -149,6 +150,9 @@ namespace NiagaraStateless
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FSolveVelocitiesAndForcesModule_ShaderParameters, NIAGARASHADER_API)
+		SHADER_PARAMETER(FVector3f,		SolveVelocitiesAndForces_OwnerAccelerationScale)
+		//SHADER_PARAMETER(float,			SolveVelocitiesAndForces_OwnerDragScale)
+		SHADER_PARAMETER(FVector3f,		SolveVelocitiesAndForces_OwnerVelocityScale)
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_MassScale)
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_MassBias)
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_DragScale)

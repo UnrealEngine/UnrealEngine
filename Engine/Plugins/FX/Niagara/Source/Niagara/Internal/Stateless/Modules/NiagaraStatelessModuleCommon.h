@@ -4,12 +4,107 @@
 
 #include "Stateless/NiagaraStatelessModule.h"
 
+#include "NiagaraStatelessModuleCommon.generated.h"
+
+USTRUCT()
+struct FNiagaraStatelessSystemScaleBuildData
+{
+	GENERATED_BODY()
+
+	static FName GetName();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Enable bits
+	UPROPERTY(EditAnywhere, Category = "Parameters|Camera", meta = (DisplayPriority = 600))
+	uint32 bScaleCameraOffset : 1 = false;
+
+	// Not including drag scale right now as we have separate solver passes which is harder to handle
+	//UPROPERTY(EditAnywhere, Category = "Parameters|Drag", meta = (DisplayPriority = 500))
+	//uint32 bScaleDrag : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Forces", meta = (DisplayPriority = 200))
+	uint32 bScaleForces : 1 = false;
+
+	// Mesh scale in a no-op for local space with standard emitters
+	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayPriority = 400))
+	//uint32 bScaleInitialMeshSize : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 700))
+	uint32 bScaleInitialRibbonWidth : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 300))
+	uint32 bScaleInitialSpriteSize : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Veclocity", meta = (DisplayPriority = 100))
+	uint32 bScaleInitialVelocity : 1 = false;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Bitfields
+	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 302, EditCondition = "bScaleInitialSpriteSize", EditConditionHides))
+	uint32 bScaleInitialSpriteSizeBySingleAxis : 1 = false;
+
+	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayPriority = 403, EditCondition = "bScaleInitialMeshSize", EditConditionHides))
+	//uint32 bScaleInitialMeshSizeAbsoluteScale : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 702, EditCondition = "bScaleInitialRibbonWidth", EditConditionHides))
+	uint32 bScaleInitialRibbonWidthBySingleAxis : 1 = false;
+
+	//UPROPERTY(EditAnywhere, Category = "Parameters|Drag", meta = (DisplayPriority = 502))
+	//uint32 bInverseDragScaling : 1 = false;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Velocity
+	UPROPERTY(EditAnywhere, Category = "Parameters|Veclocity", meta = (DisplayPriority = 101, EditCondition = "bScaleInitialVelocity", EditConditionHides))
+	FVector3f ScaleInitialVelocityScaleAmount = FVector3f::OneVector;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Forces
+	UPROPERTY(EditAnywhere, Category = "Parameters|Forces", meta = (DisplayPriority = 201, EditCondition = "bScaleForces", EditConditionHides))
+	FVector3f ScaleForcesScaleAmount = FVector3f::OneVector;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Forces", meta = (DisplayPriority = 202, EditCondition = "bScaleForces", EditConditionHides))
+	uint32 bScaleForcesInverseScaling : 1 = false;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Sprites
+	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 301, EditCondition = "bScaleInitialSpriteSize", EditConditionHides))
+	float ScaleInitialSpriteSizeScaleAmount = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 303, EditCondition = "bScaleInitialSpriteSize && bScaleInitialSpriteSizeBySingleAxis", EditConditionHides))
+	ENiagaraOrientationAxis ScaleInitialSpriteSizeAxis = ENiagaraOrientationAxis::XAxis;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Meshes
+	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayPriority = 401, EditCondition = "bScaleInitialMeshSize", EditConditionHides))
+	//FVector3f ScaleInitialMeshSizeScaleAmount = FVector3f::OneVector;
+
+	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayPriority = 402, EditCondition = "bScaleInitialMeshSize", EditConditionHides))
+	//ENiagaraCoordinateSpace ScaleInitialMeshSizeScaleSpace = ENiagaraCoordinateSpace::Simulation;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Drag
+	//UPROPERTY(EditAnywhere, Category = "Parameters|Drag", meta = (DisplayPriority = 501, EditCondition = "bScaleDrag", EditConditionHides))
+	//float ScaleDragScaleAmount = 1.0f;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Camera
+	UPROPERTY(EditAnywhere, Category = "Parameters|Camera", meta = (DisplayPriority = 601, EditCondition = "bScaleCameraOffset", EditConditionHides))
+	float ScaleCameraOffsetAmount = 1.0f;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Ribbons
+	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 701, EditCondition = "bScaleInitialRibbonWidth", EditConditionHides))
+	float ScaleInitialRibbonWidthScaleAmount = 1.0f;
+	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 703, EditCondition = "bScaleInitialRibbonWidth && bScaleInitialRibbonWidthBySingleAxis", EditConditionHides))
+	ENiagaraOrientationAxis ScaleInitialRibbonWidthScalingAxis = ENiagaraOrientationAxis::XAxis;
+};
+
 namespace NiagaraStateless
 {
 	//-TODO: Examine structure padding, FQuat4f / UObject*
 	struct FPhysicsBuildData
 	{
-		static FName GetName() { return FName("FPhysicsBuildData"); }
+		static FName GetName();
 
 		FNiagaraStatelessRangeFloat		MassRange = FNiagaraStatelessRangeFloat(1.0f);
 		FNiagaraStatelessRangeFloat		DragRange = FNiagaraStatelessRangeFloat(0.0f);
@@ -48,21 +143,5 @@ namespace NiagaraStateless
 		FNiagaraStatelessRangeVector3	NoiseFieldOffset = FNiagaraStatelessRangeVector3(FVector3f::ZeroVector);
 	};
 
-	inline FQuat4f DirectionToQuat(FVector3f Direction)
-	{
-		Direction = Direction.GetSafeNormal(UE_KINDA_SMALL_NUMBER, FVector3f::ZAxisVector);
-
-		const FVector3f Forward = FVector3f::ZAxisVector;
-		const float Dot = FVector3f::DotProduct(Forward, Direction);
-		if (Dot < -0.99999f)
-		{
-			return FQuat4f(FVector3f::YAxisVector, PI);
-		}
-
-		const FVector3f Axis = FVector3f::CrossProduct(Forward, Direction);
-		const float Angle = FMath::Acos(Dot);
-		FQuat4f Quat(Axis, Angle);
-		Quat.Normalize();
-		return Quat;
-	}
+	extern FQuat4f DirectionToQuat(FVector3f Direction);
 }
