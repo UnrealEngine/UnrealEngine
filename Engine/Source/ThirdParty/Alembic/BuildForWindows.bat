@@ -22,7 +22,7 @@ set COMPILER_VERSION_NAME=VS2015
 
 set UE_MODULE_LOCATION=%BUILD_SCRIPT_LOCATION%
 set UE_SOURCE_THIRD_PARTY_LOCATION=%UE_MODULE_LOCATION%\..
-set IMATH_CMAKE_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Imath\Deploy\Imath-3.1.12\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib\cmake\Imath
+set IMATH_CMAKE_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Imath\Deploy\Imath-3.2.2\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib\cmake\Imath
 
 set SOURCE_LOCATION=%UE_MODULE_LOCATION%\%REPOSITORY_NAME%-%LIBRARY_VERSION%
 
@@ -48,7 +48,8 @@ if exist %INSTALL_WIN_ARCH_LOCATION% (
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-set NUM_CPU=8
+for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
+set NUM_CPU=%NumberOfCores%
 
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
@@ -61,7 +62,6 @@ cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
     -DUSE_TESTS=OFF^
     -DALEMBIC_SHARED_LIBS=OFF^
     -DUSE_BINARIES=OFF^
-    -DALEMBIC_ILMBASE_LINK_STATIC=ON^
     -DCMAKE_DEBUG_POSTFIX=_d
 if %errorlevel% neq 0 exit /B %errorlevel%
 
