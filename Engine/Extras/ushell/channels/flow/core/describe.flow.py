@@ -59,6 +59,10 @@ debug_wipe.source("cmds/debug.py", "Wipe")
 debug_wipe.invoke("debug", "wipe")
 debug_wipe.prefix("$")
 
+debug_zzz = flow.describe.Command()
+debug_zzz.source("cmds/zzz.py", "Zzz")
+debug_zzz.invoke("zzz")
+
 #-------------------------------------------------------------------------------
 theme_set = flow.describe.Command()
 theme_set.source("cmds/theme.py", "Set")

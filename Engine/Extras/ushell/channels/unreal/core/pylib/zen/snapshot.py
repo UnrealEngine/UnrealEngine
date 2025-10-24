@@ -83,6 +83,8 @@ class UnrealCloudDDCBuildIndex(BuildIndex):
         if changelist != 0:
             query["changelist"] = {"$lte" : changelist}
 
+        # Preflights should be excluded.  There may be a usecase in the future for exposing preflights, but as of now, they are excluded
+        query["isPreflight"] = {"$eq" : False}
         query["runtime"] = {"$eq" : runtime}
         query["branch"] = {"$eq" : branch.replace("+", "/")}
 
