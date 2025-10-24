@@ -971,6 +971,7 @@ FName FRigVMClient::RenameModel(const FString& InNodePathOrName, const FName& In
 
 		const FString OldNodePath = Model->GetNodePath();
 		const FName SafeNewName = GetUniqueName(InNewName);
+		const FSoftObjectPath OldKey(Model);
 		FString NewNodePath;
 
 		{
@@ -981,6 +982,7 @@ FName FRigVMClient::RenameModel(const FString& InNodePathOrName, const FName& In
 			if (Controller)
 			{
 				Controllers.Add(Model, *Controller);
+				Controllers.Remove(OldKey);
 			}
 		}
 
