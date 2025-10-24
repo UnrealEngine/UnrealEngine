@@ -112,7 +112,7 @@ TSharedPtr<FLandedEventData> UChaosCharacterLandingCheck::AllocLandedEventData()
 
 void UChaosCharacterLandingCheck::PopulateLandedEventData(const FSimulationTickParams& Params, const FFloorCheckResult& FloorResult, FLandedEventData& OutLandedEvent)
 {
-	OutLandedEvent.Context.EventTimeMs = Params.TimeStep.BaseSimTimeMs;
+	OutLandedEvent.Context = FMoverEventContext(Params.TimeStep);
 	OutLandedEvent.HitResult = FloorResult.HitResult;
 	OutLandedEvent.NewModeName = TransitionToGroundMode;
 }
