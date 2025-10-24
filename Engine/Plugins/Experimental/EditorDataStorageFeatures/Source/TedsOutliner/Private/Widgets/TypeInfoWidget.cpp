@@ -128,7 +128,7 @@ TSharedRef<SWidget> FTypeInfoWidgetConstructor::CreateTextWidget(UE::Editor::Dat
 							{
 								if (TObjectPtr<const UClass> TypeInfoPtr = InTypeInfo.Get())
 								{
-									return FText::FromString(TypeInfoPtr->GetName());
+									return TypeInfoPtr->GetDisplayNameText();
 								}
 								return FText::GetEmpty();
 							}));
