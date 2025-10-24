@@ -5,6 +5,8 @@
 #include "PCGComponent.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
+#include "PCGGraphExecutionRegistry.h"
+#include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Grid/PCGPartitionActor.h"
@@ -1192,16 +1194,10 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 	}
 
 
-	// @todo_pcg: Support other executions sources? GetObjectsOfClass(UPCGGraphExecutionSource::StaticClass()) doesn't work.
-	TArray<UObject*> PCGSources;
-	GetObjectsOfClass(UPCGComponent::StaticClass(), PCGSources, /*bIncludeDerivedClasses=*/ true);
-
-	if (UObject* DefaultExecutionSource = PCGEditor.Pin()->GetDefaultExecutionSource())
-	{
-		PCGSources.Add(DefaultExecutionSource);
-	}
-
-	if (!PCGSources.IsEmpty())
+	FPCGGraphExecutionRegistry& GraphExecutionRegistry = FPCGModule::GetGraphExecutionRegistry();
+	TArray<FPCGGraphExecutionSourceDescriptor> ExecutionSourceDescriptors = GraphExecutionRegistry.GatherExecutionSources();
+	
+	if (!ExecutionSourceDescriptors.IsEmpty())
 	{
 		TMap<UObject*, TSharedPtr<FPCGEditorGraphDebugObjectItem>> OwnerItems;
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr> StackToItem;
@@ -1210,21 +1206,15 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 		using FGraphContextMapValue = TTuple<FPCGStackContext, bool /*bContainsGraph*/>;
 		TMap<FGraphContextMapKey, FGraphContextMapValue> GraphToContexts;
 
-		for (UObject* PCGSourceObject : PCGSources)
+		for (const FPCGGraphExecutionSourceDescriptor& ExecutionSourceDescriptor : ExecutionSourceDescriptors)
 		{
-			if (!IsValid(PCGSourceObject))
+			if (!ExecutionSourceDescriptor.ExecutionSource || !ExecutionSourceDescriptor.bShowInDebugger)
 			{
 				continue;
 			}
 
-			IPCGGraphExecutionSource* PCGSource = Cast<IPCGGraphExecutionSource>(PCGSourceObject);
-			UPCGComponent* PCGComponent = Cast<UPCGComponent>(PCGSource);
+			IPCGGraphExecutionSource* PCGSource = ExecutionSourceDescriptor.ExecutionSource;
 			
-			if (!PCGSource || (PCGComponent && !PCGComponent->IsRegistered()) || !PCGSource->GetExecutionState().GetGraph())
-			{
-				continue;
-			}
-
 			const UWorld* ExecutionStateWorld = PCGSource->GetExecutionState().GetWorld();
 			// Ignore Inactive and Preview worlds
 			if (ExecutionStateWorld && (ExecutionStateWorld->WorldType == EWorldType::Inactive || ExecutionStateWorld->WorldType == EWorldType::EditorPreview))
@@ -1232,8 +1222,8 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 				continue;
 			}
 
-			const bool bIsPartitioned = PCGComponent && PCGComponent->IsPartitioned();
-			const uint32 GridSize = (bIsPartitioned || !PCGComponent) ? PCGHiGenGrid::UnboundedGridSize() : PCGComponent->GetGenerationGridSize();
+			const bool bIsPartitioned = PCGSource->GetExecutionState().IsPartitioned();
+			const uint32 GridSize = PCGSource->GetExecutionState().IsLocalSource() ? PCGSource->GetExecutionState().GetGenerationGridSize() : PCGHiGenGrid::UnboundedGridSize();
 
 			// Process static stacks that can be read from the compiled graph.
 			{
@@ -1259,7 +1249,7 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 				if (MapValue->Get<1>())
 				{
 					FPCGStack SourceStack;
-					SourceStack.PushFrame(PCGSourceObject);
+					SourceStack.PushFrame(Cast<UObject>(PCGSource));
 					FPCGStackContext SourceContext(MapValue->Get<0>(), SourceStack);
 					AddStacksToTree(SourceContext.GetStacks(), OwnerItems, StackToItem);
 				}

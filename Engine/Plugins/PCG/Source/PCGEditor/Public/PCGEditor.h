@@ -482,7 +482,7 @@ private:
 	void OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangedType);
 	void OnPostPIEStarted(bool bIsSimulating);
 	void OnEndPIE(bool bIsSimulating);
-	void OnLevelActorDeleted(AActor* InActor);
+	void OnGraphExecutionSourcesChanged();
 
 	void RefreshViews();
 

@@ -167,6 +167,8 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 		PCGEditorModule->OnPermissionModeChanged().AddRaw(this, &FPCGEditor::OnPermissionChanged);
 	}
 
+	FPCGModule::GetGraphExecutionRegistry().OnGraphExecutionSourcesChanged().AddRaw(this, &FPCGEditor::OnGraphExecutionSourcesChanged);
+
 	PCGGraphBeingEdited = InPCGGraph;
 
 	UpdateDefaultExecutionSource();
@@ -230,10 +232,6 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	// Hook to map change / delete actor to refresh debug object selection list, to help prevent it going stale.
 	FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 	LevelEditor.OnMapChanged().AddRaw(this, &FPCGEditor::OnMapChanged);
-	if (GEngine)
-	{
-		GEngine->OnLevelActorDeleted().AddRaw(this, &FPCGEditor::OnLevelActorDeleted);
-	}
 
 	// Hook to PIE start/end to keep callbacks up to date.
 	FEditorDelegates::PostPIEStarted.AddRaw(this, &FPCGEditor::OnPostPIEStarted);
@@ -2925,11 +2923,6 @@ void FPCGEditor::OnClose()
 		LevelEditor->OnMapChanged().RemoveAll(this);
 	}
 
-	if (GEngine)
-	{
-		GEngine->OnLevelActorDeleted().RemoveAll(this);
-	}
-
 	FEditorDelegates::PostPIEStarted.RemoveAll(this);
 	FEditorDelegates::EndPIE.RemoveAll(this);
 
@@ -2968,6 +2961,8 @@ void FPCGEditor::OnClose()
 	{
 		PCGEditorModule->OnPermissionModeChanged().RemoveAll(this);
 	}
+
+	FPCGModule::GetGraphExecutionRegistry().OnGraphExecutionSourcesChanged().RemoveAll(this);
 }
 
 void FPCGEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
@@ -3343,9 +3338,8 @@ void FPCGEditor::OnEndPIE(bool bIsSimulating)
 	UnregisterDelegatesForWorld(GEditor ? GEditor->PlayWorld.Get() : nullptr);
 }
 
-void FPCGEditor::OnLevelActorDeleted(AActor* InActor)
+void FPCGEditor::OnGraphExecutionSourcesChanged()
 {
-	// Forward call as this makes an effort to retain the selection if the selected component has not been deleted.
 	if (DebugObjectTreeWidget.IsValid())
 	{
 		DebugObjectTreeWidget->RequestRefresh();

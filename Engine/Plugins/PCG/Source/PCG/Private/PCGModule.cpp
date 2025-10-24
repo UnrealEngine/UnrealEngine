@@ -2,7 +2,9 @@
 
 #include "PCGModule.h"
 
+#include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGDefaultExecutionSource.h"
 #include "PCGElement.h"
 #include "PCGGraph.h"
 #include "Compute/PCGComputeKernel.h"
@@ -12,6 +14,7 @@
 #include "Data/PCGSplineData.h"
 #include "Data/PCGPolygon2DData.h"
 
+#include "Engine/Engine.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
@@ -43,12 +46,90 @@ namespace PCGModule
 
 	static const TCHAR* DataTypeRegistryError = TEXT("Data type operations like compatibility or intersection can't run before the module is loaded."
 		"The logic will not function in a CDO and must be deferred until after the load.");
+
+	class FPCGGraphExecutionSourceProvider : public IPCGGraphExecutionSourceProvider
+	{
+	public:
+		FPCGGraphExecutionSourceProvider()
+		{
+#if WITH_EDITOR
+			if (GEngine)
+			{
+				GEngine->OnLevelActorDeleted().AddRaw(this, &FPCGGraphExecutionSourceProvider::OnLevelActorDeleted);
+			}
+#endif
+		}
+
+		~FPCGGraphExecutionSourceProvider()
+		{
+#if WITH_EDITOR
+			if (GEngine)
+			{
+				GEngine->OnLevelActorDeleted().RemoveAll(this);
+			}
+#endif
+		}
+
+		virtual TArray<FPCGGraphExecutionSourceDescriptor> GatherExecutionSources() const override
+		{
+			TArray<FPCGGraphExecutionSourceDescriptor> ExecutionSources;
+
+			TArray<UObject*> PCGSources;
+			GetObjectsOfClass(UPCGComponent::StaticClass(), PCGSources, /*bIncludeDerivedClasses=*/ true);
+
+			ExecutionSources.Reserve(PCGSources.Num());
+
+			for (UObject* PCGSource : PCGSources)
+			{
+				UPCGComponent* PCGComponent = CastChecked<UPCGComponent>(PCGSource, ECastCheckedType::NullAllowed);
+				if (IsValid(PCGComponent) && PCGComponent->IsRegistered() && PCGComponent->GetGraph())
+				{
+					FPCGGraphExecutionSourceDescriptor Descriptor = { /*ExecutionSource=*/ PCGComponent };
+#if WITH_EDITOR
+					Descriptor.bShowInDebugger = true;
+#endif
+					ExecutionSources.Add(MoveTemp(Descriptor));
+				}
+			}
+
+			PCGSources.Reset();
+			GetObjectsOfClass(UPCGDefaultExecutionSource::StaticClass(), PCGSources, /*bIncludeDerivedClasses=*/ true);
+
+			for (UObject* PCGSource : PCGSources)
+			{
+				UPCGDefaultExecutionSource* PCGDefaultExecutionSource = CastChecked<UPCGDefaultExecutionSource>(PCGSource, ECastCheckedType::NullAllowed);
+				if (IsValid(PCGDefaultExecutionSource) && PCGDefaultExecutionSource->GetExecutionState().GetGraph())
+				{
+					FPCGGraphExecutionSourceDescriptor Descriptor = { /*ExecutionSource=*/ PCGDefaultExecutionSource };
+#if WITH_EDITOR
+					Descriptor.bShowInDebugger = true;
+#endif
+					ExecutionSources.Add(MoveTemp(Descriptor));
+				}
+			}
+
+			return ExecutionSources;
+		}
+
+	private:
+#if WITH_EDITOR
+		void OnLevelActorDeleted(AActor* InActor)
+		{
+			BroadcastExecutionSourcesChanged();
+		}
+#endif
+	};
 }
 
 FPCGModule& FPCGModule::GetPCGModuleChecked()
 {
 	check(PCGModule::PCGModulePtr);
 	return *PCGModule::PCGModulePtr;
+}
+
+FPCGModule* FPCGModule::GetPCGModule()
+{
+	return PCGModule::PCGModulePtr;
 }
 
 const FPCGDataTypeRegistry& FPCGModule::GetConstDataTypeRegistry()
@@ -131,6 +212,8 @@ void FPCGModule::PreExit()
 
 	DataTypeRegistry.Shutdown();
 
+	GraphExecutionRegistry.Shutdown();
+
 #if WITH_EDITOR
 	DeregisterNativeElementDeterminismTests();
 
@@ -142,6 +225,8 @@ void FPCGModule::OnPostInitEngine()
 {
 	LLM_SCOPE_BYTAG(PCG);
 	DataTypeRegistry.RegisterKnownTypes();
+
+	GraphExecutionRegistry.RegisterExecutionSourceProvider(MakeShared<PCGModule::FPCGGraphExecutionSourceProvider>());
 }
 
 void FPCGModule::ExecuteNextTick(TFunction<void()> TickFunction)

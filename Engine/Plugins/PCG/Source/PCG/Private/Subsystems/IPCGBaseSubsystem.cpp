@@ -250,12 +250,9 @@ bool IPCGBaseSubsystem::GetStackContext(UPCGGraph* InGraph, uint32 InGridSize, b
 
 bool IPCGBaseSubsystem::GetStackContext(const IPCGGraphExecutionSource* InSource, FPCGStackContext& OutStackContext)
 {
-	// @todo_pcg: Extend execution state.
-	const UPCGComponent* Component = Cast<UPCGComponent>(InSource);
-	const bool bIsPartitioned = Component && Component->IsPartitioned();
-	const uint32 GridSize = (!Component || bIsPartitioned) ?  PCGHiGenGrid::UnboundedGridSize() : Component->GetGenerationGridSize();
+	const uint32 GridSize = InSource && InSource->GetExecutionState().IsLocalSource() ? InSource->GetExecutionState().GetGenerationGridSize() : PCGHiGenGrid::UnboundedGridSize();
 	
-	return InSource && GetStackContext(InSource->GetExecutionState().GetGraph(),GridSize, bIsPartitioned, OutStackContext);
+	return InSource && GetStackContext(InSource->GetExecutionState().GetGraph(),GridSize, InSource->GetExecutionState().IsPartitioned(), OutStackContext);
 }
 
 uint32 IPCGBaseSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
