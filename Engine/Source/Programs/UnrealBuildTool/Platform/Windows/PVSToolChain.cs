@@ -22,7 +22,10 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Flags for the PVS analyzer mode
 	/// </summary>
+	[Flags]
+#pragma warning disable CA1028 // uint data type more closely matches the underlying PVS-Studio value
 	public enum PVSAnalysisModeFlags : uint
+#pragma warning restore CA1028
 	{
 		/// <summary>
 		/// No flags
