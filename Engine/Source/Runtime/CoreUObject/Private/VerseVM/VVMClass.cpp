@@ -1202,6 +1202,11 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 			}
 		});
 
+	if (bFail)
+	{
+		return nullptr;
+	}
+
 	for (auto& [Key, Value] : Properties->Values)
 	{
 		if (IsStruct() || !Defaults.Find(Key))
@@ -1211,12 +1216,10 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 		}
 	}
 
-	if (bFail)
-	{
-		return nullptr;
-	}
-
 	Object->SetStringField(JSON_FIELD(Type), Persona::ObjectString);
+	TUtf8StringBuilder<Names::DefaultNameLength> Description;
+	AppendScopeName(Description);
+	Object->SetStringField(JSON_FIELD(Description), Description.ToString());
 	Object->SetObjectField(JSON_FIELD(Properties), ::MoveTemp(Properties));
 	Object->SetArrayField(JSON_FIELD(Required), ::MoveTemp(RequiredProperties));
 

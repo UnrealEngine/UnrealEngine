@@ -29,8 +29,9 @@ constexpr TCHAR ObjectString[] = TEXT("OBJECT");
 constexpr TCHAR ArrayString[] = TEXT("ARRAY");
 constexpr TCHAR BooleanString[] = TEXT("BOOLEAN");
 constexpr TCHAR IntegerString[] = TEXT("INTEGER");
-constexpr TCHAR EnumString[] = TEXT("ENUM");
 
+constexpr TCHAR DescriptionString[] = TEXT("description");
+constexpr TCHAR EnumString[] = TEXT("enum");
 constexpr TCHAR ItemsString[] = TEXT("items");
 constexpr TCHAR MaximumString[] = TEXT("maximum");
 constexpr TCHAR MinimumString[] = TEXT("minimum");

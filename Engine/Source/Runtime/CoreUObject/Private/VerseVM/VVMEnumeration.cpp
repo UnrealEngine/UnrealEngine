@@ -62,6 +62,10 @@ TSharedPtr<FJsonValue> VEnumeration::ToJSONImpl(FRunningContext Context, EValueJ
 	}
 
 	TSharedPtr<FJsonObject> Object = MakeShared<FJsonObject>();
+	Object->SetStringField(JSON_FIELD(Type), Persona::StringString);
+	TUtf8StringBuilder<Names::DefaultNameLength> Description;
+	AppendScopeName(Description);
+	Object->SetStringField(JSON_FIELD(Description), Description.ToString());
 	Object->SetArrayField(JSON_FIELD(Enum), ::MoveTemp(Values));
 	return MakeShared<FJsonValueObject>(Object);
 }
