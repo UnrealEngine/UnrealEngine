@@ -50,7 +50,7 @@ namespace LumenRadianceCache
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, RadianceCacheProbeOcclusionAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, RadianceCacheProbeValidAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, RadianceCacheDepthAtlas)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ProbeWorldOffset)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, ProbeWorldOffset)
 		SHADER_PARAMETER_ARRAY(FVector4f, RadianceProbeSettings, [MaxClipmaps])
 		SHADER_PARAMETER_ARRAY(FVector4f, ClipmapCornerTWSAndCellSize, [MaxClipmaps])
 		SHADER_PARAMETER(FVector2f, InvProbeFinalRadianceAtlasResolution)
