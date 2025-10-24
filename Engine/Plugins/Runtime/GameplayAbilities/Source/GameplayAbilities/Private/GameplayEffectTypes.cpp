@@ -808,7 +808,7 @@ bool FGameplayTagCountContainer::UpdateExplicitTags(const FGameplayTag& Tag, con
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("Attempted to remove tag: %s from tag count container, but it is not explicitly in the container!"), *Tag.ToString());
+		ABILITY_LOG(Verbose, TEXT("Attempted to remove tag: %s from tag count container, but it is not explicitly in the container!"), *Tag.ToString());
 		return false;
 	}
 
