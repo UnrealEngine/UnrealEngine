@@ -79,6 +79,7 @@ AChaosCacheManager::AChaosCacheManager(const FObjectInitializer& ObjectInitializ
 	, bCanRecord(true)
 	, bIsSimulating(false)
 	, StartTimeAtBeginPlay(0)
+	, PreviousStartTime(0)
 {
 	// This actor will tick, just not normally. There needs to be a tick-like event both before physics simulation
 	// and after physics simulation, we bind to some physics scene events in BeginPlay to handle this.
@@ -207,9 +208,16 @@ void AChaosCacheManager::PreEditChange(class FProperty* PropertyAboutToChange)
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
-	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, ObservedComponents))
+	if (PropertyAboutToChange)
 	{
-		EnsureObservedComponentsNotifierRegistration();
+		if (PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, ObservedComponents))
+		{
+			EnsureObservedComponentsNotifierRegistration();
+		}
+		else if (PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, StartTime))
+		{
+			PreviousStartTime = StartTime;
+		}
 	}
 }
 
@@ -225,7 +233,11 @@ void AChaosCacheManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, StartTime)) 
 	{
-		SetStartTime(StartTime);
+		// note : we cannot call SetStart time because it would override PreviousStartTime ( see also PreEditChange where PreviousStartTime is updated when the property changes )
+		if (!IsRecording())
+		{
+			OnStartFrameChanged(StartTime);
+		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, CacheCollection))
 	{
@@ -323,6 +335,7 @@ bool AChaosCacheManager::IsRecording() const
 
 void AChaosCacheManager::SetStartTime(float InStartTime)
 {
+	PreviousStartTime = StartTime;
 	StartTime = InStartTime;
 	if (!IsRecording())
 	{
@@ -416,6 +429,7 @@ void AChaosCacheManager::Start(float InStartTime)
 	if (!IsRecording())
 	{
 		StartTime = InStartTime; // todo(ccaillaud) - is that needed in record ?
+		PreviousStartTime = InStartTime;
 		OnStartFrameChanged(InStartTime);
 	}
 	BeginEvaluate();
@@ -872,6 +886,14 @@ void AChaosCacheManager::OnStartFrameChanged(Chaos::FReal InTime)
 					// @todo maybe rename SetRestState to LoadCacheAtTime
 					Observed.BestFitAdapter->InitializeForLoad(Comp, Observed);
 					Observed.BestFitAdapter->SetRestState(Comp, Observed.Cache, GetTransform(), InTime);
+
+					if (bReplayEventsInStaticPoseMode && CacheMode == ECacheMode::None)
+					{
+						FPlaybackTickRecord TickRecord;
+						TickRecord.SetLastTime(InTime);
+						TickRecord.SetDt(FMath::Max(0, InTime - PreviousStartTime));
+						Observed.BestFitAdapter->EmitEvents(Comp, Observed.Cache, TickRecord);
+					}
 				}
 				if (Token.IsOpen())
 				{

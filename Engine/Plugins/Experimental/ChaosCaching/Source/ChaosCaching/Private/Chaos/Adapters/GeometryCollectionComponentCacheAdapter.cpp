@@ -8,6 +8,7 @@
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/Experimental/ChaosEventRelay.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "Chaos/ChaosSolverActor.h"
 
@@ -677,6 +678,124 @@ namespace Chaos
 				}
 
 				Comp->SetRestState(MoveTemp(RestTransforms));
+			}
+		}
+	}
+
+	void FGeometryCollectionCacheAdapter::EmitEvents(UPrimitiveComponent* InComponent, UChaosCache* InCache, FPlaybackTickRecord& TickRecord) const
+	{
+		EnsureIsInGameThreadContext();
+
+		if (!InCache || InCache->GetDuration() == 0.0f)
+		{
+			return;
+		}
+
+		if (UGeometryCollectionComponent* Comp = CastChecked<UGeometryCollectionComponent>(InComponent))
+		{
+			FCacheEvaluationContext Context(TickRecord);
+			Context.bEvaluateTransform = false;
+			Context.bEvaluateCurves = false;
+			Context.bEvaluateEvents = true;
+
+			FCacheEvaluationResult EvaluatedResult = InCache->Evaluate(Context, nullptr);
+
+			EmitBreakingEvents_GameThread(*Comp, EvaluatedResult);
+			EmitCollisionEvents_GameThread(*Comp, EvaluatedResult);
+		}
+	}
+
+	void FGeometryCollectionCacheAdapter::EmitCollisionEvents_GameThread(UPrimitiveComponent& InComponent, const FCacheEvaluationResult& Results) const
+	{
+		if (const TArray<FCacheEventHandle>* CollisionEvents = Results.Events.Find(FCollisionEvent::EventName))
+		{
+			UWorld* ComponentWorld = InComponent.GetWorld();
+			if (FPhysScene* PhysicsScene = ComponentWorld ? ComponentWorld->GetPhysicsScene() : nullptr)
+			{
+				UChaosEventRelay* ChaosEventRelay = PhysicsScene->GetChaosEventRelay();
+				if (ChaosEventRelay && ChaosEventRelay->OnCollisionEvent.IsBound())
+				{
+					const FTransform ComponentToWorld = InComponent.GetComponentToWorld();
+
+					TArray<FCollisionChaosEvent> CollisionsEventsToEmit;
+					for (const FCacheEventHandle& Handle : *CollisionEvents)
+					{
+						if (const FCollisionEvent* CachedEvent = Handle.GetConst<FCollisionEvent>())
+						{
+							FCollisionChaosEvent& CollisionEvent = CollisionsEventsToEmit.AddDefaulted_GetRef();
+							CollisionEvent.Location = ComponentToWorld.TransformPosition(CachedEvent->Location);
+							CollisionEvent.AccumulatedImpulse = ComponentToWorld.TransformVectorNoScale(CachedEvent->AccumulatedImpulse);
+							CollisionEvent.Normal = ComponentToWorld.TransformVectorNoScale(CachedEvent->Normal);
+							CollisionEvent.PenetrationDepth = CachedEvent->PenetrationDepth;
+
+							// since we don't know what component each body comes from, we set both to the same
+							// this will allow at least the event handler to be able to query component related information like materials
+							CollisionEvent.Body1.Component = &InComponent; 
+							CollisionEvent.Body2.Component = &InComponent;
+
+							CollisionEvent.Body1.Velocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->Velocity1);
+							CollisionEvent.Body1.DeltaVelocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->DeltaVelocity1);
+							CollisionEvent.Body1.AngularVelocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->AngularVelocity1);
+							CollisionEvent.Body1.Mass = CachedEvent->Mass1;
+							CollisionEvent.Body1.PhysMaterial = nullptr; // non-cached information
+							CollisionEvent.Body1.BodyIndex = INDEX_NONE; // non-cached information
+							CollisionEvent.Body1.BoneName = NAME_None; // non-cached information
+
+							CollisionEvent.Body2.Velocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->Velocity2);
+							CollisionEvent.Body2.DeltaVelocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->DeltaVelocity2);
+							CollisionEvent.Body2.AngularVelocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->AngularVelocity2);
+							CollisionEvent.Body2.Mass = CachedEvent->Mass2;
+							CollisionEvent.Body2.PhysMaterial = nullptr; // non-cached information
+							CollisionEvent.Body2.BodyIndex = INDEX_NONE; // non-cached information
+							CollisionEvent.Body2.BoneName = NAME_None; // non-cached information
+						}
+					}
+					if (CollisionsEventsToEmit.Num() > 0)
+					{
+						ChaosEventRelay->DispatchPhysicsCollisionEvents(CollisionsEventsToEmit);
+					}
+				}
+			}
+		}
+	}
+
+	void FGeometryCollectionCacheAdapter::EmitBreakingEvents_GameThread(UPrimitiveComponent& InComponent, const FCacheEvaluationResult& Results) const
+	{
+		if (const TArray<FCacheEventHandle>* BreakingEvents = Results.Events.Find(FBreakingEvent::EventName))
+		{
+			UWorld* ComponentWorld = InComponent.GetWorld();
+			if (FPhysScene* PhysicsScene = ComponentWorld ? ComponentWorld->GetPhysicsScene() : nullptr)
+			{
+				UChaosEventRelay* ChaosEventRelay = PhysicsScene->GetChaosEventRelay();
+				if (ChaosEventRelay && ChaosEventRelay->OnBreakEvent.IsBound())
+				{
+					const FTransform ComponentToWorld = InComponent.GetComponentToWorld();
+
+					TArray<FChaosBreakEvent> BreakEventsToEmit;
+					for (const FCacheEventHandle& Handle : *BreakingEvents)
+					{
+						if (const FBreakingEvent* CachedEvent = Handle.GetConst<FBreakingEvent>())
+						{
+							FChaosBreakEvent& BreakEvent = BreakEventsToEmit.AddDefaulted_GetRef();
+							BreakEvent.Component = &InComponent;
+							BreakEvent.Location = ComponentToWorld.TransformPosition(CachedEvent->Location);
+							BreakEvent.Orientation = ComponentToWorld.TransformRotation(CachedEvent->Orientation);
+							BreakEvent.Velocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->Velocity);
+							BreakEvent.AngularVelocity = ComponentToWorld.TransformVectorNoScale(CachedEvent->AngularVelocity);
+							const FVector Extents = (CachedEvent->BoundingBoxMax - CachedEvent->BoundingBoxMin) * 0.5;
+							const FBox Bounds(CachedEvent->Location - Extents, CachedEvent->Location + Extents);
+							const FBox TransformedBounds = Bounds.TransformBy(ComponentToWorld);
+							BreakEvent.Extents = TransformedBounds.GetExtent();
+							BreakEvent.Mass = CachedEvent->Mass;
+							BreakEvent.Index = CachedEvent->Index;
+							BreakEvent.bFromCrumble = false; // todo(chaos) : maybe we should cache this informnation too in the future ? 
+						}
+					}
+					if (BreakEventsToEmit.Num() > 0)
+					{
+						ChaosEventRelay->DispatchPhysicsBreakEvents(BreakEventsToEmit);
+					}
+				}
 			}
 		}
 	}

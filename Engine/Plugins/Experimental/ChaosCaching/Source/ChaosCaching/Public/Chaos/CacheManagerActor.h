@@ -224,10 +224,18 @@ public:
 	UPROPERTY(EditAnywhere, Interp, BlueprintReadWrite, Category = "Caching", meta=(SequencerTrackClass="/Script/MovieSceneTracks.MovieSceneFloatTrack"))
 	float StartTime;
 
-	// if true, cache will start automatically on begin play ( playing or recording )
-	// if false, the function Start must be used to tsrat the cache again ( and can be stopped again using Stop )
+	/**
+	* if true, cache will start automatically on begin play(playing or recording)
+	* if false, the function Start must be used to tsrat the cache again ( and can be stopped again using Stop )
+	*/
 	UPROPERTY(EditAnywhere, Category = "Caching")
 	bool bStartOnBeginPlay;
+
+	/**
+	* When in static pose, replay the breaking and collision events through the Chaos Event Relay
+	*/
+	UPROPERTY(EditAnywhere, Category = "Caching", meta = (EditCondition = "CacheMode == ECacheMode::None"))
+	bool bReplayEventsInStaticPoseMode = true;
 
 	/** AActor interface */
 	CHAOSCACHING_API void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction) override;
@@ -462,6 +470,9 @@ private:
 
 	// since the object persists
 	float StartTimeAtBeginPlay;
+
+	// previous start time so we can keep track of the elasped time between SetStartTime calls
+	float PreviousStartTime;
 
 	bool bRestartSimulation = false; // if restart for a specified time range
 	float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 

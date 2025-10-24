@@ -134,6 +134,11 @@ namespace Chaos
 		virtual void SetRestState(UPrimitiveComponent* InComponent, UChaosCache* InCache, const FTransform& InRootTransform, Chaos::FReal InTime) const = 0;
 
 		/**
+		* Called from the game thread to emit events
+		*/
+		virtual void EmitEvents(UPrimitiveComponent* InComponent, UChaosCache* InCache, FPlaybackTickRecord& TickRecord) const {};
+
+		/**
 		 * Called from the game thread to initialize a component and cache ready to load a cache at a given frame
 		 */
 		virtual void InitializeForLoad(UPrimitiveComponent* InComponent, FObservedComponent& InObserved) {}
