@@ -81,85 +81,19 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");
 
+			bool bIsUsdSdkEnabled = UnrealUSDWrapper.CheckAndSetupUsdSdk(Target, this);
+
 			// Build flavor selection copied from UnrealUSDWrapper, then modified.
 			// Currently only Win64 is supported.
-			if (EnableUsdSdk(Target) && (Target.Type == TargetType.Editor && Target.Platform == UnrealTargetPlatform.Win64))
+			if (bIsUsdSdkEnabled && (Target.Type == TargetType.Editor && Target.Platform == UnrealTargetPlatform.Win64))
 			{
 				bUseRTTI = true;
 				PublicDefinitions.Add("DO_USD_CACHING=1");
-
-				bool bUseUsdMemoryOverloadsIfSupported = true;
-				bool bEnableUsdMemoryOverloads = (EnableUsdSdk(Target) && bUseUsdMemoryOverloadsIfSupported) &&
-					((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
-					//Target.Platform == UnrealTargetPlatform.Mac ||
-					//Target.Platform == UnrealTargetPlatform.Linux
-					);
-				if (!bEnableUsdMemoryOverloads)
-				{
-					PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
-				}
 			}
 			else
 			{
 				PublicDefinitions.Add("DO_USD_CACHING=0");
 			}
-		}
-		bool EnableUsdSdk(ReadOnlyTargetRules Target)
-		{
-			// USD SDK has been built against Python 3 and won't launch if the editor is using Python 2
-
-			bool bEnableUsdSdk = (
-				Target.WindowsPlatform.Compiler != WindowsCompiler.Clang &&
-				Target.StaticAnalyzer == StaticAnalyzer.None
-			);
-
-			// Don't enable USD when running the include tool because it has issues parsing Boost headers
-			if (Target.GlobalDefinitions.Contains("UE_INCLUDE_TOOL=1"))
-			{
-				bEnableUsdSdk = false;
-			}
-
-			if (!Target.bCompilePython)
-			{
-				bEnableUsdSdk = false;
-			}
-
-			// If you want to use USD in a monolithic target, you'll have to use the ANSI allocator.
-			// USD always uses the ANSI C allocators directly. In a DLL UE build (so not monolithic) we can just override the operators new and delete
-			// on each module with versions that use either the ANSI (so USD-compatible) allocators or the UE allocators (ModuleBoilerplate.h) when appropriate.
-			// In a monolithic build we can't do that, as the primary game module will already define overrides for operator new and delete with
-			// the standard UE allocators: Since we can only have one operator new/delete override on the entire monolithic executable, we can't define our own overrides.
-			// Additionally, the ANSI allocator does not work properly with FMallocPoisonProxy. Consequently, FMallocPoisonProxy has to be disabled.
-			// The only way around it is by forcing the ansi allocator and disabling FMallocPoisonProxy in your project's target file
-			// (YourProject/Source/YourProject.Target.cs) file like this:
-			//
-			//		public class YourProject : TargetRules
-			//		{
-			//			public YourProject(TargetInfo Target) : base(Target)
-			//			{
-			//				...
-			//				GlobalDefinitions.Add("FORCE_ANSI_ALLOCATOR=1");
-			//				GlobalDefinitions.Add("UE_USE_MALLOC_FILL_BYTES=0");
-			//				...
-			//			}
-			//		}
-			//
-			// This will force the entire built executable to use the ANSI C allocators for everything (by disabling the UE overrides in ModuleBoilerplate.h) while
-			// FMallocPoisonProxy is disabled, and so UE and USD allocations will be compatible.
-			// Note that by that point everything will be using the USD-compatible ANSI allocators anyway, so our overrides in USDMemory.h are also disabled, as they're unnecessary.
-			// Also note that we're forced to use dynamic linking for monolithic targets mainly because static linking the USD libraries disables support for user USD plugins, and secondly
-			// because those static libraries would need to be linked with the --whole-archive argument, and there is currently no standard way of doing that in UE.
-			if (bEnableUsdSdk && Target.LinkType == TargetLinkType.Monolithic && (Target.StaticAllocator != StaticAllocatorType.Ansi) && !Target.GlobalDefinitions.Contains("UE_USE_MALLOC_FILL_BYTES=0"))
-			{
-				//PublicDefinitions.Add("USD_FORCE_DISABLED=1");
-				bEnableUsdSdk = false;
-			}
-			else
-			{
-				//PublicDefinitions.Add("USD_FORCE_DISABLED=0");
-			}
-
-			return bEnableUsdSdk;
 		}
 	}
 }
