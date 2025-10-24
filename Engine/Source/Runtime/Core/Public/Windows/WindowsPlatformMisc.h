@@ -332,10 +332,9 @@ struct FWindowsPlatformMisc
 	}
 
 	/**
-	 * Returns whether the device is considered an Handheld device. It's not a dynamic property, the status is cached at startup.
+	 * Returns whether the device is considered a gaming handheld device. It's not a dynamic property, the status is cached at startup.
 	 */
-
-	static CORE_API bool IsDeviceHandheld();
+	static CORE_API bool IsDeviceGamingHandheld();
 	
 	/**
 	 * Returns whether the platform is running on battery power or not. For Windows laptops this is true regardless of charging state.

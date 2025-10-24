@@ -1643,6 +1643,11 @@ public:
 	}
 
 	/**
+	 * Returns whether the device is considered a gaming handheld device. It's not a dynamic property, the status is cached at startup.
+	 */
+	static CORE_API bool IsDeviceGamingHandheld();
+
+	/**
 	 * Returns whether the platform is running on battery power or not.
 	 */
 	static CORE_API bool IsRunningOnBattery();

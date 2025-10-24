@@ -1851,6 +1851,11 @@ FText FGenericPlatformMisc::GetFileManagerName()
 	return NSLOCTEXT("GenericPlatform", "FileManagerName", "File Manager");
 }
 
+bool FGenericPlatformMisc::IsDeviceGamingHandheld()
+{
+	return false;
+}
+
 bool FGenericPlatformMisc::IsRunningOnBattery()
 {
 	return false;

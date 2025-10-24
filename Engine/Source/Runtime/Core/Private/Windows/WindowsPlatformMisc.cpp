@@ -950,7 +950,7 @@ void FWindowsPlatformMisc::PlatformInit()
 	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 
 	// If the Device has been identified as a Handheld device
-	UE_LOG(LogInit, Log, TEXT("Handheld Device: %d"), FWindowsPlatformMisc::IsDeviceHandheld() ? 1 : 0);
+	UE_LOG(LogInit, Log, TEXT("Gaming Handheld Device: %d"), FPlatformMisc::IsDeviceGamingHandheld() ? 1 : 0);
 
 	// Register on the game thread.
 	FWindowsPlatformStackWalk::RegisterOnModulesChanged();
@@ -4251,7 +4251,7 @@ FText FWindowsPlatformMisc::GetFileManagerName()
 	return NSLOCTEXT("WindowsPlatform", "FileManagerName", "Explorer");
 }
 
-bool FWindowsPlatformMisc::IsDeviceHandheld()
+bool FWindowsPlatformMisc::IsDeviceGamingHandheld()
 {
 #ifndef DEVICEFAMILYDEVICEFORM_GAMING_HANDHELD
 	#define DEVICEFAMILYDEVICEFORM_GAMING_HANDHELD    0x0000002E 
