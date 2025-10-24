@@ -1685,8 +1685,8 @@ bool FUdpMessageProcessor::UpdateReassemblers(FNodeInfo& NodeInfo)
 
 			if (!ReassembledMessage->IsPendingDelivery())
 			{
-				It.RemoveCurrent();
 				PendingTypeLookup.Remove(ReassembledMessagePtr);
+				It.RemoveCurrent();
 			}
 		}
 	}
