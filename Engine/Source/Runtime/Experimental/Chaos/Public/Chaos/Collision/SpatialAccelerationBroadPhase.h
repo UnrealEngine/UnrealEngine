@@ -278,8 +278,10 @@ namespace Chaos
 				return false;
 			}
 
+			UE_DEPRECATED(5.8, "This has been deprecated in favor of PrePreFilter")
 			const void* GetQueryData() const { return nullptr; }
 
+			UE_DEPRECATED(5.8, "This has been deprecated in favor of PrePreFilter")
 			const void* GetSimData() const { return &SimFilterData; }
 
 			bool ShouldIgnore(const TSpatialVisitorData<FAccelerationStructureHandle>& Instance) const
@@ -297,7 +299,7 @@ namespace Chaos
 				return false;
 			}
 
-			UE_INTERNAL bool PrePreFilter(const FAccelerationStructureHandle& Payload) const
+			bool PrePreFilter(const FAccelerationStructureHandle& Payload) const
 			{
 				if (ShouldIgnore(Payload))
 				{
@@ -317,14 +319,6 @@ namespace Chaos
 			/** Handle to be stored to retrieve the payload on which we are querying the acceleration structure*/
 			FAccelerationStructureHandle AccelerationHandle;
 		};
-	}
-
-	template <>
-	inline bool PrePreFilterHelper(const FAccelerationStructureHandle& Payload, const Private::FSimOverlapVisitor& Visitor)
-	{
-		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		return Visitor.PrePreFilter(Payload);
-		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	}
 
 	/**

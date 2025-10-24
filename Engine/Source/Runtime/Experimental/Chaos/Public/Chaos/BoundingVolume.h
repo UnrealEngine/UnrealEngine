@@ -219,10 +219,8 @@ public:
 				CollectedResults.Add(Instance.Payload);
 				return true;
 			}
-			const void* GetQueryData() const { return nullptr; }
-			const void* GetSimData() const { return nullptr; }
+			bool PrePreFilter(const TPayloadType&) const { return false; }
 			const void* GetQueryPayload() const { return nullptr; }
-			bool ShouldIgnore(const TSpatialVisitorData<TPayloadType>& Instance) const { return false; }
 			TArray<TPayloadType>& CollectedResults;
 		};
 

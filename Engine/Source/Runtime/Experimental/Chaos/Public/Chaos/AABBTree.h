@@ -3736,8 +3736,7 @@ private:
 				return true;
 			}
 
-			const void* GetQueryData() const { return nullptr; }
-			const void* GetSimData() const { return nullptr; }
+			bool PrePreFilter(const TPayloadType&) const { return false; }
 
 			/** Return a pointer to the payload on which we are querying the acceleration structure */
 			const void* GetQueryPayload() const 
@@ -3750,7 +3749,6 @@ private:
 				return false;
 			}
 
-			bool ShouldIgnore(const TSpatialVisitorData<TPayloadType>& Instance) const { return false; }
 			TArray<TPayloadType>& CollectedResults;
 		};
 

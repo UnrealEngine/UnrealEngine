@@ -30,11 +30,11 @@ namespace ChaosTest {
 	struct FSimpleRaycastVisitor: ISpatialVisitor<FAccelerationStructureHandle>
 	{
 		using FPayload = FAccelerationStructureHandle;
-		FVec3 Start;
-		bool bHit;
-		bool bQueryGameThread; // Query game thread or physics thread data?
+		FVec3 Start = FVec3::Zero();
+		bool bHit = false;
+		bool bQueryGameThread = true; // Query game thread or physics thread data?
 
-		bool bUseQueryFilter;
+		bool bUseQueryFilter = false;
 		FCollisionFilterData FilterData;
 
 		FSimpleRaycastVisitor(const FVec3& InStart, bool bInQueryGameThread)
@@ -54,14 +54,13 @@ namespace ChaosTest {
 		{
 		}
 
-		virtual const void* GetQueryData() const override
+		virtual bool PrePreFilter(const FAccelerationStructureHandle& Payload) const override
 		{
 			if (bUseQueryFilter)
 			{
-				return &FilterData;
+				return Payload.PrePreQueryFilter(&FilterData);
 			}
-
-			return nullptr;
+			return false;
 		}
 
 		enum class SQType

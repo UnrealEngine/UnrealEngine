@@ -214,11 +214,13 @@ protected:
 			return true;
 		}
 
+		UE_DEPRECATED(5.8, "This was unused and is being removed")
 		const void* GetQueryData() const
 		{
 			return nullptr;
 		}
 
+		UE_DEPRECATED(5.8, "This was unused and is being removed")
 		const void* GetSimData() const
 		{
 			return nullptr;
@@ -234,7 +236,13 @@ protected:
 			return false;
 		}
 
+		UE_DEPRECATED(5.8, "This was unused and is being removed")
 		bool ShouldIgnore(const Chaos::TSpatialVisitorData<int32>& Instance) const
+		{
+			return false;
+		}
+		
+		const bool PrePreFilter(int) const
 		{
 			return false;
 		}

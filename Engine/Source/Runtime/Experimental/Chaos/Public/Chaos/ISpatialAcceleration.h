@@ -6,6 +6,7 @@
 #include "ChaosCheck.h"
 #include "ChaosDebugDrawDeclares.h"
 #include "Containers/HashTable.h"
+#include "Concepts/DecaysTo.h"
 
 namespace Chaos
 {
@@ -142,11 +143,16 @@ public:
 	*/
 	virtual bool Sweep(const TSpatialVisitorData<TPayloadType>& Instance, FQueryFastData& CurData) = 0;
 
-	virtual const void* GetQueryData() const { return nullptr; }
+	UE_DEPRECATED(5.8, "Implement PrePreFilter instead")
+	virtual const void* GetQueryData() const final { return nullptr; }
 
-	virtual const void* GetSimData() const { return nullptr; }
+	UE_DEPRECATED(5.8, "Implement PrePreFilter instead")
+	virtual const void* GetSimData() const final { return nullptr; }
 
-	virtual bool ShouldIgnore(const TSpatialVisitorData<TPayloadType>& Instance) const { return false; }
+	UE_DEPRECATED(5.8, "Implement PrePreFilter instead")
+	virtual bool ShouldIgnore(const TSpatialVisitorData<TPayloadType>& Instance) const final { return false; }
+
+	virtual bool PrePreFilter(const TPayloadType& Payload) const { return false; }
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
 	virtual const void* GetQueryPayload() const { return nullptr; }
@@ -469,19 +475,33 @@ public:
 		return Visitor.Sweep(Instance, CurData);
 	}
 
+	UE_DEPRECATED(5.8, "If this is errors, your visitor is missing an implementation of PrePreFilter")
 	FORCEINLINE const void* GetQueryData() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Visitor.GetQueryData();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	UE_DEPRECATED(5.8, "If this is errors, your visitor is missing an implementation of PrePreFilter")
 	FORCEINLINE const void* GetSimData() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Visitor.GetSimData();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	UE_DEPRECATED(5.8, "If this is errors, your visitor is missing an implementation of PrePreFilter")
 	FORCEINLINE bool ShouldIgnore(const TSpatialVisitorData<TPayloadType>& Instance) const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Visitor.ShouldIgnore(Instance);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	FORCEINLINE bool PrePreFilter(const TPayloadType& Payload) const
+	{
+		return Visitor.PrePreFilter(Payload);
 	}
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
@@ -1000,8 +1020,15 @@ FChaosArchive& operator<< (FChaosArchive& Ar, TSQMap<TKey, TValue>& Map)
 	return Ar;
 }
 
-template <typename TPayload, typename TVisitor>
-typename TEnableIf<!TIsPointer<TPayload>::Value, bool>::Type PrePreFilterHelper(const TPayload& Payload, const TVisitor& Visitor)
+template <typename PayloadType, typename VisitorType>
+concept CVisitorHasPrePreFilter = requires(PayloadType Payload, VisitorType Visitor)
+{
+    { Visitor.PrePreFilter(Payload) } -> UE::CDecaysTo<bool>;
+};
+
+template <typename PayloadType, typename VisitorType>
+UE_DEPRECATED(5.8, "Implement the new PrePreFilter method on your visitor")
+UE_INTERNAL bool PrePreFilterHelperInternal(const PayloadType& Payload, const VisitorType& Visitor)
 {
 	if (Visitor.ShouldIgnore(Payload))
 	{
@@ -1016,6 +1043,21 @@ typename TEnableIf<!TIsPointer<TPayload>::Value, bool>::Type PrePreFilterHelper(
 		return Payload.PrePreSimFilter(SimData);
 	}
 	return false;
+}
+
+template <typename PayloadType, typename VisitorType>
+requires CVisitorHasPrePreFilter<PayloadType, VisitorType>
+UE_INTERNAL bool PrePreFilterHelperInternal(const PayloadType& Payload, const VisitorType& Visitor)
+{
+	return Visitor.PrePreFilter(Payload);
+}
+
+template <typename TPayload, typename TVisitor>
+typename TEnableIf<!TIsPointer<TPayload>::Value, bool>::Type PrePreFilterHelper(const TPayload& Payload, const TVisitor& Visitor)
+{
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	return PrePreFilterHelperInternal(Payload, Visitor);
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
 }
 
 template <typename TPayload, typename TVisitor>

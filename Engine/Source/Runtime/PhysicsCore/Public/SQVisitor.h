@@ -162,14 +162,9 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		return Visit<ESQType::Overlap>(Instance, nullptr);
 	}
 
-	virtual const void* GetQueryData() const override
+	virtual bool PrePreFilter(const TPayload& Payload) const override
 	{
-		return &LegacyQueryFilterDataConcrete;
-	}
-
-	virtual const void* GetSimData() const override
-	{
-		return nullptr;
+		return Payload.PrePreQueryFilter(&LegacyQueryFilterDataConcrete);
 	}
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
@@ -588,14 +583,9 @@ struct TBPVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		return false;
 	}
 
-	virtual const void* GetQueryData() const override
+	virtual bool PrePreFilter(const TPayload& Payload) const override
 	{
-		return &LegacyQueryFilterDataConcrete;
-	}
-
-	virtual const void* GetSimData() const override
-	{
-		return nullptr;
+		return Payload.PrePreQueryFilter(&LegacyQueryFilterDataConcrete);
 	}
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
