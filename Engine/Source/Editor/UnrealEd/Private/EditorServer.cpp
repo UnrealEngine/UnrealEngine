@@ -3740,9 +3740,11 @@ namespace
 }
 
 
-void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, FProperty* Property, UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain)
+void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, FProperty* Property, UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain, bool bSelectActors /*=false*/)
 {
-	if ( GPropertyColorationProperty != Property ||
+
+	if (bSelectActors ||
+		GPropertyColorationProperty != Property ||
 		GPropertyColorationClass != CommonBaseClass ||
 		!!GPropertyColorationChain != !!PropertyChain ||
 		GPropertyColorationValue != PropertyValue )
@@ -3759,9 +3761,34 @@ void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& 
 		{
 			GPropertyColorationChain = new TSharedRef<FEditPropertyChain>(*PropertyChain);
 			GbColorationClassIsActor = GPropertyColorationClass && GPropertyColorationClass->IsChildOf(AActor::StaticClass());
-			GbColorationPropertyIsObjectProperty = CastField<FObjectPropertyBase>(GPropertyColorationProperty) != NULL;
+			GbColorationPropertyIsObjectProperty = CastField<FObjectPropertyBase>(GPropertyColorationProperty) != nullptr;
 
+
+			TArray<AActor*> Actors;
+			if (bSelectActors)
+			{
+				GPropertyColorationActorCollector = &Actors;
+			}
+			
 			FActorPrimitiveColorHandler::Get().RefreshPrimitiveColorHandler(TEXT("PropertyColor"), InWorld);
+
+			if (bSelectActors)
+			{
+				GPropertyColorationActorCollector = nullptr;
+
+				const FScopedTransaction Transaction(NSLOCTEXT("PropertyColor", "SelectByPropertyColor", "Select by Property Color"));
+				USelection* SelectedActors = GetSelectedActors();
+				SelectedActors->BeginBatchSelectOperation();
+				SelectedActors->Modify();
+				SelectNone(false, true);
+				for (int32 ActorIndex = 0; ActorIndex < Actors.Num(); ++ActorIndex)
+				{
+					AActor* Actor = Actors[ActorIndex];
+					SelectActor(Actor, true, false);
+				}
+				SelectedActors->EndBatchSelectOperation();
+				NoteSelectionChange();
+			}
 		}
 
 		RedrawLevelEditingViewports();
@@ -3774,14 +3801,13 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 	if (GPropertyColorationChain)
 	{
 		UObject* MatchingBase = NULL;
-		AActor* Owner = NULL;
+		AActor* Actor = NULL;
 		if ( Object->IsA(GPropertyColorationClass) )
 		{
 			// The querying object matches the coloration class.
 			MatchingBase = Object;
 		}
-		else
-		{
+		else {
 			// If the coloration class is an actor, check if the querying object is a component.
 			// If so, compare the class of the component's owner against the coloration class.
 			if ( GbColorationClassIsActor )
@@ -3789,10 +3815,10 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 				UActorComponent* ActorComponent = Cast<UActorComponent>( Object );
 				if ( ActorComponent )
 				{
-					Owner = ActorComponent->GetOwner();
-					if ( Owner && Owner->IsA( GPropertyColorationClass ) )
+					Actor = ActorComponent->GetOwner();
+					if (Actor && Actor->IsA( GPropertyColorationClass ) )
 					{
-						MatchingBase = Owner;
+						MatchingBase = Actor;
 					}
 				}
 			}
@@ -3839,40 +3865,19 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 					bResult  = true;
 
 					// Collect actor references.
-					if ( GPropertyColorationActorCollector && Owner )
+					if (Actor == NULL)
 					{
-						GPropertyColorationActorCollector->AddUnique( Owner );
+						Actor = Cast<AActor>(Object);
+					}
+					if (GPropertyColorationActorCollector && Actor)
+					{
+						GPropertyColorationActorCollector->AddUnique(Actor);
 					}
 				}
 			}
 		}
 	}
 	return bResult;
-}
-
-
-void UEditorEngine::SelectByPropertyColoration(UWorld* InWorld)
-{
-	TArray<AActor*> Actors;
-	GPropertyColorationActorCollector = &Actors;
-	InWorld->UpdateWorldComponents( false, false );
-	GPropertyColorationActorCollector = NULL;
-
-	if ( Actors.Num() > 0 )
-	{
-		const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SelectByProperty", "Select by Property") );
-		USelection* SelectedActors = GetSelectedActors();
-		SelectedActors->BeginBatchSelectOperation();
-		SelectedActors->Modify();
-		SelectNone( false, true );
-		for ( int32 ActorIndex = 0 ; ActorIndex < Actors.Num() ; ++ActorIndex )
-		{
-			AActor* Actor = Actors[ActorIndex];
-			SelectActor( Actor, true, false );
-		}
-		SelectedActors->EndBatchSelectOperation();
-		NoteSelectionChange();
-	}
 }
 
 

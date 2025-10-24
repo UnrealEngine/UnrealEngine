@@ -2067,13 +2067,9 @@ public:
 	 * @param	Property			The property to color.
 	 * @param	CommonBaseClass		The class of object to color.
 	 * @param	PropertyChain		The chain of properties from member to lowest property.
+	 * @param	bSelectActors		Whether to also select the actors that match the PropertyValue or not
 	 */
-	UNREALED_API virtual void SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, class FProperty* Property, class UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain);
-
-	/**
-	 * Selects actors that match the property coloration settings.
-	 */
-	UNREALED_API void SelectByPropertyColoration(UWorld* InWorld);
+	UNREALED_API virtual void SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, class FProperty* Property, class UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain, bool bSelectActors = false);
 
 	/**
 	 * Warns the user of any hidden levels, and prompts them with a Yes/No dialog

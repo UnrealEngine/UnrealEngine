@@ -79,6 +79,7 @@ private:
 	bool CanCopyPropertyDisplayName();
 	void OnCopyPropertyInternalName();
 	bool CanCopyPropertyInternalName();
+	bool CanSelectByProperty();
 	void OnPasteProperty();
 	bool CanPasteProperty() const;
 
@@ -154,6 +155,7 @@ private:
 	TSharedPtr<FPropertyNode> GetPropertyNode() const;
 	TSharedPtr<IPropertyHandle> GetPropertyHandle() const;
 
+	void SetPropertyColorationTarget(bool bSelectActors = false);
 private:
 	/** Customization for this widget */
 	FDetailLayoutCustomization* Customization;
