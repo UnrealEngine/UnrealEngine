@@ -52,11 +52,11 @@ namespace P4VUtils.Commands
 			}
 
 			DescribeRecord description = response.Data;
-			MatchCollection matches = Regex.Matches(description.Description, @"(?<=#jira.*?)([\w]+-[\d]+)", RegexOptions.Multiline);
+			MatchCollection matches = Regex.Matches(description.Description, GetJiraRegexPattern(configValues), RegexOptions.Multiline);
 
 			if(matches.Count == 0)
 			{
-				string message = $"Description for {changeNumber} does not contain any valid jira issue tags (#jira ...)";
+				string message = $"Description for {changeNumber} does not contain any valid jira issue tags {GetJiraRegexHelpText(configValues)}";
 
 				logger.LogInformation("{Message}", message);
 				UserInterface.ShowSimpleDialog(message, "No Jira Issues Found", logger);
@@ -88,6 +88,28 @@ namespace P4VUtils.Commands
 			}
 
 			return BaseUrl.TrimEnd('/');
+		}
+
+		private static string GetJiraRegexPattern(IReadOnlyDictionary<string, string> ConfigValues)
+		{
+			string? JiraRegexPattern;
+			if (ConfigValues.TryGetValue("JiraRegexPattern", out JiraRegexPattern))
+			{
+				return JiraRegexPattern;
+			}
+
+			return "configure-jira-regex-pattern-in-p4vutils.ini";
+		}
+
+		private static string GetJiraRegexHelpText(IReadOnlyDictionary<string, string> ConfigValues)
+		{
+			string? JiraRegexHelp;
+			if (ConfigValues.TryGetValue("JiraRegexHelp", out JiraRegexHelp))
+			{
+				return JiraRegexHelp;
+			}
+
+			return "";
 		}
 	}
 }
