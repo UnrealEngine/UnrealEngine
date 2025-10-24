@@ -282,6 +282,7 @@ namespace AssetViewUtils
 
 	/** Called when a sync from AssetViewUtils starts */
 	DECLARE_MULTICAST_DELEGATE(FOnSyncStart);
+	UE_DEPRECATED(5.8, "This is no longer supported")
 	ASSETTOOLS_API FOnSyncStart& OnSyncStart();
 
 	/** 
@@ -290,5 +291,6 @@ namespace AssetViewUtils
 	 * If Files is nullptr, assume any file might have been changed by the sync.
 	 */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSyncFinish, bool /*bSucceeded*/, const TArray<FString>* /*Files*/);
+	UE_DEPRECATED(5.8, "This is no longer supported")
 	ASSETTOOLS_API FOnSyncFinish& OnSyncFinish();
 }

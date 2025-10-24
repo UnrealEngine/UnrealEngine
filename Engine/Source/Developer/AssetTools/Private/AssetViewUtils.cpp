@@ -1896,7 +1896,9 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 	if (PackageNames.Num() > 0)
 	{
 		// Broadcast sync starting...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncStart().Broadcast();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		TArray<FString> PackageNamesToSync = PackageNames;
 
@@ -1954,7 +1956,9 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 		SCCProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), PackageFilenames);
 
 		// Broadcast sync finished...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncFinish().Broadcast(SyncResult == ECommandResult::Succeeded, &PackageFilenames);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		// Return result...
 		return (SyncResult == ECommandResult::Succeeded);
@@ -1989,7 +1993,9 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 	if (PathsOnDisk.Num() > 0)
 	{
 		// Broadcast sync starting...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncStart().Broadcast();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		ISourceControlProvider& SCCProvider = ISourceControlModule::Get().GetProvider();
 
@@ -2134,7 +2140,9 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 		SCCProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), AffectedFiles.Num() > 0 ? AffectedFiles : PathsOnDisk);
 
 		// Broadcast sync finished...
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 		AssetViewUtils::OnSyncFinish().Broadcast(SyncResult == ECommandResult::Succeeded, AffectedFiles.Num() > 0 ? &AffectedFiles : nullptr);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 		// Return result...
 		return (SyncResult == ECommandResult::Succeeded);
