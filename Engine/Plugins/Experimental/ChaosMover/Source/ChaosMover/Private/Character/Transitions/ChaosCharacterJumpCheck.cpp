@@ -93,7 +93,7 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 		{
 			StartingHeight = StartingSyncState->GetLocation_WorldSpace().Z;
 		}
-		Simulation->AddEvent(MakeShared<FJumpedEventData>(Params.TimeStep.BaseSimTimeMs, StartingHeight));
+		Simulation->AddEvent(MakeShared<FJumpedEventData>(Params.TimeStep, StartingHeight));
 
 		// Apply an equal and opposite impulse to the ground
 		if (FractionalGroundReactionImpulse > 0.0f)

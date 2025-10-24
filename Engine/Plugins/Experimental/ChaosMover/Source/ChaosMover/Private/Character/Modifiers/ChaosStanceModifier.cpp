@@ -176,7 +176,7 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	};
 
 	// Fire simulation event
-	Sim->AddEvent(MakeShared<FStanceModifiedEventData>(AsyncParams.TimeStep->BaseSimTimeMs, OldStance, ActiveStance, SetGeometryGTCallback));
+	Sim->AddEvent(MakeShared<FStanceModifiedEventData>(*AsyncParams.TimeStep, OldStance, ActiveStance, SetGeometryGTCallback));
 }
 
 void FChaosStanceModifier::OnStart_Async(const FMovementModifierParams_Async& AsyncParams)
@@ -193,7 +193,7 @@ void FChaosStanceModifier::OnStart_Async(const FMovementModifierParams_Async& As
 				CharMoverComp->Crouch();
 			}
 		};
-		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(AsyncParams.TimeStep->BaseSimTimeMs, CurrentModeName, AsyncParams.SyncState->MovementMode, EnableWantsToCrouch));
+		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(*AsyncParams.TimeStep, CurrentModeName, AsyncParams.SyncState->MovementMode, EnableWantsToCrouch));
 	}
 
 	// Set the current mode - this is used to check if the mode changes
@@ -214,7 +214,7 @@ void FChaosStanceModifier::OnEnd_Async(const FMovementModifierParams_Async& Asyn
 				CharMoverComp->UnCrouch();
 			}
 		};
-		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(AsyncParams.TimeStep->BaseSimTimeMs, CurrentModeName, AsyncParams.SyncState->MovementMode, DisableWantsToCrouch));
+		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(*AsyncParams.TimeStep, CurrentModeName, AsyncParams.SyncState->MovementMode, DisableWantsToCrouch));
 	}
 
 	CurrentModeName = NAME_None;

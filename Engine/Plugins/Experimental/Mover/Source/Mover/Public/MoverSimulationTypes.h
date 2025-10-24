@@ -515,11 +515,12 @@ struct FMoverSimulationEventData
 
 	using FEventProcessedCallbackPtr = std::function<void(const FMoverSimulationEventData& Data, const FMoverSimEventGameThreadContext& GameThreadContext)>;
 
-	FMoverSimulationEventData(double InEventTimeMs, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+	FMoverSimulationEventData(const FMoverTimeStep& InEventTime, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
 		: EventProcessedCallback(InEventProcessedCallback)
+		, Context(InEventTime)
 	{
-		Context.EventTimeMs = InEventTimeMs;
 	}
+
 	FMoverSimulationEventData() {}
 	virtual ~FMoverSimulationEventData() {}
 
@@ -565,8 +566,8 @@ struct FMovementModeChangedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FMovementModeChangedEventData(float InEventTimeMs, const FName InPreviousModeName, const FName InNewModeName, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
-		: FMoverSimulationEventData(InEventTimeMs, InEventProcessedCallback)
+	FMovementModeChangedEventData(const FMoverTimeStep& InEventTime, const FName InPreviousModeName, const FName InNewModeName, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+		: FMoverSimulationEventData(InEventTime, InEventProcessedCallback)
 		, PreviousModeName(InPreviousModeName)
 		, NewModeName(InNewModeName)
 	{
@@ -587,8 +588,8 @@ struct FTeleportSucceededEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FTeleportSucceededEventData(float InEventTimeMs, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FTeleportSucceededEventData(const FMoverTimeStep& InEventTime, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation)
+		: FMoverSimulationEventData(InEventTime)
 		, FromLocation(InFromLocation)
 		, FromRotation(InFromRotation)
 		, ToLocation(InToLocation)
@@ -619,8 +620,8 @@ struct FTeleportFailedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FTeleportFailedEventData(float InEventTimeMs, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation, ETeleportFailureReason InTeleportFailureReason)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FTeleportFailedEventData(const FMoverTimeStep& InEventTime, const FVector& InFromLocation, const FQuat& InFromRotation, const FVector& InToLocation, const FQuat& InToRotation, ETeleportFailureReason InTeleportFailureReason)
+		: FMoverSimulationEventData(InEventTime)
 		, FromLocation(InFromLocation)
 		, FromRotation(InFromRotation)
 		, ToLocation(InToLocation)

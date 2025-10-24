@@ -204,8 +204,8 @@ struct FPathedMovementStartedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementStartedEventData(double InEventTimeMs)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FPathedMovementStartedEventData(const FMoverTimeStep& InEventTime)
+		: FMoverSimulationEventData(InEventTime)
 	{
 	}
 	FPathedMovementStartedEventData() {}
@@ -221,8 +221,8 @@ struct FPathedMovementStoppedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementStoppedEventData(double InEventTimeMs, bool InbReachedEndOfPlayback)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FPathedMovementStoppedEventData(const FMoverTimeStep& InEventTime, bool InbReachedEndOfPlayback)
+		: FMoverSimulationEventData(InEventTime)
 		, bReachedEndOfPlayback(InbReachedEndOfPlayback)
 	{
 	}
@@ -241,8 +241,8 @@ struct FPathedMovementBouncedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementBouncedEventData(double InEventTimeMs)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FPathedMovementBouncedEventData(const FMoverTimeStep& InEventTime)
+		: FMoverSimulationEventData(InEventTime)
 	{
 	}
 	FPathedMovementBouncedEventData() {}
@@ -258,8 +258,8 @@ struct FPathedMovementInReverseChangedEventData : public FMoverSimulationEventDa
 {
 	GENERATED_BODY()
 
-	FPathedMovementInReverseChangedEventData(double InEventTimeMs, bool InbNewInReverse)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FPathedMovementInReverseChangedEventData(const FMoverTimeStep& InEventTime, bool InbNewInReverse)
+		: FMoverSimulationEventData(InEventTime)
 		, bNewInReverse(InbNewInReverse)
 	{
 	}
@@ -278,8 +278,8 @@ struct FPathedMovementLoopingChangedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementLoopingChangedEventData(double InEventTimeMs, bool InbNewLooping)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FPathedMovementLoopingChangedEventData(const FMoverTimeStep& InEventTime, bool InbNewLooping)
+		: FMoverSimulationEventData(InEventTime)
 		, bNewLooping(InbNewLooping)
 	{
 	}
@@ -298,8 +298,8 @@ struct FPathedMovementOneWayChangedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementOneWayChangedEventData(double InEventTimeMs, bool InbNewOneWay)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FPathedMovementOneWayChangedEventData(const FMoverTimeStep& InEventTime, bool InbNewOneWay)
+		: FMoverSimulationEventData(InEventTime)
 		, bNewOneWay(InbNewOneWay)
 	{
 	}

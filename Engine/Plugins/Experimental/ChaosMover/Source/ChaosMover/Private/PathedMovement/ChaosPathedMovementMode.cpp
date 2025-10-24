@@ -249,32 +249,32 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 
 	if (bIsInReverseJustChanged)
 	{
-		OnInReverseChanging(Params.TimeStep.BaseSimTimeMs, CurrentProperties.bWantsReversePlayback);
+		OnInReverseChanging(Params.TimeStep, CurrentProperties.bWantsReversePlayback);
 	}
 	if (bLoopingJustChanged)
 	{
-		OnLoopingChanging(Params.TimeStep.BaseSimTimeMs, CurrentProperties.bWantsLoopingPlayback);
+		OnLoopingChanging(Params.TimeStep, CurrentProperties.bWantsLoopingPlayback);
 	}
 	bool bOneWayJustChanged = CurrentProperties.bWantsOneWayPlayback != PreviousProperties.bWantsOneWayPlayback;
 	if (bOneWayJustChanged)
 	{
-		OnOneWayChanging(Params.TimeStep.BaseSimTimeMs, CurrentProperties.bWantsLoopingPlayback);
+		OnOneWayChanging(Params.TimeStep, CurrentProperties.bWantsLoopingPlayback);
 	}
 
 	if (bReceivedNewStartRequest)
 	{
-		OnPlaybackStarting(Params.TimeStep.BaseSimTimeMs);
+		OnPlaybackStarting(Params.TimeStep);
 		OutputPathedMovemenState.LatestMovementStartFrame = Params.TimeStep.ServerFrame;
 	}
 
 	if ((bWasStoppedJustRequested && !OutputPathedMovemenState.bHasFinished) || bHasJustFinished)
 	{
-		OnPlaybackStopping(Params.TimeStep.BaseSimTimeMs, bHasJustFinished);
+		OnPlaybackStopping(Params.TimeStep, bHasJustFinished);
 	}
 
 	if (bHasJustBounced)
 	{
-		OnPlaybackBounced(Params.TimeStep.BaseSimTimeMs);
+		OnPlaybackBounced(Params.TimeStep);
 	}
 
 	FMoverDefaultSyncState& OutputDefaultSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
@@ -313,12 +313,12 @@ bool UChaosPathedMovementMode::UsesMovementBasisTransform() const
 	return true;
 }
 
-void UChaosPathedMovementMode::OnPlaybackStarting(double BaseSimTimeMs)
+void UChaosPathedMovementMode::OnPlaybackStarting(const FMoverTimeStep& SimTime)
 {
 	// Add a pathed movement started event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
 	{
-		Simulation->AddEvent(MakeShared<FPathedMovementStartedEventData>(BaseSimTimeMs));
+		Simulation->AddEvent(MakeShared<FPathedMovementStartedEventData>(SimTime));
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	if (FChaosVisualDebuggerTrace::IsTracing())
@@ -329,12 +329,12 @@ void UChaosPathedMovementMode::OnPlaybackStarting(double BaseSimTimeMs)
 	}
 }
 
-void UChaosPathedMovementMode::OnPlaybackStopping(double BaseSimTimeMs, bool bReachedEndOfPlayback)
+void UChaosPathedMovementMode::OnPlaybackStopping(const FMoverTimeStep& SimTime, bool bReachedEndOfPlayback)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
 	{
-		Simulation->AddEvent(MakeShared<FPathedMovementStoppedEventData>(BaseSimTimeMs, bReachedEndOfPlayback));
+		Simulation->AddEvent(MakeShared<FPathedMovementStoppedEventData>(SimTime, bReachedEndOfPlayback));
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	if (FChaosVisualDebuggerTrace::IsTracing())
@@ -346,12 +346,12 @@ void UChaosPathedMovementMode::OnPlaybackStopping(double BaseSimTimeMs, bool bRe
 	}
 }
 
-void UChaosPathedMovementMode::OnPlaybackBounced(double BaseSimTimeMs)
+void UChaosPathedMovementMode::OnPlaybackBounced(const FMoverTimeStep& SimTime)
 {
 	// Add a pathed movement bounced event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
 	{
-		Simulation->AddEvent(MakeShared<FPathedMovementBouncedEventData>(BaseSimTimeMs));
+		Simulation->AddEvent(MakeShared<FPathedMovementBouncedEventData>(SimTime));
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		if (FChaosVisualDebuggerTrace::IsTracing())
@@ -362,12 +362,12 @@ void UChaosPathedMovementMode::OnPlaybackBounced(double BaseSimTimeMs)
 	}
 }
 
-void UChaosPathedMovementMode::OnInReverseChanging(double BaseSimTimeMs, bool bNewInReverse)
+void UChaosPathedMovementMode::OnInReverseChanging(const FMoverTimeStep& SimTime, bool bNewInReverse)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
 	{
-		Simulation->AddEvent(MakeShared<FPathedMovementInReverseChangedEventData>(BaseSimTimeMs, bNewInReverse));
+		Simulation->AddEvent(MakeShared<FPathedMovementInReverseChangedEventData>(SimTime, bNewInReverse));
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		if (FChaosVisualDebuggerTrace::IsTracing())
@@ -378,12 +378,12 @@ void UChaosPathedMovementMode::OnInReverseChanging(double BaseSimTimeMs, bool bN
 	}
 }
 
-void UChaosPathedMovementMode::OnLoopingChanging(double BaseSimTimeMs, bool bNewLooping)
+void UChaosPathedMovementMode::OnLoopingChanging(const FMoverTimeStep& SimTime, bool bNewLooping)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
 	{
-		Simulation->AddEvent(MakeShared<FPathedMovementLoopingChangedEventData>(BaseSimTimeMs, bNewLooping));
+		Simulation->AddEvent(MakeShared<FPathedMovementLoopingChangedEventData>(SimTime, bNewLooping));
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		if (FChaosVisualDebuggerTrace::IsTracing())
@@ -394,12 +394,12 @@ void UChaosPathedMovementMode::OnLoopingChanging(double BaseSimTimeMs, bool bNew
 	}
 }
 
-void UChaosPathedMovementMode::OnOneWayChanging(double BaseSimTimeMs, bool bNewOneWay)
+void UChaosPathedMovementMode::OnOneWayChanging(const FMoverTimeStep& SimTime, bool bNewOneWay)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
 	{
-		Simulation->AddEvent(MakeShared<FPathedMovementOneWayChangedEventData>(BaseSimTimeMs, bNewOneWay));
+		Simulation->AddEvent(MakeShared<FPathedMovementOneWayChangedEventData>(SimTime, bNewOneWay));
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		if (FChaosVisualDebuggerTrace::IsTracing())

@@ -119,8 +119,7 @@ namespace UE::ChaosMover
 		bool ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState);
 		void ReceiveInstantMovementEffects(const FMoverTimeStep& TimeStep, const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue);
 	
-		double InternalSimTimeMs = 0.0f;
-		int32 InternalServerFrame = 0;
+		FMoverTimeStep InternalSimTime;
 
 		struct FIDHistory
 		{

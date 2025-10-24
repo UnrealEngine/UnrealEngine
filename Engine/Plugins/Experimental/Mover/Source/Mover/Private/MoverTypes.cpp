@@ -36,6 +36,16 @@ FMoverOnImpactParams::FMoverOnImpactParams(const FName& ModeName, const FHitResu
 {
 }
 
+FMoverEventContext::FMoverEventContext()
+{
+}
+
+FMoverEventContext::FMoverEventContext(const FMoverTimeStep& InEventTime)
+	: EventTimeMs(InEventTime.BaseSimTimeMs)
+	, bIsDuringResimulation(InEventTime.bIsResimulating)
+{
+}
+
 FMoverDataStructBase::FMoverDataStructBase()
 {
 }

@@ -87,10 +87,18 @@ struct FMoverEventContext
 {
 	GENERATED_BODY()
 
+	UE_API FMoverEventContext();
+	UE_API FMoverEventContext(const FMoverTimeStep& InEventTime);
+
 	// Simulation time that this event occurred (in server simulation timespace)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	double EventTimeMs = -1.0;
 
+	// Did this event occur while resimulating a past sim frame?
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	uint8 bIsDuringResimulation : 1 = 0;
+
+	// Did this event occur during the instant that the simulation rolled back to an earlier state? Note this is different than during resim. See also @bIsDuringResimulation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	uint8 bIsCausedByRollback : 1 = 0;
 };

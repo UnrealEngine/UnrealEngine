@@ -12,8 +12,8 @@ struct FLandedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FLandedEventData(double InEventTimeMs, const FHitResult& InHitResult, const FName InNewModeName)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FLandedEventData(const FMoverTimeStep& InEventTime, const FHitResult& InHitResult, const FName InNewModeName)
+		: FMoverSimulationEventData(InEventTime)
 		, HitResult(InHitResult)
 		, NewModeName(InNewModeName)
 	{
@@ -34,8 +34,8 @@ struct FJumpedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FJumpedEventData(double InEventTimeMs, float InJumpStartHeight)
-		: FMoverSimulationEventData(InEventTimeMs)
+	FJumpedEventData(const FMoverTimeStep& InEventTime, float InJumpStartHeight)
+		: FMoverSimulationEventData(InEventTime)
 		, JumpStartHeight(InJumpStartHeight)
 	{
 	}

@@ -278,8 +278,8 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FStanceModifiedEventData(double InEventTimeMs, EStanceMode InOldStance, EStanceMode InNewStance, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
-		: FMoverSimulationEventData(InEventTimeMs, InEventProcessedCallback)
+	FStanceModifiedEventData(const FMoverTimeStep& InEventTime, EStanceMode InOldStance, EStanceMode InNewStance, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+		: FMoverSimulationEventData(InEventTime, InEventProcessedCallback)
 		, OldStance(InOldStance)
 		, NewStance(InNewStance)
 	{
@@ -300,8 +300,8 @@ struct FStanceModifierModeChangedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 	
-	FStanceModifierModeChangedEventData(double InEventTimeMs, FName InOldMode, FName InNewMode, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
-	: FMoverSimulationEventData(InEventTimeMs, InEventProcessedCallback)
+	FStanceModifierModeChangedEventData(const FMoverTimeStep& InEventTime, FName InOldMode, FName InNewMode, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+	: FMoverSimulationEventData(InEventTime, InEventProcessedCallback)
 	, OldMode(InOldMode)
 	, NewMode(InNewMode)
 	{

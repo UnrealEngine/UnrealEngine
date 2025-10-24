@@ -324,8 +324,7 @@ namespace UE::ChaosMover
 			return;
 		}
 
-		InternalSimTimeMs = TimeStep.BaseSimTimeMs;
-		InternalServerFrame = TimeStep.ServerFrame;
+		InternalSimTime = TimeStep;
 
 		// Copy queued instant movement effects from the input to the state machine
 		// After this, the state machine works on its own queue, into which it can enqueue instant movement effects while stepping
@@ -349,7 +348,7 @@ namespace UE::ChaosMover
 		float TotalUsedMs = 0.0f;
 		while (TotalUsedMs < TimeStep.StepMs)
 		{
-			InternalSimTimeMs = SubTimeStep.BaseSimTimeMs;
+			InternalSimTime.BaseSimTimeMs = SubTimeStep.BaseSimTimeMs;
 
 			if (!bIsWorkingStartStateReady)
 			{
@@ -595,7 +594,7 @@ namespace UE::ChaosMover
 			++SubStepCount;
 		}
 
-		InternalSimTimeMs = TimeStep.BaseSimTimeMs + TotalUsedMs;
+		InternalSimTime.BaseSimTimeMs = TimeStep.BaseSimTimeMs + TotalUsedMs;
 
 		if (HasAnyInstantEffectsQueued(TimeStep))
 		{
@@ -632,10 +631,8 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState)
 	{
-		float PreviousInternalSimTimeMs = InternalSimTimeMs;
-		int32 PreviousInternalServerFrame = InternalServerFrame;
-		InternalSimTimeMs = NewTimeStep.BaseSimTimeMs;
-		InternalServerFrame = NewTimeStep.ServerFrame;
+		const int32 PreviousInternalServerFrame = InternalSimTime.ServerFrame;
+		InternalSimTime = NewTimeStep;
 
 		ClearQueuedMode();
 
@@ -803,8 +800,8 @@ namespace UE::ChaosMover
 							FMovementModeChangeRecord ModeChangeRecord;
 							ModeChangeRecord.ModeName = CurrentModeName;
 							ModeChangeRecord.PrevModeName = PreviousModeName;
-							ModeChangeRecord.Frame = InternalServerFrame;
-							ModeChangeRecord.SimTimeMs = InternalSimTimeMs;
+							ModeChangeRecord.Frame = InternalSimTime.ServerFrame;
+							ModeChangeRecord.SimTimeMs = InternalSimTime.BaseSimTimeMs;
 
 							RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
 						}
@@ -814,7 +811,7 @@ namespace UE::ChaosMover
 						// Notify the simulation of a mode change so it can react accordingly
 						if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
 						{
-							TSharedPtr<FMovementModeChangedEventData> ModeChangedEventPtr = MakeShared<FMovementModeChangedEventData>(InternalSimTimeMs, PreviousModeName, NextModeName);
+							TSharedPtr<FMovementModeChangedEventData> ModeChangedEventPtr = MakeShared<FMovementModeChangedEventData>(InternalSimTime, PreviousModeName, NextModeName);
 							ModeChangedEventPtr->Context.bIsCausedByRollback = QueuedModeTransition->IsCausedByRollback();
 
 							SimStrongObjPtr->AddEvent(ModeChangedEventPtr);

@@ -1224,7 +1224,7 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 		// Then we need to teleport
 		Teleport(TeleportTransform, TimeStep, OutputState);
 
-		AddEvent(MakeShared<FTeleportSucceededEventData>(TimeStep.BaseSimTimeMs, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation));
+		AddEvent(MakeShared<FTeleportSucceededEventData>(TimeStep, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation));
 
 #if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
@@ -1239,7 +1239,7 @@ void UChaosMoverSimulation::AttemptTeleport(const FMoverTimeStep& TimeStep, cons
 	else
 	{
 		ETeleportFailureReason FailureReason = ETeleportFailureReason::Reason_NotAvailable;
-		AddEvent(MakeShared<FTeleportFailedEventData>(TimeStep.BaseSimTimeMs, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation, FailureReason));
+		AddEvent(MakeShared<FTeleportFailedEventData>(TimeStep, FromTransform.GetLocation(), FromTransform.GetRotation(), ToLocation, ToRotation, FailureReason));
 
 #if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
