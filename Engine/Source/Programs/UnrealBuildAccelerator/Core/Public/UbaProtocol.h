@@ -53,6 +53,8 @@ namespace uba
 
 	inline constexpr u32 FileMappingTableMemSize = 16 * 1024 * 1024;
 	inline constexpr u32 DirTableMemSize = 128 * 1024 * 1024;
+
+	inline constexpr u32 EmergencyShutdownExitCode = 9886;
 }
 
 #define UBA_ENABLE_ON_DISK_FILE_MAPPINGS 0

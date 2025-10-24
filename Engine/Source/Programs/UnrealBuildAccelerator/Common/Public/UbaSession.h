@@ -186,6 +186,7 @@ namespace uba
 		virtual bool FlushWrittenFiles(ProcessImpl& process);
 		virtual bool UpdateEnvironment(ProcessImpl& process, const StringView& reason, bool resetStats);
 		virtual bool LogLine(ProcessImpl& process, const tchar* line, LogEntryType logType);
+		virtual void EmergencyShutdown();
 
 		static constexpr CasKey CasKeyIsDirectory = { ~u64(0), ~u64(0), ~u32(0) };
 

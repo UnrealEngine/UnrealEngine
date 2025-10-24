@@ -3559,6 +3559,11 @@ namespace uba
 		return true;
 	}
 
+	void Session::EmergencyShutdown()
+	{
+		FatalError(EmergencyShutdownExitCode, TC("Emergency shutdown. Likely out-of-memory"));
+	}
+
 	void Session::PrintSessionStats(Logger& logger)
 	{
 		u64 mappingBufferSize;

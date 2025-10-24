@@ -659,6 +659,11 @@ namespace uba
 		}
 		#endif
 
+		if (m_nativeProcessExitCode == EmergencyShutdownExitCode)
+		{
+			m_session.EmergencyShutdown();
+		}
+
 		if (IsCancelled())
 			m_exitCode = ProcessCancelExitCode;
 		else
