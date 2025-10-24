@@ -157,6 +157,8 @@ void FSystemReference::Destroy()
 
 void FSystemReference::Reset()
 {
+	check(IsInGameThread());
+
 	if (Ptr)
 	{
 #if UE_ENABLE_DEBUG_DRAWING
