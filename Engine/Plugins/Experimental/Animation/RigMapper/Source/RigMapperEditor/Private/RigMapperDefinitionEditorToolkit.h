@@ -10,7 +10,7 @@
 
 #define UE_API RIGMAPPEREDITOR_API
 
-enum class ERigMapperNodeType : uint8;
+enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinitionEditorGraphNode;
 class SRigMapperDefinitionStructureView;
 class SRigMapperDefinitionGraphEditor;
@@ -54,6 +54,7 @@ private:
 
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
 	UE_API void HandleFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void HandleFinishedChangingFeatureProperties(const FPropertyChangedEvent& PropertyChangedEvent, TWeakObjectPtr<URigMapperDefinitionEditorGraphNode> InNode);
 	UE_API void HandleRigMapperDefinitionLoaded();
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
@@ -65,7 +66,7 @@ private:
 	static UE_API const FName DefinitionEditorStructureTabId;
 	static UE_API const FName DefinitionEditorDetailsTabId;
 
-	static UE_API const TMap<FName, ERigMapperNodeType> PropertyNameToNodeTypeMapping;
+	static UE_API const TMap<FName, ERigMapperFeatureType> PropertyNameToNodeTypeMapping;
 	
 	TObjectPtr<URigMapperDefinition> Definition;
 

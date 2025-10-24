@@ -10,7 +10,7 @@
 
 #define UE_API RIGMAPPEREDITOR_API
 
-enum class ERigMapperNodeType : uint8;
+enum class ERigMapperFeatureType : uint8;
 
 USTRUCT()
 struct FSchemaAction_SpawnRigMapperNode : public FEdGraphSchemaAction
@@ -19,13 +19,13 @@ struct FSchemaAction_SpawnRigMapperNode : public FEdGraphSchemaAction
 
 public:
 	FSchemaAction_SpawnRigMapperNode();
-	FSchemaAction_SpawnRigMapperNode(ERigMapperNodeType InNodeType, const FText& InCategory, const FText& InDescription, const FText& InTooltip, const int);
+	FSchemaAction_SpawnRigMapperNode(ERigMapperFeatureType InNodeType, const FText& InCategory, const FText& InDescription, const FText& InTooltip, const int InGrouping);
 
 	//~ Begin FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 private:
-	ERigMapperNodeType NodeType;
+	ERigMapperFeatureType NodeType;
 };
 
 /**
@@ -75,8 +75,11 @@ public:
 	UE_API bool CreatePromotedConnection(UEdGraphPin* InA, UEdGraphPin* InB) const override;
 	UEdGraphPin* DropPinOnNode(UEdGraphNode* InTargetNode, const FName& InSourcePinName, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection) const override;
 	void SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const override;
+	UE_API bool TryRelinkConnectionTarget(UEdGraphPin* SourcePin, UEdGraphPin* OldTargetPin, UEdGraphPin* NewTargetPin, const TArray<UEdGraphNode*>& InSelectedGraphNodes) const override;
 	// End of UEdGraphSchema interface
 private:
+
+
 
 };
 

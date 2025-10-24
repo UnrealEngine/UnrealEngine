@@ -67,20 +67,20 @@ void SRigMapperDefinitionGraphEditor::Tick(const FGeometry& AllottedGeometry, co
 
 		GraphObj->RequestRefreshLayout(false);
 
-		const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
+		//const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
 
-		TArray<URigMapperDefinitionEditorGraphNode*> SelectedNodes;
-		SelectedNodes.Reserve(Selection.Num());
+		//TArray<URigMapperDefinitionEditorGraphNode*> SelectedNodes;
+		//SelectedNodes.Reserve(Selection.Num());
 
-		for (UObject* Obj : Selection)
-		{
-			if (URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(Obj))
-			{
-				SelectedNodes.Add(Node);
-			}
-		}
+		//for (UObject* Obj : Selection)
+		//{
+		//	if (URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(Obj))
+		//	{
+		//		SelectedNodes.Add(Node);
+		//	}
+		//}
 
-		ZoomToFitNodes(SelectedNodes);
+		//ZoomToFitNodes(SelectedNodes);
 	}
 }
 

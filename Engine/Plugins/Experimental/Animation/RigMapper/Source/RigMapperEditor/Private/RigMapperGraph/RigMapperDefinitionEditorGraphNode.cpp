@@ -6,6 +6,7 @@
 #include "SRigMapperDefinitionGraphEditorNode.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperDefinitionEditorGraph.h"
+#include "PropertyEditorModule.h"
 #include "EdGraph/EdGraphPin.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphNode)
@@ -23,7 +24,7 @@ TSharedPtr<SGraphNode> URigMapperDefinitionEditorGraphNode::NodeFactory::CreateN
 
 		TSharedRef<SGraphNode> GraphNode = SNew(SRigMapperDefinitionGraphEditorNode, ThisNode);
 		GraphNode->SlatePrepass();
-		ThisNode->SetDimensions(GraphNode->GetDesiredSize());
+		ThisNode->SetDimensions(GraphNode->GetDesiredSize());		
 		return GraphNode;
 	}
 	return nullptr;
@@ -36,27 +37,27 @@ FLinearColor URigMapperDefinitionEditorGraphNode::GetNodeBodyTintColor() const
 
 FLinearColor URigMapperDefinitionEditorGraphNode::GetNodeTitleColor() const
 {
-	if (NodeType == ERigMapperNodeType::Input)
+	if (NodeType == ERigMapperFeatureType::Input)
 	{
 		return FLinearColor(0.466, 0.969, 0.878);
 	}
-	if (NodeType == ERigMapperNodeType::Output)
+	if (NodeType == ERigMapperFeatureType::Output)
 	{
 		return FLinearColor(0.466, 0.969, 0.525);
 	}
-	if (NodeType == ERigMapperNodeType::NullOutput)
+	if (NodeType == ERigMapperFeatureType::NullOutput)
 	{
 		return FLinearColor(0.65, 0.969, 0.466);
 	}
-	if (NodeType == ERigMapperNodeType::Multiply)
+	if (NodeType == ERigMapperFeatureType::Multiply)
 	{
 		return FLinearColor(0.969, 0.966, 0.466);
 	}
-	if (NodeType == ERigMapperNodeType::SDK)
+	if (NodeType == ERigMapperFeatureType::SDK)
 	{
 		return FLinearColor(0.969, 0.717, 0.466);
 	}
-	if (NodeType == ERigMapperNodeType::WeightedSum)
+	if (NodeType == ERigMapperFeatureType::WeightedSum)
 	{
 		return FLinearColor(0.65, 0.466, 0.969);
 	}
@@ -73,45 +74,33 @@ void URigMapperDefinitionEditorGraphNode::AllocateDefaultPins()
 
 }
 
-void URigMapperDefinitionEditorGraphNode::SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperNodeType InNodeType)
+void URigMapperDefinitionEditorGraphNode::SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperFeatureType InNodeType)
 {
 	NodeName = InNodeName;
 	Definition = InDefinition;
 	NodeType = InNodeType;
-	NodeTitle = FText::FromString(NodeName);
-
+	NodeTitle = FText::FromString(NodeName);	
 	if (!Definition.IsValid())
 	{
 		return;
 	}
-	FeaturePtr = nullptr;
-	IsExternalOwner = false;
 
-	if (NodeType == ERigMapperNodeType::Input && Definition.Get()->Inputs.Contains(NodeName))
+	// Create features not tracked with Definition and assign the Definition as the owner.
+	if (NodeType == ERigMapperFeatureType::Output)
 	{
-		FeaturePtr = new FRigMapperFeature(NodeName);		
+		FRigMapperOutputFeature NewFeature = FRigMapperOutputFeature(NodeName);
+		NewFeature.Input = Definition->Outputs[NodeName];
+		Definition->Features.Outputs.Add(NewFeature);
 	}
-	else if (NodeType == ERigMapperNodeType::WeightedSum || NodeType == ERigMapperNodeType::SDK || NodeType == ERigMapperNodeType::Multiply)
+	else if (NodeType == ERigMapperFeatureType::Input)
 	{
-		IsExternalOwner = true;
-		ERigMapperFeatureType FeatureType;
-		if (FRigMapperFeature* Feature = Definition.Get()->Features.Find(NodeName, FeatureType))
-		{
-			FeaturePtr = Feature;
-		}
+		FRigMapperFeature NewFeature = FRigMapperFeature(NodeName);
+		Definition->Features.Inputs.Add(NewFeature);
 	}
-	else if (NodeType == ERigMapperNodeType::Output)
+	else if (NodeType == ERigMapperFeatureType::NullOutput)
 	{
-		if (FString* LinkedInputName = Definition.Get()->Outputs.Find(NodeName))
-		{
-			FRigMapperOutputFeature* OutputFeature = new FRigMapperOutputFeature(NodeName);
-			OutputFeature->Input = *LinkedInputName;			
-			FeaturePtr = static_cast<FRigMapperFeature*>(OutputFeature);
-		}
-	}
-	else if (NodeType == ERigMapperNodeType::NullOutput && Definition.Get()->NullOutputs.Contains(NodeName))
-	{
-		FeaturePtr = new FRigMapperNullOutputFeature(NodeName);
+		FRigMapperNullOutputFeature NewFeature = FRigMapperNullOutputFeature(NodeName);
+		Definition->Features.NullOutputs.Add(NewFeature);
 	}
 
 	UpdateNodeFields();
@@ -119,18 +108,18 @@ void URigMapperDefinitionEditorGraphNode::SetupNode(URigMapperDefinition* InDefi
 
 void URigMapperDefinitionEditorGraphNode::UpdateNodeFields()
 {
-
 	if (!Definition.IsValid())
 	{
 		return;
 	}
 
+	FRigMapperFeature* FeaturePtr = GetNodeFeature();
 	if (!FeaturePtr)
 	{
 		return;
 	}
 
-	if (NodeType == ERigMapperNodeType::WeightedSum || NodeType == ERigMapperNodeType::SDK)
+	if (NodeType == ERigMapperFeatureType::WeightedSum || NodeType == ERigMapperFeatureType::SDK)
 	{
 		if (FeaturePtr->GetFeatureType() == ERigMapperFeatureType::SDK)
 		{
@@ -190,123 +179,57 @@ void URigMapperDefinitionEditorGraphNode::UpdateNodeFields()
 
 void URigMapperDefinitionEditorGraphNode::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
 {
-	if (!Definition.IsValid() || !FeaturePtr)
+	if (!Definition.IsValid())
+	{
+		return;
+	}
+	FRigMapperFeature* FeaturePtr = GetNodeFeature();
+	if (!FeaturePtr)
 	{
 		return;
 	}
 
-	if (NodeType == ERigMapperNodeType::Output)
+	FeaturePtr->RelinkFeature(InOldInput, InNewInput);
+	if (NodeType == ERigMapperFeatureType::Output)
 	{
-		FRigMapperOutputFeature* Feature = static_cast<FRigMapperOutputFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			Feature->Input = InNewInput;
-		}
+		// Definition for Outputs has to be updated manually since RigMapperOutputFeature is created separately.
 		if (Definition->Outputs.Contains(NodeName))
 		{
 			Definition->Outputs[NodeName] = InNewInput;
-		}
-	}
-	else if (NodeType == ERigMapperNodeType::Multiply)
-	{
-		FRigMapperMultiplyFeature* Feature = static_cast<FRigMapperMultiplyFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			for (int32 i = 0; i < Feature->Inputs.Num(); i++)
-			{
-				if (Feature->Inputs[i] == InOldInput)
-				{
-					Feature->Inputs[i] = InNewInput;
-				}
-			}
-		}
-	}
-	else if (NodeType == ERigMapperNodeType::WeightedSum)
-	{
-		FRigMapperWsFeature* Feature = static_cast<FRigMapperWsFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			if (double* Weight = Feature->Inputs.Find(InOldInput))
-			{
-				Feature->Inputs.Remove(InOldInput);
-				Feature->Inputs.Add(InNewInput, MoveTemp(*Weight));
-			}
-		}
-	}
-	else if (NodeType == ERigMapperNodeType::SDK)
-	{
-		FRigMapperSdkFeature* Feature = static_cast<FRigMapperSdkFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			Feature->Input = InNewInput;
 		}
 	}	
 }
 
 void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewInput)
 {
-	if (!Definition.IsValid() || !FeaturePtr)
+	if (!Definition.IsValid())
 	{
 		return;
 	}
 
-	if (NodeType == ERigMapperNodeType::Output)
+	FRigMapperFeature* FeaturePtr = GetNodeFeature();
+	if (!FeaturePtr)
 	{
-		FRigMapperOutputFeature* Feature = static_cast<FRigMapperOutputFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			Feature->Input = InNewInput;
-		}
+		return;
+	}
+	FeaturePtr->AddNewInputLink(InNewInput);
+	if (NodeType == ERigMapperFeatureType::Output)
+	{
+		// Definition for Outputs has to be updated manually since RigMapperOutputFeature is created separately.
 		if (Definition->Outputs.Contains(NodeName))
 		{
 			Definition->Outputs[NodeName] = InNewInput;
 		}
 	}
-	else if (NodeType == ERigMapperNodeType::Multiply)
-	{
-		FRigMapperMultiplyFeature* Feature = static_cast<FRigMapperMultiplyFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			Feature->Inputs.Add(InNewInput);
-		}
-	}
-	else if (NodeType == ERigMapperNodeType::WeightedSum)
-	{
-		FRigMapperWsFeature* Feature = static_cast<FRigMapperWsFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			if (!Feature->Inputs.Contains(InNewInput))
-			{				
-				Feature->Inputs.Add(InNewInput, 1.0f);
-			}
-		}
-	}
-	else if (NodeType == ERigMapperNodeType::SDK)
-	{
-		FRigMapperSdkFeature* Feature = static_cast<FRigMapperSdkFeature*>(FeaturePtr);
-		if (Feature)
-		{
-			Feature->Input = InNewInput;
-		}
-	}
-}
-
-void URigMapperDefinitionEditorGraphNode::BeginDestroy()
-{
-	if (FeaturePtr)
-	{
-		if (!IsExternalOwner)
-		{
-			delete(FeaturePtr);
-		}
-		FeaturePtr = nullptr;
-	}
-	Super::BeginDestroy();
 }
 
 FRigMapperFeature* URigMapperDefinitionEditorGraphNode::GetNodeFeature() const
 {
-	return FeaturePtr;
+	if (Definition.IsValid())
+	{
+		return Definition->GetFeature(NodeName, NodeType);
+	}
+	return nullptr;
 }
 
 UEdGraphPin* URigMapperDefinitionEditorGraphNode::CreateInputPin()
@@ -319,6 +242,16 @@ UEdGraphPin* URigMapperDefinitionEditorGraphNode::CreateOutputPin()
 	return OutputPins.Add_GetRef(CreatePin(EEdGraphPinDirection::EGPD_Output, NAME_None, NAME_None, NAME_None));
 }
 
+bool URigMapperDefinitionEditorGraphNode::RemoveInputPin(UEdGraphPin* InPinToRemove)
+{	
+	bool bPinRemoved = RemovePin(InPinToRemove);
+	if (bPinRemoved)
+	{
+		InputPins.Remove(InPinToRemove);
+	}
+	return bPinRemoved;
+}
+
 void URigMapperDefinitionEditorGraphNode::GetRect(FVector2D& TopLeft, FVector2D& BottomRight) const
 {
 	TopLeft.X = NodePosX;
@@ -327,31 +260,144 @@ void URigMapperDefinitionEditorGraphNode::GetRect(FVector2D& TopLeft, FVector2D&
 	BottomRight.Y = NodePosY + GetDimensions().Y + GetMargin().Y;
 }
 
-void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature()
+void URigMapperDefinitionEditorGraphNode::UpdateNodeFromFeature(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	if (FeaturePtr)
+	FRigMapperFeature* FeaturePtr = GetNodeFeature();
+	if (!FeaturePtr)
 	{
-		FString NewName = FeaturePtr->Name;
-		
-		if (NewName != NodeName && NodeType != ERigMapperNodeType::Output && NodeType != ERigMapperNodeType::NullOutput)
-		{
-			// Update inputs of all nodes directly connected to this node.
-			for (UEdGraphPin* OutPin : OutputPins) // It will always be one output pin.
+		return;
+	}
+
+	Modify();
+
+	const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
+	const FName ParentName = InPropertyChangedEvent.GetMemberPropertyName();
+	// TODO: Refactor with specialized node subclasses for each type
+	if (NodeType == ERigMapperFeatureType::Multiply || NodeType == ERigMapperFeatureType::WeightedSum)
+	{
+		TMap<FString, int32> PropertyNameStack;
+		InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
+		const FString InputsProperty = NodeType == ERigMapperFeatureType::WeightedSum ?
+			GET_MEMBER_NAME_STRING_CHECKED(FRigMapperWsFeature, OrderedInputs) :
+			GET_MEMBER_NAME_STRING_CHECKED(FRigMapperMultiplyFeature, Inputs);
+		const int32 PinIndex = PropertyNameStack.Contains(InputsProperty) ? PropertyNameStack.FindRef(InputsProperty) : INDEX_NONE;
+
+		const int32 MinReqPins = NodeType == ERigMapperFeatureType::WeightedSum ? 1 : 2;
+
+		if (InPropertyChangedEvent.ChangeType & EPropertyChangeType::ArrayClear)
+		{	
+			// REMOVING ALL INPUTS
+			// All inputs are removed but node has to have 2 input pin exposed.
+			for (int32 Index = InputPins.Num() - 1; Index >= MinReqPins; --Index)
+			{				
+				RemoveInputPin(InputPins[Index]);
+			}
+			// Break remaining input links.
+			for (UEdGraphPin* InPin : InputPins)
 			{
-				for (UEdGraphPin* LinkedPin : OutPin->LinkedTo)
+				InPin->BreakAllPinLinks();
+			}
+			FeaturePtr->ClearInputs();
+		}
+		else if (InPropertyChangedEvent.ChangeType & EPropertyChangeType::ArrayRemove)
+		{
+			// REMOVING A SINGLE INPUT
+			if (PinIndex != INDEX_NONE && InputPins.IsValidIndex(PinIndex))
+			{
+				if (InputPins.Num() > MinReqPins)
 				{
-					if (URigMapperDefinitionEditorGraphNode* LinkedNode = Cast<URigMapperDefinitionEditorGraphNode>(LinkedPin->GetOwningNode()))
+					RemoveInputPin(InputPins[PinIndex]);
+				}
+				else
+				{
+					InputPins[PinIndex]->BreakAllPinLinks();
+				}
+				FeaturePtr->UpdateFromDetails();
+			}
+		}
+		else if (InPropertyChangedEvent.ChangeType & EPropertyChangeType::ArrayAdd)
+		{
+			// ADDING A NEW (EMPTY) INPUT
+			if (NodeType == ERigMapperFeatureType::Multiply)
+			{
+				if (PinIndex != INDEX_NONE)
+				{
+					FRigMapperMultiplyFeature* Multiply = static_cast<FRigMapperMultiplyFeature*>(FeaturePtr);
+
+					if (Multiply->Inputs.Num() > InputPins.Num())
 					{
-						LinkedNode->RelinkFeature(NodeName, NewName);
+						CreateInputPin();
+					}
+				}
+			}
+			else if (NodeType == ERigMapperFeatureType::WeightedSum)
+			{
+				if (PinIndex != INDEX_NONE)
+				{
+					FRigMapperWsFeature* WSFeature = static_cast<FRigMapperWsFeature*>(FeaturePtr);
+
+					if (WSFeature->OrderedInputs.Num() > InputPins.Num())
+					{
+						CreateInputPin();
+						WSFeature->UpdateFromDetails();
 					}
 				}
 			}
 		}
+		else if (InPropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet)
+		{
+			// CHANGING AN INPUT NAME
+			if (PinIndex != INDEX_NONE)
+			{
+				URigMapperDefinitionEditorGraph* RigMapperGraph = static_cast<URigMapperDefinitionEditorGraph*>(GetGraph());
+				URigMapperDefinitionEditorGraphNode* LinkedNode = nullptr;
+				if (NodeType == ERigMapperFeatureType::Multiply)
+				{
+					if (FRigMapperMultiplyFeature* Multiply = static_cast<FRigMapperMultiplyFeature*>(FeaturePtr))
+					{
+						const FString InputName = Multiply->Inputs[PinIndex];
+						LinkedNode = RigMapperGraph->FindNodeByName(InputName);
+					}
+				}
+				else if (NodeType == ERigMapperFeatureType::WeightedSum)
+				{
+					if (FRigMapperWsFeature* WSFeature = static_cast<FRigMapperWsFeature*>(FeaturePtr))
+					{
+						const FString InputName = WSFeature->OrderedInputs[PinIndex].Name;
+						LinkedNode = RigMapperGraph->FindNodeByName(InputName);
+						WSFeature->UpdateFromDetails();
+					}
+				}
+				if (LinkedNode && InputPins.IsValidIndex(PinIndex))
+				{
+					InputPins[PinIndex]->BreakAllPinLinks();
+					InputPins[PinIndex]->MakeLinkTo(LinkedNode->GetOutputPin());
+				}
 
-		NodeName = NewName;
-		NodeTitle = FText::FromString(NodeName);
-		UpdateNodeFields();
+			}
+		}
 	}
+
+	FString NewName = FeaturePtr->Name;	
+
+	if (NewName != NodeName && NodeType != ERigMapperFeatureType::Output && NodeType != ERigMapperFeatureType::NullOutput)
+	{
+		// Update inputs of all nodes directly connected to this node.
+		for (UEdGraphPin* OutPin : OutputPins) // It will always be one output pin.
+		{
+			for (UEdGraphPin* LinkedPin : OutPin->LinkedTo)
+			{
+				if (URigMapperDefinitionEditorGraphNode* LinkedNode = Cast<URigMapperDefinitionEditorGraphNode>(LinkedPin->GetOwningNode()))
+				{
+					LinkedNode->RelinkFeature(NodeName, NewName);
+				}
+			}
+		}
+	}
+	
+	NodeName = NewName;
+	NodeTitle = FText::FromString(NodeName);
+	UpdateNodeFields();	
 }
 
 #undef LOCTEXT_NAMESPACE

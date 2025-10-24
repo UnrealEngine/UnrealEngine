@@ -12,13 +12,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SRigMapperDefinitionGraphEditorNode::Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraphNode* InNode)
 {
 	GraphNode = InNode;
-	SetCursor(EMouseCursor::CardinalCross);
-
-	// if (!ContentWidget.IsValid())
-	// {
-	// 	ContentWidget = SNullWidget::NullWidget;
-	// }
-	
+	SetCursor(EMouseCursor::CardinalCross);	
 	UpdateGraphNode();
 }
 

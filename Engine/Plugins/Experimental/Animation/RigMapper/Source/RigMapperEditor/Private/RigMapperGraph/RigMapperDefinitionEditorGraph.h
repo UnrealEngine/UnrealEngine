@@ -8,7 +8,7 @@
 
 #define UE_API RIGMAPPEREDITOR_API
 
-enum class ERigMapperNodeType : uint8;
+enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
 
@@ -32,9 +32,15 @@ public:
 	
 	URigMapperDefinition* GetDefinition() const { return WeakDefinition.Get(); };
 
-	UE_API URigMapperDefinitionEditorGraphNode* CreateGraphNode(const FString& NodeName, ERigMapperNodeType NodeType);
-	UE_API URigMapperDefinitionEditorGraphNode* CreateNewGraphNode(const ERigMapperNodeType InNodeType, UEdGraphPin* InFromPin, const FVector2f& InLocation, bool bSelectNewNode = true);
+	UE_API URigMapperDefinitionEditorGraphNode* CreateGraphNode(const FString& NodeName, const ERigMapperFeatureType NodeType);
+	UE_API URigMapperDefinitionEditorGraphNode* CreateNewGraphNode(const ERigMapperFeatureType InNodeType, UEdGraphPin* InFromPin, const FVector2f& InLocation, bool bSelectNewNode = true);
 	UE_API TArray<URigMapperDefinitionEditorGraphNode*> GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs) const;
+	/** Retrieves first node that matches the InNodeName (assumes node names are unique	*/
+	UE_API URigMapperDefinitionEditorGraphNode* FindNodeByName(const FString& InNodeName);
+	/** Updates the key in the node map when the node is renamed (assumes new name is unique) */
+	UE_API bool UpdateNodeNameInMap(const FString& InOldName, const FString& InNewName, const ERigMapperFeatureType InNodeType);
+	/** Removes node from the map when deleted */
+	UE_API bool RemoveNodeFromMap(const FString& InNodeName, const ERigMapperFeatureType InNodeType);
 
 private:
 	UE_API URigMapperDefinitionEditorGraphNode* CreateGraphNodesRec(URigMapperDefinition* Definition, const FString& InNodeName, bool bIsOutputNode);
@@ -43,6 +49,9 @@ private:
 	static UE_API void LinkGraphNodes(URigMapperDefinitionEditorGraphNode* InNode, URigMapperDefinitionEditorGraphNode* OutNode);
 	UE_API void LayoutNodeRec(URigMapperDefinitionEditorGraphNode* InNode, double InputsWidth, double PosY, TArray<URigMapperDefinitionEditorGraphNode*>& LayedOutNodes) const;
 	
+
+	void AddNodeToMap(const ERigMapperFeatureType NodeType, const FString& NodeName, URigMapperDefinitionEditorGraphNode* Node);
+
 private:
 	TWeakObjectPtr<URigMapperDefinition> WeakDefinition;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> InputNodes;

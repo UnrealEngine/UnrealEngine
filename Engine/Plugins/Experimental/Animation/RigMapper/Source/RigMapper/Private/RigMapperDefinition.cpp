@@ -180,8 +180,19 @@ bool FRigMapperWsFeature::IsValid(const TArray<FString>& InputNames, bool bWarn)
 }
 
 void FRigMapperWsFeature::GetInputs(TArray<FString>& OutInputs) const
-{
-	Inputs.GenerateKeyArray(OutInputs);
+{	
+	if (!OrderedInputs.IsEmpty())
+	{
+		OutInputs.Empty(OrderedInputs.Num());
+		for (int32 i = 0; i < OrderedInputs.Num(); ++i)
+		{
+			OutInputs.Add(OrderedInputs[i].Name);
+		}
+	}
+	else
+	{
+		Inputs.GenerateKeyArray(OutInputs);
+	}
 }
 
 bool FRigMapperSdkFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject)
@@ -684,6 +695,34 @@ bool URigMapperDefinition::WasDefinitionValidated() const
 	return bValidated;
 }
 
+FRigMapperFeature* URigMapperDefinition::GetFeature(const FString& InFeatureName, const ERigMapperFeatureType InFeatureType)
+{
+	switch (InFeatureType)
+	{
+	case ERigMapperFeatureType::Multiply:
+		return Features.Multiply.FindByPredicate([InFeatureName](const FRigMapperMultiplyFeature& Other) { return Other.Name == InFeatureName; });
+
+	case ERigMapperFeatureType::WeightedSum:
+		return Features.WeightedSums.FindByPredicate([InFeatureName](const FRigMapperWsFeature& Other) { return Other.Name == InFeatureName; });
+
+	case ERigMapperFeatureType::SDK:
+		return Features.SDKs.FindByPredicate([InFeatureName](const FRigMapperSdkFeature& Other) { return Other.Name == InFeatureName; });
+
+	case ERigMapperFeatureType::Input:
+		return Features.Inputs.FindByPredicate([InFeatureName](const FRigMapperFeature& Other) { return Other.Name == InFeatureName; });
+
+	case ERigMapperFeatureType::Output:
+		return Features.Outputs.FindByPredicate([InFeatureName](const FRigMapperOutputFeature& Other) { return Other.Name == InFeatureName; });
+
+	case ERigMapperFeatureType::NullOutput:
+		return Features.NullOutputs.FindByPredicate([InFeatureName](const FRigMapperNullOutputFeature& Other) { return Other.Name == InFeatureName; });
+
+	default:
+		break;
+	}
+	return nullptr;
+}
+
 bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 {
 	if (!bForce && WasDefinitionValidated())
@@ -856,6 +895,22 @@ bool FRigMapperMultiplyFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDef
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
+void FRigMapperMultiplyFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+{
+	for (int32 i = 0; i < Inputs.Num(); i++)
+	{
+		if (Inputs[i] == InOldInput)
+		{
+			Inputs[i] = InNewInput;
+		}
+	}
+}
+
+void FRigMapperMultiplyFeature::AddNewInputLink(const FString& InNewInput)
+{
+	Inputs.Add(InNewInput);
+}
+
 bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
 {
 	const FString BakedInputName = FString::Printf(TEXT("%s:%d"), *Name, DefinitionIndex);
@@ -900,6 +955,72 @@ bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitio
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
+void FRigMapperWsFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+{
+	if (double* Weight = Inputs.Find(InOldInput))
+	{
+		for (int32 i = 0; i < OrderedInputs.Num(); i++)
+		{
+			if (OrderedInputs[i].Name == InOldInput)
+			{
+				OrderedInputs[i].Name = InNewInput; // Preserves the pin ordering.
+			}
+		}		
+		double TempValue = MoveTemp(*Weight);
+		Inputs.Remove(InOldInput);
+		Inputs.Add(InNewInput, TempValue);
+	}
+}
+
+void FRigMapperWsFeature::AddNewInputLink(const FString& InNewInput)
+{
+	if (!Inputs.Contains(InNewInput))
+	{
+		Inputs.Add(InNewInput, 0.0f);
+		OrderedInputs.Add(FRigMapperWsInput(InNewInput, 0.0f));
+	}
+}
+
+void FRigMapperWsFeature::InitializeDetails()
+{
+	if (OrderedInputs.IsEmpty())
+	{
+		for (const TPair<FString, double>& Pair : Inputs)
+		{
+			OrderedInputs.Add(FRigMapperWsInput(Pair.Key, Pair.Value));
+		}
+	}
+}
+
+void FRigMapperWsFeature::UpdateFromDetails()
+{
+	Inputs.Empty();
+	for (FRigMapperWsInput& WsInput : OrderedInputs)
+	{
+		Inputs.Add(WsInput.Name, WsInput.Weight);
+	}
+}
+
+void FRigMapperWsFeature::RemoveInput(const FString& InInput)
+{
+	Inputs.Remove(InInput);
+}
+
+void FRigMapperWsFeature::ClearInputs()
+{
+	Inputs.Empty();
+}
+
+void FRigMapperWsFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
+{
+	if (double* Weight = Inputs.Find(InOldInput))
+	{
+		double TempValue = MoveTemp(*Weight);
+		Inputs.Remove(InOldInput);
+		Inputs.Add(InNewInput, TempValue);
+	}
+}
+
 bool FRigMapperSdkFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
 {
 	const FString BakedInputName = FString::Printf(TEXT("%s:%d"), *Name, DefinitionIndex);
@@ -930,6 +1051,16 @@ bool FRigMapperSdkFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefiniti
 	OutBakedInput.Value.Append(SubFeatureBakedInput.Value);
 
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
+}
+
+void FRigMapperSdkFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+{
+	Input = InNewInput;
+}
+
+void FRigMapperSdkFeature::AddNewInputLink(const FString& InNewInput)
+{
+	Input = InNewInput;
 }
 
 bool FRigMapperSdkFeature::BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys)
@@ -1186,4 +1317,14 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 	}
 	
 	return bOk;
+}
+
+void FRigMapperOutputFeature::RelinkFeature(const FString& InOldInput, const FString& InNewInput)
+{
+	Input = InNewInput;
+}
+
+void FRigMapperOutputFeature::AddNewInputLink(const FString& InNewInput)
+{
+	Input = InNewInput;
 }

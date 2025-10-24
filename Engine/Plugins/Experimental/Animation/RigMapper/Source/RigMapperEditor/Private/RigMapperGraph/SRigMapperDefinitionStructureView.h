@@ -9,7 +9,7 @@
 
 #define UE_API RIGMAPPEREDITOR_API
 
-enum class ERigMapperNodeType : uint8;
+enum class ERigMapperFeatureType : uint8;
 class SSearchBox;
 class URigMapperDefinition;
 
@@ -30,10 +30,10 @@ public:
 	/** Constructs this widget with InArgs */
 	UE_API void Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition);
 
-	UE_API bool SelectNode(const FString& NodeName, ERigMapperNodeType NodeType, bool bSelected);
+	UE_API bool SelectNode(const FString& NodeName, ERigMapperFeatureType NodeType, bool bSelected);
 	UE_API void RebuildTree();
 	UE_API void ClearSelection() const;
-	UE_API bool IsNodeOrChildSelected(ERigMapperNodeType NodeType, int32 ArrayIndex) const;
+	UE_API bool IsNodeOrChildSelected(ERigMapperFeatureType NodeType, int32 ArrayIndex) const;
 	UE_API bool IsSelectionEmpty() const;
 	
 public:
@@ -50,9 +50,9 @@ private:
 	UE_API TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<FString> NodeName, const TSharedRef<STableViewBase>& TableViewBase);
 	UE_API void OnGetTreeNodeChildren(TSharedPtr<FString> NodeName, TArray<TSharedPtr<FString>>& Children);
 
-	UE_API TSharedPtr<FString> GetParentAndChildrenNodes(ERigMapperNodeType NodeType, TArray<TSharedPtr<FString>>& OutChildren);
-	UE_API TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperNodeType NodeType);
-	UE_API const TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperNodeType NodeType) const;
+	UE_API TSharedPtr<FString> GetParentAndChildrenNodes(ERigMapperFeatureType NodeType, TArray<TSharedPtr<FString>>& OutChildren);
+	UE_API TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperFeatureType NodeType);
+	UE_API const TArray<TSharedPtr<FString>>* GetChildrenNodes(ERigMapperFeatureType NodeType) const;
 	
 private:
 	static UE_API const int32 NumNodeTypes;
@@ -77,7 +77,7 @@ private:
 	TArray<TSharedPtr<FString>> FilteredRootNodes;
 	
 	TMap<TSharedPtr<FString>, TArray<TSharedPtr<FString>>> ParentsAndChildrenNodes;
-	TMap<ERigMapperNodeType, TSharedPtr<FString>> ParentNodesMapping;
+	TMap<ERigMapperFeatureType, TSharedPtr<FString>> ParentNodesMapping;
 };
 
 #undef UE_API

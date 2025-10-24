@@ -18,11 +18,11 @@
 
 FSchemaAction_SpawnRigMapperNode::FSchemaAction_SpawnRigMapperNode() :
 	FEdGraphSchemaAction(),
-	NodeType(ERigMapperNodeType::NullOutput)
+	NodeType(ERigMapperFeatureType::NullOutput)
 {
 }
 
-FSchemaAction_SpawnRigMapperNode::FSchemaAction_SpawnRigMapperNode(ERigMapperNodeType InNodeType, const FText& InCategory, const FText& InDescription, const FText& InTooltip, const int32 InGrouping) :
+FSchemaAction_SpawnRigMapperNode::FSchemaAction_SpawnRigMapperNode(ERigMapperFeatureType InNodeType, const FText& InCategory, const FText& InDescription, const FText& InTooltip, const int32 InGrouping) :
 	FEdGraphSchemaAction(InCategory, InDescription, InTooltip, InGrouping),
 	NodeType(InNodeType)
 {
@@ -154,9 +154,9 @@ bool URigMapperDefinitionEditorGraphSchema::SupportsDropPinOnNode(UEdGraphNode* 
 		return false;
 	}
 
-	if (URigMapperDefinitionEditorGraphNode* GraphNode = Cast<URigMapperDefinitionEditorGraphNode>(InTargetNode))
+	if (const URigMapperDefinitionEditorGraphNode* GraphNode = Cast<URigMapperDefinitionEditorGraphNode>(InTargetNode))
 	{
-		if (GraphNode->GetNodeType() == ERigMapperNodeType::Multiply || GraphNode->GetNodeType() == ERigMapperNodeType::WeightedSum)
+		if (GraphNode->GetNodeType() == ERigMapperFeatureType::Multiply || GraphNode->GetNodeType() == ERigMapperFeatureType::WeightedSum)
 		{
 			OutErrorMessage = LOCTEXT("RigMapperDefinitionEditor_CreateNewConnection_DropPinOnNode", "Create new input pin and connect.");
 			return true;
@@ -179,7 +179,7 @@ void URigMapperDefinitionEditorGraphSchema::GetGraphContextActions(FGraphContext
 
 	if (!FromPin || FromPin->Direction == EGPD_Input)
 	{
-		ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperNodeType::Input, Category,
+		ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::Input, Category,
 			LOCTEXT("RigMapperDefinitionEditor_AddInputNode", "Add Input Node"),
 			LOCTEXT("RigMapperDefinitionEditor_AddInputTooltip", "Spawn Input node (at the end of the input connector, if available)"),
 			/*Grouping=*/0));
@@ -187,30 +187,30 @@ void URigMapperDefinitionEditorGraphSchema::GetGraphContextActions(FGraphContext
 
 	if (!FromPin || FromPin->Direction == EGPD_Output)
 	{
-		ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperNodeType::Output, Category,
+		ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::Output, Category,
 			LOCTEXT("RigMapperDefinitionEditor_AddOutputNode", "Add Output Node"),
 			LOCTEXT("RigMapperDefinitionEditor_AddOutputNodeTooltip", "Spawn Output node (at the end of the output connector, if available)"),
 			/*Grouping=*/0));
 	}
 
-	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperNodeType::Multiply, Category,
+	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::Multiply, Category,
 		LOCTEXT("RigMapperDefinitionEditor_AddMultiplyNode", "Add Multiply Node"),
 		LOCTEXT("RigMapperDefinitionEditor_AddMultiplyNodeTooltip", "Spawn Multiply node (at the end of the connector, if available)"),
 		/*Grouping=*/0));
 
-	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperNodeType::SDK, Category,
+	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::SDK, Category,
 		LOCTEXT("RigMapperDefinitionEditor_AddSDKNode", "Add SDK Node"),
 		LOCTEXT("RigMapperDefinitionEditor_AddSDKNodeTooltip", "Spawn SDK node (at the end of the connector, if available)"),
 		/*Grouping=*/0));
 
-	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperNodeType::WeightedSum, Category,
+	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::WeightedSum, Category,
 		LOCTEXT("RigMapperDefinitionEditor_AddWeightedSumNode", "Add WeightedSum Node"),
 		LOCTEXT("RigMapperDefinitionEditor_AddWeightedSumNodeTooltip", "Spawn WeightedSum node (at the end of the connector, if available)"),
 		/*Grouping=*/0));
 
 	if (!FromPin)
 	{
-		ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperNodeType::NullOutput, Category,
+		ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::NullOutput, Category,
 			LOCTEXT("RigMapperDefinitionEditor_AddNullOutputNode", "Add Null Output Node"),
 			LOCTEXT("RigMapperDefinitionEditor_AddNullOutputNodeTooltip", "Spawn null output node"),
 			/*Grouping=*/0));
@@ -233,12 +233,12 @@ bool URigMapperDefinitionEditorGraphSchema::TryCreateConnection(UEdGraphPin* InA
 
 bool URigMapperDefinitionEditorGraphSchema::IsConnectionRelinkingAllowed(UEdGraphPin* InPin) const
 {
-	return Super::IsConnectionRelinkingAllowed(InPin);
+	return true;
 }
 
 const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanRelinkConnectionToPin(const UEdGraphPin* OldSourcePin, const UEdGraphPin* TargetPinCandidate) const
 {
-	return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, TEXT(""));
+	return FPinConnectionResponse(CONNECT_RESPONSE_MAKE, TEXT(""));
 }
 
 bool URigMapperDefinitionEditorGraphSchema::CreatePromotedConnection(UEdGraphPin* A, UEdGraphPin* B) const
@@ -248,6 +248,11 @@ bool URigMapperDefinitionEditorGraphSchema::CreatePromotedConnection(UEdGraphPin
 
 void URigMapperDefinitionEditorGraphSchema::SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const
 {
+}
+
+bool URigMapperDefinitionEditorGraphSchema::TryRelinkConnectionTarget(UEdGraphPin* SourcePin, UEdGraphPin* OldTargetPin, UEdGraphPin* NewTargetPin, const TArray<UEdGraphNode*>& InSelectedGraphNodes) const
+{
+	return Super::TryRelinkConnectionTarget(SourcePin, OldTargetPin, NewTargetPin, InSelectedGraphNodes);
 }
 
 #undef LOCTEXT_NAMESPACE

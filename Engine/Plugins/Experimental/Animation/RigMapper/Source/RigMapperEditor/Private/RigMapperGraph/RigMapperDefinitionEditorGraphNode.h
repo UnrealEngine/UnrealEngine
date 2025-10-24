@@ -10,20 +10,9 @@
 
 #define UE_API RIGMAPPEREDITOR_API
 
+enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinition;
 struct FRigMapperFeature;
-
-UENUM()
-enum class ERigMapperNodeType : uint8
-{
-	Input,
-	WeightedSum,
-	SDK,
-	Multiply,
-	Output,
-	NullOutput,
-	Invalid
-};
 
 /**
  * 
@@ -39,27 +28,27 @@ public:
 		virtual TSharedPtr<SGraphNode> CreateNode(UEdGraphNode* Node) const override;
 	};
 
-	
+
 	// UEdGraphNode implementation
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override { return NodeTitle; }
 	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	UE_API virtual void AllocateDefaultPins() override;
-	UE_API void BeginDestroy() override;
 	// !UEdGraphNode implementation
 
-	UE_API void SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperNodeType InNodeType);
+	UE_API void SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperFeatureType InNodeType);
 	const FString& GetNodeName() const { return NodeName; }
-	
-	ERigMapperNodeType GetNodeType() const { return NodeType; }
+
+	ERigMapperFeatureType GetNodeType() const { return NodeType; }
 
 	UE_API FRigMapperFeature* GetNodeFeature() const;
-	
+
 	const FText& GetSubtitle() const { return NodeSubtitle; }
-	
+
 	UE_API UEdGraphPin* CreateInputPin();
 	UE_API UEdGraphPin* CreateOutputPin();
+	UE_API bool RemoveInputPin(UEdGraphPin* InPinToRemove);
 	const TArray<UEdGraphPin*>& GetInputPins() const { return InputPins; }
 	UEdGraphPin* GetOutputPin() const { return OutputPins.IsEmpty() ? nullptr : OutputPins[0]; };
 
@@ -72,7 +61,7 @@ public:
 	UE_API void GetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
 
 	/** Updates node from definition and makes it dirty */
-	UE_API void UpdateNodeFromFeature();
+	UE_API void UpdateNodeFromFeature(const FPropertyChangedEvent& InPropertyChangedEvent);
 
 	/** Updates node body */
 	UE_API void UpdateNodeFields();
@@ -98,16 +87,12 @@ protected:
 
 	/** Cached dimensions of this node (used for layout) */
 	FVector2D Margin = { 0, 0 };
-	
-	TWeakObjectPtr<URigMapperDefinition> Definition;
 
-	FRigMapperFeature* FeaturePtr = nullptr;
+	TWeakObjectPtr<URigMapperDefinition> Definition;
 
 	FString NodeName;
 
-	ERigMapperNodeType NodeType = ERigMapperNodeType::Invalid;
-
-	bool IsExternalOwner;
+	ERigMapperFeatureType NodeType;
 };
 
 #undef UE_API
