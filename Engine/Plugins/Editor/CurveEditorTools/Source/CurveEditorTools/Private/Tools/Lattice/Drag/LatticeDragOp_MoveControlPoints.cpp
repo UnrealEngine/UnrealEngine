@@ -27,21 +27,21 @@ FLatticeDragOp_MoveControlPoints::FLatticeDragOp_MoveControlPoints(
 	UE_LOG(LogTemp, Warning, TEXT("Min: %s \t Max:%s"), *Bounds.MinValues.ToString(), *Bounds.MaxValues.ToString());
 }
 
-void FLatticeDragOp_MoveControlPoints::OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition)
+void FLatticeDragOp_MoveControlPoints::OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition, EAxisSnapMode InSnapMode)
 {
 	OnBeginDragControlPointsDelegate.ExecuteIfBound();
 }
 
-void FLatticeDragOp_MoveControlPoints::OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition)
+void FLatticeDragOp_MoveControlPoints::OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition, EAxisSnapMode InSnapMode)
 {
 	UpdateControlPoints(InGeometry, InScreenPosition);
-	OnInteractiveDragControlPointsDelegate.Execute(UpdatedControlPointPositions);
+	OnInteractiveDragControlPointsDelegate.Execute(UpdatedControlPointPositions, InSnapMode);
 }
 
-void FLatticeDragOp_MoveControlPoints::OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition)
+void FLatticeDragOp_MoveControlPoints::OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition, EAxisSnapMode InSnapMode)
 {
 	UpdateControlPoints(InGeometry, InMousePosition);
-	OnFinishDragControlPointsDelegate.Execute(UpdatedControlPointPositions);
+	OnFinishDragControlPointsDelegate.Execute(UpdatedControlPointPositions, InSnapMode);
 }
 
 void FLatticeDragOp_MoveControlPoints::UpdateControlPoints(const FGeometry& InGeometry, const FVector2D& InScreenPosition)

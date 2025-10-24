@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CurveEditorSnapMetrics.h"
+#include "EAxisSnapMode.h"
 #include "Layout/Geometry.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
@@ -30,9 +31,9 @@ public:
 
 protected:
 
-	virtual void OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition) {}
-	virtual void OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition) {}
-	virtual void OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition) {}
+	virtual void OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition, EAxisSnapMode InSnapMode) {}
+	virtual void OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition, EAxisSnapMode InSnapMode) {}
+	virtual void OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition, EAxisSnapMode InSnapMode) {}
 	virtual void OnCancelDrag() {}
 
 	TWeakPtr<FCurveEditor> GetCurveEditor() const { return CurveEditor; }
@@ -54,11 +55,16 @@ private:
 	struct FAccumulatedMouseMovement
 	{
 		const FGeometry CachedGeometry;
+		
+		/** The mouse position that has been accumulated by processing all pumped input this tick. */
 		FVector2D AccumulatedPosition;
+		/** The mouse lock mode that has been accumulated by processing all pumped input this tick. */
+		EAxisSnapMode LastDragMode;
 
-		explicit FAccumulatedMouseMovement(const FGeometry& InCachedGeometry, const FVector2D& InInitialPosition)
+		explicit FAccumulatedMouseMovement(const FGeometry& InCachedGeometry, const FVector2D& InInitialPosition, EAxisSnapMode InInitialDragMode)
 			: CachedGeometry(InCachedGeometry)
 			, AccumulatedPosition(InInitialPosition)
+			, LastDragMode(InInitialDragMode)
 		{}
 	};
 	TOptional<FAccumulatedMouseMovement> AccumulatedMouseMovement;

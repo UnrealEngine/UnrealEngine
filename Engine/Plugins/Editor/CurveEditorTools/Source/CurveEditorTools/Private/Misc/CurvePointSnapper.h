@@ -4,7 +4,9 @@
 
 #include "CurveEditorScreenSpace.h"
 #include "CurveEditorSnapMetrics.h"
+#include "Tools/Lattice/Drag/EAxisSnapMode.h"
 
+struct FCurveModelID;
 struct FKeyPosition;
 class FCurveEditor;
 template<typename OptionalType> struct TOptional;
@@ -17,13 +19,13 @@ class FCurvePointSnapper
 public:
 
 	/** @return Unset if there's no curve view from which to get the FCurveEditorScreenSpace transform. */
-	static TOptional<FCurvePointSnapper> MakeSnapper(FCurveEditor& InCurveEditor);
+	static TOptional<FCurvePointSnapper> MakeSnapper(FCurveEditor& InCurveEditor, const FCurveModelID& InCurveModelId);
 
 	/** Snaps the point as per the snapping settings */
-	FVector2D SnapPoint(const FVector2D& InCurveSpacePoint) const;
+	FVector2D SnapPoint(const FVector2D& InCurveSpacePoint, EAxisSnapMode InDragMode = EAxisSnapMode::Unrestricted) const;
 
 	/** Snaps the key as per the snapping settings */
-	FKeyPosition SnapKey(const FKeyPosition& InKeyPosition) const;
+	FKeyPosition SnapKey(const FKeyPosition& InKeyPosition, EAxisSnapMode InDragMode = EAxisSnapMode::Unrestricted) const;
 
 private:
 

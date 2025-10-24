@@ -9,36 +9,37 @@
 
 namespace UE::CurveEditorTools
 {
-TOptional<FCurvePointSnapper> FCurvePointSnapper::MakeSnapper(FCurveEditor& InCurveEditor)
+TOptional<FCurvePointSnapper> FCurvePointSnapper::MakeSnapper(FCurveEditor& InCurveEditor, const FCurveModelID& InCurveModelId)
 {
 	if (InCurveEditor.GetSelection().GetAll().IsEmpty())
 	{
 		return {};
 	}
 	
-	// Snap the mouse to the grid according to the first curve's snap metrics (assuming all curves have the same view scales)
-	const FCurveModelID FirstCurveID = InCurveEditor.GetSelection().GetAll().CreateConstIterator()->Key;
-	const SCurveEditorView* View = InCurveEditor.FindFirstInteractiveView(FirstCurveID);
+	const SCurveEditorView* View = InCurveEditor.FindFirstInteractiveView(InCurveModelId);
 	if (!View)
 	{
 		return {};
 	}
 
-	return FCurvePointSnapper(View->GetCurveSpace(FirstCurveID), InCurveEditor.GetCurveSnapMetrics(FirstCurveID));
+	return FCurvePointSnapper(View->GetCurveSpace(InCurveModelId), InCurveEditor.GetCurveSnapMetrics(InCurveModelId));
 }
 
-FVector2D FCurvePointSnapper::SnapPoint(const FVector2D& InCurveSpacePoint) const
+FVector2D FCurvePointSnapper::SnapPoint(const FVector2D& InCurveSpacePoint, EAxisSnapMode InDragMode) const
 {
+	// LockedX & LockedY mean that the user is e.g. shift dragging: this means they're intentionally moving in only one direction.
 	return FVector2D
 	{
-		SnapMetrics.SnapInputSeconds(InCurveSpacePoint.X),
-		SnapMetrics.SnapOutput(InCurveSpacePoint.Y)
+		// If moving only up & down, then it would be weird if the keys snapped in x direction.
+		EnumHasAnyFlags(InDragMode, EAxisSnapMode::IgnoreSnapOnX) ? InCurveSpacePoint.X : SnapMetrics.SnapInputSeconds(InCurveSpacePoint.X),
+		// If moving only left & right, then it would be weird if the keys snapped in y direction.
+		EnumHasAnyFlags(InDragMode, EAxisSnapMode::IgnoreSnapOnY) ? InCurveSpacePoint.Y : SnapMetrics.SnapOutput(InCurveSpacePoint.Y)
 	};
 }
 
-FKeyPosition FCurvePointSnapper::SnapKey(const FKeyPosition& InKeyPosition) const
+FKeyPosition FCurvePointSnapper::SnapKey(const FKeyPosition& InKeyPosition, EAxisSnapMode InDragMode) const
 {
-	const FVector2D Point = SnapPoint({ InKeyPosition.InputValue, InKeyPosition.OutputValue });
+	const FVector2D Point = SnapPoint({ InKeyPosition.InputValue, InKeyPosition.OutputValue }, InDragMode);
 	return { Point.X, Point.Y };
 }
 }

@@ -235,20 +235,37 @@ private:
 	TOptional<FDragOpData> CreateDragDrop_Cell(const FLatticeBounds& InBounds, int32 InCellIndex);
 
 	// User actions: things the user can directly do in the UI.
-	using FMovePointsSignature = void(FCurveEditorLatticeTool::*)(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType);
+	using FMovePointsSignature = void(FCurveEditorLatticeTool::*)(
+		FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
+		TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
+		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		);
 	/** Handles dragging a control point, edge, or the lattice center. */
-	void HandleDragPoints(FMovePointsSignature InMovePointsCallback, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPoints, EPropertyChangeType::Type InChangeType);
+	void HandleDragPoints(
+		FMovePointsSignature InMovePointsCallback, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPoints,
+		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		);
 	/** Handles double-clicking an edge. */
 	void HandleMoveEdgeToOpposite(int32 InEdgeIndex);
 	/** Handles double-clicking the lattice center. */
 	void HandleMirrorGrid();
 	
 	/** Called when a control point is dragged. */
-	void OnMoveControlPoint(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType);
+	void OnMoveControlPoint(
+		FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
+		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		);
 	/** Called when an edge is dragged. */
-	void OnMoveEdge(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType);
+	void OnMoveEdge(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
+		TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
+		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		);
 	/** Generic function for updating control points. */
-	void OnSetControlPoints(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints, EPropertyChangeType::Type InChangeType);
+	void OnSetControlPoints(
+		FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
+		TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
+		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode = EAxisSnapMode::Unrestricted
+		);
 	
 	/** Moves the clicked edge to the opposite edge, effectively flattening the curve sections. */
 	void MoveEdgeToOpposite(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, FCurveEditor& InCurveEditor, int32 InEdgeIndex);
