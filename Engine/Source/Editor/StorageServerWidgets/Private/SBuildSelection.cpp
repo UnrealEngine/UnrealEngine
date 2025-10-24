@@ -1274,7 +1274,16 @@ FString SBuildSelection::SanitizeForZenId(const FString& InString)
 			OutString[Index] = TCHAR('_');
 		}
 	}
-	return OutString;
+
+	// Trim leading and trailing underscores
+	FString OutStringPreTrim = OutString;
+	bool bCharsWereRemoved;
+	do
+	{
+		OutString.TrimCharInline(TCHAR('_'), &bCharsWereRemoved);
+	} while (bCharsWereRemoved);
+
+	return OutString.IsEmpty() ? OutStringPreTrim : OutString;
 }
 
 FString SBuildSelection::SanitizeBucketSegment(const FString& InString)
