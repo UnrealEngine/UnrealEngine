@@ -18,6 +18,7 @@ namespace Chaos
 			, NumVelocityFrictionIterations(1)
 			, NumPositionShockPropagationIterations(3)
 			, NumVelocityShockPropagationIterations(2)
+			, bUseSplitImpulse(false)
 		{
 		}
 
@@ -45,6 +46,10 @@ namespace Chaos
 
 		// How many velocity iterations should have shock propagation enabled
 		int32 NumVelocityShockPropagationIterations;
+
+		// Whether to use a split-impulse for the position correction. In split-impulse mode
+		// the position correction is momentumless
+		uint32 bUseSplitImpulse : 1;
 	};
 
 }	// namespace Chaos

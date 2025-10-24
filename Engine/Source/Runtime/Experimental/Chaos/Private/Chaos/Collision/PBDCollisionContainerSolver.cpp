@@ -79,7 +79,8 @@ namespace Chaos
 		const FRealSingle MaxDepenetrationVelocity,
 		const FRealSingle MaxPushOut,
 		const FConstraintSolverBody& Body0,
-		const FConstraintSolverBody& Body1)
+		const FConstraintSolverBody& Body1,
+		const FPBDCollisionSolverSettings& SolverSettings)
 	{
 		FManifoldPoint& ManifoldPoint = Constraint->GetManifoldPoint(ConstraintPointIndex);
 
@@ -156,12 +157,12 @@ namespace Chaos
 			}
 		}
 
+		// Overlap remaining from the previous frame, estimated from current contact phi and velocity
+		FRealSingle WorldContactResidualPhi = FMath::Min(WorldContactDeltaNormal, FRealSingle(0)) - FMath::Min(ContactVelocityNormal * Dt, FRealSingle(0));
+
 		// Handle initial overlaps. Initially overlapping objects will de-penetrate at MaxDepenetrationVelocity (which may be zero).
 		if ((MaxDepenetrationVelocity >= 0) && CVars::bChaos_Collision_EnableInitialDepenetration)
 		{
-			// Overlap remaining from the previous frame, estimated from current contact phi and velocity
-			FRealSingle WorldContactResidualPhi = FMath::Min(WorldContactDeltaNormal, FRealSingle(0)) - FMath::Min(ContactVelocityNormal * Dt, FRealSingle(0));
-
 			// We can handle initial overlap depenentration individually per manifold point or
 			// globally over all maifold points. See FPBDCollisionConstraint::Setup
 			const bool bUsePerContactInitialPhi = Constraint->UsePerContactInitialPhi();
@@ -221,6 +222,14 @@ namespace Chaos
 		// Adjust depth to account for target penetration from user
 		WorldContactDeltaNormal -= ManifoldPoint.TargetPhi;
 
+		FSolverReal SplitImpulseFraction = 0.0f;
+		if (SolverSettings.bUseSplitImpulse && !FMath::IsNearlyZero(WorldContactDeltaNormal))
+		{
+			// SplitImpulseFraction: how much of WorldContactDeltaNormal comes from residual overlap from the previous frame.
+			// Use a momentumless correction for all new overlap, but still add momentum to correct any redisual overlap
+			SplitImpulseFraction = FMath::Clamp(1.0f - (WorldContactResidualPhi / WorldContactDeltaNormal), 0.0f, 1.0f);
+		}
+
 		Solver.InitManifoldPoint(
 			SolverPointIndex,
 			Dt,
@@ -232,7 +241,12 @@ namespace Chaos
 			WorldContactDeltaNormal,
 			WorldContactDeltaTangentU,
 			WorldContactDeltaTangentV,
-			WorldContactTargetVelocityNormal);
+			WorldContactTargetVelocityNormal,
+			SplitImpulseFraction,
+			ManifoldPoint.Flags.bDisablePositionSolve,
+			ManifoldPoint.Flags.bDisableVelocitySolve,
+			ManifoldPoint.Flags.bDisableFriction
+			);
 	}
 
 	void UpdateCollisionSolverManifoldFromConstraint(
@@ -264,7 +278,12 @@ namespace Chaos
 				{
 					// Transform the constraint contact data into world space for use by the solver
 					// We build this data directly into the solver's world-space contact data which looks a bit odd with "Init" called after but there you go
-					UpdateCollisionSolverContactPointFromConstraint(Solver, SolverManifoldPointIndex, Constraint, ConstraintManifoldPointIndex, Dt, MaxDepenetrationVelocity, MaxPushOut, Body0, Body1);
+					UpdateCollisionSolverContactPointFromConstraint(
+						Solver, SolverManifoldPointIndex, 
+						Constraint, ConstraintManifoldPointIndex, 
+						Dt, MaxDepenetrationVelocity, MaxPushOut, 
+						Body0, Body1, 
+						SolverSettings);
 				}
 			}
 		}

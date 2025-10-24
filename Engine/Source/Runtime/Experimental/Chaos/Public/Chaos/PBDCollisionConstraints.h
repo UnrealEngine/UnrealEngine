@@ -283,6 +283,11 @@ public:
 		SolverSettings.NumVelocityShockPropagationIterations = InNumIterations;
 	}
 
+	UE_INTERNAL void SetUseSplitImpulse(bool bInUseSplitImpulse)
+	{
+		SolverSettings.bUseSplitImpulse = bInUseSplitImpulse;
+	}
+
 	bool IsShockPropagationEnabled() const
 	{
 		return (SolverSettings.NumPositionShockPropagationIterations > 0) || (SolverSettings.NumVelocityShockPropagationIterations > 0);

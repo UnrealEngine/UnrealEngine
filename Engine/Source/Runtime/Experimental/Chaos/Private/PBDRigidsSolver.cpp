@@ -333,6 +333,11 @@ namespace Chaos
 		int32 ChaosSolverDeterministic = -1;
 		FAutoConsoleVariableRef CVarChaosSolverDeterministic(TEXT("p.Chaos.Solver.Deterministic"), ChaosSolverDeterministic, TEXT("Override determinism. 0: disabled; 1: enabled; -1: use config"));
 
+		// Whether to force split-impulse (momentumless position correction) mode in the constraint solver. -1 = no overide; 0 = force off; 1 = force on
+		// NOTE: only supported by collision solver (not joints etc)
+		int32 ChaosSolverSplitImpulseMode = -1;
+		FAutoConsoleVariableRef CVarChaosCollisionSplitImpulseMode(TEXT("p.Chaos.Solver.SplitImpulseMode"), ChaosSolverSplitImpulseMode, TEXT("EXPERIMENTAL. Whether to force split-impulse mode. Currently implemented for collison only."));
+
 		// Copied from RBAN
 		FRealSingle ChaosSolverJointPositionTolerance = 0.025f;
 		FAutoConsoleVariableRef CVarChaosSolverJointPositionTolerance(TEXT("p.Chaos.Solver.Joint.PositionTolerance"), ChaosSolverJointPositionTolerance, TEXT("PositionTolerance."));
@@ -3383,6 +3388,10 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 			if (ChaosSolverCollisionVelocityFrictionIterations >= 0)
 			{
 				MEvolution->GetCollisionConstraints().SetVelocityFrictionIterations(ChaosSolverCollisionVelocityFrictionIterations);
+			}
+			if (ChaosSolverSplitImpulseMode >= 0)
+			{
+				MEvolution->GetCollisionConstraints().SetUseSplitImpulse(ChaosSolverSplitImpulseMode > 0);
 			}
 			{
 				MEvolution->SetShockPropagationIterations(ChaosSolverCollisionPositionShockPropagationIterations, ChaosSolverCollisionVelocityShockPropagationIterations);
