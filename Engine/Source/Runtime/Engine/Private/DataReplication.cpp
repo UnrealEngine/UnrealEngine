@@ -1507,6 +1507,7 @@ void FObjectReplicator::UpdateGuidToReplicatorMap()
 		FNetSerializeCB NetSerializeCB(Connection->Driver);
 
 		FNetDeltaSerializeInfo Parms;
+		Parms.Connection = Connection;
 		Parms.NetSerializeCB = &NetSerializeCB;
 		Parms.GatherGuidReferences = &LocalReferencedGuids;
 		Parms.TrackedGuidMemoryBytes = &LocalTrackedGuidMemoryBytes;
