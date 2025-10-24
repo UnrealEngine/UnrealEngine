@@ -22,7 +22,7 @@ TSharedPtr<UE::NNE::IModelInstanceRDG> CreateNNEModelInstance(UNNEModelData* NNE
 	if (!RuntimeRDG.IsValid())
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("No RDG runtime '%s' found"), *RuntimeName);
+		UE_LOG(LogNeuralPostProcessing, Log, TEXT("No RDG runtime '%s' found"), *RuntimeName);
 #endif
 		return nullptr;
 	}
@@ -281,7 +281,7 @@ void UNeuralPostProcessModelInstance::CreateDefaultNNEModel(UNNEModelData* NNEMo
 	else
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("Failed to create NNE RDG Model."));
+		UE_LOG(LogNeuralPostProcessing, Log, TEXT("Failed to create NNE RDG Model."));
 #endif
 	}
 }
