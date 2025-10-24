@@ -4,7 +4,6 @@
 
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
-#include "MovieSceneAnimationMixerTrack.h"
 #include "AnimSequencerInstanceProxy.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "Tickable.h"
@@ -15,6 +14,25 @@ enum class EMovieSceneRootMotionDestination : uint8;
 class UMovieSceneAnimMixerSystem;
 class UMovieSceneRootMotionSystem;
 
+// Enum describing what space that root motion should be applied in.
+UENUM()
+enum class EMovieSceneRootMotionSpace : uint8
+{
+	// Root motion should be applied in animation space, meaning that it will be applied on top of the blended transform track and transform origin.
+	AnimationSpace,
+	// Root motion should be applied in world space, meaning that it will override any transform track or transform origin.
+	WorldSpace
+};
+
+
+// Enum describing what space that root motion should be applied in.
+UENUM()
+enum class EMovieSceneRootMotionTransformMode : uint8
+{
+	Asset,
+	Offset,
+	Override,
+};
 
 USTRUCT()
 struct FSkeletalAnimationRootMotionOverride
