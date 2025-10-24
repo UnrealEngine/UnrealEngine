@@ -906,43 +906,42 @@ namespace UnrealBuildTool
 			string PreferredAccessor;
 			if (Ini.GetString("/Script/SourceCodeAccess.SourceCodeAccessSettings", "PreferredAccessor", out PreferredAccessor))
 			{
-				PreferredAccessor = PreferredAccessor.ToLowerInvariant();
-				if (PreferredAccessor == "clionsourcecodeaccessor")
+				if (PreferredAccessor.Equals("clionsourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.CLion;
 					return true;
 				}
-				else if (PreferredAccessor == "codelitesourcecodeaccessor")
+				else if (PreferredAccessor.Equals("codelitesourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.CodeLite;
 					return true;
 				}
-				else if (PreferredAccessor == "xcodesourcecodeaccessor")
+				else if (PreferredAccessor.Equals("xcodesourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.XCode;
 					return true;
 				}
-				else if (PreferredAccessor == "visualstudiocode")
+				else if (PreferredAccessor.Equals("visualstudiocode", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.VisualStudioCode;
 					return true;
 				}
-				else if (PreferredAccessor == "kdevelopsourcecodeaccessor")
+				else if (PreferredAccessor.Equals("kdevelopsourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.KDevelop;
 					return true;
 				}
-				else if (PreferredAccessor == "visualstudiosourcecodeaccessor")
+				else if (PreferredAccessor.Equals("visualstudiosourcecodeaccessor", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.VisualStudio;
 					return true;
 				}
-				else if (PreferredAccessor == "visualstudio2022")
+				else if (PreferredAccessor.Equals("visualstudio2022", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.VisualStudio2022;
 					return true;
 				}
-				else if (PreferredAccessor == "visualstudio2026")
+				else if (PreferredAccessor.Equals("visualstudio2026", StringComparison.OrdinalIgnoreCase))
 				{
 					Format = ProjectFileFormat.VisualStudio2026;
 					return true;

@@ -522,8 +522,6 @@ namespace UnrealBuildTool
 					_ = Task.Run(LaunchVisualizer);
 				}
 
-				string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
-
 				OnSessionCreated?.Invoke(_session!);
 
 				bool success = ExecuteActionsInternal(logger, inputActions, _server!, _storageServer!, _session!, _cacheClients.Values);

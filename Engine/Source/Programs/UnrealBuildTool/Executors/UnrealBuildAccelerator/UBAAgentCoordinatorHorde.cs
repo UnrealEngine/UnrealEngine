@@ -803,8 +803,10 @@ namespace UnrealBuildTool
 			}
 
 			// Normalize URLs
+#pragma warning disable CA1308 // Normalize strings to uppercase - URLs are conventionally lowercased
 			_hordeConfig.HordeServer = _hordeConfig.HordeServer?.TrimEnd('/').ToLowerInvariant();
 			_hordeConfig.UBASentryUrl = _hordeConfig.UBASentryUrl?.TrimEnd('/').ToLowerInvariant();
+#pragma warning restore CA1308
 		}
 
 		public DirectoryReference? GetUBARootDir()

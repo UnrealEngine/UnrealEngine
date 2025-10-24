@@ -1279,7 +1279,9 @@ namespace UnrealBuildTool
 				OutFile.BeginObject();
 				{
 					OutFile.AddField("name", Target.Name + " Oculus (" + BuildProduct.Config.ToString() + ") " + ConfigType);
+#pragma warning disable CA1308 // Normalize strings to uppercase - should maintain compatibility with the output file schema
 					OutFile.AddField("request", ConfigType.ToLowerInvariant());
+#pragma warning restore CA1308
 					if (ConfigType == "Launch")
 					{
 						OutFile.AddField("preLaunchTask", LaunchTaskName);

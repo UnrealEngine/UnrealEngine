@@ -1003,7 +1003,9 @@ namespace UnrealBuildTool
 			}
 
 			// Write out a pretty web page with navigation to understand how the analysis was derived if HTML is enabled.
+#pragma warning disable CA1308 // Normalize strings to uppercase - Clang arg may be case-sensitive
 			Arguments.Add($"-Xclang -analyzer-output={StaticAnalyzerOutputType.ToString().ToLowerInvariant()}");
+#pragma warning restore CA1308
 
 			// Needed for some of the C++ checkers.
 			Arguments.Add("-Xclang -analyzer-config -Xclang aggressive-binary-operation-simplification=true");
