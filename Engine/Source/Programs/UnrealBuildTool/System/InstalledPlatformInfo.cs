@@ -392,7 +392,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Configs"></param>
 		/// <param name="OutEntries"></param>
-		public static void WriteConfigFileEntries(List<InstalledPlatformConfiguration> Configs, ref List<string> OutEntries)
+		public static void WriteConfigFileEntries(List<InstalledPlatformConfiguration> Configs, List<string> OutEntries)
 		{
 			// Write config section header
 			OutEntries.Add("[InstalledPlatforms]");
@@ -400,11 +400,11 @@ namespace UnrealBuildTool
 
 			foreach (InstalledPlatformConfiguration Config in Configs)
 			{
-				WriteConfigFileEntry(Config, ref OutEntries);
+				WriteConfigFileEntry(Config, OutEntries);
 			}
 		}
 
-		private static void WriteConfigFileEntry(InstalledPlatformConfiguration Config, ref List<string> OutEntries)
+		private static void WriteConfigFileEntry(InstalledPlatformConfiguration Config, List<string> OutEntries)
 		{
 			string ConfigDescription = "+InstalledPlatformConfigurations=(";
 			ConfigDescription += String.Format("PlatformName=\"{0}\", ", Config.Platform.ToString());
