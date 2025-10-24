@@ -34,6 +34,9 @@ namespace UE::Audio::Insights
 		UE_API virtual bool IsDebugDrawEnabled() const override;
 		UE_API virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const;
 #endif // WITH_EDITOR
+
+	private:
+		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> InOwnerTab, const FSpawnTabArgs& InSpawnTabArgs) override;
 	};
 } // namespace UE::Audio::Insights
 
