@@ -48,7 +48,6 @@ public class LiveLinkHubTarget : TargetRules
 			"PropertyAccessEditor",
 			"PythonScriptPlugin",
 			"UdpMessaging",
-			"MessageBusTester",
 			"CameraCalibrationCore",
 			"AppleARKitFaceSupport",
 			"XInputDevice",
