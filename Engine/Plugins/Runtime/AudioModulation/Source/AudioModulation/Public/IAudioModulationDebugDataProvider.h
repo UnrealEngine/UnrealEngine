@@ -40,6 +40,11 @@ namespace AudioModulation
 		}
 	};
 
+	FORCEINLINE uint32 GetTypeHash(const FControlBusMixDebugInfo& DebugInfo)
+	{
+		return HashCombine(GetTypeHash(DebugInfo.Name), DebugInfo.Id);
+	}
+
 	struct FControlBusDebugInfo
 	{
 		FString Name;
@@ -56,6 +61,11 @@ namespace AudioModulation
 			return this->Id == Other.Id;
 		}
 	};
+
+	FORCEINLINE uint32 GetTypeHash(const FControlBusDebugInfo& DebugInfo)
+	{
+		return HashCombine(GetTypeHash(DebugInfo.Name), DebugInfo.Id);
+	}
 
 
 	class IDebugDataProvider : public IModularFeature
