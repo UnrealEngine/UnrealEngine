@@ -377,6 +377,18 @@ struct FGenericPlatformProcess
 	/** Get the active stack size for the currently running thread **/
 	static CORE_API uint32 GetStackSize();
 
+	/** Get Default Thread Stack Size in bytes, 0 means to use the platform OS default size **/
+	static uint32 GetDefaultThreadStackSize()
+	{
+		return 0;
+	}
+
+	/** Get Default Pool Thread Stack Size in bytes **/
+	static uint32 GetDefaultPoolThreadStackSize()
+	{
+		return 128 * 1024;
+	}
+
 	/** Output information about the currently active thread **/
 	static void DumpThreadInfo( const TCHAR* MarkerName ) { }
 

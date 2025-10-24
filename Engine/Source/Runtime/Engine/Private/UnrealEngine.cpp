@@ -19805,7 +19805,18 @@ static void SetupThreadConfig(const TArray<FString>& Args)
 	int32 NumWorkerThreads = FPlatformMisc::NumberOfWorkerThreadsToSpawn();
 	int32 NumBackgroundWorkers = FMath::Max(1, NumWorkerThreads - FMath::Min<int>(2, NumWorkerThreads));
 	int32 NumForegroundWorkers = FMath::Max(1, NumWorkerThreads - NumBackgroundWorkers);
-	LowLevelTasks::FScheduler::Get().RestartWorkers(NumForegroundWorkers, NumBackgroundWorkers, FForkProcessHelper::IsForkedMultithreadInstance() ? FThread::Forkable : FThread::NonForkable, TaskThreadConfig.Priority, TaskBPThreadConfig.Priority, TaskThreadConfig.Affinity, TaskBPThreadConfig.Affinity);
+
+	// Setting the stack size won't have an effect for the threads created before InitializeConfigSystem() is called
+	int32 TaskGraphStackSize = 0;
+
+	const IConsoleVariable* TaskGraphStackSizeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TaskGraph.ThreadStackSize"));
+	
+	if (TaskGraphStackSizeCVar)
+	{
+		TaskGraphStackSize = TaskGraphStackSizeCVar->GetInt();
+	}
+
+	LowLevelTasks::FScheduler::Get().RestartWorkers(NumForegroundWorkers, NumBackgroundWorkers, FForkProcessHelper::IsForkedMultithreadInstance() ? FThread::Forkable : FThread::NonForkable, TaskThreadConfig.Priority, TaskBPThreadConfig.Priority, TaskThreadConfig.Affinity, TaskBPThreadConfig.Affinity, TaskGraphStackSize);
 
 	WaitEvent.Notify();
 	ExitEvent.Wait();
@@ -19861,7 +19872,8 @@ void InitThreadConfig()
 		bool bRequiresRestart =
 			IsCVarModified(TEXT("TaskGraph.UseDynamicPrioritization")) ||
 			IsCVarModified(TEXT("TaskGraph.UseDynamicThreadCreation")) ||
-			IsCVarModified(TEXT("TaskGraph.OversubscriptionRatio"));
+			IsCVarModified(TEXT("TaskGraph.OversubscriptionRatio")) ||
+			IsCVarModified(TEXT("TaskGraph.ThreadStackSize"));
 
 		if (bRequiresRestart || !ThreadConfigEntries.IsEmpty())
 		{

@@ -135,6 +135,14 @@ static FAutoConsoleVariableRef CVarNumForegroundWorkers(
 	TEXT("Configures the number of foreground worker threads. Requires the scheduler to be restarted to have an affect")
 );
 
+CORE_API int32 GTaskThreadStackSize = 0;
+static FAutoConsoleVariableRef CVarTaskThreadStackSize(
+	TEXT("TaskGraph.ThreadStackSize"),
+	GTaskThreadStackSize,
+	TEXT("Thread Stack Size, 0 means platform default")
+);
+
+
 #if CREATE_HIPRI_TASK_THREADS || CREATE_BACKGROUND_TASK_THREADS
 	static void ThreadSwitchForABTest(const TArray<FString>& Args)
 	{
