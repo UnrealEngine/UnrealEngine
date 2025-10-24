@@ -446,6 +446,7 @@ namespace UnrealBuildTool
 			}
 
 			// Attach timeline to uba trace
+			using EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.CreateLogger(Logger, true);
 			using EpicGames.UBA.ITrace ubaTrace = EpicGames.UBA.ITrace.Create(traceName, traceFile, true, traceChannel);
 			using TimelineEventScope ubaTimelineEventScope = new((name) => ubaTrace.TaskBegin(name, ""), (id) => ubaTrace.TaskEnd(id));
 

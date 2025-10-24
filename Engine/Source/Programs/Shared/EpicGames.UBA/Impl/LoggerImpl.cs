@@ -28,14 +28,26 @@ namespace EpicGames.UBA.Impl
 		static extern void DestroyCallbackLogWriter(nint logger);
 		#endregion
 
-		public LoggerImpl(Microsoft.Extensions.Logging.ILogger logger)
+		public LoggerImpl(Microsoft.Extensions.Logging.ILogger logger, bool makeGlobal)
 		{
 			_logger = logger;
 			_beginScopeCallbackDelegate = BeginScope;
 			_endScopeCallbackDelegate = EndScope;
 			_logCallbackDelegate = Log;
 			_handle = CreateCallbackLogWriter(_beginScopeCallbackDelegate, _endScopeCallbackDelegate, _logCallbackDelegate);
+			if (makeGlobal)
+			{
+				try
+				{
+					GlobalLoggerImpl = this;
+				}
+				catch (EntryPointNotFoundException)
+				{
+				}
+			}
 		}
+
+		internal static LoggerImpl? GlobalLoggerImpl { set; get; }
 
 		#region IDisposable
 		~LoggerImpl() => Dispose(false);

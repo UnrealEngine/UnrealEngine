@@ -61,15 +61,21 @@ namespace EpicGames.UBA
 		/// Create a ILogger object
 		/// </summary>
 		/// <param name="logger">The Microsoft.Extensions.Logging.ILogger to wrap</param>
+		/// <param name="makeGlobal">Set this log as the one to be used by all sessions</param>
 		/// <returns>The ILogger</returns>
-		public static ILogger CreateLogger(Microsoft.Extensions.Logging.ILogger logger)
+		public static ILogger CreateLogger(Microsoft.Extensions.Logging.ILogger logger, bool makeGlobal)
 		{
-			return new LoggerImpl(logger);
+			return new LoggerImpl(logger, makeGlobal);
 		}
 
 		/// <summary>
 		/// Creates null logger
 		/// </summary>
 		public static ILogger CreateNullLogger() => new NullLogger();
+
+		/// <summary>
+		/// Get the global trace if there is one
+		/// </summary>
+		public static ILogger? GlobalLogger => LoggerImpl.GlobalLoggerImpl;
 	}
 }
