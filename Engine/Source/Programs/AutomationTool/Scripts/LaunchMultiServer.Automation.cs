@@ -534,6 +534,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				for (int Port = StartPort; Port <= EndPort; ++Port)
 				{
 					string ClientArgs = $" -game {AdditionalClientArguments}";
+					ClientArgs += NoTimeouts ? " -notimeouts" : "";
 					ClientArgs += $" {GameServerBaseAddress}:{Port}";
 					ClientArgs += $" -log={ClientType}-{{ClientId}}.log -windowed -SaveWinPos={{ClientId}}";
 
