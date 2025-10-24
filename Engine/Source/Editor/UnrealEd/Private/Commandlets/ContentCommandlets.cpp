@@ -3437,7 +3437,7 @@ void UListMaterialsUsedWithMeshEmittersCommandlet::ProcessParticleSystem( UParti
 							if(MaterialModule->MeshMaterials[MatIdx])
 							{
 								bFoundMaterials = true;
-								if(!MaterialModule->MeshMaterials[MatIdx]->GetMaterial()->bUsedWithMeshParticles)
+								if(!MaterialModule->MeshMaterials[MatIdx]->GetUsageByFlag(MATUSAGE_MeshParticles))
 								{
 									OutMaterials.AddUnique(MaterialModule->MeshMaterials[MatIdx]->GetPathName());
 								}
@@ -3450,9 +3450,9 @@ void UListMaterialsUsedWithMeshEmittersCommandlet::ProcessParticleSystem( UParti
 				if(!bFoundMaterials && MeshTypeData->bOverrideMaterial)
 				{
 					UMaterialInterface* OverrideMaterial = LODLevel->RequiredModule->Material;
-					if(OverrideMaterial && !OverrideMaterial->GetMaterial()->bUsedWithMeshParticles)
+					if(OverrideMaterial && !OverrideMaterial->GetUsageByFlag(MATUSAGE_MeshParticles))
 					{
-						OutMaterials.AddUnique(OverrideMaterial->GetMaterial()->GetPathName());
+						OutMaterials.AddUnique(OverrideMaterial->GetPathName());
 					}
 				}
 
@@ -3463,10 +3463,9 @@ void UListMaterialsUsedWithMeshEmittersCommandlet::ProcessParticleSystem( UParti
 					{
 						for (int32 MaterialIdx = 0; MaterialIdx < MeshTypeData->Mesh->GetStaticMaterials().Num(); MaterialIdx++)
 						{
-							if(MeshTypeData->Mesh->GetStaticMaterials()[MaterialIdx].MaterialInterface)
+							if(UMaterialInterface* Mat = MeshTypeData->Mesh->GetStaticMaterials()[MaterialIdx].MaterialInterface)
 							{
-								UMaterial* Mat = MeshTypeData->Mesh->GetStaticMaterials()[MaterialIdx].MaterialInterface->GetMaterial();
-								if(!Mat->bUsedWithMeshParticles)
+								if(!Mat->GetUsageByFlag(MATUSAGE_MeshParticles))
 								{
 									OutMaterials.AddUnique(Mat->GetPathName());
 								}

@@ -2331,4 +2331,137 @@ void UMaterialInterface::SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEdito
 }
 #endif
 
+FString UMaterialInterface::GetUsageName(EMaterialUsage Usage)
+{
+	FString UsageName;
+	switch (Usage)
+	{
+	case MATUSAGE_SkeletalMesh: UsageName = TEXT("SkeletalMesh"); break;
+	case MATUSAGE_ParticleSprites: UsageName = TEXT("ParticleSprites"); break;
+	case MATUSAGE_BeamTrails: UsageName = TEXT("BeamTrails"); break;
+	case MATUSAGE_MeshParticles: UsageName = TEXT("MeshParticles"); break;
+	case MATUSAGE_NiagaraSprites: UsageName = TEXT("NiagaraSprites"); break;
+	case MATUSAGE_NiagaraRibbons: UsageName = TEXT("NiagaraRibbons"); break;
+	case MATUSAGE_NiagaraMeshParticles: UsageName = TEXT("NiagaraMeshParticles"); break;
+	case MATUSAGE_StaticLighting: UsageName = TEXT("StaticLighting"); break;
+	case MATUSAGE_MorphTargets: UsageName = TEXT("MorphTargets"); break;
+	case MATUSAGE_SplineMesh: UsageName = TEXT("SplineMeshes"); break;
+	case MATUSAGE_InstancedStaticMeshes: UsageName = TEXT("InstancedStaticMeshes"); break;
+	case MATUSAGE_GeometryCollections: UsageName = TEXT("GeometryCollections"); break;
+	case MATUSAGE_Clothing: UsageName = TEXT("Clothing"); break;
+	case MATUSAGE_GeometryCache: UsageName = TEXT("GeometryCache"); break;
+	case MATUSAGE_Water: UsageName = TEXT("Water"); break;
+	case MATUSAGE_HairStrands: UsageName = TEXT("HairStrands"); break;
+	case MATUSAGE_LidarPointCloud: UsageName = TEXT("LidarPointCloud"); break;
+	case MATUSAGE_VirtualHeightfieldMesh: UsageName = TEXT("VirtualHeightfieldMesh"); break;
+	case MATUSAGE_Nanite: UsageName = TEXT("Nanite"); break;
+	case MATUSAGE_Voxels: UsageName = TEXT("Voxels"); break;
+	case MATUSAGE_VolumetricCloud: UsageName = TEXT("VolumetricCloud"); break;
+	case MATUSAGE_HeterogeneousVolumes: UsageName = TEXT("HeterogeneousVolumes"); break;
+	case MATUSAGE_StaticMesh: UsageName = TEXT("StaticMesh"); break;
+	case MATUSAGE_EditorCompositing: UsageName = TEXT("EditorCompositing"); break;
+	case MATUSAGE_NeuralNetworks: UsageName = TEXT("NeuralNetworks"); break;
+	default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
+	};
+	return UsageName;
+}
+
+bool UMaterialInterface::CheckMaterialUsage(EMaterialUsage Usage)
+{
+	check(IsInGameThread());
+	return SetMaterialUsage(Usage);
+}
+
+bool UMaterialInterface::CheckMaterialUsage_Concurrent(EMaterialUsage Usage) const
+{
+	const uint32 UsageFlagBit = (1u << Usage);
+
+	bool bUsageSetSuccessfully = false;
+	if (NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, Usage))
+	{
+		if (IsInGameThread())
+		{
+			bUsageSetSuccessfully = const_cast<UMaterialInterface*>(this)->CheckMaterialUsage(Usage);
+		}
+		else
+		{
+			const uint32 PrevCacheMissMask = std::atomic_fetch_or(&UsageFlagCacheMiss, UsageFlagBit);
+			if ((PrevCacheMissMask & UsageFlagBit) == 0u)
+			{
+				struct FCallSMU
+				{
+					UMaterialInterface* Material;
+					EMaterialUsage Usage;
+
+					FCallSMU(UMaterialInterface* InMaterial, EMaterialUsage InUsage)
+						: Material(InMaterial)
+						, Usage(InUsage)
+					{
+					}
+
+					void Task()
+					{
+						Material->CheckMaterialUsage(Usage);
+					}
+				};
+				UE_LOG(LogMaterial, Log, TEXT("Had to pass SMU back to game thread. Please fix material usage flag %s on %s"), *GetUsageName(Usage), *GetPathNameSafe(this));
+
+				TSharedRef<FCallSMU, ESPMode::ThreadSafe> CallSMU = MakeShareable(new FCallSMU(const_cast<UMaterialInterface*>(this), Usage));
+
+				DECLARE_CYCLE_STAT(TEXT("FSimpleDelegateGraphTask.CheckMaterialUsage"),
+					STAT_FSimpleDelegateGraphTask_CheckMaterialUsage,
+					STATGROUP_TaskGraphTasks);
+
+				FSimpleDelegateGraphTask::CreateAndDispatchWhenReady(
+					FSimpleDelegateGraphTask::FDelegate::CreateThreadSafeSP(CallSMU, &FCallSMU::Task),
+					GET_STATID(STAT_FSimpleDelegateGraphTask_CheckMaterialUsage), NULL, ENamedThreads::GameThread_Local
+				);
+			}
+		}
+	}
+	else if ((UsageFlagCacheMiss.load(std::memory_order_relaxed) & UsageFlagBit) != 0u)
+	{
+		std::atomic_fetch_and(&UsageFlagCacheMiss, ~UsageFlagBit);
+	}
+
+	return bUsageSetSuccessfully;
+}
+
+bool UMaterialInterface::NeedsSetMaterialUsage_Concurrent(bool& bOutHasUsage, EMaterialUsage Usage) const
+{
+	bOutHasUsage = false;
+
+	// Material usage is only relevant for materials that can be applied onto a mesh / use with different vertex factories.
+	UMaterial const* BaseMaterial = GetMaterial_Concurrent();
+	if (BaseMaterial == nullptr)
+	{
+		return false;
+	}
+
+	const EMaterialDomain MaterialDomain = BaseMaterial->MaterialDomain;
+	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume)
+	{
+		return false;
+	}
+
+	// Check that the material has been flagged for use with the given usage flag.
+	if (!GetUsageByFlag(Usage) && !BaseMaterial->bUsedAsSpecialEngineMaterial)
+	{
+		const uint32 UsageFlagBit = (1u << Usage);
+		if ((UsageFlagWarnings & UsageFlagBit) == 0)
+		{
+			// This will be overwritten later by SetMaterialUsage, since we are saying that it needs to be called with the return value
+			return true;
+		}
+		else
+		{
+			// We have already warned about this, so we aren't going to warn or compile or set anything this time
+			return false;
+		}
+	}
+	
+	bOutHasUsage = true;
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE 

@@ -54,10 +54,7 @@ bool UE::ClonerEffector::Utilities::IsMaterialUsageFlagSet(const UMaterialInterf
 {
 	if (InMaterial)
 	{
-		if (const UMaterial* Material = InMaterial->GetMaterial_Concurrent())
-		{
-			return Material->GetUsageByFlag(EMaterialUsage::MATUSAGE_NiagaraMeshParticles);
-		}
+		return InMaterial->GetUsageByFlag(EMaterialUsage::MATUSAGE_NiagaraMeshParticles);
 	}
 
 	return false;

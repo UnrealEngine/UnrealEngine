@@ -327,28 +327,16 @@ EAbcImportError FAbcFile::Import(UAbcImportSettings* InImportSettings)
 						if (FoundMaterialInterface)
 						{							
 							MaterialMap.Add(FaceSetName, FoundMaterialInterface);
-							UMaterial* BaseMaterial = Cast<UMaterial>(FoundMaterialInterface);
-							if ( !BaseMaterial )
-							{
-								if (UMaterialInstance* FoundInstance = Cast<UMaterialInstance>(FoundMaterialInterface))
-								{
-									BaseMaterial = FoundInstance->GetMaterial();
-								}
-							}
 
-							if (BaseMaterial)
+							if (ImportSettings->ImportType == EAlembicImportType::Skeletal)
 							{
-								bool bNeedsRecompile = false;
-								if (ImportSettings->ImportType == EAlembicImportType::Skeletal)
-								{
-									BaseMaterial->SetMaterialUsage(bNeedsRecompile, MATUSAGE_SkeletalMesh);
-									BaseMaterial->SetMaterialUsage(bNeedsRecompile, MATUSAGE_MorphTargets);
-								}
-								else if (ImportSettings->ImportType == EAlembicImportType::GeometryCache)
-								{
-									BaseMaterial->SetMaterialUsage(bNeedsRecompile, MATUSAGE_GeometryCache);
-								}
-							}							
+								FoundMaterialInterface->SetMaterialUsage(MATUSAGE_SkeletalMesh);
+								FoundMaterialInterface->SetMaterialUsage(MATUSAGE_MorphTargets);
+							}
+							else if (ImportSettings->ImportType == EAlembicImportType::GeometryCache)
+							{
+								FoundMaterialInterface->SetMaterialUsage(MATUSAGE_GeometryCache);
+							}
 						}
 					}
 					else
@@ -373,7 +361,7 @@ EAbcImportError FAbcFile::Import(UAbcImportSettings* InImportSettings)
 				if (!ExistingMaterial)
 				{ 
 					UMaterial* Material = NewObject<UMaterial>((UObject*)GetTransientPackage(), *FaceSetName);
-					Material->bUsedWithMorphTargets = true;
+					Material->SetUsageByFlag(MATUSAGE_MorphTargets, true);
 					MaterialMap.Add(FaceSetName, Material);
 				}
 			}

@@ -98,6 +98,8 @@ private:
 
 	/** Creates all the base property override widgets. */
 	void CreateBasePropertyOverrideWidgets(IDetailLayoutBuilder& DetailLayout, IDetailGroup& MaterialPropertyOverrideGroup);
+	/** Creates all the usage flag override widgets. */
+	void CreateUsageFlagOverrideWidgets(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& CategoryBuilder);
 
 	EVisibility IsOverriddenAndVisible(TAttribute<bool> IsOverridden) const;
 	EVisibility IsOverriddenAndVisibleShadingModels(TAttribute<bool> IsOverridden) const;

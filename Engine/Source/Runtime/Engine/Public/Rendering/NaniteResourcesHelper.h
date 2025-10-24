@@ -225,11 +225,11 @@ namespace Nanite
 				Entry.bHasTessellationEnabled = Material->IsTessellationEnabled();
 				Entry.bHasUnsupportedBlendMode = !IsSupportedBlendMode(BlendMode);
 				Entry.bHasUnsupportedShadingModel = !IsSupportedShadingModel(Material->GetShadingModels());
-				Entry.bHasInvalidUsage = (bUsingCookedEditorData || !bSetMaterialUsage) ? Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_Nanite) : !Material->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
+				Entry.bHasInvalidUsage = (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_Nanite) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
 
 				if (Private::IsMaterialSkeletalMesh(*Component))
 				{
-					Entry.bHasInvalidUsage |= (bUsingCookedEditorData || !bSetMaterialUsage) ? Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
+					Entry.bHasInvalidUsage |= (bUsingCookedEditorData || !bSetMaterialUsage) ? Entry.Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Entry.Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
 				}
 
 				if (BlendMode == BLEND_Masked)

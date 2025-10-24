@@ -241,7 +241,6 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 	UMaterial* RefMaterial = NewObject<UMaterial>((UObject*)GetTransientPackage());
 	RefMaterial->MaterialDomain = EMaterialDomain::MD_Surface;
 	RefMaterial->bAllowFrontLayerTranslucency = false;
-	RefMaterial->bUsedWithVirtualHeightfieldMesh = false;
 
 	UMaterialEditorOnlyData* EditorOnly = RefMaterial->GetEditorOnlyData();
 	FExpressionInput* OutputDestination = &EditorOnly->EmissiveColor;

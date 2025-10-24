@@ -413,10 +413,10 @@ void UDynamicMaterialModelEditorOnlyData::BuildMaterial(bool bInDirtyAssets)
 
 	// Not setting this to true can cause the level associated with this material to dirty itself when it
 	// is used with Niagara. It doesn't negatively affect the material in any meaningful way.
-	MaterialModel->DynamicMaterial->bUsedWithNiagaraMeshParticles = true;
+	MaterialModel->DynamicMaterial->SetUsageByFlag(MATUSAGE_NiagaraMeshParticles, true);
 
-	// If bNaniteTessellationEnabled is false, bUsedWithNanite will be set back to true if there's a displacement property.
-	MaterialModel->DynamicMaterial->bUsedWithNanite = bNaniteTessellationEnabled;
+	// Need Nanite usage flag to be set to true if there is displacement/tessellation.
+	MaterialModel->DynamicMaterial->SetUsageByFlag(MATUSAGE_Nanite, bNaniteTessellationEnabled);
 
 	switch (ShadingModel)
 	{

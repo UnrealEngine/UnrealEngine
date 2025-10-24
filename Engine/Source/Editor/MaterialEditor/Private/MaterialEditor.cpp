@@ -628,11 +628,8 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 	for( int32 Usage=0; Usage < MATUSAGE_MAX; Usage++ )
 	{
 		const EMaterialUsage UsageEnum = (EMaterialUsage)Usage;
-		if( OriginalMaterial->GetUsageByFlag(UsageEnum) )
-		{
-			bool bNeedsRecompile=false;
-			Material->SetMaterialUsage(bNeedsRecompile,UsageEnum);
-		}
+		const bool bIsSet = OriginalMaterial->GetUsageByFlag(UsageEnum);
+		Material->SetUsageByFlag(UsageEnum, bIsSet);
 	}
 	// Manually copy bUsedAsSpecialEngineMaterial as it is duplicate transient to prevent accidental creation of new special engine materials
 	Material->bUsedAsSpecialEngineMaterial = OriginalMaterial->bUsedAsSpecialEngineMaterial;
@@ -2134,12 +2131,12 @@ bool FMaterialEditor::ApproveSetPreviewAsset(UObject* InAsset)
 {
 	bool bApproved = true;
 
-	// Only permit the use of a skeletal mesh if the material has bUsedWithSkeltalMesh.
+	// Only permit the use of a skeletal mesh if the material has SkeletalMesh usage flag.
 	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InAsset))
 	{
-		if (!Material->bUsedWithSkeletalMesh)
+		if (!Material->GetUsageByFlag(MATUSAGE_SkeletalMesh))
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "Error_MaterialEditor_CantPreviewOnSkelMesh", "Can't preview on the specified skeletal mesh because the material has not been compiled with bUsedWithSkeletalMesh."));
+			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "Error_MaterialEditor_CantPreviewOnSkelMesh", "Can't preview on the specified skeletal mesh because the material has not been compiled with SkeletalMesh usage flag."));
 			bApproved = false;
 		}
 	}
@@ -5481,8 +5478,7 @@ void FMaterialEditor::OnMaterialUsageFlagsChanged(UMaterial* MaterialThatChanged
 	EMaterialUsage Flag = static_cast<EMaterialUsage>(FlagThatChanged);
 	if(MaterialThatChanged == OriginalMaterial)
 	{
-		bool bNeedsRecompile = false;
-		Material->SetMaterialUsage(bNeedsRecompile, Flag);
+		Material->SetMaterialUsage(Flag);
 		UpdateStatsMaterials();
 	}
 }
@@ -7400,11 +7396,12 @@ void FMaterialEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 		SetEditorInstanceForWidgets();
 
 		const FName NameOfPropertyThatChanged( *PropertyThatChanged->GetName() );
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if ((NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterialInterface, PreviewMesh)) ||
 			(NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterial, bUsedWithSkeletalMesh)))
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
-			// SetPreviewMesh will return false if the material has bUsedWithSkeletalMesh and
-			// a skeleton was requested, in which case revert to a sphere static mesh.
+			// Revert to a sphere static mesh preview when usage isn't supported.
 			if (!SetPreviewAssetByName(*Material->PreviewMesh.ToString()))
 			{
 				SetPreviewAsset(GUnrealEd->GetThumbnailManager()->EditorSphere);

@@ -45,6 +45,8 @@
 #include "Editor.h"
 #include "MaterialEditorValidation.h"
 #include "SWarningOrErrorBox.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SToolTip.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
@@ -356,6 +358,9 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 
 				// Append the nanite material override.
 				MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("NaniteOverrideMaterial"));
+
+				// Add the usage flag overrides
+				CreateUsageFlagOverrideWidgets(DetailLayout, DefaultCategory);
 			}
 
 			{
@@ -1244,5 +1249,77 @@ IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CompatibleWithLumenCardSharing, false)
 #undef IMPLEMENT_OVERRIDE_MEMBER_FUNCS
 #undef IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON
 
-#undef LOCTEXT_NAMESPACE
+void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& CategoryBuilder)
+{
+	static FName GroupName(TEXT("UsageFlagOverrideGroup"));
+	IDetailGroup& Group = CategoryBuilder.AddGroup(GroupName, LOCTEXT("UsageFlagOverrideGroup", "Usage Flag Overrides"), false, false);
+	TSharedRef<IPropertyHandle> ParentProperty = DetailLayout.GetProperty("BasePropertyOverrides");
+	TSharedPtr<IPropertyHandle> OverrideProperty = ParentProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, bOverride_UsageFlags));
+	TSharedPtr<IPropertyHandle> UsageProperty = ParentProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, UsageFlags));
+	UEnum* UsageEnum = StaticEnum<EMaterialUsage>();
 
+	for (int32 UsageIndex = 0; UsageIndex < MATUSAGE_MAX; UsageIndex++)
+	{
+		const FText UsageName = FText::FromString(UMaterialInterface::GetUsageName((EMaterialUsage)UsageIndex));
+		const FText UsageToolTip = FText::FromString(UsageEnum->GetMetaData(TEXT("ToolTip"), UsageIndex));
+
+		Group.AddWidgetRow()
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(UsageName)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTip(SNew(SToolTip).Text(UsageToolTip))
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([UsageProperty, UsageIndex]() -> ECheckBoxState
+			{
+				uint32 Value = 0;
+				UsageProperty->GetValue(Value);
+				return (Value & (1u << UsageIndex)) != 0 ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([UsageProperty, UsageIndex](ECheckBoxState InState)
+			{
+				uint32 Value = 0;
+				UsageProperty->GetValue(Value);
+
+				if (InState == ECheckBoxState::Checked)
+				{
+					Value |= (1u << UsageIndex);
+				}
+				else
+				{
+					Value &= ~(1u << UsageIndex);
+				}
+				UsageProperty->SetValue(Value);
+			})
+		]
+		.EditCondition(
+			TAttribute<bool>::CreateLambda([OverrideProperty, UsageIndex]
+			{
+				uint32 Value = 0;
+				OverrideProperty->GetValue(Value);
+				return (Value & (1u << UsageIndex)) != 0;
+			}),
+			FOnBooleanValueChanged::CreateLambda([OverrideProperty, UsageIndex](bool bNewValue)
+			{
+				uint32 Value = 0;
+				OverrideProperty->GetValue(Value);
+				
+				if (bNewValue)
+				{
+					Value |= (1u << UsageIndex);
+				}
+				else
+				{
+					Value &= ~(1u << UsageIndex);
+				}
+				OverrideProperty->SetValue(Value);
+			})
+		);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

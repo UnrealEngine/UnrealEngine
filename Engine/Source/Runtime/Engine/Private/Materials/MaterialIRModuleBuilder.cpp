@@ -737,9 +737,14 @@ struct FMaterialIRModuleBuilderImpl
 			}
 		};
 
-		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_CUSTOM_DATA"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
-		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
-		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_FADE_AMOUNT"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
+		// todo: We want the usage on the MaterialInstance if that exists. 
+		// See FMaterialResource::IsUsedWithInstancedStaticMeshes() which is used at the same point in the old translator.
+		// This is one case of several where the old translator works by having a FMaterial instead of just the UMaterial.
+		const bool bUsedWithInstancedStaticMeshes = ValueAnalyzer.Material->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
+
+		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_CUSTOM_DATA"), bUsedWithInstancedStaticMeshes);
+		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), bUsedWithInstancedStaticMeshes);
+		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_FADE_AMOUNT"), bUsedWithInstancedStaticMeshes);
 
 		// Derive additional defines from the final state of the IR analysis
 		{

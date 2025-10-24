@@ -23,8 +23,7 @@ UThumbnailInfo* UAssetDefinition_MaterialInterface::LoadThumbnailInfo(const FAss
 	{
 		if (USceneThumbnailInfoWithPrimitive* ThumbnailInfo = UE::Editor::FindOrCreateThumbnailInfo<USceneThumbnailInfoWithPrimitive>(MaterialInterface))
 		{
-			const UMaterial* Material = MaterialInterface->GetBaseMaterial();
-			if (Material && Material->bUsedWithParticleSprites)
+			if (MaterialInterface->GetUsageByFlag(MATUSAGE_ParticleSprites))
 			{
 				ThumbnailInfo->DefaultPrimitiveType = TPT_Plane;
 			}

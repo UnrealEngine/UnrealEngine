@@ -68,6 +68,8 @@
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
+#include "Editor.h"
+#include "MaterialEditingLibrary.h"
 #include "String/ParseTokens.h"
 #endif
 
@@ -599,7 +601,7 @@ void GameThread_UpdateMIParameter(const UMaterialInstance* Instance, const Param
 		{
 			EMaterialDomain Domain = Material->MaterialDomain;
 			// check if this material has any relevance to path tracing
-			if (Domain != MD_PostProcess && Domain != MD_UI && !Material->bUsedWithEditorCompositing)
+			if (Domain != MD_PostProcess && Domain != MD_UI && !Instance->GetUsageByFlag(MATUSAGE_EditorCompositing))
 			{
 				GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
 			}
@@ -1792,78 +1794,111 @@ void UMaterialInstance::ClearNumericParameterDefault(EMaterialParameterType Type
 #endif // #if WITH_EDITOR
 }
 
-bool UMaterialInstance::CheckMaterialUsage(const EMaterialUsage Usage)
+uint32 UMaterialInstance::GetUsageFlags() const
 {
-	check(IsInGameThread());
-	UMaterial* Material = GetMaterial();
-	if(Material)
+	return UsageFlags;
+}
+
+bool UMaterialInstance::GetUsageByFlag(EMaterialUsage Usage) const
+{
+	return (UsageFlags & (1u << Usage)) != 0;
+}
+
+void UMaterialInstance::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
+{
+	BasePropertyOverrides.bOverride_UsageFlags |= 1u << Usage;
+
+	if (NewValue)
 	{
-		bool bNeedsRecompile = false;
-		bool bUsageSetSuccessfully = Material->SetMaterialUsage(bNeedsRecompile, Usage, this);
-		if (bNeedsRecompile)
-		{
-			CacheResourceShadersForRendering(EMaterialShaderPrecompileMode::None);
-			MarkPackageDirty();
-		}
-		return bUsageSetSuccessfully;
+		BasePropertyOverrides.UsageFlags |= 1u << Usage;
+		UsageFlags |= 1u << Usage;
 	}
 	else
 	{
-		return false;
+		BasePropertyOverrides.UsageFlags &= ~(1u << Usage);
+		UsageFlags &= ~(1u << Usage);
 	}
 }
 
-bool UMaterialInstance::CheckMaterialUsage_Concurrent(const EMaterialUsage Usage) const
+bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 {
-	UMaterial const* Material = GetMaterial_Concurrent();
-	if(Material)
-	{
-		bool bUsageSetSuccessfully = false;
-		if (Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, Usage))
-		{
-			if (IsInGameThread())
-			{
-				bUsageSetSuccessfully = const_cast<UMaterialInstance*>(this)->CheckMaterialUsage(Usage);
-			}
-			else
-			{
-				struct FCallSMU
-				{
-					UMaterialInstance* Material;
-					EMaterialUsage Usage;
-
-					FCallSMU(UMaterialInstance* InMaterial, EMaterialUsage InUsage)
-						: Material(InMaterial)
-						, Usage(InUsage)
-					{
-					}
-
-					void Task()
-					{
-						Material->CheckMaterialUsage(Usage);
-					}
-				};
-				UE_LOG(LogMaterial, Log, TEXT("Had to pass SMU back to game thread. Please fix material usage flag %s on %s"), *Material->GetUsageName(Usage), *GetPathNameSafe(this));
-
-				TSharedRef<FCallSMU, ESPMode::ThreadSafe> CallSMU = MakeShareable(new FCallSMU(const_cast<UMaterialInstance*>(this), Usage));
-				bUsageSetSuccessfully = false;
-
-				DECLARE_CYCLE_STAT(TEXT("FSimpleDelegateGraphTask.CheckMaterialUsage"),
-					STAT_FSimpleDelegateGraphTask_CheckMaterialUsage,
-					STATGROUP_TaskGraphTasks);
-
-				FSimpleDelegateGraphTask::CreateAndDispatchWhenReady(
-					FSimpleDelegateGraphTask::FDelegate::CreateThreadSafeSP(CallSMU, &FCallSMU::Task),
-					GET_STATID(STAT_FSimpleDelegateGraphTask_CheckMaterialUsage), NULL, ENamedThreads::GameThread_Local
-				);
-			}
-		}
-		return bUsageSetSuccessfully;
-	}
-	else
+	UMaterial* Material = GetMaterial();
+	if (Material == nullptr)
 	{
 		return false;
 	}
+
+	// Material usage is only relevant for materials that can be applied onto a mesh / use with different vertex factories.
+	const EMaterialDomain MaterialDomain = Material->MaterialDomain;
+	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume)
+	{
+		return false;
+	}
+
+	// Check that the material has been flagged for use with the given usage flag.
+	if (!GetUsageByFlag(Usage))
+	{
+		// For materials which do not have their UsageFlags set the DefaultMaterial<type> should be used in game
+		// Leaving this GIsEditor ensures that in game on PC will not look different than on the Consoles as we will not be compiling shaders on the fly
+		// Using FApp::IsGame is not enough, during UWorld::SendAllEndOfFrameUpdates() it returns false even it PIE is running.
+		// Ideally, FApp::IsGame should be revisited, but to avoid causing regressions, we also check IsPlayingSessionInEditor.
+		bool bIsGame = FApp::IsGame();
+#if WITH_EDITOR
+		bIsGame = bIsGame || (GEditor && GEditor->IsPlayingSessionInEditor());
+#endif
+		if (GIsEditor && !bIsGame && Material->bAutomaticallySetUsageInEditor)
+		{
+			check(IsInGameThread());
+			//Do not warn the user during automation testing
+			if (!GIsAutomationTesting)
+			{
+				UE_LOG(LogMaterial, Display, TEXT("Material %s needed to set usage flag %s"), *GetPathName(), *GetUsageName(Usage));
+			}
+
+			// Open a material update context so this material can be modified safely.
+			{
+				FMaterialUpdateContext UpdateContext(
+					// We need to sync with the rendering thread but don't reregister components
+					// because SetMaterialUsage may be called during registration!
+					FMaterialUpdateContext::EOptions::SyncWithRenderingThread
+				);
+				UpdateContext.AddMaterialInstance(this);
+
+				// If the flag is missing in the editor, set it, and recompile shaders.
+				SetUsageByFlag(Usage, true);
+
+				// Compile and force the Id to be regenerated, since we changed the material in a way that changes compilation
+				CacheResourceShadersForRendering(EMaterialShaderPrecompileMode::None);
+			}
+
+			// Mark the package dirty so that hopefully it will be saved with the new usage flag.
+			MarkPackageDirty();
+
+#if WITH_EDITOR
+			// Rebuild any open material instance editors.
+			UMaterialEditingLibrary::RebuildMaterialInstanceEditors(GetMaterial());
+#endif
+		}
+		else
+		{
+			const uint32 UsageFlagBit = (1u << Usage);
+			if ((UsageFlagWarnings & UsageFlagBit) == 0)
+			{
+				UE_LOG(LogMaterial, Warning, TEXT("Material %s missing usage flag %s! Default Material will be used in game."), *GetPathName(), *GetUsageName(Usage));
+
+				if (Material->bAutomaticallySetUsageInEditor)
+				{
+					UE_LOG(LogMaterial, Warning, TEXT("     The material instance will recompile every editor launch until resaved."));
+				}
+
+				UsageFlagWarnings |= UsageFlagBit;
+			}
+
+			// Return failure if the flag is missing in game, since compiling shaders in game is not supported on some platforms.
+			return false;
+		}
+	}
+	return true;
 }
 
 void UMaterialInstance::GetDependencies(TSet<UMaterialInterface*>& Dependencies)
@@ -2028,6 +2063,21 @@ bool UMaterialInstanceDynamic::IsDitheredLODTransition() const
 bool UMaterialInstanceDynamic::IsMasked() const
 {
 	return Parent ? Parent->IsMasked() : false;
+}
+
+uint32 UMaterialInstanceDynamic::GetUsageFlags() const
+{
+	return Parent ? Parent->GetUsageFlags() : 0;
+}
+
+bool UMaterialInstanceDynamic::GetUsageByFlag(EMaterialUsage Usage) const
+{
+	return Parent ? Parent->GetUsageByFlag(Usage) : false;
+}
+
+bool UMaterialInstanceDynamic::SetMaterialUsage(EMaterialUsage Usage)
+{
+	return Parent ? Parent->SetMaterialUsage(Usage) : false;
 }
 
 FDisplacementScaling UMaterialInstanceDynamic::GetDisplacementScaling() const
@@ -2447,6 +2497,7 @@ void UMaterialInstance::UpdateOverridableBaseProperties()
 		DisplacementFadeRange = FDisplacementFadeRange();
 		MaxWorldPositionOffsetDisplacement = 0.0f;
 		bCompatibleWithLumenCardSharing = false;
+		UsageFlags = 0;
 		return;
 	}
 
@@ -2636,6 +2687,17 @@ void UMaterialInstance::UpdateOverridableBaseProperties()
 		bCompatibleWithLumenCardSharing = Parent->IsCompatibleWithLumenCardSharing();
 		BasePropertyOverrides.bCompatibleWithLumenCardSharing = bCompatibleWithLumenCardSharing;
 	}
+
+	const uint32 ParentUsageFlags = Parent->GetUsageFlags();
+	UsageFlags = ParentUsageFlags;
+	// Add flags that are overriden and set.
+	UsageFlags |= BasePropertyOverrides.bOverride_UsageFlags & BasePropertyOverrides.UsageFlags;
+	// Remove flags that are overriden and unset.
+	UsageFlags &= ~(BasePropertyOverrides.bOverride_UsageFlags & ~BasePropertyOverrides.UsageFlags);
+	// Non overridden flags default to parent value.
+	BasePropertyOverrides.UsageFlags |= ~BasePropertyOverrides.bOverride_UsageFlags & ParentUsageFlags;
+	// Reset the warning flags.
+	UsageFlagWarnings = 0;
 }
 
 void UMaterialInstance::GetAllShaderMaps(TArray<FMaterialShaderMap*>& OutShaderMaps)
@@ -5042,7 +5104,8 @@ void UMaterialInstance::GetBasePropertyOverridesHash(FSHAHash& OutHash)const
 	GetPropertyOverrideHash(GetDisplacementFadeRange(), Mat->GetDisplacementFadeRange(), TEXT("bOverride_DisplacementFadeRange"));
 	GetPropertyOverrideHash(GetMaxWorldPositionOffsetDisplacement(), Mat->GetMaxWorldPositionOffsetDisplacement(), TEXT("bOverride_MaxWorldPositionOffsetDisplacement"));
 	GetPropertyOverrideHash(IsCompatibleWithLumenCardSharing(), Mat->IsCompatibleWithLumenCardSharing(), TEXT("bOverride_CompatibleWithLumenCardSharing"));
-	
+	GetPropertyOverrideHash(GetUsageFlags(), Mat->GetUsageFlags(), TEXT("bOverride_UsageFlags"));
+
 	if (bHasOverrides)
 	{
 		Hash.Final();
@@ -5072,7 +5135,8 @@ bool UMaterialInstance::HasOverridenBaseProperties() const
 		IsDisplacementFadeEnabled() != Parent->IsDisplacementFadeEnabled() ||
 		GetDisplacementFadeRange() != Parent->GetDisplacementFadeRange() ||
 		!FMath::IsNearlyEqual(GetOpacityMaskClipValue(), Parent->GetOpacityMaskClipValue()) ||
-		!FMath::IsNearlyEqual(GetMaxWorldPositionOffsetDisplacement(), Parent->GetMaxWorldPositionOffsetDisplacement());
+		!FMath::IsNearlyEqual(GetMaxWorldPositionOffsetDisplacement(), Parent->GetMaxWorldPositionOffsetDisplacement()) ||
+		GetUsageFlags() != Parent->GetUsageFlags();
 }
 
 #if WITH_EDITOR
@@ -5095,6 +5159,7 @@ FString UMaterialInstance::GetBasePropertyOverrideString() const
 		BasePropString.Appendf(TEXT("bOverride_bEnableDisplacementFade_%d "), (IsDisplacementFadeEnabled() != Parent->IsDisplacementFadeEnabled()));
 		BasePropString.Appendf(TEXT("bOverride_DisplacementFadeRange_%d "), (GetDisplacementFadeRange() != Parent->GetDisplacementFadeRange()));
 		BasePropString.Appendf(TEXT("bOverride_MaxWorldPositionOffsetDisplacement_%d "), (GetMaxWorldPositionOffsetDisplacement() != Parent->GetMaxWorldPositionOffsetDisplacement()));
+		BasePropString.Appendf(TEXT("bOverride_UsageFlags_%d "), (GetUsageFlags() != Parent->GetUsageFlags()));
 	}
 	return BasePropString;
 }
@@ -5512,12 +5577,13 @@ bool UMaterialInstance::IsRedundant() const
 	   BasePropertyOverrides.bOverride_OpacityMaskClipValue 
 	|| BasePropertyOverrides.bOverride_BlendMode
 	|| BasePropertyOverrides.bOverride_ShadingModel
-	|| BasePropertyOverrides.bOverride_DitheredLODTransition 
+	|| BasePropertyOverrides.bOverride_DitheredLODTransition
 	|| BasePropertyOverrides.bOverride_CastDynamicShadowAsMasked
 	|| BasePropertyOverrides.bOverride_TwoSided 
 	|| BasePropertyOverrides.bOverride_CompatibleWithLumenCardSharing
 	|| BasePropertyOverrides.bOutputTranslucentVelocity
-	|| BasePropertyOverrides.bHasPixelAnimation)
+	|| BasePropertyOverrides.bHasPixelAnimation
+	|| BasePropertyOverrides.bOverride_UsageFlags)
 	{
 		return false;
 	}

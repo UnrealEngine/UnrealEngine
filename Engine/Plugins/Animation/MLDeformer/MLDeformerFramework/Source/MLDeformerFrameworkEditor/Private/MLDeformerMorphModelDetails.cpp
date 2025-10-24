@@ -110,12 +110,15 @@ namespace UE::MLDeformer
 			bool bHasMaterialErrors = false;
 			for (const int32 MaterialIndex : MaterialIndices)
 			{
-				const TObjectPtr<UMaterialInterface> MaterialInterface = Materials[MaterialIndex].MaterialInterface;
-				if (MaterialInterface && MaterialInterface->GetMaterial() && !MaterialInterface->GetMaterial()->bUsedWithMorphTargets)
+				if (Materials.IsValidIndex(MaterialIndex))
 				{
-					UE_LOG(LogMLDeformer, Warning, TEXT("Material '%s' (Index=%d) has the 'Used with Morph Targets' property disabled, while no deformer graph or skin cache is used. This can cause issues with ML Deformer."),
-						*Materials[MaterialIndex].MaterialSlotName.ToString(), MaterialIndex);
-					bHasMaterialErrors = true;
+					const TObjectPtr<UMaterialInterface> MaterialInterface = Materials[MaterialIndex].MaterialInterface;
+					if (MaterialInterface && !MaterialInterface->GetUsageByFlag(MATUSAGE_MorphTargets))
+					{
+						UE_LOG(LogMLDeformer, Warning, TEXT("Material '%s' (Index=%d) has the 'Used with Morph Targets' property disabled, while no deformer graph or skin cache is used. This can cause issues with ML Deformer."),
+							*Materials[MaterialIndex].MaterialSlotName.ToString(), MaterialIndex);
+						bHasMaterialErrors = true;
+					}
 				}
 			}
 			

@@ -154,12 +154,12 @@ const FMaterialsWithDirtyUsageFlags FMaterialsWithDirtyUsageFlags::DefaultAnnota
 
 void FMaterialsWithDirtyUsageFlags::MarkUsageFlagDirty(EMaterialUsage UsageFlag)
 {
-	MaterialFlagsThatHaveChanged |= (1 << UsageFlag);
+	MaterialFlagsThatHaveChanged |= (1u << UsageFlag);
 }
 
 bool FMaterialsWithDirtyUsageFlags::IsUsageFlagDirty(EMaterialUsage UsageFlag)
 {
-	return (MaterialFlagsThatHaveChanged & (1 << UsageFlag)) != 0;
+	return (MaterialFlagsThatHaveChanged & (1u << UsageFlag)) != 0;
 }
 
 FUObjectAnnotationSparseBool GMaterialsThatNeedSamplerFixup;
@@ -1129,7 +1129,15 @@ void UMaterial::SetInitialValues()
 #endif
 	OpacityMaskClipValue = 0.3333f;
 	bCastDynamicShadowAsMasked = false;
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bUsedWithStaticLighting = false;
+	bUsedWithWater = false;
+	bUsedWithVolumetricCloud = false;
+	bUsedWithHeterogeneousVolumes = false;
+	bUsedWithStaticMesh = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	bEnableSeparateTranslucency_DEPRECATED = true;
 	bEnableMobileSeparateTranslucency = false;
 	TranslucencyPass = MTP_AfterDOF;
@@ -1148,7 +1156,6 @@ void UMaterial::SetInitialValues()
 	bHasPixelAnimation = false;
 	bApplyCloudFogging = false;
 	bIsSky = false;
-	bUsedWithWater = false;
 	BlendableLocation = BL_SceneColorAfterTonemapping;
 	BlendablePriority = 0;
 	BlendableOutputAlpha = false;
@@ -1156,9 +1163,6 @@ void UMaterial::SetInitialValues()
 	PreshaderGap = 0;
 	bDisablePreExposureScale = false;
 	bEnableStencilTest = false;
-	bUsedWithVolumetricCloud = false;
-	bUsedWithHeterogeneousVolumes = false;
-	bUsedWithStaticMesh = true;
 
 	// Shadow on translucent material
 	bAllowTranslucentLocalLightShadow = false;
@@ -1598,9 +1602,43 @@ void UMaterial::RecacheUniformExpressions(bool bRecreateUniformBuffer) const
 #endif
 }
 
+uint32 UMaterial::GetUsageFlags() const
+{
+	uint32 UsageFlags = 0;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UsageFlags |= bUsedWithSkeletalMesh ? (1u << MATUSAGE_SkeletalMesh) : 0;
+	UsageFlags |= bUsedWithParticleSprites ? (1u << MATUSAGE_ParticleSprites) : 0;
+	UsageFlags |= bUsedWithBeamTrails ? (1u << MATUSAGE_BeamTrails) : 0;
+	UsageFlags |= bUsedWithMeshParticles ? (1u << MATUSAGE_MeshParticles) : 0;
+	UsageFlags |= bUsedWithNiagaraSprites ? (1u << MATUSAGE_NiagaraSprites) : 0;
+	UsageFlags |= bUsedWithNiagaraRibbons ? (1u << MATUSAGE_NiagaraRibbons) : 0;
+	UsageFlags |= bUsedWithNiagaraMeshParticles ? (1u << MATUSAGE_NiagaraMeshParticles) : 0;
+	UsageFlags |= bUsedWithStaticLighting ? (1u << MATUSAGE_StaticLighting) : 0;
+	UsageFlags |= bUsedWithMorphTargets ? (1u << MATUSAGE_MorphTargets) : 0;
+	UsageFlags |= bUsedWithSplineMeshes ? (1u << MATUSAGE_SplineMesh) : 0;
+	UsageFlags |= bUsedWithInstancedStaticMeshes ? (1u << MATUSAGE_InstancedStaticMeshes) : 0;
+	UsageFlags |= bUsedWithGeometryCollections ? (1u << MATUSAGE_GeometryCollections) : 0;
+	UsageFlags |= bUsedWithClothing ? (1u << MATUSAGE_Clothing) : 0;
+	UsageFlags |= bUsedWithGeometryCache ? (1u << MATUSAGE_GeometryCache) : 0;
+	UsageFlags |= bUsedWithWater ? (1u << MATUSAGE_Water) : 0;
+	UsageFlags |= bUsedWithHairStrands ? (1u << MATUSAGE_HairStrands) : 0;
+	UsageFlags |= bUsedWithLidarPointCloud ? (1u << MATUSAGE_LidarPointCloud) : 0;
+	UsageFlags |= bUsedWithVirtualHeightfieldMesh ? (1u << MATUSAGE_VirtualHeightfieldMesh) : 0;
+	UsageFlags |= bUsedWithNanite ? (1u << MATUSAGE_Nanite) : 0;
+	UsageFlags |= bUsedWithVoxels ? (1u << MATUSAGE_Voxels) : 0;
+	UsageFlags |= bUsedWithVolumetricCloud ? (1u << MATUSAGE_VolumetricCloud) : 0;
+	UsageFlags |= bUsedWithHeterogeneousVolumes ? (1u << MATUSAGE_HeterogeneousVolumes) : 0;
+	UsageFlags |= bUsedWithStaticMesh ? (1u << MATUSAGE_StaticMesh) : 0;
+	UsageFlags |= bUsedWithEditorCompositing ? (1u << MATUSAGE_EditorCompositing) : 0;
+	UsageFlags |= bUsedWithNeuralNetworks ? (1u << MATUSAGE_NeuralNetworks) : 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return UsageFlags;
+}
+
 bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 {
 	bool UsageValue = false;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	switch(Usage)
 	{
 		case MATUSAGE_SkeletalMesh: UsageValue = bUsedWithSkeletalMesh; break;
@@ -1626,8 +1664,11 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_VolumetricCloud: UsageValue = bUsedWithVolumetricCloud; break;
 		case MATUSAGE_HeterogeneousVolumes: UsageValue = bUsedWithHeterogeneousVolumes; break;
 		case MATUSAGE_StaticMesh: UsageValue = bUsedWithStaticMesh; break;
+		case MATUSAGE_EditorCompositing: UsageValue = bUsedWithEditorCompositing; break;
+		case MATUSAGE_NeuralNetworks: UsageValue = bUsedWithNeuralNetworks; break;
 		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return UsageValue;
 }
 
@@ -1797,6 +1838,7 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 	bool bOldValue = GetUsageByFlag(Usage);
 	MarkUsageFlagDirty(Usage, bOldValue, NewValue);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	switch(Usage)
 	{
 		case MATUSAGE_SkeletalMesh:
@@ -1891,156 +1933,29 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		{
 			bUsedWithStaticMesh = NewValue; break;
 		}
+		case MATUSAGE_EditorCompositing:
+		{
+			bUsedWithEditorCompositing = NewValue; break;
+		}
+		case MATUSAGE_NeuralNetworks:
+		{
+			bUsedWithNeuralNetworks = NewValue; break;
+		}
 		default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
-#if WITH_EDITOR
-	FEditorSupportDelegates::MaterialUsageFlagsChanged.Broadcast(this, Usage);
-#endif
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-
-FString UMaterial::GetUsageName(EMaterialUsage Usage) const
+bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 {
-	FString UsageName;
-	switch(Usage)
-	{
-		case MATUSAGE_SkeletalMesh: UsageName = TEXT("bUsedWithSkeletalMesh"); break;
-		case MATUSAGE_ParticleSprites: UsageName = TEXT("bUsedWithParticleSprites"); break;
-		case MATUSAGE_BeamTrails: UsageName = TEXT("bUsedWithBeamTrails"); break;
-		case MATUSAGE_MeshParticles: UsageName = TEXT("bUsedWithMeshParticles"); break;
-		case MATUSAGE_NiagaraSprites: UsageName = TEXT("bUsedWithNiagaraSprites"); break;
-		case MATUSAGE_NiagaraRibbons: UsageName = TEXT("bUsedWithNiagaraRibbons"); break;
-		case MATUSAGE_NiagaraMeshParticles: UsageName = TEXT("bUsedWithNiagaraMeshParticles"); break;
-		case MATUSAGE_StaticLighting: UsageName = TEXT("bUsedWithStaticLighting"); break;
-		case MATUSAGE_MorphTargets: UsageName = TEXT("bUsedWithMorphTargets"); break;
-		case MATUSAGE_SplineMesh: UsageName = TEXT("bUsedWithSplineMeshes"); break;
-		case MATUSAGE_InstancedStaticMeshes: UsageName = TEXT("bUsedWithInstancedStaticMeshes"); break;
-		case MATUSAGE_GeometryCollections: UsageName = TEXT("bUsedWithGeometryCollections"); break;
-		case MATUSAGE_Clothing: UsageName = TEXT("bUsedWithClothing"); break;
-		case MATUSAGE_GeometryCache: UsageName = TEXT("bUsedWithGeometryCache"); break;
-		case MATUSAGE_Water: UsageName = TEXT("bUsedWithWater"); break;
-		case MATUSAGE_HairStrands: UsageName = TEXT("bUsedWithHairStrands"); break;
-		case MATUSAGE_LidarPointCloud: UsageName = TEXT("bUsedWithLidarPointCloud"); break;
-		case MATUSAGE_VirtualHeightfieldMesh: UsageName = TEXT("bUsedWithVirtualHeightfieldMesh"); break;
-		case MATUSAGE_Nanite: UsageName = TEXT("bUsedWithNanite"); break;
-		case MATUSAGE_Voxels: UsageName = TEXT("bUsedWithVoxels"); break;
-		case MATUSAGE_VolumetricCloud: UsageName = TEXT("bUsedWithVolumetricCloud"); break;
-		case MATUSAGE_HeterogeneousVolumes: UsageName = TEXT("bUsedWithHeterogeneousVolumes"); break;
-		case MATUSAGE_StaticMesh: UsageName = TEXT("bUsedWithStaticMesh"); break;
-		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
-	};
-	return UsageName;
-}
-
-
-bool UMaterial::CheckMaterialUsage(EMaterialUsage Usage)
-{
-	check(IsInGameThread());
-	bool bNeedsRecompile = false;
-	return SetMaterialUsage(bNeedsRecompile, Usage);
-}
-
-bool UMaterial::CheckMaterialUsage_Concurrent(EMaterialUsage Usage) const 
-{
-	const uint32 UsageFlagBit = (1u << (uint32)Usage);
-
-	bool bUsageSetSuccessfully = false;
-	if (NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, Usage))
-	{
-		if (IsInGameThread())
-		{
-			bUsageSetSuccessfully = const_cast<UMaterial*>(this)->CheckMaterialUsage(Usage);
-		}	
-		else
-		{
-			const uint32 PrevCacheMissMask = std::atomic_fetch_or(&UsageFlagCacheMiss, UsageFlagBit);
-			if ((PrevCacheMissMask & UsageFlagBit) == 0u)
-			{
-				struct FCallSMU
-				{
-					UMaterial* Material;
-					EMaterialUsage Usage;
-
-					FCallSMU(UMaterial* InMaterial, EMaterialUsage InUsage)
-						: Material(InMaterial)
-						, Usage(InUsage)
-					{
-					}
-
-					void Task()
-					{
-						Material->CheckMaterialUsage(Usage);
-					}
-				};
-				UE_LOG(LogMaterial, Log, TEXT("Had to pass SMU back to game thread. Please fix material usage flag %s on %s"), *GetUsageName(Usage), *GetPathNameSafe(this));
-
-				TSharedRef<FCallSMU, ESPMode::ThreadSafe> CallSMU = MakeShareable(new FCallSMU(const_cast<UMaterial*>(this), Usage));
-
-				DECLARE_CYCLE_STAT(TEXT("FSimpleDelegateGraphTask.CheckMaterialUsage"),
-					STAT_FSimpleDelegateGraphTask_CheckMaterialUsage,
-					STATGROUP_TaskGraphTasks);
-
-				FSimpleDelegateGraphTask::CreateAndDispatchWhenReady(
-					FSimpleDelegateGraphTask::FDelegate::CreateThreadSafeSP(CallSMU, &FCallSMU::Task),
-					GET_STATID(STAT_FSimpleDelegateGraphTask_CheckMaterialUsage), NULL, ENamedThreads::GameThread_Local
-				);
-			}
-		}
-	}
-	else if ((UsageFlagCacheMiss.load(std::memory_order_relaxed) & UsageFlagBit) != 0u)
-	{
-		std::atomic_fetch_and(&UsageFlagCacheMiss, ~UsageFlagBit);
-	}
-
-	return bUsageSetSuccessfully;
-}
-
-bool UMaterial::NeedsSetMaterialUsage_Concurrent(bool &bOutHasUsage, EMaterialUsage Usage) const
-{
-	bOutHasUsage = true;
-	// Material usage is only relevant for materials that can be applied onto a mesh / use with different vertex factories.
-	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume)
-	{
-		bOutHasUsage = false;
-		return false;
-	}
-	// Check that the material has been flagged for use with the given usage flag.
-	if(!GetUsageByFlag(Usage) && !bUsedAsSpecialEngineMaterial)
-	{
-		uint32 UsageFlagBit = (1 << (uint32)Usage);
-		if ((UsageFlagWarnings & UsageFlagBit) == 0)
-		{
-			// This will be overwritten later by SetMaterialUsage, since we are saying that it needs to be called with the return value
-			bOutHasUsage = false;
-			return true;
-		}
-		else
-		{
-			// We have already warned about this, so we aren't going to warn or compile or set anything this time
-			bOutHasUsage = false;
-			return false;
-		}
-	}
-	return false;
-}
-
-bool UMaterial::SetMaterialUsage(bool &bNeedsRecompile, EMaterialUsage Usage, UMaterialInterface* MaterialInstance)
-{
-	bNeedsRecompile = false;
-
 	// Material usage is only relevant for materials that can be applied onto a mesh / use with different vertex factories.
 	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume)
 	{
 		return false;
 	}
 
-	auto GetPathNameOfAssetNeedingUsage = [MaterialInstance, this]() -> FString
-	{
-		return MaterialInstance ? MaterialInstance->GetPathName() : GetPathName();
-	};
-
 	// Check that the material has been flagged for use with the given usage flag.
-	if(!GetUsageByFlag(Usage) && !bUsedAsSpecialEngineMaterial)
+	if (!GetUsageByFlag(Usage) && !bUsedAsSpecialEngineMaterial)
 	{
 		// For materials which do not have their bUsedWith____ correctly set the DefaultMaterial<type> should be used in game
 		// Leaving this GIsEditor ensures that in game on PC will not look different than on the Consoles as we will not be compiling shaders on the fly
@@ -2051,29 +1966,30 @@ bool UMaterial::SetMaterialUsage(bool &bNeedsRecompile, EMaterialUsage Usage, UM
 #if WITH_EDITOR
 		bIsGame = bIsGame || (GEditor && GEditor->IsPlayingSessionInEditor());
 #endif
-		if( GIsEditor && !bIsGame && bAutomaticallySetUsageInEditor )
+		if (GIsEditor && !bIsGame && bAutomaticallySetUsageInEditor)
 		{
 			check(IsInGameThread());
 			//Do not warn the user during automation testing
 			if (!GIsAutomationTesting)
 			{
-				UE_LOG(LogMaterial, Display, TEXT("Material %s needed to have new flag set %s !"), *GetPathNameOfAssetNeedingUsage(), *GetUsageName(Usage));
+				UE_LOG(LogMaterial, Display, TEXT("Material %s needed to set usage flag %s"), *GetPathName(), *GetUsageName(Usage));
 			}
 
 			// Open a material update context so this material can be modified safely.
-			FMaterialUpdateContext UpdateContext(
-				// We need to sync with the rendering thread but don't reregister components
-				// because SetMaterialUsage may be called during registration!
-				FMaterialUpdateContext::EOptions::SyncWithRenderingThread
+			{
+				FMaterialUpdateContext UpdateContext(
+					// We need to sync with the rendering thread but don't reregister components
+					// because SetMaterialUsage may be called during registration!
+					FMaterialUpdateContext::EOptions::SyncWithRenderingThread
 				);
-			UpdateContext.AddMaterial(this);
+				UpdateContext.AddMaterial(this);
 
-			// If the flag is missing in the editor, set it, and recompile shaders.
-			SetUsageByFlag(Usage, true);
-			bNeedsRecompile = true;
+				// If the flag is missing in the editor, set it, and recompile shaders.
+				SetUsageByFlag(Usage, true);
 
-			// Compile and force the Id to be regenerated, since we changed the material in a way that changes compilation
-			CacheResourceShadersForRendering(true);
+				// Compile and force the Id to be regenerated, since we changed the material in a way that changes compilation
+				CacheResourceShadersForRendering(true);
+			}
 
 			// Mark the package dirty so that hopefully it will be saved with the new usage flag.
 			// This is important because the only way an artist can fix an infinite 'compile on load' scenario is by saving with the new usage flag
@@ -2082,7 +1998,7 @@ bool UMaterial::SetMaterialUsage(bool &bNeedsRecompile, EMaterialUsage Usage, UM
 #if WITH_EDITOR
 				// The package could not be marked as dirty as we're loading content in the editor. Add a Map Check error to notify the user.
 				FFormatNamedArguments Arguments;
-				Arguments.Add(TEXT("Material"), FText::FromString(GetPathNameOfAssetNeedingUsage()));
+				Arguments.Add(TEXT("Material"), FText::FromString(GetPathName()));
 				Arguments.Add(TEXT("Usage"), FText::FromString(*GetUsageName(Usage)));
 				FMessageLog("MapCheck").Warning()
 					->AddToken(FUObjectToken::Create(this))
@@ -2091,19 +2007,24 @@ bool UMaterial::SetMaterialUsage(bool &bNeedsRecompile, EMaterialUsage Usage, UM
 				FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
 #endif
 			}
+
+#if WITH_EDITOR
+			// Notify any open material editors.
+			FEditorSupportDelegates::MaterialUsageFlagsChanged.Broadcast(this, Usage);
+#endif
 		}
 		else
 		{
-			uint32 UsageFlagBit = (1 << (uint32)Usage);
+			const uint32 UsageFlagBit = (1u << Usage);
 			if ((UsageFlagWarnings & UsageFlagBit) == 0)
 			{
-				UE_LOG(LogMaterial, Warning, TEXT("Material %s missing %s=True! Default Material will be used in game."), *GetPathNameOfAssetNeedingUsage(), *GetUsageName(Usage));
-				
+				UE_LOG(LogMaterial, Warning, TEXT("Material %s missing usage flag %s! Default Material will be used in game."), *GetPathName(), *GetUsageName(Usage));
+
 				if (bAutomaticallySetUsageInEditor)
 				{
 					UE_LOG(LogMaterial, Warning, TEXT("     The material will recompile every editor launch until resaved."));
 				}
-				#if WITH_EDITOR
+#if WITH_EDITOR
 				else if (GEditor && !GEditor->IsPlaySessionInProgress())
 				{
 					// Temporarily Turn off the toast to avoid spam which can result in GPU crashes from too many swap chains from being created.
@@ -2117,7 +2038,7 @@ bool UMaterial::SetMaterialUsage(bool &bNeedsRecompile, EMaterialUsage Usage, UM
 					// Give the user feedback as to why they are seeing the default material
 					//FSlateNotificationManager::Get().AddNotification(Info);
 				}
-				#endif
+#endif
 
 				UsageFlagWarnings |= UsageFlagBit;
 			}
@@ -3174,7 +3095,9 @@ void UMaterial::Serialize(FArchive& Ar)
 		Ar << bForceNaniteUsage;
 		if (Ar.IsLoading() && bForceNaniteUsage)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			bUsedWithNanite = true;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 	
@@ -4645,6 +4568,7 @@ void UMaterial::PostLoad()
 #if WITH_EDITORONLY_DATA
 	if (MaterialDomain == MD_Volume && UE5MainVer < FUE5MainStreamObjectVersion::MaterialHasIsUsedWithVolumetricCloudFlag)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bUsedWithVolumetricCloud = HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionCloudSampleAttribute>()
 								|| HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVolumetricAdvancedMaterialOutput>()
 								|| HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVolumetricAdvancedMaterialInput>();
@@ -4653,6 +4577,7 @@ void UMaterial::PostLoad()
 			static FGuid BackwardsCompatibilityUsedWithVolumetricCloudConversionGuid(TEXT("6F6336BF-D377-4FA5-9887-A7457BE6DE92"));
 			ReleaseResourcesAndMutateDDCKey(BackwardsCompatibilityUsedWithVolumetricCloudConversionGuid);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 
@@ -5166,7 +5091,9 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, StencilCompare) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, StencilRefValue) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, NeuralProfileId) ||
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bUsedWithNeuralNetworks)
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			)
 		{
 			return MaterialDomain == MD_PostProcess;
@@ -5203,7 +5130,9 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 			return bSubstrateEnabled && MaterialDomain == MD_Surface;
 		}
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bUsedWithStaticMesh))
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Don't bother to allow changes on DeferredDecal or Volume, they have shaders mixed into LocalVertexFactory which are needed
 			return MaterialDomain == MD_Surface || MaterialDomain == MD_UI || MaterialDomain == MD_PostProcess || MaterialDomain == MD_LightFunction;
@@ -7224,8 +7153,10 @@ bool UMaterial::ShouldForcePlanePreview()
 		MaterialThumbnailInfo = USceneThumbnailInfoWithPrimitive::StaticClass()->GetDefaultObject<USceneThumbnailInfoWithPrimitive>();
 	}
 	// UI and particle sprite material thumbnails always get a 2D plane centered at the camera which is a better representation of the what the material will look like
-	const bool bUsedWithNiagara = bUsedWithNiagaraSprites || bUsedWithNiagaraRibbons || bUsedWithNiagaraMeshParticles; 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bUsedWithNiagara = bUsedWithNiagaraSprites || bUsedWithNiagaraRibbons || bUsedWithNiagaraMeshParticles;
 	return Super::ShouldForcePlanePreview() || IsUIMaterial() || (bUsedWithParticleSprites && !MaterialThumbnailInfo->bUserModifiedShape) || (bUsedWithNiagara && !MaterialThumbnailInfo->bUserModifiedShape);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UMaterial::NotifyCompilationFinished(UMaterialInterface* Material)

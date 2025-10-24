@@ -68,32 +68,60 @@ struct FMaterialInsights;
 
 typedef TArray<FMaterialResource*> FMaterialResourceDeferredDeletionArray;
 
+/** Enumeration of material usage types. */
 UENUM(BlueprintType)
 enum EMaterialUsage : int
 {
+	/** Indicates that the material and its instances can be used with skeletal meshes. */
 	MATUSAGE_SkeletalMesh,
+	/** Indicates that the material and its instances can be used with particle sprites. */
 	MATUSAGE_ParticleSprites,
+	/** Indicates that the material and its instances can be used with beam trails. */
 	MATUSAGE_BeamTrails,
+	/** Indicates that the material and its instances can be used with mesh particles. */
 	MATUSAGE_MeshParticles,
+	/** Indicates that the material and its instances can be used with static lighting. */
 	MATUSAGE_StaticLighting,
+	/** Indicates that the material and its instances can be used with morph targets. */
 	MATUSAGE_MorphTargets,
+	/** Indicates that the material and its instances can be used with spline meshes. */
 	MATUSAGE_SplineMesh,
+	/** Indicates that the material and its instances can be used with instanced static meshes. */
 	MATUSAGE_InstancedStaticMeshes,
+	/** Indicates that the material and its instances can be use with geometry collections. */
 	MATUSAGE_GeometryCollections,
+	/** Indicates that the material and its instances can be used with clothing. */
 	MATUSAGE_Clothing,
+	/** Indicates that the material and its instances can be used with Niagara sprites. */
 	MATUSAGE_NiagaraSprites,
+	/** Indicates that the material and its instances can be used with Niagara ribbons. */
 	MATUSAGE_NiagaraRibbons,
+	/** Indicates that the material and its instances can be used with Niagara meshes. */
 	MATUSAGE_NiagaraMeshParticles,
+	/** Indicates that the material and its instances can be use with geometry caches. */
 	MATUSAGE_GeometryCache,
+	/** Indicates that the material and its instances can be use with water. */
 	MATUSAGE_Water,
+	/** Indicates that the material and its instances can be use with hair strands. */
 	MATUSAGE_HairStrands,
+	/** Indicates that the material and its instances can be use with LiDAR Point Clouds. */
 	MATUSAGE_LidarPointCloud,
+	/** Indicates that the material and its instances can be used with Virtual Heightfield Mesh. (Deprecated). */
 	MATUSAGE_VirtualHeightfieldMesh,
+	/** Indicates that the material and its instances can be used with Nanite meshes. */
 	MATUSAGE_Nanite,
+	/** Indicates that the material and its instances can be used with Nanite voxel meshes. */
 	MATUSAGE_Voxels,
+	/** Indicates that the material and its instances with volumetric cloud. Without that flag, it can only be used on volumetric fog. */
 	MATUSAGE_VolumetricCloud,
+	/** Indicates that the material and its instances with heterogeneous volumes. Without that flag, it can only be used on volumetric fog. */
 	MATUSAGE_HeterogeneousVolumes,
+	/** Indicates that the material and its instances can be used on static meshes. */
 	MATUSAGE_StaticMesh,
+	/** Indicates that the material and its instances can be used with editor compositing. */
+	MATUSAGE_EditorCompositing,
+	/** Indicates that the material and its instances can be used with neural network engine. */
+	MATUSAGE_NeuralNetworks,
 
 	MATUSAGE_MAX,
 };
@@ -598,18 +626,40 @@ public:
 	virtual void SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, EShaderPlatform InShaderPlatform) PURE_VIRTUAL(UMaterialInterface::SetNumericParameterDefault, return;);
 	virtual void ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform) PURE_VIRTUAL(UMaterialInterface::ClearNumericParameterDefault, return;);
 
+	/** @return the name of the given usage flag. */
+	ENGINE_API static FString GetUsageName(EMaterialUsage Usage);
+
+	/** Returns the bit mask of all usage flags for this material. */
+	virtual uint32 GetUsageFlags() const PURE_VIRTUAL(UMaterialInterface::GetUsageFlags, return 0;);
+
+	/** @return true if this material can be used with the given usage flag. */
+	virtual bool GetUsageByFlag(EMaterialUsage Usage) const PURE_VIRTUAL(UMaterialInterface::GetUsageByFlag, return false;);
+
+	/** 
+	 * Set the usage flag on this material. 
+	 * @return true if the material can be used for rendering with the given flag.
+     */
+	virtual bool SetMaterialUsage(EMaterialUsage Usage) PURE_VIRTUAL(UMaterialInterface::SetMaterialUsage, return false;);
+
 	/**
 	 * Checks if the material can be used with the given usage flag.  
-	 * If the flag isn't set in the editor, it will be set and the material will be recompiled with it.
-	 * @param Usage - The usage flag to check
-	 * @return bool - true if the material can be used for rendering with the given type.
+	 * In the editor, if the flag isn't set, it will be set and the material will be recompiled with it.
+	 * @return true if the material can be used for rendering with the given flag.
 	 */
-	virtual bool CheckMaterialUsage(const EMaterialUsage Usage) PURE_VIRTUAL(UMaterialInterface::CheckMaterialUsage,return false;);
-	/**
-	 * Same as above but is valid to call from any thread. In the editor, this might spin and stall for a shader compile
-	 */
-	virtual bool CheckMaterialUsage_Concurrent(const EMaterialUsage Usage) const PURE_VIRTUAL(UMaterialInterface::CheckMaterialUsage,return false;);
+	ENGINE_API bool CheckMaterialUsage(EMaterialUsage Usage);
 
+	/** 
+	 * Same as CheckMaterialUsage() but is valid to call from any thread. In the editor, this might spin and stall for a shader compile. 
+	 * @return true if the material can be used for rendering with the given flag.
+	 */
+	ENGINE_API bool CheckMaterialUsage_Concurrent(EMaterialUsage Usage) const;
+
+	/**
+	 * Tests to see if this material needs a usage flag update.
+	 * @return true if we need to call SetMaterialUsage.
+	 */
+	ENGINE_API bool NeedsSetMaterialUsage_Concurrent(bool &bOutHasUsage, EMaterialUsage Usage) const;
+	
 	/**
 	 * Get the static permutation resource if the instance has one
 	 * @return - the appropriate FMaterialResource if one exists, otherwise NULL
@@ -1310,7 +1360,13 @@ protected:
 	 */
 	TUniquePtr<FMaterialCachedExpressionData> CachedExpressionData;
 
+	/** Bitfield to track which usage flags have triggered warnings so that we only warn once per usage. */
+	uint32 UsageFlagWarnings = 0;
+
 private:
+	/** Bitfield to track game thread dispatch of usage flag checks. */
+	mutable std::atomic<uint32> UsageFlagCacheMiss { 0u };
+
 	/**
 	 * Post loads all default materials.
 	 */

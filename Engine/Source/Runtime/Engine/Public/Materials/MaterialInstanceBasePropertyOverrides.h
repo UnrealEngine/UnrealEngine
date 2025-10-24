@@ -73,6 +73,10 @@ struct FMaterialInstanceBasePropertyOverrides
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bOverride_CompatibleWithLumenCardSharing : 1;
 
+	/** Bitmask of usage flags override states. */
+	UPROPERTY(EditAnywhere, Category = Material)
+	uint32 bOverride_UsageFlags;
+
 	/** Indicates that the material should be rendered without backface culling and the normal should be flipped for backfaces. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_TwoSided"))
 	uint8 TwoSided : 1;
@@ -132,6 +136,10 @@ struct FMaterialInstanceBasePropertyOverrides
 	/** The maximum World Position Offset distance. Zero means no maximum. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_MaxWorldPositionOffsetDisplacement", ClampMin=0.0f, NoSpinbox = true))
 	float MaxWorldPositionOffsetDisplacement;
+
+	/** Bitmask of usage flags. */
+	UPROPERTY(EditAnywhere, Category = Material)
+	uint32 UsageFlags;
 
 	ENGINE_API FMaterialInstanceBasePropertyOverrides();
 

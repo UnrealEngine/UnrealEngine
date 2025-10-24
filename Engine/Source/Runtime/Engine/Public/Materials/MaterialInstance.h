@@ -704,8 +704,8 @@ class UMaterialInstance : public UMaterialInterface
 	uint8 bCompatibleWithLumenCardSharing : 1;
 protected:
 	uint8 bLoadedCachedData : 1;
-public:
 
+public:
 	TEnumAsByte<EBlendMode> BlendMode;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
@@ -716,6 +716,13 @@ public:
 
 	FMaterialShadingModelField ShadingModels;
 
+private:
+	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). */
+	mutable bool bResourceCreated = false;
+	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
+	mutable bool bCachingUniformExpressions = false;
+
+public:
 	//Cached copies of the base property overrides or the value from the parent to avoid traversing the parent chain for each access.
 	float OpacityMaskClipValue;
 
@@ -724,6 +731,10 @@ public:
 
 	float MaxWorldPositionOffsetDisplacement;
 
+protected:
+	uint32 UsageFlags = 0;
+
+public:
 	inline bool GetReentrantFlag(bool bIsInGameThread = IsInGameThread()) const
 	{
 #if WITH_EDITOR
@@ -861,12 +872,6 @@ private:
 	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
 #endif
 
-	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). */
-	mutable bool bResourceCreated = false;
-
-	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
-	mutable bool bCachingUniformExpressions = false;
-	
 #if WITH_EDITOR
 	struct FTextureParameterOverride
 	{
@@ -909,8 +914,9 @@ public:
 	virtual ENGINE_API void OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel) override;
 	virtual ENGINE_API void SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value,EShaderPlatform InShaderPlatform) override;
 	virtual ENGINE_API void ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform) override;
-	virtual ENGINE_API bool CheckMaterialUsage(const EMaterialUsage Usage) override;
-	virtual ENGINE_API bool CheckMaterialUsage_Concurrent(const EMaterialUsage Usage) const override;
+	virtual ENGINE_API uint32 GetUsageFlags() const override;
+	virtual ENGINE_API bool GetUsageByFlag(const EMaterialUsage Usage) const override;
+	virtual ENGINE_API bool SetMaterialUsage(EMaterialUsage Usage) override;
 	virtual ENGINE_API bool GetMaterialLayers(FMaterialLayersFunctions& OutLayers, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const override;
 	virtual ENGINE_API bool IsDependent(UMaterialInterface* TestDependency) override;
 	virtual ENGINE_API bool IsDependent_Concurrent(UMaterialInterface* TestDependency, TMicRecursionGuard RecursionGuard) override;
@@ -1180,6 +1186,9 @@ protected:
 	 * Updates parameter names on the material instance, returns true if parameters have changed.
 	 */
 	bool UpdateParameters();
+
+	/** Directly set the usage flags. Should only be called from within SetMaterialUsage(). */
+	void SetUsageByFlag(EMaterialUsage Usage, bool NewValue);
 
 	ENGINE_API bool SetParentInternal(class UMaterialInterface* NewParent, bool RecacheShaders);
 

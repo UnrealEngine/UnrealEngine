@@ -656,7 +656,7 @@ bool UMaterialEditingLibrary::SetMaterialUsage(UMaterial* Material, EMaterialUsa
 	bNeedsRecompile = false;
 	if (Material)
 	{
-		bResult = Material->SetMaterialUsage(bNeedsRecompile, Usage);
+		bResult = Material->SetMaterialUsage(Usage);
 	}
 	return bResult;
 }

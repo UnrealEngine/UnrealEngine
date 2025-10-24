@@ -798,8 +798,7 @@ UMaterialInterface* UnFbx::FFbxImporter::CreateUnrealMaterial(const FbxSurfaceMa
 
 			if(bForSkeletalMesh)
 			{
-				bool bNeedsRecompile = false;
-				UnrealMaterial->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_SkeletalMesh);
+				UnrealMaterial->SetUsageByFlag(MATUSAGE_SkeletalMesh, true);
 			}
 
 			// Set the dirty flag so this package will get saved later

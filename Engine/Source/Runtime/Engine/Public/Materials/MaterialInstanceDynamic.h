@@ -221,6 +221,9 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	ENGINE_API virtual FDisplacementFadeRange GetDisplacementFadeRange() const override;
 	ENGINE_API virtual float GetMaxWorldPositionOffsetDisplacement() const override;
 	ENGINE_API virtual bool HasPixelAnimation() const override;
+	ENGINE_API virtual uint32 GetUsageFlags() const override;
+	ENGINE_API virtual bool GetUsageByFlag(EMaterialUsage Usage) const override;
+	ENGINE_API virtual bool SetMaterialUsage(EMaterialUsage Usage) override;
 
 	/**
 	 * In order to remap to the correct texture streaming data, we must keep track of each texture renamed.

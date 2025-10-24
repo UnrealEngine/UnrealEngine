@@ -159,11 +159,10 @@ namespace UsdSkelRootTranslatorImpl
 
 				if (Material)
 				{
-					bool bNeedsRecompile = false;
-					Material->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_SkeletalMesh);
+					Material->SetMaterialUsage(MATUSAGE_SkeletalMesh);
 					if (bSkeletalMeshHasMorphTargets)
 					{
-						Material->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_MorphTargets);
+						Material->SetMaterialUsage(MATUSAGE_MorphTargets);
 					}
 				}
 

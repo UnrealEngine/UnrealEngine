@@ -1672,7 +1672,6 @@ bool FMaterialResource::IsWireframe() const { return Material->Wireframe; }
 bool FMaterialResource::IsUIMaterial() const { return Material->MaterialDomain == MD_UI; }
 bool FMaterialResource::IsPostProcessMaterial() const { return Material->MaterialDomain == MD_PostProcess; }
 bool FMaterialResource::IsLightFunction() const { return Material->MaterialDomain == MD_LightFunction; }
-bool FMaterialResource::IsUsedWithEditorCompositing() const { return Material->bUsedWithEditorCompositing; }
 bool FMaterialResource::IsDeferredDecal() const { return Material->MaterialDomain == MD_DeferredDecal; }
 bool FMaterialResource::IsVolumetricPrimitive() const { return Material->MaterialDomain == MD_Volume; }
 bool FMaterialResource::IsSpecialEngineMaterial() const { return Material->bUsedAsSpecialEngineMaterial; }
@@ -1695,39 +1694,48 @@ FString FMaterialResource::GetDebugName() const
 	return GetBaseMaterialPathName();
 }
 
+bool FMaterialResource::IsUsedWithEditorCompositing() const
+{
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_EditorCompositing) : Material->GetUsageByFlag(MATUSAGE_EditorCompositing);
+}
+
 bool FMaterialResource::IsUsedWithSkeletalMesh() const
 {
-	return Material->bUsedWithSkeletalMesh;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_SkeletalMesh) : Material->GetUsageByFlag(MATUSAGE_SkeletalMesh);
 }
 
 bool FMaterialResource::IsUsedWithGeometryCache() const
 {
-	return Material->bUsedWithGeometryCache;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_GeometryCache) : Material->GetUsageByFlag(MATUSAGE_GeometryCache);
 }
 
 bool FMaterialResource::IsUsedWithWater() const
 {
-	return Material->bUsedWithWater;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_Water) : Material->GetUsageByFlag(MATUSAGE_Water);
 }
 
 bool FMaterialResource::IsUsedWithHairStrands() const
 {
-	return Material->bUsedWithHairStrands;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_HairStrands) : Material->GetUsageByFlag(MATUSAGE_HairStrands);
 }
 
 bool FMaterialResource::IsUsedWithLidarPointCloud() const
 {
-	return Material->bUsedWithLidarPointCloud;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_LidarPointCloud) : Material->GetUsageByFlag(MATUSAGE_LidarPointCloud);
 }
 
 bool FMaterialResource::IsUsedWithVirtualHeightfieldMesh() const
 {
-	return Material->bUsedWithVirtualHeightfieldMesh;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_VirtualHeightfieldMesh) : Material->GetUsageByFlag(MATUSAGE_VirtualHeightfieldMesh);
 }
 
 bool FMaterialResource::IsUsedWithNeuralNetworks() const
 {
-	return Material->bUsedWithNeuralNetworks && Material->IsPostProcessMaterial();
+	if (!Material->IsPostProcessMaterial())
+	{
+		return false;
+	}
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_NeuralNetworks) : Material->GetUsageByFlag(MATUSAGE_NeuralNetworks);
 }
 
 bool FMaterialResource::IsUsedWithLandscape() const
@@ -1737,72 +1745,75 @@ bool FMaterialResource::IsUsedWithLandscape() const
 
 bool FMaterialResource::IsUsedWithParticleSystem() const
 {
-	return Material->bUsedWithParticleSprites || Material->bUsedWithBeamTrails;
+	return MaterialInstance 
+		? MaterialInstance->GetUsageByFlag(MATUSAGE_ParticleSprites) || MaterialInstance->GetUsageByFlag(MATUSAGE_BeamTrails)
+		: Material->GetUsageByFlag(MATUSAGE_ParticleSprites) || Material->GetUsageByFlag(MATUSAGE_BeamTrails);
 }
 
 bool FMaterialResource::IsUsedWithParticleSprites() const
 {
-	return Material->bUsedWithParticleSprites;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_ParticleSprites) : Material->GetUsageByFlag(MATUSAGE_ParticleSprites);
 }
 
 bool FMaterialResource::IsUsedWithBeamTrails() const
 {
-	return Material->bUsedWithBeamTrails;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_BeamTrails) : Material->GetUsageByFlag(MATUSAGE_BeamTrails);
 }
 
 bool FMaterialResource::IsUsedWithMeshParticles() const
 {
-	return Material->bUsedWithMeshParticles;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_MeshParticles) : Material->GetUsageByFlag(MATUSAGE_MeshParticles);
 }
 
 bool FMaterialResource::IsUsedWithNiagaraSprites() const
 {
-	return Material->bUsedWithNiagaraSprites;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_NiagaraSprites) : Material->GetUsageByFlag(MATUSAGE_NiagaraSprites);
 }
 
 bool FMaterialResource::IsUsedWithNiagaraRibbons() const
 {
-	return Material->bUsedWithNiagaraRibbons;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_NiagaraRibbons) : Material->GetUsageByFlag(MATUSAGE_NiagaraRibbons);
 }
 
 bool FMaterialResource::IsUsedWithNiagaraMeshParticles() const
 {
-	return Material->bUsedWithNiagaraMeshParticles;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_NiagaraMeshParticles) : Material->GetUsageByFlag(MATUSAGE_NiagaraMeshParticles);
 }
 
 bool FMaterialResource::IsUsedWithStaticLighting() const
 {
-	return Material->bUsedWithStaticLighting;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_StaticLighting) : Material->GetUsageByFlag(MATUSAGE_StaticLighting);
 }
 
 bool FMaterialResource::IsUsedWithMorphTargets() const
 {
-	return Material->bUsedWithMorphTargets;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_MorphTargets) : Material->GetUsageByFlag(MATUSAGE_MorphTargets);
 }
 
 bool FMaterialResource::IsUsedWithSplineMeshes() const
 {
-	return Material->bUsedWithSplineMeshes;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_SplineMesh) : Material->GetUsageByFlag(MATUSAGE_SplineMesh);
 }
 
 bool FMaterialResource::IsUsedWithInstancedStaticMeshes() const
 {
-	return Material->bUsedWithInstancedStaticMeshes;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes) : Material->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
 }
 
 bool FMaterialResource::IsUsedWithGeometryCollections() const
 {
-	return Material->bUsedWithGeometryCollections;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_GeometryCollections) : Material->GetUsageByFlag(MATUSAGE_GeometryCollections);
 }
 
 bool FMaterialResource::IsUsedWithAPEXCloth() const
 {
-	return Material->bUsedWithClothing;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_Clothing) : Material->GetUsageByFlag(MATUSAGE_Clothing);
 }
 
 bool FMaterialResource::IsUsedWithNanite() const
 {
-	if (Material->bUsedWithNanite)
+	const bool bUsedWithNanite = MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_Nanite) : Material->GetUsageByFlag(MATUSAGE_Nanite);
+	if (bUsedWithNanite)
 	{
 		return true;
 	}
@@ -1818,7 +1829,7 @@ bool FMaterialResource::IsUsedWithNanite() const
 		bool bIsCookedMaterial = (ShaderMap && ShaderMap->GetShaderMapId().IsCookedId());
 		if (bIsCookedMaterial)
 		{
-			return Material->bUsedWithNanite;
+			return Material->GetUsageByFlag(MATUSAGE_Nanite);
 		}
 
 		return true;
@@ -1829,22 +1840,22 @@ bool FMaterialResource::IsUsedWithNanite() const
 
 bool FMaterialResource::IsUsedWithVoxels() const
 {
-	return Material->bUsedWithVoxels;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_Voxels) : Material->GetUsageByFlag(MATUSAGE_Voxels);
 }
 
 bool FMaterialResource::IsUsedWithVolumetricCloud() const
 {
-	return Material->bUsedWithVolumetricCloud;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_VolumetricCloud) : Material->GetUsageByFlag(MATUSAGE_VolumetricCloud);
 }
 
 bool FMaterialResource::IsUsedWithHeterogeneousVolumes() const
 {
-	return Material->bUsedWithHeterogeneousVolumes;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_HeterogeneousVolumes) : Material->GetUsageByFlag(MATUSAGE_HeterogeneousVolumes);
 }
 
 bool FMaterialResource::IsUsedWithStaticMesh() const
 {
-	return Material->bUsedWithStaticMesh;
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_StaticMesh) : Material->GetUsageByFlag(MATUSAGE_StaticMesh);
 }
 
 bool FMaterialResource::SamplesMaterialCache() const
@@ -4413,7 +4424,7 @@ FString FMaterialResource::GetMaterialUsageDescription() const
 			{
 				BaseDescription += FString(",");
 			}
-			BaseDescription += Material->GetUsageName((EMaterialUsage)MaterialUsageIndex);
+			BaseDescription += UMaterialInterface::GetUsageName((EMaterialUsage)MaterialUsageIndex);
 			bFirst = false;
 		}
 	}
@@ -5277,6 +5288,7 @@ FMaterialInstanceBasePropertyOverrides::FMaterialInstanceBasePropertyOverrides()
 	,bOverride_DisplacementFadeRange(false)
 	,bOverride_MaxWorldPositionOffsetDisplacement(false)
 	,bOverride_CompatibleWithLumenCardSharing(false)
+	,bOverride_UsageFlags(0)
 	,TwoSided(0)
 	,bIsThinSurface(false)
 	,DitheredLODTransition(0)
@@ -5292,6 +5304,7 @@ FMaterialInstanceBasePropertyOverrides::FMaterialInstanceBasePropertyOverrides()
 	,DisplacementScaling()
 	,DisplacementFadeRange()
 	,MaxWorldPositionOffsetDisplacement(0.0f)
+	,UsageFlags(0)
 {
 }
 
@@ -5312,6 +5325,7 @@ bool FMaterialInstanceBasePropertyOverrides::operator==(const FMaterialInstanceB
 		bOverride_DisplacementFadeRange == Other.bOverride_DisplacementFadeRange &&
 		bOverride_MaxWorldPositionOffsetDisplacement == Other.bOverride_MaxWorldPositionOffsetDisplacement &&
 		bOverride_CompatibleWithLumenCardSharing == Other.bOverride_CompatibleWithLumenCardSharing &&
+		bOverride_UsageFlags == Other.bOverride_UsageFlags &&
 		OpacityMaskClipValue == Other.OpacityMaskClipValue &&
 		BlendMode == Other.BlendMode &&
 		TwoSided == Other.TwoSided &&
@@ -5326,7 +5340,8 @@ bool FMaterialInstanceBasePropertyOverrides::operator==(const FMaterialInstanceB
 		bEnableDisplacementFade == Other.bEnableDisplacementFade &&
 		DisplacementFadeRange == Other.DisplacementFadeRange &&
 		bCompatibleWithLumenCardSharing == Other.bCompatibleWithLumenCardSharing &&
-		MaxWorldPositionOffsetDisplacement == Other.MaxWorldPositionOffsetDisplacement;
+		MaxWorldPositionOffsetDisplacement == Other.MaxWorldPositionOffsetDisplacement &&
+		UsageFlags == Other.UsageFlags;
 }
 
 bool FMaterialInstanceBasePropertyOverrides::operator!=(const FMaterialInstanceBasePropertyOverrides& Other)const
@@ -6106,7 +6121,7 @@ void FinalCompileValidation(
 	{
 		OutErrors.Add(TEXT("Volume materials must use an Additive blend mode."));
 	}
-	if (Domain == MD_Volume && Material->bUsedWithSkeletalMesh)
+	if (Domain == MD_Volume && Material->GetUsageByFlag(MATUSAGE_SkeletalMesh))
 	{
 		OutErrors.Add(TEXT("Volume materials are not compatible with skinned meshes: they are voxelised as boxes anyway. Please disable UsedWithSkeletalMesh on the material."));
 	}

@@ -907,7 +907,7 @@ void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, 
 		}
 
 		bool bOutHasUsage = false;
-		BaseMaterial->NeedsSetMaterialUsage_Concurrent(bOutHasUsage, Usage);
+		Material->NeedsSetMaterialUsage_Concurrent(bOutHasUsage, Usage);
 		if (bOutHasUsage == false)
 		{
 			AppendToString(FailedUsageNames, Material->GetName());

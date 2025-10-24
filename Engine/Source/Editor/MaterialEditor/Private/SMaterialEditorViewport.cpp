@@ -837,11 +837,7 @@ void SMaterialEditor3DPreviewViewport::OnSetPreviewMeshFromSelection()
 					if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(TestAsset))
 					{
 						// Special case handling for skeletal meshes, sets the material to be usable with them
-						if (MaterialInterface->GetMaterial())
-						{
-							bool bNeedsRecompile = false;
-							MaterialInterface->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_SkeletalMesh);
-						}
+						MaterialInterface->SetMaterialUsage(MATUSAGE_SkeletalMesh);
 					}
 
 					SetPreviewAsset(TestAsset);

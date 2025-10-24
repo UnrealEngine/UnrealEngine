@@ -46,8 +46,7 @@ void UDMMaterialPropertyDisplacement::GenerateExpressions(const TSharedRef<FDMMa
 	{
 		if (UMaterial* GeneratedMaterial = InBuildState->GetDynamicMaterial())
 		{
-			// Set this to true if we have a displacement channel.
-			GeneratedMaterial->bUsedWithNanite = true;
+			GeneratedMaterial->SetUsageByFlag(MATUSAGE_Nanite, true);
 		}
 	}
 }
