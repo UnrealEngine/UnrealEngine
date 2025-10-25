@@ -141,7 +141,7 @@ namespace uba
 		virtual ~StorageImpl();
 
 		bool LoadCasTable(bool logStats = true, bool alwaysCheckAllFiles = false, bool* outWasTerminated = nullptr);
-		bool CheckCasContent();
+		bool CheckCasContent(Vector<TString>* badFiles = nullptr);
 		bool CheckFileTable(const tchar* searchPath);
 		const tchar* GetTempPath();
 
@@ -212,6 +212,9 @@ namespace uba
 		void TraverseAllCasFiles(const Function<void(const CasKey& key, u64 size)>& func, bool allowParallel = false);
 		bool CheckAllCasFiles(u64 checkContentOfFilesNewerThanTime = ~u64(0));
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
+		
+		struct DeleteRec { CasEntry& casEntry; u64 size; };
+		void DeleteBatch(const Vector<DeleteRec>& toDelete);
 
 		static MutexHandle GetExclusiveAccess(Logger& logger, const StringView& rootDir, bool reportError);
 		bool DeleteIsRunningFile();

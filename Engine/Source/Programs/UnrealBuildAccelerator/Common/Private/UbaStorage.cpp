@@ -244,9 +244,7 @@ namespace uba
 		UBA_ASSERT(!m_newestAccessed || !m_newestAccessed->prevAccessed);
 		UBA_ASSERT(!m_oldestAccessed || !m_oldestAccessed->nextAccessed);
 
-		struct Rec { CasEntry& casEntry; u64 size; };
-
-		List<Vector<Rec>> toDelete;
+		List<Vector<DeleteRec>> toDelete;
 
 		{
 			//TrackHintScope ths(*TrackWorkScope::GetActiveScope(), TCV("DetachCasEntries"));
@@ -271,8 +269,8 @@ namespace uba
 				}
 
 				UBA_ASSERT(ce.key != CasKeyZero);
-				Vector<Rec>& deleteBatch = (toDelete.empty() || toDelete.back().size() == m_deleteCasBatchSize) ? toDelete.emplace_back() : toDelete.back();
-				deleteBatch.push_back({*it, ce.size});
+				Vector<DeleteRec>& deleteBatch = (toDelete.empty() || toDelete.back().size() == m_deleteCasBatchSize) ? toDelete.emplace_back() : toDelete.back();
+				deleteBatch.emplace_back(*it, ce.size);
 
 				if (m_trackedDeletes)
 					m_trackedDeletes->insert(ce.key);
@@ -298,42 +296,10 @@ namespace uba
 		}
 		lock.Leave();
 
-		static auto deleteBatch = [](StorageImpl& storage, const Vector<Rec>& toDelete)
-			{
-				for (const Rec& rec : toDelete)
-				{
-					StringBuffer<> casFile;
-					storage.StorageImpl::GetCasFileName(casFile, rec.casEntry.key);
-
-					if (!DeleteFileW(casFile.data))
-					{
-						u32 error = GetLastError();
-						if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
-						{
-							storage.m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
-							rec.casEntry.exists = true;
-							rec.casEntry.size = rec.size;
-							rec.casEntry.internalLock.Leave();
-
-							// TODO: Should this instead set some overflow
-							/*
-							SCOPED_FUTEX(m_accessLock, lock);
-							m_casEvictedBytes -= rec.size;
-							--m_casEvictedCount;
-							m_casTotalBytes += rec.size;
-							AttachEntry(&rec.casEntry); // TODO: This should be re-added in the end
-							*/
-							continue;
-						}
-					}
-
-					//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
-
-					rec.casEntry.verified = true; // Verified to be deleted
-
-					rec.casEntry.internalLock.Leave();
-				}
-			};
+#if 0//!PLATFORM_WINDOWS
+		for (auto& batch : toDelete)
+			DeleteBatch(batch);
+#else
 
 		// TODO: Defer deletes can cause deadlocks if all active jobs are sitting on locks of the cas that is being deleted
 		// .. since they are now in a locked state but queued... need to make a solution for this
@@ -342,14 +308,52 @@ namespace uba
 		if (deferDeletes)
 		{
 			for (auto& batch : toDelete)
-				m_workManager.AddWork([toDelete = std::move(batch), this](const WorkContext&) { deleteBatch(*this, toDelete); }, 1, TC("DeleteCasFiles"));
+				m_workManager.AddWork([toDelete = std::move(batch), this](const WorkContext&) { DeleteBatch(toDelete); }, 1, TC("DeleteCasFiles"));
 		}
 		else
 		{
 			m_workManager.ParallelFor(u32(toDelete.size()), toDelete, [this](const WorkContext&, auto& it)
 				{
-					deleteBatch(*this, *it);
-				}, TCV("DeleteCasFiles"));
+					DeleteBatch(*it);
+				}, TCV("DeleteCasFiles"), WorkPriority_High);
+		}
+#endif
+	}
+
+	void StorageImpl::DeleteBatch(const Vector<DeleteRec>& toDelete)
+	{
+		for (const DeleteRec& rec : toDelete)
+		{
+			StringBuffer<> casFile;
+			StorageImpl::GetCasFileName(casFile, rec.casEntry.key);
+
+			if (!DeleteFileW(casFile.data))
+			{
+				u32 error = GetLastError();
+				if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+				{
+					m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
+					rec.casEntry.exists = true;
+					rec.casEntry.size = rec.size;
+					rec.casEntry.internalLock.Leave();
+
+					// TODO: Should this instead set some overflow
+					/*
+					SCOPED_FUTEX(m_accessLock, lock);
+					m_casEvictedBytes -= rec.size;
+					--m_casEvictedCount;
+					m_casTotalBytes += rec.size;
+					AttachEntry(&rec.casEntry); // TODO: This should be re-added in the end
+					*/
+					continue;
+				}
+			}
+
+			//m_logger.Warning(TC("Evicted %s due to overflow"), casFile.data);
+
+			rec.casEntry.verified = true; // Verified to be deleted
+
+			rec.casEntry.internalLock.Leave();
 		}
 	}
 
@@ -1388,7 +1392,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::CheckCasContent()
+	bool StorageImpl::CheckCasContent(Vector<TString>* badFiles)
 	{
 		StringBuffer<> casRoot;
 		casRoot.Append(m_rootDir.data, m_rootDir.count - 1);
@@ -1435,6 +1439,8 @@ namespace uba
 								++errorCount;
 								if (lastWritten > newestWrittenError)
 									newestWrittenError = lastWritten;
+								if (badFiles)
+									badFiles->push_back(filePath);
 							});
 
 						CasKey checkedKey = EmptyFileKey;
@@ -1467,7 +1473,7 @@ namespace uba
 							return;
 						}
 						m_logger.Error(TC("Cas key and content mismatch for key %s (expected %s) (%s ago)"), CasKeyString(casKey).str, CasKeyString(checkedKey).str, timeStr.data);
-						
+
 					}, 1, TC("CheckCasContent"));
 			});
 		m_logger.Info(TC("Validating %u entries..."), entryCount);

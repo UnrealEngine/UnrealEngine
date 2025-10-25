@@ -81,8 +81,8 @@ namespace uba
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
 		logger.Info(TC("   -config=<file>          Config file that contains options for various systems"));
 		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs"));
-		logger.Info(TC("   -checkcas               Check so all cas entries are correct"));
-		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored"));
+		logger.Info(TC("   -checkcas               Check so all cas entries are correct. Combine with -deleteCas to delete bad ones"));
+		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored. if bad entries it is enough to delete 'casdb' file"));
 		logger.Info(TC("   -checkcloud             Check if we are inside cloud and output information about cloud"));
 		logger.Info(TC("   -deletecas              Deletes the casdb"));
 		logger.Info(TC("   -getcas                 Will print hash of application"));
@@ -595,18 +595,6 @@ namespace uba
 				logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
 		bool exit = false;
-		if (deleteCas)
-		{
-			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/DelCas"));
-			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter, workManager)).DeleteAllCas();
-			for (u32 i=0; i!=agentCount; ++i)
-			{
-				StringBuffer<> clientRootDir;
-				clientRootDir.Append(g_rootDir).Append("Agent").AppendValue(i);
-				StorageImpl(StorageCreateInfo(clientRootDir.data, logWriter, workManager)).DeleteAllCas();
-			}
-			exit = true;
-		}
 
 		if (!addCas.empty())
 		{
@@ -628,8 +616,30 @@ namespace uba
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
-			if (!storage.CheckCasContent())
+			Vector<TString> badFiles;
+			if (!storage.CheckCasContent(&badFiles))
 				return false;
+
+			if (deleteCas)
+			{
+				for (auto& badFile : badFiles)
+					DeleteFileW(badFile.c_str());
+				deleteCas = false;
+			}
+
+			exit = true;
+		}
+
+		if (deleteCas)
+		{
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/DelCas"));
+			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter, workManager)).DeleteAllCas();
+			for (u32 i=0; i!=agentCount; ++i)
+			{
+				StringBuffer<> clientRootDir;
+				clientRootDir.Append(g_rootDir).Append("Agent").AppendValue(i);
+				StorageImpl(StorageCreateInfo(clientRootDir.data, logWriter, workManager)).DeleteAllCas();
+			}
 			exit = true;
 		}
 
