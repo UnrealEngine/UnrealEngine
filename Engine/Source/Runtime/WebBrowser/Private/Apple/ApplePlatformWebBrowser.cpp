@@ -168,17 +168,12 @@ class SAppleWebBrowserWidget : public SViewport
 		{
 			UIView* View = [IOSAppDelegate GetDelegate].IOSView;
 			CGFloat ContentScaleFactor = View.contentScaleFactor;
-				
-			FVector2D PosVector2D = WindowPos * ContentScaleFactor;
 			
-			WindowPos /= ContentScaleFactor;
-			WindowSize /= ContentScaleFactor;
+			NewFrame.size.width = FMath::RoundToInt(WindowSize.X / ContentScaleFactor);
+			NewFrame.size.height = FMath::RoundToInt(WindowSize.Y / ContentScaleFactor);
 			
-			NewFrame.size.width = WindowSize.X;
-			NewFrame.size.height = WindowSize.Y;
-			
-			NewFrame.origin.x = WindowPos.X;
-			NewFrame.origin.y = WindowPos.Y;
+			NewFrame.origin.x = FMath::RoundToInt(WindowPos.X / ContentScaleFactor);
+			NewFrame.origin.y = FMath::RoundToInt(WindowPos.Y / ContentScaleFactor);
 		}
 #endif
 
