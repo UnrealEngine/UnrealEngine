@@ -29,7 +29,7 @@ public:
 protected:
 
 	UE_API TSharedRef<SWidget> GenerateDeviceProxyListWidget(TSharedPtr<ITargetDeviceProxy> DeviceProxy) const;
-	UE_API void OnDeviceProxySelectionChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo);
+	UE_API void OnDeviceProxySelectionChangedChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo);
 	UE_API const FSlateBrush* GetSelectedDeviceProxyBrush() const;
 	UE_API FText GetSelectedDeviceProxyName() const;
 

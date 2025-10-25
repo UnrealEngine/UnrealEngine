@@ -36,7 +36,7 @@ void SCustomLaunchDeviceCombo::Construct(const FArguments& InArgs)
 			SAssignNew(DeviceProxyComboBox, SComboBox<TSharedPtr<ITargetDeviceProxy>>)
 			.OptionsSource(&DeviceProxyList)
 			.OnGenerateWidget(this, &SCustomLaunchDeviceCombo::GenerateDeviceProxyListWidget)
-			.OnSelectionChanged( this, &SCustomLaunchDeviceCombo::OnDeviceProxySelectionChanged)
+			.OnSelectionChanged( this, &SCustomLaunchDeviceCombo::OnDeviceProxySelectionChangedChanged )
 			[
 				SNew(SHorizontalBox)
 					
@@ -150,17 +150,21 @@ FText SCustomLaunchDeviceCombo::GetSelectedDeviceProxyName() const
 	return LOCTEXT("NoDevice", "(no device)");
 }
 
-void SCustomLaunchDeviceCombo::OnDeviceProxySelectionChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo)
-{
-	TArray<FString> DeviceIDs;
 
-	if (DeviceProxy != nullptr)
-	{
-		FString DeviceID = DeviceProxy->GetTargetDeviceId(NAME_None);
-		DeviceIDs.Add(DeviceID);
-	}
+
+
+
+
+void SCustomLaunchDeviceCombo::OnDeviceProxySelectionChangedChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo)
+{
+	FString DeviceID = DeviceProxy->GetTargetDeviceId(NAME_None);
+
+	TArray<FString> DeviceIDs;
+	DeviceIDs.Add( DeviceID );
 
 	OnSelectionChanged.ExecuteIfBound(DeviceIDs);
 }
+
+
 
 #undef LOCTEXT_NAMESPACE
