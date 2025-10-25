@@ -45,9 +45,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Include All Project Plugin Content"))
 	bool bAddProjectPluginPaths;
 
-	/** Map of UMaterial assets to validation descriptions. */
-	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayThumbnail = False, HidePinAssetPicker = True))
-	TMap<TSoftObjectPtr<UMaterial>, FMaterialValidationDesc> Materials;
+	/** Map of UMaterial asset paths to validation descriptions. Paths are FString to avoid references to the actual assets which would need managing on asset delete etc. */
+	UPROPERTY(VisibleAnywhere, Category = Material, meta = (DisplayThumbnail = False, HidePinAssetPicker = True))
+	TMap<FString, FMaterialValidationDesc> Materials;
 
 	/** Remove all Material assets that cannot be found on disk. */
 	UFUNCTION(CallInEditor, Category = Actions, meta = (DisplayName = "Remove Missing Materials"))
