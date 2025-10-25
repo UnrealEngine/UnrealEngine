@@ -152,6 +152,8 @@ void GatherMainCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID,
 	uint2 GroupId : SV_GroupID) 
 {
+	ResolvedView = ResolveView();
+
 	float4 Debug = 0;
 
 	// Get output's UVs.

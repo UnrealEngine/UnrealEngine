@@ -126,6 +126,8 @@ void CocFlattenMainCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID,
 	uint GroupIndex : SV_GroupIndex)
 {
+	ResolvedView = ResolveView();
+
 	FCocTileSample TileSample;
 
 	#if DIM_DO_COC_GATHER4

@@ -692,6 +692,8 @@ void RecombineMainCS(
 	uint2 GroupThreadId : SV_GroupThreadID,
 	uint GroupThreadIndex : SV_GroupIndex) 
 {
+	ResolvedView = ResolveView();
+
 	float4 Debug = 0;
 
 	// Setup input parameters.

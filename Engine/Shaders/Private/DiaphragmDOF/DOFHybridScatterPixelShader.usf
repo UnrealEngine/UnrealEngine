@@ -117,6 +117,8 @@ void ScatterMainPS(
 	in float4 SvPosition : SV_Position,
 	out float4 OutColor : SV_Target0) 
 {
+	ResolvedView = ResolveView();
+
 	OutColor = 0;
 
 	const float2 BokehCenter0 = BokehCenterScreenAndClipPos.xy;

@@ -32,6 +32,8 @@ RWTexture2D<float>	OutDownsampledGatherInput_SeparateCoc;
 [numthreads(DEFAULT_GROUP_BORDER_SIZE, DEFAULT_GROUP_BORDER_SIZE, 1)]
 void DownsampleCS(uint2 DispatchThreadId : SV_DispatchThreadID) 
 {
+	ResolvedView = ResolveView();
+
 	// Compute scene buffer uv, but carefully to handle view size % 2 == 1,
 	// because this pass is running at half resolution.
 	float2 BufferUV = (2.0 * (DispatchThreadId + 0.5)) * GatherInputSize.zw;

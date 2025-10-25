@@ -308,6 +308,8 @@ void ReduceCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex) 
 {
+	ResolvedView = ResolveView();
+
 	// Init LDS.
 	#if (DIM_HYBRID_SCATTER_FGD || DIM_HYBRID_SCATTER_BGD) && SCATTER_ALLOC_METHOD == SCATTER_ALLOC_METHOD_ATOMIC
 	{

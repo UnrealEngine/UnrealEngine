@@ -83,6 +83,8 @@ void ScatterMainVS(
 #endif
 	out float4 OutPosition : SV_POSITION)
 {
+	ResolvedView = ResolveView();
+
 	#if SCATTERING_GROUP_PACKING
 		// Number scattering group that can be packed per instance.
 		const uint ScatteringGroupPerInstance = VERTEX_SHADER_INVOCATION_TARGET / VERTEX_SHADER_INVOCATION_PER_SCATTERING_GROUP;

@@ -45,6 +45,8 @@ RWTexture2D<float4>	TileOutput_Background;
 [numthreads(DEFAULT_GROUP_BORDER_SIZE, DEFAULT_GROUP_BORDER_SIZE, 1)]
 void CocDilateMainCS(uint2 DispatchThreadId : SV_DispatchThreadID) 
 {
+	ResolvedView = ResolveView();
+
 	const uint CocTileLayout = COC_TILE_LAYOUT_FGD_SEP_BGD;
 	const uint Radius = DIM_DILATE_RADIUS;
 
