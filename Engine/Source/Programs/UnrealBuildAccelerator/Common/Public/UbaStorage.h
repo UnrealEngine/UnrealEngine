@@ -114,7 +114,7 @@ namespace uba
 		bool writeToDisk = true;
 		bool keepTransientDataMapped = true;	// Will keep the transient data mapped in instead of doing map/unmap everytime we access it
 		bool allowDeleteVerified = false;
-		bool allowDeferredDeletes = false;
+		bool allowDeferredDeletes = true;
 		MutexHandle exclusiveMutex = InvalidMutexHandle; // Set this to hand over pre-exclusive access to storage. Storage will release mutex on shutdown
 		u8 casCompressor = 0;
 		u8 casCompressionLevel = 0;
@@ -212,10 +212,8 @@ namespace uba
 		void TraverseAllCasFiles(const Function<void(const CasKey& key, u64 size)>& func, bool allowParallel = false);
 		bool CheckAllCasFiles(u64 checkContentOfFilesNewerThanTime = ~u64(0));
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
+		void DeleteOldestCasEntries();
 		
-		struct DeleteRec { CasEntry& casEntry; u64 size; };
-		void DeleteBatch(const Vector<DeleteRec>& toDelete);
-
 		static MutexHandle GetExclusiveAccess(Logger& logger, const StringView& rootDir, bool reportError);
 		bool DeleteIsRunningFile();
 		bool TouchIsRunningFile();
@@ -295,6 +293,7 @@ namespace uba
 		CasEntry* m_newestAccessed = nullptr;
 		CasEntry* m_oldestAccessed = nullptr;
 		u64 m_casTotalBytes = 0;
+		u64 m_casQueuedDeleteBytes = 0;
 		u64 m_casMaxBytes = 0;
 		u64 m_casCapacityBytes = 0;
 		u64 m_casEvictedBytes = 0;
