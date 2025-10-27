@@ -257,7 +257,7 @@ FGuid FKPIRegistry::DeclareKPIValue( const FKPIValue& Value )
 	return FGuid();
 }
 
-bool FKPIRegistry::DeclareKPIHint(FGuid Id, const FText& HintMessage, const FText& HintURL)
+bool FKPIRegistry::DeclareKPIHint(FGuid Id, const FText& HintMessage, const FString& DocumentationLink)
 {
 	if (Values.Find(Id) != nullptr)
 	{
@@ -265,7 +265,7 @@ bool FKPIRegistry::DeclareKPIHint(FGuid Id, const FText& HintMessage, const FTex
 
 		NewKPIHint.Id = Id;
 		NewKPIHint.Message = HintMessage;
-		NewKPIHint.URL = HintURL;
+		NewKPIHint.DocumentationLink = DocumentationLink;
 
 		FKPIHint* KPIHint = Hints.Find(Id);
 

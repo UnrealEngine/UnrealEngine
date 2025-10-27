@@ -107,7 +107,7 @@ class FKPIHint
 public:
 	FGuid			Id;
 	FText			Message;
-	FText			URL;
+	FString			DocumentationLink;
 };
 
 typedef TMap<FGuid, FKPIHint> FKPIHints;
@@ -118,7 +118,7 @@ public:
 
 	FGuid							DeclareKPIValue(const FName Category, const FText DisplayCategory, const FName Name, const FText DisplayName, float InitialValue, TOptional<float> ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type);
 	FGuid							DeclareKPIValue(const FKPIValue& Value);
-	bool							DeclareKPIHint(FGuid Id, const FText& HintMessage, const FText& HintURL);
+	bool							DeclareKPIHint(FGuid Id, const FText& HintMessage, const FString& DocumentationLink = FString());
 
 	bool							SetKPIValue(FGuid Id, float CurrentValue);
 	bool							SetKPIThreshold(FGuid Id, float ThresholdValue);

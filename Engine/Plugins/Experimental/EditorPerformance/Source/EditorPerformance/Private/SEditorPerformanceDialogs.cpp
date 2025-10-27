@@ -21,6 +21,7 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "EditorPerformanceModule.h"
 #include "Modules/ModuleManager.h"
+#include "IDocumentation.h"
 #include "ISettingsModule.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "SEnumCombo.h"
@@ -197,7 +198,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetHintGridPanel()
 
 			Row++;
 
-			if (!KPIHint.URL.IsEmpty())
+			if (!KPIHint.DocumentationLink.IsEmpty())
 			{
 				Panel->AddSlot(0, Row)
 					.HAlign(HAlign_Left)
@@ -205,8 +206,8 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetHintGridPanel()
 					[
 						SNew(SHyperlink)
 							.Text(LOCTEXT("HintLinkName", "Further Help & Documentation"))
-							.ToolTipText_Lambda([=]() { return FText::FromString(*KPIHint.URL.ToString()); })
-							.OnNavigate_Lambda([=]() { FPlatformProcess::LaunchURL(*KPIHint.URL.ToString(), nullptr, nullptr); })
+							.ToolTipText(FText::FromString(*KPIHint.DocumentationLink))
+							.OnNavigate_Lambda([KPIHint]() { IDocumentation::Get()->Open(KPIHint.DocumentationLink); })
 					];
 
 				Row++;
