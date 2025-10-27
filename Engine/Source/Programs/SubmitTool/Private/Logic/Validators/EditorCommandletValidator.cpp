@@ -154,7 +154,7 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSourceControlS
 		const FString& PluginsAdditionalArgs = GetEnableDisablePluginArguments(SubProjectFiles.Value);
 		if (!PluginsAdditionalArgs.IsEmpty())
 		{
-			EditorParams.EditorArguments.Append(TEXT(" ") + PluginsAdditionalArgs);
+			EditorParams.EditorArguments.Append(PluginsAdditionalArgs);
 		}
 
 		EditorParams.EditorArguments.Append(TEXT(" -ValkyrieProject=") + SubProjectFiles.Key);
@@ -219,46 +219,32 @@ FString FEditorCommandletValidator::GetEnableDisablePluginArguments(const TArray
 		}
 	}
 
-	TStringBuilder<256> PluginsToEnable;
-	TStringBuilder<256> PluginsToDisable;
+	const FEditorCommandletValidatorDefinition* TypedDefinition = GetTypedDefinition<FEditorCommandletValidatorDefinition>();
+	TArray<FString> PluginsToEnable = TypedDefinition->EnablePlugins;
+	TArray<FString> PluginsToDisable = TypedDefinition->DisablePlugins;
 
 	for (const TPair<FSourceControlStateRef, int8>& Balance : AddRemoveBalance)
 	{
 		if (Balance.Value > 0)
 		{
-			if (PluginsToEnable.Len() > 0)
-			{
-				PluginsToEnable.Append(TEXT(","));
-			}
-
-			PluginsToEnable.Append(FPaths::GetBaseFilename(Balance.Key->GetFilename()));
+			PluginsToEnable.Add(FPaths::GetBaseFilename(Balance.Key->GetFilename()));
 		}
 		else if (Balance.Value < 0)
 		{
-			if (PluginsToDisable.Len() > 0)
-			{
-				PluginsToDisable.Append(TEXT(","));
-			}
-
-			PluginsToDisable.Append(FPaths::GetBaseFilename(Balance.Key->GetFilename()));
+			PluginsToDisable.Add(FPaths::GetBaseFilename(Balance.Key->GetFilename()));
 		}
 	}
 
 	FString CommandlineExtraArgs;
 
-	if (PluginsToDisable.Len() > 0)
+	if (PluginsToDisable.Num() > 0)
 	{
-		CommandlineExtraArgs.Append(FString::Printf(TEXT("-DisablePlugins=%s"), PluginsToDisable.ToString()));
+		CommandlineExtraArgs.Append(FString::Printf(TEXT(" -DisablePlugins=%s"), *FString::Join(PluginsToDisable, TEXT(","))));
 	}
 
-	if (PluginsToEnable.Len() > 0)
+	if (PluginsToEnable.Num() > 0)
 	{
-		if (CommandlineExtraArgs.Len() != 0)
-		{
-			CommandlineExtraArgs.Append(FString::Printf(TEXT(" "), PluginsToDisable.ToString()));
-		}
-
-		CommandlineExtraArgs.Append(FString::Printf(TEXT("-EnablePlugins=%s"), PluginsToEnable.ToString()));
+		CommandlineExtraArgs.Append(FString::Printf(TEXT(" -EnablePlugins=%s"), *FString::Join(PluginsToEnable, TEXT(","))));
 	}
 
 	return CommandlineExtraArgs;

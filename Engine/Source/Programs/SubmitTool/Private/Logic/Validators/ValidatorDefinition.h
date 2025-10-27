@@ -499,4 +499,10 @@ struct FEditorCommandletValidatorDefinition : public FValidatorRunExecutableDefi
 
 	UPROPERTY()
 	FString EditorRecordsFile;
+
+	UPROPERTY()
+	TArray<FString> DisablePlugins;
+
+	UPROPERTY()
+	TArray<FString> EnablePlugins;
 };
