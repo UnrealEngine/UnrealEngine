@@ -7,6 +7,7 @@
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "ControlRig.h"
 #include "ControlRigAsset.h"
+#include "ModularRig.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigShapeNameList"
 
@@ -43,17 +44,17 @@ void FControlRigShapeNameList::CreateShapeLibraryListWidget(IDetailChildrenBuild
 		.ValueContent()
 		[
 			SAssignNew(ShapeNameListWidget, SRigVMGraphPinNameListValueWidget)
-				.OptionsSource(&ShapeNameList)
-				.OnGenerateWidget(this, &FControlRigShapeNameList::MakeShapeNameListItemWidget)
-				.OnSelectionChanged(this, &FControlRigShapeNameList::OnShapeNameListChanged)
-				.OnComboBoxOpening(this, &FControlRigShapeNameList::OnShapeNameListComboBox)
-				.InitiallySelectedItem(InitialSelected)
-				.Content()
-				[
-					SNew(STextBlock)
-						.Text(this, &FControlRigShapeNameList::GetShapeNameListText)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-				]
+			.OptionsSource(&ShapeNameList)
+			.OnGenerateWidget(this, &FControlRigShapeNameList::MakeShapeNameListItemWidget)
+			.OnSelectionChanged(this, &FControlRigShapeNameList::OnShapeNameListChanged)
+			.OnComboBoxOpening(this, &FControlRigShapeNameList::OnShapeNameListComboBox)
+			.InitiallySelectedItem(InitialSelected)
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(this, &FControlRigShapeNameList::GetShapeNameListText)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
 		];
 }
 
@@ -68,6 +69,16 @@ void FControlRigShapeNameList::GenerateShapeLibraryList(const UControlRig* Contr
 
 	const TMap<FString, FString>& LibraryNameMap = ControlRig->GetShapeLibraryNameMap();
 	TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries = ControlRig->GetShapeLibraries();
+
+	// If this is within a modular rig, also add the modular rig's shape libraries
+	if (const UModularRig* ModularRig = ControlRig->GetTypedOuter<UModularRig>())
+	{
+		for (const TSoftObjectPtr<UControlRigShapeLibrary>& ModularRigShapeLibrary : ModularRig->GetShapeLibraries())
+		{
+			ShapeLibraries.AddUnique(ModularRigShapeLibrary);
+		}
+	}
+
 	for (const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : ShapeLibraries)
 	{
 		if (ShapeLibrary.IsNull() || !ShapeLibrary.IsValid())

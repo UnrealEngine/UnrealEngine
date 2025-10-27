@@ -28,10 +28,18 @@ FControlRigShapeSettingsDetails::FControlRigShapeSettingsDetails()
 
 void FControlRigShapeSettingsDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
 {
+	InHeaderRow.NameContent()
+		[
+			InStructPropertyHandle->CreatePropertyNameWidget()
+		];
+}
+
+void FControlRigShapeSettingsDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InStructBuilder, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
+{
 	TArray<UObject*> Objects;
 	InStructPropertyHandle->GetOuterObjects(Objects);
 
-	ControlRigObjects.Reset();
+	TArray<TWeakObjectPtr<UControlRig>> ControlRigObjects;
 
 	// If one of the objects is either a Control Rig or a Control Rig Wrapper, we can generate the combo box for selection
 	// Else, a FName Text Box will be shown (the default property details)
@@ -51,14 +59,6 @@ void FControlRigShapeSettingsDetails::CustomizeHeader(TSharedRef<IPropertyHandle
 		}
 	}
 
-	InHeaderRow.NameContent()
-		[
-			InStructPropertyHandle->CreatePropertyNameWidget()
-		];
-}
-
-void FControlRigShapeSettingsDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InStructBuilder, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
-{
 	if (InStructPropertyHandle->IsValidHandle())
 	{
 		uint32 NumChildren = 0;
