@@ -653,7 +653,7 @@ namespace UnrealBuildTool
 
 			Arguments.Add($"-module-name {ModuleName}Swift");
 
-			if (CompileEnvironment.ForceIncludeFiles.Count() > 0)
+			if (CompileEnvironment.ForceIncludeFiles.Count > 0)
 			{
 				Arguments.Add($"-import-objc-header \"{NormalizeCommandLinePath(CompileEnvironment.ForceIncludeFiles.First(), rootPaths)}\"");
 			}
@@ -729,7 +729,7 @@ namespace UnrealBuildTool
 			CompileAction.bCanExecuteInUBA = false;
 
 
-			if (CompileEnvironment.ForceIncludeFiles.Count() > 0)
+			if (CompileEnvironment.ForceIncludeFiles.Count > 0)
 			{
 				FileItem OutputInteropHeader = GetBridgingHeader(ModuleName, OutputDir);
 

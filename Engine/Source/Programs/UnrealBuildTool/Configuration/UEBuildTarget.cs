@@ -4113,7 +4113,7 @@ namespace UnrealBuildTool
 						pluginGroups.Add(name, self);
 						pluginGroupDependencies.Add(name, dependencies);
 
-						Logger.LogInformation("{Name}: setup for merging with {NumDependencies} total dependencies", name, dependencies.Count());
+						Logger.LogInformation("{Name}: setup for merging with {NumDependencies} total dependencies", name, dependencies.Count);
 					}
 				}
 
@@ -4294,7 +4294,7 @@ namespace UnrealBuildTool
 									{
 										roots.Add(plugin.Name, newPath);
 									}
-									else if (path.Count() < roots[plugin.Name].Count())
+									else if (path.Count < roots[plugin.Name].Count)
 									{
 										roots[plugin.Name] = newPath;
 									}
