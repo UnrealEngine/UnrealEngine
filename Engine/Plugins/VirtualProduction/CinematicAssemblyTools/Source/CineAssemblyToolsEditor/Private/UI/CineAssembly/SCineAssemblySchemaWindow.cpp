@@ -9,6 +9,7 @@
 #include "CineAssemblySchemaFactory.h"
 #include "CineAssemblyToolsStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "ISequencerModule.h"
 #include "IStructureDetailsView.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
@@ -17,6 +18,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "SequencerSettings.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Styling/StyleColors.h"
 #include "UObject/Package.h"
@@ -105,6 +107,17 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 
 	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContent);
 	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContent);
+
+	// Create the Sequencer that will be displayed on the Timeline tab for editing the template sequence
+	FSequencerInitParams SequencerInitParams;
+	SequencerInitParams.RootSequence = SchemaToConfigure->TemplateSequence;
+	SequencerInitParams.bEditWithinLevelEditor = false;
+	SequencerInitParams.PlaybackContext.Bind(this, &SCineAssemblySchemaWindow::GetPlaybackContextForSequencer);
+
+	SequencerInitParams.ViewParams.UniqueName = TEXT("CineAssemblySchemaTemplateSequencer");
+	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = false;
+
+	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
@@ -277,6 +290,11 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 				.Text(LOCTEXT("HierarchyTab", "Content Hierarchy"))
 				.Icon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderClosed").GetIcon())
 				.HAlign(HAlign_Left)
+
+				+ SSegmentedControl<int32>::Slot(3)
+				.Text(LOCTEXT("TimelineTab", "Timeline Template"))
+				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Sequencer").GetIcon())
+				.HAlign(HAlign_Left)
 		];
 }
 
@@ -296,6 +314,11 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 		+ SWidgetSwitcher::Slot()
 		[
 			MakeHierarchyTabContent()
+		]
+
+		+ SWidgetSwitcher::Slot()
+		[
+			Sequencer->GetSequencerWidget()
 		];
 
 	return SNew(SVerticalBox)
@@ -1482,6 +1505,21 @@ void SCineAssemblySchemaWindow::UpdateAssetList()
 		SchemaToConfigure->Modify();
 		SchemaToConfigure->SubsequenceTemplates = Templates;
 	}
+}
+
+UObject* SCineAssemblySchemaWindow::GetPlaybackContextForSequencer() const
+{
+	UWorld* EditorWorld = nullptr;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::Editor)
+		{
+			EditorWorld = Context.World();
+			break;
+		}
+	}
+
+	return EditorWorld;
 }
 
 FReply SCineAssemblySchemaWindow::OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

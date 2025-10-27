@@ -6,6 +6,7 @@
 
 #include "CineAssemblySchema.h"
 #include "Input/DragAndDrop.h"
+#include "ISequencer.h"
 #include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Views/SListView.h"
@@ -272,6 +273,9 @@ private:
 	/** Update the list of assets to create from the current set in the tree view */
 	void UpdateAssetList();
 
+	/** Returns the current editor world to use as the playback context for the timeline template */
+	UObject* GetPlaybackContextForSequencer() const;
+
 	/** Cached content browser settings, used to restore defaults when closing the window */
 	bool bShowEngineContentCached = false;
 	bool bShowPluginContentCached = false;
@@ -312,4 +316,7 @@ private:
 
 	/** The mostly recently added tree item, used to allow the user to immediately rename the item after the tree view updates to show it */
 	TSharedPtr<FSchemaTreeItem> MostRecentlyAddedItem;
+
+	/** The sequencer used to display / edit the template sequence */
+	TSharedPtr<ISequencer> Sequencer;
 };

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/Texture2D.h"
+#include "LevelSequence.h"
 #include "Styling/SlateBrush.h"
 
 #include "CineAssemblySchema.generated.h"
@@ -118,7 +119,11 @@ public:
 	UPROPERTY()
 	TArray<FString> FoldersToCreate;
 
-	/** Template to use when creating the assembly as a starting point. */
+	/** Template sequence, owned and managed by the schema, to use when creating the assembly as a starting point.  */
+	UPROPERTY()
+	TObjectPtr<ULevelSequence> TemplateSequence;
+
+	/** Path to another level sequence asset to use as a template when creating the assembly as a starting point. */
 	UPROPERTY()
 	FSoftObjectPath Template;
 

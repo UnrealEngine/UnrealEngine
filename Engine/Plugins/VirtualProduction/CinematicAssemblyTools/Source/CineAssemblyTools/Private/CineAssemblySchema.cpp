@@ -5,9 +5,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Modules/ModuleManager.h"
+#include "MovieScene.h"
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
+#include "MovieSceneToolsProjectSettings.h"
 #endif
 
 const FName UCineAssemblySchema::SchemaGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, SchemaGuid);
@@ -37,6 +39,19 @@ void UCineAssemblySchema::PostInitProperties()
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_WasLoaded) && !SchemaGuid.IsValid())
 	{
 		SchemaGuid = FGuid::NewGuid();
+	}
+
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && (!TemplateSequence))
+	{
+		TemplateSequence = NewObject<ULevelSequence>(this);
+		TemplateSequence->Initialize();
+
+#if WITH_EDITOR
+		const UMovieSceneToolsProjectSettings* MovieSceneSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+
+		FFrameRate TickResolution = TemplateSequence->GetMovieScene()->GetTickResolution();
+		TemplateSequence->GetMovieScene()->SetPlaybackRange((MovieSceneSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
+#endif // WITH_EDITOR
 	}
 }
 

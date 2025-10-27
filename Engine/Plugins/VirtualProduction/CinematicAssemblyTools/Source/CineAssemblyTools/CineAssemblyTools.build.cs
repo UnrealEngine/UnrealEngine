@@ -27,6 +27,11 @@ namespace UnrealBuildTool.Rules
 					"UniversalObjectLocator"
 				}
 			);
+
+			if (Target.bBuildEditor == true)
+			{
+				PrivateDependencyModuleNames.Add("MovieSceneTools");
+			}
 		}
 	}
 }

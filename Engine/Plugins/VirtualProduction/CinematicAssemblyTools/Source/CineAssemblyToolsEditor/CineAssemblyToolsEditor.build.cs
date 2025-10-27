@@ -41,6 +41,7 @@ namespace UnrealBuildTool.Rules
 					"NamingTokensUI",
 					"Projects",
 					"PropertyEditor",
+					"Sequencer",
 					"SharedSettingsWidgets",
 					"Slate",
 					"SlateCore",

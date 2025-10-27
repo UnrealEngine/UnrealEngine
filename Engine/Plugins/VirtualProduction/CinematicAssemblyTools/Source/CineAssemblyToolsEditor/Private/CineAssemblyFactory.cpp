@@ -160,7 +160,13 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 		bool bBuiltFromTemplate = false;
 		if (const UCineAssemblySchema* Schema = ConfiguredAssembly->GetSchema())
 		{
-			if (ULevelSequence* Template = Cast<ULevelSequence>(Schema->Template.TryLoad()))
+			ULevelSequence* Template = Cast<ULevelSequence>(Schema->Template.TryLoad());
+			if (!Template)
+			{
+				Template = Schema->TemplateSequence;
+			}
+
+			if (Template)
 			{
 				ConfiguredAssembly->InitializeFromTemplate(Template);
 				// Confirm we have a valid MovieScene built.
