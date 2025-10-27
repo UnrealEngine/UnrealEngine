@@ -433,39 +433,58 @@ namespace UE::Mutable::Private
 		return pResult;
 	}
 
-	UE::Tasks::TTask<TSharedPtr<const FImage>> FSystem::GetImage(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip, int32 InImageLOD)
+	UE::Tasks::TTask<TSharedPtr<const FImage>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip, int32 InImageLOD)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
 
     	if (!ImageId)
     	{
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FImage>>(BlackImage());
+    		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
+			[]() -> TSharedPtr<const FImage>
+			{
+				return MakeShared<FImage>();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
     	}
-    	
+
+    	OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
+
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
-		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
-		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
-		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		
-		m_pD->WorkingMemoryManager.BeginRunnerThread();
-		
-		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
-		if (GetOpDataType(OpType) != EDataType::Image)
+    	EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+    	if (GetOpDataType(OpType) != EDataType::Image)
+    	{
+    		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
+			[]() -> TSharedPtr<const FImage>
+			{
+				return MakeShared<FImage>();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
+    	}
+
+    	struct FContext
+    	{
+    		TSharedPtr<CodeRunner> Runner;
+    	};
+    	TSharedRef<FContext> Context = MakeShared<FContext>();
+
+    	UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImage"),
+		[Context, SystemPrivate = m_pD, RootAddress, LiveInstance, MipsToSkip, InImageLOD]()
 		{
-			m_pD->WorkingMemoryManager.EndRunnerThread();
-			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-			
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FImage>>(BlackImage());
-		}
-		
-		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-				m_pD->Settings,
-				m_pD,
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
+			SystemPrivate->WorkingMemoryManager.BeginRunnerThread();
+
+			Context->Runner = CodeRunner::Create(
+				SystemPrivate->Settings,
+				SystemPrivate,
 				EExecutionStrategy::MinimizeMemory,
 				LiveInstance->Model,
 				LiveInstance->OldParameters.Get(),
@@ -473,36 +492,38 @@ namespace UE::Mutable::Private
 				MipsToSkip, InImageLOD,
 				FScheduledOp::EType::Full,
 				LiveInstance->ExternalResourceProvider);
-	
-		
-		constexpr bool bForceInlineExecution = false;
-		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
-
+				
+			constexpr bool bForceInlineExecution = false;
+			Context->Runner->StartRun(bForceInlineExecution);
+		},
+		UE::Tasks::Prerequisites(Prerequisite),
+		UE::Tasks::ETaskPriority::Inherit);
+    	
 		return UE::Tasks::Launch(TEXT("FSystem::GetImageResultTask"),
-				[SystemPrivate = m_pD, Runner, RootAddress, MipsToSkip]() -> TSharedPtr<const FImage>
-				{
-					TSharedPtr<const FImage> Result;
+		[Context, SystemPrivate = m_pD, RootAddress, MipsToSkip]() -> TSharedPtr<const FImage>
+		{
+			TSharedPtr<const FImage> Result;
 
-					SystemPrivate->bUnrecoverableError = Runner->bUnrecoverableError;
-					if (!Runner->bUnrecoverableError)
-					{
-						Result = SystemPrivate->WorkingMemoryManager.LoadImage(FCacheAddress(RootAddress, 0, MipsToSkip), true);
-					}
+			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
+			if (!Context->Runner->bUnrecoverableError)
+			{
+				Result = SystemPrivate->WorkingMemoryManager.LoadImage(FCacheAddress(RootAddress, 0, MipsToSkip), true);
+			}
 
-					if (!Result)
-					{
-						Result = MakeShared<UE::Mutable::Private::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
-					}
+			if (!Result)
+			{
+				Result = MakeShared<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+			}
 
-					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
-					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-					
-					return Result;
-				},
-				UE::Tasks::Prerequisites(RunnerCompletionEvent),
-				UE::Tasks::ETaskPriority::Inherit,
-				UE::Tasks::EExtendedTaskPriority::Inline);
+			SystemPrivate->WorkingMemoryManager.EndRunnerThread();
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+			
+			return Result;
+		},
+		UE::Tasks::Prerequisites(RunnerTask),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
 	}
 
 
@@ -565,8 +586,7 @@ namespace UE::Mutable::Private
 					LiveInstance->ExternalResourceProvider);
 			
 			constexpr bool bForceInlineExecution = true;
-			UE::Tasks::FTask CompletionEvent = Runner->StartRun(bForceInlineExecution);
-			check(CompletionEvent.IsCompleted());
+			Runner->StartRun(bForceInlineExecution);
 
 			Result = Runner->GetImageDescResult(RootAddress);
 
@@ -580,50 +600,67 @@ namespace UE::Mutable::Private
 	}
 
 
-	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(FInstance::FID instanceID, const FImageId& ImageId)
+	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FImageId& ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
 
 		if (!ImageId)
 		{
-			return UE::Tasks::MakeCompletedTask<FExtendedImageDesc>();
+			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
+			[]()
+			{
+				return FExtendedImageDesc();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 		
-		// Find the live instance
-		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
-		check(LiveInstance);
-		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
-		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
-
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
+		
+		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceID);
+		check(LiveInstance);
 
-		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
-		const UE::Mutable::Private::FProgram& Program = Model->GetPrivate()->Program;
-
-		// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
-		int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
-		if (VarValue != 0)
-		{
-			m_pD->WorkingMemoryManager.CurrentInstanceCache->ClearDescCache();
-		}
-
-		m_pD->WorkingMemoryManager.BeginRunnerThread();
-		UE::Mutable::Private::EOpType OpType = Program.GetOpType(RootAddress);
+		EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Image)
 		{
-			m_pD->WorkingMemoryManager.EndRunnerThread();
-			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-
-			return UE::Tasks::MakeCompletedTask<FExtendedImageDesc>(); 
+			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
+			[]()
+			{
+				return FExtendedImageDesc();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 
-		// GetImageDesc may call normal execution paths where meshes are computed.
-		int8 ExecutionOptions = 0;
-		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-				m_pD->Settings,
-				m_pD,
+		struct FContext
+		{
+			TSharedPtr<CodeRunner> Runner;
+		};
+		TSharedRef<FContext> Context = MakeShared<FContext>();
+		
+		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImageDesc"),
+		[Context, SystemPrivate = m_pD, LiveInstance, RootAddress]()
+		{
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
+				
+			// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
+			int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
+			if (VarValue != 0)
+			{
+				SystemPrivate->WorkingMemoryManager.CurrentInstanceCache->ClearDescCache();
+			}
+
+			SystemPrivate->WorkingMemoryManager.BeginRunnerThread();
+
+			// GetImageDesc may call normal execution paths where meshes are computed.
+			int8 ExecutionOptions = 0;
+			Context->Runner = CodeRunner::Create(
+				SystemPrivate->Settings,
+				SystemPrivate,
 				EExecutionStrategy::MinimizeMemory,
 				LiveInstance->Model,
 				LiveInstance->OldParameters.Get(),
@@ -633,24 +670,27 @@ namespace UE::Mutable::Private
 				0,
 				FScheduledOp::EType::ImageDesc,
 				LiveInstance->ExternalResourceProvider);
-		
-		constexpr bool bForceInlineExecution = false;
-		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
+
+			constexpr bool bForceInlineExecution = false;
+			Context->Runner->StartRun(bForceInlineExecution);
+		}, 
+		UE::Tasks::Prerequisites(Prerequisite),
+		UE::Tasks::ETaskPriority::Inherit);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetImageDescResultTask"),
-				[SystemPrivate = m_pD, Runner, RootAddress]() -> FExtendedImageDesc
-				{
-					FExtendedImageDesc Result = Runner->GetImageDescResult(RootAddress);
+		[Context, SystemPrivate = m_pD, RootAddress]() -> FExtendedImageDesc
+		{
+			FExtendedImageDesc Result = Context->Runner->GetImageDescResult(RootAddress);
 
-					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
-					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+			SystemPrivate->WorkingMemoryManager.EndRunnerThread();
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 
-					return Result;
-				},
-				UE::Tasks::Prerequisites(RunnerCompletionEvent),
-				UE::Tasks::ETaskPriority::Inherit,
-				UE::Tasks::EExtendedTaskPriority::Inline);
+			return Result;
+		},
+		UE::Tasks::Prerequisites(RunnerTask),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
 
 	}	
 
@@ -664,8 +704,6 @@ namespace UE::Mutable::Private
 		{
 			return MakeShared<FMesh>();
 		}
-		
-		TSharedPtr<const FMesh> Result;
 
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
@@ -674,12 +712,12 @@ namespace UE::Mutable::Private
 		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
-		Result = m_pD->BuildMesh(
-				LiveInstance->ExternalResourceProvider,
-				LiveInstance->Model, 
-				LiveInstance->OldParameters.Get(), 
-				RootAddress, 
-				MeshContentFilter);
+		TSharedPtr<const FMesh> Result = m_pD->BuildMesh(
+			LiveInstance->ExternalResourceProvider,
+			LiveInstance->Model,
+			LiveInstance->OldParameters.Get(),
+			RootAddress,
+			MeshContentFilter);
 
 		// If the mesh is null it means empty, but we still need to return a valid one
 		if (!Result)
@@ -694,209 +732,277 @@ namespace UE::Mutable::Private
 	}
 	
 
-    UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
-    {
+    UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
+	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
 		
 		if (!MeshId)
 		{
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMesh>>(new FMesh());
+			return UE::Tasks::Launch(TEXT("FSystem::GetMeshInvalid"),
+			[]() -> TSharedPtr<const FMesh>
+			{
+				return MakeShared<FMesh>();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
-		
+
+		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
+
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
-		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
-		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
-		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
-		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
-			
-		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+		EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Mesh)
 		{
-			m_pD->WorkingMemoryManager.EndRunnerThread();
-			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMesh>>(new FMesh());
+			return UE::Tasks::Launch(TEXT("FSystem::GetMeshInvalid"),
+			[]() -> TSharedPtr<const FMesh>
+			{
+				return MakeShared<FMesh>();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
-	
-		uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
-		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-				m_pD->Settings,
-				m_pD, 
-				EExecutionStrategy::MinimizeMemory, 
-				LiveInstance->Model, 
-				LiveInstance->OldParameters.Get(), 
-				RootAddress, 
-				FSystem::AllLODs, 
-				ExecutionOptions, 
-				0, 
-				FScheduledOp::EType::Full,
-				LiveInstance->ExternalResourceProvider);
+
+		struct FContext
+		{
+			TSharedPtr<CodeRunner> Runner;
+		};
+		TSharedRef<FContext> Context = MakeShared<FContext>();
 		
-		constexpr bool bForceInlineExecution = false;
-		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
-
+		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetMesh"),
+		[Context, SystemPrivate = m_pD, RootAddress, LiveInstance, MeshContentFilter]()
+		{
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
+			SystemPrivate->WorkingMemoryManager.BeginRunnerThread();
+			
+			uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
+			Context->Runner = CodeRunner::Create(
+					SystemPrivate->Settings,
+					SystemPrivate, 
+					EExecutionStrategy::MinimizeMemory, 
+					LiveInstance->Model, 
+					LiveInstance->OldParameters.Get(), 
+					RootAddress, 
+					FSystem::AllLODs, 
+					ExecutionOptions, 
+					0, 
+					FScheduledOp::EType::Full,
+					LiveInstance->ExternalResourceProvider);
+	
+			constexpr bool bForceInlineExecution = false;
+			Context->Runner->StartRun(bForceInlineExecution);
+		},
+		UE::Tasks::Prerequisites(Prerequisite),
+		UE::Tasks::ETaskPriority::Inherit);
+		
 		return UE::Tasks::Launch(TEXT("FSystem::GetMeshResultTask"),
-				[SystemPrivate = m_pD, Runner, RootAddress, ExecutionOptions]() -> TSharedPtr<const FMesh>
-				{
-					TSharedPtr<const FMesh> Result;
+		[Context, SystemPrivate = m_pD, RootAddress, MeshContentFilter]() -> TSharedPtr<const FMesh>
+		{
+			TSharedPtr<const FMesh> Result;
 
-					SystemPrivate->bUnrecoverableError = Runner->bUnrecoverableError;
-					if (!Runner->bUnrecoverableError)
-					{
-						Result = SystemPrivate->WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, ExecutionOptions), true);
-					}
-					
-						SystemPrivate->WorkingMemoryManager.EndRunnerThread();
-						SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-						SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-					
-						return Result;
-					},
-					UE::Tasks::Prerequisites(RunnerCompletionEvent),
-					UE::Tasks::ETaskPriority::Inherit,
-					UE::Tasks::EExtendedTaskPriority::Inline);
-    }
+			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
+			if (!Context->Runner->bUnrecoverableError)
+			{
+				Result = SystemPrivate->WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(MeshContentFilter)), true);
+			}
+			
+			SystemPrivate->WorkingMemoryManager.EndRunnerThread();
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+			
+			return Result;
+		},
+		UE::Tasks::Prerequisites(RunnerTask),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
+	}
 
 
-	UE::Tasks::TTask<TSharedPtr<const FSkeletalMesh>> FSystem::GetSkeletalMesh(FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
+	UE::Tasks::TTask<TSharedPtr<const FSkeletalMesh>> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
 		
 		if (!SkeletalMeshId)
 		{
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FSkeletalMesh>>(new FSkeletalMesh());
+			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
+			[]() -> TSharedPtr<const FSkeletalMesh>
+			{
+				return MakeShared<FSkeletalMesh>();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
+
+		OP::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
 		
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceID);
 		check(LiveInstance);
-		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
-		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
-		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
-		OP::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
-			
 		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
 		{
-			m_pD->WorkingMemoryManager.EndRunnerThread();
-			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FSkeletalMesh>>(new FSkeletalMesh());
-		}
-	
-		uint8 ExecutionOptions = static_cast<uint8>(SkeletalMeshContentFilter);
-		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-				m_pD->Settings,
-				m_pD, 
-				EExecutionStrategy::MinimizeMemory, 
-				LiveInstance->Model, 
-				LiveInstance->OldParameters.Get(), 
-				RootAddress, 
-				FSystem::AllLODs, 
-				ExecutionOptions, 
-				0, 
-				FScheduledOp::EType::Full,
-				LiveInstance->ExternalResourceProvider);
-		
-		constexpr bool bForceInlineExecution = false;
-		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
-
-		return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshResultTask"),
-				[SystemPrivate = m_pD, Runner, RootAddress, ExecutionOptions]() -> TSharedPtr<const FSkeletalMesh>
+			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
+				[]() -> TSharedPtr<const FSkeletalMesh>
 				{
-					TSharedPtr<const FSkeletalMesh> Result;
-
-					SystemPrivate->bUnrecoverableError = Runner->bUnrecoverableError;
-					if (!Runner->bUnrecoverableError)
-					{
-						Result = SystemPrivate->WorkingMemoryManager.LoadSkeletalMesh(FCacheAddress(RootAddress, 0, ExecutionOptions));
-					}
-					
-					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
-					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-					
-					return Result;
+					return MakeShared<FSkeletalMesh>();
 				},
-				UE::Tasks::Prerequisites(RunnerCompletionEvent),
+				UE::Tasks::Prerequisites(Prerequisite),
 				UE::Tasks::ETaskPriority::Inherit,
 				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+		struct FContext
+		{
+			TSharedPtr<CodeRunner> Runner;
+		};
+		TSharedRef<FContext> Context = MakeShared<FContext>();
+		
+		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMesh"),
+		[Context, SystemPrivate = m_pD, RootAddress, LiveInstance, SkeletalMeshContentFilter]()
+		{
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
+			SystemPrivate->WorkingMemoryManager.BeginRunnerThread();
+
+			TSharedRef<CodeRunner> Runner = CodeRunner::Create(
+					SystemPrivate->Settings,
+					SystemPrivate, 
+					EExecutionStrategy::MinimizeMemory, 
+					LiveInstance->Model, 
+					LiveInstance->OldParameters.Get(), 
+					RootAddress, 
+					FSystem::AllLODs, 
+					static_cast<uint8>(SkeletalMeshContentFilter), 
+					0, 
+					FScheduledOp::EType::Full,
+					LiveInstance->ExternalResourceProvider);
+
+			constexpr bool bForceInlineExecution = false;
+			Runner->StartRun(bForceInlineExecution);
+		},
+		UE::Tasks::Prerequisites(Prerequisite),
+		UE::Tasks::ETaskPriority::Inherit);
+		
+		return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshResultTask"),
+		[Context, SystemPrivate = m_pD, RootAddress, SkeletalMeshContentFilter]() -> TSharedPtr<const FSkeletalMesh>
+		{
+			TSharedPtr<const FSkeletalMesh> Result;
+
+			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
+			if (!Context->Runner->bUnrecoverableError)
+			{
+				Result = SystemPrivate->WorkingMemoryManager.LoadSkeletalMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(SkeletalMeshContentFilter)));
+			}
+			
+			SystemPrivate->WorkingMemoryManager.EndRunnerThread();
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+			
+			return Result;
+		},
+		UE::Tasks::Prerequisites(RunnerTask),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
 	}
 
 	
-	UE::Tasks::TTask<TSharedPtr<const FMaterial>> FSystem::GetMaterial(FInstance::FID InstanceID, const FMaterialId& MaterialId)
+	UE::Tasks::TTask<TSharedPtr<const FMaterial>> FSystem::GetMaterial(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FMaterialId& MaterialId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMaterial);
 		
 		if (!MaterialId)
 		{
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMaterial>>(new FMaterial());
+			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
+			[]() -> TSharedPtr<const FMaterial>
+			{
+				return MakeShared<FMaterial>();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 		
+		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
+	
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceID);
 		check(LiveInstance);
-		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
-		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
-		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
-		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
-			
-		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
+		EOpType OpType = LiveInstance->Model->GetPrivate()->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Material)
 		{
-			m_pD->WorkingMemoryManager.EndRunnerThread();
-			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMaterial>>(new FMaterial());
+			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
+			[]() -> TSharedPtr<const FMaterial>
+			{
+				return MakeShared<FMaterial>();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
-	
-		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-				m_pD->Settings,
-				m_pD, 
-				EExecutionStrategy::MinimizeMemory, 
-				LiveInstance->Model, 
-				LiveInstance->OldParameters.Get(), 
-				RootAddress, 
-				FSystem::AllLODs, 
-				0, 
-				0, 
-				FScheduledOp::EType::Full,
-				LiveInstance->ExternalResourceProvider);
+
+		struct FContext
+		{
+			TSharedPtr<CodeRunner> Runner;
+		};
+		TSharedRef<FContext> Context = MakeShared<FContext>();
 		
-		constexpr bool bForceInlineExecution = false;
-		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
+		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetMaterial"),
+		[Context, SystemPrivate = m_pD, RootAddress, LiveInstance]()
+		{
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
+			SystemPrivate->WorkingMemoryManager.BeginRunnerThread();
+				
+			Context->Runner = CodeRunner::Create(
+					SystemPrivate->Settings,
+					SystemPrivate, 
+					EExecutionStrategy::MinimizeMemory, 
+					LiveInstance->Model, 
+					LiveInstance->OldParameters.Get(), 
+					RootAddress, 
+					FSystem::AllLODs, 
+					0, 
+					0, 
+					FScheduledOp::EType::Full,
+					LiveInstance->ExternalResourceProvider);
 
+			constexpr bool bForceInlineExecution = false;
+			Context->Runner->StartRun(bForceInlineExecution);
+		},
+		UE::Tasks::Prerequisites(Prerequisite),
+		UE::Tasks::ETaskPriority::Inherit);
+		
 		return UE::Tasks::Launch(TEXT("FSystem::GetMaterialResultTask"),
-				[SystemPrivate = m_pD, Runner, RootAddress]() -> TSharedPtr<const FMaterial>
-				{
-					TSharedPtr<const FMaterial> Result;
+		[Context, SystemPrivate = m_pD, RootAddress]() -> TSharedPtr<const FMaterial>
+		{
+			TSharedPtr<const FMaterial> Result;
 
-					SystemPrivate->bUnrecoverableError = Runner->bUnrecoverableError;
-					if (!Runner->bUnrecoverableError)
-					{
-						Result = SystemPrivate->WorkingMemoryManager.LoadMaterial(FCacheAddress(RootAddress, 0, 0));
-					}
-					
-					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
-					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-					
-					return Result;
-				},
-				UE::Tasks::Prerequisites(RunnerCompletionEvent),
-				UE::Tasks::ETaskPriority::Inherit,
-				UE::Tasks::EExtendedTaskPriority::Inline);
+			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
+			if (!Context->Runner->bUnrecoverableError)
+			{
+				Result = SystemPrivate->WorkingMemoryManager.LoadMaterial(FCacheAddress(RootAddress, 0, 0));
+			}
+			
+			SystemPrivate->WorkingMemoryManager.EndRunnerThread();
+			SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+			
+			return Result;
+		},
+		UE::Tasks::Prerequisites(RunnerTask),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
 	}
 	
 
@@ -1185,9 +1291,8 @@ namespace UE::Mutable::Private
 			ExternalResourceProvider);
 		
 		constexpr bool bForceInlineExecutution = true;
-		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecutution);
-		check(RunnerCompletionEvent.IsCompleted());
-
+		Runner->StartRun(bForceInlineExecutution);
+		
 		bUnrecoverableError = Runner->bUnrecoverableError;
 	}
 

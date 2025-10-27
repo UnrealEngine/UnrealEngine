@@ -177,14 +177,12 @@ namespace  UE::Mutable::Private
 
 		/** Only used for correct mip skipping with external images. It is the LOD for which the image is build. */
 		int32 ImageLOD;
-
-		UE::Tasks::FTaskEvent RunnerCompletionEvent;
-
+    	
 		void Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution);
 		void AbortRun();
 	public:
 
-		UE::Tasks::FTask StartRun(bool bForceInlineExecution);
+		void StartRun(bool bForceInlineExecution);
 
 		/** */
 		const FExtendedImageDesc& GetImageDescResult(OP::ADDRESS ResultAddres);

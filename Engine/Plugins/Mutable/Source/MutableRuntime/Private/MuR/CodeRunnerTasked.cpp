@@ -150,10 +150,8 @@ namespace UE::Mutable::Private
 		IssuedTasks.Add(TaskToIssue);
 	}
 
-	UE::Tasks::FTask CodeRunner::StartRun(bool bForceInlineExecution)
+	void CodeRunner::StartRun(bool bForceInlineExecution)
 	{
-		check(RunnerCompletionEvent.IsCompleted());
-
 		if (CVarCodeRunnerForceInline.GetValueOnAnyThread())
 		{
 			bForceInlineExecution = true;
@@ -164,30 +162,21 @@ namespace UE::Mutable::Private
 		HeapData.SetNum(0, EAllowShrinking::No);
 		ImageDescResults.Reset();
 		ImageDescConstantImages.Reset();
-
-		RunnerCompletionEvent = UE::Tasks::FTaskEvent(TEXT("CodeRunnerCompletionEvent"));
 		
 		bool bProfile = false;
 		
 		TUniquePtr<FProfileContext> ProfileContext = bProfile ? MakeUnique<FProfileContext>() : nullptr;
 		Run(MoveTemp(ProfileContext), bForceInlineExecution);
-
-		check(!bForceInlineExecution || RunnerCompletionEvent.IsCompleted());
-
-		return RunnerCompletionEvent;
 	}
 
 	void CodeRunner::AbortRun()
 	{
 		bUnrecoverableError = true;
-		RunnerCompletionEvent.Trigger();
 	}
 
     void CodeRunner::Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution)
     {
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Run);
-
-		check(!RunnerCompletionEvent.IsCompleted());
 
 		// TODO: Move MaxAllowedTime somewhere else more accessible, maybe a cvar.
 		const FTimespan MaxAllowedTime = FTimespan::FromMilliseconds(2.0); 
@@ -416,7 +405,7 @@ namespace UE::Mutable::Private
 
 					System->WorkingMemoryManager.InvalidateRunnerThread();
 
-					UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
+					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 						{
 							Runner->System->WorkingMemoryManager.ResetRunnerThread();
@@ -425,7 +414,7 @@ namespace UE::Mutable::Private
 							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
 						},
 						UE::Tasks::Prerequisites(UE::Tasks::Any(IssuedTasksCompletionEvents)),
-						UE::Tasks::ETaskPriority::Inherit);
+						UE::Tasks::ETaskPriority::Inherit));
 					
 					return;
 				}	
@@ -450,7 +439,7 @@ namespace UE::Mutable::Private
 				{
 					System->WorkingMemoryManager.InvalidateRunnerThread();
 
-					UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
+					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 						{
 							Runner->System->WorkingMemoryManager.ResetRunnerThread();
@@ -458,7 +447,7 @@ namespace UE::Mutable::Private
 							constexpr bool bForceInlineExecution = false;
 							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
 						},
-						UE::Tasks::ETaskPriority::Inherit);
+						UE::Tasks::ETaskPriority::Inherit));
 					
 					return;
 				}
@@ -496,8 +485,6 @@ namespace UE::Mutable::Private
 				UE_LOG(LogMutableCore, Log, TEXT("    op %4d, %4d times."), MostCommonOps[HistIndex], ProfileContext->RunOpsPerType[MostCommonOps[HistIndex]]);
 			}
 		}
-
-		RunnerCompletionEvent.Trigger();
     }
 
 	

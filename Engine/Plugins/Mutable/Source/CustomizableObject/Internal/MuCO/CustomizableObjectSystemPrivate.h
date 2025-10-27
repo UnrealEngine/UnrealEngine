@@ -380,7 +380,11 @@ struct FInstanceUpdateData
 		int32 BaseLOD;
 		int32 BaseMip;
 		
-		uint16 FullImageSizeX, FullImageSizeY;
+		uint16 FullImageSizeX;
+		uint16 FullImageSizeY;
+		
+		UE::Mutable::Private::EImageFormat Format = UE::Mutable::Private::EImageFormat::None;
+
 		TSharedPtr<const UE::Mutable::Private::FImage> Image;
 		TWeakObjectPtr<UTexture2D> Cached;
 
@@ -465,7 +469,7 @@ struct FInstanceUpdateData
 	TArray<FComponent> Components;
 	TArray<FLOD> LODs;
 	TArray<FSurface> Surfaces;
-	TArray<FImage> Images;
+	TArray<TSharedRef<FImage>> Images;
 	TArray<FVector> Vectors;
 	TArray<FScalar> Scalars;
 
@@ -626,6 +630,8 @@ public:
 	
 	/** User config. */
 	bool bIsOnlyGenerateRequestedLODsEnabled = false;
+
+	bool bEnableSkipGenerateResidentMips = false;
 
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;

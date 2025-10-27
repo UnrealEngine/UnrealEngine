@@ -180,7 +180,6 @@ namespace UE::Mutable::Private
 		FScheduledOp::EType Type,
 		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
 		: Settings(InSettings)
-		, RunnerCompletionEvent(TEXT("CodeRunnerCompletioneEventInit"))
 		, ExecutionStrategy(InExecutionStrategy)
 		, System(InSystem)
 		, Model(InModel)
@@ -204,11 +203,7 @@ namespace UE::Mutable::Private
    		{
 			GetMemory().IncreaseHitCount(FCacheAddress(At, 0, ExecutionOptions));
 		}
-    
-		// Start with a completed Event. This is checked at StartRun() to make sure StartRun is not called while there is 
-		// a Run in progress.
-		RunnerCompletionEvent.Trigger();
-
+		
 		ImageLOD = InImageLOD;
 	
 		// Push the root operation
