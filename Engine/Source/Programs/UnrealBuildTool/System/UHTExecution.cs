@@ -1485,7 +1485,7 @@ namespace UnrealBuildTool
 						timestampsFile.Save(Logger);
 					}
 				}
-			});
+			}, TaskScheduler.Current);
 
 			runTask.Start();
 
