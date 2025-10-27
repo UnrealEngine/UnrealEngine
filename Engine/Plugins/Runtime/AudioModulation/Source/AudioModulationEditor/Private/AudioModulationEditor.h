@@ -37,4 +37,5 @@ private:
 	TSharedPtr<FSlateStyleSet> StyleSet;
 
 	FDelegateHandle AudioControlBusTrackCreateEditorHandle;
+	FDelegateHandle AudioControlBusMixTrackCreateEditorHandle;
 };

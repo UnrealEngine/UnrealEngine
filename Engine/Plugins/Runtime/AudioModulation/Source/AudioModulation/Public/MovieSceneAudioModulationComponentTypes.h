@@ -3,11 +3,12 @@
 #pragma once
 
 #include "MovieSceneAudioControlBusSection.h"
+#include "MovieSceneAudioControlBusMixSection.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 
 #include "MovieSceneAudioModulationComponentTypes.generated.h"
 
-/** Component data for control bus tracks tracks */
+/** Component data for control bus tracks */
 USTRUCT()
 struct FMovieSceneAudioControlBusComponentData
 {
@@ -15,6 +16,16 @@ struct FMovieSceneAudioControlBusComponentData
 
 	UPROPERTY()
 	TObjectPtr<UMovieSceneAudioControlBusSection> Section = nullptr;
+};
+
+/** Component data for control bus mix tracks */
+USTRUCT()
+struct FMovieSceneAudioControlBusMixComponentData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UMovieSceneAudioControlBusMixSection> Section = nullptr;
 };
 
 struct FMovieSceneAudioModulationComponentTypes
@@ -26,6 +37,7 @@ public:
 	static AUDIOMODULATION_API void Destroy();
 
 	UE::MovieScene::TComponentTypeID<FMovieSceneAudioControlBusComponentData> AudioControlBus;
+	UE::MovieScene::TComponentTypeID<FMovieSceneAudioControlBusMixComponentData> AudioControlBusMix;
 
 private:
 	FMovieSceneAudioModulationComponentTypes();

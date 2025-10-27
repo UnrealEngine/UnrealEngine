@@ -31,6 +31,7 @@
 #include "UObject/UObjectIterator.h"
 #include "ISequencerModule.h"
 #include "AudioControlBusTrackEditor.h"
+#include "AudioControlBusMixTrackEditor.h"
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
 #include "MetasoundDataReference.h"
@@ -126,6 +127,7 @@ void FAudioModulationEditorModule::StartupModule()
 	{
 		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 		AudioControlBusTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FAudioControlBusTrackEditor::CreateTrackEditor));
+		AudioControlBusMixTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FAudioControlBusMixTrackEditor::CreateTrackEditor));
 	}
 #endif
 
@@ -212,6 +214,7 @@ void FAudioModulationEditorModule::ShutdownModule()
 	{
 		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 		SequencerModule.UnRegisterTrackEditor(AudioControlBusTrackCreateEditorHandle);
+		SequencerModule.UnRegisterTrackEditor(AudioControlBusMixTrackCreateEditorHandle);
 	}
 #endif
 }

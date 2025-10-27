@@ -17,6 +17,7 @@ FMovieSceneAudioModulationComponentTypes::FMovieSceneAudioModulationComponentTyp
 	FComponentRegistry* ComponentRegistry = UMovieSceneEntitySystemLinker::GetComponents();
 
 	ComponentRegistry->NewComponentType(&AudioControlBus, TEXT("Audio Control Bus"), EComponentTypeFlags::CopyToChildren);
+	ComponentRegistry->NewComponentType(&AudioControlBusMix, TEXT("Audio Control Bus Mix"), EComponentTypeFlags::CopyToChildren);
 }
 
 FMovieSceneAudioModulationComponentTypes::~FMovieSceneAudioModulationComponentTypes()
