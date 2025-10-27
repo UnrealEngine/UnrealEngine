@@ -41,6 +41,8 @@ void UAnimNextSharedVariableNode::PostLoad()
 				{
 					if (const UAnimNextSharedVariables* SharedVariablesAsset = Asset.Get())
 					{
+						const_cast<UAnimNextSharedVariables*>(SharedVariablesAsset)->ConditionalPostLoad();
+						
 						const UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesAsset);
 						const FRigVMTemplateArgumentType ExpectedVariableType(FName(*GetCPPType()), GetCPPTypeObject());
 
