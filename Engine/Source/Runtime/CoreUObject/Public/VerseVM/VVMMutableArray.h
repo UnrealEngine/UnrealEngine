@@ -20,7 +20,7 @@ struct VMutableArray : VArrayBase
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 public:
-	void Reset(FAllocationContext Context);
+	COREUOBJECT_API void Reset(FAllocationContext Context);
 
 	void ResetTransactionally(FAllocationContext Context);
 
