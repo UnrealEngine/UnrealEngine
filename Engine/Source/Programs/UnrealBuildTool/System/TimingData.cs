@@ -111,7 +111,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Any sub-events of this event.
 		/// </summary>
-		public Dictionary<string, TimingData> Children { get; set; } = new Dictionary<string, TimingData>();
+		public Dictionary<string, TimingData> Children { get; } = [];
 
 		/// <summary>
 		/// Adds a sub-event (child) to this event if it doesn't exist, or increase the duration by the
