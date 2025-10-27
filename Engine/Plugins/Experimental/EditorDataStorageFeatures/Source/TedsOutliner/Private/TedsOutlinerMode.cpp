@@ -164,9 +164,9 @@ FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOut
 			
 			for (RowHandle SourceRow : DraggedRowHandles.GetRows())
 			{
-				FScopedRow InputRow = DropFactory->CreateInputRow(TedsDropTarget->GetRowHandle(), SourceRow, true);
+				FScopedRow InputRow = DropFactory->CreateInputRowScoped(TedsDropTarget->GetRowHandle(), SourceRow, true);
  
-				bool bResult = DropFactory->Test(InputRow.GetRow());
+				bool bResult = DropFactory->Test(InputRow.GetRow()) != InvalidRowHandle;
 
 				// Currently the description of the last operation will take precedence, we might want support for batched tests in the future
 				if (FText* DescriptionPtr = DragAndDrop::Helpers::GetDescription(*Storage, InputRow.GetRow()))
@@ -213,8 +213,8 @@ void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneO
 			{
 				for (RowHandle SourceRow : DraggedRowHandles.GetRows())
 				{
-					FScopedRow InputRow = DropFactory->CreateInputRow(TedsItem->GetRowHandle(), SourceRow, false);
-					DropFactory->Apply(InputRow.GetRow());
+					FScopedRow InputRow = DropFactory->CreateInputRowScoped(TedsItem->GetRowHandle(), SourceRow, false);
+					(void)DropFactory->Apply(InputRow.GetRow());
 				}
 			}
 		}

@@ -25,14 +25,22 @@ public:
 	UE_API virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& Storage) override;
 
 	/** Utility method to create a row with columns for the given input arguments. */
-	UE_API UE::Editor::DataStorage::FScopedRow CreateInputRow(UE::Editor::DataStorage::RowHandle TargetRow,
+	UE_API UE::Editor::DataStorage::RowHandle CreateInputRow(UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle SourceRow, bool bAddDescription = false);
+
+	/** Utility method to create a row with columns for the given input arguments. */
+	UE_API UE::Editor::DataStorage::FScopedRow CreateInputRowScoped(UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle SourceRow, bool bAddDescription = false);
+
+	UE::Editor::DataStorage::TableHandle GetInputTable() const              { return InputTable; }
+	UE::Editor::DataStorage::TableHandle GetInputTableNoDescription() const { return InputTableNoDescription; }
 
 protected:
 	UE_API virtual void GetQueryDescription(UE::Editor::DataStorage::FQueryDescription& OutDescription) const;
-	
+
 protected:
-	UE::Editor::DataStorage::TableHandle InputTable;	
+	UE::Editor::DataStorage::TableHandle InputTable;
+	UE::Editor::DataStorage::TableHandle InputTableNoDescription;
 };
 
 #undef UE_API

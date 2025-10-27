@@ -3,24 +3,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DataStorage/Handles.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 
 namespace UE::Editor::DataStorage::Operations
 {
 
-enum class EResultType
+struct FResult
 {
-	Created,
-	Modified,
-	Removed,
+	FRowHandleArray Created;
+	FRowHandleArray Changed;
+	FRowHandleArray Removed;
 };
-
-struct FResultEntry
-{
-	RowHandle   Row;
-	EResultType Type;
-};
-
-using FResult = TArray<FResultEntry>;
 
 }

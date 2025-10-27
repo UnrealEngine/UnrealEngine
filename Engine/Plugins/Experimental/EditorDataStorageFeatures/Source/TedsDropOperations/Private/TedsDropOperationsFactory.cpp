@@ -6,7 +6,6 @@
 #include "TedsDropOperationsColumns.h"
 #include "TedsOperationsColumns.h"
 #include "TedsQueryNode.h"
-#include "TedsRowQueryResultsNode.h"
 
 UDropOperationsFactory::UDropOperationsFactory()
 	: UOperationsFactory()
@@ -20,38 +19,38 @@ UDropOperationsFactory::~UDropOperationsFactory()
 
 void UDropOperationsFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& Storage)
 {
-	static const FName TableName      = FName("DragAndDropOperationsTable");
-	static const FName InputTableName = FName("DragAndDropOperationsInputTable");
-	
+	static const FName OperationTableName                   = FName("DragAndDropOperationsTable");
+	static const FName InputTableName              = FName("DragAndDropOperationsInputTable");
+	static const FName InputTableNameNoDescription = FName("DragAndDropOperationsInputTableNoDescription");
+
 	using namespace UE::Editor::DataStorage;
-	
-	Table      = Storage.RegisterTable<Operations::FApplyColumn, DragAndDrop::FOperationTag>(TableName);
-	InputTable = Storage.RegisterTable<DragAndDrop::FTargetColumn, DragAndDrop::FSourceColumn>(InputTableName);
+
+	OperationTable = Storage.RegisterTable<Operations::FApplyColumn, DragAndDrop::FOperationTag>(OperationTableName);
+	InputTable = Storage.RegisterTable<DragAndDrop::FTargetColumn, DragAndDrop::FSourceColumn, DragAndDrop::FDescriptionColumn>(InputTableName);
+	InputTableNoDescription = Storage.RegisterTable<DragAndDrop::FTargetColumn, DragAndDrop::FSourceColumn>(InputTableNameNoDescription);
 }
 
-UE::Editor::DataStorage::FScopedRow UDropOperationsFactory::CreateInputRow(UE::Editor::DataStorage::RowHandle TargetRow,
+UE::Editor::DataStorage::RowHandle UDropOperationsFactory::CreateInputRow(UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle SourceRow, bool bAddDescription)
-{	
+{
 	using namespace UE::Editor::DataStorage;
 
-	if (!StoragePtr->IsRowAvailable(TargetRow) || !StoragePtr->IsRowAvailable(SourceRow))
+	TableHandle Table = bAddDescription ? InputTable : InputTableNoDescription;
+	if (Table == InvalidTableHandle)
 	{
-		return { StoragePtr, InvalidRowHandle };
+		return InvalidRowHandle;
 	}
 
-	if (InputTable == InvalidTableHandle)
-	{
-		return { StoragePtr, InvalidRowHandle };
-	}
-
-	RowHandle InputRow = StoragePtr->AddRow(InputTable);
+	RowHandle InputRow = StoragePtr->AddRow(Table);
 	StoragePtr->AddColumn(InputRow, DragAndDrop::FTargetColumn{ .Value = TargetRow });
 	StoragePtr->AddColumn(InputRow, DragAndDrop::FSourceColumn{ .Value = SourceRow });
-	if (bAddDescription)
-	{
-		StoragePtr->AddColumn<DragAndDrop::FDescriptionColumn>(InputRow);
-	}
-	return { StoragePtr, InputRow };
+	return InputRow;
+}
+
+UE::Editor::DataStorage::FScopedRow UDropOperationsFactory::CreateInputRowScoped(UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle SourceRow, bool bAddDescription)
+{
+	return { StoragePtr, CreateInputRow(TargetRow, SourceRow, bAddDescription) };
 }
 
 void UDropOperationsFactory::GetQueryDescription(UE::Editor::DataStorage::FQueryDescription& OutDescription) const

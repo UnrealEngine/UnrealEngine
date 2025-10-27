@@ -125,9 +125,9 @@ namespace UE::Editor::DataStorage
 					UE::Editor::DataStorage::DragAndDrop::GetRowsFromData(DraggedRows, *Operation);
 					for (RowHandle SourceRow : DraggedRows.GetRows())
 					{
-						FScopedRow InputRow = DropFactory->CreateInputRow(TargetRow, SourceRow, true);
+						FScopedRow InputRow = DropFactory->CreateInputRowScoped(TargetRow, SourceRow, true);
 
-						Result.bCanDrop = DropFactory->Test(InputRow.GetRow());
+						Result.bCanDrop = DropFactory->Test(InputRow.GetRow()) != InvalidRowHandle;
 
 						// Currently the description of the last operation will take precedence, we might want support for batched tests in the future
 						if (const FText* Description = DragAndDrop::Helpers::GetDescription(*Storage, InputRow.GetRow()))
@@ -192,7 +192,7 @@ namespace UE::Editor::DataStorage
 					UE::Editor::DataStorage::DragAndDrop::GetRowsFromData(DraggedRows, *Operation);
 					for (RowHandle SourceRow : DraggedRows.GetRows())
 						{
-							FScopedRow InputRow = DropFactory->CreateInputRow(TargetRow, SourceRow, false);
+							FScopedRow InputRow = DropFactory->CreateInputRowScoped(TargetRow, SourceRow, false);
 						(void)DropFactory->Apply(InputRow.GetRow());
 						}
 						return FReply::Handled();

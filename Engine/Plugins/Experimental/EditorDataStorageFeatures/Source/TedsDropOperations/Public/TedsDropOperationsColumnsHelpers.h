@@ -30,4 +30,11 @@ inline FText* GetDescription(ICoreProvider& Storage, RowHandle InputRow)
 	return Column ? &Column->Value : nullptr;
 }
 
+/** Returns a the description text as a value. */
+inline FText GetDescriptionValue(ICoreProvider& Storage, RowHandle InputRow)
+{
+	FText* Description = GetDescription(Storage, InputRow);
+	return Description ? *Description : FText();
+}
+
 }

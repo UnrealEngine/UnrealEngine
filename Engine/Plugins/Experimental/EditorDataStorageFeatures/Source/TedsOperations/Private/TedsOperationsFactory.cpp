@@ -43,7 +43,7 @@ bool UOperationsFactory::FDefaultLess::operator()(const UE::Editor::DataStorage:
 
 UOperationsFactory::UOperationsFactory()
 	: StoragePtr(nullptr)
-	, Table(UE::Editor::DataStorage::InvalidTableHandle)
+	, OperationTable(UE::Editor::DataStorage::InvalidTableHandle)
 	, QueryNode()
 	, ResultsNode()
 	, Executor()
@@ -61,8 +61,8 @@ void UOperationsFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& Sto
 
 void UOperationsFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& Storage)
 {
-	static const FName TableName("OperationsTable");
-	Table = Storage.RegisterTable<FOperationApplyColumn>(TableName);
+	static const FName OperationTableName("OperationsTable");
+	OperationTable = Storage.RegisterTable<FOperationApplyColumn>(OperationTableName);
 }
 
 void UOperationsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& Storage)
@@ -86,12 +86,12 @@ UE::Editor::DataStorage::RowHandle UOperationsFactory::AddOperation(FName Name,
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (Table == InvalidTableHandle)
+	if (OperationTable == InvalidTableHandle)
 	{
 		return InvalidRowHandle;
 	}
 
-	RowHandle Row = StoragePtr->AddRow(Table);
+	RowHandle Row = StoragePtr->AddRow(OperationTable);
 	if (Row != InvalidRowHandle)
 	{
 		StoragePtr->AddColumn(Row, Operations::FApplyColumn{ .Callback = MoveTemp(Operation) });
@@ -160,17 +160,22 @@ void UOperationsFactory::GetOperations(TArray<UE::Editor::DataStorage::RowHandle
 	}
 }
 
-bool UOperationsFactory::Test(UE::Editor::DataStorage::RowHandle InputRow, const FFilter& Filter, const FLess& Less) const
+UE::Editor::DataStorage::RowHandle UOperationsFactory::Test(UE::Editor::DataStorage::RowHandle InputRow, const FFilter& Filter, const FLess& Less) const
 {
 	using namespace UE::Editor::DataStorage;
 	
 	TArray<RowHandle> OperationRows;
 	GetOperations(OperationRows, InputRow, Filter, Less);
-	return Algo::AnyOf(OperationRows, [this, InputRow](RowHandle OperationRow)
+	for (RowHandle OperationRow : OperationRows)
 	{
 		const Operations::FTestColumn* TestColumn = StoragePtr->GetColumn<Operations::FTestColumn>(OperationRow);
-		return !TestColumn || !TestColumn->Callback || TestColumn->Callback(*StoragePtr, InputRow);	// No column equals True.
-	});
+		// No column equals validity.
+		if (!TestColumn || !TestColumn->Callback || TestColumn->Callback(*StoragePtr, InputRow))
+		{
+			return OperationRow;
+		}
+	}
+	return InvalidRowHandle;
 }
 
 TOptional<UE::Editor::DataStorage::Operations::FResult> UOperationsFactory::Apply(UE::Editor::DataStorage::RowHandle InputRow, const FFilter& Filter,

@@ -69,13 +69,15 @@ public:
 	 * @param InputRow The row that contains input data that will be passed to the operations.
 	 * @param Filter [optional] Predicate that can be used to customarily filter the operation rows. False = Skip, True = Keep.
 	 * @param Less [optional] Sorter that can be used to customarily sort the operation rows.
+	 * @returns The operation row that was successful for the given input.
 	 */
-	UE_API bool Test(UE::Editor::DataStorage::RowHandle InputRow, const FFilter& Filter = {}, const FLess& Less = FDefaultLess()) const;
+	UE_API UE::Editor::DataStorage::RowHandle Test(UE::Editor::DataStorage::RowHandle InputRow, const FFilter& Filter = {}, const FLess& Less = FDefaultLess()) const;
 
 	/** Invokes the Apply callback for all operation rows that accept (probe call) the given input row and returns on the first successful one.
 	 * @param InputRow The row that contains input data that will be passed to the operations.
 	 * @param Filter [optional] Predicate that can be used to customarily filter the operation rows. False = Skip, True = Keep.
 	 * @param Less [optional] Sorter that can be used to customarily sort the operation rows.
+	 * @returns Information about the invoked operation's changes if successful.
 	 */
 	UE_API TOptional<UE::Editor::DataStorage::Operations::FResult> Apply(UE::Editor::DataStorage::RowHandle InputRow,
 		const FFilter& Filter = {}, const FLess& Less = FDefaultLess()) const;
@@ -84,7 +86,7 @@ protected:
 	
 protected:
 	UE::Editor::DataStorage::ICoreProvider*                     StoragePtr;
-	UE::Editor::DataStorage::TableHandle                        Table;
+	UE::Editor::DataStorage::TableHandle                        OperationTable;
 	TSharedPtr<UE::Editor::DataStorage::QueryStack::IQueryNode> QueryNode;
 	TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode>   ResultsNode;
 	TSharedPtr<UE::Editor::DataStorage::QueryStack::FExplicitUpdateExecutor> Executor;
