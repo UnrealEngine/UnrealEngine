@@ -1236,6 +1236,18 @@ void UAnimNextRigVMAssetEditorData::GatherDefaultComponents(UAnimNextRigVMAsset*
 		}
 	}
 
+	// Add additional components added by the user
+	for (const TInstancedStruct<FUAFAssetInstanceComponent>& AdditionalComponent : AdditionalComponents)
+	{
+		if (AdditionalComponent.IsValid() && !Components.ContainsByPredicate([&AdditionalComponent](const TInstancedStruct<FUAFAssetInstanceComponent>& InComponent)
+			{
+				return AdditionalComponent.GetScriptStruct() == InComponent.GetScriptStruct();
+			}))
+		{
+			Components.Add(AdditionalComponent);
+		}
+	}
+
 	// Copy to the asset
 	InAsset->Components = Components;
 }

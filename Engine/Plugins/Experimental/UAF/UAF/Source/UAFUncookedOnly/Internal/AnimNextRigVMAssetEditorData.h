@@ -697,8 +697,13 @@ protected:
 	UPROPERTY()
 	TArray<FEditedDocumentInfo> LastEditedDocuments;
 
+	// Additional components that should be allocated for instances of this asset
+	UPROPERTY(EditAnywhere, Category = Components)
+	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> AdditionalComponents;
+
 	// Components that will be allocated for instances of this asset
-	UPROPERTY(VisibleAnywhere, Category=Components)
+	// This is a combination of required components based on the asset and additional components added by the user 
+	UPROPERTY(VisibleAnywhere, Category=Components, AdvancedDisplay, meta = (DisplayName = "Required Components"))
 	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> Components;
 
 	UPROPERTY(transient, DuplicateTransient)
