@@ -150,7 +150,7 @@ void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, 
 	else if (VCell* Ref = InValue.ExtractTransparentRef())
 	{
 		// Serialized as VCell, but with TransparentRef type.  This must be
-		// before `ExtratCell`, as `ExtractCell` also handles
+		// before `ExtractCell`, as `ExtractCell` also handles
 		// `VTransparentRef`.
 		WriteElementType(Record, EEncodedType::TransparentRef);
 		Record.EnterField(TEXT("Value")) << Ref;
