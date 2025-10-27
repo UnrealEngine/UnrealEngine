@@ -132,14 +132,14 @@ namespace UnrealBuildTool
 
 							StringBuilder sb = new();
 							sb.Append(ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions());
-							sb.Append("_");
+							sb.Append('_');
 							sb.Append(TargetInfo.Configuration);
-							sb.Append("_");
+							sb.Append('_');
 							sb.Append(TargetInfo.Platform);
 
 							if (!string.IsNullOrEmpty(TargetInfo.Architecture))
 							{
-								sb.Append("_");
+								sb.Append('_');
 								sb.Append(TargetInfo.Architecture);
 							}
 

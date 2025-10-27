@@ -1499,7 +1499,7 @@ namespace UnrealBuildTool
 								if (UpdatedValues.TryAdd(Value, NextPropertyName))
 								{
 									string PropertyName = NextPropertyName;
-									PropertyNameBuilder.Append("_").Append(++PropertyIndex);
+									PropertyNameBuilder.Append('_').Append(++PropertyIndex);
 									NextPropertyName = PropertyNameBuilder.ToString();
 									PropertyNameBuilder.Length = PropertyNameBuilderLength;
 									DirectoryToStringDict[DirectoryKVP.Key] = PropertyName;
@@ -1598,7 +1598,7 @@ namespace UnrealBuildTool
 							if (UpdatedValues.TryAdd(Value, NextPropertyName))
 							{
 								string PropertyName = NextPropertyName;
-								PropertyNameBuilder.Append("_").Append(++ValueIndex);
+								PropertyNameBuilder.Append('_').Append(++ValueIndex);
 								NextPropertyName = PropertyNameBuilder.ToString();
 								PropertyNameBuilder.Length = PropertyNameBuilderLength;
 
