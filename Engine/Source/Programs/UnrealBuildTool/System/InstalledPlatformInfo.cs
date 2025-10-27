@@ -119,6 +119,7 @@ namespace UnrealBuildTool
 
 		private static List<InstalledPlatformConfiguration>? InstalledPlatformConfigurations;
 
+#pragma warning disable CA1810 // Initialize reference type static fields inline
 		static InstalledPlatformInfo()
 		{
 			List<string>? InstalledPlatforms;
@@ -137,6 +138,7 @@ namespace UnrealBuildTool
 				}
 			}
 		}
+#pragma warning restore CA1810
 
 		/// <summary>
 		/// Initializes the InstalledPlatformInfo. While this is not necessary to be called, it allows timing the static constructor call.

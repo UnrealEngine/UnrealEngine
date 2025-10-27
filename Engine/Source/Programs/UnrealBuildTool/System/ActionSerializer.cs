@@ -77,6 +77,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		static IReadOnlyDictionary<string, IActionSerializer> NameToSerializer;
 
+#pragma warning disable CA1810 // Initialize reference type static fields inline
 		/// <summary>
 		/// Creates a map of type name to constructor
 		/// </summary>
@@ -100,6 +101,7 @@ namespace UnrealBuildTool
 			TypeToSerializer = TypeToSerializerDict;
 			NameToSerializer = NameToSerializerDict;
 		}
+#pragma warning restore CA1810
 
 		/// <summary>
 		/// Read an action from the given archive

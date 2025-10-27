@@ -454,6 +454,7 @@ namespace UnrealBuildTool
 			}
 		}
 
+#pragma warning disable CA1810 // Initialize reference type static fields inline
 		/// <summary>
 		/// Static constructor. Initializes the StaticTokens array.
 		/// </summary>
@@ -494,6 +495,7 @@ namespace UnrealBuildTool
 			s_staticTokens[(int)TokenType.HashHash] = "##";
 		}
 	}
+#pragma warning restore CA1810
 
 	/// <summary>
 	/// Helper functions for serialization
