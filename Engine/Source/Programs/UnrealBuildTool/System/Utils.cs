@@ -889,31 +889,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Returns true if the specified Process has been created, started and remains valid (i.e. running).
-		/// </summary>
-		/// <param name="p">Process object to test</param>
-		/// <returns>True if valid, false otherwise.</returns>
-		public static bool IsValidProcess(Process p)
-		{
-			// null objects are always invalid
-			if (p == null)
-			{
-				return false;
-			}
-			// due to multithreading on Windows, lock the object
-			lock (p)
-			{
-				// note that this can fail and have a race condition in threads, but the framework throws an exception when this occurs.
-				try
-				{
-					return p.Id != 0;
-				}
-				catch { } // all exceptions can be safely caught and ignored, meaning the process is not started or has stopped.
-			}
-			return false;
-		}
-
-		/// <summary>
 		/// Removes multi-dot extensions from a filename (i.e. *.automation.csproj)
 		/// </summary>
 		/// <param name="Filename">Filename to remove the extensions from</param>

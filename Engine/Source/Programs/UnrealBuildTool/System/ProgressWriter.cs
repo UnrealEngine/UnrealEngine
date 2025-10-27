@@ -36,6 +36,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		int CurrentProgressValue = -1;
 
+		private readonly object LockObject = new();
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -77,7 +79,7 @@ namespace UnrealBuildTool
 
 			if (ProgressValue != CurrentProgressValue)
 			{
-				lock (this)
+				lock (LockObject)
 				{
 					if (ProgressValue <= CurrentProgressValue)
 					{

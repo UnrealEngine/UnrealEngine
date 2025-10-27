@@ -641,12 +641,39 @@ namespace UnrealBuildTool
 			internal AgentCoordinatorScheduler(IScheduler scheduler, IServer server) { _scheduler = scheduler; _server = server; }
 			internal IScheduler? _scheduler;
 			internal IServer? _server;
-			public void Reset() { lock (this) { _scheduler = null; _server = null; } }
-			public bool IsEmpty { get { lock (this) return _scheduler != null ? _scheduler.IsEmpty : true; } }
-			public double GetProcessWeightThatCanRunRemotelyNow() { lock (this) return _scheduler != null ? _scheduler.GetProcessWeightThatCanRunRemotelyNow() : 0; }
+			private readonly object _lockObject = new();
+
+			public void Reset()
+			{
+				lock (_lockObject)
+				{
+					_scheduler = null;
+					_server = null;
+				}
+			}
+
+			public bool IsEmpty
+			{
+				get
+				{
+					lock (_lockObject)
+					{
+						return _scheduler == null || _scheduler.IsEmpty;
+					}
+				}
+			}
+
+			public double GetProcessWeightThatCanRunRemotelyNow()
+			{
+				lock (_lockObject)
+				{
+					return _scheduler != null ? _scheduler.GetProcessWeightThatCanRunRemotelyNow() : 0;
+				}
+			}
+
 			public bool AddClient(string ip, int port, string crypto = "")
 			{
-				lock (this)
+				lock (_lockObject)
 				{
 					if (_server != null)
 					{
