@@ -388,6 +388,9 @@ static void PerformSceneRender(FCanvas* Canvas, FSceneViewFamily* ViewFamily)
 		if (bCompiledAssets)
 		{
 			FAssetCompilingManager::Get().FinishAllCompilation();
+
+			// Ensure all deferred construction scripts are executed
+			FAssetCompilingManager::Get().ProcessAsyncTasks();
 		}
 	} while (bCompiledAssets);
 }
