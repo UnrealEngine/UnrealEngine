@@ -1981,6 +1981,13 @@ float FNewSpline::GetSplineLength()
 
 void FNewSpline::SetClosedLoop(bool bInClosedLoop)
 {
+	if (bInClosedLoop == GetSpline().IsClosedLoop())
+	{
+		return;
+	}
+
+	MarkLegacyCurvesDirty();
+	
     GetSpline().SetClosedLoop(bInClosedLoop);
 	
 	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
