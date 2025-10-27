@@ -13,6 +13,7 @@ uint3 NumSamplesPerVoxel;
 float VolumeMinSampleWeight;
 uint3 DownsampledVolumeViewSize;
 float VolumeInverseSquaredLightDistanceBiasScale;
+uint DebugVisualizeLight;
 uint DebugLightId;
 
 float LightHiddenPDFWeight;
@@ -49,7 +50,7 @@ void SampleLight(
 {
 	float3 L;
 	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, IsUnifiedVolume > 0, L) * View.PreExposure;
-	float SampleWeight = log2(Luminance(LightScattering) + 1.0f);
+	float SampleWeight = Luminance(LightScattering);
 
 	bool bWasVisibleInLastFrame = true;
 
@@ -71,6 +72,13 @@ void SampleLight(
 		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue));
 		Print(DebugContext, SampleWeight, Select(SampleWeight > VolumeMinSampleWeight, FontWhite, FontGrey));
 		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey));
+
+		if ((DebugVisualizeLight != 0 && LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
+		{
+			const float4 DebugLightColor = bWasVisibleInLastFrame ? float4(0, 1, 0, 1) : float4(0, 0.5f, 0, 1);
+			AddSphereTWS(DebugContext, LightData.TranslatedWorldPosition, 10.0f, DebugLightColor);
+			AddLineTWS(DebugContext, TranslatedWorldPosition, LightData.TranslatedWorldPosition, DebugLightColor);
+		}
 	}
 
 	if (SampleWeight > VolumeMinSampleWeight)
