@@ -660,7 +660,7 @@ namespace UnrealBuildTool
 			string LocalString = InPath;
 			bool bHadBackSlashes = false;
 			// look to see what kind of slashes we had
-			if (LocalString.Contains("\\", StringComparison.CurrentCulture))
+			if (LocalString.Contains('\\', StringComparison.Ordinal))
 			{
 				LocalString = LocalString.Replace("\\", "/");
 				bHadBackSlashes = true;
