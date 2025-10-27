@@ -365,3 +365,4 @@ void FSoftDataRegistryOrTableCustomization::CustomizeChildren(TSharedRef<class I
 	);	
 }
 
+#undef LOCTEXT_NAMESPACE
