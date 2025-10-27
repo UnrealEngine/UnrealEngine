@@ -40,6 +40,7 @@ private:
 private:
 	FAnimBankRecordMap BankRecordMap;
 	FSpanAllocator BankAllocator;
+	uint64 LastAnimationFrame = 0;
 };
 
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetAnimBankProviderId();

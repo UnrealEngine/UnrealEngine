@@ -558,6 +558,11 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 
 void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FProviderContext& Context)
 {
+	if (LastAnimationFrame == GFrameNumberRenderThread)
+	{
+		return;
+	}
+
 	const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
 	const float DeltaTime = Context.ViewFamily.Time.GetDeltaWorldTimeSeconds();
 
@@ -572,6 +577,8 @@ void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FP
 		BankRecord.PreviousTime = BankRecord.CurrentTime;
 		BankRecord.CurrentTime += (DeltaTime * BankRecord.Desc.PlayRate) * GlobalTimeScale;
 	}
+
+	LastAnimationFrame = GFrameNumberRenderThread;
 }
 
 void FAnimBankTransformProvider::ScatterAnimation(
