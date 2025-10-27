@@ -625,11 +625,16 @@ public:
 
 	UE_DEPRECATED(5.4, "This function has been added only for the purposes of moving LWI code outside of the engine. Don't use it, it will be removed soon.")
 	void OnPostPopulatePerInstanceData() { OnPostLoadPerInstanceData(); }
+
 	/** Request to navigation system to update only part of navmesh occupied by specified instance. */
-	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx);
+	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx, bool bUpdateCachedNavigationBounds);
+	UE_DEPRECATED(5.8, "Use the overload with the flag indicating whether the bounds need to be updated.")
+	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx) final;
 
 	/** Request to navigation system to update only part of navmesh occupied specified instances transforms. */
-	ENGINE_API virtual void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceTransforms);
+	ENGINE_API virtual void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceTransforms, bool bUpdateCachedNavigationBounds);
+	UE_DEPRECATED(5.8, "Use the overload with the flag indicating whether the bounds need to be updated.")
+	ENGINE_API virtual void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceTransforms) final;
 
 	ENGINE_API TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> GetOrCreateInstanceDataSceneProxy();
 	ENGINE_API const TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe>& GetInstanceDataSceneProxy() const;
@@ -799,10 +804,6 @@ private:
 
 	UPROPERTY()
 	mutable FBoundsCacheElement CachedBounds[(int)EBoundsCacheType::Count];
-
-	/** Temporary flag used to skip Navigation CachedBounds invalidation.
-	 * This member was added to avoid deprecating the virtual PartialNavigationUpdates() (which can't be deprecated nicely). */ 
-	bool bNavigationCachedBoundsUpdated = false;
 };
 
 /** InstancedStaticMeshInstance hit proxy */
