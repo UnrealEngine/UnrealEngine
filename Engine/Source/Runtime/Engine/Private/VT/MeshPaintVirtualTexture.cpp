@@ -285,7 +285,11 @@ UMeshPaintVirtualTexture::UMeshPaintVirtualTexture(const FObjectInitializer& Obj
 	: UTexture2D(ObjectInitializer)
 {
 	VirtualTextureStreaming = true;
-	
+
+	// Mesh paint textures usually don't tile. We should default to clamping borders during texture build.
+	AddressX = TA_Clamp;
+	AddressY = TA_Clamp;
+
 #if WITH_EDITORONLY_DATA
 	CompressionNone = !MeshPaintVirtualTexture::UseCompressedTextureFormat();
 
