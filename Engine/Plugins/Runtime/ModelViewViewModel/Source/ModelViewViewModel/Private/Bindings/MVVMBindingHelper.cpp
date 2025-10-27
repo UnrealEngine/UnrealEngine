@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Bindings/MVVMBindingHelper.h"
+
+#include "Bindings/ImplicitConverters/MVVMImplicitConverter.h"
+#include "Blueprint/UserWidget.h"
+#include "ModelViewViewModelModule.h"
+#include "Modules/ModuleManager.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "Types/MVVMBindingName.h"
 #include "Types/MVVMFieldContext.h"
 #include "Types/MVVMFunctionContext.h"
-#include "Blueprint/UserWidget.h"
 
 #define LOCTEXT_NAMESPACE "MVVMBindingHelper"
-
-#ifndef UE_MVVM_ALLOW_AUTO_INTEGRAL_CONVERSION
-#define UE_MVVM_ALLOW_AUTO_INTEGRAL_CONVERSION 1
-#endif
 
 namespace UE::MVVM::BindingHelper
 {
@@ -514,56 +514,35 @@ namespace UE::MVVM::BindingHelper
 		}
 
 
-		bool IsNumericConversionRequired(const FProperty* Source, const FProperty* Destination)
+		bool CanConvertImplicitly(const FProperty* Source, const FProperty* Destination)
 		{
-			const FNumericProperty* SourceNumericProperty = CastField<const FNumericProperty>(Source);
-			const FNumericProperty* DestinationNumericProperty = CastField<const FNumericProperty>(Destination);
-			if (SourceNumericProperty && DestinationNumericProperty)
+			const FModelViewViewModelModule& MVVMModule = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
+			for (const TSharedPtr<FMVVMImplicitConverter>& Converter : MVVMModule.GetImplicitConverters())
 			{
-				const bool bSameType = Destination->SameType(Source);
-				const bool bBothFloatingPoint = SourceNumericProperty->IsFloatingPoint() && DestinationNumericProperty->IsFloatingPoint();
-#if UE_MVVM_ALLOW_AUTO_INTEGRAL_CONVERSION
-				const bool bBothIntegral = SourceNumericProperty->IsInteger() && DestinationNumericProperty->IsInteger();
-				const bool bOneIsEnum = SourceNumericProperty->IsEnum() || DestinationNumericProperty->IsEnum();
-				return !bSameType && (bBothFloatingPoint || (bBothIntegral && !bOneIsEnum));
-#else
-				return !bSameType && bBothFloatingPoint;
-#endif
+				if (Converter.IsValid() && Converter->CanConvertImplicitly(Source, Destination))
+				{
+					return true;
+				}
 			}
+
 			return false;
 		}
 
 
-		void ConvertNumeric(const FProperty* Source, const FProperty* Destination, void* Data)
+		void ConvertImplicitly(const FProperty* Source, const FProperty* Destination, void* Data)
 		{
 			check(Source);
 			check(Destination);
 			check(Data);
 
-			const FNumericProperty* SourceNumericProperty = CastField<const FNumericProperty>(Source);
-			const FNumericProperty* DestinationNumericProperty = CastField<const FNumericProperty>(Destination);
-			if (SourceNumericProperty && DestinationNumericProperty)
+			const FModelViewViewModelModule& MVVMModule = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
+			for (const TSharedPtr<FMVVMImplicitConverter>& Converter : MVVMModule.GetImplicitConverters())
 			{
-				if (SourceNumericProperty->IsFloatingPoint() && DestinationNumericProperty->IsFloatingPoint())
+				if (Converter.IsValid() && Converter->CanConvertImplicitly(Source, Destination))
 				{
-					//floating to floating
-					const void* SrcElemValue = static_cast<const uint8*>(Data);
-					void* DestElemValue = static_cast<uint8*>(Data);
-
-					const double Value = SourceNumericProperty->GetFloatingPointPropertyValue(SrcElemValue);
-					DestinationNumericProperty->SetFloatingPointPropertyValue(DestElemValue, Value);
+					Converter->ConvertImplicitly(Source, Destination, Data);
+					break;
 				}
-#if UE_MVVM_ALLOW_AUTO_INTEGRAL_CONVERSION
-				else if (SourceNumericProperty->IsInteger() && DestinationNumericProperty->IsInteger())
-				{
-					//integral to integral
-					const void* SrcElemValue = static_cast<const uint8*>(Data);
-					void* DestElemValue = static_cast<uint8*>(Data);
-
-					const int64 Value = SourceNumericProperty->GetSignedIntPropertyValue(SrcElemValue);
-					DestinationNumericProperty->SetIntPropertyValue(DestElemValue, Value);
-				}
-#endif
 			}
 		}
 	} // namespace
@@ -576,7 +555,7 @@ namespace UE::MVVM::BindingHelper
 		}
 
 		return Source->SameType(Destination)
-				|| Private::IsNumericConversionRequired(Source, Destination)
+				|| Private::CanConvertImplicitly(Source, Destination)
 				|| Private::IsObjectPropertyCompatible(Source, Destination)
 				|| Private::IsObjectArrayPropertyCompatible(Source, Destination);
 	}
@@ -732,7 +711,7 @@ namespace UE::MVVM::BindingHelper
 			Source.GetObjectVariant().GetUObject()->ProcessEvent(Source.GetFieldVariant().GetFunction(), DataPtr);
 		}
 
-		Private::ConvertNumeric(GetterType, SetterType, DataPtr);
+		Private::ConvertImplicitly(GetterType, SetterType, DataPtr);
 
 		if (bIsDestinationBindingIsProperty)
 		{
@@ -771,7 +750,7 @@ namespace UE::MVVM::BindingHelper
 			check(SetterType);
 			check(ArePropertiesCompatible(ReturnConversionProperty, SetterType));
 
-			if (Private::IsNumericConversionRequired(ReturnConversionProperty, SetterType))
+			if (Private::CanConvertImplicitly(ReturnConversionProperty, SetterType))
 			{
 				// we need to do a copy because we may destroy the ReturnConversionProperty (imagine the return type is a TArray)
 				const int32 AllocationSize = FMath::Max(SetterType->GetSize(), ReturnConversionProperty->GetSize());
@@ -780,7 +759,7 @@ namespace UE::MVVM::BindingHelper
 				SetterType->InitializeValue(SetterDataPtr); // probably not needed since they are double/float
 
 				ReturnConversionProperty->CopyCompleteValue(SetterDataPtr, ReturnConversionProperty->ContainerPtrToValuePtr<void>(ConversionFunctionDataPtr));
-				Private::ConvertNumeric(ReturnConversionProperty, SetterType, SetterDataPtr);
+				Private::ConvertImplicitly(ReturnConversionProperty, SetterType, SetterDataPtr);
 
 				if (bIsDestinationBindingIsProperty)
 				{
@@ -841,7 +820,7 @@ namespace UE::MVVM::BindingHelper
 			check(GetterType);
 			check(ArePropertiesCompatible(GetterType, ArgumentConversionProperty));
 
-			if (Private::IsNumericConversionRequired(GetterType, ArgumentConversionProperty))
+			if (Private::CanConvertImplicitly(GetterType, ArgumentConversionProperty))
 			{
 				// we need to do a copy because we may destroy the ReturnConversionProperty (imagine the return type is a TArray)
 				const int32 AllocationSize = FMath::Max(GetterType->GetSize(), ArgumentConversionProperty->GetSize());
@@ -860,7 +839,7 @@ namespace UE::MVVM::BindingHelper
 					Source.GetObjectVariant().GetUObject()->ProcessEvent(Source.GetFieldVariant().GetFunction(), GetterDataPtr);
 				}
 
-				Private::ConvertNumeric(GetterType, ArgumentConversionProperty, GetterDataPtr);
+				Private::ConvertImplicitly(GetterType, ArgumentConversionProperty, GetterDataPtr);
 				ArgumentConversionProperty->CopyCompleteValue(ArgumentConversionProperty->ContainerPtrToValuePtr<void>(ConversionFunctionDataPtr), GetterDataPtr);
 
 				GetterType->DestroyValue(GetterDataPtr);
@@ -894,7 +873,7 @@ namespace UE::MVVM::BindingHelper
 			check(SetterType);
 			check(ArePropertiesCompatible(ReturnConversionProperty, SetterType));
 
-			if (Private::IsNumericConversionRequired(ReturnConversionProperty, SetterType))
+			if (Private::CanConvertImplicitly(ReturnConversionProperty, SetterType))
 			{
 				// we need to do a copy because we may destroy the ReturnConversionProperty (imagine the return type is a TArray)
 				const int32 AllocationSize = FMath::Max(SetterType->GetSize(), ReturnConversionProperty->GetSize());
@@ -903,7 +882,7 @@ namespace UE::MVVM::BindingHelper
 				SetterType->InitializeValue(SetterDataPtr); // probably not needed since they are double/float
 
 				ReturnConversionProperty->CopyCompleteValue(SetterDataPtr, ReturnConversionProperty->ContainerPtrToValuePtr<void>(ConversionFunctionDataPtr));
-				Private::ConvertNumeric(ReturnConversionProperty, SetterType, SetterDataPtr);
+				Private::ConvertImplicitly(ReturnConversionProperty, SetterType, SetterDataPtr);
 
 				if (bIsDestinationBindingIsProperty)
 				{

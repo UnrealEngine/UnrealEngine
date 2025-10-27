@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "Modules/ModuleInterface.h"
+#include "IModelViewViewModelModule.h"
 #include "Stats/Stats.h"
 
+class FMVVMNumericImplicitConverter;
 class IConsoleVariable;
 class UBlueprint;
 
@@ -14,7 +15,7 @@ DECLARE_STATS_GROUP(TEXT("UMG Viewmodel"), STATGROUP_UMG_Viewmodel, STATCAT_Adva
 /**
  *
  */
-class FModelViewViewModelModule : public IModuleInterface
+class FModelViewViewModelModule : public IModelViewViewModelModule
 {
 public:
 	FModelViewViewModelModule() = default;
@@ -32,6 +33,10 @@ public:
 	FOnBlueprintPreCompile OnBlueprintPreCompile;
 #endif
 
+	virtual void RegisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter) override;
+	virtual void UnregisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter) override;
+	TConstArrayView<TSharedPtr<FMVVMImplicitConverter>> GetImplicitConverters() const { return ImplicitConverters; }
+
 private:
 	void HandleDefaultExecutionModeChanged(IConsoleVariable* Variable);
 	void OnPostEngineInit();
@@ -43,4 +48,6 @@ private:
 	FDelegateHandle OnBlueprintPreCompileHandle;
 #endif
 
+	TArray<TSharedPtr<FMVVMImplicitConverter>> ImplicitConverters;
+	TSharedPtr<FMVVMNumericImplicitConverter> NumericConverter;
 };
