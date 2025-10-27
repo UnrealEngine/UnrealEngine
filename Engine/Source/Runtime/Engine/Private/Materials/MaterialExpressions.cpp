@@ -20015,14 +20015,7 @@ int32  UMaterialExpressionClearCoatNormalCustomOutput::Compile(class FMaterialCo
 	{
 		return Compiler->CustomOutput(this, OutputIndex, Input.Compile(Compiler));
 	}
-	else
-	{
-		if (!Substrate::IsSubstrateEnabled())
-		{
-			return CompilerError(Compiler, TEXT("Input missing"));
-		}
-	}
-	return INDEX_NONE;
+	return CompilerError(Compiler, TEXT("Input missing"));
 }
 
 
