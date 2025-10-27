@@ -249,6 +249,25 @@ inline bool IsObjectHandleResolved_ForGC(FObjectHandle Handle)
 #endif
 }
 
+/* checks if a handle represents a remote object.
+ * nullptr counts as not remote
+ * all handles are not remote when remote handles are not enabled
+ */
+inline bool IsObjectHandleRemote(FObjectHandle Handle)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (!!(Handle.PointerOrHandle & 1))
+	{
+		return UE::RemoteObject::Handle::IsRemote(Handle.ToStub());
+	}
+	else if (!IsObjectHandleNull(Handle))
+	{
+		return UE::RemoteObject::Handle::IsRemote(ReadObjectHandlePointerNoCheck(Handle));
+	}
+#endif
+	return false;
+}
+
 /* return true if a handle is type safe.
  * null and resolved handles are considered type safe
  */ 

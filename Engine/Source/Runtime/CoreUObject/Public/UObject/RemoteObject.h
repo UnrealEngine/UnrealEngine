@@ -192,6 +192,12 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API bool IsRemote(FRemoteObjectId ObjectId);
 
 	/**
+	* Checks if an object associated with the specified stub is remote
+	* @return True if an object associated with the specified stub is remote
+	*/
+	COREUOBJECT_API bool IsRemote(const FRemoteObjectStub* Stub);
+
+	/**
 	* Checks if an object (memory that has not yet been GC'd) is remote
 	* @return True if the object is remote
 	*/

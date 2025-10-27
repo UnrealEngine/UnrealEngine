@@ -548,6 +548,7 @@ bool IsRemote(FRemoteObjectId ObjectId)
 		return IsRemote(Object);
 	}
 
+	// if a stub exists but we don't have the object's memory (the UObject doesn't exist) then the object must be remote
 	if (FindRemoteObjectStub(ObjectId))
 	{
 		return true;
@@ -556,6 +557,22 @@ bool IsRemote(FRemoteObjectId ObjectId)
 	const FRemoteServerId ServerId = ObjectId.GetServerId();
 	// Invalid server Id means local native classes which are created before a server has a chance to have an id assigned
 	return ServerId.IsValid() && !ServerId.IsLocal() && !ServerId.IsAsset();
+}
+
+bool IsRemote(const FRemoteObjectStub* Stub)
+{
+	if (!Stub)
+	{
+		return false;
+	}
+
+	if (UObject* Object = StaticFindObjectFastInternal(Stub->Id))
+	{
+		return IsRemote(Object);
+	}
+
+	// Similar to the above IsRemote(ObjectId): if a stub exists but we don't have the object's memory (the UObject doesn't exist) then the object must be remote
+	return true;
 }
 
 bool IsRemote(const UObject* Object)

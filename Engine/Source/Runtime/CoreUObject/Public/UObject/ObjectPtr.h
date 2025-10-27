@@ -189,7 +189,7 @@ public:
 	 * FObjectPtr::IsRemote is only used when UE_WITH_REMOTE_OBJECT_HANDLE is true, and is mutually exclusive with other uses of unresolved FObjectPtr.
 	 * When using UE_WITH_REMOTE_OBJECT_HANDLE, unresolved FObjectPtrs mean the object is not locally available and is present on another server, see @RemoteObject.h
 	*/
-	[[nodiscard]] FORCEINLINE bool IsRemote() const { return !IsResolved(); }
+	[[nodiscard]] FORCEINLINE bool IsRemote() const { return IsObjectHandleRemote(Handle); }
 
 	// Gets the PathName of the object without resolving the object reference.
 	// @TODO OBJPTR: Deprecate this.
