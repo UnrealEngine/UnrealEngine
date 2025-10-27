@@ -77,16 +77,16 @@ namespace UnrealBuildTool
 	abstract class MSBuildProjectFile : ProjectFile
 	{
 		/// The project file version string
-		public static readonly string VCProjectFileVersionString = "10.0.30319.1";
+		public const string VCProjectFileVersionString = "10.0.30319.1";
 
 		/// The build configuration name to use for stub project configurations.  These are projects whose purpose
 		/// is to make it easier for developers to find source files and to provide IntelliSense data for the module
 		/// to Visual Studio
-		public static readonly string StubProjectConfigurationName = "BuiltWithUnrealBuildTool";
+		public const string StubProjectConfigurationName = "BuiltWithUnrealBuildTool";
 
 		/// The name of the Visual C++ platform to use for stub project configurations
 		/// NOTE: We always use Win32 for the stub project's platform, since that is guaranteed to be supported by Visual Studio
-		public static readonly string StubProjectPlatformName = "Win64";
+		public const string StubProjectPlatformName = "Win64";
 
 		/// <summary>
 		/// The Guid representing the project type e.g. C# or C++

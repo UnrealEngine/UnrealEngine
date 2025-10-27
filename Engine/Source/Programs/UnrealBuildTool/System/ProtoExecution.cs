@@ -122,8 +122,8 @@ namespace UnrealBuildTool
 
 	class ProtoExecution
 	{
-		public static readonly string ProtobufVersion = "30.0";
-		public static readonly string GrpcVersion = "1.72.1";
+		public const string ProtobufVersion = "30.0";
+		public const string GrpcVersion = "1.72.1";
 
 		public static ProtocOutput CompileProtoFiles(IEnumerable<FileItem> ProtoFiles, DirectoryReference ProtoModuleDir, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
