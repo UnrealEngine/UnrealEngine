@@ -277,10 +277,16 @@
 	EnumMacro(PFN_vkCopyMemoryToImageEXT, vkCopyMemoryToImageEXT) \
 	EnumMacro(PFN_vkTransitionImageLayoutEXT, vkTransitionImageLayoutEXT) \
 	EnumMacro(PFN_vkCmdPushDescriptorSetKHR, vkCmdPushDescriptorSetKHR) \
-	EnumMacro(PFN_vkCmdPushDescriptorSet2KHR, vkCmdPushDescriptorSet2KHR)
-
-
-
+	EnumMacro(PFN_vkCmdPushDescriptorSet2KHR, vkCmdPushDescriptorSet2KHR) \
+	EnumMacro(PFN_vkCmdExecuteGeneratedCommandsEXT, vkCmdExecuteGeneratedCommandsEXT) \
+	EnumMacro(PFN_vkCmdPreprocessGeneratedCommandsEXT, vkCmdPreprocessGeneratedCommandsEXT) \
+	EnumMacro(PFN_vkCreateIndirectCommandsLayoutEXT, vkCreateIndirectCommandsLayoutEXT) \
+	EnumMacro(PFN_vkCreateIndirectExecutionSetEXT, vkCreateIndirectExecutionSetEXT) \
+	EnumMacro(PFN_vkDestroyIndirectCommandsLayoutEXT, vkDestroyIndirectCommandsLayoutEXT) \
+	EnumMacro(PFN_vkDestroyIndirectExecutionSetEXT, vkDestroyIndirectExecutionSetEXT) \
+	EnumMacro(PFN_vkGetGeneratedCommandsMemoryRequirementsEXT, vkGetGeneratedCommandsMemoryRequirementsEXT) \
+	EnumMacro(PFN_vkUpdateIndirectExecutionSetPipelineEXT, vkUpdateIndirectExecutionSetPipelineEXT) \
+	EnumMacro(PFN_vkUpdateIndirectExecutionSetShaderEXT, vkUpdateIndirectExecutionSetShaderEXT)
 
 
 

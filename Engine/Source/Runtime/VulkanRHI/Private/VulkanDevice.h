@@ -177,6 +177,8 @@ struct FOptionalVulkanDeviceExtensionProperties
 	VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT GraphicsPipelineLibraryProperties;
 
 	VkPhysicalDeviceMeshShaderPropertiesEXT MeshShaderProperties;
+
+	VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT DeviceGeneratedCommandsProperties;
 };
 
 class FVulkanPhysicalDeviceFeatures

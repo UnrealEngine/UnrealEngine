@@ -2283,6 +2283,7 @@ public:
 
 	FVulkanEXTDeviceGeneratedCommandsExtension(FVulkanDevice* InDevice)
 		: FVulkanDeviceExtension(InDevice, VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_4)
+		, DeviceGeneratedCommandsProperties(GetDeviceExtensionProperties().DeviceGeneratedCommandsProperties)
 	{
 		bEnabledInCode = bEnabledInCode && FDataDrivenShaderPlatformInfo::GetSupportsShaderBundleDispatch(GMaxRHIShaderPlatform);
 	}
@@ -2330,7 +2331,7 @@ public:
 	}
 
 	VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT DeviceGeneratedCommandsFeatures;
-	VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT DeviceGeneratedCommandsProperties;
+	VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT& DeviceGeneratedCommandsProperties;
 };
 
 
@@ -2369,9 +2370,9 @@ public:
 	{
 		if (bRequirementsPassed)
 		{
-			UE_LOG(LogVulkanRHI, Display, TEXT("Robustness2 Enabled: Buffer=%d (Align SB/UB=%d/%d), Image=%d, NullDescriptor=%d"),
+			UE_LOG(LogVulkanRHI, Display, TEXT("Robustness2 Enabled: Buffer=%d (Align SB/UB=%u/%u), Image=%d, NullDescriptor=%d"),
 				Robustness2Features.robustBufferAccess2, 
-				Robustness2Properties.robustStorageBufferAccessSizeAlignment, Robustness2Properties.robustUniformBufferAccessSizeAlignment,
+				(uint32)Robustness2Properties.robustStorageBufferAccessSizeAlignment, (uint32)Robustness2Properties.robustUniformBufferAccessSizeAlignment,
 				Robustness2Features.robustImageAccess2, Robustness2Features.nullDescriptor);
 		}
 	}
