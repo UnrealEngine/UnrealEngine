@@ -2362,8 +2362,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			BackgroundAssets,
 			NotificationService
 		}
-		
-		private string ProductGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
+
 		private UnrealData UnrealData;
 		private DirectoryInfo ExtensionPath;
 		private UnrealTargetPlatform Platform;

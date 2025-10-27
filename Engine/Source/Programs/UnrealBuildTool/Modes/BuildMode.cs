@@ -420,8 +420,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static Lazy<MemoryMappedFileCache> s_memoryMappedFileCache = new Lazy<MemoryMappedFileCache>(() => new MemoryMappedFileCache());
-
 		/// <summary>
 		/// Build a list of targets with a given set of makefiles.
 		/// </summary>

@@ -60,12 +60,6 @@ namespace UnrealBuildTool
 		// this would be 6317467)
 		protected static string? AndroidClangBuild;
 
-		// the "-android" suffix paths here are vcpkg triplets for the android platform
-		private static readonly Dictionary<UnrealArch, string[]> AllArchNames = new() {
-			{ UnrealArch.Arm64, new string[] { "arm64", "arm64-v8a", "arm64-android" } },
-			{ UnrealArch.X64,   new string[] { "x64", "x86_64", "x64-android" } }
-		};
-
 		// architecture paths to use for filtering include and lib paths
 		private static readonly Dictionary<UnrealArch, string[]> AllFilterArchNames = new() {
 			{ UnrealArch.Arm64, new string[] { "arm64", "arm64-v8a", "arm64-android" } },
