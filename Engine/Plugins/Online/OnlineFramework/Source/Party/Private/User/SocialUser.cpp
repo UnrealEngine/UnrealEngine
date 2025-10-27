@@ -2121,37 +2121,44 @@ void USocialUser::HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bo
 		SetUserInfo(SubsystemType, UserInfo.ToSharedRef());
 	}
 
-	SetupCommonAccount()
-	.Then([WeakThis = TWeakObjectPtr<USocialUser>(this), SubsystemType, bIsUserInfoValid = UserInfo.IsValid()](TFuture<void> Result)
+	if (ShouldReadUserInfoFromOnlineServices())
 	{
-		if (USocialUser* StrongThis = WeakThis.Get())
+		SetupCommonAccount()
+		.Then([WeakThis = TWeakObjectPtr<USocialUser>(this), SubsystemType](TFuture<void> Result)
 		{
-			using namespace UE::OnlineFramework;
-
-			UE_LOG(LogParty, VeryVerbose, TEXT("SocialUser [%s] querying user info on services [%s]"), *StrongThis->ToDebugString(), ToString(SubsystemType));
-
-			const FUniqueNetIdRepl UserId = StrongThis->GetUserId(SubsystemType);
-
-			const FName& PresenceFrameworkInstance = USocialManager::GetPresenceFrameworkInstance();
-			FCommonConfig CommonConfig(StrongThis);
-			if (const FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV1(CommonConfig, UserId->AsShared(), GetFirstFrameworkInstanceName(UserId)))
+			if (USocialUser* StrongThis = WeakThis.Get())
 			{
-				UE::Online::FAccountId AccountId = CommonAccountPtr->GetId(PresenceFrameworkInstance);
-				if (AccountId.IsValid())
+				using namespace UE::OnlineFramework;
+
+				UE_LOG(LogParty, VeryVerbose, TEXT("SocialUser [%s] querying user info on services [%s]"), *StrongThis->ToDebugString(), ToString(SubsystemType));
+
+				const FUniqueNetIdRepl UserId = StrongThis->GetUserId(SubsystemType);
+
+				const FName& PresenceFrameworkInstance = USocialManager::GetPresenceFrameworkInstance();
+				FCommonConfig CommonConfig(StrongThis);
+				if (const FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV1(CommonConfig, UserId->AsShared(), GetFirstFrameworkInstanceName(UserId)))
 				{
-					// No valid user info exists on this subsystem, so queue up a query for it
-					FSocialQuery_UserInfoV2::FOnQueryComplete QueryCompleteHandler = FSocialQuery_UserInfoV2::FOnQueryComplete::CreateUObject(StrongThis, &USocialUser::HandleQueryUserInfoV2Complete);
-					FSocialQueryManager::AddUserId<FSocialQuery_UserInfoV2>(StrongThis->GetOwningToolkit(), SubsystemType, AccountId, QueryCompleteHandler);
-					StrongThis->NumPendingQueries++;
+					UE::Online::FAccountId AccountId = CommonAccountPtr->GetId(PresenceFrameworkInstance);
+					if (AccountId.IsValid())
+					{
+						// No valid user info exists on this subsystem, so queue up a query for it
+						FSocialQuery_UserInfoV2::FOnQueryComplete QueryCompleteHandler = FSocialQuery_UserInfoV2::FOnQueryComplete::CreateUObject(StrongThis, &USocialUser::HandleQueryUserInfoV2Complete);
+						FSocialQueryManager::AddUserId<FSocialQuery_UserInfoV2>(StrongThis->GetOwningToolkit(), SubsystemType, AccountId, QueryCompleteHandler);
+						StrongThis->NumPendingQueries++;
 
-					return;
+						return;
+					}
 				}
-			}
 
-			UE_LOG(LogParty, VeryVerbose, TEXT("User [%s] finished querying user info on subsystem [%s] with result [%d]. [%d] queries still pending."), *StrongThis->ToDebugString(), ToString(SubsystemType), bIsUserInfoValid, StrongThis->NumPendingQueries);
-			StrongThis->TryBroadcastInitializationComplete();
-		}
-	});
+				StrongThis->TryBroadcastInitializationComplete();
+			}
+		});
+		
+		return;	
+	}
+
+	UE_LOG(LogParty, VeryVerbose, TEXT("User [%s] finished querying user info on subsystem [%s] with result [%d]. [%d] queries still pending."), *ToDebugString(), ToString(SubsystemType), UserInfo.IsValid(), NumPendingQueries);
+	TryBroadcastInitializationComplete();
 }
 
 void USocialUser::HandleQueryUserInfoV2Complete(ESocialSubsystem SubsystemType, bool bWasSuccessful, const TValueOrError<TSharedRef<UE::Online::FUserInfo>, UE::Online::FOnlineError>& Result)
