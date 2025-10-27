@@ -3380,7 +3380,7 @@ public:
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-	//UE_DEPRECATED(5.1, "SubmitCommandsHint is deprecated, and has no effect if called on a non-immediate RHI command list. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) on the immediate command list instead.")
+	UE_DEPRECATED(5.8, "SubmitCommandsHint is deprecated, and has no effect if called on a non-immediate RHI command list. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) on the immediate command list instead.")
 	inline void SubmitCommandsHint();
 
 	inline void CopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes)
@@ -5041,7 +5041,7 @@ public:
 		return nullptr;
 	}
 
-	//UE_DEPRECATED(5.1, "SubmitCommandsHint is deprecated. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) instead.")
+	UE_DEPRECATED(5.8, "SubmitCommandsHint is deprecated. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) instead.")
 	inline void SubmitCommandsHint()
 	{
 		ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);

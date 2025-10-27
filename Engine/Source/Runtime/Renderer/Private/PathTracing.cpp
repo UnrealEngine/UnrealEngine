@@ -4305,7 +4305,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 								RDG_EVENT_NAME("Path Tracer Sample=%d/%d NumLights=%d (Bounce=%d%s%s)", PathTracingState->SampleIndex, MaxSPP, PassParameters->SceneLightCount, PassParameters->FirstBounce, bUseCompaction ? "" : "+", bUseIndirectDispatch && Bounce > 0 ? TEXT(" indirect") : TEXT("")),
 								PassParameters,
 								ERDGPassFlags::Compute,
-								[PassParameters, RayGenShader, DispatchSizeX, DispatchSizeYLocal, bUseIndirectDispatch, bUse1DDispatch, bFlushRenderingCommands, GPUIndex, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
+								[PassParameters, RayGenShader, DispatchSizeX, DispatchSizeYLocal, bUseIndirectDispatch, bUse1DDispatch, GPUIndex, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
 								{
 									FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 									SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
@@ -4341,11 +4341,13 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 											DispatchSizeX, DispatchSizeYLocal
 										);
 									}
-									if (bFlushRenderingCommands)
-									{
-										RHICmdList.SubmitCommandsHint();
-									}
 								});
+
+							if (bFlushRenderingCommands)
+							{
+								GraphBuilder.AddDispatchHint();
+							}
+
 							if (PreviousPassParameters == nullptr)
 							{
 								PreviousPassParameters = PassParameters;

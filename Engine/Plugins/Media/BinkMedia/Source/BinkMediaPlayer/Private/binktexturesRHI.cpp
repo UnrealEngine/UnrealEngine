@@ -238,13 +238,6 @@ static void Free_textures(BINKTEXTURES* ptextures)
 	BINKTEXTURESRHI* textures = (BINKTEXTURESRHI*)ptextures;
 	BINKFRAMEBUFFERS *bb = &textures->bink_buffers;
 
-	/*
-	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-	RHIFlushResources();
-	RHICmdList.SubmitCommandsHint();
-	FPlatformMisc::MemoryBarrier();
-	*/
-
 	for (int i = 0; i < bb->TotalFrames; ++i)
 	{
 		BINKFRAMEPLANESET *bp_src = &bb->Frames[i];

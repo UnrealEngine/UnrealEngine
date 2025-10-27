@@ -798,7 +798,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 						[SubmitGPUMask](FRHICommandListImmediate& RHICmdList)
 					{
 						SCOPED_GPU_MASK(RHICmdList, SubmitGPUMask);
-						RHICmdList.SubmitCommandsHint();
+						RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 					});
 				}
 			}

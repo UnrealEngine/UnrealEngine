@@ -263,7 +263,7 @@ bool FDisplayClusterViewportManagerPreview::RenderViewportPreview(FViewport* InV
 						[SubmitGPUMask](FRHICommandListImmediate& RHICmdList)
 						{
 							SCOPED_GPU_MASK(RHICmdList, SubmitGPUMask);
-							RHICmdList.SubmitCommandsHint();
+							RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 						});
 				}
 			}

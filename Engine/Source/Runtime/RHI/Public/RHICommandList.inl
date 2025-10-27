@@ -64,7 +64,9 @@ inline void FRHIComputeCommandList::SubmitCommandsHint()
 {
 	if (IsImmediate())
 	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		static_cast<FRHICommandListImmediate&>(*this).SubmitCommandsHint();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 

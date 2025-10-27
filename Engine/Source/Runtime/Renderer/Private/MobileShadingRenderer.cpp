@@ -1947,12 +1947,6 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 
 		if (bDoOcclusionInMainPass)
 		{
-			// Issue occlusion queries
-			if (bAdrenoOcclusionMode && IsOpenGLPlatform(ShaderPlatform))
-			{
-				// flush
-				RHICmdList.SubmitCommandsHint();
-			}
 			RenderOcclusion(RHICmdList, View, ViewQueries);
 		}
 

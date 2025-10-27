@@ -490,7 +490,7 @@ void UMoviePipeline::RenderFrame()
 						(FRHICommandListImmediate& RHICmdList)
 						{
 							RHICmdList.WriteGPUFence(Fence);
-							RHICmdList.SubmitCommandsHint();
+							RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 						});
 
 					// Switch fences for the next frame (this makes us wait on a different frame than what we just made the signal for)
