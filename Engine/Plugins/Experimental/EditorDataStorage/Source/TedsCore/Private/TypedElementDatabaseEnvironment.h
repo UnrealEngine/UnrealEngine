@@ -53,7 +53,7 @@ namespace UE::Editor::DataStorage
 
 		// Finds the type information for the dynamic column
 		// Dynamic columns are specified by a template layout and a FName Identifier
-		const UScriptStruct* FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier);
+		const UScriptStruct* FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const;
 		// Generates or returns an existing type for the dynamic column
 		// Dynamic columns are specified by a template layout and a FName Identifier
 		const UScriptStruct* GenerateDynamicColumn(const UScriptStruct& Template, const FName& Identifier);
@@ -100,5 +100,15 @@ namespace UE::Editor::DataStorage
 		FMassProcessingPhaseManager& MassPhaseManager;
 
 		uint64 UpdateCycleId = 0;
+	};
+
+	class IQueryEnvironmentRetrieval
+	{
+	public:
+		virtual ~IQueryEnvironmentRetrieval() = default;
+
+	protected:
+		virtual FEnvironment& GetEnvironment() = 0;
+		virtual const FEnvironment& GetEnvironment() const = 0;
 	};
 } // namespace UE::Editor::DataStorage

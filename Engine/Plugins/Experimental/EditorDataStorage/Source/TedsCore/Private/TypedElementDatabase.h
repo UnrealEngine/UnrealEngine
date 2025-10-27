@@ -6,9 +6,11 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "MassArchetypeTypes.h"
 #include "Misc/TVariant.h"
+#include "Processors/TypedElementQueryCapabilityImplemenationForwarder.h"
 #include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
+#include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 
 #include "TypedElementDatabase.generated.h"
 
@@ -28,7 +30,9 @@ namespace UE::Editor::DataStorage
 UCLASS(MinimalAPI)
 class UEditorDataStorage final
 	: public UObject
-	, public UE::Editor::DataStorage::ICoreProvider
+	, public UE::Editor::DataStorage::Queries::Private::TImplementationForwarder<
+		UE::Editor::DataStorage::ICoreProvider, 
+		UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability>
 {
 	GENERATED_BODY()
 
@@ -136,7 +140,6 @@ public:
 	UE_API virtual void ListColumns(UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::ColumnListWithDataCallbackRef Callback) override;
 	UE_API virtual bool MatchesColumns(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::Queries::FConditions& Conditions) const override;
 
-	UE_API virtual const UScriptStruct* FindDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override;
 	UE_API virtual const UScriptStruct* GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) override;
 	UE_API virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const override;
 
@@ -204,8 +207,11 @@ public:
 	UE_API virtual bool SupportsExtension(FName Extension) const override;
 	UE_API virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const override;
 	
-	UE_API TSharedPtr<UE::Editor::DataStorage::FEnvironment> GetEnvironment();
-	UE_API TSharedPtr<const UE::Editor::DataStorage::FEnvironment> GetEnvironment() const;
+	UE_API TSharedPtr<UE::Editor::DataStorage::FEnvironment> GetEnvironmentPtr();
+	UE_API TSharedPtr<const UE::Editor::DataStorage::FEnvironment> GetEnvironmentPtr() const;
+
+	virtual UE::Editor::DataStorage::FEnvironment& GetEnvironment() override;
+	virtual const UE::Editor::DataStorage::FEnvironment& GetEnvironment() const override;
 
 	UE_API FMassArchetypeHandle LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const;
 

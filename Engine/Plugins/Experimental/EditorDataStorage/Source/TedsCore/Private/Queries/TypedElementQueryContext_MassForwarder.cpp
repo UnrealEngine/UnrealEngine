@@ -8,8 +8,9 @@ namespace UE::Editor::DataStorage::Queries
 {
 	const FName FQueryContext_MassForwarder::Name = "FQueryContext_MassForwarder";
 
-	FQueryContext_MassForwarder::FQueryContext_MassForwarder(FMassExecutionContext& Context)
-		: Context(Context)
+	FQueryContext_MassForwarder::FQueryContext_MassForwarder(FEnvironment& Environment, FMassExecutionContext& Context)
+		: Environment(Environment)
+		, Context(Context)
 	{
 		TConstArrayView<RowHandle> Rows = MassEntitiesToRowsConversion(Context.GetEntities());
 		CurrentRow = Rows.GetData();
@@ -102,5 +103,15 @@ namespace UE::Editor::DataStorage::Queries
 				TEXT("Unable to retrieve mutable column data for a column type without data: %s"), *ColumnType->GetFullName());
 			*ColumnsDataIt++ = Context.GetMutableFragmentView(ColumnType).GetData();
 		}
+	}
+
+	FEnvironment& FQueryContext_MassForwarder::GetEnvironment()
+	{
+		return Environment;
+	}
+
+	const FEnvironment& FQueryContext_MassForwarder::GetEnvironment() const
+	{
+		return Environment;
 	}
 } // namespace UE::Editor::DataStorage::Queries

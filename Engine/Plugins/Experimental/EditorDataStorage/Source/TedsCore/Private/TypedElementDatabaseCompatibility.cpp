@@ -104,7 +104,7 @@ void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 	FScopedExclusiveLock Lock(EGlobalLockScope::Public);
 
 	Storage = InStorage;
-	Environment = InStorage->GetEnvironment();
+	Environment = InStorage->GetEnvironmentPtr();
 	QueuedCommands.Initialize(Environment->GetScratchBuffer());
 	
 	Prepare();

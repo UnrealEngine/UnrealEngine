@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "Elements/Framework/TypedElementQueryContract.h"
 #include "Elements/Framework/TypedElementQueryContext.h"

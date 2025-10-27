@@ -93,16 +93,9 @@ namespace UE::Editor::DataStorage::Tests
 					// Note: There is no HasColumn function for syntactic sugar to get a dynamic column type
 					TArray<const UScriptStruct*> DynamicTagTypes;
 					
-					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FTestDynamicTag::StaticStruct(),
-							.Identifier = Identifiers[0]
-						}));
-					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FTestDynamicTag::StaticStruct(),
-							.Identifier = Identifiers[1]
-						}));
+					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumnType<FTestDynamicTag>(Identifiers[0]));
+					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumnType<FTestDynamicTag>(Identifiers[1]));
+					
 					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[0], MakeConstArrayView({DynamicTagTypes[0], DynamicTagTypes[1]})));
 					
 					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[1], MakeConstArrayView({DynamicTagTypes[0]})));

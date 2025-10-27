@@ -4,6 +4,8 @@
 
 #include "Elements/Framework/TypedElementQueryContextImplementation.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
+#include "TypedElementDatabaseEnvironment.h"
+#include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 
 class UEditorDataStorage;
 
@@ -15,12 +17,16 @@ namespace UE::Editor::DataStorage::Queries
 	 * will in practice only run a single row. Batch mode was added for compatibility and offers
 	 * no performance benefits when using this context.
 	 */
-	class FQueryContext_DirectSingleApi final : public SingleRowInfo, public RowBatchInfo, public IQueryFunctionResponse
+	class FQueryContext_DirectSingleApi final : 
+		public SingleRowInfo, 
+		public RowBatchInfo, 
+		public FDynamicColumnInfoContextCapability,
+		public IQueryFunctionResponse
 	{
 	public:
 		static const FName Name;
 
-		explicit FQueryContext_DirectSingleApi(UEditorDataStorage& DataStorage);
+		FQueryContext_DirectSingleApi(FEnvironment& Environment, UEditorDataStorage& DataStorage);
 
 		/**
 		 * @section ISingleRowInfo
@@ -46,7 +52,14 @@ namespace UE::Editor::DataStorage::Queries
 
 		void SetCurrentRow(RowHandle Row);
 
+		/**
+		 * @section IQueryEnvironmentRetrieval
+		 */
+		virtual FEnvironment& GetEnvironment() override;
+		virtual const FEnvironment& GetEnvironment() const override;
+
 	private:
+		FEnvironment& Environment;
 		UEditorDataStorage& DataStorage;
 		RowHandle CurrentRow = InvalidRowHandle;
 	};

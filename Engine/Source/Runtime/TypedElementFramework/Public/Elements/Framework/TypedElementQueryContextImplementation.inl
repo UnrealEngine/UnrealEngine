@@ -62,7 +62,7 @@ namespace UE::Editor::DataStorage::Queries
 	else \
 	{ \
 		checkf(false, TEXT("Function '" #FunctionName "' in capability '" #Capability "' is not supported by the current query context implementation.")); \
-		return UE::type_identity_t< ReturnValue >{}; \
+		return UE::MakeDefault< ReturnValue >(); \
 	}
 
 #define ArgTypeName(Type, Name) Type Name

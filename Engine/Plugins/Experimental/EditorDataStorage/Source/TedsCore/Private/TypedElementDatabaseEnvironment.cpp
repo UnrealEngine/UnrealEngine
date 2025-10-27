@@ -109,7 +109,7 @@ namespace UE::Editor::DataStorage
 		return MassPhaseManager;
 	}
 
-	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier)
+	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const
 	{
 		return DynamicColumnGenerator.FindByTemplateId(Template, Identifier);
 	}

@@ -48,6 +48,19 @@ namespace UE
 	template< class T >
 	using type_identity_t = type_identity<T>::type;
 
+	template <class T>
+	constexpr T MakeDefault()
+	{
+		if constexpr (std::is_void_v<T>)
+		{
+			return;
+		}
+		else
+		{
+			return T{};
+		}
+	}
+
 	namespace Editor::DataStorage
 	{
 		using FColumn = FEditorDataStorageColumn;

@@ -598,7 +598,7 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	if (ActiveEditorEntityManager)
+	if (ActiveEditorEntityManager && Environment)
 	{
 		struct FQueryResult : TResult<bool>
 		{
@@ -609,7 +609,7 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 			}
 		};
 
-		QueryContext_DirectSingleApi Context(*this);
+		QueryContext_DirectSingleApi Context(*Environment, *this);
 		Context.CheckCompatiblity(Filter);
 
 		bool bAcceptedResult = Options == EFilterOptions::Inclusive ? true : false;
@@ -1069,11 +1069,6 @@ bool UEditorDataStorage::MatchesColumns(UE::Editor::DataStorage::RowHandle Row, 
 	return false;
 }
 
-const UScriptStruct* UEditorDataStorage::FindDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const
-{
-	return Environment->FindDynamicColumn(*Description.TemplateType, Description.Identifier);
-}
-
 const UScriptStruct* UEditorDataStorage::GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description)
 {
 	return Environment->GenerateDynamicColumn(*Description.TemplateType, Description.Identifier);
@@ -1448,7 +1443,7 @@ void UEditorDataStorage::TickCooperativeTasks()
 	// The expected duration per frame.
 	int64 TargetFrameRate = FMath::Clamp(CooperativeTasks_TargetFrameRate.GetValueOnGameThread(), 16, 120);
 	const FTimespan TargetFrameDuration = FTimespan::FromMilliseconds(1000.0 / static_cast<double>(TargetFrameRate));
-	// The amount of time a task has to go over the alloted time before it's reported.
+	// The amount of time a task has to go over the allotted time before it's reported.
 	const FTimespan OverBudgetReportThreshold = FTimespan::FromMilliseconds(CooperativeTasks_ReportThresholdMs.GetValueOnGameThread());
 
 	if (!CooperativeTasks.IsEmpty())
@@ -1471,21 +1466,37 @@ void UEditorDataStorage::TickCooperativeTasks()
 			: MinTimePerTick;
 		
 		int32 CurrentTaskIndex = 0;
-		while (RemainingTime > MinTimePerTask && CurrentTaskIndex < CooperativeTasks.Num())
+		
+		uint64 ProcessingStartTime = FPlatformTime::Cycles64();
+		while (CurrentTaskIndex < CooperativeTasks.Num())
 		{
 			FCooperativeTask& CurrentTask = CooperativeTasks[CurrentTaskIndex];
 			// Make sure that tasks aren't run multiple times per frame and eat up cycles from lower priority tasks
 			if (!CurrentTask.bHasRun)
 			{
-				uint64 TaskStartTime = FPlatformTime::Cycles64();
-
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(
 					*FString::Printf(TEXT("[TEDS] Tick time sliced tasks: '%s'"), *CurrentTask.Name.ToString()));
 
 				// Run the task.
-				CurrentTask.Callback(RemainingTime);
-				CurrentTask.Order = CurrentTask.OrderResetValue;
-				CurrentTask.bHasRun = true;
+				{
+					// Measure only the task specifically going over time, not the cost of any bookkeeping.
+					uint64 TaskStartTime = FPlatformTime::Cycles64();
+
+					CurrentTask.Callback(RemainingTime);
+					CurrentTask.Order = CurrentTask.OrderResetValue;
+					CurrentTask.bHasRun = true;
+
+					FTimespan TaskDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - TaskStartTime)));
+					if (TaskDuration > RemainingTime + OverBudgetReportThreshold)
+					{
+						// Report this as verbose and not a warning because it's expected that when the frame behaves erratic during loading or
+						// under heavy load this can trigger for even well behaving tasks. It's also possible that the OS takes control away from
+						// the editor for a while to give other programs a chance to run which can also cause spikes. This becomes useful if there's
+						// a pattern of frequent runs going over budget.
+						UE_LOG(LogEditorDataStorage, Verbose, TEXT("Time sliced task: '%s' took %.2fms, but was allotted %.2fms"),
+							*CurrentTask.Name.ToString(), TaskDuration.GetTotalMilliseconds(), RemainingTime.GetTotalMilliseconds());
+					}
+				}
 
 				// Find the new slot to put the processed task in by bubbling it up the queue.
 				for (int32 Index = CurrentTaskIndex + 1; Index < CooperativeTasks.Num(); Index++)
@@ -1499,22 +1510,15 @@ void UEditorDataStorage::TickCooperativeTasks()
 						break;
 					}
 				}
-				
-				FTimespan TaskDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - TaskStartTime)));
-				if (TaskDuration > RemainingTime + OverBudgetReportThreshold)
-				{
-					// Report this as verbose and not a warning because it's expected that when the frame behaves erratic during loading or
-					// under heavy load this can trigger for even well behaving tasks. It's also possible that the OS takes control away from
-					// the editor for a while to give other programs a chance to run which can also cause spikes. This becomes useful if there's
-					// a pattern of frequent runs going over budget.
-					UE_LOG(LogEditorDataStorage, Verbose, TEXT("Time sliced task: '%s' took %.2fms, but was alloted %.2fms"),
-						*CurrentTask.Name.ToString(), TaskDuration.GetTotalMilliseconds(), RemainingTime.GetTotalMilliseconds());
-				}
-				RemainingTime -= TaskDuration;
 			}
 			else
 			{
 				CurrentTaskIndex++;
+			}
+
+			if (FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ProcessingStartTime)) >= RemainingTime)
+			{
+				break;
 			}
 		}
 
@@ -1624,14 +1628,26 @@ int32 UEditorDataStorage::GetTableChunkSize(FName TableName) const
 	}
 }
 
-TSharedPtr<UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironment()
+TSharedPtr<UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironmentPtr()
 {
 	return Environment;
 }
 
-TSharedPtr<const UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironment() const
+TSharedPtr<const UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironmentPtr() const
 {
 	return Environment;
+}
+
+UE::Editor::DataStorage::FEnvironment& UEditorDataStorage::GetEnvironment()
+{
+	checkf(Environment, TEXT("Unable to retrieve the environment before TEDS Core has been initialized."));
+	return *Environment;
+}
+
+const UE::Editor::DataStorage::FEnvironment& UEditorDataStorage::GetEnvironment() const
+{
+	checkf(Environment, TEXT("Unable to retrieve the environment before TEDS Core has been initialized."));
+	return *Environment;
 }
 
 FMassArchetypeHandle UEditorDataStorage::LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const

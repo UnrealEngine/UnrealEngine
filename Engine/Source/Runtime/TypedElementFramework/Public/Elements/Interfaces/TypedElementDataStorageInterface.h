@@ -61,7 +61,7 @@ struct FHierarchyRegistrationParams
 	const UScriptStruct* ParentChangedColumn = nullptr;
 };
 	
-class ICoreProvider : public IModularFeature
+class ICoreProvider : public Queries::IDynamicColumnInfo<IModularFeature>
 {
 public:
 	/**
@@ -352,13 +352,6 @@ public:
 
 	/** Determines if the columns in the row match the query conditions. */
 	virtual bool MatchesColumns(RowHandle Row, const Queries::FConditions& Conditions) const = 0;
-
-	/**
-	 * Finds the type information for a dynamic column.
-	 * If the dynamic column has not been generated, then return nullptr
-	 * The TemplateType may be a typed derived from either FColumn or FTag, anything else will return nullptr
-	 */
-	virtual const UScriptStruct* FindDynamicColumn(const FDynamicColumnDescription& Description) const = 0;
 
 	/**
 	 * Generates a new dynamic column from a Template.  A dynamic column is uniquely identified using the given template and an Identifier
@@ -686,13 +679,7 @@ inline void ICoreProvider::RemoveColumn<FValueTag>(RowHandle Row, const FName& T
 template<TDynamicColumnTemplate DynamicColumnTemplate>
 void ICoreProvider::RemoveColumn(RowHandle Row, const FName& Identifier)
 {
-	const FDynamicColumnDescription Description
-	{
-		.TemplateType = DynamicColumnTemplate::StaticStruct(),
-		.Identifier = Identifier
-	};
-	const UScriptStruct* StructInfo = FindDynamicColumn(Description);
-	RemoveColumn(Row, StructInfo);
+	RemoveColumn(Row, FindDynamicColumnType<DynamicColumnTemplate>(Identifier));
 }
 
 template<TEnumType EnumT>
@@ -837,13 +824,7 @@ DynamicColumnTemplate* ICoreProvider::GetColumn(RowHandle Row, const FName& Iden
 template <TDynamicColumnTemplate DynamicColumnTemplate>
 const DynamicColumnTemplate* ICoreProvider::GetColumn(RowHandle Row, const FName& Identifier) const
 {
-	const FDynamicColumnDescription Description
-	{
-		.TemplateType = DynamicColumnTemplate::StaticStruct(),
-		.Identifier = Identifier
-	};
-	const UScriptStruct* StructInfo = FindDynamicColumn(Description);
-	if (StructInfo)
+	if (const UScriptStruct* StructInfo = FindDynamicColumnType<DynamicColumnTemplate>(Identifier))
 	{
 		return static_cast<const DynamicColumnTemplate*>(GetColumnData(Row, StructInfo));
 	}
@@ -862,15 +843,12 @@ bool ICoreProvider::HasColumns(RowHandle Row, const ColumnTypes&... Columns) con
 	TArray<const UScriptStruct*, TInlineAllocator<sizeof...(ColumnTypes)>> TypeInfo;
 	TypeInfo.Reserve(sizeof...(ColumnTypes));
 
-	auto GetType = [this, &TypeInfo]<Queries::TColumnDescType ColumnType>(const ColumnType & Column) -> bool
+	auto GetType = [this, &TypeInfo]<Queries::TColumnDescType ColumnType>(const ColumnType& Column) -> bool
 		{
+			const UScriptStruct* BaseColumnType = Column.TypeInfo.Get();
 			const UScriptStruct* Result = Column.Identifier.IsNone()
-				? Column.TypeInfo.Get()
-				: FindDynamicColumn(FDynamicColumnDescription
-					{
-						.TemplateType = Column.TypeInfo.Get(),
-						.Identifier = Column.Identifier
-					});
+				? BaseColumnType
+				: (BaseColumnType ? FindDynamicColumnType(*BaseColumnType, Column.Identifier) : nullptr);
 			if (Result)
 			{
 				TypeInfo.Add(Result);

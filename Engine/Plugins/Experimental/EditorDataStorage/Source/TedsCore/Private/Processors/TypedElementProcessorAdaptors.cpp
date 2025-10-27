@@ -8,10 +8,12 @@
 #include "MassExecutionContext.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "Queries/TypedElementQueryContext_MassForwarder.h"
+#include "Processors/TypedElementQueryCapabilityImplemenationForwarder.h"
 #include "StructUtils/StructTypeBitSet.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementUtils.h"
+#include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementProcessorAdaptors)
 
@@ -113,12 +115,6 @@ namespace UE::Editor::DataStorage
 				const bool bIsTagOrFragment = false;
 				checkf(bIsTagOrFragment, TEXT("Attempting to check for a column type that is not a column or tag."));
 				return false;
-			}
-
-			const UScriptStruct* FindDynamicColumnType(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const
-			{
-				const UScriptStruct* DynamicColumnType = Environment.FindDynamicColumn(*Description.TemplateType, Description.Identifier);
-				return DynamicColumnType;
 			}
 
 			float GetDeltaTimeSeconds() const
@@ -1112,7 +1108,7 @@ namespace UE::Editor::DataStorage
 			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
-		struct FMassDirectContextForwarder final : public IDirectQueryContext
+		struct FMassDirectContextForwarder final : Queries::Private::TImplementationForwarder<IDirectQueryContext, Queries::FDynamicColumnInfoContextCapability>
 		{
 			FMassDirectContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
 				: Implementation(InContext, InEnvironment)
@@ -1129,7 +1125,6 @@ namespace UE::Editor::DataStorage
 			void GetColumnsUnguarded(int32 TypeCount, char** RetrievedAddresses, const TWeakObjectPtr<const UScriptStruct>* ColumnTypes, const EQueryAccessType* AccessTypes) override { return Implementation.GetColumnsUnguarded(TypeCount, RetrievedAddresses, ColumnTypes, AccessTypes); }
 			bool HasColumn(const UScriptStruct* ColumnType) const override { return Implementation.HasColumn(ColumnType); }
 			bool HasColumn(RowHandle Row, const UScriptStruct* ColumnType) const override { return Implementation.HasColumn(Row, ColumnType); }
-			const UScriptStruct* FindDynamicColumnType(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override { return Implementation.FindDynamicColumnType(Description); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { if (HierarchyAccessInterface) { HierarchyAccessInterface->SetParentRow(*static_cast<IDirectQueryContext*>(this), Target, Parent); } }
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override
@@ -1145,13 +1140,15 @@ namespace UE::Editor::DataStorage
 		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
 
+			virtual FEnvironment& GetEnvironment() override { return Implementation.Environment; }
+			virtual const FEnvironment& GetEnvironment() const override { return Implementation.Environment; }
 		public:
 
 			FMassContextCommon Implementation;
 			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
-		struct FMassSubqueryContextForwarder  : public ISubqueryContext
+		struct FMassSubqueryContextForwarder : Queries::Private::TImplementationForwarder<ISubqueryContext, Queries::FDynamicColumnInfoContextCapability>
 		{
 			FMassSubqueryContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
 				: Implementation(InContext, InEnvironment, Description.bShouldBatchModifications)
@@ -1189,7 +1186,6 @@ namespace UE::Editor::DataStorage
 			void* AddColumnUninitialized(RowHandle Row, const UE::Editor::DataStorage::FDynamicColumnDescription& DynamicColumnDescription, ObjectCopyOrMove Relocator) override { return Implementation.AddColumnUninitialized(Row, DynamicColumnDescription, Relocator); }
 			void RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Row, ColumnTypes); }
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
-			const UScriptStruct* FindDynamicColumnType(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override { return Implementation.FindDynamicColumnType(Description); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<ISubqueryContext*>(this), Target, Parent); }
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override { Implementation.SetUnresolvedParent(*static_cast<ISubqueryContext*>(this), Target, ParentId, MappingDomain); }
@@ -1198,6 +1194,9 @@ namespace UE::Editor::DataStorage
 		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
 			
+			virtual FEnvironment& GetEnvironment() override { return Implementation.Environment; }
+			virtual const FEnvironment& GetEnvironment() const override { return Implementation.Environment; }
+
 			FMassWithEnvironmentContextCommon Implementation;
 		};
 
@@ -1308,7 +1307,7 @@ namespace UE::Editor::DataStorage
 			FExtendedQueryStore& QueryStore;
 		};
 
-		struct FMassContextForwarder final : public IQueryContext
+		struct FMassContextForwarder final : Queries::Private::TImplementationForwarder<IQueryContext, Queries::FDynamicColumnInfoContextCapability>
 		{
 			FMassContextForwarder(
 				FQueryDescription& InQueryDescription,
@@ -1343,7 +1342,6 @@ namespace UE::Editor::DataStorage
 			void* AddColumnUninitialized(RowHandle Row, const FDynamicColumnDescription& DynamicColumnDescription) override { return Implementation.AddColumnUninitialized(Row, DynamicColumnDescription); };
 			void RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Row, ColumnTypes); }
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
-			const UScriptStruct* FindDynamicColumnType(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override { return Implementation.FindDynamicColumnType(Description); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<IQueryContext*>(this), Target, Parent); }
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override { Implementation.SetUnresolvedParent(*static_cast<IQueryContext*>(this), Target, ParentId, MappingDomain); }
@@ -1358,8 +1356,11 @@ namespace UE::Editor::DataStorage
 			FQueryResult RunSubquery(int32 SubqueryIndex, UE::Editor::DataStorage::SubqueryCallbackRef Callback) override { return Implementation.RunSubquery(SubqueryIndex, Callback); }
 			FQueryResult RunSubquery(int32 SubqueryIndex, RowHandle Row, UE::Editor::DataStorage::SubqueryCallbackRef Callback) override { return Implementation.RunSubquery(SubqueryIndex, Row, Callback); }
 
-protected:
+		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
+
+			virtual FEnvironment& GetEnvironment() override { return Implementation.Environment; }
+			virtual const FEnvironment& GetEnvironment() const override { return Implementation.Environment; }
 		
 		protected:
 			FMassQueryContextImplementation Implementation;
@@ -1654,11 +1655,11 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
 		FMassExecutionContext Context(EntityManager);
-		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
+		auto ExecuteFunction = [&Result, &Callback, &Environment](FMassExecutionContext& Context)
 			{
 				using namespace Processors::Private;
 				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
-				QueryContext_MassForwarder QueryContext(Context);
+				QueryContext_MassForwarder QueryContext(Environment, Context);
 				// This assumes that there already has been a check that the provided function is compatible with the query.
 				Callback.Call(QueryContext, QueryContext.GetContextImplementation());
 				Result.Count += Context.GetNumEntities();

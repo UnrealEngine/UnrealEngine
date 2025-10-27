@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Mini-DSL to declare TEDS capabilities.
+// Mechanic to declare TEDS capabilities.
 // Do not include #pragma once here or any other guards against repeated inclusion as this file is meant to be included multiple times.
 // This file contains the definitions of all available query capabilities. The macros get expended in various ways to generate interfaces,
 // function forwarders, contexts, etc.
@@ -64,3 +64,83 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	}
 #endif
 CapabilityEnd(RowBatchInfo)
+
+/**
+ * Capability to work with dynamic columns
+ */
+CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/**
+	 * Finds the type information for a dynamic column.
+	 * If the dynamic column has not been generated, then return nullptr
+	 * The TemplateType may be a type derived from either FColumn or FTag, anything else will return nullptr
+	 */
+	ConstFunction2(DynamicColumnInfo, const UScriptStruct*, FindDynamicColumnType, (const UScriptStruct&, TemplateType), (const FName&, Identifier))
+	
+	/**
+	 * Executes the given callback for each known dynamic column that derives from the base template provided.
+	 */
+	ConstFunction2(DynamicColumnInfo, void, ForEachDynamicColumnType, (const UScriptStruct&, Template), (TFunctionRef<void(const UScriptStruct& Type)>, Callback))
+
+#if defined(WithWrappers)
+	/**
+	 * Finds the type information for a dynamic column.
+	 * If the dynamic column has not been generated, then return nullptr
+	 * The DynamicColumnTemplateType may be a type derived from either FColumn or FTag, anything else will result in a compile error.
+	 */
+	template<TDynamicColumnTemplate DynamicColumnTemplateType>
+	const UScriptStruct* FindDynamicColumnType(const FName& Identifier) const
+	{
+		return this->FindDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Identifier);
+	}
+	
+	/**
+	 * Finds the type information for a dynamic column.
+	 * If the dynamic column has not been generated, then return nullptr
+	 * The DynamicColumnTemplateType may be a type derived from either FColumn or FTag, anything else will result in a compile error.
+	 */
+	template<TDynamicColumnTemplate DynamicColumnTemplateType, TVariantName Identifier>
+	const UScriptStruct* FindDynamicColumnType() const
+	{
+		return this->FindDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(),
+			[]()
+			{
+				static FName Name = Identifier.GetName();
+				return Name;
+			}());
+	}
+
+	/**
+	 * Finds the type information for a dynamic column.
+	 * If the dynamic column has not been generated, then return nullptr
+	 * The ColumnType can be any TColumn but TColumns without a name or dynamic column type will return a nullptr.
+	 */
+	template<TColumnDescType ColumnType>
+	const UScriptStruct* FindDynamicColumnType(const ColumnType& Column) const
+	{
+		return Column.TypeInfo
+			? this->FindDynamicColumnType(*Column.TypeInfo, Column.Identifier)
+			: nullptr;
+	}
+
+	/**
+	 * Executes the given callback for each known dynamic column that derives from the base template provided.
+	 * The DynamicColumnTemplateType may be a type derived from either FColumn or FTag, anything else will result in a compile error. 
+	 */
+	template<TDynamicColumnTemplate DynamicColumnTemplateType>
+	void ForEachDynamicColumnType(TFunctionRef<void(const UScriptStruct& Type)> Callback) const
+	{
+		this->ForEachDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Callback);
+	}
+
+	UE_DEPRECATED(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	const UScriptStruct* FindDynamicColumnType(const FDynamicColumnDescription& Description) const
+	{
+		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;
+	}
+	UE_DEPRECATED(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	const UScriptStruct* FindDynamicColumn(const FDynamicColumnDescription& Description) const
+	{
+		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;
+	}
+#endif
+CapabilityEnd(DynamicColumnInfo)

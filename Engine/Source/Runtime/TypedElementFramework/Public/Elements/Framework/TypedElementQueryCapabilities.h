@@ -5,6 +5,8 @@
 #include <type_traits>
 #include "Containers/ContainersFwd.h"
 #include "DataStorage/Handles.h"
+#include "DataStorage/Queries/Conditions.h"
+#include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/NameTypes.h"
 
@@ -31,7 +33,7 @@ namespace UE::Editor::DataStorage::Queries
 		virtual ~IContextCapability() = default;
 	};
 
-	
+#define WithWrappers 1	
 #define ArgTypeName(Type, Name) Type Name
 
 #define Function0(Capability, Return, Function) virtual Return Function() = 0;
@@ -52,7 +54,7 @@ namespace UE::Editor::DataStorage::Queries
 	{ \
 		inline static const FName Name = #InCapability ; \
 		static constexpr EContextCapabilityFlags Flags = InFlags; \
-		virtual ~I##InCapability () override = default;
+		virtual ~I##InCapability () = default;
 
 #define CapabilityEnd(Capability) \
 	}; \
@@ -73,4 +75,5 @@ namespace UE::Editor::DataStorage::Queries
 #undef ConstFunction4
 #undef CapabilityStart
 #undef CapabilityEnd
+#undef WithWrappers
 } // namespace UE::Editor::DataStorage::Queries

@@ -7,8 +7,9 @@ namespace UE::Editor::DataStorage::Queries
 {
 	const FName FQueryContext_DirectSingleApi::Name = "FQueryContext_DirectSingleApi";
 
-	FQueryContext_DirectSingleApi::FQueryContext_DirectSingleApi(UEditorDataStorage& DataStorage)
-		: DataStorage(DataStorage)
+	FQueryContext_DirectSingleApi::FQueryContext_DirectSingleApi(FEnvironment& Environment, UEditorDataStorage& DataStorage)
+		: Environment(Environment)
+		, DataStorage(DataStorage)
 	{
 	}
 
@@ -71,4 +72,13 @@ namespace UE::Editor::DataStorage::Queries
 		return CurrentRowHasColumns(Columns);
 	}
 
+	FEnvironment& FQueryContext_DirectSingleApi::GetEnvironment()
+	{
+		return Environment;
+	}
+
+	const FEnvironment& FQueryContext_DirectSingleApi::GetEnvironment() const
+	{
+		return Environment;
+	}
 } // namespace UE::Editor::DataStorage::Queries

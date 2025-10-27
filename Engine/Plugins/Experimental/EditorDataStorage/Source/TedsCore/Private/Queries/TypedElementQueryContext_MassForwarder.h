@@ -4,18 +4,24 @@
 
 #include "Elements/Framework/TypedElementQueryContextImplementation.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
+#include "TypedElementDatabaseEnvironment.h"
+#include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 
 struct FMassExecutionContext;
 
 namespace UE::Editor::DataStorage::Queries
 {
-	/** Query context implementation for single row queries that call into TEDS Direct API. */
-	class FQueryContext_MassForwarder final : public SingleRowInfo, public RowBatchInfo, public IQueryFunctionResponse
+	/** Query context implementation for single row and batch queries that call into TEDS Direct API. */
+	class FQueryContext_MassForwarder final : 
+		public SingleRowInfo, 
+		public RowBatchInfo,
+		public FDynamicColumnInfoContextCapability,
+		public IQueryFunctionResponse
 	{
 	public:
 		static const FName Name;
 
-		explicit FQueryContext_MassForwarder(FMassExecutionContext& Context);
+		FQueryContext_MassForwarder(FEnvironment& Environment, FMassExecutionContext& Context);
 
 		/**
 		 * @section ISingleRowInfo
@@ -39,7 +45,14 @@ namespace UE::Editor::DataStorage::Queries
 		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
 		virtual void GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
 
+		/**
+		 * @section IQueryEnvironmentRetrieval
+		 */
+		virtual FEnvironment& GetEnvironment() override;
+		virtual const FEnvironment& GetEnvironment() const override;
+
 	private:
+		FEnvironment& Environment;
 		FMassExecutionContext& Context;
 		const RowHandle* CurrentRow;
 		const RowHandle* EndRow;
