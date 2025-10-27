@@ -168,7 +168,7 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 										.OnClicked_Lambda([PropertyHandle_LayerInfo, LayerName]() { return FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCreateClicked(PropertyHandle_LayerInfo, LayerName); })
 										[
 											SNew(SImage)
-												.Image(FAppStyle::GetBrush("LandscapeEditor.Target_Create"))
+												.Image(FAppStyle::GetBrush("Icons.Plus"))
 												.ColorAndOpacity(FSlateColor::UseForeground())
 										]
 								]

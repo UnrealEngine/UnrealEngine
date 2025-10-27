@@ -7308,9 +7308,6 @@ void FStarshipEditorStyle::FStyle::SetupLandscapeEditorStyle()
 		Set("LandscapeEditor.Target_Visibility", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Visibility_64x", Icon48x48));
 		Set("LandscapeEditor.Target_Unknown",    new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Unknown_64x",    Icon48x48));
 
-		Set("LandscapeEditor.Target_Create",     new IMAGE_BRUSH("Icons/PlusSymbol_12x", Icon12x12));
-		Set("LandscapeEditor.Target_Delete",     new IMAGE_BRUSH("Icons/Cross_12x", Icon12x12));
-
 		Set("LandscapeEditor.Target_DisplayOrder.Default.Ascending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Default_Ascending_16x", Icon16x16));
 		Set("LandscapeEditor.Target_DisplayOrder.Default.Descending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Default_Descending_16x", Icon16x16));
 		Set("LandscapeEditor.Target_DisplayOrder.Alphabetical.Ascending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Alphabetical_Ascending_16x", Icon16x16));

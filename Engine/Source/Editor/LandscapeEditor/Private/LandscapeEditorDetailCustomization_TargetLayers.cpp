@@ -1281,6 +1281,16 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 	{
 		InlineTextBlocks.Add(TSharedPtr<SInlineEditableTextBlock>());
 
+		TSharedRef<SWidget> DeleteButton = PropertyCustomizationHelpers::MakeDeleteButton(
+			FSimpleDelegate::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked, Target),
+			LOCTEXT("Tooltip_Delete", "Delete Layer"));
+
+		TSharedRef<SWidget> CreateButton = PropertyCustomizationHelpers::MakeCustomButton(
+			FAppStyle::GetBrush(TEXT("Icons.Plus")),
+			FSimpleDelegate::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked, Target),
+			LOCTEXT("Tooltip_Create", "Create Layer Info"),
+			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled, Target)));
+
 		RowWidget = SNew(SLandscapeEditorSelectableBorder)
 			.Padding(0.0f)
 			.VAlign(VAlign_Center)
@@ -1442,34 +1452,13 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 									.AutoWidth()
 									.VAlign(VAlign_Center)
 									[
-										SNew(SButton)
-											.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-											.ContentPadding(4.0f)
-											.ForegroundColor(FSlateColor::UseForeground())
-											.IsFocusable(false)
-											.ToolTipText(LOCTEXT("Tooltip_Create", "Create Layer Info"))
-											.IsEnabled_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled, Target)
-											.OnClicked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked, Target)
-											[
-												SNew(SImage)
-													.Image(FAppStyle::GetBrush("LandscapeEditor.Target_Create"))
-											]
+										CreateButton
 									]
 									+ SHorizontalBox::Slot()
 									.AutoWidth()
 									.VAlign(VAlign_Center)
 									[
-										SNew(SButton)
-											.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-											.ContentPadding(4.0f)
-											.ForegroundColor(FSlateColor::UseForeground())
-											.IsFocusable(false)
-											.ToolTipText(LOCTEXT("Tooltip_Delete", "Delete Layer"))
-											.OnClicked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked, Target)
-											[
-												SNew(SImage)
-													.Image(FAppStyle::GetBrush("LandscapeEditor.Target_Delete"))
-											]
+										DeleteButton
 									]
 							]
 							+ SVerticalBox::Slot()
@@ -2062,7 +2051,7 @@ bool FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled
 	return false;
 }
 
-FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
+void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
 	check(!Target->LayerInfoObj.IsValid());
 
@@ -2087,8 +2076,6 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicke
 			CreateTargetLayerInfoAsset(Target, PackageName, FileName.ToString());
 		}
 	}
-
-	return FReply::Handled();
 }
 
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(const TSharedRef<FLandscapeTargetListInfo> Target, const FString& PackageName, const FString& FileName)
@@ -2120,7 +2107,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(
 	}
 }
 
-FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
+void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
 	check(Target->LandscapeInfo.IsValid());
 
@@ -2138,8 +2125,6 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicke
 			LandscapeEdMode->UpdateTargetList();
 		}
 	}
-
-	return FReply::Handled();
 }
 
 FSlateColor FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayerUsageDebugColor(const TSharedRef<FLandscapeTargetListInfo> Target)
