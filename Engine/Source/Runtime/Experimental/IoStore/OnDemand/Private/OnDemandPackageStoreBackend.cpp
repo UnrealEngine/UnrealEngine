@@ -356,4 +356,4 @@ TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPt
 	return MakeShared<FOnDemandPackageStoreBackend>(MoveTemp(OnDemandIoStore));
 }
 
-} // namespace UE
+} // UE::IoStore
