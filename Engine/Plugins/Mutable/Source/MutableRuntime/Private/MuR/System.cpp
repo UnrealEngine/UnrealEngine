@@ -490,6 +490,7 @@ namespace UE::Mutable::Private
 				LiveInstance->OldParameters.Get(),
 				RootAddress, FSystem::AllLODs,
 				MipsToSkip, InImageLOD,
+				false,
 				FScheduledOp::EType::Full,
 				LiveInstance->ExternalResourceProvider);
 				
@@ -582,6 +583,7 @@ namespace UE::Mutable::Private
 					FSystem::AllLODs,
 					executionOptions,
 					0,
+					false,
 					FScheduledOp::EType::ImageDesc,
 					LiveInstance->ExternalResourceProvider);
 			
@@ -668,6 +670,7 @@ namespace UE::Mutable::Private
 				FSystem::AllLODs,
 				ExecutionOptions,
 				0,
+				false,
 				FScheduledOp::EType::ImageDesc,
 				LiveInstance->ExternalResourceProvider);
 
@@ -791,7 +794,8 @@ namespace UE::Mutable::Private
 					RootAddress, 
 					FSystem::AllLODs, 
 					ExecutionOptions, 
-					0, 
+					0,
+					false, 
 					FScheduledOp::EType::Full,
 					LiveInstance->ExternalResourceProvider);
 	
@@ -882,7 +886,8 @@ namespace UE::Mutable::Private
 					RootAddress, 
 					FSystem::AllLODs, 
 					static_cast<uint8>(SkeletalMeshContentFilter), 
-					0, 
+					0,
+					false, 
 					FScheduledOp::EType::Full,
 					LiveInstance->ExternalResourceProvider);
 
@@ -973,7 +978,8 @@ namespace UE::Mutable::Private
 					RootAddress, 
 					FSystem::AllLODs, 
 					0, 
-					0, 
+					0,
+					true, 
 					FScheduledOp::EType::Full,
 					LiveInstance->ExternalResourceProvider);
 
@@ -1287,6 +1293,7 @@ namespace UE::Mutable::Private
 			InLODs,
 			ExecutionOptions,
 			InImageLOD,
+			false,
 			FScheduledOp::EType::Full,
 			ExternalResourceProvider);
 		
@@ -2438,46 +2445,54 @@ namespace UE::Mutable::Private
 	}
 
 
-	FMeshId FWorkingMemoryManager::GetMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+	FMeshId FSystem::GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
     {
     	FGeneratedMeshKey NewKey;
     	NewKey.Address = RootAt;
 
+    	int32* Result = Model->GetPrivate()->Program.RelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
 		GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
-    	return CurrentMeshIdRegistry->Add(NewKey, {});
+    	return Registry->Add(NewKey, {});
     }
 	
     	
-	FImageId FWorkingMemoryManager::GetImageId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
     {
     	FGeneratedImageKey NewKey;
     	NewKey.Address = RootAt;
 
+    	int32* Result = Model->GetPrivate()->Program.RelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
-    	return CurrentImageIdRegistry->Add(NewKey, {});
+    	return Registry->Add(NewKey, {});
     }
 
 	
-	FMaterialId FWorkingMemoryManager::GetMaterialId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+	FMaterialId FSystem::GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
     {
     	FGeneratedMaterialKey NewKey;
     	NewKey.Address = RootAt;
 
+    	int32* Result = Model->GetPrivate()->Program.RelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
-    	return CurrentMaterialIdRegistry->Add(NewKey, {});
+    	return Registry->Add(NewKey, {});
     }
 
 	
-	FSkeletalMeshId FWorkingMemoryManager::GetSkeletalMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt)
+	FSkeletalMeshId FSystem::GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
 	{
     	FGeneratedSkeletalMeshKey NewKey;
     	NewKey.Address = RootAt;
 
+    	int32* Result = Model->GetPrivate()->Program.RelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
-    	return CurrentSkeletalMeshIdRegistry->Add(NewKey, {});
+    	return Registry->Add(NewKey, {});
 	}
 }

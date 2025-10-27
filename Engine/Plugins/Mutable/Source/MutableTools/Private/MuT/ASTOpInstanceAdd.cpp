@@ -98,7 +98,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpInstanceAdd::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpInstanceAdd::Link(FProgram& Program, FLinkerOptions*)
 	{
 		check(type != EOpType::NONE);
 		
@@ -110,54 +110,56 @@ namespace UE::Mutable::Private
 			Args.id = id;
 			Args.ExternalId = ExternalId;
 			Args.SharedSurfaceId = SharedSurfaceId;
-			Args.name = program.AddConstant(name);
+			Args.name = Program.AddConstant(name);
 
 			if (instance) Args.instance = instance->linkedAddress;
-			if (value) Args.value = value->linkedAddress;
 
-			if (type == EOpType::IN_ADDIMAGE ||
-				type == EOpType::IN_ADDMESH)
+			if (value)
 			{
-				// Find out relevant parameters. \todo: this may be optimised by reusing partial
-				// values in a LINK_CONTEXT or similar
-				SubtreeRelevantParametersVisitorAST visitor;
-				visitor.Run(value.child());
+				Args.value = value->linkedAddress;
 
-				TArray<uint16> params;
-				for (const FString& paramName : visitor.Parameters)
+				if (type == EOpType::IN_ADDIMAGE || type == EOpType::IN_ADDMESH)
 				{
-					for (int32 i = 0; i < program.Parameters.Num(); ++i)
+					// Find out relevant parameters. \todo: this may be optimised by reusing partial
+					// values in a LINK_CONTEXT or similar
+					SubtreeRelevantParametersVisitorAST Visitor;
+					Visitor.Run(value.child());
+
+					TArray<uint16> Params;
+					for (const FString& ParameterName : Visitor.Parameters)
 					{
-						const auto& param = program.Parameters[i];
-						if (param.Name == paramName)
+						for (int32 i = 0; i < Program.Parameters.Num(); ++i)
 						{
-							params.Add(uint16(i));
-							break;
+							const auto& param = Program.Parameters[i];
+							if (param.Name == ParameterName)
+							{
+								Params.Add(uint16(i));
+								break;
+							}
 						}
 					}
-				}
 
-				params.Sort();
+					Params.Sort();
 
-				auto it = program.ParameterLists.Find(params);
+					int32 It = Program.ParameterLists.Find(Params);
 
-				if (it != INDEX_NONE)
-				{
-					Args.RelevantParametersListIndex = it;
-				}
-				else
-				{
-					Args.RelevantParametersListIndex = uint32_t(program.ParameterLists.Num());
-					program.ParameterLists.Add(params);
+					if (It != INDEX_NONE)
+					{
+						Program.RelevantParameterList.Add(value->linkedAddress, It);
+					}
+					else
+					{
+						Program.RelevantParameterList.Add(value->linkedAddress, Program.ParameterLists.Num());
+						Program.ParameterLists.Add(Params);
+					}
 				}
 			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, type);
-			AppendCode(program.ByteCode, Args);
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, type);
+			AppendCode(Program.ByteCode, Args);
 		}
-
 	}
 
 

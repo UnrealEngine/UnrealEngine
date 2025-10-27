@@ -159,11 +159,12 @@ namespace UE::Mutable::Private
 		uint32 InLODMask,
 		uint8 ExecutionOptions,
 		int32 InImageLOD,
+		bool bForceLazy,
 		FScheduledOp::EType Type,
 		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
 	{
 		return MakeShared<CodeRunner>(FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, InImageLOD, Type, ExternalResourceProvider);
+				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, InImageLOD, bForceLazy, Type, ExternalResourceProvider);
 	}
 
 
@@ -177,6 +178,7 @@ namespace UE::Mutable::Private
 		uint32 InLodMask,
 		uint8 ExecutionOptions,
 		int32 InImageLOD,
+		bool bForceLazy,
 		FScheduledOp::EType Type,
 		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
 		: Settings(InSettings)
@@ -210,6 +212,7 @@ namespace UE::Mutable::Private
 		FScheduledOp RootOp;
 		RootOp.At = At;
 		RootOp.ExecutionOptions = ExecutionOptions;
+		RootOp.bForceLazy = bForceLazy;
 		RootOp.Type = Type;
 		AddOp(RootOp);
 	}
@@ -957,7 +960,7 @@ namespace UE::Mutable::Private
 
                 if ( Args.value )
                 {
-					FMeshId MeshId = System->WorkingMemoryManager.GetMeshId(InModel, InParams, Args.RelevantParametersListIndex, Args.value);
+					FMeshId MeshId = FSystem::GetMeshId(System->WorkingMemoryManager.CurrentMeshIdRegistry, InModel, InParams, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
@@ -998,7 +1001,7 @@ namespace UE::Mutable::Private
 
                 if ( Args.value )
                 {
-					FImageId ImageId = System->WorkingMemoryManager.GetImageId(InModel, InParams, Args.RelevantParametersListIndex, Args.value);
+					FImageId ImageId = FSystem::GetImageId(System->WorkingMemoryManager.CurrentImageIdRegistry, InModel, InParams, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
@@ -1047,7 +1050,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = System->WorkingMemoryManager.GetMaterialId(InModel, InParams, Args.RelevantParametersListIndex, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
         					Result->SetMaterialId(0, 0, 0, MaterialId);
         				}
 
@@ -1089,7 +1092,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = System->WorkingMemoryManager.GetMaterialId(InModel, InParams, Args.RelevantParametersListIndex, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
         					Result->SetMaterialId(0, 0, 0, MaterialId);
         				}
 
@@ -1139,7 +1142,7 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FSkeletalMeshId SkeletalMeshId = System->WorkingMemoryManager.GetSkeletalMeshId(Model, InParams, Args.RelevantParametersListIndex, Args.value);
+        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(System->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry, InModel, InParams, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
         				}
 						

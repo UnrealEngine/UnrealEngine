@@ -94,6 +94,7 @@ namespace UE::Mutable::Private
 		inline FScheduledOp()
 		{
 			Stage = 0;
+			bForceLazy = false;
 			Type = EType::Full;
 		}
 
@@ -105,6 +106,7 @@ namespace UE::Mutable::Private
 			ExecutionIndex = InOpTemplate.ExecutionIndex;
 			Stage = InStage;
 			CustomState = InCustomState;
+			bForceLazy = InOpTemplate.bForceLazy;
 			Type = InOpTemplate.Type;
 		}
 
@@ -116,6 +118,7 @@ namespace UE::Mutable::Private
 			r.ExecutionIndex = InOpTemplate.ExecutionIndex;
 			r.Stage = 0;
 			r.CustomState = InOpTemplate.CustomState;
+			r.bForceLazy = InOpTemplate.bForceLazy;
 			r.Type = InOpTemplate.Type;
 			return r;
 		}
@@ -140,7 +143,9 @@ namespace UE::Mutable::Private
 		//! Internal stage of the operation.
 		//! Stage 0 is usually scheduling of children, and 1 is execution. Some instructions
 		//! may have more steges to schedule children that are optional for execution, etc.
-		uint8 Stage : 7;
+		uint8 Stage : 6;
+
+		uint8 bForceLazy : 1;
 
 		//! Type of calculation we are requesting for this operation.
 		enum class EType : uint8
@@ -1335,14 +1340,6 @@ namespace UE::Mutable::Private
         };
 
 		FLiveInstance CurrentLiveInstance;
-
-		FMeshId GetMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
-    	
-		FImageId GetImageId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
-
-    	FMaterialId GetMaterialId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
-
-    	FSkeletalMeshId GetSkeletalMeshId(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt);
 
 		/** Maximum working memory that mutable should be using. */
 		int64 BudgetBytes = 0;

@@ -30,8 +30,6 @@ struct FProgram;
 		int32 SharedSurfaceId = INDEX_NONE;
 		FString name;
 
-	public:
-
 		ASTOpInstanceAdd();
 		ASTOpInstanceAdd(const ASTOpInstanceAdd&) = delete;
 		~ASTOpInstanceAdd();
@@ -43,10 +41,8 @@ struct FProgram;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual uint64 Hash() const override;
 		virtual void Assert() override;
-		virtual void Link(FProgram& program, FLinkerOptions* Options) override;
+		virtual void Link(FProgram& Program, FLinkerOptions* Options) override;
 		virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 	};
-
-
 }
 

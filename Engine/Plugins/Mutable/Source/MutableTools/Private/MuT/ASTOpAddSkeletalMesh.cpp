@@ -78,36 +78,37 @@ namespace UE::Mutable::Private
 		if (SkeletalMesh)
 		{
 			Args.value = SkeletalMesh->linkedAddress;
-		}
 
-		SubtreeRelevantParametersVisitorAST Visitor;
-		Visitor.Run(SkeletalMesh.child());
+			SubtreeRelevantParametersVisitorAST Visitor;
+			Visitor.Run(SkeletalMesh.child());
 
-		TArray<uint16> Params;
-		for (const FString& ParameterName : Visitor.Parameters)
-		{
-			for (int32 Index = 0; Index < Program.Parameters.Num(); ++Index)
+			TArray<uint16> Params;
+			for (const FString& ParameterName : Visitor.Parameters)
 			{
-				const FParameterDesc& ParameterDesc = Program.Parameters[Index];
-				if (ParameterDesc.Name == ParameterName)
+				for (int32 Index = 0; Index < Program.Parameters.Num(); ++Index)
 				{
-					Params.Add(static_cast<uint16>(Index));
-					break;
+					const FParameterDesc& ParameterDesc = Program.Parameters[Index];
+					if (ParameterDesc.Name == ParameterName)
+					{
+						Params.Add(static_cast<uint16>(Index));
+						break;
+					}
 				}
 			}
-		}
 
-		Params.Sort();
+			Params.Sort();
 
-		int32 Index = Program.ParameterLists.Find(Params);
-		if (Index != INDEX_NONE)
-		{
-			Args.RelevantParametersListIndex = Index;
-		}
-		else
-		{
-			Args.RelevantParametersListIndex = static_cast<uint32>(Program.ParameterLists.Num());
-			Program.ParameterLists.Add(Params);
+			int32 It = Program.ParameterLists.Find(Params);
+
+			if (It != INDEX_NONE)
+			{
+				Program.RelevantParameterList.Add(SkeletalMesh->linkedAddress, It);
+			}
+			else
+			{
+				Program.RelevantParameterList.Add(SkeletalMesh->linkedAddress, Program.ParameterLists.Num());
+				Program.ParameterLists.Add(Params);
+			}
 		}
 		
 		linkedAddress = static_cast<OP::ADDRESS>(Program.OpAddress.Num());

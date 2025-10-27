@@ -87,42 +87,41 @@ void ASTOpAddMaterial::Link(FProgram& Program, FLinkerOptions*)
 	if (Material)
 	{
 		Args.Material = Material->linkedAddress;
-	}
-
-	// Find out relevant parameters. \todo: this may be optimised by reusing partial
-	// values in a LINK_CONTEXT or similar
-	SubtreeRelevantParametersVisitorAST visitor;
-	visitor.Run(Material.child());
-
-	TArray<uint16> params;
-	for (const FString& paramName : visitor.Parameters)
-	{
-		for (int32 i = 0; i < Program.Parameters.Num(); ++i)
+		
+		// Find out relevant parameters. \todo: this may be optimised by reusing partial
+		// values in a LINK_CONTEXT or similar
+		SubtreeRelevantParametersVisitorAST Visitor;
+		Visitor.Run(Material.child());
+		
+		TArray<uint16> Params;
+		for (const FString& ParameterName : Visitor.Parameters)
 		{
-			const auto& param = Program.Parameters[i];
-			if (param.Name == paramName)
+			for (int32 Index = 0; Index < Program.Parameters.Num(); ++Index)
 			{
-				params.Add(uint16(i));
-				break;
+				const FParameterDesc& Param = Program.Parameters[Index];
+				if (Param.Name == ParameterName)
+				{
+					Params.Add(uint16(Index));
+					break;
+				}
 			}
+		}
+
+		Params.Sort();
+
+		int32 It = Program.ParameterLists.Find(Params);
+
+		if (It != INDEX_NONE)
+		{
+			Program.RelevantParameterList.Add(Material->linkedAddress, It);
+		}
+		else
+		{
+			Program.RelevantParameterList.Add(Material->linkedAddress, Program.ParameterLists.Num());
+			Program.ParameterLists.Add(Params);
 		}
 	}
 
-	params.Sort();
-
-	auto it = Program.ParameterLists.Find(params);
-
-	if (it != INDEX_NONE)
-	{
-		Args.RelevantParametersListIndex = it;
-	}
-	else
-	{
-		Args.RelevantParametersListIndex = uint32_t(Program.ParameterLists.Num());
-		Program.ParameterLists.Add(params);
-	}
-
-	
 	linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 	Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
 	AppendCode(Program.ByteCode, Type);

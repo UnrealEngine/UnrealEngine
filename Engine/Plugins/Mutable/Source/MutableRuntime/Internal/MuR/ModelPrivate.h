@@ -375,6 +375,10 @@ namespace UE::Mutable::Private
 		 */
 		TArray<TArray<uint16>> ParameterLists;
 
+    	/** Relevant parameters for the given instruction. */
+	   	TMap<OP::ADDRESS, int32> RelevantParameterList;
+
+
 		/** Constant Material Data */
 		TArray<TSharedPtr<const FMaterial>> ConstantMaterials;
 
@@ -414,6 +418,7 @@ namespace UE::Mutable::Private
             Arch << Parameters;
             Arch << Ranges;
             Arch << ParameterLists;
+            Arch << RelevantParameterList;
 			Arch << ConstantMaterials;
         }
 
@@ -444,6 +449,7 @@ namespace UE::Mutable::Private
             Arch >> Parameters;
             Arch >> Ranges;
             Arch >> ParameterLists;
+            Arch >> RelevantParameterList;
             Arch >> ConstantMaterials;
         }
 

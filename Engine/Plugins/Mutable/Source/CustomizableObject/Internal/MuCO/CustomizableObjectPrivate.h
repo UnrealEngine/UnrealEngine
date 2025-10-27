@@ -1750,6 +1750,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SkeletalMeshParameter,
 
+	RelevantParameters,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

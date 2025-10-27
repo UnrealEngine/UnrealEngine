@@ -784,7 +784,7 @@ namespace UE::Mutable::Private
 							
 							if (Args.value)
 							{
-								FMeshId MeshId = System.GetPrivate()->WorkingMemoryManager.GetMeshId(Model, Params.Get(), Args.RelevantParametersListIndex, Args.value);
+								FMeshId MeshId = FSystem::GetMeshId(System.GetPrivate()->WorkingMemoryManager.CurrentMeshIdRegistry, Model, Params.Get(), Args.value);
 								OP::ADDRESS NameAd = Args.name;
 								check(NameAd < (uint32)Program.ConstantStrings.Num());
 								const FString& Name = Program.ConstantStrings[NameAd];
@@ -836,7 +836,7 @@ namespace UE::Mutable::Private
 							
 							if (Args.value)
 							{
-								FImageId ImageId = System.GetPrivate()->WorkingMemoryManager.GetImageId(Model, Params.Get(), Args.RelevantParametersListIndex, Args.value);
+								FImageId ImageId = FSystem::GetImageId(System.GetPrivate()->WorkingMemoryManager.CurrentImageIdRegistry, Model, Params.Get(), Args.value);
 								OP::ADDRESS NameAd = Args.name;
 								check(NameAd < (uint32)Program.ConstantStrings.Num());
 								const FString& Name = Program.ConstantStrings[NameAd];
@@ -888,7 +888,7 @@ namespace UE::Mutable::Private
 
 							if (Args.Material)
 							{
-								FMaterialId MaterialId = System.GetPrivate()->WorkingMemoryManager.GetMaterialId(Model, Params.Get(), Args.RelevantParametersListIndex, Args.Material);
+        						FMaterialId MaterialId = FSystem::GetMaterialId(System.GetPrivate()->WorkingMemoryManager.CurrentMaterialIdRegistry, Model, Params.Get(), Args.Material);
 								Instance->SetMaterialId(0, 0, 0, MaterialId);
 							}
 							
@@ -937,7 +937,7 @@ namespace UE::Mutable::Private
 
 							if (Args.Material)
 							{
-								FMaterialId MaterialId = System.GetPrivate()->WorkingMemoryManager.GetMaterialId(Model, Params.Get(), Args.RelevantParametersListIndex, Args.Material);
+        						FMaterialId MaterialId = FSystem::GetMaterialId(System.GetPrivate()->WorkingMemoryManager.CurrentMaterialIdRegistry, Model, Params.Get(), Args.Material);
 								Instance->SetOverlayMaterialId(0, MaterialId);
 							}
 							
@@ -1238,7 +1238,7 @@ namespace UE::Mutable::Private
 							
 							if (Args.value)
 							{
-								FSkeletalMeshId SkeletalMeshId = System.GetPrivate()->WorkingMemoryManager.GetSkeletalMeshId(Model, Params.Get(), Args.RelevantParametersListIndex, Args.value);
+        						FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(System.GetPrivate()->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry, Model, Params.Get(), Args.value);
 								Instance->SetSkeletalMeshId(0, SkeletalMeshId);
 							}
 							

@@ -52,6 +52,7 @@ namespace  UE::Mutable::Private
 				uint32 LodMask,
 				uint8 ExecutionOptions,
 				int32 InImageLOD,
+				bool bForceLazy,
 				FScheduledOp::EType Type,
 				const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
 
@@ -67,6 +68,7 @@ namespace  UE::Mutable::Private
 			uint32 LodMask,
 			uint8 ExecutionOptions,
 			int32 InImageLOD,
+			bool bForceLazy,
 			FScheduledOp::EType Type,
 			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
 

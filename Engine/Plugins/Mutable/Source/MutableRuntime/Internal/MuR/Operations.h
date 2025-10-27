@@ -1102,11 +1102,6 @@ namespace UE::Mutable::Private
 			int32 SharedSurfaceId;
 
             ADDRESS name;
-
-            // Index in the FProgram::ParameterLists with the parameters that are relevant
-            // for whatever is added by this operation. This is used only for resources like
-            // images, meshes, or materials.
-            ADDRESS RelevantParametersListIndex;
         };
 
 		struct InstanceAddExtensionDataArgs
@@ -1128,11 +1123,6 @@ namespace UE::Mutable::Private
 			// be added to.
 			ADDRESS Instance;
 			ADDRESS Material;
-
-			// Index in the FProgram::ParameterLists with the parameters that are relevant
-			// for whatever is added by this operation. This is used only for resources like
-			// images, meshes, or materials.
-			ADDRESS RelevantParametersListIndex;
 		};
 
         struct LayoutPackArgs
