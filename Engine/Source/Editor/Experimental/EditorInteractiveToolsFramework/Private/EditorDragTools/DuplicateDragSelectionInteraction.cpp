@@ -85,15 +85,18 @@ void UDuplicateDragSelectionInteraction::Initialize(UViewportInteractionsBehavio
 {
 	Super::Initialize(InViewportInteractionsBehaviorSource);
 
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorModeTools* const ModeTools = GetModeTools())
 	{
-		if (const FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools())
+		if (const UModeManagerInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetInteractiveToolsContext())
 		{
-			if (const UModeManagerInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetInteractiveToolsContext())
-			{
-				ToolManager = InteractiveToolsContext->ToolManager;
-			}
+			ToolManager = InteractiveToolsContext->ToolManager;
 		}
+	}
+	
+	if (!ToolManager)
+	{
+		UE_LOG(LogTemp, Error, TEXT("No ToolManager found for UDuplicateDragSelectionInteraction."));
+		return;
 	}
 
 	// Map to modifier key state change

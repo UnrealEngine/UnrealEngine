@@ -149,6 +149,16 @@ void UViewportInteraction::BeginDestroy()
 	}
 }
 
+FEditorModeTools* UViewportInteraction::GetModeTools() const
+{
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		return BehaviorSource->GetModeTools();
+	}
+
+	return nullptr;
+}
+
 FEditorViewportClient* UViewportInteraction::GetEditorViewportClient() const
 {
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())

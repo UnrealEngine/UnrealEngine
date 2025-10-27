@@ -137,6 +137,7 @@ public:
 	bool IsCurrentModeSupported(const FEditorModeTools* InModeTools) const;
 
 protected:
+	UE_API FEditorModeTools* GetModeTools() const;
 	UE_API FEditorViewportClient* GetEditorViewportClient() const;
 
 	/**

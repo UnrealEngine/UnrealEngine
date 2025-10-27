@@ -578,6 +578,8 @@ protected:
 
 	/** Handles the notification when a world is going through GC to clean up any modes pending deactivation. */
 	UNREALED_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
+	
+	UNREALED_API void OnViewportListChanged();
 
 	UNREALED_API virtual void DrawBrackets(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas);
 

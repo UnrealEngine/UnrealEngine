@@ -116,12 +116,9 @@ void UDragToolInteraction::Initialize(UViewportInteractionsBehaviorSource* const
 {
 	UViewportInteraction::Initialize(InViewportInteractionsBehaviorSource);
 
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorModeTools* const ModeTools = GetModeTools())
 	{
-		if (const FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools())
-		{
-			EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(ModeTools->GetInteractiveToolsContext());
-		}
+		EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(ModeTools->GetInteractiveToolsContext());
 	}
 }
 

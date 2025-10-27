@@ -101,6 +101,7 @@ FEditorModeTools::FEditorModeTools()
 
 		// This binding ensures the mode is destroyed if the type is unregistered outside of normal shutdown process
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnEditorModeUnregistered().AddRaw(this, &FEditorModeTools::OnModeUnregistered);
+		GEditor->OnViewportClientListChanged().AddRaw(this, &FEditorModeTools::OnViewportListChanged);
 	}
 
 	UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(this);
@@ -780,6 +781,38 @@ void FEditorModeTools::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool 
 	}
 }
 
+void FEditorModeTools::OnViewportListChanged()
+{
+	bool bFoundHovered = false;
+	bool bFoundFocused = false;
+	
+	if (GEditor)
+	{
+		for (const FEditorViewportClient* Client : GEditor->GetAllViewportClients())
+		{
+			if (Client == HoveredViewportClient)
+			{
+				bFoundHovered = true;
+			}
+			if (Client == FocusedViewportClient)
+			{
+				bFoundFocused = true;
+			}
+		}
+	}
+	
+	// If the hovered or focused clients are not found in the list, they have been removed.
+	// Their pointers are now pointing at garbage and need to be reset.
+	if (!bFoundHovered)
+	{
+		HoveredViewportClient = nullptr;
+	}
+	if (!bFoundFocused)
+	{
+		FocusedViewportClient = nullptr;
+	}
+}
+
 void FEditorModeTools::RemoveAllDelegateHandlers()
 {
 	if (GEditor)
@@ -789,6 +822,8 @@ void FEditorModeTools::RemoveAllDelegateHandlers()
 		{
 			AssetEditorSubsystem->OnEditorModeUnregistered().RemoveAll(this);
 		}
+		
+		GEditor->OnViewportClientListChanged().RemoveAll(this);
 	}
 
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);

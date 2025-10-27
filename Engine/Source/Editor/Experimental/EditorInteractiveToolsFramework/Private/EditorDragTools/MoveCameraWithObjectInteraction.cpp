@@ -101,15 +101,18 @@ void UMoveCameraWithObjectInteraction::Initialize(UViewportInteractionsBehaviorS
 	
 	GetViewportInteractionsBehaviorSource()->OnShiftKeyStateChanged().AddUObject(this, &UMoveCameraWithObjectInteraction::OnShiftKeyChanged);
 
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorModeTools* const ModeTools = GetModeTools())
 	{
-		if (const FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools())
+		if (const UModeManagerInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetInteractiveToolsContext())
 		{
-			if (const UModeManagerInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetInteractiveToolsContext())
-			{
-				ToolManager = InteractiveToolsContext->ToolManager;
-			}
+			ToolManager = InteractiveToolsContext->ToolManager;
 		}
+	}
+	
+	if (!ToolManager)
+	{
+		UE_LOG(LogTemp, Error, TEXT("No ToolManager found for UMoveCameraWithObjectInteraction"));
+		return;
 	}
 
 	// New TRS Gizmos are already enabled - let's retrieve the Transform Gizmo, from which we register to drag Begin and End delegates

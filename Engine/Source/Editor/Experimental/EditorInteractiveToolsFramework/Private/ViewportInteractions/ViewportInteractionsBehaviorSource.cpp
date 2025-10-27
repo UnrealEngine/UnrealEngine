@@ -316,17 +316,13 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 			return nullptr;
 		}
 
-		FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
-		if (!EditorViewportClient)
+		if (const FEditorModeTools* ModeTools = GetModeTools())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Viewport Interactions Behavior Source has no Editor Viewport Client available!"));
-			return nullptr;
-		}
-
-		// Current mode does not support this interaction: skip it
-		if (!DefaultInteraction->IsCurrentModeSupported(EditorViewportClient->GetModeTools()))
-		{
-			return nullptr;
+			if (!DefaultInteraction->IsCurrentModeSupported(ModeTools))
+			{
+				// Current mode does not support this interaction: skip it
+				return nullptr;
+			}
 		}
 	}
 
@@ -441,6 +437,15 @@ void UViewportInteractionsBehaviorSource::SetIsMouseLooking(bool bInIsLooking)
 	}
 
 	OnMouseLookingStateChanged().Broadcast(bInIsLooking);
+}
+
+FEditorModeTools* UViewportInteractionsBehaviorSource::GetModeTools() const
+{
+	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	{
+		return InteractiveToolsContext->GetParentEditorModeManager();
+	}
+	return nullptr;
 }
 
 FEditorViewportClient* UViewportInteractionsBehaviorSource::GetEditorViewportClient() const

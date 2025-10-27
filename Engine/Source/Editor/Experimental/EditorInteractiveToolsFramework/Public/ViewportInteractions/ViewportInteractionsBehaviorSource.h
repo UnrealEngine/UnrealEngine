@@ -229,6 +229,8 @@ public:
 
 	void SetIsMouseLooking(bool bInIsLooking);
 
+	FEditorModeTools* GetModeTools() const;
+
 	FEditorViewportClient* GetEditorViewportClient() const;
 
 	FEditorViewportClient* GetHoveredEditorViewportClient() const;
