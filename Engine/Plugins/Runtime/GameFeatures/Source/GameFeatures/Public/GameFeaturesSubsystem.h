@@ -961,6 +961,7 @@ private:
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FPluginString, FPluginString> GameFeaturePluginNameToPathMap;
+	mutable FTransactionallySafeRWLock GameFeaturePluginNameToPathMapLock;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FCachedGameFeaturePluginDetails
