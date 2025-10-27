@@ -1312,8 +1312,14 @@ namespace UnrealBuildTool
 						{
 							// Note that even if default/omitted values cause the settings to compare equal here, the UHT module version check below 
 							// will ensure that we rerun UHT when new properties are added to UHTTargetSettings
-							UHTTargetSettings settings = new(reader);
-							if (settings != Makefile.UHTTargetSettings)
+							try
+							{
+								UHTTargetSettings settings = new(reader);
+								if (settings != Makefile.UHTTargetSettings)
+								{
+									bUHTNeedsToRun = true;
+								}
+							} catch (Exception)
 							{
 								bUHTNeedsToRun = true;
 							}

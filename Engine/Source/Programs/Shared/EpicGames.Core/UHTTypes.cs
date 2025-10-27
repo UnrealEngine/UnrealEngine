@@ -147,11 +147,13 @@ namespace EpicGames.Core
 		public UHTTargetSettings(BinaryArchiveReader reader) : this()
 		{
 			CompiledInObjectFormat = Enum.Parse<UhtCompiledInObjectFormat>(reader.ReadString()!);
+			GenerateEnumMaxValues = reader.ReadBool();
 		}
 
 		public void Write(BinaryArchiveWriter writer)
 		{
 			writer.WriteString(CompiledInObjectFormat.ToString());
+			writer.WriteBool(GenerateEnumMaxValues);
 		}
 
 		/// <summary>
