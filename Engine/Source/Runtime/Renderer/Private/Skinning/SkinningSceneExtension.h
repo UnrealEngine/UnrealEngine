@@ -25,12 +25,6 @@ class FSkinningSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningSceneExtension);
 	struct FHeaderData;
 
-	struct FUpdateCounters
-	{
-		uint32 Header = 0;
-		uint32 UpdateLOD = 0;
-	};
-
 public:
 	class FUpdater : public ISceneExtensionUpdater
 	{
@@ -50,7 +44,7 @@ public:
 
 		FSkinningSceneExtension* SceneData = nullptr;
 		TConstArrayView<FPrimitiveSceneInfo*> AddedList;
-		TArray<int32, FSceneRenderingArrayAllocator> FullUpdateList;
+		TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 		TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
 		const bool bEnableAsync = true;
 		bool bForceFullUpload = false;
@@ -114,7 +108,7 @@ private:
 		FSkinningSceneExtensionProxy* Proxy     = nullptr;
 		const FSkeletalMeshObject* MeshObject   = nullptr;
 		FGuid ProviderId;
-		FUpdateCounters UpdateCounters;
+		uint32 UpdateCounter                     = 0;
 		uint32 InstanceSceneDataOffset           = 0;
 		uint32 NumInstanceSceneDataEntries       = 0;
 		uint32 ObjectSpaceBufferOffset           = INDEX_NONE;
