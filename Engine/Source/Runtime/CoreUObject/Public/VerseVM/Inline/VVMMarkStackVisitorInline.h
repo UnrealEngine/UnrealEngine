@@ -34,10 +34,6 @@ inline void FMarkStackVisitor::Visit(VValue Value, const TCHAR*)
 	{
 		Visit(Cell, TEXT(""));
 	}
-	else if (VRef* Ref = Value.ExtractTransparentRef())
-	{
-		Visit(static_cast<VCell*>(Ref), TEXT(""));
-	}
 	else if (UObject* Object = Value.ExtractUObject())
 	{
 		Visit(Object, TEXT(""));

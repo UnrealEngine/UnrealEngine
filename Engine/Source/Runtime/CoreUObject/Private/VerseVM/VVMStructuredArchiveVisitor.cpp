@@ -147,16 +147,18 @@ void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, 
 	{
 		WriteElementType(Record, EEncodedType::None);
 	}
+	else if (VCell* Ref = InValue.ExtractTransparentRef())
+	{
+		// Serialized as VCell, but with TransparentRef type.  This must be
+		// before `ExtratCell`, as `ExtractCell` also handles
+		// `VTransparentRef`.
+		WriteElementType(Record, EEncodedType::TransparentRef);
+		Record.EnterField(TEXT("Value")) << Ref;
+	}
 	else if (VCell* Cell = InValue.ExtractCell())
 	{
 		WriteElementType(Record, EEncodedType::Cell);
 		Record.EnterField(TEXT("Value")) << Cell;
-	}
-	else if (VCell* Ref = InValue.ExtractTransparentRef())
-	{
-		// Serailized as VCell, but with TransparentRef type.
-		WriteElementType(Record, EEncodedType::TransparentRef);
-		Record.EnterField(TEXT("Value")) << Ref;
 	}
 	else if (UObject* Object = InValue.ExtractUObject())
 	{
@@ -200,18 +202,18 @@ VValue FStructuredArchiveVisitor::ReadValueBody(FStructuredArchiveRecord Record,
 		case EEncodedType::None:
 			return VValue();
 
-		case EEncodedType::Cell:
-		{
-			VCell* Cell = nullptr;
-			Record.EnterField(TEXT("Value")) << Cell;
-			return VValue(*Cell);
-		}
-
 		case EEncodedType::TransparentRef:
 		{
 			VCell* Cell = nullptr;
 			Record.EnterField(TEXT("Value")) << Cell;
 			return VValue::TransparentRef(Cell->StaticCast<VRef>());
+		}
+
+		case EEncodedType::Cell:
+		{
+			VCell* Cell = nullptr;
+			Record.EnterField(TEXT("Value")) << Cell;
+			return VValue(*Cell);
 		}
 
 		case EEncodedType::Object:

@@ -12,6 +12,7 @@
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPlaceholder.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
@@ -118,6 +119,23 @@ inline bool VValue::AsBool() const
 inline bool VValue::IsEnumerator() const
 {
 	return IsCellOfType<VEnumerator>();
+}
+
+inline VCell* VValue::ExtractCell() const
+{
+	if (IsCell())
+	{
+		return Cell;
+	}
+	if (IsPlaceholder())
+	{
+		return &AsPlaceholder();
+	}
+	if (VRef* Ref = ExtractTransparentRef())
+	{
+		return Ref;
+	}
+	return nullptr;
 }
 
 template <typename ObjectType>

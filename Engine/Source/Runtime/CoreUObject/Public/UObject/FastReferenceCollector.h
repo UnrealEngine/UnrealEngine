@@ -21,6 +21,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
+#include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerseStruct.h"
 #endif
