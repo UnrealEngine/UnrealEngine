@@ -3,27 +3,9 @@
 #pragma once
 
 #include "MassEntityTypes.h"
+#include "MassEntityFragments.h"
+
 #include "MassCommonFragments.generated.h"
-
-
-USTRUCT()
-struct FTransformFragment : public FMassFragment
-{
-	GENERATED_BODY()
-
-	FTransformFragment() = default;
-	FTransformFragment(const FTransform& InTransform) 
-	: Transform(InTransform)
-	{}
-
-	const FTransform& GetTransform() const { return Transform; }
-	void SetTransform(const FTransform& InTransform) { Transform = InTransform; }
-	FTransform& GetMutableTransform() { return Transform; }
-
-protected:
-	UPROPERTY(Transient)
-	FTransform Transform;
-};
 
 USTRUCT()
 struct FAgentRadiusFragment : public FMassFragment
