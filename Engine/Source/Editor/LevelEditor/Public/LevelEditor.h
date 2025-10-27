@@ -336,7 +336,7 @@ public:
 	DECLARE_EVENT( FLevelEditorModule, FTakeHighResScreenShotsEvent );
 	virtual FTakeHighResScreenShotsEvent& OnTakeHighResScreenShots() { return TakeHighResScreenShotsEvent; }
 
-	/** Delegate used to capture skeltal meshes to single-frame animations when 'keeping simulation changes' */
+	/** Delegate used to capture skeletal meshes to single-frame animations when 'keeping simulation changes' */
 	DECLARE_DELEGATE_RetVal_OneParam(UAnimSequence*, FCaptureSingleFrameAnimSequence, USkeletalMeshComponent* /*Component*/);
 	virtual FCaptureSingleFrameAnimSequence& OnCaptureSingleFrameAnimSequence() { return CaptureSingleFrameAnimSequenceDelegate; }
 	
@@ -440,6 +440,15 @@ private:
 	/** Spawn the main level editor tab */
 	TSharedRef<SDockTab> SpawnLevelEditor( const FSpawnTabArgs& InArgs );
 
+	/** Extend the dock tab context menu */
+	void OnExtendTabContextMenu(FMenuBuilder& InMenuBuilder);
+
+	/** Is the active level an asset that can be browsed to */
+	bool OnCanBrowseLevelInContentBrowser();
+
+	/** Browse to active level in content browser */
+	void OnBrowseLevelInContentBrowser();
+
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
@@ -487,7 +496,7 @@ private:
 	/** Multicast delegate executed when a map is changed (loaded,saved,new map, etc) */
 	FMapChangedEvent MapChangedEvent;
 
-	/** Delegate used to capture skeltal meshes to single-frame animations when 'keeping simulation changes' */
+	/** Delegate used to capture skeletal meshes to single-frame animations when 'keeping simulation changes' */
 	FCaptureSingleFrameAnimSequence CaptureSingleFrameAnimSequenceDelegate;
 
 	/** All extender delegates for the level viewport menus */

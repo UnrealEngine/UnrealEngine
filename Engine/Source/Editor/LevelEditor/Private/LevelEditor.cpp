@@ -1,43 +1,46 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditor.h"
-#include "Model.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Misc/App.h"
-#include "Modules/ModuleManager.h"
-#include "Layout/WidgetPath.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Widgets/Layout/SBox.h"
-#include "Styling/AppStyle.h"
+
+#include "CommonMenuExtensionsModule.h"
+#include "ContentBrowserModule.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor/UnrealEdEngine.h"
-#include "LevelEditorViewport.h"
+#include "Editor.h"
 #include "EditorModes.h"
-#include "UnrealEdGlobals.h"
-#include "Misc/ConfigCacheIni.h"
+#include "EditorViewportCommands.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IContentBrowserSingleton.h"
+#include "Interfaces/IProjectManager.h"
+#include "ISlateReflectorModule.h"
+#include "Layout/WidgetPath.h"
+#include "LevelEditorViewport.h"
+#include "LevelViewportActions.h"
 #include "LevelViewportLayout.h"
-#include "SLevelEditor.h"
-#include "LightmapResRatioAdjust.h"
+#include "LevelViewportLayoutEntity.h"
 #include "LevelEditorActions.h"
 #include "LevelEditorModesActions.h"
+#include "LightmapResRatioAdjust.h"
+#include "MessageLogModule.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Model.h"
+#include "Modules/ModuleManager.h"
+#include "PixelInspectorModule.h"
+#include "PlatformInfo.h"
+#include "ProjectDescriptor.h"
+#include "SLevelEditor.h"
+#include "SLevelViewport.h"
+#include "Styling/AppStyle.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
+#include "UnrealEdGlobals.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "MessageLogModule.h"
-#include "EditorViewportCommands.h"
-#include "LevelViewportActions.h"
-#include "Toolkits/GlobalEditorCommonCommands.h"
-#include "ISlateReflectorModule.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "Interfaces/IProjectManager.h"
-#include "LevelViewportLayoutEntity.h"
-#include "PixelInspectorModule.h"
-#include "CommonMenuExtensionsModule.h"
-#include "ProjectDescriptor.h"
-#include "PlatformInfo.h"
-#include "Editor.h"
-#include "SLevelViewport.h"
-#include "DataDrivenShaderPlatformInfo.h"
 
 // @todo Editor: remove this circular dependency
 #include "Interfaces/IMainFrameModule.h"
@@ -222,6 +225,7 @@ TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& 
 	LLM_SCOPE_BYTAG(LevelEditor);
 	
 	TSharedRef<SDockTab> LevelEditorTab = SNew(SDockTab)
+		.OnExtendContextMenu(SDockTab::FExtendContextMenu::CreateRaw(this, &FLevelEditorModule::OnExtendTabContextMenu))
 		.TabRole(ETabRole::MajorTab)
 		.ContentPadding(FMargin(0))
 		.IconColor(FAppStyle::Get().GetColor("LevelEditor.AssetColor")); // Same color as FAssetTypeActions_World
@@ -273,6 +277,57 @@ TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& 
 	}
 	
 	return LevelEditorTab;
+}
+
+void FLevelEditorModule::OnExtendTabContextMenu(FMenuBuilder& InMenuBuilder)
+{
+	InMenuBuilder.BeginSection("DockingTabLevelOptions", LOCTEXT("LevelTabSection", "Level"));
+	{
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("BrowseLevelInContentBrowser", "Browse to Level"),
+			LOCTEXT("BrowseLevelInContentBrowserTooltip", "Browse to level in content browser"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FLevelEditorModule::OnBrowseLevelInContentBrowser),
+				FCanExecuteAction::CreateRaw(this, &FLevelEditorModule::OnCanBrowseLevelInContentBrowser)
+			)
+		);
+	}
+	InMenuBuilder.EndSection();
+}
+
+bool FLevelEditorModule::OnCanBrowseLevelInContentBrowser()
+{
+	if (const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditorInstance().Pin())
+	{
+		const UWorld* World = LevelEditor->GetWorld();
+
+		return !!World
+			&& !!World->PersistentLevel
+			&& !!World->PersistentLevel->GetPackage()
+			&& !World->PersistentLevel->GetPackage()->GetName().StartsWith("/Temp/");
+	}
+
+	return false;
+}
+
+void FLevelEditorModule::OnBrowseLevelInContentBrowser()
+{
+	if (const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditorInstance().Pin())
+	{
+		UWorld* World = LevelEditor->GetWorld();
+
+		if (!!World
+			&& !!World->PersistentLevel
+			&& !!World->PersistentLevel->GetPackage()
+			&& !World->PersistentLevel->GetPackage()->GetName().StartsWith("/Temp/"))
+		{
+			if (const FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
+			{
+				ContentBrowserModule->Get().SyncBrowserToAssets({World->PersistentLevel});
+			}
+		}
+	}
 }
 
 

@@ -321,6 +321,21 @@ protected:
 	friend class UAssetEditorToolkitMenuContext;
 
 	/**
+	 * Allows to extend dock tab context menu for an asset editor
+	 */
+	UNREALED_API virtual void OnExtendTabContextMenu(FMenuBuilder& InMenuBuilder);
+
+	/**
+	 * Are there any assets to browse to
+	 */
+	bool OnCanBrowseAssetInContentBrowser() const;
+
+	/**
+	 * Browse to assets in content browser
+	 */
+	void OnBrowseAssetInContentBrowser();
+
+	/**
 	 * Perform any initialization that should happen after the basic toolkit needs are created for the asset editor.
 	 * For example, if you would like to activate a mode that is not the default from a mode manager, do that here.
 	 */

@@ -1,45 +1,48 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Toolkits/AssetEditorToolkit.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Framework/MultiBox/MultiBoxDefs.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "GameFramework/Actor.h"
+
+#include "AssetEditorModeManager.h"
+#include "AssetToolsModule.h"
+#include "CollectionManagerModule.h"
+#include "CollectionManagerTypes.h"
+#include "ContentBrowserModule.h"
 #include "Editor.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Modules/ModuleManager.h"
-#include "Styling/AppStyle.h"
-#include "Settings/EditorStyleSettings.h"
 #include "EditorReimportHandler.h"
 #include "FileHelpers.h"
-#include "Toolkits/SStandaloneAssetEditorToolkitHost.h"
-#include "Toolkits/ToolkitManager.h"
-#include "Toolkits/AssetEditorCommonCommands.h"
-#include "Toolkits/GlobalEditorCommonCommands.h"
-#include "Styling/SlateIconFinder.h"
-#include "CollectionManagerTypes.h"
+#include "IAssetTools.h"
+#include "IAssetTypeActions.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "ICollectionSource.h"
-#include "CollectionManagerModule.h"
-#include "Widgets/SToolTip.h"
+#include "IContentBrowserSingleton.h"
 #include "IDocumentation.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "IAssetTools.h"
-#include "IAssetTypeActions.h"
-#include "AssetToolsModule.h"
-#include "Toolkits/AssetEditorToolkitMenuContext.h"
+#include "StatusBarSubsystem.h"
 #include "ToolMenus.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Logging/LogMacros.h"
-#include "AssetEditorModeManager.h"
-#include "Misc/Attribute.h"
-#include "Textures/SlateIcon.h"
 #include "WidgetDrawerConfig.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/MultiBox/MultiBoxDefs.h"
+#include "GameFramework/Actor.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
+#include "Logging/LogMacros.h"
+#include "Misc/Attribute.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Modules/ModuleManager.h"
+#include "Settings/EditorStyleSettings.h"
+#include "Styling/AppStyle.h"
+#include "Styling/SlateIconFinder.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Textures/SlateIcon.h"
+#include "Toolkits/AssetEditorCommonCommands.h"
+#include "Toolkits/AssetEditorToolkitMenuContext.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
+#include "Toolkits/SStandaloneAssetEditorToolkitHost.h"
+#include "Toolkits/ToolkitManager.h"
+#include "Widgets/SToolTip.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
-#include "StatusBarSubsystem.h"
+#include "Widgets/Layout/SBorder.h"
 
 #define LOCTEXT_NAMESPACE "AssetEditorToolkit"
 
@@ -140,6 +143,7 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 
 		// Create a new SlateToolkitHost
 		NewMajorTab = SNew(SDockTab)
+			.OnExtendContextMenu(SDockTab::FExtendContextMenu::CreateSP(this, &FAssetEditorToolkit::OnExtendTabContextMenu))
 			.ContentPadding(0.0f)
 			.TabRole(ETabRole::MajorTab)
 			.ToolTip(IDocumentation::Get()->CreateToolTip(ToolTipText, nullptr, DocLink, GetToolkitFName().ToString()))
@@ -921,6 +925,47 @@ void FAssetEditorToolkit::SetAssetEditorModeManager(FAssetEditorModeManager* InM
 FReply FAssetEditorToolkit::OnViewportDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	return FReply::Unhandled();
+}
+
+void FAssetEditorToolkit::OnExtendTabContextMenu(FMenuBuilder& InMenuBuilder)
+{
+	InMenuBuilder.BeginSection("DockingTabAssetOptions", LOCTEXT("AssetTabSection", "Assets"));
+	{
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("BrowseAssetInContentBrowser", "Browse to Asset"),
+			LOCTEXT("BrowseAssetInContentBrowserTooltip", "Browse to asset in content browser"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FAssetEditorToolkit::OnBrowseAssetInContentBrowser),
+				FCanExecuteAction::CreateSP(this, &FAssetEditorToolkit::OnCanBrowseAssetInContentBrowser)
+			)
+		);
+	}
+	InMenuBuilder.EndSection();
+}
+
+bool FAssetEditorToolkit::OnCanBrowseAssetInContentBrowser() const
+{
+	for (const TObjectPtr<UObject>& EditingObject : EditingObjects)
+	{
+		if (EditingObject && EditingObject->IsAsset())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FAssetEditorToolkit::OnBrowseAssetInContentBrowser()
+{
+	if (HasEditingObject())
+	{
+		if (const FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
+		{
+			ContentBrowserModule->Get().SyncBrowserToAssets(EditingObjects);
+		}
+	}
 }
 
 void FAssetEditorToolkit::RemoveEditingAsset(UObject* Asset)
