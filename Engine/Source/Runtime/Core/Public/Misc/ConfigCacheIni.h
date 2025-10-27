@@ -509,6 +509,8 @@ public:
 	// input
 	bool bTrackModifiedSections = true;
 	bool bTrackLoadedFiles = false;
+	// if this is true and bTrackLoadedFiles is set, then we ignore files in LoadedFiles array
+	bool bSkipLoadingAlreadyLoadedFiles = false;
 
 	// output
 	TMap<FName, TSet<FString>> ModifiedSectionsPerBranch;
@@ -755,9 +757,10 @@ private:
 	 *  Any section in this array that is not found in InOutSectionTexts will be ignored.
 	 *  Any section in InOutSectionTexts that is not in this array will be appended to the end.
 	 *  Duplicate entries are ignored; the first found index is used.
+	 * @param OriginalContents - [optional] If set, and the string matches the generated string to write out, we skip the write to disk (it will return true)
 	 * @return TRUE if the write was successful
 	 */
-	bool WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder);
+	bool WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder, FString* OriginalContents);
 
 	/** Write a ConfigFile to InOutText, constructed from the given SectionTexts, in the given order, with sections in *this overriding sections in SectionTexts
 	 * @param InOutText - The string to write to

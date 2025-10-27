@@ -285,6 +285,11 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 				ChangeTracker->CVars.Add(TEXT("PluginCVars_LowPriority")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
 				ChangeTracker->CVars.Add(TEXT("PluginCVars_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
 
+#if !UE_BUILD_SHIPPING
+				// track the loaded files so we can log potential filenames below in the ensure
+				ChangeTracker->bTrackLoadedFiles = true;
+#endif
+
 				// apply plugin modifications from this plugin to the everything
 				FConfigCacheIni::AddPluginToAllBranches(PluginName, ChangeTracker);
 
@@ -292,7 +297,8 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 				for (const TPair<FName, TSet<FString>>& Pair : ChangeTracker->ModifiedSectionsPerBranch)
 				{
 					ensureAlwaysMsgf(!Pair.Value.Contains(TEXT("ConsoleVariables")) && !Pair.Value.Contains(TEXT("ConsoleVariables_HighPriority")),
-						TEXT("GameFeaturePlugins .ini files should no longer use [ConsoleVariables] or [ConsoleVariables_HighPriority] sections. Instead, use [PluginCVars_LowPriority] and [PluginCVars_HighPriority]."));
+						TEXT("GameFeaturePlugins .ini files should no longer use [ConsoleVariables] or [ConsoleVariables_HighPriority] sections. Instead, use [PluginCVars_LowPriority] and [PluginCVars_HighPriority]. The old naming is in one of more of: %s"),
+						*FString::Join(ChangeTracker->LoadedFiles, TEXT(", ")));
 				}
 #endif
 			});
@@ -710,6 +716,11 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const TArrayView<FSt
 				ChangeTracker->CVars.Add(TEXT("PluginCVars_LowPriority")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
 				ChangeTracker->CVars.Add(TEXT("PluginCVars_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
 
+#if !UE_BUILD_SHIPPING
+				// track the loaded files so we can log potential filenames below in the ensure
+				ChangeTracker->bTrackLoadedFiles = true;
+#endif
+
 				// apply plugin modifications from this plugin to the everything
 				FConfigCacheIni::AddMultiplePluginsToAllBranches(PluginNames, ChangeTracker);
 
@@ -717,7 +728,8 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const TArrayView<FSt
 				for (const TPair<FName, TSet<FString>>& Pair : ChangeTracker->ModifiedSectionsPerBranch)
 				{
 					ensureAlwaysMsgf(!Pair.Value.Contains(TEXT("ConsoleVariables")) && !Pair.Value.Contains(TEXT("ConsoleVariables_HighPriority")),
-						TEXT("GameFeaturePlugins .ini files should no longer use [ConsoleVariables] or [ConsoleVariables_HighPriority] sections. Instead, use [PluginCVars_LowPriority] and [PluginCVars_HighPriority]."));
+						TEXT("GameFeaturePlugins .ini files should no longer use [ConsoleVariables] or [ConsoleVariables_HighPriority] sections. Instead, use [PluginCVars_LowPriority] and [PluginCVars_HighPriority]. The old naming is in one of more of: %s"),
+						*FString::Join(ChangeTracker->LoadedFiles, TEXT(", ")));
 				}
 #endif
 			});

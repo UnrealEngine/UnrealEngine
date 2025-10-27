@@ -2541,7 +2541,7 @@ bool FConfigFile::Write(const FString& Filename, bool bDoRemoteWrite/* = true*/,
 	{
 		SectionTexts.Add(FString(), PrefixText);
 	}
-	return WriteInternal(Filename, bDoRemoteWrite, SectionTexts, SectionOrder);
+	return WriteInternal(Filename, bDoRemoteWrite, SectionTexts, SectionOrder, nullptr);
 }
 
 void FConfigFile::WriteToString(FString& InOutText, const FString& SimulatedFilename /*= FString()*/, const FString& PrefixText /*= FString()*/)
@@ -2581,7 +2581,7 @@ bool FConfigFile::IsADefaultIniWrite(const FString& Filename, int32& OutIniCombi
 	return bIsADefaultIniWrite;
 }
 
-bool FConfigFile::WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder)
+bool FConfigFile::WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder, FString* OriginalContents)
 {
 	int32 IniCombineThreshold = MAX_int32;
 	bool bIsADefaultIniWrite = IsADefaultIniWrite(Filename, IniCombineThreshold);
@@ -2605,6 +2605,12 @@ bool FConfigFile::WriteInternal(const FString& Filename, bool bDoRemoteWrite, TM
 	{
 		// Write out the remote version (assuming it was loaded)
 		FRemoteConfig::Get()->Write(*Filename, Text);
+	}
+
+	// don't write anything out if it didn't actually change
+	if (OriginalContents != nullptr && Text == *OriginalContents)
+	{
+		return true;
 	}
 
 	bool bResult = SaveConfigFileWrapper(*Filename, Text);
@@ -6819,7 +6825,8 @@ void FConfigFile::UpdateSections(const TCHAR* DiskFilename, const TCHAR* IniRoot
 		Branch->IniPath = TEXT("");
 	}
 
-	WriteInternal(DiskFilename, true, SectionTexts, SectionOrder);
+	// pass in DiskFile, so it will not touch the disk if nothing changes
+	WriteInternal(DiskFilename, true, SectionTexts, SectionOrder, &DiskFile);
 }
 
 
@@ -6971,7 +6978,7 @@ void FConfigCacheIni::AddPluginsToBranches(const TArray<FName>& PluginNames, FCo
 			LoadedBranches.Add(BranchName);
 			
 			// if we have been tracking loaded files, and we've already loaded this file, we can skip it (it would be the DefaultMyPlugin.ini type of file)
-			if (ModificationTracker && ModificationTracker->bTrackLoadedFiles)
+			if (ModificationTracker && ModificationTracker->bSkipLoadingAlreadyLoadedFiles)
 			{
 				FString FullPath = bNamesAreFullPaths ? ConfigFilename : FPaths::Combine(PluginConfigDir, ConfigFilename);
 				if (ModificationTracker->LoadedFiles.Contains(FullPath))

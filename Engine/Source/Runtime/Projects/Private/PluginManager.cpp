@@ -1901,6 +1901,7 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 	// Mount all the enabled plugins
 	FConfigModificationTracker ChangeTracker;
 	ChangeTracker.bTrackLoadedFiles = true;
+	ChangeTracker.bSkipLoadingAlreadyLoadedFiles = true;
 
 	TArray<FName> PluginNames;
 	PluginNames.Reserve(PluginsArray.Num());
