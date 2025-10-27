@@ -9,6 +9,7 @@
 #include "Templates/SubclassOf.h"
 #include "Utils/PCGExtraCapture.h"
 
+#include "StructUtils/StructView.h"
 #include "UObject/GCObject.h"
 #include "UObject/GarbageCollection.h"
 
@@ -105,9 +106,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPCGContext(FPCGContext&&) = default;
 	FPCGContext& operator=(const FPCGContext&) = default;
 	FPCGContext& operator=(FPCGContext&&) = default;
-UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual ~FPCGContext();
+	UE_API virtual ~FPCGContext();
 
 	UE_API void InitFromParams(const FPCGInitializeElementParams& InParams);
 
@@ -280,6 +281,9 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
+	virtual FStructView GetExternalStructContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return {}; }
+
+	UE_DEPRECATED(5.8, "You should use GetExternalStructContainerForOverridableParam for structs overrides.")
 	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	
 	UE_API void InitializeGraphExecutor(FPCGContext* InContext);

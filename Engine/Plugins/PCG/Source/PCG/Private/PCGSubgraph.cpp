@@ -518,7 +518,7 @@ TObjectPtr<UPCGGraphInterface> UPCGSubgraphNode::GetSubgraphInterface() const
 	return Settings ? Settings->GetSubgraphInterface() : nullptr;
 }
 
-void* FPCGSubgraphContext::GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam)
+FStructView FPCGSubgraphContext::GetExternalStructContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam)
 {
 	const UPCGSubgraphSettings* Settings = GetInputSettings<UPCGSubgraphSettings>();
 	check(Settings);
@@ -527,7 +527,7 @@ void* FPCGSubgraphContext::GetUnsafeExternalContainerForOverridableParam(const F
 
 	if (UserParameters && !InParam.PropertiesNames.IsEmpty() && UserParameters->FindPropertyDescByName(InParam.PropertiesNames[0]) && GraphInstanceParametersOverride.IsValid())
 	{
-		return GraphInstanceParametersOverride.GetMutableMemory();
+		return GraphInstanceParametersOverride;
 	}
 	else
 	{

@@ -192,7 +192,7 @@ struct FPCGSubgraphContext : public FPCGContext
 	void AddToReferencedObjects(const FPCGDataCollection& InDataCollection);
 
 protected:
-	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) override;
+	virtual FStructView GetExternalStructContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) override;
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector);
 };
 

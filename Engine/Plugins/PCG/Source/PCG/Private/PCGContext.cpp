@@ -339,14 +339,25 @@ void FPCGContext::OverrideSettings()
 		if (!SettingsWithOverride->GetClass()->IsChildOf(Param.PropertyClass))
 		{
 			UObject* ObjectPtr = GetExternalContainerForOverridableParam(Param);
+
 			if (ObjectPtr && ObjectPtr->IsA(Param.Properties[0]->GetOwnerClass()))
 			{
 				Container = ObjectPtr;
 			}
 			else if (!ObjectPtr)
 			{
-				// It's the responsability of the callee to make sure we have a valid memory space to read from.
-				Container = GetUnsafeExternalContainerForOverridableParam(Param);
+				FStructView StructView = GetExternalStructContainerForOverridableParam(Param);
+				if (StructView.IsValid() && StructView.GetScriptStruct() == Param.Properties[0]->GetOwnerStruct())
+				{
+					Container = StructView.GetMemory();
+				}
+				else if (!StructView.IsValid())
+				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// It's the responsability of the callee to make sure we have a valid memory space to read from.
+					Container = GetUnsafeExternalContainerForOverridableParam(Param);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
 			}
 		}
 		else
