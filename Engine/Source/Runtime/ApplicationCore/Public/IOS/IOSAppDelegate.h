@@ -282,6 +282,9 @@ APPLICATIONCORE_API
 - (void)ToggleAudioSession:(bool)bActive;
 - (bool)IsBackgroundAudioPlaying;
 - (bool)HasRecordPermission;
+#ifndef SWIFT_IMPORT
+- (void)RequestRecordPermission:(TFunction<void(bool)>)OnComplete;
+#endif //SWIFT_IMPORT
 - (void)EnableVoiceChat:(bool)bEnable;
 - (void)EnableHighQualityVoiceChat:(bool)bEnable;
 - (bool)IsVoiceChatEnabled;
