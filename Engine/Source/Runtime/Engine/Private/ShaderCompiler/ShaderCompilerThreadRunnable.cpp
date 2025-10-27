@@ -60,17 +60,19 @@ static const TCHAR* GWorkerOutputFilename = TEXT("WorkerOutputOnly.out");
 
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWMemory, TEXT("AsyncCompilation/SCWMemory"));
 
-void GetShaderCompilerCurrentMemoryLimits(FShaderCompilerMemoryLimits& Limits)
+FShaderCompilerMemoryLimits GetShaderCompilerCurrentMemoryLimits()
 {
-	Limits = {0};
+	FShaderCompilerMemoryLimits Limits = {0};
 
 	Limits.CurrentLimit = GShaderCompilerCurrentMemoryLimitInMiB;
 	Limits.BaseLimit = GShaderCompilerConfiguredMemoryLimitInMiB;
+
+	return Limits;
 }
 
-void SetShaderCompilerTargetMemoryLimitInMiB(int32 NewLimit)
+void SetShaderCompilerTargetMemoryLimitInMiB(int64 NewLimit)
 {
-	GShaderCompilerCurrentMemoryLimitInMiB = NewLimit;
+	GShaderCompilerCurrentMemoryLimitInMiB = static_cast<int32>(NewLimit);
 }
 
 /** Output structure for polling shader process memory violation status. See FShaderCompileThreadRunnable::QueryMemoryLimitViolationStatus(). */

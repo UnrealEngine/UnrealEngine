@@ -46,7 +46,6 @@ class FShaderPipelineCompileJob;
 class UMaterialInterface;
 class FJsonObject;
 struct FAnalyticsEventAttribute;
-struct FShaderCompilerMemoryLimits;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogShaderCompilers, Log, All);
 
@@ -55,9 +54,6 @@ bool CreateShadersOnLoad();
 
 extern ENGINE_API bool IsShaderJobCacheDDCEnabled();
 extern ENGINE_API bool IsMaterialMapDDCEnabled();
-
-extern ENGINE_API void GetShaderCompilerCurrentMemoryLimits(FShaderCompilerMemoryLimits& limits);
-extern ENGINE_API void SetShaderCompilerTargetMemoryLimitInMiB(int32 NewLimit);
 
 /**
  * Returns true if we should compile shaders that are only compiled in on demand shader compilation
@@ -875,9 +871,12 @@ private:
 
 struct FShaderCompilerMemoryLimits
 {
-	uint64 CurrentLimit;
-	uint64 BaseLimit;
+	int64 CurrentLimit;
+	int64 BaseLimit;
 };
+
+extern ENGINE_API FShaderCompilerMemoryLimits GetShaderCompilerCurrentMemoryLimits();
+extern ENGINE_API void SetShaderCompilerTargetMemoryLimitInMiB(int64 NewLimit);
 
 /**  
  * Manager of asynchronous and parallel shader compilation.

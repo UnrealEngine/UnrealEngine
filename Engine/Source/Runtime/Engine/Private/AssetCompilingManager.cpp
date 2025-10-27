@@ -218,12 +218,6 @@ public:
 	class MemorySharingInfo {
 	private:
 		const TFunction<int64 ()> GetAvailableMemory;
-		mutable FCriticalSection UpdateLock;
-
-		FShaderCompilerMemoryLimits SCWMemoryLimits;
-		FShaderCompileMemoryUsage SCWMemoryUsage;
-
-		int64 AvailableAssetCompilationMemory;
 	public:
 		int64 MemoryToLoan;
 		int64 MemoryLoanThreshold;
@@ -241,46 +235,39 @@ public:
 			IsMemorySharingEnabled = GConfig->GetBoolOrDefault(TEXT("AssetCompilation"), TEXT("SCWMemorySharingEnabled"), false, GEngineIni);
 		}	
 
-		int32 GetHighSCWMemory() const
+		int64 GetHighSCWMemory() const
 		{
-			FScopeLock MemLock(&UpdateLock);
+			FShaderCompilerMemoryLimits SCWMemoryLimits = GetShaderCompilerCurrentMemoryLimits();
 			return SCWMemoryLimits.BaseLimit + MemoryToLoan;
 		}
 
-		int32 GetNormalSCWMemory() const
+		int64 GetNormalSCWMemory() const
 		{
-			FScopeLock MemLock(&UpdateLock);
+			FShaderCompilerMemoryLimits SCWMemoryLimits = GetShaderCompilerCurrentMemoryLimits();		
 			return SCWMemoryLimits.BaseLimit;
 		}
 
 		bool IsSCWMemoryWithinLimit() const 
-		{ 
-			FScopeLock MemLock(&UpdateLock);
-			return SCWMemoryUsage.VirtualMemory <= (SCWMemoryLimits.CurrentLimit * 1024 * 1024);
+		{ 			
+			FShaderCompileMemoryUsage SCWMemoryUsage = GShaderCompilingManager->GetExternalMemoryUsage();
+			FShaderCompilerMemoryLimits SCWMemoryLimits = GetShaderCompilerCurrentMemoryLimits();		
+
+			return SCWMemoryUsage.VirtualMemory <= static_cast<uint64>(SCWMemoryLimits.CurrentLimit * 1024 * 1024);
 		}
 		bool IsMemoryAvailableToLoan() const
 		{
-			FScopeLock MemLock(&UpdateLock);
+			int64 AvailableAssetCompilationMemory = GetAvailableMemory() / (1024 * 1024);	
 			return AvailableAssetCompilationMemory >= MemoryLoanThreshold;
 		}
 		bool ShouldRetrieveFromSCW() const 
 		{
-			FScopeLock MemLock(&UpdateLock);
+			FShaderCompilerMemoryLimits SCWMemoryLimits = GetShaderCompilerCurrentMemoryLimits();		
 			return IsMemorySharingEnabled && IsMemoryAvailableToLoan() == false && SCWMemoryLimits.CurrentLimit == GetHighSCWMemory();
 		}
 		bool CanLoanToSCW() const 
 		{
-			FScopeLock MemLock(&UpdateLock);
+			FShaderCompilerMemoryLimits SCWMemoryLimits = GetShaderCompilerCurrentMemoryLimits();		
 			return IsMemorySharingEnabled && IsMemoryAvailableToLoan() && SCWMemoryLimits.CurrentLimit == GetNormalSCWMemory();
-		}
-
-		void Update()
-		{	
-			FScopeLock MemLock(&UpdateLock);			
-
-			GetShaderCompilerCurrentMemoryLimits(SCWMemoryLimits);								
-			SCWMemoryUsage = GShaderCompilingManager->GetExternalMemoryUsage();
-			AvailableAssetCompilationMemory = GetAvailableMemory() / (1024 * 1024);				
 		}
 	};
 
@@ -297,9 +284,7 @@ public:
 		MemorySharingInfo& MemoryInfo;
 	protected:
 		void DoThreadedWork() override
-		{			
-			MemoryInfo.Update();					
-
+		{						
 			if (MemoryInfo.IsMemorySharingEnabled && FMemoryBoundQueuedThreadPoolWrapper::IsMemoryConstrained())
 			{
 				auto WaitForSCWMemory = [this]() 
@@ -316,8 +301,6 @@ public:
 					int Counter = 0;
 					for (Counter = 0; Counter < WaitIterations; Counter++) 
 					{
-						MemoryInfo.Update();
-
 						if (MemoryInfo.IsSCWMemoryWithinLimit())
 							break;
 
@@ -376,8 +359,7 @@ public:
 		TRACE_COUNTER_SET(AsyncCompilationTotalEstimatedMemory, TotalEstimatedMemory);
 		TRACE_COUNTER_SET(AsyncCompilationConcurrency, GetCurrentConcurrency());
 
-		FShaderCompilerMemoryLimits SCWMemoryLimits; 
-		GetShaderCompilerCurrentMemoryLimits(SCWMemoryLimits);
+		FShaderCompilerMemoryLimits SCWMemoryLimits = GetShaderCompilerCurrentMemoryLimits();
 		TRACE_COUNTER_SET(AsyncCompilationSCWCurrentLimit, SCWMemoryLimits.CurrentLimit * 1024 * 1024);
 		TRACE_COUNTER_SET(AsyncCompilationSCWBaseLimit, SCWMemoryLimits.BaseLimit * 1024 * 1024);
 	}
@@ -415,8 +397,7 @@ public:
 
 		UpdateCounters();
 		
-		MemoryInfo.Update();
-		if (MemoryInfo.CanLoanToSCW() && IsMemoryConstrained())
+		if (IsMemoryConstrained() && MemoryInfo.CanLoanToSCW())
 		{
 			SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetHighSCWMemory());
 		} 		
