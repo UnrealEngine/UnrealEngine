@@ -78,6 +78,14 @@ static FAutoConsoleVariableRef CVarPSOPrecachingBreakOnShaderHash(
 	ECVF_ReadOnly
 );
 
+FString GPSOPrecachingBreakValidationLogOnShaderHash;
+static FAutoConsoleVariableRef CVarPSOPrecachingBreakValidationLogOnShaderHash(
+	TEXT("r.PSOPrecache.BreakValidationLogOnShaderHash"),
+	GPSOPrecachingBreakValidationLogOnShaderHash,
+	TEXT("Debug break when PSO miss info logs the requested shader hash.\n"),
+	ECVF_ReadOnly
+);
+
 void ConditionalBreakOnPSOPrecacheMaterial(const FMaterial& Material, int32 PSOCollectorIndex)
 {
 	if (!GPSOPrecachingBreakOnMaterialName.IsEmpty())
@@ -120,6 +128,24 @@ void ConditionalBreakOnPSOPrecacheShader(const FRHIComputeShader* ComputeShader)
 		FSHAHash ShaderHash;
 		ShaderHash.FromString(GPSOPrecachingBreakOnShaderHash);
 		if (ComputeShader->GetHash() == ShaderHash)
+		{
+			UE_DEBUG_BREAK();
+		}
+	}
+}
+
+void ConditionalBreakOnLogPSOMissInfoShader(FRHIShader* RHIShader)
+{
+	if (!GPSOPrecachingBreakValidationLogOnShaderHash.IsEmpty())
+	{
+		FSHAHash ShaderHash;
+		ShaderHash.FromString(GPSOPrecachingBreakValidationLogOnShaderHash);
+		const auto MatchShaderHash = [&](FRHIShader* RHIShader)
+		{
+			return RHIShader ? RHIShader->GetHash() == ShaderHash : false;
+		};
+
+		if (MatchShaderHash(RHIShader))
 		{
 			UE_DEBUG_BREAK();
 		}
@@ -544,6 +570,8 @@ static void LogGeneralPSOMissInfo(
 			if (RHIShader)
 			{
 				StringBuilder.Appendf(TEXT("\n\t\t%s:\t\t%s"), ShaderTypeName, *(RHIShader->GetHash().ToString()));
+
+				ConditionalBreakOnLogPSOMissInfoShader(RHIShader);
 			}
 		};
 
