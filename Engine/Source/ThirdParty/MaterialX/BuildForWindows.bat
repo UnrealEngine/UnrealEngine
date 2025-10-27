@@ -46,13 +46,15 @@ if exist %INSTALL_WIN_ARCH_LOCATION% (
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-set NUM_CPU=8
+for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
+set NUM_CPU=%NumberOfCores%
 
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
     -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
     -DMATERIALX_INSTALL_INCLUDE_PATH="%INSTALL_INCLUDEDIR%"^
+    -DMATERIALX_INSTALL_BIN_PATH="%INSTALL_BIN_DIR%"^
     -DMATERIALX_INSTALL_LIB_PATH="%INSTALL_LIB_DIR%"^
     -DMATERIALX_BUILD_TESTS=OFF^
     -DMATERIALX_TEST_RENDER=OFF^
