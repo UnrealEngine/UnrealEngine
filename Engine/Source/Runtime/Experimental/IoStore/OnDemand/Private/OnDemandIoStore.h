@@ -97,11 +97,14 @@ struct FOnDemandContainerChunkEntryReferences
 struct FOnDemandContainer
 {
 	FString									UniqueName() const;
+
+	inline int32							GetNumChunks() const;
 	inline int32							FindChunkEntryIndex(const FIoChunkId& ChunkId) const;
 	inline const FOnDemandChunkEntry*		FindChunkEntry(const FIoChunkId& ChunkId, int32* OutIndex = nullptr) const;
 	inline FOnDemandChunkEntryReferences&	FindOrAddChunkEntryReferences(const FOnDemandInternalContentHandle& ContentHandle);
 	inline TBitArray<>						GetReferencedChunkEntries() const;
 	inline bool								IsReferenced(int32 ChunkEntryIndex) const;
+
 	inline FAnsiString						GetTestUrl();
 	bool									HasAnyFlags(EOnDemandContainerFlags Contains) const { return EnumHasAnyFlags(Flags, Contains); }
 	bool									HasAllFlags(EOnDemandContainerFlags Contains) const { return EnumHasAllFlags(Flags, Contains); }
@@ -127,6 +130,11 @@ struct FOnDemandContainer
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
 };
+
+int32 FOnDemandContainer::GetNumChunks() const
+{
+	return ChunkIds.Num();
+}
 
 int32 FOnDemandContainer::FindChunkEntryIndex(const FIoChunkId& ChunkId) const
 {

@@ -227,6 +227,7 @@ TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackage
 void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDemandContainer>& AllContainers, const TArray<TBitArray<>>& ReferencedChunkEntryIndices)
 {
 	check(Mutex.IsLocked());
+	check(ReferencedChunkEntryIndices.Num() ==  AllContainers.Num());
 
 	Containers.Empty(AllContainers.Num());
 
@@ -251,6 +252,8 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 				Hdr.PackageIds.Num());
 			Container.SoftRefs.Reserve(Hdr.PackageIds.Num());
 		}
+
+		check(ReferencedChunkEntryIndices[ContainerIdx].Num() == SharedContainer->GetNumChunks());
 
 		for (int32 EntryIdx = 0; const FFilePackageStoreEntry& Entry : Entries)
 		{
@@ -339,7 +342,7 @@ void FOnDemandPackageStoreBackend::UpdateReferencedPackages(const TArray<TBitArr
 			}
 			else
 			{
-				ensure(Container.Container->ChunkEntries.Num() == Refs.Num());
+				ensure(Container.Container->GetNumChunks() == Refs.Num());
 				for (TPair<FPackageId, FOnDemandPackageStoreEntry>& Kv : Container.EntryMap)
 				{
 					Kv.Value.IsReferenced = Refs[Kv.Value.ChunkEntryIndex];
