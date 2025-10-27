@@ -516,7 +516,7 @@ namespace UnrealBuildTool
 
 			public override string ToString()
 			{
-				return String.Format("{0} {1} {2}", ProjectTarget, Platform, Configuration, Architecture != null ? " " + Architecture : String.Empty);
+				return $"{ProjectTarget} {Platform} {Configuration} {Architecture}".Trim();
 			}
 		}
 
