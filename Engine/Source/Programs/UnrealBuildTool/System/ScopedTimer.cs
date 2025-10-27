@@ -9,7 +9,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Scoped timer, start is in the constructor, end in Dispose. Best used with using(ScopedTimer Timer = new ScopedTimer()). Suports nesting.
 	/// </summary>
-	public class ScopedTimer : IDisposable
+	public sealed class ScopedTimer : IDisposable
 	{
 		DateTime StartTime;
 		string Name;

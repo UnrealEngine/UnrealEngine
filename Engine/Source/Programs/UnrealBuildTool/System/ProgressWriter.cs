@@ -9,7 +9,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Class to display an incrementing progress percentage. Handles progress markup and direct console output.
 	/// </summary>
-	public class ProgressWriter : IDisposable
+	public sealed class ProgressWriter : IDisposable
 	{
 		/// <summary>
 		/// Global setting controlling whether to output markup
