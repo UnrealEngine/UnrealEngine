@@ -22,7 +22,6 @@
 #include <new>
 #include <type_traits>
 #include <utility>
-#include <memory.h>
 #include <stdlib.h>
 
 namespace AutoRTFM
