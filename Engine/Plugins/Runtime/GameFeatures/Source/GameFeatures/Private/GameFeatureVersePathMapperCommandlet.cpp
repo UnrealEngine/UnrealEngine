@@ -608,7 +608,7 @@ namespace GameFeatureVersePathMapper
 				}
 				
 				FString InstallBundleName;
-				if (!ChunkOrBundle.ChunkOrBundle.Get<FString>().IsEmpty())
+				if (ChunkOrBundle.ChunkOrBundle.IsType<FString>() && !ChunkOrBundle.ChunkOrBundle.Get<FString>().IsEmpty())
 				{
 					// Allow a specific bundle to be defined for a plugin.
 					InstallBundleName = UGameFeaturesSubsystem::Get().GetInstallBundleName(PluginNameView);
