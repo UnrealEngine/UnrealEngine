@@ -3234,9 +3234,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
-			// Register to data change events on the edit layer so that we can update the landscape accordingly : 
-			Layer.EditLayer->OnLayerDataChanged().AddUObject(this, &ALandscape::OnEditLayerDataChanged);
-
 			for (FLandscapeLayerBrush& Brush : Layer.Brushes)
 			{
 				Brush.SetOwner(this);

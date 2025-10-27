@@ -5231,6 +5231,17 @@ void ALandscape::PostEditUndo()
 	RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All);
 }
 
+void ALandscape::UnregisterAllComponents(const bool bForReregister)
+{
+	// Unregister from edit layer data changed events
+	for (FLandscapeLayer& Layer : LandscapeEditLayers)
+	{
+		Layer.EditLayer->OnLayerDataChanged().RemoveAll(this);
+	}
+
+	Super::UnregisterAllComponents(bForReregister);
+}
+
 void ALandscape::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
@@ -5266,6 +5277,12 @@ void ALandscape::PostRegisterAllComponents()
 				return true;
 			});
 		}
+	}
+
+	// Register to data change events on the edit layers so that we can update the landscape accordingly : 
+	for (FLandscapeLayer& Layer : LandscapeEditLayers)
+	{
+		Layer.EditLayer->OnLayerDataChanged().AddUObject(this, &ALandscape::OnEditLayerDataChanged);
 	}
 }
 

@@ -315,6 +315,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditMove(bool bFinished) override;
 	virtual void PostEditUndo() override;
+	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	virtual void PostRegisterAllComponents() override;
 	virtual void PostActorCreated() override;
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override;
