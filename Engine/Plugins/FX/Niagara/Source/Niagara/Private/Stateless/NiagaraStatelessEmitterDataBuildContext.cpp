@@ -52,8 +52,18 @@ FNiagaraStatelessEmitterDataBuildContext::~FNiagaraStatelessEmitterDataBuildCont
 	EmitterData.Expressions.Shrink();
 	EmitterData.BuiltData.Shrink();
 	EmitterData.SharedBuiltData.Shrink();
-	EmitterData.StaticDataBufferCpu.Shrink();
 	//EmitterData.ParticleSimExecData.Shrink();
+
+	// Make sure our static data buffer allows us to sample the max size in one chunk without having to worry about overflow
+	constexpr int MinSafeBufferSize = 16;
+	if (EmitterData.StaticDataBufferCpu.Num() < MinSafeBufferSize)
+	{
+		EmitterData.StaticDataBufferCpu.AddZeroed(MinSafeBufferSize - EmitterData.StaticDataBufferCpu.Num());
+	}
+	EmitterData.StaticDataBufferCpu.Shrink();
+
+	// Initialize the GPU data
+	EmitterData.InitRenderResources();
 }
 
 void FNiagaraStatelessEmitterDataBuildContext::PreModuleBuild(int32 InShaderParameterOffset)
