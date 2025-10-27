@@ -158,12 +158,6 @@ private:
 	/** Does any setup needed in the PIE world prior to the render starting. */
 	UE_API void PerformPreRenderSetup(UWorld* InEditorWorld);
 
-	/** Opens the rendered files that are in the given output data. */
-	UE_API void OpenPostRenderFileDisplayProcessor(const FMoviePipelineOutputData& InOutputData) const;
-
-	/** Takes care of post-render tasks, like opening the rendered files. */
-	UE_API void HandleJobFinished(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings, const FMoviePipelineOutputData& InGeneratedOutputData);
-
 	/** Determines if the given viewport look flag is currently active. */
 	UE_API bool IsViewportLookFlagActive(const EMovieGraphQuickRenderViewportLookFlags ViewportLookFlag) const;
 

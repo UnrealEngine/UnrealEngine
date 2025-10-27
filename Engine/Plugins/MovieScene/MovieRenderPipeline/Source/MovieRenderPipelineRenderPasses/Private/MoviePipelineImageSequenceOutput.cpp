@@ -147,11 +147,10 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 		case EImageFormat::EXR: Extension = TEXT("exr"); break;
 		}
 
-
-		// We need to resolve the filename format string. We combine the folder and file name into one long string first
 		MoviePipeline::FMoviePipelineOutputFutureData OutputData;
 		OutputData.Shot = GetPipeline()->GetActiveShotList()[Payload->SampleState.OutputState.ShotIndex];
 		OutputData.PassIdentifier = RenderPassData.Key;
+		OutputData.OriginSettingClass = GetClass();
 
 		struct FXMLData
 		{
@@ -161,6 +160,7 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 		
 		FXMLData XMLData;
 		{
+			// We need to resolve the filename format string. We combine the folder and file name into one long string first.
 			FString FileNameFormatString = OutputDirectory / OutputSettings->FileNameFormat;
 
 			// If we're writing more than one render pass out, we need to ensure the file name has the format string in it so we don't
@@ -189,6 +189,15 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 				if (FPaths::IsRelative(OutputData.FilePath))
 				{
 					OutputData.FilePath = FPaths::ConvertRelativePathToFull(OutputData.FilePath);
+				}
+
+				// Re-resolve using the frame-templated format string
+				const FString FrameTemplatedFormatString = MoviePipeline::GetFrameTemplatedFilePath(FileNameFormatString);	
+				GetPipeline()->ResolveFilenameFormatArguments(FrameTemplatedFormatString, FormatOverrides, OutputData.FrameTemplatedFilePath, FinalFormatArgs, &Payload->SampleState.OutputState);
+
+				if (FPaths::IsRelative(OutputData.FrameTemplatedFilePath))
+				{
+					OutputData.FrameTemplatedFilePath = FPaths::ConvertRelativePathToFull(OutputData.FrameTemplatedFilePath);
 				}
 			}
 

@@ -227,6 +227,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	// Always use the PIE executor for Quick Render, rather than the executor specified in the project settings for normal MRG.
 	TemporaryExecutor = NewObject<UMoviePipelinePIEExecutor>(GetTransientPackage());
 	TemporaryExecutor->SetAllowUsingUnsavedLevels(true);
+	TemporaryExecutor->SetPostRenderAction(QuickRenderModeSettings->PostRenderBehavior);
 
 	// Do any needed setup in the PIE world before rendering starts
 	TemporaryExecutor->OnIndividualJobStarted().AddLambda([this, EditorWorld](UMoviePipelineExecutorJob* InJob)
@@ -235,12 +236,6 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 
 		// DEBUG: If the rendering level sequence needs to be inspected in Sequencer for debugging, uncomment this line.
 		// DEBUG_SaveAndOpenSequence(RenderingLevelSequence.Get(), TEXT("/Game/Temp/TempRenderingLevelSequence"));
-	});
-
-	// View the job's rendered frame(s)/video(s) if requested
-	TemporaryExecutor->OnIndividualJobWorkFinished().AddLambda([this](FMoviePipelineOutputData OutputData)
-	{
-		HandleJobFinished(QuickRenderModeSettings, OutputData);
 	});
 
 	// Clean up
@@ -1366,25 +1361,6 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 	if (IsViewportLookFlagActive(EMovieGraphQuickRenderViewportLookFlags::Visibility))
 	{
 		AddLevelVisibilityTracks();
-	}
-}
-
-void UMovieGraphQuickRenderSubsystem::OpenPostRenderFileDisplayProcessor(const FMoviePipelineOutputData& InOutputData) const
-{
-	FMoviePipelinePostRenderFileDisplayProcessor PostRenderFileDisplayProcessor(GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings);
-	PostRenderFileDisplayProcessor.AddFiles(InOutputData);
-	PostRenderFileDisplayProcessor.OpenFiles();
-}
-
-void UMovieGraphQuickRenderSubsystem::HandleJobFinished(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings, const FMoviePipelineOutputData& InGeneratedOutputData)
-{
-	if (InQuickRenderSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
-	{
-		OpenPostRenderFileDisplayProcessor(InGeneratedOutputData);
-	}
-	else if (InQuickRenderSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::OpenOutputDirectory)
-	{
-		OpenOutputDirectory(InQuickRenderSettings);
 	}
 }
 

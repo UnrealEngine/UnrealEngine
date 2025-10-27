@@ -206,6 +206,7 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 				OutputData.Shot = GetPipeline()->GetActiveShotList()[Payload->SampleState.OutputState.ShotIndex];
 				OutputData.PassIdentifier = RenderPassData.Key;
 				OutputData.FilePath = FinalFilePath;
+				OutputData.OriginSettingClass = GetClass();
 
 				GetPipeline()->AddOutputFuture(Completed.GetFuture(), OutputData);
 

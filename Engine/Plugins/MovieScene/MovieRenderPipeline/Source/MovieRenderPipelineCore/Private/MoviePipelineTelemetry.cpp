@@ -77,7 +77,7 @@ void FMoviePipelineTelemetry::SendQuickRenderRequestedTelemetry(const EMovieGrap
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Mode"),
 		StaticEnum<EMovieGraphQuickRenderMode>()->GetNameStringByValue(static_cast<int64>(QuickRenderMode))));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("PlayAfterRenderMode"),
-		StaticEnum<EMovieGraphQuickRenderPostRenderActionType>()->GetNameStringByValue(static_cast<int64>(ModeSettings->PostRenderBehavior))));
+		StaticEnum<EMoviePipelinePostRenderActionType>()->GetNameStringByValue(static_cast<int64>(ModeSettings->PostRenderBehavior))));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ViewportLookFlags"),
 		StaticEnum<EMovieGraphQuickRenderViewportLookFlags>()->GetValueOrBitfieldAsString(ModeSettings->ViewportLookFlags)));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SequencerFrameRange"),

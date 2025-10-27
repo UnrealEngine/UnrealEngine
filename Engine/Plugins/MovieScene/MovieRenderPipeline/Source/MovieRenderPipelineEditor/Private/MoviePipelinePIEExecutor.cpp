@@ -6,12 +6,14 @@
 #include "MoviePipeline.h"
 #include "MoviePipelineGameOverrideSetting.h"
 #include "MoviePipelineOutputSetting.h"
+#include "MoviePipelinePostRenderFileDisplayProcessor.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieRenderPipelineSettings.h"
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
+#include "HAL/FileManager.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineBlueprintLibrary.h"
@@ -23,6 +25,7 @@
 #include "Logging/MessageLog.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphPipeline.h"
+#include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "LevelSequence.h"
 
@@ -407,6 +410,58 @@ void UMoviePipelinePIEExecutor::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UMoviePipelinePIEExecutor::OnExecutorFinishedImpl()
+{
+	Super::OnExecutorFinishedImpl();
+
+	const UMovieRenderGraphEditorSettings* EditorSettings = GetDefault<UMovieRenderGraphEditorSettings>();
+
+	// Now that the queue has finished, play the rendered frames in an external application, open the output directory,
+	// or do nothing.
+	if (GetPostRenderAction() == EMoviePipelinePostRenderActionType::PlayRenderOutput)
+	{
+		FMoviePipelinePostRenderFileDisplayProcessor PostRenderFileDisplayProcessor(EditorSettings->PostRenderSettings);
+
+		for (const FMoviePipelineOutputData& OutputData : AllJobOutputData)
+		{
+			PostRenderFileDisplayProcessor.AddFiles(OutputData);
+		}
+		
+		PostRenderFileDisplayProcessor.OpenFiles();
+	}
+	else if (GetPostRenderAction() == EMoviePipelinePostRenderActionType::OpenOutputDirectory)
+	{
+		while (!ResolvedOutputDirectories.IsEmpty())
+		{
+			const FString ResolvedOutputDirectory = ResolvedOutputDirectories[0];
+			ResolvedOutputDirectories.RemoveAt(0);
+
+			if (!ResolvedOutputDirectory.IsEmpty())
+			{
+				// The directory might not exist yet. Create it (if needed) so ExploreFolder() can open it.
+				IFileManager::Get().MakeDirectory(*ResolvedOutputDirectory, true);
+
+				FPlatformProcess::ExploreFolder(*ResolvedOutputDirectory);
+			}
+
+			// Depending on the settings, we might only need to open one directory.
+			if (EditorSettings->PostRenderSettings.DirectoryOpenBehavior == EMovieGraphDirectoryOpenBehavior::OpenDirectoryForFirstJob)
+			{
+				break;
+			}
+		}
+	}
+
+	// Reset all cached data tracking rendered output
+	ResolvedOutputDirectories.Empty();
+	AllJobOutputData.Empty();
+}
+
+bool UMoviePipelinePIEExecutor::GetSupportsPostRenderActions_Implementation()
+{
+	return true;
+}
+
 void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 {
 	FEditorDelegates::EndPIE.RemoveAll(this);
@@ -458,11 +513,16 @@ void UMoviePipelinePIEExecutor::DelayedFinishNotification()
 	// Now that another frame has passed and we should be OK to start another PIE session, notify our owner.
 	OnIndividualPipelineFinished(nullptr);
 }
+
 void UMoviePipelinePIEExecutor::OnIndividualJobStartedImpl(UMoviePipelineExecutorJob* InJob)
 {
 	// Broadcast to both Native and Python/BP
 	OnIndividualJobStartedDelegateNative.Broadcast(InJob);
 	OnIndividualJobStartedDelegate.Broadcast(InJob);
+
+	// By the time the job finishes, it will have most likely been garbage collected (at least when using the graph, since jobs that use the graph
+	// are duplicated). Instead of caching the resolved output directories when the job finishes, cache it when starting while the job is still valid.
+	ResolvedOutputDirectories.AddUnique(UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(InJob));
 }
 
 void UMoviePipelinePIEExecutor::OnIndividualJobFinishedImpl(FMoviePipelineOutputData InOutputData)
@@ -475,6 +535,11 @@ void UMoviePipelinePIEExecutor::OnIndividualJobFinishedImpl(FMoviePipelineOutput
 
 	OnIndividualJobWorkFinishedDelegateNative.Broadcast(InOutputData);
 	OnIndividualJobWorkFinishedDelegate.Broadcast(InOutputData);
+
+	// Null out the pipeline and job pointers in the output data before caching (so they are GC'd correctly after the pipeline finishes)
+	InOutputData.Pipeline = nullptr;
+	InOutputData.Job = nullptr;
+	AllJobOutputData.Add(InOutputData);
 }
 
 #undef LOCTEXT_NAMESPACE // "MoviePipelinePIEExecutor"

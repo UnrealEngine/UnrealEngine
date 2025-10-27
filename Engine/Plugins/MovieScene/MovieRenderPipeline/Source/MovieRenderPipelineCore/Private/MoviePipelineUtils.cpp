@@ -261,6 +261,31 @@ namespace MoviePipeline
 		InOutFileMetadata.Add(TEXT("unreal/shotName"), ShotName);
 	}
 
+	FString GetFrameTemplatedFilePath(const FString& InFilePath)
+	{
+		static const FString FramePlaceholder = TEXT("{frame_placeholder}");
+
+		FString FrameTemplatedFormatString = InFilePath;
+		if (FrameTemplatedFormatString.Contains(TEXT("{frame_number}")))
+		{
+			FrameTemplatedFormatString = InFilePath.Replace(TEXT("{frame_number}"), *FramePlaceholder);
+		}
+		else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_rel}")))
+		{
+			FrameTemplatedFormatString = InFilePath.Replace(TEXT("{frame_number_rel}"), *FramePlaceholder);
+		}
+		else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot}")))
+		{
+			FrameTemplatedFormatString = InFilePath.Replace(TEXT("{frame_number_shot}"), *FramePlaceholder);
+		}
+		else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot_rel}")))
+		{
+			FrameTemplatedFormatString = InFilePath.Replace(TEXT("{frame_number_shot_rel}"), *FramePlaceholder);
+		}
+
+		return FrameTemplatedFormatString;
+	}
+
 	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
 	{
 		for (TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)

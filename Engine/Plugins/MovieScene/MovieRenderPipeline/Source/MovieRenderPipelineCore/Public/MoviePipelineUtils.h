@@ -264,6 +264,12 @@ namespace MoviePipeline
 	MOVIERENDERPIPELINECORE_API void GetOutputStateFormatArgs(TMap<FString, FString>& InFilenameArguments, TMap<FString, FString>& InFileMetadata, const FString FrameNumber, const FString FrameNumberShot, const FString FrameNumberRel, const FString FrameNumberShotRel, const FString CameraName, const FString ShotName);
 
 	/**
+	 * Given a non-templated file name/path, returns the "frame-templated" file path. A frame-templated file path is one that has had its
+	 * {frame_*} token, if any, replaced with the {frame_placeholder} token. Returns the original file path if no modifications were done.
+	 */
+	MOVIERENDERPIPELINECORE_API FString GetFrameTemplatedFilePath(const FString& InFilePath);
+
+	/**
 	 * Gets the job variable assignments for a specific graph. Creates a new variable assignments container if one was not found for the given graph.
 	 * The owner of the variable assignments must be provided in case a new assignment needs to be created.
 	 */

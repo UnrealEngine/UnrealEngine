@@ -200,6 +200,18 @@ void UMoviePipelineExecutorBase::OnBeginFrame_Implementation()
 	ProcessIncomingSocketData();
 }
 
+void UMoviePipelineExecutorBase::SetPostRenderAction_Implementation(const EMoviePipelinePostRenderActionType PostRenderAction)
+{
+	if (GetSupportsPostRenderActions())
+	{
+		PostRenderActionType = PostRenderAction;
+	}
+	else
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Attempting to set a post-render action on an executor that does not support them."));
+	}
+}
+
 int32 UMoviePipelineExecutorBase::SendHTTPRequest(const FString& InURL, const FString& InVerb, const FString& InMessage, const TMap<FString, FString>& InHeaders)
 {
 	FHttpRequestPtr HttpRequest = FHttpModule::Get().CreateRequest();

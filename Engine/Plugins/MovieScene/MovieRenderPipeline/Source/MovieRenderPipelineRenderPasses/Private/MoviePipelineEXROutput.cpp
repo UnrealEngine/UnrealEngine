@@ -717,6 +717,7 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 
 	// We need to resolve the filename format string. We combine the folder and file name into one long string first
 	FString FinalFilePath;
+	FString FrameTemplatedFilePath;
 	FMoviePipelineFormatArgs FinalFormatArgs;
 	FString FinalImageSequenceFileName;
 	FString ClipName;
@@ -745,6 +746,15 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 		if (FPaths::IsRelative(FinalFilePath))
 		{
 			FinalFilePath = FPaths::ConvertRelativePathToFull(FinalFilePath);
+		}
+
+		// Re-resolve using the frame-templated format string
+		const FString FrameTemplatedFormatString = MoviePipeline::GetFrameTemplatedFilePath(FilePathFormatString);	
+		GetPipeline()->ResolveFilenameFormatArguments(FrameTemplatedFormatString, FormatOverrides, FrameTemplatedFilePath, FinalFormatArgs, &InMergedOutputFrame->FrameOutputState);
+
+		if (FPaths::IsRelative(FrameTemplatedFilePath))
+		{
+			FrameTemplatedFilePath = FPaths::ConvertRelativePathToFull(FrameTemplatedFilePath);
 		}
 
 		// Create a deterministic clipname by removing frame numbers, file extension, and any trailing .'s
@@ -837,7 +847,9 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 	MoviePipeline::FMoviePipelineOutputFutureData OutputData;
 	OutputData.Shot = GetPipeline()->GetActiveShotList()[ShotIndex];
 	OutputData.PassIdentifier = FMoviePipelinePassIdentifier(TEXT("")); // exrs put all the render passes internally so this resolves to a ""
+	OutputData.OriginSettingClass = GetClass();
 	OutputData.FilePath = FinalFilePath;
+	OutputData.FrameTemplatedFilePath = FrameTemplatedFilePath;
 	GetPipeline()->AddOutputFuture(ImageWriteQueue->Enqueue(MoveTemp(MultiLayerImageTask)), OutputData);
 
 #if WITH_EDITOR

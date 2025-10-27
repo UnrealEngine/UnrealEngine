@@ -49,6 +49,7 @@ class UMoviePipelineExecutorBase : public UObject
 public:
 	UMoviePipelineExecutorBase()
 		: bAnyJobHadFatalError(false)
+		, PostRenderActionType(EMoviePipelinePostRenderActionType::DoNothing)
 		, TargetPipelineClass(nullptr)
 		, ExternalSocket(nullptr)
 		, RecvMessageDataRemaining(0)
@@ -173,6 +174,42 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
 	UE_API void CancelAllJobs();
+	
+	/**
+	* Set the post-render action that will be taken when all the renders in the queue finish.
+	*
+	* For C++ implementations override `virtual void SetPostRenderAction_Implementation(const EMoviePipelinePostRenderActionType PostRenderAction) override`
+	* For Python/BP implementations override
+	*	@unreal.ufunction(override=True)
+	*	def set_post_render_action(self, postRenderAction):
+	*/
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
+	UE_API void SetPostRenderAction(const EMoviePipelinePostRenderActionType PostRenderAction);
+
+	/**
+	* Get the post-render action that will be taken when all the renders in the queue finish.
+	*
+	* For C++ implementations override `virtual EMoviePipelinePostRenderActionType GetPostRenderAction_Implementation() override`
+	* For Python/BP implementations override
+	*	@unreal.ufunction(override=True)
+	*	def get_post_render_action(self):
+	*/
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
+	UE_API EMoviePipelinePostRenderActionType GetPostRenderAction();
+
+	/**
+	* Get whether this executor supports performing a post-render action.
+	*
+	* The base executor classes do not implement post-render actions. Executors returning "true" here must implement support for post-render
+	* actions themselves.
+	*
+	* For C++ implementations override `virtual bool GetSupportsPostRenderActions_Implementation() override`
+	* For Python/BP implementations override
+	*	@unreal.ufunction(override=True)
+	*	def get_supports_post_render_actions(self):
+	*/
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
+	UE_API bool GetSupportsPostRenderActions();
 
 	/**
 	* Specify which MoviePipeline class type should be created by this executor when processing jobs.
@@ -247,7 +284,11 @@ protected:
 	virtual float GetStatusProgress_Implementation() const { return StatusProgress; }
 	virtual void CancelCurrentJob_Implementation() PURE_VIRTUAL(UMoviePipelineExecutorBase::CancelCurrentJobImpl, );
 	virtual void CancelAllJobs_Implementation() PURE_VIRTUAL(UMoviePipelineExecutorBase::CancelAllJobsImpl, );
+	UE_API virtual void SetPostRenderAction_Implementation(const EMoviePipelinePostRenderActionType PostRenderAction);
+	virtual EMoviePipelinePostRenderActionType GetPostRenderAction_Implementation() { return PostRenderActionType; }
+	virtual bool GetSupportsPostRenderActions_Implementation() { return false; }
 	// ~UMoviePipelineExecutorBase
+
 private:
 	/** 
 	* Called when the Executor has finished all jobs. Reports success if no jobs
@@ -276,6 +317,9 @@ private:
 
 	/** Set automatically when the error delegate gets broadcast (if fatal). */
 	bool bAnyJobHadFatalError;
+
+	/** The type of action that will be taken after all renders in the queue finish. */
+	EMoviePipelinePostRenderActionType PostRenderActionType;
 
 protected:
 	/** 

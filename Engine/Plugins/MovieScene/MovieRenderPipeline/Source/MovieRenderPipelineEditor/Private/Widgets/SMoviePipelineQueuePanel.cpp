@@ -44,6 +44,8 @@
 #include "Editor.h"
 #include "PropertyEditorModule.h"
 #include "IDetailsView.h"
+#include "ISettingsModule.h"
+#include "ISinglePropertyView.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 
@@ -54,7 +56,6 @@
 #include "FileHelpers.h"
 #include "AssetToolsModule.h"
 #include "Misc/FileHelper.h"
-
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineQueuePanel"
 
@@ -88,20 +89,34 @@ void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 		.OnPresetChosen(this, &SMoviePipelineQueuePanel::OnJobPresetChosen)
 		.OnJobSelectionChanged(this, &SMoviePipelineQueuePanel::OnSelectionChanged);
 
+	const UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
+	check(Subsystem);
+	UMoviePipelineQueue* Queue = Subsystem->GetQueue();
+	check(Queue);
+
+	// Automatically select the first job in the queue
 	{
-		// Automatically select the first job in the queue
-		UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-		check(Subsystem);
-
-		TArray<UMoviePipelineExecutorJob*> Jobs;
-		if (Subsystem->GetQueue()->GetJobs().Num() > 0)
+		const TArray<UMoviePipelineExecutorJob*> CurrentJobs = Queue->GetJobs();
+		if (!CurrentJobs.IsEmpty())
 		{
-			Jobs.Add(Subsystem->GetQueue()->GetJobs()[0]);
+			// Go through the UI so it updates the UI selection too and then this will loop back
+			// around to OnSelectionChanged to update ourself.
+			const TArray<UMoviePipelineExecutorJob*> SelectedJobs = { CurrentJobs[0] };
+			PipelineQueueEditorWidget->SetSelectedJobs(SelectedJobs);
 		}
+	}
 
-		// Go through the UI so it updates the UI selection too and then this will loop back
-		// around to OnSelectionChanged to update ourself.
-		PipelineQueueEditorWidget->SetSelectedJobs(Jobs);
+	// Create a drop-down widget for the "After Render" functionality.
+	TSharedPtr<ISinglePropertyView> PostRenderBehaviorWidget;
+	{
+		UMoviePipelineQueueProjectSettings* QueueProjectSettings = GetMutableDefault<UMoviePipelineQueueProjectSettings>();
+		
+		FSinglePropertyParams PostRenderActionTypeParams;
+		PostRenderActionTypeParams.NamePlacement = EPropertyNamePlacement::Hidden;
+		PostRenderActionTypeParams.bHideResetToDefault = true;
+		
+		PostRenderBehaviorWidget = PropertyEditorModule.CreateSingleProperty(
+			QueueProjectSettings, GET_MEMBER_NAME_CHECKED(UMoviePipelineQueueProjectSettings, PostRenderActionType), PostRenderActionTypeParams);
 	}
 
 	ChildSlot
@@ -233,6 +248,48 @@ void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 			.Padding(FMargin(0, 2, 0, 2))
 			[
 				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.Padding(5, 0, 0, 0)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("AfterRender_Text", "After Render:"))
+				]
+
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				[
+					PostRenderBehaviorWidget.ToSharedRef()
+				]
+
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
+					.ContentPadding(0)
+					.OnClicked_Lambda([]()
+					{
+						FModuleManager::LoadModuleChecked<ISettingsModule>("Settings")
+							.ShowViewer("Editor", "Plugins", "MovieRenderGraphEditorSettings");
+
+						return FReply::Handled();
+					})
+					.ToolTipText(LOCTEXT("OpenPlaybackPrefs_Tooltip", "Open up the preferences which dictate how media is opened after a render completes."))
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FAppStyle::Get().GetBrush("EditorPreferences.TabIcon"))
+						.DesiredSizeOverride(FVector2D(16.f, 16.f))
+					]
+				]
 
 				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Fill)

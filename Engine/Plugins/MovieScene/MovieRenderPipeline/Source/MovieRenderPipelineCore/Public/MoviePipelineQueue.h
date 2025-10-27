@@ -41,6 +41,23 @@ public:
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMoviePipelineShotGraphPresetChanged, UMoviePipelineExecutorShot*, UMovieGraphConfig*);
 
+/** Project-based settings for the queue. */
+UCLASS(MinimalAPI, Config=EditorPerProjectUserSettings)
+class UMoviePipelineQueueProjectSettings : public UObject
+{
+	GENERATED_BODY()
+
+private:
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif	// WITH_EDITOR
+
+public:
+	/** When a queue finishes rendering, this determines the action that should be taken (if any). */
+	UPROPERTY(Config, BlueprintReadWrite, EditAnywhere, Category = "Movie Render Pipeline")
+	EMoviePipelinePostRenderActionType PostRenderActionType = EMoviePipelinePostRenderActionType::DoNothing;
+};
+
 /**
 * This class represents a segment of work within the Executor Job. This should be owned
 * by the UMoviePipelineExecutorJob and can be created before the movie pipeline starts to

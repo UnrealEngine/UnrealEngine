@@ -428,7 +428,7 @@ void FMoviePipelineQuickRenderMenu::GenerateQuickRenderConfigurationMenuSection(
 					: LOCTEXT("QuickRenderConfigMenu_InvalidGraph", "Invalid");
 				
 				// Generate "After Render" text
-				const FText AfterRender = (QuickRenderModeSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
+				const FText AfterRender = (QuickRenderModeSettings->PostRenderBehavior == EMoviePipelinePostRenderActionType::PlayRenderOutput)
 					? LOCTEXT("QuickRenderConfigMenu_PlayRenderOutput", "Play Render Output")
 					: LOCTEXT("QuickRenderConfigMenu_DoNothing", "Do Nothing");
 				

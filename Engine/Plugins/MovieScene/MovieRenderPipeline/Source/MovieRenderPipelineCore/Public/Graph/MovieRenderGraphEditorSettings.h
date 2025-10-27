@@ -26,8 +26,8 @@ public:
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 
-	/** If PostRenderBehavior is set to PlayRenderOutput, these settings are used to determine how to play media. */
-	UPROPERTY(Config, EditAnywhere, Category="Play Render Output (Quick Render only)", meta=(ShowOnlyInnerProperties))
+	/** If playing back media post-render, these settings dictate how that will be done. */
+	UPROPERTY(Config, EditAnywhere, Category="Play Render Output", meta=(ShowOnlyInnerProperties))
 	FMovieGraphPostRenderSettings PostRenderSettings;
 };
 

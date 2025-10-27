@@ -155,6 +155,7 @@ void UMoviePipelineWaveOutput::BeginFinalizeImpl()
 		MoviePipeline::FMoviePipelineOutputFutureData OutputData;
 		OutputData.Shot = GetPipeline()->GetActiveShotList()[Segment.ShotIndex];
 		OutputData.PassIdentifier = FMoviePipelinePassIdentifier(TEXT("Audio"));
+		OutputData.OriginSettingClass = GetClass();
 
 		// Do this before we start manipulating the filepath for the audio API
 		OutputData.FilePath = Segment.FilePath;

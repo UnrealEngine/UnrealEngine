@@ -180,25 +180,7 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 FString UMovieGraphImageSequenceOutputNode::GetFrameTemplatedFileName(
 	const FMovieGraphFilenameResolveParams& InParams, const FString& InFileNameFormatString, FMovieGraphResolveArgs& OutMergedFormatArgs) const
 {
-	const FString FramePlaceholder = TEXT("{frame_placeholder}");
-
-	FString FrameTemplatedFormatString = InFileNameFormatString;
-	if (FrameTemplatedFormatString.Contains(TEXT("{frame_number}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number}"), *FramePlaceholder);
-	}
-	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_rel}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_rel}"), *FramePlaceholder);
-	}
-	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_shot}"), *FramePlaceholder);
-	}
-	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot_rel}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_shot_rel}"), *FramePlaceholder);
-	}
+	const FString FrameTemplatedFormatString = MoviePipeline::GetFrameTemplatedFilePath(InFileNameFormatString);
 
 	// If time dilation is being used, the parameters will ask ResolveFilenameFormatArguments to warn the user if there's no _rel frame number
 	// found, but we're intentionally overriding them above to be able to replace them with a completely unrelated token, so we don't actually

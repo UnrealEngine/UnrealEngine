@@ -8,6 +8,9 @@
 
 #define UE_API MOVIERENDERPIPELINECORE_API
 
+// Note: There are a number of enums in here which are named with a MovieGraph prefix. This is no longer accurate; these are
+// now usable in the broader movie pipeline with the legacy system as well, but the naming is kept as-is for backwards compatibility.
+
 /** The type of viewer that should be used to play back media. */
 UENUM(BlueprintType)
 enum class EMovieGraphPlaybackMethod : uint8
@@ -99,6 +102,17 @@ enum class EMovieGraphOutputTypePlayback : uint8
 	PlayAllOutputTypes
 };
 
+/** When opening directories via the Play After Render feature, this dictates how they're opened. */
+UENUM(BlueprintType)
+enum class EMovieGraphDirectoryOpenBehavior : uint8
+{
+	/** Open the output directory for the first job in the queue only. */
+	OpenDirectoryForFirstJob,
+
+	/** Open the output directory for all jobs in the queue. */
+	OpenDirectoryForAllJobs
+};
+
 /** Options that dictate how videos should be played back after a render completes. */
 USTRUCT(BlueprintType)
 struct FMovieGraphPostRenderVideoPlayOptions
@@ -157,7 +171,7 @@ struct FMovieGraphPostRenderSettings
 	 * When deciding which media to play, media with extensions ranked higher in this list will play instead of media ranked lower.
 	 * For example, if EXR is listed above PNG, and both EXRs and PNGs were rendered, the EXRs will play instead of the PNGs.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output")
 	TArray<FString> OutputTypePriorityOrder;
 
 	/**
@@ -167,23 +181,27 @@ struct FMovieGraphPostRenderSettings
 	 * player as well (ie, two or more players will not be opened). If using the Operating System to open media, this setting is effectively ignored
 	 * because only the highest-ranked media in Output Type Priority Order will be opened.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output")
 	EMovieGraphOutputTypePlayback OutputTypePlayback;
 
+	/** When opening a directory instead of playing back media, this dictates which directories will be opened. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output")
+	EMovieGraphDirectoryOpenBehavior DirectoryOpenBehavior;
+
 	/** These options are used to determine how to play the rendered images. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "Image Sequences")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Image Sequences")
 	FMovieGraphPostRenderImageSequencePlayOptions PostRenderImageSequencePlayOptions;
 
 	/** These options are used to determine how to play Apple ProRes movies. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "Apple ProRes Movies")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Apple ProRes Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderAppleProResPlayOptions;
 
 	/** These options are used to determine how to play Avid DNxHR movies. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "Avid DNxHR Movies")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Avid DNxHR Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderAvidDNxHRPlayOptions;
 
 	/** These options are used to determine how to play H.264 MP4 movies. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "H.264 MP4 Movies")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "H.264 MP4 Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderMP4PlayOptions;
 
 	// TODO: No CLE support yet.

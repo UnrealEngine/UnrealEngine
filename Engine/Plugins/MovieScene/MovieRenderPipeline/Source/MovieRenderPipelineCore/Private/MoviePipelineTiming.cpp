@@ -61,7 +61,12 @@ void UMoviePipeline::ProcessOutstandingFutures()
 		}
 
 		// Add the filepath to the renderpass data.
-		ShotOutputData->RenderPassData.FindOrAdd(FutureData.PassIdentifier).FilePaths.Add(FutureData.FilePath);
+		FMoviePipelineRenderPassOutputData& OutputData = ShotOutputData->RenderPassData.FindOrAdd(FutureData.PassIdentifier);
+		OutputData.FilePaths.Add(FutureData.FilePath);
+		OutputData.FrameTemplatedFilePaths.AddUnique(FutureData.FrameTemplatedFilePath);
+
+		FMoviePipelineStringArray& FilesFromSettingClass = OutputData.SettingTypeToFilePaths.FindOrAdd(FutureData.OriginSettingClass);
+		FilesFromSettingClass.Array.Add(FutureData.FilePath);
 
 		if (!OutputFuture.Get<0>().Get())
 		{
