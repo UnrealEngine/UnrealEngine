@@ -20,7 +20,6 @@ THIRD_PARTY_INCLUDES_START
 #include "iree/hal/utils/deferred_command_buffer.h"
 #include "iree/hal/utils/file_registry.h"
 #include "iree/hal/utils/file_transfer.h"
-#include "iree/hal/utils/memory_file.h"
 THIRD_PARTY_INCLUDES_END
 #if PLATFORM_MICROSOFT
 #include "Microsoft/HideMicrosoftPlatformAtomics.h"
@@ -93,7 +92,11 @@ private:
 #endif
 		FDevice* Device = Cast(BaseDevice);
 
-		iree_hal_resource_release(Device->DeviceAllocator);
+		Device->Executables.Empty();
+
+		iree_hal_allocator_release(Device->DeviceAllocator);
+
+		iree_hal_channel_provider_release(Device->ChannelProvider);
 		
 		// All arena blocks should have been returned.
 		iree_arena_block_pool_deinitialize(&Device->BlockPool);

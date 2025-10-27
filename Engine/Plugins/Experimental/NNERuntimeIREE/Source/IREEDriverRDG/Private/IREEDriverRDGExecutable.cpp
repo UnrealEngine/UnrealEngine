@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IREEDriverRDGExecutable.h"
+#include "Templates/UnrealTemplate.h"
 
 #ifdef WITH_IREE_DRIVER_RDG
 
@@ -67,22 +68,20 @@ public:
 		iree_hal_unreal_UnrealShaderDef_vec_t UnrealShaderVec = iree_hal_unreal_ExecutableDef_unreal_shaders_get(ExecutableDef);
 		iree_host_size_t UnrealShaderCount = iree_hal_unreal_UnrealShaderDef_vec_len(UnrealShaderVec);
 
+		TArray<TUniquePtr<FNNERuntimeIREEResource>> KernelResources;
 		for (iree_host_size_t i = 0; i < UnrealShaderCount; i++)
 		{
 			iree_hal_unreal_UnrealShaderDef_table_t UnrealShaderDef = iree_hal_unreal_UnrealShaderDef_vec_at(UnrealShaderVec, i);
 			flatbuffers_string_t SourceFileName = iree_hal_unreal_UnrealShaderDef_source_file_name_get(UnrealShaderDef);
-			// flatbuffers_string_t ModuleName = iree_hal_unreal_UnrealShaderDef_module_name_get(UnrealShaderDef);
-			// flatbuffers_string_t EntryPoint = iree_hal_unreal_UnrealShaderDef_entry_point_get(UnrealShaderDef);
 		
 			const FString ShaderMapFileNameNoExt(ANSI_TO_TCHAR(SourceFileName));
 
 			const TArray<uint8> *Data = Executables->Find(ShaderMapFileNameNoExt);
 			if (!Data)
 			{
+				iree_allocator_free(Executable->HostAllocator, Executable);
 				return iree_make_status(IREE_STATUS_NOT_FOUND, "Executable not found.");
 			}
-
-			Executable->DebugShaderInfos.Add(ShaderMapFileNameNoExt);
 
 			FMemoryReaderView Reader(*Data, /*bIsPersitent =*/ true);
 
@@ -108,11 +107,14 @@ public:
 
 			if (!KernelResource->SerializeShaderMap(Reader))
 			{
+				iree_allocator_free(Executable->HostAllocator, Executable);
 				return iree_make_status(IREE_STATUS_NOT_FOUND, "Loaded shader map is not valid/complete.");
 			}
 
-			Executable->KernelResources.Add(MoveTemp(KernelResource));
+			KernelResources.Add(MoveTemp(KernelResource));
 		}
+
+		Executable->KernelResources = MoveTemp(KernelResources);
 
 		*OutExecutable = (iree_hal_executable_t*)Executable;
 		return iree_ok_status();
@@ -145,6 +147,9 @@ private:
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		FExecutable* Executable = Cast(BaseExecutable);
+
+		Executable->KernelResources.Empty();
+
 		iree_allocator_free(Executable->HostAllocator, Executable);
 	}
 
@@ -162,9 +167,6 @@ private:
 	iree_hal_resource_t Resource;
 	iree_allocator_t HostAllocator;
 	TArray<TUniquePtr<FNNERuntimeIREEResource>> KernelResources;
-
-	// Debug
-	TArray<FString> DebugShaderInfos;
 };
 
 } // namespace Private

@@ -66,6 +66,8 @@ private:
 		FDeviceAllocator* Allocator = Cast(BaseAllocator);
 
 		FGenericPlatformProcess::ReturnSynchEventToPool(Allocator->Signal);
+		Allocator->Signal = nullptr;
+
 		Allocator->GraphBuilder = nullptr;
 		
 		iree_allocator_free(Allocator->HostAllocator, Allocator);
