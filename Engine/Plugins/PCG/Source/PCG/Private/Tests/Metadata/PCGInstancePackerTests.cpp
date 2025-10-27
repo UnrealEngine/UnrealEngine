@@ -260,13 +260,16 @@ bool FPCGInstancePackerTest_PointsOffset::RunTest(const FString& Parameters)
 		FPCGAttributePropertyInputSelector::CreatePointPropertySelector<FPCGAttributePropertyInputSelector>(EPCGPointProperties::Position, NAME_None, {TEXT("X")}), // $Position.X
 	};
 
+	// Should write at offset 0 and at offset 3
+	constexpr int32 Offsets[2] = {0, 3};
+
 	PCGInstanceDataPackerBase::FPackedDataParams Params =
 	{
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
 			.OutPackedCustomData = &ActualCustomData,
-			.OptionalOffsets = {0, 3} // Should write at offset 0 and at offset 3
+			.OptionalOffsets = MakeConstArrayView(Offsets)
 		},
 		.InData = PointData,
 		.Selectors = MakeConstArrayView(Selectors)
@@ -293,13 +296,16 @@ bool FPCGInstancePackerTest_InvalidOffset_NotEnoughFloats::RunTest(const FString
 		FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(Int32AttributeName)
 	};
 
+	// Offset too big
+	constexpr int32 Offsets[1] = {5};
+	
 	PCGInstanceDataPackerBase::FPackedDataParams Params =
 	{
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
 			.OutPackedCustomData = &ActualCustomData,
-			.OptionalOffsets = {5} // Offset too big
+			.OptionalOffsets = MakeConstArrayView(Offsets)
 		},
 		.InData = PointData,
 		.Selectors = MakeConstArrayView(Selectors)
@@ -329,13 +335,16 @@ bool FPCGInstancePackerTest_InvalidOffset_Overlapping::RunTest(const FString& Pa
 		FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(FloatAttributeName)
 	};
 
+	// Overlapping offset, the second one should be higher or equal to 3
+	constexpr int32 Offsets[2] = {0, 1};
+
 	PCGInstanceDataPackerBase::FPackedDataParams Params =
 	{
 		.CommonParams =
 		{
 			.NumInstances = NumPoints,
 			.OutPackedCustomData = &ActualCustomData,
-			.OptionalOffsets = {0, 1} // Overlapping offset, the second one should be higher or equal to 3
+			.OptionalOffsets = MakeConstArrayView(Offsets)
 		},
 		.InData = PointData,
 		.Selectors = MakeConstArrayView(Selectors)

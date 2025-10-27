@@ -32,6 +32,7 @@ struct FPCGPackedCustomData
 	TBitArray<> Mask;
 
 	PCG_API TConstArrayView<float> GetViewForIndex(int32 Index) const;
+	PCG_API void Reset();
 };
 
 namespace PCGInstanceDataPackerBase

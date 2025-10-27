@@ -323,11 +323,16 @@ void PCGInstanceDataPackerBase::PackCustomDataFromAttributes(FPackedDataFromAttr
 			Algo::Transform(InParams.OptionalIndices, FilteredKeys, [&AllKeys](const int32 Index) { return AllKeys.IsValidIndex(Index) ? *AllKeys[Index] : PCGInvalidEntryKey; });
 			AccessorKeys.Emplace(MakeUnique<FPCGAttributeAccessorKeysEntries>(FilteredKeys));
 		}
+		else
+		{
+			AccessorKeys.Emplace(MoveTemp(TempKey));
+		}
 	}
 
 	for (int32 i = 0; i < InParams.Attributes.Num(); ++i)
 	{
 		const FPCGMetadataAttributeBase* Attribute = InParams.Attributes[i];
+		check(Attribute);
 		if (!InParams.CommonParams.OptionalOffsets.IsEmpty())
 		{
 			if (!InParams.CommonParams.ValidateOffsets(i, NumCustomDataFloats))
@@ -515,6 +520,13 @@ TConstArrayView<float> FPCGPackedCustomData::GetViewForIndex(int32 Index) const
 	{
 		return MakeConstArrayView(CustomData.GetData() + (Index * NumCustomDataFloats), NumCustomDataFloats);
 	}
+}
+
+void FPCGPackedCustomData::Reset()
+{
+	NumCustomDataFloats = 0;
+	CustomData.Reset();
+	Mask.Reset();
 }
 
 void UPCGInstanceDataPackerBase::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGMeshInstanceList& InstanceList, FPCGPackedCustomData& OutPackedCustomData) const
