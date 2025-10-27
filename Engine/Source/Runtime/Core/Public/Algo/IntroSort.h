@@ -10,6 +10,8 @@
 #include "Templates/Less.h"
 #include "Templates/UnrealTemplate.h" // For GetData, GetNum
 
+#include <iterator>
+
 
 namespace AlgoImpl
 {
@@ -18,18 +20,18 @@ namespace AlgoImpl
 	 * The sort is unstable, meaning that the ordering of equal items is not necessarily preserved.
 	 * This is the internal sorting function used by IntroSort overrides.
 	 *
-	 * @param First			pointer to the first element to sort
-	 * @param Num			the number of items to sort
+	 * @param First			Random access iterator to the first element to sort.
+	 * @param Num			The number of items to sort.
 	 * @param Proj			The projection to sort by when applied to the element.
 	 * @param Predicate		predicate class
 	 */
-	template <typename T, typename IndexType, typename ProjectionType, typename PredicateType> 
-	void IntroSortInternal(T* First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
+	template <typename IteratorType, typename IndexType, typename ProjectionType, typename PredicateType>
+	void IntroSortInternal(IteratorType First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
 	{
 		struct FStack
 		{
-			T* Min;
-			T* Max;
+			IteratorType Min;
+			IteratorType Max;
 			uint32 MaxDepth;
 		};
 
@@ -38,7 +40,9 @@ namespace AlgoImpl
 			return;
 		}
 
-		FStack RecursionStack[32]={{First, First+Num-1, (uint32)(FMath::Loge((float)Num) * 2.f)}}, Current, Inner;
+		FStack RecursionStack[32] = { {First, First + (Num - 1), (uint32)(FMath::Loge((float)Num) * 2.f)} };
+		FStack Current;
+		FStack Inner;
 		for( FStack* StackTop=RecursionStack; StackTop>=RecursionStack; --StackTop ) //-V625
 		{
 			Current = *StackTop;
@@ -55,11 +59,12 @@ namespace AlgoImpl
 
 			if( Count <= 8 )
 			{
-				// Use simple bubble-sort.
+				// Use simple selection sort.
 				while( Current.Max > Current.Min )
 				{
-					T *Max, *Item;
-					for( Max=Current.Min, Item=Current.Min+1; Item<=Current.Max; Item++ )
+					IteratorType Max;
+					IteratorType Item;
+					for( Max=Current.Min, Item=Current.Min+1; Item<=Current.Max; ++Item )
 					{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
@@ -148,7 +153,7 @@ namespace Algo
 	template <typename RangeType>
 	UE_REWRITE void IntroSort(RangeType&& Range)
 	{
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), FIdentityFunctor(), TLess<>());
 	}
 
 	/**
@@ -160,7 +165,7 @@ namespace Algo
 	template <typename RangeType, typename PredicateType>
 	UE_REWRITE void IntroSort(RangeType&& Range, PredicateType Predicate)
 	{
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), MoveTemp(Predicate));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), FIdentityFunctor(), MoveTemp(Predicate));
 	}
 
 	/**
@@ -174,9 +179,9 @@ namespace Algo
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Proj), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), TLess<>());
 #else
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), TLess<>());
 #endif
 	}
 
@@ -192,9 +197,9 @@ namespace Algo
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Proj), MoveTemp(Predicate));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), MoveTemp(Predicate));
 #else
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
 #endif
 	}
 }

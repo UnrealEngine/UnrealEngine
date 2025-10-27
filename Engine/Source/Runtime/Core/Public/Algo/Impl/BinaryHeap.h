@@ -49,14 +49,14 @@ namespace AlgoImpl
 	/**
 	 * Fixes a possible violation of order property between node at Index and a child.
 	 *
-	 * @param	Heap		Pointer to the first element of a binary heap.
+	 * @param	Heap		Random access iterator to the first element of a binary heap.
 	 * @param	Index		Node index.
 	 * @param	Count		Size of the heap.
 	 * @param	InProj		The projection to apply to the elements.
 	 * @param	Predicate	A binary predicate object used to specify if one element should precede another.
 	 */
-	template <typename RangeValueType, typename IndexType, typename ProjectionType, typename PredicateType>
-	inline void HeapSiftDown(RangeValueType* Heap, IndexType Index, const IndexType Count, const ProjectionType& InProj, const PredicateType& Predicate)
+	template <typename IteratorType, typename IndexType, typename ProjectionType, typename PredicateType>
+	inline void HeapSiftDown(IteratorType Heap, IndexType Index, const IndexType Count, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
@@ -97,7 +97,7 @@ namespace AlgoImpl
 	/**
 	 * Fixes a possible violation of order property between node at NodeIndex and a parent.
 	 *
-	 * @param	Heap		Pointer to the first element of a binary heap.
+	 * @param	Heap		Random access iterator to the first element of a binary heap.
 	 * @param	RootIndex	How far to go up?
 	 * @param	NodeIndex	Node index.
 	 * @param	InProj		The projection to apply to the elements.
@@ -105,8 +105,8 @@ namespace AlgoImpl
 	 *
 	 * @return	The new index of the node that was at NodeIndex
 	 */
-	template <class RangeValueType, typename IndexType, typename ProjectionType, class PredicateType>
-	inline IndexType HeapSiftUp(RangeValueType* Heap, IndexType RootIndex, IndexType NodeIndex, const ProjectionType& InProj, const PredicateType& Predicate)
+	template <class IteratorType, typename IndexType, typename ProjectionType, class PredicateType>
+	inline IndexType HeapSiftUp(IteratorType Heap, IndexType RootIndex, IndexType NodeIndex, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
 #if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
@@ -138,20 +138,20 @@ namespace AlgoImpl
 	 * Builds an implicit min-heap from a range of elements.
 	 * This is the internal function used by Heapify overrides.
 	 *
-	 * @param	First		pointer to the first element to heapify
-	 * @param	Num			the number of items to heapify
+	 * @param	First		Random access iterator to the first element to heapify.
+	 * @param	Num			The number of items to heapify.
 	 * @param	Proj		The projection to apply to the elements.
 	 * @param	Predicate	A binary predicate object used to specify if one element should precede another.
 	 */
-	template <typename RangeValueType, typename IndexType, typename ProjectionType, typename PredicateType>
-	inline void HeapifyInternal(RangeValueType* First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
+	template <typename IteratorType, typename IndexType, typename ProjectionType, typename PredicateType>
+	inline void HeapifyInternal(IteratorType First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
 	{
 		if constexpr (std::is_signed_v<IndexType>)
 		{
 			checkf(Num >= 0, TEXT("Algo::HeapifyInternal called with negative count"));
 		}
 
-		if (Num == 0)
+		if (Num < 2)
 		{
 			return;
 		}
@@ -172,20 +172,20 @@ namespace AlgoImpl
 	 * Performs heap sort on the elements.
 	 * This is the internal sorting function used by HeapSort overrides.
 	 *
-	 * @param	First		pointer to the first element to sort
-	 * @param	Num			the number of elements to sort
+	 * @param	First		Random access iterator to the first element to sort.
+	 * @param	Num			The number of elements to sort.
 	 * @param	Proj		The projection to apply to the elements.
 	 * @param	Predicate	A binary predicate object used to specify if one element should precede another.
 	 */
-	template <typename RangeValueType, typename IndexType, typename ProjectionType, class PredicateType>
-	void HeapSortInternal(RangeValueType* First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
+	template <typename IteratorType, typename IndexType, typename ProjectionType, class PredicateType>
+	void HeapSortInternal(IteratorType First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
 	{
 		if constexpr (std::is_signed_v<IndexType>)
 		{
 			checkf(Num >= 0, TEXT("Algo::HeapSortInternal called with negative count"));
 		}
 
-		if (Num == 0)
+		if (Num < 2)
 		{
 			return;
 		}

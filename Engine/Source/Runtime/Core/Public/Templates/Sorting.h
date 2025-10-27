@@ -52,8 +52,25 @@ struct TArrayRange
 	{
 	}
 
-	T* GetData() const { return Begin; }
-	int32 Num() const { return Size; }
+	T* GetData() const
+	{
+		return Begin;
+	}
+
+	int32 Num() const
+	{
+		return Size;
+	}
+
+	T* begin() const
+	{
+		return this->Begin;
+	}
+
+	T* end() const
+	{
+		return this->Begin + this->Size;
+	}
 
 private:
 	T* Begin;

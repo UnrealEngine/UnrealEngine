@@ -6,6 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/ReverseIterate.h"
+#include "Misc/UEOps.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/UnrealTemplate.h"
@@ -206,12 +207,12 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 	{
 		// This iterator type only supports the minimal functionality needed to support
 		// C++ ranged-for syntax.  For example, it does not provide post-increment ++ or any operation you wouldn't expect from a raw pointer.
-		//
-		// We do add an operator-- to help FString implementation
+
+		TCheckedPointerIterator() = default;
 
 		UE_NODEBUG [[nodiscard]] explicit TCheckedPointerIterator(const SizeType& InNum, ElementType* InPtr)
 			: Ptr       (InPtr)
-			, CurrentNum(InNum)
+			, CurrentNum(&InNum)
 			, InitialNum(InNum)
 		{
 		}
@@ -253,6 +254,13 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 			return *this;
 		}
 
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator operator++(int)
+		{
+			TCheckedPointerIterator Result = *this;
+			++*this;
+			return Result;
+		}
+
 		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator& operator--()
 		{
 			if constexpr (bReverse)
@@ -266,27 +274,117 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 			return *this;
 		}
 
-		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TCheckedPointerIterator& Rhs) const
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator operator--(int)
 		{
-			// We only need to do the check in this operator, because no other operator will be
-			// called until after this one returns.
+			TCheckedPointerIterator Result = *this;
+			--*this;
+			return Result;
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TCheckedPointerIterator operator+(ptrdiff_t N) const
+		{
+			TCheckedPointerIterator Result = *this;
+			if constexpr (bReverse)
+			{
+				Result.Ptr -= N;
+			}
+			else
+			{
+				Result.Ptr += N;
+			}
+			return Result;
+		}
+
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator& operator+=(ptrdiff_t N)
+		{
+			if constexpr (bReverse)
+			{
+				this->Ptr -= N;
+			}
+			else
+			{
+				this->Ptr += N;
+			}
+			return *this;
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TCheckedPointerIterator operator-(ptrdiff_t N) const
+		{
+			TCheckedPointerIterator Result = *this;
+			if constexpr (bReverse)
+			{
+				Result.Ptr += N;
+			}
+			else
+			{
+				Result.Ptr -= N;
+			}
+			return Result;
+		}
+
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator operator-=(ptrdiff_t N)
+		{
+			if constexpr (bReverse)
+			{
+				this->Ptr += N;
+			}
+			else
+			{
+				this->Ptr -= N;
+			}
+			return *this;
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ptrdiff_t operator-(const TCheckedPointerIterator& Rhs) const
+		{
+			if constexpr (bReverse)
+			{
+				return Rhs.Ptr - Ptr;
+			}
+			else
+			{
+				return Ptr - Rhs.Ptr;
+			}
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator[](ptrdiff_t N) const
+		{
+			if constexpr (bReverse)
+			{
+				return *(Ptr - (N + 1));
+			}
+			else
+			{
+				return Ptr[N];
+			}
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT bool UEOpEquals(const TCheckedPointerIterator& Rhs) const
+		{
+			// We only need to do the check in comparison operators, because no other operator will be
+			// called until after they return.
 			//
-			// Also, we should only need to check one side of this comparison - if the other iterator isn't
-			// even from the same array then the compiler has generated bad code.
-			ensureMsgf(CurrentNum == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
-			return Ptr != Rhs.Ptr;
+			// Also, we should only need to check one side of this comparison - comparing iterators from
+			// different containers is undefined.
+			ensureMsgf(!CurrentNum || *CurrentNum == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
+			return Ptr == Rhs.Ptr;
 		}
 
-		UE_NODEBUG [[nodiscard]] FORCEINLINE bool operator==(const TCheckedPointerIterator& Rhs) const
+		UE_NODEBUG  [[nodiscard]] UE_FORCEINLINE_HINT bool UEOpLessThan(const TCheckedPointerIterator& Rhs) const
 		{
-			return !(*this != Rhs);
+			// We only need to do the check in comparison operators, because no other operator will be
+			// called until after they return.
+			//
+			// Also, we should only need to check one side of this comparison - comparing iterators from
+			// different containers is undefined.
+			ensureMsgf(!CurrentNum || *CurrentNum == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
+			return Ptr < Rhs.Ptr;
 		}
-
 
 	private:
-		ElementType*    Ptr;
-		const SizeType& CurrentNum;
-		SizeType        InitialNum;
+		ElementType*    Ptr        = nullptr;
+		const SizeType* CurrentNum = nullptr;
+		SizeType        InitialNum = 0;
 	};
 #endif
 
