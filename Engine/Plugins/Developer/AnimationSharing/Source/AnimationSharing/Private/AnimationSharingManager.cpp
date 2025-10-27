@@ -233,6 +233,7 @@ void UAnimationSharingManager::AddSetup(const UAnimationSharingSetup* InSetup)
 			NewScalabilitySettings.BlendSignificanceValue = NewScalabilitySettings.BlendSignificanceValue.GetValueForPlatform(PlatformName);
 			NewScalabilitySettings.MaximumNumberConcurrentBlends = NewScalabilitySettings.MaximumNumberConcurrentBlends.GetValueForPlatform(PlatformName);
 			NewScalabilitySettings.TickSignificanceValue = NewScalabilitySettings.TickSignificanceValue.GetValueForPlatform(PlatformName);
+			NewScalabilitySettings.RequireCurvesDuringBlends = NewScalabilitySettings.RequireCurvesDuringBlends.GetValueForPlatform(PlatformName);
 	#endif
 		
 			for (const FPerSkeletonAnimationSharingSetup& SkeletonSetup : InSetup->SkeletonSetups)
@@ -1013,6 +1014,8 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 				BlendComponent->SetSkeletalMesh(SkeletalMesh);
 				BlendComponent->SetVisibility(GLeaderComponentsVisible == 1);
 				BlendComponent->bEnableMaterialParameterCaching = SkeletonSetup.bEnableMaterialParameterCaching;
+
+				BlendComponent->bPropagateCurvesToFollowers = ScalabilitySettings.RequireCurvesDuringBlends.Default;
 
 				BlendComponent->PrimaryComponentTick.AddPrerequisite(AnimSharingManager, AnimSharingManager->GetTickFunction());
 

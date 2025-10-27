@@ -188,6 +188,10 @@ public:
 	/** Significance value tied to whether or not the leader pose components should be ticking */
 	UPROPERTY(EditAnywhere, Category = AnimationSharing, meta = (ClampMin = "0.0", UIMin = "0.0"))
 	FPerPlatformFloat TickSignificanceValue;
+
+	/** Whether or not curves are required during blends */
+	UPROPERTY(EditAnywhere, Category = AnimationSharing)
+	FPerPlatformBool RequireCurvesDuringBlends;
 };
 
 #undef UE_API
