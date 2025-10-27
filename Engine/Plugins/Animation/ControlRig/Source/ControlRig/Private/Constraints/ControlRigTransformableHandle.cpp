@@ -862,15 +862,32 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 	UMovieSceneSection*,
 	const bool bLocal) const
 {
-	if (!ControlRig.IsValid() || ControlName == NAME_None || InFrames.IsEmpty() || InFrames.Num() != InTransforms.Num() || !ControlRig->GetHierarchy())
+	if (!ControlRig.IsValid() || ControlName == NAME_None || !ControlRig->GetHierarchy())
 	{
 		return false;
 	}
+
 	FRigControlElement* ControlElement = ControlRig.Get()->FindControl(ControlName);
 	if(!ControlElement)
 	{
 		return false;
 	}
+	
+	const int32 NumFrames = InFrames.Num();
+	const int32 NumTransforms = InTransforms.Num();
+	const bool bUpdateDefault = NumFrames == 0 && NumTransforms == 1;
+	if (NumFrames == 0)
+	{
+		if (!bUpdateDefault)
+		{
+			return false;
+		}
+	}
+	else if (NumTransforms != NumFrames)
+	{
+		return false;
+	}
+
 	auto KeyframeFunc = [this, bLocal](const FTransform& InTransform, const FRigControlModifiedContext& InKeyframeContext, FRigControlElement* InControlElement)
 	{
 		UControlRig* InControlRig = ControlRig.Get();
@@ -900,15 +917,24 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 	};
 
 	FRigControlModifiedContext KeyframeContext;
-	KeyframeContext.SetKey = EControlRigSetKey::Always;
 	KeyframeContext.KeyMask = static_cast<uint32>(InChannels);
-
-	for (int32 Index = 0; Index < InFrames.Num(); ++Index)
+	
+	if (bUpdateDefault)
 	{
-		const FFrameNumber& Frame = InFrames[Index];
-		KeyframeContext.LocalTime = InTickResolution.AsSeconds(FFrameTime(Frame));
+		KeyframeFunc(InTransforms[0], KeyframeContext, ControlElement);
+	}
+	else
+	{
+		KeyframeContext.SetKey = EControlRigSetKey::Always;
 
-		KeyframeFunc(InTransforms[Index], KeyframeContext, ControlElement);
+		for (int32 Index = 0; Index < InFrames.Num(); ++Index)
+		{
+			const FFrameNumber& Frame = InFrames[Index];
+			KeyframeContext.LocalTime = InTickResolution.AsSeconds(FFrameTime(Frame));
+
+			KeyframeFunc(InTransforms[Index], KeyframeContext, ControlElement);
+		}
+		
 	}
 
 	return true;

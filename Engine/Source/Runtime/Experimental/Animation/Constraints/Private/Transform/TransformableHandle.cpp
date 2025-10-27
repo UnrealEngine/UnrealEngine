@@ -464,7 +464,18 @@ bool UTransformableComponentHandle::AddTransformKeys(const TArray<FFrameNumber>&
 		return false;
 	}
 
-	if (Frames.IsEmpty() || Frames.Num() != InLocalTransforms.Num())
+	const int32 NumFrames = Frames.Num();
+	const int32 NumTransforms = InLocalTransforms.Num();
+
+	const bool bUpdateDefault = NumFrames == 0 && NumTransforms == 1;
+	if (NumFrames == 0)
+	{
+		if (!bUpdateDefault)
+		{
+			return false;
+		}
+	}
+	else if (NumTransforms != NumFrames)
 	{
 		return false;
 	}
@@ -529,61 +540,65 @@ bool UTransformableComponentHandle::AddTransformKeys(const TArray<FFrameNumber>&
 	{
 		if (Channels.IsValidIndex(ChannelIndex))
 		{
-			if (!Channels[ChannelIndex]->GetDefault().IsSet())
+			FMovieSceneDoubleChannel* Channel = Channels[ChannelIndex];
+			if (!Channel->GetDefault().IsSet() || (bUpdateDefault && Channel->GetNumKeys() == 0))
 			{
 				const double Value = GetValue(ChannelIndex, Location0, Rotation0, Scale3D0);
-				Channels[ChannelIndex]->SetDefault(Value);
+				Channel->SetDefault(Value);
 			}
 		}
 	}
 
-	// add keys
-	for (int32 Index = 0; Index < Frames.Num(); ++Index)
+	if (NumFrames > 0)
 	{
-		const FFrameNumber& Frame = Frames[Index];
-		const FTransform& LocalTransform = InLocalTransforms[Index];
-
-		const FVector Location = LocalTransform.GetLocation();
-		const FRotator Rotation = LocalTransform.GetRotation().Rotator();
-		const FVector Scale3D = LocalTransform.GetScale3D();
-
-		for (const int32 ChannelIndex : ChannelsIndexToKey)
+		// add keys
+		for (int32 Index = 0; Index < Frames.Num(); ++Index)
 		{
-			if (Channels.IsValidIndex(ChannelIndex))
+			const FFrameNumber& Frame = Frames[Index];
+			const FTransform& LocalTransform = InLocalTransforms[Index];
+
+			const FVector Location = LocalTransform.GetLocation();
+			const FRotator Rotation = LocalTransform.GetRotation().Rotator();
+			const FVector Scale3D = LocalTransform.GetScale3D();
+
+			for (const int32 ChannelIndex : ChannelsIndexToKey)
 			{
-				const double Value = GetValue(ChannelIndex, Location, Rotation, Scale3D);
-				TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channels[ChannelIndex]->GetData();
+				if (Channels.IsValidIndex(ChannelIndex))
 				{
-					int32 ExistingIndex = ChannelData.FindKey(Frame);
-					if (ExistingIndex != INDEX_NONE)
+					const double Value = GetValue(ChannelIndex, Location, Rotation, Scale3D);
+					TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channels[ChannelIndex]->GetData();
 					{
-						FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
-						DoubleValue.Value = Value;
-					}
-					else
-					{
-						FMovieSceneDoubleValue NewKey(Value);
-						ERichCurveTangentWeightMode WeightedMode = RCTWM_WeightedNone;
-						NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
-						NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
-						NewKey.Tangent.ArriveTangent = 0.0f;
-						NewKey.Tangent.LeaveTangent = 0.0f;
-						NewKey.Tangent.TangentWeightMode = WeightedMode;
-						NewKey.Tangent.ArriveTangentWeight = 0.0f;
-						NewKey.Tangent.LeaveTangentWeight = 0.0f;
-						ChannelData.AddKey(Frame, NewKey);
+						int32 ExistingIndex = ChannelData.FindKey(Frame);
+						if (ExistingIndex != INDEX_NONE)
+						{
+							FMovieSceneDoubleValue& DoubleValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+							DoubleValue.Value = Value;
+						}
+						else
+						{
+							FMovieSceneDoubleValue NewKey(Value);
+							ERichCurveTangentWeightMode WeightedMode = RCTWM_WeightedNone;
+							NewKey.InterpMode = ERichCurveInterpMode::RCIM_Cubic;
+							NewKey.TangentMode = ERichCurveTangentMode::RCTM_Auto;
+							NewKey.Tangent.ArriveTangent = 0.0f;
+							NewKey.Tangent.LeaveTangent = 0.0f;
+							NewKey.Tangent.TangentWeightMode = WeightedMode;
+							NewKey.Tangent.ArriveTangentWeight = 0.0f;
+							NewKey.Tangent.LeaveTangentWeight = 0.0f;
+							ChannelData.AddKey(Frame, NewKey);
+						}
 					}
 				}
 			}
 		}
-	}
 
-	//now we need to set auto tangents
-	for (const int32 ChannelIndex : ChannelsIndexToKey)
-	{
-		if (Channels.IsValidIndex(ChannelIndex))
+		//now we need to set auto tangents
+		for (const int32 ChannelIndex : ChannelsIndexToKey)
 		{
-			Channels[ChannelIndex]->AutoSetTangents();
+			if (Channels.IsValidIndex(ChannelIndex))
+			{
+				Channels[ChannelIndex]->AutoSetTangents();
+			}
 		}
 	}
 	return true;
