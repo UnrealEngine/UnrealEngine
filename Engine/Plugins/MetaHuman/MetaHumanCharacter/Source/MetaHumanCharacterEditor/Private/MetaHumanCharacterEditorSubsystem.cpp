@@ -4407,7 +4407,6 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 	else
 	{
 		check(InUpdateMode == EBodyMeshUpdateMode::Full);
-
 		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ true);
 		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(InCharacterData->FaceMesh);
@@ -4884,7 +4883,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA ;
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
 				StateDnaReader,
@@ -6152,6 +6151,19 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	return EImportErrorCode::Success;
 }
 
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices)
+{
+	TArray<FVector3f> Vertices;
+	EImportErrorCode ErrorCode = GetMeshForBodyConforming(InMetaHumanCharacter, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, Vertices);
+
+	// convert to TArray<FVector>
+	OutVertices.SetNum(Vertices.Num());
+	Algo::Transform(Vertices, OutVertices, [](const FVector3f& V) { return FVector(V); });
+
+	return ErrorCode;
+}
+
+
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices)
 {
 	
@@ -6219,6 +6231,20 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 	OutJointWorldTranslations = UE::MetaHuman::GetJointWorldTranslations(InBodyDna);	
 #endif
 	return EImportErrorCode::Success;
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations)
+{
+	TArray<FVector3f> JointRotations, JointWorldTranslations;
+	EImportErrorCode ErrorCode = GetJointsForBodyConforming(InSkelMesh, JointWorldTranslations, JointRotations);
+
+	// convert to TArray<FVector>
+	OutJointWorldTranslations.SetNum(JointWorldTranslations.Num());
+	Algo::Transform(JointWorldTranslations, OutJointWorldTranslations, [](const FVector3f& V) { return FVector(V); });
+	OutJointRotations.SetNum(JointRotations.Num());
+	Algo::Transform(JointRotations, OutJointRotations, [](const FVector3f& V) { return FVector(V); });
+
+	return ErrorCode;
 }
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
@@ -6435,6 +6461,20 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 	}
 	return false;
 }
+
+bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
+{
+	TArray<FVector3f> Vertices, JointRotations;
+
+	// convert to TArray<FVector3f>
+	Vertices.SetNum(InVertices.Num());
+	Algo::Transform(InVertices,Vertices, [](const FVector& V) { return FVector3f(V); });
+	JointRotations.SetNum(InJointRotations.Num());
+	Algo::Transform(InJointRotations, JointRotations, [](const FVector& V) { return FVector3f(V); });
+
+	return ConformBody(InMetaHumanCharacter, Vertices, JointRotations, bRepose, bEstimateJointsFromMesh);
+}
+
 	
 /* Set custom body joint positions */
 bool UMetaHumanCharacterEditorSubsystem::SetBodyJoints(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, const TArray<FVector3f>& InJointRotations, bool bImportHelperJoints)

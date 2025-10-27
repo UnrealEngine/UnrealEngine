@@ -1494,6 +1494,20 @@ public:
 	 * Get the mesh for performing import from body template 
 	 */
 	EImportErrorCode GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
+
+	/**
+	 * @brief Blueprint exposed version of the GetMeshForBodyConforming function
+	 *
+	 * @param InMetaHumanCharacter The character to import the body template mesh to
+	 * @param InBodyTemplateMesh The mesh (either StaticMesh or SkelMesh) which much match the topology of a MetaHuman body or combined head and body mesh	 
+	 * @param InHeadTemplateMesh The mesh (either StaticMesh or SkelMesh) which much match the topology of a MetaHuman head mesh
+	 * @param bInMatchVerticesByUVs flag which if set to true uses UV matching to match the vertices, otherwise requires exactly matching SkelMesh
+	 * @param OutVertices On completion contains the body mesh vertices
+	 * @return code indicating success or failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	EImportErrorCode GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices);
+
 	
 	/**
 	 * Get the mesh for performing import from body template
@@ -1506,12 +1520,39 @@ public:
 	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InTemplateMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 
 	/**
+	 * @brief Blueprint exposed version of the GetMeshForBodyConforming function
+	 *
+	 * @param InTemplateMesh The mesh to be conformed which much match the topology of a MetaHuman body or combined head and body mesh
+	 * @param OutJointWorldTranslations On completion contains the body joint world translations
+	 * @param OutJointRotations On completion contains the body joint rotations
+	 * @return code indicating success or failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InTemplateMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations);
+
+
+	/**
 	 * Get the joints for performing import from body template
 	 */
 	EImportErrorCode GetJointsForBodyConforming(TSharedRef<IDNAReader> BodyDNA, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
+
 	
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
+
+	/**
+	 * @brief Blueprint exposed version of the ConformBody function
+	 *
+	 * @param OutMetaHumanCharacter The output MetaHumanCharacter after body conformation
+	 * @param InVertices The body vertices, obtained by calling GetMeshForBodyConforming
+	 * @param InJointRotations The body joint rotations, obtained by calling GetJointsForBodyConforming
+	 * @param bRepose If set to true, repose the body to the A pose after conformation, if false, leave as-is
+	 * @param bEstimateJointsFromMesh If set to true, estimate the hand and feet joints from the supplied mesh vertices; otherwise, leave alone.
+	 * @return true if successful, false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	bool ConformBody(UMetaHumanCharacter* OutMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
+
 
 	/* Set custom body joints */
 	bool SetBodyJoints(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, const TArray<FVector3f>& InJointRotations, bool bImportHelperJoints);
