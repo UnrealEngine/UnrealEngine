@@ -86,6 +86,7 @@ private:
 	TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
 	TSharedRef<SWidget> OnGenerateBuildTypeTextBlockFromString(TSharedPtr<FString> Item);
 	bool DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) const;
+	void PostViewFilterChange();
 	bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
 	TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
 	TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
