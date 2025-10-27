@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/TVariant.h"
+#include "String/Split.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -370,9 +371,16 @@ namespace GameFeatureVersePathMapper
 			if (!InstallBundleConfig->GetArray(*Section, TEXT("Plugins"), Plugins))
 				continue;
 
-			FString DLCName = Section.RightChop(DLCInfoSectionPrefix.Len());
+			FString DLCAndBundle = Section.RightChop(DLCInfoSectionPrefix.Len());
+			FStringView DLCAndBundleView = FStringView(DLCAndBundle);
+			FStringView DLCName;
+			FStringView DLCBundleName;
+			if (!UE::String::SplitFirstChar(DLCAndBundleView, TEXT('#'), DLCName, DLCBundleName))
+			{
+				DLCName = DLCAndBundleView;
+			}
 			FDLCInfo& NewDLCInfo = FoundDLCInfo.Emplace_GetRef();
-			NewDLCInfo.DLCName = MoveTemp(DLCName);
+			NewDLCInfo.DLCName = DLCName;
 			NewDLCInfo.InstallBundleName = MoveTemp(InstallBundleName);
 			NewDLCInfo.Plugins = MoveTemp(Plugins);
 		}
