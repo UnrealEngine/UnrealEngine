@@ -7,7 +7,7 @@
 
 class UTexture2D;
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMeshPaintChannelDesc
 {
 	GENERATED_BODY()
@@ -44,7 +44,7 @@ struct FMeshPaintChannelDesc
 	FVector2D ClampUVMax = FVector2D::One();
 };
 
-UCLASS(MinimalAPI)
+UCLASS(BlueprintType, MinimalAPI)
 class UMeshPaintChannelSet : public UDataAsset
 {
 	GENERATED_BODY()
