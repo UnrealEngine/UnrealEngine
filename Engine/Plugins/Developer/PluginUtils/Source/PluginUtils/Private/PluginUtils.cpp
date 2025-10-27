@@ -394,13 +394,14 @@ namespace PluginUtils
 								FAssetRenameData RenameData(AssetData.GetAsset(), AssetPath, AssetName);
 
 								AssetRenameData.Add(RenameData);
+							}
 
-								if (UObject* Asset = AssetData.GetAsset())
-								{
-									Asset->Modify();
-									TextNamespaceUtil::ClearPackageNamespace(Asset);
-									TextNamespaceUtil::EnsurePackageNamespace(Asset);
-								}
+							// ANY assets created/duplicated from a plugin template should have its package localization ID reset to avoid conflicts.
+							if (UObject* Asset = AssetData.GetAsset())
+							{
+								Asset->Modify();
+								TextNamespaceUtil::ClearPackageNamespace(Asset);
+								TextNamespaceUtil::EnsurePackageNamespace(Asset);
 							}
 						}
 					}
