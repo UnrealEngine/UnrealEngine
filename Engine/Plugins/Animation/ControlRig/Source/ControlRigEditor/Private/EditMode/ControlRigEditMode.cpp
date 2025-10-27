@@ -3063,7 +3063,7 @@ void FControlRigEditMode::UpdatePivotTransformsIfNeeded(UControlRig* InControlRi
 		return;
 	}
 
-	if (!InControlRig)
+	if (!InControlRig || !InControlRig->GetHierarchy())
 	{
 		return;
 	}
@@ -3078,8 +3078,11 @@ void FControlRigEditMode::UpdatePivotTransformsIfNeeded(UControlRig* InControlRi
 		}
 		for (AControlRigShapeActor* ShapeActor : *ShapeActors)
 		{
-			const FTransform Transform = InControlRig->GetControlGlobalTransform(ShapeActor->ControlName);
-			ShapeActor->SetActorTransform(Transform * ComponentTransform);
+			if (FRigTransformElement* ControlElement = InControlRig->FindControl(ShapeActor->ControlName))
+			{
+				const FTransform Transform = InControlRig->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentGlobal);
+				ShapeActor->SetActorTransform(Transform * ComponentTransform);
+			}
 		}
 	}
 

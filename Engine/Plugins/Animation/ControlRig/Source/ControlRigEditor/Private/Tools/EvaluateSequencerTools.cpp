@@ -386,58 +386,20 @@ namespace AIE
 	}
 
 
-	void FSetTransformHelpers::SetControlTransform(const FEulerTransform& EulerTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
+	void FSetTransformHelpers::SetControlTransform(const FEulerTransform& InLocalEulerTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context)
 	{
 		if (ControlElement && ControlRig)
 		{
-			FVector TLocation = EulerTransform.GetLocation();
-			FRotator TRotation = EulerTransform.Rotation;
-			FVector TScale = EulerTransform.Scale;
-			FTransform RealTransform(TRotation, TLocation, TScale);
-			if (SetConstrainedTransform(RealTransform, ControlRig, ControlElement, Context))
+			FVector TLocation = InLocalEulerTransform.GetLocation();
+			FRotator TRotation = InLocalEulerTransform.Rotation;
+			FVector TScale = InLocalEulerTransform.Scale;
+			FTransform LocalTransform(TRotation, TLocation, TScale);
+			if (SetConstrainedTransform(LocalTransform, ControlRig, ControlElement, Context))
 			{
 				return;
 			}
-			switch (ControlElement->Settings.ControlType)
-			{
-			case ERigControlType::Transform:
-			{
-				FVector EulerAngle(TRotation.Roll, TRotation.Pitch, TRotation.Yaw);
-				ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-				ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ControlElement->GetKey().Name, RealTransform, true, Context, false);
-				ControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-				break;
 
-			}
-			case ERigControlType::TransformNoScale:
-			{
-				FTransformNoScale NoScale(TLocation, TRotation.Quaternion());
-				ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(ControlElement->GetKey().Name, NoScale, true, Context, false);
-				break;
-
-			}
-			case ERigControlType::EulerTransform:
-			{
-				URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-
-				if (Hierarchy->UsesPreferredEulerAngles())
-				{
-					FVector EulerAngle(TRotation.Roll, TRotation.Pitch, TRotation.Yaw);
-					FQuat Quat = Hierarchy->GetControlQuaternion(ControlElement, EulerAngle);
-					Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-					FRotator UERotator(Quat);
-					FEulerTransform UETransform(UERotator, TLocation, TScale);
-					UETransform.Rotation = UERotator;
-					ControlRig->SetControlValue<FRigControlValue::FEulerTransform_Float>(ControlElement->GetKey().Name, UETransform, true, Context, false);
-					Hierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-				}
-				else
-				{
-					ControlRig->SetControlValue<FRigControlValue::FEulerTransform_Float>(ControlElement->GetKey().Name, FEulerTransform(RealTransform), true, Context, false);
-				}
-				break;
-			}
-			}
+			ControlRig->SetControlLocalTransform(ControlElement->GetKey().Name, LocalTransform, true, Context, false /*undo*/, true/* bFixEulerFlips*/);
 			ControlRig->Evaluate_AnyThread();
 		}
 	}

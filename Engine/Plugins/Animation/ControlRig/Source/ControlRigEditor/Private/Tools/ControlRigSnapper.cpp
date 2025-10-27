@@ -118,12 +118,18 @@ static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const
 	UControlRig* ControlRig, const FName& ControlName,
 	const TArray<FFrameNumber>& Frames, const TArray<FTransform>& ParentTransforms, TArray<FTransform>& OutTransforms)
 {
+	if (ControlRig == nullptr || ControlRig->GetHierarchy() == nullptr)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("No Control Rig or Hierarchy"));
+		return false;
+	}
 	if (Frames.Num() > ParentTransforms.Num())
 	{
 		UE_LOG(LogControlRig, Error, TEXT("Number of Frames %d to Snap greater  than Parent Frames %d"), Frames.Num(), ParentTransforms.Num());
 		return false;
 	}
-	if (ControlRig->FindControl(ControlName) == nullptr)
+	FRigTransformElement* ControlElement = ControlRig->FindControl(ControlName);
+	if (ControlElement == nullptr)
 	{
 		UE_LOG(LogControlRig, Error, TEXT("Can not find Control %s"), *(ControlName.ToString()));
 		return false;
@@ -162,7 +168,7 @@ static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const
 			{
 				ControlRig->Evaluate_AnyThread();
 			}
-			OutTransforms[Index] = ControlRig->GetControlGlobalTransform(ControlName) * ParentTransforms[Index];
+			OutTransforms[Index] = ControlRig->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentGlobal) * ParentTransforms[Index];
 		}
 	}
 	return true;
