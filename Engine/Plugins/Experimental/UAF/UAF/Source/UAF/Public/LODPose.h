@@ -335,10 +335,23 @@ struct TLODPose : public FLODPose
 	TTransformArray<AllocatorType> LocalTransforms;
 
 	TLODPose() = default;
+	
+	TLODPose(const TLODPose& Other) : FLODPose(Other), LocalTransforms(Other.LocalTransforms)
+	{
+		LocalTransformsView = LocalTransforms.GetView();
+	}
 
 	TLODPose(const FReferencePose& InRefPose, int32 InLODLevel, bool bSetRefPose = true, bool bAdditive = false)
 	{
 		PrepareForLOD(InRefPose, InLODLevel, bSetRefPose, bAdditive);
+	}
+
+	TLODPose& operator=(const TLODPose& Other)
+	{
+		FLODPose::operator=(Other);
+		LocalTransforms = Other.LocalTransforms;
+		LocalTransformsView = LocalTransforms.GetView();
+		return *this;
 	}
 
 	bool ShouldPrepareForLOD(const FReferencePose& InRefPose, int32 InLODLevel, bool bAdditive = false) const
