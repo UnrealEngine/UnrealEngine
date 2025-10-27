@@ -120,6 +120,9 @@ namespace PCGAttributeAccessorHelpers
 	PCG_API TUniquePtr<const IPCGAttributeAccessorKeys> CreateConstKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector);
 	PCG_API TUniquePtr<IPCGAttributeAccessorKeys> CreateKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector);
 
+	PCG_API TUniquePtr<const IPCGAttributeAccessorKeys> CreateConstKeys(const FPCGMetadataAttributeBase* InAttribute);
+	PCG_API TUniquePtr<IPCGAttributeAccessorKeys> CreateKeys(FPCGMetadataAttributeBase* InAttribute);
+
 	/** 
 	 * Utility function to extract all the values through the accessor for all the keys.
 	 *

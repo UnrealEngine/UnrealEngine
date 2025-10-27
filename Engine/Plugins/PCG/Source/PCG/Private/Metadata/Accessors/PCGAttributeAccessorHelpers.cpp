@@ -649,3 +649,33 @@ TUniquePtr<IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateKeys(UP
 {
 	return FPCGAttributeAccessorFactory::GetInstance().CreateSimpleKeys(InData, InSelector, /*bQuiet=*/ false);
 }
+
+TUniquePtr<const IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateConstKeys(const FPCGMetadataAttributeBase* InAttribute)
+{
+	const UPCGData* Data = InAttribute && InAttribute->GetMetadata() ? Cast<const UPCGData>(InAttribute->GetMetadata()->GetOuter()) : nullptr;
+	
+	if (!Data || !InAttribute->GetMetadataDomain())
+	{
+		return nullptr;
+	}
+
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(InAttribute->Name);
+	Data->SetDomainFromDomainID(InAttribute->GetMetadataDomain()->GetDomainID(), Selector);
+		
+	return PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector);
+}
+
+TUniquePtr<IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateKeys(FPCGMetadataAttributeBase* InAttribute)
+{
+	UPCGData* Data = InAttribute && InAttribute->GetMetadata() ? Cast<UPCGData>(InAttribute->GetMetadata()->GetOuter()) : nullptr;
+	
+	if (!Data || !InAttribute->GetMetadataDomain())
+	{
+		return nullptr;
+	}
+
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(InAttribute->Name);
+	Data->SetDomainFromDomainID(InAttribute->GetMetadataDomain()->GetDomainID(), Selector);
+		
+	return PCGAttributeAccessorHelpers::CreateKeys(Data, Selector);
+}

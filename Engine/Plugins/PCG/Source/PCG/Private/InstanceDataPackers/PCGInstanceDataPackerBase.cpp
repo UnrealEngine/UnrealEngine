@@ -2,196 +2,93 @@
 
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 
+#include "PCGContext.h"
 #include "PCGElement.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInstanceDataPackerBase)
 
-void UPCGInstanceDataPackerBase::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGMeshInstanceList& InstanceList, FPCGPackedCustomData& OutPackedCustomData) const
-{
-	PCGE_LOG_C(Error, GraphAndLog, &Context, NSLOCTEXT("PCGInstanceDataPackerBase", "InstanceDataPackerBaseFailed", "Unable to execute InstanceDataPacker pure virtual base function, override the PackInstances function or use a default implementation."));
-}
+#define LOCTEXT_NAMESPACE "PCGInstanceDataPackerBase"
 
-bool UPCGInstanceDataPackerBase::AddTypeToPacking(int TypeId, FPCGPackedCustomData& OutPackedCustomData) const
+bool PCGInstanceDataPackerBase::FPackedDataCommonParams::ValidateOffsets(int32 OffsetIndex, int32 NumOfCustomFloats) const
 {
-	switch (TypeId)
+	if (!OptionalOffsets.IsValidIndex(OffsetIndex))
 	{
-	case PCG::Private::MetadataTypes<bool>::Id: // fall-through
-	case PCG::Private::MetadataTypes<float>::Id: // fall-through
-	case PCG::Private::MetadataTypes<double>::Id: // fall-through
-	case PCG::Private::MetadataTypes<int32>::Id: // fall-through
-	case PCG::Private::MetadataTypes<int64>::Id:
-		OutPackedCustomData.NumCustomDataFloats += 1;
-		break;
-	case PCG::Private::MetadataTypes<FVector2D>::Id:
-		OutPackedCustomData.NumCustomDataFloats += 2;
-		break;
-	case PCG::Private::MetadataTypes<FRotator>::Id: // fall-through
-	case PCG::Private::MetadataTypes<FVector>::Id:
-		OutPackedCustomData.NumCustomDataFloats += 3;
-		break;
-	case PCG::Private::MetadataTypes<FVector4>::Id: // fall-through
-	case PCG::Private::MetadataTypes<FQuat>::Id:
-		OutPackedCustomData.NumCustomDataFloats += 4;
-		break;
-	default:
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOffsetIndex", "[PCGInstanceDataPackerBase::ValidateOffsets] Offsets are expected to be at least {0} elements."), OffsetIndex), OptionalContext);
 		return false;
 	}
-
-	return true;
+	else if (OptionalOffsets[OffsetIndex] < NumOfCustomFloats)
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOffset", "[PCGInstanceDataPackerBase::ValidateOffsets] Offset {0} at index {1} is too small for the number of expected floats ({2})"), OptionalOffsets[OffsetIndex], OffsetIndex, NumOfCustomFloats), OptionalContext);
+		return false;
+	}
+	else
+	{
+		return true;
+	}
 }
 
-void UPCGInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const UPCGMetadata* Metadata, const TArray<FName>& AttributeNames, FPCGPackedCustomData& OutPackedCustomData) const
+bool PCGInstanceDataPackerBase::FPackedDataCommonParams::ValidateNumOfFloats(int32 NumOfCustomFloats) const
 {
-	if (!Metadata)
+	check(OutPackedCustomData);
+	
+	if (OutPackedCustomData->NumCustomDataFloats != 0 && OutPackedCustomData->NumCustomDataFloats < NumOfCustomFloats)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid metadata"));
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NotEnoughFloats", "[PCGInstanceDataPackerBase::ValidateNumOfFloats] Expected to have at least {0} custom floats, but was explicitly set to {1}, which is not enough."), NumOfCustomFloats, OutPackedCustomData->NumCustomDataFloats), OptionalContext);
+		return false;
+	}
+	else
+	{
+		return true;
+	}
+}
+
+void PCGInstanceDataPackerBase::FPackedDataCommonParams::ZeroOutCustomData()
+{
+	if (OutPackedCustomData)
+	{
+		OutPackedCustomData->CustomData.SetNumZeroed(OutPackedCustomData->NumCustomDataFloats * NumInstances);
+	}
+}
+
+void PCGInstanceDataPackerBase::PackCustomDataFromAccessors(FPackedDataFromAccessorParams& InParams)
+{
+	check(InParams.CommonParams.OutPackedCustomData);
+	FPCGPackedCustomData& OutPackedCustomData = *InParams.CommonParams.OutPackedCustomData;
+
+	const int32 NumInstances = InParams.CommonParams.NumInstances;
+	const int32 TotalNumCustomDataFloats = OutPackedCustomData.NumCustomDataFloats * NumInstances;
+
+	// Zero out the custom data to avoid sending garbage data to the GPU in case of error.
+	auto ZeroOut = [&InParams]()
+	{
+		InParams.CommonParams.ZeroOutCustomData();
+	};
+
+	if (!ensure(InParams.Accessors.Num() == InParams.AccessorKeys.Num() || (InParams.AccessorKeys.Num() == 1)))
+	{
+		ZeroOut();
 		return;
 	}
 
-	TArray<const FPCGMetadataAttributeBase*> Attributes;
-	for (const FName& AttributeName : AttributeNames)
+	if (!Algo::AllOf(InParams.Accessors) || !Algo::AllOf(InParams.AccessorKeys))
 	{
-		Attributes.Add(Metadata->GetConstAttribute(AttributeName));
+		ZeroOut();
+		return;
 	}
 
-	PackCustomDataFromAttributes(InstanceList, Attributes, OutPackedCustomData);
-}
+	TConstArrayView<int32> OptionalOffsets = InParams.CommonParams.OptionalOffsets;
 
-void UPCGInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGPackedCustomData& OutPackedCustomData) const
-{
-	const UPCGBasePointData* PointData = InstanceList.PointData.Get();
-	const TConstPCGValueRange<int64> MetadataEntryRange = PointData ? PointData->GetConstMetadataEntryValueRange() : TConstPCGValueRange<int64>();
-
-	for (const int32 Index : InstanceList.InstancesIndices)
-	{
-		const PCGMetadataEntryKey EntryKey = PointData ? MetadataEntryRange[Index] : Index;
-		for (const FPCGMetadataAttributeBase* AttributeBase : Attributes)
-		{
-			check(AttributeBase);
-
-			switch (AttributeBase->GetTypeId())
-			{
-			case PCG::Private::MetadataTypes<bool>::Id:
-			{
-				const FPCGMetadataAttribute<bool>* Attribute = static_cast<const FPCGMetadataAttribute<bool>*>(AttributeBase);
-				check(Attribute);
-
-				const bool Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value);
-				break;
-			}
-			case PCG::Private::MetadataTypes<float>::Id:
-			{
-				const FPCGMetadataAttribute<float>* Attribute = static_cast<const FPCGMetadataAttribute<float>*>(AttributeBase);
-				check(Attribute);
-
-				const float Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value);
-				break;
-			}
-			case PCG::Private::MetadataTypes<double>::Id:
-			{
-				const FPCGMetadataAttribute<double>* Attribute = static_cast<const FPCGMetadataAttribute<double>*>(AttributeBase);
-				check(Attribute);
-
-				const double Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value);
-				break;
-			}
-			case PCG::Private::MetadataTypes<int32>::Id:
-			{
-				const FPCGMetadataAttribute<int32>* Attribute = static_cast<const FPCGMetadataAttribute<int32>*>(AttributeBase);
-				check(Attribute);
-
-				const float Value = static_cast<float>(Attribute->GetValueFromItemKey(EntryKey));
-				OutPackedCustomData.CustomData.Add(Value);
-				break;
-			}
-			case PCG::Private::MetadataTypes<int64>::Id:
-			{
-				const FPCGMetadataAttribute<int64>* Attribute = static_cast<const FPCGMetadataAttribute<int64>*>(AttributeBase);
-				check(Attribute);
-
-				const float Value = static_cast<float>(Attribute->GetValueFromItemKey(EntryKey));
-				OutPackedCustomData.CustomData.Add(Value);
-				break;
-			}
-			case PCG::Private::MetadataTypes<FRotator>::Id:
-			{
-				const FPCGMetadataAttribute<FRotator>* Attribute = static_cast<const FPCGMetadataAttribute<FRotator>*>(AttributeBase);
-				check(Attribute);
-
-				const FRotator Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value.Roll);
-				OutPackedCustomData.CustomData.Add(Value.Pitch);
-				OutPackedCustomData.CustomData.Add(Value.Yaw);
-				break;
-			}
-			case PCG::Private::MetadataTypes<FVector2D>::Id:
-			{
-				const FPCGMetadataAttribute<FVector2D>* Attribute = static_cast<const FPCGMetadataAttribute<FVector2D>*>(AttributeBase);
-				check(Attribute);
-
-				const FVector2D Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value.X);
-				OutPackedCustomData.CustomData.Add(Value.Y);
-				break;
-			}
-			case PCG::Private::MetadataTypes<FVector>::Id:
-			{
-				const FPCGMetadataAttribute<FVector>* Attribute = static_cast<const FPCGMetadataAttribute<FVector>*>(AttributeBase);
-				check(Attribute);
-
-				const FVector Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value.X);
-				OutPackedCustomData.CustomData.Add(Value.Y);
-				OutPackedCustomData.CustomData.Add(Value.Z);
-				break;
-			}
-			case PCG::Private::MetadataTypes<FVector4>::Id:
-			{
-				const FPCGMetadataAttribute<FVector4>* Attribute = static_cast<const FPCGMetadataAttribute<FVector4>*>(AttributeBase);
-				check(Attribute);
-
-				const FVector4 Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value.X);
-				OutPackedCustomData.CustomData.Add(Value.Y);
-				OutPackedCustomData.CustomData.Add(Value.Z);
-				OutPackedCustomData.CustomData.Add(Value.W);
-				break;
-			}
-			case PCG::Private::MetadataTypes<FQuat>::Id:
-			{
-				const FPCGMetadataAttribute<FQuat>* Attribute = static_cast<const FPCGMetadataAttribute<FQuat>*>(AttributeBase);
-				check(Attribute);
-
-				const FQuat Value = Attribute->GetValueFromItemKey(EntryKey);
-				OutPackedCustomData.CustomData.Add(Value.X);
-				OutPackedCustomData.CustomData.Add(Value.Y);
-				OutPackedCustomData.CustomData.Add(Value.Z);
-				OutPackedCustomData.CustomData.Add(Value.W);
-				break;
-			}
-			default:
-				break;
-			}
-		}
-	}
-}
-
-void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInstanceList& InstanceList, TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors, TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys, FPCGPackedCustomData& OutPackedCustomData) const
-{
-	const int TotalNumCustomDataFloats = OutPackedCustomData.NumCustomDataFloats * InstanceList.Instances.Num();
-
-	if (!ensure(Accessors.Num() == AccessorKeys.Num()))
+	// Validate that if we have custom offsets, they match the number of accessors
+	if (!ensure(OptionalOffsets.IsEmpty() || (InParams.Accessors.Num() == OptionalOffsets.Num())))
 	{
 		// Zero out the custom data to avoid sending garbage data to the GPU.
-		OutPackedCustomData.CustomData.SetNumZeroed(TotalNumCustomDataFloats);
+		ZeroOut();
 		return;
 	}
 
@@ -202,15 +99,36 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 		return;
 	}
 
+	if (!OptionalOffsets.IsEmpty())
+	{
+		OutPackedCustomData.Mask.Init(false, OutPackedCustomData.NumCustomDataFloats);
+	}
+
 	// Index of the accessor's attribute/property for a single instance (e.g. if the
 	// accessors are [float, FVector, float], AccessorPackedIndex will be [0, 1, 4])
 	int AccessorPackedIndex = 0;
-	const EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible;
+	const EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible;
 
-	for (int AccessorIndex = 0; AccessorIndex < Accessors.Num(); ++AccessorIndex)
+	for (int AccessorIndex = 0; AccessorIndex < InParams.Accessors.Num(); ++AccessorIndex)
 	{
-		const IPCGAttributeAccessor* Accessor = Accessors[AccessorIndex].Get();
-		const IPCGAttributeAccessorKeys* Keys = AccessorKeys[AccessorIndex].Get();
+		const IPCGAttributeAccessor* Accessor = InParams.Accessors[AccessorIndex].Get();
+		const IPCGAttributeAccessorKeys* Keys = InParams.AccessorKeys.Num() == 1 ? InParams.AccessorKeys[0].Get() : InParams.AccessorKeys[AccessorIndex].Get();
+
+		if (!OptionalOffsets.IsEmpty())
+		{
+			// Make sure that the offset if not writing on existing data.
+			const int32 Offset = OptionalOffsets[AccessorIndex];
+			const int32 TypePackingSize = GetTypePackingSize(Accessor->GetUnderlyingType());
+			if (Offset < AccessorPackedIndex || (Offset + TypePackingSize) > OutPackedCustomData.NumCustomDataFloats)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("InvalidOffsets", "While packing custom data, offsets are overlapping or out of bounds."), InParams.CommonParams.OptionalContext);
+				ZeroOut();
+				return;
+			}
+			
+			AccessorPackedIndex = OptionalOffsets[AccessorIndex];
+			OutPackedCustomData.Mask.SetRange(AccessorPackedIndex, TypePackingSize, true);
+		}
 
 		check(Accessor && Keys);
 
@@ -228,7 +146,7 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 				OutPackedCustomData.CustomData[PackedIndex] = Value;
 			};
 
-			ensure(PCGMetadataElementCommon::ApplyOnAccessor<float>(*Keys, *Accessor, PackFloats, Flags));
+			ensure(PCGMetadataElementCommon::ApplyOnAccessor<float>(*Keys, *Accessor, PackFloats, Flags, PCGMetadataElementCommon::DefaultChunkSize, NumInstances));
 
 			AccessorPackedIndex += 1;
 
@@ -245,7 +163,7 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 				OutPackedCustomData.CustomData[PackedIndex + 2] = static_cast<float>(Value.Yaw);
 			};
 
-			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FRotator>(*Keys, *Accessor, PackFloats, Flags));
+			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FRotator>(*Keys, *Accessor, PackFloats, Flags, PCGMetadataElementCommon::DefaultChunkSize, NumInstances));
 
 			AccessorPackedIndex += 3;
 
@@ -261,7 +179,7 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 				OutPackedCustomData.CustomData[PackedIndex + 1] = static_cast<float>(Value.Y);
 			};
 
-			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FVector2D>(*Keys, *Accessor, PackFloats, Flags));
+			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FVector2D>(*Keys, *Accessor, PackFloats, Flags, PCGMetadataElementCommon::DefaultChunkSize, NumInstances));
 
 			AccessorPackedIndex += 2;
 
@@ -278,7 +196,7 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 				OutPackedCustomData.CustomData[PackedIndex + 2] = static_cast<float>(Value.Z);
 			};
 
-			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FVector>(*Keys, *Accessor, PackFloats, Flags));
+			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FVector>(*Keys, *Accessor, PackFloats, Flags, PCGMetadataElementCommon::DefaultChunkSize, NumInstances));
 
 			AccessorPackedIndex += 3;
 
@@ -296,7 +214,7 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 				OutPackedCustomData.CustomData[PackedIndex + 3] = static_cast<float>(Value.W);
 			};
 
-			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FVector4>(*Keys, *Accessor, PackFloats, Flags));
+			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FVector4>(*Keys, *Accessor, PackFloats, Flags, PCGMetadataElementCommon::DefaultChunkSize, NumInstances));
 
 			AccessorPackedIndex += 4;
 
@@ -314,7 +232,7 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 				OutPackedCustomData.CustomData[PackedIndex + 3] = static_cast<float>(Value.W);
 			};
 
-			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FQuat>(*Keys, *Accessor, PackFloats, Flags));
+			ensure(PCGMetadataElementCommon::ApplyOnAccessor<FQuat>(*Keys, *Accessor, PackFloats, Flags, PCGMetadataElementCommon::DefaultChunkSize, NumInstances));
 
 			AccessorPackedIndex += 4;
 
@@ -325,3 +243,338 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInsta
 		}
 	}
 }
+
+void PCGInstanceDataPackerBase::PackCustomDataFromAttributes(FPackedDataFromAttributesParams& InParams)
+{
+	check(InParams.CommonParams.OutPackedCustomData);
+
+	if (!InParams.InData || InParams.CommonParams.NumInstances <= 0 || !InParams.InData->ConstMetadata())
+	{
+		return;
+	}
+
+	if (InParams.Attributes.IsEmpty() && !InParams.AttributeIdentifiers.IsEmpty())
+	{
+		// Extract Attributes and start again
+		TArray<const FPCGMetadataAttributeBase*> Attributes;
+		Attributes.Reserve(InParams.AttributeIdentifiers.Num());
+		for (const FPCGAttributeIdentifier& AttributeIdentifier : InParams.AttributeIdentifiers)
+		{
+			const FPCGMetadataAttributeBase* Attribute = InParams.InData->ConstMetadata()->GetConstAttribute(AttributeIdentifier);
+			if (Attribute)
+			{
+				Attributes.Add(Attribute);
+			}
+		}
+
+		if (Attributes.IsEmpty())
+		{
+			// Nothing to do
+			InParams.CommonParams.ZeroOutCustomData();
+			return;
+		}
+
+		InParams.Attributes = Attributes;
+		return PackCustomDataFromAttributes(InParams);
+	}
+
+	if (!Algo::AllOf(InParams.Attributes) || InParams.Attributes.IsEmpty())
+	{
+		InParams.CommonParams.ZeroOutCustomData();
+		return;
+	}
+
+	if (!InParams.CommonParams.OptionalOffsets.IsEmpty() && (InParams.CommonParams.OptionalOffsets.Num() != InParams.Attributes.Num()))
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("MismatchOffsetSelectors2", "[PCGInstanceDataPackerBase::PackCustomDataFromAttributes] There is a mismatch between the number of attributes ({0}) and offsets ({1})"),
+			InParams.Attributes.Num(), InParams.CommonParams.OptionalOffsets.Num()), InParams.CommonParams.OptionalContext);
+		
+		InParams.CommonParams.ZeroOutCustomData();
+		return;
+	}
+
+	// Verify if we have multi-domain
+	const bool bHasMultiDomain = Algo::AnyOf(InParams.Attributes, [FirstAttribute = InParams.Attributes[0]](const FPCGMetadataAttributeBase* Attribute) { return Attribute->GetMetadataDomain() != FirstAttribute->GetMetadataDomain(); });
+
+	if (bHasMultiDomain && !InParams.OptionalIndices.IsEmpty())
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("MultiDomainWithIndices", "Provided attributes are on multiple domains, while providing custom indices. This is unsupported."), InParams.CommonParams.OptionalContext);
+		InParams.CommonParams.ZeroOutCustomData();
+		return;
+	}
+	
+	TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors;
+	TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys;
+	TArray<const PCGMetadataEntryKey> FilteredKeys;
+
+	int32 NumCustomDataFloats = 0;
+
+	// If we have optional indices, we need first to extract all the keys that will be read from.
+	if (!InParams.OptionalIndices.IsEmpty())
+	{
+		TUniquePtr<const IPCGAttributeAccessorKeys> TempKey = PCGAttributeAccessorHelpers::CreateConstKeys(InParams.Attributes[0]);
+		check(TempKey);
+		
+		TArray<const PCGMetadataEntryKey*> AllKeys;
+		FilteredKeys.Empty(InParams.OptionalIndices.Num());
+
+		if (TempKey->GetKeys<PCGMetadataEntryKey>(0, AllKeys))
+		{
+			Algo::Transform(InParams.OptionalIndices, FilteredKeys, [&AllKeys](const int32 Index) { return AllKeys.IsValidIndex(Index) ? *AllKeys[Index] : PCGInvalidEntryKey; });
+			AccessorKeys.Emplace(MakeUnique<FPCGAttributeAccessorKeysEntries>(FilteredKeys));
+		}
+	}
+
+	for (int32 i = 0; i < InParams.Attributes.Num(); ++i)
+	{
+		const FPCGMetadataAttributeBase* Attribute = InParams.Attributes[i];
+		if (!InParams.CommonParams.OptionalOffsets.IsEmpty())
+		{
+			if (!InParams.CommonParams.ValidateOffsets(i, NumCustomDataFloats))
+			{
+				return;
+			}
+			
+			NumCustomDataFloats = InParams.CommonParams.OptionalOffsets[i];
+		}
+		
+		const FPCGMetadataDomain* MetadataDomain = Attribute->GetMetadataDomain();
+		
+		if (Attribute && AddTypeToPacking(Attribute->GetTypeId(), NumCustomDataFloats))
+		{
+			Accessors.Emplace(PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, MetadataDomain));
+			
+			if (bHasMultiDomain)
+			{
+				AccessorKeys.Emplace(PCGAttributeAccessorHelpers::CreateConstKeys(Attribute));
+			}
+		}
+	}
+
+	if (Accessors.IsEmpty())
+	{
+		InParams.CommonParams.ZeroOutCustomData();
+		return;
+	}
+
+	// When all is done, verify that the number of custom data float is valid.
+	if (InParams.CommonParams.OutPackedCustomData->NumCustomDataFloats != 0)
+	{
+		if (!InParams.CommonParams.ValidateNumOfFloats(NumCustomDataFloats))
+		{
+			InParams.CommonParams.ZeroOutCustomData();
+			return;
+		}
+	}
+	else
+	{
+		InParams.CommonParams.OutPackedCustomData->NumCustomDataFloats = NumCustomDataFloats;
+	}
+
+	FPackedDataFromAccessorParams Params =
+	{
+		.CommonParams = InParams.CommonParams,
+		.Accessors = MakeConstArrayView(Accessors),
+		.AccessorKeys = MakeConstArrayView(AccessorKeys),
+	};
+
+	PackCustomDataFromAccessors(Params);
+}
+
+void PCGInstanceDataPackerBase::PackCustomData(FPackedDataParams& InParams)
+{
+	check(InParams.CommonParams.OutPackedCustomData);
+
+	if (!InParams.InData || InParams.CommonParams.NumInstances <= 0 || !InParams.InData->ConstMetadata())
+	{
+		InParams.CommonParams.ZeroOutCustomData();
+		return;
+	}
+
+	if (!InParams.CommonParams.OptionalOffsets.IsEmpty() && (InParams.CommonParams.OptionalOffsets.Num() != InParams.Selectors.Num()))
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("MismatchOffsetSelectors", "[PCGInstanceDataPackerBase::PackCustomData] There is a mismatch between the number of selectors ({0}) and offsets ({1})"),
+			InParams.Selectors.Num(), InParams.CommonParams.OptionalOffsets.Num()), InParams.CommonParams.OptionalContext);
+		InParams.CommonParams.ZeroOutCustomData();
+		return;
+	}
+
+	TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors;
+	TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys;
+
+	int32 NumCustomDataFloats = 0;
+
+	for (int32 i = 0; i < InParams.Selectors.Num(); ++i)
+	{
+		const FPCGAttributePropertyInputSelector& Selector = InParams.Selectors[i];
+
+		if (!InParams.CommonParams.OptionalOffsets.IsEmpty())
+		{
+			if (!InParams.CommonParams.ValidateOffsets(i, NumCustomDataFloats))
+			{
+				InParams.CommonParams.ZeroOutCustomData();
+				return;
+			}
+			
+			NumCustomDataFloats = InParams.CommonParams.OptionalOffsets[i];
+		}
+		
+		FPCGAttributePropertyInputSelector FinalSelector = Selector.CopyAndFixLast(InParams.InData);
+
+		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InParams.InData, FinalSelector);
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InParams.InData, FinalSelector);
+		
+		if (!Accessor || !Keys)
+		{
+			PCGLog::Metadata::LogFailToCreateAccessorError(FinalSelector, InParams.CommonParams.OptionalContext);
+			continue;
+		}
+		
+		if (AddTypeToPacking(Accessor->GetUnderlyingType(), NumCustomDataFloats))
+		{
+			Accessors.Emplace(MoveTemp(Accessor));
+			AccessorKeys.Emplace(MoveTemp(Keys));
+		}
+	}
+
+	if (Accessors.IsEmpty())
+	{
+		InParams.CommonParams.ZeroOutCustomData();
+		return;
+	}
+
+	// When all is done, verify that the number of custom data float is valid.
+	if (InParams.CommonParams.OutPackedCustomData->NumCustomDataFloats != 0)
+	{
+		if (!InParams.CommonParams.ValidateNumOfFloats(NumCustomDataFloats))
+		{
+			InParams.CommonParams.ZeroOutCustomData();
+			return;
+		}
+	}
+	else
+	{
+		InParams.CommonParams.OutPackedCustomData->NumCustomDataFloats = NumCustomDataFloats;
+	}
+
+	FPackedDataFromAccessorParams Params =
+	{
+		.CommonParams = InParams.CommonParams,
+		.Accessors = MakeConstArrayView(Accessors),
+		.AccessorKeys = MakeConstArrayView(AccessorKeys)
+	};
+
+	PackCustomDataFromAccessors(Params);
+}
+
+bool PCGInstanceDataPackerBase::AddTypeToPacking(int TypeId, int32& OutNumCustomDataFloats)
+{
+	const int32 TypePackingSize = GetTypePackingSize(TypeId);
+	if (TypePackingSize > 0)
+	{
+		OutNumCustomDataFloats += TypePackingSize;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+int32 PCGInstanceDataPackerBase::GetTypePackingSize(int TypeId)
+{
+	switch (TypeId)
+	{
+	case PCG::Private::MetadataTypes<bool>::Id: // fall-through
+	case PCG::Private::MetadataTypes<float>::Id: // fall-through
+	case PCG::Private::MetadataTypes<double>::Id: // fall-through
+	case PCG::Private::MetadataTypes<int32>::Id: // fall-through
+	case PCG::Private::MetadataTypes<int64>::Id:
+		return 1;
+	case PCG::Private::MetadataTypes<FVector2D>::Id:
+		return 2;
+	case PCG::Private::MetadataTypes<FRotator>::Id: // fall-through
+	case PCG::Private::MetadataTypes<FVector>::Id:
+		return 3;
+	case PCG::Private::MetadataTypes<FVector4>::Id: // fall-through
+	case PCG::Private::MetadataTypes<FQuat>::Id:
+		return 4;
+	default:
+		return 0;
+	}
+}
+
+TConstArrayView<float> FPCGPackedCustomData::GetViewForIndex(int32 Index) const
+{
+	
+	if (NumCustomDataFloats == 0 || (Index + 1) * NumCustomDataFloats > CustomData.Num())
+	{
+		return {};
+	}
+	else
+	{
+		return MakeConstArrayView(CustomData.GetData() + (Index * NumCustomDataFloats), NumCustomDataFloats);
+	}
+}
+
+void UPCGInstanceDataPackerBase::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGMeshInstanceList& InstanceList, FPCGPackedCustomData& OutPackedCustomData) const
+{
+	PCGE_LOG_C(Error, GraphAndLog, &Context, LOCTEXT("InstanceDataPackerBaseFailed", "Unable to execute InstanceDataPacker pure virtual base function, override the PackInstances function or use a default implementation."));
+}
+
+void UPCGInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const UPCGMetadata* Metadata, const TArray<FName>& AttributeNames, FPCGPackedCustomData& OutPackedCustomData) const
+{
+	const TArray<FPCGAttributeIdentifier> AttributeIdentifiers = FPCGAttributeIdentifier::TransformNameArray(AttributeNames);
+	
+	PCGInstanceDataPackerBase::FPackedDataFromAttributesParams Params =
+	{
+		.CommonParams =
+		{
+			.NumInstances = InstanceList.InstancesIndices.Num(),
+			.OutPackedCustomData = &OutPackedCustomData,
+		},
+		.OptionalIndices = MakeConstArrayView(InstanceList.InstancesIndices),
+		.InData = InstanceList.PointData.Get(),
+		.AttributeIdentifiers = MakeConstArrayView(AttributeIdentifiers)
+	};
+
+	return PCGInstanceDataPackerBase::PackCustomDataFromAttributes(Params);
+}
+
+void UPCGInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGPackedCustomData& OutPackedCustomData) const
+{
+	PCGInstanceDataPackerBase::FPackedDataFromAttributesParams Params =
+	{
+		.CommonParams =
+		{
+			.NumInstances = InstanceList.InstancesIndices.Num(),
+			.OutPackedCustomData = &OutPackedCustomData,
+		},
+		.OptionalIndices = MakeConstArrayView(InstanceList.InstancesIndices),
+		.InData = InstanceList.PointData.Get(),
+		.Attributes = Attributes
+	};
+
+	return PCGInstanceDataPackerBase::PackCustomDataFromAttributes(Params);
+}
+
+void UPCGInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGMeshInstanceList& InstanceList,
+	TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors,
+	TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys,
+	FPCGPackedCustomData& OutPackedCustomData) const
+{
+	PCGInstanceDataPackerBase::FPackedDataFromAccessorParams Params =
+	{
+		.CommonParams =
+		{
+			.NumInstances = InstanceList.InstancesIndices.Num(),
+			.OutPackedCustomData = &OutPackedCustomData,
+		},
+		.Accessors = MakeConstArrayView(Accessors),
+		.AccessorKeys = MakeConstArrayView(AccessorKeys),
+	};
+
+	return PCGInstanceDataPackerBase::PackCustomDataFromAccessors(Params);
+}
+
+#undef LOCTEXT_NAMESPACE
