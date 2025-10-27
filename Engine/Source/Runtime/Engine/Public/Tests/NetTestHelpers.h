@@ -234,6 +234,9 @@ struct FTestWorlds
 	/** Return the Server's player state corresponding to a specific client */
 	ENGINE_API APlayerController* GetServerPlayerControllerOfClient(uint32 ClientIndex);
 
+	/** Move a client's PlayerController to a location on the server */
+	ENGINE_API void MovePlayerToLocation(uint32 ClientIndex, const FVector& Location);
+
 	/**
 	 * Find the remote instance of a replicated object and ensures if it can't find it
 	 * @param ServerObject The server object that you want the remote version of.

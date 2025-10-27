@@ -525,6 +525,25 @@ void FTestWorlds::TickClientsAndDelay(uint32 NumFramesToDelay)
 	return nullptr;
 }
 
+void FTestWorlds::MovePlayerToLocation(uint32 ClientIndex, const FVector& Location)
+{
+	if (Clients.IsValidIndex(ClientIndex) == false)
+	{
+		ensureMsgf(false, TEXT("No client exists for that index"));
+		return;
+	}
+
+	APlayerController* ClientPC = GetServerPlayerControllerOfClient(ClientIndex);
+	if (!ClientPC)
+	{
+		ensureMsgf(false, TEXT("No PlayerController found for this client"));
+		return;
+	}
+
+	AActor* ViewTarget = ClientPC->GetViewTarget();
+	ViewTarget->SetActorLocation(Location);
+}
+
 UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex) const
 {
 	using namespace UE::Net;
