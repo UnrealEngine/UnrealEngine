@@ -3,7 +3,7 @@
 #pragma once
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Shared/SubstrateDefinitions.h"   
+#include "/Engine/Shared/SubstrateDefinitions.h"
 #include "Substrate.ush"
 
 #if SUBSTRATE_ENABLED

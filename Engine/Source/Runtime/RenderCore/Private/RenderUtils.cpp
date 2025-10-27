@@ -2089,10 +2089,10 @@ static TAutoConsoleVariable<int32> CVarSubstrateStochasticLighting(
 	TEXT("Enable stochastic lighting to get better performance."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarSubstrateTileLightingPasses(
-	TEXT("r.Substrate.TileLightingPasses"),
-	1,
-	TEXT("Enable tiling of full screen directional light or environment lighting passes. Disabling this can help performance on low end platform not supporting Rect primitives."),
+static TAutoConsoleVariable<int32> CVarSubstrateSimpleTiledLightingPasses(
+	TEXT("r.Substrate.SimpleTiledLightingPasses"),
+	0,
+	TEXT("Enabling simple tiled lighting passes when greater than 0, can help performance on low end platforms not supporting Rect primitives. Only stencil marking will be tiled. And tiled passes will use larger tiles. Not compatible with Lumen nor MegaLight."),
 	ECVF_RenderThreadSafe);
 
 namespace Substrate
@@ -2357,7 +2357,12 @@ namespace Substrate
 
 	bool AreLightingPassesTiled()
 	{
-		return CVarSubstrateTileLightingPasses.GetValueOnAnyThread() > 0;
+		return CVarSubstrateSimpleTiledLightingPasses.GetValueOnAnyThread() <= 0;
+	}
+
+	bool UseTileSize16()
+	{
+		return CVarSubstrateSimpleTiledLightingPasses.GetValueOnAnyThread() > 0;
 	}
 }
 

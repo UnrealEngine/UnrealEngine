@@ -260,7 +260,9 @@ bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
 		Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && 
 		Substrate::UsesSubstrateMaterialBuffer(InPlatform) && // Only needed for deferred lighting
 		(DoesPlatformSupportLumenGI(InPlatform) || MegaLights::ShouldCompileShaders(InPlatform)) &&
-		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
+		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread() && 
+		!Substrate::UseTileSize16();	// Only supported when tile size is 8 otherwise tiles are incomplete (stochastic pass would have to gather 2x2 tiles of 8 pixel ot create a new tile of 16x16 pixels).
+	;
 }
 
 static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, uint32 InTileEncoding)
@@ -984,8 +986,9 @@ class FSubstrateMaterialTileClassificationPassCS : public FGlobalShader
 
 	class FCmask : SHADER_PERMUTATION_BOOL("PERMUTATION_CMASK");
 	class FWaveOps : SHADER_PERMUTATION_BOOL("PERMUTATION_WAVE_OPS");
-	class FDecal : SHADER_PERMUTATION_BOOL("PERMUTATION_DECAL"); 
-	using FPermutationDomain = TShaderPermutationDomain<FCmask, FWaveOps, FDecal>;
+	class FDecal : SHADER_PERMUTATION_BOOL("PERMUTATION_DECAL");
+	class FClassificationTileSize16 : SHADER_PERMUTATION_BOOL("SUBSTRATE_CLASSIFICATION_TILE_SIZE_16");
+	using FPermutationDomain = TShaderPermutationDomain<FCmask, FWaveOps, FDecal, FClassificationTileSize16>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -1317,6 +1320,7 @@ void AddSubstrateInternalClassificationTilePass(
 	FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 	VSPermutationVector.Set< FSubstrateTilePassVS::FEnableDebug >(bDebug);
 	VSPermutationVector.Set< FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+	VSPermutationVector.Set< FSubstrateTilePassVS::FClassificationTileSize16 >(Substrate::UseTileSize16());
 	TShaderMapRef<FSubstrateTilePassVS> VertexShader(View.ShaderMap, VSPermutationVector);
 	TShaderMapRef<FSubstrateMaterialStencilTaggingPassPS> PixelShader(View.ShaderMap);
 
@@ -1689,10 +1693,12 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 			// If Dbuffer pass (i.e. apply DBuffer data after the base-pass) is enabled, run special classification for outputing tile with/without tiles
 			const bool bDBufferTiles = IsDBufferPassEnabled(Platform) && CVarSubstrateDBufferPassDedicatedTiles.GetValueOnRenderThread() > 0 && DBufferTextures.IsValid() && IsConsolePlatform(Platform);
 
+			const bool bUseTileSize16 = Substrate::UseTileSize16();
 			FSubstrateMaterialTileClassificationPassCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FCmask >(bSupportCMask);
 			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FWaveOps >(bWaveOps);
 			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FDecal>(bDBufferTiles);
+			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FClassificationTileSize16 >(bUseTileSize16);
 			TShaderMapRef<FSubstrateMaterialTileClassificationPassCS> ComputeShader(View.ShaderMap, PermutationVector);
 			FSubstrateMaterialTileClassificationPassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateMaterialTileClassificationPassCS::FParameters>();
 			PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
@@ -1715,7 +1721,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 				PassParameters->TileListBufferOffsets[TileType] = FUintVector4(SubstrateViewData->ClassificationTileListBufferOffset[TileType], 0, 0, 0);
 			}
 
-			const uint32 GroupSize = 8;
+			const uint32 GroupSize = bUseTileSize16 ? 16 : 8;
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("Substrate::MaterialTileClassification(%s%s)", bWaveOps ? TEXT("Wave") : TEXT("SharedMemory"), bSupportCMask ? TEXT(", CMask") : TEXT("")),

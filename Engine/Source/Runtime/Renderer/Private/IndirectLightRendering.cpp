@@ -1597,6 +1597,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableDebug >(false);
 				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FClassificationTileSize16 >(Substrate::UseTileSize16());
 				TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
 
 				ClearUnusedGraphResources(PixelShader, PSParameters);
@@ -1689,14 +1690,16 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					PSParameters->RenderTargets[2] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 				}
 
+				const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
+
 				TShaderMapRef<FPostProcessVS> FullScreenVertexShader(View.ShaderMap);
 
 				Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableDebug >(false);
 				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FClassificationTileSize16 >(bSubstrateEnabled && Substrate::UseTileSize16());
 				TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
 
-				const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 				EPrimitiveType PrimitiveType = PT_TriangleList;
 				if (Substrate::IsSubstrateEnabled())
 				{
@@ -1916,6 +1919,9 @@ static void AddSkyReflectionPass(
 		bLumenStandaloneReflections, bIsTiledSSR, bHasHairCardsOrMeshes,
 		SubstrateTileMaterialType);
 
+	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
+	const bool bSubstrateLightingPassesTiled = Substrate::AreLightingPassesTiled();
+
 	TShaderMapRef<FReflectionEnvironmentSkyLightingPS> PixelShader(View.ShaderMap, PermutationVector);
 	ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
 
@@ -1923,11 +1929,10 @@ static void AddSkyReflectionPass(
 	Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 	VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableDebug >(false);
 	VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+	VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FClassificationTileSize16 >(bSubstrateEnabled && bSubstrateLightingPassesTiled && Substrate::UseTileSize16());
 	TShaderMapRef<Substrate::FSubstrateTilePassVS> SubstrateTilePassVertexShader(View.ShaderMap, VSPermutationVector);
 	PassParameters->VS.TileIndirectBuffer = nullptr;
 	PassParameters->VS.TileListBuffer = nullptr;
-	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-	const bool bSubstrateLightingPassesTiled = Substrate::AreLightingPassesTiled();
 	if (bSubstrateEnabled && bSubstrateLightingPassesTiled)
 	{
 		check(SubstrateTileMaterialType <= ESubstrateTileType::EComplexSpecial);

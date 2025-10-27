@@ -644,6 +644,7 @@ namespace Substrate
 	RENDERCORE_API bool IsHiddenMaterialAssetConversionEnabled();
 
 	RENDERCORE_API bool AreLightingPassesTiled();
+	RENDERCORE_API bool UseTileSize16();
 
 	RENDERCORE_API uint32 GetRayTracingMaterialPayloadSizeInBytes(bool bFullySimplifiedMaterial);
 
