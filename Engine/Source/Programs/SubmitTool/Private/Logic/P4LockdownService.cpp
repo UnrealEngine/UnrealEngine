@@ -30,6 +30,8 @@ FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters
 
 bool FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths, bool& bOutAllowlisted)
 {	
+	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ArePathsInLockdown);
+
 	if(!ConfigFilesTaskEvent.IsValid())
 	{
 		UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading task wasn't setup correctly, hardlock status is not known."));
@@ -155,15 +157,13 @@ FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(con
 
 bool FP4LockdownService::GetConfigFile(const FString& InConfigId, const FString& InDepotPath)
 {
-	TArray<FSharedBuffer> FileBuffers;
-	if(ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(InDepotPath, FileBuffers).GetResult().bRequestSucceed && FileBuffers.Num() > 0)
+	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::GetConfigFile);
+	FSharedBuffer FileBuffer;
+	if (ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFile(InDepotPath, FileBuffer).GetResult())
 	{
-		FScopeLock Scope(&FileMutex);
-		
-		DownloadedFiles.Add(InConfigId, FileBuffers[0]);
+		DownloadedFiles.Add(InConfigId, FileBuffer);
 		return true;
 	}
-
 	return false;
 }
 
@@ -209,6 +209,8 @@ void FP4LockdownService::GetAdditionalHardlockedPaths()
 
 void FP4LockdownService::ParseAllowListData()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ParseAllowListData);
+
 	for(const TPair<FString, FString>& Config : Parameters.ConfigPaths)
 	{
 		FString Filepath = GetFilePath(Config.Key);

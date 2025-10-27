@@ -72,9 +72,8 @@ private:
 	FString SwarmURL;
 	TUniquePtr<FSwarmReview> Review = nullptr;
 
-	bool bCanConnect;
-	TArray<TSharedPtr<FUserData>>* Users;
-	TArray<TSharedPtr<FString>>* Groups;
+	TArray<TSharedPtr<FUserData>>* Users = nullptr;
+	TArray<TSharedPtr<FString>>* Groups = nullptr;
 };
 
 Expose_TNameOf(FSwarmService);

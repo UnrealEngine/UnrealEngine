@@ -40,6 +40,8 @@ void FCoreRedirectsValidator::StartAsyncWork(const FString& CLDescription, const
 
 bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCancellationToken)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCoreRedirectsValidator::DoWork);
+
 	// First check the tags to avoid doing unnecessary work if the user has already promised it's safe
 	FString DocumentationURL;
 	for (const FTag* Tag : TagStatus)
@@ -60,7 +62,7 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 		}
 	}
 
-	TArray<FSharedBuffer> FileBuffers;
+	FSharedBuffer FileBuffer;
 
 	bool bAnyFilesContainRelevantModifications = false;
 	for (const FSourceControlStateRef& File : FilesToValidate)
@@ -90,20 +92,20 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 				}
 			}
 		}
-		else if (ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(File->GetFilename(), FileBuffers).GetResult().bRequestSucceed)
+		else if (ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFile(File->GetFilename(), FileBuffer).GetResult())
 		{
 			if (InCancellationToken.IsCanceled())
 			{
 				return false;
 			}
 
-			if (FileBuffers.Num() != 1 || FileBuffers[0].GetSize() == 0)
+			if (FileBuffer.GetSize() == 0)
 			{
-				LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we received bad data from version control."), *GetValidatorName()));
+				LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we received bad data for file ('%s') from version control."), *GetValidatorName(), *File->GetFilename()));
 				return false;
 			}
 
-			const FAnsiStringView DataView(reinterpret_cast<const char*>(FileBuffers[0].GetData()));
+			const FAnsiStringView DataView(reinterpret_cast<const char*>(FileBuffer.GetData()));
 			TSet<FAnsiStringView> DepotContents;
 			PopulateSetFromStringViewOfFile(DataView, DepotContents);
 
@@ -127,7 +129,7 @@ bool FCoreRedirectsValidator::DoWork(const UE::Tasks::FCancellationToken& InCanc
 			LogFailure(FString::Printf(TEXT("[%s]: Unable to perform validation because we could not download the unedited file ('%s') from version control."), *GetValidatorName(), *File->GetFilename()));
 		}
 
-		FileBuffers.Reset();
+		FileBuffer.Reset();
 	}
 
 	return true;

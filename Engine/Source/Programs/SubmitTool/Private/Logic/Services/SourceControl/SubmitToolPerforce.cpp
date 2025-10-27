@@ -175,7 +175,7 @@ const TUniquePtr<ISourceControlProvider>& FSubmitToolPerforce::GetProvider() con
 	return SCCProvider;
 }
 
-UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& InStream, bool bRequestHierarchy)
+UE::Tasks::FTask FSubmitToolPerforce::GetStream(const FString& InStream, bool bRequestHierarchy)
 {
 	TArray<FString> Args = { TEXT("-o") };
 
@@ -184,19 +184,19 @@ UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& 
 		Args.Add(InStream);
 	}
 
-	return RunCommand(TEXT("stream"), Args, FOnSCCCommandCompleteNoRet::CreateLambda(
-		[this, bRequestHierarchy, InStream](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+	return RunCommand(TEXT("stream"), MoveTemp(Args), FOnSCCCommandComplete::CreateLambda(
+		[this, bRequestHierarchy, InStream](const FSCCommand& Cmd)
 		{
-			if(bSuccess && InResultValues.Num() > 0 && InResultValues[0].Contains(TEXT("Stream")))
+			if (Cmd.bSuccess && Cmd.Values.Num() > 0 && Cmd.Values[0].Contains(TEXT("Stream")))
 			{
-				TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(InResultValues[0][TEXT("Stream")], InResultValues[0][TEXT("Parent")], InResultValues[0][TEXT("Type")]);
+				TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(Cmd.Values[0][TEXT("Stream")], Cmd.Values[0][TEXT("Parent")], Cmd.Values[0][TEXT("Type")]);
 
 				const FString Base = TEXT("Paths");
 				size_t i = 1;
 				FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
-				while(InResultValues[0].Contains(PathsKey))
+				while (Cmd.Values[0].Contains(PathsKey))
 				{
-					FString Value = InResultValues[0][PathsKey];
+					FString Value = Cmd.Values[0][PathsKey];
 					if(Value.StartsWith(TEXT("import")))
 					{
 						Value = Value.RightChop(Value.Find(TEXT("//")));
@@ -214,7 +214,6 @@ UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& 
 
 				const FString Parent = Stream->Parent;
 
-				FScopeLock StreamLock(&StreamMutex);
 				if (!Streams.Contains(Stream->Name))
 				{
 					if (bRequestHierarchy)
@@ -234,7 +233,6 @@ UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& 
 			{
 				TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(TEXT("Invalid"), FString(), TEXT("Invalid"));
 
-				FScopeLock StreamLock(&StreamMutex);
 				if (!InStream.IsEmpty())
 				{
 					if (!Streams.Contains(InStream))
@@ -257,22 +255,22 @@ UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::GetStream(const FString& 
 
 void FSubmitToolPerforce::GetUsers(const FOnUsersGet::FDelegate& Callback)
 {
-	if(UserTask.IsValid() && UserTask.IsCompleted() && !CachedUsersArray.IsEmpty())
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetUsers);
+
+	if (CachedUsersArray.Num())
 	{
 		Callback.ExecuteIfBound(CachedUsersArray);
 		return;
 	}
 
-	FScopeLock Lock(&Mutex);
 	OnUsersGetCallbacks.Add(Callback);
-	Lock.Unlock();
 
 	if(!UserTask.IsValid())
 	{
-		UserTask = RunCommand(TEXT("users"), {}, FOnSCCCommandCompleteNoRet::CreateLambda(
-			[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+		UserTask = RunCommand(TEXT("users"), {}, FOnSCCCommandComplete::CreateLambda(
+			[this](const FSCCommand& Cmd)
 			{
-				for(const TMap<FString, FString>& Record : InResultValues)
+				for(const TMap<FString, FString>& Record : Cmd.Values)
 				{
 					if(Record.Contains("User"))
 					{
@@ -284,10 +282,8 @@ void FSubmitToolPerforce::GetUsers(const FOnUsersGet::FDelegate& Callback)
 
 				LoadRecentUsers();
 
-				FScopeLock Lock(&Mutex);
 				OnUsersGetCallbacks.Broadcast(CachedUsersArray);
 				OnUsersGetCallbacks.Clear();
-				Lock.Unlock();
 			}
 		));
 	}
@@ -450,15 +446,15 @@ const FString FSubmitToolPerforce::GetRecentUsersFilepath() const
 
 void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 {
-	if(GroupTask.IsValid() && GroupTask.IsCompleted() && !CachedGroupsArray.IsEmpty())
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetGroups);
+
+	if (!CachedGroupsArray.IsEmpty())
 	{
 		Callback.ExecuteIfBound(CachedGroupsArray);
 		return;
 	}
 
-	FScopeLock Lock(&Mutex);
 	OnGroupsGetCallbacks.Add(Callback);
-	Lock.Unlock();
 
 	if(!GroupTask.IsValid())
 	{
@@ -570,7 +566,6 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 				AsyncTask(ENamedThreads::GameThread, [this] 
 				{
-					FScopeLock Lock(&Mutex);
 					OnGroupsGetCallbacks.Broadcast(CachedGroupsArray);
 					OnGroupsGetCallbacks.Clear(); 
 				});
@@ -717,9 +712,19 @@ const FString FSubmitToolPerforce::GetRecentGroupsFilepath() const
 	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_groups.dat"));
 }
 
-UE::Tasks::TTask<FSCCResultNoRet> FSubmitToolPerforce::DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers)
+UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFile(const FString& InFilepath, FSharedBuffer& OutFileBuffer)
 {
-	return RunCommand(TEXT("print"), { TEXT("-q"), InFilepath }, &OutFileBuffers);
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InFilepath, &OutFileBuffer]
+	{
+		FSCCommand Command(TEXT("print"), { TEXT("-q"), InFilepath });
+		Command.bCollectData = true;
+		if (RunP4Command(Command, DefaultFlags | EP4ClientUserFlags::CollectData) && Command.Data.Num())
+		{
+			OutFileBuffer = Command.Data[0];
+			return true;
+		}
+		return false;
+	});
 }
 
 void FSubmitToolPerforce::GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback)
@@ -739,115 +744,106 @@ void FSubmitToolPerforce::GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegat
 	GetGroups(FOnGroupsGet::FDelegate::CreateLambda([OnUsersAndGroupsReady, this](TArray<TSharedPtr<FString>>&) { bGroupsReady = true; OnUsersAndGroupsReady(); }));
 }
 
-bool FSubmitToolPerforce::RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData)
+bool FSubmitToolPerforce::RunCommandInternal(FSCCommand& Command)
 {
-	EP4ClientUserFlags Flags = DefaultFlags;
-	Flags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
-	
-	return RunP4Command(InCommand, InAdditionalArgs, OutResultValues, OutResultInfo, Flags, OutData);
+	return RunP4Command(Command);
 }
 
-TArray<FSCCStream*> FSubmitToolPerforce::GetClientStreams() const
+const TArray<FSCCStream*>& FSubmitToolPerforce::GetClientStreams() const
 {
-	FScopeLock StreamLock(&StreamMutex);
 	return StreamHierarchy;
 }
 
 const FSCCStream* FSubmitToolPerforce::GetSCCStream(const FString& InStreamName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetSCCStream);
+	for (int32 I = 0; I < 2; ++I)
 	{
-		FScopeLock StreamLock(&StreamMutex);
 		if (TUniquePtr<FSCCStream>* Stream = Streams.Find(InStreamName))
 		{
 			return Stream->Get();
 		}
-	}
-
-	if (GetStream(InStreamName, false).GetResult().bRequestSucceed)
-	{
-		FScopeLock StreamLock(&StreamMutex);
-		if (TUniquePtr<FSCCStream>* Stream = Streams.Find(InStreamName))
+		if (I == 0)
 		{
-			return Stream->Get();
+			GetStream(InStreamName, false).Wait();
 		}
 	}
-
 	return nullptr;
 }
 
 const FString FSubmitToolPerforce::GetRootStreamName()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetRootStreamName);
+	for (int32 I = 0; I < 2; ++I)
 	{
-		FScopeLock StreamLock(&StreamMutex);
 		if (StreamHierarchy.Num() > 0)
 		{
 			return StreamHierarchy[0]->Name;
 		}
-	}
-
-	if (GetStream().GetResult().bRequestSucceed)
-	{
-		FScopeLock StreamLock(&StreamMutex);
-		if (StreamHierarchy.Num() > 0)
+		if (I == 0)
 		{
-			return StreamHierarchy[0]->Name;
+			GetStream().Wait();
 		}
 	}
-
 	return FString();
 }
 
 const FString FSubmitToolPerforce::GetCurrentStreamName()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetCurrentStreamName);
+	for (int32 I = 0; I < 2; ++I)
 	{
-		FScopeLock StreamLock(&StreamMutex);
 		if (StreamHierarchy.Num() > 0)
 		{
 			return StreamHierarchy.Last()->Name;
 		}
-	}
-
-	if (GetStream().GetResult().bRequestSucceed)
-	{
-		FScopeLock StreamLock(&StreamMutex);
-		if (StreamHierarchy.Num() > 0)
+		if (I == 0)
 		{
-			return StreamHierarchy.Last()->Name;
+			GetStream().Wait();
 		}
 	}
-
 	return FString();
 }
 
-const size_t FSubmitToolPerforce::GetDepotStreamLength(const FString& InDepotName)
+UE::Tasks::FTask FSubmitToolPerforce::LaunchGetDepotStreamDepth(const FString& InDepotName)
 {
-	if(!DepotStreamLengths.Contains(InDepotName))
-	{
-		RunCommand(TEXT("depot"), { TEXT("-o"), InDepotName }, FOnSCCCommandCompleteNoRet::CreateLambda(
-			[this, InDepotName](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+	return RunCommand(TEXT("depot"), { TEXT("-o"), InDepotName }, FOnSCCCommandComplete::CreateLambda(
+		[this, InDepotName](const FSCCommand& Cmd)
+		{
+			if (Cmd.bSuccess && Cmd.Values.Num() > 0)
 			{
-				if(bSuccess)
+				if (const FString* StreamDepth = Cmd.Values[0].Find(TEXT("StreamDepth")))
 				{
-					if(InResultValues[0].Contains(TEXT("StreamDepth")))
+					int32 Depth = 0;
+					for (int32 I = 2; I < StreamDepth->Len(); ++I)
 					{
-						const FString& StreamDepth = InResultValues[0][TEXT("StreamDepth")];
-
-						size_t Depth = 0;
-						for(size_t i = 2; i < StreamDepth.Len(); ++i)
+						if ((*StreamDepth)[I] == TCHAR('/'))
 						{
-							if(StreamDepth[i] == TCHAR('/'))
-							{
-								Depth++;
-							}
+							Depth++;
 						}
-
-						DepotStreamLengths.Add(InDepotName, Depth);
 					}
-				}
-			})).Wait();
-	}
 
-	return DepotStreamLengths[InDepotName];
+					DepotStreamDepths.Add(InDepotName, Depth);
+				}
+			}
+		}));
+}
+
+int32 FSubmitToolPerforce::GetDepotStreamDepth(const FString& InDepotName)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetDepotStreamDepth);
+	for (int32 I = 0; I < 2; ++I)
+	{
+		if (int32* StreamDepth = DepotStreamDepths.Find(InDepotName))
+		{
+			return *StreamDepth;
+		}
+		if (I == 0)
+		{
+			LaunchGetDepotStreamDepth(InDepotName).Wait();
+		}
+	}
+	return 0;
 }
 
 const FAuthTicket& FSubmitToolPerforce::GetAuthTicket()
@@ -868,12 +864,11 @@ bool FSubmitToolPerforce::IsBusy() const
 	return ActiveCommands != 0;
 }
 
-bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<TMap<FString, FString>>& OutResultValues, FSourceControlResultInfo& OutResults, EP4ClientUserFlags InCmdFlags, TArray<FSharedBuffer>* OutData)
+bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags CmdFlags)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FSubmitToolPerforce::RunP4Command_%s"), *InCommand));
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FSubmitToolPerforce::RunP4Command_%s"), *Command.Command));
 
-	InCmdFlags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
-	InCmdFlags |= OutData != nullptr ? EP4ClientUserFlags::CollectData : EP4ClientUserFlags::None;
+	CmdFlags |= bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None;
 
 	TUniquePtr<FP4Connection> Connection = Connections.GetAvailableConnection();
 
@@ -897,7 +892,7 @@ bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FS
 	FString FullCommand = TEXT("p4 -p ");
 	FullCommand += TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer);
 
-	if(EnumHasAnyFlags(InCmdFlags, EP4ClientUserFlags::UseUser))
+	if(EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::UseUser))
 	{
 		FString UserName;
 		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4User, UserName);
@@ -906,7 +901,7 @@ bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FS
 		FullCommand += TEXT(" -u ") + UserName;
 	}
 
-	if(EnumHasAnyFlags(InCmdFlags, EP4ClientUserFlags::UseClient))
+	if(EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::UseClient))
 	{
 		FString Client;
 		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, Client);
@@ -915,57 +910,54 @@ bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FS
 		FullCommand += TEXT(" -c ") + Client;
 	}
 
-	if(EnumHasAnyFlags(InCmdFlags, EP4ClientUserFlags::UseZTag))
+	if(EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::UseZTag))
 	{
 		P4Client.SetProtocol("tag", "");
 		FullCommand += TEXT(" -ztag");
 	}
 
 	FullCommand += TEXT(" ");
-	FullCommand += InCommand;
+	FullCommand += Command.Command;
 
-	int32 ArgC = InAdditionalArgs.Num();
+	int32 ArgC = Command.Args.Num();
 	UTF8CHAR** ArgV = new UTF8CHAR * [ArgC];
 	for(int32 Index = 0; Index < ArgC; Index++)
 	{
 		if(bIsUnicodeServer)
 		{
-			FTCHARToUTF8 UTF8String(*InAdditionalArgs[Index]);
+			FTCHARToUTF8 UTF8String(*Command.Args[Index]);
 			ArgV[Index] = new UTF8CHAR[UTF8String.Length() + 1];
 			FMemory::Memcpy(ArgV[Index], UTF8String.Get(), UTF8String.Length() + 1);
 		}
 		else
 		{
-			ArgV[Index] = new UTF8CHAR[InAdditionalArgs[Index].Len() + 1];
-			FMemory::Memcpy(ArgV[Index], TCHAR_TO_ANSI(*InAdditionalArgs[Index]), InAdditionalArgs[Index].Len() + 1);
+			ArgV[Index] = new UTF8CHAR[Command.Args[Index].Len() + 1];
+			FMemory::Memcpy(ArgV[Index], TCHAR_TO_ANSI(*Command.Args[Index]), Command.Args[Index].Len() + 1);
 		}
 
-		FullCommand += TEXT(" ") + InAdditionalArgs[Index];
+		FullCommand += TEXT(" ") + Command.Args[Index];
 	}
 
 	P4Client.SetArgv(ArgC, (char**)ArgV);
-	FSTClientUser P4User(OutResultValues, InCmdFlags, OutResults);
+	FSTClientUser P4User(Command.Values, CmdFlags, Command.Results);
 
 	UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Running command: %s"), *FullCommand);
-	P4Client.Run(FROM_TCHAR(*InCommand, bIsUnicodeServer), &P4User);
+	P4Client.Run(FROM_TCHAR(*Command.Command, bIsUnicodeServer), &P4User);
 
-	for(const FText& Msg : OutResults.InfoMessages)
+	for(const FText& Msg : Command.Results.InfoMessages)
 	{
 		UE_LOG(LogSubmitToolP4Debug, Verbose, TEXT("%s: %s"), *FullCommand, *Msg.ToString());
 	}
 
-	if(OutResults.HasErrors())
+	if(Command.Results.HasErrors())
 	{
-		for(const FText& Error : OutResults.ErrorMessages)
+		for(const FText& Error : Command.Results.ErrorMessages)
 		{
 			UE_LOG(LogSubmitToolP4, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
 		}
 	}
 
-	if(OutData != nullptr)
-	{
-		*OutData = P4User.ReleaseData();
-	}
+	Command.Data = P4User.ReleaseData();
 
 	// Free arguments
 	for(int32 Index = 0; Index < ArgC; Index++)
@@ -976,5 +968,5 @@ bool FSubmitToolPerforce::RunP4Command(const FString& InCommand, const TArray<FS
 
 
 	ActiveCommands--;
-	return !OutResults.HasErrors();
+	return !Command.Results.HasErrors();
 }

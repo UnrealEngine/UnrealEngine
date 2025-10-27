@@ -82,7 +82,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) override;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) override;
 
-	virtual UE::Tasks::TTask<FSCCResultNoRet> DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers) override;
+	virtual UE::Tasks::TTask<bool> DownloadFile(const FString& InFilepath, FSharedBuffer& OutFileBuffer) override;
 
 	virtual bool IsAvailable() const override
 	{
@@ -98,27 +98,29 @@ public:
 
 	virtual TSharedPtr<FUserData> GetUserDataFromCache(const FString& Username) const override;
 
-	virtual TArray<FSCCStream*> GetClientStreams() const override;
+	virtual const TArray<FSCCStream*>& GetClientStreams() const override;
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) override;
 	virtual const FString GetRootStreamName() override;
 	virtual const FString GetCurrentStreamName() override;
-	virtual const size_t GetDepotStreamLength(const FString& InDepotName) override;
+	virtual int32 GetDepotStreamDepth(const FString& InDepotName) override;
 	virtual const FAuthTicket& GetAuthTicket() override;
 	virtual bool IsBusy() const override;
 			
 protected:
-	virtual bool RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData = nullptr) override;
+	virtual bool RunCommandInternal(FSCCommand& Command) override;
 
 private:
-	bool RunP4Command(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<TMap<FString, FString>>& OutResultValues, FSourceControlResultInfo& OutResults, EP4ClientUserFlags InCmdFlags, TArray<FSharedBuffer>* OutData = nullptr);
+	bool RunP4Command(FSCCommand& Command, EP4ClientUserFlags CmdFlags = DefaultFlags);
+	UE::Tasks::FTask LaunchGetDepotStreamDepth(const FString& InDepotName);
 
 	const FSubmitToolParameters& Parameters;
-	UE::Tasks::TTask<FSCCResultNoRet> GetStream(const FString& InStream = FString(), bool bRequestHierarchy = true);
+	UE::Tasks::FTask GetStream(const FString& InStream = FString(), bool bRequestHierarchy = true);
 	TMap<FString, TSharedPtr<FUserData>> CachedUsers;
 	TArray<TSharedPtr<FUserData>> CachedUsersArray;
 	TArray<TSharedPtr<FString>> CachedGroupsArray;
-	UE::Tasks::TTask<FSCCResultNoRet> UserTask;
+	UE::Tasks::FTask UserTask;
 	UE::Tasks::TTask<bool> GroupTask;
+	bool bIsUnicodeServer = false;
 	bool bUsersReady = false;
 	bool bGroupsReady = false;
 	FOnUsersGet OnUsersGetCallbacks;
@@ -138,12 +140,8 @@ private:
 	const FString GetRecentGroupsFilepath() const;
 	TArray<TSharedPtr<FString>> RecentGroups;
 
-	FCriticalSection Mutex;
-	bool bIsUnicodeServer = false;
-
-	mutable FCriticalSection StreamMutex;
 	TMap<FString, TUniquePtr<FSCCStream>> Streams;
-	TMap<FString, size_t> DepotStreamLengths;
+	TMap<FString, int32> DepotStreamDepths;
 
 	TArray<FSCCStream*> StreamHierarchy;
 	FAuthTicket P4Ticket;

@@ -653,7 +653,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		if (Parameters.IncompatibleFilesParams.IncompatibleFileGroups.Num() > 0)
 		{
-			const TArray<FString>& FilesInCL = ChangelistService->GetFilesDepotPaths();
+			const TArray<FString>& FilesInCL = ChangelistService->GetOpenedFilesDepotPaths();
 
 			for (const FIncompatibleFilesGroup& FileGroup : Parameters.IncompatibleFilesParams.IncompatibleFileGroups)
 			{
@@ -701,7 +701,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		if (HasShelvedFiles())
 		{
 			const TArray<FString>& ShelvedFiles = ChangelistService->GetShelvedFilesDepotPaths();
-			const TArray<FString>& LocalFiles = ChangelistService->GetFilesDepotPaths();
+			const TArray<FString>& LocalFiles = ChangelistService->GetOpenedFilesDepotPaths();
 
 			if (ShelvedFiles != LocalFiles)
 			{
@@ -799,11 +799,11 @@ void FModelInterface::RefreshStateBasedOnFiles()
 	}
 	else
 	{
-		TArray<FSCCStream*> Streams = SourceControlService->GetClientStreams();
+		const TArray<FSCCStream*>& Streams = SourceControlService->GetClientStreams();
 		if (!Streams.IsEmpty())
 		{
 			FString StreamsMsg = FString::JoinBy(Streams, TEXT(" -> "), [](const FSCCStream* InStr) { return InStr->Name; });
-			for (const FString& File : ChangelistService->GetFilesDepotPaths())
+			for (const FString& File : ChangelistService->GetOpenedFilesDepotPaths())
 			{
 				bool bMappedToView = false;
 
@@ -833,7 +833,7 @@ void FModelInterface::RefreshStateBasedOnFiles()
 		}
 
 		// Copy the file depot paths on the main thread since they are not safe to reference from other threads
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetFilesDepotPaths()] {
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetOpenedFilesDepotPaths()] {
 			if (P4LockdownService->ArePathsInLockdown(FilesDepotPaths, bIsUserInAllowlist))
 			{
 				AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::SubmitLocked); });

@@ -507,7 +507,7 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 void FPreflightService::StartPreflight()
 {
-	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths(true);
+	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths();
 
 	if (ShelvedPaths.IsEmpty())
 	{
@@ -598,7 +598,7 @@ bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& Ou
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
 	// Get the list of files in the changelist
-	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetFilesDepotPaths();
+	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetOpenedFilesDepotPaths();
 
 	// Loop through each definition to see if the files are in the path then check extension
 	for(const FPreflightTemplateDefinition& Def : Definition.Definitions)
@@ -626,7 +626,7 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 	const FString EndString = TEXT("=true");
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
-	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetFilesDepotPaths();
+	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetOpenedFilesDepotPaths();
 	for(const FPreflightAdditionalTask& AdditionalTask : InTemplate.AdditionalTasks)
 	{
 		FString RegexPat = AdditionalTask.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
@@ -651,7 +651,7 @@ void FPreflightService::RefreshStreamName()
 	TSharedPtr<ISTSourceControlService> SCCService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 	StreamName = SCCService->GetRootStreamName();
 
-	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths(true);
+	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths();
 
 	if (ShelvedPaths.Num() != 0)
 	{
@@ -670,21 +670,24 @@ void FPreflightService::RefreshStreamName()
 		if (!CommonPath.Equals(TEXT("//")))
 		{
 			int32 NextSlash = CommonPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, 2);
-			const FString Depot = CommonPath.Mid(2, NextSlash - 2);
-			size_t StreamDepth = SCCService->GetDepotStreamLength(Depot);
-
-			for (size_t i = 0; i < StreamDepth; ++i)
+			if (NextSlash > 2)
 			{
-				NextSlash = CommonPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, NextSlash + 1);
-			}
+				const FString Depot = CommonPath.Mid(2, NextSlash - 2);
+				int32 StreamDepth = SCCService->GetDepotStreamDepth(Depot);
 
-			if (NextSlash != -1)
-			{
-				const FSCCStream* FoundStream = SCCService->GetSCCStream(CommonPath.Left(NextSlash));
-
-				if (FoundStream != nullptr)
+				for (int32 i = 0; i < StreamDepth; ++i)
 				{
-					StreamName = FoundStream->Name;
+					NextSlash = CommonPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, NextSlash + 1);
+				}
+
+				if (NextSlash != -1)
+				{
+					const FSCCStream* FoundStream = SCCService->GetSCCStream(CommonPath.Left(NextSlash));
+
+					if (FoundStream != nullptr)
+					{
+						StreamName = FoundStream->Name;
+					}
 				}
 			}
 		}

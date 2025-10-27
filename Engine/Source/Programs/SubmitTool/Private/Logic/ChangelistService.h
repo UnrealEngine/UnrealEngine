@@ -119,9 +119,9 @@ public:
 
 	FOnCLDescriptionUpdated OnCLDescriptionUpdated;
 
-	const TArray<FString>& GetFilesDepotPaths(bool bForce = false);
-	const TArray<FString>& GetShelvedFilesDepotPaths(bool bForce = false);
-	const TMap<FString, FString>& GetOpenFilesInChangelists(bool bForce = false);
+	const TArray<FString>& GetOpenedFilesDepotPaths();
+	const TArray<FString>& GetShelvedFilesDepotPaths();
+	const TMap<FString, FString>& GetOpenFilesInChangelists();
 
 private:
 	mutable FCriticalSection Mutex;
@@ -147,19 +147,18 @@ private:
 	FString CLDescription;
 	TArray<FSourceControlStateRef> FilesInCL;
 	TArray<FSourceControlStateRef> ShelvedFilesInCL;
-	// Data filled by duplicated queries in GetFilesDepotPaths/GetShelvedFilesDepotPaths since the SourceControl API hides this data
+	// Data filled by duplicated queries in GetOpenedFilesDepotPaths/GetShelvedFilesDepotPaths since the SourceControl API hides this data
 	TArray<FString> FilesDepotPaths;
 	TArray<FString> ShelvedFilesDepotPaths;
-	// Map filled once by GetOpenFilesInChangelists which is more efficient than a FUpdatePendingChangelistsStatus operation for all states for all pending changelists.
+	// Map filled once by GetOpenedFilesDepotPaths which is more efficient than a FUpdatePendingChangelistsStatus operation for all states for all pending changelists.
 	TMap<FString, FString> OpenFilesInChangelists;
 	bool bIsShelfReady = false;
 	UE::Tasks::FTask DiffTask;
 	void FindInitialChangelistsAsync();
 
 	void WaitForInitialP4RunTasks();
-	UE::Tasks::FTask LaunchGetFilesDepotPaths();
+	UE::Tasks::FTask LaunchGetOpenedFilesDepotPaths();
 	UE::Tasks::FTask LaunchGetShelvedFilesDepotPaths();
-	UE::Tasks::FTask LaunchGetOpenFilesInChangelists();
 
 	void FetchChangelistCallback(const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result);
 	void CacheChangelistState();

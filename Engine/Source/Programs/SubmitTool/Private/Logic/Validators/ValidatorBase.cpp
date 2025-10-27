@@ -430,7 +430,7 @@ bool FValidatorBase::EvaluateTagSkip()
 
 	if (Definition->SkipForbiddenStreams.Num() > 0)
 	{
-		for (const FString& FileDepotPath : ChangelistService->GetFilesDepotPaths())
+		for (const FString& FileDepotPath : ChangelistService->GetOpenedFilesDepotPaths())
 		{
 			for (const FString& Stream : Definition->SkipForbiddenStreams)
 			{

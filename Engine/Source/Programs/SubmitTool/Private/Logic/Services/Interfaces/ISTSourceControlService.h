@@ -75,24 +75,26 @@ public:
 	TArray<const FString> AdditionalImportPaths;
 };
 
-template<typename UserType>
-struct FSCCResultRetVal
-{
-	bool bRequestSucceed;
-	TSharedPtr<UserType> UserData;
-};
-
-using FSCCResultNoRet = FSCCResultRetVal<void>;
-
 using FSCCRecordSet = TArray<TMap<FString, FString>>;
+
+struct FSCCommand
+{
+	// in
+	FString Command;
+	TArray<FString> Args;
+	bool bCollectData = false;
+	// out
+	FSCCRecordSet Values;
+	FSourceControlResultInfo Results;
+	TArray<FSharedBuffer> Data;
+	bool bSuccess = false;
+};
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnUsersGet, TArray<TSharedPtr<FUserData>>& /*Users*/)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGroupsGet, TArray<TSharedPtr<FString>>& /*Groups*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnUsersAndGroupsGet, TArray<TSharedPtr<FUserData>>& /*Users*/, TArray<TSharedPtr<FString>>& /*Groups*/)
 
-template<typename Type>
-using FOnSCCCommandCompleteRetVal = TDelegate<Type(bool /*bSuccess*/, const FSCCRecordSet& /*InResultValues*/, const FSourceControlResultInfo& /*InResultsInfo*/)>;
-using FOnSCCCommandCompleteNoRet = FOnSCCCommandCompleteRetVal<void>;
+using FOnSCCCommandComplete = TDelegate<void(const FSCCommand&)>;
 
 class ISTSourceControlService : public ISubmitToolService
 {
@@ -102,7 +104,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) = 0;
 
-	virtual UE::Tasks::TTask<FSCCResultNoRet> DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers) = 0;
+	virtual UE::Tasks::TTask<bool> DownloadFile(const FString& InFilepath, FSharedBuffer& OutFileBuffer) = 0;
 
 	virtual bool IsAvailable() const = 0;
 
@@ -115,48 +117,38 @@ public:
 
 	virtual TSharedPtr<FUserData> GetUserDataFromCache(const FString& Username) const = 0;
 
-	virtual TArray<FSCCStream*> GetClientStreams() const = 0;
+	virtual const TArray<FSCCStream*>& GetClientStreams() const = 0;
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) = 0;
 	virtual const FString GetRootStreamName() = 0;
 	virtual const FString GetCurrentStreamName() = 0;
-	virtual const size_t GetDepotStreamLength(const FString& InDepotName) = 0;
+	virtual int32 GetDepotStreamDepth(const FString& InDepotName) = 0;
 	virtual const FAuthTicket& GetAuthTicket() = 0;
 	virtual bool IsBusy() const = 0;
 
-	template<typename T>
-	UE::Tasks::TTask<FSCCResultRetVal<T>> RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FOnSCCCommandCompleteRetVal<T> InCompleteCallback, TArray<FSharedBuffer>* OutData = nullptr)
+	UE::Tasks::TTask<bool> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback)
 	{
-		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InCommand, InAdditionalArgs, InCompleteCallback, OutData] {
-			FSCCRecordSet ResultValues;
-			FSourceControlResultInfo ResultInfo;
+		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
+		UE::Tasks::TTask<bool> CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
+		{
+			Command->bSuccess = RunCommandInternal(*Command);
+			return Command->bSuccess;
+		});
 
-			bool bResult = RunCommandInternal(InCommand, InAdditionalArgs, ResultValues, ResultInfo, OutData);
-
-			TSharedPtr<T> UserTypeResult;
-
-			if (InCompleteCallback.IsBound())
+		// launch a dependent task to run the callback on the GT
+		if (InCompleteCallback.IsBound())
+		{
+			return UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
 			{
-				if constexpr (!std::is_same<T, void>::value)
-				{
-					UserTypeResult = MakeShared<T>(InCompleteCallback.Execute(bResult, ResultValues, ResultInfo));
-				}
-				else
-				{
-					InCompleteCallback.Execute(bResult, ResultValues, ResultInfo);
-				}
-			}
-
-			return FSCCResultRetVal<T>(bResult, MoveTemp(UserTypeResult));
-			});
-	};
-
-	UE::Tasks::TTask<FSCCResultNoRet> RunCommand(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<FSharedBuffer>* OutData = nullptr)
-	{
-		return RunCommand<void>(InCommand, InAdditionalArgs, nullptr, OutData);
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("RunP4Command_%s_Callback"), *Command->Command));
+				InCompleteCallback.Execute(*Command);
+				return Command->bSuccess;
+			}, CommandTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		}
+		return CommandTask;
 	}
 
 protected:
-	virtual bool RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData = nullptr) = 0;
+	virtual bool RunCommandInternal(FSCCommand& InCommand) = 0;
 
 };
 

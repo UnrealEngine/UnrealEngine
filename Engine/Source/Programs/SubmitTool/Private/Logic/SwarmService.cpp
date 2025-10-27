@@ -27,11 +27,6 @@ FSwarmService::FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvi
 
 void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 {
-	if (!bCanConnect)
-	{
-		return;
-	}
-
 	FString Changelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
 
 	if (Changelist.IsEmpty())
@@ -93,16 +88,11 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
 {
-	if(!bCanConnect)
-	{
-		OnComplete.ExecuteIfBound(false, FString());
-		return;
-	}
-
 	FString Changelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
 
-	if(Changelist.IsEmpty())
+	if (Changelist.IsEmpty())
 	{
+		OnComplete.ExecuteIfBound(false, FString());
 		return;
 	}
 
@@ -226,7 +216,7 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 
 void FSwarmService::UpdateReviewDescription(const TDelegate<void(bool)>& OnComplete, const FString& InDescription)
 {
-	if(!bCanConnect || !Review.IsValid())
+	if (!Review.IsValid())
 	{
 		UE_LOG(LogSubmitTool, Warning, TEXT("Tried to update swarm review but Swarm API is not available or there is no review for this CL"));
 		OnComplete.ExecuteIfBound(false);
@@ -296,12 +286,15 @@ void FSwarmService::UpdateReviewDescription(const TDelegate<void(bool)>& OnCompl
 void FSwarmService::LaunchGetSwarmURLTask()
 {
 	GetSwarmURLTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" },
-		FOnSCCCommandCompleteNoRet::CreateLambda(
-		[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+		FOnSCCCommandComplete::CreateLambda(
+		[this](const FSCCommand& Cmd)
 		{
-			if(bSuccess && InResultValues.Num() > 0 && InResultValues[0].Contains(TEXT("value")))
+			if (Cmd.bSuccess && Cmd.Values.Num() > 0)
 			{
-				SwarmURL = InResultValues[0][TEXT("value")];
+				if (const FString* Value = Cmd.Values[0].Find(TEXT("value")))
+				{
+					SwarmURL = *Value;
+				}
 			}
 		}));
 }
