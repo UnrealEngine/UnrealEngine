@@ -542,8 +542,10 @@ namespace UnrealBuildTool
 					string FilePath = Tokens[TokenIdx];
 					if (!Path.IsPathFullyQualified(FilePath))
 					{
-						if (CurrentDir == string.Empty)
+						if (CurrentDir.Length == 0)
+						{
 							CurrentDir = Directory.GetCurrentDirectory(); // Get current directory has crazy contention. So we only want to call it once
+						}
 						FilePath = Path.Combine(CurrentDir, FilePath);
 					}
 					NewDependencyFiles.Add(FileItem.GetItemByPath(FilePath));

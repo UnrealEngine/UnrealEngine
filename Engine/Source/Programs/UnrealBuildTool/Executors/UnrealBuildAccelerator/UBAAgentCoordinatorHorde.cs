@@ -833,7 +833,7 @@ namespace UnrealBuildTool
 			if (_hordeConfig.HordeServer != null)
 			{
 				link = $"{_hordeConfig.HordeServer!.TrimEnd('/')}/agents";
-				if (_hordeConfig.HordePool != string.Empty)
+				if (!string.IsNullOrEmpty(_hordeConfig.HordePool))
 				{
 					link += $"?agent={_hordeConfig.HordePool}";
 				}

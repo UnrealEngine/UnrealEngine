@@ -1008,7 +1008,7 @@ namespace UnrealBuildTool
 					//   - when no destinations were supplied
 					//   - when trying to build iOS app to run on local mac 
 					//   - when using manual codesigning because the main use of this is to update provisioning information (reducing potential for issues)
-					if (Platform == UnrealTargetPlatform.Mac || DestinationIds == null || DestinationIds.Count == 0 || DestinationIds[0] == "" || DestinationIds[0].Contains(AppleToolChainSettings.LocalMacUUID) || !bUseAutomaticCodeSigning)
+					if (Platform == UnrealTargetPlatform.Mac || DestinationIds == null || DestinationIds.Count == 0 || DestinationIds[0].Length == 0 || DestinationIds[0].Contains(AppleToolChainSettings.LocalMacUUID) || !bUseAutomaticCodeSigning)
 					{
 						DestinationParam = $"-destination generic/platform=\"{AppleExports.GetDestinationPlatform(Platform, Architectures)}\"";
 					}

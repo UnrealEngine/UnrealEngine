@@ -488,7 +488,7 @@ namespace UnrealBuildTool
 				if (partition == null)
 				{
 					FileReference location;
-					if (filterPath != string.Empty)
+					if (filterPath.Length != 0)
 					{
 						location = FileReference.Combine(rootPath, "Intermediate", "Build", filterPath, "FileHashCache.bin");
 					}
@@ -525,7 +525,7 @@ namespace UnrealBuildTool
 			int index = fullName.IndexOf(Intermediate, FileReference.Comparison);
 			if (index == -1)
 			{
-				if (_roots.Count == 1 && _roots[0].root.FullName == string.Empty) // MountAll
+				if (_roots.Count == 1 && _roots[0].root.FullName.Length == 0) // MountAll
 				{
 					return _roots[0].Item2[0].partition;
 				}
