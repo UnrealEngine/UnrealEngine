@@ -84,6 +84,7 @@ private:
 		FRHIUniformBuffer* ViewUniformBuffer = nullptr;
 		FRayTracingGeometry* Geometry = nullptr;
 		int32 SegmentOffset = -1;
+		float Priority = 0.0;
 	};
 
 	void AddDispatchCommands(FRHICommandListBase& RHICmdList,
