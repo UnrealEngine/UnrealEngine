@@ -137,6 +137,59 @@ TArray<FString> UMetaHumanInterchangeDnaTranslator::GetSupportedFormats() const
 	return DnaExtensions;
 }
 
+
+FTransform UMetaHumanInterchangeDnaTranslator::GetFirstDNAJointTransform(TSharedPtr<IDNAReader> InDNAReader, const FTransform& InMissingJointsTransform) const
+{
+	// Transform for this joint in the DNA contains absolute values. But bones are constructed
+	// relative to previous joint positions. So a relative Spine_04 position can be calculated by 
+	// combining the hard coded values of Spine_03 to Pelvis x Inverse of Absolute position of Spine_04
+	// However rotation/translation values have to be mapped from DNA space to UE space for Spine_04
+	// Moreover, DNA could have different coordinate system, which is specified in DNA file itself.
+	
+	// TODO: Currently Y-Up for MetaHuman and Z-Up for FN DNAs.
+	// There should be a correct coordinate system mapping on DNA Reader side
+	// That maps Face-centric DNA data with specified coordinate system to UE space
+	// NOTE: There would still be a need to map X forward from UE to Y forward in SkelMesh editor
+
+	FTransform JointTransform = FTransform::Identity;
+	constexpr int32 InJointIndex = 0;
+	const FCoordinateSystem Coordinates = InDNAReader->GetCoordinateSystem();
+
+	// Remaped from original DNA file: X = -Y, Y = -Z, Z = X
+	FVector DNAReaderRotation = InDNAReader->GetNeutralJointRotation(InJointIndex);
+	// Remaped from original DNA file: X = X, Y = -Y, Z = Z
+	FVector DNAReaderTranslation = InDNAReader->GetNeutralJointTranslation(InJointIndex);
+	FRotator RotationDNA(DNAReaderRotation.X, DNAReaderRotation.Y, DNAReaderRotation.Z);
+
+	FTransform DNATransform = FTransform::Identity;
+	
+	if (Coordinates.YAxis == EDirection::Up)
+	{
+		// Original MetaHuman DNA
+		FVector FlippedTranslation = FVector(DNAReaderTranslation.X, DNAReaderTranslation.Z, -DNAReaderTranslation.Y);
+		FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
+		FQuat TransformRotation = YUpToZUpRotation * FQuat(RotationDNA);
+		DNATransform.SetRotation(TransformRotation);
+		DNATransform.SetTranslation(FlippedTranslation);
+
+	}
+	else if (Coordinates.ZAxis == EDirection::Up)
+	{
+		// FN style character DNA
+		DNATransform.SetRotation(FQuat(RotationDNA));
+		DNATransform.SetTranslation(DNAReaderTranslation);
+	}
+	else
+	{
+		UE_LOGFMT(InterchangeDNATranslator, Error, "Trying to import a DNA file with an unsupported Up orientation");
+	}
+
+	FTransform AbsoluteSpine3Inverse = InMissingJointsTransform.Inverse();
+	JointTransform = DNATransform * AbsoluteSpine3Inverse;
+
+	return JointTransform;
+}
+
 bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeContainer) const
 {
 	// Interchange handles the source file upload from the temporary DNA file.
@@ -355,7 +408,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 	// Next, Joint hierarchy needs to be attached to a "RootNode".
 	// NOTE: DNA hierarchy starts at spine04 joint, while Archetype skeleton is expected to have root->pelvis->spine01->spine02->spine03->...
 	// Total of 5 joints missing at the beginning of the hierarchy. These joints are added here.
-	FTransform CombinedMissingJointTransform;
+	FTransform CombinedMissingJointTransform = FTransform::Identity;
 	int32 JointCount = DNAReader->GetJointCount();
 	FString JointRoot = MeshNodeUid;
 	if (JointCount > 0 && UE::MetaHuman::DNAMissingJoints.Num()> 0 && DNAReader->GetJointName(0) != UE::MetaHuman::DNAMissingJoints[0])
@@ -402,23 +455,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			}
 			else
 			{
-				// Root node here means Spine_04 as that's the first node in the DNA
-				// Transform for this node in the DNA contains absolute values. But bones are constructed
-				// relative to previous joint positions.So a relative Spine_04 position can be calculated by 
-				// combining the hard coded values of Spine_03 to Pelvis x Inverse of Absolute position of Spine_04
-				// However rotation/translation values have to be mapped from DNA space to UE space for Spine_04
-				// Taking into account the 90 degree rotation, in addition to DNAReader mapping
-
-				FVector FlippedTranslation = FVector(JointTranslation.X, JointTranslation.Z, -JointTranslation.Y);
-				FRotator RotationDNA(JointRotationVector.X, JointRotationVector.Y, JointRotationVector.Z);
-				FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
-				FQuat TransformRotation = YUpToZUpRotation * FQuat(RotationDNA);
-
-				DNATransform.SetRotation(TransformRotation);
-				DNATransform.SetTranslation(FlippedTranslation);
-
-				FTransform AbsoluteSpine3Inverse = CombinedMissingJointTransform.Inverse();
-				FTransform LocalTransform = DNATransform * AbsoluteSpine3Inverse;
+				FTransform LocalTransform = GetFirstDNAJointTransform(DNAReader, CombinedMissingJointTransform);
 
 				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
 				JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform, bResetCache);
@@ -466,7 +503,7 @@ FString UMetaHumanInterchangeDnaTranslator::GetJointHierarchyName(TSharedPtr<IDN
 
 FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform) const
 {
-	FString Heirarchy = "";
+	FString Hierarchy = "";
 	FString LastNodeId = InLastNodeId;
 	TMap<FString, FTransform> MissingTransforms;
 
@@ -505,9 +542,9 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 
 	for (const FString& MissingJoint : UE::MetaHuman::DNAMissingJoints)
 	{
-		Heirarchy = Heirarchy.IsEmpty() ? MissingJoint : Heirarchy + "." + MissingJoint;
+		Hierarchy = Hierarchy.IsEmpty() ? MissingJoint : Hierarchy + "." + MissingJoint;
 		UInterchangeSceneNode* JointNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
-		NodeContainer.SetupNode(JointNode, Heirarchy, MissingJoint, EInterchangeNodeContainerType::TranslatedScene, LastNodeId);
+		NodeContainer.SetupNode(JointNode, Hierarchy, MissingJoint, EInterchangeNodeContainerType::TranslatedScene, LastNodeId);
 
 		JointNode->SetDisplayLabel(MissingJoint);
 		JointNode->SetCustomLocalTransform(&NodeContainer, FTransform::Identity);
@@ -515,7 +552,7 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 		//Add the joint specialized type
 		JointNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
 
-		LastNodeId = Heirarchy;
+		LastNodeId = Hierarchy;
 		FTransform DNATransform = FTransform::Identity;
 
 		if (MissingTransforms.Contains(MissingJoint))
@@ -658,6 +695,7 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 
 	// Create vertices and initialize positions
 
+	const FCoordinateSystem DNACoordinates = InDNAReader.GetCoordinateSystem();
 	TVertexAttributesRef<FVector3f> MeshPositions = Attributes.GetVertexPositions();
 	OutMeshDescription.ReserveNewVertices(VertexIndexMapping.Num());
 	for (int32 ObjVertexIndex : VertexIndexMapping)
@@ -666,7 +704,14 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 		if (MeshPositions.GetRawArray().IsValidIndex(VertexIndex))
 		{
 			FVector3f& Position = Attributes.GetVertexPositions()[VertexIndex];
-			Position = FVector3f(InDNAReader.GetVertexPosition(InMeshIndex, ObjVertexIndex));
+			FVector DNAReaderPosition = InDNAReader.GetVertexPosition(InMeshIndex, ObjVertexIndex);
+
+			Position = FVector3f(DNAReaderPosition);
+
+			if (InDNAReader.GetCoordinateSystem().ZAxis == EDirection::Up)
+			{
+				Position = FVector3f(DNAReaderPosition.X, -DNAReaderPosition.Z, DNAReaderPosition.Y);
+			}
 		}
 	}
 

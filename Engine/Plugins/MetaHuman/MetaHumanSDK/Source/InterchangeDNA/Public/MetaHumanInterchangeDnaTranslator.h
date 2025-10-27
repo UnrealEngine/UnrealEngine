@@ -34,7 +34,7 @@ public:
 	virtual FString GetPayloadType() const override { return TEXT("Mesh-PayloadContext"); }
 	
 	/** Populates mesh description attributes with  static mesh data from the DNA reader for specified mesh */
-	INTERCHANGEDNA_API static void PopulateStaticMeshDescription(FMeshDescription& OutMeshDescription, const IDNAReader& InDNAReader, const int32 InMeshIndex);	
+	INTERCHANGEDNA_API static void PopulateStaticMeshDescription(FMeshDescription& OutMeshDescription, const IDNAReader& InDNAReader, const int32 InMeshIndex);
 	
 #if WITH_ENGINE
 	virtual bool FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) override;
@@ -112,8 +112,16 @@ private:
 	TSharedPtr<IDNAReader> DNAReader;
 	mutable TMap<FString, TSharedPtr<FDnaPayloadContextBase>> PayloadContexts;
 
+	/** Returns a relative transform (to hard-coded joints) for the first joint in the DNA file */
+	UE_API FTransform GetFirstDNAJointTransform(TSharedPtr<IDNAReader> InDNAReader, const FTransform& InMissingJointsTransform) const;
+
+	/** Returns a string containing joint heirarchy as expected by the Interchange system */
 	UE_API FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
+
+	/** Add the hard-coded joints that are missing in the DNA file but is expected by the import */
 	UE_API FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform) const;
+
+	/** A helper function to do sanity checks and further call Fetch payload data on PayloadContexts */
 	UE_API bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) const;
 
 	static UE_API const TArray<FString> DNAMissingJoints;
