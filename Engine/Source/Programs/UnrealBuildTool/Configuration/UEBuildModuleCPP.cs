@@ -1020,7 +1020,7 @@ namespace UnrealBuildTool
 				LinkInputFiles.AddRange(Output.ObjectFiles);
 
 				// and add the .h's as compile dependencies to make sure they are generated before we compile
-				IEnumerable<FileItem> HeaderFiles = Output.GeneratedHeaderFiles;
+				IReadOnlyList<FileItem> HeaderFiles = Output.GeneratedHeaderFiles;
 
 				// every cpp file in the module will depend on this header, because any file could need it (this means heavy swift
 				// changes will require rebuilding the whole module a lot)
@@ -1028,11 +1028,11 @@ namespace UnrealBuildTool
 				// both used when compiling files that may need the headers
 				ModuleCompileEnvironment.AdditionalPrerequisites.AddRange(HeaderFiles);
 				CppCompileEnvironment.AdditionalPrerequisites.AddRange(HeaderFiles);
-				if (HeaderFiles.Count() > 0)
+				if (HeaderFiles.Count > 0)
 				{
 					// @todo: this could have different per-arch headers- should be rare but possible
-					ModuleCompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
-					CppCompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
+					ModuleCompileEnvironment.UserIncludePaths.Add(HeaderFiles[0].Location.Directory);
+					CppCompileEnvironment.UserIncludePaths.Add(HeaderFiles[0].Location.Directory);
 				}
 			}
 

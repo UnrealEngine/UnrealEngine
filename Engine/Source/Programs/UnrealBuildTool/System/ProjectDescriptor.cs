@@ -252,16 +252,16 @@ namespace UnrealBuildTool
 			}
 
 			// find any uproject file, in case the name doesn't match
-			IEnumerable<FileReference> FoundProjects = DirectoryReference.EnumerateFiles(DirectoryName, "*.uproject", SearchOption.TopDirectoryOnly);
-			if (FoundProjects.Count() == 0)
+			List<FileReference> FoundProjects = [.. DirectoryReference.EnumerateFiles(DirectoryName, "*.uproject", SearchOption.TopDirectoryOnly)];
+			if (FoundProjects.Count == 0)
 			{
 				throw new FileNotFoundException($"Unable to find a .uproject file in {DirectoryName}");
 			}
-			if (FoundProjects.Count() > 1)
+			if (FoundProjects.Count > 1)
 			{
-				Log.TraceWarningOnce("Found multiple uproject files in {0}, choosing {1}", DirectoryName, FoundProjects.First().GetFileName());
+				Log.TraceWarningOnce("Found multiple uproject files in {0}, choosing {1}", DirectoryName, FoundProjects[0].GetFileName());
 			}
-			return ProjectDescriptor.FromFile(FoundProjects.First());
+			return ProjectDescriptor.FromFile(FoundProjects[0]);
 		}
 
 		/// <summary>

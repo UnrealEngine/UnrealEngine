@@ -380,7 +380,7 @@ namespace UnrealBuildTool
 
 		private static bool IsRestrictedPath(string ModuleDirectory)
 		{
-			return ModuleDirectory.Split(new char[] { '/', '\\' }).Intersect(RestrictedFoldersNonPlatform).Count() > 0;
+			return ModuleDirectory.Split(new char[] { '/', '\\' }).Intersect(RestrictedFoldersNonPlatform).Any();
 		}
 
 		private static string TryGetBinariesPath(string ModuleDirectory)
