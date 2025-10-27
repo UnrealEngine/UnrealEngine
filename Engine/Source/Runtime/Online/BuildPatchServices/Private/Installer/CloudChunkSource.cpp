@@ -1202,7 +1202,8 @@ namespace BuildPatchServices
 
 					if (!Result)
 					{
-						// The header or chunk data was bad.				
+						// The header or chunk data was bad.
+						UE_LOG(LogCloudChunkSource, Error, TEXT("Failed to ValidateAndRead chunk %s, download size %d"), *WriteToString<64>(Read->DataId), DownloadedData.Num());
 						Read->CompleteFn.Execute(Read->DataId, false, true, Read->UserPtr);
 						delete Read;
 					}
@@ -1389,6 +1390,7 @@ namespace BuildPatchServices
 			Read->ExpectedSize = ManifestSet->GetDownloadSize(Read->DataId);
 			Read->SecondsAtRequested = FStatsCollector::GetSeconds();
 			Read->UrlUsed = ChunkUriRequest.CloudDirectory / ChunkUriRequest.RelativePath;
+			UE_LOG(LogCloudChunkSource, VeryVerbose, TEXT("Downloading: %s"), *Read->UrlUsed);
 
 			InFlightURLRequests.Add(Read->ReadId, Read);
 			bool bMessageSent = MessagePump->SendRequest(ChunkUriRequest, [this, ReadId = Read->ReadId](FChunkUriResponse Response)
