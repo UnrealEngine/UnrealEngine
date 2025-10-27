@@ -33,6 +33,7 @@ protected:
 
 protected:
 	TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
+	FPCGPackedCustomData CustomPrimitiveData;
 
 	TArray<FWeakFastGeoComponent> Components;
 	TArray<int32> InstanceCounts;

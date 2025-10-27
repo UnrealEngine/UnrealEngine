@@ -170,7 +170,8 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 							ISMC->GetOwner() == InTargetActor &&
 							ISMC->NumCustomDataFloats == InParams.NumCustomDataFloats &&
 							Resource->GetDescriptor() == Descriptor &&
-							ISMC->HasAnyFlags(RF_Transient) == InParams.bTransient)
+							ISMC->HasAnyFlags(RF_Transient) == InParams.bTransient &&
+							Algo::Compare(ISMC->GetDefaultCustomPrimitiveData().Data, InParams.CustomPrimitiveData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS); }))
 						{
 							MatchingResource = Resource;
 						}
@@ -230,7 +231,15 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	{
 		PCGLog::Component::LogComponentAttachmentFailedWarning(OptionalContext);
 	}
-	
+
+	if (InParams.CustomPrimitiveData.Num() > FCustomPrimitiveData::NumCustomPrimitiveDataFloats)
+	{
+		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGActorHelpers", "TooManyPrimitiveDataFloats", "Too many custom primitive data {0}, max is {1}. Will be truncated."),
+			InParams.CustomPrimitiveData.Num(), FCustomPrimitiveData::NumCustomPrimitiveDataFloats), OptionalContext);
+	}
+
+	ISMC->SetDefaultCustomPrimitiveDataFloatArray(0, InParams.CustomPrimitiveData);
+
 	// Implementation note: Because we've used the FISMComponentDescriptor here (Descriptor vs InParams.Descriptor) which takes care of the loading, we still need to apply tags manually.
 	AddTagsToComponent(ISMC);
 

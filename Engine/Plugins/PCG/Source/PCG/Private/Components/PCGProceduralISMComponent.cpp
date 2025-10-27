@@ -17,11 +17,12 @@
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
 #include "StaticMeshSceneProxyDesc.h"
+#include "Algo/Compare.h"
 #include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProceduralISMComponent)
 
-UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, const FPCGProceduralISMCBuilderParameters& InParams, FPCGContext* OptionalContext)
+UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
 {
 	check(InTargetActor && InSourceComponent);
 
@@ -33,7 +34,7 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC);
 
-	FPCGProceduralISMComponentDescriptor Descriptor = InParams.Descriptor;
+	FPCGProceduralISMComponentDescriptor& Descriptor = InParams.Descriptor;
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC::FindMatchingMISMC);
@@ -58,7 +59,8 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 				{
 					if (IsValid(ISMC) &&
 						ISMC->GetOwner() == InTargetActor &&
-						Resource->GetDescriptor() == Descriptor)
+						Resource->GetDescriptor() == Descriptor &&
+						Algo::Compare(ISMC->GetDefaultCustomPrimitiveData().Data, InParams.CustomPrimitiveData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS); }))
 					{
 						MatchingResource = Resource;
 					}
@@ -97,10 +99,12 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 		PCGLog::Component::LogComponentAttachmentFailedWarning(OptionalContext);
 	}
 
+	ISMC->SetCustomPrimitiveDataFloatArray(0, InParams.CustomPrimitiveData);
+
 	// Create managed resource on source component
 	UPCGManagedProceduralISMComponent* Resource = NewObject<UPCGManagedProceduralISMComponent>(InSourceComponent);
 	Resource->SetComponent(ISMC);
-	Resource->SetDescriptor(Descriptor);
+	Resource->SetDescriptor(MoveTemp(Descriptor));
 	if (InTargetActor->GetRootComponent())
 	{
 		Resource->SetRootLocation(InTargetActor->GetRootComponent()->GetComponentLocation());
@@ -512,6 +516,11 @@ void UPCGManagedProceduralISMComponent::PostLoad()
 void UPCGManagedProceduralISMComponent::SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor)
 {
 	Descriptor = InDescriptor;
+}
+
+void UPCGManagedProceduralISMComponent::SetDescriptor(FPCGProceduralISMComponentDescriptor&& InDescriptor)
+{
+	Descriptor = MoveTemp(InDescriptor);
 }
 
 bool UPCGManagedProceduralISMComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)

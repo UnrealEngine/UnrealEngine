@@ -18,6 +18,11 @@ class UPCGSpatialData;
 struct FPCGContext;
 class UStaticMesh;
 
+namespace PCGStaticMeshSpawner
+{
+	static constexpr FLazyName PrimitiveTablePinLabel = "PrimitiveTable";
+}
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
 class UPCGStaticMeshSpawnerSettings : public UPCGSettings
 {

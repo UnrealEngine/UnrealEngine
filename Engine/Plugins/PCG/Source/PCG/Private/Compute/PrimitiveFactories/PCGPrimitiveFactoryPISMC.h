@@ -27,6 +27,7 @@ public:
 
 protected:
 	TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
+	FPCGPackedCustomData CustomPrimitiveData;
 	AActor* TargetActor = nullptr;
 
 	int32 NumPrimitivesProcessed = 0;

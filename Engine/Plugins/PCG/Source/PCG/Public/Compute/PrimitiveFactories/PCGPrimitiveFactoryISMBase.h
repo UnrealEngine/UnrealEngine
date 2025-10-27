@@ -4,7 +4,7 @@
 
 #include "Compute/PrimitiveFactories/IPCGRuntimePrimitiveFactory.h"
 
-#include "UObject/WeakObjectPtr.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 
 class AActor;
 struct FPCGContext;
@@ -16,6 +16,7 @@ public:
 	struct FParameters
 	{
 		TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
+		FPCGPackedCustomData CustomPrimitiveData;
 		AActor* TargetActor = nullptr; // Optional, unless creating actor primitive components.
 	};
 

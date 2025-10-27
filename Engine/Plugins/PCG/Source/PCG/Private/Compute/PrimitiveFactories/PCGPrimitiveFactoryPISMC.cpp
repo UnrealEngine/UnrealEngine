@@ -45,7 +45,8 @@ bool FPCGPrimitiveFactoryPISMC::IsRenderStateCreated() const
 
 void FPCGPrimitiveFactoryPISMC::Initialize(FParameters&& InParameters)
 {
-	Descriptors = InParameters.Descriptors;
+	Descriptors = MoveTemp(InParameters.Descriptors);
+	CustomPrimitiveData = MoveTemp(InParameters.CustomPrimitiveData);
 	TargetActor = InParameters.TargetActor;
 }
 
@@ -62,24 +63,29 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 		return true;
 	}
 
-	FPCGProceduralISMCBuilderParameters Params;
-	Params.bAllowDescriptorChanges = false;
-
 	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 
 	while (NumPrimitivesProcessed < NumToCreate)
 	{
-		const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[NumPrimitivesProcessed];
+		FPCGProceduralISMComponentDescriptor& Desc = Descriptors[NumPrimitivesProcessed];
 
-		Params.Descriptor = Desc;
+		const int32 PrimNumInstances = Desc.NumInstances;
+		FBox BoundingBox = Desc.StaticMesh.IsValid() ? Desc.StaticMesh->GetBoundingBox() : FBox{};
 
-		UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, SourceComponent, /*InSettingsUID=*/0, Params);
+		FPCGProceduralISMCBuilderParameters Params =
+		{
+			.Descriptor = MoveTemp(Desc),
+			.CustomPrimitiveData = CustomPrimitiveData.GetViewForIndex(NumPrimitivesProcessed),
+			.bAllowDescriptorChanges = false,
+		};
+		
+		UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, SourceComponent, /*InSettingsUID=*/0, MoveTemp(Params));
 
 		if (ManagedComponent)
 		{
 			Components.Add(ManagedComponent->GetComponent());
-			NumInstances.Add(Desc.NumInstances);
-			MeshBounds.Add(Desc.StaticMesh->GetBoundingBox());
+			NumInstances.Add(PrimNumInstances);
+			MeshBounds.Add(MoveTemp(BoundingBox));
 		}
 
 		++NumPrimitivesProcessed;

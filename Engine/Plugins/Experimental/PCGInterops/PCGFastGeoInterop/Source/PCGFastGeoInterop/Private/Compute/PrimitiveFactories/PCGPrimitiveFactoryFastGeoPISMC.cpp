@@ -71,7 +71,8 @@ int32 FPCGPrimitiveFactoryFastGeoPISMC::GetNumInstances(int32 InPrimitiveIndex) 
 
 void FPCGPrimitiveFactoryFastGeoPISMC::Initialize(FParameters&& InParameters)
 {
-	Descriptors = InParameters.Descriptors;
+	Descriptors = MoveTemp(InParameters.Descriptors);
+	CustomPrimitiveData = MoveTemp(InParameters.CustomPrimitiveData);
 }
 
 bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
@@ -113,6 +114,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 
 		FFastGeoProceduralISMComponent& FastGeoComponent = static_cast<FFastGeoProceduralISMComponent&>(ComponentCluster->AddComponent(FFastGeoProceduralISMComponent::Type));
 		FastGeoComponent.InitializeFromComponentDescriptor(Desc);
+		FastGeoComponent.SetCustomPrimitiveData(CustomPrimitiveData.GetViewForIndex(DescIndex));
 
 		MeshBounds[DescIndex] = Desc.StaticMesh->GetBoundingBox();
 	}

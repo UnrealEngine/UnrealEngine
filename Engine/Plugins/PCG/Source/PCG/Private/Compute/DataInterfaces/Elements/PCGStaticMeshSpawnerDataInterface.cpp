@@ -554,6 +554,7 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	bRegisteredPrimitives = false;
 	bStaticMeshesLoaded = false;
 	LoadHandle.Reset();
+	CustomPrimitiveData.Reset();
 }
 
 void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding)
@@ -763,12 +764,14 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		FPCGMeshMaterialOverrideHelper MaterialOverrideHelper;
 		MaterialOverrideHelper.Initialize(*InContext, /*bInByAttributeOverride=*/true, SelectorPrimitiveData->MaterialOverrideAttributes, PrimitiveMetadata);
 
+		SelectorPrimitiveData->PackCustomPrimitiveData(PrimitiveData, PrimitiveIdToInstanceCount.Num(), CustomPrimitiveData, InContext);
+
 		const int32 NumPrimitiveDataElements = PrimitiveMetadata->GetItemCountForChild();
 
 		PrimitiveDescriptors.Reserve(PrimitiveIdToInstanceCount.Num());
 		PrimitiveIds.Reserve(PrimitiveIdToInstanceCount.Num());
 		PrimitiveStringKeys.Reserve(PrimitiveIdToInstanceCount.Num());
-
+		
 		for (const TPair<int32, uint32>& PrimitiveIdAndInstanceCount : PrimitiveIdToInstanceCount)
 		{
 			if (PrimitiveIdAndInstanceCount.Value == 0)
@@ -972,7 +975,8 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		Primitives->PrimitiveFactory = Factory;
 
 		IPCGPrimitiveFactoryISMBase::FParameters Params;
-		Params.Descriptors = PrimitiveDescriptors;
+		Params.Descriptors = MoveTemp(PrimitiveDescriptors);
+		Params.CustomPrimitiveData = MoveTemp(CustomPrimitiveData);
 		Params.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
 
 		Factory->Initialize(MoveTemp(Params));

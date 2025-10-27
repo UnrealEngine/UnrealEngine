@@ -13,6 +13,7 @@
 class UPCGBasePointData;
 class UPCGStaticMeshSpawnerSettings;
 struct FPCGMeshInstanceList;
+struct FPCGPackedCustomData;
 struct FPCGStaticMeshSpawnerContext;
 
 /** Selector type that uses a table of primitive data (one row per primitive) and expects a table row index on the input points. */
@@ -28,6 +29,8 @@ public:
 		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const override;
+
+	void PackCustomPrimitiveData(const UPCGData* InputData, int32 NumInstances, FPCGPackedCustomData& OutCustomPrimitiveData, FPCGContext* OptionalContext = nullptr) const;
 
 public:
 	/** Base/default settings for the spawned primitive before overrides are applied. */
@@ -49,4 +52,7 @@ public:
 	/** Array of attributes in primitive data that drive properties on the spawned primitives. */
 	UPROPERTY(EditAnywhere, Category = "Primitive Setup")
 	TArray<FPCGObjectPropertyOverrideDescription> PrimitiveOverrideAttributes;
+
+	UPROPERTY(EditAnywhere, Category = "Primitive Setup")
+	TArray<FPCGAttributePropertyInputSelector> CustomPrimitiveDataAttributes;
 };

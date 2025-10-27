@@ -43,11 +43,6 @@ static TAutoConsoleVariable<bool> CVarUseRawDataForAnalysis(
 	ECVF_ReadOnly // Structural change, could flush graph compilation cache, but trickier to flush compute graph instance pool in UPCGGraph currently.
 	);
 
-namespace PCGStaticMeshSpawner
-{
-	static const FName PrimitiveTablePinLabel = TEXT("PrimitiveTable");
-}
-
 UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
 	MeshSelectorType = UPCGMeshSelectorWeighted::StaticClass();
@@ -254,6 +249,15 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 
 	// perform mesh selection
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	TArray<FPCGTaggedData> PrimitiveTableInputs = Context->InputData.GetInputsByPin(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+
+	if (PrimitiveTableInputs.Num() > 1)
+	{
+		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGStaticMeshSpawner::PrimitiveTablePinLabel, Context);
+	}
+
+	const FPCGTaggedData* PrimitiveTableInput = !PrimitiveTableInputs.IsEmpty() ? &PrimitiveTableInputs[0] : nullptr;
+
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	while(Context->CurrentInputIndex < Inputs.Num())
@@ -300,6 +304,11 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 				{
 					FPCGDataCollection SubCollection;
 					SubCollection.TaggedData.Add(Input);
+					if (PrimitiveTableInput)
+					{
+						SubCollection.TaggedData.Add(*PrimitiveTableInput);
+					}
+
 					SubCollection.ComputeCrcs(ShouldComputeFullOutputDataCrc(Context));
 
 					GetDependenciesCrc(FPCGGetDependenciesCrcParams(&SubCollection, Settings, Context->ExecutionSource.Get()), DataCrc);
@@ -607,6 +616,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 	FPCGISMComponentBuilderParams Params;
 	Params.Descriptor = InstanceList.Descriptor;
 	Params.NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
+	Params.CustomPrimitiveData = MakeConstArrayView(InstanceList.CustomPrimitiveData);
 
 	// If the root actor we're binding to is movable, then the ISMC should be movable by default
 	if (USceneComponent* SceneComponent = TargetActor->GetRootComponent())

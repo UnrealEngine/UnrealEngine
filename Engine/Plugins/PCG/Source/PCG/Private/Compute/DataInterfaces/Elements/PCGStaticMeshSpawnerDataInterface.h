@@ -6,6 +6,7 @@
 #include "ComputeFramework/ComputeDataProvider.h"
 
 #include "Components/PCGProceduralISMComponentDescriptor.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 
 #include "PCGStaticMeshSpawnerDataInterface.generated.h"
 
@@ -88,6 +89,8 @@ public:
 	bool bPrimitiveDescriptorsCreated = false;
 
 	TArray<FPCGProceduralISMComponentDescriptor> PrimitiveDescriptors;
+
+	FPCGPackedCustomData CustomPrimitiveData;
 
 	uint32 CustomFloatCount = 0;
 

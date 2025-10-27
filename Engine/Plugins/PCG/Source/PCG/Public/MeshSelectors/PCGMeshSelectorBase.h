@@ -56,6 +56,9 @@ struct FPCGMeshInstanceList
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TArray<int32> InstancesIndices;
 
+	UPROPERTY()
+	TArray<float> CustomPrimitiveData;
+
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "Use PointData + InstanceIndices instead.")
 	UPROPERTY(meta = (DeprecatedProperty))

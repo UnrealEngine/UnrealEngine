@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCrc.h"
+#include "Algo/Compare.h"
 #include "Elements/PCGSplineMeshParams.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
 #include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
@@ -56,6 +57,7 @@ struct FPCGISMComponentBuilderParams
 
 	FPCGSoftISMComponentDescriptor Descriptor;
 	int32 NumCustomDataFloats = 0;
+	TConstArrayView<float> CustomPrimitiveData;
 	FPCGCrc SettingsCrc;
 	FPCGCrc DataCrc;
 	bool bAllowDescriptorChanges = true;
@@ -70,10 +72,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	friend inline uint32 GetTypeHash(const FPCGISMComponentBuilderParams& Key)
 	{
-		return HashCombine(HashCombine(GetTypeHash(Key.Descriptor), 1 + Key.NumCustomDataFloats), (Key.bAllowDescriptorChanges ? 2 : 1));
+		uint32 Result = GetTypeHash(Key.Descriptor);
+		Result = HashCombine(Result, 1 + Key.NumCustomDataFloats);
+		Result = HashCombine(Result, (Key.bAllowDescriptorChanges ? 2 : 1));
+		Result = GetArrayHash(Key.CustomPrimitiveData.GetData(), Key.CustomPrimitiveData.Num(), Result);
+
+		return Result;
 	}
 
-	inline bool operator==(const FPCGISMComponentBuilderParams& Other) const { return Descriptor == Other.Descriptor && NumCustomDataFloats == Other.NumCustomDataFloats && bAllowDescriptorChanges == Other.bAllowDescriptorChanges; }
+	inline bool operator==(const FPCGISMComponentBuilderParams& Other) const
+	{
+		return Descriptor == Other.Descriptor
+			&& NumCustomDataFloats == Other.NumCustomDataFloats
+			&& bAllowDescriptorChanges == Other.bAllowDescriptorChanges
+			&& Algo::Compare(CustomPrimitiveData, Other.CustomPrimitiveData);
+	}
 };
 
 struct FPCGSkinnedMeshComponentBuilderParams

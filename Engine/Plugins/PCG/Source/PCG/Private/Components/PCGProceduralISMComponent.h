@@ -12,6 +12,7 @@
 #include "InstanceDataSceneProxy.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshSceneProxy.h"
+#include "Algo/Compare.h"
 #include "Misc/Guid.h"
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
@@ -184,12 +185,21 @@ struct FPCGProceduralISMCBuilderParameters
 {
 	friend inline uint32 GetTypeHash(const FPCGProceduralISMCBuilderParameters& Key)
 	{
-		return GetTypeHash(Key.Descriptor);
+		uint32 Hash = GetTypeHash(Key.Descriptor);
+		Hash = HashCombine(Hash, Key.bAllowDescriptorChanges ? 2 : 1);
+		Hash = GetArrayHash(Key.CustomPrimitiveData.GetData(), Key.CustomPrimitiveData.Num(), Hash);
+		return Hash;
 	}
 
-	inline bool operator==(const FPCGProceduralISMCBuilderParameters& Other) const { return Descriptor == Other.Descriptor && bAllowDescriptorChanges == Other.bAllowDescriptorChanges; }
+	inline bool operator==(const FPCGProceduralISMCBuilderParameters& Other) const
+	{
+		return Descriptor == Other.Descriptor
+		&& bAllowDescriptorChanges == Other.bAllowDescriptorChanges
+		&& Algo::Compare(CustomPrimitiveData, Other.CustomPrimitiveData);
+	}
 
 	FPCGProceduralISMComponentDescriptor Descriptor;
+	TConstArrayView<float> CustomPrimitiveData;
 
 	bool bAllowDescriptorChanges = true;
 };
@@ -219,6 +229,8 @@ public:
 	UE_API void SetComponent(UPCGProceduralISMComponent* InComponent);
 
 	UE_API void SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor);
+	UE_API void SetDescriptor(FPCGProceduralISMComponentDescriptor&& InDescriptor);
+	
 	const FPCGProceduralISMComponentDescriptor& GetDescriptor() const { return Descriptor; }
 
 	UE_API void SetRootLocation(const FVector& InRootLocation);
@@ -242,7 +254,7 @@ protected:
 
 namespace PCGManagedProceduralISMComponent
 {
-	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, const FPCGProceduralISMCBuilderParameters& InParams, FPCGContext* OptionalContext = nullptr);
+	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext = nullptr);
 }
 
 #undef UE_API

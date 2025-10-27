@@ -608,6 +608,13 @@ void FFastGeoPrimitiveComponent::SetCollisionEnabled(bool bInCollisionEnabled)
 	SceneProxyDesc.bCollisionEnabled = bInCollisionEnabled;
 }
 
+void FFastGeoPrimitiveComponent::SetCustomPrimitiveData(TConstArrayView<float> InCustomPrimitiveData)
+{
+	// Make sure to clamp to the maximum number of values supported by custom primitive data.
+	CustomPrimitiveData.Data = InCustomPrimitiveData.Left(FMath::Min(InCustomPrimitiveData.Num(), FCustomPrimitiveData::NumCustomPrimitiveDataFloats));
+	MarkRenderStateDirty();
+}
+
 void FFastGeoPrimitiveComponent::InitializeDynamicProperties()
 {
 	Super::InitializeDynamicProperties();

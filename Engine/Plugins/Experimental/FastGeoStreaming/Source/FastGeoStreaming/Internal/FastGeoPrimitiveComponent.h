@@ -88,6 +88,7 @@ public:
 	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	bool IsPSOPrecaching() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
+	void SetCustomPrimitiveData(TConstArrayView<float> InCustomPrimitiveData);
 	void UpdateVisibility();
 	EComponentMobility::Type GetMobility() const;
 
