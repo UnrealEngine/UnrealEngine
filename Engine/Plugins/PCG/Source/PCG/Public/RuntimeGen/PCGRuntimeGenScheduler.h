@@ -22,6 +22,7 @@ class UPCGSubsystem;
 class UWorld;
 enum class ELevelStreamingState : uint8;
 enum class ELevelStreamingTargetState : uint8;
+enum class EPCGGraphParameterEvent;
 namespace PCGRuntimeGenSchedulerHelpers { struct FStatsOverlay; }
 
 namespace PCGRuntimeGenSchedulerHelpers
@@ -201,6 +202,15 @@ private:
 	/** Cleanup the remaining components that are not part of the GeneratedComponents */
 	void CleanupRemainingComponents(UPCGComponent* InOriginalComponent);
 
+	/** Cache VT priming infos found in graph params of the given component. */
+	void CacheVirtualTexturePrimingInfos(UPCGComponent* InOriginalComponent);
+
+#if WITH_EDITOR
+	void RegisterGraphParameterChangedEvent(UPCGComponent* InOriginalComponent);
+	void UnregisterGraphParameterChangedEvent(UPCGComponent* InOriginalComponent);
+	void OnGraphParametersChanged(UPCGGraphInterface* InGraph, EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName);
+#endif
+
 	/** Tracks the generated components managed by the RuntimeGenScheduler. For local components, this generation key will hold the original component.
 	* For non-partitioned components, the generation key should have unbounded grid size and (0, 0, 0) grid coordinates.
 	*/
@@ -260,6 +270,13 @@ private:
 
 	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
 	PCGRuntimeGenChangeDetection::FDetector ChangeDetector;
+
+#if WITH_EDITOR
+	TMap<TObjectKey<UPCGComponent>, FDelegateHandle> GraphParamChangedEventHandles;
+#endif
+
+	/** Maps original component to a cache of VT priming infos. */
+	TMap<TObjectKey<UPCGComponent>, TArray<FPCGVirtualTexturePrimingInfo>> CachedPrimingInfos;
 
 	friend struct PCGRuntimeGenSchedulerHelpers::FStatsOverlay;
 };
