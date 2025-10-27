@@ -707,7 +707,7 @@ namespace CSVStats
 						string destStatName = "__STAT__CUMULATIVE__" + tokenIndex.ToString();
 						StatSamples newStat = new StatSamples(destStatName, srcStat.samples.Count);
 						double total = 0.0;
-						for (int j = 1; j < srcStat.samples.Count; j++)
+						for (int j = 0; j < srcStat.samples.Count; j++)
 						{
 							total += srcStat.samples[j];
 							newStat.samples[j] = (float)total;
