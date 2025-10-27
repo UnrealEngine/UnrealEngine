@@ -47,6 +47,7 @@ VkShaderEXT FVulkanShaderObjectManager::CreateShaderObject(FVulkanShader& Vulkan
 	VulkanShader.GetEntryPoint(EntryPoint, 24);
 
 	TConstArrayView<VkDescriptorSetLayout> DescriptorSetLayout = Device.GetBindlessDescriptorManager()->GetDescriptorSetLayouts();
+	TConstArrayView<VkPushConstantRange> PushConstantRanges = Device.GetBindlessDescriptorManager()->GetPushConstantRanges();
 
 	VkShaderCreateInfoEXT ShaderCreateInfo = {
 		.sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_EXT,
@@ -60,22 +61,10 @@ VkShaderEXT FVulkanShaderObjectManager::CreateShaderObject(FVulkanShader& Vulkan
 		.pName = EntryPoint,
 		.setLayoutCount = (uint32)DescriptorSetLayout.Num(),
 		.pSetLayouts = DescriptorSetLayout.GetData(),
-		.pushConstantRangeCount = 0,
-		.pPushConstantRanges = nullptr,
+		.pushConstantRangeCount = (uint32)PushConstantRanges.Num(),
+		.pPushConstantRanges = PushConstantRanges.GetData(),
 		.pSpecializationInfo = nullptr
 	};
-
-	VkPushConstantRange PushConstants;
-	if (RHIGetStaticShaderBindingLayoutSupport(GMaxRHIShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
-	{
-		checkf(RHIGetStaticShaderBindingLayoutSupport(GMaxRHIShaderPlatform) == ERHIStaticShaderBindingLayoutSupport::RayTracingOnly,
-			TEXT("StaticShaderBindingLayoutSupport is currently only supported for ray gen shaders in Vulkan."));
-		PushConstants.offset = 0;
-		PushConstants.size = FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32);
-		PushConstants.stageFlags = VK_SHADER_STAGE_ALL;
-		ShaderCreateInfo.pushConstantRangeCount = 1;
-		ShaderCreateInfo.pPushConstantRanges = &PushConstants;
-	}
 
 	// :todo-jn: Task shaders never used at the moment
 	if (Stage == VK_SHADER_STAGE_MESH_BIT_EXT)

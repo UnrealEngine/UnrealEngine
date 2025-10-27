@@ -16,6 +16,14 @@ class FVulkanBuffer;
 class FVulkanBindlessDescriptorManager
 {
 public:
+
+	enum class EPushConstantRangeType : uint8
+	{
+		StaticUniformBuffers,
+
+		Count
+	};
+
 	FVulkanBindlessDescriptorManager(FVulkanDevice& InDevice);
 	~FVulkanBindlessDescriptorManager();
 
@@ -36,6 +44,11 @@ public:
 	TConstArrayView<VkDescriptorSetLayout> GetDescriptorSetLayouts() const
 	{
 		return BindlessDescriptorSetLayouts;
+	}
+
+	static TConstArrayView<VkPushConstantRange> GetPushConstantRanges()
+	{
+		return PushConstantRanges;
 	}
 
 	void BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages);
@@ -98,6 +111,7 @@ private:
 
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
 	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;
+	static const VkPushConstantRange PushConstantRanges[(uint8)EPushConstantRangeType::Count];
 
 	BindlessSetState& GetBindlessState(ERHIDescriptorType DescriptorType);
 	BindlessSetState& GetBindlessState(VkDescriptorType DescriptorType);

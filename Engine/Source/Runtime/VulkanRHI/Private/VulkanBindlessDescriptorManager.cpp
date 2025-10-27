@@ -209,6 +209,19 @@ static inline uint32 GetInitialDescriptorCount(VkDescriptorType DescriptorType)
 }
 
 
+const VkPushConstantRange FVulkanBindlessDescriptorManager::PushConstantRanges[(uint8)FVulkanBindlessDescriptorManager::EPushConstantRangeType::Count] =
+{
+	// StaticUniformBuffers
+	{
+		.stageFlags = VK_SHADER_STAGE_ALL,
+		.offset = 0,
+		.size = (FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32))
+	}
+
+	// NOTE: Vulkan Core has a 128byte minimum (256 for Vulkan 1.4)
+};
+
+
 static inline VkMemoryPropertyFlags GetDescriptorBufferMemoryType(FVulkanDevice& Device)
 {
 	if (Device.HasUnifiedMemory() || (FVulkanPlatform::SupportsDeviceLocalHostVisibleWithNoPenalty(Device.GetVendorId()) &&
@@ -630,19 +643,12 @@ void FVulkanBindlessDescriptorManager::Init()
 		ZeroVulkanStruct(PipelineLayoutCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
 		PipelineLayoutCreateInfo.setLayoutCount = BindlessDescriptorSetLayouts.Num();
 		PipelineLayoutCreateInfo.pSetLayouts = BindlessDescriptorSetLayouts.GetData();
+		PipelineLayoutCreateInfo.pushConstantRangeCount = UE_ARRAY_COUNT(PushConstantRanges);
+		PipelineLayoutCreateInfo.pPushConstantRanges = PushConstantRanges;
 
-		// Set the static uniform buffers with push constants (only enabled for ray tracing in DDPI, only used for RGS)
-		VkPushConstantRange PushConstants;
-		if (RHIGetStaticShaderBindingLayoutSupport(GMaxRHIShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
-		{
-			checkf(RHIGetStaticShaderBindingLayoutSupport(GMaxRHIShaderPlatform) == ERHIStaticShaderBindingLayoutSupport::RayTracingOnly,
-				TEXT("StaticShaderBindingLayoutSupport is currently only supported for ray gen shaders in Vulkan."));
-			PushConstants.offset = 0;
-			PushConstants.size = FRHIShaderBindingLayout::MaxUniformBufferEntries * sizeof(uint32);
-			PushConstants.stageFlags = VK_SHADER_STAGE_ALL;
-			PipelineLayoutCreateInfo.pushConstantRangeCount = 1;
-			PipelineLayoutCreateInfo.pPushConstantRanges = &PushConstants;
-		}
+		checkf((uint32)EPushConstantRangeType::Count == UE_ARRAY_COUNT(PushConstantRanges),
+			TEXT("Mismatch between expected push constant range count (%d) and provided array size (%d)"), 
+			(uint32)EPushConstantRangeType::Count, UE_ARRAY_COUNT(PushConstantRanges));
 
 		VERIFYVULKANRESULT(VulkanRHI::vkCreatePipelineLayout(DeviceHandle, &PipelineLayoutCreateInfo, VULKAN_CPU_ALLOCATOR, &BindlessPipelineLayout));
 		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_PIPELINE_LAYOUT, BindlessPipelineLayout, TEXT("BindlessPipelineLayout(SetCount=%d)"), VulkanBindless::MaxNumSets);
