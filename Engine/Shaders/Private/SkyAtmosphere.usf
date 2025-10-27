@@ -102,6 +102,8 @@
 
 #endif // SAMPLE_OPAQUE_SHADOW
 
+#define BlueNoise SkyAtmosphere.BlueNoise
+#include "BlueNoise.ush"
 
 #if (SAMPLE_CLOUD_SHADOW || SAMPLE_CLOUD_SKYAO)
 #include "VolumetricCloudCommon.ush" 
@@ -406,7 +408,11 @@ float SkyAtmosphereNoise(float2 UV)
 	//	return DEFAULT_SAMPLE_OFFSET;
 	//	return float(Rand3DPCG32(int3(UV.x, UV.y, S)).x) / 4294967296.0f;
 #if VIEWDATA_AVAILABLE && PER_PIXEL_NOISE
+#if 0 // Simple noise
 	return View.RealTimeReflectionCapture ? DEFAULT_SAMPLE_OFFSET : InterleavedGradientNoise(UV.xy, float(View.StateFrameIndexMod8));
+#else // Blue noise works best
+	return View.RealTimeReflectionCapture ? DEFAULT_SAMPLE_OFFSET : BlueNoiseScalar(uint2(UV), View.StateFrameIndex);
+#endif
 #else
 	return DEFAULT_SAMPLE_OFFSET;
 #endif

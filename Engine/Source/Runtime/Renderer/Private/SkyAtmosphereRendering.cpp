@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "SkyAtmosphereRendering.h"
+#include "BlueNoise.h"
 #include "CanvasTypes.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "DeferredShadingRenderer.h"
@@ -261,6 +262,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSkyAtmosphereInternalCommonParameters, )
 	SHADER_PARAMETER(float, MultiScatteringSampleCount)
 	SHADER_PARAMETER(float, AerialPespectiveViewDistanceScale)
 	SHADER_PARAMETER(float, FogShowFlagFactor)
+
+	SHADER_PARAMETER_STRUCT(FBlueNoise, BlueNoise)
 
 	SHADER_PARAMETER(FVector3f, SkyLuminanceFactor)
 	SHADER_PARAMETER(FVector3f, SkyAndAerialPerspectiveLuminanceFactor)
@@ -1349,6 +1352,8 @@ static void SetupSkyAtmosphereInternalCommonParameters(
 	InternalCommonParameters.SkyAndAerialPerspectiveLuminanceFactor = FVector3f(SkyAtmosphereSceneProxy.GetSkyAndAerialPerspectiveLuminanceFactor());
 	InternalCommonParameters.AerialPespectiveViewDistanceScale = SkyAtmosphereSceneProxy.GetAerialPespectiveViewDistanceScale();
 	InternalCommonParameters.FogShowFlagFactor = ViewFamily.EngineShowFlags.Fog ? 1.0f : 0.0f;
+
+	InternalCommonParameters.BlueNoise = GetBlueNoiseGlobalParameters();
 
 	auto ValidateDistanceValue = [](float& Value)
 	{
