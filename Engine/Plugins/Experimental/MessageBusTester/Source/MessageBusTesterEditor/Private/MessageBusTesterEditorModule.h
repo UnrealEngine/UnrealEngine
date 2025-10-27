@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "Modules/ModuleManager.h"
+#include "Modules/ModuleInterface.h"
+#include "Features/IModularFeatures.h"
+
+#include "IMessageBusTesterEditorModule.h"
+#include "INetworkMessagingExtension.h"
+
+#include "Misc/ScopeExit.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogMessageBusTesterEditor, Log, All);
+
+class FMessageBusTesterEditorModule : public IMessageBusTesterEditorModule
+{
+public:
+	virtual void DisplayMessageBusTester() override;
+
+	static INetworkMessagingExtension* GetMessagingStatistics()
+	{
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+		if (IsInGameThread())
+		{
+			if (ModularFeatures.IsModularFeatureAvailable(INetworkMessagingExtension::ModularFeatureName))
+			{
+				return &ModularFeatures.GetModularFeature<INetworkMessagingExtension>(INetworkMessagingExtension::ModularFeatureName);
+			}
+		}
+		else
+		{
+			ModularFeatures.LockModularFeatureList();
+			ON_SCOPE_EXIT
+			{
+				ModularFeatures.UnlockModularFeatureList();
+			};
+		
+			if (ModularFeatures.IsModularFeatureAvailable(INetworkMessagingExtension::ModularFeatureName))
+			{
+				return &ModularFeatures.GetModularFeature<INetworkMessagingExtension>(INetworkMessagingExtension::ModularFeatureName);
+			}
+		}
+		ensureMsgf(false, TEXT("Feature %s is unavailable"), *INetworkMessagingExtension::ModularFeatureName.ToString());
+		return nullptr;
+	}
+
+	//~ Begin IModuleInterface
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+	//~End IModuleInterface
+};
