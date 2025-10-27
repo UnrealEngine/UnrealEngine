@@ -351,7 +351,7 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 		{
 			if constexpr (bReverse)
 			{
-				return *(Ptr - N);
+				return *(Ptr - (N + 1));
 			}
 			else
 			{
