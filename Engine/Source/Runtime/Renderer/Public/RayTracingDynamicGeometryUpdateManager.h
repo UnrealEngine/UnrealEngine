@@ -67,26 +67,15 @@ public:
 		ERHIPipeline ResourceAccessPipelines,
 		FRDGBufferRef& OutDynamicGeometryScratchBuffer);
 
-	UE_DEPRECATED(5.6, "Provide SceneUB and bUseTracingFeedback instead of View.")
-	RENDERER_API void AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer);
-
 	/** Clears the working arrays to not hold any references. */
 	RENDERER_API void Clear();
 
-	UE_DEPRECATED(5.5, "Use AddDynamicGeometryUpdatePass instead.")
-	RENDERER_API void DispatchUpdates(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
-
-	UE_DEPRECATED(5.5, "Use AddDynamicGeometryUpdatePass instead.")
-	RENDERER_API void EndUpdate();
-
-	UE_DEPRECATED(5.5, "Use AddDynamicGeometryUpdatePass instead which allocates scratch buffer internally.")
-	RENDERER_API uint32 ComputeScratchBufferSize();
-
-	UE_DEPRECATED(5.6, "Use AddDynamicGeometryUpdatePass(...) which internally handles the full update.")
-	RENDERER_API void Update(const FViewInfo& View);
 private:
 
+	void EndUpdate();
 	void ScheduleUpdates(bool bUseTracingFeedback);
+	void DispatchUpdates(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
+
 	static void DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
 	
 	struct FRayTracingDynamicGeometryBuildParams
@@ -136,11 +125,6 @@ private:
 	int64 SharedBufferGenerationID = 0;
 
 	uint32 ScratchBufferSize = 0;
-};
-
-UE_DEPRECATED(5.6, "Use FRayTracingDynamicGeometryUpdateManager instead of FRayTracingDynamicGeometryCollection");
-class FRayTracingDynamicGeometryCollection : public FRayTracingDynamicGeometryUpdateManager
-{
 };
 
 #endif // RHI_RAYTRACING

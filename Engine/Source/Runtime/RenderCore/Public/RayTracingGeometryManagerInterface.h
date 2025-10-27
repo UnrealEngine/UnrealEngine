@@ -17,7 +17,6 @@ enum class ERTAccelerationStructureBuildPriority : uint8;
 namespace RayTracing
 {
 	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
 }
 
 class IRayTracingGeometryManager
@@ -25,10 +24,7 @@ class IRayTracingGeometryManager
 public:
 
 	using FBuildRequestIndex = int32;
-	using BuildRequestIndex UE_DEPRECATED(5.6, "Use FBuildRequestIndex instead.") = FBuildRequestIndex;
-
 	using FGeometryHandle = int32;
-	using RayTracingGeometryHandle UE_DEPRECATED(5.6, "Use FGeometryHandle instead.") = FGeometryHandle;
 
 	virtual ~IRayTracingGeometryManager() = default;
 

@@ -787,11 +787,6 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 	ScratchBufferSize = BLASScratchSize;
 }
 
-void FRayTracingDynamicGeometryUpdateManager::Update(const FViewInfo& View)
-{
-	ScheduleUpdates(View.bRayTracingFeedbackEnabled);
-}
-
 void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUB, bool bUseTracingFeedback, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer)
 {
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
@@ -865,15 +860,8 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 	// which would allow the passes above to be tagged with FRDGAsyncTask
 	GraphBuilder.AddPostExecuteCallback([this]
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			EndUpdate();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		});
-}
-
-void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer)
-{
-	AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, View.GetSceneUniforms().GetBuffer(GraphBuilder), View.bRayTracingFeedbackEnabled, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
 }
 
 void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines, ERHIPipeline DstResourceAccessPipelines)
@@ -1025,9 +1013,7 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 		RHICmdList.BuildAccelerationStructures(BuildParams, ScratchBufferRange);
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EndUpdate();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FRayTracingDynamicGeometryUpdateManager::EndUpdate()
@@ -1035,11 +1021,6 @@ void FRayTracingDynamicGeometryUpdateManager::EndUpdate()
 	ReferencedUniformBuffers.Empty(ReferencedUniformBuffers.Max());
 
 	Clear();
-}
-
-uint32 FRayTracingDynamicGeometryUpdateManager::ComputeScratchBufferSize()
-{	
-	return ScratchBufferSize;
 }
 
 #undef USE_RAY_TRACING_DYNAMIC_GEOMETRY_PARALLEL_COMMAND_LISTS

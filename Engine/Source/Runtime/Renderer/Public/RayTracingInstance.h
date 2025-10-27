@@ -32,12 +32,12 @@ struct FRayTracingInstance
 		return Materials.Num() != 0;
 	}
 
-	TArrayView<const FMeshBatch> GetMaterials() const
+	TConstArrayView<FMeshBatch> GetMaterials() const
 	{
 		if (OwnsMaterials())
 		{
 			check(MaterialsView.Num() == 0);
-			return TArrayView<const FMeshBatch>(Materials);
+			return TConstArrayView<FMeshBatch>(Materials);
 		}
 		else
 		{
@@ -51,9 +51,6 @@ struct FRayTracingInstance
 
 	/** Whether the instance is thin geometry (e.g., Hair strands)*/
 	bool bThinGeometry = false;
-
-	UE_DEPRECATED(5.6, "Near/far field assignment is done based on ERayTracingPrimitiveFlags::FarField.")
-	ERayTracingInstanceLayer InstanceLayer = ERayTracingInstanceLayer::NearField;
 
 	/** Mark InstanceMaskAndFlags dirty to be automatically updated in the renderer module (dirty by default).
 	* If caching is used, clean the dirty state by setting it to false so no duplicate update will be performed in the renderer module.

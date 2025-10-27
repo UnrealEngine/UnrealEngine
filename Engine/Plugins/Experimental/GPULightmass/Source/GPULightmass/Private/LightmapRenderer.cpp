@@ -1100,24 +1100,14 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 								StaticMeshInstanceRenderStates.Elements.Num() + InstanceGroupRenderStates.Elements.Num() + LandscapeIndex
 							);
 
-							PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-							DynamicGeometryUpdateManager.Update(*ReferenceView.Get());
-
-							const uint32 BLASScratchSize = DynamicGeometryUpdateManager.ComputeScratchBufferSize();
-
-							const FRHIBufferCreateDesc CreateDesc =
-								FRHIBufferCreateDesc::CreateStructured(TEXT("RHILandscapeScratchBuffer"), BLASScratchSize, 0)
-								.AddUsage(EBufferUsageFlags::RayTracingScratch)
-								.SetInitialState(ERHIAccess::UAVCompute);
-
-							FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(CreateDesc);
-
-							RHICmdList.SetStaticUniformBuffers({ReferenceView->ViewUniformBuffer, SceneUniforms.GetBufferRHI(GraphBuilder)});
-							DynamicGeometryUpdateManager.DispatchUpdates(RHICmdList, ScratchBuffer);
-							DynamicGeometryUpdateManager.EndUpdate();
-
-							PRAGMA_ENABLE_DEPRECATION_WARNINGS
+							FRDGBufferRef DynamicGeometryScratchBuffer;
+							DynamicGeometryUpdateManager.AddDynamicGeometryUpdatePass(
+								GraphBuilder,
+								ERDGPassFlags::Compute,
+								SceneUniforms.GetBuffer(GraphBuilder),
+								/*bUseTracingFeedback*/ false,
+								ERHIPipeline::Graphics,
+								DynamicGeometryScratchBuffer);
 
 							// Landscape VF doesn't really use the vertex buffer in HitGroupSystemParameters
 							// We can release after all related RHI cmds get dispatched onto the cmd list

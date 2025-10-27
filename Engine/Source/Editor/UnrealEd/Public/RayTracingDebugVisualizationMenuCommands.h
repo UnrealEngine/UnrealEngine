@@ -46,9 +46,6 @@ public:
 
 	TCommandConstIterator CreateCommandConstIterator() const;
 
-	UE_DEPRECATED(5.6, "Please use the version taking UToolMenu* as argument")
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
-
 	static void BuildVisualisationSubMenu(UToolMenu* InMenu);
 
 	virtual void RegisterCommands() override;
@@ -62,9 +59,6 @@ public:
 
 private:
 	void BuildCommandMap();
-
-	/** Remove this function when removing deprecated BuildVisualisationSubMenu(FMenuBuilder& Menu) */
-	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type) const;
 
 	bool AddCommandTypeToSection(FToolMenuSection& InSection, const FVisualizationType Type) const;
 

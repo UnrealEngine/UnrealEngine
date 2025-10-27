@@ -90,50 +90,6 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 	}
 }
 
-// Deprecated. When removed, also remove AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type)
-void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Menu)
-{
-	const bool bShowTiming = GRayTracingVisualizeTiming != 0;
-	const bool bShowOther = GRayTracingVisualizeOther != 0;
-
-	const FRayTracingDebugVisualizationMenuCommands& Commands = FRayTracingDebugVisualizationMenuCommands::Get();
-	if (Commands.IsPopulated())
-	{
-
-		{
-			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Overview);
-		}
-
-		{
-			Menu.BeginSection("LevelViewportRayTracingVisualizationGeneral", LOCTEXT("RayTracingVisualizationGeneral", "General"));
-			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Standard);
-			Menu.EndSection();
-		}
-
-		{
-			Menu.BeginSection("LevelViewportRayTracingVisualizationPerformance", LOCTEXT("RayTracingVisualizationPerformance", "Performance"));
-			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Performance);
-			Menu.EndSection();
-		}
-
-		if (bShowTiming)
-		{
-			Menu.BeginSection("LevelViewportRayTracingVisualizationTiming", LOCTEXT("RayTracingVisualizationTiming", "Timing"));
-			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Timing);
-			Menu.EndSection();
-		}
-
-		if (bShowOther)
-		{
-			Menu.BeginSection("LevelViewportRayTracingVisualizationOther", LOCTEXT("RayTracingVisualizationOther", "Other"));
-			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Other);
-			Menu.EndSection();
-		}
-
-		Menu.EndSection();
-	}
-}
-
 void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolMenu* InMenu)
 {
 	const FRayTracingDebugVisualizationMenuCommands& Commands = FRayTracingDebugVisualizationMenuCommands::Get();
@@ -175,24 +131,6 @@ void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolM
 		FToolMenuSection& OtherSection = InMenu->AddSection("LevelViewportRayTracingVisualizationOther", LOCTEXT("RayTracingVisualizationOther", "Other"));
 		Commands.AddCommandTypeToSection(OtherSection, FVisualizationType::Other);
 	}
-}
-
-bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type) const
-{
-	bool bAddedCommands = false;
-
-	const TVisualizationModeCommandMap& Commands = CommandMap;
-	for (TCommandConstIterator It = CreateCommandConstIterator(); It; ++It)
-	{
-		const FVisualizationRecord& Record = It.Value();
-		if (Record.Type == Type)
-		{
-			Menu.AddMenuEntry(Record.Command, NAME_None, Record.Command->GetLabel());
-			bAddedCommands = true;
-		}
-	}
-
-	return bAddedCommands;
 }
 
 bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToSection(FToolMenuSection& InSection, const FVisualizationType Type) const
