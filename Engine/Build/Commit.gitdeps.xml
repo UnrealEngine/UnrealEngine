@@ -100236,6 +100236,7 @@
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Bone_Schematic.svg" Hash="51ded856083280bf7cce46d59b3da78a7aa715e2" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Optional.svg" Hash="a315029d18dfdf1f41b2db17124f1a28c368b3b3" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Optional_Schematic.svg" Hash="7fa502f81e9516c634e7a4127bd96a36df98a2ec" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Plain.svg" Hash="b48052f8f3567b09b5bd25bc98803809815a2a72" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Primary.svg" Hash="7ee988d8c5b16bcb252731ba67b90c007f0e2250" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Primary_Schematic.svg" Hash="dee51a77c1ebcbd8c894b4de3da5b79d167ddbeb" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Secondary.svg" Hash="74154fc00db289a7c2f38518b5c3b8a4031e43d2" />
@@ -203791,6 +203792,7 @@
     <Blob Hash="b47dd464ee2ad12a7e5167692ac1c47193f9dcfc" Size="576" PackHash="60b2893742f3204997fa262ba1acf3bc51e2f1ab" PackOffset="1105" />
     <Blob Hash="b47f5438eef2e6c4d7b2391beaa6f3eb27b31b33" Size="305" PackHash="c88e257c0a2e9ba0049babe50374dd7c3c3b7fbe" PackOffset="2076574" />
     <Blob Hash="b47fa0251be80691300fa6b7d7c9b9c5a98f34e1" Size="1482216" PackHash="6abc8e3bab7ff89607af9abf5349b2534f6240dc" PackOffset="8" />
+    <Blob Hash="b48052f8f3567b09b5bd25bc98803809815a2a72" Size="225" PackHash="c7e7c618838ed499cca721090a1d447da7617300" PackOffset="8" />
     <Blob Hash="b480c86b274d98f9bcce0eaa4079bd7453a08ee5" Size="100" PackHash="2907298140eae9d6d4401e4d48545d34f801fdc8" PackOffset="784348" />
     <Blob Hash="b481e105f117f70095805912573d2ce4556d8a95" Size="934160" PackHash="049d5e19f496198b661e39bdb415594937fd5ea6" PackOffset="266312" />
     <Blob Hash="b481fca072b7ba37803ce68ccc0ddc9a27c6b66a" Size="9317" PackHash="659bf493fa35efc17ccf0015bb70d0bc077705f2" PackOffset="1525850" />
@@ -236865,6 +236867,7 @@
     <Pack Hash="c7dc16d4f6f459cb952da93676993bb437fcc66a" Size="2717858" CompressedSize="746449" RemotePath="UnrealEngine-43623886" />
     <Pack Hash="c7de74a4ac3f06fd213e5d689c45a26ec7748e84" Size="1305568" CompressedSize="418465" RemotePath="UnrealEngine-41035465" />
     <Pack Hash="c7e0a8c0b5f8d1dc7a2daba145e3ee80f8c4b94a" Size="3668664" CompressedSize="1000226" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="c7e7c618838ed499cca721090a1d447da7617300" Size="233" CompressedSize="203" RemotePath="UnrealEngine-47362863" />
     <Pack Hash="c7e8d25ebb539706291bf76595b4ee8161238a62" Size="393272" CompressedSize="178065" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="c7ec092c4f81ada38e3709b55c930b53236384fe" Size="2092399" CompressedSize="216625" RemotePath="UnrealEngine-46471551" />
     <Pack Hash="c7f2841a26d30e029e6afbb14244fb1762f94a11" Size="3709704" CompressedSize="3533466" RemotePath="UnrealEngine-42435770" />

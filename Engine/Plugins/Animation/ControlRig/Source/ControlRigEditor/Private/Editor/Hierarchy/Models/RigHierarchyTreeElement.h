@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "Editor/Hierarchy/RigHierarchyTreeDisplaySettings.h"
-#include "Editor/Hierarchy/Widgets/SRigHierarchyTagWidget.h"
 #include "Internationalization/Text.h"
+#include "RigHierarchyTagModel.h"
 #include "Styling/SlateColor.h"
 
 class ITableRow;
@@ -34,6 +33,9 @@ enum class ERigTreeFilterResult : int32
 /** An item in the tree */
 class FRigHierarchyTreeElement : public TSharedFromThis<FRigHierarchyTreeElement>
 {
+	using FRigHierarchyValidConnectorTag = UE::ControlRigEditor::FRigHierarchyValidConnectorTag;
+	using FRigHierarchyConnectorUnresolvedWarningTag = UE::ControlRigEditor::FRigHierarchyConnectorUnresolvedWarningTag;
+
 public:
 	FRigHierarchyTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult);
 public:
@@ -76,6 +78,9 @@ public:
 	/** If true the item is filtered out during a drag */
 	bool bFadedOutDuringDragDrop;
 
-	/** The tag arguments for this element */
-	TArray<SRigHierarchyTagWidget::FArguments> Tags;
+	/** Tags for valid connectors for this element */
+	TArray<FRigHierarchyValidConnectorTag> ConnectorTags;
+
+	/** Tags for invalid connectors for this element */
+	TArray<FRigHierarchyConnectorUnresolvedWarningTag> ConnectorResolveWarningTags;
 };

@@ -24,6 +24,7 @@ public:
 		SLATE_ARGUMENT(FRigHierarchyTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(bool, AutoScrollEnabled)
 		SLATE_ARGUMENT(bool, PopulateOnConstruct)
+
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -90,9 +91,17 @@ public:
 	const TSharedPtr<FRigHierarchyTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
 
 private:
-
-	void AddConnectorResolveWarningTag(TSharedPtr<FRigHierarchyTreeElement> InTreeElement, const FRigBaseElement* InRigElement, const URigHierarchy* InHierarchy);
-	FText GetConnectorWarningMessage(TSharedPtr<FRigHierarchyTreeElement> InTreeElement, TWeakObjectPtr<UControlRig> InControlRigPtr, const FRigElementKey InConnectorKey) const;
+	/** Addds a connector tag to the tree elements */
+	void AddConnectorTagToElements(
+		const TArray<TSharedRef<FRigHierarchyTreeElement>> TargetElements,
+		const FRigConnectorElement& ConnectorElement,
+		const UControlRig& ControlRig);
+	
+	/** Adds a warning tag to the tree element indicating the connector could not be resolved */
+	void AddConnectorResolveWarningTagToElement(
+		const TSharedRef<FRigHierarchyTreeElement> TreeElement,
+		const FRigConnectorElement& ConnectorElement,
+		const UControlRig& ControlRig);
 
 	/** A temporary snapshot of the SparseItemInfos in STreeView, used during RefreshTreeView() */
 	TSparseItemMap OldSparseItemInfos;

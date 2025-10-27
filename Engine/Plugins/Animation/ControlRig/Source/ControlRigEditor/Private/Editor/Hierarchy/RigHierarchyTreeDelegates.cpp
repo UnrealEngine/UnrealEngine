@@ -2,6 +2,8 @@
 
 #include "RigHierarchyTreeDelegates.h"
 
+#include "Editor/Hierarchy/Models/RigHierarchyTagModel.h"
+
 FRigHierarchyTreeDisplaySettings FRigHierarchyTreeDelegates::DefaultDisplaySettings;
 
 URigHierarchy* FRigHierarchyTreeDelegates::GetHierarchy()
@@ -87,4 +89,14 @@ void FRigHierarchyTreeDelegates::RequestDetailsInspection(const FRigHierarchyKey
 	{
 		return OnRequestDetailsInspection.Execute(InKey);
 	}
+}
+
+UE::ControlRigEditor::ERigHierarchyConnectorTagDisplayMode FRigHierarchyTreeDelegates::GetTagDisplayMode() const
+{
+	if (OnGetTagDisplayMode.IsBound())
+	{
+		return OnGetTagDisplayMode.Execute();
+	}
+
+	return UE::ControlRigEditor::ERigHierarchyConnectorTagDisplayMode::Individual;
 }

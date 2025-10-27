@@ -21,8 +21,6 @@ public:
 		, _IconColor(FLinearColor::White)
 		, _TextColor(FLinearColor(.8, .8, .8))
 		, _Radius(5)
-		, _Padding(10, 0, 0, 0)
-		, _ContentPadding(2, 2, 2, 2)
 		, _Identifier()
 		, _AllowDragDrop(false)
 		, _OnClicked()
@@ -37,8 +35,6 @@ public:
 		SLATE_ATTRIBUTE(FSlateColor, IconColor)
 		SLATE_ATTRIBUTE(FSlateColor, TextColor)
 		SLATE_ARGUMENT(float, Radius)
-		SLATE_ARGUMENT(FMargin, Padding)
-		SLATE_ARGUMENT(FMargin, ContentPadding)
 		SLATE_ATTRIBUTE(FString, Identifier)
 		SLATE_ARGUMENT(bool, AllowDragDrop)
 		SLATE_EVENT(FSimpleDelegate, OnClicked)
@@ -52,9 +48,8 @@ public:
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	FOnRigTreeElementKeyTagDragDetected& OnElementKeyDragDetected() { return OnElementKeyDragDetectedDelegate; }
-private:
 
-	FMargin GetTextPadding() const;
+private:
 	void HandleElementRenamed(const FText& InNewName, ETextCommit::Type InCommitType);
 	bool HandleVerifyRename(const FText& InText, FText& OutError);
 
@@ -63,8 +58,7 @@ private:
 	TAttribute<FLinearColor> Color;
 	TAttribute<FSlateColor> IconColor;
 	float Radius = 5.f;
-	FMargin Padding;
-	FMargin ContentPadding;
+	FMargin CombinedPadding;
 	TAttribute<FString> Identifier;
 	bool bAllowDragDrop = false;
 	FSimpleDelegate OnClicked;

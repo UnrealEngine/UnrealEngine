@@ -6,6 +6,7 @@
 #include "ControlRig.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "ControlRigEditorStyle.h"
+#include "Editor/Hierarchy/Models/RigHierarchyTagModel.h"
 #include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/Views/SRigHierarchyItem.h"
 #include "Framework/Application/SlateApplication.h"
@@ -263,202 +264,140 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 
 bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 {
-	check(InElement);
-	
-	if (ElementMap.Contains(InElement->GetKey()))
+	using namespace UE::ControlRigEditor;
+
+	const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
+	UControlRig* ControlRig = Hierarchy ? Hierarchy->GetTypedOuter<UControlRig>() : nullptr;
+	if (!InElement ||
+		!Hierarchy ||
+		!ControlRig)
+	{
+		return false;
+	}
+
+	const bool bAlreadyAdded = ElementMap.Contains(InElement->GetKey());
+	if (bAlreadyAdded)
 	{
 		return false;
 	}
 
 	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
-	const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
 
-	switch(InElement->GetType())
+	if (InElement->GetType() == ERigElementType::Physics ||
+		InElement->GetType() == ERigElementType::Curve)
 	{
-		case ERigElementType::Bone:
+		return false;
+	}
+	else if (InElement->GetType() == ERigElementType::Bone)
+	{
+		if (!Settings.bShowBones)
 		{
-			if(!Settings.bShowBones)
-			{
-				return false;
-			}
+			return false;
+		}
 
-			const FRigBoneElement* BoneElement = CastChecked<FRigBoneElement>(InElement);
-			if (!Settings.bShowImportedBones && BoneElement->BoneType == ERigBoneType::Imported)
-			{
-				return false;
-			}
-			break;
-		}
-		case ERigElementType::Null:
-		{
-			if(!Settings.bShowNulls)
-			{
-				return false;
-			}
-			break;
-		}
-		case ERigElementType::Control:
-		{
-			if(!Settings.bShowControls)
-			{
-				return false;
-			}
-			break;
-		}
-		case ERigElementType::Physics:
+		const FRigBoneElement* BoneElement = CastChecked<FRigBoneElement>(InElement);
+		if (!Settings.bShowImportedBones && BoneElement->BoneType == ERigBoneType::Imported)
 		{
 			return false;
 		}
-		case ERigElementType::Reference:
-		{
-			if(!Settings.bShowReferences)
-			{
-				return false;
-			}
-			break;
-		}
-		case ERigElementType::Curve:
+	}
+	else if (InElement->GetType() == ERigElementType::Null)
+	{
+		if (!Settings.bShowNulls)
 		{
 			return false;
 		}
-		case ERigElementType::Connector:
+	}
+	else if (InElement->GetType() == ERigElementType::Control)
+	{
+		if (!Settings.bShowControls)
 		{
-			if(Hierarchy)
+			return false;
+		}
+	}
+	else if (InElement->GetType() == ERigElementType::Reference)
+	{
+		if (!Settings.bShowReferences)
+		{
+			return false;
+		}
+	}
+	else if (InElement->GetType() == ERigElementType::Connector)
+	{
+		// Add the connector as a tag
+		const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(InElement);
+		if (!ConnectorElement)
+		{
+			return false;
+		}
+
+		FRigElementKeyRedirector& Redirector = ControlRig->GetElementKeyRedirector();
+		FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(InElement->GetKey());
+		if (Cache)
+		{
+			// Find the elements this connector is connected to
+			bool bValid = true;
+			TArray<TSharedRef<FRigHierarchyTreeElement>> TargetElements;
+
+			for (FCachedRigElement& CachedRigElement : *Cache)
 			{
-				// add the connector as a tag rather than its own element in the tree
-				if(UControlRig* ControlRig = Hierarchy->GetTypedOuter<UControlRig>())
+				if (!CachedRigElement.UpdateCache(Hierarchy))
 				{
-					FRigElementKeyRedirector& Redirector = ControlRig->GetElementKeyRedirector();
-					if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(InElement->GetKey()))
+					bValid = false;
+				}
+
+				if (const TSharedPtr<FRigHierarchyTreeElement>* TargetElementPtr = ElementMap.Find(CachedRigElement.GetKey()))
+				{
+					if (TargetElementPtr->IsValid())
 					{
-						bool bValid = true;
-						TArray<TSharedPtr<FRigHierarchyTreeElement>> TargetElementPtrs;
-						for(const FCachedRigElement& CachedRigElement : *Cache)
-						{
-							if(!const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy))
-							{
-								bValid = false;
-							}
-							if(const TSharedPtr<FRigHierarchyTreeElement>* TargetElementPtr = ElementMap.Find(CachedRigElement.GetKey()))
-							{
-								if(TargetElementPtr->IsValid())
-								{
-									TargetElementPtrs.Add(*TargetElementPtr);
-								}
-							}
-						}
-						
-						if(bValid && !TargetElementPtrs.IsEmpty())
-						{
-							const FRigElementKey ConnectorKey = InElement->GetKey();
-
-							SRigHierarchyTagWidget::FArguments TagArguments;
-
-							static const FLinearColor BackgroundColor = FColor::FromHex(TEXT("#26BBFF"));
-							static const FLinearColor TextColor = FColor::FromHex(TEXT("#0F0F0F"));
-							static const FLinearColor IconColor = FColor::FromHex(TEXT("#1A1A1A"));
-
-							static const FSlateBrush* PrimaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorPrimary");
-							static const FSlateBrush* SecondaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorSecondary");
-							static const FSlateBrush* OptionalBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorOptional");
-
-							const FSlateBrush* IconBrush = PrimaryBrush;
-							if(const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(InElement))
-							{
-								if(ConnectorElement->Settings.Type == EConnectorType::Secondary)
-								{
-									IconBrush = ConnectorElement->Settings.bOptional ? OptionalBrush : SecondaryBrush;
-								}
-							}
-
-							const EElementNameDisplayMode NameDisplayMode = GetRigTreeDelegates().GetDisplaySettings().NameDisplayMode;
-							const FText Label = Hierarchy->GetDisplayNameForUI(ConnectorKey, NameDisplayMode);
-							TagArguments.Text(Label);
-							TagArguments.TooltipText(FText::FromName(ConnectorKey.Name));
-							TagArguments.Color(BackgroundColor);
-							TagArguments.IconColor(IconColor);
-							TagArguments.TextColor(TextColor);
-							TagArguments.Icon(IconBrush);
-							TagArguments.IconSize(FVector2d(16.f, 16.f));
-							TagArguments.AllowDragDrop(true);
-							FString Identifier;
-							FRigElementKey::StaticStruct()->ExportText(Identifier, &ConnectorKey, nullptr, nullptr, PPF_None, nullptr);
-							TagArguments.Identifier(Identifier);
-
-							TagArguments.OnClicked_Lambda([ConnectorKey, this]()
-							{
-								Delegates.RequestDetailsInspection(ConnectorKey);
-							});
-
-							if (!ControlRig->IsModularRig())
-							{
-								TagArguments.OnRenamed_Lambda([ConnectorKey, this](const FText& InNewName, ETextCommit::Type InCommitType)
-								{
-									(void)Delegates.HandleRenameElement(ConnectorKey, InNewName.ToString());
-								});
-								TagArguments.OnVerifyRename_Lambda([ConnectorKey, this](const FText& InText, FText& OutError)
-								{
-									return Delegates.HandleVerifyElementNameChanged(ConnectorKey, InText.ToString(), OutError);
-								});
-							}
-
-							for(TSharedPtr<FRigHierarchyTreeElement> TargetElementPtr : TargetElementPtrs)
-							{
-								TargetElementPtr->Tags.Add(TagArguments);
-							}
-							return true;
-						}
+						TargetElements.Add((*TargetElementPtr).ToSharedRef());
 					}
 				}
 			}
-			break;
-		}
-		case ERigElementType::Socket:
-		{
-			if(!Settings.bShowSockets)
+
+			if (bValid)
 			{
-				return false;
+				AddConnectorTagToElements(TargetElements, *ConnectorElement, *ControlRig);
+				return true;
 			}
-			break;
-		}
-		default:
-		{
-			break;
 		}
 	}
 
-	if(!AddElement(InElement->GetKey(), FRigHierarchyKey()))
+	if (!AddElement(InElement->GetKey(), FRigHierarchyKey()))
 	{
 		return false;
 	}
 
 	if (ElementMap.Contains(InElement->GetKey()))
 	{
-		if(Hierarchy)
+		if (Hierarchy)
 		{
-			if(InElement->GetType() == ERigElementType::Connector)
+			if (InElement->GetType() == ERigElementType::Connector)
 			{
-				AddConnectorResolveWarningTag(ElementMap.FindChecked(InElement->GetKey()), InElement, Hierarchy);
+				if (const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(InElement))
+				{
+					AddConnectorResolveWarningTagToElement(ElementMap.FindChecked(InElement->GetKey()).ToSharedRef(), *Connector, *ControlRig);
+				}
 			}
-			
+
 			FRigElementKey ParentKey = Hierarchy->GetFirstParent(InElement->GetKey());
-			if(InElement->GetType() == ERigElementType::Connector)
+			if (InElement->GetType() == ERigElementType::Connector)
 			{
 				ParentKey = Delegates.GetResolvedKey(InElement->GetKey()).GetElement();
-				if(ParentKey == InElement->GetKey())
+				if (ParentKey == InElement->GetKey())
 				{
 					ParentKey.Reset();
 				}
 			}
 
 			TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InElement->GetKey());
-			if(ParentWeights.Num() > 0)
+			if (ParentWeights.Num() > 0)
 			{
 				TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InElement->GetKey());
 				check(ParentKeys.Num() == ParentWeights.Num());
-				for(int32 ParentIndex=0;ParentIndex<ParentKeys.Num();ParentIndex++)
+				for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
 				{
-					if(ParentWeights[ParentIndex].IsAlmostZero())
+					if (ParentWeights[ParentIndex].IsAlmostZero())
 					{
 						continue;
 					}
@@ -469,11 +408,11 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 
 			if (ParentKey.IsValid())
 			{
-				if(const FRigBaseElement* ParentElement = Hierarchy->Find(ParentKey))
+				if (const FRigBaseElement* ParentElement = Hierarchy->Find(ParentKey))
 				{
 					AddElement(ParentElement);
 
-					if(ElementMap.Contains(ParentKey))
+					if (ElementMap.Contains(ParentKey))
 					{
 						ReparentElement(InElement->GetKey(), ParentKey);
 					}
@@ -482,7 +421,7 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 		}
 	}
 
-	for(int32 ComponentIndex = 0; ComponentIndex < InElement->NumComponents(); ComponentIndex++)
+	for (int32 ComponentIndex = 0; ComponentIndex < InElement->NumComponents(); ComponentIndex++)
 	{
 		AddComponent(InElement->GetComponent(ComponentIndex));
 	}
@@ -833,71 +772,78 @@ const TSharedPtr<FRigHierarchyTreeElement>* SRigHierarchyTreeView::FindItemAtPos
 	return nullptr;
 }
 
-void SRigHierarchyTreeView::AddConnectorResolveWarningTag(TSharedPtr<FRigHierarchyTreeElement> InTreeElement,
-	const FRigBaseElement* InRigElement, const URigHierarchy* InHierarchy)
+void SRigHierarchyTreeView::AddConnectorTagToElements(
+	const TArray<TSharedRef<FRigHierarchyTreeElement>> TargetElements,
+	const FRigConnectorElement& ConnectorElement,
+	const UControlRig& ControlRig)
 {
-	check(InTreeElement.IsValid());
-	check(InRigElement);
-	check(InRigElement->GetType() == ERigElementType::Connector);
+	using namespace UE::ControlRigEditor;
 
-	if(const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(InRigElement))
+	const FRigElementKey ConnectorKey = ConnectorElement.GetKey();
+
+	const ERigHierarchyConnectorTagDisplayMode TagDisplayMode = Delegates.GetTagDisplayMode();
+
+	if (TagDisplayMode == ERigHierarchyConnectorTagDisplayMode::Single)
 	{
-		if(ConnectorElement->IsOptional())
+		// Get or create a single tag for each element the connector targets
+		for (const TSharedRef<FRigHierarchyTreeElement>& TargetElement : TargetElements)
 		{
-			return;
+			if (TargetElement->ConnectorTags.IsEmpty())
+			{
+				const FRigHierarchyValidConnectorTag NewTag = FRigHierarchyValidConnectorTag::BuildTag(TagDisplayMode);
+
+				TargetElement->ConnectorTags.Add(NewTag);
+			}
+			check(!TargetElement->ConnectorTags.IsEmpty());
+
+			TargetElement->ConnectorTags[0].AddConnector(ControlRig, Delegates.GetDisplaySettings(), ConnectorElement);
 		}
 	}
-
-	if(UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>())
+	else if (TagDisplayMode == ERigHierarchyConnectorTagDisplayMode::Individual)
 	{
-		TWeakObjectPtr<UControlRig> ControlRigPtr(ControlRig);
-		const FRigElementKey ConnectorKey = InRigElement->GetKey();
-		
-		TAttribute<FText> GetTooltipText = TAttribute<FText>::CreateSP(this,
-			&SRigHierarchyTreeView::GetConnectorWarningMessage, InTreeElement, ControlRigPtr, ConnectorKey);
+		// Add a tag too each element the connector targets
+		const FRigHierarchyValidConnectorTag ElementTag =
+			FRigHierarchyValidConnectorTag::BuildTag(TagDisplayMode)
+			.AddConnector(ControlRig, Delegates.GetDisplaySettings(), ConnectorElement)
+			.SetOnClicked(FSimpleDelegate::CreateLambda([ConnectorKey, this]()
+				{
+					Delegates.RequestDetailsInspection(ConnectorKey);
+				}))
+			.SetOnRenamed(FOnTextCommitted::CreateLambda([ConnectorKey, this](const FText& InNewName, ETextCommit::Type InCommitType)
+				{
+					(void)Delegates.HandleRenameElement(ConnectorKey, InNewName.ToString());
+				}))
+			.SetOnVerifyRename(FOnVerifyTextChanged::CreateLambda([ConnectorKey, this](const FText& InText, FText& OutError)
+				{
+					return Delegates.HandleVerifyElementNameChanged(ConnectorKey, InText.ToString(), OutError);
+				}));
 
-		static const FLinearColor BackgroundColor = FColor::FromHex(TEXT("#FFB800"));
-		static const FLinearColor TextColor = FColor::FromHex(TEXT("#0F0F0F"));
-		static const FLinearColor IconColor = FColor::FromHex(TEXT("#1A1A1A"));
-		static const FSlateBrush* WarningBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorWarning");
-
-		SRigHierarchyTagWidget::FArguments TagArguments;
-		TagArguments.Visibility_Lambda([GetTooltipText]() -> EVisibility
+		for (const TSharedRef<FRigHierarchyTreeElement>& TargetElement : TargetElements)
 		{
-			return GetTooltipText.Get().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
-		});
-		TagArguments.Text(LOCTEXT("ConnectorWarningTagLabel", "Warning"));
-		TagArguments.ToolTipText(GetTooltipText);
-		TagArguments.Color(BackgroundColor);
-		TagArguments.IconColor(IconColor);
-		TagArguments.TextColor(TextColor);
-		TagArguments.Icon(WarningBrush);
-		TagArguments.IconSize(FVector2d(16.f, 16.f));
-		InTreeElement->Tags.Add(TagArguments);
+			TargetElement->ConnectorTags.Add(ElementTag);
+		}
+	}
+	else
+	{
+		ensureMsgf(0, TEXT("Unhandled enum value"));
 	}
 }
 
-FText SRigHierarchyTreeView::GetConnectorWarningMessage(TSharedPtr<FRigHierarchyTreeElement> InTreeElement,
-	TWeakObjectPtr<UControlRig> InControlRigPtr, const FRigElementKey InConnectorKey) const
+void SRigHierarchyTreeView::AddConnectorResolveWarningTagToElement(
+	const TSharedRef<FRigHierarchyTreeElement> TreeElement,
+	const FRigConnectorElement& ConnectorElement,
+	const UControlRig& ControlRig)
 {
-	if(UControlRig* ControlRig = InControlRigPtr.Get())
+	using namespace UE::ControlRigEditor;
+
+	if (ConnectorElement.IsOptional())
 	{
-		if(const UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(ControlRig->GetClass()->ClassGeneratedBy))
-		{
-			const FRigElementKey TargetKey = ControlRigBlueprint->ModularRigModel.Connections.FindTargetFromConnector(InConnectorKey);
-			if(TargetKey.IsValid())
-			{
-				const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-				if(Hierarchy->Contains(TargetKey))
-				{
-					return FText();
-				}
-			}
-		}
+		return;
 	}
 
-	static const FText NotResolvedWarning = LOCTEXT("ConnectorWarningConnectorNotResolved", "Connector is not resolved.");
-	return NotResolvedWarning;
+	const FRigHierarchyConnectorUnresolvedWarningTag NewTag(ControlRig, Delegates.GetDisplaySettings(), ConnectorElement);
+
+	TreeElement->ConnectorResolveWarningTags.Add(NewTag);
 }
 
 bool SRigHierarchyItem::OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage)

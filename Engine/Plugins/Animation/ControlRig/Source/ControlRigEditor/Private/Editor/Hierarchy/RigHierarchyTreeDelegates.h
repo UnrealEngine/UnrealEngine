@@ -12,6 +12,7 @@
 
 class FRigHierarchyTreeElement;
 class URigHierarchy;
+namespace UE::ControlRigEditor { enum class ERigHierarchyConnectorTagDisplayMode : uint8; }
 
 typedef STableRow<TSharedPtr<FRigHierarchyTreeElement>>::FOnCanAcceptDrop FOnRigTreeCanAcceptDrop;
 typedef STableRow<TSharedPtr<FRigHierarchyTreeElement>>::FOnAcceptDrop FOnRigTreeAcceptDrop;
@@ -30,6 +31,7 @@ DECLARE_DELEGATE_RetVal_OneParam(FRigHierarchyKey, FOnRigTreeGetResolvedKey, con
 DECLARE_DELEGATE_OneParam(FOnRigTreeRequestDetailsInspection, const FRigHierarchyKey&);
 DECLARE_DELEGATE_RetVal_OneParam(TOptional<FText>, FOnRigTreeItemGetToolTip, const FRigHierarchyKey&);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnRigTreeIsItemVisible, const FRigHierarchyKey&);
+DECLARE_DELEGATE_RetVal(UE::ControlRigEditor::ERigHierarchyConnectorTagDisplayMode, FOnRigTreeGetTagDisplayMode);
 
 #define UE_API CONTROLRIGEDITOR_API
 
@@ -54,6 +56,7 @@ struct FRigHierarchyTreeDelegates
 	FOnRigTreeElementKeyTagDragDetected OnRigTreeElementKeyTagDragDetected;
 	FOnRigTreeItemGetToolTip OnRigTreeGetItemToolTip;
 	FOnRigTreeIsItemVisible OnRigTreeIsItemVisible;
+	FOnRigTreeGetTagDisplayMode OnGetTagDisplayMode;
 
 	URigHierarchy* GetHierarchy();
 	const URigHierarchy* GetHierarchy() const;
@@ -64,6 +67,7 @@ struct FRigHierarchyTreeDelegates
 	void HandleSelectionChanged(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo);
 	FRigHierarchyKey GetResolvedKey(const FRigHierarchyKey& InKey);
 	void RequestDetailsInspection(const FRigHierarchyKey& InKey);
+	UE::ControlRigEditor::ERigHierarchyConnectorTagDisplayMode GetTagDisplayMode() const;
 
 	static UE_API FRigHierarchyTreeDisplaySettings DefaultDisplaySettings;
 

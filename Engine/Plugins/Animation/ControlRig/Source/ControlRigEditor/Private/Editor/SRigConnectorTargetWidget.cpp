@@ -30,6 +30,8 @@ SRigConnectorTargetComboButton::~SRigConnectorTargetComboButton()
 
 void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 {
+	using namespace UE::ControlRigEditor;
+
 	ConnectorKey = InArgs._ConnectorKey;
 	TargetKey = InArgs._TargetKey;
 	ArrayIndex = InArgs._ArrayIndex;
@@ -41,6 +43,12 @@ void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 		return {TargetKey.Get()};
 	});
 	RigTreeDelegates.OnSelectionChanged.BindSP(this, &SRigConnectorTargetComboButton::OnConnectorTargetPicked);
+
+	RigTreeDelegates.OnGetTagDisplayMode = FOnRigTreeGetTagDisplayMode::CreateLambda([]() 
+		{
+			return ERigHierarchyConnectorTagDisplayMode::Single;
+		}
+	);
 
 	SearchableTreeView = SNew(SRigHierarchySearchableTreeView)
 		.RigTreeDelegates(RigTreeDelegates);

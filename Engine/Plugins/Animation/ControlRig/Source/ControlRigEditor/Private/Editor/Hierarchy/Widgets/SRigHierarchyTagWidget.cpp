@@ -23,51 +23,73 @@ void SRigHierarchyTagWidget::Construct(const FArguments& InArgs)
 	IconColor = InArgs._IconColor;
 	Color = InArgs._Color;
 	Radius = InArgs._Radius;
-	Padding = InArgs._Padding;
-	ContentPadding = InArgs._ContentPadding;
 	Identifier = InArgs._Identifier;
 	bAllowDragDrop = InArgs._AllowDragDrop;
 	OnClicked = InArgs._OnClicked;
 	OnRenamed = InArgs._OnRenamed;
 	OnVerifyRename = InArgs._OnVerifyRename;
 
-	const FMargin CombinedPadding = ContentPadding + Padding;
-
 	SetVisibility(InArgs._Visibility);
+
+	const bool bWithIcon = Icon.IsSet() && Icon.Get() != nullptr;
+	const bool bWithText = Text.IsSet() && !Text.Get().IsEmpty();
+	if (!ensureMsgf(bWithIcon || bWithText, TEXT("Constructing a SRigHierarchyTagWidget that has neither an icon nor a text. This widget will never be visible.")))
+	{
+		return;
+	}
+
+	CombinedPadding = bWithIcon && bWithText ? FMargin(2.f, 1.f, 2.f, 1.f) : FMargin(1.f);
+
+	const TSharedRef<SHorizontalBox> HorizontalBox =
+		SNew(SHorizontalBox)
+		.ToolTipText(InArgs._TooltipText);
+
+	if (bWithIcon)
+	{
+		const EHorizontalAlignment HorizontalAlignment = bWithText ? HAlign_Left : HAlign_Center;
+		const FMargin IconPadding = bWithText ? FMargin(2.f, 1.f, 1.f, 1.f) : FMargin(1.f);
+
+		HorizontalBox->AddSlot()
+			.AutoWidth()
+			.HAlign(HorizontalAlignment)
+			.VAlign(VAlign_Center)
+			.Padding(IconPadding)
+			[
+				SNew(SImage)
+				.Visibility_Lambda([this]()
+					{
+						return Icon.Get() ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+				.Image(Icon)
+				.ColorAndOpacity(IconColor)
+				.DesiredSizeOverride(InArgs._IconSize)
+			];
+	}
+
+	if (bWithText)
+	{
+		const EHorizontalAlignment HorizontalAlignment = bWithIcon ? HAlign_Right : HAlign_Center;
+		const FMargin TextPadding = bWithIcon ? FMargin(1.f, 1.f, 2.f, 1.f) : FMargin(1.f);
+		
+		HorizontalBox->AddSlot()
+			.AutoWidth()
+			.HAlign(HorizontalAlignment)
+			.VAlign(VAlign_Center)
+			.Padding(TextPadding)
+			[
+				SNew(SInlineEditableTextBlock)
+				.Text(Text)
+				.ColorAndOpacity(InArgs._TextColor)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.IsReadOnly_Lambda([this](){ return !OnRenamed.IsBound(); })
+				.OnTextCommitted(this, &SRigHierarchyTagWidget::HandleElementRenamed)
+				.OnVerifyTextChanged(this, &SRigHierarchyTagWidget::HandleVerifyRename)
+			];
+	}
 
 	ChildSlot
 	[
-		SNew(SHorizontalBox)
-		.ToolTipText(InArgs._TooltipText)
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(CombinedPadding.Left, CombinedPadding.Top, 0, CombinedPadding.Bottom)
-		[
-			SNew(SImage)
-			.Visibility_Lambda([this]()
-			{
-				return Icon.Get() ? EVisibility::Visible : EVisibility::Collapsed;
-			})
-			.Image(Icon)
-			.ColorAndOpacity(IconColor)
-			.DesiredSizeOverride(InArgs._IconSize)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(TAttribute<FMargin>::CreateSP(this, &SRigHierarchyTagWidget::GetTextPadding))
-		[
-			SNew(SInlineEditableTextBlock)
-			.Text(Text)
-			.ColorAndOpacity(InArgs._TextColor)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.IsReadOnly_Lambda([this](){ return !OnRenamed.IsBound(); })
-			.OnTextCommitted(this, &SRigHierarchyTagWidget::HandleElementRenamed)
-			.OnVerifyTextChanged(this, &SRigHierarchyTagWidget::HandleVerifyRename)
-		]
+		HorizontalBox
 	];
 }
 
@@ -80,8 +102,8 @@ int32 SRigHierarchyTagWidget::OnPaint(const FPaintArgs& Args, const FGeometry& A
 		OutDrawElements,
 		LayerId++,
 		AllottedGeometry.ToPaintGeometry(
-			AllottedGeometry.GetLocalSize() - Padding.GetDesiredSize(),
-			FSlateLayoutTransform(FVector2d(Padding.Left, Padding.Top))
+			AllottedGeometry.GetLocalSize() - CombinedPadding.GetDesiredSize(),
+			FSlateLayoutTransform(FVector2d(CombinedPadding.Left, CombinedPadding.Top))
 		),
 		&RoundedBoxBrush,
 		ESlateDrawEffect::NoPixelSnapping,
@@ -123,19 +145,6 @@ FReply SRigHierarchyTagWidget::OnDragDetected(const FGeometry& MyGeometry, const
 		}
 	}
 	return FReply::Unhandled();
-}
-
-FMargin SRigHierarchyTagWidget::GetTextPadding() const
-{
-	const FMargin CombinedPadding = ContentPadding + Padding;
-	if(Icon.IsBound() || Icon.IsSet())
-	{
-		if(Icon.Get())
-		{
-			return FMargin(ContentPadding.Left * 2, ContentPadding.Top, ContentPadding.Right, ContentPadding.Bottom);
-		}
-	}
-	return CombinedPadding;
 }
 
 void SRigHierarchyTagWidget::HandleElementRenamed(const FText& InNewName, ETextCommit::Type InCommitType)

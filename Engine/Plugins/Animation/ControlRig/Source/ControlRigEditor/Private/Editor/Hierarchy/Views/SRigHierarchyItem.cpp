@@ -8,8 +8,12 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
+#define LOCTEXT_NAMESPACE "SRigHierarchyItem"
+
 void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned)
 {
+	using namespace UE::ControlRigEditor;
+
 	WeakRigTreeElement = InRigTreeElement;
 	Delegates = InTreeView->GetRigTreeDelegates();
 	FRigHierarchyTreeDisplaySettings DisplaySettings = Delegates.GetDisplaySettings();
@@ -97,7 +101,8 @@ void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STa
 			]
 		], OwnerTable);
 
-	if (!InRigTreeElement->Tags.IsEmpty())
+	const bool bHasAnyTags = !InRigTreeElement->ConnectorTags.IsEmpty() || !InRigTreeElement->ConnectorResolveWarningTags.IsEmpty();
+	if (bHasAnyTags)
 	{
 		HorizontalBox->AddSlot()
 			.FillWidth(1.f)
@@ -105,12 +110,42 @@ void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STa
 				SNew(SSpacer)
 			];
 
-		for (const SRigHierarchyTagWidget::FArguments& TagArguments : InRigTreeElement->Tags)
+		// Show invalid connenctors first so they're less likely to get hidden due to a lack of space
+		for (const FRigHierarchyConnectorUnresolvedWarningTag& ConnectorResolveWarningTag : InRigTreeElement->ConnectorResolveWarningTags)
 		{
-			TSharedRef<SRigHierarchyTagWidget> TagWidget = SArgumentNew(TagArguments, SRigHierarchyTagWidget);
-			TagWidget->OnElementKeyDragDetected().BindSP(InTreeView.Get(), &SRigHierarchyTreeView::OnElementKeyTagDragDetected);
+			SRigHierarchyTagWidget::FArguments Args;
+			if (!ConnectorResolveWarningTag.MakeTagWidgetArgs(Args))
+			{
+				continue;
+			}
+
+			const TSharedRef<SRigHierarchyTagWidget> TagWidget = SArgumentNew(Args, SRigHierarchyTagWidget);
 
 			HorizontalBox->AddSlot()
+				.AutoWidth()
+				[
+					TagWidget
+				];
+		}
+
+		for (const FRigHierarchyValidConnectorTag& ConnectorTag : InRigTreeElement->ConnectorTags)
+		{
+			SRigHierarchyTagWidget::FArguments Args;
+			if (!ConnectorTag.MakeTagWidgetArgs(Args))
+			{
+				continue;
+			}
+
+			const TSharedRef<SRigHierarchyTagWidget> TagWidget = SArgumentNew(Args, SRigHierarchyTagWidget);
+
+			const bool bCanDragDropTag = ConnectorTag.GetTagDisplayMode() == ERigHierarchyConnectorTagDisplayMode::Individual;
+			if (bCanDragDropTag)
+			{
+				TagWidget->OnElementKeyDragDetected().BindSP(InTreeView.Get(), &SRigHierarchyTreeView::OnElementKeyTagDragDetected);
+			}
+
+			HorizontalBox->AddSlot()
+				.Padding(4.f, 0.f, 0.f, 0.f)
 				.AutoWidth()
 				[
 					TagWidget
@@ -128,14 +163,20 @@ FText SRigHierarchyItem::GetNameForUI() const
 
 FText SRigHierarchyItem::GetName(EElementNameDisplayMode InNameDisplayMode) const
 {
-	if (WeakRigTreeElement.Pin()->bIsTransient)
+	const TSharedPtr<FRigHierarchyTreeElement> RigTreeElement = WeakRigTreeElement.IsValid() ? WeakRigTreeElement.Pin() : nullptr;
+	if (!ensureMsgf(RigTreeElement.IsValid(), TEXT("Unexpected view without model")))
 	{
-		static const FText TemporaryControl = FText::FromString(TEXT("Temporary Control"));
-		return TemporaryControl;
+		return LOCTEXT("DestroyedControlLabel", "Destroyed Control");
 	}
-	if (WeakRigTreeElement.Pin()->bIsAnimationChannel)
+
+	if (RigTreeElement->bIsTransient)
 	{
-		return FText::FromName(WeakRigTreeElement.Pin()->ChannelName);
+		return LOCTEXT("TemporaryControlLabel", "Temporary Control");
+	}
+
+	if (RigTreeElement->bIsAnimationChannel)
+	{
+		return FText::FromName(RigTreeElement->ChannelName);
 	}
 
 	if (InNameDisplayMode == EElementNameDisplayMode::AssetDefault)
@@ -186,3 +227,5 @@ FText SRigHierarchyItem::GetItemTooltip() const
 
 	return FullName;
 }
+
+#undef LOCTEXT_NAMESPACE
