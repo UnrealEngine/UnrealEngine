@@ -133,6 +133,9 @@ struct FControlRigObjectVersion
 		// Overrides store TOC data for properties to solidify loading of data when the definition has changed
 		OverridesStoreTOCDataForProperties,
 
+		// Overrides the skip offset as int64 - previous versions stored it as int32
+		OverridesStoreDatSkipOffsetAsInt64,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
