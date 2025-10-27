@@ -92,7 +92,10 @@ int32 SCustomDialog::ShowModal(const int32 InDefaultReturnValue)
 	if (!FApp::IsUnattended() && !GIsRunningUnattendedScript && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().AddModalWindow(StaticCastSharedRef<SWindow>(this->AsShared()), FGlobalTabmanager::Get()->GetRootWindow());
-		Result = LastPressedButton;
+		if (LastPressedButton != INDEX_NONE)
+		{
+			Result = LastPressedButton;
+		}
 	}
 	else
 	{
@@ -401,6 +404,18 @@ bool SCustomDialogShowTest::RunTest(const FString& Parameters)
 	Dialog->Show();
 		
 	return bClosed == true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(SCustomDialogShowModalReturnTest, "System.ToolWidgets.CustomDialog.ShowModalReturnsDefaultValueInUnattendedMode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+ 
+bool SCustomDialogShowModalReturnTest::RunTest(const FString& Parameters)
+{
+	const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(FText::FromString("Test dialog."));
+	
+	const int32 DefaultValue = 5;
+	return Dialog->ShowModal(DefaultValue) == DefaultValue;
 }
 
 #endif

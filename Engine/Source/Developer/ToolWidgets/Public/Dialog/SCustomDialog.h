@@ -238,7 +238,7 @@ private:
 	void ExecuteConfirm();
 	
 	/** The index of the button that was pressed last. */
-	int32 LastPressedButton = -1;
+	int32 LastPressedButton = INDEX_NONE;
 
 	FSimpleDelegate OnClosed;
 
