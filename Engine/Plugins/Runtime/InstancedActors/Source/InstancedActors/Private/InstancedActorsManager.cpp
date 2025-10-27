@@ -1627,6 +1627,8 @@ void AInstancedActorsManager::CreateISMComponents(const FInstancedActorsVisualiz
 			SetUpEditorPreviewISMComponent(ISMComponent);
 		}
 
+		ISMComponent->PrecachePSOs();
+
 		ISMComponent->RegisterComponent();
 
 		OutComponents.Add(ISMComponent);
