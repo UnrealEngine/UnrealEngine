@@ -1024,6 +1024,32 @@ export class StepOutcomeTable {
         this.supportsDateAnchoredChanges = viewModelOptions.includeDateAnchors;
     }
 
+    /**
+     * The number of step results stored in the table.
+     */
+    get StepResultCount(): number {
+        let stepCount: number = 0;
+
+        for (const [_streamId, metadata] of this.tableStreamMetadata.entries()) {
+            stepCount += metadata.stepCount;
+        }
+
+        return stepCount;
+    }
+
+    /**
+     * The number of label results stored in the table.
+     */
+    get LabelResultCount(): number {
+        let labelCount: number = 0;
+
+        for (const [_streamId, metadata] of this.tableStreamMetadata.entries()) {
+            labelCount += metadata.labelCount;
+        }
+
+        return labelCount;
+    }
+
     // #endregion -- Public API --
 }
 

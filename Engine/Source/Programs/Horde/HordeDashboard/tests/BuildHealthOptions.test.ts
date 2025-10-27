@@ -14,7 +14,7 @@ describe('parseBuildHealthQueryParams', () => {
 		const compressedTemplates = LZString.compressToEncodedURIComponent('stream1::template1,stream2::template2');
 		const compressedSteps = LZString.compressToEncodedURIComponent('stream1::template1::step1,stream2::template2::step2');
 		const compressedTimeSpan = LZString.compressToEncodedURIComponent('time_1_week');
-		const compressedPreflight = LZString.compressToEncodedURIComponent('true');
+		const compressedPreflight = 'true';
 
 		// Do *NOT* use the param const strings; we want to catch those contract failures as well.
 		mockParams.set('projects', compressedProjects);
@@ -31,13 +31,13 @@ describe('parseBuildHealthQueryParams', () => {
 		const result = parseBuildHealthQueryParams(location);
 
 		// Assert
-		expect(result.projectIds).toEqual(['projA', 'projB']);
-		expect(result.streamIds).toEqual(['stream1', 'stream2']);
-		expect(result.templateIds).toEqual(['stream1::template1', 'stream2::template2']);
-		expect(result.stepNames).toEqual(['stream1::template1::step1', 'stream2::template2::step2']);
-		expect(result.timeSpanKey).toBe('time_1_week');
-		expect(result.includePreflight).toBe(true);
-		expect(result.querySchemaVersion).toBe(1);
+		expect(result.buildHealthQueryParams.projectIds).toEqual(['projA', 'projB']);
+		expect(result.buildHealthQueryParams.streamIds).toEqual(['stream1', 'stream2']);
+		expect(result.buildHealthQueryParams.templateIds).toEqual(['stream1::template1', 'stream2::template2']);
+		expect(result.buildHealthQueryParams.stepNames).toEqual(['stream1::template1::step1', 'stream2::template2::step2']);
+		expect(result.buildHealthQueryParams.timeSpanKey).toBe('time_1_week');
+		expect(result.buildHealthQueryParams.includePreflight).toBe(true);
+		expect(result.buildHealthQueryParams.querySchemaVersion).toBe(1);
 	});
 });
 
@@ -52,7 +52,7 @@ describe('upgradeBuildHealthQueryParams', () => {
 		const compressedTemplates = LZString.compressToEncodedURIComponent('stream1::template1,stream2::template2,stream2::template3');
 		const compressedSteps = LZString.compressToEncodedURIComponent('stream1::template1::step1,stream2::template2::step2');
 		const compressedTimeSpan = LZString.compressToEncodedURIComponent('time_1_week');
-		const compressedPreflight = LZString.compressToEncodedURIComponent('true');
+		const compressedPreflight = 'true';
 
 		// Do *NOT* use the param const strings; we want to catch those contract failures as well.
 		mockParams.set('projects', compressedProjects);
@@ -67,7 +67,7 @@ describe('upgradeBuildHealthQueryParams', () => {
 
 		// Act
 		const result = parseBuildHealthQueryParams(location);
-		const upgradedParams = upgradeBuildHealthQueryParams(result, 2);
+		const upgradedParams = upgradeBuildHealthQueryParams(result.buildHealthQueryParams, 2);
 
 		// Assert
 		expect(upgradedParams.projectIds).toEqual(['projA', 'projB']);

@@ -2,11 +2,11 @@
 
 import backend from "horde/backend";
 import { JobData, JobStreamQuery, ProjectData, StreamData } from "horde/backend/Api";
-import { makeObservable, observable, runInAction } from "mobx";
+import { action, makeObservable, observable, runInAction } from "mobx";
 import { BuildHealthOptionsState } from "./BuildHealthOptions";
 import { LabelRefData, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
 import { decodeTemplateKey, encodeFullyQualifiedLabelName, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
-import { BuildHealthOptionsController, IHierarchyValidator } from "./BuildHealthOptionsController";
+import { BuildHealthOptionsController, IHierarchyValidator, StreamDescriptor, TemplateDescriptor } from "./BuildHealthOptionsController";
 
 // #region -- API Data Types & Utilities --
 
@@ -77,6 +77,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
     private lastRefresh = -1;
     private buildHealthOptions: BuildHealthOptionsState;
     private buildHealthOptionsController: BuildHealthOptionsController;
+    private cachedProjectToStreamData: Map<string, StreamData[]> = new Map<string, StreamData[]>();
     private cachedStreamToTemplatesData: Map<string, TemplateRefData[]> = new Map<string, TemplateRefData[]>();
     private cachedStreamTempalteIdToSteps: Map<string, StepCacheEntry> = new Map<string, StepCacheEntry>();
     private cachedStreamTemplateIdToLabels: Map<string, LabelCacheEntry> = new Map<string, LabelCacheEntry>();
@@ -126,10 +127,12 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
     /**
      * Resets the handler, retunring it to a project-only data state.
      */
+    @action
     reset() {
-        this.streamsData.length = 0;
-        this.templatesData.length = 0;
-        this.stepData.length = 0;
+        this.streamsData =[];
+        this.templatesData = [];
+        this.stepData = [];
+        this.labelData =[];
     }
 
     /**
@@ -173,6 +176,17 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
 
             this.projectsData.forEach((project: ProjectData) => {
                 const isProjectEnabled = this.buildHealthOptions.enabledProjects.hasOwnProperty(project.id);
+
+                if (!this.cachedProjectToStreamData.has(project.id)) {
+                    this.cachedProjectToStreamData.set(project.id, []);
+                }
+
+                if (project.streams === undefined) {
+                    return;
+                }
+
+                this.cachedProjectToStreamData.get(project.id)?.push(...project.streams!);
+
                 if (!isProjectEnabled) {
                     return;
                 }
@@ -286,6 +300,37 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
                 this.labelData = [];
             });
         }
+    }
+
+    /**
+     *  Obtains all the currently known streams for a given project.
+     * @param projectId The project.
+     * @returns An array representing all the known streams for a given project.
+     */
+    getCachedStreams(projectId: string): StreamDescriptor[] {
+        let returnArray: StreamDescriptor[] = [];
+
+        if (this.cachedProjectToStreamData.has(projectId)) {
+            returnArray = this.cachedProjectToStreamData.get(projectId)!.map(x =>  ({ id: x.id, name: x.name }));
+        }
+
+        return returnArray;
+    }
+
+
+    /**
+     * Obtains all the currently known templates for a given stream.
+     * @param streamId THe stream.
+     * @returns An array representing all the known templates for a given stream.
+     */
+    getCachedTemplates(streamId: string): TemplateDescriptor[] {
+        let returnArray: TemplateDescriptor[] = [];
+
+        if (this.cachedStreamToTemplatesData.has(streamId)) {
+            returnArray = this.cachedStreamToTemplatesData.get(streamId)!.map(x => ({ id: x.id, name: x.name }));
+        }
+
+        return returnArray;
     }
 
     /**

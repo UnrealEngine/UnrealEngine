@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { makeObservable, observable, runInAction } from "mobx";
-import { INCLUDE_PREFLIGHT_PARAM, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, LABELS_URL_PARAM_ALL_LABELS, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { INCLUDE_PREFLIGHT_PARAM, LABELS_URL_PARAM_ALL_LABELS, LABELS_URL_PARAM_NAME, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STATES_URL_PARAM_ALL_STATES, STATES_URL_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM, UI_DATE_ANCHORS_PARAM, UI_SUMMARY_WARNING_AS_ERROR_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeLabelKeyFromStrings, encodeStateKeyFromString, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
@@ -40,6 +40,14 @@ type BuildHealthQueryParams = {
     includePreflight: boolean;
     querySchemaVersion: number;
 };
+
+/**
+ * Data structure used to pass state from query location, to Build Health UI Options.
+ */
+type BuildHealthUIParams = {
+    showDateAnchor: boolean;
+    summaryWarningAsErrors: boolean;
+}
 
 /**
  * Data type used to specify time span from now to consider for jobs.
@@ -86,7 +94,7 @@ export const DEFAULT_JOB_HISTORY_TIME_SPAN: TimeSpan = JobHistoryTimeSpans[1];
  * Obtains a URLSearchParams representation of the current options.
  * @returns The URLSearchParams representation of the current options.
  */
-export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySchemaVersion: number, buildHealthDataHandler: BuildHealthDataHandler): URLSearchParams {
+export function toNavigationQuery(optionsState: BuildHealthOptionsState, uiOptionsState: BuildHealthUIOptionsState, querySchemaVersion: number, buildHealthDataHandler: BuildHealthDataHandler): URLSearchParams {
 
     // Internal helper method to compress keys to the comrpessed representation.
     // e.g. stream-id::template-id::stepname-1,stream-id::template-id::stepname-2 -> stream-id::template-id(stepname-1;stepname-2)
@@ -179,8 +187,12 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySc
     params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
     params.set(STATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(states));
     params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
-    params.set(INCLUDE_PREFLIGHT_PARAM, LZString.compressToEncodedURIComponent(String(includePreflight)));
+    params.set(INCLUDE_PREFLIGHT_PARAM, String(includePreflight));
     params.set(QUERY_SCHEMA_PARAM_NAME, querySchemaVersion.toString());
+
+    // Handle UI Option State
+    params.set(UI_DATE_ANCHORS_PARAM, String(uiOptionsState.includeDateAnchors));
+    params.set(UI_SUMMARY_WARNING_AS_ERROR_PARAM, String(uiOptionsState.warningsAsSummaryFailure));
 
     return params;
 }
@@ -190,7 +202,7 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySc
  * @param location Location object.
  * @returns Parsed Build Health Query Params.
  */
-export function parseBuildHealthQueryParams(location: Location): BuildHealthQueryParams {
+export function parseBuildHealthQueryParams(location: Location): { buildHealthQueryParams: BuildHealthQueryParams, buildHealthUIParams: BuildHealthUIParams } {
 
     // Internal helper method to expand keys from the comrpessed representation.
     // e.g. stream-id::template-id(stepname-1;stepname-2) -> stream-id::template-id::stepname-1,stream-id::template-id::stepname-2
@@ -234,6 +246,10 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
 
         return decompressed.split(",").filter(Boolean);
     };
+
+    const getBoolParam = (key: string): boolean => {
+        return searchParams.get(key)?.toLowerCase() === "true";
+    }
 
     const querySchemaVersion = Number(searchParams.get(QUERY_SCHEMA_PARAM_NAME)) || 1;
     projectIds = getList(PROJECTS_URL_PARAM_NAME);
@@ -299,10 +315,16 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
         timeSpanKey = DEFAULT_JOB_HISTORY_TIME_SPAN.key;
     }
 
-    // Read from URLSearchParams
-    const includePreflight = (searchParams.get(INCLUDE_PREFLIGHT_PARAM) ? LZString.decompressFromEncodedURIComponent(searchParams.get(INCLUDE_PREFLIGHT_PARAM)!) : "false") === "true";
+    const includePreflight = getBoolParam(INCLUDE_PREFLIGHT_PARAM);
 
-    return { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, timeSpanKey, includePreflight, querySchemaVersion };
+    // UI params
+    const uiWarningsAsErrors = getBoolParam(UI_SUMMARY_WARNING_AS_ERROR_PARAM);
+    const uiDateAnchors = getBoolParam(UI_DATE_ANCHORS_PARAM);
+
+    return {
+        buildHealthQueryParams: { projectIds, streamIds, templateIds: templateIds, labels, stepNames, stateNames, timeSpanKey, includePreflight, querySchemaVersion },
+        buildHealthUIParams: { showDateAnchor: uiDateAnchors, summaryWarningAsErrors: uiWarningsAsErrors }
+    };
 }
 
 /**
@@ -357,9 +379,14 @@ export function upgradeBuildHealthQueryParams(params: BuildHealthQueryParams, cu
  */
 export async function loadBuildHealthOptionsFromParams(
     params: BuildHealthQueryParams,
+    uiParams: BuildHealthUIParams,
     options: BuildHealthOptionsController,
     handler: BuildHealthDataHandler) {
     let optionsWriter: IBuildHealthOptionWriter = options.getTransactionSession();
+
+    // Handle UI first
+    options.setWarningsAsSummaryFailure(uiParams.summaryWarningAsErrors);
+    options.setHideDateAnchors(uiParams.showDateAnchor);
 
     runInAction(() => {
         optionsWriter.setIncludePreflight(params.includePreflight);
@@ -485,6 +512,7 @@ export async function loadBuildHealthOptionsFromParams(
 export class BuildHealthUIOptionsState {
     @observable includeDateAnchors: boolean = false;
     @observable warningsAsSummaryFailure: boolean = false;
+    @observable linkedSelectionModeEnabled: boolean = false;
     @observable validStates: Set<string> = new Set<string>();
 
     constructor() {
@@ -625,7 +653,6 @@ export class BuildHealthOptionsState {
     @observable enabledStates: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
     @observable includePreflight: boolean = false;
-    @observable linkedSelectionModeEnabled: boolean = false;
 
     // #endregion -- User Selected Options --
 

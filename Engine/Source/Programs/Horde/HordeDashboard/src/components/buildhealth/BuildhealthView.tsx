@@ -3,7 +3,7 @@
 import { Checkbox, ComboBox, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, IDropdownProps, ISelectableOption, Label, mergeStyleSets, PrimaryButton, SearchBox, SelectableOptionMenuItemType, Stack, TooltipHost } from "@fluentui/react";
 import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
@@ -16,7 +16,7 @@ import { ALL_STATES_TUPLE_LIST, BuildHealthOptionsState, BuildHealthOptionStateD
 import { decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
 import { runInAction } from "mobx";
-import { BuildHealthOptionsController } from "./BuildHealthOptionsController";
+import { BuildHealthOptionsController, StreamDescriptor, TemplateDescriptor } from "./BuildHealthOptionsController";
 import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 import { StepOutcomeDataHandler } from "./stepoutcome/StepOutcomeDataHandler";
 
@@ -163,7 +163,8 @@ const SearchableDropdown: React.FC<ISearchableDropdownProps> = (props) => {
             ref={dropdownRef}
             {...dropdownProps}
             calloutProps={{
-                directionalHint: DirectionalHint.rightCenter,
+                directionalHint: DirectionalHint.rightBottomEdge,
+                alignTargetEdge: true,
                 styles: { calloutMain: { width: 500, minWidth: 500 } },
             }}
             onRenderList={(props, defaultRender) => {
@@ -249,7 +250,8 @@ const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         dropdownWidth={200}
         styles={{ dropdown: { width: 300 } }}
         calloutProps={{
-            directionalHint: DirectionalHint.rightCenter
+            directionalHint: DirectionalHint.rightBottomEdge,
+            alignTargetEdge: true,
         }}
         onChange={(_ev, option) => {
             let castedOption = option as IDropdownOption<BuildHealthOptionData>;
@@ -274,20 +276,10 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const [filterText, setFilterText] = useState("");
     const changeVersion = buildHealthOptions.optionsChangeVersion;
     const key = `${PARAMETER_KEY_PREFIX}${KEY_SEPARATOR}${param.label}`;
-    const gset: Set<string> = new Set();
     const selectedSet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
     const groupRefs = useRef<(HTMLDivElement | null)[]>([]);
 
     useEffect(() => { groupRefs.current = []; }, [param.items]);
-
-    param.items.forEach(item => {
-        if (!item.group) {
-            item.group = "__nogroup";
-        }
-        if (item.group) {
-            gset.add(item.group);
-        }
-    });
 
     // #region -- Data Memos --
 
@@ -341,7 +333,7 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 
     const filteredOptionsRef = useRef<IDropdownOption<BuildHealthOptionData>[]>([]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         filteredOptionsRef.current = filteredOptions;
     }, [filteredOptions]);
 
@@ -357,7 +349,7 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
             if (option.itemType === DropdownMenuItemType.Header && option.text === SELECT_CLEAR_ALL_SPECIAL_GROUP) {
                 let fitleredOptionList = filteredOptionsRef.current.length == doptions.length ? undefined : filteredOptionsRef.current.filter(x => x.itemType == undefined || x.itemType != SelectableOptionMenuItemType.Header);
                 let selectAllLabel = (fitleredOptionList !== undefined && fitleredOptionList.length > 0) ? "Select Filtered" : "Select All";
-                let showButton = fitleredOptionList == undefined || fitleredOptionList.length;
+                let showButton = fitleredOptionList == undefined || fitleredOptionList.length > 0;
                 return (
                     <Stack horizontal tokens={{ childrenGap: 8 }} styles={{
                         root:
@@ -507,18 +499,52 @@ const StreamDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpt
         return listParam;
     }).sort((a, b) => a.text.localeCompare(b.text));
 
+    const handleSelectAll = useCallback(
+        (
+            option: IDropdownOption<BuildHealthOptionData>,
+            optionSelectAllContext?: IDropdownOption<BuildHealthOptionData>[]
+        ) => {
+            const key = option.key as string;
+            const [, projectId] = key.split(KEY_SEPARATOR);
+            const isSelected = !!option.selected;
+
+            // If there is no provided context, simply obtain all the known streams of the (project).
+            const streamIds: StreamDescriptor[] =
+                optionSelectAllContext === undefined
+                    ? handler.getCachedStreams(projectId)
+                    : optionSelectAllContext
+                        .filter((opt) => {
+                            if (!opt.data) return false;
+
+                            return (
+                                opt.data.group === projectId
+                            );
+                        })
+                        .map((x) => ({ id: x.data!.id, name: x.data!.text! }));
+
+            // Do not close the transaction session; the user still has the modal open
+            buildHealthOptions
+                .getTransactionSession()
+                .toggleAllStreams(streamIds, isSelected);
+        },
+        [buildHealthOptions, handler]
+    );
+
     let selectedStreamKeys: string[] = Object.keys(buildHealthOptions.state.enabledStreams);
     let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
 
     return streamDropdownParams.items.length > 0 && (
         <Stack>
             <Label>Stream(s)</Label>
-            <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={streamDropdownParams} selectedKeys={selectedStreamKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
-                const key = option.key as string;
-                const isSelected = !!option.selected;
+            <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={streamDropdownParams} selectedKeys={selectedStreamKeys} request={request}
+                enabledSelectAll={true}
+                onSelectAll={handleSelectAll}
+                onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                    const key = option.key as string;
+                    const isSelected = !!option.selected;
 
-                buildHealthOptions.getTransactionSession().toggleStream(key, option.text, isSelected);
-            }} />
+                    buildHealthOptions.getTransactionSession().toggleStream(key, option.text, isSelected);
+                }} />
         </Stack>
     );
 });
@@ -540,6 +566,40 @@ const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthO
         return listParam;
     }).sort((a, b) => a.text.localeCompare(b.text));
 
+    // Note: We are keeping our select all logic here, but not currently using it. 
+    //       We would like to be prepared for the use case, however, a select all on templates will be excessive load on the server.
+    //       This should be revisited after UE-349992
+    const handleSelectAll = useCallback(
+        (
+            option: IDropdownOption<BuildHealthOptionData>,
+            optionSelectAllContext?: IDropdownOption<BuildHealthOptionData>[]
+        ) => {
+            const key = option.key as string;
+            const [, streamId] = key.split(KEY_SEPARATOR);
+            const isSelected = !!option.selected;
+
+            // If there is no provided context, simply obtain all the known templates of the (stream).
+            const templateIds: TemplateDescriptor[] =
+                optionSelectAllContext === undefined
+                    ? handler.getCachedTemplates(streamId)
+                    : optionSelectAllContext
+                        .filter((opt) => {
+                            if (!opt.data) return false;
+                            const decoded = decodeTemplateKey(opt.data.id!);
+                            return (
+                                decoded.streamId === streamId
+                            );
+                        })
+                        .map((x) => ({ id: x.data!.id, name: x.data!.text! }));
+
+            // Do not close the transaction session; the user still has the modal open
+            buildHealthOptions
+                .getTransactionSession()
+                .toggleAllTemplates(streamId, templateIds, isSelected);
+        },
+        [buildHealthOptions, handler]
+    );
+
     let selectedTemplateKeys: string[] = Object.keys(buildHealthOptions.state.enabledTemplates);
     let request: DataHandlerRefreshRequest = expandRefreshRequest({ jobs: true });
 
@@ -552,21 +612,9 @@ const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthO
                         const key = option.key as string;
                         const isSelected = !!option.selected;
                         buildHealthOptions.getTransactionSession().toggleTemplate(key, option.text, isSelected);
-                    }}
-                    onHierarchicalRefreshCompleted={(receipts?: BuildHealthOptionStateDiff) => {
-                        // If we have added templates, issue another request to toggle all steps & close the transaction.
-                        // We do not want to propagate linked actions in this special case, as it can be quite destructive.
-                        if (receipts !== null && receipts!.added && receipts!.added.enabledTemplates.size > 0) {
-                            for (const key of receipts!.added.enabledTemplates!) {
-                                const templateData = decodeTemplateKey(key);
-                                let stepNames = handler.getCachedTemplateStepNames(templateData.streamId, templateData.templateId);
-                                buildHealthOptions.getTransactionSession().toggleAllSteps(templateData.streamId, templateData.templateId, stepNames, true, false);
-                                buildHealthOptions.commitTransactionSession();
-                            }
-                        }
                     }} />
                 {
-                    buildHealthOptions.state.linkedSelectionModeEnabled &&
+                    buildHealthOptions.uiState.linkedSelectionModeEnabled &&
                     (
                         <TooltipHost
                             content={"Link templates: Apply selected templates across selected streams."}
@@ -605,7 +653,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
 
             return transformedStepData;
         },
-        [handler.stepData, handler.labelData]
+        [handler.stepData]
     );
 
     // #endregion -- Data Memos --
@@ -686,7 +734,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
                     enabledSelectAll={true}
                     onSelectAll={handleSelectAll} />
                 {
-                    buildHealthOptions.state.linkedSelectionModeEnabled &&
+                    buildHealthOptions.uiState.linkedSelectionModeEnabled &&
                     (
                         <TooltipHost
                             content={"Link steps: Apply selected steps across selected templates."}
@@ -801,7 +849,7 @@ const LabelDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpti
                     enabledSelectAll={true}
                     onSelectAll={handleSelectAll} />
                 {
-                    buildHealthOptions.state.linkedSelectionModeEnabled &&
+                    buildHealthOptions.uiState.linkedSelectionModeEnabled &&
                     (
                         <TooltipHost
                             content={"Link labels: Apply selected labels across selected templates."}
@@ -923,19 +971,19 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
     useEffect(() => {
         const initializeFromUrl = async () => {
             const params = parseBuildHealthQueryParams(location);
-            const upgradedParams = upgradeBuildHealthQueryParams(params, buildHealthController.querySchemaVersion);
-            await loadBuildHealthOptionsFromParams(upgradedParams, buildHealthController, handler);
+            const upgradedParams = upgradeBuildHealthQueryParams(params.buildHealthQueryParams, buildHealthController.querySchemaVersion);
+            await loadBuildHealthOptionsFromParams(upgradedParams, params.buildHealthUIParams, buildHealthController, handler);
         };
 
         initializeFromUrl();
     }, []);
 
     useEffect(() => {
-        const desiredSearch = toNavigationQuery(buildHealthController.state, buildHealthController.querySchemaVersion, handler).toString();
+        const desiredSearch = toNavigationQuery(buildHealthController.state, buildHealthController.uiState, buildHealthController.querySchemaVersion, handler).toString();
         if (desiredSearch && location.search !== `?${desiredSearch}`) {
             navigate(`${location.pathname}?${desiredSearch}`, { replace: true });
         }
-    }, [navigate, buildHealthController.optionsChangeVersion, location.pathname, location.search]);
+    }, [navigate, buildHealthController.optionsChangeVersion, buildHealthController.uiOptionsChangeVersion, location.pathname, location.search]);
 
     return null;
 };
@@ -948,7 +996,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const { hordeClasses, modeColors } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
     const [includePreflight, setIncludePreflight] = useState(() => buildHealthOptions.state.includePreflight)
-    const [linkedSelectionMode, setLinkedSelectionMode] = useState(() => buildHealthOptions.state.linkedSelectionModeEnabled)
+    const [linkedSelectionMode, setLinkedSelectionMode] = useState(() => buildHealthOptions.uiState.linkedSelectionModeEnabled)
 
     // #region -- Visual Options -- 
 
@@ -963,16 +1011,18 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
         const select = option as TimeSpan;
         setTimeSpanKey(select.key);
         buildHealthOptions.getTransactionSession().setJobHistoryTimeSpan(select);
+        buildHealthOptions.commitTransactionSession();
     };
 
     const updateIncludePreflight = (isChecked) => {
         setIncludePreflight(isChecked);
         buildHealthOptions.getTransactionSession().setIncludePreflight(isChecked);
+        buildHealthOptions.commitTransactionSession();
     }
 
     const updateLinkedSelectionMode = (isChecked) => {
         setLinkedSelectionMode(isChecked);
-        buildHealthOptions.getTransactionSession().setLinkedSelectionMode(isChecked);
+        buildHealthOptions.setLinkedSelectionMode(isChecked);
     }
 
     const updateIncludeDateAnchors = (isChecked) => {

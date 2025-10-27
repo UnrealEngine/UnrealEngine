@@ -1,6 +1,6 @@
 import { action, makeObservable } from "mobx";
 import { BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthOptionStateReceipt, BuildHealthUIOptionsState, TimeSpan } from "./BuildHealthOptions";
-import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKeyFromStrings, encodeStepNameFromStringsPreserveCase, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { decodeFullyQualifiedLabelName, decodeLabelKey, decodeStateKey, decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKeyFromStrings, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 
 /**
@@ -35,6 +35,36 @@ export interface IHierarchyValidator {
 }
 
 /**
+ * Data interface to describe a stream.
+ */
+export interface StreamDescriptor {
+    /**
+     * The id of the stream.
+     */
+    id: string;
+
+    /**
+     * The name of the stream.
+     */
+    name: string;
+}
+
+/**
+ * Data interface to describe a template.
+ */
+export interface TemplateDescriptor {
+    /**
+     * The id of the template.
+     */
+    id: string;
+
+    /**
+     * The name of the template.
+     */
+    name: string;
+}
+
+/**
  * Interface that describes all the writeable operations on the build health options.
  */
 export interface IBuildHealthOptionWriter {
@@ -57,12 +87,6 @@ export interface IBuildHealthOptionWriter {
     setJobHistoryTimeSpan(time: TimeSpan): void;
 
     /**
-     * Sets whether to enter into linked selection mode, or not.
-     * @param linkedSelectionModeEnabled True to enter linked selection mode, false otherwise.
-     */
-    setLinkedSelectionMode(linkedSelectionModeEnabled: boolean): void;
-
-    /**
      * Toggles the state of the provided project.
      * @param id The id of the project to toggle.
      * @param name The name of the project.
@@ -77,6 +101,13 @@ export interface IBuildHealthOptionWriter {
      * @param enabled Whether it's enabled or not.
      */
     toggleSingleProject(id: string, name: string): void;
+
+    /**
+     * Toggles all provided streams.
+     * @param streamDescriptors The list of streams to attempt to toggle. 
+     * @param enabled Whether it's enabled or not.
+     */
+    toggleAllStreams(streamDescriptors: StreamDescriptor[], enabled: boolean): void;
 
     /**
      * Toggles the state of the provided stream.
@@ -96,9 +127,17 @@ export interface IBuildHealthOptionWriter {
 
     /**
      * Toggles all linkable templates, for all active streams.
-     * @param enabled True if we want to enable, false otherwise.
+     * @param enabled Whether it's enabled or not.
      */
     toggleAllLinkableTemplates(enabled: boolean): void;
+
+    /**
+     * Toggles all provided templates for a given stream.
+     * @param streamId The stream.
+     * @param templateDescriptors The list of templates to attempt to toggle. 
+     * @param enabled  Whether it's enabled or not.
+     */
+    toggleAllTemplates(streamId: string, templateDescriptors: TemplateDescriptor[], enabled: boolean): void;
 
     /**
      * Toggles the state of the provided template.
@@ -214,12 +253,14 @@ export interface IBuildHealthOptionWriter {
 
 export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
     readonly state: BuildHealthOptionsState;
+    readonly uiState: BuildHealthUIOptionsState;
     readonly hierarchyValidator?: IHierarchyValidator;
     private activeTransactionReceipt: BuildHealthOptionStateReceipt;
 
-    constructor(state: BuildHealthOptionsState, hierarhcyValidator?: IHierarchyValidator) {
+    constructor(state: BuildHealthOptionsState, uiState: BuildHealthUIOptionsState, hierarhcyValidator?: IHierarchyValidator) {
         makeObservable(this);
         this.state = state;
+        this.uiState = uiState;
         this.activeTransactionReceipt = this.state.generateStateReceipt();
         this.hierarchyValidator = hierarhcyValidator;
     }
@@ -269,6 +310,17 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      * @inheritdoc
      */
     @action
+    toggleAllStreams(streamDescriptors: StreamDescriptor[], enabled: boolean): void {
+        for (let idx: number = 0; idx < streamDescriptors.length; ++idx) {
+            let streamDescriptor: StreamDescriptor = streamDescriptors[idx];
+            this.toggleStream(streamDescriptor.id, streamDescriptor.name, enabled);
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
     toggleSingleStream(id: string, name: string) {
         this.clearStreams(true);
         this.state.enabledStreams[id] = name;
@@ -291,9 +343,25 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      * @inheritdoc
      */
     @action
+    toggleAllTemplates(streamId: string, templateDescriptors: StreamDescriptor[], enabled: boolean, cascadeLinkedAction?: boolean): void {
+        for (let idx: number = 0; idx < templateDescriptors.length; ++idx) {
+            let templateDescriptor: StreamDescriptor = templateDescriptors[idx];
+            let encodedTemplateKey = encodeTemplateKeyFromStrings(streamId, templateDescriptor.id);
+            if (cascadeLinkedAction) {
+                this.toggleTemplate(encodedTemplateKey, templateDescriptor.name, enabled);
+            } else {
+                this.toggleTemplateInternal(encodedTemplateKey, templateDescriptor.name, enabled);
+            }
+        }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    @action
     toggleTemplate(id: string, name: string, enabled: boolean) {
         this.toggleTemplateInternal(id, name, enabled);
-        if (this.state.linkedSelectionModeEnabled) {
+        if (this.uiState.linkedSelectionModeEnabled) {
             this.toggleLinkedTemplates(id, name, enabled);
         }
     }
@@ -303,7 +371,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      */
     @action
     toggleAllLinkableTemplates(enabled: boolean) {
-        if (this.state.linkedSelectionModeEnabled) {
+        if (this.uiState.linkedSelectionModeEnabled) {
             Object.keys(this.state.enabledTemplates).forEach(templateKey => {
                 let templateName = this.state.enabledTemplates[templateKey];
                 this.toggleLinkedTemplates(templateKey, templateName, enabled);
@@ -316,7 +384,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      */
     @action
     toggleAllLinkableLabels(enabled: boolean) {
-        if (this.state.linkedSelectionModeEnabled) {
+        if (this.uiState.linkedSelectionModeEnabled) {
             Object.keys(this.state.enabledLabels).forEach(labelKey => {
                 let fullyQualifiedLabelName = this.state.enabledLabels[labelKey];
                 this.toggleLinkedLabels(labelKey, fullyQualifiedLabelName, enabled);
@@ -329,7 +397,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      */
     @action
     toggleAllLinkableSteps(enabled: boolean) {
-        if (this.state.linkedSelectionModeEnabled) {
+        if (this.uiState.linkedSelectionModeEnabled) {
             Object.keys(this.state.enabledSteps).forEach(stepKey => {
                 let stepName = this.state.enabledSteps[stepKey];
                 this.toggleLinkedSteps(stepKey, stepName, enabled);
@@ -343,7 +411,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
     @action
     toggleLabel(id: string, name: string, enabled: boolean) {
         this.toggleLabelInternal(id, name, enabled);
-        if (this.state.linkedSelectionModeEnabled) {
+        if (this.uiState.linkedSelectionModeEnabled) {
             this.toggleLinkedLabels(id, name, enabled);
         }
     }
@@ -354,7 +422,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
     @action
     toggleStep(id: string, name: string, enabled: boolean) {
         this.toggleStepInternal(id, name, enabled);
-        if (this.state.linkedSelectionModeEnabled) {
+        if (this.uiState.linkedSelectionModeEnabled) {
             this.toggleLinkedSteps(id, name, enabled);
         }
     }
@@ -425,14 +493,6 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
     @action
     setIncludePreflight(includePreflight: boolean) {
         this.state.includePreflight = includePreflight;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    @action
-    setLinkedSelectionMode(linkedSelectionModeEnabled: boolean) {
-        this.state.linkedSelectionModeEnabled = linkedSelectionModeEnabled;
     }
 
     /**
@@ -602,6 +662,7 @@ export class BuildHealthOptionsController {
     // #region -- Public Members --
 
     optionsChangeVersion = 0;
+    uiOptionsChangeVersion = 0;
     querySchemaVersion: number = 4;
 
     // #endregion -- Public Members --
@@ -618,6 +679,10 @@ export class BuildHealthOptionsController {
         this.optionsChangeVersion++;
     }
 
+    private setUIOptionsChanged() {
+        this.uiOptionsChangeVersion++;
+    }
+
     // #endregion -- Constructor --
 
     // #region -- Public API --
@@ -631,12 +696,23 @@ export class BuildHealthOptionsController {
     }
 
     /**
+     * Sets whether the linked selection mode is on when editing.
+     * @param linkedSelectionModeEnabled True to enable linked selection, false otherwise.
+     */
+    @action
+    setLinkedSelectionMode(linkedSelectionModeEnabled: boolean) {
+        this.uiState.linkedSelectionModeEnabled = linkedSelectionModeEnabled;
+        this.setUIOptionsChanged();
+    }
+
+    /**
      * Sets whether the date anchors should be used when visualizing the table.
-     * @param includeDateAnchors 
+     * @param includeDateAnchors True to show date anchors, false otherwise.
      */
     @action
     setHideDateAnchors(includeDateAnchors: boolean) {
         this.uiState.includeDateAnchors = includeDateAnchors;
+        this.setUIOptionsChanged();
     }
 
     /**
@@ -646,6 +722,7 @@ export class BuildHealthOptionsController {
     @action
     setWarningsAsSummaryFailure(warningsAsSummaryFailure: boolean) {
         this.uiState.warningsAsSummaryFailure = warningsAsSummaryFailure;
+        this.setUIOptionsChanged();
     }
 
     /**
@@ -655,7 +732,7 @@ export class BuildHealthOptionsController {
     @action
     getTransactionSession(): IBuildHealthOptionWriter {
         if (!this.writer) {
-            this.writer = new BuildHealthOptionsWriter(this.state, this.hierarchyValidator);
+            this.writer = new BuildHealthOptionsWriter(this.state, this.uiState, this.hierarchyValidator);
         }
 
         return this.writer;

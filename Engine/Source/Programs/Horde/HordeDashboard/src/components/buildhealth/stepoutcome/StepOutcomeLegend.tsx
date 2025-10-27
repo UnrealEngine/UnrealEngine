@@ -168,7 +168,7 @@ export const StepOutcomeLegend: React.FC = () => {
                                 width: 20,
                                 height: 20,
                                 backgroundColor: getCellStyle(fakeSuccessMultiRunEntry).bgColor,
-                            }}><TooltipHost content="The step & change has multiple entires." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
+                            }}><TooltipHost content="The step & change has multiple entires. Most recent result is always shown." ><div style={{ width: "100%", height: "100%" }} /></TooltipHost></td>
                         </tr>
                     </tbody>
                 </table>
