@@ -170,6 +170,7 @@ namespace UE::Editor::DataStorage
 		static int InstanceCounter = 0;
 		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("TableViewerModel", InstanceCounter++), RowQueryStack);
 		
+		QueryStackExecutor.Update();
 		Refresh();
 	}
 
