@@ -1176,8 +1176,8 @@ namespace UnrealBuildTool
 				xx.Append(MemoryMarshal.AsBytes(file.FullName.AsSpan()));
 			}
 			byte[] hash16 = xx.GetHashAndReset();
-			ulong lo = BinaryPrimitives.ReadUInt64LittleEndian(hash16[..8]);
-			ulong hi = BinaryPrimitives.ReadUInt64LittleEndian(hash16[8..]);
+			ulong lo = BinaryPrimitives.ReadUInt64LittleEndian(hash16.AsSpan()[..8]);
+			ulong hi = BinaryPrimitives.ReadUInt64LittleEndian(hash16.AsSpan()[8..]);
 			return ((UInt128)hi << 64) | lo;
 		}
 
