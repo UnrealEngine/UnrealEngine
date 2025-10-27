@@ -159,7 +159,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	if (!bUseCultureDirectory && CulturesToGenerate.Num() > 1)
 	{
 		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("bUseCultureDirectory may only be used with a single culture."));
-		return false;
+		return -1;
 	}
 
 	// Load the manifest and all archives
@@ -167,10 +167,10 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	LocTextHelper.SetCopyrightNotice(GatherManifestHelper->GetCopyrightNotice());
 	{
 		FText LoadError;
-		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
 			UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("%s"), *LoadError.ToString());
-			return false;
+			return -1;
 		}
 	}
 

@@ -132,7 +132,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	if (!bUseCultureDirectory && CulturesToGenerate.Num() > 1)
 	{
 		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("bUseCultureDirectory may only be used with a single culture."));
-		return false;
+		return -1;
 	}
 
 	// Load the manifest and all archives
@@ -140,10 +140,10 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	LocTextHelper.SetCopyrightNotice(GatherManifestHelper->GetCopyrightNotice());
 	{
 		FText LoadError;
-		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
 			UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("%s"), *LoadError.ToString());
-			return false;
+			return -1;
 		}
 	}
 
@@ -151,7 +151,10 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	{
 		const FString CultureSourcePath = SourcePath / (bUseCultureDirectory ? NativeCulture : TEXT(""));
 		const FString CultureDestinationPath = DestinationPath / NativeCulture;
-		ImportDialogueScriptForCulture(LocTextHelper, CultureSourcePath / DialogueScriptName, NativeCulture, true);
+		if (!ImportDialogueScriptForCulture(LocTextHelper, CultureSourcePath / DialogueScriptName, NativeCulture, true))
+		{
+			return -1;
+		}
 	}
 
 	// Import any remaining cultures
@@ -165,7 +168,10 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 
 		const FString CultureSourcePath = SourcePath / (bUseCultureDirectory ? CultureName : TEXT(""));
 		const FString CultureDestinationPath = DestinationPath / CultureName;
-		ImportDialogueScriptForCulture(LocTextHelper, CultureSourcePath / DialogueScriptName, CultureName, false);
+		if (!ImportDialogueScriptForCulture(LocTextHelper, CultureSourcePath / DialogueScriptName, CultureName, false))
+		{
+			return -1;
+		}
 	}
 
 	return 0;

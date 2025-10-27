@@ -170,9 +170,9 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	LocTextHelper.SetCopyrightNotice(GatherManifestHelper->GetCopyrightNotice());
 	{
 		FText LoadError;
-		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
-			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("%s"), *LoadError.ToString());
+			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Warning, TEXT("%s"), *LoadError.ToString());
 			return -1;
 		}
 	}

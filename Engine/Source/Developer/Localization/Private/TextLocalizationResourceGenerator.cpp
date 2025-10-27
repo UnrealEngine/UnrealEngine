@@ -342,9 +342,9 @@ bool FTextLocalizationResourceGenerator::GenerateLocResAndUpdateLiveEntriesFromC
 	FLocTextHelper LocTextHelper(SourcePath, ManifestName, ArchiveName, NativeCulture, CulturesToGenerate, nullptr);
 	{
 		FText LoadError;
-		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
-			UE_LOGFMT(LogTextLocalizationResourceGenerator, Error, "Load error: {error}",
+			UE_LOGFMT(LogTextLocalizationResourceGenerator, Warning, "Load error: {error}",
 				("error", *LoadError.ToString()),
 				("id", TextLocalizationResourceGenerator::LocalizationLogIdentifier)
 			);

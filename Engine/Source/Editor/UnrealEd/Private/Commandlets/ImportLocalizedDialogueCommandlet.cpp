@@ -144,10 +144,10 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	LocTextHelper.SetCopyrightNotice(GatherManifestHelper->GetCopyrightNotice());
 	{
 		FText LoadError;
-		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
 			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("%s"), *LoadError.ToString());
-			return false;
+			return -1;
 		}
 	}
 	
@@ -382,7 +382,7 @@ bool UImportLocalizedDialogueCommandlet::ImportDialogueForCulture(FLocTextHelper
 	{
 		auto GetTranslatedTextForContext = [&](const FDialogueContextMapping& InContextMapping) -> FString
 		{
-			const FString ContextLocalizationKey = LocalizedDialogueWave->GetContextLocalizationKey(*ContextMappingPtr);
+			const FString ContextLocalizationKey = LocalizedDialogueWave->GetContextLocalizationKey(InContextMapping);
 
 			// Find the manifest entry for our context
 			TSharedPtr<FManifestEntry> ContextManifestEntry = InLocTextHelper.FindSourceText(FDialogueConstants::DialogueNamespace, ContextLocalizationKey, &LocalizedDialogueWave->SpokenText);

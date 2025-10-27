@@ -190,13 +190,13 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 		LocTextHelper.SetCopyrightNotice(GatherManifestHelper->GetCopyrightNotice());
 		{
 			FText LoadError;
-			if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+			if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 			{
-				UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Load error: {error}",
+				UE_LOGFMT(LogInternationalizationExportCommandlet, Warning, "Load error: {error}",
 					("error", *LoadError.ToString()),
 					("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
 				);
-				return false;
+				return -1;
 			}
 		}
 
@@ -221,13 +221,13 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 		LocTextHelper.SetCopyrightNotice(GatherManifestHelper->GetCopyrightNotice());
 		{
 			FText LoadError;
-			if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::LoadOrCreate, &LoadError))
+			if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 			{
-				UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Load error: {error}",
+				UE_LOGFMT(LogInternationalizationExportCommandlet, Warning, "Load error: {error}",
 					("error", *LoadError.ToString()),
 					("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
 				);
-				return false;
+				return -1;
 			}
 		}
 
