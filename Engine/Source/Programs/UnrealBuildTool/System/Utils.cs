@@ -1641,8 +1641,7 @@ namespace UnrealBuildTool
 					CommandLine.Append(' ');
 				}
 
-				int SpaceIdx = Argument.IndexOf(' ');
-				if (SpaceIdx == -1)
+				if (!Argument.Contains(' '))
 				{
 					CommandLine.Append(Argument);
 				}
