@@ -56,7 +56,6 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		, HitBuffer(InHitBuffer)
 		, QueryFlags(InCommonParams.Flags)
 		, QueryFilterData(InCommonParams.FilterData)
-		, LegacyQueryFilterDataConcrete(Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InCommonParams.FilterData))
 		, QueryCallback(InCommonParams.GetQueryCallback())
 		, QueryCenter(StartTM.GetLocation())
 	{
@@ -83,7 +82,6 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		, HitBuffer(InHitBuffer)
 		, QueryFlags(InCommonParams.Flags)
 		, QueryFilterData(InCommonParams.FilterData)
-		, LegacyQueryFilterDataConcrete(Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InCommonParams.FilterData))
 		, QueryGeom(&InQueryGeom)
 		, QueryCallback(InCommonParams.GetQueryCallback())
 		, StartTM(InStartTM)
@@ -118,7 +116,6 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		, HitBuffer(InHitBuffer)
 		, QueryFlags(InCommonParams.Flags)
 		, QueryFilterData(InCommonParams.FilterData)
-		, LegacyQueryFilterDataConcrete(Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InCommonParams.FilterData))
 		, QueryGeom(&InQueryGeom)
 		, QueryCallback(InCommonParams.GetQueryCallback())
 		, StartTM(InWorldTM)
@@ -164,7 +161,7 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 
 	virtual bool PrePreFilter(const TPayload& Payload) const override
 	{
-		return Payload.PrePreQueryFilter(&LegacyQueryFilterDataConcrete);
+		return Payload.PrePreFilter(QueryFilterData);
 	}
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
@@ -525,7 +522,6 @@ private:
 	ChaosInterface::FSQHitBuffer<THitType>& HitBuffer;
 	const FChaosQueryFlags QueryFlags;
 	const Chaos::Filter::FQueryFilterData QueryFilterData;
-	const FCollisionFilterData LegacyQueryFilterDataConcrete;
 	const QueryGeometryType* QueryGeom = nullptr;
 	ICollisionQueryFilterCallback& QueryCallback;
 	const FTransform StartTM;
@@ -547,7 +543,6 @@ struct TBPVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		, HitBuffer(InHitBuffer)
 		, QueryFlags(InCommonParams.Flags)
 		, QueryFilterData(InCommonParams.FilterData)
-		, LegacyQueryFilterDataConcrete(Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InCommonParams.FilterData))
 		, QueryGeom(&InQueryGeom)
 		, QueryCallback(InCommonParams.GetQueryCallback())
 		, StartTM(InWorldTM)
@@ -585,7 +580,7 @@ struct TBPVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 
 	virtual bool PrePreFilter(const TPayload& Payload) const override
 	{
-		return Payload.PrePreQueryFilter(&LegacyQueryFilterDataConcrete);
+		return Payload.PrePreFilter(QueryFilterData);
 	}
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
@@ -676,7 +671,6 @@ private:
 	ChaosInterface::FSQHitBuffer<THitType>& HitBuffer;
 	const FChaosQueryFlags QueryFlags;
 	const Chaos::Filter::FQueryFilterData QueryFilterData;
-	const FCollisionFilterData LegacyQueryFilterDataConcrete;
 	const QueryGeometryType* QueryGeom;
 	ICollisionQueryFilterCallback& QueryCallback;
 	const FTransform StartTM;

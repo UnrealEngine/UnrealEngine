@@ -282,7 +282,6 @@ const FPhysicsActor* GetGTActor(const Chaos::FGeometryParticleHandle* PTActor)
 template <typename THitLocation>
 EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLocation& Hit, FHitResult& OutResult, float CheckLength, const Chaos::Filter::FQueryFilterData& QueryFilter, const FVector& StartLoc, const FVector& EndLoc, const FPhysicsGeometry* Geom, const FTransform& QueryTM, bool bReturnFaceIndex, bool bReturnPhysMat)
 {
-	const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilter);
 	using namespace ChaosInterface;
 
 	SCOPE_CYCLE_COUNTER(STAT_ConvertQueryImpactHit);
@@ -348,8 +347,8 @@ EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLoca
 	const FPhysicsShape* GTShape = GetGTShape<bIsGTQuery>(pHitShape, GTActor);
 
 	// See if this is a 'blocking' hit
-	const FCollisionFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(GetCombinedShapeFilterData(HitShape));
-	const ECollisionQueryHitType HitType = FCollisionQueryFilterCallback::CalcQueryHitType(LegacyQueryFilter, ShapeFilter);
+	const Chaos::Filter::FShapeFilterData ShapeFilter = GetShapeFilterData(HitShape);
+	const ECollisionQueryHitType HitType = FCollisionQueryFilterCallback::CalcQueryHitType(QueryFilter, ShapeFilter);
 	OutResult.bBlockingHit = (HitType == ECollisionQueryHitType::Block);
 	OutResult.bStartPenetrating = bInitialOverlap;
 
@@ -562,9 +561,8 @@ static bool ConvertOverlappedShapeToImpactHit(const UWorld* World, const THitLoc
 	const auto& HitActor = *pHitActor;
 
 	// See if this is a 'blocking' hit
-	FCollisionFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(GetCombinedShapeFilterData(HitShape));
-	const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilter);
-	const ECollisionQueryHitType HitType = FCollisionQueryFilterCallback::CalcQueryHitType(LegacyQueryFilter, ShapeFilter);
+	const Chaos::Filter::FShapeFilterData ShapeFilter = GetShapeFilterData(HitShape);
+	const ECollisionQueryHitType HitType = FCollisionQueryFilterCallback::CalcQueryHitType(QueryFilter, ShapeFilter);
 	const bool bBlockingHit = (HitType == ECollisionQueryHitType::Block);
 	OutResult.bBlockingHit = bBlockingHit;
 
@@ -780,11 +778,10 @@ static void AddUniqueOverlap(TArray<FOverlapResult>& OutOverlaps, const FOverlap
 bool IsBlocking(const FPhysicsShape& Shape, const Chaos::Filter::FQueryFilterData& QueryFilter)
 {
 	using namespace ChaosInterface;
-	const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilter);
 
 	// See if this is a 'blocking' hit
-	const FCollisionFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(GetCombinedShapeFilterData(Shape));
-	const ECollisionQueryHitType HitType = FCollisionQueryFilterCallback::CalcQueryHitType(LegacyQueryFilter, ShapeFilter);
+	const Chaos::Filter::FShapeFilterData ShapeFilter = GetShapeFilterData(Shape);
+	const ECollisionQueryHitType HitType = FCollisionQueryFilterCallback::CalcQueryHitType(QueryFilter, ShapeFilter);
 	const bool bBlock = (HitType == ECollisionQueryHitType::Block);
 	return bBlock;
 }

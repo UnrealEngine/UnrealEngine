@@ -35,7 +35,7 @@ namespace ChaosTest {
 		bool bQueryGameThread = true; // Query game thread or physics thread data?
 
 		bool bUseQueryFilter = false;
-		FCollisionFilterData FilterData;
+		Chaos::Filter::FQueryFilterData FilterData;
 
 		FSimpleRaycastVisitor(const FVec3& InStart, bool bInQueryGameThread)
 			: Start(InStart)
@@ -44,13 +44,12 @@ namespace ChaosTest {
 		{
 		}
 
-		FSimpleRaycastVisitor(const FVec3& InStart, FCollisionFilterData& InFilterData, bool bInQueryGameThread)
+		FSimpleRaycastVisitor(const FVec3& InStart, const Chaos::Filter::FQueryFilterData& InFilterData, bool bInQueryGameThread)
 			: Start(InStart)
 			, bHit(false)
 			, bQueryGameThread(bInQueryGameThread)
 			, bUseQueryFilter(true)
 			, FilterData(InFilterData)
-			
 		{
 		}
 
@@ -58,7 +57,7 @@ namespace ChaosTest {
 		{
 			if (bUseQueryFilter)
 			{
-				return Payload.PrePreQueryFilter(&FilterData);
+				return Payload.PrePreFilter(FilterData);
 			}
 			return false;
 		}
@@ -141,6 +140,16 @@ namespace ChaosTest {
 		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 		SQAccelerator.Overlap(Chaos::FSphere(FVec3(0), Radius), InTM, HitBuffer, CommonParams);
 		return HitBuffer;
+	}
+
+	bool PrePreFilter(const Chaos::Filter::FQueryFilterData& QueryFilter, const Chaos::Filter::FShapeFilterData& ShapeFilter)
+	{
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilter);
+		Chaos::Filter::FCombinedShapeFilterData CombinedFilter(ShapeFilter, Chaos::Filter::FInstanceData());
+		const FCollisionFilterData LegacyShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedFilter);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		return PrePreQueryFilterImp(LegacyQueryFilter, LegacyShapeFilter);
 	}
 
 	GTEST_TEST(EngineInterface, CreateAndReleaseActor)
@@ -479,27 +488,21 @@ namespace ChaosTest {
 		Chaos::Filter::FQueryTraceFilterBuilder Builder;
 		Builder.SetCollisionChannelIndex(7);
 		const Chaos::Filter::FQueryFilterData QueryFilterData = Builder.Build();
-		FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilterData);
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		// Get collision data off shape
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
 		{
-			const FCollisionData& CollisionData = Shape->GetCollisionData();
-			PRAGMA_DISABLE_INTERNAL_WARNINGS
-			const FCollisionFilterData QueryData = CollisionData.GetQueryData();
-			PRAGMA_ENABLE_INTERNAL_WARNINGS
-			EXPECT_EQ(QueryData.Word0, 0); // ensure query filter is defaulted to 0 (no query allowed at all)
-
+			const Chaos::Filter::FShapeFilterData& ShapeFilter = Shape->GetShapeFilterData();
 			// Verify query is filtered out with default collision data on shape
-			bool bFiltered = PrePreQueryFilterImp(QueryFilter, QueryData);
+			bool bFiltered = PrePreFilter(QueryFilterData, ShapeFilter);
 			EXPECT_EQ(bFiltered, true);
 		}
 
 		// Query against particle on game thread, should fail to hit due to particle filter being defaulted, no touch/block set.
 		{
 			bool bQueryGameThread = true;
-			FSimpleRaycastVisitor Visitor(Start, QueryFilter, bQueryGameThread);
+			FSimpleRaycastVisitor Visitor(Start, QueryFilterData, bQueryGameThread);
 			Scene.GetSpacialAcceleration()->Raycast(Start, Dir, Length, Visitor);
 			EXPECT_EQ(Visitor.bHit, false);
 		}
@@ -511,9 +514,6 @@ namespace ChaosTest {
 		ShapeFilterBuilder.SetOverlapChannelMask(TNumericLimits<uint64>::Max());
 		ShapeFilterBuilder.SetFilterFlags(Chaos::EFilterFlags::All);
 		const Chaos::Filter::FShapeFilterData NewParticleQueryFilter = ShapeFilterBuilder.Build();
-		// Temporarily get the legacy query filter from the new filter until PrePrepQueryFilter is updated.
-		Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(NewParticleQueryFilter, Chaos::Filter::FInstanceData());
-		const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedShapeFilter);
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
@@ -522,7 +522,7 @@ namespace ChaosTest {
 			Shape->SetShapeFilterData(NewParticleQueryFilter);
 
 			// Filter with new data, ensuring we pass and are not filtered out.
-			bool bFiltered = PrePreQueryFilterImp(QueryFilter, LegacyQueryFilter);
+			bool bFiltered = PrePreFilter(QueryFilterData, NewParticleQueryFilter);
 			EXPECT_EQ(bFiltered, false);
 		}
 
@@ -532,7 +532,7 @@ namespace ChaosTest {
 		// Query against particle on game thread, should hit with new filter.
 		{
 			bool bQueryGameThread = true;
-			FSimpleRaycastVisitor Visitor(Start, QueryFilter, bQueryGameThread);
+			FSimpleRaycastVisitor Visitor(Start, QueryFilterData, bQueryGameThread);
 			Scene.GetSpacialAcceleration()->Raycast(Start, Dir, Length, Visitor);
 			EXPECT_EQ(Visitor.bHit, true);
 		}
@@ -545,7 +545,7 @@ namespace ChaosTest {
 		// If this fails it means we did not update cached filter data in acceleration structure entry.
 		{
 			bool bQueryGameThread = false;
-			FSimpleRaycastVisitor Visitor(Start, QueryFilter, bQueryGameThread);
+			FSimpleRaycastVisitor Visitor(Start, QueryFilterData, bQueryGameThread);
 			Scene.GetSolver()->GetEvolution()->GetSpatialAcceleration()->Raycast(Start, Dir, Length, Visitor);
 			EXPECT_EQ(Visitor.bHit, true);
 		}

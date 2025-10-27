@@ -8,8 +8,12 @@
 #include "Physics/Experimental/ChaosInterfaceWrapper.h"
 #include "Chaos/GeometryParticles.h"
 
-ECollisionQueryHitType FCollisionQueryFilterCallback::CalcQueryHitType(const FCollisionFilterData& QueryFilter, const FCollisionFilterData& ShapeFilter, bool bPreFilter)
+ECollisionQueryHitType FCollisionQueryFilterCallback::CalcQueryHitType(const FQueryFilterData& InQueryFilter, const FShapeFilterData& InShapeFilter, bool bPreFilter)
 {
+	const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(InQueryFilter);
+	Chaos::Filter::FCombinedShapeFilterData CombinedFilter(InShapeFilter, Chaos::Filter::FInstanceData());
+	const FCollisionFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedFilter);
+
 	ECollisionQuery QueryType = (ECollisionQuery)QueryFilter.Word0;
 	FMaskFilter QuerierMaskFilter;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -186,9 +190,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryF
 		return (PreFilterReturnValue = ECollisionQueryHitType::None);
 	}
 	
-	const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(FilterData);
-	const FCollisionFilterData LegacyShapeFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedShapeFilter);
-	ECollisionQueryHitType Result = FCollisionQueryFilterCallback::CalcQueryHitType(LegacyQueryFilter, LegacyShapeFilter, true);
+	ECollisionQueryHitType Result = FCollisionQueryFilterCallback::CalcQueryHitType(FilterData, ShapeFilter, true);
 
 	if (Result == ECollisionQueryHitType::Touch && bIgnoreTouches)
 	{

@@ -292,6 +292,19 @@ public:
 		return false;
 	}
 
+	bool PrePreFilter(const Chaos::Filter::FQueryFilterData& QueryFilterData) const
+	{
+		if (bCanPrePreFilter)
+		{
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilterData);
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
+			return PrePreQueryFilterImp(LegacyQueryFilter, UnionQueryFilterData);
+		}
+		
+		return false;
+	}
+
 	void UpdateFrom(const FAccelerationStructureHandle& InOther)
 	{
 		UnionQueryFilterData.Word0 = InOther.UnionQueryFilterData.Word0;
