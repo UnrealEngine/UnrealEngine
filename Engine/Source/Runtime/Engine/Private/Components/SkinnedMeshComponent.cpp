@@ -1502,8 +1502,6 @@ void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 {
 	NotifyIfSkinnedAssetChanged();
 
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
 	if (const FProperty* Property = PropertyChangedEvent.Property)
 	{
 		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(USkinnedMeshComponent, MeshDeformer) ||
@@ -1519,6 +1517,8 @@ void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 			MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstance(this) : nullptr;
 		}
 	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 void USkinnedMeshComponent::PostEditUndo()
