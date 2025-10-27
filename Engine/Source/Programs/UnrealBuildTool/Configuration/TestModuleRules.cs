@@ -470,7 +470,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Test metadata class.
 		/// </summary>
+#pragma warning disable CA1724 // Type names should not match namespaces
 		public class Metadata
+#pragma warning restore CA1724
 		{
 			/// <summary>
 			/// Test long name.

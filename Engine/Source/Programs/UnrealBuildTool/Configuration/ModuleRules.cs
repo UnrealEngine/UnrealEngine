@@ -455,7 +455,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Stores information about a framework on IOS or MacOS
 		/// </summary>
+#pragma warning disable CA1724 // Type names should not match namespaces
 		public class Framework
+#pragma warning restore CA1724
 		{
 			/// <summary>
 			/// Name of the framework

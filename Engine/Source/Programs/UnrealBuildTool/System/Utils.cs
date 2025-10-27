@@ -21,7 +21,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Utility functions
 	/// </summary>
+#pragma warning disable CA1724 // Type names should not match namespaces
 	public static class Utils
+#pragma warning restore CA1724
 	{
 		/// <summary>
 		/// Searches for a flag in a set of command-line arguments.
