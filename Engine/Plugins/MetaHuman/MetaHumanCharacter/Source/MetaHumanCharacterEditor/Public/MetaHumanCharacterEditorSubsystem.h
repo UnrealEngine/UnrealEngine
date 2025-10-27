@@ -1520,7 +1520,7 @@ public:
 	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InTemplateMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 
 	/**
-	 * @brief Blueprint exposed version of the GetMeshForBodyConforming function
+	 * @brief Blueprint exposed version of the GetJointsForBodyConforming function
 	 *
 	 * @param InTemplateMesh The mesh to be conformed which much match the topology of a MetaHuman body or combined head and body mesh
 	 * @param OutJointWorldTranslations On completion contains the body joint world translations
