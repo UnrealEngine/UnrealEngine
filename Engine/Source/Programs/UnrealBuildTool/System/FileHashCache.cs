@@ -395,13 +395,13 @@ namespace UnrealBuildTool
 				FileReference backupFile = new FileReference(fileItem.FullName + ".old");
 				try
 				{
-					logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {backupFile}.", fileItem.Location, backupFile);
+					logger.LogDebug("Updating {File}: contents have changed. Saving previous version to {BackupFile}.", fileItem.Location, backupFile);
 					FileReference.Delete(backupFile);
 					FileReference.Move(fileItem.Location, backupFile);
 				}
 				catch (Exception Ex)
 				{
-					logger.LogWarning("Unable to rename {fileItem} to {backupFile}", fileItem, backupFile);
+					logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", fileItem, backupFile);
 					logger.LogDebug(Ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
 				}
 			}

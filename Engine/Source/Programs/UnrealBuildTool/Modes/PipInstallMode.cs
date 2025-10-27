@@ -213,7 +213,7 @@ namespace UnrealBuildTool.Modes
 		{
 			if (InTargetDesc.Architectures.bIsMultiArch)
 			{
-				InLogger.LogWarning("PipInstall expects single-arch target(host): {arch}", InTargetDesc.Architectures.ToString());
+				InLogger.LogWarning("PipInstall expects single-arch target(host): {Arch}", InTargetDesc.Architectures.ToString());
 			}
 			
 			Logger = InLogger;
