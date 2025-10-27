@@ -24,7 +24,6 @@
 #		include "ISessionFrontendModule.h"
 #	endif
 #	include "ISlateReflectorModule.h"
-#	include "IMessageBusTesterEditorModule.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubApplication"
@@ -582,17 +581,7 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 				SlateReflector.DisplayWidgetReflector();
 			})
 	);
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("FileMenu_Development_MesageBusTester", "Message Bus Tester"),
-		FText(),
-		FSlateIcon(),
-		FExecuteAction::CreateStatic([]()
-			{
-				IMessageBusTesterEditorModule::Get().DisplayMessageBusTester();
-			})
-	);
 	MenuBuilder.EndSection();
-
 
 #endif /*UE_BUILD_SHIPPING*/
 }
