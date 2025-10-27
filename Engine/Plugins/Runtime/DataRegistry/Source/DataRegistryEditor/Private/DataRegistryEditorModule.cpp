@@ -3,6 +3,8 @@
 #include "DataRegistryEditorModule.h"
 #include "DataRegistryIdCustomization.h"
 #include "DataRegistryTypeCustomization.h"
+#include "DataTableOrRegistryRowCustomization.h"
+#include "SoftDataRegistryOrTableCustomization.h"
 #include "DataRegistrySubsystem.h"
 #include "AssetTypeActions_DataRegistry.h"
 #include "EdGraphSchema_K2.h"
@@ -46,6 +48,8 @@ void FDataRegistryEditorModule::StartupModule()
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout("DataRegistryId", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataRegistryIdCustomization::MakeInstance));
 		PropertyModule.RegisterCustomPropertyTypeLayout("DataRegistryType", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataRegistryTypeCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout("DataRegistryOrTableRow", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataRegistryOrTableRowCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout("SoftDataRegistryOrTable", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSoftDataRegistryOrTableCustomization::MakeInstance));
 		PropertyModule.NotifyCustomizationModuleChanged();
 
 		// Register Pins and nodes
@@ -67,6 +71,16 @@ void FDataRegistryEditorModule::ShutdownModule()
 		if (DataRegistryGraphPanelPinFactory.IsValid())
 		{
 			FEdGraphUtilities::UnregisterVisualPinFactory(DataRegistryGraphPanelPinFactory);
+		}
+
+		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+		{
+			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+			PropertyModule.UnregisterCustomPropertyTypeLayout("SoftDataRegistryOrTable");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("DataRegistryOrTableRow");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("DataRegistryType");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("DataRegistryId");
 		}
 	}
 
