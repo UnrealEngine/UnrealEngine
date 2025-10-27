@@ -933,14 +933,17 @@ class Localize : BuildCommand
 			var CurrentPOFileHashes = GetPOFileHashes(LocalizationBatches, UEProjectRoot);
 			foreach (var CurrentPOFileHashPair in CurrentPOFileHashes)
 			{
-				byte[] InitialPOFileHash;
-				if (InitalPOFileHashes.TryGetValue(CurrentPOFileHashPair.Key, out InitialPOFileHash) && InitialPOFileHash.SequenceEqual(CurrentPOFileHashPair.Value))
+				if (P4.FileExistsInDepot(CurrentPOFileHashPair.Key))
 				{
-					POFilesToRevert.Add(CurrentPOFileHashPair.Key);
-				}
-				else if (P4.FileExistsInDepot(CurrentPOFileHashPair.Key))
-				{
-					POFilesToEdit.Add(CurrentPOFileHashPair.Key);
+					byte[] InitialPOFileHash;
+					if (InitalPOFileHashes.TryGetValue(CurrentPOFileHashPair.Key, out InitialPOFileHash) && InitialPOFileHash.SequenceEqual(CurrentPOFileHashPair.Value))
+					{
+						POFilesToRevert.Add(CurrentPOFileHashPair.Key);
+					}
+					else
+					{
+						POFilesToEdit.Add(CurrentPOFileHashPair.Key);
+					}
 				}
 				else
 				{

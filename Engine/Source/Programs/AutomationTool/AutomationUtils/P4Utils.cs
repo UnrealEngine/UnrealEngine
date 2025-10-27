@@ -3319,14 +3319,13 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="DepotFile">Depot path</param>
 		/// <param name="AllowSpew"></param>
-		/// <returns>List of records describing the file's mapping. Usually just one, but may be more.</returns>
-		public bool FileExistsInDepot(string DepotFile, bool AllowSpew = true)
+		/// <returns>True if the file exists in the depot with a non-deleted head revision.</returns>
+		public bool FileExistsInDepot(string DepotFile, bool AllowSpew = false)
 		{
 			string CommandLine = String.Format("fstat {0}", CommandUtils.MakePathSafeToUseWithCommandLine(DepotFile));
 
 			string Output;
-			if(!LogP4Output(out Output, "-z tag", CommandLine, AllowSpew: false) || !Output.Contains("headRev"))
-
+			if (!LogP4Output(out Output, "-z tag", CommandLine, AllowSpew: AllowSpew) || !Output.Contains("headRev") || Output.Contains("headAction delete"))
 			{
 				return false;
 			}
