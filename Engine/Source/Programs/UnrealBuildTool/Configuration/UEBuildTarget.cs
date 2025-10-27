@@ -4163,7 +4163,7 @@ namespace UnrealBuildTool
 
 									if (sharedGroupCandidates.Any())
 									{
-										sharedGroupCandidates.OrderBy(x => x.Value.Count()).Reverse();
+										sharedGroupCandidates = sharedGroupCandidates.OrderByDescending(x => x.Value.Count());
 										KeyValuePair<string, IEnumerable<string>> sharedGroupRule = sharedGroupCandidates.First();
 
 										AddPluginToGroup(plugin, sharedGroupRule.Key);
