@@ -25,6 +25,7 @@
 
 #if WITH_EDITOR
 #include "Misc/RedirectCollector.h"
+#include "Misc/CommandLine.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogCoreRedirects);
@@ -2764,6 +2765,18 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRedirect, const FString& SourceString, 
 	FScopeCoreRedirectsWriteLockedContext& LockedContext)
 {
+#if WITH_EDITOR
+	static FString ClassName;
+	static bool bDebugNullCook = FParse::Value(FCommandLine::Get(), TEXT("-DebugNullCook="), ClassName);
+	bool bPrintLogsDebugNullCook = bDebugNullCook && NewRedirect.OldName.ObjectName.ToString() == ClassName;
+
+	if (bPrintLogsDebugNullCook)
+	{
+		UE_LOG(LogCoreRedirects, Display, TEXT("[DebugNullCook] Adding redirector %s->%s from %s"), *NewRedirect.OldName.ToString(),
+			*NewRedirect.NewName.ToString(), *SourceString);
+	}
+#endif // #if WITH_EDITOR
+
 	const bool bIsWildcardMatch = NewRedirect.IsWildcardMatch();
 	FRedirectNameMap* ExistingNameMap;
 

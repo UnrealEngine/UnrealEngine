@@ -680,6 +680,17 @@ private:
 FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPath, bool bAllowRedirects)
 {
 	check(!ClassPath.IsNull());
+
+	static FString ClassName;
+	static bool bDebugNullCook = FParse::Value(FCommandLine::Get(), TEXT("-DebugNullCook="), ClassName);
+	bool bPrintLogsDebugNullCook = bDebugNullCook && ClassPath.GetAssetName().ToString() == ClassName;
+
+	if (bPrintLogsDebugNullCook)
+	{
+		UE_LOG(LogEditorDomain, Display, TEXT("[DebugNullCook] Calculating class digest for class %s"), *ClassPath.ToString());
+		UE_LOG(LogEditorDomain, Display, TEXT("[DebugNullCook] bAllowRedirects=%d"), bAllowRedirects);
+	}
+
 	// Called within ClassDigestsMap.Lock.WriteLock()
 	FClassDigestData* DigestData = &ClassDigests.FindOrAdd(ClassPath);
 	if (DigestData->bConstructed)
@@ -704,6 +715,12 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 
 			return DigestData;
 		}
+
+		if (bPrintLogsDebugNullCook)
+		{
+			UE_LOG(LogEditorDomain, Display, TEXT("[DebugNullCook] Failed to find redirection for class %s"), *ClassPath.ToString());
+		}
+
 	}
 
 	// Fill in digest data config-driven flags
