@@ -2292,6 +2292,12 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName,
 		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - entry is not allowed."));
 		return nullptr;
 	}
+	
+	if (!InType.IsValid())
+	{
+		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - type (%s) is not valid."), *InType.ToString()));
+		return nullptr;
+	}
 
 	// Check for duplicate name
 	FName NewParameterName = InName;

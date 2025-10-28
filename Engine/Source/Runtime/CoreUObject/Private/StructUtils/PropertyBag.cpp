@@ -4250,6 +4250,10 @@ TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArra
 				InOutTypeObject = UPropertyBagMissingObject::StaticClass();
 			}
 		}
+		else 
+		{
+			InOutTypeObject = nullptr;
+		}	
 	};
 
 	for (FPropertyBagPropertyDesc& Desc : Result)
