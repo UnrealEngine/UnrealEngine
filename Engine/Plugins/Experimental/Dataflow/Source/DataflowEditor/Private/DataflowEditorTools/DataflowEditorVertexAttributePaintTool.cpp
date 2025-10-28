@@ -623,9 +623,12 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	SetToolDisplayName(LOCTEXT("ToolName", "Paint Weight Maps"));
 
 	// Hide all meshes in the DataflowConstructionScene, as we will be painting onto our own Preview mesh
-	if (const TSharedPtr<FDataflowConstructionScene> Scene = Mode->GetDataflowConstructionScene().Pin())
+	if (ensure(Mode))
 	{
-		Scene->SetVisibility(false);
+		if (const TSharedPtr<FDataflowConstructionScene> Scene = Mode->GetDataflowConstructionScene().Pin())
+		{
+			Scene->SetVisibility(false);
+		}
 	}
 
 	//OnDynamicMeshComponentChangedHandle = DynamicMeshComponent->OnMeshVerticesChanged.AddUObject(this, &UDataflowEditorVertexAttributePaintTool::OnDynamicMeshComponentChanged);
