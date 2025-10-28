@@ -186,6 +186,8 @@ protected:
 	void OnCopyClicked();
 	void OnPasteClicked();
 	void OnDuplicateClicked();
+	void OnCopySheetClicked();
+	void OnPasteSheetClicked();
 	bool CanEditTable() const;
 
 	void SetDefaultSort();

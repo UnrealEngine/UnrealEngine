@@ -20,7 +20,8 @@ public class DataTableEditor : ModuleRules
                 "PropertyEditor",
 				"EditorFramework",
 				"UnrealEd",
-				"Json"
+				"Json",
+				"DeveloperSettings"
 			}
 			);
 
