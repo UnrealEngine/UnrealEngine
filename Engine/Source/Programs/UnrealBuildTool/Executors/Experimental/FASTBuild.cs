@@ -172,13 +172,6 @@ namespace UnrealBuildTool
 			LocalExecutor = new ParallelExecutor(MaxLocalActions, bAllCores, bCompactOutput, Logger);
 		}
 
-		/// <inheritdoc/>
-		public new void Dispose()
-		{
-			LocalExecutor.Dispose();
-			base.Dispose();
-		}
-
 		public override string Name => "FASTBuild";
 
 		public static string GetExecutableName()
@@ -1432,6 +1425,21 @@ namespace UnrealBuildTool
 			{
 				Logger.LogError("Exception launching fbuild process. Is it in your path? {Ex}", e.ToString());
 				return false;
+			}
+		}
+
+		private bool _disposedValue;
+		protected override void Dispose(bool disposing)
+		{
+			if (!_disposedValue)
+			{
+				if (disposing)
+				{
+					LocalExecutor.Dispose();
+				}
+
+				base.Dispose(disposing);
+				_disposedValue = true;
 			}
 		}
 	}

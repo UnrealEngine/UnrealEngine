@@ -186,6 +186,8 @@ namespace UnrealBuildTool
 					try
 					{
 						BackgroundProcess.Kill();
+						BackgroundProcess.Dispose();
+						BackgroundProcess = null;
 					}
 					catch
 					{

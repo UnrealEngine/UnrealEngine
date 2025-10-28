@@ -126,6 +126,8 @@ namespace UnrealBuildTool
 				await UpdateCpuCoreNeedAsync(0);
 			}
 
+			_hordeHttpClient?.Dispose();
+
 			await _serviceProvider.DisposeAsync();
 			_cancellationTokenSource.Dispose();
 		}

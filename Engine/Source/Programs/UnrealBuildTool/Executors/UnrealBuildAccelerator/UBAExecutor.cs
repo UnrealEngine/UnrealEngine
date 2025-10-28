@@ -33,7 +33,9 @@ namespace UnrealBuildTool
 		IServer? _server;
 		IStorageServer? _storageServer;
 		ISessionServer? _session;
+#pragma warning disable CA2213 // Disposable fields should be disposed - _trace can be a global trace sometimes, so not safe to dispose.
 		ITrace? _trace;
+#pragma warning restore CA2213
 		string? _sessionHyperlink;
 
 		readonly object _sessionLock = new();
@@ -75,6 +77,8 @@ namespace UnrealBuildTool
 				}
 
 				_server?.Dispose();
+
+				_cancellationSource.Dispose();
 			}
 			base.Dispose(disposing);
 		}
