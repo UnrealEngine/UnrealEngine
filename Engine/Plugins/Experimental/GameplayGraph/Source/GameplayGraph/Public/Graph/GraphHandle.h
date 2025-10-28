@@ -165,3 +165,33 @@ struct FGraphIslandHandle : public FGraphHandle
 };
 
 #undef UE_API
+
+inline bool FGraphHandle::IsValid() const
+{
+	return UniqueIndex.IsValid();
+}
+
+inline bool FGraphHandle::IsComplete() const
+{
+	return IsValid() && HasElement();
+}
+
+inline bool FGraphHandle::operator==(const FGraphHandle& Other) const
+{
+	return UniqueIndex == Other.UniqueIndex;
+}
+
+inline bool FGraphHandle::operator!=(const FGraphHandle& Other) const
+{
+	return UniqueIndex != Other.UniqueIndex;
+}
+
+inline bool FGraphHandle::operator<(const FGraphHandle& Other) const
+{
+	return UniqueIndex < Other.UniqueIndex;
+}
+
+inline uint32 GetTypeHash(const FGraphHandle& Handle)
+{
+	return GetTypeHash(Handle.UniqueIndex);
+}

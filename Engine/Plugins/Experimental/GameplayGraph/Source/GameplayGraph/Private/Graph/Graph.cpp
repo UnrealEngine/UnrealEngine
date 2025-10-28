@@ -6,6 +6,7 @@
 #include "Graph/GraphSerialization.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/IConsoleManager.h"
+#include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Graph)
 
@@ -13,15 +14,26 @@ namespace Graph
 {
 	static bool bFixupGraphOnLoad = true;
 	static FAutoConsoleVariableRef FixupGraphOnLoadCVar(TEXT("GameplayGraph.FixupGraphOnLoad"), bFixupGraphOnLoad, TEXT("Merge and split islands when loaded from serialization."));
-}
 
-FEdgeSpecifier::FEdgeSpecifier(const FGraphVertexHandle& InVertexHandle1, const FGraphVertexHandle& InVertexHandle2)
-: VertexHandle1(InVertexHandle1)
-, VertexHandle2(InVertexHandle2)
-{
-	if (VertexHandle2 < VertexHandle1)
+	// Return a rough estimate of the total number of edges in the graph. This can be used to reserve memory for each edge.
+	// The return type is int32 to match IGraphSerialization::Initialize().
+	static int32 EstimateNumEdges(const UGraph& Graph)
 	{
-		std::swap(VertexHandle1, VertexHandle2);
+		const TMap<FGraphVertexHandle, TObjectPtr<UGraphVertex>>& Vertices = Graph.GetVertices();
+		if (Vertices.IsEmpty())
+		{
+			return 0;
+		}
+
+		const TObjectPtr<UGraphVertex>& FirstVertex = Vertices.CreateConstIterator()->Value;
+		if (UNLIKELY(!FirstVertex))
+		{
+			return 0;
+		}
+
+		// Clamp estimate to reduce the chance of a specially crafted graph or atypical sample vertex leading to excessive overallocation.
+		uint64 Estimate = static_cast<uint64>(Vertices.Num()) * FMath::Clamp(FirstVertex->NumEdges(), 2, 10);
+		return IntCastChecked<int32>(FMath::Min<uint64>(Estimate, std::numeric_limits<int32>::max()));
 	}
 }
 
@@ -758,18 +770,19 @@ void operator<<(IGraphSerialization& Output, const UGraph& Graph)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Gameplay Graph Serialization");
 
-	// We don't actually have a good estimate of the number of edges anymore - so just guesstimating number of vertices.
-	Output.Initialize(Graph.NumVertices(), Graph.NumVertices(), Graph.NumIslands());
+	Output.Initialize(Graph.NumVertices(), Graph::EstimateNumEdges(Graph), Graph.NumIslands());
 	Output.WriteGraphProperties(Graph.GetProperties());
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Serialize Vertices and Edges");
-		TSet<FEdgeSpecifier> SeenEdges;
-		SeenEdges.Reserve(Graph.NumVertices());
 
 		for (const TPair<FGraphVertexHandle, TObjectPtr<UGraphVertex>>& Kvp : Graph.GetVertices())
 		{
-			if (!ensure(Kvp.Key.IsComplete() && Kvp.Value))
+			// Vertices are directly from the graph, keys should always be complete. Checking IsComplete() looks up the key in the map, which is
+			// expensive when doing it for every vertex in the graph.
+			checkSlow(Kvp.Key.IsComplete());
+
+			if (!ensure(Kvp.Value))
 			{
 				continue;
 			}
@@ -777,14 +790,17 @@ void operator<<(IGraphSerialization& Output, const UGraph& Graph)
 			Output.WriteGraphVertex(Kvp.Key, Kvp.Value);
 
 			Kvp.Value->ForEachAdjacentVertex(
-				[&SeenEdges, &Kvp, &Output](const FGraphVertexHandle& AdjacentVertexHandle)
+				[&Kvp, &Output](const FGraphVertexHandle& AdjacentVertexHandle)
 				{
-					FEdgeSpecifier Edge{ Kvp.Key, AdjacentVertexHandle };
-					if (!SeenEdges.Contains(Edge))
+					// Only serialize the vertex in one direction, the reverse is implicit and re-created during deserialization.
+					// Note that this permits edges from one vertex back to itself (potentially several such edges), which shall be serialized.
+					if (AdjacentVertexHandle < Kvp.Key)
 					{
-						SeenEdges.Add(Edge);
-						Output.WriteGraphEdge(Edge.GetVertexHandle1(), Edge.GetVertexHandle2());
+						// This edge is already serialized in the reverse direction as {AdjacentVertexHandle, Kvp.Key}
+						return;
 					}
+
+					Output.WriteGraphEdge(Kvp.Key, AdjacentVertexHandle);
 				}
 			);
 		}
