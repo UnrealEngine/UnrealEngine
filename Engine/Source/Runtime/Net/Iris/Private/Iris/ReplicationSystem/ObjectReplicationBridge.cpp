@@ -990,6 +990,11 @@ void UObjectReplicationBridge::SetSubObjectNetCondition(FNetRefHandle SubObjectR
 	}
 }
 
+bool UObjectReplicationBridge::IsRootObject(FNetRefHandle RootObjectHandle) const
+{
+	return GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().IsRootObject(RootObjectHandle);
+}
+
 UE::Net::FNetRefHandle UObjectReplicationBridge::GetRootObjectOfAnyObject(FNetRefHandle NetRefHandle) const
 {
 	return GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetRootObjectOfAnyObject(NetRefHandle);

@@ -148,7 +148,11 @@ public:
 	 */
 	IRISCORE_API void SetSubObjectNetCondition(FNetRefHandle SubObjectHandle, ELifetimeCondition Condition);
 
-	/** Returns the root object handle associated with any object. 
+	/** Returns true if the handle is valid and associated with a root object */
+	IRISCORE_API bool IsRootObject(FNetRefHandle RootObjectHandle) const;
+
+	/** 
+	 * Returns the root object handle associated with any object. 
 	 * If the passed handle is a subobject it will return its root.  
 	 * If the passed handle is a rootobject it will return the same handle.
 	 */

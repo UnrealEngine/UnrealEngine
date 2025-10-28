@@ -237,6 +237,9 @@ public:
 	/** Returns true if the handle is for a remote replicated object. */
 	inline bool IsRemoteNetRefHandle(FNetRefHandle Handle) const;
 
+	/** Returns true if the handle is associated with a root object */
+	inline bool IsRootObject(FNetRefHandle Handle) const;
+
 	/** Extract a full handle from an incomplete one consisting of only an index. */
 	inline FNetRefHandle GetCompleteNetRefHandle(FNetRefHandle IncompleteHandle) const;
 	
@@ -283,6 +286,11 @@ public:
 	FInternalNetRefIndex GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const;
 
 	bool SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition, bool& bOutWasModified);
+
+	bool IsRootObject(FInternalNetRefIndex InternalIndex) const
+	{
+		return SubObjectInternalIndices.IsBitSet(InternalIndex) == false;
+	}
 
 	bool IsSubObject(FInternalNetRefIndex InternalIndex) const
 	{
@@ -647,6 +655,12 @@ bool FNetRefHandleManager::IsRemoteNetRefHandle(FNetRefHandle Handle) const
 	}
 
 	return false;
+}
+
+bool FNetRefHandleManager::IsRootObject(FNetRefHandle Handle) const
+{
+	const uint32 InternalIndex = GetInternalIndex(Handle);
+	return (InternalIndex != InvalidInternalIndex) ? IsRootObject(InternalIndex) : false;
 }
 
 uint32 FNetRefHandleManager::GetOriginalDestroyedStartupObjectIndex(FInternalNetRefIndex InternalIndex) const
