@@ -6,7 +6,7 @@ LIBRARY_NAME="Boost"
 REPOSITORY_NAME="boost"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=1.85.0
+CURRENT_LIBRARY_VERSION=1.88.0
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`

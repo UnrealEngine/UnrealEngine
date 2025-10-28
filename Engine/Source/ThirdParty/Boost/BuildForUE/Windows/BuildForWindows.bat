@@ -7,7 +7,7 @@ set LIBRARY_NAME=Boost
 set REPOSITORY_NAME=boost
 
 rem Informational, for the usage message.
-set CURRENT_LIBRARY_VERSION=1.85.0
+set CURRENT_LIBRARY_VERSION=1.88.0
 
 set BUILD_SCRIPT_NAME=%~n0%~x0
 set BUILD_SCRIPT_DIR=%~dp0
@@ -149,7 +149,8 @@ if !BOOST_BUILD_LIBRARIES!==1 (
     rem Provide user config to provide tool set version and Python configuration.
     set BOOST_USER_CONFIG=%BUILD_SCRIPT_DIR%\user-config.jam
 
-    set NUM_CPU=8
+    for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
+    set NUM_CPU=!NumberOfCores!
 
     rem Build all libraries.
     set LOG_FILE=%BUILD_LOCATION%\%LIBRARY_VERSION_FILENAME%_build.log
