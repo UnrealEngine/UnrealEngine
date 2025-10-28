@@ -14,6 +14,7 @@
 #include "Templates/TypeHash.h"
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 // MSVC generates bad codegen when getting a reference element from an rvalue tuple.  So, if the element type is
 // an rvalue reference, get it via an lvalue - it will be the same reference value in either case.
@@ -29,6 +30,19 @@ class FArchive;
 
 template <typename... Types>
 struct TTuple;
+
+template <typename T> constexpr bool TIsTuple_V = false;
+
+template <typename... Types> constexpr bool TIsTuple_V<               TTuple<Types...>> = true;
+template <typename... Types> constexpr bool TIsTuple_V<const          TTuple<Types...>> = true;
+template <typename... Types> constexpr bool TIsTuple_V<      volatile TTuple<Types...>> = true;
+template <typename... Types> constexpr bool TIsTuple_V<const volatile TTuple<Types...>> = true;
+
+template <typename T>
+struct TIsTuple
+{
+	enum { Value = TIsTuple_V<T> };
+};
 
 template <typename KeyType, typename ValueType>
 using TPair = TTuple<KeyType, ValueType>;
@@ -443,6 +457,28 @@ namespace UE::Core::Private::Tuple
 			return Hash;
 		}
 	};
+
+	template <uint32 Index>
+	struct TGetElementByIndex
+	{
+		template <typename TupleType>
+			requires (TIsTuple_V<std::decay_t<TupleType>>)
+		constexpr auto operator()(TupleType&& Tuple) -> decltype(((TupleType&&)Tuple).template Get<Index>())
+		{
+			return ((TupleType&&)Tuple).template Get<Index>();
+		}
+	};
+
+	template <typename Type>
+	struct TGetElementByType
+	{
+		template <typename TupleType>
+			requires (TIsTuple_V<std::decay_t<TupleType>>)
+		constexpr auto operator()(TupleType&& Tuple) -> decltype(((TupleType&&)Tuple).template Get<Type>())
+		{
+			return ((TupleType&&)Tuple).template Get<Type>();
+		}
+	};
 }
 
 template <typename... Types>
@@ -699,19 +735,6 @@ UE_FORCEINLINE_HINT TTuple<Types&...> Tie(Types&... Args)
 	return TTuple<Types&...>(Args...);
 }
 
-template <typename T> constexpr bool TIsTuple_V = false;
-
-template <typename... Types> constexpr bool TIsTuple_V<               TTuple<Types...>> = true;
-template <typename... Types> constexpr bool TIsTuple_V<const          TTuple<Types...>> = true;
-template <typename... Types> constexpr bool TIsTuple_V<      volatile TTuple<Types...>> = true;
-template <typename... Types> constexpr bool TIsTuple_V<const volatile TTuple<Types...>> = true;
-
-template <typename T>
-struct TIsTuple
-{
-	enum { Value = TIsTuple_V<T> };
-};
-
 ///////////////////////////////////////////////////////////////////////////////
 // TTuple support for structured bindings - not intended to be used directly //
 ///////////////////////////////////////////////////////////////////////////////
@@ -742,6 +765,71 @@ decltype(auto) get(TupleType&& val)
 ///////////////////////////////////////
 // End of structured binding support //
 ///////////////////////////////////////
+
+// Overload for std::swap - to support swapping of references
+template <typename... Types>
+void swap(const TTuple<Types&...>& Lhs, const TTuple<Types&...>& Rhs)
+{
+	VisitTupleElements(
+		[](auto& LhsElement, auto& RhsElement)
+		{
+			using std::swap;
+			swap(LhsElement, RhsElement);
+		},
+		Lhs,
+		Rhs
+	);
+}
+template <typename... Types>
+UE_REWRITE void swap(const TTuple<Types&...>& Lhs, TTuple<Types&...>& Rhs)
+{
+	std::swap(Lhs, AsConst(Rhs));
+}
+template <typename... Types>
+UE_REWRITE void swap(TTuple<Types&...>& Lhs, const TTuple<Types&...>& Rhs)
+{
+	std::swap(AsConst(Lhs), Rhs);
+}
+template <typename... Types>
+UE_REWRITE void swap(TTuple<Types&...>& Lhs, TTuple<Types&...>& Rhs)
+{
+	std::swap(AsConst(Lhs), AsConst(Rhs));
+}
+
+// Overload for UE Swap - to support swapping of references
+template <typename... Types>
+void Swap(const TTuple<Types&...>& Lhs, const TTuple<Types&...>& Rhs)
+{
+	VisitTupleElements(
+		[](auto& LhsElement, auto& RhsElement)
+		{
+			Swap(LhsElement, RhsElement);
+		},
+		Lhs,
+		Rhs
+	);
+}
+template <typename... Types>
+UE_REWRITE void Swap(const TTuple<Types&...>& Lhs, TTuple<Types&...>& Rhs)
+{
+	Swap(Lhs, AsConst(Rhs));
+}
+template <typename... Types>
+UE_REWRITE void Swap(TTuple<Types&...>& Lhs, const TTuple<Types&...>& Rhs)
+{
+	Swap(AsConst(Lhs), Rhs);
+}
+template <typename... Types>
+UE_REWRITE void Swap(TTuple<Types&...>& Lhs, TTuple<Types&...>& Rhs)
+{
+	Swap(AsConst(Lhs), AsConst(Rhs));
+}
+
+template <uint32 Index>
+inline constexpr UE::Core::Private::Tuple::TGetElementByIndex<Index> GetElementByIndex;
+
+template <typename Type>
+inline constexpr UE::Core::Private::Tuple::TGetElementByType<Type> GetElementByType;
 
 template <typename... Types>
 inline FArchive& operator<<(FArchive& Ar, TTuple<Types...>& Tuple)
