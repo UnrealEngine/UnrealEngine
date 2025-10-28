@@ -1538,6 +1538,7 @@ bool OpenColorPicker(const FColorPickerArgs& Args)
 		if (Args.bIsModal)
 		{
 			FSlateApplication::Get().AddModalWindow(Window.ToSharedRef(), Args.ParentWidget);
+			Result = true;
 		}
 		else if (bNeedToAddWindow)
 		{
@@ -1545,17 +1546,18 @@ bool OpenColorPicker(const FColorPickerArgs& Args)
 			{
 				// Find the window of the parent widget
 				FWidgetPath WidgetPath;
-				FSlateApplication::Get().GeneratePathToWidgetChecked(Args.ParentWidget.ToSharedRef(), WidgetPath);
-				Window = FSlateApplication::Get().AddWindowAsNativeChild(Window.ToSharedRef(), WidgetPath.GetWindow());
+				if (FSlateApplication::Get().GeneratePathToWidgetUnchecked(Args.ParentWidget.ToSharedRef(), WidgetPath))
+				{
+					Window = FSlateApplication::Get().AddWindowAsNativeChild(Window.ToSharedRef(), WidgetPath.GetWindow());
+					Result = true;
+				}
 			}
 			else
 			{
 				Window = FSlateApplication::Get().AddWindow(Window.ToSharedRef());
+				Result = true;
 			}
-
 		}
-
-		Result = true;
 
 		//hold on to the window created for external use...
 		ColorPickerWindow = Window;
