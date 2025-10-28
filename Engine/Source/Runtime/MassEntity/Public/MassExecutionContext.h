@@ -74,7 +74,7 @@ private:
 	FInstancedStruct AuxData;
 	float DeltaTimeSeconds = 0.0f;
 	int32 ChunkSerialModificationNumber = -1;
-	FMassElementBitSet CurrentArchetypeCompositionBitSet;
+	FMassArchetypeCompositionDescriptor CurrentArchetypeCompositionDescriptor;
 #if WITH_MASSENTITY_DEBUG
 	FColor DebugColor;
 #endif // WITH_MASSENTITY_DEBUG
@@ -311,26 +311,26 @@ public:
 
 	bool DoesArchetypeHaveFragment(const UScriptStruct& FragmentType) const
 	{
-		return CurrentArchetypeCompositionBitSet.Contains(FragmentType);
+		return CurrentArchetypeCompositionDescriptor.GetFragments().Contains(FragmentType);
 	}
 
 	template<typename T>
 	bool DoesArchetypeHaveFragment() const
 	{
 		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
-		return CurrentArchetypeCompositionBitSet.Contains<T>();
+		return CurrentArchetypeCompositionDescriptor.GetFragments().Contains<T>();
 	}
 
 	bool DoesArchetypeHaveTag(const UScriptStruct& TagType) const
 	{
-		return CurrentArchetypeCompositionBitSet.Contains(TagType);
+		return CurrentArchetypeCompositionDescriptor.GetTags().Contains(TagType);
 	}
 
 	template<typename T>
 	bool DoesArchetypeHaveTag() const
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct is not of a valid tag type.");
-		return CurrentArchetypeCompositionBitSet.Contains<T>();
+		return CurrentArchetypeCompositionDescriptor.GetTags().Contains<T>();
 	}
 
 #if WITH_MASSENTITY_DEBUG
@@ -609,11 +609,7 @@ public:
 	void ClearExecutionData();
 	void SetCurrentArchetypeCompositionDescriptor(const FMassArchetypeCompositionDescriptor& Descriptor)
 	{
-		CurrentArchetypeCompositionBitSet = Descriptor.GetElementsBitSet();
-	}
-	void StoreCurrentArchetypeComposition(const FMassElementBitSet& CompositionBitSet)
-	{
-		CurrentArchetypeCompositionBitSet = CompositionBitSet;
+		CurrentArchetypeCompositionDescriptor = Descriptor;
 	}
 
 #if WITH_MASSENTITY_DEBUG

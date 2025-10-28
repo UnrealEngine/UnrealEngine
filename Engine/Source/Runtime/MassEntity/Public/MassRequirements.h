@@ -660,16 +660,8 @@ struct FMassFragmentRequirements
 	bool HasLinkedEntityRequirements() const;
 
 	MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const;
-	MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet) const;
-	bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
-	{
-		return DoesArchetypeMatchRequirements(ArchetypeComposition.GetElementsBitSet());
-	}
-	MASSENTITY_API bool DoesMatchAnyOptionals(const FMassElementBitSet& ArchetypeCompositionBitSet) const;
-	bool DoesMatchAnyOptionals(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
-	{
-		return DoesMatchAnyOptionals(ArchetypeComposition.GetElementsBitSet());
-	}
+	MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const;
+	MASSENTITY_API bool DoesMatchAnyOptionals(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const;
 
 	bool DoesRequireGameThreadExecution() const;
 	MASSENTITY_API void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;

@@ -4,15 +4,9 @@
 
 #include "MassEntityElementTypes.generated.h"
 
-USTRUCT()
-struct FMassElement
-{
-	GENERATED_BODY()
-};
-
 // This is the base class for all lightweight fragments
 USTRUCT()
-struct FMassFragment : public FMassElement
+struct FMassFragment
 {
 	GENERATED_BODY()
 };
@@ -26,25 +20,25 @@ struct FMassFragment : public FMassElement
 // This is the base class for types that will only be tested for presence/absence, i.e. Tags.
 // Subclasses should never contain any member properties.
 USTRUCT()
-struct FMassTag : public FMassElement
+struct FMassTag
 {
 	GENERATED_BODY()
 };
 
 USTRUCT()
-struct FMassChunkFragment : public FMassElement
+struct FMassChunkFragment
 {
 	GENERATED_BODY()
 };
 
 USTRUCT()
-struct FMassSharedFragment : public FMassElement
+struct FMassSharedFragment
 {
 	GENERATED_BODY()
 };
 
 USTRUCT()
-struct FMassConstSharedFragment : public FMassElement
+struct FMassConstSharedFragment
 {
 	GENERATED_BODY()
 };
@@ -55,13 +49,6 @@ namespace UE::Mass
 	bool IsA(const UStruct* /*Struct*/)
 	{
 		return false;
-	}
-
-	template<>
-	inline bool IsA<FMassElement>(const UStruct* Struct)
-	{
-		// @todo check that it's not any of the directly inherited types (that are "abstract" in their nature until inherited from themselves). 
-		return Struct && Struct->IsChildOf(FMassElement::StaticStruct());
 	}
 
 	template<>

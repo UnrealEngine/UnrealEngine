@@ -239,19 +239,30 @@ void FMassTrace::OnPhaseEnd(uint64 PhaseId)
 uint64 FMassTrace::OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor)
 {
 	TArray<uint64> FragmentsScratch;
-	FMassElementBitSet FragmentsAndTags = CompositionDescriptor.GetElementsBitSet().GetFragmentsAndTags();
-	FragmentsScratch.Reserve(FragmentsAndTags.CountStoredTypes());
+	FragmentsScratch.Reserve(CompositionDescriptor.GetFragments().CountStoredTypes() + CompositionDescriptor.GetTags().CountStoredTypes());
 
-	auto FragmentIterator = FragmentsAndTags.GetIndexIterator();
+	auto FragmentIterator = CompositionDescriptor.GetFragments().GetIndexIterator();
 	while (FragmentIterator)
 	{
-		const UScriptStruct* FragmentStruct = FragmentsAndTags.GetTypeAtIndex(*FragmentIterator);
+		const UScriptStruct* FragmentStruct = CompositionDescriptor.GetFragments().GetTypeAtIndex(*FragmentIterator);
 
 		OutputRegisterFragment(FragmentStruct);
 
 		// TODO Should have utility function to go from UScriptStruct to the fragment ID
 		FragmentsScratch.Add(reinterpret_cast<uint64>(FragmentStruct));
 		++FragmentIterator;
+	}
+
+	auto TagIterator = CompositionDescriptor.GetTags().GetIndexIterator();
+	while (TagIterator)
+	{
+		const UScriptStruct* FragmentStruct = CompositionDescriptor.GetTags().GetTypeAtIndex(*TagIterator);
+		{
+			OutputRegisterFragment(FragmentStruct);
+		}
+		// TODO Should have utility function to go from UScriptStruct to the fragment ID
+		FragmentsScratch.Add(reinterpret_cast<uint64>(FragmentStruct));
+		++TagIterator;
 	}
 
 	UE_TRACE_LOG(MassTrace, RegisterMassArchetype, MassChannel)

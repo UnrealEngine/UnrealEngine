@@ -38,16 +38,8 @@ public:
 	 * 
 	 *  @todo might want this function on the MassProcessor level. TBD
 	 * 
-	 *  @param InOutTags tag types will be appended to this array. No uniqueness checks are performed. */
-	void AppendRequiredTags(FMassTagBitSet& InOutTags) const 
-	{
-		InOutTags += RequiredTags; 
-	}
-
-	void AppendRequiredTags(FMassElementBitSet& InOutTags) const 
-	{
-		InOutTags += RequiredTags; 
-	}
+	 *  @param OutTagTypes tag types will be appended to this array. No uniqueness checks are performed. */
+	void AppendRequiredTags(FMassTagBitSet& InOutTags) const { InOutTags += RequiredTags; }
 
 protected:
 	UE_API void AddRequiredTagsToQuery(FMassEntityQuery& EntityQuery);

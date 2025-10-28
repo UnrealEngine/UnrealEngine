@@ -41,41 +41,38 @@ namespace UE::Mass
 			{
 			};
 			EMassObservedOperation Type;
-			FMassElementBitSet CompositionChange;
+			using FCompositionDescription = TVariant<FEmptyComposition, FMassArchetypeCompositionDescriptor, FMassFragmentBitSet, FMassTagBitSet>;
+			FCompositionDescription CompositionChange;
 			using FEntitiesContainer = TVariant<FEntityCollection, FMassEntityHandle>;
 			FEntitiesContainer AffectedEntities;
 
-			FBufferedNotification(const EMassObservedOperation InType, FMassElementBitSet&& Composition, FEntitiesContainer&& Entities)
+			template<typename TComposition>
+			FBufferedNotification(const EMassObservedOperation InType, TComposition&& Composition, FEntitiesContainer&& Entities)
 				: Type(InType)
-				, CompositionChange(Forward<FMassElementBitSet>(Composition))
+				, CompositionChange(TInPlaceType<typename TDecay<TComposition>::Type>(), Forward<TComposition>(Composition))
 				, AffectedEntities(MoveTemp(Entities))
 			{
 			}
 
+			template<typename TComposition, typename TEntities>
+			FBufferedNotification(const EMassObservedOperation InType, TComposition&& Composition, TEntities&& Entities)
+				: Type(InType)
+				, CompositionChange(TInPlaceType<typename TDecay<TComposition>::Type>(), Forward<TComposition>(Composition))
+				, AffectedEntities(TInPlaceType<typename TDecay<TEntities>::Type>(), Forward<TEntities>(Entities))
+			{
+			}
+
 			template<typename TEntities>
-			FBufferedNotification(const EMassObservedOperation InType, FMassElementBitSet&& Composition, TEntities&& Entities)
+			FBufferedNotification(const EMassObservedOperation InType, FCompositionDescription&& Composition, TEntities&& Entities)
 				: Type(InType)
 				, CompositionChange(MoveTemp(Composition))
 				, AffectedEntities(TInPlaceType<typename TDecay<TEntities>::Type>(), Forward<TEntities>(Entities))
 			{
 			}
 
-			FBufferedNotification(const EMassObservedOperation InType, FMassElementBitSet&& Composition, const FMassArchetypeEntityCollection& Entities)
+			FBufferedNotification(const EMassObservedOperation InType, FCompositionDescription&& Composition, const FMassArchetypeEntityCollection& Entities)
 				: Type(InType)
 				, CompositionChange(MoveTemp(Composition))
-				, AffectedEntities(TInPlaceType<typename TDecay<FEntityCollection>::Type>(), Entities)
-			{
-			}
-
-			template<typename TEntities>
-			FBufferedNotification(const EMassObservedOperation InType, TEntities&& Entities)
-				: Type(InType)
-				, AffectedEntities(TInPlaceType<typename TDecay<TEntities>::Type>(), Forward<TEntities>(Entities))
-			{
-			}
-
-			FBufferedNotification(const EMassObservedOperation InType, const FMassArchetypeEntityCollection& Entities)
-				: Type(InType)
 				, AffectedEntities(TInPlaceType<typename TDecay<FEntityCollection>::Type>(), Entities)
 			{
 			}
@@ -147,9 +144,25 @@ namespace UE::Mass
 				}
 			}
 
-			static bool AreCompositionsEqual(const FMassElementBitSet& A, const FMassElementBitSet& B)
+			static bool AreCompositionsEqual(const FCompositionDescription& A, const FCompositionDescription& B)
 			{
-				return A.IsEquivalent(B);
+				if (A.GetIndex() == B.GetIndex())
+				{
+					switch (A.GetIndex())
+					{
+						case FCompositionDescription::IndexOfType<FEmptyComposition>():
+							return true;
+						case FCompositionDescription::IndexOfType<FMassArchetypeCompositionDescriptor>():
+							return A.Get<FMassArchetypeCompositionDescriptor>().IsIdentical(B.Get<FMassArchetypeCompositionDescriptor>());
+						case FCompositionDescription::IndexOfType<FMassFragmentBitSet>():
+							return A.Get<FMassFragmentBitSet>() == B.Get<FMassFragmentBitSet>();
+						case FCompositionDescription::IndexOfType<FMassTagBitSet>():
+							return A.Get<FMassTagBitSet>() == B.Get<FMassTagBitSet>();
+						default:
+							return false;
+					}
+				}
+				return false;
 			}
 
 		private:
@@ -239,7 +252,9 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, UE::Mass::FEntityCollection());
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
+						, FBufferedNotification::FEmptyComposition{}
+						, UE::Mass::FEntityCollection());
 				}
 				return CreationNotificationIndex;
 			}
@@ -266,7 +281,9 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, CreatedEntity);
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
+						, FBufferedNotification::FEmptyComposition{}
+						, CreatedEntity);
 				}
 				else
 				{
@@ -282,7 +299,9 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, UE::Mass::FEntityCollection(InCreatedEntities));
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
+						, FBufferedNotification::FEmptyComposition{}
+						, UE::Mass::FEntityCollection(InCreatedEntities));
 				}
 				else
 				{
@@ -298,7 +317,7 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, FBufferedNotification::FEmptyComposition{}
 						, UE::Mass::FEntityCollection(InCreatedEntities, Forward<FMassArchetypeEntityCollection>(InEntityCollection)));
 				}
 				else
@@ -316,7 +335,9 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, UE::Mass::FEntityCollection(Forward<T>(InEntityCollection)));
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
+						, FBufferedNotification::FEmptyComposition{}
+						, UE::Mass::FEntityCollection(Forward<T>(InEntityCollection)));
 				}
 				else
 				{
@@ -327,17 +348,27 @@ namespace UE::Mass
 			}
 
 			template<typename TEntities>
-			void AddNotification(const EMassObservedOperation OperationType, TEntities&& Entities, FMassElementBitSet&& OverlapBitSet)
+			void AddNotification(const EMassObservedOperation OperationType
+				, TEntities&& Entities
+				, const bool bHasFragmentsOverlap, FMassFragmentBitSet&& FragmentOverlap
+				, const bool bHasTagsOverlap, FMassTagBitSet&& TagOverlap)
 			{
-				if (BufferedNotifications.Num()
+				checkSlow(bHasFragmentsOverlap || bHasTagsOverlap);
+				FBufferedNotification::FCompositionDescription CompositionChange = (bHasFragmentsOverlap != bHasTagsOverlap)
+					? (bHasFragmentsOverlap
+						? FBufferedNotification::FCompositionDescription(TInPlaceType<FMassFragmentBitSet>(), MoveTemp(FragmentOverlap))
+						: FBufferedNotification::FCompositionDescription(TInPlaceType<FMassTagBitSet>(), MoveTemp(TagOverlap)))
+					: FBufferedNotification::FCompositionDescription(TInPlaceType<FMassArchetypeCompositionDescriptor>(), FMassArchetypeCompositionDescriptor(MoveTemp(FragmentOverlap), MoveTemp(TagOverlap), {}, {}, {}));
+
+				if (BufferedNotifications.Num() 
 					&& BufferedNotifications.Last().Type == OperationType
-					&& FBufferedNotification::AreCompositionsEqual(BufferedNotifications.Last().CompositionChange, OverlapBitSet))
+					&& FBufferedNotification::AreCompositionsEqual(BufferedNotifications.Last().CompositionChange, CompositionChange))
 				{
 					BufferedNotifications.Last().AppendEntities(Forward<TEntities>(Entities));
 				}
 				else
 				{
-					BufferedNotifications.Emplace(OperationType, MoveTemp(OverlapBitSet), Forward<TEntities>(Entities));
+					BufferedNotifications.Emplace(OperationType, MoveTemp(CompositionChange), Forward<TEntities>(Entities));
 				}
 			}
 

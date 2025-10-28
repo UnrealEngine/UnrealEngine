@@ -130,13 +130,13 @@ struct FMassEntityTemplateData
 	void AddFragment()
 	{
 		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
-		Composition.GetElementsBitSet().Add<T>();
+		Composition.GetFragments().Add<T>();
 	}
 
 	void AddFragment(const UScriptStruct& FragmentType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(&FragmentType), TEXT(MASS_INVALID_FRAGMENT_MSG_F), *FragmentType.GetName());
-		Composition.GetElementsBitSet().Add(FragmentType);
+		Composition.GetFragments().Add(FragmentType);
 	}
 
 	// @todo this function is doing nothing if a given fragment's initial value has already been created. This seems inconsistent with the other AddFragment functions (especially AddFragment_GetRef).
@@ -145,9 +145,9 @@ struct FMassEntityTemplateData
 		const UScriptStruct* FragmentType = Fragment.GetScriptStruct();
 		checkf(UE::Mass::IsA<FMassFragment>(FragmentType), TEXT(MASS_INVALID_FRAGMENT_MSG_F), *GetNameSafe(FragmentType));
 
-		if (!Composition.GetElementsBitSet().Contains(*FragmentType))
+		if (!Composition.GetFragments().Contains(*FragmentType))
 		{
-			Composition.GetElementsBitSet().Add(*FragmentType);
+			Composition.GetFragments().Add(*FragmentType);
 			InitialFragmentValues.Emplace(Fragment);
 		}
 		else if (!InitialFragmentValues.ContainsByPredicate(FStructTypeEqualOperator(FragmentType)))
@@ -160,9 +160,9 @@ struct FMassEntityTemplateData
 	T& AddFragment_GetRef()
 	{
 		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
-		if (!Composition.GetElementsBitSet().Contains<T>())
+		if (!Composition.GetFragments().Contains<T>())
 		{
-			Composition.GetElementsBitSet().Add<T>();
+			Composition.GetFragments().Add<T>();
 		}
 		else if (FInstancedStruct* Fragment = InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(T::StaticStruct())))
 		{
@@ -185,36 +185,36 @@ struct FMassEntityTemplateData
 	void AddTag()
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types.");
-		Composition.GetElementsBitSet().Add<T>();
+		Composition.GetTags().Add<T>();
 	}
 	
 	void AddTag(const UScriptStruct& TagType)
 	{
 		checkf(UE::Mass::IsA<FMassTag>(&TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
-		Composition.GetElementsBitSet().Add(TagType);
+		Composition.GetTags().Add(TagType);
 	}
 
 	template<typename T>
 	void RemoveTag()
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types.");
-		Composition.GetElementsBitSet().Remove<T>();
+		Composition.GetTags().Remove<T>();
 	}
 
 	void RemoveTag(const UScriptStruct& TagType)
 	{
 		checkf(UE::Mass::IsA<FMassTag>(&TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
-		Composition.GetElementsBitSet().Remove(TagType);
+		Composition.GetTags().Remove(TagType);
 	}
 
-	FMassTagBitSet GetTags() const;
-	FMassElementBitSet& GetMutableTags();
+	const FMassTagBitSet& GetTags() const;
+	FMassTagBitSet& GetMutableTags();
 
 	template<typename T>
 	void AddChunkFragment()
 	{
 		static_assert(UE::Mass::CChunkFragment<T>, "Given struct doesn't represent a valid chunk fragment type. Make sure to inherit from FMassChunkFragment or one of its child-types.");
-		Composition.GetElementsBitSet().Add<T>();
+		Composition.GetChunkFragments().Add<T>();
 	}
 
 	void AddConstSharedFragment(const FConstSharedStruct& SharedFragment)
@@ -222,9 +222,9 @@ struct FMassEntityTemplateData
 		const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct();
 		if(ensureMsgf(UE::Mass::IsA<FMassConstSharedFragment>(FragmentType), TEXT("Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.")))
 		{
-			if (!Composition.GetElementsBitSet().Contains(*FragmentType))
+			if (!Composition.GetConstSharedFragments().Contains(*FragmentType))
 			{
-				Composition.GetElementsBitSet().Add(*FragmentType);
+				Composition.GetConstSharedFragments().Add(*FragmentType);
 				SharedFragmentValues.Add(SharedFragment);
 			}
 #if DO_ENSURE
@@ -243,9 +243,9 @@ struct FMassEntityTemplateData
 		const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct();
 		if(ensureMsgf(UE::Mass::IsA<FMassSharedFragment>(FragmentType), TEXT("Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.")))
 		{
-			if (!Composition.GetElementsBitSet().Contains(*FragmentType))
+			if (!Composition.GetSharedFragments().Contains(*FragmentType))
 			{
-				Composition.GetElementsBitSet().Add(*FragmentType);
+				Composition.GetSharedFragments().Add(*FragmentType);
 				SharedFragmentValues.Add(SharedFragment);
 			}
 	#if DO_ENSURE
@@ -259,52 +259,49 @@ struct FMassEntityTemplateData
 		}
 	}
 
-	template<UE::Mass::CFragment T>
+	template<typename T>
 	bool HasFragment() const
 	{
-		return Composition.GetElementsBitSet().Contains<T>();
+		return Composition.GetFragments().Contains<T>();
 	}
 	
 	bool HasFragment(const UScriptStruct& ScriptStruct) const
 	{
-		check(UE::Mass::IsA<FMassFragment>(&ScriptStruct))
-		return Composition.GetElementsBitSet().Contains(ScriptStruct);
+		return Composition.GetFragments().Contains(ScriptStruct);
 	}
 
-	template<UE::Mass::CTag T>
+	template<typename T>
 	bool HasTag() const
 	{
-		return Composition.GetElementsBitSet().Contains<T>();
+		return Composition.GetTags().Contains<T>();
 	}
 
-	template<UE::Mass::CChunkFragment T>
+	template<typename T>
 	bool HasChunkFragment() const
 	{
-		return Composition.GetElementsBitSet().Contains<T>();
+		return Composition.GetChunkFragments().Contains<T>();
 	}
 
-	template<UE::Mass::CSharedFragment T>
+	template<typename T>
 	bool HasSharedFragment() const
 	{
-		return Composition.GetElementsBitSet().Contains<T>();
+		return Composition.GetSharedFragments().Contains<T>();
 	}
 
 	bool HasSharedFragment(const UScriptStruct& ScriptStruct) const
 	{
-		check(UE::Mass::IsA<FMassSharedFragment>(&ScriptStruct))
-		return Composition.GetElementsBitSet().Contains(ScriptStruct);
+		return Composition.GetSharedFragments().Contains(ScriptStruct);
 	}
 
-	template<UE::Mass::CConstSharedFragment T>
+	template<typename T>
 	bool HasConstSharedFragment() const
 	{
-		return Composition.GetElementsBitSet().Contains<T>();
+		return Composition.GetConstSharedFragments().Contains<T>();
 	}
 
 	bool HasConstSharedFragment(const UScriptStruct& ScriptStruct) const
 	{
-		check(UE::Mass::IsA<FMassConstSharedFragment>(&ScriptStruct))
-		return Composition.GetElementsBitSet().Contains(ScriptStruct);
+		return Composition.GetConstSharedFragments().Contains(ScriptStruct);
 	}
 
 	void Sort()
@@ -432,14 +429,14 @@ inline void FMassEntityTemplateData::SetTemplateName(const FString& Name)
 	TemplateName = Name; 
 }
 
-inline FMassTagBitSet FMassEntityTemplateData::GetTags() const
+inline const FMassTagBitSet& FMassEntityTemplateData::GetTags() const
 {
-	return Composition.GetElementsBitSet().Get<FMassTagBitSet>();
+	return Composition.GetTags();
 }
 
-inline FMassElementBitSet& FMassEntityTemplateData::GetMutableTags()
+inline FMassTagBitSet& FMassEntityTemplateData::GetMutableTags()
 {
-	return Composition.GetElementsBitSet();
+	return Composition.GetTags();
 }
 
 inline FMassArchetypeCreationParams& FMassEntityTemplateData::GetArchetypeCreationParams()

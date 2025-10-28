@@ -300,6 +300,12 @@ private:
 		return ConstSharedFragments; 
 	}
 
+	template<typename T>
+	auto& GetBitSetBuilder()
+	{
+		return Composition.GetContainer<T>();
+	}
+
 	/** Releases reserved handle if it has not been committed yet */
 	void ConditionallyReleaseEntityHandle();
 
@@ -345,7 +351,7 @@ struct FScopedEntityBuilder : FEntityBuilder
 template<CTag T>
 FEntityBuilder& FEntityBuilder::Add()
 {
-	Composition.Add<T>();
+	Composition.GetTags().Add<T>();
 	State = EState::ReadyToCommit;
 	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;
@@ -354,7 +360,7 @@ FEntityBuilder& FEntityBuilder::Add()
 template<CChunkFragment T>
 FEntityBuilder& FEntityBuilder::Add()
 {
-	Composition.Add<T>();
+	Composition.GetChunkFragments().Add<T>();
 	State = EState::ReadyToCommit;
 	CachedArchetypeHandle = FMassArchetypeHandle();
 	return *this;
@@ -370,11 +376,13 @@ FEntityBuilder& FEntityBuilder::Add(TArgs&&... InArgs) requires (CElement<T> && 
 template<typename T, typename... TArgs>
 T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
+	using FElementType = UE::Mass::TElementType<T>;
+
 	State = EState::ReadyToCommit;
 
-	if (ensureMsgf(Composition.GetElementsBitSet().Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
+	if (ensureMsgf(GetBitSetBuilder<FElementType>().template Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
 	{
-		Composition.GetElementsBitSet().Add<T>();
+		GetBitSetBuilder<FElementType>().template Add<T>();
 		CachedArchetypeHandle = FMassArchetypeHandle();
 
 		return GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...)).template GetMutable<T>();
@@ -387,10 +395,12 @@ T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag
 template<typename T, typename... TArgs>
 T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
+	using FElementType = UE::Mass::TElementType<T>;
+
 	State = EState::ReadyToCommit;
 
 	FInstancedStruct* ElementFound = nullptr;
-	if (Composition.GetElementsBitSet().Contains<T>())
+	if (GetBitSetBuilder<FElementType>().template Contains<T>())
 	{
 		// replace
 		ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate(FStructInstanceFindingPredicate{T::StaticStruct()});
@@ -400,7 +410,7 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTa
 	}
 	else
 	{
-		Composition.GetElementsBitSet().Add<T>();
+		GetBitSetBuilder<FElementType>().template Add<T>();
 		CachedArchetypeHandle = FMassArchetypeHandle();
 
 		ElementFound = &GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...));
@@ -412,7 +422,9 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTa
 template<typename T>
 T* FEntityBuilder::Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
-	if (Composition.GetElementsBitSet().Contains<T>())
+	using FElementType = UE::Mass::TElementType<T>;
+
+	if (GetBitSetBuilder<FElementType>().template Contains<T>())
 	{
 		FInstancedStruct* ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate(FStructInstanceFindingPredicate{T::StaticStruct()});
 

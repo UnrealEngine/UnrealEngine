@@ -17,6 +17,10 @@ namespace UE::Mass::Private
 void FMassRequirementAccessDetector::Initialize()
 {
 	check(IsInGameThread());
+	AddDetectors(FMassFragmentBitSet::FStructTrackerWrapper::StructTracker);
+	AddDetectors(FMassChunkFragmentBitSet::FStructTrackerWrapper::StructTracker);
+	AddDetectors(FMassSharedFragmentBitSet::FStructTrackerWrapper::StructTracker);
+	AddDetectors(FMassConstSharedFragmentBitSet::FStructTrackerWrapper::StructTracker);
 	AddDetectors(FMassExternalSubsystemBitSet::FStructTrackerWrapper::StructTracker);
 }
 
@@ -25,10 +29,8 @@ void FMassRequirementAccessDetector::AddDetectors(const FStructTracker& StructTr
 	TConstArrayView<TWeakObjectPtr<const UStruct>> Types = StructTracker.DebugGetAllStructTypes<UStruct>();
 	for (TWeakObjectPtr<const UStruct> Type : Types)
 	{
-		if (Type.Get())
-		{
-			Detectors.Add(Type.Get(), MakeShareable(new FRWAccessDetector()));
-		}
+		check(Type.Get());
+		Detectors.Add(Type.Get(), MakeShareable(new FRWAccessDetector()));
 	}
 }
 

@@ -6,7 +6,6 @@
 #include "MassProcessingTypes.h"
 #include "Modules/ModuleManager.h"
 #include "Relations/MassChildOf.h"
-#include "MassElement.h"
 
 #define LOCTEXT_NAMESPACE "Mass"
 
@@ -32,7 +31,6 @@ void FMassEntityModule::StartupModule()
 #endif // MASS_DO_PARALLEL
 
 	UE::Mass::Relations::RegisterChildOfRelation();
-	UE::Mass::FElementBitSet::OnModuleInitialized();
 }
 
 void FMassEntityModule::ShutdownModule()
@@ -40,7 +38,6 @@ void FMassEntityModule::ShutdownModule()
 #if WITH_MASSENTITY_DEBUG
 	FMassDebugger::ShutdownDebugger();
 #endif
-	UE::Mass::FElementBitSet::OnModuleShutdown();
 }
 
 #undef LOCTEXT_NAMESPACE 

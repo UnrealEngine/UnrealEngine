@@ -75,11 +75,11 @@ struct FEntityTemplate_Composition : FEntityTemplateBase
 		TemplateData.Sort();
 
 		FMassArchetypeCompositionDescriptor ExpectedComposition;
-		ExpectedComposition.Add<FTestFragment_Int>();
-		ExpectedComposition.Add<FTestFragment_Float>();
-		ExpectedComposition.Add<FTestChunkFragment_Int>();
-		ExpectedComposition.Add<FTestSharedFragment_Int>();
-		ExpectedComposition.Add<FTestSharedFragment_Float>();
+		ExpectedComposition.GetFragments().Add<FTestFragment_Int>();
+		ExpectedComposition.GetFragments().Add<FTestFragment_Float>();
+		ExpectedComposition.GetChunkFragments().Add<FTestChunkFragment_Int>();
+		ExpectedComposition.GetSharedFragments().Add<FTestSharedFragment_Int>();
+		ExpectedComposition.GetSharedFragments().Add<FTestSharedFragment_Float>();
 
 		AITEST_TRUE("The composition should end up being the same regardless of whether the data is added via a template data or a composition descriptor"
 			, ExpectedComposition.IsEquivalent(TemplateData.GetCompositionDescriptor()));
